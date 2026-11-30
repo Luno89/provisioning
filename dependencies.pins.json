@@ -2457,6 +2457,17 @@
           "pattern": "- --revision\\n\\s+- ([0-9a-f]{40})"
         }
       ]
+    },
+    {
+      "kind": "data",
+      "name": "almalinux-10-genericcloud",
+      "version": "10.3-20261116.0",
+      "sha256": "845d3a4e41fde973bdbf9763b62a88538c1a1fadc2332a89f6ea01e2c17c78ee",
+      "source": "https://repo.almalinux.org/almalinux/10/cloud/x86_64/images/AlmaLinux-10-GenericCloud-10.3-20261116.0.x86_64.qcow2",
+      "usedIn": [
+        "tests/lib/disposable-vm.ts"
+      ],
+      "released": "2026-11-16T00:00:00Z"
     }
   ],
   "unpinned": [

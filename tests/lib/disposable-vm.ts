@@ -25,10 +25,11 @@ import { lanNicArgument, macFor, netplanFor, type LanSocket } from './vm-network
 import { ensureImageCaches, hostFromVm, registriesYamlForVm } from './image-cache.js';
 import { randomBytes } from 'crypto';
 import { cachedDownload } from './cached-download.js';
+import { createHash } from 'crypto';
+import { vmImageOf, type VmImage, type VmOs } from './vm-images.js';
 
 const CACHE_DIR = path.join(path.dirname(new URL(import.meta.url).pathname), '..', '.vm-cache');
-const BASE_IMAGE_URL = 'https://cloud-images.ubuntu.com/releases/22.04/release/ubuntu-22.04-server-cloudimg-amd64.img';
-const BASE_IMAGE_PATH = path.join(CACHE_DIR, 'ubuntu-22.04-server-cloudimg-amd64.img');
+const PINS_FILE = path.join(path.dirname(new URL(import.meta.url).pathname), '..', '..', 'dependencies.pins.json');
 const WORK_DIR = path.join(CACHE_DIR, '..', '.vm-work');
 
 export interface DisposableVm {
@@ -93,9 +94,15 @@ async function checkPrereqs(): Promise<void> {
   }
 }
 
-const ensureBaseImage = (): Promise<string> => cachedDownload(BASE_IMAGE_PATH, async (to) => {
-  console.log(`  ⬇  Downloading Ubuntu 22.04 cloud image (~600MB, cached at ${BASE_IMAGE_PATH} for future runs)...`);
-  await succeeded(here, { command: 'curl', args: ['-fL', '-o', to, BASE_IMAGE_URL] });
+const ensureBaseImage = (image: VmImage): Promise<string> => cachedDownload(path.join(CACHE_DIR, image.file), async (to) => {
+  console.log(`  ⬇  Downloading ${image.file} (cached at ${CACHE_DIR} for future runs)...`);
+  await succeeded(here, { command: 'curl', args: ['-fL', '-o', to, image.url] });
+  if (image.sha256) {
+    const hash = createHash('sha256');
+    for await (const chunk of fssync.createReadStream(to)) hash.update(chunk as Buffer);
+    const sha256 = hash.digest('hex');
+    if (sha256 !== image.sha256) throw new Error(`${image.file} has sha256 ${sha256}, not the pinned ${image.sha256}`);
+  }
 });
 
 function running(pid: number): boolean {
@@ -121,7 +128,7 @@ export function findFreePort(): Promise<number> {
 }
 
 /**
- * Boots a fresh Ubuntu 22.04 VM reachable at 127.0.0.1:<forwarded-port> over SSH as a
+ * Boots a fresh VM of the chosen OS reachable at 127.0.0.1:<forwarded-port> over SSH as a
  * passwordless-sudo user — everything ProvisionRemoteHostActivity needs from a real target.
  */
 export interface DisposableVmOptions {
@@ -133,11 +140,13 @@ export interface DisposableVmOptions {
   reboots?: boolean;
   network?: string;
   lan?: LanSocket & { address: string; nameservers?: string[] };
+  os?: VmOs;
 }
 
 export async function createDisposableVm(name: string, options: DisposableVmOptions = {}): Promise<DisposableVm> {
   await checkPrereqs();
-  const baseImage = await ensureBaseImage();
+  const image = vmImageOf(options.os ?? 'ubuntu-22.04', JSON.parse(await fs.readFile(PINS_FILE, 'utf8')) as Parameters<typeof vmImageOf>[1]);
+  const baseImage = await ensureBaseImage(image);
   await ensureImageCaches();
 
   await fs.mkdir(WORK_DIR, { recursive: true });
@@ -169,7 +178,7 @@ export async function createDisposableVm(name: string, options: DisposableVmOpti
   await fs.writeFile(userDataPath, [
     '#cloud-config',
     'users:',
-    '  - name: ubuntu',
+    `  - name: ${image.user}`,
     '    sudo: ALL=(ALL) NOPASSWD:ALL',
     '    shell: /bin/bash',
     '    ssh_authorized_keys:',
@@ -262,7 +271,7 @@ export async function createDisposableVm(name: string, options: DisposableVmOpti
         '-o', 'UserKnownHostsFile=/dev/null',
         '-o', 'ConnectTimeout=5',
         '-o', 'BatchMode=yes',
-        'ubuntu@127.0.0.1',
+        `${image.user}@127.0.0.1`,
         'cloud-init status --wait',
       ] });
       return true;
@@ -278,7 +287,7 @@ export async function createDisposableVm(name: string, options: DisposableVmOpti
       '-o', 'StrictHostKeyChecking=no', '-o', 'UserKnownHostsFile=/dev/null', '-o', 'BatchMode=yes',
       '-o', 'ExitOnForwardFailure=yes', '-o', 'ServerAliveInterval=15',
       '-L', `127.0.0.1:${forward.host}:127.0.0.1:${forward.guest}`,
-      'ubuntu@127.0.0.1',
+      `${image.user}@127.0.0.1`,
     ] }));
     console.log(`  ↔ 127.0.0.1:${forward.host} reaches ${name}'s own 127.0.0.1:${forward.guest}`);
   }
@@ -287,7 +296,7 @@ export async function createDisposableVm(name: string, options: DisposableVmOpti
     host: '127.0.0.1',
     port: sshPort,
     k3sApiPort,
-    username: 'ubuntu',
+    username: image.user,
     privateKeyPath: keyPath,
     privateKey,
     forward: async (hostPort, guestPort) => {
