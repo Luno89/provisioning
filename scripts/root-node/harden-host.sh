@@ -89,7 +89,13 @@ set -euo pipefail
 needs-restarting -s | while read -r unit; do
   case "$unit" in
     docker.service|containerd.service|k3s*.service|nowrinkles*.service|tailscaled.service|dnf-automatic*.service) ;;
-    *) systemctl try-restart "$unit" ;;
+    *)
+      if [ "$(systemctl show -p RefuseManualStop --value "$unit")" = yes ]; then
+        echo "${unit} refuses a manual restart, so it takes the new libraries at the next reboot"
+      else
+        systemctl try-restart "$unit"
+      fi
+      ;;
   esac
 done
 SCRIPT

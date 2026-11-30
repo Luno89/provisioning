@@ -28,4 +28,9 @@ describe('root\'s hardening on AlmaLinux', () => {
     expect(ran.code, ran.out).toBe(0);
     expect((await inStepVm(vm, `sudo cat ${files} | sha256sum`)).out).toBe(before);
   });
+
+  it('runs its daily security update to the end, restarting what the update left running on old libraries', async () => {
+    const ran = await inStepVm(vm, 'sudo systemctl start dnf-automatic.service; echo "failed=$(systemctl is-failed dnf-automatic.service)"; sudo journalctl -u dnf-automatic.service --no-pager | tail -15');
+    expect(ran.out, ran.out).toMatch(/^failed=inactive$/m);
+  });
 });
