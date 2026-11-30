@@ -31,6 +31,28 @@ describe('the DNS provider registry service', () => {
     expect(lines).toEqual([matching(/^left as it is: .*198\.51\.100\.1/)]);
   });
 
+  it('points root\'s three names at its server in each zone through its own provider, keeping what already points there and leaving alone what points elsewhere', async () => {
+    const cf = fakeCloudflare(['nowrinkles.dev']);
+    const pb = fakePorkbun(['nowrinkles.app']);
+    const dns = new DnsProviders((input, init) => (input.startsWith('https://api.cloudflare.com') ? cf.fetch(input, init) : pb.fetch(input, init)), async () => []);
+    const credentials: Record<string, Record<string, string>> = { cloudflare: cf.good, porkbun: pb.good };
+    const ask = { domain: 'nowrinkles.dev', ingressDomain: 'nowrinkles.app', ip: '40.160.60.57', providers: { domain: 'cloudflare', ingress: 'porkbun' }, credentialsOf: async (provider: string) => credentials[provider]! };
+    await (await dns.zone('cloudflare', cf.good, 'nowrinkles.dev')).create({ type: 'A', name: 'mesh.nowrinkles.dev', content: '40.160.60.57' });
+    await (await dns.zone('porkbun', pb.good, 'nowrinkles.app')).create({ type: 'A', name: '*.nowrinkles.app', content: '198.51.100.1' });
+    const first = await dns.pointRoot(ask);
+    expect(first.refused).toEqual([matching(/\*\.nowrinkles\.app already points at 198\.51\.100\.1/)]);
+    expect(first.lines).toEqual([
+      matching(/^nowrinkles\.dev \(Cloudflare DNS\): added A app\.nowrinkles\.dev/),
+      matching(/^nowrinkles\.dev \(Cloudflare DNS\): mesh\.nowrinkles\.dev already points at 40\.160\.60\.57/),
+      matching(/^nowrinkles\.app \(Porkbun DNS\): left as it is: /),
+    ]);
+    expect(cf.zones.get('nowrinkles.dev')!.records.map((record) => `${record.name}→${record.content}`)).toEqual(['mesh.nowrinkles.dev→40.160.60.57', 'app.nowrinkles.dev→40.160.60.57']);
+    pb.zones.get('nowrinkles.app')!.records = [];
+    expect((await dns.pointRoot(ask)).refused).toEqual([]);
+    expect(pb.zones.get('nowrinkles.app')!.records.map((record) => `${record.name}→${record.content}`)).toEqual(['*.nowrinkles.app→40.160.60.57']);
+    expect(cf.zones.get('nowrinkles.dev')!.records).toHaveLength(2);
+  });
+
   it('validates credentials with the provider named, and refuses a provider it does not know', async () => {
     const fake = fakePorkbun(['koala.test']);
     const dns = new DnsProviders(fake.fetch, async () => []);

@@ -4,10 +4,10 @@ import { decryptValue, encryptValue, mailCheckFrom, mailHostOf, mailReport, type
 import type { InfrastructureStore } from '../store.js';
 import {
   configurationFor, FOLLOWING, mandatoryOptions, newestRelease, orderStateOf, priceChangeProblem, quoteFromCheckout, ROOT_OS,
-  rootDnsRecords, rootDomainProblem, STATE_SAID, withoutOrderSecrets, type ServerOrder, type ServerOrderState, type ServerQuote,
+  rootDomainProblem, STATE_SAID, withoutOrderSecrets, type ServerOrder, type ServerOrderState, type ServerQuote,
 } from '../lib/server-orders.js';
 import { rootSignInEnv, rootSignInProviders, type RootSignInProvider } from '../lib/root-sign-in.js';
-import { credentialEnvOf, dnsProviderNamed, DnsProviderRefusal, type DnsCredentials, type DnsZone } from '../lib/dns-providers.js';
+import { credentialEnvOf, dnsProviderNamed, DnsProviderRefusal, type DnsCredentials } from '../lib/dns-providers.js';
 import { DnsProviders } from './dns/DnsProviders.js';
 import { OvhClient, OvhError, type FetchLike } from './OvhClient.js';
 import type { CredentialService } from './CredentialService.js';
@@ -306,24 +306,19 @@ export class ServerOrderService {
     const order = await this.order(id);
     if (!order.ip) throw new Error('the server has no address yet');
     if (order.state !== 'dns') await this.mark(id, 'dns');
-    const refused: string[] = [];
-    const records = rootDnsRecords(order.domain, order.ingressDomain, order.ip);
-    for (const zoneName of [...new Set(records.map((record) => record.zone))]) {
-      const provider = zoneName === order.domain ? order.dns.domain : order.dns.ingress;
-      let zone: DnsZone;
-      try {
-        zone = await this.dns.zone(provider, await this.credentialsFor(order.ownerId, provider), zoneName);
-      } catch (error) {
-        if (error instanceof DnsProviderRefusal) throw new ServerOrderProblem(409, error.message);
-        throw error;
-      }
-      const steps = await this.dns.plan(zone, records.filter((record) => record.zone === zoneName).map((record) => record.wanted));
-      const { lines } = await this.dns.apply(zone, steps);
-      await this.log(id, lines.map((line) => `${zoneName} (${dnsProviderNamed(provider).label}): ${line}`));
-      refused.push(...steps.filter((step) => step.do === 'refuse').map((step) => step.why));
+    let pointed: { lines: string[]; refused: string[] };
+    try {
+      pointed = await this.dns.pointRoot({
+        domain: order.domain, ingressDomain: order.ingressDomain, ip: order.ip, providers: order.dns,
+        credentialsOf: (provider) => this.credentialsFor(order.ownerId, provider),
+      });
+    } catch (error) {
+      if (error instanceof DnsProviderRefusal) throw new ServerOrderProblem(409, error.message);
+      throw error;
     }
-    if (refused.length) await this.mark(id, 'dns', refused.join(' '));
-    return { done: refused.length === 0, refused };
+    await this.log(id, pointed.lines);
+    if (pointed.refused.length) await this.mark(id, 'dns', pointed.refused.join(' '));
+    return { done: pointed.refused.length === 0, refused: pointed.refused };
   }
 
   async releaseToInstall(id: string): Promise<string | undefined> {

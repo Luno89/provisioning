@@ -1,0 +1,23 @@
+set -euo pipefail
+[ "$(id -u)" -eq 0 ] || { echo "Run this as root: sudo -i first"; exit 1; }
+read -rp  "Root's domain (app.<it> and mesh.<it> are root's): " DOMAIN
+read -rp  "People's domain (their instances and apps live under it): " INGRESS_DOMAIN
+read -rp  "Your email, for Let's Encrypt certificate notices: " ACME_EMAIL
+for provider_env in CLOUDFLARE_API_TOKEN PORKBUN_API_KEY PORKBUN_API_SECRET_KEY; do
+  read -rsp "${provider_env} (empty if neither domain uses it): " value; echo
+  [ -z "$value" ] || export "${provider_env}=${value}"
+done
+read -rp  "Google client ID (empty to skip Google): " GOOGLE_CLIENT_ID
+if [ -n "$GOOGLE_CLIENT_ID" ]; then read -rsp "Google client secret: " GOOGLE_CLIENT_SECRET; echo; export GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET; fi
+export DOMAIN INGRESS_DOMAIN ACME_EMAIL CERTIFICATES=acme DEBIAN_FRONTEND=noninteractive
+command -v git >/dev/null || { apt-get update -qq && apt-get install -y -qq git >/dev/null; }
+[ -d /opt/nowrinkles/.git ] || git clone -q https://github.com/Luno89/provisioning.git /opt/nowrinkles
+cd /opt/nowrinkles
+git fetch -q --tags --prune
+RELEASE="$(git tag --list 'v*' --sort=-v:refname | head -1)"
+[ -n "$RELEASE" ] || { echo "There is no release to install yet."; exit 1; }
+git checkout -q --detach "$RELEASE"
+bash scripts/root-node/bootstrap.sh 2>&1 | tee /root/koala-bootstrap.log
+systemctl start nowrinkles
+bash scripts/root-node/release-watch.sh
+echo "KOALA-ROOT-READY"

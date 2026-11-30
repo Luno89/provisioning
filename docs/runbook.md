@@ -87,6 +87,17 @@ whenever it changes. They live in `/opt/nowrinkles/apps/backend/.env` unless not
 
 Putting one back: write the line into `apps/backend/.env` as it was, `systemctl restart nowrinkles nowrinkles-workers`.
 
+### On a server you already have
+
+Any server running Ubuntu 24.04, from any provider, that you can reach as root:
+
+1. Copy the one script over: `scp scripts/root-node/install-root.sh <user>@<server>:`.
+2. On the server, `sudo -i`, then `bash /home/<user>/install-root.sh`. It asks for both domains, your email for Let's Encrypt,
+   each DNS provider's key and, if you want Google sign-in, its client; secrets are typed hidden and never written to a file
+   you keep. It installs the newest signed release, which makes `app.`, `mesh.` and the wildcard under the people's domain
+   point at the server, refusing a record it did not make, then sets up certificates, root and its mail.
+3. The log is in `/root/koala-bootstrap.log`; if it stops, fix what it says and run it again.
+
 ## 2. What runs on its own
 
 - **Backups**: `koala-backup.timer`, nightly at 03:30, runs `scripts/root-node/backup.sh` (restic, encrypted, to

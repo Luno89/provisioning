@@ -89,24 +89,6 @@ PUBLIC_IP="$(curl -s -m 10 https://api.ipify.org || true)"
 [ -n "$PUBLIC_IP" ] || die "Could not determine this host's public IP."
 ok "This host is ${PUBLIC_IP}"
 
-# The wildcard is checked via a name that can only resolve through it. Tenant apps are served at
-# <app>-<name>.$INGRESS_DOMAIN, and those names are created on demand — there is no per-app DNS record, so
-# without the wildcard every app URL is NXDOMAIN and no certificate can ever be issued for one.
-for name in "$APP_DOMAIN" "$MESH_DOMAIN" "wildcard-probe.${INGRESS_DOMAIN}"; do
-  resolved="$(dig +short A "$name" @1.1.1.1 | tail -1)"
-  if [ -z "$resolved" ]; then
-    case "$name" in
-      wildcard-probe.*) die "No wildcard record: *.${INGRESS_DOMAIN} must point at ${PUBLIC_IP} (DNS-only / grey cloud), or no tenant app URL will resolve." ;;
-      *) die "${name} has no A record yet. Point it at ${PUBLIC_IP} (DNS-only / grey cloud) and re-run." ;;
-    esac
-  elif [ "$resolved" != "$PUBLIC_IP" ]; then
-    # The overwhelmingly likely cause is Cloudflare's orange cloud: the A record resolves to a
-    # Cloudflare edge IP instead of this host. That breaks Headscale outright — Tailscale clients
-    # hold long-lived connections and validate the certificate they are served.
-    die "${name} resolves to ${resolved}, not ${PUBLIC_IP}. If this is Cloudflare, set the record to DNS-only (grey cloud)."
-  fi
-  ok "${name} → ${resolved}"
-done
 fi
 
 # ── 2. Packages ────────────────────────────────────────────────────────────────────────────────
@@ -197,6 +179,25 @@ npm ci --ignore-scripts && node scripts/fix-dnd-kit-hoisting.js
 # never makes a cross-origin request. Without it the API answers but every page 404s.
 npm run build
 ok "Frontend built"
+
+if [ "$LAB" -eq 0 ]; then
+  step "Pointing the domains at this host"
+  npx tsx scripts/root-node/root-records.ts "$DOMAIN" "$INGRESS_DOMAIN" "$PUBLIC_IP" || die "The domains could not be pointed at this host; see above."
+  for pair in "${APP_DOMAIN} ${DOMAIN}" "${MESH_DOMAIN} ${DOMAIN}" "wildcard-probe.${INGRESS_DOMAIN} ${INGRESS_DOMAIN}"; do
+    name="${pair% *}"
+    zone="${pair#* }"
+    server="$(dig +short NS "$zone" @1.1.1.1 | head -1)"
+    [ -n "$server" ] || die "${zone} has no nameservers"
+    resolved="$(dig +short A "$name" "@${server}" | tail -1)"
+    [ -n "$resolved" ] || echo "  waiting for ${server} to answer for ${name}"
+    until [ -n "$resolved" ]; do
+      sleep 2
+      resolved="$(dig +short A "$name" "@${server}" | tail -1)"
+    done
+    [ "$resolved" = "$PUBLIC_IP" ] || die "${name} resolves to ${resolved}, not ${PUBLIC_IP}. If this is Cloudflare, set the record to DNS-only (grey cloud)."
+    ok "${name} → ${resolved} (${server})"
+  done
+fi
 
 step "Hardening the host"
 LAB="$LAB" bash "$REPO_DIR/scripts/root-node/harden-host.sh" --fresh

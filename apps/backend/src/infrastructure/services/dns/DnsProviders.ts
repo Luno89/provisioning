@@ -1,10 +1,11 @@
 import { resolveNs } from 'node:dns/promises';
 import { planIsDone, zonePlan, type PlanStep, type WantedRecord } from '../../lib/dns-plan.js';
 import {
-  describeProvider, DnsProviderRefusal, DNS_PROVIDERS, providerForNameservers,
+  describeProvider, dnsProviderNamed, DnsProviderRefusal, DNS_PROVIDERS, providerForNameservers,
   type DnsCredentials, type DnsProvider, type DnsValidation, type DnsZone,
 } from '../../lib/dns-providers.js';
 import type { FetchLike } from '../OvhClient.js';
+import { rootDnsRecords } from '../../lib/server-orders.js';
 import { cloudflareProvider } from './cloudflare.js';
 import { porkbunProvider } from './porkbun.js';
 
@@ -15,6 +16,14 @@ export interface ZoneDetection {
   nameservers: string[];
   provider?: string | undefined;
   problem?: string | undefined;
+}
+
+export interface RootPointing {
+  domain: string;
+  ingressDomain: string;
+  ip: string;
+  providers: { domain: string; ingress: string };
+  credentialsOf: (provider: string) => Promise<DnsCredentials>;
 }
 
 export class DnsProviders {
@@ -58,6 +67,21 @@ export class DnsProviders {
     }
     const found = providerForNameservers(nameservers);
     return 'provider' in found ? { zone, nameservers, provider: found.provider } : { zone, nameservers, problem: `${zone}: ${found.problem}` };
+  }
+
+  async pointRoot(ask: RootPointing): Promise<{ lines: string[]; refused: string[] }> {
+    const lines: string[] = [];
+    const refused: string[] = [];
+    const records = rootDnsRecords(ask.domain, ask.ingressDomain, ask.ip);
+    for (const zoneName of [...new Set(records.map((record) => record.zone))]) {
+      const provider = zoneName === ask.domain ? ask.providers.domain : ask.providers.ingress;
+      const zone = await this.zone(provider, await ask.credentialsOf(provider), zoneName);
+      const steps = await this.plan(zone, records.filter((record) => record.zone === zoneName).map((record) => record.wanted));
+      const applied = await this.apply(zone, steps);
+      lines.push(...applied.lines.map((line) => `${zoneName} (${dnsProviderNamed(provider).label}): ${line}`));
+      refused.push(...steps.filter((step) => step.do === 'refuse').map((step) => step.why));
+    }
+    return { lines, refused };
   }
 
   async plan(zone: DnsZone, wanted: readonly WantedRecord[]): Promise<PlanStep[]> {
