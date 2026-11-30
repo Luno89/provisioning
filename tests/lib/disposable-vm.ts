@@ -27,6 +27,7 @@ import { randomBytes } from 'crypto';
 import { cachedDownload } from './cached-download.js';
 import { createHash } from 'crypto';
 import { vmImageOf, type VmImage, type VmOs } from './vm-images.js';
+import { monitorRefusal } from './vm-monitor.js';
 
 const CACHE_DIR = path.join(path.dirname(new URL(import.meta.url).pathname), '..', '.vm-cache');
 const PINS_FILE = path.join(path.dirname(new URL(import.meta.url).pathname), '..', '..', 'dependencies.pins.json');
@@ -49,6 +50,8 @@ export interface DisposableVm {
   privateKeyPath: string;
   privateKey: string;
   forward: (hostPort: number, guestPort: number) => Promise<void>;
+  snapshot: (label: string) => Promise<void>;
+  restore: (label: string) => Promise<void>;
   gone: () => Promise<string | undefined>;
   destroy: () => Promise<void>;
 }
@@ -300,8 +303,17 @@ export async function createDisposableVm(name: string, options: DisposableVmOpti
     privateKeyPath: keyPath,
     privateKey,
     forward: async (hostPort, guestPort) => {
-      const answer = await monitorCommand(monitorPath, `hostfwd_add tcp:127.0.0.1:${hostPort}-:${guestPort}`);
-      if (/could not|error|invalid/i.test(answer.split('hostfwd_add').slice(1).join(''))) throw new Error(`${name} would not forward 127.0.0.1:${hostPort} to its port ${guestPort}: ${answer.trim()}`);
+      const command = `hostfwd_add tcp:127.0.0.1:${hostPort}-:${guestPort}`;
+      const refused = monitorRefusal(await monitorCommand(monitorPath, command), command);
+      if (refused) throw new Error(`${name} would not forward 127.0.0.1:${hostPort} to its port ${guestPort}: ${refused}`);
+    },
+    snapshot: async (label) => {
+      const refused = monitorRefusal(await monitorCommand(monitorPath, `savevm ${label}`), `savevm ${label}`);
+      if (refused) throw new Error(`${name} could not save its state as ${label}: ${refused}`);
+    },
+    restore: async (label) => {
+      const refused = monitorRefusal(await monitorCommand(monitorPath, `loadvm ${label}`), `loadvm ${label}`);
+      if (refused) throw new Error(`${name} could not go back to ${label}: ${refused}`);
     },
     gone,
     destroy,
