@@ -9,7 +9,10 @@ export const labHostsLine = (domain: string, address: string): string => `${addr
 export const labDnsmasq = (domain: string, address: string): string =>
   ['bind-interfaces', `listen-address=${address},127.0.0.1`, `address=/${domain}/${address}`, ''].join('\n');
 
-export const LAB_CA = '/etc/pki/ca-trust/source/anchors/koala-lab.crt';
+export const temporalCli = (server: string, adminTools: string): string =>
+  `docker run --rm --network "container:${server}" --entrypoint temporal "${adminTools}"`;
+
+export const LAB_CA ='/etc/pki/ca-trust/source/anchors/koala-lab.crt';
 
 export const labFirewall = (lan: string, apiPort: number): string[] =>
   [['53', 'udp'], ['53', 'tcp'], [String(apiPort), 'tcp']].map(([port, protocol]) => `rule family="ipv4" source address="${lan}" port port="${port}" protocol="${protocol}" accept`);

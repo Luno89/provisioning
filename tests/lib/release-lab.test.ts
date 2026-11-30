@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { UPDATE_COPIES, endsWith, failedUpgradeReports, imageTagOf, inFlightRefusal, unsignedRefusal, labDnsmasq, labFirewall, labHostsLine, noted, revisionRunning, selinuxDenials, STAND_IN_REF, UNHOSTABLE_RELEASES, unhostable, upgradeReports } from './release-lab.js';
+import { UPDATE_COPIES, endsWith, failedUpgradeReports, imageTagOf, inFlightRefusal, unsignedRefusal, labDnsmasq, labFirewall, labHostsLine, noted, revisionRunning, selinuxDenials, STAND_IN_REF, temporalCli, UNHOSTABLE_RELEASES, unhostable, upgradeReports } from './release-lab.js';
 
 describe('the release lab', () => {
   it('names an image by the first twelve characters of its commit', () => {
@@ -71,6 +71,13 @@ describe('the release lab', () => {
     expect(copied).toEqual([...UPDATE_COPIES]);
     const update = readFileSync(new URL('../../scripts/root-node/update.sh', import.meta.url), 'utf8');
     for (const name of UPDATE_COPIES.filter((file) => file !== 'update.sh')) expect(update, `update.sh no longer uses ${name}`).toContain(name);
+  });
+
+  it('reaches root\'s Temporal with the temporal CLI of Temporal\'s own admin tools, in the server\'s network, as update.sh does, since the server image has no CLI', () => {
+    expect(temporalCli('nowrinkles-temporal-1', 'temporalio/admin-tools:1.32.2')).toBe('docker run --rm --network "container:nowrinkles-temporal-1" --entrypoint temporal "temporalio/admin-tools:1.32.2"');
+    const script = readFileSync(new URL('../../scripts/root-node/update.sh', import.meta.url), 'utf8');
+    expect(script).toContain(temporalCli('${TEMPORAL}', '${TEMPORAL_CLI}'));
+    expect(script).not.toMatch(/docker exec "\$TEMPORAL" temporal /);
   });
 
   it('says what update.sh refuses with', () => {
