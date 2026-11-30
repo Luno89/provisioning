@@ -98,12 +98,13 @@ beforeAll(async () => {
     'echo "$*" >> "$S/systemctl.log"',
     '[ "$1" = is-failed ] && { echo activating; exit 1; }',
     '[ "$1" = --user ] || exit 0',
+    'case "$*" in *--timestamp=unix*) echo "Invalid value for --timestamp: unix" >&2; exit 1 ;; esac',
     'case "$2" in',
     '  show-environment) exit 0 ;;',
     '  enable) touch "$S/enabled" ;;',
     '  restart) date +%s > "$S/active" ;;',
     '  is-enabled) [ -f "$S/enabled" ] && echo enabled || { echo disabled; exit 1; } ;;',
-    '  show) if [ -f "$S/active" ]; then printf "ActiveState=active\\nActiveEnterTimestamp=@%s\\n" "$(cat "$S/active")"; else printf "ActiveState=inactive\\nActiveEnterTimestamp=\\n"; fi ;;',
+    '  show) if [ -f "$S/active" ]; then printf "ActiveState=active\\nActiveEnterTimestamp=%s\\n" "$(date -u -d "@$(cat "$S/active")" "+%a %Y-%m-%d %H:%M:%S UTC")"; else printf "ActiveState=inactive\\nActiveEnterTimestamp=\\n"; fi ;;',
     'esac',
   ].join('\n'));
   const installer = path.join(served, 'install.sh');

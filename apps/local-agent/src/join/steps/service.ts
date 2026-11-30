@@ -52,19 +52,24 @@ async function bundleInstalledAt(ctx: JoinContext): Promise<number> {
 const systemdUser = (ctx: JoinContext, args: string[], accept?: number[]) =>
   ctx.commands.run({ command: 'systemctl', args: ['--user', ...args], ...(accept ? { accept } : {}) }, SILENT);
 
+export function activeSince(shown: string): number | undefined {
+  const found = /(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}:\d{2}) UTC$/.exec(shown.trim());
+  return found ? Date.parse(`${found[1]}T${found[2]}Z`) / 1000 : undefined;
+}
+
 async function systemdState(ctx: JoinContext): Promise<StepState> {
   if (await ctx.host.readOwn(unitFile(ctx)) !== unitText(ctx)) return { done: false, why: `${unitFile(ctx)} is not the unit Koala writes` };
   const enabled = (await systemdUser(ctx, ['is-enabled', SERVICE_UNIT], [0, 1])).stdout.trim();
   if (enabled !== 'enabled') return { done: false, why: `${SERVICE_UNIT} is ${enabled || 'not enabled'}` };
-  const shown = new Map<string, string>((await systemdUser(ctx, ['show', SERVICE_UNIT, '--property=ActiveState,ActiveEnterTimestamp', '--timestamp=unix'])).stdout
+  const shown = new Map<string, string>((await systemdUser(ctx, ['show', SERVICE_UNIT, '--property=ActiveState,ActiveEnterTimestamp', '--timestamp=utc'])).stdout
     .split('\n').flatMap((line): [string, string][] => {
       const at = line.indexOf('=');
       return at > 0 ? [[line.slice(0, at), line.slice(at + 1)]] : [];
     }));
   const active = shown.get('ActiveState') ?? '';
   if (active !== 'active') return { done: false, why: `${SERVICE_UNIT} is ${active || 'not running'}` };
-  const since = Number((shown.get('ActiveEnterTimestamp') ?? '').replace(/^@/, ''));
-  if (!Number.isFinite(since) || since < await bundleInstalledAt(ctx)) return { done: false, why: `${SERVICE_UNIT} runs the agent from before this one was installed` };
+  const since = activeSince(shown.get('ActiveEnterTimestamp') ?? '');
+  if (since === undefined || since < await bundleInstalledAt(ctx)) return { done: false, why: `${SERVICE_UNIT} runs the agent from before this one was installed` };
   return { done: true };
 }
 
