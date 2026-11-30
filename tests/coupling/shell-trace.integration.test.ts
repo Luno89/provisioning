@@ -7,7 +7,7 @@ import type { Ran } from './collect.js';
 import type { Graph } from './graph.js';
 import { judge } from './join.js';
 import { shellEnds } from './shell-edges.js';
-import { runScript, scriptExcerpt, shellRan, writePrelude, type ShellRun } from './shell-trace.js';
+import { runScript, scriptExcerpt, shellRan, traceInto, type ShellRun } from './shell-trace.js';
 
 const ROOT = join(import.meta.dirname, '..', '..');
 const SCRIPT = 'tests/coupling/fixture-shell/scripts/report.sh';
@@ -16,22 +16,16 @@ const CHILD = 'tests/coupling/fixture-shell/scripts/child.sh';
 const ranLines = (ran: ReturnType<typeof shellRan>, file: string) => (ran[file] ?? []).map((range) => `${range.start.line}-${range.end.line}`);
 
 describe('scripts run under tests, traced line by line', () => {
-  const kept = { trace: process.env.COUPLING_SHELL_TRACE, prelude: process.env.COUPLING_SHELL_PRELUDE };
   let dir: string;
   let bin: string;
+  let restore: () => void;
   beforeEach(() => {
     dir = mkdtempSync(join(tmpdir(), 'shell-trace-'));
     bin = mkdtempSync(join(tmpdir(), 'shell-bin-'));
     writeFileSync(join(bin, 'curl'), '#!/bin/sh\nprintf "curl %s\\n" "$*"\n', { mode: 0o755 });
-    process.env.COUPLING_SHELL_TRACE = join(dir, 'run.trace');
-    process.env.COUPLING_SHELL_PRELUDE = writePrelude(dir);
+    restore = traceInto(dir);
   });
-  afterEach(() => {
-    for (const [name, value] of [['COUPLING_SHELL_TRACE', kept.trace], ['COUPLING_SHELL_PRELUDE', kept.prelude]] as const) {
-      if (value === undefined) delete process.env[name];
-      else process.env[name] = value;
-    }
-  });
+  afterEach(() => { restore(); });
   const run = (shell: ShellRun, cwd = ROOT) => spawnSync(shell.command, shell.args, { cwd, encoding: 'utf8', env: { PATH: `${bin}:${process.env.PATH}`, ROOT_URL: 'http://root', ...shell.env } });
 
   it('records every line a script ran, a command over several lines as one, and a script it starts', () => {

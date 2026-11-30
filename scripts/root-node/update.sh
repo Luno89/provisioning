@@ -301,6 +301,7 @@ ok "Now on ${NEW_COMMIT:0:12} ($(git log -1 --format=%s | cut -c1-60))"
 step "Keeping the host's settings"
 if [ -f scripts/root-node/harden-host.sh ]; then
   LAB="$LAB" bash scripts/root-node/harden-host.sh
+  bash scripts/root-node/k3s.sh || die "root's k3s did not take this release's settings; the step that failed says why above"
 else
   warn "this release predates harden-host.sh, so the host keeps the settings it has"
 fi

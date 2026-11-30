@@ -24,6 +24,18 @@ export function writePrelude(dir: string): string {
   return file;
 }
 
+export function traceInto(dir: string): () => void {
+  const kept = { COUPLING_SHELL_TRACE: process.env['COUPLING_SHELL_TRACE'], COUPLING_SHELL_PRELUDE: process.env['COUPLING_SHELL_PRELUDE'] };
+  process.env['COUPLING_SHELL_TRACE'] = join(dir, 'run.trace');
+  process.env['COUPLING_SHELL_PRELUDE'] = writePrelude(dir);
+  return () => {
+    for (const [name, value] of Object.entries(kept)) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  };
+}
+
 interface Tracing { trace: string; prelude: string }
 
 let shIsBash: boolean | undefined;

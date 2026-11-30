@@ -80,7 +80,7 @@ export function tiers(options: Tiers): TestProjectInlineConfiguration[] {
   return [
     {
       extends: true,
-      test: { name: 'unit', testTimeout: 0, hookTimeout: 0, globalSetup: [UNIT_WORLD], include: options.include, exclude: [...exclude, INTEGRATION, ONE_REAL, COMPONENT, CONTRACT, CONTAINER, ...integration], setupFiles: [OWN_HOME, STATUS_SETUP, UNIT_GUARD, ...setup, ...(options.unit?.setupFiles ?? []), COUPLING], expect: { requireAssertions: true } },
+      test: { name: 'unit', testTimeout: 0, hookTimeout: 0, globalSetup: [UNIT_WORLD], include: options.include, exclude: [...exclude, INTEGRATION, ONE_REAL, COMPONENT, CONTRACT, CONTAINER, ...integration, ...named(options.include, 'component'), ...named(options.include, 'contract'), ...named(options.include, 'container')], setupFiles: [OWN_HOME, STATUS_SETUP, UNIT_GUARD, ...setup, ...(options.unit?.setupFiles ?? []), COUPLING], expect: { requireAssertions: true } },
     },
     layer('component', named(options.include, 'component'), options.component, COMPONENT_GUARD),
     layer('contract', named(options.include, 'contract'), options.contract ?? options.component, CONTRACT_GUARD),

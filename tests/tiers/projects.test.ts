@@ -32,6 +32,16 @@ describe('the projects a workspace gets', () => {
 
 const matches = (globs: string[], file: string): boolean => globs.some((glob) => matchesGlob(file, glob));
 
+describe('the projects of a workspace that also runs files outside its own folder', () => {
+  const projects = tiers({ include: ['src/**/*.test.ts', '../../tests/root-steps/*.test.ts'] });
+
+  it.each(['component', 'contract', 'container', 'integration'])('take a *.%s.test file there in its own layer alone, never in unit', (kind) => {
+    const file = `../../tests/root-steps/k3s.${kind}.test.ts`;
+    const owners = projects.filter((one) => matches(one.test?.include ?? [], file) && !matches(one.test?.exclude ?? [], file)).map((one) => one.test?.name);
+    expect(owners).toEqual([kind]);
+  });
+});
+
 describe('the project a test file runs in', () => {
   it.each([
     ['src/a/b.test.ts', 'unit'],

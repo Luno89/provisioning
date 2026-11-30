@@ -154,13 +154,16 @@ export interface DisposableVmOptions {
   network?: string;
   lan?: LanSocket & { address: string; nameservers?: string[] };
   os?: VmOs;
+  baseImage?: string;
+  imageCaches?: boolean;
 }
 
 export async function createDisposableVm(name: string, options: DisposableVmOptions = {}): Promise<DisposableVm> {
   await checkPrereqs();
   const image = vmImageOf(options.os ?? 'ubuntu-22.04', JSON.parse(await fs.readFile(PINS_FILE, 'utf8')) as Parameters<typeof vmImageOf>[1]);
-  const baseImage = await ensureBaseImage(image);
-  await ensureImageCaches();
+  const baseImage = options.baseImage ?? await ensureBaseImage(image);
+  const caches = options.imageCaches ?? true;
+  if (caches) await ensureImageCaches();
 
   await fs.mkdir(WORK_DIR, { recursive: true });
   const workDir = await fs.mkdtemp(path.join(WORK_DIR, `disposable-vm-${name}-`));
@@ -199,10 +202,12 @@ export async function createDisposableVm(name: string, options: DisposableVmOpti
     'ssh_pwauth: false',
     'package_update: false',
     'package_upgrade: false',
-    'write_files:',
-    '  - path: /etc/rancher/k3s/registries.yaml',
-    '    content: |',
-    ...registriesYamlForVm(hostFromVm(options.network)).split('\n').map((line) => `      ${line}`),
+    ...(caches ? [
+      'write_files:',
+      '  - path: /etc/rancher/k3s/registries.yaml',
+      '    content: |',
+      ...registriesYamlForVm(hostFromVm(options.network)).split('\n').map((line) => `      ${line}`),
+    ] : []),
     ...(options.network ? [
       '  - path: /etc/systemd/resolved.conf.d/public.conf',
       '    content: |',

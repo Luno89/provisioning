@@ -184,30 +184,17 @@ native_k3s_ensure_running() {
     sudo systemctl start "$unit"
   fi
 
-  # Wait for the kubeconfig to appear and the API server to accept requests.
-  local deadline; deadline="$(($(date +%s) + 60))"
-  while [ ! -s "$kubeconfig" ] && [ "$(date +%s)" -lt "$deadline" ]; do
+  until [ -s "$kubeconfig" ]; do
+    native_k3s_is_active "$name" || { echo "  ❌ native k3s (${name}) stopped before it wrote its kubeconfig: journalctl -u ${unit} says why"; return 1; }
     sleep 1
   done
-  if [ ! -s "$kubeconfig" ]; then
-    echo "  ❌ native k3s (${name}) did not write a kubeconfig in time"
-    return 1
-  fi
 
-  echo "  ▶  waiting for API server + node to be ready..."
-  local node_deadline; node_deadline="$(($(date +%s) + 120))"
-  local node_ready=0
-  while [ "$(date +%s)" -lt "$node_deadline" ]; do
-    if KUBECONFIG="$kubeconfig" "$KUBECTL" get nodes 2>/dev/null | grep -q "Ready"; then
-      node_ready=1
-      break
-    fi
+  [ -x "$KUBECTL" ] || { echo "  ❌ native k3s (${name}) runs, but ${KUBECTL}, which reads its node, is not there: run npm run setup:binaries"; return 1; }
+  echo "  ▶  waiting for its node to be Ready..."
+  until [ "$(KUBECONFIG="$kubeconfig" "$KUBECTL" get nodes -o jsonpath='{.items[*].status.conditions[?(@.type=="Ready")].status}' 2>/dev/null)" = "True" ]; do
+    native_k3s_is_active "$name" || { echo "  ❌ native k3s (${name}) stopped before its node was Ready: journalctl -u ${unit} says why"; return 1; }
     sleep 2
   done
-  if [ "$node_ready" -ne 1 ]; then
-    echo "  ❌ native k3s (${name}) node didn't become Ready in time"
-    return 1
-  fi
 
   # Merge into the default kubeconfig, renamed to match k3d's context convention.
   local tmp; tmp="$(mktemp)"

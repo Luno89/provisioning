@@ -188,18 +188,18 @@
       "ciTool": true,
       "usedIn": [
         "scripts/ci-tools.sh",
-        "scripts/root-node/bootstrap.sh"
+        "scripts/root-node/packages.sh"
       ],
       "github": "sigstore/cosign",
       "uses": [
         {
-          "file": "scripts/root-node/bootstrap.sh",
+          "file": "scripts/root-node/packages.sh",
           "pattern": "COSIGN_VERSION=([0-9.]+)"
         }
       ],
       "shaUses": [
         {
-          "file": "scripts/root-node/bootstrap.sh",
+          "file": "scripts/root-node/packages.sh",
           "pattern": "COSIGN_SHA256=([0-9a-f]{64})"
         }
       ],
@@ -1548,7 +1548,7 @@
           "pattern": "TAILSCALE_VERSION = '([0-9.]+)'"
         },
         {
-          "file": "scripts/root-node/bootstrap.sh",
+          "file": "scripts/root-node/packages.sh",
           "pattern": "TAILSCALE_VERSION=([0-9.]+)"
         }
       ],
@@ -1582,7 +1582,7 @@
           "pattern": "DOCKER_VERSION=([0-9.]+)"
         },
         {
-          "file": "scripts/root-node/bootstrap.sh",
+          "file": "scripts/root-node/packages.sh",
           "pattern": "DOCKER_VERSION=([0-9.]+)"
         }
       ],
@@ -1788,7 +1788,7 @@
       "github": "containerd/containerd",
       "uses": [
         {
-          "file": "scripts/root-node/bootstrap.sh",
+          "file": "scripts/root-node/packages.sh",
           "pattern": "CONTAINERD_PACKAGE=([0-9.]+-[0-9]+)"
         }
       ],
@@ -1803,7 +1803,7 @@
       "github": "docker/buildx",
       "uses": [
         {
-          "file": "scripts/root-node/bootstrap.sh",
+          "file": "scripts/root-node/packages.sh",
           "pattern": "BUILDX_PACKAGE=([0-9.]+-[0-9]+)"
         }
       ],
@@ -1818,7 +1818,7 @@
       "github": "docker/compose",
       "uses": [
         {
-          "file": "scripts/root-node/bootstrap.sh",
+          "file": "scripts/root-node/packages.sh",
           "pattern": "COMPOSE_PACKAGE=([0-9.]+-[0-9]+)"
         }
       ],
@@ -1833,7 +1833,7 @@
       "github": "k3s-io/k3s-selinux",
       "uses": [
         {
-          "file": "scripts/root-node/bootstrap.sh",
+          "file": "scripts/root-node/packages.sh",
           "pattern": "K3S_SELINUX_PACKAGE=([0-9.]+-[0-9]+)"
         }
       ],
@@ -1847,7 +1847,7 @@
       "source": "https://download.docker.com/linux/rhel/gpg",
       "uses": [
         {
-          "file": "scripts/root-node/bootstrap.sh",
+          "file": "scripts/root-node/packages.sh",
           "pattern": "DOCKER_FINGERPRINT=([0-9A-F]{40})"
         }
       ]
@@ -1860,7 +1860,7 @@
       "source": "https://rpm.nodesource.com/gpgkey/ns-operations-public.key",
       "uses": [
         {
-          "file": "scripts/root-node/bootstrap.sh",
+          "file": "scripts/root-node/packages.sh",
           "pattern": "NODESOURCE_FINGERPRINT=([0-9A-F]{40})"
         }
       ]
@@ -1873,7 +1873,7 @@
       "source": "https://pkgs.tailscale.com/stable/rhel/10/repo.gpg",
       "uses": [
         {
-          "file": "scripts/root-node/bootstrap.sh",
+          "file": "scripts/root-node/packages.sh",
           "pattern": "TAILSCALE_FINGERPRINT=([0-9A-F]{40})"
         }
       ]
@@ -1886,7 +1886,7 @@
       "source": "https://rpm.rancher.io/public.key",
       "uses": [
         {
-          "file": "scripts/root-node/bootstrap.sh",
+          "file": "scripts/root-node/packages.sh",
           "pattern": "RANCHER_FINGERPRINT=([0-9A-F]{40})"
         }
       ]
