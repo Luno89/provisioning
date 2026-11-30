@@ -54,6 +54,16 @@ export interface DisposableVm {
   restore: (label: string) => Promise<void>;
   gone: () => Promise<string | undefined>;
   destroy: () => Promise<void>;
+  state: VmState;
+}
+
+export interface VmState {
+  name: string;
+  workDir: string;
+  port: number;
+  k3sApiPort: number;
+  username: string;
+  monitorPath: string;
 }
 
 function monitorCommand(socketPath: string, command: string): Promise<string> {
@@ -295,27 +305,44 @@ export async function createDisposableVm(name: string, options: DisposableVmOpti
     console.log(`  ↔ 127.0.0.1:${forward.host} reaches ${name}'s own 127.0.0.1:${forward.guest}`);
   }
 
+  return handleOf({ name, workDir, port: sshPort, k3sApiPort, username: image.user, monitorPath }, privateKey, destroy, gone);
+}
+
+function handleOf(state: VmState, privateKey: string, destroy: () => Promise<void>, gone: () => Promise<string | undefined>): DisposableVm {
+  const { name, monitorPath } = state;
+  const said = async (command: string, failure: string): Promise<void> => {
+    const refused = monitorRefusal(await monitorCommand(monitorPath, command), command);
+    if (refused) throw new Error(`${name} ${failure}: ${refused}`);
+  };
   return {
     host: '127.0.0.1',
-    port: sshPort,
-    k3sApiPort,
-    username: image.user,
-    privateKeyPath: keyPath,
+    port: state.port,
+    k3sApiPort: state.k3sApiPort,
+    username: state.username,
+    privateKeyPath: path.join(state.workDir, 'id_ed25519'),
     privateKey,
-    forward: async (hostPort, guestPort) => {
-      const command = `hostfwd_add tcp:127.0.0.1:${hostPort}-:${guestPort}`;
-      const refused = monitorRefusal(await monitorCommand(monitorPath, command), command);
-      if (refused) throw new Error(`${name} would not forward 127.0.0.1:${hostPort} to its port ${guestPort}: ${refused}`);
-    },
-    snapshot: async (label) => {
-      const refused = monitorRefusal(await monitorCommand(monitorPath, `savevm ${label}`), `savevm ${label}`);
-      if (refused) throw new Error(`${name} could not save its state as ${label}: ${refused}`);
-    },
-    restore: async (label) => {
-      const refused = monitorRefusal(await monitorCommand(monitorPath, `loadvm ${label}`), `loadvm ${label}`);
-      if (refused) throw new Error(`${name} could not go back to ${label}: ${refused}`);
-    },
+    forward: (hostPort, guestPort) => said(`hostfwd_add tcp:127.0.0.1:${hostPort}-:${guestPort}`, `would not forward 127.0.0.1:${hostPort} to its port ${guestPort}`),
+    snapshot: (label) => said(`savevm ${label}`, `could not save its state as ${label}`),
+    restore: (label) => said(`loadvm ${label}`, `could not go back to ${label}`),
     gone,
     destroy,
+    state,
   };
+}
+
+async function pidIn(workDir: string): Promise<number | undefined> {
+  const file = path.join(workDir, 'qemu.pid');
+  return fssync.existsSync(file) ? Number((await fs.readFile(file, 'utf8')).trim()) || undefined : undefined;
+}
+
+export async function attachDisposableVm(state: VmState): Promise<DisposableVm | undefined> {
+  const pid = await pidIn(state.workDir);
+  if (!pid || !running(pid) || !fssync.existsSync(state.monitorPath)) return undefined;
+  const destroy = async () => {
+    if (running(pid)) process.kill(pid, 'SIGKILL');
+    await fs.rm(state.workDir, { recursive: true, force: true });
+    await fs.rm(state.monitorPath, { force: true });
+  };
+  const gone = async () => (running(pid) ? undefined : `${state.name}'s QEMU process ${pid} is gone; see ${path.join(state.workDir, 'serial.log')}`);
+  return handleOf(state, await fs.readFile(path.join(state.workDir, 'id_ed25519'), 'utf8'), destroy, gone);
 }
