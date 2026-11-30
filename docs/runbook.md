@@ -87,6 +87,19 @@ whenever it changes. They live in `/opt/nowrinkles/apps/backend/.env` unless not
 
 Putting one back: write the line into `apps/backend/.env` as it was, `systemctl restart nowrinkles nowrinkles-workers`.
 
+### On a server you already have
+
+Any server you can reach over SSH as a user with passwordless sudo, running Ubuntu 24.04, from any provider:
+
+1. Save the DNS credentials for both zones under Cloud providers, as above.
+2. `cp scripts/root-node/root-host.example.json root-host.json` and fill it in: `ssh` (user@IPv4), both domains, your email for
+   Let's Encrypt, and each sign-in provider's client ID. Secrets never go in the file; the script asks for them hidden.
+3. With the dev stack running, `npm run root:host -- root-host.json`. It checks sudo, the OS and that root may sign in with a key,
+   then makes a Host Koala order for the server, puts that order's key on root, and follows the same steps a bought server takes:
+   the DNS records, the newest signed release, the bootstrap, the setup code printed once, reverse DNS and the mail check. Reverse
+   DNS is set through OVHcloud's keys when OVHcloud holds the address; otherwise the order says how to set it by hand.
+4. If it stops, fix what it says and run it again: it carries on the same order without asking again.
+
 ## 2. What runs on its own
 
 - **Backups**: `koala-backup.timer`, nightly at 03:30, runs `scripts/root-node/backup.sh` (restic, encrypted, to

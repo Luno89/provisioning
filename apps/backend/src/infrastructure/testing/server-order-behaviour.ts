@@ -232,6 +232,7 @@ export function serverOrderBehaviour(database: () => Promise<Database>): void {
     let cf: FakeDns;
     let pb: FakeDns;
     let ovhKeys: boolean;
+    let started: string[];
     let service: ServerOrderService;
     const OWN = { ip: '40.160.60.57', sshUser: 'ubuntu', domain: 'nowrinkles.dev', ingressDomain: 'nowrinkles.app', acmeEmail: 'me@example.com' };
     const KEYPAIR = { publicKey: 'ssh-ed25519 AAAA koala\n', privateKey: 'OWN-PRIVATE-KEY-TEXT' };
@@ -242,6 +243,7 @@ export function serverOrderBehaviour(database: () => Promise<Database>): void {
       cf = fakeCloudflare(['nowrinkles.dev']);
       pb = fakePorkbun(['nowrinkles.app']);
       ovhKeys = true;
+      started = [];
       const stored: Record<string, Record<string, string>> = { cloudflare: cf.good, porkbun: pb.good };
       service = new ServerOrderService({
         store: db.infrastructure,
@@ -250,10 +252,25 @@ export function serverOrderBehaviour(database: () => Promise<Database>): void {
           ovhAccountOf: async () => (ovhKeys ? { ...FAKE_OVH_KEYS, subsidiary: 'US' } : undefined),
           dnsCredentialsOf: async (_owner, provider) => stored[provider],
         },
+        startFollowing: async (order) => { started.push(order.id); return `root-node-${order.id}`; },
         lsRemote: async () => 'a\trefs/tags/v2026.10.29\n',
         fetchImpl: ovh.fetch,
         dns: new DnsProviders((input, init) => (input.startsWith('https://api.cloudflare.com') ? cf.fetch(input, init) : pb.fetch(input, init)), async (zone) => NAMESERVERS[zone] ?? []),
       });
+    });
+
+    it('begins following once when asked, again after it failed, and never for a bought server', async () => {
+      const order = await service.own('op', OWN, KEYPAIR);
+      expect(started).toEqual([]);
+      expect(await service.begin('op', order.id)).toMatchObject({ workflowId: `root-node-${order.id}`, state: 'waiting-ssh' });
+      await service.begin('op', order.id);
+      expect(started).toEqual([order.id]);
+      await service.failed(order.id, 'the bootstrap stopped');
+      expect(await service.begin('op', order.id)).toMatchObject({ state: 'waiting-ssh' });
+      expect(started).toEqual([order.id, order.id]);
+      await expect(service.begin('someone-else', order.id)).rejects.toThrow(/No such server order/);
+      await service.ready(order.id, undefined, 'v2026.10.29');
+      await expect(service.begin('op', order.id)).rejects.toThrow(/nothing to begin/);
     });
 
     it('records the server as waiting for SSH with Koala\'s key sealed, asking OVHcloud nothing', async () => {

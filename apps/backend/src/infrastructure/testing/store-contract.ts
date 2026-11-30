@@ -440,6 +440,21 @@ export function infrastructureStoreContract(make: () => Promise<InfrastructureSt
       expect(await store.getServerOrder('a')).toEqual(order('a', { log: ['one'] }));
     });
 
+    it('hears every write to one order, its log included, and nothing of another', async () => {
+      const store = await make();
+      await store.saveServerOrder(order('a'));
+      await store.saveServerOrder(order('b'));
+      const listening = hearing<string>((heard) => heard.length === 2);
+      const watching = store.watchServerOrder('a', (found) => listening.on(`${found.state} ${(found.log ?? []).join('|')}`));
+      await watching.ready;
+      await store.patchServerOrder('b', { state: 'dns' });
+      await store.patchServerOrder('a', { state: 'bootstrapping' });
+      await store.appendServerOrderLog('a', ['installing']);
+      await listening.done;
+      await watching.close();
+      expect(listening.heard).toEqual(['bootstrapping ', 'bootstrapping installing']);
+    });
+
     it('patches an order, stamps the time it was updated and answers with the order as it is now', async () => {
       const store = await make();
       await store.saveServerOrder(order('a', { log: ['one'] }));

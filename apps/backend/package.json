@@ -23,6 +23,7 @@
     "accounts": "tsx src/scripts/accounts.ts",
     "dns:check": "tsx src/scripts/dns-check.ts",
     "dns:issue-check": "tsx src/scripts/dns-issue-check.ts",
+    "root:host": "tsx src/scripts/root-host.ts",
     "ovh:quote": "tsx src/scripts/ovh-quote.ts",
     "lint": "eslint ."
   },

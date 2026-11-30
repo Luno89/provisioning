@@ -118,3 +118,5 @@ tests/.gate-checks.json
 /tests/.dev-stack.log
 
 .stryker-tmp/
+
+/root-host.json

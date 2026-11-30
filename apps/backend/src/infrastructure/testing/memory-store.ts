@@ -270,6 +270,11 @@ export class MemoryInfrastructureStore implements InfrastructureStore {
     return this.serverOrders.get(id);
   }
 
+  watchServerOrder(id: string, on: (order: ServerOrder) => void): Watching {
+    const stop = this.serverOrders.watch((order) => { if (order.id === id) on(order); });
+    return { ready: Promise.resolve(), close: async () => { stop(); } };
+  }
+
   async saveServerOrder(order: ServerOrder): Promise<void> {
     this.serverOrders.put(stored(order));
   }
