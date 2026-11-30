@@ -213,6 +213,9 @@ async function main(): Promise<void> {
   }
   note(`root keeps its hardening: SELinux enforcing, no redirects, kernel pointers and dmesg hidden, SSH by key for ${root.username} only, Docker confined by SELinux without new privileges and with rotating logs, daily security updates, a private kubeconfig and a kept journal`);
   await noSelinuxDenials(root, 'bootstrap.sh');
+  const runtime = await sh(root, 'sudo k3s crictl info');
+  assert.match(runtime, /"enableSelinux": true/, `root's k3s runs its pods without SELinux:\n${runtime.slice(0, 2000)}`);
+  note('root\'s k3s runs its pods confined by SELinux');
   note('SELinux denied nothing while bootstrap.sh installed root');
   await sh(root, `sudo dnf install -y -q epel-release >/dev/null && sudo dnf install -y -q lynis >/dev/null && sudo lynis audit system --quiet --no-colors --tests-from-group "${LYNIS_GROUPS}" >/dev/null 2>&1; true`);
   const lynis = Number((await sh(root, "sudo grep '^hardening_index=' /var/log/lynis-report.dat | cut -d= -f2")).trim());
