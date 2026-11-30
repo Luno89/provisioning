@@ -113,7 +113,8 @@ SystemMaxUse=1G
 MaxRetentionSec=14day
 CONF
 if [ "$CHANGED" = 1 ]; then
-  systemd-tmpfiles --create --prefix /var/log/journal && systemctl restart systemd-journald || die "journald did not restart with Koala's settings"
+  install -d -m 2755 -g systemd-journal /var/log/journal && restorecon -R /var/log/journal && systemd-tmpfiles --create --prefix /var/log/journal \
+    && systemctl restart systemd-journald && journalctl --flush || die "journald did not restart with Koala's settings"
 fi
 ok "the journal is kept on disk, at most 1 GB and 14 days"
 
