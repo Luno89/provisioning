@@ -187,10 +187,15 @@ write_if_changed /etc/rancher/k3s/config.yaml.d/koala-node-ports.yaml <<'CONF'
 kube-proxy-arg+:
   - nodeport-addresses=127.0.0.1/32,100.64.0.0/10
 CONF
-if [ "$CHANGED" = 1 ]; then
+PORTS_CHANGED="$CHANGED"
+write_if_changed /etc/rancher/k3s/config.yaml.d/koala-selinux.yaml <<'CONF'
+selinux: true
+CONF
+if [ "$PORTS_CHANGED" = 1 ] || [ "$CHANGED" = 1 ]; then
   if systemctl is-active --quiet "$K3S_UNIT"; then
     systemctl restart "$K3S_UNIT"
-    ok "k3s restarted, so kube-proxy takes the node port addresses"
+    ok "k3s restarted, so kube-proxy takes the node port addresses and its pods run confined by SELinux"
   fi
 fi
+ok "k3s runs its pods confined by SELinux"
 ok "k3s answers on its node ports only on 127.0.0.1 and the mesh, never on this host's public address (kube-proxy's rules run before firewalld's)"
