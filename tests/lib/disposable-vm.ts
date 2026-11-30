@@ -12,7 +12,8 @@
  * Requires `qemu-kvm`, `cloud-utils` (cloud-localds), and `genisoimage` to be installed, and
  * /dev/kvm to be accessible — fails fast with a clear message otherwise.
  */
-import { until } from './until.js';
+import { untilFileSays } from './watch-file.js';
+import { spawn } from 'child_process';
 import { succeeded, type Followed } from '@koala/engine-core/processes';
 import { here } from './processes.js';
 import fs from 'fs/promises';
@@ -55,6 +56,7 @@ export interface DisposableVm {
   gone: () => Promise<string | undefined>;
   destroy: () => Promise<void>;
   state: VmState;
+  exited?: Promise<string>;
 }
 
 export interface VmState {
@@ -246,7 +248,8 @@ export async function createDisposableVm(name: string, options: DisposableVmOpti
   // found that; measuring what's actually requested did.
   const memoryMB = options.memoryMB ?? await calculateRequiredVmMemoryMB();
   console.log(`  🚀 Booting ${name} (KVM-accelerated, ${memoryMB}MB RAM, SSH on 127.0.0.1:${sshPort}, k3s API on 127.0.0.1:${k3sApiPort})...`);
-  await succeeded(here, { command: 'qemu-system-x86_64', args: [
+  const qemuErr = path.join(workDir, 'qemu.err');
+  const qemu = spawn('qemu-system-x86_64', [
     '-enable-kvm',
     '-cpu', 'host',
     '-m', String(memoryMB),
@@ -259,9 +262,17 @@ export async function createDisposableVm(name: string, options: DisposableVmOpti
     '-drive', `file=${seedPath},if=virtio,format=raw,readonly=on`,
     '-nic', `user,${options.network ? `net=${options.network},` : ''}${options.lan ? `mac=${macs.uplink},` : ''}hostfwd=tcp::${sshPort}-:22,hostfwd=tcp::${k3sApiPort}-:6443${(options.forwards ?? []).map((forward) => `,hostfwd=tcp::${forward.host}-:${forward.guest}`).join('')}`,
     ...(options.lan ? ['-nic', lanNicArgument(options.lan, macs.lan)] : []),
-    '-daemonize',
-    '-pidfile', pidPath,
-  ] });
+  ], { detached: true, stdio: ['ignore', 'ignore', fssync.openSync(qemuErr, 'w')] });
+  const exited = new Promise<string>((resolve) => {
+    qemu.on('exit', (code, signal) => {
+      const said = fssync.existsSync(qemuErr) ? fssync.readFileSync(qemuErr, 'utf8').trim() : '';
+      resolve(`${name}'s QEMU ended (${signal ?? code})${said ? `: ${said}` : ''}; see ${serialLogPath} for its console`);
+    });
+    qemu.on('error', (error) => resolve(`${name}'s QEMU could not start: ${error.message}`));
+  });
+  qemu.unref();
+  if (qemu.pid === undefined) throw new Error(await exited);
+  await fs.writeFile(pidPath, String(qemu.pid));
 
   const qemuPid = async (): Promise<number | undefined> =>
     (fssync.existsSync(pidPath) ? Number((await fs.readFile(pidPath, 'utf8')).trim()) || undefined : undefined);
@@ -281,19 +292,16 @@ export async function createDisposableVm(name: string, options: DisposableVmOpti
     return running(pid) ? undefined : `${name}'s QEMU process ${pid} is gone; see ${serialLogPath} for boot console output`;
   };
   try {
-    await until(`${name} to finish booting and accept SSH`, async () => {
-      await succeeded(here, { command: 'ssh', args: [
-        '-i', keyPath,
-        '-p', String(sshPort),
-        '-o', 'StrictHostKeyChecking=no',
-        '-o', 'UserKnownHostsFile=/dev/null',
-        '-o', 'ConnectTimeout=5',
-        '-o', 'BatchMode=yes',
-        `${image.user}@127.0.0.1`,
-        'cloud-init status --wait',
-      ] });
-      return true;
-    }, gone);
+    await untilFileSays(serialLogPath, /Cloud-init v\. \S+ finished at/, exited);
+    await succeeded(here, { command: 'ssh', args: [
+      '-i', keyPath,
+      '-p', String(sshPort),
+      '-o', 'StrictHostKeyChecking=no',
+      '-o', 'UserKnownHostsFile=/dev/null',
+      '-o', 'BatchMode=yes',
+      `${image.user}@127.0.0.1`,
+      'cloud-init status --wait',
+    ] });
   } catch (err) {
     await destroy();
     throw err;
@@ -310,7 +318,7 @@ export async function createDisposableVm(name: string, options: DisposableVmOpti
     console.log(`  ↔ 127.0.0.1:${forward.host} reaches ${name}'s own 127.0.0.1:${forward.guest}`);
   }
 
-  return handleOf({ name, workDir, port: sshPort, k3sApiPort, username: image.user, monitorPath }, privateKey, destroy, gone);
+  return { ...handleOf({ name, workDir, port: sshPort, k3sApiPort, username: image.user, monitorPath }, privateKey, destroy, gone), exited };
 }
 
 function handleOf(state: VmState, privateKey: string, destroy: () => Promise<void>, gone: () => Promise<string | undefined>): DisposableVm {

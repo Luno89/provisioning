@@ -3,7 +3,6 @@ import { spawn } from 'node:child_process';
 import { appendFileSync, existsSync, readFileSync, renameSync, copyFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { createDisposableVm, type DisposableVm } from './disposable-vm.js';
-import { until, waiting } from './until.js';
 
 const ROOT = resolve(import.meta.dirname, '..', '..');
 const CACHE = join(ROOT, 'tests', '.vm-cache');
@@ -65,7 +64,8 @@ export async function rootBase(): Promise<string> {
     const built = await inStepVm(vm, `sudo bash ${STEP_REPO}/scripts/root-node/almalinux.sh /etc/os-release && sudo bash ${STEP_REPO}/scripts/root-node/packages.sh`);
     if (built.code !== 0) throw new Error(`root's packages did not install on the base image (${built.code}):\n${built.out.slice(-4000)}`);
     await inStepVm(vm, 'sudo rm -rf /opt/koala-steps && sudo sync && sudo poweroff');
-    await until('the base image VM to power off', async () => ((await vm.gone()) !== undefined ? true : waiting('still running')));
+    if (!vm.exited) throw new Error('the base image VM was not started by this process, so its power-off cannot be heard');
+    await vm.exited;
     copyFileSync(join(vm.state.workDir, 'disk.qcow2'), `${base}.partial`);
     renameSync(`${base}.partial`, base);
     return base;
