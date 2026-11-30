@@ -193,6 +193,7 @@ async function main(): Promise<void> {
   const devRoot = fileURLToPath(new URL('../../data/dev/root.env', import.meta.url));
   await access(devRoot).catch(() => { throw new Error('your dev Koala has no settings yet; start it with npm run dev, then run this again'); });
   dotenv.config({ path: devRoot, quiet: true });
+  dotenv.config({ path: fileURLToPath(new URL('../../.env', import.meta.url)), quiet: true });
   const settings = backendSettingsFrom(process.env);
   connectTemporalAs(settings);
   keepPayloadsIn(settings.mongo);
