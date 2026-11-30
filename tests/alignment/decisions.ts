@@ -745,4 +745,13 @@ export const DECISIONS: Decision[] = [
     ],
     reading: 'Every wait in the live suites ends on the thing it waits for or on the state that shows it will never come, and says which; none ends on a clock and none waits without an end. A real bug a suite finds is chased to its cause unasked.',
   },
+  {
+    id: 'root-os',
+    subject: 'Which Linux root runs on',
+    terms: ['AlmaLinux', 'ubuntu', 'secure', 'SELinux'],
+    words: [
+      { at: '2026-11-30T17:51', text: 'AlmaLinux from the start, its easy to reinstall the ox' },
+    ],
+    reading: 'Root runs on AlmaLinux, with SELinux enforcing, from its first install. The daily run proves root on AlmaLinux before the server is reinstalled with it and bootstrapped.',
+  },
 ];
