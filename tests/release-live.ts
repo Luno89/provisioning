@@ -9,7 +9,7 @@ import { createDisposableVm, findFreePort, type DisposableVm } from './lib/dispo
 import { buildAppImage } from './lib/gate-runs.js';
 import { UPGRADE_WORDS } from '../apps/backend/src/instances/lib/self-upgrade.js';
 import { dataVersionOf } from '../apps/backend/src/instances/lib/instance-updates.js';
-import { LAB_CA, UPDATE_COPIES, endsWith, failedUpgradeReports, imageTagOf, inFlightRefusal, unsignedRefusal, labDnsmasq, labFirewall, labHostsLine, noted, revisionRunning, selinuxDenials, STAND_IN_REF, unhostable, upgradeReports, type Report } from './lib/release-lab.js';
+import { LAB_CA, UPDATE_COPIES, endsWith, failedUpgradeReports, imageTagOf, inFlightRefusal, unsignedRefusal, labDnsmasq, labFirewall, labHostsLine, noted, revisionRunning, selinuxDenials, STAND_IN_REF, temporalCli, unhostable, upgradeReports, type Report } from './lib/release-lab.js';
 import { handOff, sessionFrom, type Side, signedInLanding } from './lib/handoff.js';
 import { until, Hopeless, waiting } from './lib/until.js';
 import { labFetch } from './lib/lab-fetch.js';
@@ -408,9 +408,12 @@ async function main(): Promise<void> {
   step(`root: update.sh ${candidateTag} refuses while a workflow runs on root's Temporal, then updates`);
   const temporal = (await sh(root, "sudo docker ps --filter label=com.docker.compose.service=temporal --format '{{.Names}}'")).trim().split('\n')[0]!;
   assert.ok(temporal, 'root has no Temporal container');
-  await sh(root, `sudo docker exec ${temporal} sh -c 'for address in 127.0.0.1:7236 temporal:7233; do temporal workflow start --address $address --task-queue release-live-in-flight --type ReleaseRehearsalInFlight --workflow-id release-live-in-flight >/dev/null && exit 0; done; exit 1'`);
+  const adminTools = (await sh(root, "sudo docker ps -a --filter label=com.docker.compose.service=temporal-schema --format '{{.Image}}'")).trim().split('\n')[0]!;
+  assert.ok(adminTools, "root has no container of Temporal's admin tools");
+  const cli = `sudo ${temporalCli(temporal, adminTools)}`;
+  await sh(root, `for address in 127.0.0.1:7236 temporal:7233; do ${cli} workflow start --address $address --task-queue release-live-in-flight --type ReleaseRehearsalInFlight --workflow-id release-live-in-flight >/dev/null && exit 0; done; exit 1`);
   await until('root\'s Temporal listing the workflow in flight', async () => {
-    const listed = await sh(root!, `sudo docker exec ${temporal} temporal workflow list --address 127.0.0.1:7236 --query 'WorkflowId="release-live-in-flight" AND ExecutionStatus="Running"'`);
+    const listed = await sh(root!, `${cli} workflow list --address 127.0.0.1:7236 --query 'WorkflowId="release-live-in-flight" AND ExecutionStatus="Running"'`);
     return /\brelease-live-in-flight\b/.test(listed) ? true : waiting(`the list: ${listed.trim().slice(0, 200) || 'empty'}`);
   }, gone);
   const refused = await inVm(root, `sudo bash ${UPDATE_SH} ${candidate}`);
@@ -418,7 +421,7 @@ async function main(): Promise<void> {
   assert.ok(refused.out.includes(inFlightRefusal(1)), `update.sh did not refuse with the expected words:\n${refused.out.slice(-800)}`);
   assert.equal(await rootHead(), previous, 'the refused update moved root');
   note(`refused: ${inFlightRefusal(1)}`);
-  await sh(root, `sudo docker exec ${temporal} sh -c 'for address in 127.0.0.1:7236 temporal:7233; do temporal workflow terminate --address $address --workflow-id release-live-in-flight --reason rehearsal >/dev/null && exit 0; done; exit 1'`);
+  await sh(root, `for address in 127.0.0.1:7236 temporal:7233; do ${cli} workflow terminate --address $address --workflow-id release-live-in-flight --reason rehearsal >/dev/null && exit 0; done; exit 1`);
   const unsigned = await inVm(root, `sudo bash ${UPDATE_SH} ${UNSIGNED_REF}`);
   assert.notEqual(unsigned.code, 0, `update.sh moved root onto ${UNSIGNED_REF}, which nobody signed`);
   assert.ok(unsigned.out.includes(unsignedRefusal(UNSIGNED_REF, SIGNERS)), `update.sh did not refuse ${UNSIGNED_REF} with the expected words:\n${unsigned.out.slice(-800)}`);
