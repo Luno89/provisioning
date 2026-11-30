@@ -204,7 +204,7 @@ async function main(): Promise<void> {
     'systemctl is-enabled dnf-automatic.timer',
     'grep -E "^(upgrade_type|apply_updates) = " /etc/dnf/automatic.conf',
     'sudo stat -c %a /var/lib/rancher/k3s-provisioning-lunorica/kubeconfig.yaml',
-    'test -d /var/log/journal && echo journal-kept',
+    'sudo find /var/log/journal -name system.journal | grep -q . && echo journal-kept',
   ].join(' && '));
   for (const line of ['Enforcing\n', '0\n2\n1\n1', 'permitrootlogin no', 'passwordauthentication no', 'kbdinteractiveauthentication no', `allowusers ${root.username}`, 'x11forwarding no', 'local true', 'name=selinux', 'no-new-privileges', '\nenabled\n', 'upgrade_type = security', 'apply_updates = yes', '\n600\n', 'journal-kept']) {
     assert.ok(hardened.includes(line), `root's hardening is missing ${JSON.stringify(line)}:\n${hardened}`);
