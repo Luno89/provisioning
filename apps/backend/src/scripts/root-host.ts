@@ -1,3 +1,4 @@
+import { ignore } from '@koala/engine-core/failures';
 import dotenv from 'dotenv';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
@@ -19,7 +20,7 @@ export interface RootHostAsk {
 }
 
 export interface RootHostDeps {
-  orders: Pick<ServerOrderService, 'list' | 'own' | 'begin' | 'setupCode'>;
+  orders: Pick<ServerOrderService, 'list' | 'get' | 'own' | 'begin' | 'setupCode' | 'sshKey'>;
   owner: string;
   processes?: Processes;
   ask: (prompt: string) => Promise<string>;
@@ -28,7 +29,14 @@ export interface RootHostDeps {
   log: (line: string) => void;
 }
 
-const ENDED = new Set(['ready', 'stopped', 'quote-cancelled']);
+const GONE = new Set(['stopped', 'quote-cancelled']);
+
+export function newLines(before: readonly string[], now: readonly string[]): string[] {
+  for (let kept = Math.min(before.length, now.length); kept > 0; kept -= 1) {
+    if (now.slice(0, kept).every((line, at) => line === before[before.length - kept + at])) return now.slice(kept);
+  }
+  return [...now];
+}
 const FIELDS = ['ssh', 'domain', 'ingressDomain', 'email'] as const;
 
 export function rootHostFile(text: string): RootHostAsk | { problem: string } {
@@ -63,8 +71,8 @@ export function rootHostFile(text: string): RootHostAsk | { problem: string } {
   return {
     ip: ssh[2]!,
     sshUser: ssh[1]!,
-    domain: (file['domain'] as string).trim(),
-    ingressDomain: (file['ingressDomain'] as string).trim(),
+    domain: (file['domain'] as string).trim().toLowerCase(),
+    ingressDomain: (file['ingressDomain'] as string).trim().toLowerCase(),
     email: (file['email'] as string).trim(),
     signIn,
   };
@@ -74,7 +82,6 @@ const CHECK = [
   'sudo -n true 2>/dev/null || exit 10',
   '. /etc/os-release',
   'echo "os=$ID $VERSION_ID"',
-  'echo "rootlogin=$(sudo sshd -T 2>/dev/null | awk \'$1 == "permitrootlogin" { print $2 }\')"',
 ].join('\n');
 
 const PUBLIC_KEY = /^ssh-ed25519 [A-Za-z0-9+/=]+(?: [\w.@-]+)?$/;
@@ -101,10 +108,13 @@ export async function rootHost(text: string, deps: RootHostDeps): Promise<boolea
   const said = (name: string) => lines.find((line) => line.startsWith(`${name}=`))?.slice(name.length + 1).trim() ?? '';
   const os = said('os');
   if (os !== 'ubuntu 24.04') return refuse(`${file.ip} runs ${os || 'an OS that does not say'}; root installs only on Ubuntu 24.04 for now.`);
-  if (said('rootlogin') === 'no') return refuse(`${file.ip}'s SSH has PermitRootLogin no, so Koala cannot sign in as root with its key; set it to prohibit-password and restart ssh.`);
 
-  const open = (await deps.orders.list(deps.owner)).find((order) => order.provider === 'own' && order.ip === file.ip && order.domain === file.domain && !ENDED.has(order.state));
-  let order = open;
+  const known = (await deps.orders.list(deps.owner)).find((order) => order.provider === 'own' && order.ip === file.ip && order.domain === file.domain && !GONE.has(order.state));
+  if (known?.state === 'ready') {
+    log(`Root already runs at https://app.${file.domain} on ${file.ip} (order ${known.id}); there is nothing to do.`);
+    return true;
+  }
+  let order = known;
   if (!order) {
     const providers = rootSignInProviders(file.domain);
     const signIn = [];
@@ -120,14 +130,18 @@ export async function rootHost(text: string, deps: RootHostDeps): Promise<boolea
   if (!PUBLIC_KEY.test(key)) return refuse(`The order's key is not an ed25519 public key: ${key}`);
   const keyed = await runScriptOverSsh(person, keyScript(key), (line) => log(line), deps.processes ?? nodeProcesses);
   if (keyed !== 0) return refuse(`Putting Koala's key on ${file.ip} ended with ${keyed}.`);
+  const asRoot: string[] = [];
+  const { privateKey } = await deps.orders.sshKey(deps.owner, order.id);
+  const rooted = await runScriptOverSsh({ host: file.ip, privateKey }, 'true', (line) => asRoot.push(line), deps.processes ?? nodeProcesses);
+  if (rooted !== 0) return refuse(`root on ${file.ip} does not take Koala's key (${rooted}): ${asRoot.join(' ').trim() || 'nothing said'}. Let root sign in with a key in sshd_config (PermitRootLogin prohibit-password, root not left out by AllowUsers or a Match block), then run this again.`);
   log(`Koala's key is on root@${file.ip}; following the install (order ${order.id}).`);
 
+  let heardLog = (await deps.orders.get(deps.owner, order.id)).log ?? [];
   await deps.orders.begin(deps.owner, order.id);
-  let shown = 0;
   let codeShown = false;
   const heard = async (now: ServerOrderView) => {
-    for (const line of (now.log ?? []).slice(shown)) log(line);
-    shown = Math.max(shown, now.log?.length ?? 0);
+    for (const line of newLines(heardLog, now.log ?? [])) log(line);
+    heardLog = now.log ?? heardLog;
     if (now.state === 'ready' && now.hasSetupCode && !codeShown) {
       codeShown = true;
       log(`Setup code (shown once): ${await deps.orders.setupCode(deps.owner, now.id)}`);
@@ -195,7 +209,7 @@ async function main(): Promise<void> {
       keypair: () => generateSshKeypair('koala-root'),
       log: (line) => console.log(line),
       follow: async (id, heard) => {
-        const watching = db.infrastructure.watchServerOrder(id, () => { void orders.get(owner, id).then(heard); });
+        const watching = db.infrastructure.watchServerOrder(id, () => { orders.get(owner, id).then(heard, ignore('the record is read once more when the workflow ends')); });
         await watching.ready;
         heard(await orders.get(owner, id));
         const { workflowId } = await orders.get(owner, id);
