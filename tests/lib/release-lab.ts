@@ -9,6 +9,28 @@ export const labHostsLine = (domain: string, address: string): string => `${addr
 export const labDnsmasq = (domain: string, address: string): string =>
   ['bind-interfaces', `listen-address=${address},127.0.0.1`, `address=/${domain}/${address}`, ''].join('\n');
 
+export const temporalCli = (server: string, adminTools: string): string =>
+  `docker run --rm --network "container:${server}" --entrypoint temporal "${adminTools}"`;
+
+export const LAB_CA ='/etc/pki/ca-trust/source/anchors/koala-lab.crt';
+
+export const labFirewall = (lan: string, apiPort: number): string[] =>
+  [['53', 'udp'], ['53', 'tcp'], [String(apiPort), 'tcp']].map(([port, protocol]) => `rule family="ipv4" source address="${lan}" port port="${port}" protocol="${protocol}" accept`);
+
+const field = (line: string, name: string): string | undefined => new RegExp(`(?:^|\\s)${name}=("?)([^"\\s]+)\\1`).exec(line)?.[2];
+
+export function selinuxDenials(ausearch: string): string[] {
+  return ausearch.split('\n').filter((line) => /avc:\s+denied/.test(line)).map((line) => {
+    const permissions = /denied\s+\{\s*([^}]+?)\s*\}/.exec(line)?.[1] ?? '';
+    const comm = field(line, 'comm');
+    const name = field(line, 'name');
+    const tclass = field(line, 'tclass') ?? '';
+    const tcontext = field(line, 'tcontext') ?? '';
+    const what = name ? `${name} (${tcontext}, ${tclass})` : `${tclass} (${tcontext})`;
+    return `${comm ? `${comm} ` : ''}denied ${permissions} on ${what} from ${field(line, 'scontext') ?? ''}`;
+  });
+}
+
 export interface Report { status: string; detail?: string | undefined }
 
 export function noted(trail: Report[], next: Report): Report[] {
@@ -49,6 +71,7 @@ export interface UnhostableRelease { tag: string; why: string }
 
 export const UNHOSTABLE_RELEASES: readonly UnhostableRelease[] = [
   { tag: 'v2026.10.23', why: 'its Temporal health check dials the Docker gateway, which a hardened root no longer publishes on' },
+  { tag: 'v2026.11.25-2', why: 'its root scripts install on Ubuntu, and root runs on AlmaLinux 10 from its first install' },
 ];
 
 export const unhostable = (tag: string): UnhostableRelease | undefined => UNHOSTABLE_RELEASES.find((release) => release.tag === tag);

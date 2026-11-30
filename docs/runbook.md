@@ -89,7 +89,7 @@ Putting one back: write the line into `apps/backend/.env` as it was, `systemctl 
 
 ### On a server you already have
 
-Any server running Ubuntu 24.04, from any provider, that you can reach as root:
+Any server running AlmaLinux 10 with SELinux enforcing, from any provider, that you can reach as root (the scripts refuse any other system):
 
 1. Copy the one script over: `scp scripts/root-node/install-root.sh <user>@<server>:`.
 2. On the server, `sudo -i`, then `bash /home/<user>/install-root.sh`. It asks for both domains, your email for Let's Encrypt,
@@ -194,7 +194,7 @@ data (it lives on the person's machine).
   to the address). Send yourself a test from Settings → Notifications and read the received headers for `spf=pass` and
   `dkim=pass`; once real mail passes both, DMARC can go from `p=none` to `p=quarantine`. If OVHcloud blocks port 25, set
   `MAIL_RELAYHOST` (see `docker-compose.mail.yml`).
-- **A node port answering from outside**: kube-proxy's rules run before ufw's, so root's k3s must keep
+- **A node port answering from outside**: kube-proxy's rules run before firewalld's, so root's k3s must keep
   `/etc/rancher/k3s/config.yaml.d/koala-node-ports.yaml` (node ports only on 127.0.0.1 and the mesh).
   `scripts/root-node/harden-host.sh` writes it back and restarts k3s; `update.sh` runs it on every release.
 - **Logs**: `journalctl -u nowrinkles -f`, `journalctl -u nowrinkles-workers -f`, `docker logs nowrinkles-caddy`,

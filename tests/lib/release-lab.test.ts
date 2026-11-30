@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { UPDATE_COPIES, endsWith, failedUpgradeReports, imageTagOf, inFlightRefusal, unsignedRefusal, labDnsmasq, labHostsLine, noted, revisionRunning, STAND_IN_REF, UNHOSTABLE_RELEASES, unhostable, upgradeReports } from './release-lab.js';
+import { UPDATE_COPIES, endsWith, failedUpgradeReports, imageTagOf, inFlightRefusal, unsignedRefusal, labDnsmasq, labFirewall, labHostsLine, noted, revisionRunning, selinuxDenials, STAND_IN_REF, temporalCli, UNHOSTABLE_RELEASES, unhostable, upgradeReports } from './release-lab.js';
 
 describe('the release lab', () => {
   it('names an image by the first twelve characters of its commit', () => {
@@ -13,6 +13,30 @@ describe('the release lab', () => {
 
   it('answers every name under the domain with root from dnsmasq on the lan and loopback only', () => {
     expect(labDnsmasq('koala.internal', '10.77.0.1')).toBe('bind-interfaces\nlisten-address=10.77.0.1,127.0.0.1\naddress=/koala.internal/10.77.0.1\n');
+  });
+
+  it('opens the lab DNS and root\'s API to the lan alone, through firewalld', () => {
+    expect(labFirewall('10.77.0.0/24', 3001)).toEqual([
+      'rule family="ipv4" source address="10.77.0.0/24" port port="53" protocol="udp" accept',
+      'rule family="ipv4" source address="10.77.0.0/24" port port="53" protocol="tcp" accept',
+      'rule family="ipv4" source address="10.77.0.0/24" port port="3001" protocol="tcp" accept',
+    ]);
+  });
+
+  it('reads the SELinux denials ausearch found, and none when it found nothing', () => {
+    expect(selinuxDenials('<no matches>\n')).toEqual([]);
+    const found = [
+      '----',
+      'time->Mon Nov 30 10:12:01 2026',
+      'type=AVC msg=audit(1796040721.123:412): avc:  denied  { write } for  pid=2211 comm="caddy" name="koala-caddy" dev="tmpfs" ino=17 scontext=system_u:system_r:container_t:s0:c1,c2 tcontext=system_u:object_r:var_run_t:s0 tclass=dir permissive=0',
+      '----',
+      'type=USER_AVC msg=audit(1796040722.5:413): pid=1 uid=0 msg=\'avc:  denied  { status } for auid=n/a uid=0 gid=0 cmdline="" scontext=system_u:system_r:init_t:s0 tcontext=system_u:system_r:init_t:s0 tclass=system permissive=0\'',
+      '',
+    ].join('\n');
+    expect(selinuxDenials(found)).toEqual([
+      'caddy denied write on koala-caddy (system_u:object_r:var_run_t:s0, dir) from system_u:system_r:container_t:s0:c1,c2',
+      'denied status on system (system_u:system_r:init_t:s0) from system_u:system_r:init_t:s0',
+    ]);
   });
 
   it('keeps a trail of what root reported, without repeats', () => {
@@ -49,6 +73,13 @@ describe('the release lab', () => {
     for (const name of UPDATE_COPIES.filter((file) => file !== 'update.sh')) expect(update, `update.sh no longer uses ${name}`).toContain(name);
   });
 
+  it('reaches root\'s Temporal with the temporal CLI of Temporal\'s own admin tools, in the server\'s network, as update.sh does, since the server image has no CLI', () => {
+    expect(temporalCli('nowrinkles-temporal-1', 'temporalio/admin-tools:1.32.2')).toBe('docker run --rm --network "container:nowrinkles-temporal-1" --entrypoint temporal "temporalio/admin-tools:1.32.2"');
+    const script = readFileSync(new URL('../../scripts/root-node/update.sh', import.meta.url), 'utf8');
+    expect(script).toContain(temporalCli('${TEMPORAL}', '${TEMPORAL_CLI}'));
+    expect(script).not.toMatch(/docker exec "\$TEMPORAL" temporal /);
+  });
+
   it('says what update.sh refuses with', () => {
     expect(inFlightRefusal(1)).toBe('1 workflow(s) are running. Wait, or re-run with --force (costs them one retry attempt).');
     const script = readFileSync(new URL('../../scripts/root-node/update.sh', import.meta.url), 'utf8');
@@ -69,6 +100,7 @@ describe('the release lab', () => {
 
   it('knows the releases a hardened root cannot run, with why, and the lab tag that stands in for one', () => {
     expect(unhostable('v2026.10.23')?.why).toMatch(/Temporal health check/);
+    expect(unhostable('v2026.11.25-2')?.why).toBe('its root scripts install on Ubuntu, and root runs on AlmaLinux 10 from its first install');
     expect(unhostable('v2026.10.29')).toBeUndefined();
     expect(UNHOSTABLE_RELEASES.every((release) => /^v\d{4}\.\d{2}\.\d{2}(-\d+)?$/.test(release.tag) && release.why.length > 0)).toBe(true);
     expect(STAND_IN_REF).toMatch(/^v2099\./);

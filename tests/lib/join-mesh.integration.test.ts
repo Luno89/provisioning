@@ -11,7 +11,7 @@ const dirs: string[] = [];
 const TAILSCALE = `#!/usr/bin/env bash
 case "$1" in
   ip) [ -f "$STUB/joined" ] && echo 100.64.0.1 ;;
-  up) echo $$ > "$STUB/up.pid"; exec bash "$STUB/up" ;;
+  up) echo $$ > "$STUB/up.pid"; echo "$*" > "$STUB/up.args"; exec bash "$STUB/up" ;;
 esac
 `;
 const JOURNALCTL = `#!/usr/bin/env bash
@@ -33,7 +33,8 @@ function joinMesh(up: string, journal: string[] = []) {
   });
   let upAlive = existsSync(join(stub, 'up.pid'));
   if (upAlive) try { process.kill(Number(readFileSync(join(stub, 'up.pid'), 'utf8')), 0); } catch { upAlive = false; }
-  return { code: ran.status, out: ran.stdout.trim(), err: ran.stderr, upAlive };
+  const upArgs = existsSync(join(stub, 'up.args')) ? readFileSync(join(stub, 'up.args'), 'utf8').trim() : '';
+  return { code: ran.status, out: ran.stdout.trim(), err: ran.stderr, upAlive, upArgs };
 }
 
 afterEach(() => {
@@ -41,6 +42,12 @@ afterEach(() => {
 });
 
 describe('root joining its own mesh', () => {
+  it('keeps this host\'s own DNS, taking none from the mesh', () => {
+    const ran = joinMesh('touch "$STUB/joined"');
+    expect(ran.code).toBe(0);
+    expect(ran.upArgs.split(' ')).toContain('--accept-dns=false');
+  });
+
   it('prints the mesh address once Tailscale has joined', () => {
     const ran = joinMesh('sleep 1; touch "$STUB/joined"');
     expect(ran.code).toBe(0);

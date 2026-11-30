@@ -1783,8 +1783,8 @@
       "kind": "binary",
       "name": "containerd.io",
       "version": "2.4.1-2",
-      "where": "root, from Docker's signed apt repository",
-      "source": "https://download.docker.com/linux/ubuntu",
+      "where": "root, from Docker's signed RPM repository for RHEL 10",
+      "source": "https://download.docker.com/linux/rhel/10/x86_64/stable",
       "github": "containerd/containerd",
       "uses": [
         {
@@ -1798,8 +1798,8 @@
       "kind": "binary",
       "name": "docker-buildx-plugin",
       "version": "0.38.0-1",
-      "where": "root, from Docker's signed apt repository",
-      "source": "https://download.docker.com/linux/ubuntu",
+      "where": "root, from Docker's signed RPM repository for RHEL 10",
+      "source": "https://download.docker.com/linux/rhel/10/x86_64/stable",
       "github": "docker/buildx",
       "uses": [
         {
@@ -1813,8 +1813,8 @@
       "kind": "binary",
       "name": "docker-compose-plugin",
       "version": "5.6.0-1",
-      "where": "root, from Docker's signed apt repository",
-      "source": "https://download.docker.com/linux/ubuntu",
+      "where": "root, from Docker's signed RPM repository for RHEL 10",
+      "source": "https://download.docker.com/linux/rhel/10/x86_64/stable",
       "github": "docker/compose",
       "uses": [
         {
@@ -1823,6 +1823,73 @@
         }
       ],
       "released": "2026-10-02T15:36:44Z"
+    },
+    {
+      "kind": "binary",
+      "name": "k3s-selinux",
+      "version": "1.6-1",
+      "where": "root, from Rancher's signed RPM repository: the stable el9 build that k3s's own installer picks for AlmaLinux 10",
+      "source": "https://rpm.rancher.io/k3s/stable/common/centos/9/noarch",
+      "github": "k3s-io/k3s-selinux",
+      "uses": [
+        {
+          "file": "scripts/root-node/bootstrap.sh",
+          "pattern": "K3S_SELINUX_PACKAGE=([0-9.]+-[0-9]+)"
+        }
+      ],
+      "released": "2024-09-16T17:04:13Z"
+    },
+    {
+      "kind": "data",
+      "name": "docker-rpm-signing-key",
+      "version": "060A61C51B558A7F742B77AAC52FEB6B621E9F35",
+      "where": "root: the fingerprint of the key Docker signs its RHEL packages with",
+      "source": "https://download.docker.com/linux/rhel/gpg",
+      "uses": [
+        {
+          "file": "scripts/root-node/bootstrap.sh",
+          "pattern": "DOCKER_FINGERPRINT=([0-9A-F]{40})"
+        }
+      ]
+    },
+    {
+      "kind": "data",
+      "name": "nodesource-rpm-signing-key",
+      "version": "242B813831AF09562B6C46F76B88DA4E3AF28A14",
+      "where": "root: the fingerprint of the key NodeSource signs its RPMs with",
+      "source": "https://rpm.nodesource.com/gpgkey/ns-operations-public.key",
+      "uses": [
+        {
+          "file": "scripts/root-node/bootstrap.sh",
+          "pattern": "NODESOURCE_FINGERPRINT=([0-9A-F]{40})"
+        }
+      ]
+    },
+    {
+      "kind": "data",
+      "name": "tailscale-rpm-signing-key",
+      "version": "2596A99EAAB33821893C0A79458CA832957F5868",
+      "where": "root: the fingerprint of the key Tailscale signs its RHEL 10 repository and packages with",
+      "source": "https://pkgs.tailscale.com/stable/rhel/10/repo.gpg",
+      "uses": [
+        {
+          "file": "scripts/root-node/bootstrap.sh",
+          "pattern": "TAILSCALE_FINGERPRINT=([0-9A-F]{40})"
+        }
+      ]
+    },
+    {
+      "kind": "data",
+      "name": "rancher-rpm-signing-key",
+      "version": "C8CFF216455126E9B9C918BE925EA29AE257814A",
+      "where": "root: the fingerprint of the key Rancher signs k3s-selinux with",
+      "source": "https://rpm.rancher.io/public.key",
+      "uses": [
+        {
+          "file": "scripts/root-node/bootstrap.sh",
+          "pattern": "RANCHER_FINGERPRINT=([0-9A-F]{40})"
+        }
+      ]
     },
     {
       "kind": "go",

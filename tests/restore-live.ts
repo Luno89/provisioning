@@ -180,6 +180,7 @@ async function teardown(): Promise<void> {
   for (const tunnel of tunnels) tunnel.kill();
   issuerProcess?.kill('SIGTERM');
   for (const root of roots) await root.vm.destroy().catch(() => undefined);
+  if (mirror) await (await mirror).close();
   try { run('docker', ['rm', '-f', MINIO]); } catch { /* gone */ }
   if (work) rmSync(work, { recursive: true, force: true });
 }

@@ -14,7 +14,7 @@ function closeSsh(sessions: string[], meshIp = '100.64.0.1', args: string[] = []
     id: 'echo 0',
     tailscale: meshIp ? `echo ${meshIp}` : 'exit 1',
     ss: `cat "$STUB/sessions"`,
-    ufw: 'echo "$*" >> "$STUB/ufw.log"',
+    'firewall-cmd': 'echo "$*" >> "$STUB/firewall.log"',
   };
   for (const [name, body] of Object.entries(tools)) {
     writeFileSync(join(stub, name), `#!/usr/bin/env bash\n${body}\n`);
@@ -22,8 +22,8 @@ function closeSsh(sessions: string[], meshIp = '100.64.0.1', args: string[] = []
   }
   writeFileSync(join(stub, 'sessions'), sessions.map((line) => `${line}\n`).join(''));
   const ran = spawnScript(SCRIPT, args, { encoding: 'utf8', env: { ...process.env, PATH: `${stub}:${process.env.PATH}`, STUB: stub, KOALA_ETC: join(stub, 'etc') } });
-  const ufw = existsSync(join(stub, 'ufw.log')) ? readFileSync(join(stub, 'ufw.log'), 'utf8').trim().split('\n') : [];
-  return { code: ran.status, said: ran.stdout + ran.stderr, ufw, recorded: existsSync(join(stub, 'etc', 'ssh-over-mesh')) };
+  const firewall = existsSync(join(stub, 'firewall.log')) ? readFileSync(join(stub, 'firewall.log'), 'utf8').trim().split('\n') : [];
+  return { code: ran.status, said: ran.stdout + ran.stderr, firewall, recorded: existsSync(join(stub, 'etc', 'ssh-over-mesh')) };
 }
 
 afterEach(() => {
@@ -35,7 +35,7 @@ describe('closing SSH to the internet', () => {
     const ran = closeSsh(['0      0      203.0.113.9:22      198.51.100.4:51000']);
     expect(ran.code).toBe(1);
     expect(ran.said).toContain('no SSH session arrives over the mesh (at 100.64.0.1)');
-    expect(ran.ufw).toEqual([]);
+    expect(ran.firewall).toEqual([]);
     expect(ran.recorded).toBe(false);
   });
 
@@ -48,13 +48,13 @@ describe('closing SSH to the internet', () => {
   it('opens SSH on the mesh before closing it to the internet, once someone is signed in over it, and remembers', () => {
     const ran = closeSsh(['0      0      100.64.0.1:22      100.64.0.7:51000']);
     expect(ran.code).toBe(0);
-    expect(ran.ufw).toEqual(['allow in on tailscale0 to any port 22 proto tcp', 'delete allow OpenSSH']);
+    expect(ran.firewall).toEqual(['--permanent --zone=koala-mesh --add-service=ssh', '--permanent --zone=public --remove-service=ssh', '--reload']);
     expect(ran.recorded).toBe(true);
   });
 
   it('opens it to the internet again when asked', () => {
     const ran = closeSsh([], '100.64.0.1', ['--public']);
     expect(ran.code).toBe(0);
-    expect(ran.ufw).toEqual(['allow OpenSSH']);
+    expect(ran.firewall).toEqual(['--permanent --zone=public --add-service=ssh', '--reload']);
   });
 });

@@ -4,12 +4,12 @@ import { randomBytes } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { k3sMirror } from './lib/k3s-mirror.js';
+import { k3sMirror, type K3sMirror } from './lib/k3s-mirror.js';
 import { createDisposableVm, findFreePort, type DisposableVm } from './lib/disposable-vm.js';
 import { buildAppImage } from './lib/gate-runs.js';
 import { UPGRADE_WORDS } from '../apps/backend/src/instances/lib/self-upgrade.js';
 import { dataVersionOf } from '../apps/backend/src/instances/lib/instance-updates.js';
-import { UPDATE_COPIES, endsWith, failedUpgradeReports, imageTagOf, inFlightRefusal, unsignedRefusal, labDnsmasq, labHostsLine, noted, revisionRunning, STAND_IN_REF, unhostable, upgradeReports, type Report } from './lib/release-lab.js';
+import { LAB_CA, UPDATE_COPIES, endsWith, failedUpgradeReports, imageTagOf, inFlightRefusal, unsignedRefusal, labDnsmasq, labFirewall, labHostsLine, noted, revisionRunning, selinuxDenials, STAND_IN_REF, temporalCli, unhostable, upgradeReports, type Report } from './lib/release-lab.js';
 import { handOff, sessionFrom, type Side, signedInLanding } from './lib/handoff.js';
 import { until, Hopeless, waiting } from './lib/until.js';
 import { labFetch } from './lib/lab-fetch.js';
@@ -21,6 +21,7 @@ const UNHOSTED = unhostable(PREVIOUS_REF);
 const PREVIOUS_LABEL = UNHOSTED ? STAND_IN_REF : PREVIOUS_REF;
 const DOMAIN = 'koala.internal';
 const ROOT_LAN = '10.77.0.1';
+const LAN = '10.77.0.0/24';
 const INSTANCE_LAN = '10.77.0.2';
 const ROOT_PORT = 3001;
 const ROOT_URL = `http://app.${DOMAIN}:${ROOT_PORT}`;
@@ -66,10 +67,17 @@ async function sh(vm: DisposableVm, command: string, stream = false): Promise<st
   return out;
 }
 
+async function noSelinuxDenials(vm: DisposableVm, after: string): Promise<void> {
+  const { code, out } = await inVm(vm, 'sudo ausearch -m AVC,USER_AVC,SELINUX_ERR -ts boot');
+  if (code !== 0 && !out.includes('<no matches>')) throw new Error(`ausearch could not read root's audit log: ${out.slice(-1000)}`);
+  assert.deepEqual(selinuxDenials(out), [], `SELinux denied root something after ${after}:\n${out.slice(-4000)}`);
+}
+
 interface Answer { status: number; body: string; headers: Record<string, string>; cookies: string[] }
 interface UpdatesSeen { auto: boolean; picked?: string; running?: string; target: string; checking?: string; releases: { imageTag: string; current: boolean; choosable: boolean; withdrawn?: { at: string; by: string } }[] }
 
 let work = '';
+let mirror: K3sMirror | undefined;
 let root: DisposableVm | undefined;
 let instance: DisposableVm | undefined;
 const gone = async (): Promise<string | undefined> => (await root?.gone()) ?? (await instance?.gone());
@@ -129,11 +137,12 @@ const SANDBOX_PROCEDURE = (id: string) => ({ schema: 2, id, version: '1', name: 
 async function teardown(): Promise<void> {
   await instance?.destroy();
   await root?.destroy();
+  await mirror?.close();
   if (work) rmSync(work, { recursive: true, force: true });
 }
 
 async function main(): Promise<void> {
-  const k3s = await k3sMirror();
+  const k3s = mirror = await k3sMirror();
   const begun = Date.now();
   work = mkdtempSync(join(tmpdir(), 'release-live-'));
   const dirty = run('git', ['status', '--porcelain']).trim().split('\n').filter((line) => line && !/last-passed\.json|LAST-PASSED\.md/.test(line));
@@ -150,21 +159,18 @@ async function main(): Promise<void> {
   previousTag = await buildImage(previous, PREVIOUS_LABEL);
   await buildImage(candidate, 'candidate');
 
-  step('root: a disposable VM on a lab network, bootstrapped by the real bootstrap.sh in lab mode');
+  step('root: a disposable AlmaLinux 10 VM on a lab network, bootstrapped by the real bootstrap.sh in lab mode');
   const lanPort = await findFreePort();
-  root = await createDisposableVm('release-root', { memoryMB: 12288, cpus: 4, diskGB: 80, forwards: [{ host: TLS_PORT, guest: 443 }], lan: { listen: lanPort, address: `${ROOT_LAN}/24` } });
+  root = await createDisposableVm('release-root', { memoryMB: 12288, cpus: 4, diskGB: 80, forwards: [{ host: TLS_PORT, guest: 443 }], lan: { listen: lanPort, address: `${ROOT_LAN}/24` }, os: 'almalinux-10' });
   await sh(root, [
     `echo '${labHostsLine(DOMAIN, ROOT_LAN)}' | sudo tee -a /etc/hosts >/dev/null`,
-    'sudo mkdir -p /etc/dnsmasq.d',
+    'sudo dnf install -y -q dnsmasq git >/dev/null',
     `printf '%s' '${labDnsmasq(DOMAIN, ROOT_LAN)}' | sudo tee /etc/dnsmasq.d/koala-lab.conf >/dev/null`,
-    'sudo apt-get update -qq >/dev/null',
-    'sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq dnsmasq git >/dev/null',
+    'sudo systemctl enable --quiet --now dnsmasq',
     'sudo systemctl restart dnsmasq',
-    'sudo ufw allow in on lan0 to any port 53 >/dev/null',
-    `sudo ufw allow in on lan0 to any port ${ROOT_PORT} proto tcp >/dev/null`,
-    `sudo git init -q --bare ${ORIGIN} && sudo chown -R ubuntu ${ORIGIN} && sudo git config --system --add safe.directory ${ORIGIN}`,
+    `sudo git init -q --bare ${ORIGIN} && sudo chown -R ${root.username} ${ORIGIN} && sudo git config --system --add safe.directory ${ORIGIN}`,
   ].join(' && '));
-  note(`lab DNS answers *.${DOMAIN} with ${ROOT_LAN}; root's API is reachable on the lan at ${ROOT_URL}`);
+  note(`lab DNS answers *.${DOMAIN} with ${ROOT_LAN}`);
   const labKey = join(work, 'release-key');
   run('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-C', 'the release rehearsal\'s throwaway key', '-f', labKey]);
   const signing = ['-c', 'gpg.format=ssh', '-c', `user.signingkey=${labKey}`];
@@ -179,7 +185,7 @@ async function main(): Promise<void> {
   inTags([...signing, 'tag', '-s', CANDIDATE_REF, candidate, '-m', `${CANDIDATE_REF}\n\nShipped and released from ${candidateTag} after ${PREVIOUS_LABEL}: the release rehearsal's own tag, signed by its throwaway key.`]);
   inTags(['tag', '-a', UNSIGNED_REF, candidate, '-m', `${UNSIGNED_REF}\n\nShipped and released from ${candidateTag} after ${PREVIOUS_LABEL}: signed by nobody.`],
     { GIT_COMMITTER_DATE: new Date(Date.now() - 86_400_000).toISOString() });
-  inTags(['push', '-q', '--force', `ssh://ubuntu@127.0.0.1:${root.port}${ORIGIN}`, `${previous}:refs/heads/previous`, `${candidate}:refs/heads/candidate`,
+  inTags(['push', '-q', '--force', `ssh://${root.username}@127.0.0.1:${root.port}${ORIGIN}`, `${previous}:refs/heads/previous`, `${candidate}:refs/heads/candidate`,
     ...[PREVIOUS_LABEL, CANDIDATE_REF, UNSIGNED_REF].map((name) => `refs/tags/${name}:refs/tags/${name}`)],
     { GIT_SSH_COMMAND: `ssh -i ${root.privateKeyPath} -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR` });
   await sh(root, `sudo git clone -q ${ORIGIN} ${REPO_DIR} && sudo git -C ${REPO_DIR} checkout -q --detach ${candidate} && sudo mkdir -p $(dirname ${UPDATE_SH}) && sudo cp ${UPDATE_COPIES.map((name) => `${REPO_DIR}/scripts/root-node/${name}`).join(' ')} $(dirname ${UPDATE_SH})/${UNHOSTED ? ` && sudo git -C ${REPO_DIR} checkout -q --detach ${previous}` : ''}`);
@@ -189,20 +195,26 @@ async function main(): Promise<void> {
   const bootstrapped = Date.now();
   await sh(root, `sudo env K3S_MIRROR=${k3s.url} CERTIFICATES=internal DOMAIN=${DOMAIN} PUBLIC_URL=${ROOT_URL} bash ${REPO_DIR}/scripts/root-node/bootstrap.sh`, true);
   note(`bootstrap.sh finished in ${minutes(bootstrapped)}${UNHOSTED ? `, on ${STAND_IN_REF} (${imageTagOf(previous)})` : ''}`);
-  writeFileSync(join(work, 'ca.crt'), await sh(root, 'sudo cat /usr/local/share/ca-certificates/koala-lab.crt'));
+  writeFileSync(join(work, 'ca.crt'), await sh(root, `sudo cat ${LAB_CA}`));
+  await sh(root, [...labFirewall(LAN, ROOT_PORT).map((rule) => `sudo firewall-cmd --permanent --zone=public --add-rich-rule='${rule}' >/dev/null`), 'sudo firewall-cmd --reload >/dev/null'].join(' && '));
+  note(`root's firewall opens the lab DNS and root's API at ${ROOT_URL} to the lan alone`);
   const hardened = await sh(root, [
+    'getenforce',
     'sudo sysctl -n net.ipv4.conf.all.accept_redirects kernel.kptr_restrict kernel.dmesg_restrict fs.protected_symlinks',
-    'sudo sshd -T | grep -E "^(permitrootlogin|passwordauthentication|kbdinteractiveauthentication|allowusers) "',
+    'sudo sshd -T | grep -E "^(permitrootlogin|passwordauthentication|kbdinteractiveauthentication|allowusers|x11forwarding) "',
     'sudo docker info --format "{{.LoggingDriver}} {{.LiveRestoreEnabled}} {{json .SecurityOptions}}"',
-    'apt-config dump | grep -E "^APT::Periodic::Unattended-Upgrade "',
+    'systemctl is-enabled dnf-automatic.timer',
+    'grep -E "^(upgrade_type|apply_updates) = " /etc/dnf/automatic.conf',
     'sudo stat -c %a /var/lib/rancher/k3s-provisioning-lunorica/kubeconfig.yaml',
-    'test -d /var/log/journal && echo journal-kept',
+    'sudo find /var/log/journal -name system.journal | grep -q . && echo journal-kept',
   ].join(' && '));
-  for (const line of ['0\n2\n1\n1', 'permitrootlogin no', 'passwordauthentication no', 'kbdinteractiveauthentication no', 'allowusers ubuntu', 'local true', 'no-new-privileges', 'APT::Periodic::Unattended-Upgrade "1";', '\n600\n', 'journal-kept']) {
+  for (const line of ['Enforcing\n', '0\n2\n1\n1', 'permitrootlogin no', 'passwordauthentication no', 'kbdinteractiveauthentication no', `allowusers ${root.username}`, 'x11forwarding no', 'local true', 'name=selinux', 'no-new-privileges', '\nenabled\n', 'upgrade_type = security', 'apply_updates = yes', '\n600\n', 'journal-kept']) {
     assert.ok(hardened.includes(line), `root's hardening is missing ${JSON.stringify(line)}:\n${hardened}`);
   }
-  note('root keeps its hardening: no redirects, kernel pointers and dmesg hidden, SSH by key for ubuntu only, Docker without new privileges and with rotating logs, daily security updates, a private kubeconfig and a kept journal');
-  await sh(root, `sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq lynis >/dev/null && sudo lynis audit system --quiet --no-colors --tests-from-group "${LYNIS_GROUPS}" >/dev/null 2>&1; true`);
+  note(`root keeps its hardening: SELinux enforcing, no redirects, kernel pointers and dmesg hidden, SSH by key for ${root.username} only, Docker confined by SELinux without new privileges and with rotating logs, daily security updates, a private kubeconfig and a kept journal`);
+  await noSelinuxDenials(root, 'bootstrap.sh');
+  note('SELinux denied nothing while bootstrap.sh installed root');
+  await sh(root, `sudo dnf install -y -q epel-release >/dev/null && sudo dnf install -y -q lynis >/dev/null && sudo lynis audit system --quiet --no-colors --tests-from-group "${LYNIS_GROUPS}" >/dev/null 2>&1; true`);
   const lynis = Number((await sh(root, "sudo grep '^hardening_index=' /var/log/lynis-report.dat | cut -d= -f2")).trim());
   assert.ok(lynis >= LYNIS_FLOOR, `Lynis scores root's hardening ${lynis}, below the floor of ${LYNIS_FLOOR}: sudo lynis show details on the lab root, or /var/log/lynis-report.dat`);
   note(`Lynis scores root's hardening ${lynis} (the release needs at least ${LYNIS_FLOOR})`);
@@ -259,7 +271,7 @@ async function main(): Promise<void> {
   instance = await createDisposableVm('release-instance', { memoryMB: 12288, cpus: 4, diskGB: 60, lan: { connect: lanPort, address: `${INSTANCE_LAN}/24`, nameservers: [ROOT_LAN] } });
   await sh(instance, [
     `echo '${labHostsLine(DOMAIN, ROOT_LAN)}' | sudo tee -a /etc/hosts >/dev/null`,
-    `printf '%s' '${await sh(root, 'sudo cat /usr/local/share/ca-certificates/koala-lab.crt')}' | sudo tee /usr/local/share/ca-certificates/koala-lab.crt >/dev/null`,
+    `printf '%s' '${await sh(root, `sudo cat ${LAB_CA}`)}' | sudo tee /usr/local/share/ca-certificates/koala-lab.crt >/dev/null`,
     'sudo update-ca-certificates >/dev/null',
     `curl -fsS -o /dev/null ${ROOT_URL}/api/identity/keys`,
     `curl -fsS -o /dev/null https://mesh.${DOMAIN}/health`,
@@ -398,9 +410,12 @@ async function main(): Promise<void> {
   step(`root: update.sh ${candidateTag} refuses while a workflow runs on root's Temporal, then updates`);
   const temporal = (await sh(root, "sudo docker ps --filter label=com.docker.compose.service=temporal --format '{{.Names}}'")).trim().split('\n')[0]!;
   assert.ok(temporal, 'root has no Temporal container');
-  await sh(root, `sudo docker exec ${temporal} sh -c 'for address in 127.0.0.1:7236 temporal:7233; do temporal workflow start --address $address --task-queue release-live-in-flight --type ReleaseRehearsalInFlight --workflow-id release-live-in-flight >/dev/null && exit 0; done; exit 1'`);
+  const adminTools = (await sh(root, "sudo docker ps -a --filter label=com.docker.compose.service=temporal-schema --format '{{.Image}}'")).trim().split('\n')[0]!;
+  assert.ok(adminTools, "root has no container of Temporal's admin tools");
+  const cli = `sudo ${temporalCli(temporal, adminTools)}`;
+  await sh(root, `for address in 127.0.0.1:7236 temporal:7233; do ${cli} workflow start --address $address --task-queue release-live-in-flight --type ReleaseRehearsalInFlight --workflow-id release-live-in-flight >/dev/null && exit 0; done; exit 1`);
   await until('root\'s Temporal listing the workflow in flight', async () => {
-    const listed = await sh(root!, `sudo docker exec ${temporal} temporal workflow list --address 127.0.0.1:7236 --query 'WorkflowId="release-live-in-flight" AND ExecutionStatus="Running"'`);
+    const listed = await sh(root!, `${cli} workflow list --address 127.0.0.1:7236 --query 'WorkflowId="release-live-in-flight" AND ExecutionStatus="Running"'`);
     return /\brelease-live-in-flight\b/.test(listed) ? true : waiting(`the list: ${listed.trim().slice(0, 200) || 'empty'}`);
   }, gone);
   const refused = await inVm(root, `sudo bash ${UPDATE_SH} ${candidate}`);
@@ -408,7 +423,7 @@ async function main(): Promise<void> {
   assert.ok(refused.out.includes(inFlightRefusal(1)), `update.sh did not refuse with the expected words:\n${refused.out.slice(-800)}`);
   assert.equal(await rootHead(), previous, 'the refused update moved root');
   note(`refused: ${inFlightRefusal(1)}`);
-  await sh(root, `sudo docker exec ${temporal} sh -c 'for address in 127.0.0.1:7236 temporal:7233; do temporal workflow terminate --address $address --workflow-id release-live-in-flight --reason rehearsal >/dev/null && exit 0; done; exit 1'`);
+  await sh(root, `for address in 127.0.0.1:7236 temporal:7233; do ${cli} workflow terminate --address $address --workflow-id release-live-in-flight --reason rehearsal >/dev/null && exit 0; done; exit 1`);
   const unsigned = await inVm(root, `sudo bash ${UPDATE_SH} ${UNSIGNED_REF}`);
   assert.notEqual(unsigned.code, 0, `update.sh moved root onto ${UNSIGNED_REF}, which nobody signed`);
   assert.ok(unsigned.out.includes(unsignedRefusal(UNSIGNED_REF, SIGNERS)), `update.sh did not refuse ${UNSIGNED_REF} with the expected words:\n${unsigned.out.slice(-800)}`);
@@ -569,6 +584,8 @@ async function main(): Promise<void> {
   repositoryWorks(`rolled back to ${previousTag}`);
   await sandboxedRun('release-live-rolled-back');
   note(`root shows the instance ${mine().status}: "${mine().detail}"; everything works on ${previousTag}`);
+  await noSelinuxDenials(root, 'the whole rehearsal');
+  note('SELinux denied root nothing through the whole rehearsal');
 
   console.log(`\nrelease live — PASS in ${minutes(begun)} (instance ${instanceId})`);
 }
@@ -594,7 +611,7 @@ main()
   })
   .finally(async () => {
     if (process.argv.includes('--keep')) {
-      console.log(`\nkept: root ssh -i ${root?.privateKeyPath} -p ${root?.port} ubuntu@127.0.0.1; instance ssh -i ${instance?.privateKeyPath} -p ${instance?.port} ubuntu@127.0.0.1`);
+      console.log(`\nkept: root ssh -i ${root?.privateKeyPath} -p ${root?.port} ${root?.username}@127.0.0.1; instance ssh -i ${instance?.privateKeyPath} -p ${instance?.port} ${instance?.username}@127.0.0.1`);
       return;
     }
     await teardown();

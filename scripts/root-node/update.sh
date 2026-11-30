@@ -137,9 +137,12 @@ TEMPORAL="$(docker ps --filter label=com.docker.compose.service=temporal --forma
 if [ -z "$TEMPORAL" ]; then
   warn "No Temporal container is running, so nothing can be in flight"
 else
+  TEMPORAL_CLI="$(docker ps -a --filter label=com.docker.compose.service=temporal-schema --format '{{.Image}}' | head -1)"
+  [ -n "$TEMPORAL_CLI" ] || die "Temporal's admin tools (the temporal-schema container) are not on this host, so the workflows in flight cannot be listed"
+  temporal_cli() { docker run --rm --network "container:${TEMPORAL}" --entrypoint temporal "${TEMPORAL_CLI}" "$@"; }
   TEMPORAL_AT=""
   for address in 127.0.0.1:7236 temporal:7233; do
-    if LISTED="$(docker exec "$TEMPORAL" temporal workflow list --address "$address" --query 'ExecutionStatus="Running"' 2>&1)"; then
+    if LISTED="$(temporal_cli workflow list --address "$address" --query 'ExecutionStatus="Running"' 2>&1)"; then
       TEMPORAL_AT="$address"
       break
     fi
@@ -148,7 +151,7 @@ else
   WORKING=""
   WAITING=0
   for id in $(printf '%s\n' "$LISTED" | awk '$1 == "Running" { print $2 }'); do
-    DESCRIBED="$(docker exec "$TEMPORAL" temporal workflow describe --address "$TEMPORAL_AT" --workflow-id "$id" -o json 2>&1)" || die "Could not describe ${id}: ${DESCRIBED}"
+    DESCRIBED="$(temporal_cli workflow describe --address "$TEMPORAL_AT" --workflow-id "$id" -o json 2>&1)" || die "Could not describe ${id}: ${DESCRIBED}"
     if printf '%s\n' "$DESCRIBED" | grep -E '"pending(Activities|WorkflowTask)"' >/dev/null; then
       WORKING="${WORKING}${WORKING:+ }${id}"
     else
