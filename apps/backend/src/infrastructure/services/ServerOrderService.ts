@@ -3,8 +3,8 @@ import { randomUUID } from 'node:crypto';
 import { decryptValue, encryptValue, mailCheckFrom, mailHostOf, mailReport, type SecretKey } from '../../platform/index.js';
 import type { InfrastructureStore } from '../store.js';
 import {
-  configurationFor, FOLLOWING, mandatoryOptions, newestRelease, orderStateOf, ownServerProblem, priceChangeProblem, serverLabel, quoteFromCheckout, ROOT_OS,
-  rootDnsRecords, rootDomainProblem, STATE_SAID, withoutOrderSecrets, type ServerOrder, type ServerOrderPatch, type ServerOrderState, type ServerQuote,
+  configurationFor, FOLLOWING, mandatoryOptions, newestRelease, orderStateOf, priceChangeProblem, quoteFromCheckout, ROOT_OS,
+  rootDnsRecords, rootDomainProblem, STATE_SAID, withoutOrderSecrets, type ServerOrder, type ServerOrderState, type ServerQuote,
 } from '../lib/server-orders.js';
 import { rootSignInEnv, rootSignInProviders, type RootSignInProvider } from '../lib/root-sign-in.js';
 import { credentialEnvOf, dnsProviderNamed, DnsProviderRefusal, type DnsCredentials, type DnsZone } from '../lib/dns-providers.js';
@@ -43,24 +43,6 @@ export interface QuoteAsk {
   signIn?: unknown;
 }
 
-export interface OwnAsk {
-  ip: string;
-  sshUser: string;
-  domain: string;
-  ingressDomain: string;
-  acmeEmail: string;
-  domainDns?: string | undefined;
-  ingressDns?: string | undefined;
-  signIn?: unknown;
-}
-
-function boughtOnly(order: ServerOrder): Extract<ServerOrder, { provider: 'ovh' }> {
-  if (order.provider !== 'ovh') throw new ServerOrderProblem(409, `This is your own server at ${order.ip}; nothing about it was bought through Koala.`);
-  return order;
-}
-
-const ENDED: readonly ServerOrderState[] = ['ready', 'stopped', 'quote-cancelled'];
-
 export interface ZoneView {
   zone: string;
   nameservers: string[];
@@ -71,24 +53,20 @@ export interface ZoneView {
   setup?: string | undefined;
 }
 
-type Shown<T> = T extends unknown ? Omit<T, 'sshPrivateKey' | 'setupCode' | 'signInEnv' | 'log' | 'signIn'> : never;
-
-export type ServerOrderView = Shown<ServerOrder> & {
+export interface ServerOrderView extends Omit<ServerOrder, 'sshPrivateKey' | 'setupCode' | 'signInEnv' | 'log' | 'signIn'> {
   signIn: NonNullable<ServerOrder['signIn']>;
   said: string;
-  label: string;
   hasSetupCode: boolean;
   hasSshKey: boolean;
   log?: string[] | undefined;
-};
+}
 
 export function viewOf(order: ServerOrder, withLog = false): ServerOrderView {
   const { log, ...rest } = order;
   return {
-    ...(withoutOrderSecrets(rest) as Shown<ServerOrder>),
+    ...(withoutOrderSecrets(rest) as Omit<ServerOrder, 'sshPrivateKey' | 'setupCode' | 'signInEnv' | 'log'>),
     signIn: order.signIn ?? [],
     said: order.detail ?? STATE_SAID[order.state],
-    label: serverLabel(order),
     hasSetupCode: Boolean(order.setupCode) && !order.setupCodeShownAt,
     hasSshKey: Boolean(order.sshPrivateKey),
     ...(withLog ? { log: log ?? [] } : {}),
@@ -170,55 +148,16 @@ export class ServerOrderService {
     return quote;
   }
 
-  private async rootAsk(ownerId: string, ask: Pick<QuoteAsk, 'domain' | 'ingressDomain' | 'acmeEmail' | 'domainDns' | 'ingressDns' | 'signIn'>, more: () => string | undefined) {
+  async quote(ownerId: string, ask: QuoteAsk): Promise<ServerOrderView> {
     const domain = ask.domain.trim().toLowerCase();
     const ingressDomain = ask.ingressDomain.trim().toLowerCase();
     const problem = rootDomainProblem(domain, ingressDomain);
     if (problem) throw new ServerOrderProblem(400, problem);
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(ask.acmeEmail.trim())) throw new ServerOrderProblem(400, 'Give an email address for the certificate authority.');
-    const another = more();
-    if (another) throw new ServerOrderProblem(400, another);
+    if (!ask.planCode.trim() || !ask.datacenter.trim()) throw new ServerOrderProblem(400, 'Pick a plan and a datacenter.');
     const signIn = rootSignInEnv(ask.signIn);
     if ('problem' in signIn) throw new ServerOrderProblem(400, signIn.problem);
     const dns = { domain: await this.providerFor(ownerId, domain, ask.domainDns), ingress: await this.providerFor(ownerId, ingressDomain, ask.ingressDns) };
-    return {
-      purpose: 'root' as const,
-      domain,
-      ingressDomain,
-      acmeEmail: ask.acmeEmail.trim(),
-      dns,
-      signIn: signIn.chosen,
-      ...(Object.keys(signIn.env).length ? { signInEnv: encryptValue(JSON.stringify(signIn.env), this.deps.dataKey) } : {}),
-    };
-  }
-
-  async own(ownerId: string, ask: OwnAsk, keypair: { publicKey: string; privateKey: string }): Promise<ServerOrderView> {
-    const ip = ask.ip.trim();
-    const sshUser = ask.sshUser.trim();
-    const root = await this.rootAsk(ownerId, ask, () => ownServerProblem(ip, sshUser));
-    const open = (await this.deps.store.getServerOrders(ownerId)).find((order) => order.provider === 'own' && order.ip === ip && order.domain === root.domain && !ENDED.includes(order.state));
-    if (open) return viewOf(open);
-    const at = this.now().toISOString();
-    const order: ServerOrder = {
-      id: randomUUID(),
-      ownerId,
-      provider: 'own',
-      sshUser,
-      ...root,
-      ip,
-      sshPublicKey: keypair.publicKey.trim(),
-      sshPrivateKey: encryptValue(keypair.privateKey, this.deps.dataKey),
-      state: 'waiting-ssh',
-      createdAt: at,
-      updatedAt: at,
-    };
-    await this.deps.store.saveServerOrder(order);
-    await this.log(order.id, [`your server at ${ip}: Koala's key goes on it through ${sshUser}'s own SSH access`]);
-    return viewOf(order);
-  }
-
-  async quote(ownerId: string, ask: QuoteAsk): Promise<ServerOrderView> {
-    const root = await this.rootAsk(ownerId, ask, () => (!ask.planCode.trim() || !ask.datacenter.trim() ? 'Pick a plan and a datacenter.' : undefined));
     const client = await this.ovh(ownerId);
     const { cartId, quote } = await this.priceCart(client, ask.planCode.trim(), ask.datacenter.trim());
     const at = this.now().toISOString();
@@ -226,11 +165,17 @@ export class ServerOrderService {
       id: randomUUID(),
       ownerId,
       provider: 'ovh',
-      ...root,
+      purpose: 'root',
       subsidiary: client.subsidiary,
       planCode: ask.planCode.trim(),
       planLabel: ask.planLabel.trim() || ask.planCode.trim(),
       datacenter: ask.datacenter.trim(),
+      domain,
+      ingressDomain,
+      acmeEmail: ask.acmeEmail.trim(),
+      dns,
+      signIn: signIn.chosen,
+      ...(Object.keys(signIn.env).length ? { signInEnv: encryptValue(JSON.stringify(signIn.env), this.deps.dataKey) } : {}),
       cartId,
       quote,
       quotedAt: at,
@@ -256,20 +201,8 @@ export class ServerOrderService {
     return viewOf(await this.owned(ownerId, id), true);
   }
 
-  async begin(ownerId: string, id: string): Promise<ServerOrderView> {
-    const order = await this.owned(ownerId, id);
-    if (order.provider !== 'own') throw new ServerOrderProblem(409, 'Koala follows a bought server from the moment it is bought.');
-    if (ENDED.includes(order.state)) throw new ServerOrderProblem(409, `This order is ${STATE_SAID[order.state].toLowerCase()}; there is nothing to begin.`);
-    if (order.state !== 'failed' && order.workflowId) return viewOf(order);
-    if (!this.deps.startFollowing) throw new Error('this process cannot start following a server order');
-    await this.mark(id, 'waiting-ssh');
-    const workflowId = await this.deps.startFollowing((await this.order(id)));
-    await this.deps.store.patchServerOrder(id, { workflowId });
-    return viewOf(await this.order(id));
-  }
-
   async buy(ownerId: string, id: string, confirmedTotal: unknown): Promise<ServerOrderView> {
-    const order = boughtOnly(await this.owned(ownerId, id));
+    const order = await this.owned(ownerId, id);
     if (order.state !== 'quoted' || !order.cartId) throw new ServerOrderProblem(409, `This order is ${STATE_SAID[order.state].toLowerCase()}, so it cannot be bought.`);
     if (typeof confirmedTotal !== 'number' || !Number.isFinite(confirmedTotal)) throw new ServerOrderProblem(400, 'Send the total you confirmed as "confirmedTotal".');
     const client = await this.ovh(ownerId);
@@ -288,7 +221,7 @@ export class ServerOrderService {
 
   async cancel(ownerId: string, id: string): Promise<ServerOrderView> {
     const order = await this.owned(ownerId, id);
-    if (order.state === 'quoted' && order.provider === 'ovh') {
+    if (order.state === 'quoted') {
       if (order.cartId) await (await this.ovh(ownerId)).delete(`/order/cart/${order.cartId}`).catch(ignore('a cart that is never checked out buys nothing, and OVHcloud lets it expire'));
       await this.deps.store.patchServerOrder(id, { state: 'quote-cancelled', cartId: undefined, detail: undefined });
       return viewOf((await this.deps.store.getServerOrder(id))!);
@@ -319,7 +252,7 @@ export class ServerOrderService {
     return order;
   }
 
-  async mark(id: string, state: ServerOrderState, detail?: string, extra: ServerOrderPatch = {}): Promise<void> {
+  async mark(id: string, state: ServerOrderState, detail?: string, extra: Partial<ServerOrder> = {}): Promise<void> {
     await this.deps.store.patchServerOrder(id, { ...extra, state, detail });
     await this.log(id, [detail ?? STATE_SAID[state]]);
   }
@@ -329,9 +262,7 @@ export class ServerOrderService {
   }
 
   async follow(id: string): Promise<{ delivered: boolean }> {
-    const found = await this.order(id);
-    if (found.provider === 'own') return { delivered: true };
-    const order = found;
+    const order = await this.order(id);
     if (!order.orderId) throw new Error('this order was never bought');
     const client = await this.ovh(order.ownerId);
     const status = await client.get<string>(`/me/order/${order.orderId}/status`);
@@ -349,7 +280,7 @@ export class ServerOrderService {
   }
 
   async rebuild(id: string, keypair: { publicKey: string; privateKey: string }): Promise<{ ip: string }> {
-    const order = boughtOnly(await this.order(id));
+    const order = await this.order(id);
     if (!order.serviceName) throw new Error('the server is not delivered yet');
     const client = await this.ovh(order.ownerId);
     const images = await client.get<string[]>(`/vps/${order.serviceName}/images/available`);
@@ -438,7 +369,7 @@ export class ServerOrderService {
   async stopped(id: string): Promise<void> {
     const order = await this.order(id);
     if (!FOLLOWING.includes(order.state)) return;
-    await this.mark(id, 'stopped', `Koala stopped following this order. ${order.provider === 'ovh' && order.orderId ? `The server was bought (OVHcloud order ${order.orderId}); to stop paying for it, terminate it in OVHcloud's control panel, which emails you a confirmation link and ends it at the end of the month paid for.` : ''}`.trim());
+    await this.mark(id, 'stopped', `Koala stopped following this order. ${order.orderId ? `The server was bought (OVHcloud order ${order.orderId}); to stop paying for it, terminate it in OVHcloud's control panel, which emails you a confirmation link and ends it at the end of the month paid for.` : ''}`.trim());
   }
 
   async failed(id: string, reason: string): Promise<void> {
@@ -474,9 +405,7 @@ export class ServerOrderService {
     if (!pointed.includes(order.ip)) {
       return this.noteReverseDns(order, 'refused', pointed.length ? `${name} points at ${pointed.join(', ')}, not ${order.ip}` : `${order.domain} has no A record for ${name}`);
     }
-    const account = await this.deps.credentials.ovhAccountOf(order.ownerId);
-    if (!account) return this.noteReverseDns(order, 'refused', 'Koala sets reverse DNS only through OVHcloud\'s keys, and none are saved under Cloud providers');
-    const client = new OvhClient(account, this.fetchImpl);
+    const client = await this.ovh(order.ownerId);
     try {
       const block = ipBlockFor(await client.get<unknown>(`/ip?ip=${encodeURIComponent(order.ip)}`), order.ip);
       if (!block) return this.noteReverseDns(order, 'refused', `OVHcloud lists no IP block holding ${order.ip} on this account`);

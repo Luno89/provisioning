@@ -34,7 +34,7 @@ const binding = (id: string, extra: Partial<BindingTypeRecord> = {}): BindingTyp
 
 const spec = (id: string, extra: Partial<StoredAppSpec> = {}): StoredAppSpec => ({ id, label: `App ${id}`, builtIn: false, createdAt: '2026-10-10T00:00:00.000Z', updatedAt: '2026-10-10T00:00:00.000Z', ...extra });
 
-const order = (id: string, extra: Partial<Extract<ServerOrder, { provider: 'ovh' }>> = {}): Extract<ServerOrder, { provider: 'ovh' }> => ({
+const order = (id: string, extra: Partial<ServerOrder> = {}): ServerOrder => ({
   id, ownerId: 'owner-1', provider: 'ovh', purpose: 'root', subsidiary: 'FR', planCode: 'vps-1', planLabel: 'VPS 1', datacenter: 'GRA', domain: 'koala.example', ingressDomain: 'people.example', acmeEmail: 'a@koala.example',
   dns: { domain: 'koala.example', ingress: 'people.example' },
   quote: { currency: 'EUR', withoutTax: 5, tax: 1, withTax: 6, monthly: 6, setupFee: 0, lines: [{ description: 'VPS', amount: 5 }], contracts: [] },
@@ -435,24 +435,8 @@ export function infrastructureStoreContract(make: () => Promise<InfrastructureSt
       await store.saveServerOrder(order('a', { log: ['one'] }));
       const read = await store.getServerOrder('a');
       read!.log!.push('two');
-      if (read?.provider !== 'ovh') throw new Error('the stored order was bought from OVHcloud');
-      read.quote.lines.push({ description: 'extra', amount: 1 });
+      read!.quote.lines.push({ description: 'extra', amount: 1 });
       expect(await store.getServerOrder('a')).toEqual(order('a', { log: ['one'] }));
-    });
-
-    it('hears every write to one order, its log included, and nothing of another', async () => {
-      const store = await make();
-      await store.saveServerOrder(order('a'));
-      await store.saveServerOrder(order('b'));
-      const listening = hearing<string>((heard) => heard.length === 2);
-      const watching = store.watchServerOrder('a', (found) => listening.on(`${found.state} ${(found.log ?? []).join('|')}`));
-      await watching.ready;
-      await store.patchServerOrder('b', { state: 'dns' });
-      await store.patchServerOrder('a', { state: 'bootstrapping' });
-      await store.appendServerOrderLog('a', ['installing']);
-      await listening.done;
-      await watching.close();
-      expect(listening.heard).toEqual(['bootstrapping ', 'bootstrapping installing']);
     });
 
     it('patches an order, stamps the time it was updated and answers with the order as it is now', async () => {

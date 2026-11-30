@@ -8,11 +8,11 @@ import type {
 import type { Collection, Db, Document } from 'mongodb';
 import type { StoredAppSpec } from './lib/app-spec.js';
 import type { WorkFailure } from './lib/work-failures.js';
-import { SERVER_ORDER_LOG_LINES, type ServerOrder, type ServerOrderPatch } from './lib/server-orders.js';
+import { SERVER_ORDER_LOG_LINES, type ServerOrder } from './lib/server-orders.js';
 import { mergeRecord } from '../platform/lib/merge-record.js';
 import { v4 as uuidv4 } from 'uuid';
 import { hasPlainSecret, sealDeployment, unsealDeployment } from './lib/deployment-secrets.js';
-import { keepWrittenDocuments, watchDocument, watchingAll, watchWrites, type Watching } from '../platform/lib/change-streams.js';
+import { keepWrittenDocuments, watchingAll, watchWrites, type Watching } from '../platform/lib/change-streams.js';
 import { FOLLOWED_DEPLOYMENT_STATUSES, workflowMatch, type FollowedRecord } from './lib/followed-work.js';
 import type { ProvisioningPatch, ProvisioningRecord } from './lib/provisioning.js';
 
@@ -60,9 +60,8 @@ export interface InfrastructureStore extends AreaStore {
   deleteBindingType(id: string): Promise<void>;
   getServerOrders(ownerId: string): Promise<ServerOrder[]>;
   getServerOrder(id: string): Promise<ServerOrder | undefined>;
-  watchServerOrder(id: string, on: (order: ServerOrder) => void): Watching;
   saveServerOrder(order: ServerOrder): Promise<void>;
-  patchServerOrder(id: string, patch: ServerOrderPatch): Promise<ServerOrder | undefined>;
+  patchServerOrder(id: string, patch: Partial<Omit<ServerOrder, 'id' | 'ownerId'>>): Promise<ServerOrder | undefined>;
   appendServerOrderLog(id: string, lines: readonly string[]): Promise<void>;
   getProvisioning(clusterId?: string): Promise<ProvisioningRecord[]>;
   getProvisioningRun(id: string): Promise<ProvisioningRecord | undefined>;
@@ -132,7 +131,7 @@ export class MongoInfrastructureStore implements InfrastructureStore {
   }
 
   async ensureIndexes(): Promise<void> {
-    await keepWrittenDocuments(this.db(), ['deployments', 'provisioning', 'serverOrders']);
+    await keepWrittenDocuments(this.db(), ['deployments', 'provisioning']);
     await this.clusters.createIndex({ name: 1 }, { unique: true });
     await this.deployments.createIndex({ clusterId: 1 });
     await this.deployments.dropIndex('name_1').catch(ignore('the old name-only index is gone once it has been dropped, and an install made after it never had one'));
@@ -292,15 +291,11 @@ export class MongoInfrastructureStore implements InfrastructureStore {
     return doc ? fromDoc<ServerOrder>(doc) : undefined;
   }
 
-  watchServerOrder(id: string, on: (order: ServerOrder) => void): Watching {
-    return watchDocument(() => this.serverOrders, id, (doc) => { if (doc) on(fromDoc<ServerOrder>(doc)); });
-  }
-
   async saveServerOrder(order: ServerOrder): Promise<void> {
     await this.serverOrders.replaceOne({ _id: order.id }, fieldsOf(order), { upsert: true });
   }
 
-  async patchServerOrder(id: string, patch: ServerOrderPatch): Promise<ServerOrder | undefined> {
+  async patchServerOrder(id: string, patch: Partial<Omit<ServerOrder, 'id' | 'ownerId'>>): Promise<ServerOrder | undefined> {
     const doc = await this.serverOrders.findOneAndUpdate({ _id: id }, fieldChanges({ ...patch, updatedAt: new Date().toISOString() }), { returnDocument: 'after' });
     return doc ? fromDoc<ServerOrder>(doc) : undefined;
   }

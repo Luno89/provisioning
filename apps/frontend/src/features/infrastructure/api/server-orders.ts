@@ -21,19 +21,28 @@ export interface ServerQuote {
   contracts: { name: string; url: string }[]
 }
 
-interface ServerOrderCommon {
+export interface ServerOrder {
   id: string
+  provider: 'ovh'
   purpose: 'root'
+  subsidiary: string
+  planCode: string
+  planLabel: string
+  datacenter: string
   domain: string
   ingressDomain: string
   acmeEmail: string
   dns: { domain: string; ingress: string }
   signIn: { id: string; label: string }[]
+  quote: ServerQuote
+  quotedAt: string
+  orderId?: number
+  boughtAt?: string
+  serviceName?: string
   ip?: string
   release?: string
   state: ServerOrderState
   said: string
-  label: string
   hasSetupCode: boolean
   hasSshKey: boolean
   log?: string[]
@@ -42,26 +51,6 @@ interface ServerOrderCommon {
   reverseDns?: ServerReverseDns
   mail?: MailReport
 }
-
-export interface BoughtServerOrder extends ServerOrderCommon {
-  provider: 'ovh'
-  subsidiary: string
-  planCode: string
-  planLabel: string
-  datacenter: string
-  quote: ServerQuote
-  quotedAt: string
-  orderId?: number
-  boughtAt?: string
-  serviceName?: string
-}
-
-export interface OwnServerOrder extends ServerOrderCommon {
-  provider: 'own'
-  sshUser: string
-}
-
-export type ServerOrder = BoughtServerOrder | OwnServerOrder
 
 export interface QuoteAsk {
   planCode: string

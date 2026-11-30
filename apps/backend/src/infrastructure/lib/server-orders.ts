@@ -35,16 +35,27 @@ export interface ServerQuote {
   contracts: { name: string; url: string }[];
 }
 
-interface ServerOrderCommon {
+export interface ServerOrder {
   id: string;
   ownerId: string;
+  provider: 'ovh';
   purpose: 'root';
+  subsidiary: string;
+  planCode: string;
+  planLabel: string;
+  datacenter: string;
   domain: string;
   ingressDomain: string;
   acmeEmail: string;
   dns: { domain: string; ingress: string };
   signIn?: RootSignInChoice[] | undefined;
   signInEnv?: string | undefined;
+  cartId?: string | undefined;
+  quote: ServerQuote;
+  quotedAt: string;
+  orderId?: number | undefined;
+  boughtAt?: string | undefined;
+  serviceName?: string | undefined;
   ip?: string | undefined;
   release?: string | undefined;
   state: ServerOrderState;
@@ -59,43 +70,6 @@ interface ServerOrderCommon {
   mail?: MailReport | undefined;
   createdAt: string;
   updatedAt: string;
-}
-
-export interface BoughtServer {
-  provider: 'ovh';
-  subsidiary: string;
-  planCode: string;
-  planLabel: string;
-  datacenter: string;
-  cartId?: string | undefined;
-  quote: ServerQuote;
-  quotedAt: string;
-  orderId?: number | undefined;
-  boughtAt?: string | undefined;
-  serviceName?: string | undefined;
-}
-
-export interface OwnServer {
-  provider: 'own';
-  sshUser: string;
-}
-
-export type ServerOrder = ServerOrderCommon & (BoughtServer | OwnServer);
-
-type Distributive<T, K extends PropertyKey> = T extends unknown ? Partial<Omit<T, K>> : never;
-
-export type ServerOrderPatch = Distributive<ServerOrder, 'id' | 'ownerId' | 'provider'>;
-
-export function serverLabel(order: ServerOrder): string {
-  return order.provider === 'own' ? `Your server at ${order.ip}` : `${order.planLabel} in ${order.datacenter}, from OVHcloud (${order.subsidiary})`;
-}
-
-const IPV4 = /^(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}$/;
-
-export function ownServerProblem(ip: string, sshUser: string): string | undefined {
-  if (!IPV4.test(ip)) return `${ip || 'The server'} is not an IPv4 address; give the server's IPv4 address, which the A records point at.`;
-  if (!/^[a-z_][a-z0-9_-]{0,31}$/.test(sshUser)) return `${sshUser || 'The SSH user'} is not a user name.`;
-  return undefined;
 }
 
 export const SERVER_ORDER_LOG_LINES = 2000;

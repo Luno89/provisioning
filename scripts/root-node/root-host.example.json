@@ -1,9 +1,0 @@
-{
-  "ssh": "ubuntu@203.0.113.10",
-  "domain": "example.dev",
-  "ingressDomain": "example.app",
-  "email": "you@example.com",
-  "signIn": {
-    "google": { "clientId": "your-client-id.apps.googleusercontent.com" }
-  }
-}

@@ -5,13 +5,12 @@ import { nodeProcesses, type Processes } from '../../platform/index.js';
 
 export interface SshTarget {
   host: string;
-  privateKey?: string;
+  privateKey: string;
   user?: string;
   port?: number;
 }
 
-async function withKey<T>(privateKey: string | undefined, work: (keyPath: string | undefined) => Promise<T>): Promise<T> {
-  if (privateKey === undefined) return work(undefined);
+async function withKey<T>(privateKey: string, work: (keyPath: string) => Promise<T>): Promise<T> {
   const folder = await mkdtemp(join(tmpdir(), 'koala-ssh-'));
   const keyPath = join(folder, 'id_ed25519');
   await writeFile(keyPath, privateKey.endsWith('\n') ? privateKey : `${privateKey}\n`, { mode: 0o600 });
@@ -22,9 +21,11 @@ async function withKey<T>(privateKey: string | undefined, work: (keyPath: string
   }
 }
 
-const sshArgs = (target: SshTarget, keyPath: string | undefined): string[] => [
-  ...(keyPath ? ['-i', keyPath, '-o', 'StrictHostKeyChecking=no', '-o', 'UserKnownHostsFile=/dev/null'] : ['-o', 'StrictHostKeyChecking=accept-new']),
+const sshArgs = (target: SshTarget, keyPath: string): string[] => [
+  '-i', keyPath,
   '-p', String(target.port ?? 22),
+  '-o', 'StrictHostKeyChecking=no',
+  '-o', 'UserKnownHostsFile=/dev/null',
   '-o', 'BatchMode=yes',
   '-o', 'ConnectTimeout=15',
   '-o', 'ServerAliveInterval=30',

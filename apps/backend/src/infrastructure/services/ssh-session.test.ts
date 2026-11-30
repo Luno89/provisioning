@@ -26,16 +26,6 @@ describe('a script run on a server over ssh', () => {
     await expect(readOverSsh(target, 'cat /nope', recordingProcesses(() => ({ code: 1 })))).rejects.toThrow('cat on 203.0.113.7 ended with 1');
   });
 
-  it('goes as the person, with their own keys and known hosts, when Koala holds no key for the server', async () => {
-    const ssh = recordingProcesses(() => ({}));
-    expect(await sshAnswers({ host: '40.160.60.57', user: 'ubuntu' }, ssh)).toBe(true);
-    const args = ssh.ran[0]?.args ?? [];
-    expect(args).not.toContain('-i');
-    expect(args).not.toContain('UserKnownHostsFile=/dev/null');
-    expect(args).toEqual(expect.arrayContaining(['StrictHostKeyChecking=accept-new', 'BatchMode=yes']));
-    expect(args.slice(-2)).toEqual(['ubuntu@40.160.60.57', 'bash -s']);
-  });
-
   it('fails when ssh is not there', async () => {
     await expect(sshAnswers(target, recordingProcesses(() => undefined))).rejects.toThrow('ssh could not start');
   });

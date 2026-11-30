@@ -32,7 +32,7 @@ export type { InfisicalSettings } from './lib/infisical-settings.js';
 export { cleanKubeconfig } from './lib/kubeconfig-clean.js';
 export { dkimValue, mailByHand, mailRecords } from './lib/mail-dns.js';
 export { isValidImageTag } from './lib/registry-tags.js';
-export { missingFromEnvFile, rootSignInProviders, signInSecretsOf } from './lib/root-sign-in.js';
+export { missingFromEnvFile, signInSecretsOf } from './lib/root-sign-in.js';
 export { workTitle, type RunningRecords } from './lib/running.js';
 export { bindingProjection, bindingSecretName } from './lib/service-binding.js';
 export type { ProjectedBinding } from './lib/service-binding.js';
@@ -86,8 +86,7 @@ export { InfrastructureService, terraformPlacesFor } from './services/Infrastruc
 export { StateLocks } from './services/StateLocks.js';
 export type { ExecuteOptions, TerraformPlaces } from './services/InfrastructureService.js';
 export { RegistryService } from './services/RegistryService.js';
-export { ServerOrderProblem, ServerOrderService, type ServerOrderView } from './services/ServerOrderService.js';
-export { rootNodeFollower } from './wiring/root-node-follower.js';
+export { ServerOrderProblem, ServerOrderService } from './services/ServerOrderService.js';
 export { readOverSsh, runScriptOverSsh, sshAnswers } from './services/ssh-session.js';
 export { StorageAdapter } from './services/StorageAdapter.js';
 export { DEPLOYMENT_UPDATED, tellDeploymentChanged } from './services/deployment-told.js';

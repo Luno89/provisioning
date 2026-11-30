@@ -306,7 +306,6 @@ Nothing has a deadline: work ends when it finishes, fails for good, or is stoppe
 ## Root, DNS and the mesh
 
 - What an operator does by hand is in `docs/runbook.md`.
-- Root goes on a server only through a Host Koala order, one Koala bought or one the person already has; both follow the one root-node workflow.
 - Root's scripts are idempotent and refuse loudly rather than half-succeed. An update builds and checks before restarting, and rolls
   back on failure. Rollback is git-based; snapshots are disaster recovery only.
 - **Root moves only onto a signed release** (owner, 2026-10-25), and never builds an image outside a lab. A lab is only a domain

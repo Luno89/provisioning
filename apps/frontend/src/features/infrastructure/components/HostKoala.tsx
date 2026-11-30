@@ -6,7 +6,7 @@ import { safeHref } from '../../../shared/lib/safe-href'
 import { useCan } from '../../platform'
 import { Section } from '../../monitoring'
 import { getVpsCatalog, vpsKeys, type VpsOffer } from '../api/vps-catalog'
-import { FOLLOWED, revealSetupCode, revealSshKey, type BoughtServerOrder, type RootSignInProvider, type ServerOrder } from '../api/server-orders'
+import { FOLLOWED, revealSetupCode, revealSshKey, type RootSignInProvider, type ServerOrder } from '../api/server-orders'
 import { useBuyServer, useCancelServerOrder, useDnsProviders, useQuoteServer, useRootSignInProviders, useServerOrder, useServerOrders, useZoneChecks } from '../hooks/useServerOrders'
 import { signInAsks, withValue, type SignInValues } from '../lib/root-sign-in'
 import { useDebounce } from '../../../shared/lib/use-debounce'
@@ -17,14 +17,14 @@ import { ServerOrderMail } from './ServerOrderMail'
 const field = 'w-full rounded-md border border-[var(--bark-600)] bg-[var(--bark-900)] px-2.5 py-1.5 text-[12px] text-slate-100'
 const money = (amount: number, currency: string) => `${amount.toFixed(2)} ${currency}`
 
-export function QuoteCard({ order, onBought }: { order: BoughtServerOrder; onBought: (order: ServerOrder) => void }) {
+export function QuoteCard({ order, onBought }: { order: ServerOrder; onBought: (order: ServerOrder) => void }) {
   const [accepted, setAccepted] = useState(false)
   const buy = useBuyServer()
   const cancel = useCancelServerOrder()
   const { quote } = order
   return (
     <div className="space-y-3 rounded-md border border-amber-700/60 bg-amber-950/20 p-4" data-testid="server-quote">
-      <div className="text-[13px] font-semibold text-slate-100">{order.label}</div>
+      <div className="text-[13px] font-semibold text-slate-100">{order.planLabel} in {order.datacenter}, from OVHcloud ({order.subsidiary})</div>
       <dl className="grid grid-cols-2 gap-x-6 gap-y-1 text-[12px] sm:grid-cols-4">
         <div><dt className="text-slate-500">Each month</dt><dd className="text-slate-100">{money(quote.monthly, quote.currency)}</dd></div>
         <div><dt className="text-slate-500">Setup</dt><dd className="text-slate-100">{money(quote.setupFee, quote.currency)}</dd></div>
@@ -95,9 +95,9 @@ export function OrderDetail({ id }: { id: string }) {
     <div className="space-y-3 rounded-md border border-[var(--bark-700)] bg-[var(--bark-900)]/40 p-4" data-testid="server-order">
       <div className="flex flex-wrap items-center gap-2 text-[13px]">
         {current.state === 'ready' ? <CheckCircle2 size={14} className="text-emerald-300" /> : current.state === 'failed' ? <XCircle size={14} className="text-rose-300" /> : following ? <Loader2 size={14} className="animate-spin text-blue-300" /> : <Server size={14} className="text-slate-400" />}
-        <span className="font-semibold text-slate-100">{current.label} · {current.domain}</span>
-        {current.provider === 'ovh' && current.orderId !== undefined && <span className="text-[11px] text-slate-500">OVHcloud order {current.orderId}</span>}
-        {current.provider === 'ovh' && current.ip && <span className="text-[11px] text-slate-500">{current.ip}</span>}
+        <span className="font-semibold text-slate-100">{current.planLabel} · {current.domain}</span>
+        {current.orderId !== undefined && <span className="text-[11px] text-slate-500">OVHcloud order {current.orderId}</span>}
+        {current.ip && <span className="text-[11px] text-slate-500">{current.ip}</span>}
       </div>
       <p className="text-[12px] text-slate-300">{current.said}</p>
       <p className="text-[11px] text-slate-500">{current.signIn.length ? `Sign-in on root: ${current.signIn.map((provider) => provider.label).join(', ')} and passwords.` : 'Sign-in on root: passwords.'} Change providers later in root's .env (docs/runbook.md).</p>
@@ -206,7 +206,7 @@ export function HostKoala() {
 
   const offers = useMemo(() => (plans.data?.offers ?? []).filter((offer) => offer.provider === 'ovh'), [plans.data])
   const plan: VpsOffer | undefined = offers.find((offer) => offer.id === planId)
-  const quoted = (orders.data ?? []).find((order): order is BoughtServerOrder => order.provider === 'ovh' && order.state === 'quoted')
+  const quoted = (orders.data ?? []).find((order) => order.state === 'quoted')
 
   if (!can('administer')) return <p className="p-6 text-[12px] text-slate-400">Only the operator of this server can buy one for Koala's root.</p>
 
@@ -288,7 +288,7 @@ export function HostKoala() {
                 {(orders.data ?? []).filter((order) => order.state !== 'quoted').map((order) => (
                   <li key={order.id}>
                     <button type="button" onClick={() => setOpened(order.id)} className={`w-full rounded-md border px-3 py-2 text-left text-[12px] ${opened === order.id ? 'border-blue-600' : 'border-[var(--bark-700)]'} bg-[var(--bark-900)]/40 hover:bg-[var(--bark-800)]`}>
-                      <span className="font-semibold text-slate-100">{order.label} · {order.domain}</span> <span className="text-slate-400">{order.said}</span>
+                      <span className="font-semibold text-slate-100">{order.planLabel} · {order.domain}</span> <span className="text-slate-400">{order.said}</span>
                     </button>
                   </li>
                 ))}

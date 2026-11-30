@@ -1,6 +1,6 @@
 import { Router, type RequestHandler } from 'express';
 import type { Server as SocketServer } from 'socket.io';
-import type { Database, SecretKey } from '../../platform/index.js';
+import { getTemporalClient, startedFor, type Database, type SecretKey } from '../../platform/index.js';
 import type { sharedClusterProxy } from '../services/ClusterProxyService.js';
 import type { AppExposureService } from '../services/AppExposureService.js';
 import type { AppService } from '../services/AppService.js';
@@ -31,8 +31,10 @@ import { vpsCatalogRouter } from '../routes/vps-catalog.js';
 import { workerRouter } from '../routes/worker.js';
 import { serverOrdersRouter } from '../routes/server-orders.js';
 import { ServerOrderService } from '../services/ServerOrderService.js';
-import { rootNodeFollower } from './root-node-follower.js';
+import { rootNodeWorkflowId } from '../lib/server-orders.js';
+import { RootNodeWorkflow } from '../../workflows/RootNodeWorkflow.js';
 import type { Mounts } from '../../platform/index.js';
+import { QUEUES } from '../../platform/index.js';
 
 export interface InfrastructureWiringDeps {
   tenant: Mounts;
@@ -82,7 +84,19 @@ export function wireInfrastructure(deps: InfrastructureWiringDeps): void {
     store: db.infrastructure,
     dataKey: deps.dataKey,
     credentials: deps.credentials,
-    ...rootNodeFollower(),
+    startFollowing: async (order) => {
+      const workflowId = rootNodeWorkflowId(order.id);
+      await (await getTemporalClient()).workflow.start(RootNodeWorkflow, {
+        workflowId,
+        taskQueue: QUEUES.host,
+        args: [order.id],
+        ...startedFor(order.ownerId),
+      });
+      return workflowId;
+    },
+    stopFollowing: async (workflowId) => {
+      await (await getTemporalClient()).workflow.getHandle(workflowId).cancel();
+    },
   });
   tenant.use('/api/server-orders', serverOrdersRouter({ serverOrders, operatorOnly: deps.operatorOnly }));
   tenant.use('/api/temporal', temporalRouter({ temporalBridge: deps.temporalBridge }));
