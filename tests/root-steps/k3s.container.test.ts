@@ -28,4 +28,11 @@ describe('root\'s k3s on AlmaLinux', () => {
     expect(ran.code, ran.out).toBe(0);
     expect((await inStepVm(vm, 'systemctl show -p MainPID --value k3s-provisioning-lunorica')).out.trim()).toBe(before);
   });
+
+  it('says why and ends, never waiting on, when k3s cannot start', async () => {
+    await inStepVm(vm, 'sudo systemctl stop k3s-provisioning-lunorica && printf "cluster-cidr: not-a-cidr\\n" | sudo tee /etc/rancher/k3s/config.yaml.d/zz-broken.yaml >/dev/null');
+    const ran = await runStep(vm, 'scripts/cluster.sh', {}, ['create', 'provisioning-lunorica']);
+    expect(ran.code).not.toBe(0);
+    expect(ran.out).toMatch(/journalctl -u k3s-provisioning-lunorica|did not start/);
+  });
 });
