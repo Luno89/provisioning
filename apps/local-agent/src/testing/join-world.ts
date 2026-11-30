@@ -120,7 +120,12 @@ export function joinWorld(options: WorldOptions = {}): World {
         if (rest[0] === 'enable') service.enabled = true;
         if (rest[0] === 'restart') service.activeSince = clock;
         if (rest[0] === 'is-enabled') return { code: service.enabled ? 0 : 1, stdout: service.enabled ? 'enabled\n' : 'disabled\n' };
-        if (rest[0] === 'show') return { stdout: `ActiveState=${service.activeSince === undefined ? 'inactive' : 'active'}\nActiveEnterTimestamp=${service.activeSince === undefined ? '' : `@${service.activeSince}`}\n` };
+        if (rest[0] === 'show') {
+          if (rest.includes('--timestamp=unix')) return { stderr: 'Invalid value for --timestamp: unix\n', code: 1 };
+          const at = service.activeSince === undefined ? undefined : new Date(service.activeSince * 1000);
+          const since = at ? `${at.toUTCString().slice(0, 3)} ${at.toISOString().slice(0, 10)} ${at.toISOString().slice(11, 19)} UTC` : '';
+          return { stdout: `ActiveState=${service.activeSince === undefined ? 'inactive' : 'active'}\nActiveEnterTimestamp=${since}\n` };
+        }
         return {};
       }
       default:
