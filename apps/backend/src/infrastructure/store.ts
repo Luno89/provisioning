@@ -8,7 +8,7 @@ import type {
 import type { Collection, Db, Document } from 'mongodb';
 import type { StoredAppSpec } from './lib/app-spec.js';
 import type { WorkFailure } from './lib/work-failures.js';
-import { SERVER_ORDER_LOG_LINES, type ServerOrder } from './lib/server-orders.js';
+import { SERVER_ORDER_LOG_LINES, type ServerOrder, type ServerOrderPatch } from './lib/server-orders.js';
 import { mergeRecord } from '../platform/lib/merge-record.js';
 import { v4 as uuidv4 } from 'uuid';
 import { hasPlainSecret, sealDeployment, unsealDeployment } from './lib/deployment-secrets.js';
@@ -61,7 +61,7 @@ export interface InfrastructureStore extends AreaStore {
   getServerOrders(ownerId: string): Promise<ServerOrder[]>;
   getServerOrder(id: string): Promise<ServerOrder | undefined>;
   saveServerOrder(order: ServerOrder): Promise<void>;
-  patchServerOrder(id: string, patch: Partial<Omit<ServerOrder, 'id' | 'ownerId'>>): Promise<ServerOrder | undefined>;
+  patchServerOrder(id: string, patch: ServerOrderPatch): Promise<ServerOrder | undefined>;
   appendServerOrderLog(id: string, lines: readonly string[]): Promise<void>;
   getProvisioning(clusterId?: string): Promise<ProvisioningRecord[]>;
   getProvisioningRun(id: string): Promise<ProvisioningRecord | undefined>;
@@ -295,7 +295,7 @@ export class MongoInfrastructureStore implements InfrastructureStore {
     await this.serverOrders.replaceOne({ _id: order.id }, fieldsOf(order), { upsert: true });
   }
 
-  async patchServerOrder(id: string, patch: Partial<Omit<ServerOrder, 'id' | 'ownerId'>>): Promise<ServerOrder | undefined> {
+  async patchServerOrder(id: string, patch: ServerOrderPatch): Promise<ServerOrder | undefined> {
     const doc = await this.serverOrders.findOneAndUpdate({ _id: id }, fieldChanges({ ...patch, updatedAt: new Date().toISOString() }), { returnDocument: 'after' });
     return doc ? fromDoc<ServerOrder>(doc) : undefined;
   }

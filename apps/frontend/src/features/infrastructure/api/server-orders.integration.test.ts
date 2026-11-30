@@ -49,7 +49,7 @@ describe('Host Koala on a server, as its page asks for it', () => {
 
   it('refuses a quote whose domains, email or plan are missing, saying what to fix', async () => {
     await expect(quoteServer({ ...ASK, ingressDomain: ASK.domain })).rejects.toMatchObject({ response: { status: 400 } })
-    await expect(quoteServer({ ...ASK, acmeEmail: 'nobody' })).rejects.toMatchObject({ response: { status: 400, data: { error: 'Give an email address for the certificate authority and root\'s mail.' } } })
+    await expect(quoteServer({ ...ASK, acmeEmail: 'nobody' })).rejects.toMatchObject({ response: { status: 400, data: { error: 'Give an email address for the certificate authority.' } } })
     await expect(quoteServer({ ...ASK, planCode: '' })).rejects.toMatchObject({ response: { status: 400, data: { error: 'Pick a plan and a datacenter.' } } })
   })
 

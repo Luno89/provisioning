@@ -21,11 +21,17 @@ vi.mock('../api/server-orders', async (importOriginal) => ({
 }))
 vi.mock('../api/vps-catalog', async (importOriginal) => ({ ...(await importOriginal<typeof vpsApi>()), getVpsCatalog: vi.fn() }))
 
-const order: ordersApi.ServerOrder = {
+const order: ordersApi.BoughtServerOrder = {
   id: 'o1', provider: 'ovh', purpose: 'root', subsidiary: 'AU', planCode: 'vps-2027-model2', planLabel: 'VPS-2 2027', datacenter: 'SYD',
   domain: 'nowrinkles.dev', ingressDomain: 'nowrinkles.app', acmeEmail: 'me@example.com', dns: { domain: 'cloudflare', ingress: 'porkbun' },
   quote: { currency: 'AUD', withoutTax: 14, tax: 1.4, withTax: 15.4, monthly: 14, setupFee: 0, lines: [{ description: 'VPS-2 2027', amount: 14 }], contracts: [{ name: 'General Terms', url: 'https://example.ovh/terms.pdf' }] },
-  signIn: [], quotedAt: 'x', state: 'quoted', said: 'Priced', hasSetupCode: false, hasSshKey: false, createdAt: 'x', updatedAt: 'x',
+  signIn: [], quotedAt: 'x', state: 'quoted', said: 'Priced', label: 'VPS-2 2027 in SYD, from OVHcloud (AU)', hasSetupCode: false, hasSshKey: false, createdAt: 'x', updatedAt: 'x',
+}
+
+const own: ordersApi.ServerOrder = {
+  id: 'o2', provider: 'own', sshUser: 'ubuntu', purpose: 'root', ip: '40.160.60.57', domain: 'nowrinkles.dev', ingressDomain: 'nowrinkles.app', acmeEmail: 'me@example.com',
+  dns: { domain: 'cloudflare', ingress: 'porkbun' }, signIn: [], state: 'bootstrapping', said: 'Installing Koala\'s root on the server', label: 'Your server at 40.160.60.57',
+  hasSetupCode: false, hasSshKey: true, createdAt: 'x', updatedAt: 'x',
 }
 
 const signInProviders = (domain: string): ordersApi.RootSignInProvider[] => [
@@ -102,6 +108,14 @@ describe('a bought server', () => {
 })
 
 describe('the page', () => {
+  it('lists a server the person already has by its address beside the ones bought', async () => {
+    vi.mocked(ordersApi.listServerOrders).mockResolvedValue([own, { ...order, id: 'o3', state: 'ready', said: 'Root is running' }])
+    vi.mocked(vpsApi.getVpsCatalog).mockResolvedValue({ offers: [], sources: [], fetchedAt: 'x' })
+    wrap(<HostKoala />)
+    expect(await screen.findByText(/Your server at 40.160.60.57 · nowrinkles.dev/)).toBeTruthy()
+    expect(screen.getByText(/VPS-2 2027 in SYD, from OVHcloud \(AU\) · nowrinkles.dev/)).toBeTruthy()
+  })
+
   it('is the operator\'s alone', () => {
     useShellStore.setState({ user: { id: 'u', email: 'u@example.com', permissions: { administer: false } } as never })
     vi.mocked(ordersApi.listServerOrders).mockResolvedValue([])

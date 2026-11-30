@@ -34,7 +34,7 @@ const binding = (id: string, extra: Partial<BindingTypeRecord> = {}): BindingTyp
 
 const spec = (id: string, extra: Partial<StoredAppSpec> = {}): StoredAppSpec => ({ id, label: `App ${id}`, builtIn: false, createdAt: '2026-10-10T00:00:00.000Z', updatedAt: '2026-10-10T00:00:00.000Z', ...extra });
 
-const order = (id: string, extra: Partial<ServerOrder> = {}): ServerOrder => ({
+const order = (id: string, extra: Partial<Extract<ServerOrder, { provider: 'ovh' }>> = {}): Extract<ServerOrder, { provider: 'ovh' }> => ({
   id, ownerId: 'owner-1', provider: 'ovh', purpose: 'root', subsidiary: 'FR', planCode: 'vps-1', planLabel: 'VPS 1', datacenter: 'GRA', domain: 'koala.example', ingressDomain: 'people.example', acmeEmail: 'a@koala.example',
   dns: { domain: 'koala.example', ingress: 'people.example' },
   quote: { currency: 'EUR', withoutTax: 5, tax: 1, withTax: 6, monthly: 6, setupFee: 0, lines: [{ description: 'VPS', amount: 5 }], contracts: [] },
@@ -435,7 +435,8 @@ export function infrastructureStoreContract(make: () => Promise<InfrastructureSt
       await store.saveServerOrder(order('a', { log: ['one'] }));
       const read = await store.getServerOrder('a');
       read!.log!.push('two');
-      read!.quote.lines.push({ description: 'extra', amount: 1 });
+      if (read?.provider !== 'ovh') throw new Error('the stored order was bought from OVHcloud');
+      read.quote.lines.push({ description: 'extra', amount: 1 });
       expect(await store.getServerOrder('a')).toEqual(order('a', { log: ['one'] }));
     });
 

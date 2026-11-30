@@ -10,7 +10,7 @@ import { collectionIn, copied, MemoryRecords, type Collections } from '../../pla
 import type { StoredAppSpec } from '../lib/app-spec.js';
 import { hasPlainSecret, sealDeployment, unsealDeployment } from '../lib/deployment-secrets.js';
 import type { BindingTypeRecord } from '../lib/service-binding.js';
-import { SERVER_ORDER_LOG_LINES, type ServerOrder } from '../lib/server-orders.js';
+import { SERVER_ORDER_LOG_LINES, type ServerOrder, type ServerOrderPatch } from '../lib/server-orders.js';
 import type { WorkFailure } from '../lib/work-failures.js';
 import type { DeploymentHealth, InfrastructureStore, ProvisioningOpened, ProvisioningPatch } from '../store.js';
 import { withPatch, type ProvisioningRecord } from '../lib/provisioning.js';
@@ -274,7 +274,7 @@ export class MemoryInfrastructureStore implements InfrastructureStore {
     this.serverOrders.put(stored(order));
   }
 
-  async patchServerOrder(id: string, patch: Partial<Omit<ServerOrder, 'id' | 'ownerId'>>): Promise<ServerOrder | undefined> {
+  async patchServerOrder(id: string, patch: ServerOrderPatch): Promise<ServerOrder | undefined> {
     this.serverOrders.change(id, (order) => ({ ...order, ...patch, updatedAt: new Date().toISOString() }));
     return this.serverOrders.get(id);
   }

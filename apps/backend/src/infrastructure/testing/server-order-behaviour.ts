@@ -57,6 +57,7 @@ export function serverOrderBehaviour(database: () => Promise<Database>): void {
 
     it('prices a cart with the plan, the datacenter, Ubuntu and every mandatory option, and buys nothing', async () => {
       const order = await service.quote('op', ASK);
+      if (order.provider !== 'ovh') throw new Error('a quote is bought from OVHcloud');
       expect(order).toMatchObject({ state: 'quoted', subsidiary: 'AU', quote: { currency: 'AUD', withTax: 15.4, monthly: 14, setupFee: 0 }, hasSetupCode: false, hasSshKey: false });
       expect(order.quote.contracts).toEqual([{ name: 'General Terms of Service', url: 'https://example.ovh/terms.pdf' }]);
       expect(ovh.state.calls).toEqual(arrayWith([
@@ -140,7 +141,7 @@ export function serverOrderBehaviour(database: () => Promise<Database>): void {
       expect((await service.get('op', quoted.id)).state).toBe('waiting-check');
       ovh.state.status = 'delivered';
       expect(await service.follow(quoted.id)).toEqual({ delivered: true });
-      expect((await service.get('op', quoted.id)).serviceName).toBe('vps-a1b2c3.vps.ovh.ca');
+      expect(await service.get('op', quoted.id)).toMatchObject({ serviceName: 'vps-a1b2c3.vps.ovh.ca', label: 'VPS-2 2027 in SYD, from OVHcloud (AU)' });
       expect(await service.rebuild(quoted.id, { publicKey: 'ssh-ed25519 AAAA koala\n', privateKey: 'PRIVATE-KEY-TEXT' })).toEqual({ ip: '203.0.113.7' });
       expect(ovh.state.rebuilt).toEqual([{ serviceName: 'vps-a1b2c3.vps.ovh.ca', body: { imageId: 'img-ubuntu', publicSshKey: 'ssh-ed25519 AAAA koala', doNotSendPassword: true } }]);
       const stored = await db.infrastructure.getServerOrder(quoted.id);
@@ -222,6 +223,71 @@ export function serverOrderBehaviour(database: () => Promise<Database>): void {
     it('stamps what it records with the current time when no clock is given', async () => {
       const quoted = await service.quote('op', ASK);
       expect(Date.parse(quoted.createdAt)).toBeGreaterThan(Date.parse('2026-01-01'));
+    });
+  });
+
+  describe('root on a server the person already has', () => {
+    let db: Database;
+    let ovh: { fetch: FetchLike; state: FakeOvhState };
+    let cf: FakeDns;
+    let pb: FakeDns;
+    let ovhKeys: boolean;
+    let service: ServerOrderService;
+    const OWN = { ip: '40.160.60.57', sshUser: 'ubuntu', domain: 'nowrinkles.dev', ingressDomain: 'nowrinkles.app', acmeEmail: 'me@example.com' };
+    const KEYPAIR = { publicKey: 'ssh-ed25519 AAAA koala\n', privateKey: 'OWN-PRIVATE-KEY-TEXT' };
+
+    beforeEach(async () => {
+      db = await database();
+      ovh = fakeOvh();
+      cf = fakeCloudflare(['nowrinkles.dev']);
+      pb = fakePorkbun(['nowrinkles.app']);
+      ovhKeys = true;
+      const stored: Record<string, Record<string, string>> = { cloudflare: cf.good, porkbun: pb.good };
+      service = new ServerOrderService({
+        store: db.infrastructure,
+        dataKey: KEY,
+        credentials: {
+          ovhAccountOf: async () => (ovhKeys ? { ...FAKE_OVH_KEYS, subsidiary: 'US' } : undefined),
+          dnsCredentialsOf: async (_owner, provider) => stored[provider],
+        },
+        lsRemote: async () => 'a\trefs/tags/v2026.10.29\n',
+        fetchImpl: ovh.fetch,
+        dns: new DnsProviders((input, init) => (input.startsWith('https://api.cloudflare.com') ? cf.fetch(input, init) : pb.fetch(input, init)), async (zone) => NAMESERVERS[zone] ?? []),
+      });
+    });
+
+    it('records the server as waiting for SSH with Koala\'s key sealed, asking OVHcloud nothing', async () => {
+      const order = await service.own('op', OWN, KEYPAIR);
+      expect(order).toMatchObject({ provider: 'own', label: 'Your server at 40.160.60.57', state: 'waiting-ssh', ip: '40.160.60.57', sshUser: 'ubuntu', sshPublicKey: 'ssh-ed25519 AAAA koala', hasSshKey: true, dns: { domain: 'cloudflare', ingress: 'porkbun' } });
+      expect(JSON.stringify(await db.infrastructure.getServerOrder(order.id))).not.toContain('OWN-PRIVATE-KEY-TEXT');
+      expect(await service.sshKey('op', order.id)).toEqual({ privateKey: 'OWN-PRIVATE-KEY-TEXT', host: '40.160.60.57' });
+      expect(await service.follow(order.id)).toEqual({ delivered: true });
+      expect(ovh.state.calls).toEqual([]);
+    });
+
+    it('refuses a host name, a bad SSH user, the domains and the email as a bought server does', async () => {
+      await expect(service.own('op', { ...OWN, ip: 'ns1011181.ip-40-160-60.us' }, KEYPAIR)).rejects.toThrow(/the server's IPv4 address/);
+      await expect(service.own('op', { ...OWN, sshUser: 'root; rm' }, KEYPAIR)).rejects.toThrow(/is not a user name/);
+      await expect(service.own('op', { ...OWN, ingressDomain: 'people.nowrinkles.dev' }, KEYPAIR)).rejects.toBeInstanceOf(ServerOrderProblem);
+      await expect(service.own('op', { ...OWN, acmeEmail: 'nope' }, KEYPAIR)).rejects.toThrow(/email address/);
+      expect(await db.infrastructure.getServerOrders('op')).toEqual([]);
+    });
+
+    it('hands back the same order for the same server and domain until it has ended', async () => {
+      const first = await service.own('op', OWN, KEYPAIR);
+      const again = await service.own('op', OWN, { publicKey: 'ssh-ed25519 BBBB other', privateKey: 'OTHER' });
+      expect(again.id).toBe(first.id);
+      expect(again.sshPublicKey).toBe('ssh-ed25519 AAAA koala');
+      await service.ready(first.id, undefined, 'v2026.10.29');
+      expect((await service.own('op', OWN, KEYPAIR)).id).not.toBe(first.id);
+    });
+
+    it('says how to set reverse DNS by hand when there are no OVHcloud keys, and carries on', async () => {
+      const order = await service.own('op', OWN, KEYPAIR);
+      cf.zones.get('nowrinkles.dev')!.records.push({ id: 'r-mail', type: 'A', name: 'mail.nowrinkles.dev', content: '40.160.60.57' });
+      ovhKeys = false;
+      expect(await service.setReverseDns(order.id)).toEqual({ done: true });
+      expect((await db.infrastructure.getServerOrder(order.id))?.reverseDns).toMatchObject({ state: 'refused', said: matching(/Modify the reverse path/) });
     });
   });
 }
