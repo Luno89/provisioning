@@ -5,6 +5,8 @@ BRIDGE=koala-lab
 GATEWAY=10.88.0.1/24
 LAB=10.88.0.0/24
 TABLE=koala_lab
+ROOT_ADDRESS=10.88.0.2
+LAB_DOMAIN=koala-lab.internal
 ALLOW=/etc/qemu/bridge.conf
 STATE=/run/koala-lab
 
@@ -34,12 +36,15 @@ NFT
     : > "$STATE/forwarding-was-off"
     sysctl -q -w net.ipv4.ip_forward=1
   fi
+  systemctl is-active --quiet systemd-resolved || die "the daily run sends ${LAB_DOMAIN} names to its root through systemd-resolved, which is not running here"
+  resolvectl dns "$BRIDGE" "$ROOT_ADDRESS"
+  resolvectl domain "$BRIDGE" "~${LAB_DOMAIN}"
   install -d -m 755 "$(dirname "$ALLOW")"
   if ! grep -qx "allow ${BRIDGE}" "$ALLOW" 2>/dev/null; then
     echo "allow ${BRIDGE}" >> "$ALLOW"
     : > "$STATE/allowed"
   fi
-  echo "lab-network: ${BRIDGE} is up at ${GATEWAY}"
+  echo "lab-network: ${BRIDGE} is up at ${GATEWAY}, and ${LAB_DOMAIN} names go to ${ROOT_ADDRESS}"
 }
 
 down() {
