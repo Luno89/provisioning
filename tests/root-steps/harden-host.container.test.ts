@@ -1,0 +1,31 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { DisposableVm } from '../lib/disposable-vm.js';
+import { inStepVm, runStep, stepVm } from '../lib/root-steps.js';
+
+describe('root\'s hardening on AlmaLinux', () => {
+  let vm: DisposableVm;
+  beforeAll(async () => { vm = await stepVm('step-harden'); });
+  afterAll(async () => { await vm?.destroy(); });
+
+  it('allows SSH by key for the admin alone, hides kernel pointers, keeps the journal on disk, updates daily and confines Docker, denying itself nothing', async () => {
+    const ran = await runStep(vm, 'scripts/root-node/harden-host.sh', { LAB: '1' });
+    expect(ran.code, ran.out).toBe(0);
+    const ssh = (await inStepVm(vm, 'sudo sshd -T')).out;
+    expect(ssh).toMatch(/^permitrootlogin no$/m);
+    expect(ssh).toMatch(/^passwordauthentication no$/m);
+    expect(ssh).toMatch(/^allowusers almalinux$/m);
+    expect((await inStepVm(vm, 'sysctl -n kernel.kptr_restrict net.ipv4.conf.all.accept_redirects')).out.trim().split('\n')).toEqual(['2', '0']);
+    expect((await inStepVm(vm, 'sudo ls /var/log/journal/*/ | head -1')).out).toMatch(/system\.journal/);
+    expect((await inStepVm(vm, 'systemctl is-enabled dnf-automatic.timer')).out.trim()).toBe('enabled');
+    expect((await inStepVm(vm, 'sudo cat /etc/docker/daemon.json')).out).toMatch(/"selinux-enabled": true/);
+    expect((await inStepVm(vm, 'sudo ausearch -m AVC,USER_AVC,SELINUX_ERR -ts boot')).out).toMatch(/<no matches>/);
+  });
+
+  it('changes nothing when run again, as an update runs it', async () => {
+    const files = '/etc/sysctl.d/90-koala.conf /etc/systemd/journald.conf.d/90-koala.conf /etc/docker/daemon.json /etc/ssh/sshd_config.d/*koala*';
+    const before = (await inStepVm(vm, `sudo cat ${files} | sha256sum`)).out;
+    const ran = await runStep(vm, 'scripts/root-node/harden-host.sh', { LAB: '1' });
+    expect(ran.code, ran.out).toBe(0);
+    expect((await inStepVm(vm, `sudo cat ${files} | sha256sum`)).out).toBe(before);
+  });
+});
