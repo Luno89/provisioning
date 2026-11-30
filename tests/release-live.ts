@@ -584,7 +584,7 @@ async function main(): Promise<void> {
   repositoryWorks(`rolled back to ${previousTag}`);
   await sandboxedRun('release-live-rolled-back');
   note(`root shows the instance ${mine().status}: "${mine().detail}"; everything works on ${previousTag}`);
-  const runtime = await sh(root, 'sudo /usr/local/bin/k3s crictl info');
+  const runtime = await sh(root, 'sudo /usr/local/bin/k3s --data-dir /var/lib/rancher/k3s-provisioning-lunorica crictl info');
   assert.match(runtime, /"enableSelinux": true/, `root's k3s runs its pods without SELinux:\n${runtime.slice(0, 2000)}`);
   note('root\'s k3s runs its pods confined by SELinux');
   await noSelinuxDenials(root, 'the whole rehearsal');
