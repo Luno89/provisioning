@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -7,6 +7,7 @@ import { cachedK3s, pinnedK3s, releasePath, serveK3s, type K3sMirror } from './k
 
 const BYTES = Buffer.from('a k3s binary');
 const PIN = { version: 'v1.36.4+k3s1', sha256: createHash('sha256').update(BYTES).digest('hex') };
+const SUITES = new URL('../', import.meta.url).pathname;
 const dirs: string[] = [];
 const mirrors: K3sMirror[] = [];
 afterEach(async () => {
@@ -16,6 +17,16 @@ afterEach(async () => {
 const fresh = () => { const dir = mkdtempSync(join(tmpdir(), 'k3s-mirror-')); dirs.push(dir); return dir; };
 
 describe('the k3s the VM suites install from this computer', () => {
+  it('is served only while its suite runs: every live suite that opens the mirror closes it in its teardown, so the suite exits once its VMs are gone', () => {
+    const suites = readdirSync(SUITES).filter((name) => name.endsWith('-live.ts')).map((name) => [name, readFileSync(join(SUITES, name), 'utf8')] as const);
+    const opening = suites.filter(([, text]) => text.includes('k3sMirror('));
+    expect(opening.length).toBeGreaterThan(0);
+    for (const [name, text] of opening) {
+      const teardown = /async function teardown\(\): Promise<void> \{\n([\s\S]*?)\n\}/.exec(text)?.[1] ?? '';
+      expect(teardown, `${name}'s teardown`).toMatch(/mirror\)?\??\.close\(\)/);
+    }
+  });
+
   it('is the binary the pins name, for linux-amd64', () => {
     expect(pinnedK3s()).toMatchObject({ version: expect.stringMatching(/^v[0-9.]+\+k3s[0-9]+$/), sha256: expect.stringMatching(/^[0-9a-f]{64}$/) });
   });

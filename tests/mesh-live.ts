@@ -4,7 +4,7 @@ import { join, resolve } from 'node:path';
 import dotenv from 'dotenv';
 import { UPGRADE_WORDS } from '../apps/backend/src/instances/lib/self-upgrade.js';
 import { ACP_STUB, chatsOnTheMachine } from './lib/machine-chat.js';
-import { k3sMirror } from './lib/k3s-mirror.js';
+import { k3sMirror, type K3sMirror } from './lib/k3s-mirror.js';
 import { createDisposableVm, type DisposableVm } from './lib/disposable-vm.js';
 import { devDataMounts, devTemporalCa } from './lib/dev-temporal.js';
 import { fetchSide, handOff, sessionFrom, signedInLanding } from './lib/handoff.js';
@@ -92,6 +92,8 @@ async function whatWasThere(): Promise<void> {
   }
 }
 
+let mirror: K3sMirror | undefined;
+
 async function teardown(): Promise<void> {
   for (const name of [ROOT_CONTAINER, WORKER_CONTAINER]) try { run('docker', ['rm', '-f', name]); } catch { /* not running */ }
   try {
@@ -109,6 +111,7 @@ async function teardown(): Promise<void> {
   await dropSuiteDatabase(ROOT).catch(() => undefined);
   await dropSuiteNamespace(ROOT);
   for (const vm of vms) await vm.destroy();
+  await mirror?.close();
 }
 
 async function startRoot(releaseTag: string): Promise<void> {
@@ -121,7 +124,7 @@ async function startRoot(releaseTag: string): Promise<void> {
 }
 
 async function main(): Promise<void> {
-  const k3s = await k3sMirror();
+  const k3s = mirror = await k3sMirror();
   step('root\'s registry holds the image');
   run('docker', ['tag', IMAGE, `127.0.0.1:5000/nowrinkles/app:${TAG}`]);
   run('docker', ['push', '-q', `127.0.0.1:5000/nowrinkles/app:${TAG}`]);

@@ -4,7 +4,7 @@ import { randomBytes } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { k3sMirror } from './lib/k3s-mirror.js';
+import { k3sMirror, type K3sMirror } from './lib/k3s-mirror.js';
 import { createDisposableVm, findFreePort, type DisposableVm } from './lib/disposable-vm.js';
 import { buildAppImage } from './lib/gate-runs.js';
 import { UPGRADE_WORDS } from '../apps/backend/src/instances/lib/self-upgrade.js';
@@ -77,6 +77,7 @@ interface Answer { status: number; body: string; headers: Record<string, string>
 interface UpdatesSeen { auto: boolean; picked?: string; running?: string; target: string; checking?: string; releases: { imageTag: string; current: boolean; choosable: boolean; withdrawn?: { at: string; by: string } }[] }
 
 let work = '';
+let mirror: K3sMirror | undefined;
 let root: DisposableVm | undefined;
 let instance: DisposableVm | undefined;
 const gone = async (): Promise<string | undefined> => (await root?.gone()) ?? (await instance?.gone());
@@ -136,11 +137,12 @@ const SANDBOX_PROCEDURE = (id: string) => ({ schema: 2, id, version: '1', name: 
 async function teardown(): Promise<void> {
   await instance?.destroy();
   await root?.destroy();
+  await mirror?.close();
   if (work) rmSync(work, { recursive: true, force: true });
 }
 
 async function main(): Promise<void> {
-  const k3s = await k3sMirror();
+  const k3s = mirror = await k3sMirror();
   const begun = Date.now();
   work = mkdtempSync(join(tmpdir(), 'release-live-'));
   const dirty = run('git', ['status', '--porcelain']).trim().split('\n').filter((line) => line && !/last-passed\.json|LAST-PASSED\.md/.test(line));

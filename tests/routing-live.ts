@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import dotenv from 'dotenv';
 import { caddyTlsSnippet } from '../apps/backend/src/infrastructure/lib/dns-providers.js';
-import { k3sMirror } from './lib/k3s-mirror.js';
+import { k3sMirror, type K3sMirror } from './lib/k3s-mirror.js';
 import { createDisposableVm, type DisposableVm } from './lib/disposable-vm.js';
 import { devDataMounts, devTemporalCa } from './lib/dev-temporal.js';
 import { fetchSide, handOff, signedInLanding, type Side } from './lib/handoff.js';
@@ -97,6 +97,8 @@ function platformKey(): string {
   return (JSON.parse(run('docker', ['exec', 'provisioning-headscale', 'headscale', 'preauthkeys', 'create', '--user', String(user.id), '--tags', 'tag:platform', '--expiration', '30m', '-o', 'json'])) as { key: string }).key;
 }
 
+let mirror: K3sMirror | undefined;
+
 async function teardown(): Promise<void> {
   for (const name of Object.values(CONTAINERS)) try { run('docker', ['rm', '-f', name]); } catch { /* not running */ }
   try {
@@ -109,11 +111,12 @@ async function teardown(): Promise<void> {
   await dropSuiteDatabase(ROOT).catch(() => undefined);
   await dropSuiteNamespace(ROOT);
   await vm?.destroy();
+  await mirror?.close();
   if (work) rmSync(work, { recursive: true, force: true });
 }
 
 async function main(): Promise<void> {
-  const k3s = await k3sMirror();
+  const k3s = mirror = await k3sMirror();
   work = mkdtempSync(join(tmpdir(), 'routing-live-'));
   const caddyDir = join(work, 'caddy');
   for (const folder of ['apps', 'instances', 'instance-sites', 'tls']) mkdirSync(join(caddyDir, folder), { recursive: true });
