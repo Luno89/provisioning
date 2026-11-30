@@ -1,5 +1,6 @@
 import path from 'node:path';
 import { spawn } from 'node:child_process';
+import { forwardStops } from './run-live-signals.js';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { FAILURES_FILE, withFailure, type Failures } from './audits.js';
@@ -57,6 +58,7 @@ const TSX = fileURLToPath(new URL('../../node_modules/tsx/dist/cli.mjs', import.
 if (script && process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const file = fileURLToPath(new URL(`../${script}.ts`, import.meta.url));
   const child = spawn(process.execPath, [TSX, file, ...process.argv.slice(3)], { stdio: 'inherit', env: process.env });
+  forwardStops(process, child);
   child.on('exit', (code, signal) => {
     const passed = code === 0;
     record(script, passed);
