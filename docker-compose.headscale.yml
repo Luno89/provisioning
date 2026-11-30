@@ -12,7 +12,7 @@ services:
       - "${PLATFORM_BIND:-127.0.0.1}:9090:9090"     # metrics
       - "${PLATFORM_BIND:-127.0.0.1}:50443:50443"   # gRPC — only used by the `headscale` CLI for local debugging
     volumes:
-      - ./headscale/config:/etc/headscale:ro
+      - ./headscale/config:/etc/headscale:ro,z
       - headscale-data:/var/lib/headscale
     command: serve
     healthcheck:

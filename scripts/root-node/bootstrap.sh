@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# bootstrap.sh — Turn a fresh Ubuntu VPS into the No Wrinkles root node.
+# bootstrap.sh — Turn a fresh AlmaLinux 10 server into the No Wrinkles root node.
 #
 # The root node is the always-on host that runs the platform itself: the UI/API, Mongo, Temporal,
 # the Headscale coordination server, and the management k3s cluster. Tenants never run workloads
@@ -23,19 +23,22 @@ ACME_EMAIL="${ACME_EMAIL:-admin@${DOMAIN}}"
 REPO_DIR="${REPO_DIR:-/opt/nowrinkles}"
 CERTIFICATES="${CERTIFICATES:-}"
 PUBLIC_URL="${PUBLIC_URL:-https://${APP_DOMAIN}}"
-LAB_CA=/usr/local/share/ca-certificates/koala-lab.crt
+LAB_CA=/etc/pki/ca-trust/source/anchors/koala-lab.crt
 SIGNERS=/etc/koala/release-signers
+K3S_DATA_DIR=/var/lib/rancher/k3s-provisioning-lunorica
 COSIGN_VERSION=3.1.3
 COSIGN_SHA256=4629c757b7618056f8ddd7e2625ae9fdd94c0372a65049520bc7d9df9efc7f71
-DOCKER_FINGERPRINT=9DC858229FC7DD38854AE2D88D81803C0EBFCD88
-NODESOURCE_FINGERPRINT=6F71F525282841EEDAF851B42F59B5F99B1BE0B4
+DOCKER_FINGERPRINT=060A61C51B558A7F742B77AAC52FEB6B621E9F35
+NODESOURCE_FINGERPRINT=242B813831AF09562B6C46F76B88DA4E3AF28A14
 TAILSCALE_FINGERPRINT=2596A99EAAB33821893C0A79458CA832957F5868
+RANCHER_FINGERPRINT=C8CFF216455126E9B9C918BE925EA29AE257814A
 NODE_MAJOR=22
 DOCKER_VERSION=29.9.0
 TAILSCALE_VERSION=1.104.1
 CONTAINERD_PACKAGE=2.4.1-2
 BUILDX_PACKAGE=0.38.0-1
 COMPOSE_PACKAGE=5.6.0-1
+K3S_SELINUX_PACKAGE=1.6-1
 
 GREEN='\033[0;32m'; YELLOW='\033[1;33m'; RED='\033[0;31m'; NC='\033[0m'
 ok()   { echo -e "  ${GREEN}✅${NC} $1"; }
@@ -59,8 +62,10 @@ registered() { echo "$1" | awk -F. '{ print $(NF-1) "." $NF }'; }
 if [ "$LAB" -eq 0 ] && [ "$(registered "$INGRESS_DOMAIN")" = "$(registered "$DOMAIN")" ]; then
   die "INGRESS_DOMAIN (${INGRESS_DOMAIN}) must be a different registered domain from DOMAIN (${DOMAIN}): people's instances and apps under root's own domain are the same site as root, so a page anyone deploys could send requests with a visitor's root session"
 fi
+SYSTEM="$(bash "$(dirname "${BASH_SOURCE[0]}")/almalinux.sh" /etc/os-release 2>&1)" || die "$SYSTEM"
 
 echo "Bootstrapping the No Wrinkles root node"
+echo "  on:   ${SYSTEM}"
 [ "$LAB" -eq 1 ] && echo "  lab:  CERTIFICATES=internal — no public DNS, Caddy's own certificate authority"
 echo "  app:  https://${APP_DOMAIN}"
 echo "  mesh: https://${MESH_DOMAIN}"
@@ -91,52 +96,66 @@ ok "This host is ${PUBLIC_IP}"
 
 fi
 
-# ── 2. Packages ────────────────────────────────────────────────────────────────────────────────
-# Nothing is piped from the internet into a shell: each repository's signing key is fetched once and
-# kept only when its fingerprint is the one pinned above, and apt checks every package against it.
 step "Installing base packages"
-for pkg in git curl dnsutils netcat-openbsd gnupg ca-certificates; do
-  dpkg -s "$pkg" &>/dev/null || apt-get install -y "$pkg" >/dev/null
-done
-ok "git, curl, dnsutils, netcat, gnupg present"
+dnf install -y -q --setopt=install_weak_deps=False git curl bind-utils nmap-ncat gnupg2 ca-certificates firewalld container-selinux policycoreutils-python-utils iproute tar >/dev/null
+systemctl enable --quiet --now firewalld
+ok "git, curl, dig, nc, gnupg, firewalld and container-selinux present"
+KERNEL="$(uname -r)"
+rpm -q --quiet "kernel-modules-extra-${KERNEL}" || dnf install -y -q "kernel-modules-extra-${KERNEL}" >/dev/null \
+  || die "the running kernel ${KERNEL} has no kernel-modules-extra in AlmaLinux's repositories any more, and Docker, k3s and Tailscale need its netfilter modules: run dnf upgrade, reboot into the newest kernel, and run bootstrap.sh again"
+ok "the netfilter modules Docker, k3s and Tailscale need are there for the running kernel ${KERNEL}"
 
-apt_source() {
-  local name="$1" key_url="$2" fingerprint="$3" line="$4" keyring="/etc/apt/keyrings/$1.gpg" fetched
-  if [ ! -s "$keyring" ]; then
-    install -d -m 755 /etc/apt/keyrings
+case "$(uname -m)" in
+  x86_64) ARCH=amd64 ;;
+  aarch64) ARCH=arm64 ;;
+  *) die "root runs on x86_64 or aarch64, and this host is $(uname -m)" ;;
+esac
+
+dnf_source() {
+  local name="$1" key_url="$2" fingerprint="$3" baseurl="$4" signed_metadata="$5" priority="$6" key="/etc/pki/rpm-gpg/koala-$1.asc" fetched primaries
+  if [ ! -s "$key" ]; then
     fetched="$(mktemp)"
     curl -fsSL "$key_url" -o "$fetched"
-    gpg --dearmor < "$fetched" > "${fetched}.gpg" 2>/dev/null || cp "$fetched" "${fetched}.gpg"
-    gpg --show-keys --with-colons "${fetched}.gpg" 2>/dev/null | awk -F: '/^fpr/ {print $10}' | grep -qx "$fingerprint" \
-      || { rm -f "$fetched" "${fetched}.gpg"; die "the ${name} signing key at ${key_url} is not ${fingerprint}; refusing to trust it"; }
-    install -m 644 "${fetched}.gpg" "$keyring"
-    rm -f "$fetched" "${fetched}.gpg"
+    primaries="$(gpg --show-keys --with-colons "$fetched" 2>/dev/null | awk -F: '/^pub/ { want = 1; next } /^fpr/ && want { print $10; want = 0 }')"
+    [ "$primaries" = "$fingerprint" ] || { rm -f "$fetched"; die "the ${name} signing key at ${key_url} is not ${fingerprint} alone; refusing to trust it"; }
+    install -m 644 "$fetched" "$key"
+    rm -f "$fetched"
   fi
-  echo "deb [arch=${ARCH} signed-by=${keyring}] ${line}" > "/etc/apt/sources.list.d/$1.list"
+  rpm --import "$key"
+  cat > "/etc/yum.repos.d/koala-${name}.repo" <<REPO
+[koala-${name}]
+name=${name}, signed by ${fingerprint}
+baseurl=${baseurl}
+enabled=1
+gpgcheck=1
+repo_gpgcheck=${signed_metadata}
+gpgkey=file://${key}
+priority=${priority}
+REPO
 }
-. /etc/os-release
-ARCH="$(dpkg --print-architecture)"
-apt_source docker https://download.docker.com/linux/ubuntu/gpg "$DOCKER_FINGERPRINT" "https://download.docker.com/linux/ubuntu ${VERSION_CODENAME} stable"
-apt_source nodesource https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key "$NODESOURCE_FINGERPRINT" "https://deb.nodesource.com/node_${NODE_MAJOR}.x nodistro main"
-apt_source tailscale "https://pkgs.tailscale.com/stable/ubuntu/${VERSION_CODENAME}.noarmor.gpg" "$TAILSCALE_FINGERPRINT" "https://pkgs.tailscale.com/stable/ubuntu ${VERSION_CODENAME} main"
-apt-get update -qq
+dnf_source docker https://download.docker.com/linux/rhel/gpg "$DOCKER_FINGERPRINT" "https://download.docker.com/linux/rhel/10/\$basearch/stable" 0 99
+dnf_source nodesource https://rpm.nodesource.com/gpgkey/ns-operations-public.key "$NODESOURCE_FINGERPRINT" "https://rpm.nodesource.com/pub_${NODE_MAJOR}.x/nodistro/nodejs/\$basearch" 0 9
+dnf_source tailscale https://pkgs.tailscale.com/stable/rhel/10/repo.gpg "$TAILSCALE_FINGERPRINT" "https://pkgs.tailscale.com/stable/rhel/10/\$basearch" 1 99
+dnf_source rancher-k3s https://rpm.rancher.io/public.key "$RANCHER_FINGERPRINT" "https://rpm.rancher.io/k3s/stable/common/centos/9/noarch" 0 99
 if ! command -v docker &>/dev/null; then
-  DOCKER_PACKAGE="5:${DOCKER_VERSION}-1~ubuntu.${VERSION_ID}~${VERSION_CODENAME}"
-  UBUNTU_SUFFIX="~ubuntu.${VERSION_ID}~${VERSION_CODENAME}"
-  apt-get install -y "docker-ce=${DOCKER_PACKAGE}" "docker-ce-cli=${DOCKER_PACKAGE}" "containerd.io=${CONTAINERD_PACKAGE}${UBUNTU_SUFFIX}" \
-    "docker-buildx-plugin=${BUILDX_PACKAGE}${UBUNTU_SUFFIX}" "docker-compose-plugin=${COMPOSE_PACKAGE}${UBUNTU_SUFFIX}" >/dev/null
+  dnf install -y -q --setopt=install_weak_deps=False "docker-ce-${DOCKER_VERSION}-1.el10" "docker-ce-cli-${DOCKER_VERSION}-1.el10" "containerd.io-${CONTAINERD_PACKAGE}.el10" \
+    "docker-buildx-plugin-${BUILDX_PACKAGE}.el10" "docker-compose-plugin-${COMPOSE_PACKAGE}.el10" >/dev/null
   ok "Docker installed from Docker's signed repository"
 else
   ok "Docker already present"
 fi
+systemctl enable --quiet --now docker
 if ! command -v node &>/dev/null || [ "$(node -v | sed 's/v\([0-9]*\).*/\1/')" -lt "$NODE_MAJOR" ]; then
-  apt-get install -y nodejs >/dev/null
+  dnf install -y -q nodejs >/dev/null
   ok "Node $(node -v) installed from NodeSource's signed repository"
 else
   ok "Node $(node -v) already present"
 fi
-command -v tailscale >/dev/null || apt-get install -y "tailscale=${TAILSCALE_VERSION}" >/dev/null
+command -v tailscale >/dev/null || dnf install -y -q "tailscale-${TAILSCALE_VERSION}" >/dev/null
+systemctl enable --quiet --now tailscaled
 ok "Tailscale $(tailscale version | head -1) present"
+rpm -q --quiet k3s-selinux || dnf install -y -q "k3s-selinux-${K3S_SELINUX_PACKAGE}.el9" >/dev/null
+ok "k3s-selinux $(rpm -q --qf '%{VERSION}-%{RELEASE}' k3s-selinux) present, so k3s and its files carry their SELinux types"
 
 if [ "$(/usr/local/bin/cosign version 2>/dev/null | awk '/GitVersion/ {print $2}')" != "v${COSIGN_VERSION}" ]; then
   fetched="$(mktemp)"
@@ -274,22 +293,6 @@ ok "server_url: https://${MESH_DOMAIN}"
 grep -q "acl.hujson" "$HS_CONFIG" || die "Headscale policy path is unset — tenants would not be isolated. See headscale/config/acl.hujson."
 ok "ACL policy is wired up"
 
-# ── 6. Firewall ────────────────────────────────────────────────────────────────────────────────
-step "Closing every port but SSH, HTTP and HTTPS"
-command -v ufw &>/dev/null || apt-get install -y ufw >/dev/null
-ufw default deny incoming >/dev/null
-ufw default allow outgoing >/dev/null
-if [ -f /etc/koala/ssh-over-mesh ]; then
-  ufw allow in on tailscale0 to any port 22 proto tcp >/dev/null
-else
-  ufw allow OpenSSH >/dev/null
-fi
-ufw allow 80/tcp >/dev/null
-ufw allow 443/tcp >/dev/null
-for port in 6443 9100 10250; do ufw allow proto tcp from 10.42.0.0/16 to any port "$port" >/dev/null; done
-ufw --force enable >/dev/null
-ok "ufw: only 22, 80 and 443 are reachable from outside; the management cluster's pods reach this host only on the Kubernetes API, the kubelet and the node's metrics"
-
 step "Making the backend's account and folders"
 REPO_DIR="$REPO_DIR" bash scripts/root-node/units.sh
 
@@ -304,7 +307,8 @@ if [ "$LAB" -eq 1 ]; then
     [ "$(docker inspect -f '{{.State.Running}}' nowrinkles-caddy 2>/dev/null)" = true ] || die "Caddy is not running: docker logs nowrinkles-caddy, and /var/log/koala-caddy/caddy.log"
     sleep 1
   done
-  update-ca-certificates >/dev/null
+  restorecon "$LAB_CA"
+  update-ca-trust extract
   systemctl restart tailscaled
   ok "this host and its tailscaled trust Caddy's own certificate authority (${LAB_CA})"
 fi
@@ -356,7 +360,6 @@ ok "on the mesh as ${ROOT_MESH_IP} (tag:platform)"
 step "Starting the image registry for instances"
 grep -q '^REGISTRY_MESH_BIND=' "$COMPOSE_ENV" && sed -i "s|^REGISTRY_MESH_BIND=.*|REGISTRY_MESH_BIND=${ROOT_MESH_IP}|" "$COMPOSE_ENV" || echo "REGISTRY_MESH_BIND=${ROOT_MESH_IP}" >> "$COMPOSE_ENV"
 set_env INSTANCE_REGISTRY "${ROOT_MESH_IP}:5001"
-ufw allow in on tailscale0 to any port 5001 proto tcp >/dev/null
 npx tsx apps/backend/src/scripts/root-services.ts --compose "docker compose" registry \
   || die "the image registry did not start; the step that failed says why above"
 ok "machines pull from ${ROOT_MESH_IP}:5001 over the mesh; root pushes to 127.0.0.1:5000"
@@ -370,6 +373,10 @@ ok "Catalogues seeded"
 
 step "Creating the management cluster"
 K3S_KUBECONFIG_MODE=600 bash scripts/cluster.sh install provisioning-lunorica || die "native k3s could not be installed"
+semanage fcontext -l -C | grep -q "^${K3S_DATA_DIR} = /var/lib/rancher/k3s$" || semanage fcontext -a -e /var/lib/rancher/k3s "$K3S_DATA_DIR"
+install -d -m 700 "$K3S_DATA_DIR"
+restorecon -R /usr/local/bin/k3s /etc/systemd/system /var/lib/rancher
+ok "k3s, its unit and ${K3S_DATA_DIR} carry k3s-selinux's labels"
 bash scripts/cluster.sh create provisioning-lunorica || die "the management cluster did not come up"
 KOALA_ROOT_NODE=1 bash scripts/ensure-cluster.sh || warn "ensure-cluster.sh reported a problem — check before provisioning"
 

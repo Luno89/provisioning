@@ -15,7 +15,7 @@ finish() {
 }
 trap finish EXIT
 
-tailscale up --login-server="$SERVER" --authkey="$MESH_AUTHKEY" --hostname="$NAME" >"$OUT" 2>&1 &
+tailscale up --login-server="$SERVER" --authkey="$MESH_AUTHKEY" --hostname="$NAME" --accept-dns=false >"$OUT" 2>&1 &
 UP=$!
 
 until tailscale ip -4 >/dev/null 2>&1; do

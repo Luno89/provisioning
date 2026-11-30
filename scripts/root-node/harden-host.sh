@@ -13,7 +13,8 @@ ok()   { echo -e "  ${GREEN}✅${NC} $1"; }
 warn() { echo -e "  ${YELLOW}⚠${NC}  $1"; }
 die()  { echo -e "  ${RED}❌${NC} $1"; exit 1; }
 
-[ "$(id -u)" -eq 0 ] || die "Run as root — this writes kernel, apt, journald, Docker and SSH settings."
+[ "$(id -u)" -eq 0 ] || die "Run as root — this writes kernel, dnf, journald, Docker, SSH and firewall settings."
+SYSTEM="$(bash "$(dirname "${BASH_SOURCE[0]}")/almalinux.sh" /etc/os-release 2>&1)" || die "$SYSTEM"
 
 write_if_changed() {
   local path="$1" wanted
@@ -50,9 +51,7 @@ CONF
 sysctl --system >/dev/null
 ok "kernel: no redirects or source routing, loose reverse-path checks, kernel pointers and dmesg hidden, ptrace limited"
 
-for pkg in unattended-upgrades needrestart bzip2; do
-  dpkg -s "$pkg" &>/dev/null || DEBIAN_FRONTEND=noninteractive apt-get install -y "$pkg" >/dev/null
-done
+dnf install -y -q dnf-automatic yum-utils bzip2 >/dev/null
 if [ "$(restic version 2>/dev/null | awk '{print $2}')" != "$RESTIC_VERSION" ]; then
   case "$(uname -m)" in
     x86_64) RESTIC_ARCH=amd64; RESTIC_SHA256="$RESTIC_SHA256_AMD64" ;;
@@ -65,25 +64,43 @@ if [ "$(restic version 2>/dev/null | awk '{print $2}')" != "$RESTIC_VERSION" ]; 
   bunzip2 -c "$RESTIC_DOWNLOAD" > /usr/local/bin/restic
   chmod 755 /usr/local/bin/restic
   rm -f "$RESTIC_DOWNLOAD"
-  dpkg -s restic &>/dev/null && DEBIAN_FRONTEND=noninteractive apt-get remove -y restic >/dev/null
 fi
 ok "restic $RESTIC_VERSION, from its release with a pinned checksum"
-REBOOT=true
-[ "$LAB" -eq 1 ] && REBOOT=false
-write_if_changed /etc/apt/apt.conf.d/20auto-upgrades <<'CONF'
-APT::Periodic::Update-Package-Lists "1";
-APT::Periodic::Unattended-Upgrade "1";
+REBOOT=when-needed
+[ "$LAB" -eq 1 ] && REBOOT=never
+write_if_changed /etc/dnf/automatic.conf <<CONF
+[commands]
+upgrade_type = security
+random_sleep = 0
+download_updates = yes
+apply_updates = yes
+reboot = ${REBOOT}
+reboot_command = "shutdown -r 04:30 'Rebooting after applying security updates'"
+
+[emitters]
+emit_via = stdio
+
+[base]
+debuglevel = 1
 CONF
-write_if_changed /etc/apt/apt.conf.d/52koala-unattended <<CONF
-Unattended-Upgrade::Automatic-Reboot "${REBOOT}";
-Unattended-Upgrade::Automatic-Reboot-Time "04:30";
-Unattended-Upgrade::Remove-Unused-Dependencies "true";
+write_if_changed /usr/local/sbin/koala-restart-services <<'SCRIPT'
+#!/usr/bin/env bash
+set -euo pipefail
+needs-restarting -s | while read -r unit; do
+  case "$unit" in
+    docker.service|containerd.service|k3s*.service|nowrinkles*.service|tailscaled.service|dnf-automatic*.service) ;;
+    *) systemctl try-restart "$unit" ;;
+  esac
+done
+SCRIPT
+chmod 755 /usr/local/sbin/koala-restart-services
+write_if_changed /etc/systemd/system/dnf-automatic.service.d/90-koala.conf <<'CONF'
+[Service]
+ExecStartPost=/usr/local/sbin/koala-restart-services
 CONF
-write_if_changed /etc/needrestart/conf.d/90-koala.conf <<'CONF'
-$nrconf{restart} = 'a';
-$nrconf{override_rc}{qr(^(docker|containerd|k3s.*|nowrinkles|tailscaled)\.service$)} = 0;
-CONF
-if [ "$REBOOT" = true ]; then
+[ "$CHANGED" = 0 ] || systemctl daemon-reload
+systemctl enable --quiet --now dnf-automatic.timer
+if [ "$REBOOT" = when-needed ]; then
   ok "security updates install daily; a restart they need happens at 04:30, and services on old libraries restart themselves (Docker, k3s, Tailscale and Koala wait for that)"
 else
   ok "security updates install daily; a lab never restarts itself for one"
@@ -96,7 +113,7 @@ SystemMaxUse=1G
 MaxRetentionSec=14day
 CONF
 if [ "$CHANGED" = 1 ]; then
-  install -d /var/log/journal && systemctl restart systemd-journald || die "journald did not restart with Koala's settings"
+  systemd-tmpfiles --create --prefix /var/log/journal && systemctl restart systemd-journald || die "journald did not restart with Koala's settings"
 fi
 ok "the journal is kept on disk, at most 1 GB and 14 days"
 
@@ -106,19 +123,19 @@ MERGED="$(node -e '
   const fs = require("fs");
   let held = {};
   try { held = JSON.parse(fs.readFileSync(process.argv[1], "utf8")); } catch {}
-  const wanted = { "no-new-privileges": true, "live-restore": true, "log-driver": "local", "log-opts": { "max-size": "20m", "max-file": "5" } };
+  const wanted = { "selinux-enabled": true, "no-new-privileges": true, "live-restore": true, "log-driver": "local", "log-opts": { "max-size": "20m", "max-file": "5" } };
   console.log(JSON.stringify({ ...held, ...wanted }, null, 2));
 ' "$DAEMON")"
 if [ "$(cat "$DAEMON" 2>/dev/null)" != "$MERGED" ]; then
   printf '%s\n' "$MERGED" > "$DAEMON"
   if [ "$FRESH" -eq 1 ]; then
     systemctl restart docker
-    ok "Docker: no container gains privileges, logs rotate at 5 × 20 MB, containers outlive a Docker restart"
+    ok "Docker: containers confined by SELinux, no container gains privileges, logs rotate at 5 × 20 MB, containers outlive a Docker restart"
   else
-    warn "Docker's new settings (no-new-privileges, log rotation, live-restore) take effect at its next restart; the next reboot does it"
+    warn "Docker's new settings (SELinux, no-new-privileges, log rotation, live-restore) take effect at its next restart; the next reboot does it"
   fi
 else
-  ok "Docker: no container gains privileges, logs rotate at 5 × 20 MB, containers outlive a Docker restart"
+  ok "Docker: containers confined by SELinux, no container gains privileges, logs rotate at 5 × 20 MB, containers outlive a Docker restart"
 fi
 
 if [ -d /etc/cloud ] && [ ! -f /etc/cloud/cloud-init.disabled ]; then
@@ -133,7 +150,7 @@ if [ -z "$ADMIN" ] || [ "$ADMIN" = root ]; then
   ADMIN="${ADMIN_USER:-koala-admin}"
   if ! id "$ADMIN" &>/dev/null; then
     [ -s /root/.ssh/authorized_keys ] || die "root has no SSH key and no admin user signed in with sudo: sign in as a user with your key and sudo, and run this again"
-    useradd --create-home --shell /bin/bash --groups sudo "$ADMIN"
+    useradd --create-home --shell /bin/bash --groups wheel "$ADMIN"
     install -d -m 700 -o "$ADMIN" -g "$ADMIN" "/home/${ADMIN}/.ssh"
     install -m 600 -o "$ADMIN" -g "$ADMIN" /root/.ssh/authorized_keys "/home/${ADMIN}/.ssh/authorized_keys"
     echo "${ADMIN} ALL=(ALL) NOPASSWD:ALL" > "/etc/sudoers.d/90-${ADMIN}"
@@ -146,7 +163,7 @@ ADMIN_HOME="$(getent passwd "$ADMIN" | cut -d: -f6)"
 [ -s "${ADMIN_HOME}/.ssh/authorized_keys" ] || die "${ADMIN} has no SSH key in ${ADMIN_HOME}/.ssh/authorized_keys, so turning passwords off would lock everyone out"
 install -d -m 755 /etc/koala
 [ -f "$ADMIN_RECORD" ] || echo "$ADMIN" > "$ADMIN_RECORD"
-write_if_changed /etc/ssh/sshd_config.d/90-koala.conf <<CONF
+write_if_changed /etc/ssh/sshd_config.d/10-koala.conf <<CONF
 PermitRootLogin no
 PasswordAuthentication no
 KbdInteractiveAuthentication no
@@ -157,16 +174,12 @@ X11Forwarding no
 AllowAgentForwarding no
 CONF
 if [ "$CHANGED" = 1 ]; then
-  sshd -t || { rm -f /etc/ssh/sshd_config.d/90-koala.conf; die "the SSH settings do not parse; nothing was changed"; }
-  systemctl reload ssh
+  sshd -t || { rm -f /etc/ssh/sshd_config.d/10-koala.conf; die "the SSH settings do not parse; nothing was changed"; }
+  systemctl reload sshd
 fi
 ok "SSH: keys only, no root login, only ${ADMIN} (host key $(ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub | awk '{print $2}'); write it down)"
 
-if command -v ufw >/dev/null 2>&1 && ufw status | grep -q '^Status: active'; then
-  for range in 10.42.0.0/16 10.43.0.0/16; do ufw delete allow from "$range" to any >/dev/null 2>&1 || true; done
-  for port in 6443 9100 10250; do ufw allow proto tcp from 10.42.0.0/16 to any port "$port" >/dev/null; done
-  ok "ufw: the cluster's pods reach this host only on the Kubernetes API, the kubelet and the node's metrics"
-fi
+bash "$(dirname "${BASH_SOURCE[0]}")/firewall.sh"
 
 K3S_UNIT=k3s-provisioning-lunorica.service
 write_if_changed /etc/rancher/k3s/config.yaml.d/koala-node-ports.yaml <<'CONF'
@@ -179,4 +192,4 @@ if [ "$CHANGED" = 1 ]; then
     ok "k3s restarted, so kube-proxy takes the node port addresses"
   fi
 fi
-ok "k3s answers on its node ports only on 127.0.0.1 and the mesh, never on this host's public address (kube-proxy's rules run before ufw's)"
+ok "k3s answers on its node ports only on 127.0.0.1 and the mesh, never on this host's public address (kube-proxy's rules run before firewalld's)"

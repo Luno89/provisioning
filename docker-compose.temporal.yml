@@ -21,7 +21,7 @@ services:
     restart: unless-stopped
     command: ["httpd", "-f", "-p", "7280", "-h", "/srv"]
     volumes:
-      - ./apps/backend/data/temporal-keys:/srv/.well-known:ro
+      - ./apps/backend/data/temporal-keys:/srv/.well-known:ro,z
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:7280/.well-known/temporal-jwks.json"]
       interval: 5s
@@ -43,7 +43,7 @@ services:
       - POSTGRES_PWD=temporal
       - POSTGRES_SEEDS=postgresql
     volumes:
-      - ./charts/instance/files/temporal-schema.sh:/schema/temporal-schema.sh:ro
+      - ./charts/instance/files/temporal-schema.sh:/schema/temporal-schema.sh:ro,z
 
   temporal:
     image: temporalio/server:1.32.2@sha256:7bf69188a6232fea14869b9cef3d94aa82a1601d99517f7e86c71f22da4e0670
@@ -75,8 +75,8 @@ services:
       - PROMETHEUS_ENDPOINT=0.0.0.0:9233
     volumes:
       - tf-data:/home/temporal/temporal
-      - ./charts/instance/files/temporal-dynamic-config.yaml:/etc/temporal/config/dynamicconfig/docker.yaml:ro
-      - ./apps/backend/data/temporal-tls:/etc/temporal/tls:ro
+      - ./charts/instance/files/temporal-dynamic-config.yaml:/etc/temporal/config/dynamicconfig/docker.yaml:ro,z
+      - ./apps/backend/data/temporal-tls:/etc/temporal/tls:ro,z
 volumes:
   tf-data:
   pg-data:

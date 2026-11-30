@@ -51,7 +51,7 @@ describe('the host collector on root', () => {
   it('reads the backup\'s last success from the file backup.sh writes, again on every poll, so the series never expires', () => {
     expect(config.receivers['otlpjsonfile/backup']).toMatchObject({ include: ['/koala-backup/*.json'], replay_file: true });
     expect(config.service.pipelines.metrics!.receivers).toEqual(['otlp', 'prometheus', 'otlpjsonfile/backup']);
-    expect(yaml<Compose>('docker-compose.otel.yml').services.otel!.volumes).toContain('/var/lib/koala-backup/metrics:/koala-backup:ro');
+    expect(yaml<Compose>('docker-compose.otel.yml').services.otel!.volumes).toContain('/var/lib/koala-backup/metrics:/koala-backup:ro,z');
     expect(read('scripts/root-node/backup.sh')).toMatch(/^METRICS_DIR=\/var\/lib\/koala-backup\/metrics$/m);
     expect(read('scripts/root-node/backup.sh')).toContain('"name":"koala_root_backup_last_success_seconds"');
   });

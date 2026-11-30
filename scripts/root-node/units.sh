@@ -65,7 +65,7 @@ else
 fi
 
 LAB_TRUST=""
-[ -f /usr/local/share/ca-certificates/koala-lab.crt ] && LAB_TRUST="Environment=NODE_EXTRA_CA_CERTS=/usr/local/share/ca-certificates/koala-lab.crt"
+[ -f /etc/pki/ca-trust/source/anchors/koala-lab.crt ] && LAB_TRUST="Environment=NODE_EXTRA_CA_CERTS=/etc/pki/ca-trust/source/anchors/koala-lab.crt"
 
 cat > /etc/systemd/system/nowrinkles.service <<UNIT
 [Unit]
