@@ -1,6 +1,6 @@
 import { ignore } from '@koala/engine-core/failures';
 import dotenv from 'dotenv';
-import { readFile } from 'node:fs/promises';
+import { access, readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
@@ -190,7 +190,9 @@ async function main(): Promise<void> {
   const [path] = process.argv.slice(2);
   if (!path) throw new Error('usage: npm run root:host -- <file>   (copy scripts/root-node/root-host.example.json to root-host.json and fill it in)');
   const text = await readFile(resolve(process.env['INIT_CWD'] ?? process.cwd(), path), 'utf8');
-  dotenv.config({ path: fileURLToPath(new URL('../../.env', import.meta.url)), quiet: true });
+  const devRoot = fileURLToPath(new URL('../../data/dev/root.env', import.meta.url));
+  await access(devRoot).catch(() => { throw new Error('your dev Koala has no settings yet; start it with npm run dev, then run this again'); });
+  dotenv.config({ path: devRoot, quiet: true });
   const settings = backendSettingsFrom(process.env);
   connectTemporalAs(settings);
   keepPayloadsIn(settings.mongo);
