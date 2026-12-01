@@ -166,3 +166,24 @@ Two things, one in the code and one in the rehearsal:
   never pass, as `failureOf` judges it.
 - The rehearsal's check-in waits for root to show the instance settled, and a good upgrade is root hearing it, then only the setup,
   then ready, whichever of the two settled first.
+
+# Audit: release-live.ts, a ninth time (2026-12-01)
+
+## What failed
+Run 12 waited for the upgraded instance to settle, as the rehearsal now does; its setup ended failed, pieces saying "4
+DEADLINE_EXCEEDED", "Terraform was stopped: WORKER_SHUTDOWN" and "activity Heartbeat timeout", while three pieces came up.
+
+## The cause
+The setup record and the workers' logs on the kept instance showed three faults, all of the same kind: something temporary read as
+final.
+- While the instance's Temporal restarted, the engine worker could not heartbeat; Temporal gave up on the provision node's attempt
+  and ran it again, and the SDK cancelled the old attempt with `TIMED_OUT`, which the engine read as the run being stopped, so the
+  old attempt cancelled the piece workflows the new one had taken up. Only `WORKER_SHUTDOWN` had been handed back.
+- The provision handler made any error from a piece's Temporal calls that piece's failure, a dropped call included.
+- The cluster worker stopped for good at start on Temporal's "Timeout expired", which Temporal's client words only in text, and the
+  Terraform runs on it died with it.
+
+## The fix
+- Only a cancel the run asked for stops an engine call; an attempt that is over for any other reason cancels nothing.
+- A temporary failure from a piece's Temporal calls fails the attempt, which is retried, and never the piece.
+- `failureOf` reads a Temporal transport failure as temporary.
