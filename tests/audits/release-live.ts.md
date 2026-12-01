@@ -60,3 +60,30 @@ promtail alone runs as SELinux's `spc_t`, as node log collectors on SELinux are 
 every other pod stays confined. The k3s step test installs promtail with root's own values on root's k3s and races its first
 denial against its positions file being written, so this is caught in two minutes; it failed with SELinux's log-reader domain
 before passing with `spc_t`.
+
+# Audit: release-live.ts, a fourth time (2026-12-01, 00:49 and 07:19 UTC)
+
+## What failed
+- 00:49: the rehearsal deployed its app on root's management cluster, which no instance has reached since a cluster became a
+  machine's, and was refused "Cluster not found".
+- After that fix, a run sat still at the instance's first project and was stopped by hand; it never printed its teardown, and both
+  VMs outlived it.
+- 07:19 (run 7, with `--keep`): the port scan from the instance found root answering on 9009, which nothing on root opens. Rescans
+  on the kept VMs found a different stray port about one scan in ten (5145, 28028, 55525, 13013), never the same twice.
+
+## The cause
+- The deploy used a cluster id the rehearsal assumed, not the one cluster the instance lists.
+- release-live, restore-live and routing-live each asked root and the instance through their own copy of a curl helper run with
+  `execFileSync`. A call that never answered froze Node behind it, so the run could neither say what it waited on nor hear a stop.
+- The scanner counted a port as answering when `asyncio.open_connection` returned. Under a thousand concurrent connects against
+  root's firewall, which rejects with an ICMP error, asyncio now and then returns a socket whose connect actually failed: a capture
+  on the instance's lan showed only its SYN to the stray port and no answer from root, and the returned socket had no peer and read
+  "No route to host". Root was never open; the scanner misread a refusal.
+
+## The fix
+- The deploy takes the instance's only cluster (38580f4c9).
+- The three rehearsals ask through Koala's one `fetchSide` over `labFetch`, asynchronously, so a stop always reaches the teardown;
+  `labFetch` has its own component test (7caecfcbf). A stop sent to run 7 tore both VMs down.
+- A port counts as answering only when its socket has a peer, which is what an established connection is. Thirty back-to-back
+  scans on run 7's kept VMs, run before the change went in, met the race once (port 3003) and reported exactly root's five ports
+  every time.
