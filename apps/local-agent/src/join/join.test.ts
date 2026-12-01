@@ -97,7 +97,7 @@ describe('joining a fresh Linux machine with --yes', () => {
     expect(world.files.get(K3S_SUDOERS)).toBe('ada ALL=(root) NOPASSWD: /usr/bin/systemctl start k3s, /usr/bin/systemctl stop k3s, /usr/local/bin/k3s-killall.sh, /usr/local/lib/koala/machine-uninstall.sh\n');
     expect(world.modes.get(K3S_SUDOERS)).toBe(0o440);
     expect(world.files.get(`${HOME}/.local/share/koala/bin/helm`)).toBe(`${pins.helm.version}+g7bf0dd5`);
-    expect(world.files.get(`${HOME}/.config/systemd/user/koala-machine.service`)).toContain(`ExecStart=${NODE} ${AGENT_DIR}/agent.mjs\nWorkingDirectory=${HOME}/koala\n`);
+    expect(world.files.get(`${HOME}/.config/systemd/user/koala-machine.service`)).toContain(`ExecStart=${NODE} --use-system-ca ${AGENT_DIR}/agent.mjs\nWorkingDirectory=${HOME}/koala\n`);
     expect(ran.agents).toEqual([`all in ${HOME}/koala`]);
     expect(ran.said).toContain('This machine shows on My Machines in a moment');
   });

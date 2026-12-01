@@ -12,7 +12,7 @@ Description=Koala machine agent
 After=network-online.target
 
 [Service]
-ExecStart=${ctx.node} ${agentFile(ctx)}
+ExecStart=${ctx.node} --use-system-ca ${agentFile(ctx)}
 WorkingDirectory=${ctx.folder}
 Environment=PATH=${ctx.host.env.PATH ?? ''}
 Restart=always
@@ -31,7 +31,7 @@ export const plistText = (ctx: JoinContext): string => `<?xml version="1.0" enco
 <plist version="1.0">
 <dict>
   <key>Label</key><string>${LAUNCHD_LABEL}</string>
-  <key>ProgramArguments</key><array><string>${ctx.node}</string><string>${agentFile(ctx)}</string></array>
+  <key>ProgramArguments</key><array><string>${ctx.node}</string><string>--use-system-ca</string><string>${agentFile(ctx)}</string></array>
   <key>WorkingDirectory</key><string>${ctx.folder}</string>
   <key>EnvironmentVariables</key><dict><key>PATH</key><string>${ctx.host.env.PATH ?? ''}</string></dict>
   <key>RunAtLoad</key><true/>
