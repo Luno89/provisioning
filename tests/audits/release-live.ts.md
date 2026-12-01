@@ -244,3 +244,21 @@ while Temporal came back, and the setup ended failed on the first refusal, tempo
 
 ## The fix
 The setup waits for Temporal to start its run with the shared backoff, and fails only on a refusal that will never pass.
+
+# Audit: release-live.ts, a fourteenth time (2026-12-01)
+
+## What failed
+Run 17 reached the last step again; after helm rolled the instance back to revision 1, root showed it installing for good.
+
+## The cause
+A helm rollback re-applies an earlier revision's manifest as it was rendered, so the rolled-back pods and their setup carry revision
+1, while the check-in named helm's newest counter, 6. Root followed only forward: it refused revision 1's setup as past and waited for
+a revision 6 nothing would report. The self-upgrade's own rollback after a failed upgrade reaches the same state whenever the failed
+revision's setup had reported.
+
+## The fix
+With the owner's yes ("yeah go ahead with 1 and 2"): the revision a machine names is the one whose manifest is live, following
+"Rollback to N" back through helm's history; and root follows the setup of an earlier revision once the check-in says it runs,
+refusing the abandoned revisions' late lines and taking up any later one. Tested in isolation before rerunning: the rule at unit, the
+whole sequence in the service, the stored setup on real Mongo through the reporter (watched failing without the change), and the
+history rule on run 17's kept instance, whose helm said 6 where its pods carried 1.
