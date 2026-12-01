@@ -278,3 +278,19 @@ instance showed the operator running afterwards and its log ending "leader elect
 ## The fix
 The operator runs without leader election, which one replica never needed, keeping its metrics and health addresses; real helm
 rendered the arguments exactly. No other workload on the instance uses leader election.
+
+# Audit: release-live.ts, a sixteenth time (2026-12-01)
+
+## What failed
+Run 19 passed everything through the rollback step, the secrets operator holding; after helm rolled the instance back, root followed
+revision 1 as it now should, showed "Going back to the release it ran before", and waited.
+
+## The cause
+Revision 1's setup was up from the original install, so the rolled-back Koala rightly ran nothing again, and it had told root once
+at its restart, while root still followed revision 3 and refused it; nothing told root again. The kept instance's setup records
+showed revision 1 up since the install and nothing newer for it.
+
+## The fix
+When a check-in shows root a rollback, root asks the Koala to set itself up again at that revision, through the ask the Set up again
+button uses, which keeps the pieces that are up and reports. Proven at root (the ask recorded and told, on the memory store and on real
+Mongo) and on the instance (an ask after a rollback starts a setup of the revision it went back to, though a later one ran last).
