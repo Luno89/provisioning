@@ -53,6 +53,15 @@ describe('an instance telling root how its setup after the chart goes', () => {
 
   const joinedOn = () => koalaPlacedAndUp(world.service, world.db, 'u1', { id: 'desk', name: 'desk', meshIp: '100.64.0.7' }, 'luno');
 
+  it('follows the setup of the earlier revision a rollback put back, once the check-in says it runs, and is ready once that setup says so', async () => {
+    const { instanceId, token } = await joinedOn();
+    expect(await world.service.report(instanceId, token, { provision: { revision: 3, run: 'run-3', progress: setUp } })).toMatchObject({ ok: true, value: { status: 'ready' } });
+    expect(await world.service.report(instanceId, token, { status: 'installing', detail: 'Running v1', imageTag: 'v1', revision: 1 }))
+      .toMatchObject({ ok: true, value: { status: 'installing', detail: 'Koala on desk is setting itself up: Going back to the release it ran before', setup: { revision: 1, abandoned: 3 } } });
+    expect(await world.service.report(instanceId, token, { provision: { revision: 3, run: 'run-3', progress: gitea('started') } })).toMatchObject({ ok: false, status: 409 });
+    expect(await world.service.report(instanceId, token, { provision: { revision: 1, run: 'run-1', progress: setUp } })).toMatchObject({ ok: true, value: { status: 'ready', detail: 'Running v1', setup: { revision: 1, state: 'up' } } });
+  });
+
   it('shows each piece as it comes, fails at the piece that stopped, and is ready only once the setup says so', async () => {
     const { instanceId, token } = await joinedOn();
     expect(await world.service.report(instanceId, token, { provision: { revision: 1, run: 'run-1', progress: gitea('started', { line: 'waiting for statefulset/gitea in gitea: 0 of 1 ready' }) } }))

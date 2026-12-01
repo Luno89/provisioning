@@ -8,7 +8,7 @@ import type { Reach } from '../lib/instance-watch.js';
 import { InstanceReach } from './InstanceReach.js';
 import { provisionReportOf, SETUP_AGAIN_ASKED, type KoalaInstallView, type PlacedKoala, type ProvisionReport } from '@koala/engine-core/koala-install';
 import { askedInstall, installUnfinished, installView } from '../lib/koala-installs.js';
-import { askedAbout, pastRevision, setupAgainAsked, setupAgainOf, setupHeard, setupSaid, statusSettled, type InstanceSetup, type SetupAgain } from '../lib/instance-setup.js';
+import { askedAbout, pastRevision, rolledBackTo, setupAgainAsked, setupAgainOf, setupHeard, setupSaid, statusSettled, type InstanceSetup, type SetupAgain } from '../lib/instance-setup.js';
 
 type Store = Pick<Database, 'instances' | 'accounts'>;
 
@@ -345,8 +345,11 @@ export class InstanceService {
     const running = report.status !== 'failed' && typeof report.imageTag === 'string' ? report.imageTag : instance.running;
     const moved = running !== instance.running && instance.running ? { previous: instance.running } : {};
     const detail = typeof report.detail === 'string' ? report.detail.slice(0, 500) : undefined;
-    const said = statusSettled({ status: report.status as InstanceStatus, detail: detail ?? '' }, report.revision as number | undefined, instance.setup, instance.machine);
-    const saved = await this.save(instance, { status: said.status, detail: said.detail || detail, url, meshIp, running, ...moved, ...(dataVersion ? { dataVersion } : {}) });
+    const revision = report.revision as number | undefined;
+    const rolledBack = revision !== undefined && instance.setup && revision < instance.setup.revision ? rolledBackTo(instance.setup, revision, this.now().toISOString()) : undefined;
+    const setup = rolledBack ?? instance.setup;
+    const said = statusSettled({ status: report.status as InstanceStatus, detail: detail ?? '' }, revision, setup, instance.machine);
+    const saved = await this.save(instance, { status: said.status, detail: said.detail || detail, url, meshIp, running, ...moved, ...(dataVersion ? { dataVersion } : {}), ...(rolledBack ? { setup: rolledBack } : {}) });
     if (report.presence !== true && !this.settings.connected?.(instance.id)) await this.store.instances.savePresence(instance, false);
     if (saved.status !== instance.status || saved.meshIp !== instance.meshIp) this.routesChanged();
     if (saved.status !== instance.status) this.settings.serviceChanged?.(saved);

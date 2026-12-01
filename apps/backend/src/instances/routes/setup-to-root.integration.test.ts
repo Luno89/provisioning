@@ -51,6 +51,17 @@ describe('the instance telling root how its setup goes, through root\'s real rou
     expect(handed).toEqual([]);
   });
 
+  it('takes up the setup of the earlier revision a rollback put back, as root keeps it, refusing the abandoned revision\'s late lines', async () => {
+    const { db, instances, reporter, record } = await root();
+    await db.instances.updateInstall((await record()).id, 'install-1', { 'install.state': 'ready', status: 'ready', detail: 'Ready' });
+    expect(await reporter.setup({ revision: 3, run: 'run-3', progress: setUp })).toEqual({ ok: true });
+    expect(await reporter.status({ status: 'installing', detail: 'Running v1', imageTag: 'v1', revision: 1 })).toEqual({ ok: true });
+    expect(await record()).toMatchObject({ status: 'installing', setup: { revision: 1, abandoned: 3 } });
+    expect(await reporter.setup({ revision: 3, run: 'run-3', progress: { ...gitea, state: 'started' } })).toMatchObject({ ok: false, status: 409 });
+    expect(await reporter.setup({ revision: 1, run: 'run-1', progress: setUp })).toEqual({ ok: true });
+    expect(await instances.mine('bo')).toMatchObject({ status: 'ready', detail: 'Running v1' });
+  });
+
   it('refuses a line that is not the setup\'s, saying why', async () => {
     const { reporter } = await root();
     expect(await reporter.setup({ revision: 1, run: 'run-1', progress: { stage: 'koala', title: 'Koala', state: 'done' } })).toEqual({ ok: false, status: 400, error: expect.stringContaining('is one of egress') as unknown });

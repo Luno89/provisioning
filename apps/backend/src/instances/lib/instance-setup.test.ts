@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { PROVISION_DONE_STAGE, PROVISION_DONE_TITLE } from '@koala/engine-core/koala-install';
-import { askedAbout, setupAgainAsked, setupAgainOf, setupHeard, setupSaid, statusSettled, type InstanceSetup } from './instance-setup.js';
+import { askedAbout, rolledBackTo, setupAgainAsked, setupAgainOf, setupHeard, setupSaid, statusSettled, type InstanceSetup } from './instance-setup.js';
 
 const AT = '2026-11-18T10:01:00.000Z';
 const gitea = { stage: 'gitea', title: 'Gitea, your repositories and images' };
@@ -17,6 +17,20 @@ describe('what root keeps of a Koala setting itself up after its chart', () => {
   it('takes a later revision\'s setup over an earlier one, and nothing from a setup of a revision it has already moved past', () => {
     expect(setupHeard(working, { revision: 5, run: 'run-1', progress: { ...gitea, state: 'started' } }, AT)).toMatchObject({ revision: 5, state: 'running' });
     expect(setupHeard(working, { revision: 3, run: 'run-1', progress: { stage: PROVISION_DONE_STAGE, title: PROVISION_DONE_TITLE, state: 'done' } }, AT)).toBeUndefined();
+  });
+
+  it('follows the earlier revision a rollback put back, refusing the revisions it abandoned and taking up any later one', () => {
+    const back = rolledBackTo({ ...working, state: 'up' }, 1, AT);
+    expect(back).toMatchObject({ revision: 1, state: 'running', abandoned: 4 });
+    const heard = setupHeard(back, { revision: 1, run: 'run-9', progress: { ...gitea, state: 'started' } }, AT);
+    expect(heard).toMatchObject({ revision: 1, run: 'run-9', state: 'running', abandoned: 4 });
+    expect(setupHeard(heard, { revision: 4, run: 'run-1', progress: { stage: PROVISION_DONE_STAGE, title: PROVISION_DONE_TITLE, state: 'done' } }, AT)).toBeUndefined();
+    expect(setupHeard(heard, { revision: 3, run: 'run-1', progress: { ...gitea, state: 'started' } }, AT)).toBeUndefined();
+    expect(setupHeard(heard, { revision: 1, run: 'run-9', progress: { stage: PROVISION_DONE_STAGE, title: PROVISION_DONE_TITLE, state: 'done' } }, AT)).toMatchObject({ revision: 1, state: 'up' });
+    const later = setupHeard(heard, { revision: 7, run: 'run-10', progress: { ...gitea, state: 'started' } }, AT);
+    expect(later).toMatchObject({ revision: 7, state: 'running' });
+    expect(later).not.toHaveProperty('abandoned');
+    expect(setupSaid(back, 'desk')).toEqual({ status: 'installing', detail: 'Koala on desk is setting itself up: Going back to the release it ran before' });
   });
 
   it('says what the person sees on My Machines, naming the machine when Koala is on one', () => {

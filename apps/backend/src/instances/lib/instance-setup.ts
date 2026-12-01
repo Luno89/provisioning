@@ -10,6 +10,7 @@ export interface InstanceSetup {
   title: string;
   line?: string | undefined;
   why?: string | undefined;
+  abandoned?: number | undefined;
   at: string;
 }
 
@@ -24,8 +25,10 @@ const koalaOn = (machine: string | undefined): string => (machine ? `Koala on ${
 
 export function setupHeard(setup: InstanceSetup | undefined, report: ProvisionReport, at: string): InstanceSetup | undefined {
   if (setup && report.revision < setup.revision) return undefined;
+  if (setup?.abandoned !== undefined && report.revision > setup.revision && report.revision <= setup.abandoned) return undefined;
   const { progress } = report;
-  const piece = { revision: report.revision, run: report.run, stage: progress.stage, title: progress.title, at };
+  const kept = setup?.abandoned !== undefined && report.revision === setup.revision ? { abandoned: setup.abandoned } : {};
+  const piece = { revision: report.revision, run: report.run, stage: progress.stage, title: progress.title, at, ...kept };
   const ending = provisionEnding(progress);
   if (ending === 'failed') return { ...piece, state: 'failed', why: progress.why ?? 'it said no more' };
   if (ending === 'up') return { ...piece, state: 'up' };
@@ -46,6 +49,11 @@ export function statusSettled(said: StatusSaid, revision: number | undefined, se
   if (said.status !== 'ready' || !setup || setup.state === 'up') return said;
   return setupSaid(setup, machine);
 }
+
+export const ROLLED_BACK_TITLE = 'Going back to the release it ran before';
+
+export const rolledBackTo = (followed: InstanceSetup, revision: number, at: string): InstanceSetup =>
+  ({ revision, run: '', state: 'running', stage: 'rolled-back', title: ROLLED_BACK_TITLE, abandoned: Math.max(followed.revision, followed.abandoned ?? 0), at });
 
 export const pastRevision = (followed: InstanceSetup, report: ProvisionReport): string =>
   `root follows the setup of revision ${followed.revision}, so revision ${report.revision}'s is no longer this Koala's`;
