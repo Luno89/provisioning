@@ -48,6 +48,7 @@ export interface KoalaInstallsDeps {
   workflows: InstallWorkflows;
   toMachines: { placeKoala(deviceId: string, placed: PlacedKoala): Promise<boolean>; stopKoala(deviceId: string, stop: KoalaStop): boolean };
   toOwner: { installChanged(ownerId: string): void };
+  whereKoala: { tell(ownerId: string): Promise<void> };
   newId?: (() => string) | undefined;
   now?: (() => Date) | undefined;
 }
@@ -62,6 +63,7 @@ const reasonOf = (err: unknown): string => (err instanceof Error ? err.message :
 export class KoalaInstalls {
   private readonly relayed = new Map<string, string>();
   private readonly toldToStop = new Set<string>();
+  private readonly toldWhere = new Set<string>();
   private readonly following = new Map<string, Set<Following>>();
 
   constructor(private readonly deps: KoalaInstallsDeps) {}
@@ -212,6 +214,10 @@ export class KoalaInstalls {
     if (install && stop && !this.toldToStop.has(stop.installId)) {
       this.toldToStop.add(stop.installId);
       this.deps.toMachines.stopKoala(install.machineId, stop);
+    }
+    if (install?.state === 'ready' && !this.toldWhere.has(install.id)) {
+      this.toldWhere.add(install.id);
+      await this.deps.whereKoala.tell(instance.ownerId);
     }
     if (!install?.askedAt || !installUnfinished(install) || this.relayed.get(install.id) === install.askedAt) return;
     this.relayed.set(install.id, install.askedAt);

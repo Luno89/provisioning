@@ -272,6 +272,14 @@ describe('a root and an instance wired as they run, against each other', () => {
     expect(said[3]).toEqual({ url: expect.any(String) as unknown, resource: `urn:koala:instance:${instanceId}` });
   });
 
+  it('root tells the owner\'s connected machines where their Koala is when an install of it ends ready, as the install workflow writes it, so a machine that asked while it was installing goes to work for it', async () => {
+    const world = await rootAndInstance();
+    const { told } = await joinedAndConnected(world);
+    const again = await koalaPlacedAndUp(world.instances, world.rootDb, 'bo', { id: 'bo-desktop', name: 'bo-desktop', meshIp: '100.64.0.9' }, 'bobby');
+    const said = await told.saidTimes(2);
+    expect(said[1]).toEqual({ url: expect.any(String) as unknown, resource: `urn:koala:instance:${again.instanceId}` });
+  });
+
   it('root tells the owner\'s browsers as a join reports, and ends the join when the machine it made first connects', async () => {
     const { root, rootDb, rootSide } = await rootAndInstance();
     const heard = await ownerBrowserHearing(root);

@@ -92,6 +92,7 @@ export function machinesOf({ db, origin }: Site): Machines {
       workflows: { start: async () => undefined, progress: async () => undefined, setup: async () => undefined, reconnected: async () => undefined, cancel: async () => undefined },
       toMachines: { placeKoala: async () => false, stopKoala: () => false },
       toOwner: { installChanged: () => undefined },
+      whereKoala: { tell: async () => undefined },
     }),
   })
   return {

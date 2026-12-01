@@ -31,6 +31,7 @@ export async function rootInstallsServed(db: Database, workflows: InstallWorkflo
     workflows,
     toMachines: { placeKoala: async () => false, stopKoala: () => false },
     toOwner: { installChanged: () => undefined },
+    whereKoala: { tell: async () => undefined },
   });
   const app = express();
   app.use(express.json());

@@ -20,6 +20,7 @@ let workflows: ReturnType<typeof mock<InstallWorkflows>>;
 let handed: string[];
 let told: string[];
 let stopped: Array<[string, unknown]>;
+let toldWhere: string[];
 let installs: KoalaInstalls;
 
 beforeEach(() => {
@@ -33,6 +34,7 @@ beforeEach(() => {
   handed = [];
   told = [];
   stopped = [];
+  toldWhere = [];
   installs = new KoalaInstalls({
     devices: async () => [desk],
     callers,
@@ -40,6 +42,7 @@ beforeEach(() => {
     workflows,
     toMachines: { placeKoala: async (deviceId) => { handed.push(deviceId); return true; }, stopKoala: (deviceId, stop) => { stopped.push([deviceId, stop]); return true; } },
     toOwner: { installChanged: (ownerId) => { told.push(ownerId); } },
+    whereKoala: { tell: async (ownerId) => { toldWhere.push(ownerId); } },
     newId: () => 'install-2',
     now: () => NOW,
   });
@@ -127,6 +130,18 @@ describe('root putting Koala on a machine, its pieces stood in for', () => {
     expect(told).toHaveLength(6);
   });
 
+  it('tells the owner\'s machines where their Koala is once its install ends ready, once per install, so a machine that asked while it was still installing goes to work for it', async () => {
+    places.placedKoala.mockResolvedValue({ ok: true, value: placed });
+    await installs.relay(installOf('installing', { askedAt: 'first' }));
+    await installs.relay(installOf('failed', { id: 'install-0' }));
+    expect(toldWhere).toEqual([]);
+    await installs.relay(installOf('ready', { askedAt: 'first', revision: 1 }));
+    await installs.relay(installOf('ready', { askedAt: 'first', revision: 1, line: 'again' }));
+    expect(toldWhere).toEqual(['bo']);
+    await installs.relay(installOf('ready', { id: 'install-7' }));
+    expect(toldWhere).toEqual(['bo', 'bo']);
+  });
+
   it('tells the machine once to stop an install that ended failed', async () => {
     await installs.relay(installOf('failed'));
     await installs.relay(installOf('failed'));
@@ -156,7 +171,7 @@ describe('root putting Koala on a machine, its pieces stood in for', () => {
 
   it('refuses a token root takes for a machine it no longer keeps', async () => {
     const devices: LocalAgentDeviceMetadata[] = [];
-    const gone = new KoalaInstalls({ devices: async () => devices, callers, places: () => places, workflows, toMachines: { placeKoala: async () => true, stopKoala: () => true }, toOwner: { installChanged: () => undefined } });
+    const gone = new KoalaInstalls({ devices: async () => devices, callers, places: () => places, workflows, toMachines: { placeKoala: async () => true, stopKoala: () => true }, toOwner: { installChanged: () => undefined }, whereKoala: { tell: async () => undefined } });
     places.installOf.mockResolvedValue(installOf('installing'));
     const stage = { stage: 'koala', title: 'Koala', state: 'started' };
     expect(await gone.report('install-1', TOKEN, stage)).toEqual({ ok: false, status: 401, error: 'this machine is not one of Koala\'s: run the command from My Machines again' });
@@ -171,7 +186,7 @@ describe('a joining machine following root putting Koala on it', () => {
 
   function following(devices: LocalAgentDeviceMetadata[]) {
     const ownerTold: string[] = [];
-    const followed = new KoalaInstalls({ devices: async () => devices, callers, places: () => places, workflows, toMachines: { placeKoala: async () => true, stopKoala: () => true }, toOwner: { installChanged: (ownerId) => { ownerTold.push(ownerId); } }, now: () => NOW });
+    const followed = new KoalaInstalls({ devices: async () => devices, callers, places: () => places, workflows, toMachines: { placeKoala: async () => true, stopKoala: () => true }, toOwner: { installChanged: (ownerId) => { ownerTold.push(ownerId); } }, whereKoala: { tell: async () => undefined }, now: () => NOW });
     const heard: InstallFollowing[] = [];
     const broken: string[] = [];
     const listener = { told: (now: InstallFollowing) => { heard.push(now); }, broke: (err: Error) => { broken.push(err.message); } };
@@ -185,7 +200,7 @@ describe('a joining machine following root putting Koala on it', () => {
     expect(await followed.follow('another-token-0123456789-0123456789', listener)).toMatchObject({ ok: false, status: 401 });
     const removed = following([]);
     expect(await removed.followed.follow(TOKEN, removed.listener)).toMatchObject({ ok: false, status: 401 });
-    const nowhere = new KoalaInstalls({ devices: async () => [desk], callers, places: () => undefined, workflows, toMachines: { placeKoala: async () => true, stopKoala: () => true }, toOwner: { installChanged: () => undefined }, now: () => NOW });
+    const nowhere = new KoalaInstalls({ devices: async () => [desk], callers, places: () => undefined, workflows, toMachines: { placeKoala: async () => true, stopKoala: () => true }, toOwner: { installChanged: () => undefined }, whereKoala: { tell: async () => undefined }, now: () => NOW });
     expect(await nowhere.follow(TOKEN, listener)).toMatchObject({ ok: false, status: 503 });
   });
 

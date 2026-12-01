@@ -36,6 +36,7 @@ async function root(): Promise<{ site: Harness; accounts: MachineAccounts }> {
           workflows: { start: async (installId) => { started.push(installId); }, progress: async () => undefined, setup: async () => undefined, reconnected: async () => undefined, cancel: async () => undefined },
           toMachines: { placeKoala: async () => false, stopKoala: () => false },
           toOwner: { installChanged: () => undefined },
+          whereKoala: { tell: async () => undefined },
         }),
       });
       return myMachinesRouter({ accounts, koalaOf: koalaOfOwner(db) });

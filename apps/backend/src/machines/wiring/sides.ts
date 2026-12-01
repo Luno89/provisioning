@@ -97,6 +97,7 @@ export function machineSides(deps: MachineSidesDeps): MachineSides {
     workflows: deps.installWorkflows ?? temporalInstallWorkflows(),
     toMachines: { placeKoala: (deviceId, placed) => toMachines.placeKoala(deviceId, placed), stopKoala: (deviceId, stop) => toMachines.stopKoala(deviceId, stop) },
     toOwner: { installChanged: (ownerId) => { deps.io.to(userRoom(ownerId)).emit(KOALA_INSTALL_CHANGED, {}); } },
+    whereKoala: { tell: async (ownerId) => { await accounts?.tellKoala(ownerId); } },
   }) : undefined;
   const accounts = holdsAccounts(role) && role.signing ? new MachineAccounts({
     store: db.machines,
