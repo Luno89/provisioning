@@ -145,3 +145,24 @@ run being stopped: the provision tool cancelled every piece it had started, and 
 A cancellation for `WORKER_SHUTDOWN` hands the attempt back to Temporal as a retryable failure, cancelling nothing; the retried tool
 call re-attaches to its still running pieces, which start with `USE_EXISTING`, and only a real cancel stops the run. Unit tests
 watched both activities read a shutdown as a stop before the change.
+
+# Audit: release-live.ts, an eighth time (2026-12-01)
+
+## What failed
+Run 11 carried the hand-back of a worker going away; the instance's upgraded setup no longer ended "stopped", but root heard it
+still setting itself up when the upgrade job ended, and it settled failed a minute later with "4 DEADLINE_EXCEEDED: context deadline
+exceeded" for each piece.
+
+## The cause
+Two things, one in the code and one in the rehearsal:
+- The upgrade restarts the instance's own Temporal. The provision tool waits for each piece workflow's ending through the Temporal
+  client, and `endingOf` rethrew any error that was not the workflow failing, so a call dropped while Temporal restarted read as
+  the piece failing.
+- The self-upgrade job reports and ends before the new revision's setup it starts has settled; the rehearsal stopped listening at
+  the job's end, so it read root mid-setup and had passed only when the setup won that race.
+
+## The fix
+- Waiting for a workflow's ending waits through temporary failures with the shared backoff, and gives up only on a refusal that will
+  never pass, as `failureOf` judges it.
+- The rehearsal's check-in waits for root to show the instance settled, and a good upgrade is root hearing it, then only the setup,
+  then ready, whichever of the two settled first.
