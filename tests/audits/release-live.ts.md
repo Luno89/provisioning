@@ -216,3 +216,18 @@ revision whose setup settled after the check-in, so which report reached root la
 
 ## The fix
 A settled setup says what the instance runs, as the check-in does.
+
+# Audit: release-live.ts, a twelfth time (2026-12-01)
+
+## What failed
+Run 15 passed everything up to the last step, the instance's upgrade, automatic updates held, the broken release rolled back and
+root's own rollback included; it then failed reading the instance's helm history: "Unexpected token 'W', "WARNING: K"... is not
+valid JSON".
+
+## The cause
+The rehearsal's, not the code's: the join leaves k3s's kubeconfig readable by the person's group so their agent can use it, helm
+warns of that on stderr, and the rehearsal's shell helper hands back stderr with stdout, so the warning came first in what it parsed.
+
+## The fix
+The rehearsal's helm keeps stderr aside and shows it only when helm fails; on run 15's kept instance the history then parsed and a
+failing helm call still said why.
