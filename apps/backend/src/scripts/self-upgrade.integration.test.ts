@@ -165,7 +165,7 @@ describe('an instance upgrading itself to what root released', () => {
     expect(said).toEqual(['waiting for deployment/luno-backend has 0 of 1 updated; job/luno-seed-4 runs', 'waiting for job/luno-seed-4 runs']);
     expect(await record()).toMatchObject({ status: 'installing', detail: UPGRADE_WORDS.upgraded('new222'), running: 'new222' });
     await setUp(3);
-    expect(await record()).toMatchObject({ status: 'ready', detail: 'Ready', running: 'new222' });
+    expect(await record()).toMatchObject({ status: 'ready', detail: UPGRADE_WORDS.running('new222'), running: 'new222' });
   });
 
   it('tells root the data version it runs each time it checks in', async () => {

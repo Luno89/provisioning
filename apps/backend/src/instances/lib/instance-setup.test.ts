@@ -24,6 +24,7 @@ describe('what root keeps of a Koala setting itself up after its chart', () => {
     expect(setupSaid({ ...working, line: undefined }, undefined)).toEqual({ status: 'installing', detail: 'Koala is setting itself up: Gitea, your repositories and images' });
     expect(setupSaid({ ...working, state: 'failed', line: undefined, why: 'pod gitea-0 is Init:Error' }, 'desk')).toEqual({ status: 'failed', detail: 'Koala on desk stopped setting itself up at Gitea, your repositories and images: pod gitea-0 is Init:Error' });
     expect(setupSaid({ ...working, state: 'up' }, 'desk')).toEqual({ status: 'ready', detail: 'Ready' });
+    expect(setupSaid({ ...working, state: 'up' }, 'desk', 'v2099.12.31')).toEqual({ status: 'ready', detail: 'Running v2099.12.31' });
     expect(setupSaid({ ...working, state: 'failed', why: 'x'.repeat(600) }, 'desk').detail).toHaveLength(500);
   });
 

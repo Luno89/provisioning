@@ -47,7 +47,7 @@ describe('the instance telling root how its setup goes, through root\'s real rou
     expect(await reporter.status({ status: 'installing', detail: 'Running v1', imageTag: 'v1', revision: 2 })).toEqual({ ok: true });
     expect(await record()).toMatchObject({ status: 'failed', running: 'v1' });
     expect(await reporter.setup({ revision: 2, run: 'run-1', progress: setUp })).toEqual({ ok: true });
-    expect(await instances.mine('bo')).toMatchObject({ status: 'ready', detail: 'Ready' });
+    expect(await instances.mine('bo')).toMatchObject({ status: 'ready', detail: 'Running v1' });
     expect(handed).toEqual([]);
   });
 

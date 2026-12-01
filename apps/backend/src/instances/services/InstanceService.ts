@@ -308,7 +308,7 @@ export class InstanceService {
     const heard = this.setupOf(instance.setup, raw);
     if (!heard.ok) return heard;
     const { setup } = heard;
-    const saved = await this.save(instance, { setup, ...setupSaid(setup, instance.machine), setupAsked: undefined });
+    const saved = await this.save(instance, { setup, ...setupSaid(setup, instance.machine, instance.running), setupAsked: undefined });
     if (saved.status !== instance.status) {
       this.routesChanged();
       this.settings.serviceChanged?.(saved);

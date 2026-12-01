@@ -1,3 +1,4 @@
+import { UPGRADE_WORDS } from './self-upgrade.js';
 import { provisionEnding, type ProvisionReport, type ProvisionRunState } from '@koala/engine-core/koala-install';
 import type { InstanceStatus } from './instances.js';
 
@@ -31,8 +32,8 @@ export function setupHeard(setup: InstanceSetup | undefined, report: ProvisionRe
   return { ...piece, state: 'running', ...(progress.state === 'started' && progress.line ? { line: progress.line } : {}) };
 }
 
-export function setupSaid(setup: InstanceSetup, machine: string | undefined): StatusSaid {
-  if (setup.state === 'up') return { status: 'ready', detail: 'Ready' };
+export function setupSaid(setup: InstanceSetup, machine: string | undefined, running?: string): StatusSaid {
+  if (setup.state === 'up') return { status: 'ready', detail: running ? UPGRADE_WORDS.running(running) : 'Ready' };
   if (setup.state === 'failed') return { status: 'failed', detail: `${koalaOn(machine)} stopped setting itself up at ${setup.title}: ${setup.why ?? 'it said no more'}`.slice(0, DETAIL_LIMIT) };
   return { status: 'installing', detail: `${koalaOn(machine)} is setting itself up: ${setup.title}${setup.line ? `, ${setup.line}` : ''}`.slice(0, DETAIL_LIMIT) };
 }
