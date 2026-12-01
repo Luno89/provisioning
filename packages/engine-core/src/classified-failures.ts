@@ -1,4 +1,4 @@
-import { ApplicationFailure, TemporalFailure } from '@temporalio/common';
+import { ApplicationFailure, CancelledFailure, TemporalFailure } from '@temporalio/common';
 import { failureOf } from './failures.js';
 import { heartbeatWhileRunning } from './liveness.js';
 import { traceActivities } from './telemetry.js';
@@ -23,13 +23,22 @@ export function classified(err: unknown): unknown {
   });
 }
 
+export const ATTEMPT_OVER = 'AttemptOver';
+
+const overWithoutAsking = (signal: AbortSignal | undefined): string | undefined =>
+  signal?.aborted && signal.reason instanceof CancelledFailure && signal.reason.message !== 'CANCELLED' ? signal.reason.message : undefined;
+
 export function classifiedFailures() {
-  const classifiesFailures = (): { inbound: Execute } => ({
+  const classifiesFailures = (ctx?: { cancellationSignal?: AbortSignal }): { inbound: Execute } => ({
     inbound: {
       async execute(input, next) {
         try {
           return await next(input);
         } catch (err) {
+          const over = overWithoutAsking(ctx?.cancellationSignal);
+          if (over && !(err instanceof CancelledFailure)) {
+            throw ApplicationFailure.create({ message: `this attempt is over (${over}), so it runs again: ${err instanceof Error ? err.message : String(err)}`, type: ATTEMPT_OVER, nonRetryable: false, ...(err instanceof Error ? { cause: err } : {}) });
+          }
           throw classified(err);
         }
       },

@@ -53,6 +53,28 @@ describe('how an activity\'s failure is retried', () => {
     expect(tried.bug).toBe(1);
   });
 
+  it('runs an activity again on another worker when its own worker shuts down under it, however final what it threw looks', async () => {
+    const taskQueue = queueFor('shutdown');
+    const bundle = await workflowBundle();
+    const activities = (first: () => void) => ({
+      async waitForStop() { return ''; },
+      async echo(value: unknown) { return value; },
+      async fails(): Promise<number> {
+        const context = Context.current();
+        if (context.info.attempt > 1) return context.info.attempt;
+        first();
+        await new Promise<void>((stopped) => context.cancellationSignal.addEventListener('abort', () => stopped(), { once: true }));
+        throw new Error('Terraform was stopped: WORKER_SHUTDOWN');
+      },
+    });
+    const going: { worker?: Awaited<ReturnType<typeof testWorker>> } = {};
+    going.worker = await testWorker(env, { taskQueue, workflowBundle: bundle, activities: activities(() => going.worker!.shutdown()) });
+    const handle = await env.client.workflow.start(failingUntil, { taskQueue, workflowId: queueFor('shutdown-flow'), args: ['shutdown', 2, '50ms'] });
+    await going.worker.run();
+    const next = await testWorker(env, { taskQueue, workflowBundle: bundle, activities: activities(() => undefined) });
+    expect(await next.runUntil(handle.result())).toBe(2);
+  });
+
   it('leaves a failure the activity classified itself as it is', async () => {
     expect(await run('classified', 3)).toBe(3);
   });
