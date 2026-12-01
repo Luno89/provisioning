@@ -262,3 +262,19 @@ With the owner's yes ("yeah go ahead with 1 and 2"): the revision a machine name
 refusing the abandoned revisions' late lines and taking up any later one. Tested in isolation before rerunning: the rule at unit, the
 whole sequence in the service, the stored setup on real Mongo through the reporter (watched failing without the change), and the
 history rule on run 17's kept instance, whose helm said 6 where its pods carried 1.
+
+# Audit: release-live.ts, a fifteenth time (2026-12-01)
+
+## What failed
+Run 18 passed the instance's upgrade again; the setup of the revision the rehearsal re-applied then failed at Infisical:
+"infisical-opera-controller-manager: CrashLoopBackOff", though the instance had stayed on its release.
+
+## The cause
+Infisical's secrets operator runs one replica with leader election, and stops whenever it cannot renew its lease within five
+seconds. Under the load of the re-applied revision the instance's API server answered slower than that, so the operator restarted
+four times, and the setup's rollout watch read a crash after everything it waits on was up as one that never recovers. The kept
+instance showed the operator running afterwards and its log ending "leader election lost".
+
+## The fix
+The operator runs without leader election, which one replica never needed, keeping its metrics and health addresses; real helm
+rendered the arguments exactly. No other workload on the instance uses leader election.
