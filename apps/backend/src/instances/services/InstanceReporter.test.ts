@@ -9,7 +9,7 @@ const heard: Array<{ headers: Record<string, string | null>; body: unknown }> = 
 let answers: Array<() => Response> = [];
 const removalAsked: Array<Record<string, string | null>> = [];
 let removing = false;
-let setupAsked: { asked: boolean; at?: string } = { asked: false };
+let setupAsked: { asked: boolean; at?: string; revision?: number } = { asked: false };
 
 interceptHttp(
   http.get(`${ROOT}/api/instances/setup-again`, ({ request }) => {
@@ -78,9 +78,11 @@ describe('the instance telling root about itself', () => {
   it('asks root whether its owner asked it to set itself up again, as itself', async () => {
     removalAsked.length = 0;
     setupAsked = { asked: true, at: '2026-11-22T18:37:00.000Z' };
-    expect(await reporter().setupAsked()).toBe('2026-11-22T18:37:00.000Z');
+    expect(await reporter().setupAsked()).toEqual({ at: '2026-11-22T18:37:00.000Z' });
+    setupAsked = { asked: true, at: '2026-11-22T18:37:00.000Z', revision: 3 };
+    expect(await reporter().setupAsked()).toEqual({ at: '2026-11-22T18:37:00.000Z', revision: 3 });
     setupAsked = { asked: false };
     expect(await reporter().setupAsked()).toBeUndefined();
-    expect(removalAsked).toEqual([{ instance: 'inst-bo', authorization: 'Bearer service-token' }, { instance: 'inst-bo', authorization: 'Bearer service-token' }]);
+    expect(removalAsked).toEqual(Array.from({ length: 3 }, () => ({ instance: 'inst-bo', authorization: 'Bearer service-token' })));
   });
 });

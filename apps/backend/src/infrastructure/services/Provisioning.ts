@@ -16,9 +16,11 @@ export interface ProvisionRuns {
 
 export type RootAnswer = { ok: true } | { ok: false; status: number; error: string };
 
+export interface SetupAskedOfRoot { at: string; revision?: number | undefined }
+
 export interface ProvisionRoot {
   setup(report: ProvisionReport): Promise<RootAnswer>;
-  setupAsked(): Promise<string | undefined>;
+  setupAsked(): Promise<SetupAskedOfRoot | undefined>;
 }
 
 export interface ProvisioningDeps {
@@ -143,8 +145,9 @@ export class Provisioning implements Provisioner {
   }
 
   async rootAsked(): Promise<ProvisioningRecord | undefined> {
-    const asked = await this.deps.root.setupAsked();
-    if (!asked) return undefined;
+    const ask = await this.deps.root.setupAsked();
+    if (!ask || (ask.revision !== undefined && ask.revision !== this.deps.koala.revision)) return undefined;
+    const asked = ask.at;
     const records = await this.deps.store.getProvisioning(this.deps.koala.clusterId);
     if (askAnswered(records, asked)) return undefined;
     const run = await this.startRun(records.at(-1)?.target ?? this.koalaTarget, 'asked', { asked });

@@ -236,7 +236,7 @@ describe('setting Koala up after its chart', () => {
     root.setupAsked.mockResolvedValueOnce(undefined);
     expect(await provisioning.rootAsked()).toBeUndefined();
     expect(started).toEqual([]);
-    root.setupAsked.mockResolvedValueOnce('2026-11-18T09:00:00.000Z');
+    root.setupAsked.mockResolvedValueOnce({ at: '2026-11-18T09:00:00.000Z' });
     expect(await provisioning.rootAsked()).toMatchObject({ target: KOALA, reason: 'asked', state: 'running', asked: '2026-11-18T09:00:00.000Z' });
     expect(started).toHaveLength(1);
     await provisioning.close();
@@ -246,7 +246,7 @@ describe('setting Koala up after its chart', () => {
     const { provisioning, store, started, root } = setUp({ revision: 1 });
     await store.openProvisioning(earlier(KOALA, 1, 'a', { state: 'up', pieces: upPieces(earlier(KOALA, 1, 'a')) }));
     await store.openProvisioning(earlier(KOALA, 3, 'bb', { state: 'up', pieces: upPieces(earlier(KOALA, 3, 'bb')) }));
-    root.setupAsked.mockResolvedValue('2026-11-18T09:00:00.000Z');
+    root.setupAsked.mockResolvedValue({ at: '2026-11-18T09:00:00.000Z' });
     const run = await provisioning.rootAsked();
     expect(started).toHaveLength(1);
     expect(started[0]).toMatchObject({ revision: 1 });
@@ -254,10 +254,19 @@ describe('setting Koala up after its chart', () => {
     await provisioning.close();
   });
 
+  it('answers only an ask for the revision it runs, so a Koala\'s old copy still draining after a rollback leaves the ask to the new one', async () => {
+    const old = setUp({ revision: 3 });
+    await old.store.openProvisioning(earlier(KOALA, 3, 'a', { state: 'up', pieces: upPieces(earlier(KOALA, 3, 'a')) }));
+    old.root.setupAsked.mockResolvedValue({ at: '2026-11-18T09:00:00.000Z', revision: 1 });
+    expect(await old.provisioning.rootAsked()).toBeUndefined();
+    expect(old.started).toHaveLength(0);
+    await old.provisioning.close();
+  });
+
   it('runs one setup for one ask heard twice at once, as root tells it and as it reconnects', async () => {
     const { provisioning, store, started, root } = setUp();
     await store.openProvisioning(earlier(KOALA, 4, 'a', { state: 'failed', why: 'The egress proxy: no room' }));
-    root.setupAsked.mockResolvedValue('2026-11-18T09:00:00.000Z');
+    root.setupAsked.mockResolvedValue({ at: '2026-11-18T09:00:00.000Z' });
     const [first, second] = await Promise.all([provisioning.rootAsked(), provisioning.rootAsked()]);
     expect(started).toHaveLength(1);
     expect(second?.id ?? first?.id).toBe(started[0]?.recordId);
@@ -267,14 +276,14 @@ describe('setting Koala up after its chart', () => {
   it('answers an ask once: hearing it again on a reconnect after its run ended runs nothing, and a new ask runs again', async () => {
     const { provisioning, store, started, root } = setUp();
     await store.openProvisioning(earlier(KOALA, 4, 'a', { state: 'failed', why: 'The egress proxy: no room' }));
-    root.setupAsked.mockResolvedValue('2026-11-18T09:00:00.000Z');
+    root.setupAsked.mockResolvedValue({ at: '2026-11-18T09:00:00.000Z' });
     const answered = await provisioning.rootAsked();
     await store.patchProvisioning(answered!.id, { state: 'failed', why: 'The egress proxy: the state is locked', endedAt: '2026-11-18T10:05:00.000Z' });
 
     expect(await provisioning.rootAsked()).toBeUndefined();
     expect(started).toHaveLength(1);
 
-    root.setupAsked.mockResolvedValue('2026-11-18T11:00:00.000Z');
+    root.setupAsked.mockResolvedValue({ at: '2026-11-18T11:00:00.000Z' });
     expect(await provisioning.rootAsked()).toMatchObject({ reason: 'asked', state: 'running', asked: '2026-11-18T11:00:00.000Z' });
     expect(started).toHaveLength(2);
     await provisioning.close();
@@ -283,7 +292,7 @@ describe('setting Koala up after its chart', () => {
   it('answers an ask heard while another setup runs with that run, and does not answer it again once that run ends', async () => {
     const { provisioning, store, started, root } = setUp();
     await store.openProvisioning(earlier(KOALA, 4, 'a'));
-    root.setupAsked.mockResolvedValue('2026-11-18T09:00:00.000Z');
+    root.setupAsked.mockResolvedValue({ at: '2026-11-18T09:00:00.000Z' });
     expect(await provisioning.rootAsked()).toMatchObject({ id: 'provision-machine-desk~a', asked: '2026-11-18T09:00:00.000Z' });
     await store.patchProvisioning('provision-machine-desk~a', { state: 'failed', why: 'The egress proxy: no room', endedAt: '2026-11-18T10:05:00.000Z' });
     expect(await provisioning.rootAsked()).toBeUndefined();

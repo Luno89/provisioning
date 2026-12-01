@@ -387,11 +387,11 @@ export class InstanceService {
     return { ok: true, value: await this.myKoala(saved) };
   }
 
-  async setupAskedAs(instanceId: unknown, credential: unknown): Promise<Outcome<{ asked: boolean; at?: string }>> {
+  async setupAskedAs(instanceId: unknown, credential: unknown): Promise<Outcome<{ asked: boolean; at?: string; revision?: number }>> {
     const instance = await this.authenticated(instanceId, credential);
     if (!instance) return { ok: false, status: 401, error: 'unknown instance or credential' };
     const { setupAsked } = instance;
-    return { ok: true, value: setupAgainOf(instance) === 'asked' && setupAsked ? { asked: true, at: setupAsked.at } : { asked: false } };
+    return { ok: true, value: setupAgainOf(instance) === 'asked' && setupAsked ? { asked: true, at: setupAsked.at, revision: setupAsked.revision } : { asked: false } };
   }
 
   async ownerOf(instanceId: unknown, credential: unknown): Promise<Outcome<{ ownerId: string }>> {
