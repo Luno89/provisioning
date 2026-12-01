@@ -16,9 +16,9 @@ const runsUntilStopped = (saw: (signal: AbortSignal) => void) => vi.fn(async (_a
   return { ok: false, digest: 'stopped' };
 }) as never;
 
-async function handedBackWhenItsWorkerGoes(env: MockActivityEnvironment, running: Promise<unknown>, seen: () => AbortSignal | undefined): Promise<void> {
+async function handedBackWhenItsWorkerGoes(env: MockActivityEnvironment, running: Promise<unknown>, seen: () => AbortSignal | undefined, reason: 'WORKER_SHUTDOWN' | 'TIMED_OUT' = 'WORKER_SHUTDOWN'): Promise<void> {
   await vi.waitUntil(() => seen() !== undefined);
-  env.cancel('WORKER_SHUTDOWN');
+  env.cancel(reason);
   await expect(running).rejects.toMatchObject({ type: 'WorkerGoingAway', nonRetryable: false });
   expect(seen()?.aborted).toBe(false);
 }
@@ -161,6 +161,11 @@ describe('the remaining engine activities', () => {
   it('hands a tool call back to be run again on another worker when its own worker goes away, stopping nothing the call started', async () => {
     const { svc, env, seen } = stoppableTool();
     await handedBackWhenItsWorkerGoes(env, env.run(createEngineActivities(svc).EngineToolActivity, { ticket: ticket(), nodeId: 'work', name: 'provision', arguments: '{}' }), seen);
+  });
+
+  it('stops nothing a tool call started when Temporal gave up on its attempt, since the attempt it runs again takes over what this one started', async () => {
+    const { svc, env, seen } = stoppableTool();
+    await handedBackWhenItsWorkerGoes(env, env.run(createEngineActivities(svc).EngineToolActivity, { ticket: ticket(), nodeId: 'work', name: 'provision', arguments: '{}' }), seen, 'TIMED_OUT');
   });
 
   it('hears that the run was stopped even when nothing cancels the call itself', async () => {
