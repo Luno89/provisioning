@@ -39,6 +39,11 @@ describe('a fetch that never got an answer', () => {
     expect(failureOf(new TypeError('fetch failed'))).toEqual({ kind: 'temporary', reason: 'the connection to it failed (fetch failed)' });
   });
 
+  it('is not answering yet when Temporal\'s own client says its connection timed out, which it words only in text', () => {
+    const timedOut = new Error('Namespace default was not found or otherwise could not be described: Status { code: Cancelled, message: "Timeout expired", source: Some(tonic::transport::Error(Transport, TimeoutExpired(())) }');
+    expect(failureOf(timedOut).kind).toBe('temporary');
+  });
+
   it('is final when the name it asked for does not resolve', () => {
     expect(failureOf(Object.assign(new TypeError('fetch failed'), { cause: { code: 'ENOTFOUND' } })).kind).toBe('final');
   });
