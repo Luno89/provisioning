@@ -269,7 +269,7 @@ async function main(): Promise<void> {
   await until(`https://${instanceHost} through root's Caddy over the mesh`, async () => { const answer = await https(instanceHost, '/api/auth/sign-in'); return answer.status === 200 ? true : waiting(`${answer.status}: ${answer.body.slice(0, 200)}`); }, gone);
 
   const kubectl = (args: string) => sh(instance!, `sudo kubectl -n ${NAMESPACE} ${args}`);
-  const helm = (args: string) => sh(instance!, `sudo ~/.local/share/koala/bin/helm -n ${NAMESPACE} --kubeconfig /etc/rancher/k3s/k3s.yaml ${args}`);
+  const helm = (args: string) => sh(instance!, `{ sudo ~/.local/share/koala/bin/helm -n ${NAMESPACE} --kubeconfig /etc/rancher/k3s/k3s.yaml ${args} 2>/tmp/helm.err; } || { s=$?; cat /tmp/helm.err; exit $s; }`);
   const registry = (await sh(instance, `sudo kubectl -n ${NAMESPACE} get deploy instance-backend -o jsonpath='{.spec.template.spec.containers[0].image}'`)).trim().replace(/@sha256:[0-9a-f]+$/, '').replace(/:[^:/]+$/, '');
   note(`the instance pulls ${registry} over the mesh`);
 
