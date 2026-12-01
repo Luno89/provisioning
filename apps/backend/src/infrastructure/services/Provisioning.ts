@@ -1,6 +1,7 @@
 import type { ProvisioningView, ProvisionReason, ProvisionReport, ProvisionRootRefusal, ProvisionTarget } from '@koala/engine-core/koala-install';
 import type { MachineProgress } from '@koala/engine-core/machine-progress';
 import { reopening, type Reopening } from '@koala/engine-core/reopening';
+import { failureOf } from '@koala/engine-core/failures';
 import { runStamp, type Watching } from '../../platform/index.js';
 import {
   againPieces, askAnswered, heardPatch, openedRecord, progressSince, provisionedFor, provisioningView, provisionRunId, rootRefusal, rootReportOf, runEnded, startDecision,
@@ -29,6 +30,7 @@ export interface ProvisioningDeps {
   log(line: string): void;
   now?: () => Date;
   tellAgain?: Reopening;
+  startAgain?: Reopening;
 }
 
 const messageOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
@@ -246,10 +248,17 @@ export class Provisioning implements Provisioner {
 
   private async begin(record: ProvisioningRecord): Promise<ProvisioningRecord> {
     let workflowId: string;
-    try {
-      workflowId = await this.deps.runs.start({ ownerId: record.ownerId, recordId: record.id, target: record.target, revision: record.revision, reason: record.reason });
-    } catch (err) {
-      return this.settle(record, `the setup could not start: ${messageOf(err)}`);
+    const again = this.deps.startAgain ?? reopening();
+    for (;;) {
+      try {
+        workflowId = await this.deps.runs.start({ ownerId: record.ownerId, recordId: record.id, target: record.target, revision: record.revision, reason: record.reason });
+        break;
+      } catch (err) {
+        const failure = failureOf(err);
+        if (failure.kind === 'final') return this.settle(record, `the setup could not start: ${messageOf(err)}`);
+        this.deps.log(`the setup ${record.id} waits to start: ${failure.reason}; trying again in ${again.seconds} s`);
+        await again.after();
+      }
     }
     const named = await this.deps.store.patchProvisioning(record.id, { workflowId }, true);
     return named ?? { ...record, workflowId };

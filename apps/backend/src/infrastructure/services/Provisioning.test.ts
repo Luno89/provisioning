@@ -9,7 +9,7 @@ import { ProvisionAsks, Provisioning, type ProvisionRoot, type ProvisionRuns } f
 const KOALA: ProvisionTarget = { kind: 'koala', clusterId: 'machine-desk' };
 const LAB: ProvisionTarget = { kind: 'machine', clusterId: 'machine-lab', machine: 'lab', deviceId: 'device-lab' };
 
-function setUp(given: { revision?: number; tellAgain?: Reopening } = {}) {
+function setUp(given: { revision?: number; tellAgain?: Reopening; startAgain?: Reopening } = {}) {
   const store = new MemoryInfrastructureStore();
   const started: ProvisionRunInput[] = [];
   const endings = new Map<string, (why: string) => void>();
@@ -44,6 +44,7 @@ function setUp(given: { revision?: number; tellAgain?: Reopening } = {}) {
     log: (line) => { logged.push(line); },
     now: () => new Date(clock += 1000),
     ...(given.tellAgain ? { tellAgain: given.tellAgain } : {}),
+    ...(given.startAgain ? { startAgain: given.startAgain } : {}),
   });
   const end = (workflowId: string, why: string) => {
     const ending = endings.get(workflowId);
@@ -139,6 +140,19 @@ describe('setting Koala up after its chart', () => {
     expect(await provisioning.settled(record!.id)).toEqual({ state: 'failed', why: 'the setup could not start: Temporal is not reachable' });
     expect(told.at(-1)?.ownerId).toBe('owner-1');
     expect(told.at(-1)?.view).toMatchObject({ id: record!.id, state: 'failed' });
+    await provisioning.close();
+  });
+
+  it('starts a run once Temporal answers again, as an upgrade or a rollback restarts it, rather than failing it for a start Temporal dropped', async () => {
+    const again = reopening(0);
+    const { provisioning, store, runs } = setUp({ startAgain: again });
+    runs.start.mockRejectedValueOnce(Object.assign(new Error('14 UNAVAILABLE: Connection refused'), { code: 14 }));
+    await provisioning.start();
+
+    const [record] = await store.getProvisioning(KOALA.clusterId);
+    expect(record?.state).toBe('running');
+    expect(record?.workflowId).toBeDefined();
+    expect(runs.start).toHaveBeenCalledTimes(2);
     await provisioning.close();
   });
 
