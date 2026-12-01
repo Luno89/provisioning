@@ -312,19 +312,7 @@ fi
 # could have caught while the old version was still happily serving.
 step "Building"
 build_and_check() {
-  install_dependencies
-  # Rebuilt every time, not just when the frontend changed: the backend serves this as static
-  # files, so a stale build means a new API behind an old UI.
-  npm run build --silent
-  npm run typecheck --silent
-  # Errors only, and only in files not on the LEGACY list in eslint.config.js — so this catches a
-  # new violation without a pile of known debt blocking a deploy.
-  #
-  # The unit suites are deliberately NOT here. They take ~57s, and this gate auto-reverts to the
-  # previous commit on failure: one flaky test would silently roll back a production deploy, which
-  # is a far worse outcome than a test failure nobody noticed. `npm run ship` runs
-  # them before the commit reaches main, which is the right place — it can fail without reverting anything.
-  npm run lint --silent
+  install_dependencies && bash scripts/root-node/checks.sh
 }
 if ! build_and_check; then
   warn "Build, typecheck or lint failed — reverting to ${PREVIOUS_COMMIT:0:12}, service untouched"
