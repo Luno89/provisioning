@@ -346,7 +346,9 @@ async function main(): Promise<void> {
     assert.ok(read.content.endsWith(`${mark}\n`), 'the repository does not hold the commit');
   };
   repositoryWorks(`installed at ${PREVIOUS_LABEL}`);
-  const deployed = onInstance('/api/deployments', { method: 'POST', body: { name: 'books', clusterId: 'provisioning-lunorica', appType: 'audiobookshelf', strategy: 'native' } });
+  const clusters = json<Array<{ id: string }>>(onInstance('/api/clusters'));
+  assert.equal(clusters.length, 1, `the instance should know its machine's cluster alone, and knows ${JSON.stringify(clusters)}`);
+  const deployed = onInstance('/api/deployments', { method: 'POST', body: { name: 'books', clusterId: clusters[0]!.id, appType: 'audiobookshelf', strategy: 'native' } });
   assert.equal(deployed.status, 202, deployed.body);
   const deploymentId = json<{ id: string }>(deployed).id;
   await until('the app running', async () => {
