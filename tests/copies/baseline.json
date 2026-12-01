@@ -287,7 +287,6 @@
  "tests apps/backend/src/engine-host/sandboxes/workspace-documents.integration.test.ts <-> apps/backend/src/engine-host/sandboxes/workspace-documents.integration.test.ts #1c2c42714196": 1,
  "tests apps/backend/src/engine-host/sandboxes/workspace-documents.integration.test.ts <-> apps/backend/src/engine-host/sandboxes/workspace-documents.integration.test.ts #c02abce38ea9": 1,
  "tests apps/backend/src/engine-host/sandboxes/workspace-documents.integration.test.ts <-> apps/backend/src/extensions/grove/operations/prepare-worktrees.integration.test.ts #8dec33efdad3": 1,
- "tests apps/backend/src/engine-host/temporal/activities.test.ts <-> apps/backend/src/engine-host/temporal/activities.test.ts #0ba257ae424f": 1,
  "tests apps/backend/src/engine-host/tools/engine-tools.test.ts <-> packages/agent-engine/src/procedure/nodes/code.test.ts #34c7455a38fb": 1,
  "tests apps/backend/src/engine-host/tools/engine-tools.test.ts <-> packages/agent-engine/src/procedure/nodes/code.test.ts #5845f8b5bd4d": 1,
  "tests apps/backend/src/engine-host/tools/task-tools.test.ts <-> apps/backend/src/extensions/grove/tools/grove-tools.test.ts #b66739ce3e7e": 1,
