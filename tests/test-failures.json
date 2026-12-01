@@ -596,5 +596,11 @@
    "at": "2026-12-01T21:24:40.596Z",
    "why": "exited with code 130"
   }
+ ],
+ "tests/root-steps/packages.container.test.ts": [
+  {
+   "at": "2026-12-01T22:34:19.508Z",
+   "why": "root's packages on AlmaLinux > are each there and running at the pinned version, and running the step again changes nothing: expected 'feab290300e2c5a10e2ea38569ff639a5f7b8…' to be 'd8015c9d647771b3c942dc487e3cf07fb5132…' // Object.is equality"
+  }
  ]
 }

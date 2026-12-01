@@ -7,10 +7,12 @@ describe('root\'s packages on AlmaLinux', () => {
   beforeAll(async () => { vm = await stepVm('step-packages'); });
   afterAll(async () => { await vm?.destroy(); });
 
-  it('are each there and running at the pinned version, and running the step again changes nothing', async () => {
+  it('are each there and running at the pinned version, and running the step again changes nothing, whatever AlmaLinux updated since the base image was built', async () => {
+    const first = await runStep(vm, 'scripts/root-node/packages.sh');
+    expect(first.code, first.out).toBe(0);
     const before = (await inStepVm(vm, 'rpm -qa | sort | sha256sum')).out;
-    const ran = await runStep(vm, 'scripts/root-node/packages.sh');
-    expect(ran.code, ran.out).toBe(0);
+    const again = await runStep(vm, 'scripts/root-node/packages.sh');
+    expect(again.code, again.out).toBe(0);
     expect((await inStepVm(vm, 'rpm -qa | sort | sha256sum')).out).toBe(before);
     const seen = (await inStepVm(vm, [
       'systemctl is-active docker tailscaled firewalld',
