@@ -32,6 +32,10 @@ describe('the environment a child process starts with', () => {
     expect(childEnv({}, { NODE_V8_COVERAGE: '/coverage', NODE_OPTIONS: '--enable-source-maps' })).toEqual({ NODE_V8_COVERAGE: '/coverage', NODE_OPTIONS: '--enable-source-maps' });
   });
 
+  it('hands on the git settings the host gives the parent, so git in a child trusts the checkout the host told it to', () => {
+    expect(childEnv({}, { GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'safe.directory', GIT_CONFIG_VALUE_0: '/opt/nowrinkles', GIT_DIR: '/elsewhere' })).toEqual({ GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'safe.directory', GIT_CONFIG_VALUE_0: '/opt/nowrinkles' });
+  });
+
   it('passes on from the parent only the names a caller asks for, and only those it has', () => {
     expect(passedOn(['DOCKER_HOST', 'DOCKER_CONFIG'], parent)).toEqual({ DOCKER_HOST: 'unix:///run/user/1000/docker.sock' });
   });
