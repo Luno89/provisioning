@@ -43,3 +43,20 @@ Both were the code's, both found only by the 45-minute run because nothing small
 - run-live hands every Ctrl-C and stop to its suite, which tears down its machines (2c37068b4).
 - Root's install steps now have step tests that run one step on AlmaLinux in about a minute, with the coupler tracing their
   shell lines (5438d5028); the first, for k3s, also found `cluster.sh`'s clocks hiding a missing kubectl.
+
+# Audit: release-live.ts, a third time (2026-11-30, 23:30 UTC)
+
+## What failed
+The run stopped by hand after 75 minutes: root's deploy of its monitoring had waited since minute eight on promtail, which never
+became ready.
+
+## The cause
+Turning SELinux on for root's k3s (c2d083e1a) confined every pod, promtail included. A confined pod may not read other pods' log
+files, watch their folders or write to the host's `/run/promtail`, so promtail found no logs to tail, and the rollout watch, rightly
+without a deadline, waited for a pod that could never be ready. Nothing smaller than the rehearsal ran promtail on an SELinux k3s.
+
+## The fix
+promtail alone runs as SELinux's `spc_t`, as node log collectors on SELinux are run, since its job is reading every pod's logs;
+every other pod stays confined. The k3s step test installs promtail with root's own values on root's k3s and races its first
+denial against its positions file being written, so this is caught in two minutes; it failed with SELinux's log-reader domain
+before passing with `spc_t`.
