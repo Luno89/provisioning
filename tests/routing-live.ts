@@ -9,7 +9,8 @@ import { caddyTlsSnippet } from '../apps/backend/src/infrastructure/lib/dns-prov
 import { k3sMirror, type K3sMirror } from './lib/k3s-mirror.js';
 import { createDisposableVm, type DisposableVm } from './lib/disposable-vm.js';
 import { devDataMounts, devTemporalCa } from './lib/dev-temporal.js';
-import { fetchSide, handOff, signedInLanding, type Side } from './lib/handoff.js';
+import { fetchSide, handOff, signedInLanding, type Hop, type Side } from './lib/handoff.js';
+import { labFetch } from './lib/lab-fetch.js';
 import { dropSuiteDatabase, dropSuiteNamespace, firstAdmin, makeSuiteNamespace, forgetMeshUser, logoutDeliveries, suiteRoot, workerEnv, rootIdentity } from './lib/suite-root.js';
 import { until, Hopeless, waiting } from './lib/until.js';
 import { startedContainerStopped } from './lib/dead-states.js';
@@ -59,35 +60,11 @@ let vm: DisposableVm | undefined;
 const gone = async (): Promise<string | undefined> => (await vm?.gone()) ?? startedContainerStopped(Object.values(CONTAINERS).filter((name) => !rootStoppedOnPurpose || name !== CONTAINERS.root));
 let instanceId: string | undefined;
 
-interface Answer { status: number; body: string; headers: Record<string, string>; cookies: string[] }
 
-const httpsSide = (host: string): Side => (path, init = {}) => {
-  const answer = https(host, path, init);
-  return { status: answer.status, location: answer.headers.location ?? '', setCookies: answer.cookies, body: answer.body };
-};
+const httpsSide = (host: string): Side => fetchSide(`https://${host}:${TLS_PORT}`, undefined, labFetch(join(work, 'ca.crt')));
+const https = async (host: string, path: string, init: { method?: string; body?: unknown; cookie?: string } = {}): Promise<Hop> => httpsSide(host)(path, init);
 
-function https(host: string, path: string, init: { method?: string; body?: unknown; cookie?: string } = {}): Answer {
-  const args = ['-sS', '-D', '-', '--resolve', `${host}:${TLS_PORT}:127.0.0.1`, '--cacert', join(work, 'ca.crt'), '-X', init.method ?? 'GET'];
-  if (init.body !== undefined) args.push('-H', 'content-type: application/json', '--data', JSON.stringify(init.body));
-  if (init.cookie) args.push('-H', `cookie: ${init.cookie}`);
-  const out = execFileSync('curl', [...args, `https://${host}:${TLS_PORT}${path}`], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
-  const blocks = out.split(/\r?\n\r?\n/);
-  const head = blocks.shift() ?? '';
-  const [statusLine, ...lines] = head.split(/\r?\n/);
-  const headers: Record<string, string> = {};
-  const cookies: string[] = [];
-  for (const line of lines) {
-    const at = line.indexOf(':');
-    if (at <= 0) continue;
-    const name = line.slice(0, at).trim().toLowerCase();
-    if (name === 'set-cookie') cookies.push(line.slice(at + 1).trim());
-    if (name === 'set-cookie' && headers[name] !== undefined) continue;
-    headers[name] = line.slice(at + 1).trim();
-  }
-  return { status: Number((statusLine ?? '').split(' ')[1]), body: blocks.join('\n\n'), headers, cookies };
-}
-
-const json = <T>(answer: Answer): T => JSON.parse(answer.body) as T;
+const json = <T>(answer: Hop): T => JSON.parse(answer.body) as T;
 
 function platformKey(): string {
   try { run('docker', ['exec', 'provisioning-headscale', 'headscale', 'users', 'create', 'platform-root']); } catch { /* there already */ }
@@ -151,7 +128,7 @@ async function main(): Promise<void> {
     run('docker', ['cp', `${CONTAINERS.caddy}:/data/caddy/pki/authorities/local/root.crt`, join(work, 'ca.crt')]);
     return existsSync(join(work, 'ca.crt')) ? true : waiting('Caddy has not written its root.crt yet');
   }, gone);
-  await until('Caddy answering a name nobody has with nothing', async () => { const answer = https(`nobody-${NAME}.${DOMAIN}`, '/'); return answer.status === 404 ? true : waiting(`it answered ${answer.status}`); }, gone);
+  await until('Caddy answering a name nobody has with nothing', async () => { const answer = await https(`nobody-${NAME}.${DOMAIN}`, '/'); return answer.status === 404 ? true : waiting(`it answered ${answer.status}`); }, gone);
 
   step('root starts with the domain, writing its routes where Caddy reads them, and sending email to a test mailbox');
   run('docker', ['run', '-d', '--name', CONTAINERS.mailbox, '-p', `127.0.0.1:${MAILPIT_SMTP}:1025`, '-p', `127.0.0.1:${MAILPIT_API}:8025`, MAILPIT_IMAGE]);
@@ -204,7 +181,7 @@ async function main(): Promise<void> {
   step(`https://${NAME}.${DOMAIN} answers through root's Caddy, over the mesh`);
   await until('root\'s route to the instance', async () => (existsSync(join(caddyDir, 'instances', `${NAME}.caddy`)) ? true : waiting(`no instances/${NAME}.caddy yet`)), gone);
   const signInPage = await until('the instance through Caddy', async () => {
-    const answer = https(`${NAME}.${DOMAIN}`, '/api/auth/sign-in');
+    const answer = await https(`${NAME}.${DOMAIN}`, '/api/auth/sign-in');
     return answer.status === 200 ? answer : waiting(`${answer.status}: ${answer.body.slice(0, 200)}`);
   }, gone);
   console.log(`  ${signInPage.status} from the instance`);
@@ -219,7 +196,7 @@ async function main(): Promise<void> {
   const attributes = sessionLine.split(';').map((part) => part.trim().toLowerCase());
   assert.ok(cookie.startsWith('__Host-koala_sid='), `over https the instance sets a __Host- cookie: ${exchange.setCookies.join(' | ')}`);
   assert.ok(attributes.includes('secure') && attributes.includes('path=/') && !attributes.some((part) => part.startsWith('domain=')), `the session cookie is Secure, for / and no Domain: ${attributes.join('; ')}`);
-  assert.equal(https(`${NAME}.${DOMAIN}`, '/api/auth/me', { cookie: cookie.replace('__Host-koala_sid=', 'koala_sid=') }).status, 401, 'a plain session cookie, which a site next door could plant, is not read over https');
+  assert.equal((await https(`${NAME}.${DOMAIN}`, '/api/auth/me', { cookie: cookie.replace('__Host-koala_sid=', 'koala_sid=') })).status, 401, 'a plain session cookie, which a site next door could plant, is not read over https');
   console.log('  the session is a __Host- cookie, and the plain name is not read');
   const onInstance = (path: string, init: { method?: string; body?: unknown } = {}) => https(`${NAME}.${DOMAIN}`, path, { ...init, cookie });
 
@@ -227,9 +204,9 @@ async function main(): Promise<void> {
   const ownerEmail = ((await (await asOwner('/api/auth/me')).json()) as { email?: string; user?: { email?: string } });
   const address = ownerEmail.email ?? ownerEmail.user?.email;
   assert.ok(address, 'root does not know the owner\'s address');
-  const notifications = json<{ email: string; available: { ok: boolean } }>(onInstance('/api/notifications'));
+  const notifications = json<{ email: string; available: { ok: boolean } }>(await onInstance('/api/notifications'));
   assert.equal(notifications.available.ok, true, 'the instance says it cannot send email');
-  const tested = onInstance('/api/notifications/test-email', { method: 'POST' });
+  const tested = await onInstance('/api/notifications/test-email', { method: 'POST' });
   assert.equal(tested.status, 200, tested.body);
   const delivered = await until('the email at the test mailbox', async () => {
     const listed = await (await fetch(`http://127.0.0.1:${MAILPIT_API}/api/v1/messages`)).json() as { messages: Array<{ Subject: string; To: Array<{ Address: string }> }> };
@@ -239,12 +216,12 @@ async function main(): Promise<void> {
   console.log(`  delivered to ${address}`);
 
   step(`an app deployed on the instance's own cluster, ${koalasCluster}, is published at its flat address`);
-  assert.equal(json<Array<{ id: string }>>(onInstance('/api/clusters'))[0]?.id, koalasCluster, 'the instance does not list its machine\'s cluster as its own');
-  const deployed = onInstance('/api/deployments', { method: 'POST', body: { name: 'books', clusterId: koalasCluster, appType: 'audiobookshelf', strategy: 'native' } });
+  assert.equal(json<Array<{ id: string }>>(await onInstance('/api/clusters'))[0]?.id, koalasCluster, 'the instance does not list its machine\'s cluster as its own');
+  const deployed = await onInstance('/api/deployments', { method: 'POST', body: { name: 'books', clusterId: koalasCluster, appType: 'audiobookshelf', strategy: 'native' } });
   assert.equal(deployed.status, 202, deployed.body);
   const deploymentId = json<{ id: string }>(deployed).id;
   const books = await until('the app running', async () => {
-    const list = json<Array<{ id: string; status: string; namespace?: string; clusterId?: string }>>(onInstance('/api/deployments'));
+    const list = json<Array<{ id: string; status: string; namespace?: string; clusterId?: string }>>(await onInstance('/api/deployments'));
     const found = list.find((entry) => entry.id === deploymentId);
     if (!found) throw new Hopeless('the deployment is gone from the list');
     if (found.status === 'failed') throw new Hopeless('the app failed to deploy');
@@ -257,16 +234,16 @@ async function main(): Promise<void> {
   assert.match(monitoring, /probe\.monitoring\.coreos\.com\/app/);
   assert.match(monitoring, /kube-prometheus-stack/);
   console.log(`  ${monitoring.trim().split('\n').join(', ')}`);
-  const exposed = onInstance(`/api/deployments/${deploymentId}/expose`, { method: 'POST', body: { mode: 'public' } });
+  const exposed = await onInstance(`/api/deployments/${deploymentId}/expose`, { method: 'POST', body: { mode: 'public' } });
   assert.equal(exposed.status, 200, exposed.body);
   const flatUrl = json<{ publicExposureUrl: string }>(exposed).publicExposureUrl;
   assert.equal(flatUrl, `https://books-${NAME}.${DOMAIN}`);
   const app = await until('the app at its address', async () => {
-    const answer = https(`books-${NAME}.${DOMAIN}`, '/');
+    const answer = await https(`books-${NAME}.${DOMAIN}`, '/');
     return answer.status < 400 ? answer : waiting(`${answer.status}: ${answer.body.slice(0, 200)}`);
   }, gone);
   console.log(`  ${app.status} from books-${NAME}.${DOMAIN}`);
-  assert.equal(https(`books-nobody${NAME}.${DOMAIN}`, '/').status, 404, 'another person\'s name gets nothing');
+  assert.equal((await https(`books-nobody${NAME}.${DOMAIN}`, '/')).status, 404, 'another person\'s name gets nothing');
 
   step('root routes a group the instance claims to its edge, and frees it when the instance lets it go');
   const clientKey = (await inVm(vm, 'sudo kubectl get secret instance-keys -n nowrinkles -o jsonpath={.data.INSTANCE_CLIENT_KEY} | base64 -d')).trim();
@@ -279,34 +256,34 @@ async function main(): Promise<void> {
   assert.equal(claimed.status, 200, await claimed.clone().text());
   await until(`root's matcher for ${group}`, async () => (readFileSync(join(caddyDir, 'instances', `${NAME}.caddy`), 'utf8').includes(`@apps_${group}`) ? true : waiting(`${NAME}.caddy has no @apps_${group} yet`)), gone);
   const viaGroup = await until(`${group} routed to the edge`, async () => {
-    const answer = https(`books-${group}.${DOMAIN}`, '/');
-    return answer.status === 404 && answer.headers['x-koala-edge'] === NAME ? answer : waiting(`${answer.status}, edge ${String(answer.headers['x-koala-edge'] ?? 'none')}`);
+    const answer = await https(`books-${group}.${DOMAIN}`, '/');
+    return answer.status === 404 && answer.headers?.['x-koala-edge'] === NAME ? answer : waiting(`${answer.status}, edge ${String(answer.headers?.['x-koala-edge'] ?? 'none')}`);
   }, gone);
   console.log(`  ${viaGroup.status} from books-${group}.${DOMAIN}, answered by the edge of ${NAME}`);
   const freed = await asInstance('/api/instances/groups/shared-project', { method: 'DELETE' });
   assert.equal(freed.status, 200, await freed.clone().text());
   await until(`root's matcher for ${group} gone`, async () => (readFileSync(join(caddyDir, 'instances', `${NAME}.caddy`), 'utf8').includes(`@apps_${group}`) ? waiting(`${NAME}.caddy still has @apps_${group}`) : true), gone);
   await until(`${group} answering nothing again`, async () => {
-    const answer = https(`books-${group}.${DOMAIN}`, '/');
-    return answer.status === 404 && answer.headers['x-koala-edge'] === undefined ? true : waiting(`${answer.status}, edge ${String(answer.headers['x-koala-edge'] ?? 'none')}`);
+    const answer = await https(`books-${group}.${DOMAIN}`, '/');
+    return answer.status === 404 && answer.headers?.['x-koala-edge'] === undefined ? true : waiting(`${answer.status}, edge ${String(answer.headers?.['x-koala-edge'] ?? 'none')}`);
   }, gone);
 
   step('the owner switches to nested addresses: issuing, then ready, and both addresses answer');
-  const switched = onInstance('/api/instance-addresses', { method: 'PUT', body: { nested: true } });
+  const switched = await onInstance('/api/instance-addresses', { method: 'PUT', body: { nested: true } });
   assert.equal(switched.status, 200, switched.body);
   assert.deepEqual(json<{ nested: boolean; state: string }>(switched), { nested: true, state: 'issuing', name: NAME, domain: DOMAIN });
-  await until('the nested certificate', async () => { const state = json<{ state?: string }>(onInstance('/api/instance-addresses')).state; return state === 'ready' ? true : waiting(`the certificate is ${state ?? 'not asked for'}`); }, gone);
+  await until('the nested certificate', async () => { const state = json<{ state?: string }>(await onInstance('/api/instance-addresses')).state; return state === 'ready' ? true : waiting(`the certificate is ${state ?? 'not asked for'}`); }, gone);
   const shown = await until('the app showing its nested address', async () => {
-    const found = json<Array<{ id: string; publicExposureUrl?: string }>>(onInstance('/api/deployments')).find((entry) => entry.id === deploymentId);
+    const found = json<Array<{ id: string; publicExposureUrl?: string }>>(await onInstance('/api/deployments')).find((entry) => entry.id === deploymentId);
     return found?.publicExposureUrl === `https://books.${NAME}.${DOMAIN}` ? found.publicExposureUrl : waiting(`it shows ${found?.publicExposureUrl ?? 'no address'}`);
   }, gone);
   console.log(`  the app shows ${shown}`);
   const nested = await until('the app at its nested address', async () => {
-    const answer = https(`books.${NAME}.${DOMAIN}`, '/');
+    const answer = await https(`books.${NAME}.${DOMAIN}`, '/');
     return answer.status < 400 ? answer : waiting(`${answer.status}: ${answer.body.slice(0, 200)}`);
   }, gone);
   assert.ok(nested.status < 400);
-  assert.ok(https(`books-${NAME}.${DOMAIN}`, '/').status < 400, 'the flat address still answers');
+  assert.ok((await https(`books-${NAME}.${DOMAIN}`, '/')).status < 400, 'the flat address still answers');
 
   step('root tells the owner when their instance\'s connection to it is gone, and once when it is back');
   const mailTo = async (subject: RegExp) => until(`an email "${subject.source}" at the test mailbox`, async () => {
@@ -315,7 +292,7 @@ async function main(): Promise<void> {
   }, gone);
   const backend = 'sudo kubectl -n nowrinkles';
   await inVm(vm, `${backend} set env deployment/instance-backend WATCH_UNREACHABLE_MINUTES=${WATCH_MINUTES} && ${backend} rollout status deployment/instance-backend`);
-  await until('the instance through Caddy after its threshold changed', async () => { const answer = https(`${NAME}.${DOMAIN}`, '/api/auth/sign-in'); return answer.status === 200 ? true : waiting(`${answer.status}: ${answer.body.slice(0, 200)}`); }, gone);
+  await until('the instance through Caddy after its threshold changed', async () => { const answer = await https(`${NAME}.${DOMAIN}`, '/api/auth/sign-in'); return answer.status === 200 ? true : waiting(`${answer.status}: ${answer.body.slice(0, 200)}`); }, gone);
   await inVm(vm, `${backend} scale deployment/instance-backend --replicas=0`);
   const down = await mailTo(new RegExp(`Your instance ${NAME} .* has not answered for \\d+ minutes`));
   assert.equal(down.To[0]?.Address, address, 'root told someone other than the owner');
@@ -334,11 +311,11 @@ async function main(): Promise<void> {
   console.log(`  ${back.Subject}`);
 
   step('the instance shows root not answering under Needs attention, and clears it when root answers again');
-  await until('the instance through Caddy before root stops', async () => { const answer = onInstance('/api/auth/me'); return answer.status === 200 ? true : waiting(`/api/auth/me answered ${answer.status}`); }, gone);
+  await until('the instance through Caddy before root stops', async () => { const answer = await onInstance('/api/auth/me'); return answer.status === 200 ? true : waiting(`/api/auth/me answered ${answer.status}`); }, gone);
   rootStoppedOnPurpose = true;
   run('docker', ['stop', CONTAINERS.root]);
   const rootDown = await until('the instance to call root down', async () => {
-    const overview = json<{ dependencies?: { dependency: string; since: string }[] }>(onInstance('/api/infrastructure'));
+    const overview = json<{ dependencies?: { dependency: string; since: string }[] }>(await onInstance('/api/infrastructure'));
     return overview.dependencies?.find((down) => down.dependency === 'root') ?? waiting(`down: ${overview.dependencies?.map((down) => down.dependency).join(', ') || 'nothing'}`);
   }, gone);
   console.log(`  root not answering since ${rootDown.since}`);
@@ -346,17 +323,17 @@ async function main(): Promise<void> {
   rootStoppedOnPurpose = false;
   await until('root answering again', async () => { const answer = await fetch(`${ROOT_FOR_HOST}/api/identity/keys`).catch((err: unknown) => (err as Error).message); return typeof answer !== 'string' && answer.ok ? true : waiting(typeof answer === 'string' ? answer : `/api/identity/keys answered ${answer.status}`); }, gone);
   await until('the instance to clear root down', async () => {
-    const overview = json<{ dependencies?: { dependency: string }[] }>(onInstance('/api/infrastructure'));
+    const overview = json<{ dependencies?: { dependency: string }[] }>(await onInstance('/api/infrastructure'));
     return overview.dependencies && !overview.dependencies.some((down) => down.dependency === 'root') ? true : waiting(`down: ${overview.dependencies?.map((down) => down.dependency).join(', ') ?? 'not said'}`);
   }, gone);
   console.log('  cleared once root answers again');
 
   step('signing out everywhere at root ends the session on the instance at once');
-  assert.equal(https(`${NAME}.${DOMAIN}`, '/api/auth/me', { cookie }).status, 200, 'the instance session no longer worked before the sign-out');
+  assert.equal((await https(`${NAME}.${DOMAIN}`, '/api/auth/me', { cookie })).status, 200, 'the instance session no longer worked before the sign-out');
   const ended = await asOwner('/api/auth/sessions/end-others', { method: 'POST', body: '{}' });
   assert.equal(ended.status, 200, `root did not sign the owner out everywhere: ${ended.status}`);
   await until('the instance to hear from root that the owner signed out everywhere', async () => {
-    if (https(`${NAME}.${DOMAIN}`, '/api/auth/me', { cookie }).status === 401) return true;
+    if ((await https(`${NAME}.${DOMAIN}`, '/api/auth/me', { cookie })).status === 401) return true;
     const failing = (await logoutDeliveries(ROOT)).find((delivery) => delivery.lastError);
     if (failing && /CERT|certificate|ENOTFOUND|EAI_AGAIN/i.test(failing.lastError!)) throw new Hopeless(`root cannot tell the instance at ${failing.url}: ${failing.lastError}`);
     if (failing) throw stillDown(`root has tried ${failing.attempts} times to tell the instance at ${failing.url}: ${failing.lastError}`);

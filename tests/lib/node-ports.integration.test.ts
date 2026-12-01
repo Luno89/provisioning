@@ -1,6 +1,7 @@
-import { createServer, type AddressInfo, type Server, type Socket } from 'node:net';
+import { createServer, type Server, type Socket } from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
 import { answeringIn, answersThrough, nodePortsOf, probeCommand } from './node-ports.js';
+import { onLoopback } from './loopback.js';
 
 describe('the node ports a cluster hands out', () => {
   it('lists every TCP node port of NodePort and LoadBalancer services, and nothing else', () => {
@@ -41,8 +42,7 @@ describe('answersThrough', () => {
       handler(socket);
     });
     servers.push(server);
-    await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
-    return (server.address() as AddressInfo).port;
+    return onLoopback(server);
   };
 
   it('counts a port as answering only when something comes back, as a forward that accepts and then drops says nothing', async () => {

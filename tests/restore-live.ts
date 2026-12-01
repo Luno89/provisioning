@@ -12,6 +12,7 @@ import { restoreRunNames, restoreRunStamp } from './lib/restore-lab.js';
 import { mailCheckFrom } from '../apps/backend/src/platform/lib/mail-reputation.js';
 import { until, waiting } from './lib/until.js';
 import { labFetch } from './lib/lab-fetch.js';
+import { fetchSide, type Hop } from './lib/handoff.js';
 import { browsing } from './lib/browsing.js';
 import { signInWithPassword } from '../apps/backend/src/accounts/services/sign-in/password-at-root.js';
 
@@ -60,21 +61,8 @@ async function sh(vm: DisposableVm, command: string, stream = false, input?: str
   return out;
 }
 
-interface Answer { status: number; body: string; cookie: string; location: string }
-
-function https(tlsPort: number, ca: string, path: string, init: { method?: string; body?: unknown; cookie?: string } = {}): Answer {
-  const host = `app.${DOMAIN}`;
-  const args = ['-sS', '-D', '-', '--resolve', `${host}:${tlsPort}:127.0.0.1`, '--cacert', ca, '-X', init.method ?? 'GET'];
-  if (init.body !== undefined) args.push('-H', 'content-type: application/json', '--data', JSON.stringify(init.body));
-  if (init.cookie) args.push('-H', `cookie: ${init.cookie}`);
-  const out = execFileSync('curl', [...args, `https://${host}:${tlsPort}${path}`], { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
-  const blocks = out.split(/\r?\n\r?\n/);
-  const head = blocks.shift() ?? '';
-  const [statusLine, ...lines] = head.split(/\r?\n/);
-  const cookie = lines.find((line) => /^set-cookie:\s*(__Host-)?koala_sid=/i.test(line))?.replace(/^set-cookie:\s*/i, '').split(';')[0] ?? '';
-  const location = lines.find((line) => /^location:/i.test(line))?.replace(/^location:\s*/i, '').trim() ?? '';
-  return { status: Number((statusLine ?? '').split(' ')[1]), body: blocks.join('\n\n'), cookie, location };
-}
+const https = async (tlsPort: number, ca: string, path: string, init: { method?: string; body?: unknown; cookie?: string } = {}): Promise<Hop> =>
+  fetchSide(`https://app.${DOMAIN}:${tlsPort}`, undefined, labFetch(ca))(path, init);
 
 interface Root { vm: DisposableVm; tlsPort: number }
 
@@ -108,14 +96,14 @@ function reachIssuer(vm: DisposableVm, port: number): void {
   tunnels.push(tunnel);
 }
 
-function offeredBy(root: Root, ca: string): { id: string; label: string }[] {
-  const answer = https(root.tlsPort, ca, '/api/auth/sign-in');
+async function offeredBy(root: Root, ca: string): Promise<{ id: string; label: string }[]> {
+  const answer = await https(root.tlsPort, ca, '/api/auth/sign-in');
   assert.equal(answer.status, 200, answer.body);
   return (JSON.parse(answer.body) as { providers?: { id: string; label: string }[] }).providers ?? [];
 }
 
 async function signsInWithStandIn(root: Root, ca: string, label: string): Promise<void> {
-  assert.deepEqual(offeredBy(root, ca), [{ id: 'oidc', label: SIGN_IN_LABEL }], `${label} does not offer the stand-in issuer`);
+  assert.deepEqual(await offeredBy(root, ca), [{ id: 'oidc', label: SIGN_IN_LABEL }], `${label} does not offer the stand-in issuer`);
   const started = await until(`${label} starting a sign-in with the stand-in issuer`, async () => {
     const browser = browsing(`https://app.${DOMAIN}:${root.tlsPort}`, { send: labFetch(ca) });
     const resumed = await browser.resume().catch((err: Error) => err);
@@ -161,7 +149,7 @@ async function standUpRoot(label: string, commit: string, signInEnv: Record<stri
   const ca = join(work, `${label}-ca.crt`);
   writeFileSync(ca, await sh(vm, 'sudo cat /usr/local/share/ca-certificates/koala-lab.crt'));
   await until(`${label} answering through its Caddy`, async () => {
-    const status = https(tlsPort, ca, '/api/identity/keys').status;
+    const status = (await https(tlsPort, ca, '/api/identity/keys')).status;
     return status === 200 ? true : waiting(`HTTP ${status} through its Caddy`);
   }, () => vm.gone());
   note(`${label}: bootstrapped and answering in ${minutes(begun)}`);
@@ -214,7 +202,7 @@ async function main(): Promise<void> {
   assert.equal((await sh(first.vm, `sudo grep -c '^OIDC_CLIENT_SECRET=' ${REPO_DIR}/apps/backend/.env`)).trim(), '1');
   assert.equal((await inVm(first.vm, `sudo grep -c -F ${quoted(issuer.clientSecret)} /tmp/bootstrap.log`)).out.trim(), '0', 'bootstrap.sh printed the client secret');
   await signsInWithStandIn(first, firstCa, 'the first root');
-  assert.deepEqual(offeredBy(second, secondFreshCa), [], 'the second root offers a sign-in provider it was never given');
+  assert.deepEqual(await offeredBy(second, secondFreshCa), [], 'the second root offers a sign-in provider it was never given');
   note(`the first root reads ${Object.keys(signInEnv).join(', ')} from its .env (mode 600), offers "${SIGN_IN_LABEL}", and sends a sign-in to the issuer as ${issuer.clientId} with ${CALLBACK}`);
 
   step('root checks its own mail: the blocklists\' own test address is listed through root\'s resolver, and its name, reverse DNS and port 25 are read');
@@ -269,9 +257,9 @@ async function main(): Promise<void> {
 
   step('the first root holds an account, an instance, a node on its mesh and Temporal\'s history');
   const setupCode = (await sh(first.vm, `sudo grep '^ADMIN_SETUP_CODE=' ${REPO_DIR}/apps/backend/.env | cut -d= -f2-`)).trim();
-  assert.equal(https(first.tlsPort, firstCa, '/api/auth/register', { method: 'POST', body: { email: EMAIL, password: PASSWORD, inviteCode: setupCode } }).status, 200);
+  assert.equal((await https(first.tlsPort, firstCa, '/api/auth/register', { method: 'POST', body: { email: EMAIL, password: PASSWORD, inviteCode: setupCode } })).status, 200);
   const signedIn = await signInWithPassword(`https://app.${DOMAIN}:${first.tlsPort}`, { email: EMAIL, password: PASSWORD }, labFetch(firstCa));
-  const owner = (JSON.parse(https(first.tlsPort, firstCa, '/api/auth/me', { cookie: signedIn.cookie }).body) as { user?: { id: string }; id?: string });
+  const owner = (JSON.parse((await https(first.tlsPort, firstCa, '/api/auth/me', { cookie: signedIn.cookie })).body) as { user?: { id: string }; id?: string });
   const ownerId = owner.user?.id ?? owner.id;
   assert.ok(ownerId, 'the account has no id');
   await sh(first.vm, `cd ${REPO_DIR} && sudo npm run -s instances -w apps/backend -- add ${INSTANCE_ID} ${ownerId} http://${INSTANCE_ID}.${DOMAIN}`);
@@ -309,16 +297,16 @@ async function main(): Promise<void> {
   const secondCa = join(work, 'restore-second-restored-ca.crt');
   writeFileSync(secondCa, await sh(second.vm, 'sudo cat /usr/local/share/ca-certificates/koala-lab.crt'));
   await until('the restored root answering through its Caddy', async () => {
-    const status = https(second.tlsPort, secondCa, '/api/identity/keys').status;
+    const status = (await https(second.tlsPort, secondCa, '/api/identity/keys')).status;
     return status === 200 ? true : waiting(`HTTP ${status} through its Caddy`);
   }, () => second.vm.gone());
 
   step('the restored root is the first one: the same certificate authority, account, instance, mesh and history');
-  assert.equal(https(second.tlsPort, firstCa, '/api/identity/keys').status, 200, 'the restored root does not serve the first root\'s certificates');
+  assert.equal((await https(second.tlsPort, firstCa, '/api/identity/keys')).status, 200, 'the restored root does not serve the first root\'s certificates');
   const again = await signInWithPassword(`https://app.${DOMAIN}:${second.tlsPort}`, { email: EMAIL, password: PASSWORD }, labFetch(firstCa)).catch((err: Error) => assert.fail(`the owner could not sign in on the restored root: ${err.message}`));
-  const old = https(second.tlsPort, firstCa, '/api/auth/me', { cookie: signedIn.cookie });
+  const old = await https(second.tlsPort, firstCa, '/api/auth/me', { cookie: signedIn.cookie });
   assert.equal(old.status, 200, 'a session the first root signed is refused by the restored one, so its session key was not restored');
-  const mine = JSON.parse(https(second.tlsPort, firstCa, '/api/instances/mine', { cookie: again.cookie }).body) as { instance?: { id: string } };
+  const mine = JSON.parse((await https(second.tlsPort, firstCa, '/api/instances/mine', { cookie: again.cookie })).body) as { instance?: { id: string } };
   assert.equal(mine.instance?.id, INSTANCE_ID, `the restored root does not know the owner's instance: ${JSON.stringify(mine)}`);
   assert.ok((await nodeNames(second)).includes(PROBE), 'the restored Headscale does not know the probe node');
   const secondMeshIp = (await sh(second.vm, 'tailscale ip -4')).trim().split('\n')[0]!;

@@ -5,6 +5,7 @@ export interface Hop {
   location: string;
   setCookies: string[];
   body: string;
+  headers?: Record<string, string>;
 }
 
 export type Side = (path: string, init?: { method?: string; body?: unknown; cookie?: string }) => Hop | Promise<Hop>;
@@ -16,15 +17,15 @@ export interface Handoff {
   startCookie?: string | undefined;
 }
 
-export const fetchSide = (base: string, cookie?: string): Side => async (path, init = {}) => {
+export const fetchSide = (base: string, cookie?: string, send: typeof fetch = fetch): Side => async (path, init = {}) => {
   const sent = [cookie, init.cookie].filter(Boolean).join('; ');
-  const response = await fetch(`${base}${path}`, {
+  const response = await send(`${base}${path}`, {
     method: init.method ?? 'GET',
     redirect: 'manual',
     headers: { ...(init.body !== undefined ? { 'content-type': 'application/json' } : {}), ...(sent ? { Cookie: sent } : {}) },
     ...(init.body !== undefined ? { body: JSON.stringify(init.body) } : {}),
   });
-  return { status: response.status, location: response.headers.get('location') ?? '', setCookies: response.headers.getSetCookie(), body: await response.text() };
+  return { status: response.status, location: response.headers.get('location') ?? '', setCookies: response.headers.getSetCookie(), body: await response.text(), headers: Object.fromEntries(response.headers) };
 };
 
 type Jar = Map<string, string>;

@@ -10,7 +10,7 @@ import { buildAppImage } from './lib/gate-runs.js';
 import { UPGRADE_WORDS } from '../apps/backend/src/instances/lib/self-upgrade.js';
 import { dataVersionOf } from '../apps/backend/src/instances/lib/instance-updates.js';
 import { LAB_CA, UPDATE_COPIES, endsWith, failedUpgradeReports, imageTagOf, inFlightRefusal, unsignedRefusal, labDnsmasq, labFirewall, labHostsLine, noted, revisionRunning, selinuxDenials, STAND_IN_REF, temporalCli, unhostable, upgradeReports, type Report } from './lib/release-lab.js';
-import { handOff, sessionFrom, type Side, signedInLanding } from './lib/handoff.js';
+import { fetchSide, handOff, sessionFrom, type Hop, type Side, signedInLanding } from './lib/handoff.js';
 import { until, Hopeless, waiting } from './lib/until.js';
 import { labFetch } from './lib/lab-fetch.js';
 import { signInWithPassword } from '../apps/backend/src/accounts/services/sign-in/password-at-root.js';
@@ -73,7 +73,6 @@ async function noSelinuxDenials(vm: DisposableVm, after: string): Promise<void> 
   assert.deepEqual(selinuxDenials(out), [], `SELinux denied root something after ${after}:\n${out.slice(-4000)}`);
 }
 
-interface Answer { status: number; body: string; headers: Record<string, string>; cookies: string[] }
 interface UpdatesSeen { auto: boolean; picked?: string; running?: string; target: string; checking?: string; releases: { imageTag: string; current: boolean; choosable: boolean; withdrawn?: { at: string; by: string } }[] }
 
 let work = '';
@@ -83,33 +82,10 @@ let instance: DisposableVm | undefined;
 const gone = async (): Promise<string | undefined> => (await root?.gone()) ?? (await instance?.gone());
 let previousTag = '';
 
-const httpsSide = (host: string): Side => (path, init = {}) => {
-  const answer = https(host, path, init);
-  return { status: answer.status, location: answer.headers.location ?? '', setCookies: answer.cookies, body: answer.body };
-};
+const httpsSide = (host: string): Side => fetchSide(`https://${host}:${TLS_PORT}`, undefined, labFetch(join(work, 'ca.crt')));
+const https = async (host: string, path: string, init: { method?: string; body?: unknown; cookie?: string } = {}): Promise<Hop> => httpsSide(host)(path, init);
 
-function https(host: string, path: string, init: { method?: string; body?: unknown; cookie?: string } = {}): Answer {
-  const args = ['-sS', '-D', '-', '--resolve', `${host}:${TLS_PORT}:127.0.0.1`, '--cacert', join(work, 'ca.crt'), '-X', init.method ?? 'GET'];
-  if (init.body !== undefined) args.push('-H', 'content-type: application/json', '--data', JSON.stringify(init.body));
-  if (init.cookie) args.push('-H', `cookie: ${init.cookie}`);
-  const out = execFileSync('curl', [...args, `https://${host}:${TLS_PORT}${path}`], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
-  const blocks = out.split(/\r?\n\r?\n/);
-  const head = blocks.shift() ?? '';
-  const [statusLine, ...lines] = head.split(/\r?\n/);
-  const headers: Record<string, string> = {};
-  const cookies: string[] = [];
-  for (const line of lines) {
-    const at = line.indexOf(':');
-    if (at <= 0) continue;
-    const name = line.slice(0, at).trim().toLowerCase();
-    if (name === 'set-cookie') cookies.push(line.slice(at + 1).trim());
-    if (name === 'set-cookie' && headers[name] !== undefined) continue;
-    headers[name] = line.slice(at + 1).trim();
-  }
-  return { status: Number((statusLine ?? '').split(' ')[1]), body: blocks.join('\n\n'), headers, cookies };
-}
-
-const json = <T>(answer: Answer): T => JSON.parse(answer.body) as T;
+const json = <T>(answer: Hop): T => JSON.parse(answer.body) as T;
 
 async function buildImage(commit: string, label: string): Promise<string> {
   await buildAppImage(REPO, commit, (line) => note(`${label}: ${line}`));
@@ -236,35 +212,35 @@ async function main(): Promise<void> {
   assert.equal(await rootHead(), previous, 'root is not on the previous release');
   assert.equal(await rootReleaseTag(), previousTag, 'root does not offer instances the previous image');
   assert.equal((await sh(root, 'systemctl is-active nowrinkles')).trim(), 'active');
-  const rootAnswers = async () => { const answer = https(`app.${DOMAIN}`, '/api/identity/keys'); return answer.status === 200 ? true as const : waiting(`app.${DOMAIN} answered ${answer.status}: ${answer.body.slice(0, 200)}`); };
+  const rootAnswers = async () => { const answer = await https(`app.${DOMAIN}`, '/api/identity/keys'); return answer.status === 200 ? true as const : waiting(`app.${DOMAIN} answered ${answer.status}: ${answer.body.slice(0, 200)}`); };
   await until('root answering through its Caddy', rootAnswers, gone);
   note(`https://app.${DOMAIN} answers through Caddy with a certificate from its own authority`);
 
   step('the first account signs up on root with the setup code bootstrap made, and becomes its admin');
   const setupCode = (await sh(root, `sudo grep '^ADMIN_SETUP_CODE=' ${REPO_DIR}/apps/backend/.env | cut -d= -f2-`)).trim();
   assert.match(setupCode, /^[0-9a-f]{32}$/, 'bootstrap made no setup code');
-  const registered = https(`app.${DOMAIN}`, '/api/auth/register', { method: 'POST', body: { email: EMAIL, password: PASSWORD, inviteCode: setupCode } });
+  const registered = await https(`app.${DOMAIN}`, '/api/auth/register', { method: 'POST', body: { email: EMAIL, password: PASSWORD, inviteCode: setupCode } });
   assert.equal(registered.status, 200, registered.body);
   const signInAtRoot = async (): Promise<string> =>
     (await signInWithPassword(`https://app.${DOMAIN}:${TLS_PORT}`, { email: EMAIL, password: PASSWORD }, labFetch(join(work, 'ca.crt')))).cookie;
   let rootCookie = await signInAtRoot();
   const keepRootSession = async (on: string) => {
-    if (https(`app.${DOMAIN}`, '/api/auth/me', { cookie: rootCookie }).status !== 401) return;
+    if ((await https(`app.${DOMAIN}`, '/api/auth/me', { cookie: rootCookie })).status !== 401) return;
     rootCookie = await signInAtRoot();
     note(`root on ${on} does not take the session the release before it signed, so the owner signs in again`);
   };
   const asOwner = (path: string, init: { method?: string; body?: unknown } = {}) => https(`app.${DOMAIN}`, path, { ...init, cookie: rootCookie });
-  const me = json<{ permissions?: { 'manage-accounts'?: boolean }; isAdmin?: boolean }>(asOwner('/api/auth/me'));
+  const me = json<{ permissions?: { 'manage-accounts'?: boolean }; isAdmin?: boolean }>(await asOwner('/api/auth/me'));
   assert.ok(me.permissions?.['manage-accounts'] ?? me.isAdmin, 'the first account is not the admin');
 
   step(`an instance: a second VM on the lab network joins as the owner's machine with root's machine command at ${PREVIOUS_LABEL}, and its agent puts the owner's Koala on it`);
-  const adding = asOwner('/api/my-machines/join-code', { method: 'POST', body: { koalaName: NAME } });
+  const adding = await asOwner('/api/my-machines/join-code', { method: 'POST', body: { koalaName: NAME } });
   assert.equal(adding.status, 201, adding.body);
   const addCommand = json<{ command: string }>(adding).command;
   assert.match(addCommand, /\/machine\.sh \| sh -s -- /);
-  const koala = () => json<{ instance: { id: string; status: string; detail?: string; url: string; name?: string } | null }>(asOwner('/api/instances/mine')).instance;
-  const mine = () => {
-    const found = koala();
+  const koala = async () => json<{ instance: { id: string; status: string; detail?: string; url: string; name?: string } | null }>(await asOwner('/api/instances/mine')).instance;
+  const mine = async () => {
+    const found = await koala();
     if (!found) throw new Hopeless('root has no Koala for the owner any more');
     return found;
   };
@@ -280,17 +256,17 @@ async function main(): Promise<void> {
   const installed = Date.now();
   await sh(instance, `${addCommand} --yes --k3s-mirror ${k3s.url}`, true);
   const placed = await until('the owner\'s Koala installed on the machine and reporting ready to root', async () => {
-    const found = koala();
+    const found = await koala();
     if (found?.status === 'failed') throw new Hopeless(`putting Koala on the machine failed: ${found.detail}`);
     return found?.status === 'ready' ? found : waiting(`its Koala is ${found?.status ?? 'not placed yet'}`);
   }, gone);
   note(`the machine join and putting Koala on the machine took ${minutes(installed)}`);
   const instanceId = placed.id;
   assert.equal(placed.url, `https://${NAME}.${DOMAIN}`);
-  const machines = json<{ machines: Array<{ id: string; holdsKoala: boolean }> }>(asOwner('/api/my-machines')).machines;
+  const machines = json<{ machines: Array<{ id: string; holdsKoala: boolean }> }>(await asOwner('/api/my-machines')).machines;
   assert.equal(machines.filter((machine) => machine.holdsKoala).length, 1, `root does not list the machine holding Koala: ${JSON.stringify(machines)}`);
   const instanceHost = `${NAME}.${DOMAIN}`;
-  await until(`https://${instanceHost} through root's Caddy over the mesh`, async () => { const answer = https(instanceHost, '/api/auth/sign-in'); return answer.status === 200 ? true : waiting(`${answer.status}: ${answer.body.slice(0, 200)}`); }, gone);
+  await until(`https://${instanceHost} through root's Caddy over the mesh`, async () => { const answer = await https(instanceHost, '/api/auth/sign-in'); return answer.status === 200 ? true : waiting(`${answer.status}: ${answer.body.slice(0, 200)}`); }, gone);
 
   const kubectl = (args: string) => sh(instance!, `sudo kubectl -n ${NAMESPACE} ${args}`);
   const helm = (args: string) => sh(instance!, `sudo ~/.local/share/koala/bin/helm -n ${NAMESPACE} --kubeconfig /etc/rancher/k3s/k3s.yaml ${args}`);
@@ -330,46 +306,46 @@ async function main(): Promise<void> {
   note(`every TCP port of root scanned from the instance: only ${answering.join(', ')} answer, the cluster's NodePorts, Mongo, Temporal, Headscale and k3s among the closed`);
 
   step('the instance holds a project with a repository, a deployed app at its address through root, and runs code in a sandbox');
-  const project = json<{ id: string }>(onInstance('/api/projects', { method: 'POST', body: { name: 'Rehearsal', giteaRepo: `rehearsal-${NAME}`, createRepo: true } }));
+  const project = json<{ id: string }>(await onInstance('/api/projects', { method: 'POST', body: { name: 'Rehearsal', giteaRepo: `rehearsal-${NAME}`, createRepo: true } }));
   assert.ok(project.id, 'the project was not made');
   const listing = await until("the project's repository", async () => {
-    const answer = onInstance(`/api/projects/${project.id}/files`);
+    const answer = await onInstance(`/api/projects/${project.id}/files`);
     const entries = answer.status === 200 ? json<{ entries: Array<{ path: string; type: string }> }>(answer).entries.filter((entry) => entry.type === 'file') : [];
     return entries.length ? entries : waiting(`the files answered ${answer.status} with no file`);
   }, gone);
   const repoFile = listing[0]!.path;
-  const repositoryWorks = (mark: string) => {
-    const opened = json<{ content: string; sha: string }>(onInstance(`/api/projects/${project.id}/files/content?path=${encodeURIComponent(repoFile)}`));
-    const wrote = onInstance(`/api/projects/${project.id}/files/content`, { method: 'PUT', body: { path: repoFile, content: `${opened.content}\n${mark}\n`, sha: opened.sha } });
+  const repositoryWorks = async (mark: string) => {
+    const opened = json<{ content: string; sha: string }>(await onInstance(`/api/projects/${project.id}/files/content?path=${encodeURIComponent(repoFile)}`));
+    const wrote = await onInstance(`/api/projects/${project.id}/files/content`, { method: 'PUT', body: { path: repoFile, content: `${opened.content}\n${mark}\n`, sha: opened.sha } });
     assert.ok(wrote.status < 300, `the repository took no commit: ${wrote.body}`);
-    const read = json<{ content: string }>(onInstance(`/api/projects/${project.id}/files/content?path=${encodeURIComponent(repoFile)}`));
+    const read = json<{ content: string }>(await onInstance(`/api/projects/${project.id}/files/content?path=${encodeURIComponent(repoFile)}`));
     assert.ok(read.content.endsWith(`${mark}\n`), 'the repository does not hold the commit');
   };
-  repositoryWorks(`installed at ${PREVIOUS_LABEL}`);
-  const clusters = json<Array<{ id: string }>>(onInstance('/api/clusters'));
+  (await repositoryWorks(`installed at ${PREVIOUS_LABEL}`));
+  const clusters = json<Array<{ id: string }>>(await onInstance('/api/clusters'));
   assert.equal(clusters.length, 1, `the instance should know its machine's cluster alone, and knows ${JSON.stringify(clusters)}`);
-  const deployed = onInstance('/api/deployments', { method: 'POST', body: { name: 'books', clusterId: clusters[0]!.id, appType: 'audiobookshelf', strategy: 'native' } });
+  const deployed = await onInstance('/api/deployments', { method: 'POST', body: { name: 'books', clusterId: clusters[0]!.id, appType: 'audiobookshelf', strategy: 'native' } });
   assert.equal(deployed.status, 202, deployed.body);
   const deploymentId = json<{ id: string }>(deployed).id;
   await until('the app running', async () => {
-    const found = json<Array<{ id: string; status: string }>>(onInstance('/api/deployments')).find((entry) => entry.id === deploymentId);
+    const found = json<Array<{ id: string; status: string }>>(await onInstance('/api/deployments')).find((entry) => entry.id === deploymentId);
     if (!found) throw new Hopeless('the deployment is gone from the list');
     if (found.status === 'failed') throw new Hopeless('the app failed to deploy');
     return found.status === 'running' ? found : waiting(`it is ${found.status}`);
   }, gone);
-  const exposed = onInstance(`/api/deployments/${deploymentId}/expose`, { method: 'POST', body: { mode: 'public' } });
+  const exposed = await onInstance(`/api/deployments/${deploymentId}/expose`, { method: 'POST', body: { mode: 'public' } });
   assert.equal(exposed.status, 200, exposed.body);
   const appHost = `books-${NAME}.${DOMAIN}`;
   assert.equal(json<{ publicExposureUrl: string }>(exposed).publicExposureUrl, `https://${appHost}`);
-  const appAnswers = () => until(`the app at https://${appHost}`, async () => { const answer = https(appHost, '/'); return answer.status < 400 ? true : waiting(`${answer.status}: ${answer.body.slice(0, 200)}`); }, gone);
+  const appAnswers = () => until(`the app at https://${appHost}`, async () => { const answer = await https(appHost, '/'); return answer.status < 400 ? true : waiting(`${answer.status}: ${answer.body.slice(0, 200)}`); }, gone);
   await appAnswers();
   note(`https://${appHost} answers through root's Caddy and the instance's edge`);
   const sandboxedRun = async (id: string) => {
-    const saved = onInstance(`/api/procedures/${id}`, { method: 'PUT', body: SANDBOX_PROCEDURE(id) });
+    const saved = await onInstance(`/api/procedures/${id}`, { method: 'PUT', body: SANDBOX_PROCEDURE(id) });
     assert.equal(saved.status, 200, saved.body);
-    const started = json<{ runId: string }>(onInstance('/api/engine/runs', { method: 'POST', body: { agent: 'executor', message: 'live', procedure: id } }));
+    const started = json<{ runId: string }>(await onInstance('/api/engine/runs', { method: 'POST', body: { agent: 'executor', message: 'live', procedure: id } }));
     const traces = await until(`the sandboxed run ${id} finishing`, async () => {
-      const list = json<{ traces: Array<{ node: string; exit?: string; outputs?: { host?: string }; finish?: { outcome: string } }> }>(onInstance(`/api/engine/runs/${started.runId}/traces`)).traces;
+      const list = json<{ traces: Array<{ node: string; exit?: string; outputs?: { host?: string }; finish?: { outcome: string } }> }>(await onInstance(`/api/engine/runs/${started.runId}/traces`)).traces;
       return list.some((trace) => trace.node === 'cleaned') ? list : waiting(`${list.length} traces, the last at ${list.at(-1)?.node ?? 'none'}`);
     }, gone);
     assert.equal(traces.find((trace) => trace.node === 'stamp')?.exit, 'ok', 'the code did not run');
@@ -379,20 +355,20 @@ async function main(): Promise<void> {
   await sandboxedRun('release-live-before');
   note('a sandboxed run finished ok on the instance');
 
-  const watchReports = () => {
-    let trail: Report[] = [noted([], mine())[0]!];
-    const timer = setInterval(() => { try { trail = noted(trail, mine()); } catch { /* root between answers */ } }, 2000);
-    return () => { clearInterval(timer); trail = noted(trail, mine()); return trail; };
+  const watchReports = async () => {
+    let trail: Report[] = [noted([], await mine())[0]!];
+    const timer = setInterval(() => { mine().then((seen) => { trail = noted(trail, seen); }, () => undefined); }, 2000);
+    return async () => { clearInterval(timer); trail = noted(trail, await mine()); return trail; };
   };
   const jobEnds = (name: string) => until(`the self-upgrade job ${name} ending`, async () => {
     const conditions = (await kubectl(`get job ${name} -o jsonpath='{.status.conditions[*].type}'`)).trim();
     return conditions.includes('Complete') || conditions.includes('Failed') ? conditions : waiting(`its conditions: ${conditions || 'none yet'}`);
   }, gone);
   const checkIn = async (name: string) => {
-    const stop = watchReports();
+    const stop = await watchReports();
     await kubectl(`create job --from=cronjob/instance-self-upgrade ${name}`);
     const ended = await jobEnds(name);
-    return { ended, trail: stop() };
+    return { ended, trail: await stop() };
   };
   const deploymentImages = async () => Object.fromEntries((await kubectl(`get deploy -o jsonpath='{range .items[*]}{.metadata.name}={.spec.template.spec.containers[0].image}{"\\n"}{end}'`)).trim().split('\n').map((line) => line.split('=') as [string, string]));
   const allOn = async (tag: string) => {
@@ -451,7 +427,7 @@ async function main(): Promise<void> {
   }, gone);
   assert.deepEqual({ digest: recorded.digest, chartSha256: recorded.chartSha256 }, { digest: registryDigest, chartSha256: chartSha }, 'root does not hand instances the digest and chart sha256 it released');
   note(`root offers ${candidateTag} as ${registryDigest}, its chart as sha256 ${chartSha.slice(0, 12)}…`);
-  assert.equal(mine().status, 'ready', 'root lost sight of the instance across the update');
+  assert.equal((await mine()).status, 'ready', 'root lost sight of the instance across the update');
   note(`root runs ${candidateTag}, its registry holds ${tags.tags.join(', ')}`);
 
   const split = (await sh(root, [
@@ -474,7 +450,7 @@ async function main(): Promise<void> {
     const loads = (await sh(root!, `sudo grep '"uri":"/load"' /var/log/koala-caddy/caddy.log || true`)).trim().split('\n').filter(Boolean);
     return loads.some((line) => (JSON.parse(line) as { ts: number }).ts >= since) ? true : waiting(`${loads.length} loads in the log, none since the restart`);
   }, gone);
-  await until(`https://${instanceHost} through root's Caddy again`, async () => { const answer = https(instanceHost, '/api/auth/sign-in'); return answer.status === 200 ? true : waiting(`${answer.status}: ${answer.body.slice(0, 200)}`); }, gone);
+  await until(`https://${instanceHost} through root's Caddy again`, async () => { const answer = await https(instanceHost, '/api/auth/sign-in'); return answer.status === 200 ? true : waiting(`${answer.status}: ${answer.body.slice(0, 200)}`); }, gone);
   note('root runs its backend as koala, without Docker, beside its workers as root; Caddy\'s admin API is off localhost, the backend reloads it through its socket, and its cluster account reaches the pool\'s Prometheus but not Gitea\'s secrets');
 
   step(`the instance upgrades itself through the real check-in, from ${previousTag} to ${candidateTag}`);
@@ -485,22 +461,22 @@ async function main(): Promise<void> {
   await allOn(candidateTag);
   cookie = await handoff();
   await appAnswers();
-  repositoryWorks(`upgraded to ${candidateTag}`);
+  (await repositoryWorks(`upgraded to ${candidateTag}`));
   await sandboxedRun('release-live-upgraded');
   const settled = await checkIn('check-in-upgraded');
   assert.deepEqual(settled.trail[settled.trail.length - 1], { status: 'ready', detail: `Running ${candidateTag}` });
   note(`on ${candidateTag}: sign-in through root, the handoff, the app's address, the repository, a sandboxed run and the check-in work`);
 
   step(`automatic updates off in the instance's Settings, with root and the instance on ${candidateTag}: root offers a newer release and the instance stays where it is`);
-  const updatesAnswer = (answer: Answer): UpdatesSeen => {
+  const updatesAnswer = (answer: Hop): UpdatesSeen => {
     assert.equal(answer.status, 200, `the instance's updates answered ${answer.status}: ${answer.body}`);
     return json<UpdatesSeen>(answer);
   };
-  const updatesNow = () => updatesAnswer(onInstance('/api/instance-updates'));
-  const changeUpdates = (body: { auto: boolean } | { version: string }) => updatesAnswer(onInstance('/api/instance-updates', { method: 'PUT', body }));
-  const seen = updatesNow();
+  const updatesNow = async () => updatesAnswer(await onInstance('/api/instance-updates'));
+  const changeUpdates = async (body: { auto: boolean } | { version: string }) => updatesAnswer(await onInstance('/api/instance-updates', { method: 'PUT', body }));
+  const seen = await updatesNow();
   assert.deepEqual({ auto: seen.auto, running: seen.running, target: seen.target }, { auto: true, running: candidateTag, target: candidateTag }, `the instance's updates read ${JSON.stringify(seen)}`);
-  const held = changeUpdates({ auto: false });
+  const held = await changeUpdates({ auto: false });
   assert.deepEqual({ auto: held.auto, picked: held.picked, checking: held.checking }, { auto: false, picked: candidateTag, checking: undefined });
   const nothing = `nothing-${STAMP}`;
   await sh(root, `sudo sed -i 's|^INSTANCE_IMAGE_TAG=.*|INSTANCE_IMAGE_TAG=${nothing}|' ${REPO_DIR}/apps/backend/.env && sudo systemctl restart nowrinkles`);
@@ -509,25 +485,25 @@ async function main(): Promise<void> {
   await helm('upgrade instance /tmp/current-chart.tgz --reuse-values --wait --timeout 720h');
   const stayed = await checkIn('check-in-held');
   assert.deepEqual(stayed.trail[stayed.trail.length - 1], { status: 'ready', detail: `Running ${candidateTag}` }, 'the instance moved with automatic updates off');
-  const offered = updatesNow().releases.find((row) => row.imageTag === nothing);
+  const offered = (await updatesNow()).releases.find((row) => row.imageTag === nothing);
   assert.ok(offered?.current && offered.choosable, `the instance is not offered ${nothing}: ${JSON.stringify(offered)}`);
-  const person = json<{ people: { instance?: { name?: string; version?: string; autoUpdates?: boolean } }[] }>(asOwner('/api/admin/people')).people.find((entry) => entry.instance?.name === NAME);
+  const person = json<{ people: { instance?: { name?: string; version?: string; autoUpdates?: boolean } }[] }>(await asOwner('/api/admin/people')).people.find((entry) => entry.instance?.name === NAME);
   assert.deepEqual({ version: person?.instance?.version, autoUpdates: person?.instance?.autoUpdates }, { version: CANDIDATE_REF, autoUpdates: false }, `root's People does not show what the instance runs and how it updates: ${JSON.stringify(person?.instance)}`);
   note(`root offers ${nothing}; with automatic updates off the instance checked in and stayed on ${candidateTag}, and root's People says so`);
 
   step(`${nothing} picked in the instance's Settings: the instance starts its check-in at once, the release fails, it rolls itself back, tells root, and stays at its addresses`);
-  const stopWatching = watchReports();
-  const picked = changeUpdates({ version: nothing });
+  const stopWatching = await watchReports();
+  const picked = await changeUpdates({ version: nothing });
   assert.equal(picked.target, nothing);
   assert.match(picked.checking ?? '', /^instance-self-upgrade-/, `picking a release started no check-in: ${JSON.stringify(picked)}`);
-  const broken = { ended: await jobEnds(picked.checking!), trail: stopWatching() };
+  const broken = { ended: await jobEnds(picked.checking!), trail: await stopWatching() };
   note(`the instance started ${picked.checking}; root heard: ${broken.trail.map((report) => `${report.status} "${report.detail}"`).join(' → ')}`);
   assert.ok(broken.ended.includes('Failed'), `the job for a missing release ended ${broken.ended}`);
   assert.ok(endsWith(broken.trail, failedUpgradeReports(candidateTag, nothing)), 'root did not hear installing then failed');
   await allOn(candidateTag);
-  assert.equal(https(instanceHost, '/api/auth/sign-in').status, 200, 'the instance stopped answering at its address after the failed upgrade');
-  assert.equal(mine().status, 'failed');
-  assert.ok(mine().detail?.startsWith(`${UPGRADE_WORDS.rolledBack(nothing, candidateTag)}: `), `root shows ${mine().detail}`);
+  assert.equal((await https(instanceHost, '/api/auth/sign-in')).status, 200, 'the instance stopped answering at its address after the failed upgrade');
+  assert.equal((await mine()).status, 'failed');
+  assert.ok((await mine()).detail?.startsWith(`${UPGRADE_WORDS.rolledBack(nothing, candidateTag)}: `), `root shows ${(await mine()).detail}`);
   cookie = await handoff();
   await appAnswers();
   note(`after the failed upgrade: root shows it failed and rolled back, and sign-in through root, the handoff and the app's address still work`);
@@ -535,7 +511,7 @@ async function main(): Promise<void> {
   note(helmHistory.trim().split('\n').slice(-4).join('\n  '));
   await sh(root, `sudo sed -i 's|^INSTANCE_IMAGE_TAG=.*|INSTANCE_IMAGE_TAG=${candidateTag}|' ${REPO_DIR}/apps/backend/.env && sudo systemctl restart nowrinkles`);
   await until('root answering with the candidate release again', rootAnswers, gone);
-  const following = changeUpdates({ auto: true });
+  const following = await changeUpdates({ auto: true });
   assert.deepEqual({ auto: following.auto, target: following.target, checking: following.checking }, { auto: true, target: candidateTag, checking: undefined }, 'automatic updates back on moved the instance off the release root runs');
   note(`automatic updates are back on, following root's ${candidateTag} without another check-in`);
 
@@ -578,14 +554,14 @@ async function main(): Promise<void> {
     assert.deepEqual(rolledBack.trail[rolledBack.trail.length - 1], { status: 'ready', detail: `Running ${previousTag}` });
     await allOn(previousTag);
     cookie = await handoff();
-    const pulled = updatesNow().releases.find((row) => row.imageTag === candidateTag);
+    const pulled = (await updatesNow()).releases.find((row) => row.imageTag === candidateTag);
     assert.ok(pulled?.withdrawn && !pulled.choosable, `root did not withdraw ${candidateTag} when it rolled back: ${JSON.stringify(pulled)}`);
     note(`root withdrew ${candidateTag} (${pulled.withdrawn.by}), so the instance on automatic updates followed it down and is not offered it`);
   }
   await appAnswers();
-  repositoryWorks(`rolled back to ${previousTag}`);
+  (await repositoryWorks(`rolled back to ${previousTag}`));
   await sandboxedRun('release-live-rolled-back');
-  note(`root shows the instance ${mine().status}: "${mine().detail}"; everything works on ${previousTag}`);
+  note(`root shows the instance ${(await mine()).status}: "${(await mine()).detail}"; everything works on ${previousTag}`);
   const runtime = await sh(root, 'sudo /usr/local/bin/k3s --data-dir /var/lib/rancher/k3s-provisioning-lunorica crictl info');
   assert.match(runtime, /"enableSelinux": true/, `root's k3s runs its pods without SELinux:\n${runtime.slice(0, 2000)}`);
   note('root\'s k3s runs its pods confined by SELinux');
