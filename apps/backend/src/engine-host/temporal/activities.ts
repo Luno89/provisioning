@@ -1,3 +1,4 @@
+import { stoppedOrHandedBack } from './worker-going-away.js';
 import { failureOf, ignore } from '@koala/engine-core/failures';
 import type { MachineSendRequest, MachineWork, MachineWorkRequest } from '../sandboxes/machine-work.js';
 import type { StoredFilesActivities } from '../../files/index.js';
@@ -202,7 +203,7 @@ export function createNodeRunner(
 
     const context = currentActivity();
     const stop = new AbortController();
-    context?.cancellationSignal.addEventListener('abort', () => stop.abort('the run was cancelled'));
+    const handedBack = stoppedOrHandedBack(context?.cancellationSignal, stop, 'the run was cancelled', `the node ${request.node.id}`);
     if (request.stoppedBecause) stop.abort(request.stoppedBecause);
     const runId = request.run.identity.runId;
     const watching = options.runCancelled && !request.hearsStops
@@ -231,7 +232,7 @@ export function createNodeRunner(
 
     const beating = context ? setInterval(() => context.heartbeat(), NODE_HEARTBEAT_MS) : undefined;
     try {
-      const result = await implementation.run(full) as RemoteNodeResult;
+      const result = await Promise.race([implementation.run(full), handedBack]) as RemoteNodeResult;
       return notices.length > 0 ? { ...result, notices } : result;
     } finally {
       if (beating) clearInterval(beating);
@@ -318,7 +319,7 @@ export function createEngineActivities(services: EngineServices): EngineActiviti
     async EngineToolActivity(args: ToolCallArgs): Promise<ToolCallOutcome> {
       const context = currentActivity();
       const stop = new AbortController();
-      context?.cancellationSignal.addEventListener('abort', () => stop.abort('the run was stopped'));
+      const handedBack = stoppedOrHandedBack(context?.cancellationSignal, stop, 'the run was stopped', `the tool ${args.name}`);
       if (args.stoppedBecause) stop.abort(args.stoppedBecause);
       const watching = services.runCancelled && !args.hearsStops
         ? setInterval(() => {
@@ -327,7 +328,7 @@ export function createEngineActivities(services: EngineServices): EngineActiviti
         : undefined;
       const beating = context ? setInterval(() => context.heartbeat(), NODE_HEARTBEAT_MS) : undefined;
       try {
-        return await services.tools.run(args, context?.info.attempt ?? 1, stop.signal);
+        return await Promise.race([services.tools.run(args, context?.info.attempt ?? 1, stop.signal), handedBack]);
       } finally {
         if (beating) clearInterval(beating);
         if (watching) clearInterval(watching);

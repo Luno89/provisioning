@@ -10,6 +10,34 @@ import type { RunTicket, ToolCallArgs, ToolCallOutcome } from './contracts.js';
 import { grantHeld, grantsHeldInMemory } from '../../engine/testing/run-grants.js';
 import { asPerson } from '../../platform/lib/permissions.js';
 
+const runsUntilStopped = (saw: (signal: AbortSignal) => void) => vi.fn(async (_args: unknown, _attempt: unknown, signal?: AbortSignal) => {
+  saw(signal!);
+  await new Promise<void>((resolve) => signal!.addEventListener('abort', () => resolve(), { once: true }));
+  return { ok: false, digest: 'stopped' };
+}) as never;
+
+async function handedBackWhenItsWorkerGoes(env: MockActivityEnvironment, running: Promise<unknown>, seen: () => AbortSignal | undefined): Promise<void> {
+  await vi.waitUntil(() => seen() !== undefined);
+  env.cancel('WORKER_SHUTDOWN');
+  await expect(running).rejects.toMatchObject({ type: 'WorkerGoingAway', nonRetryable: false });
+  expect(seen()?.aborted).toBe(false);
+}
+
+const NODE_CALL = {
+  node: { id: 'call', kind: 'call-model', settings: {}, position: { x: 0, y: 0 } },
+  origin: 'call',
+  inputs: {},
+  execution: 1,
+  run: {
+    identity: { runId: 'run-1', depth: 0, agentId: 'koala', loopId: 'x', loopVersion: '1', trigger: 'user' },
+    launch: { ownerId: 'user-1', grantId: 'grant-1' },
+    inputs: {},
+    counters: { rounds: 0, promptTokens: 0, completionTokens: 0, totalTokens: 0, toolCalls: 0, childRuns: 0, startedAt: 0, elapsedMs: 0 },
+    budget: {},
+    cleaningUp: false,
+  },
+} as never;
+
 const ticket = (over: Partial<RunTicket> = {}): RunTicket => ({
   runId: 'run-1',
   depth: 0,
@@ -77,6 +105,13 @@ const sandboxEnvironment = () => ({
   },
 });
 
+function stoppableTool(): { svc: EngineServices; env: MockActivityEnvironment; seen: () => AbortSignal | undefined } {
+  const { services: svc } = services();
+  let seen: AbortSignal | undefined;
+  svc.tools.run = runsUntilStopped((signal) => { seen = signal; });
+  return { svc, env: new MockActivityEnvironment(), seen: () => seen };
+}
+
 describe('the remaining engine activities', () => {
   it('delegates tool calls to the tool runtime', async () => {
     const { services: svc } = services();
@@ -107,14 +142,7 @@ describe('the remaining engine activities', () => {
   });
 
   it('keeps a long tool call alive with heartbeats, and hands it the stop when the run is stopped', async () => {
-    const { services: svc } = services();
-    let seen: AbortSignal | undefined;
-    svc.tools.run = vi.fn(async (_args, _attempt, signal?: AbortSignal) => {
-      seen = signal;
-      await new Promise<void>((resolve) => signal!.addEventListener('abort', () => resolve(), { once: true }));
-      return { ok: false, digest: 'stopped' };
-    }) as never;
-    const env = new MockActivityEnvironment();
+    const { svc, env, seen: seenOf } = stoppableTool();
     const beats: unknown[] = [];
     env.on('heartbeat', (detail: unknown) => beats.push(detail));
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
@@ -124,19 +152,21 @@ describe('the remaining engine activities', () => {
       expect(beats.length).toBeGreaterThanOrEqual(3);
       env.cancel();
       expect(await running).toEqual({ ok: false, digest: 'stopped' });
-      expect(seen?.aborted).toBe(true);
+      expect(seenOf()?.aborted).toBe(true);
     } finally {
       vi.useRealTimers();
     }
   });
 
+  it('hands a tool call back to be run again on another worker when its own worker goes away, stopping nothing the call started', async () => {
+    const { svc, env, seen } = stoppableTool();
+    await handedBackWhenItsWorkerGoes(env, env.run(createEngineActivities(svc).EngineToolActivity, { ticket: ticket(), nodeId: 'work', name: 'provision', arguments: '{}' }), seen);
+  });
+
   it('hears that the run was stopped even when nothing cancels the call itself', async () => {
     const { services: svc } = services();
     svc.runCancelled = vi.fn(async () => true);
-    svc.tools.run = vi.fn(async (_args, _attempt, signal?: AbortSignal) => {
-      await new Promise<void>((resolve) => signal!.addEventListener('abort', () => resolve(), { once: true }));
-      return { ok: false, digest: 'stopped' };
-    }) as never;
+    svc.tools.run = runsUntilStopped(() => undefined);
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     try {
       const running = createEngineActivities(svc).EngineToolActivity({ ticket: ticket(), nodeId: 'work', name: 'run_command', arguments: '{"command":"sleep 600"}' });
@@ -266,6 +296,16 @@ describe('the remaining engine activities', () => {
 });
 
 describe('running a node as an activity', () => {
+  it('hands a node back to be run again on another worker when its own worker goes away, stopping nothing the node started', async () => {
+    let seen: AbortSignal | undefined;
+    const waits = stepImplementation('call-model', (request) => {
+      seen = (request as { run: { signal: AbortSignal } }).run.signal;
+      return new Promise((resolve) => seen!.addEventListener('abort', () => resolve({ exit: 'stopped' }), { once: true }));
+    });
+    const env = new MockActivityEnvironment();
+    await handedBackWhenItsWorkerGoes(env, env.run(createNodeRunner([waits], undefined), NODE_CALL), () => seen);
+  });
+
   it('keeps telling Temporal it is alive while a node runs, so a worker that dies is noticed in a minute rather than half an hour', async () => {
     vi.useFakeTimers();
     try {
@@ -276,20 +316,7 @@ describe('running a node as an activity', () => {
       const beats: unknown[] = [];
       env.on('heartbeat', (detail: unknown) => beats.push(detail));
 
-      const running = env.run(runner, {
-        node: { id: 'call', kind: 'call-model', settings: {}, position: { x: 0, y: 0 } },
-        origin: 'call',
-        inputs: {},
-        execution: 1,
-        run: {
-          identity: { runId: 'run-1', depth: 0, agentId: 'koala', loopId: 'x', loopVersion: '1', trigger: 'user' },
-          launch: { ownerId: 'user-1', grantId: 'grant-1' },
-          inputs: {},
-          counters: { rounds: 0, promptTokens: 0, completionTokens: 0, totalTokens: 0, toolCalls: 0, childRuns: 0, startedAt: 0, elapsedMs: 0 },
-          budget: {},
-          cleaningUp: false,
-        },
-      } as never);
+      const running = env.run(runner, NODE_CALL);
       await vi.advanceTimersByTimeAsync(NODE_HEARTBEAT_MS * 3 + 1);
       finish();
       await running;
