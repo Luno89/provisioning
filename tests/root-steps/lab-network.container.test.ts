@@ -20,13 +20,13 @@ describe('the lab\'s own network on the computer the daily run joins from', () =
   });
   afterAll(async () => { await vm?.destroy(); });
 
-  it('is a bridge at its gateway address, trusted for this run only, with its own NAT, and QEMU allowed onto it', async () => {
+  it('is a bridge at its gateway address, trusted for this run only, routing nothing anywhere, and QEMU allowed onto it', async () => {
     const ran = await runStep(vm, 'scripts/lab-network.sh', {}, ['up']);
     expect(ran.code, ran.out).toBe(0);
     const [address, zone, nat, allowed, saved, names] = await seen(vm);
     expect(address).toMatch(/^koala-lab\s+\S+\s+10\.88\.0\.1\/24/);
     expect(zone).toBe('trusted');
-    expect(nat).toBe('1');
+    expect(nat).toBe('0');
     expect(allowed).toBe('1');
     expect(saved).not.toBe('trusted');
     expect(names).toMatch(/~koala-lab\.internal/);

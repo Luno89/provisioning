@@ -38,7 +38,9 @@ export function netplanFor(network: VmNetwork): string {
   ].join('\n');
 }
 
-export type LanSocket = { listen: number } | { connect: number };
+export type LanSocket = { listen: number } | { connect: number } | { bridge: string };
 
-export const lanNicArgument = (socket: LanSocket, mac: string): string =>
-  `socket,${'listen' in socket ? `listen=127.0.0.1:${socket.listen}` : `connect=127.0.0.1:${socket.connect}`},mac=${mac},model=virtio-net-pci`;
+export const lanNicArgument = (socket: LanSocket, mac: string): string => {
+  if ('bridge' in socket) return `bridge,br=${socket.bridge},mac=${mac},model=virtio-net-pci`;
+  return `socket,${'listen' in socket ? `listen=127.0.0.1:${socket.listen}` : `connect=127.0.0.1:${socket.connect}`},mac=${mac},model=virtio-net-pci`;
+};

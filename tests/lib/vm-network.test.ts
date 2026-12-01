@@ -26,3 +26,9 @@ describe('a VM on a lab network', () => {
     expect(lanNicArgument({ connect: 4000 }, '52:54:00:00:00:03')).toBe('socket,connect=127.0.0.1:4000,mac=52:54:00:00:00:03,model=virtio-net-pci');
   });
 });
+
+describe('a VM\'s second network card on the daily run\'s lab bridge', () => {
+  it('is attached to that bridge through QEMU\'s bridge helper', () => {
+    expect(lanNicArgument({ bridge: 'koala-lab' }, '52:54:00:aa:bb:cc')).toBe('bridge,br=koala-lab,mac=52:54:00:aa:bb:cc,model=virtio-net-pci');
+  });
+});
