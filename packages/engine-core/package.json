@@ -99,6 +99,10 @@
       "types": "./testing/temporal.ts",
       "default": "./testing/temporal.ts"
     },
+    "./testing/outage": {
+      "types": "./testing/outage.ts",
+      "default": "./testing/outage.ts"
+    },
     "./testing/temporal-tls": {
       "types": "./testing/temporal-tls.ts",
       "default": "./testing/temporal-tls.ts"
