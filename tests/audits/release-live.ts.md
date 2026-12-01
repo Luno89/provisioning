@@ -231,3 +231,16 @@ warns of that on stderr, and the rehearsal's shell helper hands back stderr with
 ## The fix
 The rehearsal's helm keeps stderr aside and shows it only when helm fails; on run 15's kept instance the history then parsed and a
 failing helm call still said why.
+
+# Audit: release-live.ts, a thirteenth time (2026-12-01)
+
+## What failed
+Run 16 reached the rehearsal's last step: root rolled back, helm rolled the instance back, and the check-in after it found the
+instance failed: "stopped setting itself up at The egress proxy: the setup could not start: Failed to start Workflow".
+
+## The cause
+A rollback restarts the instance's Temporal as an upgrade does. The rolled-back revision's setup asked Temporal to start its run
+while Temporal came back, and the setup ended failed on the first refusal, temporary or not.
+
+## The fix
+The setup waits for Temporal to start its run with the shared backoff, and fails only on a refusal that will never pass.
