@@ -112,3 +112,19 @@ Three faults in the code, none in the test:
   the app answered through root's Caddy, and the sandboxed run finished.
 - Root's checks are a step of their own with `set -e` and a 4 GB heap, as ship runs them; on the kept root VM the backend lint
   aborted out of memory with Node's default and passed with 4 GB.
+
+# Audit: release-live.ts, a sixth time (2026-12-01)
+
+## What failed
+Run 9 passed every step run 8 had stuck on, the deploy included, and root's update onto the candidate; then root's record of the
+candidate release had its chart's sha256 and no image digest.
+
+## The cause
+Root's units mark root's checkout safe for git through `GIT_CONFIG_*`, since the service runs as `koala` and the checkout is
+root's. Every child process is started with an allow-list environment that left those variables out, so each git call root's backend
+made in its checkout was refused as dubious ownership, and the release catalogue, which reads a failed git as "not this commit",
+recorded each release with no digest and no signed tag. No smaller test ran git as one user in a checkout another user owns.
+
+## The fix
+A child keeps the git settings the host gives its parent (the fix after 81f9e6094). Restarting the kept root's backend with the
+change recorded the candidate with its digest and its signed tag.
