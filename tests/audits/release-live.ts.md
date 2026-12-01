@@ -128,3 +128,20 @@ recorded each release with no digest and no signed tag. No smaller test ran git 
 ## The fix
 A child keeps the git settings the host gives its parent (the fix after 81f9e6094). Restarting the kept root's backend with the
 change recorded the candidate with its digest and its signed tag.
+
+# Audit: release-live.ts, a seventh time (2026-12-01)
+
+## What failed
+Run 10 passed root's update onto the candidate with its release recorded whole; then the instance's self-upgrade completed, and
+root heard the new release's setup end failed: "the run was stopped" for most pieces and "Terraform was stopped: WORKER_SHUTDOWN"
+for others. The instance stayed failed.
+
+## The cause
+The upgrade rolls the instance's workers while the new revision's setup already runs on the old ones. Temporal cancels an activity
+whose worker shuts down with the reason `WORKER_SHUTDOWN`, and the engine's tool and node activities read every cancellation as the
+run being stopped: the provision tool cancelled every piece it had started, and the setup ended failed with nothing to run it again.
+
+## The fix
+A cancellation for `WORKER_SHUTDOWN` hands the attempt back to Temporal as a retryable failure, cancelling nothing; the retried tool
+call re-attaches to its still running pieces, which start with `USE_EXISTING`, and only a real cancel stops the run. Unit tests
+watched both activities read a shutdown as a stop before the change.
