@@ -16,7 +16,7 @@ interface Scripted extends ChartCluster {
   listed: string[];
 }
 
-function cluster(world: { listed: { status: string; inputs?: string } | undefined; rollouts: Snapshot[][]; logs?: string }): Scripted {
+function cluster(world: { listed: { status: string; inputs?: string } | undefined; rollouts: Snapshot[][]; logs?: string; history?: Array<{ revision: number; status: string; description: string }> }): Scripted {
   const helmRan: string[][] = [];
   const kubectlRan: string[][] = [];
   const rollout = scriptedRollout(world.rollouts.length > 0 ? world.rollouts : [[{ items: [] }]]);
@@ -28,6 +28,7 @@ function cluster(world: { listed: { status: string; inputs?: string } | undefine
       helmRan.push([...args]);
       if (args[0] === 'list') return JSON.stringify(world.listed ? [{ name: 'instance', revision: '2', status: world.listed.status }] : []);
       if (args[0] === 'get') return JSON.stringify(world.listed?.inputs ? { [INPUTS_VALUE]: world.listed.inputs } : {});
+      if (args[0] === 'history') return JSON.stringify(world.history ?? [{ revision: 2, status: 'deployed', description: 'Upgrade complete' }]);
       if (args[0] === 'upgrade') {
         world.listed = { status: 'deployed', inputs: release.inputs };
         return 'Release "instance" has been upgraded.';
@@ -131,5 +132,17 @@ describe('the revision a release runs', () => {
   it('is the one helm lists, and a release helm does not list has none to name', async () => {
     expect(await releaseRevision({ cluster: cluster({ listed: { status: 'deployed' }, rollouts: [] }) }, release)).toBe(2);
     await expect(releaseRevision({ cluster: cluster({ listed: undefined, rollouts: [] }) }, release)).rejects.toThrow('instance is not installed in nowrinkles, so it runs no revision');
+  });
+
+  it('is the revision whose manifest a rollback put back, since a rollback re-applies that revision as it was rendered', async () => {
+    const history = [
+      { revision: 1, status: 'superseded', description: 'Install complete' },
+      { revision: 3, status: 'superseded', description: 'Upgrade complete' },
+      { revision: 4, status: 'failed', description: 'Upgrade "instance" failed: an image could not be pulled' },
+      { revision: 5, status: 'superseded', description: 'Rollback to 3' },
+      { revision: 6, status: 'deployed', description: 'Rollback to 5' },
+    ];
+    expect(await releaseRevision({ cluster: cluster({ listed: { status: 'deployed' }, rollouts: [], history }) }, release)).toBe(3);
+    expect(await releaseRevision({ cluster: cluster({ listed: { status: 'deployed' }, rollouts: [], history: [...history.slice(0, 3), { revision: 5, status: 'deployed', description: 'Rollback to 1' }] }) }, release)).toBe(1);
   });
 });

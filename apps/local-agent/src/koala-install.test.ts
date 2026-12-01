@@ -44,6 +44,7 @@ function machine(rounds: Snapshot[][] = [[rolledOut(false), rolledOut(true)]]) {
     if (file === 'systemctl') return `${state}\n`;
     if (file === 'sudo' && args.includes('start')) state = 'active';
     if (file === HELM && args[0] === 'list') return JSON.stringify(release ? [{ name: 'instance', revision: '1', status: 'deployed' }] : []);
+    if (file === HELM && args[0] === 'history') return JSON.stringify([{ revision: 1, status: 'deployed', description: 'Install complete' }]);
     if (file === HELM && args[0] === 'get') return JSON.stringify(release ? { [INPUTS_VALUE]: release.inputs } : {});
     if (file === HELM && args[0] === 'upgrade') {
       release = { inputs: args.find((arg) => arg.startsWith(`${INPUTS_VALUE}=`))!.slice(INPUTS_VALUE.length + 1) };

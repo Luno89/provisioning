@@ -49,7 +49,19 @@ export async function releaseRevision(ctx: ChartContext, release: Pick<ChartRele
   if (!found) throw new Error(`${release.release} is not installed in ${release.namespace}, so it runs no revision`);
   const revision = Number(found.revision);
   if (!Number.isInteger(revision) || revision < 1) throw new Error(`helm lists ${release.release} in ${release.namespace} with no revision it can name (${String(found.revision)})`);
-  return revision;
+  const history = JSON.parse(await ctx.cluster.helm(['history', release.release, '-n', release.namespace, '-o', 'json'])) as Array<{ revision: number; status?: string; description?: string }>;
+  return renderedRevision(history, history.findLast((entry) => entry.status === 'deployed')?.revision ?? revision);
+}
+
+const ROLLED_BACK_TO = /^Rollback to (\d+)$/;
+
+export function renderedRevision(history: ReadonlyArray<{ revision: number; description?: string }>, deployed: number): number {
+  let at = deployed;
+  for (;;) {
+    const to = ROLLED_BACK_TO.exec(history.find((entry) => entry.revision === at)?.description ?? '');
+    if (!to) return at;
+    at = Number(to[1]);
+  }
 }
 
 async function inputsOf(ctx: ChartContext, release: ChartRelease): Promise<unknown> {

@@ -97,6 +97,7 @@ function cluster(rollouts: Snapshot[][], refusing: string[] = [], logs = '') {
     ran.push(line);
     if (refusing.some((prefix) => line.startsWith(prefix))) throw new Error(`${command} ${args[0]} ended with 1: refused`);
     if (command === 'helm' && args[0] === 'list') return JSON.stringify([{ name: 'luno', revision: '3', status: 'deployed' }]);
+    if (command === 'helm' && args[0] === 'history') return JSON.stringify([{ revision: 3, status: 'deployed', description: 'Upgrade complete' }]);
     if (command === 'helm' && args[0] === 'get') return JSON.stringify({ [INPUTS_VALUE]: inputs });
     if (command === 'helm' && args[0] === 'upgrade') {
       inputs = args.find((arg) => arg.startsWith(`${INPUTS_VALUE}=`))!.slice(INPUTS_VALUE.length + 1);
@@ -123,7 +124,7 @@ describe('an instance upgrading itself to what root released', () => {
     const kube = cluster([]);
     const run = () => selfUpgrade({ root, release: { name: 'luno', namespace: 'nowrinkles', current: 'new222', dataVersion: 0 }, cluster: kube.cluster, ...quiet });
     expect(await run()).toBe(true);
-    expect(kube.ran).toEqual(['helm list -n nowrinkles --filter ^luno$ -a -o json']);
+    expect(kube.ran).toEqual(['helm list -n nowrinkles --filter ^luno$ -a -o json', 'helm history luno -n nowrinkles -o json']);
     expect(await record()).toMatchObject({ status: 'installing', detail: UPGRADE_WORDS.running('new222'), running: 'new222' });
     await setUp(3, { stage: 'gitea', title: 'Gitea', state: 'failed', why: 'pod gitea-0 is Init:Error' });
     expect(await run()).toBe(true);
