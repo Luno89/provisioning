@@ -574,15 +574,17 @@ async function main(): Promise<void> {
   note('SELinux denied root nothing through the whole rehearsal');
 
   console.log(`\nrelease live — PASS in ${minutes(begun)} (instance ${instanceId})`);
+  passed = true;
 }
 
 let stopping = false;
+let passed = false;
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
   process.on(signal, () => {
     if (stopping) return;
     stopping = true;
     console.error(`\n${signal}: tearing down`);
-    void teardown().finally(() => process.exit(130));
+    void teardown().finally(() => process.exit(passed ? 0 : 130));
   });
 }
 

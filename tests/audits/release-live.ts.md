@@ -310,3 +310,11 @@ setup records showed the asked run at revision 3, started after the revision-1 b
 ## The fix
 Root's ask names the revision it is for, and a Koala answers only an ask for the revision it runs; an older root's ask, naming none,
 is answered as before.
+
+# Release-live passes (2026-12-01)
+
+Run 21, with `--keep`, passed every step in 52.1 minutes: root bootstrapped on AlmaLinux 10, the machine joined and Koala went on
+it, the deploy and the sandbox, root's update onto the candidate, the instance's upgrade, updates held while off, the broken
+release rolled back, root's rollback and the instance's helm rollback followed and set up again, and SELinux denied root nothing.
+Stopping the kept run afterwards was recorded as "stopped by SIGINT" at the last entry; that entry is a passed run being torn down,
+not a failure. A stop after a pass now exits 0, so a kept run that passed is torn down without being recorded as failed.
