@@ -41,10 +41,12 @@ export function noted(trail: Report[], next: Report): Report[] {
 
 export interface Expected { status: string; detail: string; why?: true }
 
-export const upgradeReports = (from: string, to: string): Expected[] => [
-  { status: 'installing', detail: UPGRADE_WORDS.upgrading(from, to) },
-  { status: 'ready', detail: UPGRADE_WORDS.upgraded(to) },
-];
+export function upgradedToReady(trail: Report[], from: string, to: string): boolean {
+  const asked = trail.findIndex((report) => report.status === 'installing' && report.detail === UPGRADE_WORDS.upgrading(from, to));
+  if (asked < 0) return false;
+  const after = trail.slice(asked + 1);
+  return after.length > 0 && after[after.length - 1]!.status === 'ready' && after.slice(0, -1).every((report) => report.status === 'installing');
+}
 
 export const failedUpgradeReports = (from: string, to: string): Expected[] => [
   { status: 'installing', detail: UPGRADE_WORDS.upgrading(from, to) },

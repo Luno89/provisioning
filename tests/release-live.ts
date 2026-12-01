@@ -9,7 +9,7 @@ import { createDisposableVm, findFreePort, type DisposableVm } from './lib/dispo
 import { buildAppImage } from './lib/gate-runs.js';
 import { UPGRADE_WORDS } from '../apps/backend/src/instances/lib/self-upgrade.js';
 import { dataVersionOf } from '../apps/backend/src/instances/lib/instance-updates.js';
-import { LAB_CA, UPDATE_COPIES, endsWith, failedUpgradeReports, imageTagOf, inFlightRefusal, unsignedRefusal, labDnsmasq, labFirewall, labHostsLine, noted, revisionRunning, selinuxDenials, STAND_IN_REF, temporalCli, unhostable, upgradeReports, type Report } from './lib/release-lab.js';
+import { LAB_CA, UPDATE_COPIES, endsWith, failedUpgradeReports, imageTagOf, inFlightRefusal, unsignedRefusal, labDnsmasq, labFirewall, labHostsLine, noted, revisionRunning, selinuxDenials, STAND_IN_REF, temporalCli, unhostable, upgradedToReady, type Report } from './lib/release-lab.js';
 import { fetchSide, handOff, sessionFrom, type Hop, type Side, signedInLanding } from './lib/handoff.js';
 import { until, Hopeless, waiting } from './lib/until.js';
 import { labFetch } from './lib/lab-fetch.js';
@@ -369,6 +369,10 @@ async function main(): Promise<void> {
     const stop = await watchReports();
     await kubectl(`create job --from=cronjob/instance-self-upgrade ${name}`);
     const ended = await jobEnds(name);
+    await until(`root showing the instance settled after ${name}`, async () => {
+      const seen = await mine();
+      return seen.status === 'installing' ? waiting(`root shows it ${seen.status}: ${seen.detail ?? ''}`) : true;
+    }, gone);
     return { ended, trail: await stop() };
   };
   const deploymentImages = async () => Object.fromEntries((await kubectl(`get deploy -o jsonpath='{range .items[*]}{.metadata.name}={.spec.template.spec.containers[0].image}{"\\n"}{end}'`)).trim().split('\n').map((line) => line.split('=') as [string, string]));
@@ -458,7 +462,7 @@ async function main(): Promise<void> {
   const upgraded = await checkIn('upgrade-to-candidate');
   note(`root heard: ${upgraded.trail.map((report) => `${report.status} "${report.detail}"`).join(' → ')}`);
   assert.ok(upgraded.ended.includes('Complete'), `the upgrade job did not complete: ${upgraded.ended}`);
-  assert.ok(endsWith(upgraded.trail, upgradeReports(previousTag, candidateTag)), 'root did not hear installing then ready');
+  assert.ok(upgradedToReady(upgraded.trail, previousTag, candidateTag), 'root did not hear the upgrade, then its setup, then ready');
   await allOn(candidateTag);
   cookie = await handoff();
   await appAnswers();

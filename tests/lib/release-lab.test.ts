@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { UPDATE_COPIES, endsWith, failedUpgradeReports, imageTagOf, inFlightRefusal, unsignedRefusal, labDnsmasq, labFirewall, labHostsLine, noted, revisionRunning, selinuxDenials, STAND_IN_REF, temporalCli, UNHOSTABLE_RELEASES, unhostable, upgradeReports } from './release-lab.js';
+import { UPDATE_COPIES, endsWith, failedUpgradeReports, imageTagOf, inFlightRefusal, unsignedRefusal, labDnsmasq, labFirewall, labHostsLine, noted, revisionRunning, selinuxDenials, STAND_IN_REF, temporalCli, UNHOSTABLE_RELEASES, unhostable, upgradedToReady } from './release-lab.js';
 
 describe('the release lab', () => {
   it('names an image by the first twelve characters of its commit', () => {
@@ -51,11 +51,9 @@ describe('the release lab', () => {
     ]);
   });
 
-  it('knows the reports a good and a failed upgrade end with', () => {
+  it('knows the reports a failed upgrade ends with', () => {
     const good = noted(noted([{ status: 'ready', detail: 'Installed' }], { status: 'installing', detail: 'Upgrading from a to b' }), { status: 'ready', detail: 'Upgraded to b' });
-    expect(endsWith(good, upgradeReports('a', 'b'))).toBe(true);
     expect(endsWith(good, failedUpgradeReports('a', 'b'))).toBe(false);
-    expect(endsWith([{ status: 'ready', detail: 'Upgraded to b' }], upgradeReports('a', 'b'))).toBe(false);
     expect(failedUpgradeReports('a', 'nothing')).toEqual([
       { status: 'installing', detail: 'Upgrading from a to nothing' },
       { status: 'failed', detail: 'The upgrade to nothing failed, so it was rolled back to a', why: true },
@@ -63,6 +61,19 @@ describe('the release lab', () => {
     const failed = noted(noted([], { status: 'installing', detail: 'Upgrading from a to nothing' }), { status: 'failed', detail: 'The upgrade to nothing failed, so it was rolled back to a: instance-backend-x: ImagePullBackOff' });
     expect(endsWith(failed, failedUpgradeReports('a', 'nothing'))).toBe(true);
     expect(endsWith([...failed.slice(0, 1), { status: 'failed', detail: 'The upgrade to nothing failed, so it was rolled back to a' }], failedUpgradeReports('a', 'nothing'))).toBe(false);
+  });
+
+  it('knows a good upgrade ended ready on what it set up, whether its setup settled before or after the upgrade said done', () => {
+    const upgrading = { status: 'installing', detail: 'Upgrading from a to b' };
+    const settingUp = { status: 'installing', detail: 'Koala on desk is setting itself up: Monitoring' };
+    const before = [{ status: 'ready', detail: 'Running a' }, upgrading, settingUp, { status: 'ready', detail: 'Upgraded to b' }];
+    const after = [{ status: 'ready', detail: 'Running a' }, upgrading, { status: 'installing', detail: 'Upgraded to b' }, settingUp, { status: 'ready', detail: 'Ready' }];
+    expect(upgradedToReady(before, 'a', 'b')).toBe(true);
+    expect(upgradedToReady(after, 'a', 'b')).toBe(true);
+    expect(upgradedToReady([upgrading, settingUp], 'a', 'b')).toBe(false);
+    expect(upgradedToReady([upgrading, { status: 'failed', detail: 'Koala on desk stopped setting itself up' }, { status: 'ready', detail: 'Ready' }], 'a', 'b')).toBe(false);
+    expect(upgradedToReady([{ status: 'ready', detail: 'Upgraded to b' }], 'a', 'b')).toBe(false);
+    expect(upgradedToReady([{ status: 'installing', detail: 'Upgrading from a to c' }, { status: 'ready', detail: 'Ready' }], 'a', 'b')).toBe(false);
   });
 
   it('runs update.sh beside exactly the files the release watch copies for it', () => {
