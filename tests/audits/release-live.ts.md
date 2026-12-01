@@ -187,3 +187,18 @@ final.
 - Only a cancel the run asked for stops an engine call; an attempt that is over for any other reason cancels nothing.
 - A temporary failure from a piece's Temporal calls fails the attempt, which is retried, and never the piece.
 - `failureOf` reads a Temporal transport failure as temporary.
+
+# Audit: release-live.ts, a tenth time (2026-12-01)
+
+## What failed
+Run 13's upgraded setup ended failed with every unfinished piece saying "Terraform was stopped: WORKER_SHUTDOWN".
+
+## The cause
+Every activity's error passes through one interceptor that judges it temporary or final, and an error it does not know is final.
+Terraform stopped by its worker shutting down threw such an error, so the piece's activity was never run again and the piece workflow
+ended with it. The engine's own calls had been handed back since run 11; the cluster's activities had not.
+
+## The fix
+The interceptor reports any activity whose attempt ended without a cancel being asked for as retryable, whatever it threw. A test on
+the real Temporal test server shuts a worker down under an activity that throws a final-looking error and watched it fail the
+workflow, then pass once a second worker takes the retry. The kept instance showed no Terraform state lock left held.
