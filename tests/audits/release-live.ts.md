@@ -294,3 +294,19 @@ showed revision 1 up since the install and nothing newer for it.
 When a check-in shows root a rollback, root asks the Koala to set itself up again at that revision, through the ask the Set up again
 button uses, which keeps the pieces that are up and reports. Proven at root (the ask recorded and told, on the memory store and on real
 Mongo) and on the instance (an ask after a rollback starts a setup of the revision it went back to, though a later one ran last).
+
+# Audit: release-live.ts, a seventeenth time (2026-12-01)
+
+## What failed
+Run 20 reached the last step with root following the rollback and asking the Koala to set itself up again; root kept waiting on
+"Going back to the release it ran before".
+
+## The cause
+The ask was answered, by the wrong copy of the Koala. A rolled-back backend keeps draining for as long as its work lasts (its grace
+is seven days, so an upgrade drops no request) and stays connected to root; root's ask reached both copies, the old revision-3
+backend answered first with a setup of revision 3, and the new revision-1 backend then read the ask as answered. The kept instance's
+setup records showed the asked run at revision 3, started after the revision-1 backend had come up.
+
+## The fix
+Root's ask names the revision it is for, and a Koala answers only an ask for the revision it runs; an older root's ask, naming none,
+is answered as before.
