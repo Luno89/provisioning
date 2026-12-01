@@ -36,7 +36,7 @@ export function inStepVm(vm: DisposableVm, command: string, input?: Buffer): Pro
 
 function scriptsTar(): Promise<Buffer> {
   return new Promise((done, failed) => {
-    const child = spawn('tar', ['-C', ROOT, '-cz', 'scripts', 'bin/kubectl', 'dependencies.pins.json'], { stdio: ['ignore', 'pipe', 'inherit'] });
+    const child = spawn('tar', ['-C', ROOT, '-cz', 'scripts', 'bin/kubectl', 'bin/helm', 'dependencies.pins.json'], { stdio: ['ignore', 'pipe', 'inherit'] });
     const chunks: Buffer[] = [];
     child.stdout.on('data', (chunk: Buffer) => chunks.push(chunk));
     child.on('error', failed);

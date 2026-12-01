@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { DisposableVm } from '../lib/disposable-vm.js';
-import { inStepVm, runStep, stepVm } from '../lib/root-steps.js';
+import { inStepVm, runStep, stepVm, STEP_REPO } from '../lib/root-steps.js';
+import { PROMTAIL_VALUES } from '../../packages/cdktf-infra/lib/logging-values.js';
 
 const DATA = '/var/lib/rancher/k3s-provisioning-lunorica';
 
@@ -27,6 +28,30 @@ describe('root\'s k3s on AlmaLinux', () => {
     const ran = await runStep(vm, 'scripts/root-node/k3s.sh');
     expect(ran.code, ran.out).toBe(0);
     expect((await inStepVm(vm, 'systemctl show -p MainPID --value k3s-provisioning-lunorica')).out.trim()).toBe(before);
+  });
+
+  it('lets root\'s log collector, the one pod SELinux leaves unconfined, read every pod\'s log and keep its place', async () => {
+    const values = Buffer.from(JSON.stringify(PROMTAIL_VALUES)).toString('base64');
+    const kube = `sudo env KUBECONFIG=${DATA}/kubeconfig.yaml ${STEP_REPO}/bin/kubectl -n monitoring`;
+    const installed = await inStepVm(vm, [
+      `echo ${values} | base64 -d > /tmp/promtail-values.json`,
+      `sudo env KUBECONFIG=${DATA}/kubeconfig.yaml ${STEP_REPO}/bin/helm upgrade --install promtail promtail --repo https://grafana.github.io/helm-charts --version 6.17.1 -n monitoring --create-namespace -f /tmp/promtail-values.json --set 'config.clients[0].url=http://127.0.0.1:3100/loki/api/v1/push'`,
+      `${kube} wait --for=jsonpath='{.status.currentNumberScheduled}'=1 ds/promtail --timeout=-1s`,
+      `${kube} wait --for=jsonpath='{.status.containerStatuses[0].started}'=true pod -l app.kubernetes.io/name=promtail --timeout=-1s`,
+    ].join(' && '));
+    expect(installed.code, installed.out).toBe(0);
+    const logs = (await inStepVm(vm, `${kube} logs -f ds/promtail | grep -m1 -E 'tail routine: started|Unable to find any logs|permission denied'`)).out;
+    expect(logs).toMatch(/tail routine: started/);
+    const first = await inStepVm(vm, 'sudo bash -s', Buffer.from([
+      'set -m',
+      `${kube} logs -f ds/promtail 2>&1 | grep -m1 'permission denied' & denied=$(ps -o pgid= -p $! | tr -d ' ')`,
+      "tail -F -n +1 /run/promtail/positions.yaml 2>/dev/null | grep -m1 '^positions:' & kept=$(ps -o pgid= -p $! | tr -d ' ')",
+      'wait -n',
+      'kill -- "-$denied" "-$kept" 2>/dev/null',
+      'exit 0',
+    ].join('\n')));
+    expect(first.out).toMatch(/^positions:/m);
+    expect(first.out).not.toMatch(/permission denied/);
   });
 
   it('says why and ends, never waiting on, when k3s cannot start', async () => {

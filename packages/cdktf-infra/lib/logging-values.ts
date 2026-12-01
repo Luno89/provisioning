@@ -60,6 +60,7 @@ export const LOKI_VALUES = {
 };
 
 export const PROMTAIL_VALUES = {
+  podSecurityContext: { runAsUser: 0, runAsGroup: 0, seLinuxOptions: { type: "spc_t" } },
   resources: {
     requests: { cpu: "50m", memory: "64Mi" },
     limits: { cpu: "200m", memory: "128Mi" },
