@@ -202,3 +202,17 @@ ended with it. The engine's own calls had been handed back since run 11; the clu
 The interceptor reports any activity whose attempt ended without a cancel being asked for as retryable, whatever it threw. A test on
 the real Temporal test server shuts a worker down under an activity that throws a final-looking error and watched it fail the
 workflow, then pass once a second worker takes the retry. The kept instance showed no Terraform state lock left held.
+
+# Audit: release-live.ts, an eleventh time (2026-12-01)
+
+## What failed
+Run 14 passed the instance's upgrade for the first time, its setup handed across the replaced workers and settled ready; it then
+failed at the check that automatic updates off keep the instance where it is, though the instance had stayed: root said "Ready"
+where the check-in says "Running <release>".
+
+## The cause
+A setup that settled said a bare "Ready", and a check-in says what the instance runs. The rehearsal's own helm upgrade started a new
+revision whose setup settled after the check-in, so which report reached root last decided what the person read.
+
+## The fix
+A settled setup says what the instance runs, as the check-in does.
