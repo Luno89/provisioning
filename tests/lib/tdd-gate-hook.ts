@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve } from 'node:path';
 import { here } from './processes.js';
-import { commitVerdict, editVerdict, kindOf, siblingTests, vitestOf, type GateState, type TestRun, type Verdict } from './tdd-gate.js';
+import { commitVerdict, editVerdict, kindOf, runsFrom, siblingTests, vitestOf, type GateState, type TestRun, type Verdict } from './tdd-gate.js';
 
 export interface HookInput { tool_name: string; tool_input: { file_path?: string; command?: string }; cwd: string }
 export interface HookAnswer { hookSpecificOutput: { hookEventName: 'PreToolUse'; permissionDecision: 'deny'; permissionDecisionReason: string } }
@@ -26,15 +26,11 @@ async function changedTests(root: string): Promise<string[]> {
     .filter((path) => RUNNABLE.test(path) && existsSync(join(root, path)));
 }
 
-function workspaceOf(path: string): string {
-  return /^(apps|packages)\/[^/]+\//.exec(path)?.[0].slice(0, -1) ?? '.';
-}
-
 async function runTests(root: string, tests: string[]): Promise<TestRun> {
   const byWorkspace = new Map<string, string[]>();
   for (const test of tests) {
-    const workspace = workspaceOf(test);
-    byWorkspace.set(workspace, [...(byWorkspace.get(workspace) ?? []), workspace === '.' ? test : test.slice(workspace.length + 1)]);
+    const { workspace, file } = runsFrom(test);
+    byWorkspace.set(workspace, [...(byWorkspace.get(workspace) ?? []), file]);
   }
   let passed = true;
   let output = '';

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { commitVerdict, editVerdict, kindOf, siblingTests, vitestOf, type CommitFacts, type GateState } from './tdd-gate.js';
+import { commitVerdict, editVerdict, kindOf, runsFrom, siblingTests, vitestOf, type CommitFacts, type GateState } from './tdd-gate.js';
 
 const HEAD = 'abc123';
 
@@ -122,5 +122,17 @@ describe('the tests that sit next to a file', () => {
     expect(siblingTests('apps/backend/src/a/b.ts', (path) => exists.has(path))).toEqual(['apps/backend/src/a/b.test.ts', 'apps/backend/src/a/b.integration.test.ts']);
     expect(siblingTests('apps/backend/src/c/d.ts', (path) => ['apps/backend/src/c/d.component.test.ts', 'apps/backend/src/c/d.container.test.ts'].includes(path))).toEqual(['apps/backend/src/c/d.component.test.ts', 'apps/backend/src/c/d.container.test.ts']);
     expect(siblingTests('apps/frontend/src/X.tsx', () => false)).toEqual([]);
+  });
+});
+
+describe('where a test is run from', () => {
+  it('runs a test under tests/ through the backend, whose config holds the layers and their guards', () => {
+    expect(runsFrom('tests/lib/lab-fetch.component.test.ts')).toEqual({ workspace: 'apps/backend', file: '../../tests/lib/lab-fetch.component.test.ts' });
+  });
+
+  it('runs a workspace test from its own workspace, and anything else from the checkout', () => {
+    expect(runsFrom('apps/local-agent/src/join/steps/service.test.ts')).toEqual({ workspace: 'apps/local-agent', file: 'src/join/steps/service.test.ts' });
+    expect(runsFrom('packages/engine-core/src/run.test.ts')).toEqual({ workspace: 'packages/engine-core', file: 'src/run.test.ts' });
+    expect(runsFrom('scripts/sum.test.ts')).toEqual({ workspace: '.', file: 'scripts/sum.test.ts' });
   });
 });

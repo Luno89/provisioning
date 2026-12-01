@@ -23,6 +23,12 @@ export function vitestOf(checkout: string, gate: string, exists: (path: string) 
   return exists(own) ? own : `${gate}/node_modules/.bin/vitest`;
 }
 
+export function runsFrom(path: string): { workspace: string; file: string } {
+  if (path.startsWith('tests/')) return { workspace: 'apps/backend', file: `../../${path}` };
+  const workspace = /^(apps|packages)\/[^/]+\//.exec(path)?.[0].slice(0, -1);
+  return workspace ? { workspace, file: path.slice(workspace.length + 1) } : { workspace: '.', file: path };
+}
+
 export function siblingTests(path: string, exists: (path: string) => boolean): string[] {
   const match = /^(.*)\.(ts|tsx)$/.exec(path);
   if (!match) return [];
