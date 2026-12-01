@@ -87,3 +87,28 @@ before passing with `spc_t`.
 - A port counts as answering only when its socket has a peer, which is what an established connection is. Thirty back-to-back
   scans on run 7's kept VMs, run before the change went in, met the race once (port 3003) and reported exactly root's five ports
   every time.
+
+# Audit: release-live.ts, a fifth time (2026-12-01, 08:53 UTC)
+
+## What failed
+Run 8, with `--keep`, got further than any run before it: root on AlmaLinux, the join, the port scan and the instance's project
+passed. Its app then sat "deploying" for half an hour with nothing on the instance's cluster; once that was cleared by hand on the
+kept VMs to see past it, root's update onto the candidate rolled back, its lint out of memory.
+
+## The cause
+Three faults in the code, none in the test:
+- When an install of Koala ends ready, the install workflow writes that straight to root's store, and nothing told the person's
+  machines. The machine had asked root for its Koala while it was still installing, heard "none", and waited for good, so it never
+  served its device queue and the deploy's first step, starting the machine's cluster, waited on a queue nobody read.
+- The machine's agent ran Node with Node's own certificate bundle, so it refused its Koala's lab certificate, which the machine
+  itself trusts; restarting the agent on the kept VM showed root now naming the Koala and the agent refused at TLS.
+- `update.sh` ran its build, typecheck and lint with Node's default heap, which a 12 GB host caps near 2 GB; the backend's lint
+  needs about 3.5 GB. Run as a function under `if`, a failed build or typecheck was also ignored whenever lint passed.
+
+## The fix
+- Root tells the owner's machines where their Koala is when an install ends ready, once per install (ad0159e35), proven by a unit
+  test and by a wiring scenario that watched the machine wait without it.
+- The agent's service runs Node with `--use-system-ca` (e79e85981). With both on the kept VMs, the stuck deploy went on at once,
+  the app answered through root's Caddy, and the sandboxed run finished.
+- Root's checks are a step of their own with `set -e` and a 4 GB heap, as ship runs them; on the kept root VM the backend lint
+  aborted out of memory with Node's default and passed with 4 GB.
