@@ -5,11 +5,11 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { k3sMirror, type K3sMirror } from './lib/k3s-mirror.js';
-import { createDisposableVm, findFreePort, type DisposableVm } from './lib/disposable-vm.js';
+import { attachDisposableVm, createDisposableVm, findFreePort, type DisposableVm } from './lib/disposable-vm.js';
 import { buildAppImage } from './lib/gate-runs.js';
 import { UPGRADE_WORDS } from '../apps/backend/src/instances/lib/self-upgrade.js';
 import { dataVersionOf } from '../apps/backend/src/instances/lib/instance-updates.js';
-import { LAB_CA, UPDATE_COPIES, endsWith, failedUpgradeReports, imageTagOf, inFlightRefusal, unsignedRefusal, labDnsmasq, labFirewall, labHostsLine, noted, revisionRunning, selinuxDenials, STAND_IN_REF, temporalCli, unhostable, upgradedToReady, type Report } from './lib/release-lab.js';
+import { LAB_CA, UPDATE_COPIES, endsWith, failedUpgradeReports, imageTagOf, inFlightRefusal, unsignedRefusal, labDnsmasq, labFirewall, labHostsLine, noted, revisionRunning, selinuxDenials, STAND_IN_REF, temporalCli, unhostable, upgradedToReady, carriedFrom, type Carried, type Report } from './lib/release-lab.js';
 import { fetchSide, handOff, sessionFrom, type Hop, type Side, signedInLanding } from './lib/handoff.js';
 import { until, Hopeless, waiting } from './lib/until.js';
 import { labFetch } from './lib/lab-fetch.js';
@@ -31,10 +31,13 @@ const REPO_DIR = '/opt/nowrinkles';
 const ORIGIN = '/opt/nowrinkles-origin.git';
 const UPDATE_SH = '/opt/koala-release/update.sh';
 const NAMESPACE = 'nowrinkles';
-const STAMP = Date.now().toString(36);
+const RESUME_FILE = join(REPO, 'tests', '.vm-work', 'release-live-resume.json');
+const BEFORE_CANDIDATE = 'before-candidate';
+const resumed: Carried | undefined = process.argv.includes('--from-candidate') ? carriedFrom(readFileSync(RESUME_FILE, 'utf8')) : undefined;
+const STAMP = resumed?.stamp ?? Date.now().toString(36);
 const NAME = `rl${STAMP}`;
 const EMAIL = `release-live-${STAMP}@example.com`;
-const PASSWORD = randomBytes(18).toString('base64url');
+const PASSWORD = resumed?.password ?? randomBytes(18).toString('base64url');
 const CANDIDATE_REF = 'v2099.12.31';
 const LYNIS_FLOOR = 54;
 const LYNIS_GROUPS = 'accounting authentication boot_services file_integrity file_permissions firewalls kernel kernel_hardening logging malware networking ports_packages scheduling shells ssh storage time tooling';
@@ -117,230 +120,86 @@ async function teardown(): Promise<void> {
   if (work) rmSync(work, { recursive: true, force: true });
 }
 
+async function releaseTagsOnRoot(vm: DisposableVm, previous: string, candidate: string, candidateTag: string, fresh: boolean): Promise<void> {
+  const labKey = join(work, 'release-key');
+  if (fresh) run('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-C', 'the release rehearsal\'s throwaway key', '-f', labKey]);
+  const signing = ['-c', 'gpg.format=ssh', '-c', `user.signingkey=${labKey}`];
+  const previousMessage = UNHOSTED
+    ? `${STAND_IN_REF}\n\nShipped and released from ${imageTagOf(previous)}: the release rehearsal's stand-in for ${PREVIOUS_REF}, which a hardened root cannot run.`
+    : run('git', ['tag', '--list', '--format=%(contents:subject)%0a%0a%(contents:body)', PREVIOUS_REF]).trim();
+  const tagClone = join(work, 'tags.git');
+  if (fresh) run('git', ['clone', '-q', '--bare', '--shared', REPO, tagClone]);
+  const inTags = (args: string[], env: Record<string, string> = {}) => run('git', ['-C', tagClone, ...args], env);
+  if (fresh && !UNHOSTED) inTags(['tag', '-d', PREVIOUS_LABEL]);
+  if (fresh) inTags([...signing, 'tag', '-s', PREVIOUS_LABEL, previous, '-m', previousMessage]);
+  inTags([...signing, 'tag', '-f', '-s', CANDIDATE_REF, candidate, '-m', `${CANDIDATE_REF}\n\nShipped and released from ${candidateTag} after ${PREVIOUS_LABEL}: the release rehearsal's own tag, signed by its throwaway key.`]);
+  inTags(['tag', '-f', '-a', UNSIGNED_REF, candidate, '-m', `${UNSIGNED_REF}\n\nShipped and released from ${candidateTag} after ${PREVIOUS_LABEL}: signed by nobody.`],
+    { GIT_COMMITTER_DATE: new Date(Date.now() - 86_400_000).toISOString() });
+  inTags(['push', '-q', '--force', `ssh://${vm.username}@127.0.0.1:${vm.port}${ORIGIN}`, `${previous}:refs/heads/previous`, `${candidate}:refs/heads/candidate`,
+    ...[PREVIOUS_LABEL, CANDIDATE_REF, UNSIGNED_REF].map((name) => `refs/tags/${name}:refs/tags/${name}`)],
+    { GIT_SSH_COMMAND: `ssh -i ${vm.privateKeyPath} -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR` });
+  if (!fresh) {
+    await sh(vm, `sudo git -C ${REPO_DIR} fetch -q --force origin candidate 'refs/tags/*:refs/tags/*' && ${UPDATE_COPIES.map((name) => `sudo git -C ${REPO_DIR} show ${candidate}:scripts/root-node/${name} | sudo tee $(dirname ${UPDATE_SH})/${name} >/dev/null`).join(' && ')}`);
+    return;
+  }
+  await sh(vm, `sudo git clone -q ${ORIGIN} ${REPO_DIR} && sudo git -C ${REPO_DIR} checkout -q --detach ${candidate} && sudo mkdir -p $(dirname ${UPDATE_SH}) && sudo cp ${UPDATE_COPIES.map((name) => `${REPO_DIR}/scripts/root-node/${name}`).join(' ')} $(dirname ${UPDATE_SH})/${UNHOSTED ? ` && sudo git -C ${REPO_DIR} checkout -q --detach ${previous}` : ''}`);
+  const signer = Buffer.from(`koala-release namespaces="git" ${readFileSync(`${labKey}.pub`, 'utf8').trim()}\n`).toString('base64');
+  await sh(vm, `sudo mkdir -p $(dirname ${SIGNERS}) && echo ${signer} | base64 -d | sudo tee ${SIGNERS} >/dev/null`);
+  note(`${REPO_DIR} is a clone of this repository with ${PREVIOUS_LABEL}, the candidate as ${CANDIDATE_REF} and ${UNSIGNED_REF}; root trusts only the rehearsal's throwaway key, which signed all but ${UNSIGNED_REF}; the candidate's update.sh is kept at ${UPDATE_SH}`);
+}
+
 async function main(): Promise<void> {
   const k3s = mirror = await k3sMirror();
   const begun = Date.now();
-  work = mkdtempSync(join(tmpdir(), 'release-live-'));
+  work = resumed?.work ?? mkdtempSync(join(tmpdir(), 'release-live-'));
   const dirty = run('git', ['status', '--porcelain']).trim().split('\n').filter((line) => line && !/last-passed\.json|LAST-PASSED\.md/.test(line));
   if (dirty.length) note(`uncommitted changes are not part of the candidate: ${dirty.join(', ')}`);
   const candidate = run('git', ['rev-parse', 'HEAD']).trim();
   if (UNHOSTED) {
     step(`${PREVIOUS_REF} is not rehearsed: ${UNHOSTED.why}, and no real root ever ran it. The candidate's parent commit stands in for it as ${STAND_IN_REF}: root bootstraps on it, then updates, refuses, upgrades its instance and rolls back between it and the candidate`);
   }
-  const previous = UNHOSTED ? run('git', ['rev-parse', `${candidate}^`]).trim() : run('git', ['rev-parse', `${PREVIOUS_REF}^{commit}`]).trim();
+  const previous = resumed?.previous ?? (UNHOSTED ? run('git', ['rev-parse', `${candidate}^`]).trim() : run('git', ['rev-parse', `${PREVIOUS_REF}^{commit}`]).trim());
   assert.notEqual(candidate, previous, `the candidate is ${PREVIOUS_LABEL} itself; commit something to rehearse an update`);
   const candidateTag = imageTagOf(candidate);
 
-  step(`the image is built at ${PREVIOUS_LABEL} (${imageTagOf(previous)}) and at the candidate (${candidateTag})`);
-  previousTag = await buildImage(previous, PREVIOUS_LABEL);
-  await buildImage(candidate, 'candidate');
-
-  step('root: a disposable AlmaLinux 10 VM on a lab network, bootstrapped by the real bootstrap.sh in lab mode');
-  const lanPort = await findFreePort();
-  root = await createDisposableVm('release-root', { memoryMB: 12288, cpus: 4, diskGB: 80, forwards: [{ host: TLS_PORT, guest: 443 }], lan: { listen: lanPort, address: `${ROOT_LAN}/24` }, os: 'almalinux-10' });
-  await sh(root, [
-    `echo '${labHostsLine(DOMAIN, ROOT_LAN)}' | sudo tee -a /etc/hosts >/dev/null`,
-    'sudo dnf install -y -q dnsmasq git >/dev/null',
-    `printf '%s' '${labDnsmasq(DOMAIN, ROOT_LAN)}' | sudo tee /etc/dnsmasq.d/koala-lab.conf >/dev/null`,
-    'sudo systemctl enable --quiet --now dnsmasq',
-    'sudo systemctl restart dnsmasq',
-    `sudo git init -q --bare ${ORIGIN} && sudo chown -R ${root.username} ${ORIGIN} && sudo git config --system --add safe.directory ${ORIGIN}`,
-  ].join(' && '));
-  note(`lab DNS answers *.${DOMAIN} with ${ROOT_LAN}`);
-  const labKey = join(work, 'release-key');
-  run('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-C', 'the release rehearsal\'s throwaway key', '-f', labKey]);
-  const signing = ['-c', 'gpg.format=ssh', '-c', `user.signingkey=${labKey}`];
-  const previousMessage = UNHOSTED
-    ? `${STAND_IN_REF}\n\nShipped and released from ${imageTagOf(previous)}: the release rehearsal's stand-in for ${PREVIOUS_REF}, which a hardened root cannot run.`
-    : run('git', ['tag', '--list', '--format=%(contents:subject)%0a%0a%(contents:body)', PREVIOUS_REF]).trim();
-  const tagClone = join(work, 'tags.git');
-  run('git', ['clone', '-q', '--bare', '--shared', REPO, tagClone]);
-  const inTags = (args: string[], env: Record<string, string> = {}) => run('git', ['-C', tagClone, ...args], env);
-  if (!UNHOSTED) inTags(['tag', '-d', PREVIOUS_LABEL]);
-  inTags([...signing, 'tag', '-s', PREVIOUS_LABEL, previous, '-m', previousMessage]);
-  inTags([...signing, 'tag', '-s', CANDIDATE_REF, candidate, '-m', `${CANDIDATE_REF}\n\nShipped and released from ${candidateTag} after ${PREVIOUS_LABEL}: the release rehearsal's own tag, signed by its throwaway key.`]);
-  inTags(['tag', '-a', UNSIGNED_REF, candidate, '-m', `${UNSIGNED_REF}\n\nShipped and released from ${candidateTag} after ${PREVIOUS_LABEL}: signed by nobody.`],
-    { GIT_COMMITTER_DATE: new Date(Date.now() - 86_400_000).toISOString() });
-  inTags(['push', '-q', '--force', `ssh://${root.username}@127.0.0.1:${root.port}${ORIGIN}`, `${previous}:refs/heads/previous`, `${candidate}:refs/heads/candidate`,
-    ...[PREVIOUS_LABEL, CANDIDATE_REF, UNSIGNED_REF].map((name) => `refs/tags/${name}:refs/tags/${name}`)],
-    { GIT_SSH_COMMAND: `ssh -i ${root.privateKeyPath} -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR` });
-  await sh(root, `sudo git clone -q ${ORIGIN} ${REPO_DIR} && sudo git -C ${REPO_DIR} checkout -q --detach ${candidate} && sudo mkdir -p $(dirname ${UPDATE_SH}) && sudo cp ${UPDATE_COPIES.map((name) => `${REPO_DIR}/scripts/root-node/${name}`).join(' ')} $(dirname ${UPDATE_SH})/${UNHOSTED ? ` && sudo git -C ${REPO_DIR} checkout -q --detach ${previous}` : ''}`);
-  const signer = Buffer.from(`koala-release namespaces="git" ${readFileSync(`${labKey}.pub`, 'utf8').trim()}\n`).toString('base64');
-  await sh(root, `sudo mkdir -p $(dirname ${SIGNERS}) && echo ${signer} | base64 -d | sudo tee ${SIGNERS} >/dev/null`);
-  note(`${REPO_DIR} is a clone of this repository with ${PREVIOUS_LABEL}, the candidate as ${CANDIDATE_REF} and ${UNSIGNED_REF}; root trusts only the rehearsal's throwaway key, which signed all but ${UNSIGNED_REF}; the candidate's update.sh is kept at ${UPDATE_SH}`);
-  const bootstrapped = Date.now();
-  await sh(root, `sudo env K3S_MIRROR=${k3s.url} CERTIFICATES=internal DOMAIN=${DOMAIN} PUBLIC_URL=${ROOT_URL} bash ${REPO_DIR}/scripts/root-node/bootstrap.sh`, true);
-  note(`bootstrap.sh finished in ${minutes(bootstrapped)}${UNHOSTED ? `, on ${STAND_IN_REF} (${imageTagOf(previous)})` : ''}`);
-  writeFileSync(join(work, 'ca.crt'), await sh(root, `sudo cat ${LAB_CA}`));
-  await sh(root, [...labFirewall(LAN, ROOT_PORT).map((rule) => `sudo firewall-cmd --permanent --zone=public --add-rich-rule='${rule}' >/dev/null`), 'sudo firewall-cmd --reload >/dev/null'].join(' && '));
-  note(`root's firewall opens the lab DNS and root's API at ${ROOT_URL} to the lan alone`);
-  const hardened = await sh(root, [
-    'getenforce',
-    'sudo sysctl -n net.ipv4.conf.all.accept_redirects kernel.kptr_restrict kernel.dmesg_restrict fs.protected_symlinks',
-    'sudo sshd -T | grep -E "^(permitrootlogin|passwordauthentication|kbdinteractiveauthentication|allowusers|x11forwarding) "',
-    'sudo docker info --format "{{.LoggingDriver}} {{.LiveRestoreEnabled}} {{json .SecurityOptions}}"',
-    'systemctl is-enabled dnf-automatic.timer',
-    'grep -E "^(upgrade_type|apply_updates) = " /etc/dnf/automatic.conf',
-    'sudo stat -c %a /var/lib/rancher/k3s-provisioning-lunorica/kubeconfig.yaml',
-    'sudo find /var/log/journal -name system.journal | grep -q . && echo journal-kept',
-  ].join(' && '));
-  for (const line of ['Enforcing\n', '0\n2\n1\n1', 'permitrootlogin no', 'passwordauthentication no', 'kbdinteractiveauthentication no', `allowusers ${root.username}`, 'x11forwarding no', 'local true', 'name=selinux', 'no-new-privileges', '\nenabled\n', 'upgrade_type = security', 'apply_updates = yes', '\n600\n', 'journal-kept']) {
-    assert.ok(hardened.includes(line), `root's hardening is missing ${JSON.stringify(line)}:\n${hardened}`);
-  }
-  note(`root keeps its hardening: SELinux enforcing, no redirects, kernel pointers and dmesg hidden, SSH by key for ${root.username} only, Docker confined by SELinux without new privileges and with rotating logs, daily security updates, a private kubeconfig and a kept journal`);
-  await noSelinuxDenials(root, 'bootstrap.sh');
-  note('SELinux denied nothing while bootstrap.sh installed root');
-  await sh(root, `sudo dnf install -y -q epel-release >/dev/null && sudo dnf install -y -q lynis >/dev/null && sudo lynis audit system --quiet --no-colors --tests-from-group "${LYNIS_GROUPS}" >/dev/null 2>&1; true`);
-  const lynis = Number((await sh(root, "sudo grep '^hardening_index=' /var/log/lynis-report.dat | cut -d= -f2")).trim());
-  assert.ok(lynis >= LYNIS_FLOOR, `Lynis scores root's hardening ${lynis}, below the floor of ${LYNIS_FLOOR}: sudo lynis show details on the lab root, or /var/log/lynis-report.dat`);
-  note(`Lynis scores root's hardening ${lynis} (the release needs at least ${LYNIS_FLOOR})`);
-
-  step(`root's registry is given the ${PREVIOUS_LABEL} image, and release-watch.sh, as npm run release runs it over SSH, moves root onto ${PREVIOUS_LABEL} with the real update.sh`);
-  const saved = spawn('docker', ['save', `${IMAGE_REPO}:${previousTag}`], { stdio: ['ignore', 'pipe', 'inherit'] });
-  const loaded = await inVm(root, 'sudo docker load -q', false, saved.stdout);
-  assert.equal(loaded.code, 0, `the image did not load on root: ${loaded.out.slice(-500)}`);
-  await sh(root, `sudo docker tag ${IMAGE_REPO}:${previousTag} 127.0.0.1:5000/${IMAGE_REPO}:${previousTag} && sudo docker push -q 127.0.0.1:5000/${IMAGE_REPO}:${previousTag} >/dev/null`);
-  if (UNHOSTED) {
-    await sh(root, 'sudo systemctl start nowrinkles');
-    note(`root started as bootstrap.sh tells its operator to, since it already runs ${PREVIOUS_LABEL}`);
-  }
-  const toPrevious = Date.now();
-  await sh(root, `sudo bash ${REPO_DIR}/scripts/root-node/release-watch.sh ${PREVIOUS_LABEL}`, true);
-  note(`release-watch.sh ${PREVIOUS_LABEL} took ${minutes(toPrevious)}`);
+  const instanceHost = `${NAME}.${DOMAIN}`;
+  const appHost = `books-${NAME}.${DOMAIN}`;
+  const c = { rootCookie: resumed?.rootCookie ?? '', cookie: resumed?.cookie ?? '', instanceId: resumed?.instanceId ?? '', projectId: resumed?.projectId ?? '', repoFile: resumed?.repoFile ?? '', deploymentId: resumed?.deploymentId ?? '', registry: resumed?.registry ?? '' };
   const rootHead = async () => (await sh(root!, `sudo git -C ${REPO_DIR} rev-parse HEAD`)).trim();
   const rootReleaseTag = async () => (await sh(root!, `sudo grep '^INSTANCE_IMAGE_TAG=' ${REPO_DIR}/apps/backend/.env | cut -d= -f2-`)).trim();
-  assert.equal(await rootHead(), previous, 'root is not on the previous release');
-  assert.equal(await rootReleaseTag(), previousTag, 'root does not offer instances the previous image');
-  assert.equal((await sh(root, 'systemctl is-active nowrinkles')).trim(), 'active');
   const rootAnswers = async () => { const answer = await https(`app.${DOMAIN}`, '/api/identity/keys'); return answer.status === 200 ? true as const : waiting(`app.${DOMAIN} answered ${answer.status}: ${answer.body.slice(0, 200)}`); };
-  await until('root answering through its Caddy', rootAnswers, gone);
-  note(`https://app.${DOMAIN} answers through Caddy with a certificate from its own authority`);
-
-  step('the first account signs up on root with the setup code bootstrap made, and becomes its admin');
-  const setupCode = (await sh(root, `sudo grep '^ADMIN_SETUP_CODE=' ${REPO_DIR}/apps/backend/.env | cut -d= -f2-`)).trim();
-  assert.match(setupCode, /^[0-9a-f]{32}$/, 'bootstrap made no setup code');
-  const registered = await https(`app.${DOMAIN}`, '/api/auth/register', { method: 'POST', body: { email: EMAIL, password: PASSWORD, inviteCode: setupCode } });
-  assert.equal(registered.status, 200, registered.body);
   const signInAtRoot = async (): Promise<string> =>
     (await signInWithPassword(`https://app.${DOMAIN}:${TLS_PORT}`, { email: EMAIL, password: PASSWORD }, labFetch(join(work, 'ca.crt')))).cookie;
-  let rootCookie = await signInAtRoot();
   const keepRootSession = async (on: string) => {
-    if ((await https(`app.${DOMAIN}`, '/api/auth/me', { cookie: rootCookie })).status !== 401) return;
-    rootCookie = await signInAtRoot();
+    if ((await https(`app.${DOMAIN}`, '/api/auth/me', { cookie: c.rootCookie })).status !== 401) return;
+    c.rootCookie = await signInAtRoot();
     note(`root on ${on} does not take the session the release before it signed, so the owner signs in again`);
   };
-  const asOwner = (path: string, init: { method?: string; body?: unknown } = {}) => https(`app.${DOMAIN}`, path, { ...init, cookie: rootCookie });
-  const me = json<{ permissions?: { 'manage-accounts'?: boolean }; isAdmin?: boolean }>(await asOwner('/api/auth/me'));
-  assert.ok(me.permissions?.['manage-accounts'] ?? me.isAdmin, 'the first account is not the admin');
-
-  step(`an instance: a second VM on the lab network joins as the owner's machine with root's machine command at ${PREVIOUS_LABEL}, and its agent puts the owner's Koala on it`);
-  const adding = await asOwner('/api/my-machines/join-code', { method: 'POST', body: { koalaName: NAME } });
-  assert.equal(adding.status, 201, adding.body);
-  const addCommand = json<{ command: string }>(adding).command;
-  assert.match(addCommand, /\/machine\.sh \| sh -s -- /);
+  const asOwner = (path: string, init: { method?: string; body?: unknown } = {}) => https(`app.${DOMAIN}`, path, { ...init, cookie: c.rootCookie });
   const koala = async () => json<{ instance: { id: string; status: string; detail?: string; url: string; name?: string } | null }>(await asOwner('/api/instances/mine')).instance;
   const mine = async () => {
     const found = await koala();
     if (!found) throw new Hopeless('root has no Koala for the owner any more');
     return found;
   };
-  instance = await createDisposableVm('release-instance', { memoryMB: 12288, cpus: 4, diskGB: 60, lan: { connect: lanPort, address: `${INSTANCE_LAN}/24`, nameservers: [ROOT_LAN] } });
-  await sh(instance, [
-    `echo '${labHostsLine(DOMAIN, ROOT_LAN)}' | sudo tee -a /etc/hosts >/dev/null`,
-    `printf '%s' '${await sh(root, `sudo cat ${LAB_CA}`)}' | sudo tee /usr/local/share/ca-certificates/koala-lab.crt >/dev/null`,
-    'sudo update-ca-certificates >/dev/null',
-    `curl -fsS -o /dev/null ${ROOT_URL}/api/identity/keys`,
-    `curl -fsS -o /dev/null https://mesh.${DOMAIN}/health`,
-  ].join(' && '));
-  note('the machine resolves the lab names through root, reaches root on the lan and trusts the lab authority');
-  const installed = Date.now();
-  await sh(instance, `${addCommand} --yes --k3s-mirror ${k3s.url}`, true);
-  const placed = await until('the owner\'s Koala installed on the machine and reporting ready to root', async () => {
-    const found = await koala();
-    if (found?.status === 'failed') throw new Hopeless(`putting Koala on the machine failed: ${found.detail}`);
-    return found?.status === 'ready' ? found : waiting(`its Koala is ${found?.status ?? 'not placed yet'}`);
-  }, gone);
-  note(`the machine join and putting Koala on the machine took ${minutes(installed)}`);
-  const instanceId = placed.id;
-  assert.equal(placed.url, `https://${NAME}.${DOMAIN}`);
-  const machines = json<{ machines: Array<{ id: string; holdsKoala: boolean }> }>(await asOwner('/api/my-machines')).machines;
-  assert.equal(machines.filter((machine) => machine.holdsKoala).length, 1, `root does not list the machine holding Koala: ${JSON.stringify(machines)}`);
-  const instanceHost = `${NAME}.${DOMAIN}`;
-  await until(`https://${instanceHost} through root's Caddy over the mesh`, async () => { const answer = await https(instanceHost, '/api/auth/sign-in'); return answer.status === 200 ? true : waiting(`${answer.status}: ${answer.body.slice(0, 200)}`); }, gone);
-
   const kubectl = (args: string) => sh(instance!, `sudo kubectl -n ${NAMESPACE} ${args}`);
   const helm = (args: string) => sh(instance!, `{ sudo ~/.local/share/koala/bin/helm -n ${NAMESPACE} --kubeconfig /etc/rancher/k3s/k3s.yaml ${args} 2>/tmp/helm.err; } || { s=$?; cat /tmp/helm.err; exit $s; }`);
-  const registry = (await sh(instance, `sudo kubectl -n ${NAMESPACE} get deploy instance-backend -o jsonpath='{.spec.template.spec.containers[0].image}'`)).trim().replace(/@sha256:[0-9a-f]+$/, '').replace(/:[^:/]+$/, '');
-  note(`the instance pulls ${registry} over the mesh`);
-
   const handoff = async (): Promise<string> => {
-    const atRoot: Side = (path, init = {}) => httpsSide(`app.${DOMAIN}`)(path, { ...init, cookie: [rootCookie, init.cookie].filter(Boolean).join('; ') });
+    const atRoot: Side = (path, init = {}) => httpsSide(`app.${DOMAIN}`)(path, { ...init, cookie: [c.rootCookie, init.cookie].filter(Boolean).join('; ') });
     const { exchange, location } = await handOff(atRoot, httpsSide(instanceHost), '/api/identity/go');
     assert.ok(location.startsWith(`https://${instanceHost}/`), `root sent the owner to ${location}`);
     assert.ok(signedInLanding(exchange), `the instance did not sign the owner in: ${exchange.status} ${exchange.body.slice(0, 300)}`);
     return (sessionFrom(exchange.setCookies) ?? '');
   };
-  let cookie = await handoff();
-  const onInstance = (path: string, init: { method?: string; body?: unknown } = {}) => https(instanceHost, path, { ...init, cookie });
-  note('signing in at root lands on the instance');
-
-  step('from the network, root answers only on SSH, HTTP, HTTPS and the two ports the lab opens itself');
-  const scanner = Buffer.from([
-    'import asyncio, sys',
-    'async def probe(port, gate):',
-    '    async with gate:',
-    '        try:',
-    '            _, writer = await asyncio.wait_for(asyncio.open_connection(sys.argv[1], port), 1.0)',
-    '            peer = writer.get_extra_info("peername")',
-    '            writer.close()',
-    '            return port if peer else None',
-    '        except Exception:',
-    '            return None',
-    'async def scan():',
-    '    gate = asyncio.Semaphore(1000)',
-    '    found = await asyncio.gather(*(probe(port, gate) for port in range(1, 65536)))',
-    '    print(" ".join(str(port) for port in found if port))',
-    'asyncio.run(scan())',
-  ].join('\n')).toString('base64');
-  const answering = (await sh(instance, `echo ${scanner} | base64 -d > /tmp/scan.py && python3 /tmp/scan.py ${ROOT_LAN}`)).trim().split(/\s+/).map(Number);
-  assert.deepEqual(answering, [22, 53, 80, 443, ROOT_PORT].sort((a, b) => a - b), `root answers on ${answering.join(', ')}`);
-  note(`every TCP port of root scanned from the instance: only ${answering.join(', ')} answer, the cluster's NodePorts, Mongo, Temporal, Headscale and k3s among the closed`);
-
-  step('the instance holds a project with a repository, a deployed app at its address through root, and runs code in a sandbox');
-  const project = json<{ id: string }>(await onInstance('/api/projects', { method: 'POST', body: { name: 'Rehearsal', giteaRepo: `rehearsal-${NAME}`, createRepo: true } }));
-  assert.ok(project.id, 'the project was not made');
-  const listing = await until("the project's repository", async () => {
-    const answer = await onInstance(`/api/projects/${project.id}/files`);
-    const entries = answer.status === 200 ? json<{ entries: Array<{ path: string; type: string }> }>(answer).entries.filter((entry) => entry.type === 'file') : [];
-    return entries.length ? entries : waiting(`the files answered ${answer.status} with no file`);
-  }, gone);
-  const repoFile = listing[0]!.path;
+  const onInstance = (path: string, init: { method?: string; body?: unknown } = {}) => https(instanceHost, path, { ...init, cookie: c.cookie });
   const repositoryWorks = async (mark: string) => {
-    const opened = json<{ content: string; sha: string }>(await onInstance(`/api/projects/${project.id}/files/content?path=${encodeURIComponent(repoFile)}`));
-    const wrote = await onInstance(`/api/projects/${project.id}/files/content`, { method: 'PUT', body: { path: repoFile, content: `${opened.content}\n${mark}\n`, sha: opened.sha } });
+    const opened = json<{ content: string; sha: string }>(await onInstance(`/api/projects/${c.projectId}/files/content?path=${encodeURIComponent(c.repoFile)}`));
+    const wrote = await onInstance(`/api/projects/${c.projectId}/files/content`, { method: 'PUT', body: { path: c.repoFile, content: `${opened.content}\n${mark}\n`, sha: opened.sha } });
     assert.ok(wrote.status < 300, `the repository took no commit: ${wrote.body}`);
-    const read = json<{ content: string }>(await onInstance(`/api/projects/${project.id}/files/content?path=${encodeURIComponent(repoFile)}`));
+    const read = json<{ content: string }>(await onInstance(`/api/projects/${c.projectId}/files/content?path=${encodeURIComponent(c.repoFile)}`));
     assert.ok(read.content.endsWith(`${mark}\n`), 'the repository does not hold the commit');
   };
-  (await repositoryWorks(`installed at ${PREVIOUS_LABEL}`));
-  const clusters = json<Array<{ id: string }>>(await onInstance('/api/clusters'));
-  assert.equal(clusters.length, 1, `the instance should know its machine's cluster alone, and knows ${JSON.stringify(clusters)}`);
-  const deployed = await onInstance('/api/deployments', { method: 'POST', body: { name: 'books', clusterId: clusters[0]!.id, appType: 'audiobookshelf', strategy: 'native' } });
-  assert.equal(deployed.status, 202, deployed.body);
-  const deploymentId = json<{ id: string }>(deployed).id;
-  await until('the app running', async () => {
-    const found = json<Array<{ id: string; status: string }>>(await onInstance('/api/deployments')).find((entry) => entry.id === deploymentId);
-    if (!found) throw new Hopeless('the deployment is gone from the list');
-    if (found.status === 'failed') throw new Hopeless('the app failed to deploy');
-    return found.status === 'running' ? found : waiting(`it is ${found.status}`);
-  }, gone);
-  const exposed = await onInstance(`/api/deployments/${deploymentId}/expose`, { method: 'POST', body: { mode: 'public' } });
-  assert.equal(exposed.status, 200, exposed.body);
-  const appHost = `books-${NAME}.${DOMAIN}`;
-  assert.equal(json<{ publicExposureUrl: string }>(exposed).publicExposureUrl, `https://${appHost}`);
   const appAnswers = () => until(`the app at https://${appHost}`, async () => { const answer = await https(appHost, '/'); return answer.status < 400 ? true : waiting(`${answer.status}: ${answer.body.slice(0, 200)}`); }, gone);
-  await appAnswers();
-  note(`https://${appHost} answers through root's Caddy and the instance's edge`);
   const sandboxedRun = async (id: string) => {
     const saved = await onInstance(`/api/procedures/${id}`, { method: 'PUT', body: SANDBOX_PROCEDURE(id) });
     assert.equal(saved.status, 200, saved.body);
@@ -378,17 +237,191 @@ async function main(): Promise<void> {
   const deploymentImages = async () => Object.fromEntries((await kubectl(`get deploy -o jsonpath='{range .items[*]}{.metadata.name}={.spec.template.spec.containers[0].image}{"\\n"}{end}'`)).trim().split('\n').map((line) => line.split('=') as [string, string]));
   const allOn = async (tag: string) => {
     const images = await deploymentImages();
-    for (const process of ['backend', 'worker-engine', 'worker-cluster', 'worker-host']) assert.equal(images[`instance-${process}`]?.replace(/@sha256:[0-9a-f]+$/, ''), `${registry}:${tag}`, `instance-${process} is not on ${tag}`);
+    for (const process of ['backend', 'worker-engine', 'worker-cluster', 'worker-host']) assert.equal(images[`instance-${process}`]?.replace(/@sha256:[0-9a-f]+$/, ''), `${c.registry}:${tag}`, `instance-${process} is not on ${tag}`);
     await until(`every deployment ready on ${tag}`, async () => {
       const ready = (await kubectl(`get deploy -o jsonpath='{range .items[*]}{.metadata.name}={.status.readyReplicas}{"\\n"}{end}'`)).trim().split('\n');
       const notReady = ready.filter((line) => line.startsWith('instance-') && !line.endsWith('=1'));
       return notReady.length === 0 ? true : waiting(`not ready: ${notReady.join(', ')}`);
     }, gone);
   };
-  const checkedIn = await checkIn('check-in-before');
-  assert.ok(checkedIn.ended.includes('Complete'), `the first check-in did not complete: ${checkedIn.ended}`);
-  assert.deepEqual(checkedIn.trail[checkedIn.trail.length - 1], { status: 'ready', detail: `Running ${previousTag}` });
-  note(`the instance checked in with root and runs ${previousTag}`);
+
+  step(`the image is built at ${PREVIOUS_LABEL} (${imageTagOf(previous)}) and at the candidate (${candidateTag})`);
+  previousTag = resumed?.previousTag ?? await buildImage(previous, PREVIOUS_LABEL);
+  await buildImage(candidate, 'candidate');
+
+  if (!resumed) {
+    step('root: a disposable AlmaLinux 10 VM on a lab network, bootstrapped by the real bootstrap.sh in lab mode');
+    const lanPort = await findFreePort();
+    root = await createDisposableVm('release-root', { memoryMB: 12288, cpus: 4, diskGB: 80, forwards: [{ host: TLS_PORT, guest: 443 }], lan: { listen: lanPort, address: `${ROOT_LAN}/24` }, os: 'almalinux-10' });
+    await sh(root, [
+      `echo '${labHostsLine(DOMAIN, ROOT_LAN)}' | sudo tee -a /etc/hosts >/dev/null`,
+      'sudo dnf install -y -q dnsmasq git >/dev/null',
+      `printf '%s' '${labDnsmasq(DOMAIN, ROOT_LAN)}' | sudo tee /etc/dnsmasq.d/koala-lab.conf >/dev/null`,
+      'sudo systemctl enable --quiet --now dnsmasq',
+      'sudo systemctl restart dnsmasq',
+      `sudo git init -q --bare ${ORIGIN} && sudo chown -R ${root.username} ${ORIGIN} && sudo git config --system --add safe.directory ${ORIGIN}`,
+    ].join(' && '));
+    note(`lab DNS answers *.${DOMAIN} with ${ROOT_LAN}`);
+    await releaseTagsOnRoot(root, previous, candidate, candidateTag, true);
+    const bootstrapped = Date.now();
+    await sh(root, `sudo env K3S_MIRROR=${k3s.url} CERTIFICATES=internal DOMAIN=${DOMAIN} PUBLIC_URL=${ROOT_URL} bash ${REPO_DIR}/scripts/root-node/bootstrap.sh`, true);
+    note(`bootstrap.sh finished in ${minutes(bootstrapped)}${UNHOSTED ? `, on ${STAND_IN_REF} (${imageTagOf(previous)})` : ''}`);
+    writeFileSync(join(work, 'ca.crt'), await sh(root, `sudo cat ${LAB_CA}`));
+    await sh(root, [...labFirewall(LAN, ROOT_PORT).map((rule) => `sudo firewall-cmd --permanent --zone=public --add-rich-rule='${rule}' >/dev/null`), 'sudo firewall-cmd --reload >/dev/null'].join(' && '));
+    note(`root's firewall opens the lab DNS and root's API at ${ROOT_URL} to the lan alone`);
+    const hardened = await sh(root, [
+      'getenforce',
+      'sudo sysctl -n net.ipv4.conf.all.accept_redirects kernel.kptr_restrict kernel.dmesg_restrict fs.protected_symlinks',
+      'sudo sshd -T | grep -E "^(permitrootlogin|passwordauthentication|kbdinteractiveauthentication|allowusers|x11forwarding) "',
+      'sudo docker info --format "{{.LoggingDriver}} {{.LiveRestoreEnabled}} {{json .SecurityOptions}}"',
+      'systemctl is-enabled dnf-automatic.timer',
+      'grep -E "^(upgrade_type|apply_updates) = " /etc/dnf/automatic.conf',
+      'sudo stat -c %a /var/lib/rancher/k3s-provisioning-lunorica/kubeconfig.yaml',
+      'sudo find /var/log/journal -name system.journal | grep -q . && echo journal-kept',
+    ].join(' && '));
+    for (const line of ['Enforcing\n', '0\n2\n1\n1', 'permitrootlogin no', 'passwordauthentication no', 'kbdinteractiveauthentication no', `allowusers ${root.username}`, 'x11forwarding no', 'local true', 'name=selinux', 'no-new-privileges', '\nenabled\n', 'upgrade_type = security', 'apply_updates = yes', '\n600\n', 'journal-kept']) {
+      assert.ok(hardened.includes(line), `root's hardening is missing ${JSON.stringify(line)}:\n${hardened}`);
+    }
+    note(`root keeps its hardening: SELinux enforcing, no redirects, kernel pointers and dmesg hidden, SSH by key for ${root.username} only, Docker confined by SELinux without new privileges and with rotating logs, daily security updates, a private kubeconfig and a kept journal`);
+    await noSelinuxDenials(root, 'bootstrap.sh');
+    note('SELinux denied nothing while bootstrap.sh installed root');
+    await sh(root, `sudo dnf install -y -q epel-release >/dev/null && sudo dnf install -y -q lynis >/dev/null && sudo lynis audit system --quiet --no-colors --tests-from-group "${LYNIS_GROUPS}" >/dev/null 2>&1; true`);
+    const lynis = Number((await sh(root, "sudo grep '^hardening_index=' /var/log/lynis-report.dat | cut -d= -f2")).trim());
+    assert.ok(lynis >= LYNIS_FLOOR, `Lynis scores root's hardening ${lynis}, below the floor of ${LYNIS_FLOOR}: sudo lynis show details on the lab root, or /var/log/lynis-report.dat`);
+    note(`Lynis scores root's hardening ${lynis} (the release needs at least ${LYNIS_FLOOR})`);
+
+    step(`root's registry is given the ${PREVIOUS_LABEL} image, and release-watch.sh, as npm run release runs it over SSH, moves root onto ${PREVIOUS_LABEL} with the real update.sh`);
+    const saved = spawn('docker', ['save', `${IMAGE_REPO}:${previousTag}`], { stdio: ['ignore', 'pipe', 'inherit'] });
+    const loaded = await inVm(root, 'sudo docker load -q', false, saved.stdout);
+    assert.equal(loaded.code, 0, `the image did not load on root: ${loaded.out.slice(-500)}`);
+    await sh(root, `sudo docker tag ${IMAGE_REPO}:${previousTag} 127.0.0.1:5000/${IMAGE_REPO}:${previousTag} && sudo docker push -q 127.0.0.1:5000/${IMAGE_REPO}:${previousTag} >/dev/null`);
+    if (UNHOSTED) {
+      await sh(root, 'sudo systemctl start nowrinkles');
+      note(`root started as bootstrap.sh tells its operator to, since it already runs ${PREVIOUS_LABEL}`);
+    }
+    const toPrevious = Date.now();
+    await sh(root, `sudo bash ${REPO_DIR}/scripts/root-node/release-watch.sh ${PREVIOUS_LABEL}`, true);
+    note(`release-watch.sh ${PREVIOUS_LABEL} took ${minutes(toPrevious)}`);
+    assert.equal(await rootHead(), previous, 'root is not on the previous release');
+    assert.equal(await rootReleaseTag(), previousTag, 'root does not offer instances the previous image');
+    assert.equal((await sh(root, 'systemctl is-active nowrinkles')).trim(), 'active');
+    await until('root answering through its Caddy', rootAnswers, gone);
+    note(`https://app.${DOMAIN} answers through Caddy with a certificate from its own authority`);
+
+    step('the first account signs up on root with the setup code bootstrap made, and becomes its admin');
+    const setupCode = (await sh(root, `sudo grep '^ADMIN_SETUP_CODE=' ${REPO_DIR}/apps/backend/.env | cut -d= -f2-`)).trim();
+    assert.match(setupCode, /^[0-9a-f]{32}$/, 'bootstrap made no setup code');
+    const registered = await https(`app.${DOMAIN}`, '/api/auth/register', { method: 'POST', body: { email: EMAIL, password: PASSWORD, inviteCode: setupCode } });
+    assert.equal(registered.status, 200, registered.body);
+    c.rootCookie = await signInAtRoot();
+    const me = json<{ permissions?: { 'manage-accounts'?: boolean }; isAdmin?: boolean }>(await asOwner('/api/auth/me'));
+    assert.ok(me.permissions?.['manage-accounts'] ?? me.isAdmin, 'the first account is not the admin');
+
+    step(`an instance: a second VM on the lab network joins as the owner's machine with root's machine command at ${PREVIOUS_LABEL}, and its agent puts the owner's Koala on it`);
+    const adding = await asOwner('/api/my-machines/join-code', { method: 'POST', body: { koalaName: NAME } });
+    assert.equal(adding.status, 201, adding.body);
+    const addCommand = json<{ command: string }>(adding).command;
+    assert.match(addCommand, /\/machine\.sh \| sh -s -- /);
+    instance = await createDisposableVm('release-instance', { memoryMB: 12288, cpus: 4, diskGB: 60, lan: { connect: lanPort, address: `${INSTANCE_LAN}/24`, nameservers: [ROOT_LAN] } });
+    await sh(instance, [
+      `echo '${labHostsLine(DOMAIN, ROOT_LAN)}' | sudo tee -a /etc/hosts >/dev/null`,
+      `printf '%s' '${await sh(root, `sudo cat ${LAB_CA}`)}' | sudo tee /usr/local/share/ca-certificates/koala-lab.crt >/dev/null`,
+      'sudo update-ca-certificates >/dev/null',
+      `curl -fsS -o /dev/null ${ROOT_URL}/api/identity/keys`,
+      `curl -fsS -o /dev/null https://mesh.${DOMAIN}/health`,
+    ].join(' && '));
+    note('the machine resolves the lab names through root, reaches root on the lan and trusts the lab authority');
+    const installed = Date.now();
+    await sh(instance, `${addCommand} --yes --k3s-mirror ${k3s.url}`, true);
+    const placed = await until('the owner\'s Koala installed on the machine and reporting ready to root', async () => {
+      const found = await koala();
+      if (found?.status === 'failed') throw new Hopeless(`putting Koala on the machine failed: ${found.detail}`);
+      return found?.status === 'ready' ? found : waiting(`its Koala is ${found?.status ?? 'not placed yet'}`);
+    }, gone);
+    note(`the machine join and putting Koala on the machine took ${minutes(installed)}`);
+    c.instanceId = placed.id;
+    assert.equal(placed.url, `https://${NAME}.${DOMAIN}`);
+    const machines = json<{ machines: Array<{ id: string; holdsKoala: boolean }> }>(await asOwner('/api/my-machines')).machines;
+    assert.equal(machines.filter((machine) => machine.holdsKoala).length, 1, `root does not list the machine holding Koala: ${JSON.stringify(machines)}`);
+    await until(`https://${instanceHost} through root's Caddy over the mesh`, async () => { const answer = await https(instanceHost, '/api/auth/sign-in'); return answer.status === 200 ? true : waiting(`${answer.status}: ${answer.body.slice(0, 200)}`); }, gone);
+
+    c.registry = (await sh(instance, `sudo kubectl -n ${NAMESPACE} get deploy instance-backend -o jsonpath='{.spec.template.spec.containers[0].image}'`)).trim().replace(/@sha256:[0-9a-f]+$/, '').replace(/:[^:/]+$/, '');
+    note(`the instance pulls ${c.registry} over the mesh`);
+
+    c.cookie = await handoff();
+    note('signing in at root lands on the instance');
+
+    step('from the network, root answers only on SSH, HTTP, HTTPS and the two ports the lab opens itself');
+    const scanner = Buffer.from([
+      'import asyncio, sys',
+      'async def probe(port, gate):',
+      '    async with gate:',
+      '        try:',
+      '            _, writer = await asyncio.wait_for(asyncio.open_connection(sys.argv[1], port), 1.0)',
+      '            peer = writer.get_extra_info("peername")',
+      '            writer.close()',
+      '            return port if peer else None',
+      '        except Exception:',
+      '            return None',
+      'async def scan():',
+      '    gate = asyncio.Semaphore(1000)',
+      '    found = await asyncio.gather(*(probe(port, gate) for port in range(1, 65536)))',
+      '    print(" ".join(str(port) for port in found if port))',
+      'asyncio.run(scan())',
+    ].join('\n')).toString('base64');
+    const answering = (await sh(instance, `echo ${scanner} | base64 -d > /tmp/scan.py && python3 /tmp/scan.py ${ROOT_LAN}`)).trim().split(/\s+/).map(Number);
+    assert.deepEqual(answering, [22, 53, 80, 443, ROOT_PORT].sort((a, b) => a - b), `root answers on ${answering.join(', ')}`);
+    note(`every TCP port of root scanned from the instance: only ${answering.join(', ')} answer, the cluster's NodePorts, Mongo, Temporal, Headscale and k3s among the closed`);
+
+    step('the instance holds a project with a repository, a deployed app at its address through root, and runs code in a sandbox');
+    const project = json<{ id: string }>(await onInstance('/api/projects', { method: 'POST', body: { name: 'Rehearsal', giteaRepo: `rehearsal-${NAME}`, createRepo: true } }));
+    assert.ok(project.id, 'the project was not made');
+    c.projectId = project.id;
+    const listing = await until("the project's repository", async () => {
+      const answer = await onInstance(`/api/projects/${project.id}/files`);
+      const entries = answer.status === 200 ? json<{ entries: Array<{ path: string; type: string }> }>(answer).entries.filter((entry) => entry.type === 'file') : [];
+      return entries.length ? entries : waiting(`the files answered ${answer.status} with no file`);
+    }, gone);
+    c.repoFile = listing[0]!.path;
+    (await repositoryWorks(`installed at ${PREVIOUS_LABEL}`));
+    const clusters = json<Array<{ id: string }>>(await onInstance('/api/clusters'));
+    assert.equal(clusters.length, 1, `the instance should know its machine's cluster alone, and knows ${JSON.stringify(clusters)}`);
+    const deployed = await onInstance('/api/deployments', { method: 'POST', body: { name: 'books', clusterId: clusters[0]!.id, appType: 'audiobookshelf', strategy: 'native' } });
+    assert.equal(deployed.status, 202, deployed.body);
+    c.deploymentId = json<{ id: string }>(deployed).id;
+    await until('the app running', async () => {
+      const found = json<Array<{ id: string; status: string }>>(await onInstance('/api/deployments')).find((entry) => entry.id === c.deploymentId);
+      if (!found) throw new Hopeless('the deployment is gone from the list');
+      if (found.status === 'failed') throw new Hopeless('the app failed to deploy');
+      return found.status === 'running' ? found : waiting(`it is ${found.status}`);
+    }, gone);
+    const exposed = await onInstance(`/api/deployments/${c.deploymentId}/expose`, { method: 'POST', body: { mode: 'public' } });
+    assert.equal(exposed.status, 200, exposed.body);
+    assert.equal(json<{ publicExposureUrl: string }>(exposed).publicExposureUrl, `https://${appHost}`);
+    await appAnswers();
+    note(`https://${appHost} answers through root's Caddy and the instance's edge`);
+    const checkedIn = await checkIn('check-in-before');
+    assert.ok(checkedIn.ended.includes('Complete'), `the first check-in did not complete: ${checkedIn.ended}`);
+    assert.deepEqual(checkedIn.trail[checkedIn.trail.length - 1], { status: 'ready', detail: `Running ${previousTag}` });
+    note(`the instance checked in with root and runs ${previousTag}`);
+    if (process.argv.includes('--keep')) {
+      await root.snapshot(BEFORE_CANDIDATE);
+      await instance.snapshot(BEFORE_CANDIDATE);
+      writeFileSync(RESUME_FILE, JSON.stringify({ stamp: STAMP, password: PASSWORD, work, previous, previousTag, root: root.state, instance: instance.state, ...c } satisfies Carried));
+      note(`kept: both VMs saved as ${BEFORE_CANDIDATE}; once a fix is committed, npm run test:release-live -- --keep --from-candidate starts again from here with the new candidate`);
+    }
+  } else {
+    step(`the kept rehearsal goes back to before root's update, with the candidate at ${candidateTag}`);
+    root = await attachDisposableVm(resumed.root);
+    instance = await attachDisposableVm(resumed.instance);
+    if (!root || !instance) throw new Error('the kept rehearsal\'s VMs are gone, so its candidate steps cannot resume: run it again with --keep from the start');
+    await root.restore(BEFORE_CANDIDATE);
+    await instance.restore(BEFORE_CANDIDATE);
+    await releaseTagsOnRoot(root, previous, candidate, candidateTag, false);
+    await keepRootSession(`the kept ${PREVIOUS_LABEL}`);
+    c.cookie = await handoff();
+    note(`root and the instance are back on ${PREVIOUS_LABEL} as they were before root's update; ${CANDIDATE_REF} and its update.sh are the candidate's`);
+  }
 
   step(`root: update.sh ${candidateTag} refuses while a workflow runs on root's Temporal, then updates`);
   const temporal = (await sh(root, "sudo docker ps --filter label=com.docker.compose.service=temporal --format '{{.Names}}'")).trim().split('\n')[0]!;
@@ -464,7 +497,7 @@ async function main(): Promise<void> {
   assert.ok(upgraded.ended.includes('Complete'), `the upgrade job did not complete: ${upgraded.ended}`);
   assert.ok(upgradedToReady(upgraded.trail, previousTag, candidateTag), 'root did not hear the upgrade, then its setup, then ready');
   await allOn(candidateTag);
-  cookie = await handoff();
+  c.cookie = await handoff();
   await appAnswers();
   (await repositoryWorks(`upgraded to ${candidateTag}`));
   await sandboxedRun('release-live-upgraded');
@@ -509,7 +542,7 @@ async function main(): Promise<void> {
   assert.equal((await https(instanceHost, '/api/auth/sign-in')).status, 200, 'the instance stopped answering at its address after the failed upgrade');
   assert.equal((await mine()).status, 'failed');
   assert.ok((await mine()).detail?.startsWith(`${UPGRADE_WORDS.rolledBack(nothing, candidateTag)}: `), `root shows ${(await mine()).detail}`);
-  cookie = await handoff();
+  c.cookie = await handoff();
   await appAnswers();
   note(`after the failed upgrade: root shows it failed and rolled back, and sign-in through root, the handoff and the app's address still work`);
   const helmHistory = await helm('history instance');
@@ -544,7 +577,7 @@ async function main(): Promise<void> {
     assert.ok(held.ended.includes('Failed'), `the check-in offered a release below the instance's data did not refuse it: ${held.ended}`);
     assert.deepEqual(held.trail[held.trail.length - 1], { status: 'failed', detail: UPGRADE_WORDS.belowData(previousTag, raised) });
     await allOn(candidateTag);
-    cookie = await handoff();
+    c.cookie = await handoff();
     note(`${candidateTag} moved the instance's data forward for good (data version ${raised}), so root's rollback to ${previousTag} leaves it on ${candidateTag}: its check-in refused the older release and changed nothing`);
   } else {
     const revisions = (JSON.parse(await helm('history instance -o json')) as Array<{ revision: number }>).map((entry) => entry.revision);
@@ -558,7 +591,7 @@ async function main(): Promise<void> {
     assert.ok(rolledBack.ended.includes('Complete'), `the check-in after the rollback did not complete: ${rolledBack.ended}`);
     assert.deepEqual(rolledBack.trail[rolledBack.trail.length - 1], { status: 'ready', detail: `Running ${previousTag}` });
     await allOn(previousTag);
-    cookie = await handoff();
+    c.cookie = await handoff();
     const pulled = (await updatesNow()).releases.find((row) => row.imageTag === candidateTag);
     assert.ok(pulled?.withdrawn && !pulled.choosable, `root did not withdraw ${candidateTag} when it rolled back: ${JSON.stringify(pulled)}`);
     note(`root withdrew ${candidateTag} (${pulled.withdrawn.by}), so the instance on automatic updates followed it down and is not offered it`);
@@ -573,7 +606,7 @@ async function main(): Promise<void> {
   await noSelinuxDenials(root, 'the whole rehearsal');
   note('SELinux denied root nothing through the whole rehearsal');
 
-  console.log(`\nrelease live — PASS in ${minutes(begun)} (instance ${instanceId})`);
+  console.log(`\nrelease live — PASS in ${minutes(begun)} (instance ${c.instanceId})`);
   passed = true;
 }
 

@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { UPDATE_COPIES, endsWith, failedUpgradeReports, imageTagOf, inFlightRefusal, unsignedRefusal, labDnsmasq, labFirewall, labHostsLine, noted, revisionRunning, selinuxDenials, STAND_IN_REF, temporalCli, UNHOSTABLE_RELEASES, unhostable, upgradedToReady } from './release-lab.js';
+import { UPDATE_COPIES, endsWith, failedUpgradeReports, imageTagOf, inFlightRefusal, unsignedRefusal, labDnsmasq, labFirewall, labHostsLine, noted, revisionRunning, selinuxDenials, STAND_IN_REF, temporalCli, UNHOSTABLE_RELEASES, unhostable, upgradedToReady, carriedFrom, CARRIED_FIELDS } from './release-lab.js';
 
 describe('the release lab', () => {
   it('names an image by the first twelve characters of its commit', () => {
@@ -74,6 +74,15 @@ describe('the release lab', () => {
     expect(upgradedToReady([upgrading, { status: 'failed', detail: 'Koala on desk stopped setting itself up' }, { status: 'ready', detail: 'Ready' }], 'a', 'b')).toBe(false);
     expect(upgradedToReady([{ status: 'ready', detail: 'Upgraded to b' }], 'a', 'b')).toBe(false);
     expect(upgradedToReady([{ status: 'installing', detail: 'Upgrading from a to c' }, { status: 'ready', detail: 'Ready' }], 'a', 'b')).toBe(false);
+  });
+
+  it('reads what a kept rehearsal carries to its candidate steps, and refuses a file missing any of it, naming what', () => {
+    const vm = { name: 'release-root', workDir: '/w/root', port: 2222, k3sApiPort: 6443, username: 'almalinux', monitorPath: '/w/root/monitor.sock' };
+    const carried = Object.fromEntries(CARRIED_FIELDS.map((field) => [field, field === 'root' || field === 'instance' ? vm : `${field}-value`]));
+    expect(carriedFrom(JSON.stringify(carried))).toEqual(carried);
+    const { deploymentId: _gone, ...short } = carried;
+    expect(() => carriedFrom(JSON.stringify(short))).toThrow('the kept rehearsal carries no deploymentId, so its candidate steps cannot resume: run it again with --keep from the start');
+    expect(() => carriedFrom('not json')).toThrow(/is not what a kept rehearsal writes/);
   });
 
   it('runs update.sh beside exactly the files the release watch copies for it', () => {

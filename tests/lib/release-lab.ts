@@ -1,3 +1,4 @@
+import type { VmState } from './disposable-vm.js';
 import { UPGRADE_WORDS } from '../../apps/backend/src/instances/lib/self-upgrade.js';
 
 export const UPDATE_COPIES = ['update.sh', 'cdktf-bindings.sh', 'verify-release.sh', 'lab.sh', 'root-tls.sh'] as const;
@@ -79,3 +80,20 @@ export const UNHOSTABLE_RELEASES: readonly UnhostableRelease[] = [
 export const unhostable = (tag: string): UnhostableRelease | undefined => UNHOSTABLE_RELEASES.find((release) => release.tag === tag);
 
 export const STAND_IN_REF = 'v2099.12.29';
+
+export const CARRIED_FIELDS = ['stamp', 'password', 'work', 'previous', 'previousTag', 'root', 'instance', 'rootCookie', 'cookie', 'instanceId', 'projectId', 'repoFile', 'deploymentId', 'registry'] as const;
+
+export type Carried = Record<Exclude<(typeof CARRIED_FIELDS)[number], 'root' | 'instance'>, string> & { root: VmState; instance: VmState };
+
+export function carriedFrom(text: string): Carried {
+  let read: Record<string, unknown>;
+  try {
+    read = JSON.parse(text) as Record<string, unknown>;
+  } catch {
+    throw new Error(`${text.slice(0, 60)} is not what a kept rehearsal writes`);
+  }
+  for (const field of CARRIED_FIELDS) {
+    if (read[field] === undefined || read[field] === '') throw new Error(`the kept rehearsal carries no ${field}, so its candidate steps cannot resume: run it again with --keep from the start`);
+  }
+  return read as unknown as Carried;
+}
