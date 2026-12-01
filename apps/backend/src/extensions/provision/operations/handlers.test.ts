@@ -137,6 +137,12 @@ describe('setting up a piece', () => {
     expect(pieceOf(input.recordId, 'searxng')).toMatchObject({ state: 'failed', why: 'Temporal is not answering: connection refused' });
   });
 
+  it('hands the attempt back, failing no piece, when Temporal drops the call for now, so the run tries again and takes up the piece where it is', async () => {
+    answers.searxng = Object.assign(new Error('4 DEADLINE_EXCEEDED: context deadline exceeded'), { name: 'ServiceError', cause: Object.assign(new Error('context deadline exceeded'), { code: 4 }) });
+    await expect(ops()['provision.service']!(request(input, { service: 'searxng' }))).rejects.toThrow('DEADLINE_EXCEEDED');
+    expect(pieceOf(input.recordId, 'searxng')?.state).not.toBe('failed');
+  });
+
   it('sets up monitoring as its own piece, and only the collector on another machine', async () => {
     records.set(collector.recordId, opened(collector));
     expect(await ops()['provision.monitoring']!(request(input))).toEqual({ exit: 'done', outputs: {} });

@@ -1,3 +1,4 @@
+import { failureOf } from '@koala/engine-core/failures';
 import type { NodeRequest, StepResult } from '@koala/agent-engine/procedure';
 import { PROVISION_REASONS, type ProvisionPieceKey, type ProvisionTarget } from '@koala/engine-core/koala-install';
 import {
@@ -71,7 +72,10 @@ export function createProvisionOperations(deps: ProvisionOperationDeps): Record<
     const unstarted = await written(run.recordId, (record) => pieceHeard(record, pieceProgress(record, key, { state: 'started' }), now()));
     if (unstarted) return unstarted;
     const result = await deps.pieces.run({ ownerId: run.ownerId, recordId: run.recordId, target: run.target, revision: run.revision, piece: key }, request.run.signal)
-      .catch((err: unknown): ProvisionPieceResult => ({ ok: false, why: reasonOf(err) }));
+      .catch((err: unknown): ProvisionPieceResult => {
+        if (failureOf(err).kind === 'temporary') throw err;
+        return { ok: false, why: reasonOf(err) };
+      });
     const change = result.ok ? { state: 'done' as const } : { state: 'failed' as const, why: result.why };
     const unheard = await written(run.recordId, (latest) => pieceHeard(latest, pieceProgress(latest, key, change), now()));
     if (unheard) return unheard;
