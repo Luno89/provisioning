@@ -150,7 +150,7 @@ export class InfisicalPlatform extends Construct {
       version: INFISICAL_OPERATOR_CHART_VERSION,
       repository: INFISICAL_CHART_REPO,
       dependsOn: [standalone],
-      set: [],
+      set: [{ name: "controllerManager.manager.args", value: "{--metrics-bind-address=:8443,--health-probe-bind-address=:8081}" }],
     });
   }
 }

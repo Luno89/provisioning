@@ -232,6 +232,11 @@ describe("Infisical", () => {
     });
   });
 
+  it("runs the secrets operator's one replica without leader election, so an API server slow to answer does not stop it, keeping its metrics and health addresses", () => {
+    const operator = releases(s()).find((r) => r.chart === "secrets-operator");
+    expect(setOf(operator)["controllerManager.manager.args"]).toBe("{--metrics-bind-address=:8443,--health-probe-bind-address=:8081}");
+  });
+
   it("runs one Infisical with the memory its migrations were measured to need, set where the chart reads them, so a person's machine holds one copy", () => {
     expect(setOf(releases(s()).find((r) => r.chart === "infisical-standalone"))).toMatchObject({
       "infisical.replicaCount": "1",
