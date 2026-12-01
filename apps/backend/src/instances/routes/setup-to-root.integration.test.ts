@@ -56,7 +56,7 @@ describe('the instance telling root how its setup goes, through root\'s real rou
     await db.instances.updateInstall((await record()).id, 'install-1', { 'install.state': 'ready', status: 'ready', detail: 'Ready' });
     expect(await reporter.setup({ revision: 3, run: 'run-3', progress: setUp })).toEqual({ ok: true });
     expect(await reporter.status({ status: 'installing', detail: 'Running v1', imageTag: 'v1', revision: 1 })).toEqual({ ok: true });
-    expect(await record()).toMatchObject({ status: 'installing', setup: { revision: 1, abandoned: 3 } });
+    expect(await record()).toMatchObject({ status: 'installing', setup: { revision: 1, abandoned: 3 }, setupAsked: { revision: 1 } });
     expect(await reporter.setup({ revision: 3, run: 'run-3', progress: { ...gitea, state: 'started' } })).toMatchObject({ ok: false, status: 409 });
     expect(await reporter.setup({ revision: 1, run: 'run-1', progress: setUp })).toEqual({ ok: true });
     expect(await instances.mine('bo')).toMatchObject({ status: 'ready', detail: 'Running v1' });

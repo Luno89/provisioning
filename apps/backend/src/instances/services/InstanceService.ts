@@ -349,7 +349,9 @@ export class InstanceService {
     const rolledBack = revision !== undefined && instance.setup && revision < instance.setup.revision ? rolledBackTo(instance.setup, revision, this.now().toISOString()) : undefined;
     const setup = rolledBack ?? instance.setup;
     const said = statusSettled({ status: report.status as InstanceStatus, detail: detail ?? '' }, revision, setup, instance.machine);
-    const saved = await this.save(instance, { status: said.status, detail: said.detail || detail, url, meshIp, running, ...moved, ...(dataVersion ? { dataVersion } : {}), ...(rolledBack ? { setup: rolledBack } : {}) });
+    const asked = rolledBack ? { setup: rolledBack, setupAsked: { revision: rolledBack.revision, run: rolledBack.run, at: rolledBack.at } } : {};
+    const saved = await this.save(instance, { status: said.status, detail: said.detail || detail, url, meshIp, running, ...moved, ...(dataVersion ? { dataVersion } : {}), ...asked });
+    if (rolledBack) this.settings.tell?.(saved.id, SETUP_AGAIN_ASKED);
     if (report.presence !== true && !this.settings.connected?.(instance.id)) await this.store.instances.savePresence(instance, false);
     if (saved.status !== instance.status || saved.meshIp !== instance.meshIp) this.routesChanged();
     if (saved.status !== instance.status) this.settings.serviceChanged?.(saved);

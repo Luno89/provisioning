@@ -242,6 +242,18 @@ describe('setting Koala up after its chart', () => {
     await provisioning.close();
   });
 
+  it('sets up the revision a rollback put back when root asks, though a later revision\'s setup was the last it ran and its own was up', async () => {
+    const { provisioning, store, started, root } = setUp({ revision: 1 });
+    await store.openProvisioning(earlier(KOALA, 1, 'a', { state: 'up', pieces: upPieces(earlier(KOALA, 1, 'a')) }));
+    await store.openProvisioning(earlier(KOALA, 3, 'bb', { state: 'up', pieces: upPieces(earlier(KOALA, 3, 'bb')) }));
+    root.setupAsked.mockResolvedValue('2026-11-18T09:00:00.000Z');
+    const run = await provisioning.rootAsked();
+    expect(started).toHaveLength(1);
+    expect(started[0]).toMatchObject({ revision: 1 });
+    expect(run?.revision).toBe(1);
+    await provisioning.close();
+  });
+
   it('runs one setup for one ask heard twice at once, as root tells it and as it reconnects', async () => {
     const { provisioning, store, started, root } = setUp();
     await store.openProvisioning(earlier(KOALA, 4, 'a', { state: 'failed', why: 'The egress proxy: no room' }));
