@@ -149,7 +149,7 @@ describe('dev finding this computer\'s Koala stopped setting itself up', () => {
       'dev asks it to set itself up again from where it stopped',
       'your Koala is installing: Asking Koala on desk to set itself up again from Gitea, your repositories and images',
       'your Koala is installing: Koala on desk is setting itself up: Gitea, your repositories and images, waiting for gitea-0',
-      'your Koala is ready: Ready',
+      'your Koala is ready: Running t',
     ]);
   });
 
@@ -189,7 +189,7 @@ describe('dev finding this computer\'s Koala stopped setting itself up', () => {
       'your Koala is failed: Koala on desk stopped setting itself up at Monitoring: prometheus would not start',
       'dev asks it to set itself up again from where it stopped',
       'your Koala is installing: Asking Koala on desk to set itself up again from Monitoring',
-      'your Koala is ready: Ready',
+      'your Koala is ready: Running t',
     ]);
   });
 });

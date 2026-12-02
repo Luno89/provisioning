@@ -602,5 +602,11 @@
    "at": "2026-12-01T22:34:19.508Z",
    "why": "root's packages on AlmaLinux > are each there and running at the pinned version, and running the step again changes nothing: expected 'feab290300e2c5a10e2ea38569ff639a5f7b8…' to be 'd8015c9d647771b3c942dc487e3cf07fb5132…' // Object.is equality"
   }
+ ],
+ "apps/backend/src/scripts/dev-machine.integration.test.ts": [
+  {
+   "at": "2026-12-02T00:10:55.196Z",
+   "why": "dev finding this computer's Koala stopped setting itself up > asks root to set it up again from where it stopped, and follows the new attempt until it is ready: expected [ …(5) ] to deeply equal [ …(5) ]\ndev finding this computer's Koala stopped setting itself up > asks again for a later failure of the same revision, and never takes the failure it asked about for the answer: expected [ …(4) ] to deeply equal [ …(4) ]"
+  }
  ]
 }
