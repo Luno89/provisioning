@@ -129,6 +129,13 @@ describe('joining a fresh Linux machine with --yes', () => {
     expect(ran.said).toContain('on the private network as 100.64.0.7');
   });
 
+  it('stops, saying so, when Tailscale does not take the key root gave, rather than waiting for a machine that will never be online', async () => {
+    const world = machine({ tailscale: { installed: true, keyRefused: true }, executables: ['/usr/bin/systemctl'] });
+    const ran = await join(world, ['--yes', '--no-cluster', 'the-code']);
+    expect(ran.code).toBe(1);
+    expect(ran.said).toContain('Tailscale is NeedsLogin after joining https://mesh.root.test, so the key was not taken');
+  });
+
   it('makes the person Tailscale\'s operator, the one thing of the mesh it asks sudo for, and joins the mesh as them', async () => {
     const world = machine({ tailscale: { installed: true }, executables: ['/usr/bin/systemctl'] });
     const ran = await join(world, ['--yes', '--no-cluster', 'the-code']);

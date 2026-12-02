@@ -43,7 +43,6 @@ const removedHere = async (closing: () => Promise<unknown>): Promise<void> => {
 };
 
 const removeHere = () => removeThisMachine(machineCluster, () => forgetThisMachine(say), say);
-const startOverHere = () => startOver(machineCluster, () => forgetThisMachine(say), say);
 
 const thisComputer = (service: ReturnType<typeof serviceManagerOf>): AgentPlace => ({
   agentDir: AGENT_DIR,
@@ -137,7 +136,7 @@ if (command === 'join') {
   });
 } else {
   const ONCE = ['version', 'remove', 'start-over'];
-  const started = command === 'version' ? sayVersion() : command === 'remove' ? removeHere() : command === 'start-over' ? startOverHere() : main();
+  const started = command === 'version' ? sayVersion() : command === 'remove' ? removeHere() : command === 'start-over' ? startOver(machineCluster, say) : main();
   started.then(() => {
     if (ONCE.includes(command ?? '')) process.exit(0);
   }, (err: Error) => {

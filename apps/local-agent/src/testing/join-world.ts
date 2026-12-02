@@ -11,7 +11,7 @@ export interface WorldOptions {
   uid?: number;
   files?: Record<string, string>;
   executables?: string[];
-  tailscale?: { server?: string; ip?: string; installed?: boolean; noAddress?: boolean; online?: boolean; operator?: string };
+  tailscale?: { server?: string; ip?: string; installed?: boolean; noAddress?: boolean; online?: boolean; operator?: string; keyRefused?: boolean };
   userSystemd?: boolean;
   refuse?: (command: Command) => Answer | undefined;
   root?: (body: Record<string, unknown>) => { status: number; body: unknown };
@@ -110,7 +110,7 @@ export function joinWorld(options: WorldOptions = {}): World {
       case 'lspci': return options.pci === false || args.join(' ') !== '-vmmnnk' ? undefined : { stdout: options.pci ?? '' };
       case 'tailscale':
         if (at(0) === 'debug') return { stdout: JSON.stringify({ ControlURL: mesh.server ?? 'https://controlplane.tailscale.com', LoggedOut: mesh.server === undefined, WantRunning: mesh.server !== undefined, OperatorUser: mesh.operator ?? '', Config: { PrivateNodeKey: 'privkey:never-shown' } }) };
-        if (at(0) === 'status') return { stdout: JSON.stringify({ BackendState: mesh.server === undefined ? 'NeedsLogin' : 'Running', Self: { Online: mesh.online } }) };
+        if (at(0) === 'status') return { stdout: JSON.stringify({ BackendState: mesh.server === undefined || options.tailscale?.keyRefused ? 'NeedsLogin' : 'Running', Self: { Online: mesh.online } }) };
         if (['set', 'up', 'logout'].includes(at(0)) && !command.sudo && mesh.operator !== 'ada') return { code: 1, stderr: 'Access denied: prefs write access denied\n\nUse \'sudo tailscale ' + at(0) + '\'.' };
         if (at(0) === 'set' && at(1).startsWith('--operator=')) {
           mesh.operator = at(1).slice('--operator='.length);
@@ -120,7 +120,7 @@ export function joinWorld(options: WorldOptions = {}): World {
         if (at(0) === 'up') {
           mesh.server = args.find((arg) => arg.startsWith('--login-server='))?.slice('--login-server='.length);
           mesh.ip = options.tailscale?.noAddress ? undefined : '100.64.0.7';
-          mesh.online = true;
+          mesh.online = !options.tailscale?.keyRefused;
           return {};
         }
         return { code: 1 };

@@ -1,6 +1,12 @@
+import { existsSync } from 'node:fs';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import type { Processes } from '@koala/engine-core/processes';
 import { describe, expect, it, vi } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 import { K3S_RESET, K3S_UNINSTALL, type ClusterHost } from './machine-cluster.js';
+import { configFile } from './machine-config.js';
 import { removeThisMachine, serviceFiles, startOver, stopServiceCommands } from './machine-removal.js';
 
 const machineWith = (k3s: { before: boolean; after: boolean }) => {
@@ -41,31 +47,42 @@ describe('removing this machine, as root asks or as the reset does', () => {
   });
 });
 
-const resettable = (has: boolean) => {
+const resettable = async (has: boolean) => {
   const host = mock<ClusterHost>();
   const ran: string[] = [];
   host.exists.calledWith(K3S_RESET).mockResolvedValue(has);
   host.run.mockImplementation(async (file, args) => { ran.push([file, ...args].join(' ')); return ''; });
-  return { host, ran };
+  const config = await mkdtemp(path.join(os.tmpdir(), 'koala-start-over-'));
+  const env = { XDG_CONFIG_HOME: config };
+  await mkdir(path.dirname(configFile(env)), { recursive: true });
+  await writeFile(configFile(env), '{"deviceId":"desk"}');
+  const processes = { run: async (command: { command: string; args?: readonly string[] }) => { ran.push([command.command, ...(command.args ?? [])].join(' ')); return { code: 0, stdout: '', stderr: '' }; } } as unknown as Processes;
+  return { host, ran, env, processes, settingsKept: () => existsSync(configFile(env)), done: () => rm(config, { recursive: true, force: true }) };
 };
 
 describe('starting this machine over, as dev\'s reset does, without a password', () => {
-  it('empties its cluster, keeping k3s installed, signs out of the private network and forgets the machine', async () => {
-    const { host, ran } = resettable(true);
-    const forget = vi.fn(async () => undefined);
-    await startOver(host, forget, () => undefined);
-    expect(ran).toEqual([`sudo -n ${K3S_RESET}`, 'tailscale logout']);
-    expect(host.wanted).toHaveBeenCalledWith(false);
-    expect(host.letKoalaGo).toHaveBeenCalledOnce();
-    expect(forget).toHaveBeenCalledOnce();
+  it('empties its cluster, keeping k3s installed, signs out of the private network, and forgets the machine: its settings gone and its service stopped', async () => {
+    const machine = await resettable(true);
+    try {
+      await startOver(machine.host, () => undefined, machine.env, machine.processes);
+      expect(machine.ran).toEqual([`sudo -n ${K3S_RESET}`, 'tailscale logout', 'systemctl --user disable --now koala-machine.service']);
+      expect(machine.host.wanted).toHaveBeenCalledWith(false);
+      expect(machine.host.letKoalaGo).toHaveBeenCalledOnce();
+      expect(machine.settingsKept()).toBe(false);
+    } finally {
+      await machine.done();
+    }
   });
 
   it('does nothing, saying how, on a machine whose join did not write the way to start its cluster over', async () => {
-    const { host, ran } = resettable(false);
-    const forget = vi.fn(async () => undefined);
-    await expect(startOver(host, forget, () => undefined)).rejects.toThrow(`${K3S_RESET} is not on this machine: run the join again, which asks sudo once to write it, or remove the machine instead`);
-    expect(ran).toEqual([]);
-    expect(forget).not.toHaveBeenCalled();
+    const machine = await resettable(false);
+    try {
+      await expect(startOver(machine.host, () => undefined, machine.env, machine.processes)).rejects.toThrow(`${K3S_RESET} is not on this machine: run the join again, which asks sudo once to write it, or remove the machine instead`);
+      expect(machine.ran).toEqual([]);
+      expect(machine.settingsKept()).toBe(true);
+    } finally {
+      await machine.done();
+    }
   });
 });
 
