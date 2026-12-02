@@ -232,3 +232,13 @@ export function provisionedFor(records: readonly ProvisioningRecord[], clusterId
   const working = last.pieces.find((piece) => piece.state === 'working') ?? last.pieces.find((piece) => piece.state === 'waiting');
   return { state: 'waiting', line: working ? `${working.title}: ${working.line ?? (working.state === 'working' ? 'under way' : 'waiting to start')}` : `setting up ${nameOf(last.target)}` };
 }
+
+const STOPPED = 'the run was stopped';
+
+export function pieceResultOf(ending: { ended: unknown } | { failed: string }, stoppedByItsRun: boolean, workflowId: string): ProvisionPieceResult {
+  if ('failed' in ending) return { ok: false, why: stoppedByItsRun ? STOPPED : ending.failed };
+  const answer = ending.ended as { ok?: unknown; why?: unknown } | null;
+  if (answer?.ok === true) return { ok: true };
+  if (answer?.ok === false && typeof answer.why === 'string' && answer.why) return { ok: false, why: answer.why };
+  throw new Error(`${workflowId} answered ${JSON.stringify(ending.ended)}, which is not what a piece answers: ok, or not ok with why`);
+}

@@ -2,7 +2,7 @@ import type { LocalAgentDeviceMetadata } from '../../platform/index.js';
 import { collectionIn, copied, MemoryRecords, type Collections } from '../../platform/testing/memory-records.js';
 import type { MachineJoinCode } from '../lib/machines.js';
 import type { Watching } from '../../platform/index.js';
-import type { DeviceChange, DeviceWait, JoinChange, MachinesStore } from '../store.js';
+import type { DeviceChange, DeviceGoneWait, DeviceWait, JoinChange, MachinesStore } from '../store.js';
 
 const defined = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 
@@ -46,7 +46,11 @@ export class MemoryMachinesStore implements MachinesStore {
     for (const gone of this.deletionWatchers) gone(id);
   }
 
-  async untilDeviceGone(id: string, stop: AbortSignal): Promise<DeviceWait> {
+  untilDeviceGone(id: string, stop: AbortSignal): DeviceGoneWait {
+    return { ready: Promise.resolve(), gone: this.gone(id, stop) };
+  }
+
+  private async gone(id: string, stop: AbortSignal): Promise<DeviceWait> {
     if (stop.aborted) return 'stopped';
     if (!this.devices.all().some((device) => device.id === id)) return 'removed';
     return new Promise<DeviceWait>((done) => {

@@ -3,7 +3,7 @@ import { PROVISION_DONE_STAGE, PROVISION_PIECES, PROVISION_PROGRESS, provisionRe
 import { progressOf } from '@koala/engine-core/machine-progress';
 import { PLATFORM_PLAN } from './platform-provision.js';
 import {
-  againPieces, openedRecord, pieceHeard, pieceProgress, piecesFor, progressSince, provisionedFor, provisioningView, withPatch, provisionPieceWorkflowId, provisionRunId,
+  againPieces, openedRecord, pieceHeard, pieceResultOf, pieceProgress, piecesFor, progressSince, provisionedFor, provisioningView, withPatch, provisionPieceWorkflowId, provisionRunId,
   provisionWorkflowId, recordedOn, rootReportOf, runEnded, setUpProgress, startDecision, type HeardPatch, type ProvisioningRecord,
 } from './provisioning.js';
 
@@ -245,5 +245,21 @@ describe('writing what a piece says onto its run\'s record', () => {
     const ended = { ...opened(), state: 'failed' as const, why: 'stopped', endedAt: LATER };
     expect(await recordedOn(kept(ended).records, ended.id, (record) => record)).toEqual({ ended });
     expect(await recordedOn(kept(undefined).records, 'nowhere', (record) => record)).toEqual({ gone: true });
+  });
+});
+
+describe('what a piece of a setup answers once its workflow ends', () => {
+  it('is up when the piece says so, and the piece\'s own why when it says it can never come up', () => {
+    expect(pieceResultOf({ ended: { ok: true } }, false, 'piece-1')).toEqual({ ok: true });
+    expect(pieceResultOf({ ended: { ok: false, why: 'the volume is full' } }, false, 'piece-1')).toEqual({ ok: false, why: 'the volume is full' });
+  });
+
+  it('says the run was stopped when its run stopped it, and the workflow\'s own failure otherwise, including when only the attempt following it was over', () => {
+    expect(pieceResultOf({ failed: 'cancelled' }, true, 'piece-1')).toEqual({ ok: false, why: 'the run was stopped' });
+    expect(pieceResultOf({ failed: 'the chart could not be read' }, false, 'piece-1')).toEqual({ ok: false, why: 'the chart could not be read' });
+  });
+
+  it('refuses an answer that is not a piece\'s result rather than reading it as up', () => {
+    expect(() => pieceResultOf({ ended: { done: true } }, false, 'piece-1')).toThrow('piece-1 answered {"done":true}, which is not what a piece answers: ok, or not ok with why');
   });
 });

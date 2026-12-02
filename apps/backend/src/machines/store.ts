@@ -28,6 +28,7 @@ export interface DeviceChange {
 }
 
 export type DeviceWait = 'removed' | 'stopped';
+export interface DeviceGoneWait { ready: Promise<void>; gone: Promise<DeviceWait> }
 
 export interface MachinesStore extends AreaStore {
   getLocalAgentDevices(): Promise<LocalAgentDeviceMetadata[]>;
@@ -36,7 +37,7 @@ export interface MachinesStore extends AreaStore {
   deleteLocalAgentDevice(id: string): Promise<void>;
   markDevicesRemoving(ownerId: string, startedAt: string): Promise<{ id: string; name: string }[]>;
   watchDeviceRemovals(on: (device: LocalAgentDeviceMetadata) => void): Watching;
-  untilDeviceGone(id: string, stop: AbortSignal): Promise<DeviceWait>;
+  untilDeviceGone(id: string, stop: AbortSignal): DeviceGoneWait;
   saveMachineJoinCode(code: MachineJoinCode): Promise<void>;
   takeMachineJoinCode(hash: string, usedAt: string): Promise<MachineJoinCode | undefined>;
   getMachineJoin(hash: string): Promise<MachineJoinCode | undefined>;
@@ -103,21 +104,28 @@ export class MongoMachinesStore implements MachinesStore {
     return watchWrites(() => this.localAgentDevices, { removal: { $exists: true } }, (doc) => on(fromDoc<LocalAgentDeviceMetadata>(doc)));
   }
 
-  async untilDeviceGone(id: string, stop: AbortSignal): Promise<DeviceWait> {
-    if (stop.aborted) return 'stopped';
+  untilDeviceGone(id: string, stop: AbortSignal): DeviceGoneWait {
+    if (stop.aborted) return { ready: Promise.resolve(), gone: Promise.resolve('stopped') };
     let ended!: (wait: DeviceWait) => void;
     const waited = new Promise<DeviceWait>((done) => { ended = done; });
+    let opened!: () => void;
+    const ready = new Promise<void>((done) => { opened = done; });
     const watching = watchDeletes(() => this.localAgentDevices, (deleted) => { if (deleted === id) ended('removed'); });
     const stopped = () => ended('stopped');
     stop.addEventListener('abort', stopped, { once: true });
-    try {
-      await Promise.race([watching.ready, waited]);
-      if (!(await this.localAgentDevices.findOne({ _id: id }, { projection: { _id: 1 } }))) ended('removed');
-      return await waited;
-    } finally {
-      stop.removeEventListener('abort', stopped);
-      await watching.close();
-    }
+    const gone = (async () => {
+      try {
+        await Promise.race([watching.ready, waited]);
+        if (!(await this.localAgentDevices.findOne({ _id: id }, { projection: { _id: 1 } }))) ended('removed');
+        opened();
+        return await waited;
+      } finally {
+        opened();
+        stop.removeEventListener('abort', stopped);
+        await watching.close();
+      }
+    })();
+    return { ready, gone };
   }
 
   async saveMachineJoinCode(code: MachineJoinCode): Promise<void> {

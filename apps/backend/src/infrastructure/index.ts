@@ -38,7 +38,7 @@ export { bindingProjection, bindingSecretName } from './lib/service-binding.js';
 export type { ProjectedBinding } from './lib/service-binding.js';
 export { existingOnCluster, orphanedIngressWebhook, PLATFORM_KINDS, PLATFORM_PLAN, platformSecretManifests, platformStackEnv, platformStackName, secretStamp } from './lib/platform-provision.js';
 export type { PlatformService as PlatformServicePlan, SecretSource, SecretValues } from './lib/platform-provision.js';
-export { heardPatch, openedRecord, pieceHeard, pieceProgress, piecesFor, progressSince, provisionedFor, provisioningView, provisionPieceWorkflowId, provisionRunId, provisionWorkflowId, recordedOn, rootReportOf, runEnded, setUpProgress, startDecision } from './lib/provisioning.js';
+export { heardPatch, openedRecord, pieceHeard, pieceResultOf, pieceProgress, piecesFor, progressSince, provisionedFor, provisioningView, provisionPieceWorkflowId, provisionRunId, provisionWorkflowId, recordedOn, rootReportOf, runEnded, setUpProgress, startDecision } from './lib/provisioning.js';
 export type { HeardPatch, PieceChange, Provisioned, Provisioner, ProvisioningRecord, ProvisioningRecords, ProvisionPieceInput, ProvisionPieceResult, ProvisionRunInput, Recorded, StartDecision } from './lib/provisioning.js';
 export { serviceNameFor, usableServiceName } from './lib/service-name.js';
 export { bootstrapScript, KOALA_REPOSITORY, READY_MARK, redacted, setupCodeFrom } from './lib/server-orders.js';

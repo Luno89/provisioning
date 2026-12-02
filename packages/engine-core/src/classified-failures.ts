@@ -27,6 +27,8 @@ export const ATTEMPT_OVER = 'AttemptOver';
 
 export const attemptOver = (reason: unknown): reason is CancelledFailure => reason instanceof CancelledFailure && reason.message !== 'CANCELLED';
 
+export const stoppedByItsRun = (signal: AbortSignal | undefined): boolean => signal?.aborted === true && !attemptOver(signal.reason);
+
 const overWithoutAsking = (signal: AbortSignal | undefined): string | undefined =>
   signal?.aborted && attemptOver(signal.reason) ? signal.reason.message : undefined;
 
