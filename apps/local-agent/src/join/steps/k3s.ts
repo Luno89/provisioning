@@ -121,7 +121,7 @@ const ruleWanted = async (ctx: JoinContext): Promise<string> => sudoRule(ctx.hos
 
 async function ruleState(ctx: JoinContext): Promise<StepState> {
   for (const command of sudoCommands(await systemctlOf(ctx))) {
-    const allowed = await ctx.commands.run({ command: 'sudo', args: ['-n', '-l', ...command.split(' ')], accept: [0, 1] }, SILENT);
+    const allowed = await ctx.commands.run({ command: 'sudo', args: ['-k', '-n', '-l', ...command.split(' ')], accept: [0, 1] }, SILENT);
     if (allowed.code !== 0) return { done: false, why: `sudo asks a password for ${command}` };
   }
   return DONE;

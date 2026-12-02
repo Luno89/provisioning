@@ -66,7 +66,18 @@ beforeAll(async () => {
   for (const dir of [machineRoot, home, bin, tools, state, served, agentDir]) mkdirSync(dir, { recursive: true });
   for (const name of REAL_TOOLS) symlinkSync(['/usr/bin', '/bin'].map((dir) => path.join(dir, name)).find((file) => existsSync(file))!, path.join(tools, name));
   writeFileSync(path.join(agentDir, 'bundle.sha256'), `${'a'.repeat(64)}\n`);
-  tool('sudo', `case "$1" in -v) exit 0 ;; -n) if [ "$2" = -l ]; then shift 2; grep -qF "$*" "$KOALA_MACHINE_ROOT/etc/sudoers.d/koala-k3s" 2>/dev/null && { echo "$*"; exit 0; }; echo "sudo: a password is required" >&2; exit 1; fi; [ -f '${state}/sudo-forgets' ] && { echo "sudo: a password is required" >&2; exit 1; }; exit 0 ;; --) shift ;; esac\nexec "$@"`);
+  tool('sudo', [
+    `S='${state}'`,
+    'ignore_kept=0',
+    '[ "$1" = -k ] && { ignore_kept=1; shift; }',
+    'case "$1" in',
+    '  -v) touch "$S/sudo-kept"; exit 0 ;;',
+    '  -n) if [ "$2" = -l ]; then shift 2; [ $ignore_kept = 0 ] && [ -f "$S/sudo-kept" ] && { echo "$*"; exit 0; }; grep -qF "$*" "$KOALA_MACHINE_ROOT/etc/sudoers.d/koala-k3s" 2>/dev/null && { echo "$*"; exit 0; }; echo "sudo: a password is required" >&2; exit 1; fi',
+    '    [ -f "$S/sudo-forgets" ] && { echo "sudo: a password is required" >&2; exit 1; }; exit 0 ;;',
+    '  --) shift ;;',
+    'esac',
+    'exec "$@"',
+  ].join('\n'));
   tool('apt-get', [
     `echo "$*" >> '${state}/apt-get.log'`,
     '[ "$1" = install ] || exit 0',

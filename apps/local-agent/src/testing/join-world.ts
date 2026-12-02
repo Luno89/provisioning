@@ -63,6 +63,7 @@ export function joinWorld(options: WorldOptions = {}): World {
   if (options.pci !== false) executables.add('/usr/bin/lspci');
   const service = { enabled: false, activeSince: undefined as number | undefined };
   let scratches = 0;
+  let passwordKept = false;
 
   const answer = (command: Command): Answer | undefined => {
     const refused = options.refuse?.(command);
@@ -71,8 +72,11 @@ export function joinWorld(options: WorldOptions = {}): World {
     const at = (index: number): string => args[index] ?? '';
     switch (command.command) {
       case 'sudo': {
-        if (at(0) !== '-n' || at(1) !== '-l') return {};
-        const asked = args.slice(2).join(' ');
+        const flags = args.slice(0, args.findIndex((arg) => !arg.startsWith('-')) === -1 ? args.length : args.findIndex((arg) => !arg.startsWith('-')));
+        if (flags.includes('-v')) { passwordKept = true; return {}; }
+        if (!flags.includes('-l')) return {};
+        const asked = args.slice(flags.length).join(' ');
+        if (passwordKept && !flags.includes('-k')) return { stdout: `${asked}\n` };
         const rule = files.get('/etc/sudoers.d/koala-k3s') ?? '';
         return rule.split(/NOPASSWD: /)[1]?.trim().split(', ').includes(asked) ? { stdout: `${asked}\n` } : { code: 1, stderr: 'sudo: a password is required' };
       }

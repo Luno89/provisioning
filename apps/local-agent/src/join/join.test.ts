@@ -110,11 +110,18 @@ describe('joining a fresh Linux machine with --yes', () => {
     expect(world.files.get(K3S_REGISTRIES)).toBe('mirrors:\n  "docker.io":\n    endpoint:\n      - "http://127.0.0.1:5101"\n  "registry.root.test:5000":\n    endpoint:\n      - "http://registry.root.test:5000"\n');
   });
 
+  it('writes the rule that lets the agent start k3s without a password even while sudo still keeps the password the person gave, which says yes to anything', async () => {
+    const world = machine({ files: { '/etc/os-release': UBUNTU }, executables: ['/usr/bin/systemctl'] });
+    const ran = await join(world, ['--yes', 'the-code']);
+    expect(ran.code, ran.said).toBe(0);
+    expect(world.files.get(K3S_SUDOERS)).toContain('NOPASSWD: /usr/bin/systemctl start k3s');
+  });
+
   it('asks sudo for the password once, and starts k3s never', async () => {
     const world = machine({ files: { '/etc/os-release': UBUNTU }, executables: ['/usr/bin/systemctl'] });
     await join(world, ['--yes', 'the-code']);
     expect(world.ran().filter((line) => line.startsWith('sudo -v'))).toHaveLength(1);
-    expect(world.ran().some((line) => !line.startsWith('sudo -n -l ') && /systemctl (enable|start|restart).*k3s/.test(line))).toBe(false);
+    expect(world.ran().some((line) => !line.startsWith('sudo -k -n -l ') && /systemctl (enable|start|restart).*k3s/.test(line))).toBe(false);
     expect(world.sudo()).toContainEqual(expect.stringMatching(/^sh \/tmp\/koala-join-\d+\/install\.sh$/));
   });
 
