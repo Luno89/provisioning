@@ -70,18 +70,37 @@ export async function onceNamespaceKnown(add: () => Promise<void>, namespace: st
   }
 }
 
-export async function untilConnected<T>(connect: () => Promise<T>, say: (line: string) => void, again: Reopening = reopening()): Promise<T> {
+async function askedUntil<T>(ask: () => Promise<{ got: T } | { notYet: string }>, waitingFor: string, refused: string, say: (line: string) => void, again: Reopening): Promise<T> {
   for (;;) {
+    let why: string;
     try {
-      return await connect();
+      const answer = await ask();
+      if ('got' in answer) return answer.got;
+      why = answer.notYet;
     } catch (err) {
       const failure = failureOf(err);
-      if (failure.kind === 'final') throw new Error(`Temporal cannot be reached: ${failure.reason}`, { cause: err });
-      say(`waiting for Temporal to answer: ${failure.reason}`);
+      if (failure.kind === 'final') throw new Error(`${refused}: ${failure.reason}`, { cause: err });
+      why = failure.reason;
     }
+    say(`${waitingFor}: ${why}`);
     await again.after();
   }
 }
+
+export const untilConnected = <T>(connect: () => Promise<T>, say: (line: string) => void, again: Reopening = reopening()): Promise<T> =>
+  askedUntil(async () => ({ got: await connect() }), 'waiting for Temporal to answer', 'Temporal cannot be reached', say, again);
+
+export const FRONTEND_SERVICE = 'temporal.api.workflowservice.v1.WorkflowService';
+const SERVING = 1;
+
+export interface TemporalHealth { check(request: { service: string }): Promise<{ status?: number | null }> }
+
+export const untilServing = (health: TemporalHealth, say: (line: string) => void, again: Reopening = reopening()): Promise<void> =>
+  askedUntil(async () => ((await health.check({ service: FRONTEND_SERVICE })).status === SERVING ? { got: undefined } : { notYet: 'it says it does not serve yet' }),
+    'waiting for Temporal\'s frontend to serve', 'Temporal\'s frontend cannot be asked whether it serves', say, again);
+
+export const untilRegistered = (register: () => Promise<void>, namespace: string, say: (line: string) => void, again: Reopening = reopening()): Promise<void> =>
+  askedUntil(async () => ({ got: await register() }), `waiting to register Temporal's namespace ${namespace}`, `Temporal's namespace ${namespace} cannot be registered`, say, again);
 
 export async function untilTemporalSetUp(asks: TemporalSetUpAsks, namespace: string, say: (line: string) => void, again: Reopening = reopening()): Promise<void> {
   for (;;) {

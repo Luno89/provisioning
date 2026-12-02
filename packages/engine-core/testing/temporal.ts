@@ -49,8 +49,10 @@ const carrying = (env: TestWorkflowEnvironment, payloads: TemporalPayloads): Tes
 
 const sealing = (payloads: TemporalPayloads) => ({ client: { dataConverter: payloadConverter(payloads) } });
 
-export async function localTemporal(payloads: TemporalPayloads = testPayloads()): Promise<TestTemporal> {
-  const env = await TestWorkflowEnvironment.createLocal({ server: { searchAttributes: [OWNER_ATTRIBUTE, PROJECT_ATTRIBUTE], executable: temporalServerExecutable() }, ...sealing(payloads) });
+export interface LocalTemporalAt { port?: number; bare?: boolean }
+
+export async function localTemporal(payloads: TemporalPayloads = testPayloads(), at: LocalTemporalAt = {}): Promise<TestTemporal> {
+  const env = await TestWorkflowEnvironment.createLocal({ server: { ...(at.bare ? {} : { searchAttributes: [OWNER_ATTRIBUTE, PROJECT_ATTRIBUTE] }), ...(at.port === undefined ? {} : { port: at.port }), executable: temporalServerExecutable() }, ...sealing(payloads) });
   return carrying(env, payloads);
 }
 

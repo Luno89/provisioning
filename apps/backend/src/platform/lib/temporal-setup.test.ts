@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Reopening } from '@koala/engine-core/reopening';
-import { onceNamespaceKnown, untilConnected, untilTemporalSetUp, type TemporalSetUpAsks } from './temporal-setup.js';
+import { onceNamespaceKnown, untilConnected, untilRegistered, untilServing, untilTemporalSetUp, type TemporalSetUpAsks } from './temporal-setup.js';
 
 const grpc = (code: number, message: string): Error => Object.assign(new Error(message), { code, details: message, metadata: {} });
 
@@ -118,6 +118,53 @@ describe('waiting for Temporal\'s namespace to be set up', () => {
 
     await expect(untilTemporalSetUp(asks, 'default', () => undefined, again)).rejects.toThrow('Temporal\'s namespace default cannot be set up: 7 PERMISSION_DENIED: Request unauthorized.');
     expect(asked.namespace).toBe(1);
+    expect(times()).toBe(0);
+  });
+});
+
+const SERVING = 1;
+const NOT_SERVING = 2;
+
+describe('the one setting up Temporal, waiting for Temporal itself to say it serves', () => {
+  it('waits while Temporal\'s frontend says it does not serve yet or cannot be reached, saying why, and goes on once it serves', async () => {
+    const answers = [() => ({ status: NOT_SERVING }), () => { throw grpc(14, '14 UNAVAILABLE: No connection established'); }, () => ({ status: SERVING })];
+    const asked: string[] = [];
+    const { again, times } = askedAgain();
+    const said: string[] = [];
+
+    await untilServing({ check: async ({ service }) => { asked.push(service); return answers[asked.length - 1]!(); } }, (line) => said.push(line), again);
+
+    expect(said).toEqual([
+      'waiting for Temporal\'s frontend to serve: it says it does not serve yet',
+      'waiting for Temporal\'s frontend to serve: it is unavailable: 14 UNAVAILABLE: No connection established',
+    ]);
+    expect(asked).toEqual(Array(3).fill('temporal.api.workflowservice.v1.WorkflowService'));
+    expect(times()).toBe(2);
+  });
+
+  it('ends at once with the reason when Temporal refuses for good', async () => {
+    const { again, times } = askedAgain();
+
+    await expect(untilServing({ check: async () => { throw grpc(7, '7 PERMISSION_DENIED: Request unauthorized.'); } }, () => undefined, again)).rejects.toThrow('Temporal\'s frontend cannot be asked whether it serves: 7 PERMISSION_DENIED');
+    expect(times()).toBe(0);
+  });
+
+  it('registers the namespace again while Temporal is still starting its own, and goes on once it is registered', async () => {
+    const answers = [() => { throw grpc(14, '14 UNAVAILABLE: temporal-system is not ready'); }, () => undefined];
+    let registered = 0;
+    const { again, times } = askedAgain();
+    const said: string[] = [];
+
+    await untilRegistered(async () => { answers[registered++]!(); }, 'default', (line) => said.push(line), again);
+
+    expect(said).toEqual(['waiting to register Temporal\'s namespace default: it is unavailable: 14 UNAVAILABLE: temporal-system is not ready']);
+    expect([registered, times()]).toEqual([2, 1]);
+  });
+
+  it('ends at once with the reason when registering the namespace is refused for good', async () => {
+    const { again, times } = askedAgain();
+
+    await expect(untilRegistered(async () => { throw grpc(7, '7 PERMISSION_DENIED: Request unauthorized.'); }, 'default', () => undefined, again)).rejects.toThrow('Temporal\'s namespace default cannot be registered: 7 PERMISSION_DENIED');
     expect(times()).toBe(0);
   });
 });

@@ -11,7 +11,7 @@ import { sharedPayloadBlobs } from './db-interface.js'
 import type { PlatformKeys } from './keys.js'
 import { temporalDial, type TemporalPlace } from './temporal-connection.js'
 import { thrownFor, type DependencyReporter } from './dependencies.js'
-import { KOALA_SEARCH_ATTRIBUTES, TEMPORAL_SYSTEM_NAMESPACE, onceNamespaceKnown, untilTemporalSetUp } from './temporal-setup.js'
+import { KOALA_SEARCH_ATTRIBUTES, TEMPORAL_SYSTEM_NAMESPACE, onceNamespaceKnown, untilRegistered, untilServing, untilTemporalSetUp } from './temporal-setup.js'
 import { temporalToken } from './temporal-auth.js'
 
 export interface TemporalClientSettings {
@@ -125,7 +125,8 @@ export async function readyNamespace(connection: Connection, namespace: string, 
     namespace,
     workflowExecutionRetentionPeriod: { seconds: Long.fromNumber(NAMESPACE_RETENTION_SECONDS) },
   })
-  await madeOrThere(() => (keys ? connection.withApiKey(keys.system, register) : register()))
+  await untilServing(connection.healthService, say)
+  await untilRegistered(() => madeOrThere(() => (keys ? connection.withApiKey(keys.system, register) : register())), namespace, say)
   await onceNamespaceKnown(() => registerOwnerAttribute(connection, namespace, keys?.namespace), namespace, say)
 }
 
