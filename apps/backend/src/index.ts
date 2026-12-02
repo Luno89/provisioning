@@ -539,6 +539,7 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
       exit: (code) => process.exit(Math.max(code, failed)),
     });
   };
+
   process.on('SIGINT', () => shutdown());
   process.on('SIGTERM', () => shutdown());
 

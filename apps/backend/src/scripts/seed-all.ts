@@ -11,6 +11,7 @@ import {
   migrateAgentHandOffs, migrateAgentTools, migrateMcpServers, migrateToDependencies, APPROVE_ASK_MIGRATION, dropApproveAskSetting,
 } from '../engine/index.js';
 import { seedToolCallParsers } from '../models/index.js';
+import { failedStep } from './failed-step.js';
 import { SHIPPED_DEPENDENCIES } from '../extensions/workspace-dependencies.js';
 import { seededGrants, seededPersonas } from '../extensions/seeds.js';
 
@@ -82,8 +83,5 @@ export async function seedHere(database: DatabaseSettings): Promise<void> {
 
 if (process.argv[1]?.endsWith('seed-all.ts')) {
   dotenv.config({ path: resolve(fileURLToPath(import.meta.url), '../../../.env'), quiet: true });
-  seedHere(databaseSettingsFrom(process.env)).catch((err) => {
-    console.error('[seed] failed:', err);
-    process.exit(1);
-  });
+  seedHere(databaseSettingsFrom(process.env)).catch(failedStep('seed'));
 }
