@@ -106,6 +106,21 @@ describe('a machine replacing its key when root offers', () => {
     expect(await read(file)).toEqual({ rootUrl: 'https://root.test', deviceId: 'desk', rootDir: dir, key: OLD });
   });
 
+  it('waits for root, saying why, when root cannot be heard as it starts with a new key pending, and settles once root answers', async () => {
+    const pending = newClientKey();
+    const file = await savedFile({ nextKey: pending });
+    const answers = [() => { throw new TypeError('fetch failed'); }, () => true];
+    let asked = 0;
+    let waited = 0;
+    const said: string[] = [];
+    const again = { get seconds() { return 5; }, take: () => 5000, later: () => { throw new Error('asked again through after()'); }, after: async () => { waited += 1; }, reset: () => undefined };
+
+    expect(await settleMachineKey(file, async () => answers[asked++]!(), (line) => said.push(line), again)).toBe(pending);
+
+    expect(said).toEqual(['waiting for root to say which key of this machine it keeps: the connection to it failed (fetch failed)']);
+    expect([asked, waited]).toEqual([2, 1]);
+  });
+
   it('settles on its key without asking root when it holds no new key beside it', async () => {
     const file = await savedFile();
     expect(await settleMachineKey(file, async () => { throw new Error('root was asked'); })).toBe(OLD);

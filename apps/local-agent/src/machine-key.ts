@@ -1,5 +1,7 @@
 import { readFile, rename, writeFile } from 'node:fs/promises';
 import { clientRefused, metricsClientManifest, newClientKey, type KeyReplacement, type MetricsClient } from '@koala/engine-core/root-client';
+import { failureOf } from '@koala/engine-core/failures';
+import { reopening, type Reopening } from '@koala/engine-core/reopening';
 import { metricsClientFile } from './machine-config.js';
 
 type Saved = Record<string, unknown> & { key?: unknown; nextKey?: unknown };
@@ -75,11 +77,25 @@ export async function heldMachineKey(file: string, clientOf: (key: string) => Ma
   };
 }
 
-export async function settleMachineKey(file: string, rootKeeps: (key: string) => Promise<boolean>): Promise<string> {
+async function rootAnswers(ask: () => Promise<boolean>, say: (line: string) => void, again: Reopening): Promise<boolean> {
+  for (;;) {
+    try {
+      return await ask();
+    } catch (err) {
+      const failure = failureOf(err);
+      if (failure.kind === 'final') throw err;
+      say(`waiting for root to say which key of this machine it keeps: ${failure.reason}`);
+    }
+    await again.after();
+  }
+}
+
+export async function settleMachineKey(file: string, rootKeeps: (key: string) => Promise<boolean>, say: (line: string) => void = (line) => console.warn(line), again: Reopening = reopening()): Promise<string> {
   const saved = await readSaved(file);
   const key = typeof saved.key === 'string' ? saved.key : '';
   if (typeof saved.nextKey !== 'string' || !saved.nextKey) return key;
-  const settled = await rootKeeps(saved.nextKey) ? saved.nextKey : key;
+  const next = saved.nextKey;
+  const settled = await rootAnswers(() => rootKeeps(next), say, again) ? next : key;
   await writeSaved(file, { ...withoutPending(saved), key: settled });
   return settled;
 }
