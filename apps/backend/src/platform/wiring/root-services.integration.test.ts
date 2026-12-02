@@ -64,6 +64,7 @@ describe('root\'s services from their pinned compose files, on this computer\'s 
       expect(await replicaSetProblem(client)).toContain('not as a replica set');
       expect(await provisioned(services, ['mongo'])).toEqual(['mongo done']);
       expect(await replicaSetProblem(client)).toBeUndefined();
+      expect(await client.db('admin').command({ hello: 1 })).toMatchObject({ setName: 'rs0', isWritablePrimary: true });
     } finally {
       await client.close();
     }

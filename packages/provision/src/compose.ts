@@ -19,7 +19,7 @@ export interface ComposeService {
   id: string;
   title: string;
   compose: ComposeProject;
-  answers: () => Promise<StepState>;
+  answers: (ctx: ComposeContext) => Promise<StepState>;
 }
 
 interface Container {
@@ -45,6 +45,13 @@ export function composeCommand(compose: ComposeProject, args: readonly string[])
     command: program,
     args: [...before, ...(compose.project !== undefined ? ['-p', compose.project] : []), ...compose.files.flatMap((file) => ['-f', file]), ...args],
   };
+}
+
+export async function composedEnvironment(ctx: ComposeContext, compose: ComposeProject, service: string): Promise<Record<string, string>> {
+  const { stdout } = await ctx.commands.run(composeCommand(compose, ['config', '--format', 'json']), quiet);
+  const environment = (JSON.parse(stdout) as { services?: Record<string, { environment?: Record<string, string> }> }).services?.[service]?.environment;
+  if (!environment) throw new Error(`compose has no service ${service} in ${compose.files.join(', ')}`);
+  return environment;
 }
 
 async function configured(ctx: ComposeContext, compose: ComposeProject): Promise<Map<string, string>> {

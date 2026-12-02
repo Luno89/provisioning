@@ -18,14 +18,14 @@ export interface Service<Context> {
   id: string;
   title: string;
   provider: Provider<Context>;
-  answers: () => Promise<StepState>;
+  answers: (ctx: Context) => Promise<StepState>;
 }
 
 const NOT_ANSWERING = 'it does not answer: ';
 
-async function answered<Context>(service: Service<Context>): Promise<StepState> {
+async function answered<Context>(ctx: Context, service: Service<Context>): Promise<StepState> {
   try {
-    return await service.answers();
+    return await service.answers(ctx);
   } catch (err) {
     const failure = failureOf(err);
     if (failure.kind === 'final') throw new Hopeless(failure.reason, { cause: err });
@@ -35,7 +35,7 @@ async function answered<Context>(service: Service<Context>): Promise<StepState> 
 
 async function stateOf<Context>(ctx: Context, service: Service<Context>): Promise<StepState> {
   const running = await service.provider.running(ctx);
-  return running.done ? answered(service) : running;
+  return running.done ? answered(ctx, service) : running;
 }
 
 export function serviceStep<Context extends ServiceContext>(service: Service<Context>): Step<Context> {
@@ -46,7 +46,7 @@ export function serviceStep<Context extends ServiceContext>(service: Service<Con
     check: (ctx) => stateOf(ctx, service),
     async apply(ctx, progress) {
       const running = await provider.running(ctx);
-      const answer = running.done ? await answered(service) : undefined;
+      const answer = running.done ? await answered(ctx, service) : undefined;
       await provider.start(ctx, progress, answer && !answer.done ? answer.why.replace(NOT_ANSWERING, '') : undefined);
       await waitUntil(
         `${service.title} to answer`,

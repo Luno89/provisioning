@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { fakeCommands, type Answer } from '../testing/fake-commands.js';
 import { memoryReporter } from '../testing/memory-reporter.js';
 import type { Command } from './commands.js';
-import { composeStep, type ComposeProject } from './compose.js';
+import { composedEnvironment, composeStep, type ComposeProject } from './compose.js';
 import { runSteps, type StepState } from './steps.js';
 import { stepFailureOf } from '../testing/step-failure.js';
 import type { WaitOptions } from './wait-until.js';
@@ -15,6 +15,7 @@ interface Container { state: string; exitCode?: number; hash: string; oneShot?: 
 
 interface Host {
   configured: Record<string, string>;
+  environment?: Record<string, Record<string, string>>;
   containers: Record<string, Container>;
   logs?: string;
   upFails?: boolean;
@@ -32,6 +33,7 @@ const docker = (host: Host) => fakeCommands((command): Answer | undefined => {
   }
   if (command.command !== 'docker' || JSON.stringify((command.args ?? []).slice(0, BASE.length)) !== JSON.stringify(BASE)) return undefined;
   const [verb, ...rest] = (command.args ?? []).slice(BASE.length);
+  if (verb === 'config' && rest.join(' ') === '--format json') return { stdout: JSON.stringify({ services: Object.fromEntries(Object.entries(host.environment ?? {}).map(([service, environment]) => [service, { environment }])) }) };
   if (verb === 'config') return { stdout: Object.entries(host.configured).map(([service, hash]) => `${service} ${hash}\n`).join('') };
   if (verb === 'ps') host.onPs?.(host);
   if (verb === 'ps') return { stdout: Object.entries(host.containers).map(([service, c]) => `${service}\t${c.state}\t${c.exitCode ?? 0}\t${c.hash}\t${c.oneShot ? 'true' : ''}\t${c.id ?? ''}\n`).join('') };
@@ -259,5 +261,17 @@ describe('a service started through its compose file', () => {
     });
     await runSteps([composeStep({ id: 'headscale', title: 'Headscale', compose: { program: ['/repo/bin/docker-compose'], files: ['/repo/docker-compose.headscale.yml'] }, answers: answering([]) })], { commands, wait: instant }, memoryReporter());
     expect(commands.ran[0]).toMatchObject({ command: '/repo/bin/docker-compose', args: ['-f', '/repo/docker-compose.headscale.yml', 'config', '--hash', '*'] });
+  });
+});
+
+describe('what compose gives a service in its environment', () => {
+  it('is read from compose itself, with every default and env file it applies, so nothing else keeps a copy', async () => {
+    const commands = docker({ configured: {}, containers: {}, environment: { mongodb: { MONGO_INITDB_ROOT_USERNAME: 'admin', MONGO_INITDB_ROOT_PASSWORD: 'from-compose' } } });
+    expect(await composedEnvironment({ commands }, PROJECT, 'mongodb')).toEqual({ MONGO_INITDB_ROOT_USERNAME: 'admin', MONGO_INITDB_ROOT_PASSWORD: 'from-compose' });
+  });
+
+  it('refuses, naming the service and the files, when compose has no such service', async () => {
+    const commands = docker({ configured: {}, containers: {}, environment: {} });
+    await expect(composedEnvironment({ commands }, PROJECT, 'mongodb')).rejects.toThrow('compose has no service mongodb in /repo/docker-compose.mongo.yml');
   });
 });

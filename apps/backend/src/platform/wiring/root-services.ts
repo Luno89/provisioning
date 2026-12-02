@@ -6,7 +6,7 @@ import { connect as tlsConnect } from 'node:tls';
 import type { Connection } from '@temporalio/client';
 import protos from '@temporalio/proto';
 import { connectTemporal } from '@koala/engine-core/temporal';
-import { composeProvider, composeStep, serviceStep, type ComposeContext, type ComposeProject, type Provider, type ServiceContext, type Step, type StepState } from '@koala/provision';
+import { composedEnvironment, composeProvider, composeStep, serviceStep, type ComposeContext, type ComposeProject, type Provider, type ServiceContext, type Step, type StepState } from '@koala/provision';
 import { mongoClientFor } from '../lib/collection.js';
 import { answerFailure, failureOf, stillDown } from '../lib/dependencies.js';
 import { ensureReplicaSet, replicaSetProblem } from '../lib/replica-set.js';
@@ -227,9 +227,20 @@ export function temporalSetUpStep(temporal: RootServices['temporal']): Step<Comp
   };
 }
 
-export function mongoAnswers(address: () => string): () => Promise<StepState> {
-  return async () => {
-    const client = mongoClientFor(`mongodb://${address()}/`);
+export type MongoSignIn<Context> = (ctx: Context) => Promise<string>;
+
+export const composedMongoAdmin = (compose: ComposeProject): MongoSignIn<ComposeContext> => async (ctx) => {
+  const environment = await composedEnvironment(ctx, compose, 'mongodb');
+  const user = environment.MONGO_INITDB_ROOT_USERNAME;
+  const password = environment.MONGO_INITDB_ROOT_PASSWORD;
+  if (!user || !password) throw new Error(`compose gives root's Mongo no admin to sign in as (MONGO_INITDB_ROOT_USERNAME and MONGO_INITDB_ROOT_PASSWORD in ${compose.files.join(', ')})`);
+  return `${encodeURIComponent(user)}:${encodeURIComponent(password)}@`;
+};
+
+export function mongoAnswers<Context>(address: () => string, signIn?: MongoSignIn<Context>): (ctx: Context) => Promise<StepState> {
+  return async (ctx) => {
+    const as = signIn ? await signIn(ctx) : '';
+    const client = mongoClientFor(`mongodb://${as}${address()}/${as ? '?authSource=admin' : ''}`);
     try {
       const problem = await replicaSetProblem(client);
       if (problem) return { done: false, why: problem };
@@ -267,8 +278,8 @@ export function caddyStep<Context extends ServiceContext>(provider: Provider<Con
 
 export const MONGO_TITLE = 'Mongo, as a replica set';
 
-export function mongoStep<Context extends ServiceContext>(provider: Provider<Context>, address: () => string): Step<Context> {
-  return serviceStep({ id: 'mongo', title: MONGO_TITLE, provider, answers: mongoAnswers(address) });
+export function mongoStep<Context extends ServiceContext>(provider: Provider<Context>, address: () => string, signIn?: MongoSignIn<Context>): Step<Context> {
+  return serviceStep({ id: 'mongo', title: MONGO_TITLE, provider, answers: mongoAnswers(address, signIn) });
 }
 
 export function httpAnswers(url: string): () => Promise<StepState> {
@@ -286,7 +297,7 @@ function stepsOf(services: RootServices, name: RootServiceName): Step<ComposeCon
     case 'temporal':
       return [...keys, composeStep({ id: 'temporal', title: 'Temporal, answering over TLS', compose: project(services, services.temporal.files), answers: temporalAnswers(services.temporal) }), temporalSetUpStep(services.temporal)];
     case 'mongo':
-      return [mongoStep(composeProvider(MONGO_TITLE, project(services, services.mongo.files)), () => services.mongo.address)];
+      return [mongoStep(composeProvider(MONGO_TITLE, project(services, services.mongo.files)), () => services.mongo.address, composedMongoAdmin(project(services, services.mongo.files)))];
     case 'headscale':
       return [composeStep({ id: 'headscale', title: 'Headscale, the mesh\'s coordination server', compose: project(services, services.headscale.files), answers: httpAnswers(`${services.headscale.url}/health`) })];
     case 'caddy':
