@@ -2,6 +2,7 @@ import { resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { WorkflowHandle } from '@temporalio/client';
+import { CancelledFailure } from '@temporalio/common';
 import { PROVISION_PIECES } from '@koala/engine-core/koala-install';
 import { ownerIn, startedFor } from '../../platform/lib/workflow-owner.js';
 import { againPieces, openedRecord, provisionPieceWorkflowId, provisionRunId, type ProvisioningRecord, type ProvisionPieceInput, type ProvisionRunInput } from '../../infrastructure/lib/provisioning.js';
@@ -12,6 +13,7 @@ import { createProvisionOperations } from './operations/handlers.js';
 import { provisionPiecesOn } from './pieces.js';
 import { PROVISION } from './procedures.js';
 import { PROVISION_AGENT, PROVISION_PIECE_WORKFLOW } from './names.js';
+import { releasePiece } from './testing/piece.fixture-workflow.js';
 
 const WORLD = `provision-${randomUUID().slice(0, 8)}`;
 const QUEUE = `${WORLD}-cluster`;
@@ -61,6 +63,18 @@ describe('a piece of a setup, run on the cluster queue', () => {
   it('cancels the piece\'s workflow when the run is stopped, and hands back that it was stopped', async () => {
     const piece = pieceFor('held');
     await stoppedWhileHeld(piece, fixture.env.client.workflow.getHandle(provisionPieceWorkflowId(piece.recordId, 'gitea')));
+  });
+
+  it('leaves the piece\'s workflow running when only the attempt following it is over, since the attempt run again takes it up, and still follows it to its end', async () => {
+    const piece = pieceFor('released');
+    const handle = await fixture.env.client.workflow.start(PROVISION_PIECE_WORKFLOW, { taskQueue: QUEUE, workflowId: provisionPieceWorkflowId(piece.recordId, 'gitea'), args: [piece], ...startedFor('bo') });
+    const over = new AbortController();
+    const following = pieces().run(piece, over.signal);
+    over.abort(new CancelledFailure('NOT_FOUND'));
+    await handle.signal(releasePiece);
+    expect(await following).toEqual({ ok: true });
+    expect((await handle.describe()).status.name).toBe('COMPLETED');
+    expect((await handle.fetchHistory()).events?.some((event) => event.workflowExecutionCancelRequestedEventAttributes)).toBe(false);
   });
 
   it('follows the piece already under way when it is asked again, rather than starting a second', async () => {

@@ -25,8 +25,10 @@ export function classified(err: unknown): unknown {
 
 export const ATTEMPT_OVER = 'AttemptOver';
 
+export const attemptOver = (reason: unknown): reason is CancelledFailure => reason instanceof CancelledFailure && reason.message !== 'CANCELLED';
+
 const overWithoutAsking = (signal: AbortSignal | undefined): string | undefined =>
-  signal?.aborted && signal.reason instanceof CancelledFailure && signal.reason.message !== 'CANCELLED' ? signal.reason.message : undefined;
+  signal?.aborted && attemptOver(signal.reason) ? signal.reason.message : undefined;
 
 export function classifiedFailures() {
   const classifiesFailures = (ctx?: { cancellationSignal?: AbortSignal }): { inbound: Execute } => ({

@@ -1,6 +1,7 @@
 import { anyOf, matching, objectWith } from '../../platform/lib/test-matchers.js';
 import { describe, it, expect, vi } from 'vitest';
 import { MockActivityEnvironment } from '@temporalio/testing';
+import { attemptOver } from '@koala/engine-core';
 import { stepImplementation } from '@koala/agent-engine/procedure';
 import { CANCEL_POLL_MS, createEngineActivities, createNodeRunner, createStreamActivities, NODE_HEARTBEAT_MS, type EngineServices } from './activities.js';
 import type { Task } from '../tools/tasks.js';
@@ -16,11 +17,12 @@ const runsUntilStopped = (saw: (signal: AbortSignal) => void) => vi.fn(async (_a
   return { ok: false, digest: 'stopped' };
 }) as never;
 
-async function handedBackWhenItsWorkerGoes(env: MockActivityEnvironment, running: Promise<unknown>, seen: () => AbortSignal | undefined, reason: 'WORKER_SHUTDOWN' | 'TIMED_OUT' = 'WORKER_SHUTDOWN'): Promise<void> {
+async function handedBackWhenItsWorkerGoes(env: MockActivityEnvironment, running: Promise<unknown>, seen: () => AbortSignal | undefined, reason: 'WORKER_SHUTDOWN' | 'TIMED_OUT' | 'NOT_FOUND' = 'WORKER_SHUTDOWN'): Promise<void> {
   await vi.waitUntil(() => seen() !== undefined);
   env.cancel(reason);
   await expect(running).rejects.toMatchObject({ type: 'WorkerGoingAway', nonRetryable: false });
-  expect(seen()?.aborted).toBe(false);
+  expect(seen()?.aborted).toBe(true);
+  expect(attemptOver(seen()?.reason)).toBe(true);
 }
 
 const NODE_CALL = {
@@ -158,12 +160,12 @@ describe('the remaining engine activities', () => {
     }
   });
 
-  it('hands a tool call back to be run again on another worker when its own worker goes away, stopping nothing the call started', async () => {
+  it('hands a tool call back to be run again on another worker when its own worker goes away, ending its own work with the attempt and saying the attempt is over, not the run', async () => {
     const { svc, env, seen } = stoppableTool();
     await handedBackWhenItsWorkerGoes(env, env.run(createEngineActivities(svc).EngineToolActivity, { ticket: ticket(), nodeId: 'work', name: 'provision', arguments: '{}' }), seen);
   });
 
-  it('stops nothing a tool call started when Temporal gave up on its attempt, since the attempt it runs again takes over what this one started', async () => {
+  it('ends a tool call\'s own work when Temporal gave up on its attempt, saying the attempt is over, so what outlives it is left to the attempt run again', async () => {
     const { svc, env, seen } = stoppableTool();
     await handedBackWhenItsWorkerGoes(env, env.run(createEngineActivities(svc).EngineToolActivity, { ticket: ticket(), nodeId: 'work', name: 'provision', arguments: '{}' }), seen, 'TIMED_OUT');
   });
@@ -300,15 +302,23 @@ describe('the remaining engine activities', () => {
   });
 });
 
+const nodeHandedBack = async (reason: 'WORKER_SHUTDOWN' | 'NOT_FOUND'): Promise<void> => {
+  let seen: AbortSignal | undefined;
+  const waits = stepImplementation('call-model', (request) => {
+    seen = (request as { run: { signal: AbortSignal } }).run.signal;
+    return new Promise((resolve) => seen!.addEventListener('abort', () => resolve({ exit: 'stopped' }), { once: true }));
+  });
+  const env = new MockActivityEnvironment();
+  await handedBackWhenItsWorkerGoes(env, env.run(createNodeRunner([waits], undefined), NODE_CALL), () => seen, reason);
+};
+
 describe('running a node as an activity', () => {
-  it('hands a node back to be run again on another worker when its own worker goes away, stopping nothing the node started', async () => {
-    let seen: AbortSignal | undefined;
-    const waits = stepImplementation('call-model', (request) => {
-      seen = (request as { run: { signal: AbortSignal } }).run.signal;
-      return new Promise((resolve) => seen!.addEventListener('abort', () => resolve({ exit: 'stopped' }), { once: true }));
-    });
-    const env = new MockActivityEnvironment();
-    await handedBackWhenItsWorkerGoes(env, env.run(createNodeRunner([waits], undefined), NODE_CALL), () => seen);
+  it('hands a node back to be run again on another worker when its own worker goes away, ending its own work with the attempt, as a model stream must not outlive it', async () => {
+    await nodeHandedBack('WORKER_SHUTDOWN');
+  });
+
+  it('ends a node\'s own work when its run is gone from Temporal, as a turn killed mid-reply must stop streaming', async () => {
+    await nodeHandedBack('NOT_FOUND');
   });
 
   it('keeps telling Temporal it is alive while a node runs, so a worker that dies is noticed in a minute rather than half an hour', async () => {

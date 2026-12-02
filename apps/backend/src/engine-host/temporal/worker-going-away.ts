@@ -1,15 +1,17 @@
-import { ApplicationFailure, CancelledFailure } from '@temporalio/common';
+import { ApplicationFailure } from '@temporalio/common';
+import { attemptOver } from '@koala/engine-core';
 import { ignore } from '@koala/engine-core/failures';
 
 export const WORKER_GOING_AWAY = 'WorkerGoingAway';
 
-export const attemptOver = (reason: unknown): boolean => reason instanceof CancelledFailure && reason.message !== 'CANCELLED';
-
 export function stoppedOrHandedBack(cancelled: AbortSignal | undefined, stop: AbortController, stopped: string, what: string): Promise<never> {
   const handedBack = new Promise<never>((_resolve, reject) => {
     const heard = (): void => {
-      if (attemptOver(cancelled?.reason)) reject(ApplicationFailure.retryable(`this attempt at ${what} is over (${(cancelled?.reason as Error).message}), so it runs again`, WORKER_GOING_AWAY));
-      else stop.abort(stopped);
+      const reason: unknown = cancelled?.reason;
+      if (attemptOver(reason)) {
+        reject(ApplicationFailure.retryable(`this attempt at ${what} is over (${reason.message}), so it runs again`, WORKER_GOING_AWAY));
+        stop.abort(reason);
+      } else stop.abort(stopped);
     };
     if (cancelled?.aborted) heard();
     else cancelled?.addEventListener('abort', heard, { once: true });

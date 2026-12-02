@@ -138,6 +138,10 @@
   {
    "at": "2026-11-25T13:54:12.956Z",
    "why": "exited with code 1"
+  },
+  {
+   "at": "2026-12-02T02:56:48.689Z",
+   "why": "exited with code 1"
   }
  ],
  "tests/alignment/trace.integration.test.ts": [

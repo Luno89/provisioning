@@ -371,7 +371,6 @@
  "apps/backend/src/machines/lib/machine-branches.ts#machineStepFolder": 1,
  "apps/backend/src/machines/services/KoalaInstalls.ts#(anonymous)": 1,
  "apps/backend/src/machines/services/KoalaInstalls.ts#KoalaInstalls.now": 1,
- "apps/backend/src/machines/store.ts#(anonymous)": 1,
  "apps/backend/src/machines/wiring/accounts.ts#(anonymous)": 3,
  "apps/backend/src/machines/wiring/accounts.ts#gone": 1,
  "apps/backend/src/machines/wiring/machines.ts#(anonymous)": 2,
