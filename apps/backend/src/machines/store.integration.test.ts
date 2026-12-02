@@ -29,3 +29,15 @@ describe('a join\'s record outlives its code once it has reported', () => {
     expect(ttl).toEqual([['keptUntil']]);
   });
 });
+
+describe('waiting for a machine to go, on Mongo\'s change stream', () => {
+  it('hears every machine removed the moment its wait says it is watching, by the watch itself', async () => {
+    const store = (await fresh()).machines;
+    const ids = ['desk', 'lap', 'tower'];
+    for (const id of ids) await store.saveLocalAgentDevice({ id, ownerId: 'owner-1', name: id, rootDir: '/home/person/koala', createdAt: '2026-10-10T00:00:00.000Z' });
+    const waits = ids.map((id) => store.watchDeviceGone(id, new AbortController().signal));
+    await Promise.all(waits.map((wait) => wait.ready));
+    for (const id of ids) await store.deleteLocalAgentDevice(id);
+    expect(await Promise.all(waits.map((wait) => wait.gone))).toEqual(['removed', 'removed', 'removed']);
+  });
+});

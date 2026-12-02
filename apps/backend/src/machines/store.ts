@@ -37,7 +37,8 @@ export interface MachinesStore extends AreaStore {
   deleteLocalAgentDevice(id: string): Promise<void>;
   markDevicesRemoving(ownerId: string, startedAt: string): Promise<{ id: string; name: string }[]>;
   watchDeviceRemovals(on: (device: LocalAgentDeviceMetadata) => void): Watching;
-  untilDeviceGone(id: string, stop: AbortSignal): DeviceGoneWait;
+  untilDeviceGone(id: string, stop: AbortSignal): Promise<DeviceWait>;
+  watchDeviceGone(id: string, stop: AbortSignal): DeviceGoneWait;
   saveMachineJoinCode(code: MachineJoinCode): Promise<void>;
   takeMachineJoinCode(hash: string, usedAt: string): Promise<MachineJoinCode | undefined>;
   getMachineJoin(hash: string): Promise<MachineJoinCode | undefined>;
@@ -104,7 +105,11 @@ export class MongoMachinesStore implements MachinesStore {
     return watchWrites(() => this.localAgentDevices, { removal: { $exists: true } }, (doc) => on(fromDoc<LocalAgentDeviceMetadata>(doc)));
   }
 
-  untilDeviceGone(id: string, stop: AbortSignal): DeviceGoneWait {
+  untilDeviceGone(id: string, stop: AbortSignal): Promise<DeviceWait> {
+    return this.watchDeviceGone(id, stop).gone;
+  }
+
+  watchDeviceGone(id: string, stop: AbortSignal): DeviceGoneWait {
     if (stop.aborted) return { ready: Promise.resolve(), gone: Promise.resolve('stopped') };
     let ended!: (wait: DeviceWait) => void;
     const waited = new Promise<DeviceWait>((done) => { ended = done; });

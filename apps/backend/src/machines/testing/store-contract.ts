@@ -84,24 +84,24 @@ export function machinesStoreContract(make: () => Promise<MachinesStore>): void 
     it('hears a machine removed while something waits for it to go, and says at once of one already gone that it is removed', async () => {
       const store = await make();
       await store.saveLocalAgentDevice(device);
-      const waiting = store.untilDeviceGone('desk', new AbortController().signal);
+      const waiting = store.watchDeviceGone('desk', new AbortController().signal);
       await waiting.ready;
       await store.deleteLocalAgentDevice('desk');
       expect(await waiting.gone).toBe('removed');
-      expect(await store.untilDeviceGone('never-joined', new AbortController().signal).gone).toBe('removed');
+      expect(await store.untilDeviceGone('never-joined', new AbortController().signal)).toBe('removed');
     });
 
     it('stops waiting for a machine to go when asked to, while the machine stays', async () => {
       const store = await make();
       await store.saveLocalAgentDevice(device);
       const stop = new AbortController();
-      const waiting = store.untilDeviceGone('desk', stop.signal);
+      const waiting = store.watchDeviceGone('desk', stop.signal);
       await waiting.ready;
       stop.abort();
       expect(await waiting.gone).toBe('stopped');
       const stopped = new AbortController();
       stopped.abort();
-      expect(await store.untilDeviceGone('desk', stopped.signal).gone).toBe('stopped');
+      expect(await store.untilDeviceGone('desk', stopped.signal)).toBe('stopped');
       expect((await store.getLocalAgentDevices()).map((stored) => stored.id)).toEqual(['desk']);
     });
 

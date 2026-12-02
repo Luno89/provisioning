@@ -46,7 +46,11 @@ export class MemoryMachinesStore implements MachinesStore {
     for (const gone of this.deletionWatchers) gone(id);
   }
 
-  untilDeviceGone(id: string, stop: AbortSignal): DeviceGoneWait {
+  untilDeviceGone(id: string, stop: AbortSignal): Promise<DeviceWait> {
+    return this.gone(id, stop);
+  }
+
+  watchDeviceGone(id: string, stop: AbortSignal): DeviceGoneWait {
     return { ready: Promise.resolve(), gone: this.gone(id, stop) };
   }
 
