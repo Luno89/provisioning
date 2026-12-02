@@ -9,7 +9,7 @@ import { connectTemporal } from '@koala/engine-core/temporal';
 import { composeProvider, composeStep, serviceStep, type ComposeContext, type ComposeProject, type Provider, type ServiceContext, type Step, type StepState } from '@koala/provision';
 import { mongoClientFor } from '../lib/collection.js';
 import { answerFailure, failureOf, stillDown } from '../lib/dependencies.js';
-import { replicaSetProblem } from '../lib/replica-set.js';
+import { ensureReplicaSet, replicaSetProblem } from '../lib/replica-set.js';
 import { temporalJwks, temporalToken } from '../lib/temporal-auth.js';
 import { temporalDial } from '../lib/temporal-connection.js';
 import { setUpTemporal } from '../lib/temporal-client.js';
@@ -232,7 +232,9 @@ export function mongoAnswers(address: () => string): () => Promise<StepState> {
     const client = mongoClientFor(`mongodb://${address()}/`);
     try {
       const problem = await replicaSetProblem(client);
-      return problem ? { done: false, why: problem } : { done: true };
+      if (problem) return { done: false, why: problem };
+      await ensureReplicaSet(client);
+      return { done: true };
     } finally {
       await client.close();
     }

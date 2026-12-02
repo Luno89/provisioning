@@ -28,6 +28,19 @@ function becomesPrimary(client: MongoClient): { promise: Promise<void>; stop: ()
   return { promise, stop: () => { if (listener) client.off('serverDescriptionChanged', listener); } };
 }
 
+export async function untilMongoSetUp(client: MongoClient, say: (line: string) => void): Promise<void> {
+  const primary = becomesPrimary(client);
+  try {
+    const hello = await client.db('admin').command({ hello: 1 }) as Hello;
+    if (hello.setName && hello.isWritablePrimary) return;
+    if (!member(hello)) throw new Error(REPLICA_SET_NEEDED);
+    say('waiting for Mongo\'s setup to make it a replica set with a primary');
+    await primary.promise;
+  } finally {
+    primary.stop();
+  }
+}
+
 export async function ensureReplicaSet(client: MongoClient): Promise<void> {
   const admin = client.db('admin');
   const primary = becomesPrimary(client);

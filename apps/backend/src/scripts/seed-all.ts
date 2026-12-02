@@ -3,7 +3,7 @@
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import dotenv from 'dotenv';
-import { createDatabase, databaseSettingsFrom, type Database, inviteExpiry, runOnce, type MigrationLedger } from '../platform/index.js';
+import { createDatabase, databaseSettingsFrom, ensureReplicaSet, mongoClientFor, type Database, type DatabaseSettings, inviteExpiry, runOnce, type MigrationLedger } from '../platform/index.js';
 import { seedBindingTypes, seedAppSpecs, seedConstructBackedTypes, VLLM_VERSION } from '../infrastructure/index.js';
 import { seedTreeTypes, stampTreeVersions } from '../projects/index.js';
 import {
@@ -60,8 +60,13 @@ export async function seedAll(db: Database) {
   return counts;
 }
 
-async function main() {
-  const database = databaseSettingsFrom(process.env);
+export async function seedHere(database: DatabaseSettings): Promise<void> {
+  const owner = await mongoClientFor(database.mongo.uri).connect();
+  try {
+    await ensureReplicaSet(owner);
+  } finally {
+    await owner.close();
+  }
   const db = createDatabase(database);
   await db.init();
   try {
@@ -77,7 +82,7 @@ async function main() {
 
 if (process.argv[1]?.endsWith('seed-all.ts')) {
   dotenv.config({ path: resolve(fileURLToPath(import.meta.url), '../../../.env'), quiet: true });
-  main().catch((err) => {
+  seedHere(databaseSettingsFrom(process.env)).catch((err) => {
     console.error('[seed] failed:', err);
     process.exit(1);
   });

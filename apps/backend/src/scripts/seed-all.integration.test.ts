@@ -1,11 +1,13 @@
 import { randomUUID } from 'node:crypto';
-import type { Db } from 'mongodb';
+import { MongoClient, type Db } from 'mongodb';
+import { MongoMemoryServer } from 'mongodb-memory-server';
+import { clientOptionsFor } from '../platform/lib/collection.js';
 import { leaseMongo } from '../platform/lib/mongo-lease.js';
 import { describe, it, expect, inject } from 'vitest';
 import { looksEncrypted } from '../platform/lib/crypto.js';
 import { MongoDB } from '../platform/lib/mongo-db.js';
 import { TEST_DATA_KEY, testDatabase } from '../platform/lib/test-database.js';
-import { seedAll } from './seed-all.js';
+import { seedAll, seedHere } from './seed-all.js';
 import { mongoTarget } from '../platform/lib/mongo-target.js';
 
 const SEED_KEY = TEST_DATA_KEY;
@@ -23,6 +25,25 @@ async function onItsOwnDatabase(body: (db: MongoDB, raw: Db) => Promise<void>): 
     await release();
   }
 }
+
+describe('the seed step, the one owner of the instance\'s Mongo', () => {
+  it('makes a fresh Mongo a replica set with a primary, then seeds it, so every process after it only waits for that', async () => {
+    const server = await MongoMemoryServer.create({ instance: { replSet: 'rs0' } });
+    const uri = `${server.getUri()}koala`;
+    try {
+      await seedHere({ mongo: mongoTarget({ MONGO_URI: uri }), dataKey: SEED_KEY });
+      const asked = await new MongoClient(uri, clientOptionsFor(uri)).connect();
+      try {
+        expect(await asked.db('admin').command({ hello: 1 })).toMatchObject({ setName: 'rs0', isWritablePrimary: true });
+        expect(await asked.db('koala').collection('appSpecs').countDocuments()).toBeGreaterThan(0);
+      } finally {
+        await asked.close();
+      }
+    } finally {
+      await server.stop();
+    }
+  });
+});
 
 describe('seed-all', () => {
   it('fills every catalogue the platform expects to find in the database', async () => {

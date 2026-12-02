@@ -12,6 +12,8 @@ import type { AddressInfo } from 'node:net';
 import { connectTemporalAs, refuseWorkWith } from '../lib/temporal-client.js';
 import { hostWorkerSettingsFrom } from '../lib/settings.js';
 import { leaseMongo } from '../lib/mongo-lease.js';
+import { mongoClientFor } from '../lib/collection.js';
+import { ensureReplicaSet } from '../lib/replica-set.js';
 import { MongoPlatformStore } from '../store.js';
 import { testIdentityKey, testKeyEnv } from '../testing/keys.js';
 import { testDataDir } from '../testing/data-dir.js';
@@ -83,6 +85,12 @@ describe('the database stopping and starting again', () => {
 
   beforeAll(async () => {
     server = await MongoMemoryServer.create({ instance: { replSet: 'rs0' } });
+    const owner = await mongoClientFor(server.getUri()).connect();
+    try {
+      await ensureReplicaSet(owner);
+    } finally {
+      await owner.close();
+    }
   });
 
   afterAll(async () => {

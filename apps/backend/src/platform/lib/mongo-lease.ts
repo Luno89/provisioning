@@ -2,7 +2,7 @@ import type { MongoClient } from 'mongodb';
 import { mongoClientFor } from './collection.js';
 import type { DependencyReporter } from './dependencies.js';
 import { reportMongoReach } from './mongo-reach.js';
-import { ensureReplicaSet } from './replica-set.js';
+import { untilMongoSetUp } from './replica-set.js';
 
 export interface MongoLease {
   readonly client: MongoClient;
@@ -26,7 +26,7 @@ function keep(uri: string): Kept {
     reporters: new Set(),
     ready: (async () => {
       await client.connect();
-      await ensureReplicaSet(client);
+      await untilMongoSetUp(client, (line) => console.warn(`[mongo] ${line}`));
     })(),
   };
   entry.ready.catch(async () => {

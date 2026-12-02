@@ -5,9 +5,11 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { removeSteps, runSteps, type Step, type ServiceContext } from '@koala/provision';
 import { memoryReporter, stepFailureOf } from '@koala/provision/testing';
+import { MongoClient } from 'mongodb';
+import { clientOptionsFor } from '../lib/collection.js';
 import { leaseMongo } from '../lib/mongo-lease.js';
 import { mongoStep } from '../wiring/root-services.js';
-import { madePrimary, TEST_MONGO_CACHE_GB, testMongo } from './test-mongo.js';
+import { TEST_MONGO_CACHE_GB, testMongo } from './test-mongo.js';
 
 const ctx: ServiceContext = {};
 const started: Step<ServiceContext>[] = [];
@@ -30,12 +32,21 @@ function stepFor(dbPath: string) {
   return { mongo, step };
 }
 
+async function expectWritablePrimary(uri: string): Promise<void> {
+  const asked = await new MongoClient(uri, clientOptionsFor(uri)).connect();
+  try {
+    expect(await asked.db('admin').command({ hello: 1 })).toMatchObject({ setName: 'rs0', isWritablePrimary: true });
+  } finally {
+    await asked.close();
+  }
+}
+
 describe('the test Mongo, a mongod of this run started by the step root\'s Mongo is', () => {
-  it('starts as a writable primary in its folder, and its removal stops it and takes the folder away', async () => {
+  it('starts as a writable primary in its folder, the step itself making it a replica set, and its removal stops it and takes the folder away', async () => {
     const dbPath = join(await folder(), 'mongo');
     const { mongo, step } = stepFor(dbPath);
     await runSteps([step], ctx, memoryReporter());
-    await madePrimary(mongo);
+    await expectWritablePrimary(mongo.uri());
     const { client, release } = await leaseMongo(mongo.uri());
     await client.db('koala').collection('probe').insertOne({ written: true });
     await release();
@@ -47,7 +58,7 @@ describe('the test Mongo, a mongod of this run started by the step root\'s Mongo
   it('keeps its cache to a quarter of a gigabyte, so many test runs fit on one computer beside each other', async () => {
     const { mongo, step } = stepFor(join(await folder(), 'mongo'));
     await runSteps([step], ctx, memoryReporter());
-    await madePrimary(mongo);
+    await expectWritablePrimary(mongo.uri());
     const { client, release } = await leaseMongo(mongo.uri());
     const status = await client.db('admin').command({ serverStatus: 1 }) as { wiredTiger: { cache: Record<string, number> } };
     await release();
@@ -60,7 +71,7 @@ describe('the test Mongo, a mongod of this run started by the step root\'s Mongo
     expect(mongo?.floating).not.toBe(true);
     const started = stepFor(join(await folder(), 'mongo'));
     await runSteps([started.step], ctx, memoryReporter());
-    await madePrimary(started.mongo);
+    await expectWritablePrimary(started.mongo.uri());
     const { client, release } = await leaseMongo(started.mongo.uri());
     const info = await client.db('admin').command({ buildInfo: 1 }) as { version: string };
     await release();

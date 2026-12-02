@@ -3,7 +3,6 @@ import { dirname } from 'node:path';
 import { MongoBinary } from 'mongodb-memory-server';
 import { portToHandOn } from '@koala/engine-core/testing/ports';
 import { bytes, freeAt, processProvider, type ProcessProvider, type Provider, type ServiceContext } from '@koala/provision';
-import { leaseMongo } from '../lib/mongo-lease.js';
 
 const MONGO_VERSION = '8.0.38';
 
@@ -74,7 +73,3 @@ export function testMongo(dbPath: string): TestMongo {
   };
 }
 
-export async function madePrimary(mongo: TestMongo): Promise<void> {
-  const lease = await leaseMongo(mongo.uri());
-  await lease.release();
-}
