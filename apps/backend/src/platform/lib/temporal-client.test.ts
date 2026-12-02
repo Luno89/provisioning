@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { WORK_HEADER, WorkStopped, unnamedWork, withWorkFor, workFromHeaders, workHeader } from '@koala/engine-core/work-for';
-import { namesItsWork, requireOwner, resolveOwnersWith } from './temporal-client.js';
+import { namesItsWork, readyNamespace, requireOwner, resolveOwnersWith } from './temporal-client.js';
 import { UnownedWorkflowError, ownerIn, startedFor } from './workflow-owner.js';
 
 const open = async () => ({ owner: false, project: false });
@@ -96,5 +96,35 @@ describe('every workflow the platform starts says whose work it is, so a removal
   it('names nothing for a start made by a removal\'s own step, whose work must never be fenced', async () => {
     const next = vi.fn(async () => 'started');
     expect(await headersOf(() => unnamedWork(() => namesItsWork.start!(input(true), next as never)), next)).toBeUndefined();
+  });
+});
+
+describe('readying Koala\'s namespace on a Temporal', () => {
+  function temporalAsked(registered: () => unknown = () => ({})) {
+    const asked: string[] = [];
+    const connection = {
+      healthService: { check: async ({ service }: { service: string }) => { asked.push(`health ${service}`); return { status: 1 }; } },
+      workflowService: { registerNamespace: async ({ namespace }: { namespace: string }) => { asked.push(`register ${namespace}`); return registered(); } },
+      operatorService: { addSearchAttributes: async ({ namespace, searchAttributes }: { namespace: string; searchAttributes: Record<string, unknown> }) => { asked.push(`attribute ${Object.keys(searchAttributes).join(',')} on ${namespace}`); return {}; } },
+      withApiKey: async <T>(key: string, act: () => Promise<T>) => { asked.push(`as ${key}`); return act(); },
+    };
+    return { connection: connection as unknown as Parameters<typeof readyNamespace>[0], asked };
+  }
+
+  it('asks Temporal whether it serves before registering, registers as the system\'s admin, then adds each attribute as the namespace\'s admin', async () => {
+    const temporal = temporalAsked();
+    await readyNamespace(temporal.connection, 'default', () => undefined, { system: 'system-key', namespace: 'namespace-key' });
+    expect(temporal.asked).toEqual([
+      'health temporal.api.workflowservice.v1.WorkflowService',
+      'as system-key', 'register default',
+      'as namespace-key', 'attribute KoalaOwner on default',
+      'as namespace-key', 'attribute KoalaProject on default',
+    ]);
+  });
+
+  it('takes a namespace already there as registered', async () => {
+    const temporal = temporalAsked(() => { throw Object.assign(new Error('6 ALREADY_EXISTS: Namespace already exists.'), { code: 6, details: 'Namespace already exists.', metadata: {} }); });
+    await readyNamespace(temporal.connection, 'default', () => undefined);
+    expect(temporal.asked.filter((line) => line.startsWith('attribute'))).toEqual(['attribute KoalaOwner on default', 'attribute KoalaProject on default']);
   });
 });

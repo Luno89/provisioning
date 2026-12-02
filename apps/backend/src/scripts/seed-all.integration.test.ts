@@ -1,3 +1,4 @@
+import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { MongoClient, type Db } from 'mongodb';
 import { MongoMemoryServer } from 'mongodb-memory-server';
@@ -8,6 +9,8 @@ import { looksEncrypted } from '../platform/lib/crypto.js';
 import { MongoDB } from '../platform/lib/mongo-db.js';
 import { TEST_DATA_KEY, testDatabase } from '../platform/lib/test-database.js';
 import { seedAll, seedHere } from './seed-all.js';
+import { nodeProcesses } from '@koala/engine-core/node-processes';
+import { testKeyEnv } from '../platform/testing/keys.js';
 import { mongoTarget } from '../platform/lib/mongo-target.js';
 
 const SEED_KEY = TEST_DATA_KEY;
@@ -42,6 +45,19 @@ describe('the seed step, the one owner of the instance\'s Mongo', () => {
     } finally {
       await server.stop();
     }
+  });
+});
+
+describe('the seed step run as its Job runs it', () => {
+  it('stops saying it failed and why, when the instance\'s Mongo cannot be reached, so its Job fails with the reason in its log', async () => {
+    const ran = await nodeProcesses.run({
+      command: join(import.meta.dirname, '..', '..', '..', '..', 'node_modules', '.bin', 'tsx'),
+      args: [join(import.meta.dirname, 'seed-all.ts')],
+      env: { PATH: process.env.PATH ?? '', ...testKeyEnv('seed-step'), MONGO_URI: 'mongodb://127.0.0.1:1/koala?serverSelectionTimeoutMS=500' },
+    });
+    expect(ran.code).toBe(1);
+    expect(ran.stderr).toContain('[seed] failed:');
+    expect(ran.stderr).toContain('ECONNREFUSED');
   });
 });
 
