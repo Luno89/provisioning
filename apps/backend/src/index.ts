@@ -210,8 +210,7 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
   if (machineTemporalAddress && isOff(machineTemporalAddress)) console.warn(`[machines] ${machineTemporalAddress.off}`);
   const machineBundle = newMachineBundle(path.join(__dirname, '../../..'), settings.dataDir);
   const late: { instances?: Awaited<ReturnType<typeof wireInstances>>; removal?: ReturnType<typeof wireAccounts> } = {};
-  const stops = { now: (code: number): void => process.exit(code) };
-  const stopsNaming = stopsNamingWith((code) => stops.now(code), (line) => console.error(line));
+  const stopsNaming = stopsNamingWith((code) => process.exit(code), (line) => console.error(line));
   const accountRemoval = () => {
     if (!late.removal) throw new Error('this server keeps no accounts, so it removes none');
     return late.removal;
@@ -529,7 +528,7 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
   const place = settings.pod;
   const account = settings.clusters.serviceAccount;
   let stopping = false;
-  const shutdown = (failed = 0) => {
+  const shutdown = () => {
     if (stopping) return;
     stopping = true;
     void stopBackend({
@@ -537,10 +536,9 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
       sockets: signedInSockets,
       streams: engineStream,
       drain: { place, ...(account ? { slices: inClusterSlices(account) } : {}), server: httpServer, log: (line) => console.log(line) },
-      exit: (code) => process.exit(Math.max(code, failed)),
+      exit: (code) => process.exit(code),
     });
   };
-  stops.now = shutdown;
   process.on('SIGINT', () => shutdown());
   process.on('SIGTERM', () => shutdown());
 
