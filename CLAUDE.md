@@ -93,7 +93,7 @@ npm run setup        # from a clean clone: binaries, packages, CDKTF bindings, t
 npm run dev:reset    # dev is disposable: removes this computer as a machine (its k3s and Koala), dev's databases, Temporal and Headscale
 npm run dev          # root and its worker on this computer; the first time, this computer joins as a machine (one sudo prompt) and Koala installs on its k3s
 
-npm run ship         # a fresh dev stack, then every ship step on this commit, then push main; run in your own terminal, once a day
+npm run ship         # a fresh dev stack, then every ship step on this commit, then push main; Claude runs it with --no-push at least once a day and pushes on the owner's say
 npm run gate -- <step>  # one ship step alone against the running stack, its pass kept for this commit
 npm run release      # the release gates on a shipped commit, then a signed tag; GitHub builds and publishes the image
 npm run release:check   # the release gates on any commit, without tagging
@@ -320,7 +320,7 @@ Nothing has a deadline: work ends when it finishes, fails for good, or is stoppe
 
 Owner, 2026-10-23: "all those checks need to run before it gets to main". Plan: `~/.claude/plans/release-pipeline.md`.
 - **Ship** is how `main` is pushed: typecheck, the unit tier, lint, the integration tier, the coupling rules, then the live suites,
-  from a fresh dev stack, on a clean checkout of `main`. The mechanics checks fail whenever a check fails (owner, 2026-11-06). It runs once a day, in the owner's own terminal. Known vulnerabilities are
+  from a fresh dev stack, on a clean checkout of `main`. The mechanics checks fail whenever a check fails (owner, 2026-11-06). Claude runs it (`npx tsx tests/ship.ts --no-push`) whenever it has not passed in a day and pushes only on the owner's say (owner, 2026-12-01: "if we haven't run it in a day we need to"). Known vulnerabilities are
   listed, never a block (owner, 2026-11-09: "thats a guideline it shouldn't block anything").
 - **A release** runs the VM suites and the release rehearsal on a shipped commit, then signs the tag. GitHub builds, attests and
   publishes the image; nothing from GitHub runs on root, and no CI repeats ship (owner, 2026-10-24).
