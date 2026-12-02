@@ -198,8 +198,9 @@ spec:
               subPath: temporal-dynamic-config.yaml
               readOnly: true
           readinessProbe:
-            tcpSocket:
-              port: 7233
+            grpc:
+              port: 7236
+              service: temporal.api.workflowservice.v1.WorkflowService
             initialDelaySeconds: 20
             periodSeconds: 10
 ---

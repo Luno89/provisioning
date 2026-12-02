@@ -36,10 +36,7 @@ spec:
       terminationGracePeriodSeconds: {{ $.Values.backend.terminationGraceSeconds }}
       {{- end }}
       initContainers:
-        - name: wait-for-mongo
-          image: {{ include "instance.image" $ }}
-          imagePullPolicy: {{ $.Values.image.pullPolicy }}
-          command: [sh, -c, "until node -e \"require('net').connect(27017, '{{ include "instance.name" $ }}-mongo').on('connect', () => process.exit(0)).on('error', () => process.exit(1))\"; do sleep 2; done"]
+        {{- include "instance.setupWaits" (dict "root" $ "step" $process "after" (include "instance.setupJobs" $ | fromJsonArray)) | nindent 8 }}
       containers:
         - name: {{ $process }}
           image: {{ include "instance.image" $ }}

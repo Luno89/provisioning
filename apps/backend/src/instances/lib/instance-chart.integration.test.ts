@@ -25,7 +25,7 @@ interface Container {
   ports?: unknown[];
   resources?: unknown;
   restartPolicy?: string;
-  readinessProbe?: { httpGet?: { path?: string } };
+  readinessProbe?: { httpGet?: { path?: string }; grpc?: { port: number; service?: string }; tcpSocket?: unknown };
   volumeMounts?: unknown[];
   lifecycle?: { preStop?: { exec?: { command: string[] } } };
 }
@@ -265,6 +265,25 @@ describe('the instance chart', () => {
       expect(waits?.env).toEqual(expect.arrayContaining([{ name: 'SETUP_STEP', value: step }, { name: 'SETUP_AFTER', value: after.join(' ') }]));
       after.push(`luno-${step}-1`);
     }
+  });
+
+  it('starts each process only once its own revision\'s setup steps have finished, waiting the way the setup steps wait on each other', () => {
+    const docs = render();
+    const stepWaits = podOf(find(docs, 'Job', 'luno-temporal-setup-1')).initContainers?.[0];
+    for (const process of ['backend', 'worker-engine', 'worker-cluster', 'worker-host']) {
+      const inits = podOf(find(docs, 'Deployment', `luno-${process}`)).initContainers ?? [];
+      expect(inits.map((container) => container.name), process).toEqual(['waits']);
+      const waits = inits[0]!;
+      expect(waits.args).toEqual(['setup-waits']);
+      expect(waits.env).toEqual(expect.arrayContaining([{ name: 'SETUP_STEP', value: process }, { name: 'SETUP_AFTER', value: 'luno-seed-1 luno-temporal-setup-1' }]));
+      expect({ ...waits, env: undefined }).toEqual({ ...stepWaits, env: undefined });
+    }
+  });
+
+  it('is ready only when Temporal\'s own frontend says it serves, asked over gRPC\'s health inside its pod', () => {
+    const server = podOf(find(render(), 'Deployment', 'luno-temporal')).containers.find((container) => container.name === 'temporal');
+    expect(server?.readinessProbe?.grpc).toEqual({ port: 7236, service: 'temporal.api.workflowservice.v1.WorkflowService' });
+    expect(server?.readinessProbe?.tcpSocket).toBeUndefined();
   });
 
   it('runs each process and setup step from a checkout on the machine under a watcher only when dev names one, read-only, the data volume still its own', () => {

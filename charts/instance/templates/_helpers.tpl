@@ -47,3 +47,53 @@ volumeMounts:
     mountPath: /srv/.well-known
     readOnly: true
 {{- end -}}
+
+{{- define "instance.setupWaits" -}}
+{{- $ := .root }}
+{{- $name := include "instance.name" $ }}
+{{- $step := .step }}
+{{- $after := .after }}
+- name: waits
+  image: {{ include "instance.image" $ }}
+  imagePullPolicy: {{ $.Values.image.pullPolicy }}
+  args: ["setup-waits"]
+  envFrom:
+    - configMapRef:
+        name: {{ $name }}-env
+    - secretRef:
+        name: {{ $name }}-keys
+    - secretRef:
+        name: {{ $name }}-instance
+  env:
+    - name: POD_NAMESPACE
+      valueFrom:
+        fieldRef:
+          fieldPath: metadata.namespace
+    - name: SETUP_STEP
+      value: {{ $step | quote }}
+    - name: SETUP_AFTER
+      value: {{ join " " $after | quote }}
+    - name: MONGO_ROOT_PASSWORD
+      valueFrom:
+        secretKeyRef:
+          name: {{ $name }}-keys
+          key: MONGO_ROOT_PASSWORD
+    - name: MONGO_URI
+      value: mongodb://admin:$(MONGO_ROOT_PASSWORD)@{{ $name }}-mongo:27017/provisioning?authSource=admin
+  {{- if $.Values.dev.source }}
+  volumeMounts:
+    - name: source
+      mountPath: /app
+      readOnly: true
+  {{- end }}
+{{- end -}}
+
+{{- define "instance.setupSteps" -}}{{ list "seed" "temporal-setup" | toJson }}{{- end -}}
+
+{{- define "instance.setupJobs" -}}
+{{- $jobs := list }}
+{{- range $step := include "instance.setupSteps" . | fromJsonArray }}
+{{- $jobs = append $jobs (printf "%s-%s-%d" (include "instance.name" $) $step (int $.Release.Revision)) }}
+{{- end }}
+{{- $jobs | toJson }}
+{{- end -}}

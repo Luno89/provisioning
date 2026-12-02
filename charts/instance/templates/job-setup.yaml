@@ -1,4 +1,4 @@
-{{- $steps := list "seed" "temporal-setup" }}
+{{- $steps := include "instance.setupSteps" . | fromJsonArray }}
 {{- $name := include "instance.name" . }}
 {{- range $index, $step := $steps }}
 {{- $after := list }}
@@ -25,39 +25,7 @@ spec:
       {{- end }}
       restartPolicy: Never
       initContainers:
-        - name: waits
-          image: {{ include "instance.image" $ }}
-          imagePullPolicy: {{ $.Values.image.pullPolicy }}
-          args: ["setup-waits"]
-          envFrom:
-            - configMapRef:
-                name: {{ $name }}-env
-            - secretRef:
-                name: {{ $name }}-keys
-            - secretRef:
-                name: {{ $name }}-instance
-          env:
-            - name: POD_NAMESPACE
-              valueFrom:
-                fieldRef:
-                  fieldPath: metadata.namespace
-            - name: SETUP_STEP
-              value: {{ $step | quote }}
-            - name: SETUP_AFTER
-              value: {{ join " " $after | quote }}
-            - name: MONGO_ROOT_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: {{ $name }}-keys
-                  key: MONGO_ROOT_PASSWORD
-            - name: MONGO_URI
-              value: mongodb://admin:$(MONGO_ROOT_PASSWORD)@{{ $name }}-mongo:27017/provisioning?authSource=admin
-          {{- if $.Values.dev.source }}
-          volumeMounts:
-            - name: source
-              mountPath: /app
-              readOnly: true
-          {{- end }}
+        {{- include "instance.setupWaits" (dict "root" $ "step" $step "after" $after) | nindent 8 }}
       containers:
         - name: {{ $step }}
           image: {{ include "instance.image" $ }}
