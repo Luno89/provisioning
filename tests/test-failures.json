@@ -612,5 +612,11 @@
    "at": "2026-12-02T00:10:55.196Z",
    "why": "dev finding this computer's Koala stopped setting itself up > asks root to set it up again from where it stopped, and follows the new attempt until it is ready: expected [ …(5) ] to deeply equal [ …(5) ]\ndev finding this computer's Koala stopped setting itself up > asks again for a later failure of the same revision, and never takes the failure it asked about for the answer: expected [ …(4) ] to deeply equal [ …(4) ]"
   }
+ ],
+ "tests/tiers/status-reporter.integration.test.ts": [
+  {
+   "at": "2026-12-02T07:42:13.748Z",
+   "why": "the status every test run keeps while it runs > names the run's checkout and workspace, the file and test running, and the last line it said, and is gone once the run ends: expected [ 'ended-2344216.json' ] to deeply equal []"
+  }
  ]
 }

@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { GROUP } from '../../lib/test-runs.js';
 
 export const CHECKOUT = resolve(import.meta.dirname, '..', '..', '..');
 const VITEST = join(CHECKOUT, 'node_modules', '.bin', 'vitest');
@@ -38,7 +39,7 @@ export function startHeldRun(runs: string, env: Record<string, string> = {}): He
   endWithStarter();
   const child = spawn(VITEST, ['run', '--config', join(HERE, 'vitest.config.ts'), '--root', HERE], {
     cwd: HERE,
-    env: { ...process.env, CI: '1', FORCE_COLOR: '0', KOALA_TEST_RUNS: runs, FIXTURE_HELD_IN: held, ...env },
+    env: { ...Object.fromEntries(Object.entries(process.env).filter(([name]) => name !== GROUP)), CI: '1', FORCE_COLOR: '0', KOALA_TEST_RUNS: runs, FIXTURE_HELD_IN: held, ...env },
     stdio: ['ignore', 'pipe', 'pipe'],
     detached: true,
   });
