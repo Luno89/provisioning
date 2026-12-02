@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { memoryReporter, type MemoryReporter } from '@koala/provision/testing';
-import { K3S_BINARY, K3S_MARKER, K3S_UNINSTALL } from '../machine-cluster.js';
+import { K3S_BINARY, K3S_MARKER, K3S_RESET, K3S_UNINSTALL } from '../machine-cluster.js';
 import { AGENT_DIR, archive, HOME, joinWorld, NODE, type World, type WorldOptions } from '../testing/join-world.js';
 import { runJoin, type JoinDeps } from './join.js';
 import { KEYLESS_JOINS_ANEW } from './steps/join-root.js';
-import { K3S_CONFIG, K3S_FIREWALL, K3S_NODE_PORTS_FILE, K3S_REGISTRIES, K3S_SUDOERS, MACHINE_UNINSTALL_SCRIPT } from './k3s-files.js';
+import { K3S_CONFIG, K3S_FIREWALL, K3S_NODE_PORTS_FILE, K3S_REGISTRIES, K3S_SUDOERS, MACHINE_K3S_RESET_SCRIPT, MACHINE_UNINSTALL_SCRIPT } from './k3s-files.js';
 import { joinPins } from './pins.js';
 import { clientKeysFrom, clientPublicJwkOf, MACHINE_REGISTRATION_REFUSED } from '@koala/engine-core/root-client';
 
@@ -91,10 +91,11 @@ describe('joining a fresh Linux machine with --yes', () => {
     expect(world.files.get(K3S_NODE_PORTS_FILE)).toContain('nodeport-addresses=127.0.0.1/32,100.64.0.0/10');
     expect(world.files.get(K3S_REGISTRIES)).toBe('mirrors:\n  "registry.root.test:5000":\n    endpoint:\n      - "http://registry.root.test:5000"\n');
     expect(world.files.get(K3S_UNINSTALL)).toBe(MACHINE_UNINSTALL_SCRIPT);
+    expect(world.files.get(K3S_RESET)).toBe(MACHINE_K3S_RESET_SCRIPT);
     expect(world.executables.has(K3S_FIREWALL)).toBe(true);
     expect(world.files.get(K3S_MARKER)).toBe(`${pins.k3s.version}\n`);
     expect(world.files.get(K3S_BINARY)).toBe('k3s binary');
-    expect(world.files.get(K3S_SUDOERS)).toBe('ada ALL=(root) NOPASSWD: /usr/bin/systemctl start k3s, /usr/bin/systemctl stop k3s, /usr/local/bin/k3s-killall.sh, /usr/local/lib/koala/machine-uninstall.sh\n');
+    expect(world.files.get(K3S_SUDOERS)).toBe('ada ALL=(root) NOPASSWD: /usr/bin/systemctl start k3s, /usr/bin/systemctl stop k3s, /usr/local/bin/k3s-killall.sh, /usr/local/lib/koala/machine-uninstall.sh, /usr/local/lib/koala/machine-k3s-reset.sh\n');
     expect(world.modes.get(K3S_SUDOERS)).toBe(0o440);
     expect(world.files.get(`${HOME}/.local/share/koala/bin/helm`)).toBe(`${pins.helm.version}+g7bf0dd5`);
     expect(world.files.get(`${HOME}/.config/systemd/user/koala-machine.service`)).toContain(`ExecStart=${NODE} --use-system-ca ${AGENT_DIR}/agent.mjs\nWorkingDirectory=${HOME}/koala\n`);
@@ -113,35 +114,59 @@ describe('joining a fresh Linux machine with --yes', () => {
     const world = machine({ files: { '/etc/os-release': UBUNTU }, executables: ['/usr/bin/systemctl'] });
     await join(world, ['--yes', 'the-code']);
     expect(world.ran().filter((line) => line.startsWith('sudo -v'))).toHaveLength(1);
-    expect(world.ran().some((line) => /systemctl (enable|start|restart).*k3s/.test(line))).toBe(false);
+    expect(world.ran().some((line) => !line.startsWith('sudo -n -l ') && /systemctl (enable|start|restart).*k3s/.test(line))).toBe(false);
     expect(world.sudo()).toContainEqual(expect.stringMatching(/^sh \/tmp\/koala-join-\d+\/install\.sh$/));
   });
 
   it('joins the private network with the key in a file only the person reads, never on the command line', async () => {
     const world = machine({ executables: ['/usr/bin/systemctl'] });
     const ran = await join(world, ['--yes', '--no-cluster', 'the-code']);
-    const up = world.sudo().find((line) => line.startsWith('tailscale up'))!;
+    const up = world.ran().find((line) => line.startsWith('tailscale up'))!;
     expect(up).toMatch(/^tailscale up --login-server=https:\/\/mesh\.root\.test --auth-key=file:\/tmp\/koala-join-\d+\/mesh-key --accept-dns=false$/);
     expect(world.ran().join('\n')).not.toContain('hskey-the-mesh-key');
     expect(ran.said).not.toContain('hskey-the-mesh-key');
     expect([...world.files.keys()].some((file) => file.endsWith('/mesh-key'))).toBe(false);
     expect(ran.said).toContain('on the private network as 100.64.0.7');
   });
+
+  it('makes the person Tailscale\'s operator, the one thing of the mesh it asks sudo for, and joins the mesh as them', async () => {
+    const world = machine({ tailscale: { installed: true }, executables: ['/usr/bin/systemctl'] });
+    const ran = await join(world, ['--yes', '--no-cluster', 'the-code']);
+    expect(ran.code, ran.said).toBe(0);
+    expect(world.sudo().filter((line) => line.startsWith('tailscale'))).toEqual(['tailscale set --operator=ada']);
+    expect(world.mesh).toMatchObject({ server: 'https://mesh.root.test', online: true, operator: 'ada' });
+  });
 });
 
 describe('running the command again', () => {
-  it('replaces the machine it joined as, and finds every stage after the join already done', async () => {
+  async function joinedTwice(between: (world: World) => void = () => undefined) {
     const world = machine({ files: { '/etc/os-release': UBUNTU }, executables: ['/usr/bin/systemctl'] });
     await join(world, ['--yes', 'first-code']);
+    between(world);
     const sudoBefore = world.sudo().length;
+    const ranBefore = world.ran().length;
     const again = await join(world, ['--yes', 'second-code']);
     expect(again.code, again.said).toBe(0);
+    const ranAgain = world.ran().slice(ranBefore);
+    expect(world.sudo().slice(sudoBefore)).toEqual([]);
+    expect(ranAgain.filter((line) => line.startsWith('sudo -v'))).toEqual([]);
+    return { world, again, ranAgain };
+  }
+
+  it('replaces the machine it joined as, and finds every stage after the join already done, asking no password', async () => {
+    const { world, again } = await joinedTwice();
     expect(world.joins.map((body) => body.replaces)).toEqual(['', 'token-for-device-1']);
     expect(statesOf(again.root).filter((state) => !state.endsWith('started'))).toEqual([
       'join done', 'mesh already-done', 'k3s-config already-done', 'k3s-firewall already-done', 'k3s-uninstall already-done',
       'k3s already-done', 'k3s-sudo already-done', 'helm already-done', 'service already-done',
     ]);
-    expect(world.sudo().slice(sudoBefore).filter((line) => !/^(test|cat) /.test(line))).toEqual([]);
+  });
+
+  it('joins the private network again, asking no password, when its server has forgotten the machine though Tailscale still has its address', async () => {
+    const { world, again, ranAgain } = await joinedTwice((joined) => { joined.mesh.online = false; });
+    expect(statesOf(again.root)).toContain('mesh done');
+    expect(ranAgain.filter((line) => line.startsWith('tailscale up'))).toHaveLength(1);
+    expect(world.mesh.online).toBe(true);
   });
 
   it('restarts the service when machine.sh installed a newer agent since it started', async () => {

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { mock } from 'vitest-mock-extended';
-import { K3S_UNINSTALL, type ClusterHost } from './machine-cluster.js';
-import { removeThisMachine, serviceFiles, stopServiceCommands } from './machine-removal.js';
+import { K3S_RESET, K3S_UNINSTALL, type ClusterHost } from './machine-cluster.js';
+import { removeThisMachine, serviceFiles, startOver, stopServiceCommands } from './machine-removal.js';
 
 const machineWith = (k3s: { before: boolean; after: boolean }) => {
   const host = mock<ClusterHost>();
@@ -38,6 +38,34 @@ describe('removing this machine, as root asks or as the reset does', () => {
     await removeThisMachine(host, forget, () => undefined);
     expect(host.run).not.toHaveBeenCalled();
     expect(forget).toHaveBeenCalledOnce();
+  });
+});
+
+const resettable = (has: boolean) => {
+  const host = mock<ClusterHost>();
+  const ran: string[] = [];
+  host.exists.calledWith(K3S_RESET).mockResolvedValue(has);
+  host.run.mockImplementation(async (file, args) => { ran.push([file, ...args].join(' ')); return ''; });
+  return { host, ran };
+};
+
+describe('starting this machine over, as dev\'s reset does, without a password', () => {
+  it('empties its cluster, keeping k3s installed, signs out of the private network and forgets the machine', async () => {
+    const { host, ran } = resettable(true);
+    const forget = vi.fn(async () => undefined);
+    await startOver(host, forget, () => undefined);
+    expect(ran).toEqual([`sudo -n ${K3S_RESET}`, 'tailscale logout']);
+    expect(host.wanted).toHaveBeenCalledWith(false);
+    expect(host.letKoalaGo).toHaveBeenCalledOnce();
+    expect(forget).toHaveBeenCalledOnce();
+  });
+
+  it('does nothing, saying how, on a machine whose join did not write the way to start its cluster over', async () => {
+    const { host, ran } = resettable(false);
+    const forget = vi.fn(async () => undefined);
+    await expect(startOver(host, forget, () => undefined)).rejects.toThrow(`${K3S_RESET} is not on this machine: run the join again, which asks sudo once to write it, or remove the machine instead`);
+    expect(ran).toEqual([]);
+    expect(forget).not.toHaveBeenCalled();
   });
 });
 

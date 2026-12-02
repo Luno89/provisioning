@@ -16,8 +16,13 @@ say() { printf '\n\033[1m%s\033[0m\n' "$1"; }
 say "Stopping dev's root and web servers"
 bash "${ROOT}/scripts/stop-dev-servers.sh" 3002 5173 5175
 
-say "Removing this computer as a machine: its k3s with the Koala on it, its token, its service"
-(cd "${ROOT}" && npx tsx apps/local-agent/src/index.ts remove)
+if [ "${1:-}" = "--all" ]; then
+  say "Removing this computer as a machine: its k3s with the Koala on it, its token, its service"
+  (cd "${ROOT}" && npx tsx apps/local-agent/src/index.ts remove)
+else
+  say "Starting this computer over as a machine: its cluster emptied with k3s kept installed, signed out of the private network, its token and service gone (npm run dev:reset -- --all removes k3s too)"
+  (cd "${ROOT}" && npx tsx apps/local-agent/src/index.ts start-over)
+fi
 rm -rf "${DATA_HOME}/machine" "${DATA_HOME}/cluster-wanted" "${DATA_HOME}/koala-here" "${CONFIG_HOME}/koala-values.yaml"
 
 say "Dropping root's dev database (koala_dev_root)"

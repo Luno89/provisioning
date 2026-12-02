@@ -70,7 +70,7 @@ export async function joinThisComputer(cookie: string, instanceWeb: string, here
   const made = await fetch(`${here.rootApi}/api/my-machines/join-code`, { method: 'POST', headers: { 'content-type': 'application/json', Cookie: cookie }, body: JSON.stringify({ koalaName: DEV.instanceName }) });
   if (!made.ok) throw new Error(`root gave no machine command: ${made.status} ${await made.text()}`);
   const { command } = await made.json() as { command: string };
-  here.say('this computer joins your account as a machine, as anyone\'s does; it asks for sudo for Tailscale and k3s');
+  here.say('this computer joins your account as a machine, as anyone\'s does; it asks for sudo only for what it still has to install');
   const code = await new Promise<number>((done) => spawn('sh', ['-c', `${command} --folder "${here.folder}"${mirrorArgs(here.imageMirrors)}`], { stdio: 'inherit', env: childEnv(passedOn(PERSON_SESSION)) }).on('exit', (exit) => done(exit ?? 1)));
   if (code !== 0) throw new Error(`the machine command stopped (${code})`);
 }

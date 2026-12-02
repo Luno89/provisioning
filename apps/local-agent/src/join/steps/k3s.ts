@@ -1,8 +1,8 @@
 import path from 'node:path';
 import type { Progress, Step, StepState } from '@koala/provision';
-import { K3S_BINARY, K3S_KILLALL, K3S_MARKER, K3S_UNINSTALL } from '../../machine-cluster.js';
-import { archOf, daemonReload, joinedOf, putRootFile, readRootFile, type JoinContext } from '../context.js';
-import { K3S_CONFIG, K3S_FIREWALL, K3S_FIREWALL_DROPIN, K3S_FIREWALL_SCRIPT, K3S_FIREWALL_UNIT, K3S_NODE_PORTS, K3S_NODE_PORTS_FILE, K3S_REGISTRIES, K3S_SUDOERS, K3S_UNIT, k3sConfig, MACHINE_UNINSTALL_SCRIPT, sudoRule, withMirror } from '../k3s-files.js';
+import { K3S_BINARY, K3S_KILLALL, K3S_MARKER, K3S_RESET, K3S_UNINSTALL } from '../../machine-cluster.js';
+import { archOf, daemonReload, joinedOf, putRootFile, SILENT, type JoinContext } from '../context.js';
+import { K3S_CONFIG, K3S_FIREWALL, K3S_FIREWALL_DROPIN, K3S_FIREWALL_SCRIPT, K3S_FIREWALL_UNIT, K3S_NODE_PORTS, K3S_NODE_PORTS_FILE, K3S_REGISTRIES, K3S_SUDOERS, K3S_UNIT, k3sConfig, MACHINE_K3S_RESET_SCRIPT, MACHINE_UNINSTALL_SCRIPT, sudoCommands, sudoRule, withMirror } from '../k3s-files.js';
 import { meshAddress } from './mesh.js';
 
 interface Wanted { file: string; content: string; mode: string }
@@ -60,11 +60,14 @@ export const k3sFirewallStep: Step<JoinContext> = {
   },
 };
 
-const UNINSTALL: Wanted[] = [{ file: K3S_UNINSTALL, content: MACHINE_UNINSTALL_SCRIPT, mode: '755' }];
+const UNINSTALL: Wanted[] = [
+  { file: K3S_UNINSTALL, content: MACHINE_UNINSTALL_SCRIPT, mode: '755' },
+  { file: K3S_RESET, content: MACHINE_K3S_RESET_SCRIPT, mode: '755' },
+];
 
 export const k3sUninstallStep: Step<JoinContext> = {
   id: 'k3s-uninstall',
-  title: 'Writing how removing this machine uninstalls what the join installs',
+  title: 'Writing how removing this machine uninstalls what the join installs, and how its cluster starts over',
   check: (ctx) => filesState(ctx, UNINSTALL),
   apply: (ctx, progress) => putAll(ctx, UNINSTALL, progress),
 };
@@ -108,16 +111,26 @@ export const k3sStep = (version: string): Step<JoinContext> => ({
   apply: installK3s,
 });
 
-const ruleWanted = async (ctx: JoinContext): Promise<string> => {
+const systemctlOf = async (ctx: JoinContext): Promise<string> => {
   const systemctl = await ctx.host.which('systemctl');
   if (!systemctl) throw new Error('systemctl is not on this machine, and k3s is started and stopped through it');
-  return sudoRule(ctx.host.user, systemctl);
+  return systemctl;
 };
+
+const ruleWanted = async (ctx: JoinContext): Promise<string> => sudoRule(ctx.host.user, await systemctlOf(ctx));
+
+async function ruleState(ctx: JoinContext): Promise<StepState> {
+  for (const command of sudoCommands(await systemctlOf(ctx))) {
+    const allowed = await ctx.commands.run({ command: 'sudo', args: ['-n', '-l', ...command.split(' ')], accept: [0, 1] }, SILENT);
+    if (allowed.code !== 0) return { done: false, why: `sudo asks a password for ${command}` };
+  }
+  return DONE;
+}
 
 export const k3sSudoStep: Step<JoinContext> = {
   id: 'k3s-sudo',
-  title: 'Letting the machine agent start and stop k3s without asking for your password',
-  check: async (ctx) => (await readRootFile(ctx, K3S_SUDOERS) === await ruleWanted(ctx) ? DONE : { done: false, why: `${K3S_SUDOERS} does not hold the rule Koala writes` }),
+  title: 'Letting the machine agent start, stop and start over k3s without asking for your password',
+  check: ruleState,
   apply: async (ctx, progress) => {
     const rule = await ruleWanted(ctx);
     const scratch = await ctx.host.scratch();

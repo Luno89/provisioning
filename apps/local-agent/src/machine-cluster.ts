@@ -13,6 +13,7 @@ export const K3S_BINARY = '/usr/local/bin/k3s';
 export const K3S_KUBECONFIG = '/etc/rancher/k3s/k3s.yaml';
 export const K3S_KILLALL = '/usr/local/bin/k3s-killall.sh';
 export const K3S_UNINSTALL = '/usr/local/lib/koala/machine-uninstall.sh';
+export const K3S_RESET = '/usr/local/lib/koala/machine-k3s-reset.sh';
 export const K3S_MARKER = '/etc/koala/machine-k3s';
 
 export interface ClusterHost extends GpuProbe {

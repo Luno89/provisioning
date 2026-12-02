@@ -42,9 +42,22 @@ export const tailscaleStep = (version: string): Step<JoinContext> => ({
   apply: installTailscale,
 });
 
-interface Prefs { ControlURL?: unknown; LoggedOut?: unknown; WantRunning?: unknown }
+interface Prefs { ControlURL?: unknown; LoggedOut?: unknown; WantRunning?: unknown; OperatorUser?: unknown }
+interface Status { BackendState?: unknown; Self?: { Online?: unknown } }
 
 const sameServer = (a: string, b: string): boolean => a.replace(/\/+$/, '') === b.replace(/\/+$/, '');
+
+const prefsOf = async (ctx: JoinContext): Promise<Prefs> => JSON.parse((await ctx.commands.run({ command: 'tailscale', args: ['debug', 'prefs'] }, SILENT)).stdout) as Prefs;
+const statusOf = async (ctx: JoinContext): Promise<Status> => JSON.parse((await ctx.commands.run({ command: 'tailscale', args: ['status', '--json'], accept: [0, 1] }, SILENT)).stdout || '{}') as Status;
+const operatorIsThePerson = (ctx: JoinContext, prefs: Prefs): boolean => prefs.OperatorUser === ctx.host.user;
+
+async function signedIn(ctx: JoinContext, server: string): Promise<{ done: true } | { done: false; why: string }> {
+  const prefs = await prefsOf(ctx);
+  if (typeof prefs.ControlURL !== 'string' || !sameServer(prefs.ControlURL, server)) return { done: false, why: `Tailscale is not signed in to ${server}` };
+  if (prefs.LoggedOut === true || prefs.WantRunning !== true) return { done: false, why: `Tailscale is signed out of ${server}` };
+  if ((await statusOf(ctx)).Self?.Online !== true) return { done: false, why: `${server} does not have this machine online, so it may have forgotten it` };
+  return { done: true };
+}
 
 export async function meshAddress(ctx: JoinContext): Promise<string | undefined> {
   const ran = await ctx.commands.run({ command: 'tailscale', args: ['ip', '-4'], accept: [0, 1] }, SILENT);
@@ -53,22 +66,34 @@ export async function meshAddress(ctx: JoinContext): Promise<string | undefined>
 
 async function meshState(ctx: JoinContext): Promise<{ done: true } | { done: false; why: string }> {
   const server = joinedOf(ctx).meshLoginServer;
-  const prefs = JSON.parse((await ctx.commands.run({ command: 'tailscale', args: ['debug', 'prefs'] }, SILENT)).stdout) as Prefs;
-  if (typeof prefs.ControlURL !== 'string' || !sameServer(prefs.ControlURL, server)) return { done: false, why: `Tailscale is not signed in to ${server}` };
-  if (prefs.LoggedOut === true || prefs.WantRunning !== true) return { done: false, why: `Tailscale is signed out of ${server}` };
+  if (!operatorIsThePerson(ctx, await prefsOf(ctx))) return { done: false, why: `${ctx.host.user} is not Tailscale's operator, so joining the private network again would ask a password` };
+  const signed = await signedIn(ctx, server);
+  if (!signed.done) return signed;
   if (!await meshAddress(ctx)) return { done: false, why: 'Tailscale gives this machine no private address, so Koala could not reach its cluster' };
   return { done: true };
 }
 
 async function joinMesh(ctx: JoinContext, progress: Progress): Promise<void> {
   const joined = joinedOf(ctx);
-  const scratch = await ctx.host.scratch();
-  try {
-    const key = path.join(scratch.dir, 'mesh-key');
-    await ctx.host.writeOwn(key, joined.meshAuthKey, 0o600);
-    await ctx.commands.run({ command: 'tailscale', args: ['up', `--login-server=${joined.meshLoginServer}`, `--auth-key=file:${key}`, '--accept-dns=false'], sudo: true }, progress);
-  } finally {
-    await scratch.remove();
+  if (!operatorIsThePerson(ctx, await prefsOf(ctx))) {
+    await ctx.commands.run({ command: 'tailscale', args: ['set', `--operator=${ctx.host.user}`], sudo: true }, progress);
+  }
+  if (!(await signedIn(ctx, joined.meshLoginServer)).done) {
+    const scratch = await ctx.host.scratch();
+    try {
+      const key = path.join(scratch.dir, 'mesh-key');
+      await ctx.host.writeOwn(key, joined.meshAuthKey, 0o600);
+      await ctx.commands.run({ command: 'tailscale', args: ['up', `--login-server=${joined.meshLoginServer}`, `--auth-key=file:${key}`, '--accept-dns=false'] }, progress);
+    } finally {
+      await scratch.remove();
+    }
+    await waitUntil(`${joined.meshLoginServer} to have this machine online`, async () => {
+      const status = await statusOf(ctx);
+      return status.Self?.Online === true ? true : waiting(`Tailscale is ${String(status.BackendState)}, not yet online with ${joined.meshLoginServer}`);
+    }, async () => {
+      const state = (await statusOf(ctx)).BackendState;
+      return state === 'NeedsLogin' || state === 'Stopped' ? `Tailscale is ${state} after joining ${joined.meshLoginServer}, so the key was not taken` : undefined;
+    });
   }
   const address = await meshAddress(ctx);
   if (address) progress.line(`on the private network as ${address}`);

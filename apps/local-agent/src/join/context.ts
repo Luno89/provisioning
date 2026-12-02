@@ -45,12 +45,6 @@ export const dataHome = (ctx: JoinContext): string => own(ctx, 'XDG_DATA_HOME', 
 export const configHome = (ctx: JoinContext): string => own(ctx, 'XDG_CONFIG_HOME', '.config');
 export const koalaBin = (ctx: JoinContext): string => path.join(dataHome(ctx), 'koala', 'bin');
 
-export async function readRootFile(ctx: JoinContext, file: string): Promise<string | undefined> {
-  const there = await ctx.commands.run({ command: 'test', args: ['-e', ctx.host.at(file)], sudo: true, accept: [0, 1] }, SILENT);
-  if (there.code !== 0) return undefined;
-  return (await ctx.commands.run({ command: 'cat', args: [ctx.host.at(file)], sudo: true }, SILENT)).stdout;
-}
-
 export async function putRootFile(ctx: JoinContext, file: string, content: string, mode: string, progress: Progress): Promise<void> {
   const scratch = await ctx.host.scratch();
   try {

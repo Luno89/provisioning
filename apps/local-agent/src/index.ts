@@ -16,7 +16,7 @@ import { runJoin } from './join/join.js';
 import { ExternalAgentSessions } from './external-agents.js';
 import { startWork, type AgentPlace } from './agent-work.js';
 import { whenRootNamesKoala } from './koala-access.js';
-import { forgetThisMachine, meshIp, removeThisMachine } from './machine-removal.js';
+import { forgetThisMachine, meshIp, removeThisMachine, startOver } from './machine-removal.js';
 import { hostCluster, metricsClientInto, startIfWanted } from './machine-cluster.js';
 import { koalaPlacements, ownValuesFile } from './koala-install.js';
 import { useDependencyHttp } from '@koala/engine-core/http';
@@ -43,6 +43,7 @@ const removedHere = async (closing: () => Promise<unknown>): Promise<void> => {
 };
 
 const removeHere = () => removeThisMachine(machineCluster, () => forgetThisMachine(say), say);
+const startOverHere = () => startOver(machineCluster, () => forgetThisMachine(say), say);
 
 const thisComputer = (service: ReturnType<typeof serviceManagerOf>): AgentPlace => ({
   agentDir: AGENT_DIR,
@@ -135,8 +136,8 @@ if (command === 'join') {
     process.exit(1);
   });
 } else {
-  const ONCE = ['version', 'remove'];
-  const started = command === 'version' ? sayVersion() : command === 'remove' ? removeHere() : main();
+  const ONCE = ['version', 'remove', 'start-over'];
+  const started = command === 'version' ? sayVersion() : command === 'remove' ? removeHere() : command === 'start-over' ? startOverHere() : main();
   started.then(() => {
     if (ONCE.includes(command ?? '')) process.exit(0);
   }, (err: Error) => {

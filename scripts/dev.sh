@@ -15,17 +15,8 @@ STEP=0
 say() { STEP=$((STEP + 1)); printf '\n\033[1m[%s] %s\033[0m\n' "${STEP}" "$1"; }
 . "${ROOT}/scripts/quietly.sh"
 
-SUDO_KEPT=""
-stop_keeping_sudo() { [ -n "${SUDO_KEPT}" ] && kill "${SUDO_KEPT}" 2>/dev/null; SUDO_KEPT=""; }
 JOINING=0
 npx tsx "${ROOT}/apps/backend/src/scripts/dev-machine.ts" joined || JOINING=1
-if [ "${JOINING}" = 1 ]; then
-  say "This computer joins dev's root as a machine, which needs sudo for Tailscale, k3s and NVIDIA's CDI support: asked now, once, and kept until the join is done"
-  sudo -v || { echo "  npm run dev stops here: the join cannot go on without sudo"; exit 1; }
-  (while sleep 60; do sudo -n -v 2>/dev/null || exit 0; done) &
-  SUDO_KEPT=$!
-  trap stop_keeping_sudo EXIT
-fi
 
 say "Terraform's providers, pinned, in the mirror every stack installs from"
 quietly sh "${ROOT}/scripts/terraform-providers.sh" "${ROOT}/bin/terraform-providers"
@@ -82,15 +73,14 @@ ROOT_PROCESSES=(
 )
 
 if [ "${JOINING}" = 1 ]; then
-  say "This computer joins your account as a machine, and Koala is put on it"
+  say "This computer joins your account as a machine, and Koala is put on it; the join asks sudo once only if something it installs is missing"
   npx concurrently --names "${ROOT_NAMES}" "${ROOT_PROCESSES[@]}" > "${DEV_DATA}/first-start.log" 2>&1 &
   STARTING=$!
-  trap 'kill ${STARTING} 2>/dev/null || true; stop_keeping_sudo' EXIT
+  trap 'kill ${STARTING} 2>/dev/null || true' EXIT
   npx tsx "${ROOT}/tests/lib/image-cache.ts" ensure
   npx tsx "${ROOT}/apps/backend/src/scripts/dev-machine.ts"
   kill "${STARTING}" 2>/dev/null || true
   wait "${STARTING}" 2>/dev/null || true
-  stop_keeping_sudo
   trap - EXIT
 fi
 

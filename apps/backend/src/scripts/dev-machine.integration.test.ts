@@ -233,7 +233,7 @@ describe('dev joining this computer to root as a machine', () => {
     expect(rest).toEqual(['--folder', root.folder]);
     expect(await root.db.machines.getMachineJoin(hashMachineCode(code!))).toMatchObject({ ownerId: TEST_USER.id, koalaName: DEV.instanceName });
     expect(await readFile(path.join(root.config, 'koala-values.yaml'), 'utf8')).toContain('publicUrl: "http://dev.localhost:5173"');
-    expect(said).toEqual(['this computer joins your account as a machine, as anyone\'s does; it asks for sudo for Tailscale and k3s']);
+    expect(said).toEqual(['this computer joins your account as a machine, as anyone\'s does; it asks for sudo only for what it still has to install']);
   });
 
   it('stops saying how the machine command ended when it fails', async () => {

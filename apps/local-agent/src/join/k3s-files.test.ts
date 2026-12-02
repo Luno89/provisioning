@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { k3sConfig, K3S_NODE_PORTS, sudoRule, withMirror } from './k3s-files.js';
+import { k3sConfig, K3S_NODE_PORTS, MACHINE_K3S_RESET_SCRIPT, MACHINE_UNINSTALL_SCRIPT, sudoRule, withMirror } from './k3s-files.js';
 
 describe('k3s\'s settings on a machine', () => {
   it('answers on the machine\'s private address with its certificate, writes a kubeconfig the person\'s group reads, and runs no load balancer of its own', () => {
@@ -28,7 +28,15 @@ describe('k3s\'s settings on a machine', () => {
     expect(withMirror('configs: {}\n', '')).toBe('configs: {}\n');
   });
 
-  it('lets only the person start and stop k3s, and remove what the join installed, without a password', () => {
-    expect(sudoRule('luno', '/usr/bin/systemctl')).toBe('luno ALL=(root) NOPASSWD: /usr/bin/systemctl start k3s, /usr/bin/systemctl stop k3s, /usr/local/bin/k3s-killall.sh, /usr/local/lib/koala/machine-uninstall.sh\n');
+  it('lets only the person start and stop k3s, start its cluster over, and remove what the join installed, without a password', () => {
+    expect(sudoRule('luno', '/usr/bin/systemctl')).toBe('luno ALL=(root) NOPASSWD: /usr/bin/systemctl start k3s, /usr/bin/systemctl stop k3s, /usr/local/bin/k3s-killall.sh, /usr/local/lib/koala/machine-uninstall.sh, /usr/local/lib/koala/machine-k3s-reset.sh\n');
+  });
+
+  it('starts the cluster over by stopping k3s and removing all it kept, leaving k3s installed with its settings', () => {
+    expect(MACHINE_K3S_RESET_SCRIPT).toBe('#!/bin/sh\nset -e\nsystemctl stop k3s\n/usr/local/bin/k3s-killall.sh\nrm -rf /var/lib/rancher/k3s /var/lib/kubelet /run/k3s /run/flannel /etc/rancher/k3s/k3s.yaml /etc/rancher/node\n');
+  });
+
+  it('removes the way to start the cluster over with the rest of what the join installed', () => {
+    expect(MACHINE_UNINSTALL_SCRIPT).toContain('/usr/local/lib/koala/machine-k3s-reset.sh');
   });
 });

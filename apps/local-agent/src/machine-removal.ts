@@ -6,7 +6,7 @@ import { rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { configFile, metricsClientFile } from './machine-config.js';
-import { K3S_UNINSTALL, uninstallMachineCluster, type ClusterHost } from './machine-cluster.js';
+import { K3S_RESET, K3S_UNINSTALL, uninstallMachineCluster, type ClusterHost } from './machine-cluster.js';
 
 export interface Command { file: string; args: string[] }
 
@@ -45,6 +45,17 @@ export async function removeThisMachine(host: ClusterHost, forget: () => Promise
     await forget();
   }
   if (await host.exists(K3S_UNINSTALL)) throw new Error(`k3s is still on this machine: ${K3S_UNINSTALL} did not remove it`);
+}
+
+export async function startOver(host: ClusterHost, forget: () => Promise<void>, log: (line: string) => void): Promise<void> {
+  if (!await host.exists(K3S_RESET)) throw new Error(`${K3S_RESET} is not on this machine: run the join again, which asks sudo once to write it, or remove the machine instead`);
+  await host.wanted(false);
+  await host.run('sudo', ['-n', K3S_RESET]);
+  log('this machine\'s cluster is empty: k3s stays installed, stopped, with its settings');
+  await host.run('tailscale', ['logout']);
+  log('this machine is signed out of the private network');
+  await host.letKoalaGo();
+  await forget();
 }
 
 export async function meshIp(processes: Processes = nodeProcesses): Promise<string | undefined> {

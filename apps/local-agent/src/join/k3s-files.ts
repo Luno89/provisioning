@@ -1,4 +1,4 @@
-import { K3S_UNINSTALL } from '../machine-cluster.js';
+import { K3S_RESET, K3S_UNINSTALL } from '../machine-cluster.js';
 
 export const K3S_CONFIG = '/etc/rancher/k3s/config.yaml';
 export const K3S_NODE_PORTS_FILE = '/etc/rancher/k3s/config.yaml.d/koala-node-ports.yaml';
@@ -24,8 +24,11 @@ export function withMirror(now: string | undefined, registry: string, endpoint =
   return `${before}mirrors:\n${mirrorEntry(registry, endpoint)}`;
 }
 
+export const sudoCommands = (systemctl: string): string[] =>
+  [`${systemctl} start k3s`, `${systemctl} stop k3s`, '/usr/local/bin/k3s-killall.sh', K3S_UNINSTALL, K3S_RESET];
+
 export const sudoRule = (user: string, systemctl: string): string =>
-  `${user} ALL=(root) NOPASSWD: ${systemctl} start k3s, ${systemctl} stop k3s, /usr/local/bin/k3s-killall.sh, ${K3S_UNINSTALL}\n`;
+  `${user} ALL=(root) NOPASSWD: ${sudoCommands(systemctl).join(', ')}\n`;
 
 export const K3S_FIREWALL_SCRIPT = `#!/bin/sh
 set -e
@@ -59,5 +62,12 @@ if [ -f ${NVIDIA_CDI_MARKER} ]; then
   rm -f ${NVIDIA_CDI_MARKER} /var/run/cdi/nvidia.yaml
 fi
 systemctl daemon-reload
-rm -f ${K3S_UNINSTALL}
+rm -f ${K3S_RESET} ${K3S_UNINSTALL}
+`;
+
+export const MACHINE_K3S_RESET_SCRIPT = `#!/bin/sh
+set -e
+systemctl stop k3s
+/usr/local/bin/k3s-killall.sh
+rm -rf /var/lib/rancher/k3s /var/lib/kubelet /run/k3s /run/flannel /etc/rancher/k3s/k3s.yaml /etc/rancher/node
 `;

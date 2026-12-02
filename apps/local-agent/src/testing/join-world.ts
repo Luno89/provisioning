@@ -11,7 +11,7 @@ export interface WorldOptions {
   uid?: number;
   files?: Record<string, string>;
   executables?: string[];
-  tailscale?: { server?: string; ip?: string; installed?: boolean; noAddress?: boolean };
+  tailscale?: { server?: string; ip?: string; installed?: boolean; noAddress?: boolean; online?: boolean; operator?: string };
   userSystemd?: boolean;
   refuse?: (command: Command) => Answer | undefined;
   root?: (body: Record<string, unknown>) => { status: number; body: unknown };
@@ -36,7 +36,7 @@ export interface World {
   ran(): string[];
   sudo(): string[];
   service: { enabled: boolean; activeSince: number | undefined };
-  mesh: { server: string | undefined; ip: string | undefined };
+  mesh: { server: string | undefined; ip: string | undefined; online: boolean; operator: string | undefined };
   tick(): void;
   registration: RootRegistration;
 }
@@ -58,7 +58,7 @@ export function joinWorld(options: WorldOptions = {}): World {
     if (executable) executables.add(file);
   };
   for (const file of files.keys()) modified.set(file, clock * 1000);
-  const mesh = { server: options.tailscale?.server, ip: options.tailscale?.ip };
+  const mesh = { server: options.tailscale?.server, ip: options.tailscale?.ip, online: options.tailscale?.online ?? options.tailscale?.server !== undefined, operator: options.tailscale?.operator };
   if (options.tailscale?.installed === true) executables.add('/usr/bin/tailscale');
   if (options.pci !== false) executables.add('/usr/bin/lspci');
   const service = { enabled: false, activeSince: undefined as number | undefined };
@@ -70,7 +70,12 @@ export function joinWorld(options: WorldOptions = {}): World {
     const args = command.args ?? [];
     const at = (index: number): string => args[index] ?? '';
     switch (command.command) {
-      case 'sudo': return {};
+      case 'sudo': {
+        if (at(0) !== '-n' || at(1) !== '-l') return {};
+        const asked = args.slice(2).join(' ');
+        const rule = files.get('/etc/sudoers.d/koala-k3s') ?? '';
+        return rule.split(/NOPASSWD: /)[1]?.trim().split(', ').includes(asked) ? { stdout: `${asked}\n` } : { code: 1, stderr: 'sudo: a password is required' };
+      }
       case 'test': return { code: files.has(at(1)) ? 0 : 1 };
       case 'cat': return files.has(at(0)) ? { stdout: files.get(at(0))! } : { code: 1, stderr: `cat: ${at(0)}: No such file or directory` };
       case 'install': {
@@ -104,11 +109,18 @@ export function joinWorld(options: WorldOptions = {}): World {
       case 'loginctl': return {};
       case 'lspci': return options.pci === false || args.join(' ') !== '-vmmnnk' ? undefined : { stdout: options.pci ?? '' };
       case 'tailscale':
-        if (at(0) === 'debug') return { stdout: JSON.stringify({ ControlURL: mesh.server ?? 'https://controlplane.tailscale.com', LoggedOut: mesh.server === undefined, WantRunning: mesh.server !== undefined, Config: { PrivateNodeKey: 'privkey:never-shown' } }) };
+        if (at(0) === 'debug') return { stdout: JSON.stringify({ ControlURL: mesh.server ?? 'https://controlplane.tailscale.com', LoggedOut: mesh.server === undefined, WantRunning: mesh.server !== undefined, OperatorUser: mesh.operator ?? '', Config: { PrivateNodeKey: 'privkey:never-shown' } }) };
+        if (at(0) === 'status') return { stdout: JSON.stringify({ BackendState: mesh.server === undefined ? 'NeedsLogin' : 'Running', Self: { Online: mesh.online } }) };
+        if (['set', 'up', 'logout'].includes(at(0)) && !command.sudo && mesh.operator !== 'ada') return { code: 1, stderr: 'Access denied: prefs write access denied\n\nUse \'sudo tailscale ' + at(0) + '\'.' };
+        if (at(0) === 'set' && at(1).startsWith('--operator=')) {
+          mesh.operator = at(1).slice('--operator='.length);
+          return {};
+        }
         if (at(0) === 'ip') return mesh.ip ? { stdout: `${mesh.ip}\n` } : { code: 1, stderr: 'no current Tailscale IPs; state: NeedsLogin' };
         if (at(0) === 'up') {
           mesh.server = args.find((arg) => arg.startsWith('--login-server='))?.slice('--login-server='.length);
           mesh.ip = options.tailscale?.noAddress ? undefined : '100.64.0.7';
+          mesh.online = true;
           return {};
         }
         return { code: 1 };

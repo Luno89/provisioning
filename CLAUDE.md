@@ -90,8 +90,8 @@ secrets; commit as work lands, and push only on the owner's say.
 ```bash
 sudo bash scripts/setup-root.sh  # once, on Linux: Docker, the docker group, firewalld
 npm run setup        # from a clean clone: binaries, packages, CDKTF bindings, the platform keys
-npm run dev:reset    # dev is disposable: removes this computer as a machine (its k3s and Koala), dev's databases, Temporal and Headscale
-npm run dev          # root and its worker on this computer; the first time, this computer joins as a machine (one sudo prompt) and Koala installs on its k3s
+npm run dev:reset    # starts dev over: this computer's cluster emptied (k3s stays installed), signed out of the mesh, dev's databases, Temporal and Headscale; -- --all removes k3s too
+npm run dev          # root and its worker on this computer; this computer joins as a machine (sudo only when something the join installs is missing) and Koala installs on its k3s
 
 npm run ship         # a fresh dev stack, then every ship step on this commit, then push main; Claude runs it with --no-push at least once a day and pushes on the owner's say
 npm run gate -- <step>  # one ship step alone against the running stack, its pass kept for this commit
@@ -126,8 +126,10 @@ on this computer's GPUs. `tests/LAST-PASSED.md` shows when each last passed.
 
 ## The dev stack
 
-- **Dev runs as production does** (owner, 2026-11-05) and is **disposable** (owner, 2026-11-14): `npm run dev:reset` removes
-  everything dev made, and the next `npm run dev` builds it again from nothing. Nobody keeps their own Koala on it.
+- **Dev runs as production does** (owner, 2026-11-05) and is **disposable** (owner, 2026-11-14): `npm run dev:reset` wipes
+  everything it can without a password, and the next `npm run dev` builds it again (owner, 2026-12-02: "wipe as much as we can and
+  setup everything like its fresh but you for sure need to be able to run it once a day"). Only k3s's install and the join's sudo
+  rule stay; the release's VM suites prove the join from nothing. Nobody keeps their own Koala on it.
 - `npm run dev` runs root (API :3002, web http://koala.localhost:5175, sign in there) and its host worker as processes on this
   computer. Your Koala is the instance chart's pods on this computer's k3s, running
   this checkout under a watcher, its backend on :30320 and its web at http://dev.localhost:5173. Port 3001 is not used.
