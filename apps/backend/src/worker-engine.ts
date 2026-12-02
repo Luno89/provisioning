@@ -8,7 +8,7 @@ import { startOnceQuiet } from './engine-host/grove-launcher.js';
 import { SHIPPED_DEPENDENCIES } from './extensions/workspace-dependencies.js';
 import path from 'path';
 import { koalasClusterFor, GiteaService, projectSecretsFor, ProjectChannelService, ODOO_TREE_TYPE, treeTypeOfProject, giteaUsernameFor, ProjectRepoService, createSecretVault, treeTypeChoices, treeLanguageFrom, treeExtrasFrom, dependencyNamespaceFrom, ownNamespacesFrom, renderStarterFiles, groveAgentOf, resolveTreeType, versionVars, TreeHomeService, webhookUrlAt, type GroveRunLauncher } from './projects/index.js';
-import { cancelIfRunning, createDatabase, createWorkerLogger, temporalTlsProblem, principalOf, claimSettingsFrom, getTemporalClient, resolveOwnersWith, refuseWorkWith, deletingMarksIn, carryingTrace, telemetrySettings, AccessRevocations, BrowserSessions, publicAddressProblem, encryptValue, engineWorkerSettingsFrom, connectTemporalAs, keepPayloadsIn, reopening, SettingsError, type EngineWorkerSettings, type DependencyStates } from './platform/index.js';
+import { cancelIfRunning, createDatabase, createWorkerLogger, temporalTlsProblem, principalOf, claimSettingsFrom, getTemporalClient, resolveOwnersWith, refuseWorkWith, deletingMarksIn, carryingTrace, telemetrySettings, AccessRevocations, BrowserSessions, publicAddressProblem, encryptValue, engineWorkerSettingsFrom, connectTemporalAs, keepPayloadsIn, SettingsError, type EngineWorkerSettings, type DependencyStates } from './platform/index.js';
 import { rootSignInFor } from './instances/wiring/sign-in.js';
 import { createWorkspaceRepoResolver, treeOfWorkspace } from './engine-host/sandboxes/workspace-repos.js';
 import dotenv from 'dotenv';
@@ -60,7 +60,7 @@ import { platformGroups } from './extensions/installed.js';
 import { ignore } from '@koala/engine-core/failures';
 import { startTelemetry } from '@koala/engine-core/telemetry-sdk';
 import { watchedWorker } from './worker-program.js';
-import { backendWorker } from './worker-interceptors.js';
+import { backendWorker, keptRunning } from './worker-interceptors.js';
 import { temporalWorkflowStarter } from './engine-host/temporal/workflow-starter.js';
 import type { WorkflowStarter } from './engine-host/registries/run-starter.js';
 
@@ -538,24 +538,16 @@ async function main() {
   let activities: Awaited<ReturnType<typeof buildActivities>> | undefined;
   let current: Worker | undefined;
   if (settings.healthPort) serveHealth(settings.healthPort, settings.listenHost, () => current?.getState() === 'RUNNING');
-  void dependencies.start();
 
-  const connecting = reopening();
-  for (;;) {
-    try {
-      const created = await createEngineWorker(settings, dependencies, activities);
-      activities = created.activities;
-      current = created.worker;
-      logger.info('[EngineWorker] Connected, polling for work');
-      await created.worker.run();
-      await telemetry.shutdown().catch(ignore('the worker has stopped, and telemetry the collector did not take is dropped as it is whenever the collector is away'));
-      return;
-    } catch (err) {
-      if (activities) dependencies.failed('temporal', err);
-      logger.error(`[EngineWorker] ${(err as Error).message} — retrying in ${connecting.seconds} s`);
-      await connecting.after();
-    }
-  }
+  await keptRunning(async () => {
+    const created = await createEngineWorker(settings, dependencies, activities);
+    if (!activities) void dependencies.start();
+    activities = created.activities;
+    current = created.worker;
+    logger.info('[EngineWorker] Connected, polling for work');
+    return created.worker;
+  }, { tag: '[EngineWorker]', logger, dependencies });
+  await telemetry.shutdown().catch(ignore('the worker has stopped, and telemetry the collector did not take is dropped as it is whenever the collector is away'));
 }
 
 const startedAsProgram = process.argv[1] !== undefined && import.meta.url === pathToFileURL(resolve(process.argv[1])).href;

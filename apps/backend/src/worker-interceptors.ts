@@ -48,6 +48,25 @@ export function backendWorkerOnceTemporalAnswers(settings: BackendWorkerSettings
   return onceTemporalAnswers(() => backendWorker(settings, worker), said);
 }
 
+export async function keptRunning(make: () => Promise<{ run(): Promise<void> }>, said: StartSaid): Promise<void> {
+  const connecting = reopening();
+  for (;;) {
+    let made = false;
+    try {
+      const worker = await make();
+      made = true;
+      await worker.run();
+      return;
+    } catch (err) {
+      const failure = failureOf(err);
+      if (failure.kind === 'final') throw new Error(`${said.tag} cannot ${made ? 'keep running' : 'start'}: ${failure.reason}`, { cause: err });
+      said.dependencies.failed('temporal', err);
+      said.logger.warn(`${said.tag} ⚠️ ${(err as Error).message} — Temporal is asked again in ${connecting.seconds} s`);
+      await connecting.after();
+    }
+  }
+}
+
 export async function onceTemporalAnswers<T>(start: () => Promise<T>, said: StartSaid): Promise<T> {
   const connecting = reopening();
   for (;;) {
