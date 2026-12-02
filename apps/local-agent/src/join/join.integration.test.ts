@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
-import { tmpdir } from 'node:os';
+import { tmpdir, userInfo } from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ignore } from '@koala/engine-core/failures';
@@ -66,7 +66,7 @@ beforeAll(async () => {
   for (const dir of [machineRoot, home, bin, tools, state, served, agentDir]) mkdirSync(dir, { recursive: true });
   for (const name of REAL_TOOLS) symlinkSync(['/usr/bin', '/bin'].map((dir) => path.join(dir, name)).find((file) => existsSync(file))!, path.join(tools, name));
   writeFileSync(path.join(agentDir, 'bundle.sha256'), `${'a'.repeat(64)}\n`);
-  tool('sudo', `case "$1" in -v) exit 0 ;; -n) [ -f '${state}/sudo-forgets' ] && { echo "sudo: a password is required" >&2; exit 1; }; exit 0 ;; --) shift ;; esac\nexec "$@"`);
+  tool('sudo', `case "$1" in -v) exit 0 ;; -n) if [ "$2" = -l ]; then shift 2; grep -qF "$*" "$KOALA_MACHINE_ROOT/etc/sudoers.d/koala-k3s" 2>/dev/null && { echo "$*"; exit 0; }; echo "sudo: a password is required" >&2; exit 1; fi; [ -f '${state}/sudo-forgets' ] && { echo "sudo: a password is required" >&2; exit 1; }; exit 0 ;; --) shift ;; esac\nexec "$@"`);
   tool('apt-get', [
     `echo "$*" >> '${state}/apt-get.log'`,
     '[ "$1" = install ] || exit 0',
@@ -88,7 +88,10 @@ beforeAll(async () => {
     `S='${state}'`,
     'case "$1" in',
     '  debug) [ -f "$S/tailscaled-up" ] || { touch "$S/tailscaled-up"; echo "failed to connect to local tailscaled; it doesn\'t appear to be running" >&2; exit 1; }',
-    '    if [ -f "$S/mesh" ]; then printf \'{"ControlURL":"%s","LoggedOut":false,"WantRunning":true}\' "$(cat "$S/mesh")"; else printf \'{"ControlURL":"https://controlplane.tailscale.com","LoggedOut":true,"WantRunning":false}\'; fi ;;',
+    '    if [ -f "$S/mesh" ]; then printf \'{"ControlURL":"%s","LoggedOut":false,"WantRunning":true,"OperatorUser":"%s"}\' "$(cat "$S/mesh")" "$(cat "$S/operator" 2>/dev/null)"; else printf \'{"ControlURL":"https://controlplane.tailscale.com","LoggedOut":true,"WantRunning":false,"OperatorUser":"%s"}\' "$(cat "$S/operator" 2>/dev/null)"; fi ;;',
+    '  status) if [ -f "$S/mesh" ]; then echo \'{"BackendState":"Running","Self":{"Online":true}}\'; else echo \'{"BackendState":"NeedsLogin","Self":{"Online":false}}\'; fi ;;',
+    '  set) case "$2" in --operator=*) echo "${2#--operator=}" > "$S/operator" ;; esac ;;',
+    '  logout) rm -f "$S/mesh" ;;',
     '  ip) [ -f "$S/mesh" ] && echo 100.64.0.9 || exit 1 ;;',
     '  up) for a in "$@"; do case "$a" in --login-server=*) echo "${a#--login-server=}" > "$S/mesh" ;; --auth-key=file:*) cp "${a#--auth-key=file:}" "$S/key-used" ;; esac; done; echo "Success." ;;',
     'esac',
@@ -320,6 +323,7 @@ describe('a machine\'s join through real commands, files and HTTP, on a throwawa
     let refresh: (() => void) | undefined;
     let refreshed: Promise<unknown> | undefined;
     writeFileSync(path.join(state, 'sudo-forgets'), '');
+    rmSync(onMachine(K3S_CONFIG));
     const sixth = await join('sixth-code', {
       every: (given) => { refresh = given; return { stop: () => undefined }; },
       commands: (real) => ({
@@ -381,7 +385,8 @@ describe('a machine\'s join through real commands, files and HTTP, on a throwawa
     expect(ran.said).toContain(`Koala works in ${path.join(home, 'koala')}, and nowhere else`);
     expect(ran.said).toContain('No coding agents were found yet.');
     expect(ran.said).toContain(`Start it with\n  ${process.execPath} ${path.join(import.meta.dirname, '..', 'agent.mjs')}\n`);
-    expect(heard.filter((entry) => entry.progress.state !== 'started').map((entry) => `${entry.progress.stage} ${entry.progress.state}`)).toEqual(['join done', 'mesh already-done', 'helm already-done']);
+    expect(heard.filter((entry) => entry.progress.state !== 'started').map((entry) => `${entry.progress.stage} ${entry.progress.state}`)).toEqual(['join done', 'mesh done', 'helm already-done']);
+    expect(readFileSync(path.join(state, 'operator'), 'utf8').trim()).toBe(userInfo().username);
     expect(heard.every((entry) => entry.auth === 'Bearer program-code')).toBe(true);
   });
 
