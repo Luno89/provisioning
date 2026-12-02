@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
-import { appendFileSync, existsSync, readFileSync, renameSync, copyFileSync } from 'node:fs';
+import { appendFileSync, existsSync, readdirSync, readFileSync, renameSync, rmSync, copyFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { createDisposableVm, type DisposableVm } from './disposable-vm.js';
 
@@ -49,25 +49,57 @@ async function pushScripts(vm: DisposableVm): Promise<void> {
   if (pushed.code !== 0) throw new Error(`the scripts could not be put on ${vm.state.name}: ${pushed.out}`);
 }
 
-const builtFrom = (): string => {
+const ALMALINUX_IMAGE = 'almalinux-10-genericcloud';
+const BASE_PREFIX = 'root-base-';
+
+export function rootBaseKey(ours: readonly Buffer[], revisions: readonly string[]): string {
   const hash = createHash('sha256');
-  for (const file of BUILT_FROM) hash.update(readFileSync(join(ROOT, file)));
+  for (const file of ours) hash.update(file);
+  for (const revision of revisions) hash.update(`\0${revision}`);
   return hash.digest('hex').slice(0, 16);
-};
+}
+
+export function revisionOf(repomd: string, name: string): string {
+  const revision = /<revision>\s*([^<\s]+)\s*<\/revision>/.exec(repomd)?.[1];
+  if (!revision) throw new Error(`${name}'s repository metadata names no revision, so whether the base image is current cannot be told`);
+  return revision;
+}
+
+export function repositoriesOf(source: string): { name: string; url: string }[] {
+  const at = source.indexOf('/cloud/');
+  if (at < 0) throw new Error(`the AlmaLinux image ${source} is not in a release's cloud folder, so the release's repositories cannot be found`);
+  const release = source.slice(0, at + 1);
+  return ['BaseOS', 'AppStream'].map((name) => ({ name, url: `${release}${name}/x86_64/os/repodata/repomd.xml` }));
+}
+
+async function repositoryRevisions(): Promise<string[]> {
+  const pins = JSON.parse(readFileSync(join(ROOT, 'dependencies.pins.json'), 'utf8')) as { components: { name: string; source?: string }[] };
+  const source = pins.components.find((pin) => pin.name === ALMALINUX_IMAGE)?.source;
+  if (!source) throw new Error(`dependencies.pins.json pins no ${ALMALINUX_IMAGE} with a source, so the base image cannot be held to AlmaLinux's repositories`);
+  const revisions: string[] = [];
+  for (const repository of repositoriesOf(source)) {
+    const answer = await fetch(repository.url);
+    if (!answer.ok) throw new Error(`AlmaLinux's ${repository.name} repository answered ${answer.status} at ${repository.url}, so whether the base image is current cannot be told`);
+    revisions.push(revisionOf(await answer.text(), repository.name));
+  }
+  return revisions;
+}
 
 export async function rootBase(): Promise<string> {
-  const base = join(CACHE, `root-base-${builtFrom()}.qcow2`);
+  const name = `${BASE_PREFIX}${rootBaseKey(BUILT_FROM.map((file) => readFileSync(join(ROOT, file))), await repositoryRevisions())}.qcow2`;
+  const base = join(CACHE, name);
   if (existsSync(base)) return base;
   const vm = await createDisposableVm('root-base', { os: 'almalinux-10', memoryMB: 4096, cpus: 2, diskGB: 40, imageCaches: false });
   try {
     await pushScripts(vm);
-    const built = await inStepVm(vm, `sudo bash ${STEP_REPO}/scripts/root-node/almalinux.sh /etc/os-release && sudo bash ${STEP_REPO}/scripts/root-node/packages.sh`);
+    const built = await inStepVm(vm, `sudo bash ${STEP_REPO}/scripts/root-node/almalinux.sh /etc/os-release && sudo bash ${STEP_REPO}/scripts/root-node/packages.sh && sudo dnf -y -q upgrade --security 'kernel*'`);
     if (built.code !== 0) throw new Error(`root's packages did not install on the base image (${built.code}):\n${built.out.slice(-4000)}`);
     await inStepVm(vm, 'sudo rm -rf /opt/koala-steps && sudo sync && sudo poweroff');
     if (!vm.exited) throw new Error('the base image VM was not started by this process, so its power-off cannot be heard');
     await vm.exited;
     copyFileSync(join(vm.state.workDir, 'disk.qcow2'), `${base}.partial`);
     renameSync(`${base}.partial`, base);
+    for (const older of readdirSync(CACHE).filter((file) => file.startsWith(BASE_PREFIX) && file !== name && !file.endsWith('.partial'))) rmSync(join(CACHE, older), { force: true });
     return base;
   } finally {
     await vm.destroy();
