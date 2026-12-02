@@ -1,7 +1,7 @@
 import { relative, resolve } from 'node:path';
-import type { Reporter, TestModule, Vitest } from 'vitest/node';
+import type { Reporter, TestModule, TestSpecification, Vitest } from 'vitest/node';
 import type { UserConsoleLog } from 'vitest';
-import { doing, dropStatus, GROUP, RUN_PID, heard, keepStatus, runsDir, type RunningFile, type RunStatus } from '../lib/test-runs.js';
+import { doing, dropStatus, fileEnded, GROUP, RUN_PID, heard, keepEnded, keepStatus, planned, runsDir, type RunningFile, type RunStatus } from '../lib/test-runs.js';
 
 const ROOT = resolve(import.meta.dirname, '..', '..');
 
@@ -18,6 +18,12 @@ export default class StatusReporter implements Reporter {
     process.env[RUN_PID] = String(process.pid);
     keepStatus(this.dir, this.status);
     process.once('exit', () => dropStatus(this.dir, process.pid));
+  }
+
+  onTestRunStart(specifications: readonly TestSpecification[]): void {
+    if (!this.status) return;
+    this.status = { ...this.status, layers: planned(specifications.map((specification) => ({ layer: specification.project.name, file: relative(ROOT, specification.moduleId) })), Date.now()) };
+    keepStatus(this.dir, this.status);
   }
 
   onTestModuleQueued(module: TestModule): void {
@@ -39,8 +45,9 @@ export default class StatusReporter implements Reporter {
     this.ended.add(module.id);
     if (!this.status) return;
     const { [module.id]: ended, ...rest } = this.status.files;
-    if (!ended) return;
-    this.status = { ...this.status, files: rest };
+    const layers = this.status.layers ? fileEnded(this.status.layers, module.project.name, relative(ROOT, module.moduleId), module.state() === 'failed', Date.now()) : undefined;
+    this.status = { ...this.status, files: rest, ...(layers ? { layers } : {}) };
+    if (!ended && !layers) return;
     keepStatus(this.dir, this.status);
   }
 
@@ -48,6 +55,7 @@ export default class StatusReporter implements Reporter {
     this.ended.clear();
     if (!this.status) return;
     this.status = { ...this.status, files: {} };
+    keepEnded(this.dir, this.status);
     dropStatus(this.dir, process.pid);
   }
 

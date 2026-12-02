@@ -20,7 +20,7 @@ function suite(workspace: Workspace, log: string, coverage: string | undefined):
   const started = Date.now();
   const output = openSync(log, 'w');
   const env = gatherEnv(process.env, coverage);
-  const watch = watchQuiet();
+  const watch = watchQuiet({ progress: true });
   let ran;
   try {
     ran = spawnSync('npm', ['run', 'test'], { cwd: join(ROOT, workspace.folder), env: { ...env, ...watch.env }, stdio: ['ignore', output, output] });
@@ -45,7 +45,7 @@ for (const workspace of options.only) {
   const covered = suite(workspace, join(folder, `${workspace.name}.log`), runs);
   const plain = options.cost ? suite(workspace, join(folder, `${workspace.name}-plain.log`), undefined) : undefined;
   timings[workspace.name] = { seconds: covered.seconds, passed: covered.passed, ...(plain ? { plainSeconds: plain.seconds } : {}) };
-  console.log(`${workspace.name}: ${covered.passed ? 'passed' : 'FAILED'} in ${covered.seconds}s with coverage${plain ? `, ${plain.seconds}s without` : ''}`);
+  if (!process.stdout.isTTY) console.log(`${workspace.name}: ${covered.passed ? 'passed' : 'FAILED'} in ${covered.seconds}s with coverage${plain ? `, ${plain.seconds}s without` : ''}`);
 }
 
 if (sourceOf() !== source) throw new Error('the code changed while it was gathered, so what was gathered is not kept: gather again');

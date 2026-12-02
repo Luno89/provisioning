@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { aFile, MIN } from './fixture-runs.js';
-import { afterTest, heard, QUIET_AFTER_MS, quietLine, spoken, statusReport, testName, withWorkers, type RunningFile, type RunStatus, type TaskShape } from './test-runs.js';
+import { afterTest, areaOf, fileEnded, heard, layerEndings, planned, progressLines, QUIET_AFTER_MS, quietLine, spoken, statusReport, testName, withWorkers, type LayerProgress, type RunningFile, type RunStatus, type TaskShape } from './test-runs.js';
 
 
 describe('what a run heard', () => {
@@ -82,5 +82,55 @@ describe('what a worker says its file is doing', () => {
       f: aFile({ doing: 'a test', doingSince: 30, changedAt: 30 }),
       g: aFile({ doing: 'loading', doingSince: 10, changedAt: 10 }),
     });
+  });
+});
+
+describe('the area a test file belongs to', () => {
+  it('is the area folder under src, a frontend feature, the workspace for a file at src\'s top, and the folder under tests', () => {
+    expect(areaOf('apps/backend/src/infrastructure/routes/app-names.integration.test.ts')).toBe('infrastructure');
+    expect(areaOf('apps/frontend/src/features/machines/components/AccountMachines.test.tsx')).toBe('machines');
+    expect(areaOf('packages/engine-core/src/failures.test.ts')).toBe('engine-core');
+    expect(areaOf('apps/backend/src/worker-cluster.integration.test.ts')).toBe('backend');
+    expect(areaOf('tests/root-steps/harden-host.container.test.ts')).toBe('root-steps');
+    expect(areaOf('packages/provision/testing/world.test.ts')).toBe('testing');
+  });
+});
+
+describe('how far each layer of a run has come', () => {
+  const files = [
+    { layer: 'container', file: 'apps/backend/src/machines/a.container.test.ts' },
+    { layer: 'container', file: 'apps/backend/src/machines/b.container.test.ts' },
+    { layer: 'container', file: 'apps/backend/src/workflows/c.container.test.ts' },
+  ];
+
+  it('counts every file a layer will run by area, and each one as it ends, failed or not, ending the layer with its last file', () => {
+    const start = planned(files, 0);
+    expect(start).toEqual({ container: { files: 3, done: 0, failed: 0, startedAt: 0, areas: { machines: { files: 2, done: 0 }, workflows: { files: 1, done: 0 } } } });
+    const one = fileEnded(start, 'container', 'apps/backend/src/machines/a.container.test.ts', false, MIN);
+    const two = fileEnded(one, 'container', 'apps/backend/src/workflows/c.container.test.ts', true, 2 * MIN);
+    expect(two.container).toEqual({ files: 3, done: 2, failed: 1, startedAt: 0, areas: { machines: { files: 2, done: 1 }, workflows: { files: 1, done: 1 } } });
+    expect(fileEnded(two, 'container', 'apps/backend/src/machines/b.container.test.ts', false, 3 * MIN).container?.endedAt).toBe(3 * MIN);
+  });
+
+  it('shows each workspace\'s layers, what runs now with its area and time, and how far each area of the running layer is', () => {
+    const unit: RunStatus = { pid: 1, checkout: '/c', workspace: 'apps/backend', startedAt: 0, files: {}, layers: fileEnded(planned([{ layer: 'unit', file: 'apps/backend/src/machines/x.test.ts' }], 0), 'unit', 'apps/backend/src/machines/x.test.ts', false, 70_000) };
+    const ending = fileEnded(planned(files, 2 * MIN), 'container', 'apps/backend/src/machines/a.container.test.ts', false, 3 * MIN);
+    const container: RunStatus = { pid: 2, checkout: '/c', workspace: 'apps/backend', startedAt: 2 * MIN, files: { b: aFile({ file: 'apps/backend/src/machines/b.container.test.ts', startedAt: 3 * MIN }), c: aFile({ file: 'apps/backend/src/workflows/c.container.test.ts', startedAt: 2 * MIN }) }, layers: ending };
+    const engine: RunStatus = { pid: 3, checkout: '/c', workspace: 'packages/engine-core', startedAt: 0, files: {}, layers: fileEnded(planned([{ layer: 'unit', file: 'packages/engine-core/src/failures.test.ts' }], 0), 'unit', 'packages/engine-core/src/failures.test.ts', true, 5_000) };
+    expect(progressLines([unit, container, engine], 4 * MIN)).toEqual([
+      'apps/backend  unit ✓ 1 min · container 1/3',
+      '    running  workflows  c.container.test.ts  2 min',
+      '    running  machines  b.container.test.ts  1 min',
+      '    areas  machines 1/2 · workflows 0/1',
+      'packages/engine-core  unit ✗ 1 failed',
+    ]);
+  });
+
+  it('says each layer once as it ends, where nothing redraws the lines', () => {
+    const run = (layers: Record<string, LayerProgress>): RunStatus => ({ pid: 2, checkout: '/c', workspace: 'apps/backend', startedAt: 0, files: {}, layers });
+    const two = fileEnded(planned(files.slice(0, 2), 0), 'container', files[0]!.file, false, MIN);
+    const ended = fileEnded(two, 'container', files[1]!.file, true, 3 * MIN);
+    expect(layerEndings([run(two)], [run(ended)])).toEqual(['apps/backend · container: 2 files in 3 min, 1 failed']);
+    expect(layerEndings([run(ended)], [run(ended)])).toEqual([]);
   });
 });

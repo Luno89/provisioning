@@ -4,7 +4,9 @@ import { basename, join } from 'node:path';
 import { threadId } from 'node:worker_threads';
 
 export interface RunningFile { file: string; startedAt: number; doing: string; doingSince: number; lastLine?: string; changedAt: number }
-export interface RunStatus { pid: number; checkout: string; workspace: string; group?: string; startedAt: number; files: Record<string, RunningFile> }
+export interface AreaProgress { files: number; done: number }
+export interface LayerProgress { files: number; done: number; failed: number; startedAt: number; endedAt?: number; areas: Record<string, AreaProgress> }
+export interface RunStatus { pid: number; checkout: string; workspace: string; group?: string; startedAt: number; files: Record<string, RunningFile>; layers?: Record<string, LayerProgress> }
 
 export const RUNS_DIR = 'KOALA_TEST_RUNS';
 export const GROUP = 'KOALA_TEST_GROUP';
@@ -21,6 +23,28 @@ export function keepStatus(dir: string, status: RunStatus): void {
 }
 
 export const dropStatus = (dir: string, pid: number): void => rmSync(join(dir, `${pid}.json`), { force: true });
+
+const ENDED_FILE = /^ended-(\d+)\.json$/;
+
+export function keepEnded(dir: string, status: RunStatus): void {
+  if (!status.group) return;
+  mkdirSync(dir, { recursive: true });
+  const file = join(dir, `ended-${status.pid}.json`);
+  writeFileSync(`${file}.next`, JSON.stringify({ ...status, files: {} }));
+  renameSync(`${file}.next`, file);
+}
+
+export function endedRuns(dir: string, group: string): RunStatus[] {
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir).filter((name) => ENDED_FILE.test(name)).flatMap((name) => {
+    const status = readJson<RunStatus>(join(dir, name));
+    return status?.group === group ? [status] : [];
+  });
+}
+
+export function forgetEnded(dir: string, group: string): void {
+  for (const run of endedRuns(dir, group)) rmSync(join(dir, `ended-${run.pid}.json`), { force: true });
+}
 
 const alive = (pid: number): boolean => {
   try {
@@ -131,4 +155,72 @@ export function withWorkers(run: RunStatus, workers: readonly WorkerDoing[]): Ru
     files[worker.file] = { ...file, doing: worker.doing, doingSince: worker.since, changedAt: Math.max(file.changedAt, worker.since) };
   }
   return { ...run, files };
+}
+
+export function areaOf(file: string): string {
+  const parts = file.split('/');
+  if (parts[0] === 'tests') return parts[1] ?? 'tests';
+  const inWorkspace = parts[0] === 'apps' || parts[0] === 'packages' ? parts.slice(2) : parts;
+  const workspace = parts[0] === 'apps' || parts[0] === 'packages' ? parts[1] ?? parts[0]! : parts[0]!;
+  if (inWorkspace[0] !== 'src') return inWorkspace.length > 1 ? inWorkspace[0]! : workspace;
+  if (inWorkspace[1] === 'features' && inWorkspace.length > 3) return inWorkspace[2]!;
+  return inWorkspace.length > 2 ? inWorkspace[1]! : workspace;
+}
+
+export function planned(files: readonly { layer: string; file: string }[], now: number): Record<string, LayerProgress> {
+  const layers: Record<string, LayerProgress> = {};
+  for (const { layer, file } of files) {
+    const area = areaOf(file);
+    const was = layers[layer] ?? { files: 0, done: 0, failed: 0, startedAt: now, areas: {} };
+    const inArea = was.areas[area] ?? { files: 0, done: 0 };
+    layers[layer] = { ...was, files: was.files + 1, areas: { ...was.areas, [area]: { ...inArea, files: inArea.files + 1 } } };
+  }
+  return layers;
+}
+
+export function fileEnded(layers: Record<string, LayerProgress>, layer: string, file: string, failed: boolean, now: number): Record<string, LayerProgress> {
+  const was = layers[layer];
+  if (!was) return layers;
+  const area = areaOf(file);
+  const inArea = was.areas[area] ?? { files: 0, done: 0 };
+  const done = was.done + 1;
+  return {
+    ...layers,
+    [layer]: {
+      ...was,
+      done,
+      failed: was.failed + (failed ? 1 : 0),
+      ...(done >= was.files ? { endedAt: now } : {}),
+      areas: { ...was.areas, [area]: { ...inArea, done: inArea.done + 1 } },
+    },
+  };
+}
+
+const layerSaid = (layer: string, progress: LayerProgress): string => {
+  if (progress.endedAt === undefined) return `${layer} ${progress.done}/${progress.files}`;
+  if (progress.failed > 0) return `${layer} ✗ ${progress.failed} failed`;
+  return `${layer} ✓ ${spoken(progress.endedAt - progress.startedAt)}`;
+};
+
+export function progressLines(runs: readonly RunStatus[], now: number): string[] {
+  const workspaces = [...new Set([...runs].sort((a, b) => a.startedAt - b.startedAt).map((run) => run.workspace))];
+  return workspaces.flatMap((workspace) => {
+    const own = runs.filter((run) => run.workspace === workspace).sort((a, b) => a.startedAt - b.startedAt);
+    const layers = own.flatMap((run) => Object.entries(run.layers ?? {}));
+    const going = layers.filter(([, progress]) => progress.endedAt === undefined);
+    const running = own.flatMap((run) => Object.values(run.files)).sort((a, b) => a.startedAt - b.startedAt);
+    const areas = going.flatMap(([, progress]) => Object.entries(progress.areas)).sort(([a], [b]) => a.localeCompare(b));
+    return [
+      `${workspace}  ${layers.map(([layer, progress]) => layerSaid(layer, progress)).join(' · ') || 'starting'}`,
+      ...running.map((file) => `    running  ${areaOf(file.file)}  ${basename(file.file)}  ${spoken(now - file.startedAt)}`),
+      ...(areas.length > 0 ? [`    areas  ${areas.map(([area, progress]) => (progress.done >= progress.files ? `${area} ✓` : `${area} ${progress.done}/${progress.files}`)).join(' · ')}`] : []),
+    ];
+  });
+}
+
+export function layerEndings(before: readonly RunStatus[], after: readonly RunStatus[]): string[] {
+  const endedBefore = new Set(before.flatMap((run) => Object.entries(run.layers ?? {}).filter(([, progress]) => progress.endedAt !== undefined).map(([layer]) => `${run.pid} ${layer}`)));
+  return after.flatMap((run) => Object.entries(run.layers ?? {})
+    .filter(([layer, progress]) => progress.endedAt !== undefined && !endedBefore.has(`${run.pid} ${layer}`))
+    .map(([layer, progress]) => `${run.workspace} · ${layer}: ${plural(progress.files, 'file', 'files')} in ${spoken(progress.endedAt! - progress.startedAt)}${progress.failed > 0 ? `, ${progress.failed} failed` : ''}`));
 }
