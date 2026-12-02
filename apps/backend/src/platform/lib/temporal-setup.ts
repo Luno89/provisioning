@@ -37,13 +37,21 @@ export async function temporalSetUpState(asks: TemporalSetUpAsks, namespace: str
     if (notFound(err)) return { done: false, missing: 'the namespace is not there yet' };
     throw err;
   }
-  const { customAttributes } = await asks.operatorService.listSearchAttributes({ namespace });
+  const notEverywhere: TemporalSetUp = { done: false, missing: 'Temporal describes the namespace but does not know it everywhere yet' };
+  let customAttributes: Record<string, unknown> | null | undefined;
+  try {
+    ({ customAttributes } = await asks.operatorService.listSearchAttributes({ namespace }));
+  } catch (err) {
+    if (notFound(err)) return notEverywhere;
+    throw err;
+  }
   const unlisted = KOALA_SEARCH_ATTRIBUTES.map((attribute) => attribute.name).filter((name) => !(name in (customAttributes ?? {})));
   if (unlisted.length > 0) return { done: false, missing: `${unlisted.join(' and ')} ${unlisted.length === 1 ? 'is' : 'are'} not registered yet` };
   const names = KOALA_SEARCH_ATTRIBUTES.map((attribute) => attribute.name);
   try {
     await asks.workflowService.listWorkflowExecutions({ namespace, query: names.map((name) => `${name} = 'temporal-setup'`).join(' AND '), pageSize: 1 });
   } catch (err) {
+    if (notFound(err)) return notEverywhere;
     if (notYetMapped(err)) return { done: false, missing: `Temporal lists ${names.join(' and ')} but cannot use them in a query yet` };
     throw err;
   }

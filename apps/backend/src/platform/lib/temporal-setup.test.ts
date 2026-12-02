@@ -62,6 +62,21 @@ describe('waiting for Temporal\'s namespace to be set up', () => {
     expect(times()).toBe(1);
   });
 
+  it('waits while Temporal describes the namespace but its other services do not know it yet, as their caches catch up, and ends once they do', async () => {
+    const missing = () => { throw grpc(5, '5 NOT_FOUND: Namespace default is not found.'); };
+    const { said, times } = await waitedThrough({
+      namespace: [there],
+      attributes: [missing, () => ({ KoalaOwner: 2, KoalaProject: 2 })],
+      query: [missing, () => ({ executions: [] })],
+    });
+
+    expect(said).toEqual([
+      'waiting for Temporal\'s namespace default to be set up: Temporal describes the namespace but does not know it everywhere yet',
+      'waiting for Temporal\'s namespace default to be set up: Temporal describes the namespace but does not know it everywhere yet',
+    ]);
+    expect(times()).toBe(2);
+  });
+
   it('keeps waiting while Temporal is unavailable, with its reason', async () => {
     const { asks } = temporalAnswering({
       namespace: [() => { throw grpc(14, '14 UNAVAILABLE: No connection established'); }, there],
