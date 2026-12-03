@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import { tmpdir, userInfo } from 'node:os';
 import path from 'node:path';
@@ -418,6 +418,7 @@ describe('a machine\'s join through real commands, files and HTTP, on a throwawa
     expect(ran.code, ran.said).toBe(1);
     expect(ran.said).toContain(why);
     expect(heard.at(-1)?.progress).toEqual({ stage: 'service', title: 'Starting the machine agent, now and whenever you log in', state: 'failed', why: `its check failed after applying: ${why}` });
+    expect(readdirSync(path.join(import.meta.dirname, '..')).filter((name) => name.endsWith('.sha256')), 'the join wrote into the folder the agent program runs from').toEqual([]);
   });
 
   it('follows root putting Koala on the machine over real HTTP, again after the connection is cut, to ready, and to failed', async () => {

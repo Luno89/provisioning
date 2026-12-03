@@ -51,7 +51,7 @@ async function bundleInstalledAt(ctx: JoinContext): Promise<number> {
   return Math.floor(at / 1000);
 }
 
-const startedOnFile = (ctx: JoinContext): string => path.join(ctx.agentDir, 'started-on.sha256');
+const startedOnFile = (ctx: JoinContext): string => path.join(path.dirname(machineFile(ctx)), 'agent-started-on.sha256');
 
 const settingsSum = async (ctx: JoinContext): Promise<string> => createHash('sha256').update(await ctx.host.readOwn(machineFile(ctx)) ?? '').digest('hex');
 
