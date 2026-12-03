@@ -6,7 +6,7 @@ import { TABBYAPI_IMAGE, VLLM_IMAGE } from '../apps/backend/src/infrastructure/l
 import { DEV_NAMESPACE, devKoalaApi, devKoalaDatabase, devKoalaEnv, devKoalaPage, devKoalaTemporal, devKubectl, devKubectlCluster, devOwner, devOwnerSignIn, devPortForward, devRootPage, type DevPortForward } from './lib/dev-stack.js';
 import { forgetWhatRunsLeft } from './lib/forget-test-runs.js';
 import { madeHere } from './lib/made-here.js';
-import { nothingWentWrong, watched, type Watched } from './lib/watched-page.js';
+import { nothingWentWrong, seen, watched, type Ended, type Watched } from './lib/watched-page.js';
 import { noAppHoldsAGpu } from './lib/gpus-free.js';
 import { until, Hopeless, waiting } from './lib/until.js';
 
@@ -294,6 +294,38 @@ async function main(): Promise<void> {
 
     await serves(VLLM);
     await serves(TABBY);
+
+    step('Infrastructure shows every section and what needs attention, asking nothing that fails, and none of the mesh only root has');
+    await page.goto(`${devKoalaPage}/#/chat`);
+    await (await seen(watching, 'Infrastructure in the sidebar', page.getByRole('button', { name: 'Infrastructure' }))).click();
+    await seen(watching, 'the Infrastructure overview', page.getByTestId('infrastructure-overview'));
+    await seen(watching, 'the dependencies checked', page.getByText(/^checked /));
+    for (const title of ['Needs attention', 'Model traffic', 'Alerts set', 'Alert history']) await seen(watching, `the ${title} section`, page.getByText(title, { exact: true }));
+    assert.equal(await page.getByText('Your own hardware', { exact: true }).count(), 0, 'the instance shows the mesh only root has');
+    console.log('  every section rendered, and none of the mesh that only root has');
+    nothingWentWrong(watching, 'Infrastructure');
+
+    step('Settings shows the account and the instance\'s own settings');
+    await (await seen(watching, 'Settings in the sidebar', page.getByRole('button', { name: 'Settings' }))).click();
+    await seen(watching, 'the Settings page', page.getByRole('heading', { name: 'Settings' }));
+    await seen(watching, 'the account\'s email', page.getByText(email));
+    for (const section of ['Updates', 'Notifications']) await seen(watching, `the ${section} section`, page.getByText(section, { exact: true }));
+    console.log('  the account, its updates and notifications');
+    nothingWentWrong(watching, 'Settings');
+
+    step('logging out ends the session: the browser lands on root signed out, and the instance no longer takes it');
+    const instance = new URL(devKoalaPage).origin;
+    const root = new URL(devRootPage).origin;
+    const before = watching.navigations ?? 0;
+    const signedBackIn: Ended = async () => ((watching!.navigations ?? 0) > before && new URL(page.url()).origin === instance && await page.getByRole('button', { name: 'Log Out' }).isVisible()
+      ? `the browser is back on the instance at ${page.url()}, signed in again without a password`
+      : undefined);
+    await page.getByRole('button', { name: 'Log Out' }).click();
+    await seen(watching, 'root asking for the password again, or saying this browser is signed out', page.getByLabel('Password').or(page.getByText('This browser is signed out of Koala.')), signedBackIn);
+    assert.equal(new URL(page.url()).origin, root, `the browser ended at ${page.url()}, not on root`);
+    const after = await page.request.get(`${instance}/api/auth/me`);
+    assert.equal(after.status(), 401, 'the instance still took the browser\'s session after logging out');
+    console.log(`  signed out: the instance answers 401, and the browser is on root at ${page.url()}`);
   } catch (err) {
     if (watching) {
       const shot = `${process.env.V1_LIVE_SHOTS ?? '/tmp'}/v1-live-${Date.now()}.png`;
