@@ -6,7 +6,7 @@ import { ProvisioningCard } from './ProvisioningCard'
 import { startBackend, type Site } from '../../../test/backend/site'
 import { pageSocketsOf, type PageSockets } from '../../../test/backend/sockets'
 import { temporalOnPaper } from '../../../test/backend/projects'
-import { openPage } from '../../../test/backend/hooks'
+import { asItOpens, openPage } from '../../../test/backend/hooks'
 import { roleFromEnv } from '../../../../../backend/src/platform/lib/platform-role'
 import { testIdentityKey } from '../../../../../backend/src/platform/testing/keys'
 import { createAgentRegistry } from '../../../../../backend/src/engine-host/registries/registry'
@@ -66,7 +66,7 @@ const NOT_UP = 'Gitea, your repositories and images: pod gitea-0 is Init:Error; 
 describe('the "Setting Koala up" card follows Koala setting itself up while it is open', () => {
   it('shows each piece as Koala reaches it, names every piece that did not come up and why once all have ended, sets up again only those, and collapses to one line once everything is up', async () => {
     const { card, on } = openCard()
-    await on(() => screen.queryByText('Koala has not started setting itself up yet.'))
+    await on(() => screen.queryByText('Koala has not started setting itself up yet.'), asItOpens)
 
     await on(() => screen.queryByText('Koala\'s own services and monitoring, revision 3'), () => provisioning.start())
     const [first] = await setups()

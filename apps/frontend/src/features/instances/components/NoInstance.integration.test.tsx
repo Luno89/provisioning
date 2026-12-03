@@ -5,7 +5,7 @@ import NoInstance from './NoInstance'
 import { startBackend } from '../../../test/backend/site'
 import { rootSidesOf, type RootSides } from '../../../test/backend/machines'
 import { pageSocketsOf, type PageSockets } from '../../../test/backend/sockets'
-import { openPage } from '../../../test/backend/hooks'
+import { asItOpens, openPage } from '../../../test/backend/hooks'
 import { instancesRouter } from '../../../../../backend/src/instances/routes/instances'
 import { koalaPlacedAndUp } from '../../../../../backend/src/instances/testing/placed-koala'
 
@@ -31,22 +31,18 @@ describe('root\'s page when the owner\'s Koala stopped setting itself up', () =>
     }
     await report({ revision: 2, run: 'run-1', progress: { ...gitea, state: 'started', line: 'waiting for gitea-0' } })
     const { on } = openPage(<NoInstance hasInstance={false} onLogout={() => undefined} />, { followsSocket: true })
-    await on(() => screen.queryByText('Koala on desk is setting itself up: Gitea, your repositories and images, waiting for gitea-0'))
+    await on(() => screen.queryByText('Koala on desk is setting itself up: Gitea, your repositories and images, waiting for gitea-0'), asItOpens)
     expect(screen.queryByRole('button', { name: /Set up again/ })).toBeNull()
 
-    await report({ revision: 2, run: 'run-1', progress: { ...gitea, state: 'failed', why: 'the volume is full' } })
-    const again = await on(() => screen.queryByRole('button', { name: /Set up again/ }))
+    const again = await on(() => screen.queryByRole('button', { name: /Set up again/ }), () => report({ revision: 2, run: 'run-1', progress: { ...gitea, state: 'failed', why: 'the volume is full' } }))
     expect(screen.getByRole('alert').textContent).toContain('Koala on desk stopped setting itself up at Gitea, your repositories and images: the volume is full')
 
-    await userEvent.click(again)
-    await on(() => screen.queryByText('Koala on desk sets itself up again from Gitea, your repositories and images once it connects to root'))
+    await on(() => screen.queryByText('Koala on desk sets itself up again from Gitea, your repositories and images once it connects to root'), () => userEvent.click(again))
     expect(screen.queryByRole('button', { name: /Set up again/ })).toBeNull()
 
-    await report({ revision: 2, run: 'run-2', progress: { ...gitea, state: 'started', line: 'waiting for gitea-0 again' } })
-    await on(() => screen.queryByText('Koala on desk is setting itself up: Gitea, your repositories and images, waiting for gitea-0 again'))
+    await on(() => screen.queryByText('Koala on desk is setting itself up: Gitea, your repositories and images, waiting for gitea-0 again'), () => report({ revision: 2, run: 'run-2', progress: { ...gitea, state: 'started', line: 'waiting for gitea-0 again' } }))
 
-    await report({ revision: 2, run: 'run-2', progress: { ...gitea, state: 'failed', why: 'the volume is still full' } })
-    await on(() => screen.queryByText(/the volume is still full/))
+    await on(() => screen.queryByText(/the volume is still full/), () => report({ revision: 2, run: 'run-2', progress: { ...gitea, state: 'failed', why: 'the volume is still full' } }))
     expect(screen.getByRole('button', { name: /Set up again/ })).toBeTruthy()
   })
 })

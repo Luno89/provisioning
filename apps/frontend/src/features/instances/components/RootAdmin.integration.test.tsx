@@ -8,7 +8,7 @@ import { DependenciesSection } from './DependenciesSection'
 import { MailSection } from './MailSection'
 import { getMailReputation, mailReputationKeys } from '../api/mail-reputation'
 import { startBackend } from '../../../test/backend/site'
-import { openPage, shown } from '../../../test/backend/hooks'
+import { asItOpens, openPage, shown } from '../../../test/backend/hooks'
 import { instancesRouter } from '../../../../../backend/src/instances/routes/instances'
 import { IdentityService } from '../../../../../backend/src/instances/services/IdentityService'
 import { InstanceService } from '../../../../../backend/src/instances/services/InstanceService'
@@ -58,9 +58,9 @@ const opened = (section: ReactNode) => openPage(section, { followsSocket: false 
 describe('root\'s admin sections, as an operator reads them against root\'s own routes', () => {
   it('says the check of Koala\'s dependencies could not finish while OSV is down', async () => {
     const { page, on } = opened(<DependenciesSection />)
-    await on(() => screen.queryByText('Not checked yet'))
-    await userEvent.click(screen.getByRole('button', { name: /Check now/ }))
-    expect((await on(() => screen.queryByRole('alert'))).textContent).toMatch(/^the check could not finish: .*\/osv\/querybatch answered 503$/)
+    await on(() => screen.queryByText('Not checked yet'), asItOpens)
+    const check = () => userEvent.click(screen.getByRole('button', { name: /Check now/ }))
+    expect((await on(() => screen.queryByRole('alert'), check)).textContent).toMatch(/^the check could not finish: .*\/osv\/querybatch answered 503$/)
     page.unmount()
   })
 
@@ -70,15 +70,15 @@ describe('root\'s admin sections, as an operator reads them against root\'s own 
     const page = render(<QueryClientProvider client={client}><MailSection /></QueryClientProvider>)
     expect(screen.getByText('Not checked yet')).toBeTruthy()
     await backend.signOut()
-    await userEvent.click(screen.getByRole('button', { name: /Check now/ }))
-    expect((await shown(() => screen.queryByRole('alert'), { client, followsSocket: false })).textContent).toBe('Unauthorized: Session missing')
+    const check = () => userEvent.click(screen.getByRole('button', { name: /Check now/ }))
+    expect((await shown(() => screen.queryByRole('alert'), { client, followsSocket: false }, check)).textContent).toBe('Unauthorized: Session missing')
     page.unmount()
   })
 
   it('says why the dependencies and the mail cannot be read once signed out', async () => {
     const { page, on } = opened(<><DependenciesSection /><MailSection /></>)
-    const dependencies = await on(() => within(screen.getByRole('region', { name: 'Koala\'s dependencies' })).queryByRole('alert'))
-    const mail = await on(() => within(screen.getByRole('region', { name: 'Root\'s mail' })).queryByRole('alert'))
+    const dependencies = await on(() => within(screen.getByRole('region', { name: 'Koala\'s dependencies' })).queryByRole('alert'), asItOpens)
+    const mail = await on(() => within(screen.getByRole('region', { name: 'Root\'s mail' })).queryByRole('alert'), asItOpens)
     expect(dependencies.textContent).toBe('Unauthorized: Session missing')
     expect(mail.textContent).toBe('Unauthorized: Session missing')
     page.unmount()

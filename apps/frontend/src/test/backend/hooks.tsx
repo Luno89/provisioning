@@ -42,8 +42,10 @@ export function openPage(part: ReactNode, { followsSocket }: { followsSocket: bo
   const client = freshClient()
   const page = render(<QueryClientProvider client={client}>{part}</QueryClientProvider>)
   const shownPage: ShownPage = { client, followsSocket }
-  return { page, client, on: <T,>(find: () => T | null, change?: () => Promise<unknown>) => shown(find, shownPage, change) }
+  return { page, client, on: <T,>(find: () => T | null, change: () => Promise<unknown>) => shown(find, shownPage, change) }
 }
+
+export const asItOpens = async (): Promise<void> => undefined
 
 const backendHolds = async (client: QueryClient): Promise<boolean> => {
   const asked = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -53,7 +55,7 @@ const backendHolds = async (client: QueryClient): Promise<boolean> => {
   return held.every((query, at) => JSON.stringify(query.state.data) === JSON.stringify(answers[at]))
 }
 
-export function shown<T>(find: () => T | null, page: ShownPage, change?: () => Promise<unknown>): Promise<T> {
+export function shown<T>(find: () => T | null, page: ShownPage, change: () => Promise<unknown>): Promise<T> {
   return getConfig().asyncWrapper(() => new Promise<T>((resolve, reject) => {
     const ends: Array<() => void> = []
     const end = () => { for (const stop of ends.splice(0)) stop() }
@@ -73,7 +75,7 @@ export function shown<T>(find: () => T | null, page: ShownPage, change?: () => P
     }
     const cannotCome = (why: string) => { end(); reject(new Error(`what this waits for can never be shown: ${why}`)) }
     let failure: string | undefined
-    let changed = change === undefined
+    let changed = false
     let comparing = false
     let compareAgain = false
     const idle = () => page.client.isFetching() === 0 && page.client.isMutating() === 0
@@ -90,7 +92,7 @@ export function shown<T>(find: () => T | null, page: ShownPage, change?: () => P
       }, (err: unknown) => { comparing = false; end(); reject(err as Error) })
     }
     const holds = () => {
-      if (change !== undefined && changed && !look() && idle()) compare()
+      if (changed && !look() && idle()) compare()
     }
     const judge = () => {
       if (!changed || look()) return
@@ -100,7 +102,6 @@ export function shown<T>(find: () => T | null, page: ShownPage, change?: () => P
       if (said.length) cannotCome(`${failure}, and the page shows ${said.map((text) => JSON.stringify(text)).join(', ')}`)
     }
     const settle = (said: string | undefined) => { failure ??= said }
-    if (changed && look()) return
     const watch = new MutationObserver(judge)
     watch.observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true })
     ends.push(() => watch.disconnect())
@@ -111,7 +112,7 @@ export function shown<T>(find: () => T | null, page: ShownPage, change?: () => P
     ends.push(page.client.getMutationCache().subscribe((event) => {
       settle(event.type === 'updated' && event.action.type === 'error' ? `the page's change failed: ${(event.action.error as Error).message}` : undefined)
     }))
-    if (change) change().then(() => { changed = true; judge() }, (err: unknown) => { end(); reject(err as Error) })
+    change().then(() => { changed = true; judge() }, (err: unknown) => { end(); reject(err as Error) })
     if (!page.followsSocket) return
     const socket = getSocket()
     const closed = (reason: string) => cannotCome(`the page's socket closed (${reason}), so no change reaches it`)

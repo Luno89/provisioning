@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createMemoryHistory } from '@tanstack/react-router'
 import App from '../App'
 import { createProvisioningRouter } from './router'
+import { useShellStore } from '../features/platform'
 import { api } from '../api/client'
 import { deployApp, destroyResource, patchDeploymentConfig, setDeploymentModules } from '../features/infrastructure/api/deployments'
 import { EMPTY_WIZARD_DATA } from '../features/infrastructure/lib/wizard-defaults'
@@ -145,13 +146,13 @@ const changes: StatusChange[] = [
   },
 ]
 
-async function seen(page: ShownPage, shows: Shows): Promise<void> {
+async function seen(page: ShownPage, shows: Shows, act: () => Promise<unknown>): Promise<void> {
   if ('gone' in shows) {
-    await shown(() => (rowOf(shows.app) ? null : rowOf('hermes')), page)
+    await shown(() => (rowOf(shows.app) ? null : rowOf('hermes')), page, act)
     expect(rowOf(shows.app)).toBeNull()
     return
   }
-  const badge = await shown(() => badgeOf(shows.app, shows.state), page)
+  const badge = await shown(() => badgeOf(shows.app, shows.state), page, act)
   expect(badge.textContent).toBe(shows.state)
   if (shows.reason !== undefined) expect(badge.getAttribute('title')).toBe(shows.reason)
   if (shows.failure !== undefined) expect(within(rowOf(shows.app)!).getByTestId('app-failure').textContent).toBe(shows.failure)
@@ -162,14 +163,17 @@ const openApps = async (): Promise<ShownPage> => {
   const router = createProvisioningRouter(createMemoryHistory({ initialEntries: ['/infrastructure/apps'] }))
   render(<QueryClientProvider client={client}><App router={router} /></QueryClientProvider>)
   const page: ShownPage = { client, followsSocket: true }
-  await shown(() => rowOf('hermes'), page)
+  const sessionRead = () => new Promise<void>((resolve) => {
+    const stop = useShellStore.subscribe((state) => { if (!state.authLoading) { stop(); resolve() } })
+    if (!useShellStore.getState().authLoading) { stop(); resolve() }
+  })
+  await shown(() => rowOf('hermes'), page, async () => { await router.load(); await sessionRead() })
   return page
 }
 
 describe('the apps a person has open follow every change to their status, told by the backend', () => {
   it.each(changes)('shows it as $change', async ({ act, shows }) => {
     const page = await openApps()
-    await act()
-    await seen(page, shows)
+    await seen(page, shows, act)
   })
 })
