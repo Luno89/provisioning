@@ -1780,6 +1780,42 @@
       ]
     },
     {
+      "kind": "chart",
+      "name": "audiobookshelf",
+      "version": "2.5.5",
+      "where": "the Audiobookshelf app a person deploys through its chart",
+      "source": "https://charts.christianhuth.de",
+      "github": "christianhuth/helm-charts",
+      "uses": [
+        {
+          "file": "packages/cdktf-infra/constructs/audiobookshelf.ts",
+          "pattern": "chart: \"audiobookshelf\",\\s+version: \"([0-9.]+)\""
+        }
+      ],
+      "released": "2026-11-04T08:04:25Z",
+      "sourceUses": [
+        {
+          "file": "packages/cdktf-infra/constructs/audiobookshelf.ts",
+          "pattern": "repository: chartRepository\\(\"([^\"]+)\"\\),\\s+chart: \"audiobookshelf\""
+        }
+      ]
+    },
+    {
+      "kind": "chart",
+      "name": "wordpress",
+      "version": "34.2.6",
+      "where": "the WordPress app a person deploys through Bitnami's chart",
+      "source": "oci://registry-1.docker.io/bitnamicharts",
+      "github": "bitnami/charts",
+      "uses": [
+        {
+          "file": "packages/cdktf-infra/constructs/wordpress.ts",
+          "pattern": "chart: \"oci://registry-1\\.docker\\.io/bitnamicharts/wordpress\",\\s+version: \"([0-9.]+)\""
+        }
+      ],
+      "released": "2026-11-04T17:52:30Z"
+    },
+    {
       "kind": "binary",
       "name": "containerd.io",
       "version": "2.4.1-2",
@@ -2859,13 +2895,6 @@
       "how": "a chart with no version: the Temporal app installs whatever its repository serves that day; outside v1 and frozen",
       "usedIn": [
         "packages/cdktf-infra/constructs/temporal.ts"
-      ]
-    },
-    {
-      "name": "https://charts.christianhuth.de",
-      "how": "a chart with no version: the Audiobookshelf app (helm) installs whatever its repository serves that day; outside v1 and frozen",
-      "usedIn": [
-        "packages/cdktf-infra/constructs/audiobookshelf.ts"
       ]
     }
   ]

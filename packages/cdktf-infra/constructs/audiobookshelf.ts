@@ -2,6 +2,7 @@ import { Construct } from "constructs";
 import { exposeApp } from "../lib/app-ingress.js";
 import { Release, type ReleaseSet } from "../.gen/providers/helm/release/index.js";
 import { Namespace } from "../.gen/providers/kubernetes/namespace/index.js";
+import { ServiceAccount } from "../.gen/providers/kubernetes/service-account/index.js";
 import { defaultServiceType } from "../lib/service-type.js";
 import { HELM_CEILING_SECONDS } from "../lib/helm-ceiling.js";
 import { chartRepository } from "../lib/chart-source.js";
@@ -29,7 +30,14 @@ export class AudiobookshelfApp extends Construct {
 
     const serviceType = config.serviceType || defaultServiceType();
 
+    const account = new ServiceAccount(this, "account", {
+      metadata: { name: "audiobookshelf", namespace: ns.metadata.name },
+      automountServiceAccountToken: false,
+    });
+
     const helmValues: ReleaseSet[] = [
+      { name: "serviceAccount.create", value: "false" },
+      { name: "serviceAccount.name", value: "audiobookshelf" },
       { name: "service.type", value: serviceType },
       { name: "image.repository", value: config.webRepo || "ghcr.io/advplyr/audiobookshelf" },
       { name: "image.tag", value: config.webTag || "latest" }
@@ -51,8 +59,10 @@ export class AudiobookshelfApp extends Construct {
       name: "audiobookshelf",
       repository: chartRepository("https://charts.christianhuth.de"),
       chart: "audiobookshelf",
+      version: "2.5.5",
       namespace: ns.metadata.name,
       set: helmValues,
+      dependsOn: [account],
     });
 
     // Chart's Service is named after the release ("audiobookshelf"), port 8080 — confirmed via

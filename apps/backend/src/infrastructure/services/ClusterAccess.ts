@@ -147,9 +147,17 @@ export class ClusterAccess {
   }
 
   async packageChart(chartDir: string, out: string): Promise<void> {
-    const run: ProcessRun = { command: this.deps.tools.helm, args: ['package', chartDir, '-d', out] };
-    const result = await this.deps.processes.run(run);
-    if (result.code !== 0) throw new Error(result.stderr.trim() || result.stdout.trim() || `helm package of ${chartDir} exited ${result.code}`);
+    await this.helmHere(['package', chartDir, '-d', out], `helm package of ${chartDir}`);
+  }
+
+  renderChart(args: readonly string[]): Promise<string> {
+    return this.helmHere(['template', ...args], `helm template of ${args[1] ?? 'a chart'}`);
+  }
+
+  private async helmHere(args: readonly string[], what: string): Promise<string> {
+    const result = await this.deps.processes.run({ command: this.deps.tools.helm, args: [...args] });
+    if (result.code !== 0) throw new Error(result.stderr.trim() || result.stdout.trim() || `${what} exited ${result.code}`);
+    return result.stdout;
   }
 
   async start(target: Target, args: readonly string[], io?: Io): Promise<Followed> {

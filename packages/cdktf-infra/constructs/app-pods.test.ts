@@ -1,6 +1,7 @@
 import { Testing } from "cdktf";
 import type { Construct } from "constructs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { AudiobookshelfApp } from "./audiobookshelf.js";
 import { AudiobookshelfNativeApp } from "./audiobookshelf-native.js";
 import { Crawl4aiNativeApp } from "./crawl4ai-native.js";
 import { GitappApp } from "./gitapp.js";
@@ -101,6 +102,17 @@ const helmApps: [string, (scope: Construct) => unknown][] = [
 ];
 
 describe("an app's pods run as nothing of Koala's", () => {
+
+  it("Audiobookshelf through its chart: runs as an account Koala makes that holds no token, as its chart cannot turn the token off", () => {
+    const resources = (JSON.parse(Testing.synthScope((scope) => { new AudiobookshelfApp(scope, "app", {}); })) as { resource: {
+      kubernetes_service_account?: Record<string, { metadata: { name: string; namespace: string }; automount_service_account_token?: boolean }>;
+      helm_release: Record<string, { namespace: string; set: { name: string; value: string }[] }>;
+    } }).resource;
+    const accounts = Object.values(resources.kubernetes_service_account ?? {});
+    const release = Object.values(resources.helm_release)[0]!;
+    expect(accounts.map((account) => [account.automount_service_account_token, account.metadata.namespace])).toEqual([[false, release.namespace]]);
+    expect(release.set).toEqual(expect.arrayContaining([{ name: "serviceAccount.create", value: "false" }, { name: "serviceAccount.name", value: accounts[0]!.metadata.name }]));
+  });
 
   for (const [name, build] of apps) {
     it(`${name}: no Koala account, no token, nothing privileged, no host folder`, () => {
