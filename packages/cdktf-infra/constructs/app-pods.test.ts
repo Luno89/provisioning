@@ -29,6 +29,8 @@ import { WordPressNativeApp } from "./wordpress-native.js";
 
 interface Container { name: string; security_context?: { privileged?: boolean } }
 interface Pod {
+  host_network?: boolean;
+  host_ipc?: boolean;
   service_account_name?: string;
   automount_service_account_token?: boolean;
   container?: Container[];
@@ -47,6 +49,8 @@ function rightsProblems(build: (scope: Construct) => unknown, hostFolder?: strin
     ...(pod.automount_service_account_token === false ? [] : [`${metadata.name} mounts a service account token`]),
     ...[...(pod.container ?? []), ...(pod.init_container ?? [])].filter((c) => c.security_context?.privileged).map((c) => `${metadata.name}'s ${c.name} is privileged`),
     ...(pod.volume ?? []).filter((v) => v.host_path && v.host_path.path !== hostFolder).map((v) => `${metadata.name} mounts the host's ${v.host_path!.path}`),
+    ...(pod.host_network ? [`${metadata.name} shares the host's network`] : []),
+    ...(pod.host_ipc ? [`${metadata.name} shares the host's IPC`] : []),
   ]);
 }
 

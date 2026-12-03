@@ -190,7 +190,6 @@
  "src packages/cdktf-infra/constructs/odoo.ts <-> packages/cdktf-infra/constructs/wordpress.ts #6aeee255b896": 1,
  "src packages/cdktf-infra/constructs/open-webui.ts <-> packages/cdktf-infra/constructs/papra-native.ts #467be698adb1": 1,
  "src packages/cdktf-infra/constructs/papra-native.ts <-> packages/cdktf-infra/constructs/plex-native.ts #6a57fa8e57df": 1,
- "src packages/cdktf-infra/constructs/tabbyapi.ts <-> packages/cdktf-infra/constructs/vllm.ts #ae4412f5bb83": 1,
  "src packages/cdktf-infra/constructs/tabbyapi.ts <-> packages/cdktf-infra/constructs/vllm.ts #ddf2aec4add6": 1,
  "src packages/cdktf-infra/main.ts <-> packages/cdktf-infra/main.ts #673f4d77b85d": 1,
  "src packages/cdktf-infra/main.ts <-> packages/cdktf-infra/main.ts #7b67104055e3": 1,

@@ -1,6 +1,9 @@
 interface Container { name: string; securityContext?: { privileged?: boolean } }
 interface Volume { name: string; hostPath?: { path: string } }
 interface PodSpec {
+  hostNetwork?: boolean;
+  hostIPC?: boolean;
+  hostIpc?: boolean;
   serviceAccountName?: string;
   serviceAccount?: string;
   automountServiceAccountToken?: boolean;
@@ -35,6 +38,8 @@ export function koalaRightsIn(manifests: readonly unknown[], allowed: PodAllowan
       ...(pod.automountServiceAccountToken === false ? [] : [`${name} mounts a service account token`]),
       ...[...(pod.containers ?? pod.container ?? []), ...(pod.initContainers ?? pod.initContainer ?? [])].filter((c) => c.securityContext?.privileged).map((c) => `${name}'s ${c.name} is privileged`),
       ...(pod.volumes ?? pod.volume ?? []).filter((v) => v.hostPath && v.hostPath.path !== allowed.hostFolder).map((v) => `${name} mounts the host's ${v.hostPath!.path}`),
+      ...(pod.hostNetwork ? [`${name} shares the host's network`] : []),
+      ...(pod.hostIPC ?? pod.hostIpc ? [`${name} shares the host's IPC`] : []),
     ];
   });
 }

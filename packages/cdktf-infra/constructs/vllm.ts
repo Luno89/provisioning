@@ -2,7 +2,8 @@ import { Construct } from "constructs";
 import { exposeApp } from "../lib/app-ingress.js";
 import { Namespace } from "../.gen/providers/kubernetes/namespace/index.js";
 import { AppDeployment } from "../lib/app-deployment.js";
-import { type DeploymentSpecTemplateSpec, type DeploymentSpecTemplateSpecContainer, type DeploymentSpecTemplateSpecVolume } from "../.gen/providers/kubernetes/deployment/index.js";
+import { type DeploymentSpecTemplateSpecContainer } from "../.gen/providers/kubernetes/deployment/index.js";
+import { modelServerPod } from "../lib/model-server-pod.js";
 import { Service } from "../.gen/providers/kubernetes/service/index.js";
 import { secretEnv } from "../lib/app-secret.js";
 import { Manifest } from "../.gen/providers/kubernetes/manifest/index.js";
@@ -176,28 +177,7 @@ export class VllmApp extends Construct {
       } : {}),
     };
 
-    const volumes: DeploymentSpecTemplateSpecVolume[] = [
-      {
-        name: "model-cache",
-        hostPath: {
-          path: cacheHostPath,
-          type: "DirectoryOrCreate",
-        },
-      },
-      {
-        name: "shm",
-        emptyDir: {
-          medium: "Memory",
-          sizeLimit: shmSize,
-        },
-      },
-    ];
-
-    const podSpec: DeploymentSpecTemplateSpec = {
-      container: [containerSpec],
-      volume: volumes,
-      ...(gpuVendor === 'amd' ? { hostNetwork: true, hostIpc: true } : {}),
-    };
+    const podSpec = modelServerPod(containerSpec, cacheHostPath, shmSize);
 
     new AppDeployment(this, "vllm-deployment", {
       waitForRollout: false,
