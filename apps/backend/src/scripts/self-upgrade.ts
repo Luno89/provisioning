@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { withScratch } from '@koala/engine-core/files';
 import { reopening, untilAnswered, type Reopening } from '@koala/engine-core/reopening';
 import { chartInputs, chartStep, followRelease, releaseRevision, runSteps, StepFailed, type ChartCluster, type ChartRelease, type Progress, type Reporter } from '@koala/provision';
 import { InstanceReporter, RootClient, UPGRADE_WORDS, withWhy, type InstanceStatus } from '../instances/index.js';
@@ -75,8 +75,7 @@ export async function selfUpgrade(deps: SelfUpgradeDeps): Promise<boolean> {
     return false;
   }
 
-  const dir = await mkdtemp(join(tmpdir(), 'self-upgrade-'));
-  try {
+  return withScratch('self-upgrade', async (dir) => {
     const chartFile = join(dir, 'chart.tgz');
     await writeFile(chartFile, bytes);
     const release: ChartRelease = {
@@ -110,9 +109,7 @@ export async function selfUpgrade(deps: SelfUpgradeDeps): Promise<boolean> {
       ? withWhy(UPGRADE_WORDS.rolledBack(wanted.imageTag, current), upgraded.reason)
       : withWhy(UPGRADE_WORDS.notRolledBack(wanted.imageTag, current), `${upgraded.reason}; rolling back: ${back.reason}`));
     return false;
-  } finally {
-    await rm(dir, { recursive: true, force: true });
-  }
+  });
 }
 
 export async function selfUpgradeStep(env: Readonly<Record<string, string | undefined>>, serviceAccountDir?: string, log?: (line: string) => void): Promise<boolean> {

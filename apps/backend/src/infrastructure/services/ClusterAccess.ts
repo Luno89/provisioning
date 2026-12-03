@@ -1,8 +1,6 @@
-import { mkdirSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import type { ChartCluster, Watch } from '@koala/provision';
-import { writePrivate } from '@koala/engine-core/files';
+import { processScratch, writePrivate } from '@koala/engine-core/files';
 import { decryptValue, nodeProcesses, nodeStreams, type DependencyCheck, type DependencyReporter, type Followed, type Io, type PlatformRole, type ProcessResult, type ProcessRun, type Processes, type SecretKey, type Streams, type ClusterSettings } from '../../platform/index.js';
 import { lostCreateRace } from '../lib/apply-races.js';
 import { helmArgsFor } from '../lib/chart-sources.js';
@@ -211,8 +209,7 @@ export const ownClusterAnswers = (access: Pick<ClusterAccess, 'kubectl' | 'own'>
 };
 
 export function clusterAccessOfKubeconfig(kubeconfig: string, clusterId: string): { access: ClusterAccess; target: Reach } {
-  const folder = join(tmpdir(), `koala-clusters-${process.pid}`);
-  mkdirSync(folder, { recursive: true, mode: 0o700 });
+  const folder = processScratch('koala-clusters');
   return {
     access: new ClusterAccess({ here: { root: false }, folder, processes: nodeProcesses, streams: nodeStreams, tools: CLUSTER_TOOL_PATHS }),
     target: { clusterId, kind: 'machine', kubeconfig },
@@ -220,8 +217,7 @@ export function clusterAccessOfKubeconfig(kubeconfig: string, clusterId: string)
 }
 
 export function clusterAccessFrom(settings: ClusterSettings, from: ClusterAccessFrom): ClusterAccess {
-  const folder = join(tmpdir(), `koala-clusters-${process.pid}`);
-  mkdirSync(folder, { recursive: true, mode: 0o700 });
+  const folder = processScratch('koala-clusters');
   const root = from.role === 'root';
   return new ClusterAccess({
     here: settings.here,

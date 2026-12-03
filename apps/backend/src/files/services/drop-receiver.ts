@@ -1,6 +1,6 @@
-import { mkdtemp, open, rm, type FileHandle } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { open, type FileHandle } from 'node:fs/promises';
 import path from 'node:path';
+import { withScratch } from '@koala/engine-core/files';
 import { DropReader, type DropSettings, type DroppedFile } from '../lib/drops.js';
 
 export type ReceivedDrop = { ok: true; settings: DropSettings; files: DroppedFile[] } | { ok: false; why: string };
@@ -40,11 +40,4 @@ async function receiveInto(body: AsyncIterable<Buffer | string>, folder: string)
   }
 }
 
-export async function withReceivedDrop<T>(body: AsyncIterable<Buffer | string>, work: (drop: ReceivedDrop) => Promise<T>): Promise<T> {
-  const folder = await mkdtemp(path.join(tmpdir(), 'koala-drop-'));
-  try {
-    return await work(await receiveInto(body, folder));
-  } finally {
-    await rm(folder, { recursive: true, force: true });
-  }
-}
+export const withReceivedDrop = <T>(body: AsyncIterable<Buffer | string>, work: (drop: ReceivedDrop) => Promise<T>): Promise<T> => withScratch('koala-drop', async (folder) => work(await receiveInto(body, folder)));

@@ -1,6 +1,6 @@
 import fs from 'fs/promises';
-import os from 'os';
 import path from 'path';
+import { withScratch } from '@koala/engine-core/files';
 import { ApplicationFailure } from '@temporalio/common';
 import type { ClusterAccess } from '../../infrastructure/index.js';
 import { CHART_DIR, NOTHING_INSTALLED, slotStateFrom, type ReleaseVault, type SlotState } from '../../releases/lib/odoo-release.js';
@@ -108,9 +108,8 @@ export function createSlotCluster(deps: { access: SlotClusterAccess; repo: () =>
       const repo = await deps.repo();
       const paths = (await repo.listPaths(source.owner, source.repo, source.commit)).filter((file) => file.startsWith(`${CHART_DIR}/`));
       if (!paths.includes(`${CHART_DIR}/Chart.yaml`)) throw ApplicationFailure.nonRetryable(`${source.owner}/${source.repo} has no ${CHART_DIR}/Chart.yaml at ${source.commit}`);
-      const dir = await fs.mkdtemp(path.join(os.tmpdir(), `${target.release}-chart-`));
-      const chart = path.join(dir, target.release);
-      try {
+      await withScratch(`${target.release}-chart`, async (dir) => {
+        const chart = path.join(dir, target.release);
         for (const file of paths) {
           const content = await repo.getRawFile(source.owner, source.repo, file, source.commit);
           if (content === null) continue;
@@ -120,9 +119,7 @@ export function createSlotCluster(deps: { access: SlotClusterAccess; repo: () =>
         }
         await prepare(target);
         await access.helm(releaseCluster(target), ['upgrade', '--install', target.release, chart, '-n', target.namespace, '--create-namespace', ...sets]);
-      } finally {
-        await fs.rm(dir, { recursive: true, force: true });
-      }
+      });
     },
 
     async vault(target, vault) {

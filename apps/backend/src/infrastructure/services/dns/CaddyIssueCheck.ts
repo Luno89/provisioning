@@ -1,6 +1,6 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { scratchFolder } from '@koala/engine-core/files';
 import { X509Certificate } from 'node:crypto';
 import {
   caddyEvent, certificatePathIn, namesFromSubjectAltName, stagingOnlyProblem, withoutSecrets, type IssuedCertificate,
@@ -39,7 +39,7 @@ export async function buildCaddyImage(image: string, context: string, processes:
 }
 
 export async function issueWithCaddy(request: CaddyIssueRequest, docker: Processes & Streams = nodeRunner): Promise<CaddyIssueResult> {
-  const folder = mkdtempSync(join(tmpdir(), 'koala-dns-issue-check-'));
+  const folder = scratchFolder('koala-dns-issue-check');
   const container = `koala-dns-issue-check-${request.zone.replace(/[^a-z0-9]/gi, '-')}-${process.pid}`;
   let caddy: { stop(): void } | undefined;
   const removeAll = async (): Promise<void> => {

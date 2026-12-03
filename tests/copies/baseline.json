@@ -16,8 +16,6 @@
  "src apps/backend/src/engine-host/plan-adoption.ts <-> apps/backend/src/projects/lib/item-changes.ts #a00b0807adc8": 1,
  "src apps/backend/src/engine-host/registries/procedure-tools.ts <-> apps/backend/src/engine-host/tools/platform-tools.ts #2aa6de374e07": 1,
  "src apps/backend/src/engine-host/sandboxes/environments.ts <-> apps/backend/src/engine-host/sandboxes/environments.ts #ccf1af07dbba": 1,
- "src apps/backend/src/engine-host/sandboxes/workspace-documents.ts <-> apps/backend/src/engine-host/sandboxes/workspace-documents.ts #74d2f57bfc36": 1,
- "src apps/backend/src/engine-host/sandboxes/workspace-documents.ts <-> apps/backend/src/engine-host/sandboxes/workspace-documents.ts #f043fff4dbc7": 1,
  "src apps/backend/src/engine-host/temporal/activities.ts <-> apps/backend/src/workflows/AdoptPlanWorkflow.ts #dc76c59d967b": 1,
  "src apps/backend/src/engine-host/temporal/activities.ts <-> apps/backend/src/workflows/AgentRunWorkflow.ts #b97fee98b233": 1,
  "src apps/backend/src/engine-host/temporal/contracts.ts <-> apps/backend/src/infrastructure/services/WorkFailureService.ts #cf4016a2d1c5": 1,

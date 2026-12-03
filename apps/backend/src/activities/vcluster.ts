@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'crypto';
 import fs from 'fs/promises';
-import os from 'os';
 import path from 'path';
+import { withScratch } from '@koala/engine-core/files';
 import type { ClusterAccess, Target } from '../infrastructure/index.js';
 import { waitingOn } from './failure-reasons.js';
 
@@ -34,8 +34,7 @@ export function vclusterChart(access: VclusterAccess, node: Target, charts: stri
   const fetched = (async () => {
     if (await present(cached)) return cached;
     await fs.mkdir(charts, { recursive: true });
-    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'vcluster-chart-'));
-    try {
+    return withScratch('vcluster-chart', async (dir) => {
       await access.helm(node, ['pull', 'vcluster', '--repo', 'https://charts.loft.sh', '--version', VCLUSTER_CHART_VERSION, '--destination', dir]);
       const pulled = path.join(dir, VCLUSTER_CHART_FILE);
       const digest = createHash('sha256').update(await fs.readFile(pulled)).digest('hex');
@@ -44,9 +43,7 @@ export function vclusterChart(access: VclusterAccess, node: Target, charts: stri
       await fs.copyFile(pulled, landing);
       await fs.rename(landing, cached);
       return cached;
-    } finally {
-      await fs.rm(dir, { recursive: true, force: true });
-    }
+    });
   })().finally(() => fetching.delete(cached));
   fetching.set(cached, fetched);
   return fetched;
@@ -55,14 +52,11 @@ export function vclusterChart(access: VclusterAccess, node: Target, charts: stri
 export async function installVcluster(access: VclusterAccess, node: Target, charts: string, place: VclusterPlace, sleep: (ms: number) => Promise<void>): Promise<void> {
   const { name, namespace } = place;
   const chart = await vclusterChart(access, node, charts);
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'vcluster-'));
-  try {
+  await withScratch('vcluster', async (dir) => {
     const values = path.join(dir, 'vcluster.json');
     await fs.writeFile(values, JSON.stringify(place.values));
     await access.helm(node, ['upgrade', '--install', name, chart, '-n', namespace, '--wait', '--timeout', '720h', '-f', values]);
-  } finally {
-    await fs.rm(dir, { recursive: true, force: true });
-  }
+  });
   const waiting = waitingOn(`the vcluster ${name}'s sign-in`);
   for (;;) {
     const secret = await access.kubectl(node, ['get', 'secret', vclusterSecret(name), '-n', namespace, '-o', 'name']).catch((err: unknown) => { waiting(err); return ''; });

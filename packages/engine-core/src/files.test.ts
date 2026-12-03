@@ -1,9 +1,10 @@
-import { closeSync, mkdtempSync, openSync, readdirSync, readFileSync, readSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, readSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { writePrivate, writeWhole } from './files.js';
+import { processScratch, scratchFolder, withScratch, writePrivate, writeWhole } from './files.js';
 
 const kubeconfig = (user: string) => `apiVersion: v1\nusers:\n- name: ${user}\n  user:\n    client-key-data: ${'k'.repeat(3000)}\n`;
 
@@ -92,5 +93,88 @@ describe('a file written whole for others to read', () => {
     expect(statSync(path).mode & 0o777).toBe(0o644);
     expect(readFileSync(path, 'utf8')).toBe('[Unit]');
     expect(readdirSync(dir)).toEqual(['koala.service']);
+  });
+});
+
+describe('a scratch folder for one piece of work', () => {
+  it('is gone once the work is done, and the work gets back what it made', async () => {
+    let seen = '';
+    const answer = await withScratch('koala-files-test', async (scratch) => {
+      seen = scratch;
+      writeFileSync(join(scratch, 'made'), 'x');
+      return readFileSync(join(scratch, 'made'), 'utf8');
+    });
+    expect(answer).toBe('x');
+    expect(seen).not.toBe('');
+    expect(existsSync(seen)).toBe(false);
+  });
+
+  it('is gone when the work fails too, and the failure is the work\'s own', async () => {
+    let seen = '';
+    await expect(withScratch('koala-files-test', async (scratch) => {
+      seen = scratch;
+      writeFileSync(join(scratch, 'made'), 'x');
+      throw new Error('the work broke');
+    })).rejects.toThrow('the work broke');
+    expect(seen).not.toBe('');
+    expect(existsSync(seen)).toBe(false);
+  });
+
+  it('is readable by its owner alone and lives in the process\'s own scratch folder, which goes when the process ends', async () => {
+    const [mode, inside] = await withScratch('koala-files-test', async (scratch) => [statSync(scratch).mode & 0o777, scratch.startsWith(`${processScratch('koala-scratch')}/`)] as const);
+    expect(mode).toBe(0o700);
+    expect(inside).toBe(true);
+  });
+
+  it('can be made under a folder of the caller\'s, and is gone from there afterwards too', async () => {
+    const under = mkdtempSync(join(tmpdir(), 'scratch-under-'));
+    try {
+      const seen = await withScratch('koala-files-test', async (scratch) => scratch, { under });
+      expect(seen.startsWith(`${under}/`)).toBe(true);
+      expect(readdirSync(under)).toEqual([]);
+    } finally {
+      rmSync(under, { recursive: true, force: true });
+    }
+  });
+
+  it('can be held by work that removes it itself, still inside the process\'s own scratch folder', () => {
+    const folder = scratchFolder('koala-files-test');
+    try {
+      expect(folder.startsWith(`${processScratch('koala-scratch')}/`)).toBe(true);
+      expect(statSync(folder).mode & 0o777).toBe(0o700);
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('a scratch folder for the life of the process', () => {
+  it('is one folder for the whole process, readable by its owner alone', () => {
+    const prefix = `koala-files-${randomUUID()}`;
+    const folder = processScratch(prefix);
+    try {
+      expect(processScratch(prefix)).toBe(folder);
+      expect(folder).toBe(join(tmpdir(), `${prefix}-${process.pid}`));
+      expect(statSync(folder).mode & 0o777).toBe(0o700);
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
+  });
+
+  it('clears away what processes no longer running left, and leaves a running one\'s alone', () => {
+    const prefix = `koala-files-${randomUUID()}`;
+    const gone = join(tmpdir(), `${prefix}-2147483646`);
+    const running = join(tmpdir(), `${prefix}-${process.ppid}`);
+    const other = join(tmpdir(), `${prefix}-not-a-process`);
+    for (const folder of [gone, running, other]) mkdirSync(folder);
+    writeFileSync(join(gone, 'kubeconfig-a'), 'secret');
+    try {
+      rmSync(processScratch(prefix), { recursive: true, force: true });
+      expect(existsSync(gone)).toBe(false);
+      expect(existsSync(running)).toBe(true);
+      expect(existsSync(other)).toBe(true);
+    } finally {
+      for (const folder of [running, other]) rmSync(folder, { recursive: true, force: true });
+    }
   });
 });

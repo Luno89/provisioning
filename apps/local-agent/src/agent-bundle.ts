@@ -3,9 +3,9 @@ import { nodeProcesses } from '@koala/engine-core/node-processes';
 import type { Processes } from '@koala/engine-core/processes';
 import { createHash } from 'node:crypto';
 import { createWriteStream, readFileSync, renameSync, rmSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import os from 'node:os';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { withScratch } from '@koala/engine-core/files';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { BUNDLE_FILE, bundleIn } from './self-update.js';
@@ -82,8 +82,7 @@ export interface PrepareOptions {
 export async function prepareBundle(options: PrepareOptions): Promise<void> {
   const { place, bundle } = options;
   const run = runOver(options.processes ?? nodeProcesses);
-  const scratch = await mkdtemp(path.join(os.tmpdir(), 'koala-agent-'));
-  try {
+  await withScratch('koala-agent', async (scratch) => {
     const tarball = path.join(scratch, 'agent.tgz');
     const got = await downloadBundle(options.url, tarball, options.fetcher);
     if (got !== bundle) throw new Error(`the agent Koala sent is not the one it named (its sha256 is ${got.slice(0, 12)}, Koala named ${bundle.slice(0, 12)})`);
@@ -104,9 +103,7 @@ export async function prepareBundle(options: PrepareOptions): Promise<void> {
       await rm(place.next, { recursive: true, force: true }).catch(ignore('the next update empties this folder before it unpacks into it'));
       throw err;
     }
-  } finally {
-    await rm(scratch, { recursive: true, force: true });
-  }
+  });
 }
 
 export function versionSaid(said: string): { bundle?: string; version?: string } | undefined {

@@ -4,7 +4,7 @@ import { existsSync } from 'fs';
 import { fileURLToPath } from 'url';
 import { Server as SocketServer } from 'socket.io';
 
-import os from 'os';
+import { withScratch } from '@koala/engine-core/files';
 import { CommandFailedError, DOCKER_CLIENT, nodeRunner, passedOn, type Processes, type Streams } from '../../platform/index.js';
 import { ignore } from '@koala/engine-core/failures';
 import { cdktfStateEnv, terraformFailure, stateFilesOf, stateHomeIn, stateMove, terraformCliConfig, providersLockedFrom, type TerraformStateHome, type TerraformStateKind } from '../lib/terraform-state.js';
@@ -137,8 +137,7 @@ export class InfrastructureService {
   private async cdktfIn(home: TerraformStateHome, verb: 'deploy' | 'destroy', stackName: string, extra: string[], options: ExecuteOptions) {
     await adoptStateFromBefore(stackName, this.terraform);
     await dropSharedOutput(this.terraform.stateDir);
-    const run = await fs.mkdtemp(path.join(this.terraform.runsDir ?? os.tmpdir(), 'koala-cdktf-'));
-    try {
+    return withScratch('koala-cdktf', async (run) => {
       const output = path.join(run, 'cdktf.out');
       const env = { ...options.env, ...cdktfStateEnv(home), ...(await this.providerConfig(run)), ...(this.terraform.chartSources ? { CHART_SOURCES: this.terraform.chartSources } : {}) };
       const runOptions = { ...options, env };
@@ -148,10 +147,8 @@ export class InfrastructureService {
         await this.runCommand('npx', ['cdktf', 'synth', '--output', output], stackName, runOptions);
         await this.moveStateIntoCluster(stackName, kept, path.join(output, 'stacks', stackName), env, options.logFile);
       }
-      return await this.runCommand('npx', ['cdktf', verb, stackName, '--auto-approve', '--output', output, ...(moving ? ['--skip-synth'] : []), ...extra], stackName, runOptions);
-    } finally {
-      await fs.rm(run, { recursive: true, force: true });
-    }
+      return this.runCommand('npx', ['cdktf', verb, stackName, '--auto-approve', '--output', output, ...(moving ? ['--skip-synth'] : []), ...extra], stackName, runOptions);
+    }, { under: this.terraform.runsDir });
   }
 
   private async providerConfig(run: string): Promise<Record<string, string>> {
