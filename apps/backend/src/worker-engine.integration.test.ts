@@ -24,6 +24,10 @@ import { conversationBinding } from './engine-host/conversation-binding.js';
 import { storedFilesFor } from './files/wiring/files.js';
 import { ConversationTurnService } from './engine/services/ConversationTurnService.js';
 import { startModelStandIn } from './models/testing/model-stand-in.js';
+import { mountRouter } from './platform/routes/test-harness.js';
+import { engineRouter } from './engine/routes/engine.js';
+import { ApprovalService } from './engine/services/ApprovalService.js';
+import axios from 'axios';
 
 const { env, rootKey, placed, db } = await workerWorld();
 const away = 'http://127.0.0.1:1';
@@ -75,8 +79,16 @@ const streamingFor = async (settings: EngineWorkerSettings, dependencies: Depend
     binding: conversationBinding(db),
     turns: new ConversationTurnService({ store: db.engine, log: db.engine, running: async (runId) => (await temporal.workflow.getHandle(workflowOfRun(runId)).describe()).status.name === 'RUNNING' }),
   });
-  return { worker, temporal, files: files.storedFiles, runs, ...watchedRun(worker) };
+  return { worker, temporal, files: files.storedFiles, fileService: files.fileService, registry, runs, ...watchedRun(worker) };
 };
+
+const chatOf = (ownerId: string, stream: Awaited<ReturnType<typeof streamingFor>>) => mountRouter({
+  db,
+  prefix: '/api/engine',
+  user: { id: ownerId, email: `${ownerId}@example.com` },
+  claims: { role: 'instance', instanceOwnerId: ownerId },
+  router: (database) => engineRouter({ runs: stream.runs, registry: stream.registry, approvals: new ApprovalService({ store: database.engine, runs: stream.runs }), attachable: (owner, fileId) => stream.fileService.attachable(owner, fileId) }),
+});
 
 describe('the engine worker, started the way its entry starts it', () => {
   it('on an instance builds its activities, polls the engine queue with them, the shared interceptors and the refusal of work being deleted, and stops when told', async () => {
@@ -132,11 +144,15 @@ describe('the engine worker, started the way its entry starts it', () => {
     const model = await startModelStandIn('', { toolFirst: { name: 'read_stored_file', arguments: { fileId } } });
     await db.models.saveModelEndpoint({ id: 'endpoint-stand-in', ownerId: 'owner-1', name: 'Stand-in', baseUrl: model.baseUrl, model: model.model, createdAt: at });
 
-    const { runId } = await stream.runs.start({
-      ownerId: 'owner-1', agentSlug: 'koala', conversationId, modelId: 'endpoint-stand-in', startedBy: 'person',
+    const chat = await chatOf('owner-1', stream);
+
+    const posted = await axios.post(chat.url('/api/engine/runs'), {
+      agent: 'koala', conversationId, modelId: 'endpoint-stand-in',
       message: 'Read the file I attached and tell me the code word in it, exactly as written.',
-      attachments: [{ fileId, name: 'brief.md', type: 'text/markdown' }],
-    });
+      attachments: [{ fileId }],
+    }, { validateStatus: () => true });
+    expect(posted.status, JSON.stringify(posted.data)).toBe(201);
+    const { runId } = posted.data as { runId: string };
     const ended = await stream.temporal.workflow.getHandle(workflowOfRun(runId)).result() as { outcome?: string; reason?: string };
 
     const saved = await db.engine.getConversation('owner-1', conversationId);
@@ -145,7 +161,34 @@ describe('the engine worker, started the way its entry starts it', () => {
     expect(saved?.messages.find((message) => message.role === 'user')?.attachments?.map((entry) => `${entry.fileId} ${entry.name}`), 'the person\'s message keeps what was attached, by its file').toEqual([`${fileId} brief.md`]);
     expect((reply?.toolCalls ?? []).map((call) => call.name), 'Koala read the file with the files tool').toContain('read_stored_file');
     expect(reply?.content, 'the reply names the file\'s code word').toContain('PANGOLIN-7');
+    await chat.close();
     await model.close();
+    stream.worker.shutdown();
+    engine.worker.shutdown();
+    await Promise.all([stream.running, engine.running]);
+  });
+
+  it('on an instance refuses a chat message attaching a file the person does not keep, and starts no run', async () => {
+    const engine = await runningOnAnInstance({ CERTIFICATES: 'internal' });
+    await mkdir(engine.settings.dataDir, { recursive: true });
+    const stream = await streamingFor(engine.settings, engine.dependencies);
+    await seedEngineTools(db.engine);
+    const at = new Date().toISOString();
+    await db.engine.saveConversation({ id: 'chat-theirs', ownerId: 'someone-else', title: 'their brief', messages: [], createdAt: at, updatedAt: at });
+    await db.engine.saveConversation({ id: 'chat-mine', ownerId: 'owner-1', title: 'mine', messages: [], createdAt: at, updatedAt: at });
+    const brief = Buffer.from('Not yours.\n');
+    const theirs = await stream.files.at('someone-else', { kind: 'conversation', id: 'chat-theirs' }).upload('theirs.md', Readable.from([brief]), brief.length, 'text/markdown', { replace: false });
+    if (!theirs.ok) throw new Error(`their file was not kept: ${JSON.stringify(theirs)}`);
+    const chat = await chatOf('owner-1', stream);
+
+    const posted = await axios.post(chat.url('/api/engine/runs'), {
+      agent: 'koala', conversationId: 'chat-mine', message: 'Read this.', attachments: [{ fileId: theirs.value.id }],
+    }, { validateStatus: () => true });
+
+    expect(posted.status, 'the message is refused').toBe(400);
+    expect(posted.data, 'the person is told the file is not theirs').toEqual({ error: `${theirs.value.id} is not a file you keep` });
+    expect((await db.engine.getConversation('owner-1', 'chat-mine'))?.messages, 'no run started in the chat').toEqual([]);
+    await chat.close();
     stream.worker.shutdown();
     engine.worker.shutdown();
     await Promise.all([stream.running, engine.running]);
