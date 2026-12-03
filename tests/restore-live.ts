@@ -162,7 +162,7 @@ const temporal = async (root: Root, args: string) => {
   assert.ok(server, 'root has no Temporal container');
   const adminTools = (await sh(root.vm, "sudo docker ps -a --filter label=com.docker.compose.service=temporal-schema --format '{{.Image}}'")).trim().split('\n')[0]!;
   assert.ok(adminTools, "root has no container of Temporal's admin tools");
-  return sh(root.vm, `sudo ${temporalCli(server, adminTools)} ${args} --address 127.0.0.1:7236`);
+  return sh(root.vm, `{ sudo ${temporalCli(server, adminTools)} ${args} --address 127.0.0.1:7236 2>/tmp/temporal-cli.err; } || { s=$?; cat /tmp/temporal-cli.err; exit $s; }`);
 };
 const WORKFLOW = NAMES.workflow;
 
