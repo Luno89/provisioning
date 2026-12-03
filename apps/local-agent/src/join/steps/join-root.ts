@@ -3,7 +3,7 @@ import { machineClientOf, metricsClientManifest, newClientKey } from '@koala/eng
 import { configFile, metricsClientFile } from '../../machine-config.js';
 import { configHome, joinedOf, type Joined, type JoinContext } from '../context.js';
 
-const machineFile = (ctx: JoinContext): string => configFile({ ...ctx.host.env, XDG_CONFIG_HOME: configHome(ctx) });
+export const machineFile = (ctx: JoinContext): string => configFile({ ...ctx.host.env, XDG_CONFIG_HOME: configHome(ctx) });
 
 interface Saved {
   deviceId?: string | undefined;

@@ -285,15 +285,15 @@ describe('a machine\'s join through real commands, files and HTTP, on a throwawa
     expect(JSON.stringify(heard)).not.toContain('hskey-from-root');
   });
 
-  it('finds everything already done the next time, and replaces the machine it joined as', async () => {
+  it('finds everything already done the next time but the agent, which it restarts on the settings of the machine it now replaces', async () => {
     heard.length = 0;
     const again = await join('second-code');
     expect(again.code, again.said).toBe(0);
     expect(joins.map((body) => body.replaces)).toEqual(['', 'token-for-device-1']);
     expect(heard.filter((entry) => entry.progress.state !== 'started').map((entry) => `${entry.progress.stage} ${entry.progress.state}`)).toEqual([
-      'join done', 'mesh already-done', 'k3s-config already-done', 'k3s-firewall already-done', 'k3s-uninstall already-done', 'k3s already-done', 'k3s-sudo already-done', 'helm already-done', 'service already-done',
+      'join done', 'mesh already-done', 'k3s-config already-done', 'k3s-firewall already-done', 'k3s-uninstall already-done', 'k3s already-done', 'k3s-sudo already-done', 'helm already-done', 'service done',
     ]);
-    expect(again.said.match(/already done/g)).toHaveLength(8);
+    expect(again.said.match(/already done/g)).toHaveLength(7);
   });
 
   it('puts back what was changed by hand, and only that', async () => {
@@ -301,7 +301,7 @@ describe('a machine\'s join through real commands, files and HTTP, on a throwawa
     heard.length = 0;
     const third = await join('third-code');
     expect(third.code, third.said).toBe(0);
-    expect(heard.filter((entry) => entry.progress.state === 'done').map((entry) => entry.progress.stage)).toEqual(['join', 'k3s-config']);
+    expect(heard.filter((entry) => entry.progress.state === 'done').map((entry) => entry.progress.stage)).toEqual(['join', 'k3s-config', 'service']);
     expect(readFileSync(onMachine(K3S_CONFIG), 'utf8')).toContain('tls-san:\n  - 100.64.0.9\n');
   });
 
@@ -361,7 +361,7 @@ describe('a machine\'s join through real commands, files and HTTP, on a throwawa
     const gpu = await join('gpu-code');
     expect(gpu.code, gpu.said).toBe(0);
     expect(gpu.said).toContain(`NVIDIA's CDI support ${pins.nvidia.version} installed from NVIDIA's own repository; apps here can be given this machine's NVIDIA GPUs`);
-    expect(heard.filter((entry) => entry.progress.state === 'done').map((entry) => entry.progress.stage)).toEqual(['join', 'nvidia-cdi']);
+    expect(heard.filter((entry) => entry.progress.state === 'done').map((entry) => entry.progress.stage)).toEqual(['join', 'nvidia-cdi', 'service']);
     expect(readFileSync(onMachine('/etc/apt/sources.list.d/koala-nvidia-container-toolkit.list'), 'utf8')).toBe(`deb [signed-by=/usr/share/keyrings/koala-nvidia-container-toolkit.asc] ${url}/stable/deb/$(ARCH) /\n`);
     expect(readFileSync(onMachine('/usr/share/keyrings/koala-nvidia-container-toolkit.asc'), 'utf8')).toContain('NVIDIA stand-in');
     expect(readFileSync(path.join(state, 'apt-get.log'), 'utf8')).toContain(`install -y nvidia-container-toolkit=${pins.nvidia.version}`);
@@ -394,7 +394,7 @@ describe('a machine\'s join through real commands, files and HTTP, on a throwawa
     const ran = await agentJoin(['--no-cluster', '--no-service', '--adapters', 'none', 'program-code'], machineEnv());
     expect(ran.code, ran.said).toBe(0);
     expect(ran.said).toContain(`Koala works in ${path.join(home, 'koala')}, and nowhere else`);
-    expect(ran.said).toContain('No coding agents were found yet.');
+    expect(ran.said).toContain('Goose is not installed here, and Koala can install it');
     expect(ran.said).toContain(`Start it with\n  ${process.execPath} ${path.join(import.meta.dirname, '..', 'agent.mjs')}\n`);
     expect(heard.filter((entry) => entry.progress.state !== 'started').map((entry) => `${entry.progress.stage} ${entry.progress.state}`)).toEqual(['join done', 'mesh done', 'helm already-done']);
     expect(readFileSync(path.join(state, 'operator'), 'utf8').trim()).toBe(userInfo().username);
