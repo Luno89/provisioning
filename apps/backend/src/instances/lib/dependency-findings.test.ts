@@ -52,6 +52,26 @@ describe('telling the operator once', () => {
   });
 });
 
+describe('the same advisory seen more than once', () => {
+  const published = () => '2026-10-18T00:00:00Z';
+
+  it('is one finding naming every release and instance it was seen in, told once, so the page lists it once', () => {
+    const merged = mergeFindings([], [
+      sighting(['1.6.11'], { releases: ['v2026.10.29'], instances: ['luno'] }),
+      sighting(['1.6.11'], { releases: ['v2026.11.25'], instances: ['ada'] }),
+    ], published, day('2026-10-29'));
+    expect(merged.findings).toHaveLength(1);
+    expect(merged.findings[0]!.releases).toEqual(['v2026.10.29', 'v2026.11.25']);
+    expect(merged.findings[0]!.instances).toEqual(['ada', 'luno']);
+    expect(merged.tell).toHaveLength(1);
+  });
+
+  it('counts as running when any sighting of it runs, even if another is only a development tool', () => {
+    const merged = mergeFindings([], [sighting(['1.6.11'], { devOnly: true }), sighting(['1.6.11'])], published, day('2026-10-29'));
+    expect(merged.findings.map((finding) => finding.devOnly)).toEqual([undefined]);
+  });
+});
+
 describe('the release that fixes a finding', () => {
   it('is the newest release whose inventory has the component at or past the fix', () => {
     const [finding] = mergeFindings([], [sighting(['1.6.11'])], () => '2026-10-18T00:00:00Z', day('2026-10-29')).findings;
