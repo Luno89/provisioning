@@ -4,7 +4,7 @@ import { ProcessFailed, succeeded, type Processes, type Streams } from '@koala/e
 import { access, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { allReporters, k3sStep, runSteps, type ChartCluster, type Provider, type ServiceContext, type Watch } from '@koala/provision';
+import { allReporters, k3sStep, runSteps, waiting, waitUntil, type ChartCluster, type Provider, type ServiceContext, type Watch } from '@koala/provision';
 import { MACHINE_CLUSTER_ABSENT, MACHINE_CLUSTER_KEPT, MACHINE_OFF_MESH, type MachineClusterOp, type MachineClusterResult } from '@koala/engine-core';
 import type { GpuProbe } from './machine-gpus.js';
 import { configFile, metricsClientFile } from './machine-config.js';
@@ -215,9 +215,19 @@ export async function metricsClientInto(host: MachineHost): Promise<void> {
   await kubectl(host, ['apply', '-f', await heldMetricsClient(host)]);
 }
 
+const MESH_GIVEN_UP = new Set(['NeedsLogin', 'NeedsMachineAuth', 'Stopped']);
+
+async function backOnTheMesh(host: MachineHost): Promise<void> {
+  await waitUntil(MACHINE_OFF_MESH, async () => ((await host.meshIp()) ? true : waiting('Tailscale has given this machine no address yet')), async () => {
+    const state = (JSON.parse((await host.run('tailscale', ['status', '--json'])) || '{}') as { BackendState?: string }).BackendState;
+    return state && MESH_GIVEN_UP.has(state) ? `Tailscale is ${state}, so it will not join by itself; run the command from My Machines again` : undefined;
+  }, { pause: host.pause });
+}
+
 export async function startIfWanted(host: MachineHost, log: (line: string) => void): Promise<void> {
   if (!await host.isWanted() || await clusterState(host) !== 'stopped') return;
   log('this machine\'s cluster was running before it stopped, so it starts again for the apps on it');
+  await backOnTheMesh(host);
   await machineClusterOp(host, { kind: 'start' });
   log('this machine\'s cluster is running again');
 }
