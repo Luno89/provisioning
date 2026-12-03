@@ -32,8 +32,8 @@ export class InstanceReporter {
     return this.send(`tells it it is ${report.status}`, { ...report, presence: true });
   }
 
-  setup(report: ProvisionReport): Promise<Reported> {
-    return this.send(`tells it how its setup goes at ${report.progress.stage}`, { provision: report });
+  setup(report: ProvisionReport, signal: AbortSignal): Promise<Reported> {
+    return this.send(`tells it how its setup goes at ${report.progress.stage}`, { provision: report }, signal);
   }
 
   async ownerRemoval(progress: DeletionProgress): Promise<Reported> {
@@ -57,13 +57,13 @@ export class InstanceReporter {
     return { at: said.at, ...(typeof said.revision === 'number' ? { revision: said.revision } : {}) };
   }
 
-  private async send(doing: string, body: Record<string, unknown>): Promise<Reported> {
-    const answer = await this.call(doing, '/api/instances/status', { method: 'POST', body: JSON.stringify(body) });
+  private async send(doing: string, body: Record<string, unknown>, signal?: AbortSignal): Promise<Reported> {
+    const answer = await this.call(doing, '/api/instances/status', { method: 'POST', body: JSON.stringify(body) }, signal);
     if (answer.ok) return { ok: true };
     return { ok: false, status: answer.status, error: saidBy(await answer.text()) };
   }
 
-  private call(doing: string, path: string, init: { method: string; body?: string }): Promise<Response> {
+  private call(doing: string, path: string, init: { method: string; body?: string }, signal?: AbortSignal): Promise<Response> {
     const call = this.deps.fetch ?? fetch;
     const log = this.deps.log ?? ((line: string) => console.log(line));
     const { url, instanceId, token } = this.deps.root;
@@ -71,9 +71,11 @@ export class InstanceReporter {
       async () => call(`${url}${path}`, {
         ...init,
         headers: { 'X-Instance-Id': instanceId, Authorization: `Bearer ${await token()}`, ...(init.body ? { 'Content-Type': 'application/json' } : {}) },
+        ...(signal ? { signal } : {}),
       }),
       this.wait,
       (why, seconds) => log(`root isn't answering when this instance ${doing} (${why}); asking again in ${seconds} s`),
+      signal,
     );
   }
 }

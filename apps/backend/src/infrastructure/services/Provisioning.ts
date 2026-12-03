@@ -19,7 +19,7 @@ export type RootAnswer = { ok: true } | { ok: false; status: number; error: stri
 export interface SetupAskedOfRoot { at: string; revision?: number | undefined }
 
 export interface ProvisionRoot {
-  setup(report: ProvisionReport): Promise<RootAnswer>;
+  setup(report: ProvisionReport, signal: AbortSignal): Promise<RootAnswer>;
   setupAsked(): Promise<SetupAskedOfRoot | undefined>;
 }
 
@@ -103,6 +103,7 @@ export class Provisioning implements Provisioner {
   private readonly tellAgain: Reopening;
   private telling: Promise<void> = Promise.resolve();
   private closed = false;
+  private readonly stopping = new AbortController();
 
   constructor(private readonly deps: ProvisioningDeps) {
     this.tellAgain = deps.tellAgain ?? reopening();
@@ -130,6 +131,7 @@ export class Provisioning implements Provisioner {
 
   async close(): Promise<void> {
     this.closed = true;
+    this.stopping.abort(new Error('this Koala is stopping, so it tells root no more of its setup'));
     await this.watching?.close();
     this.watching = undefined;
     await this.telling;
@@ -204,9 +206,10 @@ export class Provisioning implements Provisioner {
       for (const [at, progress] of lines.entries()) {
         let answer: RootAnswer;
         try {
-          answer = await this.deps.root.setup(rootReportOf(record, progress)!);
+          answer = await this.deps.root.setup(rootReportOf(record, progress)!, this.stopping.signal);
         } catch (err) {
           this.untold.set(recordId, lines.slice(at));
+          if (this.closed) return;
           refused = rootRefusal(progress, { thrown: messageOf(err) }, this.at().toISOString());
           break;
         }
