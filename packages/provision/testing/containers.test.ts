@@ -80,6 +80,41 @@ describe('the containers a test world runs', () => {
     expect(throwawayLabel(gone)).toEqual(['--label', `koala.throwaway-of=${gone}`, '--label', `koala.throwaway-checkout=${THIS_CHECKOUT}`]);
   });
 
+  it('make a network of their own, marked as the test run\'s, and name the address the host reaches it from', async () => {
+    const label = throwawayLabel().join(' ');
+    const commands = dockerAnswering({
+      [`docker network create ${label} mail-1a2b`]: { stdout: 'f00d\n' },
+      'docker network inspect -f {{range .IPAM.Config}}{{.Gateway}} {{end}} mail-1a2b': { stdout: '192.168.32.1 \n' },
+    });
+    expect(await containersOn(commands).makeNetwork('mail-1a2b')).toBe('192.168.32.1');
+  });
+
+  it('name the address one has on a given network of the several it is on', async () => {
+    const commands = dockerAnswering({ 'docker inspect -f {{with index .NetworkSettings.Networks "outside"}}{{.IPAddress}}{{end}} mail': { stdout: '192.168.48.2\n' } });
+    expect(await containersOn(commands).addressOn('mail', 'outside')).toBe('192.168.48.2');
+  });
+
+  it('refuse to name an address on a network one is not on', async () => {
+    const commands = dockerAnswering({ 'docker inspect -f {{with index .NetworkSettings.Networks "elsewhere"}}{{.IPAddress}}{{end}} mail': { stdout: '\n' } });
+    await expect(containersOn(commands).addressOn('mail', 'elsewhere')).rejects.toThrow('mail has no address on the network elsewhere');
+  });
+
+  it('take a network away, and asking to take away one that is gone does nothing', async () => {
+    const commands = dockerAnswering({
+      'docker network inspect -f {{.Name}} mail-1a2b': { stdout: 'mail-1a2b\n' },
+      'docker network rm mail-1a2b': { stdout: 'mail-1a2b\n' },
+      'docker network inspect -f {{.Name}} gone': { code: 1, stderr: 'Error: network gone not found\n' },
+    });
+    const containers = containersOn(commands);
+    await containers.removeNetwork('mail-1a2b');
+    await containers.removeNetwork('gone');
+    expect(commands.ran.map(argv)).toEqual([
+      'docker network inspect -f {{.Name}} mail-1a2b',
+      'docker network rm mail-1a2b',
+      'docker network inspect -f {{.Name}} gone',
+    ]);
+  });
+
   it('name the port Docker published for one they serve inside', async () => {
     const commands = dockerAnswering({ 'docker port web 8080': { stdout: '127.0.0.1:49153\n[::1]:49153\n' } });
     expect(await containersOn(commands).published('web', 8080)).toBe(49153);

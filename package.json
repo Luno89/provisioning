@@ -68,7 +68,6 @@
     "test:hardening-live": "cd apps/backend && tsx ../../tests/lib/run-live.ts hardening-live",
     "test:browser-live": "cd apps/backend && tsx ../../tests/lib/run-live.ts browser-live",
     "test:v1-live": "cd apps/backend && tsx ../../tests/lib/run-live.ts v1-live",
-    "test:mail-live": "cd apps/backend && tsx ../../tests/lib/run-live.ts mail-live",
     "test:root-metrics-live": "cd apps/backend && tsx ../../tests/lib/run-live.ts root-metrics-live",
     "test:root-smoke": "cd apps/backend && tsx ../../tests/lib/run-live.ts root-smoke",
     "test:release-live": "cd apps/backend && tsx ../../tests/lib/run-live.ts release-live",

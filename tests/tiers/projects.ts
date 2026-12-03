@@ -58,7 +58,7 @@ export function tiers(options: Tiers): TestProjectInlineConfiguration[] {
   const exclude = ['**/node_modules/**', ...(options.exclude ?? [])];
   const setup = options.setupFiles ?? [];
   const layer = (name: string, include: string[], layerOptions: LayerOptions | undefined, guard: string | undefined): TestProjectInlineConfiguration => {
-    const optional = wantedSetups(layerOptions?.optional ?? {}, process.env[SETUPS_WANTED]);
+    const optional = layerOptions?.optional ? wantedSetups(layerOptions.optional, process.env[SETUPS_WANTED]) : [];
     return {
       extends: true,
       ...(layerOptions?.plugins ? { plugins: layerOptions.plugins } : {}),

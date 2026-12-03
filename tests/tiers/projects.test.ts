@@ -30,6 +30,21 @@ describe('the projects a workspace gets', () => {
   });
 });
 
+describe('the optional setups a run names', () => {
+  it('start in the layers that offer them, and a layer that offers none starts none and is not refused for it', () => {
+    const before = process.env.KOALA_SETUPS;
+    process.env.KOALA_SETUPS = 'mail';
+    try {
+      const projects = tiers({ include: ['src/**/*.test.ts'], container: { optional: { mail: { globalSetup: './mail-setup.ts' }, minio: { globalSetup: './minio-setup.ts' } } } });
+      const setups = Object.fromEntries(projects.map((one) => [one.test?.name, (Array.isArray(one.test?.globalSetup) ? one.test.globalSetup : []).filter((file) => file.startsWith('./'))]));
+      expect(setups).toEqual({ unit: [], component: [], contract: [], container: ['./mail-setup.ts'], integration: [] });
+    } finally {
+      if (before === undefined) delete process.env.KOALA_SETUPS;
+      else process.env.KOALA_SETUPS = before;
+    }
+  });
+});
+
 const matches = (globs: string[], file: string): boolean => globs.some((glob) => matchesGlob(file, glob));
 
 describe('the projects of a workspace that also runs files outside its own folder', () => {

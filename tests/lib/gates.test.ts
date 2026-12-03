@@ -104,6 +104,11 @@ describe('the gates', () => {
     expect(existsSync(new URL('../../apps/backend/src/activities/hermes-sign-in.container.test.ts', import.meta.url))).toBe(true);
   });
 
+  it('prove root\'s mail server signs what it sends and refuses to relay at the container layer, rather than in a live suite of its own', () => {
+    expect([...SHIP_STEPS, ...RELEASE_STEPS].map((step) => step.script)).not.toContain('test:mail-live');
+    expect(existsSync(new URL('../../apps/backend/src/platform/services/MailService.container.test.ts', import.meta.url))).toBe(true);
+  });
+
   it('prove sign-in across separate processes before main, not only at release', () => {
     const shipped = SHIP_STEPS.map((step) => step.script);
     expect(shipped).toContain('test:integration:coupled');
@@ -219,8 +224,8 @@ describe('checking a release before tagging it', () => {
   });
 
   it('runs only the steps not yet passed', () => {
-    const left = stillToRun(RELEASE_STEPS, [passed('test:mail-live'), passed('test:restore-live')]).map((step) => step.script);
-    expect(left).not.toContain('test:mail-live');
+    const left = stillToRun(RELEASE_STEPS, [passed('test:root-metrics-live'), passed('test:restore-live')]).map((step) => step.script);
+    expect(left).not.toContain('test:root-metrics-live');
     expect(left).not.toContain('test:restore-live');
     expect(left).toHaveLength(RELEASE_STEPS.length - 2);
   });
