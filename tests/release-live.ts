@@ -11,6 +11,7 @@ import { UPGRADE_WORDS } from '../apps/backend/src/instances/lib/self-upgrade.js
 import { dataVersionOf } from '../apps/backend/src/instances/lib/instance-updates.js';
 import { LAB_CA, UPDATE_COPIES, endsWith, failedUpgradeReports, imageTagOf, inFlightRefusal, unsignedRefusal, labDnsmasq, labFirewall, labHostsLine, noted, revisionRunning, selinuxDenials, STAND_IN_REF, temporalCli, unhostable, upgradedToReady, carriedFrom, type Carried, type Report } from './lib/release-lab.js';
 import { fetchSide, handOff, sessionFrom, type Hop, type Side, signedInLanding } from './lib/handoff.js';
+import { nodePortsOf } from './lib/node-ports.js';
 import { until, Hopeless, waiting } from './lib/until.js';
 import { labFetch } from './lib/lab-fetch.js';
 import { signInWithPassword } from '../apps/backend/src/accounts/services/sign-in/password-at-root.js';
@@ -353,26 +354,29 @@ async function main(): Promise<void> {
     note('signing in at root lands on the instance');
 
     step('from the network, root answers only on SSH, HTTP, HTTPS and the two ports the lab opens itself');
+    const rootKubectl = `sudo ${REPO_DIR}/bin/kubectl --kubeconfig /var/lib/rancher/k3s-provisioning-lunorica/kubeconfig.yaml`;
+    const listening = (await sh(root, 'sudo ss -Htln')).split('\n').map((line) => line.trim().split(/\s+/)[3] ?? '').filter(Boolean).map((address) => Number(address.slice(address.lastIndexOf(':') + 1)));
+    const nodePorts = nodePortsOf(JSON.parse(await sh(root, `${rootKubectl} get svc -A -o json`))).map((entry) => entry.port);
+    const pods = JSON.parse(await sh(root, `${rootKubectl} get pods -A -o json`)) as { items: { spec: { containers: { ports?: { hostPort?: number }[] }[] } }[] };
+    const hostPorts = pods.items.flatMap((pod) => pod.spec.containers.flatMap((container) => (container.ports ?? []).map((port) => port.hostPort ?? 0))).filter((port) => port > 0);
+    const candidates = [...new Set([...listening, ...nodePorts, ...hostPorts])].filter((port) => Number.isInteger(port) && port > 0).sort((a, b) => a - b);
     const scanner = Buffer.from([
       'import asyncio, sys',
-      'async def probe(port, gate):',
-      '    async with gate:',
-      '        try:',
-      '            _, writer = await asyncio.wait_for(asyncio.open_connection(sys.argv[1], port), 1.0)',
-      '            peer = writer.get_extra_info("peername")',
-      '            writer.close()',
-      '            return port if peer else None',
-      '        except Exception:',
-      '            return None',
+      'async def probe(port):',
+      '    try:',
+      '        _, writer = await asyncio.open_connection(sys.argv[1], port)',
+      '        writer.close()',
+      '        return port',
+      '    except OSError:',
+      '        return None',
       'async def scan():',
-      '    gate = asyncio.Semaphore(1000)',
-      '    found = await asyncio.gather(*(probe(port, gate) for port in range(1, 65536)))',
+      '    found = await asyncio.gather(*(probe(int(port)) for port in sys.argv[2:]))',
       '    print(" ".join(str(port) for port in found if port))',
       'asyncio.run(scan())',
     ].join('\n')).toString('base64');
-    const answering = (await sh(instance, `echo ${scanner} | base64 -d > /tmp/scan.py && python3 /tmp/scan.py ${ROOT_LAN}`)).trim().split(/\s+/).map(Number);
-    assert.deepEqual(answering, [22, 53, 80, 443, ROOT_PORT].sort((a, b) => a - b), `root answers on ${answering.join(', ')}`);
-    note(`every TCP port of root scanned from the instance: only ${answering.join(', ')} answer, the cluster's NodePorts, Mongo, Temporal, Headscale and k3s among the closed`);
+    const answering = (await sh(instance, `echo ${scanner} | base64 -d > /tmp/scan.py && python3 /tmp/scan.py ${ROOT_LAN} ${candidates.join(' ')}`)).trim().split(/\s+/).filter(Boolean).map(Number);
+    assert.deepEqual(answering, [22, 53, 80, 443, ROOT_PORT].sort((a, b) => a - b), `of the ${candidates.length} ports root listens on or its cluster serves (${candidates.join(', ')}), root answers the instance on ${answering.join(', ')}`);
+    note(`every port root listens on or its cluster serves (${candidates.length}) probed from the instance: only ${answering.join(', ')} answer, the cluster's NodePorts, Mongo, Temporal, Headscale and k3s among the closed`);
 
     step('the instance holds a project with a repository, a deployed app at its address through root, and runs code in a sandbox');
     const project = json<{ id: string }>(await onInstance('/api/projects', { method: 'POST', body: { name: 'Rehearsal', giteaRepo: `rehearsal-${NAME}`, createRepo: true } }));

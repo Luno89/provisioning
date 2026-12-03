@@ -318,3 +318,21 @@ it, the deploy and the sandbox, root's update onto the candidate, the instance's
 release rolled back, root's rollback and the instance's helm rollback followed and set up again, and SELinux denied root nothing.
 Stopping the kept run afterwards was recorded as "stopped by SIGINT" at the last entry; that entry is a passed run being torn down,
 not a failure. A stop after a pass now exits 0, so a kept run that passed is torn down without being recorded as failed.
+
+# Audit: release-live.ts again (2026-12-03, 11:49 and 12:56 UTC)
+
+## What failed
+- 11:49 UTC, in `npm run release` on main: the rehearsal stopped two seconds in, with `ENOENT … ca.crt`.
+- 12:56 UTC, from the release-suites worktree with that fixed: root was bootstrapped, updated, signed up and joined by the machine, and Koala was installed. Then the port check said "root answers on 3001", when SSH, DNS, HTTP and HTTPS should have answered too.
+
+## Why
+- The first failure was the suite's own fault, from 36e0bc181 (`--keep` and `--from-candidate`). The fresh setup moved under `if (!resumed)`, but the first sandboxed run stayed above it. So a fresh rehearsal asked an instance that did not exist yet. The 12-01 pass came from a run on the code before that commit, so the new ordering had never run in full.
+- The second failure was also the suite's own fault: its port scan ran on a deadline. It opened all 65,535 ports, a thousand at a time, and counted any connection not made within one second as closed. With that many connections at once, SSH, HTTP and HTTPS missed the second, so the check recorded them as closed while they were open. A wait that ends on a clock instead of the thing it waits for, which the rules forbid.
+
+## Fix
+- The first sandboxed run comes after the instance's project and app exist, inside the fresh setup.
+- The port check probes only the ports root could answer on: the sockets root listens on (`ss`), plus the cluster's NodePorts and host ports, which kube-proxy serves without a socket. Each is probed from the instance with no deadline. Root's firewall rejects at once, so a closed port says so at once, and an open one answers.
+- helm's `--wait --timeout 720h` on the instance's upgrade and rollback became `kubectl rollout status` for each deployment, which ends when the rollout does.
+
+## What is left
+`tests/lib/node-ports.ts` still probes with `PROBE_WAIT_SECONDS = 4` for restore-live's node port checks. That is the same kind of deadline, and goes with restore-live's rebuild.
