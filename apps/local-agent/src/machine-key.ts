@@ -1,4 +1,5 @@
-import { readFile, rename, writeFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
+import { writePrivate } from '@koala/engine-core/files';
 import { clientRefused, metricsClientManifest, newClientKey, type KeyReplacement, type MetricsClient } from '@koala/engine-core/root-client';
 import { failureOf } from '@koala/engine-core/failures';
 import { reopening, type Reopening } from '@koala/engine-core/reopening';
@@ -8,20 +9,11 @@ type Saved = Record<string, unknown> & { key?: unknown; nextKey?: unknown };
 
 const readSaved = async (file: string): Promise<Saved> => JSON.parse(await readFile(file, 'utf8')) as Saved;
 
-async function writeSaved(file: string, saved: Saved): Promise<void> {
-  const next = `${file}.next`;
-  await writeFile(next, `${JSON.stringify(saved, null, 2)}\n`, { mode: 0o600 });
-  await rename(next, file);
-}
+const writeSaved = (file: string, saved: Saved): Promise<void> => writePrivate(file, `${JSON.stringify(saved, null, 2)}\n`);
 
 const withoutPending = ({ nextKey: _pending, ...rest }: Saved): Saved => rest;
 
-async function writeMetricsClient(file: string, client: MetricsClient): Promise<void> {
-  const target = metricsClientFile(file);
-  const next = `${target}.next`;
-  await writeFile(next, metricsClientManifest(client), { mode: 0o600 });
-  await rename(next, target);
-}
+const writeMetricsClient = (file: string, client: MetricsClient): Promise<void> => writePrivate(metricsClientFile(file), metricsClientManifest(client));
 
 export async function replaceMachineKey(client: { replaceKey(offer: KeyReplacement, key: string): Promise<MetricsClient> }, offer: KeyReplacement, file: string): Promise<string> {
   const key = newClientKey();

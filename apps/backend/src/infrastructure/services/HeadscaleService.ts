@@ -1,4 +1,5 @@
 import { ignore } from '@koala/engine-core/failures';
+import { writePrivate } from '@koala/engine-core/files';
 import path from 'path';
 import fs from 'fs/promises';
 import { decryptValue, DOCKER_CLIENT, encryptValue, nodeProcesses, passedOn, succeeded, type Processes, type SecretKey } from '../../platform/index.js';
@@ -62,7 +63,7 @@ export class HeadscaleService {
     this.apiKeyCache = key;
 
     await fs.mkdir(this.dataDir, { recursive: true });
-    await fs.writeFile(path.join(this.dataDir, '.headscale-api-key'), encryptValue(key, this.masterKey), { mode: 0o600 });
+    await writePrivate(path.join(this.dataDir, '.headscale-api-key'), encryptValue(key, this.masterKey));
 
     return key;
   }

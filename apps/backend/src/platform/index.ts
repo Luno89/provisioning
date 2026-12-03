@@ -58,7 +58,6 @@ export { allowed, asPerson, authorize, claimsOf, clusterResource, holds, operato
 export type { Actions, BearerSignIn, Claim, ClaimedUser, ClaimSettings, Decision, Principal, Resource, SessionPermission, SessionPlace, SessionView } from './lib/permissions.js';
 export { claimSettingsFrom, holdsAccounts, roleFromEnv, servesTenants, signsInThroughRoot } from './lib/platform-role.js';
 export type { PlatformRole, RoleConfig } from './lib/platform-role.js';
-export { writePrivate } from './lib/private-file.js';
 export { ProcessFailed, succeeded } from '@koala/engine-core/processes';
 export type { Followed, Io, ProcessResult, ProcessRun, Processes, Streams } from '@koala/engine-core/processes';
 export { addressProblem } from './lib/public-address.js';

@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { writePrivate } from './private-file.js';
+import { writePrivate, writeWhole } from './files.js';
 
 const kubeconfig = (user: string) => `apiVersion: v1\nusers:\n- name: ${user}\n  user:\n    client-key-data: ${'k'.repeat(3000)}\n`;
 
@@ -60,5 +60,37 @@ describe('a file only its owner reads', () => {
     expect(versions).toContain(readFileSync(path, 'utf8'));
     expect(statSync(path).mode & 0o777).toBe(0o600);
     expect(readdirSync(dir)).toEqual(['kubeconfig']);
+  });
+
+  it('is made only where there is none yet when asked so, leaving the one already there as it was and nothing beside it', async () => {
+    const path = join(dir, 'secret');
+    await writePrivate(path, 'first', { replace: false });
+    await expect(writePrivate(path, 'second', { replace: false })).rejects.toMatchObject({ code: 'EEXIST' });
+    expect(readFileSync(path, 'utf8')).toBe('first');
+    expect(statSync(path).mode & 0o777).toBe(0o600);
+    expect(readdirSync(dir)).toEqual(['secret']);
+  });
+
+  it('keeps bytes as they were given', async () => {
+    const path = join(dir, 'key');
+    const bytes = Buffer.from([0, 1, 2, 250, 255]);
+    await writePrivate(path, bytes);
+    expect(readFileSync(path)).toEqual(bytes);
+    expect(statSync(path).mode & 0o777).toBe(0o600);
+  });
+});
+
+describe('a file written whole for others to read', () => {
+  let dir: string;
+  beforeEach(() => { dir = mkdtempSync(join(tmpdir(), 'whole-file-')); });
+  afterEach(() => { rmSync(dir, { recursive: true, force: true }); });
+
+  it('ends with the mode asked for over one that had another, and nothing beside it', async () => {
+    const path = join(dir, 'koala.service');
+    writeFileSync(path, 'old', { mode: 0o600 });
+    await writeWhole(path, '[Unit]', 0o644);
+    expect(statSync(path).mode & 0o777).toBe(0o644);
+    expect(readFileSync(path, 'utf8')).toBe('[Unit]');
+    expect(readdirSync(dir)).toEqual(['koala.service']);
   });
 });

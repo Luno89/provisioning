@@ -1,5 +1,5 @@
 import { http, HttpResponse } from 'msw';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -100,6 +100,23 @@ describe('the admin password and token Koala keeps for Gitea', () => {
       await gitea.getCommit('a', 'b', 'c');
       expect(made).toHaveLength(1);
       expect(decryptValue(readFileSync(dataFile('.gitea-admin-token'), 'utf8'), KEY)).toBe('fresh-token');
+    });
+
+    it('keeps the token that replaces one readable by everyone whole and readable by its owner alone', async () => {
+      const { gitea } = setUp();
+      writeData('.gitea-admin-password', 'admin-pass');
+      writeFileSync(dataFile('.gitea-admin-token'), encryptValue('revoked', KEY), { mode: 0o644 });
+      writeFileSync(dataFile('.gitea-admin-token.scopes'), JSON.stringify(ALL_SCOPES), { mode: 0o644 });
+      server.use(
+        http.get(`${BASE}/api/v1/user`, () => new HttpResponse(null, { status: 401 })),
+        mintsToken([]),
+        http.get(`${BASE}/api/v1/repos/a/b/git/commits/c`, () => HttpResponse.json({ commit: { message: 'm' } })),
+      );
+      await gitea.getCommit('a', 'b', 'c');
+      expect(statSync(dataFile('.gitea-admin-token')).mode & 0o777).toBe(0o600);
+      expect(statSync(dataFile('.gitea-admin-token.scopes')).mode & 0o777).toBe(0o600);
+      expect(decryptValue(readFileSync(dataFile('.gitea-admin-token'), 'utf8'), KEY)).toBe('fresh-token');
+      expect(readdirSync(dataDir).sort()).toEqual(['.gitea-admin-password', '.gitea-admin-token', '.gitea-admin-token.scopes']);
     });
 
     it('replaces a stored token that lacks a scope Koala now needs', async () => {

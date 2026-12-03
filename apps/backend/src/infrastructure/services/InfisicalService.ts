@@ -7,6 +7,7 @@ import type { InfisicalSettings } from '../lib/infisical-settings.js';
 import { readerNameFor, readerPrefixFor, workspaceNameFor } from '../lib/infisical-names.js';
 import { infisicalAdminPassword } from '../lib/infisical-admin.js';
 import { ignore } from '@koala/engine-core/failures';
+import { writePrivate } from '@koala/engine-core/files';
 
 
 export interface InfisicalSecretRecord {
@@ -91,7 +92,7 @@ export class InfisicalService {
     const file = path.join(this.dataDir, '.infisical-machine-identity');
     try {
       await fs.mkdir(this.dataDir, { recursive: true });
-      await fs.writeFile(file, JSON.stringify(creds), { encoding: 'utf8', mode: 0o600 });
+      await writePrivate(file, JSON.stringify(creds));
     } catch (err) {
       throw new Error(`could not keep Infisical's machine identity at ${file}: ${messageOf(err)}`);
     }

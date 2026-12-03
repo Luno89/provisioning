@@ -1,6 +1,7 @@
-import { access, constants, mkdir, mkdtemp, readFile, rm, stat, writeFile, chmod } from 'node:fs/promises';
+import { access, constants, mkdir, mkdtemp, readFile, rm, stat } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { writeWhole } from '@koala/engine-core/files';
 import { downloadChecked } from '@koala/provision';
 import { onMachine } from '../machine-cluster.js';
 
@@ -83,8 +84,7 @@ export function localJoinHost(options: LocalHostOptions): JoinHost {
     }),
     writeOwn: async (file, content, mode) => {
       await mkdir(path.dirname(file), { recursive: true });
-      await writeFile(file, content, { mode });
-      await chmod(file, mode);
+      await writeWhole(file, content, mode);
     },
     makeFolder: async (folder) => {
       await mkdir(folder, { recursive: true });

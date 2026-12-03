@@ -1,19 +1,5 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-
-const files = new Map<string, string>();
-const unwritable = new Set<string>();
-
-vi.mock('fs/promises', () => ({
-  default: {
-    readFile: (p: string) => (files.has(p) ? Promise.resolve(files.get(p)!) : Promise.reject(new Error('ENOENT'))),
-    writeFile: (p: string, data: string) => {
-      if (unwritable.has(p)) return Promise.reject(new Error(`EACCES: permission denied, open '${p}'`));
-      files.set(p, data);
-      return Promise.resolve();
-    },
-    mkdir: () => Promise.resolve(),
-  },
-}));
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { afterAll, describe, it, expect, vi, beforeEach } from 'vitest';
 
 const post = vi.fn();
 const get = vi.fn();
@@ -36,6 +22,26 @@ import { testDataDir } from '../../platform/testing/data-dir.js';
 
 const dataDir = testDataDir();
 
+const files = {
+  set: (file: string, data: string) => { writeFileSync(file, data); },
+  get: (file: string): string | undefined => (existsSync(file) ? readFileSync(file, 'utf8') : undefined),
+  has: (file: string): boolean => existsSync(file),
+  clear: () => {
+    if (existsSync(dataDir)) chmodSync(dataDir, 0o700);
+    rmSync(dataDir, { recursive: true, force: true });
+    mkdirSync(dataDir, { recursive: true });
+  },
+};
+const unwritable = {
+  add: (file: string) => { if (path.dirname(file) === dataDir) chmodSync(dataDir, 0o500); },
+  clear: () => { if (existsSync(dataDir)) chmodSync(dataDir, 0o700); },
+};
+
+afterAll(() => {
+  unwritable.clear();
+  rmSync(dataDir, { recursive: true, force: true });
+});
+
 const MASTER_KEY = 'test-jwt-secret-key-that-is-at-least-32-chars-long';
 const IDENTITY_FILE = path.join(dataDir, '.infisical-machine-identity');
 const SHARED_AUTH_SECRET_FILE = path.join(dataDir, '.infisical-auth-secret');
@@ -43,6 +49,13 @@ const unreachable = () => Promise.reject(Object.assign(new Error('ECONNREFUSED')
 const status = (code: number) => Promise.reject(Object.assign(new Error(`status ${code}`), { response: { status: code } }));
 
 const workspaceFound = () => get.mockResolvedValueOnce({ data: { workspaces: [{ id: 'ws1', name: 'provisioning-p1' }] } });
+
+const bootstrapsAnew = (login: (body: { clientId?: string }) => unknown) => post.mockImplementation(async (url: string, body: { clientId?: string }) => {
+  if (url.endsWith('/universal-auth/login')) return login(body);
+  if (url.endsWith('/admin/bootstrap')) return { data: { identity: { id: 'id2', credentials: { token: 'boot' } }, organization: { id: 'org2' } } };
+  if (url.endsWith('/client-secrets')) return { data: { clientSecret: 'cs2' } };
+  return { data: { identityUniversalAuth: { clientId: 'cid2' } } };
+});
 
 describe('InfisicalService', () => {
   let service: InfisicalService;
@@ -148,27 +161,19 @@ describe('InfisicalService', () => {
     expect(del.mock.calls[0]?.[1]).toMatchObject({ data: { workspaceId: 'ws1', environment: 'dev' } });
   });
 
-  it('makes a new machine identity when Infisical refuses the stored one and is new, as after it was wiped', async () => {
-    post.mockImplementation(async (url: string, body: { clientId?: string }) => {
-      if (url.endsWith('/universal-auth/login')) return body.clientId === 'cid2' ? { data: { accessToken: 'fresh' } } : status(401);
-      if (url.endsWith('/admin/bootstrap')) return { data: { identity: { id: 'id2', credentials: { token: 'boot' } }, organization: { id: 'org2' } } };
-      if (url.endsWith('/client-secrets')) return { data: { clientSecret: 'cs2' } };
-      return { data: { identityUniversalAuth: { clientId: 'cid2' } } };
-    });
+  it('makes a new machine identity when Infisical refuses the stored one and is new, as after it was wiped, and keeps it whole and readable by its owner alone over one that was readable by everyone', async () => {
+    chmodSync(IDENTITY_FILE, 0o644);
+    bootstrapsAnew((body) => (body.clientId === 'cid2' ? { data: { accessToken: 'fresh' } } : status(401)));
 
     expect(await service.authenticate()).toBe('fresh');
     expect(JSON.parse(files.get(IDENTITY_FILE)!)).toEqual({ clientId: 'cid2', clientSecret: 'cs2', orgId: 'org2' });
+    expect(statSync(IDENTITY_FILE).mode & 0o777).toBe(0o600);
   });
 
   it('keeps its identity apart from the auth secret Infisical signs with, which the setup script writes', async () => {
     files.clear();
     files.set(SHARED_AUTH_SECRET_FILE, 'the signing secret the setup script wrote');
-    post.mockImplementation(async (url: string) => {
-      if (url.endsWith('/universal-auth/login')) return { data: { accessToken: 'fresh' } };
-      if (url.endsWith('/admin/bootstrap')) return { data: { identity: { id: 'id2', credentials: { token: 'boot' } }, organization: { id: 'org2' } } };
-      if (url.endsWith('/client-secrets')) return { data: { clientSecret: 'cs2' } };
-      return { data: { identityUniversalAuth: { clientId: 'cid2' } } };
-    });
+    bootstrapsAnew(() => ({ data: { accessToken: 'fresh' } }));
 
     expect(await service.authenticate()).toBe('fresh');
     expect(JSON.parse(files.get(IDENTITY_FILE)!)).toEqual({ clientId: 'cid2', clientSecret: 'cs2', orgId: 'org2' });
@@ -178,12 +183,7 @@ describe('InfisicalService', () => {
   it('fails, naming the file, when the identity it made cannot be kept', async () => {
     files.clear();
     unwritable.add(IDENTITY_FILE);
-    post.mockImplementation(async (url: string) => {
-      if (url.endsWith('/universal-auth/login')) return { data: { accessToken: 'fresh' } };
-      if (url.endsWith('/admin/bootstrap')) return { data: { identity: { id: 'id2', credentials: { token: 'boot' } }, organization: { id: 'org2' } } };
-      if (url.endsWith('/client-secrets')) return { data: { clientSecret: 'cs2' } };
-      return { data: { identityUniversalAuth: { clientId: 'cid2' } } };
-    });
+    bootstrapsAnew(() => ({ data: { accessToken: 'fresh' } }));
 
     await expect(service.authenticate()).rejects.toThrow(`could not keep Infisical's machine identity at ${IDENTITY_FILE}: EACCES: permission denied`);
     expect(files.has(IDENTITY_FILE)).toBe(false);

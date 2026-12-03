@@ -1,7 +1,8 @@
 import crypto from 'node:crypto';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { writePrivate } from '@koala/engine-core/files';
 import { DEV, devRootPlan, envFileText, readEnvFile } from '../instances/index.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -16,8 +17,8 @@ async function main(): Promise<void> {
     dataDir: resolve(here, '../../data'),
   });
   await mkdir(OUT, { recursive: true });
-  await writeFile(resolve(OUT, 'root.env'), envFileText(plan.rootEnv), { mode: 0o600 });
-  await writeFile(resolve(OUT, 'urls.env'), envFileText({ ROOT_WEB: plan.rootUrl, INSTANCE_WEB: plan.instanceUrl }), { mode: 0o600 });
+  await writePrivate(resolve(OUT, 'root.env'), envFileText(plan.rootEnv));
+  await writePrivate(resolve(OUT, 'urls.env'), envFileText({ ROOT_WEB: plan.rootUrl, INSTANCE_WEB: plan.instanceUrl }));
   process.exit(0);
 }
 

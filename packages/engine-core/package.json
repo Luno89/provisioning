@@ -71,6 +71,10 @@
       "types": "./src/child-env.ts",
       "default": "./src/child-env.ts"
     },
+    "./files": {
+      "types": "./src/files.ts",
+      "default": "./src/files.ts"
+    },
     "./http": {
       "types": "./src/http.ts",
       "default": "./src/http.ts"

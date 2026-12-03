@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import fs from 'fs/promises';
+import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { GiteaService } from './GiteaService.js';
 import { encryptValue } from '../../platform/lib/crypto.js';
 import { testDataDir } from '../../platform/testing/data-dir.js';
@@ -15,13 +16,21 @@ interface GiteaInternals {
 
 const internalsOf = (gitea: GiteaService): GiteaInternals => gitea as unknown as GiteaInternals;
 
-function service() {
-  const gitea = new GiteaService(KEY, { url: BASE }, { dataDir: testDataDir() });
+const dataDirs: string[] = [];
+const freshDataDir = (): string => {
+  const dataDir = testDataDir();
+  dataDirs.push(dataDir);
+  return dataDir;
+};
+
+function service(dataDir = freshDataDir()) {
+  const gitea = new GiteaService(KEY, { url: BASE }, { dataDir });
   vi.spyOn(internalsOf(gitea), 'readAdminPassword').mockResolvedValue('admin-pass');
   return gitea;
 }
 
 afterEach(() => {
+  for (const dataDir of dataDirs.splice(0)) rmSync(dataDir, { recursive: true, force: true });
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
@@ -71,37 +80,34 @@ describe('Gitea users are private', () => {
 
 describe('the registry login Koala pulls its images with', () => {
   it('mints a read-only package token for the bot once, keeps it encrypted, and hands it back for every address', async () => {
-    const gitea = service();
-    vi.spyOn(fs, 'readFile').mockRejectedValue(new Error('ENOENT'));
-    vi.spyOn(fs, 'mkdir').mockResolvedValue(undefined);
-    const written: { file: string; content: string }[] = [];
-    vi.spyOn(fs, 'writeFile').mockImplementation((async (file: string, content: string) => { written.push({ file, content }); }) as never);
+    const dataDir = freshDataDir();
+    const gitea = service(dataDir);
     const mint = vi.spyOn(internalsOf(gitea), 'mintUserToken').mockResolvedValue({ name: 'registry-pull-1', token: 'pull-token' });
     const [one, two] = await Promise.all([gitea.registryLogin(), gitea.registryLogin()]);
     expect(one).toEqual({ hosts: { push: '10.0.0.130:31737', pull: '10.0.0.130:31737' }, username: 'provisioning-bot', password: 'pull-token' });
     expect(two).toBe(one);
     expect(mint).toHaveBeenCalledTimes(1);
     expect(mint).toHaveBeenCalledWith('provisioning-bot', 'admin-pass', 'registry-pull', ['read:package']);
-    expect(written[0]!.file).toMatch(/\.gitea-pull-token$/);
-    expect(written[0]!.content).not.toContain('pull-token');
+    expect(readdirSync(dataDir)).toEqual(['.gitea-pull-token']);
+    expect(readFileSync(join(dataDir, '.gitea-pull-token'), 'utf8')).not.toContain('pull-token');
+    expect(statSync(join(dataDir, '.gitea-pull-token')).mode & 0o777).toBe(0o600);
   });
 
   it('reuses the kept token while the registry accepts it, and mints another once it does not', async () => {
-    const kept = encryptValue('kept-token', KEY);
-    vi.spyOn(fs, 'readFile').mockResolvedValue(kept as never);
-    vi.spyOn(fs, 'mkdir').mockResolvedValue(undefined);
-    vi.spyOn(fs, 'writeFile').mockResolvedValue(undefined);
+    const dataDir = freshDataDir();
+    mkdirSync(dataDir, { recursive: true });
+    writeFileSync(join(dataDir, '.gitea-pull-token'), encryptValue('kept-token', KEY));
     const auths: string[] = [];
     vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit) => {
       auths.push(`${url} ${(init.headers as Record<string, string>).Authorization}`);
       return new Response('', { status: 200 });
     }));
-    const accepted = service();
+    const accepted = service(dataDir);
     expect((await accepted.registryLogin()).password).toBe('kept-token');
     expect(auths).toEqual([`${BASE}/v2/ Basic ${Buffer.from('provisioning-bot:kept-token').toString('base64')}`]);
 
     vi.stubGlobal('fetch', vi.fn(async () => new Response('', { status: 401 })));
-    const refused = service();
+    const refused = service(dataDir);
     vi.spyOn(internalsOf(refused), 'mintUserToken').mockResolvedValue({ name: 'registry-pull-2', token: 'fresh-token' });
     expect((await refused.registryLogin()).password).toBe('fresh-token');
   });

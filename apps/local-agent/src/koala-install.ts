@@ -3,6 +3,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { parse } from 'yaml';
+import { writePrivate } from '@koala/engine-core/files';
 import { KOALA_INSTALL_LAST_STAGE, koalaInstallProgressPath, koalaStopOf, type PlacedKoala } from '@koala/engine-core/koala-install';
 import { allReporters, chartInputs, chartStep, releaseRevision, runSteps, StepFailed, type ChartRelease, type ChartContext, type Reporter, type StepName, type Step, type WaitOptions } from '@koala/provision';
 import { clusterState, machineChartCluster, machineClusterOp, stoppableHost, stoppedPause, type ClusterHost, type MachineHost } from './machine-cluster.js';
@@ -103,8 +104,8 @@ async function releaseOf(ctx: InstallContext): Promise<ChartRelease> {
   const values = path.join(ctx.work, 'koala-values.json');
   const keys = path.join(ctx.work, 'root-keys.pem');
   const rootValues = JSON.stringify(koalaValues(ctx.placed));
-  await writeFile(values, rootValues, { mode: 0o600 });
-  await writeFile(keys, ctx.placed.rootPublicKeys, { mode: 0o600 });
+  await writePrivate(values, rootValues);
+  await writePrivate(keys, ctx.placed.rootPublicKeys);
   return {
     release: KOALA_RELEASE,
     namespace: KOALA_NAMESPACE,
