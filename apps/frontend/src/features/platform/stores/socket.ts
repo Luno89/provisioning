@@ -38,6 +38,10 @@ export function reconnectSocket(): void {
   if (!socket.connected) socket.connect()
 }
 
+export function pauseShared(): void {
+  shared?.disconnect()
+}
+
 export function disconnectShared(): void {
   shared?.disconnect()
   shared = null

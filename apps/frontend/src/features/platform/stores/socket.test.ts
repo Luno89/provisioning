@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { io } from 'socket.io-client'
-import { disconnectShared, getSocket, reconnectSocket } from './socket'
+import { disconnectShared, getSocket, pauseShared, reconnectSocket } from './socket'
 
 beforeEach(() => { disconnectShared() })
 
@@ -33,5 +33,21 @@ describe('the shared socket after signing in', () => {
     reconnectSocket()
 
     expect(socket.connect).not.toHaveBeenCalled()
+  })
+})
+
+describe('the shared socket while its person signs out', () => {
+  it('pauses on its own, keeping the same socket and what listens on it, so it can be taken up again if the sign-out fails', () => {
+    const socket = { connected: true, connect: vi.fn(), on: vi.fn(), off: vi.fn(), disconnect: vi.fn() }
+    vi.mocked(io).mockReturnValueOnce(socket as never)
+    const before = getSocket()
+
+    pauseShared()
+    socket.connected = false
+
+    expect(socket.disconnect).toHaveBeenCalledTimes(1)
+    expect(getSocket()).toBe(before)
+    reconnectSocket()
+    expect(socket.connect).toHaveBeenCalledTimes(1)
   })
 })
