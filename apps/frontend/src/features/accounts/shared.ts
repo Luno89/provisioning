@@ -1,7 +1,7 @@
 import { addPushDevice, getNotifications, getPush, notificationKeys, pushKeys, removePushDevice, sendTestEmail, sendTestPush, setEmailChoice, type EmailChoice, type NotificationView } from '../monitoring'
 import { abilitiesOf, pushSupport, subscribeThisDevice, thisDeviceEndpoint, unsubscribeThisDevice } from './lib/this-device'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { accountKeys, changePassword, endOtherSessions, forgotPassword, getMyRemovalProgress, getPersonRemoval, getProjectInviteLimits, getRemovalPreview, listInvites, listPeople, mintInvite, removeMyAccount, removePerson, resendPasswordReset, resetPassword, saveTwoFactor, sendConfirmCode, setOwnInviteAccounts, setProjectInviteLimits } from './api'
+import { accountKeys, changePassword, endOtherSessions, listSessions, forgotPassword, getMyRemovalProgress, getPersonRemoval, getProjectInviteLimits, getRemovalPreview, listInvites, listPeople, mintInvite, removeMyAccount, removePerson, resendPasswordReset, resetPassword, saveTwoFactor, sendConfirmCode, setOwnInviteAccounts, setProjectInviteLimits } from './api'
 import type { Proof, RemovalStarted, TwoFactorChange, TwoFactorSaved } from './types'
 import { getInstanceAddresses, instanceAddressKeys, setNestedAddresses } from '../instances'
 import { deploymentKeys } from '../infrastructure'
@@ -179,6 +179,17 @@ export function useSendTestPush() {
   return useMutation({ mutationFn: () => sendTestPush() })
 }
 
+export function useSessions() {
+  return useQuery({ queryKey: accountKeys.sessions(), queryFn: listSessions })
+}
+
 export function useEndOtherSessions(onEnded: () => void) {
-  return useMutation({ mutationFn: endOtherSessions, onSuccess: onEnded })
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: endOtherSessions,
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: accountKeys.sessions() })
+      onEnded()
+    },
+  })
 }

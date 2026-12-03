@@ -96,16 +96,17 @@ export async function servedThroughRoot(options: ThroughRootOptions): Promise<Th
   const bearers = new RunBearers({ tokens: signIn, grantOfRun: (runId) => instanceDb.engine.getRunGrantOfRun(runId), accounts: instanceDb.accounts, claims: { role: 'instance', instanceOwnerId: ownerId } });
   const instanceAuth = createAuth({ db: instanceDb, publicUrl: instance.url, role: 'instance', open: openRoutesOf('instance'), instanceOwnerId: ownerId, throughRoot: { sessions, signIn }, bearer: (token) => bearers.signIn(token) });
   const identity = new IdentityService({ role: 'instance', trusted: trustedKeys([publicKeyPem(rootSigning.publicKey)]), instance: { id: instanceId, ownerId, rootUrl: root.url } }, instanceDb);
+  instance.app.use('/api', instanceAuth.requireAuth);
   instance.app.use('/api/auth', signInRouter({ signIn, sessions, identity, publicUrl: instance.url, landing: '/chat' }));
 
   return { provider, rootService, sessions, signIn, instanceAuth, clientKeys, registrationCode, rootAuth, rootRevocations, signInAtRoot };
 }
 
-export async function signInThroughRoot(rootUrl: string, at: string, rootJar: Jar): Promise<{ instanceJar: Jar; landed: Response }> {
+export async function signInThroughRoot(rootUrl: string, at: string, rootJar: Jar, from: Record<string, string> = {}): Promise<{ instanceJar: Jar; landed: Response }> {
   const instanceJar: Jar = new Map();
   const rootOrigin = new URL(rootUrl).origin;
   const atOrigin = new URL(at).origin;
-  let answer = await fetch(`${at}/api/auth/oidc/start`, { redirect: 'manual' });
+  let answer = await fetch(`${at}/api/auth/oidc/start`, { redirect: 'manual', headers: from });
   remember(instanceJar, answer);
   for (;;) {
     const location = answer.headers.get('location');
@@ -113,7 +114,7 @@ export async function signInThroughRoot(rootUrl: string, at: string, rootJar: Ja
     const next = new URL(location, answer.url);
     if (next.origin !== rootOrigin && next.origin !== atOrigin) return { instanceJar, landed: answer };
     const jar = next.origin === rootOrigin ? rootJar : instanceJar;
-    answer = await fetch(next, { redirect: 'manual', headers: { cookie: cookieOf(jar) } });
+    answer = await fetch(next, { redirect: 'manual', headers: { ...(next.origin === rootOrigin ? {} : from), cookie: cookieOf(jar) } });
     remember(jar, answer);
   }
 }

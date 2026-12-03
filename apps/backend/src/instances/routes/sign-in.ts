@@ -1,5 +1,5 @@
 import express, { Router, type Request, type Response } from 'express';
-import { asyncRoute, signInRefusedPage, type BrowserSessions, type OpenRoute } from '../../platform/index.js';
+import { asyncRoute, authorize, principalFrom, signInRefusedPage, type BrowserSessions, type OpenRoute } from '../../platform/index.js';
 import type { IdentityService } from '../services/IdentityService.js';
 import type { RootSignIn } from '../services/RootSignIn.js';
 import { START_PATH } from '../lib/oidc.js';
@@ -14,7 +14,7 @@ export const SIGN_IN_OPEN: readonly OpenRoute[] = ['/sign-in', ...ROOT_CLIENT_OP
 
 export interface RootClientRouterDeps {
   signIn: Pick<RootSignIn, 'start' | 'callback'>;
-  sessions: Pick<BrowserSessions, 'handle' | 'hold' | 'end'>;
+  sessions: Pick<BrowserSessions, 'handle' | 'hold' | 'end' | 'of'>;
   publicUrl: string;
   landing: string;
 }
@@ -39,6 +39,16 @@ export function rootClientRouter(deps: RootClientRouterDeps): Router {
     }
     await deps.sessions.hold(req, signedIn.person);
     return res.redirect(302, `/#${signedIn.next ?? deps.landing}`);
+  }));
+
+  router.get('/sessions', asyncRoute(async (req: Request, res: Response) => {
+    const principal = principalFrom(req);
+    const sessionId = (req as { sessionId?: string }).sessionId;
+    if (!sessionId) return res.status(403).json({ error: 'Only a signed-in browser lists its sessions.' });
+    const decision = authorize(principal, 'see-sessions', { kind: 'account', id: principal.id });
+    if (!decision.allowed) return res.status(decision.status).json({ error: decision.error });
+    res.setHeader('Cache-Control', 'no-store');
+    return res.json({ sessions: await deps.sessions.of(principal.id, sessionId) });
   }));
 
   return router;

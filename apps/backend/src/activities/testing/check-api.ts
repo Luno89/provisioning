@@ -193,7 +193,6 @@ export async function mountCheckApi(): Promise<CheckApi> {
   await signInThroughRoot(rootServer.url, server.url, await throughRoot.signInAtRoot({ id: CHECKING_PERSON, email: `${CHECKING_PERSON}@example.com` }));
   await grantsOver(db.engine).issue({ ownerId: CHECKING_PERSON, runId: CHECK_RUN, principal: asPerson(CHECKING_PERSON), startedBy: 'person' });
   const runTokens = new RunTokens({ store: db.engine, root: throughRoot.signIn, dataKey: DATA_KEY, log: () => undefined, holder: 'check-api', refusals: refusalsFail });
-  const auth = throughRoot.instanceAuth;
   const getOwnedProject = async (id: string, principal: Principal) => {
     const project = (await db.projects.getProjects()).find((candidate) => candidate.id === id);
     return project && authorize(principal, 'see', { kind: 'project', ownerId: project.ownerId }).allowed ? project : undefined;
@@ -219,7 +218,6 @@ export async function mountCheckApi(): Promise<CheckApi> {
   };
 
   app.use(express.json({ limit: '20mb' }));
-  app.use('/api', auth.requireAuth);
   app.use('/api/engine', engineRouter({
     runs,
     registry,

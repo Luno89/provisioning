@@ -3,7 +3,8 @@
  * Authority: `RemovalWorkflowState`, `PersonEntry`, `PersonInstance` and `removalProgress`'s answer in apps/backend/src/accounts/services/AccountRemovalService.ts,
  * the removal's answer `{ state, progress }` in apps/backend/src/accounts/routes/account.ts,
  * `InviteMetadata` in apps/backend/src/platform/lib/types.ts,
- * `RemovalStep` in apps/backend/src/accounts/lib/account-removal.ts.
+ * `RemovalStep` in apps/backend/src/accounts/lib/account-removal.ts,
+ * `SessionListed` in apps/backend/src/platform/lib/browser-session.ts.
  */
 import type { DeletionProgress } from '../projects'
 
@@ -114,4 +115,11 @@ export interface TwoFactorSaved {
   twoFactorPhone?: string
   twoFactorPreferredMethod?: 'email' | 'sms'
   confirmWith: 'two-factor' | 'password' | 'email-code'
+}
+
+export interface SessionListed {
+  current: boolean
+  address: string | null
+  device: string | null
+  signedInAt: number | null
 }

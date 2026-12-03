@@ -17,6 +17,7 @@ vi.mock('../features/accounts', () => ({
   InstanceAddresses: () => <div>Addresses</div>,
   Notifications: () => <div>Notifications</div>,
   OtherSessions: () => <div>Other sessions</div>,
+  SignedInSessions: () => <div>Signed-in sessions</div>,
 }));
 vi.mock('../features/instances', () => ({
   InstanceUpdates: () => <div>Updates</div>,
@@ -38,6 +39,7 @@ describe('Settings shows the operator sections only to the operator', () => {
     expect(screen.getByText('Notifications')).toBeTruthy();
     expect(screen.getByText('Password')).toBeTruthy();
     expect(screen.getByText('Two-factor')).toBeTruthy();
+    expect(screen.getByText('Signed-in sessions')).toBeTruthy();
   });
 
   it('shows backups to the operator', () => {

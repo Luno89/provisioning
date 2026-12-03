@@ -49,7 +49,7 @@ export interface Actions {
   install: 'administer' | 'manage-accounts' | 'see-all-work' | 'use-operator-credentials' | 'open-platform-namespaces' | 'see-platform-dependencies' | 'set-up-again';
   'instance-settings': 'change';
   koala: 'set-up-again';
-  account: 'remove';
+  account: 'remove' | 'see-sessions';
   cluster: 'see' | 'deploy-to' | 'see-everything' | 'change' | 'delete';
   deployment: 'see' | 'change';
   project: 'see' | 'propose' | 'change' | 'see-secrets' | 'see-env';
@@ -99,6 +99,7 @@ export const PERMISSIONS: { readonly [K in ResourceKind]: { readonly [A in Actio
   },
   account: {
     remove: { who: ['self', 'operator'], hidden: false, said: 'Only an admin can remove someone else\'s account' },
+    'see-sessions': { who: ['self'], hidden: true, said: 'Not found' },
   },
   cluster: {
     see: { who: ['owner', 'owners-space'], hidden: true, said: 'Cluster not found' },

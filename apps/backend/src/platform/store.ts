@@ -2,7 +2,7 @@ import type { AreaStore } from './lib/collection.js';
 import type { Db } from 'mongodb';
 import type { Store as SessionStore } from 'express-session';
 import { MongoStore } from 'connect-mongo';
-import { BROWSER_SESSION_SECONDS, type BrowserSessionsOf } from './lib/browser-session.js';
+import { BROWSER_SESSION_SECONDS, type BrowserSessionsOf, heldOf, type HeldSession } from './lib/browser-session.js';
 import type { MigrationRecord } from './lib/migrations.js';
 import { attemptsKeptUntil, type LockoutRule, type SignInAttempts } from './lib/http-limits.js';
 import { isDependencyId, type DependencyStateRow } from './lib/dependencies.js';
@@ -13,6 +13,7 @@ export interface PlatformStore extends AreaStore {
   dropFenceRecords(): Promise<Record<string, number>>;
   browserSessions(): SessionStore;
   endBrowserSessions(of: BrowserSessionsOf): Promise<string[]>;
+  browserSessionsOf(sub: string): Promise<Array<{ id: string; held: HeldSession }>>;
   attemptsOf(key: string): Promise<SignInAttempts | undefined>;
   countFailure(key: string, now: number, rule: LockoutRule): Promise<{ before: SignInAttempts | undefined; after: SignInAttempts }>;
   clearAttempts(key: string): Promise<void>;
@@ -59,6 +60,12 @@ export class MongoPlatformStore implements PlatformStore {
     const ids = (await sessions.find(filter, { projection: { _id: 1 } }).toArray()).map((doc) => String(doc._id));
     if (ids.length) await sessions.deleteMany({ _id: { $in: ids as never[] } });
     return ids;
+  }
+
+  async browserSessionsOf(sub: string): Promise<Array<{ id: string; held: HeldSession }>> {
+    const found = await this.db().collection<{ _id: string; session: HeldSession }>(BROWSER_SESSIONS)
+      .find({ 'session.person.sub': sub }, { projection: { _id: 1, 'session.person.sub': 1, 'session.person.rootSid': 1, 'session.signedInFrom': 1 } }).toArray();
+    return found.map((doc) => ({ id: String(doc._id), held: heldOf(doc.session) }));
   }
 
   private get dependencyStateRows() {

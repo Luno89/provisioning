@@ -1,5 +1,5 @@
 import session from 'express-session';
-import { heldBy, type BrowserSessionsOf } from '../lib/browser-session.js';
+import { heldBy, heldOf, type BrowserSessionsOf, type HeldSession } from '../lib/browser-session.js';
 import { attemptsKeptUntil, type LockoutRule, type SignInAttempts } from '../lib/http-limits.js';
 import type { MigrationRecord } from '../lib/migrations.js';
 import type { PlatformStore } from '../store.js';
@@ -34,10 +34,18 @@ export class MemoryPlatformStore implements PlatformStore {
     return this.sessions;
   }
 
-  async endBrowserSessions(of: BrowserSessionsOf): Promise<string[]> {
-    const all = await new Promise<Record<string, session.SessionData>>((resolve, reject) => {
+  private async allSessions(): Promise<Record<string, session.SessionData>> {
+    return new Promise((resolve, reject) => {
       this.sessions.all((err, found) => (err ? reject(err as Error) : resolve((found ?? {}) as Record<string, session.SessionData>)));
     });
+  }
+
+  async browserSessionsOf(sub: string): Promise<Array<{ id: string; held: HeldSession }>> {
+    return Object.entries(await this.allSessions()).filter(([, held]) => held.person?.sub === sub).map(([id, held]) => ({ id, held: heldOf(held) }));
+  }
+
+  async endBrowserSessions(of: BrowserSessionsOf): Promise<string[]> {
+    const all = await this.allSessions();
     const ids = Object.entries(all).filter(([id, held]) => heldBy(id, held, of)).map(([id]) => id);
     for (const id of ids) await new Promise<void>((resolve, reject) => { this.sessions.destroy(id, (err) => (err ? reject(err as Error) : resolve())); });
     return ids;

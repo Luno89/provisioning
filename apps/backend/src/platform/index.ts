@@ -106,6 +106,7 @@ export { createAuth, parseCookie, principalFrom, requireAllowed } from './middle
 export type { Auth, OpenMount, OpenRoute } from './middleware/auth.js';
 export { BrowserSessions, browserSessionsFor } from './services/BrowserSessions.js';
 export { BROWSER_SESSION_COOKIE } from './lib/browser-session.js';
+export { deviceLabel } from './lib/device-label.js';
 export { signInRefusedPage } from './lib/sign-in-pages.js';
 export type { BrowserPerson, PersonThroughRoot, SignInStarted } from './lib/browser-session.js';
 export { signSocketsIn, type SignedInSockets } from './middleware/socket-sign-in.js';

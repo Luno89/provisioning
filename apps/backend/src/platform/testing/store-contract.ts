@@ -71,6 +71,20 @@ export function platformStoreContract(make: () => Promise<PlatformStore>): void 
       expect(await store.endBrowserSessions({ sub: 'nobody' })).toEqual([]);
     });
 
+    it('finds every session of one person with where each signed in from, and nobody else\'s', async () => {
+      const store = await make();
+      const from = { address: '203.0.113.4', device: 'Firefox on Linux', at: 7 };
+      await put(store, 'b1', { ...held('ann', 'root-1'), signedInFrom: from });
+      await put(store, 'b2', held('ann', 'root-2'));
+      await put(store, 'b3', { ...held('bob', 'root-3'), signedInFrom: from });
+      const found = (await store.browserSessionsOf('ann')).sort((a, b) => a.id.localeCompare(b.id));
+      expect(found).toEqual([
+        { id: 'b1', held: { person: { sub: 'ann', rootSid: 'root-1' }, signedInFrom: from } },
+        { id: 'b2', held: { person: { sub: 'ann', rootSid: 'root-2' } } },
+      ]);
+      expect(await store.browserSessionsOf('nobody')).toEqual([]);
+    });
+
     it('ends every session of a person but the one they asked from, when they asked to stay signed in there', async () => {
       const store = await make();
       await put(store, 'r1', held('ann', 'root-1'));
