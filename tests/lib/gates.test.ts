@@ -76,6 +76,15 @@ describe('the gates', () => {
     expect(scripts.filter((script) => !defined.includes(script))).toEqual([]);
   });
 
+  it('run the suites that prove the dev stack itself in ship, which starts that stack fresh, and keep the release for suites that build a world of their own', () => {
+    const shipped = E2E_STEPS.map((step) => step.script);
+    const released = RELEASE_STEPS.map((step) => step.script);
+    for (const devSuite of ['test:files-live', 'test:odoo-customizations-live']) {
+      expect(shipped).toContain(devSuite);
+      expect(released).not.toContain(devSuite);
+    }
+  });
+
   it('prove sign-in across separate processes before main, not only at release', () => {
     const shipped = SHIP_STEPS.map((step) => step.script);
     expect(shipped).toContain('test:integration:coupled');
