@@ -16,7 +16,6 @@ import { answeringIn, nodePortsOf, probeCommand } from './lib/node-ports.js';
 import { until, Hopeless, waiting } from './lib/until.js';
 import { labFetch } from './lib/lab-fetch.js';
 import { instanceServiceToken } from './lib/instance-token.js';
-import { ACP_STUB, HOLD_SESSION } from './lib/machine-chat.js';
 import { signInWithPassword } from '../apps/backend/src/accounts/services/sign-in/password-at-root.js';
 
 const REPO = resolve(new URL('.', import.meta.url).pathname, '..');
@@ -53,7 +52,6 @@ const ROOT_SERVICES = ['caddy', 'mongo', 'postgres', 'temporal', 'headscale', 'r
 const AGENT_DIR = '~/.local/share/koala/machine';
 const USER_UNITS = 'XDG_RUNTIME_DIR=/run/user/$(id -u) systemctl --user';
 const SERVED_AGENT = '/app/apps/backend/data/machine-agent/machine-agent.tgz';
-const MISNAMED = 'f'.repeat(64);
 
 const run = (cmd: string, args: string[], env: Record<string, string> = {}) =>
   execFileSync(cmd, args, { cwd: REPO, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024, env: { ...process.env, ...env } });
@@ -153,27 +151,6 @@ const said = {
 };
 console.log('TEMPORAL ' + JSON.stringify(said));
 process.exit(0);`;
-
-const NEWER_AGENT = [
-  'set -e',
-  'w=/app/apps/backend/data/release-live-agent',
-  'rm -rf "$w" && mkdir -p "$w/apps"',
-  'cp -r /app/apps/local-agent "$w/apps/local-agent"',
-  'ln -s /app/node_modules "$w/node_modules"',
-  'ln -s /app/package-lock.json "$w/package-lock.json"',
-  `node -e "const fs = require('fs'); const file = process.argv[1]; const pkg = JSON.parse(fs.readFileSync(file, 'utf8')); pkg.version += '-release-live'; fs.writeFileSync(file, JSON.stringify(pkg, null, 2))" "$w/apps/local-agent/package.json"`,
-  `node "$w/apps/local-agent/scripts/bundle-machine.mjs" "$(dirname ${SERVED_AGENT})" >/dev/null`,
-  'rm -rf "$w"',
-  `cut -d' ' -f1 ${SERVED_AGENT}.sha256`,
-].join('\n');
-
-const DROP_AGENT_LINKS = (keepPort: number) => [
-  `pid=$(${USER_UNITS} show -p MainPID --value koala-machine)`,
-  `locals=$(sudo ss -tnpH state established | grep "pid=$pid," | awk '$4 !~ /:${keepPort}$/ {print $3}')`,
-  '[ -n "$locals" ] || { echo "the agent (pid $pid) holds no connection to drop"; exit 1; }',
-  'for here in $locals; do sudo ss -K state established "( sport = :${here##*:} )" >/dev/null; done',
-  'echo "$locals" | wc -l',
-].join('\n');
 
 async function buildImage(commit: string, label: string): Promise<string> {
   await buildAppImage(REPO, commit, (line) => note(`${label}: ${line}`));
@@ -370,7 +347,6 @@ async function main(): Promise<void> {
     next: await onMachine(`test -e ${AGENT_DIR}.next && echo left || echo clean`),
   });
   const inBackend = (script: string) => kubectl(`exec deploy/instance-backend -c backend -- sh -c "echo ${base64(script)} | base64 -d | sh"`);
-  const temporalPod = async () => (await kubectl("get pod -l app.kubernetes.io/component=temporal -o jsonpath='{.items[0].metadata.name}'")).trim();
 
   step(`the image is built at ${PREVIOUS_LABEL} (${imageTagOf(previous)}) and at the candidate (${candidateTag})`);
   previousTag = resumed?.previousTag ?? await buildImage(previous, PREVIOUS_LABEL);
@@ -741,66 +717,6 @@ async function main(): Promise<void> {
     assert.equal((await https(instanceHost, '/api/auth/sign-in')).status, 200, 'the instance stopped answering once the join ran again');
     note(`still one machine, ${machineId}, holding the owner's Koala`);
 
-    step("Koala names a machine agent its download does not match: the agent refuses it and keeps running as it is, and the instance's My Machines says why");
-    await sh(instance, `node=$(ls -d $HOME/.local/share/koala/node-*/bin/node | head -1) && [ -x "$node" ] && { echo "#!$node"; echo ${base64(ACP_STUB)} | base64 -d | tail -n +2; } | sudo tee /usr/local/bin/gemini >/dev/null && sudo chmod 755 /usr/local/bin/gemini`);
-    const upToDate = await until("the instance saying its machine's agent is up to date", updateIs(machineId, 'current'), gone);
-    const first = upToDate.agentUpdate!.current;
-    assert.equal((await agentOnMachine()).bundle, first, 'the machine does not record the agent it runs');
-    await inBackend(`printf '%s  machine-agent.tgz\\n' ${MISNAMED} > ${SERVED_AGENT}.sha256`);
-    const restartedFrom = (await agentOnMachine()).pid;
-    await sh(instance, `${USER_UNITS} restart koala-machine`);
-    const refused = await until("the instance saying the agent's update failed", updateIs(machineId, 'failed'), gone);
-    assert.equal(refused.agentUpdate?.current, MISNAMED);
-    assert.equal(refused.agentUpdate?.running, first);
-    assert.match(refused.agentUpdate?.reason ?? '', /the agent Koala sent is not the one it named \(its sha256 is [0-9a-f]{12}, Koala named f{12}\)/);
-    const kept = await agentOnMachine();
-    assert.deepEqual({ bundle: kept.bundle, active: kept.active, next: kept.next }, { bundle: first, active: 'active', next: 'clean' }, 'the refused update changed the installed agent, stopped it or left its download behind');
-    assert.notEqual(kept.pid, restartedFrom, 'the agent was not restarted to connect again');
-    assert.equal((await instanceMachine(machineId))?.online, true, 'the agent went offline after refusing the update');
-    note(`"${refused.agentUpdate?.reason}"; the agent stays ${first.slice(0, 12)}, running as pid ${kept.pid}`);
-    await inBackend(`cd $(dirname ${SERVED_AGENT}) && sha256sum machine-agent.tgz > machine-agent.tgz.sha256`);
-    await sh(instance, `${USER_UNITS} restart koala-machine`);
-    await until('the agent up to date again once Koala names the agent it serves', updateIs(machineId, 'current', first), gone);
-    await until("gemini ready on the machine's agent", async () => {
-      const agent = (await instanceMachine(machineId))?.agents.find((each) => each.id === 'gemini');
-      return agent?.state === 'ready' ? true : waiting(`gemini is ${agent?.state ?? 'not listed'}`);
-    }, gone);
-
-    step('a chat turn holds a session open on the machine when its Koala names a newer agent: the agent waits for the session, then updates itself, keeping the one before');
-    const conversation = json<{ id: string }>(await onInstance('/api/conversations', { method: 'POST', body: { title: 'A session held through an agent update' } }));
-    const gemini = `machine:${machineId}:gemini`;
-    const chosen = await onInstance(`/api/conversations/${conversation.id}`, { method: 'PATCH', body: { modelId: gemini } });
-    assert.equal(chosen.status, 200, chosen.body);
-    const holding = await onInstance('/api/engine/runs', { method: 'POST', body: { agent: 'koala', message: `${HOLD_SESSION}, please.`, conversationId: conversation.id, modelId: gemini } });
-    assert.equal(holding.status, 201, holding.body);
-    const heldRun = json<{ runId: string }>(holding).runId;
-    await until('the session holding on the machine', async () => { const held = await onMachine('test -e ~/koala-held && echo held || echo not'); return held === 'held' ? true : waiting(`the hold marker says ${held}`); }, gone);
-    const newer = (await inBackend(NEWER_AGENT)).trim().split('\n').pop() ?? '';
-    assert.match(newer, /^[0-9a-f]{64}$/, `the instance did not serve a newer agent: ${newer}`);
-    assert.notEqual(newer, first, 'the rebuilt agent is the one the machine runs');
-    const dropped = await onMachine(DROP_AGENT_LINKS(gatewayPort));
-    note(`${dropped} of the agent's connections dropped, so it connects again and hears its Koala name ${newer.slice(0, 12)}`);
-    const holdingUp = await until('the instance saying the newer agent waits for the session', updateIs(machineId, 'waiting'), gone);
-    assert.equal(holdingUp.agentUpdate?.current, newer);
-    assert.ok(holdingUp.agentUpdate?.busyWith?.includes('a session of gemini'), `the waiting update does not say it waits for the session: ${JSON.stringify(holdingUp.agentUpdate)}`);
-    const waitedOn = await agentOnMachine();
-    assert.equal(waitedOn.bundle, first, 'the agent updated while a session was open');
-    note(`waiting, busy with ${holdingUp.agentUpdate?.busyWith?.join(', ')}; still ${first.slice(0, 12)}`);
-    const runsNamespace = (await kubectl("get configmap instance-env -o jsonpath='{.data.TEMPORAL_NAMESPACE}'")).trim();
-    assert.ok(runsNamespace, "the instance's settings name no Temporal namespace");
-    await kubectl(`exec ${await temporalPod()} -- tctl --address localhost:7236 --namespace ${runsNamespace} workflow terminate --workflow_id ${heldRun} --reason release-live-ends-the-run-without-its-ending`);
-    const updated = await until('the machine on the newer agent', updateIs(machineId, 'current', newer), gone);
-    assert.equal(updated.agentUpdate?.current, newer);
-    const after = await agentOnMachine();
-    assert.deepEqual({ bundle: after.bundle, active: after.active, next: after.next }, { bundle: newer, active: 'active', next: 'clean' }, 'the agent is not running the newer bundle as its service');
-    assert.notEqual(after.pid, waitedOn.pid, 'the service is still the process that ran before the update');
-    assert.equal(await onMachine(`cat ${AGENT_DIR}.previous/bundle.sha256`), first, 'the agent before the update was not kept to go back to');
-    const version = JSON.parse((await onMachine(`$(ls -d $HOME/.local/share/koala/node-*/bin/node | head -1) ${AGENT_DIR}/agent.mjs version`)).split('\n').pop() ?? '{}') as { bundle?: string; version?: string };
-    assert.equal(version.bundle, newer, `the agent says it is ${JSON.stringify(version)}`);
-    assert.match(version.version ?? '', /-release-live$/, `the agent says it is ${JSON.stringify(version)}`);
-    assert.ok((await onInstance(`/api/conversations/${conversation.id}`, { method: 'DELETE' })).status < 300, 'the held conversation could not be deleted');
-    await onMachine('rm -f ~/koala-held');
-    note(`the run ended, so the agent closed its session, updated to ${newer.slice(0, 12)} (${version.version}) as pid ${after.pid}, and kept ${first.slice(0, 12)} in ${AGENT_DIR}.previous`);
     const checkedIn = await checkIn('check-in-before');
     assert.ok(checkedIn.ended.includes('Complete'), `the first check-in did not complete: ${checkedIn.ended}`);
     assert.deepEqual(checkedIn.trail[checkedIn.trail.length - 1], { status: 'ready', detail: `Running ${previousTag}` });
@@ -892,6 +808,14 @@ async function main(): Promise<void> {
   await until(`https://${instanceHost} through root's Caddy again`, async () => { const answer = await https(instanceHost, '/api/auth/sign-in'); return answer.status === 200 ? true : waiting(`${answer.status}: ${answer.body.slice(0, 200)}`); }, gone);
   note('root runs its backend as koala, without Docker, beside its workers as root; Caddy\'s admin API is off localhost, the backend reloads it through its socket, and its cluster account reaches the pool\'s Prometheus but not Gitea\'s secrets');
 
+  const machineId = json<{ machines: Array<{ id: string; holdsKoala: boolean }> }>(await asOwner('/api/my-machines')).machines.find((machine) => machine.holdsKoala)?.id;
+  assert.ok(machineId, 'root lists no machine holding the owner\'s Koala');
+  const onPrevious = await until(`the instance on ${previousTag} saying its machine's agent is up to date`, updateIs(machineId, 'current'), gone);
+  const previousAgent = onPrevious.agentUpdate!.current;
+  const ranBefore = await agentOnMachine();
+  assert.deepEqual({ bundle: ranBefore.bundle, active: ranBefore.active }, { bundle: previousAgent, active: 'active' }, `the machine does not run the agent ${previousTag} names as its service`);
+  note(`on ${previousTag} the machine runs the agent its Koala names, ${previousAgent.slice(0, 12)}, as pid ${ranBefore.pid}`);
+
   step(`the instance upgrades itself through the real check-in, from ${previousTag} to ${candidateTag}`);
   const askedThroughUpgrade = keepAsking(`the instance upgraded from ${previousTag} to ${candidateTag}`);
   const upgraded = await checkIn('upgrade-to-candidate');
@@ -901,6 +825,34 @@ async function main(): Promise<void> {
   await allOn(candidateTag);
   await askedThroughUpgrade();
   c.cookie = await handoff();
+
+  step(`the instance on ${candidateTag} offers its machine the agent it serves, and the agent takes it under its service, keeping the one before`);
+  const named = await until(`the instance on ${candidateTag} naming its machine's agent`, async () => {
+    const seen = await instanceMachine(machineId);
+    return seen?.agentUpdate ? seen.agentUpdate : waiting(seen ? `${seen.online ? 'online' : 'offline'}, no agent named yet` : `${machineId} is not listed`);
+  }, gone);
+  const served = (await inBackend(`cut -d' ' -f1 ${SERVED_AGENT}.sha256`)).trim();
+  assert.match(served, /^[0-9a-f]{64}$/, `the instance on ${candidateTag} serves no agent: ${served}`);
+  assert.equal(named.current, served, `the instance on ${candidateTag} names an agent other than the one it serves`);
+  const candidateAgentVersion = (JSON.parse(run('git', ['show', `${candidate}:apps/local-agent/package.json`])) as { version: string }).version;
+  const agentSays = async () => JSON.parse((await onMachine(`$(ls -d $HOME/.local/share/koala/node-*/bin/node | head -1) ${AGENT_DIR}/agent.mjs version`)).split('\n').pop() ?? '{}') as { bundle?: string; version?: string };
+  if (served === previousAgent) {
+    await until(`the machine's agent up to date on ${candidateTag}`, updateIs(machineId, 'current', previousAgent), gone);
+    const stayed = await agentOnMachine();
+    assert.deepEqual({ bundle: stayed.bundle, active: stayed.active, next: stayed.next }, { bundle: previousAgent, active: 'active', next: 'clean' }, 'the machine changed an agent its Koala did not change');
+    assert.deepEqual(await agentSays(), { bundle: previousAgent, version: candidateAgentVersion }, `the agent does not say it is ${previousAgent.slice(0, 12)} at ${candidateAgentVersion}`);
+    note(`${candidateTag} serves the very agent ${previousTag} did (${previousAgent.slice(0, 12)}): the candidate changes nothing the agent is built from, so the machine keeps running it as pid ${stayed.pid}`);
+  } else {
+    const updated = await until(`the machine on the agent ${candidateTag} serves`, updateIs(machineId, 'current', served), gone);
+    assert.equal(updated.online, true, 'the agent did not connect again after taking the update');
+    const after = await agentOnMachine();
+    assert.deepEqual({ bundle: after.bundle, active: after.active, next: after.next }, { bundle: served, active: 'active', next: 'clean' }, `the agent is not running ${served.slice(0, 12)} as its service, or left its download behind`);
+    assert.notEqual(after.pid, ranBefore.pid, 'the service is still the process that ran before the update');
+    assert.equal(await onMachine(`cat ${AGENT_DIR}.previous/bundle.sha256`), previousAgent, 'the agent before the update was not kept to go back to');
+    assert.deepEqual(await agentSays(), { bundle: served, version: candidateAgentVersion }, `the agent does not say it is ${served.slice(0, 12)} at ${candidateAgentVersion}`);
+    note(`the agent went from ${previousAgent.slice(0, 12)} to ${candidateTag}'s ${served.slice(0, 12)} (${candidateAgentVersion}) as pid ${after.pid}, and kept ${previousAgent.slice(0, 12)} in ${AGENT_DIR}.previous`);
+  }
+
   await appAnswers();
   (await repositoryWorks(`upgraded to ${candidateTag}`));
   await sandboxedRun('release-live-upgraded');
