@@ -65,6 +65,18 @@ describe('HeadscaleService', () => {
     ]);
   });
 
+  it('lists the addresses the mesh gives a person\'s machines in one call, making no mesh user, and says the status it was refused with', async () => {
+    const asked: string[] = [];
+    server.use(
+      http.get(`${BASE}/api/v1/user`, () => { asked.push('user'); return HttpResponse.json({ users: [] }); }),
+      http.get(`${BASE}/api/v1/node`, ({ request }) => { asked.push(`node ${new URL(request.url).searchParams.get('user')}`); return HttpResponse.json({ nodes: [{ id: '1', ipAddresses: ['100.64.0.2', 'fd7a::2'] }, { id: '2' }] }); }),
+    );
+    expect(await service().meshAddresses('u1')).toEqual(['100.64.0.2', 'fd7a::2']);
+    expect(asked).toEqual(['node platform-u1']);
+    server.use(http.get(`${BASE}/api/v1/node`, () => new HttpResponse(null, { status: 503 })));
+    await expect(service().meshAddresses('u1')).rejects.toMatchObject({ message: 'Failed to list Headscale nodes: HTTP 503', status: 503 });
+  });
+
   it('makes a pre-auth key for the person\'s mesh user, reusable and expiring as asked', async () => {
     server.use(knowsUser('platform-u1', '7'), http.post(`${BASE}/api/v1/preauthkey`, async ({ request }) => {
       const body = await request.json() as { user: string; reusable: boolean; ephemeral: boolean; expiration: string };

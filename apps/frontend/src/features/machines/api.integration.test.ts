@@ -12,8 +12,8 @@ import { anyOf, objectWith } from '../../../../backend/src/platform/lib/test-mat
 
 let side: Machines | undefined
 
-const backend = await startBackend((site) => {
-  side = machinesOf(site)
+const backend = await startBackend(async (site) => {
+  side = await machinesOf(site)
   site.api.use('/mesh/local-agents', localAgentsRouter({ machines: side.machines }))
   site.api.use('/my-machines', myMachinesRouter({
     accounts: side.accounts,
@@ -96,6 +96,7 @@ describe('root\'s My Machines page, as the browser asks for it', () => {
 
   it('starts putting Koala on a machine on the mesh under the name the page sends, and the list then says it holds Koala and the install is asked of it', async () => {
     const { machines: [tower] } = await listMyMachines()
+    side!.headscale.joinNode(`platform-${(await backend.db.accounts.getUsers())[0]!.id}`, ['100.64.0.9'])
     await side!.accounts.recordMeshIp(tower!.id, '100.64.0.9')
     expect(await putKoalaOn(tower!.id, 'kangaroo')).toEqual({ placing: true })
     expect(await listMyMachines()).toMatchObject({ koala: { machineId: tower!.id, status: 'joined', install: { machineId: tower!.id, state: 'asked' } }, machines: [{ id: tower!.id, holdsKoala: true, meshIp: '100.64.0.9' }] })

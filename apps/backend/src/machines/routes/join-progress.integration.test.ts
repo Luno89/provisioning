@@ -24,7 +24,7 @@ async function root(): Promise<{ site: Harness; accounts: MachineAccounts; told:
     router: (db) => {
       accounts = new MachineAccounts({
         store: db.machines, clients: machineClientsAt(db), settings: { url: 'http://root.test', meshLoginServer: 'https://mesh.test' },
-        mesh: { createPreAuthKey: async () => ({ key: 'k' }), removeNode: async () => undefined },
+        mesh: { createPreAuthKey: async () => ({ key: 'k' }), removeNode: async () => undefined, meshAddresses: async () => [] },
         koala: { of: async () => undefined }, followers: { joined: async () => undefined, removed: async () => undefined, changed: async () => undefined },
         toMachines: { removed: () => false, koala: () => false, online: () => false },
         toOwner: { machinesChanged: (ownerId) => { told.push(ownerId); } },

@@ -52,6 +52,14 @@ describe('a person\'s machines at root', () => {
     expect(line.textContent).toMatch(/unless it is$/)
   })
 
+  it('says why Koala does not trust the mesh address a machine gave', async () => {
+    const reason = 'Koala\'s private network no longer gives 100.64.0.9 to one of your machines, so Koala stopped trusting it as this machine\'s address'
+    const { meshIp: _trusted, ...untrusted } = machine({ meshRefusal: { reason, at: '2026-12-03T10:00:00Z' } })
+    showing([], [untrusted])
+    renderPanel()
+    expect(await screen.findByText(`Not on your private network: ${reason}`)).toBeDefined()
+  })
+
   it('says why the person\'s machines could not be read rather than show none', async () => {
     vi.mocked(api.get).mockRejectedValue(new Error('root could not read its machines'))
     renderPanel()

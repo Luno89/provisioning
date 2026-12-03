@@ -36,7 +36,7 @@ const build = async (endpoints: ModelEndpointMetadata[], user?: Partial<UserMeta
 
   const apps = { getAll: async () => [] } as never;
   const stub = {} as never;
-  return new ModelService(db, apps, stub, stub, stub, { read: async () => undefined }, 'master-key');
+  return new ModelService(db, apps, stub, stub, { read: async () => undefined }, 'master-key');
 };
 
 describe('the engine a run reaches', () => {
@@ -187,7 +187,7 @@ describe('a model deployed as an app on the person\'s machine', () => {
     await access.kubectl(cluster.id, ['wait', '--for=condition=Ready', 'pod/server', '-n', QWEN, '--timeout=720h']);
     const deployed = { id: 'vllm-1', name: 'Qwen', appType: 'vllm', status: 'running', clusterId: cluster.id, namespace: QWEN, vllmModel: 'Qwen/Qwen3', vllmToolCallingEnabled: true, vllmToolCallParser: 'hermes', ownerId: 'u1', strategy: 'native', createdAt: 't' } as DeploymentMetadata;
     const proxy = sharedClusterProxy(access);
-    const models = new ModelService(db, { getAll: async () => [deployed] }, { getById: async () => cluster } as never, proxy, {} as never, { read: async () => undefined }, 'master-key');
+    const models = new ModelService(db, { getAll: async () => [deployed] }, { getById: async () => cluster } as never, proxy, { read: async () => undefined }, 'master-key');
 
     const resolved = await models.resolveBaseUrl('u1', 'vllm-1');
 

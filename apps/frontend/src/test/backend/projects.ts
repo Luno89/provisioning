@@ -153,7 +153,7 @@ export interface ProjectsSide {
 
 export async function projectsOf(site: Site): Promise<ProjectsSide> {
   const { api, db } = site
-  const machines = machinesOf(site)
+  const machines = await machinesOf(site)
   const temporal = temporalOnPaper()
   const clusters = new ClusterService(db, testClusterAccess(db, { dataKey: DATA_KEY }))
   const bridge = new TemporalBridge(db, testDataDir(), undefined, DATA_KEY, clusters, { connect: async () => temporal.client })
@@ -229,7 +229,7 @@ export async function projectsOf(site: Site): Promise<ProjectsSide> {
     binding: conversationBinding(db),
   }))
   const unreached = {} as never
-  const models = new ModelService(db, { getAll: async () => [] } as unknown as AppService, unreached, unreached, unreached, { read: async () => undefined }, DATA_KEY)
+  const models = new ModelService(db, { getAll: async () => [] } as unknown as AppService, unreached, unreached, { read: async () => undefined }, DATA_KEY)
   const treeModels = new TreeModelsService({ store: db.projects, models, agentOf: treeAgentsFrom(registry), machines: (ownerId) => machines.machines.list(ownerId), groups: platformGroups })
   const groveRuns = new GroveRunService({
     store: db,

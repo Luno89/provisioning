@@ -7,7 +7,10 @@ import path from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { Server as SocketServer } from 'socket.io';
 import { io as connect, type Socket as ClientSocket } from 'socket.io-client';
-import { afterEach, beforeEach, describe, expect, inject, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, inject, it, vi } from 'vitest';
+import { HeadscaleService } from '../../infrastructure/index.js';
+import { startHeadscaleStandIn, type HeadscaleStandIn } from '../../infrastructure/testing/headscale-stand-in.js';
+import { testDataDir } from '../../platform/testing/data-dir.js';
 import { emptiedEachTime } from '../../platform/lib/test-database.js';
 import type { MongoDB } from '../../platform/lib/mongo-db.js';
 import type { Watching } from '../../platform/lib/change-streams.js';
@@ -470,6 +473,104 @@ describe('a machine\'s token from root for its Koala, at the gateway to its Koal
     await machines.forget({ id: 'desk', ownerId: 'owner-1', name: 'desk', rootDir: '/x', createdAt: 'then' });
     expect(await connection.cutOrAnswered(token)).toBe('cut');
     expect(await gatewayAnswer(token)).toBe('this machine is not one of this Koala\'s: run the command from My Machines again');
+  });
+});
+
+describe('a machine\'s mesh address, checked each time root gives the machine a token', () => {
+  let headscale: HeadscaleStandIn;
+  let told: string[];
+  let followed: string[];
+  let followedNext: () => void = () => undefined;
+  const nextFollowed = () => new Promise<void>((done) => { followedNext = done; });
+  const meshAccounts = (meshAt: { url: string; apiKey: string }) => new MachineAccounts({
+    store: db.machines,
+    clients: machineClientsAt(db),
+    settings: { url: 'http://root.test' },
+    koala: { of: async () => ({ url: 'http://inst.test', audience: 'inst-1' }) },
+    followers: { joined: async () => undefined, removed: async () => undefined, changed: async (ownerId) => { followed.push(ownerId); followedNext(); } },
+    toOwner: { machinesChanged: (ownerId) => { told.push(ownerId); } },
+    toMachines: { removed: () => false, koala: () => false },
+    mesh: new HeadscaleService(keys.data, { headscaleUrl: meshAt.url, headscaleApiKey: meshAt.apiKey }, testDataDir()),
+    now: () => clock,
+  });
+  const tokenChecked = (meshAt: { url: string; apiKey: string } = headscale) => {
+    const checking = meshAccounts(meshAt);
+    return machineAccessAt(db, { url: ROOT_URL, signing: root, machineTokens: { issued: (machine) => checking.checkMeshAddress(machine) } }, { deviceId: 'desk', koala: 'inst-1' });
+  };
+  const saveDeskAt = (meshIp: string) => db.machines.saveLocalAgentDevice({ ...device({ issuedAt: ISSUED, expiresAt: new Date(ISSUED.getTime() + 90 * DAY) }), meshIp });
+  const desk = async () => (await db.machines.getLocalAgentDevices()).find((one) => one.id === 'desk');
+
+  beforeEach(async () => {
+    headscale = await startHeadscaleStandIn();
+    told = [];
+    followed = [];
+  });
+
+  afterEach(async () => {
+    await headscale.close();
+  });
+
+  it('stops trusting an address the private network no longer gives the owner\'s machine, says why, tells the owner and their Koala, and still gives the machine its token', async () => {
+    await saveDeskAt('100.64.0.9');
+    headscale.joinNode('platform-owner-1', ['100.64.0.7']);
+    const token = await tokenChecked();
+    expect(await rootCheck().checkMachineToken(token)).toMatchObject({ deviceId: 'desk' });
+    const kept = await desk();
+    expect(kept?.meshIp).toBeUndefined();
+    expect(kept?.meshRefusal).toEqual({ reason: 'Koala\'s private network no longer gives 100.64.0.9 to one of your machines, so Koala stopped trusting it as this machine\'s address', at: clock.toISOString() });
+    expect(told).toEqual(['owner-1']);
+    expect(followed).toEqual(['owner-1']);
+  });
+
+  it('writes nothing and tells no one when the private network still gives the machine its address, asking it once', async () => {
+    await saveDeskAt('100.64.0.9');
+    headscale.joinNode('platform-owner-1', ['100.64.0.9']);
+    const before = await desk();
+    await tokenChecked();
+    expect(await desk()).toEqual(before);
+    expect(told).toEqual([]);
+    expect(followed).toEqual([]);
+    expect(headscale.asked).toEqual(['GET /api/v1/node?user=platform-owner-1']);
+  });
+
+  it('does not take another person\'s machine holding the address as the owner\'s', async () => {
+    await saveDeskAt('100.64.0.9');
+    headscale.joinNode('platform-owner-2', ['100.64.0.9']);
+    await tokenChecked();
+    expect((await desk())?.meshIp).toBeUndefined();
+  });
+
+  it('refuses a mesh address the machine reports that the private network does not give its owner\'s machines, saying why, and takes one it does', async () => {
+    await db.machines.saveLocalAgentDevice(device({ issuedAt: ISSUED, expiresAt: new Date(ISSUED.getTime() + 90 * DAY) }));
+    headscale.joinNode('platform-owner-1', ['100.64.0.7']);
+    accounts = meshAccounts(headscale);
+    const { socket, error } = await account(await keyToken());
+    expect(error).toBeUndefined();
+    const refused = nextFollowed();
+    socket.emit('machine:mesh', { ip: '100.64.0.9' });
+    await refused;
+    expect((await desk())?.meshRefusal).toEqual({ reason: 'Koala\'s private network does not give 100.64.0.9 to one of your machines, so Koala does not take it as this machine\'s address', at: clock.toISOString() });
+    expect((await desk())?.meshIp).toBeUndefined();
+    expect(followed).toEqual(['owner-1']);
+    const taken = nextFollowed();
+    socket.emit('machine:mesh', { ip: '100.64.0.7' });
+    await taken;
+    expect((await desk())?.meshIp).toBe('100.64.0.7');
+    expect((await desk())?.meshRefusal).toBeUndefined();
+    expect(followed).toEqual(['owner-1', 'owner-1']);
+  });
+
+  it('changes nothing while the private network cannot be asked, and still gives the machine its token', async () => {
+    await saveDeskAt('100.64.0.9');
+    const before = await desk();
+    const warned = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const token = await tokenChecked({ url: 'http://127.0.0.1:1', apiKey: 'no-key' });
+    expect(await rootCheck().checkMachineToken(token)).toMatchObject({ deviceId: 'desk' });
+    expect(await desk()).toEqual(before);
+    expect(told).toEqual([]);
+    expect(warned).toHaveBeenCalledTimes(1);
+    expect(warned).toHaveBeenCalledWith(expect.stringContaining('100.64.0.9'));
+    warned.mockRestore();
   });
 });
 

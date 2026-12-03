@@ -46,6 +46,7 @@ beforeEach(async () => {
   world = await placingRoot({ db, workflows: temporal.workflows(() => temporalDown) });
   ({ url, accounts } = world);
   await deskOf(db);
+  world.headscale.joinNode('platform-bo', ['100.64.0.7']);
 });
 
 afterEach(async () => {
@@ -171,6 +172,7 @@ describe('a machine following its install while root\'s database stops answering
     const alone = await placingRoot({ db: own, workflows: temporal.workflows() });
     try {
       await deskOf(own);
+      alone.headscale.joinNode('platform-bo', ['100.64.0.7']);
       const handed: PlacedKoala[] = [];
       agentOf(alone.url, handing(handed), own);
       await until(async () => handed[0]);

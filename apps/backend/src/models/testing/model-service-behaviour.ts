@@ -1,7 +1,7 @@
 import dns from 'node:dns/promises';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mock, type MockProxy } from 'vitest-mock-extended';
-import type { ClusterAccess, ClusterService, ClusterProxyService, HeadscaleService } from '../../infrastructure/index.js';
+import type { ClusterAccess, ClusterService, ClusterProxyService } from '../../infrastructure/index.js';
 import { encryptValue } from '../../platform/lib/crypto.js';
 import type { Database } from '../../platform/lib/db-interface.js';
 import { asPerson } from '../../platform/lib/permissions.js';
@@ -30,7 +30,6 @@ let apps: MockProxy<AppRecords>;
 let clusters: MockProxy<ClusterService>;
 let access: MockProxy<ClusterAccess>;
 let proxy: MockProxy<ClusterProxyService>;
-let headscale: MockProxy<HeadscaleService>;
 let windows: MockProxy<ServedWindows>;
 
 const user = (fields: Partial<UserMetadata> = {}): UserMetadata =>
@@ -39,7 +38,7 @@ const user = (fields: Partial<UserMetadata> = {}): UserMetadata =>
 const build = async (endpoints: ModelEndpointMetadata[], account?: Partial<UserMetadata>, rules: EndpointRules = {}) => {
   for (const endpoint of endpoints) await db.models.saveModelEndpoint(endpoint);
   await db.accounts.saveUser(user(account));
-  return new ModelService(db, apps, clusters, proxy, headscale, windows, 'master-key', rules);
+  return new ModelService(db, apps, clusters, proxy, windows, 'master-key', rules);
 };
 
 export function modelServiceBehaviour(make: () => Promise<Database>): void {
@@ -50,7 +49,6 @@ export function modelServiceBehaviour(make: () => Promise<Database>): void {
     access = mock<ClusterAccess>();
     clusters = mock<ClusterService>({ access });
     proxy = mock<ClusterProxyService>();
-    headscale = mock<HeadscaleService>();
     windows = mock<ServedWindows>();
     windows.read.mockResolvedValue(undefined);
     privateNetwork.mockReset();
@@ -232,7 +230,7 @@ export function modelServiceBehaviour(make: () => Promise<Database>): void {
       const endpoint: ModelEndpointMetadata = { id: 'scripted', ownerId: 'space-1', name: 'Scripted', baseUrl: `${base}/space-1/v1`, model: 'scripted', createdAt: 't' };
       await db.models.saveModelEndpoint(endpoint);
       await db.accounts.saveUser(user({ id: 'space-1', email: 'space-1@checks.internal', space: { person: 'u1', checkRunId: 'c1', scenarioId: 's1', models: 'scripted' } } as Partial<UserMetadata>));
-      const models = new ModelService(db, apps, clusters, proxy, headscale, windows, 'master-key', { scriptedBase: base });
+      const models = new ModelService(db, apps, clusters, proxy, windows, 'master-key', { scriptedBase: base });
       apps.getAll.mockResolvedValue([]);
       expect((await models.resolveBaseUrl('space-1', 'scripted')).baseUrl).toBe(`${base}/space-1/v1`);
       expect(privateNetwork).not.toHaveBeenCalled();
@@ -241,29 +239,32 @@ export function modelServiceBehaviour(make: () => Promise<Database>): void {
 
   describe('an endpoint on the mesh', () => {
     const meshEndpoint = (baseUrl: string): ModelEndpointMetadata => ({ id: 'mesh', ownerId: 'u1', name: 'Mine', baseUrl, model: 'm', isMesh: true, createdAt: 't' });
-    const device = (ipAddresses: string[]) => ({ id: 'n1', name: 'box', ipAddresses, online: true }) as Awaited<ReturnType<HeadscaleService['listUserDevices']>>[number];
+    const machine = (ownerId: string, meshIp?: string) => db.machines.saveLocalAgentDevice({
+      id: `box-${ownerId}`, ownerId, name: 'box', rootDir: '/home/box/koala', createdAt: 't',
+      ...(meshIp ? { meshIp } : { meshRefusal: { reason: 'Koala\'s private network no longer gives 100.64.0.7 to one of your machines', at: 't' } }),
+    });
 
-    it('is reached when it is one of the person\'s own machines', async () => {
-      headscale.listUserDevices.calledWith('u1').mockResolvedValue([device(['100.64.0.7'])]);
+    it('is reached when one of the person\'s machines holds the address, as Koala keeps its machines without asking the private network', async () => {
+      await machine('u1', '100.64.0.7');
       const models = await build([meshEndpoint('http://100.64.0.7:8000/v1')]);
       expect((await models.resolveBaseUrl('u1')).baseUrl).toBe('http://100.64.0.7:8000/v1');
     });
 
     it('is refused when the address is another person\'s machine', async () => {
-      headscale.listUserDevices.mockResolvedValue([device(['100.64.0.9'])]);
+      await machine('u2', '100.64.0.7');
+      await machine('u1', '100.64.0.9');
       const models = await build([meshEndpoint('http://100.64.0.7:8000/v1')]);
       await expect(models.resolveBaseUrl('u1')).rejects.toThrow('100.64.0.7 is not one of your machines. Join it under My Machines first.');
     });
 
-    it('is refused when the mesh cannot be asked', async () => {
-      headscale.listUserDevices.mockRejectedValue(new Error('connection refused'));
+    it('is refused once Koala stopped trusting the machine\'s address', async () => {
+      await machine('u1');
       const models = await build([meshEndpoint('http://100.64.0.7:8000/v1')]);
-      await expect(models.resolveBaseUrl('u1')).rejects.toThrow('Cannot verify ownership of 100.64.0.7 — the mesh is unreachable (connection refused)');
+      await expect(models.resolveBaseUrl('u1')).rejects.toThrow('100.64.0.7 is not one of your machines. Join it under My Machines first.');
     });
 
     it('is checked too when a name resolves to a mesh address', async () => {
       privateNetwork.mockResolvedValue([{ address: '100.64.0.7', family: 4 }] as unknown as Awaited<ReturnType<typeof dns.lookup>>);
-      headscale.listUserDevices.mockResolvedValue([]);
       const models = await build([meshEndpoint('http://box.example.com:8000/v1')]);
       await expect(models.resolveBaseUrl('u1')).rejects.toThrow('100.64.0.7 is not one of your machines');
     });
@@ -339,8 +340,8 @@ export function modelServiceBehaviour(make: () => Promise<Database>): void {
     it('is none when they chose none, or the one they chose is gone', async () => {
       expect(await (await build(gatewayEndpoints('u1', 2))).resolveExtractor('u1')).toBeUndefined();
       await db.accounts.saveUser(user({ extractionModelId: 'deleted' }));
-      expect(await new ModelService(db, apps, clusters, proxy, headscale, windows, 'master-key').resolveExtractor('u1')).toBeUndefined();
-      expect(await new ModelService(db, apps, clusters, proxy, headscale, windows, 'master-key').resolveExtractor('nobody')).toBeUndefined();
+      expect(await new ModelService(db, apps, clusters, proxy, windows, 'master-key').resolveExtractor('u1')).toBeUndefined();
+      expect(await new ModelService(db, apps, clusters, proxy, windows, 'master-key').resolveExtractor('nobody')).toBeUndefined();
     });
   });
 

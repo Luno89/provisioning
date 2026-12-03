@@ -17,12 +17,17 @@ import os from 'node:os';
 import path from 'node:path';
 import { heldMachineKey } from '../../../../local-agent/src/machine-key.js';
 import { joiningRoot } from '../testing/joining-root.js';
+import { HeadscaleService } from '../../infrastructure/index.js';
+import { startHeadscaleStandIn } from '../../infrastructure/testing/headscale-stand-in.js';
+import { testDataDir } from '../../platform/testing/data-dir.js';
 
 const DAY = 24 * 3600 * 1000;
 const closers = closedAfterEach();
 
 async function root(clock: () => Date, koala: { url: string; audience: string } | null = { url: 'http://koala.test', audience: 'inst-1' }, removals?: MachineRemovals) {
   const db: Database = await testDatabase();
+  const headscale = await startHeadscaleStandIn();
+  closers.push(() => headscale.close());
   const server = http.createServer();
   const io = new SocketServer(server);
   let accounts: MachineAccounts | undefined;
@@ -37,11 +42,12 @@ async function root(clock: () => Date, koala: { url: string; audience: string } 
     followers: { joined: async () => undefined, removed: async () => undefined, changed: async () => undefined },
     toOwner: { machinesChanged: () => undefined },
     toMachines: sockets,
+    mesh: new HeadscaleService('root-link-key', { headscaleUrl: headscale.url, headscaleApiKey: headscale.apiKey }, testDataDir()),
     now: clock,
   });
   await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
   closers.push(async () => { await io.close(); });
-  return { db, io, accounts, sockets, dependencies, url: `http://127.0.0.1:${(server.address() as AddressInfo).port}` };
+  return { db, io, accounts, sockets, dependencies, headscale, url: `http://127.0.0.1:${(server.address() as AddressInfo).port}` };
 }
 
 async function machine(db: Database, issued: Date): Promise<void> {
@@ -156,8 +162,9 @@ describe('a machine agent\'s link to root, against root\'s real socket', () => {
   it('tells root its mesh address, takes the Koala root names when it connects, when root tells it and when it asks, and asks nothing by itself though root\'s clock is a month behind', async () => {
     const issued = new Date('2026-08-01T00:00:00Z');
     const now = new Date(issued.getTime() + 70 * DAY);
-    const { db, url, accounts: accountsOf } = await root(() => now);
+    const { db, url, accounts: accountsOf, headscale } = await root(() => now);
     await machine(db,issued);
+    headscale.joinNode('platform-bo', ['100.64.0.42']);
     const koalas: Koala[] = [];
     const link: RootLink = linkToRoot({
       rootUrl: url, client: keyOf(db),
@@ -166,7 +173,10 @@ describe('a machine agent\'s link to root, against root\'s real socket', () => {
     closers.push(() => link.close());
     await until(() => (koalas.length >= 1 ? true : undefined));
     expect(koalas[0]).toEqual({ url: 'http://koala.test', resource: expect.any(String) as unknown });
-    expect(await until(async () => (await db.machines.getLocalAgentDevices())[0]?.meshIp)).toBe('100.64.0.42');
+    expect(await until(async () => {
+      const desk = (await db.machines.getLocalAgentDevices())[0];
+      return desk?.meshIp ?? (desk?.meshRefusal ? `refused: ${desk.meshRefusal.reason}` : undefined);
+    })).toBe('100.64.0.42');
     const before = koalas.length;
     await accountsOf.tellKoala('bo');
     await until(() => (koalas.length > before ? true : undefined));

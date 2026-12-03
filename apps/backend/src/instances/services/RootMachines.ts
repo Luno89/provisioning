@@ -13,6 +13,7 @@ export interface RootMachine {
   rootDir: string;
   os?: string | undefined;
   meshIp?: string | undefined;
+  meshRefusal?: { reason: string; at: string } | undefined;
   createdAt: string;
   lastSeenAt?: string | undefined;
 }

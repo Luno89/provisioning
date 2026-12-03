@@ -52,7 +52,7 @@ async function root(followBeatMs?: number) {
     whereKoala: { tell: async () => undefined },
   });
   const accounts = new MachineAccounts({
-    ...quietAccountSides(url),
+    ...quietAccountSides(url, ['100.64.0.7']),
     store: db.machines, clients: atRoot.provider,
     toOwner: { machinesChanged: (ownerId) => { installs.wake(ownerId); } },
     installs,

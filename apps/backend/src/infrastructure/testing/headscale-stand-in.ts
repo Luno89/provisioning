@@ -7,13 +7,24 @@ export interface HeadscaleStandIn {
   apiKey: string;
   asked: string[];
   unhandled: string[];
+  joinNode(user: string, ipAddresses: string[]): string;
+  leaveNode(id: string): void;
   close(): Promise<void>;
 }
+
+interface StandInNode {
+  id: string;
+  user: string;
+  ipAddresses: string[];
+}
+
+const nodeAnswer = (node: StandInNode) => ({ id: node.id, name: `node-${node.id}`, user: { name: node.user }, ipAddresses: node.ipAddresses, online: true });
 
 export async function startHeadscaleStandIn(): Promise<HeadscaleStandIn> {
   const apiKey = crypto.randomBytes(24).toString('hex');
   const users: { id: string; name: string }[] = [];
-  const nodes: { id: string; user: string }[] = [];
+  const nodes: StandInNode[] = [];
+  let joined = 0;
   const asked: string[] = [];
   const unhandled: string[] = [];
   const server = http.createServer((req, res) => {
@@ -27,7 +38,7 @@ export async function startHeadscaleStandIn(): Promise<HeadscaleStandIn> {
     if (api !== 'api' || version !== 'v1') { unhandled.push(`${req.method} ${url.pathname}`); answer(404); return; }
     if (req.method === 'GET' && kind === 'apikey') { answer(200, { apiKeys: [] }); return; }
     if (req.method === 'GET' && kind === 'user' && !id) { answer(200, { users: users.filter((user) => !url.searchParams.get('name') || user.name === url.searchParams.get('name')) }); return; }
-    if (req.method === 'GET' && kind === 'node' && !id) { answer(200, { nodes: nodes.filter((node) => !url.searchParams.get('user') || node.user === url.searchParams.get('user')) }); return; }
+    if (req.method === 'GET' && kind === 'node' && !id) { answer(200, { nodes: nodes.filter((node) => !url.searchParams.get('user') || node.user === url.searchParams.get('user')).map(nodeAnswer) }); return; }
     if (req.method === 'POST' && (kind === 'user' || kind === 'preauthkey') && !id) {
       let body = '';
       req.on('data', (chunk: Buffer) => { body += chunk.toString(); });
@@ -68,6 +79,16 @@ export async function startHeadscaleStandIn(): Promise<HeadscaleStandIn> {
     apiKey,
     asked,
     unhandled,
+    joinNode: (user, ipAddresses) => {
+      joined += 1;
+      const id = String(joined);
+      nodes.push({ id, user, ipAddresses });
+      return id;
+    },
+    leaveNode: (id) => {
+      const at = nodes.findIndex((node) => node.id === id);
+      if (at >= 0) nodes.splice(at, 1);
+    },
     close: () => new Promise<void>((done) => { server.closeAllConnections(); server.close(() => done()); }),
   };
 }

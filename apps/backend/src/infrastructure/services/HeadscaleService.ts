@@ -127,15 +127,22 @@ export class HeadscaleService {
     return { key: body.preAuthKey.key, expiration: body.preAuthKey.expiration };
   }
 
-  async listUserDevices(platformUserId: string): Promise<MeshDevice[]> {
-    await this.ensureHeadscaleUser(platformUserId);
-    const name = `platform-${platformUserId}`;
-    const res = await this.apiFetch(`/api/v1/node?user=${encodeURIComponent(name)}`);
-    if (!res.ok) throw new Error(`Failed to list Headscale nodes: HTTP ${res.status}`);
+  private async nodesOf(platformUserId: string): Promise<Array<{ id: string; name: string; ipAddresses?: string[]; online?: boolean; lastSeen?: string }>> {
+    const res = await this.apiFetch(`/api/v1/node?user=${encodeURIComponent(`platform-${platformUserId}`)}`);
+    if (!res.ok) throw Object.assign(new Error(`Failed to list Headscale nodes: HTTP ${res.status}`), { status: res.status });
     const body = (await res.json()) as {
       nodes?: Array<{ id: string; name: string; ipAddresses?: string[]; online?: boolean; lastSeen?: string }>;
     };
-    return (body.nodes ?? []).map((n) => ({
+    return body.nodes ?? [];
+  }
+
+  async meshAddresses(platformUserId: string): Promise<string[]> {
+    return (await this.nodesOf(platformUserId)).flatMap((node) => node.ipAddresses ?? []);
+  }
+
+  async listUserDevices(platformUserId: string): Promise<MeshDevice[]> {
+    await this.ensureHeadscaleUser(platformUserId);
+    return (await this.nodesOf(platformUserId)).map((n) => ({
       id: n.id,
       name: n.name,
       ipAddresses: n.ipAddresses ?? [],

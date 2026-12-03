@@ -34,7 +34,7 @@ const machinesOf = (db: Database, mesh = 'https://mesh.koala.test', now?: () => 
     followers: { joined: (machine) => machines.adopt(machine), removed: (machine) => machines.forget(machine), changed: async () => undefined },
     toOwner: { machinesChanged: () => undefined },
     toMachines: { removed: () => false, koala: () => false },
-    mesh: { createPreAuthKey: async (ownerId) => ({ key: `preauth-for-${ownerId}` }), removeNode: async (ownerId, meshIp) => { meshRemoved.push({ ownerId, meshIp }); } },
+    mesh: { createPreAuthKey: async (ownerId) => ({ key: `preauth-for-${ownerId}` }), removeNode: async (ownerId, meshIp) => { meshRemoved.push({ ownerId, meshIp }); }, meshAddresses: async () => ['100.64.0.9'] },
   });
   service = machines;
   accounts = made;

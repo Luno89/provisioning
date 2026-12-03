@@ -115,6 +115,7 @@ export interface AccountMachine {
   rootDir: string
   os?: string
   meshIp?: string
+  meshRefusal?: { reason: string; at: string }
   createdAt: string
   lastSeenAt?: string
   online: boolean

@@ -58,6 +58,7 @@ export function machineAccountsBehaviour(make: () => Promise<Database>): void {
     browsersTold = [];
     mesh = mock<Required<NonNullable<MachineAccountsDeps['mesh']>>>();
     mesh.createPreAuthKey.mockResolvedValue({ key: 'preauth-key' });
+    mesh.meshAddresses.mockResolvedValue(['100.64.0.7', '100.64.0.9', '100.64.0.10']);
   });
 
   describe('adding a machine to the account, at root', () => {
@@ -505,6 +506,44 @@ export function machineAccountsBehaviour(make: () => Promise<Database>): void {
       await machines.recordMeshIp('gone', '100.64.0.10');
       expect(updates).not.toHaveBeenCalled();
     });
+
+    it('shows the owner why a mesh address the private network does not give their machines was not taken, and takes one it does', async () => {
+      const machines = accounts();
+      const { deviceId } = await joined(machines);
+      browsersTold = [];
+      await machines.recordMeshIp(deviceId, '100.64.0.66');
+      expect(mesh.meshAddresses).toHaveBeenCalledWith('bo');
+      const [refused] = await machines.listOnline('bo');
+      expect(refused).not.toHaveProperty('meshIp');
+      expect(refused?.meshRefusal).toEqual({ reason: 'Koala\'s private network does not give 100.64.0.66 to one of your machines, so Koala does not take it as this machine\'s address', at: clock.toISOString() });
+      expect(browsersTold).toEqual(['bo']);
+      expect(followers.changed).toHaveBeenCalledTimes(1);
+      await machines.recordMeshIp(deviceId, '100.64.0.7');
+      const [taken] = await machines.listOnline('bo');
+      expect(taken).toMatchObject({ meshIp: '100.64.0.7' });
+      expect(taken).not.toHaveProperty('meshRefusal');
+    });
+
+    it('leaves the record as it was while the private network cannot be asked, and says why it could not check when the network refuses to answer', async () => {
+      const machines = accounts();
+      const { deviceId } = await joined(machines);
+      const warned = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      mesh.meshAddresses.mockRejectedValueOnce(Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNREFUSED' } }));
+      await machines.recordMeshIp(deviceId, '100.64.0.7');
+      expect(warned).toHaveBeenCalledWith(expect.stringContaining('could not be asked just now'));
+      warned.mockRestore();
+      expect(await stored(deviceId)).not.toHaveProperty('meshIp');
+      mesh.meshAddresses.mockRejectedValueOnce(Object.assign(new Error('Failed to list Headscale nodes: HTTP 401'), { status: 401 }));
+      await expect(machines.recordMeshIp(deviceId, '100.64.0.7')).rejects.toThrow('the private network refused to say which addresses are its owner\'s');
+      expect(await stored(deviceId)).not.toHaveProperty('meshIp');
+    });
+
+    it('refuses to take a mesh address it has no private network to check against', async () => {
+      const machines = accounts({ mesh: undefined });
+      const { deviceId } = await joined(accounts());
+      await expect(machines.recordMeshIp(deviceId, '100.64.0.7')).rejects.toThrow('cannot be checked');
+      expect(await stored(deviceId)).not.toHaveProperty('meshIp');
+    });
   });
 
   describe('putting Koala on one of the person\'s machines', () => {
@@ -541,6 +580,20 @@ export function machineAccountsBehaviour(make: () => Promise<Database>): void {
       expect((await stored(id))?.koalaWanted).toBeUndefined();
       expect(await machines.deliverKoala(id)).toEqual({ ok: true, value: { placing: false } });
       expect(started).toHaveLength(2);
+    });
+
+    it('stops waiting to put Koala on a machine whose mesh address Koala refused, saying why, rather than wait for an address that is not coming', async () => {
+      const { machines, started } = placing();
+      const { code } = await machines.createJoinCode('bo', 'bobby');
+      const joined = await machines.join(code, { hostname: 'desk', rootDir: '/home/bo/koala' });
+      if (!joined.ok) throw new Error(joined.error);
+      const id = joined.value.deviceId;
+      await machines.recordMeshIp(id, '100.64.0.66');
+      expect(await machines.deliverKoala(id)).toMatchObject({ ok: false, status: 409, error: expect.stringContaining('desk is not on your private network: Koala\'s private network does not give 100.64.0.66') as unknown });
+      expect(started).toEqual([]);
+      const kept = await stored(id);
+      expect(kept?.koalaWanted).toBeUndefined();
+      expect(kept?.koalaRefused?.reason).toContain('does not give 100.64.0.66 to one of your machines');
     });
 
     it('keeps a refused placement on the machine with its reason, and putting Koala there again asks again', async () => {

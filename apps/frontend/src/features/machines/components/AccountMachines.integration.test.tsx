@@ -55,6 +55,7 @@ describe('My Machines at root follows what happens to a person\'s machines while
     if (!joined.ok) throw new Error(joined.error)
     const den = (await on(() => screen.queryByText('den'))).closest('li')!
     expect((within(den).getByRole('button', { name: 'Put Koala here' }) as HTMLButtonElement).disabled).toBe(true)
+    root!.headscale.joinNode(`platform-${person.id}`, ['100.64.0.11'])
     await accounts.recordMeshIp(joined.value.deviceId, '100.64.0.11')
     await on(() => {
       const put = within(den).getByRole('button', { name: 'Put Koala here' }) as HTMLButtonElement
@@ -66,6 +67,7 @@ describe('My Machines at root follows what happens to a person\'s machines while
   it('shows the step its Koala\'s install has reached as the machine reports it', async () => {
     const joined = await accounts.join((await accounts.createJoinCode(person.id)).code, { hostname: 'tower', rootDir: '/home/me/tower' })
     if (!joined.ok) throw new Error(joined.error)
+    root!.headscale.joinNode(`platform-${person.id}`, ['100.64.0.9'])
     await accounts.recordMeshIp(joined.value.deviceId, '100.64.0.9')
     const { on } = openPanel()
     const tower = (await on(() => screen.queryByText('tower'))).closest('li')!

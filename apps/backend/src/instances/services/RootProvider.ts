@@ -25,6 +25,11 @@ export interface RootProviderSettings {
   reach: InstanceReach;
   web: { publicUrl: string; key: PublicJwk };
   dataKey: SecretKey;
+  machineTokens: MachineTokens;
+}
+
+export interface MachineTokens {
+  issued(machine: LocalAgentDeviceMetadata): Promise<void>;
 }
 
 export interface ServiceCaller {
@@ -473,6 +478,7 @@ export class RootProvider {
     if (!device?.signIn) return undefined;
     const kid = authenticated?.clientId === client.clientId ? assertionKid(ctx) : device.signIn.jwk.kid;
     if (kid === device.signIn.jwk.kid && device.previousSignIn) await this.store.machines.updateLocalAgentDevice(device.id, { unset: ['previousSignIn'] });
+    await this.settings.machineTokens.issued(device).catch((err: Error) => console.warn(`[machines] ${device.name} is given its token, but its mesh address could not be checked: ${err.message}`));
     return kid ? { [MACHINE_KEY_CLAIM]: kid } : undefined;
   }
 

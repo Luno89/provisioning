@@ -66,7 +66,7 @@ async function listening(app: express.Express): Promise<{ url: string; io: Socke
   return { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, io };
 }
 
-const mesh = { createPreAuthKey: async () => ({ key: 'k' }), removeNode: async () => undefined };
+const mesh = { createPreAuthKey: async () => ({ key: 'k' }), removeNode: async () => undefined, meshAddresses: async () => ['100.64.0.9'] };
 
 type Told = Hearing<{ url: string; resource: string } | null>;
 
