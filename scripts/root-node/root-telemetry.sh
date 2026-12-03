@@ -92,6 +92,7 @@ main() {
   [ -f "$BACKEND_ENV" ] || die "${BACKEND_ENV} is missing; bootstrap.sh makes it"
 
   bash scripts/root-node/cdktf-bindings.sh "$REPO_DIR" || die "the CDKTF bindings the cluster's monitoring needs could not be generated"
+  sh scripts/terraform-providers.sh "$REPO_DIR/bin/terraform-providers" || die "Terraform's providers could not be put in Koala's pinned mirror at ${REPO_DIR}/bin/terraform-providers; the step that failed says why above"
   local data_dir
   data_dir="$(grep -E '^DATA_DIR=' "$BACKEND_ENV" | cut -d= -f2- || true)"
   [ -n "$data_dir" ] || die "DATA_DIR is not set in ${BACKEND_ENV}; root-settings.sh sets it"

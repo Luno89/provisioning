@@ -51,7 +51,7 @@ CONF
 sysctl --system >/dev/null
 ok "kernel: no redirects or source routing, loose reverse-path checks, kernel pointers and dmesg hidden, ptrace limited"
 
-dnf install -y -q dnf-automatic yum-utils bzip2 >/dev/null
+dnf install -y -q dnf-automatic yum-utils bzip2 unzip >/dev/null
 if [ "$(/usr/local/bin/restic version 2>/dev/null | awk '{print $2}')" != "$RESTIC_VERSION" ]; then
   case "$(uname -m)" in
     x86_64) RESTIC_ARCH=amd64; RESTIC_SHA256="$RESTIC_SHA256_AMD64" ;;
