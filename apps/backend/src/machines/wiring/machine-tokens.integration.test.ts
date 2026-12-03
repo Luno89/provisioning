@@ -3,6 +3,8 @@ import crypto from 'node:crypto';
 import http from 'node:http';
 import http2 from 'node:http2';
 import { readFileSync } from 'node:fs';
+import fs from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { Server as SocketServer } from 'socket.io';
@@ -16,7 +18,7 @@ import type { MongoDB } from '../../platform/lib/mongo-db.js';
 import type { Watching } from '../../platform/lib/change-streams.js';
 import { generateIdentityKey, identityKeysFrom } from '../../instances/lib/identity-token.js';
 import { machineAccessAt, machineAccessCheckedAt, machineAccessCheckedByServedRoot, machineClientsAt, rootPublicKeys, machineSignInKey, machineTokenAt } from '../../instances/testing/registration-code.js';
-import { runResourceOf } from '../../instances/lib/oidc.js';
+import { runResourceOf, START_PATH } from '../../instances/lib/oidc.js';
 import { temporal as proto } from '@temporalio/proto';
 import { deviceQueueOf, frame } from '../lib/temporal-gateway.js';
 import { MACHINE_CLIENT_TOKEN, MACHINE_KEY_REPLACE } from '@koala/engine-core/machine-join';
@@ -31,6 +33,11 @@ import { DependencyStates } from '../../platform/services/DependencyStates.js';
 import { deviceByMachineToken, machineAdmission } from './machine-admission.js';
 import { wireSockets } from './sockets.js';
 import { agentSockets, hearing, until } from '../testing/wiring-world.js';
+import { InstanceService } from '../../instances/services/InstanceService.js';
+import { InstanceRoutes } from '../../instances/services/InstanceRoutes.js';
+import { IdentityService } from '../../instances/services/IdentityService.js';
+import { testInstanceClients } from '../../instances/testing/placed-koala.js';
+import { roleFromEnv } from '../../platform/lib/platform-role.js';
 
 const fresh = await emptiedEachTime();
 
@@ -57,7 +64,7 @@ const accountsOn = (store: MongoDB['machines'], toMachines: MachineMessages): Ma
   store,
   clients: machineClientsAt(db),
   settings: { url: 'http://root.test' },
-  koala: { of: async () => ({ url: 'http://inst.test', audience: 'inst-1' }) },
+  koala: { of: async () => ({ url: 'http://inst.test', audience: 'inst-1' }), machineAddress: async () => undefined },
   followers: { joined: async () => undefined, removed: async () => undefined, changed: async () => undefined },
   toOwner: { machinesChanged: () => undefined },
   toMachines,
@@ -482,11 +489,14 @@ describe('a machine\'s mesh address, checked each time root gives the machine a 
   let followed: string[];
   let followedNext: () => void = () => undefined;
   const nextFollowed = () => new Promise<void>((done) => { followedNext = done; });
+  let routesDir: string;
+  let routes: InstanceRoutes;
+  let instances: InstanceService;
   const meshAccounts = (meshAt: { url: string; apiKey: string }) => new MachineAccounts({
     store: db.machines,
     clients: machineClientsAt(db),
     settings: { url: 'http://root.test' },
-    koala: { of: async () => ({ url: 'http://inst.test', audience: 'inst-1' }) },
+    koala: { of: async () => ({ url: 'http://inst.test', audience: 'inst-1' }), machineAddress: (machine) => instances.machineAddress(machine) },
     followers: { joined: async () => undefined, removed: async () => undefined, changed: async (ownerId) => { followed.push(ownerId); followedNext(); } },
     toOwner: { machinesChanged: (ownerId) => { told.push(ownerId); } },
     toMachines: { removed: () => false, koala: () => false },
@@ -500,14 +510,60 @@ describe('a machine\'s mesh address, checked each time root gives the machine a 
   const saveDeskAt = (meshIp: string) => db.machines.saveLocalAgentDevice({ ...device({ issuedAt: ISSUED, expiresAt: new Date(ISSUED.getTime() + 90 * DAY) }), meshIp });
   const desk = async () => (await db.machines.getLocalAgentDevices()).find((one) => one.id === 'desk');
 
+  const koalaOnDesk = () => db.instances.saveInstance({
+    id: 'inst-1', ownerId: 'owner-1', url: 'https://luno.koala.dev', createdAt: 'then', updatedAt: 'then', status: 'ready',
+    name: 'luno', machine: 'desk', machineId: 'desk', meshIp: '100.64.0.9', signIn: machineSignInKey(),
+  });
+  const routedTo = async () => {
+    await routes.settled();
+    const files = await fs.readdir(path.join(routesDir, 'instances'));
+    return (await Promise.all(files.map((file) => fs.readFile(path.join(routesDir, 'instances', file), 'utf8')))).join('\n');
+  };
+
   beforeEach(async () => {
     headscale = await startHeadscaleStandIn();
     told = [];
     followed = [];
+    routesDir = await fs.mkdtemp(path.join(os.tmpdir(), 'mesh-routes-'));
+    routes = new InstanceRoutes(db.instances, 'koala.dev', routesDir, { reload: async () => undefined, certificateFor: async () => undefined, recentLog: async () => '' });
+    instances = new InstanceService(db, { rootUrl: ROOT_URL, rootPublicKeys: () => [], registry: '', imageTag: 'dev', domain: 'koala.dev', ...testInstanceClients }, () => clock, () => routes.changed());
   });
 
   afterEach(async () => {
     await headscale.close();
+    await fs.rm(routesDir, { recursive: true, force: true });
+  });
+
+  it('takes root\'s routes away from the owner\'s Koala on a machine whose address the private network no longer gives, and tells the owner why when they go to it', async () => {
+    await saveDeskAt('100.64.0.9');
+    await koalaOnDesk();
+    routes.changed();
+    expect(await routedTo()).toContain('100.64.0.9');
+    headscale.joinNode('platform-owner-1', ['100.64.0.7']);
+    await tokenChecked();
+    expect(await routedTo()).not.toContain('100.64.0.9');
+    const identity = new IdentityService(roleFromEnv({ ROLE: 'root', ROOT_IDENTITY_KEY: generateIdentityKey() }), db);
+    expect(await identity.goUrl({ id: 'owner-1', email: 'owner@koala.test' })).toEqual({
+      waiting: 'your Koala\'s machine desk is not on your private network: Koala\'s private network no longer gives 100.64.0.9 to one of your machines, so Koala stopped trusting it as this machine\'s address',
+    });
+  });
+
+  it('routes the owner\'s Koala to its machine again once the private network gives the machine an address root trusts', async () => {
+    await saveDeskAt('100.64.0.9');
+    await koalaOnDesk();
+    routes.changed();
+    headscale.joinNode('platform-owner-1', ['100.64.0.7']);
+    await tokenChecked();
+    expect(await routedTo()).not.toContain('100.64.0.9');
+    accounts = meshAccounts(headscale);
+    const { socket, error } = await account(await keyToken());
+    expect(error).toBeUndefined();
+    const taken = nextFollowed();
+    socket.emit('machine:mesh', { ip: '100.64.0.7' });
+    await taken;
+    expect(await routedTo()).toContain('100.64.0.7');
+    const identity = new IdentityService(roleFromEnv({ ROLE: 'root', ROOT_IDENTITY_KEY: generateIdentityKey() }), db);
+    expect(await identity.goUrl({ id: 'owner-1', email: 'owner@koala.test' })).toEqual({ url: `https://luno.koala.dev${START_PATH}` });
   });
 
   it('stops trusting an address the private network no longer gives the owner\'s machine, says why, tells the owner and their Koala, and still gives the machine its token', async () => {

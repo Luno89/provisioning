@@ -9,7 +9,6 @@ import { MailSection } from './MailSection'
 import { getMailReputation, mailReputationKeys } from '../api/mail-reputation'
 import { startBackend } from '../../../test/backend/site'
 import { openPage, shown } from '../../../test/backend/hooks'
-import { outsideThisTier } from '../../../test/backend/outside'
 import { instancesRouter } from '../../../../../backend/src/instances/routes/instances'
 import { IdentityService } from '../../../../../backend/src/instances/services/IdentityService'
 import { InstanceService } from '../../../../../backend/src/instances/services/InstanceService'
@@ -18,7 +17,6 @@ import { MailReputation } from '../../../../../backend/src/platform/services/Mai
 import { roleFromEnv } from '../../../../../backend/src/platform/lib/platform-role'
 import { dependencySourcesAt } from '../../../../../backend/src/platform/lib/osv'
 import { startDependencySourcesStandIn } from '../../../../../backend/src/platform/testing/dependency-sources-stand-in'
-import type { HeadscaleService } from '../../../../../backend/src/infrastructure/services/HeadscaleService'
 import { testInstanceClients } from '../../../../../backend/src/instances/testing/placed-koala'
 
 const osv = await startDependencySourcesStandIn({ down: ['/osv'] })
@@ -35,7 +33,7 @@ const backend = await startBackend(({ api, db, auth, origin }) => {
     registry: '',
     imageTag: 'dev',
     domain: 'people.koala.test',
-  }, outsideThisTier<HeadscaleService>('Headscale'))
+  })
   api.use('/instances', instancesRouter({
     instances,
     chart: async () => { throw new Error('the instance chart is packed by helm on the host, outside this tier') },

@@ -38,7 +38,7 @@ async function root(clock: () => Date, koala: { url: string; audience: string } 
   accounts = new MachineAccounts({
     ...(removals ? { removals } : {}),
     store: db.machines, clients: machineClientsAt(db), settings: { url: 'http://root.test' },
-    koala: { of: async () => koala ?? undefined },
+    koala: { of: async () => koala ?? undefined, machineAddress: async () => undefined },
     followers: { joined: async () => undefined, removed: async () => undefined, changed: async () => undefined },
     toOwner: { machinesChanged: () => undefined },
     toMachines: sockets,

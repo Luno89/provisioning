@@ -9,7 +9,7 @@ export { nameProblem } from './lib/instance-names.js';
 export { dataHolds } from './lib/instance-updates.js';
 export type { InstanceRelease } from './lib/instance-updates.js';
 export type { InstanceWatchRecord } from './lib/instance-watch.js';
-export type { InstanceRecord, InstanceStatus } from './lib/instances.js';
+export type { InstanceRecord, InstanceStatus, MachineAddress } from './lib/instances.js';
 export { inService } from './lib/instances.js';
 export { koalaReadinessOf, MY_KOALA_PATH } from './lib/koala-readiness.js';
 export { setupWaits, type SetupWaitsDeps } from './lib/setup-waits.js';

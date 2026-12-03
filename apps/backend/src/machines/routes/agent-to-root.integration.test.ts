@@ -40,7 +40,7 @@ async function root(followBeatMs?: number) {
   const instances = new InstanceService(db, {
     rootUrl: 'http://root.test', rootPublicKeys: () => ['PEM'], ...testInstanceClients, meshLoginServer: 'https://mesh.test', registry: '100.64.0.1:5001', imageTag: 'v1', domain: '',
     reach: new InstanceReach({ open: true, domain: '' }),
-  }, { createPreAuthKey: async () => ({ key: 'k' }), removeNode: async () => undefined });
+  });
   const { app, url, root: atRoot } = await joiningRoot(db, closers);
   const installs = new KoalaInstalls({
     devices: () => db.machines.getLocalAgentDevices(),
@@ -53,6 +53,7 @@ async function root(followBeatMs?: number) {
   });
   const accounts = new MachineAccounts({
     ...quietAccountSides(url, ['100.64.0.7']),
+    koala: { of: async () => undefined, machineAddress: (machine) => instances.machineAddress(machine) },
     store: db.machines, clients: atRoot.provider,
     toOwner: { machinesChanged: (ownerId) => { installs.wake(ownerId); } },
     installs,

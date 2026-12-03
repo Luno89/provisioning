@@ -3,14 +3,14 @@ import { describe, it, expect } from 'vitest';
 import { memoryDatabase } from '../../platform/testing/memory-database.js';
 import { InstanceService, instanceIdFor } from './InstanceService.js';
 import { koalaPlacedAndUp, tokenOfInstance } from '../testing/placed-koala.js';
-import { instanceServiceBehaviour, settings, mesh, matching, containing } from '../testing/instance-service-behaviour.js';
+import { instanceServiceBehaviour, settings, matching, containing } from '../testing/instance-service-behaviour.js';
 
 const world = instanceServiceBehaviour(async () => memoryDatabase(), () => new Date('2026-10-02T12:00:00Z'));
 
 describe('bringing a user\'s own machine in as their instance', () => {
   it('tells its owner\'s machines where their Koala is when a report brings it into service, as when it reached root still installing', async () => {
     const told: string[] = [];
-    world.service = new InstanceService(world.db, { ...settings, serviceChanged: (instance) => { told.push(`${instance.ownerId}:${instance.status}`); } }, mesh, () => world.now, () => undefined);
+    world.service = new InstanceService(world.db, { ...settings, serviceChanged: (instance) => { told.push(`${instance.ownerId}:${instance.status}`); } }, () => world.now, () => undefined);
     const placed = await world.placedOn('u1');
     const { instanceId, token } = placed;
 
@@ -56,7 +56,7 @@ describe('an instance telling root how its setup after the chart goes', () => {
 
   it('follows the setup of the earlier revision a rollback put back, once the check-in says it runs, asks it to set itself up again, and is ready once that setup says so', async () => {
     const told: Array<[string, string]> = [];
-    world.service = new InstanceService(world.db, { ...settings, tell: (id, event) => { told.push([id, event]); } }, mesh, () => world.now, () => undefined);
+    world.service = new InstanceService(world.db, { ...settings, tell: (id, event) => { told.push([id, event]); } }, () => world.now, () => undefined);
     const { instanceId, token } = await joinedOn();
     expect(await world.service.report(instanceId, token, { provision: { revision: 3, run: 'run-3', progress: setUp } })).toMatchObject({ ok: true, value: { status: 'ready' } });
     expect(await world.service.report(instanceId, token, { status: 'installing', detail: 'Running v1', imageTag: 'v1', revision: 1 }))
@@ -104,7 +104,7 @@ describe('an instance telling root how its setup after the chart goes', () => {
       if (down) return { ok: false, status: 503, error: 'root could not hand this to the install it follows: Temporal is down' };
       handed.push([installId, report]);
       return { ok: true, value: { recorded: true } };
-    } } }, mesh, () => world.now);
+    } } }, () => world.now);
     const placed = await world.service.placeOn('u1', { id: 'desk', name: 'desk', meshIp: '100.64.0.7' }, 'luno', 'install-1');
     if (!placed.ok) throw new Error(placed.error);
     const koala = await world.service.placedKoala('install-1', { id: 'desk', name: 'desk', meshIp: '100.64.0.7' });

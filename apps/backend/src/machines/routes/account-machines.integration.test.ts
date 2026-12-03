@@ -23,7 +23,7 @@ async function root() {
         clients: machineClientsAt(db),
         settings: { url: 'https://app.koala.example', meshLoginServer: 'https://mesh.koala.example' },
         mesh: { createPreAuthKey: async () => ({ key: 'preauth-key' }), removeNode: async () => undefined, meshAddresses: async () => [] },
-        koala: { of: async () => ({ url: 'https://bo.people.example', audience: 'inst-1' }) },
+        koala: { of: async () => ({ url: 'https://bo.people.example', audience: 'inst-1' }), machineAddress: async () => undefined },
         followers: { joined: async () => undefined, removed: async (machine) => { removed.push(machine); }, changed: async () => undefined },
         toOwner: { machinesChanged: () => undefined },
         toMachines: { removed: (deviceId) => { told.push([deviceId, 'machine:removed']); return true; }, koala: () => true },

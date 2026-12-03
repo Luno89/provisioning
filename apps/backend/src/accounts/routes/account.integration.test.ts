@@ -186,11 +186,7 @@ describe('an admin on root, for a person whose Koala the machine join put on the
       user: ADMIN,
       router: async (db) => {
         await seedPeople(db);
-        const instances = new InstanceService(db, { rootUrl: 'https://app.root.test', rootPublicKeys: () => ['PEM'], ...testInstanceClients, registry: 'r', imageTag: 'v1', domain: 'koala.dev', meshLoginServer: 'https://mesh.koala.dev' }, {
-          createPreAuthKey: async (ownerId) => ({ key: `key-of-${ownerId}` }),
-          listUserDevices: async () => [],
-          removeNode: async () => undefined,
-        });
+        const instances = new InstanceService(db, { rootUrl: 'https://app.root.test', rootPublicKeys: () => ['PEM'], ...testInstanceClients, registry: 'r', imageTag: 'v1', domain: 'koala.dev', meshLoginServer: 'https://mesh.koala.dev' });
         await koalaPlacedAndUp(instances, db, PERSON.id, { id: 'desk', name: 'desk', meshIp: '100.64.0.9' }, 'bob');
         const removal = new AccountRemovalService({ store: db, workflows, workflowType: ROOT_REMOVAL_WORKFLOW, steps: ROOT_REMOVAL_STEPS, instances: () => db.instances.getInstances(), now: () => 'now', principalFor });
         return adminRouter({ db, operatorOnly, removal, inviteLimits: new ProjectInviteLimitsService({ store: db.accounts, principalFor }) });

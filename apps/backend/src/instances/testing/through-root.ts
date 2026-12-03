@@ -76,7 +76,7 @@ export async function servedThroughRoot(options: ThroughRootOptions): Promise<Th
 
   const world = rootAuthOver(rootDb, { publicUrl: root.url, open: openRoutesOf('root'), signing: rootSigning, instanceReach: options.reach });
   const { provider, auth: rootAuth, revocations: rootRevocations } = world;
-  const rootService = new InstanceService(rootDb, { rootUrl: root.url, rootPublicKeys: () => [], registry: '', imageTag: 'dev', serviceCaller: (token) => provider.serviceCaller(token), registrationCode: (placed) => provider.registrationCode(placed) }, undefined);
+  const rootService = new InstanceService(rootDb, { rootUrl: root.url, rootPublicKeys: () => [], registry: '', imageTag: 'dev', serviceCaller: (token) => provider.serviceCaller(token), registrationCode: (placed) => provider.registrationCode(placed) });
   world.mount(root.app);
   const signInAtRoot = async (person: { id: string; email: string }): Promise<Jar> => (await signedInWithPassword(root.url, rootDb.accounts, person.id)).jar;
   const registrationCode = await provider.registrationCode({ id: instanceId, ownerId });

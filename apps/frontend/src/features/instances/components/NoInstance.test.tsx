@@ -64,12 +64,16 @@ describe('choosing a name before bringing a machine in', () => {
 })
 
 describe('root\'s page when the owner\'s instance is not answering', () => {
-  it('says so instead of sending them on, offers to try anyway, and switches the emails', async () => {
+  const mineNotAnswering = () => {
     vi.clearAllMocks()
     vi.mocked(api.get).mockImplementation(async (url: string) => {
       if (url === '/instances/mine') return { data: { instance: { id: 'inst-1', status: 'ready', url: 'https://luno.koala.dev', name: 'luno', watch: { notifyWhenUnreachable: true, reach: { reachable: false, unreachableSince: '2026-10-29T10:00:00.000Z', toldDown: true } } } } }
       return { data: { ok: false } }
     })
+  }
+
+  it('says so instead of sending them on, offers to try anyway, and switches the emails', async () => {
+    mineNotAnswering()
     const put = vi.fn(async () => ({ data: { notifyWhenUnreachable: false } }))
     ;(api as unknown as { put: typeof put }).put = put
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -79,6 +83,16 @@ describe('root\'s page when the owner\'s instance is not answering', () => {
     expect(screen.getByRole('link', { name: 'Try to open it anyway' })).toHaveAttribute('href', expect.stringMatching(/\/identity\/go$/))
     fireEvent.click(await screen.findByRole('checkbox', { name: /Email me when my instance stops answering/ }))
     await waitFor(() => expect(put).toHaveBeenCalledWith('/instances/mine/watch', { notifyWhenUnreachable: false }))
+  })
+
+  it('says why root no longer sends anyone to it when root knows, rather than guessing the machine is off', async () => {
+    mineNotAnswering()
+    const why = 'your Koala\'s machine desk is not on your private network: Koala\'s private network no longer gives 100.64.0.9 to one of your machines, so Koala stopped trusting it as this machine\'s address'
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(<QueryClientProvider client={client}><NoInstance hasInstance unreachableSince="2026-10-29T10:00:00.000Z" signInWaiting={why} onLogout={() => {}} /></QueryClientProvider>)
+    expect(await screen.findByText('Your instance is not answering')).toBeInTheDocument()
+    expect(screen.getByText(why)).toBeInTheDocument()
+    expect(screen.queryByText(/that machine may be off, asleep or offline/)).toBeNull()
   })
 })
 

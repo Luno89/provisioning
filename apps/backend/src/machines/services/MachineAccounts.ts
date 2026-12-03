@@ -73,7 +73,7 @@ export interface OwnerBrowsers {
 export interface MachineAccountsDeps {
   store: Store;
   settings: { url: string; meshLoginServer?: string | undefined; registry?: string | undefined };
-  koala: { of(ownerId: string): Promise<KoalaPlace | undefined> };
+  koala: { of(ownerId: string): Promise<KoalaPlace | undefined>; machineAddress(machine: AccountMachine): Promise<void> };
   followers: MachineFollowers;
   toMachines: MachineMessages;
   toOwner: OwnerBrowsers;
@@ -413,6 +413,8 @@ export class MachineAccounts {
 
   private async meshChanged(device: LocalAgentDeviceMetadata, change: MeshChange | undefined): Promise<void> {
     if (!change || !await this.deps.store.updateLocalAgentDevice(device.id, change)) return;
+    const { meshIp: _formerIp, meshRefusal: _formerRefusal, ...rest } = device;
+    await this.deps.koala.machineAddress(accountMachineOf({ ...rest, ...change.set }));
     this.deps.toOwner.machinesChanged(device.ownerId);
     await this.deps.followers.changed(device.ownerId).catch((err: Error) => console.warn(`[machines] ${device.name}'s mesh address changed, but its Koala could not be told: ${err.message}`));
   }

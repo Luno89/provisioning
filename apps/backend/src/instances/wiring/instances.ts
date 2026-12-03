@@ -26,7 +26,7 @@ import { RootPresence } from '../services/RootPresence.js';
 import { instanceWatchRouter } from '../routes/instance-watch.js';
 import { hearAlso, PRESENCE_NAMESPACE, PRESENCE_RENEW, PRESENCE_TOKEN, presenceAuth } from '../lib/instance-watch.js';
 import type { EdgeSettings } from '../lib/edge-settings.js';
-import type { ClusterAccess, InstanceEdge, HeadscaleService } from '../../infrastructure/index.js';
+import type { ClusterAccess, InstanceEdge } from '../../infrastructure/index.js';
 import { identityRouter } from '../routes/identity.js';
 import { rootClientRouter, signInRouter } from '../routes/sign-in.js';
 import type { Router } from 'express';
@@ -115,7 +115,6 @@ export interface InstancesWiringDeps {
   publicUrl: string;
   repoRoot: string;
   dataDir: string;
-  headscale: HeadscaleService;
   access: Pick<ClusterAccess, 'kubectl' | 'apply' | 'kubeconfigOf' | 'own' | 'packageChart'>;
   side: InstanceSide;
   syncExposedApps: () => Promise<void>;
@@ -250,7 +249,7 @@ export async function wireInstances(deps: InstancesWiringDeps): Promise<Instance
     reach: new InstanceReach(settings.reach),
     installs: deps.installs,
     tell: (instanceId, event) => tellInstance?.(instanceId, event),
-  }, deps.headscale, () => new Date(), () => instanceRoutes?.changed());
+  }, () => new Date(), () => instanceRoutes?.changed());
   instanceRoutes?.start();
   if (role.role === 'root') {
     const presence = new InstancePresence({

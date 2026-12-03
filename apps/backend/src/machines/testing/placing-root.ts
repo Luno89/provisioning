@@ -9,7 +9,7 @@ import type { MongoDB } from '../../platform/lib/mongo-db.js';
 import { roleFromEnv } from '../../platform/lib/platform-role.js';
 import { generateIdentityKey } from '../../instances/lib/identity-token.js';
 import { InstanceService } from '../../instances/services/InstanceService.js';
-import { NO_MESH, rootInstanceSettings } from '../../instances/testing/root-installs.js';
+import { rootInstanceSettings } from '../../instances/testing/root-installs.js';
 import { machineClientsAt } from '../../instances/testing/registration-code.js';
 import { instancesRouter } from '../../instances/routes/instances.js';
 import { koalaInstallActivities } from '../../activities/KoalaInstallActivities.js';
@@ -91,7 +91,7 @@ export async function placingRoot(options: PlacingRootOptions): Promise<PlacingR
   const instances = new InstanceService(db, {
     ...settings,
     ...(options.rootUrlIsServed ? { rootUrl: url } : {}),
-  }, NO_MESH, () => new Date(), () => undefined);
+  }, () => new Date(), () => undefined);
   sides = machineSides({
     role: roleFromEnv({ ROLE: 'root', ROOT_IDENTITY_KEY: generateIdentityKey() }),
     db, io, dataKey: 'koala-placement-key', publicUrl: 'http://root.test', meshLoginServer: 'https://mesh.test',

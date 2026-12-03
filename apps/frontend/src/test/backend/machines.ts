@@ -52,8 +52,7 @@ export async function rootSidesOf(site: Site): Promise<RootSides> {
   const { db, io, origin, api } = site
   const role = roleFromEnv({ ROLE: 'root', ROOT_IDENTITY_KEY: generateIdentityKey() })
   const { headscale, mesh } = await meshStandIn()
-  const places = new InstanceService(db, { rootUrl: origin, rootPublicKeys: () => ['PEM'], ...testInstanceClients, meshLoginServer: 'https://mesh.koala.test', registry: '100.64.0.1:5001', imageTag: 'v1', domain: '' },
-    { createPreAuthKey: async () => ({ key: 'preauth' }), removeNode: async () => undefined }, () => new Date(), () => undefined)
+  const places = new InstanceService(db, { rootUrl: origin, rootPublicKeys: () => ['PEM'], ...testInstanceClients, meshLoginServer: 'https://mesh.koala.test', registry: '100.64.0.1:5001', imageTag: 'v1', domain: '' }, () => new Date(), () => undefined)
   const started: string[] = []
   const workflows: InstallWorkflows = {
     start: async (installId) => { started.push(installId) },
@@ -81,8 +80,7 @@ export async function rootSidesOf(site: Site): Promise<RootSides> {
 
 export async function machinesOf({ db, origin }: Site): Promise<Machines> {
   const { headscale, mesh } = await meshStandIn()
-  const instances = new InstanceService(db, { rootUrl: origin, rootPublicKeys: () => ['PEM'], ...testInstanceClients, meshLoginServer: 'https://mesh.koala.test', registry: '100.64.0.1:5001', imageTag: 'v1', domain: '' },
-    { createPreAuthKey: async () => ({ key: 'preauth' }), removeNode: async () => undefined })
+  const instances = new InstanceService(db, { rootUrl: origin, rootPublicKeys: () => ['PEM'], ...testInstanceClients, meshLoginServer: 'https://mesh.koala.test', registry: '100.64.0.1:5001', imageTag: 'v1', domain: '' })
   const machines: MachineService = new MachineService({
     store: db.machines,
     devices: { status: localAgentStatus, tell: tellDevice, ask: askDevice, drop: dropDevice },
@@ -94,7 +92,7 @@ export async function machinesOf({ db, origin }: Site): Promise<Machines> {
     clients: machineClientsAt(db),
     settings: { url: origin, meshLoginServer: 'https://mesh.koala.test' },
     mesh,
-    koala: { of: async () => ({ url: origin, audience: 'site-instance' }) },
+    koala: { of: async () => ({ url: origin, audience: 'site-instance' }), machineAddress: (machine) => instances.machineAddress(machine) },
     followers: { joined: (machine) => machines.adopt(machine), removed: (machine) => machines.forget(machine), changed: async () => undefined },
     toOwner: { machinesChanged: () => undefined },
     toMachines: { removed: () => false, koala: () => false, online: () => false },

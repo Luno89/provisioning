@@ -2,7 +2,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { KOALA_INSTALL_PROGRESS, type KoalaStop, type PlacedKoala, type ProvisionReport } from '@koala/engine-core/koala-install';
 import { progressOf, type MachineProgress } from '@koala/engine-core/machine-progress';
 import type { LocalAgentDeviceMetadata } from '../../platform/index.js';
-import { installToStop, installUnfinished, type InstanceRecord, type PlacingMachine } from '../../instances/index.js';
+import { installToStop, installUnfinished, type InstanceRecord, type MachineAddress, type PlacingMachine } from '../../instances/index.js';
 import type { MachineClients } from './MachineAccounts.js';
 import { FOLLOW_GONE, followingEnded, installFollowing, type InstallFollowing } from '../lib/koala-install-following.js';
 
@@ -17,6 +17,7 @@ export interface InstallPlaces {
   installedUrl(instance: InstanceRecord, raw: unknown): Promise<Outcome<string>>;
   installsOn(machineId: string): Promise<InstanceRecord[]>;
   installNotStarted(instanceId: string, installId: string, why: string): Promise<void>;
+  machineAddress(machine: MachineAddress): Promise<void>;
 }
 
 export interface InstallWorkflows {

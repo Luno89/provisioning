@@ -4,7 +4,7 @@ import { mock } from 'vitest-mock-extended';
 import type { Database } from '../../platform/lib/db-interface.js';
 import { MACHINE_CODE_TTL_SECONDS } from '../lib/machines.js';
 import { anyOf, containing } from '../../platform/lib/test-matchers.js';
-import { MachineAccounts, type MachineAccountsDeps, type MachineFollowers } from '../services/MachineAccounts.js';
+import { MachineAccounts, type AccountMachine, type MachineAccountsDeps, type MachineFollowers } from '../services/MachineAccounts.js';
 import { machineClientsAt, machineSignInKey, machineTokenAt } from '../../instances/testing/registration-code.js';
 
 export function machineAccountsBehaviour(make: () => Promise<Database>): void {
@@ -18,11 +18,15 @@ export function machineAccountsBehaviour(make: () => Promise<Database>): void {
   let mesh: ReturnType<typeof mock<Required<NonNullable<MachineAccountsDeps['mesh']>>>>;
   let clock: Date;
   let registrations: Array<{ id: string; ownerId: string }>;
+  let addressed: AccountMachine[];
 
   const accounts = (over: Partial<MachineAccountsDeps> = {}, meshLoginServer: string | undefined = 'https://mesh.koala.example') => new MachineAccounts({
     store: db.machines,
     settings: { url: ROOT_URL, meshLoginServer, registry: '100.64.0.1:5001' },
-    koala: { of: async (ownerId) => (ownerId === 'bo' ? { url: 'https://bo.people.example', audience: 'inst-bo' } : undefined) },
+    koala: {
+      of: async (ownerId) => (ownerId === 'bo' ? { url: 'https://bo.people.example', audience: 'inst-bo' } : undefined),
+      machineAddress: async (machine) => { addressed.push(machine); },
+    },
     followers,
     toMachines: { removed: (deviceId) => { told.push([deviceId, 'machine:removed', undefined]); return true; }, koala: (deviceId, koala) => { told.push([deviceId, 'machine:koala', koala]); return true; } },
     toOwner: { machinesChanged: (ownerId) => { browsersTold.push(ownerId); } },
@@ -50,6 +54,7 @@ export function machineAccountsBehaviour(make: () => Promise<Database>): void {
     db = await make();
     clock = new Date(Math.floor(Date.now() / 1000) * 1000);
     registrations = [];
+    addressed = [];
     followers = mock<MachineFollowers>();
     followers.joined.mockResolvedValue(undefined);
     followers.removed.mockResolvedValue(undefined);
@@ -522,6 +527,12 @@ export function machineAccountsBehaviour(make: () => Promise<Database>): void {
       const [taken] = await machines.listOnline('bo');
       expect(taken).toMatchObject({ meshIp: '100.64.0.7' });
       expect(taken).not.toHaveProperty('meshRefusal');
+      expect(addressed).toEqual([
+        expect.objectContaining({ id: deviceId, ownerId: 'bo', meshRefusal: refused?.meshRefusal }),
+        expect.objectContaining({ id: deviceId, ownerId: 'bo', meshIp: '100.64.0.7' }),
+      ]);
+      expect(addressed[0]).not.toHaveProperty('meshIp');
+      expect(addressed[1]).not.toHaveProperty('meshRefusal');
     });
 
     it('leaves the record as it was while the private network cannot be asked, and says why it could not check when the network refuses to answer', async () => {

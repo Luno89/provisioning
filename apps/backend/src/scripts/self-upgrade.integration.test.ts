@@ -60,7 +60,7 @@ async function rootServing(given?: string, newData?: number, chart: string | Buf
   harness = await mountRouter({
     prefix: '/',
     router: (db) => {
-      service = new InstanceService(db, settings, { createPreAuthKey: async () => ({ key: 'k' }), listUserDevices: async () => [{ ipAddresses: ['100.64.0.9'] }] });
+      service = new InstanceService(db, settings);
       const router = Router();
       router.use('/oidc', (req, res, next) => (held.oidc ? held.oidc(req, res, next) : next(new Error('root\'s provider is made once root listens'))));
       router.use('/api/instances', instancesRouter({ instances: service, chart: async () => chartFile, operatorOnly: (_req: Request, _res: Response, next: NextFunction) => next() }));

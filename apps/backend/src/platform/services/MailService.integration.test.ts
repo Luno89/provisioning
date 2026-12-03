@@ -126,7 +126,7 @@ describe('an instance asking root to send its owner email, over HTTP', () => {
         await db.instances.saveInstance({ id: 'inst-2', ownerId: 'u1', name: 'bob', status: 'ready', createdAt: 'then', updatedAt: 'then' } as never);
         const rootMail = new MailService({ way: smtp(), emailOf: async (ownerId) => (await db.accounts.getUserById(ownerId))?.email });
         return instancesRouter({
-          instances: new InstanceService(db, { rootUrl: 'https://app.koala.dev', rootPublicKeys: () => ['PEM'], registry: 'r', imageTag: 't', domain: 'koala.dev', ...testInstanceClients }, undefined),
+          instances: new InstanceService(db, { rootUrl: 'https://app.koala.dev', rootPublicKeys: () => ['PEM'], registry: 'r', imageTag: 't', domain: 'koala.dev', ...testInstanceClients }),
           chart: async () => '',
           operatorOnly: (_req: Request, res: Response, _next: NextFunction) => { res.status(403).end(); },
           mail: rootMail,

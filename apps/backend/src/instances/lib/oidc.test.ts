@@ -74,6 +74,12 @@ describe('an instance as root\'s client', () => {
     expect(signInWaitingFor({ url: 'https://u1.example.com', signIn: { jwk, since: 'x' } })).toBeUndefined();
   });
 
+  it('says why root sends no one to a Koala whose machine\'s address root no longer trusts, before anything else', () => {
+    const meshRefusal = { reason: 'Koala\'s private network no longer gives 100.64.0.9 to one of your machines', at: 'x' };
+    expect(signInWaitingFor({ url: 'https://u1.example.com', signIn: { jwk, since: 'x' }, machine: 'desk', meshRefusal })).toBe('your Koala\'s machine desk is not on your private network: Koala\'s private network no longer gives 100.64.0.9 to one of your machines');
+    expect(signInWaitingFor({ url: '', machine: 'desk', meshRefusal })).toBe('your Koala\'s machine desk is not on your private network: Koala\'s private network no longer gives 100.64.0.9 to one of your machines');
+  });
+
   it('holds a registered instance\'s token requests while its install has yet to tell root its address, and only then', () => {
     const record = { id: 'inst-u1', ownerId: 'u1', url: '', signIn: { jwk, since: 'x' } };
     const installing = { id: 'install-1', machineId: 'desk', at: 'x', state: 'installing' as const };

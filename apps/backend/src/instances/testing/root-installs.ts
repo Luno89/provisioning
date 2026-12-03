@@ -9,8 +9,6 @@ import { KoalaInstalls, type InstallWorkflows } from '../../machines/services/Ko
 import { testInstanceClients } from './placed-koala.js';
 import { machineClientsAt } from './registration-code.js';
 
-export const NO_MESH = { createPreAuthKey: async () => ({ key: 'k' }), removeNode: async () => undefined };
-
 export function rootInstanceSettings(installs: () => KoalaInstalls): InstanceSettings {
   return {
     rootUrl: 'http://root.test', rootPublicKeys: () => ['PEM'], ...testInstanceClients, meshLoginServer: 'https://mesh.test', registry: '100.64.0.1:5001', imageTag: 'v1', domain: '',
@@ -23,7 +21,7 @@ export interface RootInstalls { instances: InstanceService; installs: KoalaInsta
 
 export async function rootInstallsServed(db: Database, workflows: InstallWorkflows, closers: (() => Promise<void>)[]): Promise<RootInstalls> {
   let installs: KoalaInstalls | undefined;
-  const instances = new InstanceService(db, rootInstanceSettings(() => installs!), NO_MESH);
+  const instances = new InstanceService(db, rootInstanceSettings(() => installs!));
   installs = new KoalaInstalls({
     devices: () => db.machines.getLocalAgentDevices(),
     callers: machineClientsAt(db),

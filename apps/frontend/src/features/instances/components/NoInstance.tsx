@@ -22,7 +22,7 @@ const STEPS: { status: InstanceStatus; label: string }[] = [
   { status: 'ready', label: 'Ready' },
 ]
 
-function InstanceDown({ since }: { since: string }) {
+function InstanceDown({ since, why }: { since: string; why?: string | undefined }) {
   const setup = useMySetup(true)
   const change = useSetMyWatch()
   const ready = useInstanceReady()
@@ -36,8 +36,9 @@ function InstanceDown({ since }: { since: string }) {
       <p className="text-sm font-semibold">Your instance is not answering</p>
       <p className="text-xs leading-relaxed text-slate-400">
         Root has not reached it since {new Date(since).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}.
-        If it runs on your own machine, that machine may be off, asleep or offline; once it answers, signing in here takes you straight to it again.
+        {!why && ' If it runs on your own machine, that machine may be off, asleep or offline; once it answers, signing in here takes you straight to it again.'}
       </p>
+      {why && <p role="alert" className="text-xs leading-relaxed text-rose-300">{why}</p>}
       <a href={INSTANCE_GO_URL} className="inline-block text-xs font-semibold text-sky-300 hover:text-sky-200">Try to open it anyway</a>
       {watch && <UnreachableSwitch view={watch} saving={change.isPending} error={change.error} onChange={(on) => change.mutate(on)} />}
     </div>
@@ -90,7 +91,7 @@ export default function NoInstance({ hasInstance, unreachableSince, signInWaitin
     <div className="flex min-h-screen items-center justify-center bg-[var(--bark-900)] p-6 text-slate-100">
       <div className="w-full max-w-xl space-y-4 rounded-2xl border border-[var(--bark-700)] bg-[var(--bark-800)] p-8">
         {hasInstance && unreachableSince ? (
-          <InstanceDown since={unreachableSince} />
+          <InstanceDown since={unreachableSince} why={signInWaiting} />
         ) : hasInstance && signInWaiting ? (
           <div className="space-y-2" role="status">
             <p className="text-sm font-semibold">Your Koala is not ready for sign-in yet</p>
