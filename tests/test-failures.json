@@ -94,6 +94,10 @@
   {
    "at": "2026-11-24T18:09:11.758Z",
    "why": "exited with code 1"
+  },
+  {
+   "at": "2026-12-03T00:37:25.243Z",
+   "why": "exited with code 1"
   }
  ],
  "tests/odoo-release-live.ts": [
