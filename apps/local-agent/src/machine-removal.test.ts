@@ -47,11 +47,15 @@ describe('removing this machine, as root asks or as the reset does', () => {
   });
 });
 
-const resettable = async (has: boolean) => {
+const resettable = async (has: boolean, mesh: { loggedOut: boolean } = { loggedOut: false }) => {
   const host = mock<ClusterHost>();
   const ran: string[] = [];
   host.exists.calledWith(K3S_RESET).mockResolvedValue(has);
-  host.run.mockImplementation(async (file, args) => { ran.push([file, ...args].join(' ')); return ''; });
+  host.run.mockImplementation(async (file, args) => {
+    if (file === 'tailscale' && args.join(' ') === 'debug prefs') return JSON.stringify({ LoggedOut: mesh.loggedOut });
+    ran.push([file, ...args].join(' '));
+    return '';
+  });
   const config = await mkdtemp(path.join(os.tmpdir(), 'koala-start-over-'));
   const env = { XDG_CONFIG_HOME: config };
   await mkdir(path.dirname(configFile(env)), { recursive: true });
@@ -68,6 +72,17 @@ describe('starting this machine over, as dev\'s reset does, without a password',
       expect(machine.ran).toEqual([`sudo -n ${K3S_RESET}`, 'tailscale logout', 'systemctl --user disable --now koala-machine.service']);
       expect(machine.host.wanted).toHaveBeenCalledWith(false);
       expect(machine.host.letKoalaGo).toHaveBeenCalledOnce();
+      expect(machine.settingsKept()).toBe(false);
+    } finally {
+      await machine.done();
+    }
+  });
+
+  it('leaves the private network alone when this machine is already signed out of it, which needs no operator', async () => {
+    const machine = await resettable(true, { loggedOut: true });
+    try {
+      await startOver(machine.host, () => undefined, machine.env, machine.processes);
+      expect(machine.ran).toEqual([`sudo -n ${K3S_RESET}`, 'systemctl --user disable --now koala-machine.service']);
       expect(machine.settingsKept()).toBe(false);
     } finally {
       await machine.done();
