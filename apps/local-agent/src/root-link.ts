@@ -2,6 +2,8 @@ import { io, type Socket } from 'socket.io-client';
 import { PLACE_KOALA, STOP_KOALA } from '@koala/engine-core/koala-install';
 import { MACHINE_CLIENT_TOKEN, MACHINE_KEY_REPLACE } from '@koala/engine-core/machine-join';
 import { keyReplacementFrom, type KeyReplacement } from '@koala/engine-core/root-client';
+import type { Reopening } from '@koala/engine-core/reopening';
+import { connectsAgainByItself } from './link-again.js';
 
 export interface Koala {
   url: string;
@@ -20,6 +22,7 @@ export interface RootLinkOptions {
   onReplaceKey?: ((offer: KeyReplacement) => Promise<void>) | undefined;
   say: (line: string) => void;
   connect?: ((url: string, options: Parameters<typeof io>[1]) => Socket) | undefined;
+  again?: Reopening | undefined;
 }
 
 export interface RootLink {
@@ -112,11 +115,13 @@ export function linkToRoot(options: RootLinkOptions): RootLink {
     }
     options.onKoala(koala);
   });
+  let closed = false;
   socket.on('disconnect', (reason) => say(`root disconnected: ${reason}`));
   socket.on('connect_error', (err: Error) => say(`root refused or could not be reached: ${err.message}`));
+  connectsAgainByItself(socket, { to: 'root', say, stopped: () => Boolean(removal) || closed, again: options.again });
   return {
     socket,
     askKoala,
-    close: () => { socket.close(); },
+    close: () => { closed = true; socket.close(); },
   };
 }

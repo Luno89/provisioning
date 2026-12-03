@@ -5,7 +5,7 @@ const opened = vi.hoisted(() => ({ auth: [] as Array<(answer: (data: Record<stri
 vi.mock('socket.io-client', () => ({
   io: (_url: string, options: { auth: (answer: (data: Record<string, unknown>) => void) => void }) => {
     opened.auth.push(options.auth);
-    return { emit: () => undefined };
+    return { emit: () => undefined, on: () => undefined, close: () => undefined, connect: () => undefined };
   },
 }));
 
@@ -74,6 +74,18 @@ describe('a machine keeping its token for its Koala fresh', () => {
     expect(machine.applied).toEqual([]);
     expect(machine.said).toEqual(['this machine could not take a fresh token for its Koala from root (invalid_client); its Koala\'s Temporal stops taking its calls once the one it holds ends, and it takes a fresh one as it starts its work again']);
     expect(machine.waits).toHaveLength(1);
+  });
+
+  it('asks root again after a pause when root cannot be reached just then, as while root restarts, and goes on renewing once it answers', async () => {
+    const machine = world([new TypeError('fetch failed'), 'access-2']);
+    machine.fresh();
+    await machine.elapse();
+    expect(machine.applied).toEqual([]);
+    expect(machine.said).toEqual(['root could not give this machine a fresh token for its Koala just now (the connection to it failed (fetch failed)); it asks again in 5 s']);
+    expect(machine.waits.map((wait) => wait.ms)).toEqual([60_000, 5_000]);
+    await machine.elapse();
+    expect(machine.applied).toEqual(['access-2']);
+    expect(machine.waits.map((wait) => wait.ms)).toEqual([60_000, 5_000, 60_000]);
   });
 
   it('says so, waiting on nothing, when it holds no token for its Koala to keep fresh', () => {
