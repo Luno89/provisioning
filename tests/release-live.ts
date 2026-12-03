@@ -485,12 +485,12 @@ async function main(): Promise<void> {
 
     step('the owner\'s Koala, reached through root\'s Caddy and across the mesh, records the address the owner came from, as root does, never root\'s own');
     const signedInFrom = async (session: Promise<Hop>) => (json<{ sessions: { current: boolean; address: string | null }[] }>(await session)).sessions.find((entry) => entry.current)?.address ?? null;
-    const atRoot = await signedInFrom(asOwner('/api/auth/sessions'));
-    const atKoala = await signedInFrom(onInstance('/api/auth/sessions'));
-    assert.ok(atRoot, 'root recorded no address for the owner\'s session');
-    assert.equal(atKoala, atRoot, `the owner's Koala recorded ${String(atKoala)} for the session root recorded from ${atRoot}`);
-    assert.ok(!/^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(atKoala ?? ''), `the owner's Koala recorded the mesh address ${String(atKoala)}, so it saw root's Caddy rather than the visitor`);
-    note(`both root and the owner's Koala show the session signed in from ${atRoot}`);
+    const rootSaw = await signedInFrom(asOwner('/api/auth/sessions'));
+    const koalaSaw = await signedInFrom(onInstance('/api/auth/sessions'));
+    assert.ok(rootSaw, 'root recorded no address for the owner\'s session');
+    assert.equal(koalaSaw, rootSaw, `the owner's Koala recorded ${String(koalaSaw)} for the session root recorded from ${rootSaw}`);
+    assert.ok(!/^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(koalaSaw ?? ''), `the owner's Koala recorded the mesh address ${String(koalaSaw)}, so it saw root's Caddy rather than the visitor`);
+    note(`both root and the owner's Koala show the session signed in from ${rootSaw}`);
     assert.ok(landed.startCookie?.startsWith('__Host-koala_sid='), `the sign-in was not bound to this browser with a __Host- cookie: ${landed.startCookie}`);
     const sessionLine = landed.setCookies.find((line) => /^__Host-koala_sid=/.test(line)) ?? '';
     const attributes = sessionLine.split(';').slice(1).map((part) => part.trim().toLowerCase());
