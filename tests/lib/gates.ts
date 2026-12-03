@@ -23,7 +23,6 @@ export const E2E_STEPS: GateStep[] = [
   { name: 'the machine Koala runs on reports its GPUs, Koala readies them, a model deployed on one answers and too many are refused', script: 'test:gpu-live' },
   { name: 'v1 in a browser: signed in through root, this machine and its GPUs, vLLM and TabbyAPI deployed through the wizard and chatted with', script: 'test:v1-live' },
   { name: 'files on MinIO, share links, an attachment', script: 'test:files-live' },
-  { name: 'what was made in a live Odoo brought into git', script: 'test:odoo-customizations-live' },
   { name: 'the mechanics checks', script: 'test:checks-live' },
 ];
 

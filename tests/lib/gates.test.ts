@@ -79,10 +79,15 @@ describe('the gates', () => {
   it('run the suites that prove the dev stack itself in ship, which starts that stack fresh, and keep the release for suites that build a world of their own', () => {
     const shipped = E2E_STEPS.map((step) => step.script);
     const released = RELEASE_STEPS.map((step) => step.script);
-    for (const devSuite of ['test:files-live', 'test:odoo-customizations-live']) {
+    for (const devSuite of ['test:files-live', 'test:odoo-release-live']) {
       expect(shipped).toContain(devSuite);
       expect(released).not.toContain(devSuite);
     }
+  });
+
+  it('run the Odoo release flow once, with what was made in the live app brought into git, rather than the whole flow twice', () => {
+    const scripts = [...SHIP_STEPS, ...RELEASE_STEPS].map((step) => step.script);
+    expect(scripts.filter((script) => script.startsWith('test:odoo-'))).toEqual(['test:odoo-release-live']);
   });
 
   it('prove sign-in across separate processes before main, not only at release', () => {

@@ -59,7 +59,6 @@
     "drift": "tsx tests/alignment/drift-cli.ts",
     "test:checks-live": "cd apps/backend && tsx ../../tests/lib/run-live.ts checks-live",
     "test:odoo-release-live": "cd apps/backend && tsx ../../tests/lib/run-live.ts odoo-release-live",
-    "test:odoo-customizations-live": "cd apps/backend && tsx ../../tests/lib/run-live.ts odoo-customizations-live",
     "test:restore-live": "cd apps/backend && tsx ../../tests/lib/run-live.ts restore-live",
     "test:instance-live": "cd apps/backend && tsx ../../tests/lib/run-live.ts instance-live",
     "test:routing-live": "cd apps/backend && tsx ../../tests/lib/run-live.ts routing-live",
