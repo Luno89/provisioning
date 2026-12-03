@@ -128,7 +128,7 @@ export async function startBackend(mount: (site: Site) => void | Promise<void>, 
   const passwords = new PasswordService({ db, codeKey: CODE_KEY, auth: authService, breached: loadBreachedPasswords(), revocations })
   const devices = devicesFor({ auth, store: db.accounts, authService, ...(asInstance ? {} : { revocations }) })
 
-  app.use('/api', auth.requireAuth)
+  if (!throughRoot) app.use('/api', auth.requireAuth)
   app.use(express.json({ limit: JSON_LIMITS.signedIn }))
   if (world) world.mount(app, { authService, codeKey: CODE_KEY, devices })
   app.use('/api/auth', authRouter({ db, authService, auth, devices, codeKey: CODE_KEY, appUrl: origin, start: START_PATH, interactionPath: INTERACTION_PATH, accounts: !asInstance, revocations, passwords }))
