@@ -3,7 +3,7 @@ import axios, { type AxiosInstance } from 'axios';
 import { chromium, expect, type BrowserContext, type Page } from '@playwright/test';
 import { workflowOfRun } from '../apps/backend/src/engine-host/temporal/contracts.js';
 import { TABBYAPI_IMAGE, VLLM_IMAGE } from '../apps/backend/src/infrastructure/lib/model-images.js';
-import { DEV_NAMESPACE, devKoalaApi, devKoalaDatabase, devKoalaEnv, devKoalaPage, devKoalaTemporal, devKubectl, devOwner, devOwnerSignIn, devPortForward, devRootPage, type DevPortForward } from './lib/dev-stack.js';
+import { DEV_NAMESPACE, devKoalaApi, devKoalaDatabase, devKoalaEnv, devKoalaPage, devKoalaTemporal, devKubectl, devKubectlCluster, devOwner, devOwnerSignIn, devPortForward, devRootPage, type DevPortForward } from './lib/dev-stack.js';
 import { forgetWhatRunsLeft } from './lib/forget-test-runs.js';
 import { madeHere } from './lib/made-here.js';
 import { nothingWentWrong, watched, type Watched } from './lib/watched-page.js';
@@ -45,6 +45,7 @@ interface Served {
   image: string;
   wizard: (page: Page, name: string, clusterId: string) => Promise<void>;
   generated: (namespace: string) => Promise<{ tokens: () => Promise<number>; stop: () => void }>;
+  window?: () => Promise<number | undefined>;
 }
 
 const VLLM: Served = {
@@ -78,6 +79,7 @@ const VLLM: Served = {
     const forward = await devPortForward(namespace, `svc/${service.metadata.name}`, `${LOCAL_PORT}:8000`);
     return { tokens: () => vllmTokens(LOCAL_PORT), stop: () => { forward.stop(); } };
   },
+  window: async () => ((await axios.get(`http://127.0.0.1:${LOCAL_PORT}/v1/models`, { proxy: false })).data as { data: { max_model_len?: number }[] }).data[0]?.max_model_len,
 };
 
 const TABBY: Served = {
@@ -160,10 +162,19 @@ async function main(): Promise<void> {
     const images = (await devKubectl(running.namespace ?? NAME, 'get', 'pods', '-o', 'jsonpath={.items[*].spec.containers[*].image}')).split(/\s+/);
     assert.ok(images.includes(served.image), `${served.app} runs ${images.join(', ')}, not the build Koala pins, ${served.image}`);
     console.log(`  it runs the build Koala pins: ${served.image}`);
+    const pods = JSON.parse(await devKubectl(running.namespace ?? NAME, 'get', 'pods', '-o', 'json')) as { items: { spec: { containers: { resources?: { limits?: Record<string, string> } }[] } }[] };
+    assert.deepEqual(pods.items.flatMap((pod) => pod.spec.containers.map((container) => container.resources?.limits?.['nvidia.com/gpu'])).filter(Boolean), ['1'], `${served.app}'s pod does not hold exactly the one GPU asked for`);
+    console.log('  its pod holds one GPU');
     nothingWentWrong(seen, 'deploying');
 
     const generation = await served.generated(running.namespace ?? NAME);
     stopWatching = generation.stop;
+    if (served.window) {
+      const window = await until(`${served.app} saying the window it serves`, async () => (await served.window!()) ?? waiting('its /v1/models names no max_model_len yet'));
+      const listed = ((await api.get('/api/models')).data as { id: string; contextTokens?: number }[]).find((entry) => entry.id === deploymentId);
+      assert.equal(listed?.contextTokens, window, `Koala lists ${NAME} with a window of ${String(listed?.contextTokens)}, and ${served.app} serves ${window}`);
+      console.log(`  Koala lists the window ${served.app} serves: ${window} tokens`);
+    }
     const tokensBefore = await until('the model\'s generation count', async () => generation.tokens(), async () => {
       const found = (await mine(api)).find((entry) => entry.id === deploymentId);
       return found && found.status !== 'failed' ? undefined : `${NAME} is ${found ? 'failed' : 'gone'}, so it will not report tokens`;
@@ -272,7 +283,9 @@ async function main(): Promise<void> {
     const koalasOwn = contents.workloads.filter((workload) => workload.namespace === DEV_NAMESPACE);
     assert.ok(koalasOwn.length > 0, `the cluster page lists none of Koala's own pods in ${DEV_NAMESPACE}`);
     assert.deepEqual(koalasOwn.filter((workload) => workload.group !== 'platform').map((workload) => `${workload.name} (${workload.group})`), [], 'Koala\'s own pods are listed as something other than the platform');
-    console.log(`  ${device.name} online; ${gpusOnMyMachines}, on My Machines and its cluster card`);
+    const advertised = (JSON.parse(await devKubectlCluster('get', 'nodes', '-o', 'json')) as { items: { status: { allocatable: Record<string, string> } }[] }).items.reduce((sum, node) => sum + Number(node.status.allocatable['nvidia.com/gpu'] ?? 0), 0);
+    assert.equal(advertised, 2, `the machine's node advertises ${advertised} NVIDIA GPUs to the scheduler, not the two it reports`);
+    console.log(`  ${device.name} online; ${gpusOnMyMachines}, on My Machines and its cluster card, and its node advertises both to the scheduler`);
     nothingWentWrong(watching, 'My Machines and the cluster card');
 
     step('no app on this machine asks for its GPUs before the suite deploys, as a reset leaves it');

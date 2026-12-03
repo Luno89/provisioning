@@ -85,6 +85,11 @@ describe('the gates', () => {
     }
   });
 
+  it('prove the GPUs once, in v1-live, which deploys on them through the browser, rather than again in a suite of their own', () => {
+    expect(SHIP_STEPS.map((step) => step.script)).toContain('test:v1-live');
+    expect([...SHIP_STEPS, ...RELEASE_STEPS].map((step) => step.script)).not.toContain('test:gpu-live');
+  });
+
   it('run the Odoo release flow once, with what was made in the live app brought into git, rather than the whole flow twice', () => {
     const scripts = [...SHIP_STEPS, ...RELEASE_STEPS].map((step) => step.script);
     expect(scripts.filter((script) => script.startsWith('test:odoo-'))).toEqual(['test:odoo-release-live']);
