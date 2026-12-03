@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clusterUnanswered, failureOf, ignore, tokenAlreadyGone } from './failures.js';
+import { clusterNotAnswered, clusterUnanswered, failureOf, ignore, stillDown, tokenAlreadyGone } from './failures.js';
 
 describe('a service that listens on a socket file', () => {
   it('is not answering yet, rather than gone for good, while the file it will listen on is not there', () => {
@@ -51,6 +51,23 @@ describe('what a cluster\'s client said when its API did not answer', () => {
   it('is nothing when the API answered and refused or the request was wrong', () => {
     expect(clusterUnanswered('Error from server (Forbidden): secrets is forbidden', 'cluster-command')).toBeUndefined();
     expect(clusterUnanswered('Error: Unsupported argument\nAn argument named "replicas" is not expected here.', 'another-program')).toBeUndefined();
+  });
+});
+
+describe('a failure because the cluster did not answer', () => {
+  const unanswered = 'Error: Failed to load state: Get "https://10.43.0.1:443/api/v1/namespaces/koala/secrets": net/http: TLS handshake timeout';
+
+  it('names the line that said so, whether kubectl said it or the failure it was found in is behind another', () => {
+    const kubectl = Object.assign(new Error('kubectl failed'), { name: 'ClusterCommandFailed', result: { code: 1, stdout: '', stderr: 'error: unexpected EOF\n' } });
+    expect(clusterNotAnswered(kubectl)).toBe('error: unexpected EOF');
+    const terraform = Object.assign(new Error('terraform deploy ended with 1'), { stdout: '', stderr: `Initializing the backend...\n${unanswered}\n` });
+    expect(clusterNotAnswered(Object.assign(stillDown(`the cluster did not answer Terraform for platform-egress: ${unanswered}`), { cause: terraform }))).toBe(unanswered);
+  });
+
+  it('is nothing for a failure the cluster answered, or one that is not the cluster\'s', () => {
+    expect(clusterNotAnswered(Object.assign(new Error('kubectl failed'), { name: 'ClusterCommandFailed', result: { code: 1, stdout: '', stderr: 'Error from server (Forbidden): secrets is forbidden' } }))).toBeUndefined();
+    expect(clusterNotAnswered(stillDown('root is not answering'))).toBeUndefined();
+    expect(clusterNotAnswered(Object.assign(new Error('fetch failed'), { cause: Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' }) }))).toBeUndefined();
   });
 });
 

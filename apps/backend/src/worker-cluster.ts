@@ -47,7 +47,7 @@ export const clusterActivities = (steps: ClusterSteps, setup: ClusterSetup, hugg
       DownloadModelActivity: (args: DownloadModelArgs) => DownloadModelActivity(args, steps, huggingFace),
       VerifyGpuRuntimeActivity: (args: VerifyGpuRuntimeArgs) => VerifyGpuRuntimeActivity(args, steps),
       RunPipelineActivity: (args: RunPipelineArgs) => RunPipelineActivity(args, steps),
-      ProvisionPieceActivity: (run: ProvisionPieceRun) => ProvisionPieceActivity(run, { steps, place: setup.place, lines: setup.lines, signal: Context.current().cancellationSignal }),
+      ProvisionPieceActivity: (run: ProvisionPieceRun) => ProvisionPieceActivity(run, { steps, place: setup.place, lines: setup.lines, attempt: Context.current().info.attempt, signal: Context.current().cancellationSignal }),
 });
 
 export async function startClusterWorker(settings: ClusterWorkerSettings) {

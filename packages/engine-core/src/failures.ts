@@ -169,4 +169,14 @@ function clusterUnreachable(error: unknown): string | undefined {
   return said === undefined ? undefined : clusterUnanswered(said, nameOf(error) === 'ClusterCommandFailed' ? 'cluster-command' : 'another-program');
 }
 
+export function clusterNotAnswered(error: unknown): string | undefined {
+  const seen = new Set<unknown>();
+  for (let one = error; one !== undefined && one !== null && !seen.has(one); one = field(one, 'cause')) {
+    seen.add(one);
+    const line = clusterUnreachable(one);
+    if (line) return line;
+  }
+  return undefined;
+}
+
 export const WAITING_RETRY = { initialInterval: '5s', backoffCoefficient: 2, maximumInterval: '1m' } as const;
