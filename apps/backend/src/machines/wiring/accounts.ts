@@ -3,6 +3,7 @@ import type { Database, DependencyStates, Watching } from '../../platform/index.
 import { PLACE_KOALA, STOP_KOALA, type KoalaStop, type PlacedKoala } from '@koala/engine-core/koala-install';
 import { MACHINE_CLIENT_TOKEN, MACHINE_KEY_REPLACE } from '@koala/engine-core/machine-join';
 import { machineKeyDue } from '@koala/engine-core/root-client';
+import { refusedForNow } from '@koala/engine-core/socket-again';
 import type { MachineAccounts, MachineClients, MachineKoala } from '../services/MachineAccounts.js';
 import { keyReplacedOf, type KeyReplaced } from '../lib/machines.js';
 import type { KoalaInstalls } from '../services/KoalaInstalls.js';
@@ -43,7 +44,7 @@ export function wireMachineAccounts(deps: {
       if (!caller) return next(new Error('Unauthorized'));
       admitted.set(socket, { deviceId: caller.deviceId, until: caller.until, keyEnds: caller.keyEnds });
       return next();
-    }, (err: Error) => next(new Error(`Koala could not look up this machine just now (${err.message}); it connects again by itself`)));
+    }, (err: Error) => next(refusedForNow(`Koala could not look up this machine just now (${err.message}); it connects again by itself`)));
   });
 
   namespace.on('connection', (socket) => {

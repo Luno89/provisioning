@@ -3,6 +3,7 @@ import type { UserMetadata } from '../lib/types.js';
 import type { SocketSession } from '../lib/session-sockets.js';
 import type { SessionSockets } from '../services/SessionSockets.js';
 import type { Auth } from './auth.js';
+import { refusedForNow, TRY_AGAIN } from '@koala/engine-core/socket-again';
 
 export interface SocketSignInDeps {
   auth: Pick<Auth, 'sessionOf' | 'sessionHandle'>;
@@ -14,7 +15,7 @@ interface SignedInData {
   session?: SocketSession;
 }
 
-export const SIGN_IN_UNCHECKED = { tryAgain: true } as const;
+export const SIGN_IN_UNCHECKED = TRY_AGAIN;
 
 const signedInData = (socket: Socket): SignedInData => socket.data as SignedInData;
 
@@ -52,7 +53,10 @@ export function signSocketsIn(io: SocketServer, deps: SocketSignInDeps): SignedI
   return {
     stopTaking: () => {
       stopping = true;
-      io.disconnectSockets(true);
+      for (const namespace of io._nsps.values()) {
+        if (namespace !== io.sockets) namespace.use((_socket, next) => next(refusedForNow('this backend is stopping; try again')));
+        namespace.disconnectSockets(true);
+      }
     },
   };
 }

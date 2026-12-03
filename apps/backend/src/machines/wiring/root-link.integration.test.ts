@@ -16,6 +16,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { heldMachineKey } from '../../../../local-agent/src/machine-key.js';
+import { tryAgainAfterRefusal } from '@koala/engine-core/socket-again';
 import { joiningRoot } from '../testing/joining-root.js';
 import { HeadscaleService } from '../../infrastructure/index.js';
 import { startHeadscaleStandIn } from '../../infrastructure/testing/headscale-stand-in.js';
@@ -24,7 +25,7 @@ import { testDataDir } from '../../platform/testing/data-dir.js';
 const DAY = 24 * 3600 * 1000;
 const closers = closedAfterEach();
 
-async function root(clock: () => Date, koala: { url: string; audience: string } | null = { url: 'http://koala.test', audience: 'inst-1' }, removals?: MachineRemovals) {
+async function root(clock: () => Date, koala: { url: string; audience: string } | null = { url: 'http://koala.test', audience: 'inst-1' }, removals?: MachineRemovals, lookups?: (db: Database) => ReturnType<typeof machineClientsAt>) {
   const db: Database = await testDatabase();
   const headscale = await startHeadscaleStandIn();
   closers.push(() => headscale.close());
@@ -32,7 +33,7 @@ async function root(clock: () => Date, koala: { url: string; audience: string } 
   const io = new SocketServer(server);
   let accounts: MachineAccounts | undefined;
   const dependencies = new DependencyStates({ process: 'backend', described: ['mongo', 'temporal'] });
-  const sockets = wireMachineAccounts({ io, db, clients: machineClientsAt(db), accounts: () => accounts!, installs: () => ({ connected: async () => undefined }), dependencies, now: clock });
+  const sockets = wireMachineAccounts({ io, db, clients: lookups ? lookups(db) : machineClientsAt(db), accounts: () => accounts!, installs: () => ({ connected: async () => undefined }), dependencies, now: clock });
   closers.push(() => sockets.watched.close());
   await sockets.watched.ready;
   accounts = new MachineAccounts({
@@ -77,6 +78,21 @@ function removedLink(world: { url: string; db: Database }, onRemoved: () => Prom
 }
 
 describe('a machine agent\'s link to root, against root\'s real socket', () => {
+  it('is refused only for now when root cannot look the machine up just then, and connects again by itself once root can', async () => {
+    let failures = 1;
+    const world = await root(() => ISSUED, undefined, undefined, (db) => {
+      const clients = machineClientsAt(db);
+      return { ...clients, machineCaller: async (token: string) => (failures-- > 0 ? Promise.reject(new Error('Mongo is not answering')) : clients.machineCaller(token)) };
+    });
+    await machine(world.db, ISSUED);
+    const immediately = { get seconds() { return 0; }, take: () => 0, later: () => { throw new Error('asked again through after()'); }, after: async () => undefined, reset: () => undefined };
+    const link = linkToRoot({ rootUrl: world.url, client: keyOf(world.db), meshIp: async () => undefined, onKoala: () => undefined, onRemoved: () => undefined, say: () => undefined, again: immediately });
+    closers.push(() => link.close());
+    const refused = await new Promise<unknown>((heard) => link.socket.once('connect_error', heard));
+    expect(tryAgainAfterRefusal(refused)).toBe(true);
+    await until(() => (link.socket.connected ? true : undefined));
+  });
+
   it('replaces its key when root offers it one as its key nears its end, and root records why when it could not', async () => {
     const now = new Date();
     const { db, url } = await root(() => now);

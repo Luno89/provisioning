@@ -9,6 +9,7 @@ import { testDatabase } from '../lib/test-database.js';
 import { SessionSockets } from '../services/SessionSockets.js';
 import { rootAuthOver } from '../testing/root-auth.js';
 import { openRoutesOf } from '../../open-routes.js';
+import { socketsEndAfterSessions } from '../wiring/revocation-sockets.js';
 
 const closing: Array<() => Promise<void>> = [];
 
@@ -23,7 +24,7 @@ async function serve(failing = false) {
   const world = rootAuthOver(db, { open: openRoutesOf('root') });
   const { auth: real, sessions, revocations } = world;
   sessions.onEnd((sessionId) => sessionSockets.end({ kind: 'session', sessionId }));
-  revocations.listen(async (revoked) => { sessionSockets.end({ kind: 'person', personId: revoked.personId, before: Date.parse(revoked.at) }); });
+  socketsEndAfterSessions(revocations, sessions, sessionSockets);
   const auth = failing ? { ...real, sessionOf: async () => { throw new Error('the database did not answer'); } } : real;
   const app = express();
   world.mount(app);
@@ -39,7 +40,7 @@ async function serve(failing = false) {
     const out = await fetch(`${url}/out`, { method: 'POST', headers: { cookie } });
     if (out.status !== 200) throw new Error(`signing out answered ${out.status}`);
   };
-  return { revocations, sessionSockets, url, signIn, signOut, signedIn };
+  return { revocations, sessionSockets, url, signIn, signOut, signedIn, io };
 }
 
 const opened = (url: string, cookie: string): Promise<{ socket: ClientSocket; closed: Promise<string> }> => new Promise((resolve, reject) => {
@@ -104,6 +105,25 @@ describe('a backend that starts stopping while another takes over', () => {
     expect(refused.message).toBe('this backend is stopping; try again');
     expect(refused.data).toEqual({ tryAgain: true });
     expect(sessionSockets.size).toBe(0);
+  });
+
+  it('closes the machines\' connections too and asks each new one to try again, so its drain is not held open by them', async () => {
+    const { url, signedIn, io } = await serve();
+    io.of('/agent').use((_socket, next) => next());
+    const machineOn = (): Promise<{ socket: ClientSocket; closed: Promise<string> } | Error & { data?: unknown }> => new Promise((resolve) => {
+      const socket = connect(`${url}/agent`, { transports: ['websocket'], reconnection: false, forceNew: true });
+      closing.push(async () => { socket.close(); });
+      const closed = new Promise<string>((done) => socket.on('disconnect', (reason) => done(reason)));
+      socket.on('connect', () => resolve({ socket, closed }));
+      socket.on('connect_error', (err: Error & { data?: unknown }) => resolve(err));
+    });
+    const machine = await machineOn();
+    if (machine instanceof Error) throw machine;
+    signedIn.stopTaking();
+    expect(io.of('/agent').sockets.size).toBe(0);
+    expect(await machine.closed).toBe('io server disconnect');
+    const refused = await machineOn();
+    expect(refused instanceof Error ? refused.data : 'it connected').toEqual({ tryAgain: true });
   });
 });
 

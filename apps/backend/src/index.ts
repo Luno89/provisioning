@@ -64,6 +64,7 @@ import { collectorEndpoint, collectorSink, NotificationService, PushService, vap
 import { stopBackend } from './platform/wiring/shutdown.js';
 import { openRoutesOf } from './open-routes.js';
 import { appsToName } from './projects/index.js';
+import { socketsEndAfterSessions } from './platform/wiring/revocation-sockets.js';
 
 const startsHere = process.env.NODE_ENV !== 'test';
 if (startsHere) dotenv.config({ quiet: true });
@@ -256,7 +257,7 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
   const passwords = new PasswordService({ db, codeKey: keys.data, auth: authService, breached: loadBreachedPasswords(), revocations });
   const sessionSockets = new SessionSockets();
   browserSessions.onEnd((sessionId) => sessionSockets.end({ kind: 'session', sessionId }));
-  revocations.listen(async (revoked) => { sessionSockets.end({ kind: 'person', personId: revoked.personId, before: Date.parse(revoked.at), except: revoked.kept?.session }); });
+  socketsEndAfterSessions(revocations, browserSessions, sessionSockets);
   app.set('trust proxy', settings.trustProxy);
   app.use(inFlightLimit());
   app.use(cors({

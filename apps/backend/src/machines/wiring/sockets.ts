@@ -16,6 +16,7 @@ import { podLogTarget, PodLogTails, type ClusterService, type AppService } from 
 import type { MachineClusters } from '../services/MachineClusters.js';
 import { reportedCluster } from '../lib/machine-clusters.js';
 import { machineAdmission, type MachineAdmission, type MachineTokens } from './machine-admission.js';
+import { refusedForNow } from '@koala/engine-core/socket-again';
 
 const LOG_TAIL_LINES = 200;
 
@@ -76,7 +77,7 @@ export function wireSockets(deps: SocketsWiringDeps): SignedInSockets {
       if (typeof admission === 'string') return next(new Error(admission));
       admitted.set(socket, admission);
       return next();
-    }, (err: Error) => next(new Error(`Koala could not look up this machine just now (${err.message}); it connects again by itself`)));
+    }, (err: Error) => next(refusedForNow(`Koala could not look up this machine just now (${err.message}); it connects again by itself`)));
   });
   const runWatch = deps.runs ? new MachineRunWatch(deps.runs) : undefined;
   agentNamespace.on('connection', (socket) => {

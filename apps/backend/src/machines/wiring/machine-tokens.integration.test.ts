@@ -13,6 +13,7 @@ import { afterEach, beforeEach, describe, expect, inject, it, vi } from 'vitest'
 import { HeadscaleService } from '../../infrastructure/index.js';
 import { startHeadscaleStandIn, type HeadscaleStandIn } from '../../infrastructure/testing/headscale-stand-in.js';
 import { testDataDir } from '../../platform/testing/data-dir.js';
+import { tryAgainAfterRefusal } from '@koala/engine-core/socket-again';
 import { emptiedEachTime } from '../../platform/lib/test-database.js';
 import type { MongoDB } from '../../platform/lib/mongo-db.js';
 import type { Watching } from '../../platform/lib/change-streams.js';
@@ -332,6 +333,20 @@ describe('a machine\'s token from root for its Koala, at the Koala\'s socket', (
     const gone = await access();
     await db.machines.deleteLocalAgentDevice('desk');
     expect((await work(gone)).error).toBe('this machine is not one of this Koala\'s: run the command from My Machines again');
+  });
+
+  it('refuses the machine only for now when it cannot look the machine up just then, so the machine connects again by itself', async () => {
+    await saveDesk();
+    const token = await access();
+    const lookup = vi.spyOn(db.machines, 'getLocalAgentDevices').mockRejectedValueOnce(new Error('Mongo is not answering'));
+    try {
+      const socket = connect(`${url}/agent`, { auth: { token }, transports: ['websocket'], reconnection: false, forceNew: true });
+      clients.push(socket);
+      const refused = await new Promise<unknown>((heard) => socket.once('connect_error', heard));
+      expect(tryAgainAfterRefusal(refused)).toBe(true);
+    } finally {
+      lookup.mockRestore();
+    }
   });
 
   it('closes the machine\'s connection at the first thing it sends once its token has run out', async () => {
