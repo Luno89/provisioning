@@ -212,9 +212,6 @@ async function main(): Promise<void> {
     assert.equal(traces.find((trace) => trace.node === 'done')?.finish?.outcome, 'ok', 'the run did not finish ok');
     assert.equal(traces.find((trace) => trace.node === 'stamp')?.outputs?.host, 'workspace', 'the code did not run in a sandbox pod');
   };
-  await sandboxedRun('release-live-before');
-  note('a sandboxed run finished ok on the instance');
-
   const watchReports = async () => {
     let trail: Report[] = [noted([], await mine())[0]!];
     const timer = setInterval(() => { mine().then((seen) => { trail = noted(trail, seen); }, () => undefined); }, 2000);
@@ -233,6 +230,10 @@ async function main(): Promise<void> {
       return seen.status === 'installing' ? waiting(`root shows it ${seen.status}: ${seen.detail ?? ''}`) : true;
     }, gone);
     return { ended, trail: await stop() };
+  };
+  const rolledOut = async () => {
+    const names = (await kubectl(`get deploy -o jsonpath='{range .items[*]}{.metadata.name}{"\\n"}{end}'`)).trim().split('\n').filter(Boolean);
+    for (const name of names) await kubectl(`rollout status deploy/${name}`);
   };
   const deploymentImages = async () => Object.fromEntries((await kubectl(`get deploy -o jsonpath='{range .items[*]}{.metadata.name}={.spec.template.spec.containers[0].image}{"\\n"}{end}'`)).trim().split('\n').map((line) => line.split('=') as [string, string]));
   const allOn = async (tag: string) => {
@@ -400,6 +401,8 @@ async function main(): Promise<void> {
     assert.equal(json<{ publicExposureUrl: string }>(exposed).publicExposureUrl, `https://${appHost}`);
     await appAnswers();
     note(`https://${appHost} answers through root's Caddy and the instance's edge`);
+    await sandboxedRun('release-live-before');
+    note('a sandboxed run finished ok on the instance');
     const checkedIn = await checkIn('check-in-before');
     assert.ok(checkedIn.ended.includes('Complete'), `the first check-in did not complete: ${checkedIn.ended}`);
     assert.deepEqual(checkedIn.trail[checkedIn.trail.length - 1], { status: 'ready', detail: `Running ${previousTag}` });
@@ -520,7 +523,8 @@ async function main(): Promise<void> {
   await sh(root, `sudo sed -i 's|^INSTANCE_IMAGE_TAG=.*|INSTANCE_IMAGE_TAG=${nothing}|' ${REPO_DIR}/apps/backend/.env && sudo systemctl restart nowrinkles`);
   await until('root answering with the newer release', rootAnswers, gone);
   await sh(instance, `curl -fsSL ${ROOT_URL}/api/instances/chart.tgz -o /tmp/current-chart.tgz`);
-  await helm('upgrade instance /tmp/current-chart.tgz --reuse-values --wait --timeout 720h');
+  await helm('upgrade instance /tmp/current-chart.tgz --reuse-values');
+  await rolledOut();
   const stayed = await checkIn('check-in-held');
   assert.deepEqual(stayed.trail[stayed.trail.length - 1], { status: 'ready', detail: `Running ${candidateTag}` }, 'the instance moved with automatic updates off');
   const offered = (await updatesNow()).releases.find((row) => row.imageTag === nothing);
@@ -585,7 +589,8 @@ async function main(): Promise<void> {
     for (const revision of revisions) history.push({ revision, values: JSON.parse(await helm(`get values instance --revision ${revision} -o json`)) as { image?: { tag?: string } } });
     const target = revisionRunning(history, previousTag);
     assert.ok(target, `no helm revision ran ${previousTag}`);
-    await helm(`rollback instance ${target} --wait --timeout 720h`);
+    await helm(`rollback instance ${target}`);
+    await rolledOut();
     note(`helm rolled the instance back to revision ${target}`);
     const rolledBack = await checkIn('check-in-rolled-back');
     assert.ok(rolledBack.ended.includes('Complete'), `the check-in after the rollback did not complete: ${rolledBack.ended}`);
