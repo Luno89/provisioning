@@ -716,6 +716,8 @@ async function main(): Promise<void> {
     const joinAgain = await onInstance('/api/mesh/local-agents/join-code', { method: 'POST', body: {} });
     assert.equal(joinAgain.status, 201, joinAgain.body);
     await sh(instance, `${json<{ command: string }>(joinAgain).command} --yes --k3s-mirror ${k3s.url}`, true);
+    const [agentSince, settingsAt] = (await sh(instance, 'systemctl --user show koala-machine.service -p ActiveEnterTimestamp --timestamp=unix --value | tr -d @; stat -c %Y ~/.config/koala/machine.json')).trim().split('\n').map(Number);
+    assert.ok(agentSince! >= settingsAt!, `the join wrote the machine's settings at ${settingsAt} but left its agent running from ${agentSince}, so the agent goes on with the settings from before`);
     const rejoined = await until('the machine connecting again after the join ran again', async () => {
       const named = json<Machine[]>(await onInstance('/api/mesh/local-agents')).filter((machine) => machine.name === restarted.name);
       return named.length === 1 && named[0]!.online && named[0]!.connectedAt !== restarted.connectedAt ? named[0]! : waiting(`${named.length} machines named ${restarted.name}${named[0] ? `, ${named[0].online ? 'online' : 'offline'}, connected at ${named[0].connectedAt}` : ''}`);
