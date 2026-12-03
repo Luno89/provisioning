@@ -79,10 +79,14 @@ describe('the gates', () => {
   it('run the suites that prove the dev stack itself in ship, which starts that stack fresh, and keep the release for suites that build a world of their own', () => {
     const shipped = E2E_STEPS.map((step) => step.script);
     const released = RELEASE_STEPS.map((step) => step.script);
-    for (const devSuite of ['test:files-live', 'test:odoo-release-live']) {
+    for (const devSuite of ['test:odoo-release-live']) {
       expect(shipped).toContain(devSuite);
       expect(released).not.toContain(devSuite);
     }
+  });
+
+  it('prove a chat reading its attachment through the engine worker at the integration layer, rather than in a live suite of its own', () => {
+    expect([...SHIP_STEPS, ...RELEASE_STEPS].map((step) => step.script)).not.toContain('test:files-live');
   });
 
   it('prove the GPUs once, in v1-live, which deploys on them through the browser, rather than again in a suite of their own', () => {

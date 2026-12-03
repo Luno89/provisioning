@@ -20,7 +20,6 @@ export const E2E_STEPS: GateStep[] = [
   { name: 'a person in a browser: sign-in, a first model and a chat, Infrastructure, Settings, sign-out', script: 'test:browser-live' },
   { name: 'an Odoo release cut over and rolled back', script: 'test:odoo-release-live' },
   { name: 'v1 in a browser: signed in through root, this machine and its GPUs, vLLM and TabbyAPI deployed through the wizard and chatted with', script: 'test:v1-live' },
-  { name: 'files on MinIO, share links, an attachment', script: 'test:files-live' },
   { name: 'the mechanics checks', script: 'test:checks-live' },
 ];
 

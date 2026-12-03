@@ -1,7 +1,7 @@
 import { interceptorsOf, pollersOf, REFUSING_DELETING_WORK, untilPolling, watchedRun } from '@koala/engine-core/testing/temporal';
 import { afterAll, describe, expect, it } from 'vitest';
 import { startCorpusStandIn } from './engine/testing/corpus-stand-in.js';
-import { engineWorkerSettingsFrom, QUEUES } from './platform/index.js';
+import { engineWorkerSettingsFrom, getTemporalClient, QUEUES, type DependencyStates, type EngineWorkerSettings } from './platform/index.js';
 import { testIdentityKey } from './platform/testing/keys.js';
 import { workerWorld } from './platform/testing/worker-world.js';
 import { MockActivityEnvironment } from '@temporalio/testing';
@@ -10,8 +10,20 @@ import { createEngineWorker, engineWorkerSetup } from './worker-engine.js';
 import type { ToolCallArgs, ToolCallOutcome } from './engine-host/temporal/contracts.js';
 import { seedEngineTools } from './engine/index.js';
 import { anyOf } from './platform/lib/test-matchers.js';
-import { grantsOver } from './engine/testing/run-grants.js';
+import { grantsActingAsOwner, grantsOver } from './engine/testing/run-grants.js';
 import { asPerson } from './platform/lib/permissions.js';
+import { Readable } from 'node:stream';
+import { mkdir } from 'node:fs/promises';
+import { createModelService } from './models/wiring/model-wiring.js';
+import { InfrastructureService, terraformPlacesFor } from './infrastructure/index.js';
+import { createEndpointResolver, createRunStarter, createStoredAgentRegistry, directoryFromDatabase, startStreamWorker, workflowOfRun } from './engine-host/index.js';
+import { createModelNodes, hostNodesFor } from './engine-host/nodes/index.js';
+import { runCancelledVia } from './engine-host/temporal/run-cancellation.js';
+import { temporalWorkflowStarter } from './engine-host/temporal/workflow-starter.js';
+import { conversationBinding } from './engine-host/conversation-binding.js';
+import { storedFilesFor } from './files/wiring/files.js';
+import { ConversationTurnService } from './engine/services/ConversationTurnService.js';
+import { startModelStandIn } from './models/testing/model-stand-in.js';
 
 const { env, rootKey, placed, db } = await workerWorld();
 const away = 'http://127.0.0.1:1';
@@ -31,11 +43,39 @@ const placeFor = (role: 'root' | 'instance'): Record<string, string> => ({
     }),
 });
 
-const runningOnAnInstance = async () => {
-  const settings = engineWorkerSettingsFrom(placeFor('instance'));
+const runningOnAnInstance = async (over: Record<string, string> = {}) => {
+  const settings = engineWorkerSettingsFrom({ ...placeFor('instance'), ...over });
   const { dependencies } = await engineWorkerSetup(settings);
   const { worker, activities } = await createEngineWorker(settings, dependencies);
-  return { worker, activities, dependencies, ...watchedRun(worker) };
+  return { worker, activities, dependencies, settings, ...watchedRun(worker) };
+};
+
+const streamingFor = async (settings: EngineWorkerSettings, dependencies: DependencyStates) => {
+  const models = createModelService({ db, dataKey: settings.keys.data, role: settings.role, clusters: settings.clusters, infra: new InfrastructureService(terraformPlacesFor({ off: 'this test runs no Terraform' }, settings.dataDir)), endpointRules: { lab: settings.lab } });
+  const registry = createStoredAgentRegistry({ agents: directoryFromDatabase(db.engine), procedures: { list: (ownerId?: string) => db.engine.getProcedures(ownerId) } });
+  const files = storedFilesFor({ db, holdOpen: (tx, projectId) => db.projects.holdOpenIn(tx, projectId), minio: settings.tenant.minio, workflows: async () => (await getTemporalClient()).workflow, engineTaskQueue: QUEUES.engine, dataDir: settings.dataDir, dependencies });
+  const worker = await startStreamWorker({
+    io: { to: () => ({ emit: () => true }) },
+    turnLogs: db.engine,
+    deletions: { store: db.projects, titles: async () => (work) => work.type },
+    connection: settings,
+    services: {
+      registry,
+      endpoints: createEndpointResolver({ models, registry }),
+      streamNodes: hostNodesFor(createModelNodes({ registry, models }), ['stream']),
+      runCancelled: runCancelledVia(() => getTemporalClient(), dependencies),
+      storedFiles: files.activities,
+    },
+  });
+  const temporal = await getTemporalClient();
+  const runs = createRunStarter({
+    ...grantsActingAsOwner(db.engine),
+    registry,
+    workflows: () => temporalWorkflowStarter(temporal.workflow),
+    binding: conversationBinding(db),
+    turns: new ConversationTurnService({ store: db.engine, log: db.engine, running: async (runId) => (await temporal.workflow.getHandle(workflowOfRun(runId)).describe()).status.name === 'RUNNING' }),
+  });
+  return { worker, temporal, files: files.storedFiles, runs, ...watchedRun(worker) };
 };
 
 describe('the engine worker, started the way its entry starts it', () => {
@@ -75,6 +115,40 @@ describe('the engine worker, started the way its entry starts it', () => {
 
     worker.shutdown();
     await running;
+  });
+
+  it('on an instance reads a file attached in a chat with no project, kept in the chat\'s own files, and answers from it', async () => {
+    const engine = await runningOnAnInstance({ CERTIFICATES: 'internal' });
+    await mkdir(engine.settings.dataDir, { recursive: true });
+    const stream = await streamingFor(engine.settings, engine.dependencies);
+    await seedEngineTools(db.engine);
+    const conversationId = 'chat-attached';
+    const at = new Date().toISOString();
+    await db.engine.saveConversation({ id: conversationId, ownerId: 'owner-1', title: 'the brief', messages: [], createdAt: at, updatedAt: at });
+    const brief = Buffer.from('The code word is PANGOLIN-7.\n');
+    const kept = await stream.files.at('owner-1', { kind: 'conversation', id: conversationId }).upload('brief.md', Readable.from([brief]), brief.length, 'text/markdown', { replace: false });
+    if (!kept.ok) throw new Error(`the attachment was not kept: ${JSON.stringify(kept)}`);
+    const fileId = kept.value.id;
+    const model = await startModelStandIn('', { toolFirst: { name: 'read_stored_file', arguments: { fileId } } });
+    await db.models.saveModelEndpoint({ id: 'endpoint-stand-in', ownerId: 'owner-1', name: 'Stand-in', baseUrl: model.baseUrl, model: model.model, createdAt: at });
+
+    const { runId } = await stream.runs.start({
+      ownerId: 'owner-1', agentSlug: 'koala', conversationId, modelId: 'endpoint-stand-in', startedBy: 'person',
+      message: 'Read the file I attached and tell me the code word in it, exactly as written.',
+      attachments: [{ fileId, name: 'brief.md', type: 'text/markdown' }],
+    });
+    const ended = await stream.temporal.workflow.getHandle(workflowOfRun(runId)).result() as { outcome?: string; reason?: string };
+
+    const saved = await db.engine.getConversation('owner-1', conversationId);
+    const reply = saved?.messages.filter((message) => message.role === 'assistant').at(-1);
+    expect(ended, 'the turn ended well').toMatchObject({ outcome: 'ok' });
+    expect(saved?.messages.find((message) => message.role === 'user')?.attachments?.map((entry) => `${entry.fileId} ${entry.name}`), 'the person\'s message keeps what was attached, by its file').toEqual([`${fileId} brief.md`]);
+    expect((reply?.toolCalls ?? []).map((call) => call.name), 'Koala read the file with the files tool').toContain('read_stored_file');
+    expect(reply?.content, 'the reply names the file\'s code word').toContain('PANGOLIN-7');
+    await model.close();
+    stream.worker.shutdown();
+    engine.worker.shutdown();
+    await Promise.all([stream.running, engine.running]);
   });
 
   it('is refused by its settings on root, which runs no engine worker', () => {
