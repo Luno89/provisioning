@@ -13,6 +13,7 @@ import { dataVersionOf } from '../apps/backend/src/instances/lib/instance-update
 import { LAB_CA, UPDATE_COPIES, endsWith, failedUpgradeReports, imageTagOf, inFlightRefusal, unsignedRefusal, labDnsmasq, labFirewall, labHostsLine, noted, revisionRunning, selinuxDenials, STAND_IN_REF, temporalCli, unhostable, upgradedToReady, carriedFrom, type Carried, type Report } from './lib/release-lab.js';
 import { fetchSide, handOff, sessionFrom, type Hop, type Side, signedInLanding } from './lib/handoff.js';
 import { answeringIn, nodePortsOf, probeCommand } from './lib/node-ports.js';
+import { activeSince } from '../apps/local-agent/src/join/steps/service.js';
 import { until, Hopeless, waiting } from './lib/until.js';
 import { labFetch } from './lib/lab-fetch.js';
 import { instanceServiceToken } from './lib/instance-token.js';
@@ -716,8 +717,10 @@ async function main(): Promise<void> {
     const joinAgain = await onInstance('/api/mesh/local-agents/join-code', { method: 'POST', body: {} });
     assert.equal(joinAgain.status, 201, joinAgain.body);
     await sh(instance, `${json<{ command: string }>(joinAgain).command} --yes --k3s-mirror ${k3s.url}`, true);
-    const [agentSince, settingsAt] = (await sh(instance, 'systemctl --user show koala-machine.service -p ActiveEnterTimestamp --timestamp=unix --value | tr -d @; stat -c %Y ~/.config/koala/machine.json')).trim().split('\n').map(Number);
-    assert.ok(agentSince! >= settingsAt!, `the join wrote the machine's settings at ${settingsAt} but left its agent running from ${agentSince}, so the agent goes on with the settings from before`);
+    const [shownSince, settingsAt] = (await sh(instance, 'systemctl --user show koala-machine.service -p ActiveEnterTimestamp --timestamp=utc --value; stat -c %Y ~/.config/koala/machine.json')).trim().split('\n');
+    const agentSince = activeSince(shownSince ?? '');
+    assert.ok(agentSince !== undefined, `systemd named no time the machine's agent started: ${JSON.stringify(shownSince)}`);
+    assert.ok(agentSince >= Number(settingsAt), `the join wrote the machine's settings at ${settingsAt} but left its agent running from ${agentSince}, so the agent goes on with the settings from before`);
     const rejoined = await until('the machine connecting again after the join ran again', async () => {
       const named = json<Machine[]>(await onInstance('/api/mesh/local-agents')).filter((machine) => machine.name === restarted.name);
       return named.length === 1 && named[0]!.online && named[0]!.connectedAt !== restarted.connectedAt ? named[0]! : waiting(`${named.length} machines named ${restarted.name}${named[0] ? `, ${named[0].online ? 'online' : 'offline'}, connected at ${named[0].connectedAt}` : ''}`);
