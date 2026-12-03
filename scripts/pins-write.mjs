@@ -8,6 +8,7 @@ const valuesOf = (component) => [
   ...(component.uses ?? []).map((use) => [use, component.version]),
   ...(component.shaUses ?? []).map((use) => [use, use.arch ? component.sha256s?.[use.arch] : component.sha256 ?? component.sha512]),
   ...(component.sourceUses ?? []).map((use) => [use, component.source]),
+  ...(component.releasedUses ?? []).map((use) => [use, component.released]),
 ];
 
 function rewritten(text, pattern, value, where) {

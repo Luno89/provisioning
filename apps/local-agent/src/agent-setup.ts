@@ -22,7 +22,7 @@ const described = (agent: FoundAgent): string => [agent.name && agent.name !== a
 async function wanted(agent: FoundAgent, choice: AdapterChoice, io: SetupIo, asking: { possible: boolean }): Promise<boolean> {
   if (choice !== 'ask') return choice === 'all';
   if (!asking.possible) return false;
-  const answer = await io.ask(`Install ${agent.adapter} for ${agent.title} now?`);
+  const answer = await io.ask(agent.adapter === agent.title ? `Install ${agent.title} now?` : `Install ${agent.adapter} for ${agent.title} now?`);
   if (answer === undefined) {
     asking.possible = false;
     io.note('There is no terminal to ask on, so nothing more is installed.');
@@ -33,10 +33,6 @@ async function wanted(agent: FoundAgent, choice: AdapterChoice, io: SetupIo, ask
 
 export async function setUpAgents(choice: AdapterChoice, deps: SetupDeps, io: SetupIo): Promise<FoundAgent[]> {
   const first = await discoverAgents(deps.discovery, []);
-  if (!first.agents.length) {
-    io.note('No coding agents were found yet. Install one (Gemini CLI, Antigravity, Claude Code, Codex, Goose) and Koala finds it the next time this machine connects.');
-    return first.agents;
-  }
   const asking = { possible: true };
   const installed: string[] = [];
   const declined: FoundAgent[] = [];

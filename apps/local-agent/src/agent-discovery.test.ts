@@ -23,12 +23,12 @@ async function reported(deps: DiscoveryDeps, notSetUp: () => Promise<string | un
 describe('a machine reporting its coding agents', () => {
   it('reports the agents it finds, and nothing about setting them up when its last join set them up', async () => {
     const told = await reported(gemini, async () => undefined);
-    expect(told.at(-1)).toEqual({ agents: [expect.objectContaining({ id: 'gemini', state: 'ready' })] });
+    expect(told.at(-1)).toEqual({ agents: [expect.objectContaining({ id: 'gemini', state: 'ready' }), expect.objectContaining({ id: 'goose', state: 'needs-adapter' })] });
   });
 
   it('reports why its last join could not set them up, beside the agents it finds', async () => {
-    const told = await reported(gemini, async () => 'the ACP registry could not be reached');
-    expect(told.at(-1)).toEqual({ agents: [expect.objectContaining({ id: 'gemini', state: 'ready' })], notSetUp: 'the ACP registry could not be reached' });
+    const told = await reported(gemini, async () => 'Goose was not installed: the download is not the pinned build');
+    expect(told.at(-1)).toEqual({ agents: [expect.objectContaining({ id: 'gemini', state: 'ready' }), expect.objectContaining({ id: 'goose', state: 'needs-adapter' })], notSetUp: 'Goose was not installed: the download is not the pinned build' });
   });
 
   it('reports them as not set up, and why, when it cannot look for them', async () => {

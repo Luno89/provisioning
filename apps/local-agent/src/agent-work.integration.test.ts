@@ -1,4 +1,9 @@
-import { mkdir, realpath } from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { access, constants, mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import os from 'node:os';
 import path from 'node:path';
 import { temporal } from '@temporalio/proto';
 import type { Socket } from 'socket.io';
@@ -6,6 +11,8 @@ import type { Socket as ClientSocket } from 'socket.io-client';
 import { describe, expect, it, vi } from 'vitest';
 import { MACHINE_CLIENT_TOKEN } from '@koala/engine-core/machine-join';
 import { startWork, type AgentPlace } from './agent-work.js';
+import { installAgent, systemInstallDeps } from './agent-install.js';
+import { AGENT_PINS, type AgentPins } from './agent-pins.js';
 import { deviceQueue, startDeviceWorker } from './engine-worker.js';
 import type { MachineHost } from './machine-cluster.js';
 import { koalaAnsweringPayloads, temporalBehindTls } from './testing/temporal-world.js';
@@ -41,8 +48,9 @@ const noKoalaK3s: MachineHost = {
   pause: (ms) => new Promise((done) => setTimeout(done, ms)),
 };
 
-const placeHere = (stops: Array<() => void>): AgentPlace => ({
+const placeHere = (stops: Array<() => void>, pins: () => AgentPins = () => AGENT_PINS): AgentPlace => ({
   agentDir: world.rootDir,
+  install: (install) => installAgent(install, { ...systemInstallDeps(), platform: 'linux', arch: 'x64', pins: pins() }),
   ownBundle: 'bundle-sha',
   service: undefined,
   cluster: noKoalaK3s,
@@ -103,7 +111,7 @@ describe('the machine agent starting its work for its Koala', () => {
     })).pollers ?? [];
     while ((await pollers()).length === 0 || heard.agents === undefined || heard.cluster === undefined) await new Promise((done) => setTimeout(done, 100));
     expect(access.asked.every((resource) => resource === RESOURCE)).toBe(true);
-    expect(heard).toMatchObject({ token: 'access-1', agents: { agents: [] }, cluster: { state: 'absent', gpus: [{ vendor: 'nvidia', model: 'NVIDIA GeForce RTX 3090', memoryMiB: 24576, count: 1, runtime: false }], problems: [], withoutDriver: [] } });
+    expect(heard).toMatchObject({ token: 'access-1', agents: { agents: [{ id: 'goose', state: 'needs-adapter' }] }, cluster: { state: 'absent', gpus: [{ vendor: 'nvidia', model: 'NVIDIA GeForce RTX 3090', memoryMiB: 24576, count: 1, runtime: false }], problems: [], withoutDriver: [] } });
     expect(stops).toHaveLength(1);
     await new Promise<void>((done) => { void koala.close(() => done()); });
   });
@@ -179,5 +187,52 @@ describe('the machine agent starting its work for its Koala', () => {
     expect(escaped.exitCode).not.toBe(0);
     expect(String(escaped.stderr)).toContain('escapes the root directory');
     await new Promise<void>((done) => { void koala.close(() => done()); });
+  });
+
+  it('installs Goose when its Koala asks, from the build Koala pins, and refuses a download that is not that build, leaving nothing half-installed', async () => {
+    const scratch = await mkdtemp(path.join(os.tmpdir(), 'agent-work-goose-'));
+    const home = process.env.HOME;
+    process.env.HOME = path.join(scratch, 'home');
+    const source = path.join(scratch, 'source');
+    await mkdir(source, { recursive: true });
+    await writeFile(path.join(source, 'goose'), '#!/bin/sh\necho goose\n');
+    execFileSync('tar', ['-czf', path.join(scratch, 'goose.tar.gz'), '-C', source, './goose']);
+    const build = await readFile(path.join(scratch, 'goose.tar.gz'));
+    const downloads = createServer((req, res) => (req.url === '/goose.tar.gz' ? res.writeHead(200).end(build) : res.writeHead(404).end()));
+    await new Promise<void>((listening) => downloads.listen(0, '127.0.0.1', () => listening()));
+    const url = `http://127.0.0.1:${(downloads.address() as AddressInfo).port}/goose.tar.gz`;
+    let sha256 = 'f'.repeat(64);
+    const pins = (): AgentPins => ({ ...AGENT_PINS, goose: { ...AGENT_PINS.goose, builds: { 'linux-x64': { url, sha256, unpack: 'tar' } } } });
+
+    const sockets: Socket[] = [];
+    const { koala, port } = await koalaAnsweringPayloads(world, {
+      at: '/agent',
+      key: 'agent-work-install-key-0123456789abcdef',
+      connected: (socket) => {
+        sockets.push(socket);
+        socket.on('agents:manual', (_payload: unknown, ack: (answer: unknown) => void) => ack({ agents: [] }));
+      },
+    });
+    try {
+      startWork(placeHere([], pins), { rootUrl: 'http://127.0.0.1:1', rootDir: world.rootDir, deviceId: 'install-desk', key: 'unused-here' }, koalaAt(port), accessFromRoot(), () => undefined);
+      while (sockets.length === 0) await new Promise((done) => setTimeout(done, 50));
+      const agents = path.join(scratch, 'home', '.local', 'share', 'koala', 'agents');
+
+      const refused = await sockets[0]!.emitWithAck('agents:install', { id: 'goose' }) as { ok: boolean; output: string };
+      expect(refused.ok).toBe(false);
+      expect(refused.output).toBe(`the download of Goose ${AGENT_PINS.goose.version} from ${url} is not the pinned build (its sha256 is ${createHash('sha256').update(build).digest('hex')}, the pin is ${'f'.repeat(64)}), so nothing was installed`);
+      expect(await readdir(agents)).toEqual([]);
+
+      sha256 = createHash('sha256').update(build).digest('hex');
+      const installed = await sockets[0]!.emitWithAck('agents:install', { id: 'goose' }) as { ok: boolean; output: string };
+      expect(installed).toEqual({ ok: true, output: `Installed Goose ${AGENT_PINS.goose.version} in ~/.local/share/koala/agents/goose` });
+      await access(path.join(agents, 'goose', 'goose'), constants.X_OK);
+      expect(await readdir(agents)).toEqual(['goose']);
+    } finally {
+      process.env.HOME = home;
+      await new Promise<void>((done) => { void koala.close(() => done()); });
+      await new Promise<void>((done) => downloads.close(() => done()));
+      await rm(scratch, { recursive: true, force: true });
+    }
   });
 });

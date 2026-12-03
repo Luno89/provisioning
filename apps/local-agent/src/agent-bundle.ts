@@ -54,8 +54,12 @@ export async function downloadBundle(url: string, to: string, fetcher: typeof fe
     throw new Error(`the agent could not be downloaded from ${url}: ${(err as Error).message}`);
   }
   if (!response.ok || !response.body) throw new Error(`Koala answered ${response.status} when asked for the agent at ${url}`);
+  return savedHashed(response.body, to);
+}
+
+export async function savedHashed(stream: ReadableStream<Uint8Array>, to: string): Promise<string> {
   const hash = createHash('sha256');
-  const body = Readable.fromWeb(response.body as import('node:stream/web').ReadableStream<Uint8Array>);
+  const body = Readable.fromWeb(stream as import('node:stream/web').ReadableStream<Uint8Array>);
   await pipeline(body, async function* (source: AsyncIterable<Buffer>) {
     for await (const chunk of source) {
       hash.update(chunk);

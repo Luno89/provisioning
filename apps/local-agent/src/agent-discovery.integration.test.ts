@@ -48,9 +48,9 @@ describe('finding the agents on a machine', () => {
     await acpAgent('gemini', { name: 'gemini-cli', version: '0.9.1', turns: [] });
     const reports: FoundAgent[][] = [];
     const found = await discoverAgents(deps(), [], (agents) => reports.push(agents));
-    expect(found.agents).toEqual([{ id: 'gemini', title: 'Gemini CLI', state: 'ready', source: 'found', command: path.join(bin, 'gemini'), args: ['--acp'], name: 'gemini-cli', version: '0.9.1', reason: undefined }]);
+    expect(found.agents).toEqual([{ id: 'gemini', title: 'Gemini CLI', state: 'ready', source: 'found', command: path.join(bin, 'gemini'), args: ['--acp'], name: 'gemini-cli', version: '0.9.1', reason: undefined }, expect.objectContaining({ id: 'goose', state: 'needs-adapter' })]);
     expect(found.launches).toEqual({ gemini: { command: path.join(bin, 'gemini'), args: ['--acp'] } });
-    expect(reports[0]).toMatchObject([{ id: 'gemini', state: 'checking' }]);
+    expect(reports[0]).toMatchObject([{ id: 'gemini', state: 'checking' }, { id: 'goose', state: 'needs-adapter' }]);
   });
 
   it('hands over how to launch an agent with every report that calls it ready, so a run sent at once finds it', async () => {
@@ -72,22 +72,22 @@ describe('finding the agents on a machine', () => {
   it('says a CLI needs its ACP adapter when only the CLI is installed, and offers nothing to run', async () => {
     await executable('claude', 'exit 0');
     const found = await discoverAgents(deps(), []);
-    expect(found.agents).toEqual([{ id: 'claude', title: 'Claude Code', state: 'needs-adapter', source: 'found', adapter: '@agentclientprotocol/claude-agent-acp', reason: 'Claude Code is installed, but it speaks ACP through @agentclientprotocol/claude-agent-acp, which is not installed' }]);
+    expect(found.agents).toEqual([{ id: 'claude', title: 'Claude Code', state: 'needs-adapter', source: 'found', adapter: '@agentclientprotocol/claude-agent-acp', reason: 'Claude Code is installed, but it speaks ACP through @agentclientprotocol/claude-agent-acp, which is not installed' }, { id: 'goose', title: 'Goose', state: 'needs-adapter', source: 'found', adapter: 'Goose', reason: 'Goose is not installed here, and Koala can install it' }]);
     expect(found.launches).toEqual({});
   });
 
   it('still runs Claude Code through the adapter under its old name, and prefers the current one', async () => {
     await executable('claude', 'exit 0');
     await acpAgent('claude-code-acp', { name: 'claude-code-acp', version: '0.16.2', turns: [] });
-    expect((await discoverAgents(deps(), [])).agents).toMatchObject([{ id: 'claude', state: 'ready', version: '0.16.2' }]);
+    expect((await discoverAgents(deps(), [])).agents).toMatchObject([{ id: 'claude', state: 'ready', version: '0.16.2' }, { id: 'goose', state: 'needs-adapter' }]);
     await acpAgent('claude-agent-acp', { name: 'claude-agent-acp', version: '0.91.0', turns: [] });
-    expect((await discoverAgents(deps(), [])).agents).toMatchObject([{ id: 'claude', state: 'ready', version: '0.91.0', command: path.join(bin, 'claude-agent-acp') }]);
+    expect((await discoverAgents(deps(), [])).agents).toMatchObject([{ id: 'claude', state: 'ready', version: '0.91.0', command: path.join(bin, 'claude-agent-acp') }, { id: 'goose', state: 'needs-adapter' }]);
   });
 
   it('says Antigravity needs Google\'s ACP server when it is set up here but the server is not installed', async () => {
     await mkdir(path.join(dir, 'home', '.gemini', 'antigravity-acp'), { recursive: true });
     const found = await discoverAgents(deps(), []);
-    expect(found.agents).toEqual([{ id: 'antigravity', title: 'Antigravity', state: 'needs-adapter', source: 'found', adapter: "Google's Antigravity ACP server", reason: "Antigravity is set up here, but Koala reaches it through Google's Antigravity ACP server, which is not installed" }]);
+    expect(found.agents).toEqual([{ id: 'antigravity', title: 'Antigravity', state: 'needs-adapter', source: 'found', adapter: "Google's Antigravity ACP server", reason: "Antigravity is set up here, but Koala reaches it through Google's Antigravity ACP server, which is not installed" }, { id: 'goose', title: 'Goose', state: 'needs-adapter', source: 'found', adapter: 'Goose', reason: 'Goose is not installed here, and Koala can install it' }]);
     expect(found.launches).toEqual({});
   });
 
@@ -99,7 +99,7 @@ describe('finding the agents on a machine', () => {
     await writeFile(path.join(home, 'agy_acp_server.par'), `#!/bin/sh\nexec "${process.execPath}" --import "${TSX}" "${AGENT}" "${scriptPath}"\n`);
     await chmod(path.join(home, 'agy_acp_server.par'), 0o755);
     const found = await discoverAgents(deps(), []);
-    expect(found.agents).toMatchObject([{ id: 'antigravity', state: 'ready', command: path.join(home, 'agy_acp_server.par') }]);
+    expect(found.agents).toMatchObject([{ id: 'antigravity', state: 'ready', command: path.join(home, 'agy_acp_server.par') }, { id: 'goose', state: 'needs-adapter' }]);
   });
 
   it('keeps a program that does not answer as an ACP agent out of what runs, saying why', async () => {
@@ -115,14 +115,37 @@ describe('finding the agents on a machine', () => {
     await acpAgent('gemini', { name: 'gemini-cli', version: '0.9.1', turns: [] });
     const found = await discoverAgents(deps(), [{ id: 'gemini', title: 'My Gemini', command: custom, args: ['--fast'] }, { id: 'agy', command: '/nowhere/agy_acp_server.par', args: [] }]);
     expect(found.agents).toEqual([
+      { id: 'goose', title: 'Goose', state: 'needs-adapter', source: 'found', adapter: 'Goose', reason: 'Goose is not installed here, and Koala can install it' },
       expect.objectContaining({ id: 'gemini', title: 'My Gemini', state: 'ready', source: 'by-hand', args: ['--fast'], version: '1.0.0' }),
       expect.objectContaining({ id: 'agy', state: 'not-answering', source: 'by-hand', reason: '/nowhere/agy_acp_server.par is not on this machine' }),
     ]);
     expect(Object.keys(found.launches)).toEqual(['gemini']);
   });
 
-  it('finds nothing on a machine with none of them', async () => {
-    expect(await discoverAgents(deps(), [])).toEqual({ agents: [], launches: {} });
+  it('offers only Goose, which Koala installs whole, on a machine with none of them', async () => {
+    expect(await discoverAgents(deps(), [])).toEqual({ agents: [{ id: 'goose', title: 'Goose', state: 'needs-adapter', source: 'found', adapter: 'Goose', reason: 'Goose is not installed here, and Koala can install it' }], launches: {} });
+  });
+
+  it('runs Claude Code\'s adapter, Codex\'s adapter and Goose from where Koala installed them', async () => {
+    const agents = path.join(dir, 'home', '.local', 'share', 'koala', 'agents');
+    const placed = async (file: string, name: string) => {
+      await mkdir(path.dirname(path.join(agents, file)), { recursive: true });
+      const scriptPath = path.join(dir, `${name}.json`);
+      await writeFile(scriptPath, JSON.stringify({ name, version: '1.0.0', turns: [] }));
+      await writeFile(path.join(agents, file), `#!/bin/sh\nexec "${process.execPath}" --import "${TSX}" "${AGENT}" "${scriptPath}"\n`);
+      await chmod(path.join(agents, file), 0o755);
+    };
+    await executable('claude', 'exit 0');
+    await executable('codex', 'exit 0');
+    await placed('claude-agent-acp/claude-agent-acp', 'claude-agent-acp');
+    await placed('codex-acp/node_modules/.bin/codex-acp', 'codex-acp');
+    await placed('goose/goose', 'goose');
+    const found = await discoverAgents(deps(), []);
+    expect(found.agents).toMatchObject([
+      { id: 'claude', state: 'ready', command: path.join(agents, 'claude-agent-acp', 'claude-agent-acp') },
+      { id: 'codex', state: 'ready', command: path.join(agents, 'codex-acp', 'node_modules', '.bin', 'codex-acp') },
+      { id: 'goose', state: 'ready', command: path.join(agents, 'goose', 'goose'), args: ['acp'] },
+    ]);
   });
 });
 

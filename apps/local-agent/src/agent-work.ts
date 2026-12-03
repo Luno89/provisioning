@@ -6,8 +6,8 @@ import {
   runCommand, readLocalFile, writeLocalFile, listLocalDir, deleteLocalFile, type ExecResult,
 } from './sandbox-handlers.js';
 import type { MachineConfig } from './machine-config.js';
-import { KNOWN_AGENTS, manualAnswerOf, reportAgents, type DiscoveryDeps, type ManualAgent } from './agent-discovery.js';
-import { installAgent } from './agent-install.js';
+import { KNOWN_AGENTS, manualAnswerOf, reportAgents, type AgentInstall, type DiscoveryDeps, type ManualAgent } from './agent-discovery.js';
+import type { InstallOutcome } from './agent-install.js';
 import { ExternalAgentSessions } from './external-agents.js';
 import { LocalMcpServer } from './local-mcp.js';
 import type { DeviceWorkerHost } from './device-worker-host.js';
@@ -27,6 +27,7 @@ export interface AgentPlace {
   service: ReturnType<typeof serviceManagerOf>;
   cluster: MachineHost;
   discovery(rootDir: string): DiscoveryDeps;
+  install(install: AgentInstall): Promise<InstallOutcome>;
   agentsNotSetUp(): Promise<string | undefined>;
   startDeviceWorker(options: DeviceWorkerOptions): Promise<DeviceWorker>;
   onStop(stop: () => void): void;
@@ -68,7 +69,7 @@ function watchAgents(place: AgentPlace, socket: Socket, config: MachineConfig, s
     const known = KNOWN_AGENTS.find((agent) => agent.id === id);
     if (!known?.install) return ack({ ok: false, output: `there is nothing to install for ${String(id)}` });
     const install = known.install;
-    void holding(gate, `installing ${known.id}'s adapter`, () => installAgent(install)).then((outcome) => {
+    void holding(gate, `installing ${known.id}'s adapter`, () => place.install(install)).then((outcome) => {
       ack(outcome);
       void rediscover();
     });

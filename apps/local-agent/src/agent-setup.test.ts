@@ -14,8 +14,8 @@ const machine = (onPath: string[]) => {
   const installs: AgentInstall[] = [];
   const install = async (wanted: AgentInstall) => {
     installs.push(wanted);
-    if (wanted.registry === 'claude-acp') present.add('claude-agent-acp');
-    if (wanted.registry === 'codex-acp') return { ok: false, output: "Codex needs a newer Node.js than this machine's v20.11.0" };
+    if (wanted.pin === 'claude-agent-acp') present.add('claude-agent-acp');
+    if (wanted.pin === 'codex-acp') return { ok: false, output: "Codex needs a newer Node.js than this machine's v20.11.0" };
     return { ok: true, output: 'Installed' };
   };
   return { deps: { discovery, install }, installs };
@@ -42,15 +42,16 @@ const run = async (choice: AdapterChoice, onPath: string[], answers?: (boolean |
 
 describe('setting up the agents on a machine as it joins', () => {
   it('asks before installing each missing adapter, installs the ones the person wants, and shows them ready', async () => {
-    const { agents, installs, lines, asked } = await run('ask', ['gemini', 'claude', 'codex'], [true, false]);
-    expect(asked).toEqual(['Install @agentclientprotocol/claude-agent-acp for Claude Code now?', 'Install @agentclientprotocol/codex-acp for Codex now?']);
-    expect(installs).toEqual([{ registry: 'claude-acp' }]);
-    expect(agents.map((agent) => [agent.id, agent.state])).toEqual([['gemini', 'ready'], ['claude', 'ready'], ['codex', 'needs-adapter']]);
+    const { agents, installs, lines, asked } = await run('ask', ['gemini', 'claude', 'codex'], [true, false, false]);
+    expect(asked).toEqual(['Install @agentclientprotocol/claude-agent-acp for Claude Code now?', 'Install @agentclientprotocol/codex-acp for Codex now?', 'Install Goose now?']);
+    expect(installs).toEqual([{ pin: 'claude-agent-acp', into: '~/.local/share/koala/agents/claude-agent-acp' }]);
+    expect(agents.map((agent) => [agent.id, agent.state])).toEqual([['gemini', 'ready'], ['claude', 'ready'], ['codex', 'needs-adapter'], ['goose', 'needs-adapter']]);
     expect(lines).toEqual([
       'ok Gemini CLI (gemini) 1.0.0',
       '- Claude Code is installed, but it speaks ACP through @agentclientprotocol/claude-agent-acp, which is not installed',
       '- Codex is installed, but it speaks ACP through @agentclientprotocol/codex-acp, which is not installed',
-      '- Install Codex later with Install adapter on My Machines.',
+      '- Goose is not installed here, and Koala can install it',
+      '- Install Codex, Goose later with Install adapter on My Machines.',
       'ok Claude Code (claude-agent-acp) 1.0.0, through @agentclientprotocol/claude-agent-acp',
     ]);
   });
@@ -59,13 +60,13 @@ describe('setting up the agents on a machine as it joins', () => {
     const { installs, asked, lines } = await run('none', ['claude']);
     expect(installs).toEqual([]);
     expect(asked).toEqual([]);
-    expect(lines.at(-1)).toBe('- Install Claude Code later with Install adapter on My Machines.');
+    expect(lines.at(-1)).toBe('- Install Claude Code, Goose later with Install adapter on My Machines.');
   });
 
   it('installs every adapter when told all, and says which one failed and why', async () => {
     const { installs, asked, lines } = await run('all', ['claude', 'codex']);
     expect(asked).toEqual([]);
-    expect(installs).toEqual([{ registry: 'claude-acp' }, { registry: 'codex-acp' }]);
+    expect(installs).toEqual([{ pin: 'claude-agent-acp', into: '~/.local/share/koala/agents/claude-agent-acp' }, { pin: 'codex-acp', into: '~/.local/share/koala/agents/codex-acp' }, { pin: 'goose', into: '~/.local/share/koala/agents/goose' }]);
     expect(lines).toContain("x @agentclientprotocol/codex-acp was not installed: Codex needs a newer Node.js than this machine's v20.11.0");
   });
 
@@ -76,10 +77,12 @@ describe('setting up the agents on a machine as it joins', () => {
     expect(lines).toContain('- There is no terminal to ask on, so nothing more is installed.');
   });
 
-  it('says how to add an agent when none is found', async () => {
-    const { agents, lines } = await run('ask', []);
-    expect(agents).toEqual([]);
-    expect(lines[0]).toMatch(/^- No coding agents were found yet/);
+  it('offers Goose, which Koala installs whole, on a machine with no other agent', async () => {
+    const { agents, installs, asked, lines } = await run('ask', [], [true]);
+    expect(asked).toEqual(['Install Goose now?']);
+    expect(installs).toEqual([{ pin: 'goose', into: '~/.local/share/koala/agents/goose' }]);
+    expect(agents.map((agent) => [agent.id, agent.state])).toEqual([['goose', 'needs-adapter']]);
+    expect(lines[0]).toBe('- Goose is not installed here, and Koala can install it');
   });
 
   it('takes Enter or yes as yes, anything else as no', () => {
