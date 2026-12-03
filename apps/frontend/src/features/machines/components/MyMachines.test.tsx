@@ -55,7 +55,7 @@ describe('My Machines', () => {
     await waitFor(() => expect(localAgentsApi.deleteLocalAgentDevice).toHaveBeenCalledWith('dev-1'));
   });
 
-  it('shows the coding agents each machine found, and installs an adapter one needs', async () => {
+  it('shows the coding agents each machine found, and installs one it needs, naming it on its button', async () => {
     vi.mocked(localAgentsApi.installMachineAdapter).mockResolvedValue({ ok: true, output: 'added 1 package' });
     renderPanel([machine({
       agentsAt: '2026-10-15T12:00:00Z',
@@ -69,14 +69,14 @@ describe('My Machines', () => {
     expect(screen.getByText('/usr/bin/gemini --acp')).toBeDefined();
     expect(screen.getByText(/Signs in with Log in with Google/)).toBeDefined();
     expect(screen.getByText('needs its adapter')).toBeDefined();
-    fireEvent.click(screen.getByRole('button', { name: /install adapter/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Install Claude Code' }));
     await waitFor(() => expect(localAgentsApi.installMachineAdapter).toHaveBeenCalledWith('dev-1', 'claude'));
     expect(await screen.findByText(/added 1 package/)).toBeDefined();
   });
 
   it('cannot install on a machine that is not connected', async () => {
     renderPanel([machine({ online: false, agentsAt: '2026-10-15T12:00:00Z', agents: [{ id: 'codex', title: 'Codex', state: 'needs-adapter', source: 'found', adapter: '@agentclientprotocol/codex-acp' }] })]);
-    expect(await screen.findByRole('button', { name: /install adapter/i })).toHaveProperty('disabled', true);
+    expect(await screen.findByRole('button', { name: 'Install Codex' })).toHaveProperty('disabled', true);
   });
 
   it('adds an agent by hand to the ones the machine already has', async () => {

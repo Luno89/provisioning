@@ -48,7 +48,7 @@ function AgentRow({ device, agent }: { device: LocalAgentDevice; agent: MachineA
             title={device.online ? `Install ${agent.adapter} on ${device.name}` : `${device.name} is not connected`}
             className="px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-500 disabled:bg-slate-700 disabled:text-slate-500 text-white text-[11px] font-bold transition-colors"
           >
-            {install.isPending ? <Loader2 className="animate-spin" size={12} /> : 'Install adapter'}
+            {install.isPending ? <Loader2 className="animate-spin" size={12} /> : `Install ${agent.title}`}
           </button>
         )}
         {agent.source === 'by-hand' && (
