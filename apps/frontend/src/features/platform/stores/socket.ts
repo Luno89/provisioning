@@ -13,8 +13,16 @@ const opened = (): Socket => {
   return socket
 }
 
+const refusedListeners = new Set<() => void>()
+
+export function onRefused(listener: () => void): () => void {
+  refusedListeners.add(listener)
+  return () => { refusedListeners.delete(listener) }
+}
+
 const openedShared = (): Socket => {
   const socket = opened()
+  socket.on('connect_error', (err: unknown) => { if (!tryAgainAfterRefusal(err)) for (const listener of refusedListeners) listener() })
   let connectedBefore = false
   socket.on('connect', () => {
     if (connectedBefore) for (const listener of reconnectedListeners) listener()
