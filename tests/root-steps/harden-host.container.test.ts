@@ -29,6 +29,17 @@ describe('root\'s hardening on AlmaLinux', () => {
     expect((await inStepVm(vm, `sudo cat ${files} | sha256sum`)).out).toBe(before);
   });
 
+  it('leaves restic where backup.sh and restore.sh find it when an operator runs them with sudo, and keeps it when run again', async () => {
+    const installed = (await inStepVm(vm, 'sudo stat -c %Y /usr/local/bin/restic')).out.trim();
+    const again = await runStep(vm, 'scripts/root-node/harden-host.sh', { LAB: '1' });
+    expect(again.code, again.out).toBe(0);
+    expect((await inStepVm(vm, 'sudo stat -c %Y /usr/local/bin/restic')).out.trim(), 'hardening again downloaded restic again').toBe(installed);
+    for (const [script, args] of [['backup.sh', []], ['restore.sh', ['latest']]] as const) {
+      const ran = await runStep(vm, `scripts/root-node/${script}`, { REPO_DIR: '/var/empty' }, args);
+      expect(ran.out, `${script} as an operator runs it`).not.toMatch(/restic is not/);
+    }
+  });
+
   it('runs its daily security update to the end, restarting what the update left running on old libraries', async () => {
     const ran = await inStepVm(vm, 'sudo systemctl start dnf-automatic.service; echo "failed=$(systemctl is-failed dnf-automatic.service)"; sudo journalctl -u dnf-automatic.service --no-pager | tail -15');
     expect(ran.out, ran.out).toMatch(/^failed=inactive$/m);

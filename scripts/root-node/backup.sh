@@ -42,7 +42,9 @@ record_success() {
 }
 
 [ "$(id -u)" -eq 0 ] || die "Run as root: this reads every store root keeps."
-command -v restic >/dev/null || die "restic is not installed; bootstrap.sh and update.sh install the pinned release through harden-host.sh"
+RESTIC=/usr/local/bin/restic
+restic() { "$RESTIC" "$@"; }
+[ -x "$RESTIC" ] || die "restic is not at $RESTIC; bootstrap.sh and update.sh install the pinned release there through harden-host.sh"
 
 setting() { [ -f "$ENV_FILE" ] && grep "^$1=" "$ENV_FILE" | tail -1 | cut -d= -f2- || true; }
 from_env() { local name="$1" value="${!1:-}"; [ -n "$value" ] && echo "$value" || setting "$name"; }
