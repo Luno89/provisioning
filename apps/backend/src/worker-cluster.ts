@@ -14,7 +14,7 @@ import type { ClusterSteps } from './activities/cluster-steps.js';
 import { ProvisionPieceActivity, recordedLines, type ProvisionLines, type ProvisionPieceRun, type ProvisionPlace } from './activities/ProvisionPieceActivity.js';
 import { type ClusterWorkerSettings, createWorkerLogger, clusterWorkerSettingsFrom, telemetrySettings } from './platform/index.js';
 import { hostname } from 'node:os';
-import { clusterAccessFrom, InfisicalService, InfrastructureService, koalasClusterId, NO_CLUSTER_OF_ITS_OWN, ProvisionAsks, SetUpPieces, StateLocks, terraformPlacesFor, type Provisioner } from './infrastructure/index.js';
+import { clusterAccessFrom, InfisicalService, InfrastructureService, koalasClusterId, NO_CLUSTER_OF_ITS_OWN, ownClusterAnswers, ProvisionAsks, SetUpPieces, StateLocks, terraformPlacesFor, type Provisioner } from './infrastructure/index.js';
 import { nodeRunner } from './platform/index.js';
 import { GiteaService, ProjectRepoService } from './projects/index.js';
 import { startTelemetry } from '@koala/engine-core/telemetry-sdk';
@@ -55,6 +55,8 @@ export async function startClusterWorker(settings: ClusterWorkerSettings) {
   const telemetry = startTelemetry(telemetrySettings(settings, 'koala-worker-cluster'));
   const access = clusterAccessFrom(settings.clusters, { role: settings.role.role });
   const { dependencies, db } = await connectedWorker(settings, telemetry, access);
+  access.reportTo(dependencies);
+  dependencies.checkWith('cluster', ownClusterAnswers(access));
   const dataKey = settings.keys.data;
   const steps: ClusterSteps = {
     access,

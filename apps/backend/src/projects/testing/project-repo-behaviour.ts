@@ -6,6 +6,7 @@ import type { GiteaService } from '../services/GiteaService.js';
 import { ProjectRepoService } from '../services/ProjectRepoService.js';
 import { reopening } from '@koala/engine-core/reopening';
 import type { DependencyRefusals } from '../../platform/lib/dependencies.js';
+import { DependencyStates } from '../../platform/services/DependencyStates.js';
 
 const KEY = 'a'.repeat(64) as never;
 
@@ -196,6 +197,23 @@ export function documentsThroughAnAccountBehaviour(make: () => Promise<Database>
       await vi.waitFor(() => expect(refused).toEqual(['gitea: revoking the Gitea tokens gone pods left: it refused the request (403)']));
       expect(gitea.revokeUserToken).toHaveBeenCalledTimes(1);
       expect((await db.projects.getTokensToRevoke()).map((kept) => kept.name)).toEqual(['push-gone']);
+    });
+
+    it('holds this Koala\'s own cluster as refused, never Gitea, when Kubernetes refuses for good to list or watch its pods', async () => {
+      const forbidden = () => Object.assign(new Error('Error from server (Forbidden): pods is forbidden: User "system:serviceaccount:koala:worker" cannot list resource "pods"'), { stderr: 'Error from server (Forbidden): pods is forbidden: User "system:serviceaccount:koala:worker" cannot list resource "pods"' });
+      for (const pods of [
+        { live: async (): Promise<string[]> => { throw forbidden(); }, whenGone: async () => ({ ended: new Promise<never>(() => undefined), stop: () => undefined }) },
+        { live: async (): Promise<string[]> => [], whenGone: async (): Promise<never> => { throw forbidden(); } },
+      ]) {
+        const { db, gitea } = await setUp(make);
+        const states = new DependencyStates({ process: 'worker-cluster', described: ['gitea', 'cluster'], log: () => undefined });
+        const repos = new ProjectRepoService(db, gitea, KEY, undefined, { again: () => reopening(5), log: () => undefined, refusals: states });
+        void repos.keepRevokingLeftovers(pods);
+        await vi.waitFor(() => expect(states.down()).toHaveLength(1));
+        expect(states.down()).toEqual([expect.objectContaining({ dependency: 'cluster', name: 'this Koala\'s own cluster (Kubernetes)', refused: true, process: 'worker-cluster', reason: containing('pods is forbidden') })]);
+        expect(gitea.revokeUserToken).not.toHaveBeenCalled();
+        states.stop();
+      }
     });
 
     it('revokes the token and rethrows when the push fails, and only warns when revoking fails too', async () => {

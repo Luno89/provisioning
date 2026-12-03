@@ -17,7 +17,7 @@ import { dirname, resolve } from 'path';
 import { fileURLToPath, pathToFileURL } from 'url';
 
 import { createPlanAdoption } from './engine-host/plan-adoption.js';
-import { InfisicalService, HeadscaleService, deployProjectBuild, sharedClusterProxy, InfrastructureService, terraformPlacesFor, ClusterService, clusterAccessFrom, visibleAppSpecs, resolveBindings, serveHealth, savedHuggingFaceTokenOf } from './infrastructure/index.js';
+import { InfisicalService, HeadscaleService, deployProjectBuild, sharedClusterProxy, InfrastructureService, terraformPlacesFor, ClusterService, clusterAccessFrom, ownClusterAnswers, visibleAppSpecs, resolveBindings, serveHealth, savedHuggingFaceTokenOf } from './infrastructure/index.js';
 import { createModelService } from './models/wiring/model-wiring.js';
 import { createAccountRemovalActivities, removalMeshFor, temporalAccountProjects } from './activities/RemoveAccountActivities.js';
 import { createProjectRemovalActivities, type AppTeardown } from './activities/RemoveProjectActivities.js';
@@ -76,8 +76,9 @@ async function buildActivities(settings: EngineWorkerSettings, dependencies: Dep
   resolveOwnersWith(async (owner) => (await db.accounts.getUserById(owner))?.space?.person ?? owner);
   refuseWorkWith(deletingMarksIn(db));
 
-  const models = createModelService({ db, dataKey: keys.data, role: settings.role, clusters: settings.clusters, infra: new InfrastructureService(terraformPlacesFor({ off: 'the engine worker runs no Terraform; the cluster worker does' }, settings.dataDir)), endpointRules: { scriptedBase: scriptedModelBase(tenant.checksApi), lab: settings.lab } });
+  const models = createModelService({ db, dataKey: keys.data, role: settings.role, clusters: settings.clusters, infra: new InfrastructureService(terraformPlacesFor({ off: 'the engine worker runs no Terraform; the cluster worker does' }, settings.dataDir)), endpointRules: { scriptedBase: scriptedModelBase(tenant.checksApi), lab: settings.lab }, dependencies });
   const clusterAccess = clusterAccessFrom(settings.clusters, { role: settings.role.role, clusters: db.infrastructure, dataKey: keys.data });
+  clusterAccess.reportTo(dependencies);
   const toolCalling = new ToolCallParsers({ store: db.models, templates: chatTemplatesOverHttp(settings.tests.huggingFaceUrl), savedToken: savedHuggingFaceTokenOf(db.accounts, keys.data) });
   const web = await buildWebTools({ settings: tenant.webTools, dependencies });
 
@@ -504,6 +505,8 @@ export async function engineWorkerSetup(settings: EngineWorkerSettings) {
   const telemetryProxy = sharedClusterProxy(telemetryAccess);
   telemetry.exportTo(collectorSink({ otlpEndpoint: settings.telemetry.otlpEndpoint, proxy: telemetryProxy, koalasCluster: () => telemetryAccess.own().clusterId }));
   const dependencies = await watchedWorker(settings, telemetry, { proxy: telemetryProxy, koalasCluster: () => telemetryAccess.own().clusterId });
+  telemetryAccess.reportTo(dependencies);
+  dependencies.checkWith('cluster', ownClusterAnswers(telemetryAccess));
   checkServices(dependencies, { gitea: settings.tenant.gitea.url, infisical: settings.tenant.infisical.url, minio: settings.tenant.minio, registryPush: settings.tenant.registry.push, webTools: settings.tenant.webTools, memoryIndex: settings.tenant.memoryIndex });
   const plaintext = temporalTlsProblem(settings.temporal);
   if (plaintext) throw new Error(plaintext);

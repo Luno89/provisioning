@@ -4,10 +4,10 @@ import { join } from 'node:path';
 import { PassThrough, Readable } from 'node:stream';
 import { describe, expect, it, vi } from 'vitest';
 import { mock } from 'vitest-mock-extended';
-import { encryptValue, type ClusterMetadata, type Processes, type Streams } from '../../platform/index.js';
+import { encryptValue, type ClusterMetadata, type DependencyReporter, type Processes, type Streams } from '../../platform/index.js';
 import { startedMachine } from '../lib/cluster-places.js';
 import { MemoryInfrastructureStore } from '../testing/memory-store.js';
-import { ClusterAccess, clusterAccessOfKubeconfig, runnersByRecord, type ClusterAccessDeps } from './ClusterAccess.js';
+import { ClusterAccess, clusterAccessOfKubeconfig, ownClusterAnswers, runnersByRecord, type ClusterAccessDeps } from './ClusterAccess.js';
 
 const spawned = vi.hoisted(() => ({ runs: [] as Array<{ command: string; args: readonly string[] }> }));
 
@@ -229,6 +229,36 @@ describe('ClusterAccess: the cluster a process runs in', () => {
     const account = { host: '10.43.0.1', port: '443', caFile: '/sa/ca.crt', tokenFile: '/sa/token' };
     expect(new ClusterAccess({ here: { poolName: 'bob', root: false }, folder: '/nowhere', processes: mock<Processes>(), streams: mock<Streams>(), tools: { kubectl: 'k', helm: 'h' }, serviceAccount: account }).own())
       .toEqual({ clusterId: 'pool-bob', kind: 'koala' });
+  });
+});
+
+describe('ClusterAccess: how this Koala\'s own cluster answers', () => {
+  const account = { host: '10.43.0.1', port: '443', caFile: '/sa/ca.crt', tokenFile: '/sa/token' };
+  const REFUSED = 'The connection to the server 10.43.0.1:443 was refused - did you specify the right host or port?';
+
+  it('tells its dependency states each time its own cluster answers or fails a command, and nothing of a machine\'s', async () => {
+    const heard: string[] = [];
+    const dependencies: DependencyReporter = {
+      failed: (dependency, err) => { heard.push(`${dependency} failed: ${(err as Error).message}`); return err; },
+      answered: (dependency) => { heard.push(`${dependency} answered`); },
+    };
+    const { access, processes } = await door({ serviceAccount: account }, [cluster({ kubeconfigEnc: encryptValue(ADMIN, KEY) })]);
+    access.reportTo(dependencies);
+    await access.kubectl(access.own(), ['get', 'pods']);
+    processes.run.mockResolvedValueOnce({ code: 1, stdout: '', stderr: REFUSED });
+    await expect(access.helm(access.own(), ['list', '-A'])).rejects.toThrow(REFUSED);
+    processes.run.mockResolvedValueOnce({ code: 1, stdout: '', stderr: REFUSED });
+    await expect(access.kubectl('machine-dev2', ['get', 'pods'])).rejects.toThrow(REFUSED);
+    await access.apply('machine-dev2', 'kind: Namespace');
+    expect(heard).toEqual(['cluster answered', `cluster failed: ${REFUSED}`]);
+  });
+
+  it('is checked by asking its API server whether it is ready', async () => {
+    const { access, processes } = await door({ serviceAccount: account });
+    await ownClusterAnswers(access)();
+    expect(processes.run.mock.calls.at(-1)?.[0].args.slice(2)).toEqual(['get', '--raw', '/readyz']);
+    processes.run.mockResolvedValueOnce({ code: 1, stdout: '', stderr: REFUSED });
+    await expect(ownClusterAnswers(access)()).rejects.toThrow(REFUSED);
   });
 });
 

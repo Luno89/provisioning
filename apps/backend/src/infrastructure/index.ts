@@ -67,7 +67,7 @@ export type { ProvisionAsksDeps, ProvisioningDeps, ProvisionRoot, ProvisionRuns,
 export { NO_CLUSTER_OF_ITS_OWN, SetUpPieces } from './services/SetUpPieces.js';
 export type { SetUpPiecesOf, WhenPieceUp } from './services/SetUpPieces.js';
 export type { PodLogTailsDeps, PodToTail } from './services/PodLogTails.js';
-export { CLUSTER_TOOL_PATHS, ClusterAccess, ClusterCommandFailed, ClusterUnreachable, clusterAccessFrom, clusterAccessOfKubeconfig, runnersByRecord } from './services/ClusterAccess.js';
+export { CLUSTER_TOOL_PATHS, ClusterAccess, ClusterCommandFailed, ClusterUnreachable, clusterAccessFrom, clusterAccessOfKubeconfig, ownClusterAnswers, runnersByRecord } from './services/ClusterAccess.js';
 export type { ClusterAccessDeps, ClusterAccessFrom, RecordRunners, Target } from './services/ClusterAccess.js';
 export { sharedClusterProxy } from './services/ClusterProxyService.js';
 export type { ClusterProxyService } from './services/ClusterProxyService.js';
