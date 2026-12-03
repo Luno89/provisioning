@@ -67,7 +67,6 @@
     "test:synth:palworld": "tsx tests/palworld-synth.ts",
     "test:hardening-live": "cd apps/backend && tsx ../../tests/lib/run-live.ts hardening-live",
     "test:browser-live": "cd apps/backend && tsx ../../tests/lib/run-live.ts browser-live",
-    "test:app-sign-in-live": "cd apps/backend && tsx ../../tests/lib/run-live.ts app-sign-in-live",
     "test:v1-live": "cd apps/backend && tsx ../../tests/lib/run-live.ts v1-live",
     "test:files-live": "cd apps/backend && tsx ../../tests/lib/run-live.ts files-live",
     "test:mail-live": "cd apps/backend && tsx ../../tests/lib/run-live.ts mail-live",

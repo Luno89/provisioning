@@ -95,6 +95,11 @@ describe('the gates', () => {
     expect(scripts.filter((script) => script.startsWith('test:odoo-'))).toEqual(['test:odoo-release-live']);
   });
 
+  it('prove an app\'s generated sign-in against the real app at the container layer, rather than in a live suite of its own', () => {
+    expect([...SHIP_STEPS, ...RELEASE_STEPS].map((step) => step.script)).not.toContain('test:app-sign-in-live');
+    expect(existsSync(new URL('../../apps/backend/src/activities/hermes-sign-in.container.test.ts', import.meta.url))).toBe(true);
+  });
+
   it('prove sign-in across separate processes before main, not only at release', () => {
     const shipped = SHIP_STEPS.map((step) => step.script);
     expect(shipped).toContain('test:integration:coupled');
