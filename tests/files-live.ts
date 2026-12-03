@@ -1,14 +1,13 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import dotenv from 'dotenv';
-import { fileURLToPath } from 'url';
-dotenv.config({ path: fileURLToPath(new URL('../apps/backend/.env', import.meta.url)), quiet: true });
 import axios, { type AxiosInstance } from 'axios';
 import { devKoalaApi, devKoalaDatabase, devKoalaTemporal, devOwner } from './lib/dev-stack.js';
 import { workflowOfRun } from '../apps/backend/src/engine-host/temporal/contracts.js';
 import { forgetWhatRunsLeft } from './lib/forget-test-runs.js';
 import { DROP_TYPE, dropBody } from '../apps/backend/src/files/lib/drops.js';
 import { until, waiting } from './lib/until.js';
+import { startModelStandIn } from '../apps/backend/src/models/testing/model-stand-in.js';
+import { meshIp } from '../apps/local-agent/src/machine-removal.js';
 
 const BASE = process.env.FILES_LIVE_URL ?? `${devKoalaApi}/api`;
 const STAMP = Date.now().toString(36);
@@ -21,6 +20,9 @@ interface Project { id: string; name: string; giteaOwner: string; giteaRepo: str
 let api: AxiosInstance | undefined;
 let closeDb: (() => Promise<void>) | undefined;
 let retire: (() => Promise<void>) | undefined;
+let standIn: { close(): Promise<void> } | undefined;
+let endpointId: string | undefined;
+let forgetEndpoint: ((id: string) => Promise<void>) | undefined;
 const projects: Project[] = [];
 const conversations: string[] = [];
 
@@ -164,6 +166,7 @@ async function main(): Promise<void> {
   api = axios.create({ baseURL: BASE, proxy: false, validateStatus: () => true, headers: { Cookie: signedIn.cookie } });
   const koalaTemporal = await devKoalaTemporal();
   const temporal = koalaTemporal.client;
+  forgetEndpoint = (id) => db.models.deleteModelEndpoint(id);
   closeDb = async () => {
     await koalaTemporal.close();
     await db.close?.();
@@ -194,22 +197,33 @@ async function main(): Promise<void> {
   const chatScope = `conversations/${conversationId}`;
   const fileId = await stored(chatScope, 'live-brief.md', Buffer.from(`The code word is ${TOKEN}.\n`), 'text/markdown');
   assert.deepEqual((await list(chatScope)).map((entry) => entry.path), ['live-brief.md']);
+  const address = await meshIp();
+  assert.ok(address, 'this computer has no mesh address, so the instance has no way to reach the model the suite stands in for');
+  const model = await startModelStandIn('', { host: address, model: `files-live-${STAMP}`, toolFirst: { name: 'read_stored_file', arguments: { fileId } } });
+  standIn = model;
+  const connected = await api.post('/credentials/llm', { provider: 'custom', baseUrl: model.baseUrl, model: model.model });
+  assert.equal(connected.status, 200, JSON.stringify(connected.data));
+  const endpoint = (connected.data as { endpoints: { id: string; baseUrl: string; model: string }[] }).endpoints.find((entry) => entry.baseUrl === model.baseUrl && entry.model === model.model);
+  assert.ok(endpoint, `the model at ${model.baseUrl} was not kept: ${JSON.stringify(connected.data)}`);
+  endpointId = endpoint.id;
   const chat = await api.post('/engine/runs', {
     agent: 'koala',
     conversationId,
-    ...(process.env.FILES_LIVE_MODEL ? { modelId: process.env.FILES_LIVE_MODEL } : {}),
+    modelId: endpoint.id,
     message: 'Read the file I attached and tell me the code word in it, exactly as written.',
     attachments: [{ fileId, name: 'live-brief.md', type: 'text/markdown' }],
   });
   assert.equal(chat.status, 201, JSON.stringify(chat.data));
   const runId = (chat.data as { runId: string }).runId;
   runIds.add(runId);
-  await temporal.workflow.getHandle(workflowOfRun(runId)).result().catch(() => undefined);
+  const ended = await temporal.workflow.getHandle(workflowOfRun(runId)).result() as { outcome?: string; reason?: string };
+  assert.equal(ended.outcome, 'ok', `the chat ended ${ended.outcome}: ${ended.reason ?? 'with no reason'}`);
   const saved = (await api.get(`/conversations/${conversationId}`)).data as { messages: { role: string; content: string; attachments?: { fileId?: string; name: string }[]; toolCalls?: { name: string }[] }[] };
   const asked = saved.messages.find((message) => message.role === 'user');
   assert.deepEqual(asked?.attachments?.map((entry) => `${entry.fileId} ${entry.name}`), [`${fileId} live-brief.md`], 'the person\'s message keeps what was attached, by its file');
   const reply = saved.messages.filter((message) => message.role === 'assistant').at(-1);
-  assert.ok(reply?.toolCalls?.some((call) => call.name === 'read_stored_file'), `Koala did not read the file: ${JSON.stringify(reply?.toolCalls?.map((call) => call.name))}`);
+  const traces = reply?.toolCalls?.length ? '' : JSON.stringify(((await api.get(`/engine/runs/${runId}/traces`)).data as { traces: { node: string; kind: string; exit?: string; error?: unknown; finish?: unknown }[] }).traces.map(({ node, kind, exit, error, finish }) => ({ node, kind, exit, error, finish })));
+  assert.ok(reply?.toolCalls?.some((call) => call.name === 'read_stored_file'), `Koala did not read the file: it called ${JSON.stringify(reply?.toolCalls?.map((call) => call.name) ?? [])} and answered ${JSON.stringify(reply?.content)}; the model was asked ${model.asked.length} times; the run's traces: ${traces}`);
   assert.ok(reply?.content.includes(TOKEN), `the reply was ${JSON.stringify(reply?.content)}`);
   console.log(`  Koala called read_stored_file and answered with ${TOKEN}`);
 
@@ -233,6 +247,8 @@ async function teardown(): Promise<void> {
   for (const project of [...projects]) await api?.delete(`/projects/${project.id}`, { data: { confirm: project.name } }).catch(() => undefined);
   for (const id of conversations) await api?.delete(`/conversations/${id}`).catch(() => undefined);
   await retire?.().catch((err: Error) => console.error(`  what the memory keeper kept could not be retired: ${err.message}`));
+  if (endpointId) await forgetEndpoint?.(endpointId).catch((err: Error) => console.error(`  the stand-in model ${endpointId} could not be forgotten: ${err.message}`));
+  await standIn?.close();
   await closeDb?.();
 }
 
