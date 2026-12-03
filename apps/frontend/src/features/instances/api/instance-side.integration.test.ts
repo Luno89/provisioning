@@ -126,6 +126,7 @@ describe('an instance\'s settings, as an instance asks root for them with its cr
   })
 
   it('sends the person to root to delete their account', async () => {
+    await backend.signIn()
     expect(await accountRemovalPlace()).toBe(`${rootUrl}/#/remove-account`)
   })
 })

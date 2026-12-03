@@ -90,6 +90,21 @@ const chatOf = (ownerId: string, stream: Awaited<ReturnType<typeof streamingFor>
   router: (database) => engineRouter({ runs: stream.runs, registry: stream.registry, approvals: new ApprovalService({ store: database.engine, runs: stream.runs }), attachable: (owner, fileId) => stream.fileService.attachable(owner, fileId) }),
 });
 
+const chattingOnAnInstance = async (ownerId: string) => {
+  const engine = await runningOnAnInstance({ CERTIFICATES: 'internal' });
+  await mkdir(engine.settings.dataDir, { recursive: true });
+  const stream = await streamingFor(engine.settings, engine.dependencies);
+  await seedEngineTools(db.engine);
+  const chat = await chatOf(ownerId, stream);
+  const stop = async () => {
+    await chat.close();
+    stream.worker.shutdown();
+    engine.worker.shutdown();
+    await Promise.all([stream.running, engine.running]);
+  };
+  return { stream, chat, stop };
+};
+
 describe('the engine worker, started the way its entry starts it', () => {
   it('on an instance builds its activities, polls the engine queue with them, the shared interceptors and the refusal of work being deleted, and stops when told', async () => {
     const { worker, activities, running, ended } = await runningOnAnInstance();
@@ -130,10 +145,7 @@ describe('the engine worker, started the way its entry starts it', () => {
   });
 
   it('on an instance reads a file attached in a chat with no project, kept in the chat\'s own files, and answers from it', async () => {
-    const engine = await runningOnAnInstance({ CERTIFICATES: 'internal' });
-    await mkdir(engine.settings.dataDir, { recursive: true });
-    const stream = await streamingFor(engine.settings, engine.dependencies);
-    await seedEngineTools(db.engine);
+    const { stream, chat, stop } = await chattingOnAnInstance('owner-1');
     const conversationId = 'chat-attached';
     const at = new Date().toISOString();
     await db.engine.saveConversation({ id: conversationId, ownerId: 'owner-1', title: 'the brief', messages: [], createdAt: at, updatedAt: at });
@@ -143,8 +155,6 @@ describe('the engine worker, started the way its entry starts it', () => {
     const fileId = kept.value.id;
     const model = await startModelStandIn('', { toolFirst: { name: 'read_stored_file', arguments: { fileId } } });
     await db.models.saveModelEndpoint({ id: 'endpoint-stand-in', ownerId: 'owner-1', name: 'Stand-in', baseUrl: model.baseUrl, model: model.model, createdAt: at });
-
-    const chat = await chatOf('owner-1', stream);
 
     const posted = await axios.post(chat.url('/api/engine/runs'), {
       agent: 'koala', conversationId, modelId: 'endpoint-stand-in',
@@ -161,25 +171,18 @@ describe('the engine worker, started the way its entry starts it', () => {
     expect(saved?.messages.find((message) => message.role === 'user')?.attachments?.map((entry) => `${entry.fileId} ${entry.name}`), 'the person\'s message keeps what was attached, by its file').toEqual([`${fileId} brief.md`]);
     expect((reply?.toolCalls ?? []).map((call) => call.name), 'Koala read the file with the files tool').toContain('read_stored_file');
     expect(reply?.content, 'the reply names the file\'s code word').toContain('PANGOLIN-7');
-    await chat.close();
     await model.close();
-    stream.worker.shutdown();
-    engine.worker.shutdown();
-    await Promise.all([stream.running, engine.running]);
+    await stop();
   });
 
   it('on an instance refuses a chat message attaching a file the person does not keep, and starts no run', async () => {
-    const engine = await runningOnAnInstance({ CERTIFICATES: 'internal' });
-    await mkdir(engine.settings.dataDir, { recursive: true });
-    const stream = await streamingFor(engine.settings, engine.dependencies);
-    await seedEngineTools(db.engine);
+    const { stream, chat, stop } = await chattingOnAnInstance('owner-1');
     const at = new Date().toISOString();
     await db.engine.saveConversation({ id: 'chat-theirs', ownerId: 'someone-else', title: 'their brief', messages: [], createdAt: at, updatedAt: at });
     await db.engine.saveConversation({ id: 'chat-mine', ownerId: 'owner-1', title: 'mine', messages: [], createdAt: at, updatedAt: at });
     const brief = Buffer.from('Not yours.\n');
     const theirs = await stream.files.at('someone-else', { kind: 'conversation', id: 'chat-theirs' }).upload('theirs.md', Readable.from([brief]), brief.length, 'text/markdown', { replace: false });
     if (!theirs.ok) throw new Error(`their file was not kept: ${JSON.stringify(theirs)}`);
-    const chat = await chatOf('owner-1', stream);
 
     const posted = await axios.post(chat.url('/api/engine/runs'), {
       agent: 'koala', conversationId: 'chat-mine', message: 'Read this.', attachments: [{ fileId: theirs.value.id }],
@@ -188,10 +191,7 @@ describe('the engine worker, started the way its entry starts it', () => {
     expect(posted.status, 'the message is refused').toBe(400);
     expect(posted.data, 'the person is told the file is not theirs').toEqual({ error: `${theirs.value.id} is not a file you keep` });
     expect((await db.engine.getConversation('owner-1', 'chat-mine'))?.messages, 'no run started in the chat').toEqual([]);
-    await chat.close();
-    stream.worker.shutdown();
-    engine.worker.shutdown();
-    await Promise.all([stream.running, engine.running]);
+    await stop();
   });
 
   it('is refused by its settings on root, which runs no engine worker', () => {

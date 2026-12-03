@@ -99,7 +99,7 @@ describe('a machine whose coding agents its join could not set up', () => {
     await keepAgentsNotSetUp(first, 'the ACP registry could not be reached');
     await reports(koalaUrl, first, home, finding('gemini'));
     const shown = await until(async () => (await machines.list('bo')).find((machine) => machine.agents[0]?.state === 'ready'));
-    expect(shown).toMatchObject({ id: first.joined!.deviceId, agentsNotSetUp: 'the ACP registry could not be reached', agents: [{ id: 'gemini', state: 'ready' }] });
+    expect(shown).toMatchObject({ id: first.joined!.deviceId, agentsNotSetUp: 'the ACP registry could not be reached', agents: [{ id: 'gemini', state: 'ready' }, { id: 'goose', state: 'needs-adapter', reason: 'Goose is not installed here, and Koala can install it' }] });
 
     const again = await joined(rootUrl, (await accounts.createJoinCode('bo')).code, home);
     await reports(koalaUrl, again, home, finding('gemini', 'goose'));
