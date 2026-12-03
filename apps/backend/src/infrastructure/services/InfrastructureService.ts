@@ -7,7 +7,7 @@ import { Server as SocketServer } from 'socket.io';
 import os from 'os';
 import { CommandFailedError, DOCKER_CLIENT, nodeRunner, passedOn, type Processes, type Streams } from '../../platform/index.js';
 import { ignore } from '@koala/engine-core/failures';
-import { cdktfStateEnv, stateFilesOf, stateHomeIn, stateMove, terraformCliConfig, type TerraformStateHome, type TerraformStateKind } from '../lib/terraform-state.js';
+import { cdktfStateEnv, terraformFailure, stateFilesOf, stateHomeIn, stateMove, terraformCliConfig, type TerraformStateHome, type TerraformStateKind } from '../lib/terraform-state.js';
 import type { StateLocks } from './StateLocks.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -77,9 +77,9 @@ function commandEnv(extra: Record<string, string> | undefined): Record<string, s
 
 const SAID_KEPT = 4000;
 
-async function terraformQuietly(processes: Processes, args: string[], cwd: string, extra: Record<string, string>): Promise<string> {
+async function terraformQuietly(processes: Processes, stackName: string, args: string[], cwd: string, extra: Record<string, string>): Promise<string> {
   const ran = await processes.run({ command: 'terraform', args, cwd, env: { ...commandEnv(extra), TF_IN_AUTOMATION: 'true' } });
-  if (ran.code !== 0) throw new Error(`terraform ${args.slice(0, 2).join(' ')} ended with ${ran.signal ?? ran.code}: ${ran.stderr.slice(-SAID_KEPT).trim()}`);
+  if (ran.code !== 0) throw terraformFailure(stackName, Object.assign(new Error(`terraform ${args.slice(0, 2).join(' ')} ended with ${ran.signal ?? ran.code}: ${ran.stderr.slice(-SAID_KEPT).trim()}`), { stdout: ran.stdout, stderr: ran.stderr }));
   return ran.stdout;
 }
 
@@ -114,6 +114,8 @@ export class InfrastructureService {
     try {
       if (home.kind === 'kubernetes' && this.locks) await this.freeLeftBehind(this.locks, home.namespace, stackName, applyingHere, options.logFile);
       return await this.cdktfIn(home, verb, stackName, extra, options);
+    } catch (err) {
+      throw err instanceof CommandFailedError ? terraformFailure(stackName, err) : err;
     } finally {
       const left = (applying.get(stackName) ?? 1) - 1;
       if (left > 0) applying.set(stackName, left);
@@ -161,12 +163,12 @@ export class InfrastructureService {
   private async moveStateIntoCluster(stackName: string, kept: string, stackDir: string, env: Record<string, string>, logFile: string | undefined): Promise<void> {
     if (logFile) await fs.appendFile(logFile, `[terraform] moving the state of ${stackName} from the data folder into the cluster\n`).catch(ignore('the log only shows progress, and the move goes on without it'));
     const local = await fs.readFile(kept, 'utf8');
-    await terraformQuietly(this.processes, ['init', '-input=false', '-no-color'], stackDir, env);
-    const move = stateMove(stackName, local, await terraformQuietly(this.processes, ['state', 'pull'], stackDir, env));
+    await terraformQuietly(this.processes, stackName, ['init', '-input=false', '-no-color'], stackDir, env);
+    const move = stateMove(stackName, local, await terraformQuietly(this.processes, stackName, ['state', 'pull'], stackDir, env));
     if (move.step === 'refuse') throw new Error(move.reason);
     if (move.step === 'push') {
-      await terraformQuietly(this.processes, ['state', 'push', '-force', kept], stackDir, env);
-      const landed = stateMove(stackName, local, await terraformQuietly(this.processes, ['state', 'pull'], stackDir, env));
+      await terraformQuietly(this.processes, stackName, ['state', 'push', '-force', kept], stackDir, env);
+      const landed = stateMove(stackName, local, await terraformQuietly(this.processes, stackName, ['state', 'pull'], stackDir, env));
       if (landed.step !== 'forget') throw new Error(`the state of ${stackName} was pushed into the cluster but is not there; it stays in the data folder`);
     }
     for (const file of stateFilesOf(stackName)) await fs.rm(path.join(this.terraform.stateDir, file), { force: true });

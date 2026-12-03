@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { cdktfStateEnv, freedLease, lockHolderGone, MIRRORED_PROVIDERS, stateFilesOf, stateHomeIn, stateLockName, stateLockOf, stateMove, terraformCliConfig, terraformStateFrom } from './terraform-state.js';
+import { failureOf } from '@koala/engine-core/failures';
+import { cdktfStateEnv, terraformFailure, freedLease, lockHolderGone, MIRRORED_PROVIDERS, stateFilesOf, stateHomeIn, stateLockName, stateLockOf, stateMove, terraformCliConfig, terraformStateFrom } from './terraform-state.js';
 
 describe('the files a stack keeps its Terraform state in', () => {
   it('is the state and the backup Terraform writes beside it, named for the stack as the CDKTF app names them', () => {
@@ -121,5 +122,24 @@ describe('the lock Terraform holds on a stack\'s state in the cluster', () => {
       metadata: { name: 'lock-tfstate-default-platform-egress-state', namespace: 'nowrinkles', resourceVersion: '4711', labels: { tfstate: 'true' }, annotations: { kept: 'yes' } },
       spec: {},
     });
+  });
+});
+
+describe('a Terraform run that failed', () => {
+  const ran = (stdout: string, stderr: string) => Object.assign(new Error('Command failed: npx (exit 1)'), { stdout, stderr });
+  const unanswered = 'Error: Failed to load state: Get "https://10.43.0.1:443/api/v1/namespaces/nowrinkles/secrets?labelSelector=tfstate%3Dtrue": net/http: TLS handshake timeout';
+
+  it('waits for the cluster when its API did not answer, whichever stream Terraform said it on', () => {
+    for (const failed of [ran('', `platform-egress  ╷\n│ ${unanswered}\n╵\n`), ran(`platform-egress  ╷\n│ ${unanswered}\n╵\n`, '')]) {
+      const judged = terraformFailure('platform-egress', failed);
+      expect(failureOf(judged)).toEqual({ kind: 'temporary', reason: `the cluster did not answer Terraform for platform-egress: │ ${unanswered}` });
+      expect(judged.cause).toBe(failed);
+    }
+  });
+
+  it('stays what it was when Terraform failed for any other reason', () => {
+    const failed = ran('', 'Error: Unsupported argument\nAn argument named "replicas" is not expected here.\n');
+    expect(terraformFailure('platform-egress', failed)).toBe(failed);
+    expect(failureOf(terraformFailure('platform-egress', failed)).kind).toBe('final');
   });
 });

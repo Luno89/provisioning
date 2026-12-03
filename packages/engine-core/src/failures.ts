@@ -152,11 +152,14 @@ export function tokenAlreadyGone(error: unknown): boolean {
 
 const FETCH_NETWORK_FAILED: ReadonlySet<string> = new Set(['fetch failed', 'Failed to fetch']);
 
-const CLUSTER_UNREACHABLE = /was refused - did you specify the right host or port|Unable to connect to the server|connection refused/i;
+const CLUSTER_UNANSWERED = /Unable to connect to the server|The connection to the server .* was refused|connection refused|connection reset|unexpected EOF|\bEOF\b|i\/o timeout|TLS handshake timeout|http2: client connection lost|net\/http: /i;
+
+export const clusterUnanswered = (said: string): string | undefined =>
+  said.split('\n').map((line) => line.trim()).find((line) => CLUSTER_UNANSWERED.test(line));
 
 function clusterUnreachable(error: unknown): string | undefined {
   const said = [field(error, 'stderr'), field(field(error, 'result'), 'stderr')].find((one): one is string => typeof one === 'string' && one.trim() !== '');
-  return said?.split('\n').map((line) => line.trim()).find((line) => CLUSTER_UNREACHABLE.test(line));
+  return said === undefined ? undefined : clusterUnanswered(said);
 }
 
 export const WAITING_RETRY = { initialInterval: '5s', backoffCoefficient: 2, maximumInterval: '1m' } as const;
