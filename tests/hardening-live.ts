@@ -3,21 +3,18 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
-import https from 'node:https';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import dotenv from 'dotenv';
-import { createDatabase, leaseMongo, roleFromEnv } from '../apps/backend/src/platform/index.js';
+import { createDatabase, leaseMongo } from '../apps/backend/src/platform/index.js';
 import { caddyTlsSnippet } from '../apps/backend/src/infrastructure/lib/dns-providers.js';
 import { instanceRouteFiles } from '../apps/backend/src/instances/lib/instance-routes.js';
-import { generateIdentityKey, publicKeyPem, RootClient } from '../apps/backend/src/instances/index.js';
+import { generateIdentityKey, RootClient } from '../apps/backend/src/instances/index.js';
 import { identityKeysFrom } from '../apps/backend/src/instances/lib/identity-token.js';
 import { registrationCodeAt } from '../apps/backend/src/instances/testing/registration-code.js';
 import { buildAppImage } from './lib/gate-runs.js';
-import { devFile, devTemporalCa } from './lib/dev-temporal.js';
-import { call, envArgs, minioRun, ownerOnInstance, startSplitStack, type SplitStack } from './lib/split-stack.js';
+import { call, envArgs, ownerOnInstance, startSplitStack, type SplitStack } from './lib/split-stack.js';
 import { firstAdmin, withDatabase } from './lib/suite-root.js';
 import { portToHandOn } from '@koala/engine-core/testing/ports';
 import { databaseSettingsFrom } from '../apps/backend/src/platform/lib/settings.js';
@@ -26,11 +23,11 @@ import { containerNotRunning } from './lib/dead-states.js';
 
 const REPO = fileURLToPath(new URL('..', import.meta.url));
 const STAMP = Date.now().toString(36);
-const DEV_MONGO = 'mongodb://admin:admin@localhost:27017/provisioning?authSource=admin';
 const ROOT_CADDY_IMAGE = 'nowrinkles/caddy:2.10.2';
 const SUBNET = '100.127.250';
 const DOMAIN = 'people.localhost';
-const NAMES = { network: `nw-hardening-${STAMP}`, echo: `nw-hardening-echo-${STAMP}`, caddy: `nw-hardening-caddy-${STAMP}`, root: `nw-hardening-root-${STAMP}`, refused: `nw-hardening-refused-${STAMP}` };
+const NAMES = { network: `nw-hardening-${STAMP}`, echo: `nw-hardening-echo-${STAMP}`, caddy: `nw-hardening-caddy-${STAMP}`, visitor: `nw-hardening-visitor-${STAMP}`, root: `nw-hardening-root-${STAMP}`, refused: `nw-hardening-refused-${STAMP}` };
+const VISITOR_IP = `${SUBNET}.9`;
 
 const step = (message: string) => console.log(`\n▶ ${message}`);
 const docker = (args: string[]): string => execFileSync('docker', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
@@ -51,19 +48,30 @@ const run = (name: string, args: string[]): void => {
 
 interface Seen { ip: string; forwardedFor: string | null; peer: string }
 
-function askThroughRoot(port: number, host: string, forged: string): Promise<Seen> {
-  return new Promise((resolveAnswer, reject) => {
-    const request = https.request({ host: '127.0.0.1', port, path: '/', servername: host, headers: { host, 'x-forwarded-for': forged }, rejectUnauthorized: false }, (response) => {
-      let body = '';
-      response.on('data', (chunk: Buffer) => { body += chunk.toString(); });
-      response.on('end', () => {
-        if (response.statusCode !== 200) return reject(new Error(`${host} answered ${response.statusCode}: ${body.slice(0, 200)}`));
-        resolveAnswer(JSON.parse(body) as Seen);
-      });
-    });
-    request.on('error', reject);
-    request.end();
-  });
+const VISIT = `const host = process.argv[1], forged = process.argv[2];
+require('node:https').request({ host: '${SUBNET}.2', port: 443, path: '/', servername: host, headers: { host, 'x-forwarded-for': forged }, rejectUnauthorized: false }, (response) => {
+  let body = '';
+  response.on('data', (chunk) => { body += chunk; });
+  response.on('end', () => { console.log(JSON.stringify({ status: response.statusCode, body })); });
+}).on('error', (err) => { console.log(JSON.stringify({ error: err.message })); }).end();`;
+
+async function askThroughRoot(image: string, host: string, forged: string): Promise<Seen | ReturnType<typeof waiting>> {
+  const out = spawnSync('docker', ['run', '--rm', '--name', NAMES.visitor, '--network', NAMES.network, '--ip', VISITOR_IP, '--entrypoint', 'node', image, '-e', VISIT, host, forged], { encoding: 'utf8' });
+  const said = (out.stdout ?? '').trim().split('\n').pop() ?? '';
+  if (!said.startsWith('{')) return waiting(`the visitor's container said nothing it could read: ${(out.stderr ?? '').slice(-300)}`);
+  const answer = JSON.parse(said) as { status?: number; body?: string; error?: string };
+  if (answer.error) return waiting(`${host} did not answer: ${answer.error}`);
+  if (answer.status !== 200) return waiting(`${host} answered ${answer.status}: ${(answer.body ?? '').slice(0, 200)}`);
+  return JSON.parse(answer.body ?? '{}') as Seen;
+}
+
+interface Started { env: Record<string, string>; mounts: string[] }
+
+function startedWith(container: string): Started {
+  const [info] = JSON.parse(docker(['inspect', container])) as { Config: { Env: string[] }; HostConfig: { Binds?: string[] | null } }[];
+  if (!info) throw new Error(`${container} is not there to start beside`);
+  const env = Object.fromEntries(info.Config.Env.map((pair) => { const at = pair.indexOf('='); return [pair.slice(0, at), pair.slice(at + 1)]; }));
+  return { env, mounts: (info.HostConfig.Binds ?? []).flatMap((bind) => ['-v', bind]) };
 }
 
 async function clientAddresses(image: string): Promise<void> {
@@ -82,28 +90,28 @@ async function clientAddresses(image: string): Promise<void> {
     ];
     for (const instance of routed) writeFileSync(join(caddyDir, 'instances', `${instance.name}.caddy`), instanceRouteFiles(instance, DOMAIN).handles);
     try { docker(['image', 'inspect', ROOT_CADDY_IMAGE]); } catch { docker(['build', '-q', '-t', ROOT_CADDY_IMAGE, join(REPO, 'docker/caddy')]); }
-    const tlsPort = await portToHandOn();
-    run(NAMES.caddy, ['--network', NAMES.network, '--ip', `${SUBNET}.2`, '-p', `127.0.0.1:${tlsPort}:443`,
+    run(NAMES.caddy, ['--network', NAMES.network, '--ip', `${SUBNET}.2`,
       '-e', `INGRESS_DOMAIN=${DOMAIN}`, '-e', 'APP_DOMAIN=app.koala.localhost', '-e', 'MESH_DOMAIN=mesh.koala.localhost',
       '-v', `${join(REPO, 'Caddyfile')}:/etc/caddy/Caddyfile:ro`, '-v', `${join(caddyDir, 'tls')}:/etc/caddy/tls:ro`,
       '-v', `${join(caddyDir, 'apps')}:/etc/caddy/apps:ro`, '-v', `${join(caddyDir, 'instances')}:/etc/caddy/instances:ro`, '-v', `${join(caddyDir, 'instance-sites')}:/etc/caddy/instance-sites:ro`,
       '-v', `${join(caddyDir, 'admin')}:/run/caddy-admin`, '-v', `${join(caddyDir, 'log')}:/var/log/caddy`, ROOT_CADDY_IMAGE]);
 
-    const own = await until('an own-machine instance answering through root\'s Caddy', () => askThroughRoot(tlsPort, `ownbox.${DOMAIN}`, '6.6.6.6'), () => anyDown(NAMES.caddy, NAMES.echo));
+    const own = await until('an own-machine instance answering through root\'s Caddy', () => askThroughRoot(image, `ownbox.${DOMAIN}`, '6.6.6.6'), () => anyDown(NAMES.caddy, NAMES.echo));
     const visitor = own.ip;
     assert.notEqual(visitor, '6.6.6.6', 'root\'s Caddy passed on an address the visitor made up');
     assert.notEqual(visitor, `${SUBNET}.2`, 'an own-machine instance saw root\'s Caddy instead of the visitor');
+    assert.equal(visitor, VISITOR_IP, `the instance saw ${visitor}, not the visitor at ${VISITOR_IP}`);
     console.log(`  an instance on its owner's machine sees the visitor (${visitor}), not root's Caddy (${SUBNET}.2) nor the made-up 6.6.6.6`);
   } finally {
-    for (const name of [NAMES.caddy, NAMES.echo]) quietly(['rm', '-f', name]);
+    for (const name of [NAMES.visitor, NAMES.caddy, NAMES.echo]) quietly(['rm', '-f', name]);
     quietly(['network', 'rm', NAMES.network]);
     rmSync(work, { recursive: true, force: true });
   }
 }
 
-async function refusesToStart(image: string, what: string, env: Record<string, string>, extra: string[], command: string, expected: RegExp): Promise<void> {
+async function refusesToStart(image: string, what: string, beside: Started, env: Record<string, string>, command: string, expected: RegExp): Promise<void> {
   const name = `${NAMES.refused}-${command}-${randomBytes(3).toString('hex')}`;
-  run(name, ['--network', 'host', '--env-file', devFile('apps/backend/.env'), ...extra, ...envArgs(env), image, command]);
+  run(name, ['--network', 'host', ...beside.mounts, ...envArgs({ ...beside.env, ...env }), image, command]);
   const said = (): string => execFileSync('sh', ['-c', `docker logs ${name} 2>&1`], { encoding: 'utf8' });
   await until(`${what} stopping`, async () => { const running = docker(['inspect', '-f', '{{.State.Running}}', name]); return running === 'false' ? true : waiting(`the container's Running is ${running}`); });
   const exit = docker(['inspect', '-f', '{{.State.ExitCode}}', name]);
@@ -114,22 +122,19 @@ async function refusesToStart(image: string, what: string, env: Record<string, s
   quietly(['rm', '-f', name]);
 }
 
-async function plaintextRefusals(image: string): Promise<void> {
-  step('production refuses to talk to Temporal in plaintext: the backend and a worker stop without the CA');
-  const port = String(await portToHandOn());
-  await refusesToStart(image, 'the backend without Temporal\'s CA', { TEMPORAL_TLS_CA: '/nowhere/ca.crt', PORT: port }, [], 'backend', /Temporal's certificate authority is not at \/nowhere\/ca\.crt \(TEMPORAL_TLS_CA\)\. Koala never talks to Temporal in plaintext/);
-  await refusesToStart(image, 'the host worker without Temporal\'s CA', { TEMPORAL_TLS_CA: '/nowhere/ca.crt', HEALTH_PORT: '0', TEMPORAL_METRICS_PORT: String(await portToHandOn()) }, [], 'worker-host', /Koala never talks to Temporal in plaintext/);
+async function plaintextRefusals(stack: SplitStack, image: string): Promise<void> {
+  step('production refuses to talk to Temporal in plaintext: the backend and a worker stop without the CA, each otherwise set up as the suite\'s own root runs');
+  const root = startedWith(stack.names.containers.root);
+  await refusesToStart(image, 'the backend without Temporal\'s CA', root, { TEMPORAL_TLS_CA: '/nowhere/ca.crt', PORT: String(await portToHandOn()) }, 'backend', /Temporal's certificate authority is not at \/nowhere\/ca\.crt \(TEMPORAL_TLS_CA\)\. Koala never talks to Temporal in plaintext/);
+  await refusesToStart(image, 'the host worker without Temporal\'s CA', startedWith(stack.names.containers['root-host']), { TEMPORAL_TLS_CA: '/nowhere/ca.crt', HEALTH_PORT: '0', TEMPORAL_METRICS_PORT: String(await portToHandOn()) }, 'worker-host', /Koala never talks to Temporal in plaintext/);
 
   step('an instance in production refuses to sign in through root over plain http to the open internet');
-  dotenv.config({ path: devFile('apps/backend/.env'), quiet: true });
-  const signing = roleFromEnv({ ...process.env, ROLE: 'root' }).signing!;
+  const instance = startedWith(stack.names.containers.instance);
   const database = `koala_hardening_${STAMP}_plain`;
   databases.push(database);
-  await refusesToStart(image, 'an instance whose ROOT_URL is http://app.nowrinkles.dev', {
-    ...minioRun(await portToHandOn()).env,
-    ROLE: 'instance', INSTANCE_ID: 'inst-hardening', INSTANCE_OWNER_ID: 'nobody', ROOT_URL: 'http://app.nowrinkles.dev',
-    ROOT_PUBLIC_KEYS: Buffer.from(publicKeyPem(signing.publicKey)).toString('base64'), MONGO_URI: withDatabase(process.env.MONGO_URI || DEV_MONGO, database), PORT: String(await portToHandOn()),
-  }, devTemporalCa(), 'backend', /ROOT_URL is http:\/\/app\.nowrinkles\.dev: plain http to an address on the open internet/);
+  await refusesToStart(image, 'an instance whose ROOT_URL is http://app.nowrinkles.dev', instance, {
+    ROOT_URL: 'http://app.nowrinkles.dev', MONGO_URI: withDatabase(instance.env.MONGO_URI!, database), PORT: String(await portToHandOn()),
+  }, 'backend', /ROOT_URL is http:\/\/app\.nowrinkles\.dev: plain http to an address on the open internet/);
 }
 
 async function noStubClouds(stack: SplitStack): Promise<void> {
@@ -157,14 +162,16 @@ async function rootNeverCallsMadeUpAddresses(stack: SplitStack, image: string): 
   const rootUrl = `http://localhost:${port}`;
   const database = `koala_hardening_${STAMP}_root`;
   databases.push(database);
-  const mongoUri = withDatabase(process.env.MONGO_URI || DEV_MONGO, database);
+  const beside = startedWith(stack.names.containers.root);
+  mongoUri = beside.env.MONGO_URI!;
+  const ownMongo = withDatabase(mongoUri, database);
   const setupCode = randomBytes(12).toString('base64url');
-  run(NAMES.root, ['--network', 'host', '--env-file', devFile('apps/backend/.env'), ...devTemporalCa(), ...envArgs({
-    ROLE: 'root', PORT: String(port), PUBLIC_URL: rootUrl, MONGO_URI: mongoUri, ADMIN_SETUP_CODE: setupCode, TEMPORAL_NAMESPACE: stack.names.namespace,
-    MACHINE_GATEWAY_PORT: String(await portToHandOn()), MAIL_SMTP_URL: `smtp://127.0.0.1:${stack.ports.smtp}`, MAIL_FROM: 'koala@hardening.test',
+  run(NAMES.root, ['--network', 'host', ...beside.mounts, ...envArgs({
+    ...beside.env, PORT: String(port), PUBLIC_URL: rootUrl, MONGO_URI: ownMongo, ADMIN_SETUP_CODE: setupCode,
+    MACHINE_GATEWAY_PORT: String(await portToHandOn()),
   }), image, 'backend']);
   await until('the root answering', async () => { const answer = await fetch(`${rootUrl}/api/identity/keys`).catch((err: unknown) => err instanceof Error ? err.message : String(err)); return typeof answer !== 'string' && answer.ok ? true : waiting(typeof answer === 'string' ? `root did not answer: ${answer.slice(0, 200)}` : `root answered ${answer.status}`); }, () => containerNotRunning(NAMES.root));
-  const owner = await firstAdmin(rootUrl, { suite: 'hardening', database, mongoUri, setupCode, namespace: stack.names.namespace, metricsPort: 0, env: [] });
+  const owner = await firstAdmin(rootUrl, { suite: 'hardening', database, mongoUri: ownMongo, setupCode, namespace: stack.names.namespace, metricsPort: 0, env: [] });
 
   let heard = 0;
   const listener = http.createServer((_req, res) => { heard += 1; res.end('{}'); });
@@ -172,7 +179,7 @@ async function rootNeverCallsMadeUpAddresses(stack: SplitStack, image: string): 
   const madeUp = `http://127.0.0.1:${(listener.address() as AddressInfo).port}`;
   try {
     const clientKey = generateIdentityKey();
-    const db = createDatabase(databaseSettingsFrom({ ...process.env, MONGO_URI: mongoUri }));
+    const db = createDatabase(databaseSettingsFrom({ ...beside.env, MONGO_URI: ownMongo }));
     await db.init();
     try {
       await db.instances.saveInstance({ id: 'inst-hardening', ownerId: owner.id, name: 'hardbox', url: `https://hardbox.${DOMAIN}`, status: 'ready', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() });
@@ -211,8 +218,11 @@ async function rootNeverCallsMadeUpAddresses(stack: SplitStack, image: string): 
   }
 }
 
+let mongoUri: string | undefined;
+
 async function dropDatabases(): Promise<void> {
-  const { client, release } = await leaseMongo(process.env.MONGO_URI || DEV_MONGO);
+  if (!mongoUri || databases.length === 0) return;
+  const { client, release } = await leaseMongo(mongoUri);
   try {
     for (const database of databases) if (database.startsWith('koala_hardening_')) await client.db(database).dropDatabase();
   } finally {
@@ -221,14 +231,13 @@ async function dropDatabases(): Promise<void> {
 }
 
 async function main(): Promise<void> {
-  dotenv.config({ path: devFile('apps/backend/.env'), quiet: true });
   const image = await buildAppImage(REPO, execFileSync('git', ['-C', REPO, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(), (line) => console.log(`  ${line}`));
   try {
     await clientAddresses(image);
-    await plaintextRefusals(image);
     step('a root and an instance of their own start in production containers from this commit\'s image');
     const stack = await startSplitStack();
     try {
+      await plaintextRefusals(stack, image);
       await noStubClouds(stack);
       await rootNeverCallsMadeUpAddresses(stack, image);
     } catch (err) {

@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { k3sMirror, type K3sMirror } from './lib/k3s-mirror.js';
 import { createDisposableVm, findFreePort, type DisposableVm } from './lib/disposable-vm.js';
-import { labDnsmasq, labHostsLine } from './lib/release-lab.js';
+import { LAB_CA, labDnsmasq, labHostsLine, temporalCli } from './lib/release-lab.js';
 import { answeringIn, answersThrough, nodePortsOf, probeCommand } from './lib/node-ports.js';
 import { restoreRunNames, restoreRunStamp } from './lib/restore-lab.js';
 import { mailCheckFrom } from '../apps/backend/src/platform/lib/mail-reputation.js';
@@ -30,7 +30,7 @@ const MINIO = NAMES.minio;
 const PROBE = NAMES.probe;
 const EMAIL = NAMES.email;
 const PASSWORD = randomBytes(18).toString('base64url');
-const INSTANCE_ID = NAMES.instanceId;
+const MACHINE_NAME = NAMES.instanceId;
 const BACKUP = {
   user: NAMES.backupUser,
   secret: randomBytes(18).toString('base64url'),
@@ -123,19 +123,18 @@ let mirror: Promise<K3sMirror> | undefined;
 async function standUpRoot(label: string, commit: string, signInEnv: Record<string, string> = {}): Promise<Root> {
   const k3s = await (mirror ??= k3sMirror());
   const tlsPort = await findFreePort();
-  const vm = await createDisposableVm(label, { memoryMB: 12288, cpus: 4, diskGB: 60, forwards: [{ host: tlsPort, guest: 443 }], lan: { listen: await findFreePort(), address: `${ROOT_LAN}/24` } });
+  const vm = await createDisposableVm(label, { memoryMB: 12288, cpus: 4, diskGB: 60, forwards: [{ host: tlsPort, guest: 443 }], lan: { listen: await findFreePort(), address: `${ROOT_LAN}/24` }, os: 'almalinux-10' });
   const root = { vm, tlsPort };
   roots.push(root);
   await sh(vm, [
     `echo '${labHostsLine(DOMAIN, ROOT_LAN)}' | sudo tee -a /etc/hosts >/dev/null`,
-    'sudo mkdir -p /etc/dnsmasq.d',
+    'sudo dnf install -y -q dnsmasq git >/dev/null',
     `printf '%s' '${labDnsmasq(DOMAIN, ROOT_LAN)}' | sudo tee /etc/dnsmasq.d/koala-lab.conf >/dev/null`,
-    'sudo apt-get update -qq >/dev/null',
-    'sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq dnsmasq git >/dev/null',
+    'sudo systemctl enable --quiet --now dnsmasq',
     'sudo systemctl restart dnsmasq',
-    `sudo git init -q --bare ${ORIGIN} && sudo chown -R ubuntu ${ORIGIN} && sudo git config --system --add safe.directory ${ORIGIN}`,
+    `sudo git init -q --bare ${ORIGIN} && sudo chown -R ${vm.username} ${ORIGIN} && sudo git config --system --add safe.directory ${ORIGIN}`,
   ].join(' && '));
-  execFileSync('git', ['-C', REPO, 'push', '-q', '--force', `ssh://ubuntu@127.0.0.1:${vm.port}${ORIGIN}`, `${commit}:refs/heads/candidate`],
+  execFileSync('git', ['-C', REPO, 'push', '-q', '--force', `ssh://${vm.username}@127.0.0.1:${vm.port}${ORIGIN}`, `${commit}:refs/heads/candidate`],
     { env: { ...process.env, GIT_SSH_COMMAND: `ssh -i ${vm.privateKeyPath} -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR` } });
   await sh(vm, `sudo git clone -q ${ORIGIN} ${REPO_DIR} && sudo git -C ${REPO_DIR} checkout -q --detach ${commit}`);
   const begun = Date.now();
@@ -147,7 +146,7 @@ async function standUpRoot(label: string, commit: string, signInEnv: Record<stri
   ].join('\n'));
   await sh(vm, 'sudo systemctl start nowrinkles.service nowrinkles-workers.service');
   const ca = join(work, `${label}-ca.crt`);
-  writeFileSync(ca, await sh(vm, 'sudo cat /usr/local/share/ca-certificates/koala-lab.crt'));
+  writeFileSync(ca, await sh(vm, `sudo cat ${LAB_CA}`));
   await until(`${label} answering through its Caddy`, async () => {
     const status = (await https(tlsPort, ca, '/api/identity/keys')).status;
     return status === 200 ? true : waiting(`HTTP ${status} through its Caddy`);
@@ -159,8 +158,11 @@ async function standUpRoot(label: string, commit: string, signInEnv: Record<stri
 const headscale = (root: Root, args: string) => sh(root.vm, `sudo docker exec provisioning-headscale headscale ${args}`);
 const nodeNames = async (root: Root) => (JSON.parse(await headscale(root, 'nodes list -o json')) as { given_name?: string; name?: string }[]).map((node) => node.given_name ?? node.name ?? '');
 const temporal = async (root: Root, args: string) => {
-  const name = (await sh(root.vm, "sudo docker ps --filter label=com.docker.compose.service=temporal --format '{{.Names}}'")).trim();
-  return sh(root.vm, `sudo docker exec ${name} temporal ${args} --address 127.0.0.1:7236`);
+  const server = (await sh(root.vm, "sudo docker ps --filter label=com.docker.compose.service=temporal --format '{{.Names}}'")).trim().split('\n')[0]!;
+  assert.ok(server, 'root has no Temporal container');
+  const adminTools = (await sh(root.vm, "sudo docker ps -a --filter label=com.docker.compose.service=temporal-schema --format '{{.Image}}'")).trim().split('\n')[0]!;
+  assert.ok(adminTools, "root has no container of Temporal's admin tools");
+  return sh(root.vm, `sudo ${temporalCli(server, adminTools)} ${args} --address 127.0.0.1:7236`);
 };
 const WORKFLOW = NAMES.workflow;
 
@@ -227,15 +229,16 @@ async function main(): Promise<void> {
   assert.deepEqual(await fromOutside(), [], 'a node port of root answers on its network address');
   note(`${onLoopback.length} node ports (${nodePorts.filter((entry) => onLoopback.includes(entry.port)).map((entry) => `${entry.service}:${entry.port}`).join(', ')}) answer on 127.0.0.1 and ${meshIp}; from this computer, through the VM's own address, none says anything`);
 
-  step('taken away, as on a root from before the setting, the same node ports answer from outside; harden-host.sh, as update.sh runs it, closes them again');
+  step('taken away, as on a root from before the setting, the same node ports answer from outside; harden-host.sh and k3s.sh, as update.sh runs them, close them again');
   await sh(first.vm, 'sudo rm /etc/rancher/k3s/config.yaml.d/koala-node-ports.yaml && sudo systemctl restart k3s-provisioning-lunorica');
   const exposed = await until('a node port of root answering from outside', async () => {
     const open = await fromOutside();
     return open.length ? open : waiting(`none of ${forwards.size} node ports answers from outside`);
   }, () => first.vm.gone());
   note(`without it, ${exposed.join(', ')} answered this computer through the VM's own address`);
-  const hardened = await sh(first.vm, `sudo LAB=1 bash ${REPO_DIR}/scripts/root-node/harden-host.sh`);
-  assert.match(hardened, /k3s restarted, so kube-proxy takes the node port addresses/);
+  await sh(first.vm, `cd ${REPO_DIR} && sudo LAB=1 bash scripts/root-node/harden-host.sh`);
+  const settled = await sh(first.vm, `cd ${REPO_DIR} && sudo bash scripts/root-node/k3s.sh`);
+  assert.match(settled, /k3s restarted to take its new settings/, `k3s.sh did not write the node port setting back:\n${settled.slice(-1500)}`);
   await until('root\'s node ports to close to the outside again', async () => {
     const open = await fromOutside();
     return open.length === 0 ? true : waiting(`node ports ${open.join(', ')} still answer from outside`);
@@ -244,7 +247,7 @@ async function main(): Promise<void> {
     const [loopback, mesh] = await Promise.all([inside('127.0.0.1'), inside(meshIp)]);
     return loopback.length === onLoopback.length && mesh.length === onLoopback.length ? true : waiting(`${loopback.length} of ${onLoopback.length} answer on loopback, ${mesh.length} on the mesh`);
   }, () => first.vm.gone());
-  note('harden-host.sh wrote the setting back and restarted k3s: nothing answers from outside, everything answers on loopback and the mesh');
+  note('k3s.sh wrote the setting back and restarted k3s: nothing answers from outside, everything answers on loopback and the mesh');
 
   const mailRun = await mailChecked;
   if ('error' in mailRun) throw mailRun.error;
@@ -255,20 +258,23 @@ async function main(): Promise<void> {
   assert.ok(mail.blocklists.every((list) => list.state !== 'clear'), `a blocklist read its own test address as clear: ${JSON.stringify(mail.blocklists)}`);
   note(`127.0.0.2, every list's test address, is on ${listedOn.join(', ')} through root's resolver${mail.blocklists.some((list) => list.state === 'unknown') ? `; ${mail.blocklists.filter((list) => list.state === 'unknown').map((list) => list.said).join('; ')}` : ''}; reverse DNS: ${mail.reverseDns?.said}; ${mail.port25.said}`);
 
-  step('the first root holds an account, an instance, a node on its mesh and Temporal\'s history');
+  step('the first root holds an account, a machine joined through its real join, that machine on its mesh, and Temporal\'s history');
   const setupCode = (await sh(first.vm, `sudo grep '^ADMIN_SETUP_CODE=' ${REPO_DIR}/apps/backend/.env | cut -d= -f2-`)).trim();
   assert.equal((await https(first.tlsPort, firstCa, '/api/auth/register', { method: 'POST', body: { email: EMAIL, password: PASSWORD, inviteCode: setupCode } })).status, 200);
   const signedIn = await signInWithPassword(`https://app.${DOMAIN}:${first.tlsPort}`, { email: EMAIL, password: PASSWORD }, labFetch(firstCa));
   const owner = (JSON.parse((await https(first.tlsPort, firstCa, '/api/auth/me', { cookie: signedIn.cookie })).body) as { user?: { id: string }; id?: string });
   const ownerId = owner.user?.id ?? owner.id;
   assert.ok(ownerId, 'the account has no id');
-  await sh(first.vm, `cd ${REPO_DIR} && sudo npm run -s instances -w apps/backend -- add ${INSTANCE_ID} ${ownerId} http://${INSTANCE_ID}.${DOMAIN}`);
-  await headscale(first, `users create platform-${ownerId}`);
-  const userId = (JSON.parse(await headscale(first, 'users list -o json')) as { id: string | number; name: string }[]).find((user) => user.name === `platform-${ownerId}`)?.id;
-  assert.ok(userId !== undefined, 'Headscale did not make the owner\'s user');
-  const key = (JSON.parse(await headscale(first, `preauthkeys create --user ${userId} --expiration 10m -o json`)) as { key: string }).key;
+  const made = await https(first.tlsPort, firstCa, '/api/my-machines/join-code', { method: 'POST', body: {}, cookie: signedIn.cookie });
+  assert.equal(made.status, 201, made.body);
+  const joined = await https(first.tlsPort, firstCa, '/api/machines/join', { method: 'POST', body: { code: (JSON.parse(made.body) as { code: string }).code, hostname: MACHINE_NAME, rootDir: '/home/restore/koala', os: 'restore drill' } });
+  assert.equal(joined.status, 200, joined.body);
+  const { deviceId, env: joinedEnv } = JSON.parse(joined.body) as { deviceId: string; env: Record<string, string> };
+  const key = joinedEnv.MESH_AUTH_KEY;
+  assert.ok(key, `root's join gave the machine no mesh key: ${Object.keys(joinedEnv).join(', ')}`);
+  await sh(first.vm, `sudo install -m 644 ${LAB_CA} /var/tmp/${PROBE}-ca.crt`);
   await sh(first.vm, [
-    `sudo docker run -d --name ${PROBE} --network host -v /usr/local/share/ca-certificates/koala-lab.crt:/lab-ca.crt:ro -e SSL_CERT_FILE=/lab-ca.crt`,
+    `sudo docker run -d --name ${PROBE} --network host -v /var/tmp/${PROBE}-ca.crt:/lab-ca.crt:ro,z -e SSL_CERT_FILE=/lab-ca.crt`,
     `-e TS_AUTHKEY=${key} -e TS_HOSTNAME=${PROBE} -e TS_USERSPACE=true -e TS_STATE_DIR=/var/lib/tailscale`,
     `-e "TS_EXTRA_ARGS=--login-server=https://mesh.${DOMAIN}" -e TS_SOCKET=/tmp/probe.sock -e TS_TAILSCALED_EXTRA_ARGS=--port=0 ${TAILSCALE_IMAGE} >/dev/null`,
   ].join(' '));
@@ -278,7 +284,7 @@ async function main(): Promise<void> {
   }, () => first.vm.gone());
   const firstMeshIp = (await sh(first.vm, 'tailscale ip -4')).trim().split('\n')[0]!;
   await temporal(first, `workflow start --type RestoreLiveProbe --task-queue restore-live --workflow-id ${WORKFLOW} --search-attribute 'KoalaOwner="platform"'`);
-  note(`${EMAIL} is its admin, ${INSTANCE_ID} is their instance, ${PROBE} is on its mesh beside root at ${firstMeshIp}, and Temporal holds workflow ${WORKFLOW}`);
+  note(`${EMAIL} is its admin, ${MACHINE_NAME} (${deviceId}) joined as their machine, ${PROBE} is on its mesh with that machine's key beside root at ${firstMeshIp}, and Temporal holds workflow ${WORKFLOW}`);
 
   step('the first root backs up: units.sh turns the nightly timer on once a repository is set, and backup.sh sends one encrypted snapshot');
   await sh(first.vm, `sudo bash -c 'for pair in ${backupEnv}; do echo "$pair" >> ${REPO_DIR}/apps/backend/.env; done'`);
@@ -295,19 +301,19 @@ async function main(): Promise<void> {
   await sh(second.vm, `sudo env ${backupEnv} REPO_DIR=${REPO_DIR} bash ${REPO_DIR}/scripts/root-node/restore.sh latest`, true);
   note(`restore.sh took ${minutes(restored)}`);
   const secondCa = join(work, 'restore-second-restored-ca.crt');
-  writeFileSync(secondCa, await sh(second.vm, 'sudo cat /usr/local/share/ca-certificates/koala-lab.crt'));
+  writeFileSync(secondCa, await sh(second.vm, `sudo cat ${LAB_CA}`));
   await until('the restored root answering through its Caddy', async () => {
     const status = (await https(second.tlsPort, secondCa, '/api/identity/keys')).status;
     return status === 200 ? true : waiting(`HTTP ${status} through its Caddy`);
   }, () => second.vm.gone());
 
-  step('the restored root is the first one: the same certificate authority, account, instance, mesh and history');
+  step('the restored root is the first one: the same certificate authority, account, machine, mesh and history');
   assert.equal((await https(second.tlsPort, firstCa, '/api/identity/keys')).status, 200, 'the restored root does not serve the first root\'s certificates');
   const again = await signInWithPassword(`https://app.${DOMAIN}:${second.tlsPort}`, { email: EMAIL, password: PASSWORD }, labFetch(firstCa)).catch((err: Error) => assert.fail(`the owner could not sign in on the restored root: ${err.message}`));
   const old = await https(second.tlsPort, firstCa, '/api/auth/me', { cookie: signedIn.cookie });
   assert.equal(old.status, 200, 'a session the first root signed is refused by the restored one, so its session key was not restored');
-  const mine = JSON.parse((await https(second.tlsPort, firstCa, '/api/instances/mine', { cookie: again.cookie })).body) as { instance?: { id: string } };
-  assert.equal(mine.instance?.id, INSTANCE_ID, `the restored root does not know the owner's instance: ${JSON.stringify(mine)}`);
+  const mine = JSON.parse((await https(second.tlsPort, firstCa, '/api/my-machines', { cookie: again.cookie })).body) as { machines?: { id: string; name: string }[] };
+  assert.deepEqual(mine.machines?.map((machine) => `${machine.id} ${machine.name}`), [`${deviceId} ${MACHINE_NAME}`], `the restored root does not know the owner's machine: ${JSON.stringify(mine)}`);
   assert.ok((await nodeNames(second)).includes(PROBE), 'the restored Headscale does not know the probe node');
   const secondMeshIp = (await sh(second.vm, 'tailscale ip -4')).trim().split('\n')[0]!;
   assert.equal(secondMeshIp, firstMeshIp, 'the restored root is not the old root on its mesh');
@@ -315,7 +321,7 @@ async function main(): Promise<void> {
   assert.equal(described.workflowExecutionInfo?.type?.name, 'RestoreLiveProbe', 'the restored Temporal does not hold the workflow started before the backup');
   assert.equal((await sh(second.vm, 'systemctl is-active nowrinkles.service')).trim(), 'active');
   await signsInWithStandIn(second, firstCa, 'the restored root');
-  note(`signed in with the old password and the old session, ${INSTANCE_ID} listed, ${PROBE} on the mesh, root at ${secondMeshIp} again, ${WORKFLOW} in Temporal, sign-in with "${SIGN_IN_LABEL}" back`);
+  note(`signed in with the old password and the old session, ${MACHINE_NAME} listed, ${PROBE} on the mesh, root at ${secondMeshIp} again, ${WORKFLOW} in Temporal, sign-in with "${SIGN_IN_LABEL}" back`);
 
   console.log('\nrestore live — PASS');
 }
