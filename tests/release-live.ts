@@ -4,6 +4,7 @@ import { randomBytes } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { Readable } from 'node:stream';
 import { k3sMirror, type K3sMirror } from './lib/k3s-mirror.js';
 import { attachDisposableVm, createDisposableVm, findFreePort, type DisposableVm } from './lib/disposable-vm.js';
 import { buildAppImage } from './lib/gate-runs.js';
@@ -11,9 +12,11 @@ import { UPGRADE_WORDS } from '../apps/backend/src/instances/lib/self-upgrade.js
 import { dataVersionOf } from '../apps/backend/src/instances/lib/instance-updates.js';
 import { LAB_CA, UPDATE_COPIES, endsWith, failedUpgradeReports, imageTagOf, inFlightRefusal, unsignedRefusal, labDnsmasq, labFirewall, labHostsLine, noted, revisionRunning, selinuxDenials, STAND_IN_REF, temporalCli, unhostable, upgradedToReady, carriedFrom, type Carried, type Report } from './lib/release-lab.js';
 import { fetchSide, handOff, sessionFrom, type Hop, type Side, signedInLanding } from './lib/handoff.js';
-import { nodePortsOf } from './lib/node-ports.js';
+import { answeringIn, nodePortsOf, probeCommand } from './lib/node-ports.js';
 import { until, Hopeless, waiting } from './lib/until.js';
 import { labFetch } from './lib/lab-fetch.js';
+import { instanceServiceToken } from './lib/instance-token.js';
+import { ACP_STUB, HOLD_SESSION } from './lib/machine-chat.js';
 import { signInWithPassword } from '../apps/backend/src/accounts/services/sign-in/password-at-root.js';
 
 const REPO = resolve(new URL('.', import.meta.url).pathname, '..');
@@ -45,6 +48,12 @@ const LYNIS_GROUPS = 'accounting authentication boot_services file_integrity fil
 const UNSIGNED_REF = 'v2099.12.30';
 const SIGNERS = '/etc/koala/release-signers';
 const MANIFESTS = 'application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.docker.distribution.manifest.v2+json';
+const ROOT_KUBECTL = `sudo ${REPO_DIR}/bin/kubectl --kubeconfig /var/lib/rancher/k3s-provisioning-lunorica/kubeconfig.yaml`;
+const ROOT_SERVICES = ['caddy', 'mongo', 'postgres', 'temporal', 'headscale', 'registry', 'mail'];
+const AGENT_DIR = '~/.local/share/koala/machine';
+const USER_UNITS = 'XDG_RUNTIME_DIR=/run/user/$(id -u) systemctl --user';
+const SERVED_AGENT = '/app/apps/backend/data/machine-agent/machine-agent.tgz';
+const MISNAMED = 'f'.repeat(64);
 
 const run = (cmd: string, args: string[], env: Record<string, string> = {}) =>
   execFileSync(cmd, args, { cwd: REPO, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024, env: { ...process.env, ...env } });
@@ -90,6 +99,81 @@ const httpsSide = (host: string): Side => fetchSide(`https://${host}:${TLS_PORT}
 const https = async (host: string, path: string, init: { method?: string; body?: unknown; cookie?: string } = {}): Promise<Hop> => httpsSide(host)(path, init);
 
 const json = <T>(answer: Hop): T => JSON.parse(answer.body) as T;
+
+const base64 = (text: string) => Buffer.from(text).toString('base64');
+
+interface Series { labels: Record<string, string>; value: number }
+const seriesNamed = (exposition: string, name: string): Series[] => exposition.split('\n').flatMap((line) => {
+  const parsed = /^([A-Za-z_:][\w:]*)(?:\{(.*)\})?\s+(\S+)/.exec(line);
+  if (parsed?.[1] !== name) return [];
+  const labels = Object.fromEntries([...(parsed[2] ?? '').matchAll(/([A-Za-z_]\w*)="((?:[^"\\]|\\.)*)"/g)].map((pair) => [pair[1]!, pair[2]!]));
+  return [{ labels, value: Number(parsed[3]) }];
+});
+
+interface AgentUpdate { state: string; current: string; running?: string; reason?: string; busyWith?: string[] }
+interface Machine { id: string; name: string; online: boolean; connectedAt?: string; agents: { id: string; state: string; version?: string }[]; agentUpdate?: AgentUpdate }
+
+const KNOCK = (targets: readonly (readonly [string, number])[]) => `const net = require('net');
+const knock = ([host, port]) => new Promise((done) => {
+  const socket = net.connect({ host, port, timeout: 5000 });
+  const end = (said) => { socket.destroy(); done(said); };
+  socket.once('connect', () => end('reached'));
+  socket.once('timeout', () => end('no answer'));
+  socket.once('error', (err) => end(err.code));
+});
+Promise.all(${JSON.stringify(targets)}.map(knock)).then((said) => console.log('KNOCKED ' + JSON.stringify(said)));`;
+
+const TEMPORAL_PROBE = (temporalPod: string) => `import net from 'node:net';
+import { readFileSync } from 'node:fs';
+import { Client, Connection } from '@temporalio/client';
+import { temporalToken } from '/app/apps/backend/src/platform/lib/temporal-auth.ts';
+const address = (process.env.TEMPORAL_CONNECTION_ADDRESS ?? '').replace(/^https?:\\/\\//, '');
+const ca = readFileSync(process.env.TEMPORAL_TLS_CA ?? '');
+const grant = { subject: 'release-live', namespace: process.env.TEMPORAL_NAMESPACE, role: 'read' };
+const listing = async (options) => {
+  try {
+    const connection = await Connection.connect({ address, connectTimeout: '10s', ...options });
+    for await (const _ of new Client({ connection, namespace: grant.namespace }).workflow.list()) break;
+    return 'allowed';
+  } catch { return 'refused'; }
+};
+const opens = (host, port) => new Promise((done) => {
+  const socket = net.connect({ host, port, timeout: 5000 });
+  const end = (said) => { socket.destroy(); done(said); };
+  socket.once('connect', () => end('reached'));
+  socket.once('timeout', () => end('no answer'));
+  socket.once('error', (err) => end(err.code));
+});
+const said = {
+  signed: await listing({ tls: { serverRootCACertificate: ca }, apiKey: temporalToken(process.env.TEMPORAL_KEY, grant) }),
+  unsigned: await listing({ tls: { serverRootCACertificate: ca } }),
+  otherKey: await listing({ tls: { serverRootCACertificate: ca }, apiKey: temporalToken('a-key-that-is-not-the-instances-'.padEnd(64, 'k'), grant) }),
+  plainText: await listing({ tls: false, apiKey: temporalToken(process.env.TEMPORAL_KEY, grant) }),
+  internalFrontend: await opens(${JSON.stringify(temporalPod)}, 7236),
+};
+console.log('TEMPORAL ' + JSON.stringify(said));
+process.exit(0);`;
+
+const NEWER_AGENT = [
+  'set -e',
+  'w=/app/apps/backend/data/release-live-agent',
+  'rm -rf "$w" && mkdir -p "$w/apps"',
+  'cp -r /app/apps/local-agent "$w/apps/local-agent"',
+  'ln -s /app/node_modules "$w/node_modules"',
+  'ln -s /app/package-lock.json "$w/package-lock.json"',
+  `node -e "const fs = require('fs'); const file = process.argv[1]; const pkg = JSON.parse(fs.readFileSync(file, 'utf8')); pkg.version += '-release-live'; fs.writeFileSync(file, JSON.stringify(pkg, null, 2))" "$w/apps/local-agent/package.json"`,
+  `node "$w/apps/local-agent/scripts/bundle-machine.mjs" "$(dirname ${SERVED_AGENT})" >/dev/null`,
+  'rm -rf "$w"',
+  `cut -d' ' -f1 ${SERVED_AGENT}.sha256`,
+].join('\n');
+
+const DROP_AGENT_LINKS = (keepPort: number) => [
+  `pid=$(${USER_UNITS} show -p MainPID --value koala-machine)`,
+  `locals=$(sudo ss -tnpH state established | grep "pid=$pid," | awk '$4 !~ /:${keepPort}$/ {print $3}')`,
+  '[ -n "$locals" ] || { echo "the agent (pid $pid) holds no connection to drop"; exit 1; }',
+  'for here in $locals; do sudo ss -K state established "( sport = :${here##*:} )" >/dev/null; done',
+  'echo "$locals" | wc -l',
+].join('\n');
 
 async function buildImage(commit: string, label: string): Promise<string> {
   await buildAppImage(REPO, commit, (line) => note(`${label}: ${line}`));
@@ -185,13 +269,14 @@ async function main(): Promise<void> {
   };
   const kubectl = (args: string) => sh(instance!, `sudo kubectl -n ${NAMESPACE} ${args}`);
   const helm = (args: string) => sh(instance!, `{ sudo ~/.local/share/koala/bin/helm -n ${NAMESPACE} --kubeconfig /etc/rancher/k3s/k3s.yaml ${args} 2>/tmp/helm.err; } || { s=$?; cat /tmp/helm.err; exit $s; }`);
-  const handoff = async (): Promise<string> => {
+  const handedOff = async () => {
     const atRoot: Side = (path, init = {}) => httpsSide(`app.${DOMAIN}`)(path, { ...init, cookie: [c.rootCookie, init.cookie].filter(Boolean).join('; ') });
-    const { exchange, location } = await handOff(atRoot, httpsSide(instanceHost), '/api/identity/go');
+    const { exchange, location, startCookie } = await handOff(atRoot, httpsSide(instanceHost), '/api/identity/go');
     assert.ok(location.startsWith(`https://${instanceHost}/`), `root sent the owner to ${location}`);
     assert.ok(signedInLanding(exchange), `the instance did not sign the owner in: ${exchange.status} ${exchange.body.slice(0, 300)}`);
-    return (sessionFrom(exchange.setCookies) ?? '');
+    return { cookie: sessionFrom(exchange.setCookies) ?? '', setCookies: exchange.setCookies, startCookie };
   };
+  const handoff = async (): Promise<string> => (await handedOff()).cookie;
   const onInstance = (path: string, init: { method?: string; body?: unknown } = {}) => https(instanceHost, path, { ...init, cookie: c.cookie });
   const repositoryWorks = async (mark: string) => {
     const opened = json<{ content: string; sha: string }>(await onInstance(`/api/projects/${c.projectId}/files/content?path=${encodeURIComponent(c.repoFile)}`));
@@ -246,6 +331,46 @@ async function main(): Promise<void> {
       return notReady.length === 0 ? true : waiting(`not ready: ${notReady.join(', ')}`);
     }, gone);
   };
+  const keepAsking = (during: string) => {
+    const misses: string[] = [];
+    const pending = new Set<Promise<void>>();
+    let asked = 0;
+    const ask = () => {
+      for (const [host, path] of [[instanceHost, '/api/auth/sign-in'], [appHost, '/']] as const) {
+        asked += 1;
+        const at = new Date().toISOString();
+        const answered: Promise<void> = https(host, path).then(
+          (answer) => { if (answer.status >= 400) misses.push(`${at} https://${host}${path} answered ${answer.status}: ${answer.body.slice(0, 120)}`); },
+          (err: Error) => { misses.push(`${at} https://${host}${path} failed: ${err.message}`); },
+        ).finally(() => { pending.delete(answered); });
+        pending.add(answered);
+      }
+    };
+    ask();
+    const timer = setInterval(ask, 1000).unref();
+    return async () => {
+      clearInterval(timer);
+      await until(`every request asked while ${during} answered`, async () => (pending.size ? waiting(`${pending.size} still unanswered`) : true), gone);
+      note(`${asked - misses.length} of ${asked} requests through root's Caddy to the instance and its app answered while ${during}`);
+      assert.deepEqual(misses, [], `requests through root's Caddy were dropped while ${during}`);
+    };
+  };
+  const instanceMachine = async (id: string): Promise<Machine | undefined> => json<Machine[]>(await onInstance('/api/mesh/local-agents')).find((machine) => machine.id === id);
+  const rootMachine = async (id: string) => json<{ machines: Array<{ id: string; online: boolean; holdsKoala: boolean }> }>(await asOwner('/api/my-machines')).machines.find((machine) => machine.id === id);
+  const updateIs = (id: string, state: string, running?: string) => async (): Promise<Machine | ReturnType<typeof waiting>> => {
+    const found = await instanceMachine(id);
+    if (found?.online && found.agentUpdate?.state === state && (running === undefined || found.agentUpdate.running === running)) return found;
+    return waiting(!found ? `${id} is not listed on the instance` : `${found.online ? 'online' : 'offline'}, its agent update ${found.agentUpdate ? `${found.agentUpdate.state}, running ${found.agentUpdate.running?.slice(0, 12) ?? 'unknown'}` : 'not reported'}`);
+  };
+  const onMachine = async (command: string) => (await sh(instance!, command)).trim();
+  const agentOnMachine = async () => ({
+    bundle: await onMachine(`cat ${AGENT_DIR}/bundle.sha256 2>/dev/null || echo none`),
+    pid: await onMachine(`${USER_UNITS} show -p MainPID --value koala-machine`),
+    active: await onMachine(`${USER_UNITS} is-active koala-machine || true`),
+    next: await onMachine(`test -e ${AGENT_DIR}.next && echo left || echo clean`),
+  });
+  const inBackend = (script: string) => kubectl(`exec deploy/instance-backend -c backend -- sh -c "echo ${base64(script)} | base64 -d | sh"`);
+  const temporalPod = async () => (await kubectl("get pod -l app.kubernetes.io/component=temporal -o jsonpath='{.items[0].metadata.name}'")).trim();
 
   step(`the image is built at ${PREVIOUS_LABEL} (${imageTagOf(previous)}) and at the candidate (${candidateTag})`);
   previousTag = resumed?.previousTag ?? await buildImage(previous, PREVIOUS_LABEL);
@@ -292,6 +417,34 @@ async function main(): Promise<void> {
     assert.ok(lynis >= LYNIS_FLOOR, `Lynis scores root's hardening ${lynis}, below the floor of ${LYNIS_FLOOR}: sudo lynis show details on the lab root, or /var/log/lynis-report.dat`);
     note(`Lynis scores root's hardening ${lynis} (the release needs at least ${LYNIS_FLOOR})`);
 
+    step("root's collector, set up by root-telemetry.sh in bootstrap, hears each of root's services up, and the monitoring accounts it made may only watch");
+    const collected = async (): Promise<string | ReturnType<typeof waiting>> => {
+      const scraped = await inVm(root!, `${ROOT_KUBECTL} get --raw /api/v1/namespaces/monitoring/services/otel-collector:8889/proxy/metrics`);
+      return scraped.code === 0 ? scraped.out : waiting(`root's cluster collector did not answer: ${scraped.out.trim().slice(-200)}`);
+    };
+    for (const [name, service] of [...ROOT_SERVICES.map((each) => ['up', each] as const), ['mongodb_up', 'mongo'] as const, ['pg_up', 'postgres'] as const]) {
+      const ups = await until(`root's collector reporting ${name}{service="${service}"} = 1`, async () => {
+        const scraped = await collected();
+        if (typeof scraped !== 'string') return scraped;
+        const found = seriesNamed(scraped, name).filter((series) => series.labels.service === service);
+        return found.length && found.every((series) => series.value === 1) ? found : waiting(found.length ? `${name}{service="${service}"} is ${found.map((series) => series.value).join(', ')}` : `the collector has no ${name}{service="${service}"} yet`);
+      }, gone);
+      note(`${name}{service="${service}"} = 1${ups.length > 1 ? ` for each of its ${ups.length} targets` : ''}`);
+    }
+    const exporterPassword = (key: string) => `"$(sudo grep '^${key}=' ${REPO_DIR}/.env | cut -d= -f2-)"`;
+    const composeContainer = (service: string) => `$(sudo docker ps --filter label=com.docker.compose.service=${service} --format '{{.Names}}' | head -1)`;
+    const mongoAsMonitor = await inVm(root, `p=${exporterPassword('MONGO_EXPORTER_PASSWORD')}; printf '%s\\n' "db.getSiblingDB('admin').auth('koala-metrics', '$p'); print('SERVER STATUS ' + db.getSiblingDB('admin').serverStatus().ok); db.getSiblingDB('provisioning').releaseLiveMonitorWrite.insertOne({ written: true });" | sudo docker exec -i ${composeContainer('mongodb')} mongosh --quiet 'mongodb://127.0.0.1:27017/admin?directConnection=true'`);
+    assert.match(mongoAsMonitor.out, /SERVER STATUS 1/, `root's Mongo monitoring account could not read the server's status: ${mongoAsMonitor.out.slice(-600)}`);
+    assert.match(mongoAsMonitor.out, /not authorized/, `root's Mongo monitoring account wrote to the provisioning database: ${mongoAsMonitor.out.slice(-600)}`);
+    const postgresAsMonitor = (sql: string) => inVm(root!, `echo ${base64(sql)} | base64 -d | sudo docker exec -i -e PGPASSWORD=${exporterPassword('POSTGRES_EXPORTER_PASSWORD')} ${composeContainer('postgresql')} psql -h 127.0.0.1 -v ON_ERROR_STOP=1 -U koala_metrics -d temporal -tA`);
+    const watching = await postgresAsMonitor('SELECT count(*) > 0 FROM pg_stat_activity;\n');
+    assert.equal(watching.out.trim(), 't', `root's Postgres monitoring account could not read pg_stat_activity: ${watching.out.slice(-600)}`);
+    const tableWrite = await postgresAsMonitor('UPDATE executions SET shard_id = shard_id WHERE false;\n');
+    assert.match(tableWrite.out, /permission denied for table executions/, `root's Postgres monitoring account may write Temporal's executions table: ${tableWrite.out.slice(-600)}`);
+    const roleMade = await postgresAsMonitor('CREATE ROLE release_live_intruder;\n');
+    assert.match(roleMade.out, /permission denied to create role/, `root's Postgres monitoring account may create a role: ${roleMade.out.slice(-600)}`);
+    note('koala-metrics reads Mongo\'s server status and is refused a write; koala_metrics reads pg_stat_activity and is refused a write to Temporal\'s executions and CREATE ROLE');
+
     step(`root's registry is given the ${PREVIOUS_LABEL} image, and release-watch.sh, as npm run release runs it over SSH, moves root onto ${PREVIOUS_LABEL} with the real update.sh`);
     const saved = spawn('docker', ['save', `${IMAGE_REPO}:${previousTag}`], { stdio: ['ignore', 'pipe', 'inherit'] });
     const loaded = await inVm(root, 'sudo docker load -q', false, saved.stdout);
@@ -324,7 +477,7 @@ async function main(): Promise<void> {
     assert.equal(adding.status, 201, adding.body);
     const addCommand = json<{ command: string }>(adding).command;
     assert.match(addCommand, /\/machine\.sh \| sh -s -- /);
-    instance = await createDisposableVm('release-instance', { memoryMB: 12288, cpus: 4, diskGB: 60, lan: { connect: lanPort, address: `${INSTANCE_LAN}/24`, nameservers: [ROOT_LAN] } });
+    instance = await createDisposableVm('release-instance', { memoryMB: 12288, cpus: 4, diskGB: 60, reboots: true, lan: { connect: lanPort, address: `${INSTANCE_LAN}/24`, nameservers: [ROOT_LAN] } });
     await sh(instance, [
       `echo '${labHostsLine(DOMAIN, ROOT_LAN)}' | sudo tee -a /etc/hosts >/dev/null`,
       `printf '%s' '${await sh(root, `sudo cat ${LAB_CA}`)}' | sudo tee /usr/local/share/ca-certificates/koala-lab.crt >/dev/null`,
@@ -350,14 +503,22 @@ async function main(): Promise<void> {
     c.registry = (await sh(instance, `sudo kubectl -n ${NAMESPACE} get deploy instance-backend -o jsonpath='{.spec.template.spec.containers[0].image}'`)).trim().replace(/@sha256:[0-9a-f]+$/, '').replace(/:[^:/]+$/, '');
     note(`the instance pulls ${c.registry} over the mesh`);
 
-    c.cookie = await handoff();
+    const landed = await handedOff();
+    c.cookie = landed.cookie;
     note('signing in at root lands on the instance');
+    assert.ok(landed.startCookie?.startsWith('__Host-koala_sid='), `the sign-in was not bound to this browser with a __Host- cookie: ${landed.startCookie}`);
+    const sessionLine = landed.setCookies.find((line) => /^__Host-koala_sid=/.test(line)) ?? '';
+    const attributes = sessionLine.split(';').slice(1).map((part) => part.trim().toLowerCase());
+    assert.ok(c.cookie.startsWith('__Host-koala_sid='), `over https the instance set no __Host- session cookie: ${landed.setCookies.join(' | ')}`);
+    assert.ok(attributes.includes('secure') && attributes.includes('path=/') && !attributes.some((part) => part.startsWith('domain=')), `the instance's session cookie is not Secure, for / and without a Domain: ${attributes.join('; ')}`);
+    assert.equal((await https(instanceHost, '/api/auth/me', { cookie: c.cookie })).status, 200, 'the instance does not take its own __Host- session cookie');
+    assert.equal((await https(instanceHost, '/api/auth/me', { cookie: c.cookie.replace('__Host-koala_sid=', 'koala_sid=') })).status, 401, 'over https the instance reads a plain koala_sid cookie, which a site next door could plant');
+    note('over real https the session is a __Host- cookie, Secure, for / with no Domain, and the plain koala_sid name is not read');
 
     step('from the network, root answers only on SSH, HTTP, HTTPS and the two ports the lab opens itself');
-    const rootKubectl = `sudo ${REPO_DIR}/bin/kubectl --kubeconfig /var/lib/rancher/k3s-provisioning-lunorica/kubeconfig.yaml`;
     const listening = (await sh(root, 'sudo ss -Htln')).split('\n').map((line) => line.trim().split(/\s+/)[3] ?? '').filter(Boolean).map((address) => Number(address.slice(address.lastIndexOf(':') + 1)));
-    const nodePorts = nodePortsOf(JSON.parse(await sh(root, `${rootKubectl} get svc -A -o json`))).map((entry) => entry.port);
-    const pods = JSON.parse(await sh(root, `${rootKubectl} get pods -A -o json`)) as { items: { spec: { containers: { ports?: { hostPort?: number }[] }[] } }[] };
+    const nodePorts = nodePortsOf(JSON.parse(await sh(root, `${ROOT_KUBECTL} get svc -A -o json`))).map((entry) => entry.port);
+    const pods = JSON.parse(await sh(root, `${ROOT_KUBECTL} get pods -A -o json`)) as { items: { spec: { containers: { ports?: { hostPort?: number }[] }[] } }[] };
     const hostPorts = pods.items.flatMap((pod) => pod.spec.containers.flatMap((container) => (container.ports ?? []).map((port) => port.hostPort ?? 0))).filter((port) => port > 0);
     const candidates = [...new Set([...listening, ...nodePorts, ...hostPorts])].filter((port) => Number.isInteger(port) && port > 0).sort((a, b) => a - b);
     const scanner = Buffer.from([
@@ -394,19 +555,252 @@ async function main(): Promise<void> {
     const deployed = await onInstance('/api/deployments', { method: 'POST', body: { name: 'books', clusterId: clusters[0]!.id, appType: 'audiobookshelf', strategy: 'native' } });
     assert.equal(deployed.status, 202, deployed.body);
     c.deploymentId = json<{ id: string }>(deployed).id;
-    await until('the app running', async () => {
-      const found = json<Array<{ id: string; status: string }>>(await onInstance('/api/deployments')).find((entry) => entry.id === c.deploymentId);
+    const books = await until('the app running', async () => {
+      const found = json<Array<{ id: string; status: string; namespace?: string; clusterId?: string }>>(await onInstance('/api/deployments')).find((entry) => entry.id === c.deploymentId);
       if (!found) throw new Hopeless('the deployment is gone from the list');
       if (found.status === 'failed') throw new Hopeless('the app failed to deploy');
       return found.status === 'running' ? found : waiting(`it is ${found.status}`);
     }, gone);
+    assert.equal(books.clusterId, clusters[0]!.id, `the app's record names ${books.clusterId}, not the machine's cluster`);
+    const appNamespace = books.namespace ?? '';
+    assert.match(appNamespace, /^books-[a-f0-9]{6}$/, `the app has no namespace of its own carrying its id: ${books.namespace}`);
+    note(`books runs in ${appNamespace} on the machine's cluster, ${books.clusterId}`);
+
+    step(`the machine's cluster had its monitoring before the app was deployed, and the app has its probe in ${appNamespace} before it is published`);
+    const monitoring = await sh(instance, `sudo kubectl get probe app -n ${appNamespace} -o name && sudo kubectl -n monitoring get service blackbox-exporter -o name && sudo ~/.local/share/koala/bin/helm --kubeconfig /etc/rancher/k3s/k3s.yaml list -n monitoring -q`);
+    assert.match(monitoring, /probe\.monitoring\.coreos\.com\/app/, `the app has no probe in ${appNamespace}: ${monitoring}`);
+    assert.match(monitoring, /kube-prometheus-stack/, `the machine's cluster has no monitoring: ${monitoring}`);
+    const made = Object.fromEntries((await sh(instance, `sudo kubectl get namespace monitoring ${appNamespace} -o jsonpath='{range .items[*]}{.metadata.name}={.metadata.creationTimestamp}{"\\n"}{end}'`)).trim().split('\n').map((line) => line.split('=') as [string, string]));
+    assert.ok(Date.parse(made.monitoring ?? '') <= Date.parse(made[appNamespace] ?? ''), `the app's namespace was made at ${made[appNamespace]}, before the cluster's monitoring at ${made.monitoring}`);
+    note(`${monitoring.trim().split('\n').join(', ')}; monitoring since ${made.monitoring}, the app since ${made[appNamespace]}`);
+
     const exposed = await onInstance(`/api/deployments/${c.deploymentId}/expose`, { method: 'POST', body: { mode: 'public' } });
     assert.equal(exposed.status, 200, exposed.body);
     assert.equal(json<{ publicExposureUrl: string }>(exposed).publicExposureUrl, `https://${appHost}`);
     await appAnswers();
     note(`https://${appHost} answers through root's Caddy and the instance's edge`);
+    const nobody = await https(`books-nobody${NAME}.${DOMAIN}`, '/');
+    assert.equal(nobody.status, 404, `an address under a name that is not the owner's answered ${nobody.status}: ${nobody.body.slice(0, 200)}`);
+    note(`https://books-nobody${NAME}.${DOMAIN}, under a name that is not the owner's, gets 404 from root's Caddy`);
     await sandboxedRun('release-live-before');
     note('a sandboxed run finished ok on the instance');
+
+    step("root routes a group the instance claims to the instance's edge, and stops routing it once the instance lets it go");
+    const clientKey = (await sh(instance, `sudo kubectl -n ${NAMESPACE} get secret instance-keys -o jsonpath='{.data.INSTANCE_CLIENT_KEY}' | base64 -d`)).trim();
+    assert.ok(clientKey, 'the instance keeps no key of its own to sign in to root with');
+    const rootThroughCaddy = `https://app.${DOMAIN}:${TLS_PORT}`;
+    const lab = labFetch(join(work, 'ca.crt'));
+    const asInstance = async (path: string, init: { method?: string; body?: unknown } = {}) => {
+      const token = await instanceServiceToken({ rootForHost: rootThroughCaddy, rootIssuedAs: ROOT_URL }, c.instanceId, clientKey, lab);
+      const answer = await lab(`${rootThroughCaddy}${path}`, { method: init.method ?? 'GET', headers: { 'content-type': 'application/json', 'x-instance-id': c.instanceId, authorization: `Bearer ${token}` }, ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }) });
+      return { status: answer.status, body: await answer.text() };
+    };
+    const group = `g${NAME}`;
+    const ownName = await asInstance(`/api/instances/groups/check?name=${NAME}`);
+    assert.equal(ownName.status, 200, ownName.body);
+    assert.equal((JSON.parse(ownName.body) as { ok: boolean }).ok, false, "root offers the instance's own name as a group");
+    const claimed = await asInstance('/api/instances/groups', { method: 'PUT', body: { projectId: 'release-live', name: group } });
+    assert.equal(claimed.status, 200, claimed.body);
+    const instanceRoutes = `sudo cat ${REPO_DIR}/apps/backend/data/caddy/instances/${NAME}.caddy`;
+    await until(`root's matcher for ${group}`, async () => ((await sh(root!, instanceRoutes)).includes(`@apps_${group}`) ? true : waiting(`${NAME}.caddy has no @apps_${group} yet`)), gone);
+    const viaGroup = await until(`https://books-${group}.${DOMAIN} routed to the instance's edge`, async () => {
+      const answer = await https(`books-${group}.${DOMAIN}`, '/');
+      return answer.status === 404 && answer.headers?.['x-koala-edge'] === NAME ? answer : waiting(`${answer.status}, edge ${answer.headers?.['x-koala-edge'] ?? 'none'}`);
+    }, gone);
+    note(`${viaGroup.status} from https://books-${group}.${DOMAIN}, answered by the edge of ${NAME}`);
+    const freed = await asInstance('/api/instances/groups/release-live', { method: 'DELETE' });
+    assert.equal(freed.status, 200, freed.body);
+    await until(`root's matcher for ${group} gone`, async () => ((await sh(root!, instanceRoutes)).includes(`@apps_${group}`) ? waiting(`${NAME}.caddy still has @apps_${group}`) : true), gone);
+    await until(`https://books-${group}.${DOMAIN} answering nothing again`, async () => {
+      const answer = await https(`books-${group}.${DOMAIN}`, '/');
+      return answer.status === 404 && answer.headers?.['x-koala-edge'] === undefined ? true : waiting(`${answer.status}, edge ${answer.headers?.['x-koala-edge'] ?? 'none'}`);
+    }, gone);
+    note(`once the instance let ${group} go, root's Caddy answers it with nothing`);
+
+    step('the owner switches to nested addresses: issuing, then ready, and the app answers at both its nested and its flat address');
+    const switched = await onInstance('/api/instance-addresses', { method: 'PUT', body: { nested: true } });
+    assert.equal(switched.status, 200, switched.body);
+    assert.deepEqual(json<unknown>(switched), { nested: true, state: 'issuing', name: NAME, domain: DOMAIN });
+    await until('the nested certificate', async () => { const state = json<{ state?: string }>(await onInstance('/api/instance-addresses')).state; return state === 'ready' ? true : waiting(`the certificate is ${state ?? 'not asked for'}`); }, gone);
+    const nestedHost = `books.${NAME}.${DOMAIN}`;
+    await until('the app showing its nested address', async () => {
+      const found = json<Array<{ id: string; publicExposureUrl?: string }>>(await onInstance('/api/deployments')).find((entry) => entry.id === c.deploymentId);
+      return found?.publicExposureUrl === `https://${nestedHost}` ? true : waiting(`it shows ${found?.publicExposureUrl ?? 'no address'}`);
+    }, gone);
+    await until(`the app at https://${nestedHost}`, async () => { const answer = await https(nestedHost, '/'); return answer.status < 400 ? true : waiting(`${answer.status}: ${answer.body.slice(0, 200)}`); }, gone);
+    const flatAgain = await https(appHost, '/');
+    assert.ok(flatAgain.status < 400, `the flat address stopped answering once addresses were nested: ${flatAgain.status} ${flatAgain.body.slice(0, 200)}`);
+    note(`the app shows https://${nestedHost}, which answers, and https://${appHost} still answers`);
+
+    step("the instance's network policies hold on its machine: its stores answer only its own pods, SearXNG and Crawl4AI only its namespace, and none of them is published on the machine");
+    const services = {
+      backend: [`instance.${NAMESPACE}.svc`, 80], temporal: [`instance-temporal.${NAMESPACE}.svc`, 7233], 'temporal-db': [`instance-temporal-db.${NAMESPACE}.svc`, 5432],
+      mongo: [`instance-mongo.${NAMESPACE}.svc`, 27017], minio: [`instance-minio.${NAMESPACE}.svc`, 9000], searxng: ['searxng.searxng.svc', 8080], crawl4ai: ['crawl4ai.crawl4ai.svc', 11235],
+    } as const;
+    type Knocked = keyof typeof services;
+    const stores: Knocked[] = ['temporal', 'temporal-db', 'mongo', 'minio'];
+    for (const service of ['searxng', 'crawl4ai']) await sh(instance, `sudo kubectl -n ${service} rollout status deployment/${service}`);
+    const knockerImage = (await kubectl("get deploy instance-backend -o jsonpath='{.spec.template.spec.containers[0].image}'")).trim();
+    const knockFrom = [`default`, NAMESPACE];
+    for (const namespace of knockFrom) await sh(instance, `sudo kubectl -n ${namespace} run release-live-knocker --restart=Never --image=${knockerImage} --image-pull-policy=IfNotPresent --command -- sleep infinity`);
+    for (const namespace of knockFrom) {
+      await until(`the knocker running in ${namespace}`, async () => {
+        const phase = (await sh(instance!, `sudo kubectl -n ${namespace} get pod release-live-knocker -o jsonpath='{.status.phase}'`)).trim();
+        if (phase === 'Failed' || phase === 'Succeeded') throw new Hopeless(`the knocker in ${namespace} ended ${phase}`);
+        return phase === 'Running' ? true : waiting(`it is ${phase || 'not scheduled yet'}`);
+      }, gone);
+    }
+    const knock = async (namespace: string, names: readonly Knocked[] = Object.keys(services) as Knocked[]): Promise<Record<string, string>> => {
+      const said = await sh(instance!, `sudo kubectl -n ${namespace} exec release-live-knocker -- node -e "$(echo ${base64(KNOCK(names.map((name) => services[name])))} | base64 -d)"`);
+      assert.ok(said.includes('KNOCKED '), `the knocker in ${namespace} said nothing it could read: ${said.slice(-500)}`);
+      const answers = JSON.parse(said.split('KNOCKED ')[1]!.split('\n')[0]!) as string[];
+      return Object.fromEntries(names.map((name, index) => [name, answers[index]!]));
+    };
+    await until('the network policies knowing the knockers', async () => {
+      const answer = (await knock(NAMESPACE, ['searxng'])).searxng;
+      return answer === 'reached' ? true : waiting(`searxng from ${NAMESPACE} answers ${answer}`);
+    }, gone);
+    const fromElsewhere = await knock('default');
+    note(`from default: ${Object.entries(fromElsewhere).map(([name, answer]) => `${name} ${answer}`).join(' · ')}`);
+    assert.equal(fromElsewhere.backend, 'reached', "a pod in another namespace could not reach the instance's backend, so the cluster's network proves nothing here");
+    for (const closed of [...stores, 'searxng', 'crawl4ai']) assert.notEqual(fromElsewhere[closed], 'reached', `a pod in another namespace reached the instance's ${closed}`);
+    const fromBeside = await knock(NAMESPACE);
+    note(`from a pod in ${NAMESPACE} that is not the instance's: ${Object.entries(fromBeside).map(([name, answer]) => `${name} ${answer}`).join(' · ')}`);
+    for (const open of ['backend', 'searxng', 'crawl4ai']) assert.equal(fromBeside[open], 'reached', `a pod in the instance's namespace could not reach ${open}`);
+    for (const closed of stores) assert.notEqual(fromBeside[closed], 'reached', `a pod in the instance's namespace that is not the instance's own reached its ${closed}`);
+    for (const namespace of knockFrom) await sh(instance, `sudo kubectl -n ${namespace} delete pod release-live-knocker --wait=false`);
+    for (const [namespace, service] of [['searxng', 'searxng'], ['crawl4ai', 'crawl4ai'], ['infisical', 'infisical-infisical-standalone-infisical']]) {
+      assert.equal((await sh(instance, `sudo kubectl -n ${namespace} get service ${service} -o jsonpath='{.spec.type}'`)).trim(), 'ClusterIP', `${service} is published on the machine's interfaces`);
+    }
+    note('SearXNG, Crawl4AI and Infisical are ClusterIP only');
+
+    step("the instance's own pods reach its Temporal only over TLS with a token signed by the instance's key, and none reaches its internal frontend");
+    const temporalIp = (await kubectl("get pod -l app.kubernetes.io/component=temporal -o jsonpath='{.items[0].status.podIP}'")).trim();
+    const probeFile = '/app/apps/backend/data/release-live-temporal-probe.mts';
+    const probed = await inVm(instance, `sudo kubectl -n ${NAMESPACE} exec -i deploy/instance-backend -c backend -- sh -c 'cat > ${probeFile} && cd /app/apps/backend && node --import tsx ${probeFile}; status=$?; rm -f ${probeFile}; exit $status'`, false, Readable.from([TEMPORAL_PROBE(temporalIp)]));
+    assert.ok(probed.code === 0 && probed.out.includes('TEMPORAL '), `the Temporal probe did not run in the instance's backend pod: ${probed.out.slice(-1500)}`);
+    const temporalSaid = JSON.parse(probed.out.split('TEMPORAL ')[1]!.split('\n')[0]!) as Record<string, string>;
+    note(`from the instance's backend pod: ${Object.entries(temporalSaid).map(([what, answer]) => `${what} ${answer}`).join(' · ')}`);
+    assert.equal(temporalSaid.signed, 'allowed', "the instance's Temporal refused a token signed by the instance's own key");
+    assert.equal(temporalSaid.unsigned, 'refused', "the instance's Temporal answered a call that carried no token");
+    assert.equal(temporalSaid.otherKey, 'refused', "the instance's Temporal answered a token signed by another key");
+    assert.equal(temporalSaid.plainText, 'refused', "the instance's Temporal answered a connection without TLS");
+    assert.notEqual(temporalSaid.internalFrontend, 'reached', "another of the instance's pods reached Temporal's internal frontend, which checks nothing");
+
+    step("on the machine, the instance's Temporal answers neither on the mesh nor on the machine's network, the machine gateway answers on the mesh, and its NodePorts answer on loopback and the mesh, never its network");
+    const meshAddress = (await sh(instance, 'sudo tailscale ip -4 | head -n1')).trim();
+    assert.match(meshAddress, /^100\.\d+\.\d+\.\d+$/, `the machine has no mesh address: ${meshAddress}`);
+    const networkAddresses = (await sh(instance, 'hostname -I')).trim().split(/\s+/).filter((address) => address === INSTANCE_LAN || /^10\.0\.2\.\d+$/.test(address));
+    assert.ok(networkAddresses.includes(INSTANCE_LAN), `the machine is not at ${INSTANCE_LAN} on the lab network: ${networkAddresses.join(', ')}`);
+    const gatewayPort = Number((await kubectl("get service instance-machine-gateway -o jsonpath='{.spec.ports[0].nodePort}'")).trim());
+    const backendPort = Number((await kubectl("get service instance -o jsonpath='{.spec.ports[0].nodePort}'")).trim());
+    const opens = async (address: string, port: number) => (await inVm(instance!, `nc -z -w 5 ${address} ${port}`)).code === 0;
+    for (const address of [meshAddress, ...networkAddresses]) assert.equal(await opens(address, 7233), false, `the instance's Temporal answers on ${address}:7233`);
+    assert.equal(await opens(meshAddress, gatewayPort), true, `the machine gateway does not answer on ${meshAddress}:${gatewayPort}`);
+    for (const address of networkAddresses) assert.equal(await opens(address, gatewayPort), false, `the machine gateway answers on ${address}:${gatewayPort}, the machine's network`);
+    const machinePorts = nodePortsOf(JSON.parse(await sh(instance, 'sudo kubectl get svc -A -o json'))).map((entry) => entry.port);
+    const answeringAt = async (address: string) => answeringIn(await sh(instance!, probeCommand(address, machinePorts)));
+    const onLoopback = await answeringAt('127.0.0.1');
+    assert.ok(onLoopback.includes(backendPort), `the instance's backend does not answer on 127.0.0.1:${backendPort}; of ${machinePorts.join(', ')} these answer: ${onLoopback.join(', ')}`);
+    assert.deepEqual(await answeringAt(meshAddress), onLoopback, `the machine's NodePorts do not answer on the mesh at ${meshAddress} as they do on loopback`);
+    for (const address of networkAddresses) assert.deepEqual(await answeringAt(address), [], `the machine's NodePorts answer on ${address}, its network address`);
+    note(`Temporal answers on none of ${[meshAddress, ...networkAddresses].join(', ')}:7233; the gateway answers on ${meshAddress}:${gatewayPort}; NodePorts ${onLoopback.join(', ')} answer on loopback and the mesh and none on ${networkAddresses.join(', ')}`);
+
+    step("the machine restarts and nobody logs in: its agent connects again on its own, and the owner's Koala and app answer again");
+    const machineId = json<{ machines: Array<{ id: string; holdsKoala: boolean }> }>(await asOwner('/api/my-machines')).machines.find((machine) => machine.holdsKoala)?.id;
+    assert.ok(machineId, 'root lists no machine holding the owner\'s Koala');
+    const beforeRestart = await instanceMachine(machineId);
+    assert.ok(beforeRestart?.online, `the instance does not list its machine ${machineId} online: ${JSON.stringify(beforeRestart)}`);
+    await inVm(instance, 'sudo systemctl reboot');
+    await until('root seeing the machine go offline', async () => ((await rootMachine(machineId))?.online ? waiting('root still shows it online') : true), gone);
+    await until('root seeing the machine online again', async () => {
+      const seen = await rootMachine(machineId);
+      if (!seen) throw new Hopeless(`root no longer lists the machine ${machineId}`);
+      return seen.online ? true : waiting('root shows it offline');
+    }, gone);
+    await until(`https://${instanceHost} through root's Caddy after the restart`, async () => { const answer = await https(instanceHost, '/api/auth/sign-in'); return answer.status === 200 ? true : waiting(`${answer.status}: ${answer.body.slice(0, 200)}`); }, gone);
+    c.cookie = await handoff();
+    const restarted = await until("the instance's My Machines showing the machine connected again", async () => {
+      const seen = await instanceMachine(machineId);
+      return seen?.online && seen.connectedAt !== beforeRestart.connectedAt ? seen : waiting(seen ? `${seen.online ? 'online' : 'offline'}, connected at ${seen.connectedAt}` : 'it is not listed');
+    }, gone);
+    await appAnswers();
+    note(`the machine came back by itself at ${restarted.connectedAt}; sign-in through root and the app answer again`);
+
+    step('running the join command again on the machine replaces it rather than adding another, keeping its id, and Koala stays on it');
+    const joinAgain = await onInstance('/api/mesh/local-agents/join-code', { method: 'POST', body: {} });
+    assert.equal(joinAgain.status, 201, joinAgain.body);
+    await sh(instance, `${json<{ command: string }>(joinAgain).command} --yes --k3s-mirror ${k3s.url}`, true);
+    const rejoined = await until('the machine connecting again after the join ran again', async () => {
+      const named = json<Machine[]>(await onInstance('/api/mesh/local-agents')).filter((machine) => machine.name === restarted.name);
+      return named.length === 1 && named[0]!.online && named[0]!.connectedAt !== restarted.connectedAt ? named[0]! : waiting(`${named.length} machines named ${restarted.name}${named[0] ? `, ${named[0].online ? 'online' : 'offline'}, connected at ${named[0].connectedAt}` : ''}`);
+    }, gone);
+    assert.equal(rejoined.id, machineId, `running the join again made a new machine, ${rejoined.id}, in place of ${machineId}`);
+    const atRoot = json<{ machines: Array<{ id: string; holdsKoala: boolean }> }>(await asOwner('/api/my-machines')).machines;
+    assert.deepEqual(atRoot.map((machine) => [machine.id, machine.holdsKoala]), [[machineId, true]], `root's My Machines does not list the one machine holding Koala: ${JSON.stringify(atRoot)}`);
+    assert.equal((await https(instanceHost, '/api/auth/sign-in')).status, 200, 'the instance stopped answering once the join ran again');
+    note(`still one machine, ${machineId}, holding the owner's Koala`);
+
+    step("Koala names a machine agent its download does not match: the agent refuses it and keeps running as it is, and the instance's My Machines says why");
+    await sh(instance, `node=$(ls -d $HOME/.local/share/koala/node-*/bin/node | head -1) && [ -x "$node" ] && { echo "#!$node"; echo ${base64(ACP_STUB)} | base64 -d | tail -n +2; } | sudo tee /usr/local/bin/gemini >/dev/null && sudo chmod 755 /usr/local/bin/gemini`);
+    const upToDate = await until("the instance saying its machine's agent is up to date", updateIs(machineId, 'current'), gone);
+    const first = upToDate.agentUpdate!.current;
+    assert.equal((await agentOnMachine()).bundle, first, 'the machine does not record the agent it runs');
+    await inBackend(`printf '%s  machine-agent.tgz\\n' ${MISNAMED} > ${SERVED_AGENT}.sha256`);
+    const restartedFrom = (await agentOnMachine()).pid;
+    await sh(instance, `${USER_UNITS} restart koala-machine`);
+    const refused = await until("the instance saying the agent's update failed", updateIs(machineId, 'failed'), gone);
+    assert.equal(refused.agentUpdate?.current, MISNAMED);
+    assert.equal(refused.agentUpdate?.running, first);
+    assert.match(refused.agentUpdate?.reason ?? '', /the agent Koala sent is not the one it named \(its sha256 is [0-9a-f]{12}, Koala named f{12}\)/);
+    const kept = await agentOnMachine();
+    assert.deepEqual({ bundle: kept.bundle, active: kept.active, next: kept.next }, { bundle: first, active: 'active', next: 'clean' }, 'the refused update changed the installed agent, stopped it or left its download behind');
+    assert.notEqual(kept.pid, restartedFrom, 'the agent was not restarted to connect again');
+    assert.equal((await instanceMachine(machineId))?.online, true, 'the agent went offline after refusing the update');
+    note(`"${refused.agentUpdate?.reason}"; the agent stays ${first.slice(0, 12)}, running as pid ${kept.pid}`);
+    await inBackend(`cd $(dirname ${SERVED_AGENT}) && sha256sum machine-agent.tgz > machine-agent.tgz.sha256`);
+    await sh(instance, `${USER_UNITS} restart koala-machine`);
+    await until('the agent up to date again once Koala names the agent it serves', updateIs(machineId, 'current', first), gone);
+    await until("gemini ready on the machine's agent", async () => {
+      const agent = (await instanceMachine(machineId))?.agents.find((each) => each.id === 'gemini');
+      return agent?.state === 'ready' ? true : waiting(`gemini is ${agent?.state ?? 'not listed'}`);
+    }, gone);
+
+    step('a chat turn holds a session open on the machine when its Koala names a newer agent: the agent waits for the session, then updates itself, keeping the one before');
+    const conversation = json<{ id: string }>(await onInstance('/api/conversations', { method: 'POST', body: { title: 'A session held through an agent update' } }));
+    const gemini = `machine:${machineId}:gemini`;
+    const chosen = await onInstance(`/api/conversations/${conversation.id}`, { method: 'PATCH', body: { modelId: gemini } });
+    assert.equal(chosen.status, 200, chosen.body);
+    const holding = await onInstance('/api/engine/runs', { method: 'POST', body: { agent: 'koala', message: `${HOLD_SESSION}, please.`, conversationId: conversation.id, modelId: gemini } });
+    assert.equal(holding.status, 201, holding.body);
+    const heldRun = json<{ runId: string }>(holding).runId;
+    await until('the session holding on the machine', async () => { const held = await onMachine('test -e ~/koala-held && echo held || echo not'); return held === 'held' ? true : waiting(`the hold marker says ${held}`); }, gone);
+    const newer = (await inBackend(NEWER_AGENT)).trim().split('\n').pop() ?? '';
+    assert.match(newer, /^[0-9a-f]{64}$/, `the instance did not serve a newer agent: ${newer}`);
+    assert.notEqual(newer, first, 'the rebuilt agent is the one the machine runs');
+    const dropped = await onMachine(DROP_AGENT_LINKS(gatewayPort));
+    note(`${dropped} of the agent's connections dropped, so it connects again and hears its Koala name ${newer.slice(0, 12)}`);
+    const holdingUp = await until('the instance saying the newer agent waits for the session', updateIs(machineId, 'waiting'), gone);
+    assert.equal(holdingUp.agentUpdate?.current, newer);
+    assert.ok(holdingUp.agentUpdate?.busyWith?.includes('a session of gemini'), `the waiting update does not say it waits for the session: ${JSON.stringify(holdingUp.agentUpdate)}`);
+    const waitedOn = await agentOnMachine();
+    assert.equal(waitedOn.bundle, first, 'the agent updated while a session was open');
+    note(`waiting, busy with ${holdingUp.agentUpdate?.busyWith?.join(', ')}; still ${first.slice(0, 12)}`);
+    const runsNamespace = (await kubectl("get configmap instance-env -o jsonpath='{.data.TEMPORAL_NAMESPACE}'")).trim();
+    assert.ok(runsNamespace, "the instance's settings name no Temporal namespace");
+    await kubectl(`exec ${await temporalPod()} -- tctl --address localhost:7236 --namespace ${runsNamespace} workflow terminate --workflow_id ${heldRun} --reason release-live-ends-the-run-without-its-ending`);
+    const updated = await until('the machine on the newer agent', updateIs(machineId, 'current', newer), gone);
+    assert.equal(updated.agentUpdate?.current, newer);
+    const after = await agentOnMachine();
+    assert.deepEqual({ bundle: after.bundle, active: after.active, next: after.next }, { bundle: newer, active: 'active', next: 'clean' }, 'the agent is not running the newer bundle as its service');
+    assert.notEqual(after.pid, waitedOn.pid, 'the service is still the process that ran before the update');
+    assert.equal(await onMachine(`cat ${AGENT_DIR}.previous/bundle.sha256`), first, 'the agent before the update was not kept to go back to');
+    const version = JSON.parse((await onMachine(`$(ls -d $HOME/.local/share/koala/node-*/bin/node | head -1) ${AGENT_DIR}/agent.mjs version`)).split('\n').pop() ?? '{}') as { bundle?: string; version?: string };
+    assert.equal(version.bundle, newer, `the agent says it is ${JSON.stringify(version)}`);
+    assert.match(version.version ?? '', /-release-live$/, `the agent says it is ${JSON.stringify(version)}`);
+    assert.ok((await onInstance(`/api/conversations/${conversation.id}`, { method: 'DELETE' })).status < 300, 'the held conversation could not be deleted');
+    await onMachine('rm -f ~/koala-held');
+    note(`the run ended, so the agent closed its session, updated to ${newer.slice(0, 12)} (${version.version}) as pid ${after.pid}, and kept ${first.slice(0, 12)} in ${AGENT_DIR}.previous`);
     const checkedIn = await checkIn('check-in-before');
     assert.ok(checkedIn.ended.includes('Complete'), `the first check-in did not complete: ${checkedIn.ended}`);
     assert.deepEqual(checkedIn.trail[checkedIn.trail.length - 1], { status: 'ready', detail: `Running ${previousTag}` });
@@ -499,11 +893,13 @@ async function main(): Promise<void> {
   note('root runs its backend as koala, without Docker, beside its workers as root; Caddy\'s admin API is off localhost, the backend reloads it through its socket, and its cluster account reaches the pool\'s Prometheus but not Gitea\'s secrets');
 
   step(`the instance upgrades itself through the real check-in, from ${previousTag} to ${candidateTag}`);
+  const askedThroughUpgrade = keepAsking(`the instance upgraded from ${previousTag} to ${candidateTag}`);
   const upgraded = await checkIn('upgrade-to-candidate');
   note(`root heard: ${upgraded.trail.map((report) => `${report.status} "${report.detail}"`).join(' → ')}`);
   assert.ok(upgraded.ended.includes('Complete'), `the upgrade job did not complete: ${upgraded.ended}`);
   assert.ok(upgradedToReady(upgraded.trail, previousTag, candidateTag), 'root did not hear the upgrade, then its setup, then ready');
   await allOn(candidateTag);
+  await askedThroughUpgrade();
   c.cookie = await handoff();
   await appAnswers();
   (await repositoryWorks(`upgraded to ${candidateTag}`));
@@ -539,6 +935,7 @@ async function main(): Promise<void> {
 
   step(`${nothing} picked in the instance's Settings: the instance starts its check-in at once, the release fails, it rolls itself back, tells root, and stays at its addresses`);
   const stopWatching = await watchReports();
+  const askedThroughRollback = keepAsking(`${nothing} failed and the instance rolled itself back to ${candidateTag}`);
   const picked = await changeUpdates({ version: nothing });
   assert.equal(picked.target, nothing);
   assert.match(picked.checking ?? '', /^instance-self-upgrade-/, `picking a release started no check-in: ${JSON.stringify(picked)}`);
@@ -547,6 +944,7 @@ async function main(): Promise<void> {
   assert.ok(broken.ended.includes('Failed'), `the job for a missing release ended ${broken.ended}`);
   assert.ok(endsWith(broken.trail, failedUpgradeReports(candidateTag, nothing)), 'root did not hear installing then failed');
   await allOn(candidateTag);
+  await askedThroughRollback();
   assert.equal((await https(instanceHost, '/api/auth/sign-in')).status, 200, 'the instance stopped answering at its address after the failed upgrade');
   assert.equal((await mine()).status, 'failed');
   assert.ok((await mine()).detail?.startsWith(`${UPGRADE_WORDS.rolledBack(nothing, candidateTag)}: `), `root shows ${(await mine()).detail}`);
