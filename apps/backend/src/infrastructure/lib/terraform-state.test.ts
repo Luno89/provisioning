@@ -137,6 +137,12 @@ describe('a Terraform run that failed', () => {
     }
   });
 
+  it('stays final when a provider crashed mid-call, though its last words name an EOF, so a crash is never waited out without end', () => {
+    const crashed = ran('', 'Error: Plugin did not respond\n\nThe plugin encountered an error, and failed to respond to the plugin.(*GRPCProvider).ApplyResourceChange call. The plugin logs may contain more details.\nrpc error: code = Unavailable desc = error reading from server: EOF\nunexpected EOF\n');
+    expect(terraformFailure('platform-egress', crashed)).toBe(crashed);
+    expect(failureOf(terraformFailure('platform-egress', crashed)).kind).toBe('final');
+  });
+
   it('stays what it was when Terraform failed for any other reason', () => {
     const failed = ran('', 'Error: Unsupported argument\nAn argument named "replicas" is not expected here.\n');
     expect(terraformFailure('platform-egress', failed)).toBe(failed);

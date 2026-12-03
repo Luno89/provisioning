@@ -47,7 +47,7 @@ export function kubectlFailure(said: string): Failure & { status?: number } {
   const named = FROM_SERVER.exec(said)?.[1];
   const status = named === undefined ? undefined : STATUS_OF[named];
   if (status !== undefined) return { kind: statusFailure(status).kind, reason: said, status };
-  return { kind: clusterUnanswered(said) === undefined ? 'final' : 'temporary', reason: said };
+  return { kind: clusterUnanswered(said, 'cluster-command') === undefined ? 'final' : 'temporary', reason: said };
 }
 
 const pathOf = (resource: Resource, query: Record<string, string>): string => {

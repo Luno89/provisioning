@@ -43,14 +43,14 @@ describe('a cluster command that kubectl could not carry out', () => {
 
 describe('what a cluster\'s client said when its API did not answer', () => {
   it('is the line that says so, among whatever else it printed', () => {
-    expect(clusterUnanswered('Initializing the backend...\nError: Failed to load state: Get "https://10.43.0.1:443/api/v1/namespaces/koala/secrets": net/http: TLS handshake timeout\n'))
+    expect(clusterUnanswered('Initializing the backend...\nError: Failed to load state: Get "https://10.43.0.1:443/api/v1/namespaces/koala/secrets": net/http: TLS handshake timeout\n', 'another-program'))
       .toBe('Error: Failed to load state: Get "https://10.43.0.1:443/api/v1/namespaces/koala/secrets": net/http: TLS handshake timeout');
-    expect(clusterUnanswered('The connection to the server 127.0.0.1:6443 was refused - did you specify the right host or port?')).toBe('The connection to the server 127.0.0.1:6443 was refused - did you specify the right host or port?');
+    expect(clusterUnanswered('The connection to the server 127.0.0.1:6443 was refused - did you specify the right host or port?', 'cluster-command')).toBe('The connection to the server 127.0.0.1:6443 was refused - did you specify the right host or port?');
   });
 
   it('is nothing when the API answered and refused or the request was wrong', () => {
-    expect(clusterUnanswered('Error from server (Forbidden): secrets is forbidden')).toBeUndefined();
-    expect(clusterUnanswered('Error: Unsupported argument\nAn argument named "replicas" is not expected here.')).toBeUndefined();
+    expect(clusterUnanswered('Error from server (Forbidden): secrets is forbidden', 'cluster-command')).toBeUndefined();
+    expect(clusterUnanswered('Error: Unsupported argument\nAn argument named "replicas" is not expected here.', 'another-program')).toBeUndefined();
   });
 });
 

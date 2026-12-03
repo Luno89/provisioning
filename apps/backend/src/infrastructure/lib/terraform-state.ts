@@ -2,7 +2,7 @@ import { clusterUnanswered, stillDown } from '@koala/engine-core/failures';
 import { stateSecretName } from 'cdktf-infra/state-name';
 
 export function terraformFailure(stackName: string, failed: Error & { stdout: string; stderr: string }): Error {
-  const line = clusterUnanswered(`${failed.stderr}\n${failed.stdout}`);
+  const line = clusterUnanswered(`${failed.stderr}\n${failed.stdout}`, 'another-program');
   return line === undefined ? failed : Object.assign(stillDown(`the cluster did not answer Terraform for ${stackName}: ${line}`), { cause: failed });
 }
 
