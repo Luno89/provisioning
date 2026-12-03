@@ -34,6 +34,10 @@ export function selinuxDenials(ausearch: string): string[] {
 
 export interface Report { status: string; detail?: string | undefined }
 
+const PLATFORM_LOG = /\/app\/apps\/backend\/data\/logs\/platform-[\w.-]*?\.log/g;
+
+export const platformLogsNamed = (failure: string): string[] => [...new Set(failure.match(PLATFORM_LOG) ?? [])];
+
 export function noted(trail: Report[], next: Report): Report[] {
   const last = trail[trail.length - 1];
   if (last && last.status === next.status && last.detail === next.detail) return trail;

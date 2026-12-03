@@ -7,7 +7,7 @@ import { Server as SocketServer } from 'socket.io';
 import os from 'os';
 import { CommandFailedError, DOCKER_CLIENT, nodeRunner, passedOn, type Processes, type Streams } from '../../platform/index.js';
 import { ignore } from '@koala/engine-core/failures';
-import { cdktfStateEnv, terraformFailure, stateFilesOf, stateHomeIn, stateMove, terraformCliConfig, type TerraformStateHome, type TerraformStateKind } from '../lib/terraform-state.js';
+import { cdktfStateEnv, terraformFailure, stateFilesOf, stateHomeIn, stateMove, terraformCliConfig, providersLockedFrom, type TerraformStateHome, type TerraformStateKind } from '../lib/terraform-state.js';
 import type { StateLocks } from './StateLocks.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -32,7 +32,7 @@ export interface TerraformPlaces {
   stateDir: string;
   logDir: string;
   home: TerraformStateHome | { off: string };
-  mirrorDir?: string | undefined;
+  mirrorDir: string;
   runsDir?: string | undefined;
   chartSources?: string | undefined;
 }
@@ -85,7 +85,7 @@ async function terraformQuietly(processes: Processes, stackName: string, args: s
 
 export const terraformPlacesFor = (state: TerraformStateKind | { off: string }, dataDir: string, chartSources?: string): TerraformPlaces => {
   const stateDir = path.join(dataDir, 'terraform');
-  return { cdktfDir: CDKTF_DIR, stateDir, logDir: path.join(dataDir, 'logs'), home: 'off' in state ? state : stateHomeIn(state, stateDir), ...(chartSources ? { chartSources } : {}) };
+  return { cdktfDir: CDKTF_DIR, stateDir, logDir: path.join(dataDir, 'logs'), mirrorDir: MIRROR_DIR, home: 'off' in state ? state : stateHomeIn(state, stateDir), ...(chartSources ? { chartSources } : {}) };
 };
 
 export class InfrastructureService {
@@ -108,6 +108,8 @@ export class InfrastructureService {
   private async cdktf(verb: 'deploy' | 'destroy', stackName: string, extra: string[], options: ExecuteOptions) {
     if ('off' in this.terraform.home) throw new Error(this.terraform.home.off);
     const home = this.terraform.home;
+    const missing = this.mirrorMissing(stackName);
+    if (missing) throw missing;
     if (home.kind === 'kubernetes' && !this.locks) throw new Error(`this process keeps the state of ${stackName} in the cluster but was given no way to free a lock a killed run left there`);
     const applyingHere = (applying.get(stackName) ?? 0) > 0;
     applying.set(stackName, (applying.get(stackName) ?? 0) + 1);
@@ -153,11 +155,16 @@ export class InfrastructureService {
   }
 
   private async providerConfig(run: string): Promise<Record<string, string>> {
-    const mirror = this.terraform.mirrorDir ?? MIRROR_DIR;
-    if (!existsSync(mirror)) return {};
+    const mirror = this.terraform.mirrorDir;
     const file = path.join(run, 'terraform.rc');
     await fs.writeFile(file, terraformCliConfig(mirror));
-    return { TF_CLI_CONFIG_FILE: file };
+    return { TF_CLI_CONFIG_FILE: file, ...providersLockedFrom(mirror) };
+  }
+
+  private mirrorMissing(stackName: string): Error | undefined {
+    const mirror = this.terraform.mirrorDir;
+    if (existsSync(mirror)) return undefined;
+    return new Error(`Terraform's providers for ${stackName} are installed only from Koala's pinned mirror, and ${mirror} is not there: Koala's image carries it, and a checkout gets it from npm run setup`);
   }
 
   private async moveStateIntoCluster(stackName: string, kept: string, stackDir: string, env: Record<string, string>, logFile: string | undefined): Promise<void> {

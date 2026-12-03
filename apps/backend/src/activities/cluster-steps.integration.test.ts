@@ -10,7 +10,7 @@ import { applyWatched, CannotRollOut } from './watched-apply.js';
 import { VerifyGpuRuntimeActivity } from './VerifyGpuRuntimeActivity.js';
 import { DownloadModelActivity } from './DownloadModelActivity.js';
 import { startHuggingFaceStandIn, STAND_IN_IMAGE, type HuggingFaceStandIn } from '../infrastructure/testing/hugging-face-stand-in.js';
-import { InfrastructureService } from '../infrastructure/services/InfrastructureService.js';
+import { InfrastructureService, terraformPlacesFor } from '../infrastructure/services/InfrastructureService.js';
 import { InfisicalService } from '../infrastructure/services/InfisicalService.js';
 import { GiteaService } from '../projects/services/GiteaService.js';
 import { privateCluster } from '../infrastructure/testing/private-cluster.js';
@@ -66,7 +66,7 @@ beforeAll(async () => {
     'app.synth();',
     '',
   ].join('\n'));
-  steps = { access, infra: new InfrastructureService({ cdktfDir, stateDir: path.join(root, 'state'), logDir: path.join(root, 'logs'), runsDir, home: { kind: 'local', dir: path.join(root, 'state') } }), gitea: new GiteaService('integration-key' as never, { none: 'the apps these tests deploy are not built in Gitea' }, { dataDir: testDataDir() }), infisical: new InfisicalService('integration-key' as never, { none: 'the apps these tests deploy keep no secrets in Infisical' }, testDataDir()), database: { mongo: mongoTarget(process.env), dataKey: 'integration-key' }, machineMetricsUrl: { off: 'these tests deploy to no other machine' } };
+  steps = { access, infra: new InfrastructureService({ cdktfDir, stateDir: path.join(root, 'state'), logDir: path.join(root, 'logs'), runsDir, mirrorDir: terraformPlacesFor({ kind: 'local' }, root).mirrorDir, home: { kind: 'local', dir: path.join(root, 'state') } }), gitea: new GiteaService('integration-key' as never, { none: 'the apps these tests deploy are not built in Gitea' }, { dataDir: testDataDir() }), infisical: new InfisicalService('integration-key' as never, { none: 'the apps these tests deploy keep no secrets in Infisical' }, testDataDir()), database: { mongo: mongoTarget(process.env), dataKey: 'integration-key' }, machineMetricsUrl: { off: 'these tests deploy to no other machine' } };
 });
 
 afterAll(async () => {

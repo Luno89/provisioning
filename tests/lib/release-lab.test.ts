@@ -1,8 +1,21 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { UPDATE_COPIES, endsWith, failedUpgradeReports, imageTagOf, inFlightRefusal, unsignedRefusal, labDnsmasq, labFirewall, labHostsLine, noted, revisionRunning, selinuxDenials, STAND_IN_REF, temporalCli, UNHOSTABLE_RELEASES, unhostable, upgradedToReady, carriedFrom, CARRIED_FIELDS } from './release-lab.js';
+import { UPDATE_COPIES, endsWith, failedUpgradeReports, imageTagOf, inFlightRefusal, unsignedRefusal, labDnsmasq, labFirewall, labHostsLine, noted, revisionRunning, selinuxDenials, STAND_IN_REF, temporalCli, UNHOSTABLE_RELEASES, unhostable, upgradedToReady, carriedFrom, CARRIED_FIELDS, platformLogsNamed } from './release-lab.js';
 
 describe('the release lab', () => {
+  it('finds every platform piece\'s Terraform log a failure names, once each, so their tails can be read before the VMs go', () => {
+    const logs = '/app/apps/backend/data/logs';
+    const failure = [
+      'the Koala on the machine did not set up: searxng failed: Command failed: npx (exit 1)',
+      'Error: Could not retrieve providers for locking',
+      `Full output: ${logs}/platform-searxng-1764790000000.log`,
+      `qdrant failed: Full output: ${logs}/platform-qdrant-1764790000123.log.`,
+      `searxng again: ${logs}/platform-searxng-1764790000000.log`,
+      `the app log ${logs}/app-shop-1.log is not a platform piece`,
+    ].join('\n');
+    expect(platformLogsNamed(failure)).toEqual([`${logs}/platform-searxng-1764790000000.log`, `${logs}/platform-qdrant-1764790000123.log`]);
+  });
+
   it('names an image by the first twelve characters of its commit', () => {
     expect(imageTagOf('1447051c397bba04c018d9521f871571f5124e63')).toBe('1447051c397b');
   });

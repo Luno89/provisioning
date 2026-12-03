@@ -107,6 +107,8 @@ export function terraformCliConfig(mirror: string): string {
   ].join('\n');
 }
 
+export const providersLockedFrom = (mirror: string): Record<string, string> => ({ TF_CLI_ARGS_providers_lock: `-fs-mirror=${JSON.stringify(mirror)}` });
+
 interface StateSnapshot {
   lineage?: unknown;
   serial?: unknown;

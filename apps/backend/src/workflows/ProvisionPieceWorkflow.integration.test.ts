@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -68,7 +68,8 @@ async function terraformAnswering(first: { code: number; stderr: string }) {
     deploys += 1;
     return deploys === 1 ? first : { stdout: 'platform-egress  Apply complete! Resources: 1 added, 0 changed, 0 destroyed.\n' };
   });
-  const infra = new InfrastructureService({ cdktfDir: resolve(root, 'app'), stateDir: resolve(root, 'state'), logDir: resolve(root, 'logs'), runsDir: root, home: { kind: 'local', dir: resolve(root, 'state') } }, processes);
+  await mkdir(resolve(root, 'mirror'));
+  const infra = new InfrastructureService({ cdktfDir: resolve(root, 'app'), stateDir: resolve(root, 'state'), logDir: resolve(root, 'logs'), runsDir: root, mirrorDir: resolve(root, 'mirror'), home: { kind: 'local', dir: resolve(root, 'state') } }, processes);
   return {
     apply: async () => { await infra.deploy('platform-egress', { logFile: resolve(root, 'logs', 'egress.log') }); },
     applying: (run: ProvisionPieceRun, store: MemoryInfrastructureStore) => pieceAttempt(run, { lines: recordedLines(store), attempt: Context.current().info.attempt }, async () => { await infra.deploy('platform-egress', { logFile: resolve(root, 'logs', 'egress.log') }); }),

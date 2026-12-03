@@ -30,6 +30,33 @@ describe('salientFailure', () => {
     expect(summary).not.toContain(E);
   });
 
+  it('keeps the detail of a Terraform error, which names what failed and why, not only its summary', () => {
+    const box = (line: string) => `${E}[31m│${E}[0m ${E}[0m${line}`;
+    const locking = [
+      `platform-searxng  ${E}[31m╷${E}[0m`,
+      box(`${E}[1m${E}[31mError: ${E}[0m${E}[1mCould not retrieve providers for locking${E}[0m`),
+      box(''),
+      box('Terraform failed to fetch the requested providers for linux_amd64 in order'),
+      box('to calculate their checksums: some providers could not be installed:'),
+      box('- registry.terraform.io/hashicorp/helm: could not connect to'),
+      box('registry.terraform.io: failed to request discovery document: Get'),
+      box('"https://registry.terraform.io/.well-known/terraform.json": dial tcp:'),
+      box('lookup registry.terraform.io on 10.43.0.10:53: no such host'),
+      `${E}[31m╵${E}[0m`,
+      '',
+      'Invoking Terraform CLI failed with exit code 1',
+    ].join('\n');
+    expect(salientFailure(locking, '')).toBe([
+      'Error: Could not retrieve providers for locking',
+      'Terraform failed to fetch the requested providers for linux_amd64 in order',
+      'to calculate their checksums: some providers could not be installed:',
+      '- registry.terraform.io/hashicorp/helm: could not connect to',
+      'registry.terraform.io: failed to request discovery document: Get',
+      '"https://registry.terraform.io/.well-known/terraform.json": dial tcp:',
+      'lookup registry.terraform.io on 10.43.0.10:53: no such host',
+    ].join('\n'));
+  });
+
   it('prefers stderr when it carries the error', () => {
     const summary = salientFailure('some noise', 'Error: ENOENT: no such file or directory');
     expect(summary).toContain('ENOENT');
