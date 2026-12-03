@@ -308,7 +308,8 @@ async function main(): Promise<void> {
   }, () => second.vm.gone());
 
   step('the restored root is the first one: the same certificate authority, account, machine, mesh and history');
-  assert.equal((await https(second.tlsPort, firstCa, '/api/identity/keys')).status, 200, 'the restored root does not serve the first root\'s certificates');
+  const throughFirstCa = await https(second.tlsPort, firstCa, '/api/identity/keys');
+  assert.equal(throughFirstCa.status, 200, `the restored root, reached with the first root's certificate authority, answered ${throughFirstCa.status}: ${throughFirstCa.body.slice(0, 300)}`);
   const again = await signInWithPassword(`https://app.${DOMAIN}:${second.tlsPort}`, { email: EMAIL, password: PASSWORD }, labFetch(firstCa)).catch((err: Error) => assert.fail(`the owner could not sign in on the restored root: ${err.message}`));
   const old = await https(second.tlsPort, firstCa, '/api/auth/me', { cookie: signedIn.cookie });
   assert.equal(old.status, 200, 'a session the first root signed is refused by the restored one, so its session key was not restored');
@@ -333,8 +334,16 @@ for (const signal of ['SIGTERM', 'SIGINT'] as const) {
   });
 }
 
+async function whatWasThere(): Promise<void> {
+  for (const root of roots) {
+    const said = await inVm(root.vm, 'sudo systemctl status nowrinkles.service nowrinkles-workers.service --no-pager -l | head -30; sudo journalctl -u nowrinkles.service -u nowrinkles-workers.service --no-pager -n 120');
+    console.error(`\n── ${root.vm.state.name}: its services and their last lines ──\n${said.out}`);
+  }
+}
+
 main().then(async () => { await teardown(); process.exit(0); }, async (err) => {
   console.error(err);
+  await whatWasThere().catch((reason: Error) => console.error(`  what the roots said could not be read: ${reason.message}`));
   await teardown();
   process.exit(1);
 });
