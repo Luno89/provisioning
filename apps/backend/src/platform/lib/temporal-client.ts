@@ -1,7 +1,6 @@
-import { isGrpcServiceError, type Client, type Connection, type WorkflowClientInterceptor } from '@temporalio/client'
+import type { Client, Connection, WorkflowClientInterceptor } from '@temporalio/client'
 import { connectTemporal, createClient } from '@koala/engine-core/temporal'
-import protos from '@temporalio/proto'
-import Long from 'long'
+import { TEMPORAL_SYSTEM_NAMESPACE, readyNamespace, untilTemporalSetUp } from '@koala/engine-core/temporal-setup'
 import { traceWorkflowStarts } from '@koala/engine-core/telemetry'
 import { withProjectAttribute } from '@koala/engine-core/workflow-owner'
 import { WORK_HEADER, refuseWhileDeleting, workFor, workFromHeaders, workHeader, workIsUnnamed, type ReadDeletingMarks } from '@koala/engine-core/work-for'
@@ -11,7 +10,6 @@ import { sharedPayloadBlobs } from './db-interface.js'
 import type { PlatformKeys } from './keys.js'
 import { temporalDial, type TemporalPlace } from './temporal-connection.js'
 import { thrownFor, type DependencyReporter } from './dependencies.js'
-import { KOALA_SEARCH_ATTRIBUTES, TEMPORAL_SYSTEM_NAMESPACE, onceNamespaceKnown, untilRegistered, untilServing, untilTemporalSetUp } from './temporal-setup.js'
 import { temporalToken } from './temporal-auth.js'
 
 export interface TemporalClientSettings {
@@ -89,45 +87,6 @@ export const namesItsWork: WorkflowClientInterceptor = {
   start: (input, next) => next(withItsWork(input)),
   startWithDetails: (input, next) => next(withItsWork(input)),
   signalWithStart: (input, next) => next(withItsWork(input)),
-}
-
-const GRPC_ALREADY_EXISTS = 6
-
-const alreadyThere = (err: unknown): boolean => isGrpcServiceError(err) && err.code === GRPC_ALREADY_EXISTS
-
-async function madeOrThere(make: () => Promise<unknown>): Promise<void> {
-  try {
-    await make()
-  } catch (err) {
-    if (!alreadyThere(err)) throw err
-  }
-}
-
-export async function registerOwnerAttribute(connection: Connection, namespace: string, adminKey?: string): Promise<void> {
-  for (const attribute of KOALA_SEARCH_ATTRIBUTES) {
-    const add = () => connection.operatorService.addSearchAttributes({
-      namespace,
-      searchAttributes: { [attribute.name]: protos.temporal.api.enums.v1.IndexedValueType.INDEXED_VALUE_TYPE_KEYWORD },
-    })
-    await madeOrThere(() => (adminKey ? connection.withApiKey(adminKey, add) : add()))
-  }
-}
-
-const NAMESPACE_RETENTION_SECONDS = 86_400
-
-export interface NamespaceKeys {
-  system: string
-  namespace: string
-}
-
-export async function readyNamespace(connection: Connection, namespace: string, say: (line: string) => void, keys?: NamespaceKeys): Promise<void> {
-  const register = () => connection.workflowService.registerNamespace({
-    namespace,
-    workflowExecutionRetentionPeriod: { seconds: Long.fromNumber(NAMESPACE_RETENTION_SECONDS) },
-  })
-  await untilServing(connection.healthService, say)
-  await untilRegistered(() => madeOrThere(() => (keys ? connection.withApiKey(keys.system, register) : register())), namespace, say)
-  await onceNamespaceKnown(() => registerOwnerAttribute(connection, namespace, keys?.namespace), namespace, say)
 }
 
 export async function setUpTemporal(connection: Connection, namespace: string, key: string, subject: string, say: (line: string) => void): Promise<void> {

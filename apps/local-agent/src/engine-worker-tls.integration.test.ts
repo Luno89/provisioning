@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -7,6 +8,7 @@ import { deviceQueue, startDeviceWorker, type DeviceWorkerOptions } from './engi
 import { IdleGate } from './idle-gate.js';
 import { startTestTemporal, untilPolling, watchedRun, type TestTemporal, type TestTemporalServer } from '@koala/engine-core/testing/temporal';
 import { makeCertificates, type TestCertificates } from '@koala/engine-core/testing/temporal-tls';
+import { readyNamespace } from '@koala/engine-core/temporal-setup';
 
 let server: TestTemporalServer;
 let env: TestTemporal;
@@ -39,6 +41,7 @@ const options = (deviceId: string, address: string, certificates: TestCertificat
   token: 'device-token',
   payloads: { ring: { current: 'device-tls-payload-key-0123456789abcdef' }, blobs },
   gate: new IdleGate(),
+  say: () => undefined,
 });
 
 describe('how the machine reaches Temporal', () => {
@@ -48,6 +51,25 @@ describe('how the machine reaches Temporal', () => {
 
   it('refuses a Temporal whose certificate is not signed by the install\'s own certificate authority', async () => {
     await expect(startDeviceWorker(options('stranger-desk', front.address, other))).rejects.toThrow(/certificate|unknown ?issuer|invalid peer|tls|handshake/i);
+  });
+
+  it('waits, saying so, until its namespace is there with the search attributes Koala uses, and then takes work', async () => {
+    const namespace = `device-wait-${randomUUID()}`;
+    const said: string[] = [];
+    let heard: () => void = () => undefined;
+    const waiting = new Promise<string>((resolve) => { heard = () => resolve('waited'); });
+    const starting = startDeviceWorker({ ...options('wait-desk', front.address, own), namespace, say: (line) => { said.push(line); heard(); } });
+    const first = await Promise.race([waiting, starting.then(() => 'started before its namespace was there', (err: Error) => `failed: ${err.message}`)]);
+    expect(first).toBe('waited');
+    expect(said[0]).toBe(`waiting for Temporal's namespace ${namespace} to be set up: the namespace is not there yet`);
+    await readyNamespace(env.connection, namespace, () => undefined);
+    const worker = await starting;
+    const { running, ended } = watchedRun(worker);
+    await untilPolling(env.client, { namespace, queue: deviceQueue('wait-desk'), ended });
+    worker.shutdown();
+    await running;
+    await env.connection.operatorService.deleteNamespace({ namespace });
+    expect(worker.getState()).toBe('STOPPED');
   });
 
   it('takes work over TLS from a Temporal its install\'s certificate authority signed', async () => {

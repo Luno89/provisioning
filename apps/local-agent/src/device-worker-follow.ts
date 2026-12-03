@@ -37,6 +37,7 @@ export function followEngineWorker(socket: Socket, config: MachineConfig, koala:
       gate,
       namespace,
       onReady: (queue) => console.log(`[koala-local-agent] engine worker polling ${queue} at ${address}`),
+      say,
     });
     const stop = keepTokenFresh({ access, resource, apply: (token) => worker.setToken(token), say });
     return runningWorkerOf(worker, stop);

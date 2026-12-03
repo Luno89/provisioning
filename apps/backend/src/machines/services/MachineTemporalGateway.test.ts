@@ -187,7 +187,7 @@ describe('a machine reaching Temporal through the gateway', () => {
   });
 
   it('refuses a call that is not an activity worker\'s with an unimplemented status', async () => {
-    const stream = await call(gateway(), asMachine(`${WORKFLOW_SERVICE}ListWorkflowExecutions`), Buffer.alloc(0));
+    const stream = await call(gateway(), asMachine(`${WORKFLOW_SERVICE}StartWorkflowExecution`), Buffer.alloc(0));
     expect(stream.responded).toEqual([{
       headers: { ':status': 200, 'content-type': 'application/grpc', 'grpc-status': '12', 'grpc-message': 'a machine asks Temporal only for its own work' },
       options: { endStream: true },
@@ -402,7 +402,7 @@ describe('the gateway\'s listening', () => {
     const machine = gateway({ createServer: () => server });
     await machine.listen(0, '127.0.0.1');
     const stream = new FakeStream();
-    handlers.get('stream')?.(stream as never, asMachine(`${WORKFLOW_SERVICE}ListWorkflowExecutions`) as never);
+    handlers.get('stream')?.(stream as never, asMachine(`${WORKFLOW_SERVICE}StartWorkflowExecution`) as never);
     await vi.waitFor(() => expect(stream.responded).toHaveLength(1));
     expect(stream.responded[0]!.headers).toMatchObject({ 'grpc-status': '12' });
   });

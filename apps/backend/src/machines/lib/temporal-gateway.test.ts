@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { temporal } from '@temporalio/proto';
 import { frame, gatewayCallOf, gatewayDecision, handedWorkflowOf, sealedPollAnswer, unframe, unsealToken, withBytesField } from './temporal-gateway.js';
 import { wireFields } from './protobuf-wire.js';
+import { TEMPORAL_SETUP_QUERY } from '@koala/engine-core/temporal-setup';
 
 const anyOf = (kind: unknown): unknown => expect.any(kind);
 
@@ -13,7 +14,7 @@ const machine = { deviceId: 'd1', namespace: 'default', keys: ['the-key'] };
 describe('what a machine may ask Temporal', () => {
   it('names only the calls an activity worker makes', () => {
     expect(gatewayCallOf('/temporal.api.workflowservice.v1.WorkflowService/PollActivityTaskQueue')).toBe('PollActivityTaskQueue');
-    for (const path of ['/temporal.api.workflowservice.v1.WorkflowService/ListWorkflowExecutions', '/temporal.api.workflowservice.v1.WorkflowService/GetWorkflowExecutionHistory',
+    for (const path of ['/temporal.api.workflowservice.v1.WorkflowService/ListOpenWorkflowExecutions', '/temporal.api.workflowservice.v1.WorkflowService/GetWorkflowExecutionHistory',
       '/temporal.api.workflowservice.v1.WorkflowService/SignalWorkflowExecution', '/temporal.api.workflowservice.v1.WorkflowService/StartWorkflowExecution',
       '/temporal.api.workflowservice.v1.WorkflowService/RespondActivityTaskCompletedById', '/temporal.api.operatorservice.v1.OperatorService/AddSearchAttributes']) {
       expect(gatewayCallOf(path), path).toBeUndefined();
@@ -28,6 +29,22 @@ describe('what a machine may ask Temporal', () => {
     expect(gatewayDecision('PollActivityTaskQueue', poll('device-d1', 'other'), machine)).toEqual({ refused: 'a machine works only in the namespace default' });
     expect(gatewayDecision('DescribeNamespace', bytes(ws.DescribeNamespaceRequest.encode({ namespace: 'default' })), machine)).toMatchObject({ forward: anyOf(Buffer) });
     expect(gatewayDecision('GetSystemInfo', Buffer.alloc(0), machine)).toEqual({ forward: Buffer.alloc(0) });
+  });
+
+  it('lets a machine ask only whether Temporal is set up for Koala: the search attributes, and the one query that proves them, in its own namespace', () => {
+    expect(gatewayCallOf('/temporal.api.operatorservice.v1.OperatorService/ListSearchAttributes')).toBe('ListSearchAttributes');
+    expect(gatewayCallOf('/temporal.api.workflowservice.v1.WorkflowService/ListWorkflowExecutions')).toBe('ListWorkflowExecutions');
+    expect(gatewayCallOf('/temporal.api.workflowservice.v1.WorkflowService/ListSearchAttributes')).toBeUndefined();
+    const list = (query: string, namespace = 'default') => bytes(ws.ListWorkflowExecutionsRequest.encode({ namespace, query, pageSize: 1 }));
+    expect(gatewayDecision('ListWorkflowExecutions', list(TEMPORAL_SETUP_QUERY), machine)).toEqual({ forward: list(TEMPORAL_SETUP_QUERY) });
+    const listsNoWork = { refused: 'a machine asks Temporal only for its own work: it lists no workflows, only whether Temporal is set up for Koala' };
+    expect(gatewayDecision('ListWorkflowExecutions', list(''), machine)).toEqual(listsNoWork);
+    expect(gatewayDecision('ListWorkflowExecutions', list("KoalaOwner = 'u1'"), machine)).toEqual(listsNoWork);
+    expect(gatewayDecision('ListWorkflowExecutions', list(`${TEMPORAL_SETUP_QUERY} OR KoalaOwner = 'u1'`), machine)).toEqual(listsNoWork);
+    expect(gatewayDecision('ListWorkflowExecutions', list(TEMPORAL_SETUP_QUERY, 'other'), machine)).toEqual({ refused: 'a machine works only in the namespace default' });
+    const attributes = (namespace: string) => bytes(temporal.api.operatorservice.v1.ListSearchAttributesRequest.encode({ namespace }));
+    expect(gatewayDecision('ListSearchAttributes', attributes('default'), machine)).toEqual({ forward: attributes('default') });
+    expect(gatewayDecision('ListSearchAttributes', attributes('other'), machine)).toEqual({ refused: 'a machine works only in the namespace default' });
   });
 
   it('hands out a task sealed to the machine, and takes an answer only with that seal, forwarding Temporal\'s own token', () => {

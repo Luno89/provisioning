@@ -1,10 +1,17 @@
-import { failureOf } from '@koala/engine-core/failures';
-import { reopening, type Reopening } from '@koala/engine-core/reopening';
+import { isGrpcServiceError, type Connection } from '@temporalio/client';
+import protos from '@temporalio/proto';
+import Long from 'long';
+import { failureOf } from './failures.js';
+import { reopening, type Reopening } from './reopening.js';
 import { OWNER_ATTRIBUTE, PROJECT_ATTRIBUTE } from './workflow-owner.js';
 
 export const TEMPORAL_SYSTEM_NAMESPACE = 'temporal-system';
 
 export const KOALA_SEARCH_ATTRIBUTES = [OWNER_ATTRIBUTE, PROJECT_ATTRIBUTE] as const;
+
+const SEARCH_ATTRIBUTE_NAMES = KOALA_SEARCH_ATTRIBUTES.map((attribute) => attribute.name);
+
+export const TEMPORAL_SETUP_QUERY = SEARCH_ATTRIBUTE_NAMES.map((name) => `${name} = 'temporal-setup'`).join(' AND ');
 
 export interface TemporalSetUpAsks {
   workflowService: {
@@ -47,12 +54,11 @@ export async function temporalSetUpState(asks: TemporalSetUpAsks, namespace: str
   }
   const unlisted = KOALA_SEARCH_ATTRIBUTES.map((attribute) => attribute.name).filter((name) => !(name in (customAttributes ?? {})));
   if (unlisted.length > 0) return { done: false, missing: `${unlisted.join(' and ')} ${unlisted.length === 1 ? 'is' : 'are'} not registered yet` };
-  const names = KOALA_SEARCH_ATTRIBUTES.map((attribute) => attribute.name);
   try {
-    await asks.workflowService.listWorkflowExecutions({ namespace, query: names.map((name) => `${name} = 'temporal-setup'`).join(' AND '), pageSize: 1 });
+    await asks.workflowService.listWorkflowExecutions({ namespace, query: TEMPORAL_SETUP_QUERY, pageSize: 1 });
   } catch (err) {
     if (notFound(err)) return notEverywhere;
-    if (notYetMapped(err)) return { done: false, missing: `Temporal lists ${names.join(' and ')} but cannot use them in a query yet` };
+    if (notYetMapped(err)) return { done: false, missing: `Temporal lists ${SEARCH_ATTRIBUTE_NAMES.join(' and ')} but cannot use them in a query yet` };
     throw err;
   }
   return { done: true };
@@ -117,4 +123,43 @@ export async function untilTemporalSetUp(asks: TemporalSetUpAsks, namespace: str
     say(`waiting for Temporal's namespace ${namespace} to be set up: ${missing}`);
     await again.after();
   }
+}
+
+const GRPC_ALREADY_EXISTS = 6;
+
+const alreadyThere = (err: unknown): boolean => isGrpcServiceError(err) && err.code === GRPC_ALREADY_EXISTS;
+
+async function madeOrThere(make: () => Promise<unknown>): Promise<void> {
+  try {
+    await make();
+  } catch (err) {
+    if (!alreadyThere(err)) throw err;
+  }
+}
+
+export async function registerOwnerAttribute(connection: Connection, namespace: string, adminKey?: string): Promise<void> {
+  for (const attribute of KOALA_SEARCH_ATTRIBUTES) {
+    const add = () => connection.operatorService.addSearchAttributes({
+      namespace,
+      searchAttributes: { [attribute.name]: protos.temporal.api.enums.v1.IndexedValueType.INDEXED_VALUE_TYPE_KEYWORD },
+    });
+    await madeOrThere(() => (adminKey ? connection.withApiKey(adminKey, add) : add()));
+  }
+}
+
+const NAMESPACE_RETENTION_SECONDS = 86_400;
+
+export interface NamespaceKeys {
+  system: string;
+  namespace: string;
+}
+
+export async function readyNamespace(connection: Connection, namespace: string, say: (line: string) => void, keys?: NamespaceKeys): Promise<void> {
+  const register = () => connection.workflowService.registerNamespace({
+    namespace,
+    workflowExecutionRetentionPeriod: { seconds: Long.fromNumber(NAMESPACE_RETENTION_SECONDS) },
+  });
+  await untilServing(connection.healthService, say);
+  await untilRegistered(() => madeOrThere(() => (keys ? connection.withApiKey(keys.system, register) : register())), namespace, say);
+  await onceNamespaceKnown(() => registerOwnerAttribute(connection, namespace, keys?.namespace), namespace, say);
 }

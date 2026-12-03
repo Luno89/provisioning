@@ -5,7 +5,7 @@ import { localTemporal, testPayloads } from '@koala/engine-core/testing/temporal
 import { testKeys } from '../testing/keys.js';
 import { OWNER_ATTRIBUTE, PROJECT_ATTRIBUTE } from './workflow-owner.js';
 import { setUpTemporal } from './temporal-client.js';
-import { untilConnected } from './temporal-setup.js';
+import { untilConnected } from '@koala/engine-core/temporal-setup';
 
 async function portNothingListensOn(): Promise<number> {
   const probe = createServer();

@@ -13,7 +13,7 @@ import { ensureReplicaSet, replicaSetProblem } from '../lib/replica-set.js';
 import { temporalJwks, temporalToken } from '../lib/temporal-auth.js';
 import { temporalDial } from '../lib/temporal-connection.js';
 import { setUpTemporal } from '../lib/temporal-client.js';
-import { TEMPORAL_SYSTEM_NAMESPACE, temporalSetUpState } from '../lib/temporal-setup.js';
+import { TEMPORAL_SYSTEM_NAMESPACE, temporalSetUpState } from '@koala/engine-core/temporal-setup';
 import { answersHttp } from './dependencies.js';
 
 export const ROOT_SERVICE_NAMES = ['temporal-keys', 'temporal', 'mongo', 'headscale', 'registry', 'caddy'] as const;
