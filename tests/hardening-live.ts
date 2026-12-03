@@ -128,12 +128,12 @@ async function plaintextRefusals(stack: SplitStack, image: string): Promise<void
   await refusesToStart(image, 'the backend without Temporal\'s CA', root, { TEMPORAL_TLS_CA: '/nowhere/ca.crt', PORT: String(await portToHandOn()) }, 'backend', /Temporal's certificate authority is not at \/nowhere\/ca\.crt \(TEMPORAL_TLS_CA\)\. Koala never talks to Temporal in plaintext/);
   await refusesToStart(image, 'the host worker without Temporal\'s CA', startedWith(stack.names.containers['root-host']), { TEMPORAL_TLS_CA: '/nowhere/ca.crt', HEALTH_PORT: '0', TEMPORAL_METRICS_PORT: String(await portToHandOn()) }, 'worker-host', /Koala never talks to Temporal in plaintext/);
 
-  step('an instance in production refuses to sign in through root over plain http to the open internet');
+  step('an instance in production, not a lab, refuses to sign in through root over plain http to the open internet');
   const instance = startedWith(stack.names.containers.instance);
   const database = `koala_hardening_${STAMP}_plain`;
   databases.push(database);
   await refusesToStart(image, 'an instance whose ROOT_URL is http://app.nowrinkles.dev', instance, {
-    ROOT_URL: 'http://app.nowrinkles.dev', MONGO_URI: withDatabase(instance.env.MONGO_URI!, database), PORT: String(await portToHandOn()),
+    CERTIFICATES: '', ROOT_URL: 'http://app.nowrinkles.dev', MONGO_URI: withDatabase(instance.env.MONGO_URI!, database), PORT: String(await portToHandOn()),
   }, 'backend', /ROOT_URL is http:\/\/app\.nowrinkles\.dev: plain http to an address on the open internet/);
 }
 
@@ -167,7 +167,7 @@ async function rootNeverCallsMadeUpAddresses(stack: SplitStack, image: string): 
   const ownMongo = withDatabase(mongoUri, database);
   const setupCode = randomBytes(12).toString('base64url');
   run(NAMES.root, ['--network', 'host', ...beside.mounts, ...envArgs({
-    ...beside.env, PORT: String(port), PUBLIC_URL: rootUrl, MONGO_URI: ownMongo, ADMIN_SETUP_CODE: setupCode,
+    ...beside.env, CERTIFICATES: '', PORT: String(port), PUBLIC_URL: rootUrl, MONGO_URI: ownMongo, ADMIN_SETUP_CODE: setupCode,
     MACHINE_GATEWAY_PORT: String(await portToHandOn()),
   }), image, 'backend']);
   await until('the root answering', async () => { const answer = await fetch(`${rootUrl}/api/identity/keys`).catch((err: unknown) => err instanceof Error ? err.message : String(err)); return typeof answer !== 'string' && answer.ok ? true : waiting(typeof answer === 'string' ? `root did not answer: ${answer.slice(0, 200)}` : `root answered ${answer.status}`); }, () => containerNotRunning(NAMES.root));
