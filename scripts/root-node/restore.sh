@@ -72,6 +72,8 @@ put MONGO_URI "$FRESH_MONGO_URI" "$ENV_FILE"
 for key in "${OURS[@]}"; do [ -n "${KEEP[$key]}" ] && put "$key" "${KEEP[$key]}" "$ENV_FILE"; done
 find "$DATA_DIR" -mindepth 1 -maxdepth 1 ! -name logs -exec rm -rf {} +
 cp -a "$RESTORED$DATA_DIR/." "$DATA_DIR/"
+source "$REPO_DIR/scripts/root-node/remount.sh"
+remount_data_users "$DATA_DIR"
 REPO_DIR="$REPO_DIR" bash "$REPO_DIR/scripts/root-node/units.sh" >/dev/null
 (cd "$REPO_DIR" && npx tsx apps/backend/src/scripts/root-services.ts --compose "docker compose" temporal-keys) \
   || die "Temporal's certificate and key could not be made from the restored env; the step that failed says why above"
@@ -84,6 +86,7 @@ docker cp - "$CADDY:/" < "$FROM/caddy-data.tar"
 docker start "$CADDY" >/dev/null
 if [ "$(setting CERTIFICATES "$COMPOSE_ENV")" = internal ]; then
   docker cp "$CADDY:/data/caddy/pki/authorities/local/root.crt" /etc/pki/ca-trust/source/anchors/koala-lab.crt
+  chmod 644 /etc/pki/ca-trust/source/anchors/koala-lab.crt
   restorecon /etc/pki/ca-trust/source/anchors/koala-lab.crt
   update-ca-trust extract
   ok "Caddy's certificates restored, and this lab host trusts the restored authority"
