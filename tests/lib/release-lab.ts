@@ -133,3 +133,11 @@ export function standIn(named: string | undefined, recorded: RehearsedRoot | und
   if (recorded) return { commit: recorded.commit, why: `the last candidate the rehearsal passed, on ${recorded.at}` };
   throw new Error('no candidate has passed the rehearsal yet, so no root is known to run: name one with RELEASE_LIVE_STAND_IN=<commit>');
 }
+
+export function setupCodeFrom(printed: string): string {
+  const lines = printed.split('\n');
+  const at = lines.findIndex((line) => line.includes('with this setup code in the invite field:'));
+  const code = at < 0 ? undefined : lines[at + 1]?.trim();
+  if (!code || !/^[0-9a-f]{32}$/.test(code)) throw new Error('bootstrap.sh printed no setup code for the first account');
+  return code;
+}

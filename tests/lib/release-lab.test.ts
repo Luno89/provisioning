@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { bootstrapScript, rehearsedRootFrom, standIn, UPDATE_COPIES, endsWith, failedUpgradeReports, imageTagOf, inFlightRefusal, unsignedRefusal, labDnsmasq, labFirewall, labHostsLine, noted, revisionRunning, selinuxDenials, STAND_IN_REF, temporalCli, UNHOSTABLE_RELEASES, unhostable, upgradedToReady, carriedFrom, CARRIED_FIELDS, platformLogsNamed } from './release-lab.js';
+import { bootstrapScript, rehearsedRootFrom, setupCodeFrom, standIn, UPDATE_COPIES, endsWith, failedUpgradeReports, imageTagOf, inFlightRefusal, unsignedRefusal, labDnsmasq, labFirewall, labHostsLine, noted, revisionRunning, selinuxDenials, STAND_IN_REF, temporalCli, UNHOSTABLE_RELEASES, unhostable, upgradedToReady, carriedFrom, CARRIED_FIELDS, platformLogsNamed } from './release-lab.js';
 
 describe('the release lab', () => {
   it('finds every platform piece\'s Terraform log a failure names, once each, so their tails can be read before the VMs go', () => {
@@ -171,5 +171,21 @@ describe('the root the rehearsal stands in for a release no root can run', () =>
     expect(rehearsedRootFrom(JSON.stringify(recorded))).toEqual(recorded);
     expect(rehearsedRootFrom(undefined)).toBeUndefined();
     expect(() => rehearsedRootFrom('{"at":"2026-12-04T09:00:00.000Z"}')).toThrow('the rehearsal\'s record of its last passed candidate names no commit');
+  });
+});
+
+describe('the setup code a lab root\'s operator is shown', () => {
+  it('is read from the end of what bootstrap.sh printed, as its operator reads it', () => {
+    const printed = [
+      '  2. Point people at https://app.koala.internal',
+      '  3. Sign up the first account at http://app.koala.internal:3001 with this setup code in the invite field:',
+      `       ${'0a'.repeat(16)}`,
+      '  4. Add your machine',
+    ].join('\n');
+    expect(setupCodeFrom(printed)).toBe('0a'.repeat(16));
+  });
+
+  it('is refused when bootstrap.sh printed none, never made up', () => {
+    expect(() => setupCodeFrom('Bootstrapping the No Wrinkles root node\n')).toThrow('bootstrap.sh printed no setup code for the first account');
   });
 });

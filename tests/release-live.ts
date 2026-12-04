@@ -9,10 +9,10 @@ import { inspect } from 'node:util';
 import { k3sMirror, type K3sMirror } from './lib/k3s-mirror.js';
 import { attachDisposableVm, type DisposableVm } from './lib/disposable-vm.js';
 import { buildAppImage, readRehearsedRoot, recordRehearsedRoot } from './lib/gate-runs.js';
-import { gitSshTo, inVm, labMachineVm, labRootVm, originOf, sh } from './lib/lab-root.js';
+import { firstAccount, gitSshTo, imageOnRoot, inVm, labRootVm, originOf, ownersKoala, sh } from './lib/lab-root.js';
 import { UPGRADE_WORDS } from '../apps/backend/src/instances/lib/self-upgrade.js';
 import { dataVersionOf } from '../apps/backend/src/instances/lib/instance-updates.js';
-import { LAB_CA, LAB_DOMAIN, LAB_LAN, ROOT_API_PORT, ROOT_LAN, ROOT_ORIGIN, ROOT_REPO, ROOT_URL, UPDATE_COPIES, endsWith, failedUpgradeReports, imageTagOf, inFlightRefusal, unsignedRefusal, labFirewall, noted, platformLogsNamed, revisionRunning, selinuxDenials, STAND_IN_REF, standIn, temporalCli, unhostable, upgradedToReady, carriedFrom, type Carried, type Report } from './lib/release-lab.js';
+import { LAB_CA, LAB_DOMAIN, LAB_LAN, ROOT_API_PORT, ROOT_LAN, ROOT_ORIGIN, ROOT_REPO, ROOT_URL, UPDATE_COPIES, endsWith, failedUpgradeReports, imageTagOf, inFlightRefusal, unsignedRefusal, labFirewall, noted, platformLogsNamed, revisionRunning, selinuxDenials, STAND_IN_REF, setupCodeFrom, standIn, temporalCli, unhostable, upgradedToReady, carriedFrom, type Carried, type Report } from './lib/release-lab.js';
 import { fetchSide, handOff, sessionFrom, type Hop, type Side, signedInLanding } from './lib/handoff.js';
 import { answeringIn, nodePortsOf, probeCommand } from './lib/node-ports.js';
 import { activeSince } from '../apps/local-agent/src/join/steps/service.js';
@@ -341,7 +341,7 @@ async function main(): Promise<void> {
     note(`lab DNS answers *.${DOMAIN} with ${ROOT_LAN}`);
     await releaseTagsOnRoot(root, previous, candidate, candidateTag, true);
     const bootstrapped = Date.now();
-    await sh(root, `sudo env K3S_MIRROR=${k3s.url} CERTIFICATES=internal DOMAIN=${DOMAIN} PUBLIC_URL=${ROOT_URL} bash ${REPO_DIR}/scripts/root-node/bootstrap.sh`, true);
+    const operatorSaw = await sh(root, `sudo env K3S_MIRROR=${k3s.url} CERTIFICATES=internal DOMAIN=${DOMAIN} PUBLIC_URL=${ROOT_URL} bash ${REPO_DIR}/scripts/root-node/bootstrap.sh`, true);
     note(`bootstrap.sh finished in ${minutes(bootstrapped)}${UNHOSTED ? `, on ${STAND_IN_REF} (${imageTagOf(previous)})` : ''}`);
     writeFileSync(join(work, 'ca.crt'), await sh(root, `sudo cat ${LAB_CA}`));
     await sh(root, [...labFirewall(LAN, ROOT_PORT).map((rule) => `sudo firewall-cmd --permanent --zone=public --add-rich-rule='${rule}' >/dev/null`), 'sudo firewall-cmd --reload >/dev/null'].join(' && '));
@@ -396,10 +396,7 @@ async function main(): Promise<void> {
     note('koala-metrics reads Mongo\'s server status and is refused a write; koala_metrics reads pg_stat_activity and is refused a write to Temporal\'s executions and CREATE ROLE');
 
     step(`root's registry is given the ${PREVIOUS_LABEL} image, and release-watch.sh, as npm run release runs it over SSH, moves root onto ${PREVIOUS_LABEL} with the real update.sh`);
-    const saved = spawn('docker', ['save', `${IMAGE_REPO}:${previousTag}`], { stdio: ['ignore', 'pipe', 'inherit'] });
-    const loaded = await inVm(root, 'sudo docker load -q', false, saved.stdout);
-    assert.equal(loaded.code, 0, `the image did not load on root: ${loaded.out.slice(-500)}`);
-    await sh(root, `sudo docker tag ${IMAGE_REPO}:${previousTag} 127.0.0.1:5000/${IMAGE_REPO}:${previousTag} && sudo docker push -q 127.0.0.1:5000/${IMAGE_REPO}:${previousTag} >/dev/null`);
+    await imageOnRoot(root, IMAGE_REPO, previousTag);
     if (UNHOSTED) {
       await sh(root, 'sudo systemctl start nowrinkles');
       note(`root started as bootstrap.sh tells its operator to, since it already runs ${PREVIOUS_LABEL}`);
@@ -414,34 +411,14 @@ async function main(): Promise<void> {
     note(`https://app.${DOMAIN} answers through Caddy with a certificate from its own authority`);
 
     step('the first account signs up on root with the setup code bootstrap made, and becomes its admin');
-    const setupCode = (await sh(root, `sudo grep '^ADMIN_SETUP_CODE=' ${REPO_DIR}/apps/backend/.env | cut -d= -f2-`)).trim();
-    assert.match(setupCode, /^[0-9a-f]{32}$/, 'bootstrap made no setup code');
-    const registered = await https(`app.${DOMAIN}`, '/api/auth/register', { method: 'POST', body: { email: EMAIL, password: PASSWORD, inviteCode: setupCode } });
-    assert.equal(registered.status, 200, registered.body);
-    c.rootCookie = await signInAtRoot();
-    const me = json<{ permissions?: { 'manage-accounts'?: boolean }; isAdmin?: boolean }>(await asOwner('/api/auth/me'));
-    assert.ok(me.permissions?.['manage-accounts'] ?? me.isAdmin, 'the first account is not the admin');
+    c.rootCookie = await firstAccount(httpsSide(`app.${DOMAIN}`), setupCodeFrom(operatorSaw), { email: EMAIL, password: PASSWORD }, signInAtRoot);
 
     step(`an instance: a second VM on the lab network joins as the owner's machine with root's machine command at ${PREVIOUS_LABEL}, and its agent puts the owner's Koala on it`);
-    const adding = await asOwner('/api/my-machines/join-code', { method: 'POST', body: { koalaName: NAME } });
-    assert.equal(adding.status, 201, adding.body);
-    const addCommand = json<{ command: string }>(adding).command;
-    assert.match(addCommand, /\/machine\.sh \| sh -s -- /);
-    instance = await labMachineVm('release-instance', labRoot, { memoryMB: 12288, diskGB: 60, address: INSTANCE_LAN, reboots: true, keep: (vm) => { instance = vm; } });
-    note('the machine resolves the lab names through root, reaches root on the lan and trusts the lab authority');
     const installed = Date.now();
-    await sh(instance, `${addCommand} --yes --k3s-mirror ${k3s.url}`, true);
-    const placed = await until('the owner\'s Koala installed on the machine and reporting ready to root', async () => {
-      const found = await koala();
-      if (found?.status === 'failed') throw new Hopeless(`putting Koala on the machine failed: ${found.detail}`);
-      return found?.status === 'ready' ? found : waiting(`its Koala is ${found?.status ?? 'not placed yet'}`);
-    }, gone);
-    note(`the machine join and putting Koala on the machine took ${minutes(installed)}`);
+    const placed = await ownersKoala(labRoot, (path, init = {}) => asOwner(path, init), httpsSide(instanceHost), { name: NAME, label: 'release-instance', address: INSTANCE_LAN, k3sUrl: k3s.url, reboots: true, keep: (vm) => { instance = vm; }, gone });
+    instance = placed.vm;
+    note(`the machine resolved the lab names through root, reached root on the lan and trusted the lab authority; the join and putting Koala on it took ${minutes(installed)}`);
     c.instanceId = placed.id;
-    assert.equal(placed.url, `https://${NAME}.${DOMAIN}`);
-    const machines = json<{ machines: Array<{ id: string; holdsKoala: boolean }> }>(await asOwner('/api/my-machines')).machines;
-    assert.equal(machines.filter((machine) => machine.holdsKoala).length, 1, `root does not list the machine holding Koala: ${JSON.stringify(machines)}`);
-    await until(`https://${instanceHost} through root's Caddy over the mesh`, async () => { const answer = await https(instanceHost, '/api/auth/sign-in'); return answer.status === 200 ? true : waiting(`${answer.status}: ${answer.body.slice(0, 200)}`); }, gone);
 
     c.registry = (await sh(instance, `sudo kubectl -n ${NAMESPACE} get deploy instance-backend -o jsonpath='{.spec.template.spec.containers[0].image}'`)).trim().replace(/@sha256:[0-9a-f]+$/, '').replace(/:[^:/]+$/, '');
     note(`the instance pulls ${c.registry} over the mesh`);

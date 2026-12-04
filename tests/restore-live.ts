@@ -7,7 +7,7 @@ import { join, resolve } from 'node:path';
 import { k3sMirror, type K3sMirror } from './lib/k3s-mirror.js';
 import { findFreePort, type DisposableVm } from './lib/disposable-vm.js';
 import { LAB_CA, LAB_DOMAIN, ROOT_REPO, ROOT_URL, temporalCli } from './lib/release-lab.js';
-import { inVm, labSide, sh, sshArgs, standUpRoot } from './lib/lab-root.js';
+import { inVm, labSide, sh, sshArgs, standUpRoot, type StoodUp } from './lib/lab-root.js';
 import { answeringIn, answersThrough, nodePortsOf, probeCommand } from './lib/node-ports.js';
 import { restoreRunNames, restoreRunStamp } from './lib/restore-lab.js';
 import { mailCheckFrom } from '../apps/backend/src/platform/lib/mail-reputation.js';
@@ -41,7 +41,7 @@ const minutes = (since: number) => `${((Date.now() - since) / 60_000).toFixed(1)
 
 const https = async (tlsPort: number, ca: string, path: string, init: { method?: string; body?: unknown; cookie?: string } = {}): Promise<Hop> => labSide(tlsPort, ca)(path, init);
 
-interface Root { vm: DisposableVm; tlsPort: number }
+type Root = StoodUp;
 
 let work = '';
 const rootVms: DisposableVm[] = [];
@@ -209,7 +209,7 @@ async function main(): Promise<void> {
   note(`127.0.0.2, every list's test address, is on ${listedOn.join(', ')} through root's resolver${mail.blocklists.some((list) => list.state === 'unknown') ? `; ${mail.blocklists.filter((list) => list.state === 'unknown').map((list) => list.said).join('; ')}` : ''}; reverse DNS: ${mail.reverseDns?.said}; ${mail.port25.said}`);
 
   step('the first root holds an account, a machine joined through its real join, that machine on its mesh, and Temporal\'s history');
-  const setupCode = (await sh(first.vm, `sudo grep '^ADMIN_SETUP_CODE=' ${REPO_DIR}/apps/backend/.env | cut -d= -f2-`)).trim();
+  const setupCode = first.setupCode;
   assert.equal((await https(first.tlsPort, firstCa, '/api/auth/register', { method: 'POST', body: { email: EMAIL, password: PASSWORD, inviteCode: setupCode } })).status, 200);
   const signedIn = await signInWithPassword(`https://app.${DOMAIN}:${first.tlsPort}`, { email: EMAIL, password: PASSWORD }, labFetch(firstCa));
   const owner = (JSON.parse((await https(first.tlsPort, firstCa, '/api/auth/me', { cookie: signedIn.cookie })).body) as { user?: { id: string }; id?: string });
