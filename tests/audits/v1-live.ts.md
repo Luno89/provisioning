@@ -101,3 +101,25 @@ Each time root names the machine's Koala, as it does on every connect, the agent
 it and nothing is trying; that connect asks root for a fresh token first (`connectAgainIfRefused`). Held by a component test with
 a real socket.io server that refuses a socket with no token: refused while root gives no token, connected with root's token once
 root answers.
+
+# Audit: v1-live.ts again (2026-11-25 03:04, 2026-12-03 15:41 and 15:55 UTC)
+
+## What failed
+- 2026-11-25 03:04, run by hand on 7719c9378 against the running dev stack: within 12 seconds, My Machines showed this computer offline. The agent had been offline since that morning.
+- 2026-12-03 15:41, from the release-suites worktree, with gpu-live's checks just added: every deploy and chat passed, and both GPU checks too. The last step failed: "of the owner's conversations, channel-71dbac32-… changed while the suite ran".
+- 15:55, with browser-live's Infrastructure, Settings and log-out steps added (d756dcd2e): "the page reported problems during Settings". React warned of two children with the same key, an advisory such as `ws@8.21.3|GHSA-…`.
+
+## The cause
+- 11-25: the agent on this computer was a bundle from before c6eb0c234. At a moment when root and the Koala restarted together, root could not give the agent a token, so the Koala refused it. That old agent never asked again. An agent updates itself only while connected to its Koala, so the stuck agent could not get the fix. Once it was restarted by hand, it took the newer agent (c443388a5b37), and v1-live passed on 7719c9378.
+- 15:41: the changed conversation was the channel of project `files-live-mx7jhfod`. files-live's run at 12:37 had made that project on the same dev stack, and it was never removed (see `files-live.ts.md`). The channel's record was updated at 15:32, while v1-live ran. What wrote to it is not established. v1-live was right to fail: dev's state held work another suite had left.
+- 15:55, the product's: an advisory seen in more than one release or instance became one finding per sighting, all with the same key. Settings listed it twice, and React warned. The check moved from browser-live caught it.
+
+## The fix
+- 11-25: the fix was already in c6eb0c234. Ship's fresh stack installs that agent from the join, so ship does not meet the old one.
+- 15:41: files-live is gone (216085a99), so no suite leaves projects on the dev stack any more.
+- 15:55: each advisory is one finding naming every release and instance it was seen in, told once (3639f4ba2). Its unit test was seen failing first, with two findings where there should be one.
+
+## What is left
+- v1-live has not passed since 2026-12-03 05:23. No run after 3639f4ba2 is recorded, so the Settings fix and the moved browser-live steps are not yet proven live.
+- An agent stuck on an old bundle cannot recover without a restart by hand, because only its Koala offers the update. This was put on the after-hosting list on 11-25.
+- The session's own overlap audit found the final "the stack is as the suite found it" check weak: it puts the default model back before it checks.
