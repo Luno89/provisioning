@@ -36,7 +36,7 @@ export const RELEASE_STEPS: GateStep[] = [
   { name: 'production refuses what only a dev box allows, and sees each visitor', script: 'test:hardening-live', memoryMB: 2048 },
   { name: 'an instance on k3d signs in through root', script: 'test:instance-live', memoryMB: 2048 },
   { name: 'a machine joins and its agents are found', script: 'test:machine-live', memoryMB: 4096 },
-  { name: 'the mesh keeps people apart, and a machine\'s own cluster starts and stops with its apps', script: 'test:mesh-live', memoryMB: 19456 },
+  { name: 'the mesh keeps people apart, and a machine\'s own cluster starts and stops with its apps', script: 'test:mesh-live', memoryMB: 32768 },
   { name: 'addresses through root\'s Caddy', script: 'test:routing-live', memoryMB: 12288 },
   { name: 'a root restored from its backup on a fresh host', script: 'test:restore-live', memoryMB: 24576 },
   { name: 'the release rehearsal', script: 'test:release-live', memoryMB: 24576 },
