@@ -1,5 +1,5 @@
 import crypto from 'crypto';
-import type { AccessRevocations, Database, InstanceClient, PlatformKeys, RoleConfig } from '../../platform/index.js';
+import type { AccessRevocations, Database, InstanceClient, LocalAgentDeviceMetadata, PlatformKeys, RoleConfig } from '../../platform/index.js';
 import { rootIssuerOf } from '@koala/engine-core/root-client';
 import { publicJwkOf, ROOT_WEB_CLIENT } from '../lib/oidc.js';
 import type { IdentityKeyPair } from '../lib/identity-token.js';
@@ -25,7 +25,19 @@ export function rootProviderFor(deps: { role: RoleConfig; publicUrl: string; key
   }, deps.db);
 }
 
-export const toOwnProvider = (served: () => string): typeof fetch => (url, init) => {
+export interface MeshAddressCheck {
+  checkMeshAddress(machine: LocalAgentDeviceMetadata): Promise<void>;
+}
+
+export const machineTokensCheckedBy = (accounts: () => MeshAddressCheck | undefined): MachineTokens => ({
+  issued: async (machine) => {
+    const checking = accounts();
+    if (!checking) throw new Error('this root keeps no machines\' accounts, so it checks no machine\'s mesh address');
+    await checking.checkMeshAddress(machine);
+  },
+});
+
+export const toOwnProvider =(served: () => string): typeof fetch => (url, init) => {
   const asked = new URL(url instanceof Request ? url.url : url);
   const at = new URL(served());
   asked.protocol = at.protocol;

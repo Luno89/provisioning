@@ -1,4 +1,5 @@
-import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -6,7 +7,7 @@ import { recordingProcesses, type Script } from '@koala/engine-core/testing/proc
 import { CommandFailedError } from '../../platform/index.js';
 import { mock } from 'vitest-mock-extended';
 import { failureOf } from '@koala/engine-core/failures';
-import { InfrastructureService, TerraformStopped } from './InfrastructureService.js';
+import { InfrastructureService, TerraformStopped, terraformPlacesFor } from './InfrastructureService.js';
 import type { StateLocks } from './StateLocks.js';
 
 const folders: string[] = [];
@@ -60,6 +61,23 @@ describe('a command Koala runs for a stack', () => {
     expect((ended as Error).message).toBe('Terraform was stopped: the person stopped the deploy');
     expect(processes.recorded).toMatchObject([{ io: { group: true }, stoppedWith: 'SIGINT' }]);
     expect(await readFile(logFile, 'utf8')).toContain('STOPPED: the person stopped the deploy');
+  });
+});
+
+describe('where Terraform keeps what it works with', () => {
+  it('keeps state and logs in the data folder, and the state in the cluster when it is told to, with the chart sources it was given', () => {
+    const api = { host: '10.43.0.1', port: '443' };
+    const places = terraformPlacesFor({ kind: 'kubernetes', namespace: 'koala', api }, '/data', 'http://127.0.0.1:4100');
+    expect(places).toMatchObject({ stateDir: '/data/terraform', logDir: '/data/logs', home: { kind: 'kubernetes', namespace: 'koala', api, dir: '/data/terraform' }, chartSources: 'http://127.0.0.1:4100' });
+    expect(places.cdktfDir).toMatch(/\/packages\/cdktf-infra$/);
+    expect(places.mirrorDir).toMatch(/\/bin\/terraform-providers$/);
+    expect(terraformPlacesFor({ kind: 'local' }, '/data')).toMatchObject({ home: { kind: 'local', dir: '/data/terraform' } });
+    expect('chartSources' in terraformPlacesFor({ kind: 'local' }, '/data')).toBe(false);
+  });
+
+  it('runs no Terraform at all where it is off, saying why', async () => {
+    const service = new InfrastructureService(terraformPlacesFor({ off: 'this process applies no stacks' }, '/data'), recordingProcesses(() => ({})));
+    await expect(service.deploy('platform-egress')).rejects.toThrow('this process applies no stacks');
   });
 });
 
@@ -120,6 +138,70 @@ describe('a stack whose state is kept in the cluster', () => {
     stop.abort(new Error('done'));
     await first;
     expect(seen).toEqual([false, true]);
+  });
+
+  describe('with a state still kept in the data folder from before', () => {
+    const KEPT = JSON.stringify({ lineage: 'l-1', serial: 7, resources: [{ type: 'kubernetes_namespace' }] });
+
+    async function keptState(answers: { pulls: string[]; init?: { code: number; stderr: string } }) {
+      const locks = mock<StateLocks>();
+      locks.freeLeftBehind.mockResolvedValue(undefined);
+      const pulls = [...answers.pulls];
+      const stand = await inCluster(locks, (run) => {
+        const said = run.args.slice(0, 2).join(' ');
+        if (run.command === 'terraform' && said === 'init -input=false') return answers.init ?? {};
+        if (run.command === 'terraform' && said === 'state pull') return { stdout: pulls.shift() ?? '' };
+        return { stdout: 'applied\n' };
+      });
+      const stateDir = path.dirname(stand.logFile).replace(/logs$/, 'state');
+      await mkdir(stateDir, { recursive: true });
+      const kept = path.join(stateDir, 'terraform.platform-egress.tfstate');
+      await writeFile(kept, KEPT);
+      await writeFile(`${kept}.backup`, KEPT);
+      return { ...stand, kept };
+    }
+
+    const steps = (ran: ReadonlyArray<{ command: string; args: readonly string[] }>) => ran.map((run) => [run.command, ...run.args.slice(0, run.command === 'npx' ? 3 : 2)].join(' '));
+
+    it('pushes it into the cluster, checks it landed, forgets the data folder\'s copy and applies the stack it synthesised', async () => {
+      const { service, processes, logFile, kept } = await keptState({ pulls: ['', KEPT] });
+      await service.deploy('platform-egress', { logFile });
+      expect(steps(processes.ran)).toEqual(['npx cdktf synth --output', 'terraform init -input=false', 'terraform state pull', 'terraform state push', 'terraform state pull', 'npx cdktf deploy platform-egress']);
+      expect(processes.ran.find((run) => run.args[1] === 'push')?.args).toEqual(['state', 'push', '-force', kept]);
+      expect(processes.ran.at(-1)?.args).toContain('--skip-synth');
+      expect(existsSync(kept)).toBe(false);
+      expect(existsSync(`${kept}.backup`)).toBe(false);
+      expect(await readFile(logFile, 'utf8')).toContain('moving the state of platform-egress from the data folder into the cluster');
+    });
+
+    it('forgets its copy without pushing when the cluster already holds where it led', async () => {
+      const { service, processes, logFile, kept } = await keptState({ pulls: [JSON.stringify({ lineage: 'l-1', serial: 9, resources: [{}] })] });
+      await service.deploy('platform-egress', { logFile });
+      expect(steps(processes.ran)).toEqual(['npx cdktf synth --output', 'terraform init -input=false', 'terraform state pull', 'npx cdktf deploy platform-egress']);
+      expect(existsSync(kept)).toBe(false);
+    });
+
+    it('refuses to apply, keeping its copy, when the cluster holds a state it did not lead to', async () => {
+      const { service, processes, logFile, kept } = await keptState({ pulls: [JSON.stringify({ lineage: 'l-2', serial: 1, resources: [{}] })] });
+      await expect(service.deploy('platform-egress', { logFile })).rejects.toThrow('platform-egress has a state in the data folder and another in the cluster that is not where that one led');
+      expect(steps(processes.ran)).not.toContain('npx cdktf deploy platform-egress');
+      expect(existsSync(kept)).toBe(true);
+    });
+
+    it('refuses, keeping its copy, when the pushed state is not in the cluster afterwards', async () => {
+      const { service, processes, logFile, kept } = await keptState({ pulls: ['', ''] });
+      await expect(service.deploy('platform-egress', { logFile })).rejects.toThrow('the state of platform-egress was pushed into the cluster but is not there; it stays in the data folder');
+      expect(steps(processes.ran)).not.toContain('npx cdktf deploy platform-egress');
+      expect(existsSync(kept)).toBe(true);
+    });
+
+    it('fails with what Terraform said when it cannot reach the cluster\'s state, applying nothing', async () => {
+      const { service, processes, logFile, kept } = await keptState({ pulls: [], init: { code: 1, stderr: 'Error: Failed to get existing workspaces: Unauthorized\n' } });
+      await expect(service.deploy('platform-egress', { logFile })).rejects.toThrow('terraform init -input=false ended with 1: Error: Failed to get existing workspaces: Unauthorized');
+      expect(steps(processes.ran)).toEqual(['npx cdktf synth --output', 'terraform init -input=false']);
+      expect(processes.ran.at(-1)?.env?.['TF_IN_AUTOMATION']).toBe('true');
+      expect(existsSync(kept)).toBe(true);
+    });
   });
 
   it('refuses to apply when it was given no way to free a lock a killed run left', async () => {

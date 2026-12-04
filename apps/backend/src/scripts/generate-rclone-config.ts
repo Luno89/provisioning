@@ -5,38 +5,36 @@ import { execFileSync } from 'child_process';
 import dotenv from 'dotenv';
 import { childEnv } from '@koala/engine-core/child-env';
 import { writePrivate } from '@koala/engine-core/files';
+import { createDatabase, databaseSettingsFrom, decryptValue, loadKeys, type Database } from '../platform/index.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '../../../../');
 
-dotenv.config({ path: path.join(ROOT, 'apps/backend/.env'), quiet: true });
+export interface RcloneConfigAsked {
+  env: NodeJS.ProcessEnv;
+  db: Pick<Database, 'init' | 'accounts'>;
+  obscure: (password: string) => string;
+  out: string;
+  warn: (line: string) => void;
+}
 
-async function main() {
-  const { createDatabase, databaseSettingsFrom } = await import('../platform/index.js');
-  const { decryptValue } = await import('../platform/index.js');
+export async function writeRcloneConfig(asked: RcloneConfigAsked): Promise<string> {
+  const jwtSecret = loadKeys(asked.env).data;
+  const clientId = asked.env.GOOGLE_CLIENT_ID;
+  const clientSecret = asked.env.GOOGLE_CLIENT_SECRET;
+  if (!clientId || !clientSecret) throw new Error('GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET name the Google client rclone reaches Drive through, and one is not set');
 
-  const jwtSecret = (await import('../platform/index.js')).loadKeys(process.env).data;
-  const clientId = process.env.GOOGLE_CLIENT_ID;
-  const clientSecret = process.env.GOOGLE_CLIENT_SECRET;
-  if (!jwtSecret || !clientId || !clientSecret) process.exit(1);
-
-  const db = createDatabase(databaseSettingsFrom(process.env));
-  await db.init();
-
-  const users = await db.accounts.getUsers();
+  await asked.db.init();
+  const users = await asked.db.accounts.getUsers();
   const gd = users.map((u) => u.credentials?.googledrive).find((drive) => drive?.refreshToken);
-  if (!gd?.refreshToken) process.exit(1);
+  if (!gd?.refreshToken) throw new Error('no account has connected Google Drive');
 
   let refreshToken: string;
   try {
     refreshToken = decryptValue(gd.refreshToken, jwtSecret);
   } catch (err) {
-    process.stderr.write(`the Google Drive refresh token could not be decrypted: ${(err as Error).message}\n`);
-    process.exit(1);
+    throw new Error(`the Google Drive refresh token could not be decrypted: ${(err as Error).message}`);
   }
-
-  const rclonePath = path.join(ROOT, 'bin/rclone');
-  const rclone = existsSync(rclonePath) ? rclonePath : 'rclone';
 
   const token = JSON.stringify({
     access_token: '',
@@ -56,10 +54,8 @@ async function main() {
   ];
 
   if (gd.backupPassword) {
-    let backupPassword: string;
     try {
-      backupPassword = decryptValue(gd.backupPassword, jwtSecret);
-      const obscured = execFileSync(rclone, ['obscure', backupPassword], { env: childEnv() }).toString().trim();
+      const obscured = asked.obscure(decryptValue(gd.backupPassword, jwtSecret));
       lines.push(
         '[gdrive-crypt]',
         'type = crypt',
@@ -69,16 +65,26 @@ async function main() {
         '',
       );
     } catch (err) {
-      process.stderr.write(`the backup encryption password could not be used, so the encrypted remote is left out: ${(err as Error).message}\n`);
+      asked.warn(`the backup encryption password could not be used, so the encrypted remote is left out: ${(err as Error).message}`);
     }
   }
 
-  const outPath = path.join(ROOT, '.rclone-runtime.conf');
-  await writePrivate(outPath, lines.join('\n'));
-  process.stdout.write(outPath);
+  await writePrivate(asked.out, lines.join('\n'));
+  return asked.out;
 }
 
-main().catch((err: Error) => {
-  process.stderr.write(`the rclone config could not be written: ${err.message}\n`);
-  process.exit(1);
-});
+if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+  dotenv.config({ path: path.join(ROOT, 'apps/backend/.env'), quiet: true });
+  const rclonePath = path.join(ROOT, 'bin/rclone');
+  const rclone = existsSync(rclonePath) ? rclonePath : 'rclone';
+  writeRcloneConfig({
+    env: process.env,
+    db: createDatabase(databaseSettingsFrom(process.env)),
+    obscure: (password) => execFileSync(rclone, ['obscure', password], { env: childEnv() }).toString().trim(),
+    out: path.join(ROOT, '.rclone-runtime.conf'),
+    warn: (line) => process.stderr.write(`${line}\n`),
+  }).then((out) => { process.stdout.write(out); }, (err: Error) => {
+    process.stderr.write(`the rclone config could not be written: ${err.message}\n`);
+    process.exit(1);
+  });
+}

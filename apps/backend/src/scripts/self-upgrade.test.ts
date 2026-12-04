@@ -1,0 +1,74 @@
+import { createHash } from 'node:crypto';
+import { describe, expect, it } from 'vitest';
+import { UPGRADE_WORDS, withWhy } from '../instances/index.js';
+import { helmRan, PULLING, READY, rolledOut, STARTING, upgradingCluster } from '../instances/testing/upgrading-cluster.js';
+import { selfUpgrade } from './self-upgrade.js';
+
+const ROOT = 'https://root.koala.test';
+const CHART = 'the chart root released';
+const DIGEST = `sha256:${'e'.repeat(64)}`;
+const UPGRADING = UPGRADE_WORDS.upgrading('old111', 'new222');
+
+function rootReleasing(release: { dataVersion?: number; digest?: string } = {}) {
+  const told: Array<Record<string, unknown>> = [];
+  const released = { imageTag: 'new222', chartUrl: `${ROOT}/api/instances/chart`, digest: DIGEST, chartSha256: createHash('sha256').update(CHART).digest('hex'), ...release };
+  const fetch: typeof globalThis.fetch = async (url, init) => {
+    const where = String(url);
+    if (where === `${ROOT}/api/instances/release`) return Response.json(released);
+    if (where === released.chartUrl) return new Response(CHART);
+    if (where === `${ROOT}/api/instances/status`) {
+      told.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+      return Response.json({ ok: true });
+    }
+    return new Response('not here', { status: 404 });
+  };
+  return { root: { url: ROOT, instanceId: 'inst-1', token: async () => 'service-token' }, fetch, told };
+}
+
+const upgrade = (root: ReturnType<typeof rootReleasing>, cluster: ReturnType<typeof upgradingCluster>, dataVersion = 0) =>
+  selfUpgrade({ root: root.root, fetch: root.fetch, release: { name: 'luno', namespace: 'nowrinkles', current: 'old111', dataVersion }, cluster: cluster.cluster, log: () => undefined });
+
+describe('an instance applying the chart root released for it', () => {
+  it('upgrades to the image by its digest and tells root it upgraded, with the revision it now runs', async () => {
+    const root = rootReleasing();
+    const kube = upgradingCluster([[rolledOut('3', STARTING, false), rolledOut('3', READY, true)]]);
+    expect(await upgrade(root, kube)).toBe(true);
+    expect(helmRan(kube.ran)).toEqual(['helm upgrade']);
+    expect(kube.ran.find((line) => line.startsWith('helm upgrade'))).toContain(`--set image.tag=new222 --set-string image.digest=${DIGEST}`);
+    expect(root.told.map(({ status, detail, imageTag, revision }) => ({ status, detail, imageTag, revision }))).toEqual([
+      { status: 'installing', detail: UPGRADING, imageTag: undefined, revision: undefined },
+      { status: 'installing', detail: UPGRADE_WORDS.upgraded('new222'), imageTag: 'new222', revision: 3 },
+    ]);
+  });
+
+  it('rolls back to what it ran when the new pods can never start, and tells root why', async () => {
+    const root = rootReleasing();
+    const kube = upgradingCluster([[rolledOut('3', PULLING, false)], [rolledOut('4', READY, true)]]);
+    expect(await upgrade(root, kube)).toBe(false);
+    expect(helmRan(kube.ran)).toEqual(['helm upgrade', 'helm rollback']);
+    expect(root.told.at(-1)).toMatchObject({ status: 'failed', detail: withWhy(UPGRADE_WORDS.rolledBack('new222', 'old111'), `${UPGRADING}: pod-3: ImagePullBackOff`) });
+  });
+
+  it('says the rollback did not finish either, and why', async () => {
+    const root = rootReleasing();
+    const kube = upgradingCluster([[rolledOut('3', PULLING, false)]], ['helm rollback']);
+    expect(await upgrade(root, kube)).toBe(false);
+    expect(root.told.at(-1)).toMatchObject({ status: 'failed', detail: withWhy(UPGRADE_WORDS.notRolledBack('new222', 'old111'), `${UPGRADING}: pod-3: ImagePullBackOff; rolling back: helm rollback ended with 1: refused`) });
+  });
+
+  it('keeps a failed upgrade that moved the data forward, since what it ran before cannot run that data', async () => {
+    const root = rootReleasing({ dataVersion: 1 });
+    const kube = upgradingCluster([[rolledOut('3', PULLING, false)]]);
+    expect(await upgrade(root, kube)).toBe(false);
+    expect(helmRan(kube.ran)).toEqual(['helm upgrade']);
+    expect(root.told.at(-1)).toMatchObject({ status: 'failed', detail: withWhy(UPGRADE_WORDS.keptForData('new222', 'old111', 1), `${UPGRADING}: pod-3: ImagePullBackOff`), dataVersion: 1 });
+  });
+
+  it('changes nothing for an image named by something that is not a digest', async () => {
+    const root = rootReleasing({ digest: 'latest' });
+    const kube = upgradingCluster([]);
+    expect(await upgrade(root, kube)).toBe(false);
+    expect(kube.ran).toEqual([]);
+    expect(root.told.at(-1)).toMatchObject({ status: 'failed', detail: UPGRADE_WORDS.notADigest('latest', 'new222') });
+  });
+});

@@ -7,7 +7,7 @@ import { mock } from 'vitest-mock-extended';
 import { encryptValue, type ClusterMetadata, type DependencyReporter, type Processes, type Streams } from '../../platform/index.js';
 import { startedMachine } from '../lib/cluster-places.js';
 import { MemoryInfrastructureStore } from '../testing/memory-store.js';
-import { ClusterAccess, clusterAccessOfKubeconfig, ownClusterAnswers, runnersByRecord, type ClusterAccessDeps } from './ClusterAccess.js';
+import { CLUSTER_TOOL_PATHS, ClusterAccess, clusterAccessFrom, clusterAccessOfKubeconfig, ownClusterAnswers, runnersByRecord, type ClusterAccessDeps } from './ClusterAccess.js';
 
 const spawned = vi.hoisted(() => ({ runs: [] as Array<{ command: string; args: readonly string[] }> }));
 
@@ -210,6 +210,48 @@ describe('ClusterAccess: packaging a chart, the one helm call that reaches no cl
     const { access, processes } = await door();
     processes.run.mockResolvedValue({ code: 1, stdout: '', stderr: 'Error: Chart.yaml file is missing' });
     await expect(access.packageChart('/repo/charts/instance', '/out')).rejects.toThrow('Error: Chart.yaml file is missing');
+  });
+});
+
+describe('ClusterAccess: rendering a chart, which reaches no cluster', () => {
+  it('runs helm template with what it is given, no kubeconfig, and hands back the manifests', async () => {
+    const { access, processes } = await door();
+    processes.run.mockResolvedValue({ code: 0, stdout: 'kind: Deployment\n', stderr: '' });
+    expect(await access.renderChart(['koala', '/repo/charts/instance', '--values', '/v.yaml'])).toBe('kind: Deployment\n');
+    expect(processes.run).toHaveBeenCalledWith({ command: '/bin/helm', args: ['template', 'koala', '/repo/charts/instance', '--values', '/v.yaml'] });
+  });
+
+  it('fails with what helm said, or names the chart when helm said nothing', async () => {
+    const { access, processes } = await door();
+    processes.run.mockResolvedValueOnce({ code: 1, stdout: '', stderr: 'Error: values don\'t meet the specifications of the schema\n' });
+    await expect(access.renderChart(['koala', '/repo/charts/instance'])).rejects.toThrow('Error: values don\'t meet the specifications of the schema');
+    processes.run.mockResolvedValueOnce({ code: 2, stdout: '', stderr: '' });
+    await expect(access.renderChart(['koala', '/repo/charts/instance'])).rejects.toThrow('helm template of /repo/charts/instance exited 2');
+  });
+});
+
+describe('clusterAccessFrom: a process\'s ClusterAccess from its role and settings', () => {
+  const settings = { here: { root: true }, serviceAccount: undefined, rootKubeconfig: '/etc/koala/root-cluster.yaml', chartSources: 'http://127.0.0.1:4100' };
+
+  it('reaches root\'s cluster with the kubeconfig it was given on root, through the repository\'s own helm and its chart sources', async () => {
+    const access = clusterAccessFrom(settings, { role: 'root' });
+    expect(await access.kubeconfigOf({ clusterId: 'root', kind: 'root' })).toBe('/etc/koala/root-cluster.yaml');
+    spawned.runs = [];
+    await access.helm({ clusterId: 'root', kind: 'root' }, ['pull', 'x', '--repo', 'https://charts.example.org']);
+    expect(spawned.runs).toEqual([{ command: CLUSTER_TOOL_PATHS.helm, args: ['--kubeconfig', '/etc/koala/root-cluster.yaml', 'pull', 'x', '--repo', 'http://127.0.0.1:4100/charts.example.org'], input: undefined }]);
+  });
+
+  it('never hands an instance root\'s kubeconfig, nor root one that was turned off', async () => {
+    await expect(clusterAccessFrom(settings, { role: 'instance' }).kubeconfigOf({ clusterId: 'root', kind: 'root' })).rejects.toMatchObject({ why: 'not-configured' });
+    await expect(clusterAccessFrom({ ...settings, rootKubeconfig: { off: 'root runs no cluster here' } }, { role: 'root' }).kubeconfigOf({ clusterId: 'root', kind: 'root' })).rejects.toMatchObject({ why: 'not-configured' });
+  });
+
+  it('works out a machine\'s reach from the records and data key it was given', async () => {
+    const store = new MemoryInfrastructureStore();
+    await store.saveCluster(cluster({ kubeconfigEnc: encryptValue(ADMIN, KEY) }));
+    const access = clusterAccessFrom({ ...settings, here: { koalaMachineId: 'dev1', root: false } }, { role: 'instance', clusters: store, dataKey: KEY });
+    expect(await access.reach('machine-dev2')).toEqual({ clusterId: 'machine-dev2', kind: 'machine', kubeconfig: ADMIN });
+    expect(access.ownId()).toBe('machine-dev1');
   });
 });
 
