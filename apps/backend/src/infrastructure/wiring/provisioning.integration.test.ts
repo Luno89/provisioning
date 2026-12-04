@@ -144,7 +144,8 @@ describe('Koala setting itself up after a new chart revision, on real Mongo and 
     const running = await owner.when((view) => view.state === 'running');
     expect(running).toMatchObject({ target: { kind: 'koala', clusterId }, revision: 2, reason: 'revision' });
     expect(running).not.toHaveProperty('workflowId');
-    await owner.when(() => owner.heard.filter((view) => view.id === running.id).length >= 2);
+    await owner.when(() => owner.heard.filter((view) => view.id === running.id).length >= 3);
+    expect(owner.heard.filter((view) => view.id === running.id).map((view) => view.share?.why)).toEqual([undefined, 'nothing of yours runs on this machine, so setup uses all of it', 'nothing of yours runs on this machine, so setup uses all of it']);
     expect((await db.infrastructure.getProvisioningRun(running.id))?.workflowId).toBe(`provision-${clusterId}`);
     expect((await env.client.workflow.getHandle(`provision-${clusterId}`).describe()).memo?.[RUN_ID_MEMO]).toBe(running.id);
     expect((await axios.get(`${url}/api/infrastructure/provisioning`)).data).toEqual({ setups: [expect.objectContaining({ id: running.id, state: 'running' })], can: ['set-up-again'] });
