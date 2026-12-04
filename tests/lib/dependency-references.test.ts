@@ -23,6 +23,8 @@ describe('the images and chart repositories a file names', () => {
     expect(refs('a.ts', "native: { webRepo: 'text', webTag: 'text', dbRepo: 'text', dbTag: 'text' },")).toEqual([]);
     expect(refs('apps/backend/src/x.test.ts', "image: 'busybox:1.37'")).toEqual([]);
     expect(refs('apps/backend/src/eval/level2/mechanics.ts', "contain: 'FROM odoo:20'")).toEqual([]);
+    expect(refs('a.ts', "const q = 'min_over_time(timestamp(sum(up))[1h:1m])';")).toEqual([]);
+    expect(refs('a.ts', "const q = 'max_over_time(rate(x[5m])[30m:15s])'; const image = 'busybox:1.37';")).toEqual(['busybox:1.37']);
   });
 });
 

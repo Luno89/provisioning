@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { excerptEnv } from '../coupling/shell-trace.js';
 
 const REPO = resolve(import.meta.dirname, '..', '..');
 const BUSYBOX = 'busybox:1.37';
@@ -29,7 +30,7 @@ describe('putting a restored data folder back under the containers that mount it
     mkdirSync(join(data, 'keys'));
     writeFileSync(join(data, 'keys', 'key.json'), 'the restored key');
 
-    execFileSync('bash', ['-c', `source "${join(REPO, 'scripts/root-node/remount.sh')}" && remount_data_users "$1"`, 'remount', data], { encoding: 'utf8' });
+    execFileSync('bash', ['-c', `source "${join(REPO, 'scripts/root-node/remount.sh')}" && remount_data_users "$1"`, 'remount', data], { encoding: 'utf8', env: { ...process.env, ...excerptEnv() } });
     expect(docker('exec', name, 'cat', '/srv/key.json')).toBe('the restored key');
   });
 });
