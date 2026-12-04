@@ -145,6 +145,7 @@ export interface InstanceSettings {
   gatewayPort: number;
   revision: number;
   podName: string;
+  namespace: string;
 }
 
 export interface TenantServices {
@@ -497,10 +498,12 @@ function instanceSettings(read: Reading): InstanceSettings | undefined {
   const gatewayPort = portSetting(read, 'MACHINE_GATEWAY_PORT', 'it is the port the machine gateway listens on (0 for any free port)', true);
   const revision = revisionSetting(read, 'KOALA_RELEASE_REVISION', 'it is the chart revision this instance runs, which Koala sets itself up for once; the instance chart sets it');
   const podName = required(read, 'POD_NAME', 'it is the name of this backend\'s own pod, which the Gitea tokens it makes carry, so they are revoked when Kubernetes says the pod is gone; the instance chart sets it');
-  if (!client || !edge || gatewayPort === undefined || revision === undefined || !podName) return undefined;
+  const podNamespace = required(read, 'POD_NAMESPACE', 'it is this Koala\'s own namespace, where the cluster worker runs that its setup is given a share of the machine through; the instance chart sets it');
+  if (!client || !edge || gatewayPort === undefined || revision === undefined || !podName || !podNamespace) return undefined;
   return {
     client,
     podName,
+    namespace: podNamespace,
     edge,
     selfUpgrade: cronJob && namespace ? { cronJob, namespace } : { off: 'SELF_UPGRADE_CRONJOB is not set, so this instance is updated only by its installer' },
     machineTemporalAddress: machineTemporal

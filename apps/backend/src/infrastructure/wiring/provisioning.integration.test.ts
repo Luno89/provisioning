@@ -31,6 +31,7 @@ import { wireProvisioning } from './provisioning.js';
 import { PROVISION_AGENT } from '../../extensions/provision/names.js';
 import { testWorker } from '../../workflows/testing/test-worker.js';
 import type { TestTemporal } from '@koala/engine-core/testing/temporal';
+import { nothingRunsHere } from '../testing/setup-cpu.js';
 
 const OWNER = { id: 'owner-1', email: 'owner@example.com' };
 const WORKFLOWS = fileURLToPath(new URL('../testing/provision.fixture-workflow.ts', import.meta.url));
@@ -97,6 +98,7 @@ async function koalaAt(clusterId: string, root: ProvisionRoot = { setup: async (
     client: () => env.client.workflow,
     connected: async () => undefined,
     root,
+    cpu: () => nothingRunsHere,
     koala: { ownerId: OWNER.id, clusterId, revision: 2 },
   });
   if (isOff(provisioning)) throw new Error(provisioning.off);
@@ -126,6 +128,7 @@ function provisioningOn(db: Awaited<ReturnType<typeof testDatabase>>, clusterId:
     runs: provisionRuns,
     root: { setup: async () => ({ ok: true }), setupAsked: async () => undefined },
     koala: { ownerId: OWNER.id, clusterId, revision: 2 },
+    cpu: nothingRunsHere,
     changed: () => undefined,
     log: () => undefined,
   });

@@ -9,7 +9,7 @@ export interface PieceShown {
 
 export type SetupShown =
   | { kind: 'up'; key: string; line: string; root?: string }
-  | { kind: 'open'; key: string; heading: string; because: string; pieces: PieceShown[]; failed?: string; again: boolean; root?: string }
+  | { kind: 'open'; key: string; heading: string; because: string; pieces: PieceShown[]; share?: string; failed?: string; again: boolean; root?: string }
 
 export type CardShown =
   | { kind: 'not-started'; line: string }
@@ -55,6 +55,7 @@ function setupShown(setup: ProvisioningView, canAgain: boolean): SetupShown {
     heading: heading(setup),
     because: BECAUSE[setup.reason],
     pieces: setup.pieces.map((piece) => ({ key: piece.key, title: piece.title, state: piece.state, words: pieceWords(piece) })),
+    ...(setup.state === 'running' && setup.share ? { share: setup.share.why } : {}),
     ...(setup.state === 'failed' ? { failed: stoppedLine(setup) } : {}),
     again: setup.state === 'failed' && canAgain,
     ...rootSaid(setup),

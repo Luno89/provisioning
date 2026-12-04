@@ -190,7 +190,10 @@ export interface ProvisioningView {
   endedAt?: string;
   why?: string;
   root?: ProvisionRootRefusal;
+  share?: ProvisionShare;
 }
+
+export type ProvisionShare = { capped: false; why: string } | { capped: true; cores: number; why: string };
 
 export interface ProvisionRootRefusal {
   why: string;

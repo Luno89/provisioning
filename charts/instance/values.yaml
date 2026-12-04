@@ -69,7 +69,10 @@ pool:
   enabled: false
   registryPullHost: ""
 
-resources: {}
+resources:
+  worker-cluster:
+    requests:
+      cpu: 100m
 
 hostAliases: []
 

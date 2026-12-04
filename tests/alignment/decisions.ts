@@ -754,4 +754,14 @@ export const DECISIONS: Decision[] = [
     ],
     reading: 'Root runs on AlmaLinux, with SELinux enforcing, from its first install. The daily run proves root on AlmaLinux before the server is reinstalled with it and bootstrapped.',
   },
+  {
+    id: 'setup-cpu-share',
+    subject: 'How much of a machine a Koala\'s setup may use',
+    terms: ['cap the cpu', 'setup', 'avg avalible cpu', 'less than an hour'],
+    words: [
+      { at: '2026-12-04T15:45', text: 'Yeah we can cap the cpu but only do it if there\'s something running already, maybe an avg avalible cpu over an hour to tell how much we can use to update?' },
+      { at: '2026-12-04T15:52', text: 'If its less than an hour, we probably don\'t care how much we use since there probably aren\'t any users on it' },
+    ],
+    reading: 'While a Koala sets itself up, its cluster worker is capped only when apps of the person run on the machine and its Prometheus holds a full hour of its CPU: the cap is the cores that sat free on average over that hour. With nothing running, or less than an hour measured, setup uses the whole machine. The setup card says which, and the worker gets the whole machine back when the setup ends.',
+  },
 ];

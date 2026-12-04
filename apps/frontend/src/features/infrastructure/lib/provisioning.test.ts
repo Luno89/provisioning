@@ -76,6 +76,13 @@ describe('the "Setting Koala up" card', () => {
     expect(shown.kind === 'setting-up' && shown.setups[0]?.kind === 'open' && shown.setups[0].failed).toBe('Stopped: the setup was cancelled before it finished')
   })
 
+  it('says how much of the machine a running setup uses, and why, only while it runs', () => {
+    const share = { capped: true as const, cores: 1.5, why: 'setup uses the 1.5 cores that sat free over the last hour, so your apps keep the rest' }
+    expect(provisioningShown([koala({ share })], true)).toMatchObject({ kind: 'setting-up', setups: [{ kind: 'open', share: share.why }] })
+    const failed = provisioningShown([koala({ share, state: 'failed', why: 'Gitea never started' })], true)
+    expect(failed.kind === 'setting-up' && failed.setups[0]).not.toHaveProperty('share')
+  })
+
   it('says why a run started', () => {
     const because = (reason: ProvisioningView['reason']) => {
       const shown = provisioningShown([koala({ reason })], true)

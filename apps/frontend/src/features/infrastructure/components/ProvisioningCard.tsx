@@ -48,6 +48,7 @@ function Setup({ setup }: { setup: SetupShown }) {
       <ul className="space-y-1" aria-label={setup.heading}>
         {setup.pieces.map((piece) => <Piece key={piece.key} piece={piece} />)}
       </ul>
+      {setup.share && <p className="text-[11px] text-slate-400">{setup.share}</p>}
       {setup.failed && <p role="alert" className="text-rose-300">{setup.failed}</p>}
       {setup.root && <p role="alert" className="text-rose-300">{setup.root}</p>}
       {setup.again && (

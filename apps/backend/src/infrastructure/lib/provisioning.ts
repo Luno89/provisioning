@@ -128,7 +128,7 @@ export function pieceHeard(record: ProvisioningRecord, progress: MachineProgress
 
 export type HeardPatch = Pick<ProvisioningRecord, 'state' | 'pieces'> & Partial<Pick<ProvisioningRecord, 'why' | 'endedAt'>>;
 
-export type ProvisioningPatch = Partial<Pick<ProvisioningRecord, 'state' | 'pieces' | 'why' | 'endedAt' | 'workflowId' | 'asked'>> & { root?: ProvisioningRecord['root'] | undefined };
+export type ProvisioningPatch = Partial<Pick<ProvisioningRecord, 'state' | 'pieces' | 'why' | 'endedAt' | 'workflowId' | 'asked' | 'share'>> & { root?: ProvisioningRecord['root'] | undefined };
 
 export function withPatch(record: ProvisioningRecord, patch: ProvisioningPatch): ProvisioningRecord {
   const { pieces, ...fields } = patch;

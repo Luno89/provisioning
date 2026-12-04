@@ -8,7 +8,7 @@ import type { RunStarter } from '../../engine-host/registries/run-starter.js';
 import type { Mounts } from '../../platform/index.js';
 import { PROVISION_AGENT } from '../../extensions/provision/names.js';
 import { provisioningRouter } from '../routes/provisioning.js';
-import { Provisioning, type ProvisionRoot } from '../services/Provisioning.js';
+import { Provisioning, type ProvisionRoot, type SetupCpuControl } from '../services/Provisioning.js';
 
 export interface ProvisioningWiringDeps {
   tenant: Mounts;
@@ -19,6 +19,7 @@ export interface ProvisioningWiringDeps {
   connected: () => Promise<void>;
   root: ProvisionRoot;
   koala: { ownerId: string; clusterId: string; revision: number } | Off;
+  cpu: (clusterId: string) => SetupCpuControl;
 }
 
 export function wireProvisioning(deps: ProvisioningWiringDeps): Provisioning | Off {
@@ -32,6 +33,7 @@ export function wireProvisioning(deps: ProvisioningWiringDeps): Provisioning | O
     runs: engineProvisionRuns({ runs: deps.runs, client: deps.client, connected: deps.connected, agent: PROVISION_AGENT }),
     root: deps.root,
     koala,
+    cpu: deps.cpu(koala.clusterId),
     changed: (ownerId, view) => { deps.io.to(userRoom(ownerId)).emit(PROVISIONING_CHANGED, view); },
     log: (line) => console.warn(line),
   });

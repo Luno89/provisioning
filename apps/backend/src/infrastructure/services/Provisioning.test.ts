@@ -4,17 +4,21 @@ import { mock } from 'vitest-mock-extended';
 import type { ProvisioningView, ProvisionReport, ProvisionTarget } from '@koala/engine-core/koala-install';
 import { MemoryInfrastructureStore } from '../testing/memory-store.js';
 import { openedRecord, pieceHeard, provisionWorkflowId, runEnded, setUpProgress, type ProvisioningRecord, type ProvisionRunInput } from '../lib/provisioning.js';
+import type { SetupShare } from '../lib/setup-share.js';
 import { ProvisionAsks, Provisioning, type ProvisionRoot, type ProvisionRuns } from './Provisioning.js';
 
 const KOALA: ProvisionTarget = { kind: 'koala', clusterId: 'machine-desk' };
 const LAB: ProvisionTarget = { kind: 'machine', clusterId: 'machine-lab', machine: 'lab', deviceId: 'device-lab' };
 
-function setUp(given: { revision?: number; tellAgain?: Reopening; startAgain?: Reopening } = {}) {
+function setUp(given: { revision?: number; tellAgain?: Reopening; startAgain?: Reopening; share?: () => Promise<SetupShare> } = {}) {
   const store = new MemoryInfrastructureStore();
+  const cpu: string[] = [];
+  const lifted: { done: () => void }[] = [];
+  const liftedOnce = () => (cpu.includes('lift') ? Promise.resolve() : new Promise<void>((done) => { lifted.push({ done }); }));
   const started: ProvisionRunInput[] = [];
   const endings = new Map<string, (why: string) => void>();
   const runs = mock<ProvisionRuns>();
-  runs.start.mockImplementation(async (input) => { started.push(input); return provisionWorkflowId(input.target.clusterId); });
+  runs.start.mockImplementation(async (input) => { cpu.push('start'); started.push(input); return provisionWorkflowId(input.target.clusterId); });
   runs.ended.mockImplementation((workflowId) => new Promise<string>((resolve) => { endings.set(workflowId, resolve); }));
   const told: { ownerId: string; view: ProvisioningView }[] = [];
   const toldWaits: { until: (view: ProvisioningView) => boolean; done: () => void }[] = [];
@@ -42,6 +46,10 @@ function setUp(given: { revision?: number; tellAgain?: Reopening; startAgain?: R
       for (const wait of toldWaits.filter((entry) => entry.until(view))) { toldWaits.splice(toldWaits.indexOf(wait), 1); wait.done(); }
     },
     log: (line) => { logged.push(line); },
+    cpu: {
+      cap: async () => { cpu.push('cap'); return given.share ? given.share() : { capped: false, why: 'nothing of yours runs on this machine, so setup uses all of it' }; },
+      lift: async () => { cpu.push('lift'); for (const wait of lifted.splice(0)) wait.done(); },
+    },
     now: () => new Date(clock += 1000),
     ...(given.tellAgain ? { tellAgain: given.tellAgain } : {}),
     ...(given.startAgain ? { startAgain: given.startAgain } : {}),
@@ -52,7 +60,7 @@ function setUp(given: { revision?: number; tellAgain?: Reopening; startAgain?: R
     ending(why);
   };
   const followed = (workflowId: string) => endings.has(workflowId);
-  return { store, runs, started, told, toldWhen, reported, rootHeard, root, logged, provisioning, end, followed };
+  return { store, runs, started, told, toldWhen, reported, rootHeard, root, logged, provisioning, end, followed, cpu, liftedOnce };
 }
 
 const earlier = (target: ProvisionTarget, revision: number, stamp: string, over: Partial<ProvisioningRecord> = {}): ProvisioningRecord => ({
@@ -61,6 +69,38 @@ const earlier = (target: ProvisionTarget, revision: number, stamp: string, over:
 });
 
 const upPieces = (record: ProvisioningRecord) => record.pieces.map((piece) => ({ ...piece, state: 'up' as const }));
+
+describe('the share of the machine a Koala\'s setup gets', () => {
+  it('is set before the setup starts, and the person sees it on the setup', async () => {
+    const share: SetupShare = { capped: true, cores: 1.5, why: 'setup uses the 1.5 cores that sat free over the last hour, so your apps keep the rest' };
+    const { provisioning, store, cpu } = setUp({ share: async () => share });
+    await provisioning.start();
+    const [record] = await store.getProvisioning(KOALA.clusterId);
+    expect(cpu).toEqual(['cap', 'start']);
+    expect(record).toMatchObject({ state: 'running', share });
+    await provisioning.close();
+  });
+
+  it('goes back to the whole machine once the setup ends', async () => {
+    const { provisioning, store, end, cpu, liftedOnce } = setUp({ share: async () => ({ capped: true, cores: 1, why: 'setup uses the 1 cores that sat free over the last hour, so your apps keep the rest' }) });
+    await provisioning.start();
+    const [record] = await store.getProvisioning(KOALA.clusterId);
+    await store.patchProvisioning(record!.id, { pieces: upPieces(record!) });
+    end(record!.workflowId!, 'Koala is set up');
+    await liftedOnce();
+    expect(cpu).toEqual(['cap', 'start', 'lift']);
+    await provisioning.close();
+  });
+
+  it('that could not be set is said on the setup, which goes on with the whole machine', async () => {
+    const { provisioning, store, started } = setUp({ share: async () => { throw new Error('Prometheus answered 503'); } });
+    await provisioning.start();
+    const [record] = await store.getProvisioning(KOALA.clusterId);
+    expect(started).toHaveLength(1);
+    expect(record!.share).toEqual({ capped: false, why: 'setup could not be given its share of this machine, so it uses all of it: Prometheus answered 503' });
+    await provisioning.close();
+  });
+});
 
 describe('setting Koala up after its chart', () => {
   it('starts a run for a new chart revision when Koala starts, for its own cluster, and names the run\'s workflow on its record', async () => {
@@ -318,7 +358,9 @@ describe('setting Koala up after its chart', () => {
     await store.patchProvisioning(opened!.id, { state: 'failed', why: 'Gitea: it never started', endedAt: '2026-11-18T10:05:00.000Z' }, true);
     await settled;
 
-    expect(told.map(({ ownerId, view }) => `${ownerId} ${view.state} ${'workflowId' in view ? 'with ids' : 'without ids'}`)).toEqual(['owner-1 running without ids', 'owner-1 running without ids', 'owner-1 failed without ids']);
+    expect(told.map(({ ownerId, view }) => `${ownerId} ${view.state} ${'workflowId' in view ? 'with ids' : 'without ids'} ${view.share ? 'with its share' : 'before its share'}`)).toEqual([
+      'owner-1 running without ids before its share', 'owner-1 running without ids with its share', 'owner-1 running without ids with its share', 'owner-1 failed without ids with its share',
+    ]);
     await provisioning.close();
   });
 

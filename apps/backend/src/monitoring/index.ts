@@ -11,6 +11,7 @@ export { askingPush, previewPush, vapidKeysFrom, vapidSubject } from './lib/web-
 export type { PushMessage } from './lib/web-push.js';
 export { collectorEndpoint, collectorSink } from './services/CollectorReach.js';
 export { MonitoringError, MonitoringService, prometheusAt } from './services/MonitoringService.js';
+export { freeCpuOverHour } from './lib/free-cpu.js';
 export type { KoalaView, MetricsClient, Overview, PrometheusClient, Sample, Viewer } from './services/MonitoringService.js';
 export { NotificationService } from './services/NotificationService.js';
 export { PushService, webPushSend } from './services/PushService.js';

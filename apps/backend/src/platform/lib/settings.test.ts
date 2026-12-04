@@ -44,7 +44,7 @@ const TENANT = {
 const INSTANCE = {
   ...BACKEND, ...TENANT, ROLE: 'instance', INSTANCE_ID: 'inst-1', INSTANCE_OWNER_ID: 'owner-1', ROOT_URL: 'https://app.koala.dev', ROOT_PUBLIC_KEYS: rootKey,
   INSTANCE_CLIENT_KEY: clientKey, INSTANCE_REGISTRATION_TOKEN: 'code', INSTANCE_MACHINE_ID: 'desk', MACHINE_GATEWAY_PORT: '7234', TERRAFORM_STATE: 'local', KOALA_RELEASE_REVISION: '7',
-  POD_NAME: 'luno-worker-7d9f-abcde',
+  POD_NAME: 'luno-worker-7d9f-abcde', POD_NAMESPACE: 'nowrinkles',
 };
 
 const WORKER = { HEALTH_PORT: '8090', TEMPORAL_METRICS_PORT: '9464' };
@@ -134,6 +134,11 @@ describe('the settings a backend reads once, at start', () => {
     const missing = problemsOf(() => backendSettingsFrom({ ...INSTANCE, MINIO_BUCKET: '', SEARXNG_URL: '', CRAWL4AI_API_TOKEN: '', CHECKS_API_URL: '', INSTANCE_CLIENT_KEY: '', INSTANCE_REGISTRATION_TOKEN: '', MACHINE_GATEWAY_PORT: '' }));
     for (const name of ['MINIO_BUCKET', 'SEARXNG_URL', 'CRAWL4AI_API_TOKEN', 'CHECKS_API_URL', 'INSTANCE_CLIENT_KEY', 'INSTANCE_REGISTRATION_TOKEN', 'MACHINE_GATEWAY_PORT']) expect(missing.some((problem) => problem.includes(name)), name).toBe(true);
     expect(problemsOf(() => backendSettingsFrom({ ...INSTANCE, INSTANCE_CLIENT_KEY: 'not a key' }))).toContain('INSTANCE_CLIENT_KEY is not the Ed25519 private key the instance chart makes for this instance to sign in to root with');
+  });
+
+  it('takes an instance backend\'s own namespace, where the cluster worker its setup is given a share of the machine through runs, and stops without one', () => {
+    expect(problemsOf(() => backendSettingsFrom({ ...INSTANCE, POD_NAMESPACE: '' })).some((problem) => problem.startsWith('POD_NAMESPACE is not set'))).toBe(true);
+    expect(backendSettingsFrom(INSTANCE).instance?.namespace).toBe('nowrinkles');
   });
 
   it('takes the name of an instance backend\'s own pod, which the Gitea tokens it makes carry so they go when Kubernetes says the pod is gone, and stops without one', () => {

@@ -99,6 +99,7 @@ export function devSplitPlan(input: DevSplitInput): DevSplitPlan {
       INSTANCE_REGISTRATION_TOKEN: input.registrationCode,
       KOALA_RELEASE_REVISION: '1',
       POD_NAME: `${input.name}-backend`,
+      POD_NAMESPACE: input.name,
       ROOT_URL: rootUrl,
       ROOT_PUBLIC_KEYS: rootPublicKeys,
       TERRAFORM_STATE: 'local',

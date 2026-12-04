@@ -7,6 +7,7 @@ import {
   againPieces, askAnswered, heardPatch, openedRecord, progressSince, provisionedFor, provisioningView, provisionRunId, rootRefusal, rootReportOf, runEnded, startDecision,
   type Provisioned, type Provisioner, type ProvisioningRecord, type ProvisionRunInput,
 } from '../lib/provisioning.js';
+import type { SetupShare } from '../lib/setup-share.js';
 import type { InfrastructureStore } from '../store.js';
 
 export interface ProvisionRuns {
@@ -23,6 +24,11 @@ export interface ProvisionRoot {
   setupAsked(): Promise<SetupAskedOfRoot | undefined>;
 }
 
+export interface SetupCpuControl {
+  cap(): Promise<SetupShare>;
+  lift(): Promise<void>;
+}
+
 export interface ProvisioningDeps {
   store: Pick<InfrastructureStore, 'getProvisioning' | 'getProvisioningRun' | 'openProvisioning' | 'patchProvisioning' | 'watchProvisioning'>;
   runs: ProvisionRuns;
@@ -30,6 +36,7 @@ export interface ProvisioningDeps {
   koala: { ownerId: string; clusterId: string; revision: number };
   changed(ownerId: string, view: ProvisioningView): void;
   log(line: string): void;
+  cpu: SetupCpuControl;
   now?: () => Date;
   tellAgain?: Reopening;
   startAgain?: Reopening;
@@ -98,6 +105,7 @@ export class Provisioning implements Provisioner {
   private readonly starting = new Set<string>();
   private readonly followAgain = reopening();
   private readonly toldRoot = new Map<string, ProvisioningRecord>();
+  private readonly givenBack = new Set<string>();
   private readonly untold = new Map<string, MachineProgress[]>();
   private readonly unread = new Set<string>();
   private readonly tellAgain: Reopening;
@@ -170,6 +178,7 @@ export class Provisioning implements Provisioner {
   private heard(record: ProvisioningRecord): void {
     this.deps.changed(record.ownerId, provisioningView(record));
     if (record.target.kind === 'koala') this.tellRoot(record);
+    if (record.target.kind === 'koala' && record.state !== 'running' && !this.givenBack.has(record.id)) this.giveBack(record.id);
     if (record.state === 'running' && record.workflowId) this.follow(record.id, record.workflowId);
     if (record.state === 'running' && !record.workflowId && !this.closed) void this.startAsked(record.id);
   }
@@ -252,7 +261,23 @@ export class Provisioning implements Provisioner {
     }
   }
 
+  private async share(record: ProvisioningRecord): Promise<void> {
+    let share: SetupShare;
+    try {
+      share = await this.deps.cpu.cap();
+    } catch (err) {
+      share = { capped: false, why: `setup could not be given its share of this machine, so it uses all of it: ${messageOf(err)}` };
+    }
+    await this.deps.store.patchProvisioning(record.id, { share }, true);
+  }
+
+  private giveBack(recordId: string): void {
+    this.givenBack.add(recordId);
+    this.deps.cpu.lift().catch((err: unknown) => this.deps.log(`[provisioning] the setup ${recordId} ended, and the cluster worker could not be given the whole machine back: ${messageOf(err)}`));
+  }
+
   private async begin(record: ProvisioningRecord): Promise<ProvisioningRecord> {
+    if (record.target.kind === 'koala') await this.share(record);
     let workflowId: string;
     const again = this.deps.startAgain ?? reopening();
     for (;;) {

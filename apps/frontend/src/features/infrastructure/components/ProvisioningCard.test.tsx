@@ -30,6 +30,12 @@ describe('the "Setting Koala up" card on Infrastructure', () => {
     handlers.clear()
   })
 
+  it('says how much of the machine the setup uses while it runs', async () => {
+    answering({ setups: [setup({ share: { capped: true, cores: 1.5, why: 'setup uses the 1.5 cores that sat free over the last hour, so your apps keep the rest' } })], can: ['set-up-again'] })
+    renderCard()
+    expect(await screen.findByText('setup uses the 1.5 cores that sat free over the last hour, so your apps keep the rest')).toBeDefined()
+  })
+
   it('lists each piece with its state and follows the setup live as Koala says it changed', async () => {
     answering({ setups: [setup({ pieces: pieces((piece, index) => (index === 0 ? { ...piece, state: 'working', line: 'waiting for deployment/egress in egress: 0 of 1 ready' } : piece)) })], can: ['set-up-again'] })
     renderCard()

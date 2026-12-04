@@ -38,6 +38,7 @@ import { testWorker } from '../../workflows/testing/test-worker.js';
 import type { TestTemporal } from '@koala/engine-core/testing/temporal';
 import { grantsHeldInMemory, runsActingAsTheirOwner } from '../../engine/testing/run-grants.js';
 import { tokenOfInstance } from '../../instances/testing/placed-koala.js';
+import { nothingRunsHere } from '../testing/setup-cpu.js';
 
 const GRANTS = grantsHeldInMemory();
 
@@ -161,6 +162,7 @@ describe('Koala setting itself up after its chart, from the backend\'s start to 
 
     const provisioning = new Provisioning({
       store: instanceDb.infrastructure,
+      cpu: nothingRunsHere,
       runs: engineProvisionRuns({
         runs: createRunStarter({ ...runsActingAsTheirOwner(GRANTS), registry, workflows: () => temporalWorkflowStarter(env.client.workflow), taskQueue: ENGINE_QUEUE }),
         client: () => env.client.workflow,

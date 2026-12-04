@@ -12,6 +12,7 @@ import { testIdentityKey } from '../../../../../backend/src/platform/testing/key
 import { createAgentRegistry } from '../../../../../backend/src/engine-host/registries/registry'
 import { createRunStarter } from '../../../../../backend/src/engine-host/registries/run-starter'
 import { Provisioning } from '../../../../../backend/src/infrastructure/services/Provisioning'
+import { nothingRunsHere } from '../../../../../backend/src/infrastructure/testing/setup-cpu'
 import { provisioningRouter } from '../../../../../backend/src/infrastructure/routes/provisioning'
 import { engineProvisionRuns } from '../../../../../backend/src/engine-host/provision-runs'
 import { userRoom } from '../../../../../backend/src/engine-host/temporal/stream-worker'
@@ -45,6 +46,7 @@ const provisioning = new Provisioning({
   runs: engineProvisionRuns({ runs: createRunStarter({ ...runsActingAsTheirOwner(), registry: createAgentRegistry(), workflows: () => temporal.starter }), client: () => temporal.client.workflow, connected: async () => undefined, agent: PROVISION_AGENT }),
   root: { setup: async () => ({ ok: true }), setupAsked: async () => undefined },
   koala: { ownerId: person.id, clusterId: 'desk', revision: 3 },
+  cpu: nothingRunsHere,
   changed: (ownerId, view) => { site!.io.to(userRoom(ownerId)).emit(PROVISIONING_CHANGED, view) },
   log: (line) => { console.warn(line) },
 })
