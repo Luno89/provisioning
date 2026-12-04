@@ -1,4 +1,4 @@
-import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -18,6 +18,18 @@ describe('the files the join keeps on the person\'s own machine', () => {
     expect(statSync(file).mode & 0o777).toBe(0o600);
     expect(readFileSync(file, 'utf8')).toBe('{"key":"secret"}');
     expect(readdirSync(path.dirname(file))).toEqual(['machine.json']);
+  });
+
+  it('gives the join a scratch folder of its own and leaves nothing of it once removed', async () => {
+    const first = await host().scratch();
+    const second = await host().scratch();
+    expect(first.dir).not.toBe(second.dir);
+    writeFileSync(path.join(first.dir, 'k3s-config.yaml'), 'staged');
+    await first.remove();
+    expect(existsSync(first.dir)).toBe(false);
+    expect(existsSync(second.dir)).toBe(true);
+    await second.remove();
+    expect(existsSync(second.dir)).toBe(false);
   });
 
   it('writes a file others read with the mode asked for over one that had another', async () => {

@@ -50,7 +50,7 @@ const thisComputer = (service: ReturnType<typeof serviceManagerOf>): AgentPlace 
   service,
   cluster: machineCluster,
   discovery: (rootDir) => systemDeps(rootDir, probeAcp),
-  install: (install) => installAgent(install),
+  install: installAgent,
   agentsNotSetUp: () => agentsNotSetUp(),
   startDeviceWorker: async (options) => (await import('./engine-worker.js')).startDeviceWorker(options),
   onStop: (stop) => { for (const signal of ['SIGINT', 'SIGTERM'] as const) process.once(signal, stop); },
@@ -98,7 +98,7 @@ async function main() {
 }
 
 async function setUpAgentsIn(choice: AdapterChoice, rootDir: string): Promise<void> {
-  await setUpAgents(choice, { discovery: systemDeps(rootDir, probeAcp), install: (install) => installAgent(install) }, {
+  await setUpAgents(choice, { discovery: systemDeps(rootDir, probeAcp), install: installAgent }, {
     ok: (line) => console.log(`  \x1b[32m✓\x1b[0m ${line}`),
     note: (line) => console.log(`  • ${line}`),
     fail: (line) => console.log(`  \x1b[31m✗\x1b[0m ${line}`),
