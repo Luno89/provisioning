@@ -10,11 +10,12 @@ import { ProvisionAsks, Provisioning, type ProvisionRoot, type ProvisionRuns } f
 const KOALA: ProvisionTarget = { kind: 'koala', clusterId: 'machine-desk' };
 const LAB: ProvisionTarget = { kind: 'machine', clusterId: 'machine-lab', machine: 'lab', deviceId: 'device-lab' };
 
-function setUp(given: { revision?: number; tellAgain?: Reopening; startAgain?: Reopening; share?: () => Promise<SetupShare> } = {}) {
+function setUp(given: { revision?: number; tellAgain?: Reopening; startAgain?: Reopening; share?: () => Promise<SetupShare>; liftFails?: number } = {}) {
   const store = new MemoryInfrastructureStore();
   const cpu: string[] = [];
   const lifted: { done: () => void }[] = [];
-  const liftedOnce = () => (cpu.includes('lift') ? Promise.resolve() : new Promise<void>((done) => { lifted.push({ done }); }));
+  let gaveBack = false;
+  const liftedOnce = () => (gaveBack ? Promise.resolve() : new Promise<void>((done) => { lifted.push({ done }); }));
   const started: ProvisionRunInput[] = [];
   const endings = new Map<string, (why: string) => void>();
   const runs = mock<ProvisionRuns>();
@@ -48,9 +49,15 @@ function setUp(given: { revision?: number; tellAgain?: Reopening; startAgain?: R
     log: (line) => { logged.push(line); },
     cpu: {
       cap: async () => { cpu.push('cap'); return given.share ? given.share() : { capped: false, why: 'nothing of yours runs on this machine, so setup uses all of it' }; },
-      lift: async () => { cpu.push('lift'); for (const wait of lifted.splice(0)) wait.done(); },
+      lift: async () => {
+        cpu.push('lift');
+        if (cpu.filter((step) => step === 'lift').length <= (given.liftFails ?? 0)) throw Object.assign(new Error('connect ECONNREFUSED 127.0.0.1:6443'), { code: 'ECONNREFUSED' });
+        gaveBack = true;
+        for (const wait of lifted.splice(0)) wait.done();
+      },
     },
     now: () => new Date(clock += 1000),
+    liftAgain: reopening(1),
     ...(given.tellAgain ? { tellAgain: given.tellAgain } : {}),
     ...(given.startAgain ? { startAgain: given.startAgain } : {}),
   });
@@ -89,6 +96,16 @@ describe('the share of the machine a Koala\'s setup gets', () => {
     end(record!.workflowId!, 'Koala is set up');
     await liftedOnce();
     expect(cpu).toEqual(['cap', 'start', 'lift']);
+    await provisioning.close();
+  });
+
+  it('goes back to the whole machine even when the cluster could not be reached the first time', async () => {
+    const { provisioning, store, end, cpu, liftedOnce } = setUp({ liftFails: 1, share: async () => ({ capped: true, cores: 1, why: 'setup uses the 1 cores that sat free over the last hour, so your apps keep the rest' }) });
+    await provisioning.start();
+    const [record] = await store.getProvisioning(KOALA.clusterId);
+    end(record!.workflowId!, 'Koala is set up');
+    await liftedOnce();
+    expect(cpu).toEqual(['cap', 'start', 'lift', 'lift']);
     await provisioning.close();
   });
 

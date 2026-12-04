@@ -40,6 +40,7 @@ export interface ProvisioningDeps {
   now?: () => Date;
   tellAgain?: Reopening;
   startAgain?: Reopening;
+  liftAgain?: Reopening;
 }
 
 const messageOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
@@ -271,9 +272,17 @@ export class Provisioning implements Provisioner {
     await this.deps.store.patchProvisioning(record.id, { share }, true);
   }
 
-  private giveBack(recordId: string): void {
+  private giveBack(recordId: string, again: Reopening = this.deps.liftAgain ?? reopening()): void {
     this.givenBack.add(recordId);
-    this.deps.cpu.lift().catch((err: unknown) => this.deps.log(`[provisioning] the setup ${recordId} ended, and the cluster worker could not be given the whole machine back: ${messageOf(err)}`));
+    this.deps.cpu.lift().catch((err: unknown) => {
+      const failure = failureOf(err);
+      if (failure.kind === 'final' || this.closed) {
+        this.deps.log(`[provisioning] the setup ${recordId} ended, and the cluster worker could not be given the whole machine back: ${messageOf(err)}`);
+        return;
+      }
+      this.deps.log(`[provisioning] the setup ${recordId} ended; the cluster worker gets the whole machine back once ${failure.reason}, trying again in ${again.seconds} s`);
+      again.later(() => { if (!this.closed) this.giveBack(recordId, again); });
+    });
   }
 
   private async begin(record: ProvisioningRecord): Promise<ProvisioningRecord> {

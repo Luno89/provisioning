@@ -52,7 +52,7 @@ import { chatTemplatesOverHttp, modelsRouter, ModelService, servedWindowsOverHtt
 import {
   InfrastructureService, StateLocks, ClusterService, clusterAccessFrom, ownClusterAnswers, AppService, RegistryService, GitModuleService, BuilderService,
   AppExposureService, VpsCatalogService, WorkerService, sharedClusterProxy, CredentialService, InfisicalService,
-  HeadscaleService, BUILD_TOKENS_MIGRATION, cleanUpBuildTokens, MEMORY_INDEX_APPS_MIGRATION, removeMemoryIndexApps, pullSecretWriter, ovhSubsidiaryOf, terraformPlacesFor, koalaPlace, koalasClusterId, NO_CLUSTER_OF_ITS_OWN, SetUpPieces, SetupCpu, vpsCatalogAdapters,
+  HeadscaleService, BUILD_TOKENS_MIGRATION, cleanUpBuildTokens, MEMORY_INDEX_APPS_MIGRATION, removeMemoryIndexApps, pullSecretWriter, ovhSubsidiaryOf, terraformPlacesFor, koalaPlace, koalasClusterId, NO_CLUSTER_OF_ITS_OWN, SetUpPieces, setupCpuFor, vpsCatalogAdapters,
   savedHuggingFaceTokenOf,
 } from './infrastructure/index.js';
 import { TemporalBridge } from './infrastructure/services/TemporalBridge.js';
@@ -60,7 +60,7 @@ import { Runtime } from '@temporalio/worker';
 import { GiteaService, pushToBuild } from './projects/index.js';
 
 import { seedAll } from './scripts/seed-all.js';
-import { collectorEndpoint, collectorSink, freeCpuOverHour, NotificationService, prometheusAt, PushService, vapidKeysFrom, vapidSubject, webPushSend } from './monitoring/index.js';
+import { collectorEndpoint, collectorSink, freeCpuThrough, NotificationService, PushService, vapidKeysFrom, vapidSubject, webPushSend } from './monitoring/index.js';
 import { stopBackend } from './platform/wiring/shutdown.js';
 import { openRoutesOf } from './open-routes.js';
 import { appsToName } from './projects/index.js';
@@ -479,13 +479,7 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
       koala: clusterId
         ? { ownerId: role.instance.ownerId, clusterId, revision: settings.instance.revision }
         : { off: NO_CLUSTER_OF_ITS_OWN },
-      cpu: (own) => new SetupCpu({
-        access: clusterAccess,
-        target: clusterAccess.own(),
-        namespace: instanceNamespace,
-        appsRunning: async () => (await db.infrastructure.getDeployments()).filter((deployment) => deployment.clusterId === own && (deployment.status === 'running' || deployment.status === 'unhealthy')).length,
-        freeCpu: async () => freeCpuOverHour(prometheusAt(await clusterProxyService.serviceUrl(own, 'prometheus'))),
-      }),
+      cpu: setupCpuFor({ access: clusterAccess, own: () => clusterAccess.own(), namespace: instanceNamespace, deployments: () => db.infrastructure.getDeployments(), freeCpu: freeCpuThrough(clusterProxyService) }),
     });
     if (!isOff(provisioning)) wireSetupAgain(instanceSide, provisioning);
     setUp.whenUp('egress', 'keeping the egress proxy in step with the grants', () => { void egress.keepSynced(); });
