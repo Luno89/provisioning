@@ -28,6 +28,30 @@
  "tests/files-live.ts": [
   {
    "at": "2026-11-08T00:36:00.999Z"
+  },
+  {
+   "at": "2026-12-03T11:49:32.627Z",
+   "why": "exited with code 1"
+  },
+  {
+   "at": "2026-12-03T12:32:48.328Z",
+   "why": "exited with code 1"
+  },
+  {
+   "at": "2026-12-03T12:33:04.062Z",
+   "why": "exited with code 1"
+  },
+  {
+   "at": "2026-12-03T12:33:27.326Z",
+   "why": "exited with code 1"
+  },
+  {
+   "at": "2026-12-03T12:33:40.041Z",
+   "why": "exited with code 1"
+  },
+  {
+   "at": "2026-12-03T12:37:05.479Z",
+   "why": "exited with code 1"
   }
  ],
  "tests/app-sign-in-live.ts": [
@@ -209,10 +233,10 @@
    "at": "2026-11-14T09:33:52.559Z"
   },
   {
-   "at": "2026-11-14T09:49:53.614Z"
+   "at": "2026-11-14T09:36:22.938Z"
   },
   {
-   "at": "2026-11-14T09:36:22.938Z"
+   "at": "2026-11-14T09:49:53.614Z"
   },
   {
    "at": "2026-11-14T11:47:30.795Z"
@@ -257,6 +281,14 @@
   },
   {
    "at": "2026-11-25T03:04:32.325Z",
+   "why": "exited with code 1"
+  },
+  {
+   "at": "2026-12-03T15:41:13.510Z",
+   "why": "exited with code 1"
+  },
+  {
+   "at": "2026-12-03T15:55:01.376Z",
    "why": "exited with code 1"
   }
  ],
@@ -603,6 +635,62 @@
   {
    "at": "2026-12-01T21:24:40.596Z",
    "why": "exited with code 130"
+  },
+  {
+   "at": "2026-12-03T11:49:27.308Z",
+   "why": "exited with code 1"
+  },
+  {
+   "at": "2026-12-03T12:56:16.145Z",
+   "why": "exited with code 1"
+  },
+  {
+   "at": "2026-12-03T17:04:35.193Z",
+   "why": "exited with code 1"
+  },
+  {
+   "at": "2026-12-03T18:21:31.700Z",
+   "why": "exited with code 130"
+  },
+  {
+   "at": "2026-12-03T18:54:33.265Z",
+   "why": "exited with code 1"
+  },
+  {
+   "at": "2026-12-03T19:14:33.791Z",
+   "why": "exited with code 1"
+  },
+  {
+   "at": "2026-12-03T19:44:44.260Z",
+   "why": "exited with code 1"
+  },
+  {
+   "at": "2026-12-03T20:31:20.513Z",
+   "why": "exited with code 130"
+  },
+  {
+   "at": "2026-12-03T21:29:44.326Z",
+   "why": "exited with code 130"
+  },
+  {
+   "at": "2026-12-03T21:31:52.240Z",
+   "why": "exited with code 1"
+  },
+  {
+   "at": "2026-12-03T21:41:24.365Z",
+   "why": "exited with code 1"
+  },
+  {
+   "at": "2026-12-03T21:47:45.884Z",
+   "why": "exited with code 1"
+  },
+  {
+   "at": "2026-12-04T08:27:19.390Z",
+   "why": "exited with code 1"
+  },
+  {
+   "at": "2026-12-04T10:25:57.919Z",
+   "why": "exited with code 1"
   }
  ],
  "tests/root-steps/packages.container.test.ts": [
@@ -627,6 +715,78 @@
   {
    "at": "2026-12-02T19:05:13.913Z",
    "why": "root's services from their pinned compose files, on this computer's Docker > Mongo starts as a replica set, and one running on its own is started again as one, its data kept: Mongo, as a replica set (mongo): Command getCmdLineOpts requires authentication"
+  }
+ ],
+ "tests/root-metrics-live.ts": [
+  {
+   "at": "2026-12-03T11:47:57.428Z",
+   "why": "exited with code 1"
+  }
+ ],
+ "tests/routing-live.ts": [
+  {
+   "at": "2026-12-03T11:47:57.951Z",
+   "why": "exited with code 1"
+  }
+ ],
+ "tests/machine-live.ts": [
+  {
+   "at": "2026-12-03T11:49:01.998Z",
+   "why": "exited with code 1"
+  }
+ ],
+ "tests/restore-live.ts": [
+  {
+   "at": "2026-12-03T11:49:25.503Z",
+   "why": "exited with code 1"
+  },
+  {
+   "at": "2026-12-03T13:13:18.242Z",
+   "why": "exited with code 1"
+  },
+  {
+   "at": "2026-12-03T14:01:01.165Z",
+   "why": "exited with code 1"
+  },
+  {
+   "at": "2026-12-03T15:00:05.970Z",
+   "why": "exited with code 1"
+  },
+  {
+   "at": "2026-12-03T15:28:43.440Z",
+   "why": "exited with code 1"
+  }
+ ],
+ "tests/instance-live.ts": [
+  {
+   "at": "2026-12-03T11:49:27.330Z",
+   "why": "exited with code 1"
+  }
+ ],
+ "tests/odoo-customizations-live.ts": [
+  {
+   "at": "2026-12-03T12:00:11.283Z",
+   "why": "exited with code 1"
+  }
+ ],
+ "tests/hardening-live.ts": [
+  {
+   "at": "2026-12-03T12:26:40.474Z",
+   "why": "exited with code 130"
+  },
+  {
+   "at": "2026-12-03T13:00:57.351Z",
+   "why": "exited with code 1"
+  },
+  {
+   "at": "2026-12-03T13:04:20.502Z",
+   "why": "exited with code 1"
+  }
+ ],
+ "tests/mesh-live.ts": [
+  {
+   "at": "2026-12-04T11:47:19.004Z",
+   "why": "exited with code 1"
   }
  ]
 }
