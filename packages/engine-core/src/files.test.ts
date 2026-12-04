@@ -161,6 +161,21 @@ describe('a scratch folder for the life of the process', () => {
     }
   });
 
+  it('is gone when the process ends', () => {
+    const before = new Set(process.listeners('exit'));
+    const folder = processScratch(`koala-files-${randomUUID()}`);
+    const added = process.listeners('exit').filter((listener) => !before.has(listener));
+    try {
+      writeFileSync(join(folder, 'kubeconfig'), 'secret');
+      expect(added).toHaveLength(1);
+      for (const listener of added) listener.call(process, 0);
+      expect(existsSync(folder)).toBe(false);
+    } finally {
+      for (const listener of added) process.removeListener('exit', listener);
+      rmSync(folder, { recursive: true, force: true });
+    }
+  });
+
   it('clears away what processes no longer running left, and leaves a running one\'s alone', () => {
     const prefix = `koala-files-${randomUUID()}`;
     const gone = join(tmpdir(), `${prefix}-2147483646`);

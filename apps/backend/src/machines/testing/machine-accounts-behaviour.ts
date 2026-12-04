@@ -555,6 +555,33 @@ export function machineAccountsBehaviour(make: () => Promise<Database>): void {
       await expect(machines.recordMeshIp(deviceId, '100.64.0.7')).rejects.toThrow('cannot be checked');
       expect(await stored(deviceId)).not.toHaveProperty('meshIp');
     });
+
+    it('stops trusting a mesh address once the private network no longer gives it to the person, showing them why and telling its Koala, and keeps one it still gives', async () => {
+      const machines = accounts();
+      const { deviceId } = await joined(machines);
+      const unaddressed = await stored(deviceId);
+      await machines.checkMeshAddress(unaddressed!);
+      expect(mesh.meshAddresses).not.toHaveBeenCalled();
+      await machines.recordMeshIp(deviceId, '100.64.0.9');
+      addressed = [];
+      browsersTold = [];
+      followers.changed.mockClear();
+
+      await machines.checkMeshAddress((await stored(deviceId))!);
+      expect((await stored(deviceId))?.meshIp).toBe('100.64.0.9');
+      expect(addressed).toEqual([]);
+      expect(browsersTold).toEqual([]);
+
+      mesh.meshAddresses.mockResolvedValue(['100.64.0.7']);
+      await machines.checkMeshAddress((await stored(deviceId))!);
+      const [lost] = await machines.listOnline('bo');
+      expect(lost).not.toHaveProperty('meshIp');
+      expect(lost?.meshRefusal).toEqual({ reason: 'Koala\'s private network no longer gives 100.64.0.9 to one of your machines, so Koala stopped trusting it as this machine\'s address', at: clock.toISOString() });
+      expect(addressed).toEqual([expect.objectContaining({ id: deviceId, ownerId: 'bo', meshRefusal: lost?.meshRefusal })]);
+      expect(addressed[0]).not.toHaveProperty('meshIp');
+      expect(browsersTold).toEqual(['bo']);
+      expect(followers.changed).toHaveBeenCalledWith('bo');
+    });
   });
 
   describe('putting Koala on one of the person\'s machines', () => {
