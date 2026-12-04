@@ -134,6 +134,14 @@ describe('signing out of a Koala', () => {
     stood.restore();
   });
 
+  const refusedConnection = () => {
+    const refusals: Array<(err: unknown) => void> = [];
+    const socket = { connected: false, connect: vi.fn(), on: vi.fn((event: string, listener: (err: unknown) => void) => { if (event === 'connect_error') refusals.push(listener); }), off: vi.fn(), emit: vi.fn(), disconnect: vi.fn(), io: { on: vi.fn(), off: vi.fn() } };
+    disconnectShared();
+    vi.mocked(io).mockReturnValueOnce(socket as never);
+    return () => { for (const listener of refusals) listener(new Error('Unauthorized')); };
+  };
+
   it('goes only to root to end the sign-in there, closing its live connection, and never starts a new sign-in on the way', async () => {
     const socket = { connected: true, connect: vi.fn(), on: vi.fn(), off: vi.fn(), emit: vi.fn(), disconnect: vi.fn(), io: { on: vi.fn(), off: vi.fn() } };
     disconnectShared();
@@ -144,5 +152,27 @@ describe('signing out of a Koala', () => {
     expect(assign.mock.calls).toEqual([[END]]);
     expect(socket.disconnect).toHaveBeenCalled();
     expect(authApi.signInPlace).not.toHaveBeenCalled();
+  });
+
+  it('goes to sign in when the person was signed out elsewhere', async () => {
+    const refuse = refusedConnection();
+    show();
+    expect(await screen.findByRole('button', { name: 'Log Out' })).toBeInTheDocument();
+    vi.mocked(authApi.getMe).mockResolvedValue(null);
+    refuse();
+    await waitFor(() => expect(assign).toHaveBeenCalledWith('/api/auth/oidc/start'));
+    expect(screen.queryByRole('button', { name: 'Log Out' })).toBeNull();
+  });
+
+  it('keeps the page when the person is still signed in', async () => {
+    const refuse = refusedConnection();
+    show();
+    expect(await screen.findByRole('button', { name: 'Log Out' })).toBeInTheDocument();
+    const asked = vi.mocked(authApi.getMe).mock.calls.length;
+    refuse();
+    await waitFor(() => expect(vi.mocked(authApi.getMe).mock.calls.length).toBeGreaterThan(asked));
+    await vi.mocked(authApi.getMe).mock.results.at(-1)?.value;
+    expect(screen.getByRole('button', { name: 'Log Out' })).toBeInTheDocument();
+    expect(assign).not.toHaveBeenCalled();
   });
 });
