@@ -2,6 +2,7 @@ import { execFileSync, spawn } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createDisposableVm, findFreePort, type DisposableVm } from './disposable-vm.js';
+import { startLabSwitch } from './lab-switch.js';
 import { LAB_CA, LAB_DOMAIN, ROOT_LAN, ROOT_ORIGIN, ROOT_REPO, ROOT_URL, LAB_LAN, ROOT_API_PORT, bootstrapScript, labDnsmasq, labFirewall, labHostsLine, setupCodeFrom } from './release-lab.js';
 import { fetchSide, type Hop, type Side } from './handoff.js';
 import { labFetch } from './lab-fetch.js';
@@ -37,8 +38,8 @@ export const originOf = (vm: DisposableVm): string => `ssh://${vm.username}@127.
 export interface LabRootVm { vm: DisposableVm; tlsPort: number; lanPort: number }
 
 export async function labRootVm(label: string, tlsPort: number, memoryMB: number, diskGB: number, keep: (vm: DisposableVm) => void): Promise<LabRootVm> {
-  const lanPort = await findFreePort();
-  const vm = await createDisposableVm(label, { memoryMB, cpus: 4, diskGB, forwards: [{ host: tlsPort, guest: 443 }], lan: { listen: lanPort, address: `${ROOT_LAN}/24` }, os: 'almalinux-10' });
+  const lanPort = (await startLabSwitch()).port;
+  const vm = await createDisposableVm(label, { memoryMB, cpus: 4, diskGB, forwards: [{ host: tlsPort, guest: 443 }], lan: { connect: lanPort, address: `${ROOT_LAN}/24` }, os: 'almalinux-10' });
   keep(vm);
   await sh(vm, [
     `echo '${labHostsLine(LAB_DOMAIN, ROOT_LAN)}' | sudo tee -a /etc/hosts >/dev/null`,
