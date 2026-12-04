@@ -66,6 +66,22 @@ export function documentsThroughAnAccountBehaviour(make: () => Promise<Database>
       expect(gitea.revokeUserToken).toHaveBeenLastCalledWith('koala-u1', 'pw-koala-u1', 'push-1');
     });
 
+    it('holds Gitea as refused, keeping the push token to revoke, once Gitea refuses for good to revoke it', async () => {
+      const { db, gitea } = await setUp(make);
+      const refused: string[] = [];
+      const repos = new ProjectRepoService(db, gitea, KEY, undefined, { again: () => reopening(5), log: () => undefined, refusals: { refused: (dependency, reason) => { refused.push(`${dependency}: ${reason}`); } } });
+      gitea.findRepo.mockResolvedValue({ owner: 'koala-u1', name: 'docs' });
+      gitea.createPushToken.mockResolvedValue({ name: 'push-1', token: 'tok' });
+      gitea.pushBundle.mockResolvedValue('abc123');
+      gitea.revokeUserToken.mockRejectedValue(Object.assign(new Error('Gitea would not revoke the token push-1 of koala-u1 (HTTP 403)'), { status: 403 }));
+
+      expect(await repos.pushDocuments({ ownerId: 'u1', repo: 'docs', describe: 'Docs', bundle: 'b' })).toMatchObject({ commit: 'abc123' });
+
+      expect(refused).toEqual(['gitea: revoking the token push-1 of koala-u1: it refused the request (403)']);
+      expect(gitea.revokeUserToken).toHaveBeenCalledTimes(1);
+      expect((await db.projects.getTokensToRevoke()).map((kept) => kept.name)).toEqual(['push-1']);
+    });
+
     it('a token left from a push that failed to revoke is revoked at the next start', async () => {
       const { db, gitea, repos } = await setUp(make);
       await repos.ensureAccountFor('u1');
