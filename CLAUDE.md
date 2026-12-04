@@ -327,6 +327,9 @@ Owner, 2026-10-23: "all those checks need to run before it gets to main". Plan: 
 - **A release** runs the VM suites and the release rehearsal on a shipped commit, then signs the tag. GitHub builds, attests and
   publishes the image; nothing from GitHub runs on root, and no CI repeats ship (owner, 2026-10-24).
 - The pre-push hook refuses `main` without a ship record and a tag Koala did not sign.
+- **The rehearsal updates root from a root known to run** (owner, 2026-12-04: "I suppose that makes sense, in the same way that
+  pining the caddy and mail images does"): for a release no root can run, it stands in the last candidate it passed, or a commit
+  named, and refuses to guess.
 - **What Koala did not write is built apart, tested alone and pinned** (owner, 2026-12-03: "anything we didn't right and is in an
   image should be built seperate and tested in isolation, so a pinned image"). Its image is built only by the dependency image
   workflow from a signed tag, its own test runs against the pinned digest, and nothing that checks Koala, root included, builds it.

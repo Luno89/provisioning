@@ -118,3 +118,18 @@ export const bootstrapScript = (k3sUrl: string, env: Record<string, string> = {}
   ...Object.entries(env).map(([name, value]) => `export ${name}=${quotedForShell(value)}`),
   `bash ${ROOT_REPO}/scripts/root-node/bootstrap.sh > /tmp/bootstrap.log 2>&1 || { tail -60 /tmp/bootstrap.log; exit 1; }`,
 ].join('\n');
+
+export interface RehearsedRoot { commit: string; at: string }
+
+export function rehearsedRootFrom(text: string | undefined): RehearsedRoot | undefined {
+  if (text === undefined) return undefined;
+  const record = JSON.parse(text) as Partial<RehearsedRoot>;
+  if (!record.commit) throw new Error('the rehearsal\'s record of its last passed candidate names no commit');
+  return { commit: record.commit, at: record.at ?? '' };
+}
+
+export function standIn(named: string | undefined, recorded: RehearsedRoot | undefined): { commit: string; why: string } {
+  if (named) return { commit: named, why: 'named by RELEASE_LIVE_STAND_IN' };
+  if (recorded) return { commit: recorded.commit, why: `the last candidate the rehearsal passed, on ${recorded.at}` };
+  throw new Error('no candidate has passed the rehearsal yet, so no root is known to run: name one with RELEASE_LIVE_STAND_IN=<commit>');
+}

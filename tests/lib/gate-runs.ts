@@ -6,7 +6,7 @@ import { createWriteStream, existsSync, mkdirSync, mkdtempSync, openSync, readFi
 import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { changedBesidesLedger, LEDGER_FILES, onlyLedger, RELEASE_SIGNERS, stepFailed, type GateRecord, type GateStep, type PushedGates, type StepPassed, productionVulnerabilities, type Vulnerability } from './gates.js';
-import { imageTagOf } from './release-lab.js';
+import { imageTagOf, rehearsedRootFrom, type RehearsedRoot } from './release-lab.js';
 import { auditFileOf, auditRefusal, FAILURES_FILE, owedAudits, type Failures } from './audits.js';
 import { DEV_OWNER_FILE, devKoalaCheckout, devOwnerSignIn, devRootApi } from './dev-stack.js';
 import { DEV_UP_STEP, devStackProblemOf, devStackState, devStepOf, provisioningFailed, type DevStackLooks } from './dev-stack-state.js';
@@ -40,6 +40,18 @@ export function reportSlower(repo: string, commit: string): void {
 export function readRecord(repo: string, commit: string): GateRecord | undefined {
   const file = join(gatesDir(repo), `${commit}.json`);
   return existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')) as GateRecord) : undefined;
+}
+
+const REHEARSED_ROOT = 'rehearsed-root.json';
+
+export function readRehearsedRoot(repo: string): RehearsedRoot | undefined {
+  const file = join(gatesDir(repo), REHEARSED_ROOT);
+  return rehearsedRootFrom(existsSync(file) ? readFileSync(file, 'utf8') : undefined);
+}
+
+export function recordRehearsedRoot(repo: string, commit: string, at: Date): void {
+  mkdirSync(gatesDir(repo), { recursive: true });
+  writeFileSync(join(gatesDir(repo), REHEARSED_ROOT), `${JSON.stringify({ commit, at: at.toISOString() } satisfies RehearsedRoot, null, 2)}\n`);
 }
 
 export function writeRecord(repo: string, record: GateRecord): void {

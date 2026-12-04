@@ -8,11 +8,11 @@ import { Readable } from 'node:stream';
 import { inspect } from 'node:util';
 import { k3sMirror, type K3sMirror } from './lib/k3s-mirror.js';
 import { attachDisposableVm, type DisposableVm } from './lib/disposable-vm.js';
-import { buildAppImage } from './lib/gate-runs.js';
+import { buildAppImage, readRehearsedRoot, recordRehearsedRoot } from './lib/gate-runs.js';
 import { gitSshTo, inVm, labMachineVm, labRootVm, originOf, sh } from './lib/lab-root.js';
 import { UPGRADE_WORDS } from '../apps/backend/src/instances/lib/self-upgrade.js';
 import { dataVersionOf } from '../apps/backend/src/instances/lib/instance-updates.js';
-import { LAB_CA, LAB_DOMAIN, LAB_LAN, ROOT_API_PORT, ROOT_LAN, ROOT_ORIGIN, ROOT_REPO, ROOT_URL, UPDATE_COPIES, endsWith, failedUpgradeReports, imageTagOf, inFlightRefusal, unsignedRefusal, labFirewall, noted, platformLogsNamed, revisionRunning, selinuxDenials, STAND_IN_REF, temporalCli, unhostable, upgradedToReady, carriedFrom, type Carried, type Report } from './lib/release-lab.js';
+import { LAB_CA, LAB_DOMAIN, LAB_LAN, ROOT_API_PORT, ROOT_LAN, ROOT_ORIGIN, ROOT_REPO, ROOT_URL, UPDATE_COPIES, endsWith, failedUpgradeReports, imageTagOf, inFlightRefusal, unsignedRefusal, labFirewall, noted, platformLogsNamed, revisionRunning, selinuxDenials, STAND_IN_REF, standIn, temporalCli, unhostable, upgradedToReady, carriedFrom, type Carried, type Report } from './lib/release-lab.js';
 import { fetchSide, handOff, sessionFrom, type Hop, type Side, signedInLanding } from './lib/handoff.js';
 import { answeringIn, nodePortsOf, probeCommand } from './lib/node-ports.js';
 import { activeSince } from '../apps/local-agent/src/join/steps/service.js';
@@ -25,6 +25,7 @@ const REPO = resolve(new URL('.', import.meta.url).pathname, '..');
 const PREVIOUS_REF = process.env.RELEASE_LIVE_PREVIOUS ?? execFileSync('git', ['describe', '--tags', '--abbrev=0', '--match', 'v*', 'HEAD'], { cwd: REPO, encoding: 'utf8' }).trim();
 const UNHOSTED = unhostable(PREVIOUS_REF);
 const PREVIOUS_LABEL = UNHOSTED ? STAND_IN_REF : PREVIOUS_REF;
+const STAND_IN = UNHOSTED ? standIn(process.env.RELEASE_LIVE_STAND_IN, readRehearsedRoot(REPO)) : { commit: '', why: '' };
 const DOMAIN = LAB_DOMAIN;
 const LAN = LAB_LAN;
 const INSTANCE_LAN = '10.77.0.2';
@@ -199,9 +200,9 @@ async function main(): Promise<void> {
   if (dirty.length) note(`uncommitted changes are not part of the candidate: ${dirty.join(', ')}`);
   const candidate = run('git', ['rev-parse', 'HEAD']).trim();
   if (UNHOSTED) {
-    step(`${PREVIOUS_REF} is not rehearsed: ${UNHOSTED.why}, and no real root ever ran it. The candidate's parent commit stands in for it as ${STAND_IN_REF}: root bootstraps on it, then updates, refuses, upgrades its instance and rolls back between it and the candidate`);
+    step(`${PREVIOUS_REF} is not rehearsed: ${UNHOSTED.why}, and no real root ever ran it. ${imageTagOf(STAND_IN.commit)}, ${STAND_IN.why}, stands in for it as ${STAND_IN_REF}: root bootstraps on it, then updates, refuses, upgrades its instance and rolls back between it and the candidate`);
   }
-  const previous = resumed?.previous ?? (UNHOSTED ? run('git', ['rev-parse', `${candidate}^`]).trim() : run('git', ['rev-parse', `${PREVIOUS_REF}^{commit}`]).trim());
+  const previous = resumed?.previous ?? (UNHOSTED ? run('git', ['rev-parse', `${STAND_IN.commit}^{commit}`]).trim() : run('git', ['rev-parse', `${PREVIOUS_REF}^{commit}`]).trim());
   assert.notEqual(candidate, previous, `the candidate is ${PREVIOUS_LABEL} itself; commit something to rehearse an update`);
   const candidateTag = imageTagOf(candidate);
 
@@ -945,6 +946,8 @@ async function main(): Promise<void> {
   note('SELinux denied root nothing through the whole rehearsal');
 
   console.log(`\nrelease live — PASS in ${minutes(begun)} (instance ${c.instanceId})`);
+  recordRehearsedRoot(REPO, candidate, new Date());
+  note(`${imageTagOf(candidate)} passed the rehearsal, so the next one stands it in for a release no root can run`);
   passed = true;
 }
 

@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { bootstrapScript, UPDATE_COPIES, endsWith, failedUpgradeReports, imageTagOf, inFlightRefusal, unsignedRefusal, labDnsmasq, labFirewall, labHostsLine, noted, revisionRunning, selinuxDenials, STAND_IN_REF, temporalCli, UNHOSTABLE_RELEASES, unhostable, upgradedToReady, carriedFrom, CARRIED_FIELDS, platformLogsNamed } from './release-lab.js';
+import { bootstrapScript, rehearsedRootFrom, standIn, UPDATE_COPIES, endsWith, failedUpgradeReports, imageTagOf, inFlightRefusal, unsignedRefusal, labDnsmasq, labFirewall, labHostsLine, noted, revisionRunning, selinuxDenials, STAND_IN_REF, temporalCli, UNHOSTABLE_RELEASES, unhostable, upgradedToReady, carriedFrom, CARRIED_FIELDS, platformLogsNamed } from './release-lab.js';
 
 describe('the release lab', () => {
   it('finds every platform piece\'s Terraform log a failure names, once each, so their tails can be read before the VMs go', () => {
@@ -149,5 +149,27 @@ describe('bootstrapping a lab root', () => {
       "export OIDC_CLIENT_SECRET='it'\\''s'",
       'bash /opt/nowrinkles/scripts/root-node/bootstrap.sh > /tmp/bootstrap.log 2>&1 || { tail -60 /tmp/bootstrap.log; exit 1; }',
     ]);
+  });
+});
+
+describe('the root the rehearsal stands in for a release no root can run', () => {
+  const recorded = { commit: 'a'.repeat(40), at: '2026-12-04T09:00:00.000Z' };
+
+  it('is the last candidate the rehearsal passed, the way an image is pinned once its test passed', () => {
+    expect(standIn(undefined, recorded)).toEqual({ commit: recorded.commit, why: `the last candidate the rehearsal passed, on ${recorded.at}` });
+  });
+
+  it('is the commit the person names, over the one recorded', () => {
+    expect(standIn('b'.repeat(40), recorded)).toEqual({ commit: 'b'.repeat(40), why: 'named by RELEASE_LIVE_STAND_IN' });
+  });
+
+  it('is refused when nothing passed the rehearsal yet and nobody named one, never guessed', () => {
+    expect(() => standIn(undefined, undefined)).toThrow('no candidate has passed the rehearsal yet, so no root is known to run: name one with RELEASE_LIVE_STAND_IN=<commit>');
+  });
+
+  it('reads the record the rehearsal wrote, and nothing from a file that holds no commit', () => {
+    expect(rehearsedRootFrom(JSON.stringify(recorded))).toEqual(recorded);
+    expect(rehearsedRootFrom(undefined)).toBeUndefined();
+    expect(() => rehearsedRootFrom('{"at":"2026-12-04T09:00:00.000Z"}')).toThrow('the rehearsal\'s record of its last passed candidate names no commit');
   });
 });
