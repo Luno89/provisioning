@@ -16,7 +16,8 @@ const DEFAULTED = /\$\{[^}]*\|\|\s*["']([^"']+)["']\}:\$\{[^}]*?["']([^"']+)["']
 const PAIRED = /(?:web|db|odoo|pg)Repo:\s*'([^']+)',\s*(?:web|db|odoo|pg)Tag:\s*'([^']*)'/g;
 const HOSTS = /^(?:\d+\.\d+\.\d+\.\d+|localhost|host|inet|temporal|test|[\w-]+-\d+|.*\.(?:local|internal|svc|localhost)\.?)$/;
 const CSS = /^(?:padding|margin|width|height|opacity|font-size|top|left|right|bottom|gap|z-index|flex|line-height)$/;
-const NOT_IMAGES = /^(node|https?|localhost|127\.0\.0\.1|0\.0\.0\.0|sha256|v|tcp|udp|redis|mongodb|postgres(?:ql)?|smtp|file|data|blob|ws|wss|ssh|git|mailto|tel)$/;
+const PROMQL_DURATION = /^(?:\d+(?:ms|[smhdwy]))+$/;
+const NOT_IMAGES =/^(node|https?|localhost|127\.0\.0\.1|0\.0\.0\.0|sha256|v|tcp|udp|redis|mongodb|postgres(?:ql)?|smtp|file|data|blob|ws|wss|ssh|git|mailto|tel)$/;
 
 export function referencesIn(file: string, text: string): Reference[] {
   if (SKIPPED.test(file) || !SCANNED.test(file)) return [];
@@ -31,6 +32,7 @@ export function referencesIn(file: string, text: string): Reference[] {
       if (/^\d+$/.test(tag) && /^\d+$/.test(name)) continue;
       if (/^[a-z]+$/.test(name) && /^\d{2}$/.test(tag) && /\d{2}:\d{2}/.test(line)) continue;
       if (OWN.test(name)) continue;
+      if (line[match.index - 1] === '[' && line[match.index + ref.length] === ']' && PROMQL_DURATION.test(name) && PROMQL_DURATION.test(tag)) continue;
       found.push({ file, line: at + 1, text: line, ref, kind: 'image' });
     }
     for (const match of [...line.matchAll(DEFAULTED), ...line.matchAll(PAIRED)]) if (match[1] && match[1] !== 'text') found.push({ file, line: at + 1, text: line, ref: `${match[1]}:${match[2] || 'latest'}`, kind: 'image' });
