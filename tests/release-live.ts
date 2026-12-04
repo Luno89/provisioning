@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -9,10 +9,10 @@ import { inspect } from 'node:util';
 import { k3sMirror, type K3sMirror } from './lib/k3s-mirror.js';
 import { attachDisposableVm, type DisposableVm } from './lib/disposable-vm.js';
 import { buildAppImage, readRehearsedRoot, recordRehearsedRoot } from './lib/gate-runs.js';
-import { firstAccount, gitSshTo, imageOnRoot, inVm, labRootVm, originOf, ownersKoala, sh } from './lib/lab-root.js';
+import { firstAccount, gitSshTo, imageOnRoot, inVm, labRootVm, openRootToLan, originOf, ownersKoala, sh } from './lib/lab-root.js';
 import { UPGRADE_WORDS } from '../apps/backend/src/instances/lib/self-upgrade.js';
 import { dataVersionOf } from '../apps/backend/src/instances/lib/instance-updates.js';
-import { LAB_CA, LAB_DOMAIN, LAB_LAN, ROOT_API_PORT, ROOT_LAN, ROOT_ORIGIN, ROOT_REPO, ROOT_URL, UPDATE_COPIES, endsWith, failedUpgradeReports, imageTagOf, inFlightRefusal, unsignedRefusal, labFirewall, noted, platformLogsNamed, revisionRunning, selinuxDenials, STAND_IN_REF, setupCodeFrom, standIn, temporalCli, unhostable, upgradedToReady, carriedFrom, type Carried, type Report } from './lib/release-lab.js';
+import { LAB_CA, LAB_DOMAIN, ROOT_API_PORT, ROOT_LAN, ROOT_ORIGIN, ROOT_REPO, ROOT_URL, UPDATE_COPIES, endsWith, failedUpgradeReports, imageTagOf, inFlightRefusal, unsignedRefusal, noted, platformLogsNamed, revisionRunning, selinuxDenials, STAND_IN_REF, setupCodeFrom, standIn, temporalCli, unhostable, upgradedToReady, carriedFrom, type Carried, type Report } from './lib/release-lab.js';
 import { fetchSide, handOff, sessionFrom, type Hop, type Side, signedInLanding } from './lib/handoff.js';
 import { answeringIn, nodePortsOf, probeCommand } from './lib/node-ports.js';
 import { activeSince } from '../apps/local-agent/src/join/steps/service.js';
@@ -27,7 +27,6 @@ const UNHOSTED = unhostable(PREVIOUS_REF);
 const PREVIOUS_LABEL = UNHOSTED ? STAND_IN_REF : PREVIOUS_REF;
 const STAND_IN = UNHOSTED ? standIn(process.env.RELEASE_LIVE_STAND_IN, readRehearsedRoot(REPO)) : { commit: '', why: '' };
 const DOMAIN = LAB_DOMAIN;
-const LAN = LAB_LAN;
 const INSTANCE_LAN = '10.77.0.2';
 const ROOT_PORT = ROOT_API_PORT;
 const TLS_PORT = 18443;
@@ -344,7 +343,7 @@ async function main(): Promise<void> {
     const operatorSaw = await sh(root, `sudo env K3S_MIRROR=${k3s.url} CERTIFICATES=internal DOMAIN=${DOMAIN} PUBLIC_URL=${ROOT_URL} bash ${REPO_DIR}/scripts/root-node/bootstrap.sh`, true);
     note(`bootstrap.sh finished in ${minutes(bootstrapped)}${UNHOSTED ? `, on ${STAND_IN_REF} (${imageTagOf(previous)})` : ''}`);
     writeFileSync(join(work, 'ca.crt'), await sh(root, `sudo cat ${LAB_CA}`));
-    await sh(root, [...labFirewall(LAN, ROOT_PORT).map((rule) => `sudo firewall-cmd --permanent --zone=public --add-rich-rule='${rule}' >/dev/null`), 'sudo firewall-cmd --reload >/dev/null'].join(' && '));
+    await openRootToLan(root);
     note(`root's firewall opens the lab DNS and root's API at ${ROOT_URL} to the lan alone`);
     const hardened = await sh(root, [
       'getenforce',

@@ -2,7 +2,7 @@ import { execFileSync, spawn } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createDisposableVm, findFreePort, type DisposableVm } from './disposable-vm.js';
-import { LAB_CA, LAB_DOMAIN, ROOT_LAN, ROOT_ORIGIN, ROOT_REPO, ROOT_URL, bootstrapScript, labDnsmasq, labHostsLine, setupCodeFrom } from './release-lab.js';
+import { LAB_CA, LAB_DOMAIN, ROOT_LAN, ROOT_ORIGIN, ROOT_REPO, ROOT_URL, LAB_LAN, ROOT_API_PORT, bootstrapScript, labDnsmasq, labFirewall, labHostsLine, setupCodeFrom } from './release-lab.js';
 import { fetchSide, type Hop, type Side } from './handoff.js';
 import { labFetch } from './lab-fetch.js';
 import { Hopeless, until, waiting } from './until.js';
@@ -129,3 +129,6 @@ export async function ownersKoala(root: LabRootVm, asOwner: Side, atKoala: Side,
   await until(`https://${place.name}.${LAB_DOMAIN} through root's Caddy over the mesh`, async () => { const answer = await atKoala('/api/auth/sign-in'); return answer.status === 200 ? true : waiting(`${answer.status}: ${answer.body.slice(0, 200)}`); }, place.gone);
   return { vm, id: placed.id, joined };
 }
+
+export const openRootToLan = (vm: DisposableVm): Promise<string> =>
+  sh(vm, [...labFirewall(LAB_LAN, ROOT_API_PORT).map((rule) => `sudo firewall-cmd --permanent --zone=public --add-rich-rule='${rule}' >/dev/null`), 'sudo firewall-cmd --reload >/dev/null'].join(' && '));
