@@ -8,7 +8,7 @@ import { startOnceQuiet } from './engine-host/grove-launcher.js';
 import { SHIPPED_DEPENDENCIES } from './extensions/workspace-dependencies.js';
 import path from 'path';
 import { koalasClusterFor, GiteaService, projectSecretsFor, ProjectChannelService, ODOO_TREE_TYPE, treeTypeOfProject, giteaUsernameFor, ProjectRepoService, createSecretVault, treeTypeChoices, treeLanguageFrom, treeExtrasFrom, dependencyNamespaceFrom, ownNamespacesFrom, renderStarterFiles, groveAgentOf, resolveTreeType, versionVars, TreeHomeService, webhookUrlAt, type GroveRunLauncher } from './projects/index.js';
-import { cancelIfRunning, createDatabase, createWorkerLogger, temporalTlsProblem, principalOf, claimSettingsFrom, getTemporalClient, resolveOwnersWith, refuseWorkWith, deletingMarksIn, carryingTrace, telemetrySettings, AccessRevocations, BrowserSessions, publicAddressProblem, encryptValue, engineWorkerSettingsFrom, connectTemporalAs, keepPayloadsIn, SettingsError, type EngineWorkerSettings, type DependencyStates } from './platform/index.js';
+import { cancelIfRunning, createDatabase, createWorkerLogger, temporalTlsProblem, principalOf, claimSettingsFrom, getTemporalClient, resolveOwnersWith, refuseWorkWith, deletingMarksIn, carryingTrace, telemetrySettings, AccessRevocations, BrowserSessions, publicAddressProblem, encryptValue, engineWorkerSettingsFrom, connectTemporalAs, keepPayloadsIn, SettingsError, type Database, type EngineWorkerSettings, type DependencyStates } from './platform/index.js';
 import { rootSignInFor } from './instances/wiring/sign-in.js';
 import { createWorkspaceRepoResolver, treeOfWorkspace } from './engine-host/sandboxes/workspace-repos.js';
 import dotenv from 'dotenv';
@@ -68,9 +68,8 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 
 const logger = createWorkerLogger('engine-worker');
 
-async function buildActivities(settings: EngineWorkerSettings, dependencies: DependencyStates) {
+export async function buildActivities(settings: EngineWorkerSettings, dependencies: DependencyStates, db: Database = createDatabase({ mongo: settings.mongo, dataKey: settings.keys.data })) {
   const { keys, tenant } = settings;
-  const db = createDatabase({ mongo: settings.mongo, dataKey: keys.data });
   db.reportReachTo(dependencies);
   await db.init();
   resolveOwnersWith(async (owner) => (await db.accounts.getUserById(owner))?.space?.person ?? owner);
@@ -498,13 +497,13 @@ async function buildActivities(settings: EngineWorkerSettings, dependencies: Dep
   };
 }
 
-export async function engineWorkerSetup(settings: EngineWorkerSettings) {
+export async function engineWorkerSetup(settings: EngineWorkerSettings, watch: typeof watchedWorker = watchedWorker) {
   logger.keepIn(settings.dataDir);
   const telemetry = startTelemetry(telemetrySettings(settings, 'koala-worker-engine'));
   const telemetryAccess = clusterAccessFrom(settings.clusters, { role: settings.role.role });
   const telemetryProxy = sharedClusterProxy(telemetryAccess);
   telemetry.exportTo(collectorSink({ otlpEndpoint: settings.telemetry.otlpEndpoint, proxy: telemetryProxy, koalasCluster: () => telemetryAccess.own().clusterId }));
-  const dependencies = await watchedWorker(settings, telemetry, { proxy: telemetryProxy, koalasCluster: () => telemetryAccess.own().clusterId });
+  const dependencies = await watch(settings, telemetry, { proxy: telemetryProxy, koalasCluster: () => telemetryAccess.own().clusterId });
   telemetryAccess.reportTo(dependencies);
   dependencies.checkWith('cluster', ownClusterAnswers(telemetryAccess));
   checkServices(dependencies, { gitea: settings.tenant.gitea.url, infisical: settings.tenant.infisical.url, minio: settings.tenant.minio, registryPush: settings.tenant.registry.push, webTools: settings.tenant.webTools, memoryIndex: settings.tenant.memoryIndex });

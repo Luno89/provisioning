@@ -31,7 +31,7 @@ function socketServer() {
 const answerOf = async (middleware: Middleware): Promise<Error | undefined> => new Promise((resolve) => middleware({ request: {} }, resolve));
 
 const signedIn = () => ({
-  auth: { sessionOf: vi.fn(async () => undefined) },
+  auth: { sessionOf: vi.fn(async () => undefined), sessionHandle: vi.fn() },
   sessionSockets: { track: vi.fn(), forget: vi.fn() },
 });
 
