@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createMemoryHistory } from '@tanstack/react-router'
 import App from '../App'
 import { createProvisioningRouter } from './router'
-import { useShellStore } from '../features/platform'
+import { getSocket, useShellStore } from '../features/platform'
 import { api } from '../api/client'
 import { deployApp, destroyResource, patchDeploymentConfig, setDeploymentModules } from '../features/infrastructure/api/deployments'
 import { EMPTY_WIZARD_DATA } from '../features/infrastructure/lib/wizard-defaults'
@@ -110,6 +110,12 @@ const workOf = async (name: string): Promise<string> => {
 const rowOf = (name: string) => screen.queryAllByTestId('app-row').find((tr) => within(tr).queryByRole('link', { name })) ?? null
 const badgeOf = (name: string, state: string) => { const row = rowOf(name); return row && within(row).queryByText(state) }
 
+const toldByTheBackend = (act: () => Promise<unknown>) => async (): Promise<void> => {
+  const told = new Promise<void>((done) => { getSocket().once('deployment-updated', () => done()) })
+  await act()
+  await told
+}
+
 type Shows = { app: string; state: string; reason?: string; failure?: string } | { app: string; gone: true }
 
 interface StatusChange {
@@ -120,13 +126,13 @@ interface StatusChange {
 
 const changes: StatusChange[] = [
   { change: 'a deploy starts', act: () => deployApp(deployPayloadOf({ ...EMPTY_WIZARD_DATA, name: 'qwen', clusterId: 'machine-desk', appType: 'tabbyapi' })), shows: { app: 'qwen', state: 'deploying' } },
-  { change: 'a deploy ends running', act: async () => temporal.complete(await workOf('qwen'), { workload: 'healthy' }), shows: { app: 'qwen', state: 'running' } },
+  { change: 'a deploy ends running', act: toldByTheBackend(async () => temporal.complete(await workOf('qwen'), { workload: 'healthy' })), shows: { app: 'qwen', state: 'running' } },
   { change: 'a re-apply of its settings starts', act: () => patchDeploymentConfig('hermes', { storage: { data: '20Gi' } }), shows: { app: 'hermes', state: 'deploying' } },
-  { change: 'a re-apply of its settings ends cancelled', act: async () => temporal.client.workflow.getHandle(await workOf('hermes')).cancel(), shows: { app: 'hermes', state: 'failed', failure: 'its workflow was cancelled' } },
+  { change: 'a re-apply of its settings ends cancelled', act: toldByTheBackend(async () => temporal.client.workflow.getHandle(await workOf('hermes')).cancel()), shows: { app: 'hermes', state: 'failed', failure: 'its workflow was cancelled' } },
   { change: 'a disk resize starts', act: () => api.patch('/deployments/books/storage', { storage: { data: '30Gi' } }), shows: { app: 'books', state: 'deploying' } },
-  { change: 'a disk resize ends with the workload unhealthy', act: async () => temporal.complete(await workOf('books'), { workload: 'unhealthy', workloadReason: 'books-0: CrashLoopBackOff' }), shows: { app: 'books', state: 'unhealthy', reason: 'books-0: CrashLoopBackOff' } },
+  { change: 'a disk resize ends with the workload unhealthy', act: toldByTheBackend(async () => temporal.complete(await workOf('books'), { workload: 'unhealthy', workloadReason: 'books-0: CrashLoopBackOff' })), shows: { app: 'books', state: 'unhealthy', reason: 'books-0: CrashLoopBackOff' } },
   { change: 'a destroy starts', act: () => destroyResource('old'), shows: { app: 'old', state: 'destroying' } },
-  { change: 'a destroy ends', act: async () => temporal.complete(await workOf('old'), {}), shows: { app: 'old', gone: true } },
+  { change: 'a destroy ends', act: toldByTheBackend(async () => temporal.complete(await workOf('old'), {})), shows: { app: 'old', gone: true } },
   { change: 'reconciliation finds its workload crashing', act: async () => { SHOP_PODS.crashing = true; await bridge!.checkApps() }, shows: { app: 'shop', state: 'unhealthy', reason: 'shop-0: CrashLoopBackOff' } },
   { change: 'reconciliation finds its workload well again', act: async () => { SHOP_PODS.crashing = false; await bridge!.checkApps() }, shows: { app: 'shop', state: 'running' } },
   { change: 'a module update cannot build its image', act: () => setDeploymentModules('erp', ['sale']), shows: { app: 'erp', state: 'failed' } },
@@ -141,7 +147,7 @@ const changes: StatusChange[] = [
   { change: 'its machine is removed', act: () => machines!.forget({ id: 'laptop', ownerId: owner.id }), shows: { app: 'travels', gone: true } },
   {
     change: 'its project\'s release goes live',
-    act: () => db.releases.saveOdooRelease({ id: 'r1', ownerId: owner.id, projectId: 'p1', pipelineRunId: 'run-1', commit: 'abc', image: 'reg/p1:abc', state: 'live', host: 'p1.koala.test', startedAt: '2026-11-18T10:00:00.000Z', updatedAt: '2026-11-18T10:05:00.000Z', toldAt: '2026-11-18T10:00:00.000Z' }),
+    act: toldByTheBackend(() => db.releases.saveOdooRelease({ id: 'r1', ownerId: owner.id, projectId: 'p1', pipelineRunId: 'run-1', commit: 'abc', image: 'reg/p1:abc', state: 'live', host: 'p1.koala.test', startedAt: '2026-11-18T10:00:00.000Z', updatedAt: '2026-11-18T10:05:00.000Z', toldAt: '2026-11-18T10:00:00.000Z' })),
     shows: { app: 'odoo-p1', state: 'running' },
   },
 ]
