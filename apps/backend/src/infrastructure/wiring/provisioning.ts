@@ -60,7 +60,7 @@ export function wireSetupAgain(root: RootHeard, provisioning: Pick<Provisioning,
 export interface SetupCpuParts {
   access: Pick<ClusterAccess, 'kubectl' | 'own'>;
   namespace: string;
-  deployments: () => Promise<Pick<DeploymentMetadata, 'clusterId' | 'status'>[]>;
+  deployments: { getDeployments(): Promise<Pick<DeploymentMetadata, 'clusterId' | 'status'>[]> };
   freeCpu: (clusterId: string) => Promise<{ freeCores: number; measuredSeconds: number }>;
 }
 
@@ -71,6 +71,6 @@ export const setupCpuFor = (parts: SetupCpuParts) => (clusterId: string): SetupC
   access: parts.access,
   target: parts.access.own(),
   namespace: parts.namespace,
-  appsRunning: async () => appsUp(await parts.deployments(), clusterId),
+  appsRunning: async () => appsUp(await parts.deployments.getDeployments(), clusterId),
   freeCpu: () => parts.freeCpu(clusterId),
 });

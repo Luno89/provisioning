@@ -474,7 +474,7 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
       koala: clusterId
         ? { ownerId: role.instance.ownerId, clusterId, revision: settings.instance.revision }
         : { off: NO_CLUSTER_OF_ITS_OWN },
-      cpu: setupCpuFor({ access: clusterAccess, namespace: instanceNamespace, deployments: () => db.infrastructure.getDeployments(), freeCpu: freeCpuThrough(clusterProxyService) }),
+      cpu: setupCpuFor({ access: clusterAccess, namespace: instanceNamespace, deployments: db.infrastructure, freeCpu: freeCpuThrough(clusterProxyService) }),
     });
     if (!isOff(provisioning)) wireSetupAgain(instanceSide, provisioning);
     setUp.whenUp('egress', 'keeping the egress proxy in step with the grants', () => { void egress.keepSynced(); });

@@ -15,10 +15,10 @@ describe('the share of the machine a Koala\'s own setup gets', () => {
         own: () => ({ clusterId: 'desk', kind: 'machine', kubeconfig: '' }),
       },
       namespace: 'luno',
-      deployments: async () => [
+      deployments: { getDeployments: async () => [
         { clusterId: 'desk', status: 'running' }, { clusterId: 'desk', status: 'unhealthy' }, { clusterId: 'desk', status: 'failed' },
         { clusterId: 'desk', status: 'deploying' }, { clusterId: 'rack', status: 'running' },
-      ],
+      ] },
       freeCpu: async (clusterId) => { measured.push(clusterId); return { freeCores: 1, measuredSeconds: 3600 }; },
     })('desk');
     expect(await cpu.cap()).toMatchObject({ capped: true, cores: 1 });
@@ -30,7 +30,7 @@ describe('the share of the machine a Koala\'s own setup gets', () => {
     const cpu = setupCpuFor({
       access: { kubectl: async () => { throw new Error('nothing is asked of the cluster'); }, own: () => ({ clusterId: 'desk', kind: 'machine', kubeconfig: '' }) },
       namespace: 'luno',
-      deployments: async () => [{ clusterId: 'rack', status: 'running' }],
+      deployments: { getDeployments: async () => [{ clusterId: 'rack', status: 'running' }] },
       freeCpu: async () => { throw new Error('nothing is measured'); },
     })('desk');
     expect(await cpu.cap()).toEqual({ capped: false, why: 'nothing of yours runs on this machine, so setup uses all of it' });
