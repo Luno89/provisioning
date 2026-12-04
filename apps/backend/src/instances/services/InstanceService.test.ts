@@ -23,6 +23,20 @@ describe('bringing a user\'s own machine in as their instance', () => {
   });
 });
 
+describe('an instance service given no clock and nothing to tell of its routes', () => {
+  it('records the time it is now, and still follows its machine\'s mesh address', async () => {
+    const service = new InstanceService(world.db, settings);
+    const before = Date.now();
+    await service.placeOn('u1', { id: 'm-u1', name: 'desk', meshIp: '100.64.0.7' }, 'luno', 'install-1');
+    const after = Date.now();
+    const placed = await service.installOf('install-1');
+    expect(Date.parse(placed!.updatedAt)).toBeGreaterThanOrEqual(before - 1000);
+    expect(Date.parse(placed!.updatedAt)).toBeLessThanOrEqual(after);
+    await service.machineAddress({ id: 'm-u1', ownerId: 'u1', meshIp: '100.64.0.8' });
+    expect((await service.installOf('install-1'))?.meshIp).toBe('100.64.0.8');
+  });
+});
+
 describe('an instance asking root about itself', () => {
   const running = { id: 'inst-p', ownerId: 'p1', name: 'alice', status: 'ready', url: '', createdAt: 'then', updatedAt: 'then', running: 'abc123' } as const;
 

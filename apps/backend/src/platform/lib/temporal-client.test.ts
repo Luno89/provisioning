@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { WORK_HEADER, WorkStopped, unnamedWork, withWorkFor, workFromHeaders, workHeader } from '@koala/engine-core/work-for';
-import { namesItsWork, requireOwner, resolveOwnersWith } from './temporal-client.js';
+import { namesItsWork, requireOwner, resolveOwnersWith, setUpTemporal } from './temporal-client.js';
 import { UnownedWorkflowError, ownerIn, startedFor } from './workflow-owner.js';
 
 const open = async () => ({ owner: false, project: false });
@@ -96,5 +96,53 @@ describe('every workflow the platform starts says whose work it is, so a removal
   it('names nothing for a start made by a removal\'s own step, whose work must never be fenced', async () => {
     const next = vi.fn(async () => 'started');
     expect(await headersOf(() => unnamedWork(() => namesItsWork.start!(input(true), next as never)), next)).toBeUndefined();
+  });
+});
+
+describe('setting Temporal up for Koala', () => {
+  const grantIn = (token: string): string => {
+    const { sub, permissions } = JSON.parse(Buffer.from(token.split('.')[1]!, 'base64url').toString()) as { sub: string; permissions: string[] };
+    return `${sub} as ${permissions.join(',')}`;
+  };
+
+  function temporalSettingUp() {
+    const asked: string[] = [];
+    const attributes: Record<string, number> = {};
+    let caller = 'no key';
+    const connection = {
+      healthService: { check: async () => ({ status: 1 }) },
+      workflowService: {
+        registerNamespace: async ({ namespace }: { namespace: string }) => { asked.push(`${caller} registers ${namespace}`); return {}; },
+        describeNamespace: async () => ({}),
+        listWorkflowExecutions: async () => ({ executions: [] }),
+      },
+      operatorService: {
+        addSearchAttributes: async ({ namespace, searchAttributes }: { namespace: string; searchAttributes: Record<string, number> }) => {
+          asked.push(`${caller} adds ${Object.keys(searchAttributes).join(',')} to ${namespace}`);
+          Object.assign(attributes, searchAttributes);
+          return {};
+        },
+        listSearchAttributes: async () => ({ customAttributes: attributes }),
+      },
+      withApiKey: async <T>(key: string, act: () => Promise<T>): Promise<T> => {
+        caller = grantIn(key);
+        try {
+          return await act();
+        } finally {
+          caller = 'no key';
+        }
+      },
+    };
+    return { connection: connection as unknown as Parameters<typeof setUpTemporal>[0], asked };
+  }
+
+  it('registers the namespace as an admin of Temporal\'s own, adds Koala\'s attributes as the namespace\'s admin, and ends once Temporal can use them', async () => {
+    const temporal = temporalSettingUp();
+    await setUpTemporal(temporal.connection, 'koala', 'k'.repeat(64), 'koala-setup', () => undefined);
+    expect(temporal.asked).toEqual([
+      'koala-setup as temporal-system:admin registers koala',
+      'koala-setup as koala:admin adds KoalaOwner to koala',
+      'koala-setup as koala:admin adds KoalaProject to koala',
+    ]);
   });
 });

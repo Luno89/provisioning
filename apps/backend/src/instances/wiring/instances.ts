@@ -249,7 +249,7 @@ export async function wireInstances(deps: InstancesWiringDeps): Promise<Instance
     reach: new InstanceReach(settings.reach),
     installs: deps.installs,
     tell: (instanceId, event) => tellInstance?.(instanceId, event),
-  }, () => new Date(), () => instanceRoutes?.changed());
+  }, undefined, instanceRoutes?.changed.bind(instanceRoutes));
   instanceRoutes?.start();
   if (role.role === 'root') {
     const presence = new InstancePresence({
