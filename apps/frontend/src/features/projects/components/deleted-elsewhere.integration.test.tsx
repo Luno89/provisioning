@@ -12,7 +12,7 @@ import { listTasks } from '../../engine'
 import { startBackend } from '../../../test/backend/site'
 import { projectsOf } from '../../../test/backend/projects'
 import { mountEngine } from '../../../test/backend/engine'
-import { openPage } from '../../../test/backend/hooks'
+import { asItOpens, openPage } from '../../../test/backend/hooks'
 
 const backend = await startBackend(async (site) => {
   await projectsOf(site)
@@ -30,18 +30,17 @@ describe('a tree\'s settings and board, when what they show was deleted in anoth
     const treeId = await aTree('Gone before opening')
     await deleteTree(treeId)
     const { page, on } = opened(<TreeModels treeId={treeId} />)
-    expect((await on(() => screen.queryByRole('alert'))).textContent).toBe('Could not read the tree\'s models: Tree not found')
+    expect((await on(() => screen.queryByRole('alert'), asItOpens)).textContent).toBe('Could not read the tree\'s models: Tree not found')
     page.unmount()
   })
 
   it('says a model choice was not saved once the tree is gone', async () => {
     const treeId = await aTree('Choosing its models')
     const { page, on } = opened(<TreeModels treeId={treeId} />)
-    const [change] = await on(() => { const found = screen.queryAllByRole('button', { name: 'Change' }); return found.length ? found : null })
+    const [change] = await on(() => { const found = screen.queryAllByRole('button', { name: 'Change' }); return found.length ? found : null }, asItOpens)
     await deleteTree(treeId)
     await userEvent.click(change!)
-    await userEvent.click(screen.getByRole('button', { name: /^Its own/ }))
-    const refused = await on(() => screen.queryByRole('alert'))
+    const refused = await on(() => screen.queryByRole('alert'), () => userEvent.click(screen.getByRole('button', { name: /^Its own/ })))
     expect(refused.textContent).toBe('Tree not found')
     expect(refused.closest('[data-testid="tree-model-row"]')).not.toBeNull()
     page.unmount()
@@ -50,10 +49,9 @@ describe('a tree\'s settings and board, when what they show was deleted in anoth
   it('says why auto mode could not be switched on once the tree is gone', async () => {
     const treeId = await aTree('Switching auto mode')
     const { page, on } = opened(<TreeAutoMode treeId={treeId} />)
-    const auto = await on(() => { const box = screen.queryByRole<HTMLInputElement>('checkbox', { name: 'Auto mode' }); return box && !box.disabled ? box : null })
+    const auto = await on(() => { const box = screen.queryByRole<HTMLInputElement>('checkbox', { name: 'Auto mode' }); return box && !box.disabled ? box : null }, asItOpens)
     await deleteTree(treeId)
-    await userEvent.click(auto)
-    const refused = await on(() => screen.queryByRole('alert'))
+    const refused = await on(() => screen.queryByRole('alert'), () => userEvent.click(auto))
     expect(refused.textContent).toBe('Tree not found')
     expect(refused.closest('[data-testid="auto-mode"]')).not.toBeNull()
     page.unmount()
@@ -65,8 +63,7 @@ describe('a tree\'s settings and board, when what they show was deleted in anoth
     const { page, on } = opened(<TreeDeletePanel treeId={treeId} treeName="Deleted twice" onDeleted={() => { left = true }} />)
     await userEvent.click(screen.getByRole('button', { name: /Delete this tree/ }))
     await deleteTree(treeId)
-    await userEvent.click(screen.getByRole('button', { name: 'Delete tree' }))
-    expect((await on(() => screen.queryByRole('alert'))).textContent).toBe('The tree could not be deleted: Tree not found')
+    expect((await on(() => screen.queryByRole('alert'), () => userEvent.click(screen.getByRole('button', { name: 'Delete tree' })))).textContent).toBe('The tree could not be deleted: Tree not found')
     expect(left).toBe(false)
     page.unmount()
   })
@@ -78,8 +75,7 @@ describe('a tree\'s settings and board, when what they show was deleted in anoth
     const { page, on } = opened(<FeatureDelete branchId="feature-gone" title="Feature" onDeleted={() => { left = true }} />)
     await userEvent.click(screen.getByRole('button', { name: /Delete this feature/ }))
     await deleteBranch('feature-gone')
-    await userEvent.click(screen.getByRole('button', { name: 'Delete feature' }))
-    expect((await on(() => screen.queryByRole('alert'))).textContent).toBe('Branch not found')
+    expect((await on(() => screen.queryByRole('alert'), () => userEvent.click(screen.getByRole('button', { name: 'Delete feature' })))).textContent).toBe('Branch not found')
     expect(left).toBe(false)
     page.unmount()
   })
@@ -92,8 +88,7 @@ describe('a tree\'s settings and board, when what they show was deleted in anoth
     const tasks = (await listTasks()).filter((task) => task.id === 'task-of-story')
     const { page, on } = opened(<StoryTasks tasks={tasks} />)
     await deleteLeaf('story-gone')
-    await userEvent.click(screen.getByRole('button', { name: 'Accept “Measure the GPU”' }))
-    expect((await on(() => screen.queryByRole('alert'))).textContent).toBe('No such task')
+    expect((await on(() => screen.queryByRole('alert'), () => userEvent.click(screen.getByRole('button', { name: 'Accept “Measure the GPU”' })))).textContent).toBe('No such task')
     page.unmount()
   })
 })

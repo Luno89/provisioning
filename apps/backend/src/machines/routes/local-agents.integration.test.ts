@@ -30,11 +30,11 @@ const machinesOf = (db: Database, mesh = 'https://mesh.koala.test', now?: () => 
     store: db.machines,
     clients: machineClientsAt(db),
     settings: { url: URL_OF_KOALA, meshLoginServer: mesh },
-    koala: { of: async () => ({ url: URL_OF_KOALA, audience: 'inst-1' }) },
+    koala: { of: async () => ({ url: URL_OF_KOALA, audience: 'inst-1' }), machineAddress: async () => undefined },
     followers: { joined: (machine) => machines.adopt(machine), removed: (machine) => machines.forget(machine), changed: async () => undefined },
     toOwner: { machinesChanged: () => undefined },
     toMachines: { removed: () => false, koala: () => false },
-    mesh: { createPreAuthKey: async (ownerId) => ({ key: `preauth-for-${ownerId}` }), removeNode: async (ownerId, meshIp) => { meshRemoved.push({ ownerId, meshIp }); } },
+    mesh: { createPreAuthKey: async (ownerId) => ({ key: `preauth-for-${ownerId}` }), removeNode: async (ownerId, meshIp) => { meshRemoved.push({ ownerId, meshIp }); }, meshAddresses: async () => ['100.64.0.9'] },
   });
   service = machines;
   accounts = made;
@@ -186,6 +186,7 @@ describe('a machine\'s agents on My Machines', () => {
     await service!.recordAgents('dev-adapter', { agents: [
       { id: 'claude', title: 'Claude Code', state: 'needs-adapter', source: 'found', adapter: '@agentclientprotocol/claude-agent-acp' },
       { id: 'gemini', title: 'Gemini CLI', state: 'ready', source: 'found' },
+      { id: 'goose', title: 'Goose', state: 'needs-adapter', source: 'found', adapter: 'Goose', reason: 'Goose is not installed here, and Koala can install it' },
     ] });
     const install = (agent: string) => fetch(harness.url(`/api/mesh/local-agents/dev-adapter/agents/${agent}/install`), { method: 'POST' });
 
@@ -198,6 +199,10 @@ describe('a machine\'s agents on My Machines', () => {
     expect(installed.status).toBe(200);
     expect(await installed.json()).toEqual({ ok: true, output: 'added 1 package' });
     expect(device.emitted).toEqual([{ event: 'agents:install', payload: { id: 'claude' } }]);
+
+    const goose = await install('goose');
+    expect(goose.status).toBe(200);
+    expect(device.emitted.at(-1)).toEqual({ event: 'agents:install', payload: { id: 'goose' } });
 
     expect((await install('gemini')).status).toBe(409);
   });

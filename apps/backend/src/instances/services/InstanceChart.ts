@@ -1,7 +1,7 @@
-import { mkdtemp, readFile, readdir } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readFile, readdir, rm } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { parse } from 'yaml';
+import { scratchFolder } from '@koala/engine-core/files';
 import { nodeProcesses, succeeded, type Processes } from '../../platform/index.js';
 import type { ClusterAccess } from '../../infrastructure/index.js';
 
@@ -21,11 +21,16 @@ export class InstanceChart {
 
   path(): Promise<string> {
     this.packaged ??= (async () => {
-      const out = await mkdtemp(join(tmpdir(), 'instance-chart-'));
-      await this.charts.packageChart(this.chartDir, out);
-      const [file] = (await readdir(out)).filter((name) => name.endsWith('.tgz'));
-      if (!file) throw new Error('helm package wrote no chart');
-      return join(out, file);
+      const out = scratchFolder('instance-chart');
+      try {
+        await this.charts.packageChart(this.chartDir, out);
+        const [file] = (await readdir(out)).filter((name) => name.endsWith('.tgz'));
+        if (!file) throw new Error('helm package wrote no chart');
+        return join(out, file);
+      } catch (err) {
+        await rm(out, { recursive: true, force: true });
+        throw err;
+      }
     })();
     this.packaged.catch(() => { this.packaged = undefined; });
     return this.packaged;

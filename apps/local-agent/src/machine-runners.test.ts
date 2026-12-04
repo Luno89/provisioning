@@ -73,13 +73,19 @@ describe('a step of the agent updating itself', () => {
 
 describe('installing a coding agent', () => {
   it('says unzip is not installed when it is not there', async () => {
-    await expect(systemInstallDeps(recordingProcesses(() => undefined)).unzip('/a.zip', '/into')).rejects.toThrow('unzip is not installed on this machine');
+    await expect(systemInstallDeps(recordingProcesses(() => undefined)).unpack('/a.zip', 'zip', '/into')).rejects.toThrow('unzip is not installed on this machine');
   });
 
-  it('answers what npm printed when it installed the package', async () => {
+  it('unpacks a tarball with tar into the folder it names', async () => {
+    const processes = recordingProcesses(() => ({ code: 0 }));
+    await systemInstallDeps(processes).unpack('/goose.tar.gz', 'tar', '/into');
+    expect(processes.ran[0]).toMatchObject({ command: 'tar', args: ['-xzf', '/goose.tar.gz', '-C', '/into'] });
+  });
+
+  it('installs the pinned npm tarball into the folder it names, resolving what it needs as it was when it was released, and answers what npm printed', async () => {
     const processes = recordingProcesses(() => ({ stdout: 'added 12 packages\n', stderr: 'npm warn\n' }));
-    expect(await systemInstallDeps(processes).npm('@zed/claude-acp')).toBe('added 12 packages\nnpm warn\n');
-    expect(processes.ran[0]).toMatchObject({ command: 'npm', args: ['install', '--global', '--engine-strict', '@zed/claude-acp'] });
+    expect(await systemInstallDeps(processes).npm('/codex-acp.tgz', '/into', '2026-11-16T21:59:03Z')).toBe('added 12 packages\nnpm warn\n');
+    expect(processes.ran[0]).toMatchObject({ command: 'npm', args: ['install', '--prefix', '/into', '--no-save', '--omit=dev', '--ignore-scripts', '--engine-strict', '--no-audit', '--no-fund', '--before=2026-11-16T21:59:03Z', '/codex-acp.tgz'] });
   });
 });
 

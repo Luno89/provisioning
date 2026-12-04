@@ -202,11 +202,6 @@
       "count": 2
     }
   },
-  "src/instances/services/InstanceService.ts": {
-    "no-restricted-syntax": {
-      "count": 1
-    }
-  },
   "src/instances/services/InstanceUpdates.ts": {
     "no-restricted-syntax": {
       "count": 1

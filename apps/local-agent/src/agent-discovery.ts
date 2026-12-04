@@ -3,10 +3,11 @@ import { present } from './file-present.js';
 import os from 'node:os';
 import path from 'node:path';
 import type { AcpLaunch, AcpProbe } from './acp-session.js';
+import type { PinnedAgentId } from './agent-pins.js';
 
 export interface AgentInstall {
-  registry: string;
-  into?: string | undefined;
+  pin: PinnedAgentId;
+  into: string;
 }
 
 export interface KnownAgent {
@@ -17,9 +18,14 @@ export interface KnownAgent {
   setUp?: string[] | undefined;
   adapter?: string | undefined;
   install?: AgentInstall | undefined;
+  offered?: boolean | undefined;
 }
 
-export const ANTIGRAVITY_HOME = '~/.local/share/koala/agents/antigravity-acp';
+const AGENTS_HOME = '~/.local/share/koala/agents';
+export const ANTIGRAVITY_HOME = `${AGENTS_HOME}/antigravity-acp`;
+const CLAUDE_HOME = `${AGENTS_HOME}/claude-agent-acp`;
+const CODEX_HOME = `${AGENTS_HOME}/codex-acp`;
+const GOOSE_HOME = `${AGENTS_HOME}/goose`;
 const ANTIGRAVITY_ARGS = process.platform === 'linux' ? ['--uid='] : [];
 
 export const KNOWN_AGENTS: readonly KnownAgent[] = [
@@ -30,18 +36,32 @@ export const KNOWN_AGENTS: readonly KnownAgent[] = [
     launches: [{ command: 'agy_acp_server.par', args: ANTIGRAVITY_ARGS }, { command: `${ANTIGRAVITY_HOME}/agy_acp_server.par`, args: ANTIGRAVITY_ARGS }],
     setUp: ['~/.gemini/antigravity-acp', '~/.antigravity-ide', '~/.antigravity'],
     adapter: "Google's Antigravity ACP server",
-    install: { registry: 'antigravity-acp', into: ANTIGRAVITY_HOME },
+    install: { pin: 'antigravity-acp', into: ANTIGRAVITY_HOME },
   },
   {
     id: 'claude',
     title: 'Claude Code',
-    launches: [{ command: 'claude-agent-acp', args: [] }, { command: 'claude-code-acp', args: [] }],
+    launches: [{ command: 'claude-agent-acp', args: [] }, { command: 'claude-code-acp', args: [] }, { command: `${CLAUDE_HOME}/claude-agent-acp`, args: [] }],
     cli: 'claude',
     adapter: '@agentclientprotocol/claude-agent-acp',
-    install: { registry: 'claude-acp' },
+    install: { pin: 'claude-agent-acp', into: CLAUDE_HOME },
   },
-  { id: 'codex', title: 'Codex', launches: [{ command: 'codex-acp', args: [] }], cli: 'codex', adapter: '@agentclientprotocol/codex-acp', install: { registry: 'codex-acp' } },
-  { id: 'goose', title: 'Goose', launches: [{ command: 'goose', args: ['acp'] }] },
+  {
+    id: 'codex',
+    title: 'Codex',
+    launches: [{ command: 'codex-acp', args: [] }, { command: `${CODEX_HOME}/node_modules/.bin/codex-acp`, args: [] }],
+    cli: 'codex',
+    adapter: '@agentclientprotocol/codex-acp',
+    install: { pin: 'codex-acp', into: CODEX_HOME },
+  },
+  {
+    id: 'goose',
+    title: 'Goose',
+    launches: [{ command: 'goose', args: ['acp'] }, { command: `${GOOSE_HOME}/goose`, args: ['acp'] }],
+    adapter: 'Goose',
+    install: { pin: 'goose', into: GOOSE_HOME },
+    offered: true,
+  },
 ];
 
 export type AgentState = 'checking' | 'ready' | 'needs-adapter' | 'not-answering';
@@ -132,6 +152,7 @@ async function candidateOf(known: KnownAgent, deps: DiscoveryDeps): Promise<Cand
   for (const place of known.setUp ?? []) {
     if (await deps.exists(place)) return needs(`${known.title} is set up here, but Koala reaches it through ${known.adapter}, which is not installed`);
   }
+  if (known.offered) return needs(`${known.title} is not installed here, and Koala can install it`);
   return undefined;
 }
 

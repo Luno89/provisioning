@@ -25,6 +25,7 @@ describe('the device worker, started as the machine agent starts it', () => {
       payloads: { ring: { current: 'device-boot-payload-key-0123456789abcdef' }, blobs },
       gate: new IdleGate(),
       onReady: (queue) => said.push(queue),
+      say: (line) => said.push(line),
     });
     const { running, ended } = watchedRun(worker);
     await untilPolling(world.env.client, { queue: deviceQueue('boot-desk'), ended });

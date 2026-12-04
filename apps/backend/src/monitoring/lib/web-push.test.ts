@@ -1,6 +1,6 @@
 import crypto from 'crypto';
 import { describe, expect, it } from 'vitest';
-import { alertPush, askingPush, deviceLabel, gone, pushPayload, subscriptionProblem, vapidKeysFrom, vapidSubject } from './web-push.js';
+import { alertPush, askingPush, gone, pushPayload, subscriptionProblem, vapidKeysFrom, vapidSubject } from './web-push.js';
 
 const subscription = { endpoint: 'https://fcm.googleapis.com/fcm/send/abc', keys: { p256dh: 'BOr-key_1', auth: 'auth-2' } };
 
@@ -31,12 +31,6 @@ describe('a browser\'s subscription', () => {
     expect(subscriptionProblem({ ...subscription, endpoint: 'http://push.example/x' })).toMatch(/https/);
     expect(subscriptionProblem({ ...subscription, endpoint: 'not a url' })).toMatch(/not an address/);
     expect(subscriptionProblem({ endpoint: subscription.endpoint, keys: { p256dh: 'has space', auth: 'a' } })).toMatch(/no keys/);
-  });
-
-  it('is named by its browser and system, never by anything else it sends', () => {
-    expect(deviceLabel('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1')).toBe('Safari on iPhone or iPad');
-    expect(deviceLabel('Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/130.0 Safari/537.36')).toBe('Chrome on Linux');
-    expect(deviceLabel(undefined)).toBe('A browser on a device');
   });
 
   it('is forgotten when the push service says it is gone', () => {

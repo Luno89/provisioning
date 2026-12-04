@@ -3,7 +3,7 @@ import { clientKeysFrom, clientPublicJwkOf, MACHINE_SCOPE, METRICS_SCOPE, metric
 import { encryptValue, type Database } from '../../platform/index.js';
 import { generateIdentityKey, identityKeysFrom, type IdentityKeyPair } from '../lib/identity-token.js';
 import { InstanceReach } from '../services/InstanceReach.js';
-import { RootProvider } from '../services/RootProvider.js';
+import { RootProvider, type MachineTokens } from '../services/RootProvider.js';
 import { rootWebFor } from './root-web.js';
 import { createLocalJWKSet, type JWTVerifyGetKey } from 'jose';
 import { publicJwkOf, runResourceOf, SIGNING_ALG } from '../lib/oidc.js';
@@ -13,8 +13,10 @@ type RootDb = Pick<Database, 'instances' | 'accounts' | 'machines'>;
 
 const REGISTRATION_DATA = createHash('sha256').update('a-provider-that-only-makes-a-registration-code').digest('hex');
 
-const providerAt = (root: { db: RootDb; url: string; signing: IdentityKeyPair }): RootProvider =>
-  new RootProvider({ issuer: `${root.url}/oidc`, signing: root.signing, cookieKey: 'a-provider-that-only-makes-a-registration-code', proxied: false, reach: new InstanceReach({ open: true }), web: rootWebFor(root.url), dataKey: REGISTRATION_DATA }, root.db);
+export const unwatchedMachineTokens: MachineTokens = { issued: async () => undefined };
+
+const providerAt = (root: { db: RootDb; url: string; signing: IdentityKeyPair; machineTokens?: MachineTokens | undefined }): RootProvider =>
+  new RootProvider({ issuer: `${root.url}/oidc`, signing: root.signing, cookieKey: 'a-provider-that-only-makes-a-registration-code', proxied: false, reach: new InstanceReach({ open: true }), web: rootWebFor(root.url), dataKey: REGISTRATION_DATA, machineTokens: root.machineTokens ?? unwatchedMachineTokens }, root.db);
 
 export const machineMetricsClient = (secret = randomBytes(32).toString('base64url')): { secret: string; since: string } =>
   ({ secret: encryptValue(secret, REGISTRATION_DATA), since: new Date().toISOString() });
@@ -34,6 +36,7 @@ export async function machineTokenAt(db: RootDb, deviceId: string, lifetime?: { 
 export interface RootSigning {
   url: string;
   signing: IdentityKeyPair;
+  machineTokens?: MachineTokens | undefined;
 }
 
 export async function machineAccessAt(db: RootDb, root: RootSigning, machine: { deviceId: string; koala: string }, lifetime?: { seconds: number }): Promise<string> {

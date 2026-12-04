@@ -6,6 +6,7 @@ import { injectedFetch } from '../../platform/testing/injected-fetch.js';
 import { rootWebFor } from '../testing/root-web.js';
 import { InstanceReach } from './InstanceReach.js';
 import { RootProvider } from './RootProvider.js';
+import { unwatchedMachineTokens } from '../testing/registration-code.js';
 
 const nothingHeld = {
   instances: { getInstances: async () => [], oidcFind: async () => undefined, oidcFindBy: async () => undefined },
@@ -14,7 +15,7 @@ const nothingHeld = {
 } as unknown as ConstructorParameters<typeof RootProvider>[1];
 
 const url = 'https://root.example';
-const provider = new RootProvider({ issuer: url, signing: identityKeysFrom(generateIdentityKey()), cookieKey: 'a-provider-that-refuses-clients', proxied: false, reach: new InstanceReach({ open: true }), web: rootWebFor(url), dataKey: 'a'.repeat(64) }, nothingHeld);
+const provider = new RootProvider({ issuer: url, signing: identityKeysFrom(generateIdentityKey()), cookieKey: 'a-provider-that-refuses-clients', proxied: false, reach: new InstanceReach({ open: true }), web: rootWebFor(url), dataKey: 'a'.repeat(64), machineTokens: unwatchedMachineTokens }, nothingHeld);
 const answering = provider.provider.callback();
 const toRoot = injectedFetch((req, res) => { void answering(req, res); });
 

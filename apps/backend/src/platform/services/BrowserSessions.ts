@@ -4,11 +4,12 @@ import session from 'express-session';
 import { arrivedOverHttps, cookieNamed } from '../lib/auth.js';
 import { signsInThroughRoot, type PlatformRole } from '../lib/platform-role.js';
 import { ringOf, type SecretKey } from '../lib/crypto.js';
-import { BROWSER_SESSION_COOKIE, BROWSER_SESSION_SECONDS, type BrowserPerson, type BrowserSessionsOf } from '../lib/browser-session.js';
+import { BROWSER_SESSION_COOKIE, BROWSER_SESSION_SECONDS, sessionsListed, type BrowserPerson, type BrowserSessionsOf, type SessionListed } from '../lib/browser-session.js';
+import { deviceLabel } from '../lib/device-label.js';
 import type { PlatformStore } from '../store.js';
 
 export interface BrowserSessionsDeps {
-  store: Pick<PlatformStore, 'browserSessions' | 'endBrowserSessions'>;
+  store: Pick<PlatformStore, 'browserSessions' | 'endBrowserSessions' | 'browserSessionsOf'>;
   secret: SecretKey;
   securedFor: (arrived: IncomingMessage & { secure?: boolean }) => boolean;
 }
@@ -48,6 +49,7 @@ export class BrowserSessions {
   async hold(req: express.Request, person: BrowserPerson): Promise<void> {
     await settled((done) => req.session.regenerate(done));
     req.session.person = person;
+    req.session.signedInFrom = { ...(req.ip ? { address: req.ip } : {}), device: deviceLabel(req.headers['user-agent']), at: Date.now() };
     await settled((done) => req.session.save(done));
   }
 
@@ -60,6 +62,10 @@ export class BrowserSessions {
     const sid = req.sessionID;
     await settled((done) => req.session.destroy(done));
     this.ended([sid]);
+  }
+
+  async of(sub: string, current: string | undefined): Promise<SessionListed[]> {
+    return sessionsListed(await this.deps.store.browserSessionsOf(sub), current);
   }
 
   async endOf(of: BrowserSessionsOf): Promise<string[]> {

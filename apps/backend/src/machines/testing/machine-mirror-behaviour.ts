@@ -63,6 +63,22 @@ export function machineMirrorBehaviour(make: () => Promise<Database>): void {
       expect(machines.forget).toHaveBeenCalledWith(expect.objectContaining({ id: 'desk', ownerId: 'bo' }));
     });
 
+    it('stops trusting a mesh address root stopped trusting, keeping why, and writes nothing more while root says the same', async () => {
+      fromRoot = [desk];
+      const following = mirror();
+      await following.sync();
+      const refusal = { reason: 'Koala\'s private network no longer gives 100.64.0.9 to one of your machines, so Koala stopped trusting it as this machine\'s address', at: '2026-12-03T10:00:00.000Z' };
+      fromRoot = [{ ...desk, meshIp: undefined, meshRefusal: refusal }];
+      await following.sync();
+      const kept = (await here())[0]!;
+      expect(kept.meshIp).toBeUndefined();
+      expect(kept.meshRefusal).toEqual(refusal);
+      const updates = vi.spyOn(db.machines, 'updateLocalAgentDevice');
+      fromRoot = [{ ...desk, meshIp: undefined, meshRefusal: { ...refusal } }];
+      await following.sync();
+      expect(updates).not.toHaveBeenCalled();
+    });
+
     it('reads root once more when asked again while reading, and says nothing changed when root is unchanged', async () => {
       fromRoot = [desk];
       const synced = mirror();

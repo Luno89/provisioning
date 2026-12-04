@@ -9,7 +9,7 @@ import type { MongoDB } from '../../platform/lib/mongo-db.js';
 import { roleFromEnv } from '../../platform/lib/platform-role.js';
 import { generateIdentityKey } from '../../instances/lib/identity-token.js';
 import { InstanceService } from '../../instances/services/InstanceService.js';
-import { NO_MESH, rootInstanceSettings } from '../../instances/testing/root-installs.js';
+import { rootInstanceSettings } from '../../instances/testing/root-installs.js';
 import { machineClientsAt } from '../../instances/testing/registration-code.js';
 import { instancesRouter } from '../../instances/routes/instances.js';
 import { koalaInstallActivities } from '../../activities/KoalaInstallActivities.js';
@@ -24,6 +24,9 @@ import { machinesRouter } from '../routes/machines.js';
 import { machineSides, temporalInstallWorkflows, type MachineSides } from '../wiring/sides.js';
 import { DependencyStates } from '../../platform/services/DependencyStates.js';
 import { until } from './wiring-world.js';
+import { HeadscaleService } from '../../infrastructure/index.js';
+import { startHeadscaleStandIn, type HeadscaleStandIn } from '../../infrastructure/testing/headscale-stand-in.js';
+import { testDataDir } from '../../platform/testing/data-dir.js';
 import { testWorker } from '../../workflows/testing/test-worker.js';
 
 export interface InstallWorkflowWorld {
@@ -61,6 +64,7 @@ export interface PlacingRoot {
   installs: KoalaInstalls;
   instances: InstanceService;
   sides: MachineSides;
+  headscale: HeadscaleStandIn;
   told: unknown[];
   close(): Promise<void>;
 }
@@ -80,17 +84,18 @@ export async function placingRoot(options: PlacingRootOptions): Promise<PlacingR
   await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
   const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   const io = new SocketServer(server);
+  const headscale = await startHeadscaleStandIn();
   io.on('connection', (socket) => { void socket.join(userRoom('bo')); });
   let sides: MachineSides | undefined;
   const settings = rootInstanceSettings(() => sides!.installs!);
   const instances = new InstanceService(db, {
     ...settings,
     ...(options.rootUrlIsServed ? { rootUrl: url } : {}),
-  }, NO_MESH, () => new Date(), () => undefined);
+  }, () => new Date(), () => undefined);
   sides = machineSides({
     role: roleFromEnv({ ROLE: 'root', ROOT_IDENTITY_KEY: generateIdentityKey() }),
     db, io, dataKey: 'koala-placement-key', publicUrl: 'http://root.test', meshLoginServer: 'https://mesh.test',
-    mesh: { createPreAuthKey: async () => ({ key: 'k' }), removeNode: async () => undefined },
+    mesh: new HeadscaleService('koala-placement-key', { headscaleUrl: headscale.url, headscaleApiKey: headscale.apiKey }, testDataDir()),
     clients: machineClientsAt(db),
     devices: { status: () => ({ online: false }), tell: () => true, ask: async () => undefined as never, drop: () => undefined },
     projects: new ProjectRepoService(db, {} as GiteaService, 'koala-placement-key', undefined, { refusals: unexpectedRefusals }),
@@ -109,12 +114,13 @@ export async function placingRoot(options: PlacingRootOptions): Promise<PlacingR
   browser.on(KOALA_INSTALL_CHANGED, (said: unknown) => told.push(said));
   await until(async () => (browser.connected ? true : undefined));
   return {
-    url, accounts, installs, instances, sides, told,
+    url, accounts, installs, instances, sides, headscale, told,
     close: async () => {
       browser.close();
       await sides!.watched!.close();
       await io.close();
       await new Promise<void>((done) => { server.close(() => done()); });
+      await headscale.close();
     },
   };
 }

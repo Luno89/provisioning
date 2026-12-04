@@ -1,4 +1,10 @@
+import { clusterUnanswered, stillDown } from '@koala/engine-core/failures';
 import { stateSecretName } from 'cdktf-infra/state-name';
+
+export function terraformFailure(stackName: string, failed: Error & { stdout: string; stderr: string }): Error {
+  const line = clusterUnanswered(`${failed.stderr}\n${failed.stdout}`, 'another-program');
+  return line === undefined ? failed : Object.assign(stillDown(`the cluster did not answer Terraform for ${stackName}: ${line}`), { cause: failed });
+}
 
 export const stateFilesOf =(stackName: string): string[] => [`terraform.${stackName}.tfstate`, `terraform.${stackName}.tfstate.backup`];
 
@@ -100,6 +106,8 @@ export function terraformCliConfig(mirror: string): string {
     '',
   ].join('\n');
 }
+
+export const providersLockedFrom = (mirror: string): Record<string, string> => ({ TF_CLI_ARGS_providers_lock: `-fs-mirror=${JSON.stringify(mirror)}` });
 
 interface StateSnapshot {
   lineage?: unknown;

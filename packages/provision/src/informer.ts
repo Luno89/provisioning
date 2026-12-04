@@ -1,4 +1,4 @@
-import { statusFailure, type Failure } from '@koala/engine-core/failures';
+import { clusterUnanswered, statusFailure, type Failure } from '@koala/engine-core/failures';
 import { reopening, type Reopening } from '@koala/engine-core/reopening';
 import { joined, type Source } from '@koala/engine-core/until';
 import { lineSplitter } from './lines.js';
@@ -39,7 +39,6 @@ const STATUS_OF: Readonly<Record<string, number>> = {
   Gone: 410, UnsupportedMediaType: 415, Invalid: 422, TooManyRequests: 429, InternalError: 500, ServiceUnavailable: 503, Timeout: 504,
 };
 const FROM_SERVER = /Error from server \((\w+)\)/;
-const UNANSWERED = /Unable to connect to the server|The connection to the server .* was refused|connection refused|connection reset|unexpected EOF|\bEOF\b|i\/o timeout|TLS handshake timeout|http2: client connection lost|net\/http: /;
 const GONE = 410;
 
 const messageOf = (err: unknown): string => (err instanceof Error ? err.message : String(err)).trim();
@@ -48,7 +47,7 @@ export function kubectlFailure(said: string): Failure & { status?: number } {
   const named = FROM_SERVER.exec(said)?.[1];
   const status = named === undefined ? undefined : STATUS_OF[named];
   if (status !== undefined) return { kind: statusFailure(status).kind, reason: said, status };
-  return { kind: UNANSWERED.test(said) ? 'temporary' : 'final', reason: said };
+  return { kind: clusterUnanswered(said, 'cluster-command') === undefined ? 'final' : 'temporary', reason: said };
 }
 
 const pathOf = (resource: Resource, query: Record<string, string>): string => {

@@ -203,6 +203,11 @@ export interface ProjectMetadata {
   [key: string]: unknown;
 }
 
+export interface MeshRefusal {
+  reason: string;
+  at: string;
+}
+
 export interface LocalAgentDeviceMetadata {
   id: string;
   ownerId: string;
@@ -210,6 +215,7 @@ export interface LocalAgentDeviceMetadata {
   joinedAt?: string | undefined;
   rootDir: string;
   meshIp?: string | undefined;
+  meshRefusal?: MeshRefusal | undefined;
   createdAt: string;
   lastSeenAt?: string;
   os?: string | undefined;

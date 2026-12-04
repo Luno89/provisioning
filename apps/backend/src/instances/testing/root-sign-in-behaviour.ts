@@ -16,6 +16,7 @@ import type { RootSignIn } from '../services/RootSignIn.js';
 import { grantsOver } from '../../engine/testing/run-grants.js';
 import { rootWebFor } from './root-web.js';
 import type { InstanceService } from '../services/InstanceService.js';
+import { unwatchedMachineTokens } from './registration-code.js';
 import {
   SESSION_ID_COOKIE, cookieOf, remember, rootSigning, servedThroughRoot, sessionIdOf, signInThroughRoot, type Jar, type Served, type ThroughRoot,
 } from './through-root.js';
@@ -27,6 +28,7 @@ const whoCalls = (caller: { clientId: string; kind: string; until: number } | un
 };
 
 export const matching = (pattern: RegExp): unknown => expect.stringMatching(pattern);
+export const anyTime: unknown = expect.any(Number);
 export const having = (fields: Record<string, unknown>): unknown => expect.objectContaining(fields);
 
 export const signedByRoot = (claims: Record<string, unknown>, typ: string): Promise<string> =>
@@ -62,7 +64,7 @@ export interface SignInWorld<S extends Served> {
   breakRevocations(why: string | undefined): void;
   readonly alias: string;
   offset: number;
-  signInAs(userId: string, at?: S, rootJar?: Jar): Promise<{ instanceJar: Jar; rootJar: Jar; landed: Response }>;
+  signInAs(userId: string, at?: S, rootJar?: Jar, from?: Record<string, string>): Promise<{ instanceJar: Jar; rootJar: Jar; landed: Response }>;
   whoami(jar: Jar): Promise<Response>;
   revokedAt(): string;
   goDown(served: S): Promise<void>;
@@ -108,7 +110,6 @@ export function rootSignInWorld<S extends Served>(options: SignInWorldOptions<S>
       dependency: { failed: (dependency, err) => { rootDown.push({ dependency, reason: (err as Error).message }); return err; } },
       now: () => Date.now() + offset,
     }));
-    instance.app.use('/api', instanceAuth.requireAuth);
     instance.app.post('/api/sign-out', asyncRoute(async (req, res) => {
       res.json({ endSession: await instanceAuth.endSession(req) ?? null });
     }));
@@ -120,9 +121,9 @@ export function rootSignInWorld<S extends Served>(options: SignInWorldOptions<S>
 
   });
 
-  async function signInAs(userId: string, at: S = instance, given?: Jar): Promise<{ instanceJar: Jar; rootJar: Jar; landed: Response }> {
+  async function signInAs(userId: string, at: S = instance, given?: Jar, from: Record<string, string> = {}): Promise<{ instanceJar: Jar; rootJar: Jar; landed: Response }> {
     const rootJar = given ?? await signInAtRoot({ id: userId, email: `${userId}@example.com` });
-    const { instanceJar, landed } = await signInThroughRoot(root.url, at.url, rootJar);
+    const { instanceJar, landed } = await signInThroughRoot(root.url, at.url, rootJar, from);
     return { instanceJar, rootJar, landed };
   }
 
@@ -389,6 +390,29 @@ export function sessionsThroughRoot<S extends Served>(world: SignInWorld<S>): vo
     expect((await world.heldPerson(first))!.accessExp).toBeGreaterThan(held.accessExp);
   });
 
+  it('lists the person\'s own sessions with the address the instance\'s edge named for each, the browser it was and when, the asking one first, and says when an older one recorded none', async () => {
+    await world.signIn.register();
+    world.instance.app.set('trust proxy', 1);
+    const firefox = 'Mozilla/5.0 (X11; Linux x86_64; rv:133.0) Gecko/20100101 Firefox/133.0';
+    const chrome = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36';
+    await world.signInAs('u1', world.instance, undefined, { 'x-forwarded-for': '192.0.2.8', 'user-agent': chrome });
+    const asking = (await world.signInAs('u1', world.instance, undefined, { 'x-forwarded-for': '198.51.100.66, 203.0.113.4', 'user-agent': firefox })).instanceJar;
+    const stored = (id: string, sub: string, extra: Record<string, unknown>) => new Promise<void>((resolve, reject) => {
+      world.instanceDb.platform.browserSessions().set(id, { cookie: { originalMaxAge: 60_000, expires: new Date(Date.now() + 60_000) }, person: { sub, email: `${sub}@example.com`, claims: [{ role: 'person' }], sessionAt: 1, accessExp: 2, rootSid: `root-${id}`, tokens: { access: 'a', refresh: 'r', id: 'i' } }, ...extra } as never, (err) => (err ? reject(err as Error) : resolve()));
+    });
+    await stored('before-addresses', 'u1', {});
+    await stored('someone-else', 'u2', { signedInFrom: { address: '192.0.2.99', device: 'Safari on Mac', at: Date.now() } });
+
+    const listed = await fetch(`${world.instance.url}/api/auth/sessions`, { headers: { cookie: cookieOf(asking) } });
+    expect(listed.status).toBe(200);
+    expect(await listed.json()).toEqual({ sessions: [
+      { current: true, address: '203.0.113.4', device: 'Firefox on Linux', signedInAt: anyTime },
+      { current: false, address: '192.0.2.8', device: 'Chrome on Mac', signedInAt: anyTime },
+      { current: false, address: null, device: null, signedInAt: null },
+    ] });
+    expect((await fetch(`${world.instance.url}/api/auth/sessions`)).status).toBe(401);
+  });
+
   it('ends a session signed out of on the instance at once, hands its refresh token back to root and sends the browser to end root\'s session too', async () => {
     await world.signIn.register();
     const { instanceJar } = await world.signInAs('u1');
@@ -432,7 +456,7 @@ export function sessionsThroughRoot<S extends Served>(world: SignInWorld<S>): vo
 export async function logoutKeptFromAPrivateAddress<S extends Served>(world: SignInWorld<S>, reach: InstanceReach): Promise<void> {
   await world.signIn.register();
   const { instanceJar } = await world.signInAs('u1');
-  const strict = new RootProvider({ issuer: `${world.root.url}/oidc`, signing: rootSigning, cookieKey: 'cookie-key-for-the-round-trip', proxied: false, reach, web: rootWebFor(world.root.url), dataKey: 'a'.repeat(64) }, world.rootDb);
+  const strict = new RootProvider({ issuer: `${world.root.url}/oidc`, signing: rootSigning, cookieKey: 'cookie-key-for-the-round-trip', proxied: false, reach, web: rootWebFor(world.root.url), dataKey: 'a'.repeat(64), machineTokens: unwatchedMachineTokens }, world.rootDb);
   await strict.revoke({ personId: 'u1', at: world.revokedAt(), because: 'signed-out-everywhere' });
   await strict.deliverLogouts();
   const [waiting] = await world.rootDb.instances.pendingLogouts();

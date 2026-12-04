@@ -45,9 +45,8 @@ function listen(app: Express, port: number): Promise<http.Server> {
 
 async function rootWithAJoinedKoala(): Promise<Root> {
   const db = await testDatabase();
-  const mesh = { createPreAuthKey: async () => ({ key: 'mesh-key' }), listUserDevices: async () => [{ ipAddresses: ['100.64.0.9'] }] };
   const told: [string, string][] = [];
-  const instances = new InstanceService(db, { rootUrl: 'https://app.koala.dev', rootPublicKeys: () => ['PEM'], ...testInstanceClients, registry: 'r', imageTag: 't', domain: 'koala.dev', meshLoginServer: 'https://mesh.koala.dev', connected: () => true, tell: (instanceId, event) => { told.push([instanceId, event]); } }, mesh);
+  const instances = new InstanceService(db, { rootUrl: 'https://app.koala.dev', rootPublicKeys: () => ['PEM'], ...testInstanceClients, registry: 'r', imageTag: 't', domain: 'koala.dev', meshLoginServer: 'https://mesh.koala.dev', connected: () => true, tell: (instanceId, event) => { told.push([instanceId, event]); } });
   const identity = new IdentityService({ role: 'root', signing: identityKeysFrom(generateIdentityKey()) }, db);
   const app = await harnessApp({
     prefix: '/api',

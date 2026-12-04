@@ -1,7 +1,9 @@
+import { createHash } from 'node:crypto';
 import path from 'node:path';
 import type { Progress, Step, StepState } from '@koala/provision';
 import { BUNDLE_FILE, LAUNCHD_LABEL, SERVICE_UNIT } from '../../self-update.js';
 import { configHome, SILENT, type JoinContext } from '../context.js';
+import { machineFile } from './join-root.js';
 
 const agentFile = (ctx: JoinContext): string => path.join(ctx.agentDir, 'agent.mjs');
 
@@ -49,6 +51,18 @@ async function bundleInstalledAt(ctx: JoinContext): Promise<number> {
   return Math.floor(at / 1000);
 }
 
+const startedOnFile = (ctx: JoinContext): string => path.join(path.dirname(machineFile(ctx)), 'agent-started-on.sha256');
+
+const settingsSum = async (ctx: JoinContext): Promise<string> => createHash('sha256').update(await ctx.host.readOwn(machineFile(ctx)) ?? '').digest('hex');
+
+async function staleBecause(ctx: JoinContext, since: number, running: string): Promise<string | undefined> {
+  if (since < await bundleInstalledAt(ctx)) return `${running} runs the agent from before this one was installed`;
+  if ((await ctx.host.readOwn(startedOnFile(ctx)))?.trim() !== await settingsSum(ctx)) return `${running} runs on settings other than the ones this join wrote`;
+  return undefined;
+}
+
+const startedOn = async (ctx: JoinContext): Promise<void> => ctx.host.writeOwn(startedOnFile(ctx), `${await settingsSum(ctx)}\n`, 0o600);
+
 const systemdUser = (ctx: JoinContext, args: string[], accept?: number[]) =>
   ctx.commands.run({ command: 'systemctl', args: ['--user', ...args], ...(accept ? { accept } : {}) }, SILENT);
 
@@ -69,8 +83,9 @@ async function systemdState(ctx: JoinContext): Promise<StepState> {
   const active = shown.get('ActiveState') ?? '';
   if (active !== 'active') return { done: false, why: `${SERVICE_UNIT} is ${active || 'not running'}` };
   const since = activeSince(shown.get('ActiveEnterTimestamp') ?? '');
-  if (since === undefined || since < await bundleInstalledAt(ctx)) return { done: false, why: `${SERVICE_UNIT} runs the agent from before this one was installed` };
-  return { done: true };
+  if (since === undefined) return { done: false, why: `${SERVICE_UNIT} names no time it started` };
+  const stale = await staleBecause(ctx, since, SERVICE_UNIT);
+  return stale ? { done: false, why: stale } : { done: true };
 }
 
 async function startWithSystemd(ctx: JoinContext, progress: Progress): Promise<void> {
@@ -79,6 +94,7 @@ async function startWithSystemd(ctx: JoinContext, progress: Progress): Promise<v
   await user(['daemon-reload']);
   await user(['enable', SERVICE_UNIT]);
   await user(['restart', SERVICE_UNIT]);
+  await startedOn(ctx);
   progress.line('running as the koala-machine service (journalctl --user -u koala-machine to read it)');
   await ctx.commands.run({ command: 'loginctl', args: ['enable-linger', ctx.host.user] }, SILENT).then(
     () => { progress.line('it starts when this machine starts, without you logging in'); },
@@ -94,8 +110,9 @@ async function launchdState(ctx: JoinContext): Promise<StepState> {
   const pid = printed.stdout.match(/^\s*pid = (\d+)$/m)?.[1];
   if (printed.code !== 0 || !pid) return { done: false, why: `${LAUNCHD_LABEL} is not running` };
   const started = Date.parse((await ctx.commands.run({ command: 'ps', args: ['-o', 'lstart=', '-p', pid] }, SILENT)).stdout.trim());
-  if (!Number.isFinite(started) || Math.floor(started / 1000) < await bundleInstalledAt(ctx)) return { done: false, why: `${LAUNCHD_LABEL} runs the agent from before this one was installed` };
-  return { done: true };
+  if (!Number.isFinite(started)) return { done: false, why: `${LAUNCHD_LABEL} names no time it started` };
+  const stale = await staleBecause(ctx, Math.floor(started / 1000), LAUNCHD_LABEL);
+  return stale ? { done: false, why: stale } : { done: true };
 }
 
 async function startWithLaunchd(ctx: JoinContext, progress: Progress): Promise<void> {
@@ -104,6 +121,7 @@ async function startWithLaunchd(ctx: JoinContext, progress: Progress): Promise<v
   const loaded = await ctx.commands.run({ command: 'launchctl', args: ['print', `${launchdTarget(ctx)}/${LAUNCHD_LABEL}`], accept: [0, 113] }, SILENT);
   if (loaded.code === 0) await ctx.commands.run({ command: 'launchctl', args: ['bootout', launchdTarget(ctx), plistFile(ctx)] }, progress);
   await ctx.commands.run({ command: 'launchctl', args: ['bootstrap', launchdTarget(ctx), plistFile(ctx)] }, progress);
+  await startedOn(ctx);
   progress.line(`running as ${LAUNCHD_LABEL} (its log is ~/Library/Logs/koala-machine.log)`);
 }
 

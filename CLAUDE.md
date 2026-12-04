@@ -121,7 +121,7 @@ npm run deps:update -- <package>  # take a vulnerability fix that is due
 Single test file: `npx vitest run <path>` from its workspace. Per-workspace scripts: `npm run <script> -w <workspace>`.
 
 **The live suites.** Which ones ship runs and which the release runs are the gate lists in `tests/lib/gates.ts`. Every live suite is on
-one of them: the hand-run suites were archived (owner, 2026-11-20), and `docs/archive-ledger.md` says where each scenario lives now. Ship runs `gpu-live` and `v1-live` (v1 end to end in Chromium)
+one of them: the hand-run suites were archived (owner, 2026-11-20), and `docs/archive-ledger.md` says where each scenario lives now. Ship runs `v1-live` (v1 end to end in Chromium, the GPUs included)
 on this computer's GPUs. `tests/LAST-PASSED.md` shows when each last passed.
 
 ## The dev stack
@@ -327,6 +327,12 @@ Owner, 2026-10-23: "all those checks need to run before it gets to main". Plan: 
 - **A release** runs the VM suites and the release rehearsal on a shipped commit, then signs the tag. GitHub builds, attests and
   publishes the image; nothing from GitHub runs on root, and no CI repeats ship (owner, 2026-10-24).
 - The pre-push hook refuses `main` without a ship record and a tag Koala did not sign.
+- **The rehearsal updates root from a root known to run** (owner, 2026-12-04: "I suppose that makes sense, in the same way that
+  pining the caddy and mail images does"): for a release no root can run, it stands in the last candidate it passed, or a commit
+  named, and refuses to guess.
+- **What Koala did not write is built apart, tested alone and pinned** (owner, 2026-12-03: "anything we didn't right and is in an
+  image should be built seperate and tested in isolation, so a pinned image"). Its image is built only by the dependency image
+  workflow from a signed tag, its own test runs against the pinned digest, and nothing that checks Koala, root included, builds it.
 - **Every version, checksum and chart repository is edited in the pins file alone** (owner, 2026-11-17: "reconcile them into that
   dependencies.pins.json file"). Every installer checks a checksum before it runs.
 - **Each instance's updates are its owner's** (owner, 2026-10-24): automatic by default, or a picked release. A release root rolled

@@ -1,12 +1,17 @@
 import crypto from 'node:crypto';
 import zlib from 'node:zlib';
+import { TEMPORAL_SETUP_QUERY } from '@koala/engine-core/temporal-setup';
 import { encodeVarint, wireFields } from './protobuf-wire.js';
 
 export const WORKFLOW_SERVICE = '/temporal.api.workflowservice.v1.WorkflowService/';
 
+const OPERATOR_SERVICE = '/temporal.api.operatorservice.v1.OperatorService/';
+
 export type GatewayCall =
   | 'GetSystemInfo'
   | 'DescribeNamespace'
+  | 'ListSearchAttributes'
+  | 'ListWorkflowExecutions'
   | 'PollActivityTaskQueue'
   | 'RecordActivityTaskHeartbeat'
   | 'RespondActivityTaskCompleted'
@@ -15,15 +20,19 @@ export type GatewayCall =
   | 'ShutdownWorker';
 
 export const GATEWAY_CALLS: readonly GatewayCall[] = [
-  'GetSystemInfo', 'DescribeNamespace', 'PollActivityTaskQueue', 'RecordActivityTaskHeartbeat',
+  'GetSystemInfo', 'DescribeNamespace', 'ListWorkflowExecutions', 'PollActivityTaskQueue', 'RecordActivityTaskHeartbeat',
   'RespondActivityTaskCompleted', 'RespondActivityTaskFailed', 'RespondActivityTaskCanceled', 'ShutdownWorker',
 ];
+
+const OPERATOR_CALLS: readonly GatewayCall[] = ['ListSearchAttributes'];
 
 const ON_A_TASK: ReadonlySet<GatewayCall> = new Set(['RecordActivityTaskHeartbeat', 'RespondActivityTaskCompleted', 'RespondActivityTaskFailed', 'RespondActivityTaskCanceled']);
 
 const NAMESPACE_FIELD: Record<GatewayCall, number | undefined> = {
   GetSystemInfo: undefined,
   DescribeNamespace: 1,
+  ListSearchAttributes: 1,
+  ListWorkflowExecutions: 1,
   PollActivityTaskQueue: 1,
   ShutdownWorker: 1,
   RecordActivityTaskHeartbeat: 4,
@@ -37,13 +46,18 @@ const TASK_QUEUE_FIELD = 2;
 const TASK_QUEUE_NAME_FIELD = 1;
 const WORKFLOW_EXECUTION_FIELD = 4;
 const WORKFLOW_ID_FIELD = 1;
+const LIST_QUERY_FIELD = 4;
 
 export const deviceQueueOf = (deviceId: string): string => `device-${deviceId}`;
 
+const callIn = (path: string, service: string, calls: readonly GatewayCall[]): GatewayCall | undefined => {
+  if (!path.startsWith(service)) return undefined;
+  const name = path.slice(service.length);
+  return (calls as readonly string[]).includes(name) ? name as GatewayCall : undefined;
+};
+
 export function gatewayCallOf(path: string): GatewayCall | undefined {
-  if (!path.startsWith(WORKFLOW_SERVICE)) return undefined;
-  const name = path.slice(WORKFLOW_SERVICE.length);
-  return (GATEWAY_CALLS as readonly string[]).includes(name) ? name as GatewayCall : undefined;
+  return callIn(path, WORKFLOW_SERVICE, GATEWAY_CALLS) ?? callIn(path, OPERATOR_SERVICE, OPERATOR_CALLS);
 }
 
 const bytesField = (message: Buffer, number: number): Buffer | undefined => wireFields(message).find((field) => field.number === number && field.value)?.value;
@@ -126,6 +140,9 @@ export function gatewayDecision(
   if (call !== 'GetSystemInfo' && request.namespace !== machine.namespace) return { refused: `a machine works only in the namespace ${machine.namespace}` };
   if (call === 'PollActivityTaskQueue' && request.taskQueue !== deviceQueueOf(machine.deviceId)) {
     return { refused: `a machine takes work only from its own queue, ${deviceQueueOf(machine.deviceId)}` };
+  }
+  if (call === 'ListWorkflowExecutions' && bytesField(message, LIST_QUERY_FIELD)?.toString('utf8') !== TEMPORAL_SETUP_QUERY) {
+    return { refused: 'a machine asks Temporal only for its own work: it lists no workflows, only whether Temporal is set up for Koala' };
   }
   if (!ON_A_TASK.has(call)) return { forward: message };
   const token = request.taskToken ? unsealToken(request.taskToken, machine.deviceId, machine.keys) : undefined;

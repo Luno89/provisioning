@@ -1,0 +1,83 @@
+name: Dependency image
+
+on:
+  push:
+    tags: ['image-*']
+
+permissions: {}
+
+concurrency:
+  group: dependency-image-${{ github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    env:
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: The tag is signed and names what docker/<name> holds
+        run: |
+          [ -n "${ACT:-}" ] || git fetch --force origin "refs/tags/${TAG}:refs/tags/${TAG}"
+          [ "$(git cat-file -t "refs/tags/${TAG}")" = tag ] || { echo "::error::${TAG} is not an annotated tag"; exit 1; }
+          git -c gpg.ssh.allowedSignersFile=scripts/root-node/release-signers verify-tag "refs/tags/${TAG}" || { echo "::error::${TAG} is not signed by a key in scripts/root-node/release-signers"; exit 1; }
+          rest="${TAG#image-}"
+          name="${rest%%-*}"
+          version="${rest#"${name}"-}"
+          [ -f "docker/${name}/Dockerfile" ] || { echo "::error::${TAG} names ${name}, and docker/${name} holds no Dockerfile"; exit 1; }
+          folder="$(git rev-parse "refs/tags/${TAG}^{commit}:docker/${name}" | cut -c1-12)"
+          case "$version" in
+            *-"$folder") ;;
+            *) echo "::error::${TAG} says version ${version}, and docker/${name} at this commit is ${folder}: tag it image-${name}-<upstream version>-${folder}"; exit 1 ;;
+          esac
+          echo "NAME=${name}" >> "$GITHUB_ENV"
+          echo "VERSION=${version}" >> "$GITHUB_ENV"
+          echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/nowrinkles/${name}" >> "$GITHUB_ENV"
+
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
+        if: ${{ !env.ACT }}
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and publish the image
+        id: build
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
+        with:
+          context: docker/${{ env.NAME }}
+          push: ${{ !env.ACT }}
+          tags: ${{ env.IMAGE }}:${{ env.VERSION }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.version=${{ env.VERSION }}
+            org.opencontainers.image.revision=${{ github.sha }}
+
+      - name: Attest that this workflow built the image from the signed tag
+        if: ${{ !env.ACT }}
+        uses: actions/attest-build-provenance@96278af6caaf10aea03fd8d33a09a777ca52d62f # v3.2.0
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.build.outputs.digest }}
+          push-to-registry: true
+
+      - name: What to pin
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          {
+            echo "Published \`${IMAGE}:${VERSION}@${DIGEST}\`."
+            echo
+            echo "Pin it in dependencies.pins.json as image \`${IMAGE}\`, version \`${VERSION}\`, sha256 \`${DIGEST#sha256:}\`, then npm run pins:write; its own test runs in the container layer against that pin."
+          } | tee -a "$GITHUB_STEP_SUMMARY"

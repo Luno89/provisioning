@@ -19,8 +19,17 @@ import type { InstallWorkflows } from '../../../../backend/src/machines/services
 import { roleFromEnv, type RoleConfig } from '../../../../backend/src/platform/lib/platform-role'
 import { testInstanceClients } from '../../../../backend/src/instances/testing/placed-koala'
 import { machineClientsAt } from '../../../../backend/src/instances/testing/registration-code'
+import { HeadscaleService } from '../../../../backend/src/infrastructure/services/HeadscaleService'
+import { startHeadscaleStandIn, type HeadscaleStandIn } from '../../../../backend/src/infrastructure/testing/headscale-stand-in'
+import { testDataDir } from '../../../../backend/src/platform/testing/data-dir'
 
 export const DATA_KEY = 'frontend-integration-data-key'
+
+async function meshStandIn(): Promise<{ headscale: HeadscaleStandIn; mesh: HeadscaleService }> {
+  const headscale = await startHeadscaleStandIn()
+  afterAll(() => headscale.close())
+  return { headscale, mesh: new HeadscaleService(DATA_KEY, { headscaleUrl: headscale.url, headscaleApiKey: headscale.apiKey }, testDataDir()) }
+}
 
 export interface Machines {
   machines: MachineService
@@ -28,6 +37,7 @@ export interface Machines {
   join: (name: string, code: string) => Promise<string>
   agents: (deviceId: string, agents: NonNullable<LocalAgentDeviceMetadata['agents']>) => Promise<void>
   connect: (deviceId: string) => Promise<void>
+  headscale: HeadscaleStandIn
 }
 
 export interface RootSides {
@@ -35,13 +45,14 @@ export interface RootSides {
   sides: MachineSides
   started: string[]
   places: InstanceService
+  headscale: HeadscaleStandIn
 }
 
 export async function rootSidesOf(site: Site): Promise<RootSides> {
   const { db, io, origin, api } = site
   const role = roleFromEnv({ ROLE: 'root', ROOT_IDENTITY_KEY: generateIdentityKey() })
-  const places = new InstanceService(db, { rootUrl: origin, rootPublicKeys: () => ['PEM'], ...testInstanceClients, meshLoginServer: 'https://mesh.koala.test', registry: '100.64.0.1:5001', imageTag: 'v1', domain: '' },
-    { createPreAuthKey: async () => ({ key: 'preauth' }), removeNode: async () => undefined }, () => new Date(), () => undefined)
+  const { headscale, mesh } = await meshStandIn()
+  const places = new InstanceService(db, { rootUrl: origin, rootPublicKeys: () => ['PEM'], ...testInstanceClients, meshLoginServer: 'https://mesh.koala.test', registry: '100.64.0.1:5001', imageTag: 'v1', domain: '' }, () => new Date(), () => undefined)
   const started: string[] = []
   const workflows: InstallWorkflows = {
     start: async (installId) => { started.push(installId) },
@@ -52,7 +63,7 @@ export async function rootSidesOf(site: Site): Promise<RootSides> {
   }
   const sides = machineSides({
     role, db, io, dataKey: DATA_KEY, publicUrl: origin, meshLoginServer: 'https://mesh.koala.test',
-    mesh: { createPreAuthKey: async () => ({ key: 'preauth' }), removeNode: async () => undefined },
+    mesh,
     clients: machineClientsAt(db),
     devices: { status: localAgentStatus, tell: tellDevice, ask: askDevice, drop: dropDevice },
     projects: new ProjectRepoService(db, {} as GiteaService, DATA_KEY, undefined, { refusals: unexpectedRefusals }),
@@ -64,12 +75,12 @@ export async function rootSidesOf(site: Site): Promise<RootSides> {
   afterAll(() => sides.watched?.close())
   await sides.watched.ready
   api.use('/my-machines', myMachinesRouter({ accounts: sides.accounts, koalaOf: koalaOfOwner(db) }))
-  return { role, sides, started, places }
+  return { role, sides, started, places, headscale }
 }
 
-export function machinesOf({ db, origin }: Site): Machines {
-  const instances = new InstanceService(db, { rootUrl: origin, rootPublicKeys: () => ['PEM'], ...testInstanceClients, meshLoginServer: 'https://mesh.koala.test', registry: '100.64.0.1:5001', imageTag: 'v1', domain: '' },
-    { createPreAuthKey: async () => ({ key: 'preauth' }), removeNode: async () => undefined })
+export async function machinesOf({ db, origin }: Site): Promise<Machines> {
+  const { headscale, mesh } = await meshStandIn()
+  const instances = new InstanceService(db, { rootUrl: origin, rootPublicKeys: () => ['PEM'], ...testInstanceClients, meshLoginServer: 'https://mesh.koala.test', registry: '100.64.0.1:5001', imageTag: 'v1', domain: '' })
   const machines: MachineService = new MachineService({
     store: db.machines,
     devices: { status: localAgentStatus, tell: tellDevice, ask: askDevice, drop: dropDevice },
@@ -80,8 +91,8 @@ export function machinesOf({ db, origin }: Site): Machines {
     store: db.machines,
     clients: machineClientsAt(db),
     settings: { url: origin, meshLoginServer: 'https://mesh.koala.test' },
-    mesh: { createPreAuthKey: async () => ({ key: 'preauth' }), removeNode: async () => undefined },
-    koala: { of: async () => ({ url: origin, audience: 'site-instance' }) },
+    mesh,
+    koala: { of: async () => ({ url: origin, audience: 'site-instance' }), machineAddress: (machine) => instances.machineAddress(machine) },
     followers: { joined: (machine) => machines.adopt(machine), removed: (machine) => machines.forget(machine), changed: async () => undefined },
     toOwner: { machinesChanged: () => undefined },
     toMachines: { removed: () => false, koala: () => false, online: () => false },
@@ -98,6 +109,7 @@ export function machinesOf({ db, origin }: Site): Machines {
   return {
     machines,
     accounts,
+    headscale,
     join: async (name, code) => {
       const outcome = await accounts.join(code, { hostname: name, rootDir: `/home/me/${name}` })
       if (!outcome.ok) throw new Error(outcome.error)

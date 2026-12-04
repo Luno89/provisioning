@@ -1,6 +1,6 @@
 import dns from 'node:dns/promises';
 import { addressProblem, asPerson, BaseService, type Database, decryptValue, type DeploymentMetadata, type SecretKey } from '../../platform/index.js';
-import type { ClusterService, ClusterProxyService, HeadscaleService } from '../../infrastructure/index.js';
+import type { ClusterService, ClusterProxyService } from '../../infrastructure/index.js';
 import { cannotChat, listProviders, routeProvider, type ModelProvider, type EndpointSource } from '../lib/model-registry.js';
 import { checkEndpointUrl, isMeshAddress, type EndpointRules } from '../lib/endpoint-url-safety.js';
 import { modelOwner } from '../../checks/lib/check-space.js';
@@ -19,7 +19,6 @@ export class ModelService extends BaseService {
     private apps: AppRecords,
     private clusters: ClusterService,
     private proxy: ClusterProxyService,
-    private headscale: HeadscaleService,
     private windows: ServedWindows,
     private masterKey: SecretKey,
     private endpointRules: EndpointRules = {},
@@ -41,13 +40,7 @@ export class ModelService extends BaseService {
   }
 
   private async assertOwnsMeshAddress(userId: string, host: string): Promise<void> {
-    let devices;
-    try {
-      devices = await this.headscale.listUserDevices(userId);
-    } catch (err) {
-      throw new Error(`Cannot verify ownership of ${host} — the mesh is unreachable (${(err as Error).message})`);
-    }
-    const owned = devices.some((d) => d.ipAddresses.includes(host));
+    const owned = (await this.db.machines.getLocalAgentDevices()).some((machine) => machine.ownerId === userId && machine.meshIp === host);
     if (!owned) {
       throw new Error(`${host} is not one of your machines. Join it under My Machines first.`);
     }

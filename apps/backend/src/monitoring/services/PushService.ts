@@ -1,8 +1,9 @@
 import { randomUUID } from 'crypto';
 import webPush from 'web-push';
 import type { MonitoringStore } from '../store.js';
+import { deviceLabel } from '../../platform/index.js';
 import {
-  TEST_PUSH, deviceLabel, gone, pushPayload, subscriptionProblem,
+  TEST_PUSH, gone, pushPayload, subscriptionProblem,
   type PushDevice, type PushKeys, type PushMessage, type PushSubscriptionRecord, type VapidKeys,
 } from '../lib/web-push.js';
 

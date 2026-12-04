@@ -2,7 +2,9 @@ import path from 'path';
 import { v4 as uuidv4 } from 'uuid';
 import { JOIN_PROGRESS, type MachineJoinView } from '@koala/engine-core/machine-join';
 import { progressOf } from '@koala/engine-core/machine-progress';
-import { allowed, asPerson, type LocalAgentDeviceMetadata } from '../../platform/index.js';
+import { allowed, asPerson, type LocalAgentDeviceMetadata, type MeshRefusal } from '../../platform/index.js';
+import { failureOf } from '@koala/engine-core/failures';
+import { meshRechecked, meshReported, type MeshChange } from '../lib/mesh-trust.js';
 import { runResourceOf, type MachineCaller } from '../../instances/index.js';
 import { machineKeyEnds, type KeyReplacement } from '@koala/engine-core/root-client';
 import type { KeyReplaced } from '../lib/machines.js';
@@ -26,6 +28,7 @@ export interface AccountMachine {
   rootDir: string;
   os?: string | undefined;
   meshIp?: string | undefined;
+  meshRefusal?: MeshRefusal | undefined;
   createdAt: string;
   lastSeenAt?: string | undefined;
 }
@@ -70,7 +73,7 @@ export interface OwnerBrowsers {
 export interface MachineAccountsDeps {
   store: Store;
   settings: { url: string; meshLoginServer?: string | undefined; registry?: string | undefined };
-  koala: { of(ownerId: string): Promise<KoalaPlace | undefined> };
+  koala: { of(ownerId: string): Promise<KoalaPlace | undefined>; machineAddress(machine: AccountMachine): Promise<void> };
   followers: MachineFollowers;
   toMachines: MachineMessages;
   toOwner: OwnerBrowsers;
@@ -80,6 +83,7 @@ export interface MachineAccountsDeps {
   mesh?: {
     createPreAuthKey(ownerId: string, opts?: { reusable?: boolean; expirySeconds?: number }): Promise<{ key: string }>;
     removeNode?(ownerId: string, meshIp: string): Promise<void>;
+    meshAddresses(ownerId: string): Promise<string[]>;
   } | undefined;
   now?: (() => Date) | undefined;
 }
@@ -98,6 +102,7 @@ export const accountMachineOf = (device: LocalAgentDeviceMetadata): AccountMachi
   rootDir: device.rootDir,
   ...(device.os ? { os: device.os } : {}),
   ...(device.meshIp ? { meshIp: device.meshIp } : {}),
+  ...(device.meshRefusal ? { meshRefusal: device.meshRefusal } : {}),
   createdAt: device.createdAt,
   ...(device.lastSeenAt ? { lastSeenAt: device.lastSeenAt } : {}),
 });
@@ -301,6 +306,12 @@ export class MachineAccounts {
     const device = await this.byId(deviceId);
     if (!device?.koalaWanted) return { ok: true, value: { placing: false } };
     if (!this.deps.installs) return { ok: false, status: 503, error: 'this Koala does not put Koala on machines' };
+    if (!device.meshIp && device.meshRefusal) {
+      const error = `${device.name} is not on your private network: ${device.meshRefusal.reason}`;
+      await this.deps.store.updateLocalAgentDevice(device.id, { set: { koalaRefused: { reason: error, at: this.now().toISOString() } }, unset: ['koalaWanted'] });
+      this.deps.toOwner.machinesChanged(device.ownerId);
+      return { ok: false, status: 409, error };
+    }
     const refused = async (refusal: { status: number; error: string }): Promise<void> => {
       if (refusal.status !== 409 || device.meshIp) {
         await this.deps.store.updateLocalAgentDevice(device.id, { set: { koalaRefused: { reason: refusal.error, at: this.now().toISOString() } }, unset: ['koalaWanted'] });
@@ -377,9 +388,34 @@ export class MachineAccounts {
     const meshIp = meshAddress(raw);
     if (!meshIp) return;
     const device = await this.byId(deviceId);
-    if (!device || device.meshIp === meshIp) return;
-    await this.deps.store.updateLocalAgentDevice(device.id, { set: { meshIp } });
+    if (!device) return;
+    const asked = await this.heldMeshAddresses(device, meshIp);
+    if ('held' in asked) await this.meshChanged(device, meshReported(device, meshIp, asked.held, this.now().toISOString()));
+  }
+
+  async checkMeshAddress(device: LocalAgentDeviceMetadata): Promise<void> {
+    if (!device.meshIp) return;
+    const asked = await this.heldMeshAddresses(device, device.meshIp);
+    if ('held' in asked) await this.meshChanged(device, meshRechecked(device, asked.held, this.now().toISOString()));
+  }
+
+  private async heldMeshAddresses(device: LocalAgentDeviceMetadata, meshIp: string): Promise<{ held: string[] } | { notAskedYet: string }> {
+    if (!this.deps.mesh) throw new Error(`${device.name}'s mesh address ${meshIp} cannot be checked: ${NO_MESH}`);
+    try {
+      return { held: await this.deps.mesh.meshAddresses(device.ownerId) };
+    } catch (err) {
+      const failure = failureOf(err);
+      if (failure.kind === 'final') throw new Error(`${device.name}'s mesh address ${meshIp} cannot be checked: the private network refused to say which addresses are its owner's (${failure.reason})`);
+      console.warn(`[machines] ${device.name}'s mesh address ${meshIp} is left as it was: the private network could not be asked just now (${failure.reason})`);
+      return { notAskedYet: failure.reason };
+    }
+  }
+
+  private async meshChanged(device: LocalAgentDeviceMetadata, change: MeshChange | undefined): Promise<void> {
+    if (!change || !await this.deps.store.updateLocalAgentDevice(device.id, change)) return;
+    const { meshIp: _formerIp, meshRefusal: _formerRefusal, ...rest } = device;
+    await this.deps.koala.machineAddress(accountMachineOf({ ...rest, ...change.set }));
     this.deps.toOwner.machinesChanged(device.ownerId);
-    await this.deps.followers.changed(device.ownerId).catch((err: Error) => console.warn(`[machines] ${device.name}'s mesh address is recorded, but its Koala could not be told: ${err.message}`));
+    await this.deps.followers.changed(device.ownerId).catch((err: Error) => console.warn(`[machines] ${device.name}'s mesh address changed, but its Koala could not be told: ${err.message}`));
   }
 }

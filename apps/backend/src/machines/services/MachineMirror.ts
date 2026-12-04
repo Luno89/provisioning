@@ -8,7 +8,9 @@ export interface MachineMirrorDeps {
   machines: { adopt(machine: AccountMachine): Promise<void>; forget(machine: AccountMachine): Promise<void> };
 }
 
-const IDENTITY = ['ownerId', 'name', 'rootDir', 'os', 'meshIp', 'createdAt', 'lastSeenAt'] as const;
+const IDENTITY = ['ownerId', 'name', 'rootDir', 'os', 'meshIp', 'meshRefusal', 'createdAt', 'lastSeenAt'] as const;
+
+const same = (here: unknown, there: unknown): boolean => JSON.stringify(here) === JSON.stringify(there);
 
 const identityOf = (machine: AccountMachine): Partial<LocalAgentDeviceMetadata> =>
   Object.fromEntries(IDENTITY.map((field) => [field, machine[field]])) as Partial<LocalAgentDeviceMetadata>;
@@ -38,7 +40,7 @@ export class MachineMirror {
       const known = here.get(machine.id);
       here.delete(machine.id);
       if (known) {
-        const changed = IDENTITY.filter((field) => known[field] !== machine[field]);
+        const changed = IDENTITY.filter((field) => !same(known[field], machine[field]));
         if (changed.length) await this.deps.store.updateLocalAgentDevice(machine.id, { set: identityOf(machine), unset: changed.filter((field) => machine[field] === undefined) });
         continue;
       }

@@ -66,7 +66,7 @@ async function listening(app: express.Express): Promise<{ url: string; io: Socke
   return { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, io };
 }
 
-const mesh = { createPreAuthKey: async () => ({ key: 'k' }), removeNode: async () => undefined };
+const mesh = { createPreAuthKey: async () => ({ key: 'k' }), removeNode: async () => undefined, meshAddresses: async () => ['100.64.0.9'] };
 
 type Told = Hearing<{ url: string; resource: string } | null>;
 
@@ -110,7 +110,7 @@ async function rootAndInstance(before?: (instanceDb: Database) => Promise<void>,
     serviceChanged: (changed) => rootSide?.instanceArrived(changed),
     rootUrl: root.url, rootPublicKeys: () => [publicKeyPem(identityKeysFrom(pem).publicKey)], ...testInstanceClients, registry: 'r', imageTag: 't', domain: 'koala.test', meshLoginServer: 'https://mesh.koala.test',
     reach: new InstanceReach({ open: true, domain: 'koala.test' }),
-  }, mesh);
+  });
   const joined = { value: await koalaPlacedAndUp(instances, rootDb, 'bo', { id: 'bo-desktop', name: 'bo-desktop', meshIp: '100.64.0.9' }, 'bobby') };
   const { instanceId, token } = joined.value;
   const reported = await instances.report(instanceId, token, { status: 'ready', url: instance.url });
@@ -126,7 +126,7 @@ async function rootAndInstance(before?: (instanceDb: Database) => Promise<void>,
     role: roleFromEnv({ ROLE: 'root', ROOT_IDENTITY_KEY: pem }),
     db: rootDb, io: root.io, dataKey: KEY, publicUrl: root.url, mesh, meshLoginServer: 'https://mesh.koala.test', clients: machineClientsAt(rootDb, root.url),
     devices: recordingDevices(), projects: new ProjectRepoService(rootDb, {} as GiteaService, KEY, undefined, { refusals: unexpectedRefusals }),
-    instances: () => ({ service: instances, tellInstance }),
+    instances: () => ({ service: instances, places: instances, tellInstance }),
     dependencies: new DependencyStates({ process: 'backend', described: ['mongo', 'temporal'] }),
   });
   closers.push(async () => { await rootSide?.watched?.close(); });

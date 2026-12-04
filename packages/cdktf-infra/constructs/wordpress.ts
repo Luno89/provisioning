@@ -73,6 +73,7 @@ export class WordPressApp extends Construct {
       timeout: HELM_CEILING_SECONDS,
       name: "wordpress",
       chart: "oci://registry-1.docker.io/bitnamicharts/wordpress",
+      version: "34.2.6",
       namespace: ns.metadata.name,
       set: helmValues,
     });

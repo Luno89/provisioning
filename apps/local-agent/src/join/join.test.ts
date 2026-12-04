@@ -167,12 +167,12 @@ describe('running the command again', () => {
     return { world, again, ranAgain };
   }
 
-  it('replaces the machine it joined as, and finds every stage after the join already done, asking no password', async () => {
+  it('replaces the machine it joined as, finds every stage after the join already done but the agent, which it restarts on the new settings, asking no password', async () => {
     const { world, again } = await joinedTwice();
     expect(world.joins.map((body) => body.replaces)).toEqual(['', 'token-for-device-1']);
     expect(statesOf(again.root).filter((state) => !state.endsWith('started'))).toEqual([
       'join done', 'mesh already-done', 'k3s-config already-done', 'k3s-firewall already-done', 'k3s-uninstall already-done',
-      'k3s already-done', 'k3s-sudo already-done', 'helm already-done', 'service already-done',
+      'k3s already-done', 'k3s-sudo already-done', 'helm already-done', 'service done',
     ]);
   });
 

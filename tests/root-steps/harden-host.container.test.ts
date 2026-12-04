@@ -19,6 +19,7 @@ describe('root\'s hardening on AlmaLinux', () => {
     expect((await inStepVm(vm, 'systemctl is-enabled dnf-automatic.timer')).out.trim()).toBe('enabled');
     expect((await inStepVm(vm, 'sudo cat /etc/docker/daemon.json')).out).toMatch(/"selinux-enabled": true/);
     expect((await inStepVm(vm, 'sudo ausearch -m AVC,USER_AVC,SELINUX_ERR -ts boot')).out).toMatch(/<no matches>/);
+    expect((await inStepVm(vm, 'command -v unzip')).code, 'root has no unzip to unpack Terraform\'s pinned providers with').toBe(0);
   });
 
   it('changes nothing when run again, as an update runs it', async () => {
@@ -27,6 +28,17 @@ describe('root\'s hardening on AlmaLinux', () => {
     const ran = await runStep(vm, 'scripts/root-node/harden-host.sh', { LAB: '1' });
     expect(ran.code, ran.out).toBe(0);
     expect((await inStepVm(vm, `sudo cat ${files} | sha256sum`)).out).toBe(before);
+  });
+
+  it('leaves restic where backup.sh and restore.sh find it when an operator runs them with sudo, and keeps it when run again', async () => {
+    const installed = (await inStepVm(vm, 'sudo stat -c %Y /usr/local/bin/restic')).out.trim();
+    const again = await runStep(vm, 'scripts/root-node/harden-host.sh', { LAB: '1' });
+    expect(again.code, again.out).toBe(0);
+    expect((await inStepVm(vm, 'sudo stat -c %Y /usr/local/bin/restic')).out.trim(), 'hardening again downloaded restic again').toBe(installed);
+    for (const [script, args] of [['backup.sh', []], ['restore.sh', ['latest']]] as const) {
+      const ran = await runStep(vm, `scripts/root-node/${script}`, { REPO_DIR: '/var/empty' }, args);
+      expect(ran.out, `${script} as an operator runs it`).not.toMatch(/restic is not/);
+    }
   });
 
   it('runs its daily security update to the end, restarting what the update left running on old libraries', async () => {

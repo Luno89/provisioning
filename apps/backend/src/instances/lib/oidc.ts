@@ -240,7 +240,8 @@ export const registrationMetadata = (client: Omit<ClientRegistration, 'clientId'
   return metadata;
 };
 
-export const signInWaitingFor = (instance: Pick<InstanceRecord, 'signIn' | 'url'>): string | undefined => {
+export const signInWaitingFor = (instance: Pick<InstanceRecord, 'signIn' | 'url' | 'machine' | 'meshRefusal'>): string | undefined => {
+  if (instance.meshRefusal) return `your Koala's machine${instance.machine ? ` ${instance.machine}` : ''} is not on your private network: ${instance.meshRefusal.reason}`;
   if (!instance.signIn) return SIGN_IN_KEY_NOT_NAMED.instance;
   return instance.url ? undefined : ADDRESS_NOT_HEARD.instance;
 };

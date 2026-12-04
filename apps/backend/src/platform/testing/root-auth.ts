@@ -16,6 +16,7 @@ import type { RootSignIn } from '../../instances/services/RootSignIn.js';
 import { oidcProviderRouter } from '../../instances/routes/oidc-provider.js';
 import { rootClientRouter } from '../../instances/routes/sign-in.js';
 import { rootProviderFor, rootWebSignInFor } from '../../instances/wiring/sign-in.js';
+import { unwatchedMachineTokens } from '../../instances/testing/registration-code.js';
 import { INTERACTION_PATH, OIDC_PATH } from '../../instances/lib/oidc.js';
 
 const ROOT_SIGNING = identityKeysFrom(generateIdentityKey());
@@ -41,7 +42,7 @@ export function rootAuthOver(db: Database, deps: Pick<AuthDeps, 'open'> & Partia
   const webKeys = identityKeysFrom(generateIdentityKey());
   const provider = rootProviderFor({
     role: { role: 'root', signing: deps.signing ?? ROOT_SIGNING } as never,
-    publicUrl, keys: { session: ROOT_SESSIONS, data: ROOT_DATA }, db, proxied: false, reach: deps.instanceReach ?? new InstanceReach({ open: true }), webKeys,
+    publicUrl, keys: { session: ROOT_SESSIONS, data: ROOT_DATA }, db, proxied: false, reach: deps.instanceReach ?? new InstanceReach({ open: true }), webKeys, machineTokens: unwatchedMachineTokens,
   })!;
   revocations.listen((revoked) => provider.revoke(revoked));
   let mounted = false;

@@ -7,7 +7,6 @@ import { type MailReputationView, getMailReputation } from './mail-reputation'
 import { useSetMyWatch } from './instance-watch'
 import { startBackend } from '../../../test/backend/site'
 import { mutated } from '../../../test/backend/hooks'
-import { outsideThisTier } from '../../../test/backend/outside'
 import type { Wire } from '../../../test/backend/wire'
 import { anyOf } from '../../../../../backend/src/platform/lib/test-matchers'
 import { identityRouter } from '../../../../../backend/src/instances/routes/identity'
@@ -17,7 +16,6 @@ import { InstanceService, instanceIdFor } from '../../../../../backend/src/insta
 import { DependencyWatch, type WatchView as BackendDependencies } from '../../../../../backend/src/instances/services/DependencyWatch'
 import { MailReputation, type MailReputationView as BackendMailView } from '../../../../../backend/src/platform/services/MailReputation'
 import { roleFromEnv } from '../../../../../backend/src/platform/lib/platform-role'
-import type { HeadscaleService } from '../../../../../backend/src/infrastructure/services/HeadscaleService'
 import { DEPENDENCY_SOURCES } from '../../../../../backend/src/platform/lib/osv'
 import { testInstanceClients } from '../../../../../backend/src/instances/testing/placed-koala'
 
@@ -33,7 +31,7 @@ const backend = await startBackend(({ api, db, auth, origin }) => {
     registry: '',
     imageTag: 'dev',
     domain: DOMAIN,
-  }, outsideThisTier<HeadscaleService>('Headscale'), () => new Date(), () => undefined)
+  }, () => new Date(), () => undefined)
   api.use('/identity', identityRouter({
     servesTenants: true,
     accounts: { identity, signedIn: (req) => auth.userOf(req), reachOf: async (instanceId) => (await db.instances.getWatch(instanceId))?.reach },

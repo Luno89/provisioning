@@ -34,6 +34,10 @@ export function selinuxDenials(ausearch: string): string[] {
 
 export interface Report { status: string; detail?: string | undefined }
 
+const PLATFORM_LOG = /\/app\/apps\/backend\/data\/logs\/platform-[\w.-]*?\.log/g;
+
+export const platformLogsNamed = (failure: string): string[] => [...new Set(failure.match(PLATFORM_LOG) ?? [])];
+
 export function noted(trail: Report[], next: Report): Report[] {
   const last = trail[trail.length - 1];
   if (last && last.status === next.status && last.detail === next.detail) return trail;
@@ -96,4 +100,44 @@ export function carriedFrom(text: string): Carried {
     if (read[field] === undefined || read[field] === '') throw new Error(`the kept rehearsal carries no ${field}, so its candidate steps cannot resume: run it again with --keep from the start`);
   }
   return read as unknown as Carried;
+}
+
+const quotedForShell = (value: string): string => `'${value.replace(/'/g, `'\\''`)}'`;
+
+export const LAB_DOMAIN = 'koala.internal';
+export const ROOT_LAN = '10.77.0.1';
+export const LAB_LAN = '10.77.0.0/24';
+export const ROOT_API_PORT = 3001;
+export const ROOT_URL = `http://app.${LAB_DOMAIN}:${ROOT_API_PORT}`;
+export const ROOT_REPO = '/opt/nowrinkles';
+export const ROOT_ORIGIN = '/opt/nowrinkles-origin.git';
+
+export const bootstrapScript = (k3sUrl: string, env: Record<string, string> = {}): string => [
+  'set -euo pipefail',
+  `export K3S_MIRROR=${k3sUrl} CERTIFICATES=internal DOMAIN=${LAB_DOMAIN} PUBLIC_URL=${ROOT_URL}`,
+  ...Object.entries(env).map(([name, value]) => `export ${name}=${quotedForShell(value)}`),
+  `bash ${ROOT_REPO}/scripts/root-node/bootstrap.sh > /tmp/bootstrap.log 2>&1 || { tail -60 /tmp/bootstrap.log; exit 1; }`,
+].join('\n');
+
+export interface RehearsedRoot { commit: string; at: string }
+
+export function rehearsedRootFrom(text: string | undefined): RehearsedRoot | undefined {
+  if (text === undefined) return undefined;
+  const record = JSON.parse(text) as Partial<RehearsedRoot>;
+  if (!record.commit) throw new Error('the rehearsal\'s record of its last passed candidate names no commit');
+  return { commit: record.commit, at: record.at ?? '' };
+}
+
+export function standIn(named: string | undefined, recorded: RehearsedRoot | undefined): { commit: string; why: string } {
+  if (named) return { commit: named, why: 'named by RELEASE_LIVE_STAND_IN' };
+  if (recorded) return { commit: recorded.commit, why: `the last candidate the rehearsal passed, on ${recorded.at}` };
+  throw new Error('no candidate has passed the rehearsal yet, so no root is known to run: name one with RELEASE_LIVE_STAND_IN=<commit>');
+}
+
+export function setupCodeFrom(printed: string): string {
+  const lines = printed.split('\n');
+  const at = lines.findIndex((line) => line.includes('with this setup code in the invite field:'));
+  const code = at < 0 ? undefined : lines[at + 1]?.trim();
+  if (!code || !/^[0-9a-f]{32}$/.test(code)) throw new Error('bootstrap.sh printed no setup code for the first account');
+  return code;
 }

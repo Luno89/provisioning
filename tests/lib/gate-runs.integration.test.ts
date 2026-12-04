@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { codeCommitOf, ignoredIn, leaksIn, pushedGates, writeRecord } from './gate-runs.js';
+import { codeCommitOf, ignoredIn, leaksIn, pushedGates, readRehearsedRoot, recordRehearsedRoot, writeRecord } from './gate-runs.js';
 import { checkedThrough } from './gates.js';
 
 const repos: string[] = [];
@@ -85,5 +85,19 @@ describe('which commit a step\'s pass belongs to', () => {
     const changed = commit(repo, 'src/a.ts', 'two', 'more code');
     expect(codeCommitOf(repo, changed)).toBe(changed);
     expect(checkedThrough(pushedGates(repo, changed))).toEqual([]);
+  });
+});
+
+describe('the last candidate the release rehearsal passed', () => {
+  it('is kept beside the gate records, shared by every worktree, and the newest pass replaces the one before', () => {
+    const repo = repoWith({ 'src/index.ts': 'x' }, '');
+    const head = run(repo, 'rev-parse', 'HEAD');
+    expect(readRehearsedRoot(repo)).toBeUndefined();
+    recordRehearsedRoot(repo, 'c'.repeat(40), new Date('2026-12-03T10:00:00.000Z'));
+    recordRehearsedRoot(repo, head, new Date('2026-12-04T10:00:00.000Z'));
+    const worktree = join(repo, '..', `${repo.split('/').at(-1)}-tree`);
+    repos.push(worktree);
+    run(repo, 'worktree', 'add', '-q', '--detach', worktree);
+    expect(readRehearsedRoot(worktree)).toEqual({ commit: head, at: '2026-12-04T10:00:00.000Z' });
   });
 });

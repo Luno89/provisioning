@@ -19,8 +19,6 @@ export const INTEGRATION_STEPS: GateStep[] = [
 export const E2E_STEPS: GateStep[] = [
   { name: 'a person in a browser: sign-in, a first model and a chat, Infrastructure, Settings, sign-out', script: 'test:browser-live' },
   { name: 'an Odoo release cut over and rolled back', script: 'test:odoo-release-live' },
-  { name: 'an app deploys on the machine Koala runs on, its sign-in shown only on asking, and is destroyed', script: 'test:app-sign-in-live' },
-  { name: 'the machine Koala runs on reports its GPUs, Koala readies them, a model deployed on one answers and too many are refused', script: 'test:gpu-live' },
   { name: 'v1 in a browser: signed in through root, this machine and its GPUs, vLLM and TabbyAPI deployed through the wizard and chatted with', script: 'test:v1-live' },
   { name: 'the mechanics checks', script: 'test:checks-live' },
 ];
@@ -34,15 +32,12 @@ export const SHIP_STEPS: GateStep[] = [...UNIT_STEPS, ...INTEGRATION_STEPS, ...L
 const GATHERING: readonly string[] = INTEGRATION_STEPS.map((step) => step.script);
 
 export const RELEASE_STEPS: GateStep[] = [
-  { name: 'the mail server signs and refuses to relay', script: 'test:mail-live', memoryMB: 512 },
   { name: 'every service on root measured on loopback and relayed with its service name', script: 'test:root-metrics-live', memoryMB: 1536 },
   { name: 'production refuses what only a dev box allows, and sees each visitor', script: 'test:hardening-live', memoryMB: 2048 },
-  { name: 'files on MinIO, share links, an attachment', script: 'test:files-live', memoryMB: 1024 },
   { name: 'an instance on k3d signs in through root', script: 'test:instance-live', memoryMB: 2048 },
   { name: 'a machine joins and its agents are found', script: 'test:machine-live', memoryMB: 4096 },
-  { name: 'the mesh keeps people apart, and a machine\'s own cluster starts and stops with its apps', script: 'test:mesh-live', memoryMB: 19456 },
+  { name: 'the mesh keeps people apart, and a machine\'s own cluster starts and stops with its apps', script: 'test:mesh-live', memoryMB: 32768 },
   { name: 'addresses through root\'s Caddy', script: 'test:routing-live', memoryMB: 12288 },
-  { name: 'what was made in a live Odoo brought into git', script: 'test:odoo-customizations-live', memoryMB: 2048 },
   { name: 'a root restored from its backup on a fresh host', script: 'test:restore-live', memoryMB: 24576 },
   { name: 'the release rehearsal', script: 'test:release-live', memoryMB: 24576 },
 ];

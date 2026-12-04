@@ -98,12 +98,21 @@ const telemetry = { otlpEndpoint: undefined };
 const noCluster = { here: { root: false } };
 
 describe('dependenciesOf', () => {
-  it('describes for an instance\'s backend every service the chart gives it, and root', () => {
+  it('describes for an instance\'s backend every service the chart gives it, its own cluster, and root', () => {
     const backend = {
       koalaProcess: 'backend', telemetry, clusters: { here: { root: false, koalaMachineId: 'desk' } },
       tenant: { webTools: { searxngUrl: 'http://searxng:8080', crawl4aiUrl: 'http://crawl4ai:11235' } },
     } as unknown as BackendSettings;
-    expect(dependenciesOf(backend)).toEqual(['mongo', 'temporal', 'collector', 'minio', 'gitea', 'infisical', 'registry', 'searxng', 'crawl4ai', 'quickwit', 'qdrant', 'tei', 'root']);
+    expect(dependenciesOf(backend)).toEqual(['mongo', 'temporal', 'collector', 'cluster', 'minio', 'gitea', 'infisical', 'registry', 'searxng', 'crawl4ai', 'quickwit', 'qdrant', 'tei', 'root']);
+  });
+
+  it('describes this Koala\'s own cluster for every process of an instance that runs in one, and for none of root\'s or the host worker', () => {
+    const inCluster = { root: false, koalaMachineId: 'desk' };
+    expect(DEPENDENCIES.cluster).toEqual({ name: 'this Koala\'s own cluster (Kubernetes)', checkedBy: 'GET /readyz on its API server, through ClusterAccess' });
+    expect(dependenciesOf({ koalaProcess: 'worker-engine', telemetry, clusters: { here: inCluster }, tenant: { webTools: {} } } as unknown as EngineWorkerSettings)).toContain('cluster');
+    expect(dependenciesOf({ koalaProcess: 'worker-cluster', telemetry, clusters: { here: inCluster } } as unknown as ClusterWorkerSettings)).toContain('cluster');
+    expect(dependenciesOf({ koalaProcess: 'worker-host', telemetry, clusters: { here: inCluster } } as unknown as HostWorkerSettings)).not.toContain('cluster');
+    expect(dependenciesOf({ koalaProcess: 'backend', telemetry, clusters: { here: { root: true } } } as unknown as BackendSettings)).not.toContain('cluster');
   });
 
   it('describes nothing a process has no setting for: no collector without a cluster or an endpoint, no web tools not given', () => {

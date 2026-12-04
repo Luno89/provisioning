@@ -1,10 +1,10 @@
 import path from 'path';
 import { fileURLToPath } from 'url';
-import fs from 'fs/promises';
 import { existsSync } from 'fs';
 import { execFileSync } from 'child_process';
 import dotenv from 'dotenv';
 import { childEnv } from '@koala/engine-core/child-env';
+import { writePrivate } from '@koala/engine-core/files';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '../../../../');
@@ -74,7 +74,7 @@ async function main() {
   }
 
   const outPath = path.join(ROOT, '.rclone-runtime.conf');
-  await fs.writeFile(outPath, lines.join('\n'), { mode: 0o600 });
+  await writePrivate(outPath, lines.join('\n'));
   process.stdout.write(outPath);
 }
 

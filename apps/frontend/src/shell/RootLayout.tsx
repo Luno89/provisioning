@@ -12,7 +12,7 @@ import { AppDashboard } from '../features/infrastructure';
 import { errorMessage } from '../api/client';
 import { releaseKeys, type OdooRelease } from '../features/releases';
 import { useCan, useShellStore, startHistorySync } from '../features/platform';
-import { disconnectShared, heardChange, onReconnected, pauseShared, reconnectSocket, signOut, useSocketEvent } from '../features/platform';
+import { askedWhoIsSignedIn, disconnectShared, heardChange, onReconnected, onRefused, pauseShared, reconnectSocket, signOut, useSocketEvent } from '../features/platform';
 import { getMe, logout, resumePathFrom, signInKeys, signInPlace } from '../features/platform';
 import { getMyInstance, identityKeys, INSTANCE_GO_URL } from '../features/instances';
 import { NoInstance } from '../features/instances';
@@ -66,6 +66,8 @@ export function RootLayout() {
   }, [user]);
 
   useEffect(() => onReconnected(() => { void heardChange(queryClient); }), [queryClient]);
+
+  useEffect(() => onRefused(() => { void askedWhoIsSignedIn(getMe, () => setUser(null)); }), [setUser]);
 
   useEffect(() => {
     let stopped = false;

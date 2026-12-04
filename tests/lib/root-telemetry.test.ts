@@ -26,6 +26,15 @@ const scrapes = config.receivers.prometheus.config.scrape_configs;
 const metricPorts = /^METRIC_PORTS="([0-9 ]+)"$/m.exec(read('scripts/root-node/root-telemetry.sh'))![1]!.split(' ');
 const published = (file: string, service: string): string[] => yaml<Compose>(file).services[service]!.ports ?? [];
 
+describe('root\'s cluster stack', () => {
+  it('is applied with Terraform\'s providers from Koala\'s pinned mirror, built and checked before Terraform first runs, never fetched from the registry', () => {
+    const script = read('scripts/root-node/root-telemetry.sh');
+    const mirrored = script.indexOf('sh scripts/terraform-providers.sh "$REPO_DIR/bin/terraform-providers"');
+    expect(mirrored, 'root-telemetry.sh builds no provider mirror').toBeGreaterThan(-1);
+    expect(mirrored).toBeLessThan(script.indexOf('scripts/ensure-cluster-stack.ts'));
+  });
+});
+
 describe('the host collector on root', () => {
   it('scrapes each of root\'s services on loopback, every target labelled with exactly one service name', () => {
     const labelled = scrapes.flatMap((scrape) => scrape.static_configs.map((statics) => {

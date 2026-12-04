@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { pushCommands } from './git-pack.js';
+import { commandsReader, pushCommands } from './git-pack.js';
 import { mayPushRef, machineBranch, machineFolder } from './machine-branches.js';
 
 const pkt = (line: string): string => `${(line.length + 4).toString(16).padStart(4, '0')}${line}`;
@@ -26,6 +26,25 @@ describe('reading what a push changes', () => {
 
   it('takes the empty probe git sends before a push larger than one request, which names no branch', () => {
     expect(pushCommands(Buffer.from('0000'))).toEqual({ ok: true, updates: [], end: 4 });
+  });
+
+  it('reads a push however its bytes arrive, taking each new piece once', () => {
+    const body = Buffer.concat([
+      Buffer.from(pkt(`${ZERO} ${A} refs/heads/machine/dev-1/run-1\0report-status\n`)),
+      Buffer.from(pkt(`${A} ${ZERO} refs/heads/old\n`)),
+      Buffer.from('0000PACK'),
+    ]);
+    const reader = commandsReader();
+    const answers = [...body].map((byte) => reader.read(Buffer.from([byte])));
+    expect(answers.findIndex((answer) => answer.ok)).toBe(body.indexOf('PACK') - 1);
+    expect(answers[body.indexOf('PACK') - 1]).toEqual(pushCommands(body));
+    expect(answers.slice(0, body.indexOf('PACK') - 1).every((answer) => !answer.ok && answer.incomplete)).toBe(true);
+  });
+
+  it('refuses a body that is not git\'s push commands as soon as its first bytes show it', () => {
+    const reader = commandsReader();
+    expect(reader.read(Buffer.from('PA'))).toEqual({ ok: false, why: 'the push ended before its commands did', incomplete: true });
+    expect(reader.read(Buffer.from('CK'))).toEqual({ ok: false, why: 'the push does not start with git\'s commands' });
   });
 });
 

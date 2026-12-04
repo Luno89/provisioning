@@ -58,7 +58,6 @@ export { allowed, asPerson, authorize, claimsOf, clusterResource, holds, operato
 export type { Actions, BearerSignIn, Claim, ClaimedUser, ClaimSettings, Decision, Principal, Resource, SessionPermission, SessionPlace, SessionView } from './lib/permissions.js';
 export { claimSettingsFrom, holdsAccounts, roleFromEnv, servesTenants, signsInThroughRoot } from './lib/platform-role.js';
 export type { PlatformRole, RoleConfig } from './lib/platform-role.js';
-export { writePrivate } from './lib/private-file.js';
 export { ProcessFailed, succeeded } from '@koala/engine-core/processes';
 export type { Followed, Io, ProcessResult, ProcessRun, Processes, Streams } from '@koala/engine-core/processes';
 export { addressProblem } from './lib/public-address.js';
@@ -84,12 +83,12 @@ export { TEMPORAL_JWKS_PATH, temporalApiKey, temporalJwks } from './lib/temporal
 export { connectTemporalAs, getTemporalClient, setUpTemporal, givenDeletingMarks, refuseWorkWith, resolveOwnersWith } from './lib/temporal-client.js';
 export { buildDataConverter } from './lib/temporal-codec.js';
 export { connectTemporalWorker, temporalDial } from './lib/temporal-connection.js';
-export { KOALA_SEARCH_ATTRIBUTES, TEMPORAL_SYSTEM_NAMESPACE, temporalSetUpState, untilConnected, untilTemporalSetUp, type TemporalSetUp, type TemporalSetUpAsks } from './lib/temporal-setup.js';
+export { KOALA_SEARCH_ATTRIBUTES, TEMPORAL_SYSTEM_NAMESPACE, temporalSetUpState, untilConnected, untilTemporalSetUp, type TemporalSetUp, type TemporalSetUpAsks } from '@koala/engine-core/temporal-setup';
 export { temporalTls, temporalTlsProblem } from './lib/temporal-tls.js';
 export { failureReason } from './lib/temporal-failure.js';
 export { innermostMessage } from './lib/innermost-message.js';
 export { isCloudProvider } from './lib/types.js';
-export type { AppSettings, RequestedAppSettings, CloudCredentials, CloudProvider, ClusterMetadata, DeploymentMetadata, InviteMetadata, LocalAgentDeviceMetadata, Mounts, LocalEgressRule, ModelEndpointMetadata, PartialInfo, PendingApprovalMetadata, PipelineRunMetadata, PlatformGrant, ProjectMetadata, ProjectRemoval, ProjectDeletionAsked, ProjectDeletionMode, SignInLink, UserMetadata } from './lib/types.js';
+export type { AppSettings, RequestedAppSettings, CloudCredentials, CloudProvider, ClusterMetadata, DeploymentMetadata, InviteMetadata, LocalAgentDeviceMetadata, MeshRefusal, Mounts, LocalEgressRule, ModelEndpointMetadata, PartialInfo, PendingApprovalMetadata, PipelineRunMetadata, PlatformGrant, ProjectMetadata, ProjectRemoval, ProjectDeletionAsked, ProjectDeletionMode, SignInLink, UserMetadata } from './lib/types.js';
 export { HOST_ACTIVITIES, placesOf, queueOf, QUEUES, roleRuns, WORKFLOWS } from './lib/work-places.js';
 export type { Place } from './lib/work-places.js';
 export { createWorkerLogger } from './lib/worker-logger.js';
@@ -106,6 +105,7 @@ export { createAuth, parseCookie, principalFrom, requireAllowed } from './middle
 export type { Auth, OpenMount, OpenRoute } from './middleware/auth.js';
 export { BrowserSessions, browserSessionsFor } from './services/BrowserSessions.js';
 export { BROWSER_SESSION_COOKIE } from './lib/browser-session.js';
+export { deviceLabel } from './lib/device-label.js';
 export { signInRefusedPage } from './lib/sign-in-pages.js';
 export type { BrowserPerson, PersonThroughRoot, SignInStarted } from './lib/browser-session.js';
 export { signSocketsIn, type SignedInSockets } from './middleware/socket-sign-in.js';

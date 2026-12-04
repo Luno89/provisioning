@@ -1,6 +1,6 @@
 export interface Reference { file: string; line: number; text: string; ref: string; kind: 'image' | 'chart-repository' }
 
-const OWN = /^nowrinkles\//;
+const OWN = /^nowrinkles\/app$/;
 const COMMENT = /^\s*(?:\*|\/\/|\/\*|#(?!!))/;
 
 const SKIPPED = /(\.test\.|\.integration\.test\.|\/testing\/|\.gen\/|node_modules|package-lock\.json|^tests\/|\.md$|^docs\/|dependencies\.pins\.json|^apps\/backend\/dist\/|^apps\/frontend\/public\/|^apps\/backend\/src\/eval\/|\.svg$|\.png$|\.gz$)/;

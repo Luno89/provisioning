@@ -1,13 +1,13 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { scratchFolder } from '@koala/engine-core/files';
 import { X509Certificate } from 'node:crypto';
 import {
   caddyEvent, certificatePathIn, namesFromSubjectAltName, stagingOnlyProblem, withoutSecrets, type IssuedCertificate,
 } from '../../lib/dns-issue-check.js';
 import { ProcessNotStarted, type Processes, type Streams } from '@koala/engine-core/processes';
 import { lineSplitter } from '@koala/provision';
-import { nodeProcesses, nodeRunner, DOCKER_CLIENT, passedOn, succeeded } from '../../../platform/index.js';
+import { nodeRunner, DOCKER_CLIENT, passedOn, succeeded } from '../../../platform/index.js';
 
 
 export interface CaddyIssueRequest {
@@ -34,12 +34,8 @@ const NO_SUCH_CONTAINER = /No such container/i;
 
 const READ_ENV_THEN_RUN = 'while IFS= read -r line && [ -n "$line" ]; do export "$line"; done; exec caddy run --config /etc/caddy/Caddyfile --adapter caddyfile';
 
-export async function buildCaddyImage(image: string, context: string, processes: Processes = nodeProcesses): Promise<void> {
-  await succeeded(processes, { command: 'docker', args: ['build', '-q', '-t', image, context], env: dockerEnv() });
-}
-
 export async function issueWithCaddy(request: CaddyIssueRequest, docker: Processes & Streams = nodeRunner): Promise<CaddyIssueResult> {
-  const folder = mkdtempSync(join(tmpdir(), 'koala-dns-issue-check-'));
+  const folder = scratchFolder('koala-dns-issue-check');
   const container = `koala-dns-issue-check-${request.zone.replace(/[^a-z0-9]/gi, '-')}-${process.pid}`;
   let caddy: { stop(): void } | undefined;
   const removeAll = async (): Promise<void> => {

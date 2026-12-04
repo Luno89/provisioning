@@ -1,9 +1,12 @@
+import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { http, HttpResponse } from 'msw';
 import { interceptHttp } from '../../platform/testing/http.js';
 import { HeadscaleService } from './HeadscaleService.js';
 import { testDataDir } from '../../platform/testing/data-dir.js';
 import { recordingProcesses } from '@koala/engine-core/testing/processes';
+import { decryptValue, encryptValue } from '../../platform/index.js';
 
 const BASE = 'http://headscale.test';
 const server = interceptHttp();
@@ -22,6 +25,27 @@ describe('HeadscaleService', () => {
     const headscale = new HeadscaleService('master-key', { headscaleUrl: BASE }, testDataDir(), docker);
     expect(await headscale.listUserDevices('u1')).toEqual([]);
     expect(docker.ran.map((run) => [run.command, ...run.args])).toEqual([['docker', 'exec', 'provisioning-headscale', 'headscale', 'apikeys', 'create', '--expiration', '87600h']]);
+  });
+
+  it('keeps the api key it made whole and readable by its owner alone, even over a refused one that was readable by everyone', async () => {
+    const dataDir = testDataDir();
+    mkdirSync(dataDir, { recursive: true });
+    const keyFile = path.join(dataDir, '.headscale-api-key');
+    writeFileSync(keyFile, encryptValue('refused-key', 'master-key'), { mode: 0o644 });
+    try {
+      const docker = recordingProcesses(() => ({ stdout: 'made-key\n' }));
+      server.use(
+        http.get(`${BASE}/api/v1/apikey`, () => new HttpResponse(null, { status: 401 })),
+        http.get(`${BASE}/api/v1/user`, ({ request }) => (request.headers.get('authorization') === 'Bearer made-key' ? HttpResponse.json({ users: [{ id: '7', name: 'platform-u1' }] }) : new HttpResponse(null, { status: 401 }))),
+        http.get(`${BASE}/api/v1/node`, () => HttpResponse.json({ nodes: [] })),
+      );
+      await new HeadscaleService('master-key', { headscaleUrl: BASE }, dataDir, docker).listUserDevices('u1');
+      expect(statSync(keyFile).mode & 0o777).toBe(0o600);
+      expect(decryptValue(readFileSync(keyFile, 'utf8'), 'master-key')).toBe('made-key');
+      expect(readdirSync(dataDir)).toEqual(['.headscale-api-key']);
+    } finally {
+      rmSync(dataDir, { recursive: true, force: true });
+    }
   });
 
   it('says why headscale could not make an api key', async () => {
@@ -63,6 +87,18 @@ describe('HeadscaleService', () => {
       { id: '1', name: 'laptop', ipAddresses: ['100.64.0.2'], online: true, lastSeen: 'then' },
       { id: '2', name: 'box', ipAddresses: [], online: false },
     ]);
+  });
+
+  it('lists the addresses the mesh gives a person\'s machines in one call, making no mesh user, and says the status it was refused with', async () => {
+    const asked: string[] = [];
+    server.use(
+      http.get(`${BASE}/api/v1/user`, () => { asked.push('user'); return HttpResponse.json({ users: [] }); }),
+      http.get(`${BASE}/api/v1/node`, ({ request }) => { asked.push(`node ${new URL(request.url).searchParams.get('user')}`); return HttpResponse.json({ nodes: [{ id: '1', ipAddresses: ['100.64.0.2', 'fd7a::2'] }, { id: '2' }] }); }),
+    );
+    expect(await service().meshAddresses('u1')).toEqual(['100.64.0.2', 'fd7a::2']);
+    expect(asked).toEqual(['node platform-u1']);
+    server.use(http.get(`${BASE}/api/v1/node`, () => new HttpResponse(null, { status: 503 })));
+    await expect(service().meshAddresses('u1')).rejects.toMatchObject({ message: 'Failed to list Headscale nodes: HTTP 503', status: 503 });
   });
 
   it('makes a pre-auth key for the person\'s mesh user, reusable and expiring as asked', async () => {

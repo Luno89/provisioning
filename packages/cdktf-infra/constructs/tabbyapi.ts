@@ -3,7 +3,8 @@ import { exposeApp } from "../lib/app-ingress.js";
 import { Namespace } from "../.gen/providers/kubernetes/namespace/index.js";
 import { secretEnv, type SecretEnvEntry } from "../lib/app-secret.js";
 import { AppDeployment } from "../lib/app-deployment.js";
-import { type DeploymentSpecTemplateSpec, type DeploymentSpecTemplateSpecContainer, type DeploymentSpecTemplateSpecVolume } from "../.gen/providers/kubernetes/deployment/index.js";
+import { type DeploymentSpecTemplateSpecContainer } from "../.gen/providers/kubernetes/deployment/index.js";
+import { modelServerPod } from "../lib/model-server-pod.js";
 import { Service } from "../.gen/providers/kubernetes/service/index.js";
 import { defaultServiceType } from "../lib/service-type.js";
 
@@ -261,27 +262,7 @@ export class TabbyApiApp extends Construct {
       },
     };
 
-    const volumes: DeploymentSpecTemplateSpecVolume[] = [
-      {
-        name: "model-cache",
-        hostPath: {
-          path: cacheHostPath,
-          type: "DirectoryOrCreate",
-        },
-      },
-      {
-        name: "shm",
-        emptyDir: {
-          medium: "Memory",
-          sizeLimit: shmSize,
-        },
-      },
-    ];
-
-    const podSpec: DeploymentSpecTemplateSpec = {
-      container: [containerSpec],
-      volume: volumes,
-    };
+    const podSpec = modelServerPod(containerSpec, cacheHostPath, shmSize);
 
     new AppDeployment(this, "tabbyapi-deployment", {
       waitForRollout: false,

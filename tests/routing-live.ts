@@ -15,6 +15,7 @@ import { dropSuiteDatabase, dropSuiteNamespace, firstAdmin, makeSuiteNamespace, 
 import { until, Hopeless, waiting } from './lib/until.js';
 import { startedContainerStopped } from './lib/dead-states.js';
 import { instanceServiceToken } from './lib/instance-token.js';
+import { pinnedImage } from './lib/pinned-image.js';
 
 const REPO = resolve(new URL('.', import.meta.url).pathname, '..');
 dotenv.config({ path: join(REPO, 'apps/backend/.env'), quiet: true });
@@ -31,7 +32,7 @@ const RELAY_PORT = 18080;
 const BRIDGE = '172.17.0.1';
 const IMAGE = 'nowrinkles/app:dev';
 const TAG = 'routing-live';
-const CADDY_IMAGE = 'nowrinkles/caddy:2.10.2';
+const CADDY_IMAGE = pinnedImage('ghcr.io/luno89/nowrinkles/caddy');
 const TAILSCALE_IMAGE = 'tailscale/tailscale:v1.88.2';
 const SOCAT_IMAGE = 'alpine/socat:1.8.0.3';
 const MAILPIT_IMAGE = 'axllent/mailpit:v1.21.0';
@@ -102,10 +103,9 @@ async function main(): Promise<void> {
   const caddyLog = join(work, 'caddy-log');
   for (const folder of [caddyAdmin, caddyLog]) mkdirSync(folder, { recursive: true });
 
-  step('root\'s registry holds the current image, and root\'s Caddy is built');
+  step('root\'s registry holds the current image');
   run('docker', ['tag', IMAGE, `127.0.0.1:5000/nowrinkles/app:${TAG}`]);
   run('docker', ['push', '-q', `127.0.0.1:5000/nowrinkles/app:${TAG}`]);
-  run('docker', ['build', '-q', '-t', CADDY_IMAGE, 'docker/caddy']);
 
   step('root joins its mesh as the platform, and its Caddy listens there with a local certificate authority');
   for (const name of Object.values(CONTAINERS)) try { run('docker', ['rm', '-f', name]); } catch { /* not running */ }

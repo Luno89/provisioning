@@ -159,16 +159,16 @@ async function stages(stack: SplitStack, session: string, madeVm: (vm: Disposabl
     assert.equal((await ssh(vm, 'stat -c %a ~/.config/koala/machine.json')).trim(), '600');
     assert.doesNotMatch(installed, /KOALA_DEVICE_TOKEN|"token"/);
     assert.match(installed, /✓ Gemini CLI \(Stub Agent\) 1\.2\.3/);
-    assert.match(installed, /Install Claude Code, Codex later with Install adapter on My Machines\./);
+    assert.match(installed, /Install Claude Code, Codex, Goose later with Install adapter on My Machines\./);
 
     const joined = await until('the machine connecting', async () => {
       const found = await mine();
-      return found?.online && found.agents.some((agent) => agent.state !== 'checking') && found.agents.length >= 3 ? found : waiting(!found ? `${NAME} is not listed` : `${found.online ? 'online' : 'offline'}, agents: ${found.agents.map((agent) => `${agent.id} ${agent.state}`).join(', ') || 'none'}`);
+      return found?.online && found.agents.some((agent) => agent.state !== 'checking') && found.agents.length >= 4 ? found : waiting(!found ? `${NAME} is not listed` : `${found.online ? 'online' : 'offline'}, agents: ${found.agents.map((agent) => `${agent.id} ${agent.state}`).join(', ') || 'none'}`);
     }, gone);
     assert.equal(joined.os, 'Linux x86_64');
-    assert.deepEqual(joined.agents.map((agent) => [agent.id, agent.state]).sort(), [['claude', 'needs-adapter'], ['codex', 'needs-adapter'], ['gemini', 'ready']]);
+    assert.deepEqual(joined.agents.map((agent) => [agent.id, agent.state]).sort(), [['claude', 'needs-adapter'], ['codex', 'needs-adapter'], ['gemini', 'ready'], ['goose', 'needs-adapter']]);
     assert.equal(joined.agents.find((agent) => agent.id === 'gemini')?.version, '1.2.3');
-    console.log('    connected: gemini ready (1.2.3, confirmed over ACP), claude and codex need their adapters');
+    console.log('    connected: gemini ready (1.2.3, confirmed over ACP), claude and codex need their adapters, and Goose is offered');
     const first = await served();
     assert.equal((await agentOnVm()).bundle, first, 'the install did not record the bundle it installed');
     const upToDate = await until('My Machines saying its agent is up to date', updateIs('current'), goneOr(updateFailed));
@@ -185,7 +185,7 @@ async function stages(stack: SplitStack, session: string, madeVm: (vm: Disposabl
     }, gone);
     console.log(`    back at ${back.connectedAt}, with nobody signed in`);
 
-    console.log('[5] Install adapter installs Claude Code\'s ACP adapter, the package the ACP registry names, on the machine, which then finds it');
+    console.log('[5] Install adapter installs Claude Code\'s ACP adapter, the build dependencies.pins.json pins, on the machine, which then finds it');
     const answer = await http.post(`/mesh/local-agents/${back.id}/agents/claude/install`, {});
     assert.equal(answer.status, 200, JSON.stringify(answer.data));
     assert.equal((answer.data as { ok: boolean; output: string }).ok, true, (answer.data as { output: string }).output);

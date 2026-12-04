@@ -1,8 +1,21 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { UPDATE_COPIES, endsWith, failedUpgradeReports, imageTagOf, inFlightRefusal, unsignedRefusal, labDnsmasq, labFirewall, labHostsLine, noted, revisionRunning, selinuxDenials, STAND_IN_REF, temporalCli, UNHOSTABLE_RELEASES, unhostable, upgradedToReady, carriedFrom, CARRIED_FIELDS } from './release-lab.js';
+import { bootstrapScript, rehearsedRootFrom, setupCodeFrom, standIn, UPDATE_COPIES, endsWith, failedUpgradeReports, imageTagOf, inFlightRefusal, unsignedRefusal, labDnsmasq, labFirewall, labHostsLine, noted, revisionRunning, selinuxDenials, STAND_IN_REF, temporalCli, UNHOSTABLE_RELEASES, unhostable, upgradedToReady, carriedFrom, CARRIED_FIELDS, platformLogsNamed } from './release-lab.js';
 
 describe('the release lab', () => {
+  it('finds every platform piece\'s Terraform log a failure names, once each, so their tails can be read before the VMs go', () => {
+    const logs = '/app/apps/backend/data/logs';
+    const failure = [
+      'the Koala on the machine did not set up: searxng failed: Command failed: npx (exit 1)',
+      'Error: Could not retrieve providers for locking',
+      `Full output: ${logs}/platform-searxng-1764790000000.log`,
+      `qdrant failed: Full output: ${logs}/platform-qdrant-1764790000123.log.`,
+      `searxng again: ${logs}/platform-searxng-1764790000000.log`,
+      `the app log ${logs}/app-shop-1.log is not a platform piece`,
+    ].join('\n');
+    expect(platformLogsNamed(failure)).toEqual([`${logs}/platform-searxng-1764790000000.log`, `${logs}/platform-qdrant-1764790000123.log`]);
+  });
+
   it('names an image by the first twelve characters of its commit', () => {
     expect(imageTagOf('1447051c397bba04c018d9521f871571f5124e63')).toBe('1447051c397b');
   });
@@ -124,5 +137,55 @@ describe('the release lab', () => {
     expect(unhostable('v2026.10.29')).toBeUndefined();
     expect(UNHOSTABLE_RELEASES.every((release) => /^v\d{4}\.\d{2}\.\d{2}(-\d+)?$/.test(release.tag) && release.why.length > 0)).toBe(true);
     expect(STAND_IN_REF).toMatch(/^v2099\./);
+  });
+});
+
+describe('bootstrapping a lab root', () => {
+  it('hands bootstrap.sh each setting as typed, a quote in it included, and shows the end of its log when it fails', () => {
+    const script = bootstrapScript('http://10.0.2.2:4000', { OIDC_CLIENT_SECRET: "it's" });
+    expect(script.split('\n')).toEqual([
+      'set -euo pipefail',
+      'export K3S_MIRROR=http://10.0.2.2:4000 CERTIFICATES=internal DOMAIN=koala.internal PUBLIC_URL=http://app.koala.internal:3001',
+      "export OIDC_CLIENT_SECRET='it'\\''s'",
+      'bash /opt/nowrinkles/scripts/root-node/bootstrap.sh > /tmp/bootstrap.log 2>&1 || { tail -60 /tmp/bootstrap.log; exit 1; }',
+    ]);
+  });
+});
+
+describe('the root the rehearsal stands in for a release no root can run', () => {
+  const recorded = { commit: 'a'.repeat(40), at: '2026-12-04T09:00:00.000Z' };
+
+  it('is the last candidate the rehearsal passed, the way an image is pinned once its test passed', () => {
+    expect(standIn(undefined, recorded)).toEqual({ commit: recorded.commit, why: `the last candidate the rehearsal passed, on ${recorded.at}` });
+  });
+
+  it('is the commit the person names, over the one recorded', () => {
+    expect(standIn('b'.repeat(40), recorded)).toEqual({ commit: 'b'.repeat(40), why: 'named by RELEASE_LIVE_STAND_IN' });
+  });
+
+  it('is refused when nothing passed the rehearsal yet and nobody named one, never guessed', () => {
+    expect(() => standIn(undefined, undefined)).toThrow('no candidate has passed the rehearsal yet, so no root is known to run: name one with RELEASE_LIVE_STAND_IN=<commit>');
+  });
+
+  it('reads the record the rehearsal wrote, and nothing from a file that holds no commit', () => {
+    expect(rehearsedRootFrom(JSON.stringify(recorded))).toEqual(recorded);
+    expect(rehearsedRootFrom(undefined)).toBeUndefined();
+    expect(() => rehearsedRootFrom('{"at":"2026-12-04T09:00:00.000Z"}')).toThrow('the rehearsal\'s record of its last passed candidate names no commit');
+  });
+});
+
+describe('the setup code a lab root\'s operator is shown', () => {
+  it('is read from the end of what bootstrap.sh printed, as its operator reads it', () => {
+    const printed = [
+      '  2. Point people at https://app.koala.internal',
+      '  3. Sign up the first account at http://app.koala.internal:3001 with this setup code in the invite field:',
+      `       ${'0a'.repeat(16)}`,
+      '  4. Add your machine',
+    ].join('\n');
+    expect(setupCodeFrom(printed)).toBe('0a'.repeat(16));
+  });
+
+  it('is refused when bootstrap.sh printed none, never made up', () => {
+    expect(() => setupCodeFrom('Bootstrapping the No Wrinkles root node\n')).toThrow('bootstrap.sh printed no setup code for the first account');
   });
 });

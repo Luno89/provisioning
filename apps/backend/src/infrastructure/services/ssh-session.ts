@@ -1,6 +1,5 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { withScratch, writePrivate } from '@koala/engine-core/files';
 import { nodeProcesses, type Processes } from '../../platform/index.js';
 
 export interface SshTarget {
@@ -10,16 +9,11 @@ export interface SshTarget {
   port?: number;
 }
 
-async function withKey<T>(privateKey: string, work: (keyPath: string) => Promise<T>): Promise<T> {
-  const folder = await mkdtemp(join(tmpdir(), 'koala-ssh-'));
+const withKey = <T>(privateKey: string, work: (keyPath: string) => Promise<T>): Promise<T> => withScratch('koala-ssh', async (folder) => {
   const keyPath = join(folder, 'id_ed25519');
-  await writeFile(keyPath, privateKey.endsWith('\n') ? privateKey : `${privateKey}\n`, { mode: 0o600 });
-  try {
-    return await work(keyPath);
-  } finally {
-    await rm(folder, { recursive: true, force: true });
-  }
-}
+  await writePrivate(keyPath, privateKey.endsWith('\n') ? privateKey : `${privateKey}\n`);
+  return work(keyPath);
+});
 
 const sshArgs = (target: SshTarget, keyPath: string): string[] => [
   '-i', keyPath,

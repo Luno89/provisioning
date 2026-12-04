@@ -17,8 +17,6 @@ export const settings = {
   siteNames: ['app', 'mesh'],
   ...testInstanceClients,
 };
-const removedNodes: { ownerId: string; meshIp: string }[] = [];
-export const mesh = { createPreAuthKey: async (ownerId: string) => ({ key: `pre-${ownerId}` }), removeNode: async (ownerId: string, meshIp: string) => { removedNodes.push({ ownerId, meshIp }); } };
 
 export interface InstanceServiceWorld {
   readonly db: Database;
@@ -49,7 +47,7 @@ export function instanceServiceBehaviour(make: () => Promise<Database>, start: (
     db = await make();
     now = start();
     routeChanges = 0;
-    service = new InstanceService(db, settings, mesh, () => now, () => { routeChanges += 1; });
+    service = new InstanceService(db, settings, () => now, () => { routeChanges += 1; });
   });
 
   describe('bringing a user\'s own machine in as their instance', () => {
@@ -98,8 +96,8 @@ export function instanceServiceBehaviour(make: () => Promise<Database>, start: (
 
     it('takes a public address only once it resolves to public addresses, and any address in a lab or on a dev box', async () => {
       const publicProblem = async (url: string) => (url.includes('rebound') ? 'rebound.example resolves to 10.0.0.1 is a private, loopback, mesh or reserved address' : undefined);
-      const strict = new InstanceService(db, { ...settings, reach: new InstanceReach({ open: false, domain: 'koala.dev' }, { open: fetch, public: fetch, publicProblem, viaCaddy: async () => { throw new Error('nothing here goes through root\'s Caddy'); } }) }, mesh, () => now);
-      const lab = new InstanceService(db, { ...settings, reach: new InstanceReach({ open: true, domain: 'koala.dev' }) }, mesh, () => now);
+      const strict = new InstanceService(db, { ...settings, reach: new InstanceReach({ open: false, domain: 'koala.dev' }, { open: fetch, public: fetch, publicProblem, viaCaddy: async () => { throw new Error('nothing here goes through root\'s Caddy'); } }) }, () => now);
+      const lab = new InstanceService(db, { ...settings, reach: new InstanceReach({ open: true, domain: 'koala.dev' }) }, () => now);
       const placed = await placedOn('u1');
       const { instanceId, token } = placed;
       expect(await strict.report(instanceId, token, { status: 'ready', url: 'https://box.example.org' })).toMatchObject({ ok: true, value: { url: 'https://box.example.org' } });
@@ -109,7 +107,7 @@ export function instanceServiceBehaviour(make: () => Promise<Database>, start: (
 
     it('stops watching an instance whose check-in comes from a release that never connects, and keeps one that is connected', async () => {
       const connected = new Set<string>();
-      service = new InstanceService(db, { ...settings, connected: (id: string) => connected.has(id) }, mesh, () => now, () => undefined);
+      service = new InstanceService(db, { ...settings, connected: (id: string) => connected.has(id) }, () => now, () => undefined);
       const placed = await placedOn('u1');
       const { instanceId, token } = placed;
       const instance = (await db.instances.getInstances()).find((entry) => entry.id === instanceId)!;
@@ -127,8 +125,8 @@ export function instanceServiceBehaviour(make: () => Promise<Database>, start: (
 
     it('will not put Koala on a machine of a root with no mesh or no registry', async () => {
       const machine = { id: 'm-u1', name: 'm', meshIp: '100.64.0.7' };
-      const noRegistry = new InstanceService(db, { ...settings, registry: '' }, mesh, () => now);
-      const noMesh = new InstanceService(db, { ...settings, meshLoginServer: '' }, mesh, () => now);
+      const noRegistry = new InstanceService(db, { ...settings, registry: '' }, () => now);
+      const noMesh = new InstanceService(db, { ...settings, meshLoginServer: '' }, () => now);
       expect(await noRegistry.placeOn('u1', machine, 'luno', 'install-u1')).toMatchObject({ ok: false, status: 503 });
       expect(await noMesh.placeOn('u1', machine, 'luno', 'install-u1')).toMatchObject({ ok: false, status: 503 });
     });
@@ -164,14 +162,40 @@ export function instanceServiceBehaviour(make: () => Promise<Database>, start: (
       expect(routeChanges).toBe(before + 1);
     });
 
-    it('takes a mesh address only when one of the owner\'s own machines on the mesh has it, keeping the one it had while the mesh cannot be asked', async () => {
-      const devices: Record<string, string[]> = { u1: ['100.64.0.9'], u2: ['100.64.0.50'] };
-      const checked = new InstanceService(db, settings, { ...mesh, listUserDevices: async (ownerId: string) => [{ ipAddresses: devices[ownerId] ?? [] }] }, () => now);
-      const { instanceId, token } = await placedFor('u1', 'luno', checked);
-      expect(await checked.report(instanceId, token, { status: 'joined', meshIp: '100.64.0.50' })).toEqual({ ok: false, status: 400, error: '100.64.0.50 is not one of this instance\'s owner\'s machines on the mesh' });
-      expect(await checked.report(instanceId, token, { status: 'joined', meshIp: '100.64.0.9' })).toMatchObject({ ok: true, value: { meshIp: '100.64.0.9' } });
-      const down = new InstanceService(db, settings, { ...mesh, listUserDevices: async () => { throw new Error('headscale is down'); } }, () => now);
-      expect(await down.report(instanceId, token, { status: 'ready', meshIp: '100.64.0.10' })).toMatchObject({ ok: true, value: { status: 'ready', meshIp: '100.64.0.9' } });
+    it('takes a mesh address only when root trusts it as the address of the instance\'s own machine', async () => {
+      const machine = (id: string, ownerId: string, held: { meshIp?: string; meshRefusal?: { reason: string; at: string } }) =>
+        db.machines.saveLocalAgentDevice({ id, ownerId, name: id, rootDir: '/home/person/koala', createdAt: now.toISOString(), ...held });
+      const { instanceId, token } = await placedFor('u1');
+      await machine('m-u1', 'u1', { meshIp: '100.64.0.10' });
+      await machine('m2-u1', 'u1', { meshIp: '100.64.0.11' });
+      await machine('m-u2', 'u2', { meshIp: '100.64.0.50' });
+      const refused = (ip: string) => ({ ok: false, status: 400, error: `${ip} is not the address root trusts for this instance's machine on the mesh` });
+      expect(await service.report(instanceId, token, { status: 'joined', meshIp: '100.64.0.50' })).toEqual(refused('100.64.0.50'));
+      expect(await service.report(instanceId, token, { status: 'joined', meshIp: '100.64.0.11' })).toEqual(refused('100.64.0.11'));
+      expect(await service.report(instanceId, token, { status: 'joined', meshIp: '100.64.0.10' })).toMatchObject({ ok: true, value: { meshIp: '100.64.0.10' } });
+      await machine('m-u1', 'u1', { meshRefusal: { reason: 'no longer given', at: now.toISOString() } });
+      expect(await service.report(instanceId, token, { status: 'joined', meshIp: '100.64.0.12' })).toEqual(refused('100.64.0.12'));
+    });
+
+    it('follows its machine\'s trusted address, saying why it has none while root trusts none, and says the routes changed', async () => {
+      const { instanceId } = await placedFor('u1');
+      const before = routeChanges;
+      const refusal = { reason: 'Koala\'s private network no longer gives 100.64.0.9 to one of your machines', at: now.toISOString() };
+      await service.machineAddress({ id: 'm-u1', ownerId: 'u1', meshRefusal: refusal });
+      const lost = (await db.instances.getInstances('u1')).find((entry) => entry.id === instanceId);
+      expect(lost?.meshIp).toBeUndefined();
+      expect(lost?.meshRefusal).toEqual(refusal);
+      expect(routeChanges).toBe(before + 1);
+      await service.machineAddress({ id: 'm-u1', ownerId: 'u1', meshRefusal: refusal });
+      expect(routeChanges).toBe(before + 1);
+      await service.machineAddress({ id: 'm-other', ownerId: 'u1', meshIp: '100.64.0.30' });
+      await service.machineAddress({ id: 'm-u1', ownerId: 'u2', meshIp: '100.64.0.31' });
+      expect(routeChanges).toBe(before + 1);
+      await service.machineAddress({ id: 'm-u1', ownerId: 'u1', meshIp: '100.64.0.7' });
+      const back = (await db.instances.getInstances('u1')).find((entry) => entry.id === instanceId);
+      expect(back?.meshIp).toBe('100.64.0.7');
+      expect(back?.meshRefusal).toBeUndefined();
+      expect(routeChanges).toBe(before + 2);
     });
 
     it('turns nested addresses on as issuing, only for the instance itself', async () => {
@@ -180,7 +204,7 @@ export function instanceServiceBehaviour(make: () => Promise<Database>, start: (
       expect(await service.setAddresses(instanceId, token, true)).toEqual({ ok: true, value: { nested: true, state: 'issuing', name: 'luno', domain: 'koala.dev' } });
       expect(await service.setAddresses(instanceId, 'guess', false)).toMatchObject({ ok: false, status: 401 });
       expect(await service.setAddresses(instanceId, token, 'yes')).toMatchObject({ ok: false, status: 400 });
-      expect(await new InstanceService(db, { ...settings, domain: undefined }, mesh, () => now).addresses(instanceId, token)).toMatchObject({ ok: false, status: 503 });
+      expect(await new InstanceService(db, { ...settings, domain: undefined }, () => now).addresses(instanceId, token)).toMatchObject({ ok: false, status: 503 });
     });
   });
 
@@ -250,7 +274,7 @@ export function instanceServiceBehaviour(make: () => Promise<Database>, start: (
     });
 
     const joined = async () => {
-      service = new InstanceService(db, { ...settings, releases: catalogue(['old111', 'mid222', 'abc123']) }, mesh, () => now);
+      service = new InstanceService(db, { ...settings, releases: catalogue(['old111', 'mid222', 'abc123']) }, () => now);
       const made = await placedFor('u1');
       return { id: made.instanceId, token: made.token };
     };
@@ -263,7 +287,7 @@ export function instanceServiceBehaviour(make: () => Promise<Database>, start: (
     });
 
     it('installs a new instance from the image and chart root released, by digest and checksum, and an older release without them as before', async () => {
-      service = new InstanceService(db, { ...settings, releases: catalogue(['old111', 'mid222', 'abc123']) }, mesh, () => now);
+      service = new InstanceService(db, { ...settings, releases: catalogue(['old111', 'mid222', 'abc123']) }, () => now);
       const machine = { id: 'm-u1', name: 'm', meshIp: '100.64.0.9' };
       await service.placeOn('u1', machine, 'luno', 'install-first');
       expect(await service.placedKoala('install-first', machine)).toMatchObject({ ok: true, value: { imageTag: 'abc123', imageDigest: `sha256:${'d'.repeat(64)}`, chartSha256: 'c'.repeat(64) } });

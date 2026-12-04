@@ -2,6 +2,7 @@ import { Context } from '@temporalio/activity';
 import type { Worker } from '@temporalio/worker';
 import type { BlobReach, Keyring } from '@koala/engine-core/payloads';
 import { bearerMetadata, connectTemporal, createWorker } from '@koala/engine-core/temporal';
+import { untilTemporalSetUp } from '@koala/engine-core/temporal-setup';
 import { executeTool, stopWorkOf, type MachineWorkStop, type MachineWorkStopped, type ExternalAgentStepArgs, type ExternalAgentStepResult, type MachineClusterOp, type MachineClusterResult, type MachineGitOp, type MachineGitResult, type ToolContract } from '@koala/engine-core';
 import { createLocalFsDriver } from './local-fs-driver.js';
 import type { ExternalAgentSessions } from './external-agents.js';
@@ -137,6 +138,7 @@ export interface DeviceWorkerOptions extends DeviceActivitiesOptions {
   payloads: { ring: Keyring; blobs: BlobReach };
   namespace?: string | undefined;
   onReady?: ((queue: string) => void) | undefined;
+  say: (line: string) => void;
 }
 
 export const deviceQueue = (deviceId: string): string => `device-${deviceId}`;
@@ -148,13 +150,15 @@ export interface DeviceWorker extends Worker {
 export async function startDeviceWorker(options: DeviceWorkerOptions): Promise<DeviceWorker> {
   const connection = await connectTemporal({ address: options.address, tls: options.tls, auth: { bearer: options.token } }, 'worker');
   const taskQueue = deviceQueue(options.deviceId);
+  const namespace = options.namespace ?? 'default';
+  await untilTemporalSetUp(connection, namespace, options.say);
 
   const worker = await createWorker({
     connection,
     taskQueue,
     payloads: options.payloads,
     shutdownGraceTime: DRAIN_CEILING,
-    namespace: options.namespace ?? 'default',
+    namespace,
     activities: createDeviceActivities(options),
     deletingMarks: { unread: 'a machine reads no deletion marks: its work for a project being deleted is stopped by cancelling it' },
   });

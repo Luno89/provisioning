@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { InfrastructureService, TerraformStopped, type TerraformPlaces } from './InfrastructureService.js';
 import { StateLocks } from './StateLocks.js';
-import { terraformCliConfig } from '../lib/terraform-state.js';
+import { providersLockedFrom, terraformCliConfig } from '../lib/terraform-state.js';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../../../');
 const TERRAFORM = path.join(REPO, 'bin', 'terraform');
@@ -44,7 +44,8 @@ async function standUp(home: 'local' | 'kubernetes'): Promise<Stand> {
   const runsDir = path.join(root, 'runs');
   const cluster = path.join(root, 'cluster');
   const capture = path.join(root, 'cli-config');
-  await Promise.all([mkdir(cdktfDir, { recursive: true }), mkdir(runsDir), mkdir(cluster)]);
+  const mirrorDir = path.join(root, 'mirror');
+  await Promise.all([mkdir(cdktfDir, { recursive: true }), mkdir(runsDir), mkdir(cluster), mkdir(mirrorDir)]);
   await symlink(path.join(REPO, 'node_modules'), path.join(cdktfDir, 'node_modules'));
   const cdktf = createRequire(path.join(REPO, 'packages', 'cdktf-infra', 'package.json')).resolve('cdktf');
   await writeFile(path.join(cdktfDir, 'cdktf.json'), JSON.stringify({ language: 'typescript', app: `${path.join(REPO, 'node_modules', '.bin', 'tsx')} app.ts`, sendCrashReports: 'false', terraformProviders: [] }));
@@ -66,7 +67,7 @@ async function standUp(home: 'local' | 'kubernetes'): Promise<Stand> {
     '',
   ].join('\n'));
   const places = {
-    cdktfDir, stateDir, logDir: path.join(root, 'data', 'logs'), runsDir, mirrorDir: path.join(root, 'no-mirror'),
+    cdktfDir, stateDir, logDir: path.join(root, 'data', 'logs'), runsDir, mirrorDir,
     home: home === 'local' ? { kind: 'local' as const, dir: stateDir } : { kind: 'kubernetes' as const, namespace: 'koala', api: { host: '127.0.0.1', port: '6443' }, dir: stateDir },
   };
   return { root, places, cluster, capture };
@@ -140,14 +141,15 @@ describe('applying and destroying a stack with real CDKTF and Terraform', () => 
     expect(await readdir(stand.places.runsDir)).toEqual([]);
   });
 
-  it('hands Terraform the mirror\'s settings when the mirror is there, and none when it is not', async () => {
+  it('hands Terraform the mirror\'s settings, and runs nothing when the mirror is not there', async () => {
     await rm(stand.capture, { force: true });
     await new InfrastructureService(stand.places).deploy('shelf', { logFile: path.join(stand.root, 'shelf.log') });
+    expect(await readFile(stand.capture, 'utf8')).toBe(terraformCliConfig(stand.places.mirrorDir));
+    await rm(stand.capture);
+    const mirrorDir = path.join(stand.root, 'no-mirror');
+    await expect(new InfrastructureService({ ...stand.places, mirrorDir }).deploy('shelf', { logFile: path.join(stand.root, 'shelf.log') }))
+      .rejects.toThrow(`${mirrorDir} is not there`);
     expect(existsSync(stand.capture)).toBe(false);
-    const mirrorDir = path.join(stand.root, 'mirror');
-    await mkdir(mirrorDir);
-    await new InfrastructureService({ ...stand.places, mirrorDir }).deploy('shelf', { logFile: path.join(stand.root, 'shelf.log') });
-    expect(await readFile(stand.capture, 'utf8')).toBe(terraformCliConfig(mirrorDir));
   });
 
   it('moves a stack\'s state from where it was kept before into the state folder before using it, once', async () => {
@@ -213,7 +215,7 @@ describe('moving state kept in the data folder into the backend in the cluster, 
 });
 
 describe('installing providers from the mirror with real Terraform', () => {
-  it('takes a pinned provider from the mirror with the registry unreachable, linking it rather than copying it', async () => {
+  it('takes a pinned provider from the mirror with the registry unreachable, linking it rather than copying it, and locks it from the mirror too', async () => {
     const root = await mkdtemp(path.join(tmpdir(), 'infra-mirror-'));
     try {
       const platform = `${process.platform}_${process.arch === 'x64' ? 'amd64' : process.arch}`;
@@ -231,6 +233,9 @@ describe('installing providers from the mirror with real Terraform', () => {
       const installed = path.join(work, '.terraform', 'providers', 'registry.terraform.io', 'hashicorp', 'kubernetes', '2.38.0', platform);
       expect((await lstat(installed)).isSymbolicLink()).toBe(true);
       expect(await readlink(installed)).toBe(place);
+
+      await run(TERRAFORM, ['providers', 'lock', `-platform=${platform}`, '-no-color'], { cwd: work, env: { ...env, ...providersLockedFrom(path.join(root, 'mirror')) } });
+      expect(await readFile(path.join(work, '.terraform.lock.hcl'), 'utf8')).toContain('provider "registry.terraform.io/hashicorp/kubernetes"');
 
       await writeFile(path.join(work, 'main.tf.json'), JSON.stringify({ terraform: { required_providers: { kubernetes: { source: 'hashicorp/kubernetes', version: '2.37.0' } } } }));
       await expect(run(TERRAFORM, ['init', '-input=false', '-no-color', '-upgrade'], { cwd: work, env })).rejects.toThrow(/2\.37\.0/);

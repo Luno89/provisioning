@@ -1,11 +1,11 @@
-import { chmod, chown, mkdir, mkdtemp, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { chmod, chown, mkdir, readFile, rename, stat, writeFile } from 'node:fs/promises';
 import { request } from 'node:http';
 import { dirname, join } from 'node:path';
 import { connect as tlsConnect } from 'node:tls';
 import type { Connection } from '@temporalio/client';
 import protos from '@temporalio/proto';
 import { connectTemporal } from '@koala/engine-core/temporal';
+import { withScratch } from '@koala/engine-core/files';
 import { composedEnvironment, composeProvider, composeStep, serviceStep, type ComposeContext, type ComposeProject, type Provider, type ServiceContext, type Step, type StepState } from '@koala/provision';
 import { mongoClientFor } from '../lib/collection.js';
 import { answerFailure, failureOf, stillDown } from '../lib/dependencies.js';
@@ -13,7 +13,7 @@ import { ensureReplicaSet, replicaSetProblem } from '../lib/replica-set.js';
 import { temporalJwks, temporalToken } from '../lib/temporal-auth.js';
 import { temporalDial } from '../lib/temporal-connection.js';
 import { setUpTemporal } from '../lib/temporal-client.js';
-import { TEMPORAL_SYSTEM_NAMESPACE, temporalSetUpState } from '../lib/temporal-setup.js';
+import { TEMPORAL_SYSTEM_NAMESPACE, temporalSetUpState } from '@koala/engine-core/temporal-setup';
 import { answersHttp } from './dependencies.js';
 
 export const ROOT_SERVICE_NAMES = ['temporal-keys', 'temporal', 'mongo', 'headscale', 'registry', 'caddy'] as const;
@@ -98,8 +98,7 @@ export function temporalTlsStep(dir: string, owner?: FilesOwner): Step<ComposeCo
       if (await tlsMissing(dir)) {
         await mkdir(dir, { recursive: true });
         await chmod(dir, 0o755);
-        const work = await mkdtemp(join(tmpdir(), 'koala-temporal-tls-'));
-        try {
+        await withScratch('koala-temporal-tls', async (work) => {
           const openssl = (args: string[]) => ctx.commands.run({ command: 'openssl', args }, progress);
           await openssl(['ecparam', '-name', 'prime256v1', '-genkey', '-noout', '-out', join(work, 'ca.key')]);
           await openssl(['req', '-x509', '-new', '-key', join(work, 'ca.key'), '-sha256', '-days', '3650', '-subj', '/CN=Koala Temporal CA', '-out', join(dir, 'ca.crt')]);
@@ -111,9 +110,7 @@ export function temporalTlsStep(dir: string, owner?: FilesOwner): Step<ComposeCo
           await chmod(join(dir, 'server.crt'), 0o644);
           await chmod(join(dir, 'server.key'), 0o600);
           progress.line(`made Temporal's certificate, signed by a CA of its own, in ${dir}`);
-        } finally {
-          await rm(work, { recursive: true, force: true });
-        }
+        });
       }
       if (owner) {
         for (const file of ['', ...TLS_FILES]) await chown(join(dir, file), owner.uid, owner.gid);
@@ -301,7 +298,7 @@ function stepsOf(services: RootServices, name: RootServiceName): Step<ComposeCon
     case 'headscale':
       return [composeStep({ id: 'headscale', title: 'Headscale, the mesh\'s coordination server', compose: project(services, services.headscale.files), answers: httpAnswers(`${services.headscale.url}/health`) })];
     case 'caddy':
-      return [caddyStep(composeProvider('Caddy', { ...project(services, services.caddy.files), build: true }), () => services.caddy.admin)];
+      return [caddyStep(composeProvider('Caddy', project(services, services.caddy.files)), () => services.caddy.admin)];
     case 'registry':
       return [composeStep({ id: 'registry', title: 'The image registry for instances', compose: project(services, services.registry.files), answers: httpAnswers(`http://${services.registry.push}/v2/`) })];
   }

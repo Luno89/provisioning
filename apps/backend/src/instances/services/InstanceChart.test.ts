@@ -1,9 +1,10 @@
-import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { matches, mock } from 'vitest-mock-extended';
 import type { Processes } from '@koala/engine-core/processes';
+import { processScratch } from '@koala/engine-core/files';
 import { InstanceChart, releaseInventory } from './InstanceChart.js';
 import type { ClusterAccess } from '../../infrastructure/index.js';
 
@@ -48,6 +49,27 @@ describe('the instance chart root serves', () => {
     await expect(chart.path()).rejects.toThrow('helm package wrote no chart');
     await expect(chart.path()).rejects.toThrow('helm package wrote no chart');
     expect(charts.packageChart).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps the packaged chart in the process\'s own scratch folder, which goes when the process ends', async () => {
+    const repo = repoWith();
+    const file = await new InstanceChart(repo, packaging(repo, 'instance-0.4.2.tgz')).path();
+    expect(file.startsWith(`${processScratch('koala-scratch')}/`)).toBe(true);
+    expect(existsSync(file)).toBe(true);
+  });
+
+  it('leaves no folder behind when packaging fails', async () => {
+    const repo = repoWith();
+    const charts = mock<Pick<ClusterAccess, 'packageChart'>>();
+    let out = '';
+    charts.packageChart.mockImplementation(async (_chart, folder) => {
+      out = folder;
+      writeFileSync(join(folder, 'half.tgz.part'), 'half');
+      throw new Error('helm could not package the chart');
+    });
+    await expect(new InstanceChart(repo, charts).path()).rejects.toThrow('helm could not package the chart');
+    expect(out).not.toBe('');
+    expect(existsSync(out)).toBe(false);
   });
 });
 

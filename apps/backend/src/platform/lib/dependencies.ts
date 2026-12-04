@@ -1,10 +1,10 @@
 import { temporaryStatus } from '@koala/engine-core/failures';
 export { failureOf, GONE_STATUSES, NAME_NOT_FOUND, refusedByServer, statusFailure, stillDown, temporaryStatus, tokenAlreadyGone, type Failure } from '@koala/engine-core/failures';
 import type { BackendSettings, ClusterWorkerSettings, EngineWorkerSettings, HostWorkerSettings, KoalaProcess, MemoryIndex, WebToolSettings } from './settings.js';
-import { ownReach } from '../../infrastructure/lib/cluster-places.js';
+import { koalasClusterId, ownReach } from '../../infrastructure/lib/cluster-places.js';
 
 export type DependencyId =
-  | 'mongo' | 'temporal' | 'minio' | 'gitea' | 'infisical' | 'registry'
+  | 'mongo' | 'temporal' | 'cluster' | 'minio' | 'gitea' | 'infisical' | 'registry'
   | 'searxng' | 'crawl4ai' | 'quickwit' | 'qdrant' | 'tei' | 'root' | 'collector';
 
 export interface DependencyDescription {
@@ -15,6 +15,7 @@ export interface DependencyDescription {
 export const DEPENDENCIES: { readonly [D in DependencyId]: DependencyDescription } = {
   mongo: { name: 'the database', checkedBy: 'a ping on the connection this process holds, and the driver\'s own heartbeats' },
   temporal: { name: 'Temporal', checkedBy: 'asking its frontend for its system information' },
+  cluster: { name: 'this Koala\'s own cluster (Kubernetes)', checkedBy: 'GET /readyz on its API server, through ClusterAccess' },
   minio: { name: 'file storage (MinIO)', checkedBy: 'GET /minio/health/live' },
   gitea: { name: 'Gitea', checkedBy: 'GET /api/healthz' },
   infisical: { name: 'Infisical', checkedBy: 'GET /api/status' },
@@ -141,15 +142,16 @@ export const reachingMemoryIndex = (index: MemoryIndex, reporter: DependencyRepo
 
 export function dependenciesOf(settings: AnyProcessSettings): DependencyId[] {
   const always: DependencyId[] = ['mongo', 'temporal', ...(sendsTelemetry(settings) ? ['collector' as const] : [])];
+  const ownCluster: DependencyId[] = koalasClusterId(settings.clusters.here) ? ['cluster'] : [];
   switch (settings.koalaProcess) {
     case 'backend': {
-      if (settings.tenant) return [...always, 'minio', 'gitea', 'infisical', 'registry', ...webDependencies(settings.tenant.webTools), ...MEMORY_INDEX_DEPENDENCIES, 'root'];
+      if (settings.tenant) return [...always, ...ownCluster, 'minio', 'gitea', 'infisical', 'registry', ...webDependencies(settings.tenant.webTools), ...MEMORY_INDEX_DEPENDENCIES, 'root'];
       return always;
     }
     case 'worker-engine':
-      return [...always, 'minio', 'gitea', 'infisical', 'registry', ...webDependencies(settings.tenant.webTools), ...MEMORY_INDEX_DEPENDENCIES];
+      return [...always, ...ownCluster, 'minio', 'gitea', 'infisical', 'registry', ...webDependencies(settings.tenant.webTools), ...MEMORY_INDEX_DEPENDENCIES];
     case 'worker-cluster':
-      return [...always, 'gitea', 'infisical'];
+      return [...always, ...ownCluster, 'gitea', 'infisical'];
     case 'worker-host':
       return always;
   }

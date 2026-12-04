@@ -28,9 +28,39 @@ export const BROWSER_SESSION_COOKIE = 'koala_sid';
 
 export const BROWSER_SESSION_SECONDS = 14 * 24 * 60 * 60;
 
+export interface SignedInFrom {
+  address?: string | undefined;
+  device: string;
+  at: number;
+}
+
 export interface HeldSession {
   person?: Pick<BrowserPerson, 'sub' | 'rootSid'> | undefined;
+  signedInFrom?: SignedInFrom | undefined;
 }
+
+export const heldOf = (session: HeldSession): HeldSession => ({
+  ...(session.person ? { person: { sub: session.person.sub, ...(session.person.rootSid ? { rootSid: session.person.rootSid } : {}) } } : {}),
+  ...(session.signedInFrom ? { signedInFrom: session.signedInFrom } : {}),
+});
+
+export interface SessionListed {
+  current: boolean;
+  address: string | null;
+  device: string | null;
+  signedInAt: number | null;
+}
+
+const listedOf = (id: string, held: HeldSession, current: string | undefined): SessionListed => ({
+  current: id === current,
+  address: held.signedInFrom?.address ?? null,
+  device: held.signedInFrom?.device ?? null,
+  signedInAt: held.signedInFrom?.at ?? null,
+});
+
+export const sessionsListed = (sessions: ReadonlyArray<{ id: string; held: HeldSession }>, current: string | undefined): SessionListed[] =>
+  sessions.map(({ id, held }) => listedOf(id, held, current))
+    .sort((a, b) => Number(b.current) - Number(a.current) || (b.signedInAt ?? -1) - (a.signedInAt ?? -1));
 
 export const heldBy = (id: string, held: HeldSession, of: BrowserSessionsOf): boolean =>
   'sub' in of ? held.person?.sub === of.sub && id !== of.except : held.person !== undefined && held.person.rootSid === of.rootSid;
@@ -39,5 +69,6 @@ declare module 'express-session' {
   interface SessionData {
     person: BrowserPerson;
     signingIn: SignInStarted;
+    signedInFrom: SignedInFrom;
   }
 }

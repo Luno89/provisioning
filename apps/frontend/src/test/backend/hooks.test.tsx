@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query'
-import { shown } from './hooks'
+import { asItOpens, shown } from './hooks'
 
 function Reading() {
   const read = useQuery({ queryKey: ['reading'], queryFn: async (): Promise<string> => { throw new Error('the server said no') } })
@@ -29,7 +29,7 @@ function servedPage(first: string) {
 describe('a test\'s wait for what a page shows', () => {
   it('finds the failure the page shows when that failure is what it waits for', async () => {
     const { client, page } = opened()
-    expect((await shown(() => screen.queryByRole('alert'), { client, followsSocket: false })).textContent).toBe('the server said no')
+    expect((await shown(() => screen.queryByRole('alert'), { client, followsSocket: false }, asItOpens)).textContent).toBe('the server said no')
     page.unmount()
   })
 
@@ -42,31 +42,38 @@ describe('a test\'s wait for what a page shows', () => {
     }
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     const page = render(<QueryClientProvider client={client}><Reading /><Later /></QueryClientProvider>)
-    const waited = shown(() => screen.queryByRole('status'), { client, followsSocket: false })
-    await shown(() => screen.queryByRole('alert'), { client, followsSocket: false })
-    refuse(new Error('the later server said no'))
-    expect((await waited).textContent).toBe('the later server said no')
+    const refusedOnceTheFirstShows = async () => {
+      await shown(() => screen.queryByRole('alert'), { client, followsSocket: false }, asItOpens)
+      refuse(new Error('the later server said no'))
+    }
+    expect((await shown(() => screen.queryByRole('status'), { client, followsSocket: false }, refusedOnceTheFirstShows)).textContent).toBe('the later server said no')
     page.unmount()
   })
 
   it('ends with why once the page\'s query failed and the page shows something else', async () => {
     const { client, page } = opened()
-    await expect(shown(() => screen.queryByText('the answer'), { client, followsSocket: false })).rejects.toThrow('what this waits for can never be shown: the page\'s ["reading"] failed: the server said no')
+    await expect(shown(() => screen.queryByText('the answer'), { client, followsSocket: false }, asItOpens)).rejects.toThrow('what this waits for can never be shown: the page\'s ["reading"] failed: the server said no')
     page.unmount()
   })
 
   it('finds what a change brings once the page takes it in, however late it hears of it', async () => {
     const { client, page, serve } = servedPage('before')
-    await shown(() => screen.queryByText('before'), { client, followsSocket: false })
+    await shown(() => screen.queryByText('before'), { client, followsSocket: false }, asItOpens)
     const waited = shown(() => screen.queryByText('after'), { client, followsSocket: false }, async () => { serve('after') })
     await client.invalidateQueries({ queryKey: ['served'] })
     expect((await waited).textContent).toBe('after')
     page.unmount()
   })
 
+  it('ends with why once the page has opened and holds what the backend holds without showing what is waited for', async () => {
+    const { client, page } = servedPage('before')
+    await expect(shown(() => screen.queryByText('never served'), { client, followsSocket: false }, asItOpens)).rejects.toThrow('what this waits for can never be shown: the change is made, the page holds what the backend holds and does not show it; the page shows "before"')
+    page.unmount()
+  })
+
   it('ends with why once the change is made and the page holds what the backend holds without showing it', async () => {
     const { client, page, serve } = servedPage('before')
-    await shown(() => screen.queryByText('before'), { client, followsSocket: false })
+    await shown(() => screen.queryByText('before'), { client, followsSocket: false }, asItOpens)
     const change = async () => { serve('after'); await client.invalidateQueries({ queryKey: ['served'] }) }
     await expect(shown(() => screen.queryByText('something else'), { client, followsSocket: false }, change)).rejects.toThrow('what this waits for can never be shown: the change is made, the page holds what the backend holds and does not show it; the page shows "after"')
     page.unmount()

@@ -1,4 +1,5 @@
 import { ApplicationFailure } from '@temporalio/common';
+import { clusterNotAnswered } from '@koala/engine-core/failures';
 import { PROVISION_PIECES } from '@koala/engine-core/koala-install';
 import {
   pieceHeard, pieceProgress, PLATFORM_PLAN, recordedOn, startedMachine,
@@ -24,6 +25,7 @@ export interface ProvisionPieceDeps {
   steps: Pick<ClusterSteps, 'access' | 'infra' | 'database' | 'machineMetricsUrl'>;
   place: ProvisionPlace;
   lines: ProvisionLines;
+  attempt?: number | undefined;
   signal?: AbortSignal | undefined;
 }
 
@@ -68,11 +70,17 @@ function inOrder(run: ProvisionPieceRun, lines: ProvisionLines): { say(change: P
   };
 }
 
-export async function ProvisionPieceActivity(run: ProvisionPieceRun, deps: ProvisionPieceDeps, wait?: Pause): Promise<void> {
-  const work = workFor(run, deps, wait);
-  const lines = inOrder(run, deps.lines);
+export async function pieceAttempt(run: ProvisionPieceInput, said: { lines: ProvisionLines; attempt: number }, work: (report: Report) => Promise<void>): Promise<void> {
+  const lines = inOrder(run, said.lines);
+  if (said.attempt > 1) lines.say({ state: 'started' });
   const ended = await work((line) => lines.say({ state: 'started', line })).then(() => undefined, (error: unknown) => ({ error }));
+  const unanswered = ended ? clusterNotAnswered(ended.error) : undefined;
+  if (unanswered) lines.say({ state: 'started', line: `waiting for this machine's cluster to answer: ${unanswered}` });
   const unwritten = await lines.said().then(() => undefined, (error: unknown) => ({ error }));
   const failure = ended ?? unwritten;
   if (failure) throw failure.error;
+}
+
+export async function ProvisionPieceActivity(run: ProvisionPieceRun, deps: ProvisionPieceDeps, wait?: Pause): Promise<void> {
+  await pieceAttempt(run, { lines: deps.lines, attempt: deps.attempt ?? 1 }, workFor(run, deps, wait));
 }

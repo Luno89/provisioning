@@ -4,7 +4,7 @@ import { mock } from 'vitest-mock-extended';
 import type { Database } from '../../platform/lib/db-interface.js';
 import { MACHINE_CODE_TTL_SECONDS } from '../lib/machines.js';
 import { anyOf, containing } from '../../platform/lib/test-matchers.js';
-import { MachineAccounts, type MachineAccountsDeps, type MachineFollowers } from '../services/MachineAccounts.js';
+import { MachineAccounts, type AccountMachine, type MachineAccountsDeps, type MachineFollowers } from '../services/MachineAccounts.js';
 import { machineClientsAt, machineSignInKey, machineTokenAt } from '../../instances/testing/registration-code.js';
 
 export function machineAccountsBehaviour(make: () => Promise<Database>): void {
@@ -18,11 +18,15 @@ export function machineAccountsBehaviour(make: () => Promise<Database>): void {
   let mesh: ReturnType<typeof mock<Required<NonNullable<MachineAccountsDeps['mesh']>>>>;
   let clock: Date;
   let registrations: Array<{ id: string; ownerId: string }>;
+  let addressed: AccountMachine[];
 
   const accounts = (over: Partial<MachineAccountsDeps> = {}, meshLoginServer: string | undefined = 'https://mesh.koala.example') => new MachineAccounts({
     store: db.machines,
     settings: { url: ROOT_URL, meshLoginServer, registry: '100.64.0.1:5001' },
-    koala: { of: async (ownerId) => (ownerId === 'bo' ? { url: 'https://bo.people.example', audience: 'inst-bo' } : undefined) },
+    koala: {
+      of: async (ownerId) => (ownerId === 'bo' ? { url: 'https://bo.people.example', audience: 'inst-bo' } : undefined),
+      machineAddress: async (machine) => { addressed.push(machine); },
+    },
     followers,
     toMachines: { removed: (deviceId) => { told.push([deviceId, 'machine:removed', undefined]); return true; }, koala: (deviceId, koala) => { told.push([deviceId, 'machine:koala', koala]); return true; } },
     toOwner: { machinesChanged: (ownerId) => { browsersTold.push(ownerId); } },
@@ -50,6 +54,7 @@ export function machineAccountsBehaviour(make: () => Promise<Database>): void {
     db = await make();
     clock = new Date(Math.floor(Date.now() / 1000) * 1000);
     registrations = [];
+    addressed = [];
     followers = mock<MachineFollowers>();
     followers.joined.mockResolvedValue(undefined);
     followers.removed.mockResolvedValue(undefined);
@@ -58,6 +63,7 @@ export function machineAccountsBehaviour(make: () => Promise<Database>): void {
     browsersTold = [];
     mesh = mock<Required<NonNullable<MachineAccountsDeps['mesh']>>>();
     mesh.createPreAuthKey.mockResolvedValue({ key: 'preauth-key' });
+    mesh.meshAddresses.mockResolvedValue(['100.64.0.7', '100.64.0.9', '100.64.0.10']);
   });
 
   describe('adding a machine to the account, at root', () => {
@@ -505,6 +511,50 @@ export function machineAccountsBehaviour(make: () => Promise<Database>): void {
       await machines.recordMeshIp('gone', '100.64.0.10');
       expect(updates).not.toHaveBeenCalled();
     });
+
+    it('shows the owner why a mesh address the private network does not give their machines was not taken, and takes one it does', async () => {
+      const machines = accounts();
+      const { deviceId } = await joined(machines);
+      browsersTold = [];
+      await machines.recordMeshIp(deviceId, '100.64.0.66');
+      expect(mesh.meshAddresses).toHaveBeenCalledWith('bo');
+      const [refused] = await machines.listOnline('bo');
+      expect(refused).not.toHaveProperty('meshIp');
+      expect(refused?.meshRefusal).toEqual({ reason: 'Koala\'s private network does not give 100.64.0.66 to one of your machines, so Koala does not take it as this machine\'s address', at: clock.toISOString() });
+      expect(browsersTold).toEqual(['bo']);
+      expect(followers.changed).toHaveBeenCalledTimes(1);
+      await machines.recordMeshIp(deviceId, '100.64.0.7');
+      const [taken] = await machines.listOnline('bo');
+      expect(taken).toMatchObject({ meshIp: '100.64.0.7' });
+      expect(taken).not.toHaveProperty('meshRefusal');
+      expect(addressed).toEqual([
+        expect.objectContaining({ id: deviceId, ownerId: 'bo', meshRefusal: refused?.meshRefusal }),
+        expect.objectContaining({ id: deviceId, ownerId: 'bo', meshIp: '100.64.0.7' }),
+      ]);
+      expect(addressed[0]).not.toHaveProperty('meshIp');
+      expect(addressed[1]).not.toHaveProperty('meshRefusal');
+    });
+
+    it('leaves the record as it was while the private network cannot be asked, and says why it could not check when the network refuses to answer', async () => {
+      const machines = accounts();
+      const { deviceId } = await joined(machines);
+      const warned = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      mesh.meshAddresses.mockRejectedValueOnce(Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNREFUSED' } }));
+      await machines.recordMeshIp(deviceId, '100.64.0.7');
+      expect(warned).toHaveBeenCalledWith(expect.stringContaining('could not be asked just now'));
+      warned.mockRestore();
+      expect(await stored(deviceId)).not.toHaveProperty('meshIp');
+      mesh.meshAddresses.mockRejectedValueOnce(Object.assign(new Error('Failed to list Headscale nodes: HTTP 401'), { status: 401 }));
+      await expect(machines.recordMeshIp(deviceId, '100.64.0.7')).rejects.toThrow('the private network refused to say which addresses are its owner\'s');
+      expect(await stored(deviceId)).not.toHaveProperty('meshIp');
+    });
+
+    it('refuses to take a mesh address it has no private network to check against', async () => {
+      const machines = accounts({ mesh: undefined });
+      const { deviceId } = await joined(accounts());
+      await expect(machines.recordMeshIp(deviceId, '100.64.0.7')).rejects.toThrow('cannot be checked');
+      expect(await stored(deviceId)).not.toHaveProperty('meshIp');
+    });
   });
 
   describe('putting Koala on one of the person\'s machines', () => {
@@ -541,6 +591,20 @@ export function machineAccountsBehaviour(make: () => Promise<Database>): void {
       expect((await stored(id))?.koalaWanted).toBeUndefined();
       expect(await machines.deliverKoala(id)).toEqual({ ok: true, value: { placing: false } });
       expect(started).toHaveLength(2);
+    });
+
+    it('stops waiting to put Koala on a machine whose mesh address Koala refused, saying why, rather than wait for an address that is not coming', async () => {
+      const { machines, started } = placing();
+      const { code } = await machines.createJoinCode('bo', 'bobby');
+      const joined = await machines.join(code, { hostname: 'desk', rootDir: '/home/bo/koala' });
+      if (!joined.ok) throw new Error(joined.error);
+      const id = joined.value.deviceId;
+      await machines.recordMeshIp(id, '100.64.0.66');
+      expect(await machines.deliverKoala(id)).toMatchObject({ ok: false, status: 409, error: expect.stringContaining('desk is not on your private network: Koala\'s private network does not give 100.64.0.66') as unknown });
+      expect(started).toEqual([]);
+      const kept = await stored(id);
+      expect(kept?.koalaWanted).toBeUndefined();
+      expect(kept?.koalaRefused?.reason).toContain('does not give 100.64.0.66 to one of your machines');
     });
 
     it('keeps a refused placement on the machine with its reason, and putting Koala there again asks again', async () => {

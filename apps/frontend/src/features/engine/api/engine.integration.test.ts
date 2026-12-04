@@ -25,8 +25,8 @@ const started: Started[] = []
 const engine: { reachable: boolean } = { reachable: true }
 let side: Machines | undefined
 
-const backend = await startBackend(({ api, db, ...site }) => {
-  side = machinesOf({ api, db, ...site })
+const backend = await startBackend(async ({ api, db, ...site }) => {
+  side = await machinesOf({ api, db, ...site })
   const machines = side.machines
   const extensions = extensionServiceFor(db)
   const registry = createStoredAgentRegistry({

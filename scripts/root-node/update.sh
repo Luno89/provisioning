@@ -359,7 +359,7 @@ if [ -f scripts/root-node/dns.ts ]; then
 else
   die "${REF} predates DNS providers and sets up Caddy's certificates from ROOT_TLS, which this root no longer keeps (it says CERTIFICATES now); root does not move onto it. Nothing was restarted yet."
 fi
-docker compose -f docker-compose.caddy.yml up -d --build
+docker compose -f docker-compose.caddy.yml up -d
 while ! said="$(docker exec nowrinkles-caddy caddy reload --config /etc/caddy/Caddyfile --force 2>&1)"; do
   case "$said" in
     *"connection refused"*|*"no such file or directory"*) sleep 1 ;;
@@ -391,7 +391,7 @@ step "Restarting ${SERVICE}"
 systemctl restart "$SERVICE"
 
 step "Updating the mail server"
-docker compose -f docker-compose.mail.yml up -d --build
+docker compose -f docker-compose.mail.yml up -d
 
 # ── 7. Health check ────────────────────────────────────────────────────────────────────────────
 step "Waiting for it to come back"
@@ -404,7 +404,7 @@ else
   ensure_cdktf_bindings
   install_dependencies && npm run build --silent
   install_units
-  docker compose -f docker-compose.caddy.yml up -d --build
+  docker compose -f docker-compose.caddy.yml up -d
   update_temporal || warn "Temporal did not come back with the previous release's settings; the step that failed says why above"
   [ -n "$PREVIOUS_TAG" ] && set_backend_env INSTANCE_IMAGE_TAG "$PREVIOUS_TAG"
   [ -n "$PREVIOUS_DIGEST" ] && set_backend_env INSTANCE_IMAGE_DIGEST "$PREVIOUS_DIGEST"

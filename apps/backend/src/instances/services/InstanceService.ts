@@ -1,6 +1,6 @@
 import crypto from 'crypto';
 import { authorize, type Database, type Principal } from '../../platform/index.js';
-import { INSTANCE_STATUSES, servingOf, type InstanceAddresses, type InstanceGroup, type InstanceRecord, type InstanceStatus } from '../lib/instances.js';
+import { addressFollowed, INSTANCE_STATUSES, servingOf, type MachineAddress, type InstanceAddresses, type InstanceGroup, type InstanceRecord, type InstanceStatus } from '../lib/instances.js';
 import { nameProblem, suggestedName } from '../lib/instance-names.js';
 import { routeProblem } from '../lib/instance-routes.js';
 import { DEFAULT_UPDATES, findRelease, pickProblem, pinned, updateTarget, updatesView, type InstanceRelease, type UpdatesView } from '../lib/instance-updates.js';
@@ -10,7 +10,7 @@ import { provisionReportOf, SETUP_AGAIN_ASKED, type KoalaInstallView, type Place
 import { askedInstall, installUnfinished, installView } from '../lib/koala-installs.js';
 import { askedAbout, pastRevision, rolledBackTo, setupAgainAsked, setupAgainOf, setupHeard, setupSaid, statusSettled, type InstanceSetup, type SetupAgain } from '../lib/instance-setup.js';
 
-type Store = Pick<Database, 'instances' | 'accounts'>;
+type Store = Pick<Database, 'instances' | 'accounts' | 'machines'>;
 
 export interface SetupInstalls {
   setupHeard(installId: string, report: ProvisionReport): Promise<Outcome<{ recorded: true }>>;
@@ -83,7 +83,6 @@ export class InstanceService {
   constructor(
     private readonly store: Store,
     private readonly settings: InstanceSettings,
-    private readonly mesh: { createPreAuthKey(ownerId: string, opts?: { reusable?: boolean; expirySeconds?: number }): Promise<{ key: string }>; listUserDevices?(ownerId: string): Promise<{ ipAddresses: string[] }[]>; removeNode?(ownerId: string, meshIp: string): Promise<void> } | undefined,
     private readonly now: () => Date = () => new Date(),
     private readonly routesChanged: () => void = () => {},
   ) {}
@@ -139,6 +138,7 @@ export class InstanceService {
       machine: machine.name,
       machineId: machine.id,
       meshIp: machine.meshIp,
+      meshRefusal: undefined,
       name: named.name,
       install: askedInstall(installId, machine.id, now),
       setup: undefined,
@@ -222,14 +222,17 @@ export class InstanceService {
     return this.checked(instanceId, token);
   }
 
-  private async meshIpOwned(ownerId: string, meshIp: string): Promise<'yes' | 'no' | 'unknown'> {
-    if (!this.mesh?.listUserDevices) return 'yes';
-    const theirs = await this.mesh.listUserDevices(ownerId).catch((err: Error) => {
-      console.warn(`[instances] the mesh could not say which machines are ${ownerId}'s, so ${meshIp} is not taken as their instance's address yet: ${err.message}`);
-      return undefined;
-    });
-    if (!theirs) return 'unknown';
-    return theirs.some((device) => device.ipAddresses.includes(meshIp)) ? 'yes' : 'no';
+  private async machineHolds(instance: InstanceRecord, meshIp: string): Promise<boolean> {
+    return (await this.store.machines.getLocalAgentDevices()).some((machine) => machine.id === instance.machineId && machine.ownerId === instance.ownerId && machine.meshIp === meshIp);
+  }
+
+  async machineAddress(machine: MachineAddress): Promise<void> {
+    for (const instance of (await this.store.instances.getInstances(machine.ownerId)).filter((entry) => entry.machineId === machine.id)) {
+      const followed = addressFollowed(instance, machine);
+      if (!followed) continue;
+      await this.save(instance, followed);
+      this.routesChanged();
+    }
   }
 
   private chartUrlFor(imageTag: string): string {
@@ -329,9 +332,8 @@ export class InstanceService {
     let meshIp = instance.meshIp;
     if (report.meshIp !== undefined) {
       if (typeof report.meshIp !== 'string' || routeProblem({ name: 'x', meshIp: report.meshIp, nested: false })) return { ok: false, status: 400, error: 'meshIp is the instance\'s address on the mesh' };
-      const owned = report.meshIp === instance.meshIp ? 'yes' : await this.meshIpOwned(instance.ownerId, report.meshIp);
-      if (owned === 'no') return { ok: false, status: 400, error: `${report.meshIp} is not one of this instance's owner's machines on the mesh` };
-      if (owned === 'yes') meshIp = report.meshIp;
+      if (report.meshIp !== instance.meshIp && !await this.machineHolds(instance, report.meshIp)) return { ok: false, status: 400, error: `${report.meshIp} is not the address root trusts for this instance's machine on the mesh` };
+      meshIp = report.meshIp;
     }
     let url = instance.url;
     if (report.url !== undefined) {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { failureOf, ignore, tokenAlreadyGone } from './failures.js';
+import { clusterNotAnswered, clusterUnanswered, failureOf, ignore, stillDown, tokenAlreadyGone } from './failures.js';
 
 describe('a service that listens on a socket file', () => {
   it('is not answering yet, rather than gone for good, while the file it will listen on is not there', () => {
@@ -25,11 +25,49 @@ describe('a cluster command that kubectl could not carry out', () => {
     expect(failureOf(Object.assign(new Error('Command failed: kubectl (exit 1)'), { stderr: `${unreachable}\n` })).kind).toBe('temporary');
   });
 
+  it('is not answering yet while its API server is too slow to finish a handshake or drops the connection', () => {
+    const slow = 'Unable to connect to the server: net/http: TLS handshake timeout';
+    expect(failureOf(kubectlSaid(slow))).toEqual({ kind: 'temporary', reason: `the cluster cannot be reached: ${slow}` });
+    const timedOut = 'error: Get "https://10.43.0.1:443/api/v1/pods": dial tcp 10.43.0.1:443: i/o timeout';
+    expect(failureOf(kubectlSaid(timedOut))).toEqual({ kind: 'temporary', reason: `the cluster cannot be reached: ${timedOut}` });
+    expect(failureOf(kubectlSaid('error: unexpected EOF')).kind).toBe('temporary');
+  });
+
   it('is final when what it names is not there or it may not ask', () => {
     const gone = 'Error from server (NotFound): namespaces "app-1" not found';
     expect(failureOf(kubectlSaid(gone))).toEqual({ kind: 'final', reason: gone });
     const forbidden = 'Error from server (Forbidden): jobs.batch is forbidden: User "koala" cannot list resource "jobs"';
     expect(failureOf(kubectlSaid(forbidden))).toEqual({ kind: 'final', reason: forbidden });
+  });
+});
+
+describe('what a cluster\'s client said when its API did not answer', () => {
+  it('is the line that says so, among whatever else it printed', () => {
+    expect(clusterUnanswered('Initializing the backend...\nError: Failed to load state: Get "https://10.43.0.1:443/api/v1/namespaces/koala/secrets": net/http: TLS handshake timeout\n', 'another-program'))
+      .toBe('Error: Failed to load state: Get "https://10.43.0.1:443/api/v1/namespaces/koala/secrets": net/http: TLS handshake timeout');
+    expect(clusterUnanswered('The connection to the server 127.0.0.1:6443 was refused - did you specify the right host or port?', 'cluster-command')).toBe('The connection to the server 127.0.0.1:6443 was refused - did you specify the right host or port?');
+  });
+
+  it('is nothing when the API answered and refused or the request was wrong', () => {
+    expect(clusterUnanswered('Error from server (Forbidden): secrets is forbidden', 'cluster-command')).toBeUndefined();
+    expect(clusterUnanswered('Error: Unsupported argument\nAn argument named "replicas" is not expected here.', 'another-program')).toBeUndefined();
+  });
+});
+
+describe('a failure because the cluster did not answer', () => {
+  const unanswered = 'Error: Failed to load state: Get "https://10.43.0.1:443/api/v1/namespaces/koala/secrets": net/http: TLS handshake timeout';
+
+  it('names the line that said so, whether kubectl said it or the failure it was found in is behind another', () => {
+    const kubectl = Object.assign(new Error('kubectl failed'), { name: 'ClusterCommandFailed', result: { code: 1, stdout: '', stderr: 'error: unexpected EOF\n' } });
+    expect(clusterNotAnswered(kubectl)).toBe('error: unexpected EOF');
+    const terraform = Object.assign(new Error('terraform deploy ended with 1'), { stdout: '', stderr: `Initializing the backend...\n${unanswered}\n` });
+    expect(clusterNotAnswered(Object.assign(stillDown(`the cluster did not answer Terraform for platform-egress: ${unanswered}`), { cause: terraform }))).toBe(unanswered);
+  });
+
+  it('is nothing for a failure the cluster answered, or one that is not the cluster\'s', () => {
+    expect(clusterNotAnswered(Object.assign(new Error('kubectl failed'), { name: 'ClusterCommandFailed', result: { code: 1, stdout: '', stderr: 'Error from server (Forbidden): secrets is forbidden' } }))).toBeUndefined();
+    expect(clusterNotAnswered(stillDown('root is not answering'))).toBeUndefined();
+    expect(clusterNotAnswered(Object.assign(new Error('fetch failed'), { cause: Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' }) }))).toBeUndefined();
   });
 });
 

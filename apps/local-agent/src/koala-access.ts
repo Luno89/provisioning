@@ -1,4 +1,7 @@
 import { io, type Socket } from 'socket.io-client';
+import { reopening, type Reopening } from '@koala/engine-core/reopening';
+import { failureOf } from '@koala/engine-core/failures';
+import { connectsAgainByItself } from './link-again.js';
 import { MACHINE_CLIENT_TOKEN } from '@koala/engine-core/machine-join';
 import { realAfter, type After } from './device-worker-host.js';
 
@@ -23,15 +26,25 @@ export function keepTokenFresh(options: TokenFreshness): () => void {
   const after = options.after ?? realAfter;
   let cancel: () => void = () => undefined;
   let stopped = false;
+  const again = reopening();
+  const renew = (): void => {
+    access.token(resource).then((token) => options.apply(token)).then(
+      () => { again.reset(); if (!stopped) next(); },
+      (err: Error) => {
+        const failure = failureOf(err);
+        if (failure.kind === 'final') {
+          say(`this machine could not take a fresh token for its Koala from root (${err.message}); its Koala's Temporal stops taking its calls once the one it holds ends, and it takes a fresh one as it starts its work again`);
+        } else {
+          say(`root could not give this machine a fresh token for its Koala just now (${failure.reason}); it asks again in ${again.seconds} s`);
+          if (!stopped) cancel = after(again.take(), renew);
+        }
+      },
+    );
+  };
   const next = (): void => {
     const at = access.renewsAt(resource);
     if (at === undefined) return say('this machine holds no token for its Koala to keep fresh; it takes one as it starts its work again');
-    cancel = after(Math.max(0, at - now()), () => {
-      access.token(resource).then((token) => options.apply(token)).then(
-        () => { if (!stopped) next(); },
-        (err: Error) => say(`this machine could not take a fresh token for its Koala from root (${err.message}); its Koala's Temporal stops taking its calls once the one it holds ends, and it takes a fresh one as it starts its work again`),
-      );
-    });
+    cancel = after(Math.max(0, at - now()), renew);
     return undefined;
   };
   next();
@@ -47,6 +60,7 @@ export interface KoalaSocketOptions {
   access: KoalaAccess;
   auth: Record<string, unknown>;
   say: (line: string) => void;
+  again?: Reopening | undefined;
 }
 
 export function koalaSocket(options: KoalaSocketOptions): Socket {
@@ -62,6 +76,10 @@ export function koalaSocket(options: KoalaSocketOptions): Socket {
     });
   };
   const socket = io(`${options.url}/agent`, { auth, reconnection: true });
+  let closed = false;
+  const close = socket.close.bind(socket);
+  socket.close = () => { closed = true; return close(); };
+  connectsAgainByItself(socket, { to: 'its Koala', say, stopped: () => closed, again: options.again });
   const emit = socket.emit.bind(socket);
   let sending = Promise.resolve();
   socket.emit = ((event: string, ...args: unknown[]) => {

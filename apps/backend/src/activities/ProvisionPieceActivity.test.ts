@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { mock } from 'vitest-mock-extended';
+import { stillDown } from '@koala/engine-core/failures';
 import { PROVISION_PIECES } from '@koala/engine-core/koala-install';
 import type { ClusterAccess, PieceChange, ProvisionPieceInput, Reach } from '../infrastructure/index.js';
 import { openedRecord, PLATFORM_PLAN } from '../infrastructure/index.js';
@@ -7,7 +8,7 @@ import { MemoryInfrastructureStore } from '../infrastructure/testing/memory-stor
 import type { ClusterSteps } from './cluster-steps.js';
 import { installClusterMonitoring } from './cluster-monitoring.js';
 import { provisionPlatformService } from './platform-provision.js';
-import { ProvisionPieceActivity, recordedLines, type ProvisionLines, type ProvisionPlace } from './ProvisionPieceActivity.js';
+import { pieceAttempt, ProvisionPieceActivity, recordedLines, type ProvisionLines, type ProvisionPlace } from './ProvisionPieceActivity.js';
 
 vi.mock('./platform-provision.js', () => ({ provisionPlatformService: vi.fn() }));
 vi.mock('./cluster-monitoring.js', async (actual) => ({ ...(await actual<typeof import('./cluster-monitoring.js')>()), installClusterMonitoring: vi.fn() }));
@@ -93,6 +94,32 @@ describe('setting up one piece of a Koala', () => {
     expect(vi.mocked(provisionPlatformService).mock.calls[0]![5]).toBe(stop.signal);
     await ProvisionPieceActivity(input('monitoring'), { steps, place: PLACE, lines, signal: stop.signal });
     expect(vi.mocked(installClusterMonitoring).mock.calls[0]![2]?.signal).toBe(stop.signal);
+  });
+
+  it('says it waits for the cluster, with the line that said it did not answer, when it fails for that, and is temporary still', async () => {
+    const { steps, heard, lines } = world();
+    const unanswered = 'Error: Failed to load state: Get "https://10.43.0.1:443/api/v1/namespaces/nowrinkles/secrets": net/http: TLS handshake timeout';
+    vi.mocked(provisionPlatformService).mockImplementation(async (_steps, _place, _service, report) => {
+      report('the egress proxy: applying');
+      throw Object.assign(stillDown(`the cluster did not answer Terraform for platform-egress: ${unanswered}`), { cause: Object.assign(new Error('terraform deploy ended with 1'), { stdout: '', stderr: `${unanswered}\n` }) });
+    });
+    await expect(ProvisionPieceActivity(input('egress'), { steps, place: PLACE, lines })).rejects.toMatchObject({ name: 'DependencyStillDown' });
+    expect(heard).toEqual(['egress started the egress proxy: applying', `egress started waiting for this machine's cluster to answer: ${unanswered}`]);
+  });
+
+  it('says nothing more when it fails for a reason other than the cluster not answering', async () => {
+    const { steps, heard, lines } = world();
+    vi.mocked(provisionPlatformService).mockRejectedValue(stillDown('root is not answering'));
+    await expect(ProvisionPieceActivity(input('egress'), { steps, place: PLACE, lines })).rejects.toThrow('root is not answering');
+    expect(heard).toEqual([]);
+  });
+
+  it('takes back the line it waited with as soon as a later attempt runs on, and says nothing at the start of its first', async () => {
+    const { heard, lines } = world();
+    await pieceAttempt(input('egress'), { lines, attempt: 1 }, async () => undefined);
+    expect(heard).toEqual([]);
+    await pieceAttempt(input('egress'), { lines, attempt: 2 }, async (report) => { report('the egress proxy: applying'); });
+    expect(heard).toEqual(['egress started', 'egress started the egress proxy: applying']);
   });
 
   it('fails the piece when a line could not reach the record, after the work ends, with why', async () => {

@@ -6,6 +6,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { childEnv, passedOn, PERSON_SESSION } from '@koala/engine-core/child-env';
 import { ignore } from '@koala/engine-core/failures';
+import { writePrivate } from '@koala/engine-core/files';
 import { DEV, devKoalaValues, koalaReadinessOf, MY_KOALA_PATH, readEnvFile } from '../instances/index.js';
 import { imageMirrorsOnThisComputer } from '../infrastructure/index.js';
 import { signInWithPassword } from '../accounts/index.js';
@@ -47,7 +48,7 @@ async function owner(setupCode: string): Promise<string> {
     saved = { email: DEV.ownerEmail, password: crypto.randomBytes(18).toString('base64url') };
     const made = await post('/auth/register', { email: saved.email, password: saved.password, inviteCode: setupCode });
     if (!made.ok) throw new Error(`the dev owner could not sign up on root: ${made.status} ${await made.text()}`);
-    await writeFile(file, JSON.stringify(saved), { mode: 0o600 });
+    await writePrivate(file, JSON.stringify(saved));
     say(`you are ${saved.email} on root; the password is in ${file}`);
   }
   return (await signInWithPassword(ROOT_API, saved)).cookie;

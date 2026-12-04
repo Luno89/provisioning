@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { recordingProcesses, type Script } from '@koala/engine-core/testing/processes';
 import type { ProcessRun } from '@koala/engine-core/processes';
 import { checkWildcardIn, STAGING_CA } from '../../lib/dns-issue-check.js';
-import { buildCaddyImage, issueWithCaddy, type CaddyIssueRequest } from './CaddyIssueCheck.js';
+import { issueWithCaddy, type CaddyIssueRequest } from './CaddyIssueCheck.js';
 
 const ZONE = 'nowrinkles.app';
 const request: CaddyIssueRequest = { image: 'koala-caddy-check', zone: ZONE, caddyfile: 'caddy', tlsSnippet: 'tls', envLines: ['TOKEN=sekrit'], secrets: ['sekrit'] };
@@ -51,11 +51,5 @@ describe('asking Caddy for a staging certificate', () => {
   it('fails the check, naming the container, when its container could not be removed', async () => {
     const processes = docker({ adapt: elsewhere, rm: () => ({ stderr: 'Cannot connect to the Docker daemon\n', code: 1 }) });
     await expect(issueWithCaddy(request, processes)).rejects.toThrow(/koala-dns-issue-check-nowrinkles-app-\d+ could not be removed: Cannot connect to the Docker daemon/);
-  });
-
-  it('builds the image quietly from its folder', async () => {
-    const processes = docker({});
-    await buildCaddyImage('koala-caddy-check', '/context', processes);
-    expect(processes.ran.map((run) => [run.command, ...run.args])).toEqual([['docker', 'build', '-q', '-t', 'koala-caddy-check', '/context']]);
   });
 });

@@ -1,5 +1,5 @@
 import { api } from '../../api/client'
-import type { Invite, MintedInvite, MyRemovalProgress, PasswordReset, PersonEntry, ProjectInviteLimits, ProjectInvitePerson, Proof, RemovalPreview, RemovalStarted, RemovalState, TwoFactorChange, TwoFactorSaved } from './types'
+import type { SessionListed, Invite, MintedInvite, MyRemovalProgress, PasswordReset, PersonEntry, ProjectInviteLimits, ProjectInvitePerson, Proof, RemovalPreview, RemovalStarted, RemovalState, TwoFactorChange, TwoFactorSaved } from './types'
 
 export const accountKeys = {
   removal: () => ['account', 'removal'] as const,
@@ -8,6 +8,7 @@ export const accountKeys = {
   personRemoval: (id: string) => ['admin', 'people', id, 'removal'] as const,
   invites: () => ['admin', 'invites'] as const,
   projectInvites: () => ['admin', 'project-invites'] as const,
+  sessions: () => ['account', 'sessions'] as const,
 }
 
 export const getProjectInviteLimits = (): Promise<ProjectInviteLimits> =>
@@ -42,6 +43,9 @@ export const getPersonRemoval = (id: string): Promise<RemovalPreview> =>
 
 export const removePerson = (id: string, confirm: string): Promise<RemovalState> =>
   api.delete<{ state: RemovalState }>(`/admin/people/${encodeURIComponent(id)}`, { data: { confirm } }).then((r) => r.data.state)
+
+export const listSessions = (): Promise<SessionListed[]> =>
+  api.get<{ sessions: SessionListed[] }>('/auth/sessions').then((r) => r.data.sessions)
 
 export const endOtherSessions = (): Promise<void> =>
   api.post('/auth/sessions/end-others', {}).then(() => undefined)

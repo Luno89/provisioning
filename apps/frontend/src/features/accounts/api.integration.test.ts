@@ -1,15 +1,16 @@
 import { describe, expect, expectTypeOf, it } from 'vitest'
 import {
-  changePassword, endOtherSessions, forgotPassword, getPersonRemoval, getProjectInviteLimits, getRemovalPreview, listInvites, listPeople,
+  changePassword, endOtherSessions, listSessions, forgotPassword, getPersonRemoval, getProjectInviteLimits, getRemovalPreview, listInvites, listPeople,
   getMyRemovalProgress, mintInvite, removeMyAccount, removePerson, resendPasswordReset, resetPassword, saveTwoFactor, sendConfirmCode, setOwnInviteAccounts, setProjectInviteLimits,
 } from './api'
-import type { Invite, PersonEntry, ProjectInviteLimits, RemovalPreview } from './types'
+import type { Invite, PersonEntry, ProjectInviteLimits, RemovalPreview, SessionListed } from './types'
 import { getMe, signIn } from '../platform'
 import { PASSWORD, startBackend } from '../../test/backend/site'
 import { followedTemporal, mountAccounts } from '../../test/backend/accounts'
 import type { Wire } from '../../test/backend/wire'
 import { anyOf, objectWith } from '../../../../backend/src/platform/lib/test-matchers'
 import type { InviteView } from '../../../../backend/src/platform/lib/invite-codes'
+import type { SessionListed as BackendSessionListed } from '../../../../backend/src/platform/lib/browser-session'
 import type { PersonEntry as BackendPersonEntry } from '../../../../backend/src/accounts/services/AccountRemovalService'
 import type { InviteLimits } from '../../../../backend/src/accounts/lib/project-invite-limits'
 import type { ProjectInvitePerson } from '../../../../backend/src/accounts/services/ProjectInviteLimitsService'
@@ -19,6 +20,7 @@ const backend = await startBackend((site) => mountAccounts(site, temporal))
 const NEW_PASSWORD = 'a different integration password'
 
 expectTypeOf<Wire<InviteView>>().toExtend<Invite>()
+expectTypeOf<Wire<BackendSessionListed>>().toExtend<SessionListed>()
 expectTypeOf<Wire<BackendPersonEntry>>().toExtend<PersonEntry>()
 expectTypeOf<Wire<InviteLimits & { people: ProjectInvitePerson[] }>>().toExtend<ProjectInviteLimits>()
 expectTypeOf<Wire<{ email: string; blockers: string[] }>>().toExtend<RemovalPreview>()
@@ -75,6 +77,10 @@ describe('a person\'s own password, second factor and sessions, combined', () =>
     await expect(changePassword({ password: NEW_PASSWORD })).rejects.toMatchObject({ response: { status: 403, data: { error: anyOf(String) } } })
     await changePassword({ password: NEW_PASSWORD, current: PASSWORD })
     expect(await getMe()).toMatchObject({ email: 'owner@koala.test' })
+  })
+
+  it('lists this browser among the sessions signed in as the person, with the address and browser it signed in from', async () => {
+    expect((await listSessions()).filter((session) => session.current)).toEqual([{ current: true, address: anyOf(String), device: anyOf(String), signedInAt: anyOf(Number) }])
   })
 
   it('ends the other sessions and keeps this one', async () => {

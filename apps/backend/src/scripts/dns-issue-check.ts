@@ -1,14 +1,14 @@
 import dotenv from 'dotenv';
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { claimSettingsFrom, createDatabase, databaseSettingsFrom, loadKeys, operatorCredentialsFrom, operatorsAmong, roleFromEnv, type Database } from '../platform/index.js';
 import {
-  buildCaddyImage, caddyDnsEnv, caddyEnvLines, certificateProblems, challengeLeftovers, challengeNameIn, checkWildcardIn, credentialEnvOf,
+  caddyDnsEnv, caddyEnvLines, certificateProblems, challengeLeftovers, challengeNameIn, checkWildcardIn, credentialEnvOf,
   CredentialService, dnsProviderNamed, DnsProviders, issueCheckCaddyfile, issueCheckTlsSnippet, issueWithCaddy, secretValuesIn, STAGING_CA,
-  zoneChanges,
+  rootCaddyImage, zoneChanges,
 } from '../infrastructure/index.js';
 
-const CADDY_IMAGE = 'nowrinkles/caddy:2.10.2';
-const CADDY_CONTEXT = fileURLToPath(new URL('../../../../docker/caddy', import.meta.url));
+const PINS = fileURLToPath(new URL('../../../../dependencies.pins.json', import.meta.url));
 
 const describeRecord = (record: { type: string; name: string }): string => `${record.type} ${record.name}`;
 
@@ -17,7 +17,7 @@ export interface DnsIssueCheckDeps {
   db: Database;
   env: NodeJS.ProcessEnv;
   log: (line: string) => void;
-  build: (image: string, context: string) => Promise<void>;
+  image: string;
   issue: typeof issueWithCaddy;
 }
 
@@ -41,8 +41,7 @@ export async function dnsIssueCheck(argv: readonly string[], deps: DnsIssueCheck
   const owner = arg('owner') ?? operatorsAmong(await db.accounts.getUsers(), claimSettingsFrom(role))[0]?.id;
   if (!owner) throw new Error('no operator on this box; pass --owner <id>');
   const credentials = new CredentialService(db, loadKeys(deps.env).data, { claims: claimSettingsFrom(role), credentials: operatorCredentialsFrom(deps.env) });
-  log(`Building Koala's Caddy (${CADDY_IMAGE}) from docker/caddy, with every pinned DNS module…`);
-  await deps.build(CADDY_IMAGE, CADDY_CONTEXT);
+  log(`Root's Caddy is ${deps.image}, the image pinned with every DNS module`);
 
   for (const zone of zones) {
     const wildcard = checkWildcardIn(zone);
@@ -73,7 +72,7 @@ export async function dnsIssueCheck(argv: readonly string[], deps: DnsIssueCheck
       const secrets = secretValuesIn(envLines);
       log(`  asking Let's Encrypt staging through Caddy over ${described.label}…`);
       const result = await deps.issue({
-        image: CADDY_IMAGE, zone, caddyfile: issueCheckCaddyfile(zone), tlsSnippet: issueCheckTlsSnippet(described), envLines, secrets,
+        image: deps.image, zone, caddyfile: issueCheckCaddyfile(zone), tlsSnippet: issueCheckTlsSnippet(described), envLines, secrets,
       });
 
       let left = challengeLeftovers(await records.all(), zone);
@@ -128,7 +127,7 @@ async function main(): Promise<void> {
   const db = createDatabase(databaseSettingsFrom(process.env));
   await db.init();
   try {
-    const passed = await dnsIssueCheck(process.argv.slice(2), { dns: new DnsProviders(), db, env: process.env, log: (line) => console.log(line), build: buildCaddyImage, issue: issueWithCaddy });
+    const passed = await dnsIssueCheck(process.argv.slice(2), { dns: new DnsProviders(), db, env: process.env, log: (line) => console.log(line), image: rootCaddyImage((JSON.parse(readFileSync(PINS, 'utf8')) as { components: Parameters<typeof rootCaddyImage>[0] }).components), issue: issueWithCaddy });
     if (!passed) process.exitCode = 1;
   } finally {
     await db.close();

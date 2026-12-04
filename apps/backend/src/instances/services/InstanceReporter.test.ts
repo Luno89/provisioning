@@ -45,7 +45,7 @@ describe('the instance telling root about itself', () => {
     heard.length = 0;
     answers = [];
     const line = { revision: 4, run: 'run-1', progress: { stage: 'gitea', title: 'Gitea', state: 'started' as const, line: 'waiting for statefulset/gitea' } };
-    expect(await reporter().setup(line)).toEqual({ ok: true });
+    expect(await reporter().setup(line, new AbortController().signal)).toEqual({ ok: true });
     expect(heard.map((entry) => entry.body)).toEqual([{ provision: line }]);
   });
 
@@ -56,6 +56,20 @@ describe('the instance telling root about itself', () => {
     expect(await reporter(said).status({ status: 'failed', detail: 'no' })).toEqual({ ok: false, status: 400, error: 'status is one of waiting, joined' });
     expect(heard).toHaveLength(2);
     expect(said).toEqual([expect.stringMatching(/^root isn't answering when this instance tells it it is failed \(.*\); asking again in 0 s$/)]);
+  });
+
+  it('stops waiting for a root that is not answering once it is told to stop, saying why', async () => {
+    heard.length = 0;
+    answers = Array.from({ length: 5 }, () => () => new HttpResponse(null, { status: 503 }));
+    const stop = new AbortController();
+    let waiting: () => void = () => undefined;
+    const said = new Promise<void>((done) => { waiting = done; });
+    const line = { revision: 4, run: 'run-1', progress: { stage: 'gitea', title: 'Gitea', state: 'started' as const, line: 'waiting for statefulset/gitea' } };
+    const telling = new InstanceReporter({ root: { url: ROOT, instanceId: 'inst-bo', token: async () => 'service-token' }, wait: reopening(1), log: () => waiting() }).setup(line, stop.signal);
+    await said;
+    stop.abort(new Error('this Koala is stopping'));
+    await expect(telling).rejects.toThrow('this Koala is stopping');
+    answers = [];
   });
 
   it('tells root how the removal of its owner stands, as only that', async () => {

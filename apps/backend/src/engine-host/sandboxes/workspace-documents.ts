@@ -1,6 +1,6 @@
 import { ignore } from '@koala/engine-core/failures';
-import { mkdtemp, rm, stat } from 'fs/promises';
-import os from 'os';
+import { withScratch } from '@koala/engine-core/files';
+import { stat } from 'fs/promises';
 import path from 'path';
 import { workspaceRunning, type KubeRunner, type KubeStreamer } from './kube.js';
 import { POD } from '@koala/agent-engine';
@@ -248,13 +248,13 @@ export function createWorkspaceDocuments(options: { kube: KubeRunner; stream: Ku
   };
 
   const bringInto = (request: FolderBranch, script: string, message: string, who: string, movedOn: string) => oneAtATime(request.workspaceRunId, async (): Promise<BroughtBack> => {
-    if (!options.repos.pullBranch) throw new Error(`this host cannot bring ${who}'s work into a workspace`);
+    const pullBranch = options.repos.pullBranch?.bind(options.repos);
+    if (!pullBranch) throw new Error(`this host cannot bring ${who}'s work into a workspace`);
     const namespace = workspaceName(request.workspaceRunId);
     if (!(await workspaceRunning(options.kube, namespace, POD))) return { brought: false, why: 'the workspace is not running' };
-    const scratch = await mkdtemp(path.join(os.tmpdir(), 'koala-machine-'));
-    try {
+    return withScratch('koala-machine', async (scratch): Promise<BroughtBack> => {
       const bundle = path.join(scratch, 'branch.bundle');
-      if (!(await options.repos.pullBranch({ ownerId: request.ownerId, repo: request.repo, branch: request.branch, bundle }))) {
+      if (!(await pullBranch({ ownerId: request.ownerId, repo: request.repo, branch: request.branch, bundle }))) {
         return { brought: false, why: `${who} has not sent ${request.branch}` };
       }
       await sendIn(namespace, bundle, `${who}'s work`);
@@ -268,9 +268,7 @@ export function createWorkspaceDocuments(options: { kube: KubeRunner; stream: Ku
       if (taken.exitCode !== 0) return { brought: false, why: (taken.stderr || taken.stdout).trim() };
       const setAside = said.find((line) => /^[0-9a-f]{40}$/.test(line));
       return { brought: true, commit: taken.stdout.trim(), ...(setAside ? { set: setAside } : {}), ...(said.includes('merged') ? { merged: true as const } : {}) };
-    } finally {
-      await rm(scratch, { recursive: true, force: true });
-    }
+    });
   });
 
   return {
@@ -286,8 +284,7 @@ export function createWorkspaceDocuments(options: { kube: KubeRunner; stream: Ku
       if (prepared.exitCode === NO_HISTORY) return { saved: false, empty: true, why: `${request.path} has nothing committed` };
       if (prepared.exitCode !== 0) throw new Error(`could not prepare ${request.path} to save: ${(prepared.stderr || prepared.stdout).trim()}`);
 
-      const scratch = await mkdtemp(path.join(os.tmpdir(), 'koala-documents-'));
-      try {
+      return withScratch('koala-documents', async (scratch) => {
         const bundle = path.join(scratch, 'documents.bundle');
         const push = async () => {
           const streamed = await options.stream.toFile(['exec', POD, '-n', namespace, '--', 'sh', '-c', bundleScript, 'sh', request.path], bundle);
@@ -304,9 +301,7 @@ export function createWorkspaceDocuments(options: { kube: KubeRunner; stream: Ku
           return push();
         });
         return { saved: true, ...pushed };
-      } finally {
-        await rm(scratch, { recursive: true, force: true });
-      }
+      });
     }),
 
     async restore(request) {
@@ -314,49 +309,41 @@ export function createWorkspaceDocuments(options: { kube: KubeRunner; stream: Ku
       const present = await options.kube(['exec', POD, '-n', namespace, '--', 'test', '-e', `${request.path}/.git`]);
       if (present.exitCode === 0) return { restored: false, why: `${request.path} already has its history` };
 
-      const scratch = await mkdtemp(path.join(os.tmpdir(), 'koala-documents-'));
-      try {
+      return withScratch('koala-documents', async (scratch) => {
         const bundle = path.join(scratch, 'documents.bundle');
         if (!(await options.repos.pull({ ownerId: request.ownerId, repo: request.repo, bundle }))) return { restored: false, why: `nothing has been saved to ${request.repo} yet` };
         await sendIn(namespace, bundle, `${request.repo}`);
         const unpacked = await options.kube(['exec', POD, '-n', namespace, '--', 'sh', '-c', restoreScript, 'sh', request.path]);
         if (unpacked.exitCode !== 0) throw new Error(`could not restore ${request.repo} into ${request.path}: ${(unpacked.stderr || unpacked.stdout).trim()}`);
         return { restored: true };
-      } finally {
-        await rm(scratch, { recursive: true, force: true });
-      }
+      });
     },
 
     merge: (request) => options.repos.merge(request),
 
     async catchUp(request) {
       const namespace = workspaceName(request.workspaceRunId);
-      const scratch = await mkdtemp(path.join(os.tmpdir(), 'koala-documents-'));
-      try {
+      return withScratch('koala-documents', async (scratch) => {
         const bundle = path.join(scratch, 'documents.bundle');
         if (!(await options.repos.pull({ ownerId: request.ownerId, repo: request.repo, bundle }))) throw new Error(`nothing has been saved to ${request.repo}`);
         await sendIn(namespace, bundle, `${request.repo}`);
         const fetched = await options.kube(['exec', POD, '-n', namespace, '--', 'sh', '-c', catchUpScript, 'sh', request.path, request.branch]);
         if (fetched.exitCode !== 0) throw new Error(`could not bring ${request.branch} of ${request.repo} into ${request.path}: ${(fetched.stderr || fetched.stdout).trim()}`);
-      } finally {
-        await rm(scratch, { recursive: true, force: true });
-      }
+      });
     },
 
     sendBranch: (request) => oneAtATime(request.workspaceRunId, async () => {
-      if (!options.repos.pushBranch) throw new Error('this host cannot send a workspace\'s work to a machine');
+      const pushBranch = options.repos.pushBranch?.bind(options.repos);
+      if (!pushBranch) throw new Error('this host cannot send a workspace\'s work to a machine');
       const namespace = workspaceName(request.workspaceRunId);
       if (!(await workspaceRunning(options.kube, namespace, POD))) throw new Error('the workspace is not running');
-      const scratch = await mkdtemp(path.join(os.tmpdir(), 'koala-machine-'));
-      try {
+      return withScratch('koala-machine', async (scratch) => {
         const bundle = path.join(scratch, 'folder.bundle');
         const streamed = await options.stream.toFile(['exec', POD, '-n', namespace, '--', 'sh', '-c', sendBranchScript, 'sh', request.folder, request.branch, request.message], bundle);
         if (streamed.exitCode !== 0) throw new Error(`could not bundle ${request.folder}: ${streamed.stderr.trim()}`);
-        await options.repos.pushBranch({ ownerId: request.ownerId, repo: request.repo, describe: request.describe, bundle, branch: request.branch });
+        await pushBranch({ ownerId: request.ownerId, repo: request.repo, describe: request.describe, bundle, branch: request.branch });
         return { commit: streamed.stderr.trim().split('\n').pop() ?? '' };
-      } finally {
-        await rm(scratch, { recursive: true, force: true });
-      }
+      });
     }),
 
     takeBranch: (request) => bringInto(request, takeBranchScript, request.message ?? 'Merge the machine\'s work', 'the machine', 'the workspace moved on while the machine worked'),
@@ -370,22 +357,20 @@ export function createWorkspaceDocuments(options: { kube: KubeRunner; stream: Ku
     },
 
     keepBranch: (request) => oneAtATime(request.workspaceRunId, async () => {
-      if (!options.repos.pullBranch) throw new Error('this host cannot bring a machine\'s work into a workspace');
+      const pullBranch = options.repos.pullBranch?.bind(options.repos);
+      if (!pullBranch) throw new Error('this host cannot bring a machine\'s work into a workspace');
       const namespace = workspaceName(request.workspaceRunId);
       if (!(await workspaceRunning(options.kube, namespace, POD))) return { kept: false as const, why: 'the workspace is not running' };
-      const scratch = await mkdtemp(path.join(os.tmpdir(), 'koala-machine-'));
-      try {
+      return withScratch('koala-machine', async (scratch) => {
         const bundle = path.join(scratch, 'branch.bundle');
-        if (!(await options.repos.pullBranch({ ownerId: request.ownerId, repo: request.repo, branch: request.branch, bundle }))) {
+        if (!(await pullBranch({ ownerId: request.ownerId, repo: request.repo, branch: request.branch, bundle }))) {
           return { kept: false as const, why: `the machine has not sent ${request.branch}` };
         }
         await sendIn(namespace, bundle, `the machine's work`);
         const kept = await options.kube(['exec', POD, '-n', namespace, '--', 'sh', '-c', keepBranchScript, 'sh', request.folder, request.branch]);
         if (kept.exitCode !== 0) return { kept: false as const, why: (kept.stderr || kept.stdout).trim() };
         return { kept: true as const, commit: kept.stdout.trim() };
-      } finally {
-        await rm(scratch, { recursive: true, force: true });
-      }
+      });
     }),
 
     async dropBranch(request) {
@@ -394,17 +379,14 @@ export function createWorkspaceDocuments(options: { kube: KubeRunner; stream: Ku
 
     async bring(request) {
       const namespace = workspaceName(request.workspaceRunId);
-      const scratch = await mkdtemp(path.join(os.tmpdir(), 'koala-documents-'));
-      try {
+      return withScratch('koala-documents', async (scratch) => {
         const bundle = path.join(scratch, 'documents.bundle');
         if (!(await options.repos.pull({ ownerId: request.ownerId, repo: request.from, bundle }))) return { brought: false, why: `nothing has been saved to ${request.from}` };
         await sendIn(namespace, bundle, `${request.from}`);
         const copied = await options.kube(['exec', POD, '-n', namespace, '--', 'sh', '-c', bringScript, 'sh', request.path]);
         if (copied.exitCode !== 0) throw new Error(`could not bring ${request.from} into ${request.path}: ${(copied.stderr || copied.stdout).trim()}`);
         return { brought: copied.stdout.split('\n').filter((line) => line.length > 0) };
-      } finally {
-        await rm(scratch, { recursive: true, force: true });
-      }
+      });
     },
   };
 }

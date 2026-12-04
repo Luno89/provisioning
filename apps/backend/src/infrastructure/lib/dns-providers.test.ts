@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
-  caddyDnsEnv, caddyModules, caddyTlsSnippet, credentialEnvOf, credentialsFromEnv, DNS_PROVIDER_NAMES, DNS_PROVIDERS,
+  caddyDnsEnv, caddyModules, caddyTlsSnippet, rootCaddyImage, credentialEnvOf, credentialsFromEnv, DNS_PROVIDER_NAMES, DNS_PROVIDERS,
   dnsProviderNamed, providerForNameservers, rootDnsSettingsFrom,
 } from './dns-providers.js';
 
@@ -67,6 +67,13 @@ describe('what Caddy is given', () => {
     const pins = JSON.parse(repoFile('dependencies.pins.json')) as { components: { kind: string; name: string; version: string }[] };
     expect(repoFile('docker/caddy/modules.txt')).toBe(caddyModules(pins.components));
     expect(() => caddyModules([])).toThrow(/pins no version of github.com\/caddy-dns\/cloudflare/);
+  });
+
+  it('root\'s Caddy as the image the pins file pins, by its digest, so nothing builds it', () => {
+    const pinned = { kind: 'image', name: 'ghcr.io/luno89/nowrinkles/caddy', version: '2.10.2-0123456789ab', sha256: 'c'.repeat(64) };
+    expect(rootCaddyImage([pinned])).toBe(`ghcr.io/luno89/nowrinkles/caddy:2.10.2-0123456789ab@sha256:${'c'.repeat(64)}`);
+    expect(() => rootCaddyImage([{ ...pinned, sha256: undefined }])).toThrow('dependencies.pins.json pins no digest of ghcr.io/luno89/nowrinkles/caddy, root\'s Caddy');
+    expect(() => rootCaddyImage([])).toThrow('dependencies.pins.json pins no digest of ghcr.io/luno89/nowrinkles/caddy, root\'s Caddy');
   });
 });
 

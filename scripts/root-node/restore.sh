@@ -21,7 +21,9 @@ die()  { echo -e "  ${RED}❌${NC} $1" >&2; exit 1; }
 SNAPSHOT="${1:-}"
 [ -n "$SNAPSHOT" ] || die "usage: restore.sh <snapshot id | latest>  (list them with: restic snapshots)"
 [ "$(id -u)" -eq 0 ] || die "Run as root: this replaces every store root keeps."
-command -v restic >/dev/null || die "restic is not installed; bootstrap.sh installs the pinned release through harden-host.sh"
+RESTIC=/usr/local/bin/restic
+restic() { "$RESTIC" "$@"; }
+[ -x "$RESTIC" ] || die "restic is not at $RESTIC; bootstrap.sh installs the pinned release there through harden-host.sh"
 [ -f "$ENV_FILE" ] && [ -f "$COMPOSE_ENV" ] || die "bootstrap.sh has not run here; a restore goes onto a freshly bootstrapped root"
 
 setting() { grep "^$1=" "$2" 2>/dev/null | tail -1 | cut -d= -f2- || true; }
@@ -70,6 +72,8 @@ put MONGO_URI "$FRESH_MONGO_URI" "$ENV_FILE"
 for key in "${OURS[@]}"; do [ -n "${KEEP[$key]}" ] && put "$key" "${KEEP[$key]}" "$ENV_FILE"; done
 find "$DATA_DIR" -mindepth 1 -maxdepth 1 ! -name logs -exec rm -rf {} +
 cp -a "$RESTORED$DATA_DIR/." "$DATA_DIR/"
+source "$REPO_DIR/scripts/root-node/remount.sh"
+remount_data_users "$DATA_DIR"
 REPO_DIR="$REPO_DIR" bash "$REPO_DIR/scripts/root-node/units.sh" >/dev/null
 (cd "$REPO_DIR" && npx tsx apps/backend/src/scripts/root-services.ts --compose "docker compose" temporal-keys) \
   || die "Temporal's certificate and key could not be made from the restored env; the step that failed says why above"
@@ -82,6 +86,7 @@ docker cp - "$CADDY:/" < "$FROM/caddy-data.tar"
 docker start "$CADDY" >/dev/null
 if [ "$(setting CERTIFICATES "$COMPOSE_ENV")" = internal ]; then
   docker cp "$CADDY:/data/caddy/pki/authorities/local/root.crt" /etc/pki/ca-trust/source/anchors/koala-lab.crt
+  chmod 644 /etc/pki/ca-trust/source/anchors/koala-lab.crt
   restorecon /etc/pki/ca-trust/source/anchors/koala-lab.crt
   update-ca-trust extract
   ok "Caddy's certificates restored, and this lab host trusts the restored authority"

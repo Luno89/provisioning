@@ -21,7 +21,7 @@ export {
   caddyEnvLines, certificateProblems, challengeLeftovers, challengeNameIn, checkWildcardIn, issueCheckCaddyfile, issueCheckTlsSnippet,
   secretValuesIn, STAGING_CA, zoneChanges,
 } from './lib/dns-issue-check.js';
-export { caddyDnsEnv, credentialEnvOf, credentialsFromEnv, dnsProviderNamed } from './lib/dns-providers.js';
+export { caddyDnsEnv, credentialEnvOf, credentialsFromEnv, dnsProviderNamed, rootCaddyImage } from './lib/dns-providers.js';
 export { egressReachProblem, validateLocalEgressRules } from './lib/egress-rules.js';
 export { GITAPP_PULL_SECRET, gitappPullSecretArgs } from './lib/gitapp-pull.js';
 export { parseQuantity, planHostMemory, unsizedModel } from './lib/host-memory-plan.js';
@@ -67,13 +67,13 @@ export type { ProvisionAsksDeps, ProvisioningDeps, ProvisionRoot, ProvisionRuns,
 export { NO_CLUSTER_OF_ITS_OWN, SetUpPieces } from './services/SetUpPieces.js';
 export type { SetUpPiecesOf, WhenPieceUp } from './services/SetUpPieces.js';
 export type { PodLogTailsDeps, PodToTail } from './services/PodLogTails.js';
-export { CLUSTER_TOOL_PATHS, ClusterAccess, ClusterCommandFailed, ClusterUnreachable, clusterAccessFrom, clusterAccessOfKubeconfig, runnersByRecord } from './services/ClusterAccess.js';
+export { CLUSTER_TOOL_PATHS, ClusterAccess, ClusterCommandFailed, ClusterUnreachable, clusterAccessFrom, clusterAccessOfKubeconfig, ownClusterAnswers, runnersByRecord } from './services/ClusterAccess.js';
 export type { ClusterAccessDeps, ClusterAccessFrom, RecordRunners, Target } from './services/ClusterAccess.js';
 export { sharedClusterProxy } from './services/ClusterProxyService.js';
 export type { ClusterProxyService } from './services/ClusterProxyService.js';
 export { ClusterService } from './services/ClusterService.js';
 export { CredentialService } from './services/CredentialService.js';
-export { buildCaddyImage, issueWithCaddy } from './services/dns/CaddyIssueCheck.js';
+export { issueWithCaddy } from './services/dns/CaddyIssueCheck.js';
 export { DnsProviders } from './services/dns/DnsProviders.js';
 export { EgressProxyService } from './services/EgressProxyService.js';
 export { EgressService } from './services/EgressService.js';

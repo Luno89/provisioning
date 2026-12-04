@@ -8,7 +8,8 @@ import { NativeConnection } from '@temporalio/worker';
 import { Context } from '@temporalio/activity';
 import type { BlobReach } from '@koala/engine-core/payloads';
 import { connectTemporal, createClient, createWorker } from '@koala/engine-core/temporal';
-import { bundled, temporalTestEnvironment, type TestTemporal } from '../../workflows/testing/temporal-test-env.js';
+import { untilTemporalSetUp } from '@koala/engine-core/temporal-setup';
+import { bundled, freshNamespace, temporalTestEnvironment, type TestTemporal } from '../../workflows/testing/temporal-test-env.js';
 import { testPayloadBlobs } from '../../platform/lib/test-database.js';
 import { MachineTemporalGateway } from './MachineTemporalGateway.js';
 import { temporalApiKey, temporalJwks } from '../../platform/lib/temporal-auth.js';
@@ -57,24 +58,26 @@ const asDevice = (deviceId: string): BlobReach => ({
   get: (ids) => blobs.getHanded(deviceId, ids),
 });
 
+const gatewayOver = (upstream: string, namespace: string): MachineTemporalGateway => new MachineTemporalGateway({
+  upstream,
+  upstreamKey: temporalApiKey(TEMPORAL_KEY, { subject: 'koala-machine-gateway', namespace, role: 'write' }),
+  namespace,
+  keys: () => ['the-key'],
+  admit: async (token) => {
+    const deviceId = ({ 'token-d1': 'd1', 'token-d2': 'd2' } as Record<string, string>)[token];
+    return deviceId ? { device: { id: deviceId }, until: Number.MAX_SAFE_INTEGER } : 'Unauthorized: the machine\'s token could not be checked: not root\'s';
+  },
+  handed: async (workflowId, deviceId) => {
+    for (const blob of await stored()) if (blob.workflowId === workflowId) handedBlobs.add(blob.id);
+    await blobs.handTo(workflowId, deviceId);
+  },
+  log: (line) => refusals.push(line),
+  tls: { cert: readFileSync(join(TLS_DIR, 'server.crt')), key: readFileSync(join(TLS_DIR, 'server.key')) },
+});
+
 beforeAll(async () => {
   env = await temporalTestEnvironment();
-  gateway = new MachineTemporalGateway({
-    upstream: await recordingRelay(env.address),
-    upstreamKey: temporalApiKey(TEMPORAL_KEY, { subject: 'koala-machine-gateway', namespace: env.namespace ?? 'default', role: 'write' }),
-    namespace: env.namespace ?? 'default',
-    keys: () => ['the-key'],
-    admit: async (token) => {
-      const deviceId = ({ 'token-d1': 'd1', 'token-d2': 'd2' } as Record<string, string>)[token];
-      return deviceId ? { device: { id: deviceId }, until: Number.MAX_SAFE_INTEGER } : 'Unauthorized: the machine\'s token could not be checked: not root\'s';
-    },
-    handed: async (workflowId, deviceId) => {
-      for (const blob of await stored()) if (blob.workflowId === workflowId) handedBlobs.add(blob.id);
-      await blobs.handTo(workflowId, deviceId);
-    },
-    log: (line) => refusals.push(line),
-    tls: { cert: readFileSync(join(TLS_DIR, 'server.crt')), key: readFileSync(join(TLS_DIR, 'server.key')) },
-  });
+  gateway = gatewayOver(await recordingRelay(env.address), env.namespace ?? 'default');
   address = `127.0.0.1:${await gateway.listen(0, '127.0.0.1')}`;
 });
 
@@ -85,7 +88,9 @@ afterAll(async () => {
   await env?.teardown();
 });
 
-const asMachine = (token: string) => connectTemporal({ address, tls: { ca: CA, serverName: 'temporal' }, auth: { bearer: token } }, 'worker');
+const machineAt = (at: string, token: string) => connectTemporal({ address: at, tls: { ca: CA, serverName: 'temporal' }, auth: { bearer: token } }, 'worker');
+
+const asMachine = (token: string) => machineAt(address, token);
 
 const refusedWith = async (attempt: Promise<unknown>, said: RegExp) => {
   const err = await attempt.then(() => undefined, (failure: unknown) => failure);
@@ -139,6 +144,21 @@ describe('a machine reaching Temporal through the gateway', () => {
     const verifier = crypto.createPublicKey({ key: { ...temporalJwks(TEMPORAL_KEY).keys[0]! } as crypto.JsonWebKey, format: 'jwk' });
     expect(crypto.verify('sha256', Buffer.from(`${head}.${body}`), { key: verifier, dsaEncoding: 'ieee-p1363' }, Buffer.from(signature!, 'base64url'))).toBe(true);
     expect(JSON.parse(Buffer.from(body!, 'base64url').toString('utf8'))).toMatchObject({ sub: 'koala-machine-gateway', permissions: [`${env.namespace ?? 'default'}:write`] });
+  });
+
+  it('lets a machine wait for Temporal to be set up for Koala as every process of Koala\'s does', async () => {
+    const fresh = await freshNamespace();
+    const overReal = gatewayOver(inject('temporalAddress'), fresh.namespace);
+    try {
+      const said: string[] = [];
+      const connection = await machineAt(`127.0.0.1:${await overReal.listen(0, '127.0.0.1')}`, 'token-d1');
+      await untilTemporalSetUp(connection, fresh.namespace, (line) => said.push(line));
+      await connection.close();
+      expect(said).toEqual([]);
+    } finally {
+      await overReal.close();
+      await fresh.drop();
+    }
   });
 
   it('never lets a machine take another machine\'s work', async () => {

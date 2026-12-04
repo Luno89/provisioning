@@ -1,5 +1,4 @@
 import crypto from 'crypto';
-import os from 'os';
 import path from 'path';
 import fs from 'fs/promises';
 import { encryptValue, decryptValue, nodeProcesses, reportingFetch, unpromptedGit, type DependencyReporter, type Processes, type SecretKey } from '../../platform/index.js';
@@ -11,6 +10,7 @@ import { sameHookPath } from '../lib/project-shipping.js';
 import type { GiteaSettings } from '../lib/gitea-settings.js';
 import { landBranch, type Landing } from './land-branch.js';
 import { ignore } from '@koala/engine-core/failures';
+import { withScratch, writePrivate } from '@koala/engine-core/files';
 
 const detailOf = async (res: Response): Promise<string> =>
   (await res.text().catch(ignore('the failure is still reported by its status when its body cannot be read'))) ?? '';
@@ -113,8 +113,8 @@ export class GiteaService {
     this.tokenCache = body.sha1;
 
     await fs.mkdir(this.dataDir, { recursive: true });
-    await fs.writeFile(this.dataFile('.gitea-admin-token'), encryptValue(this.tokenCache, this.masterKey), { mode: 0o600 });
-    await fs.writeFile(this.dataFile('.gitea-admin-token.scopes'), JSON.stringify(TOKEN_SCOPES), { mode: 0o600 });
+    await writePrivate(this.dataFile('.gitea-admin-token'), encryptValue(this.tokenCache, this.masterKey));
+    await writePrivate(this.dataFile('.gitea-admin-token.scopes'), JSON.stringify(TOKEN_SCOPES));
 
     return this.tokenCache;
   }
@@ -469,17 +469,14 @@ export class GiteaService {
   }
 
   private async withBareRepo<T>(auth: { username: string; token: string }, owner: string, name: string, what: string, work: (bare: string, url: string, env: NodeJS.ProcessEnv) => Promise<T>): Promise<T> {
-    const scratch = await fs.mkdtemp(path.join(os.tmpdir(), 'koala-git-'));
     const env = this.gitAuthEnv(auth);
     const url = `${await this.resolveBaseUrl()}/${encodeURIComponent(owner)}/${encodeURIComponent(name)}.git`;
     try {
-      return await work(path.join(scratch, 'repo.git'), url, env);
+      return await withScratch('koala-git', (scratch) => work(path.join(scratch, 'repo.git'), url, env));
     } catch (err) {
       if (err instanceof GiteaConflictError) throw err;
       const detail = ((err as { stderr?: string }).stderr || (err as Error).message).replaceAll(auth.token, '***').trim();
       throw new Error(`${what} ${owner}/${name} failed: ${detail}`);
-    } finally {
-      await fs.rm(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     }
   }
 
@@ -878,7 +875,7 @@ export class GiteaService {
     if (stored && await this.registryAccepts(stored)) return { hosts, username: ADMIN_USERNAME, password: stored };
     const minted = await this.mintUserToken(ADMIN_USERNAME, await this.readAdminPassword(), 'registry-pull', ['read:package']);
     await fs.mkdir(this.dataDir, { recursive: true });
-    await fs.writeFile(this.dataFile('.gitea-pull-token'), encryptValue(minted.token, this.masterKey), { mode: 0o600 });
+    await writePrivate(this.dataFile('.gitea-pull-token'), encryptValue(minted.token, this.masterKey));
     return { hosts, username: ADMIN_USERNAME, password: minted.token };
   }
 

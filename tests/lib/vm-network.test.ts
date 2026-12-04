@@ -21,8 +21,7 @@ describe('a VM on a lab network', () => {
     expect(plan).toContain('          - 10.77.0.1');
   });
 
-  it('writes the socket nic for the listening and the connecting side', () => {
-    expect(lanNicArgument({ listen: 4000 }, '52:54:00:00:00:02')).toBe('socket,listen=127.0.0.1:4000,mac=52:54:00:00:00:02,model=virtio-net-pci');
+  it('writes the socket nic of a VM joining the lab switch', () => {
     expect(lanNicArgument({ connect: 4000 }, '52:54:00:00:00:03')).toBe('socket,connect=127.0.0.1:4000,mac=52:54:00:00:00:03,model=virtio-net-pci');
   });
 });

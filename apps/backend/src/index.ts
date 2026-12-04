@@ -21,7 +21,7 @@ import { CSP_REPORT_LIMIT, CSP_REPORT_PATH, cspHeader, violationLine, crossSiteR
   TEMPORAL_JWKS_PATH, temporalTls, temporalTlsProblem, temporalKeysRouter,
   authorize, claimSettingsFrom, type Principal, createDatabase, sharedPayloadBlobs, type Database, migrateLegacyOwnership, operatorsFromAdmins, ownUnownedProjects, decryptValue,
   AccessRevocations, browserSessionsFor, SessionSockets, signsInThroughRoot, servesTenants, holdsAccounts, MailService, telemetrySettings, firstAdminSetup, inClusterSlices, runOnce, fenceRecordsDropped,
-  backendSettingsFrom, connectTemporalAs, isOff, keepPayloadsIn, SettingsError, type BackendSettings } from './platform/index.js';
+  backendSettingsFrom, connectTemporalAs, isOff, keepPayloadsIn, SettingsError, type BackendSettings, type LocalAgentDeviceMetadata } from './platform/index.js';
 import { startTelemetry } from '@koala/engine-core/telemetry-sdk';
 import { checkServices, collectorAnswers, dependencyStatesFor, memoryIndexReachOf, reportCollectorTo } from './platform/wiring/dependencies.js';
 import { rateLimit } from 'express-rate-limit';
@@ -50,7 +50,7 @@ import { generateIdentityKey, identityKeysFrom, IdentityService, INTERACTION_PAT
 import { chatTemplatesOverHttp, modelsRouter, ModelService, servedWindowsOverHttp, ToolCallParsers, toolCallParsersRouter } from './models/index.js';
 
 import {
-  InfrastructureService, StateLocks, ClusterService, clusterAccessFrom, AppService, RegistryService, GitModuleService, BuilderService,
+  InfrastructureService, StateLocks, ClusterService, clusterAccessFrom, ownClusterAnswers, AppService, RegistryService, GitModuleService, BuilderService,
   AppExposureService, VpsCatalogService, WorkerService, sharedClusterProxy, CredentialService, InfisicalService,
   HeadscaleService, BUILD_TOKENS_MIGRATION, cleanUpBuildTokens, MEMORY_INDEX_APPS_MIGRATION, removeMemoryIndexApps, pullSecretWriter, ovhSubsidiaryOf, terraformPlacesFor, koalaPlace, koalasClusterId, NO_CLUSTER_OF_ITS_OWN, SetUpPieces, vpsCatalogAdapters,
   savedHuggingFaceTokenOf,
@@ -64,6 +64,7 @@ import { collectorEndpoint, collectorSink, NotificationService, PushService, vap
 import { stopBackend } from './platform/wiring/shutdown.js';
 import { openRoutesOf } from './open-routes.js';
 import { appsToName } from './projects/index.js';
+import { socketsEndAfterSessions } from './platform/wiring/revocation-sockets.js';
 
 const startsHere = process.env.NODE_ENV !== 'test';
 if (startsHere) dotenv.config({ quiet: true });
@@ -127,7 +128,13 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
   const revocations = new AccessRevocations();
   const instanceReach = new InstanceReach(settings.reach);
   const webKeys = identityKeysFrom(generateIdentityKey());
-  const rootProvider = rootProviderFor({ role, publicUrl: PUBLIC_URL, keys, db, proxied: production, reach: instanceReach, webKeys });
+  const machineTokens = {
+    issued: async (machine: LocalAgentDeviceMetadata) => {
+      if (!machineAccounts) throw new Error('this root keeps no machines\' accounts, so it checks no machine\'s mesh address');
+      await machineAccounts.checkMeshAddress(machine);
+    },
+  };
+  const rootProvider = rootProviderFor({ role, publicUrl: PUBLIC_URL, keys, db, proxied: production, reach: instanceReach, webKeys, machineTokens });
   if (rootProvider) revocations.listen((revoked) => rootProvider.revoke(revoked));
   const browserSessions = browserSessionsFor(role.role, PUBLIC_URL, { store: db.platform, secret: keys.session });
   const servedAt = (): string => {
@@ -164,6 +171,8 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
   const identity = new IdentityService(role, db);
   console.log(`🧭 Running as ${role.role}${role.instance ? ` (instance ${role.instance.id}, owned by ${role.instance.ownerId})` : ''}`);
   const clusterAccess = clusterAccessFrom(settings.clusters, { role: role.role, clusters: db.infrastructure, dataKey: keys.data });
+  clusterAccess.reportTo(dependencies);
+  dependencies.checkWith('cluster', ownClusterAnswers(clusterAccess));
   const infraService = new InfrastructureService(terraformPlacesFor(settings.terraform, settings.dataDir, settings.clusters.chartSources), nodeRunner, new StateLocks({ access: clusterAccess, target: () => clusterAccess.own(), here: hostname() }));
   const builderService = new BuilderService(db, infraService);
   const koalasCluster = (): string => clusterAccess.own().clusterId;
@@ -222,7 +231,7 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
     side: instanceSide, dependencies,
     instances: () => (late.instances ? { service: late.instances.instanceService, places: late.instances.instanceService, tellInstance: late.instances.tellInstance } : undefined),
   });
-  const modelService = new ModelService(db, appService, clusterService, clusterProxyService, headscaleService, servedWindowsOverHttp(), keys.data, settings.endpointRules);
+  const modelService = new ModelService(db, appService, clusterService, clusterProxyService, servedWindowsOverHttp(), keys.data, settings.endpointRules);
 
   const toolCallParsers = new ToolCallParsers({ store: db.models, templates: chatTemplatesOverHttp(settings.tests.huggingFaceUrl), savedToken: savedHuggingFaceTokenOf(db.accounts, keys.data) });
   const temporalBridge = new TemporalBridge(db, path.join(settings.dataDir, 'logs'), io, keys.data, clusterService, { dependencies, toolCalling: toolCallParsers, memoryIndex: memoryIndexReachOf(memoryIndexOf(tenantServices, role.role), dependencies) });
@@ -250,7 +259,7 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
   const passwords = new PasswordService({ db, codeKey: keys.data, auth: authService, breached: loadBreachedPasswords(), revocations });
   const sessionSockets = new SessionSockets();
   browserSessions.onEnd((sessionId) => sessionSockets.end({ kind: 'session', sessionId }));
-  revocations.listen(async (revoked) => { sessionSockets.end({ kind: 'person', personId: revoked.personId, before: Date.parse(revoked.at), except: revoked.kept?.session }); });
+  socketsEndAfterSessions(revocations, browserSessions, sessionSockets);
   app.set('trust proxy', settings.trustProxy);
   app.use(inFlightLimit());
   app.use(cors({
@@ -357,7 +366,7 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
 
   const instancesWiring = await wireInstances({
     role, settings, app, tenant, db, mail, identity, auth, sessionKey: keys.session, publicUrl: PUBLIC_URL,
-    repoRoot: path.join(__dirname, '../../..'), dataDir: settings.dataDir, headscale: headscaleService, access: clusterService.access,
+    repoRoot: path.join(__dirname, '../../..'), dataDir: settings.dataDir, access: clusterService.access,
     side: instanceSide, syncExposedApps: () => appExposureService.syncExposedApps(), provider: rootProvider, interactions, signIn: rootSignIn, browserSessions, rootToken, io,
     instanceArrived, installs: koalaInstalls, stopsNaming,
     ownerRemoval: { removing: (ownerId) => accountRemoval().ownerRemoving(ownerId), told: (ownerId, progress) => accountRemoval().koalaTold(ownerId, progress) },

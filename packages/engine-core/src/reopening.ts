@@ -30,9 +30,16 @@ export function reopening(firstMs = REOPEN_FIRST_MS): Reopening {
   };
 }
 
-export async function untilAnswered(ask: () => Promise<Response>, wait: Reopening, waiting: (why: string, seconds: number) => void): Promise<Response> {
+const stopped = (signal: AbortSignal): Promise<never> => new Promise((_done, refused) => {
+  if (signal.aborted) refused(signal.reason);
+  else signal.addEventListener('abort', () => refused(signal.reason), { once: true });
+});
+
+export async function untilAnswered(ask: () => Promise<Response>, wait: Reopening, waiting: (why: string, seconds: number) => void, signal?: AbortSignal): Promise<Response> {
   for (;;) {
+    signal?.throwIfAborted();
     const answer = await ask().catch((err: unknown) => {
+      if (signal?.aborted) throw signal.reason;
       const failure = failureOf(err);
       if (failure.kind === 'final') throw err;
       return failure.reason;
@@ -42,6 +49,6 @@ export async function untilAnswered(ask: () => Promise<Response>, wait: Reopenin
       return answer;
     }
     waiting(typeof answer === 'string' ? answer : `it answered ${answer.status}`, wait.seconds);
-    await wait.after();
+    await (signal ? Promise.race([wait.after(), stopped(signal)]) : wait.after());
   }
 }

@@ -1,4 +1,5 @@
-import { existsSync, readFileSync, writeFileSync, appendFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import { writePrivate } from '@koala/engine-core/files';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import dotenv from 'dotenv';
@@ -15,7 +16,7 @@ const args = new Set(argv);
 const apply = args.has('--apply');
 const databases = argv.flatMap((arg, index) => (arg === '--database' && argv[index + 1] ? [argv[index + 1]!] : []));
 
-function writeMissingKeys(): void {
+async function writeMissingKeys(): Promise<void> {
   const present = existsSync(ENV_FILE) ? readFileSync(ENV_FILE, 'utf8') : '';
   const jwtSecret = /^JWT_SECRET=(.+)$/m.exec(present)?.[1];
   const { lines, written } = missingKeyLines(present, { key: generateKey, identity: generateIdentityKey }, jwtSecret);
@@ -23,7 +24,7 @@ function writeMissingKeys(): void {
     console.log(`keys: all of them are already in ${ENV_FILE}`);
     return;
   }
-  appendFileSync(ENV_FILE, `${present.endsWith('\n') || present === '' ? '' : '\n'}${lines.join('\n')}\n`, { mode: 0o600 });
+  await writePrivate(ENV_FILE, `${present}${present.endsWith('\n') || present === '' ? '' : '\n'}${lines.join('\n')}\n`);
   console.log(`keys: wrote ${written.join(', ')} to ${ENV_FILE}`);
   if (jwtSecret) console.log('keys: what was sealed under JWT_SECRET moves onto DATA_KEY with --apply; JWT_SECRET is read only by this program now');
 }
@@ -60,7 +61,7 @@ export async function resealDatabases(mongoUri: string, databases: readonly stri
 
 async function main(): Promise<void> {
   if (args.has('--write-env')) {
-    writeMissingKeys();
+    await writeMissingKeys();
     return;
   }
   dotenv.config({ path: ENV_FILE, override: true, quiet: true });
@@ -83,7 +84,7 @@ async function main(): Promise<void> {
     if (result.rewritten.length === 0) continue;
     total += 1;
     console.log(`  data/${file}: 1 value`);
-    if (apply) writeFileSync(path, result.value, { mode: 0o600 });
+    if (apply) await writePrivate(path, result.value);
   }
 
   console.log(`${apply ? 'rewrote' : 'would rewrite'} ${total} value(s)`);

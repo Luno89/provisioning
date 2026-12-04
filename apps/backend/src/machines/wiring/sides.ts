@@ -103,7 +103,14 @@ export function machineSides(deps: MachineSidesDeps): MachineSides {
     store: db.machines,
     clients: clientsOf(),
     settings: { url: deps.publicUrl, meshLoginServer: deps.meshLoginServer, registry: deps.registry },
-    koala: { of: async (ownerId) => deps.instances()?.service?.koalaOf(ownerId) },
+    koala: {
+      of: async (ownerId) => deps.instances()?.service?.koalaOf(ownerId),
+      machineAddress: async (machine) => {
+        const places = deps.instances()?.places;
+        if (!places) throw new Error(`${machine.name}'s mesh address changed, but this root holds no instances yet to route to it`);
+        await places.machineAddress(machine);
+      },
+    },
     followers: { joined: (machine) => ownerInstances(machine.ownerId), removed: (machine) => ownerInstances(machine.ownerId), changed: (ownerId) => ownerInstances(ownerId) },
     toOwner: { machinesChanged: (ownerId) => { deps.io.to(userRoom(ownerId)).emit(MACHINE_JOINS_CHANGED, {}); installs?.wake(ownerId); } },
     toMachines: { removed: (deviceId) => toMachines.removed(deviceId), koala: (deviceId, koala) => toMachines.koala(deviceId, koala), online: (deviceId) => toMachines.online(deviceId) },
@@ -112,7 +119,11 @@ export function machineSides(deps: MachineSidesDeps): MachineSides {
     mesh: deps.mesh,
   }) : undefined;
   const clusters = tenants ? new MachineClusters({ store: db.infrastructure, accounts: db.accounts, dataKey: deps.dataKey, io: deps.io, koalaMachineId: deps.koalaMachineId }) : undefined;
-  const root = role.instance ? new RootMachines({ rootUrl: role.instance.rootUrl, instanceId: role.instance.id, token: deps.rootToken ?? (async () => '') }) : undefined;
+  const tokenForRoot = (): (() => Promise<string>) => {
+    if (!deps.rootToken) throw new Error('an instance reaches its owner\'s machines through root with a token for root, and this instance was given none');
+    return deps.rootToken;
+  };
+  const root = role.instance ? new RootMachines({ rootUrl: role.instance.rootUrl, instanceId: role.instance.id, token: tokenForRoot() }) : undefined;
   machines = new MachineService({
     store: db.machines,
     ...(deps.bundle ? { bundle: deps.bundle } : {}),

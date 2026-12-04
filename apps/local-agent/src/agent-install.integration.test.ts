@@ -1,144 +1,159 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { access, constants, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { recordingProcesses } from '@koala/engine-core/testing/processes';
-import { ACP_REGISTRY, installAgent, registryTarget, systemInstallDeps, type InstallDeps } from './agent-install.js';
+import { AGENT_PINS, type AgentPin, type AgentPins, type PinnedBuild } from './agent-pins.js';
+import { installAgent, systemInstallDeps, type InstallDeps } from './agent-install.js';
 
 let dir: string;
+let server: Server;
+let base: string;
+const served = new Map<string, Buffer>();
+const asked: string[] = [];
 
-beforeEach(async () => { dir = await mkdtemp(path.join(os.tmpdir(), 'agent-install-')); });
-afterEach(async () => { await rm(dir, { recursive: true, force: true }); });
+beforeEach(async () => {
+  dir = await mkdtemp(path.join(os.tmpdir(), 'agent-install-'));
+  served.clear();
+  asked.length = 0;
+  server = createServer((req, res) => {
+    asked.push(req.url ?? '');
+    const body = served.get(req.url ?? '');
+    if (!body) return void res.writeHead(404).end('missing');
+    res.writeHead(200).end(body);
+  });
+  await new Promise<void>((listening) => server.listen(0, '127.0.0.1', () => listening()));
+  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+});
+afterEach(async () => {
+  await new Promise<void>((closed) => server.close(() => closed()));
+  await rm(dir, { recursive: true, force: true });
+});
 
-const ARCHIVE = 'https://dl.example.com/agent-1.4.0-linux-x86_64.zip';
+const sha256 = (bytes: Buffer): string => createHash('sha256').update(bytes).digest('hex');
 
-const zipped = async (): Promise<Buffer> => {
-  const source = path.join(dir, 'source');
-  await mkdir(source);
-  await writeFile(path.join(source, 'agy_acp_server.par'), '#!/bin/sh\necho hi\n');
-  const archive = path.join(dir, 'built.zip');
-  execFileSync('python3', ['-I', '-m', 'zipfile', '-c', archive, path.join(source, 'agy_acp_server.par')]);
+const program = async (name: string): Promise<string> => {
+  const source = path.join(dir, 'source', name);
+  await mkdir(path.dirname(source), { recursive: true });
+  await writeFile(source, '#!/bin/sh\necho hi\n');
+  return source;
+};
+
+const zipped = async (name: string): Promise<Buffer> => {
+  const archive = path.join(dir, `${name}.zip`);
+  execFileSync('python3', ['-I', '-m', 'zipfile', '-c', archive, await program(name)]);
   return readFile(archive);
 };
 
-const registryFetch = (entry: unknown, archive: Buffer | undefined, asked: string[], id = 'antigravity-acp'): typeof fetch => (async (input: string | URL | Request) => {
-  const url = String(input);
-  asked.push(url);
-  if (url === `${ACP_REGISTRY}/${id}/agent.json`) return new Response(JSON.stringify(entry));
-  if (url === ARCHIVE && archive) return new Response(new Uint8Array(archive));
-  return new Response('missing', { status: 404 });
-}) as typeof fetch;
-
-const entry = {
-  name: 'Google Antigravity',
-  version: '1.4.0',
-  distribution: { binary: { 'linux-x86_64': { archive: ARCHIVE, cmd: './agy_acp_server.par', args: ['--uid='] } } },
+const tarred = async (name: string): Promise<Buffer> => {
+  await program(name);
+  const archive = path.join(dir, `${name}.tar.gz`);
+  execFileSync('tar', ['-czf', archive, '-C', path.join(dir, 'source'), `./${name}`]);
+  return readFile(archive);
 };
 
-const deps = (fetchFn: typeof fetch, platform = 'linux', arch = 'x64'): InstallDeps => ({
+const servedAt = (file: string, bytes: Buffer, unpack: PinnedBuild['unpack'], sha = sha256(bytes)): PinnedBuild => {
+  served.set(`/${file}`, bytes);
+  return { url: `${base}/${file}`, sha256: sha, unpack };
+};
+
+const pinsWith = (id: keyof AgentPins, build: PinnedBuild, more: Partial<AgentPin> = {}): AgentPins => ({
+  ...AGENT_PINS,
+  [id]: { ...AGENT_PINS[id], ...more, builds: { 'linux-x64': build } },
+});
+
+const deps = (pins: AgentPins): InstallDeps => ({
   ...systemInstallDeps(),
-  fetch: fetchFn,
-  platform,
-  arch,
+  platform: 'linux',
+  arch: 'x64',
   nodeVersion: 'v20.11.0',
+  pins,
   npm: async () => { throw new Error('npm must not be asked'); },
 });
 
-describe('installing an agent a machine lacks', () => {
-  it('names registry builds the way the ACP registry does', () => {
-    expect(registryTarget('linux', 'x64')).toBe('linux-x86_64');
-    expect(registryTarget('darwin', 'arm64')).toBe('darwin-aarch64');
-    expect(registryTarget('aix', 'ppc64')).toBeUndefined();
-  });
-
-  it('downloads the build the registry lists for this machine and leaves its command runnable', async () => {
-    const asked: string[] = [];
+describe('installing an agent a machine lacks, from its pin', () => {
+  it('downloads the pinned zip for this machine, checks it, and leaves its command runnable', async () => {
     const into = path.join(dir, 'agents', 'antigravity-acp');
-    const outcome = await installAgent({ registry: 'antigravity-acp', into }, deps(registryFetch(entry, await zipped(), asked)));
-    expect(outcome).toEqual({ ok: true, output: `Installed Google Antigravity 1.4.0 in ${into}` });
-    expect(asked).toEqual([`${ACP_REGISTRY}/antigravity-acp/agent.json`, ARCHIVE]);
+    const build = servedAt('agy.zip', await zipped('agy_acp_server.par'), 'zip');
+    const outcome = await installAgent({ pin: 'antigravity-acp', into }, deps(pinsWith('antigravity-acp', build)));
+    expect(outcome).toEqual({ ok: true, output: `Installed Google Antigravity ${AGENT_PINS['antigravity-acp'].version} in ${into}` });
+    expect(asked).toEqual(['/agy.zip']);
     await access(path.join(into, 'agy_acp_server.par'), constants.X_OK);
     expect(await readdir(path.join(dir, 'agents'))).toEqual(['antigravity-acp']);
   });
 
-  it('keeps what was installed before when the download fails', async () => {
-    const into = path.join(dir, 'agents', 'antigravity-acp');
+  it('installs Goose from its pinned tarball', async () => {
+    const into = path.join(dir, 'agents', 'goose');
+    const build = servedAt('goose.tar.gz', await tarred('goose'), 'tar');
+    const outcome = await installAgent({ pin: 'goose', into }, deps(pinsWith('goose', build)));
+    expect(outcome).toEqual({ ok: true, output: `Installed Goose ${AGENT_PINS.goose.version} in ${into}` });
+    await access(path.join(into, 'goose'), constants.X_OK);
+    expect(await readdir(path.join(dir, 'agents'))).toEqual(['goose']);
+  });
+
+  it('keeps what was installed before when the download fails or is not the pinned build', async () => {
+    const into = path.join(dir, 'agents', 'goose');
     await mkdir(into, { recursive: true });
-    await writeFile(path.join(into, 'agy_acp_server.par'), 'old');
-    const outcome = await installAgent({ registry: 'antigravity-acp', into }, deps(registryFetch(entry, undefined, [])));
-    expect(outcome).toEqual({ ok: false, output: `downloading ${ARCHIVE} failed (404)` });
-    expect(await readFile(path.join(into, 'agy_acp_server.par'), 'utf8')).toBe('old');
-  });
-
-  it('says so when the registry has no build for this machine, and downloads nothing', async () => {
-    const asked: string[] = [];
-    const outcome = await installAgent({ registry: 'antigravity-acp', into: path.join(dir, 'a') }, deps(registryFetch(entry, undefined, asked), 'darwin', 'arm64'));
-    expect(outcome).toEqual({ ok: false, output: 'Google Antigravity has no build for darwin on arm64' });
-    expect(asked).toHaveLength(1);
-  });
-
-  const claudeEntry = { name: 'Claude Agent', version: '0.91.0', distribution: { npx: { package: '@agentclientprotocol/claude-agent-acp@0.91.0' } } };
-
-  it('installs the npm package the registry names now, so a renamed adapter is never installed under its old name', async () => {
-    const installed: string[] = [];
-    const asked: string[] = [];
-    const outcome = await installAgent({ registry: 'claude-acp' }, { ...deps(registryFetch(claudeEntry, undefined, asked, 'claude-acp')), npm: async (pkg) => { installed.push(pkg); return 'added 12 packages\n'; } });
-    expect(outcome).toEqual({ ok: true, output: 'Installed @agentclientprotocol/claude-agent-acp@0.91.0\nadded 12 packages' });
-    expect(installed).toEqual(['@agentclientprotocol/claude-agent-acp@0.91.0']);
-    expect(asked).toEqual([`${ACP_REGISTRY}/claude-acp/agent.json`]);
+    await writeFile(path.join(into, 'goose'), 'old');
+    const missing = await installAgent({ pin: 'goose', into }, deps(pinsWith('goose', { url: `${base}/gone.tar.gz`, sha256: 'a'.repeat(64), unpack: 'tar' })));
+    expect(missing).toEqual({ ok: false, output: `downloading ${base}/gone.tar.gz failed (404)` });
+    const tampered = await installAgent({ pin: 'goose', into }, deps(pinsWith('goose', servedAt('goose.tar.gz', await tarred('goose'), 'tar', 'b'.repeat(64)))));
+    expect(tampered.ok).toBe(false);
+    expect(tampered.output).toContain('is not the pinned build');
+    expect(await readFile(path.join(into, 'goose'), 'utf8')).toBe('old');
+    expect(await readdir(path.join(dir, 'agents'))).toEqual(['goose']);
   });
 
   it('says the adapter needs a newer Node.js when npm refuses it for its engine', async () => {
     const refusing = recordingProcesses(() => ({ code: 1, stderr: 'npm error code EBADENGINE\nnpm error engine Not compatible with your version of node/npm' }));
-    const outcome = await installAgent({ registry: 'claude-acp' }, { ...deps(registryFetch(claudeEntry, undefined, [], 'claude-acp')), npm: systemInstallDeps(refusing).npm });
+    const tarball = Buffer.from('a pinned npm tarball');
+    const pins = pinsWith('codex-acp', servedAt('codex-acp.tgz', tarball, 'npm'));
+    const outcome = await installAgent({ pin: 'codex-acp', into: path.join(dir, 'agents', 'codex-acp') }, { ...deps(pins), npm: systemInstallDeps(refusing).npm });
     expect(outcome.ok).toBe(false);
-    expect(outcome.output.split('\n')[0]).toBe("Claude Agent needs a newer Node.js than this machine's v20.11.0");
+    expect(outcome.output.split('\n')[0]).toBe("Codex ACP adapter needs a newer Node.js than this machine's v20.11.0");
+    expect(await readdir(path.join(dir, 'agents'))).toEqual([]);
   });
 
-  describe('with this machine\'s own npm, in a home of its own', () => {
+  describe('with this machine\'s own npm', () => {
     let home: string | undefined;
     beforeEach(async () => {
       home = process.env.HOME;
       process.env.HOME = path.join(dir, 'home');
       await mkdir(process.env.HOME, { recursive: true });
-      await writeFile(path.join(process.env.HOME, '.npmrc'), `prefix=${path.join(dir, 'global')}\noffline=true\naudit=false\nfund=false\nupdate-notifier=false\n`);
+      await writeFile(path.join(process.env.HOME, '.npmrc'), 'offline=true\naudit=false\nfund=false\nupdate-notifier=false\n');
     });
     afterEach(() => { process.env.HOME = home; });
 
-    const adapter = async (engines?: Record<string, string>): Promise<string> => {
+    const adapter = async (engines?: Record<string, string>): Promise<Buffer> => {
       const made = path.join(dir, 'made', 'package');
       await mkdir(made, { recursive: true });
-      await writeFile(path.join(made, 'package.json'), JSON.stringify({ name: 'koala-test-acp', version: '0.91.0', bin: { 'koala-test-acp': 'acp.js' }, ...(engines ? { engines } : {}) }));
+      await writeFile(path.join(made, 'package.json'), JSON.stringify({ name: 'koala-test-acp', version: '0.91.0', bin: { 'codex-acp': 'acp.js' }, ...(engines ? { engines } : {}) }));
       await writeFile(path.join(made, 'acp.js'), '#!/usr/bin/env node\n');
       const tarball = path.join(dir, 'koala-test-acp-0.91.0.tgz');
       execFileSync('tar', ['-czf', tarball, '-C', path.dirname(made), 'package']);
-      return tarball;
+      return readFile(tarball);
     };
-    const npmEntry = (pkg: string) => ({ name: 'Koala Test Agent', version: '0.91.0', distribution: { npx: { package: pkg } } });
 
-    it('installs the adapter the registry names into the person\'s own global folder, and says what npm said', async () => {
-      const tarball = await adapter();
-      const outcome = await installAgent({ registry: 'koala-test-acp' }, { ...systemInstallDeps(), fetch: registryFetch(npmEntry(tarball), undefined, [], 'koala-test-acp') });
-      expect(outcome.ok, outcome.output).toBe(true);
-      expect(outcome.output.split('\n')[0]).toBe(`Installed ${tarball}`);
-      await access(path.join(dir, 'global', 'bin', 'koala-test-acp'), constants.X_OK);
+    it('installs the pinned npm tarball into Koala\'s own folder for it, and its command runs from there', async () => {
+      const into = path.join(dir, 'agents', 'codex-acp');
+      const pins = pinsWith('codex-acp', servedAt('codex-acp.tgz', await adapter(), 'npm'));
+      const outcome = await installAgent({ pin: 'codex-acp', into }, { ...systemInstallDeps(), platform: 'linux', arch: 'x64', pins });
+      expect(outcome, outcome.output).toEqual({ ok: true, output: `Installed Codex ACP adapter ${AGENT_PINS['codex-acp'].version} in ${into}` });
+      await access(path.join(into, 'node_modules', '.bin', 'codex-acp'), constants.X_OK);
+      expect(await readdir(path.join(dir, 'agents'))).toEqual(['codex-acp']);
     });
 
-    it('says the adapter needs a newer Node.js when this machine\'s npm refuses it for its engine', async () => {
-      const tarball = await adapter({ node: '>=99' });
-      const outcome = await installAgent({ registry: 'koala-test-acp' }, { ...systemInstallDeps(), fetch: registryFetch(npmEntry(tarball), undefined, [], 'koala-test-acp') });
+    it('says the adapter needs a newer Node.js when this machine\'s npm refuses it for its engine, and installs nothing', async () => {
+      const into = path.join(dir, 'agents', 'codex-acp');
+      const pins = pinsWith('codex-acp', servedAt('codex-acp.tgz', await adapter({ node: '>=99' }), 'npm'));
+      const outcome = await installAgent({ pin: 'codex-acp', into }, { ...systemInstallDeps(), platform: 'linux', arch: 'x64', pins });
       expect(outcome.ok).toBe(false);
-      expect(outcome.output.split('\n')[0]).toBe(`Koala Test Agent needs a newer Node.js than this machine's ${process.version}`);
-      await expect(access(path.join(dir, 'global', 'bin', 'koala-test-acp'))).rejects.toThrow();
+      expect(outcome.output.split('\n')[0]).toBe(`Codex ACP adapter needs a newer Node.js than this machine's ${process.version}`);
+      expect(await readdir(path.join(dir, 'agents'))).toEqual([]);
     });
-  });
-
-  it('takes the build for this machine over npm when the registry lists both', async () => {
-    const both = { ...entry, distribution: { ...entry.distribution, npx: { package: 'agy@1.4.0' } } };
-    const into = path.join(dir, 'agents', 'antigravity-acp');
-    const outcome = await installAgent({ registry: 'antigravity-acp', into }, deps(registryFetch(both, await zipped(), [])));
-    expect(outcome.ok).toBe(true);
-    await access(path.join(into, 'agy_acp_server.par'), constants.X_OK);
   });
 });

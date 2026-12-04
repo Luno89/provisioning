@@ -20,7 +20,6 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const ODOO_TYPE = TREE_TYPE_SEEDS.find((type) => type.id === ODOO_TREE_TYPE)!;
 const ODOO_VERSION = versionVars(ODOO_TYPE, { version: ODOO_TYPE.versions?.default });
-const ADOPT = process.argv.includes('--adopt');
 const MODULE = 'koala_probe';
 const EXTRA = 'koala_probe_extra';
 const files = (entries: Record<string, string>) => Object.entries(entries).map(([path, content]) => ({ path, content }));
@@ -403,7 +402,7 @@ async function main(): Promise<void> {
     assert.equal((await http.get(`/projects/${projectId}/releases`)).data.rollBack, undefined, 'a second rollback is still offered');
     console.log('    live on slot a again, without the colour field or what was entered since the cutover; slot b is stopped and nothing more is offered');
 
-    if (ADOPT) {
+    {
       console.log('[4b] what was made in the live app is listed, brought into git by a story on the person\'s model, and kept by the next release');
       const drift = (await http.get(`/projects/${projectId}/customizations`)).data as { module: string; items: { kind: string; key: string; name: string }[] };
       assert.deepEqual(drift.items.map((item) => item.kind).sort(), ['edited-view', 'field'], JSON.stringify(drift));

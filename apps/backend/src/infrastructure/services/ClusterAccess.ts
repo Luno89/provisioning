@@ -1,11 +1,10 @@
-import { mkdirSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import type { ChartCluster, Watch } from '@koala/provision';
-import { decryptValue, nodeProcesses, nodeStreams, writePrivate, type Followed, type Io, type PlatformRole, type ProcessResult, type ProcessRun, type Processes, type SecretKey, type Streams, type ClusterSettings } from '../../platform/index.js';
+import { processScratch, writePrivate } from '@koala/engine-core/files';
+import { decryptValue, nodeProcesses, nodeStreams, type DependencyCheck, type DependencyReporter, type Followed, type Io, type PlatformRole, type ProcessResult, type ProcessRun, type Processes, type SecretKey, type Streams, type ClusterSettings } from '../../platform/index.js';
 import { lostCreateRace } from '../lib/apply-races.js';
 import { helmArgsFor } from '../lib/chart-sources.js';
-import { machineToStart, ownReach, placeOf, serviceAccountKubeconfig, type HandOver, type Here, type Reach, type ServiceAccount, type WhyUnreachable } from '../lib/cluster-places.js';
+import { koalasClusterId, machineToStart, ownReach, placeOf, serviceAccountKubeconfig, type HandOver, type Here, type Reach, type ServiceAccount, type WhyUnreachable } from '../lib/cluster-places.js';
 import type { InfrastructureStore } from '../store.js';
 
 export class ClusterUnreachable extends Error {
@@ -40,7 +39,13 @@ export type Target = Reach | string;
 const clusterIdOf = (target: Target): string => (typeof target === 'string' ? target : target.clusterId);
 
 export class ClusterAccess {
+  private reporter: DependencyReporter | undefined;
+
   constructor(private readonly deps: ClusterAccessDeps) {}
+
+  reportTo(reporter: DependencyReporter): void {
+    this.reporter = reporter;
+  }
 
   get here(): Here {
     return this.deps.here;
@@ -115,28 +120,43 @@ export class ClusterAccess {
   async apply(target: Target, manifest: string, options: { serverSide?: boolean } = {}): Promise<string> {
     const run = await this.run(target, this.deps.tools.kubectl, options.serverSide ? ['apply', '--server-side', '--force-conflicts', '-f', '-'] : ['apply', '-f', '-'], manifest);
     const first = await this.deps.processes.run(run);
-    if (first.code === 0) return first.stdout;
-    if (!lostCreateRace(first.stderr)) throw new ClusterCommandFailed(clusterIdOf(target), run, first);
-    return this.ran(target, run);
+    if (first.code !== 0 && lostCreateRace(first.stderr)) return this.ran(target, run);
+    return this.answered(target, run, first);
   }
 
   async pipe(target: Target, args: readonly string[], input: NodeJS.ReadableStream): Promise<string> {
     const run = await this.run(target, this.deps.tools.kubectl, args);
-    const result = await this.deps.streams.pipe(run, input);
-    if (result.code !== 0) throw new ClusterCommandFailed(clusterIdOf(target), run, result);
-    return result.stdout;
+    return this.answered(target, run, await this.deps.streams.pipe(run, input));
   }
 
   private async ran(target: Target, run: ProcessRun): Promise<string> {
-    const result = await this.deps.processes.run(run);
-    if (result.code !== 0) throw new ClusterCommandFailed(clusterIdOf(target), run, result);
-    return result.stdout;
+    return this.answered(target, run, await this.deps.processes.run(run));
+  }
+
+  private answered(target: Target, run: ProcessRun, result: ProcessResult): string {
+    const clusterId = clusterIdOf(target);
+    const own = clusterId === koalasClusterId(this.deps.here) ? this.reporter : undefined;
+    if (result.code === 0) {
+      own?.answered('cluster');
+      return result.stdout;
+    }
+    const failed = new ClusterCommandFailed(clusterId, run, result);
+    own?.failed('cluster', failed);
+    throw failed;
   }
 
   async packageChart(chartDir: string, out: string): Promise<void> {
-    const run: ProcessRun = { command: this.deps.tools.helm, args: ['package', chartDir, '-d', out] };
-    const result = await this.deps.processes.run(run);
-    if (result.code !== 0) throw new Error(result.stderr.trim() || result.stdout.trim() || `helm package of ${chartDir} exited ${result.code}`);
+    await this.helmHere(['package', chartDir, '-d', out], `helm package of ${chartDir}`);
+  }
+
+  renderChart(args: readonly string[]): Promise<string> {
+    return this.helmHere(['template', ...args], `helm template of ${args[1] ?? 'a chart'}`);
+  }
+
+  private async helmHere(args: readonly string[], what: string): Promise<string> {
+    const result = await this.deps.processes.run({ command: this.deps.tools.helm, args: [...args] });
+    if (result.code !== 0) throw new Error(result.stderr.trim() || result.stdout.trim() || `${what} exited ${result.code}`);
+    return result.stdout;
   }
 
   async start(target: Target, args: readonly string[], io?: Io): Promise<Followed> {
@@ -184,9 +204,12 @@ export interface ClusterAccessFrom {
   dataKey?: SecretKey | undefined;
 }
 
+export const ownClusterAnswers = (access: Pick<ClusterAccess, 'kubectl' | 'own'>): DependencyCheck => async () => {
+  await access.kubectl(access.own(), ['get', '--raw', '/readyz']);
+};
+
 export function clusterAccessOfKubeconfig(kubeconfig: string, clusterId: string): { access: ClusterAccess; target: Reach } {
-  const folder = join(tmpdir(), `koala-clusters-${process.pid}`);
-  mkdirSync(folder, { recursive: true, mode: 0o700 });
+  const folder = processScratch('koala-clusters');
   return {
     access: new ClusterAccess({ here: { root: false }, folder, processes: nodeProcesses, streams: nodeStreams, tools: CLUSTER_TOOL_PATHS }),
     target: { clusterId, kind: 'machine', kubeconfig },
@@ -194,8 +217,7 @@ export function clusterAccessOfKubeconfig(kubeconfig: string, clusterId: string)
 }
 
 export function clusterAccessFrom(settings: ClusterSettings, from: ClusterAccessFrom): ClusterAccess {
-  const folder = join(tmpdir(), `koala-clusters-${process.pid}`);
-  mkdirSync(folder, { recursive: true, mode: 0o700 });
+  const folder = processScratch('koala-clusters');
   const root = from.role === 'root';
   return new ClusterAccess({
     here: settings.here,

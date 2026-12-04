@@ -22,6 +22,7 @@ export interface InsideOptions {
 export interface Containers {
   status(name: string): Promise<ContainerStatus | undefined>;
   addressOf(name: string): Promise<string>;
+  addressOn(name: string, network: string): Promise<string>;
   idOf(name: string): Promise<string>;
   run(name: string, args: readonly string[]): Promise<void>;
   runToEnd(args: readonly string[]): Promise<string>;
@@ -35,6 +36,8 @@ export interface Containers {
   published(name: string, inner: number): Promise<number>;
   memoryInUse(name: string): Promise<number>;
   named(filter: string): Promise<string[]>;
+  makeNetwork(name: string): Promise<string>;
+  removeNetwork(name: string): Promise<void>;
   throwawayOrphans(checkout?: string): Promise<string[]>;
   sweepThrowaways(checkout?: string): Promise<string[]>;
   imageThere(image: string): Promise<boolean>;
@@ -71,6 +74,11 @@ export function containersOn(commands: CommandRunner, progress: Progress = quiet
       return { state, code };
     },
     addressOf: (name) => said(['inspect', '-f', '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}', name]),
+    async addressOn(name, network) {
+      const address = await said(['inspect', '-f', `{{with index .NetworkSettings.Networks "${network}"}}{{.IPAddress}}{{end}}`, name]);
+      if (!address) throw new Error(`${name} has no address on the network ${network}`);
+      return address;
+    },
     idOf: (name) => said(['inspect', '-f', '{{.Id}}', name]),
     async run(name, args) { await docker(['run', '-d', '--name', name, ...args]); },
     runToEnd: (args) => said(['run', '--rm', ...throwawayLabel(), ...args]),
@@ -108,6 +116,16 @@ export function containersOn(commands: CommandRunner, progress: Progress = quiet
       const scale = used ? MEMORY_UNITS[used[2]!] : undefined;
       if (!used || scale === undefined) throw new Error(`Docker said "${reading}" for the memory ${name} uses`);
       return Math.round(Number(used[1]) * scale);
+    },
+    async makeNetwork(name) {
+      await docker(['network', 'create', ...throwawayLabel(), name], { said: quiet });
+      const gateway = (await said(['network', 'inspect', '-f', '{{range .IPAM.Config}}{{.Gateway}} {{end}}', name])).split(' ')[0];
+      if (!gateway) throw new Error(`Docker made the network ${name} and names no gateway for it`);
+      return gateway;
+    },
+    async removeNetwork(name) {
+      if ((await docker(['network', 'inspect', '-f', '{{.Name}}', name], { accept: [0, 1], said: quiet })).code !== 0) return;
+      await docker(['network', 'rm', name], { said: quiet });
     },
     named: async (filter) => (await said(['ps', '--filter', filter, '--format', '{{.Names}}'])).split('\n').filter(Boolean),
     async throwawayOrphans(checkout = THIS_CHECKOUT) {

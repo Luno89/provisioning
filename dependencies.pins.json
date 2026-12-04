@@ -809,13 +809,29 @@
         {
           "file": "charts/instance/values.yaml",
           "pattern": "image: caddy:([0-9.]+)-alpine"
-        },
-        {
-          "file": "docker-compose.caddy.yml",
-          "pattern": "nowrinkles/caddy:([0-9.]+)"
         }
       ],
       "released": "2025-08-23T01:46:14Z"
+    },
+    {
+      "kind": "image",
+      "name": "ghcr.io/luno89/nowrinkles/caddy",
+      "version": "2.10.2-54056a91a51a",
+      "sha256": "11133700df31848dca67181651af508586cad2f0a679892e39ff84f022871dd6",
+      "where": "root",
+      "source": "ghcr.io/luno89/nowrinkles/caddy:2.10.2-54056a91a51a, published by the dependency image workflow from docker/caddy (caddy 2.10.2 with the DNS modules in modules.txt)",
+      "uses": [
+        {
+          "file": "docker-compose.caddy.yml",
+          "pattern": "image: ghcr\\.io/luno89/nowrinkles/caddy:([\\w.-]+)@sha256"
+        }
+      ],
+      "shaUses": [
+        {
+          "file": "docker-compose.caddy.yml",
+          "pattern": "image: ghcr\\.io/luno89/nowrinkles/caddy:[\\w.-]+@sha256:([0-9a-f]{64})"
+        }
+      ]
     },
     {
       "kind": "image",
@@ -830,6 +846,26 @@
         {
           "file": "packages/cdktf-infra/lib/vpn-service.ts",
           "pattern": "image: \"alpine:([0-9.]+)\""
+        }
+      ]
+    },
+    {
+      "kind": "image",
+      "name": "ghcr.io/luno89/nowrinkles/mail",
+      "version": "3.20-1d143847a228",
+      "sha256": "c9990410d9eefe562a21699339e0f992f902d44d60460d0dec9f05618269a026",
+      "where": "root",
+      "source": "ghcr.io/luno89/nowrinkles/mail:3.20-1d143847a228, published by the dependency image workflow from docker/mail (alpine 3.20 with postfix and opendkim)",
+      "uses": [
+        {
+          "file": "docker-compose.mail.yml",
+          "pattern": "image: ghcr\\.io/luno89/nowrinkles/mail:([\\w.-]+)@sha256"
+        }
+      ],
+      "shaUses": [
+        {
+          "file": "docker-compose.mail.yml",
+          "pattern": "image: ghcr\\.io/luno89/nowrinkles/mail:[\\w.-]+@sha256:([0-9a-f]{64})"
         }
       ]
     },
@@ -1780,6 +1816,42 @@
       ]
     },
     {
+      "kind": "chart",
+      "name": "audiobookshelf",
+      "version": "2.5.5",
+      "where": "the Audiobookshelf app a person deploys through its chart",
+      "source": "https://charts.christianhuth.de",
+      "github": "christianhuth/helm-charts",
+      "uses": [
+        {
+          "file": "packages/cdktf-infra/constructs/audiobookshelf.ts",
+          "pattern": "chart: \"audiobookshelf\",\\s+version: \"([0-9.]+)\""
+        }
+      ],
+      "released": "2026-11-04T08:04:25Z",
+      "sourceUses": [
+        {
+          "file": "packages/cdktf-infra/constructs/audiobookshelf.ts",
+          "pattern": "repository: chartRepository\\(\"([^\"]+)\"\\),\\s+chart: \"audiobookshelf\""
+        }
+      ]
+    },
+    {
+      "kind": "chart",
+      "name": "wordpress",
+      "version": "34.2.6",
+      "where": "the WordPress app a person deploys through Bitnami's chart",
+      "source": "oci://registry-1.docker.io/bitnamicharts",
+      "github": "bitnami/charts",
+      "uses": [
+        {
+          "file": "packages/cdktf-infra/constructs/wordpress.ts",
+          "pattern": "chart: \"oci://registry-1\\.docker\\.io/bitnamicharts/wordpress\",\\s+version: \"([0-9.]+)\""
+        }
+      ],
+      "released": "2026-11-04T17:52:30Z"
+    },
+    {
       "kind": "binary",
       "name": "containerd.io",
       "version": "2.4.1-2",
@@ -2535,6 +2607,165 @@
         "tests/lib/disposable-vm.ts"
       ],
       "released": "2026-11-16T00:00:00Z"
+    },
+    {
+      "kind": "binary",
+      "name": "antigravity-acp",
+      "version": "1.5.0",
+      "where": "Google's Antigravity ACP server, which a machine's agent installs when the person asks for Antigravity",
+      "source": "https://dl.google.com/agy-extensions/releases/",
+      "sha256s": {
+        "linux-x64": "36f373e8948edf1727b39c7d62b5722d6a4474bdfd72b04ad3d6def571808c9f",
+        "linux-arm64": "1e184f439477b54138e94440056b26a78c0a8075a8fd2ffda637ec31267c6459",
+        "darwin-x64": "86a94e33b25d4a38ff30526ad844546860aa9ed98698498d9e87d30eb794426e",
+        "darwin-arm64": "c82ecb4ef476bfc35cbe5b2745cdddef873b99c9f5bd7fd11e5ca1fc1667a3fc"
+      },
+      "uses": [
+        {
+          "file": "apps/local-agent/src/agent-pins.ts",
+          "pattern": "ANTIGRAVITY_ACP_VERSION = '([0-9.]+)'"
+        }
+      ],
+      "shaUses": [
+        {
+          "file": "apps/local-agent/src/agent-pins.ts",
+          "pattern": "ANTIGRAVITY_ACP_SHA256_LINUX_X64 = '([0-9a-f]{64})'",
+          "arch": "linux-x64"
+        },
+        {
+          "file": "apps/local-agent/src/agent-pins.ts",
+          "pattern": "ANTIGRAVITY_ACP_SHA256_LINUX_ARM64 = '([0-9a-f]{64})'",
+          "arch": "linux-arm64"
+        },
+        {
+          "file": "apps/local-agent/src/agent-pins.ts",
+          "pattern": "ANTIGRAVITY_ACP_SHA256_DARWIN_X64 = '([0-9a-f]{64})'",
+          "arch": "darwin-x64"
+        },
+        {
+          "file": "apps/local-agent/src/agent-pins.ts",
+          "pattern": "ANTIGRAVITY_ACP_SHA256_DARWIN_ARM64 = '([0-9a-f]{64})'",
+          "arch": "darwin-arm64"
+        }
+      ]
+    },
+    {
+      "kind": "binary",
+      "name": "claude-agent-acp",
+      "version": "0.108.1",
+      "where": "Claude Code's ACP adapter, which a machine's agent installs when the person asks for Claude Code",
+      "source": "https://github.com/agentclientprotocol/claude-agent-acp/releases/download/",
+      "github": "agentclientprotocol/claude-agent-acp",
+      "sha256s": {
+        "linux-x64": "c98b908736f8572acbebf2d9a8e53660961341731e9c9019cd6fb7b53b02e822",
+        "linux-arm64": "8397696e22c8fc3b2e7f9ab9f8d66da810fe37e80a47f48f486ced5aabc2b867",
+        "darwin-x64": "9baa579fea200b312232395358edc790bfedcc8dba4045d256defa94372d71b1",
+        "darwin-arm64": "218dcbbce0460a00e09328cf039c9984f4abaff584fec8a85bed7a89e256222c"
+      },
+      "uses": [
+        {
+          "file": "apps/local-agent/src/agent-pins.ts",
+          "pattern": "CLAUDE_AGENT_ACP_VERSION = '([0-9.]+)'"
+        }
+      ],
+      "shaUses": [
+        {
+          "file": "apps/local-agent/src/agent-pins.ts",
+          "pattern": "CLAUDE_AGENT_ACP_SHA256_LINUX_X64 = '([0-9a-f]{64})'",
+          "arch": "linux-x64"
+        },
+        {
+          "file": "apps/local-agent/src/agent-pins.ts",
+          "pattern": "CLAUDE_AGENT_ACP_SHA256_LINUX_ARM64 = '([0-9a-f]{64})'",
+          "arch": "linux-arm64"
+        },
+        {
+          "file": "apps/local-agent/src/agent-pins.ts",
+          "pattern": "CLAUDE_AGENT_ACP_SHA256_DARWIN_X64 = '([0-9a-f]{64})'",
+          "arch": "darwin-x64"
+        },
+        {
+          "file": "apps/local-agent/src/agent-pins.ts",
+          "pattern": "CLAUDE_AGENT_ACP_SHA256_DARWIN_ARM64 = '([0-9a-f]{64})'",
+          "arch": "darwin-arm64"
+        }
+      ],
+      "released": "2026-11-18T17:15:15Z"
+    },
+    {
+      "kind": "npm",
+      "name": "@agentclientprotocol/codex-acp",
+      "version": "2.7.0",
+      "where": "Codex's ACP adapter, which a machine's agent installs from this tarball when the person asks for Codex, its dependencies resolved as they were when it was released",
+      "source": "https://registry.npmjs.org/@agentclientprotocol/codex-acp/-/",
+      "github": "agentclientprotocol/codex-acp",
+      "osv": {
+        "ecosystem": "npm",
+        "name": "@agentclientprotocol/codex-acp"
+      },
+      "sha256": "014bb39447296fe77b0548d8b897bcb8b1a02033e69d27389e93bacb110e774f",
+      "uses": [
+        {
+          "file": "apps/local-agent/src/agent-pins.ts",
+          "pattern": "CODEX_ACP_VERSION = '([0-9.]+)'"
+        }
+      ],
+      "shaUses": [
+        {
+          "file": "apps/local-agent/src/agent-pins.ts",
+          "pattern": "CODEX_ACP_SHA256 = '([0-9a-f]{64})'"
+        }
+      ],
+      "releasedUses": [
+        {
+          "file": "apps/local-agent/src/agent-pins.ts",
+          "pattern": "CODEX_ACP_RELEASED = '([0-9T:Z-]+)'"
+        }
+      ],
+      "released": "2026-11-16T21:59:03Z"
+    },
+    {
+      "kind": "binary",
+      "name": "goose",
+      "version": "1.59.2",
+      "where": "Goose, which a machine's agent installs when the person asks for it and runs as goose acp",
+      "source": "https://github.com/aaif-goose/goose/releases/download/",
+      "github": "aaif-goose/goose",
+      "sha256s": {
+        "linux-x64": "c63cf82953e968d84b7542eb38a621dfdb5050b967728ed363517be5cdc666ea",
+        "linux-arm64": "ec2e0aded1e2aba8d310727a5138f2e3cce0769f2611fbe196ed014c31ce370a",
+        "darwin-x64": "ccbf40a585a40c0fb221afbccee725e293ce8c32d10d86ba38be5643c5f54d7d",
+        "darwin-arm64": "7e7f5ac8bd3590a29fddc0f5121a6975e907fb57f274d3c4431963ee546fb435"
+      },
+      "uses": [
+        {
+          "file": "apps/local-agent/src/agent-pins.ts",
+          "pattern": "GOOSE_VERSION = '([0-9.]+)'"
+        }
+      ],
+      "shaUses": [
+        {
+          "file": "apps/local-agent/src/agent-pins.ts",
+          "pattern": "GOOSE_SHA256_LINUX_X64 = '([0-9a-f]{64})'",
+          "arch": "linux-x64"
+        },
+        {
+          "file": "apps/local-agent/src/agent-pins.ts",
+          "pattern": "GOOSE_SHA256_LINUX_ARM64 = '([0-9a-f]{64})'",
+          "arch": "linux-arm64"
+        },
+        {
+          "file": "apps/local-agent/src/agent-pins.ts",
+          "pattern": "GOOSE_SHA256_DARWIN_X64 = '([0-9a-f]{64})'",
+          "arch": "darwin-x64"
+        },
+        {
+          "file": "apps/local-agent/src/agent-pins.ts",
+          "pattern": "GOOSE_SHA256_DARWIN_ARM64 = '([0-9a-f]{64})'",
+          "arch": "darwin-arm64"
+        }
+      ],
+      "released": "2026-11-16T05:26:30Z"
     }
   ],
   "unpinned": [
@@ -2700,13 +2931,6 @@
       "how": "a chart with no version: the Temporal app installs whatever its repository serves that day; outside v1 and frozen",
       "usedIn": [
         "packages/cdktf-infra/constructs/temporal.ts"
-      ]
-    },
-    {
-      "name": "https://charts.christianhuth.de",
-      "how": "a chart with no version: the Audiobookshelf app (helm) installs whatever its repository serves that day; outside v1 and frozen",
-      "usedIn": [
-        "packages/cdktf-infra/constructs/audiobookshelf.ts"
       ]
     }
   ]

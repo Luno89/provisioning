@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { writePrivate } from '@koala/engine-core/files';
 import {
   existingOnCluster, orphanedIngressWebhook, PLATFORM_KINDS, PLATFORM_PLAN, platformSecretManifests, platformStackEnv, platformStackName, secretStamp,
   type PlatformServicePlan, type Reach, type SecretSource, type SecretValues,
@@ -31,7 +32,7 @@ async function kept(place: PlatformPlace, service: PlatformServicePlan, key: str
     return value;
   }
   const made = randomBytes(source.make.bytes).toString(source.make.as);
-  await fs.writeFile(file, made, { mode: 0o600, flag: 'wx' });
+  await writePrivate(file, made, { replace: false });
   return made;
 }
 

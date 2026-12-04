@@ -390,14 +390,19 @@ export class ProjectRepoService {
   }
 
   keepRevokingLeftovers(pods: GiteaTokenPods): Promise<boolean> {
+    let asking: 'cluster' | 'gitea' = 'cluster';
     return keepTrying('[ProjectRepoService] the Gitea tokens a gone pod left are not revoked yet',
       async () => {
+        asking = 'cluster';
         const watch = await pods.whenGone((pod) => { void this.revokeTokensOf(pod); });
-        await this.revokeLeftoverTokens(await pods.live());
+        const live = await pods.live();
+        asking = 'gitea';
+        await this.revokeLeftoverTokens(live);
+        asking = 'cluster';
         const ended = await watch.ended;
         throw stillDown(`the watch on Koala's pods ended: ${ended.stderr.trim() || `exit ${ended.code}`}`);
       },
-      this.log(), (reason) => this.refused(`revoking the Gitea tokens gone pods left: ${reason}`), this.options.again?.());
+      this.log(), (reason) => this.options.refusals.refused(asking, `revoking the Gitea tokens gone pods left: ${reason}`), this.options.again?.());
   }
 
   async revokeLeftoverTokens(live: readonly string[]): Promise<number> {

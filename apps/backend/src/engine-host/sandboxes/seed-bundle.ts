@@ -1,13 +1,12 @@
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, join, normalize } from 'node:path';
+import { withScratch } from '@koala/engine-core/files';
 import { nodeProcesses, succeeded, type Processes } from '../../platform/index.js';
 
 const IDENTITY = { GIT_AUTHOR_NAME: 'Koala checks', GIT_AUTHOR_EMAIL: 'checks@koala.local', GIT_COMMITTER_NAME: 'Koala checks', GIT_COMMITTER_EMAIL: 'checks@koala.local' };
 
 export async function withSeedBundle<T>(files: Record<string, string>, use: (bundle: string) => Promise<T>, processes: Processes = nodeProcesses): Promise<T> {
-  const root = await mkdtemp(join(tmpdir(), 'koala-seed-'));
-  try {
+  return withScratch('koala-seed', async (root) => {
     const repo = join(root, 'repo');
     await mkdir(repo);
     for (const [path, content] of Object.entries(files)) {
@@ -22,8 +21,6 @@ export async function withSeedBundle<T>(files: Record<string, string>, use: (bun
     await git(['-C', repo, 'commit', '-q', '-m', 'files the check starts with']);
     const bundle = join(root, 'seed.bundle');
     await git(['-C', repo, 'bundle', 'create', bundle, '--all']);
-    return await use(bundle);
-  } finally {
-    await rm(root, { recursive: true, force: true });
-  }
+    return use(bundle);
+  });
 }

@@ -393,6 +393,25 @@ describe('setting Koala up after its chart', () => {
     expect((await store.getProvisioningRun('provision-machine-desk~a'))?.root).toBeUndefined();
   });
 
+  it('stops telling a root that never answers when it closes, writing no refusal of root\'s onto the setup', async () => {
+    const { provisioning, store, root } = setUp({ revision: 4 });
+    const asking = new Promise<AbortSignal | undefined>((asked) => {
+      root.setup.mockImplementation((_report, signal) => {
+        asked(signal);
+        return new Promise((_done, refused) => { signal?.addEventListener('abort', () => refused(signal.reason), { once: true }); });
+      });
+    });
+    await provisioning.start();
+    const [opened] = await store.getProvisioning(KOALA.clusterId);
+    await store.patchProvisioning(opened!.id, { pieces: pieceHeard(opened!, { stage: 'egress', title: 'The egress proxy', state: 'started', line: 'waiting for deployment/egress' }, '2026-11-18T10:00:30.000Z').pieces });
+    const signal = await asking;
+    expect(signal, 'root is asked with nothing that could stop the ask, so closing would wait on it forever').toBeInstanceOf(AbortSignal);
+
+    await provisioning.close();
+    expect(signal!.aborted).toBe(true);
+    expect((await store.getProvisioningRun(opened!.id))?.root).toBeUndefined();
+  });
+
   it('keeps on the setup that root could not be told, and tells root those lines with the next change', async () => {
     const { provisioning, store, reported, root, toldWhen } = setUp({ revision: 4 });
     let broken = true;

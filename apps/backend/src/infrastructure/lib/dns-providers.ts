@@ -166,6 +166,14 @@ export function caddyDnsEnv(provider: DnsProviderDescription | undefined, env: R
   }).join('');
 }
 
+export const ROOT_CADDY = 'ghcr.io/luno89/nowrinkles/caddy';
+
+export function rootCaddyImage(pins: readonly { kind: string; name: string; version: string; sha256?: string | undefined }[]): string {
+  const pin = pins.find((entry) => entry.kind === 'image' && entry.name === ROOT_CADDY);
+  if (!pin?.sha256) throw new DnsProviderRefusal(`dependencies.pins.json pins no digest of ${ROOT_CADDY}, root's Caddy`);
+  return `${pin.name}:${pin.version}@sha256:${pin.sha256}`;
+}
+
 export function caddyModules(pins: readonly { kind: string; name: string; version: string }[]): string {
   return DNS_PROVIDERS.map((provider) => {
     const pin = pins.find((entry) => entry.kind === 'go' && entry.name === provider.caddy.module);

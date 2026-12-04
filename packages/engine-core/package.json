@@ -15,6 +15,10 @@
       "types": "./src/contracts.ts",
       "default": "./src/contracts.ts"
     },
+    "./socket-again": {
+      "types": "./src/socket-again.ts",
+      "default": "./src/socket-again.ts"
+    },
     "./payloads": {
       "types": "./src/payload-codec.ts",
       "default": "./src/payload-codec.ts"
@@ -67,6 +71,10 @@
       "types": "./src/child-env.ts",
       "default": "./src/child-env.ts"
     },
+    "./files": {
+      "types": "./src/files.ts",
+      "default": "./src/files.ts"
+    },
     "./http": {
       "types": "./src/http.ts",
       "default": "./src/http.ts"
@@ -78,6 +86,10 @@
     "./reopening": {
       "types": "./src/reopening.ts",
       "default": "./src/reopening.ts"
+    },
+    "./temporal-setup": {
+      "types": "./src/temporal-setup.ts",
+      "default": "./src/temporal-setup.ts"
     },
     "./root-client": {
       "types": "./src/root-client.ts",
@@ -146,8 +158,10 @@
     "@opentelemetry/sdk-trace-node": "2.12.0",
     "@temporalio/client": "^1.23.0",
     "@temporalio/common": "^1.23.0",
+    "@temporalio/proto": "^1.23.0",
     "@temporalio/worker": "^1.23.0",
     "jose": "6.2.12",
+    "long": "5.3.2",
     "openid-client": "6.8.8",
     "undici": "^7.27.2"
   },
@@ -159,7 +173,6 @@
   },
   "devDependencies": {
     "@temporalio/activity": "^1.23.0",
-    "@temporalio/proto": "^1.23.0",
     "@temporalio/testing": "^1.23.0",
     "@temporalio/workflow": "^1.23.0",
     "axios": "^1.17.0"

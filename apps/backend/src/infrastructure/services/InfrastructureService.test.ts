@@ -1,22 +1,25 @@
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { recordingProcesses, type Script } from '@koala/engine-core/testing/processes';
 import { CommandFailedError } from '../../platform/index.js';
 import { mock } from 'vitest-mock-extended';
+import { failureOf } from '@koala/engine-core/failures';
 import { InfrastructureService, TerraformStopped } from './InfrastructureService.js';
 import type { StateLocks } from './StateLocks.js';
 
 const folders: string[] = [];
 afterEach(async () => { for (const folder of folders.splice(0)) await rm(folder, { recursive: true, force: true }); });
 
-async function infra(script: Script) {
+async function infra(script: Script, mirror: 'there' | 'missing' = 'there') {
   const root = await mkdtemp(path.join(tmpdir(), 'koala-infra-unit-'));
   folders.push(root);
+  const mirrorDir = path.join(root, 'mirror');
+  if (mirror === 'there') await mkdir(mirrorDir);
   const processes = recordingProcesses(script);
-  const service = new InfrastructureService({ cdktfDir: path.join(root, 'app'), stateDir: path.join(root, 'state'), logDir: path.join(root, 'logs'), home: { kind: 'local', dir: path.join(root, 'state') } }, processes);
-  return { service, processes, logFile: path.join(root, 'logs', 'run.log') };
+  const service = new InfrastructureService({ cdktfDir: path.join(root, 'app'), stateDir: path.join(root, 'state'), logDir: path.join(root, 'logs'), runsDir: root, mirrorDir, home: { kind: 'local', dir: path.join(root, 'state') } }, processes);
+  return { service, processes, mirrorDir, logFile: path.join(root, 'logs', 'run.log') };
 }
 
 const socketRoom = () => {
@@ -60,12 +63,34 @@ describe('a command Koala runs for a stack', () => {
   });
 });
 
+describe('the providers a stack installs', () => {
+  it('come only from Koala\'s pinned mirror, for installing and for locking alike, so Terraform never asks the public registry', async () => {
+    const { service, processes, mirrorDir, logFile } = await infra(() => ({ stdout: 'applied\n' }));
+    await service.deploy('platform-egress', { logFile });
+    const [run] = processes.ran;
+    expect(run?.args.slice(0, 3)).toEqual(['cdktf', 'deploy', 'platform-egress']);
+    expect(run?.env?.['TF_CLI_ARGS_providers_lock']).toBe(`-fs-mirror=${JSON.stringify(mirrorDir)}`);
+    expect(run?.env?.['TF_CLI_CONFIG_FILE']).toMatch(/terraform\.rc$/);
+  });
+
+  it('refuses to run Terraform when the mirror is not there, naming the folder and what puts it there, as a failure a retry cannot mend', async () => {
+    const { service, processes, mirrorDir, logFile } = await infra(() => ({ stdout: 'applied\n' }), 'missing');
+    const refused = await service.deploy('platform-egress', { logFile }).then(() => undefined, (err: unknown) => err);
+    expect(refused).toBeInstanceOf(Error);
+    expect((refused as Error).message).toBe(`Terraform's providers for platform-egress are installed only from Koala's pinned mirror, and ${mirrorDir} is not there: Koala's image carries it, and a checkout gets it from npm run setup`);
+    expect(failureOf(refused).kind).toBe('final');
+    expect(processes.ran).toEqual([]);
+  });
+});
+
 describe('a stack whose state is kept in the cluster', () => {
   async function inCluster(locks: StateLocks | undefined, script: Script = () => ({ stdout: 'applied\n' })) {
     const root = await mkdtemp(path.join(tmpdir(), 'koala-infra-unit-'));
     folders.push(root);
     const processes = recordingProcesses(script);
-    const places = { cdktfDir: path.join(root, 'app'), stateDir: path.join(root, 'state'), logDir: path.join(root, 'logs'), runsDir: root, home: { kind: 'kubernetes' as const, namespace: 'nowrinkles', api: { host: '10.43.0.1', port: '443' }, dir: path.join(root, 'state') } };
+    const mirrorDir = path.join(root, 'mirror');
+    await mkdir(mirrorDir);
+    const places = { cdktfDir: path.join(root, 'app'), stateDir: path.join(root, 'state'), logDir: path.join(root, 'logs'), runsDir: root, mirrorDir, home: { kind: 'kubernetes' as const, namespace: 'nowrinkles', api: { host: '10.43.0.1', port: '443' }, dir: path.join(root, 'state') } };
     return { service: new InfrastructureService(places, processes, locks), processes, logFile: path.join(root, 'logs', 'run.log') };
   }
 

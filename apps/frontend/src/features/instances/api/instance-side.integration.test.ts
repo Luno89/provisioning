@@ -11,7 +11,6 @@ import { type WatchView, useInstanceWatch, useSetInstanceWatch } from './instanc
 import { accountRemovalPlace } from '../../platform'
 import { INSTANCE_ID, startBackend } from '../../../test/backend/site'
 import { mutated, queried } from '../../../test/backend/hooks'
-import { outsideThisTier } from '../../../test/backend/outside'
 import type { Wire } from '../../../test/backend/wire'
 import { anyOf, arrayWith, objectWith } from '../../../../../backend/src/platform/lib/test-matchers'
 import { testDatabase } from '../../../../../backend/src/platform/lib/test-database'
@@ -26,7 +25,6 @@ import { InstanceUpdates, type UpdatesAnswer } from '../../../../../backend/src/
 import { InstanceAddresses, type AddressesView } from '../../../../../backend/src/instances/services/InstanceAddresses'
 import { InstanceWatchSetting } from '../../../../../backend/src/instances/services/InstanceWatchSetting'
 import { ReleaseCatalogue } from '../../../../../backend/src/instances/services/ReleaseCatalogue'
-import type { HeadscaleService } from '../../../../../backend/src/infrastructure/services/HeadscaleService'
 import { openRoutesOf } from '../../../../../backend/src/open-routes'
 import { testInstanceClients, tokenOfInstance } from '../../../../../backend/src/instances/testing/placed-koala'
 
@@ -63,7 +61,7 @@ root.use('/api/instances', instancesRouter({
       chart: async () => { throw new Error('the instance chart is packed by helm on the host, outside this tier') },
       inventory: async () => { throw new Error('a release inventory is made by git on the host, outside this tier') },
     }),
-  }, outsideThisTier<HeadscaleService>('Headscale'), () => new Date(), () => undefined),
+  }, () => new Date(), () => undefined),
   chart: async () => { throw new Error('the instance chart is packed by helm on the host, outside this tier') },
 }))
 root.use(errorResponder)
@@ -128,6 +126,7 @@ describe('an instance\'s settings, as an instance asks root for them with its cr
   })
 
   it('sends the person to root to delete their account', async () => {
+    await backend.signIn()
     expect(await accountRemovalPlace()).toBe(`${rootUrl}/#/remove-account`)
   })
 })

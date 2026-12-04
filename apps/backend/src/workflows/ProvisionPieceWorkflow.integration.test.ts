@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto';
+import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -6,14 +8,17 @@ import { ApplicationFailure, Context } from '@temporalio/activity';
 import { WorkflowFailedError } from '@temporalio/client';
 import { type MachineClusterOp, type MachineClusterResult } from '@koala/engine-core';
 import type { ProvisionPieceKey, ProvisionTarget } from '@koala/engine-core/koala-install';
-import type { ProvisionPieceRun } from '../activities/ProvisionPieceActivity.js';
+import { pieceAttempt, recordedLines, type ProvisionPieceRun } from '../activities/ProvisionPieceActivity.js';
 import { DEFAULT_STREAM_TASK_QUEUE, deviceQueue } from '../engine-host/temporal/contracts.js';
-import { provisionPieceWorkflowId, type ProvisionPieceInput } from '../infrastructure/index.js';
+import { openedRecord, provisionPieceWorkflowId, type ProvisionPieceInput } from '../infrastructure/index.js';
+import { MemoryInfrastructureStore } from '../infrastructure/testing/memory-store.js';
 import { bundled, realTemporalEnvironment } from './testing/temporal-test-env.js';
 import { provisionPieceStart } from './provision-piece.js';
 import type { ProvisionPieceWorkflow } from './ProvisionPieceWorkflow.js';
 import { testWorker } from './testing/test-worker.js';
 import type { TestTemporal } from '@koala/engine-core/testing/temporal';
+import { recordingProcesses } from '@koala/engine-core/testing/processes';
+import { InfrastructureService } from '../infrastructure/index.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const WORLD = `provision-piece-${randomUUID().slice(0, 8)}`;
@@ -55,6 +60,26 @@ async function running<T>(apply: (run: ProvisionPieceRun) => Promise<void>, driv
   return rest.reduce<() => Promise<T>>((inner, worker) => () => worker.runUntil(inner), () => first!.runUntil(drive(taskQueue)))();
 }
 
+async function terraformAnswering(first: { code: number; stderr: string }) {
+  const root = await mkdtemp(resolve(tmpdir(), 'koala-piece-terraform-'));
+  let deploys = 0;
+  const processes = recordingProcesses((run) => {
+    if (!run.args.includes('deploy')) return { stdout: '' };
+    deploys += 1;
+    return deploys === 1 ? first : { stdout: 'platform-egress  Apply complete! Resources: 1 added, 0 changed, 0 destroyed.\n' };
+  });
+  await mkdir(resolve(root, 'mirror'));
+  const infra = new InfrastructureService({ cdktfDir: resolve(root, 'app'), stateDir: resolve(root, 'state'), logDir: resolve(root, 'logs'), runsDir: root, mirrorDir: resolve(root, 'mirror'), home: { kind: 'local', dir: resolve(root, 'state') } }, processes);
+  return {
+    apply: async () => { await infra.deploy('platform-egress', { logFile: resolve(root, 'logs', 'egress.log') }); },
+    applying: (run: ProvisionPieceRun, store: MemoryInfrastructureStore) => pieceAttempt(run, { lines: recordedLines(store), attempt: Context.current().info.attempt }, async () => { await infra.deploy('platform-egress', { logFile: resolve(root, 'logs', 'egress.log') }); }),
+    deploys: () => deploys,
+    gone: () => rm(root, { recursive: true, force: true }),
+  };
+}
+
+const UNANSWERED_STATE = 'platform-egress  ╷\n│ Error: Failed to load state: Get "https://10.43.0.1:443/api/v1/namespaces/nowrinkles/secrets?labelSelector=app.kubernetes.io%2Fmanaged-by%3Dterraform%2Ctfstate%3Dtrue%2Ctfstate-key%3Dplatform-egress": net/http: TLS handshake timeout\n╵\n';
+
 const startOne = (args: ProvisionPieceInput, taskQueue: string) => env.client.workflow.start<typeof ProvisionPieceWorkflow>('ProvisionPieceWorkflow', provisionPieceStart(args, taskQueue));
 
 describe('one piece of a Koala\'s setup, applied on the cluster queue', () => {
@@ -79,6 +104,32 @@ describe('one piece of a Koala\'s setup, applied on the cluster queue', () => {
     })();
     expect(result).toEqual({ ok: false, why: 'SearXNG cannot finish: pods "x" is forbidden: exceeded quota: none' });
     expect(tries).toBe(1);
+  });
+
+  it('waits out a cluster whose API did not answer Terraform, its record saying so while it waits, and applies the piece again, ending ok', async () => {
+    const terraform = await terraformAnswering({ code: 1, stderr: UNANSWERED_STATE });
+    const args = piece('egress');
+    const store = new MemoryInfrastructureStore();
+    await store.openProvisioning(openedRecord({ ownerId: args.ownerId, target: args.target, revision: args.revision, reason: 'revision', runId: args.recordId, at: '2026-12-03T09:00:00.000Z' }));
+    const seen: { state: string; line?: string | undefined }[] = [];
+    const watching = store.watchProvisioning((record) => {
+      const egress = record.pieces.find((one) => one.key === 'egress');
+      if (egress) seen.push({ state: egress.state, line: egress.line });
+    });
+    const result = await running((run) => terraform.applying(run, store), async (taskQueue) => (await startOne(args, taskQueue)).result()).finally(async () => { await watching.close(); await terraform.gone(); });
+    expect(result).toEqual({ ok: true });
+    expect(terraform.deploys()).toBe(2);
+    expect(seen).toEqual([
+      { state: 'working', line: 'waiting for this machine\'s cluster to answer: │ Error: Failed to load state: Get "https://10.43.0.1:443/api/v1/namespaces/nowrinkles/secrets?labelSelector=app.kubernetes.io%2Fmanaged-by%3Dterraform%2Ctfstate%3Dtrue%2Ctfstate-key%3Dplatform-egress": net/http: TLS handshake timeout' },
+      { state: 'working', line: undefined },
+    ]);
+  });
+
+  it('ends with why the first time Terraform fails for any other reason', async () => {
+    const terraform = await terraformAnswering({ code: 1, stderr: 'platform-egress  ╷\n│ Error: Unsupported argument\n│ An argument named "replicas" is not expected here.\n╵\n' });
+    const result = await running(terraform.apply, async (taskQueue) => (await startOne(piece('egress'), taskQueue)).result()).finally(terraform.gone);
+    expect(result).toMatchObject({ ok: false, why: expect.stringContaining('Error: Unsupported argument') as unknown });
+    expect(terraform.deploys()).toBe(1);
   });
 
   it('is one workflow for one piece of one run however many ask for it at once, applying it once and answering each', async () => {

@@ -6,7 +6,7 @@ import ExtensionsView from './Studio/ExtensionsView'
 import { RunSignals } from './EngineRun/PoisoningSignals'
 import { startBackend } from '../../../test/backend/site'
 import { mountEngine } from '../../../test/backend/engine'
-import { openPage } from '../../../test/backend/hooks'
+import { asItOpens, openPage } from '../../../test/backend/hooks'
 
 const backend = await startBackend((site) => { mountEngine(site) })
 const owner = await backend.signIn()
@@ -19,17 +19,17 @@ const opened = (part: ReactNode) => openPage(part, { followsSocket: false })
 describe('the engine\'s pages, once the person\'s session has ended elsewhere', () => {
   it('says why a finding in a run could not be dismissed, and leaves it open', async () => {
     const { page, on } = opened(<RunSignals runId="run-poisoned" />)
-    const finding = await on(() => screen.queryByTestId('poisoning-signal'))
+    const finding = await on(() => screen.queryByTestId('poisoning-signal'), asItOpens)
     await backend.signOut()
-    await userEvent.click(within(finding).getByRole('button', { name: 'Dismiss' }))
-    expect((await on(() => within(finding).queryByRole('alert'))).textContent).toBe('Unauthorized: Session missing')
+    const dismiss = () => userEvent.click(within(finding).getByRole('button', { name: 'Dismiss' }))
+    expect((await on(() => within(finding).queryByRole('alert'), dismiss)).textContent).toBe('Unauthorized: Session missing')
     expect(within(finding).getByRole('button', { name: 'Dismiss' })).toBeTruthy()
     page.unmount()
   })
 
   it('says why the extensions cannot be listed', async () => {
     const { page, on } = opened(<ExtensionsView />)
-    expect((await on(() => screen.queryByRole('alert'))).textContent).toBe('Unauthorized: Session missing')
+    expect((await on(() => screen.queryByRole('alert'), asItOpens)).textContent).toBe('Unauthorized: Session missing')
     expect(screen.queryByRole('button', { name: /New extension/ })).toBeNull()
     page.unmount()
     await backend.signIn()

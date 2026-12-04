@@ -92,6 +92,22 @@ export function judged(sighting: Sighting, publishedAt: (sighting: Sighting, fix
   return { fix, fixPublishedAt: published, takeOn: takeOn.toISOString().slice(0, 10), state: takeOn.getTime() > now.getTime() ? 'waiting' : 'due' };
 }
 
+function sightingsByKey(sightings: readonly Sighting[]): Sighting[] {
+  const byKey = new Map<string, Sighting>();
+  for (const sighting of sightings) {
+    const key = findingKey(sighting.component, sighting.advisory.id);
+    const seen = byKey.get(key);
+    if (!seen) {
+      byKey.set(key, { ...sighting, releases: [...sighting.releases], instances: [...sighting.instances] });
+      continue;
+    }
+    seen.releases = [...new Set([...seen.releases, ...sighting.releases])];
+    seen.instances = [...new Set([...seen.instances, ...sighting.instances])];
+    if (!sighting.devOnly) delete seen.devOnly;
+  }
+  return [...byKey.values()];
+}
+
 export function mergeFindings(
   previous: readonly DependencyFinding[],
   sightings: readonly Sighting[],
@@ -101,7 +117,7 @@ export function mergeFindings(
   const before = new Map(previous.map((finding) => [finding.key, finding]));
   const at = now.toISOString();
   const tell: Telling[] = [];
-  const findings = sightings.map((sighting) => {
+  const findings = sightingsByKey(sightings).map((sighting) => {
     const key = findingKey(sighting.component, sighting.advisory.id);
     const known = before.get(key);
     const state = judged(sighting, publishedAt, now);

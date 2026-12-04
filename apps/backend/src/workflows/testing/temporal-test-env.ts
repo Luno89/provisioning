@@ -5,7 +5,7 @@ import { Connection, type Client } from '@temporalio/client';
 import { afterAll, beforeAll, beforeEach, inject } from 'vitest';
 import type { TemporalPayloads } from '@koala/engine-core/temporal';
 import { localTemporal, temporalAt, testClient, testPayloads, timeSkippingClient, timeSkippingTemporal, type TestTemporal } from '@koala/engine-core/testing/temporal';
-import { readyNamespace, registerOwnerAttribute } from '../../platform/lib/temporal-client.js';
+import { readyNamespace, registerOwnerAttribute } from '@koala/engine-core/temporal-setup';
 
 export type { TestTemporal } from '@koala/engine-core/testing/temporal';
 

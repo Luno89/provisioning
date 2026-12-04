@@ -5,7 +5,7 @@ import { Invites } from '../features/accounts';
 import { InstanceAddresses } from '../features/accounts';
 import { InstanceUpdates, InstanceWatch } from '../features/instances';
 import { Notifications } from '../features/accounts';
-import { OtherSessions } from '../features/accounts';
+import { OtherSessions, SignedInSessions } from '../features/accounts';
 import { OwnFiles } from '../features/files'
 import { GoogleDriveCard } from '../features/infrastructure';
 
@@ -35,6 +35,7 @@ export default function SettingsView() {
 
       <ChangePassword />
       <TwoFactorSettings />
+      <SignedInSessions />
       <OtherSessions />
       {can('change-instance-settings') && <InstanceAddresses />}
       {can('change-instance-settings') && <InstanceUpdates />}

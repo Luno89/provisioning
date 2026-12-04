@@ -133,11 +133,11 @@ export async function untilWhile<T>(going: Promise<unknown>, look: () => T | und
   });
 }
 
-export function quietAccountSides(rootUrl = 'http://root.test'): Pick<MachineAccountsDeps, 'settings' | 'mesh' | 'koala' | 'followers' | 'toOwner' | 'toMachines'> {
+export function quietAccountSides(rootUrl = 'http://root.test', meshHeld: string[] = []): Pick<MachineAccountsDeps, 'settings' | 'mesh' | 'koala' | 'followers' | 'toOwner' | 'toMachines'> {
   return {
     settings: { url: rootUrl, meshLoginServer: 'https://mesh.test' },
-    mesh: { createPreAuthKey: async () => ({ key: 'hskey' }), removeNode: async () => undefined },
-    koala: { of: async () => undefined },
+    mesh: { createPreAuthKey: async () => ({ key: 'hskey' }), removeNode: async () => undefined, meshAddresses: async () => meshHeld },
+    koala: { of: async () => undefined, machineAddress: async () => undefined },
     followers: { joined: async () => undefined, removed: async () => undefined, changed: async () => undefined },
     toOwner: { machinesChanged: () => undefined },
     toMachines: { removed: () => false, koala: () => false, online: () => false },

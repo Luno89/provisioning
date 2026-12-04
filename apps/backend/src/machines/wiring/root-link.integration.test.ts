@@ -16,32 +16,39 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { heldMachineKey } from '../../../../local-agent/src/machine-key.js';
+import { tryAgainAfterRefusal } from '@koala/engine-core/socket-again';
 import { joiningRoot } from '../testing/joining-root.js';
+import { HeadscaleService } from '../../infrastructure/index.js';
+import { startHeadscaleStandIn } from '../../infrastructure/testing/headscale-stand-in.js';
+import { testDataDir } from '../../platform/testing/data-dir.js';
 
 const DAY = 24 * 3600 * 1000;
 const closers = closedAfterEach();
 
-async function root(clock: () => Date, koala: { url: string; audience: string } | null = { url: 'http://koala.test', audience: 'inst-1' }, removals?: MachineRemovals) {
+async function root(clock: () => Date, koala: { url: string; audience: string } | null = { url: 'http://koala.test', audience: 'inst-1' }, removals?: MachineRemovals, lookups?: (db: Database) => ReturnType<typeof machineClientsAt>) {
   const db: Database = await testDatabase();
+  const headscale = await startHeadscaleStandIn();
+  closers.push(() => headscale.close());
   const server = http.createServer();
   const io = new SocketServer(server);
   let accounts: MachineAccounts | undefined;
   const dependencies = new DependencyStates({ process: 'backend', described: ['mongo', 'temporal'] });
-  const sockets = wireMachineAccounts({ io, db, clients: machineClientsAt(db), accounts: () => accounts!, installs: () => ({ connected: async () => undefined }), dependencies, now: clock });
+  const sockets = wireMachineAccounts({ io, db, clients: lookups ? lookups(db) : machineClientsAt(db), accounts: () => accounts!, installs: () => ({ connected: async () => undefined }), dependencies, now: clock });
   closers.push(() => sockets.watched.close());
   await sockets.watched.ready;
   accounts = new MachineAccounts({
     ...(removals ? { removals } : {}),
     store: db.machines, clients: machineClientsAt(db), settings: { url: 'http://root.test' },
-    koala: { of: async () => koala ?? undefined },
+    koala: { of: async () => koala ?? undefined, machineAddress: async () => undefined },
     followers: { joined: async () => undefined, removed: async () => undefined, changed: async () => undefined },
     toOwner: { machinesChanged: () => undefined },
     toMachines: sockets,
+    mesh: new HeadscaleService('root-link-key', { headscaleUrl: headscale.url, headscaleApiKey: headscale.apiKey }, testDataDir()),
     now: clock,
   });
   await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
   closers.push(async () => { await io.close(); });
-  return { db, io, accounts, sockets, dependencies, url: `http://127.0.0.1:${(server.address() as AddressInfo).port}` };
+  return { db, io, accounts, sockets, dependencies, headscale, url: `http://127.0.0.1:${(server.address() as AddressInfo).port}` };
 }
 
 async function machine(db: Database, issued: Date): Promise<void> {
@@ -71,6 +78,21 @@ function removedLink(world: { url: string; db: Database }, onRemoved: () => Prom
 }
 
 describe('a machine agent\'s link to root, against root\'s real socket', () => {
+  it('is refused only for now when root cannot look the machine up just then, and connects again by itself once root can', async () => {
+    let failures = 1;
+    const world = await root(() => ISSUED, undefined, undefined, (db) => {
+      const clients = machineClientsAt(db);
+      return { ...clients, machineCaller: async (token: string) => (failures-- > 0 ? Promise.reject(new Error('Mongo is not answering')) : clients.machineCaller(token)) };
+    });
+    await machine(world.db, ISSUED);
+    const immediately = { get seconds() { return 0; }, take: () => 0, later: () => { throw new Error('asked again through after()'); }, after: async () => undefined, reset: () => undefined };
+    const link = linkToRoot({ rootUrl: world.url, client: keyOf(world.db), meshIp: async () => undefined, onKoala: () => undefined, onRemoved: () => undefined, say: () => undefined, again: immediately });
+    closers.push(() => link.close());
+    const refused = await new Promise<unknown>((heard) => link.socket.once('connect_error', heard));
+    expect(tryAgainAfterRefusal(refused)).toBe(true);
+    await until(() => (link.socket.connected ? true : undefined));
+  });
+
   it('replaces its key when root offers it one as its key nears its end, and root records why when it could not', async () => {
     const now = new Date();
     const { db, url } = await root(() => now);
@@ -156,8 +178,9 @@ describe('a machine agent\'s link to root, against root\'s real socket', () => {
   it('tells root its mesh address, takes the Koala root names when it connects, when root tells it and when it asks, and asks nothing by itself though root\'s clock is a month behind', async () => {
     const issued = new Date('2026-08-01T00:00:00Z');
     const now = new Date(issued.getTime() + 70 * DAY);
-    const { db, url, accounts: accountsOf } = await root(() => now);
+    const { db, url, accounts: accountsOf, headscale } = await root(() => now);
     await machine(db,issued);
+    headscale.joinNode('platform-bo', ['100.64.0.42']);
     const koalas: Koala[] = [];
     const link: RootLink = linkToRoot({
       rootUrl: url, client: keyOf(db),
@@ -166,7 +189,10 @@ describe('a machine agent\'s link to root, against root\'s real socket', () => {
     closers.push(() => link.close());
     await until(() => (koalas.length >= 1 ? true : undefined));
     expect(koalas[0]).toEqual({ url: 'http://koala.test', resource: expect.any(String) as unknown });
-    expect(await until(async () => (await db.machines.getLocalAgentDevices())[0]?.meshIp)).toBe('100.64.0.42');
+    expect(await until(async () => {
+      const desk = (await db.machines.getLocalAgentDevices())[0];
+      return desk?.meshIp ?? (desk?.meshRefusal ? `refused: ${desk.meshRefusal.reason}` : undefined);
+    })).toBe('100.64.0.42');
     const before = koalas.length;
     await accountsOf.tellKoala('bo');
     await until(() => (koalas.length > before ? true : undefined));

@@ -1,14 +1,5 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-
-const files = new Map<string, string>();
-
-vi.mock('fs/promises', () => ({
-  default: {
-    readFile: (p: string) => (files.has(p) ? Promise.resolve(files.get(p)!) : Promise.reject(new Error('ENOENT'))),
-    writeFile: (p: string, data: string) => { files.set(p, data); return Promise.resolve(); },
-    mkdir: () => Promise.resolve(),
-  },
-}));
+import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { afterAll, describe, it, expect, vi, beforeEach } from 'vitest';
 
 const post = vi.fn<(...args: unknown[]) => Promise<unknown>>();
 const get = vi.fn<(...args: unknown[]) => Promise<unknown>>();
@@ -22,6 +13,16 @@ import { InfisicalService } from '../../infrastructure/services/InfisicalService
 import { testDataDir } from '../../platform/testing/data-dir.js';
 
 const dataDir = testDataDir();
+
+const files = {
+  get: (file: string): string | undefined => (existsSync(file) ? readFileSync(file, 'utf8') : undefined),
+  clear: () => {
+    rmSync(dataDir, { recursive: true, force: true });
+    mkdirSync(dataDir, { recursive: true });
+  },
+};
+
+afterAll(() => { rmSync(dataDir, { recursive: true, force: true }); });
 
 const IDENTITY_FILE = path.join(dataDir, '.infisical-machine-identity');
 

@@ -1,6 +1,6 @@
 import { Readable } from 'node:stream';
 import { createGunzip } from 'node:zlib';
-import { pushCommands, type PushCommands } from '../lib/git-pack.js';
+import { commandsReader, type PushCommands } from '../lib/git-pack.js';
 import { mayPushRef } from '../lib/machine-branches.js';
 
 export const GIT_ROUTES = ['info/refs', 'git-upload-pack', 'git-receive-pack'] as const;
@@ -34,21 +34,26 @@ export const PUSH_COMMANDS_AT_MOST = 1024 * 1024;
 
 const bytes = (chunk: unknown): Buffer => (Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk as string));
 
-async function* rest(head: Buffer, iterator: AsyncIterator<unknown>): AsyncGenerator<Buffer> {
-  if (head.length) yield head;
+async function* rest(read: Buffer[], iterator: AsyncIterator<unknown>): AsyncGenerator<Buffer> {
+  yield* read;
   for (let next = await iterator.next(); !next.done; next = await iterator.next()) yield bytes(next.value);
 }
 
 async function pushOf(body: Readable): Promise<{ commands: PushCommands; forward: AsyncGenerator<Buffer> }> {
   const iterator = body[Symbol.asyncIterator]();
-  let head = Buffer.alloc(0);
+  const reader = commandsReader();
+  const read: Buffer[] = [];
+  let length = 0;
+  let commands = reader.read(Buffer.alloc(0));
   for (;;) {
-    const commands = pushCommands(head);
-    if (commands.ok || !commands.incomplete) return { commands, forward: rest(head, iterator) };
-    if (head.length > PUSH_COMMANDS_AT_MOST) return { commands: { ok: false, why: 'the push\'s commands run longer than any push git sends' }, forward: rest(Buffer.alloc(0), iterator) };
+    if (commands.ok || !commands.incomplete) return { commands, forward: rest(read, iterator) };
+    if (length > PUSH_COMMANDS_AT_MOST) return { commands: { ok: false, why: 'the push\'s commands run longer than any push git sends' }, forward: rest([], iterator) };
     const next = await iterator.next();
-    if (next.done) return { commands, forward: rest(head, iterator) };
-    head = Buffer.concat([head, bytes(next.value)]);
+    if (next.done) return { commands, forward: rest(read, iterator) };
+    const chunk = bytes(next.value);
+    read.push(chunk);
+    length += chunk.length;
+    commands = reader.read(chunk);
   }
 }
 
@@ -75,7 +80,7 @@ export class MachineGitService {
         if (refused) return { status: 403, text: `a machine may push only its own work branches, not ${refused.ref}` };
         body = push.forward;
       } else {
-        body = rest(Buffer.alloc(0), plain[Symbol.asyncIterator]());
+        body = rest([], plain[Symbol.asyncIterator]());
       }
     }
 

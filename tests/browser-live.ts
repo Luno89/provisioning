@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { chromium } from '@playwright/test';
-import { startModelStandIn, type ModelStandIn } from './lib/model-stand-in.js';
+import { startModelStandIn, type ModelStandIn } from '../apps/backend/src/models/testing/model-stand-in.js';
 import { nothingWentWrong, reached, seen, watched, type Ended, type Watched } from './lib/watched-page.js';
 import { containerNotRunning } from './lib/dead-states.js';
 import { startSplitStack, type SplitStack } from './lib/split-stack.js';

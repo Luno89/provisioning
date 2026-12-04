@@ -1,0 +1,11 @@
+export const SERVER_CLOSED = 'io server disconnect';
+
+export const TRY_AGAIN = { tryAgain: true } as const;
+
+export const refusedForNow = (message: string): Error & { data: typeof TRY_AGAIN } => Object.assign(new Error(message), { data: TRY_AGAIN });
+
+export const tryAgainAfterRefusal = (err: unknown): boolean => {
+  if (typeof err !== 'object' || err === null || !('data' in err)) return false;
+  const { data } = err as { data?: unknown };
+  return typeof data === 'object' && data !== null && (data as { tryAgain?: unknown }).tryAgain === true;
+};

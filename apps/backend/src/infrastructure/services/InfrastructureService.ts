@@ -4,10 +4,10 @@ import { existsSync } from 'fs';
 import { fileURLToPath } from 'url';
 import { Server as SocketServer } from 'socket.io';
 
-import os from 'os';
+import { withScratch } from '@koala/engine-core/files';
 import { CommandFailedError, DOCKER_CLIENT, nodeRunner, passedOn, type Processes, type Streams } from '../../platform/index.js';
 import { ignore } from '@koala/engine-core/failures';
-import { cdktfStateEnv, stateFilesOf, stateHomeIn, stateMove, terraformCliConfig, type TerraformStateHome, type TerraformStateKind } from '../lib/terraform-state.js';
+import { cdktfStateEnv, terraformFailure, stateFilesOf, stateHomeIn, stateMove, terraformCliConfig, providersLockedFrom, type TerraformStateHome, type TerraformStateKind } from '../lib/terraform-state.js';
 import type { StateLocks } from './StateLocks.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -32,7 +32,7 @@ export interface TerraformPlaces {
   stateDir: string;
   logDir: string;
   home: TerraformStateHome | { off: string };
-  mirrorDir?: string | undefined;
+  mirrorDir: string;
   runsDir?: string | undefined;
   chartSources?: string | undefined;
 }
@@ -77,15 +77,15 @@ function commandEnv(extra: Record<string, string> | undefined): Record<string, s
 
 const SAID_KEPT = 4000;
 
-async function terraformQuietly(processes: Processes, args: string[], cwd: string, extra: Record<string, string>): Promise<string> {
+async function terraformQuietly(processes: Processes, stackName: string, args: string[], cwd: string, extra: Record<string, string>): Promise<string> {
   const ran = await processes.run({ command: 'terraform', args, cwd, env: { ...commandEnv(extra), TF_IN_AUTOMATION: 'true' } });
-  if (ran.code !== 0) throw new Error(`terraform ${args.slice(0, 2).join(' ')} ended with ${ran.signal ?? ran.code}: ${ran.stderr.slice(-SAID_KEPT).trim()}`);
+  if (ran.code !== 0) throw terraformFailure(stackName, Object.assign(new Error(`terraform ${args.slice(0, 2).join(' ')} ended with ${ran.signal ?? ran.code}: ${ran.stderr.slice(-SAID_KEPT).trim()}`), { stdout: ran.stdout, stderr: ran.stderr }));
   return ran.stdout;
 }
 
 export const terraformPlacesFor = (state: TerraformStateKind | { off: string }, dataDir: string, chartSources?: string): TerraformPlaces => {
   const stateDir = path.join(dataDir, 'terraform');
-  return { cdktfDir: CDKTF_DIR, stateDir, logDir: path.join(dataDir, 'logs'), home: 'off' in state ? state : stateHomeIn(state, stateDir), ...(chartSources ? { chartSources } : {}) };
+  return { cdktfDir: CDKTF_DIR, stateDir, logDir: path.join(dataDir, 'logs'), mirrorDir: MIRROR_DIR, home: 'off' in state ? state : stateHomeIn(state, stateDir), ...(chartSources ? { chartSources } : {}) };
 };
 
 export class InfrastructureService {
@@ -108,12 +108,16 @@ export class InfrastructureService {
   private async cdktf(verb: 'deploy' | 'destroy', stackName: string, extra: string[], options: ExecuteOptions) {
     if ('off' in this.terraform.home) throw new Error(this.terraform.home.off);
     const home = this.terraform.home;
+    const missing = this.mirrorMissing(stackName);
+    if (missing) throw missing;
     if (home.kind === 'kubernetes' && !this.locks) throw new Error(`this process keeps the state of ${stackName} in the cluster but was given no way to free a lock a killed run left there`);
     const applyingHere = (applying.get(stackName) ?? 0) > 0;
     applying.set(stackName, (applying.get(stackName) ?? 0) + 1);
     try {
       if (home.kind === 'kubernetes' && this.locks) await this.freeLeftBehind(this.locks, home.namespace, stackName, applyingHere, options.logFile);
       return await this.cdktfIn(home, verb, stackName, extra, options);
+    } catch (err) {
+      throw err instanceof CommandFailedError ? terraformFailure(stackName, err) : err;
     } finally {
       const left = (applying.get(stackName) ?? 1) - 1;
       if (left > 0) applying.set(stackName, left);
@@ -133,8 +137,7 @@ export class InfrastructureService {
   private async cdktfIn(home: TerraformStateHome, verb: 'deploy' | 'destroy', stackName: string, extra: string[], options: ExecuteOptions) {
     await adoptStateFromBefore(stackName, this.terraform);
     await dropSharedOutput(this.terraform.stateDir);
-    const run = await fs.mkdtemp(path.join(this.terraform.runsDir ?? os.tmpdir(), 'koala-cdktf-'));
-    try {
+    return withScratch('koala-cdktf', async (run) => {
       const output = path.join(run, 'cdktf.out');
       const env = { ...options.env, ...cdktfStateEnv(home), ...(await this.providerConfig(run)), ...(this.terraform.chartSources ? { CHART_SOURCES: this.terraform.chartSources } : {}) };
       const runOptions = { ...options, env };
@@ -144,29 +147,32 @@ export class InfrastructureService {
         await this.runCommand('npx', ['cdktf', 'synth', '--output', output], stackName, runOptions);
         await this.moveStateIntoCluster(stackName, kept, path.join(output, 'stacks', stackName), env, options.logFile);
       }
-      return await this.runCommand('npx', ['cdktf', verb, stackName, '--auto-approve', '--output', output, ...(moving ? ['--skip-synth'] : []), ...extra], stackName, runOptions);
-    } finally {
-      await fs.rm(run, { recursive: true, force: true });
-    }
+      return this.runCommand('npx', ['cdktf', verb, stackName, '--auto-approve', '--output', output, ...(moving ? ['--skip-synth'] : []), ...extra], stackName, runOptions);
+    }, { under: this.terraform.runsDir });
   }
 
   private async providerConfig(run: string): Promise<Record<string, string>> {
-    const mirror = this.terraform.mirrorDir ?? MIRROR_DIR;
-    if (!existsSync(mirror)) return {};
+    const mirror = this.terraform.mirrorDir;
     const file = path.join(run, 'terraform.rc');
     await fs.writeFile(file, terraformCliConfig(mirror));
-    return { TF_CLI_CONFIG_FILE: file };
+    return { TF_CLI_CONFIG_FILE: file, ...providersLockedFrom(mirror) };
+  }
+
+  private mirrorMissing(stackName: string): Error | undefined {
+    const mirror = this.terraform.mirrorDir;
+    if (existsSync(mirror)) return undefined;
+    return new Error(`Terraform's providers for ${stackName} are installed only from Koala's pinned mirror, and ${mirror} is not there: Koala's image carries it, and a checkout gets it from npm run setup`);
   }
 
   private async moveStateIntoCluster(stackName: string, kept: string, stackDir: string, env: Record<string, string>, logFile: string | undefined): Promise<void> {
     if (logFile) await fs.appendFile(logFile, `[terraform] moving the state of ${stackName} from the data folder into the cluster\n`).catch(ignore('the log only shows progress, and the move goes on without it'));
     const local = await fs.readFile(kept, 'utf8');
-    await terraformQuietly(this.processes, ['init', '-input=false', '-no-color'], stackDir, env);
-    const move = stateMove(stackName, local, await terraformQuietly(this.processes, ['state', 'pull'], stackDir, env));
+    await terraformQuietly(this.processes, stackName, ['init', '-input=false', '-no-color'], stackDir, env);
+    const move = stateMove(stackName, local, await terraformQuietly(this.processes, stackName, ['state', 'pull'], stackDir, env));
     if (move.step === 'refuse') throw new Error(move.reason);
     if (move.step === 'push') {
-      await terraformQuietly(this.processes, ['state', 'push', '-force', kept], stackDir, env);
-      const landed = stateMove(stackName, local, await terraformQuietly(this.processes, ['state', 'pull'], stackDir, env));
+      await terraformQuietly(this.processes, stackName, ['state', 'push', '-force', kept], stackDir, env);
+      const landed = stateMove(stackName, local, await terraformQuietly(this.processes, stackName, ['state', 'pull'], stackDir, env));
       if (landed.step !== 'forget') throw new Error(`the state of ${stackName} was pushed into the cluster but is not there; it stays in the data folder`);
     }
     for (const file of stateFilesOf(stackName)) await fs.rm(path.join(this.terraform.stateDir, file), { force: true });

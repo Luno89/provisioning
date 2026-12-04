@@ -3,7 +3,7 @@ import { mock } from 'vitest-mock-extended';
 import type { Router } from 'express';
 import { BrowserSessions } from '../../platform/index.js';
 import { memoryDatabase } from '../../platform/testing/memory-database.js';
-import { routesInProcess } from '../../platform/testing/routes.js';
+import { PERSON, routesInProcess } from '../../platform/testing/routes.js';
 import { signInRouter } from './sign-in.js';
 import type { RootSignIn } from '../services/RootSignIn.js';
 import type { IdentityService } from '../services/IdentityService.js';
@@ -87,5 +87,12 @@ describe('signing in on an instance through root', () => {
     expect([taken.status, taken.headers['cache-control']]).toEqual([200, 'no-store']);
     const refused = await (await on(router)).post(`${prefix}/oidc/backchannel-logout`, undefined, { headers: { 'content-type': 'application/x-www-form-urlencoded' }, raw: 'logout_token=bad' });
     expect([refused.status, refused.data]).toEqual([400, { error: 'invalid_request', error_description: 'that is not a logout token' }]);
+  });
+
+  it('lists sessions only to a signed-in browser, never to a run\'s bearer, which holds none', async () => {
+    const { router } = rig();
+    const asBearer = await routesInProcess({ prefix, router: () => router, user: PERSON });
+    const refused = await asBearer.get(`${prefix}/sessions`);
+    expect([refused.status, refused.data]).toEqual([403, { error: 'Only a signed-in browser lists its sessions.' }]);
   });
 });

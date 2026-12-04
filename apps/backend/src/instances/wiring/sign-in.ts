@@ -3,7 +3,7 @@ import type { AccessRevocations, Database, InstanceClient, PlatformKeys, RoleCon
 import { rootIssuerOf } from '@koala/engine-core/root-client';
 import { publicJwkOf, ROOT_WEB_CLIENT } from '../lib/oidc.js';
 import type { IdentityKeyPair } from '../lib/identity-token.js';
-import { RootProvider } from '../services/RootProvider.js';
+import { RootProvider, type MachineTokens } from '../services/RootProvider.js';
 import type { InstanceReach } from '../services/InstanceReach.js';
 import { RootSignIn, type RootSignInDeps } from '../services/RootSignIn.js';
 import { RunBearers } from '../services/RunBearers.js';
@@ -11,7 +11,7 @@ import type { BearerSignIn, ClaimSettings } from '../../platform/index.js';
 
 const currentOf = (key: PlatformKeys['session']): string => (typeof key === 'string' ? key : key.current);
 
-export function rootProviderFor(deps: { role: RoleConfig; publicUrl: string; keys: Pick<PlatformKeys, 'session' | 'data'>; db: Database; proxied: boolean; reach: InstanceReach; webKeys: IdentityKeyPair }): RootProvider | undefined {
+export function rootProviderFor(deps: { role: RoleConfig; publicUrl: string; keys: Pick<PlatformKeys, 'session' | 'data'>; db: Database; proxied: boolean; reach: InstanceReach; webKeys: IdentityKeyPair; machineTokens: MachineTokens }): RootProvider | undefined {
   if (deps.role.role !== 'root' || !deps.role.signing) return undefined;
   return new RootProvider({
     issuer: rootIssuerOf(deps.publicUrl),
@@ -21,6 +21,7 @@ export function rootProviderFor(deps: { role: RoleConfig; publicUrl: string; key
     reach: deps.reach,
     web: { publicUrl: deps.publicUrl, key: publicJwkOf(deps.webKeys) },
     dataKey: deps.keys.data,
+    machineTokens: deps.machineTokens,
   }, deps.db);
 }
 

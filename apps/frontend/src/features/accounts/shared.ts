@@ -1,11 +1,11 @@
 import { addPushDevice, getNotifications, getPush, notificationKeys, pushKeys, removePushDevice, sendTestEmail, sendTestPush, setEmailChoice, type EmailChoice, type NotificationView } from '../monitoring'
 import { abilitiesOf, pushSupport, subscribeThisDevice, thisDeviceEndpoint, unsubscribeThisDevice } from './lib/this-device'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { accountKeys, changePassword, endOtherSessions, forgotPassword, getMyRemovalProgress, getPersonRemoval, getProjectInviteLimits, getRemovalPreview, listInvites, listPeople, mintInvite, removeMyAccount, removePerson, resendPasswordReset, resetPassword, saveTwoFactor, sendConfirmCode, setOwnInviteAccounts, setProjectInviteLimits } from './api'
+import { accountKeys, changePassword, endOtherSessions, listSessions, forgotPassword, getMyRemovalProgress, getPersonRemoval, getProjectInviteLimits, getRemovalPreview, listInvites, listPeople, mintInvite, removeMyAccount, removePerson, resendPasswordReset, resetPassword, saveTwoFactor, sendConfirmCode, setOwnInviteAccounts, setProjectInviteLimits } from './api'
 import type { Proof, RemovalStarted, TwoFactorChange, TwoFactorSaved } from './types'
 import { getInstanceAddresses, instanceAddressKeys, setNestedAddresses } from '../instances'
 import { deploymentKeys } from '../infrastructure'
-import { accountRemovalPlace } from '../platform'
+import { accountRemovalPlace, disconnectShared, pauseShared, reconnectSocket, signOut } from '../platform'
 
 export { confirmMatches, koalaAwayText, koalaProblemText, refusalBlockers, removalText } from './lib/removal-text'
 export { newPasswordProblem, proofAsked, proofReady, proofSent, sendsCode } from './lib/proof'
@@ -20,7 +20,7 @@ export function useRemovalPreview(enabled: boolean) {
 }
 
 export function useRemoveMyAccount(onRemoved: (started: RemovalStarted) => void) {
-  return useMutation({ mutationFn: ({ confirm, proof }: { confirm: string; proof: Proof }) => removeMyAccount(confirm, proof), onSuccess: onRemoved })
+  return useMutation({ mutationFn: ({ confirm, proof }: { confirm: string; proof: Proof }) => signOut({ pause: pauseShared, resume: reconnectSocket, drop: disconnectShared, endSession: () => removeMyAccount(confirm, proof) }), onSuccess: onRemoved })
 }
 
 export function useMyRemovalProgress(progress: string) {
@@ -179,6 +179,17 @@ export function useSendTestPush() {
   return useMutation({ mutationFn: () => sendTestPush() })
 }
 
+export function useSessions() {
+  return useQuery({ queryKey: accountKeys.sessions(), queryFn: listSessions })
+}
+
 export function useEndOtherSessions(onEnded: () => void) {
-  return useMutation({ mutationFn: endOtherSessions, onSuccess: onEnded })
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: endOtherSessions,
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: accountKeys.sessions() })
+      onEnded()
+    },
+  })
 }
