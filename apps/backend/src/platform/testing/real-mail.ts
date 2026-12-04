@@ -24,14 +24,13 @@ export interface RealMail {
   stop(): Promise<void>;
 }
 
-const IMAGE = 'koala/mail:container-test';
 const SMTP = 2525;
 
-function pinnedMailpit(): string {
-  const pins = JSON.parse(readFileSync(join(REPO, 'dependencies.pins.json'), 'utf8')) as { components: Array<{ kind?: string; name: string; version: string }> };
-  const pin = pins.components.find((one) => one.kind === 'image' && one.name === 'axllent/mailpit');
-  if (!pin) throw new Error('dependencies.pins.json pins no axllent/mailpit image');
-  return `${pin.name}:${pin.version}`;
+function pinned(name: string): string {
+  const pins = JSON.parse(readFileSync(join(REPO, 'dependencies.pins.json'), 'utf8')) as { components: Array<{ kind?: string; name: string; version: string; sha256?: string }> };
+  const pin = pins.components.find((one) => one.kind === 'image' && one.name === name);
+  if (!pin) throw new Error(`dependencies.pins.json pins no ${name} image`);
+  return pin.sha256 ? `${pin.name}:${pin.version}@sha256:${pin.sha256}` : `${pin.name}:${pin.version}`;
 }
 
 export async function startMail(domain = 'koala.localhost'): Promise<RealMail> {
@@ -53,12 +52,11 @@ export async function startMail(domain = 'koala.localhost'): Promise<RealMail> {
     return status.state === 'running' ? undefined : `${name} is ${status.state} (exit code ${status.code}): ${await containers.logs(name, 15)}`;
   };
   try {
-    await containers.build(IMAGE, join(REPO, 'docker/mail'));
     const koala = await containers.makeNetwork(network);
     await containers.makeNetwork(outside);
-    await containers.run(pit, [...throwawayLabel(), '--network', network, pinnedMailpit()]);
+    await containers.run(pit, [...throwawayLabel(), '--network', network, pinned('axllent/mailpit')]);
     await containers.run(mail, [...throwawayLabel(), '--network', network, '--network', outside,
-      '-e', `MAIL_DOMAIN=${domain}`, '-e', `MAIL_PORT=${SMTP}`, '-e', 'MAIL_LISTEN=all', '-e', `MAIL_TRUSTED=${koala}/32`, '-e', `MAIL_RELAYHOST=[${pit}]:1025`, IMAGE]);
+      '-e', `MAIL_DOMAIN=${domain}`, '-e', `MAIL_PORT=${SMTP}`, '-e', 'MAIL_LISTEN=all', '-e', `MAIL_TRUSTED=${koala}/32`, '-e', `MAIL_RELAYHOST=[${pit}]:1025`, pinned('ghcr.io/luno89/nowrinkles/mail')]);
     const mailboxApi = `http://${await containers.addressOn(pit, network)}:8025/api/v1`;
     await waitUntil('the test mailbox', async () => {
       const answer = await fetch(`${mailboxApi}/messages`).catch((err: unknown) => err as Error);

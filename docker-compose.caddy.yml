@@ -7,7 +7,6 @@ version: "3.9"
 services:
   caddy:
     image: nowrinkles/caddy:2.10.2
-    build: ./docker/caddy
     container_name: nowrinkles-caddy
     restart: unless-stopped
     # Host networking rather than published ports plus a shared bridge: it lets Caddy reach the

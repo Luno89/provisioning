@@ -298,7 +298,7 @@ function stepsOf(services: RootServices, name: RootServiceName): Step<ComposeCon
     case 'headscale':
       return [composeStep({ id: 'headscale', title: 'Headscale, the mesh\'s coordination server', compose: project(services, services.headscale.files), answers: httpAnswers(`${services.headscale.url}/health`) })];
     case 'caddy':
-      return [caddyStep(composeProvider('Caddy', { ...project(services, services.caddy.files), build: true }), () => services.caddy.admin)];
+      return [caddyStep(composeProvider('Caddy', project(services, services.caddy.files)), () => services.caddy.admin)];
     case 'registry':
       return [composeStep({ id: 'registry', title: 'The image registry for instances', compose: project(services, services.registry.files), answers: httpAnswers(`http://${services.registry.push}/v2/`) })];
   }

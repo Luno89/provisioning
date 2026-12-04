@@ -11,13 +11,14 @@ describe('the images and chart repositories a file names', () => {
     expect(refs('a.ts', "native: { webRepo: 'library/odoo', webTag: 'latest', dbRepo: 'library/postgres', dbTag: 'latest' },")).toEqual(['library/odoo:latest', 'library/postgres:latest']);
     expect(refs('a.ts', 'repository: "https://open-telemetry.github.io/opentelemetry-helm-charts",')).toEqual(['https://open-telemetry.github.io/opentelemetry-helm-charts']);
     expect(refs('a.sh', '"$HELM" repo add gitea-charts https://dl.gitea.com/charts/ >/dev/null')).toEqual(['https://dl.gitea.com/charts/']);
+    expect(refs('a.yml', 'image: nowrinkles/mail:1')).toEqual(['nowrinkles/mail:1']);
   });
 
   it('leaves out addresses, ports, styles, comments, Koala\'s own images, Node\'s modules and the files tests and checks hold', () => {
     expect(refs('a.ts', "const at = '127.0.0.1:7233'; const svc = 'temporal:7233'; const k = 'kube-prometheus-stack-prometheus:9090';")).toEqual([]);
     expect(refs('a.ts', "res.send('<body style=\"margin:0;padding:2rem\">')")).toEqual([]);
     expect(refs('a.ts', ' * a record that says `mongo:7` and a port number.')).toEqual([]);
-    expect(refs('a.yml', 'image: nowrinkles/mail:1')).toEqual([]);
+    expect(refs('a.yml', 'image: nowrinkles/app:dev')).toEqual([]);
     expect(refs('a.ts', "import { readFile } from 'node:fs/promises';")).toEqual([]);
     expect(refs('a.ts', "native: { webRepo: 'text', webTag: 'text', dbRepo: 'text', dbTag: 'text' },")).toEqual([]);
     expect(refs('apps/backend/src/x.test.ts', "image: 'busybox:1.37'")).toEqual([]);

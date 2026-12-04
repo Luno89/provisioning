@@ -3,7 +3,6 @@ version: "3.9"
 services:
   mail:
     image: nowrinkles/mail:1
-    build: ./docker/mail
     container_name: nowrinkles-mail
     restart: unless-stopped
     network_mode: host

@@ -9,6 +9,7 @@ import { dnsIssueCheck } from './dns-issue-check.js';
 
 const env = { ROLE: 'root', ...testKeyEnv('dns-issue-check'), ROOT_IDENTITY_KEY: testIdentityKey() };
 const ZONE = 'koala.test';
+const PINNED_CADDY = `ghcr.io/luno89/nowrinkles/caddy:2.10.2-0123456789ab@sha256:${'c'.repeat(64)}`;
 
 describe('npm run dns:issue-check', () => {
   it('has a staging certificate issued over the zone\'s provider, removes every challenge it finds, and checks the rest of the zone is as it was', async () => {
@@ -21,12 +22,12 @@ describe('npm run dns:issue-check', () => {
     await zone.create({ type: 'A', name: `app.${ZONE}`, content: '203.0.113.7' });
     await zone.create({ type: 'TXT', name: challengeNameIn(ZONE), content: 'left by an earlier check' });
 
-    const built: string[] = [];
+    const asked: string[] = [];
     const said: string[] = [];
     const passed = await dnsIssueCheck([ZONE], {
-      dns, db, env, log: (line) => said.push(line),
-      build: async (image) => { built.push(image); },
+      dns, db, env, log: (line) => said.push(line), image: PINNED_CADDY,
       issue: async (request) => {
+        asked.push(request.image);
         await zone.create({ type: 'TXT', name: challengeNameIn(request.zone), content: 'token-from-caddy' });
         return {
           obtained: true, issuer: 'acme-staging-v02', cleanupErrors: [], logNamedSecret: false,
@@ -36,7 +37,7 @@ describe('npm run dns:issue-check', () => {
     });
 
     expect(passed).toBe(true);
-    expect(built).toHaveLength(1);
+    expect(asked).toEqual([PINNED_CADDY]);
     expect(said).toEqual(expect.arrayContaining([
       `  removed 1 TXT ${challengeNameIn(ZONE)} left by an earlier check`,
       '  ✓ issued',
@@ -55,11 +56,11 @@ describe('npm run dns:issue-check', () => {
     const dns = new DnsProviders(fake.fetch, async () => ['curitiba.ns.porkbun.com']);
     const said: string[] = [];
     const passed = await dnsIssueCheck([ZONE], {
-      dns, db, env, log: (line) => said.push(line), build: async () => undefined,
+      dns, db, env, log: (line) => said.push(line), image: PINNED_CADDY,
       issue: async () => ({ obtained: true, cleanupErrors: [], logNamedSecret: false, certificate: { names: ['koala.test'], issuer: 'Real CA', validFrom: new Date(), validTo: new Date(Date.now() + 86_400_000) } }),
     });
     expect(passed).toBe(false);
     expect(said.find((line) => line.includes('✗ issued, but'))).toMatch(/names koala\.test.*not Let's Encrypt's staging service/);
-    await expect(dnsIssueCheck([], { dns, db, env, log: () => undefined, build: async () => undefined, issue: async () => ({ obtained: false, cleanupErrors: [], logNamedSecret: false }) })).rejects.toThrow(/usage: npm run dns:issue-check/);
+    await expect(dnsIssueCheck([], { dns, db, env, log: () => undefined, image: PINNED_CADDY, issue: async () => ({ obtained: false, cleanupErrors: [], logNamedSecret: false }) })).rejects.toThrow(/usage: npm run dns:issue-check/);
   });
 });

@@ -7,7 +7,6 @@ export interface ComposeProject {
   program: readonly [string, ...string[]];
   files: readonly string[];
   project?: string;
-  build?: boolean;
 }
 
 export interface ComposeContext {
@@ -121,7 +120,7 @@ export function composeProvider(title: string, compose: ComposeProject): Provide
     async start(ctx, progress, unanswered) {
       before = await restartsOf(ctx, await containers(ctx, compose));
       if (unanswered !== undefined) progress.line(`${title} runs with the compose file's settings but does not answer (${unanswered}), so its containers are made again`);
-      await ctx.commands.run(composeCommand(compose, ['up', '-d', ...(compose.build ? ['--build'] : []), ...(unanswered !== undefined ? ['--force-recreate'] : [])]), progress);
+      await ctx.commands.run(composeCommand(compose, ['up', '-d', ...(unanswered !== undefined ? ['--force-recreate'] : [])]), progress);
     },
     ended: (ctx, progress) => endedForGood(ctx, compose, progress, before),
   };

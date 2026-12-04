@@ -7,7 +7,7 @@ import {
 } from '../../lib/dns-issue-check.js';
 import { ProcessNotStarted, type Processes, type Streams } from '@koala/engine-core/processes';
 import { lineSplitter } from '@koala/provision';
-import { nodeProcesses, nodeRunner, DOCKER_CLIENT, passedOn, succeeded } from '../../../platform/index.js';
+import { nodeRunner, DOCKER_CLIENT, passedOn, succeeded } from '../../../platform/index.js';
 
 
 export interface CaddyIssueRequest {
@@ -33,10 +33,6 @@ const dockerEnv = (): Record<string, string> => passedOn(DOCKER_CLIENT);
 const NO_SUCH_CONTAINER = /No such container/i;
 
 const READ_ENV_THEN_RUN = 'while IFS= read -r line && [ -n "$line" ]; do export "$line"; done; exec caddy run --config /etc/caddy/Caddyfile --adapter caddyfile';
-
-export async function buildCaddyImage(image: string, context: string, processes: Processes = nodeProcesses): Promise<void> {
-  await succeeded(processes, { command: 'docker', args: ['build', '-q', '-t', image, context], env: dockerEnv() });
-}
 
 export async function issueWithCaddy(request: CaddyIssueRequest, docker: Processes & Streams = nodeRunner): Promise<CaddyIssueResult> {
   const folder = scratchFolder('koala-dns-issue-check');

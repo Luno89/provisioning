@@ -20,10 +20,11 @@ import { portToHandOn } from '@koala/engine-core/testing/ports';
 import { databaseSettingsFrom } from '../apps/backend/src/platform/lib/settings.js';
 import { until, waiting } from './lib/until.js';
 import { containerNotRunning } from './lib/dead-states.js';
+import { pinnedImage } from './lib/pinned-image.js';
 
 const REPO = fileURLToPath(new URL('..', import.meta.url));
 const STAMP = Date.now().toString(36);
-const ROOT_CADDY_IMAGE = 'nowrinkles/caddy:2.10.2';
+const ROOT_CADDY_IMAGE = pinnedImage('ghcr.io/luno89/nowrinkles/caddy');
 const SUBNET = '100.127.250';
 const DOMAIN = 'people.localhost';
 const NAMES = { network: `nw-hardening-${STAMP}`, echo: `nw-hardening-echo-${STAMP}`, caddy: `nw-hardening-caddy-${STAMP}`, visitor: `nw-hardening-visitor-${STAMP}`, root: `nw-hardening-root-${STAMP}`, refused: `nw-hardening-refused-${STAMP}` };
@@ -89,7 +90,6 @@ async function clientAddresses(image: string): Promise<void> {
       { name: 'ownbox', meshIp: `${SUBNET}.4`, nested: false },
     ];
     for (const instance of routed) writeFileSync(join(caddyDir, 'instances', `${instance.name}.caddy`), instanceRouteFiles(instance, DOMAIN).handles);
-    try { docker(['image', 'inspect', ROOT_CADDY_IMAGE]); } catch { docker(['build', '-q', '-t', ROOT_CADDY_IMAGE, join(REPO, 'docker/caddy')]); }
     run(NAMES.caddy, ['--network', NAMES.network, '--ip', `${SUBNET}.2`,
       '-e', `INGRESS_DOMAIN=${DOMAIN}`, '-e', 'APP_DOMAIN=app.koala.localhost', '-e', 'MESH_DOMAIN=mesh.koala.localhost',
       '-v', `${join(REPO, 'Caddyfile')}:/etc/caddy/Caddyfile:ro`, '-v', `${join(caddyDir, 'tls')}:/etc/caddy/tls:ro`,
