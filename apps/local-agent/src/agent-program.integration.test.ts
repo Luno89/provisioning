@@ -163,23 +163,29 @@ describe('the machine agent\'s own program, on a throwaway home and machine', ()
     const { said } = here;
     const child = here.start();
     const ended = exited(child);
+    try {
+      const pollers = async () => (await env.client.workflowService.describeTaskQueue({
+        namespace: 'default', taskQueue: { name: deviceQueue('program-desk') }, taskQueueType: temporal.api.enums.v1.TaskQueueType.TASK_QUEUE_TYPE_ACTIVITY,
+      })).pollers ?? [];
+      while (child.exitCode === null && !said.join('').includes('could not start') && ((await pollers()).length === 0 || heard.agents === undefined || heard.cluster === undefined)) await new Promise((done) => setTimeout(done, 100));
+      expect(child.exitCode, said.join('')).toBeNull();
+      expect(said.join('')).not.toContain('could not start');
+      expect(heard).toMatchObject({ rootToken: 'token-for-program-desk', koalaToken: 'token-for-program-desk-at-urn:koala:instance:program-koala', agents: { agents: [{ id: 'goose', title: 'Goose', adapter: 'Goose', source: 'found', state: 'needs-adapter', reason: 'Goose is not installed here, and Koala can install it' }] }, cluster: { state: 'absent', gpus: [] } });
 
-    const pollers = async () => (await env.client.workflowService.describeTaskQueue({
-      namespace: 'default', taskQueue: { name: deviceQueue('program-desk') }, taskQueueType: temporal.api.enums.v1.TaskQueueType.TASK_QUEUE_TYPE_ACTIVITY,
-    })).pollers ?? [];
-    while (child.exitCode === null && !said.join('').includes('could not start') && ((await pollers()).length === 0 || heard.agents === undefined || heard.cluster === undefined)) await new Promise((done) => setTimeout(done, 100));
-    expect(child.exitCode, said.join('')).toBeNull();
-    expect(said.join('')).not.toContain('could not start');
-    expect(heard).toMatchObject({ rootToken: 'token-for-program-desk', koalaToken: 'token-for-program-desk-at-urn:koala:instance:program-koala', agents: { agents: [] }, cluster: { state: 'absent', gpus: [] } });
+      heard.koalaToken = undefined;
+      for (const socket of koala.io.of('/agent').sockets.values()) socket.conn.close();
+      while (child.exitCode === null && heard.koalaToken === undefined) await new Promise((done) => setTimeout(done, 100));
+      expect(child.exitCode, said.join('')).toBeNull();
+      expect(heard.koalaToken).toBe('token-for-program-desk-at-urn:koala:instance:program-koala');
 
-    heard.koalaToken = undefined;
-    for (const socket of koala.io.of('/agent').sockets.values()) socket.conn.close();
-    while (child.exitCode === null && heard.koalaToken === undefined) await new Promise((done) => setTimeout(done, 100));
-    expect(child.exitCode, said.join('')).toBeNull();
-    expect(heard.koalaToken).toBe('token-for-program-desk-at-urn:koala:instance:program-koala');
-
-    child.kill('SIGTERM');
-    expect(await ended, said.join('')).toBe(0);
+      child.kill('SIGTERM');
+      expect(await ended, said.join('')).toBe(0);
+    } finally {
+      if (child.exitCode === null) {
+        child.kill('SIGTERM');
+        await ended;
+      }
+    }
   });
 });
 
