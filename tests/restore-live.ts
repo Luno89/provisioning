@@ -5,24 +5,21 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { k3sMirror, type K3sMirror } from './lib/k3s-mirror.js';
-import { createDisposableVm, findFreePort, type DisposableVm } from './lib/disposable-vm.js';
-import { LAB_CA, labDnsmasq, labHostsLine, temporalCli } from './lib/release-lab.js';
+import { findFreePort, type DisposableVm } from './lib/disposable-vm.js';
+import { LAB_CA, LAB_DOMAIN, ROOT_REPO, ROOT_URL, temporalCli } from './lib/release-lab.js';
+import { inVm, labSide, sh, sshArgs, standUpRoot } from './lib/lab-root.js';
 import { answeringIn, answersThrough, nodePortsOf, probeCommand } from './lib/node-ports.js';
 import { restoreRunNames, restoreRunStamp } from './lib/restore-lab.js';
 import { mailCheckFrom } from '../apps/backend/src/platform/lib/mail-reputation.js';
 import { until, waiting } from './lib/until.js';
 import { labFetch } from './lib/lab-fetch.js';
-import { fetchSide, type Hop } from './lib/handoff.js';
+import { type Hop } from './lib/handoff.js';
 import { browsing } from './lib/browsing.js';
 import { signInWithPassword } from '../apps/backend/src/accounts/services/sign-in/password-at-root.js';
 
 const REPO = resolve(new URL('.', import.meta.url).pathname, '..');
-const DOMAIN = 'koala.internal';
-const ROOT_LAN = '10.77.0.1';
-const ROOT_PORT = 3001;
-const ROOT_URL = `http://app.${DOMAIN}:${ROOT_PORT}`;
-const REPO_DIR = '/opt/nowrinkles';
-const ORIGIN = '/opt/nowrinkles-origin.git';
+const DOMAIN = LAB_DOMAIN;
+const REPO_DIR = ROOT_REPO;
 const MINIO_IMAGE = 'pgsty/minio:RELEASE.2026-03-14T12-00-00Z';
 const TAILSCALE_IMAGE = 'tailscale/tailscale:v1.88.2';
 const NAMES = restoreRunNames(restoreRunStamp(Date.now(), randomBytes(3).toString('hex')));
@@ -42,32 +39,12 @@ const step = (message: string) => console.log(`\n▶ ${message}`);
 const note = (message: string) => console.log(`  ${message}`);
 const minutes = (since: number) => `${((Date.now() - since) / 60_000).toFixed(1)} min`;
 
-const sshArgs = (vm: DisposableVm) => ['-i', vm.privateKeyPath, '-p', String(vm.port), '-o', 'StrictHostKeyChecking=no', '-o', 'UserKnownHostsFile=/dev/null', '-o', 'LogLevel=ERROR', '-o', 'ServerAliveInterval=30', `${vm.username}@${vm.host}`];
-
-function inVm(vm: DisposableVm, command: string, stream = false, input?: string): Promise<{ code: number; out: string }> {
-  return new Promise((done) => {
-    const child = spawn('ssh', [...sshArgs(vm), command], { stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'] });
-    if (input !== undefined) child.stdin!.end(input);
-    let out = '';
-    child.stdout!.on('data', (chunk) => { out += chunk; if (stream) process.stdout.write(`    ${String(chunk).replace(/\n(?!$)/g, '\n    ')}`); });
-    child.stderr!.on('data', (chunk) => { out += chunk; if (stream) process.stderr.write(`    ${chunk}`); });
-    child.on('close', (code) => done({ code: code ?? 1, out }));
-  });
-}
-
-async function sh(vm: DisposableVm, command: string, stream = false, input?: string): Promise<string> {
-  const { code, out } = await inVm(vm, command, stream, input);
-  if (code !== 0) throw new Error(`exited ${code} running: ${command}\n${out.slice(-3000)}`);
-  return out;
-}
-
-const https = async (tlsPort: number, ca: string, path: string, init: { method?: string; body?: unknown; cookie?: string } = {}): Promise<Hop> =>
-  fetchSide(`https://app.${DOMAIN}:${tlsPort}`, undefined, labFetch(ca))(path, init);
+const https = async (tlsPort: number, ca: string, path: string, init: { method?: string; body?: unknown; cookie?: string } = {}): Promise<Hop> => labSide(tlsPort, ca)(path, init);
 
 interface Root { vm: DisposableVm; tlsPort: number }
 
 let work = '';
-const roots: Root[] = [];
+const rootVms: DisposableVm[] = [];
 const tunnels: ChildProcess[] = [];
 interface Issuer { issuer: string; clientId: string; clientSecret: string }
 let issuer: Issuer | undefined;
@@ -120,37 +97,10 @@ async function signsInWithStandIn(root: Root, ca: string, label: string): Promis
 
 let mirror: Promise<K3sMirror> | undefined;
 
-async function standUpRoot(label: string, commit: string, signInEnv: Record<string, string> = {}): Promise<Root> {
+async function standUp(label: string, commit: string, signInEnv: Record<string, string> = {}): Promise<Root> {
   const k3s = await (mirror ??= k3sMirror());
-  const tlsPort = await findFreePort();
-  const vm = await createDisposableVm(label, { memoryMB: 12288, cpus: 4, diskGB: 60, forwards: [{ host: tlsPort, guest: 443 }], lan: { listen: await findFreePort(), address: `${ROOT_LAN}/24` }, os: 'almalinux-10' });
-  const root = { vm, tlsPort };
-  roots.push(root);
-  await sh(vm, [
-    `echo '${labHostsLine(DOMAIN, ROOT_LAN)}' | sudo tee -a /etc/hosts >/dev/null`,
-    'sudo dnf install -y -q dnsmasq git >/dev/null',
-    `printf '%s' '${labDnsmasq(DOMAIN, ROOT_LAN)}' | sudo tee /etc/dnsmasq.d/koala-lab.conf >/dev/null`,
-    'sudo systemctl enable --quiet --now dnsmasq',
-    'sudo systemctl restart dnsmasq',
-    `sudo git init -q --bare ${ORIGIN} && sudo chown -R ${vm.username} ${ORIGIN} && sudo git config --system --add safe.directory ${ORIGIN}`,
-  ].join(' && '));
-  execFileSync('git', ['-C', REPO, 'push', '-q', '--force', `ssh://${vm.username}@127.0.0.1:${vm.port}${ORIGIN}`, `${commit}:refs/heads/candidate`],
-    { env: { ...process.env, GIT_SSH_COMMAND: `ssh -i ${vm.privateKeyPath} -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR` } });
-  await sh(vm, `sudo git clone -q ${ORIGIN} ${REPO_DIR} && sudo git -C ${REPO_DIR} checkout -q --detach ${commit}`);
   const begun = Date.now();
-  await sh(vm, 'sudo bash -s', false, [
-    'set -euo pipefail',
-    `export K3S_MIRROR=${k3s.url} CERTIFICATES=internal DOMAIN=${DOMAIN} PUBLIC_URL=${ROOT_URL}`,
-    ...Object.entries(signInEnv).map(([name, value]) => `export ${name}=${quoted(value)}`),
-    `bash ${REPO_DIR}/scripts/root-node/bootstrap.sh > /tmp/bootstrap.log 2>&1 || { tail -60 /tmp/bootstrap.log; exit 1; }`,
-  ].join('\n'));
-  await sh(vm, 'sudo systemctl start nowrinkles.service nowrinkles-workers.service');
-  const ca = join(work, `${label}-ca.crt`);
-  writeFileSync(ca, await sh(vm, `sudo cat ${LAB_CA}`));
-  await until(`${label} answering through its Caddy`, async () => {
-    const status = (await https(tlsPort, ca, '/api/identity/keys')).status;
-    return status === 200 ? true : waiting(`HTTP ${status} through its Caddy`);
-  }, () => vm.gone());
+  const root = await standUpRoot(label, { repo: REPO, commit, work, k3sUrl: k3s.url, env: signInEnv, keep: (vm) => { rootVms.push(vm); } });
   note(`${label}: bootstrapped and answering in ${minutes(begun)}`);
   return root;
 }
@@ -169,7 +119,7 @@ const WORKFLOW = NAMES.workflow;
 async function teardown(): Promise<void> {
   for (const tunnel of tunnels) tunnel.kill();
   issuerProcess?.kill('SIGTERM');
-  for (const root of roots) await root.vm.destroy().catch(() => undefined);
+  for (const vm of rootVms) await vm.destroy().catch(() => undefined);
   if (mirror) await (await mirror).close();
   try { run('docker', ['rm', '-f', MINIO]); } catch { /* gone */ }
   if (work) rmSync(work, { recursive: true, force: true });
@@ -194,7 +144,7 @@ async function main(): Promise<void> {
   note(`issuer ${issuer.issuer}, client ${issuer.clientId}`);
 
   step('two fresh roots, each bootstrapped by the real bootstrap.sh in lab mode, side by side; the first given the issuer\'s settings on stdin, as a bought root is');
-  const [first, second] = await Promise.all([standUpRoot(NAMES.firstRoot, commit, signInEnv), standUpRoot(NAMES.secondRoot, commit)]);
+  const [first, second] = await Promise.all([standUp(NAMES.firstRoot, commit, signInEnv), standUp(NAMES.secondRoot, commit)]);
   const firstCa = join(work, `${NAMES.firstRoot}-ca.crt`);
   const secondFreshCa = join(work, `${NAMES.secondRoot}-ca.crt`);
   for (const root of [first, second]) reachIssuer(root.vm, issuerPort);
@@ -335,9 +285,9 @@ for (const signal of ['SIGTERM', 'SIGINT'] as const) {
 }
 
 async function whatWasThere(): Promise<void> {
-  for (const root of roots) {
-    const said = await inVm(root.vm, 'sudo systemctl status nowrinkles.service nowrinkles-workers.service --no-pager -l | head -30; sudo journalctl -u nowrinkles.service -u nowrinkles-workers.service --no-pager -n 120');
-    console.error(`\n── ${root.vm.state.name}: its services and their last lines ──\n${said.out}`);
+  for (const vm of rootVms) {
+    const said = await inVm(vm, 'sudo systemctl status nowrinkles.service nowrinkles-workers.service --no-pager -l | head -30; sudo journalctl -u nowrinkles.service -u nowrinkles-workers.service --no-pager -n 120');
+    console.error(`\n── ${vm.state.name}: its services and their last lines ──\n${said.out}`);
   }
 }
 

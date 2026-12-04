@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { UPDATE_COPIES, endsWith, failedUpgradeReports, imageTagOf, inFlightRefusal, unsignedRefusal, labDnsmasq, labFirewall, labHostsLine, noted, revisionRunning, selinuxDenials, STAND_IN_REF, temporalCli, UNHOSTABLE_RELEASES, unhostable, upgradedToReady, carriedFrom, CARRIED_FIELDS, platformLogsNamed } from './release-lab.js';
+import { bootstrapScript, UPDATE_COPIES, endsWith, failedUpgradeReports, imageTagOf, inFlightRefusal, unsignedRefusal, labDnsmasq, labFirewall, labHostsLine, noted, revisionRunning, selinuxDenials, STAND_IN_REF, temporalCli, UNHOSTABLE_RELEASES, unhostable, upgradedToReady, carriedFrom, CARRIED_FIELDS, platformLogsNamed } from './release-lab.js';
 
 describe('the release lab', () => {
   it('finds every platform piece\'s Terraform log a failure names, once each, so their tails can be read before the VMs go', () => {
@@ -137,5 +137,17 @@ describe('the release lab', () => {
     expect(unhostable('v2026.10.29')).toBeUndefined();
     expect(UNHOSTABLE_RELEASES.every((release) => /^v\d{4}\.\d{2}\.\d{2}(-\d+)?$/.test(release.tag) && release.why.length > 0)).toBe(true);
     expect(STAND_IN_REF).toMatch(/^v2099\./);
+  });
+});
+
+describe('bootstrapping a lab root', () => {
+  it('hands bootstrap.sh each setting as typed, a quote in it included, and shows the end of its log when it fails', () => {
+    const script = bootstrapScript('http://10.0.2.2:4000', { OIDC_CLIENT_SECRET: "it's" });
+    expect(script.split('\n')).toEqual([
+      'set -euo pipefail',
+      'export K3S_MIRROR=http://10.0.2.2:4000 CERTIFICATES=internal DOMAIN=koala.internal PUBLIC_URL=http://app.koala.internal:3001',
+      "export OIDC_CLIENT_SECRET='it'\\''s'",
+      'bash /opt/nowrinkles/scripts/root-node/bootstrap.sh > /tmp/bootstrap.log 2>&1 || { tail -60 /tmp/bootstrap.log; exit 1; }',
+    ]);
   });
 });

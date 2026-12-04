@@ -7,11 +7,12 @@ import { join, resolve } from 'node:path';
 import { Readable } from 'node:stream';
 import { inspect } from 'node:util';
 import { k3sMirror, type K3sMirror } from './lib/k3s-mirror.js';
-import { attachDisposableVm, createDisposableVm, findFreePort, type DisposableVm } from './lib/disposable-vm.js';
+import { attachDisposableVm, type DisposableVm } from './lib/disposable-vm.js';
 import { buildAppImage } from './lib/gate-runs.js';
+import { gitSshTo, inVm, labMachineVm, labRootVm, originOf, sh } from './lib/lab-root.js';
 import { UPGRADE_WORDS } from '../apps/backend/src/instances/lib/self-upgrade.js';
 import { dataVersionOf } from '../apps/backend/src/instances/lib/instance-updates.js';
-import { LAB_CA, UPDATE_COPIES, endsWith, failedUpgradeReports, imageTagOf, inFlightRefusal, unsignedRefusal, labDnsmasq, labFirewall, labHostsLine, noted, platformLogsNamed, revisionRunning, selinuxDenials, STAND_IN_REF, temporalCli, unhostable, upgradedToReady, carriedFrom, type Carried, type Report } from './lib/release-lab.js';
+import { LAB_CA, LAB_DOMAIN, LAB_LAN, ROOT_API_PORT, ROOT_LAN, ROOT_ORIGIN, ROOT_REPO, ROOT_URL, UPDATE_COPIES, endsWith, failedUpgradeReports, imageTagOf, inFlightRefusal, unsignedRefusal, labFirewall, noted, platformLogsNamed, revisionRunning, selinuxDenials, STAND_IN_REF, temporalCli, unhostable, upgradedToReady, carriedFrom, type Carried, type Report } from './lib/release-lab.js';
 import { fetchSide, handOff, sessionFrom, type Hop, type Side, signedInLanding } from './lib/handoff.js';
 import { answeringIn, nodePortsOf, probeCommand } from './lib/node-ports.js';
 import { activeSince } from '../apps/local-agent/src/join/steps/service.js';
@@ -24,16 +25,13 @@ const REPO = resolve(new URL('.', import.meta.url).pathname, '..');
 const PREVIOUS_REF = process.env.RELEASE_LIVE_PREVIOUS ?? execFileSync('git', ['describe', '--tags', '--abbrev=0', '--match', 'v*', 'HEAD'], { cwd: REPO, encoding: 'utf8' }).trim();
 const UNHOSTED = unhostable(PREVIOUS_REF);
 const PREVIOUS_LABEL = UNHOSTED ? STAND_IN_REF : PREVIOUS_REF;
-const DOMAIN = 'koala.internal';
-const ROOT_LAN = '10.77.0.1';
-const LAN = '10.77.0.0/24';
+const DOMAIN = LAB_DOMAIN;
+const LAN = LAB_LAN;
 const INSTANCE_LAN = '10.77.0.2';
-const ROOT_PORT = 3001;
-const ROOT_URL = `http://app.${DOMAIN}:${ROOT_PORT}`;
+const ROOT_PORT = ROOT_API_PORT;
 const TLS_PORT = 18443;
 const IMAGE_REPO = 'nowrinkles/app';
-const REPO_DIR = '/opt/nowrinkles';
-const ORIGIN = '/opt/nowrinkles-origin.git';
+const REPO_DIR = ROOT_REPO;
 const UPDATE_SH = '/opt/koala-release/update.sh';
 const NAMESPACE = 'nowrinkles';
 const RESUME_FILE = join(REPO, 'tests', '.vm-work', 'release-live-resume.json');
@@ -60,25 +58,6 @@ const run = (cmd: string, args: string[], env: Record<string, string> = {}) =>
 const step = (message: string) => console.log(`\n▶ ${message}`);
 const note = (message: string) => console.log(`  ${message}`);
 const minutes = (since: number) => `${((Date.now() - since) / 60_000).toFixed(1)} min`;
-
-const sshArgs = (vm: DisposableVm) => ['-i', vm.privateKeyPath, '-p', String(vm.port), '-o', 'StrictHostKeyChecking=no', '-o', 'UserKnownHostsFile=/dev/null', '-o', 'LogLevel=ERROR', '-o', 'ServerAliveInterval=30', `${vm.username}@${vm.host}`];
-
-function inVm(vm: DisposableVm, command: string, stream = false, input?: NodeJS.ReadableStream): Promise<{ code: number; out: string }> {
-  return new Promise((resolveP) => {
-    const child = spawn('ssh', [...sshArgs(vm), command], { stdio: [input ? 'pipe' : 'ignore', 'pipe', 'pipe'] });
-    if (input) input.pipe(child.stdin!);
-    let out = '';
-    child.stdout!.on('data', (chunk) => { out += chunk; if (stream) process.stdout.write(`    ${String(chunk).replace(/\n(?!$)/g, '\n    ')}`); });
-    child.stderr!.on('data', (chunk) => { out += chunk; if (stream) process.stderr.write(`    ${chunk}`); });
-    child.on('close', (code) => resolveP({ code: code ?? 1, out }));
-  });
-}
-
-async function sh(vm: DisposableVm, command: string, stream = false): Promise<string> {
-  const { code, out } = await inVm(vm, command, stream);
-  if (code !== 0) throw new Error(`exited ${code} running: ${command}\n${out.slice(-3000)}`);
-  return out;
-}
 
 async function noSelinuxDenials(vm: DisposableVm, after: string): Promise<void> {
   const { code, out } = await inVm(vm, 'sudo ausearch -m AVC,USER_AVC,SELINUX_ERR -ts boot');
@@ -199,14 +178,14 @@ async function releaseTagsOnRoot(vm: DisposableVm, previous: string, candidate: 
   inTags([...signing, 'tag', '-f', '-s', CANDIDATE_REF, candidate, '-m', `${CANDIDATE_REF}\n\nShipped and released from ${candidateTag} after ${PREVIOUS_LABEL}: the release rehearsal's own tag, signed by its throwaway key.`]);
   inTags(['tag', '-f', '-a', UNSIGNED_REF, candidate, '-m', `${UNSIGNED_REF}\n\nShipped and released from ${candidateTag} after ${PREVIOUS_LABEL}: signed by nobody.`],
     { GIT_COMMITTER_DATE: new Date(Date.now() - 86_400_000).toISOString() });
-  inTags(['push', '-q', '--force', `ssh://${vm.username}@127.0.0.1:${vm.port}${ORIGIN}`, `${previous}:refs/heads/previous`, `${candidate}:refs/heads/candidate`,
+  inTags(['push', '-q', '--force', `${originOf(vm)}`, `${previous}:refs/heads/previous`, `${candidate}:refs/heads/candidate`,
     ...[PREVIOUS_LABEL, CANDIDATE_REF, UNSIGNED_REF].map((name) => `refs/tags/${name}:refs/tags/${name}`)],
-    { GIT_SSH_COMMAND: `ssh -i ${vm.privateKeyPath} -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR` });
+    gitSshTo(vm));
   if (!fresh) {
     await sh(vm, `sudo git -C ${REPO_DIR} fetch -q --force origin candidate 'refs/tags/*:refs/tags/*' && ${UPDATE_COPIES.map((name) => `sudo git -C ${REPO_DIR} show ${candidate}:scripts/root-node/${name} | sudo tee $(dirname ${UPDATE_SH})/${name} >/dev/null`).join(' && ')}`);
     return;
   }
-  await sh(vm, `sudo git clone -q ${ORIGIN} ${REPO_DIR} && sudo git -C ${REPO_DIR} checkout -q --detach ${candidate} && sudo mkdir -p $(dirname ${UPDATE_SH}) && sudo cp ${UPDATE_COPIES.map((name) => `${REPO_DIR}/scripts/root-node/${name}`).join(' ')} $(dirname ${UPDATE_SH})/${UNHOSTED ? ` && sudo git -C ${REPO_DIR} checkout -q --detach ${previous}` : ''}`);
+  await sh(vm, `sudo git clone -q ${ROOT_ORIGIN} ${REPO_DIR} && sudo git -C ${REPO_DIR} checkout -q --detach ${candidate} && sudo mkdir -p $(dirname ${UPDATE_SH}) && sudo cp ${UPDATE_COPIES.map((name) => `${REPO_DIR}/scripts/root-node/${name}`).join(' ')} $(dirname ${UPDATE_SH})/${UNHOSTED ? ` && sudo git -C ${REPO_DIR} checkout -q --detach ${previous}` : ''}`);
   const signer = Buffer.from(`koala-release namespaces="git" ${readFileSync(`${labKey}.pub`, 'utf8').trim()}\n`).toString('base64');
   await sh(vm, `sudo mkdir -p $(dirname ${SIGNERS}) && echo ${signer} | base64 -d | sudo tee ${SIGNERS} >/dev/null`);
   note(`${REPO_DIR} is a clone of this repository with ${PREVIOUS_LABEL}, the candidate as ${CANDIDATE_REF} and ${UNSIGNED_REF}; root trusts only the rehearsal's throwaway key, which signed all but ${UNSIGNED_REF}; the candidate's update.sh is kept at ${UPDATE_SH}`);
@@ -356,16 +335,8 @@ async function main(): Promise<void> {
 
   if (!resumed) {
     step('root: a disposable AlmaLinux 10 VM on a lab network, bootstrapped by the real bootstrap.sh in lab mode');
-    const lanPort = await findFreePort();
-    root = await createDisposableVm('release-root', { memoryMB: 12288, cpus: 4, diskGB: 80, forwards: [{ host: TLS_PORT, guest: 443 }], lan: { listen: lanPort, address: `${ROOT_LAN}/24` }, os: 'almalinux-10' });
-    await sh(root, [
-      `echo '${labHostsLine(DOMAIN, ROOT_LAN)}' | sudo tee -a /etc/hosts >/dev/null`,
-      'sudo dnf install -y -q dnsmasq git >/dev/null',
-      `printf '%s' '${labDnsmasq(DOMAIN, ROOT_LAN)}' | sudo tee /etc/dnsmasq.d/koala-lab.conf >/dev/null`,
-      'sudo systemctl enable --quiet --now dnsmasq',
-      'sudo systemctl restart dnsmasq',
-      `sudo git init -q --bare ${ORIGIN} && sudo chown -R ${root.username} ${ORIGIN} && sudo git config --system --add safe.directory ${ORIGIN}`,
-    ].join(' && '));
+    const labRoot = await labRootVm('release-root', TLS_PORT, 12288, 80, (vm) => { root = vm; });
+    root = labRoot.vm;
     note(`lab DNS answers *.${DOMAIN} with ${ROOT_LAN}`);
     await releaseTagsOnRoot(root, previous, candidate, candidateTag, true);
     const bootstrapped = Date.now();
@@ -455,14 +426,7 @@ async function main(): Promise<void> {
     assert.equal(adding.status, 201, adding.body);
     const addCommand = json<{ command: string }>(adding).command;
     assert.match(addCommand, /\/machine\.sh \| sh -s -- /);
-    instance = await createDisposableVm('release-instance', { memoryMB: 12288, cpus: 4, diskGB: 60, reboots: true, lan: { connect: lanPort, address: `${INSTANCE_LAN}/24`, nameservers: [ROOT_LAN] } });
-    await sh(instance, [
-      `echo '${labHostsLine(DOMAIN, ROOT_LAN)}' | sudo tee -a /etc/hosts >/dev/null`,
-      `printf '%s' '${await sh(root, `sudo cat ${LAB_CA}`)}' | sudo tee /usr/local/share/ca-certificates/koala-lab.crt >/dev/null`,
-      'sudo update-ca-certificates >/dev/null',
-      `curl -fsS -o /dev/null ${ROOT_URL}/api/identity/keys`,
-      `curl -fsS -o /dev/null https://mesh.${DOMAIN}/health`,
-    ].join(' && '));
+    instance = await labMachineVm('release-instance', labRoot, { memoryMB: 12288, diskGB: 60, address: INSTANCE_LAN, reboots: true, keep: (vm) => { instance = vm; } });
     note('the machine resolves the lab names through root, reaches root on the lan and trusts the lab authority');
     const installed = Date.now();
     await sh(instance, `${addCommand} --yes --k3s-mirror ${k3s.url}`, true);
