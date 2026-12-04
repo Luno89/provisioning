@@ -57,6 +57,7 @@ function freshRoot(): Root {
   mkdirSync(join(repo, 'scripts/root-node'), { recursive: true });
   mkdirSync(join(repo, 'apps/backend'), { recursive: true });
   executable(join(repo, 'scripts/root-node/cdktf-bindings.sh'), '#!/usr/bin/env bash\necho "bindings $*" >> "$STUB_DIR/calls"\n');
+  executable(join(repo, 'scripts/terraform-providers.sh'), '#!/bin/sh\necho "providers $*" >> "$STUB_DIR/calls"\nexit "${STUB_PROVIDERS:-0}"\n');
   const composeEnv = join(repo, '.env');
   const backendEnv = join(repo, 'apps/backend/.env');
   writeFileSync(composeEnv, 'MONGO_ROOT_PASSWORD=rootpassword0123456789abcdef\nPLATFORM_BIND=127.0.0.1\n', { mode: 0o600 });
@@ -85,7 +86,8 @@ describe('root-telemetry.sh', () => {
     const said = calls(root).split('\n');
     const at = (pattern: RegExp): number => said.findIndex((line) => pattern.test(line));
     expect(at(/^bindings /)).toBeGreaterThanOrEqual(0);
-    expect(at(/^npx tsx scripts\/ensure-cluster-stack\.ts with ROOT_KUBECONFIG=\/var\/lib\/rancher\/k3s-provisioning-lunorica\/kubeconfig\.yaml$/)).toBeGreaterThan(at(/^bindings /));
+    expect(at(new RegExp(`^providers ${root.repo}/bin/terraform-providers$`))).toBeGreaterThan(at(/^bindings /));
+    expect(at(/^npx tsx scripts\/ensure-cluster-stack\.ts with ROOT_KUBECONFIG=\/var\/lib\/rancher\/k3s-provisioning-lunorica\/kubeconfig\.yaml$/)).toBeGreaterThan(at(/^providers /));
     expect(at(/rollout status deployment\/otel-collector$/)).toBeGreaterThan(at(/^npx tsx/));
     expect(said.filter((line) => /get deployment otel-collector/.test(line))).toHaveLength(4);
     expect(at(/compose --env-file .* -f docker-compose\.exporters\.yml up -d$/)).toBeGreaterThan(at(/rollout status/));
@@ -138,6 +140,12 @@ describe('root-telemetry.sh', () => {
     expect(failed.status).toBe(1);
     expect(failed.stderr).toMatch(/the system cluster's monitoring and telemetry could not be applied/);
     expect(calls(unapplied)).not.toMatch(/get deployment|docker /);
+
+    const unmirrored = freshRoot();
+    const refused = measure(unmirrored, { STUB_PROVIDERS: '1' });
+    expect(refused.status).toBe(1);
+    expect(refused.stderr).toMatch(/Terraform's providers could not be put in Koala's pinned mirror/);
+    expect(calls(unmirrored)).not.toMatch(/^npx |get deployment|docker /m);
   });
 
   it('refuses when Mongo is not yet its replica set\'s primary, saying why', () => {

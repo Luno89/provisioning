@@ -112,6 +112,35 @@ describe('a machine\'s agent and the bundle Koala serves', () => {
     expect(await shown()).toMatchObject({ state: 'failed', reason: 'npm ci failed' });
   });
 
+  it('records what the agent reports only once the bundle it connected with is recorded, however slow that is', async () => {
+    const bundleOf = machines.recordAgentBundle.bind(machines);
+    const record = machines.recordAgentUpdate.bind(machines);
+    let arrived: () => void = () => undefined;
+    const failedArrived = new Promise<void>((done) => { arrived = done; });
+    let looked: () => void = () => undefined;
+    const lookedAt = new Promise<void>((done) => { looked = done; });
+    let called = 0;
+    let sent = 0;
+    koala.io.of('/agent').on('connection', (server) => server.on('machine:update', (raw: { state?: string }) => { if (raw.state === 'failed') arrived(); }));
+    machines.recordAgentBundle = async (deviceId, auth) => {
+      await failedArrived;
+      if (called > 0) await lookedAt;
+      await bundleOf(deviceId, auth);
+    };
+    machines.recordAgentUpdate = async (deviceId, raw) => {
+      called += 1;
+      await record(deviceId, raw);
+      sent += 1;
+    };
+    const { socket } = await agent({ bundle: A });
+    socket.emit('machine:update', { state: 'updating', bundle: B });
+    socket.emit('machine:update', { state: 'failed', bundle: B, reason: 'npm ci failed' });
+    await until(async () => (sent === 2 ? true : undefined));
+    const seen = await shown();
+    looked();
+    expect(seen).toMatchObject({ state: 'failed', running: A, reason: 'npm ci failed' });
+  });
+
   it('is behind once Koala serves a newer agent than the one it last reported', async () => {
     await agent({ bundle: A });
     served = A;

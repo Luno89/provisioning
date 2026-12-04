@@ -108,18 +108,18 @@ export function wireSockets(deps: SocketsWiringDeps): SignedInSockets {
     const tellRunEnded = (runId: string) => { if (socket.connected) socket.emit('machine:run-ended', { runId }); };
     const auth: Record<string, unknown> | undefined = socket.handshake.auth;
     registerDevice(device.id, device.ownerId, device.rootDir, socket);
-    deps.machines.seen(device.id).catch((err: Error) => console.warn(`[machines] ${device.id}: when it was last seen could not be recorded: ${err.message}`));
-    deps.machines.recordAgentBundle(device.id, auth).catch((err: Error) => console.warn(`[machines] ${device.id}: which agent it runs could not be recorded: ${err.message}`));
+    let reports = Promise.resolve();
+    const inTurn = (record: () => Promise<unknown>, what: string): void => {
+      reports = reports.then(record).then(() => undefined, (err: Error) => console.warn(`[machines] ${device.id}: ${what} could not be recorded: ${err.message}`));
+    };
+    inTurn(() => deps.machines.seen(device.id), 'when it was last seen');
+    inTurn(() => deps.machines.recordAgentBundle(device.id, auth), 'which agent it runs');
     deps.machines.currentBundle().then((sha256) => { if (sha256 && socket.connected) socket.emit('machine:bundle', { sha256 }); }, (err: Error) => console.warn(`[machines] ${device.id}: the agent it should run could not be named: ${err.message}`));
     socket.on('disconnect', () => {
       unregisterDevice(device.id, socket);
       runWatch?.forget(device.id, tellRunEnded);
     });
     socket.on('machine:runs', (report: unknown) => runWatch?.follow(device.id, device.ownerId, report, tellRunEnded));
-    let reports = Promise.resolve();
-    const inTurn = (record: () => Promise<unknown>, what: string): void => {
-      reports = reports.then(record).then(() => undefined, (err: Error) => console.warn(`[machines] ${device.id}: ${what} could not be recorded: ${err.message}`));
-    };
     socket.on('machine:cluster', (report: unknown) => {
       const reported = reportedCluster(report);
       const clusters = deps.machineClusters;
