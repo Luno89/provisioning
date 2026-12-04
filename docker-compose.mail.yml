@@ -2,7 +2,7 @@ version: "3.9"
 
 services:
   mail:
-    image: nowrinkles/mail:1
+    image: ghcr.io/luno89/nowrinkles/mail:3.20-1d143847a228@sha256:c9990410d9eefe562a21699339e0f992f902d44d60460d0dec9f05618269a026
     container_name: nowrinkles-mail
     restart: unless-stopped
     network_mode: host

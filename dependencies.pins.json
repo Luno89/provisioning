@@ -809,13 +809,29 @@
         {
           "file": "charts/instance/values.yaml",
           "pattern": "image: caddy:([0-9.]+)-alpine"
-        },
-        {
-          "file": "docker-compose.caddy.yml",
-          "pattern": "nowrinkles/caddy:([0-9.]+)"
         }
       ],
       "released": "2025-08-23T01:46:14Z"
+    },
+    {
+      "kind": "image",
+      "name": "ghcr.io/luno89/nowrinkles/caddy",
+      "version": "2.10.2-54056a91a51a",
+      "sha256": "11133700df31848dca67181651af508586cad2f0a679892e39ff84f022871dd6",
+      "where": "root",
+      "source": "ghcr.io/luno89/nowrinkles/caddy:2.10.2-54056a91a51a, published by the dependency image workflow from docker/caddy (caddy 2.10.2 with the DNS modules in modules.txt)",
+      "uses": [
+        {
+          "file": "docker-compose.caddy.yml",
+          "pattern": "image: ghcr\\.io/luno89/nowrinkles/caddy:([\\w.-]+)@sha256"
+        }
+      ],
+      "shaUses": [
+        {
+          "file": "docker-compose.caddy.yml",
+          "pattern": "image: ghcr\\.io/luno89/nowrinkles/caddy:[\\w.-]+@sha256:([0-9a-f]{64})"
+        }
+      ]
     },
     {
       "kind": "image",
@@ -830,6 +846,26 @@
         {
           "file": "packages/cdktf-infra/lib/vpn-service.ts",
           "pattern": "image: \"alpine:([0-9.]+)\""
+        }
+      ]
+    },
+    {
+      "kind": "image",
+      "name": "ghcr.io/luno89/nowrinkles/mail",
+      "version": "3.20-1d143847a228",
+      "sha256": "c9990410d9eefe562a21699339e0f992f902d44d60460d0dec9f05618269a026",
+      "where": "root",
+      "source": "ghcr.io/luno89/nowrinkles/mail:3.20-1d143847a228, published by the dependency image workflow from docker/mail (alpine 3.20 with postfix and opendkim)",
+      "uses": [
+        {
+          "file": "docker-compose.mail.yml",
+          "pattern": "image: ghcr\\.io/luno89/nowrinkles/mail:([\\w.-]+)@sha256"
+        }
+      ],
+      "shaUses": [
+        {
+          "file": "docker-compose.mail.yml",
+          "pattern": "image: ghcr\\.io/luno89/nowrinkles/mail:[\\w.-]+@sha256:([0-9a-f]{64})"
         }
       ]
     },

@@ -6,7 +6,7 @@ version: "3.9"
 
 services:
   caddy:
-    image: nowrinkles/caddy:2.10.2
+    image: ghcr.io/luno89/nowrinkles/caddy:2.10.2-54056a91a51a@sha256:11133700df31848dca67181651af508586cad2f0a679892e39ff84f022871dd6
     container_name: nowrinkles-caddy
     restart: unless-stopped
     # Host networking rather than published ports plus a shared bridge: it lets Caddy reach the
