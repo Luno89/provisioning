@@ -341,6 +341,10 @@
   },
   {
    "at": "2026-11-21T18:09:26.000Z"
+  },
+  {
+   "at": "2026-12-04T16:09:03.536Z",
+   "why": "this file left 2 programs of its own running after its last afterAll, now killed: 1147448 /home/luno/.nvm/versions/node/v22.23.2/bin/node --import tsx /home/luno/Code/provisioning/apps/local-agent/src/index.ts, 1147493 /home/luno/Code/provisioning/node_modules/@esbuild/linux-x64/bin/esbuild --service=0.28.2 --ping\nthe machine agent's own program, on a throwaway home and machine > reads its machine.json, connects to root, works for the Koala root names, tells it the machine it is on, and stops on SIGTERM: expected { …(4) } to match object { …(4) }"
   }
  ],
  "apps/backend/src/scripts/self-upgrade.integration.test.ts": [
@@ -787,6 +791,24 @@
   {
    "at": "2026-12-04T11:47:19.004Z",
    "why": "exited with code 1"
+  }
+ ],
+ "tests/root-steps/caddy-image.container.test.ts": [
+  {
+   "at": "2026-12-04T16:06:15.663Z",
+   "why": "this file reached outside its layer (started a process (spawn docker)); only the layer's global setup starts k3s, k3d, docker or temporal, so the real things start once\nroot's Caddy, the image pinned for it > takes root's Caddyfile with the wildcard certificate over Cloudflare DNS: a container test started a process (spawn docker); only the layer's global setup starts k3s, k3d, docker or temporal, so the real things start once\nroot's Caddy, the image pinned for it > takes root's Caddyfile with the wildcard certificate over Porkbun DNS: a container test started a process (spawn docker); only the layer's global setup starts k3s, k3d, docker or temporal, so the real things start once"
+  }
+ ],
+ "apps/backend/src/infrastructure/services/mesh-isolation.container.test.ts": [
+  {
+   "at": "2026-12-04T16:06:15.663Z",
+   "why": "this file reached outside its layer (started a process (spawn docker)); only the layer's global setup starts k3s, k3d, docker or temporal, so the real things start once\npeople's machines on Koala's mesh, joined to real Headscale under root's policy > each person's machines see only each other and root, and accept nothing from another person's machines; root sees them all: a container test started a process (spawn docker); only the layer's global setup starts k3s, k3d, docker or temporal, so the real things start once\npeople's machines on Koala's mesh, joined to real Headscale under root's policy > a policy that lets people reach each other is caught: a container test started a process (spawn docker); only the layer's global setup starts k3s, k3d, docker or temporal, so the real things start once"
+  }
+ ],
+ "apps/frontend/src/shell/RootLayout.integration.test.tsx": [
+  {
+   "at": "2026-12-04T16:08:41.779Z",
+   "why": "the apps a person has open follow every change to their status, told by the backend > shows it as 'its project\\'s release goes live': what this waits for can never be shown: the change is made, the page holds what the backend holds and does not show it; the page shows \"NO WRINKLESPlatform OperationsKoalaProjectsStudio Agents Tools Procedures Tree Types Extensions ModelsInfrastructureMy MachinesCloud providersSettingsLog OutSystem OnlineSystem Eventold Destroyed InfrastructureNeeds attentionRequest failed with status code 404Apps · 7 Deploy an appAppStateUp, dayResponseRequestsMemoryCPUActionshermesbooksdesk · nativeunhealthyNot checked just now, so this may be out of date: desk is stopped until something runs on it————— Manage Destroyodooerpdesk · nativefailedNot checked just now, so this may be out of date: desk is stopped until something runs on it————— Manage Destroyhermeshermesdesk · nativefailedits workflow was cancelledNot checked just now, so this may be out of date: desk is stopped until something runs on it————— Manage Destroyodooodoo-p1desk · nativedeployingNot checked just now, so this may be out of date: desk is stopped until something runs on it————— Manage Aborttabbyapiqwendesk · nativerunningNot checked just now, so this may be out of date: desk is stopped until something runs on it————— Manage Destroyhermesshoprack · nativerunning————— Manage Destroyhermessidedesk · nativedestroyingNot checked just now, so this may be out of date: desk is stopped until something runs on it————— Manage DestroyClusters · 2 Host Koala on a server My MachinesA cluster comes with a machine: add one under My Machines, and its cluster goes when the machine is removed there. Open one to see everything on it.deskmachinestoppedGPUs: 2 × NVIDIA GeForce RTX 3090, 24 GiB eachCPU—Memory—Disk— LogsrackmachinehealthyCPU—Memory—Disk— LogsRunningAll workflowsRequest failed with status code 404Background workThe bench: …Runs your checks on its own when the model is idle, and after an agent changes. Paused, it starts nothing new.Request failed with status code 404PauseThe memory keeper: …Reads conversations once they go quiet, settled stories and runs that failed, and keeps what is worth remembering. Paused, it holds them in order and reads them all w\""
   }
  ]
 }
