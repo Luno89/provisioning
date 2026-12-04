@@ -6,6 +6,7 @@ import dotenv from 'dotenv';
 import { childEnv } from '@koala/engine-core/child-env';
 import { writePrivate } from '@koala/engine-core/files';
 import { createDatabase, databaseSettingsFrom, decryptValue, loadKeys, type Database } from '../platform/index.js';
+import { finishScript } from './finish-script.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '../../../../');
@@ -17,6 +18,12 @@ export interface RcloneConfigAsked {
   out: string;
   warn: (line: string) => void;
 }
+
+export type RunFile = (file: string, args: readonly string[], options: { env: NodeJS.ProcessEnv }) => Buffer | string;
+
+export const obscureThrough = (rclone: string, run: RunFile = execFileSync) => (password: string): string => run(rclone, ['obscure', password], { env: childEnv() }).toString().trim();
+
+export const warnTo = (stream: { write: (text: string) => unknown } = process.stderr) => (line: string): void => { stream.write(`${line}\n`); };
 
 export async function writeRcloneConfig(asked: RcloneConfigAsked): Promise<string> {
   const jwtSecret = loadKeys(asked.env).data;
@@ -77,14 +84,11 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   dotenv.config({ path: path.join(ROOT, 'apps/backend/.env'), quiet: true });
   const rclonePath = path.join(ROOT, 'bin/rclone');
   const rclone = existsSync(rclonePath) ? rclonePath : 'rclone';
-  writeRcloneConfig({
+  void finishScript(writeRcloneConfig({
     env: process.env,
     db: createDatabase(databaseSettingsFrom(process.env)),
-    obscure: (password) => execFileSync(rclone, ['obscure', password], { env: childEnv() }).toString().trim(),
+    obscure: obscureThrough(rclone),
     out: path.join(ROOT, '.rclone-runtime.conf'),
-    warn: (line) => process.stderr.write(`${line}\n`),
-  }).then((out) => { process.stdout.write(out); }, (err: Error) => {
-    process.stderr.write(`the rclone config could not be written: ${err.message}\n`);
-    process.exit(1);
-  });
+    warn: warnTo(),
+  }), 'the rclone config could not be written');
 }

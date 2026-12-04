@@ -1,6 +1,7 @@
 import { generateKeyPairSync } from 'node:crypto';
 import { afterEach, describe, expect, it } from 'vitest';
 import { DependencyStates, engineWorkerSettingsFrom } from './platform/index.js';
+import { clusterAccessFrom } from './infrastructure/index.js';
 import { dependencyStatesFor } from './platform/wiring/dependencies.js';
 import { memoryDatabase } from './platform/testing/memory-database.js';
 import { testDataDir } from './platform/testing/data-dir.js';
@@ -31,6 +32,15 @@ describe('setting the engine worker up', () => {
     await expect(engineWorkerSetup(settings, async () => states)).rejects.toThrow(`Temporal's certificate authority is not at ${settings.temporal.caPath}`);
     await states.start();
     expect(states.stateOf('cluster')).toMatchObject({ state: 'down' });
+  });
+
+  it('watches its dependencies knowing Koala\'s own cluster as the one it runs on', async () => {
+    const settings = onAnInstance();
+    const states = new DependencyStates({ process: settings.koalaProcess, described: ['cluster'] });
+    made.push(states);
+    let koalasCluster: (() => string) | undefined;
+    await expect(engineWorkerSetup(settings, async (_settings, _telemetry, reaching) => { koalasCluster = reaching.koalasCluster; return states; })).rejects.toThrow(`Temporal's certificate authority is not at ${settings.temporal.caPath}`);
+    expect(koalasCluster?.()).toBe(clusterAccessFrom(settings.clusters, { role: settings.role.role }).own().clusterId);
   });
 });
 
