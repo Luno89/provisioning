@@ -78,6 +78,21 @@ describe('the machine agent\'s lockfile, from the repository\'s own', () => {
 });
 
 describe('the machine agent\'s bundle', () => {
+  it('carries no Temporal package of its own, so the engine worker and the agent load each one once, from what the machine installs', async () => {
+    const work = mkdtempSync(path.join(os.tmpdir(), 'machine-bundle-'));
+    try {
+      await run(process.execPath, [BUNDLER, work], { cwd: path.dirname(BUNDLER) });
+      const agent = readFileSync(path.join(work, 'machine', 'agent.mjs'), 'utf8');
+      const inlined = [...new Set(agent.match(/node_modules\/@temporalio\/[\w-]+/g) ?? [])];
+      expect(inlined).toEqual([]);
+      const installed = Object.keys(JSON.parse(readFileSync(path.join(work, 'machine', 'package.json'), 'utf8')).dependencies);
+      const imported = [...new Set([...agent.matchAll(/from "(@temporalio\/[\w-]+)"/g)].map((found) => found[1]))];
+      expect(imported.filter((name) => !installed.includes(name))).toEqual([]);
+    } finally {
+      rmSync(work, { recursive: true, force: true });
+    }
+  });
+
   it('is the same bytes however often, wherever and whenever it is built', async () => {
     const work = mkdtempSync(path.join(os.tmpdir(), 'machine-bundle-'));
     try {
