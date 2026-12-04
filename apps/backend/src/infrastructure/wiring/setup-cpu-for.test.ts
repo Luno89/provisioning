@@ -12,8 +12,8 @@ describe('the share of the machine a Koala\'s own setup gets', () => {
           if (args[0] === 'patch') patched.push(args.at(-1)!);
           return '';
         },
+        own: () => ({ clusterId: 'desk', kind: 'machine', kubeconfig: '' }),
       },
-      own: () => ({ clusterId: 'desk', kind: 'machine', kubeconfig: '' }),
       namespace: 'luno',
       deployments: async () => [
         { clusterId: 'desk', status: 'running' }, { clusterId: 'desk', status: 'unhealthy' }, { clusterId: 'desk', status: 'failed' },
@@ -28,8 +28,7 @@ describe('the share of the machine a Koala\'s own setup gets', () => {
 
   it('uses the whole machine while only another machine runs the person\'s apps', async () => {
     const cpu = setupCpuFor({
-      access: { kubectl: async () => { throw new Error('nothing is asked of the cluster'); } },
-      own: () => ({ clusterId: 'desk', kind: 'machine', kubeconfig: '' }),
+      access: { kubectl: async () => { throw new Error('nothing is asked of the cluster'); }, own: () => ({ clusterId: 'desk', kind: 'machine', kubeconfig: '' }) },
       namespace: 'luno',
       deployments: async () => [{ clusterId: 'rack', status: 'running' }],
       freeCpu: async () => { throw new Error('nothing is measured'); },

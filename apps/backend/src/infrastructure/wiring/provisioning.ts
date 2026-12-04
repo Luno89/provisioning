@@ -10,7 +10,7 @@ import { PROVISION_AGENT } from '../../extensions/provision/names.js';
 import { provisioningRouter } from '../routes/provisioning.js';
 import { Provisioning, type ProvisionRoot, type SetupCpuControl } from '../services/Provisioning.js';
 import { SetupCpu } from '../services/SetupCpu.js';
-import type { ClusterAccess, Target } from '../services/ClusterAccess.js';
+import type { ClusterAccess } from '../services/ClusterAccess.js';
 import type { DeploymentMetadata } from '../../platform/index.js';
 
 export interface ProvisioningWiringDeps {
@@ -58,8 +58,7 @@ export function wireSetupAgain(root: RootHeard, provisioning: Pick<Provisioning,
 }
 
 export interface SetupCpuParts {
-  access: Pick<ClusterAccess, 'kubectl'>;
-  own: () => Target;
+  access: Pick<ClusterAccess, 'kubectl' | 'own'>;
   namespace: string;
   deployments: () => Promise<Pick<DeploymentMetadata, 'clusterId' | 'status'>[]>;
   freeCpu: (clusterId: string) => Promise<{ freeCores: number; measuredSeconds: number }>;
@@ -70,7 +69,7 @@ export const appsUp = (deployments: readonly Pick<DeploymentMetadata, 'clusterId
 
 export const setupCpuFor = (parts: SetupCpuParts) => (clusterId: string): SetupCpuControl => new SetupCpu({
   access: parts.access,
-  target: parts.own(),
+  target: parts.access.own(),
   namespace: parts.namespace,
   appsRunning: async () => appsUp(await parts.deployments(), clusterId),
   freeCpu: () => parts.freeCpu(clusterId),
