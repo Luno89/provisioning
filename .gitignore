@@ -18,6 +18,7 @@ node_modules/
 cdktf.out/
 .gen/
 !packages/cdktf-infra/.gen/
+!tests/coupling/fixture/src/.gen/
 
 # Terraform's providers, unpacked from their pinned downloads by scripts/terraform-providers.sh
 /bin/terraform-providers/
