@@ -1,0 +1,65 @@
+import { mkdtemp, readFile, stat, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { DEV } from '../instances/index.js';
+import { devOwner } from './dev-machine.js';
+
+const ROOT = 'http://root.koala.test';
+
+function rootSigningIn(registering: { status: number; said: string } = { status: 201, said: '{}' }) {
+  const registered: unknown[] = [];
+  const signedIn: unknown[] = [];
+  const send: typeof fetch = async (url, init) => {
+    const at = new URL(String(url));
+    if (at.pathname === '/api/auth/register') {
+      registered.push(JSON.parse(String(init?.body)));
+      return new Response(registering.said, { status: registering.status });
+    }
+    if (at.pathname === '/api/auth/oidc/start') return new Response(null, { status: 302, headers: { location: '/sign-in?resume=/oidc/r1' } });
+    if (at.pathname === '/oidc/r1/login') {
+      signedIn.push(JSON.parse(String(init?.body)));
+      return Response.json({ next: '/oidc/r1/done' });
+    }
+    if (at.pathname === '/oidc/r1/done') return new Response(null, { status: 302, headers: { location: '/#signed-in', 'set-cookie': 'koala_sid=session-1; Path=/; HttpOnly' } });
+    return new Response('not here', { status: 404 });
+  };
+  return { send, registered, signedIn };
+}
+
+async function ownerFile(): Promise<string> {
+  const folder = await mkdtemp(join(tmpdir(), 'koala-dev-owner-'));
+  return join(folder, 'owner.json');
+}
+
+describe('the owner npm run dev signs in as', () => {
+  it('signs up on root with the setup code the first time, keeps the password only its owner reads, and signs in', async () => {
+    const root = rootSigningIn();
+    const file = await ownerFile();
+    const said: string[] = [];
+    expect(await devOwner({ rootApi: ROOT, file, say: (line) => said.push(line), send: root.send }, 'setup-code')).toBe('koala_sid=session-1');
+    const kept = JSON.parse(await readFile(file, 'utf8')) as { email: string; password: string };
+    expect(kept.email).toBe(DEV.ownerEmail);
+    expect(root.registered).toEqual([{ email: DEV.ownerEmail, password: kept.password, inviteCode: 'setup-code' }]);
+    expect(root.signedIn).toEqual([kept]);
+    expect((await stat(file)).mode & 0o777).toBe(0o600);
+    expect(said).toEqual([`you are ${DEV.ownerEmail} on root; the password is in ${file}`]);
+  });
+
+  it('signs in as the owner it kept, signing up nobody', async () => {
+    const root = rootSigningIn();
+    const file = await ownerFile();
+    await writeFile(file, JSON.stringify({ email: 'kept@koala.localhost', password: 'kept-password' }));
+    expect(await devOwner({ rootApi: ROOT, file, say: () => undefined, send: root.send }, 'setup-code')).toBe('koala_sid=session-1');
+    expect(root.registered).toEqual([]);
+    expect(root.signedIn).toEqual([{ email: 'kept@koala.localhost', password: 'kept-password' }]);
+  });
+
+  it('stops with what root said when it refuses the sign-up, keeping no owner', async () => {
+    const root = rootSigningIn({ status: 403, said: 'the setup code was used already' });
+    const file = await ownerFile();
+    await expect(devOwner({ rootApi: ROOT, file, say: () => undefined, send: root.send }, 'used-code')).rejects.toThrow('the dev owner could not sign up on root: 403 the setup code was used already');
+    await expect(readFile(file, 'utf8')).rejects.toMatchObject({ code: 'ENOENT' });
+    expect(root.signedIn).toEqual([]);
+  });
+});

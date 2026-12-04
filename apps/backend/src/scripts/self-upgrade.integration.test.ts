@@ -15,8 +15,7 @@ import { InstanceService } from '../instances/services/InstanceService.js';
 import { UPGRADE_WORDS, withWhy } from '../instances/index.js';
 import { selfUpgrade, selfUpgradeStep } from './self-upgrade.js';
 import { reopening } from '@koala/engine-core/reopening';
-import { INPUTS_VALUE, SETUP_LABEL } from '@koala/provision';
-import { scriptedRollout, type Snapshot } from '@koala/provision/testing';
+import { helmRan, PULLING, READY, rolledOut, setupJob, STARTING, upgradingCluster as cluster, withJob } from '../instances/testing/upgrading-cluster.js';
 import { koalaPlacedAndUp } from '../instances/testing/placed-koala.js';
 import { rootWebFor } from '../instances/testing/root-web.js';
 import { RootProvider } from '../instances/services/RootProvider.js';
@@ -28,15 +27,6 @@ import { unwatchedMachineTokens } from '../instances/testing/registration-code.j
 
 const CHART = 'the chart root released';
 const DIGEST = `sha256:${'e'.repeat(64)}`;
-
-const rolledOut = (revision: string, container: Record<string, unknown>, done: boolean) => ({ items: [
-  { kind: 'Deployment', metadata: { name: 'luno-backend', generation: 2, annotations: { 'deployment.kubernetes.io/revision': revision } }, spec: { replicas: 1 }, status: { observedGeneration: 2, replicas: 1, updatedReplicas: done ? 1 : 0, availableReplicas: done ? 1 : 0 } },
-  { kind: 'ReplicaSet', metadata: { name: `rs-${revision}`, annotations: { 'deployment.kubernetes.io/revision': revision }, ownerReferences: [{ kind: 'Deployment', name: 'luno-backend' }] } },
-  { kind: 'Pod', metadata: { name: `pod-${revision}`, ownerReferences: [{ kind: 'ReplicaSet', name: `rs-${revision}` }] }, status: { phase: 'Running', containerStatuses: [{ name: 'backend', ...container }] } },
-] });
-const READY = { ready: true, state: { running: {} } };
-const STARTING = { ready: false, state: { waiting: { reason: 'ContainerCreating' } } };
-const PULLING = { ready: false, state: { waiting: { reason: 'ImagePullBackOff' } } };
 
 let harness: Harness | undefined;
 afterEach(async () => { await harness?.close(); harness = undefined; });
@@ -89,32 +79,6 @@ async function rootServing(given?: string, newData?: number, chart: string | Buf
 }
 
 
-function cluster(rollouts: Snapshot[][], refusing: string[] = [], logs = '') {
-  const ran: string[] = [];
-  const rollout = scriptedRollout(rollouts.length > 0 ? rollouts : [[{ items: [] }]]);
-  let inputs = 'what old111 was installed from';
-  const run = async (command: string, args: readonly string[]) => {
-    const line = `${command} ${args.join(' ')}`;
-    ran.push(line);
-    if (refusing.some((prefix) => line.startsWith(prefix))) throw new Error(`${command} ${args[0]} ended with 1: refused`);
-    if (command === 'helm' && args[0] === 'list') return JSON.stringify([{ name: 'luno', revision: '3', status: 'deployed' }]);
-    if (command === 'helm' && args[0] === 'history') return JSON.stringify([{ revision: 3, status: 'deployed', description: 'Upgrade complete' }]);
-    if (command === 'helm' && args[0] === 'get') return JSON.stringify({ [INPUTS_VALUE]: inputs });
-    if (command === 'helm' && args[0] === 'upgrade') {
-      inputs = args.find((arg) => arg.startsWith(`${INPUTS_VALUE}=`))!.slice(INPUTS_VALUE.length + 1);
-      return '';
-    }
-    if (command === 'helm' && args[0] === 'rollback') return '';
-    if (command === 'kubectl' && args[0] === 'logs') return logs;
-    if (command === 'kubectl' && args[0] === 'get') return rollout.kubectl(args);
-    throw new Error(`the cluster was asked ${line}, which the test does not answer`);
-  };
-  return { cluster: { kubectl: (args: readonly string[]) => run('kubectl', args), helm: (args: readonly string[]) => run('helm', args), watch: rollout.watch }, ran };
-}
-
-const setupJob = (status: Record<string, unknown>) => ({ kind: 'Job', metadata: { name: 'luno-seed-4', labels: { [SETUP_LABEL]: 'seed' } }, status });
-const withJob = (listed: { items: unknown[] }, job: unknown, ...more: unknown[]) => ({ items: [...listed.items, job, ...more] });
-const helmRan = (ran: string[]) => ran.filter((line) => /^helm (upgrade|rollback)/.test(line)).map((line) => line.split(' ').slice(0, 2).join(' '));
 const UPGRADING = UPGRADE_WORDS.upgrading('old111', 'new222');
 
 const quiet = { log: () => undefined };

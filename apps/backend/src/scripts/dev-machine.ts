@@ -40,19 +40,27 @@ async function untilRootAnswers({ rootApi, pause }: RootAsked): Promise<void> {
   }
 }
 
-async function owner(setupCode: string): Promise<string> {
-  const file = join(DATA, 'owner.json');
-  const post = (path: string, body: unknown) => fetch(`${ROOT_API}/api${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
-  let saved = await readFile(file, 'utf8').then((text) => JSON.parse(text) as { email: string; password: string }).catch(ignore('with no owner kept yet, dev makes one'));
+export interface DevOwner {
+  rootApi: string;
+  file: string;
+  say: (line: string) => void;
+  send: typeof fetch;
+}
+
+export async function devOwner(at: DevOwner, setupCode: string): Promise<string> {
+  const post = (path: string, body: unknown) => at.send(`${at.rootApi}/api${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  let saved = await readFile(at.file, 'utf8').then((text) => JSON.parse(text) as { email: string; password: string }).catch(ignore('with no owner kept yet, dev makes one'));
   if (!saved) {
     saved = { email: DEV.ownerEmail, password: crypto.randomBytes(18).toString('base64url') };
     const made = await post('/auth/register', { email: saved.email, password: saved.password, inviteCode: setupCode });
     if (!made.ok) throw new Error(`the dev owner could not sign up on root: ${made.status} ${await made.text()}`);
-    await writePrivate(file, JSON.stringify(saved));
-    say(`you are ${saved.email} on root; the password is in ${file}`);
+    await writePrivate(at.file, JSON.stringify(saved));
+    at.say(`you are ${saved.email} on root; the password is in ${at.file}`);
   }
-  return (await signInWithPassword(ROOT_API, saved)).cookie;
+  return (await signInWithPassword(at.rootApi, saved, at.send)).cookie;
 }
+
+const owner = devOwner.bind(undefined, { rootApi: ROOT_API, file: join(DATA, 'owner.json'), say, send: fetch });
 
 export interface ThisComputer {
   rootApi: string;

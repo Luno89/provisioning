@@ -471,7 +471,6 @@
  "tests apps/backend/src/projects/services/ProjectSecretsService.integration.test.ts <-> apps/backend/src/projects/services/ProjectSecretsService.test.ts #d44a913805af": 1,
  "tests apps/backend/src/releases/routes/client-import.integration.test.ts <-> apps/backend/src/releases/routes/releases.integration.test.ts #5014e20a354d": 1,
  "tests apps/backend/src/releases/routes/project-app.integration.test.ts <-> apps/backend/src/releases/routes/releases.integration.test.ts #298fe35ad701": 1,
- "tests apps/backend/src/scripts/dns-issue-check.integration.test.ts <-> apps/backend/src/scripts/dns-issue-check.integration.test.ts #2eaaf61997f6": 1,
  "tests apps/backend/src/scripts/root-services.integration.test.ts <-> apps/backend/src/scripts/temporal-keys.integration.test.ts #f3319c5bf30b": 1,
  "tests apps/backend/src/worker-activities.test.ts <-> apps/backend/src/worker-activities.test.ts #491d42f9e5aa": 1,
  "tests apps/backend/src/workflows/AdoptPlanWorkflow.integration.test.ts <-> apps/backend/src/workflows/AdoptPlanWorkflow.integration.test.ts #e20ac47070d2": 1,
