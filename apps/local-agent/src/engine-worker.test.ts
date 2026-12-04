@@ -1,0 +1,69 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { NativeConnection, Worker } from '@temporalio/worker';
+import { OWNER_ATTRIBUTE, PROJECT_ATTRIBUTE } from '@koala/engine-core/workflow-owner';
+import { startDeviceWorker, type DeviceWorkerOptions } from './engine-worker.js';
+
+interface FakeConnection {
+  metadata: Array<Record<string, string>>;
+  setMetadata(metadata: Record<string, string>): Promise<void>;
+  workflowService: { describeNamespace(): Promise<unknown>; listWorkflowExecutions(): Promise<unknown> };
+  operatorService: { listSearchAttributes(): Promise<{ customAttributes: Record<string, unknown> }> };
+}
+
+const temporal = vi.hoisted(() => ({ namespace: async (): Promise<unknown> => ({}) }));
+
+vi.mock('@temporalio/worker', () => ({
+  Worker: { create: vi.fn(async (options: unknown) => ({ options })) },
+  NativeConnection: { connect: vi.fn() },
+}));
+
+let connection: FakeConnection;
+beforeEach(() => {
+  temporal.namespace = async () => ({});
+  connection = {
+    metadata: [],
+    setMetadata: async (metadata) => { connection.metadata.push(metadata); },
+    workflowService: { describeNamespace: () => temporal.namespace(), listWorkflowExecutions: async () => ({}) },
+    operatorService: { listSearchAttributes: async () => ({ customAttributes: { [OWNER_ATTRIBUTE.name]: 1, [PROJECT_ATTRIBUTE.name]: 1 } }) },
+  };
+  vi.mocked(NativeConnection.connect).mockReset().mockImplementation(async () => connection as never);
+  vi.mocked(Worker.create).mockClear();
+});
+
+const options = (ready: string[], said: string[] = []): DeviceWorkerOptions => ({
+  rootDir: '/home/ada/koala',
+  deviceId: 'device-1',
+  address: 'koala.test:7233',
+  tls: { ca: 'the install\'s own CA', serverName: 'temporal.koala.test' },
+  token: 'access-1',
+  payloads: { ring: { current: 'a-payload-key-for-the-unit-tier' }, blobs: { put: async () => undefined, get: async () => new Map() } },
+  onReady: (queue) => ready.push(queue),
+  say: (line) => said.push(line),
+});
+
+describe('a machine taking work from its Koala\'s Temporal', () => {
+  it('serves only its own queue, with the token root gave it, once the namespace is set up', async () => {
+    const ready: string[] = [];
+    await startDeviceWorker(options(ready));
+    expect(vi.mocked(NativeConnection.connect).mock.calls[0]![0]).toMatchObject({ address: 'koala.test:7233', metadata: { authorization: 'Bearer access-1' } });
+    const created = vi.mocked(Worker.create).mock.calls[0]![0] as { taskQueue: string; namespace: string; activities: Record<string, unknown> };
+    expect(created.taskQueue).toBe('device-device-1');
+    expect(created.namespace).toBe('default');
+    expect(Object.keys(created.activities).sort()).toEqual(['EngineToolActivity', 'ExternalAgentActivity', 'MachineClusterActivity', 'MachineGitActivity', 'StopMachineWorkActivity']);
+    expect(ready).toEqual(['device-device-1']);
+  });
+
+  it('carries on with the fresh token it is handed', async () => {
+    const worker = await startDeviceWorker(options([]));
+    await worker.setToken('access-2');
+    expect(connection.metadata).toEqual([{ authorization: 'Bearer access-2' }]);
+  });
+
+  it('takes no work and is not ready when its Koala\'s Temporal refuses it for good', async () => {
+    const ready: string[] = [];
+    temporal.namespace = async () => { throw Object.assign(new Error('Request unauthorized'), { code: 7, details: 'Request unauthorized' }); };
+    await expect(startDeviceWorker(options(ready))).rejects.toThrow('Temporal\'s namespace default cannot be set up');
+    expect(Worker.create).not.toHaveBeenCalled();
+    expect(ready).toEqual([]);
+  });
+});

@@ -1,11 +1,22 @@
 import { describe, expect, it, vi } from 'vitest';
 import { connectAgainIfRefused, keepTokenFresh, koalaSocket, whenRootNamesKoala, type KoalaAccess } from './koala-access.js';
 
-const opened = vi.hoisted(() => ({ auth: [] as Array<(answer: (data: Record<string, unknown>) => void) => void> }));
+interface OpenedSocket { on(event: string, heard: (...args: unknown[]) => void): void; close(): void; heard: Map<string, (...args: unknown[]) => void>; closes: number; connects: number }
+const opened = vi.hoisted(() => ({ auth: [] as Array<(answer: (data: Record<string, unknown>) => void) => void>, sockets: [] as OpenedSocket[] }));
 vi.mock('socket.io-client', () => ({
   io: (_url: string, options: { auth: (answer: (data: Record<string, unknown>) => void) => void }) => {
     opened.auth.push(options.auth);
-    return { emit: () => undefined, on: () => undefined, close: () => undefined, connect: () => undefined };
+    const socket = {
+      heard: new Map<string, (...args: unknown[]) => void>(),
+      closes: 0,
+      connects: 0,
+      emit: () => undefined,
+      on(event: string, heard: (...args: unknown[]) => void) { socket.heard.set(event, heard); },
+      close() { socket.closes += 1; },
+      connect() { socket.connects += 1; },
+    };
+    opened.sockets.push(socket);
+    return socket;
   },
 }));
 
@@ -110,6 +121,20 @@ describe('a machine connecting to its Koala', () => {
     koalaSocket({ url: 'http://koala.test', resource: RESOURCE, access, auth: { bundle: 'b1' }, say: () => undefined });
     const answered = await new Promise<Record<string, unknown>>((done) => opened.auth.at(-1)!(done));
     expect(answered).toEqual({ bundle: 'b1' });
+  });
+
+  it('closes its socket and connects again no more once the machine closed it', async () => {
+    const access: KoalaAccess = { token: async () => 'held', freshToken: async () => 'held', renewsAt: () => undefined };
+    const said: string[] = [];
+    const again = { seconds: 5, take: () => 5000, later: () => { throw new Error('asked again through after()'); }, after: async () => undefined, reset: () => undefined };
+    const socket = koalaSocket({ url: 'http://koala.test', resource: RESOURCE, access, auth: {}, say: (line) => said.push(line), again });
+    const opening = opened.sockets.at(-1)!;
+    socket.close();
+    opening.heard.get('disconnect')!('io server disconnect');
+    await new Promise((done) => { setImmediate(done); });
+    expect(opening.closes).toBe(1);
+    expect(opening.connects).toBe(0);
+    expect(said).toEqual([]);
   });
 
   it('asks its Koala again only when its Koala refused it and it has stopped trying', () => {

@@ -48,6 +48,16 @@ describe('a machine\'s link to root after root ends it', () => {
     expect(machine.said).toContain('root refused or could not be reached: Unauthorized');
   });
 
+  it('closes its socket and never connects again once the machine closed its link', async () => {
+    const machine = linked();
+    machine.link.close();
+    machine.socket.emit('disconnect', 'io server disconnect');
+    await machine.settled();
+    expect(machine.socket.close).toHaveBeenCalledTimes(1);
+    expect(machine.socket.connect).not.toHaveBeenCalled();
+    expect(machine.pauses()).toBe(0);
+  });
+
   it('never connects again once root said the machine was removed', async () => {
     const machine = linked();
     machine.socket.emit('machine:removed');
