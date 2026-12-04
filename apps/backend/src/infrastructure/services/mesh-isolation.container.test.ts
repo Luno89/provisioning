@@ -1,22 +1,17 @@
 import { randomUUID } from 'node:crypto';
-import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { BlockList, isIPv6 } from 'node:net';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
-import { composeCommand, localCommands, waiting, waitUntil } from '@koala/provision';
-import { containersOn, throwawayLabel } from '@koala/provision/testing';
-import { testKeyEnv } from '../../platform/testing/keys.js';
+import { afterEach, describe, expect, inject, it } from 'vitest';
+import { localCommands, processProvider, waiting, waitUntil, type ProcessProvider } from '@koala/provision';
 import { testDataDir } from '../../platform/testing/data-dir.js';
-import { COMPOSE, REPO, rootServicesWorld, type RootServicesWorld } from '../../platform/testing/root-services-world.js';
-import { rootServices } from '../../scripts/root-services.js';
+import type { MeshPlace } from '../testing/real-mesh.js';
 import { HeadscaleService } from './HeadscaleService.js';
 
 const commands = localCommands(process.env);
-const containers = containersOn(commands);
-const env = { ...process.env, ...testKeyEnv('mesh-isolation') };
-const pins = JSON.parse(readFileSync(join(REPO, 'dependencies.pins.json'), 'utf8')) as { components: Array<{ name: string; version?: string }> };
-const TAILSCALE_IMAGE = `tailscale/tailscale:v${pins.components.find((pin) => pin.name === 'tailscale')?.version}`;
-const ALLOW_ALL = '{ "acls": [{ "action": "accept", "src": ["*"], "dst": ["*:*"] }] }\n';
+const mesh = inject('mesh');
+const quiet = { line: () => undefined };
 
 const made: Array<() => Promise<void>> = [];
 
@@ -39,84 +34,70 @@ interface NodeView {
   acceptedFrom: string[];
 }
 
-interface MeshWorld {
-  world: RootServicesWorld;
-  headscale: string;
-  url: string;
+interface MeshNode {
+  name: NodeName;
+  socket: string;
+  daemon: ProcessProvider;
 }
 
-async function meshWith(policy?: string): Promise<MeshWorld> {
-  const world = await rootServicesWorld();
-  made.push(world.down);
-  if (policy !== undefined) {
-    const config = join(world.folder, 'headscale-config');
-    mkdirSync(config);
-    copyFileSync(join(REPO, 'headscale/config/config.yaml'), join(config, 'config.yaml'));
-    writeFileSync(join(config, 'acl.hujson'), policy);
-    world.places.headscale.files.push(world.override('headscale-policy', `services:\n  headscale:\n    volumes: !override ["${config}:/etc/headscale:ro,z", "headscale-data:/var/lib/headscale"]\n`));
-  }
-  let shown = '';
-  const started = await rootServices(['--compose', COMPOSE, 'headscale'], { places: world.places, env, terminal: { write: (text) => { shown += text; } } });
-  expect(started, shown).toBe(true);
-  const headscale = (await commands.run(composeCommand({ program: [COMPOSE], files: world.places.headscale.files, project: world.places.project }, ['ps', '-q', 'headscale']), { line: () => undefined })).stdout.trim();
-  return { world, headscale, url: world.places.headscale.url };
+async function headscaleApi<T>(place: MeshPlace, path: string, body: object): Promise<T> {
+  const answer = await fetch(`${place.url}${path}`, { method: 'POST', headers: { Authorization: `Bearer ${place.apiKey}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  if (!answer.ok) throw new Error(`Headscale answered ${path} with ${answer.status}: ${await answer.text()}`);
+  return await answer.json() as T;
 }
 
-async function rootKey(mesh: MeshWorld): Promise<string> {
-  await containers.exec(mesh.headscale, ['headscale', 'users', 'create', 'platform-root']);
-  const users = JSON.parse(await containers.exec(mesh.headscale, ['headscale', 'users', 'list', '-o', 'json'])) as Array<{ id: number | string; name: string }>;
-  const root = users.find((user) => user.name === 'platform-root');
-  if (!root) throw new Error(`Headscale lists no platform-root user after making it: ${JSON.stringify(users)}`);
-  const created = JSON.parse(await containers.exec(mesh.headscale, ['headscale', 'preauthkeys', 'create', '--user', String(root.id), '--tags', 'tag:platform', '--expiration', '10m', '-o', 'json'])) as { key: string };
-  return created.key;
+async function rootKey(place: MeshPlace): Promise<string> {
+  const { user } = await headscaleApi<{ user: { id: string } }>(place, '/api/v1/user', { name: 'platform-root' });
+  const { preAuthKey } = await headscaleApi<{ preAuthKey: { key: string } }>(place, '/api/v1/preauthkey', {
+    user: user.id, reusable: false, ephemeral: false, aclTags: ['tag:platform'], expiration: new Date(Date.now() + 10 * 60_000).toISOString(),
+  });
+  return preAuthKey.key;
 }
 
-async function joined(mesh: MeshWorld, run: string, name: NodeName, key: string): Promise<string> {
-  const container = `koala-mesh-${run}-${name.toLowerCase()}`;
-  made.push(() => containers.remove(container));
-  await containers.run(container, [
-    ...throwawayLabel(),
-    '--network', 'host',
-    '-e', `TS_AUTHKEY=${key}`,
-    '-e', `TS_HOSTNAME=${hostOf(run, name)}`,
-    '-e', 'TS_USERSPACE=true',
-    '-e', 'TS_STATE_DIR=/var/lib/tailscale',
-    '-e', `TS_SOCKET=/tmp/${name.toLowerCase()}.sock`,
-    '-e', `TS_EXTRA_ARGS=--login-server=${mesh.url}`,
-    '-e', 'TS_TAILSCALED_EXTRA_ARGS=--port=0',
-    TAILSCALE_IMAGE,
-  ]);
-  return container;
-}
+const tailscale = async (node: MeshNode, args: readonly string[]): Promise<string> =>
+  (await commands.run({ command: mesh.tailscale, args: [`--socket=${node.socket}`, ...args] }, quiet)).stdout;
 
 const hostOf = (run: string, name: NodeName): string => `${name.toLowerCase()}-${run}`;
 
-async function stopped(containerNames: string[]): Promise<string | undefined> {
-  for (const name of containerNames) {
-    const status = await containers.status(name);
-    if (status === undefined) return `the container ${name} is gone`;
-    if (status.state !== 'running' && status.state !== 'created' && status.state !== 'restarting') {
-      return `the container ${name} is ${status.state} (exit code ${status.code}): ${await containers.logs(name, 15)}`;
-    }
+async function joined(place: MeshPlace, run: string, name: NodeName, key: string): Promise<MeshNode> {
+  const folder = mkdtempSync(join(tmpdir(), `koala-mesh-${run}-${name.toLowerCase()}-`));
+  const socket = join(folder, 'tailscaled.sock');
+  const daemon = processProvider({ name: `${name}'s tailscaled`, command: mesh.tailscaled, args: ['--tun=userspace-networking', `--socket=${socket}`, `--statedir=${join(folder, 'state')}`, '--port=0'] });
+  made.push(async () => {
+    await daemon.remove?.({}, quiet);
+    rmSync(folder, { recursive: true, force: true });
+  });
+  await daemon.start({}, quiet);
+  const node = { name, socket, daemon };
+  await waitUntil(`${name}'s tailscaled to listen`, async () => (existsSync(socket) ? true : waiting('its socket is not there yet')), () => daemon.ended({}, quiet));
+  await tailscale(node, ['up', `--authkey=${key}`, `--hostname=${hostOf(run, name)}`, `--login-server=${place.url}`, '--accept-dns=false']);
+  return node;
+}
+
+async function stopped(place: MeshPlace, nodes: MeshNode[]): Promise<string | undefined> {
+  for (const node of nodes) {
+    const ended = await node.daemon.ended({}, quiet);
+    if (ended !== undefined) return ended;
   }
-  return undefined;
+  const health = await fetch(`${place.url}/health`).catch((err: unknown) => err as Error);
+  return health instanceof Response ? undefined : `Headscale at ${place.url} does not answer: ${health.message}`;
 }
 
-async function statusOf(container: string, name: NodeName): Promise<Status> {
-  return JSON.parse(await containers.exec(container, ['tailscale', `--socket=/tmp/${name.toLowerCase()}.sock`, 'status', '--json'])) as Status;
+async function statusOf(node: MeshNode): Promise<Status> {
+  return JSON.parse(await tailscale(node, ['status', '--json'])) as Status;
 }
 
-async function filterSourcesOf(container: string, name: NodeName): Promise<string[]> {
-  const netmap = JSON.parse(await containers.exec(container, ['tailscale', `--socket=/tmp/${name.toLowerCase()}.sock`, 'debug', 'netmap'])) as { PacketFilterRules?: Array<{ SrcIPs?: string[] }> | null };
+async function filterSourcesOf(node: MeshNode): Promise<string[]> {
+  const netmap = JSON.parse(await tailscale(node, ['debug', 'netmap'])) as { PacketFilterRules?: Array<{ SrcIPs?: string[] }> | null };
   return (netmap.PacketFilterRules ?? []).flatMap((rule) => rule.SrcIPs ?? []);
 }
 
-async function online(mesh: MeshWorld, name: NodeName, container: string, everyone: string[]): Promise<string[]> {
-  return waitUntil(`${name} on the mesh`, async () => {
-    const status = await statusOf(container, name);
+async function online(place: MeshPlace, node: MeshNode, everyone: MeshNode[]): Promise<string[]> {
+  return waitUntil(`${node.name} on the mesh`, async () => {
+    const status = await statusOf(node);
     const addresses = status.Self?.TailscaleIPs ?? [];
     return status.BackendState === 'Running' && addresses.length > 0 ? addresses : waiting(`its state is ${status.BackendState}`);
-  }, () => stopped([...everyone, mesh.headscale]));
+  }, () => stopped(place, everyone));
 }
 
 function accepts(sources: string[], address: string): boolean {
@@ -133,28 +114,28 @@ function accepts(sources: string[], address: string): boolean {
   return list.check(address, isIPv6(address) ? 'ipv6' : 'ipv4');
 }
 
-async function meshViews(mesh: MeshWorld): Promise<Record<NodeName, NodeView>> {
+async function meshViews(place: MeshPlace): Promise<Record<NodeName, NodeView>> {
   const run = randomUUID().slice(0, 8);
-  const headscale = new HeadscaleService('mesh-isolation', { headscaleUrl: mesh.url, headscaleApiKey: await containers.exec(mesh.headscale, ['headscale', 'apikeys', 'create', '--expiration', '1h']) }, testDataDir());
+  const headscale = new HeadscaleService('mesh-isolation', { headscaleUrl: place.url, headscaleApiKey: place.apiKey }, testDataDir());
   const people = { A: `person-a-${run}`, B: `person-b-${run}` };
-  const nodes: Partial<Record<NodeName, string>> = {};
+  const nodes: Partial<Record<NodeName, MeshNode>> = {};
   const addresses: Partial<Record<NodeName, string[]>> = {};
   for (const name of ['A1', 'A2', 'B1', 'B2'] as const) {
-    nodes[name] = await joined(mesh, run, name, (await headscale.createPreAuthKey(people[PERSON_OF[name]], { reusable: false })).key);
+    nodes[name] = await joined(place, run, name, (await headscale.createPreAuthKey(people[PERSON_OF[name]], { reusable: false })).key);
   }
-  await Promise.all((['A1', 'A2', 'B1', 'B2'] as const).map(async (name) => { addresses[name] = await online(mesh, name, nodes[name]!, Object.values(nodes)); }));
-  nodes.ROOT = await joined(mesh, run, 'ROOT', await rootKey(mesh));
-  const containerNames = Object.values(nodes);
-  addresses.ROOT = await online(mesh, 'ROOT', nodes.ROOT, containerNames);
+  await Promise.all((['A1', 'A2', 'B1', 'B2'] as const).map(async (name) => { addresses[name] = await online(place, nodes[name]!, Object.values(nodes)); }));
+  nodes.ROOT = await joined(place, run, 'ROOT', await rootKey(place));
+  const everyone = Object.values(nodes);
+  addresses.ROOT = await online(place, nodes.ROOT, everyone);
 
   const nameOfHost = new Map((Object.keys(nodes) as NodeName[]).map((name) => [hostOf(run, name), name]));
   const views: Partial<Record<NodeName, NodeView>> = {};
   await Promise.all((Object.keys(nodes) as NodeName[]).map(async (name) => {
     const peers = await waitUntil(`${name}'s map of the mesh after root joined last`, async () => {
-      const seen = Object.values((await statusOf(nodes[name]!, name)).Peer ?? {}).map((peer) => nameOfHost.get(peer.HostName) ?? peer.HostName as NodeName);
+      const seen = Object.values((await statusOf(nodes[name]!)).Peer ?? {}).map((peer) => nameOfHost.get(peer.HostName) ?? peer.HostName as NodeName);
       return name === 'ROOT' || seen.includes('ROOT') ? seen : waiting(`it lists ${seen.join(', ') || 'no peers'} and not root yet`);
-    }, () => stopped([...containerNames, mesh.headscale]));
-    views[name] = { addresses: addresses[name]!, peers: [...peers].sort(), acceptedFrom: await filterSourcesOf(nodes[name]!, name) };
+    }, () => stopped(place, everyone));
+    views[name] = { addresses: addresses[name]!, peers: [...peers].sort(), acceptedFrom: await filterSourcesOf(nodes[name]!) };
   }));
   return views as Record<NodeName, NodeView>;
 }
@@ -178,7 +159,7 @@ function crossings(views: Record<NodeName, NodeView>): string[] {
 
 describe('people\'s machines on Koala\'s mesh, joined to real Headscale under root\'s policy', () => {
   it('each person\'s machines see only each other and root, and accept nothing from another person\'s machines; root sees them all', async () => {
-    const views = await meshViews(await meshWith());
+    const views = await meshViews(mesh.rootPolicy);
     expect(crossings(views)).toEqual([]);
     expect(Object.fromEntries(Object.entries(views).map(([name, view]) => [name, view.peers]))).toEqual({
       A1: ['A2', 'ROOT'],
@@ -193,7 +174,7 @@ describe('people\'s machines on Koala\'s mesh, joined to real Headscale under ro
   }, 0);
 
   it('a policy that lets people reach each other is caught', async () => {
-    const found = crossings(await meshViews(await meshWith(ALLOW_ALL)));
+    const found = crossings(await meshViews(mesh.allowAll));
     expect(found).toEqual(expect.arrayContaining(['A1 lists B1 as a peer', 'B2 lists A2 as a peer']));
     expect(found.some((crossing) => crossing.startsWith('A1\'s packet filter accepts B1\'s'))).toBe(true);
   }, 0);
