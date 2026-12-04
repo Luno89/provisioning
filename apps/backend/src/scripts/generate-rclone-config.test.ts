@@ -7,7 +7,7 @@ import { KEY_NAMES } from '../platform/lib/keys.js';
 import type { UserMetadata } from '../platform/lib/types.js';
 import { memoryDatabase } from '../platform/testing/memory-database.js';
 import { testKeyEnv } from '../platform/testing/keys.js';
-import { writeRcloneConfig } from './generate-rclone-config.js';
+import { obscureThrough, warnTo, writeRcloneConfig } from './generate-rclone-config.js';
 
 const keys = testKeyEnv('rclone-config');
 const env = { ...keys, GOOGLE_CLIENT_ID: 'client-id.apps.googleusercontent.com', GOOGLE_CLIENT_SECRET: 'client-secret' };
@@ -51,5 +51,20 @@ describe('the rclone config the Drive backup runs with', () => {
     await expect(writeRcloneConfig({ env, db: sealedElsewhere.db, obscure: obscured, out: sealedElsewhere.out, warn: () => undefined })).rejects.toThrow(/^the Google Drive refresh token could not be decrypted: /);
     await expect(readFile(none.out, 'utf8')).rejects.toMatchObject({ code: 'ENOENT' });
     await expect(readFile(sealedElsewhere.out, 'utf8')).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+});
+
+describe('how the rclone config script reaches rclone and the person', () => {
+  it('obscures the backup password with the rclone it names, trimming what rclone prints', () => {
+    const ran: Array<{ file: string; args: readonly string[] }> = [];
+    const obscure = obscureThrough('/repo/bin/rclone', (file, args) => { ran.push({ file, args }); return Buffer.from('c2VjcmV0\n'); });
+    expect(obscure('backup-pass')).toBe('c2VjcmV0');
+    expect(ran).toEqual([{ file: '/repo/bin/rclone', args: ['obscure', 'backup-pass'] }]);
+  });
+
+  it('says each warning on its own line', () => {
+    const written: string[] = [];
+    warnTo({ write: (text: string) => { written.push(text); return true; } })('the encrypted remote is left out');
+    expect(written).toEqual(['the encrypted remote is left out\n']);
   });
 });

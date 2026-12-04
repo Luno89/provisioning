@@ -502,8 +502,9 @@ export async function engineWorkerSetup(settings: EngineWorkerSettings, watch: t
   const telemetry = startTelemetry(telemetrySettings(settings, 'koala-worker-engine'));
   const telemetryAccess = clusterAccessFrom(settings.clusters, { role: settings.role.role });
   const telemetryProxy = sharedClusterProxy(telemetryAccess);
-  telemetry.exportTo(collectorSink({ otlpEndpoint: settings.telemetry.otlpEndpoint, proxy: telemetryProxy, koalasCluster: () => telemetryAccess.own().clusterId }));
-  const dependencies = await watch(settings, telemetry, { proxy: telemetryProxy, koalasCluster: () => telemetryAccess.own().clusterId });
+  const koalasCluster = (): string => telemetryAccess.own().clusterId;
+  telemetry.exportTo(collectorSink({ otlpEndpoint: settings.telemetry.otlpEndpoint, proxy: telemetryProxy, koalasCluster }));
+  const dependencies = await watch(settings, telemetry, { proxy: telemetryProxy, koalasCluster });
   telemetryAccess.reportTo(dependencies);
   dependencies.checkWith('cluster', ownClusterAnswers(telemetryAccess));
   checkServices(dependencies, { gitea: settings.tenant.gitea.url, infisical: settings.tenant.infisical.url, minio: settings.tenant.minio, registryPush: settings.tenant.registry.push, webTools: settings.tenant.webTools, memoryIndex: settings.tenant.memoryIndex });
