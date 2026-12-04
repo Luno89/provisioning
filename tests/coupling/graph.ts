@@ -78,7 +78,7 @@ export const isTest = (file: string): boolean => isTestFile(file) || TEST_FOLDER
 
 const GENERATED = /\.generated\.ts$/;
 
-const ownCode = (file: string): boolean => !file.includes('/node_modules/') && !file.endsWith('.d.ts');
+const ownCode = (file: string): boolean => !file.includes('/node_modules/') && !file.includes('/.gen/') && !file.endsWith('.d.ts');
 
 export function moduleOf(file: string): string | undefined {
   const at = file.lastIndexOf('/node_modules/');

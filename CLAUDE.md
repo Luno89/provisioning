@@ -372,7 +372,7 @@ Plan: `~/.claude/plans/i-had-qwen-max-steady-whistle.md` (2026-11-20), carrying 
   live suites always (owner, 2026-11-06: "Gates always, live suites always"), and twice since its last audit blocks ship and release
   until the audit and its code fix are committed. Never a rerun, a longer limit or fewer workers.
 - **Coupling** judges three kinds of call, each by its own proof (owner, 2026-11-20), and maps only the implementation, never test
-  code (owner, 2026-11-09):
+  code (owner, 2026-11-09) nor the provider bindings CDKTF generates (owner, 2026-12-04: "I don't think those should count"):
   - *logic* inside a piece: run at unit;
   - *composition* across Koala's own pieces: both sides run as Koala's real code;
   - *dependency* into an outside service: every operation and failure mode it relies on, run against the real thing at the pinned

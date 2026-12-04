@@ -119,6 +119,11 @@ describe('the edge graph', () => {
     expect(start && named(graph, start.to)).toEqual(['src/lib/made.ts#start']);
   });
 
+  it('judges no generated provider binding as Koala\'s code, as it judges no library\'s, so calls into it lead nowhere', () => {
+    expect(Object.values(graph.units).some((unit) => unit.file.includes('/.gen/'))).toBe(false);
+    expect(graph.edges.filter((edge) => edge.site.file === 'src/lib/uses-generated.ts').flatMap((edge) => named(graph, edge.to))).toEqual([]);
+  });
+
   it('never takes a library\'s own declaration as what implements an interface, and leaves out a call only a library implements', () => {
     expect(Object.values(graph.units).some((unit) => unit.file.includes('node_modules') || unit.file.endsWith('.d.ts'))).toBe(false);
     expect(graph.edges.filter((edge) => edge.site.file === 'src/wiring.ts' && edge.to.length === 0)).toEqual([]);

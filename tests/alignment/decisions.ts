@@ -764,4 +764,13 @@ export const DECISIONS: Decision[] = [
     ],
     reading: 'While a Koala sets itself up, its cluster worker is capped only when apps of the person run on the machine and its Prometheus holds a full hour of its CPU: the cap is the cores that sat free on average over that hour. With nothing running, or less than an hour measured, setup uses the whole machine. The setup card says which, and the worker gets the whole machine back when the setup ends.',
   },
+  {
+    id: 'coupler-generated-code',
+    subject: 'Whether generated provider bindings count as untested code',
+    terms: ['.gen', 'generated', 'bindings', 'should count'],
+    words: [
+      { at: '2026-12-04T22:39', text: 'I don\'t think those should count' },
+    ],
+    reading: 'The coupler judges only code Koala writes: the Terraform provider bindings CDKTF generates into .gen are left out, as libraries in node_modules are, and are not on the list of untested functions.',
+  },
 ];
