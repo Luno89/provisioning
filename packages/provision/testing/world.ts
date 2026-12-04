@@ -176,7 +176,10 @@ async function leftProcesses(run: TestRun): Promise<Leftover[]> {
 
 async function leftContainers(run: TestRun, commands: CommandRunner): Promise<Leftover[]> {
   const containers = containersOn(commands);
-  return (await containers.throwawayOrphans(run.checkout)).map((name) => ({ said: `removed throwaway container ${name}, whose test run is gone`, remove: () => containers.remove(name) }));
+  return [
+    ...(await containers.throwawayOrphans(run.checkout)).map((name) => ({ said: `removed throwaway container ${name}, whose test run is gone`, remove: () => containers.remove(name) })),
+    ...(await containers.throwawayOrphanNetworks(run.checkout)).map((name) => ({ said: `removed throwaway network ${name}, whose test run is gone`, remove: () => containers.removeNetwork(name) })),
+  ];
 }
 
 export interface LeftoversOptions {

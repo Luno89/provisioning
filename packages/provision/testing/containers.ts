@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { CommandRunner } from '../src/commands.js';
 import type { Progress } from '../src/steps.js';
@@ -5,6 +6,9 @@ import type { Progress } from '../src/steps.js';
 const LABEL = 'koala.throwaway-of';
 const CHECKOUT_LABEL = 'koala.throwaway-checkout';
 export const THIS_CHECKOUT = resolve(import.meta.dirname, '../../..');
+
+const orphansIn = (listed: string, checkout: string, running: (pid: number) => boolean): string[] =>
+  listed.split('\n').map((line) => line.trim().split(' ')).filter(([name, pid, madeIn]) => name && pid && madeIn && !running(Number(pid)) && (madeIn === checkout || !existsSync(madeIn))).map(([name]) => name!);
 
 export const throwawayLabel = (pid: number = process.pid, checkout: string = THIS_CHECKOUT): string[] => ['--label', `${LABEL}=${pid}`, '--label', `${CHECKOUT_LABEL}=${checkout}`];
 
@@ -39,6 +43,7 @@ export interface Containers {
   makeNetwork(name: string): Promise<string>;
   removeNetwork(name: string): Promise<void>;
   throwawayOrphans(checkout?: string): Promise<string[]>;
+  throwawayOrphanNetworks(checkout?: string): Promise<string[]>;
   sweepThrowaways(checkout?: string): Promise<string[]>;
   imageThere(image: string): Promise<boolean>;
   build(image: string, context: string, args?: readonly string[]): Promise<void>;
@@ -128,14 +133,14 @@ export function containersOn(commands: CommandRunner, progress: Progress = quiet
       await docker(['network', 'rm', name], { said: quiet });
     },
     named: async (filter) => (await said(['ps', '--filter', filter, '--format', '{{.Names}}'])).split('\n').filter(Boolean),
-    async throwawayOrphans(checkout = THIS_CHECKOUT) {
-      const listed = await said(['ps', '-a', '--filter', `label=${CHECKOUT_LABEL}=${checkout}`, '--format', `{{.Names}} {{.Label "${LABEL}"}}`]);
-      return listed.split('\n').map((line) => line.trim().split(' ')).filter(([name, pid]) => name && pid && !running(Number(pid))).map(([name]) => name!);
-    },
+    throwawayOrphans: async (checkout = THIS_CHECKOUT) => orphansIn(await said(['ps', '-a', '--filter', `label=${CHECKOUT_LABEL}`, '--format', `{{.Names}} {{.Label "${LABEL}"}} {{.Label "${CHECKOUT_LABEL}"}}`]), checkout, running),
+    throwawayOrphanNetworks: async (checkout = THIS_CHECKOUT) => orphansIn(await said(['network', 'ls', '--filter', `label=${CHECKOUT_LABEL}`, '--format', `{{.Name}} {{.Label "${LABEL}"}} {{.Label "${CHECKOUT_LABEL}"}}`]), checkout, running),
     async sweepThrowaways(checkout = THIS_CHECKOUT) {
       const orphans = await containers.throwawayOrphans(checkout);
       for (const orphan of orphans) await containers.remove(orphan);
-      return orphans;
+      const networks = await containers.throwawayOrphanNetworks(checkout);
+      for (const network of networks) await containers.removeNetwork(network);
+      return [...orphans, ...networks];
     },
     imageThere: async (image) => (await docker(['image', 'inspect', image], { accept: [0, 1], said: quiet })).code === 0,
     async build(image, context, args = []) { await docker(['build', '-q', ...args, '-t', image, context], { env: { DOCKER_BUILDKIT: '1' } }); },

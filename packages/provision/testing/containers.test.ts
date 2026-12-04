@@ -71,13 +71,25 @@ describe('the containers a test world runs', () => {
     expect(await containersOn(commands).runToEnd(['--network', 'container:temporal', 'tools', 'temporal', 'operator', 'namespace', 'list'])).toBe('default');
   });
 
-  it('left by a test run that is gone are found by the checkout they were made from, and those whose maker still runs are kept', async () => {
+  it('left by a test run that is gone are found by the checkout they were made from, or whose checkout is gone, and those whose maker still runs are kept', async () => {
     const gone = NEVER_A_PROCESS;
     const commands = dockerAnswering({
-      [`docker ps -a --filter label=koala.throwaway-checkout=${THIS_CHECKOUT} --format {{.Names}} {{.Label "koala.throwaway-of"}}`]: { stdout: `orphan ${gone}\nkept ${process.pid}\n` },
+      [`docker ps -a --filter label=koala.throwaway-checkout --format {{.Names}} {{.Label "koala.throwaway-of"}} {{.Label "koala.throwaway-checkout"}}`]: {
+        stdout: `orphan ${gone} ${THIS_CHECKOUT}\nkept ${process.pid} ${THIS_CHECKOUT}\nworktree-gone ${gone} /nowhere/worktree\nother-checkout ${gone} ${process.cwd()}\n`,
+      },
     });
-    expect(await containersOn(commands).throwawayOrphans()).toEqual(['orphan']);
+    expect(await containersOn(commands).throwawayOrphans()).toEqual(['orphan', 'worktree-gone']);
     expect(throwawayLabel(gone)).toEqual(['--label', `koala.throwaway-of=${gone}`, '--label', `koala.throwaway-checkout=${THIS_CHECKOUT}`]);
+  });
+
+  it('networks left by a test run that is gone are found the same way, so a stopped run cannot use up Docker\'s address pools', async () => {
+    const gone = NEVER_A_PROCESS;
+    const commands = dockerAnswering({
+      [`docker network ls --filter label=koala.throwaway-checkout --format {{.Name}} {{.Label "koala.throwaway-of"}} {{.Label "koala.throwaway-checkout"}}`]: {
+        stdout: `mail-1a2b ${gone} ${THIS_CHECKOUT}\nmail-kept ${process.pid} ${THIS_CHECKOUT}\nmail-worktree-gone ${gone} /nowhere/worktree\n`,
+      },
+    });
+    expect(await containersOn(commands).throwawayOrphanNetworks()).toEqual(['mail-1a2b', 'mail-worktree-gone']);
   });
 
   it('make a network of their own, marked as the test run\'s, and name the address the host reaches it from', async () => {

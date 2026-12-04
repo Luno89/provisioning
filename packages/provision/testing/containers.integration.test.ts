@@ -1,7 +1,10 @@
 import { execFile, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { promisify } from 'node:util';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, describe, expect, it } from 'vitest';
 import { localCommands } from '../src/local-commands.js';
 import { containersOn, throwawayLabel } from './containers.js';
 
@@ -16,7 +19,9 @@ afterEach(async () => { for (const name of made.splice(0).reverse()) if (await a
 const alive = async (name: string) => (await run('docker', ['ps', '-a', '--filter', `name=^${name}$`, '--format', '{{.Names}}'])).stdout.trim() === name;
 const named = (what: string) => { const name = `koala-throwaway-${what}-${randomUUID().slice(0, 8)}`; made.push(name); return name; };
 const settled = (sweep: Promise<string[]>) => sweep.then((removed) => ({ removed }), (failure: Error) => ({ failed: failure.message }));
-const checkout = () =>`/koala-checkout-${randomUUID().slice(0, 8)}`;
+const checkouts: string[] = [];
+afterAll(() => { for (const folder of checkouts) rmSync(folder, { recursive: true, force: true }); });
+const checkout = () => { const folder = mkdtempSync(join(tmpdir(), 'koala-checkout-')); checkouts.push(folder); return folder; };
 
 async function deadPid(): Promise<number> {
   const dead = spawn('true');
@@ -66,6 +71,20 @@ describe('throwaway containers a test run leaves when it is killed', () => {
     expect([await firstSweep, secondSweep]).toEqual([{ removed: [ofFirst] }, { removed: [ofSecond] }]);
     expect(await alive(ofFirst)).toBe(false);
     expect(await alive(ofSecond)).toBe(false);
+  });
+
+  it('are removed by any checkout once the checkout that made them is gone, as a removed worktree\'s are, with their networks', async () => {
+    const removed = checkout();
+    const container = named('of-removed');
+    const network = `koala-throwaway-net-${randomUUID().slice(0, 8)}`;
+    await run('docker', ['create', '--name', container, ...throwawayLabel(await deadPid(), removed), IMAGE, 'true']);
+    await run('docker', ['network', 'create', ...throwawayLabel(await deadPid(), removed), network]);
+    rmSync(removed, { recursive: true, force: true });
+    expect(await containers.throwawayOrphans()).toContain(container);
+    expect(await containers.throwawayOrphanNetworks()).toContain(network);
+    await sweepThrowaways();
+    expect(await alive(container)).toBe(false);
+    expect(await containers.throwawayOrphanNetworks()).not.toContain(network);
   });
 });
 
