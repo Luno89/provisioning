@@ -810,5 +810,35 @@
    "at": "2026-12-04T16:08:41.779Z",
    "why": "the apps a person has open follow every change to their status, told by the backend > shows it as 'its project\\'s release goes live': what this waits for can never be shown: the change is made, the page holds what the backend holds and does not show it; the page shows \"NO WRINKLESPlatform OperationsKoalaProjectsStudio Agents Tools Procedures Tree Types Extensions ModelsInfrastructureMy MachinesCloud providersSettingsLog OutSystem OnlineSystem Eventold Destroyed InfrastructureNeeds attentionRequest failed with status code 404Apps · 7 Deploy an appAppStateUp, dayResponseRequestsMemoryCPUActionshermesbooksdesk · nativeunhealthyNot checked just now, so this may be out of date: desk is stopped until something runs on it————— Manage Destroyodooerpdesk · nativefailedNot checked just now, so this may be out of date: desk is stopped until something runs on it————— Manage Destroyhermeshermesdesk · nativefailedits workflow was cancelledNot checked just now, so this may be out of date: desk is stopped until something runs on it————— Manage Destroyodooodoo-p1desk · nativedeployingNot checked just now, so this may be out of date: desk is stopped until something runs on it————— Manage Aborttabbyapiqwendesk · nativerunningNot checked just now, so this may be out of date: desk is stopped until something runs on it————— Manage Destroyhermesshoprack · nativerunning————— Manage Destroyhermessidedesk · nativedestroyingNot checked just now, so this may be out of date: desk is stopped until something runs on it————— Manage DestroyClusters · 2 Host Koala on a server My MachinesA cluster comes with a machine: add one under My Machines, and its cluster goes when the machine is removed there. Open one to see everything on it.deskmachinestoppedGPUs: 2 × NVIDIA GeForce RTX 3090, 24 GiB eachCPU—Memory—Disk— LogsrackmachinehealthyCPU—Memory—Disk— LogsRunningAll workflowsRequest failed with status code 404Background workThe bench: …Runs your checks on its own when the model is idle, and after an agent changes. Paused, it starts nothing new.Request failed with status code 404PauseThe memory keeper: …Reads conversations once they go quiet, settled stories and runs that failed, and keeps what is worth remembering. Paused, it holds them in order and reads them all w\""
   }
+ ],
+ "tests/coupling/shell-trace.integration.test.ts": [
+  {
+   "at": "2026-12-04T18:04:33.726Z",
+   "why": "every test that runs one of Koala's scripts > runs it through shell-trace, so its lines count as covered: expected [ Array(1) ] to deeply equal []"
+  }
+ ],
+ "tests/lib/pins.integration.test.ts": [
+  {
+   "at": "2026-12-04T18:04:33.726Z",
+   "why": "what the repository downloads > accounts for every image and chart repository the code names: a recorded use, or listed unpinned with why: expected [ Array(1) ] to deeply equal []"
+  }
+ ],
+ "tests/lib/root-telemetry.integration.test.ts": [
+  {
+   "at": "2026-12-04T18:04:33.726Z",
+   "why": "root-telemetry.sh > applies the cluster's monitoring, waits for its collector to be made and roll out, then starts the exporters and the host collector pointed at it: expected 'sh: scripts/terraform-providers.sh: N…' not to match /❌/\nroot-telemetry.sh > makes a monitoring user in Mongo and a pg_monitor role in Postgres with passwords it keeps in root's compose env, mode 600, never printed: expected 1 to be +0 // Object.is equality\nroot-telemetry.sh > refuses, starting no host collector, when the cluster's collector cannot roll out or its monitoring cannot be applied: expected 'sh: scripts/terraform-providers.sh: N…' to match /the cluster's collector cannot roll o…/\nroot-telemetry.sh > refuses when Mongo is not yet its replica set's primary, saying why: expected 'sh: scripts/terraform-providers.sh: N…' to match /Mongo is not its replica set's primar…/\nroot-telemetry.sh > refuses when a metrics port answers beyond loopback: expected 'sh: scripts/terraform-providers.sh: N…' to match /port 4317 is listening beyond 127\\.0\\…/"
+  }
+ ],
+ "apps/backend/src/infrastructure/wiring/provisioning.integration.test.ts": [
+  {
+   "at": "2026-12-04T18:04:33.726Z",
+   "why": "Koala setting itself up after a new chart revision, on real Mongo and Temporal > starts one run for the revision, tells its owner, fails a run that ended without a mark with how it ended, and starts a new run when the person asks: expected undefined to be 'provision-machine-desk-provision-xtw6…' // Object.is equality"
+  }
+ ],
+ "apps/backend/src/machines/wiring/agent-updates.integration.test.ts": [
+  {
+   "at": "2026-12-04T18:04:33.726Z",
+   "why": "a machine's agent and the bundle Koala serves > keeps the last thing the agent said when recording an earlier one is slower: expected { state: 'too-old', …(1) } to match object { state: 'failed', …(1) }\n(1 matching property omitted from actual)"
+  }
  ]
 }
