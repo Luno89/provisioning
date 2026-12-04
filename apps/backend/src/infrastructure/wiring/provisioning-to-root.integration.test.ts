@@ -179,8 +179,8 @@ describe('Koala setting itself up after its chart, from the backend\'s start to 
 
     const [record] = await instanceDb.infrastructure.getProvisioning('machine-desk');
     expect(await provisioning.settled(record!.id)).toEqual({ state: 'up' });
-    await provisioning.close();
     expect(await env.client.workflow.getHandle(koalaInstallWorkflowId('install-1')).result()).toBe('ready');
+    await provisioning.close();
 
     expect(applied.sort()).toEqual(PROVISION_PIECES.map((piece) => piece.key).sort());
     expect(seen.some((each) => each.pieces.some((piece) => piece.key === 'egress' && piece.state === 'working' && piece.line === 'the egress proxy: ready'))).toBe(true);
