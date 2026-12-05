@@ -1,7 +1,10 @@
-import type { DependencyFinding, FindingState, GoneImage, ListedComponent, ReleaseFinding, Severity, TrackedBuild } from '../api/dependencies'
+import type { DependencyFinding, FindingComponent, FindingState, GoneImage, ListedComponent, ReleaseFinding, Severity, TrackedBuild } from '../api/dependencies'
 
 const STATE_ORDER: Record<FindingState, number> = { due: 0, waiting: 1, 'no-fix': 2 }
 const SEVERITY_ORDER: Record<Severity, number> = { critical: 0, high: 1, moderate: 2, low: 3 }
+
+export const findingPlace = (component: FindingComponent): string =>
+  component.in && component.in !== 'koala' ? ` in ${component.in}` : component.where ? ` on ${component.where}` : ''
 
 export const STATE_LABEL: Record<FindingState, string> = { due: 'Update due', waiting: 'Fix waiting', 'no-fix': 'No fix yet' }
 

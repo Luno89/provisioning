@@ -92,6 +92,7 @@ export interface WatchView {
 }
 
 export interface ReleaseFinding {
+  key: string
   component: FindingComponent
   advisory: Advisory
   state: FindingState

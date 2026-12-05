@@ -322,6 +322,14 @@
   {
    "at": "2026-12-03T15:55:01.376Z",
    "why": "exited with code 1"
+  },
+  {
+   "at": "2026-12-05T08:05:50.307Z",
+   "why": "exited with code 1"
+  },
+  {
+   "at": "2026-12-05T08:14:41.920Z",
+   "why": "exited with code 1"
   }
  ],
  "apps/backend/src/engine-host/release-runs.integration.test.ts": [

@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Loader2, RefreshCw } from 'lucide-react'
 import { errorMessage } from '../../../api/client'
 import { useCheckDependencies, useDependencies, type ComponentKind, type DependencyFinding, type FindingState } from '../api/dependencies'
-import { ageOf, buildLine, goneLine, byWhatRuns, componentMatches, countsByState, findingMatches, sortedFindings, STATE_LABEL } from '../lib/dependency-view'
+import { ageOf, buildLine, findingPlace, goneLine, byWhatRuns, componentMatches, countsByState, findingMatches, sortedFindings, STATE_LABEL } from '../lib/dependency-view'
 
 const STATE_STYLE: Record<FindingState, string> = {
   due: 'bg-red-500/15 text-red-300',
@@ -15,7 +15,7 @@ const KINDS: (ComponentKind | 'all')[] = ['all', 'npm', 'binary', 'image', 'char
 const shown = (iso: string) => new Date(iso).toLocaleString(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
 
 function FindingRow({ finding }: { finding: DependencyFinding }) {
-  const where = finding.component.in && finding.component.in !== 'koala' ? ` in ${finding.component.in}` : finding.component.where ? ` on ${finding.component.where}` : ''
+  const where = findingPlace(finding.component)
   return (
     <li className="rounded-lg border border-[var(--bark-700)] bg-[var(--bark-900)] px-3 py-2 text-xs" data-testid={`finding-${finding.advisory.id}`}>
       <div className="flex flex-wrap items-center gap-2">

@@ -123,3 +123,23 @@ root answers.
 - v1-live has not passed since 2026-12-03 05:23. No run after 3639f4ba2 is recorded, so the Settings fix and the moved browser-live steps are not yet proven live.
 - An agent stuck on an old bundle cannot recover without a restart by hand, because only its Koala offers the update. This was put on the after-hosting list on 11-25.
 - The session's own overlap audit found the final "the stack is as the suite found it" check weak: it puts the default model back before it checks.
+
+# Audit: v1-live.ts (2026-12-05 08:05 and 08:14 UTC)
+
+## What failed
+- 08:05, in ship on 22806763b, from a fresh dev stack: "the machine's node advertises 0 NVIDIA GPUs to the scheduler, not the two it reports", at the My Machines step, before any app was deployed.
+- 08:14, run alone against that same fresh stack, with that check made after the first deploy: every deploy, chat and GPU check passed, and the
+  node advertised both GPUs. Then Settings logged React's "two children with the same key", `ws@8.21.3|GHSA-37g9-w4hg-h9qr`.
+
+## The cause
+- 08:05, the suite's: the check that the node advertises both GPUs came in on 2026-12-03 (c2c7ec08d) at the My Machines step. Koala applies the
+  vendor's device plugin when the first app asks for a GPU, and only then does the node advertise them. The check had passed only against a dev
+  stack where GPU apps had already run; v1-live had not passed since it came in. On a fresh stack nothing had asked yet.
+- 08:14, the product's: the advisories of the release an instance runs listed one line per finding, keyed and shown by package, version and
+  advisory alone. `ws@8.21.3` is in the release in two places, so the person saw the same line twice, under one key. 3639f4ba2 had made each
+  advisory one finding per place; the release's list on Settings still dropped the place.
+
+## The fix
+- The check is unchanged and made after the first GPU deploy, where Koala promises it (proved at 08:14: "the node advertises 2 NVIDIA GPUs").
+- Each release finding carries its own key, and the line says where the package was found, as the dependencies list does, through one shared
+  function. Its tests were seen failing first: the backend's for the key, the page's with one advisory in two places of a release.

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ageOf, buildLine, goneLine, componentMatches, countsByState, findingMatches, releaseSummary, sortedFindings } from './dependency-view'
+import { ageOf, buildLine, findingPlace, goneLine, componentMatches, countsByState, findingMatches, releaseSummary, sortedFindings } from './dependency-view'
 import type { DependencyFinding, ListedComponent } from '../api/dependencies'
 
 const finding = (name: string, state: DependencyFinding['state'], severity?: DependencyFinding['advisory']['severity']): DependencyFinding => ({
@@ -37,8 +37,14 @@ describe('reading the dependency findings', () => {
     expect(ageOf('2023-06-01T00:00:00Z', now)).toBe('3 years old')
   })
 
+  it('says where a finding\'s package was found: in an image of its own, or on a path of Koala\'s, and nothing more for Koala itself', () => {
+    expect(findingPlace({ name: 'ws', version: '8.21.3', kind: 'npm', in: 'caddy' })).toBe(' in caddy')
+    expect(findingPlace({ name: 'ws', version: '8.21.3', kind: 'npm', in: 'koala', where: 'apps/backend' })).toBe(' on apps/backend')
+    expect(findingPlace({ name: 'ws', version: '8.21.3', kind: 'npm', in: 'koala' })).toBe('')
+  })
+
   it('tells an instance owner what their release carries and what fixes it', () => {
-    const one = { component: { name: 'seroval', version: '1.6.7', kind: 'npm' as const }, advisory: { id: 'GHSA-x' }, state: 'due' as const }
+    const one = { key: 'koala:seroval@1.6.7|GHSA-x', component: { name: 'seroval', version: '1.6.7', kind: 'npm' as const }, advisory: { id: 'GHSA-x' }, state: 'due' as const }
     expect(releaseSummary('v2026.10.23', [])).toBeUndefined()
     expect(releaseSummary('v2026.10.23', [{ ...one, fixedBy: 'v2026.10.29' }])).toBe('Your release, v2026.10.23, has 1 known advisory; v2026.10.29 fixes it.')
     expect(releaseSummary('v2026.10.23', [{ ...one, fixedBy: 'v2026.10.29' }, one])).toBe('Your release, v2026.10.23, has 2 known advisories; v2026.10.29 fixes 1 of them.')

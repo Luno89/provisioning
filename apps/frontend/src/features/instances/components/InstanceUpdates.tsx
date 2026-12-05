@@ -1,7 +1,7 @@
 import { Loader2 } from 'lucide-react'
 import { errorMessage } from '../../../api/client'
 import { useChangeInstanceUpdates, useInstanceUpdates, useReleaseFindings, type ReleaseRow, type UpdatesView } from '../api/instance-updates'
-import { releaseSummary, sortedFindings, STATE_LABEL } from '../lib/dependency-view'
+import { findingPlace, releaseSummary, sortedFindings, STATE_LABEL } from '../lib/dependency-view'
 
 const versionOf = (view: UpdatesView, imageTag: string | undefined): string | undefined =>
   imageTag ? view.releases.find((row) => row.imageTag === imageTag)?.version ?? imageTag : undefined
@@ -46,8 +46,8 @@ function ReleaseAdvisories() {
       <summary className="cursor-pointer text-xs text-amber-200">{summary}</summary>
       <ul className="mt-2 space-y-1 text-xs text-slate-300">
         {findings.map((finding) => (
-          <li key={`${finding.component.name}@${finding.component.version}|${finding.advisory.id}`}>
-            <span className="font-mono">{finding.component.name}@{finding.component.version}</span>: {finding.advisory.id}
+          <li key={finding.key}>
+            <span className="font-mono">{finding.component.name}@{finding.component.version}</span>{findingPlace(finding.component)}: {finding.advisory.id}
             {finding.advisory.severity ? ` (${finding.advisory.severity})` : ''} · {STATE_LABEL[finding.state]}
             {finding.fixedBy ? ` · fixed in ${finding.fixedBy}` : ''}
           </li>

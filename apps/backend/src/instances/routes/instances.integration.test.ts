@@ -110,7 +110,7 @@ describe('Koala\'s dependencies on root', () => {
   const watch = {
     view: async () => ({ findings: [], check: { checkedAt: '2026-10-29T00:00:00.000Z', releases: [], components: [], problems: [] } }),
     check: async () => ({ findings: [] }),
-    forRelease: async (imageTag: string) => ({ release: imageTag === 'new222' ? 'v2026.10.25' : imageTag, findings: [{ component: { name: 'seroval', version: '1.6.7', kind: 'npm' as const }, advisory: { id: 'GHSA-x' }, state: 'due' as const, fix: '1.6.8', fixedBy: 'v2026.10.29' }] }),
+    forRelease: async (imageTag: string) => ({ release: imageTag === 'new222' ? 'v2026.10.25' : imageTag, findings: [{ key: 'koala:seroval@1.6.7|GHSA-x', component: { name: 'seroval', version: '1.6.7', kind: 'npm' as const }, advisory: { id: 'GHSA-x' }, state: 'due' as const, fix: '1.6.8', fixedBy: 'v2026.10.29' }] }),
   };
 
   const mount = async (operator: boolean) => mountRouter({

@@ -4,6 +4,7 @@ import { memoryDatabase } from '../../platform/testing/memory-database.js';
 import { interceptHttp } from '../../platform/testing/http.js';
 import type { Database } from '../../platform/lib/db-interface.js';
 import { DependencyWatch } from './DependencyWatch.js';
+import { findingKey } from '../lib/dependency-findings.js';
 
 const npm = (name: string, version: string, extra: { name: string; value: string }[] = []) =>
   ({ 'bom-ref': `koala:pkg:npm/${name}@${version}`, name, version, properties: [{ name: 'koala:kind', value: 'npm' }, { name: 'koala:in', value: 'koala' }, ...extra] });
@@ -377,5 +378,12 @@ describe('root\'s daily check of what its running releases are made of', () => {
         inventories.bbbbbbbbbbbb = was;
       }
     });
+  });
+
+  it('names each finding of a release by its own key, which says where its package was found', async () => {
+    const watcher = watch('2026-10-29T12:00:00Z');
+    await watcher.check();
+    const { findings } = await watcher.forRelease('aaaaaaaaaaaa');
+    expect(findings.map((finding) => finding.key)).toEqual(findings.map((finding) => findingKey(finding.component, finding.advisory.id)));
   });
 });

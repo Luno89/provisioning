@@ -276,9 +276,7 @@ async function main(): Promise<void> {
     const koalasOwn = contents.workloads.filter((workload) => workload.namespace === DEV_NAMESPACE);
     assert.ok(koalasOwn.length > 0, `the cluster page lists none of Koala's own pods in ${DEV_NAMESPACE}`);
     assert.deepEqual(koalasOwn.filter((workload) => workload.group !== 'platform').map((workload) => `${workload.name} (${workload.group})`), [], 'Koala\'s own pods are listed as something other than the platform');
-    const advertised = (JSON.parse(await devKubectlCluster('get', 'nodes', '-o', 'json')) as { items: { status: { allocatable: Record<string, string> } }[] }).items.reduce((sum, node) => sum + Number(node.status.allocatable['nvidia.com/gpu'] ?? 0), 0);
-    assert.equal(advertised, 2, `the machine's node advertises ${advertised} NVIDIA GPUs to the scheduler, not the two it reports`);
-    console.log(`  ${device.name} online; ${gpusOnMyMachines}, on My Machines and its cluster card, and its node advertises both to the scheduler`);
+    console.log(`  ${device.name} online; ${gpusOnMyMachines}, on My Machines and its cluster card`);
     nothingWentWrong(watching, 'My Machines and the cluster card');
 
     step('no app on this machine asks for its GPUs before the suite deploys, as a reset leaves it');
@@ -286,6 +284,12 @@ async function main(): Promise<void> {
     console.log('  none does');
 
     await serves(VLLM);
+
+    step('the machine\'s node advertises both GPUs to the scheduler, readied by Koala for the first app that asked for one');
+    const advertised = (JSON.parse(await devKubectlCluster('get', 'nodes', '-o', 'json')) as { items: { status: { allocatable: Record<string, string> } }[] }).items.reduce((sum, node) => sum + Number(node.status.allocatable['nvidia.com/gpu'] ?? 0), 0);
+    assert.equal(advertised, 2, `the machine's node advertises ${advertised} NVIDIA GPUs to the scheduler, not the two it reports`);
+    console.log(`  the node advertises ${advertised} NVIDIA GPUs`);
+
     await serves(TABBY);
 
     step('Infrastructure shows every section and what needs attention, asking nothing that fails, and none of the mesh only root has');

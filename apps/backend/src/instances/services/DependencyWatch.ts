@@ -26,7 +26,7 @@ export interface WatchView {
 
 export interface ReleaseFindings {
   release: string;
-  findings: (Pick<DependencyFinding, 'component' | 'advisory' | 'state' | 'fix' | 'takeOn'> & { fixedBy?: string | undefined })[];
+  findings: (Pick<DependencyFinding, 'key' | 'component' | 'advisory' | 'state' | 'fix' | 'takeOn'> & { fixedBy?: string | undefined })[];
 }
 
 const labelOf = (release: InstanceRelease | undefined, imageTag: string): string => release?.version ?? imageTag;
@@ -303,6 +303,7 @@ export class DependencyWatch {
     return {
       release: label,
       findings: findings.map((finding) => ({
+        key: finding.key,
         component: finding.component,
         advisory: finding.advisory,
         state: finding.state,

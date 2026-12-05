@@ -3,6 +3,7 @@ import { render, screen, fireEvent, waitFor, within } from '@testing-library/rea
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { InstanceUpdates } from './InstanceUpdates'
 import { api } from '../../../api/client'
+import type { ReleaseFinding } from '../api/dependencies'
 
 vi.mock('../../../api/client', async (importOriginal) => (await import('../../../test/mocked-api')).mockedApi(importOriginal, 'get', 'put'))
 
@@ -53,16 +54,32 @@ describe('an instance\'s updates in Settings', () => {
     expect(container).toBeEmptyDOMElement()
   })
 
+  const releaseCarries = (findings: ReleaseFinding[]) => vi.mocked(api.get).mockImplementation(async (url: string) => (url === '/instance-updates/findings'
+    ? { data: { release: 'v2026.10.25', findings } }
+    : { data: { auto: false, picked: 'b2', running: 'b2', previous: 'a1', current: 'c3', target: 'b2', releases } }))
+
   it('says which advisories the release it runs carries, and which newer release fixes them', async () => {
-    vi.mocked(api.get).mockImplementation(async (url: string) => (url === '/instance-updates/findings'
-      ? { data: { release: 'v2026.10.25', findings: [
-        { component: { name: 'seroval', version: '1.6.7', kind: 'npm' }, advisory: { id: 'GHSA-x', severity: 'high' }, state: 'due', fix: '1.6.8', fixedBy: 'v2026.10.26' },
-      ] } }
-      : { data: { auto: false, picked: 'b2', running: 'b2', previous: 'a1', current: 'c3', target: 'b2', releases } }))
+    releaseCarries([
+      { key: 'koala:seroval@1.6.7|GHSA-x', component: { name: 'seroval', version: '1.6.7', kind: 'npm' }, advisory: { id: 'GHSA-x', severity: 'high' }, state: 'due', fix: '1.6.8', fixedBy: 'v2026.10.26' },
+    ])
     show()
     const advisories = await screen.findByTestId('release-advisories')
     expect(advisories).toHaveTextContent('Your release, v2026.10.25, has 1 known advisory; v2026.10.26 fixes it.')
     expect(advisories).toHaveTextContent('seroval@1.6.7: GHSA-x (high) · Update due · fixed in v2026.10.26')
+  })
+
+  it('lists one package\'s advisory found in two places of the release as two lines, each saying where', async () => {
+    const warned = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    releaseCarries([
+      { key: 'koala:ws@8.21.3#apps/backend|GHSA-x', component: { name: 'ws', version: '8.21.3', kind: 'npm', in: 'koala', where: 'apps/backend' }, advisory: { id: 'GHSA-x' }, state: 'waiting' },
+      { key: 'caddy:ws@8.21.3|GHSA-x', component: { name: 'ws', version: '8.21.3', kind: 'npm', in: 'caddy' }, advisory: { id: 'GHSA-x' }, state: 'waiting' },
+    ])
+    show()
+    const advisories = await screen.findByTestId('release-advisories')
+    expect(advisories).toHaveTextContent('ws@8.21.3 on apps/backend: GHSA-x')
+    expect(advisories).toHaveTextContent('ws@8.21.3 in caddy: GHSA-x')
+    expect(warned.mock.calls.filter((call) => String(call[0]).includes('same key'))).toEqual([])
+    warned.mockRestore()
   })
 
   it('says the instance stays on its release when Koala now runs one that cannot run its data, and offers no move to it', async () => {
