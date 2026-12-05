@@ -50,6 +50,20 @@ brings any file back.
 | telemetry | One trace in Tempo spans request, workflow and model call; metrics are in Prometheus by name; nothing said is in the trace. | `monitoring/koala-telemetry.integration.test.ts`; `workflows/telemetry-interceptors.integration.test.ts`; `platform/lib/telemetry.integration.test.ts`; `packages/engine-core/src/telemetry-sdk.integration.test.ts` | passed 2026-11-05 17:36 | cdf05319a |
 | tree-to-release | A new Odoo tree gets its project and releases into slot a with vault passwords; admin/admin is refused; an API tree builds and deploys. | `projects/routes/trees.integration.test.ts`; `ProjectSecretsService.integration.test.ts`; `odoo-release-service-behaviour.ts`; ship's `odoo-release-live`. Gap: container-layer test to write (an API tree's build and deploy, and admin/admin refused). | never passed; failed 2026-11-02 21:35 | cdf05319a |
 
+## Release suites folded (2026-12-05)
+
+Owner, 2026-12-05: "go with b, fold it into mesh-live". machine-live ran root as a container beside the instance, without the private network, so root refused to add its machine from 2026-12-03 on; it last passed 2026-11-04.
+
+| Suite | Scenario | Where it lives now |
+|---|---|---|
+| machine-live | A machine with no Node.js joins with Koala's own, runs as a service that starts with the machine, and lists the agents it found without installing an adapter. | `mesh-live`, the machine's join and its listing |
+| machine-live | After a restart, with nobody logged in, the machine connects again. | `mesh-live` |
+| machine-live | Install adapter installs Claude Code's pinned ACP adapter; running the command again installs Codex's and replaces the machine. | `mesh-live` |
+| machine-live | An agent from before machines joined through root says to run the command again. | `mesh-live` |
+| machine-live | A bundle whose download does not match what Koala named is refused, and the agent keeps running. | `mesh-live` |
+| machine-live | A newer agent waits for a held session, updates itself once the session closes, keeps the one before, and chats on the new one. | `mesh-live`: the newer bundle is built in the running Koala and named to the machine when it connects again, since a pod restarts from its image |
+| machine-live | Removing the machine stops its agent and deletes its token, service and project. | `mesh-live`'s removal |
+
 ## Dead code (removed 2026-11-20)
 
 Owner, 2026-11-20: "at least one pass to clear out any dead code, we should match it with concepts from any of the plans and archive it so it might be looked at if we need it, altho its in git". Each item was unreachable from every entry point and run by no test, and had no reference left when it went. Marks: (a) superseded, (b) planned but never wired, (c) no plan names it.

@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { ACP_STUB, chatsOnTheMachine } from './lib/machine-chat.js';
+import { ACP_STUB, HOLD_SESSION, chatsOnTheMachine } from './lib/machine-chat.js';
 import { k3sMirror, type K3sMirror } from './lib/k3s-mirror.js';
 import { type DisposableVm } from './lib/disposable-vm.js';
 import { buildAppImage } from './lib/gate-runs.js';
@@ -13,6 +13,7 @@ import { firstAccount, imageOnRoot, inVm, labMachineVm, labSide, openRootToLan, 
 import { LAB_DOMAIN, imageTagOf } from './lib/release-lab.js';
 import { labFetch } from './lib/lab-fetch.js';
 import { until, waiting } from './lib/until.js';
+import type { Waiting } from '@koala/provision';
 import { signInWithPassword } from '../apps/backend/src/accounts/services/sign-in/password-at-root.js';
 
 const REPO = resolve(new URL('.', import.meta.url).pathname, '..');
@@ -27,6 +28,10 @@ const MACHINE_LAN = '10.77.0.3';
 const OTHER_LAN = '10.77.0.4';
 const OTHER_USER = `mesh-live-other-${STAMP}`;
 const MESH = `https://mesh.${LAB_DOMAIN}`;
+const BEFORE_SELF_UPDATE = '4e711811ab8aee66c622007b538453c1e8bf26d7';
+const AGENT_DIR = '~/.local/share/koala/machine';
+const NODE_ON_VM = '$(ls -d ~/.local/share/koala/node-v*/bin | head -n1)/node';
+const NEWER_AGENT = '1.0.1-mesh-live';
 
 const step = (message: string) => console.log(`\n▶ ${message}`);
 const note = (message: string) => console.log(`  ${message}`);
@@ -35,6 +40,24 @@ const login = (vm: DisposableVm, command: string, stream = false) => sh(vm, `bas
 const reaches = async (vm: DisposableVm, address: string, port: number): Promise<boolean> => (await inVm(vm, `nc -z -w 5 ${address} ${port}`)).code === 0;
 const meshIp = async (vm: DisposableVm): Promise<string> => (await login(vm, 'tailscale ip -4 | head -n1')).trim();
 const json = <T>(answer: Hop): T => JSON.parse(answer.body) as T;
+const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
+
+interface Agent { id: string; state: string; version?: string; reason?: string }
+interface AgentUpdate { state: string; current: string; running?: string; reason?: string; busyWith?: string[] }
+interface Machine { id: string; name: string; online: boolean; connectedAt?: string; os?: string; agents: Agent[]; agentUpdate?: AgentUpdate }
+
+function agentBefore(commit: string): Buffer {
+  const at = mkdtempSync(join(tmpdir(), 'mesh-live-agent-'));
+  try {
+    execFileSync('sh', ['-c', `git -C "${REPO}" archive "${commit}" apps/local-agent | tar -x -C "${at}"`]);
+    symlinkSync(join(REPO, 'node_modules'), join(at, 'node_modules'));
+    symlinkSync(join(REPO, 'apps/local-agent/node_modules'), join(at, 'apps/local-agent/node_modules'));
+    execFileSync(process.execPath, [join(at, 'apps/local-agent/scripts/bundle-machine.mjs'), join(at, 'out')], { stdio: ['ignore', 'ignore', 'inherit'] });
+    return readFileSync(join(at, 'out/machine-agent.tgz'));
+  } finally {
+    rmSync(at, { recursive: true, force: true });
+  }
+}
 
 let work = '';
 let mirror: K3sMirror | undefined;
@@ -85,41 +108,186 @@ async function main(): Promise<void> {
   const cookie = sessionFrom(exchange.setCookies) ?? '';
   const onKoala: Side = (path, init = {}) => atKoala(path, { ...init, cookie });
 
-  step('a second machine of the owner\'s runs the command from their Koala\'s My Machines, and joins the mesh with it');
-  const machineVm = await labMachineVm(`mesh-mach-${STAMP}`, root, { memoryMB: 6144, diskGB: 20, address: MACHINE_LAN, keep });
-  const node = process.version;
-  await login(machineVm, `mkdir -p ~/.local/node ~/agents && curl -fsSL https://nodejs.org/dist/${node}/node-${node}-linux-x64.tar.xz | tar -xJf - -C ~/.local/node --strip-components=1`);
-  await login(machineVm, `printf '%s\\n' 'export PATH="$HOME/.local/node/bin:$HOME/agents:$PATH"' >> ~/.profile`);
-  await login(machineVm, `echo ${Buffer.from(ACP_STUB).toString('base64')} | base64 -d > ~/agents/gemini && chmod 755 ~/agents/gemini`);
+  step('a second machine of the owner\'s, with no Node.js, a coding agent that speaks ACP (gemini), and Claude Code and Codex without their adapters, runs the command from their Koala\'s My Machines: it joins the mesh, brings Koala\'s own Node.js, lists the agents it found without installing an adapter (--adapters none), and runs as a service that starts with the machine');
+  const machineVm = await labMachineVm(`mesh-mach-${STAMP}`, root, { memoryMB: 6144, diskGB: 20, address: MACHINE_LAN, keep, reboots: true });
+  await login(machineVm, `mkdir -p ~/agents && printf '%s\\n' 'export PATH="$HOME/agents:$PATH"' >> ~/.profile`);
+  for (const [file, content] of [['gemini', ACP_STUB], ['claude', '#!/bin/sh\necho "claude 2.0.0"\n'], ['codex', '#!/bin/sh\necho "codex-cli 0.50.0"\n']] as const) {
+    await login(machineVm, `echo ${Buffer.from(content).toString('base64')} | base64 -d > ~/agents/${file} && chmod 755 ~/agents/${file}`);
+  }
+  assert.equal((await login(machineVm, 'command -v node || echo none')).trim(), 'none', 'the machine came with Node.js, so the join is not shown to bring its own');
   const made = await onKoala('/api/mesh/local-agents/join-code', { method: 'POST', body: {} });
   assert.equal(made.status, 201, made.body);
   const { command } = json<{ command: string }>(made);
-  const installed = await login(machineVm, `${command} --yes --k3s-mirror ${k3s.url}`, true);
+  const installed = (await login(machineVm, `${command} --yes --adapters none --k3s-mirror ${k3s.url}`, true)).replace(/\x1b\[[0-9;]*m/g, '');
   assert.match(installed, /on the private network as 100\./);
-  const machineMeshIp = await meshIp(machineVm);
+  assert.match(installed, /Node\.js v[0-9.]+ of Koala's own/);
+  assert.match(installed, /running as the koala-machine service/);
+  assert.match(installed, /it starts when this machine starts, without you logging in/);
+  assert.doesNotMatch(installed, /KOALA_DEVICE_TOKEN|"token"/);
+  assert.match(installed, /✓ Gemini CLI \(Stub Agent\) 1\.2\.3/);
+  assert.match(installed, /Install Claude Code, Codex, Goose later with Install adapter on My Machines\./);
+  assert.equal((await login(machineVm, 'stat -c %a ~/.config/koala/machine.json')).trim(), '600');
   const settings = JSON.parse(await login(machineVm, 'cat ~/.config/koala/machine.json')) as { deviceId: string };
 
-  step('the machine shows on the owner\'s Koala, and its worker reaches the Koala\'s Temporal through the gateway on the mesh, never Temporal itself');
-  assert.equal(await reaches(machineVm, instanceMeshIp, 7233), false, 'the machine reaches the Koala\'s Temporal itself');
-  const machine = await until('the machine connecting to the owner\'s Koala', async () => {
-    const list = json<{ id: string; online: boolean; agents: { id: string; state: string }[] }[]>(await onKoala('/api/mesh/local-agents'));
-    const found = list.find((entry) => entry.id === settings.deviceId);
-    return found?.online && found.agents.some((agent) => agent.id === 'gemini' && agent.state === 'ready') ? found : waiting(found ? `${found.online ? 'online' : 'offline'}, agents ${found.agents.map((agent) => `${agent.id} ${agent.state}`).join(', ') || 'none'}` : `${list.length} machines listed, not this one`);
+  const machines = async (): Promise<Machine[]> => json<Machine[]>(await onKoala('/api/mesh/local-agents'));
+  const mine = async (): Promise<Machine | undefined> => (await machines()).find((entry) => entry.id === settings.deviceId);
+  const served = async (): Promise<string> => (await onKoala('/api/machines/agent.tgz.sha256')).body.trim().split(/\s+/)[0]!;
+  const onMachine = async (commandOnMachine: string): Promise<string> => (await login(machineVm, commandOnMachine)).trim();
+  const agentOnMachine = async () => ({
+    bundle: await onMachine(`cat ${AGENT_DIR}/bundle.sha256 2>/dev/null || echo none`),
+    pid: await onMachine('systemctl --user show -p MainPID --value koala-machine'),
+    active: await onMachine('systemctl --user is-active koala-machine || true'),
+  });
+  const updateFailed = async (): Promise<string | undefined> => {
+    const found = await mine();
+    return found?.agentUpdate?.state === 'failed' ? `the agent's update failed${found.agentUpdate.reason ? `: ${found.agentUpdate.reason}` : ''}` : undefined;
+  };
+  const goneOr = (more: () => Promise<string | undefined>) => async (): Promise<string | undefined> => (await gone()) ?? more();
+  const updateIs = (state: string, seen?: Set<string>, running?: string) => async (): Promise<Machine | Waiting> => {
+    const found = await mine();
+    if (found?.agentUpdate) seen?.add(found.agentUpdate.state);
+    if (found?.online && found.agentUpdate?.state === state && (running === undefined || found.agentUpdate.running === running)) return found;
+    return waiting(!found ? 'the machine is not listed' : `the machine is ${found.online ? 'online' : 'offline'}, its agent update is ${found.agentUpdate ? `${found.agentUpdate.state}, running ${found.agentUpdate.running ?? 'unknown'}` : 'not reported'}`);
+  };
+  const backend = (inPod: string) => sh(instanceVm, 'sudo k3s kubectl -n nowrinkles exec -i deploy/instance-backend -- sh', false, `${inPod}\n`);
+
+  step('the machine shows on the owner\'s Koala with the agents it found: gemini ready, confirmed over ACP; Claude Code and Codex needing their adapters; Goose offered; its agent the bundle Koala serves, up to date');
+  const joined = await until('the machine connecting to the owner\'s Koala', async () => {
+    const found = await mine();
+    return found?.online && found.agents.length >= 4 && found.agents.every((agent) => agent.state !== 'checking') ? found : waiting(found ? `${found.online ? 'online' : 'offline'}, agents ${found.agents.map((agent) => `${agent.id} ${agent.state}`).join(', ') || 'none'}` : 'it is not listed');
   }, gone);
+  assert.equal(joined.os, 'Linux x86_64');
+  assert.deepEqual(joined.agents.map((agent) => [agent.id, agent.state]).sort(), [['claude', 'needs-adapter'], ['codex', 'needs-adapter'], ['gemini', 'ready'], ['goose', 'needs-adapter']]);
+  assert.equal(joined.agents.find((agent) => agent.id === 'gemini')?.version, '1.2.3');
+  const first = await served();
+  assert.equal((await agentOnMachine()).bundle, first, 'the join did not record the bundle it installed');
+  assert.deepEqual((await until('My Machines saying its agent is up to date', updateIs('current'), goneOr(updateFailed))).agentUpdate, { state: 'current', current: first, running: first });
+  note(`its agent is ${first.slice(0, 12)}, the bundle its Koala serves`);
+
+  step('after the machine restarts, nobody logs in, and it connects again on its own');
+  await inVm(machineVm, 'sudo systemctl reboot');
+  await until('the machine going offline', async () => ((await mine())?.online ? waiting('it is still online') : true), gone);
+  const back = await until('the machine coming back', async () => {
+    const found = await mine();
+    return found?.online && found.connectedAt !== joined.connectedAt ? found : waiting(found ? `${found.online ? 'online' : 'offline'}, connected at ${found.connectedAt}` : 'it is not listed');
+  }, gone);
+  note(`back at ${back.connectedAt}, with nobody signed in`);
+
+  step('Install adapter installs Claude Code\'s ACP adapter, the build dependencies.pins.json pins, on the machine, which then finds it');
+  const adapter = await onKoala(`/api/mesh/local-agents/${back.id}/agents/claude/install`, { method: 'POST', body: {} });
+  assert.equal(adapter.status, 200, adapter.body);
+  assert.equal(json<{ ok: boolean; output: string }>(adapter).ok, true, json<{ output: string }>(adapter).output);
+  const claude = await until<Agent>('claude being looked at again', async () => {
+    const agent = (await mine())?.agents.find((candidate) => candidate.id === 'claude');
+    return agent && agent.state !== 'needs-adapter' && agent.state !== 'checking' ? agent : waiting(`claude is ${agent?.state ?? 'not listed'}`);
+  }, gone);
+  assert.equal(claude.state, 'ready', `the adapter installed but ${claude.state}: ${claude.reason ?? ''}`);
+
+  step(`an agent from before machines joined through root (${BEFORE_SELF_UPDATE.slice(0, 9)}) cannot reach the Koala: it says to run the command again, and My Machines shows the machine offline`);
+  await inVm(machineVm, 'cat > /tmp/old-agent.tgz', false, agentBefore(BEFORE_SELF_UPDATE).toString('base64'));
+  await onMachine(`systemctl --user stop koala-machine && rm -rf ${AGENT_DIR} && mkdir -p ${AGENT_DIR} && base64 -d /tmp/old-agent.tgz | tar -xz -C ${AGENT_DIR} && cd ${AGENT_DIR} && PATH="$(dirname ${NODE_ON_VM}):$PATH" npm ci --omit=dev --ignore-scripts --no-audit --no-fund --loglevel=error >/dev/null && systemctl --user start koala-machine`);
+  const tooOld = await until('My Machines showing the machine offline', async () => { const found = await mine(); return found?.online === false ? found : waiting(found ? 'it is still online' : 'it is not listed'); }, gone);
+  const oldSaid = await until('the old agent saying what to do', async () => {
+    const log = await onMachine('journalctl --user -u koala-machine --no-pager -o cat -n 40 2>/dev/null || true');
+    return /run the command from My Machines/.test(log) ? log : waiting(`the last journal line is '${(log.trim().split('\n').pop() ?? '').slice(0, 200)}'`);
+  }, gone);
+  assert.equal((await agentOnMachine()).bundle, 'none');
+  note(`offline; it said: ${oldSaid.split('\n').find((line) => /run the command from My Machines/.test(line))?.trim()}`);
+
+  step('running the command again with --yes installs Codex\'s adapter, replaces the machine rather than adding a second, and puts the current agent in place of the old one');
+  const remade = await onKoala('/api/mesh/local-agents/join-code', { method: 'POST', body: {} });
+  assert.equal(remade.status, 201, remade.body);
+  const again = (await login(machineVm, `${json<{ command: string }>(remade).command} --yes --k3s-mirror ${k3s.url}`, true)).replace(/\x1b\[[0-9;]*m/g, '');
+  assert.match(again, /✓ Codex[^\n]*, through @agentclientprotocol\/codex-acp/, again);
+  const machine = await until('the machine connecting again', async () => {
+    const found = (await machines()).filter((entry) => entry.name === back.name);
+    return found.length === 1 && found[0]!.online && found[0]!.connectedAt !== tooOld.connectedAt ? found[0]! : waiting(`${found.length} machines named ${back.name}${found[0] ? `, ${found[0].online ? 'online' : 'offline'}` : ''}`);
+  }, gone);
+  assert.equal(machine.id, back.id);
+  const codex = await until<Agent>('codex showing ready', async () => { const now = (await mine())?.agents.find((agent) => agent.id === 'codex'); return now?.state === 'ready' ? now : waiting(`codex is ${now?.state ?? 'not listed'}`); }, gone);
+  assert.deepEqual((await until('its agent up to date again', updateIs('current'), goneOr(updateFailed))).agentUpdate, { state: 'current', current: first, running: first });
+  note(`codex ready through its adapter${codex.version ? ` (${codex.version})` : ''}; still one machine, ${machine.id}`);
+
+  step('Koala names a bundle its download does not match: the agent refuses it, keeps running as it is, and My Machines says why');
+  const before = await agentOnMachine();
+  const named = 'f'.repeat(64);
+  await backend(`printf '%s  machine-agent.tgz\\n' ${named} > "$DATA_DIR/machine-agent/machine-agent.tgz.sha256"`);
+  await onMachine('systemctl --user restart koala-machine');
+  const refused = await until('My Machines saying the update failed', updateIs('failed'), gone);
+  assert.equal(refused.agentUpdate?.current, named);
+  assert.equal(refused.agentUpdate?.running, first);
+  assert.match(refused.agentUpdate?.reason ?? '', /the agent Koala sent is not the one it named \(its sha256 is [0-9a-f]{12}, Koala named f{12}\)/);
+  const kept = await agentOnMachine();
+  assert.equal(kept.bundle, first, 'the refused update changed the installed agent');
+  assert.notEqual(kept.pid, before.pid, 'the agent was not restarted to connect again');
+  await sleep(10_000);
+  const settled = await agentOnMachine();
+  assert.equal(settled.active, 'active');
+  assert.equal(settled.pid, kept.pid, 'the agent stopped after refusing the update');
+  assert.equal(await onMachine(`test -e ${AGENT_DIR}.next && echo left || echo clean`), 'clean');
+  note(`"${refused.agentUpdate?.reason}"; the agent stays ${first.slice(0, 12)}, still pid ${kept.pid}`);
+
+  step('a chat turn holds a session open on the machine\'s gemini when its Koala comes to serve a newer agent, which it names to the machine when the machine connects again: the agent keeps the session and waits, and My Machines says what it waits for');
+  const held = await onKoala('/api/conversations', { method: 'POST', body: { title: 'A session held through an update' } });
+  assert.ok(held.status < 300, held.body);
+  const heldId = json<{ id: string }>(held).id;
+  const gemini = `machine:${machine.id}:gemini`;
+  assert.equal((await onKoala(`/api/conversations/${heldId}`, { method: 'PATCH', body: { modelId: gemini } })).status, 200);
+  const holding = await onKoala('/api/engine/runs', { method: 'POST', body: { agent: 'koala', message: `${HOLD_SESSION}, please.`, conversationId: heldId, modelId: gemini } });
+  assert.equal(holding.status, 201, holding.body);
+  const heldRun = json<{ runId: string }>(holding).runId;
+  await until('the session holding on the machine', async () => { const marker = await onMachine('test -e ~/koala-held && echo held || echo not'); return marker === 'held' ? true : waiting(`the hold marker says ${marker}`); }, gone);
+  await backend(`sed -i 's/"version": "1.0.0"/"version": "${NEWER_AGENT}"/' /app/apps/local-agent/package.json && node /app/apps/local-agent/scripts/bundle-machine.mjs "$DATA_DIR/machine-agent" >/dev/null`);
+  const newer = await served();
+  assert.notEqual(newer, first);
+  const koalaAt = new URL((await onMachine('journalctl --user -u koala-machine --no-pager -o cat | grep -o "connected to its Koala at [^ ]*" | tail -n1')).replace('connected to its Koala at ', ''));
+  const koalaIp = (await onMachine(`getent ahostsv4 ${koalaAt.hostname} | head -n1 | cut -d' ' -f1`)) || koalaAt.hostname;
+  const cut = `-p tcp -d ${koalaIp} --dport ${koalaAt.port || (koalaAt.protocol === 'https:' ? '443' : '80')} -j REJECT --reject-with tcp-reset`;
+  await onMachine(`sudo iptables -I OUTPUT ${cut}`);
+  await until('the Koala seeing the machine\'s connection gone', async () => ((await mine())?.online ? waiting('it is still online') : true), gone);
+  await onMachine(`sudo iptables -D OUTPUT ${cut}`);
+  const seen = new Set<string>();
+  const holdingUp = await until('My Machines saying the newer agent waits for the session', updateIs('waiting', seen), goneOr(updateFailed));
+  assert.equal(holdingUp.agentUpdate?.current, newer);
+  assert.ok(holdingUp.agentUpdate?.busyWith?.includes('a session of gemini'), JSON.stringify(holdingUp.agentUpdate));
+  await sleep(10_000);
+  assert.equal((await mine())?.agentUpdate?.state, 'waiting');
+  assert.equal((await agentOnMachine()).bundle, first, 'the agent updated while a session was open');
+  note(`waiting, busy with ${holdingUp.agentUpdate?.busyWith?.join(', ')}; still ${first.slice(0, 12)}`);
+
+  step('the run is terminated, so it never closes its own session: the Koala hears it closed and tells the machine, which closes the session, finds itself idle, updates itself and comes back as its service on the newer agent, up to date');
+  const temporalPod = (await sh(instanceVm, 'sudo k3s kubectl -n nowrinkles get pod -l app.kubernetes.io/component=temporal -o jsonpath="{.items[0].metadata.name}"')).trim();
+  const adminTools = (await sh(instanceVm, `sudo k3s kubectl -n nowrinkles get pod ${temporalPod} -o jsonpath="{.spec.initContainers[?(@.name=='temporal-schema')].image}"`)).trim();
+  assert.match(adminTools, /^temporalio\/admin-tools:[\w.]+@sha256:[0-9a-f]{64}$/, `the Koala's Temporal pod names no pinned admin tools: ${adminTools}`);
+  const temporal = (args: string) => sh(instanceVm, `sudo k3s kubectl -n nowrinkles debug ${temporalPod} --quiet --attach --image=${adminTools} --target=temporal -- temporal ${args} --address 127.0.0.1:7236 --namespace ${envOf.TEMPORAL_NAMESPACE} 2>&1`);
+  await temporal(`workflow terminate --workflow-id ${heldRun} --reason "mesh-live ends the run without its ending"`);
+  const updated = await until('the machine on the newer agent', updateIs('current', seen, newer), goneOr(updateFailed));
+  assert.deepEqual(updated.agentUpdate, { state: 'current', current: newer, running: newer });
+  const after = await agentOnMachine();
+  assert.equal(after.bundle, newer);
+  assert.equal(after.active, 'active');
+  assert.notEqual(after.pid, kept.pid, 'the service is still the process that ran before the update');
+  assert.equal(await onMachine(`cat ${AGENT_DIR}.previous/bundle.sha256`), first, 'the agent before the update was not kept to go back to');
+  assert.deepEqual(JSON.parse(await onMachine(`${NODE_ON_VM} ${AGENT_DIR}/agent.mjs version`)), { bundle: newer, version: NEWER_AGENT });
+  assert.equal(await onMachine(`test -e ${AGENT_DIR}.next && echo left || echo clean`), 'clean');
+  assert.ok((await onKoala(`/api/conversations/${heldId}`, { method: 'DELETE' })).status < 300);
+  note(`states seen: ${[...seen].join(' → ')}; now ${newer.slice(0, 12)} (${NEWER_AGENT}) as pid ${after.pid}, the one before kept in ${AGENT_DIR}.previous`);
+
+  const machineMeshIp = await meshIp(machineVm);
+
+  step('the machine\'s worker reaches the Koala\'s Temporal through the gateway on the mesh, never Temporal itself');
+  assert.equal(await reaches(machineVm, instanceMeshIp, 7233), false, 'the machine reaches the Koala\'s Temporal itself');
   await until('the machine\'s worker polling through the gateway', async () => {
     const text = await login(machineVm, 'journalctl --user -u koala-machine --no-pager');
     return text.includes(`engine worker polling device-${machine.id} at ${instanceMeshIp}:${GATEWAY_PORT}`) ? true : waiting(`the journal's last line: ${text.trim().split('\n').at(-1)?.slice(0, 200) ?? ''}`);
   }, gone);
-  const temporalPod = (await sh(instanceVm, 'sudo k3s kubectl -n nowrinkles get pod -l app.kubernetes.io/component=temporal -o jsonpath="{.items[0].metadata.name}"')).trim();
-  const adminTools = (await sh(instanceVm, `sudo k3s kubectl -n nowrinkles get pod ${temporalPod} -o jsonpath="{.spec.initContainers[?(@.name=='temporal-schema')].image}"`)).trim();
-  assert.match(adminTools, /^temporalio\/admin-tools:[\w.]+@sha256:[0-9a-f]{64}$/, `the Koala's Temporal pod names no pinned admin tools: ${adminTools}`);
   const pollers = await until('the Koala\'s Temporal seeing the machine\'s worker', async () => {
-    const described = await sh(instanceVm, `sudo k3s kubectl -n nowrinkles debug ${temporalPod} --quiet --attach --image=${adminTools} --target=temporal -- temporal task-queue describe --address 127.0.0.1:7236 --namespace ${envOf.TEMPORAL_NAMESPACE} --task-queue device-${machine.id} --task-queue-type activity 2>&1`);
+    const described = await temporal(`task-queue describe --task-queue device-${machine.id} --task-queue-type activity`);
     return described.includes(`mesh-mach-${STAMP}`) ? described : waiting(`the task queue lists: ${described.trim().slice(0, 200)}`);
   }, gone);
   note(`${machineMeshIp} polls device-${machine.id} through ${instanceMeshIp}:${GATEWAY_PORT}; the Koala's Temporal lists it:\n    ${pollers.trim().split('\n').join('\n    ')}`);
 
-  step('a chat on the machine\'s agent runs there, through the Koala\'s Temporal over the mesh, with the Koala\'s payload key');
+  step('a chat on the machine\'s agent runs on the updated agent, through the Koala\'s Temporal over the mesh with the Koala\'s payload key: the large message reaches it offloaded, and the next turn continues the session');
   const said = await chatsOnTheMachine(async (method, path, body) => {
     const answer = await onKoala(`/api${path}`, { method, ...(body === undefined ? {} : { body }) });
     return { status: answer.status, data: answer.body ? JSON.parse(answer.body) as unknown : undefined };

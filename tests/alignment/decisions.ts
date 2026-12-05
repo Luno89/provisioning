@@ -805,4 +805,13 @@ export const DECISIONS: Decision[] = [
     ],
     reading: 'A live suite that drives agents runs them on the scripted model, every other part of Koala real, so it fails only when Koala breaks; the scripted model is offered to ship\'s live suites as it is to check runs, and never for real work. model-live keeps proving end to end that a real model is provisioned, made the default and answers, without judging what it says. Whether a real model can do a task is measured on the bench, not gated.',
   },
+  {
+    id: 'machine-live-into-mesh-live',
+    subject: 'machine-live, whose root is a container without the private network',
+    terms: ['fold it into mesh-live', 'machine-live'],
+    words: [
+      { at: '2026-12-05T15:58', text: 'go with b, fold it into mesh-live' },
+    ],
+    reading: 'machine-live is retired and its scenarios move into mesh-live, each with its assertions: the agents a machine finds, an adapter installed, the agent reconnecting after a restart, a bundle refused on a wrong checksum, the agent updating itself during a held session, and the machine removed. They run against root as people get it, a bootstrapped AlmaLinux VM with its mesh, and a machine VM that joins it.',
+  },
 ];

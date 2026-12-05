@@ -256,7 +256,7 @@ async function main(): Promise<void> {
     await expect(firstModel).toHaveCount(0);
     console.log('  asked for a first model, which the owner puts off until their own is deployed');
 
-    step('My Machines shows this computer online with its two NVIDIA GPUs, usable, as does its cluster card (the join itself is machine-live\'s, on a VM)');
+    step('My Machines shows this computer online with its two NVIDIA GPUs, usable, as does its cluster card (the join itself is mesh-live\'s, on a VM)');
     const device = ((await api.get('/api/mesh/local-agents')).data as Device[]).find((entry) => entry.id === machineId);
     assert.ok(device, `this computer, ${machineId}, is not among the owner's machines`);
     await page.goto(`${devKoalaPage}/#/mesh`);

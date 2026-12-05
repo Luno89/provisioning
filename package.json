@@ -63,7 +63,6 @@
     "test:restore-live": "cd apps/backend && tsx ../../tests/lib/run-live.ts restore-live",
     "test:instance-live": "cd apps/backend && tsx ../../tests/lib/run-live.ts instance-live",
     "test:routing-live": "cd apps/backend && tsx ../../tests/lib/run-live.ts routing-live",
-    "test:machine-live": "cd apps/backend && tsx ../../tests/lib/run-live.ts machine-live",
     "test:mesh-live": "cd apps/backend && tsx ../../tests/lib/run-live.ts mesh-live",
     "test:synth:palworld": "tsx tests/palworld-synth.ts",
     "test:hardening-live": "cd apps/backend && tsx ../../tests/lib/run-live.ts hardening-live",
