@@ -32,6 +32,7 @@ export interface World {
   executables: Set<string>;
   modes: Map<string, number>;
   joins: Record<string, unknown>[];
+  agentRunningAtJoin: boolean[];
   follows: Array<string | undefined>;
   ran(): string[];
   sudo(): string[];
@@ -49,6 +50,7 @@ export function joinWorld(options: WorldOptions = {}): World {
   const modes = new Map<string, number>();
   const modified = new Map<string, number>();
   const joins: Record<string, unknown>[] = [];
+  const agentRunningAtJoin: boolean[] = [];
   const follows: Array<string | undefined> = [];
   let clock = 1_000;
   const tick = () => { clock += 10; };
@@ -135,6 +137,7 @@ export function joinWorld(options: WorldOptions = {}): World {
         if (rest[0] === 'show-environment') return { code: options.userSystemd === false ? 1 : 0 };
         if (rest[0] === 'enable') service.enabled = true;
         if (rest[0] === 'restart') service.activeSince = clock;
+        if (rest[0] === 'stop') service.activeSince = undefined;
         if (rest[0] === 'is-enabled') return { code: service.enabled ? 0 : 1, stdout: service.enabled ? 'enabled\n' : 'disabled\n' };
         if (rest[0] === 'show') {
           if (rest.includes('--timestamp=unix')) return { stderr: 'Invalid value for --timestamp: unix\n', code: 1 };
@@ -161,6 +164,7 @@ export function joinWorld(options: WorldOptions = {}): World {
     }
     const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
     joins.push(body);
+    agentRunningAtJoin.push(service.activeSince !== undefined);
     const replied = options.root?.(body) ?? {
       status: 200,
       body: { env: { KOALA_ROOT_URL: 'https://root.test', KOALA_DEVICE_ID: `device-${joins.length}`, KOALA_REGISTRATION_TOKEN: registration.codeFor(`device-${joins.length}`), KOALA_ROOT_DIR: String(body.rootDir), MESH_LOGIN_SERVER: 'https://mesh.root.test', MESH_AUTH_KEY: 'hskey-the-mesh-key', KOALA_REGISTRY: 'registry.root.test:5000', KOALA_AGENT_SHA256: 'a'.repeat(64) } },
@@ -215,6 +219,7 @@ export function joinWorld(options: WorldOptions = {}): World {
     ran: () => commands.ran.map(argvOf),
     sudo: () => commands.ran.filter((command) => command.sudo).map(argvOf),
     service,
+    agentRunningAtJoin,
     mesh,
     tick,
     registration,

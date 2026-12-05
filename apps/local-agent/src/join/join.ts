@@ -9,6 +9,7 @@ import type { JoinHost } from './host.js';
 import { joinPins, type JoinPins } from './pins.js';
 import { JoinStopped, planJoin } from './plan.js';
 import { keepAgentsNotSetUp } from './steps/join-root.js';
+import { stopRunningAgent } from './steps/service.js';
 import { JOIN_PROGRESS_PATH } from '@koala/engine-core/machine-join';
 import { machineClientOf } from '@koala/engine-core/root-client';
 import { rootProgress, rootReporter, rootUrlOf } from '../root-progress.js';
@@ -85,6 +86,7 @@ export async function runJoin(argv: readonly string[], deps: JoinDeps): Promise<
     const ctx: JoinContext = { args, host: deps.host, commands, pins: (deps.pins ?? ((given) => joinPins(given.k3sMirror)))(args), folder, agentDir: deps.agentDir, node: deps.node };
     const plan = await planJoin(ctx, ask, say);
     const reporter = allReporters(terminalReporter(deps.terminal), (deps.rootReporter ?? ((url, code) => rootReporter(rootProgress(rootUrlOf(url, JOIN_PROGRESS_PATH), code, deps.host.fetch))))(args.url, args.code));
+    await stopRunningAgent(ctx, say);
     await runSteps(plan.steps, ctx, reporter);
     section('Coding agents on this machine');
     const notSetUp = await deps.setUpAgents(args.adapters, folder).then(() => undefined, (err: Error) => err.message);

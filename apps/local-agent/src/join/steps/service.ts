@@ -125,6 +125,21 @@ async function startWithLaunchd(ctx: JoinContext, progress: Progress): Promise<v
   progress.line(`running as ${LAUNCHD_LABEL} (its log is ~/Library/Logs/koala-machine.log)`);
 }
 
+export async function stopRunningAgent(ctx: JoinContext, say: (line: string) => void): Promise<void> {
+  if (await ctx.host.readOwn(unitFile(ctx)) !== undefined) {
+    const shown = (await systemdUser(ctx, ['show', SERVICE_UNIT, '--property=ActiveState'], [0, 1])).stdout.split('\n');
+    if (!shown.includes('ActiveState=active')) return;
+    await systemdUser(ctx, ['stop', SERVICE_UNIT]);
+    say('Stopped the machine agent running here until this join starts it again');
+    return;
+  }
+  if (await ctx.host.readOwn(plistFile(ctx)) === undefined) return;
+  const loaded = await ctx.commands.run({ command: 'launchctl', args: ['print', `${launchdTarget(ctx)}/${LAUNCHD_LABEL}`], accept: [0, 113] }, SILENT);
+  if (loaded.code !== 0) return;
+  await ctx.commands.run({ command: 'launchctl', args: ['bootout', launchdTarget(ctx), plistFile(ctx)] }, SILENT);
+  say('Stopped the machine agent running here until this join starts it again');
+}
+
 export const systemdServiceStep: Step<JoinContext> = {
   id: 'service',
   title: 'Starting the machine agent, now and whenever you log in',

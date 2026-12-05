@@ -176,6 +176,13 @@ describe('running the command again', () => {
     ]);
   });
 
+  it('stops the agent that is running before it joins root again, so the agent never connects mid-join on the settings it rewrites, and starts it again at the end', async () => {
+    const { world, again } = await joinedTwice();
+    expect(world.agentRunningAtJoin).toEqual([false, false]);
+    expect(statesOf(again.root)).toContain('service done');
+    expect(world.service.activeSince).toBeDefined();
+  });
+
   it('joins the private network again, asking no password, when its server has forgotten the machine though Tailscale still has its address', async () => {
     const { world, again, ranAgain } = await joinedTwice((joined) => { joined.mesh.online = false; });
     expect(statesOf(again.root)).toContain('mesh done');
