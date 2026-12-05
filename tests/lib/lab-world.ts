@@ -24,6 +24,12 @@ export async function firstGone(vms: readonly Pick<DisposableVm, 'gone'>[]): Pro
   return undefined;
 }
 
+export const letGoOf = <V extends Pick<DisposableVm, 'destroy'>>(vms: V[]) => async (vm: V): Promise<void> => {
+  const at = vms.indexOf(vm);
+  if (at >= 0) vms.splice(at, 1);
+  await vm.destroy();
+};
+
 interface Compose { services?: Record<string, { network_mode?: string; ports?: string[] }> }
 
 interface Published { address: string; port: number }
@@ -60,6 +66,7 @@ export interface LabWorld {
   atRoot: Side;
   asOwner: Side;
   keep: (vm: DisposableVm) => void;
+  letGo: (vm: DisposableVm) => Promise<void>;
   vms: readonly DisposableVm[];
   gone: () => Promise<string | undefined>;
   headscale: (args: string) => Promise<string>;
@@ -114,7 +121,7 @@ export async function labWorld(suite: string, repo: string, say: (line: string) 
       async () => (await signInWithPassword(`https://app.${LAB_DOMAIN}:${root.tlsPort}`, owner, labFetch(root.ca))).cookie);
     const asOwner: Side = (path, init = {}) => atRoot(path, { ...init, cookie: [cookie, init.cookie].filter(Boolean).join('; ') });
     return {
-      stamp, work, k3s, root, owner: { ...owner, cookie }, atRoot, asOwner, keep, vms, teardown, ...(mailbox ? { mailbox } : {}),
+      stamp, work, k3s, root, owner: { ...owner, cookie }, atRoot, asOwner, keep, letGo: letGoOf(vms), vms, teardown, ...(mailbox ? { mailbox } : {}),
       gone: () => firstGone(vms),
       headscale: (args) => sh(root.vm, `sudo docker exec provisioning-headscale headscale ${args}`),
     };

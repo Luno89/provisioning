@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { firstGone, mailboxOf } from './lab-world.js';
+import { firstGone, letGoOf, mailboxOf } from './lab-world.js';
 
 const REPO = resolve(import.meta.dirname, '../..');
 const compose = (file: string) => readFileSync(join(REPO, file), 'utf8');
@@ -34,5 +34,21 @@ describe('a lab world\'s wait ending when one of its VMs is gone', () => {
     expect(await firstGone([vm(), vm()])).toBeUndefined();
     expect(await firstGone([vm(), vm('the machine VM exited (code 1)'), vm('the root VM exited')])).toBe('the machine VM exited (code 1)');
     expect(await firstGone([])).toBeUndefined();
+  });
+});
+
+describe('a VM a lab world lets go of before it ends', () => {
+  it('is stopped and no longer watched, so its going ends no wait, while the others still are', async () => {
+    const destroyed: string[] = [];
+    const dead = (name: string) => ({ name, gone: async () => (destroyed.includes(name) ? `${name} exited` : undefined), destroy: async () => { destroyed.push(name); } });
+    const owners = dead('owner\'s machine');
+    const root = dead('root');
+    const vms = [root, owners];
+    await letGoOf(vms)(owners);
+    expect(destroyed).toEqual(['owner\'s machine']);
+    expect(vms).toEqual([root]);
+    expect(await firstGone(vms)).toBeUndefined();
+    await root.destroy();
+    expect(await firstGone(vms)).toBe('root exited');
   });
 });

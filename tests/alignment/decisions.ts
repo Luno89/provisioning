@@ -832,4 +832,13 @@ export const DECISIONS: Decision[] = [
     ],
     reading: 'A container that crashes after everything it may wait for is available is given three tries, counted by its restarts, before Koala calls its rollout hopeless; the count starts again whenever something it may wait for becomes available anew. An image or settings the cluster refuses is still hopeless at once. Every watch of a rollout, the app\'s workload check, a chart release, a setup Job and a chart\'s hook judge the same way.',
   },
+  {
+    id: 'account-removal-live-on-a-real-koala',
+    subject: 'how instance-live proves an account leaves root with its Koala',
+    terms: ['go with 1', 'admin gap'],
+    words: [
+      { at: '2026-12-05T22:41', text: 'go with 1, and note the admin gap' },
+    ],
+    reading: 'instance-live\'s leaving person adds a machine at root that puts their own Koala on it for real, then removes their account; root waits for their Koala to remove them and their machine to uninstall what the join put there, and removes the account last. No hand-made instance record stands in for a Koala. That root\'s only admin can never leave, since nothing makes someone else an admin, is noted on the go-live watchlist.',
+  },
 ];

@@ -2,34 +2,22 @@ import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { resolve } from 'node:path';
 import { type DisposableVm } from './lib/disposable-vm.js';
-import { handOff, sessionFrom, signedInLanding, type Hop } from './lib/handoff.js';
+import { handOff, sessionFrom, signedInLanding, type Hop, type Side } from './lib/handoff.js';
 import { inVm, labSide, ownersKoala, sh } from './lib/lab-root.js';
 import { labFetch } from './lib/lab-fetch.js';
 import { labWorld, type LabWorld } from './lib/lab-world.js';
 import { LAB_DOMAIN, ROOT_REPO, ROOT_URL } from './lib/release-lab.js';
 import { sessionCookieOf, signUp } from './lib/sign-up.js';
-import { until, waiting } from './lib/until.js';
+import { Hopeless, until, waiting } from './lib/until.js';
 import { runEndedBadlyOver } from './lib/dead-states.js';
 
 const REPO = resolve(new URL('.', import.meta.url).pathname, '..');
 const INSTANCE_LAN = '10.77.0.2';
+const LEAVING_LAN = '10.77.0.3';
 
 const step = (message: string) => console.log(`\n▶ ${message}`);
 const json = <T>(answer: Hop): T => JSON.parse(answer.body) as T;
 
-const registeredByHandScript = (id: string, ownerId: string) => `import dotenv from 'dotenv';
-import { createDatabase, databaseSettingsFrom } from './src/platform/index.ts';
-import { generateIdentityKey, identityKeysFrom } from './src/instances/lib/identity-token.ts';
-import { registrationCodeAt } from './src/instances/testing/registration-code.ts';
-dotenv.config({ path: new URL('.env', import.meta.url), quiet: true });
-const rootDb = createDatabase(databaseSettingsFrom(process.env));
-await rootDb.init();
-const now = new Date().toISOString();
-await rootDb.instances.saveInstance({ id: ${JSON.stringify(id)}, ownerId: ${JSON.stringify(ownerId)}, url: 'http://127.0.0.1:9', createdAt: now, updatedAt: now });
-await registrationCodeAt({ db: rootDb, url: ${JSON.stringify(ROOT_URL)}, signing: identityKeysFrom(generateIdentityKey()) }, { id: ${JSON.stringify(id)}, ownerId: ${JSON.stringify(ownerId)} });
-await rootDb.close?.();
-console.log('REGISTERED ${id}');
-process.exit(0);`;
 
 let world: LabWorld | undefined;
 const vms = (): readonly DisposableVm[] => world?.vms ?? [];
@@ -37,7 +25,7 @@ const vms = (): readonly DisposableVm[] => world?.vms ?? [];
 async function main(): Promise<void> {
   const lab = await labWorld('instance-live', REPO, step, { mailbox: true });
   world = lab;
-  const { k3s, root, asOwner, keep, gone, mailbox, stamp: STAMP } = lab;
+  const { k3s, root, atRoot, asOwner, keep, letGo, gone, mailbox, stamp: STAMP } = lab;
   const NAME = `inst${STAMP}`;
   const KOALA_URL = `https://${NAME}.${LAB_DOMAIN}`;
   const atKoala = labSide(root.tlsPort, root.ca, `${NAME}.${LAB_DOMAIN}`);
@@ -185,49 +173,56 @@ process.exit(0);`;
   assert.notEqual(temporalAnswers.internalFrontend, 'reached', 'another pod reached Temporal\'s internal frontend, which checks nothing');
   assert.equal(temporalAnswers.plainText, 'refused', 'Temporal answered a connection without TLS');
 
-  step('deleting an account is root\'s: the instance removes none and points there, and a person on root removes their own, their instance let go of with it');
+  step('deleting an account is root\'s: the instance removes none and points there');
   const place = await (await http('/api/auth/account-removal')).json() as { url: string | null };
   assert.equal(place.url, `${ROOT_URL}/#/remove-account`, 'the instance does not send people to root to delete their account');
   assert.equal((await http('/api/account', { method: 'DELETE', body: JSON.stringify({ confirm: 'live' }) })).status, 404, 'the instance still removes accounts itself');
+  const users = (await kubectl(`-n nowrinkles exec instance-mongo-0 -- sh -c 'mongosh -u admin -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin provisioning --quiet --eval "db.users.countDocuments()"'`)).trim();
+  assert.equal(users, '1', 'the instance holds someone other than its owner');
+
+  step('a person who put their own Koala on their machine removes their account at root: their Koala removes them and tells root, their machine uninstalls what the join put there, and root removes the account last');
+  await letGo(instanceVm);
+  console.log('  the owner\'s machine is stopped, its part done, to make room for the leaving person\'s');
   const invite = json<{ code: string }>(await asOwner('/api/admin/invites', { method: 'POST', body: {} }));
   const email = `instance-live-${randomBytes(4).toString('hex')}@example.com`;
   const password = randomBytes(18).toString('base64url');
   const registered = await signUp(`${rootBase}/api`, { email, password, inviteCode: invite.code }, { production: true, mailpitApi: mailbox.api }, { send });
   assert.equal(registered.status, 200, registered.error);
-  console.log('  a throwaway account signed up on root with the code root emailed it');
-  const people = async () => json<{ people: Array<{ id: string; email: string }> }>(await asOwner('/api/admin/people')).people;
-  const leaving = (await people()).find((person) => person.email === email);
-  assert.ok(leaving, 'root does not list the new account');
-  const theirInstance = `inst-live-${leaving.id.slice(0, 8)}`;
-  const onRoot = (script: string, file: string) => sh(root.vm, `cd ${ROOT_REPO} && sudo sh -c 'cat > apps/backend/${file} && npx tsx apps/backend/${file}; status=$?; rm -f apps/backend/${file}; exit $status'`, false, script);
-  assert.match(await onRoot(registeredByHandScript(theirInstance, leaving.id), 'registered-by-hand.mts'), new RegExp(`REGISTERED ${theirInstance}`));
-  const instances = () => sh(root.vm, `cd ${ROOT_REPO} && sudo npm run instances --silent -w apps/backend -- list`);
-  assert.match(await instances(), new RegExp(theirInstance), `root does not list ${theirInstance} it was given`);
   const theirs = sessionCookieOf(registered);
   assert.ok(theirs, 'signing up on root set no session cookie');
-  const asLeaving = (path: string, init: RequestInit = {}) => send(`${rootBase}${path}`, { ...init, headers: { 'content-type': 'application/json', Cookie: theirs, ...(init.headers ?? {}) } });
-  const preview = await (await asLeaving('/api/account/removal')).json() as { email: string; blockers: string[]; instance?: { url: string } };
+  console.log('  a person signed up on root with the code root emailed them');
+  const asLeaving: Side = (path, init = {}) => atRoot(path, { ...init, cookie: [theirs, init.cookie].filter(Boolean).join('; ') });
+  const people = async () => json<{ people: Array<{ id: string; email: string; removal?: { state?: string; koalaAway?: { machine?: string; since?: string }; machinesAway?: { machine: string; since: string }[] } }> }>(await asOwner('/api/admin/people')).people;
+  const leaving = (await people()).find((person) => person.email === email);
+  assert.ok(leaving, 'root does not list the new account');
+  const THEIRS = `left${STAMP}`;
+  const theirKoala = await ownersKoala(root, asLeaving, labSide(root.tlsPort, root.ca, `${THEIRS}.${LAB_DOMAIN}`), { name: THEIRS, label: `inst-left-${STAMP}`, address: LEAVING_LAN, k3sUrl: k3s.url, keep, gone });
+  console.log(`  their machine joined and put their Koala, ${THEIRS}, on itself`);
+  const instances = () => sh(root.vm, `cd ${ROOT_REPO} && sudo npm run instances --silent -w apps/backend -- list`);
+  assert.match(await instances(), new RegExp(theirKoala.id), `root does not list their Koala ${theirKoala.id}`);
+  const preview = json<{ email: string; blockers: string[]; instance?: { url: string } }>(await asLeaving('/api/account/removal'));
   assert.equal(preview.email, email);
   assert.deepEqual(preview.blockers, []);
-  assert.equal(preview.instance?.url, 'http://127.0.0.1:9', 'root does not say their instance goes with the account');
-  assert.equal((await asLeaving('/api/account', { method: 'DELETE', body: JSON.stringify({ confirm: 'someone-else@example.com' }) })).status, 400, 'root removed an account without its email typed');
-  assert.equal((await asLeaving('/api/account', { method: 'DELETE', body: JSON.stringify({ confirm: email }) })).status, 403, 'root removed an account without its password');
-  const removed = await asLeaving('/api/account', { method: 'DELETE', body: JSON.stringify({ confirm: email, password }) });
-  assert.equal(removed.status, 202, await removed.clone().text());
-  assert.match(removed.headers.get('set-cookie') ?? '', /koala_sid=;/, 'root did not sign them out');
+  assert.equal(preview.instance?.url, `https://${THEIRS}.${LAB_DOMAIN}`, 'root does not say their Koala goes with the account');
+  assert.equal((await asLeaving('/api/account', { method: 'DELETE', body: { confirm: 'someone-else@example.com' } })).status, 400, 'root removed an account without its email typed');
+  assert.equal((await asLeaving('/api/account', { method: 'DELETE', body: { confirm: email } })).status, 403, 'root removed an account without its password');
+  const removed = await asLeaving('/api/account', { method: 'DELETE', body: { confirm: email, password } });
+  assert.equal(removed.status, 202, removed.body);
+  assert.match(removed.setCookies.join('\n'), /koala_sid=;/, 'root did not sign them out');
   assert.equal((await asLeaving('/api/auth/me')).status, 401, 'the removed account is still signed in');
-  await until('the account gone from root', async () => {
-    const all = await people();
-    return all.some((person) => person.id === leaving.id) ? waiting(`${all.length} accounts, still including ${leaving.id}`) : true;
+  await until('the account gone from root, once their Koala and their machine said they were done', async () => {
+    const person = (await people()).find((entry) => entry.id === leaving.id);
+    if (!person) return true;
+    const removal = person.removal;
+    if (removal?.state === 'failed') throw new Hopeless(`root's removal of the account failed: ${JSON.stringify(removal)}`);
+    if (removal?.koalaAway) throw new Hopeless(`root's removal waits for their Koala, which is away${removal.koalaAway.machine ? ` on ${removal.koalaAway.machine}` : ''} since ${removal.koalaAway.since ?? 'it began'}`);
+    if (removal?.machinesAway?.length) throw new Hopeless(`root's removal waits for machines that are away: ${removal.machinesAway.map((away) => `${away.machine} since ${away.since}`).join(', ')}`);
+    return waiting(`root still lists ${leaving.id}${removal ? `, its removal ${removal.state ?? 'under way'}` : ''}`);
   }, gone);
-  await until('their instance let go of', async () => {
-    const all = await instances();
-    return all.includes(theirInstance) ? waiting(`root still lists ${theirInstance}`) : true;
-  }, gone);
-  console.log('  the instance points at root; the account removed itself there, signed out at once, its instance let go of');
-
-  const users = (await kubectl(`-n nowrinkles exec instance-mongo-0 -- sh -c 'mongosh -u admin -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin provisioning --quiet --eval "db.users.countDocuments()"'`)).trim();
-  assert.equal(users, '1', 'the instance holds someone other than its owner');
+  assert.doesNotMatch(await instances(), new RegExp(theirKoala.id), `root still lists their Koala ${theirKoala.id}`);
+  const joinLeft = (await sh(theirKoala.vm, 'for f in /usr/local/bin/k3s /etc/sudoers.d/koala-k3s /etc/koala/machine-k3s /etc/systemd/system/k3s.service.d/koala-firewall.conf ~/.config/koala/machine.json ~/.config/systemd/user/koala-machine.service; do sudo test -e $f && echo $f; done; true')).trim();
+  assert.equal(joinLeft, '', `their machine kept ${joinLeft}`);
+  console.log('  root removed the account last, after their Koala removed them and their machine uninstalled what the join put there');
   console.log('\ninstance live — PASS');
 }
 
