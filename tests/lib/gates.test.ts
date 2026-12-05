@@ -262,6 +262,10 @@ describe('checking a release before tagging it', () => {
   it('runs root-metrics-live among the VM suites, packed with the memory of the lab root it stands up', () => {
     expect(VM_SUITES.find((suite) => suite.script === 'root-metrics-live')).toEqual({ script: 'root-metrics-live', memoryMB: 12288 });
   });
+
+  it('packs routing-live with the memory of its lab root and the owner\'s machine VM', () => {
+    expect(VM_SUITES.find((suite) => suite.script === 'routing-live')).toEqual({ script: 'routing-live', memoryMB: 24576 });
+  });
 });
 
 describe('which ship steps a run takes', () => {

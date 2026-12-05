@@ -57,14 +57,14 @@ export const labSide = (tlsPort: number, ca: string, host = `app.${LAB_DOMAIN}`)
 
 export interface StoodUp extends LabRootVm { ca: string; setupCode: string }
 
-export interface StandUp { repo: string; commit: string; work: string; k3sUrl: string; env?: Record<string, string>; composeEnv?: Record<string, string>; keep: (vm: DisposableVm) => void }
+export interface StandUp { repo: string; commit: string; work: string; k3sUrl: string; env?: Record<string, string>; composeEnv?: Record<string, string>; backendEnv?: Record<string, string>; keep: (vm: DisposableVm) => void }
 
-export async function standUpRoot(label: string, { repo, commit, work, k3sUrl, env = {}, composeEnv = {}, keep }: StandUp): Promise<StoodUp> {
+export async function standUpRoot(label: string, { repo, commit, work, k3sUrl, env = {}, composeEnv = {}, backendEnv = {}, keep }: StandUp): Promise<StoodUp> {
   const root = await labRootVm(label, await findFreePort(), 12288, 60, keep);
   const { vm } = root;
   execFileSync('git', ['-C', repo, 'push', '-q', '--force', originOf(vm), `${commit}:refs/heads/candidate`], { env: { ...process.env, ...gitSshTo(vm) } });
   await sh(vm, `sudo git clone -q ${ROOT_ORIGIN} ${ROOT_REPO} && sudo git -C ${ROOT_REPO} checkout -q --detach ${commit}`);
-  await sh(vm, 'sudo bash -s', false, bootstrapScript(k3sUrl, env, composeEnv));
+  await sh(vm, 'sudo bash -s', false, bootstrapScript(k3sUrl, env, composeEnv, backendEnv));
   const setupCode = setupCodeFrom(await sh(vm, 'sudo cat /tmp/bootstrap.log'));
   await sh(vm, 'sudo systemctl start nowrinkles.service nowrinkles-workers.service');
   const ca = join(work, `${label}-ca.crt`);

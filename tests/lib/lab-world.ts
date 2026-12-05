@@ -66,9 +66,11 @@ export interface LabWorld {
   teardown: () => Promise<void>;
 }
 
-export async function labWorld(suite: string, repo: string, say: (line: string) => void): Promise<LabWorld>;
-export async function labWorld(suite: string, repo: string, say: (line: string) => void, options: { mailbox: true }): Promise<LabWorld & { mailbox: Mailbox }>;
-export async function labWorld(suite: string, repo: string, say: (line: string) => void, options: { mailbox?: boolean } = {}): Promise<LabWorld & { mailbox?: Mailbox }> {
+export interface LabWorldOptions { mailbox?: boolean; backendEnv?: Record<string, string> }
+
+export async function labWorld(suite: string, repo: string, say: (line: string) => void, options?: LabWorldOptions & { mailbox?: false }): Promise<LabWorld>;
+export async function labWorld(suite: string, repo: string, say: (line: string) => void, options: LabWorldOptions & { mailbox: true }): Promise<LabWorld & { mailbox: Mailbox }>;
+export async function labWorld(suite: string, repo: string, say: (line: string) => void, options: LabWorldOptions = {}): Promise<LabWorld & { mailbox?: Mailbox }> {
   const stamp = Date.now().toString(36);
   const vms: DisposableVm[] = [];
   const keep = (vm: DisposableVm) => { vms.push(vm); };
@@ -90,7 +92,7 @@ export async function labWorld(suite: string, repo: string, say: (line: string) 
     const atCandidate = (file: string) => execFileSync('git', ['show', `${candidate}:${file}`], { cwd: repo, encoding: 'utf8' });
     const mail = options.mailbox ? mailboxOf(atCandidate('docker-compose.mailpit.yml'), atCandidate('docker-compose.mail.yml')) : undefined;
     say('root: a disposable AlmaLinux 10 VM bootstrapped by the real bootstrap.sh in lab mode, its registry given the image and its API opened to the lab');
-    const root = await standUpRoot(`${suite}-root-${stamp}`, { repo, commit: candidate, work, k3sUrl: k3s.url, keep, ...(mail ? { composeEnv: { MAIL_RELAYHOST: mail.relayhost } } : {}) });
+    const root = await standUpRoot(`${suite}-root-${stamp}`, { repo, commit: candidate, work, k3sUrl: k3s.url, keep, ...(mail ? { composeEnv: { MAIL_RELAYHOST: mail.relayhost } } : {}), ...(options.backendEnv ? { backendEnv: options.backendEnv } : {}) });
     let mailbox: Mailbox | undefined;
     if (mail) {
       say(`a mailbox: Mailpit from docker-compose.mailpit.yml on root, root's mail server relaying to it (MAIL_RELAYHOST=${mail.relayhost}), its API read through an ssh tunnel`);

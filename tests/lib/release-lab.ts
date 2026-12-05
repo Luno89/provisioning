@@ -120,11 +120,23 @@ function composeEnvLine(name: string, value: string): string {
   return `printf '%s\\n' ${quotedForShell(`${name}=${value}`)} >> ${COMPOSE_ENV}`;
 }
 
-export const bootstrapScript = (k3sUrl: string, env: Record<string, string> = {}, composeEnv: Record<string, string> = {}): string => [
+const BACKEND_DROP_IN = '/etc/systemd/system/nowrinkles.service.d';
+
+function backendUnitLines(settings: Record<string, string>): string[] {
+  const lines = Object.entries(settings).map(([name, value]) => {
+    if (!/^[A-Z_][A-Z0-9_]*$/.test(name)) throw new Error(`${JSON.stringify(name)} is not a setting's name`);
+    if (!/^[^\s'"#$%\\]+$/.test(value)) throw new Error(`${name}=${JSON.stringify(value)} cannot be given to root's backend unit as typed`);
+    return quotedForShell(`Environment=${name}=${value}`);
+  });
+  return lines.length ? [`install -d -m 755 ${BACKEND_DROP_IN}`, `printf '%s\\n' '[Service]' ${lines.join(' ')} > ${BACKEND_DROP_IN}/suite.conf`] : [];
+}
+
+export const bootstrapScript = (k3sUrl: string, env: Record<string, string> = {}, composeEnv: Record<string, string> = {}, backendEnv: Record<string, string> = {}): string => [
   'set -euo pipefail',
   `export K3S_MIRROR=${k3sUrl} CERTIFICATES=internal DOMAIN=${LAB_DOMAIN} PUBLIC_URL=${ROOT_URL}`,
   ...Object.entries(env).map(([name, value]) => `export ${name}=${quotedForShell(value)}`),
   ...(Object.keys(composeEnv).length ? [`[ -f ${COMPOSE_ENV} ] || install -m 600 /dev/null ${COMPOSE_ENV}`, ...Object.entries(composeEnv).map(([name, value]) => composeEnvLine(name, value))] : []),
+  ...backendUnitLines(backendEnv),
   `bash ${ROOT_REPO}/scripts/root-node/bootstrap.sh > /tmp/bootstrap.log 2>&1 || { tail -60 /tmp/bootstrap.log; exit 1; }`,
 ].join('\n');
 
