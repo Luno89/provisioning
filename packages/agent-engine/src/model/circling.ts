@@ -36,3 +36,13 @@ export function circlingNudge(thinking: string): string {
 
 export const circlingNotice = (why: string) =>
   `its thinking went in circles (${why}); it was asked again, shown where it was stuck and told to decide`;
+
+export function silentNudge(thinking: string): string {
+  return [
+    'You ended your turn without an answer: everything you wrote stayed in your thinking, so nobody saw it and no tool was called.',
+    ...(thinking.trim() ? ['This is what you had written:', '', whereItCircled(thinking), ''] : []),
+    'Give your answer now, outside your thinking, or call the tool you need.',
+  ].join('\n');
+}
+
+export const silentNotice = 'it ended its turn with nothing but its thinking; it was asked again for its answer, shown what it had written';

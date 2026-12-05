@@ -106,7 +106,7 @@ export {
 } from './model/sampling.js';
 export { resolveSampling } from './model/pack-sampling.js';
 export { getModelRateLimiterSnapshot, type ModelRateLimitBucketSnapshot } from './model/model-rate-limiter.js';
-export { sameCircle, circlingNudge, circlingNotice } from './model/circling.js';
+export { sameCircle, circlingNudge, circlingNotice, silentNudge, silentNotice } from './model/circling.js';
 
 // Stream Parser
 export {

@@ -785,4 +785,24 @@ export const DECISIONS: Decision[] = [
     ],
     reading: 'Ship runs one live suite, model-live, that provisions the shared model from nothing: TabbyAPI serving the pinned model on this machine\'s GPU, made the Koala\'s default and proven to answer. The live suites that need a model declare it and run after that suite, which ship reruns whenever one of them reruns; a suite that finds no ready shared model fails at once saying why.',
   },
+  {
+    id: 'empty-turn-asked-again',
+    subject: 'A model that ends its turn with nothing but its thinking',
+    terms: ['ask it again', 'empty turn', 'unclosed thinking'],
+    words: [
+      { at: '2026-12-05T03:54', text: 'go with 1, ask it again' },
+    ],
+    reading: 'When a model ends a turn with no answer and no tool call, its words left in its thinking, Koala asks it again for its answer, showing it what it had written, and the person sees that it was asked; a model that ends the same way again ends the run as one that said nothing.',
+  },
+  {
+    id: 'live-suites-not-on-model-output',
+    subject: 'Live suites that would hinge on what a model says',
+    terms: ['models answer', 'rely on the output', 'hooked up'],
+    words: [
+      { at: '2026-12-05T03:55', text: 'I\'m not sure we should be relying on a models answer for a test tho' },
+      { at: '2026-12-05T03:55', text: 'is there any way to avoid that?' },
+      { at: '2026-12-05T04:32', text: 'I think thats ok as long as we have test that prove end to end the model could be hooked up, I just don\'t want to rely on the output' },
+    ],
+    reading: 'A live suite that drives agents runs them on the scripted model, every other part of Koala real, so it fails only when Koala breaks; the scripted model is offered to ship\'s live suites as it is to check runs, and never for real work. model-live keeps proving end to end that a real model is provisioned, made the default and answers, without judging what it says. Whether a real model can do a task is measured on the bench, not gated.',
+  },
 ];

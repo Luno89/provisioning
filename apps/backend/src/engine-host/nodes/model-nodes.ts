@@ -2,6 +2,8 @@ import {
   callModel,
   circlingNotice,
   circlingNudge,
+  silentNotice,
+  silentNudge,
   createMonitorSet,
   fittedMaxTokens,
   createRunState,
@@ -186,12 +188,25 @@ export function createModelNodes(services: ModelNodeServices): NodeImplementatio
 
       let { answered: result, circled: why } = await ask(messages);
       let before: string | undefined;
-      while (result.interrupted && why && !(before !== undefined && sameCircle(before, result.thinking))) {
-        before = result.thinking;
-        run.emit({ type: 'notice', level: 'warn', nodeId: node.id, message: circlingNotice(why) } as never);
+      let silentBefore: string | undefined;
+      const saidNothing = () => !result.interrupted && replyExit({ ...result, id: '' }) === 'empty';
+      while (
+        (result.interrupted && why && !(before !== undefined && sameCircle(before, result.thinking)))
+        || (saidNothing() && !(silentBefore !== undefined && sameCircle(silentBefore, result.thinking)))
+      ) {
+        let nudge: string;
+        if (result.interrupted && why) {
+          before = result.thinking;
+          run.emit({ type: 'notice', level: 'warn', nodeId: node.id, message: circlingNotice(why) } as never);
+          nudge = circlingNudge(result.thinking);
+        } else {
+          silentBefore = result.thinking;
+          run.emit({ type: 'notice', level: 'warn', nodeId: node.id, message: silentNotice } as never);
+          nudge = silentNudge(result.thinking);
+        }
         monitors = watching();
         state = createRunState();
-        ({ answered: result, circled: why } = await ask([...messages, { role: 'user', content: circlingNudge(result.thinking) }]));
+        ({ answered: result, circled: why } = await ask([...messages, { role: 'user', content: nudge }]));
       }
 
       const reply: ModelReply = {

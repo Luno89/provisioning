@@ -104,6 +104,14 @@ const sseResponse = (frames: readonly Frame[]): Response => ({
   })(),
 } as unknown as Response);
 
+const askedAgainWith = (fetchImpl: { mock: { calls: unknown[][] } }): { role: string; content: string } => {
+  expect(fetchImpl.mock.calls).toHaveLength(2);
+  const second = JSON.parse((fetchImpl.mock.calls[1] as unknown as [string, { body: string }])[1].body) as { messages: { role: string; content: string }[] };
+  const nudge = second.messages.at(-1)!;
+  expect(nudge.role).toBe('user');
+  return nudge;
+};
+
 const offeredIn = (sent: { tools?: unknown[] }): string[] => (sent.tools ?? []).map((tool) => (tool as { function: { name: string } }).function.name);
 
 function observed() {
@@ -363,10 +371,7 @@ describe('calling the model', () => {
     const result = await runV2({ ...services, streamMonitors: () => [spinning()] }, 'sandboxed', TOOL_ROUNDS_V2, { bus, traces });
 
     expect(result.outcome).toBe('ok');
-    expect(fetchImpl).toHaveBeenCalledTimes(2);
-    const second = JSON.parse((fetchImpl.mock.calls[1] as unknown as [string, { body: string }])[1].body) as { messages: { role: string; content: string }[] };
-    const nudge = second.messages.at(-1)!;
-    expect(nudge.role).toBe('user');
+    const nudge = askedAgainWith(fetchImpl);
     expect(nudge.content).toContain('going in circles');
     expect(nudge.content).toContain('should I run the spec or write my own?');
     expect(events.find((event) => event.type === 'notice')).toMatchObject({
@@ -390,6 +395,43 @@ describe('calling the model', () => {
 
     expect(result.outcome).toBe('interrupted');
     expect(result.reason).toContain('caught looping (spinning)');
+    expect(model).toHaveBeenCalledTimes(2);
+  });
+
+  it('asks again when the model ends its turn with its answer left in its thinking, showing it what it wrote, and goes on with the answer', async () => {
+    let calls = 0;
+    const fetchImpl = vi.fn(async () => {
+      calls += 1;
+      return sseResponse(calls === 1
+        ? [{ choices: [{ delta: { reasoning_content: 'The module installs and its two tests pass. Summary: I added the field and its view.' }, finish_reason: 'stop' }] }]
+        : [{ choices: [{ delta: { content: 'I added the field and its view; the module installs and its tests pass.' }, finish_reason: 'stop' }] }]);
+    });
+    vi.stubGlobal('fetch', fetchImpl);
+    const { services } = world();
+    const { bus, events, traces } = observed();
+
+    const result = await runV2(services, 'sandboxed', TOOL_ROUNDS_V2, { bus, traces });
+
+    expect(result.outcome).toBe('ok');
+    const nudge = askedAgainWith(fetchImpl);
+    expect(nudge.content).toContain('ended your turn without an answer');
+    expect(nudge.content).toContain('Summary: I added the field and its view.');
+    expect(events.find((event) => event.type === 'notice')).toMatchObject({
+      level: 'warn',
+      message: 'it ended its turn with nothing but its thinking; it was asked again for its answer, shown what it had written',
+    });
+    const call = traces.find((trace) => trace.kind === 'call-model');
+    expect((call?.outputs as { content: string }).content).toBe('I added the field and its view; the module installs and its tests pass.');
+  });
+
+  it('ends the run as one that said nothing when the model, asked again, ends its turn in the same thinking', async () => {
+    const model = streamed({ choices: [{ delta: { reasoning_content: 'Summary: I added the field and its view.' }, finish_reason: 'stop' }] });
+    const { services } = world();
+
+    const result = await runV2(services, 'sandboxed');
+
+    expect(result.outcome).toBe('failed');
+    expect(result.reason).toBe('stopped without saying what it did');
     expect(model).toHaveBeenCalledTimes(2);
   });
 
