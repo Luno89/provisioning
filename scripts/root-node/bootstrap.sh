@@ -222,12 +222,13 @@ npx tsx apps/backend/src/scripts/root-services.ts --compose "docker compose" mon
 docker compose -f docker-compose.mail.yml up -d
 ok "Mongo, Temporal, Headscale, Caddy and the mail server running"
 if [ "$LAB" -eq 1 ]; then
-  until docker cp nowrinkles-caddy:/data/caddy/pki/authorities/local/root.crt "$LAB_CA" 2>/dev/null; do
+  CADDY_AUTHORITY="$(mktemp)"
+  until docker cp nowrinkles-caddy:/data/caddy/pki/authorities/local/root.crt "$CADDY_AUTHORITY" 2>/dev/null; do
     [ "$(docker inspect -f '{{.State.Running}}' nowrinkles-caddy 2>/dev/null)" = true ] || die "Caddy is not running: docker logs nowrinkles-caddy, and /var/log/koala-caddy/caddy.log"
     sleep 1
   done
-  restorecon "$LAB_CA"
-  update-ca-trust extract
+  bash scripts/root-node/lab-trust.sh "$CADDY_AUTHORITY" || die "this lab host could not trust Caddy's own certificate authority; the step says why above"
+  rm -f "$CADDY_AUTHORITY"
   systemctl restart tailscaled
   ok "this host and its tailscaled trust Caddy's own certificate authority (${LAB_CA})"
 fi

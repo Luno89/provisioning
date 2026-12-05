@@ -85,10 +85,10 @@ docker stop "$CADDY" >/dev/null
 docker cp - "$CADDY:/" < "$FROM/caddy-data.tar"
 docker start "$CADDY" >/dev/null
 if [ "$(setting CERTIFICATES "$COMPOSE_ENV")" = internal ]; then
-  docker cp "$CADDY:/data/caddy/pki/authorities/local/root.crt" /etc/pki/ca-trust/source/anchors/koala-lab.crt
-  chmod 644 /etc/pki/ca-trust/source/anchors/koala-lab.crt
-  restorecon /etc/pki/ca-trust/source/anchors/koala-lab.crt
-  update-ca-trust extract
+  CADDY_AUTHORITY="$(mktemp)"
+  docker cp "$CADDY:/data/caddy/pki/authorities/local/root.crt" "$CADDY_AUTHORITY"
+  bash "$REPO_DIR/scripts/root-node/lab-trust.sh" "$CADDY_AUTHORITY" || die "this lab host could not trust the restored authority; the step says why above"
+  rm -f "$CADDY_AUTHORITY"
   ok "Caddy's certificates restored, and this lab host trusts the restored authority"
 else
   ok "Caddy's certificates restored"
