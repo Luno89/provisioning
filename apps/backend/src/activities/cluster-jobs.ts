@@ -1,5 +1,5 @@
 import { ApplicationFailure } from '@temporalio/common';
-import { assessWorkload, ROLLOUT_KINDS, rolloutOfOne } from '@koala/provision';
+import { assessWorkload, ROLLOUT_KINDS, rolloutOfOne, type CrashTries } from '@koala/provision';
 import type { ClusterAccess } from '../infrastructure/index.js';
 import { failureOf } from '@koala/engine-core/failures';
 import { messageOf, waitingOn } from './failure-reasons.js';
@@ -46,12 +46,13 @@ function askedAgainUnlessFinal(what: string): (failure: unknown) => undefined {
 
 export async function waitUntilRolledOut(cluster: NamespacedCluster, workload: string, watch: JobWatch): Promise<void> {
   const unanswered = askedAgainUnlessFinal(`the rollout of ${workload}`);
+  const tries: CrashTries = {};
   for (;;) {
     watch.beat(workload);
     watch.stopped?.();
     const listed = await cluster.kubectl(['get', ROLLOUT_KINDS, '-o', 'json']).then((said) => JSON.parse(said) as unknown, unanswered);
     if (listed !== undefined) {
-      const rollout = rolloutOfOne(listed, workload);
+      const rollout = rolloutOfOne(listed, workload, tries);
       if (rollout.state === 'done') return;
       if (rollout.state === 'hopeless') throw ApplicationFailure.nonRetryable(`${workload} cannot become ready: ${rollout.reason}`);
     }

@@ -1,4 +1,5 @@
 import { proxyActivities, sleep, log } from '@temporalio/workflow';
+import type { CrashTries } from '@koala/provision';
 import type { CheckWorkloadArgs, CheckWorkloadResult } from '../activities/CheckWorkloadActivity.js';
 import { LIVE_ACTIVITY } from '../platform/lib/activity-liveness.js';
 import { ACTIVITY_RETRY } from '../platform/lib/activity-retry.js';
@@ -17,8 +18,11 @@ export interface WorkloadVerdict {
 export async function awaitWorkload(args: CheckWorkloadArgs): Promise<WorkloadVerdict> {
   const name = args.namespace ?? args.name;
   let told: string | undefined;
+  let tries: CrashTries | undefined;
   for (;;) {
-    const { health, reason } = await CheckWorkloadActivity({ ...args, ...(told === undefined ? {} : { told }) });
+    const checked = await CheckWorkloadActivity({ ...args, ...(told === undefined ? {} : { told }), ...(tries === undefined ? {} : { tries }) });
+    const { health, reason } = checked;
+    tries = checked.tries ?? tries;
 
     if (health === 'healthy') {
       log.info(`Workload for ${name} is running`);

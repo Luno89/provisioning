@@ -81,7 +81,21 @@ describe('checking a workload', () => {
   it('is still starting while the deployment has not seen its new spec, though the old pods are ready', async () => {
     access.kubectl.mockResolvedValueOnce(listed([{ ...shop, metadata: { ...shop.metadata, generation: 3 } }, set('shop-2', '2'), pod('shop-2-a', 'shop-2', true)]));
     const read = await CheckWorkloadActivity({ name: 'shop', clusterId: 'machine-desk', reach: DESK }, { access });
-    expect(read).toEqual({ health: 'starting', reason: 'deployment/shop has not seen its new spec' });
+    expect(read).toEqual({ health: 'starting', reason: 'deployment/shop has not seen its new spec', tries: {} });
+  });
+
+  it('gives a crashing app three tries, carried from one check to the next, before it is unhealthy', async () => {
+    const crashing = (restartCount: number) => ({ kind: 'Pod', metadata: { name: 'shop-2-a', ownerReferences: [{ kind: 'ReplicaSet', name: 'shop-2' }] }, status: { phase: 'Running', containerStatuses: [{ ready: false, restartCount, state: { waiting: { reason: 'CrashLoopBackOff' } }, lastState: { terminated: { exitCode: 1, finishedAt: '2026-12-05T12:00:00Z' } } }] } });
+    const down = { ...shop, status: { ...shop.status, availableReplicas: 0 } };
+    const check = async (restartCount: number, tries?: Awaited<ReturnType<typeof CheckWorkloadActivity>>['tries']) => {
+      access.kubectl.mockResolvedValueOnce(listed([down, set('shop-2', '2'), crashing(restartCount)]));
+      return CheckWorkloadActivity({ name: 'shop', clusterId: 'machine-desk', reach: DESK, tries }, { access });
+    };
+    const first = await check(4);
+    expect(first).toMatchObject({ health: 'starting', reason: 'deployment/shop has 0 of 1 available; shop-2-a crashed 1 of 3 tries' });
+    const second = await check(5, first.tries);
+    expect(second.health).toBe('starting');
+    expect(await check(6, second.tries)).toEqual({ health: 'unhealthy', reason: 'shop-2-a: CrashLoopBackOff, on 3 tries' });
   });
 
   it('writes what the app waits on to its deploy log when it changes, and not again while it stays the same', async () => {
@@ -177,19 +191,22 @@ describe('readying a machine\'s GPUs', () => {
     expect(reads).toBe(3);
   });
 
-  it('fails with what to do when the plugin\'s pod cannot keep running, and reads only the nodes, the plugin and its pods\' events', async () => {
+  it('fails with what to do once the plugin\'s pod has crashed on three tries, and reads only the nodes, the plugin and its pods\' events', async () => {
     access.apply.mockResolvedValue('');
     const asked: string[] = [];
+    let restarts = 5;
     access.kubectl.mockImplementation(async (_target, args) => {
       asked.push(args[1]!);
       if (args[1] === 'nodes') return nodes(0);
       if (args[1] === 'daemonset') return plugin(1, 1, 0);
-      if (args[1] === 'pods') return JSON.stringify({ items: [{ kind: 'Pod', metadata: { name: 'nvidia-device-plugin-daemonset-x', ownerReferences: [{ kind: 'DaemonSet', name: 'nvidia-device-plugin-daemonset' }] }, status: { phase: 'Running', containerStatuses: [{ ready: false, restartCount: 6, state: { waiting: { reason: 'CrashLoopBackOff', message: 'back-off restarting failed container' } } }] } }] });
+      if (args[1] === 'pods') restarts += 1;
+      if (args[1] === 'pods') return JSON.stringify({ items: [{ kind: 'Pod', metadata: { name: 'nvidia-device-plugin-daemonset-x', ownerReferences: [{ kind: 'DaemonSet', name: 'nvidia-device-plugin-daemonset' }] }, status: { phase: 'Running', containerStatuses: [{ ready: false, restartCount: restarts, state: { waiting: { reason: 'CrashLoopBackOff', message: 'back-off restarting failed container' } } }] } }] });
       return none;
     });
     await expect(VerifyGpuRuntimeActivity({ clusterId: 'machine-desk', reach: DESK, vendor: 'nvidia', count: 1, machine: 'desk' }, { access }, async () => undefined))
       .rejects.toThrow(/^the NVIDIA device plugin cannot run on desk: .*CrashLoopBackOff.*\. Run the command from My Machines again on it, which offers to install NVIDIA's CDI support \(the NVIDIA Container Toolkit\), restart k3s there once it is installed, then deploy again\.$/);
     expect([...new Set(asked)].sort()).toEqual(['daemonset', 'events', 'nodes', 'pods']);
+    expect(restarts).toBe(8);
   });
 
   it('refuses a deploy that did not say how many GPUs it uses, touching nothing', async () => {

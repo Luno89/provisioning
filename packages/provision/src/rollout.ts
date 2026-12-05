@@ -75,6 +75,17 @@ function waitsForRoom(pod: Item): string | undefined {
   return unplaced ? `${pod.metadata?.name} waits for room: ${unplaced.message ?? unplaced.reason ?? 'the scheduler has not placed it'}` : undefined;
 }
 
+export type CrashTries = Record<string, { world: number; first: number }>;
+
+export const TRIES_BEFORE_FINAL = 3;
+
+function tried(tries: CrashTries, crash: Crash, world: number): number {
+  const known = tries[crash.name];
+  const counted = known && known.world === world ? known : { world, first: crash.restarts };
+  tries[crash.name] = counted;
+  return crash.restarts - counted.first + 1;
+}
+
 export interface RolloutOptions {
   none?: 'done' | 'rolling';
 }
@@ -127,17 +138,19 @@ function jobSeen(items: readonly Item[], job: Item, judged: boolean): Seen {
 
 type Verdict = { final: string } | { note: string };
 
-function verdictOn(crash: Crash, own: Seen, seen: readonly Seen[]): Verdict {
+function verdictOn(crash: Crash, own: Seen, seen: readonly Seen[], tries: CrashTries): Verdict {
   const others = seen.filter((other) => other !== own);
   const awaited = others.find((other) => other.state === 'changing' && other.crashes.length === 0);
   if (awaited) return { note: `${crash.name} restarts while ${awaited.waiting}` };
   const last = others.filter((other) => other.state === 'available').reduce<Seen | undefined>((a, b) => (a && a.readyAt >= b.readyAt ? a : b), undefined);
-  if (!last || crash.exitedAt > last.readyAt) return { final: crash.reason };
-  return { note: `${crash.name} restarts, and is watched for its next try now that ${last.name} is available` };
+  if (last && crash.exitedAt <= last.readyAt) return { note: `${crash.name} restarts, and is watched for its next try now that ${last.name} is available` };
+  const since = last ? ` since ${last.name} became available` : '';
+  const count = tried(tries, crash, last?.readyAt ?? 0);
+  return count >= TRIES_BEFORE_FINAL ? { final: `${crash.reason}, on ${count} tries${since}` } : { note: `${crash.name} crashed ${count} of ${TRIES_BEFORE_FINAL} tries${since}` };
 }
 
-function verdicts(judged: readonly Seen[], seen: readonly Seen[]): { own: Seen; crash: Crash; verdict: Verdict }[] {
-  return judged.flatMap((own) => own.crashes.map((crash) => ({ own, crash, verdict: verdictOn(crash, own, seen) })));
+function verdicts(judged: readonly Seen[], seen: readonly Seen[], tries: CrashTries): { own: Seen; crash: Crash; verdict: Verdict }[] {
+  return judged.flatMap((own) => own.crashes.map((crash) => ({ own, crash, verdict: verdictOn(crash, own, seen, tries) })));
 }
 
 function look(items: readonly Item[], options: RolloutOptions, only?: (workload: Item) => boolean): Look {
@@ -168,27 +181,27 @@ function look(items: readonly Item[], options: RolloutOptions, only?: (workload:
 
 const notesOf = (judged: ReturnType<typeof verdicts>, own: Seen): string[] => judged.flatMap((one) => (one.own === own && 'note' in one.verdict ? [one.verdict.note] : []));
 
-function decided(looks: readonly Look[]): Rollout {
+function decided(looks: readonly Look[], tries: CrashTries): Rollout {
   const hopeless = looks.find((looked) => looked.hopeless !== undefined)?.hopeless;
   if (hopeless) return { state: 'hopeless', reason: hopeless };
-  const judged = verdicts(looks.flatMap((looked) => looked.judged), looks.flatMap((looked) => looked.seen));
+  const judged = verdicts(looks.flatMap((looked) => looked.judged), looks.flatMap((looked) => looked.seen), tries);
   for (const { verdict } of judged) if ('final' in verdict) return { state: 'hopeless', reason: verdict.final };
   const lines = [looks.map((looked) => looked.waiting).find((line) => line !== undefined), ...judged.map(({ verdict }) => ('note' in verdict ? verdict.note : undefined))]
     .filter((line): line is string => line !== undefined);
   return lines.length > 0 ? { state: 'rolling', waiting: lines.join('; ') } : { state: 'done' };
 }
 
-export function rolloutOf(listed: unknown, options: RolloutOptions = {}): Rollout {
-  return decided([look(itemsOf(listed), options)]);
+export function rolloutOf(listed: unknown, tries: CrashTries, options: RolloutOptions = {}): Rollout {
+  return decided([look(itemsOf(listed), options)], tries);
 }
 
-export function rolloutOfOne(listed: unknown, workload: string, options: RolloutOptions = {}): Rollout {
+export function rolloutOfOne(listed: unknown, workload: string, tries: CrashTries, options: RolloutOptions = {}): Rollout {
   const [kind, name] = workload.split('/');
-  return decided([look(itemsOf(listed), options, (item) => item.kind?.toLowerCase() === kind?.toLowerCase() && item.metadata?.name === name)]);
+  return decided([look(itemsOf(listed), options, (item) => item.kind?.toLowerCase() === kind?.toLowerCase() && item.metadata?.name === name)], tries);
 }
 
-export function rolloutAcross(lists: readonly unknown[], options: RolloutOptions = {}): Rollout {
-  return decided(lists.map((listed) => look(itemsOf(listed), options)));
+export function rolloutAcross(lists: readonly unknown[], tries: CrashTries, options: RolloutOptions = {}): Rollout {
+  return decided(lists.map((listed) => look(itemsOf(listed), options)), tries);
 }
 
 export const SETUP_LABEL = 'koala.app/setup';
@@ -208,7 +221,7 @@ function jobLine(items: readonly Item[], job: Item, seen: Seen): string {
   return unplaced ? `job/${job.metadata?.name} waits for room: ${unplaced.message ?? unplaced.reason ?? 'the scheduler has not placed it'}` : seen.waiting;
 }
 
-export function releaseRollout(listed: unknown): ReleaseRollout {
+export function releaseRollout(listed: unknown, tries: CrashTries): ReleaseRollout {
   const items = itemsOf(listed);
   const workloads = items.filter((item) => WORKLOADS.has(item.kind ?? ''));
   const jobs = items.filter((item) => item.kind === 'Job' && item.metadata?.labels?.[SETUP_LABEL] !== undefined && !item.metadata.deletionTimestamp);
@@ -219,7 +232,7 @@ export function releaseRollout(listed: unknown): ReleaseRollout {
     const cannot = seen.state === 'available' ? undefined : jobRefused(items, job);
     if (cannot) return { state: 'hopeless', ...cannot };
   }
-  const judged = verdicts([...looked.judged, ...jobsSeen.map(({ seen }) => seen)], [...looked.seen, ...jobsSeen.map(({ seen }) => seen)]);
+  const judged = verdicts([...looked.judged, ...jobsSeen.map(({ seen }) => seen)], [...looked.seen, ...jobsSeen.map(({ seen }) => seen)], tries);
   for (const { crash, verdict } of judged) {
     if (!('final' in verdict)) continue;
     return crash.job === undefined ? { state: 'hopeless', reason: verdict.final } : { state: 'hopeless', reason: `job/${crash.job}: ${verdict.final}`, job: crash.job };
@@ -239,11 +252,19 @@ export function releaseRollout(listed: unknown): ReleaseRollout {
 const HOOK = 'helm.sh/hook';
 const madeSince = (item: Item, since: number): boolean => Date.parse(item.metadata?.creationTimestamp ?? '') >= Math.floor(since / 1000) * 1000;
 
-export function stuckHook(listed: unknown, since: number, now: number = Date.now()): string | undefined {
+export function stuckHook(listed: unknown, since: number, tries: CrashTries, now: number = Date.now()): string | undefined {
   const items = itemsOf(listed);
   const hooks = items.filter((item) => item.kind === 'Job' && item.metadata?.annotations?.[HOOK] && madeSince(item, since));
   const pods = items.filter((item) => item.kind === 'Pod' && !item.metadata?.deletionTimestamp && hooks.some((job) => ownedBy(item, 'Job', job.metadata?.name)));
   if (pods.length === 0) return undefined;
+  const troubles = podTroubles(pods);
+  const refusedHook = troubles.find((trouble) => trouble.kind === 'refused');
+  if (refusedHook) return `the chart's ${refusedHook.reason}`;
+  const crashes = crashesOf(troubles);
+  if (crashes.length > 0) {
+    const given = crashes.map((crash) => ({ crash, count: tried(tries, crash, 0) })).find(({ count }) => count >= TRIES_BEFORE_FINAL);
+    return given ? `the chart's ${given.crash.reason}, on ${given.count} tries` : undefined;
+  }
   const health = assessWorkload({ items: pods }, now);
   return health.health === 'unhealthy' ? `the chart's ${health.reason}` : undefined;
 }

@@ -42,7 +42,7 @@ interface PodLike {
 
 export type Trouble =
   | { kind: 'refused'; reason: string }
-  | { kind: 'crashing'; name: string; reason: string; exitedAt: number };
+  | { kind: 'crashing'; name: string; reason: string; exitedAt: number; restarts: number };
 
 function pulled(container: ContainerLike): string {
   const message = container.state?.waiting?.message;
@@ -57,7 +57,7 @@ const told = (waiting: string, container: ContainerLike): string => {
 
 function troubleOf(name: string, container: ContainerLike): Trouble | undefined {
   const waiting = container.state?.waiting?.reason;
-  if (waiting === 'CrashLoopBackOff') return { kind: 'crashing', name, reason: `${name}: ${waiting}`, exitedAt: Date.parse(container.lastState?.terminated?.finishedAt ?? '') };
+  if (waiting === 'CrashLoopBackOff') return { kind: 'crashing', name, reason: `${name}: ${waiting}`, exitedAt: Date.parse(container.lastState?.terminated?.finishedAt ?? ''), restarts: container.restartCount ?? 0 };
   if (waiting && REFUSED.has(waiting)) return { kind: 'refused', reason: `${name}: ${waiting}${PULLING.has(waiting) ? pulled(container) : told(waiting, container)}` };
   return undefined;
 }

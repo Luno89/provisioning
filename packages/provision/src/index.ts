@@ -12,7 +12,7 @@ export { k3sAnswers, k3sStep, readySince, type Kubectl } from './k3s.js';
 export { processProvider, type ProcessProvider, type ProcessSpec } from './process.js';
 export { serviceStep, type Provider, type Service, type ServiceContext } from './service.js';
 export { composeCommand, composedEnvironment, composeProvider, composeStep, type ComposeContext, type ComposeProject, type ComposeService } from './compose.js';
-export { releaseRollout, ROLLOUT_KINDS, rolloutAcross, rolloutOf, rolloutOfOne, SETUP_LABEL, stuckHook, type ReleaseRollout, type Rollout, type RolloutOptions } from './rollout.js';
+export { releaseRollout, ROLLOUT_KINDS, rolloutAcross, rolloutOf, rolloutOfOne, SETUP_LABEL, stuckHook, TRIES_BEFORE_FINAL, type CrashTries, type ReleaseRollout, type Rollout, type RolloutOptions } from './rollout.js';
 export { informer, informers, kubectlFailure, listedOnce, type ClusterWatch, type Item, type Listed, type Resource, type Watch } from './informer.js';
 export { rolledOut, workloadResources } from './rolled-out.js';
 export { chartInputs, chartStep, followRelease, INPUTS_VALUE, releaseRevision, runsInputs, type ChartCluster, type ChartContext, type ChartRelease } from './chart.js';

@@ -1,4 +1,4 @@
-import { ROLLOUT_KINDS, rolloutAcross, stuckHook } from '@koala/provision';
+import { ROLLOUT_KINDS, rolloutAcross, stuckHook, type CrashTries } from '@koala/provision';
 import type { ExecuteOptions, Reach } from '../infrastructure/index.js';
 import type { ClusterSteps } from './cluster-steps.js';
 
@@ -41,6 +41,7 @@ export async function applyWatched(
   wait: Pause = pause,
 ): Promise<void> {
   const since = Date.now();
+  const tries: CrashTries = {};
   const stop = new AbortController();
   const stopWith = () => stop.abort(watched.signal?.reason);
   if (watched.signal?.aborted) stopWith();
@@ -61,8 +62,8 @@ export async function applyWatched(
         continue;
       }
       unread = '';
-      const rollout = rolloutAcross(read.lists);
-      const hopeless = read.lists.map((listed) => stuckHook(listed, since)).find((reason) => reason !== undefined)
+      const rollout = rolloutAcross(read.lists, tries);
+      const hopeless = read.lists.map((listed) => stuckHook(listed, since, tries)).find((reason) => reason !== undefined)
         ?? (rollout.state === 'hopeless' ? rollout.reason : undefined);
       if (hopeless) {
         stop.abort(new Error(hopeless));
@@ -77,10 +78,11 @@ export async function applyWatched(
 
 export async function untilRolledOut(steps: Pick<ClusterSteps, 'access'>, watched: Watched, wait: Pause = pause): Promise<void> {
   let said = '';
+  const tries: CrashTries = {};
   for (;;) {
     const read = await readAll(steps, watched);
     const now = 'unread' in read ? `what ${watched.what} made could not be read: ${read.unread}` : undefined;
-    const rollout = 'lists' in read ? rolloutAcross(read.lists, { none: 'done' }) : undefined;
+    const rollout = 'lists' in read ? rolloutAcross(read.lists, tries, { none: 'done' }) : undefined;
     if (rollout?.state === 'done') return;
     if (rollout?.state === 'hopeless') throw new CannotRollOut(watched.what, rollout.reason);
     const waiting = now ?? (rollout?.state === 'rolling' ? `${watched.what} waits: ${rollout.waiting}` : '');

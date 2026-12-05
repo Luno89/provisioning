@@ -4,7 +4,7 @@ import { setTimeout } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { ignore } from '@koala/engine-core/failures';
 import type { GpuVendor } from '@koala/engine-core';
-import { rolloutOfOne, type Rollout } from '@koala/provision';
+import { rolloutOfOne, type CrashTries, type Rollout } from '@koala/provision';
 import { advertisedGpus, GPU_PLUGINS, gpuPluginState, runtimeRefused, type Reach } from '../infrastructure/index.js';
 import type { ClusterSteps } from './cluster-steps.js';
 import { handedReach } from './handed-reach.js';
@@ -45,6 +45,7 @@ export async function VerifyGpuRuntimeActivity(args: VerifyGpuRuntimeArgs, steps
   await steps.access.apply(reach, await readFile(path.join(REPO, plugin.manifest), 'utf8'));
   const want = { vendor: args.vendor, count: args.count };
   let said = '';
+  const tries: CrashTries = {};
   for (;;) {
     const [nodes, plugins, pods, events] = await Promise.all([
       read(['get', 'nodes', '-o', 'json']),
@@ -55,7 +56,7 @@ export async function VerifyGpuRuntimeActivity(args: VerifyGpuRuntimeArgs, steps
     const refused = 'json' in events ? runtimeRefused(events.json) : undefined;
     const listed = 'json' in plugins && 'json' in pods ? { items: [plugins.json, ...((pods.json as { items?: unknown[] }).items ?? [])] } : undefined;
     const rollout: Rollout = refused ? { state: 'hopeless', reason: refused }
-      : listed ? rolloutOfOne(listed, `daemonset/${plugin.daemonSet}`)
+      : listed ? rolloutOfOne(listed, `daemonset/${plugin.daemonSet}`, tries)
       : { state: 'rolling', waiting: `its pods could not be read: ${'unread' in plugins ? plugins.unread : 'unread' in pods ? pods.unread : 'no answer'}` };
     const advertised = 'json' in nodes ? advertisedGpus(nodes.json, plugin.resource) : 0;
     const state = gpuPluginState(want, advertised, rollout, machine);

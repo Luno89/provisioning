@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import type { Judged } from '@koala/engine-core/until';
 import { listedOnce, type ClusterWatch } from './informer.js';
 import { rolledOut, workloadResources } from './rolled-out.js';
-import { releaseRollout, type ReleaseRollout } from './rollout.js';
+import { releaseRollout, type CrashTries, type ReleaseRollout } from './rollout.js';
 import type { Progress, Step, StepName, StepState } from './steps.js';
 
 export interface ChartCluster extends ClusterWatch {
@@ -76,7 +76,7 @@ export async function runsInputs(ctx: ChartContext, release: ChartRelease): Prom
 const resourcesOf = (release: Pick<ChartRelease, 'release' | 'namespace'>) => workloadResources(release.namespace, `app.kubernetes.io/instance=${release.release}`);
 
 async function rolloutOfRelease(ctx: ChartContext, release: Pick<ChartRelease, 'release' | 'namespace'>): Promise<ReleaseRollout> {
-  return releaseRollout(await listedOnce(ctx.cluster, resourcesOf(release)));
+  return releaseRollout(await listedOnce(ctx.cluster, resourcesOf(release)), {});
 }
 
 async function stateOf(ctx: ChartContext, release: ChartRelease): Promise<StepState> {
@@ -115,8 +115,9 @@ export function chartStep(name: StepName, release: ChartRelease): Step<ChartCont
 }
 
 export async function followRelease(ctx: ChartContext, release: Pick<ChartRelease, 'release' | 'namespace'>, what: string, progress: Progress): Promise<void> {
+  const tries: CrashTries = {};
   await rolledOut(ctx.cluster, what, resourcesOf(release), (listed): Judged<true> | Promise<Judged<true>> => {
-    const rollout = releaseRollout(listed);
+    const rollout = releaseRollout(listed, tries);
     if (rollout.state === 'done') return { done: true };
     if (rollout.state === 'rolling') return { waiting: `waiting for ${rollout.waiting.join('; ')}` };
     const { reason, job } = rollout;

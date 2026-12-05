@@ -1,6 +1,6 @@
 import fs from 'node:fs/promises';
 import { failureOf, ignore } from '@koala/engine-core/failures';
-import { ROLLOUT_KINDS, rolloutOf, type WorkloadHealth } from '@koala/provision';
+import { ROLLOUT_KINDS, rolloutOf, type CrashTries, type WorkloadHealth } from '@koala/provision';
 import { namespaceOf, type Reach } from '../infrastructure/index.js';
 import type { ClusterSteps } from './cluster-steps.js';
 import { handedReach } from './handed-reach.js';
@@ -13,11 +13,13 @@ export interface CheckWorkloadArgs {
   kubeconfig?: string | undefined;
   logFile?: string | undefined;
   told?: string | undefined;
+  tries?: CrashTries | undefined;
 }
 
 export interface CheckWorkloadResult {
   health: WorkloadHealth;
   reason: string;
+  tries?: CrashTries;
 }
 
 export async function CheckWorkloadActivity(args: CheckWorkloadArgs, steps: Pick<ClusterSteps, 'access'>): Promise<CheckWorkloadResult> {
@@ -34,8 +36,9 @@ export async function CheckWorkloadActivity(args: CheckWorkloadArgs, steps: Pick
     if (failure.kind === 'final') return { health: 'unhealthy', reason: `the workload could not be read: ${failure.reason}` };
     return waiting('unknown', `the workload cannot be read yet: ${failure.reason}`);
   }
-  const rollout = rolloutOf(listed);
+  const tries: CrashTries = { ...args.tries };
+  const rollout = rolloutOf(listed, tries);
   if (rollout.state === 'done') return { health: 'healthy', reason: '' };
   if (rollout.state === 'hopeless') return { health: 'unhealthy', reason: rollout.reason };
-  return waiting('starting', rollout.waiting);
+  return { ...(await waiting('starting', rollout.waiting)), tries };
 }
