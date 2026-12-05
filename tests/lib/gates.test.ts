@@ -130,10 +130,10 @@ describe('the gates', () => {
     expect(SHIP_STEPS.map((step) => step.script)).toContain('test:v1-live');
   });
 
-  it('provision the shared model in a suite of its own, after v1 and the mechanics checks, which need no model up, and run every suite that needs it after it', () => {
+  it('provision the shared model in a suite of its own, after v1 and the mechanics checks, which need no model up, and run the Odoo story on a scripted model, not on what the shared model says', () => {
     expect(unmetNeeds(SHIP_STEPS)).toBeUndefined();
     expect(SHIP_STEPS.filter((step) => step.provides?.includes('model')).map((step) => step.script)).toEqual(['test:model-live']);
-    expect(SHIP_STEPS.find((step) => step.script === 'test:odoo-release-live')?.needs).toEqual(['model']);
+    expect(SHIP_STEPS.find((step) => step.script === 'test:odoo-release-live')?.needs).toBeUndefined();
     const order = SHIP_STEPS.map((step) => step.script);
     expect(order.indexOf('test:model-live')).toBeGreaterThan(Math.max(order.indexOf('test:checks-live'), order.indexOf('test:v1-live')));
   });

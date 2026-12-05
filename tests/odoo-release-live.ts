@@ -11,7 +11,10 @@ import { labelValue } from '../apps/backend/src/engine-host/sandboxes/workspace.
 import { devInKoala, devKoalaApi, devKoalaDatabase, devKoalaEnv, devKoalaTemporal, devKubectl, devKubectlCluster, devOwner, devPortForward, type DevPortForward } from './lib/dev-stack.js';
 import { madeHere } from './lib/made-here.js';
 import { storyRunEnded } from './lib/run-ended.js';
-import { SHARED_MODEL, sharedModelState, type SharedModelListing } from './lib/shared-model.js';
+import { adoptionStoryScript } from './lib/adoption-story-script.js';
+import { serveScript } from './lib/scripted-model-server.js';
+import { itemRef } from '../apps/backend/src/releases/lib/app-drift.js';
+import { SCRIPTED_MODEL } from '../apps/backend/src/checks/index.js';
 import { groveRunWorkflowId, type AgentRunOutcome } from '../apps/backend/src/engine-host/temporal/contracts.js';
 import { until, waiting } from './lib/until.js';
 
@@ -139,9 +142,6 @@ async function main(): Promise<void> {
   const db = await devKoalaDatabase();
   await db.init();
   const http = axios.create({ baseURL: BASE, proxy: false, timeout: 60_000, validateStatus: () => true, headers: { Cookie: owner.cookie } });
-  const model = sharedModelState((await http.get('/deployments')).data as SharedModelListing[], ((await http.get('/models/default')).data as { defaultModelId: string | null }).defaultModelId);
-  if (!model.ready) throw new Error(`the story needs the shared model: ${model.why}`);
-  console.log(`[0] the story runs on ${SHARED_MODEL.name}, ${SHARED_MODEL.app} serving ${SHARED_MODEL.model}, the Koala's default model`);
   let place = releasePlace(NAME);
   const kubectl = (...args: string[]) => devKubectl(place.namespace, ...args);
   const namespaceThere = () => devKubectlCluster('get', 'namespace', place.namespace).then(() => true, () => false);
@@ -408,39 +408,63 @@ async function main(): Promise<void> {
     console.log('    live on slot a again, without the colour field or what was entered since the cutover; slot b is stopped and nothing more is offered');
 
     {
-      console.log('[4b] what was made in the live app is listed, brought into git by a story on the person\'s model, and kept by the next release');
+      console.log('[4b] what was made in the live app is listed, brought into git by a story a scripted model plays, and kept by the next release');
       const drift = (await http.get(`/projects/${projectId}/customizations`)).data as { module: string; items: { kind: string; key: string; name: string }[] };
       assert.deepEqual(drift.items.map((item) => item.kind).sort(), ['edited-view', 'field'], JSON.stringify(drift));
       console.log(`    the live app holds ${drift.items.length} things outside git, for ${drift.module}`);
-      const card = await http.post(`/projects/${projectId}/customizations/adopt`, { why: 'keep what was made in the live app' });
-      assert.equal(card.status, 201, JSON.stringify(card.data));
-      const approved = await http.post(`/plans/${card.data.id}/approve`, {});
-      assert.ok(approved.status < 300, JSON.stringify(approved.data));
-      const treeId = await until('the card to be adopted', async () => {
-        const plan = (await http.get(`/plans/${card.data.id}`)).data as { status: string; adopted?: { treeId: string } };
-        return plan.adopted?.treeId ?? waiting(`the card's plan is ${plan.status}, adopted ${plan.adopted ? 'without a tree' : 'nothing yet'}`);
-      }, async () => {
-        const plan = (await http.get(`/plans/${card.data.id}`)).data as { status: string; reason?: string };
-        return plan.status === 'failed' ? `the card's plan failed: ${plan.reason}` : undefined;
-      });
-      console.log(`    the card made tree ${treeId} for the project, with the story that brings them in`);
-      const storyEnded = async () => {
-        const branches = ((await http.get('/branches')).data as { id: string; treeId: string }[]).filter((branch) => branch.treeId === treeId).map((branch) => branch.id);
-        const leaves = ((await http.get('/leaves')).data as { branchId: string; status: string; findings?: string; landed?: { outcome: string } }[]).filter((leaf) => branches.includes(leaf.branchId));
-        return leaves.find((leaf) => ['failed', 'cancelled'].includes(leaf.status) || (leaf.status === 'succeeded' && leaf.landed)) ?? waiting(`${branches.length} branches, leaves ${leaves.map((leaf) => leaf.status).join(', ') || 'none'}`);
-      };
-      const temporalForTree = await devKoalaTemporal();
-      const story = await until('the story to end', storyEnded, async () => {
-        const handle = temporalForTree.client.workflow.getHandle(groveRunWorkflowId(treeId));
-        const described = await handle.describe();
-        if (!described.closeTime) return undefined;
-        const result = await handle.result().then((ran: AgentRunOutcome) => ({ result: ran }), (err: Error) => ({ error: err.message }));
-        return storyRunEnded({ temporal: described.status.name, ...result });
-      }).finally(() => temporalForTree.close());
-      assert.equal(story?.status, 'succeeded', `the story did not ship: ${JSON.stringify(story)}`);
-      assert.equal(story?.landed?.outcome, 'merged', `the story did not land: ${JSON.stringify(story?.landed)}`);
-      assert.notEqual(await repoFile(http, project.id, `addons/${drift.module}/adopt.json`, 'main'), null, 'the module did not land on main');
-      console.log(`    the story shipped: addons/${drift.module} is on main`);
+      const meshAddresses = (await db.machines.getLocalAgentDevices()).filter((device) => device.ownerId === OWNER && device.meshIp).map((device) => device.meshIp!);
+      assert.equal(meshAddresses.length, 1, `the owner should have this computer as their one machine on the mesh, for the Koala to reach the scripted model on: ${JSON.stringify(meshAddresses)}`);
+      const scripted = await serveScript(adoptionStoryScript({ module: drift.module, refs: drift.items.map(itemRef) }), { listen: '0.0.0.0', advertise: meshAddresses[0]! });
+      const defaultBefore = ((await http.get('/models/default')).data as { defaultModelId: string | null }).defaultModelId;
+      let scriptedId: string | undefined;
+      try {
+        const added = await http.post('/credentials/llm', { provider: 'custom', baseUrl: scripted.baseUrl, model: SCRIPTED_MODEL, apiKey: scripted.key });
+        assert.equal(added.status, 200, JSON.stringify(added.data));
+        scriptedId = (await db.models.getModelEndpoints()).find((endpoint) => endpoint.ownerId === OWNER && endpoint.baseUrl === scripted.baseUrl)?.id;
+        assert.ok(scriptedId, 'the scripted model was not added as one of the owner\'s models');
+        const chosen = await http.put('/models/default', { modelId: scriptedId });
+        assert.equal(chosen.status, 200, JSON.stringify(chosen.data));
+        console.log(`    the story runs on a scripted model this suite serves at ${scripted.baseUrl}, the owner's default for the story`);
+        const unanswered = () => (scripted.misses().length ? `the scripted model had no answer for what Koala asked: ${scripted.misses().join(' / ')}` : undefined);
+        const card = await http.post(`/projects/${projectId}/customizations/adopt`, { why: 'keep what was made in the live app' });
+        assert.equal(card.status, 201, JSON.stringify(card.data));
+        const approved = await http.post(`/plans/${card.data.id}/approve`, {});
+        assert.ok(approved.status < 300, JSON.stringify(approved.data));
+        const treeId = await until('the card to be adopted', async () => {
+          const plan = (await http.get(`/plans/${card.data.id}`)).data as { status: string; adopted?: { treeId: string } };
+          return plan.adopted?.treeId ?? waiting(`the card's plan is ${plan.status}, adopted ${plan.adopted ? 'without a tree' : 'nothing yet'}`);
+        }, async () => {
+          const plan = (await http.get(`/plans/${card.data.id}`)).data as { status: string; reason?: string };
+          return plan.status === 'failed' ? `the card's plan failed: ${plan.reason}` : unanswered();
+        });
+        console.log(`    the card made tree ${treeId} for the project, with the story that brings them in`);
+        const storyEnded = async () => {
+          const branches = ((await http.get('/branches')).data as { id: string; treeId: string }[]).filter((branch) => branch.treeId === treeId).map((branch) => branch.id);
+          const leaves = ((await http.get('/leaves')).data as { branchId: string; status: string; findings?: string; landed?: { outcome: string } }[]).filter((leaf) => branches.includes(leaf.branchId));
+          return leaves.find((leaf) => ['failed', 'cancelled'].includes(leaf.status) || (leaf.status === 'succeeded' && leaf.landed)) ?? waiting(`${branches.length} branches, leaves ${leaves.map((leaf) => leaf.status).join(', ') || 'none'}`);
+        };
+        const temporalForTree = await devKoalaTemporal();
+        const story = await until('the story to end', storyEnded, async () => {
+          const missed = unanswered();
+          if (missed) return missed;
+          const handle = temporalForTree.client.workflow.getHandle(groveRunWorkflowId(treeId));
+          const described = await handle.describe();
+          if (!described.closeTime) return undefined;
+          const result = await handle.result().then((ran: AgentRunOutcome) => ({ result: ran }), (err: Error) => ({ error: err.message }));
+          return storyRunEnded({ temporal: described.status.name, ...result });
+        }).finally(() => temporalForTree.close());
+        assert.deepEqual(scripted.misses(), [], 'the scripted model had no answer for some of what Koala asked');
+        assert.ok(scripted.answered().length >= 6, `the story's agents did not run on the scripted model: it answered ${scripted.answered().length} requests`);
+        assert.equal(story?.status, 'succeeded', `the story did not ship: ${JSON.stringify(story)}`);
+        assert.equal(story?.landed?.outcome, 'merged', `the story did not land: ${JSON.stringify(story?.landed)}`);
+        assert.notEqual(await repoFile(http, project.id, `addons/${drift.module}/adopt.json`, 'main'), null, 'the module did not land on main');
+        console.log(`    the story shipped: addons/${drift.module} is on main, the scripted model answering ${scripted.answered().length} requests`);
+      } finally {
+        const restored = await http.put('/models/default', { modelId: defaultBefore });
+        if (restored.status !== 200) console.log(`    the owner's default model could not be put back to ${defaultBefore}: ${JSON.stringify(restored.data)}`);
+        if (scriptedId) await db.models.deleteModelEndpoint(scriptedId);
+        await scripted.close();
+      }
       const holdsModule = new Map<string, boolean>();
       const bringsThemIn = async (commit: string) => {
         if (!holdsModule.has(commit)) holdsModule.set(commit, (await repoFile(http, project.id, `addons/${drift.module}/adopt.json`, commit)) !== null);

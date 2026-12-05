@@ -17,7 +17,7 @@ Written by `tests/lib/run-live.ts`, which every `npm run test:*-live` and `test:
 | `mesh-live` | 2026-12-04 12:22 | 2026-12-04 11:47 |
 | `model-live` | 2026-12-05 00:17 | — |
 | `odoo-customizations-live` | 2026-11-02 06:53 | 2026-12-03 12:00 |
-| `odoo-release-live` | 2026-12-03 05:12 | 2026-12-05 00:53 |
+| `odoo-release-live` | 2026-12-05 06:11 | 2026-12-05 05:57 |
 | `release-live` | 2026-12-04 13:10 | 2026-12-04 10:25 |
 | `restore-live` | 2026-12-03 16:02 | 2026-12-03 15:28 |
 | `root-metrics-live` | 2026-11-06 00:36 | 2026-12-03 11:47 |

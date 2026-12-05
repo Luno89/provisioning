@@ -23,7 +23,7 @@ const endpointOf = (served: ScriptedModelServer, apiKey = served.key): EngineEnd
 
 describe('a scripted model served from the test itself', () => {
   it('answers Koala\'s own model client with the script\'s thinking and tool call, then its words from the tool\'s result', async () => {
-    server = await serveScript(SCRIPT, { host: '127.0.0.1' });
+    server = await serveScript(SCRIPT, { listen: '127.0.0.1' });
 
     const first = await callModel({ endpoint: endpointOf(server), messages: [{ role: 'user', content: 'bring koala_adopt into git' }], tools: TOOLS, maxTokens: 512 });
     expect(first.thinking).toBe('I export it first.');
@@ -45,7 +45,7 @@ describe('a scripted model served from the test itself', () => {
   });
 
   it('refuses a caller without its key', async () => {
-    server = await serveScript(SCRIPT, { host: '127.0.0.1' });
+    server = await serveScript(SCRIPT, { listen: '127.0.0.1' });
 
     const refused = await callModel({ endpoint: endpointOf(server, 'wrong'), messages: [{ role: 'user', content: 'bring x into git' }], maxTokens: 64 }).catch((err: unknown) => err);
 
@@ -55,7 +55,7 @@ describe('a scripted model served from the test itself', () => {
   });
 
   it('refuses a request the script has no answer for, and keeps what was asked for the suite to name', async () => {
-    server = await serveScript(SCRIPT, { host: '127.0.0.1' });
+    server = await serveScript(SCRIPT, { listen: '127.0.0.1' });
 
     const missed = await callModel({ endpoint: endpointOf(server), messages: [{ role: 'user', content: 'something else' }], maxTokens: 64 }).catch((err: unknown) => err);
 

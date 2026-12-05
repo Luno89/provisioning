@@ -19,7 +19,7 @@ const bodyOf = async (req: IncomingMessage): Promise<string> => {
   return Buffer.concat(parts).toString('utf8');
 };
 
-export async function serveScript(script: CheckScript, options: { host: string; context?: () => Promise<ScriptContext> }): Promise<ScriptedModelServer> {
+export async function serveScript(script: CheckScript, options: { listen: string; advertise?: string; context?: () => Promise<ScriptContext> }): Promise<ScriptedModelServer> {
   const key = randomBytes(24).toString('base64url');
   const answered: number[] = [];
   const misses: string[] = [];
@@ -57,11 +57,11 @@ export async function serveScript(script: CheckScript, options: { host: string; 
   });
   await new Promise<void>((resolve, reject) => {
     server.once('error', reject);
-    server.listen(0, options.host, () => resolve());
+    server.listen(0, options.listen, () => resolve());
   });
   const { port } = server.address() as AddressInfo;
   return {
-    baseUrl: `http://${options.host}:${port}/v1`,
+    baseUrl: `http://${options.advertise ?? options.listen}:${port}/v1`,
     key,
     answered: () => [...answered],
     misses: () => [...misses],

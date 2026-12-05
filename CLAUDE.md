@@ -368,6 +368,8 @@ Plan: `~/.claude/plans/i-had-qwen-max-steady-whistle.md` (2026-11-20), carrying 
 - **Tests and production run one version of each dependency**, read from the pins file.
 - **A live suite that needs a model declares it, and runs after the suite that provisions the shared model** (owner, 2026-12-05:
   "Like a suite named and obvious that we're provisioning a model and then a bunch of tests that depend on it").
+- **A live suite never hinges on what a model says** (owner, 2026-12-05: "I just don't want to rely on the output"): an agent's part
+  in it is played by a scripted model, everything else real; the shared model's suite proves a real model is provisioned and answers.
 - Every test asserts something, and no layer passes on no files.
 - A test never re-declares the logic it tests, and tests what people notice, never a log line.
 - **A test that fails twice** (owner, 2026-11-02: "if we have flaky tests we have flaky code"): failures are recorded for gates and

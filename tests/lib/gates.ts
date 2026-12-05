@@ -21,7 +21,7 @@ export const E2E_STEPS: GateStep[] = [
   { name: 'the mechanics checks', script: 'test:checks-live' },
   { name: 'v1 in a browser: signed in through root, this machine and its GPUs, vLLM and TabbyAPI deployed through the wizard and chatted with', script: 'test:v1-live' },
   { name: 'the shared model the suites that need one run on: TabbyAPI serving the pinned model on this machine\'s GPU, the Koala\'s default', script: 'test:model-live', provides: ['model'] },
-  { name: 'an Odoo release cut over and rolled back, its story run on the shared model', script: 'test:odoo-release-live', needs: ['model'] },
+  { name: 'an Odoo release cut over and rolled back, its story played by a scripted model', script: 'test:odoo-release-live' },
 ];
 
 export const LAYER_STEPS: GateStep[] = [

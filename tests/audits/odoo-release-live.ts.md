@@ -64,3 +64,31 @@ The executor ran `odoo-check addons/<module>`, a folder where odoo-check takes m
 "Invalid tag /addons/<module>", and odoo-check reported FAILED with "(exit 0)", which the model spent ten turns reading. The export
 tool's next step said only "check it installs with odoo-check". Now odoo-check refuses a folder at once, naming the command
 (`odoo-check takes module names, not their folders: run odoo-check <module> addons`), and the export tool names that command.
+
+# Audit: odoo-release-live.ts (2026-12-05)
+
+## What failed
+Five runs on 2026-12-05, each at [4b], while the story moved from the shared model to a scripted model the suite serves itself
+(owner, 2026-12-05: "I just don't want to rely on the output"). Steps [1] to [4a] passed in every run. None was Koala failing;
+each was the suite:
+1. The scripted model was given to Koala at this computer's LAN address. Koala took the endpoint and then refused it whenever a
+   run chose its model: "10.0.0.130 is a private, loopback or reserved address. Only mesh addresses (100.64.0.0/10) and public
+   addresses are allowed." The executor and the judge ended before a single model call.
+2. The memory keeper, which runs on the owner's default model while the story goes, asked something the script had no answer for.
+3. The judge of the executor's task (`record_verdict`) asked something the script had no answer for.
+4. The question the executor's procedure asks of that verdict ("Does this verdict say the work meets what was expected?") had no
+   answer in the script. A fifth run still had none: the rule written for it matched the verdict as plain text, while Koala hands
+   the judge's outputs over as JSON (`{"result": "The work is met: …"}`); its unit test had assumed the shape instead of reading it.
+
+## The cause
+The script was written from one earlier run's traces of the executor and the leaf's judge, and the steps after them were found one
+run at a time, and once from a shape guessed rather than read from the trace. Every step in the story that asks the model should have been listed from its procedures before the first run.
+
+## How it is now built
+- The suite serves the scripted model at the mesh address Koala holds for the owner's machine, which Koala allows as the owner's own.
+- The script (`tests/lib/adoption-story-script.ts`) plays every step that asks the model on the story's success path, read from
+  the procedures: the executor (export, odoo-check, commit, its answer), the task's judge (its own odoo-check, `record_verdict`
+  met, its answer), the verdict question (yes only for that judge's "met"), the leaf's judge (its own odoo-check, `settle_leaf`
+  verified, its answer) and the memory keeper (keeps nothing). The judges settle only on a line their own passing check prints.
+- A request the script has no answer for ends the suite at once, naming it. Each rule has a unit test, seen failing first, whose
+  request is the shape Koala sent in a run's traces.
