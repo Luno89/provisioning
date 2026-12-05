@@ -814,4 +814,13 @@ export const DECISIONS: Decision[] = [
     ],
     reading: 'machine-live is retired and its scenarios move into mesh-live, each with its assertions: the agents a machine finds, an adapter installed, the agent reconnecting after a restart, a bundle refused on a wrong checksum, the agent updating itself during a held session, and the machine removed. They run against root as people get it, a bootstrapped AlmaLinux VM with its mesh, and a machine VM that joins it.',
   },
+  {
+    id: 'release-suites-on-the-lab-root',
+    subject: 'instance-live, routing-live and root-metrics-live, built on a root beside the dev stack',
+    terms: ['move those too'],
+    words: [
+      { at: '2026-12-05T16:29', text: 'Yep we can move those too' },
+    ],
+    reading: 'instance-live, routing-live and root-metrics-live run on root as people get it, a disposable AlmaLinux VM bootstrapped by the real bootstrap.sh in lab mode, each suite on a world of its own built by the same helper mesh-live uses, every assertion kept. None reads the dev stack\'s settings or shares its ports.',
+  },
 ];

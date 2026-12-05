@@ -1,32 +1,22 @@
 import assert from 'node:assert/strict';
-import { randomBytes } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { ACP_STUB, HOLD_SESSION, chatsOnTheMachine } from './lib/machine-chat.js';
-import { k3sMirror, type K3sMirror } from './lib/k3s-mirror.js';
 import { type DisposableVm } from './lib/disposable-vm.js';
-import { buildAppImage } from './lib/gate-runs.js';
 import { handOff, sessionFrom, signedInLanding, type Hop, type Side } from './lib/handoff.js';
-import { firstAccount, imageOnRoot, inVm, labMachineVm, labSide, openRootToLan, ownersKoala, sh, standUpRoot, type StoodUp } from './lib/lab-root.js';
-import { LAB_DOMAIN, imageTagOf } from './lib/release-lab.js';
-import { labFetch } from './lib/lab-fetch.js';
+import { inVm, labMachineVm, labSide, ownersKoala, sh } from './lib/lab-root.js';
+import { labWorld, type LabWorld } from './lib/lab-world.js';
+import { LAB_DOMAIN } from './lib/release-lab.js';
 import { until, waiting } from './lib/until.js';
 import type { Waiting } from '@koala/provision';
-import { signInWithPassword } from '../apps/backend/src/accounts/services/sign-in/password-at-root.js';
 
 const REPO = resolve(new URL('.', import.meta.url).pathname, '..');
 const GATEWAY_PORT = 30322;
-const STAMP = Date.now().toString(36);
-const NAME = `mesh${STAMP}`;
-const EMAIL = `mesh-live-${STAMP}@example.com`;
-const PASSWORD = randomBytes(18).toString('base64url');
-const IMAGE_REPO = 'nowrinkles/app';
 const INSTANCE_LAN = '10.77.0.2';
 const MACHINE_LAN = '10.77.0.3';
 const OTHER_LAN = '10.77.0.4';
-const OTHER_USER = `mesh-live-other-${STAMP}`;
 const MESH = `https://mesh.${LAB_DOMAIN}`;
 const BEFORE_SELF_UPDATE = '4e711811ab8aee66c622007b538453c1e8bf26d7';
 const AGENT_DIR = '~/.local/share/koala/machine';
@@ -59,36 +49,14 @@ function agentBefore(commit: string): Buffer {
   }
 }
 
-let work = '';
-let mirror: K3sMirror | undefined;
-const vms: DisposableVm[] = [];
-const keep = (vm: DisposableVm) => { vms.push(vm); };
-const gone = async (): Promise<string | undefined> => {
-  for (const vm of vms) {
-    const reason = await vm.gone();
-    if (reason) return reason;
-  }
-  return undefined;
-};
+let world: LabWorld | undefined;
+const vms = (): readonly DisposableVm[] => world?.vms ?? [];
 
 async function main(): Promise<void> {
-  const k3s = mirror = await k3sMirror();
-  work = mkdtempSync(join(tmpdir(), 'mesh-live-'));
-  const candidate = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: REPO, encoding: 'utf8' }).trim();
-  const tag = imageTagOf(candidate);
-
-  step(`the image is built at ${tag}`);
-  await buildAppImage(REPO, candidate, (line) => note(line));
-
-  step('root: a disposable AlmaLinux 10 VM bootstrapped by the real bootstrap.sh in lab mode, its registry given the image and its API opened to the lab');
-  const root: StoodUp = await standUpRoot(`mesh-root-${STAMP}`, { repo: REPO, commit: candidate, work, k3sUrl: k3s.url, keep });
-  await imageOnRoot(root.vm, IMAGE_REPO, tag);
-  await openRootToLan(root.vm);
-  const headscale = (args: string) => sh(root.vm, `sudo docker exec provisioning-headscale headscale ${args}`);
-  const atRoot = labSide(root.tlsPort, root.ca);
-  const rootCookie = await firstAccount(atRoot, root.setupCode, { email: EMAIL, password: PASSWORD },
-    async () => (await signInWithPassword(`https://app.${LAB_DOMAIN}:${root.tlsPort}`, { email: EMAIL, password: PASSWORD }, labFetch(root.ca))).cookie);
-  const asOwner: Side = (path, init = {}) => atRoot(path, { ...init, cookie: [rootCookie, init.cookie].filter(Boolean).join('; ') });
+  world = await labWorld('mesh-live', REPO, step);
+  const { k3s, root, asOwner, keep, gone, headscale, stamp: STAMP } = world;
+  const NAME = `mesh${STAMP}`;
+  const OTHER_USER = `mesh-live-other-${STAMP}`;
   const atKoala = labSide(root.tlsPort, root.ca, `${NAME}.${LAB_DOMAIN}`);
 
   step('the owner adds a machine at root that puts their Koala on itself; it joins the mesh, installs k3s and helm, and its agent installs Koala there');
@@ -427,7 +395,7 @@ async function main(): Promise<void> {
 }
 
 async function whatWasThere(): Promise<void> {
-  const [, instanceVm, machineVm] = vms;
+  const [, instanceVm, machineVm] = vms();
   const looks: Array<[DisposableVm | undefined, string, string]> = [
     [instanceVm, 'the Koala\'s pods', 'sudo k3s kubectl get pods -A -o wide'],
     [instanceVm, 'the Koala\'s backend', 'sudo k3s kubectl -n nowrinkles logs deploy/instance-backend --tail=150'],
@@ -445,9 +413,7 @@ async function whatWasThere(): Promise<void> {
 }
 
 async function teardown(): Promise<void> {
-  for (const vm of vms) await vm.destroy().catch(() => undefined);
-  await mirror?.close();
-  if (work) rmSync(work, { recursive: true, force: true });
+  await world?.teardown();
 }
 
 for (const signal of ['SIGTERM', 'SIGINT'] as const) {
@@ -463,7 +429,7 @@ main()
     console.error(err);
     await whatWasThere().catch((reason: Error) => console.error(`  what the VMs said could not be read: ${reason.message}`));
     if (process.argv.includes('--keep')) {
-      for (const vm of vms) console.error(`kept: ssh -i ${vm.privateKeyPath} -p ${vm.port} ${vm.username}@${vm.host}`);
+      for (const vm of vms()) console.error(`kept: ssh -i ${vm.privateKeyPath} -p ${vm.port} ${vm.username}@${vm.host}`);
       return;
     }
     await teardown();
