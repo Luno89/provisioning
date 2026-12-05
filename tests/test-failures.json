@@ -765,17 +765,29 @@
   {
    "at": "2026-12-03T11:47:57.428Z",
    "why": "exited with code 1"
+  },
+  {
+   "at": "2026-12-05T15:59:53.775Z",
+   "why": "exited with code 1"
   }
  ],
  "tests/routing-live.ts": [
   {
    "at": "2026-12-03T11:47:57.951Z",
    "why": "exited with code 1"
+  },
+  {
+   "at": "2026-12-05T15:59:55.162Z",
+   "why": "exited with code 1"
   }
  ],
  "tests/machine-live.ts": [
   {
    "at": "2026-12-03T11:49:01.998Z",
+   "why": "exited with code 1"
+  },
+  {
+   "at": "2026-12-05T10:01:06.001Z",
    "why": "exited with code 1"
   }
  ],
@@ -805,6 +817,10 @@
   {
    "at": "2026-12-03T11:49:27.330Z",
    "why": "exited with code 1"
+  },
+  {
+   "at": "2026-12-05T15:59:55.358Z",
+   "why": "exited with code 1"
   }
  ],
  "tests/odoo-customizations-live.ts": [
@@ -830,6 +846,10 @@
  "tests/mesh-live.ts": [
   {
    "at": "2026-12-04T11:47:19.004Z",
+   "why": "exited with code 1"
+  },
+  {
+   "at": "2026-12-05T10:50:27.602Z",
    "why": "exited with code 1"
   }
  ],
