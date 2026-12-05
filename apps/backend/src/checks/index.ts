@@ -1,6 +1,8 @@
 export { DEFAULT_BENCH_SETTINGS, fingerprintOf } from './lib/bench.js';
 export type { BenchSettings } from './lib/bench.js';
-export type { CheckScript } from './lib/check-script.js';
+export type { CheckScript, ScriptContext, ScriptRequest, ScriptMessage } from './lib/check-script.js';
+export { answerFrom } from './lib/check-script.js';
+export { SCRIPTED_MODEL, scriptedFrames } from './lib/scripted-stream.js';
 export { reowned, scriptedEndpointId, scriptedModelBase, spacePersonas, spacePractices, spaceServers, spaceUser, worldServerId } from './lib/check-space.js';
 export type { PromptChange } from './lib/check-space.js';
 export { scenarioSubjects } from './lib/check-subjects.js';
