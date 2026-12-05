@@ -8,6 +8,7 @@ import { forgetWhatRunsLeft } from './lib/forget-test-runs.js';
 import { madeHere } from './lib/made-here.js';
 import { nothingWentWrong, seen, watched, type Ended, type Watched } from './lib/watched-page.js';
 import { noAppHoldsAGpu } from './lib/gpus-free.js';
+import { tabbyTokens } from './lib/tabby-tokens.js';
 import { until, Hopeless, waiting } from './lib/until.js';
 
 const STAMP = Date.now().toString(36);
@@ -28,14 +29,6 @@ const mine = async (api: AxiosInstance): Promise<Deployment[]> => (await api.get
 async function vllmTokens(port: number): Promise<number> {
   const metrics = await axios.get(`http://127.0.0.1:${port}/metrics`, { proxy: false, responseType: 'text' });
   return String(metrics.data).split('\n').filter((line) => line.startsWith('vllm:generation_tokens_total')).reduce((sum, line) => sum + Number(line.split(' ').at(-1)), 0);
-}
-
-async function tabbyTokens(namespace: string): Promise<number> {
-  const deployments = JSON.parse(await devKubectl(namespace, 'get', 'deployments', '-o', 'json')) as { items: { metadata: { name: string } }[] };
-  const [server] = deployments.items;
-  assert.ok(server, `no TabbyAPI deployment in ${namespace}`);
-  const logs = await devKubectl(namespace, 'logs', `deployment/${server.metadata.name}`, '--all-containers');
-  return [...logs.matchAll(/(\d+) tokens generated/g)].reduce((sum, found) => sum + Number(found[1]), 0);
 }
 
 interface Served {

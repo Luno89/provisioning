@@ -10,7 +10,9 @@ import { releaseRunWorkflowId } from '../apps/backend/src/releases/lib/release-r
 import { labelValue } from '../apps/backend/src/engine-host/sandboxes/workspace.js';
 import { devInKoala, devKoalaApi, devKoalaDatabase, devKoalaEnv, devKoalaTemporal, devKubectl, devKubectlCluster, devOwner, devPortForward, type DevPortForward } from './lib/dev-stack.js';
 import { madeHere } from './lib/made-here.js';
-import { groveRunWorkflowId } from '../apps/backend/src/engine-host/temporal/contracts.js';
+import { storyRunEnded } from './lib/run-ended.js';
+import { SHARED_MODEL, sharedModelState, type SharedModelListing } from './lib/shared-model.js';
+import { groveRunWorkflowId, type AgentRunOutcome } from '../apps/backend/src/engine-host/temporal/contracts.js';
 import { until, waiting } from './lib/until.js';
 
 const BASE = process.env.ODOO_RELEASE_LIVE_URL ?? `${devKoalaApi}/api`;
@@ -137,6 +139,9 @@ async function main(): Promise<void> {
   const db = await devKoalaDatabase();
   await db.init();
   const http = axios.create({ baseURL: BASE, proxy: false, timeout: 60_000, validateStatus: () => true, headers: { Cookie: owner.cookie } });
+  const model = sharedModelState((await http.get('/deployments')).data as SharedModelListing[], ((await http.get('/models/default')).data as { defaultModelId: string | null }).defaultModelId);
+  if (!model.ready) throw new Error(`the story needs the shared model: ${model.why}`);
+  console.log(`[0] the story runs on ${SHARED_MODEL.name}, ${SHARED_MODEL.app} serving ${SHARED_MODEL.model}, the Koala's default model`);
   let place = releasePlace(NAME);
   const kubectl = (...args: string[]) => devKubectl(place.namespace, ...args);
   const namespaceThere = () => devKubectlCluster('get', 'namespace', place.namespace).then(() => true, () => false);
@@ -426,8 +431,11 @@ async function main(): Promise<void> {
       };
       const temporalForTree = await devKoalaTemporal();
       const story = await until('the story to end', storyEnded, async () => {
-        const described = await temporalForTree.client.workflow.getHandle(groveRunWorkflowId(treeId)).describe();
-        return described.closeTime ? `the tree's run ended ${described.status.name.toLowerCase()} with the story still unfinished` : undefined;
+        const handle = temporalForTree.client.workflow.getHandle(groveRunWorkflowId(treeId));
+        const described = await handle.describe();
+        if (!described.closeTime) return undefined;
+        const result = await handle.result().then((ran: AgentRunOutcome) => ({ result: ran }), (err: Error) => ({ error: err.message }));
+        return storyRunEnded({ temporal: described.status.name, ...result });
       }).finally(() => temporalForTree.close());
       assert.equal(story?.status, 'succeeded', `the story did not ship: ${JSON.stringify(story)}`);
       assert.equal(story?.landed?.outcome, 'merged', `the story did not land: ${JSON.stringify(story?.landed)}`);

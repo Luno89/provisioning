@@ -773,4 +773,16 @@ export const DECISIONS: Decision[] = [
     ],
     reading: 'The coupler judges only code Koala writes: the Terraform provider bindings CDKTF generates into .gen are left out, as libraries in node_modules are, and are not on the list of untested functions.',
   },
+  {
+    id: 'shared-model-suite',
+    subject: 'How the live suites that need a model get one',
+    terms: ['model dependency', 'provisioning tabbyAPI', 'suite named and obvious', 'depend on it'],
+    words: [
+      { at: '2026-12-05T00:00', text: 'I think 3 makes sense and having a model avaliable shouldn\'t count against the rules, we\'re not implementing tabbyAPI and having something running as a model is a dependency on the whole system, I think it makes sense to have a test suite with a model dependency' },
+      { at: '2026-12-05T00:01', text: 'I wouldn\'t half ass that impelmention, make it explisit about provisioning tabbyAPI with a model and the tests that depend on it' },
+      { at: '2026-12-05T00:03', text: 'Like a suite named and obvious that we\'re provisioning a model and then a bunch of tests that depend on it' },
+      { at: '2026-12-05T00:04', text: 'no sorry 2 is what I was intending' },
+    ],
+    reading: 'Ship runs one live suite, model-live, that provisions the shared model from nothing: TabbyAPI serving the pinned model on this machine\'s GPU, made the Koala\'s default and proven to answer. The live suites that need a model declare it and run after that suite, which ship reruns whenever one of them reruns; a suite that finds no ready shared model fails at once saying why.',
+  },
 ];
