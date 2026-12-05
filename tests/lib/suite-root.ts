@@ -52,12 +52,6 @@ export { DEV_TEMPORAL_ADDRESS };
 
 export const DEV_HEADSCALE = 'http://127.0.0.1:8080';
 
-export const rootIdentity = (publicUrl: string, release: { tag: string; registry: string }): string[] =>
-  ['-e', `PUBLIC_URL=${publicUrl}`, '-e', `APP_URL=${publicUrl}`, '-e', `INSTANCE_IMAGE_TAG=${release.tag}`, '-e', `INSTANCE_REGISTRY=${release.registry}`];
-
-export const workerEnv = (root: SuiteRoot): string[] =>
-  ['-e', 'HEALTH_PORT=0', '-e', `TEMPORAL_METRICS_PORT=${root.metricsPort}`];
-
 export async function firstAdmin(rootUrl: string, root: SuiteRoot): Promise<FirstAdmin> {
   const email = `${root.suite}-owner-${Date.now().toString(36)}@example.com`;
   const password = randomBytes(18).toString('base64url');
@@ -69,27 +63,6 @@ export async function firstAdmin(rootUrl: string, root: SuiteRoot): Promise<Firs
   const body = await me.json() as { id?: string; email?: string; error?: string };
   if (me.status !== 200 || !body.id || !body.email) throw new Error(`the first admin signed in on ${rootUrl} but root does not read it: ${me.status} ${body.error ?? ''}`);
   return { id: body.id, email: body.email, password, cookie };
-}
-
-export async function forgetMeshUser(ownerId: string): Promise<void> {
-  const headscale = (...args: string[]): Promise<string> => hostContainers.exec('provisioning-headscale', ['headscale', ...args]);
-  const name = `platform-${ownerId}`;
-  try {
-    const nodes = JSON.parse(await headscale('nodes', 'list', '-o', 'json')) as Array<{ id: number; user?: { name?: string } }>;
-    for (const node of nodes.filter((entry) => entry.user?.name === name)) await headscale('nodes', 'delete', '-i', String(node.id), '--force');
-    const users = JSON.parse(await headscale('users', 'list', '-o', 'json')) as Array<{ id: number; name: string }>;
-    const user = users.find((entry) => entry.name === name);
-    if (user) await headscale('users', 'destroy', '--identifier', String(user.id), '--force');
-  } catch { /* never joined */ }
-}
-
-export async function logoutDeliveries(root: SuiteRoot): Promise<Array<{ url: string; attempts: number; lastError?: string }>> {
-  const { client, release } = await leaseMongo(root.mongoUri);
-  try {
-    return (await client.db(root.database).collection('logoutDeliveries').find({}).toArray()).map((doc) => ({ url: String(doc.url), attempts: Number(doc.attempts ?? 0), ...(doc.lastError ? { lastError: String(doc.lastError) } : {}) }));
-  } finally {
-    await release();
-  }
 }
 
 export async function temporalContainer(): Promise<string> {
@@ -105,14 +78,6 @@ export const temporal = (args: string[]): Promise<string> => temporalCli(['opera
 
 export async function readySuiteNamespace(namespace: string): Promise<void> {
   await temporalSetupStep(suiteNamespaceSettings(readFileSync(devFile('apps/backend/.env'), 'utf8'), namespace, devTemporalCaFile()), (line) => console.log(`  ${line}`));
-}
-
-export async function makeSuiteNamespace(root: SuiteRoot): Promise<void> {
-  await readySuiteNamespace(root.namespace);
-}
-
-export async function dropSuiteNamespace(root: SuiteRoot): Promise<void> {
-  try { await temporal(['namespace', 'delete', '--namespace', root.namespace, '--yes']); } catch { /* never made */ }
 }
 
 export async function dropSuiteDatabase(root: SuiteRoot): Promise<void> {

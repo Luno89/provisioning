@@ -1,5 +1,31 @@
 import { describe, expect, it } from 'vitest';
-import { firstGone } from './lab-world.js';
+import { readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { firstGone, mailboxOf } from './lab-world.js';
+
+const REPO = resolve(import.meta.dirname, '../..');
+const compose = (file: string) => readFileSync(join(REPO, file), 'utf8');
+
+describe('the lab root\'s mailbox', () => {
+  it('relays root\'s mail server to the port Mailpit publishes, which it reaches on the host\'s loopback, and reads Mailpit\'s API there', () => {
+    expect(mailboxOf(compose('docker-compose.mailpit.yml'), compose('docker-compose.mail.yml'))).toEqual({ relayhost: '[127.0.0.1]:1025', api: { address: '127.0.0.1', port: 8025 } });
+  });
+
+  it('follows Mailpit to whatever host port it is published on', () => {
+    const mailpit = 'services:\n  mailpit:\n    ports:\n      - "127.0.0.1:2025:1025"\n      - "127.0.0.1:9025:8025"\n';
+    expect(mailboxOf(mailpit, compose('docker-compose.mail.yml'))).toEqual({ relayhost: '[127.0.0.1]:2025', api: { address: '127.0.0.1', port: 9025 } });
+  });
+
+  it('refuses a mail server off the host\'s network, which would not reach a port published on the host\'s loopback', () => {
+    const mail = 'services:\n  mail:\n    image: x\n';
+    expect(() => mailboxOf(compose('docker-compose.mailpit.yml'), mail)).toThrow('the mail server is not on the host\'s network, so it does not reach Mailpit at 127.0.0.1:1025');
+  });
+
+  it('refuses a Mailpit that publishes no SMTP or no API port', () => {
+    const mailpit = 'services:\n  mailpit:\n    ports:\n      - "127.0.0.1:8025:8025"\n';
+    expect(() => mailboxOf(mailpit, compose('docker-compose.mail.yml'))).toThrow('docker-compose.mailpit.yml publishes no host port for Mailpit\'s 1025');
+  });
+});
 
 const vm = (reason?: string) => ({ gone: async () => reason });
 

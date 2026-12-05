@@ -33,11 +33,11 @@ export const SHIP_STEPS: GateStep[] = [...UNIT_STEPS, ...INTEGRATION_STEPS, ...L
 const GATHERING: readonly string[] = INTEGRATION_STEPS.map((step) => step.script);
 
 export const RELEASE_STEPS: GateStep[] = [
-  { name: 'every service on root measured on loopback and relayed with its service name', script: 'test:root-metrics-live', memoryMB: 1536 },
+  { name: 'every service on root measured on loopback and relayed with its service name', script: 'test:root-metrics-live', memoryMB: 12288 },
   { name: 'production refuses what only a dev box allows, and sees each visitor', script: 'test:hardening-live', memoryMB: 2048 },
-  { name: 'an instance on k3d signs in through root', script: 'test:instance-live', memoryMB: 2048 },
+  { name: 'an instance on a machine VM signs in through root', script: 'test:instance-live', memoryMB: 24576 },
   { name: 'a machine joins over the mesh with its agents found, updates itself, and is kept apart from other people\'s; its own cluster starts and stops with its apps', script: 'test:mesh-live', memoryMB: 32768 },
-  { name: 'addresses through root\'s Caddy', script: 'test:routing-live', memoryMB: 12288 },
+  { name: 'addresses through root\'s Caddy', script: 'test:routing-live', memoryMB: 24576 },
   { name: 'a root restored from its backup on a fresh host', script: 'test:restore-live', memoryMB: 24576 },
   { name: 'the release rehearsal', script: 'test:release-live', memoryMB: 24576 },
 ];

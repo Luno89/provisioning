@@ -57,14 +57,14 @@ export const labSide = (tlsPort: number, ca: string, host = `app.${LAB_DOMAIN}`)
 
 export interface StoodUp extends LabRootVm { ca: string; setupCode: string }
 
-export interface StandUp { repo: string; commit: string; work: string; k3sUrl: string; env?: Record<string, string>; keep: (vm: DisposableVm) => void }
+export interface StandUp { repo: string; commit: string; work: string; k3sUrl: string; env?: Record<string, string>; composeEnv?: Record<string, string>; backendEnv?: Record<string, string>; keep: (vm: DisposableVm) => void }
 
-export async function standUpRoot(label: string, { repo, commit, work, k3sUrl, env = {}, keep }: StandUp): Promise<StoodUp> {
+export async function standUpRoot(label: string, { repo, commit, work, k3sUrl, env = {}, composeEnv = {}, backendEnv = {}, keep }: StandUp): Promise<StoodUp> {
   const root = await labRootVm(label, await findFreePort(), 12288, 60, keep);
   const { vm } = root;
   execFileSync('git', ['-C', repo, 'push', '-q', '--force', originOf(vm), `${commit}:refs/heads/candidate`], { env: { ...process.env, ...gitSshTo(vm) } });
   await sh(vm, `sudo git clone -q ${ROOT_ORIGIN} ${ROOT_REPO} && sudo git -C ${ROOT_REPO} checkout -q --detach ${commit}`);
-  await sh(vm, 'sudo bash -s', false, bootstrapScript(k3sUrl, env));
+  await sh(vm, 'sudo bash -s', false, bootstrapScript(k3sUrl, env, composeEnv, backendEnv));
   const setupCode = setupCodeFrom(await sh(vm, 'sudo cat /tmp/bootstrap.log'));
   await sh(vm, 'sudo systemctl start nowrinkles.service nowrinkles-workers.service');
   const ca = join(work, `${label}-ca.crt`);
@@ -133,3 +133,15 @@ export async function ownersKoala(root: LabRootVm, asOwner: Side, atKoala: Side,
 
 export const openRootToLan = (vm: DisposableVm): Promise<string> =>
   sh(vm, [...labFirewall(LAB_LAN, ROOT_API_PORT).map((rule) => `sudo firewall-cmd --permanent --zone=public --add-rich-rule='${rule}' >/dev/null`), 'sudo firewall-cmd --reload >/dev/null'].join(' && '));
+
+export interface Tunnel { port: number; gone: () => string | undefined; close: () => void }
+
+export async function tunnelTo(vm: DisposableVm, address: string, port: number): Promise<Tunnel> {
+  const local = await findFreePort();
+  const child = spawn('ssh', ['-N', '-o', 'ExitOnForwardFailure=yes', '-L', `127.0.0.1:${local}:${address}:${port}`, ...sshArgs(vm)], { stdio: ['ignore', 'ignore', 'pipe'] });
+  let said = '';
+  let ended: string | undefined;
+  child.stderr!.on('data', (chunk) => { said += chunk; });
+  child.on('exit', (code, signal) => { ended = `the ssh tunnel to ${address}:${port} on ${vm.host}:${vm.port} ended (${signal ?? `exit ${code}`})${said.trim() ? `: ${said.trim().slice(-500)}` : ''}`; });
+  return { port: local, gone: () => ended, close: () => { if (ended === undefined) child.kill(); } };
+}
