@@ -129,7 +129,7 @@ describe('joining a fresh Linux machine with --yes', () => {
     const world = machine({ executables: ['/usr/bin/systemctl'] });
     const ran = await join(world, ['--yes', '--no-cluster', 'the-code']);
     const up = world.ran().find((line) => line.startsWith('tailscale up'))!;
-    expect(up).toMatch(/^tailscale up --login-server=https:\/\/mesh\.root\.test --auth-key=file:\/tmp\/koala-join-\d+\/mesh-key --accept-dns=false$/);
+    expect(up).toMatch(/^tailscale up --login-server=https:\/\/mesh\.root\.test --auth-key=file:\/tmp\/koala-join-\d+\/mesh-key --accept-dns=false --force-reauth$/);
     expect(world.ran().join('\n')).not.toContain('hskey-the-mesh-key');
     expect(ran.said).not.toContain('hskey-the-mesh-key');
     expect([...world.files.keys()].some((file) => file.endsWith('/mesh-key'))).toBe(false);

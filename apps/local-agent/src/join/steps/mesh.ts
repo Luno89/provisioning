@@ -83,7 +83,7 @@ async function joinMesh(ctx: JoinContext, progress: Progress): Promise<void> {
     try {
       const key = path.join(scratch.dir, 'mesh-key');
       await ctx.host.writeOwn(key, joined.meshAuthKey, 0o600);
-      await ctx.commands.run({ command: 'tailscale', args: ['up', `--login-server=${joined.meshLoginServer}`, `--auth-key=file:${key}`, '--accept-dns=false'] }, progress);
+      await ctx.commands.run({ command: 'tailscale', args: ['up', `--login-server=${joined.meshLoginServer}`, `--auth-key=file:${key}`, '--accept-dns=false', '--force-reauth'] }, progress);
     } finally {
       await scratch.remove();
     }

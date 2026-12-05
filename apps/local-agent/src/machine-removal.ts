@@ -52,9 +52,9 @@ export async function startOver(host: ClusterHost, log: (line: string) => void, 
   await host.wanted(false);
   await host.run('sudo', ['-n', K3S_RESET]);
   log('this machine\'s cluster is empty: k3s stays installed, stopped, with its settings');
-  const mesh = JSON.parse(await host.run('tailscale', ['debug', 'prefs'])) as { LoggedOut?: unknown };
-  if (mesh.LoggedOut !== true) await host.run('tailscale', ['logout']);
-  log('this machine is signed out of the private network');
+  const mesh = JSON.parse(await host.run('tailscale', ['debug', 'prefs'])) as { WantRunning?: unknown };
+  if (mesh.WantRunning === true) await host.run('tailscale', ['down']);
+  log('this machine has left the private network; Tailscale keeps its settings, the person as its operator included, so joining again asks no password');
   await host.letKoalaGo();
   await forgetThisMachine(log, env, processes);
 }

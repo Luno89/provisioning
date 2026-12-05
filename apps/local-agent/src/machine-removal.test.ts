@@ -52,7 +52,7 @@ const resettable = async (has: boolean, mesh: { loggedOut: boolean } = { loggedO
   const ran: string[] = [];
   host.exists.calledWith(K3S_RESET).mockResolvedValue(has);
   host.run.mockImplementation(async (file, args) => {
-    if (file === 'tailscale' && args.join(' ') === 'debug prefs') return JSON.stringify({ LoggedOut: mesh.loggedOut });
+    if (file === 'tailscale' && args.join(' ') === 'debug prefs') return JSON.stringify({ LoggedOut: mesh.loggedOut, WantRunning: !mesh.loggedOut, OperatorUser: 'luno' });
     ran.push([file, ...args].join(' '));
     return '';
   });
@@ -65,11 +65,11 @@ const resettable = async (has: boolean, mesh: { loggedOut: boolean } = { loggedO
 };
 
 describe('starting this machine over, as dev\'s reset does, without a password', () => {
-  it('empties its cluster, keeping k3s installed, signs out of the private network, and forgets the machine: its settings gone and its service stopped', async () => {
+  it('empties its cluster, keeping k3s installed, leaves the private network keeping the person as Tailscale\'s operator so the next join asks no password, and forgets the machine: its settings gone and its service stopped', async () => {
     const machine = await resettable(true);
     try {
       await startOver(machine.host, () => undefined, machine.env, machine.processes);
-      expect(machine.ran).toEqual([`sudo -n ${K3S_RESET}`, 'tailscale logout', 'systemctl --user disable --now koala-machine.service']);
+      expect(machine.ran).toEqual([`sudo -n ${K3S_RESET}`, 'tailscale down', 'systemctl --user disable --now koala-machine.service']);
       expect(machine.host.wanted).toHaveBeenCalledWith(false);
       expect(machine.host.letKoalaGo).toHaveBeenCalledOnce();
       expect(machine.settingsKept()).toBe(false);
