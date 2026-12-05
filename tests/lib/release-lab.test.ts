@@ -150,6 +150,24 @@ describe('bootstrapping a lab root', () => {
       'bash /opt/nowrinkles/scripts/root-node/bootstrap.sh > /tmp/bootstrap.log 2>&1 || { tail -60 /tmp/bootstrap.log; exit 1; }',
     ]);
   });
+
+  it('writes what an operator sets beside docker-compose.mail.yml into root\'s compose .env before bootstrap.sh runs, readable by root alone', () => {
+    const script = bootstrapScript('http://10.0.2.2:4000', {}, { MAIL_RELAYHOST: '[127.0.0.1]:1025' });
+    expect(script.split('\n')).toEqual([
+      'set -euo pipefail',
+      'export K3S_MIRROR=http://10.0.2.2:4000 CERTIFICATES=internal DOMAIN=koala.internal PUBLIC_URL=http://app.koala.internal:3001',
+      '[ -f /opt/nowrinkles/.env ] || install -m 600 /dev/null /opt/nowrinkles/.env',
+      "printf '%s\\n' 'MAIL_RELAYHOST=[127.0.0.1]:1025' >> /opt/nowrinkles/.env",
+      'bash /opt/nowrinkles/scripts/root-node/bootstrap.sh > /tmp/bootstrap.log 2>&1 || { tail -60 /tmp/bootstrap.log; exit 1; }',
+    ]);
+  });
+
+  it('refuses a compose setting its .env line would not carry as typed', () => {
+    for (const value of ['two words', 'a\nline', '"quoted"', 'it\'s', 'a#b', '$HOME', '']) {
+      expect(() => bootstrapScript('http://10.0.2.2:4000', {}, { MAIL_RELAYHOST: value })).toThrow(`MAIL_RELAYHOST=${JSON.stringify(value)} cannot be written into root's compose .env as typed`);
+    }
+    expect(() => bootstrapScript('http://10.0.2.2:4000', {}, { 'mail relay': 'x' })).toThrow('"mail relay" is not a compose setting\'s name');
+  });
 });
 
 describe('the root the rehearsal stands in for a release no root can run', () => {

@@ -45,13 +45,14 @@ export async function codeFromMailpit(mailpitApi: string, email: string, after: 
   }, async () => ((await fetch(`${mailpitApi}/api/v1/messages`).then(() => true, () => false)) ? undefined : `the test mailbox at ${mailpitApi} is not answering`));
 }
 
-export async function signUp(apiBase: string, account: SignUpAccount, stack: StackUnderTest, options: { headers?: Record<string, string> } = {}): Promise<SignedUp> {
-  const post = (path: string, body: unknown) => fetch(`${apiBase}${path}`, {
+export async function signUp(apiBase: string, account: SignUpAccount, stack: StackUnderTest, options: { headers?: Record<string, string>; send?: typeof fetch } = {}): Promise<SignedUp> {
+  const send = options.send ?? fetch;
+  const post = (path: string, body: unknown) => send(`${apiBase}${path}`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', ...(options.headers ?? {}) },
     body: JSON.stringify(body),
   });
-  const browser = browsing(apiBase.replace(/\/api$/, ''), { headers: options.headers ?? {} });
+  const browser = browsing(apiBase.replace(/\/api$/, ''), { headers: options.headers ?? {}, send });
   const resume = await browser.resume();
   const asked = Date.now();
   const registered = await post('/auth/register', account);
