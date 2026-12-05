@@ -91,5 +91,5 @@ export const newMachineCluster = (device: Pick<LocalAgentDeviceMetadata, 'id' | 
   ...(device.meshIp ? { meshIp: device.meshIp } : {}),
 });
 
-export const appsOn = (deployments: readonly DeploymentMetadata[], clusterId: string, leaving?: string): DeploymentMetadata[] =>
-  deployments.filter((deployment) => deployment.clusterId === clusterId && deployment.id !== leaving);
+export const appsOn = (deployments: readonly DeploymentMetadata[], clusterId: string): DeploymentMetadata[] =>
+  deployments.filter((deployment) => deployment.clusterId === clusterId && !deployment.goneFromCluster);

@@ -166,6 +166,15 @@ describe('a machine\'s own cluster under the deploy and destroy workflows', () =
     expect(host.active).toBe(true);
     expect((await stored()).status).toBe('healthy');
   });
+
+  it('destroying its last two apps at once stops k3s once both are gone, though each saw the other still on it', async () => {
+    await db.infrastructure.saveDeployment(app('books'));
+    await db.infrastructure.saveDeployment(app('notes'));
+    await working(() => Promise.all([destroy('books'), destroy('notes')]));
+    expect(host.active).toBe(false);
+    expect(host.wantedNow).toBe(false);
+    expect((await stored()).status).toBe('stopped');
+  });
 });
 
 describe('a machine\'s own cluster under a piece of a Koala\'s setup', () => {

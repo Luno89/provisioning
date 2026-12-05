@@ -102,6 +102,10 @@ export class MemoryInfrastructureStore implements InfrastructureStore {
     this.deployments.put(sealed);
   }
 
+  async markGoneFromCluster(id: string, at: string): Promise<void> {
+    this.deployments.change(id, (deployment) => ({ ...deployment, goneFromCluster: at }));
+  }
+
   async patchDeploymentHealth(id: string, health: DeploymentHealth): Promise<void> {
     if (Object.keys(health).length === 0) return;
     this.deployments.change(id, (deployment) => {

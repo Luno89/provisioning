@@ -31,6 +31,7 @@ export interface InfrastructureStore extends AreaStore {
   getDeployments(): Promise<DeploymentMetadata[]>;
   saveDeployment(deployment: DeploymentMetadata): Promise<void>;
   patchDeploymentHealth(id: string, health: DeploymentHealth): Promise<void>;
+  markGoneFromCluster(id: string, at: string): Promise<void>;
   deleteDeploymentsOfCluster(clusterId: string): Promise<number>;
   deleteDeployment(id: string): Promise<void>;
   saveDeploymentInfo(deployment: PartialInfo<DeploymentMetadata>): Promise<DeploymentMetadata>;
@@ -174,6 +175,10 @@ export class MongoInfrastructureStore implements InfrastructureStore {
   async patchDeploymentHealth(id: string, health: DeploymentHealth): Promise<void> {
     const changes = fieldChanges({ ...health });
     if (changes.$set || changes.$unset) await this.deployments.updateOne({ _id: id }, changes);
+  }
+
+  async markGoneFromCluster(id: string, at: string): Promise<void> {
+    await this.deployments.updateOne({ _id: id }, { $set: { goneFromCluster: at } });
   }
 
   async deleteDeploymentsOfCluster(clusterId: string): Promise<number> {

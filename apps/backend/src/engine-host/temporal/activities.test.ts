@@ -514,7 +514,7 @@ describe('sending a workspace\'s work to a machine', () => {
 });
 
 describe('recording a machine\'s cluster as the workflows start and stop it', () => {
-  const records = () => ({ started: vi.fn(async () => undefined), stopped: vi.fn(async () => undefined), idle: vi.fn(async () => true) });
+  const records = () => ({ started: vi.fn(async () => undefined), stopped: vi.fn(async () => undefined), gone: vi.fn(async () => undefined), idle: vi.fn(async () => true) });
   const streamWith = (machineClusters?: ReturnType<typeof records>) => createStreamActivities({ registry: {} as never, endpoints: {} as never, bus: createEventBus(), machineClusters });
 
   it('hands each step to the cluster records', async () => {
@@ -526,7 +526,15 @@ describe('recording a machine\'s cluster as the workflows start and stop it', ()
     expect(await activities.EngineMachineClusterIdleActivity({ clusterId: 'machine-desk', leaving: 'shop' })).toBe(true);
     expect(clusters.started).toHaveBeenCalledWith('machine-desk', result);
     expect(clusters.stopped).toHaveBeenCalledWith('machine-desk');
-    expect(clusters.idle).toHaveBeenCalledWith('machine-desk', 'shop');
+    expect(clusters.gone).toHaveBeenCalledWith('shop');
+    expect(clusters.gone.mock.invocationCallOrder[0]).toBeLessThan(clusters.idle.mock.invocationCallOrder[0]!);
+    expect(clusters.idle).toHaveBeenCalledWith('machine-desk');
+  });
+
+  it('marks nothing gone when nothing is leaving, as when a setup piece is done with the cluster', async () => {
+    const clusters = records();
+    expect(await streamWith(clusters).EngineMachineClusterIdleActivity({ clusterId: 'machine-desk' })).toBe(true);
+    expect(clusters.gone).not.toHaveBeenCalled();
   });
 
   it('fails for good where this Koala keeps no machine clusters', async () => {

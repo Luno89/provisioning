@@ -7,7 +7,7 @@ import { appsOn, clusterCapacityOf, machineClusterId, newMachineCluster, type Re
 export type GpuReportOf = Pick<ClusterMetadata, 'gpus' | 'gpuProblems' | 'gpusWithoutDriver'>;
 
 export interface MachineClustersDeps {
-  store: Pick<Database['infrastructure'], 'getClusters' | 'saveCluster' | 'patchCluster' | 'deleteCluster' | 'getDeployments' | 'deleteDeploymentsOfCluster'>;
+  store: Pick<Database['infrastructure'], 'getClusters' | 'saveCluster' | 'patchCluster' | 'deleteCluster' | 'getDeployments' | 'markGoneFromCluster' | 'deleteDeploymentsOfCluster'>;
   accounts: Pick<Database['accounts'], 'forgetDefaultModels'>;
   dataKey: SecretKey;
   io: SocketLike;
@@ -63,9 +63,13 @@ export class MachineClusters {
     await this.deps.store.patchCluster(clusterId, { status: 'stopped' });
   }
 
-  async idle(clusterId: string, leaving?: string): Promise<boolean> {
+  async gone(deploymentId: string): Promise<void> {
+    await this.deps.store.markGoneFromCluster(deploymentId, (this.deps.now ?? (() => new Date()))().toISOString());
+  }
+
+  async idle(clusterId: string): Promise<boolean> {
     if (this.deps.koalaMachineId && clusterId === machineClusterId(this.deps.koalaMachineId)) return false;
-    return appsOn(await this.deps.store.getDeployments(), clusterId, leaving).length === 0;
+    return appsOn(await this.deps.store.getDeployments(), clusterId).length === 0;
   }
 
   async gpuReports(): Promise<Map<string, GpuReportOf>> {

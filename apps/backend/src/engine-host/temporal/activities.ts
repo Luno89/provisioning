@@ -91,7 +91,8 @@ export interface StreamServices {
 export interface MachineClusterRecords {
   started(clusterId: string, result: MachineClusterResult): Promise<void>;
   stopped(clusterId: string): Promise<void>;
-  idle(clusterId: string, leaving?: string): Promise<boolean>;
+  gone(deploymentId: string): Promise<void>;
+  idle(clusterId: string): Promise<boolean>;
 }
 
 const NO_STORED_FILES = 'this process keeps no stored files, so their work cannot run here';
@@ -553,7 +554,9 @@ export function createStreamActivities(services: StreamServices): StreamActiviti
     },
 
     async EngineMachineClusterIdleActivity({ clusterId, leaving }: { clusterId: string; leaving?: string | undefined }): Promise<boolean> {
-      return machineClustersOf(services).idle(clusterId, leaving);
+      const clusters = machineClustersOf(services);
+      if (leaving) await clusters.gone(leaving);
+      return clusters.idle(clusterId);
     },
 
     StoredFilesCommitActivity: (args) => storedFilesOf(services).StoredFilesCommitActivity(args),

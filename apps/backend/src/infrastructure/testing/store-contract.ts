@@ -144,6 +144,14 @@ export function infrastructureStoreContract(make: () => Promise<InfrastructureSt
       expect((await store.getDeployments())[0]).not.toHaveProperty('healthReason');
     });
 
+    it('marks when an app was removed from its cluster, keeping the rest of it, and never makes an app it does not have', async () => {
+      const store = await make();
+      await store.saveDeployment(deployment('a', { modules: ['x'] }));
+      await store.markGoneFromCluster('a', '2026-12-05T16:00:00.000Z');
+      await store.markGoneFromCluster('gone', '2026-12-05T16:00:00.000Z');
+      expect(await store.getDeployments()).toEqual([deployment('a', { modules: ['x'], goneFromCluster: '2026-12-05T16:00:00.000Z' })]);
+    });
+
     it('keeps a deployment as it was saved, replaces it whole when saved again, and forgets it when deleted', async () => {
       const store = await make();
       await store.saveDeployment(deployment('a', { namespace: 'ns-a', modules: ['x'] }));

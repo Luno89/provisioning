@@ -102,6 +102,7 @@ export interface DeploymentMetadata extends AppSettings {
   gitappImageTag?: string;
   namespace?: string;
   status: 'deploying' | 'running' | 'failed' | 'unhealthy' | 'destroying' | 'discovered';
+  goneFromCluster?: string;
   healthReason?: string;
   deployNotes?: string[];
   webRepo?: string;

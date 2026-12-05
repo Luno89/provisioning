@@ -88,13 +88,16 @@ export function machineClustersBehaviour(make: () => Promise<Database>): void {
       await expect(clusters.started('machine-desk', { state: 'absent' })).rejects.toThrow('desk\'s cluster answered absent when it was started');
     });
 
-    it('is idle once no app but the one leaving is on it', async () => {
+    it('is idle once every app on it is gone from it, whichever was removed last', async () => {
       await db.infrastructure.saveDeployment(app('shop'));
+      await db.infrastructure.saveDeployment(app('blog'));
       await db.infrastructure.saveDeployment(app('elsewhere', 'other-cluster'));
       expect(await clusters.idle('machine-desk')).toBe(false);
-      expect(await clusters.idle('machine-desk', 'shop')).toBe(true);
-      await db.infrastructure.saveDeployment(app('blog'));
-      expect(await clusters.idle('machine-desk', 'shop')).toBe(false);
+      await clusters.gone('shop');
+      expect(await clusters.idle('machine-desk')).toBe(false);
+      await clusters.gone('blog');
+      expect(await clusters.idle('machine-desk')).toBe(true);
+      expect((await db.infrastructure.getDeployments()).find((deployment) => deployment.id === 'shop')).toMatchObject({ goneFromCluster: '2026-11-05T12:00:00.000Z' });
     });
 
     it('is never idle while Koala runs on it, apps or none', async () => {
