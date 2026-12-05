@@ -1,7 +1,7 @@
 import { execFileSync, spawn } from 'node:child_process';
 import { copyFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { createDisposableVm, findFreePort, type DisposableVm } from './disposable-vm.js';
+import { createDisposableVm, findFreePort, type DisposableVm, type VmIdentity } from './disposable-vm.js';
 import { startLabSwitch } from './lab-switch.js';
 import { LAB_CA, LAB_DOMAIN, ROOT_LAN, ROOT_ORIGIN, ROOT_REPO, ROOT_URL, LAB_LAN, ROOT_API_PORT, bootstrapScript, labDnsmasq, labFirewall, labHostsLine, setupCodeFrom } from './release-lab.js';
 import { fetchSide, type Hop, type Side } from './handoff.js';
@@ -38,11 +38,11 @@ export const gitSshTo = (vm: DisposableVm): Record<string, string> =>
 
 export const originOf = (vm: DisposableVm): string => `ssh://${vm.username}@127.0.0.1:${vm.port}${ROOT_ORIGIN}`;
 
-export interface LabRootVm { vm: DisposableVm; tlsPort: number; lanPort: number }
+export interface LabRootVm { vm: DisposableVm & { identity: VmIdentity }; tlsPort: number; lanPort: number }
 
-export async function labRootVm(label: string, tlsPort: number, memoryMB: number, diskGB: number, keep: (vm: DisposableVm) => void, bootstrapped?: string): Promise<LabRootVm> {
+export async function labRootVm(label: string, tlsPort: number, memoryMB: number, diskGB: number, keep: (vm: DisposableVm) => void, bootstrapped?: { disk: string; identity: VmIdentity }): Promise<LabRootVm> {
   const lanPort = (await startLabSwitch()).port;
-  const vm = await createDisposableVm(label, { memoryMB, cpus: 4, diskGB, forwards: [{ host: tlsPort, guest: 443 }], lan: { connect: lanPort, address: `${ROOT_LAN}/24` }, os: 'almalinux-10', ...(bootstrapped ? { baseImage: bootstrapped } : {}) });
+  const vm = await createDisposableVm(label, { memoryMB, cpus: 4, diskGB, forwards: [{ host: tlsPort, guest: 443 }], lan: { connect: lanPort, address: `${ROOT_LAN}/24` }, os: 'almalinux-10', ...(bootstrapped ? { baseImage: bootstrapped.disk, identity: bootstrapped.identity } : {}) });
   keep(vm);
   if (bootstrapped) return { vm, tlsPort, lanPort };
   await sh(vm, [
@@ -63,7 +63,7 @@ export interface StoodUp extends LabRootVm { ca: string; setupCode: string }
 
 export interface StandUp { repo: string; commit: string; work: string; k3sUrl: string; env?: Record<string, string>; composeEnv?: Record<string, string>; backendEnv?: Record<string, string>; keep: (vm: DisposableVm) => void }
 
-async function bootstrappedDisk(label: string, into: string, { repo, commit, k3sUrl, env = {}, composeEnv = {}, backendEnv = {} }: StandUp): Promise<string> {
+async function bootstrappedDisk(label: string, into: string, { repo, commit, k3sUrl, env = {}, composeEnv = {}, backendEnv = {} }: StandUp): Promise<{ setupCode: string; identity: VmIdentity }> {
   const { vm } = await labRootVm(label, await findFreePort(), 12288, 60, () => undefined);
   try {
     execFileSync('git', ['-C', repo, 'push', '-q', '--force', originOf(vm), `${commit}:refs/heads/candidate`], { env: { ...process.env, ...gitSshTo(vm) } });
@@ -74,7 +74,7 @@ async function bootstrappedDisk(label: string, into: string, { repo, commit, k3s
     await inVm(vm, 'sudo sync && sudo systemctl poweroff');
     await vm.exited;
     copyFileSync(join(vm.state.workDir, 'disk.qcow2'), into);
-    return setupCode;
+    return { setupCode, identity: vm.identity };
   } finally {
     await vm.destroy();
   }
@@ -83,7 +83,7 @@ async function bootstrappedDisk(label: string, into: string, { repo, commit, k3s
 export async function standUpRoot(label: string, stand: StandUp): Promise<StoodUp> {
   const { commit, env = {}, composeEnv = {}, backendEnv = {}, work, keep } = stand;
   const snapshot = await rootSnapshot(VM_CACHE, commit, { env, composeEnv, backendEnv }, (line) => console.log(`  ${line}`), (into) => bootstrappedDisk(`${label}-bootstrap`, into, stand));
-  const root = await labRootVm(label, await findFreePort(), 12288, 60, keep, snapshot.disk);
+  const root = await labRootVm(label, await findFreePort(), 12288, 60, keep, { disk: snapshot.disk, identity: snapshot.record.identity });
   const { vm } = root;
   const setupCode = snapshot.record.setupCode;
   await sh(vm, 'sudo systemctl start nowrinkles.service nowrinkles-workers.service');

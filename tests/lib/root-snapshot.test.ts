@@ -24,10 +24,11 @@ describe('the key of a bootstrapped root\'s snapshot', () => {
 });
 
 describe('whether a suite boots from a root\'s snapshot', () => {
-  const record = (commit: string, inputs: RootInputs) => JSON.stringify({ commit, inputs, setupCode: 'K-123', at: '2026-12-05T23:00:00Z' });
+  const identity = { privateKey: 'KEY', macs: { uplink: '52:54:00:00:00:01', lan: '52:54:00:00:00:02' } };
+  const record = (commit: string, inputs: RootInputs) => JSON.stringify({ commit, inputs, setupCode: 'K-123', identity, at: '2026-12-05T23:00:00Z' });
 
   it('boots from it when it was bootstrapped from the commit under test with the same inputs', () => {
-    expect(snapshotVerdict(record(COMMIT, mailbox), COMMIT, mailbox)).toEqual({ use: { commit: COMMIT, inputs: mailbox, setupCode: 'K-123', at: '2026-12-05T23:00:00Z' } });
+    expect(snapshotVerdict(record(COMMIT, mailbox), COMMIT, mailbox)).toEqual({ use: { commit: COMMIT, inputs: mailbox, setupCode: 'K-123', identity, at: '2026-12-05T23:00:00Z' } });
   });
 
   it('bootstraps a new one when there is none yet', () => {
@@ -45,7 +46,8 @@ describe('whether a suite boots from a root\'s snapshot', () => {
   it('refuses, saying why, when its record cannot be read or names no commit or setup code', () => {
     expect(() => snapshotVerdict('{"commit":', COMMIT, plain)).toThrow(/^the root snapshot's record cannot be read, so which commit it is cannot be told: /);
     expect(() => snapshotVerdict(JSON.stringify({ inputs: plain, setupCode: 'K' }), COMMIT, plain)).toThrow('the root snapshot\'s record names no commit, so which commit it is cannot be told');
-    expect(() => snapshotVerdict(JSON.stringify({ commit: COMMIT, inputs: plain }), COMMIT, plain)).toThrow('the root snapshot\'s record names no setup code, so its root cannot be signed up to');
+    expect(() => snapshotVerdict(JSON.stringify({ commit: COMMIT, inputs: plain, identity }), COMMIT, plain)).toThrow('the root snapshot\'s record names no setup code, so its root cannot be signed up to');
+    expect(() => snapshotVerdict(JSON.stringify({ commit: COMMIT, inputs: plain, setupCode: 'K' }), COMMIT, plain)).toThrow('the root snapshot\'s record keeps no key or network addresses of the root it was made from, so a copy of it cannot be reached');
   });
 });
 

@@ -59,6 +59,8 @@ export interface DisposableVm {
   exited?: Promise<string>;
 }
 
+export interface VmIdentity { privateKey: string; macs: { uplink: string; lan: string } }
+
 export interface VmState {
   name: string;
   workDir: string;
@@ -158,9 +160,10 @@ export interface DisposableVmOptions {
   os?: VmOs;
   baseImage?: string;
   imageCaches?: boolean;
+  identity?: VmIdentity;
 }
 
-export async function createDisposableVm(name: string, options: DisposableVmOptions = {}): Promise<DisposableVm> {
+export async function createDisposableVm(name: string, options: DisposableVmOptions = {}): Promise<DisposableVm & { identity: VmIdentity }> {
   await checkPrereqs();
   const image = vmImageOf(options.os ?? 'ubuntu-22.04', JSON.parse(await fs.readFile(PINS_FILE, 'utf8')) as Parameters<typeof vmImageOf>[1]);
   const baseImage = options.baseImage ?? await ensureBaseImage(image);
@@ -179,9 +182,14 @@ export async function createDisposableVm(name: string, options: DisposableVmOpti
   const serialLogPath = path.join(workDir, 'serial.log');
   const monitorPath = path.join(os.tmpdir(), `koala-vm-${randomBytes(6).toString('hex')}.sock`);
 
-  console.log(`  🔑 Generating throwaway SSH keypair for ${name}...`);
-  await succeeded(here, { command: 'ssh-keygen', args: ['-t', 'ed25519', '-N', '', '-f', keyPath, '-C', `disposable-vm-${name}`] });
-  const publicKey = (await fs.readFile(`${keyPath}.pub`, 'utf8')).trim();
+  if (options.identity) {
+    console.log(`  🔑 ${name} keeps the SSH key of the VM whose disk it boots`);
+    await fs.writeFile(keyPath, options.identity.privateKey, { mode: 0o600 });
+  } else {
+    console.log(`  🔑 Generating throwaway SSH keypair for ${name}...`);
+    await succeeded(here, { command: 'ssh-keygen', args: ['-t', 'ed25519', '-N', '', '-f', keyPath, '-C', `disposable-vm-${name}`] });
+  }
+  const publicKey = options.identity ? '' : (await fs.readFile(`${keyPath}.pub`, 'utf8')).trim();
   const privateKey = await fs.readFile(keyPath, 'utf8');
 
   // Without an explicit size, the overlay inherits the base image's tiny ~2.2GB virtual size —
@@ -224,12 +232,14 @@ export async function createDisposableVm(name: string, options: DisposableVmOpti
     `local-hostname: ${name}`,
   ].join('\n'));
 
-  const macs = { uplink: macFor(randomBytes(3)), lan: macFor(randomBytes(3)) };
+  const macs = options.identity?.macs ?? { uplink: macFor(randomBytes(3)), lan: macFor(randomBytes(3)) };
   if (options.lan) {
     await fs.writeFile(networkConfigPath, netplanFor({ uplinkMac: macs.uplink, lan: { mac: macs.lan, address: options.lan.address, ...(options.lan.nameservers ? { nameservers: options.lan.nameservers } : {}) } }));
   }
-  console.log(`  📀 Building cloud-init seed image for ${name}...`);
-  await succeeded(here, { command: 'cloud-localds', args: [...(options.lan ? ['-N', networkConfigPath] : []), seedPath, userDataPath, metaDataPath] });
+  if (!options.identity) {
+    console.log(`  📀 Building cloud-init seed image for ${name}...`);
+    await succeeded(here, { command: 'cloud-localds', args: [...(options.lan ? ['-N', networkConfigPath] : []), seedPath, userDataPath, metaDataPath] });
+  }
 
   const sshPort = await findFreePort();
   const k3sApiPort = await findFreePort();
@@ -259,7 +269,7 @@ export async function createDisposableVm(name: string, options: DisposableVmOpti
     '-monitor', `unix:${monitorPath},server,nowait`,
     ...(options.reboots ? [] : ['-no-reboot']),
     '-drive', `file=${overlayPath},if=virtio,format=qcow2`,
-    '-drive', `file=${seedPath},if=virtio,format=raw,readonly=on`,
+    ...(options.identity ? [] : ['-drive', `file=${seedPath},if=virtio,format=raw,readonly=on`]),
     '-nic', `user,${options.network ? `net=${options.network},` : ''}${options.lan ? `mac=${macs.uplink},` : ''}hostfwd=tcp::${sshPort}-:22,hostfwd=tcp::${k3sApiPort}-:6443${(options.forwards ?? []).map((forward) => `,hostfwd=tcp::${forward.host}-:${forward.guest}`).join('')}`,
     ...(options.lan ? ['-nic', lanNicArgument(options.lan, macs.lan)] : []),
   ], { detached: true, stdio: ['ignore', 'ignore', fssync.openSync(qemuErr, 'w')] });
@@ -291,7 +301,17 @@ export async function createDisposableVm(name: string, options: DisposableVmOpti
     if (!pid) return `${name}'s QEMU left no process id; see ${serialLogPath} for boot console output`;
     return running(pid) ? undefined : `${name}'s QEMU process ${pid} is gone; see ${serialLogPath} for boot console output`;
   };
+  const sshTo = (command: string) => ['-i', keyPath, '-p', String(sshPort), '-o', 'StrictHostKeyChecking=no', '-o', 'UserKnownHostsFile=/dev/null', '-o', 'BatchMode=yes', '-o', 'LogLevel=ERROR', `${image.user}@127.0.0.1`, command];
   try {
+    if (options.identity) {
+      let ended: string | undefined;
+      void exited.then((why) => { ended = why; });
+      for (;;) {
+        if (ended) throw new Error(ended);
+        if ((await here.run({ command: 'ssh', args: sshTo('true') })).code === 0) break;
+        await new Promise((done) => { setTimeout(done, 1000); });
+      }
+    } else {
     await untilFileSays(serialLogPath, /Cloud-init v\. \S+ finished at/, exited);
     await succeeded(here, { command: 'ssh', args: [
       '-i', keyPath,
@@ -302,6 +322,7 @@ export async function createDisposableVm(name: string, options: DisposableVmOpti
       `${image.user}@127.0.0.1`,
       'cloud-init status --wait',
     ] });
+    }
   } catch (err) {
     await destroy();
     throw err;
@@ -318,7 +339,7 @@ export async function createDisposableVm(name: string, options: DisposableVmOpti
     console.log(`  ↔ 127.0.0.1:${forward.host} reaches ${name}'s own 127.0.0.1:${forward.guest}`);
   }
 
-  return { ...handleOf({ name, workDir, port: sshPort, k3sApiPort, username: image.user, monitorPath }, privateKey, destroy, gone), exited };
+  return { ...handleOf({ name, workDir, port: sshPort, k3sApiPort, username: image.user, monitorPath }, privateKey, destroy, gone), exited, identity: { privateKey, macs } };
 }
 
 function handleOf(state: VmState, privateKey: string, destroy: () => Promise<void>, gone: () => Promise<string | undefined>): DisposableVm {
