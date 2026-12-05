@@ -1,12 +1,15 @@
 import { execFileSync, spawn } from 'node:child_process';
-import { writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { copyFileSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import { createDisposableVm, findFreePort, type DisposableVm } from './disposable-vm.js';
 import { startLabSwitch } from './lab-switch.js';
 import { LAB_CA, LAB_DOMAIN, ROOT_LAN, ROOT_ORIGIN, ROOT_REPO, ROOT_URL, LAB_LAN, ROOT_API_PORT, bootstrapScript, labDnsmasq, labFirewall, labHostsLine, setupCodeFrom } from './release-lab.js';
 import { fetchSide, type Hop, type Side } from './handoff.js';
 import { labFetch } from './lab-fetch.js';
 import { Hopeless, until, waiting } from './until.js';
+import { rootSnapshot } from './root-snapshot.js';
+
+const VM_CACHE = resolve(import.meta.dirname, '..', '.vm-cache');
 
 export interface Ran { code: number; out: string }
 
@@ -37,10 +40,11 @@ export const originOf = (vm: DisposableVm): string => `ssh://${vm.username}@127.
 
 export interface LabRootVm { vm: DisposableVm; tlsPort: number; lanPort: number }
 
-export async function labRootVm(label: string, tlsPort: number, memoryMB: number, diskGB: number, keep: (vm: DisposableVm) => void): Promise<LabRootVm> {
+export async function labRootVm(label: string, tlsPort: number, memoryMB: number, diskGB: number, keep: (vm: DisposableVm) => void, bootstrapped?: string): Promise<LabRootVm> {
   const lanPort = (await startLabSwitch()).port;
-  const vm = await createDisposableVm(label, { memoryMB, cpus: 4, diskGB, forwards: [{ host: tlsPort, guest: 443 }], lan: { connect: lanPort, address: `${ROOT_LAN}/24` }, os: 'almalinux-10' });
+  const vm = await createDisposableVm(label, { memoryMB, cpus: 4, diskGB, forwards: [{ host: tlsPort, guest: 443 }], lan: { connect: lanPort, address: `${ROOT_LAN}/24` }, os: 'almalinux-10', ...(bootstrapped ? { baseImage: bootstrapped } : {}) });
   keep(vm);
+  if (bootstrapped) return { vm, tlsPort, lanPort };
   await sh(vm, [
     `echo '${labHostsLine(LAB_DOMAIN, ROOT_LAN)}' | sudo tee -a /etc/hosts >/dev/null`,
     'sudo dnf install -y -q dnsmasq git >/dev/null',
@@ -59,13 +63,29 @@ export interface StoodUp extends LabRootVm { ca: string; setupCode: string }
 
 export interface StandUp { repo: string; commit: string; work: string; k3sUrl: string; env?: Record<string, string>; composeEnv?: Record<string, string>; backendEnv?: Record<string, string>; keep: (vm: DisposableVm) => void }
 
-export async function standUpRoot(label: string, { repo, commit, work, k3sUrl, env = {}, composeEnv = {}, backendEnv = {}, keep }: StandUp): Promise<StoodUp> {
-  const root = await labRootVm(label, await findFreePort(), 12288, 60, keep);
+async function bootstrappedDisk(label: string, into: string, { repo, commit, k3sUrl, env = {}, composeEnv = {}, backendEnv = {} }: StandUp): Promise<string> {
+  const { vm } = await labRootVm(label, await findFreePort(), 12288, 60, () => undefined);
+  try {
+    execFileSync('git', ['-C', repo, 'push', '-q', '--force', originOf(vm), `${commit}:refs/heads/candidate`], { env: { ...process.env, ...gitSshTo(vm) } });
+    await sh(vm, `sudo git clone -q ${ROOT_ORIGIN} ${ROOT_REPO} && sudo git -C ${ROOT_REPO} checkout -q --detach ${commit}`);
+    await sh(vm, 'sudo bash -s', false, bootstrapScript(k3sUrl, env, composeEnv, backendEnv));
+    const setupCode = setupCodeFrom(await sh(vm, 'sudo cat /tmp/bootstrap.log'));
+    if (!vm.exited) throw new Error('the bootstrapped root was not started by this process, so its power-off cannot be heard');
+    await inVm(vm, 'sudo sync && sudo systemctl poweroff');
+    await vm.exited;
+    copyFileSync(join(vm.state.workDir, 'disk.qcow2'), into);
+    return setupCode;
+  } finally {
+    await vm.destroy();
+  }
+}
+
+export async function standUpRoot(label: string, stand: StandUp): Promise<StoodUp> {
+  const { commit, env = {}, composeEnv = {}, backendEnv = {}, work, keep } = stand;
+  const snapshot = await rootSnapshot(VM_CACHE, commit, { env, composeEnv, backendEnv }, (line) => console.log(`  ${line}`), (into) => bootstrappedDisk(`${label}-bootstrap`, into, stand));
+  const root = await labRootVm(label, await findFreePort(), 12288, 60, keep, snapshot.disk);
   const { vm } = root;
-  execFileSync('git', ['-C', repo, 'push', '-q', '--force', originOf(vm), `${commit}:refs/heads/candidate`], { env: { ...process.env, ...gitSshTo(vm) } });
-  await sh(vm, `sudo git clone -q ${ROOT_ORIGIN} ${ROOT_REPO} && sudo git -C ${ROOT_REPO} checkout -q --detach ${commit}`);
-  await sh(vm, 'sudo bash -s', false, bootstrapScript(k3sUrl, env, composeEnv, backendEnv));
-  const setupCode = setupCodeFrom(await sh(vm, 'sudo cat /tmp/bootstrap.log'));
+  const setupCode = snapshot.record.setupCode;
   await sh(vm, 'sudo systemctl start nowrinkles.service nowrinkles-workers.service');
   const ca = join(work, `${label}-ca.crt`);
   writeFileSync(ca, await sh(vm, `sudo cat ${LAB_CA}`));

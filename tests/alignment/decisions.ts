@@ -841,4 +841,14 @@ export const DECISIONS: Decision[] = [
     ],
     reading: 'instance-live\'s leaving person adds a machine at root that puts their own Koala on it for real, then removes their account; root waits for their Koala to remove them and their machine to uninstall what the join put there, and removes the account last. No hand-made instance record stands in for a Koala. That root\'s only admin can never leave, since nothing makes someone else an admin, is noted on the go-live watchlist.',
   },
+  {
+    id: 'lab-root-snapshot-per-commit',
+    subject: 'the VM suites boot root from a snapshot bootstrapped once per commit',
+    terms: ['snapshot', 'commit is the lastest'],
+    words: [
+      { at: '2026-12-05T17:20', text: 'yeah do the snapshot after this run' },
+      { at: '2026-12-05T17:21', text: 'your going to have to add a check to each suite to make sure the commit is the lastest' },
+    ],
+    reading: 'Root is bootstrapped by the real bootstrap.sh once per commit and set of bootstrap inputs, powered off and kept as a disk; every VM suite boots a copy of it, which comes up as a server restarting. Before booting, the suite reads the snapshot\'s record: a snapshot of another commit or other inputs is bootstrapped again, and a record that cannot be read is refused with why. Snapshots of other commits are deleted.',
+  },
 ];
