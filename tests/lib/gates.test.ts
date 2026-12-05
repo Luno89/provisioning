@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { checksToRun, E2E_STEPS, shipPlan, shipRun, stepFailed, changedBesidesLedger, HOTFIX_STEPS, productionVulnerabilities, takeNowLines, judgeVulnerabilities, compareVersions, fixOf, waitingLines, ignoredRefusal, leaksRefusal, NO_COMMIT, nextVersion, pushedRange, onlyLedger, pushRefusal, RELEASE_SIGNERS, RELEASE_STEPS, SHIP_STEPS, checkedThrough, stillToRun, roundsOf, signingKeyProblem, TAG_SIGNATURE, tagMessage, unsignedTagRefusal } from './gates.js';
+import { checksToRun, E2E_STEPS, unmetNeeds, shipPlan, shipRun, stepFailed, changedBesidesLedger, HOTFIX_STEPS, productionVulnerabilities, takeNowLines, judgeVulnerabilities, compareVersions, fixOf, waitingLines, ignoredRefusal, leaksRefusal, NO_COMMIT, nextVersion, pushedRange, onlyLedger, pushRefusal, RELEASE_SIGNERS, RELEASE_STEPS, SHIP_STEPS, checkedThrough, stillToRun, roundsOf, signingKeyProblem, TAG_SIGNATURE, tagMessage, unsignedTagRefusal } from './gates.js';
 
 const shipped = { at: '2026-10-24T01:00:00.000Z', steps: [] };
 const released = (version: string) => ({ ...shipped, version, previous: 'v2026.10.23' });
@@ -129,6 +129,22 @@ describe('the gates', () => {
   it('prove v1 end to end before main', () => {
     expect(SHIP_STEPS.map((step) => step.script)).toContain('test:v1-live');
   });
+
+  it('provision the shared model in a suite of its own, after v1 and the mechanics checks, which need no model up, and run every suite that needs it after it', () => {
+    expect(unmetNeeds(SHIP_STEPS)).toBeUndefined();
+    expect(SHIP_STEPS.filter((step) => step.provides?.includes('model')).map((step) => step.script)).toEqual(['test:model-live']);
+    expect(SHIP_STEPS.find((step) => step.script === 'test:odoo-release-live')?.needs).toEqual(['model']);
+    const order = SHIP_STEPS.map((step) => step.script);
+    expect(order.indexOf('test:model-live')).toBeGreaterThan(Math.max(order.indexOf('test:checks-live'), order.indexOf('test:v1-live')));
+  });
+
+  it('refuse a run in which a step comes before what provides what it needs, naming both', () => {
+    const odoo = { name: 'an Odoo release', script: 'test:odoo-release-live', needs: ['model'] };
+    const model = { name: 'the shared model', script: 'test:model-live', provides: ['model'] };
+    expect(unmetNeeds([odoo, model])).toBe('an Odoo release (npm run test:odoo-release-live) needs the model, which no step before it provides: the shared model provides it');
+    expect(unmetNeeds([odoo])).toBe('an Odoo release (npm run test:odoo-release-live) needs the model, which no step before it provides, and no step provides it');
+    expect(unmetNeeds([model, odoo])).toBeUndefined();
+  });
 });
 
 describe('a hotfix', () => {
@@ -255,6 +271,12 @@ describe('which ship steps a run takes', () => {
   it('runs one step named by its script with or without test:, again if it passed already', () => {
     expect(shipRun(steps, [passed('test:checks-live')], 'checks-live')).toEqual({ steps: [steps[3]] });
     expect(shipRun(steps, [], 'test:unit')).toEqual({ steps: [steps[0]] });
+  });
+
+  it('runs again what provides a dependency on the fresh stack whenever a step that needs it runs, even when the provider passed already', () => {
+    const live = [{ name: 'model', script: 'test:model-live', provides: ['model'] }, { name: 'odoo', script: 'test:odoo-release-live', needs: ['model'] }, { name: 'checks', script: 'test:checks-live' }];
+    expect(shipRun(live, [passed('test:model-live'), passed('test:checks-live')], undefined)).toEqual({ steps: [live[0], live[1]] });
+    expect(shipRun(live, [passed('test:model-live'), passed('test:odoo-release-live')], undefined)).toEqual({ steps: [live[2]] });
   });
 
   it('refuses a step it does not know, naming the ones it does', () => {

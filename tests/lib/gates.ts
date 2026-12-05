@@ -4,7 +4,7 @@ export { COOLING_OFF_DAYS, compareVersions, devOnly, fixOf, judgeVulnerabilities
 
 export const LEDGER_FILES = ['tests/last-passed.json', 'tests/LAST-PASSED.md', 'tests/coupling/untested.json', 'tests/copies/baseline.json', 'tests/test-failures.json'];
 
-export interface GateStep { name: string; script: string; memoryMB?: number; alone?: true }
+export interface GateStep { name: string; script: string; memoryMB?: number; alone?: true; provides?: readonly string[]; needs?: readonly string[] }
 
 export const UNIT_STEPS: GateStep[] = [
   { name: 'the pinned binaries, fetched and checked', script: 'setup:binaries' },
@@ -18,9 +18,10 @@ export const INTEGRATION_STEPS: GateStep[] = [
 
 export const E2E_STEPS: GateStep[] = [
   { name: 'a person in a browser: sign-in, a first model and a chat, Infrastructure, Settings, sign-out', script: 'test:browser-live' },
-  { name: 'an Odoo release cut over and rolled back', script: 'test:odoo-release-live' },
-  { name: 'v1 in a browser: signed in through root, this machine and its GPUs, vLLM and TabbyAPI deployed through the wizard and chatted with', script: 'test:v1-live' },
   { name: 'the mechanics checks', script: 'test:checks-live' },
+  { name: 'v1 in a browser: signed in through root, this machine and its GPUs, vLLM and TabbyAPI deployed through the wizard and chatted with', script: 'test:v1-live' },
+  { name: 'the shared model the suites that need one run on: TabbyAPI serving the pinned model on this machine\'s GPU, the Koala\'s default', script: 'test:model-live', provides: ['model'] },
+  { name: 'an Odoo release cut over and rolled back, its story run on the shared model', script: 'test:odoo-release-live', needs: ['model'] },
 ];
 
 export const LAYER_STEPS: GateStep[] = [
@@ -182,8 +183,24 @@ export const checksToRun = (all: readonly string[], passed: readonly string[], n
 
 export const shortName = (script: string): string => script.replace(/^test:/, '');
 
+export const unmetNeeds = (steps: readonly GateStep[]): string | undefined => {
+  for (const [at, step] of steps.entries()) {
+    for (const need of step.needs ?? []) {
+      if (steps.slice(0, at).some((before) => before.provides?.includes(need))) continue;
+      const provider = steps.slice(at + 1).find((after) => after.provides?.includes(need));
+      return `${step.name} (npm run ${step.script}) needs the ${need}, which no step before it provides${provider ? `: ${provider.name} provides it` : ', and no step provides it'}`;
+    }
+  }
+  return undefined;
+};
+
+const withWhatTheyNeed = (steps: readonly GateStep[], toRun: readonly GateStep[]): GateStep[] => {
+  const needed = new Set(toRun.flatMap((step) => step.needs ?? []));
+  return steps.filter((step) => toRun.includes(step) || (step.provides ?? []).some((provided) => needed.has(provided)));
+};
+
 export const shipRun = (steps: readonly GateStep[], checked: readonly StepPassed[], only: string | undefined): { steps: GateStep[] } | { refused: string } => {
-  if (only === undefined) return { steps: stillToRun(steps, checked) };
+  if (only === undefined) return { steps: withWhatTheyNeed(steps, stillToRun(steps, checked)) };
   const at = steps.findIndex((step) => step.script === only || shortName(step.script) === only);
   if (at < 0) return { refused: `ship has no step ${only}; its steps are ${steps.map((step) => shortName(step.script)).join(', ')}` };
   const step = steps[at]!;
