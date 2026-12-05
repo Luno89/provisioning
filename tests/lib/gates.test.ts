@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { checksToRun, E2E_STEPS, unmetNeeds, shipPlan, shipRun, stepFailed, changedBesidesLedger, HOTFIX_STEPS, productionVulnerabilities, takeNowLines, judgeVulnerabilities, compareVersions, fixOf, waitingLines, ignoredRefusal, leaksRefusal, NO_COMMIT, nextVersion, pushedRange, onlyLedger, pushRefusal, RELEASE_SIGNERS, RELEASE_STEPS, SHIP_STEPS, checkedThrough, stillToRun, roundsOf, signingKeyProblem, TAG_SIGNATURE, tagMessage, unsignedTagRefusal } from './gates.js';
+import { vmSuiteRefusal, checksToRun, E2E_STEPS, unmetNeeds, shipPlan, shipRun, stepFailed, changedBesidesLedger, HOTFIX_STEPS, productionVulnerabilities, takeNowLines, judgeVulnerabilities, compareVersions, fixOf, waitingLines, ignoredRefusal, leaksRefusal, NO_COMMIT, nextVersion, pushedRange, onlyLedger, pushRefusal, RELEASE_SIGNERS, RELEASE_STEPS, SHIP_STEPS, checkedThrough, stillToRun, roundsOf, signingKeyProblem, TAG_SIGNATURE, tagMessage, unsignedTagRefusal } from './gates.js';
 import { VM_SUITES } from './vm-rounds.js';
 
 const shipped = { at: '2026-10-24T01:00:00.000Z', steps: [] };
@@ -341,5 +341,36 @@ describe('which mechanics checks a run takes', () => {
 
   it('refuses a check ship does not run, naming the ones it does', () => {
     expect(checksToRun(all, [], ['d'])).toEqual({ refused: 'ship runs no check d; its checks are a, b, c' });
+  });
+});
+
+describe('a VM suite, the top layer, starting only once every layer below it passed on its commit', () => {
+  const C = '4f1c2a9e0b7d3e5f6a8b9c0d1e2f3a4b5c6d7e8f';
+  const step = (script: string) => ({ name: script, script, minutes: 1 });
+  const lower = ['setup:binaries', 'test:unit', 'lint', 'test:integration:coupled', 'test:coupling'].map(step);
+  const gates = (checked: ReturnType<typeof step>[]) => ({ record: { commit: C, checked }, onlyLedgerSinceParent: false });
+
+  it('starts once every lower step passed on the commit it runs, and refuses nothing that is no VM suite', () => {
+    expect(vmSuiteRefusal('test:instance-live', C, gates(lower), [])).toBeUndefined();
+    expect(vmSuiteRefusal('test:browser-live', C, gates([]), [])).toBeUndefined();
+  });
+
+  it('refuses, naming each lower step not yet passed and how to run it, when the commit has not passed them all', () => {
+    expect(vmSuiteRefusal('test:mesh-live', C, gates(lower.slice(0, 3)), [])).toBe(
+      'mesh-live is a VM suite, the top layer, and runs only once every layer below it passed on 4f1c2a9e0b7d: every layer, gathering what each runs; the coupling rules, over the unit and integration tiers have not. On main at this commit, run npm run gate -- integration:coupled, then npm run gate -- coupling');
+    expect(vmSuiteRefusal('test:release-live', C, { onlyLedgerSinceParent: false }, [])).toMatch(/^release-live is a VM suite, the top layer, and runs only once every layer below it passed on 4f1c2a9e0b7d: the pinned binaries, fetched and checked; typecheck and the unit tier; lint; /);
+  });
+
+  it('counts what the commit a ledger-only commit sits on passed', () => {
+    expect(vmSuiteRefusal('test:routing-live', C, { parent: { commit: 'p', checked: lower }, onlyLedgerSinceParent: true }, [])).toBeUndefined();
+  });
+
+  it('refuses a checkout carrying what is not committed, since what it runs is not the commit that passed', () => {
+    expect(vmSuiteRefusal('test:root-metrics-live', C, gates(lower), ['tests/lib/lab-root.ts'])).toBe(
+      'root-metrics-live is a VM suite and runs on a commit, and this checkout carries what is not committed: tests/lib/lab-root.ts');
+  });
+
+  it('holds every VM suite of the release to it', () => {
+    for (const suite of VM_SUITES) expect(vmSuiteRefusal(`test:${suite.script}`, C, gates([]), [])).toBeDefined();
   });
 });

@@ -3,8 +3,8 @@ import { hostContainers } from './dead-states.js';
 import { createWriteStream, mkdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { buildAppImage } from './gate-runs.js';
-import { RELEASE_STEPS, roundsOf } from './gates.js';
+import { buildAppImage, changedNow, pushedGates } from './gate-runs.js';
+import { RELEASE_STEPS, roundsOf, vmSuiteRefusal } from './gates.js';
 import { here } from './processes.js';
 
 export interface VmSuite {
@@ -51,6 +51,8 @@ async function main(): Promise<void> {
   mkdirSync(LOGS, { recursive: true });
 
   const commit = (await succeeded(here, { command: 'git', args: ['-C', REPO, 'rev-parse', 'HEAD'] })).trim();
+  const refused = suites.map((suite) => vmSuiteRefusal(`test:${suite.script}`, commit, pushedGates(REPO, commit), changedNow(REPO))).find((refusal) => refusal !== undefined);
+  if (refused) throw new Error(refused);
   const image = await buildAppImage(REPO, commit, (line) => console.log(`  ${line}`));
   await hostContainers.tag(image, 'nowrinkles/app:dev');
   console.log(`  ${image} is nowrinkles/app:dev`);

@@ -851,4 +851,14 @@ export const DECISIONS: Decision[] = [
     ],
     reading: 'Root is bootstrapped by the real bootstrap.sh once per commit and set of bootstrap inputs, powered off and kept as a disk; every VM suite boots a copy of it, which comes up as a server restarting. Before booting, the suite reads the snapshot\'s record: a snapshot of another commit or other inputs is bootstrapped again, and a record that cannot be read is refused with why. Snapshots of other commits are deleted.',
   },
+  {
+    id: 'vm-suites-after-every-lower-layer',
+    subject: 'a VM suite starts only once every layer below it passed on its commit',
+    terms: ['lower tests first', 'build that check'],
+    words: [
+      { at: '2026-12-05T23:39', text: 'I don\'t know why your not running the lower tests first' },
+      { at: '2026-12-05T23:40', text: 'yeah go ahead and build that check' },
+    ],
+    reading: 'Every VM suite, run alone or in rounds, refuses to start unless the commit it runs passed every lower step on record (the pinned binaries, the unit tier, lint, every layer gathering what each runs, and the coupling rules), naming each one missing and the gate command that runs it, and refuses a checkout carrying uncommitted work. A refusal is neither a pass nor a failure in the ledger.',
+  },
 ];

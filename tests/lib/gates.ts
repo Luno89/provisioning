@@ -172,6 +172,18 @@ export function changedBesidesLedger(porcelain: string): string[] {
 export const checkedThrough = (gates: PushedGates): StepPassed[] =>
   [...(gates.record?.checked ?? []), ...(gates.onlyLedgerSinceParent ? gates.parent?.checked ?? [] : [])];
 
+export const LOWER_STEPS: readonly GateStep[] = [...UNIT_STEPS, ...INTEGRATION_STEPS, ...LAYER_STEPS];
+
+export function vmSuiteRefusal(script: string, commit: string, gates: PushedGates, uncommitted: readonly string[]): string | undefined {
+  if (!RELEASE_STEPS.some((step) => step.script === script)) return undefined;
+  const suite = shortName(script);
+  if (uncommitted.length > 0) return `${suite} is a VM suite and runs on a commit, and this checkout carries what is not committed: ${uncommitted.join(', ')}`;
+  const passed = checkedThrough(gates).map((step) => step.script);
+  const missing = LOWER_STEPS.filter((step) => !passed.includes(step.script));
+  if (missing.length === 0) return undefined;
+  return `${suite} is a VM suite, the top layer, and runs only once every layer below it passed on ${commit.slice(0, 12)}: ${missing.map((step) => step.name).join('; ')} have not. On main at this commit, run ${missing.map((step) => `npm run gate -- ${shortName(step.script)}`).join(', then ')}`;
+}
+
 export const CHECKS_STEP = 'test:checks-live';
 
 export const checksToRun = (all: readonly string[], passed: readonly string[], named: readonly string[]): { checks: string[] } | { refused: string } => {

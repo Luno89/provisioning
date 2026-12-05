@@ -4,6 +4,8 @@ import { forwardStops } from './run-live-signals.js';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { FAILURES_FILE, withFailure, type Failures } from './audits.js';
+import { changedNow, git, pushedGates } from './gate-runs.js';
+import { vmSuiteRefusal } from './gates.js';
 
 type Record = { passed?: string; failed?: string };
 type Ledger = { [script: string]: Record };
@@ -56,6 +58,13 @@ function recordFailure(name: string, why: string): void {
 const script = process.argv[2];
 const TSX = fileURLToPath(new URL('../../node_modules/tsx/dist/cli.mjs', import.meta.url));
 if (script && process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const repo = fileURLToPath(new URL('../..', import.meta.url));
+  const commit = git(repo, ['rev-parse', 'HEAD']);
+  const refused = vmSuiteRefusal(`test:${script}`, commit, pushedGates(repo, commit), changedNow(repo));
+  if (refused) {
+    console.error(refused);
+    process.exit(1);
+  }
   const file = fileURLToPath(new URL(`../${script}.ts`, import.meta.url));
   const child = spawn(process.execPath, [TSX, file, ...process.argv.slice(3)], { stdio: 'inherit', env: process.env });
   forwardStops(process, child);
