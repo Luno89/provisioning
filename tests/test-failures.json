@@ -140,6 +140,10 @@
   {
    "at": "2026-12-05T00:31:16.812Z",
    "why": "exited with code 1"
+  },
+  {
+   "at": "2026-12-05T00:53:32.653Z",
+   "why": "exited with code 1"
   }
  ],
  "tests/checks-live.ts": [

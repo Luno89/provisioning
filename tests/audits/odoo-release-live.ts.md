@@ -32,3 +32,35 @@ instance chart's Infisical, which dev uses since step 3, does not.
 ## Found on the way
 - A message from an outside service that Koala matches by its words breaks silently when that service changes its wording. The
   Infisical client was the case here; matching on status and structured fields where a service gives them is the safer pattern.
+
+# Audit: odoo-release-live.ts (2026-12-04)
+
+## What failed
+Twice on 2026-12-04. The first run had no model at all (every turn "No models available"); model-live, which provisions the shared
+model (TabbyAPI, turboderp/Qwen3.5-9B-exl3 at 4.00bpw, tool format qwen3_coder, reasoning on), fixed that. Then two runs stopped at
+[4b]: the tree's run ended failed, "a judge could not settle its claim", with the leaf succeeded.
+
+## The cause
+The model ends its last turn inside its thinking. In both runs the executor and the judge did the work with tool calls (TabbyAPI's
+log shows every call streamed and parsed; the judge's `settle_leaf` answered "settled … verified"), then wrote their closing summary
+inside `<think>` and stopped with `<|im_end|>`, never writing `</think>`. TabbyAPI files all of it as reasoning, so the reply has
+tool calls none and content empty, and the agent loop ends `empty`: "stopped without saying what it did". The judge's run failing
+is what the grove run reads as a judge that could not settle, though the leaf was settled verified.
+
+Evidence: the run traces' last `call-model` of each run hold `content: ""`, `finishReason: "stop"`, and the whole summary in
+`thinking`, ending with no newline. Replaying the judge's exact last request against the shared model: through chat completions
+2 of 8 replies empty; through raw completions on the prompt rendered by the model's own chat template, 1 of 10 ended with
+`<|im_end|>` and no `</think>`, the other 9 closed it and answered. Koala's request and parsing are not at fault: tool calls arrive
+whole, and an unclosed think block is the model's.
+
+What to do about a model that answers only in its thinking (ask it again for its answer, read unclosed thinking as the answer, run
+the final turn without thinking, or another model) is the owner's call and is not changed here.
+
+A leaf whose executor failed ending ok, "claimed for its judge", is by design (`grove.next-task`'s `stopped` exit: a failed task
+stops the work and the claim goes to the judge with what was attempted; covered in the grove handler tests).
+
+## Fixed on the way
+The executor ran `odoo-check addons/<module>`, a folder where odoo-check takes module names. Odoo installed nothing and logged
+"Invalid tag /addons/<module>", and odoo-check reported FAILED with "(exit 0)", which the model spent ten turns reading. The export
+tool's next step said only "check it installs with odoo-check". Now odoo-check refuses a folder at once, naming the command
+(`odoo-check takes module names, not their folders: run odoo-check <module> addons`), and the export tool names that command.

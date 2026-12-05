@@ -62,7 +62,7 @@ export function createReleaseTools(deps: ReleaseToolDeps): Record<string, ToolHa
       return {
         ok: true,
         digest: `wrote ${exported.value.files.length} files into addons/${exported.value.module}`,
-        content: [`Wrote addons/${exported.value.module}, exact copies of the live app's records (do not edit them):`, ...exported.value.files.map((file) => `- ${file.path}`), `Next: check it installs with odoo-check, then commit.`].join('\n'),
+        content: [`Wrote addons/${exported.value.module}, exact copies of the live app's records (do not edit them):`, ...exported.value.files.map((file) => `- ${file.path}`), `Next: check it installs with \`odoo-check ${exported.value.module} addons\`, then commit.`].join('\n'),
       };
     },
 

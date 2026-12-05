@@ -69,6 +69,7 @@ describe('customizations made in the live app', () => {
     const outcome = await made().export_customizations!({ name: 'export_customizations', parsed: { refs: ['field/koala.probe.x_note'] }, caller: { ownerId: 'bo', treeId: 't1' }, driver } as never);
     expect(outcome).toMatchObject({ ok: true, digest: 'wrote 1 files into addons/shop_customizations' });
     expect(written['addons/shop_customizations/__manifest__.py']).toBe("{'name': 'x'}");
+    expect(outcome.content).toContain('Next: check it installs with `odoo-check shop_customizations addons`, then commit.');
     const refused = await made().export_customizations!({ name: 'export_customizations', parsed: { refs: ['field/bad'] }, caller: { ownerId: 'bo', treeId: 't1' }, driver } as never);
     expect(refused).toMatchObject({ ok: false });
     expect(refused.content).toBe('nothing was written: bad: its model_id points at a ir.model record (id 9) that has no XML id to name it by');
