@@ -1,7 +1,7 @@
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
-import { waitUntil } from '@koala/provision';
+import { waitUntil, waiting } from '@koala/provision';
 import { inject } from 'vitest';
 import { installVcluster, vclusterSecret } from '../../activities/vcluster.js';
 import { nodeProcesses, nodeStreams } from '../../platform/index.js';
@@ -36,6 +36,11 @@ const valuesOn = (nodeAddress: string): Record<string, unknown> => ({
   rbac: { enableVolumeSnapshotRules: { enabled: false } },
 });
 
+interface CrdListed { items?: { metadata?: { name?: string }; status?: { conditions?: { type?: string; status?: string }[] } }[] }
+
+export const notEstablished = (listed: CrdListed): string[] =>
+  (listed.items ?? []).filter((item) => !item.status?.conditions?.some((condition) => condition.type === 'Established' && condition.status === 'True')).map((item) => item.metadata?.name ?? 'a CRD with no name');
+
 export async function controlPlaneGone(access: Pick<ClusterAccess, 'kubectl' | 'own'>, namespace: string): Promise<string | undefined> {
   const left = await access.kubectl(access.own(), ['get', 'deployment', RELEASE, '-n', namespace, '--ignore-not-found', '-o', 'name']);
   return left.trim() ? undefined : 'its control plane is gone';
@@ -63,7 +68,11 @@ export async function privateCluster(file: string): Promise<PrivateCluster> {
     await access.kubectl(inside, ['wait', '--for=condition=Available', 'deployment/coredns', '-n', 'kube-system', '--timeout=720h']);
     const k3sOwn = JSON.parse(await access.kubectl(host, ['get', ...K3S_OWN, '-o', 'json'])) as { items: { apiVersion: string; kind: string; metadata: { name: string; labels?: Record<string, string> }; status?: unknown }[] };
     await access.apply(inside, k3sOwn.items.map(({ apiVersion, kind, metadata, status: _status, ...rest }) => JSON.stringify({ apiVersion, kind, metadata: { name: metadata.name, labels: metadata.labels ?? {} }, ...rest })).join('\n---\n'));
-    await access.kubectl(inside, ['wait', '--for=condition=Established', ...K3S_OWN.filter((name) => name.startsWith('crd/')), '--timeout=720h']);
+    const crds = K3S_OWN.filter((name) => name.startsWith('crd/'));
+    await waitUntil(`the private cluster in ${namespace} to establish ${crds.join(', ')}`, async () => {
+      const left = notEstablished(JSON.parse(await access.kubectl(inside, ['get', ...crds, '-o', 'json'])) as CrdListed);
+      return left.length === 0 ? true : waiting(`${left.join(', ')} not yet established`);
+    }, () => controlPlaneGone(access, namespace));
     await access.kubectl(inside, ['create', 'serviceaccount', 'koala', '-n', 'default']);
     await access.kubectl(inside, ['create', 'clusterrolebinding', 'koala', '--clusterrole=cluster-admin', '--serviceaccount=default:koala']);
     const token = (await access.kubectl(inside, ['create', 'token', 'koala', '-n', 'default', '--duration=1h'])).trim();
