@@ -24,8 +24,8 @@ describe('the release lab', () => {
     expect(labHostsLine('koala.internal', '10.77.0.1')).toBe('10.77.0.1 app.koala.internal mesh.koala.internal');
   });
 
-  it('answers every name under the domain with root from dnsmasq on the lan and loopback only', () => {
-    expect(labDnsmasq('koala.internal', '10.77.0.1')).toBe('bind-interfaces\nlisten-address=10.77.0.1,127.0.0.1\naddress=/koala.internal/10.77.0.1\n');
+  it('answers every name under the domain with root from dnsmasq on the lan and loopback only, binding the lan address once it is up, as it is not yet when root boots again', () => {
+    expect(labDnsmasq('koala.internal', '10.77.0.1')).toBe('bind-dynamic\nlisten-address=10.77.0.1,127.0.0.1\naddress=/koala.internal/10.77.0.1\n');
   });
 
   it('opens the lab DNS and root\'s API to the lan alone, through firewalld', () => {

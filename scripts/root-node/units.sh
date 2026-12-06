@@ -20,10 +20,10 @@ CONF
 systemd-tmpfiles --create /etc/tmpfiles.d/koala.conf
 install -d -m 755 /etc/koala
 install -d -m 700 -o koala -g koala "${REPO_DIR}/apps/backend/data"
-chown -R koala:koala "${REPO_DIR}/apps/backend/data"
+find "${REPO_DIR}/apps/backend/data" -path "${REPO_DIR}/apps/backend/data/temporal-tls" -prune -o -exec chown koala:koala {} +
 chown koala:koala "${REPO_DIR}/apps/backend/.env"
 chmod 600 "${REPO_DIR}/apps/backend/.env"
-ok "the backend runs as koala, which owns its data and env and may enter Caddy's admin and log folders"
+ok "the backend runs as koala, which owns its data, but for Temporal's TLS folder, Temporal's own, and its env, and may enter Caddy's admin and log folders"
 
 if [ -s "$ADMIN_KUBECONFIG" ]; then
   KUBECTL=("${REPO_DIR}/bin/kubectl" --kubeconfig "$ADMIN_KUBECONFIG")

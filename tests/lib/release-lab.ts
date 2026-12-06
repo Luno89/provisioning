@@ -8,7 +8,7 @@ export const imageTagOf = (commit: string): string => commit.slice(0, 12);
 export const labHostsLine = (domain: string, address: string): string => `${address} app.${domain} mesh.${domain}`;
 
 export const labDnsmasq = (domain: string, address: string): string =>
-  ['bind-interfaces', `listen-address=${address},127.0.0.1`, `address=/${domain}/${address}`, ''].join('\n');
+  ['bind-dynamic', `listen-address=${address},127.0.0.1`, `address=/${domain}/${address}`, ''].join('\n');
 
 export const temporalCli = (server: string, adminTools: string): string =>
   `docker run --rm --network "container:${server}" --entrypoint temporal "${adminTools}"`;
