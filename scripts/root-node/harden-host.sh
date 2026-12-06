@@ -47,9 +47,10 @@ fs.protected_symlinks = 1
 fs.protected_fifos = 2
 fs.protected_regular = 2
 fs.suid_dumpable = 0
+net.ipv4.ip_nonlocal_bind = 1
 CONF
 sysctl --system >/dev/null
-ok "kernel: no redirects or source routing, loose reverse-path checks, kernel pointers and dmesg hidden, ptrace limited"
+ok "kernel: no redirects or source routing, loose reverse-path checks, kernel pointers and dmesg hidden, ptrace limited, and the registry published on the mesh address before the mesh is up at boot"
 
 dnf install -y -q dnf-automatic yum-utils bzip2 unzip >/dev/null
 if [ "$(/usr/local/bin/restic version 2>/dev/null | awk '{print $2}')" != "$RESTIC_VERSION" ]; then

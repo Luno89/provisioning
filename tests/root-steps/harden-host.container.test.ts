@@ -22,6 +22,12 @@ describe('root\'s hardening on AlmaLinux', () => {
     expect((await inStepVm(vm, 'command -v unzip')).code, 'root has no unzip to unpack Terraform\'s pinned providers with').toBe(0);
   });
 
+  it('lets the registry be published on root\'s mesh address at boot, before Tailscale has brought the address up, so machines can pull again after root restarts', async () => {
+    expect((await inStepVm(vm, 'sysctl -n net.ipv4.ip_nonlocal_bind')).out.trim()).toBe('1');
+    const bound = await inStepVm(vm, 'ip -br addr | grep -c 100.64.0.1/ ; python3 -c "import socket; s = socket.socket(); s.bind((\'100.64.0.1\', 5001)); s.listen(); print(\'bound\')"');
+    expect(bound.out.trim().split('\n')).toEqual(['0', 'bound']);
+  });
+
   it('changes nothing when run again, as an update runs it', async () => {
     const files = '/etc/sysctl.d/90-koala.conf /etc/systemd/journald.conf.d/90-koala.conf /etc/docker/daemon.json /etc/ssh/sshd_config.d/*koala*';
     const before = (await inStepVm(vm, `sudo cat ${files} | sha256sum`)).out;
