@@ -1164,7 +1164,7 @@
  "apps/local-agent/src/engine-worker.ts#ExternalAgentActivity": 2,
  "apps/local-agent/src/external-agents.ts#(anonymous)": 1,
  "apps/local-agent/src/external-agents.ts#wake": 1,
- "apps/local-agent/src/index.ts#(anonymous)": 3,
+ "apps/local-agent/src/index.ts#(anonymous)": 2,
  "apps/local-agent/src/index.ts#onReplaceKey": 1,
  "apps/local-agent/src/index.ts#sayVersion": 1,
  "apps/local-agent/src/join/follow-install.ts#(anonymous)": 1,
