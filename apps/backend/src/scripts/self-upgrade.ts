@@ -11,8 +11,7 @@ import { selfUpgradeSettingsFrom } from '../platform/index.js';
 
 export interface SelfUpgradeDeps {
   root: { url: string; instanceId: string; token: () => Promise<string> };
-  release: { name: string; namespace: string; current: string; dataVersion: number };
-  checkIn: { pod: string };
+  release: { name: string; namespace: string; current: string; dataVersion: number; pod: string };
   cluster: ChartCluster;
   fetch?: typeof fetch;
   wait?: Reopening;
@@ -91,7 +90,7 @@ export async function selfUpgrade(deps: SelfUpgradeDeps): Promise<boolean> {
   };
   const runs = (): Promise<number> => releaseRevision(ctx, { release: name, namespace });
 
-  const before = await earlierCheckIn(deps.cluster, namespace, deps.checkIn.pod);
+  const before = await earlierCheckIn(deps.cluster, namespace, deps.release.pod);
   if (before) {
     log(`the check-in ${before} started before this one and is still upgrading this Koala, so this one leaves it to it`);
     return true;
@@ -169,7 +168,7 @@ export async function selfUpgradeStep(env: Readonly<Record<string, string | unde
   const { url, instanceId, ownerId, publicUrl, client } = settings.root;
   const rootClient = new RootClient({ kind: 'instance', clientId: instanceId, rootUrl: url, publicUrl, owner: ownerId, keys: client.keys, registrationCode: client.registrationCode });
   rootClient.keepRegistering(log ?? ((line) => console.log(line)));
-  return selfUpgrade({ root: { url, instanceId, token: () => rootClient.serviceToken() }, release: settings.release, checkIn: settings.checkIn, cluster: access.chartCluster(access.own()), ...(log ? { log } : {}) });
+  return selfUpgrade({ root: { url, instanceId, token: () => rootClient.serviceToken() }, release: settings.release, cluster: access.chartCluster(access.own()), ...(log ? { log } : {}) });
 }
 
 if (process.argv[1]?.endsWith('self-upgrade.ts')) {

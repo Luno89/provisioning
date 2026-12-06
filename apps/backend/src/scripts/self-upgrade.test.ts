@@ -26,7 +26,7 @@ function rootReleasing(release: { dataVersion?: number; digest?: string } = {}) 
 }
 
 const upgrade = (root: ReturnType<typeof rootReleasing>, cluster: ReturnType<typeof upgradingCluster>, dataVersion = 0) =>
-  selfUpgrade({ root: root.root, fetch: root.fetch, release: { name: 'luno', namespace: 'nowrinkles', current: 'old111', dataVersion }, checkIn: { pod: 'luno-self-upgrade-a-x7k2p' }, cluster: cluster.cluster, log: () => undefined });
+  selfUpgrade({ root: root.root, fetch: root.fetch, release: { name: 'luno', namespace: 'nowrinkles', current: 'old111', dataVersion, pod: 'luno-self-upgrade-a-x7k2p' }, cluster: cluster.cluster, log: () => undefined });
 
 describe('an instance applying the chart root released for it', () => {
   it('leaves the upgrade to a check-in that started before it and still runs, however each was started, changing nothing and telling root nothing', async () => {

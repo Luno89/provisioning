@@ -88,7 +88,7 @@ describe('an instance upgrading itself to what root released', () => {
   it('tells root it runs what root released when it already does, ready only once the revision it runs is set up, and never over a piece that failed', async () => {
     const { root, record, setUp } = await rootServing();
     const kube = cluster([]);
-    const run = () => selfUpgrade({ root, release: { name: 'luno', namespace: 'nowrinkles', current: 'new222', dataVersion: 0 }, checkIn: { pod: 'luno-self-upgrade-a-x7k2p' }, cluster: kube.cluster, ...quiet });
+    const run = () => selfUpgrade({ root, release: { name: 'luno', namespace: 'nowrinkles', current: 'new222', dataVersion: 0, pod: 'luno-self-upgrade-a-x7k2p' }, cluster: kube.cluster, ...quiet });
     expect(await run()).toBe(true);
     expect(kube.ran).toEqual(['kubectl get pod luno-self-upgrade-a-x7k2p -n nowrinkles -o json', 'kubectl get jobs -n nowrinkles -o json', 'helm list -n nowrinkles --filter ^luno$ -a -o json', 'helm history luno -n nowrinkles -o json']);
     expect(await record()).toMatchObject({ status: 'installing', detail: UPGRADE_WORDS.running('new222'), running: 'new222' });
@@ -108,7 +108,7 @@ describe('an instance upgrading itself to what root released', () => {
     let refused = 2;
     const closed = await new Promise<number>((done) => { const server = createServer().listen(0, '127.0.0.1', () => { const { port } = server.address() as AddressInfo; server.close(() => done(port)); }); });
     const rootDown: typeof fetch = (url, init) => (refused-- > 0 ? fetch(`http://127.0.0.1:${closed}/`, init) : fetch(url, init));
-    expect(await selfUpgrade({ root, release: { name: 'luno', namespace: 'nowrinkles', current: 'new222', dataVersion: 0 }, checkIn: { pod: 'luno-self-upgrade-a-x7k2p' }, cluster: kube.cluster, fetch: rootDown, wait: reopening(1), log: (line) => said.push(line) })).toBe(true);
+    expect(await selfUpgrade({ root, release: { name: 'luno', namespace: 'nowrinkles', current: 'new222', dataVersion: 0, pod: 'luno-self-upgrade-a-x7k2p' }, cluster: kube.cluster, fetch: rootDown, wait: reopening(1), log: (line) => said.push(line) })).toBe(true);
     expect(said).toEqual([
       'root isn\'t answering when this instance asks which release to run (it refused the connection (ECONNREFUSED)); asking again in 0 s',
       'root isn\'t answering when this instance asks which release to run (it refused the connection (ECONNREFUSED)); asking again in 0 s',
@@ -125,7 +125,7 @@ describe('an instance upgrading itself to what root released', () => {
       withJob(rolledOut('3', READY, true), setupJob({ active: 1 })),
       withJob(rolledOut('3', READY, true), setupJob({ succeeded: 1 })),
     ]]);
-    expect(await selfUpgrade({ root, release: { name: 'luno', namespace: 'nowrinkles', current: 'old111', dataVersion: 0 }, checkIn: { pod: 'luno-self-upgrade-a-x7k2p' }, cluster: kube.cluster, log: (line) => said.push(line) })).toBe(true);
+    expect(await selfUpgrade({ root, release: { name: 'luno', namespace: 'nowrinkles', current: 'old111', dataVersion: 0, pod: 'luno-self-upgrade-a-x7k2p' }, cluster: kube.cluster, log: (line) => said.push(line) })).toBe(true);
     const upgrade = kube.ran.find((line) => line.startsWith('helm upgrade'))!;
     expect(upgrade).toContain('--set image.tag=new222 --set-string image.digest=' + DIGEST);
     expect(upgrade).not.toMatch(/--wait|--timeout/);
@@ -137,14 +137,14 @@ describe('an instance upgrading itself to what root released', () => {
 
   it('tells root the data version it runs each time it checks in', async () => {
     const { root, record } = await rootServing();
-    await selfUpgrade({ root, release: { name: 'luno', namespace: 'nowrinkles', current: 'new222', dataVersion: 1 }, checkIn: { pod: 'luno-self-upgrade-a-x7k2p' }, cluster: cluster([]).cluster, ...quiet });
+    await selfUpgrade({ root, release: { name: 'luno', namespace: 'nowrinkles', current: 'new222', dataVersion: 1, pod: 'luno-self-upgrade-a-x7k2p' }, cluster: cluster([]).cluster, ...quiet });
     expect(await record()).toMatchObject({ running: 'new222', dataVersion: 1 });
   });
 
   it('refuses a release that cannot run the data it has, changing nothing', async () => {
     const { root, record } = await rootServing();
     const kube = cluster([]);
-    expect(await selfUpgrade({ root, release: { name: 'luno', namespace: 'nowrinkles', current: 'old111', dataVersion: 1 }, checkIn: { pod: 'luno-self-upgrade-a-x7k2p' }, cluster: kube.cluster, ...quiet })).toBe(false);
+    expect(await selfUpgrade({ root, release: { name: 'luno', namespace: 'nowrinkles', current: 'old111', dataVersion: 1, pod: 'luno-self-upgrade-a-x7k2p' }, cluster: kube.cluster, ...quiet })).toBe(false);
     expect(kube.ran).toEqual(['kubectl get pod luno-self-upgrade-a-x7k2p -n nowrinkles -o json', 'kubectl get jobs -n nowrinkles -o json']);
     expect(await record()).toMatchObject({ status: 'failed', detail: UPGRADE_WORDS.belowData('new222', 1), running: 'old111' });
   });
@@ -152,7 +152,7 @@ describe('an instance upgrading itself to what root released', () => {
   it('does not roll back a failed upgrade that moved the data forward, since the release before cannot run it', async () => {
     const { root, record } = await rootServing(undefined, 1);
     const kube = cluster([[rolledOut('3', PULLING, false)]]);
-    expect(await selfUpgrade({ root, release: { name: 'luno', namespace: 'nowrinkles', current: 'old111', dataVersion: 0 }, checkIn: { pod: 'luno-self-upgrade-a-x7k2p' }, cluster: kube.cluster, ...quiet })).toBe(false);
+    expect(await selfUpgrade({ root, release: { name: 'luno', namespace: 'nowrinkles', current: 'old111', dataVersion: 0, pod: 'luno-self-upgrade-a-x7k2p' }, cluster: kube.cluster, ...quiet })).toBe(false);
     expect(helmRan(kube.ran)).toEqual(['helm upgrade']);
     expect(await record()).toMatchObject({ status: 'failed', detail: withWhy(UPGRADE_WORDS.keptForData('new222', 'old111', 1), `${UPGRADING}: pod-3: ImagePullBackOff`), dataVersion: 1 });
   });
@@ -160,7 +160,7 @@ describe('an instance upgrading itself to what root released', () => {
   it('rolls back the moment the new pods cannot start, follows the rollback until it is up, and tells root why', async () => {
     const { root, record } = await rootServing();
     const kube = cluster([[rolledOut('3', PULLING, false)], [rolledOut('4', STARTING, false), rolledOut('4', READY, true)]]);
-    expect(await selfUpgrade({ root, release: { name: 'luno', namespace: 'nowrinkles', current: 'old111', dataVersion: 0 }, checkIn: { pod: 'luno-self-upgrade-a-x7k2p' }, cluster: kube.cluster, ...quiet })).toBe(false);
+    expect(await selfUpgrade({ root, release: { name: 'luno', namespace: 'nowrinkles', current: 'old111', dataVersion: 0, pod: 'luno-self-upgrade-a-x7k2p' }, cluster: kube.cluster, ...quiet })).toBe(false);
     expect(helmRan(kube.ran)).toEqual(['helm upgrade', 'helm rollback']);
     expect(kube.ran.find((line) => line.startsWith('helm rollback'))).toBe('helm rollback luno -n nowrinkles');
     expect(await record()).toMatchObject({ status: 'failed', detail: withWhy(UPGRADE_WORDS.rolledBack('new222', 'old111'), `${UPGRADING}: pod-3: ImagePullBackOff`), running: 'old111' });
@@ -169,7 +169,7 @@ describe('an instance upgrading itself to what root released', () => {
   it('says so when the rollback does not finish either', async () => {
     const { root, record } = await rootServing();
     const kube = cluster([[rolledOut('3', PULLING, false)]], ['helm rollback']);
-    expect(await selfUpgrade({ root, release: { name: 'luno', namespace: 'nowrinkles', current: 'old111', dataVersion: 0 }, checkIn: { pod: 'luno-self-upgrade-a-x7k2p' }, cluster: kube.cluster, ...quiet })).toBe(false);
+    expect(await selfUpgrade({ root, release: { name: 'luno', namespace: 'nowrinkles', current: 'old111', dataVersion: 0, pod: 'luno-self-upgrade-a-x7k2p' }, cluster: kube.cluster, ...quiet })).toBe(false);
     expect((await record()).detail).toBe(withWhy(UPGRADE_WORDS.notRolledBack('new222', 'old111'), `${UPGRADING}: pod-3: ImagePullBackOff; rolling back: helm rollback ended with 1: refused`));
   });
 
@@ -177,7 +177,7 @@ describe('an instance upgrading itself to what root released', () => {
     const { root, record } = await rootServing();
     const failed = setupJob({ failed: 1, conditions: [{ type: 'Failed', status: 'True', message: 'Job has reached the specified backoff limit' }] });
     const kube = cluster([[withJob(rolledOut('3', READY, true), failed)], [rolledOut('4', READY, true)]], [], 'seeding\nMongoServerError: not primary\n');
-    expect(await selfUpgrade({ root, release: { name: 'luno', namespace: 'nowrinkles', current: 'old111', dataVersion: 0 }, checkIn: { pod: 'luno-self-upgrade-a-x7k2p' }, cluster: kube.cluster, ...quiet })).toBe(false);
+    expect(await selfUpgrade({ root, release: { name: 'luno', namespace: 'nowrinkles', current: 'old111', dataVersion: 0, pod: 'luno-self-upgrade-a-x7k2p' }, cluster: kube.cluster, ...quiet })).toBe(false);
     expect(helmRan(kube.ran)).toEqual(['helm upgrade', 'helm rollback']);
     expect((await record()).detail).toBe(withWhy(UPGRADE_WORDS.rolledBack('new222', 'old111'), `${UPGRADING}: job/luno-seed-4 failed: Job has reached the specified backoff limit\nthe end of its log:\nseeding\nMongoServerError: not primary`));
   });
@@ -185,7 +185,7 @@ describe('an instance upgrading itself to what root released', () => {
   it('changes nothing when the chart root sends is not the one it released', async () => {
     const { root, record } = await rootServing('0'.repeat(64));
     const kube = cluster([]);
-    expect(await selfUpgrade({ root, release: { name: 'luno', namespace: 'nowrinkles', current: 'old111', dataVersion: 0 }, checkIn: { pod: 'luno-self-upgrade-a-x7k2p' }, cluster: kube.cluster, ...quiet })).toBe(false);
+    expect(await selfUpgrade({ root, release: { name: 'luno', namespace: 'nowrinkles', current: 'old111', dataVersion: 0, pod: 'luno-self-upgrade-a-x7k2p' }, cluster: kube.cluster, ...quiet })).toBe(false);
     expect(kube.ran).toEqual(['kubectl get pod luno-self-upgrade-a-x7k2p -n nowrinkles -o json', 'kubectl get jobs -n nowrinkles -o json']);
     expect(await record()).toMatchObject({ status: 'failed', detail: UPGRADE_WORDS.wrongChart('new222') });
   });
