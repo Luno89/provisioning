@@ -22,12 +22,16 @@ export function serviceFiles(platform: NodeJS.Platform, env: NodeJS.ProcessEnv, 
   return [];
 }
 
-export async function forgetThisMachine(log: (line: string) => void, env: NodeJS.ProcessEnv = process.env, processes: Processes = nodeProcesses): Promise<void> {
+export async function forgetThisMachine(log: (line: string) => void, env: NodeJS.ProcessEnv = process.env): Promise<void> {
   const home = os.homedir();
   await rm(configFile(env), { force: true });
   await rm(metricsClientFile(configFile(env)), { force: true });
-  log('this machine was removed from Koala: its token is deleted and the agent stops');
+  log('this machine was removed from Koala: its token is deleted, and the agent stops once it has said so');
   for (const file of serviceFiles(process.platform, env, home)) await rm(file, { force: true }).catch((err: Error) => log(`${file} could not be removed, so the service may start the agent again: ${err.message}`));
+}
+
+export async function stopThisMachine(log: (line: string) => void, processes: Processes = nodeProcesses): Promise<void> {
+  const home = os.homedir();
   for (const command of stopServiceCommands(process.platform, process.getuid?.() ?? 0, home)) {
     const stopped = await processes.run({ command: command.file, args: command.args, env: passedOn(PERSON_SESSION) }).then(
       (result) => (result.code === 0 ? undefined : `exited ${result.code}: ${(result.stderr || result.stdout).trim()}`),
@@ -35,6 +39,31 @@ export async function forgetThisMachine(log: (line: string) => void, env: NodeJS
     );
     if (stopped !== undefined) log(`${command.file} could not stop the service: ${stopped}`);
   }
+}
+
+export interface RootRemovalSteps {
+  remove: () => Promise<void>;
+  stop: () => Promise<void>;
+  closing: () => Promise<unknown>;
+  say: (line: string) => void;
+}
+
+export function rootRemoval(steps: RootRemovalSteps): { onRemoved: () => Promise<void>; onRemovedEnd: () => void; stopped: Promise<void> } {
+  let stoppedNow!: () => void;
+  const stopped = new Promise<void>((done) => { stoppedNow = done; });
+  return {
+    async onRemoved() {
+      await steps.closing().catch((err: Error) => steps.say(`its sessions could not all be closed before the uninstall: ${err.message}`));
+      await steps.remove().catch((err: Error) => {
+        steps.say(err.message);
+        throw err;
+      });
+    },
+    onRemovedEnd() {
+      void steps.stop().catch((err: Error) => steps.say(`the agent could not stop its own service: ${err.message}`)).finally(stoppedNow);
+    },
+    stopped,
+  };
 }
 
 export async function removeThisMachine(host: ClusterHost, forget: () => Promise<void>, log: (line: string) => void): Promise<void> {
@@ -56,7 +85,8 @@ export async function startOver(host: ClusterHost, log: (line: string) => void, 
   if (mesh.WantRunning === true) await host.run('tailscale', ['down']);
   log('this machine has left the private network; Tailscale keeps its settings, the person as its operator included, so joining again asks no password');
   await host.letKoalaGo();
-  await forgetThisMachine(log, env, processes);
+  await forgetThisMachine(log, env);
+  await stopThisMachine(log, processes);
 }
 
 export async function meshIp(processes: Processes = nodeProcesses): Promise<string | undefined> {

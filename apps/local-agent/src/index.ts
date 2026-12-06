@@ -16,7 +16,7 @@ import { runJoin } from './join/join.js';
 import { ExternalAgentSessions } from './external-agents.js';
 import { startWork, type AgentPlace } from './agent-work.js';
 import { whenRootNamesKoala } from './koala-access.js';
-import { forgetThisMachine, meshIp, removeThisMachine, startOver } from './machine-removal.js';
+import { forgetThisMachine, meshIp, removeThisMachine, rootRemoval, startOver, stopThisMachine } from './machine-removal.js';
 import { hostCluster, metricsClientInto, startIfWanted } from './machine-cluster.js';
 import { koalaPlacements, ownValuesFile } from './koala-install.js';
 import { useDependencyHttp } from '@koala/engine-core/http';
@@ -34,15 +34,12 @@ const say = (line: string) => console.log(`[koala-local-agent] ${line}`);
 const helmBinary = (env: NodeJS.ProcessEnv = process.env) => path.join(env.XDG_DATA_HOME || path.join(os.homedir(), '.local', 'share'), 'koala', 'bin', 'helm');
 
 
-const removedHere = async (closing: () => Promise<unknown>): Promise<void> => {
-  await closing().catch((err: Error) => say(`its sessions could not all be closed before the uninstall: ${err.message}`));
-  await removeHere().catch((err: Error) => {
-    say(err.message);
-    throw err;
-  });
-};
-
 const removeHere = () => removeThisMachine(machineCluster, () => forgetThisMachine(say), say);
+
+const removeHereAndStop = async (): Promise<void> => {
+  await removeHere();
+  await stopThisMachine(say);
+};
 
 const thisComputer = (service: ReturnType<typeof serviceManagerOf>): AgentPlace => ({
   agentDir: AGENT_DIR,
@@ -67,13 +64,14 @@ async function main() {
   let working: { url: string; again: () => void } | undefined;
   const client = await heldMachineKey(configFile(), (key) => machineClientOf({ rootUrl, deviceId: config.deviceId, key }));
   const placements = koalaPlacements({ cluster: machineCluster, helm: helmBinary(), fetch, token: () => client.token(), say, ownValues: ownValuesFile() });
+  const removal = rootRemoval({ remove: removeHere, stop: () => stopThisMachine(say), closing: () => sessionsOf?.closeAll() ?? Promise.resolve(), say });
+  void removal.stopped.then(() => process.exit(0));
   linkToRoot({
     rootUrl,
     client,
     meshIp,
     say,
-    onRemoved: () => removedHere(() => sessionsOf?.closeAll() ?? Promise.resolve()),
-    onRemovedEnd: () => process.exit(0),
+    ...removal,
     onPlaceKoala: (raw) => placements.place(raw),
     onStopKoala: (raw) => { void placements.stop(raw); },
     onReplaceKey: async (offer) => {
@@ -137,7 +135,7 @@ if (command === 'join') {
   });
 } else {
   const ONCE = ['version', 'remove', 'start-over'];
-  const started = command === 'version' ? sayVersion() : command === 'remove' ? removeHere() : command === 'start-over' ? startOver(machineCluster, say) : main();
+  const started = command === 'version' ? sayVersion() : command === 'remove' ? removeHereAndStop() : command === 'start-over' ? startOver(machineCluster, say) : main();
   started.then(() => {
     if (ONCE.includes(command ?? '')) process.exit(0);
   }, (err: Error) => {

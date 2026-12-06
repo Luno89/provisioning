@@ -192,7 +192,7 @@ process.exit(0);`;
   assert.ok(theirs, 'signing up on root set no session cookie');
   console.log('  a person signed up on root with the code root emailed them');
   const asLeaving: Side = (path, init = {}) => atRoot(path, { ...init, cookie: [theirs, init.cookie].filter(Boolean).join('; ') });
-  const people = async () => json<{ people: Array<{ id: string; email: string; removal?: { state?: string; koalaAway?: { machine?: string; since?: string }; machinesAway?: { machine: string; since: string }[] } }> }>(await asOwner('/api/admin/people')).people;
+  const people = async () => json<{ people: Array<{ id: string; email: string; removal?: { state?: { state: string; done?: string[]; reason?: string }; koalaAway?: { machine?: string; since?: string }; machinesAway?: { machine: string; since: string }[] } }> }>(await asOwner('/api/admin/people')).people;
   const leaving = (await people()).find((person) => person.email === email);
   assert.ok(leaving, 'root does not list the new account');
   const THEIRS = `left${STAMP}`;
@@ -214,12 +214,12 @@ process.exit(0);`;
     const person = (await people()).find((entry) => entry.id === leaving.id);
     if (!person) return true;
     const removal = person.removal;
-    if (removal?.state === 'failed') throw new Hopeless(`root's removal of the account failed: ${JSON.stringify(removal)}`);
+    if (removal?.state?.state === 'failed') throw new Hopeless(`root's removal of the account failed: ${removal.state.reason ?? JSON.stringify(removal)}`);
     const away = [
       ...(removal?.koalaAway ? [`their Koala is away${removal.koalaAway.machine ? ` on ${removal.koalaAway.machine}` : ''} since ${removal.koalaAway.since ?? 'the removal began'}`] : []),
       ...(removal?.machinesAway ?? []).map((machine) => `${machine.machine} is away since ${machine.since}, to be asked to uninstall when it is back`),
     ];
-    return waiting(`root still lists ${leaving.id}${removal ? `, its removal ${removal.state ?? 'under way'}` : ''}${away.length ? `: ${away.join('; ')}` : ''}`);
+    return waiting(`root still lists ${leaving.id}${removal ? `, its removal ${removal.state?.state ?? 'under way'}${removal.state?.done?.length ? ` past ${removal.state.done.join(', ')}` : ''}` : ''}${away.length ? `: ${away.join('; ')}` : ''}`);
   }, gone);
   assert.doesNotMatch(await instances(), new RegExp(theirKoala.id), `root still lists their Koala ${theirKoala.id}`);
   const joinLeft = (await sh(theirKoala.vm, 'for f in /usr/local/bin/k3s /etc/sudoers.d/koala-k3s /etc/koala/machine-k3s /etc/systemd/system/k3s.service.d/koala-firewall.conf ~/.config/koala/machine.json ~/.config/systemd/user/koala-machine.service; do sudo test -e $f && echo $f; done; true')).trim();
