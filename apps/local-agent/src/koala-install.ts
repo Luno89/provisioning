@@ -121,7 +121,7 @@ const KOALA_STEP = { id: KOALA_INSTALL_LAST_STAGE, title: 'Putting Koala on this
 
 const putKoala: Step<InstallContext> = {
   ...KOALA_STEP,
-  check: async (ctx) => chartStep(KOALA_STEP, await releaseOf(ctx)).check(chartContext(ctx)),
+  check: async (ctx, progress) => chartStep(KOALA_STEP, await releaseOf(ctx)).check(chartContext(ctx), progress),
   apply: async (ctx, progress) => chartStep(KOALA_STEP, await releaseOf(ctx)).apply(chartContext(ctx), progress),
 };
 

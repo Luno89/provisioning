@@ -65,12 +65,14 @@ describe('what a release is made from', () => {
 });
 
 describe('applying a chart and following it until everything it holds is up', () => {
-  it('is not done while the release is missing, failed, made from other inputs, or still rolling out', async () => {
+  it('is not done while the release is missing, failed or made from other inputs, and follows one still rolling out until it is up', async () => {
     const ready = { items: [deployment(1), seed({ succeeded: 1 })] };
     expect(await step.check({ cluster: cluster({ listed: undefined, rollouts: [[ready]] }) })).toEqual({ done: false, why: 'instance is not installed in nowrinkles' });
     expect(await step.check({ cluster: cluster({ listed: { status: 'failed', inputs: 'inputs-1' }, rollouts: [[ready]] }) })).toEqual({ done: false, why: 'instance is failed' });
     expect(await step.check({ cluster: cluster({ listed: { status: 'deployed', inputs: 'inputs-0' }, rollouts: [[ready]] }) })).toEqual({ done: false, why: 'instance runs other settings or another chart than these' });
-    expect(await step.check({ cluster: cluster({ listed: { status: 'deployed', inputs: 'inputs-1' }, rollouts: [[{ items: [deployment(0)] }]] }) })).toEqual({ done: false, why: 'it waits: deployment/instance-backend has 0 of 1 available' });
+    expect(await step.check({ cluster: cluster({ listed: { status: 'deployed', inputs: 'inputs-1' }, rollouts: [[{ items: [deployment(0)] }, ready]] }) })).toEqual({ done: true });
+    const failedSeed = { items: [deployment(1), seed({ conditions: [{ type: 'Failed', status: 'True', message: 'Job has reached the specified backoff limit' }] })] };
+    expect(await step.check({ cluster: cluster({ listed: { status: 'deployed', inputs: 'inputs-1' }, rollouts: [[failedSeed]], logs: 'not primary' }) })).toEqual({ done: false, why: 'Putting Koala on this machine: job/instance-seed-2 failed: Job has reached the specified backoff limit\nthe end of its log:\nnot primary' });
     expect(await step.check({ cluster: cluster({ listed: { status: 'deployed', inputs: 'inputs-1' }, rollouts: [[ready]] }) })).toEqual({ done: true });
   });
 
@@ -117,6 +119,17 @@ describe('applying a chart and following it until everything it holds is up', ()
     const failed = await runSteps([step], { cluster: world }, memoryReporter()).then(() => undefined, (err: unknown) => err);
     expect(failed).toBeInstanceOf(StepFailed);
     expect((failed as StepFailed).why).toBe(`Putting Koala on this machine: instance-backend-1-a: CreateContainerError: ${message}`);
+  });
+
+  it('keeps waiting when what was up goes down again before it is judged, as a node gone NotReady for want of memory makes every pod unavailable, and is done once it is back', async () => {
+    const world = cluster({ listed: undefined, rollouts: [
+      [{ items: [deployment(0)] }, { items: [deployment(1)] }],
+      [{ items: [deployment(0)] }, { items: [deployment(1)] }],
+    ] });
+    const reporter = memoryReporter();
+    await runSteps([step], { cluster: world }, reporter);
+    expect(reporter.reported.at(-1)).toEqual({ kind: 'done', id: 'koala' });
+    expect(reporter.linesOf('koala')).toEqual(['waiting for deployment/instance-backend has 0 of 1 available', 'waiting for deployment/instance-backend has 0 of 1 available']);
   });
 
   it('is already done when the release runs these inputs and everything is up, so a repeated request changes nothing', async () => {

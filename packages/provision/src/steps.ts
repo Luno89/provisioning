@@ -9,7 +9,7 @@ export interface Progress {
 export interface Step<Context> {
   id: string;
   title: string;
-  check(ctx: Context): Promise<StepState>;
+  check(ctx: Context, progress?: Progress): Promise<StepState>;
   apply(ctx: Context, progress: Progress): Promise<void>;
   remove?(ctx: Context, progress: Progress): Promise<void>;
 }
@@ -62,7 +62,7 @@ async function runStep<Context>(step: Step<Context>, ctx: Context, reporter: Rep
   };
   const checked = async (asked: string): Promise<StepState> => {
     try {
-      return await step.check(ctx);
+      return await step.check(ctx, progress);
     } catch (err) {
       return fail(`${asked}: ${messageOf(err)}`, err);
     }

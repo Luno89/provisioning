@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto';
 import type { Judged } from '@koala/engine-core/until';
-import { listedOnce, type ClusterWatch } from './informer.js';
+import type { ClusterWatch } from './informer.js';
 import { rolledOut, workloadResources } from './rolled-out.js';
-import { releaseRollout, type CrashTries, type ReleaseRollout } from './rollout.js';
+import { releaseRollout, type CrashTries } from './rollout.js';
 import type { Progress, Step, StepName, StepState } from './steps.js';
 
 export interface ChartCluster extends ClusterWatch {
@@ -23,6 +23,7 @@ export interface ChartContext {
 
 export const INPUTS_VALUE = 'koalaInputs';
 export const LOG_TAIL_LINES = 20;
+const quiet: Progress = { line: () => undefined };
 
 export function chartInputs(parts: readonly (string | Uint8Array)[]): string {
   const hash = createHash('sha256');
@@ -75,18 +76,12 @@ export async function runsInputs(ctx: ChartContext, release: ChartRelease): Prom
 
 const resourcesOf = (release: Pick<ChartRelease, 'release' | 'namespace'>) => workloadResources(release.namespace, `app.kubernetes.io/instance=${release.release}`);
 
-async function rolloutOfRelease(ctx: ChartContext, release: Pick<ChartRelease, 'release' | 'namespace'>): Promise<ReleaseRollout> {
-  return releaseRollout(await listedOnce(ctx.cluster, resourcesOf(release)), {});
-}
-
-async function stateOf(ctx: ChartContext, release: ChartRelease): Promise<StepState> {
+async function stateOf(ctx: ChartContext, release: ChartRelease, what: string, progress: Progress): Promise<StepState> {
   const found = await listed(ctx, release);
   if (!found) return { done: false, why: `${release.release} is not installed in ${release.namespace}` };
   if (found.status !== 'deployed') return { done: false, why: `${release.release} is ${found.status ?? 'in no state helm names'}` };
   if (await inputsOf(ctx, release) !== release.inputs) return { done: false, why: `${release.release} runs other settings or another chart than these` };
-  const rollout = await rolloutOfRelease(ctx, release);
-  if (rollout.state === 'done') return { done: true };
-  return { done: false, why: rollout.state === 'rolling' ? `it waits: ${rollout.waiting.join('; ')}` : rollout.reason };
+  return followRelease(ctx, release, what, progress).then((): StepState => ({ done: true }), (err: Error): StepState => ({ done: false, why: err.message }));
 }
 
 async function logTail(ctx: ChartContext, release: Pick<ChartRelease, 'namespace'>, job: string): Promise<string> {
@@ -102,7 +97,7 @@ export function chartStep(name: StepName, release: ChartRelease): Step<ChartCont
   return {
     id: name.id,
     title: name.title,
-    check: (ctx) => stateOf(ctx, release),
+    check: (ctx, progress = quiet) => stateOf(ctx, release, name.title, progress),
     async apply(ctx, progress) {
       await ctx.cluster.helm([
         'upgrade', '--install', release.release, release.chart, '-n', release.namespace, '--create-namespace',
