@@ -384,6 +384,11 @@ describe('the instance chart', () => {
     }
   });
 
+  it('upgrades each process by stopping the old one before starting the new when the machine has not the memory to run both', () => {
+    const docs = render(['upgrade.sideBySide=false']);
+    for (const process of ['backend', 'worker-engine', 'worker-cluster', 'worker-host']) expect(specOf(find(docs, 'Deployment', `luno-${process}`)).strategy, process).toEqual({ type: 'Recreate' });
+  });
+
   it('lets the backend drain on its own when it is replaced: it knows its pod, Kubernetes waits for it, and the edge stops after it', () => {
     const docs = render(['routing.domain=koala.dev', 'routing.name=luno', 'edge.nodePort=30321']);
     const pod = podOf(find(docs, 'Deployment', 'luno-backend'));

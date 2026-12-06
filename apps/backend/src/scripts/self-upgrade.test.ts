@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { UPGRADE_WORDS, withWhy } from '../instances/index.js';
-import { checkInJob, helmRan, PULLING, READY, rolledOut, STARTING, upgradingCluster } from '../instances/testing/upgrading-cluster.js';
+import { checkInJob, helmRan, NEW_RELEASE, PULLING, READY, rolledOut, runningPod, STARTING, upgradingCluster } from '../instances/testing/upgrading-cluster.js';
 import { selfUpgrade } from './self-upgrade.js';
 
 const ROOT = 'https://root.koala.test';
@@ -51,6 +51,34 @@ describe('an instance applying the chart root released for it', () => {
       { status: 'installing', detail: UPGRADING, imageTag: undefined, revision: undefined },
       { status: 'installing', detail: UPGRADE_WORDS.upgraded('new222'), imageTag: 'new222', revision: 3 },
     ]);
+  });
+
+  it('starts the new beside the old when the machine has the memory for both', async () => {
+    const root = rootReleasing();
+    const kube = upgradingCluster([[rolledOut('3', STARTING, false), rolledOut('3', READY, true)]]);
+    expect(await upgrade(root, kube)).toBe(true);
+    expect(kube.ran.find((line) => line.startsWith('helm upgrade') && !line.includes('--dry-run'))).toContain('--set upgrade.sideBySide=true');
+  });
+
+  it('tells root first that the machine has not the memory to run the old and new side by side, then stops the old before starting the new', async () => {
+    const root = rootReleasing();
+    const tight = { allocatable: '4Gi', pods: [runningPod('luno-backend-old', '1Gi'), runningPod('prometheus', '512Mi')], usage: [{ metadata: { namespace: 'nowrinkles', name: 'prometheus' }, containers: [{ usage: { memory: '1536Mi' } }] }], manifest: NEW_RELEASE };
+    const kube = upgradingCluster([[rolledOut('3', STARTING, false), rolledOut('3', READY, true)]], [], '', undefined, tight);
+    expect(await upgrade(root, kube)).toBe(true);
+    expect(root.told.map(({ status, detail }) => ({ status, detail }))).toEqual([
+      { status: 'installing', detail: UPGRADING },
+      { status: 'installing', detail: UPGRADE_WORDS.withoutRoom('old111', 'new222', '1.5 GB', '2.0 GB') },
+      { status: 'installing', detail: UPGRADE_WORDS.upgraded('new222') },
+    ]);
+    expect(kube.ran.find((line) => line.startsWith('helm upgrade') && !line.includes('--dry-run'))).toContain('--set upgrade.sideBySide=false');
+  });
+
+  it('stops the old before starting the new when the machine\'s memory cannot be measured, telling root why first', async () => {
+    const root = rootReleasing();
+    const kube = upgradingCluster([[rolledOut('3', STARTING, false), rolledOut('3', READY, true)]], [], '', undefined, 'unmeasured');
+    expect(await upgrade(root, kube)).toBe(true);
+    expect(root.told[1]).toMatchObject({ status: 'installing', detail: expect.stringContaining(UPGRADE_WORDS.unmeasured('old111', 'new222', '')) as unknown });
+    expect(kube.ran.find((line) => line.startsWith('helm upgrade') && !line.includes('--dry-run'))).toContain('--set upgrade.sideBySide=false');
   });
 
   it('rolls back to what it ran when the new pods can never start, and tells root why', async () => {

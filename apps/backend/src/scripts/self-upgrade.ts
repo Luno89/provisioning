@@ -3,7 +3,8 @@ import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { withScratch } from '@koala/engine-core/files';
 import { reopening, untilAnswered, type Reopening } from '@koala/engine-core/reopening';
-import { chartInputs, chartStep, followRelease, releaseRevision, runSteps, StepFailed, type ChartCluster, type ChartRelease, type Progress, type Reporter } from '@koala/provision';
+import { parseAllDocuments } from 'yaml';
+import { bytes as sizeOf, chartInputs, chartStep, followRelease, releaseRevision, runSteps, sideBySideNeeds, StepFailed, unclaimedMemory, type ChartCluster, type ChartRelease, type ManifestDoc, type NodeListed, type PodListed, type PodUsage, type Progress, type Reporter } from '@koala/provision';
 import { InstanceReporter, RootClient, UPGRADE_WORDS, withWhy, type InstanceStatus } from '../instances/index.js';
 import { clusterAccessFrom } from '../infrastructure/index.js';
 import { selfUpgradeSettingsFrom } from '../platform/index.js';
@@ -23,6 +24,29 @@ interface Released { imageTag: string; chartUrl: string; digest?: string; chartS
 type Ended = { state: 'done' } | { state: 'hopeless'; reason: string };
 
 const DIGEST = /^sha256:[0-9a-f]{64}$/;
+
+type Room = { fits: true } | { fits: false; unclaimed: number; needs: number } | { fits: false; unmeasured: string };
+
+async function listedRaw<T>(cluster: ChartCluster, path: string): Promise<T[]> {
+  return (JSON.parse(await cluster.kubectl(['get', '--raw', path])) as { items: T[] }).items;
+}
+
+async function upgradeRoom(cluster: ChartCluster, release: ChartRelease): Promise<Room> {
+  const planned = JSON.parse(await cluster.helm(['upgrade', release.release, release.chart, '-n', release.namespace, ...release.values, '--dry-run=server', '-o', 'json'])) as { manifest?: string };
+  const manifest = parseAllDocuments(planned.manifest ?? '').map((doc) => doc.toJSON() as ManifestDoc | null).filter((doc): doc is ManifestDoc => doc !== null);
+  try {
+    const [nodes, pods, usage] = await Promise.all([
+      listedRaw<NodeListed>(cluster, '/api/v1/nodes'),
+      listedRaw<PodListed>(cluster, '/api/v1/pods'),
+      listedRaw<PodUsage>(cluster, '/apis/metrics.k8s.io/v1beta1/pods'),
+    ]);
+    const unclaimed = unclaimedMemory(nodes, pods, usage);
+    const needs = sideBySideNeeds(manifest);
+    return needs <= unclaimed ? { fits: true } : { fits: false, unclaimed, needs };
+  } catch (err) {
+    return { fits: false, unmeasured: err instanceof Error ? err.message : String(err) };
+  }
+}
 
 interface CheckInJob { metadata: { name: string; creationTimestamp?: string; ownerReferences?: Array<{ kind: string; name: string }> }; status?: { active?: number } }
 
@@ -103,7 +127,10 @@ export async function selfUpgrade(deps: SelfUpgradeDeps): Promise<boolean> {
       values: ['--reset-then-reuse-values', '--set', `image.tag=${wanted.imageTag}`, '--set-string', `image.digest=${wanted.digest ?? ''}`],
       inputs: chartInputs([bytes, wanted.imageTag, wanted.digest ?? '']),
     };
-    const upgraded = await runSteps([chartStep({ id: 'upgrade', title: UPGRADE_WORDS.upgrading(current, wanted.imageTag) }, release)], ctx, logged(log)).then(
+    const room = await upgradeRoom(deps.cluster, release);
+    if (!room.fits) await report('installing', 'unmeasured' in room ? UPGRADE_WORDS.unmeasured(current, wanted.imageTag, room.unmeasured) : UPGRADE_WORDS.withoutRoom(current, wanted.imageTag, sizeOf(room.unclaimed), sizeOf(room.needs)));
+    const placed: ChartRelease = { ...release, values: [...release.values, '--set', `upgrade.sideBySide=${room.fits}`] };
+    const upgraded = await runSteps([chartStep({ id: 'upgrade', title: UPGRADE_WORDS.upgrading(current, wanted.imageTag) }, placed)], ctx, logged(log)).then(
       (): Ended => ({ state: 'done' }),
       (err: unknown): Ended => {
         if (err instanceof StepFailed) return { state: 'hopeless', reason: err.why };

@@ -7,6 +7,8 @@ export const UPGRADE_WORDS = {
   wrongChart: (to: string) => `The chart root sent for ${to} is not the one it released (its sha256 differs), so nothing was changed`,
   notADigest: (digest: string, to: string) => `Root named ${digest} as the image of ${to}, which is not a digest, so nothing was changed`,
   belowData: (to: string, needs: number) => `Root offered ${to}, which cannot run this instance's data (data version ${needs}), so nothing was changed`,
+  withoutRoom: (from: string, to: string, unclaimed: string, needs: string) => `This machine has ${unclaimed} of memory unclaimed, and running ${from} and ${to} side by side needs ${needs}, so Koala stops ${from} before starting ${to} and is unavailable for a few minutes while it upgrades`,
+  unmeasured: (from: string, to: string, why: string) => `Koala could not measure this machine's memory, so it stops ${from} before starting ${to} and is unavailable for a few minutes while it upgrades: ${why}`,
   keptForData: (to: string, from: string, needs: number) => `The upgrade to ${to} failed, and it is not rolled back to ${from}, which cannot run the data ${to} may have moved forward (data version ${needs})`,
 } as const;
 
