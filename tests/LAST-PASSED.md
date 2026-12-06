@@ -11,7 +11,7 @@ Written by `tests/lib/run-live.ts`, which every `npm run test:*-live` and `test:
 | `gpu-live` | 2026-12-03 05:18 | 2026-11-14 02:44 |
 | `hardening-live` | 2026-12-05 10:01 | 2026-12-03 13:04 |
 | `infra-integration` | 2026-11-02 05:15 | 2026-10-24 14:12 |
-| `instance-live` | 2026-11-02 21:03 | 2026-12-06 04:33 |
+| `instance-live` | 2026-11-02 21:03 | 2026-12-06 05:49 |
 | `machine-live` | 2026-11-04 07:41 | 2026-12-05 10:01 |
 | `mail-live` | 2026-12-03 11:49 | 2026-10-31 00:30 |
 | `mesh-live` | 2026-12-05 17:38 | 2026-12-05 23:25 |
