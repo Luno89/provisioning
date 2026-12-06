@@ -900,5 +900,11 @@
    "at": "2026-12-04T18:04:33.726Z",
    "why": "a machine's agent and the bundle Koala serves > keeps the last thing the agent said when recording an earlier one is slower: expected { state: 'too-old', …(1) } to match object { state: 'failed', …(1) }\n(1 matching property omitted from actual)"
   }
+ ],
+ "apps/backend/src/infrastructure/services/EgressService.integration.test.ts": [
+  {
+   "at": "2026-12-06T00:21:34.181Z",
+   "why": ""
+  }
  ]
 }
