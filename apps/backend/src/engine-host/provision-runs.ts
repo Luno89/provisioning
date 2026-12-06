@@ -21,14 +21,14 @@ export function endedWhy(closed: { as: ClosedAs; why?: string | undefined }): st
 
 export function engineProvisionRuns(deps: {
   runs: Pick<RunStarter, 'start'>;
-  client: () => Pick<WorkflowClient, 'getHandle'> | undefined;
+  client: () => Pick<WorkflowClient, 'getHandle' | 'withAbortSignal'> | undefined;
   connected: () => Promise<void>;
   agent: string;
 }): ProvisionRuns {
-  const handle = (workflowId: string) => {
+  const reached = () => {
     const client = deps.client();
     if (!client) throw new Error('Temporal is not reachable, so the setup\'s run cannot be followed');
-    return client.getHandle(workflowId);
+    return client;
   };
 
   return {
@@ -49,9 +49,10 @@ export function engineProvisionRuns(deps: {
       return workflowOfRun(input.recordId);
     },
 
-    async ended(workflowId) {
+    async ended(workflowId, signal) {
       await deps.connected();
-      return endedWhy(await closedWith(handle(workflowId)));
+      const client = reached();
+      return client.withAbortSignal(signal, async () => endedWhy(await closedWith(client.getHandle(workflowId))));
     },
   };
 }

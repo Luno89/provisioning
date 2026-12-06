@@ -12,7 +12,7 @@ import type { InfrastructureStore } from '../store.js';
 
 export interface ProvisionRuns {
   start(input: ProvisionRunInput): Promise<string>;
-  ended(workflowId: string): Promise<string>;
+  ended(workflowId: string, signal: AbortSignal): Promise<string>;
 }
 
 export type RootAnswer = { ok: true } | { ok: false; status: number; error: string };
@@ -103,6 +103,7 @@ export class ProvisionAsks implements Provisioner {
 export class Provisioning implements Provisioner {
   private watching: Watching | undefined;
   private readonly following = new Set<string>();
+  private readonly watches = new Set<Promise<void>>();
   private readonly starting = new Set<string>();
   private readonly followAgain = reopening();
   private readonly toldRoot = new Map<string, ProvisioningRecord>();
@@ -143,6 +144,7 @@ export class Provisioning implements Provisioner {
     this.stopping.abort(new Error('this Koala is stopping, so it tells root no more of its setup'));
     await this.watching?.close();
     this.watching = undefined;
+    await Promise.all([...this.watches]);
     await this.telling;
   }
 
@@ -314,7 +316,7 @@ export class Provisioning implements Provisioner {
     this.following.add(recordId);
     const watch = async (): Promise<void> => {
       try {
-        const why = await this.deps.runs.ended(workflowId);
+        const why = await this.deps.runs.ended(workflowId, this.stopping.signal);
         const record = await this.deps.store.getProvisioningRun(recordId);
         if (record?.state === 'running') await this.settle(record, why);
         this.followAgain.reset();
@@ -322,9 +324,14 @@ export class Provisioning implements Provisioner {
       } catch (err) {
         if (this.closed) return;
         this.deps.log(`[provisioning] following the setup ${recordId} stopped (${messageOf(err)}); following it again in ${this.followAgain.seconds} s`);
-        this.followAgain.later(() => { void watch(); });
+        this.followAgain.later(() => { watched(); });
       }
     };
-    void watch();
+    const watched = (): void => {
+      if (this.closed) return;
+      const running = watch().finally(() => { this.watches.delete(running); });
+      this.watches.add(running);
+    };
+    watched();
   }
 }

@@ -31,7 +31,7 @@ describe('starting and following a Koala setup run in the engine', () => {
 
   it('refuses to follow a run while Temporal cannot be reached, rather than saying how it ended', async () => {
     const provision = engineProvisionRuns({ runs: mock(), client: () => undefined, connected: async () => undefined, agent: 'provision' });
-    await expect(provision.ended('provision-machine-desk')).rejects.toThrow('Temporal is not reachable');
+    await expect(provision.ended('provision-machine-desk', new AbortController().signal)).rejects.toThrow('Temporal is not reachable');
   });
 
   it('says how a run ended in the words the card shows', () => {

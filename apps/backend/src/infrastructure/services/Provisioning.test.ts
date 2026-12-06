@@ -20,7 +20,11 @@ function setUp(given: { revision?: number; tellAgain?: Reopening; startAgain?: R
   const endings = new Map<string, (why: string) => void>();
   const runs = mock<ProvisionRuns>();
   runs.start.mockImplementation(async (input) => { cpu.push('start'); started.push(input); return provisionWorkflowId(input.target.clusterId); });
-  runs.ended.mockImplementation((workflowId) => new Promise<string>((resolve) => { endings.set(workflowId, resolve); }));
+  const followsEnded: string[] = [];
+  runs.ended.mockImplementation((workflowId, signal) => new Promise<string>((resolve, reject) => {
+    endings.set(workflowId, resolve);
+    signal?.addEventListener('abort', () => { followsEnded.push(workflowId); reject(signal.reason as Error); }, { once: true });
+  }));
   const told: { ownerId: string; view: ProvisioningView }[] = [];
   const toldWaits: { until: (view: ProvisioningView) => boolean; done: () => void }[] = [];
   const toldWhen = (until: (view: ProvisioningView) => boolean) => (told.some((entry) => until(entry.view))
@@ -67,7 +71,7 @@ function setUp(given: { revision?: number; tellAgain?: Reopening; startAgain?: R
     ending(why);
   };
   const followed = (workflowId: string) => endings.has(workflowId);
-  return { store, runs, started, told, toldWhen, reported, rootHeard, root, logged, provisioning, end, followed, cpu, liftedOnce };
+  return { store, runs, started, told, toldWhen, reported, rootHeard, root, logged, provisioning, end, followed, cpu, liftedOnce, followsEnded };
 }
 
 const earlier = (target: ProvisionTarget, revision: number, stamp: string, over: Partial<ProvisioningRecord> = {}): ProvisioningRecord => ({
@@ -563,5 +567,18 @@ describe('asking Koala to set a cluster up from a process that starts no runs', 
     const failed = runEnded(pieceHeard(opened, { stage: 'monitoring', title: 'lab\'s collector', state: 'failed', why: 'helm said no' }, '2026-11-18T11:02:00.000Z'), 'lab\'s collector: helm said no', '2026-11-18T11:02:00.000Z');
     await store.patchProvisioning(opened.id, { state: failed.state, pieces: failed.pieces, why: failed.why!, endedAt: failed.endedAt! });
     expect(await settled).toEqual({ state: 'failed', why: 'lab\'s collector: helm said no' });
+  });
+});
+
+describe('a Koala\'s setup when the Koala stops', () => {
+  it('ends the call that follows its setup\'s run and waits for it, so nothing of the setup still talks to Temporal once it has closed', async () => {
+    const { provisioning, runs, followsEnded } = setUp();
+    await provisioning.start();
+    expect(runs.ended).toHaveBeenCalledTimes(1);
+    const [workflowId, signal] = runs.ended.mock.calls[0]!;
+    expect(signal?.aborted).toBe(false);
+    await provisioning.close();
+    expect(signal?.aborted).toBe(true);
+    expect(followsEnded).toEqual([workflowId]);
   });
 });

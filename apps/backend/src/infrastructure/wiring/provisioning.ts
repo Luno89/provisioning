@@ -18,7 +18,7 @@ export interface ProvisioningWiringDeps {
   db: Database;
   io: SocketServer;
   runs: Pick<RunStarter, 'start'>;
-  client: () => Pick<WorkflowClient, 'getHandle'> | undefined;
+  client: () => Pick<WorkflowClient, 'getHandle' | 'withAbortSignal'> | undefined;
   connected: () => Promise<void>;
   root: ProvisionRoot;
   koala: { ownerId: string; clusterId: string; revision: number } | Off;
