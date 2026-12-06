@@ -215,9 +215,11 @@ process.exit(0);`;
     if (!person) return true;
     const removal = person.removal;
     if (removal?.state === 'failed') throw new Hopeless(`root's removal of the account failed: ${JSON.stringify(removal)}`);
-    if (removal?.koalaAway) throw new Hopeless(`root's removal waits for their Koala, which is away${removal.koalaAway.machine ? ` on ${removal.koalaAway.machine}` : ''} since ${removal.koalaAway.since ?? 'it began'}`);
-    if (removal?.machinesAway?.length) throw new Hopeless(`root's removal waits for machines that are away: ${removal.machinesAway.map((away) => `${away.machine} since ${away.since}`).join(', ')}`);
-    return waiting(`root still lists ${leaving.id}${removal ? `, its removal ${removal.state ?? 'under way'}` : ''}`);
+    const away = [
+      ...(removal?.koalaAway ? [`their Koala is away${removal.koalaAway.machine ? ` on ${removal.koalaAway.machine}` : ''} since ${removal.koalaAway.since ?? 'the removal began'}`] : []),
+      ...(removal?.machinesAway ?? []).map((machine) => `${machine.machine} is away since ${machine.since}, to be asked to uninstall when it is back`),
+    ];
+    return waiting(`root still lists ${leaving.id}${removal ? `, its removal ${removal.state ?? 'under way'}` : ''}${away.length ? `: ${away.join('; ')}` : ''}`);
   }, gone);
   assert.doesNotMatch(await instances(), new RegExp(theirKoala.id), `root still lists their Koala ${theirKoala.id}`);
   const joinLeft = (await sh(theirKoala.vm, 'for f in /usr/local/bin/k3s /etc/sudoers.d/koala-k3s /etc/koala/machine-k3s /etc/systemd/system/k3s.service.d/koala-firewall.conf ~/.config/koala/machine.json ~/.config/systemd/user/koala-machine.service; do sudo test -e $f && echo $f; done; true')).trim();
