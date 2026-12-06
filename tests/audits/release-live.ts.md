@@ -361,3 +361,32 @@ The rehearsal then passed end to end on a73e84506, in 55 minutes, and that commi
 - The owner decided the fix for setup starving the person's apps, 2026-12-04: "Yeah we can cap the cpu but only do it if there's something running already, maybe an avg avalible cpu over an hour to tell how much we can use to update?" The cap on setup's CPU, sized from the machine's average free CPU over the last hour, is not built.
 - The rehearsal counts requests during the upgrade and the failed release, but not during the final rollback, where the stalls were seen. The passes since may have been luck there.
 - `tests/lib/node-ports.ts` still probes with a four-second deadline, as the 12-03 audit said.
+
+# Audit: release-live.ts again (2026-12-06, 10:49 and 14:20 UTC)
+
+## What failed
+- 10:49: the instance's self-upgrade to the candidate rolled back. Its setup had failed with "kubectl exited 128" while the machine's cluster stopped answering. The run kept only root's side, so the cause could not be read then; 007af2fc5 made the suite keep the machine's side as well.
+- 14:20, run with `--keep` on 007af2fc5: the self-upgrade rolled back again, and the run then waited about four and a half hours on root showing the instance settled, and was stopped by its pids. Its VMs were kept for `--from-candidate`.
+
+## Why
+The product's faults, read from the kept machine:
+- The machine ran out of memory. At 14:13:47 the kernel killed a Koala `node` process (600 MB), `esbuild` and `kubectl`. The node went NotReady for four minutes, and every pod showed unavailable. None of Koala's pods said how much memory they need, so Kubernetes started the new processes beside the old, with the setup Jobs, on a 4-core, 12 GB machine with no swap, until the kernel settled it. The load reached 41.
+- The upgrade had in fact finished: the last old pod was gone about 14:13. The chart step's one look after applying caught the node NotReady and judged it final, so a release that worked was rolled back.
+- Two self-upgrades ran at once. The schedule's Forbid kept only its own runs apart, so the hourly check-in at 14:17 upgraded again while the rehearsal's check-in was rolling back.
+The suite's faults:
+- Its wait for root showing the instance settled ended only when a VM was gone. After the check-in failed, root showed the hourly check-in's "installing" and nothing could change it, so the wait never ended.
+- A stop sent to a `--keep` run tore its VMs down and removed its work folder.
+
+## Fix
+- 5ee1ffa64: a chart's step follows a rollout that is only waiting, before and after applying, and fails only on one that can never finish.
+- 97dda62bd, 571a2f4c8: every container of Koala's chart and of every built-in app says the memory it needs; the chart refuses to render one that says none, and an app spec without a memory request is refused.
+- d87b2791d: the join holds back 15% of the machine's memory, at least 2 GB, for the person (owner, 2026-12-06).
+- 22b8e679f: one self-upgrade at a time, however each was started.
+- 68aefff1b: an upgrade starts the new Koala beside the old only when the machine has the memory for both, and otherwise tells root first, then stops the old before starting the new (owner, 2026-12-06: "b, and tell the user first about not having enough memory to do a a/b deployment").
+- The suite: the settle wait ends at once, saying why, when the check-in failed and root still shows the instance installing; a stop under `--keep` keeps both VMs and the work folder.
+
+## What is left
+- The room check before an app deploy, and the platform services' and monitoring's memory requests, which are other people's charts, come after root is hosted (owner, 2026-12-06: the cut scope). Their pods are still placed with no request, so the room check counts what they use, not what they may grow to.
+- When the machine's memory cannot be measured, the upgrade stops the old Koala first and says so. The owner has not yet ruled on that.
+- The settle wait still has no end when the check-in succeeded but the new revision's setup never reports. That case was not seen; if it is, the run prints root's last word every few seconds, and a monitor on the run reads it.
+- A machine that joined before d87b2791d holds back nothing until it joins again.

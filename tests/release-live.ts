@@ -282,7 +282,9 @@ async function main(): Promise<void> {
     const ended = await jobEnds(name);
     await until(`root showing the instance settled after ${name}`, async () => {
       const seen = await mine();
-      return seen.status === 'installing' ? waiting(`root shows it ${seen.status}: ${seen.detail ?? ''}`) : true;
+      if (seen.status !== 'installing') return true;
+      if (ended.includes('Failed')) throw new Hopeless(`the check-in ${name} failed, and root still shows the instance installing: ${seen.detail ?? ''}`);
+      return waiting(`root shows it ${seen.status}: ${seen.detail ?? ''}`);
     }, gone);
     return { ended, trail: await stop() };
   };
@@ -944,6 +946,10 @@ for (const signal of ['SIGINT', 'SIGTERM'] as const) {
   process.on(signal, () => {
     if (stopping) return;
     stopping = true;
+    if (process.argv.includes('--keep')) {
+      console.error(`\n${signal}: stopped, keeping both VMs and ${work} as --keep asks`);
+      process.exit(130);
+    }
     console.error(`\n${signal}: tearing down`);
     void teardown().finally(() => process.exit(passed ? 0 : 130));
   });
