@@ -1,6 +1,6 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import type { Client } from '@temporalio/client';
+import { Connection, type Client } from '@temporalio/client';
 import { temporal as proto } from '@temporalio/proto';
 import { TestWorkflowEnvironment, TimeSkippingWorkflowClient } from '@temporalio/testing';
 import { bundleWorkflowCode, type Worker, type WorkflowBundle } from '@temporalio/worker';
@@ -10,6 +10,10 @@ import { createClient, createWorker, payloadConverter, type KoalaClientOptions, 
 import { OWNER_ATTRIBUTE, PROJECT_ATTRIBUTE } from '../src/workflow-owner.js';
 import { temporalServerExecutable, temporalTestServerExecutable } from './shared.js';
 import { tlsInFrontOf, type ServingCertificate } from './temporal-tls.js';
+import { portToHandOn } from './ports.js';
+import { nodeStreams } from '../src/node-processes.js';
+import { reopening } from '../src/reopening.js';
+import { untilConnected } from '../src/temporal-setup.js';
 
 declare module 'vitest' {
   export interface ProvidedContext {
@@ -49,11 +53,49 @@ const carrying = (env: TestWorkflowEnvironment, payloads: TemporalPayloads): Tes
 
 const sealing = (payloads: TemporalPayloads) => ({ client: { dataConverter: payloadConverter(payloads) } });
 
-export interface LocalTemporalAt { port?: number; bare?: boolean }
+export interface LocalTemporalAt { port?: number; bare?: boolean; executable?: string }
 
-export async function localTemporal(payloads: TemporalPayloads = testPayloads(), at: LocalTemporalAt = {}): Promise<TestTemporal> {
-  const env = await TestWorkflowEnvironment.createLocal({ server: { ...(at.bare ? {} : { searchAttributes: [OWNER_ATTRIBUTE, PROJECT_ATTRIBUTE] }), ...(at.port === undefined ? {} : { port: at.port }), executable: temporalServerExecutable() }, ...sealing(payloads) });
-  return carrying(env, payloads);
+export type LocalTemporal = TestTemporal & { readonly serverPid: number };
+
+const SERVER_LINES = 20;
+const FIRST_ASK_MS = 250;
+const quiet = (): void => undefined;
+
+export async function localTemporal(payloads: TemporalPayloads = testPayloads(), at: LocalTemporalAt = {}): Promise<LocalTemporal> {
+  const port = at.port ?? await portToHandOn();
+  const address = `127.0.0.1:${port}`;
+  const attributes = at.bare ? [] : [OWNER_ATTRIBUTE, PROJECT_ATTRIBUTE].flatMap((attribute) => ['--search-attribute', `${attribute.name}=Keyword`]);
+  const said: string[] = [];
+  const server = nodeStreams.follow({
+    command: at.executable ?? temporalServerExecutable().path,
+    args: ['server', 'start-dev', '--ip', '127.0.0.1', '--port', String(port), '--headless', '--log-level', 'warn', ...attributes],
+  }, (chunk) => { said.push(...chunk.split('\n').filter(Boolean)); said.splice(0, Math.max(0, said.length - SERVER_LINES)); });
+  let ended: string | undefined;
+  void server.exited.then(({ code, signal }) => { ended = `ended with ${signal ?? code}`; });
+  const stop = async (): Promise<void> => {
+    if (ended) return;
+    server.stop('SIGTERM');
+    await server.exited;
+  };
+  try {
+    await untilConnected(async () => {
+      if (ended) throw new Error(`Temporal's dev server at ${address} ${ended} before it answered: ${said.join(' | ') || 'it said nothing'}`);
+      const connection = await Connection.connect({ address });
+      await connection.close();
+    }, quiet, reopening(FIRST_ASK_MS));
+  } catch (err) {
+    await stop();
+    throw err;
+  }
+  const env = await TestWorkflowEnvironment.createFromExistingServer({ address, ...sealing(payloads) });
+  const teardown = env.teardown.bind(env);
+  return Object.assign(carrying(env, payloads), {
+    serverPid: server.pid ?? 0,
+    teardown: async () => {
+      await teardown();
+      await stop();
+    },
+  });
 }
 
 export interface TemporalAt {
