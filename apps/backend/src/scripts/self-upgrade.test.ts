@@ -26,7 +26,7 @@ function rootReleasing(release: { dataVersion?: number; digest?: string } = {}) 
 }
 
 const upgrade = (root: ReturnType<typeof rootReleasing>, cluster: ReturnType<typeof upgradingCluster>, dataVersion = 0) =>
-  selfUpgrade({ root: root.root, fetch: root.fetch, release: { name: 'luno', namespace: 'nowrinkles', current: 'old111', dataVersion }, checkIn: { job: 'luno-self-upgrade-a', cronJob: 'luno-self-upgrade' }, cluster: cluster.cluster, log: () => undefined });
+  selfUpgrade({ root: root.root, fetch: root.fetch, release: { name: 'luno', namespace: 'nowrinkles', current: 'old111', dataVersion }, checkIn: { pod: 'luno-self-upgrade-a-x7k2p' }, cluster: cluster.cluster, log: () => undefined });
 
 describe('an instance applying the chart root released for it', () => {
   it('leaves the upgrade to a check-in that started before it and still runs, however each was started, changing nothing and telling root nothing', async () => {
@@ -108,7 +108,7 @@ describe('an instance applying the chart root released for it', () => {
     const root = rootReleasing({ digest: 'latest' });
     const kube = upgradingCluster([]);
     expect(await upgrade(root, kube)).toBe(false);
-    expect(kube.ran).toEqual(['kubectl get jobs -n nowrinkles -o json']);
+    expect(kube.ran).toEqual(['kubectl get pod luno-self-upgrade-a-x7k2p -n nowrinkles -o json', 'kubectl get jobs -n nowrinkles -o json']);
     expect(root.told.at(-1)).toMatchObject({ status: 'failed', detail: UPGRADE_WORDS.notADigest('latest', 'new222') });
   });
 });

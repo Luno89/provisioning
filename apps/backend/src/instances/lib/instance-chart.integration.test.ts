@@ -501,7 +501,7 @@ describe('the instance chart', () => {
   });
 
   it('gives the self-upgrade, every setup step, the move and Temporal\'s key server what each one\'s reader requires, as the step sees it', () => {
-    const fieldValues: Record<string, string> = { 'metadata.namespace': 'nowrinkles', 'status.podIP': '10.42.0.9', "metadata.labels['batch.kubernetes.io/job-name']": 'luno-self-upgrade-29943017' };
+    const fieldValues: Record<string, string> = { 'metadata.namespace': 'nowrinkles', 'status.podIP': '10.42.0.9' };
     const environment = (docs: Doc[], pod: PodSpec, name: string): Record<string, string> => {
       const container = [...(pod.initContainers ?? []), ...pod.containers].find((each) => each.name === name);
       if (!container) throw new Error(`no container ${name}`);
@@ -509,7 +509,7 @@ describe('the instance chart', () => {
         const doc = find(docs, 'Secret', secretName) as Doc & { stringData?: Record<string, string> };
         return { ...Object.fromEntries(Object.entries(doc.data ?? {}).map(([key, value]) => [key, Buffer.from(value, 'base64').toString('utf8')])), ...(doc.stringData ?? {}) };
       };
-      const env: Record<string, string> = { KUBERNETES_SERVICE_HOST: '10.43.0.1', KUBERNETES_SERVICE_PORT: '443' };
+      const env: Record<string, string> = { KUBERNETES_SERVICE_HOST: '10.43.0.1', KUBERNETES_SERVICE_PORT: '443', HOSTNAME: `${name}-x7k2p` };
       for (const from of (container.envFrom ?? []) as Array<{ configMapRef?: { name: string }; secretRef?: { name: string } }>) {
         Object.assign(env, from.configMapRef ? find(docs, 'ConfigMap', from.configMapRef.name).data : secret(from.secretRef!.name));
       }

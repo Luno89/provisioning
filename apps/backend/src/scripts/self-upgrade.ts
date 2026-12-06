@@ -12,7 +12,7 @@ import { selfUpgradeSettingsFrom } from '../platform/index.js';
 export interface SelfUpgradeDeps {
   root: { url: string; instanceId: string; token: () => Promise<string> };
   release: { name: string; namespace: string; current: string; dataVersion: number };
-  checkIn: { job: string; cronJob: string };
+  checkIn: { pod: string };
   cluster: ChartCluster;
   fetch?: typeof fetch;
   wait?: Reopening;
@@ -49,14 +49,20 @@ async function upgradeRoom(cluster: ChartCluster, release: ChartRelease): Promis
 }
 
 interface CheckInJob { metadata: { name: string; creationTimestamp?: string; ownerReferences?: Array<{ kind: string; name: string }> }; status?: { active?: number } }
+interface CheckInPod { metadata: { labels?: Record<string, string> } }
 
-async function earlierCheckIn(cluster: ChartCluster, namespace: string, checkIn: SelfUpgradeDeps['checkIn']): Promise<string | undefined> {
+const JOB_LABEL = 'batch.kubernetes.io/job-name';
+
+async function earlierCheckIn(cluster: ChartCluster, namespace: string, pod: string): Promise<string | undefined> {
+  const own = JSON.parse(await cluster.kubectl(['get', 'pod', pod, '-n', namespace, '-o', 'json'])) as CheckInPod;
+  const job = own.metadata.labels?.[JOB_LABEL];
+  if (!job) throw new Error(`this check-in's pod ${pod} names no job, so it cannot tell whether another check-in started first`);
   const listed = JSON.parse(await cluster.kubectl(['get', 'jobs', '-n', namespace, '-o', 'json'])) as { items: CheckInJob[] };
-  const ofCheckIns = listed.items.filter((job) => job.metadata.ownerReferences?.some((owner) => owner.kind === 'CronJob' && owner.name === checkIn.cronJob));
-  const mine = ofCheckIns.find((job) => job.metadata.name === checkIn.job);
-  if (!mine) throw new Error(`this check-in's own job ${checkIn.job} is not among ${checkIn.cronJob}'s jobs in ${namespace}, so it cannot tell whether another check-in started first`);
-  const order = (job: CheckInJob): string => `${job.metadata.creationTimestamp ?? ''} ${job.metadata.name}`;
-  return ofCheckIns.filter((job) => (job.status?.active ?? 0) > 0 && order(job) < order(mine)).sort((a, b) => order(a).localeCompare(order(b)))[0]?.metadata.name;
+  const mine = listed.items.find((each) => each.metadata.name === job);
+  const cronJob = mine?.metadata.ownerReferences?.find((owner) => owner.kind === 'CronJob')?.name;
+  if (!mine || !cronJob) throw new Error(`this check-in's job ${job} is not a job of the self-upgrade's CronJob in ${namespace}, so it cannot tell whether another check-in started first`);
+  const order = (each: CheckInJob): string => `${each.metadata.creationTimestamp ?? ''} ${each.metadata.name}`;
+  return listed.items.find((each) => each.metadata.ownerReferences?.some((owner) => owner.kind === 'CronJob' && owner.name === cronJob) && (each.status?.active ?? 0) > 0 && order(each) < order(mine))?.metadata.name;
 }
 
 const logged = (log: (line: string) => void): Reporter => ({
@@ -85,7 +91,7 @@ export async function selfUpgrade(deps: SelfUpgradeDeps): Promise<boolean> {
   };
   const runs = (): Promise<number> => releaseRevision(ctx, { release: name, namespace });
 
-  const before = await earlierCheckIn(deps.cluster, namespace, deps.checkIn);
+  const before = await earlierCheckIn(deps.cluster, namespace, deps.checkIn.pod);
   if (before) {
     log(`the check-in ${before} started before this one and is still upgrading this Koala, so this one leaves it to it`);
     return true;

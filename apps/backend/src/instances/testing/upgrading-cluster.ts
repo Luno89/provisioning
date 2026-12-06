@@ -47,6 +47,7 @@ export function upgradingCluster(rollouts: Snapshot[][], refusing: string[] = []
     if (command === 'helm' && args[0] === 'rollback') return '';
     if (command === 'kubectl' && args[0] === 'logs') return logs;
     if (command === 'kubectl' && args[0] === 'get' && args[1] === 'jobs') return JSON.stringify({ items: jobs });
+    if (command === 'kubectl' && args[0] === 'get' && args[1] === 'pod') return JSON.stringify({ metadata: { name: args[2], labels: { 'batch.kubernetes.io/job-name': String(args[2]).replace(/-[a-z0-9]+$/, '') } } });
     if (command === 'kubectl' && args[0] === 'get') return rollout.kubectl(args);
     throw new Error(`the cluster was asked ${line}, which the test does not answer`);
   };

@@ -60,10 +60,6 @@ async function listOf(cluster: ClusterWatch, resource: Resource): Promise<{ item
   return { items: (list.items ?? []).map((item) => ({ kind: resource.kind, ...item })), version: list.metadata?.resourceVersion ?? '' };
 }
 
-export async function listedOnce(cluster: ClusterWatch, resources: readonly Resource[]): Promise<Listed> {
-  return { items: (await Promise.all(resources.map((resource) => listOf(cluster, resource)))).flatMap((list) => list.items) };
-}
-
 const keyOf = (item: Item): string => item.metadata?.uid ?? `${item.metadata?.namespace ?? ''}/${item.metadata?.name ?? ''}`;
 
 export function informer(cluster: ClusterWatch, resource: Resource, reopen: Reopening = reopening()): Source<Listed> {

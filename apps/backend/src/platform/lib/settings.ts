@@ -696,7 +696,7 @@ function podStep(read: Reading, serviceAccountDir = SERVICE_ACCOUNT_DIR): PodSte
 export interface SelfUpgradeSettings extends PodStepSettings {
   root: { url: string; instanceId: string; ownerId: string; publicUrl: string; client: InstanceClient };
   release: { name: string; namespace: string; current: string; dataVersion: number };
-  checkIn: { job: string; cronJob: string };
+  checkIn: { pod: string };
 }
 
 export function selfUpgradeSettingsFrom(env: Env, serviceAccountDir = SERVICE_ACCOUNT_DIR): SelfUpgradeSettings {
@@ -708,15 +708,13 @@ export function selfUpgradeSettingsFrom(env: Env, serviceAccountDir = SERVICE_AC
   const name = required(read, 'RELEASE_NAME', why);
   const namespace = required(read, 'RELEASE_NAMESPACE', why);
   const current = required(read, 'CURRENT_IMAGE_TAG', why);
-  const checkInWhy = 'a check-in leaves the upgrade to one that started before it';
-  const job = required(read, 'CHECK_IN_JOB', checkInWhy);
-  const cronJob = required(read, 'CHECK_IN_CRONJOB', checkInWhy);
+  const pod = required(read, 'HOSTNAME', 'it is the check-in\'s own pod, through whose job a check-in leaves the upgrade to one that started before it');
   const dataText = required(read, 'DATA_VERSION', 'it is the data version the installed release brought, below which this instance never moves');
   const dataVersion = dataText !== undefined && /^\d+$/.test(dataText) ? Number(dataText) : undefined;
   if (dataText !== undefined && dataVersion === undefined) read.problems.push(`DATA_VERSION is ${dataText}, not a whole number`);
   const instance = step?.role.instance;
-  return finish(read, 'the self-upgrade', step && instance && client && publicUrl && name && namespace && current && job && cronJob && dataVersion !== undefined
-    ? { ...step, root: { url: instance.rootUrl, instanceId: instance.id, ownerId: instance.ownerId, publicUrl, client }, release: { name, namespace, current, dataVersion }, checkIn: { job, cronJob } }
+  return finish(read, 'the self-upgrade', step && instance && client && publicUrl && name && namespace && current && pod && dataVersion !== undefined
+    ? { ...step, root: { url: instance.rootUrl, instanceId: instance.id, ownerId: instance.ownerId, publicUrl, client }, release: { name, namespace, current, dataVersion }, checkIn: { pod } }
     : undefined);
 }
 
