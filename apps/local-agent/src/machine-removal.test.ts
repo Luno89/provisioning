@@ -7,7 +7,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 import { K3S_RESET, K3S_UNINSTALL, type ClusterHost } from './machine-cluster.js';
 import { configFile } from './machine-config.js';
-import { removeThisMachine, serviceFiles, startOver, stopServiceCommands } from './machine-removal.js';
+import { removeThisMachine, rootRemoval, serviceFiles, startOver, stopServiceCommands, type RootRemovalSteps } from './machine-removal.js';
 
 const machineWith = (k3s: { before: boolean; after: boolean }) => {
   const host = mock<ClusterHost>();
@@ -112,5 +112,33 @@ describe('a machine removed from Koala', () => {
     expect(serviceFiles('linux', {}, '/home/a')).toEqual(['/home/a/.config/systemd/user/koala-machine.service']);
     expect(serviceFiles('linux', { XDG_CONFIG_HOME: '/cfg' }, '/home/a')).toEqual(['/cfg/systemd/user/koala-machine.service']);
     expect(serviceFiles('darwin', {}, '/Users/a')).toEqual(['/Users/a/Library/LaunchAgents/dev.koala.machine.plist']);
+  });
+});
+
+describe('this machine\'s removal when root asks for it', () => {
+  const steps = (given: Partial<RootRemovalSteps> = {}) => {
+    const said: string[] = [];
+    return { said, removal: rootRemoval({ remove: async () => undefined, stop: async () => undefined, closing: async () => undefined, say: (line) => { said.push(line); }, ...given }) };
+  };
+
+  it('still uninstalls when its sessions could not all be closed, saying so', async () => {
+    const removed = vi.fn(async () => undefined);
+    const { said, removal } = steps({ closing: async () => { throw new Error('a session would not end'); }, remove: removed });
+    await removal.onRemoved();
+    expect(removed).toHaveBeenCalledOnce();
+    expect(said).toEqual(['its sessions could not all be closed before the uninstall: a session would not end']);
+  });
+
+  it('says why the uninstall failed and hands the failure on, for root to hear as the problem', async () => {
+    const { said, removal } = steps({ remove: async () => { throw new Error('k3s is still on this machine'); } });
+    await expect(removal.onRemoved()).rejects.toThrow('k3s is still on this machine');
+    expect(said).toEqual(['k3s is still on this machine']);
+  });
+
+  it('ends once its service is stopped, and says so when the service would not stop, ending all the same', async () => {
+    const { said, removal } = steps({ stop: async () => { throw new Error('systemctl exited 1'); } });
+    removal.onRemovedEnd();
+    await removal.stopped;
+    expect(said).toEqual(['the agent could not stop its own service: systemctl exited 1']);
   });
 });
