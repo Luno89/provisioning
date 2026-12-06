@@ -95,6 +95,16 @@ const podOf = (doc: Doc): PodSpec => {
 };
 
 describe('the instance chart', () => {
+  it('says how much memory every container it runs needs, so its machine places it only where that much is unclaimed', () => {
+    const undeclared = render().filter((doc) => doc.spec?.template ?? doc.spec?.jobTemplate).flatMap((doc) => {
+      const pod = podOf(doc);
+      return [...pod.containers, ...(pod.initContainers ?? [])]
+        .filter((container) => !(container.resources as { requests?: { memory?: string } } | undefined)?.requests?.memory)
+        .map((container) => `${doc.kind}/${doc.metadata.name} ${container.name}`);
+    });
+    expect(undeclared).toEqual([]);
+  });
+
   it('names every container port as Kubernetes allows: at most 15 lowercase letters, digits and dashes, with a letter', () => {
     const names = render().flatMap((doc) => {
       const pod = doc.spec?.template?.spec ?? doc.spec?.jobTemplate?.spec.template.spec;
@@ -587,12 +597,12 @@ describe('the instance chart', () => {
     });
   });
 
-  it('gives each component the memory and CPU it is given, and none when it is given none', () => {
+  it('gives each component the memory and CPU it is given beside the memory it needs, and refuses to render a container that says none', () => {
     const docs = render(['resources.backend.limits.memory=1Gi', 'resources.mongo.requests.memory=300Mi', 'resources.temporalDb.limits.memory=256Mi', 'resources.temporal.requests.cpu=100m']);
-    expect(podOf(find(docs, 'Deployment', 'luno-backend')).containers[0]!.resources).toEqual({ limits: { memory: '1Gi' } });
+    expect(podOf(find(docs, 'Deployment', 'luno-backend')).containers[0]!.resources).toEqual({ limits: { memory: '1Gi' }, requests: { memory: '448Mi' } });
     expect(podOf(find(docs, 'StatefulSet', 'luno-mongo-stores')).containers[0]!.resources).toEqual({ requests: { memory: '300Mi' } });
-    expect(podOf(find(docs, 'StatefulSet', 'luno-temporal-db-stores')).containers[0]!.resources).toEqual({ limits: { memory: '256Mi' } });
-    expect(podOf(find(docs, 'Deployment', 'luno-temporal')).containers[0]!.resources).toEqual({ requests: { cpu: '100m' } });
-    expect(podOf(find(render(), 'Deployment', 'luno-worker-engine')).containers[0]!.resources).toBeUndefined();
+    expect(podOf(find(docs, 'StatefulSet', 'luno-temporal-db-stores')).containers[0]!.resources).toEqual({ limits: { memory: '256Mi' }, requests: { memory: '128Mi' } });
+    expect(podOf(find(docs, 'Deployment', 'luno-temporal')).containers[0]!.resources).toEqual({ requests: { cpu: '100m', memory: '256Mi' } });
+    expect(() => render(['resources.worker-engine.requests.memory=null'])).toThrow('resources.worker-engine names no memory request: every container Koala runs says how much memory it needs');
   });
 });

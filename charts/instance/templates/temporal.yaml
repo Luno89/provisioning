@@ -112,7 +112,7 @@ spec:
         - name: temporal-schema
           image: {{ .Values.temporal.adminToolsImage }}
           command: [sh, /schema-script/temporal-schema.sh]
-          {{- include "instance.resources" (dict "root" . "component" "temporalJwks") | nindent 10 }}
+          {{- include "instance.resources" (dict "root" . "component" "temporalSchema") | nindent 10 }}
           env:
             - name: DB_PORT
               value: "5432"

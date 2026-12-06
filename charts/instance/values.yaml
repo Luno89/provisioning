@@ -70,9 +70,61 @@ pool:
   registryPullHost: ""
 
 resources:
+  backend:
+    requests:
+      memory: 448Mi
+  edge:
+    requests:
+      memory: 32Mi
+  worker-engine:
+    requests:
+      memory: 640Mi
   worker-cluster:
     requests:
       cpu: 100m
+      memory: 1Gi
+  worker-host:
+    requests:
+      memory: 512Mi
+  local-apps:
+    requests:
+      memory: 16Mi
+  setupWaits:
+    requests:
+      memory: 128Mi
+  seed:
+    requests:
+      memory: 256Mi
+  temporal-setup:
+    requests:
+      memory: 128Mi
+  selfUpgrade:
+    requests:
+      memory: 256Mi
+  adoptStores:
+    requests:
+      memory: 64Mi
+  mongo:
+    requests:
+      memory: 384Mi
+  minio:
+    requests:
+      memory: 128Mi
+  temporal:
+    requests:
+      memory: 256Mi
+  temporalDb:
+    requests:
+      memory: 128Mi
+  temporalJwks:
+    requests:
+      memory: 128Mi
+  temporalSchema:
+    requests:
+      memory: 128Mi
+  temporalKeys:
+    requests:
+      memory: 16Mi
 
 hostAliases: []
 

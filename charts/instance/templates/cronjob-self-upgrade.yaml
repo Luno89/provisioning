@@ -25,6 +25,7 @@ spec:
               image: {{ include "instance.image" . }}
               imagePullPolicy: {{ .Values.image.pullPolicy }}
               args: ["self-upgrade"]
+              {{- include "instance.resources" (dict "root" . "component" "selfUpgrade") | nindent 14 }}
               envFrom:
                 - configMapRef:
                     name: {{ include "instance.name" . }}-env

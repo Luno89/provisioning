@@ -23,6 +23,7 @@ spec:
         - name: adopt-stores
           image: {{ include "instance.image" . }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
+          {{- include "instance.resources" (dict "root" . "component" "adoptStores") | nindent 10 }}
           securityContext:
             runAsUser: 0
           command: [sh, -ec]

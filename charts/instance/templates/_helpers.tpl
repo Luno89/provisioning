@@ -31,9 +31,9 @@ app.kubernetes.io/component: {{ .component }}
 {{- define "instance.image" -}}{{ .Values.image.repository }}:{{ .Values.image.tag }}{{ with .Values.image.digest }}@{{ . }}{{ end }}{{- end -}}
 
 {{- define "instance.resources" -}}
-{{- with index .root.Values.resources .component }}
-resources: {{- toYaml . | nindent 2 }}
-{{- end -}}
+{{- $declared := index .root.Values.resources .component | default dict }}
+{{- if not (dig "requests" "memory" "" $declared) }}{{ fail (printf "resources.%s names no memory request: every container Koala runs says how much memory it needs" .component) }}{{ end }}
+resources: {{- toYaml $declared | nindent 2 }}
 {{- end -}}
 
 
@@ -57,6 +57,7 @@ volumeMounts:
   image: {{ include "instance.image" $ }}
   imagePullPolicy: {{ $.Values.image.pullPolicy }}
   args: ["setup-waits"]
+  {{- include "instance.resources" (dict "root" $ "component" "setupWaits") | nindent 2 }}
   envFrom:
     - configMapRef:
         name: {{ $name }}-env
