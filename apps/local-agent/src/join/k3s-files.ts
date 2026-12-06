@@ -2,6 +2,7 @@ import { K3S_RESET, K3S_UNINSTALL } from '../machine-cluster.js';
 
 export const K3S_CONFIG = '/etc/rancher/k3s/config.yaml';
 export const K3S_NODE_PORTS_FILE = '/etc/rancher/k3s/config.yaml.d/koala-node-ports.yaml';
+export const K3S_MEMORY_FILE = '/etc/rancher/k3s/config.yaml.d/koala-memory.yaml';
 export const K3S_REGISTRIES = '/etc/rancher/k3s/registries.yaml';
 export const K3S_FIREWALL = '/usr/local/lib/koala/k3s-firewall.sh';
 export const K3S_FIREWALL_DROPIN = '/etc/systemd/system/k3s.service.d/koala-firewall.conf';
@@ -13,6 +14,13 @@ export const K3S_NODE_PORTS = 'kube-proxy-arg+:\n  - nodeport-addresses=127.0.0.
 
 export const k3sConfig = (meshIp: string, group: string): string =>
   `disable:\n  - traefik\n  - servicelb\ntls-san:\n  - ${meshIp}\nwrite-kubeconfig-mode: "0640"\nwrite-kubeconfig-group: ${group}\n`;
+
+const KIB_PER_MIB = 1024;
+const LEAST_RESERVED_MIB = 2048;
+const RESERVED_SHARE = 0.15;
+
+export const k3sMemoryReserved = (totalKiB: number): string =>
+  `kubelet-arg+:\n  - system-reserved=memory=${Math.max(LEAST_RESERVED_MIB, Math.floor((totalKiB / KIB_PER_MIB) * RESERVED_SHARE))}Mi\n`;
 
 const mirrorEntry = (registry: string, endpoint: string): string => `  "${registry}":\n    endpoint:\n      - "${endpoint}"\n`;
 

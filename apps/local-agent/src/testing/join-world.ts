@@ -180,6 +180,7 @@ export function joinWorld(options: WorldOptions = {}): World {
     group: 'ada',
     home: HOME,
     hostname: 'desk',
+    memoryKiB: 12243968,
     os: 'Linux x86_64',
     env: { PATH: PATHS.join(':'), HOME },
     at: (file) => file,

@@ -18,6 +18,7 @@ export interface JoinHost {
   group: string;
   home: string;
   hostname: string;
+  memoryKiB: number;
   os: string;
   env: Readonly<Record<string, string | undefined>>;
   at(file: string): string;
@@ -65,6 +66,7 @@ export function localJoinHost(options: LocalHostOptions): JoinHost {
     group: options.user.group,
     home: options.user.home,
     hostname: options.hostname,
+    memoryKiB: Math.floor(os.totalmem() / 1024),
     os: `${os.type()} ${os.machine()}`,
     env: options.env,
     at,

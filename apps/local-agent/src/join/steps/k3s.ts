@@ -2,7 +2,7 @@ import path from 'node:path';
 import type { Progress, Step, StepState } from '@koala/provision';
 import { K3S_BINARY, K3S_KILLALL, K3S_MARKER, K3S_RESET, K3S_UNINSTALL } from '../../machine-cluster.js';
 import { archOf, daemonReload, joinedOf, putRootFile, SILENT, type JoinContext } from '../context.js';
-import { K3S_CONFIG, K3S_FIREWALL, K3S_FIREWALL_DROPIN, K3S_FIREWALL_SCRIPT, K3S_FIREWALL_UNIT, K3S_NODE_PORTS, K3S_NODE_PORTS_FILE, K3S_REGISTRIES, K3S_SUDOERS, K3S_UNIT, k3sConfig, MACHINE_K3S_RESET_SCRIPT, MACHINE_UNINSTALL_SCRIPT, sudoCommands, sudoRule, withMirror } from '../k3s-files.js';
+import { K3S_CONFIG, K3S_FIREWALL, K3S_FIREWALL_DROPIN, K3S_FIREWALL_SCRIPT, K3S_FIREWALL_UNIT, K3S_MEMORY_FILE, k3sMemoryReserved, K3S_NODE_PORTS, K3S_NODE_PORTS_FILE, K3S_REGISTRIES, K3S_SUDOERS, K3S_UNIT, k3sConfig, MACHINE_K3S_RESET_SCRIPT, MACHINE_UNINSTALL_SCRIPT, sudoCommands, sudoRule, withMirror } from '../k3s-files.js';
 import { meshAddress } from './mesh.js';
 
 interface Wanted { file: string; content: string; mode: string }
@@ -34,13 +34,14 @@ async function configWanted(ctx: JoinContext): Promise<Wanted[]> {
   return [
     { file: K3S_CONFIG, content: k3sConfig(meshIp, ctx.host.group), mode: '644' },
     { file: K3S_NODE_PORTS_FILE, content: K3S_NODE_PORTS, mode: '644' },
+    { file: K3S_MEMORY_FILE, content: k3sMemoryReserved(ctx.host.memoryKiB), mode: '644' },
     ...(registries !== undefined ? [{ file: K3S_REGISTRIES, content: registries, mode: '644' }] : []),
   ];
 }
 
 export const k3sConfigStep: Step<JoinContext> = {
   id: 'k3s-config',
-  title: 'Writing k3s\'s settings: its private address, node ports on this machine and your private network only, and root\'s registry',
+  title: 'Writing k3s\'s settings: its private address, node ports on this machine and your private network only, memory held back for you, and root\'s registry',
   check: async (ctx) => filesState(ctx, await configWanted(ctx)),
   apply: async (ctx, progress) => putAll(ctx, await configWanted(ctx), progress),
 };

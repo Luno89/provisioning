@@ -4,7 +4,7 @@ import { K3S_BINARY, K3S_MARKER, K3S_RESET, K3S_UNINSTALL } from '../machine-clu
 import { AGENT_DIR, archive, HOME, joinWorld, NODE, type World, type WorldOptions } from '../testing/join-world.js';
 import { runJoin, type JoinDeps } from './join.js';
 import { KEYLESS_JOINS_ANEW } from './steps/join-root.js';
-import { K3S_CONFIG, K3S_FIREWALL, K3S_NODE_PORTS_FILE, K3S_REGISTRIES, K3S_SUDOERS, MACHINE_K3S_RESET_SCRIPT, MACHINE_UNINSTALL_SCRIPT } from './k3s-files.js';
+import { K3S_CONFIG, K3S_FIREWALL, K3S_MEMORY_FILE, K3S_NODE_PORTS_FILE, K3S_REGISTRIES, K3S_SUDOERS, MACHINE_K3S_RESET_SCRIPT, MACHINE_UNINSTALL_SCRIPT } from './k3s-files.js';
 import { joinPins } from './pins.js';
 import { clientKeysFrom, clientPublicJwkOf, MACHINE_REGISTRATION_REFUSED } from '@koala/engine-core/root-client';
 
@@ -89,6 +89,7 @@ describe('joining a fresh Linux machine with --yes', () => {
     expect(world.registration.registered).toEqual([{ clientId: 'device-1', code: 'registration-code-1', keys: [{ ...clientPublicJwkOf(clientKeysFrom(saved.key)), alg: 'Ed25519', use: 'sig' }] }]);
     expect(world.files.get(K3S_CONFIG)).toBe('disable:\n  - traefik\n  - servicelb\ntls-san:\n  - 100.64.0.7\nwrite-kubeconfig-mode: "0640"\nwrite-kubeconfig-group: ada\n');
     expect(world.files.get(K3S_NODE_PORTS_FILE)).toContain('nodeport-addresses=127.0.0.1/32,100.64.0.0/10');
+    expect(world.files.get(K3S_MEMORY_FILE)).toBe('kubelet-arg+:\n  - system-reserved=memory=2048Mi\n');
     expect(world.files.get(K3S_REGISTRIES)).toBe('mirrors:\n  "registry.root.test:5000":\n    endpoint:\n      - "http://registry.root.test:5000"\n');
     expect(world.files.get(K3S_UNINSTALL)).toBe(MACHINE_UNINSTALL_SCRIPT);
     expect(world.files.get(K3S_RESET)).toBe(MACHINE_K3S_RESET_SCRIPT);

@@ -1,10 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { k3sConfig, K3S_NODE_PORTS, MACHINE_K3S_RESET_SCRIPT, MACHINE_UNINSTALL_SCRIPT, sudoRule, withMirror } from './k3s-files.js';
+import { k3sConfig, K3S_NODE_PORTS, k3sMemoryReserved, MACHINE_K3S_RESET_SCRIPT, MACHINE_UNINSTALL_SCRIPT, sudoRule, withMirror } from './k3s-files.js';
 
 describe('k3s\'s settings on a machine', () => {
   it('answers on the machine\'s private address with its certificate, writes a kubeconfig the person\'s group reads, and runs no load balancer of its own', () => {
     expect(k3sConfig('100.64.0.7', 'luno')).toBe('disable:\n  - traefik\n  - servicelb\ntls-san:\n  - 100.64.0.7\nwrite-kubeconfig-mode: "0640"\nwrite-kubeconfig-group: luno\n');
     expect(K3S_NODE_PORTS).toBe('kube-proxy-arg+:\n  - nodeport-addresses=127.0.0.1/32,100.64.0.0/10\n');
+  });
+
+  it('holds back 15% of the machine\'s memory for the person, at least 2 GB, so pods are never placed in memory they use', () => {
+    const GiB = 1024 * 1024;
+    expect(k3sMemoryReserved(12 * GiB)).toBe('kubelet-arg+:\n  - system-reserved=memory=2048Mi\n');
+    expect(k3sMemoryReserved(64 * GiB)).toBe('kubelet-arg+:\n  - system-reserved=memory=9830Mi\n');
   });
 
   it('adds a pull-through cache as a registry\'s mirror, its endpoint the cache rather than the registry', () => {
