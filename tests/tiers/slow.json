@@ -5,5 +5,6 @@
  "apps/backend/src/activities/CheckRunActivities.test.ts > a check run on its space > kills a run that has said enough, as a dying worker would, and keeps what it had said marked interrupted": 1,
  "tests/coupling/graph.test.ts > a graph built again reuses each workspace nothing it read has changed for > builds again a workspace whose interface call now reaches an implementation that moved": 1,
  "tests/coupling/graph.test.ts > a graph built again reuses each workspace nothing it read has changed for > builds again only the workspace whose file changed, when the others look up the same implementations": 1,
- "tests/lib/until.test.ts > until > asks again after a lost connection or an answer of not there yet, and never after a final one or a hopeless answer": 1
+ "tests/lib/until.test.ts > until > asks again after a lost connection or an answer of not there yet, and never after a final one or a hopeless answer": 1,
+ "tests/root-steps/k3s.container.test.ts > root's k3s on AlmaLinux > lets root's log collector, the one pod SELinux leaves unconfined, read every pod's log and keep its place": 1
 }

@@ -891,4 +891,16 @@ export const DECISIONS: Decision[] = [
     ],
     reading: 'Everything Koala places on a machine declares the memory it needs, held by a check that fails on a pod declaring none, not by a sentence. One room check compares what a deploy, an upgrade or anything provisioned asks for with what the machine has unclaimed, and tells the person before applying when it would not fit. The join holds back 15% of the machine, at least 2 GB, for the person\'s own use, so nothing is placed in memory they are using.',
   },
+  {
+    id: 'release-first-recommended-calls',
+    subject: 'what Claude does with a question that only weighs a test against the release until root is hosted',
+    terms: ['do the recomended', 'revist after the release'],
+    words: [
+      { at: '2026-12-06T22:32', text: 'go with 1, fix it after hosting, don\'t stop on these kinda questions, do the recomended and we can revist after the release' },
+    ],
+    reading: 'Until root is hosted, a question like whether a test that swings with the network goes on the known-slow list now and is fixed after hosting is not stopped on: Claude does what it recommends, records it, and it is revisited after the release. Root\'s log collector test, which fetches promtail\'s chart from the internet on every run and so swings from 26 to 62 s, goes on the known-slow list until it pulls through the run\'s local caches.',
+    grows: [
+      { path: 'tests/tiers/slow.json', rule: '*', from: 7, to: 8 },
+    ],
+  },
 ];
