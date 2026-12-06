@@ -966,5 +966,11 @@
    "at": "2026-12-06T00:21:34.181Z",
    "why": ""
   }
+ ],
+ "apps/backend/src/platform/lib/temporal-late.integration.test.ts": [
+  {
+   "at": "2026-12-06T20:04:10.147Z",
+   "why": "setting up a Temporal that starts after its setup does > waits, saying why, while nothing answers, then makes the namespace and the search attributes Koala uses once Temporal serves: Failed to start ephemeral server: ephemeral server at 127.0.0.1:41699 did not start within 5s. Make sure another download isn't stuck and delete the temp file.: Server connection error: tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:41699, Os { code: 111, kind: ConnectionRefused, message: \"Connection refused\" }))): transport error: tcp connect error: tcp connect error: Connection refused (os error 111)"
+  }
  ]
 }
