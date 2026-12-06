@@ -10,7 +10,9 @@ export const READY = { ready: true, state: { running: {} } };
 export const STARTING = { ready: false, state: { waiting: { reason: 'ContainerCreating' } } };
 export const PULLING = { ready: false, state: { waiting: { reason: 'ImagePullBackOff' } } };
 
-export function upgradingCluster(rollouts: Snapshot[][], refusing: string[] = [], logs = ''): { cluster: ChartCluster; ran: string[] } {
+export const checkInJob = (name: string, created: string, active: boolean) => ({ metadata: { name, creationTimestamp: created, ownerReferences: [{ kind: 'CronJob', name: 'luno-self-upgrade' }] }, status: active ? { active: 1 } : { succeeded: 1 } });
+
+export function upgradingCluster(rollouts: Snapshot[][], refusing: string[] = [], logs = '', jobs: unknown[] = [checkInJob('luno-self-upgrade-a', '2026-12-06T14:00:00Z', true)]): { cluster: ChartCluster; ran: string[] } {
   const ran: string[] = [];
   const rollout = scriptedRollout(rollouts.length > 0 ? rollouts : [[{ items: [] }]]);
   let inputs = 'what old111 was installed from';
@@ -27,6 +29,7 @@ export function upgradingCluster(rollouts: Snapshot[][], refusing: string[] = []
     }
     if (command === 'helm' && args[0] === 'rollback') return '';
     if (command === 'kubectl' && args[0] === 'logs') return logs;
+    if (command === 'kubectl' && args[0] === 'get' && args[1] === 'jobs') return JSON.stringify({ items: jobs });
     if (command === 'kubectl' && args[0] === 'get') return rollout.kubectl(args);
     throw new Error(`the cluster was asked ${line}, which the test does not answer`);
   };

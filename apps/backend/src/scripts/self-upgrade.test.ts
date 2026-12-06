@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { UPGRADE_WORDS, withWhy } from '../instances/index.js';
-import { helmRan, PULLING, READY, rolledOut, STARTING, upgradingCluster } from '../instances/testing/upgrading-cluster.js';
+import { checkInJob, helmRan, PULLING, READY, rolledOut, STARTING, upgradingCluster } from '../instances/testing/upgrading-cluster.js';
 import { selfUpgrade } from './self-upgrade.js';
 
 const ROOT = 'https://root.koala.test';
@@ -26,9 +26,21 @@ function rootReleasing(release: { dataVersion?: number; digest?: string } = {}) 
 }
 
 const upgrade = (root: ReturnType<typeof rootReleasing>, cluster: ReturnType<typeof upgradingCluster>, dataVersion = 0) =>
-  selfUpgrade({ root: root.root, fetch: root.fetch, release: { name: 'luno', namespace: 'nowrinkles', current: 'old111', dataVersion }, cluster: cluster.cluster, log: () => undefined });
+  selfUpgrade({ root: root.root, fetch: root.fetch, release: { name: 'luno', namespace: 'nowrinkles', current: 'old111', dataVersion }, checkIn: { job: 'luno-self-upgrade-a', cronJob: 'luno-self-upgrade' }, cluster: cluster.cluster, log: () => undefined });
 
 describe('an instance applying the chart root released for it', () => {
+  it('leaves the upgrade to a check-in that started before it and still runs, however each was started, changing nothing and telling root nothing', async () => {
+    const root = rootReleasing();
+    const kube = upgradingCluster([[rolledOut('3', READY, true)]], [], '', [
+      checkInJob('upgrade-to-candidate', '2026-12-06T13:00:00Z', true),
+      checkInJob('luno-self-upgrade-a', '2026-12-06T14:00:00Z', true),
+      checkInJob('luno-self-upgrade-old', '2026-12-06T12:00:00Z', false),
+    ]);
+    expect(await upgrade(root, kube)).toBe(true);
+    expect(helmRan(kube.ran)).toEqual([]);
+    expect(root.told).toEqual([]);
+  });
+
   it('upgrades to the image by its digest and tells root it upgraded, with the revision it now runs', async () => {
     const root = rootReleasing();
     const kube = upgradingCluster([[rolledOut('3', STARTING, false), rolledOut('3', READY, true)]]);
@@ -68,7 +80,7 @@ describe('an instance applying the chart root released for it', () => {
     const root = rootReleasing({ digest: 'latest' });
     const kube = upgradingCluster([]);
     expect(await upgrade(root, kube)).toBe(false);
-    expect(kube.ran).toEqual([]);
+    expect(kube.ran).toEqual(['kubectl get jobs -n nowrinkles -o json']);
     expect(root.told.at(-1)).toMatchObject({ status: 'failed', detail: UPGRADE_WORDS.notADigest('latest', 'new222') });
   });
 });

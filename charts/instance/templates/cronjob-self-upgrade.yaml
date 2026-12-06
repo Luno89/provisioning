@@ -41,6 +41,12 @@ spec:
                   value: {{ .Release.Name }}
                 - name: RELEASE_NAMESPACE
                   value: {{ .Release.Namespace }}
+                - name: CHECK_IN_CRONJOB
+                  value: {{ include "instance.name" . }}-self-upgrade
+                - name: CHECK_IN_JOB
+                  valueFrom:
+                    fieldRef:
+                      fieldPath: metadata.labels['batch.kubernetes.io/job-name']
                 - name: CURRENT_IMAGE_TAG
                   value: {{ .Values.image.tag | quote }}
                 - name: DATA_VERSION

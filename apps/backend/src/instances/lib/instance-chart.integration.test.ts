@@ -496,7 +496,7 @@ describe('the instance chart', () => {
   });
 
   it('gives the self-upgrade, every setup step, the move and Temporal\'s key server what each one\'s reader requires, as the step sees it', () => {
-    const fieldValues: Record<string, string> = { 'metadata.namespace': 'nowrinkles', 'status.podIP': '10.42.0.9' };
+    const fieldValues: Record<string, string> = { 'metadata.namespace': 'nowrinkles', 'status.podIP': '10.42.0.9', "metadata.labels['batch.kubernetes.io/job-name']": 'luno-self-upgrade-29943017' };
     const environment = (docs: Doc[], pod: PodSpec, name: string): Record<string, string> => {
       const container = [...(pod.initContainers ?? []), ...pod.containers].find((each) => each.name === name);
       if (!container) throw new Error(`no container ${name}`);

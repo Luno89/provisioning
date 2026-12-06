@@ -11,6 +11,7 @@ import { selfUpgradeSettingsFrom } from '../platform/index.js';
 export interface SelfUpgradeDeps {
   root: { url: string; instanceId: string; token: () => Promise<string> };
   release: { name: string; namespace: string; current: string; dataVersion: number };
+  checkIn: { job: string; cronJob: string };
   cluster: ChartCluster;
   fetch?: typeof fetch;
   wait?: Reopening;
@@ -22,6 +23,17 @@ interface Released { imageTag: string; chartUrl: string; digest?: string; chartS
 type Ended = { state: 'done' } | { state: 'hopeless'; reason: string };
 
 const DIGEST = /^sha256:[0-9a-f]{64}$/;
+
+interface CheckInJob { metadata: { name: string; creationTimestamp?: string; ownerReferences?: Array<{ kind: string; name: string }> }; status?: { active?: number } }
+
+async function earlierCheckIn(cluster: ChartCluster, namespace: string, checkIn: SelfUpgradeDeps['checkIn']): Promise<string | undefined> {
+  const listed = JSON.parse(await cluster.kubectl(['get', 'jobs', '-n', namespace, '-o', 'json'])) as { items: CheckInJob[] };
+  const ofCheckIns = listed.items.filter((job) => job.metadata.ownerReferences?.some((owner) => owner.kind === 'CronJob' && owner.name === checkIn.cronJob));
+  const mine = ofCheckIns.find((job) => job.metadata.name === checkIn.job);
+  if (!mine) throw new Error(`this check-in's own job ${checkIn.job} is not among ${checkIn.cronJob}'s jobs in ${namespace}, so it cannot tell whether another check-in started first`);
+  const order = (job: CheckInJob): string => `${job.metadata.creationTimestamp ?? ''} ${job.metadata.name}`;
+  return ofCheckIns.filter((job) => (job.status?.active ?? 0) > 0 && order(job) < order(mine)).sort((a, b) => order(a).localeCompare(order(b)))[0]?.metadata.name;
+}
 
 const logged = (log: (line: string) => void): Reporter => ({
   started: () => undefined,
@@ -48,6 +60,12 @@ export async function selfUpgrade(deps: SelfUpgradeDeps): Promise<boolean> {
     if (!answer.ok) log(`root refused hearing that this instance is ${status} (${answer.status}): ${answer.error}`);
   };
   const runs = (): Promise<number> => releaseRevision(ctx, { release: name, namespace });
+
+  const before = await earlierCheckIn(deps.cluster, namespace, deps.checkIn);
+  if (before) {
+    log(`the check-in ${before} started before this one and is still upgrading this Koala, so this one leaves it to it`);
+    return true;
+  }
 
   const asked = await ofRoot('asks which release to run', async () => call(`${deps.root.url}/api/instances/release`, { headers: await headers() }));
   if (!asked.ok) throw new Error(`root did not say which release this instance should run (${asked.status}): ${await asked.text()}`);
@@ -118,7 +136,7 @@ export async function selfUpgradeStep(env: Readonly<Record<string, string | unde
   const { url, instanceId, ownerId, publicUrl, client } = settings.root;
   const rootClient = new RootClient({ kind: 'instance', clientId: instanceId, rootUrl: url, publicUrl, owner: ownerId, keys: client.keys, registrationCode: client.registrationCode });
   rootClient.keepRegistering(log ?? ((line) => console.log(line)));
-  return selfUpgrade({ root: { url, instanceId, token: () => rootClient.serviceToken() }, release: settings.release, cluster: access.chartCluster(access.own()), ...(log ? { log } : {}) });
+  return selfUpgrade({ root: { url, instanceId, token: () => rootClient.serviceToken() }, release: settings.release, checkIn: settings.checkIn, cluster: access.chartCluster(access.own()), ...(log ? { log } : {}) });
 }
 
 if (process.argv[1]?.endsWith('self-upgrade.ts')) {
