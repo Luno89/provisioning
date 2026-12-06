@@ -171,7 +171,7 @@
     ],
     "endings": [
       {
-        "title": "Studio \u2192 Models shows the default",
+        "title": "Studio → Models shows the default",
         "entries": [
           "apps/frontend/src/features/models/api.ts#getDefaultModel"
         ]
@@ -352,6 +352,36 @@
         "title": "The builds list shows the push",
         "entries": [
           "apps/frontend/src/features/projects/api/projects.ts#listProjectRuns"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "upgrade-koala",
+    "title": "A Koala upgrades itself to the release root names, or the one its owner picked",
+    "entries": [
+      "apps/frontend/src/features/instances/api/instance-updates.ts#changeInstanceUpdates",
+      "apps/backend/src/scripts/self-upgrade.ts#selfUpgrade"
+    ],
+    "concepts": [
+      "work",
+      "calls-out",
+      "config",
+      "kubeconfig",
+      "cluster-command",
+      "dependencies"
+    ],
+    "endings": [
+      {
+        "title": "root shows the Koala running the new release, or that the upgrade failed, why, and that it rolled back",
+        "entries": [
+          "apps/frontend/src/features/instances/api/instances.ts#getMySetup"
+        ]
+      },
+      {
+        "title": "the Koala's Settings show which release it runs and which it is moving to",
+        "entries": [
+          "apps/frontend/src/features/instances/api/instance-updates.ts#getInstanceUpdates"
         ]
       }
     ]

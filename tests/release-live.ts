@@ -51,6 +51,17 @@ const ROOT_KUBECTL = `sudo ${REPO_DIR}/bin/kubectl --kubeconfig /var/lib/rancher
 const ROOT_SERVICES = ['caddy', 'mongo', 'postgres', 'temporal', 'headscale', 'registry', 'mail'];
 const AGENT_DIR = '~/.local/share/koala/machine';
 const USER_UNITS = 'XDG_RUNTIME_DIR=/run/user/$(id -u) systemctl --user';
+const MACHINE_WHEN_FAILED: readonly (readonly [string, string])[] = [
+  ['memory, uptime and boots', 'free -m; uptime; sudo journalctl --list-boots --no-pager | tail -5'],
+  ["k3s's unit", 'sudo systemctl show k3s -p ActiveState,SubState,Result,NRestarts,ExecMainStatus,ActiveEnterTimestamp,InactiveEnterTimestamp; sudo systemctl status k3s --no-pager --lines=0'],
+  ['the node, its conditions and events', 'sudo kubectl describe nodes'],
+  ['every pod', 'sudo kubectl get pods -A -o wide'],
+  ['the last 200 events', 'sudo kubectl get events -A --sort-by=.lastTimestamp | tail -200'],
+  ['the self-upgrade jobs\' logs', `for job in $(sudo kubectl -n ${NAMESPACE} get jobs -o name | grep -i upgrade); do echo "== $job"; sudo kubectl -n ${NAMESPACE} logs "$job" --tail 150 --all-containers; done`],
+  ['the kernel\'s kills for memory', "sudo journalctl -k --no-pager | grep -i -E 'out of memory|oom|killed process' | tail -40"],
+  ["k3s's journal", 'sudo journalctl -u k3s --no-pager -n 300'],
+  ["the agent's journal", `${USER_UNITS} status koala-machine --no-pager --lines=0; XDG_RUNTIME_DIR=/run/user/$(id -u) journalctl --user -u koala-machine --no-pager -n 200`],
+];
 const SERVED_AGENT = '/app/apps/backend/data/machine-agent/machine-agent.tgz';
 
 const run = (cmd: string, args: string[], env: Record<string, string> = {}) =>
@@ -947,6 +958,10 @@ main()
       console.error(`\nroot's Temporal when it failed:\n${seen.out}`);
     }
     if (instance) {
+      for (const [what, command] of MACHINE_WHEN_FAILED) {
+        const seen = await inVm(instance, command);
+        console.error(`\n${what} on the machine${seen.code === 0 ? '' : ` (exited ${seen.code})`}:\n${seen.out}`);
+      }
       for (const log of platformLogsNamed(inspect(err, { depth: 8 }))) {
         const tail = await inVm(instance, `sudo kubectl -n ${NAMESPACE} exec deploy/instance-backend -c backend -- tail -n 60 ${log}`);
         console.error(`\nthe last 60 lines of ${log} on the instance${tail.code === 0 ? '' : ` (exited ${tail.code})`}:\n${tail.out}`);

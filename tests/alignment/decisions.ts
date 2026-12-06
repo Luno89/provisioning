@@ -861,4 +861,14 @@ export const DECISIONS: Decision[] = [
     ],
     reading: 'Every VM suite, run alone or in rounds, refuses to start unless the commit it runs passed every lower step on record (the pinned binaries, the unit tier, lint, every layer gathering what each runs, and the coupling rules), naming each one missing and the gate command that runs it, and refuses a checkout carrying uncommitted work. A refusal is neither a pass nor a failure in the ledger.',
   },
+  {
+    id: 'upgrade-failure-names-its-cause',
+    subject: 'how a person learns why their Koala\'s upgrade failed',
+    terms: ['tell why an upgrade failed', 'go with 1 and 2'],
+    words: [
+      { at: '2026-12-06T12:05', text: 'And even in prod a user should be able to tell why an upgrade failed so we should explore telemtry options' },
+      { at: '2026-12-06T12:06', text: 'go with 1 and 2, 3 after the release' },
+    ],
+    reading: 'A failed upgrade names its cause, not only what was down: the machine\'s agent, which outlives its cluster, tells root what happened to the cluster (k3s stopped, restarted or killed for memory, the machine restarted, or the agent itself stopped k3s or updated), and the failure says so. The upgrade\'s log, the pods\' events and the tail of k3s\'s journal are kept with the failed upgrade for its owner to open on asking; they never leave as telemetry. Counts of upgrade outcomes for Koala itself (names and numbers only) come after the release. The machine\'s logs are not shipped off it.',
+  },
 ];
