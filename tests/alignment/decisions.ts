@@ -878,8 +878,9 @@ export const DECISIONS: Decision[] = [
     terms: ['not having enough memory', 'a/b deployment'],
     words: [
       { at: '2026-12-06T17:44', text: 'b, and tell the user first about not having enough memory to do a a/b deployment' },
+      { at: '2026-12-06T19:28', text: 'Yeap that sounds reasonable' },
     ],
-    reading: 'Each of Koala\'s pods declares the memory it needs. Before an upgrade, the machine\'s free memory is checked against the old and new running side by side. When both fit, the upgrade drops no request as before. When they do not, the person is told first that the machine has not the memory to run both at once, so this upgrade stops the old Koala before starting the new and Koala is briefly unavailable; then it upgrades that way.',
+    reading: 'Each of Koala\'s pods declares the memory it needs. Before an upgrade, the machine\'s free memory is checked against the old and new running side by side. When both fit, the upgrade drops no request as before. When they do not, the person is told first that the machine has not the memory to run both at once, so this upgrade stops the old Koala before starting the new and Koala is briefly unavailable; then it upgrades that way. When the machine\'s memory cannot be measured, the upgrade says so and stops the old before starting the new.',
   },
   {
     id: 'room-before-placing',

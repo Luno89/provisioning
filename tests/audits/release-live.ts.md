@@ -387,6 +387,5 @@ The suite's faults:
 
 ## What is left
 - The room check before an app deploy, and the platform services' and monitoring's memory requests, which are other people's charts, come after root is hosted (owner, 2026-12-06: the cut scope). Their pods are still placed with no request, so the room check counts what they use, not what they may grow to.
-- When the machine's memory cannot be measured, the upgrade stops the old Koala first and says so. The owner has not yet ruled on that.
 - The settle wait still has no end when the check-in succeeded but the new revision's setup never reports. That case was not seen; if it is, the run prints root's last word every few seconds, and a monitor on the run reads it.
 - A machine that joined before d87b2791d holds back nothing until it joins again.
