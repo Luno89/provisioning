@@ -72,7 +72,7 @@ export function machineClustersBehaviour(make: () => Promise<Database>): void {
       expect((await stored())?.status).toBe('stopped');
     });
 
-    it('takes the time from the clock when it is given none', async () => {
+    it('takes the time from the clock when it is given none, for its record and for an app gone from it', async () => {
       const unclocked = new MachineClusters({ store: db.infrastructure, accounts: db.accounts, dataKey: KEY, io: { to: () => ({ emit: () => true }) } });
       const before = Date.now();
       await unclocked.reported(DESK, 'stopped');
@@ -80,6 +80,10 @@ export function machineClustersBehaviour(make: () => Promise<Database>): void {
       const record = (await stored())!;
       expect(Date.parse(record.createdAt!)).toBeGreaterThanOrEqual(before);
       expect(Date.parse(record.lastSyncedAt!)).toBeGreaterThanOrEqual(before);
+      await db.infrastructure.saveDeployment(app('shop'));
+      await unclocked.gone('shop');
+      const shop = (await db.infrastructure.getDeployments()).find((deployment) => deployment.id === 'shop');
+      expect(Date.parse(shop!.goneFromCluster!)).toBeGreaterThanOrEqual(before);
     });
 
     it('refuses a start of a cluster it does not know or one that did not come up', async () => {

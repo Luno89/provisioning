@@ -40,6 +40,7 @@ export interface ProvisioningDeps {
   now?: () => Date;
   tellAgain?: Reopening;
   startAgain?: Reopening;
+  followAgain?: Reopening;
   liftAgain?: Reopening;
 }
 
@@ -105,7 +106,7 @@ export class Provisioning implements Provisioner {
   private readonly following = new Set<string>();
   private readonly watches = new Set<Promise<void>>();
   private readonly starting = new Set<string>();
-  private readonly followAgain = reopening();
+  private readonly followAgain: Reopening;
   private readonly toldRoot = new Map<string, ProvisioningRecord>();
   private readonly givenBack = new Set<string>();
   private readonly untold = new Map<string, MachineProgress[]>();
@@ -117,6 +118,7 @@ export class Provisioning implements Provisioner {
 
   constructor(private readonly deps: ProvisioningDeps) {
     this.tellAgain = deps.tellAgain ?? reopening();
+    this.followAgain = deps.followAgain ?? reopening();
   }
 
   private get koalaTarget(): ProvisionTarget {
