@@ -384,7 +384,7 @@
   },
   {
    "at": "2026-12-04T16:09:03.536Z",
-   "why": "this file left 2 programs of its own running after its last afterAll, now killed: 1147448 /home/luno/.nvm/versions/node/v22.23.2/bin/node --import tsx /home/luno/Code/provisioning/apps/local-agent/src/index.ts, 1147493 /home/luno/Code/provisioning/node_modules/@esbuild/linux-x64/bin/esbuild --service=0.28.2 --ping\nthe machine agent's own program, on a throwaway home and machine > reads its machine.json, connects to root, works for the Koala root names, tells it the machine it is on, and stops on SIGTERM: expected { …(4) } to match object { …(4) }"
+   "why": "this file left 2 programs of its own running after its last afterAll, now killed: 1147448 /home/luno/.nvm/versions/node/v22.23.2/bin/node --import tsx /home/luno/Code/provisioning/apps/local-agent/src/index.ts, 1147493 /home/luno/Code/provisioning/node_modules/@esbuild/linux-x64/bin/esbuild --service=0.28.2 --ping\nthe machine agent's own program, on a throwaway home and machine > reads its machine.json, connects to root, works for the Koala root names, tells it the machine it is on, and stops on SIGTERM: expected { \u2026(4) } to match object { \u2026(4) }"
   }
  ],
  "apps/backend/src/scripts/self-upgrade.integration.test.ts": [
@@ -434,7 +434,7 @@
   },
   {
    "at": "2026-11-25T03:38:55.545Z",
-   "why": "requireAuth on root > holds only an id in the cookie, puts the account on the request, and the socket handshake resolves the same account: expected 'koala_sid=s%3Ai4A6j-uyTR6lRCZz-7G89By…' not to contain 'u1'"
+   "why": "requireAuth on root > holds only an id in the cookie, puts the account on the request, and the socket handshake resolves the same account: expected 'koala_sid=s%3Ai4A6j-uyTR6lRCZz-7G89By\u2026' not to contain 'u1'"
   }
  ],
  "apps/backend/src/worker-host.integration.test.ts": [
@@ -478,7 +478,7 @@
  "apps/frontend/src/features/accounts/api.integration.test.ts": [
   {
    "at": "2026-11-25T01:02:54.768Z",
-   "why": "a person's own password, second factor and sessions, combined > resets a forgotten password by the mailed code, and the new password signs in: root's sign-out page asked instead of signing this browser out: 200 <!doctype html><meta charset=\"utf-8\"><title>Signing out of Koala</title><body style=\"font-family:system-ui;padding:2rem\"><form id=\"op.logoutForm\" method=\"post\" action=\"http://127.0.0.1:38455/oidc/session/end/confirm\"><input type=\"hidden\" name=\"xsrf\" value=\"1668fcffd5bf1ef2b0755e8a63ef0fb90ba39f7fe75\nwhat someone who is not an operator may do on root > refuses them the invites and the people: expected AxiosError: Request failed with status co… { …(6) } to match object { response: { status: 403 } }\n(56 matching properties omitted from actual)\nwhat someone who is not an operator may do on root > removes their own account once they type its email and give their password, which starts its removal and ends the session: Request failed with status code 401"
+   "why": "a person's own password, second factor and sessions, combined > resets a forgotten password by the mailed code, and the new password signs in: root's sign-out page asked instead of signing this browser out: 200 <!doctype html><meta charset=\"utf-8\"><title>Signing out of Koala</title><body style=\"font-family:system-ui;padding:2rem\"><form id=\"op.logoutForm\" method=\"post\" action=\"http://127.0.0.1:38455/oidc/session/end/confirm\"><input type=\"hidden\" name=\"xsrf\" value=\"1668fcffd5bf1ef2b0755e8a63ef0fb90ba39f7fe75\nwhat someone who is not an operator may do on root > refuses them the invites and the people: expected AxiosError: Request failed with status co\u2026 { \u2026(6) } to match object { response: { status: 403 } }\n(56 matching properties omitted from actual)\nwhat someone who is not an operator may do on root > removes their own account once they type its email and give their password, which starts its removal and ends the session: Request failed with status code 401"
   }
  ],
  "apps/frontend/src/features/checks/api.integration.test.ts": [
@@ -580,13 +580,13 @@
  "apps/frontend/src/features/projects/api/projects.integration.test.ts": [
   {
    "at": "2026-11-25T01:02:54.768Z",
-   "why": "a project, as the projects pages ask for it > answers 404 to another person for every project route: root's sign-out page asked instead of signing this browser out: 200 <!doctype html><meta charset=\"utf-8\"><title>Signing out of Koala</title><body style=\"font-family:system-ui;padding:2rem\"><form id=\"op.logoutForm\" method=\"post\" action=\"http://127.0.0.1:42505/oidc/session/end/confirm\"><input type=\"hidden\" name=\"xsrf\" value=\"269ea9d82320c927b650bc1975f5ac9a772cec07cfe\na story's and a feature's chat > opens the chat of a story and of a feature, the same one each time: Request failed with status code 401\na story's and a feature's chat > answers 404 for a story that does not exist: expected AxiosError: Request failed with status co… { …(6) } to match object { response: { status: 404, …(1) } }\n(54 matching properties omitted from actual)\nplan cards > lists a conversation's and a tree's plans: Request failed with status code 401\nplan cards > approves a plan, which starts its adoption, and refuses to approve it twice: Request failed with status code 401\nplan cards > rejects a plan with the reason the person gave: Request failed with status code 401\nplan cards > answers 404 for a plan that is not the person's: expected AxiosError: Request failed with status co… { …(6) } to match object { response: { status: 404, …(1) } }\n(54 matching properties omitted from actual)\nsecrets Koala asks the person for > lists the requests of a conversation and of a tree: Request failed with status code 401\nsecrets Koala asks the person for > refuses an empty secret before anything is stored: expected AxiosError: Request failed with status co… { …(6) } to match object { response: { status: 400 } }\n(56 matching properties omitted from actual)\nsecrets Koala asks the person for > dismisses a request, after which it cannot be dismissed again: Request failed with status code 401\nsecrets Koala asks the person for > answers 404 for a request that is not the person's: expected AxiosError: Request failed with status co… { …(6) } to match object { response: { status: 404, …(1) } }\n(54 matching properties omitted from actual)"
+   "why": "a project, as the projects pages ask for it > answers 404 to another person for every project route: root's sign-out page asked instead of signing this browser out: 200 <!doctype html><meta charset=\"utf-8\"><title>Signing out of Koala</title><body style=\"font-family:system-ui;padding:2rem\"><form id=\"op.logoutForm\" method=\"post\" action=\"http://127.0.0.1:42505/oidc/session/end/confirm\"><input type=\"hidden\" name=\"xsrf\" value=\"269ea9d82320c927b650bc1975f5ac9a772cec07cfe\na story's and a feature's chat > opens the chat of a story and of a feature, the same one each time: Request failed with status code 401\na story's and a feature's chat > answers 404 for a story that does not exist: expected AxiosError: Request failed with status co\u2026 { \u2026(6) } to match object { response: { status: 404, \u2026(1) } }\n(54 matching properties omitted from actual)\nplan cards > lists a conversation's and a tree's plans: Request failed with status code 401\nplan cards > approves a plan, which starts its adoption, and refuses to approve it twice: Request failed with status code 401\nplan cards > rejects a plan with the reason the person gave: Request failed with status code 401\nplan cards > answers 404 for a plan that is not the person's: expected AxiosError: Request failed with status co\u2026 { \u2026(6) } to match object { response: { status: 404, \u2026(1) } }\n(54 matching properties omitted from actual)\nsecrets Koala asks the person for > lists the requests of a conversation and of a tree: Request failed with status code 401\nsecrets Koala asks the person for > refuses an empty secret before anything is stored: expected AxiosError: Request failed with status co\u2026 { \u2026(6) } to match object { response: { status: 400 } }\n(56 matching properties omitted from actual)\nsecrets Koala asks the person for > dismisses a request, after which it cannot be dismissed again: Request failed with status code 401\nsecrets Koala asks the person for > answers 404 for a request that is not the person's: expected AxiosError: Request failed with status co\u2026 { \u2026(6) } to match object { response: { status: 404, \u2026(1) } }\n(54 matching properties omitted from actual)"
   }
  ],
  "apps/backend/src/platform/services/BrowserSessions.integration.test.ts": [
   {
    "at": "2026-11-25T03:38:55.545Z",
-   "why": "a browser signing in on 'root' behind root's real Caddy > is given the __Host- session cookie over https and stays signed in with it, whatever forwarding headers the browser itself sends: write EPROTO C0086CD3EA7F0000:error:0A000438:SSL routines:ssl3_read_bytes:tlsv1 alert internal error:../deps/openssl/openssl/ssl/record/rec_layer_s3.c:918:SSL alert number 80\n\na browser signing in on 'an instance, through root\\'s route to…' behind root's real Caddy > is given the __Host- session cookie over https and stays signed in with it, whatever forwarding headers the browser itself sends: write EPROTO C0086CD3EA7F0000:error:0A000438:SSL routines:ssl3_read_bytes:tlsv1 alert internal error:../deps/openssl/openssl/ssl/record/rec_layer_s3.c:918:SSL alert number 80\n"
+   "why": "a browser signing in on 'root' behind root's real Caddy > is given the __Host- session cookie over https and stays signed in with it, whatever forwarding headers the browser itself sends: write EPROTO C0086CD3EA7F0000:error:0A000438:SSL routines:ssl3_read_bytes:tlsv1 alert internal error:../deps/openssl/openssl/ssl/record/rec_layer_s3.c:918:SSL alert number 80\n\na browser signing in on 'an instance, through root\\'s route to\u2026' behind root's real Caddy > is given the __Host- session cookie over https and stays signed in with it, whatever forwarding headers the browser itself sends: write EPROTO C0086CD3EA7F0000:error:0A000438:SSL routines:ssl3_read_bytes:tlsv1 alert internal error:../deps/openssl/openssl/ssl/record/rec_layer_s3.c:918:SSL alert number 80\n"
   }
  ],
  "apps/backend/src/monitoring/services/own-rules.integration.test.ts": [
@@ -740,13 +740,13 @@
  "tests/root-steps/packages.container.test.ts": [
   {
    "at": "2026-12-01T22:34:19.508Z",
-   "why": "root's packages on AlmaLinux > are each there and running at the pinned version, and running the step again changes nothing: expected 'feab290300e2c5a10e2ea38569ff639a5f7b8…' to be 'd8015c9d647771b3c942dc487e3cf07fb5132…' // Object.is equality"
+   "why": "root's packages on AlmaLinux > are each there and running at the pinned version, and running the step again changes nothing: expected 'feab290300e2c5a10e2ea38569ff639a5f7b8\u2026' to be 'd8015c9d647771b3c942dc487e3cf07fb5132\u2026' // Object.is equality"
   }
  ],
  "apps/backend/src/scripts/dev-machine.integration.test.ts": [
   {
    "at": "2026-12-02T00:10:55.196Z",
-   "why": "dev finding this computer's Koala stopped setting itself up > asks root to set it up again from where it stopped, and follows the new attempt until it is ready: expected [ …(5) ] to deeply equal [ …(5) ]\ndev finding this computer's Koala stopped setting itself up > asks again for a later failure of the same revision, and never takes the failure it asked about for the answer: expected [ …(4) ] to deeply equal [ …(4) ]"
+   "why": "dev finding this computer's Koala stopped setting itself up > asks root to set it up again from where it stopped, and follows the new attempt until it is ready: expected [ \u2026(5) ] to deeply equal [ \u2026(5) ]\ndev finding this computer's Koala stopped setting itself up > asks again for a later failure of the same revision, and never takes the failure it asked about for the answer: expected [ \u2026(4) ] to deeply equal [ \u2026(4) ]"
   }
  ],
  "tests/tiers/status-reporter.integration.test.ts": [
@@ -778,6 +778,18 @@
   },
   {
    "at": "2026-12-05T15:59:55.162Z",
+   "why": "exited with code 1"
+  },
+  {
+   "at": "2026-12-05T18:02:48.281Z",
+   "why": "exited with code 1"
+  },
+  {
+   "at": "2026-12-05T20:52:27.268Z",
+   "why": "exited with code 130"
+  },
+  {
+   "at": "2026-12-05T21:15:25.098Z",
    "why": "exited with code 1"
   }
  ],
@@ -821,6 +833,30 @@
   {
    "at": "2026-12-05T15:59:55.358Z",
    "why": "exited with code 1"
+  },
+  {
+   "at": "2026-12-05T18:21:32.832Z",
+   "why": "exited with code 1"
+  },
+  {
+   "at": "2026-12-05T22:20:04.053Z",
+   "why": "exited with code 130"
+  },
+  {
+   "at": "2026-12-05T23:08:26.183Z",
+   "why": "exited with code 1"
+  },
+  {
+   "at": "2026-12-06T02:10:39.131Z",
+   "why": "exited with code 1"
+  },
+  {
+   "at": "2026-12-06T03:14:15.731Z",
+   "why": "exited with code 1"
+  },
+  {
+   "at": "2026-12-06T04:33:54.315Z",
+   "why": "exited with code 1"
   }
  ],
  "tests/odoo-customizations-live.ts": [
@@ -851,6 +887,18 @@
   {
    "at": "2026-12-05T10:50:27.602Z",
    "why": "exited with code 1"
+  },
+  {
+   "at": "2026-12-05T16:31:35.285Z",
+   "why": "exited with code 1"
+  },
+  {
+   "at": "2026-12-05T16:55:25.155Z",
+   "why": "exited with code 1"
+  },
+  {
+   "at": "2026-12-05T23:25:23.329Z",
+   "why": "exited with code 130"
   }
  ],
  "tests/root-steps/caddy-image.container.test.ts": [
@@ -868,7 +916,7 @@
  "apps/frontend/src/shell/RootLayout.integration.test.tsx": [
   {
    "at": "2026-12-04T16:08:41.779Z",
-   "why": "the apps a person has open follow every change to their status, told by the backend > shows it as 'its project\\'s release goes live': what this waits for can never be shown: the change is made, the page holds what the backend holds and does not show it; the page shows \"NO WRINKLESPlatform OperationsKoalaProjectsStudio Agents Tools Procedures Tree Types Extensions ModelsInfrastructureMy MachinesCloud providersSettingsLog OutSystem OnlineSystem Eventold Destroyed InfrastructureNeeds attentionRequest failed with status code 404Apps · 7 Deploy an appAppStateUp, dayResponseRequestsMemoryCPUActionshermesbooksdesk · nativeunhealthyNot checked just now, so this may be out of date: desk is stopped until something runs on it————— Manage Destroyodooerpdesk · nativefailedNot checked just now, so this may be out of date: desk is stopped until something runs on it————— Manage Destroyhermeshermesdesk · nativefailedits workflow was cancelledNot checked just now, so this may be out of date: desk is stopped until something runs on it————— Manage Destroyodooodoo-p1desk · nativedeployingNot checked just now, so this may be out of date: desk is stopped until something runs on it————— Manage Aborttabbyapiqwendesk · nativerunningNot checked just now, so this may be out of date: desk is stopped until something runs on it————— Manage Destroyhermesshoprack · nativerunning————— Manage Destroyhermessidedesk · nativedestroyingNot checked just now, so this may be out of date: desk is stopped until something runs on it————— Manage DestroyClusters · 2 Host Koala on a server My MachinesA cluster comes with a machine: add one under My Machines, and its cluster goes when the machine is removed there. Open one to see everything on it.deskmachinestoppedGPUs: 2 × NVIDIA GeForce RTX 3090, 24 GiB eachCPU—Memory—Disk— LogsrackmachinehealthyCPU—Memory—Disk— LogsRunningAll workflowsRequest failed with status code 404Background workThe bench: …Runs your checks on its own when the model is idle, and after an agent changes. Paused, it starts nothing new.Request failed with status code 404PauseThe memory keeper: …Reads conversations once they go quiet, settled stories and runs that failed, and keeps what is worth remembering. Paused, it holds them in order and reads them all w\""
+   "why": "the apps a person has open follow every change to their status, told by the backend > shows it as 'its project\\'s release goes live': what this waits for can never be shown: the change is made, the page holds what the backend holds and does not show it; the page shows \"NO WRINKLESPlatform OperationsKoalaProjectsStudio Agents Tools Procedures Tree Types Extensions ModelsInfrastructureMy MachinesCloud providersSettingsLog OutSystem OnlineSystem Eventold Destroyed InfrastructureNeeds attentionRequest failed with status code 404Apps \u00b7 7 Deploy an appAppStateUp, dayResponseRequestsMemoryCPUActionshermesbooksdesk \u00b7 nativeunhealthyNot checked just now, so this may be out of date: desk is stopped until something runs on it\u2014\u2014\u2014\u2014\u2014 Manage Destroyodooerpdesk \u00b7 nativefailedNot checked just now, so this may be out of date: desk is stopped until something runs on it\u2014\u2014\u2014\u2014\u2014 Manage Destroyhermeshermesdesk \u00b7 nativefailedits workflow was cancelledNot checked just now, so this may be out of date: desk is stopped until something runs on it\u2014\u2014\u2014\u2014\u2014 Manage Destroyodooodoo-p1desk \u00b7 nativedeployingNot checked just now, so this may be out of date: desk is stopped until something runs on it\u2014\u2014\u2014\u2014\u2014 Manage Aborttabbyapiqwendesk \u00b7 nativerunningNot checked just now, so this may be out of date: desk is stopped until something runs on it\u2014\u2014\u2014\u2014\u2014 Manage Destroyhermesshoprack \u00b7 nativerunning\u2014\u2014\u2014\u2014\u2014 Manage Destroyhermessidedesk \u00b7 nativedestroyingNot checked just now, so this may be out of date: desk is stopped until something runs on it\u2014\u2014\u2014\u2014\u2014 Manage DestroyClusters \u00b7 2 Host Koala on a server My MachinesA cluster comes with a machine: add one under My Machines, and its cluster goes when the machine is removed there. Open one to see everything on it.deskmachinestoppedGPUs: 2 \u00d7 NVIDIA GeForce RTX 3090, 24 GiB eachCPU\u2014Memory\u2014Disk\u2014 LogsrackmachinehealthyCPU\u2014Memory\u2014Disk\u2014 LogsRunningAll workflowsRequest failed with status code 404Background workThe bench: \u2026Runs your checks on its own when the model is idle, and after an agent changes. Paused, it starts nothing new.Request failed with status code 404PauseThe memory keeper: \u2026Reads conversations once they go quiet, settled stories and runs that failed, and keeps what is worth remembering. Paused, it holds them in order and reads them all w\""
   }
  ],
  "tests/coupling/shell-trace.integration.test.ts": [
@@ -886,19 +934,19 @@
  "tests/lib/root-telemetry.integration.test.ts": [
   {
    "at": "2026-12-04T18:04:33.726Z",
-   "why": "root-telemetry.sh > applies the cluster's monitoring, waits for its collector to be made and roll out, then starts the exporters and the host collector pointed at it: expected 'sh: scripts/terraform-providers.sh: N…' not to match /❌/\nroot-telemetry.sh > makes a monitoring user in Mongo and a pg_monitor role in Postgres with passwords it keeps in root's compose env, mode 600, never printed: expected 1 to be +0 // Object.is equality\nroot-telemetry.sh > refuses, starting no host collector, when the cluster's collector cannot roll out or its monitoring cannot be applied: expected 'sh: scripts/terraform-providers.sh: N…' to match /the cluster's collector cannot roll o…/\nroot-telemetry.sh > refuses when Mongo is not yet its replica set's primary, saying why: expected 'sh: scripts/terraform-providers.sh: N…' to match /Mongo is not its replica set's primar…/\nroot-telemetry.sh > refuses when a metrics port answers beyond loopback: expected 'sh: scripts/terraform-providers.sh: N…' to match /port 4317 is listening beyond 127\\.0\\…/"
+   "why": "root-telemetry.sh > applies the cluster's monitoring, waits for its collector to be made and roll out, then starts the exporters and the host collector pointed at it: expected 'sh: scripts/terraform-providers.sh: N\u2026' not to match /\u274c/\nroot-telemetry.sh > makes a monitoring user in Mongo and a pg_monitor role in Postgres with passwords it keeps in root's compose env, mode 600, never printed: expected 1 to be +0 // Object.is equality\nroot-telemetry.sh > refuses, starting no host collector, when the cluster's collector cannot roll out or its monitoring cannot be applied: expected 'sh: scripts/terraform-providers.sh: N\u2026' to match /the cluster's collector cannot roll o\u2026/\nroot-telemetry.sh > refuses when Mongo is not yet its replica set's primary, saying why: expected 'sh: scripts/terraform-providers.sh: N\u2026' to match /Mongo is not its replica set's primar\u2026/\nroot-telemetry.sh > refuses when a metrics port answers beyond loopback: expected 'sh: scripts/terraform-providers.sh: N\u2026' to match /port 4317 is listening beyond 127\\.0\\\u2026/"
   }
  ],
  "apps/backend/src/infrastructure/wiring/provisioning.integration.test.ts": [
   {
    "at": "2026-12-04T18:04:33.726Z",
-   "why": "Koala setting itself up after a new chart revision, on real Mongo and Temporal > starts one run for the revision, tells its owner, fails a run that ended without a mark with how it ended, and starts a new run when the person asks: expected undefined to be 'provision-machine-desk-provision-xtw6…' // Object.is equality"
+   "why": "Koala setting itself up after a new chart revision, on real Mongo and Temporal > starts one run for the revision, tells its owner, fails a run that ended without a mark with how it ended, and starts a new run when the person asks: expected undefined to be 'provision-machine-desk-provision-xtw6\u2026' // Object.is equality"
   }
  ],
  "apps/backend/src/machines/wiring/agent-updates.integration.test.ts": [
   {
    "at": "2026-12-04T18:04:33.726Z",
-   "why": "a machine's agent and the bundle Koala serves > keeps the last thing the agent said when recording an earlier one is slower: expected { state: 'too-old', …(1) } to match object { state: 'failed', …(1) }\n(1 matching property omitted from actual)"
+   "why": "a machine's agent and the bundle Koala serves > keeps the last thing the agent said when recording an earlier one is slower: expected { state: 'too-old', \u2026(1) } to match object { state: 'failed', \u2026(1) }\n(1 matching property omitted from actual)"
   }
  ],
  "apps/backend/src/infrastructure/services/EgressService.integration.test.ts": [
