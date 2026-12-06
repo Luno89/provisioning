@@ -3,15 +3,16 @@ import { spawn } from 'node:child_process';
 import { forwardStops } from './run-live-signals.js';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { FAILURES_FILE, withFailure, type Failures } from './audits.js';
+import { FAILURES_FILE, ledgerCheckout, withFailure, type Failures } from './audits.js';
 import { changedNow, git, pushedGates } from './gate-runs.js';
 import { vmSuiteRefusal } from './gates.js';
 
 type Record = { passed?: string; failed?: string };
 type Ledger = { [script: string]: Record };
 
-const LEDGER = fileURLToPath(new URL('../last-passed.json', import.meta.url));
-const TABLE = fileURLToPath(new URL('../LAST-PASSED.md', import.meta.url));
+const LEDGER_HOME = ledgerCheckout(fileURLToPath(new URL('../..', import.meta.url)));
+const LEDGER = path.join(LEDGER_HOME, 'tests', 'last-passed.json');
+const TABLE = path.join(LEDGER_HOME, 'tests', 'LAST-PASSED.md');
 
 const readLedger = (): Ledger => {
   try {
@@ -48,7 +49,7 @@ function record(script: string, passed: boolean): void {
   writeFileSync(TABLE, tableOf(ledger));
 }
 
-const FAILURES = fileURLToPath(new URL(`../../${FAILURES_FILE}`, import.meta.url));
+const FAILURES = path.join(LEDGER_HOME, FAILURES_FILE);
 
 function recordFailure(name: string, why: string): void {
   const failures = existsSync(FAILURES) ? JSON.parse(readFileSync(FAILURES, 'utf8')) as Failures : {};

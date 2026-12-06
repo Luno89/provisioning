@@ -17,5 +17,11 @@
 - Its test: `machine-cluster.integration.test.ts`, "destroying its last two apps at once stops k3s once both are gone, though each saw the other still on it", run on the real Temporal dev server. It was watched failing (k3s left running) before the fix. The store contract and the cluster behaviour carry the mark at unit and component.
 - Two marks written at the same moment can both see the cluster idle, so both stop it. Stopping is idempotent; the machine answers stopped to the second.
 
+## The runs after
+- 2026-12-05 16:31: a TransformError before any step. Mine: I edited the suite in the worktree it was loading from. Since 2026-12-05 a VM suite refuses a checkout carrying uncommitted work (`vmSuiteRefusal`).
+- 2026-12-05 16:55: the machine's join stopped at its end: "root did not take this machine's progress (401)". Koala's fault: a machine agent already running on the machine connected to root mid-join, and root's join treats any stage done as the join ending, so the join's last report was refused. The join now stops a running agent before its steps (ba8f5600b, its test in `join.test.ts` watched failing first). mesh-live passed with it at 17:38.
+- 2026-12-05 23:25: stopped by me (130) while the root VM booted from its snapshot never answered SSH. The test world's fault: root's hardening turns cloud-init off for good, so a copy of a bootstrapped root never took a new key or network. A copy now keeps the SSH key and network card addresses of the root it was made from (e574c755c, `tests/lib/disposable-vm.container.test.ts` watched failing first).
+- None of the three counted toward this audit when it should have: the runs recorded their failures in the worktrees they ran from, which the gate never read. Every run now records in the main checkout's ledger (`ledgerCheckout`).
+
 ## What is left
-mesh-live is rerun alone with the fix, and with machine-live's scenarios folded into it (owner, 2026-12-05: "go with b, fold it into mesh-live").
+mesh-live passed at 2026-12-05 17:38 with the race and join fixes and machine-live's scenarios folded in (owner, 2026-12-05: "go with b, fold it into mesh-live"). It runs again on root booted from a snapshot, which now restarts root before every VM suite.

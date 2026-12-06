@@ -7,7 +7,7 @@ import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { changedBesidesLedger, LEDGER_FILES, onlyLedger, RELEASE_SIGNERS, stepFailed, unmetNeeds, type GateRecord, type GateStep, type PushedGates, type StepPassed, productionVulnerabilities, type Vulnerability } from './gates.js';
 import { imageTagOf, rehearsedRootFrom, type RehearsedRoot } from './release-lab.js';
-import { auditFileOf, auditRefusal, FAILURES_FILE, owedAudits, type Failures } from './audits.js';
+import { auditFileOf, auditRefusal, FAILURES_FILE, ledgerCheckout, owedAudits, type Failures } from './audits.js';
 import { DEV_OWNER_FILE, devKoalaCheckout, devOwnerSignIn, devRootApi } from './dev-stack.js';
 import { DEV_UP_STEP, devStackProblemOf, devStackState, devStepOf, provisioningFailed, type DevStackLooks } from './dev-stack-state.js';
 import { devFile } from './dev-temporal.js';
@@ -244,7 +244,7 @@ export const minutesSince = (started: number): number => Math.round((Date.now() 
 
 const LIVE_SCRIPT = resolve(import.meta.dirname, '..', 'coupling', 'live.ts');
 function failuresIn(repo: string): Failures {
-  const file = join(repo, FAILURES_FILE);
+  const file = join(ledgerCheckout(repo), FAILURES_FILE);
   return existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) as Failures : {};
 }
 
@@ -271,7 +271,7 @@ export function runSteps(repo: string, commit: string, steps: GateStep[], env: R
     const watch = watchQuiet();
     let result;
     try {
-      result = spawnSync('npm', ['run', step.script, '--silent'], { cwd: repo, stdio: 'inherit', env: { ...process.env, ...env, ...(hooks.envFor?.(step) ?? {}), ...timingEnv(repo, commit), KOALA_GATE_FAILURES: join(repo, FAILURES_FILE), ...watch.env } });
+      result = spawnSync('npm', ['run', step.script, '--silent'], { cwd: repo, stdio: 'inherit', env: { ...process.env, ...env, ...(hooks.envFor?.(step) ?? {}), ...timingEnv(repo, commit), KOALA_GATE_FAILURES: join(ledgerCheckout(repo), FAILURES_FILE), ...watch.env } });
     } finally {
       watch.stop();
     }
@@ -297,7 +297,7 @@ async function runLogged(repo: string, commit: string, step: GateStep, env: Reco
   const started = Date.now();
   const log = createWriteStream(logFile);
   const write = (chunk: string) => { for (const line of chunk.split('\n')) if (line) log.write(`${clock()} ${line}\n`); };
-  const ran = await here.run({ command: 'npm', args: ['run', step.script, '--silent'], cwd: repo, env: { ...env, ...timingEnv(repo, commit), KOALA_GATE_FAILURES: join(repo, FAILURES_FILE) } }, { stdout: write, stderr: write }).finally(() => log.end());
+  const ran = await here.run({ command: 'npm', args: ['run', step.script, '--silent'], cwd: repo, env: { ...env, ...timingEnv(repo, commit), KOALA_GATE_FAILURES: join(ledgerCheckout(repo), FAILURES_FILE) } }, { stdout: write, stderr: write }).finally(() => log.end());
   return { step, passed: ran.code === 0, minutes: minutesSince(started), seconds: (Date.now() - started) / 1000, log: logFile };
 }
 

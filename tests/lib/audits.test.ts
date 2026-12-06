@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { auditFileOf, auditOwed, auditRefusal, owedAudits, withFailure } from './audits.js';
+import { auditFileOf, auditOwed, auditRefusal, ledgerCheckoutOf, owedAudits, withFailure } from './audits.js';
 
 const at = (...times: string[]) => times.map((time) => ({ at: time }));
 
@@ -27,5 +27,15 @@ describe('a test that fails twice', () => {
     expect(auditFileOf('apps/backend/src/extensions/grove/grove-run.integration.test.ts')).toBe('tests/audits/apps_backend_src_extensions_grove_grove-run.integration.test.ts.md');
     expect(auditRefusal([])).toBeUndefined();
     expect(auditRefusal(['routes-live'])).toContain('commit what you found as tests/audits/routes-live.md');
+  });
+});
+
+describe('the one ledger every checkout of the repository records its runs in', () => {
+  it('is the main checkout, wherever a suite runs, so a failure in a worktree counts toward its audit', () => {
+    expect(ledgerCheckoutOf('/home/someone/provisioning/.git')).toBe('/home/someone/provisioning');
+  });
+
+  it('is refused for a repository with no checkout of its own, rather than kept nowhere', () => {
+    expect(() => ledgerCheckoutOf('/srv/provisioning.git')).toThrow('the repository at /srv/provisioning.git has no checkout of its own to keep the ledger of runs in');
   });
 });

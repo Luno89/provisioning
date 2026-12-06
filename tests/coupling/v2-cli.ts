@@ -1,3 +1,4 @@
+import { FAILURES_FILE, ledgerCheckout } from '../lib/audits.js';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -43,7 +44,7 @@ if (runs.length === 0) throw new Error(`no coverage records under ${OUT}: run np
 
 const churn: Record<string, number> = {};
 for (const file of lines(git(['log', `--since=${CHURN_SINCE}`, '--name-only', '--format=']))) churn[file] = (churn[file] ?? 0) + 1;
-const failedAt = JSON.parse(readFileSync(join(ROOT, 'tests', 'test-failures.json'), 'utf8')) as Record<string, string[]>;
+const failedAt = JSON.parse(readFileSync(join(ledgerCheckout(ROOT), FAILURES_FILE), 'utf8')) as Record<string, string[]>;
 const failures = Object.fromEntries(Object.entries(failedAt).map(([test, times]) => [test, times.length]));
 
 const graph = builtGraph(ROOT, WORKSPACES, { withinFiles: true }).graph;
