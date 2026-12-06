@@ -45,6 +45,7 @@ export class HomeassistantNativeApp extends Construct {
         {
           name: "homeassistant",
           image: webImage,
+          resources: { requests: { memory: "512Mi" } },
           port: [{ containerPort: 8123 }],
           volumeMount: [
             {

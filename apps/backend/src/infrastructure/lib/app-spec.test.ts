@@ -101,7 +101,7 @@ describe('the rules that stay code', () => {
   });
 
   it('leaves the strategy default when there is none', () => {
-    const stateless: AppSpec = { id: 'tei', image: 'tei:1', ports: [{ name: 'http', port: 80 }] };
+    const stateless: AppSpec = { id: 'tei', image: 'tei:1', ports: [{ name: 'http', port: 80 }], resources: { requests: { memory: '512Mi' } } };
     const out = renderApp(stateless, { ...ctx, namespace: 'tei' });
     expect(at(out.deployment, 'spec', 'strategy')).toBeUndefined();
     expect(out.pvcs).toEqual([]);
@@ -154,7 +154,7 @@ describe('config files (render a ConfigMap, mount it read-only, copy-then-substi
     args: ['cp /config-src/settings.yml /etc/searxng/settings.yml && exec entrypoint.sh'],
     configFiles: [{ name: 'settings.yml', content: 'use_default_settings: true\n', mountPath: '/config-src' }],
     ports: [{ name: 'http', port: 8080 }],
-    resources: { limits: { memory: '1Gi', cpu: '1' } },
+    resources: { limits: { memory: '1Gi', cpu: '1' }, requests: { memory: '256Mi' } },
   };
   const out = renderApp(spec, { ...ctx, namespace: 'searxng' });
   const container = at(out.deployment, 'spec', 'template', 'spec', 'container', 0);
@@ -183,12 +183,18 @@ describe('config files (render a ConfigMap, mount it read-only, copy-then-substi
   });
 });
 
+const SHM_SPEC: AppSpec = {
+  id: 'crawl4ai', image: 'unclecode/crawl4ai:latest', ports: [{ name: 'http', port: 11235 }],
+  volumes: [{ path: '/dev/shm', type: 'ephemeral', medium: 'Memory', size: '1Gi' }],
+  resources: { limits: { memory: '4Gi', cpu: '2' }, requests: { memory: '256Mi' } },
+};
+
 describe('ephemeral volumes (no PVC, no data survives a restart)', () => {
   it('renders a plain emptyDir and skips the PVC entirely', () => {
     const spec: AppSpec = {
       id: 'verdaccio', image: 'verdaccio/verdaccio:6', ports: [{ name: 'http', port: 4873 }],
       volumes: [{ path: '/verdaccio/storage', size: '20Gi' }, { path: '/verdaccio/conf', type: 'ephemeral' }],
-      resources: { limits: { memory: '1Gi', cpu: '1' } },
+      resources: { limits: { memory: '1Gi', cpu: '1' }, requests: { memory: '256Mi' } },
     };
     const out = renderApp(spec, { ...ctx, namespace: 'verdaccio' });
     const podSpec = at(out.deployment, 'spec', 'template', 'spec');
@@ -201,11 +207,7 @@ describe('ephemeral volumes (no PVC, no data survives a restart)', () => {
   });
 
   it('renders a Memory-backed emptyDir with sizeLimit for a real /dev/shm', () => {
-    const spec: AppSpec = {
-      id: 'crawl4ai', image: 'unclecode/crawl4ai:latest', ports: [{ name: 'http', port: 11235 }],
-      volumes: [{ path: '/dev/shm', type: 'ephemeral', medium: 'Memory', size: '1Gi' }],
-      resources: { limits: { memory: '4Gi', cpu: '2' } },
-    };
+    const spec = SHM_SPEC;
     const out = renderApp(spec, { ...ctx, namespace: 'crawl4ai' });
     const podSpec = at(out.deployment, 'spec', 'template', 'spec');
     expect(out.pvcs).toEqual([]);
@@ -213,11 +215,7 @@ describe('ephemeral volumes (no PVC, no data survives a restart)', () => {
   });
 
   it('does not force Recreate strategy when every volume is ephemeral', () => {
-    const spec: AppSpec = {
-      id: 'crawl4ai', image: 'unclecode/crawl4ai:latest', ports: [{ name: 'http', port: 11235 }],
-      volumes: [{ path: '/dev/shm', type: 'ephemeral', medium: 'Memory', size: '1Gi' }],
-      resources: { limits: { memory: '4Gi', cpu: '2' } },
-    };
+    const spec = SHM_SPEC;
     expect(at(renderApp(spec, { ...ctx, namespace: 'crawl4ai' }).deployment, 'spec', 'strategy')).toBeUndefined();
   });
 });
@@ -227,7 +225,7 @@ describe('securityContext (pod-level UID/GID only)', () => {
     const spec: AppSpec = {
       id: 'verdaccio', image: 'verdaccio/verdaccio:6', ports: [{ name: 'http', port: 4873 }],
       securityContext: { runAsUser: '10001', runAsGroup: '65533', fsGroup: '65533' },
-      resources: { limits: { memory: '1Gi', cpu: '1' } },
+      resources: { limits: { memory: '1Gi', cpu: '1' }, requests: { memory: '256Mi' } },
     };
     const out = renderApp(spec, { ...ctx, namespace: 'verdaccio' });
     expect(at(out.deployment, 'spec', 'template', 'spec', 'securityContext')).toEqual({
@@ -266,7 +264,7 @@ describe('the contract with the construct', () => {
   it('asks for no ingress when there is nothing to open', () => {
     const db: AppSpec = {
       id: 'mongo', image: 'mongo:7', ports: [{ name: 'mongo', port: 27017 }],
-      resources: { limits: { memory: '1Gi', cpu: '1' } },
+      resources: { limits: { memory: '1Gi', cpu: '1' }, requests: { memory: '256Mi' } },
     };
     const rendered = renderApp(db, { ...ctx, namespace: 'mongo' });
     expect(rendered.ingressPort).toBeUndefined();

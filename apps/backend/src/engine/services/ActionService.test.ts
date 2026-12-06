@@ -113,7 +113,7 @@ describe('cards the person decides on', () => {
   });
 
   it('adds an app spec to the person\'s catalogue when applied, and refuses one that does not hold together', async () => {
-    const spec = { id: 'mongo', image: 'mongo:7', ports: [{ name: 'mongo', port: 27017 }], resources: { limits: { memory: '1Gi', cpu: '1000m' } } };
+    const spec = { id: 'mongo', image: 'mongo:7', ports: [{ name: 'mongo', port: 27017 }], resources: { limits: { memory: '1Gi', cpu: '1000m' }, requests: { memory: '256Mi' } } };
     await db.engine.saveActionProposal(proposal({ kind: 'add_app_spec', params: { spec: JSON.stringify(spec) } }));
     expect(await service().apply(OWNER, 'a1')).toMatchObject({ ok: true, proposal: { status: 'applied', result: '"mongo" is in your catalogue and can be deployed' } });
     expect((await db.infrastructure.getAppSpecs()).find((entry) => entry.id === 'mongo')).toMatchObject({ builtIn: false, ownerId: OWNER, spec: { image: 'mongo:7' } });

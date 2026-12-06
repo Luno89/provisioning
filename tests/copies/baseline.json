@@ -349,7 +349,6 @@
  "tests apps/backend/src/files/routes/project-files.integration.test.ts <-> apps/backend/src/files/routes/project-files.integration.test.ts #9f108087d9d3": 1,
  "tests apps/backend/src/files/services/ArtifactService.integration.test.ts <-> apps/backend/src/files/services/ArtifactService.test.ts #43563f135fe1": 1,
  "tests apps/backend/src/files/services/MinioArtifactStore.integration.test.ts <-> apps/backend/src/infrastructure/services/TemporalBridge.apps.integration.test.ts #11b87cce5a17": 1,
- "tests apps/backend/src/infrastructure/lib/app-spec.test.ts <-> apps/backend/src/infrastructure/lib/app-spec.test.ts #1fe5f226108f": 1,
  "tests apps/backend/src/infrastructure/lib/deployment-writes.integration.test.ts <-> apps/backend/src/infrastructure/lib/deployment-writes.integration.test.ts #f9e2e68f1269": 1,
  "tests apps/backend/src/infrastructure/routes/deployments.integration.test.ts <-> apps/backend/src/infrastructure/routes/deployments.integration.test.ts #d29429351e9d": 1,
  "tests apps/backend/src/infrastructure/routes/infrastructure.integration.test.ts <-> apps/backend/src/infrastructure/routes/running.integration.test.ts #63ba6938ff20": 1,

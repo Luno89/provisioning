@@ -51,9 +51,9 @@ export interface AppSpec {
   securityContext?: { runAsUser?: string; runAsGroup?: string; fsGroup?: string };
   liveness?: SpecProbe;
   readiness?: SpecProbe;
-  resources?: {
+  resources: {
     limits?: { cpu?: string; memory?: string };
-    requests?: { cpu?: string; memory?: string };
+    requests: { cpu?: string; memory: string };
   };
   ingressPort?: number;
 }
@@ -111,16 +111,12 @@ export function renderApp(spec: AppSpec, ctx: RenderContext): RenderedApp {
       : {}),
     port: spec.ports.map((p) => ({ containerPort: p.port, name: p.name })),
     ...(volumeMounts.length ? { volumeMount: volumeMounts } : {}),
-    ...(spec.resources
-      ? {
-          resources: {
-            ...(spec.resources.limits
-              ? { limits: { ...spec.resources.limits, ...(ctx.memoryLimit ? { memory: ctx.memoryLimit } : {}) } }
-              : {}),
-            ...(spec.resources.requests ? { requests: spec.resources.requests } : {}),
-          },
-        }
-      : {}),
+    resources: {
+      ...(spec.resources.limits
+        ? { limits: { ...spec.resources.limits, ...(ctx.memoryLimit ? { memory: ctx.memoryLimit } : {}) } }
+        : {}),
+      requests: spec.resources.requests,
+    },
     ...(spec.liveness ? { livenessProbe: probeFor(spec.liveness) } : {}),
     ...(spec.readiness ? { readinessProbe: probeFor(spec.readiness) } : {}),
   };

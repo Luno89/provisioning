@@ -23,6 +23,7 @@ export function mariadb(scope: Construct, app: { name: string; id: string; names
           container: [{
             name: "mariadb",
             image: app.image,
+            resources: { requests: { memory: "256Mi" } },
             env: [
               { name: "MYSQL_DATABASE", value: app.name },
               { name: "MYSQL_USER", value: app.name },

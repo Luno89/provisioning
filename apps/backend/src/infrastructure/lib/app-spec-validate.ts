@@ -82,10 +82,11 @@ export function validateSpec(raw: unknown): SpecProblem[] {
     }
   }
 
+  if (!spec.resources?.requests?.memory) say('resources.requests.memory', 'is required — Koala places an app only where the memory it needs is unclaimed.');
   const limits = spec.resources?.limits;
   if (!limits?.memory) say('resources.limits.memory', 'is required — an app with no memory limit can take a node down.');
   if (!limits?.cpu) say('resources.limits.cpu', 'is required.');
-  for (const [key, value] of Object.entries({ ...limits, ...spec.resources?.requests })) {
+  for (const [key, value] of [...Object.entries(limits ?? {}), ...Object.entries(spec.resources?.requests ?? {})]) {
     if (value !== undefined && !QUANTITY.test(String(value))) {
       say(`resources.${key}`, `"${value}" is not a Kubernetes quantity (512Mi, 2Gi, 100m).`);
     }

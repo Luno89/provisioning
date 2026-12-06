@@ -11,7 +11,7 @@ const MONGO_SPEC: AppSpec = {
     { name: 'MONGO_INITDB_ROOT_PASSWORD', fromSecret: 'mongo-root-password', generate: 'password' },
   ],
   volumes: [{ path: '/data/db', size: '10Gi' }],
-  resources: { limits: { memory: '1Gi', cpu: '1000m' } },
+  resources: { limits: { memory: '1Gi', cpu: '1000m' }, requests: { memory: '256Mi' } },
 };
 
 const deployments = [

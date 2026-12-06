@@ -63,6 +63,7 @@ export class PlexNativeApp extends Construct {
         {
           name: "plex",
           image: webImage,
+          resources: { requests: { memory: "512Mi" } },
           port: [{ containerPort: 32400 }],
           volumeMount: [
             {

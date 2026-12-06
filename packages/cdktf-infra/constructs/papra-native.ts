@@ -63,6 +63,7 @@ export class PapraNativeApp extends Construct {
         {
           name: "papra",
           image: webImage,
+          resources: { requests: { memory: "128Mi" } },
           port: [{ containerPort: 1221 }],
           volumeMount: [
             {

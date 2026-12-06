@@ -45,6 +45,7 @@ export class WordPressNativeApp extends Construct {
         {
           name: "wordpress",
           image: webImage,
+          resources: { requests: { memory: "256Mi" } },
           env: [
             { name: "WORDPRESS_DB_HOST", value: "wordpress-db-svc" },
             { name: "WORDPRESS_DB_USER", value: "wordpress" },

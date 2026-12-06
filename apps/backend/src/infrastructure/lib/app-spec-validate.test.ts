@@ -6,7 +6,7 @@ const ok = () => ({
   id: 'mongo',
   image: 'mongo:7',
   ports: [{ name: 'mongo', port: 27017 }],
-  resources: { limits: { memory: '1Gi', cpu: '1000m' } },
+  resources: { limits: { memory: '1Gi', cpu: '1000m' }, requests: { memory: '256Mi' } },
 });
 
 describe('a spec that is fine', () => {
@@ -188,12 +188,13 @@ describe('each rule, broken alone, refused with exactly its own field and words'
     only(at({ securityContext: { allowPrivilegeEscalation: true } }), 'securityContext.allowPrivilegeEscalation', 'is not allowed — only runAsUser, runAsGroup and fsGroup may be set.');
   });
 
-  it('refuses a missing memory or CPU limit, and a size that is not a Kubernetes quantity', () => {
-    only(at({ resources: { limits: { cpu: '1' } } }), 'resources.limits.memory', 'is required — an app with no memory limit can take a node down.');
-    only(at({ resources: { limits: { memory: '1Gi' } } }), 'resources.limits.cpu', 'is required.');
-    only(at({ resources: { limits: { memory: '1 gig', cpu: '1' } } }), 'resources.memory', '"1 gig" is not a Kubernetes quantity (512Mi, 2Gi, 100m).');
-    only(at({ resources: { limits: { memory: '1Gi', cpu: '1' }, requests: { cpu: 'lots' } } }), 'resources.cpu', '"lots" is not a Kubernetes quantity (512Mi, 2Gi, 100m).');
-    for (const memory of ['512Mi', '2Gi', '1.5G', '1024']) expect(validateSpec(at({ resources: { limits: { memory, cpu: '100m' } } }))).toEqual([]);
+  it('refuses a missing memory request, memory limit or CPU limit, and a size that is not a Kubernetes quantity', () => {
+    only(at({ resources: { limits: { memory: '1Gi', cpu: '1' } } }), 'resources.requests.memory', 'is required — Koala places an app only where the memory it needs is unclaimed.');
+    only(at({ resources: { limits: { cpu: '1' }, requests: { memory: '256Mi' } } }), 'resources.limits.memory', 'is required — an app with no memory limit can take a node down.');
+    only(at({ resources: { limits: { memory: '1Gi' }, requests: { memory: '256Mi' } } }), 'resources.limits.cpu', 'is required.');
+    only(at({ resources: { limits: { memory: '1 gig', cpu: '1' }, requests: { memory: '256Mi' } } }), 'resources.memory', '"1 gig" is not a Kubernetes quantity (512Mi, 2Gi, 100m).');
+    only(at({ resources: { limits: { memory: '1Gi', cpu: '1' }, requests: { cpu: 'lots', memory: '256Mi' } } }), 'resources.cpu', '"lots" is not a Kubernetes quantity (512Mi, 2Gi, 100m).');
+    for (const memory of ['512Mi', '2Gi', '1.5G', '1024']) expect(validateSpec(at({ resources: { limits: { memory, cpu: '100m' }, requests: { memory } } }))).toEqual([]);
   });
 
   it('refuses a volume with a relative path, an unknown type or medium, or no size where one is needed, and needs none for a plain ephemeral one', () => {
@@ -252,8 +253,8 @@ describe('each rule, broken alone, refused with exactly its own field and words'
 
   it('takes a one-letter name, and a quantity with two decimals, and refuses one with words before its number', () => {
     expect(validateSpec(at({ id: 'a', ports: [{ name: 'x', port: 80 }] }))).toEqual([]);
-    for (const memory of ['1.25Gi', '0.75']) expect(validateSpec(at({ resources: { limits: { memory, cpu: '100m' } } }))).toEqual([]);
-    only(at({ resources: { limits: { memory: 'lots512Mi', cpu: '1' } } }), 'resources.memory', '"lots512Mi" is not a Kubernetes quantity (512Mi, 2Gi, 100m).');
+    for (const memory of ['1.25Gi', '0.75']) expect(validateSpec(at({ resources: { limits: { memory, cpu: '100m' }, requests: { memory } } }))).toEqual([]);
+    only(at({ resources: { limits: { memory: 'lots512Mi', cpu: '1' }, requests: { memory: '256Mi' } } }), 'resources.memory', '"lots512Mi" is not a Kubernetes quantity (512Mi, 2Gi, 100m).');
   });
 
   it('explains the problems as the person reads them, one to a line, a whole-spec problem without a field', () => {

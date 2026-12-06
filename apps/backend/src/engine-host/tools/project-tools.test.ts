@@ -89,7 +89,7 @@ describe('proposing, never acting', () => {
 });
 
 describe('proposing an app spec', () => {
-  const spec = { id: 'mongo', image: 'mongo:7', ports: [{ name: 'mongo', port: 27017 }], resources: { limits: { memory: '1Gi', cpu: '1000m' } } };
+  const spec = { id: 'mongo', image: 'mongo:7', ports: [{ name: 'mongo', port: 27017 }], resources: { limits: { memory: '1Gi', cpu: '1000m' }, requests: { memory: '256Mi' } } };
 
   it('proposes a valid spec as a card showing what it runs', async () => {
     const { call, proposals } = tools();

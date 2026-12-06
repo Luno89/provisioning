@@ -63,6 +63,7 @@ export class KavitaNativeApp extends Construct {
         {
           name: "kavita",
           image: webImage,
+          resources: { requests: { memory: "256Mi" } },
           port: [{ containerPort: 5000 }],
           volumeMount: [
             {

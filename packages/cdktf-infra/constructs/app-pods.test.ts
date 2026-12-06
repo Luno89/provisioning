@@ -28,7 +28,7 @@ import { VllmApp } from "./vllm.js";
 import { WordPressApp } from "./wordpress.js";
 import { WordPressNativeApp } from "./wordpress-native.js";
 
-interface Container { name: string; security_context?: { privileged?: boolean } }
+interface Container { name: string; security_context?: { privileged?: boolean }; resources?: { requests?: { memory?: string } } }
 interface Pod {
   host_network?: boolean;
   host_ipc?: boolean;
@@ -41,9 +41,15 @@ interface Pod {
 
 const MODEL_CACHE = "/var/lib/rancher/model-cache";
 
+type Synthed = { metadata: { name: string }; spec: { template: { spec: Pod } } };
+
+function deploymentsOf(build: (scope: Construct) => unknown): Synthed[] {
+  const synthed = JSON.parse(Testing.synthScope((scope) => { build(scope); })) as { resource: { kubernetes_deployment?: Record<string, Synthed> } };
+  return Object.values(synthed.resource.kubernetes_deployment ?? {});
+}
+
 function rightsProblems(build: (scope: Construct) => unknown, hostFolder?: string): string[] {
-  const synthed = JSON.parse(Testing.synthScope((scope) => { build(scope); })) as { resource: { kubernetes_deployment?: Record<string, { metadata: { name: string }; spec: { template: { spec: Pod } } }> } };
-  const deployments = Object.values(synthed.resource.kubernetes_deployment ?? {});
+  const deployments = deploymentsOf(build);
   if (deployments.length === 0) return ["no pod was synthesized"];
   return deployments.flatMap(({ metadata, spec: { template: { spec: pod } } }) => [
     ...(pod.service_account_name === undefined ? [] : [`${metadata.name} runs as service account ${pod.service_account_name}`]),
@@ -140,6 +146,26 @@ function madeBeforeItsNamespace(build: (scope: Construct) => unknown): string[] 
   const probes = Object.values(resources.kubernetes_manifest ?? {}).filter((m) => m.manifest.kind === "Probe").map((probe) => ["its probe", probe.manifest.metadata.namespace] as const);
   return [...ingresses, ...probes].filter(([, namespace]) => !NAMESPACE_MADE_HERE.test(namespace)).map(([what, namespace]) => `${what} names the namespace ${namespace}, not the one it makes, so Terraform may make it first`);
 }
+
+function undeclaredMemory(build: (scope: Construct) => unknown): string[] {
+  const deployments = deploymentsOf(build);
+  if (deployments.length === 0) return ["no pod was synthesized"];
+  return deployments.flatMap(({ metadata, spec: { template: { spec: pod } } }) =>
+    [...(pod.container ?? []), ...(pod.init_container ?? [])].filter((c) => !c.resources?.requests?.memory).map((c) => `${metadata.name}'s ${c.name} says no memory it needs`));
+}
+
+describe("an app's pods say how much memory they need, so its machine places them only where that much is unclaimed", () => {
+  for (const [name, build] of apps.filter(([named]) => !named.startsWith("an app from a spec"))) {
+    it(`${name}: every container says its memory`, () => {
+      expect(undeclaredMemory(build)).toEqual([]);
+    });
+  }
+
+  it("a model server: every container says its memory", () => {
+    expect(undeclaredMemory((scope) => new VllmApp(scope, "app", { image: "vllm/vllm-openai:v0.32.0", gpuVendor: "nvidia", gpuCount: 1, cachePvc: MODEL_CACHE }))).toEqual([]);
+    expect(undeclaredMemory((scope) => new TabbyApiApp(scope, "app", { image: "ghcr.io/theroyallab/tabbyapi:latest", gpuCount: 1, modelSizeBytes: 20e9, cachePvc: MODEL_CACHE }))).toEqual([]);
+  });
+});
 
 describe("an app's Ingress and probe wait for the namespace they live in", () => {
   it("an app from a spec a person opens makes an Ingress and a probe at all", () => {
