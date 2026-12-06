@@ -868,7 +868,17 @@ export const DECISIONS: Decision[] = [
     words: [
       { at: '2026-12-06T12:05', text: 'And even in prod a user should be able to tell why an upgrade failed so we should explore telemtry options' },
       { at: '2026-12-06T12:06', text: 'go with 1 and 2, 3 after the release' },
+      { at: '2026-12-06T12:13', text: 'Yeah avoid the systemd-journal group, Yeah that sounds alright' },
     ],
-    reading: 'A failed upgrade names its cause, not only what was down: the machine\'s agent, which outlives its cluster, tells root what happened to the cluster (k3s stopped, restarted or killed for memory, the machine restarted, or the agent itself stopped k3s or updated), and the failure says so. The upgrade\'s log, the pods\' events and the tail of k3s\'s journal are kept with the failed upgrade for its owner to open on asking; they never leave as telemetry. Counts of upgrade outcomes for Koala itself (names and numbers only) come after the release. The machine\'s logs are not shipped off it.',
+    reading: 'A failed upgrade names its cause, not only what was down: the machine\'s agent, which outlives its cluster, tells root what happened to the cluster (k3s stopped, restarted or killed for memory, the machine restarted, or the agent itself stopped k3s or updated), and the failure says so. The upgrade\'s log, the pods\' events and the tail of k3s\'s journal are kept with the failed upgrade for its owner to open on asking; they never leave as telemetry. Counts of upgrade outcomes for Koala itself (names and numbers only) come after the release. The machine\'s logs are not shipped off it. The agent reads k3s\'s journal through one entry in the join\'s sudo rule for exactly that, never the systemd-journal group, and the details are shown as "What happened" on the failed release in Settings → Updates.',
+  },
+  {
+    id: 'upgrade-without-room-for-both',
+    subject: 'an upgrade on a machine without the memory to run the old and new Koala side by side',
+    terms: ['not having enough memory', 'a/b deployment'],
+    words: [
+      { at: '2026-12-06T17:44', text: 'b, and tell the user first about not having enough memory to do a a/b deployment' },
+    ],
+    reading: 'Each of Koala\'s pods declares the memory it needs. Before an upgrade, the machine\'s free memory is checked against the old and new running side by side. When both fit, the upgrade drops no request as before. When they do not, the person is told first that the machine has not the memory to run both at once, so this upgrade stops the old Koala before starting the new and Koala is briefly unavailable; then it upgrades that way.',
   },
 ];
