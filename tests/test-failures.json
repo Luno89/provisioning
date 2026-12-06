@@ -735,6 +735,10 @@
   {
    "at": "2026-12-04T10:25:57.919Z",
    "why": "exited with code 1"
+  },
+  {
+   "at": "2026-12-06T10:49:20.639Z",
+   "why": "exited with code 1"
   }
  ],
  "tests/root-steps/packages.container.test.ts": [
