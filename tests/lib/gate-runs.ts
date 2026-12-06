@@ -11,7 +11,7 @@ import { auditFileOf, auditRefusal, FAILURES_FILE, ledgerCheckout, owedAudits, t
 import { DEV_OWNER_FILE, devKoalaCheckout, devOwnerSignIn, devRootApi } from './dev-stack.js';
 import { DEV_UP_STEP, devStackProblemOf, devStackState, devStepOf, provisioningFailed, type DevStackLooks } from './dev-stack-state.js';
 import { devFile } from './dev-temporal.js';
-import { keepTimings, slowerThanUsual, timingsIn, TIMINGS_FILE } from './timings.js';
+import { keepTimings, slowerThanUsual, TIMINGS_FILE, trimTimings } from './timings.js';
 import { showGrowing } from './show-growing.js';
 import { refuseWithoutRoom } from '../tiers/room.js';
 import { watchQuiet } from './quiet-watch.js';
@@ -31,7 +31,7 @@ export function timingsFileOf(repo: string): string {
 const timingEnv = (repo: string, commit: string): Record<string, string> => ({ KOALA_GATE_TIMINGS: timingsFileOf(repo), KOALA_GATE_COMMIT: commit });
 
 export function reportSlower(repo: string, commit: string): void {
-  const slower = slowerThanUsual(timingsIn(timingsFileOf(repo)), commit);
+  const slower = slowerThanUsual(trimTimings(timingsFileOf(repo)), commit);
   if (slower.length === 0) return;
   console.log(`\nslower than usual on ${commit.slice(0, 12)} (a guide, not a gate):`);
   for (const line of slower) console.log(`  ${line}`);

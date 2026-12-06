@@ -1,4 +1,4 @@
-import { appendFileSync, existsSync, readFileSync } from 'node:fs';
+import { appendFileSync, closeSync, existsSync, openSync, readSync, renameSync, writeFileSync } from 'node:fs';
 
 export type TimedKind = 'step' | 'check' | 'file' | 'test';
 
@@ -18,9 +18,42 @@ export function keepTimings(file: string, rows: readonly Timed[]): void {
   if (rows.length > 0) appendFileSync(file, rows.map((row) => `${JSON.stringify(row)}\n`).join(''));
 }
 
-export function timingsIn(file: string): Timed[] {
+export function timingsIn(file: string, chunkBytes = 1 << 20): Timed[] {
   if (!existsSync(file)) return [];
-  return readFileSync(file, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line) as Timed);
+  const rows: Timed[] = [];
+  const fd = openSync(file, 'r');
+  try {
+    const chunk = Buffer.alloc(chunkBytes);
+    let rest = '';
+    for (let read = readSync(fd, chunk); read > 0; read = readSync(fd, chunk)) {
+      const lines = (rest + chunk.toString('utf8', 0, read)).split('\n');
+      rest = lines.pop() ?? '';
+      for (const line of lines) if (line) rows.push(JSON.parse(line) as Timed);
+    }
+    if (rest) rows.push(JSON.parse(rest) as Timed);
+  } finally {
+    closeSync(fd);
+  }
+  return rows;
+}
+
+export function compactTimings(rows: readonly Timed[]): Timed[] {
+  const commitsOf = new Map<string, string[]>();
+  for (const row of rows) {
+    const key = `${row.kind} ${row.name}`;
+    const seen = commitsOf.get(key) ?? [];
+    if (!seen.includes(row.commit)) seen.push(row.commit);
+    commitsOf.set(key, seen);
+  }
+  const keptOf = new Map([...commitsOf].map(([key, commits]) => [key, new Set(commits.slice(-(SLOWER.runs + 1)))]));
+  return rows.filter((row) => keptOf.get(`${row.kind} ${row.name}`)!.has(row.commit));
+}
+
+export function trimTimings(file: string): Timed[] {
+  const kept = compactTimings(timingsIn(file));
+  writeFileSync(`${file}.next`, kept.map((row) => `${JSON.stringify(row)}\n`).join(''));
+  renameSync(`${file}.next`, file);
+  return kept;
 }
 
 const median = (values: readonly number[]): number => {

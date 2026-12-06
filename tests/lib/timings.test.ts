@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { slowerThanUsual, type Timed, overBudget, heldOverBudget, layerOverBudget, tierOf } from './timings.js';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { compactTimings, slowerThanUsual, timingsIn, type Timed, overBudget, heldOverBudget, layerOverBudget, tierOf } from './timings.js';
 
 const timed = (commit: string, name: string, seconds: number, kind: Timed['kind'] = 'step'): Timed => ({ at: '2026-11-10T00:00:00Z', commit, kind, name, seconds });
 
@@ -82,5 +85,28 @@ describe('the layer of a test project', () => {
 
   it('is refused for any other name, since such a project would have no budget', () => {
     expect(() => tierOf('e2e')).toThrow('the test project e2e is no layer');
+  });
+});
+
+describe('the timings a gate keeps between runs', () => {
+  const row = (name: string, commit: string, seconds = 1): Timed => ({ at: `2026-12-06T00:00:0${commit.length}Z`, commit, kind: 'test', name, seconds });
+
+  it('keeps, for each test, only the runs on the commits its slower-than-usual judgement reads, so the file stops growing', () => {
+    const commits = ['c1', 'c2', 'c3', 'c4', 'c5', 'c6', 'c7', 'c8'];
+    const kept = compactTimings([...commits.map((commit) => row('a', commit)), row('b', 'c1'), row('b', 'c1', 2)]);
+    expect(kept.filter((one) => one.name === 'a').map((one) => one.commit)).toEqual(['c3', 'c4', 'c5', 'c6', 'c7', 'c8']);
+    expect(kept.filter((one) => one.name === 'b')).toHaveLength(2);
+  });
+
+  it('judges what is slower the same from what it keeps as from everything', () => {
+    const history = ['c1', 'c2', 'c3', 'c4', 'c5', 'c6', 'c7'].map((commit, at) => row('a', commit, at === 6 ? 30 : 10));
+    expect(slowerThanUsual(compactTimings(history), 'c7')).toEqual(slowerThanUsual(history, 'c7'));
+  });
+
+  it('reads the file a piece at a time, whatever its size, lines split across pieces included', () => {
+    const file = join(mkdtempSync(join(tmpdir(), 'timings-')), 'timings.jsonl');
+    const rows = [row('a test with a long name', 'c1', 1.5), row('b', 'c2'), row('c', 'c3', 3)];
+    writeFileSync(file, rows.map((one) => `${JSON.stringify(one)}\n`).join(''));
+    expect(timingsIn(file, 7)).toEqual(rows);
   });
 });
