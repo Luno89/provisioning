@@ -21,3 +21,6 @@
 - restore.sh restarts every container that mounts a folder of root's data, so they serve what was restored, and the restored lab authority is readable to the backend (3f5917bb3).
 - The suite reads the Temporal CLI's answer apart from its warnings, and shows them only when the CLI fails (c1218c94b).
 - restore-live passed at 16:02.
+
+## 2026-12-06 07:58, on d58d1dad1
+The first run with root booted from its snapshot, so the first in which root had restarted: root's own k3s refused connections on 127.0.0.1:6443. Root's fault, the third that only a restart shows: `k3s.sh` installs root's k3s through the same `cluster.sh install` as a person's machine, which leaves k3s disabled so it starts only when Koala has work there, and nothing enabled root's. After any reboot root's cluster, its monitoring with it, stayed down. `k3s.sh` enables root's unit; machines keep their k3s on demand. Its test, in `tests/root-steps/k3s.container.test.ts`, was watched failing ("disabled"). Every other service root starts is enabled for boot.

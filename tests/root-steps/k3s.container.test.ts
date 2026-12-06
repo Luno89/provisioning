@@ -23,6 +23,10 @@ describe('root\'s k3s on AlmaLinux', () => {
     expect((await inStepVm(vm, 'sudo ausearch -m AVC,USER_AVC,SELINUX_ERR -ts boot')).out).toMatch(/<no matches>/);
   });
 
+  it('starts again with root, which runs its monitoring on it, unlike a person\'s machine, whose k3s starts only when Koala has work there', async () => {
+    expect((await inStepVm(vm, 'systemctl is-enabled k3s-provisioning-lunorica')).out.trim()).toBe('enabled');
+  });
+
   it('changes nothing and keeps k3s running when run again, as an update runs it', async () => {
     const before = (await inStepVm(vm, 'systemctl show -p MainPID --value k3s-provisioning-lunorica')).out.trim();
     const ran = await runStep(vm, 'scripts/root-node/k3s.sh');

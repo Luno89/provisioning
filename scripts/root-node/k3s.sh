@@ -39,4 +39,5 @@ if [ "$CHANGED" = 1 ] && systemctl is-active --quiet "$K3S_UNIT"; then
   ok "k3s restarted to take its new settings"
 fi
 bash "$REPO/scripts/cluster.sh" create provisioning-lunorica || die "the management cluster did not come up"
-ok "k3s runs its pods confined by SELinux, and answers on its node ports only on 127.0.0.1 and the mesh, never on this host's public address"
+systemctl enable --quiet "$K3S_UNIT"
+ok "k3s runs its pods confined by SELinux, starts again with root, and answers on its node ports only on 127.0.0.1 and the mesh, never on this host's public address"
