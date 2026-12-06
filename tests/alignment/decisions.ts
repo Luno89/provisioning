@@ -881,4 +881,13 @@ export const DECISIONS: Decision[] = [
     ],
     reading: 'Each of Koala\'s pods declares the memory it needs. Before an upgrade, the machine\'s free memory is checked against the old and new running side by side. When both fit, the upgrade drops no request as before. When they do not, the person is told first that the machine has not the memory to run both at once, so this upgrade stops the old Koala before starting the new and Koala is briefly unavailable; then it upgrades that way.',
   },
+  {
+    id: 'room-before-placing',
+    subject: 'how Koala knows a machine has the memory for what it places there',
+    terms: ['we need the room check', 'leave that much'],
+    words: [
+      { at: '2026-12-06T17:58', text: 'a rule in CLAUDE.md is never followed, you forget, we need the room check, yeah I would leave that much it sounds right' },
+    ],
+    reading: 'Everything Koala places on a machine declares the memory it needs, held by a check that fails on a pod declaring none, not by a sentence. One room check compares what a deploy, an upgrade or anything provisioned asks for with what the machine has unclaimed, and tells the person before applying when it would not fit. The join holds back 15% of the machine, at least 2 GB, for the person\'s own use, so nothing is placed in memory they are using.',
+  },
 ];
