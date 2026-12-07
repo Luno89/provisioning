@@ -128,7 +128,7 @@ export async function firstAccount(atRoot: Side, setupCode: string, account: { e
   return cookie;
 }
 
-export const KOALA_MACHINE_MB = 16384;
+export const KOALA_MACHINE_MB = 20480;
 
 export interface KoalaPlaced { vm: DisposableVm; id: string; joined: string }
 
