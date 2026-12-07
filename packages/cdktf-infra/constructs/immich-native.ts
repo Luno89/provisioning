@@ -45,7 +45,7 @@ export class ImmichNativeApp extends Construct {
         {
           name: "immich",
           image: webImage,
-          resources: { requests: { memory: "1Gi" } },
+          resources: { requests: { memory: "1Gi", cpu: "100m" } },
           port: [{ containerPort: 2283 }],
           volumeMount: [
             {

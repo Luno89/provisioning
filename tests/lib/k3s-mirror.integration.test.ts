@@ -24,6 +24,8 @@ describe('the k3s the VM suites install from this computer', () => {
     for (const [name, text] of opening) {
       const teardown = /async function teardown\(\): Promise<void> \{\n([\s\S]*?)\n\}/.exec(text)?.[1] ?? '';
       expect(teardown, `${name}'s teardown`).toMatch(/mirror\)?\??\.close\(\)/);
+      const kept = /\.finally\(async \(\) => \{\n\s*if \(process\.argv\.includes\('--keep'\)\) \{\n([\s\S]*?)\n\s*return;/.exec(text)?.[1];
+      if (kept !== undefined) expect(kept, `${name}'s ending under --keep, which skips its teardown`).toMatch(/mirror\)?\??\.close\(\)/);
     }
   });
 

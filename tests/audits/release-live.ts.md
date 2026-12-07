@@ -389,3 +389,23 @@ The suite's faults:
 - The room check before an app deploy, and the platform services' and monitoring's memory requests, which are other people's charts, come after root is hosted (owner, 2026-12-06: the cut scope). Their pods are still placed with no request, so the room check counts what they use, not what they may grow to.
 - The settle wait still has no end when the check-in succeeded but the new revision's setup never reports. That case was not seen; if it is, the run prints root's last word every few seconds, and a monitor on the run reads it.
 - A machine that joined before d87b2791d holds back nothing until it joins again.
+
+# Audit: release-live.ts again (2026-12-07, 01:5x and 02:30 UTC)
+
+## What failed
+- The resume of the kept rehearsal (`--keep --from-candidate`), about 12 hours after its VMs were saved: its first call to root failed with CERT_HAS_EXPIRED.
+- The full rehearsal on bd7c5c62c that followed: the instance upgraded itself to the candidate with no rollback, then 67 of 400 requests through root's Caddy to the instance's app answered 502, in one run of 75 s (02:29:08 to 02:30:22) while the instance set itself up again.
+
+## Why
+- The resume: the suite's. Restoring the saved VMs brings back root's lab certificates, which last about 12 hours, so a resume half a day later cannot reach root.
+- The dropped requests: the product's, and the cause the 2026-12-04 audit suspected. The machine's load reached 46 on 4 cores while the new revision's setup applied its stacks. Traefik, which every app's address goes through, declared no CPU or memory, so it was best effort: under contention its cgroup got almost none of the CPU beside the setup worker's Terraform processes. Its liveness probe timed out at 02:29:43, the kubelet killed it at 02:29:51, and the app answered 502 until it was back. The app itself, which declared memory but no CPU, failed its probes beside it. Nothing was killed for memory. The setup's CPU cap (2026-12-04) does not apply here, since it uses the whole machine until a full hour has been measured.
+
+## Fix
+- Traefik asks for 100m of CPU and 64 MiB, tested at unit, so its cgroup's share of a busy machine is weighed beside the setup worker's rather than left to best effort.
+- Every built-in app, its databases and the VPN sidecar ask for 100m of CPU beside their memory, tested for every app.
+
+- The suite's: with `--keep` it skips its teardown, and so never closed the k3s mirror it serves the VMs; the failed run printed its kept VMs at 02:30 and its process never ended. It closes the mirror on that path too, and the check that every suite closes its mirror now looks at the `--keep` ending as well.
+
+## What is left
+- The resume should say at once that its kept state's certificates have expired; on the go-live watchlist.
+- The other platform services and monitoring still declare nothing, after hosting with their memory (owner, 2026-12-06).

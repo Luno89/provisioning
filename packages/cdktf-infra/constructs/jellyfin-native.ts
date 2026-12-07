@@ -81,7 +81,7 @@ export class JellyfinNativeApp extends Construct {
         {
           name: "jellyfin",
           image: webImage,
-          resources: { requests: { memory: "512Mi" } },
+          resources: { requests: { memory: "512Mi", cpu: "100m" } },
           port: [{ containerPort: 8096 }],
           volumeMount: [
             {

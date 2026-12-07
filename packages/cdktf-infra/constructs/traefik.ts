@@ -46,6 +46,9 @@ export class TraefikApp extends Construct {
           port: 18443
         }
       },
+      resources: {
+        requests: { cpu: "100m", memory: "64Mi" },
+      },
       ...(config.webRepo || config.webTag ? { image } : {}),
     };
 

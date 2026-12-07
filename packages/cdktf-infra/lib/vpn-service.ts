@@ -60,7 +60,7 @@ export class VpnService {
     const sidecarContainer: DeploymentSpecTemplateSpecContainer = {
       name: "vpn-sidecar",
       image: "alpine:3.20",
-      resources: { requests: { memory: "64Mi" } },
+      resources: { requests: { memory: "64Mi", cpu: "100m" } },
       securityContext: {
         capabilities: {
           add: ["NET_ADMIN"],

@@ -63,7 +63,7 @@ export class NavidromeNativeApp extends Construct {
         {
           name: "navidrome",
           image: webImage,
-          resources: { requests: { memory: "128Mi" } },
+          resources: { requests: { memory: "128Mi", cpu: "100m" } },
           env: [
             { name: "ND_DATAFOLDER", value: "/data" },
             { name: "ND_MUSICFOLDER", value: "/music" },

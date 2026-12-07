@@ -77,7 +77,7 @@ export class OdooNativeApp extends Construct {
               {
                 name: "postgres",
                 image: pgImage,
-                resources: { requests: { memory: "256Mi" } },
+                resources: { requests: { memory: "256Mi", cpu: "100m" } },
                 env: [
                   { name: "POSTGRES_USER", value: "odoo" },
                   {
@@ -130,7 +130,7 @@ export class OdooNativeApp extends Construct {
         {
           name: "odoo",
           image: odooImage,
-          resources: { requests: { memory: "512Mi" } },
+          resources: { requests: { memory: "512Mi", cpu: "100m" } },
           imagePullPolicy: odooImage.includes('custom') ? "Never" : "IfNotPresent",
           env: [
             { name: "HOST", value: "db" },

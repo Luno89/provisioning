@@ -976,6 +976,7 @@ main()
   })
   .finally(async () => {
     if (process.argv.includes('--keep')) {
+      await mirror?.close();
       console.log(`\nkept: root ssh -i ${root?.privateKeyPath} -p ${root?.port} ${root?.username}@127.0.0.1; instance ssh -i ${instance?.privateKeyPath} -p ${instance?.port} ${instance?.username}@127.0.0.1`);
       return;
     }

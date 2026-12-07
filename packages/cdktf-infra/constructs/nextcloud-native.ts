@@ -70,7 +70,7 @@ export class NextcloudNativeApp extends Construct {
         {
           name: "nextcloud",
           image: webImage,
-          resources: { requests: { memory: "512Mi" } },
+          resources: { requests: { memory: "512Mi", cpu: "100m" } },
           env: [
             { name: "MYSQL_HOST", value: "nextcloud-db-svc" },
             { name: "MYSQL_USER", value: "nextcloud" },

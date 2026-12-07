@@ -81,7 +81,7 @@ export class AudiobookshelfNativeApp extends Construct {
         {
           name: "audiobookshelf",
           image: webImage,
-          resources: { requests: { memory: "128Mi" } },
+          resources: { requests: { memory: "128Mi", cpu: "100m" } },
           env: [
             { name: "PORT", value: "80" },
             { name: "METADATA_PATH", value: "/metadata" },
