@@ -166,8 +166,12 @@ async function main(): Promise<void> {
   assert.ok(nodePorts.length > 0, 'root\'s cluster has no node ports to probe');
   const meshIp = (await sh(first.vm, 'tailscale ip -4')).trim().split('\n')[0]!;
   const inside = async (address: string) => answeringIn(await sh(first.vm, probeCommand(address, nodePorts.map((entry) => entry.port))));
-  const onLoopback = await inside('127.0.0.1');
-  assert.ok(onLoopback.length > 0, `none of root's node ports (${nodePorts.map((entry) => `${entry.service}:${entry.port}`).join(', ')}) answers on its own loopback`);
+  const onLoopback = await until('one of root\'s node ports answering on its own loopback, root having just booted', async () => {
+    const open = await inside('127.0.0.1');
+    if (open.length > 0) return open;
+    const pods = (await sh(first.vm, `${kubectl} get pods -A --no-headers -o custom-columns=NAME:.metadata.name,PHASE:.status.phase`)).trim().split('\n').join('; ');
+    return waiting(`none of ${nodePorts.map((entry) => `${entry.service}:${entry.port}`).join(', ')} answers yet; root's pods: ${pods}`);
+  }, () => first.vm.gone());
   assert.deepEqual(await inside(meshIp), onLoopback, 'root\'s node ports do not answer on its mesh address as they do on its loopback');
   const forwards = new Map<number, number>();
   for (const port of onLoopback) {
