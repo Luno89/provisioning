@@ -855,6 +855,10 @@
   {
    "at": "2026-12-06T07:58:48.203Z",
    "why": "exited with code 1"
+  },
+  {
+   "at": "2026-12-07T19:35:08.230Z",
+   "why": "exited with code 1"
   }
  ],
  "tests/instance-live.ts": [
