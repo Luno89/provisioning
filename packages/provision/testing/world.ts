@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdir, readdir, readFile, readlink, rm, writeFile } from 'node:fs/promises';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { CommandRunner } from '../src/commands.js';
 import type { Progress, Step } from '../src/steps.js';
@@ -9,6 +10,7 @@ import { containersOn } from './containers.js';
 
 export const RUN_VARIABLE = 'KOALA_TEST_RUN';
 export const TESTS_FOLDER = 'koala-tests';
+export const DISK_TESTS = join(homedir(), '.cache', TESTS_FOLDER);
 const RECORD = '.run';
 const CHECKOUT_FILE = 'checkout';
 const DELETED = ' (deleted)';
@@ -67,10 +69,10 @@ export async function runOf(pid: number, root: string, checkout: string): Promis
   return { root, checkout, pid, started: stat.started };
 }
 
-export function runFolderStep(run: TestRun): Step<WorldContext> {
+export function runFolderStep(run: TestRun, id = 'run-folder'): Step<WorldContext> {
   const folder = runFolder(run);
   return {
-    id: 'run-folder',
+    id,
     title: `This test run's folder, ${folder}`,
     check: async () => (existsSync(join(folder, RECORD)) ? { done: true } : { done: false, why: `${folder} is not made yet` }),
     async apply() {
@@ -103,12 +105,12 @@ async function goneRunFolders(folder: string, said: (pid: number) => string): Pr
   return found;
 }
 
-async function leftFolders(run: TestRun): Promise<Leftover[]> {
-  const found = await goneRunFolders(checkoutFolder(run.root, run.checkout), (pid) => `removed the folder of gone test run ${pid}`);
+async function leftFolders(run: TestRun, root: string): Promise<Leftover[]> {
+  const found = await goneRunFolders(checkoutFolder(root, run.checkout), (pid) => `removed the folder of gone test run ${pid}`);
   const own = checkoutKey(run.checkout);
-  for (const key of await readOr(() => readdir(run.root), gone) ?? []) {
+  for (const key of await readOr(() => readdir(root), gone) ?? []) {
     if (key === own) continue;
-    const folder = join(run.root, key);
+    const folder = join(root, key);
     const checkout = await readOr(() => readFile(join(folder, CHECKOUT_FILE), 'utf8'), gone);
     if (checkout === undefined || existsSync(checkout)) continue;
     found.push(...await goneRunFolders(folder, (pid) => `removed the folder of test run ${pid} of ${checkout}, a checkout that is gone`));
@@ -130,6 +132,12 @@ function ranBy(environ: string): { pid: number; started: string; checkout: strin
   if (!entry) return undefined;
   const [pid = '', started = '', ...checkout] = entry.slice(RUN_VARIABLE.length + 1).split(':');
   return { pid: Number(pid), started, checkout: checkout.join(':') };
+}
+
+export function vmFolderOf(env: NodeJS.ProcessEnv, disk: string): string {
+  const maker = ranBy(`${RUN_VARIABLE}=${env[RUN_VARIABLE] ?? ''}`);
+  if (!env[RUN_VARIABLE] || !maker || !maker.pid) throw new Error(`a VM is made only inside a test run, so what it leaves is found once the run is gone: start it through npm run test:<suite> or a tier, which sets ${RUN_VARIABLE}`);
+  return join(runFolder({ root: disk, checkout: maker.checkout, pid: maker.pid, started: maker.started }), 'vms');
 }
 
 async function why(run: TestRun, pid: number): Promise<string | undefined> {
@@ -184,10 +192,13 @@ async function leftContainers(run: TestRun, commands: CommandRunner): Promise<Le
 
 export interface LeftoversOptions {
   containers?: boolean;
+  alsoIn?: readonly string[];
 }
 
 async function leftovers(run: TestRun, options: LeftoversOptions, ctx: WorldContext): Promise<Leftover[]> {
-  return [...await leftProcesses(run), ...await leftFolders(run), ...(options.containers ? await leftContainers(run, ctx.commands) : [])];
+  const folders: Leftover[] = [];
+  for (const root of [run.root, ...(options.alsoIn ?? [])]) folders.push(...await leftFolders(run, root));
+  return [...await leftProcesses(run), ...folders, ...(options.containers ? await leftContainers(run, ctx.commands) : [])];
 }
 
 export function leftoversStep(run: TestRun, options: LeftoversOptions = {}): Step<WorldContext> {

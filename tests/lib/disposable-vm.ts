@@ -22,6 +22,7 @@ import os from 'os';
 import path from 'path';
 import net from 'net';
 import { calculateRequiredVmMemoryMB } from './memory-budget.js';
+import { DISK_TESTS, vmFolderOf } from '../../packages/provision/testing/world.js';
 import { lanNicArgument, macFor, netplanFor, type LanSocket } from './vm-network.js';
 import { ensureImageCaches, hostFromVm, registriesYamlForVm } from './image-cache.js';
 import { randomBytes } from 'crypto';
@@ -32,7 +33,6 @@ import { monitorRefusal } from './vm-monitor.js';
 
 const CACHE_DIR = path.join(path.dirname(new URL(import.meta.url).pathname), '..', '.vm-cache');
 const PINS_FILE = path.join(path.dirname(new URL(import.meta.url).pathname), '..', '..', 'dependencies.pins.json');
-const WORK_DIR = path.join(CACHE_DIR, '..', '.vm-work');
 
 export interface DisposableVm {
   host: string;
@@ -170,8 +170,9 @@ export async function createDisposableVm(name: string, options: DisposableVmOpti
   const caches = options.imageCaches ?? true;
   if (caches) await ensureImageCaches();
 
-  await fs.mkdir(WORK_DIR, { recursive: true });
-  const workDir = await fs.mkdtemp(path.join(WORK_DIR, `disposable-vm-${name}-`));
+  const vms = vmFolderOf(process.env, DISK_TESTS);
+  await fs.mkdir(vms, { recursive: true });
+  const workDir = await fs.mkdtemp(path.join(vms, `disposable-vm-${name}-`));
   const overlayPath = path.join(workDir, 'disk.qcow2');
   const seedPath = path.join(workDir, 'seed.iso');
   const userDataPath = path.join(workDir, 'user-data.yaml');

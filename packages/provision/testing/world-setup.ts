@@ -1,3 +1,4 @@
+import { mkdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { SHARED_VARIABLE } from '@koala/engine-core/testing/shared';
@@ -7,15 +8,26 @@ import { roomStep } from '../src/room.js';
 import { removeSteps, runSteps, type Step } from '../src/steps.js';
 import { terminalReporter } from '../src/terminal-reporter.js';
 import { RUN_NEEDS } from './footprint.js';
-import { leftoversStep, runEnv, runFolder, runFolderStep, runOf, TESTS_FOLDER, type LeftoversOptions, type WorldContext } from './world.js';
+import { DISK_TESTS, leftoversStep, runEnv, runFolder, runFolderStep, runOf, TESTS_FOLDER, type LeftoversOptions, type WorldContext } from './world.js';
 
 const reporter = terminalReporter({ write: (text: string) => process.stderr.write(text) });
 
-export async function startWorld(options: LeftoversOptions): Promise<() => Promise<void>> {
+export interface WorldOptions extends LeftoversOptions {
+  sweep?: boolean;
+}
+
+export async function startWorld(options: WorldOptions): Promise<() => Promise<void>> {
   const outer = tmpdir();
   const run = await runOf(process.pid, join(outer, TESTS_FOLDER), THIS_CHECKOUT);
   const ctx: WorldContext = { commands: localCommands(process.env) };
-  const steps: Step<WorldContext>[] = [runFolderStep(run), leftoversStep(run, options), await roomStep({ id: 'room', for: 'a test run', path: outer, needs: RUN_NEEDS })];
+  await mkdir(DISK_TESTS, { recursive: true });
+  const { sweep = true, ...leftovers } = options;
+  const steps: Step<WorldContext>[] = [
+    runFolderStep(run),
+    runFolderStep({ ...run, root: DISK_TESTS }, 'run-disk-folder'),
+    ...(sweep ? [leftoversStep(run, { ...leftovers, alsoIn: [DISK_TESTS] })] : []),
+    await roomStep({ id: 'room', for: 'a test run', path: outer, needs: RUN_NEEDS }),
+  ];
   await runSteps(steps, ctx, reporter);
   const before = process.env.TMPDIR;
   process.env.TMPDIR = runFolder(run);

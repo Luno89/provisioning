@@ -3,3 +3,9 @@ const MB = 1024 ** 2;
 export const MEASURED_PEAK = 1_363_702_193;
 
 export const RUN_NEEDS = Math.ceil((MEASURED_PEAK * 1.5) / MB) * MB;
+
+const GB = 1024 ** 3;
+
+export const VM_RUN_MEASURED = 96 * GB;
+
+export const VM_RUN_NEEDS = Math.ceil((VM_RUN_MEASURED * 1.25) / GB) * GB;

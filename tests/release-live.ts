@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { Readable } from 'node:stream';
 import { inspect } from 'node:util';
 import { k3sMirror, type K3sMirror } from './lib/k3s-mirror.js';
@@ -696,6 +696,7 @@ async function main(): Promise<void> {
     if (process.argv.includes('--keep')) {
       await root.snapshot(BEFORE_CANDIDATE);
       await instance.snapshot(BEFORE_CANDIDATE);
+      mkdirSync(dirname(RESUME_FILE), { recursive: true });
       writeFileSync(RESUME_FILE, JSON.stringify({ stamp: STAMP, password: PASSWORD, work, previous, previousTag, root: root.state, instance: instance.state, ...c } satisfies Carried));
       note(`kept: both VMs saved as ${BEFORE_CANDIDATE}; once a fix is committed, npm run test:release-live -- --keep --from-candidate starts again from here with the new candidate`);
     }

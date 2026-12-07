@@ -10,7 +10,7 @@ import { localCommands } from '../src/local-commands.js';
 import { removeSteps, runSteps } from '../src/steps.js';
 import { waiting, waitUntil } from '../src/wait-until.js';
 import { memoryReporter } from './memory-reporter.js';
-import { leftoversStep, RUN_VARIABLE, runEnv, runFolder, runFolderStep, runOf, type TestRun } from './world.js';
+import { leftoversStep, RUN_VARIABLE, runEnv, runFolder, runFolderStep, runOf, vmFolderOf, type TestRun } from './world.js';
 
 const children: ChildProcess[] = [];
 const folders: string[] = [];
@@ -79,6 +79,32 @@ describe('the leftovers of this checkout\'s gone runs', () => {
     expect(existsSync(runFolder(killed.run))).toBe(false);
     expect(killed.worker.signalCode).toBe('SIGKILL');
     expect(said).toEqual(expect.arrayContaining([`removed the folder of gone test run ${killed.run.pid}: ${runFolder(killed.run)}`, `stopped process ${killed.worker.pid} (sleep infinity), left by gone test run ${killed.run.pid}`]));
+  });
+
+  it('are removed from every place the world keeps runs, the disk its VMs are on included, and a run still going keeps its own there', async () => {
+    const { root, checkout, ours } = await world();
+    const disk = await made('koala-tests-disk-');
+    const killed = await runningIn(root, checkout);
+    const busy = await runningIn(root, checkout);
+    for (const each of [killed, busy]) {
+      await runSteps([runFolderStep({ ...each.run, root: disk })], ctx, memoryReporter());
+      await writeFile(join(runFolder({ ...each.run, root: disk }), 'disk.qcow2'), 'a VM disk');
+    }
+    killed.maker.kill('SIGKILL');
+    await ended(killed.maker);
+    const reporter = memoryReporter();
+    await runSteps([leftoversStep(ours, { alsoIn: [disk] })], ctx, reporter);
+    expect(existsSync(runFolder({ ...killed.run, root: disk }))).toBe(false);
+    expect(existsSync(join(runFolder({ ...busy.run, root: disk }), 'disk.qcow2'))).toBe(true);
+    expect(reporter.linesOf('leftovers')).toContain(`removed the folder of gone test run ${killed.run.pid}: ${runFolder({ ...killed.run, root: disk })}`);
+  });
+
+  it('give the folder a VM of this run is made in, on the disk the world keeps for VMs, and refuse a VM outside a test run', async () => {
+    const { checkout, ours } = await world();
+    const disk = await made('koala-tests-disk-');
+    expect(vmFolderOf(runEnv(ours), disk)).toBe(join(runFolder({ ...ours, root: disk }), 'vms'));
+    expect(() => vmFolderOf({}, disk)).toThrow(/only inside a test run/);
+    expect(checkout).toBe(ours.checkout);
   });
 
   it('leave a run that is still going alone, its folder and its processes', async () => {
