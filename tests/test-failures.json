@@ -972,5 +972,11 @@
    "at": "2026-12-06T20:04:10.147Z",
    "why": "setting up a Temporal that starts after its setup does > waits, saying why, while nothing answers, then makes the namespace and the search attributes Koala uses once Temporal serves: Failed to start ephemeral server: ephemeral server at 127.0.0.1:41699 did not start within 5s. Make sure another download isn't stuck and delete the temp file.: Server connection error: tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:41699, Os { code: 111, kind: ConnectionRefused, message: \"Connection refused\" }))): transport error: tcp connect error: tcp connect error: Connection refused (os error 111)"
   }
+ ],
+ "packages/provision/testing/container.integration.test.ts": [
+  {
+   "at": "2026-12-07T00:03:43.490Z",
+   "why": "a service that is a container of this run > starts the same container again once it was stopped, keeping what it holds: A web server (web): it does not answer: the connection to it was cut off (ECONNRESET)"
+  }
  ]
 }
