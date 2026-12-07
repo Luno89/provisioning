@@ -427,3 +427,19 @@ The suite's faults:
 ## What is left
 - On a 12 GB machine every upgrade is a stop-first upgrade, and it lasted 23 minutes, not the "few minutes" the person is told. On the go-live watchlist, first: start the new Koala before its setup reapplies every service, or cap the setup's CPU from the start.
 - `tests/lib/memory-budget.ts` sizes VMs from the monitoring charts alone; it counts neither the Koala nor its other services.
+
+# Audit: release-live.ts again (2026-12-07, 05:31 and 07:13 UTC)
+
+## What failed
+Both are recorded as stopped (130, 143), not as failed assertions: each run had failed and then never ended (the hang after `--keep` on the watchlist), and was stopped by its pids.
+- 05:31: the 05:14 run on 12 GB machines, audited above.
+- 07:13: the rehearsal standing in 98f02e46d on a 16 GB machine. The upgrade again stopped the old Koala first, telling root "This machine has 1.6 GB of memory unclaimed, and running 98f02e46db71 and 01b486919070 side by side needs 3.0 GB", and the check of what root heard, which expects the side-by-side path, failed.
+
+## Why
+The rehearsal's machine, not the code under it: a 16 GB machine gives its pods 13.3 GB, the Koala and its services claim 10.6 GB of it (the more of what each pod asks for and what it uses), and side by side needs 3 GB more. A Koala with its services needs about 20 GB to upgrade with no outage.
+
+## Fix
+Lab machines that hold a Koala get 20 GB (25757e941), and the VM suites' budgets carry it.
+
+## What is left
+That a Koala needs about 20 GB to upgrade without an outage, and that the stop-first upgrade took 23 minutes, is first on the go-live watchlist. The hang after a failed `--keep` run is on it too.
