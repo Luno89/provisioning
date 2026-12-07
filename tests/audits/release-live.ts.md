@@ -409,3 +409,21 @@ The suite's faults:
 ## What is left
 - The resume should say at once that its kept state's certificates have expired; on the go-live watchlist.
 - The other platform services and monitoring still declare nothing, after hosting with their memory (owner, 2026-12-06).
+
+# Audit: release-live.ts again (2026-12-07, 04:08 and 05:14 UTC)
+
+## What failed
+- 04:08, the rehearsal from ef6d60057947 on 22b117cbfd95: 140 of 524 requests to the app answered 502 or 404 over two minutes while the instance set itself up again after its upgrade.
+- 05:14, the rehearsal standing in 98f02e46d (the first commit with Traefik's and the apps' CPU) on 22b117cbfd95: 2078 of 3206 requests to the instance and its app failed over 23 minutes.
+
+## Why
+- 04:08: the rehearsal's own design. The Traefik running during the upgrade is the previous release's, set up by its setup, and ef6d60057947 declared no CPU for it, so the setup's load (69 on 4 cores) starved it again; the candidate's values reach Traefik only when its own setup reapplies that stack. No upgrade from ef6d60057947 could pass, and no real root ever ran it, so the rehearsal stood in 98f02e46d.
+- 05:14: the product working as decided, on a machine too small for the path the rehearsal checks. The machine VM had 12 GB; with the 15% the join holds back, 9.9 GB is left for pods, and the Koala and its services ask for 8.8 GB of it. Side by side needs 3 GB more, so the upgrade told root first and stopped the old Koala before starting the new (owner, 2026-12-06, "b"). The Koala and the app behind its edge were then down until the new Koala answered, 23 minutes later, its setup running at a load up to 137. And root was told the machine had "-945885184 B of memory unclaimed".
+
+## Fix
+- The words say "no memory unclaimed" when what runs already claims more than the machine gives pods, never a negative size, tested at unit.
+- Every lab machine that holds a Koala gets 16 GB (`KOALA_MACHINE_MB`), so the rehearsal checks the side-by-side upgrade it is meant to check, and the VM suites' memory budgets carry it.
+
+## What is left
+- On a 12 GB machine every upgrade is a stop-first upgrade, and it lasted 23 minutes, not the "few minutes" the person is told. On the go-live watchlist, first: start the new Koala before its setup reapplies every service, or cap the setup's CPU from the start.
+- `tests/lib/memory-budget.ts` sizes VMs from the monitoring charts alone; it counts neither the Koala nor its other services.

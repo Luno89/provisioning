@@ -128,6 +128,8 @@ export async function firstAccount(atRoot: Side, setupCode: string, account: { e
   return cookie;
 }
 
+export const KOALA_MACHINE_MB = 16384;
+
 export interface KoalaPlaced { vm: DisposableVm; id: string; joined: string }
 
 export interface PlaceKoala { name: string; label: string; address: string; k3sUrl: string; reboots?: boolean; keep: (vm: DisposableVm) => void; gone: () => Promise<string | undefined> }
@@ -137,7 +139,7 @@ export async function ownersKoala(root: LabRootVm, asOwner: Side, atKoala: Side,
   if (adding.status !== 201) throw new Error(`root gave no machine command: ${adding.status} ${adding.body}`);
   const command = (JSON.parse(adding.body) as { command: string }).command;
   if (!/\/machine\.sh \| sh -s -- /.test(command)) throw new Error(`root's machine command is not the join: ${command}`);
-  const vm = await labMachineVm(place.label, root, { memoryMB: 12288, diskGB: 60, address: place.address, ...(place.reboots ? { reboots: true } : {}), keep: place.keep });
+  const vm = await labMachineVm(place.label, root, { memoryMB: KOALA_MACHINE_MB, diskGB: 60, address: place.address, ...(place.reboots ? { reboots: true } : {}), keep: place.keep });
   const joined = await sh(vm, `${command} --yes --k3s-mirror ${place.k3sUrl}`, true);
   const placed = await until('the owner\'s Koala installed on the machine and reporting ready to root', async () => {
     const found = (JSON.parse((await asOwner('/api/instances/mine')).body) as { instance: { id: string; status: string; detail?: string; url: string } | null }).instance;

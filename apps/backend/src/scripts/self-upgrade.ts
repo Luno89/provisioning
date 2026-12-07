@@ -133,7 +133,7 @@ export async function selfUpgrade(deps: SelfUpgradeDeps): Promise<boolean> {
       inputs: chartInputs([bytes, wanted.imageTag, wanted.digest ?? '']),
     };
     const room = await upgradeRoom(deps.cluster, release);
-    if (!room.fits) await report('installing', 'unmeasured' in room ? UPGRADE_WORDS.unmeasured(current, wanted.imageTag, room.unmeasured) : UPGRADE_WORDS.withoutRoom(current, wanted.imageTag, sizeOf(room.unclaimed), sizeOf(room.needs)));
+    if (!room.fits) await report('installing', 'unmeasured' in room ? UPGRADE_WORDS.unmeasured(current, wanted.imageTag, room.unmeasured) : UPGRADE_WORDS.withoutRoom(current, wanted.imageTag, room.unclaimed > 0 ? sizeOf(room.unclaimed) : undefined, sizeOf(room.needs)));
     const placed: ChartRelease = { ...release, values: [...release.values, '--set', `upgrade.sideBySide=${room.fits}`] };
     const upgraded = await runSteps([chartStep({ id: 'upgrade', title: UPGRADE_WORDS.upgrading(current, wanted.imageTag) }, placed)], ctx, logged(log)).then(
       (): Ended => ({ state: 'done' }),

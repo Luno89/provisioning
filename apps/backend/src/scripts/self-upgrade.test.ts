@@ -73,6 +73,15 @@ describe('an instance applying the chart root released for it', () => {
     expect(kube.ran.find((line) => line.startsWith('helm upgrade') && !line.includes('--dry-run'))).toContain('--set upgrade.sideBySide=false');
   });
 
+  it('tells root the machine has no memory unclaimed when what runs already claims more than the machine gives pods, never a negative size', async () => {
+    const root = rootReleasing();
+    const full = { allocatable: '2Gi', pods: [runningPod('luno-backend-old', '1Gi'), runningPod('prometheus', '1536Mi')], usage: [], manifest: NEW_RELEASE };
+    const kube = upgradingCluster([[rolledOut('3', STARTING, false), rolledOut('3', READY, true)]], [], '', undefined, full);
+    expect(await upgrade(root, kube)).toBe(true);
+    expect(root.told[1]).toMatchObject({ status: 'installing', detail: UPGRADE_WORDS.withoutRoom('old111', 'new222', undefined, '2.0 GB') });
+    expect(String(root.told[1]?.detail)).toMatch(/^This machine has no memory unclaimed, and running old111 and new222 side by side needs 2\.0 GB/);
+  });
+
   it('stops the old before starting the new when the machine\'s memory cannot be measured, telling root why first', async () => {
     const root = rootReleasing();
     const kube = upgradingCluster([[rolledOut('3', STARTING, false), rolledOut('3', READY, true)]], [], '', undefined, 'unmeasured');
