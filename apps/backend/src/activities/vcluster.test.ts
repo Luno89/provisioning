@@ -20,6 +20,18 @@ describe('the vcluster chart Koala installs', () => {
     expect(access.helm.mock.calls.map(([, args]) => args.slice(0, 4))).toEqual([['upgrade', '--install', 'ann', join(charts, VCLUSTER_CHART_FILE)]]);
   });
 
+  it('waits for the vcluster\'s sign-in while its Secret is not there yet, and is done once it is', async () => {
+    const access = mock<ClusterAccess>();
+    access.helm.mockResolvedValue('');
+    access.kubectl.mockRejectedValueOnce(new Error('Error from server (NotFound): secrets "vc-ann" not found')).mockResolvedValue('secret/vc-ann');
+    const charts = mkdtempSync(join(tmpdir(), 'koala-charts-'));
+    writeFileSync(join(charts, VCLUSTER_CHART_FILE), 'kept');
+    let slept = 0;
+    await installVcluster(access, NODE, charts, PLACE, async () => { slept += 1; });
+    expect(access.kubectl).toHaveBeenCalledTimes(2);
+    expect(slept).toBe(1);
+  });
+
   it('refuses a fetched chart whose digest is not the pinned one, installing and keeping nothing', async () => {
     const access = mock<ClusterAccess>();
     access.helm.mockImplementation(async (_at, args) => {
