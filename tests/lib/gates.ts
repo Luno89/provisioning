@@ -64,6 +64,7 @@ export interface PushedGates {
   record?: GateRecord | undefined;
   parent?: GateRecord | undefined;
   onlyLedgerSinceParent: boolean;
+  carried?: StepPassed[] | undefined;
 }
 
 export const shippedThrough = (gates: PushedGates): Passed | undefined =>
@@ -169,8 +170,40 @@ export function changedBesidesLedger(porcelain: string): string[] {
     .filter((path) => !LEDGER_FILES.includes(path));
 }
 
-export const checkedThrough = (gates: PushedGates): StepPassed[] =>
-  [...(gates.record?.checked ?? []), ...(gates.onlyLedgerSinceParent ? gates.parent?.checked ?? [] : [])];
+export const checkedThrough = (gates: PushedGates): StepPassed[] => {
+  const found: StepPassed[] = [];
+  for (const step of [...(gates.record?.checked ?? []), ...(gates.onlyLedgerSinceParent ? gates.parent?.checked ?? [] : []), ...(gates.carried ?? [])]) {
+    if (!found.some((passed) => passed.script === step.script)) found.push(step);
+  }
+  return found;
+};
+
+export const GATED_STEPS: readonly GateStep[] = [...SHIP_STEPS, ...RELEASE_STEPS];
+
+const TIER_SCRIPTS = ['lint', 'test:unit', 'test:integration:coupled', 'test:coupling'];
+const CODE_SCRIPTS = ['lint', 'test:unit'];
+const RUNNERS = ['tests/lib/run-live.ts', 'tests/lib/run-live-signals.ts', 'tests/lib/vm-rounds.ts'];
+const TIER_TEST = /(\.(test|integration\.test|component\.test|contract\.test|container\.test)\.tsx?$)|(\/testing\/)/;
+
+export const suiteFileOf = (script: string): string | undefined => (/^test:.+-live$/.test(script) ? `tests/${shortName(script)}.ts` : undefined);
+
+export function rerunBy(changed: readonly string[], steps: readonly GateStep[], reaches: (script: string, path: string) => boolean): Set<string> {
+  const rerun = new Set<string>();
+  const all = steps.map((step) => step.script);
+  for (const path of changed) {
+    if (LEDGER_FILES.includes(path) || path.endsWith('.md')) continue;
+    const suite = steps.find((step) => suiteFileOf(step.script) === path);
+    if (suite) { for (const script of [...CODE_SCRIPTS, suite.script]) rerun.add(script); continue; }
+    if (TIER_TEST.test(path)) { for (const script of TIER_SCRIPTS) rerun.add(script); continue; }
+    if (path.startsWith('tests/') && !RUNNERS.includes(path)) {
+      for (const script of TIER_SCRIPTS) rerun.add(script);
+      for (const step of steps) if (suiteFileOf(step.script) && reaches(step.script, path)) rerun.add(step.script);
+      continue;
+    }
+    for (const script of all) rerun.add(script);
+  }
+  return rerun;
+}
 
 export const LOWER_STEPS: readonly GateStep[] = [...UNIT_STEPS, ...INTEGRATION_STEPS, ...LAYER_STEPS];
 

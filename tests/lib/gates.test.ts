@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { vmSuiteRefusal, checksToRun, E2E_STEPS, unmetNeeds, shipPlan, shipRun, stepFailed, changedBesidesLedger, HOTFIX_STEPS, productionVulnerabilities, takeNowLines, judgeVulnerabilities, compareVersions, fixOf, waitingLines, ignoredRefusal, leaksRefusal, NO_COMMIT, nextVersion, pushedRange, onlyLedger, pushRefusal, RELEASE_SIGNERS, RELEASE_STEPS, SHIP_STEPS, checkedThrough, stillToRun, roundsOf, signingKeyProblem, TAG_SIGNATURE, tagMessage, unsignedTagRefusal } from './gates.js';
+import { rerunBy, GATED_STEPS, vmSuiteRefusal, checksToRun, E2E_STEPS, unmetNeeds, shipPlan, shipRun, stepFailed, changedBesidesLedger, HOTFIX_STEPS, productionVulnerabilities, takeNowLines, judgeVulnerabilities, compareVersions, fixOf, waitingLines, ignoredRefusal, leaksRefusal, NO_COMMIT, nextVersion, pushedRange, onlyLedger, pushRefusal, RELEASE_SIGNERS, RELEASE_STEPS, SHIP_STEPS, checkedThrough, stillToRun, roundsOf, signingKeyProblem, TAG_SIGNATURE, tagMessage, unsignedTagRefusal } from './gates.js';
 import { VM_SUITES } from './vm-rounds.js';
 import { KOALA_MACHINE_MB } from './lab-root.js';
 
@@ -375,3 +375,31 @@ describe('a VM suite, the top layer, starting only once every layer below it pas
     for (const suite of VM_SUITES) expect(vmSuiteRefusal(`test:${suite.script}`, C, gates([]), [])).toBeDefined();
   });
 });
+
+describe('which steps the changes of a commit make run again', () => {
+  const reaches = (script: string, path: string) => script === 'test:release-live' && path === 'tests/lib/release-lab.ts';
+  const rerun = (...changed: string[]) => [...rerunBy(changed, GATED_STEPS, reaches)].sort();
+  const every = GATED_STEPS.map((step) => step.script).sort();
+
+  it('reruns nothing for the ledgers and notes', () => {
+    expect(rerun('tests/last-passed.json', 'tests/audits/restore-live.ts.md', 'CLAUDE.md')).toEqual([]);
+  });
+
+  it('reruns a suite whose own file changed, with lint and typecheck, and no other suite', () => {
+    expect(rerun('tests/restore-live.ts')).toEqual(['lint', 'test:restore-live', 'test:unit']);
+  });
+
+  it('reruns the tiers for a tier test, and no live or VM suite', () => {
+    expect(rerun('apps/backend/src/platform/store.integration.test.ts')).toEqual(['lint', 'test:coupling', 'test:integration:coupled', 'test:unit']);
+  });
+
+  it('reruns the tiers and the suites that import a helper the helper changed in', () => {
+    expect(rerun('tests/lib/release-lab.ts')).toEqual(['lint', 'test:coupling', 'test:integration:coupled', 'test:release-live', 'test:unit']);
+  });
+
+  it('reruns every step for source, and for what runs the live suites', () => {
+    expect(rerun('apps/backend/src/platform/store.ts')).toEqual(every);
+    expect(rerun('tests/lib/run-live.ts')).toEqual(every);
+  });
+});
+

@@ -10,6 +10,14 @@ import { checkedThrough } from './gates.js';
 const repos: string[] = [];
 const run = (repo: string, ...args: string[]) => execFileSync('git', args, { cwd: repo, encoding: 'utf8' }).trim();
 
+function commit(repo: string, file: string, content: string, message: string): string {
+  mkdirSync(join(repo, file, '..'), { recursive: true });
+  writeFileSync(join(repo, file), content);
+  run(repo, 'add', '-A');
+  run(repo, '-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', message);
+  return run(repo, 'rev-parse', 'HEAD');
+}
+
 function repoWith(files: Record<string, string>, gitignore: string): string {
   const repo = mkdtempSync(join(tmpdir(), 'ignored-in-'));
   repos.push(repo);
@@ -64,13 +72,6 @@ describe('what Gitleaks finds in the commits a push adds', () => {
 });
 
 describe('which commit a step\'s pass belongs to', () => {
-  const commit = (repo: string, file: string, content: string, message: string): string => {
-    mkdirSync(join(repo, file, '..'), { recursive: true });
-    writeFileSync(join(repo, file), content);
-    run(repo, 'add', '-A');
-    run(repo, '-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', message);
-    return run(repo, 'rev-parse', 'HEAD');
-  };
 
   it('is the last commit that changed code, through any number of ledger-only commits on top, and never across a code change', () => {
     const repo = mkdtempSync(join(tmpdir(), 'gate-passes-'));
@@ -85,6 +86,31 @@ describe('which commit a step\'s pass belongs to', () => {
     const changed = commit(repo, 'src/a.ts', 'two', 'more code');
     expect(codeCommitOf(repo, changed)).toBe(changed);
     expect(checkedThrough(pushedGates(repo, changed))).toEqual([]);
+  });
+});
+
+describe('which passes a new commit keeps', () => {
+  const kept = (repo: string, at: string): string[] => checkedThrough(pushedGates(repo, at)).map((step) => step.script).sort();
+  const passed = (...scripts: string[]) => scripts.map((script) => ({ name: script, script, minutes: 1 }));
+
+  it('keeps every pass a commit does not touch: a suite\'s own file reruns only that suite and the tiers, a note nothing, a helper the suites that import it, and source everything', () => {
+    const repo = mkdtempSync(join(tmpdir(), 'gate-carry-'));
+    repos.push(repo);
+    run(repo, 'init', '-q');
+    commit(repo, 'src/a.ts', 'one', 'code');
+    commit(repo, 'tests/lib/helper.ts', 'export const a = 1;', 'helper');
+    commit(repo, 'tests/release-live.ts', "import { a } from './lib/helper.js';", 'rehearsal');
+    const recorded = commit(repo, 'tests/restore-live.ts', "import { b } from './lib/other.js';", 'restore drill');
+    writeRecord(repo, { commit: recorded, checked: passed('lint', 'test:unit', 'test:integration:coupled', 'test:coupling', 'test:release-live', 'test:restore-live') });
+    const suite = commit(repo, 'tests/restore-live.ts', "import { b } from './lib/other.js'; b();", 'the drill waits');
+    expect(kept(repo, suite)).toEqual(['test:integration:coupled', 'test:coupling', 'test:release-live'].sort());
+    const note = commit(repo, 'docs/notes.md', 'why', 'a note');
+    expect(kept(repo, note)).toEqual(['test:integration:coupled', 'test:coupling', 'test:release-live'].sort());
+    const helper = commit(repo, 'tests/lib/helper.ts', 'export const a = 2;', 'the helper changes');
+    expect(kept(repo, helper)).toEqual([]);
+    writeRecord(repo, { commit: helper, checked: passed('lint', 'test:unit', 'test:integration:coupled', 'test:coupling', 'test:release-live', 'test:restore-live') });
+    const source = commit(repo, 'src/a.ts', 'two', 'more code');
+    expect(kept(repo, source)).toEqual([]);
   });
 });
 

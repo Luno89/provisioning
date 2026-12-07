@@ -4,8 +4,8 @@ import { containersOn } from '@koala/provision/testing/containers';
 import { here } from './processes.js';
 import { createWriteStream, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readlinkSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
-import { changedBesidesLedger, LEDGER_FILES, onlyLedger, RELEASE_SIGNERS, stepFailed, unmetNeeds, type GateRecord, type GateStep, type PushedGates, type StepPassed, productionVulnerabilities, type Vulnerability } from './gates.js';
+import { join, posix, resolve } from 'node:path';
+import { changedBesidesLedger, GATED_STEPS, LEDGER_FILES, onlyLedger, RELEASE_SIGNERS, rerunBy, suiteFileOf, stepFailed, unmetNeeds, type GateRecord, type GateStep, type PushedGates, type StepPassed, productionVulnerabilities, type Vulnerability } from './gates.js';
 import { imageTagOf, rehearsedRootFrom, type RehearsedRoot } from './release-lab.js';
 import { auditFileOf, auditRefusal, FAILURES_FILE, ledgerCheckout, owedAudits, type Failures } from './audits.js';
 import { DEV_OWNER_FILE, devKoalaCheckout, devOwnerSignIn, devRootApi } from './dev-stack.js';
@@ -70,12 +70,58 @@ export function codeCommitOf(repo: string, commit: string): string {
   }
 }
 
+const RELATIVE_IMPORT = /(?:from|import)\s*\(?\s*['"](\.{1,2}\/[^'"]+)['"]/g;
+
+function reachedFrom(repo: string, commit: string, entry: string): Set<string> {
+  const reached = new Set<string>();
+  const waiting = [entry];
+  while (waiting.length) {
+    const file = waiting.pop()!;
+    if (reached.has(file)) continue;
+    let text: string;
+    try { text = gitOut(repo, ['show', `${commit}:${file}`]); } catch { continue; }
+    reached.add(file);
+    for (const found of text.matchAll(RELATIVE_IMPORT)) {
+      const target = posix.normalize(posix.join(posix.dirname(file), found[1]!)).replace(/\.js$/, '.ts');
+      waiting.push(target);
+    }
+  }
+  return reached;
+}
+
+function carriedTo(repo: string, commit: string): StepPassed[] {
+  let since: string | undefined;
+  try { since = git(repo, ['describe', '--tags', '--abbrev=0', '--match', 'v*', commit]); } catch { since = undefined; }
+  const ancestors = gitOut(repo, ['rev-list', since ? `${since}..${commit}` : commit]).split('\n').filter((line) => line && line !== commit);
+  const reachedBy = new Map<string, Set<string>>();
+  const reaches = (script: string, path: string): boolean => {
+    const entry = suiteFileOf(script);
+    if (!entry) return false;
+    if (!reachedBy.has(script)) reachedBy.set(script, reachedFrom(repo, commit, entry));
+    return reachedBy.get(script)!.has(path);
+  };
+  const decided = new Set<string>();
+  const carried: StepPassed[] = [];
+  for (const ancestor of ancestors) {
+    const passed = readRecord(repo, ancestor)?.checked ?? [];
+    const open = passed.filter((step) => !decided.has(step.script));
+    if (open.length === 0) continue;
+    const rerun = rerunBy(git(repo, ['diff', '--name-only', ancestor, commit]).split('\n').filter(Boolean), GATED_STEPS, reaches);
+    for (const step of open) {
+      decided.add(step.script);
+      if (!rerun.has(step.script)) carried.push(step);
+    }
+  }
+  return carried;
+}
+
 export function pushedGates(repo: string, commit: string): PushedGates {
   const code = codeCommitOf(repo, commit);
-  if (code !== commit) return { record: readRecord(repo, commit), parent: readRecord(repo, code), onlyLedgerSinceParent: true };
+  const carried = carriedTo(repo, commit);
+  if (code !== commit) return { record: readRecord(repo, commit), parent: readRecord(repo, code), onlyLedgerSinceParent: true, carried };
   let parent: string | undefined;
   try { parent = git(repo, ['rev-parse', '--verify', '--quiet', `${commit}^`]); } catch { parent = undefined; }
-  return { record: readRecord(repo, commit), parent: parent ? readRecord(repo, parent) : undefined, onlyLedgerSinceParent: false };
+  return { record: readRecord(repo, commit), parent: parent ? readRecord(repo, parent) : undefined, onlyLedgerSinceParent: false, carried };
 }
 
 export function ignoredIn(repo: string, commit: string): string[] {
