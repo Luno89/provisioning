@@ -759,6 +759,10 @@
   {
    "at": "2026-12-07T07:13:24.435Z",
    "why": "exited with code 143"
+  },
+  {
+   "at": "2026-12-07T08:45:27.914Z",
+   "why": "exited with code 130"
   }
  ],
  "tests/root-steps/packages.container.test.ts": [
