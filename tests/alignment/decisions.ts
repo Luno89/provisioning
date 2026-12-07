@@ -912,4 +912,14 @@ export const DECISIONS: Decision[] = [
     ],
     reading: 'An upgrade drops no request still stands. Until it is fixed after the release, the rehearsal passes an instance upgrade whose dropped requests all fall within 10 seconds, as the side-by-side upgrade on a 20 GB machine dropped 16 of 452 in 8 seconds while the new image was pulled and the machine stalled on its disk. The rollback still drops none. The fix, pulling the new image before the upgrade and finding the disk stall, is on the go-live watchlist.',
   },
+  {
+    id: 'passes-kept-for-what-a-commit-leaves',
+    subject: 'which passed gates a new commit makes run again, and how a test run finds what gone runs left',
+    terms: ['only invalidate gates it touches', 'proper cleanup after each run'],
+    words: [
+      { at: '2026-12-07T22:50', text: "Thats really dumb if the tests aren't doing a proper cleanup after each run, we've talked about how to figure out state like at least ten times and we were supposed to have coalesed the implementations together right? yeah the commit should only invalidate gates it touches and tests shouldn't count at all, pretty sure we've talked about that too" },
+      { at: '2026-12-07T22:53', text: 'Yep that sounds right to me' },
+    ],
+    reading: 'A commit makes a gate run again only when it changes what that gate runs. A changed source file reruns the steps that run it: the unit and integration tiers by what each test file was gathered running, the live and VM suites when it is in the image, chart or scripts they run. A changed test file reruns only the step that runs it, and every other step keeps its pass. Ledgers, docs and plans rerun nothing. The VM suites set up their world through the same steps as the tiers, so what a gone or stopped VM run left (its disks and VMs) is found and removed before the next, and the room they need is checked on the disk they use.',
+  },
 ];

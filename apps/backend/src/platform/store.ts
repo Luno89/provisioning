@@ -7,6 +7,28 @@ import type { MigrationRecord } from './lib/migrations.js';
 import { attemptsKeptUntil, type LockoutRule, type SignInAttempts } from './lib/http-limits.js';
 import { isDependencyId, type DependencyStateRow } from './lib/dependencies.js';
 
+const crashWith = (failure: Error): void => { setImmediate(() => { throw failure; }); };
+
+export function answeringOnce<S extends SessionStore>(store: S): S {
+  const read = store.get.bind(store);
+  store.get = (sid, callback) => {
+    let answered = false;
+    read(sid, (err, value) => {
+      if (answered) {
+        crashWith(new Error('the session store answered a read a second time', { cause: err }));
+        return;
+      }
+      answered = true;
+      try {
+        callback(err, value);
+      } catch (thrown) {
+        crashWith(new Error('what a session was read for failed after the session store answered', { cause: thrown }));
+      }
+    });
+  };
+  return store;
+}
+
 export interface PlatformStore extends AreaStore {
   hasMigration(name: string): Promise<boolean>;
   recordMigration(record: MigrationRecord): Promise<void>;
@@ -49,7 +71,7 @@ export class MongoPlatformStore implements PlatformStore {
   browserSessions(): SessionStore {
     const db = this.db();
     if (this.sessionStore?.db !== db) {
-      this.sessionStore = { db, store: MongoStore.create({ client: db.client, dbName: db.databaseName, collectionName: BROWSER_SESSIONS, stringify: false, ttl: BROWSER_SESSION_SECONDS, autoRemove: 'native' }) };
+      this.sessionStore = { db, store: answeringOnce(MongoStore.create({ client: db.client, dbName: db.databaseName, collectionName: BROWSER_SESSIONS, stringify: false, ttl: BROWSER_SESSION_SECONDS, autoRemove: 'native' })) };
     }
     return this.sessionStore.store;
   }

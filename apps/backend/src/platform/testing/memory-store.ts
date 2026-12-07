@@ -2,7 +2,7 @@ import session from 'express-session';
 import { heldBy, heldOf, type BrowserSessionsOf, type HeldSession } from '../lib/browser-session.js';
 import { attemptsKeptUntil, type LockoutRule, type SignInAttempts } from '../lib/http-limits.js';
 import type { MigrationRecord } from '../lib/migrations.js';
-import type { PlatformStore } from '../store.js';
+import { answeringOnce, type PlatformStore } from '../store.js';
 import type { DependencyStateRow } from '../lib/dependencies.js';
 import { asStored } from './as-stored.js';
 import { copied } from './memory-records.js';
@@ -28,7 +28,7 @@ export class MemoryPlatformStore implements PlatformStore {
 
   async ensureIndexes(): Promise<void> {}
 
-  private readonly sessions = new session.MemoryStore();
+  private readonly sessions = answeringOnce(new session.MemoryStore());
 
   browserSessions(): session.Store {
     return this.sessions;

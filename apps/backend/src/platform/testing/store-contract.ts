@@ -58,6 +58,28 @@ export function platformStoreContract(make: () => Promise<PlatformStore>): void 
       expect(await got(store, 'never-made')).toBeUndefined();
     });
 
+    it('answers a session it is asked for once, and what it hands the session to throwing crashes the process with that cause', async () => {
+      const store = await make();
+      await put(store, 'b1', held('ann', 'root-1'));
+      const answers: unknown[] = [];
+      const theirs = process.listeners('uncaughtException');
+      const crashed = new Promise<unknown>((settle) => {
+        process.removeAllListeners('uncaughtException');
+        process.once('uncaughtException', (failure) => {
+          for (const listener of theirs) process.on('uncaughtException', listener);
+          settle(failure);
+        });
+      });
+      store.browserSessions().get('b1', (err: unknown, value) => {
+        answers.push(err ?? value);
+        throw new Error('the socket request it was read for failed after it was answered');
+      });
+      expect(await crashed).toMatchObject({ message: 'what a session was read for failed after the session store answered', cause: { message: 'the socket request it was read for failed after it was answered' } });
+      await put(store, 'b2', held('bob', 'root-2'));
+      expect(answers).toHaveLength(1);
+      expect(answers[0]).toMatchObject({ person: { sub: 'ann' } });
+    });
+
     it('ends every session of a person, or every session of one sign-in at root, and leaves the others alone', async () => {
       const store = await make();
       await put(store, 'b1', held('ann', 'root-1'));
