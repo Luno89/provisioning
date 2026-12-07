@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { lockHolder, rootSnapshotKey, snapshotVerdict, type RootInputs } from './root-snapshot.js';
+import { rootSnapshotKey, snapshotVerdict, type RootInputs } from './root-snapshot.js';
 
 const COMMIT = 'e918e954c39100000000000000000000000000aa';
 const plain: RootInputs = { env: {}, composeEnv: {}, backendEnv: {} };
@@ -48,15 +48,5 @@ describe('whether a suite boots from a root\'s snapshot', () => {
     expect(() => snapshotVerdict(JSON.stringify({ inputs: plain, setupCode: 'K' }), COMMIT, plain)).toThrow('the root snapshot\'s record names no commit, so which commit it is cannot be told');
     expect(() => snapshotVerdict(JSON.stringify({ commit: COMMIT, inputs: plain, identity }), COMMIT, plain)).toThrow('the root snapshot\'s record names no setup code, so its root cannot be signed up to');
     expect(() => snapshotVerdict(JSON.stringify({ commit: COMMIT, inputs: plain, setupCode: 'K' }), COMMIT, plain)).toThrow('the root snapshot\'s record keeps no key or network addresses of the root it was made from, so a copy of it cannot be reached');
-  });
-});
-
-describe('who holds the lock on bootstrapping a root\'s snapshot', () => {
-  it('is the process named in it while that process runs, and nobody once it has gone or when nothing holds it', () => {
-    const running = (pid: number) => pid === 4242;
-    expect(lockHolder('4242', running)).toBe(4242);
-    expect(lockHolder('5151', running)).toBeUndefined();
-    expect(lockHolder(undefined, running)).toBeUndefined();
-    expect(lockHolder('not a pid', running)).toBeUndefined();
   });
 });

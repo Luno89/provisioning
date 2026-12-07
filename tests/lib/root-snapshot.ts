@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto';
-import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync, writeSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { VmIdentity } from './disposable-vm.js';
-import { until, waiting } from './until.js';
+import { locked, readIfThere } from './file-lock.js';
 
 export interface RootInputs {
   env: Record<string, string>;
@@ -39,49 +39,6 @@ export function snapshotVerdict(recorded: string | undefined, commit: string, in
   if (record.commit !== commit) return { rebuild: `the snapshot is of ${record.commit}, not ${commit}, the commit under test` };
   if (!record.inputs || canonical(record.inputs) !== canonical(inputs)) return { rebuild: 'the snapshot was bootstrapped with other inputs than this suite gives' };
   return { use: record as RootSnapshot };
-}
-
-export function lockHolder(held: string | undefined, running: (pid: number) => boolean): number | undefined {
-  const pid = Number(held?.trim());
-  return Number.isInteger(pid) && pid > 0 && running(pid) ? pid : undefined;
-}
-
-const running = (pid: number): boolean => {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
-};
-
-const readIfThere = (file: string): string | undefined => (existsSync(file) ? readFileSync(file, 'utf8') : undefined);
-
-async function locked<T>(lock: string, what: string, work: () => Promise<T>): Promise<T> {
-  for (;;) {
-    try {
-      const fd = openSync(lock, 'wx');
-      writeSync(fd, String(process.pid));
-      closeSync(fd);
-      break;
-    } catch (err) {
-      if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err;
-      const holder = lockHolder(readIfThere(lock), running);
-      if (holder === undefined) {
-        rmSync(lock, { force: true });
-        continue;
-      }
-      await until(`${what}, which process ${holder} is bootstrapping`, async () => {
-        if (!existsSync(lock)) return true;
-        return lockHolder(readIfThere(lock), running) === undefined ? true : waiting(`process ${holder} still bootstraps it`);
-      }, async () => undefined);
-    }
-  }
-  try {
-    return await work();
-  } finally {
-    rmSync(lock, { force: true });
-  }
 }
 
 export interface BootstrappedRoot { disk: string; record: RootSnapshot }

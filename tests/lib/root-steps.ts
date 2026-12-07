@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
-import { appendFileSync, existsSync, readdirSync, readFileSync, renameSync, rmSync, copyFileSync } from 'node:fs';
+import { appendFileSync, existsSync, readdirSync, readFileSync, rmSync, copyFileSync } from 'node:fs';
+import { keptOnce } from './file-lock.js';
 import { join, resolve } from 'node:path';
 import { createDisposableVm, type DisposableVm } from './disposable-vm.js';
 
@@ -89,21 +90,22 @@ export async function rootBase(): Promise<string> {
   const name = `${BASE_PREFIX}${rootBaseKey(BUILT_FROM.map((file) => readFileSync(join(ROOT, file))), await repositoryRevisions())}.qcow2`;
   const base = join(CACHE, name);
   if (existsSync(base)) return base;
-  const vm = await createDisposableVm('root-base', { os: 'almalinux-10', memoryMB: 4096, cpus: 2, diskGB: 40, imageCaches: false });
-  try {
-    await pushScripts(vm);
-    const built = await inStepVm(vm, `sudo bash ${STEP_REPO}/scripts/root-node/almalinux.sh /etc/os-release && sudo bash ${STEP_REPO}/scripts/root-node/packages.sh && sudo dnf -y -q upgrade --security 'kernel*'`);
-    if (built.code !== 0) throw new Error(`root's packages did not install on the base image (${built.code}):\n${built.out.slice(-4000)}`);
-    await inStepVm(vm, 'sudo rm -rf /opt/koala-steps && sudo sync && sudo poweroff');
-    if (!vm.exited) throw new Error('the base image VM was not started by this process, so its power-off cannot be heard');
-    await vm.exited;
-    copyFileSync(join(vm.state.workDir, 'disk.qcow2'), `${base}.partial`);
-    renameSync(`${base}.partial`, base);
-    for (const older of readdirSync(CACHE).filter((file) => file.startsWith(BASE_PREFIX) && file !== name && !file.endsWith('.partial'))) rmSync(join(CACHE, older), { force: true });
-    return base;
-  } finally {
-    await vm.destroy();
-  }
+  await keptOnce(base, "root's base image", async (into) => {
+    const vm = await createDisposableVm('root-base', { os: 'almalinux-10', memoryMB: 4096, cpus: 2, diskGB: 40, imageCaches: false });
+    try {
+      await pushScripts(vm);
+      const built = await inStepVm(vm, `sudo bash ${STEP_REPO}/scripts/root-node/almalinux.sh /etc/os-release && sudo bash ${STEP_REPO}/scripts/root-node/packages.sh && sudo dnf -y -q upgrade --security 'kernel*'`);
+      if (built.code !== 0) throw new Error(`root's packages did not install on the base image (${built.code}):\n${built.out.slice(-4000)}`);
+      await inStepVm(vm, 'sudo rm -rf /opt/koala-steps && sudo sync && sudo poweroff');
+      if (!vm.exited) throw new Error('the base image VM was not started by this process, so its power-off cannot be heard');
+      await vm.exited;
+      copyFileSync(join(vm.state.workDir, 'disk.qcow2'), into);
+    } finally {
+      await vm.destroy();
+    }
+  });
+  for (const older of readdirSync(CACHE).filter((file) => file.startsWith(BASE_PREFIX) && file !== name && file.endsWith('.qcow2'))) rmSync(join(CACHE, older), { force: true });
+  return base;
 }
 
 export async function stepVm(name: string): Promise<DisposableVm> {
