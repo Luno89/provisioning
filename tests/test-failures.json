@@ -1002,5 +1002,11 @@
    "at": "2026-12-07T00:03:43.490Z",
    "why": "a service that is a container of this run > starts the same container again once it was stopped, keeping what it holds: A web server (web): it does not answer: the connection to it was cut off (ECONNRESET)"
   }
+ ],
+ "tests/root-steps/k3s.container.test.ts": [
+  {
+   "at": "2026-12-07T14:20:47.340Z",
+   "why": ""
+  }
  ]
 }
