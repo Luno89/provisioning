@@ -7,7 +7,7 @@ import { localCommands } from '../src/local-commands.js';
 import { serviceStep } from '../src/service.js';
 import { removeSteps, runSteps, StepFailed, type Step } from '../src/steps.js';
 
-const IMAGE = 'alpine:3.20';
+const IMAGE = 'busybox:1.37';
 const ctx = { commands: localCommands(process.env) };
 const made: Step<typeof ctx>[] = [];
 afterEach(async () => { await removeSteps(made.splice(0), ctx, memoryReporter()); });
@@ -29,7 +29,7 @@ function served(command: readonly string[]): { container: ContainerProvider; ste
   return { container, step };
 }
 
-const HTTPD = ['sh', '-c', 'while true; do printf "HTTP/1.0 200 OK\\r\\n\\r\\nok" | nc -l -p 8080; done'];
+const HTTPD = ['httpd', '-f', '-p', '8080', '-h', '/tmp'];
 
 describe('a service that is a container of this run', () => {
   it('is run, answers on the port it publishes, and its removal takes the container away', async () => {
