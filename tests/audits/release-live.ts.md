@@ -443,3 +443,17 @@ Lab machines that hold a Koala get 20 GB (25757e941), and the VM suites' budgets
 
 ## What is left
 That a Koala needs about 20 GB to upgrade without an outage, and that the stop-first upgrade took 23 minutes, is first on the go-live watchlist. The hang after a failed `--keep` run is on it too.
+
+# Audit: release-live.ts again (2026-12-07, the 20 GB run, upgrade at 08:41)
+
+## What failed
+The rehearsal standing in 98f02e46d on a 20 GB machine: the upgrade ran side by side as it should, and 436 of 452 requests through root's Caddy answered. The 16 that did not all got 502 between 08:41:50 and 08:41:58, on both the instance's and its app's address.
+
+## Why
+Not the switch from old to new: the old backend was still the one serving, and the new pod was still pulling its image until 08:42:29. In the same seconds k3s logged slow SQL and API server handler timeouts (08:41:41 to 08:42:01) and the Prometheus and Temporal probes failed, so the machine most likely stalled on its disk while the image was written.
+
+## Fix
+Owner's call (register `upgrade-gap-until-hosted`): the release goes out with the rehearsal passing an upgrade whose dropped requests all fall within 10 seconds; the rollback still drops none. The rule is held in `tests/lib/dropped-requests.ts`, unit-tested.
+
+## What is left
+Pulling the new image before the upgrade starts and finding the disk stall, then the allowance back to zero: first on the go-live watchlist.

@@ -903,4 +903,13 @@ export const DECISIONS: Decision[] = [
       { path: 'tests/tiers/slow.json', rule: '*', from: 7, to: 8 },
     ],
   },
+  {
+    id: 'upgrade-gap-until-hosted',
+    subject: 'the requests the release rehearsal lets an instance upgrade drop until root is hosted',
+    terms: ['1 is fine for now'],
+    words: [
+      { at: '2026-12-07T13:57', text: 'Yeah 1 is fine for now' },
+    ],
+    reading: 'An upgrade drops no request still stands. Until it is fixed after the release, the rehearsal passes an instance upgrade whose dropped requests all fall within 10 seconds, as the side-by-side upgrade on a 20 GB machine dropped 16 of 452 in 8 seconds while the new image was pulled and the machine stalled on its disk. The rollback still drops none. The fix, pulling the new image before the upgrade and finding the disk stall, is on the go-live watchlist.',
+  },
 ];

@@ -18,9 +18,11 @@ import { answeringIn, nodePortsOf, probeCommand } from './lib/node-ports.js';
 import { activeSince } from '../apps/local-agent/src/join/steps/service.js';
 import { until, Hopeless, waiting } from './lib/until.js';
 import { labFetch } from './lib/lab-fetch.js';
+import { droppedPastGap, type Miss } from './lib/dropped-requests.js';
 import { instanceServiceToken } from './lib/instance-token.js';
 import { signInWithPassword } from '../apps/backend/src/accounts/services/sign-in/password-at-root.js';
 
+const UPGRADE_GAP_ALLOWED_MS = 10_000;
 const REPO = resolve(new URL('.', import.meta.url).pathname, '..');
 const PREVIOUS_REF = process.env.RELEASE_LIVE_PREVIOUS ?? execFileSync('git', ['describe', '--tags', '--abbrev=0', '--match', 'v*', 'HEAD'], { cwd: REPO, encoding: 'utf8' }).trim();
 const UNHOSTED = unhostable(PREVIOUS_REF);
@@ -302,17 +304,18 @@ async function main(): Promise<void> {
       return notReady.length === 0 ? true : waiting(`not ready: ${notReady.join(', ')}`);
     }, gone);
   };
-  const keepAsking = (during: string) => {
-    const misses: string[] = [];
+  const keepAsking = (during: string, allowedGapMs: number) => {
+    const misses: Miss[] = [];
     const pending = new Set<Promise<void>>();
     let asked = 0;
     const ask = () => {
       for (const [host, path] of [[instanceHost, '/api/auth/sign-in'], [appHost, '/']] as const) {
         asked += 1;
-        const at = new Date().toISOString();
+        const when = new Date();
+        const at = when.toISOString();
         const answered: Promise<void> = https(host, path).then(
-          (answer) => { if (answer.status >= 400) misses.push(`${at} https://${host}${path} answered ${answer.status}: ${answer.body.slice(0, 120)}`); },
-          (err: Error) => { misses.push(`${at} https://${host}${path} failed: ${err.message}`); },
+          (answer) => { if (answer.status >= 400) misses.push({ at: when, what: `${at} https://${host}${path} answered ${answer.status}: ${answer.body.slice(0, 120)}` }); },
+          (err: Error) => { misses.push({ at: when, what: `${at} https://${host}${path} failed: ${err.message}` }); },
         ).finally(() => { pending.delete(answered); });
         pending.add(answered);
       }
@@ -323,7 +326,7 @@ async function main(): Promise<void> {
       clearInterval(timer);
       await until(`every request asked while ${during} answered`, async () => (pending.size ? waiting(`${pending.size} still unanswered`) : true), gone);
       note(`${asked - misses.length} of ${asked} requests through root's Caddy to the instance and its app answered while ${during}`);
-      assert.deepEqual(misses, [], `requests through root's Caddy were dropped while ${during}`);
+      assert.deepEqual(droppedPastGap(misses, allowedGapMs), [], `requests through root's Caddy were dropped for ${allowedGapMs / 1000} s or more while ${during}`);
     };
   };
   const instanceMachine = async (id: string): Promise<Machine | undefined> => json<Machine[]>(await onInstance('/api/mesh/local-agents')).find((machine) => machine.id === id);
@@ -786,7 +789,7 @@ async function main(): Promise<void> {
   note(`on ${previousTag} the machine runs the agent its Koala names, ${previousAgent.slice(0, 12)}, as pid ${ranBefore.pid}`);
 
   step(`the instance upgrades itself through the real check-in, from ${previousTag} to ${candidateTag}`);
-  const askedThroughUpgrade = keepAsking(`the instance upgraded from ${previousTag} to ${candidateTag}`);
+  const askedThroughUpgrade = keepAsking(`the instance upgraded from ${previousTag} to ${candidateTag}`, UPGRADE_GAP_ALLOWED_MS);
   const upgraded = await checkIn('upgrade-to-candidate');
   note(`root heard: ${upgraded.trail.map((report) => `${report.status} "${report.detail}"`).join(' → ')}`);
   assert.ok(upgraded.ended.includes('Complete'), `the upgrade job did not complete: ${upgraded.ended}`);
@@ -856,7 +859,7 @@ async function main(): Promise<void> {
 
   step(`${nothing} picked in the instance's Settings: the instance starts its check-in at once, the release fails, it rolls itself back, tells root, and stays at its addresses`);
   const stopWatching = await watchReports();
-  const askedThroughRollback = keepAsking(`${nothing} failed and the instance rolled itself back to ${candidateTag}`);
+  const askedThroughRollback = keepAsking(`${nothing} failed and the instance rolled itself back to ${candidateTag}`, 0);
   const picked = await changeUpdates({ version: nothing });
   assert.equal(picked.target, nothing);
   assert.match(picked.checking ?? '', /^instance-self-upgrade-/, `picking a release started no check-in: ${JSON.stringify(picked)}`);
