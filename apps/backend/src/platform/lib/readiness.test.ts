@@ -1,12 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { readinessVerdict } from './readiness.js';
 
-const unready = (waitingOn: unknown[]) => JSON.stringify({ ready: false, waitingOn });
+const unready = (waitingOn: unknown[]) => JSON.stringify({ ready: false, waitingOn, off: [] });
 
 describe('readinessVerdict: what a server\'s answer about its readiness says to someone waiting on it', () => {
   it('is ready only when the server says so', () => {
     expect(readinessVerdict(200, JSON.stringify({ ready: true }))).toEqual({ state: 'ready' });
     expect(readinessVerdict(200, '<html>sign in</html>')).toEqual({ state: 'hopeless', reason: 'it answered 200, which says nothing of whether it is ready: <html>sign in</html>' });
+  });
+
+  it('waits while the server, asked by a stranger, says only that it is not ready', () => {
+    expect(readinessVerdict(503, JSON.stringify({ ready: false }))).toEqual({ state: 'waiting', on: 'it says it is not ready yet' });
   });
 
   it('waits on what the server says it waits on', () => {

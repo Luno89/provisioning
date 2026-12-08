@@ -9,7 +9,7 @@ import { k3sMirror, type K3sMirror } from './lib/k3s-mirror.js';
 import { findFreePort, type DisposableVm } from './lib/disposable-vm.js';
 import { LAB_CA, LAB_DOMAIN, ROOT_REPO, ROOT_URL, temporalCli } from './lib/release-lab.js';
 import { inVm, labSide, sh, sshArgs, standUpRoot, type StoodUp } from './lib/lab-root.js';
-import { answeringIn, answersThrough, nodePortsOf, probeCommand } from './lib/node-ports.js';
+import { answeringIn, answersThrough, connectCommand, nodePortsOf, probeCommand } from './lib/node-ports.js';
 import { restoreRunNames, restoreRunStamp } from './lib/restore-lab.js';
 import { mailCheckFrom } from '../apps/backend/src/platform/lib/mail-reputation.js';
 import { until, waiting } from './lib/until.js';
@@ -169,8 +169,9 @@ async function main(): Promise<void> {
   const meshIp = (await sh(first.vm, 'tailscale ip -4')).trim().split('\n')[0]!;
   const inside = async (address: string) => answeringIn(await sh(first.vm, probeCommand(address, nodePorts.map((entry) => entry.port))));
   await until('the first root saying it is ready, its cluster\'s node ports among what it waits on', readyAt(labSide(first.tlsPort, firstCa), 'the first root'), () => first.vm.gone());
+  const taking = answeringIn(await sh(first.vm, connectCommand('127.0.0.1', nodePorts.map((entry) => entry.port))));
+  assert.deepEqual(taking, nodePorts.map((entry) => entry.port), 'root said it is ready while some of its node ports take no connection on its own loopback');
   const onLoopback = await inside('127.0.0.1');
-  assert.deepEqual(onLoopback, nodePorts.map((entry) => entry.port), 'root said it is ready while some of its node ports say nothing on its own loopback');
   assert.deepEqual(await inside(meshIp), onLoopback, 'root\'s node ports do not answer on its mesh address as they do on its loopback');
   const forwards = new Map<number, number>();
   for (const port of onLoopback) {

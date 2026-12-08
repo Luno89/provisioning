@@ -189,3 +189,58 @@ describe('the hourly release watch', () => {
     expect(named.stdout).toContain('update.sh moved root onto v2026.10.30-2');
   });
 });
+
+interface Root { repo: string; bin: string; asked: string }
+
+function root(servesReadiness: boolean, answers: string[], restartsAfter?: number): Root {
+  const repo = scratch('root-ready-repo-');
+  const git = (...args: string[]) => execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', ...args], { cwd: repo });
+  git('init', '-q');
+  if (servesReadiness) {
+    mkdirSync(join(repo, 'apps/backend/src/platform/routes'), { recursive: true });
+    writeFileSync(join(repo, 'apps/backend/src/platform/routes/readiness.ts'), 'export {};\n');
+  }
+  writeFileSync(join(repo, 'README'), 'root\n');
+  git('add', '-A');
+  git('commit', '-qm', 'release');
+  const bin = scratch('root-ready-bin-');
+  const asked = join(bin, 'asked');
+  writeFileSync(join(bin, 'answers'), `${answers.join('\n')}\n`);
+  const stubs: Record<string, string> = {
+    curl: `#!/usr/bin/env bash\nfor arg in "$@"; do case "$arg" in http*) echo "$arg" >> ${asked};; esac; done\nn=$(wc -l < ${asked})\nsed -n "\${n}p" ${join(bin, 'answers')}\n`,
+    systemctl: `#!/usr/bin/env bash\nn=$( [ -f ${asked} ] && wc -l < ${asked} || echo 0)\ncase "$1" in is-active) exit 0;; show) if [ -n "${restartsAfter ?? ''}" ] && [ "$n" -ge "${restartsAfter ?? 0}" ]; then echo 1; else echo 0; fi;; esac\n`,
+    sleep: '#!/usr/bin/env bash\nexit 0\n',
+  };
+  for (const [name, body] of Object.entries(stubs)) {
+    writeFileSync(join(bin, name), body);
+    chmodSync(join(bin, name), 0o755);
+  }
+  return { repo, bin, asked };
+}
+
+const waited = (at: Root) => spawnScript(join(ROOT_NODE, 'root-ready.sh'), ['wait'], { encoding: 'utf8', env: { ...process.env, PATH: `${at.bin}:${process.env.PATH}`, REPO_DIR: at.repo } });
+const askedOf = (at: Root): string[] => readFileSync(at.asked, 'utf8').trim().split('\n');
+
+describe('root-ready.sh: waiting for root after it was started or restarted', () => {
+  it('waits on root saying it is ready, on a release that says so', () => {
+    const at = root(true, ['000', '503', '200']);
+    const ran = waited(at);
+    expect(ran.status, ran.stdout + ran.stderr).toBe(0);
+    expect(askedOf(at)).toEqual(Array(3).fill('http://127.0.0.1:3001/api/ready'));
+  });
+
+  it('gives up, so the update rolls back, when root restarts before it ever said it is ready', () => {
+    const at = root(true, ['503', '503', '503', '503'], 3);
+    const ran = waited(at);
+    expect(ran.status).toBe(1);
+    expect(ran.stdout).toMatch(/root restarted or stopped before it said it is ready/);
+  });
+
+  it('waits only on an answer, saying so, from a release that predates /api/ready', () => {
+    const at = root(false, ['000', '401']);
+    const ran = waited(at);
+    expect(ran.status, ran.stdout + ran.stderr).toBe(0);
+    expect(ran.stdout).toMatch(/this release predates \/api\/ready, so only its answering is waited on/);
+    expect(askedOf(at)).toEqual(Array(2).fill('http://127.0.0.1:3001/api/clusters'));
+  });
+});

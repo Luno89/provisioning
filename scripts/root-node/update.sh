@@ -25,6 +25,7 @@ PUBLISHED_IMAGE="${PUBLISHED_IMAGE-ghcr.io/luno89/nowrinkles/app}"
 SIGNERS="${RELEASE_SIGNERS:-/etc/koala/release-signers}"
 LAB_SH="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lab.sh"
 ROOT_TLS_SH="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/root-tls.sh"
+ROOT_READY_SH="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/root-ready.sh"
 FORCE=0
 TARGET_REF=""
 
@@ -49,6 +50,9 @@ BACKEND_ENV="apps/backend/.env"
 env_value() { grep -E "^$1=" .env 2>/dev/null | tail -n1 | cut -d= -f2- || true; }
 [ -f "$LAB_SH" ] || LAB_SH="scripts/root-node/lab.sh"
 [ -f "$ROOT_TLS_SH" ] || ROOT_TLS_SH="scripts/root-node/root-tls.sh"
+[ -f "$ROOT_READY_SH" ] || ROOT_READY_SH="scripts/root-node/root-ready.sh"
+[ -f "$ROOT_READY_SH" ] || die "root-ready.sh is neither beside this update.sh nor in ${REPO_DIR}: it waits for root to say it is ready after a restart"
+source "$ROOT_READY_SH"
 [ -f "$ROOT_TLS_SH" ] || die "root-tls.sh is neither beside this update.sh nor in ${REPO_DIR}: it turns an older root's ROOT_TLS into CERTIFICATES before anything reads them"
 RENAMED="$(bash "$ROOT_TLS_SH" .env 2>&1)" || die "$RENAMED"
 [ -n "$RENAMED" ] && ok "$RENAMED"
@@ -210,20 +214,8 @@ publish_image() {
   ok "instances move to ${tag} (${digest}) the next time they check in (hourly), and refuse any other image under that name"
 }
 
-# A 401 counts as healthy: /api is session-gated, so anything other than a connection failure
-# proves the server is up and routing. Checking for 200 would fail on a perfectly good deploy.
 wait_for_backend() {
-  local restarts waited=0
-  restarts="$(systemctl show -p NRestarts --value "$SERVICE")"
-  while :; do
-    CODE="$(curl -s -o /dev/null -w '%{http_code}' -m 5 http://127.0.0.1:3001/api/clusters || echo 000)"
-    [ "$CODE" != "000" ] && return 0
-    systemctl is-active --quiet "$SERVICE" || return 1
-    [ "$(systemctl show -p NRestarts --value "$SERVICE")" = "$restarts" ] || return 1
-    waited=$((waited + 2))
-    [ $((waited % 30)) -eq 0 ] && echo "  still waiting for the backend (${waited}s)"
-    sleep 2
-  done
+  wait_for_root
 }
 
 restart_and_check() {
@@ -231,7 +223,7 @@ restart_and_check() {
   systemctl restart "$SERVICE"
   step "Waiting for it to come back"
   if wait_for_backend; then
-    ok "Backend responding"
+    ok "Root says it is ready"
     return 0
   fi
   return 1
@@ -396,9 +388,9 @@ docker compose -f docker-compose.mail.yml up -d
 # ── 7. Health check ────────────────────────────────────────────────────────────────────────────
 step "Waiting for it to come back"
 if wait_for_backend; then
-  ok "Backend responding"
+  ok "Root says it is ready"
 else
-  warn "Backend did not come back — rolling back to ${PREVIOUS_COMMIT:0:12}"
+  warn "Root did not say it is ready — rolling back to ${PREVIOUS_COMMIT:0:12}"
   git clean -fdqX packages/cdktf-infra/.gen
   git checkout --detach "$PREVIOUS_COMMIT"
   ensure_cdktf_bindings

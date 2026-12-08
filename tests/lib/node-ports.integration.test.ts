@@ -1,12 +1,13 @@
 import { createServer, type Server, type Socket } from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
-import { answeringIn, answersThrough, probeCommand } from './node-ports.js';
+import { answeringIn, answersThrough, connectCommand, probeCommand } from './node-ports.js';
 import { onLoopback } from './loopback.js';
 
 describe('what a probe of node ports printed', () => {
   it('reads which ports said something back', () => {
     expect(answeringIn('30080 64\n31443 0\n32001 12\nnoise\n')).toEqual([30080, 32001]);
     expect(probeCommand('100.64.0.1', [30080, 31443])).toMatch(/python3 \/tmp\/node-port-probe\.py 100\.64\.0\.1 30080 31443$/);
+    expect(connectCommand('127.0.0.1', [30080, 31443])).toMatch(/python3 \/tmp\/node-port-connect\.py 127\.0\.0\.1 30080 31443$/);
   });
 });
 

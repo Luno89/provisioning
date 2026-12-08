@@ -117,11 +117,17 @@ describe('every router answers where it is mounted, and what is public answers b
     }
   });
 
-  it('root says, signed out, that it is ready only once its database and Temporal have each answered their check', async () => {
+  it('root tells a stranger only whether it is ready, and its operator what it needs and that its cluster is off, with why', async () => {
     const atRoot = fetchSide(urls.root);
     await waitUntil('root saying it is ready', readyAt(atRoot));
-    const said = await atRoot('/api/ready');
-    expect([said.status, JSON.parse(said.body)]).toEqual([200, { ready: true }]);
+    const stranger = await atRoot('/api/ready');
+    expect([stranger.status, JSON.parse(stranger.body)]).toEqual([200, { ready: true }]);
+    expect((await atRoot('/api/ready/detail')).status).toBe(401);
+    const operator = await atRoot('/api/ready/detail', { cookie: roles.operator.cookie });
+    expect([operator.status, JSON.parse(operator.body)]).toEqual([200, {
+      ready: true, waitingOn: [],
+      off: [{ dependency: 'cluster', name: 'this Koala\'s own cluster (Kubernetes)', reason: 'POOL_KUBECONFIG is not set, so root reaches no cluster of its own' }],
+    }]);
   });
 
   it('where accounts are held, the sign-in providers are listed signed out and an unknown provider is a 404', async () => {

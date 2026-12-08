@@ -337,7 +337,10 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
   const jsonParsers = { signedIn: express.json({ limit: JSON_LIMITS.signedIn }), signedOut: express.json({ limit: JSON_LIMITS.signedOut }) };
   app.use((req, res, next) => jsonParsers[jsonLimitFor(req.path, Boolean((req as { user?: unknown }).user))](req, res, next));
   refuseWorkOfDeletingProjects(tenant, db);
-  if (role.role === 'root') app.use('/api/ready', readinessRouter({ readiness: () => dependencies.readiness() }));
+  if (role.role === 'root') {
+    const offNeeds = isOff(settings.clusters.rootKubeconfig) ? { cluster: settings.clusters.rootKubeconfig.off } : {};
+    app.use('/api/ready', readinessRouter({ readiness: () => dependencies.readiness(offNeeds), operatorOnly: requireOperator('administer') }));
+  }
   app.get('/api/metrics', asyncRoute(async (req, res) => {
     if (!metrics.allowed(req.headers.authorization)) return res.status(401).json({ error: 'metrics are read with the METRICS_TOKEN' });
     res.type(metrics.contentType).send(await metrics.text());

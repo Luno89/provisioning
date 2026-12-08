@@ -68,10 +68,15 @@ describe('the reach a cluster step works with', () => {
 
 describe('checking a workload', () => {
   const listed = (items: unknown[]) => JSON.stringify({ items });
-  const shop = { kind: 'Deployment', metadata: { name: 'shop', generation: 2, annotations: { 'deployment.kubernetes.io/revision': '2' } }, spec: { replicas: 1 }, status: { observedGeneration: 2, replicas: 1, updatedReplicas: 1, availableReplicas: 1 } };
+  const shop = { kind: 'Deployment', metadata: { name: 'shop', generation: 2, annotations: { 'deployment.kubernetes.io/revision': '2' } }, spec: { replicas: 1, template: { metadata: { labels: { app: 'shop' } } } }, status: { observedGeneration: 2, replicas: 1, updatedReplicas: 1, availableReplicas: 1 } };
   const set = (name: string, revision: string, extra: Record<string, unknown> = {}) => ({ kind: 'ReplicaSet', metadata: { name, annotations: { 'deployment.kubernetes.io/revision': revision }, ownerReferences: [{ kind: 'Deployment', name: 'shop' }] }, ...extra });
   const pod = (name: string, owner: string, ready: boolean) => ({ kind: 'Pod', metadata: { name, labels: { app: 'shop' }, ownerReferences: [{ kind: 'ReplicaSet', name: owner }] }, status: { phase: 'Running', containerStatuses: [{ ready, restartCount: 0, state: { running: {} } }] } });
   const service = (name: string, selector?: Record<string, string>) => ({ kind: 'Service', metadata: { name }, spec: { type: 'ClusterIP', ...(selector ? { selector } : {}) } });
+  const checked = async (workloads: unknown[], services: unknown[]) => {
+    access.kubectl.mockResolvedValueOnce(listed(workloads));
+    access.kubectl.mockResolvedValueOnce(listed(services));
+    return CheckWorkloadActivity({ name: 'shop', clusterId: 'machine-desk', reach: DESK }, { access });
+  };
   const slice = (serviceName: string, ready: boolean | undefined) => ({ kind: 'EndpointSlice', metadata: { name: `${serviceName}-x1`, labels: { 'kubernetes.io/service-name': serviceName } }, endpoints: [{ addresses: ['10.42.0.9'], conditions: ready === undefined ? {} : { ready } }] });
 
   it('reads the workloads of the app\'s namespace on the cluster it was handed, and is healthy once they have rolled out and each of its services has a ready endpoint', async () => {
@@ -84,17 +89,26 @@ describe('checking a workload', () => {
   });
 
   it('is still starting while a service of the app, rolled out, has no ready endpoint yet', async () => {
-    access.kubectl.mockResolvedValueOnce(listed([shop, set('shop-2', '2'), pod('shop-2-a', 'shop-2', true)]));
-    access.kubectl.mockResolvedValueOnce(listed([service('shop', { app: 'shop' }), slice('shop', false)]));
-    const read = await CheckWorkloadActivity({ name: 'shop', clusterId: 'machine-desk', reach: DESK }, { access });
+    const read = await checked([shop, set('shop-2', '2'), pod('shop-2-a', 'shop-2', true)], [service('shop', { app: 'shop' }), slice('shop', false)]);
     expect(read).toEqual({ health: 'starting', reason: 'service/shop has no ready endpoint yet', tries: {} });
   });
 
   it('is unhealthy, with why, when a service of the app selects none of its pods, so nothing can ever serve it', async () => {
-    access.kubectl.mockResolvedValueOnce(listed([shop, set('shop-2', '2'), pod('shop-2-a', 'shop-2', true)]));
-    access.kubectl.mockResolvedValueOnce(listed([service('shop', { app: 'shop-web' })]));
-    const read = await CheckWorkloadActivity({ name: 'shop', clusterId: 'machine-desk', reach: DESK }, { access });
-    expect(read).toEqual({ health: 'unhealthy', reason: 'service/shop selects none of the app\'s pods (app=shop-web), so nothing can serve it' });
+    const read = await checked([shop, set('shop-2', '2'), pod('shop-2-a', 'shop-2', true)], [service('shop', { app: 'shop-web' })]);
+    expect(read).toEqual({ health: 'unhealthy', reason: 'service/shop selects none of the app\'s workloads (app=shop-web), so nothing can serve it' });
+  });
+
+  it('judges a service by the pod template of the workload it selects, waiting while that workload\'s pod has not started yet', async () => {
+    const templated = { ...shop, spec: { replicas: 1, template: { metadata: { labels: { app: 'shop' } } } } };
+    const read = await checked([templated, set('shop-2', '2')], [service('shop', { app: 'shop' })]);
+    expect(read).toEqual({ health: 'starting', reason: 'service/shop has no ready endpoint yet', tries: {} });
+  });
+
+  it('passes over the service of a release slot scaled to nothing, which serves nothing on purpose', async () => {
+    const live = { ...shop, spec: { replicas: 1, template: { metadata: { labels: { app: 'shop', slot: 'a' } } } } };
+    const idle = { kind: 'Deployment', metadata: { name: 'shop-b', generation: 1 }, spec: { replicas: 0, template: { metadata: { labels: { app: 'shop', slot: 'b' } } } }, status: { observedGeneration: 1 } };
+    const read = await checked([live, idle, set('shop-2', '2'), pod('shop-2-a', 'shop-2', true)], [service('shop-a', { app: 'shop', slot: 'a' }), slice('shop-a', true), service('shop-b', { app: 'shop', slot: 'b' })]);
+    expect(read.health).toBe('healthy');
   });
 
   it('is still starting while the deployment has not seen its new spec, though the old pods are ready', async () => {

@@ -2,7 +2,7 @@ import type { ObservableResult } from '@opentelemetry/api';
 import { koalaMetrics } from '@koala/engine-core/telemetry';
 import { reopening, type Reopening } from '@koala/engine-core/reopening';
 import { DEPENDENCIES, DependencyDownError, failureOf, type DependencyDown, type DependencyId, type DependencyRefusals, type DependencyReporter, type DependencyState, type DependencyStateRow } from '../lib/dependencies.js';
-import { readinessOf, type Readiness } from '../lib/readiness.js';
+import { readinessOf, type OffNeeds, type Readiness } from '../lib/readiness.js';
 import type { KoalaProcess } from '../lib/settings.js';
 
 export type DependencyCheck = () => Promise<void>;
@@ -128,8 +128,8 @@ export class DependencyStates implements DependencyReporter, DependencyRefusals 
     return this.seen.has(dependency);
   }
 
-  readiness(): Readiness {
-    return readinessOf(this);
+  readiness(off: OffNeeds = {}): Readiness {
+    return readinessOf(this, off);
   }
 
   stateOf(dependency: DependencyId): DependencyState {

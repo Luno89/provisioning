@@ -86,14 +86,14 @@ describe('cluster steps against a real k3s, through ClusterAccess', () => {
     expect(read.reason).toContain('exceeded quota');
   });
 
-  it('reads the app\'s services and their endpoint slices through the cluster it was handed, and says when a service of the rolled-out app selects none of its pods', async () => {
+  it('reads the app\'s services and their endpoint slices through the cluster it was handed, and says when a service of the rolled-out app selects none of its workloads', async () => {
     await access.kubectl(DESK, ['create', 'namespace', 'unserved-shop']);
     await access.kubectl(DESK, ['create', 'deployment', 'shop', '-n', 'unserved-shop', '--replicas=0', '--image=registry.k8s.io/pause:3.9']);
     await access.kubectl(DESK, ['create', 'service', 'clusterip', 'shop-web', '-n', 'unserved-shop', '--tcp=80']);
     const check = () => CheckWorkloadActivity({ name: 'shop', namespace: 'unserved-shop', clusterId: DESK.clusterId, reach: DESK }, steps);
     let read = await check();
     while (read.health === 'starting') read = await check();
-    expect(read).toEqual({ health: 'unhealthy', reason: 'service/shop-web selects none of the app\'s pods (app=shop-web), so nothing can serve it' });
+    expect(read).toEqual({ health: 'unhealthy', reason: 'service/shop-web selects none of the app\'s workloads (app=shop-web), so nothing can serve it' });
   });
 
   it('says a workload could not be read when the machine it was handed answers nowhere', async () => {
