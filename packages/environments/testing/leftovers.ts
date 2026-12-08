@@ -15,7 +15,6 @@ interface Leftover {
   remove(progress: Progress): Promise<void>;
 }
 
-
 async function runOfFolder(folder: string, name: string): Promise<{ pid: number; started?: string } | undefined> {
   if (!/^\d+$/.test(name)) return undefined;
   const record = await readOr(() => readFile(join(folder, name, RECORD), 'utf8'), gone);

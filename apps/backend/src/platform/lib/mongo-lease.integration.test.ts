@@ -63,7 +63,7 @@ describe('the one Mongo connection a process keeps', () => {
 
   it('is never made a replica set by a process that connects to it: the process waits, saying so, until its one owner has', async () => {
     const folder = await mkdtemp(join(tmpdir(), 'koala-lease-'));
-    const mongo = mongoProcess(await testMongoPlace(join(folder, 'mongo')));
+    const mongo = mongoProcess(await testMongoPlace(join(folder, 'mongo')), { replSet: 'koala' });
     await mongo.start({}, { line: () => undefined });
     const warned = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     const owner = mongoClientFor(mongo.uri());
@@ -77,7 +77,7 @@ describe('the one Mongo connection a process keeps', () => {
       await ensureReplicaSet(owner);
 
       const lease = await leased;
-      expect(await lease.client.db('admin').command({ hello: 1 })).toMatchObject({ setName: 'rs0', isWritablePrimary: true });
+      expect(await lease.client.db('admin').command({ hello: 1 })).toMatchObject({ setName: 'koala', isWritablePrimary: true });
       await lease.release();
     } finally {
       warned.mockRestore();

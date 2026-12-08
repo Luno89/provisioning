@@ -60,12 +60,14 @@ export const MONGO_PROCESS_CACHE_GB = 0.25;
 
 export const MONGO_PROCESS_ENGINE = 'file_manager=(close_idle_time=5,close_scan_interval=2)';
 
-export type MongoPlace = { binary: string; dbPath: string; port: string; standalone?: 'true' };
+export type MongoPlace = { binary: string; dbPath: string; port: string };
+
+export interface MongoProcessOptions { replSet?: string; standalone?: boolean }
 
 export function mongoPlaceOf(place: Readonly<Record<string, string>>): MongoPlace {
   const { binary, dbPath, port } = place;
   if (binary === undefined || dbPath === undefined || port === undefined) throw new Error(`a Mongo process is placed by its binary, dbPath and port; ${JSON.stringify(place)} lacks ${['binary', 'dbPath', 'port'].filter((key) => place[key] === undefined).join(', ')}`);
-  return place.standalone === 'true' ? { binary, dbPath, port, standalone: 'true' } : { binary, dbPath, port };
+  return { binary, dbPath, port };
 }
 
 export interface MongoProcess extends Provider<ServiceContext> {
@@ -127,7 +129,7 @@ async function stopHolder(ctx: ServiceContext, dbPath: string, progress: Progres
   return true;
 }
 
-export function mongoProcess(place: MongoPlace): MongoProcess {
+export function mongoProcess(place: MongoPlace, options: MongoProcessOptions = {}): MongoProcess {
   const { binary, dbPath, port } = place;
   let mongod: ProcessProvider | undefined;
   const listeners: Array<(why: string) => void> = [];
@@ -148,7 +150,7 @@ export function mongoProcess(place: MongoPlace): MongoProcess {
       } catch (err) {
         throw new Error(`the test Mongo could not start: ${err instanceof Error ? err.message : String(err)} ${await disk(dbPath)}`, { cause: err });
       }
-      mongod = processProvider({ name: 'mongod', command: binary, args: ['--port', port, '--dbpath', dbPath, ...(place.standalone === 'true' ? [] : ['--replSet', 'rs0']), '--bind_ip', '127.0.0.1', '--nounixsocket', '--wiredTigerCacheSizeGB', String(MONGO_PROCESS_CACHE_GB), '--wiredTigerEngineConfigString', MONGO_PROCESS_ENGINE] });
+      mongod = processProvider({ name: 'mongod', command: binary, args: ['--port', port, '--dbpath', dbPath, ...(options.standalone ? [] : ['--replSet', options.replSet ?? 'rs0']), '--bind_ip', '127.0.0.1', '--nounixsocket', '--wiredTigerCacheSizeGB', String(MONGO_PROCESS_CACHE_GB), '--wiredTigerEngineConfigString', MONGO_PROCESS_ENGINE] });
       mongod.onEnded((why) => {
         void disk(dbPath).then((where) => { for (const listener of listeners) listener(`the test Mongo ended while the run needed it: ${why} ${where}`); });
       });
@@ -164,8 +166,10 @@ export function mongoProcess(place: MongoPlace): MongoProcess {
     },
     async stop(ctx, progress) {
       if (mongod) await mongod.remove!(ctx, progress);
-      const left = mongod ? false : await stopHolder(ctx, dbPath, progress);
-      progress.line(mongod || left ? `stopped the test Mongo, its data kept in ${dbPath}` : `no test Mongo was running for ${dbPath}, its data kept`);
+      const running = mongod !== undefined;
+      mongod = undefined;
+      const left = running ? false : await stopHolder(ctx, dbPath, progress);
+      progress.line(running || left ? `stopped the test Mongo, its data kept in ${dbPath}` : `no test Mongo was running for ${dbPath}, its data kept`);
     },
     async remove(ctx, progress) {
       if (mongod) await mongod.remove!(ctx, progress);

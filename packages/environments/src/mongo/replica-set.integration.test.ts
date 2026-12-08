@@ -7,7 +7,7 @@ import { memoryReporter } from '@koala/provision/testing';
 import type { MongoClient } from 'mongodb';
 import { testMongoPlace } from '../../testing/mongo-place.js';
 import { mongoClientFor } from './client.js';
-import { mongoProcess, mongoProcessStep, type MongoPlace } from './mongo.js';
+import { mongoProcess, mongoProcessStep, type MongoPlace, type MongoProcessOptions } from './mongo.js';
 import { ensureReplicaSet, REPLICA_SET_NEEDED } from './replica-set.js';
 
 const ctx: ServiceContext = {};
@@ -21,14 +21,14 @@ afterEach(async () => {
   for (const folder of folders.splice(0)) await rm(folder, { recursive: true, force: true });
 });
 
-async function placed(options: Partial<Pick<MongoPlace, 'standalone'>> = {}): Promise<MongoPlace> {
+async function placed(): Promise<MongoPlace> {
   const folder = await mkdtemp(join(tmpdir(), 'koala-replica-set-'));
   folders.push(folder);
-  return { ...await testMongoPlace(join(folder, 'mongo')), ...options };
+  return testMongoPlace(join(folder, 'mongo'));
 }
 
-async function notSetUp(place: MongoPlace): Promise<string> {
-  const mongo = mongoProcess(place);
+async function notSetUp(place: MongoPlace, options: MongoProcessOptions = {}): Promise<string> {
+  const mongo = mongoProcess(place, options);
   removals.push(() => mongo.remove(ctx, { line: () => undefined }));
   await mongo.start(ctx, { line: () => undefined });
   return mongo.uri();
@@ -42,13 +42,13 @@ async function connected(uri: string): Promise<MongoClient> {
 
 describe('a Mongo Koala follows changes on', () => {
   it('is made a replica set by its setup, even when two setups ask at once, and then serves change streams', async () => {
-    const uri = await notSetUp(await placed());
+    const uri = await notSetUp(await placed(), { replSet: 'koala' });
     const [first, second] = await Promise.all([connected(uri), connected(uri)]);
 
     await Promise.all([ensureReplicaSet(first), ensureReplicaSet(second)]);
 
     const hello = await first.db('admin').command({ hello: 1 });
-    expect(hello).toMatchObject({ setName: 'rs0', isWritablePrimary: true });
+    expect(hello).toMatchObject({ setName: 'koala', isWritablePrimary: true });
     const records = first.db('koala').collection('deployments');
     const stream = records.watch();
     const changed = stream.next();
@@ -58,7 +58,7 @@ describe('a Mongo Koala follows changes on', () => {
   });
 
   it('is refused, saying how to start it, when it runs on its own', async () => {
-    const uri = await notSetUp(await placed({ standalone: 'true' }));
+    const uri = await notSetUp(await placed(), { standalone: true });
 
     await expect(ensureReplicaSet(await connected(uri))).rejects.toThrow(REPLICA_SET_NEEDED);
   });

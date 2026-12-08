@@ -155,6 +155,17 @@ describe('Mongo run as a process for a test layer, by the step root\'s Mongo is'
     expect(existsSync(place.dbPath)).toBe(true);
   });
 
+  it('says nothing was running when it is stopped a second time, not that it stopped again', async () => {
+    const { mongo, step } = await stepFor(join(await folder(), 'mongo'));
+    await runSteps([step], ctx, memoryReporter());
+    const first: string[] = [];
+    const second: string[] = [];
+    await mongo.stop(ctx, { line: (text) => first.push(text) });
+    await mongo.stop(ctx, { line: (text) => second.push(text) });
+    expect(first).toEqual([`stopped the test Mongo, its data kept in ${mongo.place.dbPath}`]);
+    expect(second).toEqual([`no test Mongo was running for ${mongo.place.dbPath}, its data kept`]);
+  });
+
   it('is removed without fault when nothing of it is there, and by its description alone, as a later run removes what a killed one left: its mongod stopped and its folder gone', async () => {
     const commands: WorldContext = { commands: localCommands(process.env) };
     const describedAs = mongoDescription<WorldContext>;
