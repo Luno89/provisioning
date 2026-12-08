@@ -950,4 +950,13 @@ export const DECISIONS: Decision[] = [
     ],
     reading: 'Asked: should a Koala show ready only once root\'s address for it actually serves it? Yes: a Koala is ready only once its address on root answers it through root\'s routing, not only once its pods are up.',
   },
+  {
+    id: 'one-kubectl-for-packages-and-backend',
+    subject: 'how the code that brings a cluster up in a package runs kubectl, beside ClusterAccess in the backend',
+    terms: ['move what we can'],
+    words: [
+      { at: '2026-12-08T22:54', text: 'way we should probably move what we can' },
+    ],
+    reading: 'Asked: the k3s description in packages/environments, like packages/provision before it, runs kubectl itself because ClusterAccess lives in the backend and packages cannot import apps; move the part of ClusterAccess that runs kubectl and helm into a package so all three share one, or write an exception into the rule? Move what can be moved: the part that runs kubectl and helm against a cluster becomes one package that ClusterAccess, provision and environments all use, and the lint rule stays that nothing else runs them.',
+  },
 ];
