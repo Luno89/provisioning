@@ -1,4 +1,5 @@
-import { closeSync, existsSync, openSync, readFileSync, renameSync, rmSync, writeSync } from 'node:fs';
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeSync } from 'node:fs';
+import { dirname } from 'node:path';
 import { until, waiting } from './until.js';
 
 export function lockHolder(held: string | undefined, running: (pid: number) => boolean): number | undefined {
@@ -45,6 +46,7 @@ export async function locked<T>(lock: string, what: string, work: () => Promise<
 }
 
 export async function keptOnce(target: string, what: string, build: (into: string) => Promise<void>): Promise<'found' | 'built'> {
+  mkdirSync(dirname(target), { recursive: true });
   return locked(`${target}.lock`, what, async () => {
     if (existsSync(target)) return 'found';
     const partial = `${target}.partial`;

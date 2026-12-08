@@ -1,9 +1,10 @@
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { here } from '../lib/processes.js';
+import { RECORD_VARIABLE } from './own-dependencies.js';
 
 const run = (project: string, file: string) =>
-  here.run({ command: resolve(import.meta.dirname, '../../node_modules/.bin/vitest'), args: ['run', '--project', project, file], cwd: resolve(import.meta.dirname, 'fixture-guards'), env: { KOALA_GATE_FAILURES: '' } });
+  here.run({ command: resolve(import.meta.dirname, '../../node_modules/.bin/vitest'), args: ['run', '--project', project, file], cwd: resolve(import.meta.dirname, 'fixture-guards'), env: { KOALA_GATE_FAILURES: '', [RECORD_VARIABLE]: '' } });
 
 describe('the guard of each layer', () => {
   it('refuses a component test that starts kubectl, sending it to the container layer', async () => {

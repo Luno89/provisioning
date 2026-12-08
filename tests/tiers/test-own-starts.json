@@ -1,1 +1,23 @@
-{}
+{
+  "apps/backend/src/instances/lib/temporal-schema.integration.test.ts": [
+    "docker run"
+  ],
+  "apps/backend/src/platform/wiring/root-services.integration.test.ts": [
+    "docker compose up"
+  ],
+  "packages/cdktf-infra/constructs/infisical-memory.integration.test.ts": [
+    "docker run"
+  ],
+  "packages/engine-core/testing/temporal.ts": [
+    "temporal server"
+  ],
+  "packages/provision/testing/containers.integration.test.ts": [
+    "docker run"
+  ],
+  "packages/provision/testing/containers.ts": [
+    "docker run"
+  ],
+  "tests/lib/remount.integration.test.ts": [
+    "docker run"
+  ]
+}
