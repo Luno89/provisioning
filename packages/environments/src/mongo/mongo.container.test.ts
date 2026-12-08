@@ -1,5 +1,6 @@
+import { spawn } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
-import { chmod, mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -164,6 +165,41 @@ describe('Mongo run as a process for a test layer, by the step root\'s Mongo is'
     await mongo.stop(ctx, { line: (text) => second.push(text) });
     expect(first).toEqual([`stopped the test Mongo, its data kept in ${mongo.place.dbPath}`]);
     expect(second).toEqual([`no test Mongo was running for ${mongo.place.dbPath}, its data kept`]);
+  });
+
+  it('finds and stops the mongod a gone run left before it wrote its lock, by the folder and port it was started for, and removes the folder', async () => {
+    const dbPath = join(await folder(), 'mongo');
+    await mkdir(dbPath);
+    const script = join(await folder(), 'holder-before-its-lock');
+    await writeFile(script, '#!/bin/sh\nwhile :; do sleep 1; done\n');
+    await chmod(script, 0o755);
+    const place = { binary: script, dbPath, port: '45678' };
+    const left = spawn(script, ['--port', place.port, '--dbpath', dbPath, '--replSet', 'rs0'], { stdio: 'ignore' });
+    left.once('error', () => undefined);
+    expect(existsSync(join(dbPath, 'mongod.lock'))).toBe(false);
+    const lines: string[] = [];
+    await mongoDescription<WorldContext>(place).remove({ commands: localCommands(process.env) }, { line: (text) => lines.push(text) });
+    const stopped = await mongodRuns(left.pid!);
+    if (!stopped) left.kill('SIGKILL');
+    expect(stopped).toBe(false);
+    expect(existsSync(dbPath)).toBe(false);
+    expect(lines[0]).toBe(`stopped mongod ${left.pid}, which held ${dbPath}`);
+  });
+
+  it('leaves a process alone that runs in another folder or on another port, though it is the same program', async () => {
+    const dbPath = join(await folder(), 'mongo');
+    await mkdir(dbPath);
+    const script = join(await folder(), 'holder-elsewhere');
+    await writeFile(script, '#!/bin/sh\nwhile :; do sleep 1; done\n');
+    await chmod(script, 0o755);
+    const other = spawn(script, ['--port', '45679', '--dbpath', join(await folder(), 'other'), '--replSet', 'rs0'], { stdio: 'ignore' });
+    try {
+      await mongoDescription<WorldContext>({ binary: script, dbPath, port: '45678' }).remove({ commands: localCommands(process.env) }, { line: () => undefined });
+      expect(other.exitCode).toBeNull();
+      expect(other.signalCode).toBeNull();
+    } finally {
+      other.kill('SIGKILL');
+    }
   });
 
   it('is removed without fault when nothing of it is there, and by its description alone, as a later run removes what a killed one left: its mongod stopped and its folder gone', async () => {
