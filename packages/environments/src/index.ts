@@ -1,6 +1,6 @@
 export { descriptionOf, registerDescription, stepOf, type Description, type RemovableWhenAbsent, type StepRecord, type WorldContext } from './registry.js';
 export { alive, DISK_TESTS, runEnv, runFolder, runOf, runOfEnv, runStamp, RUN_VARIABLE, TESTS_FOLDER, vmFolderOf, type TestRun } from './run.js';
-export { appliedOf, appliedStep, recordApplied, recordApplying, runFolderStep, sameRecord, type AppliedState, type Recorded } from './applied.js';
+export { appliedOf, appliedStep, leftStepOf, recordApplied, recordApplying, runFolderStep, sameRecord, type AppliedState, type Recorded } from './applied.js';
 export { planSaid, planWorld, type GoneRun, type PlannedAction } from './plan.js';
 export { CLIENT_OPTIONS, clientOptionsFor, connectsDirectly, mongoClientFor } from './mongo/client.js';
 export { ensureReplicaSet, replicaSetConfig, replicaSetProblem, REPLICA_SET_NEEDED, untilMongoSetUp } from './mongo/replica-set.js';

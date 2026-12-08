@@ -4,14 +4,25 @@ import { join } from 'node:path';
 import { SHARED_VARIABLE } from '@koala/engine-core/testing/shared';
 import { localCommands, removeSteps, roomStep, runSteps, terminalReporter, type Step } from '@koala/provision';
 import { RUN_NEEDS, THIS_CHECKOUT } from '@koala/provision/testing';
-import { appliedStep, DISK_TESTS, runEnv, runFolder, runFolderStep, runOf, runOfEnv, TESTS_FOLDER, type RemovableWhenAbsent, type StepRecord, type WorldContext } from '../src/index.js';
-import { leftoversStep, type LeftoversOptions } from './leftovers.js';
+import { appliedStep, DISK_TESTS, runEnv, runFolder, runFolderStep, runOf, runOfEnv, TESTS_FOLDER, type RemovableWhenAbsent, type StepRecord, type TestRun, type WorldContext } from '../src/index.js';
+import { planSaid, planWorld } from '../src/plan.js';
+import { goneRunsOf, leftoversStep, type LeftoversOptions } from './leftovers.js';
+
+export type Say = (text: string) => void;
+
+const sayOnStderr: Say = (text) => { process.stderr.write(`${text}\n`); };
+
+async function planned(steps: readonly Step<WorldContext>[], ctx: WorldContext, run: TestRun, roots: readonly string[], say: Say): Promise<void> {
+  const actions = await planWorld(steps, ctx, [], await goneRunsOf(run, roots));
+  if (actions.length > 0) say(planSaid(actions));
+}
 
 const reporter = terminalReporter({ write: (text: string) => process.stderr.write(text) });
 
 export interface WorldOptions extends LeftoversOptions {
   sweep?: boolean;
   world?: readonly StepRecord[];
+  say?: Say;
 }
 
 export async function startWorld(options: WorldOptions): Promise<() => Promise<void>> {
@@ -19,7 +30,7 @@ export async function startWorld(options: WorldOptions): Promise<() => Promise<v
   const run = await runOf(process.pid, join(outer, TESTS_FOLDER), THIS_CHECKOUT);
   const ctx: WorldContext = { commands: localCommands(process.env) };
   await mkdir(DISK_TESTS, { recursive: true });
-  const { sweep = true, world = [], ...leftovers } = options;
+  const { sweep = true, world = [], say = sayOnStderr, ...leftovers } = options;
   const disk = { ...run, root: DISK_TESTS };
   const steps: Step<WorldContext>[] = [
     runFolderStep(run),
@@ -28,6 +39,7 @@ export async function startWorld(options: WorldOptions): Promise<() => Promise<v
     await roomStep({ id: 'room', for: 'a test run', path: outer, needs: RUN_NEEDS }),
     ...world.map((record) => appliedStep(disk, record)),
   ];
+  await planned(steps, ctx, run, [run.root, DISK_TESTS], say);
   await runSteps(steps, ctx, reporter);
   const before = process.env.TMPDIR;
   process.env.TMPDIR = runFolder(run);
@@ -45,11 +57,12 @@ export interface WorldPiece {
   step?: RemovableWhenAbsent;
 }
 
-export async function applyWorld(pieces: readonly WorldPiece[], env: NodeJS.ProcessEnv = process.env, root: string = DISK_TESTS): Promise<() => Promise<void>> {
+export async function applyWorld(pieces: readonly WorldPiece[], env: NodeJS.ProcessEnv = process.env, root: string = DISK_TESTS, say: Say = sayOnStderr): Promise<() => Promise<void>> {
   const run = runOfEnv(env, root);
   const ctx: WorldContext = { commands: localCommands(process.env) };
   const steps = pieces.map((piece) => appliedStep(run, piece.record, piece.step));
   try {
+    await planned(steps, ctx, run, [root], say);
     await runSteps(steps, ctx, reporter);
   } catch (err) {
     await removeSteps(steps, ctx, reporter);

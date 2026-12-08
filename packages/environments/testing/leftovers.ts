@@ -4,9 +4,9 @@ import { join } from 'node:path';
 import { removeSteps, waiting, waitUntil, type CommandRunner, type Progress, type Reporter, type Step } from '@koala/provision';
 import { containersOn } from '@koala/provision/testing';
 import '../src/descriptions.js';
-import { APPLIED, appliedOf, CHECKOUT_FILE, forgetIn, RECORD, type Recorded } from '../src/applied.js';
+import { appliedOf, CHECKOUT_FILE, forgetIn, leftStepOf, RECORD, type Recorded } from '../src/applied.js';
 import type { GoneRun } from '../src/plan.js';
-import { descriptionOf, type RemovableWhenAbsent, type WorldContext } from '../src/registry.js';
+import { type RemovableWhenAbsent, type WorldContext } from '../src/registry.js';
 import { alive, checkoutFolder, checkoutKey, gone, notOurs, ranBy, readOr, statOf, type TestRun } from '../src/run.js';
 
 const DELETED = ' (deleted)';
@@ -31,9 +31,7 @@ const forwarding = (progress: Progress): Reporter => ({
 });
 
 function leftStep(path: string, whose: string, record: Recorded): RemovableWhenAbsent {
-  const describe = descriptionOf(record.description);
-  if (!describe) throw new Error(`${whose} left ${record.description} (${JSON.stringify(record.place)}) in ${join(path, APPLIED)}, and no description ${record.description} is registered here: run from a checkout that registers ${record.description}, or remove ${path}`);
-  const step = describe(record.place);
+  const step = leftStepOf(path, whose, record);
   return {
     ...step,
     async remove(ctx, progress) {

@@ -50,6 +50,20 @@ describe('the plan of a world', () => {
     expect(existsSync(left.place.path ?? '')).toBe(true);
   });
 
+  it('names the run folder and the remedy for a gone run whose record has no registered description, as the sweep does', async () => {
+    const path = join(folder, String(DEAD));
+    await goneRunLeaving({ description: 'plan-unregistered', place: { name: 'x' } });
+    const gone = await goneRuns(folder);
+    await expect(planWorld([], ctx, [], gone)).rejects.toThrow(`gone test run ${DEAD} left plan-unregistered ({"name":"x"}) in ${join(path, APPLIED)}, and no description plan-unregistered is registered here: run from a checkout that registers plan-unregistered, or remove ${path}`);
+  });
+
+  it('shows the folder removal of a gone run that recorded nothing', async () => {
+    await mkdir(join(folder, String(DEAD)), { recursive: true });
+    await writeFile(join(folder, String(DEAD), RECORD), JSON.stringify({ pid: DEAD, started: '1' }));
+    const actions = await planWorld([], ctx, [], await goneRuns(folder));
+    expect(actions).toEqual([{ id: `run-folder-${DEAD}`, title: `the folder of gone test run ${DEAD}`, action: 'remove', why: `${join(folder, String(DEAD))} is left behind` }]);
+  });
+
   it('plans nothing for a recorded step that is still there', async () => {
     const held = fileRecord(folder, 'held');
     await writeFile(held.place.path ?? '', 'x');

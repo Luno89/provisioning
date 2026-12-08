@@ -289,6 +289,19 @@ describe('what a run applied', () => {
 });
 
 describe('a piece a layer applies into its run', () => {
+  it('is planned in lines said before any step applies', async () => {
+    const root = await made('koala-planned-');
+    const run = await runOf(process.pid, root, 'planned-checkout');
+    await runSteps([runFolderStep(run)], ctx, memoryReporter());
+    const record = fileRecord(await made('koala-planned-files-'), 'planned');
+    const said: string[] = [];
+    let saidWhenApplied: string[] = [];
+    const held = stepOf(record);
+    const remove = await applyWorld([{ record, step: { ...held, apply: async (stepCtx, progress) => { saidWhenApplied = [...said]; await held.apply(stepCtx, progress); } } }], runEnv(run), root, (text) => said.push(text));
+    expect(saidWhenApplied).toEqual([`+ create ${held.title}: ${record.place.path ?? ''} is not made`]);
+    await remove();
+  });
+
   it('is recorded in the run its process belongs to, and forgotten with what it made when the layer removes it', async () => {
     const root = await made('koala-pieces-');
     const run = await runOf(process.pid, root, 'pieces-checkout');
