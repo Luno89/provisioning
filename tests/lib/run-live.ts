@@ -59,7 +59,7 @@ function recordFailure(name: string, why: string): void {
 
 const script = process.argv[2];
 const TSX = fileURLToPath(new URL('../../node_modules/tsx/dist/cli.mjs', import.meta.url));
-if (script && process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+async function main(script: string): Promise<void> {
   const repo = fileURLToPath(new URL('../..', import.meta.url));
   const commit = git(repo, ['rev-parse', 'HEAD']);
   const refused = vmSuiteRefusal(`test:${script}`, commit, pushedGates(repo, commit), changedNow(repo));
@@ -81,5 +81,12 @@ if (script && process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath
       console.error(`what this run made could not all be removed, so the next run removes it: ${err instanceof Error ? err.message : String(err)}`);
       process.exit(exitCode || 1);
     });
+  });
+}
+
+if (script && process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main(script).catch((err: unknown) => {
+    console.error(`the live suite ${script} could not be started: ${err instanceof Error ? err.stack ?? err.message : String(err)}`);
+    process.exit(1);
   });
 }
