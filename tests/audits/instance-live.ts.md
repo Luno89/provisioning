@@ -27,3 +27,17 @@ The owner, 2026-12-05: "Yep we can move those too". The suite runs on the lab wo
 
 ## What is left
 The run with the real Koala's removal, after every lower layer passes on its commit, which the VM suites now require before they start.
+
+# Audit: instance-live.ts (2026-12-08 11:29 and 12:48 UTC)
+
+## What failed
+Both runs were the first in world A, the root and owner's Koala that mesh-live, routing-live and root-metrics-live used before it. Both stopped at "the instance holds someone other than its owner". The second run, which named who it found, found the owner and `space-443975c2…@checks.internal`, made at 12:46:48, a minute before instance-live began.
+
+## Why
+The test's, not the instance's: the instance runs its checks each in a hidden space, which is a user record carrying `space` by design until the check removes it (the backend's own `isSpace`). A Koala only instance-live had used had never run a check, so counting every user record happened to count only people; in a world other suites used first, it counted a check's space as a second person.
+
+## Fix
+The check counts people, the user records without `space`, and holds every check space it finds to being its owner's (6cb587fa7); the count names whom it finds (186feac37). Claude's provisional reading, recorded in ~/.claude/plans/shared-test-world.md for the owner's review.
+
+## What is left
+Nothing of the instance; the next world A run proves the check.
