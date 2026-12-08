@@ -1,9 +1,8 @@
-import fs from 'fs/promises';
 import fsSync from 'fs';
 import path from 'path';
 import type express from 'express';
 import { installView } from '../../instances/index.js';
-import { type Database, type SecretKey, asyncRoute, ringOf, temporalApiKey, type PayloadBlobs } from '../../platform/index.js';
+import { type Database, type SecretKey, ringOf, temporalApiKey, type PayloadBlobs } from '../../platform/index.js';
 import { gatewayServerName } from '../lib/gateway-name.js';
 import { deviceByMachineToken, machineAdmission, metricsAdmission, type MachineTokens } from './machine-admission.js';
 import type { MachineAccounts } from '../services/MachineAccounts.js';
@@ -16,6 +15,7 @@ import { MachineMetricsRelay, type MachineMetricsDeps } from '../services/Machin
 import type { MachineService } from '../services/MachineService.js';
 import type { ProjectRepoService } from '../../projects/index.js';
 import { localAgentsRouter } from '../routes/local-agents.js';
+import { machineScriptRoute } from '../routes/machine-script.js';
 import { machinesRouter } from '../routes/machines.js';
 import { myMachinesRouter, type KoalaWhere } from '../routes/my-machines.js';
 
@@ -111,9 +111,6 @@ export function wireMachines(deps: MachinesWiringDeps): void {
     if (!deps.servesTenants) {
       deps.app.use('/api/my-machines', myMachinesRouter({ accounts, koalaOf: koalaOfOwner(db) }));
     }
-    deps.app.get('/machine.sh', asyncRoute(async (_req, res) => {
-      const installer = await fs.readFile(path.join(deps.repoRoot, 'scripts/machine/machine.sh'), 'utf8');
-      res.type('text/x-shellscript').send(installer.replaceAll('__KOALA_URL__', deps.publicUrl));
-    }));
+    deps.app.use('/machine.sh', machineScriptRoute(bundle, deps.publicUrl));
   }
 }

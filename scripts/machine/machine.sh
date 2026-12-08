@@ -22,6 +22,8 @@ sha256_of() {
   if have sha256sum; then sha256sum "$1" | cut -d' ' -f1; else shasum -a 256 "$1" | cut -d' ' -f1; fi
 }
 
+__FETCHED__
+
 have curl || die "curl is needed"
 have tar || die "tar is needed"
 
@@ -38,7 +40,7 @@ SHARE="${XDG_DATA_HOME:-$HOME/.local/share}/koala"
 NODE_DIR="$SHARE/node-v${NODE_VERSION}"
 if [ ! -x "$NODE_DIR/bin/node" ]; then
   work="$(mktemp -d)"
-  curl -fsSL "https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-${platform}.tar.gz" -o "$work/node.tar.gz" || { rm -rf "$work"; die "could not download Node.js"; }
+  fetched "https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-${platform}.tar.gz" "$work/node.tar.gz" || { rm -rf "$work"; die "could not download Node.js"; }
   [ "$(sha256_of "$work/node.tar.gz")" = "$sha" ] || { rm -rf "$work"; die "the Node.js download is not the one Koala pins (its sha256 differs); nothing was installed"; }
   tar -xzf "$work/node.tar.gz" -C "$work"
   mkdir -p "$SHARE"
@@ -51,12 +53,15 @@ export PATH
 ok "Node.js $("$NODE_DIR/bin/node" -v) of Koala's own, in $NODE_DIR; your own Node.js is left as it is"
 
 AGENT_DIR="$SHARE/machine"
-AGENT_SHA256=$(curl -fsSL "${KOALA_URL}/api/machines/agent.tgz.sha256" | cut -d' ' -f1)
+said="$(mktemp)"
+fetched "${KOALA_URL}/api/machines/agent.tgz.sha256" "$said" || { rm -f "$said"; die "could not ask ${KOALA_URL} which machine agent it serves"; }
+AGENT_SHA256=$(cut -d' ' -f1 "$said")
+rm -f "$said"
 [ -n "$AGENT_SHA256" ] || die "${KOALA_URL} did not say which machine agent it serves; nothing was installed"
 if [ "$(cat "$AGENT_DIR/bundle.sha256" 2>/dev/null)" != "$AGENT_SHA256" ]; then
   next="$AGENT_DIR.next"
   bundle="$(mktemp)"
-  curl -fsSL "${KOALA_URL}/api/machines/agent.tgz" -o "$bundle" || { rm -f "$bundle"; die "could not download the machine agent"; }
+  fetched "${KOALA_URL}/api/machines/agent.tgz" "$bundle" || { rm -f "$bundle"; die "could not download the machine agent"; }
   [ "$(sha256_of "$bundle")" = "$AGENT_SHA256" ] || { rm -f "$bundle"; die "the machine agent Koala sent is not the one it built (its sha256 differs); nothing was installed"; }
   rm -rf "$next"
   mkdir -p "$next"

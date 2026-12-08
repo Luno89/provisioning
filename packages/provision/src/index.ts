@@ -5,6 +5,7 @@ export { lineSplitter, type LineSplitter } from './lines.js';
 export { allReporters } from './reporters.js';
 export { keptSudo, SUDO_REFRESH_MS, type Every, type KeptSudo, type KeptSudoOptions } from './kept-sudo.js';
 export { downloadChecked, type Download } from './download.js';
+export { FETCHED_MARK, machineScript } from './machine-script.js';
 export { ROLLING_LINES, terminalReporter, type Terminal } from './terminal-reporter.js';
 export { bytes, freeAt, roomStep, type RoomContext, type RoomOptions } from './room.js';
 export { memoryBytes, podAsks, sideBySideNeeds, unclaimedMemory, type ManifestDoc, type NodeListed, type PodListed, type PodUsage } from './memory-room.js';

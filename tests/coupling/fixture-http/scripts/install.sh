@@ -9,3 +9,5 @@ report() {
 # curl "${ROOT_URL}/api/not-a-call"
 curl -fsSL "${ROOT_URL}/install.sh" -o /tmp/install.sh
 report '{"done":true}'
+fetched "${ROOT_URL}/install.sh" /tmp/again.sh
+echo "the file was fetched from ${ROOT_URL}/api/not-a-fetch"
