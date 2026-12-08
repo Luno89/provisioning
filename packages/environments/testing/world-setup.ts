@@ -31,7 +31,8 @@ export interface WorldOptions extends LeftoversOptions {
 }
 
 export async function startWorld(options: WorldOptions): Promise<() => Promise<void>> {
-  const { sweep = true, world = [], say = sayOnStderr, outer = tmpdir(), disk: diskRoot = DISK_TESTS, env = process.env, ...leftovers } = options;
+  const { sweep = true, world = [], say = sayOnStderr, outer: given, disk: diskRoot = DISK_TESTS, env = process.env, ...leftovers } = options;
+  const outer = given ?? env[SHARED_VARIABLE] ?? tmpdir();
   const run = await runOf(process.pid, join(outer, TESTS_FOLDER), THIS_CHECKOUT);
   const ctx: WorldContext = { commands: localCommands(process.env) };
   await mkdir(diskRoot, { recursive: true });
