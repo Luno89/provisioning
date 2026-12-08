@@ -1,3 +1,4 @@
+import { markFailing } from './failure-evidence.js';
 import { mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -253,6 +254,7 @@ async function hold(): Promise<void> {
     await end(0);
   } catch (err) {
     console.error(err);
+    markFailing();
     await end(1);
   }
 }

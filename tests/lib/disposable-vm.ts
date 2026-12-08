@@ -30,6 +30,7 @@ import { cachedDownload } from './cached-download.js';
 import { createHash } from 'crypto';
 import { vmImageOf, type VmImage, type VmOs } from './vm-images.js';
 import { monitorRefusal } from './vm-monitor.js';
+import { keepThen, VM_FACTS_FILE } from './failure-evidence.js';
 
 const CACHE_DIR = path.join(path.dirname(new URL(import.meta.url).pathname), '..', '.vm-cache');
 const PINS_FILE = path.join(path.dirname(new URL(import.meta.url).pathname), '..', '..', 'dependencies.pins.json');
@@ -288,13 +289,14 @@ export async function createDisposableVm(name: string, options: DisposableVmOpti
   const qemuPid = async (): Promise<number | undefined> =>
     (fssync.existsSync(pidPath) ? Number((await fs.readFile(pidPath, 'utf8')).trim()) || undefined : undefined);
   const tunnels: Followed[] = [];
-  const destroy = async () => {
+  await fs.writeFile(path.join(workDir, VM_FACTS_FILE), JSON.stringify({ name, port: sshPort, username: image.user }));
+  const destroy = () => keepThen(workDir, async () => {
     for (const tunnel of tunnels) tunnel.stop('SIGTERM');
     const pid = await qemuPid();
     if (pid && running(pid)) process.kill(pid, 'SIGKILL');
     await fs.rm(workDir, { recursive: true, force: true });
     await fs.rm(monitorPath, { force: true });
-  };
+  });
 
   console.log(`  ⏳ Waiting for ${name} to finish booting and accept SSH...`);
   const gone = async (): Promise<string | undefined> => {
@@ -373,11 +375,11 @@ async function pidIn(workDir: string): Promise<number | undefined> {
 export async function attachDisposableVm(state: VmState): Promise<DisposableVm | undefined> {
   const pid = await pidIn(state.workDir);
   if (!pid || !running(pid) || !fssync.existsSync(state.monitorPath)) return undefined;
-  const destroy = async () => {
+  const destroy = () => keepThen(state.workDir, async () => {
     if (running(pid)) process.kill(pid, 'SIGKILL');
     await fs.rm(state.workDir, { recursive: true, force: true });
     await fs.rm(state.monitorPath, { force: true });
-  };
+  });
   const gone = async () => (running(pid) ? undefined : `${state.name}'s QEMU process ${pid} is gone; see ${path.join(state.workDir, 'serial.log')}`);
   return handleOf(state, await fs.readFile(path.join(state.workDir, 'id_ed25519'), 'utf8'), destroy, gone);
 }

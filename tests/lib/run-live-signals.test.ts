@@ -12,3 +12,14 @@ describe('a live suite stopped through its wrapper', () => {
     expect(sent).toEqual(['SIGINT', 'SIGTERM']);
   });
 });
+
+describe('a live suite that was stopped', () => {
+  it('tells which stop came first, so the run is recorded as stopped', () => {
+    const wrapper = new EventEmitter();
+    const stoppedBy = forwardStops(wrapper, { kill: () => true });
+    expect(stoppedBy()).toBeUndefined();
+    wrapper.emit('SIGTERM');
+    wrapper.emit('SIGINT');
+    expect(stoppedBy()).toBe('SIGTERM');
+  });
+});
