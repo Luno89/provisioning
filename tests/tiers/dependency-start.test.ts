@@ -42,6 +42,8 @@ describe('where a start came from', () => {
     for (const runner of ['commands', 'local-commands', 'process', 'service', 'compose']) {
       expect(startedFrom(stack(`packages/provision/src/${runner}.ts`, 'tests/lib/split-stack.ts'), REPO)).toEqual({ test: 'tests/lib/split-stack.ts' });
     }
+    expect(startedFrom(stack('packages/engine-core/src/node-processes.ts', 'packages/provision/src/local-commands.ts', 'packages/provision/src/compose.ts', 'tests/lib/split-stack.ts'), REPO)).toEqual({ test: 'tests/lib/split-stack.ts' });
+    expect(startedFrom(stack('packages/engine-core/src/node-processes.ts', 'packages/provision/src/local-commands.ts', 'packages/provision/src/compose.ts', 'apps/backend/src/scripts/root-services.ts', 'tests/lib/lab-root.ts'), REPO)).toEqual({ product: 'apps/backend/src/scripts/root-services.ts' });
     expect(startedFrom(stack('packages/engine-core/src/processes.ts', 'packages/engine-core/src/processes-extra.ts', 'tests/lib/split-stack.ts'), REPO)).toEqual({ test: 'tests/lib/split-stack.ts' });
   });
 

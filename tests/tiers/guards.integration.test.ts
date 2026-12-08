@@ -43,14 +43,20 @@ describe('the guard of each layer', () => {
   });
 
   it('leaves util.promisify(execFile) answering { stdout, stderr } under the guard', async () => {
-    const ran = await run('integration', 'promisifies-exec-file.dependency.fixture.ts');
+    const ran = await run('integration', 'promisifies-exec-file.fixture.ts');
     expect(ran.stdout + ran.stderr).toContain('1 passed');
     expect(ran.code).toBe(0);
   });
 
   it('leaves util.promisify(execFile) answering { stdout, stderr } under a layer\'s guard', async () => {
-    const ran = await run('component', 'promisifies-exec-file.component.fixture.ts');
+    const ran = await run('component', 'promisifies-exec-file.fixture.ts');
     expect(ran.stdout + ran.stderr).toContain('1 passed');
     expect(ran.code).toBe(0);
+  });
+
+  it.each(['refuses-promisified-exec-file', 'refuses-promisified-exec'])('refuses a test that starts a dependency itself through promisify: %s', async (name) => {
+    const ran = await run('integration', `${name}.dependency.fixture.ts`);
+    expect(ran.code).toBe(1);
+    expect(ran.stdout + ran.stderr).toContain(`${name}.dependency.fixture.ts starts docker run itself; a test starts a dependency only through the product's step for it (packages/provision)`);
   });
 });

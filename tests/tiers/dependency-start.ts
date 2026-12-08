@@ -34,7 +34,7 @@ const GENERIC_RUNNERS = new Set([
   'packages/provision/src/service.ts',
   'packages/provision/src/compose.ts',
 ]);
-const isGenericRunner = (path: string): boolean => GENERIC_RUNNERS.has(path) || /^packages\/engine-core\/src\/processes[^/]*\.ts$/.test(path);
+const isGenericRunner = (path: string): boolean => GENERIC_RUNNERS.has(path) || /^packages\/engine-core\/src\/(node-)?processes[^/]*\.ts$/.test(path);
 
 const isTestSide = (path: string): boolean =>
   path.startsWith('tests/') || /(^|\/)testing\//.test(path) || /\.(test|integration\.test|component\.test|contract\.test|container\.test|fixture)\.tsx?$/.test(path);
