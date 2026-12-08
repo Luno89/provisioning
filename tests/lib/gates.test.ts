@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { rerunBy, GATED_STEPS, vmSuiteRefusal, checksToRun, E2E_STEPS, unmetNeeds, shipPlan, shipRun, stepFailed, changedBesidesLedger, HOTFIX_STEPS, productionVulnerabilities, takeNowLines, judgeVulnerabilities, compareVersions, fixOf, waitingLines, ignoredRefusal, leaksRefusal, NO_COMMIT, nextVersion, pushedRange, onlyLedger, pushRefusal, RELEASE_SIGNERS, RELEASE_STEPS, SHIP_STEPS, checkedThrough, stillToRun, roundsOf, signingKeyProblem, TAG_SIGNATURE, tagMessage, unsignedTagRefusal } from './gates.js';
+import { rerunBy, GATED_STEPS, vmSuiteRefusal, checksToRun, E2E_STEPS, unmetNeeds, shipPlan, shipRun, stepFailed, changedBesidesLedger, HOTFIX_STEPS, productionVulnerabilities, takeNowLines, judgeVulnerabilities, compareVersions, fixOf, waitingLines, ignoredRefusal, leaksRefusal, NO_COMMIT, nextVersion, pushedRange, onlyLedger, pushRefusal, RELEASE_SIGNERS, RELEASE_STEPS, SHIP_STEPS, checkedThrough, stillToRun, roundsOf, roundEntriesOf, roundsSaid, nextInWorld, WORLD_A, signingKeyProblem, TAG_SIGNATURE, tagMessage, unsignedTagRefusal } from './gates.js';
 import { VM_SUITES } from './vm-rounds.js';
 import { KOALA_MACHINE_MB } from './lab-root.js';
 
@@ -260,8 +260,54 @@ describe('checking a release before tagging it', () => {
     expect(RELEASE_STEPS.filter((step) => !step.memoryMB).map((step) => step.script)).toEqual([]);
   });
 
-  it('runs root-metrics-live among the VM suites, packed with the memory of the lab root it stands up', () => {
-    expect(VM_SUITES.find((suite) => suite.script === 'root-metrics-live')).toEqual({ script: 'root-metrics-live', memoryMB: 12288 });
+  it('runs root-metrics-live among the VM suites, packed with the memory of world A it stands up when run alone: the lab root and the owner\'s machine VM', () => {
+    expect(VM_SUITES.find((suite) => suite.script === 'root-metrics-live')).toEqual({ script: 'root-metrics-live', memoryMB: 12288 + KOALA_MACHINE_MB });
+  });
+
+  it('shares world A among mesh, routing, root-metrics and instance, in that order, instance last since it destroys the owner\'s Koala, and leaves release-live and restore-live a world each', () => {
+    expect(RELEASE_STEPS.filter((step) => step.world === WORLD_A).map((step) => step.script)).toEqual(['test:mesh-live', 'test:routing-live', 'test:root-metrics-live', 'test:instance-live']);
+    expect(RELEASE_STEPS.filter((step) => ['test:release-live', 'test:restore-live', 'test:hardening-live'].includes(step.script)).map((step) => step.world)).toEqual([undefined, undefined, undefined]);
+  });
+
+  it('makes world A\'s suites one round entry, in the world\'s order, as big as its biggest suite, and every other step an entry of its own', () => {
+    const entries = roundEntriesOf(RELEASE_STEPS);
+    const shared = entries.filter((entry) => entry.world === WORLD_A);
+    expect(shared).toHaveLength(1);
+    expect(shared[0]!.steps.map((step) => step.script)).toEqual(['test:mesh-live', 'test:routing-live', 'test:root-metrics-live', 'test:instance-live']);
+    expect(shared[0]!.memoryMB).toBe(Math.max(...RELEASE_STEPS.filter((step) => step.world === WORLD_A).map((step) => step.memoryMB ?? 0)));
+    expect(entries.filter((entry) => entry.world === undefined).map((entry) => entry.steps.map((step) => step.script))).toEqual([['test:hardening-live'], ['test:restore-live'], ['test:release-live']]);
+  });
+
+  it('builds world A once for only those of its suites still to run, kept in the world\'s order', () => {
+    const left = stillToRun(RELEASE_STEPS, [passed('test:mesh-live'), passed('test:root-metrics-live'), passed('test:restore-live')]);
+    const entries = roundEntriesOf(left);
+    expect(entries.map((entry) => entry.steps.map((step) => step.script))).toEqual([['test:routing-live', 'test:instance-live'], ['test:hardening-live'], ['test:release-live']]);
+    expect(entries[0]!.world).toBe(WORLD_A);
+  });
+
+  it('runs world A\'s suites one after another, and once one fails runs none after it on the world it left, naming that suite', () => {
+    const entry = roundEntriesOf(RELEASE_STEPS).find((one) => one.world === WORLD_A)!;
+    const [mesh, routing, metrics, instance] = entry.steps;
+    expect(nextInWorld(entry, [])).toEqual({ step: mesh });
+    expect(nextInWorld(entry, [{ step: mesh!, passed: true }])).toEqual({ step: routing });
+    const done = [{ step: mesh!, passed: true }, { step: routing!, passed: false }];
+    expect(nextInWorld(entry, done)).toEqual({ step: metrics, notRun: 'routing-live failed on world A before it, so world A is not as root-metrics-live expects' });
+    expect(nextInWorld(entry, [...done, { step: metrics!, passed: false }])).toEqual({ step: instance, notRun: 'routing-live failed on world A before it, so world A is not as instance-live expects' });
+    expect(nextInWorld(entry, [...done, { step: metrics!, passed: false }, { step: instance!, passed: false }])).toBeUndefined();
+  });
+
+  it('runs none of world A\'s suites when world A could not be built, saying why', () => {
+    const entry = roundEntriesOf(RELEASE_STEPS).find((one) => one.world === WORLD_A)!;
+    expect(nextInWorld(entry, [], 'root never answered')).toEqual({ step: entry.steps[0], notRun: 'world A could not be built: root never answered' });
+  });
+
+  it('says each round, a world\'s suites named in their order under the world', () => {
+    expect(roundsSaid(roundsOf(roundEntriesOf(RELEASE_STEPS), 40960 + 2048))).toBe('world A (mesh-live, routing-live, root-metrics-live, instance-live) + hardening-live → release-live → restore-live');
+  });
+
+  it('packs world A\'s entry by memory beside the steps that fit with it', () => {
+    const rounds = roundsOf(roundEntriesOf(RELEASE_STEPS), 40960 + 2048).map((round) => round.map((entry) => entry.steps.map((step) => step.script.replace(/^test:/, '')).join('+')));
+    expect(rounds[0]).toEqual(['mesh-live+routing-live+root-metrics-live+instance-live', 'hardening-live']);
   });
 
   it('packs routing-live with the memory of its lab root and the owner\'s machine VM', () => {

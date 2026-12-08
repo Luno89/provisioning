@@ -1,7 +1,7 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { hostContainers } from './lib/dead-states.js';
 import { join, resolve } from 'node:path';
-import { checkedThrough, HOTFIX, HOTFIX_STEPS, nextVersion, RELEASE_SIGNERS, RELEASE_STEPS, roundsOf, shippedThrough, signingKeyProblem, stillToRun, tagMessage, type StepPassed } from './lib/gates.js';
+import { checkedThrough, HOTFIX, HOTFIX_STEPS, nextVersion, RELEASE_SIGNERS, RELEASE_STEPS, roundEntriesOf, roundsOf, roundsSaid, shippedThrough, signingKeyProblem, stillToRun, tagMessage, type StepPassed } from './lib/gates.js';
 import { availableMemoryMB } from './lib/vm-rounds.js';
 import { buildAppImage, changedNow, commitLedger, devStackProblem, git, githubSlug, minutesSince, reportSlower, pushedGates, readIfThere, readRecord, releaseKey, runRounds, runSteps, signTag, tagSignatureProblem, updateRoot, verifyPublished, waitForRelease, writeRecord } from './lib/gate-runs.js';
 
@@ -37,8 +37,8 @@ async function main(): Promise<void> {
     await hostContainers.tag(image, 'nowrinkles/app:dev');
     console.log(`  ${image} is nowrinkles/app:dev for the VM suites`);
     const available = availableMemoryMB();
-    const rounds = roundsOf(left, available);
-    console.log(`  ${available} MB free: ${rounds.length} round${rounds.length === 1 ? '' : 's'}: ${rounds.map((round) => round.map((step) => step.script.replace(/^test:/, '')).join(' + ')).join(' → ')}`);
+    const rounds = roundsOf(roundEntriesOf(left), available);
+    console.log(`  ${available} MB free: ${rounds.length} round${rounds.length === 1 ? '' : 's'}: ${roundsSaid(rounds)}`);
     const results = await runRounds(REPO, commit, rounds, env);
     const passed = results.filter((result) => result.passed).map((result) => ({ name: result.step.name, script: result.step.script, minutes: result.minutes }));
     const checked = [...already, ...passed];
@@ -46,7 +46,7 @@ async function main(): Promise<void> {
     console.log('\n| Step | Result | Minutes |\n|---|---|---|');
     for (const step of RELEASE_STEPS) {
       const result = results.find((one) => one.step.script === step.script);
-      console.log(`| ${step.name} | ${result ? (result.passed ? 'passed' : 'failed') : 'passed before'} | ${result?.minutes ?? '—'} |`);
+      console.log(`| ${step.name} | ${result ? (result.passed ? 'passed' : result.notRun === undefined ? 'failed' : `not run: ${result.notRun}`) : 'passed before'} | ${result?.minutes ?? '—'} |`);
     }
     reportSlower(REPO, commit);
     return { checked, failed: results.filter((result) => !result.passed).map((result) => `${result.step.name} (${result.log})`) };

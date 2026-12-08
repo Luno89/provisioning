@@ -2,10 +2,10 @@ import { execFileSync, spawn, spawnSync, type ChildProcess } from 'node:child_pr
 import { localCommands } from '@koala/provision';
 import { containersOn } from '@koala/provision/testing/containers';
 import { here } from './processes.js';
-import { createWriteStream, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readlinkSync, rmSync, writeFileSync } from 'node:fs';
+import { closeSync, createWriteStream, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readlinkSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join, posix, resolve } from 'node:path';
-import { changedBesidesLedger, GATED_STEPS, LEDGER_FILES, onlyLedger, RELEASE_SIGNERS, rerunBy, suiteFileOf, stepFailed, unmetNeeds, type GateRecord, type GateStep, type PushedGates, type StepPassed, productionVulnerabilities, type Vulnerability } from './gates.js';
+import { changedBesidesLedger, GATED_STEPS, LEDGER_FILES, nextInWorld, onlyLedger, RELEASE_SIGNERS, rerunBy, shortName, suiteFileOf, stepFailed, unmetNeeds, WORLD_A, WORLD_A_RECORDED, WORLD_A_VARIABLE, type GateRecord, type GateStep, type RoundEntry, type PushedGates, type StepPassed, productionVulnerabilities, type Vulnerability } from './gates.js';
 import { imageTagOf, rehearsedRootFrom, type RehearsedRoot } from './release-lab.js';
 import { auditFileOf, auditRefusal, FAILURES_FILE, ledgerCheckout, owedAudits, type Failures } from './audits.js';
 import { DEV_OWNER_FILE, devKoalaCheckout, devOwnerSignIn, devRootApi } from './dev-stack.js';
@@ -15,6 +15,7 @@ import { keepTimings, slowerThanUsual, TIMINGS_FILE, trimTimings } from './timin
 import { showGrowing } from './show-growing.js';
 import { refuseWithoutRoom } from '../tiers/room.js';
 import { watchQuiet } from './quiet-watch.js';
+import { untilFileSays } from './watch-file.js';
 
 const gitOut = (repo: string, args: string[]): string =>
   execFileSync('git', args, { cwd: repo, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
@@ -335,7 +336,7 @@ export function runSteps(repo: string, commit: string, steps: GateStep[], env: R
   return passed;
 }
 
-export interface RoundResult { step: GateStep; passed: boolean; minutes: number; seconds: number; log: string }
+export interface RoundResult { step: GateStep; passed: boolean; minutes: number; seconds: number; log: string; notRun?: string }
 
 const clock = () => new Date().toISOString().slice(11, 19);
 
@@ -347,17 +348,58 @@ async function runLogged(repo: string, commit: string, step: GateStep, env: Reco
   return { step, passed: ran.code === 0, minutes: minutesSince(started), seconds: (Date.now() - started) / 1000, log: logFile };
 }
 
-export async function runRounds(repo: string, commit: string, rounds: readonly GateStep[][], env: Record<string, string>): Promise<RoundResult[]> {
+const WORLD_HOLDERS: Readonly<Record<string, { file: string; variable: string; recorded: RegExp }>> = {
+  [WORLD_A]: { file: 'tests/lib/world-a.ts', variable: WORLD_A_VARIABLE, recorded: WORLD_A_RECORDED },
+};
+
+const TSX = join('node_modules', 'tsx', 'dist', 'cli.mjs');
+
+async function runInWorld(repo: string, commit: string, entry: RoundEntry, env: Record<string, string>, logOf: (name: string) => string): Promise<RoundResult[]> {
+  const world = entry.world!;
+  const holding = WORLD_HOLDERS[world];
+  if (!holding) throw new Error(`no world ${world} is known to hold; the worlds are ${Object.keys(WORLD_HOLDERS).join(', ')}`);
+  const holderLog = logOf(`world-${world}`);
+  const out = openSync(holderLog, 'w');
+  const holder = spawn(process.execPath, [join(repo, TSX), join(repo, holding.file)], { cwd: join(repo, 'apps', 'backend'), stdio: ['pipe', out, out] });
+  closeSync(out);
+  const ended = new Promise<string>((done) => { holder.once('exit', (code, signal) => { done(`world ${world}'s holder ended (${signal ?? `exit ${code}`}); see ${holderLog}`); }); });
+  console.log(`━━ world ${world} is built once for ${entry.steps.map((step) => shortName(step.script)).join(', ')} (${holderLog})`);
+  const results: RoundResult[] = [];
+  let unbuilt: string | undefined;
+  let recorded: string | undefined;
+  try {
+    recorded = holding.recorded.exec(await untilFileSays(holderLog, holding.recorded, ended))?.[1];
+  } catch (err) {
+    unbuilt = (err as Error).message;
+  }
+  for (let next = nextInWorld(entry, results, unbuilt); next; next = nextInWorld(entry, results, unbuilt)) {
+    if (next.notRun !== undefined || recorded === undefined) {
+      const why = next.notRun ?? `world ${world}'s holder named no record`;
+      console.log(`━━ ✗ ${next.step.name} not run: ${why}`);
+      results.push({ step: next.step, passed: false, minutes: 0, seconds: 0, log: holderLog, notRun: why });
+      continue;
+    }
+    results.push(await runLogged(repo, commit, next.step, { ...env, [holding.variable]: recorded }, logOf(next.step.script)));
+  }
+  holder.stdin?.end();
+  console.log(`━━ ${await ended}`);
+  return results;
+}
+
+export async function runRounds(repo: string, commit: string, rounds: readonly RoundEntry[][], env: Record<string, string>): Promise<RoundResult[]> {
   const owed = auditsOwed(repo);
   if (owed) throw new Error(owed);
   refuseWithoutRoom(repo, Math.max(1, ...rounds.map((round) => round.length)), true);
   const logs = join(repo, 'tests/.vm-logs');
   mkdirSync(logs, { recursive: true });
+  const logOf = (name: string): string => join(logs, `${name.replace(/[:/]/g, '-')}-${new Date().toISOString().replace(/[:.]/g, '-')}.log`);
   const results: RoundResult[] = [];
   for (const [index, round] of rounds.entries()) {
-    console.log(`\n━━ round ${index + 1}/${rounds.length}: ${round.map((step) => step.name).join(' · ')}`);
-    const finished = await Promise.all(round.map((step) => runLogged(repo, commit, step, env, join(logs, `${step.script.replace(/[:/]/g, '-')}-${new Date().toISOString().replace(/[:.]/g, '-')}.log`))));
-    for (const result of finished) console.log(`━━ ${result.passed ? '✓' : '✗'} ${result.step.name} in ${result.minutes} min${result.passed ? '' : ` (${result.log})`}`);
+    console.log(`\n━━ round ${index + 1}/${rounds.length}: ${round.map((entry) => entry.steps.map((step) => step.name).join(' → ')).join(' · ')}`);
+    const finished = (await Promise.all(round.map((entry) => (entry.world === undefined
+      ? Promise.all(entry.steps.map((step) => runLogged(repo, commit, step, env, logOf(step.script))))
+      : runInWorld(repo, commit, entry, env, logOf))))).flat();
+    for (const result of finished) if (result.notRun === undefined) console.log(`━━ ${result.passed ? '✓' : '✗'} ${result.step.name} in ${result.minutes} min${result.passed ? '' : ` (${result.log})`}`);
     results.push(...finished);
     keepTimings(timingsFileOf(repo), finished.filter((result) => result.passed).map((result) => ({ at: new Date().toISOString(), commit, kind: 'step' as const, name: result.step.script, seconds: result.seconds })));
     const moved = checkoutProblem(repo, commit);

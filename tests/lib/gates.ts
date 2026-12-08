@@ -4,7 +4,9 @@ export { COOLING_OFF_DAYS, compareVersions, devOnly, fixOf, judgeVulnerabilities
 
 export const LEDGER_FILES = ['tests/last-passed.json', 'tests/LAST-PASSED.md', 'tests/coupling/untested.json', 'tests/copies/baseline.json', 'tests/test-failures.json'];
 
-export interface GateStep { name: string; script: string; memoryMB?: number; alone?: true; provides?: readonly string[]; needs?: readonly string[] }
+export interface GateStep { name: string; script: string; memoryMB?: number; alone?: true; world?: string; provides?: readonly string[]; needs?: readonly string[] }
+
+export const WORLD_A = 'A';
 
 export const UNIT_STEPS: GateStep[] = [
   { name: 'the pinned binaries, fetched and checked', script: 'setup:binaries' },
@@ -33,11 +35,11 @@ export const SHIP_STEPS: GateStep[] = [...UNIT_STEPS, ...INTEGRATION_STEPS, ...L
 const GATHERING: readonly string[] = INTEGRATION_STEPS.map((step) => step.script);
 
 export const RELEASE_STEPS: GateStep[] = [
-  { name: 'every service on root measured on loopback and relayed with its service name', script: 'test:root-metrics-live', memoryMB: 12288 },
+  { name: 'a machine joins over the mesh with its agents found, updates itself, and is kept apart from other people\'s; its own cluster starts and stops with its apps', script: 'test:mesh-live', memoryMB: 40960, world: WORLD_A },
+  { name: 'addresses through root\'s Caddy', script: 'test:routing-live', memoryMB: 32768, world: WORLD_A },
+  { name: 'every service on root measured on loopback and relayed with its service name', script: 'test:root-metrics-live', memoryMB: 32768, world: WORLD_A },
+  { name: 'an instance on a machine VM signs in through root', script: 'test:instance-live', memoryMB: 40960, world: WORLD_A },
   { name: 'production refuses what only a dev box allows, and sees each visitor', script: 'test:hardening-live', memoryMB: 2048 },
-  { name: 'an instance on a machine VM signs in through root', script: 'test:instance-live', memoryMB: 40960 },
-  { name: 'a machine joins over the mesh with its agents found, updates itself, and is kept apart from other people\'s; its own cluster starts and stops with its apps', script: 'test:mesh-live', memoryMB: 40960 },
-  { name: 'addresses through root\'s Caddy', script: 'test:routing-live', memoryMB: 32768 },
   { name: 'a root restored from its backup on a fresh host', script: 'test:restore-live', memoryMB: 24576 },
   { name: 'the release rehearsal', script: 'test:release-live', memoryMB: 32768 },
 ];
@@ -289,6 +291,39 @@ export function roundsOf<T extends { memoryMB?: number | undefined; alone?: true
     rounds.push(round);
   }
   return rounds;
+}
+
+export interface RoundEntry { steps: GateStep[]; memoryMB?: number; alone?: true; world?: string }
+
+export function roundEntriesOf(steps: readonly GateStep[]): RoundEntry[] {
+  const entries: RoundEntry[] = [];
+  for (const step of steps) {
+    const shared = step.world === undefined ? undefined : entries.find((entry) => entry.world === step.world);
+    if (shared) {
+      shared.steps.push(step);
+      shared.memoryMB = Math.max(shared.memoryMB ?? 0, step.memoryMB ?? 0);
+      continue;
+    }
+    entries.push({ steps: [step], ...(step.memoryMB === undefined ? {} : { memoryMB: step.memoryMB }), ...(step.alone ? { alone: step.alone } : {}), ...(step.world === undefined ? {} : { world: step.world }) });
+  }
+  return entries;
+}
+
+export const roundsSaid = (rounds: readonly (readonly RoundEntry[])[]): string =>
+  rounds.map((round) => round.map((entry) => {
+    const suites = entry.steps.map((step) => shortName(step.script));
+    return entry.world === undefined ? suites.join(' + ') : `world ${entry.world} (${suites.join(', ')})`;
+  }).join(' + ')).join(' → ');
+
+export const WORLD_A_VARIABLE = 'KOALA_WORLD_A';
+export const WORLD_A_RECORDED = /^world A is recorded at (\S+)$/;
+
+export function nextInWorld(entry: RoundEntry, done: readonly { step: GateStep; passed: boolean }[], unbuilt?: string): { step: GateStep; notRun?: string } | undefined {
+  const step = entry.steps.find((one) => !done.some((ran) => ran.step.script === one.script));
+  if (!step) return undefined;
+  if (unbuilt !== undefined) return { step, notRun: `world ${entry.world} could not be built: ${unbuilt}` };
+  const failed = done.find((ran) => !ran.passed);
+  return failed ? { step, notRun: `${shortName(failed.step.script)} failed on world ${entry.world} before it, so world ${entry.world} is not as ${shortName(step.script)} expects` } : { step };
 }
 
 export const onlyLedger = (changed: readonly string[]): boolean => changed.length > 0 && changed.every((path) => LEDGER_FILES.includes(path));
