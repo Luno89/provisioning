@@ -10,8 +10,9 @@ import { localCommands } from '../src/local-commands.js';
 import { removeSteps, runSteps } from '../src/steps.js';
 import { waiting, waitUntil } from '../src/wait-until.js';
 import { memoryReporter } from './memory-reporter.js';
-import { fileRecord, gatedRecord } from './world-test-steps.js';
-import { appliedOf, appliedStep, leftoversStep, RUN_VARIABLE, runEnv, runFolder, runFolderStep, runOf, sameRecord, vmFolderOf, type Recorded, type StepRecord, type TestRun } from './world.js';
+import { failingRecord, fileRecord, gatedRecord } from './world-test-steps.js';
+import { applyWorld } from './world-setup.js';
+import { appliedOf, appliedStep, leftoversStep, registerDescription, RUN_VARIABLE, runEnv, runStamp, stepOf, runFolder, runFolderStep, runOf, sameRecord, vmFolderOf, type Recorded, type StepRecord, type TestRun } from './world.js';
 
 const children: ChildProcess[] = [];
 const folders: string[] = [];
@@ -268,6 +269,76 @@ describe('what a run applied', () => {
     killed.maker.kill('SIGKILL');
     await ended(killed.maker);
     await expect(sweep(ours)).rejects.toThrow(`gone test run ${killed.run.pid} was killed while applying the test file ${join(files, 'never-made')}, and its remove failed: ${refuse} says not yet; a description's remove must succeed when what it makes is absent or half made`);
+  });
+});
+
+describe('a piece a layer applies into its run', () => {
+  it('is recorded in the run its process belongs to, and forgotten with what it made when the layer removes it', async () => {
+    const root = await made('koala-pieces-');
+    const run = await runOf(process.pid, root, 'pieces-checkout');
+    await runSteps([runFolderStep(run)], ctx, memoryReporter());
+    const record = fileRecord(await made('koala-piece-files-'), 'piece');
+    const remove = await applyWorld([{ record }], runEnv(run), root);
+    expect(existsSync(record.place.path ?? '')).toBe(true);
+    expect(await appliedOf(runFolder(run))).toEqual([{ ...record, state: 'applied' }]);
+    await remove();
+    expect(existsSync(record.place.path ?? '')).toBe(false);
+    expect(await appliedOf(runFolder(run))).toEqual([]);
+  });
+
+  it('applies the step the layer holds, so the layer can follow it, and records it under its description', async () => {
+    const root = await made('koala-pieces-');
+    const run = await runOf(process.pid, root, 'pieces-checkout');
+    await runSteps([runFolderStep(run)], ctx, memoryReporter());
+    const record = fileRecord(await made('koala-piece-files-'), 'held');
+    const held = stepOf(record);
+    let applied = 0;
+    const remove = await applyWorld([{ record, step: { ...held, apply: async (stepCtx, progress) => { applied += 1; await held.apply(stepCtx, progress); } } }], runEnv(run), root);
+    expect(applied).toBe(1);
+    expect(await appliedOf(runFolder(run))).toEqual([{ ...record, state: 'applied' }]);
+    await remove();
+    expect(await appliedOf(runFolder(run))).toEqual([]);
+  });
+
+  it('that fails to apply is removed at once, half made, and leaves nothing in the run\'s list', async () => {
+    const root = await made('koala-pieces-');
+    const run = await runOf(process.pid, root, 'pieces-checkout');
+    await runSteps([runFolderStep(run)], ctx, memoryReporter());
+    const record = failingRecord(await made('koala-piece-files-'), 'half');
+    await expect(applyWorld([{ record }], runEnv(run), root)).rejects.toThrow(`${record.place.path ?? ''} could not be finished`);
+    expect(existsSync(record.place.path ?? '')).toBe(false);
+    expect(await appliedOf(runFolder(run))).toEqual([]);
+  });
+
+  it('is refused outside a test run, and with a description no one registered, before anything is made', async () => {
+    const root = await made('koala-pieces-');
+    const record = fileRecord(await made('koala-piece-files-'), 'outside');
+    await expect(applyWorld([{ record }], {}, root)).rejects.toThrow(`a world piece is applied only inside a test run, so a killed run's is found and removed: start it through npm run test:<suite> or a tier, which sets ${RUN_VARIABLE}`);
+    const run = await runOf(process.pid, root, 'pieces-checkout');
+    await runSteps([runFolderStep(run)], ctx, memoryReporter());
+    await expect(applyWorld([{ record: { description: 'never-registered', place: {} } }], runEnv(run), root)).rejects.toThrow('no description never-registered is registered');
+    expect(existsSync(record.place.path ?? '')).toBe(false);
+    expect(await appliedOf(runFolder(run))).toEqual([]);
+  });
+});
+
+describe('a description', () => {
+  it('registered again as the same description changes nothing, and another under its id is refused', () => {
+    const describe = (place: Record<string, string>) => ({ ...stepOf(fileRecord(place.folder ?? '', 'again')) });
+    registerDescription('test-registered-twice', describe);
+    registerDescription('test-registered-twice', describe);
+    expect(() => registerDescription('test-registered-twice', (place) => describe(place))).toThrow('a description test-registered-twice is registered already; each description is registered once');
+  });
+});
+
+describe('a run\'s stamp', () => {
+  it('is the same for every process of one run, differs between runs, fits a database name, and is refused outside a run', async () => {
+    const run = await runOf(process.pid, '/runs', 'stamp-checkout');
+    const other = { ...run, pid: run.pid + 1 };
+    expect(runStamp(runEnv(run))).toBe(runStamp(runEnv(run)));
+    expect(runStamp(runEnv(other))).not.toBe(runStamp(runEnv(run)));
+    expect(runStamp(runEnv(run))).toMatch(/^k[0-9a-f]{8}$/);
+    expect(() => runStamp({})).toThrow(`a run's stamp is known only inside a test run: start it through npm run test:<suite> or a tier, which sets ${RUN_VARIABLE}`);
   });
 });
 

@@ -5,7 +5,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { CommandRunner } from '../src/commands.js';
 import { removeSteps, type Progress, type Reporter, type Step } from '../src/steps.js';
-import { waiting, waitUntil } from '../src/wait-until.js';
+import { waiting, waitUntil, type WaitOptions } from '../src/wait-until.js';
 import { containersOn } from './containers.js';
 
 export const RUN_VARIABLE = 'KOALA_TEST_RUN';
@@ -25,6 +25,7 @@ export interface TestRun {
 
 export interface WorldContext {
   commands: CommandRunner;
+  wait?: WaitOptions;
 }
 
 export interface StepRecord {
@@ -45,6 +46,7 @@ export type Description = (place: Record<string, string>) => RemovableWhenAbsent
 const descriptions = new Map<string, Description>();
 
 export function registerDescription(id: string, describe: Description): void {
+  if (descriptions.get(id) === describe) return;
   if (descriptions.has(id)) throw new Error(`a description ${id} is registered already; each description is registered once`);
   descriptions.set(id, describe);
 }
@@ -125,8 +127,9 @@ async function forgetIn(folder: string, record: StepRecord): Promise<void> {
 export const recordApplying = (run: TestRun, record: StepRecord): Promise<void> => recordIn(runFolder(run), record, 'applying');
 export const recordApplied = (run: TestRun, record: StepRecord): Promise<void> => recordIn(runFolder(run), record, 'applied');
 
-export function appliedStep(run: TestRun, record: StepRecord): Step<WorldContext> {
-  const step = stepOf(record);
+export function appliedStep(run: TestRun, record: StepRecord, held?: RemovableWhenAbsent): Step<WorldContext> {
+  const described = stepOf(record);
+  const step = held ?? described;
   return {
     ...step,
     async apply(ctx, progress) {
@@ -244,9 +247,23 @@ function ranBy(environ: string): { pid: number; started: string; checkout: strin
   return { pid: Number(pid), started, checkout: checkout.join(':') };
 }
 
+const INSIDE_A_RUN = `start it through npm run test:<suite> or a tier, which sets ${RUN_VARIABLE}`;
+
+export function runStamp(env: NodeJS.ProcessEnv): string {
+  const value = env[RUN_VARIABLE];
+  if (!value) throw new Error(`a run's stamp is known only inside a test run: ${INSIDE_A_RUN}`);
+  return `k${createHash('sha256').update(value).digest('hex').slice(0, 8)}`;
+}
+
+export function runOfEnv(env: NodeJS.ProcessEnv, root: string): TestRun {
+  const maker = ranBy(`${RUN_VARIABLE}=${env[RUN_VARIABLE] ?? ''}`);
+  if (!env[RUN_VARIABLE] || !maker || !maker.pid) throw new Error(`a world piece is applied only inside a test run, so a killed run's is found and removed: ${INSIDE_A_RUN}`);
+  return { root, checkout: maker.checkout, pid: maker.pid, started: maker.started };
+}
+
 export function vmFolderOf(env: NodeJS.ProcessEnv, disk: string): string {
   const maker = ranBy(`${RUN_VARIABLE}=${env[RUN_VARIABLE] ?? ''}`);
-  if (!env[RUN_VARIABLE] || !maker || !maker.pid) throw new Error(`a VM is made only inside a test run, so what it leaves is found once the run is gone: start it through npm run test:<suite> or a tier, which sets ${RUN_VARIABLE}`);
+  if (!env[RUN_VARIABLE] || !maker || !maker.pid) throw new Error(`a VM is made only inside a test run, so what it leaves is found once the run is gone: ${INSIDE_A_RUN}`);
   return join(runFolder({ root: disk, checkout: maker.checkout, pid: maker.pid, started: maker.started }), 'vms');
 }
 

@@ -1,5 +1,4 @@
 import { join } from 'node:path';
-import { randomUUID } from 'node:crypto';
 import { MongoClient, type Db } from 'mongodb';
 import { MongoMemoryServer } from 'mongodb-memory-server';
 import { clientOptionsFor } from '../platform/lib/collection.js';
@@ -7,7 +6,7 @@ import { leaseMongo } from '../platform/lib/mongo-lease.js';
 import { describe, it, expect, inject } from 'vitest';
 import { looksEncrypted } from '../platform/lib/crypto.js';
 import { MongoDB } from '../platform/lib/mongo-db.js';
-import { TEST_DATA_KEY, testDatabase } from '../platform/lib/test-database.js';
+import { TEST_DATA_KEY, testDatabase, testDatabaseName } from '../platform/lib/test-database.js';
 import { seedAll, seedHere } from './seed-all.js';
 import { nodeProcesses } from '@koala/engine-core/node-processes';
 import { testKeyEnv } from '../platform/testing/keys.js';
@@ -16,7 +15,7 @@ import { mongoTarget } from '../platform/lib/mongo-target.js';
 const SEED_KEY = TEST_DATA_KEY;
 
 async function onItsOwnDatabase(body: (db: MongoDB, raw: Db) => Promise<void>): Promise<void> {
-  const name = `t_${randomUUID().replace(/-/g, '').slice(0, 20)}`;
+  const name = testDatabaseName();
   const db = new MongoDB({ mongo: mongoTarget({ MONGO_URI: `${inject('mongoUri')}${name}` }), dataKey: SEED_KEY });
   const { client, release } = await leaseMongo(inject('mongoUri'));
   try {

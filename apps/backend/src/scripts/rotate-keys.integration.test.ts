@@ -1,19 +1,12 @@
-import { randomUUID } from 'node:crypto';
-import { afterAll, describe, expect, it, inject } from 'vitest';
+import { describe, expect, it, inject } from 'vitest';
 import { decryptValue, encryptValue } from '../platform/lib/crypto.js';
 import { leaseMongo } from '../platform/lib/mongo-lease.js';
+import { testDatabaseName } from '../platform/lib/test-database.js';
 import { resealDatabases } from './rotate-keys.js';
 
-const named = `t_${randomUUID().replace(/-/g, '').slice(0, 20)}`;
-const untouched = `t_${randomUUID().replace(/-/g, '').slice(0, 20)}`;
+const named = testDatabaseName();
+const untouched = testDatabaseName();
 const ring = { current: 'new-key', previous: ['old-key'] };
-
-afterAll(async () => {
-  const lease = await leaseMongo(inject('mongoUri'));
-  await lease.client.db(named).dropDatabase();
-  await lease.client.db(untouched).dropDatabase();
-  await lease.release();
-});
 
 describe('npm run keys', () => {
   it('moves every sealed value of the databases it is named onto the current key, and leaves other databases alone', async () => {

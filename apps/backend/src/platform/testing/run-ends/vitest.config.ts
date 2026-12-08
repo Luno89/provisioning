@@ -6,6 +6,6 @@ export default defineConfig({
     include: ['*.fixture.ts'],
     testTimeout: 0,
     hookTimeout: 0,
-    globalSetup: ['../../../../vitest.global-setup.ts'],
+    globalSetup: ['../../../../vitest.descriptions.ts', '../../../../../../packages/provision/testing/world-setup.ts', './read-only-mongo.ts', '../../../../vitest.global-setup.ts'],
   },
 });

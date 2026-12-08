@@ -1,8 +1,6 @@
-import { randomUUID } from 'node:crypto';
 import { describe, expect, it, inject } from 'vitest';
 import { leaseMongo } from './mongo-lease.js';
-
-const fresh = (): string => `t_${randomUUID().replace(/-/g, '').slice(0, 20)}`;
+import { testDatabaseName } from './test-database.js';
 
 describe('the one Mongo connection a process keeps', () => {
   it('is shared by every part of the process that asks for the same Mongo', async () => {
@@ -19,7 +17,7 @@ describe('the one Mongo connection a process keeps', () => {
 
   it('stays open while any part still holds it, and closes once the last lets go', async () => {
     const uri = inject('mongoUri');
-    const name = fresh();
+    const name = testDatabaseName();
     const first = await leaseMongo(uri);
     const second = await leaseMongo(uri);
     await first.release();
@@ -37,7 +35,7 @@ describe('the one Mongo connection a process keeps', () => {
 
   it('writes no field a record leaves undefined, rather than storing it as null', async () => {
     const lease = await leaseMongo(inject('mongoUri'));
-    const db = lease.client.db(fresh());
+    const db = lease.client.db(testDatabaseName());
     try {
       await db.collection('records').insertOne({ _id: 'ann' as never, name: 'Ann', removedAt: undefined });
       expect(await db.collection('records').findOne({ _id: 'ann' as never })).toEqual({ _id: 'ann', name: 'Ann' });

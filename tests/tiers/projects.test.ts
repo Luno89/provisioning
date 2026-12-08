@@ -31,6 +31,13 @@ describe('the projects a workspace gets', () => {
     expect(names(test?.globalSetup)[0]).toBe('own-dependencies-setup.ts');
   });
 
+  it.each(['unit', 'component', 'contract', 'container', 'integration'])('register the %s layer\'s descriptions before its world sweeps what a gone run applied', (name) => {
+    const described = tiers({ include: ['src/**/*.test.ts'], descriptions: ['./mongo-description.ts'] });
+    const setups = described.find((one) => one.test?.name === name)?.test?.globalSetup;
+    const names = (Array.isArray(setups) ? setups : [setups]).map((file) => String(file).split('/').pop() ?? '');
+    expect(names.slice(0, 3)).toEqual(['own-dependencies-setup.ts', 'mongo-description.ts', name === 'unit' ? 'unit-world-setup.ts' : 'world-setup.ts']);
+  });
+
   it('give a plain *.test file to unit alone', () => {
     const owners = projects.filter((one) => matches(one.test?.include ?? [], pattern('unit').replace('.unit', '')) && !matches(one.test?.exclude ?? [], pattern('unit').replace('.unit', ''))).map((one) => one.test?.name);
     expect(owners).toEqual(['unit']);

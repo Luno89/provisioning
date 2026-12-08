@@ -1,5 +1,9 @@
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
-import { MongoMemoryServer } from 'mongodb-memory-server';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { removeSteps, runSteps } from '@koala/provision';
+import { memoryReporter } from '@koala/provision/testing';
 import { portToHandOn } from '@koala/engine-core/testing/ports';
 import { DependencyStates } from './DependencyStates.js';
 import { createDatabase, type Database } from '../lib/db-interface.js';
@@ -12,8 +16,8 @@ import type { AddressInfo } from 'node:net';
 import { connectTemporalAs, refuseWorkWith } from '../lib/temporal-client.js';
 import { hostWorkerSettingsFrom } from '../lib/settings.js';
 import { leaseMongo } from '../lib/mongo-lease.js';
-import { mongoClientFor } from '../lib/collection.js';
-import { ensureReplicaSet } from '../lib/replica-set.js';
+import { testMongoPlace } from '../testing/test-mongo.js';
+import { mongoProcess, mongoProcessStep, type MongoProcess, type MongoProcessStep } from '../wiring/mongo.js';
 import { MongoPlatformStore } from '../store.js';
 import { testIdentityKey, testKeyEnv } from '../testing/keys.js';
 import { testDataDir } from '../testing/data-dir.js';
@@ -81,24 +85,26 @@ describe('a dependency that stops answering and comes back', () => {
 });
 
 describe('the database stopping and starting again', () => {
-  let server: MongoMemoryServer;
+  let folder: string;
+  let mongo: MongoProcess;
+  let step: MongoProcessStep<object>;
+  const started = (): Promise<void> => runSteps([step], {}, memoryReporter());
+  const stopped = (): Promise<void> => removeSteps([step], {}, memoryReporter());
 
   beforeAll(async () => {
-    server = await MongoMemoryServer.create({ instance: { replSet: 'rs0' } });
-    const owner = await mongoClientFor(server.getUri()).connect();
-    try {
-      await ensureReplicaSet(owner);
-    } finally {
-      await owner.close();
-    }
+    folder = await mkdtemp(join(tmpdir(), 'koala-dependency-states-'));
+    mongo = mongoProcess(await testMongoPlace(join(folder, 'mongo')));
+    step = mongoProcessStep(mongo);
+    await started();
   });
 
   afterAll(async () => {
-    await server?.stop();
+    if (step) await stopped();
+    if (folder) await rm(folder, { recursive: true, force: true });
   });
 
   it('hears from the driver that Mongo is gone, says why, and that it is back once Mongo answers again', async () => {
-    const uri = new URL(server.getUri());
+    const uri = new URL(mongo.uri());
     uri.pathname = '/dependencies';
     uri.searchParams.set('heartbeatFrequencyMS', '500');
     const db = createDatabase({ mongo: mongoTarget({ MONGO_URI: uri.toString() }), dataKey: TEST_DATA_KEY });
@@ -110,14 +116,14 @@ describe('the database stopping and starting again', () => {
       await states.start();
       expect(states.stateOf('mongo')).toEqual({ state: 'answering' });
 
-      await server.stop({ doCleanup: false });
+      await stopped();
       const down = await until<{ state: 'down'; since: string; reason: string }>('Mongo to be taken as down', async () => {
         const state = states.stateOf('mongo');
         return state.state === 'down' ? state : waiting(`Mongo is ${state.state}`);
       });
       expect(down.reason).toMatch(/^it cannot be reached: |^it refused the connection|^the connection to it was cut off/);
 
-      await server.start(true);
+      await started();
       await until('Mongo to be taken as answering', async () => {
         const state = states.stateOf('mongo').state;
         return state === 'answering' ? true : waiting(`Mongo is ${state}`);
@@ -130,7 +136,7 @@ describe('the database stopping and starting again', () => {
   });
 
   it('keeps what a worker saw while Mongo was gone and records it for the backend once Mongo answers again', async () => {
-    const uri = new URL(server.getUri());
+    const uri = new URL(mongo.uri());
     uri.pathname = '/worker-dependencies';
     uri.searchParams.set('heartbeatFrequencyMS', '500');
     uri.searchParams.set('serverSelectionTimeoutMS', '500');
@@ -152,14 +158,14 @@ describe('the database stopping and starting again', () => {
       await states.start();
       expect(await until('the worker to record Temporal down', async () => { const row = await temporalRow(); return row?.state === 'down' ? true : waiting(`Temporal is ${row?.state ?? 'not recorded'}`); })).toBe(true);
 
-      await server.stop({ doCleanup: false });
+      await stopped();
       await until('the worker to see Mongo down', async () => (states.stateOf('mongo').state === 'down' ? true : waiting(`Mongo is ${states.stateOf('mongo').state}`)));
       refuseWorkWith(async () => ({ owner: false, project: false }));
       connectTemporalAs(settings);
       await until('the worker to see Temporal answering', async () => (states.stateOf('temporal').state === 'answering' ? true : waiting(`Temporal is ${states.stateOf('temporal').state}`)));
       await expect(new MongoPlatformStore(() => lateReader.client.db()).dependencyStates()).rejects.toThrow();
 
-      await server.start(true);
+      await started();
       expect(await until('the worker to record Temporal answering', async () => { const row = await temporalRow(); return row?.state === 'answering' ? true : waiting(`Temporal is ${row?.state ?? 'not recorded'}`); })).toBe(true);
     } finally {
       states.stop();

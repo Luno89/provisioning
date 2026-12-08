@@ -1,6 +1,6 @@
-import { randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import type { Db } from 'mongodb';
-import { inject } from 'vitest';
+import { expect, inject } from 'vitest';
 import { MongoDB, mongoTarget } from './mongo-db.js';
 import { loadKey } from './keys.js';
 import { mongoPayloadBlobs } from './mongo-payload-blobs.js';
@@ -10,7 +10,23 @@ import { leaseMongo, type MongoLease } from './mongo-lease.js';
 declare module 'vitest' {
   export interface ProvidedContext {
     mongoUri: string;
+    runStamp: string;
   }
+}
+
+function fileStamp(): string {
+  const file = expect.getState().testPath;
+  if (!file) throw new Error('a test database is named after the test file it is made for, and no test file is running');
+  return createHash('sha256').update(file).digest('hex').slice(0, 10);
+}
+
+export const testDatabaseStamp = (): string => `${inject('runStamp')}_${fileStamp()}`;
+
+let named = 0;
+
+export function testDatabaseName(): string {
+  named += 1;
+  return `${testDatabaseStamp()}_${String(named).padStart(4, '0')}`;
 }
 
 export const TEST_DATA_KEY = loadKey({ DATA_KEY: 'test-database-data-key-0123456789abcdef' }, 'data');
@@ -31,7 +47,7 @@ const held = (made: Reader): Promise<MongoLease> => {
 export interface StoredPayload { id: string; workflowId?: string | undefined; storedAt: Date; handedTo: string[]; size: number }
 
 export function testPayloadBlobs(): { blobs: PayloadBlobs; stored: () => Promise<StoredPayload[]> } {
-  const uri = `${inject('mongoUri')}t_${randomUUID().replace(/-/g, '').slice(0, 20)}`;
+  const uri = `${inject('mongoUri')}${testDatabaseName()}`;
   const { dbName } = mongoTarget({ MONGO_URI: uri });
   const stored = reader(uri, dbName);
   return {
@@ -50,12 +66,12 @@ export function testPayloadBlobs(): { blobs: PayloadBlobs; stored: () => Promise
 }
 
 export async function freshDb(): Promise<Db> {
-  const made = reader(inject('mongoUri'), `t_${randomUUID().replace(/-/g, '').slice(0, 20)}`);
+  const made = reader(inject('mongoUri'), testDatabaseName());
   return (await held(made)).client.db(made.dbName);
 }
 
 export async function testDatabaseAt(): Promise<{ db: MongoDB; uri: string; dbName: string }> {
-  const uri = `${inject('mongoUri')}t_${randomUUID().replace(/-/g, '').slice(0, 20)}`;
+  const uri = `${inject('mongoUri')}${testDatabaseName()}`;
   const db = new MongoDB({ mongo: mongoTarget({ MONGO_URI: uri }), dataKey: TEST_DATA_KEY });
   await db.init();
   open.push(db);
@@ -67,21 +83,13 @@ export async function testDatabase(): Promise<MongoDB> {
 }
 
 export async function closeTestDatabases(): Promise<void> {
-  for (const made of readers.splice(0, readers.length)) {
-    const lease = await held(made);
-    await lease.client.db(made.dbName).dropDatabase();
-    await lease.release();
-  }
-  const closing = open.splice(0, open.length);
-  for (const db of closing) {
-    await db.dropDatabase();
-    await db.close();
-  }
+  for (const made of readers.splice(0, readers.length)) if (made.lease) await (await made.lease).release();
+  for (const db of open.splice(0, open.length)) await db.close();
 }
 
 export async function emptiedEachTime(): Promise<() => Promise<MongoDB>> {
   const base = inject('mongoUri');
-  const dbName = `t_${randomUUID().replace(/-/g, '').slice(0, 20)}`;
+  const dbName = testDatabaseName();
   const db = new MongoDB({ mongo: mongoTarget({ MONGO_URI: `${base}${dbName}` }), dataKey: TEST_DATA_KEY });
   await db.init();
   open.push(db);

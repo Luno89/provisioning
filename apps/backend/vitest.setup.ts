@@ -1,9 +1,13 @@
-import { randomUUID } from 'node:crypto';
 import { afterAll, inject } from 'vitest';
-import { closeTestDatabases } from './src/platform/lib/test-database.js';
+import { wipeSteps } from '@koala/provision';
+import { memoryReporter } from '@koala/provision/testing';
+import { closeTestDatabases, testDatabaseStamp } from './src/platform/lib/test-database.js';
+import { mongoProcess, mongoProcessStep } from './src/platform/wiring/mongo.js';
 
-process.env.MONGO_URI = `${inject('mongoUri')}t_${randomUUID().replace(/-/g, '').slice(0, 20)}`;
+const stamp = testDatabaseStamp();
+process.env.MONGO_URI = `${inject('mongoUri')}${stamp}`;
 
 afterAll(async () => {
   await closeTestDatabases();
+  await wipeSteps([mongoProcessStep(mongoProcess(inject('mongoPlace')))], {}, memoryReporter(), { mark: stamp });
 }, 0);

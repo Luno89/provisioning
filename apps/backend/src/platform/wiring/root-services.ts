@@ -6,15 +6,14 @@ import type { Connection } from '@temporalio/client';
 import protos from '@temporalio/proto';
 import { connectTemporal } from '@koala/engine-core/temporal';
 import { withScratch } from '@koala/engine-core/files';
-import { composedEnvironment, composeProvider, composeStep, serviceStep, type ComposeContext, type ComposeProject, type Provider, type ServiceContext, type Step, type StepState } from '@koala/provision';
-import { mongoClientFor } from '../lib/collection.js';
+import { composeProvider, composeStep, serviceStep, type ComposeContext, type ComposeProject, type Provider, type ServiceContext, type Step, type StepState } from '@koala/provision';
 import { answerFailure, failureOf, stillDown } from '../lib/dependencies.js';
-import { ensureReplicaSet, replicaSetProblem } from '../lib/replica-set.js';
 import { temporalJwks, temporalToken } from '../lib/temporal-auth.js';
 import { temporalDial } from '../lib/temporal-connection.js';
 import { setUpTemporal } from '../lib/temporal-client.js';
 import { TEMPORAL_SYSTEM_NAMESPACE, temporalSetUpState } from '@koala/engine-core/temporal-setup';
 import { answersHttp } from './dependencies.js';
+import { composedMongoAdmin, MONGO_TITLE, mongoStep } from './mongo.js';
 
 export const ROOT_SERVICE_NAMES = ['temporal-keys', 'temporal', 'mongo', 'headscale', 'registry', 'caddy'] as const;
 export type RootServiceName = typeof ROOT_SERVICE_NAMES[number];
@@ -224,31 +223,6 @@ export function temporalSetUpStep(temporal: RootServices['temporal']): Step<Comp
   };
 }
 
-export type MongoSignIn<Context> = (ctx: Context) => Promise<string>;
-
-export const composedMongoAdmin = (compose: ComposeProject): MongoSignIn<ComposeContext> => async (ctx) => {
-  const environment = await composedEnvironment(ctx, compose, 'mongodb');
-  const user = environment.MONGO_INITDB_ROOT_USERNAME;
-  const password = environment.MONGO_INITDB_ROOT_PASSWORD;
-  if (!user || !password) throw new Error(`compose gives root's Mongo no admin to sign in as (MONGO_INITDB_ROOT_USERNAME and MONGO_INITDB_ROOT_PASSWORD in ${compose.files.join(', ')})`);
-  return `${encodeURIComponent(user)}:${encodeURIComponent(password)}@`;
-};
-
-export function mongoAnswers<Context>(address: () => string, signIn?: MongoSignIn<Context>): (ctx: Context) => Promise<StepState> {
-  return async (ctx) => {
-    const as = signIn ? await signIn(ctx) : '';
-    const client = mongoClientFor(`mongodb://${as}${address()}/${as ? '?authSource=admin' : ''}`);
-    try {
-      const problem = await replicaSetProblem(client);
-      if (problem) return { done: false, why: problem };
-      await ensureReplicaSet(client);
-      return { done: true };
-    } finally {
-      await client.close();
-    }
-  };
-}
-
 function adminStatus(admin: CaddyAdmin): Promise<number> {
   if ('url' in admin) return fetch(`${admin.url}/config/`).then((answer) => answer.status);
   return new Promise((done, failed) => {
@@ -271,12 +245,6 @@ export function caddyAnswers(admin: CaddyAdmin): () => Promise<StepState> {
 
 export function caddyStep<Context extends ServiceContext>(provider: Provider<Context>, admin: () => CaddyAdmin): Step<Context> {
   return serviceStep({ id: 'caddy', title: 'Caddy, answering on its admin API', provider, answers: () => caddyAnswers(admin())() });
-}
-
-export const MONGO_TITLE = 'Mongo, as a replica set';
-
-export function mongoStep<Context extends ServiceContext>(provider: Provider<Context>, address: () => string, signIn?: MongoSignIn<Context>): Step<Context> {
-  return serviceStep({ id: 'mongo', title: MONGO_TITLE, provider, answers: mongoAnswers(address, signIn) });
 }
 
 export function httpAnswers(url: string): () => Promise<StepState> {
