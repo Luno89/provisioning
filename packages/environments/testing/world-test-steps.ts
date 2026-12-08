@@ -45,7 +45,7 @@ registerDescription('test-gated-file', (place) => ({
   },
 }));
 
-export const TEST_STEPS_MODULE = import.meta.url;
+export const TEST_STEPS_MODULE = '@koala/environments/testing';
 
 export const fileRecord = (folder: string, name: string, refuse?: string): StepRecord => ({ description: 'test-file', module: TEST_STEPS_MODULE, place: { name, path: join(folder, name), ...(refuse ? { refuse } : {}) } });
 export const gatedRecord = (folder: string, name: string): StepRecord => ({ description: 'test-gated-file', module: TEST_STEPS_MODULE, place: { name, path: join(folder, name), gate: join(folder, `${name}.gate`) } });

@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { removeSteps, waiting, waitUntil, type CommandRunner, type Progress, type Reporter, type Step } from '@koala/provision';
 import { containersOn } from '@koala/provision/testing';
 import { APPLIED, appliedOf, CHECKOUT_FILE, forgetIn, RECORD, type Recorded } from '../src/applied.js';
-import { describedBy, type Description, type RemovableWhenAbsent, type WorldContext } from '../src/registry.js';
+import { describedBy, RecordRefused, type Description, type RemovableWhenAbsent, type WorldContext } from '../src/registry.js';
 import { alive, checkoutFolder, checkoutKey, gone, notOurs, ranBy, readOr, statOf, type TestRun } from '../src/run.js';
 
 const DELETED = ' (deleted)';
@@ -33,7 +33,8 @@ async function leftStep(path: string, whose: string, record: Recorded): Promise<
   try {
     describe = await describedBy(record);
   } catch (err) {
-    throw new Error(`${whose} left ${record.description} (${JSON.stringify(record.place)}) in ${join(path, APPLIED)}, ${err instanceof Error ? err.message : String(err)}: run from a checkout that has ${record.module}, or remove ${path}`, { cause: err });
+    if (!(err instanceof RecordRefused)) throw err;
+    throw new Error(`${whose} left ${record.description} (${JSON.stringify(record.place)}) in ${join(path, APPLIED)}, ${err.message}: ${err.remedy} ${path}`, { cause: err });
   }
   if (!describe) throw new Error(`${whose} left ${record.description} (${JSON.stringify(record.place)}) in ${join(path, APPLIED)}, and no description ${record.description} is registered here: run from a checkout that registers ${record.description}, or remove ${path}`);
   const step = describe(record.place);
