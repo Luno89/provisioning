@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 import { MACHINE_CLUSTER_ABSENT, MACHINE_CLUSTER_KEPT, MACHINE_OFF_MESH } from '@koala/engine-core';
-import { expectReadyOnlySinceStart } from '@koala/provision/testing';
+import { expectReadyOnlySinceStart } from '@koala/provision/testing/ready-since';
 import { K3S_BINARY, K3S_KILLALL, K3S_KUBECONFIG, K3S_MARKER, K3S_UNINSTALL, METRICS_CLIENT_MISSING, clusterOnConnect, machineClusterOp, metricsClientInto, clusterState, kubeconfigOnMesh, machineChartCluster, readySince, runMachineCluster, startIfWanted, uninstallMachineCluster, type MachineHost } from './machine-cluster.js';
 
 const START = Date.parse('2026-11-05T10:00:00Z');

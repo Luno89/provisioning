@@ -18,6 +18,10 @@
     "./testing/containers": {
       "types": "./testing/containers.ts",
       "default": "./testing/containers.ts"
+    },
+    "./testing/ready-since": {
+      "types": "./testing/ready-since.ts",
+      "default": "./testing/ready-since.ts"
     }
   },
   "dependencies": {

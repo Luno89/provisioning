@@ -1,4 +1,4 @@
-import { mkdir, readFile, rm } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { bytes, composedEnvironment, freeAt, processProvider, serviceStep, waiting, waitUntil, type ComposeContext, type ComposeProject, type ProcessProvider, type Progress, type Provider, type ServiceContext, type Step, type StepState, type WipeScope } from '@koala/provision';
 import { mongoClientFor } from './client.js';
@@ -92,7 +92,7 @@ async function nearest(path: string): Promise<string> {
 
 const disk = async (dbPath: string): Promise<string> => `(disk where it writes: ${await nearest(dbPath)})`;
 
-const absent = (err: unknown): boolean => (err as NodeJS.ErrnoException).code === 'ENOENT';
+const absent = (err: unknown): boolean => ['ENOENT', 'ESRCH'].includes((err as NodeJS.ErrnoException).code ?? '');
 
 async function readOrNone(path: string): Promise<string | undefined> {
   try {
@@ -103,12 +103,21 @@ async function readOrNone(path: string): Promise<string | undefined> {
   }
 }
 
-async function holderOf(dbPath: string): Promise<number | undefined> {
-  const pid = Number((await readOrNone(join(dbPath, 'mongod.lock')) ?? '').trim());
-  if (!Number.isInteger(pid) || pid <= 0) return undefined;
-  const cmdline = (await readOrNone(`/proc/${pid}/cmdline`))?.split('\0') ?? [];
+const namesPlace = (cmdline: readonly string[], dbPath: string, port?: string): boolean => {
   const at = cmdline.indexOf('--dbpath');
-  return at >= 0 && cmdline[at + 1] === dbPath ? pid : undefined;
+  if (at < 0 || cmdline[at + 1] !== dbPath) return false;
+  return port === undefined || cmdline[cmdline.indexOf('--port') + 1] === port;
+};
+
+async function holderOf(dbPath: string, port: string): Promise<number | undefined> {
+  const pid = Number((await readOrNone(join(dbPath, 'mongod.lock')) ?? '').trim());
+  if (Number.isInteger(pid) && pid > 0 && namesPlace((await readOrNone(`/proc/${pid}/cmdline`))?.split('\0') ?? [], dbPath)) return pid;
+  for (const name of await readdir('/proc')) {
+    if (!/^\d+$/.test(name)) continue;
+    const cmdline = (await readOrNone(`/proc/${name}/cmdline`))?.split('\0') ?? [];
+    if (namesPlace(cmdline, dbPath, port)) return Number(name);
+  }
+  return undefined;
 }
 
 export async function mongodRuns(pid: number): Promise<boolean> {
@@ -116,8 +125,9 @@ export async function mongodRuns(pid: number): Promise<boolean> {
   return stat !== undefined && stat.slice(stat.lastIndexOf(')') + 2, stat.lastIndexOf(')') + 3) !== 'Z';
 }
 
-async function stopHolder(ctx: ServiceContext, dbPath: string, progress: Progress): Promise<boolean> {
-  const pid = await holderOf(dbPath);
+async function stopHolder(ctx: ServiceContext, place: MongoPlace, progress: Progress): Promise<boolean> {
+  const { dbPath } = place;
+  const pid = await holderOf(dbPath, place.port);
   if (pid === undefined) return false;
   try {
     process.kill(pid, 'SIGTERM');
@@ -168,12 +178,12 @@ export function mongoProcess(place: MongoPlace, options: MongoProcessOptions = {
       if (mongod) await mongod.remove!(ctx, progress);
       const running = mongod !== undefined;
       mongod = undefined;
-      const left = running ? false : await stopHolder(ctx, dbPath, progress);
+      const left = running ? false : await stopHolder(ctx, place, progress);
       progress.line(running || left ? `stopped the test Mongo, its data kept in ${dbPath}` : `no test Mongo was running for ${dbPath}, its data kept`);
     },
     async remove(ctx, progress) {
       if (mongod) await mongod.remove!(ctx, progress);
-      await stopHolder(ctx, dbPath, progress);
+      await stopHolder(ctx, place, progress);
       await rm(dbPath, { recursive: true, force: true });
       progress.line(`stopped the test Mongo and removed ${dbPath}`);
     },
