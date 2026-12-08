@@ -7,7 +7,7 @@ import { bugBacked, SWALLOWING } from '../../eslint.bug-backed.mjs'
 const ROOT = path.dirname(fileURLToPath(import.meta.url))
 
 export default defineConfig([
-  globalIgnores(['dist', 'node_modules']),
+  globalIgnores(['dist', 'node_modules', 'testing/fixtures/dependency-without-wipe.ts']),
   {
     files: ['src/**/*.ts', 'testing/**/*.ts'],
     languageOptions: { parser: tseslint.parser },

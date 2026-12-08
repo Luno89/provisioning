@@ -8,7 +8,7 @@ import { connectTemporal } from '@koala/engine-core/temporal';
 import { readyNamespace } from '@koala/engine-core/temporal-setup';
 import { composeCommand, localCommands, runSteps, wipeSteps } from '@koala/provision';
 import { memoryReporter } from '@koala/provision/testing';
-import { composedMongoAdmin, mongoClientFor, replicaSetProblem } from '@koala/environments';
+import { composedMongoAdmin, mongoClientFor, replicaSetProblem } from '@koala/environments/mongo';
 import { temporalJwks, temporalToken } from '@koala/engine-core/temporal-auth';
 import { OWNER_ATTRIBUTE, PROJECT_ATTRIBUTE } from '../lib/workflow-owner.js';
 import { temporalDial } from '@koala/engine-core/temporal-dial';

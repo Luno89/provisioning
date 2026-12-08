@@ -1,7 +1,8 @@
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { TestProject } from 'vitest/node';
-import { MONGO_DESCRIPTION, mongoProcess, mongoProcessStep, runStamp, type MongoPlace, type WorldContext } from '@koala/environments';
+import { runStamp, type WorldContext } from '@koala/environments';
+import { MONGO_DESCRIPTION, mongoProcess, mongoProcessStep, type MongoPlace } from '@koala/environments/mongo';
 import { applyWorld, testMongoPlace } from '@koala/environments/testing';
 
 declare module 'vitest' {

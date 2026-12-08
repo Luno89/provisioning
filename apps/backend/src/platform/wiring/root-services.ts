@@ -3,9 +3,10 @@ import { join } from 'node:path';
 import { composeProvider, composeStep, serviceStep, type ComposeContext, type ComposeProject, type Provider, type ServiceContext, type Step, type StepState } from '@koala/provision';
 import { answerFailure } from '../lib/dependencies.js';
 import { answersHttp } from './dependencies.js';
-import { composedMongoAdmin, MONGO_TITLE, mongoStep, TEMPORAL_TITLE, temporalJwksStep, temporalSetUpStep, temporalStep, temporalTlsStep, type FilesOwner, type TemporalAt } from '@koala/environments';
+import { composedMongoAdmin, MONGO_TITLE, mongoStep } from '@koala/environments/mongo';
+import { TEMPORAL_TITLE, temporalJwksStep, temporalSetUpStep, temporalStep, temporalTlsStep, type FilesOwner, type TemporalAt } from '@koala/environments/temporal';
 
-export type { FilesOwner } from '@koala/environments';
+export type { FilesOwner } from '@koala/environments/temporal';
 
 export const ROOT_SERVICE_NAMES = ['temporal-keys', 'temporal', 'mongo', 'headscale', 'registry', 'caddy'] as const;
 export type RootServiceName = typeof ROOT_SERVICE_NAMES[number];

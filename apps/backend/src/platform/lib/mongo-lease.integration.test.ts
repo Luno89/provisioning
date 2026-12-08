@@ -2,7 +2,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, inject, vi } from 'vitest';
-import { ensureReplicaSet, mongoClientFor, mongoProcess } from '@koala/environments';
+import { ensureReplicaSet, mongoClientFor, mongoProcess } from '@koala/environments/mongo';
 import { testMongoPlace } from '@koala/environments/testing';
 import { leaseMongo } from './mongo-lease.js';
 import { testDatabaseName } from './test-database.js';

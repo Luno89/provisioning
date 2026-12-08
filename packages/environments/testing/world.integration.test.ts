@@ -12,7 +12,8 @@ import { failingRecord, fileRecord, gatedRecord } from './world-test-steps.js';
 import { applyWorld } from './world-setup.js';
 import { testMongoPlace } from './mongo-place.js';
 import { leftoversStep } from './leftovers.js';
-import { appliedOf, appliedStep, MONGO_DESCRIPTION, mongodRuns, mongoProcess, registerDescription, RUN_VARIABLE, runEnv, runFolder, runFolderStep, runOf, runStamp, sameRecord, stepOf, vmFolderOf, type Recorded, type StepRecord, type TestRun } from '../src/index.js';
+import { MONGO_DESCRIPTION, mongodRuns, mongoProcess } from '../src/mongo/index.js';
+import { appliedOf, appliedStep, registerDescription, RUN_VARIABLE, runEnv, runFolder, runFolderStep, runOf, runStamp, sameRecord, stepOf, vmFolderOf, type Recorded, type StepRecord, type TestRun } from '../src/index.js';
 
 const children: ChildProcess[] = [];
 const folders: string[] = [];

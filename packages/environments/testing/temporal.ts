@@ -1,7 +1,8 @@
 import { readFile } from 'node:fs/promises';
 import { portToHandOn } from '@koala/engine-core/testing/ports';
 import { temporalServerExecutable } from '@koala/engine-core/testing/shared';
-import { TEMPORAL_DESCRIPTION, temporalProcess, temporalProcessStep, type TemporalPlace, type TemporalProcess, type WorldContext } from '../src/index.js';
+import type { WorldContext } from '../src/index.js';
+import { TEMPORAL_DESCRIPTION, temporalProcess, temporalProcessStep, type TemporalPlace, type TemporalProcess } from '../src/temporal/index.js';
 import { applyWorld } from './world-setup.js';
 
 export const TEMPORAL_SERVER_NAME = 'temporal';

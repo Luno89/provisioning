@@ -1,5 +1,5 @@
 import type { MongoClient } from 'mongodb';
-import { mongoClientFor, untilMongoSetUp } from '@koala/environments';
+import { mongoClientFor, untilMongoSetUp } from '@koala/environments/mongo';
 import type { DependencyReporter } from './dependencies.js';
 import { reportMongoReach } from './mongo-reach.js';
 

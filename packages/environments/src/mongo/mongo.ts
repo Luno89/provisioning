@@ -5,6 +5,8 @@ import { mongoClientFor } from './client.js';
 import { ensureReplicaSet, replicaSetProblem } from './replica-set.js';
 import { argumentAfter, commandLineOf, processNaming, stopHeld, type CommandLine } from '../held.js';
 import { alive, gone, readOr } from '../run.js';
+import { defineDependency } from '../dependency.js';
+import type { WorldContext } from '../registry.js';
 
 export const MONGO_TITLE = 'Mongo, as a replica set';
 
@@ -105,6 +107,8 @@ async function holderOf(dbPath: string, port: string): Promise<number | undefine
 
 export const mongodRuns = alive;
 
+export const mongoHolderOf = (place: MongoPlace): Promise<number | undefined> => holderOf(place.dbPath, place.port);
+
 async function stopHolder(ctx: ServiceContext, place: MongoPlace, progress: Progress): Promise<boolean> {
   const { dbPath } = place;
   const pid = await holderOf(dbPath, place.port);
@@ -172,4 +176,4 @@ export function mongoProcessStep<Context extends ServiceContext = ServiceContext
 
 export const MONGO_DESCRIPTION = 'mongo';
 
-export const mongoDescription = <Context extends ServiceContext = ServiceContext>(place: Readonly<Record<string, string>>): MongoProcessStep<Context> => mongoProcessStep<Context>(mongoProcess(mongoPlaceOf(place)));
+export const mongo = defineDependency<MongoPlace>({ id: MONGO_DESCRIPTION, title: MONGO_TITLE, placeOf: mongoPlaceOf, step: (place) => mongoProcessStep<WorldContext>(mongoProcess(place)) });

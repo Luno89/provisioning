@@ -2,7 +2,7 @@ import { afterAll, inject } from 'vitest';
 import { wipeSteps } from '@koala/provision';
 import { memoryReporter } from '@koala/provision/testing';
 import { closeTestDatabases, testDatabaseStamp } from './src/platform/lib/test-database.js';
-import { mongoProcess, mongoProcessStep } from '@koala/environments';
+import { mongoProcess, mongoProcessStep } from '@koala/environments/mongo';
 
 const stamp = testDatabaseStamp();
 process.env.MONGO_URI = `${inject('mongoUri')}${stamp}`;
