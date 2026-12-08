@@ -12,7 +12,7 @@ import type { WorldContext } from '../registry.js';
 import { caddy, caddyAdminAnswer, loadCaddyfile, ROOT_CADDY_ADMIN_SOCKET, type CaddyPlace } from './caddy.js';
 
 const ctx: WorldContext = { commands: localCommands(process.env) };
-const { folder } = scratch('kc-', ctx, '/tmp');
+const { folder } = scratch('kc-', ctx);
 
 const adminOf = (place: CaddyPlace) => ({ socket: join(place.folder, 'admin', 'admin.sock') });
 

@@ -40,7 +40,7 @@ const PERMANENT_CODES: ReadonlySet<string> = new Set(['ENAMETOOLONG', 'EACCES', 
 
 export function socketPathProblem(socket: string): string | undefined {
   const bytes = Buffer.byteLength(socket);
-  return bytes > UNIX_SOCKET_PATH_BYTES ? `Caddy's admin socket would be ${socket}, which is ${bytes} bytes, and a unix socket's path holds at most ${UNIX_SOCKET_PATH_BYTES}; place Caddy in a shorter folder` : undefined;
+  return bytes > UNIX_SOCKET_PATH_BYTES ? `Caddy's admin socket would be ${socket}, which is ${bytes} bytes, and a unix socket's path holds at most ${UNIX_SOCKET_PATH_BYTES}; the test folder root (TMPDIR) is too long for a unix socket, so run the tests with a shorter TMPDIR` : undefined;
 }
 
 export function adminFailureOf(error: unknown, admin: CaddyAdmin): Error | undefined {

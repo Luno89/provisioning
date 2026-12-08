@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { runStamp } from '../src/run.js';
 import { caddyAdminAnswer, type CaddyAdmin, type CaddyPlace } from '../src/caddy/caddy.js';
 import { pinnedImage } from './pinned-image.js';
 
@@ -27,7 +27,7 @@ export function testCaddyPlace(folder: string, options: TestCaddyOptions = {}): 
   };
 }
 
-export const runCaddyFolder = (name: string, env: NodeJS.ProcessEnv = process.env): string => join('/tmp', `koala-${runStamp(env)}-${name}`);
+export const runCaddyFolder = (name: string, env: NodeJS.ProcessEnv = process.env): string => join(env.TMPDIR ?? tmpdir(), `caddy-${name}`);
 
 const hostsIn = (config: unknown): string[] => {
   if (Array.isArray(config)) return config.flatMap(hostsIn);
