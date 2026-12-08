@@ -172,8 +172,11 @@ process.exit(0);`;
   const place = await (await http('/api/auth/account-removal')).json() as { url: string | null };
   assert.equal(place.url, `${ROOT_URL}/#/remove-account`, 'the instance does not send people to root to delete their account');
   assert.equal((await http('/api/account', { method: 'DELETE', body: JSON.stringify({ confirm: 'live' }) })).status, 404, 'the instance still removes accounts itself');
-  const held = JSON.parse((await kubectl(`-n nowrinkles exec statefulset/instance-mongo-stores -- sh -c 'mongosh -u admin -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin provisioning --quiet --eval "EJSON.stringify(db.users.find({}, { _id: 1, email: 1, createdAt: 1 }).toArray())"'`)).trim()) as Array<{ _id: unknown; email?: string; createdAt?: unknown }>;
-  assert.equal(held.length, 1, `the instance holds someone other than its owner: ${JSON.stringify(held)}`);
+  const held = JSON.parse((await kubectl(`-n nowrinkles exec statefulset/instance-mongo-stores -- sh -c 'mongosh -u admin -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin provisioning --quiet --eval "EJSON.stringify(db.users.find({}, { _id: 1, email: 1, createdAt: 1, \"space.person\": 1 }).toArray())"'`)).trim()) as Array<{ _id: unknown; email?: string; createdAt?: unknown; space?: { person?: string } }>;
+  const persons = held.filter((user) => !user.space);
+  assert.equal(persons.length, 1, `the instance holds someone other than its owner: ${JSON.stringify(persons)}`);
+  const strangers = held.filter((user) => user.space && user.space.person !== persons[0]?._id);
+  assert.deepEqual(strangers, [], 'the instance holds a check\'s space that is not its owner\'s');
 
   step('a person who put their own Koala on their machine removes their account at root: their Koala removes them and tells root, their machine uninstalls what the join put there, and root removes the account last');
   await letGo(instanceVm);
