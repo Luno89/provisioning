@@ -3,14 +3,17 @@ import { readdir, readFile, readlink, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { removeSteps, waiting, waitUntil, type CommandRunner, type Progress, type Reporter, type Step } from '@koala/provision';
 import { containersOn } from '@koala/provision/testing';
-import { APPLIED, appliedOf, CHECKOUT_FILE, forgetIn, RECORD, type Recorded } from '../src/applied.js';
-import { describedBy, RecordRefused, type Description, type RemovableWhenAbsent, type WorldContext } from '../src/registry.js';
+import { appliedOf, CHECKOUT_FILE, forgetIn, leftStepOf, RECORD, type Recorded } from '../src/applied.js';
+import type { GoneRun, PlannedAction } from '../src/plan.js';
+import type { RemovableWhenAbsent, WorldContext } from '../src/registry.js';
 import { alive, checkoutFolder, checkoutKey, gone, notOurs, ranBy, readOr, statOf, type TestRun } from '../src/run.js';
 
+export const LEFTOVERS_ID = 'leftovers';
 const DELETED = ' (deleted)';
 
 interface Leftover {
   said: string;
+  plan?: { id: string; title: string; why: string };
   remove(progress: Progress): Promise<void>;
 }
 
@@ -29,15 +32,7 @@ const forwarding = (progress: Progress): Reporter => ({
 });
 
 async function leftStep(path: string, whose: string, record: Recorded): Promise<RemovableWhenAbsent> {
-  let describe: Description | undefined;
-  try {
-    describe = await describedBy(record);
-  } catch (err) {
-    if (!(err instanceof RecordRefused)) throw err;
-    throw new Error(`${whose} left ${record.description} (${JSON.stringify(record.place)}) in ${join(path, APPLIED)}, ${err.message}: ${err.remedy} ${path}`, { cause: err });
-  }
-  if (!describe) throw new Error(`${whose} left ${record.description} (${JSON.stringify(record.place)}) in ${join(path, APPLIED)}, and no description ${record.description} is registered here: run from a checkout that registers ${record.description}, or remove ${path}`);
-  const step = describe(record.place);
+  const step = await leftStepOf(path, whose, record);
   return {
     ...step,
     async remove(ctx, progress) {
@@ -61,28 +56,39 @@ async function leftApplied(path: string, whose: string, ctx: WorldContext): Prom
   }];
 }
 
-async function goneRunFolders(folder: string, whose: (pid: number) => string, ctx: WorldContext): Promise<Leftover[]> {
+export async function goneRuns(folder: string, whose: (pid: number) => string = (pid) => `gone test run ${pid}`): Promise<GoneRun[]> {
   const names = await readOr(() => readdir(folder), gone) ?? [];
-  const found: Leftover[] = [];
+  const found: GoneRun[] = [];
   for (const name of names) {
     const owner = await runOfFolder(folder, name);
     if (!owner || await alive(owner.pid, owner.started)) continue;
     const path = join(folder, name);
-    found.push(...await leftApplied(path, whose(owner.pid), ctx));
-    found.push({ said: `removed the folder of ${whose(owner.pid)}: ${path}`, remove: async () => { await rm(path, { recursive: true, force: true }); } });
+    found.push({ pid: owner.pid, whose: whose(owner.pid), path, records: await appliedOf(path) });
+  }
+  return found;
+}
+
+export async function goneRunsOf(run: TestRun, roots: readonly string[]): Promise<GoneRun[]> {
+  const found: GoneRun[] = [];
+  for (const root of roots) {
+    found.push(...await goneRuns(checkoutFolder(root, run.checkout)));
+    const own = checkoutKey(run.checkout);
+    for (const key of await readOr(() => readdir(root), gone) ?? []) {
+      if (key === own) continue;
+      const folder = join(root, key);
+      const checkout = await readOr(() => readFile(join(folder, CHECKOUT_FILE), 'utf8'), gone);
+      if (checkout === undefined || existsSync(checkout)) continue;
+      found.push(...await goneRuns(folder, (pid) => `test run ${pid} of ${checkout}, a checkout that is gone`));
+    }
   }
   return found;
 }
 
 async function leftFolders(run: TestRun, root: string, ctx: WorldContext): Promise<Leftover[]> {
-  const found = await goneRunFolders(checkoutFolder(root, run.checkout), (pid) => `gone test run ${pid}`, ctx);
-  const own = checkoutKey(run.checkout);
-  for (const key of await readOr(() => readdir(root), gone) ?? []) {
-    if (key === own) continue;
-    const folder = join(root, key);
-    const checkout = await readOr(() => readFile(join(folder, CHECKOUT_FILE), 'utf8'), gone);
-    if (checkout === undefined || existsSync(checkout)) continue;
-    found.push(...await goneRunFolders(folder, (pid) => `test run ${pid} of ${checkout}, a checkout that is gone`, ctx));
+  const found: Leftover[] = [];
+  for (const one of await goneRunsOf(run, [root])) {
+    found.push(...await leftApplied(one.path, one.whose, ctx));
+    found.push({ said: `removed the folder of ${one.whose}: ${one.path}`, remove: async () => { await rm(one.path, { recursive: true, force: true }); } });
   }
   return found;
 }
@@ -125,6 +131,7 @@ async function leftProcesses(run: TestRun): Promise<Leftover[]> {
     if (!stat) continue;
     found.push({
       said: `stopped process ${pid} (${cmdline}), ${reason}`,
+      plan: { id: `stray-process-${pid}`, title: `process ${pid} (${cmdline})`, why: reason },
       async remove() {
         try {
           process.kill(pid, 'SIGKILL');
@@ -141,8 +148,8 @@ async function leftProcesses(run: TestRun): Promise<Leftover[]> {
 async function leftContainers(run: TestRun, commands: CommandRunner): Promise<Leftover[]> {
   const containers = containersOn(commands);
   return [
-    ...(await containers.throwawayOrphans(run.checkout)).map((name) => ({ said: `removed throwaway container ${name}, whose test run is gone`, remove: () => containers.remove(name) })),
-    ...(await containers.throwawayOrphanNetworks(run.checkout)).map((name) => ({ said: `removed throwaway network ${name}, whose test run is gone`, remove: () => containers.removeNetwork(name) })),
+    ...(await containers.throwawayOrphans(run.checkout)).map((name) => ({ said: `removed throwaway container ${name}, whose test run is gone`, plan: { id: `stray-container-${name}`, title: `throwaway container ${name}`, why: 'its test run is gone' }, remove: () => containers.remove(name) })),
+    ...(await containers.throwawayOrphanNetworks(run.checkout)).map((name) => ({ said: `removed throwaway network ${name}, whose test run is gone`, plan: { id: `stray-network-${name}`, title: `throwaway network ${name}`, why: 'its test run is gone' }, remove: () => containers.removeNetwork(name) })),
   ];
 }
 
@@ -157,9 +164,14 @@ async function leftovers(run: TestRun, options: LeftoversOptions, ctx: WorldCont
   return [...await leftProcesses(run), ...folders, ...(options.containers ? await leftContainers(run, ctx.commands) : [])];
 }
 
+export async function strayActions(run: TestRun, options: LeftoversOptions, ctx: WorldContext): Promise<PlannedAction[]> {
+  const strays = [...await leftProcesses(run), ...(options.containers ? await leftContainers(run, ctx.commands) : [])];
+  return strays.flatMap((one) => (one.plan ? [{ ...one.plan, action: 'remove' as const }] : []));
+}
+
 export function leftoversStep(run: TestRun, options: LeftoversOptions = {}): Step<WorldContext> {
   return {
-    id: 'leftovers',
+    id: LEFTOVERS_ID,
     title: `What this checkout's gone test runs left${options.containers ? ', containers included' : ''}`,
     async check(ctx) {
       const found = await leftovers(run, options, ctx);
