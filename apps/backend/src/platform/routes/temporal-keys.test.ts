@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { routesInProcess } from '../testing/routes.js';
-import { temporalJwks } from '../lib/temporal-auth.js';
+import { temporalJwks } from '@koala/engine-core/temporal-auth';
 import { temporalKeysRouter } from './temporal-keys.js';
 
 const PREFIX = '/.well-known/temporal-jwks.json';

@@ -1,7 +1,11 @@
 import { readFileSync } from 'node:fs';
 import { devFile, devTemporalCaFile } from './dev-temporal.js';
-import { DEV_TEMPORAL_ADDRESS, suiteNamespaceSettings } from './suite-namespace.js';
-import { temporalSetupStep } from '../../apps/backend/src/scripts/temporal-setup.js';
+import { DEV_TEMPORAL_ADDRESS, DEV_TEMPORAL_NAMESPACE, suiteNamespaceSettings } from './suite-namespace.js';
+import { dirname } from 'node:path';
+import { runSteps, terminalReporter } from '@koala/provision';
+import { runStamp } from '@koala/environments';
+import { temporalSetUpStep, temporalWipe, type TemporalAt } from '@koala/environments/temporal';
+import { temporalSetupSettingsFrom } from '../../apps/backend/src/platform/lib/settings.js';
 import { hostContainers } from './dead-states.js';
 import { pinnedImage } from './pinned-image.js';
 import { randomBytes } from 'node:crypto';
@@ -38,7 +42,7 @@ export function suiteRoot(suite: string, metricsPort: number): SuiteRoot {
   if (!base) throw new Error(`${suite} makes its root a database of its own beside MONGO_URI, which is not set: run it with the dev stack's apps/backend/.env, which names it`);
   const mongoUri = withDatabase(base, database);
   const setupCode = randomBytes(12).toString('base64url');
-  const namespace = `${suite}-${stamp}`;
+  const namespace = `${runStamp(process.env)}-${suite}-${stamp}`;
   return {
     suite, database, mongoUri, setupCode, namespace, metricsPort,
     env: [
@@ -76,8 +80,19 @@ export const temporalCli = async (args: string[]): Promise<string> =>
 
 export const temporal = (args: string[]): Promise<string> => temporalCli(['operator', ...args]);
 
+export function devTemporal(namespace: string = DEV_TEMPORAL_NAMESPACE): TemporalAt {
+  const settings = temporalSetupSettingsFrom(suiteNamespaceSettings(readFileSync(devFile('apps/backend/.env'), 'utf8'), namespace, devTemporalCaFile()));
+  return { address: settings.temporal.address, namespace, tlsDir: dirname(settings.temporal.caPath), key: () => settings.keys.temporal };
+}
+
+const said = { line: (text: string) => console.log(`  ${text}`) };
+
 export async function readySuiteNamespace(namespace: string): Promise<void> {
-  await temporalSetupStep(suiteNamespaceSettings(readFileSync(devFile('apps/backend/.env'), 'utf8'), namespace, devTemporalCaFile()), (line) => console.log(`  ${line}`));
+  await runSteps([temporalSetUpStep(devTemporal(namespace))], {}, terminalReporter({ write: (text: string) => process.stdout.write(text) }));
+}
+
+export async function wipeSuiteNamespace(namespace: string): Promise<void> {
+  await temporalWipe(devTemporal())({}, said, { mark: namespace });
 }
 
 export async function dropSuiteDatabase(root: SuiteRoot): Promise<void> {

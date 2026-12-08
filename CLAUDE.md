@@ -343,11 +343,14 @@ Owner, 2026-10-23: "all those checks need to run before it gets to main". Plan: 
 
 Plan: `~/.claude/plans/i-had-qwen-max-steady-whistle.md` (2026-11-20), carrying on `testing-pyramid.md` (2026-10-31).
 
-- **Five layers, each with its own command, cheapest first; each runs only once the one below passed** (owner, 2026-10-31;
-  2026-11-20: "each layer of testing should have its own command and fast lower level tests should run first"):
+- **Layers, each with its own command, cheapest first; each runs only once the one below passed** (owner, 2026-10-31;
+  2026-11-20: "each layer of testing should have its own command and fast lower level tests should run first"; 2026-12-08: "we
+  dont need to aritarily stick to any number of layers, so whatever is fast and gives us confidence"):
   - **unit:** one module's logic, everything it talks to faked in the same process;
   - **component:** one module with its cheap real neighbours (the test run's own Mongo, child processes, sockets, git);
   - **contract:** two pieces built apart, both real, agreeing on what passes between them;
+  - **dependency:** one dependency's contract (set up, ready, wiped, removed) and its own cases, against a fresh real instance
+    each file starts through the dependency's product step, files side by side;
   - **container:** real programs (k3s, real images, Temporal, Caddy, MinIO, terraform);
   - **VM:** the daily run, root in a VM with this computer joining it as a person's machine.
 - **A fault is caught at the cheapest layer that can catch it**, and its test lives there, nowhere higher.

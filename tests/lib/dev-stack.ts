@@ -4,7 +4,7 @@ import { Client, Connection } from '@temporalio/client';
 import { buildDataConverter } from '@koala/engine-core/payloads';
 import { createDatabase, type Database } from '../../apps/backend/src/platform/lib/db-interface.js';
 import { loadKeys } from '../../apps/backend/src/platform/lib/keys.js';
-import { temporalApiKey } from '../../apps/backend/src/platform/lib/temporal-auth.js';
+import { temporalApiKey } from '@koala/engine-core/temporal-auth';
 import { databaseSettingsFrom } from '../../apps/backend/src/platform/lib/settings.js';
 import { DEV } from '../../apps/backend/src/instances/lib/dev-root.js';
 import { ClusterCommandFailed, clusterAccessOfKubeconfig, type ClusterAccess } from '../../apps/backend/src/infrastructure/services/ClusterAccess.js';

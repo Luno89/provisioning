@@ -3,10 +3,9 @@ import { readdir, readFile, readlink, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { removeSteps, waiting, waitUntil, type CommandRunner, type Progress, type Reporter, type Step } from '@koala/provision';
 import { containersOn } from '@koala/provision/testing';
-import '../src/descriptions.js';
 import { appliedOf, CHECKOUT_FILE, forgetIn, leftStepOf, RECORD, type Recorded } from '../src/applied.js';
 import type { GoneRun, PlannedAction } from '../src/plan.js';
-import { type RemovableWhenAbsent, type WorldContext } from '../src/registry.js';
+import type { RemovableWhenAbsent, WorldContext } from '../src/registry.js';
 import { alive, checkoutFolder, checkoutKey, gone, notOurs, ranBy, readOr, statOf, type TestRun } from '../src/run.js';
 
 export const LEFTOVERS_ID = 'leftovers';
@@ -32,8 +31,8 @@ const forwarding = (progress: Progress): Reporter => ({
   failed: () => undefined,
 });
 
-function leftStep(path: string, whose: string, record: Recorded): RemovableWhenAbsent {
-  const step = leftStepOf(path, whose, record);
+async function leftStep(path: string, whose: string, record: Recorded): Promise<RemovableWhenAbsent> {
+  const step = await leftStepOf(path, whose, record);
   return {
     ...step,
     async remove(ctx, progress) {
@@ -49,7 +48,7 @@ function leftStep(path: string, whose: string, record: Recorded): RemovableWhenA
 }
 
 async function leftApplied(path: string, whose: string, ctx: WorldContext): Promise<Leftover[]> {
-  const steps = (await appliedOf(path)).map((record) => leftStep(path, whose, record));
+  const steps = await Promise.all((await appliedOf(path)).map((record) => leftStep(path, whose, record)));
   if (steps.length === 0) return [];
   return [{
     said: `removed what ${whose} applied, the last first: ${[...steps].reverse().map((step) => step.title).join(', ')}`,

@@ -16,7 +16,7 @@ import type { AddressInfo } from 'node:net';
 import { connectTemporalAs, refuseWorkWith } from '../lib/temporal-client.js';
 import { hostWorkerSettingsFrom } from '../lib/settings.js';
 import { leaseMongo } from '../lib/mongo-lease.js';
-import { mongoProcess, mongoProcessStep, type MongoProcess, type MongoProcessStep } from '@koala/environments';
+import { mongoProcess, mongoProcessStep, type MongoProcess, type MongoProcessStep } from '@koala/environments/mongo';
 import { testMongoPlace } from '@koala/environments/testing';
 import { MongoPlatformStore } from '../store.js';
 import { testIdentityKey, testKeyEnv } from '../testing/keys.js';

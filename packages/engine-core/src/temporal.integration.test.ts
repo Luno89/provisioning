@@ -55,7 +55,7 @@ describe('dialling Temporal', () => {
   const ca = (): string => readFileSync(inject('temporalCa'), 'utf8');
   const auth = { apiKey: () => 'a-key', renewEveryMs: 60_000 };
   const dialled = (side: 'client' | 'worker', address: string) => {
-    const dial = { address, tls: { ca: ca(), serverName: 'koala-temporal' }, auth };
+    const dial = { address, tls: { ca: ca(), serverName: inject('temporalServerName') }, auth };
     return side === 'client' ? connectTemporal(dial, 'client') : connectTemporal(dial, 'worker');
   };
 

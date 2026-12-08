@@ -103,6 +103,18 @@
       "types": "./src/temporal.ts",
       "default": "./src/temporal.ts"
     },
+    "./temporal-auth": {
+      "types": "./src/temporal-auth.ts",
+      "default": "./src/temporal-auth.ts"
+    },
+    "./temporal-tls": {
+      "types": "./src/temporal-tls.ts",
+      "default": "./src/temporal-tls.ts"
+    },
+    "./temporal-dial": {
+      "types": "./src/temporal-dial.ts",
+      "default": "./src/temporal-dial.ts"
+    },
     "./workflow-owner": {
       "types": "./src/workflow-owner.ts",
       "default": "./src/workflow-owner.ts"
@@ -172,6 +184,7 @@
     "lint": "eslint ."
   },
   "devDependencies": {
+    "@koala/environments": "*",
     "@temporalio/activity": "^1.23.0",
     "@temporalio/testing": "^1.23.0",
     "@temporalio/workflow": "^1.23.0",

@@ -34,7 +34,7 @@ describe('the plan of a world', () => {
     await goneRunLeaving(left);
     const gone = await goneRuns(folder);
 
-    const actions = await planWorld([stepOf(done), stepOf(todo)], ctx, [drifted], gone);
+    const actions = await planWorld([await stepOf(done), await stepOf(todo)], ctx, [drifted], gone);
 
     expect(actions.map((one) => [one.id, one.action])).toEqual([
       ['test-file-left', 'remove'],
@@ -53,7 +53,7 @@ describe('the plan of a world', () => {
 
   it('names the run folder and the remedy for a gone run whose record has no registered description, as the sweep does', async () => {
     const path = join(folder, String(DEAD));
-    await goneRunLeaving({ description: 'plan-unregistered', place: { name: 'x' } });
+    await goneRunLeaving({ description: 'plan-unregistered', module: '@koala/environments/mongo', place: { name: 'x' } });
     const gone = await goneRuns(folder);
     await expect(planWorld([], ctx, [], gone)).rejects.toThrow(`gone test run ${DEAD} left plan-unregistered ({"name":"x"}) in ${join(path, APPLIED)}, and no description plan-unregistered is registered here: run from a checkout that registers plan-unregistered, or remove ${path}`);
   });

@@ -1,14 +1,32 @@
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { registerDescription, stepOf } from './index.js';
+import { describedBy, descriptionOf, registerDescription, stepOf } from './index.js';
+
+const MUST_NOT_LOAD = join(import.meta.dirname, '..', 'testing', 'fixtures', 'must-not-load.ts');
 
 describe('the registry of dependency descriptions', () => {
-  it('makes the step a description gives for a place, and refuses a second registration of one id', () => {
+  it('makes the step a description gives for a place, and refuses a second registration of one id', async () => {
     registerDescription('registry-test', (place) => ({ id: `registry-test-${place.name ?? ''}`, title: 'a described step', check: async () => ({ done: true }), apply: async () => undefined, remove: async () => undefined }));
-    expect(stepOf({ description: 'registry-test', place: { name: 'one' } }).id).toBe('registry-test-one');
+    expect((await stepOf({ description: 'registry-test', module: '@koala/environments/testing', place: { name: 'one' } })).id).toBe('registry-test-one');
     expect(() => registerDescription('registry-test', () => { throw new Error('never described'); })).toThrow('a description registry-test is registered already; each description is registered once');
   });
 
-  it('refuses a record whose description no one registered, naming it and its place', () => {
-    expect(() => stepOf({ description: 'registry-unregistered', place: { name: 'x' } })).toThrow('no description registry-unregistered is registered, so what a test run applied with it ({"name":"x"}) cannot be removed');
+  it('refuses a record whose description no one registered, naming it and its place', async () => {
+    await expect(stepOf({ description: 'registry-unregistered', module: '@koala/environments/mongo', place: { name: 'x' } })).rejects.toThrow('no description registry-unregistered is registered, so what a test run applied with it ({"name":"x"}) cannot be removed');
+  });
+
+  it.each([
+    ['a file URL', pathToFileURL(MUST_NOT_LOAD).href],
+    ['an absolute path', MUST_NOT_LOAD],
+    ['a path out of the package', '@koala/environments/../environments/testing/fixtures/must-not-load'],
+  ])('refuses a record whose module is %s, and loads nothing', async (_kind, module) => {
+    await expect(describedBy({ description: 'must-not-load', module })).rejects.toThrow(`naming its module ${module}, which is not one of @koala/environments' dependency modules, so it is not loaded`);
+    expect(descriptionOf('must-not-load')).toBeUndefined();
+  });
+
+  it('refuses a record that names no module, though its description is registered here', async () => {
+    registerDescription('registry-without-module', () => { throw new Error('never described'); });
+    await expect(describedBy({ description: 'registry-without-module', module: undefined as unknown as string })).rejects.toThrow('naming no module, so the dependency it was applied with is not known');
   });
 });

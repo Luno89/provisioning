@@ -2,12 +2,12 @@ import { matchesGlob } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { projectOfTest, tiers } from './projects.js';
 
-const names = ['unit', 'component', 'contract', 'container', 'integration'];
+const names = ['unit', 'component', 'contract', 'dependency', 'container', 'integration'];
 const pattern = (kind: string): string => `src/a/b.${kind}.test.ts`;
 
 describe('the projects a workspace gets', () => {
   const projects = tiers({ include: ['src/**/*.test.ts'] });
-  const kinds = [['component', 'component'], ['contract', 'contract'], ['container', 'container'], ['integration', 'integration'], ['real-minio', 'integration']] as const;
+  const kinds = [['component', 'component'], ['contract', 'contract'], ['dependency', 'dependency'], ['container', 'container'], ['integration', 'integration'], ['real-minio', 'integration']] as const;
 
   it('are one per layer', () => {
     expect(projects.map((project) => project.test?.name)).toEqual(names);
@@ -24,7 +24,12 @@ describe('the projects a workspace gets', () => {
     expect((Array.isArray(setup) ? setup : []).filter((file) => file.endsWith('-guard.ts')).map((file) => file.split('/').pop())).toEqual([guard]);
   });
 
-  it.each(['unit', 'component', 'contract', 'container', 'integration'])('hold the %s layer to starting dependencies only through the product, in its tests and its global setup', (name) => {
+  it('start the dependency layer\'s dependencies fresh in each file through their product steps, with no layer guard refusing them', () => {
+    const setup = projects.find((one) => one.test?.name === 'dependency')?.test?.setupFiles;
+    expect((Array.isArray(setup) ? setup : []).filter((file) => file.endsWith('-guard.ts'))).toEqual([]);
+  });
+
+  it.each(['unit', 'component', 'contract', 'dependency', 'container', 'integration'])('hold the %s layer to starting dependencies only through the product, in its tests and its global setup', (name) => {
     const test = projects.find((one) => one.test?.name === name)?.test;
     const names = (files: unknown): string[] => (Array.isArray(files) ? files : [files]).map((file) => String(file).split('/').pop() ?? '');
     expect(names(test?.setupFiles)).toContain('own-dependencies.ts');
@@ -44,7 +49,7 @@ describe('the optional setups a run names', () => {
     try {
       const projects = tiers({ include: ['src/**/*.test.ts'], container: { optional: { mail: { globalSetup: './mail-setup.ts' }, minio: { globalSetup: './minio-setup.ts' } } } });
       const setups = Object.fromEntries(projects.map((one) => [one.test?.name, (Array.isArray(one.test?.globalSetup) ? one.test.globalSetup : []).filter((file) => file.startsWith('./'))]));
-      expect(setups).toEqual({ unit: [], component: [], contract: [], container: ['./mail-setup.ts'], integration: [] });
+      expect(setups).toEqual({ unit: [], component: [], contract: [], dependency: [], container: ['./mail-setup.ts'], integration: [] });
     } finally {
       if (before === undefined) delete process.env.KOALA_SETUPS;
       else process.env.KOALA_SETUPS = before;
@@ -57,7 +62,7 @@ const matches = (globs: string[], file: string): boolean => globs.some((glob) =>
 describe('the projects of a workspace that also runs files outside its own folder', () => {
   const projects = tiers({ include: ['src/**/*.test.ts', '../../tests/root-steps/*.test.ts'] });
 
-  it.each(['component', 'contract', 'container', 'integration'])('take a *.%s.test file there in its own layer alone, never in unit', (kind) => {
+  it.each(['component', 'contract', 'dependency', 'container', 'integration'])('take a *.%s.test file there in its own layer alone, never in unit', (kind) => {
     const file = `../../tests/root-steps/k3s.${kind}.test.ts`;
     const owners = projects.filter((one) => matches(one.test?.include ?? [], file) && !matches(one.test?.exclude ?? [], file)).map((one) => one.test?.name);
     expect(owners).toEqual([kind]);
@@ -69,6 +74,7 @@ describe('the project a test file runs in', () => {
     ['src/a/b.test.ts', 'unit'],
     ['src/a/b.component.test.ts', 'component'],
     ['src/a/b.contract.test.tsx', 'contract'],
+    ['src/a/b.dependency.test.ts', 'dependency'],
     ['src/a/b.container.test.ts', 'container'],
     ['src/a/b.integration.test.ts', 'integration'],
     ['src/a/b.real-minio.test.ts', 'integration'],

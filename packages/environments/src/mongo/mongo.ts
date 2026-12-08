@@ -1,8 +1,12 @@
-import { mkdir, readdir, readFile, rm } from 'node:fs/promises';
+import { mkdir, readFile, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { bytes, composedEnvironment, freeAt, processProvider, serviceStep, waiting, waitUntil, type ComposeContext, type ComposeProject, type ProcessProvider, type Progress, type Provider, type ServiceContext, type Step, type StepState, type WipeScope } from '@koala/provision';
+import { bytes, composedEnvironment, freeAt, processProvider, serviceStep, type ComposeContext, type ComposeProject, type ProcessProvider, type Progress, type Provider, type ServiceContext, type Step, type StepState, type WipeScope } from '@koala/provision';
 import { mongoClientFor } from './client.js';
 import { ensureReplicaSet, replicaSetProblem } from './replica-set.js';
+import { argumentAfter, commandLineOf, processNaming, stopHeld, type CommandLine, type PlacedProcess } from '../held.js';
+import { alive, gone, readOr } from '../run.js';
+import { defineDependency } from '../dependency.js';
+import type { WorldContext } from '../registry.js';
 
 export const MONGO_TITLE = 'Mongo, as a replica set';
 
@@ -70,14 +74,8 @@ export function mongoPlaceOf(place: Readonly<Record<string, string>>): MongoPlac
   return { binary, dbPath, port };
 }
 
-export interface MongoProcess extends Provider<ServiceContext> {
-  place: MongoPlace;
-  address(): string;
+export interface MongoProcess extends PlacedProcess<MongoPlace> {
   uri(): string;
-  pid(): number;
-  onEnded(listener: (why: string) => void): void;
-  stop(ctx: ServiceContext, progress: Progress): Promise<void>;
-  remove(ctx: ServiceContext, progress: Progress): Promise<void>;
 }
 
 async function nearest(path: string): Promise<string> {
@@ -92,50 +90,24 @@ async function nearest(path: string): Promise<string> {
 
 const disk = async (dbPath: string): Promise<string> => `(disk where it writes: ${await nearest(dbPath)})`;
 
-const absent = (err: unknown): boolean => ['ENOENT', 'ESRCH'].includes((err as NodeJS.ErrnoException).code ?? '');
-
-async function readOrNone(path: string): Promise<string | undefined> {
-  try {
-    return await readFile(path, 'utf8');
-  } catch (err) {
-    if (absent(err)) return undefined;
-    throw err;
-  }
-}
-
-const namesPlace = (cmdline: readonly string[], dbPath: string, port?: string): boolean => {
-  const at = cmdline.indexOf('--dbpath');
-  if (at < 0 || cmdline[at + 1] !== dbPath) return false;
-  return port === undefined || cmdline[cmdline.indexOf('--port') + 1] === port;
-};
+const namesPlace = (cmdline: CommandLine, dbPath: string, port?: string): boolean =>
+  argumentAfter(cmdline, '--dbpath') === dbPath && (port === undefined || argumentAfter(cmdline, '--port') === port);
 
 async function holderOf(dbPath: string, port: string): Promise<number | undefined> {
-  const pid = Number((await readOrNone(join(dbPath, 'mongod.lock')) ?? '').trim());
-  if (Number.isInteger(pid) && pid > 0 && namesPlace((await readOrNone(`/proc/${pid}/cmdline`))?.split('\0') ?? [], dbPath)) return pid;
-  for (const name of await readdir('/proc')) {
-    if (!/^\d+$/.test(name)) continue;
-    const cmdline = (await readOrNone(`/proc/${name}/cmdline`))?.split('\0') ?? [];
-    if (namesPlace(cmdline, dbPath, port)) return Number(name);
-  }
-  return undefined;
+  const pid = Number((await readOr(() => readFile(join(dbPath, 'mongod.lock'), 'utf8'), gone) ?? '').trim());
+  if (Number.isInteger(pid) && pid > 0 && namesPlace(await commandLineOf(pid), dbPath)) return pid;
+  return processNaming((cmdline) => namesPlace(cmdline, dbPath, port));
 }
 
-export async function mongodRuns(pid: number): Promise<boolean> {
-  const stat = await readOrNone(`/proc/${pid}/stat`);
-  return stat !== undefined && stat.slice(stat.lastIndexOf(')') + 2, stat.lastIndexOf(')') + 3) !== 'Z';
-}
+export const mongodRuns = alive;
+
+export const mongoHolderOf = (place: MongoPlace): Promise<number | undefined> => holderOf(place.dbPath, place.port);
 
 async function stopHolder(ctx: ServiceContext, place: MongoPlace, progress: Progress): Promise<boolean> {
   const { dbPath } = place;
   const pid = await holderOf(dbPath, place.port);
   if (pid === undefined) return false;
-  try {
-    process.kill(pid, 'SIGTERM');
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code !== 'ESRCH') throw err;
-  }
-  await waitUntil(`mongod ${pid}, which holds ${dbPath}, to stop`, async () => ((await mongodRuns(pid)) ? waiting(`mongod ${pid} still runs`) : true), undefined, ctx.wait);
-  progress.line(`stopped mongod ${pid}, which held ${dbPath}`);
+  await stopHeld(ctx, pid, `mongod ${pid}, which held ${dbPath}`, progress);
   return true;
 }
 
@@ -198,4 +170,4 @@ export function mongoProcessStep<Context extends ServiceContext = ServiceContext
 
 export const MONGO_DESCRIPTION = 'mongo';
 
-export const mongoDescription = <Context extends ServiceContext = ServiceContext>(place: Readonly<Record<string, string>>): MongoProcessStep<Context> => mongoProcessStep<Context>(mongoProcess(mongoPlaceOf(place)));
+export const mongo = defineDependency<MongoPlace>({ id: MONGO_DESCRIPTION, module: '@koala/environments/mongo', title: MONGO_TITLE, placeOf: mongoPlaceOf, step: (place) => mongoProcessStep<WorldContext>(mongoProcess(place)) });

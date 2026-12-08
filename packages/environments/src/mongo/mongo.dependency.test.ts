@@ -1,30 +1,20 @@
 import { spawn } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
-import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { chmod, mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
-import { localCommands, removeSteps, runSteps, wipeSteps, type ServiceContext, type Step } from '@koala/provision';
+import { describe, expect, it } from 'vitest';
+import { localCommands, runSteps, type ServiceContext } from '@koala/provision';
 import { memoryReporter, stepFailureOf } from '@koala/provision/testing';
-import type { WorldContext } from '../registry.js';
 import { MongoClient } from 'mongodb';
+import { dependencyContract } from '../../testing/dependency-contract.js';
+import { scratch } from '../../testing/scratch.js';
+import { portToHandOn } from '@koala/engine-core/testing/ports';
 import { testMongoPlace } from '../../testing/mongo-place.js';
 import { mongoClientFor } from './client.js';
-import { MONGO_PROCESS_CACHE_GB, mongodRuns, mongoDescription, mongoProcess, mongoProcessStep } from './mongo.js';
+import { mongo, MONGO_OWN_DATABASES, MONGO_PROCESS_CACHE_GB, mongodRuns, mongoHolderOf, mongoProcess, mongoProcessStep, type MongoPlace } from './mongo.js';
 
 const ctx: ServiceContext = {};
-const started: Step<ServiceContext>[] = [];
-const folders: string[] = [];
-afterEach(async () => {
-  await removeSteps(started.splice(0), ctx, memoryReporter());
-  for (const folder of folders.splice(0)) await rm(folder, { recursive: true, force: true });
-});
-
-async function folder(): Promise<string> {
-  const made = await mkdtemp(join(tmpdir(), 'koala-mongo-'));
-  folders.push(made);
-  return made;
-}
+const { started, folder } = scratch('koala-mongo-', ctx);
 
 async function stepFor(dbPath: string) {
   const place = await testMongoPlace(dbPath);
@@ -53,18 +43,26 @@ const written = (uri: string, names: readonly string[]): Promise<void> => asked(
   for (const name of names) await client.db(name).collection('probe').insertOne({ written: true });
 });
 
-describe('Mongo run as a process for a test layer, by the step root\'s Mongo is', () => {
-  it('starts as a writable primary in its folder, the step itself making it a replica set, and its removal stops it and takes the folder away', async () => {
-    const dbPath = join(await folder(), 'mongo');
-    const { mongo, step } = await stepFor(dbPath);
-    await runSteps([step], ctx, memoryReporter());
-    await expectWritablePrimary(mongo.uri());
-    await written(mongo.uri(), ['koala']);
-    expect(existsSync(dbPath)).toBe(true);
-    await removeSteps([step], ctx, memoryReporter());
-    expect(existsSync(dbPath)).toBe(false);
-  });
+const uriOf = (place: MongoPlace): string => `mongodb://127.0.0.1:${place.port}/`;
 
+dependencyContract(mongo, {
+  ctx: { commands: localCommands(process.env) },
+  place: async () => testMongoPlace(join(await folder(), 'mongo')),
+  own: MONGO_OWN_DATABASES,
+  stamped: { mark: 'k0000aaaa', names: ['k0000aaaa_one', 'k0000aaaa_two', 'k1111bbbb_other', 'koala'] },
+  emptyMarkRefused: 'a wipe scoped by an empty stamp would drop every database; name the stamp, or no scope to wipe everything',
+  write: (place, names) => written(uriOf(place), names),
+  names: (place) => databases(uriOf(place)),
+  usable: async (place) => {
+    await written(uriOf(place), ['after']);
+    await expectWritablePrimary(uriOf(place));
+  },
+  pid: (place) => mongoHolderOf(place),
+  ports: (place) => [Number(place.port)],
+  left: (place) => existsSync(place.dbPath),
+});
+
+describe('Mongo run as a process for a test layer, by the step root\'s Mongo is', () => {
   it('keeps its cache to a quarter of a gigabyte, so many test runs fit on one computer beside each other', async () => {
     const { mongo, step } = await stepFor(join(await folder(), 'mongo'));
     await runSteps([step], ctx, memoryReporter());
@@ -100,26 +98,6 @@ describe('Mongo run as a process for a test layer, by the step root\'s Mongo is'
     const ended = new Promise<string>((done) => { mongo.onEnded(done); });
     process.kill(mongo.pid(), 'SIGKILL');
     expect(await ended).toMatch(new RegExp(`^the test Mongo ended while the run needed it: mongod was killed by SIGKILL .*\\(disk where it writes: ${dbPath}, [0-9.]+ [KMGT]?B free\\)$`, 's'));
-  });
-
-  it('is wiped of one run\'s databases alone when the wipe names that run\'s stamp, and of every database but Mongo\'s own when it names none, staying up for the next', async () => {
-    const { mongo, step } = await stepFor(join(await folder(), 'mongo'));
-    await runSteps([step], ctx, memoryReporter());
-    await written(mongo.uri(), ['k0000aaaa_one', 'k0000aaaa_two', 'k1111bbbb_other', 'koala']);
-    await wipeSteps([step], ctx, memoryReporter(), { mark: 'k0000aaaa' });
-    expect(await databases(mongo.uri())).toEqual(['admin', 'config', 'k1111bbbb_other', 'koala', 'local']);
-    await wipeSteps([step], ctx, memoryReporter(), {});
-    expect(await databases(mongo.uri())).toEqual(['admin', 'config', 'local']);
-    await written(mongo.uri(), ['after']);
-    await expectWritablePrimary(mongo.uri());
-  });
-
-  it('refuses a wipe scoped by an empty stamp, which would take every database, and drops nothing', async () => {
-    const { mongo, step } = await stepFor(join(await folder(), 'mongo'));
-    await runSteps([step], ctx, memoryReporter());
-    await written(mongo.uri(), ['k0000aaaa_kept']);
-    await expect(wipeSteps([step], ctx, memoryReporter(), { mark: '' })).rejects.toThrow('a wipe scoped by an empty stamp would drop every database; name the stamp, or no scope to wipe everything');
-    expect(await databases(mongo.uri())).toContain('k0000aaaa_kept');
   });
 
   it('stops keeping its data and its replica set, and the step starts it again on them', async () => {
@@ -173,12 +151,12 @@ describe('Mongo run as a process for a test layer, by the step root\'s Mongo is'
     const script = join(await folder(), 'holder-before-its-lock');
     await writeFile(script, '#!/bin/sh\nwhile :; do sleep 1; done\n');
     await chmod(script, 0o755);
-    const place = { binary: script, dbPath, port: '45678' };
+    const place = { binary: script, dbPath, port: String(await portToHandOn()) };
     const left = spawn(script, ['--port', place.port, '--dbpath', dbPath, '--replSet', 'rs0'], { stdio: 'ignore' });
     left.once('error', () => undefined);
     expect(existsSync(join(dbPath, 'mongod.lock'))).toBe(false);
     const lines: string[] = [];
-    await mongoDescription<WorldContext>(place).remove({ commands: localCommands(process.env) }, { line: (text) => lines.push(text) });
+    await mongo.step(place).remove({ commands: localCommands(process.env) }, { line: (text) => lines.push(text) });
     const stopped = await mongodRuns(left.pid!);
     if (!stopped) left.kill('SIGKILL');
     expect(stopped).toBe(false);
@@ -192,9 +170,9 @@ describe('Mongo run as a process for a test layer, by the step root\'s Mongo is'
     const script = join(await folder(), 'holder-elsewhere');
     await writeFile(script, '#!/bin/sh\nwhile :; do sleep 1; done\n');
     await chmod(script, 0o755);
-    const other = spawn(script, ['--port', '45679', '--dbpath', join(await folder(), 'other'), '--replSet', 'rs0'], { stdio: 'ignore' });
+    const other = spawn(script, ['--port', String(await portToHandOn()), '--dbpath', join(await folder(), 'other'), '--replSet', 'rs0'], { stdio: 'ignore' });
     try {
-      await mongoDescription<WorldContext>({ binary: script, dbPath, port: '45678' }).remove({ commands: localCommands(process.env) }, { line: () => undefined });
+      await mongo.step({ binary: script, dbPath, port: String(await portToHandOn()) }).remove({ commands: localCommands(process.env) }, { line: () => undefined });
       expect(other.exitCode).toBeNull();
       expect(other.signalCode).toBeNull();
     } finally {
@@ -202,18 +180,4 @@ describe('Mongo run as a process for a test layer, by the step root\'s Mongo is'
     }
   });
 
-  it('is removed without fault when nothing of it is there, and by its description alone, as a later run removes what a killed one left: its mongod stopped and its folder gone', async () => {
-    const commands: WorldContext = { commands: localCommands(process.env) };
-    const describedAs = mongoDescription<WorldContext>;
-    const absent = await testMongoPlace(join(await folder(), 'never-started'));
-    await describedAs(absent).remove(commands, { line: () => undefined });
-    expect(existsSync(absent.dbPath)).toBe(false);
-    const dbPath = join(await folder(), 'left');
-    const { place, mongo, step } = await stepFor(dbPath);
-    await runSteps([step], ctx, memoryReporter());
-    const pid = mongo.pid();
-    await describedAs(place).remove(commands, { line: () => undefined });
-    expect(await mongodRuns(pid)).toBe(false);
-    expect(existsSync(dbPath)).toBe(false);
-  });
 });

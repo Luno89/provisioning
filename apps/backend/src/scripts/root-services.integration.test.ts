@@ -1,7 +1,7 @@
 import { createServer, type Server } from 'node:http';
 import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it } from 'vitest';
-import { temporalJwks } from '../platform/lib/temporal-auth.js';
+import { temporalJwks } from '@koala/engine-core/temporal-auth';
 import { testKeyEnv } from '../platform/testing/keys.js';
 import { COMPOSE, REPO, rootServicesWorld } from '../platform/testing/root-services-world.js';
 import { rootServices, rootServicesHere } from './root-services.js';

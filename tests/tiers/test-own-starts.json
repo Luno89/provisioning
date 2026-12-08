@@ -8,9 +8,6 @@
   "packages/cdktf-infra/constructs/infisical-memory.integration.test.ts": [
     "docker run"
   ],
-  "packages/engine-core/testing/temporal.ts": [
-    "temporal server"
-  ],
   "packages/provision/testing/containers.integration.test.ts": [
     "docker run"
   ],

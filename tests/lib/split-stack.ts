@@ -12,7 +12,8 @@ import { buildAppImage } from './gate-runs.js';
 import { fetchSide, handOff, sessionFrom, signedInLanding } from './handoff.js';
 import { devFile, devTemporalCa } from './dev-temporal.js';
 import { unreachedPlatformServices } from '../../apps/backend/src/platform/testing/platform-services.js';
-import { DEV_TEMPORAL_ADDRESS, firstAdmin, readySuiteNamespace, temporal, temporalCli, withDatabase, type FirstAdmin } from './suite-root.js';
+import { runStamp } from '@koala/environments';
+import { DEV_TEMPORAL_ADDRESS, firstAdmin, readySuiteNamespace, temporalCli, wipeSuiteNamespace, withDatabase, type FirstAdmin } from './suite-root.js';
 import { portToHandOn } from '@koala/engine-core/testing/ports';
 import { databaseSettingsFrom } from '../../apps/backend/src/platform/lib/settings.js';
 import { until, waiting } from './until.js';
@@ -35,10 +36,10 @@ export interface SplitNames {
   containers: Record<SplitProcess | 'mailbox' | 'files', string>;
 }
 
-export function splitNames(stamp: string): SplitNames {
+export function splitNames(stamp: string, run: string = runStamp(process.env)): SplitNames {
   return {
     stamp,
-    namespace: `split-${stamp}`,
+    namespace: `${run}-split-${stamp}`,
     databases: { root: `${SPLIT_PREFIX}root_${stamp}`, instance: `${SPLIT_PREFIX}instance_${stamp}` },
     containers: {
       root: `nw-split-root-${stamp}`,
@@ -142,7 +143,7 @@ export async function startSplitStack(options: { engine?: boolean; rootEnv?: (ro
     } finally {
       await release();
     }
-    try { await temporal(['namespace', 'delete', '--namespace', names.namespace, '--yes']); } catch { /* never made */ }
+    await wipeSuiteNamespace(names.namespace);
   };
 
   const run = async (process: SplitProcess | 'mailbox' | 'files', args: string[]): Promise<void> => {

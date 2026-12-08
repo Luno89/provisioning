@@ -2,14 +2,16 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Client } from '@temporalio/client';
+import protos from '@temporalio/proto';
 import { afterEach, describe, expect, it } from 'vitest';
 import { connectTemporal } from '@koala/engine-core/temporal';
+import { readyNamespace } from '@koala/engine-core/temporal-setup';
 import { composeCommand, localCommands, runSteps, wipeSteps } from '@koala/provision';
 import { memoryReporter } from '@koala/provision/testing';
-import { composedMongoAdmin, mongoClientFor, replicaSetProblem } from '@koala/environments';
-import { temporalJwks, temporalToken } from '../lib/temporal-auth.js';
+import { composedMongoAdmin, mongoClientFor, replicaSetProblem } from '@koala/environments/mongo';
+import { temporalJwks, temporalToken } from '@koala/engine-core/temporal-auth';
 import { OWNER_ATTRIBUTE, PROJECT_ATTRIBUTE } from '../lib/workflow-owner.js';
-import { temporalDial } from '../lib/temporal-connection.js';
+import { temporalDial } from '@koala/engine-core/temporal-dial';
 import { COMPOSE, rootServicesWorld } from '../testing/root-services-world.js';
 import { rootServicesAt, rootServiceSteps, type RootServiceName, type RootServices } from './root-services.js';
 
@@ -34,23 +36,53 @@ async function provisioned(services: RootServices, names: RootServiceName[]): Pr
   return reporter.reported.flatMap((entry) => (entry.kind === 'done' || entry.kind === 'already-done' ? [`${entry.id} ${entry.kind}`] : []));
 }
 
+const koalaOn = (temporal: RootServices['temporal']) => connectTemporal(temporalDial('koala-backend', { temporal: { address: temporal.address, namespace: temporal.namespace, caPath: join(temporal.tlsDir, 'ca.crt') }, keys: { temporal: KEY } }), 'client');
+
+async function startedOn(connection: Awaited<ReturnType<typeof koalaOn>>, namespace: string): Promise<string> {
+  const started = await new Client({ connection, namespace }).workflow.start('rootServicesStart', { taskQueue: 'root-services-start', workflowId: `root-services-${randomUUID()}` });
+  return started.firstExecutionRunId;
+}
+
 describe('root\'s services from their pinned compose files, on this computer\'s Docker', () => {
   it('Temporal gets its certificate and its key, starts from an empty database, takes a workflow from a token Koala signed, stays up, and is left alone the next time', async () => {
     const { services } = await world();
     expect(await provisioned(services, ['temporal'])).toEqual(['temporal-tls done', 'temporal-jwks done', 'temporal done', 'temporal-setup done']);
     expect(JSON.parse(readFileSync(services.temporal.jwksFile, 'utf8'))).toEqual(temporalJwks(KEY));
     const { temporal } = services;
-    const connection = await connectTemporal(temporalDial('koala-backend', { temporal: { address: temporal.address, namespace: temporal.namespace, caPath: join(temporal.tlsDir, 'ca.crt') }, keys: { temporal: KEY } }), 'client');
+    const connection = await koalaOn(temporal);
     try {
       const listed = await connection.withApiKey(temporalToken(KEY, { subject: 'koala-backend', namespace: temporal.namespace, role: 'admin' }), () => connection.operatorService.listSearchAttributes({ namespace: temporal.namespace }));
       expect(Object.keys(listed.customAttributes ?? {})).toEqual(expect.arrayContaining([OWNER_ATTRIBUTE.name, PROJECT_ATTRIBUTE.name]));
-      const started = await new Client({ connection, namespace: temporal.namespace }).workflow.start('rootServicesStart', { taskQueue: 'root-services-start', workflowId: `root-services-${randomUUID()}` });
-      expect(started.firstExecutionRunId).not.toBe('');
+      expect(await startedOn(connection, temporal.namespace)).not.toBe('');
     } finally {
       await connection.close();
     }
     const id = (await commands.run(composeCommand({ program: services.program, files: temporal.files, project: services.project! }, ['ps', '-q', 'temporal']), quiet)).stdout.trim();
     expect((await commands.run({ command: 'docker', args: ['inspect', '--format', '{{.State.Status}} {{.RestartCount}}', id] }, quiet)).stdout.trim()).toBe('running 0');
+    expect(await provisioned(services, ['temporal'])).toEqual(['temporal-tls already-done', 'temporal-jwks already-done', 'temporal already-done', 'temporal-setup already-done']);
+  }, 0);
+
+  it('Temporal is wiped of one stamp\'s namespaces alone, then of every namespace but its own and its emptied namespace, as Koala signs, and takes work straight after', async () => {
+    const { services } = await world();
+    await provisioned(services, ['temporal']);
+    const { temporal } = services;
+    const connection = await koalaOn(temporal);
+    const system = temporalToken(KEY, { subject: 'koala-backend', namespace: 'temporal-system', role: 'admin' });
+    const names = async (): Promise<string[]> => (await connection.withApiKey(system, () => connection.workflowService.listNamespaces({ pageSize: 100 }))).namespaces
+      .filter((one) => one.namespaceInfo?.state === protos.temporal.api.enums.v1.NamespaceState.NAMESPACE_STATE_REGISTERED)
+      .map((one) => one.namespaceInfo?.name ?? '')
+      .sort();
+    try {
+      for (const namespace of ['k0000aaaa-one', 'k0000aaaa-two', 'k1111bbbb-other']) await readyNamespace(connection, namespace, () => undefined, { system, namespace: temporalToken(KEY, { subject: 'koala-backend', namespace, role: 'admin' }) });
+      const steps = rootServiceSteps(services, ['temporal']);
+      await wipeSteps(steps, { commands }, memoryReporter(), { mark: 'k0000aaaa' });
+      expect(await names()).toEqual(['default', 'k1111bbbb-other', 'temporal-system']);
+      await wipeSteps(steps, { commands }, memoryReporter(), {});
+      expect(await names()).toEqual(['default', 'temporal-system']);
+      expect(await startedOn(connection, temporal.namespace)).not.toBe('');
+    } finally {
+      await connection.close();
+    }
     expect(await provisioned(services, ['temporal'])).toEqual(['temporal-tls already-done', 'temporal-jwks already-done', 'temporal already-done', 'temporal-setup already-done']);
   }, 0);
 

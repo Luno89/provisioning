@@ -13,5 +13,6 @@
     "skipLibCheck": true,
     "noEmit": true
   },
-  "include": ["src/**/*.ts", "testing/**/*.ts"]
+  "include": ["src/**/*.ts", "testing/**/*.ts"],
+  "exclude": ["testing/fixtures/dependency-without-wipe.ts"]
 }

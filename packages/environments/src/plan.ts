@@ -22,13 +22,13 @@ export async function planWorld(steps: readonly Step<WorldContext>[], ctx: World
   const actions: PlannedAction[] = [];
   for (const run of gone) {
     for (const record of run.records) {
-      const step = leftStepOf(run.path, run.whose, record);
+      const step = await leftStepOf(run.path, run.whose, record);
       actions.push({ id: step.id, title: step.title, action: 'remove', why: `left by ${run.whose}` });
     }
     actions.push({ id: `run-folder-${run.pid}`, title: `the folder of ${run.whose}`, action: 'remove', why: `${run.path} is left behind` });
   }
   for (const record of recorded) {
-    const step = stepOf(record);
+    const step = await stepOf(record);
     const state = await step.check(ctx);
     if (!state.done) actions.push({ id: step.id, title: step.title, action: 'remove', why: `drift: this run recorded it, but ${state.why}` });
   }
