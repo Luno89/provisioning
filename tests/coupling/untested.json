@@ -1213,8 +1213,6 @@
  "packages/engine-core/src/temporal.ts#(anonymous)": 1,
  "packages/engine-core/src/temporal.ts#connectTemporal": 2,
  "packages/engine-core/src/until.ts#(anonymous)": 1,
- "packages/engine-core/vitest.temporal-setup.ts#(anonymous)": 1,
- "packages/engine-core/vitest.temporal-setup.ts#setup": 1,
  "packages/provision/src/informer.ts#(anonymous)": 1,
  "scripts/machine/machine.sh#(script)": 2,
  "scripts/root-node/update.sh#wait_for_backend": 1

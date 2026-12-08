@@ -128,7 +128,7 @@ Promise.all(${JSON.stringify(only)}.map(at)).then((found) => console.log('KNOCKE
   const probe = `import net from 'node:net';
 import { readFileSync } from 'node:fs';
 import { Client, Connection } from '@temporalio/client';
-import { temporalToken } from './src/platform/lib/temporal-auth.ts';
+import { temporalToken } from '../../packages/engine-core/src/temporal-auth.ts';
 const address = (process.env.TEMPORAL_CONNECTION_ADDRESS ?? '').replace(/^https?:\\/\\//, '');
 const grant = { subject: 'instance-live', namespace: 'default', role: 'read' };
 const listed = async (apiKey) => {

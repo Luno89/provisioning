@@ -10,7 +10,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { composeStep, runSteps } from '@koala/provision';
 import { fakeCommands, memoryReporter, stepFailureOf, type MemoryReporter } from '@koala/provision/testing';
 import { portToHandOn } from '@koala/engine-core/testing/ports';
-import { temporalAnswers, type RootServices } from './root-services.js';
+import { temporalAnswers, type TemporalAt } from './temporal.js';
 
 const KEY = 'k'.repeat(64);
 let folder = '';
@@ -40,7 +40,7 @@ afterEach(async () => {
 
 afterAll(() => { rmSync(folder, { recursive: true, force: true }); });
 
-const temporalOn = (port: number): RootServices['temporal'] => ({ files: ['/repo/docker-compose.temporal.yml'], address: `127.0.0.1:${port}`, namespace: 'default', tlsDir: at('tls'), jwksFile: at('jwks.json'), key: () => KEY });
+const temporalOn = (port: number): TemporalAt => ({ address: `127.0.0.1:${port}`, namespace: 'default', tlsDir: at('tls'), key: () => KEY });
 
 const running = () => fakeCommands((command) => {
   const args = command.args ?? [];
@@ -70,7 +70,7 @@ function systemInfoServer(pollers: number): http2.Http2SecureServer {
     [`${SERVICE}/DescribeTaskQueue`]: framed(protos.temporal.api.workflowservice.v1.DescribeTaskQueueResponse.encode({ pollers: Array.from({ length: pollers }, () => ({ identity: 'temporal-system@temporal' })) }).finish()),
   };
   const server = http2.createSecureServer({ key: readFileSync(at('server.key')), cert: readFileSync(at('server.crt')) });
-  server.on('stream', (stream, headers) => {
+  server.on('stream', (stream: http2.ServerHttp2Stream, headers: http2.IncomingHttpHeaders) => {
     const answer = answers[String(headers[':path'])];
     if (!answer) {
       stream.respond({ ':status': 200, 'content-type': 'application/grpc', 'grpc-status': '12' }, { endStream: true });

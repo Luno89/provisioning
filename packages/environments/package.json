@@ -19,6 +19,8 @@
   "dependencies": {
     "@koala/engine-core": "*",
     "@koala/provision": "*",
+    "@temporalio/client": "^1.23.0",
+    "@temporalio/proto": "^1.23.0",
     "mongodb": "^6.10.0",
     "mongodb-memory-server": "^11.3.0"
   },

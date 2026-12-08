@@ -118,7 +118,7 @@ Promise.all(${JSON.stringify(targets)}.map(knock)).then((said) => console.log('K
 const TEMPORAL_PROBE = (temporalPod: string) => `import net from 'node:net';
 import { readFileSync } from 'node:fs';
 import { Client, Connection } from '@temporalio/client';
-import { temporalToken } from '/app/apps/backend/src/platform/lib/temporal-auth.ts';
+import { temporalToken } from '/app/packages/engine-core/src/temporal-auth.ts';
 const address = (process.env.TEMPORAL_CONNECTION_ADDRESS ?? '').replace(/^https?:\\/\\//, '');
 const ca = readFileSync(process.env.TEMPORAL_TLS_CA ?? '');
 const grant = { subject: 'release-live', namespace: process.env.TEMPORAL_NAMESPACE, role: 'read' };

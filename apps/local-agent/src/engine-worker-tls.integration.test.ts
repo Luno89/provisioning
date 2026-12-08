@@ -6,34 +6,36 @@ import type { BlobReach } from '@koala/engine-core/payloads';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { deviceQueue, startDeviceWorker, type DeviceWorkerOptions } from './engine-worker.js';
 import { IdleGate } from './idle-gate.js';
-import { startTestTemporal, untilPolling, watchedRun, type TestTemporal, type TestTemporalServer } from '@koala/engine-core/testing/temporal';
-import { makeCertificates, type TestCertificates } from '@koala/engine-core/testing/temporal-tls';
+import { temporalAt, untilPolling, watchedRun, type TestTemporal } from '@koala/engine-core/testing/temporal';
+import { makeCertificates } from '@koala/engine-core/testing/temporal-tls';
 import { readyNamespace } from '@koala/engine-core/temporal-setup';
+import { ownTemporal, testTemporalPlace, type OwnTemporal, type TemporalTrust } from '@koala/environments/testing';
 
-let server: TestTemporalServer;
+let server: OwnTemporal;
 let env: TestTemporal;
 let rootDir: string;
-let own: TestCertificates;
-let other: TestCertificates;
+let own: TemporalTrust;
+let other: TemporalTrust;
 let front: { address: string };
 
 const blobs: BlobReach = { async put() { return undefined; }, async get() { return new Map(); } };
 
 beforeAll(async () => {
-  own = makeCertificates();
   other = makeCertificates();
-  server = await startTestTemporal(own);
-  env = server.env;
-  front = { address: server.tlsAddress };
   rootDir = await fs.mkdtemp(path.join(os.tmpdir(), 'koala-device-tls-'));
+  server = await ownTemporal(await testTemporalPlace(path.join(rootDir, 'temporal')));
+  own = server.trust;
+  env = await temporalAt(server.temporal.address());
+  front = { address: server.temporal.tlsAddress() };
 });
 
 afterAll(async () => {
-  await server.close();
+  await env.teardown();
+  await server.remove();
   await fs.rm(rootDir, { recursive: true, force: true });
 });
 
-const options = (deviceId: string, address: string, certificates: TestCertificates): DeviceWorkerOptions => ({
+const options = (deviceId: string, address: string, certificates: TemporalTrust): DeviceWorkerOptions => ({
   rootDir,
   deviceId,
   address,

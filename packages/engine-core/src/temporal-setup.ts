@@ -2,6 +2,7 @@ import { isGrpcServiceError, type Connection } from '@temporalio/client';
 import protos from '@temporalio/proto';
 import Long from 'long';
 import { failureOf } from './failures.js';
+import { temporalToken } from './temporal-auth.js';
 import { reopening, type Reopening } from './reopening.js';
 import { OWNER_ATTRIBUTE, PROJECT_ATTRIBUTE } from './workflow-owner.js';
 
@@ -162,4 +163,12 @@ export async function readyNamespace(connection: Connection, namespace: string, 
   await untilServing(connection.healthService, say);
   await untilRegistered(() => madeOrThere(() => (keys ? connection.withApiKey(keys.system, register) : register())), namespace, say);
   await onceNamespaceKnown(() => registerOwnerAttribute(connection, namespace, keys?.namespace), namespace, say);
+}
+
+export async function setUpTemporal(connection: Connection, namespace: string, key: string, subject: string, say: (line: string) => void): Promise<void> {
+  await readyNamespace(connection, namespace, say, {
+    system: temporalToken(key, { subject, namespace: TEMPORAL_SYSTEM_NAMESPACE, role: 'admin' }),
+    namespace: temporalToken(key, { subject, namespace, role: 'admin' }),
+  });
+  await untilTemporalSetUp(connection, namespace, say);
 }

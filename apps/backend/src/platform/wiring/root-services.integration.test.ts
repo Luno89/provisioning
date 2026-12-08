@@ -2,14 +2,16 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Client } from '@temporalio/client';
+import protos from '@temporalio/proto';
 import { afterEach, describe, expect, it } from 'vitest';
 import { connectTemporal } from '@koala/engine-core/temporal';
+import { readyNamespace } from '@koala/engine-core/temporal-setup';
 import { composeCommand, localCommands, runSteps, wipeSteps } from '@koala/provision';
 import { memoryReporter } from '@koala/provision/testing';
 import { composedMongoAdmin, mongoClientFor, replicaSetProblem } from '@koala/environments';
-import { temporalJwks, temporalToken } from '../lib/temporal-auth.js';
+import { temporalJwks, temporalToken } from '@koala/engine-core/temporal-auth';
 import { OWNER_ATTRIBUTE, PROJECT_ATTRIBUTE } from '../lib/workflow-owner.js';
-import { temporalDial } from '../lib/temporal-connection.js';
+import { temporalDial } from '@koala/engine-core/temporal-dial';
 import { COMPOSE, rootServicesWorld } from '../testing/root-services-world.js';
 import { rootServicesAt, rootServiceSteps, type RootServiceName, type RootServices } from './root-services.js';
 
@@ -52,6 +54,29 @@ describe('root\'s services from their pinned compose files, on this computer\'s 
     const id = (await commands.run(composeCommand({ program: services.program, files: temporal.files, project: services.project! }, ['ps', '-q', 'temporal']), quiet)).stdout.trim();
     expect((await commands.run({ command: 'docker', args: ['inspect', '--format', '{{.State.Status}} {{.RestartCount}}', id] }, quiet)).stdout.trim()).toBe('running 0');
     expect(await provisioned(services, ['temporal'])).toEqual(['temporal-tls already-done', 'temporal-jwks already-done', 'temporal already-done', 'temporal-setup already-done']);
+  }, 0);
+
+  it('Temporal is wiped of one stamp\'s namespaces alone, then of every namespace but its own, as Koala signs, and its steps make its namespace again', async () => {
+    const { services } = await world();
+    await provisioned(services, ['temporal']);
+    const { temporal } = services;
+    const connection = await connectTemporal(temporalDial('koala-backend', { temporal: { address: temporal.address, namespace: temporal.namespace, caPath: join(temporal.tlsDir, 'ca.crt') }, keys: { temporal: KEY } }), 'client');
+    const system = temporalToken(KEY, { subject: 'koala-backend', namespace: 'temporal-system', role: 'admin' });
+    const names = async (): Promise<string[]> => (await connection.withApiKey(system, () => connection.workflowService.listNamespaces({ pageSize: 100 }))).namespaces
+      .filter((one) => one.namespaceInfo?.state === protos.temporal.api.enums.v1.NamespaceState.NAMESPACE_STATE_REGISTERED)
+      .map((one) => one.namespaceInfo?.name ?? '')
+      .sort();
+    try {
+      for (const namespace of ['k0000aaaa-one', 'k0000aaaa-two', 'k1111bbbb-other']) await readyNamespace(connection, namespace, () => undefined, { system, namespace: temporalToken(KEY, { subject: 'koala-backend', namespace, role: 'admin' }) });
+      const steps = rootServiceSteps(services, ['temporal']);
+      await wipeSteps(steps, { commands }, memoryReporter(), { mark: 'k0000aaaa' });
+      expect(await names()).toEqual(['default', 'k1111bbbb-other', 'temporal-system']);
+      await wipeSteps(steps, { commands }, memoryReporter(), {});
+      expect(await names()).toEqual(['temporal-system']);
+    } finally {
+      await connection.close();
+    }
+    expect(await provisioned(services, ['temporal'])).toEqual(['temporal-tls already-done', 'temporal-jwks already-done', 'temporal already-done', 'temporal-setup done']);
   }, 0);
 
   it('Mongo starts as a replica set, and one running on its own is started again as one, its data kept', async () => {

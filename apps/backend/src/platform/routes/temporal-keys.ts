@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { temporalJwks } from '../lib/temporal-auth.js';
+import { temporalJwks } from '@koala/engine-core/temporal-auth';
 
 export function temporalKeysRouter(deps: { temporalKey: string }): Router {
   const router = Router();

@@ -4,13 +4,13 @@ import path from 'node:path';
 import { createServer } from 'node:http';
 import { Server, type Socket } from 'socket.io';
 import { afterAll, beforeAll } from 'vitest';
-import { startTestTemporal, type TestTemporal, type TestTemporalServer } from '@koala/engine-core/testing/temporal';
-import { makeCertificates, type TestCertificates } from '@koala/engine-core/testing/temporal-tls';
+import { temporalAt, type TestTemporal } from '@koala/engine-core/testing/temporal';
+import { ownTemporal, testTemporalPlace, type OwnTemporal, type TemporalTrust } from '@koala/environments/testing';
 
 export interface TemporalWorld {
   env: TestTemporal;
   rootDir: string;
-  certificates: TestCertificates;
+  certificates: TemporalTrust;
   front: { address: string };
 }
 
@@ -21,16 +21,17 @@ interface MachinePayloadsAnswer {
 
 export function temporalBehindTls(prefix: string): TemporalWorld {
   const world = {} as TemporalWorld;
-  let server: TestTemporalServer | undefined;
+  let server: OwnTemporal | undefined;
   beforeAll(async () => {
-    world.certificates = makeCertificates();
-    server = await startTestTemporal(world.certificates);
-    world.env = server.env;
-    world.front = { address: server.tlsAddress };
     world.rootDir = await fs.mkdtemp(path.join(os.tmpdir(), prefix));
+    server = await ownTemporal(await testTemporalPlace(path.join(world.rootDir, 'temporal')));
+    world.certificates = server.trust;
+    world.env = await temporalAt(server.temporal.address());
+    world.front = { address: server.temporal.tlsAddress() };
   });
   afterAll(async () => {
-    await server?.close();
+    await world.env?.teardown();
+    await server?.remove();
     await fs.rm(world.rootDir, { recursive: true, force: true });
   });
   return world;

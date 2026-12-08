@@ -1,6 +1,6 @@
 import type { Client, Connection, WorkflowClientInterceptor } from '@temporalio/client'
 import { connectTemporal, createClient } from '@koala/engine-core/temporal'
-import { TEMPORAL_SYSTEM_NAMESPACE, readyNamespace, untilTemporalSetUp } from '@koala/engine-core/temporal-setup'
+import { untilTemporalSetUp } from '@koala/engine-core/temporal-setup'
 import { traceWorkflowStarts } from '@koala/engine-core/telemetry'
 import { withProjectAttribute } from '@koala/engine-core/workflow-owner'
 import { WORK_HEADER, refuseWhileDeleting, workFor, workFromHeaders, workHeader, workIsUnnamed, type ReadDeletingMarks } from '@koala/engine-core/work-for'
@@ -8,9 +8,8 @@ import type { Payload } from '@temporalio/common'
 import { UnownedWorkflowError, ownerIn, startedFor } from './workflow-owner.js'
 import { sharedPayloadBlobs } from './db-interface.js'
 import type { PlatformKeys } from './keys.js'
-import { temporalDial, type TemporalPlace } from './temporal-connection.js'
+import { temporalDial, type TemporalPlace } from '@koala/engine-core/temporal-dial'
 import { thrownFor, type DependencyReporter } from './dependencies.js'
-import { temporalToken } from './temporal-auth.js'
 
 export interface TemporalClientSettings {
   temporal: TemporalPlace
@@ -87,14 +86,6 @@ export const namesItsWork: WorkflowClientInterceptor = {
   start: (input, next) => next(withItsWork(input)),
   startWithDetails: (input, next) => next(withItsWork(input)),
   signalWithStart: (input, next) => next(withItsWork(input)),
-}
-
-export async function setUpTemporal(connection: Connection, namespace: string, key: string, subject: string, say: (line: string) => void): Promise<void> {
-  await readyNamespace(connection, namespace, say, {
-    system: temporalToken(key, { subject, namespace: TEMPORAL_SYSTEM_NAMESPACE, role: 'admin' }),
-    namespace: temporalToken(key, { subject, namespace, role: 'admin' }),
-  })
-  await untilTemporalSetUp(connection, namespace, say)
 }
 
 export async function getTemporalClient(): Promise<Client> {

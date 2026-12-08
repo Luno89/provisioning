@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { MissingKeysError } from '../platform/lib/keys.js';
-import { temporalJwks } from '../platform/lib/temporal-auth.js';
+import { temporalJwks } from '@koala/engine-core/temporal-auth';
 import { testKeyEnv } from '../platform/testing/keys.js';
 import { temporalKeys } from './temporal-keys.js';
 

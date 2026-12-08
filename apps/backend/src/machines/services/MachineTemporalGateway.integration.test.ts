@@ -12,7 +12,7 @@ import { untilTemporalSetUp } from '@koala/engine-core/temporal-setup';
 import { bundled, freshNamespace, temporalTestEnvironment, type TestTemporal } from '../../workflows/testing/temporal-test-env.js';
 import { testPayloadBlobs } from '../../platform/lib/test-database.js';
 import { MachineTemporalGateway } from './MachineTemporalGateway.js';
-import { temporalApiKey, temporalJwks } from '../../platform/lib/temporal-auth.js';
+import { temporalApiKey, temporalJwks } from '@koala/engine-core/temporal-auth';
 import { askMachine } from '../testing/MachineTemporalGateway.fixture-workflow.js';
 import { testWorker } from '../../workflows/testing/test-worker.js';
 

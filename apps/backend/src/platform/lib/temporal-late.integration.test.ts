@@ -1,11 +1,12 @@
 import { createServer, type AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { Connection } from '@temporalio/client';
 import { describe, expect, it } from 'vitest';
-import { localTemporal, testPayloads } from '@koala/engine-core/testing/temporal';
+import { ownTemporal, testTemporalPlace } from '@koala/environments/testing';
 import { testKeys } from '../testing/keys.js';
 import { OWNER_ATTRIBUTE, PROJECT_ATTRIBUTE } from './workflow-owner.js';
-import { setUpTemporal } from './temporal-client.js';
-import { untilConnected } from '@koala/engine-core/temporal-setup';
+import { setUpTemporal, untilConnected } from '@koala/engine-core/temporal-setup';
 
 async function portNothingListensOn(): Promise<number> {
   const probe = createServer();
@@ -32,14 +33,16 @@ describe('setting up a Temporal that starts after its setup does', () => {
     })();
 
     await waiting;
-    const temporal = await localTemporal(testPayloads(), { port, bare: true });
+    const { temporal, remove } = await ownTemporal(await testTemporalPlace(join(tmpdir(), 'temporal-late'), port));
+    const connection = await Connection.connect({ address: temporal.address() });
     try {
       await settingUp;
-      const attributes = await temporal.connection.operatorService.listSearchAttributes({ namespace: 'late' });
+      const attributes = await connection.operatorService.listSearchAttributes({ namespace: 'late' });
       expect(Object.keys(attributes.customAttributes ?? {})).toEqual(expect.arrayContaining([OWNER_ATTRIBUTE.name, PROJECT_ATTRIBUTE.name]));
       expect(said[0]).toMatch(/^waiting for Temporal to answer: /);
     } finally {
-      await temporal.teardown();
+      await connection.close();
+      await remove();
     }
   });
 });

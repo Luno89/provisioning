@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { Connection, type Client } from '@temporalio/client';
 import { afterAll, beforeAll, beforeEach, inject } from 'vitest';
 import type { TemporalPayloads } from '@koala/engine-core/temporal';
-import { localTemporal, temporalAt, testClient, testPayloads, timeSkippingClient, timeSkippingTemporal, type TestTemporal } from '@koala/engine-core/testing/temporal';
+import { temporalAt, testClient, testPayloads, timeSkippingClient, timeSkippingTemporal, type TestTemporal } from '@koala/engine-core/testing/temporal';
 import { readyNamespace, registerOwnerAttribute } from '@koala/engine-core/temporal-setup';
 
 export type { TestTemporal } from '@koala/engine-core/testing/temporal';
@@ -29,7 +29,7 @@ export async function freshNamespace(address: string = inject('temporalAddress')
 
 export async function realTemporalEnvironment(payloads: TemporalPayloads = testPayloads()): Promise<TestTemporal> {
   const address = inject('temporalAddress');
-  if (!address) return localTemporal(payloads);
+  if (!address) throw new Error('this layer has no Temporal of the run\'s: a real Temporal environment is taken only in a layer whose global setup starts the run\'s Temporal (packages/environments/testing/temporal-setup.ts)');
   const fresh = await freshNamespace(address);
   const env = await temporalAt(address, { namespace: fresh.namespace, payloads });
   const teardown = env.teardown.bind(env);
