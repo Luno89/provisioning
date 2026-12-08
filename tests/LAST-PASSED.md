@@ -5,8 +5,8 @@ Written by `tests/lib/run-live.ts`, which every `npm run test:*-live` and `test:
 | Script | Last passed | Last failed |
 |---|---|---|
 | `app-sign-in-live` | 2026-12-03 05:14 | 2026-11-09 16:12 |
-| `browser-live` | 2026-12-08 01:29 | 2026-11-24 18:09 |
-| `checks-live` | 2026-12-07 21:09 | 2026-12-02 02:56 |
+| `browser-live` | 2026-12-08 02:16 | 2026-11-24 18:09 |
+| `checks-live` | 2026-12-08 02:33 | 2026-12-02 02:56 |
 | `files-live` | 2026-11-08 21:59 | 2026-12-03 12:37 |
 | `gpu-live` | 2026-12-03 05:18 | 2026-11-14 02:44 |
 | `hardening-live` | 2026-12-07 18:16 | 2026-12-03 13:04 |
@@ -22,4 +22,4 @@ Written by `tests/lib/run-live.ts`, which every `npm run test:*-live` and `test:
 | `restore-live` | 2026-12-07 20:44 | 2026-12-07 19:35 |
 | `root-metrics-live` | 2026-12-07 19:28 | 2026-12-05 15:59 |
 | `routing-live` | 2026-12-07 18:39 | 2026-12-05 21:15 |
-| `v1-live` | 2026-12-07 16:46 | 2026-12-07 22:30 |
+| `v1-live` | 2026-12-07 16:46 | 2026-12-08 02:40 |
