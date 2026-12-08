@@ -913,6 +913,10 @@
   {
    "at": "2026-12-08T11:29:54.981Z",
    "why": "exited with code 1"
+  },
+  {
+   "at": "2026-12-08T12:48:36.154Z",
+   "why": "exited with code 1"
   }
  ],
  "tests/odoo-customizations-live.ts": [
