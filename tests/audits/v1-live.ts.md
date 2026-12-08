@@ -143,3 +143,20 @@ root answers.
 - The check is unchanged and made after the first GPU deploy, where Koala promises it (proved at 08:14: "the node advertises 2 NVIDIA GPUs").
 - Each release finding carries its own key, and the line says where the package was found, as the dependencies list does, through one shared
   function. Its tests were seen failing first: the backend's for the key, the page's with one advisory in two places of a release.
+
+# Audit: v1-live.ts again (2026-12-07 22:30 and 2026-12-08 02:40 UTC)
+
+## What failed
+- 22:30: stopped (143) by hand. The run sat waiting on the dev Koala, which refused connections: this computer's disk had reached 93%, the dev cluster's kubelet went into disk pressure, stopped placing pods and evicted them, and the dev backend, on its way back, crashed on an uncaught "headers already sent" from engine.io.
+- 02:40: the TabbyAPI deploy ran and served on its GPU with the pinned build, but the page saw `500 GET /api/models/search` while the wizard searched for the model.
+
+## Why
+- 22:30: twelve stopped rehearsal runs had left 513 GB of VM disks behind, as nothing found what a stopped VM run left; and connect-mongo answered a session read a second time with what the socket request threw, so engine.io wrote an error onto a request already answered.
+- 02:40: Hugging Face failed the search once (it answered at once again afterwards). Koala reached it with no dependency description: no state, no check, nothing under Needs attention, and a failure it had for now came back to the page as a 500 with nothing logged, against the rule that a caller of a dependency that is down is answered with its state.
+
+## Fix
+- 22:30: the VM suites set up their world through the same steps as the tiers, so a stopped run's VMs are removed by the next (88a1aec73); a session is answered once, and what it was read for throwing crashes with that cause (45c756d14, c5f18147b).
+- 02:40: Hugging Face is a described dependency of the backend and the cluster worker, with its check; every call to it reports to the process's states, so one that fails for now marks it down, says so in the log and under Needs attention, and the model routes answer 503 naming it, since when and why. The model routes' tests were seen failing first.
+
+## What is left
+While Hugging Face is down the page still shows that, and v1-live fails on it, as it should: the suite deploys models from Hugging Face.

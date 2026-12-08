@@ -5,7 +5,7 @@ import { koalasClusterId, ownReach } from '../../infrastructure/lib/cluster-plac
 
 export type DependencyId =
   | 'mongo' | 'temporal' | 'cluster' | 'minio' | 'gitea' | 'infisical' | 'registry'
-  | 'searxng' | 'crawl4ai' | 'quickwit' | 'qdrant' | 'tei' | 'root' | 'collector';
+  | 'huggingface' | 'searxng' | 'crawl4ai' | 'quickwit' | 'qdrant' | 'tei' | 'root' | 'collector';
 
 export interface DependencyDescription {
   name: string;
@@ -20,6 +20,7 @@ export const DEPENDENCIES: { readonly [D in DependencyId]: DependencyDescription
   gitea: { name: 'Gitea', checkedBy: 'GET /api/healthz' },
   infisical: { name: 'Infisical', checkedBy: 'GET /api/status' },
   registry: { name: 'the image registry', checkedBy: 'GET /v2/, which answers whoever asks, signed in or not' },
+  huggingface: { name: 'Hugging Face', checkedBy: 'GET https://huggingface.co/api/models?limit=1' },
   searxng: { name: 'web search (SearXNG)', checkedBy: 'GET /healthz' },
   crawl4ai: { name: 'page reading (Crawl4AI)', checkedBy: 'GET /health' },
   quickwit: { name: 'the memory index\'s words (Quickwit)', checkedBy: 'GET /health/readyz' },
@@ -116,6 +117,8 @@ const sendsTelemetry = (settings: AnyProcessSettings): boolean =>
 const webDependencies = (web: WebToolSettings): DependencyId[] =>
   [...(web.searxngUrl ? ['searxng' as const] : []), ...(web.crawl4aiUrl ? ['crawl4ai' as const] : [])];
 
+export const HUGGING_FACE_CHECK = 'https://huggingface.co/api/models?limit=1';
+
 export const MEMORY_INDEX_DEPENDENCIES = ['quickwit', 'qdrant', 'tei'] as const satisfies readonly DependencyId[];
 
 export interface Reaching {
@@ -145,13 +148,13 @@ export function dependenciesOf(settings: AnyProcessSettings): DependencyId[] {
   const ownCluster: DependencyId[] = koalasClusterId(settings.clusters.here) ? ['cluster'] : [];
   switch (settings.koalaProcess) {
     case 'backend': {
-      if (settings.tenant) return [...always, ...ownCluster, 'minio', 'gitea', 'infisical', 'registry', ...webDependencies(settings.tenant.webTools), ...MEMORY_INDEX_DEPENDENCIES, 'root'];
+      if (settings.tenant) return [...always, ...ownCluster, 'minio', 'gitea', 'infisical', 'registry', 'huggingface', ...webDependencies(settings.tenant.webTools), ...MEMORY_INDEX_DEPENDENCIES, 'root'];
       return always;
     }
     case 'worker-engine':
       return [...always, ...ownCluster, 'minio', 'gitea', 'infisical', 'registry', ...webDependencies(settings.tenant.webTools), ...MEMORY_INDEX_DEPENDENCIES];
     case 'worker-cluster':
-      return [...always, ...ownCluster, 'gitea', 'infisical'];
+      return [...always, ...ownCluster, 'gitea', 'infisical', 'huggingface'];
     case 'worker-host':
       return always;
   }

@@ -22,7 +22,7 @@ import { Context } from '@temporalio/activity';
 import { checkServices } from './platform/wiring/dependencies.js';
 import { backendWorkerOnceTemporalAnswers } from './worker-interceptors.js';
 import { QUEUES } from './platform/index.js';
-import { HUGGING_FACE } from './infrastructure/index.js';
+import { HUGGING_FACE, reportHuggingFaceTo } from './infrastructure/index.js';
 import { connectedWorker, runAsProgram } from './worker-program.js';
 import { createFrozenWorkActivities, temporalProjectWork } from './activities/DeleteProjectActivities.js';
 import { KoalaPods, WorkerRestart } from './infrastructure/index.js';
@@ -67,7 +67,8 @@ export async function startClusterWorker(settings: ClusterWorkerSettings) {
     machineMetricsUrl: settings.machineMetricsUrl,
   };
 
-  checkServices(dependencies, { gitea: settings.gitea.url, infisical: settings.infisical.url });
+  reportHuggingFaceTo(dependencies);
+  checkServices(dependencies, { huggingFace: true, gitea: settings.gitea.url, infisical: settings.infisical.url });
   void dependencies.start();
   const koalaClusterId = koalasClusterId(settings.clusters.here);
   const setUp = new SetUpPieces(koalaClusterId ? { store: db.infrastructure, clusterId: koalaClusterId } : { off: NO_CLUSTER_OF_ITS_OWN }, (line) => console.warn(line));

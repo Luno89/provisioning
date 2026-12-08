@@ -1,5 +1,22 @@
 import { type JsonRecord, listAt, recordAt } from '../../platform/lib/json-shapes.js';
 import axios from 'axios';
+import { thrownFor, type DependencyReporter } from '../../platform/lib/dependencies.js';
+
+let reporter: DependencyReporter | undefined;
+
+export function reportHuggingFaceTo(to: DependencyReporter): void {
+  reporter = to;
+}
+
+async function fromHuggingFace<T>(url: string, options: { params?: Record<string, string>; headers?: Record<string, string> } = {}): Promise<{ data: T }> {
+  try {
+    const answer = await axios.get<T>(url, options);
+    reporter?.answered('huggingface');
+    return answer;
+  } catch (err) {
+    throw thrownFor(reporter, 'huggingface', err);
+  }
+}
 
 export interface HfModelSearchResult {
   id: string;
@@ -28,12 +45,12 @@ export async function searchHfModels(
     limit: String(options?.limit || 20),
   };
   if (options?.pipelineTag) params.filter = options.pipelineTag;
-  const res = await axios.get<unknown>('https://huggingface.co/api/models', { params });
+  const res = await fromHuggingFace<unknown>('https://huggingface.co/api/models', { params });
   return listAt(res.data).map((m) => modelFound(m, listAt(m, 'tags').map(String)));
 }
 
 export async function getExl3ModelCollection(query?: string): Promise<HfModelSearchResult[]> {
-  const res = await axios.get<unknown>('https://huggingface.co/api/collections/turboderp/exl3-models');
+  const res = await fromHuggingFace<unknown>('https://huggingface.co/api/collections/turboderp/exl3-models');
   const items = listAt(res.data, 'items').filter((i) => recordAt(i).repoType === 'model').map((i) => modelFound(i, []));
   const filtered = query
     ? items.filter((i) => i.id.toLowerCase().includes(query.toLowerCase()))
@@ -43,7 +60,7 @@ export async function getExl3ModelCollection(query?: string): Promise<HfModelSea
 
 export async function getHfModelBranches(repo: string, token?: string): Promise<string[]> {
   const headers: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {};
-  const res = await axios.get<unknown>(`https://huggingface.co/api/models/${repo}/refs`, { headers });
+  const res = await fromHuggingFace<unknown>(`https://huggingface.co/api/models/${repo}/refs`, { headers });
   const names = listAt(res.data, 'branches').map((b) => String(recordAt(b).name));
   const bpwOf = (name: string) => {
     const m = name.match(/(\d+(?:\.\d+)?)\s*bpw/i);
@@ -71,7 +88,7 @@ async function getHfModelFiles(
 ): Promise<HfFile[]> {
   const rev = revision || 'main';
   const headers: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {};
-  const res = await axios.get<unknown>(
+  const res = await fromHuggingFace<unknown>(
     `https://huggingface.co/api/models/${repo}/tree/${encodeURIComponent(rev)}?recursive=true`,
     { headers },
   );
@@ -101,7 +118,7 @@ export async function getHfModelConfig(
 ): Promise<JsonRecord> {
   const rev = revision || 'main';
   const headers: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {};
-  const res = await axios.get<unknown>(
+  const res = await fromHuggingFace<unknown>(
     `https://huggingface.co/${repo}/raw/${encodeURIComponent(rev)}/config.json`,
     { headers },
   );

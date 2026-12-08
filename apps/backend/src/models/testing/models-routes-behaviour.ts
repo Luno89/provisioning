@@ -9,6 +9,8 @@ import { PERSON, routesInProcess } from '../../platform/testing/routes.js';
 import type { CredentialService } from '../../infrastructure/index.js';
 import type { MachineService } from '../../machines/index.js';
 import { modelsRouter, type ModelsRouterDeps } from '../routes/models.js';
+import { DependencyStates } from '../../platform/services/DependencyStates.js';
+import { reportHuggingFaceTo } from '../../infrastructure/lib/huggingface.js';
 
 const hf = interceptHttp();
 
@@ -46,6 +48,7 @@ export function modelsRoutesBehaviour(make: () => Promise<Database>): void {
     machines = mock<Machines>();
     rateLimits = vi.fn<ModelsRouterDeps['rateLimits']>(() => []);
     hf.resetHandlers();
+    reportHuggingFaceTo(new DependencyStates({ process: 'backend', described: ['huggingface'], log: () => undefined }));
   });
 
   describe('model traffic', () => {
@@ -197,9 +200,11 @@ export function modelsRoutesBehaviour(make: () => Promise<Database>): void {
       expect(await call('/hf-size?repo=org/gone&revision=v2')).toMatchObject({ data: { error: 'Model or revision not found: org/gone@v2' } });
     });
 
-    it('says what went wrong otherwise', async () => {
+    it('answers that Hugging Face is not answering, since when and why, when it fails for now', async () => {
       hf.use(http.get('https://huggingface.co/api/models/org/model/tree/main', () => new HttpResponse(null, { status: 500 })));
-      expect(await call('/hf-size?repo=org/model')).toMatchObject({ status: 500, data: { error: 'Request failed with status code 500' } });
+      const answer = await call('/hf-size?repo=org/model');
+      expect(answer.status).toBe(503);
+      expect((answer.data as { error: string }).error).toMatch(/^Hugging Face isn't answering since \d\d:\d\d UTC: it answered 500$/);
     });
 
     it('searches text-generation models for vLLM, any for the rest, and the EXL3 collection for TabbyAPI', async () => {
@@ -224,9 +229,16 @@ export function modelsRoutesBehaviour(make: () => Promise<Database>): void {
       ]);
     });
 
-    it('says why a search failed', async () => {
-      hf.use(http.get('https://huggingface.co/api/models', () => new HttpResponse(null, { status: 503 })));
-      expect(await call('/search?q=x')).toMatchObject({ status: 500, data: { error: 'Request failed with status code 503' } });
+    it('answers a search that Hugging Face failed for now with its state, since when and why', async () => {
+      hf.use(
+        http.get('https://huggingface.co/api/models', () => new HttpResponse(null, { status: 429, headers: { 'retry-after': '30' } })),
+        http.get('https://huggingface.co/api/collections/turboderp/exl3-models', () => new HttpResponse(null, { status: 503 })),
+      );
+      for (const path of ['/search?q=x', '/search?appType=tabbyapi']) {
+        const answer = await call(path);
+        expect(answer.status).toBe(503);
+        expect((answer.data as { error: string }).error).toMatch(/^Hugging Face isn't answering since \d\d:\d\d UTC: /);
+      }
     });
 
     it('lists a model\'s branches, highest bits per weight first', async () => {

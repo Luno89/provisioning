@@ -26,7 +26,7 @@ export { egressReachProblem, validateLocalEgressRules } from './lib/egress-rules
 export { GITAPP_PULL_SECRET, gitappPullSecretArgs } from './lib/gitapp-pull.js';
 export { parseQuantity, planHostMemory, unsizedModel } from './lib/host-memory-plan.js';
 export type { HostMemoryPlan } from './lib/host-memory-plan.js';
-export { getHfModelSize } from './lib/huggingface.js';
+export { getHfModelSize, reportHuggingFaceTo } from './lib/huggingface.js';
 export { infisicalSettingsFrom } from './lib/infisical-settings.js';
 export type { InfisicalSettings } from './lib/infisical-settings.js';
 export { cleanKubeconfig } from './lib/kubeconfig-clean.js';
