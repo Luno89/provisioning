@@ -6,13 +6,16 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { machineScript } from '@koala/provision';
+import { FETCHED_MARK, machineScript } from '@koala/provision';
 import { afterEach, describe, expect, it } from 'vitest';
-import { runScript, spawnScript } from '../../../../tests/coupling/shell-trace.js';
+import { runAssembled, spawnScript } from '../../../../tests/coupling/shell-trace.js';
 
 const REPO = path.resolve(import.meta.dirname, '../../../..');
-const TEMPLATE = readFileSync(path.join(REPO, 'scripts/machine/machine.sh'), 'utf8');
-const FETCHED = readFileSync(path.join(REPO, 'scripts/lib/fetched.sh'), 'utf8');
+const SCRIPT = path.join(REPO, 'scripts/machine/machine.sh');
+const FETCHED_SH = path.join(REPO, 'scripts/lib/fetched.sh');
+const ASSEMBLY = { template: SCRIPT, inserted: FETCHED_SH, mark: FETCHED_MARK };
+const TEMPLATE = readFileSync(SCRIPT, 'utf8');
+const FETCHED = readFileSync(FETCHED_SH, 'utf8');
 const NODE_VERSION = /^NODE_VERSION=(\S+)$/m.exec(TEMPLATE)![1]!;
 const ROOT = 'http://root.test';
 const homes: string[] = [];
@@ -63,6 +66,7 @@ function computer(options: { nodeThere?: boolean; bundleSha?: (real: string) => 
     rmSync(path.join(home, 'handed.json'), { force: true });
     const ran = spawnScript(served(home), args, {
       posix: true,
+      assembly: ASSEMBLY,
       encoding: 'utf8',
       env: { PATH: `${bin}:/usr/bin:/bin`, HOME: home, XDG_DATA_HOME: path.join(home, '.local/share') },
     });
@@ -138,7 +142,7 @@ describe('machine.sh, the one-line entry of a machine\'s join', () => {
     rmSync(path.join(bin, 'curl'));
     const script = path.join(home, 'served.sh');
     writeFileSync(script, machineScript(TEMPLATE, FETCHED, url));
-    const shell = runScript(script, ['the-code'], { posix: true });
+    const shell = runAssembled(script, ASSEMBLY, ['the-code'], { posix: true });
     const env = { PATH: `${bin}:/usr/bin:/bin`, HOME: home, XDG_DATA_HOME: path.join(home, '.local/share'), ...shell.env };
     const ran = await promisify(execFile)(shell.command, shell.args, { env }).then(
       ({ stdout, stderr }) => ({ code: 0, said: `${stdout}${stderr}` }),
