@@ -111,6 +111,6 @@ export function wireMachines(deps: MachinesWiringDeps): void {
     if (!deps.servesTenants) {
       deps.app.use('/api/my-machines', myMachinesRouter({ accounts, koalaOf: koalaOfOwner(db) }));
     }
-    deps.app.use('/machine.sh', machineScriptRoute(deps.repoRoot, deps.publicUrl));
+    deps.app.use('/machine.sh', machineScriptRoute(bundle, deps.publicUrl));
   }
 }

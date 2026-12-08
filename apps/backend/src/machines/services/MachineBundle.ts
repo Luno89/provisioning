@@ -1,5 +1,6 @@
 import { readFile } from 'fs/promises';
 import path from 'path';
+import { machineScript } from '@koala/provision';
 import { ProcessFailed, nodeProcesses, succeeded, type Processes } from '../../platform/index.js';
 
 export class MachineBundle {
@@ -27,5 +28,13 @@ export class MachineBundle {
   async sha256(): Promise<string> {
     const tarball = await this.path();
     return (await readFile(`${tarball}.sha256`, 'utf8')).trim().split(/\s+/)[0]!;
+  }
+
+  async joinScript(publicUrl: string): Promise<string> {
+    const [template, fetched] = await Promise.all([
+      readFile(path.join(this.repoRoot, 'scripts/machine/machine.sh'), 'utf8'),
+      readFile(path.join(this.repoRoot, 'scripts/lib/fetched.sh'), 'utf8'),
+    ]);
+    return machineScript(template, fetched, publicUrl);
   }
 }
