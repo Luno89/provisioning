@@ -20,6 +20,7 @@ describe('HTTP edges', () => {
   it('join each call through the client, fetch or a script\'s curl to the handler of the route that serves it, however the route was made and mounted', () => {
     expect(graph.edges.filter((edge) => edge.through === 'http').map((edge) => `${graph.units[edge.from]!.name} → ${edge.to.map(at).join(' | ')}`).sort()).toEqual([
       '(script) → src/server/wiring.ts:11',
+      '(script) → src/server/wiring.ts:11',
       'RootClient.decide → src/server/routes.ts:15',
       'RootClient.decide → src/server/routes.ts:15',
       'RootClient.notes → src/server/routes.ts:8',

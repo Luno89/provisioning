@@ -1,20 +1,31 @@
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { promisify } from 'node:util';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { machineScript } from '@koala/provision';
 import { afterEach, describe, expect, it } from 'vitest';
-import { spawnScript } from '../../../../tests/coupling/shell-trace.js';
+import { runScript, spawnScript } from '../../../../tests/coupling/shell-trace.js';
 
 const REPO = path.resolve(import.meta.dirname, '../../../..');
-const SCRIPT = path.join(REPO, 'scripts/machine/machine.sh');
-const NODE_VERSION = /^NODE_VERSION=(\S+)$/m.exec(readFileSync(SCRIPT, 'utf8'))![1]!;
+const TEMPLATE = readFileSync(path.join(REPO, 'scripts/machine/machine.sh'), 'utf8');
+const FETCHED = readFileSync(path.join(REPO, 'scripts/lib/fetched.sh'), 'utf8');
+const NODE_VERSION = /^NODE_VERSION=(\S+)$/m.exec(TEMPLATE)![1]!;
 const ROOT = 'http://root.test';
 const homes: string[] = [];
 
 afterEach(() => {
   for (const home of homes.splice(0)) rmSync(home, { recursive: true, force: true });
 });
+
+const served = (home: string): string => {
+  const file = path.join(home, 'machine.sh');
+  writeFileSync(file, machineScript(TEMPLATE, FETCHED, ROOT));
+  return file;
+};
 
 function computer(options: { nodeThere?: boolean; bundleSha?: (real: string) => string } = {}) {
   const home = mkdtempSync(path.join(tmpdir(), 'koala-machine-script-'));
@@ -37,19 +48,20 @@ function computer(options: { nodeThere?: boolean; bundleSha?: (real: string) => 
   const tool = (name: string, body: string) => { writeFileSync(path.join(bin, name), `#!/bin/sh\n${body}\n`); chmodSync(path.join(bin, name), 0o755); };
   tool('curl', [
     'out=""; url=""',
-    'while [ $# -gt 0 ]; do case "$1" in -o) out="$2"; shift ;; -*) ;; *) url="$1" ;; esac; shift; done',
+    'while [ $# -gt 0 ]; do case "$1" in -o|-w|--connect-timeout) if [ "$1" = -o ]; then out="$2"; fi; shift ;; -*) ;; *) url="$1" ;; esac; shift; done',
     `echo "$url" >> '${fetched}'`,
     'case "$url" in',
-    `  */api/machines/agent.tgz.sha256) echo "${(options.bundleSha ?? ((real: string) => real))(sha)}  machine-agent.tgz" ;;`,
+    `  */api/machines/agent.tgz.sha256) echo "${(options.bundleSha ?? ((real: string) => real))(sha)}  machine-agent.tgz" > "$out" ;;`,
     `  */api/machines/agent.tgz) cp '${tarball}' "$out" ;;`,
     '  https://nodejs.org/*) echo "not node" > "$out" ;;',
     '  *) exit 22 ;;',
     'esac',
+    'printf 200',
   ].join('\n'));
   tool('npm', 'mkdir -p node_modules');
   const run = (args: string[]) => {
     rmSync(path.join(home, 'handed.json'), { force: true });
-    const ran = spawnScript(SCRIPT, args, {
+    const ran = spawnScript(served(home), args, {
       posix: true,
       encoding: 'utf8',
       env: { PATH: `${bin}:/usr/bin:/bin`, HOME: home, XDG_DATA_HOME: path.join(home, '.local/share') },
@@ -65,7 +77,7 @@ describe('machine.sh, the one-line entry of a machine\'s join', () => {
     const here = computer();
     const ran = here.run(['--yes', '--folder', '/srv/koala', '--adapters', 'none', '--no-service', 'the-code']);
     expect(ran.code, ran.said).toBe(0);
-    expect(ran.handed?.argv).toEqual(['join', '--url', '__KOALA_URL__', '--yes', '--folder', '/srv/koala', '--adapters', 'none', '--no-service', 'the-code']);
+    expect(ran.handed?.argv).toEqual(['join', '--url', ROOT, '--yes', '--folder', '/srv/koala', '--adapters', 'none', '--no-service', 'the-code']);
     expect(ran.handed?.path.split(':')[0]).toBe(path.join(here.share, `node-v${NODE_VERSION}`, 'bin'));
     expect(readFileSync(path.join(here.share, 'machine', 'bundle.sha256'), 'utf8')).toBe(`${here.sha}\n`);
     expect(ran.said).toContain('your own Node.js is left as it is');
@@ -105,5 +117,38 @@ describe('machine.sh, the one-line entry of a machine\'s join', () => {
     expect(ran.said).toContain('the Node.js download is not the one Koala pins (its sha256 differs); nothing was installed');
     expect(existsSync(path.join(here.share, `node-v${NODE_VERSION}`))).toBe(false);
     expect(ran.handed).toBeUndefined();
+  });
+
+  it('downloads the agent through a connection cut off on its first ask, checking its sha256, with the real curl', async () => {
+    const here = computer();
+    const home = path.dirname(path.dirname(path.dirname(here.share)));
+    const tarball = readFileSync(path.join(home, 'agent.tgz'));
+    const asked: string[] = [];
+    const resets = new Set(['/api/machines/agent.tgz.sha256', '/api/machines/agent.tgz']);
+    const server = createServer((req, res) => {
+      asked.push(req.url!);
+      if (resets.delete(req.url!)) { req.socket.destroy(); return; }
+      if (req.url === '/api/machines/agent.tgz.sha256') res.end(`${here.sha}  machine-agent.tgz\n`);
+      else if (req.url === '/api/machines/agent.tgz') res.end(tarball);
+      else { res.writeHead(404); res.end(); }
+    });
+    await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+    const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    const bin = path.join(home, 'bin');
+    rmSync(path.join(bin, 'curl'));
+    const script = path.join(home, 'served.sh');
+    writeFileSync(script, machineScript(TEMPLATE, FETCHED, url));
+    const shell = runScript(script, ['the-code'], { posix: true });
+    const env = { PATH: `${bin}:/usr/bin:/bin`, HOME: home, XDG_DATA_HOME: path.join(home, '.local/share'), ...shell.env };
+    const ran = await promisify(execFile)(shell.command, shell.args, { env }).then(
+      ({ stdout, stderr }) => ({ code: 0, said: `${stdout}${stderr}` }),
+      (failed: { code?: number; stdout?: string; stderr?: string }) => ({ code: failed.code ?? 1, said: `${failed.stdout}${failed.stderr}` }),
+    ).finally(() => server.close());
+    expect(ran.code, ran.said).toBe(0);
+    expect(asked.filter((u) => u.endsWith('agent.tgz.sha256'))).toHaveLength(2);
+    expect(asked.filter((u) => u.endsWith('/agent.tgz'))).toHaveLength(2);
+    expect(ran.said).toContain('the connection to it was cut off');
+    expect(readFileSync(path.join(here.share, 'machine', 'bundle.sha256'), 'utf8')).toBe(`${here.sha}\n`);
+    expect((JSON.parse(readFileSync(path.join(home, 'handed.json'), 'utf8')) as { argv: string[] }).argv.slice(0, 3)).toEqual(['join', '--url', url]);
   });
 });
