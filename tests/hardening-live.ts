@@ -20,11 +20,14 @@ import { portToHandOn } from '@koala/engine-core/testing/ports';
 import { databaseSettingsFrom } from '../apps/backend/src/platform/lib/settings.js';
 import { until, waiting } from './lib/until.js';
 import { containerNotRunning } from './lib/dead-states.js';
-import { pinnedImage } from './lib/pinned-image.js';
+import { caddyContainer, caddyContainerStep } from '@koala/environments/caddy';
+import { testCaddyPlace } from '@koala/environments/testing';
+import { localCommands, removeSteps, runSteps } from '@koala/provision';
+import { memoryReporter } from '@koala/provision/testing';
 
 const REPO = fileURLToPath(new URL('..', import.meta.url));
 const STAMP = Date.now().toString(36);
-const ROOT_CADDY_IMAGE = pinnedImage('ghcr.io/luno89/nowrinkles/caddy');
+const caddyContext = { commands: localCommands(process.env) };
 const SUBNET = '100.127.250';
 const DOMAIN = 'people.localhost';
 const NAMES = { network: `nw-hardening-${STAMP}`, echo: `nw-hardening-echo-${STAMP}`, caddy: `nw-hardening-caddy-${STAMP}`, visitor: `nw-hardening-visitor-${STAMP}`, root: `nw-hardening-root-${STAMP}`, refused: `nw-hardening-refused-${STAMP}` };
@@ -78,23 +81,24 @@ function startedWith(container: string): Started {
 async function clientAddresses(image: string): Promise<void> {
   step('root\'s Caddy and an instance backend run on a network of mesh-shaped addresses, each as Koala configures it');
   const work = mkdtempSync(join(tmpdir(), 'hardening-live-'));
+  let removeCaddy = async (): Promise<void> => undefined;
   try {
     docker(['network', 'create', '--subnet', `${SUBNET}.0/24`, '--gateway', `${SUBNET}.1`, NAMES.network]);
     run(NAMES.echo, ['--network', NAMES.network, '--ip', `${SUBNET}.4`, '--sysctl', 'net.ipv4.ip_unprivileged_port_start=0',
       '-v', `${join(REPO, 'tests/lib/client-address-echo.ts')}:/app/tests/lib/client-address-echo.ts:ro`, image, 'npx', 'tsx', '/app/tests/lib/client-address-echo.ts', '80', '3000', '30320']);
 
     const caddyDir = join(work, 'root-caddy');
-    for (const folder of ['apps', 'instances', 'instance-sites', 'tls', 'admin', 'log']) mkdirSync(join(caddyDir, folder), { recursive: true });
-    writeFileSync(join(caddyDir, 'tls', 'koala.caddy'), caddyTlsSnippet('internal'));
+    mkdirSync(join(caddyDir, 'instances'), { recursive: true });
     const routed = [
       { name: 'ownbox', meshIp: `${SUBNET}.4`, nested: false },
     ];
     for (const instance of routed) writeFileSync(join(caddyDir, 'instances', `${instance.name}.caddy`), instanceRouteFiles(instance, DOMAIN).handles);
-    run(NAMES.caddy, ['--network', NAMES.network, '--ip', `${SUBNET}.2`,
-      '-e', `INGRESS_DOMAIN=${DOMAIN}`, '-e', 'APP_DOMAIN=app.koala.localhost', '-e', 'MESH_DOMAIN=mesh.koala.localhost',
-      '-v', `${join(REPO, 'Caddyfile')}:/etc/caddy/Caddyfile:ro`, '-v', `${join(caddyDir, 'tls')}:/etc/caddy/tls:ro`,
-      '-v', `${join(caddyDir, 'apps')}:/etc/caddy/apps:ro`, '-v', `${join(caddyDir, 'instances')}:/etc/caddy/instances:ro`, '-v', `${join(caddyDir, 'instance-sites')}:/etc/caddy/instance-sites:ro`,
-      '-v', `${join(caddyDir, 'admin')}:/run/caddy-admin`, '-v', `${join(caddyDir, 'log')}:/var/log/caddy`, ROOT_CADDY_IMAGE]);
+    const rootCaddy = caddyContainerStep(caddyContainer({
+      ...testCaddyPlace(caddyDir, { tls: caddyTlsSnippet('internal'), args: ['--network', NAMES.network, '--ip', `${SUBNET}.2`], env: { INGRESS_DOMAIN: DOMAIN, APP_DOMAIN: 'app.koala.localhost', MESH_DOMAIN: 'mesh.koala.localhost' } }),
+      name: NAMES.caddy,
+    }));
+    removeCaddy = () => removeSteps([rootCaddy], caddyContext, memoryReporter());
+    await runSteps([rootCaddy], caddyContext, memoryReporter());
 
     const own = await until('an own-machine instance answering through root\'s Caddy', () => askThroughRoot(image, `ownbox.${DOMAIN}`, '6.6.6.6'), () => anyDown(NAMES.caddy, NAMES.echo));
     const visitor = own.ip;
@@ -103,7 +107,8 @@ async function clientAddresses(image: string): Promise<void> {
     assert.equal(visitor, VISITOR_IP, `the instance saw ${visitor}, not the visitor at ${VISITOR_IP}`);
     console.log(`  an instance on its owner's machine sees the visitor (${visitor}), not root's Caddy (${SUBNET}.2) nor the made-up 6.6.6.6`);
   } finally {
-    for (const name of [NAMES.visitor, NAMES.caddy, NAMES.echo]) quietly(['rm', '-f', name]);
+    for (const name of [NAMES.visitor, NAMES.echo]) quietly(['rm', '-f', name]);
+    await removeCaddy();
     quietly(['network', 'rm', NAMES.network]);
     rmSync(work, { recursive: true, force: true });
   }

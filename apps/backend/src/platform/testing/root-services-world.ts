@@ -64,7 +64,12 @@ export async function rootServicesWorld(): Promise<RootServicesWorld> {
       ].join('\n'))],
       push: `127.0.0.1:${writer}`,
     },
-    caddy: { files: [join(REPO, 'docker-compose.caddy.yml')], admin: { socket: join(folder, 'caddy-admin.sock') } },
+    caddy: {
+      files: [join(REPO, 'docker-compose.caddy.yml')],
+      admin: { socket: join(folder, 'caddy-admin.sock') },
+      caddyfile: join(REPO, 'Caddyfile'),
+      routes: ['apps', 'instances', 'instance-sites'].map((inner) => join(folder, 'caddy', inner)),
+    },
   };
   const down = async (): Promise<void> => {
     const commands = localCommands(process.env);

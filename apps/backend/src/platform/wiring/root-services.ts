@@ -1,8 +1,7 @@
-import { request } from 'node:http';
 import { join } from 'node:path';
-import { composeProvider, composeStep, serviceStep, type ComposeContext, type ComposeProject, type Provider, type ServiceContext, type Step, type StepState } from '@koala/provision';
-import { answerFailure } from '../lib/dependencies.js';
+import { composeProvider, composeStep, type ComposeContext, type ComposeProject, type Step, type StepState } from '@koala/provision';
 import { answersHttp } from './dependencies.js';
+import { rootCaddyStep, type CaddyAdmin } from '@koala/environments/caddy';
 import { composedMongoAdmin, MONGO_TITLE, mongoStep } from '@koala/environments/mongo';
 import { TEMPORAL_TITLE, temporalJwksStep, temporalSetUpStep, temporalStep, temporalTlsStep, type FilesOwner, type TemporalAt } from '@koala/environments/temporal';
 
@@ -19,10 +18,8 @@ export interface RootServices {
   mongo: { files: string[]; address: string };
   headscale: { files: string[]; url: string };
   registry: { files: string[]; push: string };
-  caddy: { files: string[]; admin: CaddyAdmin };
+  caddy: { files: string[]; admin: CaddyAdmin; caddyfile: string; routes: string[] };
 }
-
-export type CaddyAdmin = { socket: string } | { url: string };
 
 export type RootServicePlaces = Omit<RootServices, 'program' | 'tlsOwner' | 'temporal'> & { temporal: Omit<RootServices['temporal'], 'key'> };
 
@@ -38,7 +35,12 @@ export function rootServicesIn(repo: string): RootServicePlaces {
     mongo: { files: [join(repo, 'docker-compose.mongo.yml')], address: '127.0.0.1:27017' },
     headscale: { files: [join(repo, 'docker-compose.headscale.yml')], url: 'http://127.0.0.1:8080' },
     registry: { files: [join(repo, 'docker-compose.registry.yml')], push: '127.0.0.1:5000' },
-    caddy: { files: [join(repo, 'docker-compose.caddy.yml')], admin: { socket: '/run/koala-caddy/admin.sock' } },
+    caddy: {
+      files: [join(repo, 'docker-compose.caddy.yml')],
+      admin: { socket: '/run/koala-caddy/admin.sock' },
+      caddyfile: join(repo, 'Caddyfile'),
+      routes: ['apps', 'instances', 'instance-sites'].map((inner) => join(repo, 'apps', 'backend', 'data', 'caddy', inner)),
+    },
   };
 }
 
@@ -51,30 +53,6 @@ const project = (services: RootServices, files: string[]): ComposeProject => ({
   files,
   ...(services.project !== undefined ? { project: services.project } : {}),
 });
-
-function adminStatus(admin: CaddyAdmin): Promise<number> {
-  if ('url' in admin) return fetch(`${admin.url}/config/`).then((answer) => answer.status);
-  return new Promise((done, failed) => {
-    const asked = request({ socketPath: admin.socket, path: '/config/', method: 'GET' }, (answer) => {
-      answer.resume();
-      done(answer.statusCode ?? 0);
-    });
-    asked.once('error', failed);
-    asked.end();
-  });
-}
-
-export function caddyAnswers(admin: CaddyAdmin): () => Promise<StepState> {
-  return async () => {
-    const status = await adminStatus(admin);
-    if (status !== 200) throw answerFailure(status, null);
-    return { done: true };
-  };
-}
-
-export function caddyStep<Context extends ServiceContext>(provider: Provider<Context>, admin: () => CaddyAdmin): Step<Context> {
-  return serviceStep({ id: 'caddy', title: 'Caddy, answering on its admin API', provider, answers: () => caddyAnswers(admin())() });
-}
 
 export function httpAnswers(url: string): () => Promise<StepState> {
   return async () => {
@@ -95,7 +73,7 @@ function stepsOf(services: RootServices, name: RootServiceName): Step<ComposeCon
     case 'headscale':
       return [composeStep({ id: 'headscale', title: 'Headscale, the mesh\'s coordination server', compose: project(services, services.headscale.files), answers: httpAnswers(`${services.headscale.url}/health`) })];
     case 'caddy':
-      return [caddyStep(composeProvider('Caddy', project(services, services.caddy.files)), () => services.caddy.admin)];
+      return [rootCaddyStep(composeProvider('Caddy', project(services, services.caddy.files)), { admin: () => services.caddy.admin, caddyfile: services.caddy.caddyfile, routes: services.caddy.routes })];
     case 'registry':
       return [composeStep({ id: 'registry', title: 'The image registry for instances', compose: project(services, services.registry.files), answers: httpAnswers(`http://${services.registry.push}/v2/`) })];
   }

@@ -80,7 +80,6 @@ beforeAll(async () => {
     chmodSync(join(folder, sub), 0o777);
   }
   chmodSync(folder, 0o755);
-  writeFileSync(join(folder, 'tls', 'koala.caddy'), 'tls internal\n');
   writeFileSync(join(folder, 'instances', 'luno.caddy'), instanceHandles.replace(`${MESH_IP}:30320`, `${LOOPBACK}:${instancePort}`));
   caddy = rootCaddy(caddyfile.replace(ROOT_UPSTREAM, `reverse_proxy ${LOOPBACK}:${rootPort} {`), folder, { APP_DOMAIN, MESH_DOMAIN: 'mesh.localhost', INGRESS_DOMAIN, ACME_EMAIL: 'admin@example.com' },
     { https: await portToHandOn(), http: await portToHandOn(), metrics: await portToHandOn() });

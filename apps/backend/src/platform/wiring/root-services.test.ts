@@ -10,7 +10,12 @@ describe('root\'s services, as steps', () => {
     expect(services.mongo).toEqual({ files: ['/opt/nowrinkles/docker-compose.mongo.yml'], address: '127.0.0.1:27017' });
     expect(services.headscale).toEqual({ files: ['/opt/nowrinkles/docker-compose.headscale.yml'], url: 'http://127.0.0.1:8080' });
     expect(services.registry).toEqual({ files: ['/opt/nowrinkles/docker-compose.registry.yml'], push: '127.0.0.1:5000' });
-    expect(services.caddy).toEqual({ files: ['/opt/nowrinkles/docker-compose.caddy.yml'], admin: { socket: '/run/koala-caddy/admin.sock' } });
+    expect(services.caddy).toEqual({
+      files: ['/opt/nowrinkles/docker-compose.caddy.yml'],
+      admin: { socket: '/run/koala-caddy/admin.sock' },
+      caddyfile: '/opt/nowrinkles/Caddyfile',
+      routes: ['/opt/nowrinkles/apps/backend/data/caddy/apps', '/opt/nowrinkles/apps/backend/data/caddy/instances', '/opt/nowrinkles/apps/backend/data/caddy/instance-sites'],
+    });
   });
 
   it('are the steps of the services named, in the order named, Temporal\'s keys before Temporal and each step once', () => {
