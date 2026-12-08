@@ -6,12 +6,11 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { sharedTmp } from '@koala/engine-core/testing/shared';
 import { portToHandOn } from '@koala/engine-core/testing/ports';
-import { localCommands } from '../src/local-commands.js';
-import { removeSteps, runSteps } from '../src/steps.js';
-import { waiting, waitUntil } from '../src/wait-until.js';
-import { memoryReporter } from './memory-reporter.js';
+import { localCommands, removeSteps, runSteps, waiting, waitUntil } from '@koala/provision';
+import { memoryReporter } from '@koala/provision/testing';
 import { fileRecord, gatedRecord } from './world-test-steps.js';
-import { appliedOf, appliedStep, leftoversStep, RUN_VARIABLE, runEnv, runFolder, runFolderStep, runOf, sameRecord, vmFolderOf, type Recorded, type StepRecord, type TestRun } from './world.js';
+import { leftoversStep } from './leftovers.js';
+import { appliedOf, appliedStep, RUN_VARIABLE, runEnv, runFolder, runFolderStep, runOf, sameRecord, vmFolderOf, type Recorded, type StepRecord, type TestRun } from '../src/index.js';
 
 const children: ChildProcess[] = [];
 const folders: string[] = [];

@@ -1,8 +1,8 @@
 import { existsSync } from 'node:fs';
 import { rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { waiting, waitUntil } from '../src/wait-until.js';
-import { alive, registerDescription, runOf, type StepRecord } from './world.js';
+import { waiting, waitUntil } from '@koala/provision';
+import { alive, registerDescription, runOf, type StepRecord } from '../src/index.js';
 
 registerDescription('test-file', (place) => ({
   id: `test-file-${place.name ?? ''}`,

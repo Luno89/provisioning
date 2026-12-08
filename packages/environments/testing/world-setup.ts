@@ -2,13 +2,10 @@ import { mkdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { SHARED_VARIABLE } from '@koala/engine-core/testing/shared';
-import { THIS_CHECKOUT } from './containers.js';
-import { localCommands } from '../src/local-commands.js';
-import { roomStep } from '../src/room.js';
-import { removeSteps, runSteps, type Step } from '../src/steps.js';
-import { terminalReporter } from '../src/terminal-reporter.js';
-import { RUN_NEEDS } from './footprint.js';
-import { appliedStep, DISK_TESTS, leftoversStep, runEnv, runFolder, runFolderStep, runOf, TESTS_FOLDER, type LeftoversOptions, type StepRecord, type WorldContext } from './world.js';
+import { localCommands, removeSteps, roomStep, runSteps, terminalReporter, type Step } from '@koala/provision';
+import { RUN_NEEDS, THIS_CHECKOUT } from '@koala/provision/testing';
+import { appliedStep, DISK_TESTS, runEnv, runFolder, runFolderStep, runOf, TESTS_FOLDER, type StepRecord, type WorldContext } from '../src/index.js';
+import { leftoversStep, type LeftoversOptions } from './leftovers.js';
 
 const reporter = terminalReporter({ write: (text: string) => process.stderr.write(text) });
 

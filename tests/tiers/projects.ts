@@ -20,8 +20,8 @@ export const STATUS_SETUP = here('./status-setup.ts');
 const OWN_HOME = here('./home.ts');
 export const OWN_PROCESSES = here('./own-processes.ts');
 const COUPLING = here('../coupling/vitest-setup.ts');
-const WORLD = here('../../packages/provision/testing/world-setup.ts');
-const UNIT_WORLD = here('../../packages/provision/testing/unit-world-setup.ts');
+const WORLD = here('../../packages/environments/testing/world-setup.ts');
+const UNIT_WORLD = here('../../packages/environments/testing/unit-world-setup.ts');
 
 export function projectOfTest(file: string): string {
   const named = /\.(component|contract|container|integration|real-[^/.]+)\.test\.(ts|tsx|mjs)$/.exec(file)?.[1];

@@ -1,8 +1,7 @@
-import { localCommands } from '../src/local-commands.js';
-import { runSteps } from '../src/steps.js';
-import { memoryReporter } from './memory-reporter.js';
+import { localCommands, runSteps } from '@koala/provision';
+import { memoryReporter } from '@koala/provision/testing';
 import { fileRecord, gatedRecord } from './world-test-steps.js';
-import { appliedStep, runFolderStep, runOf } from './world.js';
+import { appliedStep, runFolderStep, runOf } from '../src/index.js';
 
 const [root = '', checkout = '', files = ''] = process.argv.slice(2);
 const run = await runOf(process.pid, root, checkout);

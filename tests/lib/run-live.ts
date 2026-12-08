@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { FAILURES_FILE, ledgerCheckout, withFailure, type Failures } from './audits.js';
 import { changedNow, git, pushedGates } from './gate-runs.js';
 import { vmSuiteRefusal } from './gates.js';
-import { startWorld } from '../../packages/provision/testing/world-setup.js';
+import { startWorld } from '@koala/environments/testing';
 
 type Record = { passed?: string; failed?: string };
 type Ledger = { [script: string]: Record };

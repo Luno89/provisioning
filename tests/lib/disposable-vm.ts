@@ -22,7 +22,7 @@ import os from 'os';
 import path from 'path';
 import net from 'net';
 import { calculateRequiredVmMemoryMB } from './memory-budget.js';
-import { DISK_TESTS, vmFolderOf } from '../../packages/provision/testing/world.js';
+import { DISK_TESTS, vmFolderOf } from '@koala/environments';
 import { lanNicArgument, macFor, netplanFor, type LanSocket } from './vm-network.js';
 import { ensureImageCaches, hostFromVm, registriesYamlForVm } from './image-cache.js';
 import { randomBytes } from 'crypto';

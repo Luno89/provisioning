@@ -1,0 +1,170 @@
+import { existsSync } from 'node:fs';
+import { readdir, readFile, readlink, rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import { removeSteps, waiting, waitUntil, type CommandRunner, type Progress, type Reporter, type Step } from '@koala/provision';
+import { containersOn } from '@koala/provision/testing';
+import { APPLIED, appliedOf, CHECKOUT_FILE, forgetIn, RECORD, type Recorded } from '../src/applied.js';
+import { descriptionOf, type RemovableWhenAbsent, type WorldContext } from '../src/registry.js';
+import { alive, checkoutFolder, checkoutKey, gone, notOurs, ranBy, readOr, statOf, type TestRun } from '../src/run.js';
+
+const DELETED = ' (deleted)';
+
+interface Leftover {
+  said: string;
+  remove(progress: Progress): Promise<void>;
+}
+
+
+async function runOfFolder(folder: string, name: string): Promise<{ pid: number; started?: string } | undefined> {
+  if (!/^\d+$/.test(name)) return undefined;
+  const record = await readOr(() => readFile(join(folder, name, RECORD), 'utf8'), gone);
+  return record === undefined ? { pid: Number(name) } : JSON.parse(record) as { pid: number; started: string };
+}
+
+const forwarding = (progress: Progress): Reporter => ({
+  started: () => undefined,
+  alreadyDone: () => undefined,
+  line: (_step, text) => progress.line(text),
+  done: () => undefined,
+  failed: () => undefined,
+});
+
+function leftStep(path: string, whose: string, record: Recorded): RemovableWhenAbsent {
+  const describe = descriptionOf(record.description);
+  if (!describe) throw new Error(`${whose} left ${record.description} (${JSON.stringify(record.place)}) in ${join(path, APPLIED)}, and no description ${record.description} is registered here: run from a checkout that registers ${record.description}, or remove ${path}`);
+  const step = describe(record.place);
+  return {
+    ...step,
+    async remove(ctx, progress) {
+      try {
+        await step.remove(ctx, progress);
+      } catch (err) {
+        if (record.state === 'applied') throw err;
+        throw new Error(`${whose} was killed while applying ${step.title}, and its remove failed: ${err instanceof Error ? err.message : String(err)}; a description's remove must succeed when what it makes is absent or half made`, { cause: err });
+      }
+      await forgetIn(path, record);
+    },
+  };
+}
+
+async function leftApplied(path: string, whose: string, ctx: WorldContext): Promise<Leftover[]> {
+  const steps = (await appliedOf(path)).map((record) => leftStep(path, whose, record));
+  if (steps.length === 0) return [];
+  return [{
+    said: `removed what ${whose} applied, the last first: ${[...steps].reverse().map((step) => step.title).join(', ')}`,
+    remove: (progress) => removeSteps(steps, ctx, forwarding(progress)),
+  }];
+}
+
+async function goneRunFolders(folder: string, whose: (pid: number) => string, ctx: WorldContext): Promise<Leftover[]> {
+  const names = await readOr(() => readdir(folder), gone) ?? [];
+  const found: Leftover[] = [];
+  for (const name of names) {
+    const owner = await runOfFolder(folder, name);
+    if (!owner || await alive(owner.pid, owner.started)) continue;
+    const path = join(folder, name);
+    found.push(...await leftApplied(path, whose(owner.pid), ctx));
+    found.push({ said: `removed the folder of ${whose(owner.pid)}: ${path}`, remove: async () => { await rm(path, { recursive: true, force: true }); } });
+  }
+  return found;
+}
+
+async function leftFolders(run: TestRun, root: string, ctx: WorldContext): Promise<Leftover[]> {
+  const found = await goneRunFolders(checkoutFolder(root, run.checkout), (pid) => `gone test run ${pid}`, ctx);
+  const own = checkoutKey(run.checkout);
+  for (const key of await readOr(() => readdir(root), gone) ?? []) {
+    if (key === own) continue;
+    const folder = join(root, key);
+    const checkout = await readOr(() => readFile(join(folder, CHECKOUT_FILE), 'utf8'), gone);
+    if (checkout === undefined || existsSync(checkout)) continue;
+    found.push(...await goneRunFolders(folder, (pid) => `test run ${pid} of ${checkout}, a checkout that is gone`, ctx));
+  }
+  return found;
+}
+
+async function ancestors(): Promise<Set<number>> {
+  const found = new Set<number>();
+  for (let pid = process.pid; pid > 1 && !found.has(pid);) {
+    found.add(pid);
+    pid = (await statOf(pid))?.parent ?? 1;
+  }
+  return found;
+}
+
+async function why(run: TestRun, pid: number): Promise<string | undefined> {
+  const environ = await readOr(() => readFile(`/proc/${pid}/environ`, 'utf8'), notOurs);
+  if (environ === undefined) return undefined;
+  const maker = ranBy(environ);
+  if (maker) {
+    if (maker.checkout === run.checkout && !(await alive(maker.pid, maker.started))) return `left by gone test run ${maker.pid}`;
+    if (!existsSync(maker.checkout)) return `left by test run ${maker.pid} of ${maker.checkout}, a checkout that is gone`;
+    return undefined;
+  }
+  const cwd = await readOr(() => readlink(`/proc/${pid}/cwd`), notOurs);
+  const cmdline = await readOr(() => readFile(`/proc/${pid}/cmdline`, 'utf8'), notOurs);
+  if (cwd?.endsWith(DELETED) && cmdline?.includes('vitest')) return `whose worktree ${cwd.slice(0, -DELETED.length)} is gone`;
+  return undefined;
+}
+
+async function leftProcesses(run: TestRun): Promise<Leftover[]> {
+  const spared = await ancestors();
+  const found: Leftover[] = [];
+  for (const name of await readdir('/proc')) {
+    if (!/^\d+$/.test(name)) continue;
+    const pid = Number(name);
+    if (spared.has(pid) || pid === run.pid) continue;
+    const reason = await why(run, pid);
+    if (!reason) continue;
+    const stat = await statOf(pid);
+    const cmdline = (await readOr(() => readFile(`/proc/${pid}/cmdline`, 'utf8'), notOurs) ?? '').split('\0').filter(Boolean).join(' ');
+    if (!stat) continue;
+    found.push({
+      said: `stopped process ${pid} (${cmdline}), ${reason}`,
+      async remove() {
+        try {
+          process.kill(pid, 'SIGKILL');
+        } catch (err) {
+          if (!gone(err)) throw err;
+        }
+        await waitUntil(`process ${pid} to end`, async () => ((await alive(pid, stat.started)) ? waiting(`process ${pid} is still running`) : true));
+      },
+    });
+  }
+  return found;
+}
+
+async function leftContainers(run: TestRun, commands: CommandRunner): Promise<Leftover[]> {
+  const containers = containersOn(commands);
+  return [
+    ...(await containers.throwawayOrphans(run.checkout)).map((name) => ({ said: `removed throwaway container ${name}, whose test run is gone`, remove: () => containers.remove(name) })),
+    ...(await containers.throwawayOrphanNetworks(run.checkout)).map((name) => ({ said: `removed throwaway network ${name}, whose test run is gone`, remove: () => containers.removeNetwork(name) })),
+  ];
+}
+
+export interface LeftoversOptions {
+  containers?: boolean;
+  alsoIn?: readonly string[];
+}
+
+async function leftovers(run: TestRun, options: LeftoversOptions, ctx: WorldContext): Promise<Leftover[]> {
+  const folders: Leftover[] = [];
+  for (const root of [run.root, ...(options.alsoIn ?? [])]) folders.push(...await leftFolders(run, root, ctx));
+  return [...await leftProcesses(run), ...folders, ...(options.containers ? await leftContainers(run, ctx.commands) : [])];
+}
+
+export function leftoversStep(run: TestRun, options: LeftoversOptions = {}): Step<WorldContext> {
+  return {
+    id: 'leftovers',
+    title: `What this checkout's gone test runs left${options.containers ? ', containers included' : ''}`,
+    async check(ctx) {
+      const found = await leftovers(run, options, ctx);
+      return found.length === 0 ? { done: true } : { done: false, why: `gone test runs left ${found.map((one) => one.said.replace(/^(removed|stopped) /, '')).join('; ')}` };
+    },
+    async apply(ctx, progress) {
+      for (const leftover of await leftovers(run, options, ctx)) {
+        await leftover.remove(progress);
+        progress.line(leftover.said);
+      }
+    },
+  };
+}
