@@ -922,4 +922,14 @@ export const DECISIONS: Decision[] = [
     ],
     reading: 'A commit makes a gate run again only when it changes what that gate runs. A changed source file reruns the steps that run it: the unit and integration tiers by what each test file was gathered running, the live and VM suites when it is in the image, chart or scripts they run. A changed test file reruns only the step that runs it, and every other step keeps its pass. Ledgers, docs and plans rerun nothing. The VM suites set up their world through the same steps as the tiers, so what a gone or stopped VM run left (its disks and VMs) is found and removed before the next, and the room they need is checked on the disk they use.',
   },
+  {
+    id: 'shared-test-world',
+    subject: 'one setup the release\'s VM suites share, so a full run stops costing hours of setup',
+    terms: ['combine them into one shared setup', 'one agent work on the setup and teardown'],
+    words: [
+      { at: '2026-12-08T04:22', text: "If it fails again, I want to audit ship and release and combine them into one shared setup, I think we're finding stuff but its taking forever" },
+      { at: '2026-12-08T05:23', text: "if it fails, go ahead and do the work to combine ship and release, we can review after I'm going to bed, but don't stop working, have one agent work on the setup and teardown after figuring out the shape of all the dependencies for the various test runs. Even if you feel like there's something to decide, you can figure it out and we can revist it after, don't skimp" },
+    ],
+    reading: 'Provisional, Claude\'s calls to review: mesh, routing, root-metrics and instance share one world, a root bootstrapped once with the inputs they need and one owner\'s Koala on a machine, built once and held by one process while they run in that order; each puts back what it changed and ends on a check that the world is as the next expects, so blame lands on the suite that broke it; after one fails, the rest are not run and get no record. release-live and restore-live keep worlds of their own, as they upgrade or destroy root. hardening-live stays a release step, run beside the world when memory allows. A suite run alone builds the same world through the same code.',
+  },
 ];
