@@ -59,8 +59,22 @@ export function ranBy(environ: string): { pid: number; started: string; checkout
   return { pid: Number(pid), started, checkout: checkout.join(':') };
 }
 
+const INSIDE_A_RUN = `start it through npm run test:<suite> or a tier, which sets ${RUN_VARIABLE}`;
+
+export function runStamp(env: NodeJS.ProcessEnv): string {
+  const value = env[RUN_VARIABLE];
+  if (!value) throw new Error(`a run's stamp is known only inside a test run: ${INSIDE_A_RUN}`);
+  return `k${createHash('sha256').update(value).digest('hex').slice(0, 8)}`;
+}
+
+export function runOfEnv(env: NodeJS.ProcessEnv, root: string): TestRun {
+  const maker = ranBy(`${RUN_VARIABLE}=${env[RUN_VARIABLE] ?? ''}`);
+  if (!env[RUN_VARIABLE] || !maker || !maker.pid) throw new Error(`a world piece is applied only inside a test run, so a killed run's is found and removed: ${INSIDE_A_RUN}`);
+  return { root, checkout: maker.checkout, pid: maker.pid, started: maker.started };
+}
+
 export function vmFolderOf(env: NodeJS.ProcessEnv, disk: string): string {
   const maker = ranBy(`${RUN_VARIABLE}=${env[RUN_VARIABLE] ?? ''}`);
-  if (!env[RUN_VARIABLE] || !maker || !maker.pid) throw new Error(`a VM is made only inside a test run, so what it leaves is found once the run is gone: start it through npm run test:<suite> or a tier, which sets ${RUN_VARIABLE}`);
+  if (!env[RUN_VARIABLE] || !maker || !maker.pid) throw new Error(`a VM is made only inside a test run, so what it leaves is found once the run is gone: ${INSIDE_A_RUN}`);
   return join(runFolder({ root: disk, checkout: maker.checkout, pid: maker.pid, started: maker.started }), 'vms');
 }

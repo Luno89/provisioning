@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clientOptionsFor, connectsDirectly } from './collection.js';
+import { clientOptionsFor, connectsDirectly } from './client.js';
 
 describe('how Koala connects to its Mongo', () => {
   it('connects straight to the one server a URI names, whatever address that server knows itself by', () => {

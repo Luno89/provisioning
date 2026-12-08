@@ -1,13 +1,14 @@
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { randomUUID } from 'node:crypto';
 import { MongoClient, type Db } from 'mongodb';
-import { MongoMemoryServer } from 'mongodb-memory-server';
-import { clientOptionsFor } from '../platform/lib/collection.js';
+import { clientOptionsFor, mongoProcess } from '@koala/environments';
+import { testMongoPlace } from '@koala/environments/testing';
 import { leaseMongo } from '../platform/lib/mongo-lease.js';
 import { describe, it, expect, inject } from 'vitest';
 import { looksEncrypted } from '../platform/lib/crypto.js';
 import { MongoDB } from '../platform/lib/mongo-db.js';
-import { TEST_DATA_KEY, testDatabase } from '../platform/lib/test-database.js';
+import { TEST_DATA_KEY, testDatabase, testDatabaseName } from '../platform/lib/test-database.js';
 import { seedAll, seedHere } from './seed-all.js';
 import { nodeProcesses } from '@koala/engine-core/node-processes';
 import { testKeyEnv } from '../platform/testing/keys.js';
@@ -16,7 +17,7 @@ import { mongoTarget } from '../platform/lib/mongo-target.js';
 const SEED_KEY = TEST_DATA_KEY;
 
 async function onItsOwnDatabase(body: (db: MongoDB, raw: Db) => Promise<void>): Promise<void> {
-  const name = `t_${randomUUID().replace(/-/g, '').slice(0, 20)}`;
+  const name = testDatabaseName();
   const db = new MongoDB({ mongo: mongoTarget({ MONGO_URI: `${inject('mongoUri')}${name}` }), dataKey: SEED_KEY });
   const { client, release } = await leaseMongo(inject('mongoUri'));
   try {
@@ -31,8 +32,10 @@ async function onItsOwnDatabase(body: (db: MongoDB, raw: Db) => Promise<void>): 
 
 describe('the seed step, the one owner of the instance\'s Mongo', () => {
   it('makes a fresh Mongo a replica set with a primary, then seeds it, so every process after it only waits for that', async () => {
-    const server = await MongoMemoryServer.create({ instance: { replSet: 'rs0' } });
-    const uri = `${server.getUri()}koala`;
+    const folder = await mkdtemp(join(tmpdir(), 'koala-seed-'));
+    const mongo = mongoProcess(await testMongoPlace(join(folder, 'mongo')));
+    await mongo.start({}, { line: () => undefined });
+    const uri = `${mongo.uri()}koala`;
     try {
       await seedHere({ mongo: mongoTarget({ MONGO_URI: uri }), dataKey: SEED_KEY });
       const asked = await new MongoClient(uri, clientOptionsFor(uri)).connect();
@@ -43,7 +46,8 @@ describe('the seed step, the one owner of the instance\'s Mongo', () => {
         await asked.close();
       }
     } finally {
-      await server.stop();
+      await mongo.remove({}, { line: () => undefined });
+      await rm(folder, { recursive: true, force: true });
     }
   });
 });

@@ -3,6 +3,7 @@ import { readdir, readFile, readlink, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { removeSteps, waiting, waitUntil, type CommandRunner, type Progress, type Reporter, type Step } from '@koala/provision';
 import { containersOn } from '@koala/provision/testing';
+import '../src/descriptions.js';
 import { APPLIED, appliedOf, CHECKOUT_FILE, forgetIn, RECORD, type Recorded } from '../src/applied.js';
 import type { GoneRun } from '../src/plan.js';
 import { descriptionOf, type RemovableWhenAbsent, type WorldContext } from '../src/registry.js';
@@ -14,7 +15,6 @@ interface Leftover {
   said: string;
   remove(progress: Progress): Promise<void>;
 }
-
 
 async function runOfFolder(folder: string, name: string): Promise<{ pid: number; started?: string } | undefined> {
   if (!/^\d+$/.test(name)) return undefined;

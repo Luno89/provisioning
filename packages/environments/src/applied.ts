@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Step } from '@koala/provision';
-import { stepOf, type StepRecord, type WorldContext } from './registry.js';
+import { stepOf, type RemovableWhenAbsent, type StepRecord, type WorldContext } from './registry.js';
 import { checkoutFolder, gone, readOr, runFolder, type TestRun } from './run.js';
 
 export const APPLIED = 'applied.json';
@@ -42,8 +42,10 @@ export async function forgetIn(folder: string, record: StepRecord): Promise<void
 export const recordApplying = (run: TestRun, record: StepRecord): Promise<void> => recordIn(runFolder(run), record, 'applying');
 export const recordApplied = (run: TestRun, record: StepRecord): Promise<void> => recordIn(runFolder(run), record, 'applied');
 
-export function appliedStep(run: TestRun, record: StepRecord): Step<WorldContext> {
-  const step = stepOf(record);
+export function appliedStep(run: TestRun, record: StepRecord, held?: RemovableWhenAbsent): Step<WorldContext> {
+  const described = stepOf(record);
+  if (held && held.id !== described.id) throw new Error(`the step held for ${record.description} is ${held.id}, not ${described.id}, the one its record describes`);
+  const step = held ?? described;
   return {
     ...step,
     async apply(ctx, progress) {

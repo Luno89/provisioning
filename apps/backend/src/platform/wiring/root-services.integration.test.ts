@@ -4,10 +4,9 @@ import { join } from 'node:path';
 import { Client } from '@temporalio/client';
 import { afterEach, describe, expect, it } from 'vitest';
 import { connectTemporal } from '@koala/engine-core/temporal';
-import { composeCommand, localCommands, runSteps } from '@koala/provision';
+import { composeCommand, localCommands, runSteps, wipeSteps } from '@koala/provision';
 import { memoryReporter } from '@koala/provision/testing';
-import { mongoClientFor } from '../lib/collection.js';
-import { replicaSetProblem } from '../lib/replica-set.js';
+import { composedMongoAdmin, mongoClientFor, replicaSetProblem } from '@koala/environments';
 import { temporalJwks, temporalToken } from '../lib/temporal-auth.js';
 import { OWNER_ATTRIBUTE, PROJECT_ATTRIBUTE } from '../lib/workflow-owner.js';
 import { temporalDial } from '../lib/temporal-connection.js';
@@ -65,6 +64,25 @@ describe('root\'s services from their pinned compose files, on this computer\'s 
       expect(await provisioned(services, ['mongo'])).toEqual(['mongo done']);
       expect(await replicaSetProblem(client)).toBeUndefined();
       expect(await client.db('admin').command({ hello: 1 })).toMatchObject({ setName: 'rs0', isWritablePrimary: true });
+    } finally {
+      await client.close();
+    }
+    expect(await provisioned(services, ['mongo'])).toEqual(['mongo already-done']);
+  });
+
+  it('Mongo is wiped as root\'s admin of one stamp\'s databases alone, then of every database but its own, and still answers', async () => {
+    const { services } = await world();
+    expect(await provisioned(services, ['mongo'])).toEqual(['mongo done']);
+    const as = await composedMongoAdmin({ program: services.program, files: services.mongo.files, project: services.project! })({ commands });
+    const client = mongoClientFor(`mongodb://${as}${services.mongo.address}/?authSource=admin`);
+    const names = async (): Promise<string[]> => (await client.db('admin').admin().listDatabases({ nameOnly: true })).databases.map((one) => one.name).sort();
+    try {
+      for (const name of ['k0000aaaa_one', 'k0000aaaa_two', 'k1111bbbb_other', 'provisioning']) await client.db(name).collection('probe').insertOne({ written: true });
+      const steps = rootServiceSteps(services, ['mongo']);
+      await wipeSteps(steps, { commands }, memoryReporter(), { mark: 'k0000aaaa' });
+      expect(await names()).toEqual(['admin', 'config', 'k1111bbbb_other', 'local', 'provisioning']);
+      await wipeSteps(steps, { commands }, memoryReporter(), {});
+      expect(await names()).toEqual(['admin', 'config', 'local']);
     } finally {
       await client.close();
     }

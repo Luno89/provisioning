@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { SHARED_VARIABLE } from '@koala/engine-core/testing/shared';
 import { localCommands, removeSteps, roomStep, runSteps, terminalReporter, type Step } from '@koala/provision';
 import { RUN_NEEDS, THIS_CHECKOUT } from '@koala/provision/testing';
-import { appliedStep, DISK_TESTS, runEnv, runFolder, runFolderStep, runOf, TESTS_FOLDER, type StepRecord, type WorldContext } from '../src/index.js';
+import { appliedStep, DISK_TESTS, runEnv, runFolder, runFolderStep, runOf, runOfEnv, TESTS_FOLDER, type RemovableWhenAbsent, type StepRecord, type WorldContext } from '../src/index.js';
 import { leftoversStep, type LeftoversOptions } from './leftovers.js';
 
 const reporter = terminalReporter({ write: (text: string) => process.stderr.write(text) });
@@ -38,6 +38,24 @@ export async function startWorld(options: WorldOptions): Promise<() => Promise<v
     else process.env.TMPDIR = before;
     await removeSteps(steps, ctx, reporter);
   };
+}
+
+export interface WorldPiece {
+  record: StepRecord;
+  step?: RemovableWhenAbsent;
+}
+
+export async function applyWorld(pieces: readonly WorldPiece[], env: NodeJS.ProcessEnv = process.env, root: string = DISK_TESTS): Promise<() => Promise<void>> {
+  const run = runOfEnv(env, root);
+  const ctx: WorldContext = { commands: localCommands(process.env) };
+  const steps = pieces.map((piece) => appliedStep(run, piece.record, piece.step));
+  try {
+    await runSteps(steps, ctx, reporter);
+  } catch (err) {
+    await removeSteps(steps, ctx, reporter);
+    throw err;
+  }
+  return () => removeSteps(steps, ctx, reporter);
 }
 
 export default function setup(): Promise<() => Promise<void>> {

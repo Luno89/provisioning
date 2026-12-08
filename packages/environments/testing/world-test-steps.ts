@@ -16,6 +16,20 @@ registerDescription('test-file', (place) => ({
   },
 }));
 
+registerDescription('test-failing-file', (place) => ({
+  id: `test-failing-file-${place.name ?? ''}`,
+  title: `the failing test file ${place.path ?? ''}`,
+  check: async () => (existsSync(place.path ?? '') ? { done: true } : { done: false, why: `${place.path ?? ''} is not made` }),
+  async apply() {
+    await writeFile(place.path ?? '', 'half made by a world step');
+    throw new Error(`${place.path ?? ''} could not be finished`);
+  },
+  async remove(_ctx, progress) {
+    await rm(place.path ?? '', { force: true });
+    progress.line(`removed ${place.path ?? ''}`);
+  },
+}));
+
 registerDescription('test-gated-file', (place) => ({
   id: `test-gated-file-${place.name ?? ''}`,
   title: `the gated test file ${place.path ?? ''}`,
@@ -33,3 +47,4 @@ registerDescription('test-gated-file', (place) => ({
 
 export const fileRecord = (folder: string, name: string, refuse?: string): StepRecord => ({ description: 'test-file', place: { name, path: join(folder, name), ...(refuse ? { refuse } : {}) } });
 export const gatedRecord = (folder: string, name: string): StepRecord => ({ description: 'test-gated-file', place: { name, path: join(folder, name), gate: join(folder, `${name}.gate`) } });
+export const failingRecord = (folder: string, name: string): StepRecord => ({ description: 'test-failing-file', place: { name, path: join(folder, name) } });

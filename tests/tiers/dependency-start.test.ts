@@ -20,6 +20,11 @@ describe('which dependency a started program is', () => {
     expect(dependencyStarted('docker-compose', ['up'])).toBe('docker compose up');
   });
 
+  it('names mongod by its name prefix, so the binary a downloaded build runs as is mongod', () => {
+    expect(dependencyStarted('mongod-x64-ubuntu2204-8.0.4', ['--port', '1', '--dbpath', '/x'])).toBe('mongod');
+    expect(dependencyStarted('mongodump', [])).toBeUndefined();
+  });
+
   it('leaves alone what starts no dependency: asking, stopping, building, and other programs', () => {
     expect(dependencyStarted('temporal', ['operator', 'namespace', 'list'])).toBeUndefined();
     expect(dependencyStarted('docker', ['inspect', 'x'])).toBeUndefined();
