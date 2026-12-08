@@ -32,7 +32,15 @@ export interface StepRecord {
   place: Record<string, string>;
 }
 
-export type Description = (place: Record<string, string>) => Step<WorldContext>;
+export type AppliedState = 'applying' | 'applied';
+
+export interface Recorded extends StepRecord {
+  state: AppliedState;
+}
+
+export type RemovableWhenAbsent = Step<WorldContext> & Required<Pick<Step<WorldContext>, 'remove'>>;
+
+export type Description = (place: Record<string, string>) => RemovableWhenAbsent;
 
 const descriptions = new Map<string, Description>();
 
@@ -41,7 +49,7 @@ export function registerDescription(id: string, describe: Description): void {
   descriptions.set(id, describe);
 }
 
-export function stepOf(record: StepRecord): Step<WorldContext> {
+export function stepOf(record: StepRecord): RemovableWhenAbsent {
   const describe = descriptions.get(record.description);
   if (!describe) throw new Error(`no description ${record.description} is registered, so what a test run applied with it (${JSON.stringify(record.place)}) cannot be removed`);
   return describe(record.place);
@@ -90,40 +98,45 @@ export async function runOf(pid: number, root: string, checkout: string): Promis
   return { root, checkout, pid, started: stat.started };
 }
 
-const sameRecord = (one: StepRecord, other: StepRecord): boolean => JSON.stringify(one) === JSON.stringify(other);
+const sameRecord = (one: StepRecord, other: StepRecord): boolean => one.description === other.description && JSON.stringify(one.place) === JSON.stringify(other.place);
 
-export async function appliedOf(folder: string): Promise<StepRecord[]> {
+export async function appliedOf(folder: string): Promise<Recorded[]> {
   const text = await readOr(() => readFile(join(folder, APPLIED), 'utf8'), gone);
-  return text === undefined ? [] : JSON.parse(text) as StepRecord[];
+  return text === undefined ? [] : JSON.parse(text) as Recorded[];
 }
 
-async function writeApplied(folder: string, records: readonly StepRecord[]): Promise<void> {
+async function writeApplied(folder: string, records: readonly Recorded[]): Promise<void> {
   const path = join(folder, APPLIED);
   await writeFile(`${path}.next`, JSON.stringify(records));
   await rename(`${path}.next`, path);
 }
 
-export async function recordApplied(run: TestRun, record: StepRecord): Promise<void> {
-  const folder = runFolder(run);
-  await writeApplied(folder, [...await appliedOf(folder), record]);
+async function recordIn(folder: string, record: StepRecord, state: AppliedState): Promise<void> {
+  const records = await appliedOf(folder);
+  const kept = { description: record.description, place: record.place, state };
+  const at = records.findIndex((one) => sameRecord(one, record));
+  await writeApplied(folder, at === -1 ? [...records, kept] : records.map((one, index) => (index === at ? kept : one)));
 }
 
-async function forgetApplied(run: TestRun, record: StepRecord): Promise<void> {
-  const folder = runFolder(run);
+async function forgetIn(folder: string, record: StepRecord): Promise<void> {
   await writeApplied(folder, (await appliedOf(folder)).filter((one) => !sameRecord(one, record)));
 }
+
+export const recordApplying = (run: TestRun, record: StepRecord): Promise<void> => recordIn(runFolder(run), record, 'applying');
+export const recordApplied = (run: TestRun, record: StepRecord): Promise<void> => recordIn(runFolder(run), record, 'applied');
 
 export function appliedStep(run: TestRun, record: StepRecord): Step<WorldContext> {
   const step = stepOf(record);
   return {
     ...step,
     async apply(ctx, progress) {
+      await recordApplying(run, record);
       await step.apply(ctx, progress);
       await recordApplied(run, record);
     },
     async remove(ctx, progress) {
-      await step.remove?.(ctx, progress);
-      await forgetApplied(run, record);
+      await step.remove(ctx, progress);
+      await forgetIn(runFolder(run), record);
     },
   };
 }
@@ -162,8 +175,26 @@ const forwarding = (progress: Progress): Reporter => ({
   failed: () => undefined,
 });
 
+function leftStep(path: string, whose: string, record: Recorded): RemovableWhenAbsent {
+  const describe = descriptions.get(record.description);
+  if (!describe) throw new Error(`${whose} left ${record.description} (${JSON.stringify(record.place)}) in ${join(path, APPLIED)}, and no description ${record.description} is registered here: run from a checkout that registers ${record.description}, or remove ${path}`);
+  const step = describe(record.place);
+  return {
+    ...step,
+    async remove(ctx, progress) {
+      try {
+        await step.remove(ctx, progress);
+      } catch (err) {
+        if (record.state === 'applied') throw err;
+        throw new Error(`${whose} was killed while applying ${step.title}, and its remove failed: ${err instanceof Error ? err.message : String(err)}; a description's remove must succeed when what it makes is absent or half made`, { cause: err });
+      }
+      await forgetIn(path, record);
+    },
+  };
+}
+
 async function leftApplied(path: string, whose: string, ctx: WorldContext): Promise<Leftover[]> {
-  const steps = (await appliedOf(path)).map(stepOf);
+  const steps = (await appliedOf(path)).map((record) => leftStep(path, whose, record));
   if (steps.length === 0) return [];
   return [{
     said: `removed what ${whose} applied, the last first: ${[...steps].reverse().map((step) => step.title).join(', ')}`,

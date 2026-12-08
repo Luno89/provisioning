@@ -10,7 +10,8 @@ import { localCommands } from '../src/local-commands.js';
 import { removeSteps, runSteps } from '../src/steps.js';
 import { waiting, waitUntil } from '../src/wait-until.js';
 import { memoryReporter } from './memory-reporter.js';
-import { appliedOf, appliedStep, leftoversStep, registerDescription, RUN_VARIABLE, runEnv, runFolder, runFolderStep, runOf, vmFolderOf, type StepRecord, type TestRun } from './world.js';
+import { fileRecord, gatedRecord } from './world-test-steps.js';
+import { appliedOf, appliedStep, leftoversStep, RUN_VARIABLE, runEnv, runFolder, runFolderStep, runOf, vmFolderOf, type StepRecord, type TestRun } from './world.js';
 
 const children: ChildProcess[] = [];
 const folders: string[] = [];
@@ -49,20 +50,6 @@ async function world(): Promise<{ root: string; checkout: string; ours: TestRun 
   const checkout = await made('koala-checkout-');
   return { root, checkout, ours: await runOf(process.pid, root, checkout) };
 }
-
-registerDescription('test-file', (place) => ({
-  id: `test-file-${place.name ?? ''}`,
-  title: `the test file ${place.path ?? ''}`,
-  check: async () => (existsSync(place.path ?? '') ? { done: true } : { done: false, why: `${place.path ?? ''} is not made` }),
-  async apply() { await writeFile(place.path ?? '', 'made by a world step'); },
-  async remove(_ctx, progress) {
-    if (place.refuse && existsSync(place.refuse)) throw new Error(`${place.refuse} says not yet`);
-    await rm(place.path ?? '', { force: true });
-    progress.line(`removed ${place.path ?? ''}`);
-  },
-}));
-
-const fileRecord = (folder: string, name: string, refuse?: string): StepRecord => ({ description: 'test-file', place: { name, path: join(folder, name), ...(refuse ? { refuse } : {}) } });
 
 const sweep = async (run: TestRun) => {
   const reporter = memoryReporter();
@@ -179,7 +166,7 @@ describe('what a run applied', () => {
     const killed = await runningIn(root, checkout);
     const [first, second, third] = ['first', 'second', 'third'].map((name) => fileRecord(files, name)) as [StepRecord, StepRecord, StepRecord];
     await runSteps([first, second].map((record) => appliedStep(killed.run, record)), ctx, memoryReporter());
-    expect(await appliedOf(runFolder(killed.run))).toEqual([first, second]);
+    expect(await appliedOf(runFolder(killed.run))).toEqual([{ ...first, state: 'applied' }, { ...second, state: 'applied' }]);
     killed.maker.kill('SIGKILL');
     await ended(killed.maker);
     const said = await sweep(ours);
@@ -210,7 +197,7 @@ describe('what a run applied', () => {
     await expect(removeSteps(steps, ctx, reporter)).rejects.toThrow(/says not yet/);
     expect(existsSync(gone.place.path ?? '')).toBe(false);
     expect(existsSync(kept.place.path ?? '')).toBe(true);
-    expect(await appliedOf(runFolder(ending.run))).toEqual([kept]);
+    expect(await appliedOf(runFolder(ending.run))).toEqual([{ ...kept, state: 'applied' }]);
     const refused = reporter.reported.find((entry) => entry.kind === 'failed' && entry.id === 'run-folder');
     expect(refused?.kind === 'failed' ? refused.why : 'the run folder was removed').toContain(`still holds what test run ${ending.run.pid} applied: the test file ${kept.place.path ?? ''}`);
     await rm(refuse);
@@ -228,8 +215,58 @@ describe('what a run applied', () => {
     killed.maker.kill('SIGKILL');
     await ended(killed.maker);
     const reporter = memoryReporter();
-    await expect(runSteps([leftoversStep(ours)], ctx, reporter)).rejects.toThrow(/no description never-registered is registered/);
+    await expect(runSteps([leftoversStep(ours)], ctx, reporter)).rejects.toThrow(`no description never-registered is registered here: run from a checkout that registers never-registered, or remove ${runFolder(killed.run)}`);
     expect(existsSync(join(runFolder(killed.run), 'applied.json'))).toBe(true);
+  });
+
+  it('is removed by the next run when a run is killed during an apply, the step it was applying included, and a sweep that fails partway keeps only what is left', async () => {
+    const { root, checkout, ours } = await world();
+    const files = await made('koala-world-files-');
+    const refuse = join(files, 'refuse');
+    await writeFile(refuse, 'not yet');
+    const { [RUN_VARIABLE]: _outer, ...outside } = process.env;
+    const child = spawn(process.execPath, ['--import', import.meta.resolve('tsx'), join(import.meta.dirname, 'world.fixture-program.ts'), root, checkout, files], { env: outside, stdio: 'ignore' });
+    children.push(child);
+    const folder = runFolder({ ...ours, pid: child.pid! });
+    const first = fileRecord(files, 'first');
+    const second = gatedRecord(files, 'second');
+    const third = fileRecord(files, 'third');
+    const recorded = await waitUntil('the child to record the step it is applying', async () => {
+      const list = await appliedOf(folder);
+      return list.some((one) => one.state === 'applying') ? list : waiting(`it recorded ${JSON.stringify(list)}`);
+    }, async () => {
+      if (child.exitCode !== null || child.signalCode !== null) return `the child ended (${child.exitCode ?? child.signalCode ?? ''}) before applying`;
+      if (!existsSync(second.place.path ?? '')) return undefined;
+      const list = await appliedOf(folder);
+      return list.some((one) => one.state === 'applying') ? undefined : `the child is applying ${second.place.path ?? ''} with nothing recorded as applying: ${JSON.stringify(list)}`;
+    });
+    expect(recorded).toEqual([{ ...first, state: 'applied' }, { ...second, state: 'applying' }]);
+    expect(existsSync(second.place.path ?? '')).toBe(true);
+    child.kill('SIGKILL');
+    await ended(child);
+    const half = { ...first, place: { ...first.place, refuse } };
+    await writeFile(join(folder, 'applied.json'), JSON.stringify([{ ...half, state: 'applied' }, { ...second, state: 'applying' }]));
+    await expect(sweep(ours)).rejects.toThrow(/says not yet/);
+    expect(existsSync(second.place.path ?? '')).toBe(false);
+    expect(await appliedOf(folder)).toEqual([{ ...half, state: 'applied' }]);
+    await rm(refuse);
+    const said = await sweep(ours);
+    expect(existsSync(first.place.path ?? '')).toBe(false);
+    expect(existsSync(third.place.path ?? '')).toBe(false);
+    expect(existsSync(folder)).toBe(false);
+    expect(said).toContain(`removed what gone test run ${child.pid} applied, the last first: the test file ${first.place.path ?? ''}`);
+  });
+
+  it('says a description\'s remove must succeed when what it makes is absent, when removing a step a killed run was applying fails', async () => {
+    const { root, checkout, ours } = await world();
+    const files = await made('koala-world-files-');
+    const refuse = join(files, 'refuse');
+    await writeFile(refuse, 'not yet');
+    const killed = await runningIn(root, checkout);
+    await writeFile(join(runFolder(killed.run), 'applied.json'), JSON.stringify([{ ...fileRecord(files, 'never-made', refuse), state: 'applying' }]));
+    killed.maker.kill('SIGKILL');
+    await ended(killed.maker);
+    await expect(sweep(ours)).rejects.toThrow(`gone test run ${killed.run.pid} was killed while applying the test file ${join(files, 'never-made')}, and its remove failed: ${refuse} says not yet; a description's remove must succeed when what it makes is absent or half made`);
   });
 });
 
