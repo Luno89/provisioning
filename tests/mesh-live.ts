@@ -6,15 +6,14 @@ import { execFileSync } from 'node:child_process';
 import { ACP_STUB, HOLD_SESSION, chatsOnTheMachine } from './lib/machine-chat.js';
 import { type DisposableVm } from './lib/disposable-vm.js';
 import { handOff, sessionFrom, signedInLanding, type Hop, type Side } from './lib/handoff.js';
-import { inVm, labMachineVm, labSide, ownersKoala, sh } from './lib/lab-root.js';
-import { labWorld, type LabWorld } from './lib/lab-world.js';
+import { inVm, labMachineVm, sh } from './lib/lab-root.js';
+import { holdsForNext, worldA, type WorldA } from './lib/world-a.js';
 import { LAB_DOMAIN } from './lib/release-lab.js';
 import { until, waiting } from './lib/until.js';
 import type { Waiting } from '@koala/provision';
 
 const REPO = resolve(new URL('.', import.meta.url).pathname, '..');
 const GATEWAY_PORT = 30322;
-const INSTANCE_LAN = '10.77.0.2';
 const MACHINE_LAN = '10.77.0.3';
 const OTHER_LAN = '10.77.0.4';
 const MESH = `https://mesh.${LAB_DOMAIN}`;
@@ -49,18 +48,15 @@ function agentBefore(commit: string): Buffer {
   }
 }
 
-let world: LabWorld | undefined;
+let world: WorldA | undefined;
 const vms = (): readonly DisposableVm[] => world?.vms ?? [];
 
 async function main(): Promise<void> {
-  world = await labWorld('mesh-live', REPO, step);
-  const { k3s, root, asOwner, keep, gone, headscale, stamp: STAMP } = world;
-  const NAME = `mesh${STAMP}`;
+  world = await worldA('mesh-live', REPO, step);
+  const { k3s, root, asOwner, keep, gone, headscale, stamp: STAMP, atKoala, koala: placed } = world;
   const OTHER_USER = `mesh-live-other-${STAMP}`;
-  const atKoala = labSide(root.tlsPort, root.ca, `${NAME}.${LAB_DOMAIN}`);
 
-  step('the owner adds a machine at root that puts their Koala on itself; it joins the mesh, installs k3s and helm, and its agent installs Koala there');
-  const placed = await ownersKoala(root, asOwner, atKoala, { name: NAME, label: `mesh-inst-${STAMP}`, address: INSTANCE_LAN, k3sUrl: k3s.url, keep, gone });
+  step('the owner\'s Koala, put on a machine of theirs by root\'s machine command: it joined the mesh, installed k3s and helm, and its agent installed Koala there');
   const instanceVm = placed.vm;
   assert.match(placed.joined, /helm v[0-9.]+ installed/, 'the join brought no helm');
   assert.doesNotMatch(await sh(instanceVm, 'sudo k3s kubectl -n nowrinkles get deploy instance-worker-host -o yaml'), /docker\.sock/, 'Koala\'s host worker mounts the machine\'s Docker');
@@ -390,6 +386,11 @@ async function main(): Promise<void> {
   assert.equal(await clusterOf(), undefined, 'the Koala still lists the removed machine\'s cluster');
   await until('the Koala dropping the removed machine from the mesh, so it no longer reaches the machine gateway', async () => ((await reaches(machineVm, instanceMeshIp, GATEWAY_PORT)) ? waiting(`the machine still reaches ${instanceMeshIp}:${GATEWAY_PORT}`) : true), gone);
   note(`${machineMeshIp} is off the mesh, its agent ${stopped.split('\n').join(', ')}, its project gone`);
+
+  step('mesh puts back what it changed: the Koala serves the agent bundle it served before, and world A is as the next suite expects');
+  await backend(`sed -i 's/"version": "${NEWER_AGENT}"/"version": "1.0.0"/' /app/apps/local-agent/package.json && node /app/apps/local-agent/scripts/bundle-machine.mjs "$DATA_DIR/machine-agent" >/dev/null`);
+  assert.equal(await served(), first, 'the Koala does not serve the agent bundle it served before mesh-live put a newer one in its place');
+  await holdsForNext(world, 'mesh-live');
 
   console.log('\nmesh live — PASS');
 }

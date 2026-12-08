@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { type DisposableVm } from './lib/disposable-vm.js';
 import { inVm, sh } from './lib/lab-root.js';
-import { labWorld, type LabWorld } from './lib/lab-world.js';
+import { holdsForNext, worldA, type WorldA } from './lib/world-a.js';
 import { ROOT_REPO } from './lib/release-lab.js';
 import { until, waiting } from './lib/until.js';
 
@@ -26,7 +26,7 @@ const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
 const containerOf = (service: string) => `$(docker ps -a --filter label=com.docker.compose.service=${service} --format '{{.Names}}' | head -1)`;
 const secretOf = (key: string) => `$(grep '^${key}=' ${COMPOSE_ENV} | tail -n1 | cut -d= -f2-)`;
 
-let world: LabWorld | undefined;
+let world: WorldA | undefined;
 const vms = (): readonly DisposableVm[] => world?.vms ?? [];
 
 const valueOf = (text: string, name: string, labels: Record<string, string>): number | undefined => {
@@ -39,8 +39,8 @@ const valueOf = (text: string, name: string, labels: Record<string, string>): nu
 };
 
 async function main(): Promise<void> {
-  world = await labWorld('root-metrics-live', REPO, step);
-  const { root, gone } = world;
+  world = await worldA('root-metrics-live', REPO, step);
+  const { root, gone, asOwner } = world;
   const vm = root.vm;
   const asRoot = (script: string) => sh(vm, 'sudo bash -s', false, `set -euo pipefail\n${script}\n`);
   const series = () => sh(vm, `${KUBECTL} get --raw /api/v1/namespaces/monitoring/services/otel-collector:8889/proxy/metrics`);
@@ -134,6 +134,15 @@ async function main(): Promise<void> {
   step('a stopped Mongo shows as down through its exporter');
   await asRoot(`docker stop ${containerOf('mongodb')} >/dev/null`);
   await seen('mongodb_up', { service: 'mongo' }, 0);
+
+  step('root-metrics puts back what it changed: root\'s Mongo started again and up through its exporter, and world A as the next suite expects');
+  await asRoot(`docker start ${containerOf('mongodb')} >/dev/null`);
+  await seen('mongodb_up', { service: 'mongo' }, 1);
+  await until('root answering the owner once its Mongo is back', async () => {
+    const me = await asOwner('/api/auth/me');
+    return me.status === 200 ? true : waiting(`/api/auth/me answered ${me.status}`);
+  }, gone);
+  await holdsForNext(world, 'root-metrics-live');
 
   console.log('\nroot metrics live — PASS');
 }

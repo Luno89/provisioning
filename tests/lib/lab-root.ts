@@ -38,7 +38,9 @@ export const gitSshTo = (vm: DisposableVm): Record<string, string> =>
 
 export const originOf = (vm: DisposableVm): string => `ssh://${vm.username}@127.0.0.1:${vm.port}${ROOT_ORIGIN}`;
 
-export interface LabRootVm { vm: DisposableVm & { identity: VmIdentity }; tlsPort: number; lanPort: number }
+export interface RootReach { vm: DisposableVm; lanPort: number }
+
+export interface LabRootVm extends RootReach { vm: DisposableVm & { identity: VmIdentity }; tlsPort: number }
 
 export async function labRootVm(label: string, tlsPort: number, memoryMB: number, diskGB: number, keep: (vm: DisposableVm) => void, bootstrapped?: { disk: string; identity: VmIdentity }): Promise<LabRootVm> {
   const lanPort = (await startLabSwitch()).port;
@@ -98,7 +100,7 @@ export async function standUpRoot(label: string, stand: StandUp): Promise<StoodU
 
 export interface LabMachineOptions { memoryMB: number; diskGB: number; address: string; reboots?: boolean; keep: (vm: DisposableVm) => void }
 
-export async function labMachineVm(label: string, root: LabRootVm, options: LabMachineOptions): Promise<DisposableVm> {
+export async function labMachineVm(label: string, root: RootReach, options: LabMachineOptions): Promise<DisposableVm> {
   const vm = await createDisposableVm(label, { memoryMB: options.memoryMB, cpus: 4, diskGB: options.diskGB, ...(options.reboots ? { reboots: true } : {}), lan: { connect: root.lanPort, address: `${options.address}/24`, nameservers: [ROOT_LAN] } });
   options.keep(vm);
   await sh(vm, [
@@ -134,7 +136,7 @@ export interface KoalaPlaced { vm: DisposableVm; id: string; joined: string }
 
 export interface PlaceKoala { name: string; label: string; address: string; k3sUrl: string; reboots?: boolean; keep: (vm: DisposableVm) => void; gone: () => Promise<string | undefined> }
 
-export async function ownersKoala(root: LabRootVm, asOwner: Side, atKoala: Side, place: PlaceKoala): Promise<KoalaPlaced> {
+export async function ownersKoala(root: RootReach, asOwner: Side, atKoala: Side, place: PlaceKoala): Promise<KoalaPlaced> {
   const adding = await asOwner('/api/my-machines/join-code', { method: 'POST', body: { koalaName: place.name } });
   if (adding.status !== 201) throw new Error(`root gave no machine command: ${adding.status} ${adding.body}`);
   const command = (JSON.parse(adding.body) as { command: string }).command;

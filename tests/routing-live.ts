@@ -2,17 +2,17 @@ import assert from 'node:assert/strict';
 import { stillDown } from '@koala/engine-core/failures';
 import { resolve } from 'node:path';
 import { type DisposableVm } from './lib/disposable-vm.js';
-import { handOff, signedInLanding, type Hop, type Side } from './lib/handoff.js';
-import { inVm, labSide, ownersKoala, sh } from './lib/lab-root.js';
+import { handOff, sessionFrom, signedInLanding, type Hop, type Side } from './lib/handoff.js';
+import { inVm, labSide, sh } from './lib/lab-root.js';
 import { labFetch } from './lib/lab-fetch.js';
-import { labWorld, type LabWorld } from './lib/lab-world.js';
+import { invitedPerson } from './lib/lab-world.js';
+import { holdsForNext, WORLD_A_WATCH_MINUTES, worldA, type WorldA } from './lib/world-a.js';
 import { LAB_DOMAIN, ROOT_REPO, ROOT_URL } from './lib/release-lab.js';
 import { until, Hopeless, waiting } from './lib/until.js';
 import { instanceServiceToken } from './lib/instance-token.js';
 
 const REPO = resolve(new URL('.', import.meta.url).pathname, '..');
-const INSTANCE_LAN = '10.77.0.2';
-const WATCH_MINUTES = 1;
+const WATCH_MINUTES = WORLD_A_WATCH_MINUTES;
 const CADDY = 'nowrinkles-caddy';
 
 const step = (message: string) => console.log(`\n▶ ${message}`);
@@ -20,16 +20,15 @@ const json = <T>(answer: Hop): T => JSON.parse(answer.body) as T;
 
 interface Mail { Subject: string; To: Array<{ Address: string }> }
 
-let world: LabWorld | undefined;
+let world: WorldA | undefined;
 const vms = (): readonly DisposableVm[] => world?.vms ?? [];
 
 async function main(): Promise<void> {
-  const lab = await labWorld('routing-live', REPO, step, { mailbox: true, backendEnv: { WATCH_UNREACHABLE_MINUTES: String(WATCH_MINUTES) } });
+  const lab = await worldA('routing-live', REPO, step);
   world = lab;
-  const { k3s, root, atRoot, asOwner, keep, gone, mailbox, stamp } = lab;
-  const NAME = `rt${stamp}`;
+  const { root, atRoot, asOwner, gone, mailbox, stamp, atKoala, koala: placed } = lab;
+  const NAME = placed.name;
   const at = (host: string): Side => labSide(root.tlsPort, root.ca, host);
-  const atKoala = at(`${NAME}.${LAB_DOMAIN}`);
   const send = labFetch(root.ca);
   const rootBase = `https://app.${LAB_DOMAIN}:${root.tlsPort}`;
   const routeFile = () => sh(root.vm, `sudo docker exec ${CADDY} cat /etc/caddy/instances/${NAME}.caddy`);
@@ -41,16 +40,22 @@ async function main(): Promise<void> {
   console.log(`  root is ${rootMeshIp} on the mesh`);
   await until('Caddy answering a name nobody has with nothing', async () => { const answer = await at(`nobody-${NAME}.${LAB_DOMAIN}`)('/'); return answer.status === 404 ? true : waiting(`it answered ${answer.status}`); }, gone);
 
-  step(`the owner picks a name: a dashed one and one the platform keeps are refused, "${NAME}" is taken`);
-  const dashed = json<{ ok: boolean; problem?: string }>(await asOwner(`/api/instances/name-check?name=${NAME}-x`));
+  step(`someone with no Koala yet picks a name: a dashed one and one the platform keeps are refused; the owner's own "${NAME}" is theirs`);
+  const newcomer = await invitedPerson(lab, `routing-live-${stamp}`);
+  const dashed = json<{ ok: boolean; problem?: string }>(await newcomer.as(`/api/instances/name-check?name=rt${stamp}-x`));
   assert.equal(dashed.ok, false);
   assert.match(dashed.problem ?? '', /no dashes/);
-  assert.match(json<{ problem?: string }>(await asOwner('/api/instances/name-check?name=mesh')).problem ?? '', /kept for the platform/);
+  assert.match(json<{ problem?: string }>(await newcomer.as('/api/instances/name-check?name=mesh')).problem ?? '', /kept for the platform/);
   const good = json<{ ok: boolean; address?: string }>(await asOwner(`/api/instances/name-check?name=${NAME}`));
   assert.deepEqual(good, { ok: true, address: `https://${NAME}.${LAB_DOMAIN}` });
+  const left = await newcomer.as('/api/account', { method: 'DELETE', body: { confirm: newcomer.email, password: newcomer.password } });
+  assert.equal(left.status, 202, left.body);
+  await until('the newcomer\'s account gone from root', async () => {
+    const people = json<{ people: Array<{ email: string }> }>(await asOwner('/api/admin/people')).people;
+    return people.some((person) => person.email === newcomer.email) ? waiting(`root still lists ${newcomer.email}`) : true;
+  }, gone);
 
-  step(`a disposable VM plays the owner's machine: it runs root's machine command as its user, joins, and its agent puts the owner's Koala, "${NAME}", on it`);
-  const placed = await ownersKoala(root, asOwner, atKoala, { name: NAME, label: `rt-inst-${stamp}`, address: INSTANCE_LAN, k3sUrl: k3s.url, keep, gone });
+  step(`the owner's machine, joined by root's machine command, holds their Koala, "${NAME}"`);
   const vm = placed.vm;
   const kubectl = (args: string) => sh(vm, `sudo k3s kubectl ${args}`);
   const mine = json<{ instance: { id: string; name?: string; url: string } | null }>(await asOwner('/api/instances/mine')).instance;
@@ -225,6 +230,23 @@ async function main(): Promise<void> {
     return waiting('the instance still takes the session');
   }, gone);
   console.log('  the instance refuses the session root revoked');
+
+  step('routing puts back what it changed: books removed, flat addresses again, instance-backend\'s env as it was, and world A as the next suite expects');
+  const { exchange: again } = await handOff(asOwner, atKoala);
+  assert.ok(signedInLanding(again), `the instance did not sign its owner in again: ${again.status} ${again.body.slice(0, 300)}`);
+  const onInstanceAgain: Side = (path, init = {}) => atKoala(path, { ...init, cookie: sessionFrom(again.setCookies) ?? '' });
+  const removedBooks = await onInstanceAgain(`/api/deployments/${deploymentId}`, { method: 'DELETE' });
+  assert.ok(removedBooks.status < 300, removedBooks.body);
+  await until('books gone from the instance', async () => {
+    const found = json<Array<{ id: string; status: string }>>(await onInstanceAgain('/api/deployments')).find((entry) => entry.id === deploymentId);
+    return found ? waiting(`books is ${found.status}`) : true;
+  }, gone);
+  const flat = await onInstanceAgain('/api/instance-addresses', { method: 'PUT', body: { nested: false } });
+  assert.equal(flat.status, 200, flat.body);
+  assert.equal(json<{ nested: boolean }>(flat).nested, false);
+  await sh(vm, `${backend} set env deployment/instance-backend WATCH_UNREACHABLE_MINUTES- && ${backend} rollout status deployment/instance-backend`);
+  await until('the instance through Caddy once its threshold is back', async () => { const answer = await atKoala('/api/auth/sign-in'); return answer.status === 200 ? true : waiting(`${answer.status}: ${answer.body.slice(0, 200)}`); }, gone);
+  await holdsForNext(lab, 'routing-live');
 
   console.log('\nrouting live — PASS');
 }

@@ -12,6 +12,7 @@ import { firstAccount, imageOnRoot, labSide, openRootToLan, sh, standUpRoot, tun
 import { LAB_DOMAIN, ROOT_REPO, imageTagOf } from './release-lab.js';
 import { labFetch } from './lab-fetch.js';
 import { signInWithPassword } from '../../apps/backend/src/accounts/services/sign-in/password-at-root.js';
+import { sessionCookieOf, signUp } from './sign-up.js';
 import { until, waiting } from './until.js';
 
 const IMAGE_REPO = 'nowrinkles/app';
@@ -57,11 +58,13 @@ export function mailboxOf(mailpitCompose: string, mailCompose: string): MailboxP
 
 export interface Mailbox { api: string }
 
+export type LabRoot = Omit<StoodUp, 'vm'> & { vm: DisposableVm };
+
 export interface LabWorld {
   stamp: string;
   work: string;
-  k3s: K3sMirror;
-  root: StoodUp;
+  k3s: Pick<K3sMirror, 'url'>;
+  root: LabRoot;
   owner: { email: string; password: string; cookie: string };
   atRoot: Side;
   asOwner: Side;
@@ -71,6 +74,31 @@ export interface LabWorld {
   gone: () => Promise<string | undefined>;
   headscale: (args: string) => Promise<string>;
   teardown: () => Promise<void>;
+}
+
+export async function destroyEach(vms: readonly Pick<DisposableVm, 'destroy'>[]): Promise<void> {
+  for (const vm of vms) await vm.destroy().catch(() => undefined);
+}
+
+export const ownerSignIn = async (root: Pick<LabRoot, 'tlsPort' | 'ca'>, owner: { email: string; password: string }): Promise<string> =>
+  (await signInWithPassword(`https://app.${LAB_DOMAIN}:${root.tlsPort}`, owner, labFetch(root.ca))).cookie;
+
+export const headscaleOn = (vm: DisposableVm) => (args: string): Promise<string> => sh(vm, `sudo docker exec provisioning-headscale headscale ${args}`);
+
+export const asPerson = (atRoot: Side, cookie: string): Side => (path, init = {}) => atRoot(path, { ...init, cookie: [cookie, init.cookie].filter(Boolean).join('; ') });
+
+export interface InvitedPerson { email: string; password: string; as: Side }
+
+export async function invitedPerson(world: Pick<LabWorld, 'root' | 'atRoot' | 'asOwner'> & { mailbox: Mailbox }, label: string): Promise<InvitedPerson> {
+  const invited = await world.asOwner('/api/admin/invites', { method: 'POST', body: {} });
+  if (invited.status !== 201) throw new Error(`root gave the owner no invite: ${invited.status} ${invited.body}`);
+  const email = `${label}-${randomBytes(4).toString('hex')}@example.com`;
+  const password = randomBytes(18).toString('base64url');
+  const registered = await signUp(`https://app.${LAB_DOMAIN}:${world.root.tlsPort}/api`, { email, password, inviteCode: (JSON.parse(invited.body) as { code: string }).code }, { production: true, mailpitApi: world.mailbox.api }, { send: labFetch(world.root.ca) });
+  if (registered.status !== 200) throw new Error(`${email} could not sign up on root: ${registered.status} ${registered.error ?? ''}`);
+  const cookie = sessionCookieOf(registered);
+  if (!cookie) throw new Error('signing up on root set no session cookie');
+  return { email, password, as: asPerson(world.atRoot, cookie) };
 }
 
 export interface LabWorldOptions { mailbox?: boolean; backendEnv?: Record<string, string> }
@@ -86,7 +114,7 @@ export async function labWorld(suite: string, repo: string, say: (line: string) 
   let tunnel: Tunnel | undefined;
   const teardown = async () => {
     tunnel?.close();
-    for (const vm of vms) await vm.destroy().catch(() => undefined);
+    await destroyEach(vms);
     await k3s?.close();
     rmSync(work, { recursive: true, force: true });
   };
@@ -117,13 +145,12 @@ export async function labWorld(suite: string, repo: string, say: (line: string) 
     await openRootToLan(root.vm);
     const atRoot = labSide(root.tlsPort, root.ca);
     const owner = { email: `${suite}-${stamp}@example.com`, password: randomBytes(18).toString('base64url') };
-    const cookie = await firstAccount(atRoot, root.setupCode, owner,
-      async () => (await signInWithPassword(`https://app.${LAB_DOMAIN}:${root.tlsPort}`, owner, labFetch(root.ca))).cookie);
-    const asOwner: Side = (path, init = {}) => atRoot(path, { ...init, cookie: [cookie, init.cookie].filter(Boolean).join('; ') });
+    const cookie = await firstAccount(atRoot, root.setupCode, owner, () => ownerSignIn(root, owner));
+    const asOwner = asPerson(atRoot, cookie);
     return {
       stamp, work, k3s, root, owner: { ...owner, cookie }, atRoot, asOwner, keep, letGo: letGoOf(vms), vms, teardown, ...(mailbox ? { mailbox } : {}),
       gone: () => firstGone(vms),
-      headscale: (args) => sh(root.vm, `sudo docker exec provisioning-headscale headscale ${args}`),
+      headscale: headscaleOn(root.vm),
     };
   } catch (err) {
     await teardown();

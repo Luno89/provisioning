@@ -1,40 +1,35 @@
 import assert from 'node:assert/strict';
-import { randomBytes } from 'node:crypto';
 import { resolve } from 'node:path';
 import { type DisposableVm } from './lib/disposable-vm.js';
-import { handOff, sessionFrom, signedInLanding, type Hop, type Side } from './lib/handoff.js';
+import { handOff, sessionFrom, signedInLanding, type Hop } from './lib/handoff.js';
 import { inVm, labSide, ownersKoala, sh } from './lib/lab-root.js';
 import { labFetch } from './lib/lab-fetch.js';
-import { labWorld, type LabWorld } from './lib/lab-world.js';
+import { invitedPerson } from './lib/lab-world.js';
+import { worldA, type WorldA } from './lib/world-a.js';
 import { LAB_DOMAIN, ROOT_REPO, ROOT_URL } from './lib/release-lab.js';
-import { sessionCookieOf, signUp } from './lib/sign-up.js';
 import { Hopeless, until, waiting } from './lib/until.js';
 import { runEndedBadlyOver } from './lib/dead-states.js';
 
 const REPO = resolve(new URL('.', import.meta.url).pathname, '..');
-const INSTANCE_LAN = '10.77.0.2';
 const LEAVING_LAN = '10.77.0.3';
 
 const step = (message: string) => console.log(`\n▶ ${message}`);
 const json = <T>(answer: Hop): T => JSON.parse(answer.body) as T;
 
 
-let world: LabWorld | undefined;
+let world: WorldA | undefined;
 const vms = (): readonly DisposableVm[] => world?.vms ?? [];
 
 async function main(): Promise<void> {
-  const lab = await labWorld('instance-live', REPO, step, { mailbox: true });
+  const lab = await worldA('instance-live', REPO, step);
   world = lab;
-  const { k3s, root, atRoot, asOwner, keep, letGo, gone, mailbox, stamp: STAMP } = lab;
-  const NAME = `inst${STAMP}`;
+  const { k3s, root, asOwner, keep, letGo, gone, stamp: STAMP, atKoala, koala: placed } = lab;
+  const NAME = placed.name;
   const KOALA_URL = `https://${NAME}.${LAB_DOMAIN}`;
-  const atKoala = labSide(root.tlsPort, root.ca, `${NAME}.${LAB_DOMAIN}`);
   const send = labFetch(root.ca);
-  const rootBase = `https://app.${LAB_DOMAIN}:${root.tlsPort}`;
   const koalaBase = `https://${NAME}.${LAB_DOMAIN}:${root.tlsPort}`;
 
-  step('the owner adds a machine at root that puts their Koala on itself: root\'s join installs k3s and helm there, registers the instance and gives it a credential, its agent installs the chart, and the chart\'s setup jobs install the services it uses');
-  const placed = await ownersKoala(root, asOwner, atKoala, { name: NAME, label: `inst-live-${STAMP}`, address: INSTANCE_LAN, k3sUrl: k3s.url, keep, gone });
+  step('the owner\'s Koala, put on a machine of theirs at root: root\'s join installed k3s and helm there, registered the instance and gave it a credential, its agent installed the chart, and the chart\'s setup jobs installed the services it uses');
   const instanceVm = placed.vm;
   const hostname = (await sh(instanceVm, 'hostname')).trim();
   const listed = json<{ machines: Array<{ id: string; name: string; holdsKoala: boolean }> }>(await asOwner('/api/my-machines'));
@@ -183,15 +178,8 @@ process.exit(0);`;
   step('a person who put their own Koala on their machine removes their account at root: their Koala removes them and tells root, their machine uninstalls what the join put there, and root removes the account last');
   await letGo(instanceVm);
   console.log('  the owner\'s machine is stopped, its part done, to make room for the leaving person\'s');
-  const invite = json<{ code: string }>(await asOwner('/api/admin/invites', { method: 'POST', body: {} }));
-  const email = `instance-live-${randomBytes(4).toString('hex')}@example.com`;
-  const password = randomBytes(18).toString('base64url');
-  const registered = await signUp(`${rootBase}/api`, { email, password, inviteCode: invite.code }, { production: true, mailpitApi: mailbox.api }, { send });
-  assert.equal(registered.status, 200, registered.error);
-  const theirs = sessionCookieOf(registered);
-  assert.ok(theirs, 'signing up on root set no session cookie');
+  const { email, password, as: asLeaving } = await invitedPerson(lab, 'instance-live');
   console.log('  a person signed up on root with the code root emailed them');
-  const asLeaving: Side = (path, init = {}) => atRoot(path, { ...init, cookie: [theirs, init.cookie].filter(Boolean).join('; ') });
   const people = async () => json<{ people: Array<{ id: string; email: string; removal?: { state?: { state: string; done?: string[]; reason?: string }; koalaAway?: { machine?: string; since?: string }; machinesAway?: { machine: string; since: string }[] } }> }>(await asOwner('/api/admin/people')).people;
   const leaving = (await people()).find((person) => person.email === email);
   assert.ok(leaving, 'root does not list the new account');
