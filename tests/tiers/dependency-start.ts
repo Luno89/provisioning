@@ -22,7 +22,7 @@ const DEPENDENCIES: Readonly<Record<string, (args: readonly string[]) => string 
 };
 
 export function dependencyStarted(program: string, args: readonly string[]): string | undefined {
-  return DEPENDENCIES[program]?.(args);
+  return DEPENDENCIES[program.startsWith('mongod-') ? 'mongod' : program]?.(args);
 }
 
 const FRAME_PATH = /\(?((?:\/|[A-Za-z]:\\)[^():]+):\d+:\d+\)?\s*$/;

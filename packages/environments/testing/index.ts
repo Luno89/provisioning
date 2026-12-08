@@ -1,2 +1,3 @@
 export { leftoversStep, type LeftoversOptions } from './leftovers.js';
-export { startWorld, type WorldOptions } from './world-setup.js';
+export { testMongoPlace } from './mongo-place.js';
+export { applyWorld, startWorld, type WorldPiece, type WorldOptions } from './world-setup.js';

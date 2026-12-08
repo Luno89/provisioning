@@ -32,6 +32,7 @@
   "dependencies": {
     "@koala/agent-engine": "*",
     "@koala/context-engine": "*",
+    "@koala/environments": "*",
     "@koala/provision": "*",
     "@lezer/highlight": "1.2.5",
     "@lezer/lr": "1.4.11",

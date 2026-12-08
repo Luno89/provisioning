@@ -18,7 +18,9 @@
   },
   "dependencies": {
     "@koala/engine-core": "*",
-    "@koala/provision": "*"
+    "@koala/provision": "*",
+    "mongodb": "^6.10.0",
+    "mongodb-memory-server": "^11.3.0"
   },
   "scripts": {
     "test": "npm run test:unit && npm run test:integration",
