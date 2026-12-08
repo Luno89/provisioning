@@ -7,12 +7,14 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { sharedTmp } from '@koala/engine-core/testing/shared';
 import { portToHandOn } from '@koala/engine-core/testing/ports';
 import { localCommands, removeSteps, runSteps, waiting, waitUntil } from '@koala/provision';
-import { memoryReporter } from '@koala/provision/testing';
+import { memoryReporter, THIS_CHECKOUT } from '@koala/provision/testing';
 import { failingRecord, fileRecord, gatedRecord } from './world-test-steps.js';
-import { applyWorld } from './world-setup.js';
+import { applyWorld, startWorld } from './world-setup.js';
 import { testMongoPlace } from './mongo-place.js';
-import { leftoversStep } from './leftovers.js';
-import { appliedOf, appliedStep, MONGO_DESCRIPTION, mongodRuns, mongoProcess, registerDescription, RUN_VARIABLE, runEnv, runFolder, runFolderStep, runOf, runStamp, sameRecord, stepOf, vmFolderOf, type Recorded, type StepRecord, type TestRun } from '../src/index.js';
+import { goneRunsOf, leftoversStep } from './leftovers.js';
+import { APPLIED, RECORD } from '../src/applied.js';
+import { checkoutFolder } from '../src/run.js';
+import { appliedOf, appliedStep, DISK_TESTS, TESTS_FOLDER, MONGO_DESCRIPTION, mongodRuns, mongoProcess, registerDescription, RUN_VARIABLE, runEnv, runFolder, runFolderStep, runOf, runStamp, sameRecord, stepOf, vmFolderOf, type Recorded, type StepRecord, type TestRun } from '../src/index.js';
 
 const children: ChildProcess[] = [];
 const folders: string[] = [];
@@ -288,7 +290,128 @@ describe('what a run applied', () => {
   });
 });
 
+const DEAD_PID = 2_000_000_000;
+
+async function goneRunIn(root: string, checkout: string, records: readonly StepRecord[]): Promise<string> {
+  const path = join(checkoutFolder(root, checkout), String(DEAD_PID));
+  await mkdir(path, { recursive: true });
+  await writeFile(join(path, RECORD), JSON.stringify({ pid: DEAD_PID, started: '1' }));
+  await writeFile(join(path, APPLIED), JSON.stringify(records.map((record) => ({ ...record, state: 'applied' }))));
+  return path;
+}
+
+describe('the plan a world says', () => {
+  const unregistered: StepRecord = { description: 'plan-never-registered', place: { name: 'x' } };
+
+  async function privateWorld(): Promise<{ outer: string; disk: string; said: string[]; env: NodeJS.ProcessEnv; gonePath(records: readonly StepRecord[]): Promise<string> }> {
+    const outer = await made('koala-plan-outer-');
+    const disk = await made('koala-plan-disk-');
+    return { outer, disk, said: [], env: {}, gonePath: (records) => goneRunIn(join(outer, TESTS_FOLDER), THIS_CHECKOUT, records) };
+  }
+
+  it('makes and sweeps its run folders only under the roots it is given: its plan names no folder under either shared root, and a gone run planted in each private root is the one it plans', async () => {
+    const { outer, disk, env, said, gonePath } = await privateWorld();
+    const tmpRun = await gonePath([]);
+    const diskRun = await goneRunIn(disk, THIS_CHECKOUT, []);
+    const remove = await startWorld({ outer, disk, env, say: (text) => said.push(text) });
+    const plan = said.join('\n');
+    const own = [join(outer, TESTS_FOLDER), disk].map((root) => runFolder({ root, checkout: THIS_CHECKOUT, pid: process.pid, started: '' }));
+    for (const folder of own) expect(plan).toContain(folder);
+    for (const shared of [join(tmpdir(), TESTS_FOLDER), DISK_TESTS]) expect(plan).not.toContain(`${shared}/`);
+    expect(plan).toContain(`${tmpRun} is left behind`);
+    expect(plan).toContain(`${diskRun} is left behind`);
+    expect(env.TMPDIR).toBe(own[0]);
+    expect(process.env.TMPDIR).not.toBe(own[0]);
+    await remove();
+    expect(own.some((folder) => existsSync(folder))).toBe(false);
+  });
+
+  it('plans a gone run\'s folder exactly when the sweep removes it: this checkout\'s, a gone checkout\'s, and not a live checkout\'s', async () => {
+    const root = await made('koala-same-roots-');
+    const checkout = await made('koala-same-checkout-');
+    const live = await made('koala-same-live-');
+    const goneCheckout = join(await made('koala-same-gone-'), 'never');
+    const ours = await runOf(process.pid, root, checkout);
+    const paths = {
+      sameCheckout: await goneRunIn(root, checkout, []),
+      goneCheckout: await goneRunIn(root, goneCheckout, []),
+      liveCheckout: await goneRunIn(root, live, []),
+    };
+    await mkdir(checkoutFolder(root, goneCheckout), { recursive: true });
+    await writeFile(join(checkoutFolder(root, goneCheckout), 'checkout'), goneCheckout);
+    await writeFile(join(checkoutFolder(root, live), 'checkout'), live);
+    const planned = (await goneRunsOf(ours, [root])).map((one) => one.path).sort();
+    await sweep(ours);
+    const removed = Object.values(paths).filter((path) => !existsSync(path)).sort();
+    expect(planned).toEqual(removed);
+    expect(planned).toEqual([paths.goneCheckout, paths.sameCheckout].sort());
+    expect(existsSync(paths.liveCheckout)).toBe(true);
+  });
+
+  it('leaves a gone run out of what a world without the sweep plans, and does not refuse on its unregistered record', async () => {
+    const { outer, disk, env, said, gonePath } = await privateWorld();
+    await gonePath([unregistered]);
+    const remove = await startWorld({ sweep: false, outer, disk, env, say: (text) => said.push(text) });
+    await remove();
+    expect(said.join('\n')).not.toContain('left by gone test run');
+  });
+
+  it('shows each leftover of a gone run once when the sweep is in the world: its own line and its folder, not also the leftovers step', async () => {
+    const { outer, disk, env, said, gonePath } = await privateWorld();
+    const record = fileRecord(await made('koala-plan-left-'), 'left');
+    await writeFile(record.place.path ?? '', 'left by a gone run');
+    const path = await gonePath([record]);
+    const remove = await startWorld({ outer, disk, env, say: (text) => said.push(text) });
+    await remove();
+    const lines = said.join('\n').split('\n');
+    expect(lines.filter((line) => line === `- remove ${stepOf(record).title}: left by gone test run ${DEAD_PID}`)).toHaveLength(1);
+    expect(lines.filter((line) => line === `- remove the folder of gone test run ${DEAD_PID}: ${path} is left behind`)).toHaveLength(1);
+    expect(lines.some((line) => line.includes("What this checkout's gone test runs left"))).toBe(false);
+    expect(existsSync(record.place.path ?? '')).toBe(false);
+  });
+
+  it('lists a stray process the sweep stops, from the sweep\'s own decision, before stopping it', async () => {
+    const { outer, disk, env, said, gonePath } = await privateWorld();
+    await gonePath([]);
+    const maker = sleeper();
+    const run = await runOf(maker.pid!, join(outer, TESTS_FOLDER), THIS_CHECKOUT);
+    await runSteps([runFolderStep(run)], ctx, memoryReporter());
+    const worker = sleeper(runEnv(run));
+    maker.kill('SIGKILL');
+    await ended(maker);
+    const remove = await startWorld({ outer, disk, env, say: (text) => said.push(text) });
+    await ended(worker);
+    await remove();
+    expect(said.join('\n')).toContain(`- remove process ${worker.pid} (sleep infinity): left by gone test run ${maker.pid}`);
+  });
+
+  it('plans no gone run for a layer piece, which has no sweep, and does not refuse on its unregistered record', async () => {
+    const root = await made('koala-pieces-gone-');
+    const run = await runOf(process.pid, root, 'pieces-gone-checkout');
+    await runSteps([runFolderStep(run)], ctx, memoryReporter());
+    await goneRunIn(root, 'pieces-gone-checkout', [unregistered]);
+    const record = fileRecord(await made('koala-pieces-gone-files-'), 'piece');
+    const said: string[] = [];
+    const remove = await applyWorld([{ record }], runEnv(run), root, (text) => said.push(text));
+    expect(said).toEqual([`+ create ${stepOf(record).title}: ${record.place.path ?? ''} is not made`]);
+    await remove();
+  });
+});
+
 describe('a piece a layer applies into its run', () => {
+  it('is planned in lines said before any step applies', async () => {
+    const root = await made('koala-planned-');
+    const run = await runOf(process.pid, root, 'planned-checkout');
+    await runSteps([runFolderStep(run)], ctx, memoryReporter());
+    const record = fileRecord(await made('koala-planned-files-'), 'planned');
+    const said: string[] = [];
+    let saidWhenApplied: string[] = [];
+    const held = stepOf(record);
+    const remove = await applyWorld([{ record, step: { ...held, apply: async (stepCtx, progress) => { saidWhenApplied = [...said]; await held.apply(stepCtx, progress); } } }], runEnv(run), root, (text) => said.push(text));
+    expect(saidWhenApplied).toEqual([`+ create ${held.title}: ${record.place.path ?? ''} is not made`]);
+    await remove();
+  });
+
   it('is recorded in the run its process belongs to, and forgotten with what it made when the layer removes it', async () => {
     const root = await made('koala-pieces-');
     const run = await runOf(process.pid, root, 'pieces-checkout');

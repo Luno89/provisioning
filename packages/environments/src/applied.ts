@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Step } from '@koala/provision';
-import { stepOf, type RemovableWhenAbsent, type StepRecord, type WorldContext } from './registry.js';
+import { descriptionOf, stepOf, type RemovableWhenAbsent, type StepRecord, type WorldContext } from './registry.js';
 import { checkoutFolder, gone, readOr, runFolder, type TestRun } from './run.js';
 
 export const APPLIED = 'applied.json';
@@ -41,6 +41,12 @@ export async function forgetIn(folder: string, record: StepRecord): Promise<void
 
 export const recordApplying = (run: TestRun, record: StepRecord): Promise<void> => recordIn(runFolder(run), record, 'applying');
 export const recordApplied = (run: TestRun, record: StepRecord): Promise<void> => recordIn(runFolder(run), record, 'applied');
+
+export function leftStepOf(path: string, whose: string, record: StepRecord): RemovableWhenAbsent {
+  const describe = descriptionOf(record.description);
+  if (!describe) throw new Error(`${whose} left ${record.description} (${JSON.stringify(record.place)}) in ${join(path, APPLIED)}, and no description ${record.description} is registered here: run from a checkout that registers ${record.description}, or remove ${path}`);
+  return describe(record.place);
+}
 
 export function appliedStep(run: TestRun, record: StepRecord, held?: RemovableWhenAbsent): Step<WorldContext> {
   const described = stepOf(record);
