@@ -5,7 +5,7 @@ Written by `tests/lib/run-live.ts`, which every `npm run test:*-live` and `test:
 | Script | Last passed | Last failed |
 |---|---|---|
 | `app-sign-in-live` | 2026-12-03 05:14 | 2026-11-09 16:12 |
-| `browser-live` | 2026-12-07 20:52 | 2026-11-24 18:09 |
+| `browser-live` | 2026-12-08 01:29 | 2026-11-24 18:09 |
 | `checks-live` | 2026-12-07 21:09 | 2026-12-02 02:56 |
 | `files-live` | 2026-11-08 21:59 | 2026-12-03 12:37 |
 | `gpu-live` | 2026-12-03 05:18 | 2026-11-14 02:44 |
