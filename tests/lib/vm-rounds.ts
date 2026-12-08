@@ -7,7 +7,7 @@ import { buildAppImage, changedNow, pushedGates, runRounds } from './gate-runs.j
 import { RELEASE_STEPS, roundEntriesOf, roundsOf, roundsSaid, vmSuiteRefusal } from './gates.js';
 import { here } from './processes.js';
 import { STOPS } from './run-live-signals.js';
-import { stoppedByNow, stopTracked } from './running-logs.js';
+import { runs } from './running-logs.js';
 
 export interface VmSuite {
   script: string;
@@ -48,10 +48,10 @@ async function main(): Promise<void> {
   const rounds = roundsOf(roundEntriesOf(steps), available);
   console.log(`${available} MB available: ${rounds.length} round${rounds.length === 1 ? '' : 's'}: ${roundsSaid(rounds)}`);
 
-  for (const signal of STOPS) process.on(signal, () => { stopTracked(signal); });
+  for (const signal of STOPS) process.on(signal, () => { runs.stopAll(signal); });
   const results = await runRounds(REPO, commit, rounds, {});
 
-  const stoppedBy = stoppedByNow();
+  const stoppedBy = runs.stoppedBy();
   if (stoppedBy) console.log(`\nstopped by ${stoppedBy}; what each run in flight had said is kept at the end of its log`);
   console.log('\n| Suite | Result | Minutes |\n|---|---|---|');
   for (const result of results) console.log(`| ${result.step.script} | ${result.passed ? 'passed' : result.notRun ?? 'failed'} | ${result.minutes} |`);

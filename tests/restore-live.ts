@@ -1,3 +1,4 @@
+import { markFailing } from './lib/failure-evidence.js';
 import assert from 'node:assert/strict';
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
@@ -297,6 +298,7 @@ async function whatWasThere(): Promise<void> {
 
 main().then(async () => { await teardown(); process.exit(0); }, async (err) => {
   console.error(err);
+  markFailing();
   await whatWasThere().catch((reason: Error) => console.error(`  what the roots said could not be read: ${reason.message}`));
   await teardown();
   process.exit(1);

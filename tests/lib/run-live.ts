@@ -1,7 +1,8 @@
 import path from 'node:path';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { runKept } from './kept-run.js';
-import { EVIDENCE_VARIABLE, keepRunningVms, outcomeOf, outcomeText } from './failure-evidence.js';
+import { STOPS } from './run-live-signals.js';
+import { EVIDENCE_VARIABLE, exitCodeOf, keepRunningVms, markFailing, outcomeOf, outcomeText, secretsOf } from './failure-evidence.js';
 import { DISK_TESTS, vmFolderOf } from '@koala/environments';
 import { fileURLToPath } from 'node:url';
 import { FAILURES_FILE, ledgerCheckout, withFailure, type Failures } from './audits.js';
@@ -73,7 +74,9 @@ async function main(script: string): Promise<void> {
   const file = fileURLToPath(new URL(`../${script}.ts`, import.meta.url));
   const folder = path.join(repo, 'tests', '.vm-logs', `${script}-${new Date().toISOString().replace(/[:.]/g, '-')}`);
   mkdirSync(folder, { recursive: true });
-  const ended = await runKept({ command: process.execPath, args: [TSX, file, ...process.argv.slice(3)], log: path.join(folder, 'run.log'), env: { ...process.env, [EVIDENCE_VARIABLE]: folder }, wrapper: process });
+  const suiteEnv = { ...process.env, [EVIDENCE_VARIABLE]: folder };
+  for (const stop of STOPS) process.on(stop, () => { markFailing(suiteEnv); });
+  const ended = await runKept({ command: process.execPath, args: [TSX, file, ...process.argv.slice(3)], log: path.join(folder, 'run.log'), env: suiteEnv, wrapper: process, secrets: secretsOf(process.env) });
   const outcome = outcomeOf(ended, ended.lastLines);
   const passed = outcome.outcome === 'passed';
   record(script, passed);
@@ -81,11 +84,11 @@ async function main(script: string): Promise<void> {
   if (passed) {
     for (const entry of readdirSync(folder, { withFileTypes: true })) if (entry.isDirectory()) rmSync(path.join(folder, entry.name), { recursive: true, force: true });
   } else {
-    await keepRunningVms(vmFolderOf(process.env, DISK_TESTS), folder).catch((err: unknown) => { console.error(`what the VMs still running said could not all be kept: ${err instanceof Error ? err.message : String(err)}`); });
-    recordFailure(`tests/${script}.ts`, `${outcome.outcome}: ${outcome.why}; last lines: ${outcome.lastLines.slice(-5).join(' | ')}; kept in ${folder}`);
+    await keepRunningVms(vmFolderOf(process.env, DISK_TESTS), folder, undefined, secretsOf(process.env)).catch((err: unknown) => { console.error(`what the VMs still running said could not all be kept: ${err instanceof Error ? err.message : String(err)}`); });
+    recordFailure(`tests/${script}.ts`, `${outcome.outcome}: ${outcome.why}; kept in ${folder}`);
     console.error(`this run is ${outcome.outcome}; what it said and each VM's serial log, journal and pod events are kept in ${folder}`);
   }
-  const exitCode = ended.code ?? 1;
+  const exitCode = exitCodeOf(outcome, ended.code);
   try {
     if (!kept) await removeWorld();
     process.exit(exitCode);
