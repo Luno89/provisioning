@@ -30,7 +30,7 @@ async function writeApplied(folder: string, records: readonly Recorded[]): Promi
 
 async function recordIn(folder: string, record: StepRecord, state: AppliedState): Promise<void> {
   const records = await appliedOf(folder);
-  const kept = { description: record.description, place: record.place, state };
+  const kept = { description: record.description, module: record.module, place: record.place, state };
   const at = records.findIndex((one) => sameRecord(one, record));
   await writeApplied(folder, at === -1 ? [...records, kept] : records.map((one, index) => (index === at ? kept : one)));
 }
@@ -42,8 +42,8 @@ export async function forgetIn(folder: string, record: StepRecord): Promise<void
 export const recordApplying = (run: TestRun, record: StepRecord): Promise<void> => recordIn(runFolder(run), record, 'applying');
 export const recordApplied = (run: TestRun, record: StepRecord): Promise<void> => recordIn(runFolder(run), record, 'applied');
 
-export function appliedStep(run: TestRun, record: StepRecord, held?: RemovableWhenAbsent): Step<WorldContext> {
-  const described = stepOf(record);
+export async function appliedStep(run: TestRun, record: StepRecord, held?: RemovableWhenAbsent): Promise<Step<WorldContext>> {
+  const described = await stepOf(record);
   if (held && held.id !== described.id) throw new Error(`the step held for ${record.description} is ${held.id}, not ${described.id}, the one its record describes`);
   const step = held ?? described;
   return {
@@ -73,7 +73,7 @@ export function runFolderStep(run: TestRun, id = 'run-folder'): Step<WorldContex
     },
     async remove(_ctx, progress) {
       const held = await appliedOf(folder);
-      if (held.length > 0) throw new Error(`${folder} still holds what test run ${run.pid} applied: ${held.map((record) => stepOf(record).title).join(', ')}; it is kept so the next run removes them`);
+      if (held.length > 0) throw new Error(`${folder} still holds what test run ${run.pid} applied: ${(await Promise.all(held.map(async (record) => (await stepOf(record)).title))).join(', ')}; it is kept so the next run removes them`);
       await rm(folder, { recursive: true, force: true });
       progress.line(`removed ${folder}`);
     },

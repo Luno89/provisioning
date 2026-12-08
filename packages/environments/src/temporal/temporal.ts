@@ -218,6 +218,7 @@ export function temporalWipe<Context>(temporal: TemporalAt): (ctx: Context, prog
       for (const namespace of deleted) await connection.withApiKey(system, () => connection.operatorService.deleteNamespace({ namespace }));
       const which = scope.mark === undefined ? 'every namespace but Temporal\'s own' : `the namespaces stamped ${scope.mark}`;
       progress.line(deleted.length > 0 ? `deleted ${which}: ${deleted.join(', ')}` : `${which}: none to delete`);
+      if (deleted.includes(temporal.namespace)) await setUpTemporal(connection, temporal.namespace, temporal.key(), TEMPORAL_SUBJECT, (line) => progress.line(line));
     });
   };
 }
@@ -228,11 +229,11 @@ export function temporalStep<Context extends ServiceContext>(provider: Provider<
   return { ...serviceStep({ id: 'temporal', title: TEMPORAL_TITLE, provider, answers: temporalAnswers(temporal) }), wipe: temporalWipe(temporal) };
 }
 
-export type TemporalPlace = { binary: string; folder: string; port: string; front: string };
+export type TemporalProcessPlace = { binary: string; folder: string; port: string; front: string };
 
 const PLACE_KEYS = ['binary', 'folder', 'port', 'front'] as const;
 
-export function temporalPlaceOf(place: Readonly<Record<string, string>>): TemporalPlace {
+export function temporalPlaceOf(place: Readonly<Record<string, string>>): TemporalProcessPlace {
   const { binary, folder, port, front } = place;
   if (binary === undefined || folder === undefined || port === undefined || front === undefined) throw new Error(`a Temporal process is placed by its binary, folder, port and TLS front's port; ${JSON.stringify(place)} lacks ${PLACE_KEYS.filter((key) => place[key] === undefined).join(', ')}`);
   return { binary, folder, port, front };
@@ -243,29 +244,36 @@ export const TEMPORAL_PROCESS_NAMESPACE = 'default';
 const databaseOf = (folder: string): string => join(folder, 'temporal.db');
 const tlsDirOf = (folder: string): string => join(folder, 'tls');
 
-const namesPlace = (cmdline: CommandLine, place: TemporalPlace): boolean =>
+const namesPlace = (cmdline: CommandLine, place: TemporalProcessPlace): boolean =>
   cmdline.includes('start-dev') && argumentAfter(cmdline, '--db-filename') === databaseOf(place.folder) && argumentAfter(cmdline, '--port') === place.port;
 
-export const temporalHolderOf = (place: TemporalPlace): Promise<number | undefined> => processNaming((cmdline) => namesPlace(cmdline, place));
+export const temporalHolderOf = (place: TemporalProcessPlace): Promise<number | undefined> => processNaming((cmdline) => namesPlace(cmdline, place));
 
-async function stopHolder(ctx: ServiceContext, place: TemporalPlace, progress: Progress): Promise<boolean> {
+async function stopHolder(ctx: ServiceContext, place: TemporalProcessPlace, progress: Progress): Promise<boolean> {
   const pid = await temporalHolderOf(place);
   if (pid === undefined) return false;
   await stopHeld(ctx, pid, `Temporal ${pid}, which held ${place.folder}`, progress);
   return true;
 }
 
-export interface TemporalProcess extends PlacedProcess<TemporalPlace> {
+export interface TemporalProcess extends PlacedProcess<TemporalProcessPlace> {
   at: TemporalAt;
   tlsAddress(): string;
   caPath(): string;
 }
 
-export function temporalProcess(place: TemporalPlace): TemporalProcess {
+const fronts = new Map<string, TlsFront>();
+
+async function closeFront(folder: string): Promise<void> {
+  const front = fronts.get(folder);
+  fronts.delete(folder);
+  await front?.close();
+}
+
+export function temporalProcess(place: TemporalProcessPlace): TemporalProcess {
   const { binary, folder, port } = place;
   const key = randomBytes(32).toString('hex');
   let server: ProcessProvider | undefined;
-  let front: TlsFront | undefined;
   const listeners: Array<(why: string) => void> = [];
   const started = (): ProcessProvider => {
     if (!server) throw new Error('the test Temporal is not started');
@@ -275,8 +283,7 @@ export function temporalProcess(place: TemporalPlace): TemporalProcess {
     const ours = server !== undefined;
     if (server) await server.remove!(ctx, progress);
     server = undefined;
-    await front?.close();
-    front = undefined;
+    await closeFront(folder);
     return ours;
   };
   return {
@@ -287,14 +294,14 @@ export function temporalProcess(place: TemporalPlace): TemporalProcess {
     caPath: () => join(tlsDirOf(folder), 'ca.crt'),
     pid: () => started().pid(),
     onEnded(listener) { listeners.push(listener); },
-    running: async (ctx) => (server && front ? server.running(ctx) : { done: false, why: 'the test Temporal is not started' }),
+    running: async (ctx) => (server && fronts.has(folder) ? server.running(ctx) : { done: false, why: 'the test Temporal is not started' }),
     async start(ctx, progress) {
       await mkdir(folder, { recursive: true });
       server = processProvider({ name: 'temporal', command: binary, args: ['server', 'start-dev', '--ip', '127.0.0.1', '--port', port, '--headless', '--log-level', 'warn', '--db-filename', databaseOf(folder)] });
       server.onEnded((why) => { for (const listener of listeners) listener(`the test Temporal ended while the run needed it: ${why}`); });
       await server.start(ctx, progress);
       const tlsDir = tlsDirOf(folder);
-      front = await tlsInFrontOf(`127.0.0.1:${port}`, { cert: await readFile(join(tlsDir, 'server.crt'), 'utf8'), key: await readFile(join(tlsDir, 'server.key'), 'utf8') }, Number(place.front));
+      fronts.set(folder, await tlsInFrontOf(`127.0.0.1:${port}`, { cert: await readFile(join(tlsDir, 'server.crt'), 'utf8'), key: await readFile(join(tlsDir, 'server.key'), 'utf8') }, Number(place.front)));
     },
     async ended(ctx, progress) {
       const why = server ? await server.ended(ctx, progress) : undefined;
@@ -347,4 +354,4 @@ export function temporalProcessStep<Context extends ComposeContext = ComposeCont
 
 export const TEMPORAL_DESCRIPTION = 'temporal';
 
-export const temporal = defineDependency<TemporalPlace>({ id: TEMPORAL_DESCRIPTION, title: `${TEMPORAL_TITLE}, with its namespace`, placeOf: temporalPlaceOf, step: (place) => temporalProcessStep<WorldContext>(temporalProcess(place)) });
+export const temporal = defineDependency<TemporalProcessPlace>({ id: TEMPORAL_DESCRIPTION, module: '@koala/environments/temporal', title: `${TEMPORAL_TITLE}, with its namespace`, placeOf: temporalPlaceOf, step: (place) => temporalProcessStep<WorldContext>(temporalProcess(place)) });

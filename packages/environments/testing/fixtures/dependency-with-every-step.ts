@@ -2,6 +2,7 @@ import { defineDependency } from '../../src/dependency.js';
 
 export const withEveryStep = defineDependency({
   id: 'with-every-step',
+  module: 'fixture',
   title: 'A dependency with every step',
   placeOf: (raw) => ({ folder: raw.folder ?? '' }),
   step: () => ({

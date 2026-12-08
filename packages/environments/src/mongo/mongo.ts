@@ -170,4 +170,4 @@ export function mongoProcessStep<Context extends ServiceContext = ServiceContext
 
 export const MONGO_DESCRIPTION = 'mongo';
 
-export const mongo = defineDependency<MongoPlace>({ id: MONGO_DESCRIPTION, title: MONGO_TITLE, placeOf: mongoPlaceOf, step: (place) => mongoProcessStep<WorldContext>(mongoProcess(place)) });
+export const mongo = defineDependency<MongoPlace>({ id: MONGO_DESCRIPTION, module: '@koala/environments/mongo', title: MONGO_TITLE, placeOf: mongoPlaceOf, step: (place) => mongoProcessStep<WorldContext>(mongoProcess(place)) });

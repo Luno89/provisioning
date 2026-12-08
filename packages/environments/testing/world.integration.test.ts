@@ -7,13 +7,15 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { sharedTmp } from '@koala/engine-core/testing/shared';
 import { portToHandOn } from '@koala/engine-core/testing/ports';
 import { localCommands, removeSteps, runSteps, waiting, waitUntil } from '@koala/provision';
-import { memoryReporter } from '@koala/provision/testing';
-import { failingRecord, fileRecord, gatedRecord } from './world-test-steps.js';
+import { memoryReporter, stepFailureOf } from '@koala/provision/testing';
+import { failingRecord, fileRecord, gatedRecord, TEST_STEPS_MODULE } from './world-test-steps.js';
 import { applyWorld } from './world-setup.js';
 import { testMongoPlace } from './mongo-place.js';
 import { leftoversStep } from './leftovers.js';
-import { MONGO_DESCRIPTION, mongodRuns, mongoProcess } from '../src/mongo/index.js';
-import { appliedOf, appliedStep, registerDescription, RUN_VARIABLE, runEnv, runFolder, runFolderStep, runOf, runStamp, sameRecord, stepOf, vmFolderOf, type Recorded, type StepRecord, type TestRun } from '../src/index.js';
+import { mongo as mongoDependency, mongodRuns, mongoProcess } from '../src/mongo/index.js';
+import { appliedOf, appliedStep, descriptionOf, recordOf, registerDescription, RUN_VARIABLE, runEnv, runFolder, runFolderStep, runOf, runStamp, sameRecord, stepOf, vmFolderOf, type Recorded, type StepRecord, type TestRun } from '../src/index.js';
+
+const ON_DEMAND_MODULE = new URL('./fixtures/on-demand-dependency.ts', import.meta.url).href;
 
 const children: ChildProcess[] = [];
 const folders: string[] = [];
@@ -167,7 +169,7 @@ describe('what a run applied', () => {
     const files = await made('koala-world-files-');
     const killed = await runningIn(root, checkout);
     const [first, second, third] = ['first', 'second', 'third'].map((name) => fileRecord(files, name)) as [StepRecord, StepRecord, StepRecord];
-    await runSteps([first, second].map((record) => appliedStep(killed.run, record)), ctx, memoryReporter());
+    await runSteps(await Promise.all([first, second].map((record) => appliedStep(killed.run, record))), ctx, memoryReporter());
     expect(await appliedOf(runFolder(killed.run))).toEqual([{ ...first, state: 'applied' }, { ...second, state: 'applied' }]);
     killed.maker.kill('SIGKILL');
     await ended(killed.maker);
@@ -193,7 +195,7 @@ describe('what a run applied', () => {
     const ending = await runningIn(root, checkout);
     const kept = fileRecord(files, 'kept', refuse);
     const gone = fileRecord(files, 'gone');
-    const steps = [runFolderStep(ending.run), appliedStep(ending.run, kept), appliedStep(ending.run, gone)];
+    const steps = [runFolderStep(ending.run), await appliedStep(ending.run, kept), await appliedStep(ending.run, gone)];
     await runSteps(steps, ctx, memoryReporter());
     const reporter = memoryReporter();
     await expect(removeSteps(steps, ctx, reporter)).rejects.toThrow(/says not yet/);
@@ -221,6 +223,32 @@ describe('what a run applied', () => {
     expect(existsSync(join(runFolder(killed.run), 'applied.json'))).toBe(true);
   });
 
+  it('removes what a killed run recorded with a dependency this process never loaded, loading the module its record names', async () => {
+    const { root, checkout, ours } = await world();
+    const killed = await runningIn(root, checkout);
+    const path = join(await made('koala-on-demand-'), 'made');
+    await writeFile(path, 'made by a dependency this process never loaded');
+    expect(descriptionOf('on-demand-file')).toBeUndefined();
+    await writeFile(join(runFolder(killed.run), 'applied.json'), JSON.stringify([{ description: 'on-demand-file', module: ON_DEMAND_MODULE, place: { name: 'made', path }, state: 'applied' }]));
+    killed.maker.kill('SIGKILL');
+    await ended(killed.maker);
+    await sweep(ours);
+    expect(existsSync(path)).toBe(false);
+    expect(existsSync(runFolder(killed.run))).toBe(false);
+  });
+
+  it('cannot be removed when its record names a module that does not exist, and says which, where and what to do rather than dropping it', async () => {
+    const { root, checkout, ours } = await world();
+    const killed = await runningIn(root, checkout);
+    await writeFile(join(runFolder(killed.run), 'applied.json'), JSON.stringify([{ description: 'gone-dependency', module: '@koala/environments/never-was', place: { path: '/nowhere' }, state: 'applied' }]));
+    killed.maker.kill('SIGKILL');
+    await ended(killed.maker);
+    const failure = await stepFailureOf(runSteps([leftoversStep(ours)], ctx, memoryReporter()));
+    expect(failure.why).toContain(`left gone-dependency ({"path":"/nowhere"}) in ${join(runFolder(killed.run), 'applied.json')}, naming its module @koala/environments/never-was, which cannot be loaded`);
+    expect(failure.why).toContain(`run from a checkout that has @koala/environments/never-was, or remove ${runFolder(killed.run)}`);
+    expect(existsSync(join(runFolder(killed.run), 'applied.json'))).toBe(true);
+  });
+
   it('removes what a killed run of another workspace recorded as the Mongo it applied: its mongod stopped, its folder gone', async () => {
     const { root, checkout, ours } = await world();
     const killed = await runningIn(root, checkout);
@@ -228,7 +256,7 @@ describe('what a run applied', () => {
     const mongo = mongoProcess(place);
     await mongo.start({}, { line: () => undefined });
     const pid = mongo.pid();
-    await writeFile(join(runFolder(killed.run), 'applied.json'), JSON.stringify([{ description: MONGO_DESCRIPTION, place, state: 'applied' }]));
+    await writeFile(join(runFolder(killed.run), 'applied.json'), JSON.stringify([{ ...recordOf(mongoDependency, place), state: 'applied' }]));
     killed.maker.kill('SIGKILL');
     await ended(killed.maker);
     await sweep(ours);
@@ -308,7 +336,7 @@ describe('a piece a layer applies into its run', () => {
     const run = await runOf(process.pid, root, 'pieces-checkout');
     await runSteps([runFolderStep(run)], ctx, memoryReporter());
     const record = fileRecord(await made('koala-piece-files-'), 'held');
-    const held = stepOf(record);
+    const held = await stepOf(record);
     let applied = 0;
     const remove = await applyWorld([{ record, step: { ...held, apply: async (stepCtx, progress) => { applied += 1; await held.apply(stepCtx, progress); } } }], runEnv(run), root);
     expect(applied).toBe(1);
@@ -323,7 +351,7 @@ describe('a piece a layer applies into its run', () => {
     await runSteps([runFolderStep(run)], ctx, memoryReporter());
     const files = await made('koala-piece-files-');
     const record = fileRecord(files, 'described');
-    const other = stepOf(fileRecord(files, 'other'));
+    const other = await stepOf(fileRecord(files, 'other'));
     await expect(applyWorld([{ record, step: other }], runEnv(run), root)).rejects.toThrow(`the step held for test-file is ${other.id}, not test-file-described, the one its record describes`);
     expect(existsSync(join(files, 'other'))).toBe(false);
     expect(await appliedOf(runFolder(run))).toEqual([]);
@@ -345,7 +373,7 @@ describe('a piece a layer applies into its run', () => {
     await expect(applyWorld([{ record }], {}, root)).rejects.toThrow(`a world piece is applied only inside a test run, so a killed run's is found and removed: start it through npm run test:<suite> or a tier, which sets ${RUN_VARIABLE}`);
     const run = await runOf(process.pid, root, 'pieces-checkout');
     await runSteps([runFolderStep(run)], ctx, memoryReporter());
-    await expect(applyWorld([{ record: { description: 'never-registered', place: {} } }], runEnv(run), root)).rejects.toThrow('no description never-registered is registered');
+    await expect(applyWorld([{ record: { description: 'never-registered', module: TEST_STEPS_MODULE, place: {} } }], runEnv(run), root)).rejects.toThrow('no description never-registered is registered');
     expect(existsSync(record.place.path ?? '')).toBe(false);
     expect(await appliedOf(runFolder(run))).toEqual([]);
   });
@@ -353,7 +381,7 @@ describe('a piece a layer applies into its run', () => {
 
 describe('a description', () => {
   it('registered again as the same description changes nothing, and another under its id is refused', () => {
-    const describe = (place: Record<string, string>) => ({ ...stepOf(fileRecord(place.folder ?? '', 'again')) });
+    const describe = (place: Record<string, string>) => ({ ...descriptionOf('test-file')!(fileRecord(place.folder ?? '', 'again').place) });
     registerDescription('test-registered-twice', describe);
     registerDescription('test-registered-twice', describe);
     expect(() => registerDescription('test-registered-twice', (place) => describe(place))).toThrow('a description test-registered-twice is registered already; each description is registered once');

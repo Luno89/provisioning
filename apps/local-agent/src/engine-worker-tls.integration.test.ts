@@ -8,7 +8,10 @@ import { deviceQueue, startDeviceWorker, type DeviceWorkerOptions } from './engi
 import { IdleGate } from './idle-gate.js';
 import { temporalAt, untilPolling, watchedRun, type TestTemporal } from '@koala/engine-core/testing/temporal';
 import { makeCertificates } from '@koala/engine-core/testing/temporal-tls';
-import { readyNamespace } from '@koala/engine-core/temporal-setup';
+import { runSteps } from '@koala/provision';
+import { memoryReporter } from '@koala/provision/testing';
+import { runStamp } from '@koala/environments';
+import { temporalSetUpStep, temporalWipe } from '@koala/environments/temporal';
 import { ownTemporal, testTemporalPlace, type OwnTemporal, type TemporalTrust } from '@koala/environments/testing';
 
 let server: OwnTemporal | undefined;
@@ -56,7 +59,7 @@ describe('how the machine reaches Temporal', () => {
   });
 
   it('waits, saying so, until its namespace is there with the search attributes Koala uses, and then takes work', async () => {
-    const namespace = `device-wait-${randomUUID()}`;
+    const namespace = `${runStamp(process.env)}-device-wait-${randomUUID().slice(0, 8)}`;
     const said: string[] = [];
     let heard: () => void = () => undefined;
     const waiting = new Promise<string>((resolve) => { heard = () => resolve('waited'); });
@@ -64,13 +67,13 @@ describe('how the machine reaches Temporal', () => {
     const first = await Promise.race([waiting, starting.then(() => 'started before its namespace was there', (err: Error) => `failed: ${err.message}`)]);
     expect(first).toBe('waited');
     expect(said[0]).toBe(`waiting for Temporal's namespace ${namespace} to be set up: the namespace is not there yet`);
-    await readyNamespace(env.connection, namespace, () => undefined);
+    await runSteps([temporalSetUpStep({ ...server!.temporal.at, namespace })], {}, memoryReporter());
     const worker = await starting;
     const { running, ended } = watchedRun(worker);
     await untilPolling(env.client, { namespace, queue: deviceQueue('wait-desk'), ended });
     worker.shutdown();
     await running;
-    await env.connection.operatorService.deleteNamespace({ namespace });
+    await temporalWipe(server!.temporal.at)({}, { line: () => undefined }, { mark: namespace });
     expect(worker.getState()).toBe('STOPPED');
   });
 

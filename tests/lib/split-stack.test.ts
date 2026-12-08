@@ -2,13 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { chartMinioImage, envArgs, minioRun, ownedBySplit, splitNames, splitPlace } from './split-stack.js';
 
 describe('a split stack of its own', () => {
-  const names = splitNames('abc123');
+  const names = splitNames('abc123', 'k0000aaaa');
 
   it('names its databases, containers and Temporal namespace after one stamp, so two runs never meet', () => {
-    expect(names.namespace).toBe('split-abc123');
+    expect(names.namespace).toBe('k0000aaaa-split-abc123');
     expect(names.databases).toEqual({ root: 'koala_split_root_abc123', instance: 'koala_split_instance_abc123' });
     expect(Object.values(names.containers).every((name) => name.startsWith('nw-split-') && name.endsWith('-abc123'))).toBe(true);
-    expect(splitNames('other').databases.root).not.toBe(names.databases.root);
+    expect(splitNames('other', 'k0000aaaa').databases.root).not.toBe(names.databases.root);
   });
 
   it('places each side on its own host, port and database, since a browser keeps one set of cookies per host whatever the port', () => {

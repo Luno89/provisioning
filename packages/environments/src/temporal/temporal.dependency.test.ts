@@ -13,14 +13,15 @@ import { memoryReporter, stepFailureOf } from '@koala/provision/testing';
 import { alive } from '../run.js';
 import type { WorldContext } from '../registry.js';
 import { dependencyContract } from '../../testing/dependency-contract.js';
+import { portToHandOn } from '@koala/engine-core/testing/ports';
 import { scratch } from '../../testing/scratch.js';
 import { testTemporalPlace } from '../../testing/temporal.js';
-import { temporal as temporalDependency, temporalHolderOf, temporalProcess, temporalProcessStep, type TemporalPlace } from './temporal.js';
+import { temporal as temporalDependency, temporalHolderOf, temporalProcess, temporalProcessStep, type TemporalProcessPlace } from './temporal.js';
 
 const ctx: WorldContext = { commands: localCommands(process.env) };
 const { started, folder } = scratch('koala-temporal-', ctx);
 
-async function stepFor(place?: Partial<TemporalPlace>) {
+async function stepFor(place?: Partial<TemporalProcessPlace>) {
   const placed = { ...await testTemporalPlace(join(await folder(), 'temporal')), ...place };
   const temporal = temporalProcess(placed);
   const step = temporalProcessStep<WorldContext>(temporal);
@@ -76,7 +77,7 @@ async function slowToStart(): Promise<string> {
 dependencyContract(temporalDependency, {
   ctx,
   place: async () => testTemporalPlace(join(await folder(), 'temporal')),
-  own: ['temporal-system'],
+  own: ['default', 'temporal-system'],
   stamped: { mark: 'k0000aaaa', names: ['k0000aaaa-one', 'k0000aaaa-two', 'k1111bbbb-other'] },
   emptyMarkRefused: 'a wipe scoped by an empty stamp would delete every namespace; name the stamp, or no scope to wipe everything',
   write: (place, names) => on(`127.0.0.1:${place.port}`, async (connection) => {
@@ -88,7 +89,8 @@ dependencyContract(temporalDependency, {
     expect(await startsWork(`127.0.0.1:${place.front}`, 'default', readFileSync(join(place.folder, 'tls', 'ca.crt'), 'utf8'))).not.toBe('');
     expect(await startsWork(`127.0.0.1:${place.port}`, 'default')).not.toBe('');
   },
-  held: async (place) => (await temporalHolderOf(place)) !== undefined,
+  pid: (place) => temporalHolderOf(place),
+  ports: (place) => [Number(place.port), Number(place.front)],
   left: (place) => existsSync(place.folder),
 });
 
@@ -156,10 +158,10 @@ describe('Temporal run as a process for a test layer, by the steps root\'s Tempo
 
   it('finds and stops what a gone run left by the folder and port it was started for, removes the folder, and leaves alone the same program run elsewhere', async () => {
     const script = await holderScript('holder-left');
-    const place = { binary: script, folder: join(await folder(), 'temporal'), port: '45778', front: '45779' };
+    const place = { binary: script, folder: join(await folder(), 'temporal'), port: String(await portToHandOn()), front: String(await portToHandOn()) };
     await mkdir(place.folder);
     const left = spawn(script, ['server', 'start-dev', '--port', place.port, '--db-filename', join(place.folder, 'temporal.db')], { stdio: 'ignore' });
-    const other = spawn(script, ['server', 'start-dev', '--port', '45780', '--db-filename', join(await folder(), 'temporal.db')], { stdio: 'ignore' });
+    const other = spawn(script, ['server', 'start-dev', '--port', String(await portToHandOn()), '--db-filename', join(await folder(), 'temporal.db')], { stdio: 'ignore' });
     left.once('error', () => undefined);
     other.once('error', () => undefined);
     try {

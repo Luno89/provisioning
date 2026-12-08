@@ -4,7 +4,7 @@ import { setUpTemporal, temporalDial, temporalSetupSettingsFrom, untilConnected 
 
 const SUBJECT = 'koala-temporal-setup';
 
-export async function temporalSetupStep(env: Readonly<Record<string, string | undefined>>, say: (line: string) => void): Promise<void> {
+export async function setUpTemporalFromSettings(env: Readonly<Record<string, string | undefined>>, say: (line: string) => void): Promise<void> {
   const settings = temporalSetupSettingsFrom(env);
   const connection = await untilConnected(() => connectTemporal(temporalDial(SUBJECT, settings), 'client'), (line) => say(`[setup] ${line}`));
   try {
@@ -16,7 +16,7 @@ export async function temporalSetupStep(env: Readonly<Record<string, string | un
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
-  temporalSetupStep(process.env, (line) => console.log(line)).catch((err: Error) => {
+  setUpTemporalFromSettings(process.env, (line) => console.log(line)).catch((err: Error) => {
     console.error(`[setup] ${err.message}`);
     process.exitCode = 1;
   });

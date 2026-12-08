@@ -538,7 +538,7 @@
  "apps/backend/src/scripts/self-upgrade.ts#alreadyDone": 1,
  "apps/backend/src/scripts/setup-waits.ts#(anonymous)": 1,
  "apps/backend/src/scripts/temporal-setup.ts#(anonymous)": 3,
- "apps/backend/src/scripts/temporal-setup.ts#temporalSetupStep": 1,
+ "apps/backend/src/scripts/temporal-setup.ts#setUpTemporalFromSettings": 1,
  "apps/backend/src/worker-cluster.ts#(anonymous)": 2,
  "apps/backend/src/worker-cluster.ts#CheckWorkloadActivity": 1,
  "apps/backend/src/worker-cluster.ts#machineGone": 1,

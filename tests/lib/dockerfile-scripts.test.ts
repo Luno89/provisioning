@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, posix, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
@@ -29,5 +29,34 @@ describe('the scripts the app image runs while it builds', () => {
     const dockerfile = readFileSync(join(REPO, 'Dockerfile'), 'utf8');
     expect(copiedScripts(dockerfile).length).toBeGreaterThan(0);
     expect(missingBeside(dockerfile, (path) => readFileSync(join(REPO, path), 'utf8'))).toEqual([]);
+  });
+});
+
+function workspacesOf(repo: string): string[] {
+  const { workspaces } = JSON.parse(readFileSync(join(repo, 'package.json'), 'utf8')) as { workspaces: string[] };
+  return workspaces.flatMap((pattern) => {
+    if (!pattern.endsWith('/*')) return [pattern];
+    const parent = pattern.slice(0, -2);
+    return readdirSync(join(repo, parent)).map((name) => `${parent}/${name}`).filter((folder) => existsSync(join(repo, folder, 'package.json')));
+  }).sort();
+}
+
+function uninstalled(dockerfile: string, workspaces: readonly string[]): string[] {
+  const install = dockerfile.search(/^RUN npm ci\b/m);
+  if (install < 0) return ['the Dockerfile runs no npm ci'];
+  const before = dockerfile.slice(0, install);
+  return workspaces.filter((workspace) => !new RegExp(`^COPY\\s+(?:--\\S+\\s+)*${workspace.replaceAll('/', '\\/')}\\/package\\.json\\s+${workspace.replaceAll('/', '\\/')}\\/?$`, 'm').test(before))
+    .map((workspace) => `${workspace}/package.json is not copied before npm ci, so the image installs nothing ${workspace} needs and does not link it`);
+}
+
+describe('the workspaces the app image installs', () => {
+  it('names a workspace whose package.json is not copied before npm ci', () => {
+    expect(uninstalled('COPY apps/a/package.json apps/a/\nRUN npm ci\nCOPY packages/b/package.json packages/b/\n', ['apps/a', 'packages/b'])).toEqual(['packages/b/package.json is not copied before npm ci, so the image installs nothing packages/b needs and does not link it']);
+  });
+
+  it('copies every workspace\'s package.json before npm ci', () => {
+    const workspaces = workspacesOf(REPO);
+    expect(workspaces).toContain('packages/environments');
+    expect(uninstalled(readFileSync(join(REPO, 'Dockerfile'), 'utf8'), workspaces)).toEqual([]);
   });
 });

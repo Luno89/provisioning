@@ -37,7 +37,7 @@ export interface Context {
   failures?: Record<string, number>;
 }
 
-const NAMED = /\.(component|contract|container)\.test\.[a-z]+$/;
+const NAMED = /\.(component|contract|dependency|container)\.test\.[a-z]+$/;
 const INTEGRATION = /\.integration\.test\.[a-z]+$/;
 
 export const ASSEMBLES = /^apps\/backend\/src\/[a-z-]+\/wiring\/[^/]+\.ts$|^apps\/(backend|local-agent)\/src\/index\.ts$|^apps\/local-agent\/src\/agent-work\.ts$/;
@@ -49,6 +49,7 @@ export const changedBase = (at: { shipped: string; startShipped: boolean }): str
 export const layerOf = (testFile: string): Layer => {
   if (/-live\.ts$/.test(testFile) || testFile === STARTUP) return 'vm';
   const named = NAMED.exec(testFile)?.[1];
+  if (named === 'dependency') return 'container';
   if (named === 'component' || named === 'contract' || named === 'container') return named;
   return INTEGRATION.test(testFile) ? 'component' : 'unit';
 };

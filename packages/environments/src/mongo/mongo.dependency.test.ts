@@ -8,6 +8,7 @@ import { memoryReporter, stepFailureOf } from '@koala/provision/testing';
 import { MongoClient } from 'mongodb';
 import { dependencyContract } from '../../testing/dependency-contract.js';
 import { scratch } from '../../testing/scratch.js';
+import { portToHandOn } from '@koala/engine-core/testing/ports';
 import { testMongoPlace } from '../../testing/mongo-place.js';
 import { mongoClientFor } from './client.js';
 import { mongo, MONGO_OWN_DATABASES, MONGO_PROCESS_CACHE_GB, mongodRuns, mongoHolderOf, mongoProcess, mongoProcessStep, type MongoPlace } from './mongo.js';
@@ -56,7 +57,8 @@ dependencyContract(mongo, {
     await written(uriOf(place), ['after']);
     await expectWritablePrimary(uriOf(place));
   },
-  held: async (place) => (await mongoHolderOf(place)) !== undefined,
+  pid: (place) => mongoHolderOf(place),
+  ports: (place) => [Number(place.port)],
   left: (place) => existsSync(place.dbPath),
 });
 
@@ -149,7 +151,7 @@ describe('Mongo run as a process for a test layer, by the step root\'s Mongo is'
     const script = join(await folder(), 'holder-before-its-lock');
     await writeFile(script, '#!/bin/sh\nwhile :; do sleep 1; done\n');
     await chmod(script, 0o755);
-    const place = { binary: script, dbPath, port: '45678' };
+    const place = { binary: script, dbPath, port: String(await portToHandOn()) };
     const left = spawn(script, ['--port', place.port, '--dbpath', dbPath, '--replSet', 'rs0'], { stdio: 'ignore' });
     left.once('error', () => undefined);
     expect(existsSync(join(dbPath, 'mongod.lock'))).toBe(false);
@@ -168,9 +170,9 @@ describe('Mongo run as a process for a test layer, by the step root\'s Mongo is'
     const script = join(await folder(), 'holder-elsewhere');
     await writeFile(script, '#!/bin/sh\nwhile :; do sleep 1; done\n');
     await chmod(script, 0o755);
-    const other = spawn(script, ['--port', '45679', '--dbpath', join(await folder(), 'other'), '--replSet', 'rs0'], { stdio: 'ignore' });
+    const other = spawn(script, ['--port', String(await portToHandOn()), '--dbpath', join(await folder(), 'other'), '--replSet', 'rs0'], { stdio: 'ignore' });
     try {
-      await mongo.step({ binary: script, dbPath, port: '45678' }).remove({ commands: localCommands(process.env) }, { line: () => undefined });
+      await mongo.step({ binary: script, dbPath, port: String(await portToHandOn()) }).remove({ commands: localCommands(process.env) }, { line: () => undefined });
       expect(other.exitCode).toBeNull();
       expect(other.signalCode).toBeNull();
     } finally {

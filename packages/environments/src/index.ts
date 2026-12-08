@@ -1,5 +1,4 @@
-export { descriptionOf, registerDescription, stepOf, type Description, type RemovableWhenAbsent, type StepRecord, type WorldContext } from './registry.js';
-export { defineDependency, type Dependency, type DependencyStep } from './dependency.js';
+export { describedBy, descriptionOf, registerDescription, stepOf, type Description, type RemovableWhenAbsent, type StepRecord, type WorldContext } from './registry.js';
+export { defineDependency, recordOf, type Dependency, type DependencyStep } from './dependency.js';
 export { alive, DISK_TESTS, runEnv, runFolder, runOf, runOfEnv, runStamp, RUN_VARIABLE, TESTS_FOLDER, vmFolderOf, type TestRun } from './run.js';
 export { appliedOf, appliedStep, recordApplied, recordApplying, runFolderStep, sameRecord, type AppliedState, type Recorded } from './applied.js';
-import './descriptions.js';

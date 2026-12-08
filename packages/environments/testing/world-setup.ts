@@ -26,7 +26,7 @@ export async function startWorld(options: WorldOptions): Promise<() => Promise<v
     runFolderStep(disk, 'run-disk-folder'),
     ...(sweep ? [leftoversStep(run, { ...leftovers, alsoIn: [DISK_TESTS] })] : []),
     await roomStep({ id: 'room', for: 'a test run', path: outer, needs: RUN_NEEDS }),
-    ...world.map((record) => appliedStep(disk, record)),
+    ...await Promise.all(world.map((record) => appliedStep(disk, record))),
   ];
   await runSteps(steps, ctx, reporter);
   const before = process.env.TMPDIR;
@@ -48,7 +48,7 @@ export interface WorldPiece {
 export async function applyWorld(pieces: readonly WorldPiece[], env: NodeJS.ProcessEnv = process.env, root: string = DISK_TESTS): Promise<() => Promise<void>> {
   const run = runOfEnv(env, root);
   const ctx: WorldContext = { commands: localCommands(process.env) };
-  const steps = pieces.map((piece) => appliedStep(run, piece.record, piece.step));
+  const steps = await Promise.all(pieces.map((piece) => appliedStep(run, piece.record, piece.step)));
   try {
     await runSteps(steps, ctx, reporter);
   } catch (err) {

@@ -22,6 +22,10 @@
     "./testing": {
       "types": "./testing/index.ts",
       "default": "./testing/index.ts"
+    },
+    "./testing/temporal-setup": {
+      "types": "./testing/temporal-setup.ts",
+      "default": "./testing/temporal-setup.ts"
     }
   },
   "dependencies": {

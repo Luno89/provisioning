@@ -3,8 +3,8 @@ import { fileURLToPath } from 'node:url';
 import dotenv from 'dotenv';
 import { buildAppImage } from './gate-runs.js';
 import { devFile, devGatewayTls, devTemporalCa } from './dev-temporal.js';
-import { answers, envArgs, minioReady, minioRun, temporal, temporalCli } from './split-stack.js';
-import { DEV_TEMPORAL_ADDRESS, dropSuiteDatabase, firstAdmin, readySuiteNamespace, suiteRoot, type FirstAdmin, type SuiteRoot } from './suite-root.js';
+import { answers, envArgs, minioReady, minioRun, temporalCli } from './split-stack.js';
+import { DEV_TEMPORAL_ADDRESS, dropSuiteDatabase, firstAdmin, readySuiteNamespace, suiteRoot, wipeSuiteNamespace, type FirstAdmin, type SuiteRoot } from './suite-root.js';
 import { unreachedPlatformServices } from '../../apps/backend/src/platform/testing/platform-services.js';
 import { portToHandOn } from '@koala/engine-core/testing/ports';
 import { until } from './until.js';
@@ -47,7 +47,7 @@ export async function startOwnStack(suite: string, log: (line: string) => void =
       await hostContainers.remove(name);
     }
     await dropSuiteDatabase(root).catch(() => undefined);
-    try { await temporal(['namespace', 'delete', '--namespace', namespace, '--yes']); } catch { /* never made */ }
+    await wipeSuiteNamespace(namespace);
   };
   const files = minioRun(filesPort);
   const env = {
