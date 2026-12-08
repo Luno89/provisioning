@@ -6,14 +6,15 @@ import { localCommands, removeSteps, roomStep, runSteps, terminalReporter, type 
 import { RUN_NEEDS, THIS_CHECKOUT } from '@koala/provision/testing';
 import { appliedStep, DISK_TESTS, runEnv, runFolder, runFolderStep, runOf, runOfEnv, TESTS_FOLDER, type RemovableWhenAbsent, type StepRecord, type TestRun, type WorldContext } from '../src/index.js';
 import { planSaid, planWorld } from '../src/plan.js';
-import { goneRunsOf, leftoversStep, type LeftoversOptions } from './leftovers.js';
+import { goneRunsOf, LEFTOVERS_ID, leftoversStep, type LeftoversOptions } from './leftovers.js';
 
 export type Say = (text: string) => void;
 
 const sayOnStderr: Say = (text) => { process.stderr.write(`${text}\n`); };
 
-async function planned(steps: readonly Step<WorldContext>[], ctx: WorldContext, run: TestRun, roots: readonly string[], say: Say): Promise<void> {
-  const actions = await planWorld(steps, ctx, [], await goneRunsOf(run, roots));
+async function planned(steps: readonly Step<WorldContext>[], ctx: WorldContext, say: Say, sweeping?: { run: TestRun; roots: readonly string[] }): Promise<void> {
+  const gone = sweeping ? await goneRunsOf(sweeping.run, sweeping.roots) : [];
+  const actions = await planWorld(sweeping ? steps.filter((step) => step.id !== LEFTOVERS_ID) : steps, ctx, [], gone);
   if (actions.length > 0) say(planSaid(actions));
 }
 
@@ -39,7 +40,7 @@ export async function startWorld(options: WorldOptions): Promise<() => Promise<v
     await roomStep({ id: 'room', for: 'a test run', path: outer, needs: RUN_NEEDS }),
     ...world.map((record) => appliedStep(disk, record)),
   ];
-  await planned(steps, ctx, run, [run.root, DISK_TESTS], say);
+  await planned(steps, ctx, say, sweep ? { run, roots: [run.root, DISK_TESTS] } : undefined);
   await runSteps(steps, ctx, reporter);
   const before = process.env.TMPDIR;
   process.env.TMPDIR = runFolder(run);
@@ -62,7 +63,7 @@ export async function applyWorld(pieces: readonly WorldPiece[], env: NodeJS.Proc
   const ctx: WorldContext = { commands: localCommands(process.env) };
   const steps = pieces.map((piece) => appliedStep(run, piece.record, piece.step));
   try {
-    await planned(steps, ctx, run, [root], say);
+    await planned(steps, ctx, say);
     await runSteps(steps, ctx, reporter);
   } catch (err) {
     await removeSteps(steps, ctx, reporter);

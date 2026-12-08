@@ -7,11 +7,13 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { sharedTmp } from '@koala/engine-core/testing/shared';
 import { portToHandOn } from '@koala/engine-core/testing/ports';
 import { localCommands, removeSteps, runSteps, waiting, waitUntil } from '@koala/provision';
-import { memoryReporter } from '@koala/provision/testing';
+import { memoryReporter, THIS_CHECKOUT } from '@koala/provision/testing';
 import { failingRecord, fileRecord, gatedRecord } from './world-test-steps.js';
-import { applyWorld } from './world-setup.js';
+import { applyWorld, startWorld } from './world-setup.js';
 import { testMongoPlace } from './mongo-place.js';
 import { leftoversStep } from './leftovers.js';
+import { APPLIED, RECORD } from '../src/applied.js';
+import { checkoutFolder } from '../src/run.js';
 import { appliedOf, appliedStep, MONGO_DESCRIPTION, mongodRuns, mongoProcess, registerDescription, RUN_VARIABLE, runEnv, runFolder, runFolderStep, runOf, runStamp, sameRecord, stepOf, vmFolderOf, type Recorded, type StepRecord, type TestRun } from '../src/index.js';
 
 const children: ChildProcess[] = [];
@@ -285,6 +287,62 @@ describe('what a run applied', () => {
     killed.maker.kill('SIGKILL');
     await ended(killed.maker);
     await expect(sweep(ours)).rejects.toThrow(`gone test run ${killed.run.pid} was killed while applying the test file ${join(files, 'never-made')}, and its remove failed: ${refuse} says not yet; a description's remove must succeed when what it makes is absent or half made`);
+  });
+});
+
+const DEAD_PID = 2_000_000_000;
+
+async function goneRunIn(root: string, checkout: string, records: readonly StepRecord[]): Promise<string> {
+  const path = join(checkoutFolder(root, checkout), String(DEAD_PID));
+  await mkdir(path, { recursive: true });
+  await writeFile(join(path, RECORD), JSON.stringify({ pid: DEAD_PID, started: '1' }));
+  await writeFile(join(path, APPLIED), JSON.stringify(records.map((record) => ({ ...record, state: 'applied' }))));
+  return path;
+}
+
+describe('the plan a world says', () => {
+  const unregistered: StepRecord = { description: 'plan-never-registered', place: { name: 'x' } };
+
+  it('leaves a gone run out of what a world without the sweep plans, and does not refuse on its unregistered record', async () => {
+    const root = join(tmpdir(), 'koala-tests');
+    const path = await goneRunIn(root, THIS_CHECKOUT, [unregistered]);
+    const said: string[] = [];
+    try {
+      const remove = await startWorld({ sweep: false, say: (text) => said.push(text) });
+      await remove();
+      expect(said.join('\n')).not.toContain('left by gone test run');
+    } finally {
+      await rm(path, { recursive: true, force: true });
+    }
+  });
+
+  it('shows each leftover of a gone run once when the sweep is in the world: its own line, not also the leftovers step', async () => {
+    const root = join(tmpdir(), 'koala-tests');
+    const record = fileRecord(await made('koala-plan-left-'), 'left');
+    await writeFile(record.place.path ?? '', 'left by a gone run');
+    const path = await goneRunIn(root, THIS_CHECKOUT, [record]);
+    const said: string[] = [];
+    try {
+      const remove = await startWorld({ say: (text) => said.push(text) });
+      await remove();
+      const lines = said.join('\n').split('\n');
+      expect(lines.filter((line) => line === `- remove ${stepOf(record).title}: left by gone test run ${DEAD_PID}`)).toHaveLength(1);
+      expect(lines.some((line) => line.includes("What this checkout's gone test runs left"))).toBe(false);
+    } finally {
+      await rm(path, { recursive: true, force: true });
+    }
+  });
+
+  it('plans no gone run for a layer piece, which has no sweep, and does not refuse on its unregistered record', async () => {
+    const root = await made('koala-pieces-gone-');
+    const run = await runOf(process.pid, root, 'pieces-gone-checkout');
+    await runSteps([runFolderStep(run)], ctx, memoryReporter());
+    await goneRunIn(root, 'pieces-gone-checkout', [unregistered]);
+    const record = fileRecord(await made('koala-pieces-gone-files-'), 'piece');
+    const said: string[] = [];
+    const remove = await applyWorld([{ record }], runEnv(run), root, (text) => said.push(text));
+    expect(said).toEqual([`+ create ${stepOf(record).title}: ${record.place.path ?? ''} is not made`]);
+    await remove();
   });
 });
 

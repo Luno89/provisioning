@@ -9,6 +9,7 @@ import type { GoneRun } from '../src/plan.js';
 import { type RemovableWhenAbsent, type WorldContext } from '../src/registry.js';
 import { alive, checkoutFolder, checkoutKey, gone, notOurs, ranBy, readOr, statOf, type TestRun } from '../src/run.js';
 
+export const LEFTOVERS_ID = 'leftovers';
 const DELETED = ' (deleted)';
 
 interface Leftover {
@@ -164,7 +165,7 @@ async function leftovers(run: TestRun, options: LeftoversOptions, ctx: WorldCont
 
 export function leftoversStep(run: TestRun, options: LeftoversOptions = {}): Step<WorldContext> {
   return {
-    id: 'leftovers',
+    id: LEFTOVERS_ID,
     title: `What this checkout's gone test runs left${options.containers ? ', containers included' : ''}`,
     async check(ctx) {
       const found = await leftovers(run, options, ctx);
