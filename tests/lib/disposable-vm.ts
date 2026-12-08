@@ -30,6 +30,7 @@ import { cachedDownload } from './cached-download.js';
 import { createHash } from 'crypto';
 import { vmImageOf, type VmImage, type VmOs } from './vm-images.js';
 import { monitorRefusal } from './vm-monitor.js';
+import { keepWhenAsked, VM_FACTS_FILE } from './failure-evidence.js';
 
 const CACHE_DIR = path.join(path.dirname(new URL(import.meta.url).pathname), '..', '.vm-cache');
 const PINS_FILE = path.join(path.dirname(new URL(import.meta.url).pathname), '..', '..', 'dependencies.pins.json');
@@ -288,7 +289,9 @@ export async function createDisposableVm(name: string, options: DisposableVmOpti
   const qemuPid = async (): Promise<number | undefined> =>
     (fssync.existsSync(pidPath) ? Number((await fs.readFile(pidPath, 'utf8')).trim()) || undefined : undefined);
   const tunnels: Followed[] = [];
+  await fs.writeFile(path.join(workDir, VM_FACTS_FILE), JSON.stringify({ name, port: sshPort, username: image.user }));
   const destroy = async () => {
+    await keepWhenAsked(workDir);
     for (const tunnel of tunnels) tunnel.stop('SIGTERM');
     const pid = await qemuPid();
     if (pid && running(pid)) process.kill(pid, 'SIGKILL');
@@ -374,6 +377,7 @@ export async function attachDisposableVm(state: VmState): Promise<DisposableVm |
   const pid = await pidIn(state.workDir);
   if (!pid || !running(pid) || !fssync.existsSync(state.monitorPath)) return undefined;
   const destroy = async () => {
+    await keepWhenAsked(state.workDir);
     if (running(pid)) process.kill(pid, 'SIGKILL');
     await fs.rm(state.workDir, { recursive: true, force: true });
     await fs.rm(state.monitorPath, { force: true });
