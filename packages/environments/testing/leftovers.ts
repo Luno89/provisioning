@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { removeSteps, waiting, waitUntil, type CommandRunner, type Progress, type Reporter, type Step } from '@koala/provision';
 import { containersOn } from '@koala/provision/testing';
 import { APPLIED, appliedOf, CHECKOUT_FILE, forgetIn, RECORD, type Recorded } from '../src/applied.js';
+import type { GoneRun } from '../src/plan.js';
 import { descriptionOf, type RemovableWhenAbsent, type WorldContext } from '../src/registry.js';
 import { alive, checkoutFolder, checkoutKey, gone, notOurs, ranBy, readOr, statOf, type TestRun } from '../src/run.js';
 
@@ -56,28 +57,39 @@ async function leftApplied(path: string, whose: string, ctx: WorldContext): Prom
   }];
 }
 
-async function goneRunFolders(folder: string, whose: (pid: number) => string, ctx: WorldContext): Promise<Leftover[]> {
+export async function goneRuns(folder: string, whose: (pid: number) => string = (pid) => `gone test run ${pid}`): Promise<GoneRun[]> {
   const names = await readOr(() => readdir(folder), gone) ?? [];
-  const found: Leftover[] = [];
+  const found: GoneRun[] = [];
   for (const name of names) {
     const owner = await runOfFolder(folder, name);
     if (!owner || await alive(owner.pid, owner.started)) continue;
     const path = join(folder, name);
-    found.push(...await leftApplied(path, whose(owner.pid), ctx));
-    found.push({ said: `removed the folder of ${whose(owner.pid)}: ${path}`, remove: async () => { await rm(path, { recursive: true, force: true }); } });
+    found.push({ pid: owner.pid, whose: whose(owner.pid), path, records: await appliedOf(path) });
+  }
+  return found;
+}
+
+export async function goneRunsOf(run: TestRun, roots: readonly string[]): Promise<GoneRun[]> {
+  const found: GoneRun[] = [];
+  for (const root of roots) {
+    found.push(...await goneRuns(checkoutFolder(root, run.checkout)));
+    const own = checkoutKey(run.checkout);
+    for (const key of await readOr(() => readdir(root), gone) ?? []) {
+      if (key === own) continue;
+      const folder = join(root, key);
+      const checkout = await readOr(() => readFile(join(folder, CHECKOUT_FILE), 'utf8'), gone);
+      if (checkout === undefined || existsSync(checkout)) continue;
+      found.push(...await goneRuns(folder, (pid) => `test run ${pid} of ${checkout}, a checkout that is gone`));
+    }
   }
   return found;
 }
 
 async function leftFolders(run: TestRun, root: string, ctx: WorldContext): Promise<Leftover[]> {
-  const found = await goneRunFolders(checkoutFolder(root, run.checkout), (pid) => `gone test run ${pid}`, ctx);
-  const own = checkoutKey(run.checkout);
-  for (const key of await readOr(() => readdir(root), gone) ?? []) {
-    if (key === own) continue;
-    const folder = join(root, key);
-    const checkout = await readOr(() => readFile(join(folder, CHECKOUT_FILE), 'utf8'), gone);
-    if (checkout === undefined || existsSync(checkout)) continue;
-    found.push(...await goneRunFolders(folder, (pid) => `test run ${pid} of ${checkout}, a checkout that is gone`, ctx));
+  const found: Leftover[] = [];
+  for (const one of await goneRunsOf(run, [root])) {
+    found.push(...await leftApplied(one.path, one.whose, ctx));
+    found.push({ said: `removed the folder of ${one.whose}: ${one.path}`, remove: async () => { await rm(one.path, { recursive: true, force: true }); } });
   }
   return found;
 }
