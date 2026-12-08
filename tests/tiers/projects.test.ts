@@ -24,6 +24,13 @@ describe('the projects a workspace gets', () => {
     expect((Array.isArray(setup) ? setup : []).filter((file) => file.endsWith('-guard.ts')).map((file) => file.split('/').pop())).toEqual([guard]);
   });
 
+  it.each(['unit', 'component', 'contract', 'container', 'integration'])('hold the %s layer to starting dependencies only through the product, in its tests and its global setup', (name) => {
+    const test = projects.find((one) => one.test?.name === name)?.test;
+    const names = (files: unknown): string[] => (Array.isArray(files) ? files : [files]).map((file) => String(file).split('/').pop() ?? '');
+    expect(names(test?.setupFiles)).toContain('own-dependencies.ts');
+    expect(names(test?.globalSetup)[0]).toBe('own-dependencies-setup.ts');
+  });
+
   it('give a plain *.test file to unit alone', () => {
     const owners = projects.filter((one) => matches(one.test?.include ?? [], pattern('unit').replace('.unit', '')) && !matches(one.test?.exclude ?? [], pattern('unit').replace('.unit', ''))).map((one) => one.test?.name);
     expect(owners).toEqual(['unit']);

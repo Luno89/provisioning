@@ -29,4 +29,16 @@ describe('the guard of each layer', () => {
     expect(ran.code).toBe(1);
     expect(ran.stdout + ran.stderr).toContain('only the layer\'s global setup starts k3s, k3d, docker or temporal');
   });
+
+  it('refuses a test that starts a dependency itself, naming the file and sending it to the product\'s step', async () => {
+    const ran = await run('integration', 'starts-docker-itself.dependency.fixture.ts');
+    expect(ran.code).toBe(1);
+    expect(ran.stdout + ran.stderr).toContain('starts-docker-itself.dependency.fixture.ts starts docker run itself; a test starts a dependency only through the product\'s step for it (packages/provision)');
+  });
+
+  it('lets a test start a dependency through the product\'s own code', async () => {
+    const ran = await run('integration', 'starts-through-product.dependency.fixture.ts');
+    expect(ran.stdout + ran.stderr).not.toContain('starts a dependency only through');
+    expect(ran.code).toBe(0);
+  });
 });
