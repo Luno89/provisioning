@@ -11,6 +11,7 @@ RUN ARCH=$(dpkg --print-architecture) && \
     unzip -q terraform.zip terraform && rm terraform.zip && \
     cp helm helm-linux && chmod +x kubectl helm helm-linux terraform
 COPY scripts/terraform-providers.sh /build/terraform-providers.sh
+COPY scripts/lib/fetched.sh /build/lib/fetched.sh
 RUN sh /build/terraform-providers.sh /tools/terraform-providers
 
 FROM node:22-bookworm-slim AS deps
