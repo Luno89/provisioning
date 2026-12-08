@@ -3,6 +3,7 @@ import { join, relative } from 'node:path';
 import type { ExtraEnd } from './graph.js';
 
 const URL_AT = /(?:\$\{[A-Za-z_][A-Za-z0-9_]*\}|\$[A-Za-z_][A-Za-z0-9_]*|https?:\/\/[^/"'\s]+)(\/[^"'\s?]*)/g;
+const FETCHED_CALL = /(?:^|[;&|({]\s*|\b(?:if|then|do|while|until)\s+|!\s*)fetched\s/;
 const DATA = /\s(-d|--data(-binary|-raw|-urlencode)?|-F|--form|--json)\s/;
 const FUNCTION = /^\s*(?:function\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*\(\)\s*\{?\s*$/;
 
@@ -37,7 +38,7 @@ export function shellEnds(root: string, file: string): ExtraEnd[] {
   const lines = text.split('\n');
   const ends: ExtraEnd[] = [];
   for (const command of commandsOf(text)) {
-    if (!/\b(curl|fetched)\b/.test(command.text)) continue;
+    if (!/\bcurl\b/.test(command.text) && !FETCHED_CALL.test(command.text.trim())) continue;
     const method = /\s(?:-X|--request)\s+([A-Z]+)/.exec(command.text)?.[1] ?? (DATA.test(command.text) ? 'POST' : 'GET');
     for (const found of command.text.matchAll(URL_AT)) {
       const path = found[1]!.replace(/\$\{[^}]+\}|\$[A-Za-z_][A-Za-z0-9_]*/g, ':*').replace(/\/+$/, '') || '/';
