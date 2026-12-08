@@ -1,10 +1,10 @@
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { mkdir, readdir, readFile, readlink, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, readlink, rename, rm, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { CommandRunner } from '../src/commands.js';
-import type { Progress, Step } from '../src/steps.js';
+import { removeSteps, type Progress, type Reporter, type Step } from '../src/steps.js';
 import { waiting, waitUntil } from '../src/wait-until.js';
 import { containersOn } from './containers.js';
 
@@ -13,6 +13,7 @@ export const TESTS_FOLDER = 'koala-tests';
 export const DISK_TESTS = join(homedir(), '.cache', TESTS_FOLDER);
 const RECORD = '.run';
 const CHECKOUT_FILE = 'checkout';
+const APPLIED = 'applied.json';
 const DELETED = ' (deleted)';
 
 export interface TestRun {
@@ -24,6 +25,26 @@ export interface TestRun {
 
 export interface WorldContext {
   commands: CommandRunner;
+}
+
+export interface StepRecord {
+  description: string;
+  place: Record<string, string>;
+}
+
+export type Description = (place: Record<string, string>) => Step<WorldContext>;
+
+const descriptions = new Map<string, Description>();
+
+export function registerDescription(id: string, describe: Description): void {
+  if (descriptions.has(id)) throw new Error(`a description ${id} is registered already; each description is registered once`);
+  descriptions.set(id, describe);
+}
+
+export function stepOf(record: StepRecord): Step<WorldContext> {
+  const describe = descriptions.get(record.description);
+  if (!describe) throw new Error(`no description ${record.description} is registered, so what a test run applied with it (${JSON.stringify(record.place)}) cannot be removed`);
+  return describe(record.place);
 }
 
 interface Leftover {
@@ -69,6 +90,44 @@ export async function runOf(pid: number, root: string, checkout: string): Promis
   return { root, checkout, pid, started: stat.started };
 }
 
+const sameRecord = (one: StepRecord, other: StepRecord): boolean => JSON.stringify(one) === JSON.stringify(other);
+
+export async function appliedOf(folder: string): Promise<StepRecord[]> {
+  const text = await readOr(() => readFile(join(folder, APPLIED), 'utf8'), gone);
+  return text === undefined ? [] : JSON.parse(text) as StepRecord[];
+}
+
+async function writeApplied(folder: string, records: readonly StepRecord[]): Promise<void> {
+  const path = join(folder, APPLIED);
+  await writeFile(`${path}.next`, JSON.stringify(records));
+  await rename(`${path}.next`, path);
+}
+
+export async function recordApplied(run: TestRun, record: StepRecord): Promise<void> {
+  const folder = runFolder(run);
+  await writeApplied(folder, [...await appliedOf(folder), record]);
+}
+
+async function forgetApplied(run: TestRun, record: StepRecord): Promise<void> {
+  const folder = runFolder(run);
+  await writeApplied(folder, (await appliedOf(folder)).filter((one) => !sameRecord(one, record)));
+}
+
+export function appliedStep(run: TestRun, record: StepRecord): Step<WorldContext> {
+  const step = stepOf(record);
+  return {
+    ...step,
+    async apply(ctx, progress) {
+      await step.apply(ctx, progress);
+      await recordApplied(run, record);
+    },
+    async remove(ctx, progress) {
+      await step.remove?.(ctx, progress);
+      await forgetApplied(run, record);
+    },
+  };
+}
+
 export function runFolderStep(run: TestRun, id = 'run-folder'): Step<WorldContext> {
   const folder = runFolder(run);
   return {
@@ -81,6 +140,8 @@ export function runFolderStep(run: TestRun, id = 'run-folder'): Step<WorldContex
       await writeFile(join(folder, RECORD), JSON.stringify({ pid: run.pid, started: run.started }));
     },
     async remove(_ctx, progress) {
+      const held = await appliedOf(folder);
+      if (held.length > 0) throw new Error(`${folder} still holds what test run ${run.pid} applied: ${held.map((record) => stepOf(record).title).join(', ')}; it is kept so the next run removes them`);
       await rm(folder, { recursive: true, force: true });
       progress.line(`removed ${folder}`);
     },
@@ -93,27 +154,45 @@ async function runOfFolder(folder: string, name: string): Promise<{ pid: number;
   return record === undefined ? { pid: Number(name) } : JSON.parse(record) as { pid: number; started: string };
 }
 
-async function goneRunFolders(folder: string, said: (pid: number) => string): Promise<Leftover[]> {
+const forwarding = (progress: Progress): Reporter => ({
+  started: () => undefined,
+  alreadyDone: () => undefined,
+  line: (_step, text) => progress.line(text),
+  done: () => undefined,
+  failed: () => undefined,
+});
+
+async function leftApplied(path: string, whose: string, ctx: WorldContext): Promise<Leftover[]> {
+  const steps = (await appliedOf(path)).map(stepOf);
+  if (steps.length === 0) return [];
+  return [{
+    said: `removed what ${whose} applied, the last first: ${[...steps].reverse().map((step) => step.title).join(', ')}`,
+    remove: (progress) => removeSteps(steps, ctx, forwarding(progress)),
+  }];
+}
+
+async function goneRunFolders(folder: string, whose: (pid: number) => string, ctx: WorldContext): Promise<Leftover[]> {
   const names = await readOr(() => readdir(folder), gone) ?? [];
   const found: Leftover[] = [];
   for (const name of names) {
     const owner = await runOfFolder(folder, name);
     if (!owner || await alive(owner.pid, owner.started)) continue;
     const path = join(folder, name);
-    found.push({ said: `${said(owner.pid)}: ${path}`, remove: async () => { await rm(path, { recursive: true, force: true }); } });
+    found.push(...await leftApplied(path, whose(owner.pid), ctx));
+    found.push({ said: `removed the folder of ${whose(owner.pid)}: ${path}`, remove: async () => { await rm(path, { recursive: true, force: true }); } });
   }
   return found;
 }
 
-async function leftFolders(run: TestRun, root: string): Promise<Leftover[]> {
-  const found = await goneRunFolders(checkoutFolder(root, run.checkout), (pid) => `removed the folder of gone test run ${pid}`);
+async function leftFolders(run: TestRun, root: string, ctx: WorldContext): Promise<Leftover[]> {
+  const found = await goneRunFolders(checkoutFolder(root, run.checkout), (pid) => `gone test run ${pid}`, ctx);
   const own = checkoutKey(run.checkout);
   for (const key of await readOr(() => readdir(root), gone) ?? []) {
     if (key === own) continue;
     const folder = join(root, key);
     const checkout = await readOr(() => readFile(join(folder, CHECKOUT_FILE), 'utf8'), gone);
     if (checkout === undefined || existsSync(checkout)) continue;
-    found.push(...await goneRunFolders(folder, (pid) => `removed the folder of test run ${pid} of ${checkout}, a checkout that is gone`));
+    found.push(...await goneRunFolders(folder, (pid) => `test run ${pid} of ${checkout}, a checkout that is gone`, ctx));
   }
   return found;
 }
@@ -197,7 +276,7 @@ export interface LeftoversOptions {
 
 async function leftovers(run: TestRun, options: LeftoversOptions, ctx: WorldContext): Promise<Leftover[]> {
   const folders: Leftover[] = [];
-  for (const root of [run.root, ...(options.alsoIn ?? [])]) folders.push(...await leftFolders(run, root));
+  for (const root of [run.root, ...(options.alsoIn ?? [])]) folders.push(...await leftFolders(run, root, ctx));
   return [...await leftProcesses(run), ...folders, ...(options.containers ? await leftContainers(run, ctx.commands) : [])];
 }
 

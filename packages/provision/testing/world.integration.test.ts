@@ -10,7 +10,7 @@ import { localCommands } from '../src/local-commands.js';
 import { removeSteps, runSteps } from '../src/steps.js';
 import { waiting, waitUntil } from '../src/wait-until.js';
 import { memoryReporter } from './memory-reporter.js';
-import { leftoversStep, RUN_VARIABLE, runEnv, runFolder, runFolderStep, runOf, vmFolderOf, type TestRun } from './world.js';
+import { appliedOf, appliedStep, leftoversStep, registerDescription, RUN_VARIABLE, runEnv, runFolder, runFolderStep, runOf, vmFolderOf, type StepRecord, type TestRun } from './world.js';
 
 const children: ChildProcess[] = [];
 const folders: string[] = [];
@@ -49,6 +49,20 @@ async function world(): Promise<{ root: string; checkout: string; ours: TestRun 
   const checkout = await made('koala-checkout-');
   return { root, checkout, ours: await runOf(process.pid, root, checkout) };
 }
+
+registerDescription('test-file', (place) => ({
+  id: `test-file-${place.name ?? ''}`,
+  title: `the test file ${place.path ?? ''}`,
+  check: async () => (existsSync(place.path ?? '') ? { done: true } : { done: false, why: `${place.path ?? ''} is not made` }),
+  async apply() { await writeFile(place.path ?? '', 'made by a world step'); },
+  async remove(_ctx, progress) {
+    if (place.refuse && existsSync(place.refuse)) throw new Error(`${place.refuse} says not yet`);
+    await rm(place.path ?? '', { force: true });
+    progress.line(`removed ${place.path ?? ''}`);
+  },
+}));
+
+const fileRecord = (folder: string, name: string, refuse?: string): StepRecord => ({ description: 'test-file', place: { name, path: join(folder, name), ...(refuse ? { refuse } : {}) } });
 
 const sweep = async (run: TestRun) => {
   const reporter = memoryReporter();
@@ -155,6 +169,67 @@ describe('the leftovers of this checkout\'s gone runs', () => {
     await ended(stranded);
     expect(stranded.signalCode).toBe('SIGKILL');
     expect(said.some((line) => line.startsWith(`stopped process ${stranded.pid} (node vitest infinity), whose worktree ${join(worktree, 'apps')} is gone`))).toBe(true);
+  });
+});
+
+describe('what a run applied', () => {
+  it('is removed by the next run when the run was killed after its second of three applies: the two, the last first, each said', async () => {
+    const { root, checkout, ours } = await world();
+    const files = await made('koala-world-files-');
+    const killed = await runningIn(root, checkout);
+    const [first, second, third] = ['first', 'second', 'third'].map((name) => fileRecord(files, name)) as [StepRecord, StepRecord, StepRecord];
+    await runSteps([first, second].map((record) => appliedStep(killed.run, record)), ctx, memoryReporter());
+    expect(await appliedOf(runFolder(killed.run))).toEqual([first, second]);
+    killed.maker.kill('SIGKILL');
+    await ended(killed.maker);
+    const said = await sweep(ours);
+    expect(existsSync(third.place.path ?? '')).toBe(false);
+    expect(existsSync(first.place.path ?? '')).toBe(false);
+    expect(existsSync(second.place.path ?? '')).toBe(false);
+    expect(existsSync(runFolder(killed.run))).toBe(false);
+    const applied = said.filter((line) => !line.startsWith('stopped process'));
+    expect(applied).toEqual([
+      `removed ${second.place.path ?? ''}`,
+      `removed ${first.place.path ?? ''}`,
+      `removed what gone test run ${killed.run.pid} applied, the last first: the test file ${second.place.path ?? ''}, the test file ${first.place.path ?? ''}`,
+      `removed the folder of gone test run ${killed.run.pid}: ${runFolder(killed.run)}`,
+    ]);
+  });
+
+  it('is removed by the run itself when it ends, and a removal that fails keeps the run\'s folder and its list for the next run', async () => {
+    const { root, checkout, ours } = await world();
+    const files = await made('koala-world-files-');
+    const refuse = join(files, 'refuse');
+    await writeFile(refuse, 'not yet');
+    const ending = await runningIn(root, checkout);
+    const kept = fileRecord(files, 'kept', refuse);
+    const gone = fileRecord(files, 'gone');
+    const steps = [runFolderStep(ending.run), appliedStep(ending.run, kept), appliedStep(ending.run, gone)];
+    await runSteps(steps, ctx, memoryReporter());
+    const reporter = memoryReporter();
+    await expect(removeSteps(steps, ctx, reporter)).rejects.toThrow(/says not yet/);
+    expect(existsSync(gone.place.path ?? '')).toBe(false);
+    expect(existsSync(kept.place.path ?? '')).toBe(true);
+    expect(await appliedOf(runFolder(ending.run))).toEqual([kept]);
+    const refused = reporter.reported.find((entry) => entry.kind === 'failed' && entry.id === 'run-folder');
+    expect(refused?.kind === 'failed' ? refused.why : 'the run folder was removed').toContain(`still holds what test run ${ending.run.pid} applied: the test file ${kept.place.path ?? ''}`);
+    await rm(refuse);
+    ending.maker.kill('SIGKILL');
+    await ended(ending.maker);
+    await sweep(ours);
+    expect(existsSync(kept.place.path ?? '')).toBe(false);
+    expect(existsSync(runFolder(ending.run))).toBe(false);
+  });
+
+  it('cannot be removed with a description no one registered, and says so rather than dropping it', async () => {
+    const { root, checkout, ours } = await world();
+    const killed = await runningIn(root, checkout);
+    await writeFile(join(runFolder(killed.run), 'applied.json'), JSON.stringify([{ description: 'never-registered', place: { path: '/nowhere' } }]));
+    killed.maker.kill('SIGKILL');
+    await ended(killed.maker);
+    const reporter = memoryReporter();
+    await expect(runSteps([leftoversStep(ours)], ctx, reporter)).rejects.toThrow(/no description never-registered is registered/);
+    expect(existsSync(join(runFolder(killed.run), 'applied.json'))).toBe(true);
   });
 });
 

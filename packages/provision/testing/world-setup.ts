@@ -8,12 +8,13 @@ import { roomStep } from '../src/room.js';
 import { removeSteps, runSteps, type Step } from '../src/steps.js';
 import { terminalReporter } from '../src/terminal-reporter.js';
 import { RUN_NEEDS } from './footprint.js';
-import { DISK_TESTS, leftoversStep, runEnv, runFolder, runFolderStep, runOf, TESTS_FOLDER, type LeftoversOptions, type WorldContext } from './world.js';
+import { appliedStep, DISK_TESTS, leftoversStep, runEnv, runFolder, runFolderStep, runOf, TESTS_FOLDER, type LeftoversOptions, type StepRecord, type WorldContext } from './world.js';
 
 const reporter = terminalReporter({ write: (text: string) => process.stderr.write(text) });
 
 export interface WorldOptions extends LeftoversOptions {
   sweep?: boolean;
+  world?: readonly StepRecord[];
 }
 
 export async function startWorld(options: WorldOptions): Promise<() => Promise<void>> {
@@ -21,12 +22,14 @@ export async function startWorld(options: WorldOptions): Promise<() => Promise<v
   const run = await runOf(process.pid, join(outer, TESTS_FOLDER), THIS_CHECKOUT);
   const ctx: WorldContext = { commands: localCommands(process.env) };
   await mkdir(DISK_TESTS, { recursive: true });
-  const { sweep = true, ...leftovers } = options;
+  const { sweep = true, world = [], ...leftovers } = options;
+  const disk = { ...run, root: DISK_TESTS };
   const steps: Step<WorldContext>[] = [
     runFolderStep(run),
-    runFolderStep({ ...run, root: DISK_TESTS }, 'run-disk-folder'),
+    runFolderStep(disk, 'run-disk-folder'),
     ...(sweep ? [leftoversStep(run, { ...leftovers, alsoIn: [DISK_TESTS] })] : []),
     await roomStep({ id: 'room', for: 'a test run', path: outer, needs: RUN_NEEDS }),
+    ...world.map((record) => appliedStep(disk, record)),
   ];
   await runSteps(steps, ctx, reporter);
   const before = process.env.TMPDIR;
