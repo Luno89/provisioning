@@ -2,32 +2,24 @@ import { existsSync } from 'node:fs';
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { sharedTmp } from '@koala/engine-core/testing/shared';
-import { localCommands, runSteps } from '@koala/provision';
+import { localCommands, runSteps, wipeSteps } from '@koala/provision';
 import { memoryReporter, stepFailureOf } from '@koala/provision/testing';
 import { dependencyContract } from '../../testing/dependency-contract.js';
-import { testCaddyPlace } from '../../testing/caddy-place.js';
+import { caddyHostsServed, testCaddyPlace } from '../../testing/caddy-place.js';
 import { pinnedImage } from '../../testing/pinned-image.js';
 import { scratch } from '../../testing/scratch.js';
 import type { WorldContext } from '../registry.js';
 import { caddy, caddyAdminAnswer, loadCaddyfile, ROOT_CADDY_ADMIN_SOCKET, type CaddyPlace } from './caddy.js';
 
 const ctx: WorldContext = { commands: localCommands(process.env) };
-const { folder } = scratch('kc-', ctx, sharedTmp());
+const { folder } = scratch('kc-', ctx, '/tmp');
 
 const adminOf = (place: CaddyPlace) => ({ socket: join(place.folder, 'admin', 'admin.sock') });
-
-const hostsIn = (config: unknown): string[] => {
-  if (Array.isArray(config)) return config.flatMap(hostsIn);
-  if (config === null || typeof config !== 'object') return [];
-  return Object.entries(config).flatMap(([key, value]) => (key === 'host' && Array.isArray(value) ? value.map(String) : hostsIn(value)));
-};
 
 const WIPED = '.wiped.test';
 
 async function served(place: CaddyPlace): Promise<string[]> {
-  const answer = await caddyAdminAnswer(adminOf(place), 'GET', '/config/');
-  return hostsIn(JSON.parse(answer.body)).filter((host) => host.endsWith(WIPED)).sort();
+  return caddyHostsServed(adminOf(place), WIPED);
 }
 
 async function reload(place: CaddyPlace): Promise<void> {
@@ -71,6 +63,20 @@ describe('root\'s Caddy run as a container for a test layer, by the step root\'s
       await runSteps([step], ctx, memoryReporter());
       const image = (await ctx.commands.run({ command: 'docker', args: ['inspect', '-f', '{{.Config.Image}}', place.name] }, { line: () => undefined })).stdout.trim();
       expect(image).toBe(pinnedImage('ghcr.io/luno89/nowrinkles/caddy'));
+    } finally {
+      await step.remove(ctx, { line: () => undefined });
+    }
+  });
+
+  it('says in its report what an unscoped wipe took: every person\'s route, and the base config put back', async () => {
+    const place = testCaddyPlace(join(await folder(), 'caddy'));
+    const step = caddy.step(place);
+    try {
+      await runSteps([step], ctx, memoryReporter());
+      await writeFile(join(place.folder, 'apps', `one${WIPED}.caddy`), `http://one${WIPED} {\n\trespond "one"\n}\n`);
+      const reporter = memoryReporter();
+      await wipeSteps([step], ctx, reporter, {});
+      expect(reporter.linesOf('caddy')).toEqual([`removed every person's route and reloaded the base config (${join(place.folder, 'apps', `one${WIPED}.caddy`)})`]);
     } finally {
       await step.remove(ctx, { line: () => undefined });
     }

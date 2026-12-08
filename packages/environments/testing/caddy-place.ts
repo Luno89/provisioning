@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
-import type { CaddyPlace } from '../src/caddy/caddy.js';
+import { runStamp } from '../src/run.js';
+import { caddyAdminAnswer, type CaddyAdmin, type CaddyPlace } from '../src/caddy/caddy.js';
 import { pinnedImage } from './pinned-image.js';
 
 export const ROOT_CADDYFILE = join(import.meta.dirname, '..', '..', '..', 'Caddyfile');
@@ -24,4 +25,17 @@ export function testCaddyPlace(folder: string, options: TestCaddyOptions = {}): 
     env: JSON.stringify({ INGRESS_DOMAIN: 'people.example', APP_DOMAIN: 'app.example', MESH_DOMAIN: 'mesh.example', ...options.env }),
     args: JSON.stringify(options.args ?? ['--network', 'none']),
   };
+}
+
+export const runCaddyFolder = (name: string, env: NodeJS.ProcessEnv = process.env): string => join('/tmp', `koala-${runStamp(env)}-${name}`);
+
+const hostsIn = (config: unknown): string[] => {
+  if (Array.isArray(config)) return config.flatMap(hostsIn);
+  if (config === null || typeof config !== 'object') return [];
+  return Object.entries(config).flatMap(([key, value]) => (key === 'host' && Array.isArray(value) ? value.map(String) : hostsIn(value)));
+};
+
+export async function caddyHostsServed(admin: CaddyAdmin, suffix: string): Promise<string[]> {
+  const answer = await caddyAdminAnswer(admin, 'GET', '/config/');
+  return hostsIn(JSON.parse(answer.body)).filter((host) => host.endsWith(suffix)).sort();
 }

@@ -34,9 +34,26 @@ export function caddyAdminAnswer(admin: CaddyAdmin, method: string, path: string
 export const loadCaddyfile = (admin: CaddyAdmin, caddyfile: string): Promise<Answer> =>
   caddyAdminAnswer(admin, 'POST', '/load', caddyfile, { 'Content-Type': 'text/caddyfile', 'Cache-Control': 'must-revalidate' });
 
+const UNIX_SOCKET_PATH_BYTES = 107;
+
+const PERMANENT_CODES: ReadonlySet<string> = new Set(['ENAMETOOLONG', 'EACCES', 'EPERM', 'ENOTDIR', 'EINVAL']);
+
+export function socketPathProblem(socket: string): string | undefined {
+  const bytes = Buffer.byteLength(socket);
+  return bytes > UNIX_SOCKET_PATH_BYTES ? `Caddy's admin socket would be ${socket}, which is ${bytes} bytes, and a unix socket's path holds at most ${UNIX_SOCKET_PATH_BYTES}; place Caddy in a shorter folder` : undefined;
+}
+
+export function adminFailureOf(error: unknown, admin: CaddyAdmin): Error | undefined {
+  const code = (error as { code?: unknown } | null)?.code;
+  if (typeof code !== 'string' || !PERMANENT_CODES.has(code)) return undefined;
+  return new Error(`Caddy's admin API at ${'socket' in admin ? admin.socket : admin.url} cannot be reached by waiting (${code}): ${error instanceof Error ? error.message : String(error)}`, { cause: error });
+}
+
 export function caddyAnswers(admin: CaddyAdmin): () => Promise<StepState> {
   return async () => {
-    const answer = await caddyAdminAnswer(admin, 'GET', '/config/');
+    const problem = 'socket' in admin ? socketPathProblem(admin.socket) : undefined;
+    if (problem) throw new Error(problem);
+    const answer = await caddyAdminAnswer(admin, 'GET', '/config/').catch((err: unknown) => { throw adminFailureOf(err, admin) ?? err; });
     if (answer.status !== 200) throw Object.assign(new Error(`it answered ${answer.status}`), { status: answer.status });
     return { done: true };
   };
@@ -65,8 +82,11 @@ export function caddyWipe<Context>(caddy: RootCaddy): (ctx: Context, progress: P
     }
     const answer = await loadCaddyfile(caddy.admin(), await readFile(caddy.caddyfile, 'utf8'));
     if (answer.status !== 200) throw new Error(`Caddy refused its base config from ${caddy.caddyfile} (${answer.status}): ${answer.body.trim()}`);
-    const which = scope.mark === undefined ? 'every route' : `the routes stamped ${scope.mark}`;
-    progress.line(removed.length > 0 ? `removed ${which}: ${removed.join(', ')}; loaded the base config` : `${which}: none to remove; loaded the base config`);
+    if (scope.mark === undefined) {
+      progress.line(`removed every person's route and reloaded the base config${removed.length > 0 ? ` (${removed.join(', ')})` : ' (there were none)'}`);
+      return;
+    }
+    progress.line(removed.length > 0 ? `removed the routes stamped ${scope.mark}: ${removed.join(', ')}; reloaded the base config` : `the routes stamped ${scope.mark}: none to remove; reloaded the base config`);
   };
 }
 
@@ -78,8 +98,6 @@ export function rootCaddyStep<Context extends ServiceContext>(provider: Provider
 
 export type CaddyPlace = { image: string; name: string; folder: string; caddyfile: string; tls: string; env: string; args: string };
 
-const UNIX_SOCKET_PATH_BYTES = 107;
-
 const PLACE_KEYS = ['image', 'name', 'folder', 'caddyfile', 'tls', 'env', 'args'] as const;
 
 export function caddyPlaceOf(place: Readonly<Record<string, string>>): CaddyPlace {
@@ -87,14 +105,23 @@ export function caddyPlaceOf(place: Readonly<Record<string, string>>): CaddyPlac
   if (image === undefined || name === undefined || folder === undefined || caddyfile === undefined || tls === undefined || env === undefined || args === undefined) {
     throw new Error(`a Caddy container is placed by its ${PLACE_KEYS.join(', ')}; ${JSON.stringify(place)} lacks ${PLACE_KEYS.filter((key) => place[key] === undefined).join(', ')}`);
   }
-  const socket = join(folder, 'admin', 'admin.sock');
-  if (Buffer.byteLength(socket) > UNIX_SOCKET_PATH_BYTES) throw new Error(`Caddy's admin socket would be ${socket}, which is ${Buffer.byteLength(socket)} bytes, and a unix socket's path holds at most ${UNIX_SOCKET_PATH_BYTES}; place Caddy in a shorter folder`);
   return { image, name, folder, caddyfile, tls, env, args };
 }
 
 export const ROOT_CADDY_FOLDERS = ['tls', 'apps', 'instances', 'instance-sites', 'log', 'admin'] as const;
 
-const READ_ONLY = new Set(['tls', 'apps', 'instances', 'instance-sites']);
+export interface CaddyMount { folder: (typeof ROOT_CADDY_FOLDERS)[number]; inside: string; writable: boolean }
+
+export const ROOT_CADDYFILE_INSIDE = '/etc/caddy/Caddyfile';
+
+export const ROOT_CADDY_MOUNTS: readonly CaddyMount[] = [
+  { folder: 'tls', inside: '/etc/caddy/tls', writable: false },
+  { folder: 'apps', inside: '/etc/caddy/apps', writable: false },
+  { folder: 'instances', inside: '/etc/caddy/instances', writable: false },
+  { folder: 'instance-sites', inside: '/etc/caddy/instance-sites', writable: false },
+  { folder: 'admin', inside: '/run/caddy-admin', writable: true },
+  { folder: 'log', inside: '/var/log/caddy', writable: true },
+];
 
 const recordOfStrings = (text: string, what: string): Record<string, string> => {
   const parsed: unknown = JSON.parse(text);
@@ -102,7 +129,7 @@ const recordOfStrings = (text: string, what: string): Record<string, string> => 
   return parsed as Record<string, string>;
 };
 
-export const caddyAdminOf = (place: CaddyPlace): CaddyAdmin => ({ socket: join(place.folder, 'admin', 'admin.sock') });
+export const caddyAdminOf = (place: CaddyPlace): { socket: string } => ({ socket: join(place.folder, 'admin', 'admin.sock') });
 
 export interface CaddyContainer extends Provider<ContainerContext> {
   place: CaddyPlace;
@@ -117,6 +144,8 @@ async function prepare(place: CaddyPlace): Promise<void> {
 }
 
 export function caddyContainer(place: CaddyPlace): CaddyContainer {
+  const problem = socketPathProblem(caddyAdminOf(place).socket);
+  if (problem) throw new Error(problem);
   const args = JSON.parse(place.args) as string[];
   const env = recordOfStrings(place.env, 'env');
   const inside = containerProvider({
@@ -125,8 +154,8 @@ export function caddyContainer(place: CaddyPlace): CaddyContainer {
     run: [
       ...throwawayLabel(), ...args,
       ...Object.entries(env).flatMap(([name, value]) => ['-e', `${name}=${value}`]),
-      '-v', `${join(place.folder, 'Caddyfile')}:/etc/caddy/Caddyfile:ro,z`,
-      ...ROOT_CADDY_FOLDERS.flatMap((inner) => ['-v', `${join(place.folder, inner)}:${inner === 'admin' ? '/run/caddy-admin' : inner === 'log' ? '/var/log/caddy' : `/etc/caddy/${inner}`}${READ_ONLY.has(inner) ? ':ro,z' : ':z'}`]),
+      '-v', `${join(place.folder, 'Caddyfile')}:${ROOT_CADDYFILE_INSIDE}:ro,z`,
+      ...ROOT_CADDY_MOUNTS.flatMap((mount) => ['-v', `${join(place.folder, mount.folder)}:${mount.inside}:${mount.writable ? 'z' : 'ro,z'}`]),
     ],
     command: ['caddy', 'run', '--adapter', 'caddyfile', '--config', '/etc/caddy/Caddyfile'],
   });
