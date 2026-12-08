@@ -5,7 +5,7 @@ import { removeSteps, waiting, waitUntil, type CommandRunner, type Progress, typ
 import { containersOn } from '@koala/provision/testing';
 import '../src/descriptions.js';
 import { appliedOf, CHECKOUT_FILE, forgetIn, leftStepOf, RECORD, type Recorded } from '../src/applied.js';
-import type { GoneRun } from '../src/plan.js';
+import type { GoneRun, PlannedAction } from '../src/plan.js';
 import { type RemovableWhenAbsent, type WorldContext } from '../src/registry.js';
 import { alive, checkoutFolder, checkoutKey, gone, notOurs, ranBy, readOr, statOf, type TestRun } from '../src/run.js';
 
@@ -14,6 +14,7 @@ const DELETED = ' (deleted)';
 
 interface Leftover {
   said: string;
+  plan?: { id: string; title: string; why: string };
   remove(progress: Progress): Promise<void>;
 }
 
@@ -131,6 +132,7 @@ async function leftProcesses(run: TestRun): Promise<Leftover[]> {
     if (!stat) continue;
     found.push({
       said: `stopped process ${pid} (${cmdline}), ${reason}`,
+      plan: { id: `stray-process-${pid}`, title: `process ${pid} (${cmdline})`, why: reason },
       async remove() {
         try {
           process.kill(pid, 'SIGKILL');
@@ -147,8 +149,8 @@ async function leftProcesses(run: TestRun): Promise<Leftover[]> {
 async function leftContainers(run: TestRun, commands: CommandRunner): Promise<Leftover[]> {
   const containers = containersOn(commands);
   return [
-    ...(await containers.throwawayOrphans(run.checkout)).map((name) => ({ said: `removed throwaway container ${name}, whose test run is gone`, remove: () => containers.remove(name) })),
-    ...(await containers.throwawayOrphanNetworks(run.checkout)).map((name) => ({ said: `removed throwaway network ${name}, whose test run is gone`, remove: () => containers.removeNetwork(name) })),
+    ...(await containers.throwawayOrphans(run.checkout)).map((name) => ({ said: `removed throwaway container ${name}, whose test run is gone`, plan: { id: `stray-container-${name}`, title: `throwaway container ${name}`, why: 'its test run is gone' }, remove: () => containers.remove(name) })),
+    ...(await containers.throwawayOrphanNetworks(run.checkout)).map((name) => ({ said: `removed throwaway network ${name}, whose test run is gone`, plan: { id: `stray-network-${name}`, title: `throwaway network ${name}`, why: 'its test run is gone' }, remove: () => containers.removeNetwork(name) })),
   ];
 }
 
@@ -161,6 +163,11 @@ async function leftovers(run: TestRun, options: LeftoversOptions, ctx: WorldCont
   const folders: Leftover[] = [];
   for (const root of [run.root, ...(options.alsoIn ?? [])]) folders.push(...await leftFolders(run, root, ctx));
   return [...await leftProcesses(run), ...folders, ...(options.containers ? await leftContainers(run, ctx.commands) : [])];
+}
+
+export async function strayActions(run: TestRun, options: LeftoversOptions, ctx: WorldContext): Promise<PlannedAction[]> {
+  const strays = [...await leftProcesses(run), ...(options.containers ? await leftContainers(run, ctx.commands) : [])];
+  return strays.flatMap((one) => (one.plan ? [{ ...one.plan, action: 'remove' as const }] : []));
 }
 
 export function leftoversStep(run: TestRun, options: LeftoversOptions = {}): Step<WorldContext> {

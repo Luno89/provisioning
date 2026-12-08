@@ -25,7 +25,7 @@ export async function planWorld(steps: readonly Step<WorldContext>[], ctx: World
       const step = leftStepOf(run.path, run.whose, record);
       actions.push({ id: step.id, title: step.title, action: 'remove', why: `left by ${run.whose}` });
     }
-    if (run.records.length === 0) actions.push({ id: `run-folder-${run.pid}`, title: `the folder of ${run.whose}`, action: 'remove', why: `${run.path} is left behind` });
+    actions.push({ id: `run-folder-${run.pid}`, title: `the folder of ${run.whose}`, action: 'remove', why: `${run.path} is left behind` });
   }
   for (const record of recorded) {
     const step = stepOf(record);

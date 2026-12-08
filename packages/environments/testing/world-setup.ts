@@ -6,15 +6,16 @@ import { localCommands, removeSteps, roomStep, runSteps, terminalReporter, type 
 import { RUN_NEEDS, THIS_CHECKOUT } from '@koala/provision/testing';
 import { appliedStep, DISK_TESTS, runEnv, runFolder, runFolderStep, runOf, runOfEnv, TESTS_FOLDER, type RemovableWhenAbsent, type StepRecord, type TestRun, type WorldContext } from '../src/index.js';
 import { planSaid, planWorld } from '../src/plan.js';
-import { goneRunsOf, LEFTOVERS_ID, leftoversStep, type LeftoversOptions } from './leftovers.js';
+import { goneRunsOf, LEFTOVERS_ID, leftoversStep, strayActions, type LeftoversOptions } from './leftovers.js';
 
 export type Say = (text: string) => void;
 
 const sayOnStderr: Say = (text) => { process.stderr.write(`${text}\n`); };
 
-async function planned(steps: readonly Step<WorldContext>[], ctx: WorldContext, say: Say, sweeping?: { run: TestRun; roots: readonly string[] }): Promise<void> {
+async function planned(steps: readonly Step<WorldContext>[], ctx: WorldContext, say: Say, sweeping?: { run: TestRun; roots: readonly string[]; options: LeftoversOptions }): Promise<void> {
   const gone = sweeping ? await goneRunsOf(sweeping.run, sweeping.roots) : [];
   const actions = await planWorld(sweeping ? steps.filter((step) => step.id !== LEFTOVERS_ID) : steps, ctx, [], gone);
+  if (sweeping) actions.unshift(...await strayActions(sweeping.run, sweeping.options, ctx));
   if (actions.length > 0) say(planSaid(actions));
 }
 
@@ -24,31 +25,33 @@ export interface WorldOptions extends LeftoversOptions {
   sweep?: boolean;
   world?: readonly StepRecord[];
   say?: Say;
+  outer?: string;
+  disk?: string;
+  env?: NodeJS.ProcessEnv;
 }
 
 export async function startWorld(options: WorldOptions): Promise<() => Promise<void>> {
-  const outer = tmpdir();
+  const { sweep = true, world = [], say = sayOnStderr, outer = tmpdir(), disk: diskRoot = DISK_TESTS, env = process.env, ...leftovers } = options;
   const run = await runOf(process.pid, join(outer, TESTS_FOLDER), THIS_CHECKOUT);
   const ctx: WorldContext = { commands: localCommands(process.env) };
-  await mkdir(DISK_TESTS, { recursive: true });
-  const { sweep = true, world = [], say = sayOnStderr, ...leftovers } = options;
-  const disk = { ...run, root: DISK_TESTS };
+  await mkdir(diskRoot, { recursive: true });
+  const disk = { ...run, root: diskRoot };
   const steps: Step<WorldContext>[] = [
     runFolderStep(run),
     runFolderStep(disk, 'run-disk-folder'),
-    ...(sweep ? [leftoversStep(run, { ...leftovers, alsoIn: [DISK_TESTS] })] : []),
+    ...(sweep ? [leftoversStep(run, { ...leftovers, alsoIn: [diskRoot] })] : []),
     await roomStep({ id: 'room', for: 'a test run', path: outer, needs: RUN_NEEDS }),
     ...world.map((record) => appliedStep(disk, record)),
   ];
-  await planned(steps, ctx, say, sweep ? { run, roots: [run.root, DISK_TESTS] } : undefined);
+  await planned(steps, ctx, say, sweep ? { run, roots: [run.root, diskRoot], options: { ...leftovers, alsoIn: [diskRoot] } } : undefined);
   await runSteps(steps, ctx, reporter);
-  const before = process.env.TMPDIR;
-  process.env.TMPDIR = runFolder(run);
-  process.env[SHARED_VARIABLE] ??= outer;
-  Object.assign(process.env, runEnv(run));
+  const before = env.TMPDIR;
+  env.TMPDIR = runFolder(run);
+  env[SHARED_VARIABLE] ??= outer;
+  Object.assign(env, runEnv(run));
   return async () => {
-    if (before === undefined) delete process.env.TMPDIR;
-    else process.env.TMPDIR = before;
+    if (before === undefined) delete env.TMPDIR;
+    else env.TMPDIR = before;
     await removeSteps(steps, ctx, reporter);
   };
 }

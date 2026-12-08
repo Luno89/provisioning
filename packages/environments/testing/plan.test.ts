@@ -38,14 +38,15 @@ describe('the plan of a world', () => {
 
     expect(actions.map((one) => [one.id, one.action])).toEqual([
       ['test-file-left', 'remove'],
+      [`run-folder-${DEAD}`, 'remove'],
       ['test-file-drifted', 'remove'],
       ['test-file-done', 'keep'],
       ['test-file-todo', 'create'],
     ]);
     expect(actions[0]?.why).toBe(`left by gone test run ${DEAD}`);
-    expect(actions[1]?.why).toBe(`drift: this run recorded it, but ${drifted.place.path} is not made`);
-    expect(actions[2]?.why).toBe('already there');
-    expect(actions[3]?.why).toBe(`${todo.place.path} is not made`);
+    expect(actions[2]?.why).toBe(`drift: this run recorded it, but ${drifted.place.path} is not made`);
+    expect(actions[3]?.why).toBe('already there');
+    expect(actions[4]?.why).toBe(`${todo.place.path} is not made`);
     expect(existsSync(todo.place.path ?? '')).toBe(false);
     expect(existsSync(left.place.path ?? '')).toBe(true);
   });
