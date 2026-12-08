@@ -1,5 +1,5 @@
 import { readdir, readFile } from 'node:fs/promises';
-import { waiting, waitUntil, type Progress, type ServiceContext } from '@koala/provision';
+import { waiting, waitUntil, type Progress, type Provider, type ServiceContext } from '@koala/provision';
 import { alive, gone, readOr } from './run.js';
 
 export type CommandLine = readonly string[];
@@ -29,4 +29,13 @@ export async function stopHeld(ctx: ServiceContext, pid: number, what: string, p
   }
   await waitUntil(`${what} to stop`, async () => ((await alive(pid)) ? waiting('it still runs') : true), undefined, ctx.wait);
   progress.line(`stopped ${what}`);
+}
+
+export interface PlacedProcess<Place> extends Provider<ServiceContext> {
+  place: Place;
+  address(): string;
+  pid(): number;
+  onEnded(listener: (why: string) => void): void;
+  stop(ctx: ServiceContext, progress: Progress): Promise<void>;
+  remove(ctx: ServiceContext, progress: Progress): Promise<void>;
 }

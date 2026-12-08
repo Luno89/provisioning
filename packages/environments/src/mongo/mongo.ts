@@ -3,7 +3,7 @@ import { dirname, join } from 'node:path';
 import { bytes, composedEnvironment, freeAt, processProvider, serviceStep, type ComposeContext, type ComposeProject, type ProcessProvider, type Progress, type Provider, type ServiceContext, type Step, type StepState, type WipeScope } from '@koala/provision';
 import { mongoClientFor } from './client.js';
 import { ensureReplicaSet, replicaSetProblem } from './replica-set.js';
-import { argumentAfter, commandLineOf, processNaming, stopHeld, type CommandLine } from '../held.js';
+import { argumentAfter, commandLineOf, processNaming, stopHeld, type CommandLine, type PlacedProcess } from '../held.js';
 import { alive, gone, readOr } from '../run.js';
 import { defineDependency } from '../dependency.js';
 import type { WorldContext } from '../registry.js';
@@ -74,14 +74,8 @@ export function mongoPlaceOf(place: Readonly<Record<string, string>>): MongoPlac
   return { binary, dbPath, port };
 }
 
-export interface MongoProcess extends Provider<ServiceContext> {
-  place: MongoPlace;
-  address(): string;
+export interface MongoProcess extends PlacedProcess<MongoPlace> {
   uri(): string;
-  pid(): number;
-  onEnded(listener: (why: string) => void): void;
-  stop(ctx: ServiceContext, progress: Progress): Promise<void>;
-  remove(ctx: ServiceContext, progress: Progress): Promise<void>;
 }
 
 async function nearest(path: string): Promise<string> {

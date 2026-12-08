@@ -1,30 +1,19 @@
 import { spawn } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
-import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { chmod, mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
-import { localCommands, removeSteps, runSteps, type ServiceContext, type Step } from '@koala/provision';
+import { describe, expect, it } from 'vitest';
+import { localCommands, runSteps, type ServiceContext } from '@koala/provision';
 import { memoryReporter, stepFailureOf } from '@koala/provision/testing';
 import { MongoClient } from 'mongodb';
 import { dependencyContract } from '../../testing/dependency-contract.js';
+import { scratch } from '../../testing/scratch.js';
 import { testMongoPlace } from '../../testing/mongo-place.js';
 import { mongoClientFor } from './client.js';
 import { mongo, MONGO_OWN_DATABASES, MONGO_PROCESS_CACHE_GB, mongodRuns, mongoHolderOf, mongoProcess, mongoProcessStep, type MongoPlace } from './mongo.js';
 
 const ctx: ServiceContext = {};
-const started: Step<ServiceContext>[] = [];
-const folders: string[] = [];
-afterEach(async () => {
-  await removeSteps(started.splice(0), ctx, memoryReporter());
-  for (const folder of folders.splice(0)) await rm(folder, { recursive: true, force: true });
-});
-
-async function folder(): Promise<string> {
-  const made = await mkdtemp(join(tmpdir(), 'koala-mongo-'));
-  folders.push(made);
-  return made;
-}
+const { started, folder } = scratch('koala-mongo-', ctx);
 
 async function stepFor(dbPath: string) {
   const place = await testMongoPlace(dbPath);

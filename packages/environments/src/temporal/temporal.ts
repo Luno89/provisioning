@@ -11,8 +11,10 @@ import { temporalJwks, temporalToken } from '@koala/engine-core/temporal-auth';
 import { temporalDial } from '@koala/engine-core/temporal-dial';
 import { setUpTemporal, TEMPORAL_SYSTEM_NAMESPACE, temporalSetUpState } from '@koala/engine-core/temporal-setup';
 import { processProvider, runSteps, serviceStep, type ComposeContext, type ProcessProvider, type Progress, type Provider, type Reporter, type ServiceContext, type Step, type StepState, type WipeScope } from '@koala/provision';
-import { argumentAfter, processNaming, stopHeld, type CommandLine } from '../held.js';
+import { argumentAfter, processNaming, stopHeld, type CommandLine, type PlacedProcess } from '../held.js';
 import { tlsInFrontOf, type TlsFront } from './tls-front.js';
+import { defineDependency } from '../dependency.js';
+import type { WorldContext } from '../registry.js';
 
 export const TEMPORAL_TITLE = 'Temporal, answering over TLS';
 
@@ -244,23 +246,19 @@ const tlsDirOf = (folder: string): string => join(folder, 'tls');
 const namesPlace = (cmdline: CommandLine, place: TemporalPlace): boolean =>
   cmdline.includes('start-dev') && argumentAfter(cmdline, '--db-filename') === databaseOf(place.folder) && argumentAfter(cmdline, '--port') === place.port;
 
+export const temporalHolderOf = (place: TemporalPlace): Promise<number | undefined> => processNaming((cmdline) => namesPlace(cmdline, place));
+
 async function stopHolder(ctx: ServiceContext, place: TemporalPlace, progress: Progress): Promise<boolean> {
-  const pid = await processNaming((cmdline) => namesPlace(cmdline, place));
+  const pid = await temporalHolderOf(place);
   if (pid === undefined) return false;
   await stopHeld(ctx, pid, `Temporal ${pid}, which held ${place.folder}`, progress);
   return true;
 }
 
-export interface TemporalProcess extends Provider<ServiceContext> {
-  place: TemporalPlace;
+export interface TemporalProcess extends PlacedProcess<TemporalPlace> {
   at: TemporalAt;
-  address(): string;
   tlsAddress(): string;
   caPath(): string;
-  pid(): number;
-  onEnded(listener: (why: string) => void): void;
-  stop(ctx: ServiceContext, progress: Progress): Promise<void>;
-  remove(ctx: ServiceContext, progress: Progress): Promise<void>;
 }
 
 export function temporalProcess(place: TemporalPlace): TemporalProcess {
@@ -349,4 +347,4 @@ export function temporalProcessStep<Context extends ComposeContext = ComposeCont
 
 export const TEMPORAL_DESCRIPTION = 'temporal';
 
-export const temporalDescription = <Context extends ComposeContext = ComposeContext>(place: Readonly<Record<string, string>>): TemporalProcessStep<Context> => temporalProcessStep<Context>(temporalProcess(temporalPlaceOf(place)));
+export const temporal = defineDependency<TemporalPlace>({ id: TEMPORAL_DESCRIPTION, title: `${TEMPORAL_TITLE}, with its namespace`, placeOf: temporalPlaceOf, step: (place) => temporalProcessStep<WorldContext>(temporalProcess(place)) });

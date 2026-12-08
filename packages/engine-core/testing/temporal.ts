@@ -14,6 +14,7 @@ declare module 'vitest' {
     temporalAddress: string;
     temporalTlsAddress: string;
     temporalCa: string;
+    temporalServerName: string;
   }
 }
 

@@ -11,7 +11,7 @@ import { makeCertificates } from '@koala/engine-core/testing/temporal-tls';
 import { readyNamespace } from '@koala/engine-core/temporal-setup';
 import { ownTemporal, testTemporalPlace, type OwnTemporal, type TemporalTrust } from '@koala/environments/testing';
 
-let server: OwnTemporal;
+let server: OwnTemporal | undefined;
 let env: TestTemporal;
 let rootDir: string;
 let own: TemporalTrust;
@@ -30,8 +30,8 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  await env.teardown();
-  await server.remove();
+  if (env) await env.teardown();
+  await server?.remove();
   await fs.rm(rootDir, { recursive: true, force: true });
 });
 

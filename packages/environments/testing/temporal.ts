@@ -1,7 +1,8 @@
 import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { portToHandOn } from '@koala/engine-core/testing/ports';
-import { temporalServerExecutable } from '@koala/engine-core/testing/shared';
-import type { WorldContext } from '../src/index.js';
+import { sharedTmp, temporalServerExecutable } from '@koala/engine-core/testing/shared';
+import { TESTS_FOLDER, type WorldContext } from '../src/index.js';
 import { TEMPORAL_DESCRIPTION, temporalProcess, temporalProcessStep, type TemporalPlace, type TemporalProcess } from '../src/temporal/index.js';
 import { applyWorld } from './world-setup.js';
 
@@ -25,6 +26,6 @@ export interface OwnTemporal {
 
 export async function ownTemporal(place: TemporalPlace): Promise<OwnTemporal> {
   const temporal = temporalProcess(place);
-  const remove = await applyWorld([{ record: { description: TEMPORAL_DESCRIPTION, place }, step: temporalProcessStep<WorldContext>(temporal) }]);
+  const remove = await applyWorld([{ record: { description: TEMPORAL_DESCRIPTION, place }, step: temporalProcessStep<WorldContext>(temporal) }], process.env, join(sharedTmp(), TESTS_FOLDER));
   return { temporal, trust: { ca: await readFile(temporal.caPath(), 'utf8'), caPath: temporal.caPath(), serverName: TEMPORAL_SERVER_NAME }, remove };
 }

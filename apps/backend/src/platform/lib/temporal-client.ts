@@ -1,4 +1,4 @@
-import type { Client, Connection, WorkflowClientInterceptor } from '@temporalio/client'
+import type { Client, WorkflowClientInterceptor } from '@temporalio/client'
 import { connectTemporal, createClient } from '@koala/engine-core/temporal'
 import { untilTemporalSetUp } from '@koala/engine-core/temporal-setup'
 import { traceWorkflowStarts } from '@koala/engine-core/telemetry'

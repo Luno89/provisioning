@@ -1,37 +1,24 @@
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
-import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { chmod, mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Client, Connection } from '@temporalio/client';
 import protos from '@temporalio/proto';
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { readyNamespace } from '@koala/engine-core/temporal-setup';
 import { temporalServerExecutable } from '@koala/engine-core/testing/shared';
-import { localCommands, removeSteps, runSteps, wipeSteps, type Step } from '@koala/provision';
+import { localCommands, removeSteps, runSteps } from '@koala/provision';
 import { memoryReporter, stepFailureOf } from '@koala/provision/testing';
 import { alive } from '../run.js';
-import { stepOf, type WorldContext } from '../registry.js';
-import '../descriptions.js';
+import type { WorldContext } from '../registry.js';
+import { dependencyContract } from '../../testing/dependency-contract.js';
+import { scratch } from '../../testing/scratch.js';
 import { testTemporalPlace } from '../../testing/temporal.js';
-import { TEMPORAL_DESCRIPTION, temporalDescription, temporalProcess, temporalProcessStep, type TemporalPlace } from './temporal.js';
+import { temporal as temporalDependency, temporalHolderOf, temporalProcess, temporalProcessStep, type TemporalPlace } from './temporal.js';
 
 const ctx: WorldContext = { commands: localCommands(process.env) };
-const started: Step<WorldContext>[] = [];
-const folders: string[] = [];
-const quiet = { line: () => undefined };
-
-afterEach(async () => {
-  await removeSteps(started.splice(0), ctx, memoryReporter());
-  for (const folder of folders.splice(0)) await rm(folder, { recursive: true, force: true });
-});
-
-async function folder(): Promise<string> {
-  const made = await mkdtemp(join(tmpdir(), 'koala-temporal-'));
-  folders.push(made);
-  return made;
-}
+const { started, folder } = scratch('koala-temporal-', ctx);
 
 async function stepFor(place?: Partial<TemporalPlace>) {
   const placed = { ...await testTemporalPlace(join(await folder(), 'temporal')), ...place };
@@ -61,8 +48,12 @@ async function namespaces(address: string): Promise<string[]> {
 const attributesOf = async (address: string, namespace: string): Promise<string[]> =>
   Object.keys((await on(address, (connection) => connection.operatorService.listSearchAttributes({ namespace }))).customAttributes ?? {});
 
+async function temporalDescribed(): Promise<void> {
+  return undefined;
+}
+
 const startsWork = (address: string, namespace: string, ca?: string): Promise<string> => on(address, async (connection) => {
-  const handle = await new Client({ connection, namespace }).workflow.start('temporalDescribed', { taskQueue: `described-${randomUUID()}`, workflowId: `described-${randomUUID()}` });
+  const handle = await new Client({ connection, namespace }).workflow.start(temporalDescribed, { taskQueue: `described-${randomUUID()}`, workflowId: `described-${randomUUID()}` });
   return handle.firstExecutionRunId;
 }, ca);
 
@@ -82,19 +73,26 @@ async function slowToStart(): Promise<string> {
   return script;
 }
 
-describe('Temporal run as a process for a test layer, by the steps root\'s Temporal is', () => {
-  it('starts with its certificate, answers in plaintext and over TLS to its own CA, has the namespace and the search attributes Koala uses, and is left alone the next time', async () => {
-    const { temporal, step } = await stepFor();
-    await runSteps([step], ctx, memoryReporter());
-    const ca = readFileSync(temporal.caPath(), 'utf8');
-    expect(await attributesOf(temporal.address(), 'default')).toEqual(expect.arrayContaining(['KoalaOwner', 'KoalaProject']));
-    expect(await startsWork(temporal.tlsAddress(), 'default', ca)).not.toBe('');
-    expect(await startsWork(temporal.address(), 'default')).not.toBe('');
-    const again = memoryReporter();
-    await runSteps([step], ctx, again);
-    expect(again.reported.map((entry) => entry.kind)).toEqual(['started', 'already-done']);
-  });
+dependencyContract(temporalDependency, {
+  ctx,
+  place: async () => testTemporalPlace(join(await folder(), 'temporal')),
+  own: ['temporal-system'],
+  stamped: { mark: 'k0000aaaa', names: ['k0000aaaa-one', 'k0000aaaa-two', 'k1111bbbb-other'] },
+  emptyMarkRefused: 'a wipe scoped by an empty stamp would delete every namespace; name the stamp, or no scope to wipe everything',
+  write: (place, names) => on(`127.0.0.1:${place.port}`, async (connection) => {
+    for (const namespace of names) await readyNamespace(connection, namespace, () => undefined);
+  }),
+  names: (place) => namespaces(`127.0.0.1:${place.port}`),
+  usable: async (place) => {
+    expect(await attributesOf(`127.0.0.1:${place.port}`, 'default')).toEqual(expect.arrayContaining(['KoalaOwner', 'KoalaProject']));
+    expect(await startsWork(`127.0.0.1:${place.front}`, 'default', readFileSync(join(place.folder, 'tls', 'ca.crt'), 'utf8'))).not.toBe('');
+    expect(await startsWork(`127.0.0.1:${place.port}`, 'default')).not.toBe('');
+  },
+  held: async (place) => (await temporalHolderOf(place)) !== undefined,
+  left: (place) => existsSync(place.folder),
+});
 
+describe('Temporal run as a process for a test layer, by the steps root\'s Temporal is', () => {
   it('is waited for until it answers, however long it takes to start, and is gone once removed', async () => {
     const { place, temporal, step } = await stepFor({ binary: await slowToStart() });
     await runSteps([step], ctx, memoryReporter());
@@ -121,31 +119,6 @@ describe('Temporal run as a process for a test layer, by the steps root\'s Tempo
     const ended = new Promise<string>((done) => { temporal.onEnded(done); });
     process.kill(temporal.pid(), 'SIGKILL');
     expect(await ended).toMatch(/^the test Temporal ended while the run needed it: temporal was killed by SIGKILL/);
-  });
-
-  it('is wiped of one stamp\'s namespaces alone, then of every namespace but Temporal\'s own, and its steps make its namespace again', async () => {
-    const { temporal, step } = await stepFor();
-    await runSteps([step], ctx, memoryReporter());
-    await on(temporal.address(), async (connection) => {
-      for (const namespace of ['k0000aaaa-one', 'k0000aaaa-two', 'k1111bbbb-other']) await readyNamespace(connection, namespace, () => undefined);
-    });
-    const scoped = memoryReporter();
-    await wipeSteps([step], ctx, scoped, { mark: 'k0000aaaa' });
-    expect(await namespaces(temporal.address())).toEqual(['default', 'k1111bbbb-other', 'temporal-system']);
-    expect(scoped.linesOf('temporal')).toEqual(['deleted the namespaces stamped k0000aaaa: k0000aaaa-one, k0000aaaa-two']);
-    await wipeSteps([step], ctx, memoryReporter(), {});
-    expect(await namespaces(temporal.address())).toEqual(['temporal-system']);
-    await runSteps([step], ctx, memoryReporter());
-    expect(await attributesOf(temporal.address(), 'default')).toEqual(expect.arrayContaining(['KoalaOwner', 'KoalaProject']));
-    expect(await startsWork(temporal.address(), 'default')).not.toBe('');
-  });
-
-  it('refuses a wipe scoped by an empty stamp, which would take every namespace, and deletes nothing', async () => {
-    const { temporal, step } = await stepFor();
-    await runSteps([step], ctx, memoryReporter());
-    await on(temporal.address(), (connection) => readyNamespace(connection, 'k0000aaaa-kept', () => undefined));
-    await expect(wipeSteps([step], ctx, memoryReporter(), { mark: '' })).rejects.toThrow('a wipe scoped by an empty stamp would delete every namespace; name the stamp, or no scope to wipe everything');
-    expect(await namespaces(temporal.address())).toContain('k0000aaaa-kept');
   });
 
   it('stops keeping its data, and its step starts it again on it', async () => {
@@ -191,7 +164,7 @@ describe('Temporal run as a process for a test layer, by the steps root\'s Tempo
     other.once('error', () => undefined);
     try {
       const lines: string[] = [];
-      await temporalDescription<WorldContext>(place).remove(ctx, { line: (text) => lines.push(text) });
+      await temporalDependency.step(place).remove(ctx, { line: (text) => lines.push(text) });
       const stopped = !(await alive(left.pid!));
       if (!stopped) left.kill('SIGKILL');
       expect(stopped).toBe(true);
@@ -204,15 +177,4 @@ describe('Temporal run as a process for a test layer, by the steps root\'s Tempo
     }
   });
 
-  it('is removed without fault when nothing of it is there, and by its registered description alone, as a later run removes what a killed one left', async () => {
-    const absent = await testTemporalPlace(join(await folder(), 'never-started'));
-    await stepOf({ description: TEMPORAL_DESCRIPTION, place: absent }).remove(ctx, quiet);
-    expect(existsSync(absent.folder)).toBe(false);
-    const { place, temporal, step } = await stepFor();
-    await runSteps([step], ctx, memoryReporter());
-    const pid = temporal.pid();
-    await stepOf({ description: TEMPORAL_DESCRIPTION, place }).remove(ctx, quiet);
-    expect(await alive(pid)).toBe(false);
-    expect(existsSync(place.folder)).toBe(false);
-  });
 });

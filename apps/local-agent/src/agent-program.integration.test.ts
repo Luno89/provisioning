@@ -17,7 +17,7 @@ const MACHINE_KEY = newClientKey();
 const AGENT = path.join(import.meta.dirname, '..');
 const ENTRY = path.join(import.meta.dirname, 'index.ts');
 
-let server: OwnTemporal;
+let server: OwnTemporal | undefined;
 let env: TestTemporal;
 let certificates: TemporalTrust;
 let front: { address: string };
@@ -32,8 +32,8 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const server of servers) server.close();
-  await env.teardown();
-  await server.remove();
+  if (env) await env.teardown();
+  await server?.remove();
 });
 
 const listening = async (handler?: RequestListener): Promise<{ io: Server; url: string }> => {
