@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Client } from '@temporalio/client';
 import protos from '@temporalio/proto';
@@ -8,6 +9,8 @@ import { connectTemporal } from '@koala/engine-core/temporal';
 import { readyNamespace } from '@koala/engine-core/temporal-setup';
 import { composeCommand, localCommands, runSteps, wipeSteps } from '@koala/provision';
 import { memoryReporter } from '@koala/provision/testing';
+import { caddyAdminAnswer, loadCaddyfile, ROOT_CADDY_ADMIN_SOCKET } from '@koala/environments/caddy';
+import { caddyHostsServed } from '@koala/environments/testing';
 import { composedMongoAdmin, mongoClientFor, replicaSetProblem } from '@koala/environments/mongo';
 import { temporalJwks, temporalToken } from '@koala/engine-core/temporal-auth';
 import { OWNER_ATTRIBUTE, PROJECT_ATTRIBUTE } from '../lib/workflow-owner.js';
@@ -119,6 +122,25 @@ describe('root\'s services from their pinned compose files, on this computer\'s 
       await client.close();
     }
     expect(await provisioned(services, ['mongo'])).toEqual(['mongo already-done']);
+  });
+
+  it('Caddy, from its pinned compose, answers on its admin socket, is wiped of one stamp\'s routes alone, then of every route, and still serves the base config', async () => {
+    const { services } = await world();
+    expect(await provisioned(services, ['caddy'])).toEqual(['caddy done']);
+    const admin = services.caddy.admin;
+    const [apps = ''] = services.caddy.routes;
+    const hosts = async (): Promise<string[]> => caddyHostsServed(admin, '.wiped.test');
+    for (const name of ['k0000aaaa-one', 'k0000aaaa-two', 'k1111bbbb-other']) await writeFile(join(apps, `${name}.caddy`), `http://${name}.wiped.test {\n\trespond "${name}"\n}\n`);
+    const loaded = await loadCaddyfile(admin, readFileSync(services.caddy.caddyfile, 'utf8'));
+    expect(loaded.status, loaded.body).toBe(200);
+    expect(await hosts()).toEqual(['k0000aaaa-one.wiped.test', 'k0000aaaa-two.wiped.test', 'k1111bbbb-other.wiped.test']);
+    const steps = rootServiceSteps(services, ['caddy']);
+    await wipeSteps(steps, { commands }, memoryReporter(), { mark: 'k0000aaaa' });
+    expect(await hosts()).toEqual(['k1111bbbb-other.wiped.test']);
+    await wipeSteps(steps, { commands }, memoryReporter(), {});
+    expect(await hosts()).toEqual([]);
+    expect((await caddyAdminAnswer(admin, 'GET', '/config/admin/listen')).body.trim()).toBe(JSON.stringify(ROOT_CADDY_ADMIN_SOCKET));
+    expect(await provisioned(services, ['caddy'])).toEqual(['caddy already-done']);
   });
 
   it('Headscale starts and answers its health check', async () => {
