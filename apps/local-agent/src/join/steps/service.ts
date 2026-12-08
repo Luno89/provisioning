@@ -1,3 +1,4 @@
+import { JOIN_LAST_STAGE } from '@koala/engine-core/machine-join';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import type { Progress, Step, StepState } from '@koala/provision';
@@ -141,14 +142,14 @@ export async function stopRunningAgent(ctx: JoinContext, say: (line: string) => 
 }
 
 export const systemdServiceStep: Step<JoinContext> = {
-  id: 'service',
+  id: JOIN_LAST_STAGE,
   title: 'Starting the machine agent, now and whenever you log in',
   check: systemdState,
   apply: startWithSystemd,
 };
 
 export const launchdServiceStep: Step<JoinContext> = {
-  id: 'service',
+  id: JOIN_LAST_STAGE,
   title: 'Starting the machine agent, now and whenever you log in',
   check: launchdState,
   apply: startWithLaunchd,

@@ -316,10 +316,27 @@ export function machineAccountsBehaviour(make: () => Promise<Database>): void {
       const { code } = await machines.createJoinCode('bo');
       const outcome = await machines.join(code, { hostname: 'desk', rootDir: '/home/me/koala' });
       if (!outcome.ok) throw new Error(outcome.error);
-      await machines.reportJoinProgress(code, { stage: 'helm', title: 'Installing helm', state: 'done' });
+      await machines.reportJoinProgress(code, { stage: 'service', title: 'Starting it', state: 'done' });
       await machines.joinFinished(outcome.value.deviceId);
       expect(await db.machines.getMachineJoin(createHash('sha256').update(code).digest('hex'))).toBeUndefined();
       expect(await machines.joins('bo')).toEqual([]);
+    });
+
+    it('keeps a join its machine connected during, through every stage before the last, as when the same command runs again on a machine whose agent is running', async () => {
+      const machines = accounts();
+      const { code } = await machines.createJoinCode('bo');
+      const hash = createHash('sha256').update(code).digest('hex');
+      const outcome = await machines.join(code, { hostname: 'desk', rootDir: '/home/me/koala' });
+      if (!outcome.ok) throw new Error(outcome.error);
+      await machines.reportJoinProgress(code, { stage: 'join', title: 'Joining', state: 'done' });
+      await machines.joinFinished(outcome.value.deviceId);
+      expect(await db.machines.getMachineJoin(hash)).toBeDefined();
+      for (const stage of ['mesh', 'k3s-settings', 'k3s', 'helm']) {
+        expect(await machines.reportJoinProgress(code, { stage, title: stage, state: 'already-done' })).toMatchObject({ ok: true });
+      }
+      expect(await db.machines.getMachineJoin(hash)).toBeDefined();
+      expect(await machines.reportJoinProgress(code, { stage: 'service', title: 'Starting it', state: 'done' })).toMatchObject({ ok: true });
+      expect(await db.machines.getMachineJoin(hash)).toBeUndefined();
     });
 
     it('shows a stage that fails after the machine connected, until dismissed', async () => {

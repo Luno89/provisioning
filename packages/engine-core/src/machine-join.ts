@@ -2,6 +2,8 @@ import type { ProgressContract, ProgressState } from './machine-progress.js';
 
 export const JOIN_PROGRESS_PATH = '/api/machines/join-progress';
 
+export const JOIN_LAST_STAGE = 'service';
+
 export const JOIN_PROGRESS: ProgressContract = { lines: false };
 
 export const MACHINE_JOINS_CHANGED = 'machine-joins-changed';

@@ -1,5 +1,5 @@
 import crypto from 'crypto';
-import type { MachineJoinView } from '@koala/engine-core/machine-join';
+import { JOIN_LAST_STAGE, type MachineJoinView } from '@koala/engine-core/machine-join';
 import type { MachineProgress } from '@koala/engine-core/machine-progress';
 import { commandSafeCode } from '../../platform/lib/invite-codes.js';
 
@@ -43,7 +43,7 @@ export const joinDismissable = (join: Pick<MachineJoinCode, 'expiresAt' | 'usedA
   join.progress?.state === 'failed' || join.usedAt !== undefined || joinCodeLapsed(join, now);
 
 export const joinEndsOnConnecting = (join: Pick<MachineJoinCode, 'progress'>): boolean =>
-  join.progress === undefined || join.progress.state === 'done' || join.progress.state === 'already-done';
+  join.progress === undefined || (join.progress.stage === JOIN_LAST_STAGE && (join.progress.state === 'done' || join.progress.state === 'already-done'));
 
 export type MachineAgentState = 'checking' | 'ready' | 'needs-adapter' | 'not-answering';
 
