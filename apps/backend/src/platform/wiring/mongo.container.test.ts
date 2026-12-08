@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from 'node:fs';
-import { chmod, mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -9,7 +9,7 @@ import { MongoClient } from 'mongodb';
 import { clientOptionsFor } from '../lib/collection.js';
 import { leaseMongo } from '../lib/mongo-lease.js';
 import { testMongoPlace } from '../testing/test-mongo.js';
-import { MONGO_PROCESS_CACHE_GB, mongoDescription, mongoProcess, mongoProcessStep } from './mongo.js';
+import { MONGO_PROCESS_CACHE_GB, mongodRuns, mongoDescription, mongoProcess, mongoProcessStep } from './mongo.js';
 
 const ctx: ServiceContext = {};
 const started: Step<ServiceContext>[] = [];
@@ -57,15 +57,6 @@ async function written(uri: string, names: readonly string[]): Promise<void> {
     for (const name of names) await client.db(name).collection('probe').insertOne({ written: true });
   } finally {
     await release();
-  }
-}
-
-async function running(pid: number): Promise<boolean> {
-  try {
-    return !(await readFile(`/proc/${pid}/stat`, 'utf8')).split(') ')[1]?.startsWith('Z');
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return false;
-    throw err;
   }
 }
 
@@ -134,6 +125,26 @@ describe('Mongo run as a process for a test layer, by the step root\'s Mongo is'
     await expectWritablePrimary(mongo.uri());
   });
 
+  it('refuses a wipe scoped by an empty stamp, which would take every database, and drops nothing', async () => {
+    const { mongo, step } = await stepFor(join(await folder(), 'mongo'));
+    await runSteps([step], ctx, memoryReporter());
+    await written(mongo.uri(), ['k0000aaaa_kept']);
+    await expect(wipeSteps([step], ctx, memoryReporter(), { mark: '' })).rejects.toThrow('a wipe scoped by an empty stamp would drop every database; name the stamp, or no scope to wipe everything');
+    expect(await databases(mongo.uri())).toContain('k0000aaaa_kept');
+  });
+
+  it('stops keeping its data and its replica set, and the step starts it again on them', async () => {
+    const { mongo, step } = await stepFor(join(await folder(), 'mongo'));
+    await runSteps([step], ctx, memoryReporter());
+    await written(mongo.uri(), ['kept']);
+    const pid = mongo.pid();
+    await mongo.stop(ctx, { line: () => undefined });
+    expect(await mongodRuns(pid)).toBe(false);
+    await runSteps([step], ctx, memoryReporter());
+    await expectWritablePrimary(mongo.uri());
+    expect(await databases(mongo.uri())).toContain('kept');
+  });
+
   it('is removed without fault when nothing of it is there, and by its description alone, as a later run removes what a killed one left: its mongod stopped and its folder gone', async () => {
     const commands: WorldContext = { commands: localCommands(process.env) };
     const describedAs = mongoDescription<WorldContext>;
@@ -145,7 +156,7 @@ describe('Mongo run as a process for a test layer, by the step root\'s Mongo is'
     await runSteps([step], ctx, memoryReporter());
     const pid = mongo.pid();
     await describedAs(place).remove(commands, { line: () => undefined });
-    expect(await running(pid)).toBe(false);
+    expect(await mongodRuns(pid)).toBe(false);
     expect(existsSync(dbPath)).toBe(false);
   });
 });

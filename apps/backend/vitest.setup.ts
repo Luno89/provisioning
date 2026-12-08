@@ -8,6 +8,9 @@ const stamp = testDatabaseStamp();
 process.env.MONGO_URI = `${inject('mongoUri')}${stamp}`;
 
 afterAll(async () => {
-  await closeTestDatabases();
-  await wipeSteps([mongoProcessStep(mongoProcess(inject('mongoPlace')))], {}, memoryReporter(), { mark: stamp });
+  try {
+    await closeTestDatabases();
+  } finally {
+    await wipeSteps([mongoProcessStep(mongoProcess(inject('mongoPlace')))], {}, memoryReporter(), { mark: stamp });
+  }
 }, 0);

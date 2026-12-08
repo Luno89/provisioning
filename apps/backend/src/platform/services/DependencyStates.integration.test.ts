@@ -89,7 +89,7 @@ describe('the database stopping and starting again', () => {
   let mongo: MongoProcess;
   let step: MongoProcessStep<object>;
   const started = (): Promise<void> => runSteps([step], {}, memoryReporter());
-  const stopped = (): Promise<void> => removeSteps([step], {}, memoryReporter());
+  const stopped = (): Promise<void> => mongo.stop({}, { line: () => undefined });
 
   beforeAll(async () => {
     folder = await mkdtemp(join(tmpdir(), 'koala-dependency-states-'));
@@ -99,7 +99,7 @@ describe('the database stopping and starting again', () => {
   });
 
   afterAll(async () => {
-    if (step) await stopped();
+    if (step) await removeSteps([step], {}, memoryReporter());
     if (folder) await rm(folder, { recursive: true, force: true });
   });
 

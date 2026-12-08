@@ -41,6 +41,7 @@ const isOwn = (name: string): boolean => (MONGO_OWN_DATABASES as readonly string
 
 export function mongoWipe<Context>(address: () => string, signIn?: MongoSignIn<Context>): (ctx: Context, progress: Progress, scope: WipeScope) => Promise<void> {
   return (ctx, progress, scope) => signedIn(ctx, address, signIn, async (client) => {
+    if (scope.mark === '') throw new Error('a wipe scoped by an empty stamp would drop every database; name the stamp, or no scope to wipe everything');
     const { databases } = await client.db('admin').admin().listDatabases({ nameOnly: true });
     const dropped = databases.map((one) => one.name).filter((name) => !isOwn(name) && (scope.mark === undefined || name.startsWith(scope.mark)));
     for (const name of dropped) await client.db(name).dropDatabase();
@@ -73,6 +74,7 @@ export interface MongoProcess extends Provider<ServiceContext> {
   uri(): string;
   pid(): number;
   onEnded(listener: (why: string) => void): void;
+  stop(ctx: ServiceContext, progress: Progress): Promise<void>;
   remove(ctx: ServiceContext, progress: Progress): Promise<void>;
 }
 
@@ -107,12 +109,12 @@ async function holderOf(dbPath: string): Promise<number | undefined> {
   return at >= 0 && cmdline[at + 1] === dbPath ? pid : undefined;
 }
 
-async function stillRuns(pid: number): Promise<boolean> {
+export async function mongodRuns(pid: number): Promise<boolean> {
   const stat = await readOrNone(`/proc/${pid}/stat`);
   return stat !== undefined && stat.slice(stat.lastIndexOf(')') + 2, stat.lastIndexOf(')') + 3) !== 'Z';
 }
 
-async function stopHolder(dbPath: string, progress: Progress): Promise<void> {
+async function stopHolder(ctx: ServiceContext, dbPath: string, progress: Progress): Promise<void> {
   const pid = await holderOf(dbPath);
   if (pid === undefined) return;
   try {
@@ -120,7 +122,7 @@ async function stopHolder(dbPath: string, progress: Progress): Promise<void> {
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code !== 'ESRCH') throw err;
   }
-  await waitUntil(`mongod ${pid}, which holds ${dbPath}, to stop`, async () => ((await stillRuns(pid)) ? waiting(`mongod ${pid} still runs`) : true));
+  await waitUntil(`mongod ${pid}, which holds ${dbPath}, to stop`, async () => ((await mongodRuns(pid)) ? waiting(`mongod ${pid} still runs`) : true), undefined, ctx.wait);
   progress.line(`stopped mongod ${pid}, which held ${dbPath}`);
 }
 
@@ -159,9 +161,13 @@ export function mongoProcess(place: MongoPlace): MongoProcess {
     async ending(ctx) {
       return `the test Mongo could not start: ${await started().ending!(ctx)} ${await disk(dbPath)}`;
     },
+    async stop(ctx, progress) {
+      if (mongod) await mongod.remove!(ctx, progress);
+      progress.line(`stopped the test Mongo, its data kept in ${dbPath}`);
+    },
     async remove(ctx, progress) {
       if (mongod) await mongod.remove!(ctx, progress);
-      await stopHolder(dbPath, progress);
+      await stopHolder(ctx, dbPath, progress);
       await rm(dbPath, { recursive: true, force: true });
       progress.line(`stopped the test Mongo and removed ${dbPath}`);
     },

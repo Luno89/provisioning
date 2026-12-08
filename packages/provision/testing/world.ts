@@ -129,6 +129,7 @@ export const recordApplied = (run: TestRun, record: StepRecord): Promise<void> =
 
 export function appliedStep(run: TestRun, record: StepRecord, held?: RemovableWhenAbsent): Step<WorldContext> {
   const described = stepOf(record);
+  if (held && held.id !== described.id) throw new Error(`the step held for ${record.description} is ${held.id}, not ${described.id}, the one its record describes`);
   const step = held ?? described;
   return {
     ...step,

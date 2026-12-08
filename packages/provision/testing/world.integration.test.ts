@@ -300,6 +300,18 @@ describe('a piece a layer applies into its run', () => {
     expect(await appliedOf(runFolder(run))).toEqual([]);
   });
 
+  it('refuses a held step that is not the one its record describes', async () => {
+    const root = await made('koala-pieces-');
+    const run = await runOf(process.pid, root, 'pieces-checkout');
+    await runSteps([runFolderStep(run)], ctx, memoryReporter());
+    const files = await made('koala-piece-files-');
+    const record = fileRecord(files, 'described');
+    const other = stepOf(fileRecord(files, 'other'));
+    await expect(applyWorld([{ record, step: other }], runEnv(run), root)).rejects.toThrow(`the step held for test-file is ${other.id}, not test-file-described, the one its record describes`);
+    expect(existsSync(join(files, 'other'))).toBe(false);
+    expect(await appliedOf(runFolder(run))).toEqual([]);
+  });
+
   it('that fails to apply is removed at once, half made, and leaves nothing in the run\'s list', async () => {
     const root = await made('koala-pieces-');
     const run = await runOf(process.pid, root, 'pieces-checkout');
