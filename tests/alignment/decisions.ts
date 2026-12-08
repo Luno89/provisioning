@@ -932,4 +932,22 @@ export const DECISIONS: Decision[] = [
     ],
     reading: 'Provisional, Claude\'s calls to review: mesh, routing, root-metrics and instance share one world, a root bootstrapped once with the inputs they need and one owner\'s Koala on a machine, built once and held by one process while they run in that order; each puts back what it changed and ends on a check that the world is as the next expects, so blame lands on the suite that broke it; after one fails, the rest are not run and get no record. release-live and restore-live keep worlds of their own, as they upgrade or destroy root. hardening-live stays a release step, run beside the world when memory allows. A suite run alone builds the same world through the same code.',
   },
+  {
+    id: 'root-ready-stays-measured',
+    subject: 'whether root keeps checking its own cluster while it says it is ready',
+    terms: ['1 - yes'],
+    words: [
+      { at: '2026-12-08T22:42', text: '1 - yes, 2 - yes' },
+    ],
+    reading: 'Asked: should root keep checking its cluster while ready, so ready cannot go stale? Yes: root measures its cluster again while ready, on the rhythm every dependency is measured on, and stops saying ready the moment its cluster stops answering.',
+  },
+  {
+    id: 'koala-ready-when-root-serves-it',
+    subject: 'when a person\'s Koala is shown as ready',
+    terms: ['2 - yes'],
+    words: [
+      { at: '2026-12-08T22:42', text: '1 - yes, 2 - yes' },
+    ],
+    reading: 'Asked: should a Koala show ready only once root\'s address for it actually serves it? Yes: a Koala is ready only once its address on root answers it through root\'s routing, not only once its pods are up.',
+  },
 ];
