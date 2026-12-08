@@ -1,3 +1,4 @@
+import { machineScript } from '@koala/provision';
 import fs from 'fs/promises';
 import fsSync from 'fs';
 import path from 'path';
@@ -112,8 +113,11 @@ export function wireMachines(deps: MachinesWiringDeps): void {
       deps.app.use('/api/my-machines', myMachinesRouter({ accounts, koalaOf: koalaOfOwner(db) }));
     }
     deps.app.get('/machine.sh', asyncRoute(async (_req, res) => {
-      const installer = await fs.readFile(path.join(deps.repoRoot, 'scripts/machine/machine.sh'), 'utf8');
-      res.type('text/x-shellscript').send(installer.replaceAll('__KOALA_URL__', deps.publicUrl));
+      const [template, fetched] = await Promise.all([
+        fs.readFile(path.join(deps.repoRoot, 'scripts/machine/machine.sh'), 'utf8'),
+        fs.readFile(path.join(deps.repoRoot, 'scripts/lib/fetched.sh'), 'utf8'),
+      ]);
+      res.type('text/x-shellscript').send(machineScript(template, fetched, deps.publicUrl));
     }));
   }
 }
