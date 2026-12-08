@@ -12,7 +12,7 @@ import { failingRecord, fileRecord, gatedRecord } from './world-test-steps.js';
 import { applyWorld } from './world-setup.js';
 import { testMongoPlace } from './mongo-place.js';
 import { leftoversStep } from './leftovers.js';
-import { appliedOf, appliedStep, MONGO_DESCRIPTION, mongodRuns, mongoProcess, registerDescription, RUN_VARIABLE, runEnv, runFolder, runFolderStep, runOf, runStamp, sameRecord, stepOf, vmFolderOf, type Recorded, type StepRecord, type TestRun } from '../src/index.js';
+import { appliedOf, appliedStep, MONGO_DESCRIPTION, mongodRuns, mongoProcess, mongoProcessStep, registerDescription, RUN_VARIABLE, runEnv, runFolder, runFolderStep, runOf, runStamp, sameRecord, stepOf, vmFolderOf, type Recorded, type StepRecord, type TestRun } from '../src/index.js';
 
 const children: ChildProcess[] = [];
 const folders: string[] = [];
@@ -225,7 +225,7 @@ describe('what a run applied', () => {
     const killed = await runningIn(root, checkout);
     const place = await testMongoPlace(join(await made('koala-recorded-mongo-'), 'mongo'));
     const mongo = mongoProcess(place);
-    await mongo.start({}, { line: () => undefined });
+    await runSteps([mongoProcessStep(mongo)], {}, memoryReporter());
     const pid = mongo.pid();
     await writeFile(join(runFolder(killed.run), 'applied.json'), JSON.stringify([{ description: MONGO_DESCRIPTION, place, state: 'applied' }]));
     killed.maker.kill('SIGKILL');
