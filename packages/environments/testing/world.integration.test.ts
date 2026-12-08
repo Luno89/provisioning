@@ -11,7 +11,7 @@ import { memoryReporter, THIS_CHECKOUT } from '@koala/provision/testing';
 import { failingRecord, fileRecord, gatedRecord } from './world-test-steps.js';
 import { applyWorld, startWorld } from './world-setup.js';
 import { testMongoPlace } from './mongo-place.js';
-import { leftoversStep } from './leftovers.js';
+import { goneRunsOf, leftoversStep } from './leftovers.js';
 import { APPLIED, RECORD } from '../src/applied.js';
 import { checkoutFolder } from '../src/run.js';
 import { appliedOf, appliedStep, DISK_TESTS, TESTS_FOLDER, MONGO_DESCRIPTION, mongodRuns, mongoProcess, registerDescription, RUN_VARIABLE, runEnv, runFolder, runFolderStep, runOf, runStamp, sameRecord, stepOf, vmFolderOf, type Recorded, type StepRecord, type TestRun } from '../src/index.js';
@@ -309,17 +309,43 @@ describe('the plan a world says', () => {
     return { outer, disk, said: [], env: {}, gonePath: (records) => goneRunIn(join(outer, TESTS_FOLDER), THIS_CHECKOUT, records) };
   }
 
-  it('makes its run folders only under the roots it is given, never under the shared ones', async () => {
-    const { outer, disk, env } = await privateWorld();
-    const remove = await startWorld({ outer, disk, env, say: () => undefined });
-    const shared = [join(tmpdir(), TESTS_FOLDER), DISK_TESTS].map((root) => runFolder({ root, checkout: THIS_CHECKOUT, pid: process.pid, started: '' }));
+  it('makes and sweeps its run folders only under the roots it is given: its plan names no folder under either shared root, and a gone run planted in each private root is the one it plans', async () => {
+    const { outer, disk, env, said, gonePath } = await privateWorld();
+    const tmpRun = await gonePath([]);
+    const diskRun = await goneRunIn(disk, THIS_CHECKOUT, []);
+    const remove = await startWorld({ outer, disk, env, say: (text) => said.push(text) });
+    const plan = said.join('\n');
     const own = [join(outer, TESTS_FOLDER), disk].map((root) => runFolder({ root, checkout: THIS_CHECKOUT, pid: process.pid, started: '' }));
-    expect(own.every((folder) => existsSync(folder))).toBe(true);
-    expect(existsSync(shared[1] ?? '')).toBe(false);
+    for (const folder of own) expect(plan).toContain(folder);
+    for (const shared of [join(tmpdir(), TESTS_FOLDER), DISK_TESTS]) expect(plan).not.toContain(`${shared}/`);
+    expect(plan).toContain(`${tmpRun} is left behind`);
+    expect(plan).toContain(`${diskRun} is left behind`);
     expect(env.TMPDIR).toBe(own[0]);
     expect(process.env.TMPDIR).not.toBe(own[0]);
     await remove();
     expect(own.some((folder) => existsSync(folder))).toBe(false);
+  });
+
+  it('plans a gone run\'s folder exactly when the sweep removes it: this checkout\'s, a gone checkout\'s, and not a live checkout\'s', async () => {
+    const root = await made('koala-same-roots-');
+    const checkout = await made('koala-same-checkout-');
+    const live = await made('koala-same-live-');
+    const goneCheckout = join(await made('koala-same-gone-'), 'never');
+    const ours = await runOf(process.pid, root, checkout);
+    const paths = {
+      sameCheckout: await goneRunIn(root, checkout, []),
+      goneCheckout: await goneRunIn(root, goneCheckout, []),
+      liveCheckout: await goneRunIn(root, live, []),
+    };
+    await mkdir(checkoutFolder(root, goneCheckout), { recursive: true });
+    await writeFile(join(checkoutFolder(root, goneCheckout), 'checkout'), goneCheckout);
+    await writeFile(join(checkoutFolder(root, live), 'checkout'), live);
+    const planned = (await goneRunsOf(ours, [root])).map((one) => one.path).sort();
+    await sweep(ours);
+    const removed = Object.values(paths).filter((path) => !existsSync(path)).sort();
+    expect(planned).toEqual(removed);
+    expect(planned).toEqual([paths.goneCheckout, paths.sameCheckout].sort());
+    expect(existsSync(paths.liveCheckout)).toBe(true);
   });
 
   it('leaves a gone run out of what a world without the sweep plans, and does not refuse on its unregistered record', async () => {
