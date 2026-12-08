@@ -12,6 +12,11 @@ export interface Step<Context> {
   check(ctx: Context, progress?: Progress): Promise<StepState>;
   apply(ctx: Context, progress: Progress): Promise<void>;
   remove?(ctx: Context, progress: Progress): Promise<void>;
+  wipe?(ctx: Context, progress: Progress, scope: WipeScope): Promise<void>;
+}
+
+export interface WipeScope {
+  mark?: string;
 }
 
 export interface StepName {
@@ -87,19 +92,44 @@ export async function runSteps<Context>(steps: readonly Step<Context>[], ctx: Co
   for (const step of steps) await runStep(step, ctx, reporter);
 }
 
-export async function removeSteps<Context>(steps: readonly Step<Context>[], ctx: Context, reporter: Reporter): Promise<void> {
+async function undoSteps<Context>(
+  steps: readonly Step<Context>[],
+  ctx: Context,
+  reporter: Reporter,
+  undoing: string,
+  undo: (step: Step<Context>) => ((progress: Progress) => Promise<void>) | undefined,
+  without: (name: StepName) => void | Promise<void>,
+): Promise<void> {
   let first: StepFailed | undefined;
   for (const step of [...steps].reverse()) {
-    if (!step.remove) continue;
+    const act = undo(step);
+    if (!act) {
+      await without({ id: step.id, title: step.title });
+      continue;
+    }
     const { name, progress, failure } = telling(step, reporter);
     await reporter.started(name);
     try {
-      await step.remove(ctx, progress);
+      await act(progress);
       await reporter.done(name);
     } catch (err) {
-      const failed = await failure(`removing it failed: ${messageOf(err)}`, err);
+      const failed = await failure(`${undoing} it failed: ${messageOf(err)}`, err);
       first ??= failed;
     }
   }
   if (first) throw first;
+}
+
+export async function removeSteps<Context>(steps: readonly Step<Context>[], ctx: Context, reporter: Reporter): Promise<void> {
+  await undoSteps(steps, ctx, reporter, 'removing', (step) => step.remove?.bind(step, ctx), () => undefined);
+}
+
+export async function wipeSteps<Context>(steps: readonly Step<Context>[], ctx: Context, reporter: Reporter, scope: WipeScope): Promise<void> {
+  await undoSteps(steps, ctx, reporter, 'wiping', (step) => {
+    const wipe = step.wipe?.bind(step, ctx);
+    return wipe && ((progress) => wipe(progress, scope));
+  }, async (name) => {
+    await reporter.started(name);
+    await reporter.alreadyDone(name);
+  });
 }

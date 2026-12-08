@@ -1,4 +1,4 @@
-export { removeSteps, runSteps, StepFailed, TAIL_LINES, type Progress, type Reporter, type Step, type StepName, type StepState } from './steps.js';
+export { removeSteps, runSteps, StepFailed, TAIL_LINES, wipeSteps, type Progress, type Reporter, type Step, type StepName, type StepState, type WipeScope } from './steps.js';
 export { argvOf, CommandFailed, commandOutput, shown, type Command, type CommandOutput, type CommandRunner, type Ending, type Ran } from './commands.js';
 export { commandsOver, localCommands } from './local-commands.js';
 export { lineSplitter, type LineSplitter } from './lines.js';
