@@ -20,8 +20,9 @@ afterEach(async () => {
 async function aRepoPinning(url: string): Promise<string> {
   const repo = await mkdtemp(join(tmpdir(), 'ci-tools-'));
   cleanups.push(() => rm(repo, { recursive: true, force: true }));
-  await mkdir(join(repo, 'scripts'));
+  await mkdir(join(repo, 'scripts', 'lib'), { recursive: true });
   await copyFile(join(SCRIPTS, 'ci-tools.sh'), join(repo, 'scripts', 'ci-tools.sh'));
+  await copyFile(join(SCRIPTS, 'lib', 'fetched.sh'), join(repo, 'scripts', 'lib', 'fetched.sh'));
   await copyFile(join(SCRIPTS, 'pin.mjs'), join(repo, 'scripts', 'pin.mjs'));
   const sha256 = createHash('sha256').update(TOOL).digest('hex');
   await writeFile(join(repo, 'dependencies.pins.json'), JSON.stringify({ components: [{ name: 'the-tool', version: '1.0.0', sha256, source: url, fetch: 'binary', ciTool: true }] }));
@@ -78,10 +79,12 @@ describe('fetching a pinned test tool', () => {
     cleanups.push(async () => { for (const { child } of callers) child.kill(); });
     const pids = callers.map(({ child }) => child.pid!);
 
+    const exited: string[] = [];
+    for (const { ended } of callers) void ended.then((result) => { exited.push(`a caller exited ${result.code} before the download was let go: ${result.err.trim()}`); });
     await until('every caller is downloading or waiting its turn', async () => {
       const busy = (await descendantsOf(pids)).filter((comm) => comm === 'curl' || comm === 'flock');
       return busy.length >= callers.length ? true : waiting(`${busy.length} of ${callers.length} callers are downloading or waiting`);
-    });
+    }, async () => exited[0]);
     server.release();
     const results = await Promise.all(callers.map(({ ended }) => ended));
 

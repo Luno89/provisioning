@@ -9,7 +9,7 @@ const ROOT = resolve(import.meta.dirname, '..', '..');
 const CACHE = join(ROOT, 'tests', '.vm-cache');
 export const STEP_REPO = '/opt/koala-steps';
 const STEP_TRACE = '/tmp/koala-step-trace';
-const BUILT_FROM = ['scripts/root-node/almalinux.sh', 'scripts/root-node/packages.sh', 'dependencies.pins.json'];
+const BUILT_FROM = ['scripts/root-node/almalinux.sh', 'scripts/root-node/packages.sh', 'scripts/lib/fetched.sh', 'dependencies.pins.json'];
 
 export function mappedTrace(trace: string, from: string, to: string): string {
   return trace.split(`@@${from}`).join(`@@${to}`);
