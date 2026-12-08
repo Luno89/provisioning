@@ -13,6 +13,7 @@ import { answeringIn, answersThrough, nodePortsOf, probeCommand } from './lib/no
 import { restoreRunNames, restoreRunStamp } from './lib/restore-lab.js';
 import { mailCheckFrom } from '../apps/backend/src/platform/lib/mail-reputation.js';
 import { until, waiting } from './lib/until.js';
+import { readyAt } from '../apps/backend/src/platform/testing/ready-at.js';
 import { labFetch } from './lib/lab-fetch.js';
 import { type Hop } from './lib/handoff.js';
 import { browsing } from './lib/browsing.js';
@@ -167,12 +168,9 @@ async function main(): Promise<void> {
   assert.ok(nodePorts.length > 0, 'root\'s cluster has no node ports to probe');
   const meshIp = (await sh(first.vm, 'tailscale ip -4')).trim().split('\n')[0]!;
   const inside = async (address: string) => answeringIn(await sh(first.vm, probeCommand(address, nodePorts.map((entry) => entry.port))));
-  const onLoopback = await until('one of root\'s node ports answering on its own loopback, root having just booted', async () => {
-    const open = await inside('127.0.0.1');
-    if (open.length > 0) return open;
-    const pods = (await sh(first.vm, `${kubectl} get pods -A --no-headers -o custom-columns=NAME:.metadata.name,PHASE:.status.phase`)).trim().split('\n').join('; ');
-    return waiting(`none of ${nodePorts.map((entry) => `${entry.service}:${entry.port}`).join(', ')} answers yet; root's pods: ${pods}`);
-  }, () => first.vm.gone());
+  await until('the first root saying it is ready, its cluster\'s node ports among what it waits on', readyAt(labSide(first.tlsPort, firstCa), 'the first root'), () => first.vm.gone());
+  const onLoopback = await inside('127.0.0.1');
+  assert.deepEqual(onLoopback, nodePorts.map((entry) => entry.port), 'root said it is ready while some of its node ports say nothing on its own loopback');
   assert.deepEqual(await inside(meshIp), onLoopback, 'root\'s node ports do not answer on its mesh address as they do on its loopback');
   const forwards = new Map<number, number>();
   for (const port of onLoopback) {
@@ -257,10 +255,7 @@ async function main(): Promise<void> {
   note(`restore.sh took ${minutes(restored)}`);
   const secondCa = join(work, 'restore-second-restored-ca.crt');
   writeFileSync(secondCa, await sh(second.vm, `sudo cat ${LAB_CA}`));
-  await until('the restored root answering through its Caddy', async () => {
-    const status = (await https(second.tlsPort, secondCa, '/api/identity/keys')).status;
-    return status === 200 ? true : waiting(`HTTP ${status} through its Caddy`);
-  }, () => second.vm.gone());
+  await until('the restored root saying it is ready', readyAt(labSide(second.tlsPort, secondCa), 'the restored root'), () => second.vm.gone());
 
   step('the restored root is the first one: the same certificate authority, account, machine, mesh and history');
   const throughFirstCa = await https(second.tlsPort, firstCa, '/api/identity/keys');

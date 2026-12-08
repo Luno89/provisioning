@@ -15,7 +15,7 @@ export interface DependencyDescription {
 export const DEPENDENCIES: { readonly [D in DependencyId]: DependencyDescription } = {
   mongo: { name: 'the database', checkedBy: 'a ping on the connection this process holds, and the driver\'s own heartbeats' },
   temporal: { name: 'Temporal', checkedBy: 'asking its frontend for its system information' },
-  cluster: { name: 'this Koala\'s own cluster (Kubernetes)', checkedBy: 'GET /readyz on its API server, through ClusterAccess' },
+  cluster: { name: 'this Koala\'s own cluster (Kubernetes)', checkedBy: 'GET /readyz on its API server, through ClusterAccess; on root also each of its node ports taking a connection on root\'s loopback' },
   minio: { name: 'file storage (MinIO)', checkedBy: 'GET /minio/health/live' },
   gitea: { name: 'Gitea', checkedBy: 'GET /api/healthz' },
   infisical: { name: 'Infisical', checkedBy: 'GET /api/status' },
@@ -149,7 +149,7 @@ export function dependenciesOf(settings: AnyProcessSettings): DependencyId[] {
   switch (settings.koalaProcess) {
     case 'backend': {
       if (settings.tenant) return [...always, ...ownCluster, 'minio', 'gitea', 'infisical', 'registry', 'huggingface', ...webDependencies(settings.tenant.webTools), ...MEMORY_INDEX_DEPENDENCIES, 'root'];
-      return always;
+      return settings.clusters.here.root && typeof settings.clusters.rootKubeconfig === 'string' ? [...always, 'cluster'] : always;
     }
     case 'worker-engine':
       return [...always, ...ownCluster, 'minio', 'gitea', 'infisical', 'registry', ...webDependencies(settings.tenant.webTools), ...MEMORY_INDEX_DEPENDENCIES];

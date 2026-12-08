@@ -7,6 +7,7 @@ import { LAB_CA, LAB_DOMAIN, ROOT_LAN, ROOT_ORIGIN, ROOT_REPO, ROOT_URL, LAB_LAN
 import { fetchSide, type Hop, type Side } from './handoff.js';
 import { labFetch } from './lab-fetch.js';
 import { Hopeless, until, waiting } from './until.js';
+import { readyAt } from '../../apps/backend/src/platform/testing/ready-at.js';
 import { rootSnapshot } from './root-snapshot.js';
 
 const VM_CACHE = resolve(import.meta.dirname, '..', '.vm-cache');
@@ -91,10 +92,7 @@ export async function standUpRoot(label: string, stand: StandUp): Promise<StoodU
   await sh(vm, 'sudo systemctl start nowrinkles.service nowrinkles-workers.service');
   const ca = join(work, `${label}-ca.crt`);
   writeFileSync(ca, await sh(vm, `sudo cat ${LAB_CA}`));
-  await until(`${label} answering through its Caddy`, async () => {
-    const status = (await labSide(root.tlsPort, ca)('/api/identity/keys')).status;
-    return status === 200 ? true : waiting(`HTTP ${status} through its Caddy`);
-  }, () => vm.gone());
+  await until(`${label} saying it is ready`, readyAt(labSide(root.tlsPort, ca), label), () => vm.gone());
   return { ...root, ca, setupCode };
 }
 
@@ -107,7 +105,7 @@ export async function labMachineVm(label: string, root: RootReach, options: LabM
     `echo '${labHostsLine(LAB_DOMAIN, ROOT_LAN)}' | sudo tee -a /etc/hosts >/dev/null`,
     `printf '%s' '${await sh(root.vm, `sudo cat ${LAB_CA}`)}' | sudo tee /usr/local/share/ca-certificates/koala-lab.crt >/dev/null`,
     'sudo update-ca-certificates >/dev/null',
-    `curl -fsS -o /dev/null ${ROOT_URL}/api/identity/keys`,
+    `curl -fsS -o /dev/null ${ROOT_URL}/api/ready`,
     `curl -fsS -o /dev/null https://mesh.${LAB_DOMAIN}/health`,
   ].join(' && '));
   return vm;

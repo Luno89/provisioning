@@ -11,6 +11,7 @@ import { asPerson, destroyEach, firstGone, headscaleOn, labWorld, letGoOf, owner
 import { LAB_DOMAIN } from './release-lab.js';
 import { STOPS } from './run-live-signals.js';
 import { startWorld } from '@koala/environments/testing';
+import { readinessVerdict, type ReadinessVerdict } from '../../apps/backend/src/platform/lib/readiness.js';
 
 const REPO = resolve(import.meta.dirname, '..', '..');
 const KOALA_LAN = '10.77.0.2';
@@ -83,7 +84,7 @@ export function recordOf(world: WorldA, holder: number): WorldRecord {
 export type Look<T> = { seen: T } | { failed: string };
 
 export interface WorldLooks {
-  root: Look<number>;
+  root: Look<ReadinessVerdict>;
   ownerSignIn: Look<true>;
   koala: Look<string>;
   koalaSignIn: Look<true>;
@@ -99,7 +100,7 @@ export function worldProblems(looks: WorldLooks, built: { bundle: string; backen
     const problem = 'failed' in look ? failed(look.failed) : seen(look.seen);
     if (problem) problems.push(problem);
   };
-  either(looks.root, (why) => `root does not answer through its Caddy: ${why}`, (status) => (status === 200 ? undefined : `root answers ${status} through its Caddy`));
+  either(looks.root, (why) => `root's readiness cannot be read: ${why}`, (verdict) => (verdict.state === 'ready' ? undefined : `root is not ready: ${verdict.state === 'waiting' ? `it waits on ${verdict.on}` : verdict.reason}`));
   either(looks.ownerSignIn, (why) => `the owner cannot sign in at root: ${why}`, () => undefined);
   either(looks.koala, (why) => `the owner's Koala cannot be looked at: ${why}`, (status) => (status === 'ready' ? undefined : `the owner's Koala is ${status}, not ready`));
   either(looks.koalaSignIn, (why) => `the owner is not signed in to their Koala through root: ${why}`, () => undefined);
@@ -135,7 +136,7 @@ async function looksOf(world: Omit<WorldA, 'koala'> & { koala: KoalaPlaced }): P
     return answer.body;
   };
   return {
-    root: await look(async () => (await world.atRoot('/api/identity/keys')).status),
+    root: await look(async () => { const answer = await world.atRoot('/api/ready'); return readinessVerdict(answer.status, answer.body); }),
     ownerSignIn: await look(async () => { await ownerSignIn(world.root, world.owner); return true as const; }),
     koala: await look(async () => {
       const found = (JSON.parse((await world.asOwner('/api/instances/mine')).body) as { instance: { status: string } | null }).instance;

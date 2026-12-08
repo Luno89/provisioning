@@ -108,12 +108,18 @@ describe('dependenciesOf', () => {
 
   it('describes this Koala\'s own cluster for every process of an instance that runs in one, and for none of root\'s or the host worker', () => {
     const inCluster = { root: false, koalaMachineId: 'desk' };
-    expect(DEPENDENCIES.cluster).toEqual({ name: 'this Koala\'s own cluster (Kubernetes)', checkedBy: 'GET /readyz on its API server, through ClusterAccess' });
+    expect(DEPENDENCIES.cluster).toEqual({ name: 'this Koala\'s own cluster (Kubernetes)', checkedBy: 'GET /readyz on its API server, through ClusterAccess; on root also each of its node ports taking a connection on root\'s loopback' });
     expect(dependenciesOf({ koalaProcess: 'worker-engine', telemetry, clusters: { here: inCluster }, tenant: { webTools: {} } } as unknown as EngineWorkerSettings)).toContain('cluster');
     expect(dependenciesOf({ koalaProcess: 'worker-cluster', telemetry, clusters: { here: inCluster } } as unknown as ClusterWorkerSettings)).toContain('cluster');
     expect(dependenciesOf({ koalaProcess: 'worker-cluster', telemetry, clusters: { here: inCluster } } as unknown as ClusterWorkerSettings)).toContain('huggingface');
     expect(dependenciesOf({ koalaProcess: 'worker-host', telemetry, clusters: { here: inCluster } } as unknown as HostWorkerSettings)).not.toContain('cluster');
     expect(dependenciesOf({ koalaProcess: 'backend', telemetry, clusters: { here: { root: true } } } as unknown as BackendSettings)).not.toContain('cluster');
+  });
+
+  it('describes root\'s own cluster for root\'s backend when root was given its kubeconfig, and none when that was turned off', () => {
+    expect(dependenciesOf({ koalaProcess: 'backend', telemetry, clusters: { here: { root: true }, rootKubeconfig: '/var/lib/koala/root.kubeconfig' } } as unknown as BackendSettings)).toEqual(['mongo', 'temporal', 'collector', 'cluster']);
+    expect(dependenciesOf({ koalaProcess: 'backend', telemetry, clusters: { here: { root: true }, rootKubeconfig: { off: 'POOL_KUBECONFIG is not set' } } } as unknown as BackendSettings)).not.toContain('cluster');
+    expect(dependenciesOf({ koalaProcess: 'worker-host', telemetry, clusters: { here: { root: true }, rootKubeconfig: '/var/lib/koala/root.kubeconfig' } } as unknown as HostWorkerSettings)).not.toContain('cluster');
   });
 
   it('describes nothing a process has no setting for: no collector without a cluster or an endpoint, no web tools not given', () => {

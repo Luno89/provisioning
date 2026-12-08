@@ -13,7 +13,7 @@ const record: WorldRecord = {
 };
 
 const healthy: WorldLooks = {
-  root: { seen: 200 },
+  root: { seen: { state: 'ready' } },
   ownerSignIn: { seen: true },
   koala: { seen: 'ready' },
   koalaSignIn: { seen: true },
@@ -47,9 +47,12 @@ describe('the check between world A\'s suites', () => {
     expect(worldProblems(healthy, expected)).toEqual([]);
   });
 
-  it('names root not answering through its Caddy', () => {
-    expect(worldProblems({ ...healthy, root: { seen: 502 } }, expected)).toEqual(['root answers 502 through its Caddy']);
-    expect(worldProblems({ ...healthy, root: { failed: 'ECONNREFUSED' } }, expected)).toEqual(['root does not answer through its Caddy: ECONNREFUSED']);
+  it('names root not saying it is ready, with what it waits on, or why its readiness could not be read', () => {
+    expect(worldProblems({ ...healthy, root: { seen: { state: 'waiting', on: 'this Koala\'s own cluster (Kubernetes), down since 2026-12-07T19:34:53.000Z' } } }, expected))
+      .toEqual(['root is not ready: it waits on this Koala\'s own cluster (Kubernetes), down since 2026-12-07T19:34:53.000Z']);
+    expect(worldProblems({ ...healthy, root: { seen: { state: 'hopeless', reason: 'it answered 404, which says nothing of whether it is ready' } } }, expected))
+      .toEqual(['root is not ready: it answered 404, which says nothing of whether it is ready']);
+    expect(worldProblems({ ...healthy, root: { failed: 'ECONNREFUSED' } }, expected)).toEqual(['root\'s readiness cannot be read: ECONNREFUSED']);
   });
 
   it('names an owner who cannot sign in, at root or on their Koala', () => {

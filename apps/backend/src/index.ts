@@ -18,11 +18,12 @@ import { authRouter, AuthService, devicesFor, interactionRouter, loadBreachedPas
 import helmet from 'helmet';
 import { CSP_REPORT_LIMIT, CSP_REPORT_PATH, cspHeader, violationLine, crossSiteRefusal, foreignOrigin, MetricsService, JSON_LIMITS, jsonLimitFor, RATE_LIMITS, ruleFor,
   getTemporalClient, resolveOwnersWith, refuseWorkWith, deletingMarksIn, PayloadStorageService, createAuth, inFlightLimit, keepTrying, stopsNamingWith, asyncRoute, errorResponder,
-  TEMPORAL_JWKS_PATH, temporalTls, temporalTlsProblem, temporalKeysRouter,
+  TEMPORAL_JWKS_PATH, temporalTls, temporalTlsProblem, temporalKeysRouter, readinessRouter,
   authorize, claimSettingsFrom, type Principal, createDatabase, sharedPayloadBlobs, type Database, migrateLegacyOwnership, operatorsFromAdmins, ownUnownedProjects, decryptValue,
   AccessRevocations, browserSessionsFor, SessionSockets, signsInThroughRoot, servesTenants, holdsAccounts, MailService, telemetrySettings, firstAdminSetup, inClusterSlices, runOnce, fenceRecordsDropped,
   backendSettingsFrom, connectTemporalAs, isOff, keepPayloadsIn, SettingsError, type BackendSettings } from './platform/index.js';
 import { startTelemetry } from '@koala/engine-core/telemetry-sdk';
+import { takesConnection } from '@koala/engine-core/http';
 import { checkServices, collectorAnswers, dependencyStatesFor, memoryIndexReachOf, reportCollectorTo } from './platform/wiring/dependencies.js';
 import { rateLimit } from 'express-rate-limit';
 import { wireReleases } from './releases/wiring/releases.js';
@@ -50,7 +51,7 @@ import { generateIdentityKey, identityKeysFrom, IdentityService, INTERACTION_PAT
 import { chatTemplatesOverHttp, modelsRouter, ModelService, servedWindowsOverHttp, ToolCallParsers, toolCallParsersRouter } from './models/index.js';
 
 import {
-  InfrastructureService, StateLocks, ClusterService, clusterAccessFrom, ownClusterAnswers, AppService, RegistryService, GitModuleService, BuilderService,
+  InfrastructureService, StateLocks, ClusterService, clusterAccessFrom, ownClusterAnswers, rootClusterAnswers, AppService, RegistryService, GitModuleService, BuilderService,
   AppExposureService, VpsCatalogService, WorkerService, sharedClusterProxy, CredentialService, InfisicalService,
   HeadscaleService, BUILD_TOKENS_MIGRATION, cleanUpBuildTokens, MEMORY_INDEX_APPS_MIGRATION, removeMemoryIndexApps, pullSecretWriter, ovhSubsidiaryOf, terraformPlacesFor, koalaPlace, koalasClusterId, NO_CLUSTER_OF_ITS_OWN, SetUpPieces, setupCpuFor, vpsCatalogAdapters,
   savedHuggingFaceTokenOf, reportHuggingFaceTo,
@@ -167,7 +168,7 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
   console.log(`🧭 Running as ${role.role}${role.instance ? ` (instance ${role.instance.id}, owned by ${role.instance.ownerId})` : ''}`);
   const clusterAccess = clusterAccessFrom(settings.clusters, { role: role.role, clusters: db.infrastructure, dataKey: keys.data });
   clusterAccess.reportTo(dependencies);
-  dependencies.checkWith('cluster', ownClusterAnswers(clusterAccess));
+  dependencies.checkWith('cluster', role.role === 'root' ? rootClusterAnswers(clusterAccess, takesConnection) : ownClusterAnswers(clusterAccess));
   const infraService = new InfrastructureService(terraformPlacesFor(settings.terraform, settings.dataDir, settings.clusters.chartSources), nodeRunner, new StateLocks({ access: clusterAccess, target: () => clusterAccess.own(), here: hostname() }));
   const builderService = new BuilderService(db, infraService);
   const koalasCluster = (): string => clusterAccess.own().clusterId;
@@ -336,6 +337,7 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
   const jsonParsers = { signedIn: express.json({ limit: JSON_LIMITS.signedIn }), signedOut: express.json({ limit: JSON_LIMITS.signedOut }) };
   app.use((req, res, next) => jsonParsers[jsonLimitFor(req.path, Boolean((req as { user?: unknown }).user))](req, res, next));
   refuseWorkOfDeletingProjects(tenant, db);
+  if (role.role === 'root') app.use('/api/ready', readinessRouter({ readiness: () => dependencies.readiness() }));
   app.get('/api/metrics', asyncRoute(async (req, res) => {
     if (!metrics.allowed(req.headers.authorization)) return res.status(401).json({ error: 'metrics are read with the METRICS_TOKEN' });
     res.type(metrics.contentType).send(await metrics.text());

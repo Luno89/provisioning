@@ -21,6 +21,7 @@ import { until, Hopeless, waiting } from './lib/until.js';
 import { labFetch } from './lib/lab-fetch.js';
 import { droppedPastGap, type Miss } from './lib/dropped-requests.js';
 import { instanceServiceToken } from './lib/instance-token.js';
+import { readyAt } from '../apps/backend/src/platform/testing/ready-at.js';
 import { signInWithPassword } from '../apps/backend/src/accounts/services/sign-in/password-at-root.js';
 
 const UPGRADE_GAP_ALLOWED_MS = 10_000;
@@ -224,7 +225,8 @@ async function main(): Promise<void> {
   const c = { rootCookie: resumed?.rootCookie ?? '', cookie: resumed?.cookie ?? '', instanceId: resumed?.instanceId ?? '', projectId: resumed?.projectId ?? '', repoFile: resumed?.repoFile ?? '', deploymentId: resumed?.deploymentId ?? '', registry: resumed?.registry ?? '' };
   const rootHead = async () => (await sh(root!, `sudo git -C ${REPO_DIR} rev-parse HEAD`)).trim();
   const rootReleaseTag = async () => (await sh(root!, `sudo grep '^INSTANCE_IMAGE_TAG=' ${REPO_DIR}/apps/backend/.env | cut -d= -f2-`)).trim();
-  const rootAnswers = async () => { const answer = await https(`app.${DOMAIN}`, '/api/identity/keys'); return answer.status === 200 ? true as const : waiting(`app.${DOMAIN} answered ${answer.status}: ${answer.body.slice(0, 200)}`); };
+  const previousRootAnswers = async () => { const answer = await https(`app.${DOMAIN}`, '/api/identity/keys'); return answer.status === 200 ? true as const : waiting(`app.${DOMAIN} answered ${answer.status}: ${answer.body.slice(0, 200)}`); };
+  const rootReady = readyAt(httpsSide(`app.${DOMAIN}`));
   const signInAtRoot = async (): Promise<string> =>
     (await signInWithPassword(`https://app.${DOMAIN}:${TLS_PORT}`, { email: EMAIL, password: PASSWORD }, labFetch(join(work, 'ca.crt')))).cookie;
   const keepRootSession = async (on: string) => {
@@ -423,7 +425,7 @@ async function main(): Promise<void> {
     assert.equal(await rootHead(), previous, 'root is not on the previous release');
     assert.equal(await rootReleaseTag(), previousTag, 'root does not offer instances the previous image');
     assert.equal((await sh(root, 'systemctl is-active nowrinkles')).trim(), 'active');
-    await until('root answering through its Caddy', rootAnswers, gone);
+    await until(`root answering through its Caddy on ${PREVIOUS_LABEL}, which says nothing of its own readiness`, previousRootAnswers, gone);
     note(`https://app.${DOMAIN} answers through Caddy with a certificate from its own authority`);
 
     step('the first account signs up on root with the setup code bootstrap made, and becomes its admin');
@@ -742,7 +744,7 @@ async function main(): Promise<void> {
   assert.equal(await rootHead(), candidate, 'root is not on the candidate');
   assert.equal(await rootReleaseTag(), candidateTag, 'root does not offer instances the candidate image');
   assert.equal((await sh(root, 'systemctl is-active nowrinkles')).trim(), 'active');
-  await until('root answering on the candidate', rootAnswers, gone);
+  await until('root saying it is ready on the candidate', rootReady, gone);
   await keepRootSession(candidateTag);
   const tags = JSON.parse(await sh(root, `curl -fsS http://127.0.0.1:5000/v2/${IMAGE_REPO}/tags/list`)) as { tags: string[] };
   assert.ok(tags.tags.includes(candidateTag), `root's registry holds ${tags.tags.join(', ')}, not ${candidateTag}`);
@@ -847,7 +849,7 @@ async function main(): Promise<void> {
   assert.deepEqual({ auto: held.auto, picked: held.picked, checking: held.checking }, { auto: false, picked: candidateTag, checking: undefined });
   const nothing = `nothing-${STAMP}`;
   await sh(root, `sudo sed -i 's|^INSTANCE_IMAGE_TAG=.*|INSTANCE_IMAGE_TAG=${nothing}|' ${REPO_DIR}/apps/backend/.env && sudo systemctl restart nowrinkles`);
-  await until('root answering with the newer release', rootAnswers, gone);
+  await until('root saying it is ready with the newer release', rootReady, gone);
   await sh(instance, `curl -fsSL ${ROOT_URL}/api/instances/chart.tgz -o /tmp/current-chart.tgz`);
   await helm('upgrade instance /tmp/current-chart.tgz --reuse-values');
   await rolledOut();
@@ -880,7 +882,7 @@ async function main(): Promise<void> {
   const helmHistory = await helm('history instance');
   note(helmHistory.trim().split('\n').slice(-4).join('\n  '));
   await sh(root, `sudo sed -i 's|^INSTANCE_IMAGE_TAG=.*|INSTANCE_IMAGE_TAG=${candidateTag}|' ${REPO_DIR}/apps/backend/.env && sudo systemctl restart nowrinkles`);
-  await until('root answering with the candidate release again', rootAnswers, gone);
+  await until('root saying it is ready with the candidate release again', rootReady, gone);
   const following = await changeUpdates({ auto: true });
   assert.deepEqual({ auto: following.auto, target: following.target, checking: following.checking }, { auto: true, target: candidateTag, checking: undefined }, 'automatic updates back on moved the instance off the release root runs');
   note(`automatic updates are back on, following root's ${candidateTag} without another check-in`);
@@ -891,7 +893,7 @@ async function main(): Promise<void> {
   note(`update.sh ${PREVIOUS_LABEL} took ${minutes(back)}`);
   assert.equal(await rootHead(), previous, 'root is not back on the previous release');
   assert.equal(await rootReleaseTag(), previousTag, 'root does not offer instances the previous image again');
-  await until('root answering on the previous release', rootAnswers, gone);
+  await until(`root answering on ${PREVIOUS_LABEL}, which says nothing of its own readiness`, previousRootAnswers, gone);
   await keepRootSession(previousTag);
   const previousSplits = run('git', ['ls-tree', '--name-only', previous, 'scripts/root-node/units.sh']).trim() !== ''
     && run('git', ['show', `${previous}:scripts/root-node/units.sh`]).includes('nowrinkles-workers');

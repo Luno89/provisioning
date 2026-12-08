@@ -112,6 +112,7 @@ export { signSocketsIn, type SignedInSockets } from './middleware/socket-sign-in
 export type { SocketSignInDeps } from './middleware/socket-sign-in.js';
 export { inFlightLimit } from './middleware/in-flight.js';
 export { temporalKeysRouter } from './routes/temporal-keys.js';
+export { readinessRouter } from './routes/readiness.js';
 export { minioHealthUrl, type MinioPlace } from './lib/dependencies.js';
 export { httpAnswers, ROOT_SERVICE_NAMES, rootServicesAsked, rootServicesAt, rootServiceSteps, rootServicesIn, temporalJwksText, temporalTlsStep, writeTemporalJwks } from './wiring/root-services.js';
 export type { FilesOwner, RootServiceName, RootServicePlaces, RootServices } from './wiring/root-services.js';

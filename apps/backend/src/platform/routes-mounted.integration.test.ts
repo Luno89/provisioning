@@ -1,6 +1,9 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { interactionAt } from '../accounts/testing/interaction-driver.js';
 import { signInWithPassword } from '../accounts/services/sign-in/password-at-root.js';
+import { waitUntil } from '@koala/provision';
+import { fetchSide } from './testing/handoff.js';
+import { readyAt } from './testing/ready-at.js';
 import { startThreeRoles, type ThreeRoles } from './testing/three-roles.js';
 
 type Role = 'root' | 'instance';
@@ -112,6 +115,13 @@ describe('every router answers where it is mounted, and what is public answers b
       expect(keys.status, role).toBe(200);
       expect(Object.keys((keys.body as { keys: Record<string, unknown>[] }).keys[0] ?? {}).sort(), role).toEqual(['alg', 'crv', 'kid', 'kty', 'use', 'x', 'y']);
     }
+  });
+
+  it('root says, signed out, that it is ready only once its database and Temporal have each answered their check', async () => {
+    const atRoot = fetchSide(urls.root);
+    await waitUntil('root saying it is ready', readyAt(atRoot));
+    const said = await atRoot('/api/ready');
+    expect([said.status, JSON.parse(said.body)]).toEqual([200, { ready: true }]);
   });
 
   it('where accounts are held, the sign-in providers are listed signed out and an unknown provider is a 404', async () => {

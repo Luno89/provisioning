@@ -19,6 +19,8 @@ import { firstAdmin, withDatabase } from './lib/suite-root.js';
 import { portToHandOn } from '@koala/engine-core/testing/ports';
 import { databaseSettingsFrom } from '../apps/backend/src/platform/lib/settings.js';
 import { until, waiting } from './lib/until.js';
+import { fetchSide } from '../apps/backend/src/platform/testing/handoff.js';
+import { readyAt } from '../apps/backend/src/platform/testing/ready-at.js';
 import { containerNotRunning } from './lib/dead-states.js';
 import { pinnedImage } from './lib/pinned-image.js';
 
@@ -170,7 +172,7 @@ async function rootNeverCallsMadeUpAddresses(stack: SplitStack, image: string): 
     ...beside.env, CERTIFICATES: '', PORT: String(port), PUBLIC_URL: rootUrl, MONGO_URI: ownMongo, ADMIN_SETUP_CODE: setupCode,
     MACHINE_GATEWAY_PORT: String(await portToHandOn()),
   }), image, 'backend']);
-  await until('the root answering', async () => { const answer = await fetch(`${rootUrl}/api/identity/keys`).catch((err: unknown) => err instanceof Error ? err.message : String(err)); return typeof answer !== 'string' && answer.ok ? true : waiting(typeof answer === 'string' ? `root did not answer: ${answer.slice(0, 200)}` : `root answered ${answer.status}`); }, () => containerNotRunning(NAMES.root));
+  await until('the root saying it is ready', readyAt(fetchSide(rootUrl)), () => containerNotRunning(NAMES.root));
   const owner = await firstAdmin(rootUrl, { suite: 'hardening', database, mongoUri: ownMongo, setupCode, namespace: stack.names.namespace, metricsPort: 0, env: [] });
 
   let heard = 0;
