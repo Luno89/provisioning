@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+. "$(dirname "${BASH_SOURCE[0]}")/../lib/fetched.sh"
 
 FRESH=0
 [ "${1:-}" = "--fresh" ] && FRESH=1
@@ -60,7 +61,7 @@ if [ "$(/usr/local/bin/restic version 2>/dev/null | awk '{print $2}')" != "$REST
     *) die "restic is pinned for amd64 and arm64, and this host is $(uname -m)" ;;
   esac
   RESTIC_DOWNLOAD="$(mktemp)"
-  curl -fsSL "https://github.com/restic/restic/releases/download/v${RESTIC_VERSION}/restic_${RESTIC_VERSION}_linux_${RESTIC_ARCH}.bz2" -o "$RESTIC_DOWNLOAD"
+  fetched "https://github.com/restic/restic/releases/download/v${RESTIC_VERSION}/restic_${RESTIC_VERSION}_linux_${RESTIC_ARCH}.bz2" "$RESTIC_DOWNLOAD"
   echo "${RESTIC_SHA256}  ${RESTIC_DOWNLOAD}" | sha256sum -c --quiet - || { rm -f "$RESTIC_DOWNLOAD"; die "restic's download is not the one Koala pins (its sha256 differs)"; }
   bunzip2 -c "$RESTIC_DOWNLOAD" > /usr/local/bin/restic
   chmod 755 /usr/local/bin/restic

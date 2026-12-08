@@ -1,5 +1,6 @@
 #!/bin/sh
 set -eu
+. "$(dirname "$0")/lib/fetched.sh"
 
 KUBERNETES_VERSION=2.38.0
 KUBERNETES_SHA256_LINUX_AMD64=d39861aa21077f1bc899bc53e7233262e530ba8a3a2d737449b100daeb303e4d
@@ -32,7 +33,7 @@ provider() {
   if [ -f "$place.sha256" ] && [ "$(cat "$place.sha256")" = "$sha" ]; then return 0; fi
   work="$(mktemp -d)"
   trap 'rm -rf "$work"' EXIT
-  curl -fsSL "$url" -o "$work/provider.zip"
+  fetched "$url" "$work/provider.zip"
   if [ "$(sha256_of "$work/provider.zip")" != "$sha" ]; then
     echo "$url is not the file Koala pins (its sha256 differs); nothing was installed" >&2
     exit 1

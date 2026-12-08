@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+. "$(dirname "${BASH_SOURCE[0]}")/lib/fetched.sh"
 # cluster.sh — Wraps the k3d cluster lifecycle with a `k3d cluster wait` call.
 #
 # The worker entry point will also do this automatically if no cluster is up.
@@ -67,7 +68,7 @@ native_k3s_install() {
 
   echo "  ▶  installing native k3s ${K3S_VERSION} as systemd service (name=${name})..."
   local installer; installer="$(mktemp)"
-  curl -fsSL "https://raw.githubusercontent.com/k3s-io/k3s/${K3S_VERSION//+/%2B}/install.sh" -o "$installer"
+  fetched "https://raw.githubusercontent.com/k3s-io/k3s/${K3S_VERSION//+/%2B}/install.sh" "$installer"
   if ! echo "${K3S_INSTALLER_SHA256}  ${installer}" | sha256sum -c --quiet -; then
     rm -f "$installer"
     echo "  ❌ the k3s ${K3S_VERSION} installer does not match its pinned checksum — exiting"

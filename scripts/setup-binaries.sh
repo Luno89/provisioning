@@ -1,5 +1,6 @@
 #!/bin/bash
 set -euo pipefail
+. "$(dirname "${BASH_SOURCE[0]}")/lib/fetched.sh"
 
 cd "$(dirname "$0")/.."
 
@@ -65,7 +66,7 @@ PLATFORM_KEY="$(echo "${OS}_${ARCH}" | tr '[:lower:]' '[:upper:]')"
 
 fetch_checked() {
     local url="$1" sha="$2" out="$3" got
-    curl -fsSL "$url" -o "$out"
+    fetched "$url" "$out"
     if command -v sha256sum &>/dev/null; then got="$(sha256sum "$out" | cut -d' ' -f1)"; else got="$(shasum -a 256 "$out" | cut -d' ' -f1)"; fi
     if [ "$got" != "$sha" ]; then
         rm -f "$out"

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+. "$(dirname "${BASH_SOURCE[0]}")/lib/fetched.sh"
 
 if [ "$(id -u)" -ne 0 ]; then
   echo "This needs root once: sudo bash scripts/setup-root.sh"
@@ -22,7 +23,7 @@ DOCKER_INSTALL_SHA256=2b102d809152ea157a59f171319f489d971273b2d26dd7e9a6d1d737ce
 if ! command -v docker >/dev/null 2>&1; then
   echo "Installing Docker CE ${DOCKER_VERSION}"
   installer="$(mktemp)"
-  curl -fsSL "https://raw.githubusercontent.com/docker/docker-install/${DOCKER_INSTALL_COMMIT}/install.sh" -o "$installer"
+  fetched "https://raw.githubusercontent.com/docker/docker-install/${DOCKER_INSTALL_COMMIT}/install.sh" "$installer"
   echo "${DOCKER_INSTALL_SHA256}  ${installer}" | sha256sum -c --quiet - \
     || { rm -f "$installer"; echo "Docker's install script is not the one Koala pins (its sha256 differs); nothing was installed"; exit 1; }
   VERSION="$DOCKER_VERSION" sh "$installer"

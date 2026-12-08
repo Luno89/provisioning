@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+. "$(dirname "${BASH_SOURCE[0]}")/../lib/fetched.sh"
 
 GREEN='\033[0;32m'; RED='\033[0;31m'; NC='\033[0m'
 ok()  { echo -e "  ${GREEN}✅${NC} $1"; }
@@ -38,7 +39,7 @@ dnf_source() {
   local name="$1" key_url="$2" fingerprint="$3" baseurl="$4" signed_metadata="$5" priority="$6" key="/etc/pki/rpm-gpg/koala-$1.asc" fetched primaries
   if [ ! -s "$key" ]; then
     fetched="$(mktemp)"
-    curl -fsSL "$key_url" -o "$fetched"
+    fetched "$key_url" "$fetched"
     primaries="$(gpg --show-keys --with-colons "$fetched" 2>/dev/null | awk -F: '/^pub/ { want = 1; next } /^fpr/ && want { print $10; want = 0 }')"
     [ "$primaries" = "$fingerprint" ] || { rm -f "$fetched"; die "the ${name} signing key at ${key_url} is not ${fingerprint} alone; refusing to trust it"; }
     install -m 644 "$fetched" "$key"
@@ -82,7 +83,7 @@ ok "k3s-selinux $(rpm -q --qf '%{VERSION}-%{RELEASE}' k3s-selinux) present, so k
 
 if [ "$(/usr/local/bin/cosign version 2>/dev/null | awk '/GitVersion/ {print $2}')" != "v${COSIGN_VERSION}" ]; then
   fetched="$(mktemp)"
-  curl -fsSL "https://github.com/sigstore/cosign/releases/download/v${COSIGN_VERSION}/cosign-linux-${ARCH}" -o "$fetched"
+  fetched "https://github.com/sigstore/cosign/releases/download/v${COSIGN_VERSION}/cosign-linux-${ARCH}" "$fetched"
   echo "${COSIGN_SHA256}  ${fetched}" | sha256sum -c --quiet - || { rm -f "$fetched"; die "cosign ${COSIGN_VERSION} does not match its pinned checksum"; }
   install -m 755 "$fetched" /usr/local/bin/cosign
   rm -f "$fetched"

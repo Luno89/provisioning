@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+. "$(dirname "${BASH_SOURCE[0]}")/lib/fetched.sh"
 
 REPO="$(git -C "$(dirname "$0")/.." rev-parse --show-toplevel)"
 TOOLS="${CI_TOOLS:-${REPO}/.ci-tools}"
@@ -42,7 +43,7 @@ fi
 download="$(mktemp "${TOOLS}/.download.XXXXXX")"
 trap 'rm -f "$download"' EXIT
 echo "fetching ${name} ${version}" >&2
-curl -fsSL "$url" -o "$download"
+fetched "$url" "$download"
 echo "${sha}  ${download}" | sha256sum -c --quiet - || { echo "${name} ${version} does not match its pinned checksum" >&2; exit 1; }
 
 rm -rf "${TOOLS:?}/${name}" "${TOOLS}/${name}-"* "${TOOLS}/.${name}-"*
