@@ -2,14 +2,16 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { nodeProcesses, succeeded } from '../../platform/index.js';
 import { clusterWide, namespacesOf } from './cluster-wide.js';
 import { privateCluster, type PrivateCluster } from './private-cluster.js';
-import { CLUSTER_TOOL_PATHS } from '../services/ClusterAccess.js';
+import { clusterAccessOfKubeconfig } from '../services/ClusterAccess.js';
 
 let k3s: PrivateCluster;
 let kubeconfig: string;
-const kubectl = (...args: string[]) => succeeded(nodeProcesses, { command: CLUSTER_TOOL_PATHS.kubectl, args: ['--kubeconfig', kubeconfig, ...args] });
+const kubectl = (...args: string[]) => {
+  const { access, target } = clusterAccessOfKubeconfig(k3s.admin, k3s.namespace);
+  return access.kubectl(target, args);
+};
 
 beforeAll(async () => {
   k3s = await privateCluster(import.meta.filename);

@@ -1,5 +1,5 @@
-import { nodeProcesses, succeeded } from '../../platform/index.js';
-import { CLUSTER_TOOL_PATHS } from '../services/ClusterAccess.js';
+import { readFileSync } from 'node:fs';
+import { clusterAccessOfKubeconfig } from '../services/ClusterAccess.js';
 
 const CLUSTER_SCOPED = [
   'clusterroles', 'clusterrolebindings', 'customresourcedefinitions', 'runtimeclasses', 'priorityclasses', 'storageclasses',
@@ -10,8 +10,10 @@ const KUBE_SYSTEM = ['deployments', 'daemonsets', 'statefulsets', 'services', 'j
 
 interface Listed { items: { kind: string; metadata: { name: string } }[] }
 
-const listed = async (kubeconfig: string, args: string[]): Promise<Listed['items']> =>
-  (JSON.parse(await succeeded(nodeProcesses, { command: CLUSTER_TOOL_PATHS.kubectl, args: ['--kubeconfig', kubeconfig, 'get', ...args, '-o', 'json'] })) as Listed).items;
+const listed = async (kubeconfig: string, args: string[]): Promise<Listed['items']> => {
+  const { access, target } = clusterAccessOfKubeconfig(readFileSync(kubeconfig, 'utf8'), 'shared-k3s');
+  return (JSON.parse(await access.kubectl(target, ['get', ...args, '-o', 'json'])) as Listed).items;
+};
 
 export async function clusterWide(kubeconfig: string): Promise<string[]> {
   const scoped = await listed(kubeconfig, [CLUSTER_SCOPED.join(',')]);

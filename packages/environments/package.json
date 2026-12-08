@@ -23,6 +23,10 @@
       "types": "./src/temporal/index.ts",
       "default": "./src/temporal/index.ts"
     },
+    "./k3s": {
+      "types": "./src/k3s/index.ts",
+      "default": "./src/k3s/index.ts"
+    },
     "./testing": {
       "types": "./testing/index.ts",
       "default": "./testing/index.ts"

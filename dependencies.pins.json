@@ -2070,13 +2070,13 @@
       "github": "k3s-io/k3s",
       "uses": [
         {
-          "file": "apps/backend/src/infrastructure/testing/real-k3s.ts",
+          "file": "packages/environments/src/k3s/k3s.ts",
           "pattern": "rancher/k3s:(v[0-9a-z.+-]+)@sha256"
         }
       ],
       "shaUses": [
         {
-          "file": "apps/backend/src/infrastructure/testing/real-k3s.ts",
+          "file": "packages/environments/src/k3s/k3s.ts",
           "pattern": "rancher/k3s:v[0-9a-z.+-]+@sha256:([0-9a-f]{64})"
         }
       ],
