@@ -41,4 +41,16 @@ describe('the guard of each layer', () => {
     expect(ran.stdout + ran.stderr).not.toContain('starts a dependency only through');
     expect(ran.code).toBe(0);
   });
+
+  it('leaves util.promisify(execFile) answering { stdout, stderr } under the guard', async () => {
+    const ran = await run('integration', 'promisifies-exec-file.dependency.fixture.ts');
+    expect(ran.stdout + ran.stderr).toContain('1 passed');
+    expect(ran.code).toBe(0);
+  });
+
+  it('leaves util.promisify(execFile) answering { stdout, stderr } under a layer\'s guard', async () => {
+    const ran = await run('component', 'promisifies-exec-file.component.fixture.ts');
+    expect(ran.stdout + ran.stderr).toContain('1 passed');
+    expect(ran.code).toBe(0);
+  });
 });

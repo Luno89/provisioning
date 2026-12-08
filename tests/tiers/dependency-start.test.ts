@@ -31,9 +31,18 @@ describe('which dependency a started program is', () => {
 });
 
 describe('where a start came from', () => {
-  it('is the product when any frame is the product\'s own code, whatever test called it', () => {
-    expect(startedFrom(stack('packages/provision/src/process.ts', 'apps/backend/src/platform/testing/test-mongo.ts'), REPO)).toEqual({ product: 'packages/provision/src/process.ts' });
+  it('is the first frame that is not a guard file or a generic runner, product or test-side as that frame is', () => {
+    expect(startedFrom(stack('packages/provision/src/local-commands.ts', 'apps/backend/src/scripts/root-services.ts', 'tests/lib/lab-root.ts'), REPO)).toEqual({ product: 'apps/backend/src/scripts/root-services.ts' });
     expect(startedFrom(stack('apps/backend/src/scripts/root-services.ts', 'tests/lib/lab-root.ts'), REPO)).toEqual({ product: 'apps/backend/src/scripts/root-services.ts' });
+  });
+
+  it('sees through the generic runners to the test-side helper that asked them to start it', () => {
+    expect(startedFrom(stack('packages/provision/src/local-commands.ts', 'packages/provision/testing/container.ts', 'tests/lib/real-caddy.ts'), REPO)).toEqual({ test: 'packages/provision/testing/container.ts' });
+    expect(startedFrom(stack('packages/provision/src/process.ts', 'apps/backend/src/platform/testing/test-mongo.ts'), REPO)).toEqual({ test: 'apps/backend/src/platform/testing/test-mongo.ts' });
+    for (const runner of ['commands', 'local-commands', 'process', 'service', 'compose']) {
+      expect(startedFrom(stack(`packages/provision/src/${runner}.ts`, 'tests/lib/split-stack.ts'), REPO)).toEqual({ test: 'tests/lib/split-stack.ts' });
+    }
+    expect(startedFrom(stack('packages/engine-core/src/processes.ts', 'packages/engine-core/src/processes-extra.ts', 'tests/lib/split-stack.ts'), REPO)).toEqual({ test: 'tests/lib/split-stack.ts' });
   });
 
   it('is the nearest test-side file when no product code is on the way', () => {
