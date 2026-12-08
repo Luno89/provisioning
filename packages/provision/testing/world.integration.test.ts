@@ -11,7 +11,7 @@ import { removeSteps, runSteps } from '../src/steps.js';
 import { waiting, waitUntil } from '../src/wait-until.js';
 import { memoryReporter } from './memory-reporter.js';
 import { fileRecord, gatedRecord } from './world-test-steps.js';
-import { appliedOf, appliedStep, leftoversStep, RUN_VARIABLE, runEnv, runFolder, runFolderStep, runOf, vmFolderOf, type StepRecord, type TestRun } from './world.js';
+import { appliedOf, appliedStep, leftoversStep, RUN_VARIABLE, runEnv, runFolder, runFolderStep, runOf, sameRecord, vmFolderOf, type Recorded, type StepRecord, type TestRun } from './world.js';
 
 const children: ChildProcess[] = [];
 const folders: string[] = [];
@@ -231,14 +231,15 @@ describe('what a run applied', () => {
     const first = fileRecord(files, 'first');
     const second = gatedRecord(files, 'second');
     const third = fileRecord(files, 'third');
+    const applyingSecond = (list: Recorded[]): boolean => list.some((one) => sameRecord(one, second) && one.state === 'applying');
     const recorded = await waitUntil('the child to record the step it is applying', async () => {
       const list = await appliedOf(folder);
-      return list.some((one) => one.state === 'applying') ? list : waiting(`it recorded ${JSON.stringify(list)}`);
+      return applyingSecond(list) ? list : waiting(`it recorded ${JSON.stringify(list)}`);
     }, async () => {
       if (child.exitCode !== null || child.signalCode !== null) return `the child ended (${child.exitCode ?? child.signalCode ?? ''}) before applying`;
       if (!existsSync(second.place.path ?? '')) return undefined;
       const list = await appliedOf(folder);
-      return list.some((one) => one.state === 'applying') ? undefined : `the child is applying ${second.place.path ?? ''} with nothing recorded as applying: ${JSON.stringify(list)}`;
+      return applyingSecond(list) ? undefined : `the child is applying ${second.place.path ?? ''} with it not recorded as applying: ${JSON.stringify(list)}`;
     });
     expect(recorded).toEqual([{ ...first, state: 'applied' }, { ...second, state: 'applying' }]);
     expect(existsSync(second.place.path ?? '')).toBe(true);

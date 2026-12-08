@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import { rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { waiting, waitUntil } from '../src/wait-until.js';
-import { registerDescription, type StepRecord } from './world.js';
+import { alive, registerDescription, runOf, type StepRecord } from './world.js';
 
 registerDescription('test-file', (place) => ({
   id: `test-file-${place.name ?? ''}`,
@@ -21,8 +21,9 @@ registerDescription('test-gated-file', (place) => ({
   title: `the gated test file ${place.path ?? ''}`,
   check: async () => (existsSync(place.gate ?? '') && existsSync(place.path ?? '') ? { done: true } : { done: false, why: `${place.path ?? ''} is not made through ${place.gate ?? ''}` }),
   async apply() {
+    const parent = await runOf(process.ppid, '', '');
     await writeFile(place.path ?? '', 'half made by a world step');
-    await waitUntil(`${place.gate ?? ''} to be written`, async () => (existsSync(place.gate ?? '') ? true : waiting(`${place.gate ?? ''} is not written`)), async () => (process.ppid === 1 ? 'the test that writes the gate is gone' : undefined));
+    await waitUntil(`${place.gate ?? ''} to be written`, async () => (existsSync(place.gate ?? '') ? true : waiting(`${place.gate ?? ''} is not written`)), async () => (process.ppid !== parent.pid || !(await alive(parent.pid, parent.started)) ? `the test that writes the gate, process ${parent.pid}, is gone` : undefined));
   },
   async remove(_ctx, progress) {
     await rm(place.path ?? '', { force: true });

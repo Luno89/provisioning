@@ -86,7 +86,7 @@ async function statOf(pid: number): Promise<Stat | undefined> {
   return { state: fields[0] ?? '', parent: Number(fields[1]), started: fields[19] ?? '' };
 }
 
-async function alive(pid: number, started?: string): Promise<boolean> {
+export async function alive(pid: number, started?: string): Promise<boolean> {
   const stat = await statOf(pid);
   if (!stat || stat.state === 'Z') return false;
   return started === undefined || stat.started === started;
@@ -98,7 +98,7 @@ export async function runOf(pid: number, root: string, checkout: string): Promis
   return { root, checkout, pid, started: stat.started };
 }
 
-const sameRecord = (one: StepRecord, other: StepRecord): boolean => one.description === other.description && JSON.stringify(one.place) === JSON.stringify(other.place);
+export const sameRecord = (one: StepRecord, other: StepRecord): boolean => one.description === other.description && JSON.stringify(one.place) === JSON.stringify(other.place);
 
 export async function appliedOf(folder: string): Promise<Recorded[]> {
   const text = await readOr(() => readFile(join(folder, APPLIED), 'utf8'), gone);
