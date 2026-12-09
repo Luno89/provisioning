@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { mkdirSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { waiting, waitUntil } from '@koala/provision';
 import { METRICS_CLIENT_SECRET, metricsClientManifest } from '@koala/engine-core/root-client';
 import { nodeProcesses, nodeStreams } from '../platform/index.js';
@@ -52,20 +52,18 @@ ThreadingHTTPServer(('', 8080), Answer).serve_forever()
 
 interface Seen { authorization?: string; bytes?: number; refused?: string }
 
-async function onFreshCluster(file: string, run: (cluster: { k3s: PrivateCluster; access: ClusterAccess; reach: Reach; infra: InfrastructureService }) => Promise<void>): Promise<void> {
+interface FreshCluster { k3s: PrivateCluster; access: ClusterAccess; reach: Reach; infra: InfrastructureService }
+
+async function freshCluster(file: string): Promise<FreshCluster> {
   const k3s = await privateCluster(file);
-  try {
-    const access = new ClusterAccess({
-      here: { koalaMachineId: 'desk', root: false },
-      folder: mkdtempSync(join(tmpdir(), 'koala-monitoring-')),
-      processes: nodeProcesses, streams: nodeStreams, tools: CLUSTER_TOOL_PATHS, serviceAccount: k3s.account,
-    });
-    const dataDir = testDataDir();
-    mkdirSync(dataDir, { recursive: true });
-    await run({ k3s, access, reach: startedMachine('machine-desk', k3s.admin), infra: new InfrastructureService(terraformPlacesFor({ kind: 'local' }, dataDir)) });
-  } finally {
-    await k3s.stop();
-  }
+  const access = new ClusterAccess({
+    here: { koalaMachineId: 'desk', root: false },
+    folder: mkdtempSync(join(tmpdir(), 'koala-monitoring-')),
+    processes: nodeProcesses, streams: nodeStreams, tools: CLUSTER_TOOL_PATHS, serviceAccount: k3s.account,
+  });
+  const dataDir = testDataDir();
+  mkdirSync(dataDir, { recursive: true });
+  return { k3s, access, reach: startedMachine('machine-desk', k3s.admin), infra: new InfrastructureService(terraformPlacesFor({ kind: 'local' }, dataDir)) };
 }
 
 const agentPutsItsSecret = async (access: ClusterAccess, reach: Reach, client: { clientId: string; clientSecret: string }) => {
@@ -86,53 +84,84 @@ async function prometheusHopeless(access: ClusterAccess, reach: Reach): Promise<
   return undefined;
 }
 
-describe('monitoring set up on a cluster where the machine\'s agent put its Secret first', () => {
-  it('a machine\'s monitoring takes over the namespace and its Prometheus remote-writes with a token it took from root with that Secret', async () => {
-    await onFreshCluster(import.meta.filename, async ({ access, reach, infra }) => {
-      const client = { clientId: 'metrics.desk', clientSecret: randomBytes(16).toString('hex') };
-      await access.kubectl(reach, ['create', 'namespace', STAND_IN]);
-      await access.apply(reach, JSON.stringify({
-        apiVersion: 'v1', kind: 'Pod', metadata: { name: 'root', namespace: STAND_IN, labels: { app: 'root' } },
-        spec: { containers: [{ name: 'root', image: 'python:3.12-slim', command: ['python3', '-c', SERVING], env: [{ name: 'CLIENT_ID', value: client.clientId }, { name: 'CLIENT_SECRET', value: client.clientSecret }], ports: [{ containerPort: 8080 }], readinessProbe: { tcpSocket: { port: 8080 } } }] },
-      }));
-      await access.apply(reach, JSON.stringify({ apiVersion: 'v1', kind: 'Service', metadata: { name: 'root', namespace: STAND_IN }, spec: { selector: { app: 'root' }, ports: [{ port: 8080 }] } }));
-      await access.kubectl(reach, ['wait', '-n', STAND_IN, '--for=condition=Ready', 'pod/root', '--timeout=720h']);
-      await agentPutsItsSecret(access, reach, client);
-      const at = `http://root.${STAND_IN}.svc.cluster.local:8080`;
+describe('a machine\'s monitoring set up on a cluster where the machine\'s agent put its Secret first', () => {
+  let cluster: FreshCluster;
+  const client = { clientId: 'metrics.desk', clientSecret: randomBytes(16).toString('hex') };
 
-      await installClusterMonitoring({ access, infra }, { physicalName: 'machine-desk', reach, pool: false, machine: { url: `${at}/write`, tokenUrl: `${at}/token`, resource: RESOURCE } }, {}, quickly);
-
-      const written = await waitUntil('the machine\'s Prometheus to remote-write to its Koala', async () => {
-        const seen = await seenBy(access, reach);
-        const write = seen.find((each) => each.authorization);
-        return write ?? waiting(`it has written ${seen.length} times`);
-      }, async () => {
-        const seen = await seenBy(access, reach);
-        if (seen.some((each) => each.refused)) return 'root refused the token request its Prometheus made with the Secret';
-        return prometheusHopeless(access, reach);
-      });
-      expect(written.authorization).toBe(`Bearer issued-for-${RESOURCE}-koala:metrics`);
-      expect(written.bytes).toBeGreaterThan(0);
-      expect(await access.kubectl(reach, ['get', 'secret', METRICS_CLIENT_SECRET.name, '-n', METRICS_CLIENT_SECRET.namespace, '-o', 'jsonpath={.metadata.name}'])).toBe(METRICS_CLIENT_SECRET.name);
-    });
+  beforeAll(async () => {
+    cluster = await freshCluster(import.meta.filename);
+    const { access, reach, infra } = cluster;
+    await access.kubectl(reach, ['create', 'namespace', STAND_IN]);
+    await access.apply(reach, JSON.stringify({
+      apiVersion: 'v1', kind: 'Pod', metadata: { name: 'root', namespace: STAND_IN, labels: { app: 'root' } },
+      spec: { containers: [{ name: 'root', image: 'python:3.12-slim', command: ['python3', '-c', SERVING], env: [{ name: 'CLIENT_ID', value: client.clientId }, { name: 'CLIENT_SECRET', value: client.clientSecret }], ports: [{ containerPort: 8080 }], readinessProbe: { tcpSocket: { port: 8080 } } }] },
+    }));
+    await access.apply(reach, JSON.stringify({ apiVersion: 'v1', kind: 'Service', metadata: { name: 'root', namespace: STAND_IN }, spec: { selector: { app: 'root' }, ports: [{ port: 8080 }] } }));
+    await access.kubectl(reach, ['wait', '-n', STAND_IN, '--for=condition=Ready', 'pod/root', '--timeout=720h']);
+    await agentPutsItsSecret(access, reach, client);
+    const at = `http://root.${STAND_IN}.svc.cluster.local:8080`;
+    await installClusterMonitoring({ access, infra }, { physicalName: 'machine-desk', reach, pool: false, machine: { url: `${at}/write`, tokenUrl: `${at}/token`, resource: RESOURCE } }, {}, quickly);
   });
 
-  it('Koala\'s own monitoring, on the machine Koala runs on, takes over the namespace, rolls its cluster stack out and keeps the agent\'s Secret in it', async () => {
-    await onFreshCluster(`${import.meta.filename}-koala`, async ({ access, reach, infra }) => {
-      const client = { clientId: 'metrics.desk', clientSecret: randomBytes(16).toString('hex') };
-      await agentPutsItsSecret(access, reach, client);
-      const kept = await access.kubectl(reach, ['get', 'secret', METRICS_CLIENT_SECRET.name, '-n', METRICS_CLIENT_SECRET.namespace, '-o', 'jsonpath={.metadata.uid}']);
-      const applies = infra.deploy.bind(infra);
-      const observability = new Error('the observability stack is left out: promtail in a vcluster finds no logs under the host\'s pod folders, so it never becomes ready there');
-      infra.deploy = async (stack, options) => {
-        if (stack.endsWith('-observability')) throw observability;
-        return applies(stack, options);
-      };
+  afterAll(async () => {
+    await cluster?.k3s.stop();
+  });
 
-      await expect(installClusterMonitoring({ access, infra }, koalaClusterMonitoring(false, reach), {}, quickly)).rejects.toBe(observability);
-
-      expect(await access.kubectl(reach, ['get', 'secret', METRICS_CLIENT_SECRET.name, '-n', METRICS_CLIENT_SECRET.namespace, '-o', 'jsonpath={.metadata.uid}'])).toBe(kept);
-      expect(await access.kubectl(reach, ['get', 'statefulsets', '-n', 'monitoring', '-l', 'app.kubernetes.io/name=prometheus', '-o', 'jsonpath={.items[0].status.readyReplicas}'])).toBe('1');
+  it('remote-writes from its Prometheus with a token it took from root with that Secret', async () => {
+    const { access, reach } = cluster;
+    const written = await waitUntil('the machine\'s Prometheus to remote-write to its Koala', async () => {
+      const seen = await seenBy(access, reach);
+      const write = seen.find((each) => each.authorization);
+      return write ?? waiting(`it has written ${seen.length} times`);
+    }, async () => {
+      const seen = await seenBy(access, reach);
+      if (seen.some((each) => each.refused)) return 'root refused the token request its Prometheus made with the Secret';
+      return prometheusHopeless(access, reach);
     });
+    expect(written.authorization).toBe(`Bearer issued-for-${RESOURCE}-koala:metrics`);
+    expect(written.bytes).toBeGreaterThan(0);
+  });
+
+  it('takes over the namespace and keeps the agent\'s Secret in it', async () => {
+    const { access, reach } = cluster;
+    expect(await access.kubectl(reach, ['get', 'secret', METRICS_CLIENT_SECRET.name, '-n', METRICS_CLIENT_SECRET.namespace, '-o', 'jsonpath={.metadata.name}'])).toBe(METRICS_CLIENT_SECRET.name);
+  });
+});
+
+describe('Koala\'s own monitoring, on the machine Koala runs on, set up where the machine\'s agent put its Secret first', () => {
+  let cluster: FreshCluster;
+  let kept: string;
+  let installed: unknown;
+  const observability = new Error('the observability stack is left out: promtail in a vcluster finds no logs under the host\'s pod folders, so it never becomes ready there');
+
+  beforeAll(async () => {
+    cluster = await freshCluster(`${import.meta.filename}-koala`);
+    const { access, reach, infra } = cluster;
+    await agentPutsItsSecret(access, reach, { clientId: 'metrics.desk', clientSecret: randomBytes(16).toString('hex') });
+    kept = await access.kubectl(reach, ['get', 'secret', METRICS_CLIENT_SECRET.name, '-n', METRICS_CLIENT_SECRET.namespace, '-o', 'jsonpath={.metadata.uid}']);
+    const applies = infra.deploy.bind(infra);
+    infra.deploy = async (stack, options) => {
+      if (stack.endsWith('-observability')) throw observability;
+      return applies(stack, options);
+    };
+    installed = await installClusterMonitoring({ access, infra }, koalaClusterMonitoring(false, reach), {}, quickly).then(() => 'installed', (err: unknown) => err);
+  });
+
+  afterAll(async () => {
+    await cluster?.k3s.stop();
+  });
+
+  it('stops where the observability stack is left out, with its reason', () => {
+    expect(installed).toBe(observability);
+  });
+
+  it('takes over the namespace and keeps the agent\'s Secret in it', async () => {
+    const { access, reach } = cluster;
+    expect(await access.kubectl(reach, ['get', 'secret', METRICS_CLIENT_SECRET.name, '-n', METRICS_CLIENT_SECRET.namespace, '-o', 'jsonpath={.metadata.uid}'])).toBe(kept);
+  });
+
+  it('rolls its cluster stack\'s Prometheus out', async () => {
+    const { access, reach } = cluster;
+    expect(await access.kubectl(reach, ['get', 'statefulsets', '-n', 'monitoring', '-l', 'app.kubernetes.io/name=prometheus', '-o', 'jsonpath={.items[0].status.readyReplicas}'])).toBe('1');
   });
 });
