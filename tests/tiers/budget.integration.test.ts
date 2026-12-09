@@ -49,6 +49,12 @@ describe('a test past its budget', () => {
     expect(ran.code).toBe(1);
     expect(ran.stdout + ran.stderr).toContain('tests/tiers/fixture-budget/hook-hangs.unit.fixture.ts > beforeAll: stopped at 1 s, the most a hook of a unit test may take');
   });
+
+  it('names the hook of a suite that never ended, though the suite\'s afterAll ran after it', async () => {
+    const ran = await fixture('suite-hook-hangs.unit.fixture.ts');
+    expect(ran.code).toBe(1);
+    expect(ran.stdout + ran.stderr).toContain('tests/tiers/fixture-budget/suite-hook-hangs.unit.fixture.ts > a suite whose setup never ends > beforeAll: stopped at 1 s, the most a hook of a unit test may take');
+  });
 });
 
 describe('a layer past its budget', () => {

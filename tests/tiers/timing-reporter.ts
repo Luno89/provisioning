@@ -11,14 +11,20 @@ const TEST_STOPPED = /^Test timed out in \d+ms/;
 const HOOK_STOPPED = /^Hook timed out in \d+ms/;
 
 export default class TimingReporter implements Reporter {
-  private readonly openHooks = new Map<string, string>();
+  private readonly openHooks = new Map<string, string[]>();
 
   onHookStart(hook: ReportedHookContext): void {
-    this.openHooks.set(hook.entity.id, hook.name);
+    this.openHooks.set(hook.entity.id, [...(this.openHooks.get(hook.entity.id) ?? []), hook.name]);
   }
 
   onHookEnd(hook: ReportedHookContext): void {
-    this.openHooks.delete(hook.entity.id);
+    const open = this.openHooks.get(hook.entity.id) ?? [];
+    const at = open.lastIndexOf(hook.name);
+    this.openHooks.set(hook.entity.id, at < 0 ? open : [...open.slice(0, at), ...open.slice(at + 1)]);
+  }
+
+  private hookOf(id: string, otherwise: string): string {
+    return this.openHooks.get(id)?.[0] ?? otherwise;
   }
 
   onTestCaseResult(test: TestCase): void {
@@ -26,7 +32,7 @@ export default class TimingReporter implements Reporter {
     const name = `${relative(ROOT, test.module.moduleId)} > ${test.fullName}`;
     for (const error of test.result().errors ?? []) {
       if (TEST_STOPPED.test(error.message)) console.error(`\n${stoppedLine(name, tier)}`);
-      else if (HOOK_STOPPED.test(error.message)) console.error(`\n${stoppedLine(name, tier, this.openHooks.get(test.id) ?? 'beforeEach or afterEach')}`);
+      else if (HOOK_STOPPED.test(error.message)) console.error(`\n${stoppedLine(name, tier, this.hookOf(test.id, 'beforeEach or afterEach'))}`);
     }
   }
 
@@ -35,7 +41,7 @@ export default class TimingReporter implements Reporter {
     const file = relative(ROOT, module.moduleId);
     const entities = [{ id: module.id, name: file, errors: module.errors() }, ...[...module.children.allSuites()].map((suite) => ({ id: suite.id, name: `${file} > ${suite.fullName}`, errors: suite.errors() }))];
     for (const entity of entities) {
-      if (entity.errors.some((error) => HOOK_STOPPED.test(error.message))) console.error(`\n${stoppedLine(entity.name, tier, this.openHooks.get(entity.id) ?? 'beforeAll or afterAll')}`);
+      if (entity.errors.some((error) => HOOK_STOPPED.test(error.message))) console.error(`\n${stoppedLine(entity.name, tier, this.hookOf(entity.id, 'beforeAll or afterAll'))}`);
       this.openHooks.delete(entity.id);
     }
   }
