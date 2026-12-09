@@ -11,6 +11,10 @@
       "types": "./src/index.ts",
       "default": "./src/index.ts"
     },
+    "./chart-sources": {
+      "types": "./src/chart-sources.ts",
+      "default": "./src/chart-sources.ts"
+    },
     "./testing": {
       "types": "./testing/index.ts",
       "default": "./testing/index.ts"
