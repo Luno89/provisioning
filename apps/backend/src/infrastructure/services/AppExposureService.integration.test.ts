@@ -12,8 +12,8 @@ import { testDatabase } from '../../platform/lib/test-database.js';
 import { adminEdge } from '../../instances/services/InstanceAddresses.js';
 import { privateCluster } from '../testing/private-cluster.js';
 import { AppExposureService } from './AppExposureService.js';
-import { CLUSTER_TOOL_PATHS, ClusterAccess } from './ClusterAccess.js';
-import { localCommands, removeSteps, runSteps } from '@koala/provision';
+import { ClusterAccess } from './ClusterAccess.js';
+import { localCommands, removeSteps, runSteps, KUBE_TOOLS } from '@koala/provision';
 import { memoryReporter, type ContainerContext } from '@koala/provision/testing';
 import { edgeCaddy, type EdgeCaddy } from '../../platform/testing/edge-caddy.js';
 
@@ -89,7 +89,7 @@ const MACHINE = { id: 'machine-desk', name: 'desk', provider: 'machine', machine
 let shopOnDesk: Promise<string> | undefined;
 
 async function deskWithShop(db: Awaited<ReturnType<typeof testDatabase>>): Promise<ClusterAccess> {
-  const access = new ClusterAccess({ clusters: db.infrastructure, here: { koalaMachineId: 'dev1', root: false }, folder: mkdtempSync(join(tmpdir(), 'koala-expose-')), processes: nodeProcesses, streams: nodeStreams, tools: CLUSTER_TOOL_PATHS, dataKey: KEY });
+  const access = new ClusterAccess({ clusters: db.infrastructure, here: { koalaMachineId: 'dev1', root: false }, folder: mkdtempSync(join(tmpdir(), 'koala-expose-')), processes: nodeProcesses, streams: nodeStreams, tools: KUBE_TOOLS, dataKey: KEY });
   const machine = { ...MACHINE, kubeconfigEnc: encryptValue(k3s.admin, KEY) } as ClusterMetadata;
   await db.infrastructure.saveCluster(machine);
   shopOnDesk ??= (async () => {

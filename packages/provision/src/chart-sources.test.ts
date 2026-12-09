@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { chartRepository } from '../../../../../packages/cdktf-infra/lib/chart-source.js';
+import { chartRepository } from '../../cdktf-infra/lib/chart-source.js';
 import { chartRepositoryFor, helmArgsFor } from './chart-sources.js';
 
 describe('where a chart repository is read from', () => {

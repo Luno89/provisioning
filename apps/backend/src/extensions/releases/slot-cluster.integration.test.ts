@@ -6,7 +6,7 @@ import { giteaStandIn, type GiteaStandIn } from '../../projects/testing/gitea-ap
 import { encryptValue, nodeProcesses, nodeStreams, type ClusterMetadata } from '../../platform/index.js';
 import { testDatabase } from '../../platform/lib/test-database.js';
 import { ClusterAccess } from '../../infrastructure/index.js';
-import { CLUSTER_TOOL_PATHS } from '../../infrastructure/index.js';
+import { KUBE_TOOLS } from '@koala/provision';
 import { createSlotCluster } from './slot-cluster.js';
 import { testNamespaces } from '../../infrastructure/testing/test-namespaces.js';
 
@@ -36,7 +36,7 @@ beforeAll(async () => {
     folder: mkdtempSync(join(tmpdir(), 'koala-slot-cluster-')),
     processes: nodeProcesses,
     streams: nodeStreams,
-    tools: CLUSTER_TOOL_PATHS,
+    tools: KUBE_TOOLS,
     dataKey: KEY,
   });
 });

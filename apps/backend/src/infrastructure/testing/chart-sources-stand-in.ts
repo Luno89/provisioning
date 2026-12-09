@@ -5,7 +5,7 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { CLUSTER_TOOL_PATHS } from '../services/ClusterAccess.js';
+import { KUBE_TOOLS } from '@koala/provision';
 
 export interface ChartSourcesStandIn {
   url: string;
@@ -35,8 +35,8 @@ export async function chartSourcesStandIn(): Promise<ChartSourcesStandIn> {
       const path = repository.replace(/^https:\/\//, '');
       const folder = join(served, path);
       mkdirSync(folder, { recursive: true });
-      execFileSync(CLUSTER_TOOL_PATHS.helm, ['package', chart, '--destination', folder]);
-      execFileSync(CLUSTER_TOOL_PATHS.helm, ['repo', 'index', folder, '--url', path ? `${url}/${path}` : url]);
+      execFileSync(KUBE_TOOLS.helm, ['package', chart, '--destination', folder]);
+      execFileSync(KUBE_TOOLS.helm, ['repo', 'index', folder, '--url', path ? `${url}/${path}` : url]);
     },
     close: () => new Promise((closed) => { server.close(() => closed()); }),
   };

@@ -3,10 +3,11 @@ import { hostname, tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
+import { KUBE_TOOLS } from '@koala/provision';
 import { nodeProcesses, nodeRunner, nodeStreams } from '../../platform/index.js';
 import { stateLockName } from '../lib/terraform-state.js';
 import { testNamespaces } from '../testing/test-namespaces.js';
-import { CLUSTER_TOOL_PATHS, ClusterAccess, type Target } from './ClusterAccess.js';
+import { ClusterAccess, type Target } from './ClusterAccess.js';
 import { StateLocks } from './StateLocks.js';
 
 const TERRAFORM = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../../../bin/terraform');
@@ -15,7 +16,7 @@ const namespaces = testNamespaces(k3s.admin);
 const NAMESPACE = namespaces.name('state-locks');
 const STACK = 'platform-egress';
 const target: Target = { clusterId: 'machine-locks', kind: 'machine', kubeconfig: k3s.admin };
-const access = new ClusterAccess({ here: { root: false }, folder: mkdtempSync(path.join(tmpdir(), 'koala-state-locks-')), processes: nodeProcesses, streams: nodeStreams, tools: CLUSTER_TOOL_PATHS });
+const access = new ClusterAccess({ here: { root: false }, folder: mkdtempSync(path.join(tmpdir(), 'koala-state-locks-')), processes: nodeProcesses, streams: nodeStreams, tools: KUBE_TOOLS });
 const work = mkdtempSync(path.join(tmpdir(), 'koala-state-locks-stack-'));
 const kubeconfig = path.join(work, 'admin.yaml');
 

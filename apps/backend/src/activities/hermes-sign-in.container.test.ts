@@ -2,11 +2,9 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { waiting, waitUntil } from '@koala/provision';
+import { waiting, waitUntil, KUBE_TOOLS } from '@koala/provision';
 import { nodeProcesses, nodeStreams, type DeploymentMetadata } from '../platform/index.js';
-import {
-  appServiceType, appStackName, buildAppEnv, CLUSTER_TOOL_PATHS, ClusterAccess, envSettingsOf, InfrastructureService, StorageAdapter, startedMachine, terraformPlacesFor, type Reach,
-} from '../infrastructure/index.js';
+import { appServiceType, appStackName, buildAppEnv, ClusterAccess, envSettingsOf, InfrastructureService, StorageAdapter, startedMachine, terraformPlacesFor, type Reach } from '../infrastructure/index.js';
 import { resolveHermesDefaults } from '../infrastructure/lib/app-env.js';
 import { ClusterProxyService } from '../infrastructure/services/ClusterProxyService.js';
 import { InfisicalService } from '../infrastructure/services/InfisicalService.js';
@@ -26,7 +24,7 @@ const access = new ClusterAccess({
   folder: mkdtempSync(path.join(tmpdir(), 'koala-hermes-sign-in-')),
   processes: nodeProcesses,
   streams: nodeStreams,
-  tools: CLUSTER_TOOL_PATHS,
+  tools: KUBE_TOOLS,
   serviceAccount: k3s.account,
 });
 const DESK: Reach = startedMachine('machine-desk', k3s.admin);

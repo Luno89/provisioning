@@ -2,10 +2,10 @@ import { randomUUID } from 'node:crypto';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { k3sStep, localCommands, removeSteps, runSteps, waiting, waitUntil, type Step, type Waiting } from '@koala/provision';
+import { ClusterCommandFailed, k3sStep, localCommands, removeSteps, runSteps, waiting, waitUntil, type Step, type Waiting } from '@koala/provision';
 import { containerProvider, containersOn, type ContainerContext, memoryReporter, throwawayLabel } from '@koala/provision/testing';
 import type { ServiceAccount } from '../lib/cluster-places.js';
-import { ClusterCommandFailed, clusterAccessOfKubeconfig } from '../services/ClusterAccess.js';
+import { clusterAccessOfKubeconfig } from '../services/ClusterAccess.js';
 import { ensureImageCaches, IMAGE_CACHES, imageCacheContainer } from './image-caches.js';
 
 export const K3S_TEST_IMAGE = 'rancher/k3s:v1.36.4-k3s1@sha256:edad48e12bf81c3a09ac1c05c0c0ffaaa22145980b989d6fae84543a76b83657';

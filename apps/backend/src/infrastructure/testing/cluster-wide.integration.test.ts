@@ -5,11 +5,11 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { nodeProcesses, succeeded } from '../../platform/index.js';
 import { clusterWide, namespacesOf } from './cluster-wide.js';
 import { privateCluster, type PrivateCluster } from './private-cluster.js';
-import { CLUSTER_TOOL_PATHS } from '../services/ClusterAccess.js';
+import { KUBE_TOOLS } from '@koala/provision';
 
 let k3s: PrivateCluster;
 let kubeconfig: string;
-const kubectl = (...args: string[]) => succeeded(nodeProcesses, { command: CLUSTER_TOOL_PATHS.kubectl, args: ['--kubeconfig', kubeconfig, ...args] });
+const kubectl = (...args: string[]) => succeeded(nodeProcesses, { command: KUBE_TOOLS.kubectl, args: ['--kubeconfig', kubeconfig, ...args] });
 
 beforeAll(async () => {
   k3s = await privateCluster(import.meta.filename);

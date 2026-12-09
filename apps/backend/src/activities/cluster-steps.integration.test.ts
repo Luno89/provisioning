@@ -14,7 +14,7 @@ import { InfrastructureService, terraformPlacesFor } from '../infrastructure/ser
 import { InfisicalService } from '../infrastructure/services/InfisicalService.js';
 import { GiteaService } from '../projects/services/GiteaService.js';
 import { privateCluster } from '../infrastructure/testing/private-cluster.js';
-import { CLUSTER_TOOL_PATHS } from '../infrastructure/index.js';
+import { KUBE_TOOLS } from '@koala/provision';
 import { ODOO_PROJECT_APP } from '../releases/index.js';
 import { CheckWorkloadActivity } from './CheckWorkloadActivity.js';
 import type { ClusterSteps } from './cluster-steps.js';
@@ -32,7 +32,7 @@ const access = new ClusterAccess({
   folder: mkdtempSync(path.join(tmpdir(), 'koala-cluster-steps-')),
   processes: nodeProcesses,
   streams: nodeStreams,
-  tools: CLUSTER_TOOL_PATHS,
+  tools: KUBE_TOOLS,
   serviceAccount: k3s.account,
 });
 const KOALA: Reach = access.own();

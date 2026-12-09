@@ -19,3 +19,4 @@ export { informer, informers, kubectlFailure, type ClusterWatch, type Item, type
 export { rolledOut, workloadResources } from './rolled-out.js';
 export { chartInputs, chartStep, followRelease, INPUTS_VALUE, releaseRevision, runsInputs, type ChartCluster, type ChartContext, type ChartRelease } from './chart.js';
 export { assessWorkload, reconciledStatus, RECENT_RESTART_MS, type WorkloadHealth, type WorkloadStatus } from './workload-health.js';
+export { ClusterCommandFailed, kube, KUBE_TOOLS, kubectlAt, writtenKubeconfig, type Kube, type KubeAt, type KubeDeps, type KubeTools } from './kube.js';

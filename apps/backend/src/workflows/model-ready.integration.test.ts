@@ -7,7 +7,7 @@ import type { ClusterSteps } from '../activities/cluster-steps.js';
 import { ClusterAccess, startedMachine, type Reach } from '../infrastructure/index.js';
 import { startHuggingFaceStandIn, STAND_IN_IMAGE, type HuggingFaceStandIn } from '../infrastructure/testing/hugging-face-stand-in.js';
 import { privateCluster } from '../infrastructure/testing/private-cluster.js';
-import { CLUSTER_TOOL_PATHS } from '../infrastructure/index.js';
+import { KUBE_TOOLS } from '@koala/provision';
 import { nodeProcesses, nodeStreams } from '../platform/index.js';
 import { clusterActivities } from '../worker-cluster.js';
 import { bundled, temporalTestEnvironment, type TestTemporal } from './testing/temporal-test-env.js';
@@ -17,7 +17,7 @@ import { NO_SETUP } from './testing/no-cluster-setup.js';
 
 
 const k3s = await privateCluster(import.meta.filename);
-const access = new ClusterAccess({ here: { koalaMachineId: 'dev1', root: false }, folder: mkdtempSync(join(tmpdir(), 'koala-model-ready-')), processes: nodeProcesses, streams: nodeStreams, tools: CLUSTER_TOOL_PATHS, serviceAccount: k3s.account });
+const access = new ClusterAccess({ here: { koalaMachineId: 'dev1', root: false }, folder: mkdtempSync(join(tmpdir(), 'koala-model-ready-')), processes: nodeProcesses, streams: nodeStreams, tools: KUBE_TOOLS, serviceAccount: k3s.account });
 const DESK: Reach = startedMachine('machine-desk', k3s.admin);
 
 let env: TestTemporal;
