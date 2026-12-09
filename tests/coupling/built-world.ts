@@ -1,17 +1,14 @@
-import type ts from 'typescript';
-import type { TemporalWorld } from './temporal-edges.js';
+import { readdirSync } from 'node:fs';
+import { join } from 'node:path';
+import ts from 'typescript';
+import { temporalWorld, WORKERS, type TemporalWorld } from './temporal-edges.js';
 
 export interface BuiltWorld { program: ts.Program; world: TemporalWorld }
 
-export const NO_BUILT_WORLD = "the workflows' Temporal world was not built for this file: the layer's temporal-world setup (apps/backend/vitest.world-setup.ts) builds the program over the workflow and worker files before the file's tests, so no hook waits on it";
-
-let built: BuiltWorld | undefined;
-
-export const keepBuiltWorld = (world: BuiltWorld): void => {
-  built = world;
-};
-
-export function builtWorld(): BuiltWorld {
-  if (!built) throw new Error(NO_BUILT_WORLD);
-  return built;
+export function buildWorld(src: string): BuiltWorld {
+  const config = ts.getParsedCommandLineOfConfigFile(join(src, '../tsconfig.json'), {}, { ...ts.sys, onUnRecoverableConfigFileDiagnostic: (problem) => { throw new Error(String(problem.messageText)); } });
+  if (!config) throw new Error(`the tsconfig beside ${src} could not be read`);
+  const workflowFiles = readdirSync(join(src, 'workflows')).filter((entry) => entry.endsWith('.ts') && !entry.endsWith('.test.ts')).map((entry) => join(src, 'workflows', entry));
+  const program = ts.createProgram([...workflowFiles, ...Object.values(WORKERS).map((file) => join(src, file))], { ...config.options, noEmit: true });
+  return { program, world: temporalWorld(program, src) };
 }

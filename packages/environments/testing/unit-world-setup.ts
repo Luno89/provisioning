@@ -1,5 +1,6 @@
 import { startWorld } from './world-setup.js';
+import { namedSetup } from './setup-step.js';
 
-export default function setup(): Promise<() => Promise<void>> {
+export default namedSetup('this run\'s world', (): Promise<() => Promise<void>> => {
   return startWorld({});
-}
+});

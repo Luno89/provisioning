@@ -6,7 +6,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import * as workflows from './workflows/index.js';
 import { BY_TYPE, HIDDEN_TYPES } from './infrastructure/lib/running.js';
 import { FAILURE_SHOWN_ON_RECORD } from './infrastructure/lib/work-failures.js';
-import { builtWorld } from '../../../tests/coupling/built-world.js';
+import { buildWorld } from '../../../tests/coupling/built-world.js';
 import { STARTED_ON, type TemporalWorld } from '../../../tests/coupling/temporal-edges.js';
 import { HOST_ACTIVITIES, roleRuns, WORKFLOWS } from './platform/index.js';
 
@@ -25,7 +25,7 @@ function sourceFiles(dir: string): string[] {
 }
 
 beforeAll(() => {
-  ({ program, world } = builtWorld());
+  ({ program, world } = buildWorld(SRC));
 });
 
 describe('what each workflow calls is what its worker runs', () => {

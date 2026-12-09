@@ -1,4 +1,4 @@
-import { writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { describe, expect, it } from 'vitest';
@@ -94,6 +94,30 @@ describe('the lock a timed run holds', () => {
     expect(stranger.said()).toContain(`${TIMED_LOCK_HELD} says pid ${innerPid} holds the timed-run lock in ${folder}, but it does not hold it`);
     outer.release();
     expect((await outer.ended).code).toBe(0);
+  });
+
+  it('refuses, naming why, when flock is not installed, never holding it without the lock', async () => {
+    const bin = join(aPlace(), 'bin');
+    mkdirSync(bin);
+    for (const program of ['sh', 'cat']) symlinkSync(`/usr/bin/${program}`, join(bin, program));
+    symlinkSync(process.execPath, join(bin, 'node'));
+    const run = hold(aPlace(), 'a layer', { PATH: bin });
+    const ended = await run.ended;
+    expect(ended.code).not.toBe(0);
+    expect(run.said()).not.toContain('holding as');
+    expect(run.said()).toContain('the timed-run lock could not be taken: flock is not installed (util-linux gives it)');
+  });
+
+  it('refuses, naming why, when flock fails, never holding it without the lock', async () => {
+    const bin = join(aPlace(), 'bin');
+    mkdirSync(bin);
+    writeFileSync(join(bin, 'flock'), '#!/bin/sh\necho "flock: 9: Bad file descriptor" >&2\nexit 66\n');
+    chmodSync(join(bin, 'flock'), 0o755);
+    const run = hold(aPlace(), 'a layer', { PATH: `${bin}:${process.env.PATH ?? ''}` });
+    const ended = await run.ended;
+    expect(ended.code).not.toBe(0);
+    expect(run.said()).not.toContain('holding as');
+    expect(run.said()).toContain('the timed-run lock could not be taken: flock ended (66): flock: 9: Bad file descriptor');
   });
 
   it('lives beside the test runs\' folders without being taken for one, so a world can still be planned while it is held', async () => {

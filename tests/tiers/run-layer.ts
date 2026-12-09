@@ -1,10 +1,10 @@
-import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { liveRuns } from '../lib/test-runs.js';
-import { LAYER_BUDGET, layerHangLimit, layerOverBudget, layerStoppedLine, type Tier } from '../lib/timings.js';
+import { LAYER_BUDGET, layerOverBudget, type Tier } from '../lib/timings.js';
 import { budgetAsked, filesListed, noFilesIn, testedWorkspaces, workspacesWithFiles } from './layers.js';
-import { runEnv } from '@koala/environments';
+import { runLayerProcess } from './layer-process.js';
+import { MACHINE_LEFTOVERS } from './sweep.js';
 import { thisRun } from './run-stamp.js';
 import { holdTimedLock, timedLockFolder } from './timed-lock.js';
 
@@ -55,57 +55,23 @@ function workspacesToRun(): typeof workspaces {
   return ones;
 }
 
-let running: ChildProcess | undefined;
-
-const stopGroup = (child: ChildProcess): void => {
-  try {
-    process.kill(-child.pid!, 'SIGKILL');
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code !== 'ESRCH') throw err;
-  }
-};
-
-process.once('exit', () => { if (running) stopGroup(running); });
-for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) {
-  process.once(signal, () => process.exit(1));
-}
-
-const stillRunning = (pid: number): string[] =>
-  liveRuns().filter((run) => run.pid === pid).flatMap((run) => Object.values(run.files).map((file) => `${file.file}: ${file.doing}`));
-
-type Ended = { code: number | null } | { stopped: string[] };
-
-const ran = (folder: string, left: number): Promise<Ended> => new Promise((done, failed) => {
-  const child = spawn(VITEST, ['run', '--project', layer, ...(RUN_ARGS[layer] ?? [])], { cwd: join(ROOT, folder), stdio: 'inherit', detached: true });
-  running = child;
-  let stopped: string[] | undefined;
-  const limit = setTimeout(() => {
-    stopped = stillRunning(child.pid!);
-    stopGroup(child);
-  }, Math.max(left, 0));
-  child.once('error', (err) => { clearTimeout(limit); failed(err); });
-  child.once('exit', (code) => {
-    clearTimeout(limit);
-    running = undefined;
-    done(stopped ? { stopped } : { code });
-  });
-});
-
 async function runAll(): Promise<number> {
   await holdTimedLock({ folder: timedLockFolder(process.env), worktree: CHECKOUT, command: `run-layer ${args.join(' ')}`, env: process.env, say: (line) => console.log(line) });
-  Object.assign(process.env, runEnv(await thisRun(process.env)));
+  const parent = await thisRun(process.env);
   const ones = workspacesToRun();
   const started = Date.now();
+  const ran: string[] = [];
   for (const workspace of ones) {
-    const ended = await ran(workspace.folder, layerHangLimit(budget) * 1000 - (Date.now() - started));
+    const ended = await runLayerProcess({ layer, budget, command: VITEST, args: ['run', '--project', layer, ...(RUN_ARGS[layer] ?? [])], cwd: join(ROOT, workspace.folder), env: process.env, stdio: 'inherit', parent, leftovers: MACHINE_LEFTOVERS, spent: Date.now() - started, ran });
     if ('stopped' in ended) {
-      console.error(layerStoppedLine(layer, budget, ended.stopped));
+      console.error(ended.stopped);
       process.exit(1);
     }
     if (ended.code !== 0) {
       console.error(`${workspace.name}: the ${layer} layer failed`);
       process.exit(ended.code ?? 1);
     }
+    ran.push(workspace.name);
   }
   return (Date.now() - started) / 1000;
 }

@@ -566,6 +566,28 @@ describe('a run started under a run whose world is up', () => {
   });
 });
 
+describe('two layers of one vitest, each with its world up in one run', () => {
+  it('keep the run\'s folder until the last world ends, so a Mongo the other layer still runs is stopped whole, exiting cleanly, before its folder goes', async () => {
+    const outer = await made('koala-two-layers-');
+    const disk = await made('koala-two-layers-disk-');
+    const env: NodeJS.ProcessEnv = {};
+    const removeFirst = await startWorld({ sweep: false, outer, disk, env, say: () => undefined });
+    const place = await testMongoPlace(join(env.TMPDIR!, 'mongo-component'));
+    const first = mongoProcess(place);
+    const removeMongo = await applyWorld([{ record: recordOf(mongoDependency, place), step: mongoProcessStep<WorldContext>(first) }], env, disk, () => undefined);
+    const removeSecond = await startWorld({ sweep: false, outer, disk, env, say: () => undefined });
+    const folder = env.TMPDIR!;
+    const second = await removeSecond().then(() => 'ended', (err: unknown) => String(err));
+    const kept = existsSync(place.dbPath);
+    await removeMongo();
+    expect(await first.ending!({})).toContain('mongod exited with 0');
+    expect(kept).toBe(true);
+    expect(second).toBe('ended');
+    await removeFirst();
+    expect(existsSync(folder)).toBe(false);
+  });
+});
+
 describe('a description', () => {
   it('registered again as the same description changes nothing, and another under its id is refused', () => {
     const describe = (place: Record<string, string>) => ({ ...descriptionOf('test-file')!(fileRecord(place.folder ?? '', 'again').place) });

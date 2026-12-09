@@ -1,4 +1,4 @@
-import { runEnv, type TestRun } from '@koala/environments';
+import { childScopeEnv, type TestRun } from '@koala/environments';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -57,7 +57,7 @@ export const SCOPE_OF: Record<Artifact, SourceScope> = { 'in-process': 'all', li
 export const runsOf = (out: string, artifact: Artifact): string => join(out, artifact, 'runs');
 
 export function gatherEnv(base: NodeJS.ProcessEnv, coverage: string | undefined, run: TestRun): NodeJS.ProcessEnv {
-  const env = { ...base, ...runEnv(run) };
+  const env: NodeJS.ProcessEnv = { ...base, ...childScopeEnv(run) };
   delete env.COUPLING_COVERAGE;
   delete env.TEMPORAL_DEBUG;
   return coverage ? { ...env, COUPLING_COVERAGE: coverage } : env;
@@ -85,14 +85,14 @@ export interface WorkspaceGather { timing: Timing; failed: Record<string, string
 
 const tenths = (seconds: number): number => Math.round(seconds * 10) / 10;
 
-export function gatherWorkspace(scripts: readonly string[], run: (script: string, covered: boolean) => LayerRun, cost: boolean): WorkspaceGather {
+export async function gatherWorkspace(scripts: readonly string[], run: (script: string, covered: boolean) => Promise<LayerRun>, cost: boolean): Promise<WorkspaceGather> {
   const layers: Record<string, LayerTiming> = {};
   const failed: Record<string, string> = {};
   const plainFailed: Record<string, string> = {};
   for (const script of scripts) {
     const layer = script.slice('test:'.length);
-    const covered = run(script, true);
-    const plain = cost ? run(script, false) : undefined;
+    const covered = await run(script, true);
+    const plain = cost ? await run(script, false) : undefined;
     layers[layer] = { seconds: covered.seconds, ...(plain ? { plainSeconds: plain.seconds } : {}), passed: covered.passed };
     if (!covered.passed) failed[layer] = covered.failed;
     if (plain && !plain.passed) plainFailed[layer] = plain.failed;

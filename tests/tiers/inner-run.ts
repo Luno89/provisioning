@@ -1,5 +1,5 @@
 import { SHARED_VARIABLE } from '@koala/engine-core/testing/shared';
-import { RUN_VARIABLE, WORLD_VARIABLE } from '@koala/environments';
+import { RUN_PARENT_VARIABLE, RUN_VARIABLE, WORLD_VARIABLE } from '@koala/environments';
 import { GROUP, RUN_PID } from '../lib/test-runs.js';
 import { SETUP_LIMIT_ASKED } from '../lib/timings.js';
 import { RECORD_VARIABLE } from './own-dependencies.js';
@@ -22,6 +22,7 @@ export const OUTER_RUN_VARIABLES: readonly string[] = [
   RUN_PID,
   GROUP,
   RUN_VARIABLE,
+  RUN_PARENT_VARIABLE,
   WORLD_VARIABLE,
   RECORD_VARIABLE,
   SHARED_VARIABLE,
