@@ -26,7 +26,7 @@ const WORLDS_UP = Symbol.for('koala.worldsUp');
 
 interface WorldUp { worlds: number; remove: () => Promise<void> }
 
-const worldsUp = (): Map<string, WorldUp> => ((globalThis as unknown as Record<typeof WORLDS_UP, Map<string, WorldUp> | undefined>)[WORLDS_UP] ??= new Map());
+const worldsUp = (): Map<string, WorldUp> => ((globalThis as unknown as Record<typeof WORLDS_UP, Map<string, WorldUp> | undefined>)[WORLDS_UP] ??= new Map<string, WorldUp>());
 
 export interface WorldOptions extends LeftoversOptions {
   sweep?: boolean;
