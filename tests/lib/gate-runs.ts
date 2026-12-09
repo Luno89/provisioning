@@ -17,7 +17,7 @@ import { endedFooter, runs } from './running-logs.js';
 import { showGrowing } from './show-growing.js';
 import { refuseWithoutRoom } from '../tiers/room.js';
 import { watchQuiet } from './quiet-watch.js';
-import { untilFileSays } from './watch-file.js';
+import { untilFileSays } from '@koala/environments/testing/watch-file';
 
 const gitOut = (repo: string, args: string[]): string =>
   execFileSync('git', args, { cwd: repo, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });

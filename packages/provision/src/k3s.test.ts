@@ -36,6 +36,23 @@ describe('k3s, ready', () => {
     expect(await k3sAnswers(node(START - 1, START + 1), () => START)()).toEqual({ done: false, why: 'its node has not reported Ready since it started' });
   });
 
+  it('judges a DNS that kept running across a restart, Ready from before it, by its own readiness probe asked through the restarted API', async () => {
+    const asked: string[] = [];
+    const cluster = (dns: string, probe: () => string) => async (args: readonly string[]) => {
+      const said = args.join(' ');
+      asked.push(said);
+      if (said.startsWith('get --raw')) return probe();
+      if (said.includes('k8s-app=kube-dns')) return dns;
+      return `True ${at(START + 1)}`;
+    };
+    const keptRunning = `True ${at(START - 60_000)} ${at(START - 120_000)} coredns-7f9 8181 /ready`;
+    expect(await k3sAnswers(cluster(keptRunning, () => 'OK'), () => START)()).toEqual({ done: true });
+    expect(asked).toContain('get --raw /api/v1/namespaces/kube-system/pods/coredns-7f9:8181/proxy/ready');
+    expect(await k3sAnswers(cluster(keptRunning, () => { throw new Error('error trying to reach service: dial tcp 10.42.0.2:8181: connect: connection refused'); }), () => START)()).toEqual({ done: false, why: 'its DNS kept running across the restart, and its readiness probe does not answer yet: error trying to reach service: dial tcp 10.42.0.2:8181: connect: connection refused' });
+    const startedSince = `True ${at(START - 60_000)} ${at(START + 5)} coredns-7f9 8181 /ready`;
+    expect(await k3sAnswers(cluster(startedSince, () => 'OK'), () => START)()).toEqual({ done: false, why: 'its DNS has not turned Ready since it started' });
+  });
+
   it('takes when it started from the place that knows, asked as it looks', async () => {
     expect(await k3sAnswers(answering([`True ${at(START + 1)}`, `True ${at(START + 2)}`]), async () => START)()).toEqual({ done: true });
   });
