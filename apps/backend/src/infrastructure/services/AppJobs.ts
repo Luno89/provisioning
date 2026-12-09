@@ -1,15 +1,16 @@
 import path from 'path';
-import type { Client } from '@temporalio/client';
+import { WorkflowNotFoundError, type Client } from '@temporalio/client';
+import { WorkflowExecutionAlreadyStartedError } from '@temporalio/common';
 import { withWorkFor } from '@koala/engine-core/work-for';
 import {
   failureOf, PLATFORM_OWNER, QUEUES, startedFor, thrownFor,
-  type AppJobAction, type AppJobAsk, type AskWaiting, type ClusterMetadata, type Database, type DependencyReporter, type DeploymentMetadata,
+  type AppJobAction, type AppJobAsk, type AskWaiting, type ClusterMetadata, type Database, type DependencyId, type DependencyReporter, type DeploymentMetadata,
 } from '../../platform/index.js';
 import { executeDeployAppWorkflow } from '../../workflows/AppDeployWorkflow.js';
 import { executeDestroyAppWorkflow } from '../../workflows/DestroyAppWorkflow.js';
 import { executeResizeDiskWorkflow } from '../../workflows/ResizeDiskWorkflow.js';
 import { executeSyncConfigWorkflow } from '../../workflows/SyncConfigWorkflow.js';
-import { AppBusy, appJobId, askOf, jobUnderway, neverStarted, startedRecord, waitingOn, withoutAsk } from '../lib/app-jobs.js';
+import { AppBusy, appJobId, askOf, jobUnderway, neverStarted, refusedWork, startedRecord, waitingOn, withoutAsk } from '../lib/app-jobs.js';
 import type { HandOver } from '../lib/cluster-places.js';
 import { appJobArgs, type JobPlace } from './app-job-args.js';
 
@@ -19,6 +20,10 @@ const WORKFLOWS = {
   'app-sync-config': executeSyncConfigWorkflow,
   'app-destroy': executeDestroyAppWorkflow,
 } as const;
+
+export const APP_JOB_QUEUE = QUEUES.cluster;
+
+export const APP_JOB_STARTS = Object.values(WORKFLOWS).map((workflow) => ({ workflow, queue: APP_JOB_QUEUE }));
 
 const LOG_MARKS: Record<AppJobAction, string> = { 'app-deploy': 'C3', 'app-resize': 'E5', 'app-sync-config': 'G7', 'app-destroy': 'D4' };
 
@@ -38,6 +43,13 @@ export class AppJobRefused extends Error {
   }
 }
 
+class PlaceUnread extends Error {
+  constructor(readonly dependency: DependencyId, override readonly cause: unknown) {
+    super((cause as Error).message ?? String(cause));
+    this.name = 'PlaceUnread';
+  }
+}
+
 export interface AppJobsDeps {
   db: Database;
   client: () => Pick<Client, 'workflow'> | undefined;
@@ -50,76 +62,115 @@ export interface AppJobsDeps {
 }
 
 export class AppJobs {
-  private readonly starting = new Set<string>();
+  private readonly starting = new Map<string, { action: AppJobAction; token: symbol }>();
+  private readonly stopped = new Set<string>();
 
   constructor(private readonly deps: AppJobsDeps) {}
 
   async ask(dep: DeploymentMetadata, action: AppJobAction, given: { newStorage?: Record<string, string> | undefined; handed?: HandOver | undefined } = {}): Promise<AppJobOutcome> {
     if (dep.asked?.action === action) {
-      const again: AppJobAsk = { ...dep.asked, ...(given.newStorage ? { newStorage: given.newStorage } : {}) };
+      const { refused: _refused, waiting: _waiting, ...kept } = dep.asked;
+      const again: AppJobAsk = { ...kept, ...(given.newStorage ? { newStorage: given.newStorage } : {}) };
       return this.again({ ...dep, asked: again }, again, given.handed);
     }
+    if (dep.asked?.refused) return this.ask(withoutAsk(dep), action, given);
+    const holding = this.starting.get(dep.id);
+    if (holding && action !== 'app-destroy') throw new AppBusy(dep.name, holding.action);
     const underway = jobUnderway(dep);
     if (underway) throw new AppBusy(dep.name, underway);
     const ask = askOf(dep, action, { at: this.now().toISOString(), logPath: this.logPathFor(action), newStorage: given.newStorage });
     const args = appJobArgs(dep, ask, await this.placeOf(dep, given.handed));
-    this.starting.add(dep.id);
-    try {
+    return this.holding(dep.id, action, async () => {
       const asked: DeploymentMetadata = { ...dep, asked: ask };
       await this.deps.db.infrastructure.saveDeployment(asked);
       this.deps.told(dep.ownerId);
-      return await this.launch(asked, ask, args);
-    } finally {
-      this.starting.delete(dep.id);
-    }
+      return this.launch(asked, ask, args);
+    });
   }
 
   private async again(dep: DeploymentMetadata, ask: AppJobAsk, handed?: HandOver): Promise<AppJobOutcome> {
-    if (this.starting.has(dep.id)) throw new AppBusy(dep.name, ask.action);
-    this.starting.add(dep.id);
-    try {
+    const holding = this.starting.get(dep.id);
+    if (holding) throw new AppBusy(dep.name, holding.action);
+    return this.holding(dep.id, ask.action, async () => {
       await this.deps.db.infrastructure.saveDeployment(dep);
-      return await this.resume(dep, ask, handed);
+      return this.resume(dep, ask, handed);
+    });
+  }
+
+  private async holding<T>(id: string, action: AppJobAction, work: () => Promise<T>): Promise<T> {
+    const token = Symbol(id);
+    this.starting.set(id, { action, token });
+    try {
+      return await work();
     } finally {
-      this.starting.delete(dep.id);
+      if (this.starting.get(id)?.token === token) this.starting.delete(id);
     }
   }
 
   async endNeverStarted(): Promise<void> {
     for (const dep of await this.deps.db.infrastructure.getDeployments()) {
       const stuck = neverStarted(dep);
-      if (stuck && !this.starting.has(dep.id)) await this.refuse(dep, stuck);
+      if (stuck && !this.starting.has(dep.id)) await this.ended(dep, stuck);
     }
   }
 
   async startAsked(): Promise<void> {
     if (!this.deps.client()) return;
-    for (const dep of await this.deps.db.infrastructure.getDeployments()) {
-      if (!dep.asked || this.starting.has(dep.id)) continue;
-      this.starting.add(dep.id);
+    const asked = (await this.deps.db.infrastructure.getDeployments()).filter((dep) => dep.asked).map((dep) => dep.id);
+    const failed: string[] = [];
+    for (const id of asked) {
+      if (this.starting.has(id)) continue;
       try {
-        await this.resume(dep, dep.asked);
-      } finally {
-        this.starting.delete(dep.id);
+        const current = await this.current(id);
+        const ask = current?.asked;
+        if (!current || !ask || ask.refused) continue;
+        await this.holding(id, ask.action, () => this.resume(current, ask));
+      } catch (err) {
+        failed.push(`${id}: ${(err as Error).message}`);
       }
     }
+    if (failed.length) throw new Error(`these asks are started when what they wait on answers again: ${failed.join('; ')}`);
   }
 
   async withdraw(dep: DeploymentMetadata): Promise<'withdrawn' | 'nothing-asked'> {
-    const ask = dep.asked;
-    if (!ask) return 'nothing-asked';
-    if (ask.action === 'app-deploy' && !dep.temporalWorkflowId && ask.generation === 1) await this.deps.db.infrastructure.deleteDeployment(dep.id);
-    else await this.deps.db.infrastructure.saveDeployment(withoutAsk(dep));
-    this.deps.told(dep.ownerId);
+    const current = await this.current(dep.id);
+    const ask = current?.asked;
+    if (!current || !ask) return 'nothing-asked';
+    if (ask.action === 'app-deploy' && !current.temporalWorkflowId && ask.generation === 1) await this.deps.db.infrastructure.deleteDeployment(current.id);
+    else await this.deps.db.infrastructure.saveDeployment(withoutAsk(current));
+    await this.stop(appJobId(current.id, ask.generation));
+    this.deps.told(current.ownerId);
     return 'withdrawn';
   }
 
+  private async stop(workflowId: string): Promise<void> {
+    const client = this.deps.client();
+    if (!client) return;
+    this.stopped.add(workflowId);
+    await client.workflow.getHandle(workflowId).cancel().catch((err: unknown) => {
+      if (!(err instanceof WorkflowNotFoundError)) throw err;
+    });
+  }
+
+  private async current(id: string): Promise<DeploymentMetadata | undefined> {
+    return (await this.deps.db.infrastructure.getDeployments()).find((one) => one.id === id);
+  }
+
   private async resume(dep: DeploymentMetadata, ask: AppJobAsk, handed?: HandOver): Promise<AppJobOutcome> {
+    const cantStart = (err: unknown) => `the ${NAMED[ask.action]} asked for at ${ask.at} could not be started: ${(err as Error).message}`;
+    let place: JobPlace;
+    try {
+      place = await this.placeOf(dep, handed);
+    } catch (err) {
+      const thrown = thrownFor(this.deps.dependencies, err instanceof PlaceUnread ? err.dependency : 'cluster', err instanceof PlaceUnread ? err.cause : err);
+      if (failureOf(thrown).kind === 'temporary') return this.wait(dep, ask, waitingOn(thrown, this.now(), err instanceof PlaceUnread ? err.dependency : 'cluster'));
+      return this.refuse(dep, ask, cantStart(thrown));
+    }
     let args: Record<string, unknown>;
     try {
-      args = appJobArgs(dep, ask, await this.placeOf(dep, handed));
+      args = appJobArgs(dep, ask, place);
     } catch (err) {
-      return this.refuse(dep, `the ${NAMED[ask.action]} asked for at ${ask.at} could not be started: ${(err as Error).message}`);
+      return this.refuse(dep, ask, cantStart(err));
     }
     return this.launch(dep, ask, args);
   }
@@ -127,31 +178,39 @@ export class AppJobs {
   private async launch(dep: DeploymentMetadata, ask: AppJobAsk, args: Record<string, unknown>): Promise<AppJobOutcome> {
     const client = this.deps.client();
     const workflowId = appJobId(dep.id, ask.generation);
-    if (!client) return this.wait(dep, ask, { dependency: 'temporal', since: this.now().toISOString(), reason: 'this backend has not reached Temporal yet' });
+    if (!client) return this.wait(dep, ask, { dependency: 'temporal', name: 'Temporal', since: this.now().toISOString(), reason: 'this backend has not reached Temporal yet' });
     try {
       await withWorkFor({ project: dep.gitappProjectId }, () => client.workflow.start(WORKFLOWS[ask.action], {
         workflowId,
-        taskQueue: QUEUES.cluster,
+        taskQueue: APP_JOB_QUEUE,
         args: [args as never],
         ...startedFor(dep.ownerId ?? PLATFORM_OWNER),
+        workflowIdReusePolicy: 'REJECT_DUPLICATE',
         workflowIdConflictPolicy: 'USE_EXISTING',
       }));
     } catch (err) {
-      const thrown = thrownFor(this.deps.dependencies, 'temporal', err);
-      if (failureOf(thrown).kind === 'temporary') return this.wait(dep, ask, waitingOn(thrown, this.now()));
-      return this.refuse(dep, `the ${NAMED[ask.action]} could not be started: ${(thrown as Error).message}`);
+      if (!(err instanceof WorkflowExecutionAlreadyStartedError)) {
+        const thrown = thrownFor(this.deps.dependencies, 'temporal', err);
+        if (failureOf(thrown).kind === 'temporary') return this.wait(dep, ask, waitingOn(thrown, this.now()));
+        return this.refuse(dep, ask, `the ${NAMED[ask.action]} could not be started: ${(thrown as Error).message}`, workflowId);
+      }
     }
     return this.named(dep, ask, workflowId);
   }
 
   private async named(dep: DeploymentMetadata, ask: AppJobAsk, workflowId: string): Promise<AppJobOutcome> {
-    const current = (await this.deps.db.infrastructure.getDeployments()).find((one) => one.id === dep.id);
-    if (!current || current.asked?.generation !== ask.generation) {
-      await this.deps.client()?.workflow.getHandle(workflowId).cancel();
+    const current = await this.current(dep.id);
+    if (current?.temporalWorkflowId === workflowId) return { started: workflowId, deployment: current };
+    if (!current || current.asked?.generation !== ask.generation || current.asked.action !== ask.action) {
+      if (!this.stopped.has(workflowId)) await this.stop(workflowId);
       return { failed: `the ${NAMED[ask.action]} was withdrawn as it started, so it was stopped`, deployment: current ?? dep };
     }
     const started = startedRecord(current, ask);
-    await this.deps.db.infrastructure.saveDeployment(started);
+    try {
+      await this.deps.db.infrastructure.saveDeployment(started);
+    } catch (err) {
+      throw thrownFor(this.deps.dependencies, 'mongo', err);
+    }
     this.deps.told(dep.ownerId);
     return { started: workflowId, deployment: started };
   }
@@ -163,18 +222,33 @@ export class AppJobs {
     return { waiting, deployment: waits };
   }
 
-  private async refuse(dep: DeploymentMetadata, why: string): Promise<AppJobOutcome> {
-    const failed: DeploymentMetadata = { ...withoutAsk(dep), status: 'failed', failure: why };
-    await this.deps.db.infrastructure.saveDeployment(failed);
+  private async refuse(dep: DeploymentMetadata, ask: AppJobAsk, why: string, byTemporal?: string): Promise<AppJobOutcome> {
+    const at = this.now().toISOString();
+    const { waiting: _waiting, ...kept } = ask;
+    const refused: DeploymentMetadata = { ...dep, asked: { ...kept, refused: { why, at } } };
+    await this.deps.db.infrastructure.saveDeployment(refused);
+    if (byTemporal) await this.deps.db.infrastructure.addWorkFailure(refusedWork(byTemporal, dep.ownerId ?? PLATFORM_OWNER, `The ${NAMED[ask.action]} of ${dep.name} was refused by Temporal`, why, at));
     this.deps.told(dep.ownerId);
-    return { failed: why, deployment: failed };
+    return { failed: why, deployment: refused };
+  }
+
+  private async ended(dep: DeploymentMetadata, why: string): Promise<void> {
+    await this.deps.db.infrastructure.saveDeployment({ ...dep, status: 'failed', failure: why });
+    this.deps.told(dep.ownerId);
   }
 
   private async placeOf(dep: DeploymentMetadata, handed?: HandOver): Promise<JobPlace> {
+    const read = async <T>(dependency: DependencyId, reading: () => Promise<T>): Promise<T> => {
+      try {
+        return await reading();
+      } catch (err) {
+        throw new PlaceUnread(dependency, err);
+      }
+    };
     return {
-      handed: handed ?? await this.deps.handOver(dep.clusterId),
-      cluster: await this.deps.clusterById(dep.clusterId),
-      all: await this.deps.db.infrastructure.getDeployments(),
+      handed: handed ?? await read('cluster', () => this.deps.handOver(dep.clusterId)),
+      cluster: await read('mongo', () => this.deps.clusterById(dep.clusterId)),
+      all: await read('mongo', () => this.deps.db.infrastructure.getDeployments()),
     };
   }
 

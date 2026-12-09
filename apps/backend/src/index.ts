@@ -235,7 +235,7 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
   const temporalBridge = new TemporalBridge(db, path.join(settings.dataDir, 'logs'), io, keys.data, clusterService, { dependencies, toolCalling: toolCallParsers, memoryIndex: memoryIndexReachOf(memoryIndexOf(tenantServices, role.role), dependencies) });
   if (tenants) {
     await temporalBridge.appJobs.endNeverStarted();
-    temporalBridge.startAskedWhenTemporalAnswers(dependencies);
+    temporalBridge.startAskedWhenAnswering(dependencies);
     await keepTrying('⚠️ Temporal is not connected yet, so work that needs it is refused until it is', async () => {
       await temporalBridge.start();
       await temporalBridge.startActiveWorkflowRecovery();
@@ -290,6 +290,7 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
         console.error(`[webhook] Failed to start the workspace build for project ${project.id}: ${err.message}`)
       );
       const build = await temporalBridge.runPipeline(project, payload.after, payload.ref);
+      if ('failed' in build && build.failed) return res.status(502).json({ error: build.failed });
       res.status(202).json({ status: 'accepted', ...('waiting' in build && build.waiting ? { waiting: build.waiting } : {}) });
     } catch (err) {
       console.error(`[webhook] Gitea webhook error: ${(err as Error).message}`);

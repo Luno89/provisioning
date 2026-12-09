@@ -22,7 +22,7 @@ const plain = ({ status, data }: RouteAnswer) => ({ status, body: data });
 async function setUp(withRemoval = true) {
   const db = memoryDatabase();
   const repos = mock<Pick<ProjectRepoService, 'createProject'>>();
-  const bridge = mock<Pick<TemporalBridge, 'promoteProjectBuild'>>();
+  const bridge = mock<Pick<TemporalBridge, 'promoteProjectBuild' | 'askBuildAgain' | 'withdrawBuild'>>();
   const gitea = mock<Pick<GiteaService, 'getCommit'>>();
   const clusters = mock<Pick<ClusterService, 'getById'>>();
   const channels = mock<Pick<ProjectChannelService, 'ensure'>>();
@@ -246,6 +246,21 @@ describe('changing a project', () => {
     const { db, routes } = await setUp();
     await db.projects.saveProjectInfo({ ...project, giteaRepo: 'theirs', ownerId: 'someone-else' });
     expect(plain(await routes.patch('/proj-1', { executionTargetDeviceId: 'dev-1' }))).toEqual({ status: 404, body: { error: 'Project not found' } });
+  });
+});
+
+describe('a build Temporal refused', () => {
+  it('is asked again or withdrawn by the project\'s owner, and only for one of the project\'s own builds', async () => {
+    const { db, bridge, routes } = await setUp();
+    await db.projects.saveProjectInfo(project);
+    await db.releases.savePipelineRunInfo(run());
+    bridge.askBuildAgain.mockResolvedValue({ id: 'pipeline-run-proj-1-abc', resourceId: 'run-1', event: 'pipeline-run' });
+    expect(plain(await routes.post('/proj-1/runs/run-1/ask'))).toEqual({ status: 202, body: { workflowId: 'pipeline-run-proj-1-abc', state: 'running' } });
+    bridge.withdrawBuild.mockResolvedValue('withdrawn');
+    expect(plain(await routes.delete('/proj-1/runs/run-1/ask'))).toEqual({ status: 200, body: { withdrawn: true } });
+    bridge.withdrawBuild.mockResolvedValue('nothing-asked');
+    expect(plain(await routes.delete('/proj-1/runs/run-1/ask')).status).toBe(409);
+    expect(plain(await routes.post('/nope/runs/run-1/ask')).status).toBe(404);
   });
 });
 

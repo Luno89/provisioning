@@ -1,4 +1,5 @@
 import type { Router } from 'express';
+import type { DependencyId } from './dependencies.js';
 import type { GpuWithoutDriver, MachineGpu } from '@koala/engine-core';
 import type { ClientPublicJwk } from '@koala/engine-core/root-client';
 import { DNS_PROVIDER_NAMES, type DnsProviderName } from '../../infrastructure/lib/dns-providers.js';
@@ -92,7 +93,8 @@ export interface AppSettings extends RequestedAppSettings {
 export type AppJobAction = 'app-deploy' | 'app-resize' | 'app-sync-config' | 'app-destroy';
 
 export interface AskWaiting {
-  dependency: 'temporal';
+  dependency: DependencyId;
+  name: string;
   since: string;
   reason: string;
 }
@@ -104,6 +106,12 @@ export interface AppJobAsk {
   logPath: string;
   newStorage?: Record<string, string> | undefined;
   waiting?: AskWaiting | undefined;
+  refused?: AskRefused | undefined;
+}
+
+export interface AskRefused {
+  why: string;
+  at: string;
 }
 
 export interface DeploymentMetadata extends AppSettings {
@@ -298,6 +306,7 @@ export interface PipelineRunMetadata {
   releaseSkipped?: string;
   releaseHeld?: string;
   waiting?: AskWaiting | undefined;
+  refused?: AskRefused | undefined;
   [key: string]: unknown;
 }
 

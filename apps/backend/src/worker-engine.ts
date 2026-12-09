@@ -21,6 +21,7 @@ import { InfisicalService, HeadscaleService, AppJobs, deployProjectBuild, shared
 import { createModelService } from './models/wiring/model-wiring.js';
 import { createAccountRemovalActivities, removalMeshFor, temporalAccountProjects } from './activities/RemoveAccountActivities.js';
 import { createProjectRemovalActivities, type AppTeardown } from './activities/RemoveProjectActivities.js';
+import { DESTROY_QUEUE } from './activities/app-destroy-started.js';
 import { createProjectDeletionActivities, deletionToldThrough, temporalProjectArchive, temporalProjectWork } from './activities/DeleteProjectActivities.js';
 import { createCheckReleases, createReleaseBrowserTestActivities, namespacedCluster } from './activities/ReleaseBrowserTestsActivity.js';
 import { createSlotCluster } from './extensions/releases/slot-cluster.js';
@@ -423,7 +424,7 @@ export async function buildActivities(settings: EngineWorkerSettings, dependenci
     clusterById: (id) => clusterService.getByIdUnscoped(id),
     handOver: (id) => clusterService.access.handOver(id),
     logFile: () => path.join(settings.dataDir, 'logs', `${Date.now()}-${Math.random().toString(36).slice(2)}-D4.log`),
-    taskQueue: QUEUES.cluster,
+    taskQueue: DESTROY_QUEUE,
   };
   const projectRemoval = createProjectRemovalActivities({
     store: db,

@@ -1,5 +1,7 @@
 import { followedAction } from './followed-work.js';
-import { DependencyDownError, failureOf } from '../../platform/lib/dependencies.js';
+import type { WorkFailure } from './work-failures.js';
+import { DEPENDENCIES, DependencyDownError, failureOf, type DependencyId } from '../../platform/lib/dependencies.js';
+import { ODOO_PROJECT_APP } from '../../releases/lib/odoo-release.js';
 import type { AppJobAction, AppJobAsk, AskWaiting, DeploymentMetadata } from '../../platform/index.js';
 
 export const appJobId = (deploymentId: string, generation: number): string => `app-${deploymentId}-${generation}`;
@@ -33,13 +35,13 @@ export function askOf(
 }
 
 export function jobUnderway(dep: DeploymentMetadata): AppJobAction | undefined {
-  if (dep.asked) return dep.asked.action;
+  if (dep.asked && !dep.asked.refused) return dep.asked.action;
   const followed = followedAction({ kind: 'deployment', record: dep });
   return followed === 'pipeline-run' ? undefined : followed;
 }
 
 export function neverStarted(dep: DeploymentMetadata): string | undefined {
-  if (dep.asked || dep.temporalWorkflowId) return undefined;
+  if (dep.asked || dep.temporalWorkflowId || dep.appType === ODOO_PROJECT_APP) return undefined;
   if (dep.status === 'deploying') return 'its workflow never started; deploy again';
   if (dep.status === 'destroying') return 'its removal never started; remove it again';
   return undefined;
@@ -60,11 +62,15 @@ export function startedRecord(dep: DeploymentMetadata, ask: AppJobAsk): Deployme
 }
 
 export function withoutAsk(dep: DeploymentMetadata): DeploymentMetadata {
-  const { asked: _asked, ...rest } = dep;
-  return rest;
+  const { asked, ...rest } = dep;
+  return asked ? { ...rest, generation: Math.max(rest.generation ?? 0, asked.generation) } : rest;
 }
 
-export function waitingOn(error: unknown, now: Date): AskWaiting {
-  if (error instanceof DependencyDownError) return { dependency: 'temporal', since: error.since, reason: error.reason };
-  return { dependency: 'temporal', since: now.toISOString(), reason: failureOf(error).reason };
+export function refusedWork(workflowId: string, ownerId: string, title: string, why: string, at: string): WorkFailure {
+  return { id: `refused:${workflowId}`, ownerId, workflowId, kind: 'deploy', title, opens: { kind: 'temporal', id: workflowId }, reason: why, failedAt: at };
+}
+
+export function waitingOn(error: unknown, now: Date, dependency: DependencyId = 'temporal'): AskWaiting {
+  if (error instanceof DependencyDownError) return { dependency: error.dependency, name: DEPENDENCIES[error.dependency].name, since: error.since, reason: error.reason };
+  return { dependency, name: DEPENDENCIES[dependency].name, since: now.toISOString(), reason: failureOf(error).reason };
 }

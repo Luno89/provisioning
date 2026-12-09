@@ -148,6 +148,14 @@ describe('the steps that delete a project', () => {
     expect((await db.infrastructure.getDeployments()).map((deployment) => deployment.id)).toEqual(['odoo-p2']);
   });
 
+  it('drops an ask the app was waiting on when its destroy starts, so the ask is never started over the removal', async () => {
+    await db.infrastructure.saveDeploymentInfo({ id: 'odoo-p1', name: 'shop-p1', clusterId: 'system', strategy: 'helm', appType: 'odoo-project', ownerId: 'bo', gitappProjectId: 'p1', status: 'running', generation: 2, asked: { action: 'app-resize', generation: 3, at: 't', logPath: '/l', newStorage: { data: '2Gi' } } });
+    await steps().AppDestroyStartedActivity({ deploymentId: 'odoo-p1', workflowId: 'app-destroy-odoo-p1-r', logFile: '/logs/destroy.log' });
+    const started = (await db.infrastructure.getDeployments()).find((deployment) => deployment.id === 'odoo-p1');
+    expect(started).toMatchObject({ status: 'destroying', temporalWorkflowId: 'app-destroy-odoo-p1-r', generation: 3 });
+    expect(started).not.toHaveProperty('asked');
+  });
+
   it('plans nothing for a project with no app, or one that is gone', async () => {
     expect(await steps().RemoveProjectAppsActivity({ projectId: 'p1', removalId: 'r' })).toEqual([]);
     expect(await steps().RemoveProjectAppsActivity({ projectId: 'nope', removalId: 'r' })).toEqual([]);

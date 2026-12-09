@@ -156,6 +156,17 @@ export const destroyResource = (id: string): Promise<void> =>
 export const withdrawAsk = (id: string): Promise<void> =>
   api.delete(`/deployments/${id}/ask`).then(() => undefined)
 
+export const askAgain = (id: string): Promise<void> =>
+  api.post(`/deployments/${id}/ask`).then(() => undefined)
+
+export function useAskAgain() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (id: string) => askAgain(id),
+    onSettled: () => { void queryClient.invalidateQueries({ queryKey: deploymentKeys.all }) },
+  })
+}
+
 export function useWithdrawAsk() {
   const queryClient = useQueryClient()
   return useMutation({

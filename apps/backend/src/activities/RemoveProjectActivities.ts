@@ -43,7 +43,7 @@ export interface ProjectRemovalStore {
   };
   infrastructure: {
     getDeployments(): Promise<DeploymentMetadata[]>;
-    saveDeploymentInfo(deployment: Partial<DeploymentMetadata> & { id: string }): Promise<DeploymentMetadata>;
+    saveDeployment(deployment: DeploymentMetadata): Promise<void>;
     deleteDeployment(id: string): Promise<void>;
   };
   releases: {

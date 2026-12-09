@@ -1,12 +1,29 @@
 export type AppListing = { checked: true; onCluster: boolean } | { checked: false; why: string }
 
+/**
+ * ── DUPLICATED, KNOWINGLY ──
+ * Authority: `AppJobAction`, `AppJobAsk`, `AskWaiting` and `AskRefused` in apps/backend/src/platform/lib/types.ts.
+ */
 export type AppJobAction = 'app-deploy' | 'app-resize' | 'app-sync-config' | 'app-destroy'
+
+export interface DependencyWait {
+  dependency: string
+  name: string
+  since: string
+  reason: string
+}
+
+export interface AskRefused {
+  why: string
+  at: string
+}
 
 export interface AppAsk {
   action: AppJobAction
   generation: number
   at: string
-  waiting?: { dependency: 'temporal'; since: string; reason: string }
+  waiting?: DependencyWait
+  refused?: AskRefused
 }
 
 export interface Deployment {

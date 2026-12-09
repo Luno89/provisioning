@@ -1,4 +1,4 @@
-import { waitingSaid } from '../../infrastructure';
+import { refusedSaid, waitingSaid, type AskRefused, type DependencyWait } from '../../infrastructure';
 import { Clock, Loader2, CheckCircle2, XCircle, Terminal, Rocket, type LucideIcon } from 'lucide-react';
 
 export interface PipelineRun {
@@ -12,7 +12,8 @@ export interface PipelineRun {
   startedAt: string;
   finishedAt?: string;
   errorMessage?: string;
-  waiting?: { dependency: 'temporal'; since: string; reason: string };
+  waiting?: DependencyWait;
+  refused?: AskRefused;
   commitMessage?: string;
   promotedAt?: string;
   deploymentId?: string;
@@ -39,11 +40,13 @@ export function StatusBadge({ status }: { status?: string | undefined }) {
 }
 
 export function PipelineRunRow({
-  run, isLive, onViewLogs, onPromote, promoting,
+  run, isLive, onViewLogs, onPromote, promoting, onAskAgain, onWithdraw,
 }: {
   run: PipelineRun;
   isLive?: boolean;
   onViewLogs: (runId: string) => void;
+  onAskAgain?: (run: PipelineRun) => void;
+  onWithdraw?: (run: PipelineRun) => void;
   onPromote?: (run: PipelineRun) => void;
   promoting?: boolean;
 }) {
@@ -75,6 +78,13 @@ export function PipelineRunRow({
         {duration !== undefined && ` · ${duration}s`}
       </div>
 
+      {run.refused && (
+        <div className="text-[11px] text-rose-300 break-words" data-testid="build-refused">
+          {refusedSaid('This build', run.refused)}{' '}
+          {onAskAgain && <button type="button" className="mr-2 underline" onClick={() => onAskAgain(run)}>Ask again</button>}
+          {onWithdraw && <button type="button" className="underline" onClick={() => onWithdraw(run)}>Withdraw it</button>}
+        </div>
+      )}
       {run.waiting && (
         <div className="text-[11px] text-amber-300 break-words" data-testid="build-waiting">{waitingSaid('This build', run.waiting)}</div>
       )}

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { mock } from 'vitest-mock-extended';
-import type { LocalAgentDeviceMetadata } from '../../platform/index.js';
+import { DependencyDownError, type LocalAgentDeviceMetadata } from '../../platform/index.js';
 import { installIdFor, type InstanceRecord } from '../../instances/index.js';
 import { KoalaInstalls, type InstallPlaces, type InstallWorkflows } from './KoalaInstalls.js';
 import { FOLLOW_GONE, MACHINE_GONE, type InstallFollowing } from '../lib/koala-install-following.js';
@@ -49,6 +49,13 @@ beforeEach(() => {
   });
 });
 
+const startsAgainUnderOneId = async (): Promise<void> => {
+  places.installOf.calledWith(WANTED_ID).mockResolvedValue(installOf('asked', { id: WANTED_ID }));
+  expect(await installs.start('bo', wanting, 'bobby')).toEqual({ ok: true, value: { installId: WANTED_ID } });
+  expect(places.placeOn).toHaveBeenCalledTimes(1);
+  expect(workflows.start.mock.calls).toEqual([[WANTED_ID, 'bo'], [WANTED_ID, 'bo']]);
+};
+
 describe('root putting Koala on a machine, its pieces stood in for', () => {
   it('records the install, stops the one it replaces, starts its workflow and tells the owner', async () => {
     places.placeOn.mockResolvedValue({ ok: true, value: { instanceId: 'inst-bo', replaces: 'install-1' } });
@@ -77,14 +84,47 @@ describe('root putting Koala on a machine, its pieces stood in for', () => {
     workflows.start.mockRejectedValueOnce(Object.assign(new Error('connect ECONNREFUSED 127.0.0.1:7233'), { code: 'ECONNREFUSED' }));
     expect(await installs.start('bo', wanting, 'bobby', async (refusal) => { refusals.push(refusal.error); })).toEqual({
       ok: false, status: 503, error: 'root puts Koala on desk once Temporal answers: it refused the connection (ECONNREFUSED)',
-      waiting: { dependency: 'temporal', since: NOW.toISOString(), reason: 'it refused the connection (ECONNREFUSED)' },
+      waiting: { dependency: 'temporal', name: 'Temporal', since: NOW.toISOString(), reason: 'it refused the connection (ECONNREFUSED)' },
     });
     expect(refusals).toEqual([]);
     expect(places.installNotStarted).not.toHaveBeenCalled();
-    places.installOf.calledWith(WANTED_ID).mockResolvedValue(installOf('asked', { id: WANTED_ID }));
-    expect(await installs.start('bo', wanting, 'bobby')).toEqual({ ok: true, value: { installId: WANTED_ID } });
+    await startsAgainUnderOneId();
+  });
+
+  it('places and starts one want\'s install once when two deliveries of it arrive together, cancelling nothing of its own', async () => {
+    let placed!: () => void;
+    const placing = new Promise<void>((done) => { placed = done; });
+    places.placeOn.mockImplementation(async () => { await placing; return { ok: true, value: { instanceId: 'inst-bo' } }; });
+    const first = installs.start('bo', wanting, 'bobby');
+    const second = installs.start('bo', wanting, 'bobby');
+    placed();
+    expect(await Promise.all([first, second])).toEqual([{ ok: true, value: { installId: WANTED_ID } }, { ok: true, value: { installId: WANTED_ID } }]);
     expect(places.placeOn).toHaveBeenCalledTimes(1);
-    expect(workflows.start.mock.calls).toEqual([[WANTED_ID, 'bo'], [WANTED_ID, 'bo']]);
+    expect(workflows.cancel).not.toHaveBeenCalled();
+  });
+
+  it('starts a later delivery of a want while an earlier delivery\'s start has not returned, placing it once', async () => {
+    places.placeOn.mockResolvedValue({ ok: true, value: { instanceId: 'inst-bo' } });
+    let reachedStart!: () => void;
+    const atStart = new Promise<void>((done) => { reachedStart = done; });
+    workflows.start.mockImplementationOnce(async () => { reachedStart(); await new Promise<never>(() => undefined); });
+    void installs.start('bo', wanting, 'bobby');
+    await atStart;
+    await startsAgainUnderOneId();
+  });
+
+  it('shows the dependency layer\'s own state of Temporal, since when and why, when Temporal does not answer, and tells the layer it is down', async () => {
+    const told: string[] = [];
+    const since = '2026-11-18T09:00:00.000Z';
+    const reported = new KoalaInstalls({
+      devices: async () => [wanting], callers, places: () => places, workflows,
+      toMachines: { placeKoala: async () => true, stopKoala: () => true }, toOwner: { installChanged: () => undefined }, whereKoala: { tell: async () => undefined }, now: () => NOW,
+      dependencies: { failed: (dependency, _error) => { told.push(dependency); return new DependencyDownError('temporal', since, 'it is unavailable: 14 UNAVAILABLE'); }, answered: () => undefined },
+    });
+    places.placeOn.mockResolvedValue({ ok: true, value: { instanceId: 'inst-bo' } });
+    workflows.start.mockRejectedValue(Object.assign(new Error('14 UNAVAILABLE: No connection established'), { code: 14 }));
+    expect(await reported.start('bo', wanting, 'bobby')).toMatchObject({ ok: false, status: 503, waiting: { dependency: 'temporal', name: 'Temporal', since, reason: 'it is unavailable: 14 UNAVAILABLE' } });
+    expect(told).toEqual(['temporal']);
   });
 
   it('refuses to start an install for a machine no one asked Koala on', async () => {

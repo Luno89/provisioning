@@ -9,13 +9,14 @@ import { appRows, bytes, healthHash, percent, rate, seconds, useInfrastructure }
 import { safeHref } from '../../../shared/lib/safe-href'
 import { errorMessage } from '../../../api/client'
 import { askSaid } from '../lib/app-ask'
-import { useWithdrawAsk } from '../api/deployments'
+import { useAskAgain, useWithdrawAsk } from '../api/deployments'
 
 export function AppsSection() {
   const ctx = useShellContext()
   const view = useInfrastructure()
   const setConfirmDestroy = useShellStore((s) => s.setConfirmDestroy)
   const withdraw = useWithdrawAsk()
+  const again = useAskAgain()
   if (!ctx) return null
   const rows = appRows(ctx.deployments, view.data?.monitoring.apps ?? [])
   const clusterName = (id: string) => ctx.clusters.find((cluster) => cluster.id === id)?.name ?? 'a cluster that is gone'
@@ -70,8 +71,10 @@ export function AppsSection() {
                     {app.asked && (
                       <div className="mt-0.5 max-w-[16rem] text-[11px] text-amber-300" data-testid="app-ask">
                         {askSaid(app.asked)}{' '}
+                        {app.asked.refused && <button type="button" className="mr-2 underline hover:text-amber-100" disabled={again.isPending} onClick={() => again.mutate(app.id)}>Ask again</button>}
                         <button type="button" className="underline hover:text-amber-100" disabled={withdraw.isPending} onClick={() => withdraw.mutate(app.id)}>Withdraw it</button>
                         {withdraw.isError && withdraw.variables === app.id && <span className="block text-rose-300">{errorMessage(withdraw.error)}</span>}
+                        {again.isError && again.variables === app.id && <span className="block text-rose-300">{errorMessage(again.error)}</span>}
                       </div>
                     )}
                     {app.status === 'failed' && app.failure && <div className="mt-0.5 max-w-[16rem] text-[11px] text-red-300" data-testid="app-failure">{app.failure}</div>}

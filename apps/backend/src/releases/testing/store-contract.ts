@@ -49,6 +49,14 @@ export function releasesStoreContract(make: () => Promise<ReleasesStore>): void 
   });
 
   describe('pipeline builds', () => {
+    it('deletes one build and leaves the others', async () => {
+      const store = await make();
+      await store.savePipelineRun(run('r1'));
+      await store.savePipelineRun(run('r2'));
+      await store.deletePipelineRun('r1');
+      expect((await store.getPipelineRuns()).map((stored) => stored.id)).toEqual(['r2']);
+    });
+
     it('keeps a build as it was saved, replaces it whole when saved again, and lists them all', async () => {
       const store = await make();
       expect(await store.getPipelineRuns()).toEqual([]);

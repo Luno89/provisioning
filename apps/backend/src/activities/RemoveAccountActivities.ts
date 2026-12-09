@@ -56,7 +56,7 @@ export interface AccountRemovalDeps {
     };
     infrastructure: {
       getDeployments(): Promise<DeploymentMetadata[]>;
-      saveDeploymentInfo(deployment: Partial<DeploymentMetadata> & { id: string }): Promise<DeploymentMetadata>;
+      saveDeployment(deployment: DeploymentMetadata): Promise<void>;
     };
   };
   apps: AppTeardown;

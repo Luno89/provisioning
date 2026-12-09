@@ -76,6 +76,13 @@ export function deploymentsRouter(deps: DeploymentsRouterDeps): Router {
     });
   }));
 
+  router.post('/:id/ask', asyncRoute(async (req, res) => {
+    const dep = await appService.getById(idOf(req), userOf(req).id);
+    if (!dep) return res.status(404).json({ error: 'Deployment not found' });
+    const info = await temporalBridge.askAgain(dep.id);
+    return res.status(202).json({ deploymentId: dep.id, workflowId: info.id, ...stateOf(info) });
+  }));
+
   router.delete('/:id/ask', asyncRoute(async (req, res) => {
     const dep = await appService.getById(idOf(req), userOf(req).id);
     if (!dep) return res.status(404).json({ error: 'Deployment not found' });

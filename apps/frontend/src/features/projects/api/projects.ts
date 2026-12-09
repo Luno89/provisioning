@@ -23,6 +23,12 @@ export const listProjectRuns = <T,>(id: string): Promise<T[]> =>
 export const getPipelineLog = (runId: string): Promise<{ content: string }> =>
   api.get<{ content: string }>(`/logs/pipeline/${runId}`).then((r) => r.data)
 
+export const askBuildAgain = (projectId: string, runId: string): Promise<unknown> =>
+  api.post<unknown>(`/projects/${projectId}/runs/${runId}/ask`).then((r) => r.data)
+
+export const withdrawBuild = (projectId: string, runId: string): Promise<unknown> =>
+  api.delete<unknown>(`/projects/${projectId}/runs/${runId}/ask`).then((r) => r.data)
+
 export const promoteRun = (projectId: string, runId: string, body?: unknown) =>
   api.post<unknown>(`/projects/${projectId}/runs/${runId}/promote`, body ?? {}).then((r) => r.data)
 

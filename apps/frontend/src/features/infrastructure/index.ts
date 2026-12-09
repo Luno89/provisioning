@@ -18,4 +18,5 @@ export { SIDEBAR_PAGES, ShellContextInstance, useShellContext } from './hooks/sh
 export type { ShellContext } from './hooks/shell-context'
 export { useRunning } from './hooks/useRunning'
 export { LLM_PROVIDERS } from './lib/credential-providers'
-export { waitingSaid, type WaitingOnTemporal } from './lib/app-ask'
+export { refusedSaid, waitingSaid } from './lib/app-ask'
+export type { AskRefused, DependencyWait } from './types/deployment'

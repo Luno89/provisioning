@@ -4,7 +4,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Box, ShieldCheck, AlertTriangle, History, Terminal } from 'lucide-react'
 import PipelineLogModal from '../PipelineLogModal.js'
 import { PipelineRunRow, type PipelineRun } from '../PipelineRunRow.js'
-import { listProjectRuns, listProjects, patchProject, projectKeys } from '../../api/projects.js'
+import { askBuildAgain, listProjectRuns, listProjects, patchProject, projectKeys, withdrawBuild } from '../../api/projects.js'
 import { listLocalAgentDevices, localAgentKeys, type LocalAgentDevice } from '../../../machines'
 import { ProjectStatusBadge } from '../StatusBadge.js'
 import { ReleasesPanel } from '../../../releases'
@@ -57,6 +57,11 @@ export function BuildsDeploysPanel({ project }: { project: LinkedProject }) {
     p.id !== project.id && p.executionTarget?.kind === 'local-device' && p.executionTarget.deviceId === deviceId
     && (p.executionTarget.path ?? '') === '')
   const currentDeviceId = project.executionTarget?.kind === 'local-device' ? project.executionTarget.deviceId : ''
+
+  const buildAsk = useMutation({
+    mutationFn: ({ run, again }: { run: PipelineRun; again: boolean }) => (again ? askBuildAgain(project.id, run.id) : withdrawBuild(project.id, run.id)),
+    onSettled: () => qc.invalidateQueries({ queryKey: ['project-runs', project.id] }),
+  })
 
   const setDevice = useMutation({
     mutationFn: (deviceId: string) => patchProject(project.id, { executionTargetDeviceId: deviceId }),
@@ -131,9 +136,10 @@ export function BuildsDeploysPanel({ project }: { project: LinkedProject }) {
           <h4 className="text-[10px] font-black uppercase tracking-widest text-slate-500 flex items-center gap-1.5">
             <History size={11} /> Deployment & Change Log
           </h4>
+          {buildAsk.isError && <p className="text-[11px] text-rose-300">{serverError(buildAsk.error) || 'Could not ask for that build again.'}</p>}
           <div className="space-y-2">
             {projectRuns.map((r) => (
-              <PipelineRunRow key={r.id} run={r} isLive={r.id === liveRunId} onViewLogs={setLogRunId} />
+              <PipelineRunRow key={r.id} run={r} isLive={r.id === liveRunId} onViewLogs={setLogRunId} onAskAgain={(run) => buildAsk.mutate({ run, again: true })} onWithdraw={(run) => buildAsk.mutate({ run, again: false })} />
             ))}
           </div>
         </div>

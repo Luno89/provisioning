@@ -374,6 +374,12 @@ export function instanceServiceBehaviour(make: () => Promise<Database>, start: (
       expect(await service.placeOn('u2', { id: 'nas', name: 'nas' }, 'nasbox', 'install-4')).toMatchObject({ ok: false, status: 409, error: 'nas is not on your private network yet; Koala is put on it once it is' });
     });
 
+    it('places the same install once however often it is asked, replacing nothing of its own', async () => {
+      await service.placeOn('u1', desk, 'luno', 'install-1');
+      expect(await service.placeOn('u1', desk, 'luno', 'install-1')).toEqual({ ok: true, value: { instanceId: instanceIdFor('u1') } });
+      expect(await service.placedKoala('install-1', desk)).toMatchObject({ ok: true });
+    });
+
     it('ends an install it could not start as failed, saying why, and shows the person its stage', async () => {
       await service.placeOn('u1', desk, 'luno', 'install-1');
       await service.installNotStarted(instanceIdFor('u1'), 'install-1', 'root could not start putting Koala on desk: Temporal is down');

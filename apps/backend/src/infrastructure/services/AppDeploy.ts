@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { deploymentIdFor } from '../lib/deployment-id.js';
-import { appJobId } from '../lib/app-jobs.js';
+import { appJobId, jobUnderway } from '../lib/app-jobs.js';
 import { AppJobRefused, type AppJobOutcome, type AppJobs } from './AppJobs.js';
 import { newAppNamespace, sameOwner } from '../lib/app-namespace.js';
 import { savedHuggingFaceToken } from './hugging-face-token.js';
@@ -46,6 +46,8 @@ export async function startAppDeploy(deps: AppDeployDeps, config: DeployRequest,
       return false
     })
     const newApp = !dep
+    const joined = dep && joinedDeployOf(dep, config)
+    if (joined) return joined
     if (!dep) {
       if (!config.name || !config.clusterId) throw new DeployRequestProblem('a new app needs a name and a cluster to deploy to')
       if (!config.appType) throw new CapacityError('a new app needs its type: say which app to deploy')
@@ -130,6 +132,11 @@ export async function startAppDeploy(deps: AppDeployDeps, config: DeployRequest,
   dep.deploymentId = deploymentIdFor(dep.deploymentId, dep.id || dep.name)
   const outcome = await deps.jobs.ask({ ...(dep as DeploymentMetadata), id: dep.id || dep.name }, 'app-deploy', { handed })
   return startedDeployOf(outcome)
+}
+
+function joinedDeployOf(dep: DeploymentMetadata, config: DeployRequest): StartedDeploy | undefined {
+  if (!config.gitappImageTag || dep.gitappImageTag !== config.gitappImageTag || dep.asked || !dep.temporalWorkflowId) return undefined
+  return jobUnderway(dep) === 'app-deploy' ? { workflowId: dep.temporalWorkflowId, deployment: dep } : undefined
 }
 
 export function startedDeployOf(outcome: AppJobOutcome): StartedDeploy {

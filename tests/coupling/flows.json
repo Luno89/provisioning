@@ -428,5 +428,44 @@
         ]
       }
     ]
+  },
+  {
+    "name": "ask-app-again",
+    "title": "Ask again for a job Temporal refused for an app",
+    "entries": [
+      "apps/frontend/src/features/infrastructure/api/deployments.ts#askAgain"
+    ],
+    "concepts": [
+      "work",
+      "dependencies"
+    ],
+    "endings": [
+      {
+        "title": "Apps shows the job under way, waiting with why, or refused again with why",
+        "entries": [
+          "apps/frontend/src/features/infrastructure/api/deployments.ts#listDeployments"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "refused-build",
+    "title": "Ask again for, or withdraw, a build Temporal refused",
+    "entries": [
+      "apps/frontend/src/features/projects/api/projects.ts#askBuildAgain",
+      "apps/frontend/src/features/projects/api/projects.ts#withdrawBuild"
+    ],
+    "concepts": [
+      "work",
+      "dependencies"
+    ],
+    "endings": [
+      {
+        "title": "The builds list shows the build under way, refused again with why, or gone",
+        "entries": [
+          "apps/frontend/src/features/projects/api/projects.ts#listProjectRuns"
+        ]
+      }
+    ]
   }
 ]

@@ -16,7 +16,7 @@ export interface ProjectsRouterDeps {
   db: Database;
   getOwnedProject: (id: string, principal: Principal) => Promise<ProjectMetadata | undefined>;
   projectRepoService: Pick<ProjectRepoService, 'createProject'>;
-  temporalBridge: Pick<TemporalBridge, 'promoteProjectBuild'>;
+  temporalBridge: Pick<TemporalBridge, 'promoteProjectBuild' | 'askBuildAgain' | 'withdrawBuild'>;
   giteaService: Pick<GiteaService, 'getCommit'>;
   clusterService: Pick<ClusterService, 'getById'>;
   channels?: Pick<ProjectChannelService, 'ensure'> | undefined;
@@ -216,6 +216,29 @@ export function projectsRouter(deps: ProjectsRouterDeps): Router {
 
     const updated = await db.projects.saveProjectInfo(patch);
     res.json(updated);
+  }));
+
+  const ownedRun = async (req: Request) => {
+    const project = await getOwnedProject(idOf(req), principalFrom(req));
+    const run = project && (await db.releases.getPipelineRuns()).find((r) => r.id === req.params.runId && r.projectId === project.id);
+    return { project, run };
+  };
+
+  router.post('/:id/runs/:runId/ask', asyncRoute(async (req, res) => {
+    const { project, run } = await ownedRun(req);
+    if (!project) return res.status(404).json({ error: 'Project not found' });
+    if (!run) return res.status(404).json({ error: 'Run not found' });
+    const info = await temporalBridge.askBuildAgain(project, run);
+    if (info.failed) return res.status(502).json({ error: info.failed });
+    return res.status(202).json({ workflowId: info.id, ...(info.waiting ? { state: 'waiting', waiting: info.waiting } : { state: 'running' }) });
+  }));
+
+  router.delete('/:id/runs/:runId/ask', asyncRoute(async (req, res) => {
+    const { project, run } = await ownedRun(req);
+    if (!project) return res.status(404).json({ error: 'Project not found' });
+    if (!run) return res.status(404).json({ error: 'Run not found' });
+    if ((await temporalBridge.withdrawBuild(project, run)) === 'nothing-asked') return res.status(409).json({ error: 'this build has nothing asked that has not started' });
+    return res.json({ withdrawn: true });
   }));
 
   router.post('/:id/runs/:runId/promote', asyncRoute(async (req, res) => {

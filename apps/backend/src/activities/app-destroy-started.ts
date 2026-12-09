@@ -1,5 +1,7 @@
-import type { DestroyAppArgs } from '../infrastructure/index.js';
-import type { DeploymentMetadata, PartialInfo } from '../platform/index.js';
+import { withoutAsk, type DestroyAppArgs } from '../infrastructure/index.js';
+import { QUEUES, type DeploymentMetadata } from '../platform/index.js';
+
+export const DESTROY_QUEUE = QUEUES.cluster;
 
 export interface AppToDestroy {
   deploymentId: string;
@@ -18,10 +20,12 @@ export interface AppDestroyStarted {
   AppDestroyStartedActivity(args: AppDestroyStartedArgs): Promise<void>;
 }
 
-export function appDestroyStarted(deployments: { saveDeploymentInfo(deployment: PartialInfo<DeploymentMetadata>): Promise<unknown> }): AppDestroyStarted {
+export function appDestroyStarted(deployments: { getDeployments(): Promise<DeploymentMetadata[]>; saveDeployment(deployment: DeploymentMetadata): Promise<void> }): AppDestroyStarted {
   return {
     async AppDestroyStartedActivity({ deploymentId, workflowId, logFile }) {
-      await deployments.saveDeploymentInfo({ id: deploymentId, status: 'destroying', temporalWorkflowId: workflowId, followedFor: { workflowId, action: 'app-destroy' }, lastLogPath: logFile });
+      const current = (await deployments.getDeployments()).find((one) => one.id === deploymentId);
+      if (!current) return;
+      await deployments.saveDeployment({ ...withoutAsk(current), status: 'destroying', temporalWorkflowId: workflowId, followedFor: { workflowId, action: 'app-destroy' }, lastLogPath: logFile });
     },
   };
 }

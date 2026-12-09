@@ -654,7 +654,7 @@ export function machineAccountsBehaviour(make: () => Promise<Database>): void {
     });
 
     it('keeps the want while Temporal does not answer, and shows the person Temporal\'s state, since when and why, on the machine', async () => {
-      const waiting = { dependency: 'temporal' as const, since: '2026-12-09T10:00:00.000Z', reason: 'it refused the connection (ECONNREFUSED)' };
+      const waiting = { dependency: 'temporal' as const, name: 'Temporal', since: '2026-12-09T10:00:00.000Z', reason: 'it refused the connection (ECONNREFUSED)' };
       let down = true;
       const waits = accounts({ installs: { start: async () => (down ? { ok: false as const, status: 503 as const, error: 'root puts Koala on desk once Temporal answers', waiting } : { ok: true as const, value: { installId: 'i1' } }), machineRemoved: async () => undefined } });
       const { deviceId } = await joined(waits, 'bo', { hostname: 'desk', rootDir: '/x' });

@@ -1,3 +1,4 @@
+import { WorkflowExecutionAlreadyStartedError } from '@temporalio/common';
 import { workFor } from '@koala/engine-core/work-for';
 import { WorkflowNotFoundError, type Client, type WorkflowClient, type WorkflowExecutionDescription, type WorkflowExecutionInfo, type WorkflowHandle } from '@temporalio/client';
 import { containing } from '../../platform/lib/test-matchers.js';
@@ -227,13 +228,36 @@ describe('a push to a project', () => {
     expect(run).not.toHaveProperty('waiting');
   });
 
-  it('records the build failed with why when Temporal refuses it for good', async () => {
+  it('never builds a commit twice: a closed build of it is answered as it is, and a start whose id already ran is named and followed', async () => {
+    const { ready, db, workflow } = bridge();
+    await db.releases.savePipelineRun({ id: `proj-1-${SHA}`, projectId: 'proj-1', commitSha: SHA, ref: 'refs/heads/main', status: 'succeeded', imageTag: 'reg/acme/notes:abc', promotedAt: 't', temporalWorkflowId: `pipeline-run-proj-1-${SHA}`, startedAt: 't' });
+    expect(await ready().runPipeline(project, SHA, 'refs/heads/other')).toMatchObject({ id: `pipeline-run-proj-1-${SHA}`, event: 'pipeline-run' });
+    expect(workflow.start).not.toHaveBeenCalled();
+    expect((await db.releases.getPipelineRuns())[0]).toMatchObject({ status: 'succeeded', imageTag: 'reg/acme/notes:abc', promotedAt: 't' });
+    await db.releases.savePipelineRun({ id: `proj-1-${SHA}`, projectId: 'proj-1', commitSha: SHA, ref: 'main', status: 'queued', startedAt: 't' });
+    workflow.start.mockRejectedValue(new WorkflowExecutionAlreadyStartedError('Workflow execution already started', `pipeline-run-proj-1-${SHA}`, 'executePipelineRunWorkflow'));
+    await db.projects.saveProjectInfo(project);
+    await ready().startAsked();
+    expect(workflow.start.mock.calls[0]?.[1]).toMatchObject({ workflowIdReusePolicy: 'REJECT_DUPLICATE', workflowIdConflictPolicy: 'USE_EXISTING' });
+    expect((await db.releases.getPipelineRuns())[0]).toMatchObject({ status: 'queued', temporalWorkflowId: `pipeline-run-proj-1-${SHA}` });
+  });
+
+  it('shows a build Temporal refused for good as refused with why, in Needs attention too, says so to the push, and tries it again when the commit is pushed again', async () => {
     const { ready, db, workflow } = bridge();
     await db.projects.saveProjectInfo(project);
     workflow.start.mockRejectedValue(Object.assign(new Error('namespace koala-x is not found'), { status: 404 }));
+    expect(await ready().runPipeline(project, SHA, 'main')).toMatchObject({ failed: containing('the build could not be started: namespace koala-x is not found') });
+    const [run] = await db.releases.getPipelineRuns();
+    expect(run).toMatchObject({ status: 'queued', refused: { why: containing('the build could not be started: namespace koala-x is not found') } });
+    expect(run).not.toHaveProperty('temporalWorkflowId');
+    expect((await db.projects.getProjects())[0]?.lastBuildStatus).not.toBe('failed');
+    expect(await db.infrastructure.getWorkFailures('u1')).toEqual([expect.objectContaining({ workflowId: `pipeline-run-proj-1-${SHA}`, reason: containing('namespace koala-x is not found') })]);
+    await ready().startAsked();
+    expect(workflow.start).toHaveBeenCalledTimes(1);
+    workflow.start.mockResolvedValue(undefined as never);
     await ready().runPipeline(project, SHA, 'main');
-    expect((await db.releases.getPipelineRuns())[0]).toMatchObject({ status: 'failed', errorMessage: containing('the build could not be started: namespace koala-x is not found') });
-    expect((await db.projects.getProjects())[0]?.lastBuildStatus).toBe('failed');
+    expect((await db.releases.getPipelineRuns())[0]).toMatchObject({ status: 'queued', temporalWorkflowId: `pipeline-run-proj-1-${SHA}` });
+    expect((await db.releases.getPipelineRuns())[0]).not.toHaveProperty('refused');
   });
 
   it('starts the build as work for its project, so deleting the project refuses and stops what the build still does', async () => {
@@ -587,12 +611,12 @@ describe('the work the bridge starts on an app\'s cluster is handed how to reach
     expect((await db.infrastructure.getDeployments())[0]).toMatchObject({ status: 'running', asked: { action: 'app-destroy', waiting: { reason: 'it refused the connection (ECONNREFUSED)' } } });
   });
 
-  it('records an app failed with why when its destroy is refused for good', async () => {
+  it('keeps an app as it was when its destroy is refused for good, with the removal shown refused and why', async () => {
     const { db, ready, workflow } = starting();
     workflow.start.mockRejectedValue(new Error('Temporal is not answering'));
     await db.infrastructure.saveDeploymentInfo(app);
     await expect(ready().destroyApp('shop')).rejects.toThrow('the removal could not be started: Temporal is not answering');
-    expect((await db.infrastructure.getDeployments())[0]).toMatchObject({ status: 'failed', failure: 'the removal could not be started: Temporal is not answering' });
+    expect((await db.infrastructure.getDeployments())[0]).toMatchObject({ status: 'running', asked: { action: 'app-destroy', refused: { why: 'the removal could not be started: Temporal is not answering' } } });
   });
 
   it('hands a disk resize and a settings sync the machine to start, as a deploy and a removal are, so a machine stopped until something runs on it is started for them', async () => {

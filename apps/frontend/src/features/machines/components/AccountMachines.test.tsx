@@ -46,7 +46,7 @@ describe('a person\'s machines at root', () => {
   })
 
   it('says Koala waits to be put on a machine while Temporal does not answer, since when and why', async () => {
-    const waiting = { dependency: 'temporal' as const, since: '2026-12-09T10:00:00Z', reason: 'it refused the connection (ECONNREFUSED)' }
+    const waiting = { dependency: 'temporal', name: 'Temporal', since: '2026-12-09T10:00:00Z', reason: 'it refused the connection (ECONNREFUSED)' }
     showing([], [machine({ koalaWanted: true, koalaWaiting: waiting })])
     renderPanel(false)
     expect(await screen.findByText(waitingSaid('Putting Koala here', waiting))).toBeDefined()

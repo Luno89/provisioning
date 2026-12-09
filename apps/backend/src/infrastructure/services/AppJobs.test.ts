@@ -1,4 +1,5 @@
-import type { WorkflowClient } from '@temporalio/client';
+import { WorkflowNotFoundError, type WorkflowClient } from '@temporalio/client';
+import { WorkflowExecutionAlreadyStartedError } from '@temporalio/common';
 import { describe, expect, it } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 import { DependencyDownError, type ClusterMetadata, type DeploymentMetadata } from '../../platform/index.js';
@@ -55,14 +56,19 @@ describe('asking for a job on an app', () => {
     expect(told).toContain('ann');
   });
 
-  it('records the app failed with why when Temporal refuses the start for good', async () => {
+  it('keeps the app as it was when Temporal refuses the start for good, shows the ask refused with why, and puts it in Needs attention as Koala\'s own fault', async () => {
     const { db, service, workflow, record } = jobs();
     await db.infrastructure.saveDeployment(SHOP);
     workflow.start.mockRejectedValue(Object.assign(new Error('namespace koala-x is not found'), { status: 404 }));
     const outcome = await service.ask(SHOP, 'app-deploy');
     expect(outcome).toMatchObject({ failed: containing('namespace koala-x is not found') });
-    expect(await record()).toMatchObject({ status: 'failed', failure: containing('the deploy could not be started') });
-    expect(await record()).not.toHaveProperty('asked');
+    expect(await record()).toMatchObject({ status: 'running', asked: { action: 'app-deploy', generation: 3, refused: { why: containing('the deploy could not be started'), at: '2026-12-09T11:00:00.000Z' } } });
+    expect(await record()).not.toHaveProperty('failure');
+    expect(await db.infrastructure.getWorkFailures('ann')).toEqual([expect.objectContaining({ workflowId: 'app-shop1-3', kind: 'deploy', reason: containing('namespace koala-x is not found') })]);
+    await service.startAsked();
+    expect(workflow.start, 'a refused ask is not started again on its own').toHaveBeenCalledTimes(1);
+    workflow.start.mockResolvedValue(undefined as never);
+    expect(await service.ask((await record())!, 'app-deploy'), 'asking again tries the refused ask again').toMatchObject({ started: 'app-shop1-3' });
   });
 
   it('refuses a second job while one runs or waits, with a 409 naming it, and starts nothing', async () => {
@@ -102,7 +108,7 @@ describe('asks Temporal could not take', () => {
     expect(startedIds().sort()).toEqual(['app-blog1-1', 'app-shop1-3']);
     expect(await record('shop1')).toMatchObject({ status: 'deploying', temporalWorkflowId: 'app-shop1-3' });
     expect(await record('blog1')).toMatchObject({ status: 'deploying', temporalWorkflowId: 'app-blog1-1' });
-    expect(await record('gone1')).toMatchObject({ status: 'failed', failure: matching(/^the disk resize asked for at .* could not be started: /) });
+    expect(await record('gone1')).toMatchObject({ status: 'running', asked: { refused: { why: matching(/^the disk resize asked for at .* could not be started: /) } } });
   });
 
   it('ends a record left deploying or destroying by a backend that died before its workflow started, saying why, so it does not stay stuck', async () => {
@@ -123,10 +129,12 @@ describe('asks Temporal could not take', () => {
   it('can be withdrawn: a resize leaves the app as it was, and a new app that never started is gone', async () => {
     const { db, service, workflow, record } = jobs();
     workflow.start.mockRejectedValue(DOWN());
+    workflow.getHandle.mockReturnValue({ cancel: async () => { throw new WorkflowNotFoundError('not found', 'app-shop1-3', undefined); } } as never);
     await db.infrastructure.saveDeployment(SHOP);
     await service.ask(SHOP, 'app-resize', { newStorage: { data: '2Gi' } });
     expect(await service.withdraw((await record())!)).toBe('withdrawn');
-    expect(await record()).toEqual(SHOP);
+    expect(workflow.getHandle).toHaveBeenCalledWith('app-shop1-3');
+    expect(await record()).toEqual({ ...SHOP, generation: 3 });
     const fresh: DeploymentMetadata = { id: 'new1', name: 'new', clusterId: 'c1', strategy: 'helm', status: 'deploying', ownerId: 'ann', appType: 'wordpress', deploymentId: 'new1-stack' };
     await service.ask(fresh, 'app-deploy');
     await service.withdraw((await record('new1'))!);
@@ -144,6 +152,114 @@ describe('asks Temporal could not take', () => {
     workflow.start.mockImplementation((async () => { await service.withdraw((await record())!); return undefined; }) as never);
     expect(await service.ask(SHOP, 'app-resize', { newStorage: { data: '2Gi' } })).toMatchObject({ failed: 'the disk resize was withdrawn as it started, so it was stopped' });
     expect(cancelled).toBe(1);
-    expect(await record()).toEqual(SHOP);
+    expect(await record()).toEqual({ ...SHOP, generation: 3 });
   });
 });
+
+describe('one job per app, whatever else is asked or answered meanwhile', () => {
+  const cancelling = (workflow: ReturnType<typeof jobs>['workflow']) => {
+    const cancelled: string[] = [];
+    workflow.getHandle.mockImplementation(((id: string) => ({ cancel: async () => { cancelled.push(id); } })) as never);
+    return cancelled;
+  };
+
+  it('never runs a closed job again: a start whose id already ran is named and followed to the end it had', async () => {
+    const { db, service, workflow, record } = jobs();
+    await db.infrastructure.saveDeployment(SHOP);
+    workflow.start.mockRejectedValue(new WorkflowExecutionAlreadyStartedError('Workflow execution already started', 'app-shop1-3', 'executeResizeDiskWorkflow'));
+    expect(await service.ask(SHOP, 'app-resize', { newStorage: { data: '20Gi' } })).toMatchObject({ started: 'app-shop1-3' });
+    expect(workflow.start.mock.calls[0]?.[1]).toMatchObject({ workflowIdReusePolicy: 'REJECT_DUPLICATE', workflowIdConflictPolicy: 'USE_EXISTING' });
+    expect(await record()).toMatchObject({ status: 'deploying', temporalWorkflowId: 'app-shop1-3', followedFor: { action: 'app-resize' } });
+  });
+
+  it('refuses a second job while the first is still starting, and a removal asked meanwhile runs under an id of its own', async () => {
+    const { db, service, workflow, startedIds } = jobs();
+    const cancelled = cancelling(workflow);
+    await db.infrastructure.saveDeployment(SHOP);
+    let release!: () => void;
+    const held = new Promise<void>((done) => { release = done; });
+    workflow.start.mockImplementationOnce((async () => { await held; return undefined; }) as never);
+    const deploying = service.ask(SHOP, 'app-deploy');
+    await expect.poll(() => startedIds().length).toBe(1);
+    await expect(service.ask(SHOP, 'app-resize', { newStorage: { data: '1Gi' } })).rejects.toMatchObject({ status: 409 });
+    const asked = (await db.infrastructure.getDeployments())[0]!;
+    await service.withdraw(asked);
+    const removing = await service.ask((await db.infrastructure.getDeployments())[0]!, 'app-destroy');
+    release();
+    expect(await deploying).toMatchObject({ failed: 'the deploy was withdrawn as it started, so it was stopped' });
+    expect(removing).toMatchObject({ started: 'app-shop1-4' });
+    expect(startedIds()).toEqual(['app-shop1-3', 'app-shop1-4']);
+    expect(cancelled).toContain('app-shop1-3');
+    expect(cancelled).not.toContain('app-shop1-4');
+  });
+
+  it('withdrawing an ask stops the job it may have started and moves the app past its id, so the next ask never joins it', async () => {
+    const { db, service, workflow, startedIds } = jobs();
+    const cancelled = cancelling(workflow);
+    await db.infrastructure.saveDeployment({ ...SHOP, asked: { action: 'app-resize', generation: 3, at: 't', logPath: '/l', newStorage: { data: '2Gi' } } });
+    await service.withdraw((await db.infrastructure.getDeployments())[0]!);
+    expect(cancelled).toEqual(['app-shop1-3']);
+    await service.ask((await db.infrastructure.getDeployments())[0]!, 'app-sync-config');
+    expect(startedIds()).toEqual(['app-shop1-4']);
+  });
+
+  it('does not stop a job another request named while a resume was on its way to it', async () => {
+    const { db, service, workflow, record } = jobs();
+    const cancelled = cancelling(workflow);
+    const waiting: DeploymentMetadata = { ...SHOP, asked: { action: 'app-deploy', generation: 3, at: 't', logPath: '/l', waiting: { dependency: 'temporal', name: 'Temporal', since: 't', reason: 'r' } } };
+    await db.infrastructure.saveDeployment(waiting);
+    workflow.start.mockImplementation((async () => {
+      const { asked: _asked, ...named } = waiting;
+      await db.infrastructure.saveDeployment({ ...named, status: 'deploying', temporalWorkflowId: 'app-shop1-3', generation: 3 });
+      return undefined;
+    }) as never);
+    await service.startAsked();
+    expect(cancelled).toEqual([]);
+    expect(await record()).toMatchObject({ status: 'deploying', temporalWorkflowId: 'app-shop1-3' });
+  });
+
+  it('starts nothing for an ask a live request already started between the resume\'s read and its turn', async () => {
+    const { db, service, workflow, startedIds } = jobs();
+    for (const id of ['a1', 'b1']) await db.infrastructure.saveDeployment({ ...SHOP, id, name: id, asked: { action: 'app-deploy', generation: 3, at: 't', logPath: '/l' } });
+    workflow.start.mockImplementation((async (_type: unknown, options: { workflowId: string }) => {
+      if (options.workflowId === 'app-a1-3') {
+        const b = (await db.infrastructure.getDeployments()).find((one) => one.id === 'b1')!;
+        const { asked: _asked, ...named } = b;
+        await db.infrastructure.saveDeployment({ ...named, status: 'deploying', temporalWorkflowId: 'app-b1-3', generation: 3 });
+      }
+      return undefined;
+    }) as never);
+    await service.startAsked();
+    expect(startedIds()).toEqual(['app-a1-3']);
+  });
+
+  it('keeps an ask waiting, naming what it waits on, when what its start needs does not answer for now', async () => {
+    const { db, service, record } = jobs({ handOver: async () => { throw Object.assign(new Error('connect ECONNREFUSED 10.0.0.2:6443'), { code: 'ECONNREFUSED' }); } });
+    await db.infrastructure.saveDeployment({ ...SHOP, asked: { action: 'app-resize', generation: 3, at: 't', logPath: '/l', newStorage: { data: '2Gi' } } });
+    await service.startAsked();
+    expect(await record()).toMatchObject({ status: 'running', asked: { action: 'app-resize', waiting: { dependency: 'cluster', reason: 'it refused the connection (ECONNREFUSED)' } } });
+  });
+
+  it('tells the dependency layer the database failed when the started job could not be named, so the ask is named again when it answers', async () => {
+    const failedFor: string[] = [];
+    const { db, service, workflow } = jobs({ dependencies: { failed: (dependency, error) => { failedFor.push(dependency); return error; }, answered: () => undefined } });
+    await db.infrastructure.saveDeployment(SHOP);
+    let writes = 0;
+    const save = db.infrastructure.saveDeployment.bind(db.infrastructure);
+    db.infrastructure.saveDeployment = async (dep) => { writes += 1; if (writes === 2) throw Object.assign(new Error('connection 3 to 127.0.0.1:27017 closed'), { name: 'MongoNetworkError' }); return save(dep); };
+    workflow.start.mockResolvedValue(undefined as never);
+    await expect(service.ask(SHOP, 'app-deploy')).rejects.toThrow('closed');
+    expect(failedFor).toEqual(['mongo']);
+  });
+
+  it('starts every other ask when one of them cannot be read or written, and says which failed', async () => {
+    const { db, service, workflow, startedIds } = jobs();
+    for (const id of ['a1', 'b1']) await db.infrastructure.saveDeployment({ ...SHOP, id, name: id, asked: { action: 'app-deploy', generation: 3, at: 't', logPath: '/l' } });
+    workflow.start.mockImplementation((async (_type: unknown, options: { workflowId: string }) => { if (options.workflowId === 'app-a1-3') throw new Error('the payload codec refused'); return undefined; }) as never);
+    const save = db.infrastructure.saveDeployment.bind(db.infrastructure);
+    db.infrastructure.saveDeployment = async (dep) => { if (dep.id === 'a1') throw new Error('a1 could not be written'); return save(dep); };
+    await expect(service.startAsked()).rejects.toThrow('a1');
+    expect(startedIds()).toContain('app-b1-3');
+  });
+});
+

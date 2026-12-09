@@ -25,7 +25,7 @@ const server = interceptHttp();
 
 const deployment = (over: Partial<DeploymentMetadata> = {}): DeploymentMetadata => ({ id: 'd1', name: 'odoo', appType: 'odoo', clusterId: 'c1', ownerId: PERSON.id, strategy: 'helm', status: 'running', ...over });
 const deal = (id: string): WorkflowDeal => ({ id, event: 'x' });
-const WAITING = { dependency: 'temporal' as const, since: '2026-12-09T10:00:00.000Z', reason: 'it refused the connection (ECONNREFUSED)' };
+const WAITING = { dependency: 'temporal' as const, name: 'Temporal', since: '2026-12-09T10:00:00.000Z', reason: 'it refused the connection (ECONNREFUSED)' };
 
 function setup() {
   const appService = mock<AppService>();
@@ -349,6 +349,15 @@ describe('changing a deployment', () => {
     expect(await call('/d1/config', 'PATCH', { vllmGpuCount: 2 })).toMatchObject({ status: 502, data: { error: 'the settings change could not be started: namespace gone' } });
     temporalBridge.updateConfigAndSync.mockRejectedValue(new AppBusy('shop', 'app-resize'));
     expect((await call('/d1/config', 'PATCH', { vllmGpuCount: 2 })).status).toBe(409);
+  });
+
+  it('asks again for a job Temporal refused, answering as any ask does', async () => {
+    const { temporalBridge, call } = setup();
+    temporalBridge.askAgain.mockResolvedValue(deal('app-d1-4'));
+    expect(await call('/d1/ask', 'POST')).toMatchObject({ status: 202, data: { workflowId: 'app-d1-4', state: 'running' } });
+    temporalBridge.askAgain.mockRejectedValue(new AppJobRefused('the deploy could not be started: namespace gone'));
+    expect((await call('/d1/ask', 'POST')).status).toBe(502);
+    expect((await call('/elsewhere/ask', 'POST')).status).toBe(404);
   });
 
   it('withdraws an ask that has not started, and says when there is none', async () => {

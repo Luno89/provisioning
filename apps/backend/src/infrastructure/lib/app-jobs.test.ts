@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DependencyDownError, type DeploymentMetadata } from '../../platform/index.js';
-import { AppBusy, appJobId, askOf, jobUnderway, pipelineRunIdOf, pipelineWorkflowIdOf, startedRecord, waitingOn } from './app-jobs.js';
+import { AppBusy, appJobId, askOf, jobUnderway, neverStarted, pipelineRunIdOf, pipelineWorkflowIdOf, startedRecord, waitingOn } from './app-jobs.js';
 
 const app = (extra: Partial<DeploymentMetadata> = {}): DeploymentMetadata => ({ id: 'shop1', name: 'shop', clusterId: 'c1', strategy: 'helm', status: 'running', ...extra });
 
@@ -58,11 +58,21 @@ describe('the record once its job has started', () => {
 describe('what an ask waits on when Temporal does not answer', () => {
   it('carries the dependency\'s own since and why', () => {
     const down = new DependencyDownError('temporal', '2026-12-09T10:00:00.000Z', 'it refused the connection (ECONNREFUSED)');
-    expect(waitingOn(down, new Date('2026-12-09T11:00:00.000Z'))).toEqual({ dependency: 'temporal', since: '2026-12-09T10:00:00.000Z', reason: 'it refused the connection (ECONNREFUSED)' });
+    expect(waitingOn(down, new Date('2026-12-09T11:00:00.000Z'))).toEqual({ dependency: 'temporal', name: 'Temporal', since: '2026-12-09T10:00:00.000Z', reason: 'it refused the connection (ECONNREFUSED)' });
   });
 
   it('starts the wait now with the failure\'s reason when no state was kept for it', () => {
     const refused = Object.assign(new Error('connect ECONNREFUSED 127.0.0.1:7233'), { code: 'ECONNREFUSED' });
-    expect(waitingOn(refused, new Date('2026-12-09T11:00:00.000Z'))).toEqual({ dependency: 'temporal', since: '2026-12-09T11:00:00.000Z', reason: 'it refused the connection (ECONNREFUSED)' });
+    expect(waitingOn(refused, new Date('2026-12-09T11:00:00.000Z'))).toEqual({ dependency: 'temporal', name: 'Temporal', since: '2026-12-09T11:00:00.000Z', reason: 'it refused the connection (ECONNREFUSED)' });
+    expect(waitingOn(refused, new Date('2026-12-09T11:00:00.000Z'), 'cluster')).toMatchObject({ dependency: 'cluster', since: '2026-12-09T11:00:00.000Z' });
   });
 });
+
+describe('a record a dead backend left with no workflow', () => {
+  it('is ended when its writer died with the process, and never when a live release run owns it', () => {
+    expect(neverStarted(app({ status: 'deploying' }))).toBe('its workflow never started; deploy again');
+    expect(neverStarted(app({ status: 'deploying', appType: 'odoo-project' }))).toBeUndefined();
+    expect(neverStarted(app({ status: 'deploying', asked: { action: 'app-deploy', generation: 1, at: 't', logPath: '/l' } }))).toBeUndefined();
+  });
+});
+
