@@ -20,7 +20,7 @@ const PLAYGROUND = namespaces.name('cluster-access');
 beforeAll(async () => {
   await (await door([], { clusters: undefined })).kubectl(startedMachine('machine-dev3', k3s.admin), ['create', 'namespace', PLAYGROUND]);
 });
-afterAll(async () => { await namespaces.removeAll(); }, 0);
+afterAll(async () => { await namespaces.removeAll(); });
 
 const machine = (overrides: Partial<ClusterMetadata>): ClusterMetadata =>
   ({ name: overrides.id, provider: 'machine', status: 'healthy', ownerId: 'owner', createdAt: 't', ...overrides }) as ClusterMetadata;

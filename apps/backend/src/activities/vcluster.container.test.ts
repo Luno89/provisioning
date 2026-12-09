@@ -22,5 +22,5 @@ describe('the vcluster chart, fetched from its repository', () => {
     expect(pulls).toHaveLength(1);
     expect(readdirSync(charts)).toEqual([VCLUSTER_CHART_FILE]);
     expect(createHash('sha256').update(readFileSync(join(charts, VCLUSTER_CHART_FILE))).digest('hex')).toBe(VCLUSTER_CHART_SHA256);
-  }, 0);
+  });
 });

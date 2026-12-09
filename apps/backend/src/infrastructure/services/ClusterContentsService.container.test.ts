@@ -13,7 +13,7 @@ const namespaces = testNamespaces(k3s.admin);
 const SHOP = namespaces.name('shop');
 const KOALA = namespaces.name('koala');
 
-afterAll(async () => { await namespaces.removeAll(); }, 0);
+afterAll(async () => { await namespaces.removeAll(); });
 const KEY = 'contents-key' as never;
 const desk = { id: 'machine-desk', name: 'desk', provider: 'machine', machineId: 'desk', status: 'healthy', ownerId: 'bo', createdAt: 't', kubeconfigEnc: encryptValue(k3s.admin, KEY) } as ClusterMetadata;
 const resting = { id: 'machine-resting', name: 'resting', provider: 'machine', machineId: 'resting', status: 'healthy', ownerId: 'bo', createdAt: 't' } as ClusterMetadata;

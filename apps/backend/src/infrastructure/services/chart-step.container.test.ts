@@ -11,7 +11,7 @@ import { CLUSTER_TOOL_PATHS, ClusterAccess } from './ClusterAccess.js';
 
 const k3s = inject('k3s');
 const namespaces = testNamespaces(k3s.admin);
-afterAll(async () => { await namespaces.removeAll(); }, 0);
+afterAll(async () => { await namespaces.removeAll(); });
 
 
 function onK3s() {

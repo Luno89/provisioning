@@ -24,7 +24,7 @@ const RELEASE = 'cluster';
 const K3S_OWN = ['runtimeclass/nvidia', 'crd/helmcharts.helm.cattle.io', 'crd/helmchartconfigs.helm.cattle.io'];
 const NAMESPACE_ROOM = 63 - 'vc-'.length - '-12345678'.length;
 
-const slugOf = (file: string): string => basename(file).replace(/\.(integration\.)?test\.ts$/, '').replace(/\.ts$/, '').toLowerCase()
+export const slugOf = (file: string): string => basename(file).replace(/\.((integration|component|contract|dependency|container)\.)?test\.ts/, '').replace(/\.ts$/, '').toLowerCase()
   .replace(/[^a-z0-9]+/g, '-').slice(0, NAMESPACE_ROOM).replace(/^-+|-+$/g, '');
 
 const valuesOn = (nodeAddress: string): Record<string, unknown> => ({
@@ -46,13 +46,49 @@ export async function controlPlaneGone(access: Pick<ClusterAccess, 'kubectl' | '
   return left.trim() ? undefined : 'its control plane is gone';
 }
 
+declare module 'vitest' {
+  export interface ProvidedContext {
+    privateClusters?: Record<string, Omit<PrivateCluster, 'stop'>>;
+  }
+}
+
+export const PRIVATE_CLUSTERS: Readonly<Record<string, readonly string[]>> = {
+  'chart-crds': ['chart-crds'],
+  'cluster-monitoring': ['cluster-monitoring'],
+  'cluster-monitoring-secret-first': ['cluster-monitoring-secret-first', 'cluster-monitoring-secret-first-koala'],
+  'cluster-steps': ['cluster-steps'],
+  'egress-grants': ['egress-grants'],
+  'platform-provision': ['platform-provision'],
+  provisionpieceactivity: ['provisionpieceactivity'],
+  appexposureservice: ['appexposureservice'],
+  egressservice: ['egressservice'],
+  'cluster-wide': ['cluster-wide'],
+  'private-cluster': ['private-cluster'],
+  'provisioning-to-root': ['provisioning-to-root'],
+  'own-rules': ['own-rules'],
+  'model-ready': ['model-ready'],
+  'hermes-sign-in': ['hermes-sign-in'],
+};
+
+export const privateClustersOf = (files: readonly string[]): string[] => files.flatMap((file) => PRIVATE_CLUSTERS[slugOf(file)] ?? []);
+
+export const NO_PRIVATE_CLUSTER = (name: string): string => `no private cluster ${name} was made for this run: the layer's private-clusters setup makes each one PRIVATE_CLUSTERS (infrastructure/testing/private-cluster.ts) names for its files once, before its tests, so a hook never waits on one`;
+
 export async function privateCluster(file: string): Promise<PrivateCluster> {
-  const shared = inject('k3s');
+  const name = slugOf(file);
+  const made = inject('privateClusters')?.[name];
+  if (!made) throw new Error(NO_PRIVATE_CLUSTER(name));
+  const namespaces = testNamespaces(inject('k3s').admin);
+  namespaces.taken(made.namespace);
+  return { ...made, stop: () => namespaces.removeAll() };
+}
+
+export async function makePrivateCluster(name: string, shared: { admin: string; account: ServiceAccount }): Promise<PrivateCluster> {
   const folder = mkdtempSync(join(tmpdir(), 'koala-private-cluster-'));
   const access = new ClusterAccess({ here: { koalaMachineId: 'test-run', root: false }, folder, processes: nodeProcesses, streams: nodeStreams, tools: CLUSTER_TOOL_PATHS, serviceAccount: shared.account });
   const host = access.own();
   const namespaces = testNamespaces(shared.admin);
-  const namespace = namespaces.name(`vc-${slugOf(file)}`);
+  const namespace = namespaces.name(`vc-${name}`);
   try {
     await access.kubectl(host, ['create', 'namespace', namespace]);
     const nodeAddress = (await access.kubectl(host, ['get', 'nodes', '-o', 'jsonpath={.items[0].status.addresses[?(@.type=="InternalIP")].address}'])).trim();

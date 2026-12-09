@@ -37,7 +37,7 @@ describe('browser tests on a release whose database password the cluster will no
   const namespaces = testNamespaces(k3s.admin);
   const NAMESPACE = namespaces.name('shop');
   const KEY = 'browser-tests-vault-key' as never;
-  afterAll(async () => { await namespaces.removeAll(); }, 0);
+  afterAll(async () => { await namespaces.removeAll(); });
 
   it('are unavailable, saying the database\'s password could not be read and why, and run nothing', async () => {
     const adminFile = join(mkdtempSync(join(tmpdir(), 'koala-vault-refused-')), 'admin.yaml');

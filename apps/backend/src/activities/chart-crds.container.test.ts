@@ -6,11 +6,11 @@ let cluster: WidgetCluster;
 
 beforeAll(async () => {
   cluster = await widgetCluster(import.meta.filename, 'machine-crds', { readsSources: false });
-}, 0);
+});
 
 afterAll(async () => {
   await cluster?.stop();
-}, 0);
+});
 
 describe('the CRDs of a chart, applied before the chart is upgraded', () => {
   it('applies the CRDs the chart version carries, server side, and a later version\'s over them', async () => {

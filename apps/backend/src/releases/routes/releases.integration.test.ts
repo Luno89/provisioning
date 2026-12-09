@@ -60,7 +60,7 @@ beforeAll(async () => {
   before = await headOf('shop');
   await giteaService.commitFiles(owner, 'shop', [{ path: 'addons/x.py', content: 'value = 2\n' }], 'The release after it');
   after = await headOf('shop');
-}, 0);
+});
 
 afterAll(async () => {
   await gitea?.close();

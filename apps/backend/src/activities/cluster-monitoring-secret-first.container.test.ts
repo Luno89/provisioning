@@ -115,7 +115,7 @@ describe('monitoring set up on a cluster where the machine\'s agent put its Secr
       expect(written.bytes).toBeGreaterThan(0);
       expect(await access.kubectl(reach, ['get', 'secret', METRICS_CLIENT_SECRET.name, '-n', METRICS_CLIENT_SECRET.namespace, '-o', 'jsonpath={.metadata.name}'])).toBe(METRICS_CLIENT_SECRET.name);
     });
-  }, 0);
+  });
 
   it('Koala\'s own monitoring, on the machine Koala runs on, takes over the namespace, rolls its cluster stack out and keeps the agent\'s Secret in it', async () => {
     await onFreshCluster(`${import.meta.filename}-koala`, async ({ access, reach, infra }) => {
@@ -134,5 +134,5 @@ describe('monitoring set up on a cluster where the machine\'s agent put its Secr
       expect(await access.kubectl(reach, ['get', 'secret', METRICS_CLIENT_SECRET.name, '-n', METRICS_CLIENT_SECRET.namespace, '-o', 'jsonpath={.metadata.uid}'])).toBe(kept);
       expect(await access.kubectl(reach, ['get', 'statefulsets', '-n', 'monitoring', '-l', 'app.kubernetes.io/name=prometheus', '-o', 'jsonpath={.items[0].status.readyReplicas}'])).toBe('1');
     });
-  }, 0);
+  });
 });

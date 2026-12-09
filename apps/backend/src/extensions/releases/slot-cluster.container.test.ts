@@ -16,7 +16,7 @@ const namespaces = testNamespaces(k3s.admin);
 const FIRST = namespaces.name('shop');
 const SECOND = namespaces.name('shop');
 
-afterAll(async () => { await namespaces.removeAll(); }, 0);
+afterAll(async () => { await namespaces.removeAll(); });
 const COMMIT = 'c'.repeat(40);
 const FILES: Record<string, string> = {
   'deploy/chart/Chart.yaml': 'apiVersion: v2\nname: shop\nversion: 0.1.0\n',

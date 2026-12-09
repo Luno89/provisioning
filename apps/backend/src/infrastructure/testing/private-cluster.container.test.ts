@@ -43,5 +43,5 @@ describe('a cluster of a test file\'s own', () => {
 
     expect(await namespacesOf(shared)).not.toContain(cluster.namespace);
     expect(await controlPlaneGone(sharedAccess, cluster.namespace)).toBe('its control plane is gone');
-  }, 0);
+  });
 });

@@ -106,7 +106,7 @@ async function rootSide(rootDb: Database) {
 beforeAll(async () => {
   env = await realTemporalEnvironment();
   k3s = await privateCluster(import.meta.filename);
-}, 0);
+});
 
 afterAll(async () => {
   for (const close of closing.splice(0).reverse()) await close();
@@ -114,7 +114,7 @@ afterAll(async () => {
   await Promise.all(running);
   await k3s?.stop();
   await env?.teardown();
-}, 0);
+});
 
 describe('Koala setting itself up after its chart, from the backend\'s start to root calling it ready', () => {
   it('runs the provision procedure as the persona\'s run, applies the egress proxy on a real cluster, keeps its lines on the record, and root turns the install ready once it hears the setup is done', async () => {
@@ -187,5 +187,5 @@ describe('Koala setting itself up after its chart, from the backend\'s start to 
     expect(await instanceDb.infrastructure.getProvisioningRun(record!.id)).toMatchObject({ state: 'up', workflowId: expect.any(String) as unknown });
     expect(await steps.access.kubectl(steps.access.own(), ['get', 'deployment', 'egress-proxy', '-n', 'koala-egress', '-o', 'jsonpath={.status.availableReplicas}'])).toBe('1');
     expect(await rootRecord()).toMatchObject({ status: 'ready', url: 'https://bobby.koala.test', install: { state: 'ready', revision: 1 } });
-  }, 0);
+  });
 });

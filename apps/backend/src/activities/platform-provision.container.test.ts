@@ -18,9 +18,9 @@ let infra: InfrastructureService;
 
 beforeAll(async () => {
   ({ k3s, access, own, place, infra } = await platformCluster(import.meta.filename));
-}, 0);
+});
 
-afterAll(async () => { await k3s?.stop(); }, 0);
+afterAll(async () => { await k3s?.stop(); });
 
 describe('Koala\'s platform services applied as stacks on a real cluster', () => {
   it('takes over the egress proxy an older install applied by hand, keeps the grants Koala wrote, and brings it up with its rules stamped', async () => {
@@ -38,7 +38,7 @@ describe('Koala\'s platform services applied as stacks on a real cluster', () =>
 
     await provisionPlatformService({ access, infra }, place, service('egress'), () => undefined, quickly);
     expect(await access.kubectl(own, ['get', 'configmap', 'egress-grants', '-n', 'koala-egress', '-o', 'jsonpath={.data.acls\\.conf}'])).toBe('# granted by Koala');
-  }, 0);
+  });
 
   it('stops the moment a service can never start, saying which workload and why', async () => {
     await access.kubectl(own, ['create', 'namespace', 'searxng']);
@@ -50,7 +50,7 @@ describe('Koala\'s platform services applied as stacks on a real cluster', () =>
     expect((failed as CannotRollOut).what).toBe('SearXNG');
     expect((failed as CannotRollOut).why).toMatch(/^searxng cannot make its pods: .*exceeded quota/);
     expect(await access.kubectl(own, ['get', 'secret', 'searxng-secret', '-n', 'searxng', '-o', 'name'])).toBe('secret/searxng-secret\n');
-  }, 0);
+  });
 
   it('refuses Infisical while an ingress webhook with no certificate authority refuses every Ingress, saying how to remove it, and applies nothing', async () => {
     await access.apply(own, JSON.stringify({
@@ -66,5 +66,5 @@ describe('Koala\'s platform services applied as stacks on a real cluster', () =>
 
     expect((failed as Error | undefined)?.message).toBe(`Infisical cannot be applied: the webhook ${INGRESS_WEBHOOK} has no certificate authority, so every Ingress on the cluster is refused and no app can deploy; remove it with: kubectl delete validatingwebhookconfiguration ${INGRESS_WEBHOOK}`);
     expect(await access.kubectl(own, ['get', 'namespaces', '-o', 'name'])).not.toContain('namespace/infisical');
-  }, 0);
+  });
 });

@@ -72,7 +72,7 @@ beforeAll(async () => {
 afterAll(async () => {
   await rm(root, { recursive: true, force: true });
   await k3s.stop();
-}, 0);
+});
 
 describe('cluster steps against a real k3s, through ClusterAccess', () => {
   it('reads a workload through the cluster it was handed, and says when the cluster refuses to make its pods', async () => {

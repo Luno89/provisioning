@@ -9,7 +9,7 @@ import { installKoalaChart } from './install-koala.js';
 
 const k3s = inject('k3s');
 const namespaces = testNamespaces(k3s.admin);
-afterAll(async () => { await namespaces.removeAll(); }, 0);
+afterAll(async () => { await namespaces.removeAll(); });
 
 function kubeconfig(): string {
   const file = join(mkdtempSync(join(tmpdir(), 'koala-install-entry-')), 'admin.yaml');

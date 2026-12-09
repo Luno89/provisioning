@@ -93,7 +93,7 @@ beforeAll(async () => {
 afterAll(async () => {
   if (caddy) await removeSteps([caddy.step], ctx, memoryReporter());
   for (const server of servers.splice(0)) await new Promise((done) => server.close(done));
-}, 0);
+});
 
 describe.each([
   { who: 'root', host: APP_DOMAIN },

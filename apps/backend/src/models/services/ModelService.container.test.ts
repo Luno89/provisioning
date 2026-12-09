@@ -155,7 +155,7 @@ const k3s = inject('k3s');
 const namespaces = testNamespaces(k3s.admin);
 const QWEN = namespaces.name('qwen');
 
-afterAll(async () => { await namespaces.removeAll(); }, 0);
+afterAll(async () => { await namespaces.removeAll(); });
 
 const SERVED = `apiVersion: v1
 kind: Pod

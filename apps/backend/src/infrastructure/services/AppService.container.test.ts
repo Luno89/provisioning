@@ -23,7 +23,7 @@ const machine = (id: string, status: ClusterMetadata['status']): ClusterMetadata
 const accessOver = (db: Awaited<ReturnType<typeof testDatabase>>): ClusterAccess =>
   new ClusterAccess({ clusters: db.infrastructure, here: { koalaMachineId: 'dev1', root: false }, folder: mkdtempSync(join(tmpdir(), 'koala-apps-')), processes: nodeProcesses, streams: nodeStreams, tools: CLUSTER_TOOL_PATHS, dataKey: KEY });
 
-afterAll(async () => { await namespaces.removeAll(); }, 0);
+afterAll(async () => { await namespaces.removeAll(); });
 
 describe('listing apps', () => {
   it('reads each real cluster as it lists, keeps every app, and marks the ones on a stopped machine as not checked with why', async () => {

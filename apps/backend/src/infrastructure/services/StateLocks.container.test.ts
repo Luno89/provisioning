@@ -39,7 +39,7 @@ beforeAll(async () => {
   expect(init.code, init.stderr).toBe(0);
 });
 
-afterAll(async () => { await namespaces.removeAll(); }, 0);
+afterAll(async () => { await namespaces.removeAll(); });
 
 describe('the lock on a stack\'s state, when the run that held it was killed', () => {
   it('stays held after real Terraform is killed mid-apply, and is freed for the next run once its holder is known to be gone', async () => {

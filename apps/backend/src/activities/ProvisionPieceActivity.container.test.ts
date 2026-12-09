@@ -36,9 +36,9 @@ beforeAll(async () => {
     database: { mongo: { uri: 'mongodb://unused', dbName: 'unused' }, dataKey: 'unused' },
     machineMetricsUrl: { off: 'this test sets up no other machine' },
   };
-}, 0);
+});
 
-afterAll(async () => { await k3s?.stop(); }, 0);
+afterAll(async () => { await k3s?.stop(); });
 
 async function opened(runId: string) {
   const db = await fresh();
@@ -89,7 +89,7 @@ describe('one piece of a Koala\'s setup, applied on a real cluster and kept on i
     expect(unread, said.join('\n')).toHaveLength(1);
     expect(unread[0]).toMatch(/jobs.* is forbidden/);
     expect(said).toContain('the egress proxy: ready');
-  }, 0);
+  });
 
   it('brings the egress proxy up, its record saying what the apply said while it worked', async () => {
     const { store, input } = await opened('provision-machine-desk~egress');
@@ -99,7 +99,7 @@ describe('one piece of a Koala\'s setup, applied on a real cluster and kept on i
     const egress = (await store.getProvisioningRun('provision-machine-desk~egress'))?.pieces.find((piece) => piece.key === 'egress');
     expect(egress).toMatchObject({ state: 'working', line: 'the egress proxy: ready' });
     expect(await steps.access.kubectl(steps.access.own(), ['get', 'deployment', 'egress-proxy', '-n', 'koala-egress', '-o', 'jsonpath={.status.availableReplicas}'])).toBe('1');
-  }, 0);
+  });
 
   it('fails with the workload and why once a service can never start, its record keeping the last line it said', async () => {
     const { store, input } = await opened('provision-machine-desk~searxng');
@@ -112,5 +112,5 @@ describe('one piece of a Koala\'s setup, applied on a real cluster and kept on i
     expect((failed as CannotRollOut).why).toMatch(/^searxng cannot make its pods: .*exceeded quota/);
     const searxng = (await store.getProvisioningRun('provision-machine-desk~searxng'))?.pieces.find((piece) => piece.key === 'searxng');
     expect(searxng).toMatchObject({ state: 'working', line: expect.stringMatching(/^SearXNG/) as unknown });
-  }, 0);
+  });
 });

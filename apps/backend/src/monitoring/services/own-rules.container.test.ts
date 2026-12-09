@@ -43,11 +43,11 @@ beforeAll(async () => {
     'templates/prometheus.yaml': 'apiVersion: monitoring.coreos.com/v1\nkind: Prometheus\nmetadata: {name: kube-prometheus-stack-prometheus}\nspec:\n  enableRemoteWriteReceiver: {{ .Values.prometheus.prometheusSpec.enableRemoteWriteReceiver }}\n',
   }), PROMETHEUS_CHART_REPO);
   k3s = await privateCluster(import.meta.filename);
-}, 0);
+});
 afterAll(async () => {
   await sources?.close();
   await k3s?.stop();
-}, 0);
+});
 
 interface Watched { access: ClusterAccess; home: ClusterMetadata; watch: AlertWatchService; said: string[]; prom: PrometheusStandIn }
 

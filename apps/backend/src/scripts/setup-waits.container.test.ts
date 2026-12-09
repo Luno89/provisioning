@@ -12,7 +12,7 @@ import { setupWaitsOn, setupWaitsStep } from './setup-waits.js';
 
 const k3s = inject('k3s');
 const namespaces = testNamespaces(k3s.admin);
-afterAll(async () => { await namespaces.removeAll(); }, 0);
+afterAll(async () => { await namespaces.removeAll(); });
 
 const cluster = () => new ClusterAccess({ here: { root: false }, folder: mkdtempSync(join(tmpdir(), 'koala-setup-waits-')), processes: nodeProcesses, streams: nodeStreams, tools: CLUSTER_TOOL_PATHS })
   .chartCluster({ clusterId: 'setup', kind: 'machine', kubeconfig: k3s.admin });
@@ -52,7 +52,7 @@ describe('what a setup step waits for, with the instance\'s Mongo and the Jobs o
     expect(waited.length).toBeGreaterThan(0);
     expect(waited[0]).toMatch(/^\[setup\] still waiting for luno-later-1 to finish before seed \(.*not found.*\)$/);
     expect(said.at(-1)).toBe('[setup] seed may run');
-  }, 0);
+  });
 
   it('stops, naming the step before it that failed', async () => {
     const namespace = namespaces.name('setup-waits-failed');
@@ -78,5 +78,5 @@ describe('what a setup step waits for, with the instance\'s Mongo and the Jobs o
       KUBERNETES_SERVICE_HOST: k3s.account.host, KUBERNETES_SERVICE_PORT: k3s.account.port,
     }, (line) => said.push(line), dirname(k3s.account.caFile));
     expect(said).toEqual(['[setup] move-mongo waits for the instance\'s Mongo and for luno-move-data-1', '[setup] move-mongo may run']);
-  }, 0);
+  });
 });

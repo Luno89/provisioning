@@ -14,7 +14,7 @@ const k3s = inject('k3s');
 const namespaces = testNamespaces(k3s.admin);
 const MCP = namespaces.name('mcp');
 
-afterAll(async () => { await namespaces.removeAll(); }, 0);
+afterAll(async () => { await namespaces.removeAll(); });
 
 describe('reaching a person\'s MCP server through ClusterAccess', () => {
   it('finds it by its service name on Koala\'s own cluster, and at the mesh address and node port on another machine, reading the real Service', async () => {

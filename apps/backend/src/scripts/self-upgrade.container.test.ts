@@ -193,7 +193,7 @@ describe('an instance upgrading itself to what root released', () => {
 
 const k3s = inject('k3s');
 const namespaces = testNamespaces(k3s.admin);
-afterAll(async () => { await namespaces.removeAll(); }, 0);
+afterAll(async () => { await namespaces.removeAll(); });
 
 function imageChart(): string {
   const chart = mkdtempSync(join(tmpdir(), 'koala-upgrade-chart-'));
@@ -246,6 +246,6 @@ describe('an instance upgrading itself as its CronJob runs it, on a real k3s', (
     expect(upgraded, said.join('\n')).toBe(false);
     expect((await record()).detail).toMatch(new RegExp(`^${withWhy(UPGRADE_WORDS.rolledBack('new222', 'old111'), UPGRADING).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}: .*(ErrImagePull|ImagePullBackOff)`));
     expect(await admin.kubectl(desk, ['get', 'deployment', 'luno-backend', '-n', namespace, '-o', 'jsonpath={.spec.template.spec.containers[0].image}'])).toBe('busybox:1.37');
-  }, 0);
+  });
 });
 

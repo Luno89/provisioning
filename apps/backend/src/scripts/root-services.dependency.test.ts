@@ -37,7 +37,7 @@ describe('npm run root-services, the entry dev and the host start root\'s servic
     const again = terminal();
     expect(await rootServices(['--compose', COMPOSE, 'temporal'], { places, env, terminal: again })).toBe(true);
     expect(again.shown().match(/ {2}already done\n/g)).toHaveLength(4);
-  }, 0);
+  });
 
   it('says why a service could not start and answers that it failed, so the entry exits non-zero', async () => {
     const { places, down } = await rootServicesWorld();
@@ -52,7 +52,7 @@ describe('npm run root-services, the entry dev and the host start root\'s servic
     } finally {
       await new Promise((done) => taken.close(done));
     }
-  }, 0);
+  });
 
   it('refuses to start anything without a compose program, saying what it takes', async () => {
     const { places, down } = await rootServicesWorld();

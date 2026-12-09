@@ -63,7 +63,7 @@ describe('root\'s services from their pinned compose files, on this computer\'s 
     const id = (await commands.run(composeCommand({ program: services.program, files: temporal.files, project: services.project! }, ['ps', '-q', 'temporal']), quiet)).stdout.trim();
     expect((await commands.run({ command: 'docker', args: ['inspect', '--format', '{{.State.Status}} {{.RestartCount}}', id] }, quiet)).stdout.trim()).toBe('running 0');
     expect(await provisioned(services, ['temporal'])).toEqual(['temporal-tls already-done', 'temporal-jwks already-done', 'temporal already-done', 'temporal-setup already-done']);
-  }, 0);
+  });
 
   it('Temporal is wiped of one stamp\'s namespaces alone, then of every namespace but its own and its emptied namespace, as Koala signs, and takes work straight after', async () => {
     const { services } = await world();
@@ -87,7 +87,7 @@ describe('root\'s services from their pinned compose files, on this computer\'s 
       await connection.close();
     }
     expect(await provisioned(services, ['temporal'])).toEqual(['temporal-tls already-done', 'temporal-jwks already-done', 'temporal already-done', 'temporal-setup already-done']);
-  }, 0);
+  });
 
   it('Mongo starts as a replica set, and one running on its own is started again as one, its data kept', async () => {
     const { services, override } = await world();

@@ -14,7 +14,7 @@ const k3s = inject('k3s');
 const namespaces = testNamespaces(k3s.admin);
 const HERE = namespaces.name('here');
 
-afterAll(async () => { await namespaces.removeAll(); }, 0);
+afterAll(async () => { await namespaces.removeAll(); });
 
 describe('checking each app on a real cluster', () => {
   it('marks an app whose namespace is not on its machine unhealthy with why, keeping its record, and leaves one whose namespace is there', async () => {

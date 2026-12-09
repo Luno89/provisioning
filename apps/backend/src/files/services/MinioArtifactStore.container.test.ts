@@ -14,7 +14,7 @@ const k3s = inject('k3s');
 const namespaces = testNamespaces(k3s.admin);
 const STORE = namespaces.name('store');
 
-afterAll(async () => { await namespaces.removeAll(); }, 0);
+afterAll(async () => { await namespaces.removeAll(); });
 
 describe('reaching a person\'s MinIO from Koala\'s own cluster', () => {
   it('finds it by its service name on Koala\'s own cluster, and at the mesh address and S3 node port on another machine, reading the real Service', async () => {

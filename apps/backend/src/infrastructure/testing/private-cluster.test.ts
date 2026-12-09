@@ -1,19 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { notEstablished } from './private-cluster.js';
+import { NO_PRIVATE_CLUSTER, privateCluster, privateClustersOf } from './private-cluster.js';
 
-const crd = (name: string, conditions?: { type: string; status: string }[]) => ({ metadata: { name }, ...(conditions ? { status: { conditions } } : {}) });
-
-describe('the CRDs a private cluster still waits on before its tests may use them', () => {
-  it('names every CRD the cluster has not yet said is Established, one it has written no conditions for at all included', () => {
-    const listed = { items: [
-      crd('helmcharts.helm.cattle.io'),
-      crd('helmchartconfigs.helm.cattle.io', [{ type: 'NamesAccepted', status: 'True' }, { type: 'Established', status: 'False' }]),
-      crd('addons.k3s.cattle.io', [{ type: 'Established', status: 'True' }]),
-    ] };
-    expect(notEstablished(listed)).toEqual(['helmcharts.helm.cattle.io', 'helmchartconfigs.helm.cattle.io']);
+describe('a test file\'s private cluster', () => {
+  it('is made by its layer before its tests, never in a hook, so a file whose cluster the layer did not make is refused, naming it', async () => {
+    await expect(privateCluster('/repo/src/activities/chart-crds.container.test.ts')).rejects.toThrow(NO_PRIVATE_CLUSTER('chart-crds'));
   });
 
-  it('names none once every one is Established', () => {
-    expect(notEstablished({ items: [crd('helmcharts.helm.cattle.io', [{ type: 'Established', status: 'True' }])] })).toEqual([]);
+  it('is made only for the files of the layer that runs, each under the names it asks for', () => {
+    expect(privateClustersOf(['/repo/src/activities/cluster-monitoring-secret-first.container.test.ts', '/repo/src/accounts/auth.integration.test.ts', '/repo/src/infrastructure/services/AppExposureService.integration.test.ts']))
+      .toEqual(['cluster-monitoring-secret-first', 'cluster-monitoring-secret-first-koala', 'appexposureservice']);
   });
 });

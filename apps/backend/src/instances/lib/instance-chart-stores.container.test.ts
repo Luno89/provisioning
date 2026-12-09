@@ -14,7 +14,7 @@ const namespaces = testNamespaces(k3s.admin);
 const STORES = namespaces.name('stores');
 const ADOPT = namespaces.name('adopt');
 
-afterAll(async () => { await namespaces.removeAll(); }, 0);
+afterAll(async () => { await namespaces.removeAll(); });
 
 interface Doc { kind: string; metadata: { name: string; labels?: Record<string, string> }; data?: Record<string, string> }
 

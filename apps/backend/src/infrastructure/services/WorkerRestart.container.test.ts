@@ -33,7 +33,7 @@ const pod = (name: string): string => JSON.stringify({
 beforeAll(async () => {
   await access.kubectl(reach, ['create', 'namespace', KOALA]);
 });
-afterAll(async () => { await namespaces.removeAll(); }, 0);
+afterAll(async () => { await namespaces.removeAll(); });
 
 describe('restarting a worker that stopped answering', () => {
   it('deletes its pod the ordinary way and says restarted only once Kubernetes reports the pod gone', async () => {

@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import type { Graph } from './graph.js';
 import { repoGraph } from './repo-graph.js';
 import { WORKSPACES } from './workspaces.js';
@@ -13,10 +13,13 @@ const UNHEARD: Record<string, string> = {
 
 describe('every end of a channel between processes has the other end', () => {
   let graph: Graph;
+  const sides = WORKSPACES.filter((workspace) => ['backend', 'frontend', 'local-agent'].includes(workspace.name));
+
+  beforeAll(() => {
+    graph = repoGraph(ROOT, sides);
+  });
 
   it('builds the edges between the backend, the browser and the machine agent', () => {
-    const sides = WORKSPACES.filter((workspace) => ['backend', 'frontend', 'local-agent'].includes(workspace.name));
-    graph = repoGraph(ROOT, sides);
     expect(graph.edges.filter((edge) => edge.through === 'socket').length).toBeGreaterThan(50);
     expect(graph.edges.filter((edge) => edge.through === 'http').length).toBeGreaterThan(350);
     expect(graph.edges.filter((edge) => edge.through === 'env').length).toBeGreaterThan(25);

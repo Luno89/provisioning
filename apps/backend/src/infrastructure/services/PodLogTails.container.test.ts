@@ -12,7 +12,7 @@ const k3s = inject('k3s');
 const namespaces = testNamespaces(k3s.admin);
 const NAMESPACE = namespaces.name('shop');
 
-afterAll(async () => { await namespaces.removeAll(); }, 0);
+afterAll(async () => { await namespaces.removeAll(); });
 const KEY = 'pod-logs-key' as never;
 const CLUSTER = 'machine-logs';
 

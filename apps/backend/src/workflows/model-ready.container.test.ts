@@ -32,7 +32,7 @@ afterAll(async () => {
   await standIn.stop();
   await env.teardown();
   await k3s.stop();
-}, 0);
+});
 
 const worker = async (taskQueue: string) => testWorker(env, {
   namespace: env.namespace ?? 'default',

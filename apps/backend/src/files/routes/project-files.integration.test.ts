@@ -45,7 +45,7 @@ beforeAll(async () => {
   gitea = new GiteaService('project-files-test-key' as never, { url: realGitea.url }, { dataDir });
   const { password } = await gitea.createUserAccount(OWNER, 'acme@koala.local');
   token = (await gitea.createPushToken(OWNER, password)).token;
-}, 0);
+});
 
 afterAll(async () => {
   await realGitea.close();

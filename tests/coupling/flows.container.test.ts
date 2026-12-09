@@ -31,7 +31,7 @@ describe('the flow maps of this repository', () => {
       expect({ name, files: flow.files.files.length > 1 }).toEqual({ name, files: true });
     }
     expect(readFileSync(join(out, 'flows.html'), 'utf8').match(/<pre class="mermaid">/g)).toHaveLength(specs.length);
-  }, 0);
+  });
 
   it('follow a deploy from the browser through the workflow it starts to where it reaches a cluster', () => {
     const deploy = snapshot.flows['deploy-model']!;
@@ -53,5 +53,5 @@ describe('the flow maps of this repository', () => {
     const run = flows(['--out', again, '--against', join(out, 'snapshot.json')]);
     expect(run.status).toBe(0);
     expect(readFileSync(join(again, 'changes.txt'), 'utf8').trim()).toBe('No flow or concept changed.');
-  }, 0);
+  });
 });

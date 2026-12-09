@@ -71,11 +71,11 @@ async function setUpBy(image: string, db: string): Promise<void> {
   docker('rm', '-f', old);
 }
 
-beforeAll(() => { docker('network', 'create', NETWORK); }, 0);
+beforeAll(() => { docker('network', 'create', NETWORK); });
 afterAll(() => {
   for (const name of made.reverse()) spawnSync('docker', ['rm', '-f', name]);
   spawnSync('docker', ['network', 'rm', NETWORK]);
-}, 0);
+});
 
 describe('an instance\'s Temporal database brought to the schema its Temporal runs, before Temporal starts', () => {
   const pod = temporalPod();

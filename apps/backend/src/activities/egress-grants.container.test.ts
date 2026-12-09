@@ -10,9 +10,9 @@ const fresh = await emptiedEachTime();
 
 let cluster: PlatformCluster;
 
-beforeAll(async () => { cluster = await platformCluster(import.meta.filename); }, 0);
+beforeAll(async () => { cluster = await platformCluster(import.meta.filename); });
 
-afterAll(async () => { await cluster?.k3s.stop(); }, 0);
+afterAll(async () => { await cluster?.k3s.stop(); });
 
 describe('the egress grants on a fresh cluster', () => {
   it('a grants writer that writes while the egress stack applies leaves the apply succeeding, and the grants are in place once the proxy is up', async () => {
@@ -36,5 +36,5 @@ describe('the egress grants on a fresh cluster', () => {
     const user = proxyUser('owner-1', 'executor');
     expect(await access.kubectl(own, ['get', 'configmap', 'egress-grants', '-n', 'koala-egress', '-o', 'jsonpath={.data.acls\\.conf}'])).toContain(`acl hosts_${user} dstdomain api.example.com`);
     expect(await access.kubectl(own, ['exec', '-n', 'koala-egress', 'deploy/egress-proxy', '-c', 'squid', '--', 'cat', '/etc/squid/grants/passwd'])).toContain(`${user}:$6$`);
-  }, 0);
+  });
 });

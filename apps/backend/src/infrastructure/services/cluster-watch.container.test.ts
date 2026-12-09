@@ -10,7 +10,7 @@ import { CLUSTER_TOOL_PATHS, ClusterAccess } from './ClusterAccess.js';
 
 const k3s = inject('k3s');
 const namespaces = testNamespaces(k3s.admin);
-afterAll(async () => { await namespaces.removeAll(); }, 0);
+afterAll(async () => { await namespaces.removeAll(); });
 
 const access = new ClusterAccess({ here: { root: false }, folder: mkdtempSync(join(tmpdir(), 'koala-watch-')), processes: nodeProcesses, streams: nodeStreams, tools: CLUSTER_TOOL_PATHS });
 const target = { clusterId: 'watch', kind: 'machine' as const, kubeconfig: k3s.admin };
