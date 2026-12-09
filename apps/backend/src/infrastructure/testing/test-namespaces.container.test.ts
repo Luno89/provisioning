@@ -14,7 +14,7 @@ describe('a test file\'s namespaces on the run\'s shared k3s', () => {
     const other = testNamespaces(k3s);
     const mine = one.name('stamped');
     const theirs = other.name('stamped');
-    expect(mine).toMatch(new RegExp(`^${runStamp(process.env)}-[0-9a-f]{10}-stamped$`));
+    expect(mine).toMatch(new RegExp(`^${runStamp(process.env)}-[0-9a-f]{10}[0-9a-z]+-stamped$`));
     expect(mine.slice(0, 16)).toBe(theirs.slice(0, 16));
     expect(mine).not.toBe(theirs);
     for (const name of [mine, theirs]) await access.kubectl(target, ['create', 'namespace', name]);

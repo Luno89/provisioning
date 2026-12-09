@@ -150,7 +150,7 @@ describe('a model downloaded on the machine that runs it', () => {
   let standIn: HuggingFaceStandIn;
 
   beforeAll(async () => { standIn = await startHuggingFaceStandIn(access, DESK, k3s.ending); });
-  afterAll(async () => { await standIn.stop(); });
+  afterAll(async () => { await standIn?.stop(); });
 
   const download = (modelRepo: string, logFile?: string) => DownloadModelActivity({ clusterId: DESK.clusterId, reach: DESK, image: STAND_IN_IMAGE, modelRepo, cacheHostPath: cache, ...(logFile ? { logFile } : {}) }, { access }, standIn.endpoint);
 

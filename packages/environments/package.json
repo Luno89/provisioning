@@ -35,6 +35,10 @@
       "types": "./testing/index.ts",
       "default": "./testing/index.ts"
     },
+    "./testing/watch-file": {
+      "types": "./testing/watch-file.ts",
+      "default": "./testing/watch-file.ts"
+    },
     "./testing/temporal-setup": {
       "types": "./testing/temporal-setup.ts",
       "default": "./testing/temporal-setup.ts"

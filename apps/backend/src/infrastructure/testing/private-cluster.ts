@@ -8,7 +8,8 @@ import { installVcluster, vclusterSecret } from '../../activities/vcluster.js';
 import { nodeProcesses, nodeStreams } from '../../platform/index.js';
 import { startedMachine, type ServiceAccount } from '../lib/cluster-places.js';
 import { CLUSTER_TOOL_PATHS, ClusterAccess } from '../services/ClusterAccess.js';
-import { containerEnding, CRDS, crdsEstablished, endedBy, untilListed, untilMadeAndRolledOut, type Ending } from './rolled-out.js';
+import { CRDS, crdsEstablished, endedBy, untilListed, untilMadeAndRolledOut, type Ending } from './rolled-out.js';
+import { k3sEnding } from './k3s-ending.js';
 import { NAMESPACE_MARK_LENGTH, testNamespaces, wipedOn, type SharedK3sOf } from './test-namespaces.js';
 
 export interface PrivateCluster {
@@ -96,7 +97,7 @@ export async function privateCluster(file: string): Promise<PrivateCluster> {
   const shared = inject('k3s');
   const access = accessOn(made.folder, shared.account);
   const inside = startedMachine(`private-${made.namespace}`, made.admin);
-  return { ...made, kubectl: (args) => access.kubectl(inside, [...args]), cluster: access.chartCluster(inside), ending: controlPlaneEnding(access.chartCluster(access.own()), made.namespace, containerEnding(shared.place)), stop: () => wipedOn(shared, made.namespace) };
+  return { ...made, kubectl: (args) => access.kubectl(inside, [...args]), cluster: access.chartCluster(inside), ending: controlPlaneEnding(access.chartCluster(access.own()), made.namespace, k3sEnding(shared.place)), stop: () => wipedOn(shared, made.namespace) };
 }
 
 const accessOn = (folder: string, account: ServiceAccount): ClusterAccess =>
@@ -118,7 +119,7 @@ export async function makePrivateCluster(name: string, shared: SharedK3sOf & { a
     writeFileSync(join(folder, 'admin.yaml'), admin, { mode: 0o600 });
     const inside = startedMachine(`private-${namespace}`, admin);
     await waitUntil(`the vcluster in ${namespace} to answer at ${nodeAddress}:${nodePort}`, async () => { await access.kubectl(inside, ['get', '--raw', '/readyz']); return true; }, () => controlPlaneGone(access, namespace));
-    const ending = controlPlaneEnding(access.chartCluster(host), namespace, containerEnding(shared.place));
+    const ending = controlPlaneEnding(access.chartCluster(host), namespace, k3sEnding(shared.place));
     const cluster = access.chartCluster(inside);
     await until(`the private cluster in ${namespace} to make its default account`, endedBy(informer(cluster, { kind: 'ServiceAccount', path: '/api/v1/namespaces/default/serviceaccounts' }), [ending]),
       (listed) => (listed.items.some((item) => item.metadata?.name === 'default') ? { done: true } : { waiting: 'no default service account yet' }));

@@ -29,7 +29,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  await standIn.stop();
+  await standIn?.stop();
   await env.teardown();
   await k3s.stop();
 });
