@@ -32,7 +32,7 @@ export { instanceIdFor } from './services/InstanceService.js';
 export { RootClient } from './services/RootClient.js';
 export { InstanceReporter, type InstanceStatusReport, type Reported } from './services/InstanceReporter.js';
 export type { PlacingMachine } from './services/InstanceService.js';
-export { askedAgain, installFields, installSetupHeard, installStopped, installToStop, installUnfinished, installView, KOALA_INSTALL_SIGNALS, koalaInstallWorkflowId, stageHeard, INSTALL_STOPPED_SAID, type InstallPatch, type KoalaInstallRecord } from './lib/koala-installs.js';
+export { askedAgain, installFields, installSetupHeard, installStopped, installToStop, installUnfinished, installIdFor, installView, KOALA_INSTALL_SIGNALS, koalaInstallWorkflowId, stageHeard, INSTALL_STOPPED_SAID, type InstallPatch, type KoalaInstallRecord } from './lib/koala-installs.js';
 export { setupHeard, setupSaid, statusSettled, type InstanceSetup } from './lib/instance-setup.js';
 export { inventoryFileFor } from './services/release-files.js';
 export { RootMachines } from './services/RootMachines.js';

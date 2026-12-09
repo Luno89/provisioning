@@ -1,13 +1,15 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 import type { LocalAgentDeviceMetadata } from '../../platform/index.js';
-import type { InstanceRecord } from '../../instances/index.js';
+import { installIdFor, type InstanceRecord } from '../../instances/index.js';
 import { KoalaInstalls, type InstallPlaces, type InstallWorkflows } from './KoalaInstalls.js';
 import { FOLLOW_GONE, MACHINE_GONE, type InstallFollowing } from '../lib/koala-install-following.js';
 
 const NOW = new Date('2026-11-18T10:00:00Z');
 const TOKEN = 'desk-key-token-0123456789-0123456789';
 const desk: LocalAgentDeviceMetadata = { id: 'desk', ownerId: 'bo', name: 'desk', rootDir: '/home/bo/koala', createdAt: NOW.toISOString(), meshIp: '100.64.0.7' };
+const wanting: LocalAgentDeviceMetadata = { ...desk, koalaWanted: { name: 'bobby', at: '2026-11-18T09:59:00.000Z' } };
+const WANTED_ID = installIdFor('desk', '2026-11-18T09:59:00.000Z');
 const callers = { machineCaller: async (token: string) => (token === TOKEN ? { deviceId: 'desk', ownerId: 'bo', until: NOW.getTime() + 300_000, keyEnds: NOW.getTime() + 90 * 24 * 3600_000 } : undefined) };
 const installOf = (state: 'asked' | 'installing' | 'ready' | 'failed', more: Partial<NonNullable<InstanceRecord['install']>> = {}): InstanceRecord => ({
   id: 'inst-bo', ownerId: 'bo', url: '', createdAt: 't', updatedAt: 't', machine: 'desk', machineId: 'desk', meshIp: '100.64.0.7',
@@ -43,7 +45,6 @@ beforeEach(() => {
     toMachines: { placeKoala: async (deviceId) => { handed.push(deviceId); return true; }, stopKoala: (deviceId, stop) => { stopped.push([deviceId, stop]); return true; } },
     toOwner: { installChanged: (ownerId) => { told.push(ownerId); } },
     whereKoala: { tell: async (ownerId) => { toldWhere.push(ownerId); } },
-    newId: () => 'install-2',
     now: () => NOW,
   });
 });
@@ -51,10 +52,10 @@ beforeEach(() => {
 describe('root putting Koala on a machine, its pieces stood in for', () => {
   it('records the install, stops the one it replaces, starts its workflow and tells the owner', async () => {
     places.placeOn.mockResolvedValue({ ok: true, value: { instanceId: 'inst-bo', replaces: 'install-1' } });
-    expect(await installs.start('bo', desk, 'bobby')).toEqual({ ok: true, value: { installId: 'install-2' } });
-    expect(places.placeOn).toHaveBeenCalledWith('bo', { id: 'desk', name: 'desk', meshIp: '100.64.0.7' }, 'bobby', 'install-2');
+    expect(await installs.start('bo', wanting, 'bobby')).toEqual({ ok: true, value: { installId: WANTED_ID } });
+    expect(places.placeOn).toHaveBeenCalledWith('bo', { id: 'desk', name: 'desk', meshIp: '100.64.0.7' }, 'bobby', WANTED_ID);
     expect(workflows.cancel).toHaveBeenCalledWith('install-1');
-    expect(workflows.start).toHaveBeenCalledWith('install-2', 'bo');
+    expect(workflows.start).toHaveBeenCalledWith(WANTED_ID, 'bo');
     expect(told).toEqual(['bo']);
   });
 
@@ -63,24 +64,45 @@ describe('root putting Koala on a machine, its pieces stood in for', () => {
     places.placeOn.mockResolvedValue({ ok: true, value: { instanceId: 'inst-bo' } });
     places.installNotStarted.mockImplementation(async () => { order.push('install failed'); });
     workflows.start.mockRejectedValue(new Error('Temporal is down'));
-    await installs.start('bo', desk, 'bobby', async (refusal) => { order.push(`refused ${refusal.status}: ${refusal.error}`); });
+    await installs.start('bo', wanting, 'bobby', async (refusal) => { order.push(`refused ${refusal.status}: ${refusal.error}`); });
     expect(order).toEqual(['refused 503: root could not start putting Koala on desk: Temporal is down', 'install failed']);
     places.placeOn.mockResolvedValue({ ok: false, status: 409, error: '"bobby" is taken' });
-    await installs.start('bo', desk, 'bobby', async (refusal) => { order.push(`refused ${refusal.status}: ${refusal.error}`); });
+    await installs.start('bo', wanting, 'bobby', async (refusal) => { order.push(`refused ${refusal.status}: ${refusal.error}`); });
     expect(order.at(-1)).toBe('refused 409: "bobby" is taken');
+  });
+
+  it('keeps the want when Temporal does not answer, marking nothing failed, and starts the same install under the same id when asked again', async () => {
+    const refusals: string[] = [];
+    places.placeOn.mockResolvedValue({ ok: true, value: { instanceId: 'inst-bo' } });
+    workflows.start.mockRejectedValueOnce(Object.assign(new Error('connect ECONNREFUSED 127.0.0.1:7233'), { code: 'ECONNREFUSED' }));
+    expect(await installs.start('bo', wanting, 'bobby', async (refusal) => { refusals.push(refusal.error); })).toEqual({
+      ok: false, status: 503, error: 'root puts Koala on desk once Temporal answers: it refused the connection (ECONNREFUSED)',
+      waiting: { dependency: 'temporal', since: NOW.toISOString(), reason: 'it refused the connection (ECONNREFUSED)' },
+    });
+    expect(refusals).toEqual([]);
+    expect(places.installNotStarted).not.toHaveBeenCalled();
+    places.installOf.calledWith(WANTED_ID).mockResolvedValue(installOf('asked', { id: WANTED_ID }));
+    expect(await installs.start('bo', wanting, 'bobby')).toEqual({ ok: true, value: { installId: WANTED_ID } });
+    expect(places.placeOn).toHaveBeenCalledTimes(1);
+    expect(workflows.start.mock.calls).toEqual([[WANTED_ID, 'bo'], [WANTED_ID, 'bo']]);
+  });
+
+  it('refuses to start an install for a machine no one asked Koala on', async () => {
+    expect(await installs.start('bo', desk, 'bobby')).toEqual({ ok: false, status: 409, error: 'desk has not been asked to hold Koala' });
+    expect(places.placeOn).not.toHaveBeenCalled();
   });
 
   it('passes a refused placement on as it is, starting nothing', async () => {
     places.placeOn.mockResolvedValue({ ok: false, status: 409, error: 'desk is not on your private network yet' });
-    expect(await installs.start('bo', desk, 'bobby')).toEqual({ ok: false, status: 409, error: 'desk is not on your private network yet' });
+    expect(await installs.start('bo', wanting, 'bobby')).toEqual({ ok: false, status: 409, error: 'desk is not on your private network yet' });
     expect(workflows.start).not.toHaveBeenCalled();
   });
 
   it('ends an install whose workflow could not start as failed, saying why', async () => {
     places.placeOn.mockResolvedValue({ ok: true, value: { instanceId: 'inst-bo' } });
     workflows.start.mockRejectedValue(new Error('Temporal is down'));
-    expect(await installs.start('bo', desk, 'bobby')).toEqual({ ok: false, status: 503, error: 'root could not start putting Koala on desk: Temporal is down' });
-    expect(places.installNotStarted).toHaveBeenCalledWith('inst-bo', 'install-2', 'root could not start putting Koala on desk: Temporal is down');
+    expect(await installs.start('bo', wanting, 'bobby')).toEqual({ ok: false, status: 503, error: 'root could not start putting Koala on desk: Temporal is down' });
+    expect(places.installNotStarted).toHaveBeenCalledWith('inst-bo', WANTED_ID, 'root could not start putting Koala on desk: Temporal is down');
   });
 
   it('hands a stage to the workflow only from the machine the install is for, holding its own token, while the install runs', async () => {

@@ -1,12 +1,12 @@
-import { v4 as uuidv4 } from 'uuid';
+import { failureOf } from '@koala/engine-core/failures';
 import { KOALA_INSTALL_PROGRESS, type KoalaStop, type PlacedKoala, type ProvisionReport } from '@koala/engine-core/koala-install';
 import { progressOf, type MachineProgress } from '@koala/engine-core/machine-progress';
-import type { LocalAgentDeviceMetadata } from '../../platform/index.js';
-import { installToStop, installUnfinished, type InstanceRecord, type MachineAddress, type PlacingMachine } from '../../instances/index.js';
+import type { AskWaiting, LocalAgentDeviceMetadata } from '../../platform/index.js';
+import { installIdFor, installToStop, installUnfinished, type InstanceRecord, type MachineAddress, type PlacingMachine } from '../../instances/index.js';
 import type { MachineClients } from './MachineAccounts.js';
 import { FOLLOW_GONE, followingEnded, installFollowing, type InstallFollowing } from '../lib/koala-install-following.js';
 
-export type Outcome<T> = { ok: true; value: T } | { ok: false; status: 400 | 401 | 404 | 409 | 503; error: string };
+export type Outcome<T> = { ok: true; value: T } | { ok: false; status: 400 | 401 | 404 | 409 | 503; error: string; waiting?: AskWaiting | undefined };
 
 export type Refusal = Extract<Outcome<never>, { ok: false }>;
 
@@ -50,7 +50,6 @@ export interface KoalaInstallsDeps {
   toMachines: { placeKoala(deviceId: string, placed: PlacedKoala): Promise<boolean>; stopKoala(deviceId: string, stop: KoalaStop): boolean };
   toOwner: { installChanged(ownerId: string): void };
   whereKoala: { tell(ownerId: string): Promise<void> };
-  newId?: (() => string) | undefined;
   now?: (() => Date) | undefined;
 }
 
@@ -82,19 +81,34 @@ export class KoalaInstalls {
   async start(ownerId: string, device: LocalAgentDeviceMetadata, requestedName: unknown, refused: (refusal: Refusal) => Promise<void> = async () => undefined): Promise<Outcome<{ installId: string }>> {
     const places = this.deps.places();
     if (!places) return { ok: false, status: 503, error: NO_PLACES };
-    const installId = (this.deps.newId ?? uuidv4)();
-    const placed = await places.placeOn(ownerId, placing(device), requestedName, installId);
-    if (!placed.ok) {
-      await refused(placed);
-      return placed;
+    const wantedAt = device.koalaWanted?.at;
+    if (!wantedAt) return { ok: false, status: 409, error: `${device.name} has not been asked to hold Koala` };
+    const installId = installIdFor(device.id, wantedAt);
+    const known = await places.installOf(installId);
+    let instanceId: string;
+    if (known?.install && installUnfinished(known.install)) {
+      instanceId = known.id;
+    } else {
+      const placed = await places.placeOn(ownerId, placing(device), requestedName, installId);
+      if (!placed.ok) {
+        await refused(placed);
+        return placed;
+      }
+      if (placed.value.replaces) await this.deps.workflows.cancel(placed.value.replaces);
+      instanceId = placed.value.instanceId;
     }
-    if (placed.value.replaces) await this.deps.workflows.cancel(placed.value.replaces);
     try {
       await this.deps.workflows.start(installId, ownerId);
     } catch (err) {
+      const failure = failureOf(err);
+      if (failure.kind === 'temporary') {
+        this.changed(ownerId);
+        const waiting: AskWaiting = { dependency: 'temporal', since: device.koalaWanted?.waiting?.since ?? this.now().toISOString(), reason: failure.reason };
+        return { ok: false, status: 503, error: `root puts Koala on ${device.name} once Temporal answers: ${failure.reason}`, waiting };
+      }
       const why = `root could not start putting Koala on ${device.name}: ${reasonOf(err)}`;
       await refused({ ok: false, status: 503, error: why });
-      await places.installNotStarted(placed.value.instanceId, installId, why);
+      await places.installNotStarted(instanceId, installId, why);
       this.changed(ownerId);
       return { ok: false, status: 503, error: why };
     }

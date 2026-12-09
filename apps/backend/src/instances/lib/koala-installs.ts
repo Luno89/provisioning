@@ -1,3 +1,4 @@
+import { v5 as uuidv5 } from 'uuid';
 import { KOALA_INSTALL_LAST_STAGE, type KoalaInstallState, type KoalaStop, type KoalaInstallView, type ProvisionReport } from '@koala/engine-core/koala-install';
 import type { MachineProgress } from '@koala/engine-core/machine-progress';
 import type { InstanceStatus } from './instances.js';
@@ -26,6 +27,10 @@ export interface InstallPatch {
 }
 
 export const koalaInstallWorkflowId = (installId: string): string => `koala-install-${installId}`;
+
+const INSTALL_IDS = '6f1c2a3e-9d4b-4e5a-8c7f-0b1d2e3f4a5b';
+
+export const installIdFor = (deviceId: string, wantedAt: string): string => uuidv5(`${deviceId} ${wantedAt}`, INSTALL_IDS);
 
 export const KOALA_INSTALL_SIGNALS = { progress: 'koalaInstallProgress', setup: 'koalaInstallSetup', reconnected: 'koalaInstallReconnected' } as const;
 

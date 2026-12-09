@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import type { WaitingOnTemporal } from '../infrastructure'
 import { machineChoice } from '@koala/agent-engine/procedure'
 import { MACHINE_JOINS_CHANGED, type MachineJoinView } from '@koala/engine-core/machine-join'
 import { KOALA_INSTALL_CHANGED, type KoalaInstallView } from '@koala/engine-core/koala-install'
@@ -120,6 +121,7 @@ export interface AccountMachine {
   lastSeenAt?: string
   online: boolean
   koalaWanted: boolean
+  koalaWaiting?: WaitingOnTemporal
   holdsKoala: boolean
   koalaRefused?: { reason: string; at: string }
   keyReplacement?: { reason: string; failedAt: string; stopsAt: string }

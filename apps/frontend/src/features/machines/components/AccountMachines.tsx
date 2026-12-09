@@ -4,6 +4,7 @@ import { errorMessage } from '../../../api/client'
 import { useCreateMyJoinCode, useDismissMachineJoin, useMyMachines, useMyMachinesLive, usePutKoalaOn, type MachineJoinView } from '../api'
 import { joinStatus } from '../lib/machine-joins'
 import { installShown, type InstallShown } from '../lib/koala-install'
+import { waitingSaid } from '../../infrastructure'
 
 function JoinRow({ join, onDismiss, dismissing }: { join: MachineJoinView; onDismiss: (id: string) => void; dismissing: boolean }) {
   const status = joinStatus(join, new Date())
@@ -140,6 +141,9 @@ export default function AccountMachines({ name, nameOk, hasKoala, onPlacing }: A
                 retrying={place.isPending || !nameOk}
                 onRetry={() => place.mutate({ machineId: machine.id, name }, { onSuccess: onPlacing })}
               />
+              {machine.koalaWaiting && !hasKoala && (
+                <p className="text-[11px] text-amber-300" data-testid="koala-waiting">{waitingSaid('Putting Koala here', machine.koalaWaiting)}</p>
+              )}
               {machine.koalaRefused && !hasKoala && (
                 <p className="flex items-center gap-2 text-[11px] text-amber-300">
                   <span>Koala could not be put here: {machine.koalaRefused.reason}</span>

@@ -626,9 +626,11 @@ export function machineAccountsBehaviour(make: () => Promise<Database>): void {
       const joined = await machines.join(code, { hostname: 'desk', rootDir: '/home/bo/koala' });
       if (!joined.ok) throw new Error(joined.error);
       const id = joined.value.deviceId;
-      expect((await stored(id))?.koalaWanted).toEqual({ name: 'bobby' });
+      const wanted = (await stored(id))?.koalaWanted;
+      expect(wanted?.name).toBe('bobby');
+      expect(wanted?.at, 'the want says when it was made, which names the install it asks for').toBeTruthy();
       expect(await machines.deliverKoala(id)).toMatchObject({ ok: false, status: 409 });
-      expect((await stored(id))?.koalaWanted).toEqual({ name: 'bobby' });
+      expect((await stored(id))?.koalaWanted, 'a want not yet met is kept as it was, so asking again asks for the same install').toEqual(wanted);
       await machines.recordMeshIp(id, '100.64.0.7');
       expect(await machines.deliverKoala(id)).toEqual({ ok: true, value: { placing: true } });
       expect(started.at(-1)).toEqual(['bo', id, 'bobby']);
@@ -649,6 +651,21 @@ export function machineAccountsBehaviour(make: () => Promise<Database>): void {
       const kept = await stored(id);
       expect(kept?.koalaWanted).toBeUndefined();
       expect(kept?.koalaRefused?.reason).toContain('does not give 100.64.0.66 to one of your machines');
+    });
+
+    it('keeps the want while Temporal does not answer, and shows the person Temporal\'s state, since when and why, on the machine', async () => {
+      const waiting = { dependency: 'temporal' as const, since: '2026-12-09T10:00:00.000Z', reason: 'it refused the connection (ECONNREFUSED)' };
+      let down = true;
+      const waits = accounts({ installs: { start: async () => (down ? { ok: false as const, status: 503 as const, error: 'root puts Koala on desk once Temporal answers', waiting } : { ok: true as const, value: { installId: 'i1' } }), machineRemoved: async () => undefined } });
+      const { deviceId } = await joined(waits, 'bo', { hostname: 'desk', rootDir: '/x' });
+      await waits.recordMeshIp(deviceId, '100.64.0.7');
+      await waits.putKoalaOn('bo', deviceId, 'bobby');
+      expect((await waits.listOnline('bo'))[0]).toMatchObject({ koalaWanted: true, koalaWaiting: waiting });
+      down = false;
+      await waits.deliverWanted();
+      const placed = (await waits.listOnline('bo'))[0];
+      expect(placed).toMatchObject({ koalaWanted: false });
+      expect(placed).not.toHaveProperty('koalaWaiting');
     });
 
     it('keeps a refused placement on the machine with its reason, and putting Koala there again asks again', async () => {

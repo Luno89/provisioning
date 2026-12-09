@@ -44,7 +44,7 @@ export const temporalInstallWorkflows = (client: () => Promise<Client> = getTemp
   const handle = async (installId: string) => (await client()).workflow.getHandle(koalaInstallWorkflowId(installId));
   return {
     start: async (installId, ownerId) => {
-      await (await client()).workflow.start(KoalaInstallWorkflow, { workflowId: koalaInstallWorkflowId(installId), taskQueue, args: [{ installId }], ...startedFor(ownerId) });
+      await (await client()).workflow.start(KoalaInstallWorkflow, { workflowId: koalaInstallWorkflowId(installId), taskQueue, args: [{ installId }], ...startedFor(ownerId), workflowIdConflictPolicy: 'USE_EXISTING' });
     },
     progress: async (installId, progress) => { await (await handle(installId)).signal(KOALA_INSTALL_SIGNALS.progress, progress); },
     setup: async (installId, report) => { await (await handle(installId)).signal(KOALA_INSTALL_SIGNALS.setup, report); },
