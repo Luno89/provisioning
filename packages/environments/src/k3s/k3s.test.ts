@@ -12,7 +12,7 @@ interface Cluster {
   addons?: string;
   deployments?: string;
   namespaces: string[];
-  volumes?: { name: string; namespace: string }[];
+  volumes?: { name: string; namespace: string; retained?: boolean }[];
   terminating?: number;
   pods?: string[];
   asked: string[][];
@@ -23,8 +23,8 @@ const clusterOf = (given: Partial<Cluster> = {}): Cluster => ({ namespaces: ['de
 const kubectlOn = (cluster: Cluster): Kubectl => async (args) => {
   cluster.asked.push([...args]);
   const said = args.join(' ');
-  if (said.startsWith('get nodes')) return cluster.node ?? `True ${NOW}`;
-  if (said.includes('k8s-app=kube-dns')) return cluster.dns ?? `True ${NOW}`;
+  if (said.startsWith('get nodes')) return cluster.node ?? `True ${new Date().toISOString()}`;
+  if (said.includes('k8s-app=kube-dns')) return cluster.dns ?? `True ${new Date().toISOString()}`;
   if (said.startsWith('get serviceaccount default')) return cluster.account ?? 'serviceaccount/default\n';
   if (said.startsWith('get addons')) return cluster.addons ?? 'ccm=a\ncoredns=b\nlocal-storage=c\nrolebindings=d\nruntimes=e\n';
   if (said.startsWith('get deployments')) return cluster.deployments ?? 'coredns=True\nlocal-path-provisioner=True\n';
@@ -36,7 +36,11 @@ const kubectlOn = (cluster: Cluster): Kubectl => async (args) => {
     cluster.namespaces = cluster.namespaces.filter((name) => !deleted(cluster).includes(name));
     return cluster.namespaces.join(' ');
   }
-  if (said.startsWith('get persistentvolumes')) return JSON.stringify({ items: (cluster.volumes ?? []).filter((volume) => cluster.namespaces.includes(volume.namespace)).map((volume) => ({ metadata: { name: volume.name }, spec: { claimRef: { namespace: volume.namespace } } })) });
+  if (said.startsWith('delete persistentvolume')) {
+    cluster.volumes = (cluster.volumes ?? []).filter((volume) => !args.includes(volume.name));
+    return '';
+  }
+  if (said.startsWith('get persistentvolumes')) return JSON.stringify({ items: (cluster.volumes ?? []).filter((volume) => volume.retained || cluster.namespaces.includes(volume.namespace)).map((volume) => ({ metadata: { name: volume.name }, spec: { claimRef: { namespace: volume.namespace } } })) });
   if (said.startsWith('get pods --all-namespaces')) return (cluster.pods ?? []).join(' ');
   if (said.startsWith('delete')) return '';
   throw new Error(`asked kubectl ${said}, which this cluster does not answer`);
@@ -94,6 +98,23 @@ describe('root\'s k3s, run by cluster.sh as a unit of systemd', () => {
     expect(ran).toEqual(['/opt/koala/scripts/cluster.sh create provisioning-lunorica']);
   });
 
+  it('is not taken as ready by a node that turned Ready before this start, and fails once its unit has failed', async () => {
+    const before = new Date(Date.now() - 60_000).toISOString();
+    let looks = 0;
+    const commands = fakeCommands((command: Command) => {
+      const args = command.args ?? [];
+      if (command.command === 'systemctl' && args[0] === 'is-active') return looks === 0 ? { code: 3, stdout: 'inactive\n' } : { stdout: 'active\n' };
+      if (command.command === 'systemctl' && args[0] === 'show') {
+        looks += 1;
+        return { stdout: looks > 3 ? 'failed\n' : 'active\n' };
+      }
+      if (command.command === 'bash') return {};
+      return undefined;
+    });
+    const failure = await stepFailureOf(runSteps([k3sServiceStep(k3sThroughClusterSh(root), () => kubectlOn(clusterOf({ node: `True ${before}`, dns: `True ${before}` })))], { commands, ...noPause }, memoryReporter()));
+    expect(failure.why).toBe('k3s, its node, DNS and add-ons ready to answer: k3s-provisioning-lunorica.service failed: journalctl -u k3s-provisioning-lunorica.service says why (its node has not turned Ready since it started)');
+  });
+
   it('is left alone when its unit is active and it answers', async () => {
     const ran: string[] = [];
     const reporter = memoryReporter();
@@ -120,6 +141,13 @@ describe('k3s, wiped', () => {
       ['delete', 'pods', '--all', '-n', 'k0000aaaa-one', '--grace-period=0', '--force', '--ignore-not-found', '--wait=false'],
       ['delete', 'namespace', 'k0000aaaa-one', '--ignore-not-found', '--wait=false'],
     ]);
+  });
+
+  it('of the volumes its namespaces held that their claims did not take with them, as a volume kept by a Retain policy is', async () => {
+    const cluster = clusterOf({ namespaces: ['default', 'kube-node-lease', 'kube-public', 'kube-system', 'k0000aaaa-one'], volumes: [{ name: 'pvc-kept', namespace: 'k0000aaaa-one', retained: true }, { name: 'pvc-other', namespace: 'kube-system', retained: true }] });
+    await wipeSteps([step(cluster)], { commands, ...noPause }, memoryReporter(), { mark: 'k0000aaaa' });
+    expect(cluster.volumes?.map((volume) => volume.name)).toEqual(['pvc-other']);
+    expect(cluster.asked.filter((args) => args[0] === 'delete' && args[1] === 'persistentvolume')).toEqual([['delete', 'persistentvolume', 'pvc-kept', '--ignore-not-found', '--wait=false']]);
   });
 
   it('of every namespace but k3s\'s own when no stamp is named', async () => {

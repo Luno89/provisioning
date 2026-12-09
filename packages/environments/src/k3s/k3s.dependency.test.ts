@@ -4,7 +4,7 @@ import { request } from 'node:https';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { localCommands, removeSteps, runSteps } from '@koala/provision';
-import { memoryReporter, stepFailureOf } from '@koala/provision/testing';
+import { memoryReporter, stepFailureOf, THIS_CHECKOUT } from '@koala/provision/testing';
 import type { WorldContext } from '../registry.js';
 import { dependencyContract } from '../../testing/dependency-contract.js';
 import { scratch } from '../../testing/scratch.js';
@@ -96,6 +96,13 @@ describe('k3s run in a container for a test layer, by the step root\'s k3s is ch
     const failure = await stepFailureOf(runSteps([step], ctx, memoryReporter()));
     expect(failure.stepId).toBe('k3s');
     expect(failure.why).toMatch(/^k3s, its node, DNS and add-ons ready to answer: k3s's container koala-k3s-[0-9a-f]{8} exited with \d+/);
+  });
+
+  it('carries the labels the sweep of gone runs finds a throwaway container by, naming the process and checkout that made it', async () => {
+    const { place, step } = await stepFor('alpine:3.20');
+    await stepFailureOf(runSteps([step], ctx, memoryReporter()));
+    const labels = (await commands.run({ command: 'docker', args: ['inspect', '-f', '{{index .Config.Labels "koala.throwaway-of"}} {{index .Config.Labels "koala.throwaway-checkout"}}', place.name] }, { line: () => undefined })).stdout.trim();
+    expect(labels).toBe(`${process.pid} ${THIS_CHECKOUT}`);
   });
 
   it('removes only the container made for its own folder, leaving another place\'s alone', async () => {

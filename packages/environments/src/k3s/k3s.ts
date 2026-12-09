@@ -1,6 +1,8 @@
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { k3sAnswers, serviceStep, waiting, waitUntil, type CommandRunner, type Kubectl, type Progress, type Provider, type ServiceContext, type Step, type StepState, type WipeScope } from '@koala/provision';
+import { throwawayLabel } from '@koala/provision/testing';
 import { defineDependency, type DependencyStep } from '../dependency.js';
 import type { WorldContext } from '../registry.js';
 import { gone, readOr } from '../run.js';
@@ -44,8 +46,8 @@ async function addOnsReady(kubectl: Kubectl): Promise<StepState> {
   }
 }
 
-export function k3sReady(kubectl: Kubectl): () => Promise<StepState> {
-  const node = k3sAnswers(kubectl, () => 0);
+export function k3sReady(kubectl: Kubectl, since: () => number = () => 0): () => Promise<StepState> {
+  const node = k3sAnswers(kubectl, since);
   return async () => {
     const [answered, addOns] = await Promise.all([node(), addOnsReady(kubectl)]);
     return answered.done ? addOns : answered;
@@ -76,20 +78,36 @@ export function k3sWipe<Context extends ServiceContext>(kubectlIn: (ctx: Context
     const running = new Set((await kubectl(['get', 'pods', '--all-namespaces', '-o', 'jsonpath={.items[*].metadata.namespace}'])).split(' '));
     for (const namespace of removed.filter((name) => running.has(name))) await kubectl(['delete', 'pods', '--all', '-n', namespace, '--grace-period=0', '--force', '--ignore-not-found', '--wait=false']);
     await kubectl(['delete', 'namespace', ...removed, '--ignore-not-found', '--wait=false']);
-    await waitUntil(`${removed.join(', ')} and the volumes they held to be gone`, async () => {
+    await waitUntil(`${removed.join(', ')} to be gone`, async () => {
       const left = (await namespacesOn(kubectl)).filter((name) => removed.includes(name));
-      if (left.length > 0) return waiting(`still there: ${left.join(', ')}`);
-      const held = await volumesClaimedIn(kubectl, removed);
-      return held.length === 0 ? true : waiting(`still there: ${held.map((volume) => `persistentvolume/${volume}`).join(', ')}`);
+      return left.length === 0 ? true : waiting(`still there: ${left.join(', ')}`);
     }, () => ended(ctx, progress), ctx.wait);
+    const kept = await volumesClaimedIn(kubectl, removed);
+    if (kept.length > 0) {
+      await kubectl(['delete', 'persistentvolume', ...kept, '--ignore-not-found', '--wait=false']);
+      await waitUntil(`the volumes ${removed.join(', ')} held to be gone`, async () => {
+        const held = await volumesClaimedIn(kubectl, removed);
+        return held.length === 0 ? true : waiting(`still there: ${held.map((volume) => `persistentvolume/${volume}`).join(', ')}`);
+      }, () => ended(ctx, progress), ctx.wait);
+    }
     progress.line(`removed ${which}: ${removed.join(', ')}`);
   };
 }
 
 export type K3sStep<Context> = Step<Context> & Required<Pick<Step<Context>, 'check' | 'apply' | 'wipe'>>;
 
-export function k3sServiceStep<Context extends ServiceContext>(provider: Provider<Context>, kubectlIn: (ctx: Context) => Kubectl): K3sStep<Context> {
-  const step = serviceStep<Context>({ id: 'k3s', title: K3S_TITLE, provider, answers: (ctx) => k3sReady(kubectlIn(ctx))() });
+export const CLOCK_GRAIN_MS = 1000;
+
+export function k3sServiceStep<Context extends ServiceContext>(provider: Provider<Context>, kubectlIn: (ctx: Context) => Kubectl, now: () => number = Date.now): K3sStep<Context> {
+  let since = 0;
+  const starting: Provider<Context> = {
+    ...provider,
+    async start(ctx, progress, unanswered) {
+      since = now() - CLOCK_GRAIN_MS;
+      await provider.start(ctx, progress, unanswered);
+    },
+  };
+  const step = serviceStep<Context>({ id: 'k3s', title: K3S_TITLE, provider: starting, answers: (ctx) => k3sReady(kubectlIn(ctx), () => since)() });
   return { ...step, check: step.check!, apply: step.apply, wipe: k3sWipe(kubectlIn, (ctx, progress) => provider.ended(ctx, progress)) };
 }
 
@@ -146,15 +164,23 @@ export const KUBECTL = resolve(import.meta.dirname, '..', '..', '..', '..', 'bin
 
 const kubeconfigAt = (place: K3sPlace): string => join(place.folder, 'kubeconfig.yaml');
 
+const K3S_SERVER = 'https://127.0.0.1:6443';
+
+const WRITTEN_IN_FULL = [`server: ${K3S_SERVER}`, 'certificate-authority-data:', 'client-certificate-data:', 'client-key-data:'];
+
 export async function k3sKubeconfig(place: K3sPlace, commands: CommandRunner): Promise<string> {
   const at = kubeconfigAt(place);
   const kept = await readOr(() => readFile(at, 'utf8'), gone);
   if (kept !== undefined) return kept;
-  const copied = join(place.folder, 'k3s.yaml');
+  const copied = join(place.folder, `k3s-${randomUUID()}.yaml`);
   await docker(commands, ['cp', `${place.name}:/etc/rancher/k3s/k3s.yaml`, copied]);
-  const kubeconfig = (await readFile(copied, 'utf8')).replace('https://127.0.0.1:6443', `https://127.0.0.1:${place.port}`);
+  const written = await readFile(copied, 'utf8');
   await rm(copied, { force: true });
-  await writeFile(at, kubeconfig, { mode: 0o600 });
+  if (!WRITTEN_IN_FULL.every((line) => written.includes(line))) throw new Error(`k3s has not finished writing its kubeconfig in ${place.name} yet`);
+  const kubeconfig = written.replace(K3S_SERVER, `https://127.0.0.1:${place.port}`);
+  const writing = `${at}.${randomUUID()}`;
+  await writeFile(writing, kubeconfig, { mode: 0o600 });
+  await rename(writing, at);
   return kubeconfig;
 }
 
@@ -195,7 +221,7 @@ export function k3sContainer(place: K3sPlace): Provider<WorldContext> & Required
         await docker(ctx.commands, ['start', place.name], { progress });
         return;
       }
-      await docker(ctx.commands, ['run', '-d', '--name', place.name, '--label', `${K3S_FOLDER_LABEL}=${place.folder}`, '--privileged', '-p', `127.0.0.1:${place.port}:6443`, '-v', `${registries}:/etc/rancher/k3s/registries.yaml:ro`, '--entrypoint', '/bin/sh', place.image, '-c', SERVER], { progress });
+      await docker(ctx.commands, ['run', '-d', '--name', place.name, '--label', `${K3S_FOLDER_LABEL}=${place.folder}`, ...throwawayLabel(), '--privileged', '-p', `127.0.0.1:${place.port}:6443`, '-v', `${registries}:/etc/rancher/k3s/registries.yaml:ro`, '--entrypoint', '/bin/sh', place.image, '-c', SERVER], { progress });
     },
     async ended(ctx, progress) {
       const state = await stateOf(place, ctx.commands);
