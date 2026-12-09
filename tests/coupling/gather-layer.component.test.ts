@@ -1,21 +1,12 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { alive } from '@koala/environments';
 import { freshPlaces } from '../lib/fresh-places.js';
 import { innerRunEnv } from '../tiers/inner-run.js';
 import { gatherLayer } from './gather-layer.js';
 
 const aPlace = freshPlaces('gather-layer-');
-
-const alive = (pid: number): boolean => {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === 'ESRCH') return false;
-    throw err;
-  }
-};
 
 describe('a layer the gather runs', () => {
   it('is stopped at twice its budget when it never ends, failing and naming the layer, and leaves nothing of it running', async () => {
@@ -29,6 +20,6 @@ describe('a layer the gather runs', () => {
     expect(readFileSync(log, 'utf8')).toContain('the unit layer was stopped at 2 s, its hang limit');
     const pids = readFileSync(started, 'utf8').split('\n').filter(Boolean).map(Number);
     expect(pids).toHaveLength(1);
-    expect(pids.filter(alive)).toEqual([]);
+    expect(await Promise.all(pids.map((pid) => alive(pid)))).toEqual([false]);
   });
 });
