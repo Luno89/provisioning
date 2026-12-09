@@ -169,13 +169,16 @@ describe('the procedure editor', () => {
     expect(screen.getByTitle(/^Sends the system prompt/)).toBeDisabled()
   })
 
-  it('runs the saved procedure under the chosen agent, and refuses while there are unsaved changes', async () => {
+  it('runs the saved procedure under the chosen agent', async () => {
     open(RESEARCH_V2, true)
     await userEvent.click(await screen.findByRole('button', { name: 'Run' }))
     await userEvent.type(screen.getByLabelText('Run message'), 'what is new?{Enter}')
 
     await waitFor(() => expect(engine.startRun).toHaveBeenCalledWith({ agent: 'research', message: 'what is new?', inputs: { message: 'what is new?' }, procedure: 'research' }))
-
+  })
+  it('refuses a run while there are unsaved changes', async () => {
+    open(RESEARCH_V2, true)
+    await userEvent.click(await screen.findByRole('button', { name: 'Run' }))
     await userEvent.click(screen.getByTitle('Lay the nodes out left to right in the order they run'))
     expect(await screen.findByText('Save your changes first — a run uses the saved version.')).toBeInTheDocument()
   })

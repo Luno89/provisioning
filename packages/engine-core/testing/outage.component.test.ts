@@ -44,6 +44,7 @@ describe('a server that goes away and comes back, as Temporal does while an upgr
     await ended(before);
     const refused = await opened(relay.address).then(async (socket) => { await ended(socket); return 'cut'; }, () => 'refused');
     expect(['cut', 'refused']).toContain(refused);
+    expect(relay.refused).toBe(1);
     relay.up();
     const after = await opened(relay.address);
     expect(await said(after, 'again')).toBe('again');

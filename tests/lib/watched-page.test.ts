@@ -1,15 +1,26 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { Locator, Page } from '@playwright/test';
 import { reached, seen, type Watched } from './watched-page.js';
 
 const pageAt = (at: () => string, closed = () => false): Page => ({ url: at, isClosed: closed }) as unknown as Page;
+async function withFakeTimers<T>(waited: () => Promise<T>): Promise<T> {
+  vi.useFakeTimers();
+  try {
+    const ended = waited();
+    await vi.runAllTimersAsync();
+    return await ended;
+  } finally {
+    vi.useRealTimers();
+  }
+}
+
 const shown = (visible: () => boolean): Locator => { const one = { isVisible: async () => visible() } as unknown as Locator; return { first: () => one } as unknown as Locator; };
 
 describe('a wait on what a browser shows', () => {
   it('ends the moment the thing is on the page', async () => {
     let looks = 0;
     const watching: Watched = { page: pageAt(() => 'http://koala.test/#/chat'), problems: [] };
-    await seen(watching, 'the answer', shown(() => { looks += 1; return looks > 1; }));
+    await withFakeTimers(() => seen(watching, 'the answer', shown(() => { looks += 1; return looks > 1; })));
     expect(looks).toBe(2);
   });
 
@@ -23,8 +34,8 @@ describe('a wait on what a browser shows', () => {
   it('follows the page to an address, and ends with why on a state it can never come back from', async () => {
     let at = 'http://instance.test/#/chat';
     const watching: Watched = { page: pageAt(() => at), problems: [] };
-    const going = reached(watching, 'root', (url) => url.origin === 'http://root.test', async () => { at = 'http://root.test/oidc/session/end'; return undefined; });
-    expect((await going).origin).toBe('http://root.test');
+    const going = await withFakeTimers(() => reached(watching, 'root', (url) => url.origin === 'http://root.test', async () => { at = 'http://root.test/oidc/session/end'; return undefined; }));
+    expect(going.origin).toBe('http://root.test');
     await expect(reached({ page: pageAt(() => 'http://instance.test/#/chat'), problems: [] }, 'root', (url) => url.origin === 'http://root.test', async () => 'the browser is back on the instance, signed in')).rejects.toThrow('root: the browser is back on the instance, signed in');
   });
 });

@@ -185,7 +185,7 @@ describe('the Gitea tokens a push makes, on a real Gitea', () => {
     await mkdir(dataDir);
     await writeFile(path.join(dataDir, '.gitea-admin-password'), realGitea.adminPassword);
     gitea = new GiteaService(KEY as never, { url: realGitea.url }, { dataDir });
-  }, 0);
+  });
 
   afterAll(async () => {
     await realGitea.close();

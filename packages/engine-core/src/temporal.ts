@@ -40,7 +40,7 @@ export async function connectTemporal(dial: TemporalDial, side: 'client' | 'work
   const tls = tlsOf(dial.tls);
   const { auth } = dial;
   if (side === 'client') {
-    const connection = Connection.lazy({ address: dial.address, tls, ...('bearer' in auth ? { metadata: bearerMetadata(auth.bearer) } : { apiKey: auth.apiKey }) });
+    const connection = Connection.lazy({ address: dial.address, tls, interceptors: [], ...('bearer' in auth ? { metadata: bearerMetadata(auth.bearer) } : { apiKey: auth.apiKey }) });
     try {
       await connection.ensureConnected();
     } catch (err) {

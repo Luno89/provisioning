@@ -109,6 +109,11 @@ describe('dialling Temporal', () => {
     expect(options?.apiKey).toBe(apiKey);
   });
 
+  it('opens the client side with none of gRPC\'s own retries, so Koala\'s one backoff hears Temporal is away at once', async () => {
+    await connectTemporal({ address: 'temporal:7233', tls: { ca: CA }, auth: { bearer: 't' } }, 'client');
+    expect(vi.mocked(Connection.lazy).mock.calls[0]?.[0]?.interceptors).toEqual([]);
+  });
+
   it('leaves no connection behind when Temporal could not be reached, on the client side', async () => {
     const opened = { ensureConnected: vi.fn(async () => { throw new Error('connect ECONNREFUSED 127.0.0.1:7233'); }), close: vi.fn(async () => undefined) };
     vi.mocked(Connection.lazy).mockReturnValueOnce(opened as unknown as Connection);

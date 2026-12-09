@@ -3,6 +3,7 @@ import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { composeCommand, localCommands } from '@koala/provision';
+import { throwawayLabels } from '@koala/provision/testing';
 import { portToHandOn } from '@koala/engine-core/testing/ports';
 import { ROOT_CADDY_FOLDERS, ROOT_CADDY_MOUNTS, ROOT_CADDYFILE_INSIDE } from '@koala/environments/caddy';
 import { runCaddyFolder } from '@koala/environments/testing';
@@ -27,6 +28,7 @@ export async function rootServicesWorld(): Promise<RootServicesWorld> {
     writeFileSync(file, yaml);
     return file;
   };
+  const labelled = (name: string, services: readonly string[]): string => override(`${name}-labels`, ['services:', ...services.flatMap((service) => [`  ${service}:`, '    labels:', ...Object.entries(throwawayLabels()).map(([key, value]) => `      ${key}: "${value}"`)]), ''].join('\n'));
   const caddyFolder = runCaddyFolder(`compose-${id}`);
   for (const inner of ROOT_CADDY_FOLDERS) mkdirSync(join(caddyFolder, inner), { recursive: true });
   copyFileSync(join(REPO, 'Caddyfile'), join(caddyFolder, 'Caddyfile'));
@@ -43,18 +45,18 @@ export async function rootServicesWorld(): Promise<RootServicesWorld> {
         `    ports: !override ["127.0.0.1:${temporal}:7233"]`,
         `    volumes: !override ["tf-data:/home/temporal/temporal", "${join(REPO, 'charts/instance/files/temporal-dynamic-config.yaml')}:/etc/temporal/config/dynamicconfig/docker.yaml:ro", "${tlsDir}:/etc/temporal/tls:ro"]`,
         '',
-      ].join('\n'))],
+      ].join('\n')), labelled('temporal', ['postgresql', 'temporal-keys', 'temporal-schema', 'temporal'])],
       address: `127.0.0.1:${temporal}`,
       namespace: 'default',
       tlsDir,
       jwksFile: join(folder, 'temporal-keys', 'temporal-jwks.json'),
     },
     mongo: {
-      files: [join(REPO, 'docker-compose.mongo.yml'), override('mongo', `services:\n  mongodb:\n    ports: !override ["127.0.0.1:${mongo}:27017"]\n`)],
+      files: [join(REPO, 'docker-compose.mongo.yml'), override('mongo', `services:\n  mongodb:\n    ports: !override ["127.0.0.1:${mongo}:27017"]\n`), labelled('mongo', ['mongodb'])],
       address: `127.0.0.1:${mongo}`,
     },
     headscale: {
-      files: [join(REPO, 'docker-compose.headscale.yml'), override('headscale', `services:\n  headscale:\n    container_name: koala-headscale-${id}\n    ports: !override ["127.0.0.1:${headscale}:8080"]\n`)],
+      files: [join(REPO, 'docker-compose.headscale.yml'), override('headscale', `services:\n  headscale:\n    container_name: koala-headscale-${id}\n    ports: !override ["127.0.0.1:${headscale}:8080"]\n`), labelled('headscale', ['headscale'])],
       url: `http://127.0.0.1:${headscale}`,
     },
     registry: {
@@ -67,7 +69,7 @@ export async function rootServicesWorld(): Promise<RootServicesWorld> {
         `    container_name: koala-registry-reader-${id}`,
         `    ports: !override ["127.0.0.1:${reader}:5000"]`,
         '',
-      ].join('\n'))],
+      ].join('\n')), labelled('registry', ['registry-writer', 'registry-reader'])],
       push: `127.0.0.1:${writer}`,
     },
     caddy: {
@@ -83,7 +85,7 @@ export async function rootServicesWorld(): Promise<RootServicesWorld> {
         '      - caddy-data:/data',
         '      - caddy-config:/config',
         '',
-      ].join('\n'))],
+      ].join('\n')), labelled('caddy', ['caddy'])],
       admin: { socket: join(caddyFolder, 'admin', 'admin.sock') },
       caddyfile: join(caddyFolder, 'Caddyfile'),
       routes: ['apps', 'instances', 'instance-sites'].map((inner) => join(caddyFolder, inner)),

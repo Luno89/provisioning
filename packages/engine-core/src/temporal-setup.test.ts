@@ -90,15 +90,18 @@ describe('waiting for Temporal\'s namespace to be set up', () => {
     expect(said).toEqual(['waiting for Temporal\'s namespace default to be set up: it is unavailable: 14 UNAVAILABLE: No connection established']);
   });
 
-  it('adds the search attributes once Temporal\'s frontend knows the namespace it just registered, saying it waits until then', async () => {
-    const answers = [() => { throw grpc(5, '5 NOT_FOUND: Namespace default is not found.'); }, () => undefined];
+  it.each([
+    ['once Temporal\'s frontend knows the namespace it just registered, saying it waits until then', grpc(5, '5 NOT_FOUND: Namespace default is not found.'), 'waiting for Temporal\'s frontend to know the namespace default it registered, to add the search attributes Koala uses'],
+    ['once Temporal answers again, when it was away as they were added, saying why it waits', grpc(14, '14 UNAVAILABLE: No connection established'), 'waiting to add the search attributes Koala uses to Temporal\'s namespace default: it is unavailable: 14 UNAVAILABLE: No connection established'],
+  ])('adds the search attributes %s', async (_when, first, line) => {
+    const answers = [() => { throw first; }, () => undefined];
     let added = 0;
     const { again, times } = askedAgain();
     const said: string[] = [];
 
     await onceNamespaceKnown(async () => { answers[added++]!(); }, 'default', (line) => said.push(line), again);
 
-    expect(said).toEqual(['waiting for Temporal\'s frontend to know the namespace default it registered, to add the search attributes Koala uses']);
+    expect(said).toEqual([line]);
     expect([added, times()]).toEqual([2, 1]);
   });
 

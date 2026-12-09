@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { CommandRunner } from '@koala/provision';
 import { planSaid, planWorld, stepOf, type StepRecord, type WorldContext } from '../src/index.js';
-import { APPLIED, RECORD } from '../src/applied.js';
+import { APPLIED, appliedText, RECORD } from '../src/applied.js';
 import { goneRuns } from './leftovers.js';
 import { fileRecord } from './world-test-steps.js';
 
@@ -21,7 +21,7 @@ describe('the plan of a world', () => {
     const path = join(folder, String(DEAD));
     await mkdir(path, { recursive: true });
     await writeFile(join(path, RECORD), JSON.stringify({ pid: DEAD, started: '1' }));
-    await writeFile(join(path, APPLIED), JSON.stringify([{ ...record, state: 'applied' }]));
+    await writeFile(join(path, APPLIED), appliedText([{ ...record, state: 'applied' }]));
   }
 
   it('says create, keep and remove, and shows a recorded step that is gone as drift, applying nothing', async () => {

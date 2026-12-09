@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import ts from 'typescript';
+import { withoutLayer } from '../lib/timings.js';
 
 export type Scope = 'src' | 'tests';
 export interface Side { file: string; start: number; end: number }
@@ -64,7 +65,7 @@ export function movedIn(baseline: Baseline, found: readonly Copy[]): { baseline:
     if (!parts) continue;
     const from = gone.find((old) => {
       const was = partsOf(old);
-      return !taken.has(old) && was !== undefined && was.scope === parts.scope && was.hash === parts.hash && was.files.some((file) => parts.files.includes(file));
+      return !taken.has(old) && was !== undefined && was.scope === parts.scope && was.hash === parts.hash && was.files.some((file) => parts.files.map(withoutLayer).includes(withoutLayer(file)));
     });
     if (!from) continue;
     taken.add(from);

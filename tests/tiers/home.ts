@@ -17,4 +17,4 @@ process.env.GIT_COMMITTER_EMAIL ??= 'test@koala.test';
 
 afterAll(() => {
   rmSync(home, { recursive: true, force: true });
-}, 0);
+});

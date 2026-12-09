@@ -1,6 +1,6 @@
-import { DEFAULT_STREAM_TASK_QUEUE } from '../engine-host/temporal/contracts.js';
+import { DEFAULT_STREAM_TASK_QUEUE, groveRunWorkflowId } from '../engine-host/temporal/contracts.js';
 import { ApplicationFailure } from '@temporalio/common';
-import { describe, it, expect, beforeAll, beforeEach, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, beforeEach, afterAll, afterEach } from 'vitest';
 import { timeSkippingClient } from '@koala/engine-core/testing/temporal';
 import { dirname, resolve } from 'path';
 import { fileURLToPath } from 'url';
@@ -41,6 +41,15 @@ let temporalWorld: TestWorld;
 
 beforeEach(async () => {
   temporalWorld = await newWorld(env);
+});
+
+const groveRuns: string[] = [];
+
+afterEach(async () => {
+  for (const workflowId of groveRuns.splice(0)) {
+    const run = temporalWorld.client.workflow.getHandle(workflowId);
+    if ((await run.describe()).status.name === 'RUNNING') await run.terminate('the test is over, and a run left going keeps the shared server from skipping time');
+  }
 });
 
 afterAll(async () => {
@@ -256,12 +265,14 @@ async function adopt(w: ReturnType<typeof world>, proposalId = 'p1', growing?: (
     },
   });
   const naming = timeSkippingClient(env, { namespace: temporalWorld.namespace, interceptors: [namesItsWork] });
-  return streamWorker.runUntil(worker.runUntil(() => naming.execute(AdoptPlanWorkflow, {
+  const result = await streamWorker.runUntil(worker.runUntil(() => naming.execute(AdoptPlanWorkflow, {
     args: [{ ownerId: 'user-1', proposalId }],
     taskQueue,
     workflowId: `adopt-${Math.random().toString(36).slice(2, 8)}`,
     ...startedFor('user-1'),
   })));
+  if (result.treeId && result.growing?.started) groveRuns.push(groveRunWorkflowId(result.treeId));
+  return result;
 }
 
 describe('AdoptPlanWorkflow', () => {

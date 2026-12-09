@@ -17,9 +17,9 @@ if (dir) {
   const children = join(dir, `children-${process.pid}-${randomUUID()}`);
   const collector = await startCollecting({ dir, root, shellTrace, chartTrace, children, keep: (file) => !file.startsWith('..') && !file.includes('node_modules') && !/\.test\.tsx?$/.test(file) });
   Object.assign(process.env, collector.childEnv);
-  afterEach(() => collector.part(), 0);
+  afterEach(() => collector.part());
   afterAll(async () => {
     await collector.take(expect.getState().testPath ?? 'unknown');
     rmSync(children, { recursive: true, force: true });
-  }, 0);
+  });
 }

@@ -72,7 +72,7 @@ beforeAll(async () => {
   const notes = (await giteaApi('GET', `/repos/${owner}/tree-t1/contents/notes.md`)) as { sha: string };
   await giteaApi('DELETE', `/repos/${owner}/tree-t1/contents/notes.md`, { message: 'Merged without the notes', sha: notes.sha });
   await giteaService.commitFiles(owner, 'tree-t1', [{ path: 'src/health.ts', content: 'merged' }, { path: 'research/r1/findings.md', content: '# Findings on main' }], 'Merged');
-}, 0);
+});
 
 afterAll(async () => {
   await harness?.close();

@@ -147,8 +147,11 @@ async function leftProcesses(run: TestRun): Promise<Leftover[]> {
 
 async function leftContainers(run: TestRun, commands: CommandRunner): Promise<Leftover[]> {
   const containers = containersOn(commands);
+  const projects = await containers.throwawayOrphanProjects(run.checkout);
+  const ofProjects = new Set(projects.flatMap((one) => one.containers));
   return [
-    ...(await containers.throwawayOrphans(run.checkout)).map((name) => ({ said: `removed throwaway container ${name}, whose test run is gone`, plan: { id: `stray-container-${name}`, title: `throwaway container ${name}`, why: 'its test run is gone' }, remove: () => containers.remove(name) })),
+    ...projects.map(({ project }) => ({ said: `removed compose project ${project}, whose test run is gone, its containers, networks and volumes`, plan: { id: `stray-project-${project}`, title: `compose project ${project}`, why: 'its test run is gone' }, remove: () => containers.removeProject(project) })),
+    ...(await containers.throwawayOrphans(run.checkout)).filter((name) => !ofProjects.has(name)).map((name) => ({ said: `removed throwaway container ${name}, whose test run is gone`, plan: { id: `stray-container-${name}`, title: `throwaway container ${name}`, why: 'its test run is gone' }, remove: () => containers.remove(name) })),
     ...(await containers.throwawayOrphanNetworks(run.checkout)).map((name) => ({ said: `removed throwaway network ${name}, whose test run is gone`, plan: { id: `stray-network-${name}`, title: `throwaway network ${name}`, why: 'its test run is gone' }, remove: () => containers.removeNetwork(name) })),
   ];
 }

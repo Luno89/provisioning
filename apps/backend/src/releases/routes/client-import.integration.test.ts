@@ -23,7 +23,7 @@ const NOW = '2026-10-10T09:00:00.000Z';
 const quiet = { validateStatus: () => true };
 
 let temporal: ReleaseRunsOnTemporal;
-beforeAll(async () => { temporal = await releaseRunsOnTemporal(); }, 0);
+beforeAll(async () => { temporal = await releaseRunsOnTemporal(); });
 afterAll(async () => { await temporal?.close(); });
 
 const ownedProject = (db: Database) => async (id: string, principal: Principal) => {

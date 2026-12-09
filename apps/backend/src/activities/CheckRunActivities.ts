@@ -485,7 +485,6 @@ export function createCheckRunActivities(deps: CheckRunDeps): CheckRunActivities
           }
           if (killAfterChars !== undefined && said > killAfterChars) {
             await deps.terminate(runId, 'the check killed this run mid-turn, as a dying worker would');
-            await sleep(2_000);
             break;
           }
           await wait();

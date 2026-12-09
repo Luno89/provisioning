@@ -171,11 +171,11 @@ describe('people\'s machines on Koala\'s mesh, joined to real Headscale under ro
     for (const name of ['A1', 'A2', 'B1', 'B2'] as const) {
       expect(views.ROOT.addresses.every((address) => accepts(views[name].acceptedFrom, address)), `${name} accepts root`).toBe(true);
     }
-  }, 0);
+  });
 
   it('a policy that lets people reach each other is caught', async () => {
     const found = crossings(await meshViews(mesh.allowAll));
     expect(found).toEqual(expect.arrayContaining(['A1 lists B1 as a peer', 'B2 lists A2 as a peer']));
     expect(found.some((crossing) => crossing.startsWith('A1\'s packet filter accepts B1\'s'))).toBe(true);
-  }, 0);
+  });
 });

@@ -6,4 +6,4 @@ const stamp = testDatabaseStamp();
 
 afterAll(async () => {
   await wipeLayerTemporal(stamp);
-}, 0);
+});

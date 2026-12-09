@@ -7,6 +7,7 @@ import { CLUSTER_TOOL_PATHS } from '../services/ClusterAccess.js';
 
 export interface TestNamespaces {
   name(prefix: string): string;
+  taken(name: string): void;
   removeAll(): Promise<void>;
 }
 
@@ -20,6 +21,7 @@ export function testNamespaces(admin: string): TestNamespaces {
       named.push(name);
       return name;
     },
+    taken: (name) => { named.push(name); },
     removeAll: async () => {
       if (!named.length) return;
       const kubectl = (...args: string[]) => succeeded(nodeProcesses, { command: CLUSTER_TOOL_PATHS.kubectl, args: ['--kubeconfig', kubeconfig, ...args] });

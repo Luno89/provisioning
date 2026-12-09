@@ -25,7 +25,7 @@ beforeAll(async () => {
   await writeFile(path.join(dataDir, '.gitea-admin-password'), realGitea.adminPassword);
   gitea = new GiteaService('repo-changes-test-key' as never, { url: realGitea.url }, { dataDir });
   await gitea.createUserAccount(OWNER, 'acme@koala.local');
-}, 0);
+});
 
 afterAll(async () => {
   await realGitea.close();
