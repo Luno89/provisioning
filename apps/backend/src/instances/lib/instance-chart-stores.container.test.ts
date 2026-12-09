@@ -1,10 +1,9 @@
 import { resolve } from 'node:path';
 import { afterAll, describe, expect, inject, it } from 'vitest';
 import { parseAllDocuments } from 'yaml';
-import { waiting, waitUntil } from '@koala/provision';
 import { clusterAccessOfKubeconfig } from '../../infrastructure/index.js';
 import { testNamespaces } from '../../infrastructure/testing/test-namespaces.js';
-import { sharedK3sEnded, untilRolledOut } from '../../infrastructure/testing/rolled-out.js';
+import { knocked, untilListed, untilRolledOut } from '../../infrastructure/testing/rolled-out.js';
 
 const REPO = resolve(import.meta.dirname, '../../../../..');
 const CHART = resolve(REPO, 'charts/instance');
@@ -33,15 +32,11 @@ describe('the instance chart\'s MinIO on a real cluster', () => {
     const first = wanted(await rendered());
     expect(first.map((doc) => `${doc.kind}/${doc.metadata.name}`).sort()).toEqual(['NetworkPolicy/luno-stores', 'PersistentVolumeClaim/luno-data', 'Secret/luno-keys', 'Service/luno-minio', 'StatefulSet/luno-minio']);
     await access.apply(target, JSON.stringify({ apiVersion: 'v1', kind: 'List', items: first.map((doc) => ({ ...doc, metadata: { ...doc.metadata, namespace } })) }));
-    await untilRolledOut((args) => access.kubectl(target, args), namespace, 'statefulset/luno-minio');
+    await untilRolledOut(access.chartCluster(target), namespace, 'statefulset/luno-minio');
 
     const knock = async (name: string, labels: Record<string, string>, script: string): Promise<string> => {
       await kubectl('run', name, '--image=busybox:1.37', '--restart=Never', `--labels=${Object.entries(labels).map(([key, value]) => `${key}=${value}`).join(',')}`, '--command', '--', 'sh', '-c', script);
-      await waitUntil(`pod/${name} in ${namespace} to finish`, async () => {
-        const phase = (await kubectl('get', `pod/${name}`, '-o', 'jsonpath={.status.phase}')).trim();
-        if (phase === 'Failed') throw new Error(`pod/${name} failed: ${await kubectl('logs', name)}`);
-        return phase === 'Succeeded' ? true : waiting(`it is ${phase || 'not scheduled'}`);
-      }, sharedK3sEnded);
+      await untilListed(access.chartCluster(target), `pod/${name} in ${namespace} to finish`, [{ kind: 'Pod', path: `/api/v1/namespaces/${namespace}/pods` }], knocked(name, namespace, () => kubectl('logs', name)));
       return (await kubectl('logs', name)).trim().split('\n').at(-1)!;
     };
     const reaches = 'wget -q -T 5 -O /dev/null http://luno-minio:9000/minio/health/live 2>/dev/null';

@@ -35,7 +35,7 @@ describe('a cluster of a test file\'s own', () => {
     }));
     await access.kubectl(own, ['create', 'namespace', 'shop']);
     await access.kubectl(own, ['run', 'web', '-n', 'shop', '--image=busybox:1.37', '--restart=Never', '--', 'sh', '-c', 'nslookup kubernetes.default.svc.cluster.local && sleep 3600']);
-    await untilRolledOut((args) => access.kubectl(own, args), 'shop', 'pod/web');
+    await untilRolledOut(access.chartCluster(own), 'shop', 'pod/web', cluster.ending);
 
     expect(await access.kubectl(own, ['get', 'clusterrole', 'only-in-here', '-o', 'name'])).toBe('clusterrole.rbac.authorization.k8s.io/only-in-here\n');
     expect(await access.kubectl(own, ['get', 'runtimeclass', 'nvidia', '-o', 'jsonpath={.handler}'])).toBe('nvidia');

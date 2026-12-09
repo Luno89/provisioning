@@ -98,7 +98,7 @@ describe('a machine\'s monitoring set up on a cluster where the machine\'s agent
       spec: { containers: [{ name: 'root', image: 'python:3.12-slim', command: ['python3', '-c', SERVING], env: [{ name: 'CLIENT_ID', value: client.clientId }, { name: 'CLIENT_SECRET', value: client.clientSecret }], ports: [{ containerPort: 8080 }], readinessProbe: { tcpSocket: { port: 8080 } } }] },
     }));
     await access.apply(reach, JSON.stringify({ apiVersion: 'v1', kind: 'Service', metadata: { name: 'root', namespace: STAND_IN }, spec: { selector: { app: 'root' }, ports: [{ port: 8080 }] } }));
-    await untilRolledOut((args) => access.kubectl(reach, args), STAND_IN, 'pod/root', () => cluster.k3s.gone());
+    await untilRolledOut(access.chartCluster(reach), STAND_IN, 'pod/root', cluster.k3s.ending);
     await agentPutsItsSecret(access, reach, client);
     const at = `http://root.${STAND_IN}.svc.cluster.local:8080`;
     await installClusterMonitoring({ access, infra }, { physicalName: 'machine-desk', reach, pool: false, machine: { url: `${at}/write`, tokenUrl: `${at}/token`, resource: RESOURCE } }, {}, quickly);

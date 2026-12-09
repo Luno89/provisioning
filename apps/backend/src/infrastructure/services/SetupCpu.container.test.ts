@@ -38,7 +38,7 @@ const aWorker = async (): Promise<string> => {
       },
     },
   }));
-  await untilRolledOut((args) => access.kubectl(target, args), namespace, 'deployment/koala-worker-cluster');
+  await untilRolledOut(access.chartCluster(target), namespace, 'deployment/koala-worker-cluster');
   return namespace;
 };
 

@@ -16,6 +16,6 @@ export default async function setup(project: TestProject): Promise<() => Promise
     await remove();
     throw new Error(`the layer's private clusters could not all be made:\n${failed.join('\n')}`);
   }
-  project.provide('privateClusters', Object.fromEntries(settled.flatMap((one) => (one.status === 'fulfilled' ? [[one.value[0], (({ stop: _stop, kubectl: _kubectl, gone: _gone, ...cluster }) => cluster)(one.value[1])]] : []))));
+  project.provide('privateClusters', Object.fromEntries(settled.flatMap((one) => (one.status === 'fulfilled' ? [[one.value[0], (({ stop: _stop, kubectl: _kubectl, cluster: _cluster, ending: _ending, ...made }) => made)(one.value[1])]] : []))));
   return remove;
 }

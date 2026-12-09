@@ -25,7 +25,7 @@ describe('the egress proxy on a real cluster', () => {
     await admin('create', 'namespace', PROXY_NAMESPACE);
     await admin('create', 'configmap', 'egress-grants', '-n', PROXY_NAMESPACE, '--from-literal=passwd=', '--from-literal=acls.conf=');
     await admin('apply', '-f', PROXY_MANIFEST);
-    await untilRolledOut((args) => admin(...args), PROXY_NAMESPACE, 'deployment/egress-proxy', () => k3s.gone());
+    await untilRolledOut(k3s.cluster, PROXY_NAMESPACE, 'deployment/egress-proxy', k3s.ending);
   });
 
   afterAll(async () => { await k3s?.stop(); });

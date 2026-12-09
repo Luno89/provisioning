@@ -185,7 +185,7 @@ describe('a model deployed as an app on the person\'s machine', () => {
     const access = new ClusterAccess({ clusters: db.infrastructure, here: { root: false }, folder: mkdtempSync(join(tmpdir(), 'koala-model-reach-')), processes: nodeProcesses, streams: nodeStreams, tools: CLUSTER_TOOL_PATHS, dataKey: KEY });
     await access.kubectl(cluster.id, ['create', 'namespace', QWEN]);
     await access.apply(cluster.id, SERVED);
-    await untilRolledOut((args) => access.kubectl(cluster.id, args), QWEN, 'pod/server');
+    await untilRolledOut(access.chartCluster(cluster.id), QWEN, 'pod/server');
     const deployed = { id: 'vllm-1', name: 'Qwen', appType: 'vllm', status: 'running', clusterId: cluster.id, namespace: QWEN, vllmModel: 'Qwen/Qwen3', vllmToolCallingEnabled: true, vllmToolCallParser: 'hermes', ownerId: 'u1', strategy: 'native', createdAt: 't' } as DeploymentMetadata;
     const proxy = sharedClusterProxy(access);
     const models = new ModelService(db, { getAll: async () => [deployed] }, { getById: async () => cluster } as never, proxy, { read: async () => undefined }, 'master-key');

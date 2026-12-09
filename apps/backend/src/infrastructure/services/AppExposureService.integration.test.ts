@@ -98,7 +98,7 @@ async function deskWithShop(db: Awaited<ReturnType<typeof testDatabase>>): Promi
     await access.kubectl('machine-desk', ['create', 'service', 'clusterip', 'shop-live', '-n', NAMESPACE, '--tcp=80:80']);
     await access.kubectl('machine-desk', ['create', 'namespace', 'traefik']);
     await access.apply('machine-desk', POD);
-    await untilRolledOut((args) => access.kubectl('machine-desk', args), 'traefik', 'pod/web', () => k3s.gone());
+    await untilRolledOut(access.chartCluster('machine-desk'), 'traefik', 'pod/web', k3s.ending);
     const nodeAddress = k3s.address;
     const nodePort = (await access.kubectl('machine-desk', ['get', 'service', 'traefik', '-n', 'traefik', '-o', 'jsonpath={.spec.ports[0].nodePort}'])).trim();
     while ((await nodeProcesses.run({ command: 'docker', args: ['exec', edgeName, 'wget', '-q', '-T', '5', '-O', '-', `http://${nodeAddress}:${nodePort}/`] })).stdout !== 'from-the-app\n') {

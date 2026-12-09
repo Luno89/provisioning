@@ -60,7 +60,7 @@ describe('reading an app on its machine', () => {
     const on = (args: string[]) => access.kubectl('machine-world', args);
     await on(['create', 'namespace', WORLD]);
     await on(['create', 'deployment', 'palworld', '-n', WORLD, '--image=registry.k8s.io/pause:3.9']);
-    await untilRolledOut(on, WORLD, 'deployment/palworld');
+    await untilRolledOut(access.chartCluster('machine-world'), WORLD, 'deployment/palworld');
     await on(['create', 'secret', 'generic', PALWORLD_SECRET, '-n', WORLD, '--from-literal=ADMIN_PASSWORD=castle-key', '--from-literal=SERVER_PASSWORD=join-me']);
     const chart = mkdtempSync(join(tmpdir(), 'koala-apps-chart-'));
     mkdirSync(join(chart, 'templates'));

@@ -26,7 +26,7 @@ describe('what is on a machine\'s cluster, read through ClusterAccess', () => {
     const access = new ClusterAccess({ clusters: db.infrastructure, here: { koalaMachineId: 'elsewhere', root: false }, folder: mkdtempSync(join(tmpdir(), 'koala-contents-')), processes: nodeProcesses, streams: nodeStreams, tools: CLUSTER_TOOL_PATHS, dataKey: KEY });
     await access.kubectl(desk.id, ['create', 'namespace', SHOP]);
     await access.kubectl(desk.id, ['create', 'deployment', 'shop', '-n', SHOP, '--image=registry.k8s.io/pause:3.9']);
-    await untilRolledOut((args) => access.kubectl(desk.id, args), SHOP, 'deployment/shop');
+    await untilRolledOut(access.chartCluster(desk.id), SHOP, 'deployment/shop');
     const chart = mkdtempSync(join(tmpdir(), 'koala-contents-chart-'));
     mkdirSync(join(chart, 'templates'));
     writeFileSync(join(chart, 'Chart.yaml'), 'apiVersion: v2\nname: shelf\nversion: 0.1.0\nappVersion: "1.2"\n');
@@ -56,7 +56,7 @@ describe('what is on a machine\'s cluster, read through ClusterAccess', () => {
     const access = new ClusterAccess({ clusters: db.infrastructure, here: { koalaMachineId: 'elsewhere', root: false }, folder: mkdtempSync(join(tmpdir(), 'koala-contents-')), processes: nodeProcesses, streams: nodeStreams, tools: CLUSTER_TOOL_PATHS, dataKey: KEY });
     await access.kubectl(desk.id, ['create', 'namespace', KOALA]);
     await access.kubectl(desk.id, ['create', 'deployment', 'instance-backend', '-n', KOALA, '--image=registry.k8s.io/pause:3.9']);
-    await untilRolledOut((args) => access.kubectl(desk.id, args), KOALA, 'deployment/instance-backend');
+    await untilRolledOut(access.chartCluster(desk.id), KOALA, 'deployment/instance-backend');
     const contentsWith = (koala: { clusterId: string; namespace: string } | undefined) => new ClusterContentsService({
       monitoring: { clustersOf: async () => [desk], ownsCluster: () => true, reach: async () => ({}) },
       deployments: async () => [],

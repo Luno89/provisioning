@@ -83,7 +83,7 @@ describe('the sandbox runner against a real k3s', () => {
       const done = await run(step);
       if (done.exitCode !== 0) throw new Error(done.stderr);
     }
-    await untilRolledOut((args) => access.kubectl(reach, args), namespace, `pod/${pod}`);
+    await untilRolledOut(access.chartCluster(reach), namespace, `pod/${pod}`);
   });
 
   afterAll(async () => {

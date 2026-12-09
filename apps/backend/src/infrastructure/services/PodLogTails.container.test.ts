@@ -26,7 +26,7 @@ beforeAll(async () => {
   access = new ClusterAccess({ clusters: db.infrastructure, here: { koalaMachineId: 'elsewhere', root: false }, folder: mkdtempSync(join(tmpdir(), 'koala-pod-logs-')), processes: nodeProcesses, streams: nodeStreams, tools: CLUSTER_TOOL_PATHS, dataKey: KEY });
   await access.kubectl(CLUSTER, ['create', 'namespace', NAMESPACE]);
   await access.kubectl(CLUSTER, ['run', 'shop-0', '-n', NAMESPACE, '--image=busybox:1.37', '--restart=Never', '--command', '--', 'sh', '-c', 'echo first; while true; do echo tick; sleep 1; done']);
-  await untilRolledOut((args) => access.kubectl(CLUSTER, args), NAMESPACE, 'pod/shop-0');
+  await untilRolledOut(access.chartCluster(CLUSTER), NAMESPACE, 'pod/shop-0');
 });
 
 describe('following a pod\'s logs on a real cluster', () => {

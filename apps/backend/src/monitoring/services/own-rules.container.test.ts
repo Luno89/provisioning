@@ -13,7 +13,7 @@ import { INSTANCE_ALERTS } from '../lib/root-alerts.js';
 import { MonitoringService, prometheusAt } from './MonitoringService.js';
 import { AlertWatchService } from './AlertWatchService.js';
 import { prometheusStandIn, type PrometheusStandIn } from '../testing/prometheus-stand-in.js';
-import { waiting, waitUntil } from '@koala/provision';
+import { CRDS, crdsEstablished, untilListed } from '../../infrastructure/testing/rolled-out.js';
 
 let k3s: PrivateCluster;
 let sources: ChartSourcesStandIn;
@@ -21,7 +21,7 @@ const KEY = 'own-rules-key' as never;
 const RULE_TYPE = readFileSync(join(import.meta.dirname, '../testing/prometheusrules-crd-operator-0.93.1.json'), 'utf8');
 const STACK_VERSION = '0.1.0';
 
-const ruleTypeEstablished = (access: ClusterAccess, cluster: string): Promise<unknown> => waitUntil('the PrometheusRule kind to be established', async () => ((await access.kubectl(cluster, ['get', 'crd/prometheusrules.monitoring.coreos.com', '-o', 'jsonpath={.status.conditions[?(@.type=="Established")].status}'])).trim() === 'True' ? true : waiting('not established yet')), () => k3s.gone());
+const ruleTypeEstablished = (access: ClusterAccess, cluster: string): Promise<unknown> => untilListed(access.chartCluster(cluster), 'the PrometheusRule kind to be established', [CRDS], crdsEstablished(['prometheusrules.monitoring.coreos.com']), k3s.ending);
 
 const crdOf = (plural: string, kind: string): string => `apiVersion: apiextensions.k8s.io/v1
 kind: CustomResourceDefinition
