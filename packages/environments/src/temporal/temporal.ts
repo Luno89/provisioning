@@ -118,15 +118,28 @@ export function temporalJwksStep(target: string, key: () => string): Step<Compos
   };
 }
 
-function handshake(address: string, ca: Buffer): Promise<void> {
+function handshake(address: string, ca: Buffer, alpn: { ALPNProtocols?: string[] } = { ALPNProtocols: ['h2'] }): Promise<void> {
   const split = address.lastIndexOf(':');
   return new Promise((resolve, reject) => {
-    const socket = tlsConnect({ host: address.slice(0, split), port: Number(address.slice(split + 1)), ca, ALPNProtocols: ['h2'] }, () => {
+    const socket = tlsConnect({ host: address.slice(0, split), port: Number(address.slice(split + 1)), ca, ...alpn }, () => {
       socket.end();
       resolve();
     });
     socket.once('error', reject);
   });
+}
+
+const refusedHandshake = (refused: unknown): Error => {
+  const handshaking = failureOf(refused);
+  return handshaking.kind === 'final' ? new Error(`Temporal's certificate is refused: ${handshaking.reason}`) : stillDown(`it takes no connections yet: ${handshaking.reason}`);
+};
+
+async function takesConnections(address: string, ca: Buffer): Promise<void> {
+  try {
+    await handshake(address, ca, {});
+  } catch (refused) {
+    throw refusedHandshake(refused);
+  }
 }
 
 async function whyNotConnected(address: string, ca: Buffer, err: unknown): Promise<Error> {
@@ -135,8 +148,7 @@ async function whyNotConnected(address: string, ca: Buffer, err: unknown): Promi
   try {
     await handshake(address, ca);
   } catch (refused) {
-    const handshaking = failureOf(refused);
-    return handshaking.kind === 'final' ? new Error(`Temporal's certificate is refused: ${handshaking.reason}`) : stillDown(`it takes no connections yet: ${handshaking.reason}`);
+    return refusedHandshake(refused);
   }
   return stillDown(`its TLS handshake completes, but its gRPC connection did not open yet: ${connecting.reason}`);
 }
@@ -150,6 +162,7 @@ const systemAdmin = (temporal: TemporalAt): string => temporalToken(temporal.key
 export function temporalAnswers(temporal: TemporalAt): () => Promise<StepState> {
   return async () => {
     const dial = dialOf(temporal, 'read');
+    await takesConnections(temporal.address, Buffer.from(dial.tls.ca));
     let connection: Connection;
     try {
       connection = await connectTemporal(dial, 'client');
