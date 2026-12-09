@@ -64,3 +64,25 @@ export const builtGraph = (root: string, workspaces: readonly Workspace[] = WORK
 };
 
 export const repoGraph = (root: string, workspaces: readonly Workspace[] = WORKSPACES, detail: Detail = {}): Graph => builtGraph(root, workspaces, detail).graph;
+
+export interface LayerGraphSpec { workspaces: readonly string[]; detail: Detail }
+
+export const LAYER_GRAPHS = {
+  ends: { workspaces: ['backend', 'frontend', 'local-agent'], detail: {} },
+  flows: { workspaces: WORKSPACES.map((workspace) => workspace.name), detail: { withinFiles: true } },
+  trace: { workspaces: WORKSPACES.map((workspace) => workspace.name), detail: { withinFiles: true, handOffs: true } },
+} as const satisfies Record<string, LayerGraphSpec>;
+
+export type LayerGraph = keyof typeof LAYER_GRAPHS;
+
+export const isLayerGraph = (name: string): name is LayerGraph => name in LAYER_GRAPHS;
+
+export const workspacesNamed = (names: readonly string[]): Workspace[] => WORKSPACES.filter((workspace) => names.includes(workspace.name));
+
+export const NO_LAYER_GRAPH = (name: string): string => `the repository's ${name} graph was not built for this run: the layer's repo-graphs setup (tests/coupling/graph-setup.ts) builds each graph LAYER_GRAPHS names once, before its tests, so no test waits on a build`;
+
+export function layerGraphOf(root: string, name: LayerGraph, built: readonly string[] | undefined): Graph {
+  if (!built?.includes(name)) throw new Error(NO_LAYER_GRAPH(name));
+  const spec: LayerGraphSpec = LAYER_GRAPHS[name];
+  return repoGraph(root, workspacesNamed(spec.workspaces), spec.detail);
+}

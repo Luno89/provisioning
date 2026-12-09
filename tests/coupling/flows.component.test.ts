@@ -2,14 +2,19 @@ import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Snapshot } from './flows.js';
+import { layerGraph } from './layer-graph.js';
 
 const ROOT = join(import.meta.dirname, '..', '..');
 const out = mkdtempSync(join(tmpdir(), 'flows-'));
 const again = mkdtempSync(join(tmpdir(), 'flows-again-'));
 
 const flows = (args: string[]) => spawnSync('npx', ['tsx', join(ROOT, 'tests/coupling/flows-cli.ts'), ...args], { cwd: ROOT, encoding: 'utf8' });
+
+beforeAll(() => {
+  layerGraph(ROOT, 'flows');
+});
 
 afterAll(() => {
   rmSync(out, { recursive: true, force: true });

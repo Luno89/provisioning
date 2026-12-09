@@ -8,3 +8,7 @@ export const OPTIONAL_SETUPS: Record<string, Setup> = {
   caddy: { globalSetup: './vitest.caddy-setup.ts' },
   mesh: { globalSetup: './vitest.mesh-setup.ts' },
 };
+
+export const COMPONENT_SETUPS: Record<string, Setup> = {
+  'repo-graphs': { globalSetup: '../../tests/coupling/graph-setup.ts' },
+};

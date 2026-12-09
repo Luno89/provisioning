@@ -1,8 +1,7 @@
 import { join } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { Graph } from './graph.js';
-import { repoGraph } from './repo-graph.js';
-import { WORKSPACES } from './workspaces.js';
+import { layerGraph } from './layer-graph.js';
 
 const ROOT = join(import.meta.dirname, '..', '..');
 
@@ -13,17 +12,16 @@ const UNHEARD: Record<string, string> = {
 
 describe('every end of a channel between processes has the other end', () => {
   let graph: Graph;
-  const sides = WORKSPACES.filter((workspace) => ['backend', 'frontend', 'local-agent'].includes(workspace.name));
 
   beforeAll(() => {
-    graph = repoGraph(ROOT, sides);
+    graph = layerGraph(ROOT, 'ends');
   });
 
   it('builds the edges between the backend, the browser and the machine agent', () => {
     expect(graph.edges.filter((edge) => edge.through === 'socket').length).toBeGreaterThan(50);
     expect(graph.edges.filter((edge) => edge.through === 'http').length).toBeGreaterThan(350);
     expect(graph.edges.filter((edge) => edge.through === 'env').length).toBeGreaterThan(25);
-    expect(repoGraph(ROOT, sides)).toEqual(graph);
+    expect(layerGraph(ROOT, 'ends')).toEqual(graph);
   });
 
   it('has no socket.io event with only one side, beyond those known', () => {

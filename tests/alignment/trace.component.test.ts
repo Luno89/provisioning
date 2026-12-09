@@ -4,13 +4,13 @@ import { describe, expect, it } from 'vitest';
 import { ROOT } from '../coupling/artifacts.js';
 import { CONCEPTS } from '../coupling/concepts.js';
 import { touchesIn } from '../coupling/flows.js';
-import { repoGraph } from '../coupling/repo-graph.js';
+import { layerGraph } from '../coupling/layer-graph.js';
 import { DECISIONS } from './decisions.js';
 import { driftOf } from './drift.js';
 import { traceStep, type StepTrace } from './trace.js';
 import { V1_FLOWS } from './v1-flows.js';
 
-const graph = repoGraph(ROOT, undefined, { withinFiles: true, handOffs: true });
+const graph = layerGraph(ROOT, 'trace');
 const touches = touchesIn(graph, (file) => {
   const path = join(ROOT, file);
   return existsSync(path) ? readFileSync(path, 'utf8') : undefined;
