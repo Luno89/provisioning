@@ -4,7 +4,9 @@ import { PassThrough } from 'node:stream';
 import { describe, expect, it } from 'vitest';
 import { freshPlaces } from '../lib/fresh-places.js';
 import { here } from '../lib/processes.js';
-import { TIMED_LOCK_HELD } from './timed-lock.js';
+import { runOf } from '@koala/environments';
+import { goneRunsOf } from '@koala/environments/testing';
+import { TIMED_LOCK_HELD, TIMED_LOCKS, timedLockFolder } from './timed-lock.js';
 
 const CHECKOUT = resolve(import.meta.dirname, '..', '..');
 const TSX = join(CHECKOUT, 'node_modules', '.bin', 'tsx');
@@ -92,5 +94,17 @@ describe('the lock a timed run holds', () => {
     expect(stranger.said()).toContain(`${TIMED_LOCK_HELD} says pid ${innerPid} holds the timed-run lock in ${folder}, but it does not hold it`);
     outer.release();
     expect((await outer.ended).code).toBe(0);
+  });
+
+  it('lives beside the test runs\' folders without being taken for one, so a world can still be planned while it is held', async () => {
+    const root = aPlace();
+    const holder = hold(timedLockFolder({ [TIMED_LOCKS]: root }), 'a layer');
+    await holder.holding();
+    try {
+      expect(await goneRunsOf(await runOf(process.pid, root, CHECKOUT), [root])).toEqual([]);
+    } finally {
+      holder.release();
+    }
+    expect((await holder.ended).code).toBe(0);
   });
 });

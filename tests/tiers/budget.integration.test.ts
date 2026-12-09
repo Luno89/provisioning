@@ -4,7 +4,7 @@ import { PassThrough } from 'node:stream';
 import { describe, expect, it } from 'vitest';
 import { freshPlaces } from '../lib/fresh-places.js';
 import { here } from '../lib/processes.js';
-import { TIMED_LOCK_HELD, TIMED_LOCKS } from './timed-lock.js';
+import { TIMED_LOCK_HELD, TIMED_LOCKS, timedLockFolder } from './timed-lock.js';
 
 const CHECKOUT = resolve(import.meta.dirname, '..', '..');
 const VITEST = join(CHECKOUT, 'node_modules', '.bin', 'vitest');
@@ -105,7 +105,7 @@ describe('a layer past its budget', () => {
     const holder = new PassThrough();
     let held = '';
     const holding = new Promise<void>((done) => {
-      here.start({ command: TSX, args: [join(import.meta.dirname, 'fixture-lock', 'hold.ts'), env[TIMED_LOCKS]!, 'another layer'], cwd: CHECKOUT, env }, { input: holder, heard: { stdout: (chunk) => { held += chunk; if (held.includes('holding as ')) done(); } } });
+      here.start({ command: TSX, args: [join(import.meta.dirname, 'fixture-lock', 'hold.ts'), timedLockFolder(env), 'another layer'], cwd: CHECKOUT, env }, { input: holder, heard: { stdout: (chunk) => { held += chunk; if (held.includes('holding as ')) done(); } } });
     });
     await holding;
     try {

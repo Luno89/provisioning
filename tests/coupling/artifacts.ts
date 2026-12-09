@@ -11,7 +11,9 @@ export const OUT = join(ROOT, 'tests', '.coupling');
 export type Artifact = 'in-process' | 'live';
 export const ARTIFACTS: readonly Artifact[] = ['in-process', 'live'];
 
-export interface Timing { seconds: number; plainSeconds?: number; passed: boolean }
+export interface LayerTiming { seconds: number; plainSeconds?: number; passed: boolean }
+
+export interface Timing extends LayerTiming { layers?: Record<string, LayerTiming> }
 
 export interface Gathered {
   artifact: Artifact;
@@ -64,6 +66,52 @@ export const FAILED_NAMES = 'KOALA_FAILED_NAMES';
 export function failedReport(workspace: string, named: string): string {
   const lines = named.split('\n').filter(Boolean);
   return lines.length === 0 ? `${workspace} failed with no failing test or file recorded: read its log` : `${workspace} failed in:\n${lines.map((line) => `  ${line}`).join('\n')}`;
+}
+
+const LAYER_SCRIPT = /^npm run (test:[a-z-]+)$/;
+
+export function layerScripts(workspace: string, test: string | undefined): string[] {
+  const why = 'the gather runs each layer it names, so it must be npm run test:<layer> joined by &&';
+  if (test === undefined) throw new Error(`${workspace} has no test script; ${why}`);
+  const scripts = test.split('&&').map((part) => LAYER_SCRIPT.exec(part.trim())?.[1]);
+  if (scripts.some((script) => script === undefined)) throw new Error(`${workspace}'s test script is "${test}"; ${why}`);
+  return scripts as string[];
+}
+
+export interface LayerRun { seconds: number; passed: boolean; failed: string }
+
+export interface WorkspaceGather { timing: Timing; failed: Record<string, string>; plainFailed: Record<string, string> }
+
+const tenths = (seconds: number): number => Math.round(seconds * 10) / 10;
+
+export function gatherWorkspace(scripts: readonly string[], run: (script: string, covered: boolean) => LayerRun, cost: boolean): WorkspaceGather {
+  const layers: Record<string, LayerTiming> = {};
+  const failed: Record<string, string> = {};
+  const plainFailed: Record<string, string> = {};
+  for (const script of scripts) {
+    const layer = script.slice('test:'.length);
+    const covered = run(script, true);
+    const plain = cost ? run(script, false) : undefined;
+    layers[layer] = { seconds: covered.seconds, ...(plain ? { plainSeconds: plain.seconds } : {}), passed: covered.passed };
+    if (!covered.passed) failed[layer] = covered.failed;
+    if (plain && !plain.passed) plainFailed[layer] = plain.failed;
+  }
+  const all = Object.values(layers);
+  const seconds = tenths(all.reduce((sum, one) => sum + one.seconds, 0));
+  const plainSeconds = cost ? { plainSeconds: tenths(all.reduce((sum, one) => sum + (one.plainSeconds ?? 0), 0)) } : {};
+  return { timing: { seconds, ...plainSeconds, passed: all.every((one) => one.passed), layers }, failed, plainFailed };
+}
+
+export const layerLine = (workspace: string, layer: string, timing: LayerTiming): string =>
+  `${workspace} ${layer}: ${timing.passed ? 'passed' : 'FAILED'} in ${timing.seconds}s with coverage${timing.plainSeconds === undefined ? '' : `, ${timing.plainSeconds}s without`}`;
+
+export function gatherSummary(gathered: readonly (WorkspaceGather & { workspace: string })[]): string {
+  const results = gathered.flatMap(({ workspace, timing }) => Object.entries(timing.layers ?? {}).map(([layer, one]) => layerLine(workspace, layer, one)));
+  const failures = gathered.flatMap(({ workspace, failed, plainFailed }) => [
+    ...Object.entries(failed).map(([layer, named]) => failedReport(`${workspace} ${layer}`, named)),
+    ...Object.entries(plainFailed).map(([layer, named]) => failedReport(`${workspace} ${layer} without coverage`, named)),
+  ]);
+  return [...results, ...failures].join('\n');
 }
 
 const gatheredFile = (out: string, artifact: Artifact): string => join(out, artifact, 'gathered.json');

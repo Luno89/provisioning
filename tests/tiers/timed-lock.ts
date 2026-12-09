@@ -7,7 +7,7 @@ import { alive, DISK_TESTS, runOf } from '@koala/environments';
 export const TIMED_LOCK_HELD = 'KOALA_TIMED_LOCK_HELD';
 export const TIMED_LOCKS = 'KOALA_TIMED_LOCKS';
 
-export const timedLockFolder = (env: NodeJS.ProcessEnv): string => env[TIMED_LOCKS] ?? DISK_TESTS;
+export const timedLockFolder = (env: NodeJS.ProcessEnv): string => join(env[TIMED_LOCKS] ?? DISK_TESTS, 'timed-run');
 
 export interface Holder { worktree: string; command: string; pid: number; started: string; since: string }
 
