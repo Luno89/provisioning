@@ -48,6 +48,7 @@ export interface LayerOptions { setupFiles?: string[]; globalSetup?: string[]; o
 export interface Tiers {
   include: string[];
   exclude?: string[];
+  run?: TimedRun;
   setupFiles?: string[];
   unit?: { setupFiles?: string[] };
   component?: LayerOptions;
@@ -64,6 +65,7 @@ const named = (include: string[], kind: string): string[] => include.map((patter
 export function tiers(options: Tiers): TestProjectInlineConfiguration[] {
   const exclude = ['**/node_modules/**', ...(options.exclude ?? [])];
   const setup = options.setupFiles ?? [];
+  const run = options.run ?? timedRunOf(process.env);
   const layer = (name: Tier, include: string[], layerOptions: LayerOptions | undefined, guard: string | undefined): TestProjectInlineConfiguration => {
     const optional = layerOptions?.optional ? wantedSetups(layerOptions.optional, process.env[SETUPS_WANTED]) : [];
     return {
@@ -71,7 +73,7 @@ export function tiers(options: Tiers): TestProjectInlineConfiguration[] {
       ...(layerOptions?.plugins ? { plugins: layerOptions.plugins } : {}),
       test: {
         name,
-        ...timeLimits(name),
+        ...timeLimits(name, run),
         include,
         exclude,
         expect: { requireAssertions: true },
@@ -86,7 +88,7 @@ export function tiers(options: Tiers): TestProjectInlineConfiguration[] {
   return [
     {
       extends: true,
-      test: { name: 'unit', ...timeLimits('unit'), globalSetup: [OWN_DEPENDENCIES_SETUP, UNIT_WORLD], include: options.include, exclude: [...exclude, INTEGRATION, ONE_REAL, COMPONENT, CONTRACT, DEPENDENCY, CONTAINER, ...integration, ...named(options.include, 'component'), ...named(options.include, 'contract'), ...named(options.include, 'dependency'), ...named(options.include, 'container')], setupFiles: [OWN_HOME, STATUS_SETUP, OWN_DEPENDENCIES, UNIT_GUARD, ...setup, ...(options.unit?.setupFiles ?? []), COUPLING], expect: { requireAssertions: true } },
+      test: { name: 'unit', ...timeLimits('unit', run), globalSetup: [OWN_DEPENDENCIES_SETUP, UNIT_WORLD], include: options.include, exclude: [...exclude, INTEGRATION, ONE_REAL, COMPONENT, CONTRACT, DEPENDENCY, CONTAINER, ...integration, ...named(options.include, 'component'), ...named(options.include, 'contract'), ...named(options.include, 'dependency'), ...named(options.include, 'container')], setupFiles: [OWN_HOME, STATUS_SETUP, OWN_DEPENDENCIES, UNIT_GUARD, ...setup, ...(options.unit?.setupFiles ?? []), COUPLING], expect: { requireAssertions: true } },
     },
     layer('component', named(options.include, 'component'), options.component, COMPONENT_GUARD),
     layer('contract', named(options.include, 'contract'), options.contract ?? options.component, CONTRACT_GUARD),

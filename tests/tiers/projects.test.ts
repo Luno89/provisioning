@@ -36,8 +36,13 @@ describe('the projects a workspace gets', () => {
     expect(names(test?.globalSetup)[0]).toBe('own-dependencies-setup.ts');
   });
 
-  it.each([['unit', 1_000, 1_000], ['component', 10_000, 10_000], ['contract', 10_000, 10_000], ['dependency', 60_000, 120_000], ['container', 60_000, 120_000], ['integration', 30_000, 30_000]] as const)('stop a %s test the moment it passes its budget and its shared setup at its setup budget', (name, limit, setup) => {
-    const test = projects.find((one) => one.test?.name === name)?.test;
+  it.each([['unit', 1_000, 1_000], ['component', 10_000, 10_000], ['contract', 10_000, 10_000], ['dependency', 60_000, 120_000], ['container', 60_000, 120_000], ['integration', 30_000, 30_000]] as const)('stop a %s test the moment it passes its budget and its shared setup at its setup budget in a plain run', (name, limit, setup) => {
+    const test = tiers({ include: ['src/**/*.test.ts'], run: 'plain' }).find((one) => one.test?.name === name)?.test;
+    expect([test?.testTimeout, test?.hookTimeout]).toEqual([limit, setup]);
+  });
+
+  it.each([['unit', 10_000, 10_000], ['component', 10_000, 10_000], ['integration', 30_000, 30_000]] as const)('stop a %s test at its hang limit or budget and its shared setup at its setup budget in the coverage gather', (name, limit, setup) => {
+    const test = tiers({ include: ['src/**/*.test.ts'], run: 'coverage' }).find((one) => one.test?.name === name)?.test;
     expect([test?.testTimeout, test?.hookTimeout]).toEqual([limit, setup]);
   });
 
