@@ -351,6 +351,15 @@ describe('changing a deployment', () => {
     expect((await call('/d1/config', 'PATCH', { vllmGpuCount: 2 })).status).toBe(409);
   });
 
+  it('asks again or withdraws only for whoever may run the app\'s jobs, even when they may see it', async () => {
+    const { appService, temporalBridge, call } = setup();
+    appService.getById.calledWith('d2', PERSON.id).mockResolvedValue(deployment({ id: 'd2', ownerId: 'someone-else' }));
+    expect(await call('/d2/ask', 'POST')).toMatchObject({ status: 403, data: { error: 'Only the owner can deploy, resize, change or remove this app.' } });
+    expect(await call('/d2/ask', 'DELETE')).toMatchObject({ status: 403, data: { error: 'Only the owner can deploy, resize, change or remove this app.' } });
+    expect(temporalBridge.askAgain).not.toHaveBeenCalled();
+    expect(temporalBridge.withdrawAsk).not.toHaveBeenCalled();
+  });
+
   it('asks again for a job Temporal refused, answering as any ask does', async () => {
     const { temporalBridge, call } = setup();
     temporalBridge.askAgain.mockResolvedValue(deal('app-d1-4'));

@@ -1,6 +1,6 @@
-import { Router, type Request } from 'express';
-import { allowed, asyncRoute, fieldsOf, principalFrom, trimmedText } from '../../platform/index.js';
-import type { Database, LocalEgressRule, LocalAgentDeviceMetadata, PartialInfo, Principal, ProjectMetadata } from '../../platform/index.js';
+import { Router, type Request, type Response } from 'express';
+import { allowed, asyncRoute, authorize, fieldsOf, principalFrom, trimmedText } from '../../platform/index.js';
+import type { Database, LocalEgressRule, LocalAgentDeviceMetadata, PartialInfo, PipelineRunMetadata, Principal, ProjectMetadata } from '../../platform/index.js';
 import { isWorkspaceLanguage, WorkspaceImageService } from '../../engine/index.js';
 import { v4 as uuidv4 } from 'uuid';
 import { rollupProjectStatus, deploymentForProject } from '../lib/project-status.js';
@@ -218,25 +218,30 @@ export function projectsRouter(deps: ProjectsRouterDeps): Router {
     res.json(updated);
   }));
 
-  const ownedRun = async (req: Request) => {
+  const buildableRun = async (req: Request, res: Response): Promise<{ project: ProjectMetadata; run: PipelineRunMetadata } | undefined> => {
     const project = await getOwnedProject(idOf(req), principalFrom(req));
     const run = project && (await db.releases.getPipelineRuns()).find((r) => r.id === req.params.runId && r.projectId === project.id);
-    return { project, run };
+    const may = project && authorize(principalFrom(req), 'build', { kind: 'project', id: project.id, ownerId: project.ownerId });
+    if (!project) res.status(404).json({ error: 'Project not found' });
+    else if (!run) res.status(404).json({ error: 'Run not found' });
+    else if (may && !may.allowed) res.status(may.status).json({ error: may.error });
+    else return { project, run };
+    return undefined;
   };
 
   router.post('/:id/runs/:runId/ask', asyncRoute(async (req, res) => {
-    const { project, run } = await ownedRun(req);
-    if (!project) return res.status(404).json({ error: 'Project not found' });
-    if (!run) return res.status(404).json({ error: 'Run not found' });
+    const found = await buildableRun(req, res);
+    if (!found) return undefined;
+    const { project, run } = found;
     const info = await temporalBridge.askBuildAgain(project, run);
     if (info.failed) return res.status(502).json({ error: info.failed });
     return res.status(202).json({ workflowId: info.id, ...(info.waiting ? { state: 'waiting', waiting: info.waiting } : { state: 'running' }) });
   }));
 
   router.delete('/:id/runs/:runId/ask', asyncRoute(async (req, res) => {
-    const { project, run } = await ownedRun(req);
-    if (!project) return res.status(404).json({ error: 'Project not found' });
-    if (!run) return res.status(404).json({ error: 'Run not found' });
+    const found = await buildableRun(req, res);
+    if (!found) return undefined;
+    const { project, run } = found;
     if ((await temporalBridge.withdrawBuild(project, run)) === 'nothing-asked') return res.status(409).json({ error: 'this build has nothing asked that has not started' });
     return res.json({ withdrawn: true });
   }));

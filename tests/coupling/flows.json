@@ -450,7 +450,7 @@
   },
   {
     "name": "refused-build",
-    "title": "Ask again for, or withdraw, a build Temporal refused",
+    "title": "Ask again for, or withdraw, a build Temporal refused, or build a failed one again",
     "entries": [
       "apps/frontend/src/features/projects/api/projects.ts#askBuildAgain",
       "apps/frontend/src/features/projects/api/projects.ts#withdrawBuild"

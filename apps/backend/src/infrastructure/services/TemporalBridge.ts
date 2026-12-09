@@ -41,7 +41,7 @@ import type { ToolCallParsers } from '../../models/index.js'
 import { ClusterService } from './ClusterService.js'
 import { deployProjectBuild, startAppDeploy, startedDeployOf, type AppDeployDeps } from './AppDeploy.js'
 import { AppJobs } from './AppJobs.js'
-import { AppBusy, buildArgsOf, jobUnderway, pipelineRunIdOf, pipelineWorkflowIdOf, refusedWork, waitingOn } from '../lib/app-jobs.js'
+import { AppBusy, buildArgsOf, buildUnderway, jobUnderway, latestAttempt, pipelineRunIdOf, pipelineWorkflowIdOf, refusedWork, waitingOn } from '../lib/app-jobs.js'
 import { executePipelineRunWorkflow } from '../../workflows/PipelineRunWorkflow.js'
 import type { Server as SocketServer } from 'socket.io'
 import { QUEUES } from '../../platform/index.js';
@@ -756,40 +756,55 @@ export class TemporalBridge {
       console.log(`[pipeline] ${project.name}: ${plan.reason}; no build recorded`)
       return { event: 'nothing-to-build', reason: plan.reason }
     }
-    const runId = pipelineRunIdOf(project.id, commitSha)
-    const wfId = pipelineWorkflowIdOf(project.id, commitSha)
-    const known = (await this.db.releases.getPipelineRuns()).find((run) => run.id === runId)
-    if (known?.refused) return this.askBuildAgain(project, known)
-    if (known) return { id: wfId, resourceId: runId, event: 'pipeline-run', ...(known.waiting ? { waiting: known.waiting } : {}) }
+    const latest = latestAttempt(await this.db.releases.getPipelineRuns(), project.id, commitSha)
+    if (latest?.refused) return this.askBuildAgain(project, latest)
+    if (latest && buildUnderway(latest)) return this.buildDeal(project, latest, latest.waiting ? { waiting: latest.waiting } : {})
+    return this.nextAttempt(project, commitSha, ref, (latest?.attempt ?? 0) + 1)
+  }
+
+  private buildDeal(project: ProjectMetadata, run: PipelineRunMetadata, outcome: BuildStart | Record<string, never>): ResourceDeal {
+    return {
+      id: pipelineWorkflowIdOf(project.id, run.commitSha, run.attempt),
+      resourceId: run.id,
+      event: 'pipeline-run',
+      ...('waiting' in outcome ? { waiting: outcome.waiting } : {}),
+      ...('failed' in outcome ? { failed: outcome.failed } : {}),
+    }
+  }
+
+  private async nextAttempt(project: ProjectMetadata, commitSha: string, ref: string, attempt: number): Promise<ResourceDeal> {
     const run: PipelineRunMetadata = {
-      id: runId,
+      id: pipelineRunIdOf(project.id, commitSha, attempt),
       projectId: project.id,
       commitSha,
       ref,
+      attempt,
       status: 'queued',
       logFile: path.join(this.logDir, `${Date.now()}-${Math.random().toString(36).slice(2)}-A1.log`),
       startedAt: new Date().toISOString(),
     }
-    await this.db.releases.savePipelineRun(run)
+    if (!(await this.db.releases.addPipelineRun(run))) {
+      const taken = (await this.db.releases.getPipelineRuns()).find((one) => one.id === run.id) ?? run
+      return this.buildDeal(project, taken, taken.waiting ? { waiting: taken.waiting } : {})
+    }
     await this.db.projects.saveProjectInfo({ ...project, lastBuildStatus: 'queued' })
     if (this.io) this.io.emit('pipeline-run-updated')
-    const outcome = await this.startBuild(project, run)
-    return { id: wfId, resourceId: runId, event: 'pipeline-run', ...('waiting' in outcome ? { waiting: outcome.waiting } : {}), ...('failed' in outcome ? { failed: outcome.failed } : {}) }
+    return this.buildDeal(project, run, await this.startBuild(project, run))
   }
 
   async askBuildAgain(project: ProjectMetadata, run: PipelineRunMetadata): Promise<ResourceDeal> {
-    if (!run.refused) throw Object.assign(new Error(`the build of ${run.commitSha.slice(0, 8)} was not refused, so there is nothing to ask again`), { status: 409 })
+    if (run.status === 'failed') return this.nextAttempt(project, run.commitSha, run.ref, (latestAttempt(await this.db.releases.getPipelineRuns(), project.id, run.commitSha)?.attempt ?? 0) + 1)
+    if (!run.refused) throw Object.assign(new Error(`the build of ${run.commitSha.slice(0, 8)} was neither refused nor failed, so there is nothing to build again`), { status: 409 })
     const { refused: _refused, waiting: _waiting, ...asked } = run
     await this.db.releases.savePipelineRun(asked)
-    const outcome = await this.startBuild(project, asked)
-    return { id: pipelineWorkflowIdOf(project.id, run.commitSha), resourceId: run.id, event: 'pipeline-run', ...('waiting' in outcome ? { waiting: outcome.waiting } : {}), ...('failed' in outcome ? { failed: outcome.failed } : {}) }
+    return this.buildDeal(project, asked, await this.startBuild(project, asked))
   }
 
   async withdrawBuild(project: ProjectMetadata, run: PipelineRunMetadata): Promise<'withdrawn' | 'nothing-asked'> {
     const current = (await this.db.releases.getPipelineRuns()).find((one) => one.id === run.id && one.projectId === project.id)
     if (!current || current.temporalWorkflowId || current.status !== 'queued') return 'nothing-asked'
     await this.db.releases.deletePipelineRun(current.id)
-    await this.stopBuild(pipelineWorkflowIdOf(project.id, current.commitSha))
+    await this.stopBuild(pipelineWorkflowIdOf(project.id, current.commitSha, current.attempt))
     if (this.io) this.io.emit('pipeline-run-updated')
     return 'withdrawn'
   }
@@ -818,7 +833,7 @@ export class TemporalBridge {
 
   private async startBuild(project: ProjectMetadata, run: PipelineRunMetadata): Promise<BuildStart> {
     if (!project.giteaOwner || !project.giteaRepo) return this.buildRefused(run, project, `the build could not be started: the project ${project.id} has no repository any more`)
-    const wfId = pipelineWorkflowIdOf(project.id, run.commitSha)
+    const wfId = pipelineWorkflowIdOf(project.id, run.commitSha, run.attempt)
     if (!run.logFile) return this.buildRefused(run, project, `the build could not be started: its run ${run.id} names no log file`)
     const args = buildArgsOf({ id: project.id, giteaOwner: project.giteaOwner, giteaRepo: project.giteaRepo }, { ...run, logFile: run.logFile })
     if (!this.client) return this.buildWaits(run, { dependency: 'temporal', name: 'Temporal', since: new Date().toISOString(), reason: 'this backend has not reached Temporal yet' })

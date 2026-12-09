@@ -14,9 +14,10 @@ describe('an app job\'s id, from the app and how many jobs it has had', () => {
     expect(askOf(app({ generation: 4 }), 'app-resize', { at: 't', logPath: '/l', newStorage: { data: '2Gi' } })).toEqual({ action: 'app-resize', generation: 5, at: 't', logPath: '/l', newStorage: { data: '2Gi' } });
   });
 
-  it('names a build by its project and commit, so a redelivered push is the same build', () => {
-    expect(pipelineWorkflowIdOf('p1', 'a'.repeat(40))).toBe(`pipeline-run-p1-${'a'.repeat(40)}`);
-    expect(pipelineRunIdOf('p1', 'a'.repeat(40))).toBe(`p1-${'a'.repeat(40)}`);
+  it('names a build by its project, commit and attempt, so a redelivered push is the same build and a build after it ended is another', () => {
+    expect(pipelineWorkflowIdOf('p1', 'a'.repeat(40), 2)).toBe(`pipeline-run-p1-${'a'.repeat(40)}-2`);
+    expect(pipelineRunIdOf('p1', 'a'.repeat(40), 2)).toBe(`p1-${'a'.repeat(40)}-2`);
+    expect(pipelineWorkflowIdOf('p1', 'a'.repeat(40)), 'a build recorded before attempts keeps its own id').toBe(`pipeline-run-p1-${'a'.repeat(40)}`);
   });
 });
 

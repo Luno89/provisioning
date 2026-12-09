@@ -305,6 +305,7 @@ export interface PipelineRunMetadata {
   releaseRefused?: string;
   releaseSkipped?: string;
   releaseHeld?: string;
+  attempt?: number | undefined;
   waiting?: AskWaiting | undefined;
   refused?: AskRefused | undefined;
   [key: string]: unknown;

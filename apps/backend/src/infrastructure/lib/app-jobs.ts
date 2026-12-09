@@ -6,9 +6,15 @@ import type { AppJobAction, AppJobAsk, AskWaiting, DeploymentMetadata, PipelineR
 
 export const appJobId = (deploymentId: string, generation: number): string => `app-${deploymentId}-${generation}`;
 
-export const pipelineWorkflowIdOf = (projectId: string, commitSha: string): string => `pipeline-run-${projectId}-${commitSha}`;
+export const pipelineWorkflowIdOf = (projectId: string, commitSha: string, attempt?: number): string => `pipeline-run-${projectId}-${commitSha}${attempt === undefined ? '' : `-${attempt}`}`;
 
-export const pipelineRunIdOf = (projectId: string, commitSha: string): string => `${projectId}-${commitSha}`;
+export const pipelineRunIdOf = (projectId: string, commitSha: string, attempt: number): string => `${projectId}-${commitSha}-${attempt}`;
+
+export function latestAttempt(runs: readonly PipelineRunMetadata[], projectId: string, commitSha: string): PipelineRunMetadata | undefined {
+  return runs.filter((run) => run.projectId === projectId && run.commitSha === commitSha).sort((a, b) => (b.attempt ?? 0) - (a.attempt ?? 0))[0];
+}
+
+export const buildUnderway = (run: PipelineRunMetadata): boolean => (run.status === 'queued' || run.status === 'running') && !run.refused;
 
 const BEING: Record<AppJobAction, string> = {
   'app-deploy': 'deployed',

@@ -88,6 +88,9 @@ export function PipelineRunRow({
       {run.waiting && (
         <div className="text-[11px] text-amber-300 break-words" data-testid="build-waiting">{waitingSaid('This build', run.waiting)}</div>
       )}
+      {run.status === 'failed' && onAskAgain && (
+        <button type="button" className="text-[11px] text-slate-300 underline" data-testid="build-again" onClick={() => onAskAgain(run)}>Build again</button>
+      )}
       {run.errorMessage && (
         <div className="text-[11px] text-rose-400 break-words">{run.errorMessage}</div>
       )}

@@ -196,7 +196,7 @@ describe('a push to a project', () => {
     if (!('id' in answer)) throw new Error(`no build was started: ${answer.reason}`);
     const deal = answer;
     expect(deal.event).toBe('pipeline-run');
-    expect(deal.id).toBe(`pipeline-run-proj-1-${SHA}`);
+    expect(deal.id).toBe(`pipeline-run-proj-1-${SHA}-1`);
     const [run] = await db.releases.getPipelineRuns();
     expect(run).toMatchObject({ projectId: 'proj-1', commitSha: SHA, ref: 'refs/heads/main', status: 'queued', temporalWorkflowId: deal.id });
     expect(deal.resourceId).toBe(run?.id);
@@ -225,7 +225,7 @@ describe('a push to a project', () => {
     await db.projects.saveProjectInfo(project);
     await ready().startAsked();
     const [run] = await db.releases.getPipelineRuns();
-    expect(run).toMatchObject({ status: 'queued', temporalWorkflowId: `pipeline-run-proj-1-${SHA}` });
+    expect(run).toMatchObject({ attempt: 1, status: 'queued', temporalWorkflowId: `pipeline-run-proj-1-${SHA}-1` });
     expect(run).not.toHaveProperty('waiting');
   });
 
@@ -238,29 +238,48 @@ describe('a push to a project', () => {
     expect(await ready().withdrawBuild(project, run)).toBe('withdrawn');
     release();
     expect(await building).toMatchObject({ failed: 'the build was withdrawn as it started, so it was stopped' });
-    expect(cancelled).toEqual([`pipeline-run-proj-1-${SHA}`]);
+    expect(cancelled).toEqual([`pipeline-run-proj-1-${SHA}-1`]);
     expect(await db.releases.getPipelineRuns()).toEqual([]);
   });
 
-  it('asks again only for a build Temporal refused', async () => {
+  it('asks again only for a build Temporal refused or that failed, never one that built', async () => {
     const { ready, db } = bridge();
-    const run = { id: `proj-1-${SHA}`, projectId: 'proj-1', commitSha: SHA, ref: 'main', status: 'succeeded' as const, startedAt: 't', temporalWorkflowId: `pipeline-run-proj-1-${SHA}` };
+    const run = { id: `proj-1-${SHA}-1`, projectId: 'proj-1', commitSha: SHA, ref: 'main', attempt: 1, status: 'succeeded' as const, startedAt: 't', temporalWorkflowId: `pipeline-run-proj-1-${SHA}-1` };
     await db.releases.savePipelineRun(run);
     await expect(ready().askBuildAgain(project, run)).rejects.toMatchObject({ status: 409 });
   });
 
-  it('never builds a commit twice: a closed build of it is answered as it is, and a start whose id already ran is named and followed', async () => {
+  it('builds a commit again in a new attempt once its build ended, keeping the earlier build, and names an attempt that already ran rather than running it again', async () => {
     const { ready, db, workflow } = bridge();
-    await db.releases.savePipelineRun({ id: `proj-1-${SHA}`, projectId: 'proj-1', commitSha: SHA, ref: 'refs/heads/main', status: 'succeeded', imageTag: 'reg/acme/notes:abc', promotedAt: 't', temporalWorkflowId: `pipeline-run-proj-1-${SHA}`, startedAt: 't' });
-    expect(await ready().runPipeline(project, SHA, 'refs/heads/other')).toMatchObject({ id: `pipeline-run-proj-1-${SHA}`, event: 'pipeline-run' });
-    expect(workflow.start).not.toHaveBeenCalled();
-    expect((await db.releases.getPipelineRuns())[0]).toMatchObject({ status: 'succeeded', imageTag: 'reg/acme/notes:abc', promotedAt: 't' });
-    await db.releases.savePipelineRun({ id: `proj-1-${SHA}`, projectId: 'proj-1', commitSha: SHA, ref: 'main', status: 'queued', logFile: '/logs/build.log', startedAt: 't' });
-    workflow.start.mockRejectedValue(new WorkflowExecutionAlreadyStartedError('Workflow execution already started', `pipeline-run-proj-1-${SHA}`, 'executePipelineRunWorkflow'));
+    await db.releases.savePipelineRun({ id: `proj-1-${SHA}-1`, projectId: 'proj-1', commitSha: SHA, ref: 'refs/heads/main', attempt: 1, status: 'failed', errorMessage: 'the build failed', temporalWorkflowId: `pipeline-run-proj-1-${SHA}-1`, startedAt: 't' });
+    expect(await ready().runPipeline(project, SHA, 'refs/heads/main')).toMatchObject({ id: `pipeline-run-proj-1-${SHA}-2`, resourceId: `proj-1-${SHA}-2`, event: 'pipeline-run' });
+    expect(workflow.start.mock.calls[0]?.[1]).toMatchObject({ workflowId: `pipeline-run-proj-1-${SHA}-2`, workflowIdReusePolicy: 'REJECT_DUPLICATE', workflowIdConflictPolicy: 'USE_EXISTING' });
+    const runs = new Map((await db.releases.getPipelineRuns()).map((run) => [run.id, run]));
+    expect(runs.get(`proj-1-${SHA}-1`)).toMatchObject({ status: 'failed', errorMessage: 'the build failed' });
+    expect(runs.get(`proj-1-${SHA}-2`)).toMatchObject({ attempt: 2, status: 'queued', temporalWorkflowId: `pipeline-run-proj-1-${SHA}-2` });
+    await db.releases.savePipelineRun({ id: `proj-1-${SHA}-3`, projectId: 'proj-1', commitSha: SHA, ref: 'main', attempt: 3, status: 'queued', logFile: '/logs/build.log', startedAt: 't' });
+    workflow.start.mockRejectedValue(new WorkflowExecutionAlreadyStartedError('Workflow execution already started', `pipeline-run-proj-1-${SHA}-3`, 'executePipelineRunWorkflow'));
     await db.projects.saveProjectInfo(project);
     await ready().startAsked();
-    expect(workflow.start.mock.calls[0]?.[1]).toMatchObject({ workflowIdReusePolicy: 'REJECT_DUPLICATE', workflowIdConflictPolicy: 'USE_EXISTING' });
-    expect((await db.releases.getPipelineRuns())[0]).toMatchObject({ status: 'queued', temporalWorkflowId: `pipeline-run-proj-1-${SHA}` });
+    expect(workflow.start.mock.calls.at(-1)?.[1]).toMatchObject({ workflowId: `pipeline-run-proj-1-${SHA}-3`, workflowIdReusePolicy: 'REJECT_DUPLICATE' });
+    expect((await db.releases.getPipelineRuns()).find((run) => run.id === `proj-1-${SHA}-3`)).toMatchObject({ status: 'queued', temporalWorkflowId: `pipeline-run-proj-1-${SHA}-3` });
+  });
+
+  it('gives two pushes of a commit whose build ended one new attempt between them', async () => {
+    const { ready, db, workflow } = bridge();
+    await db.releases.savePipelineRun({ id: `proj-1-${SHA}-1`, projectId: 'proj-1', commitSha: SHA, ref: 'main', attempt: 1, status: 'succeeded', temporalWorkflowId: `pipeline-run-proj-1-${SHA}-1`, startedAt: 't' });
+    const [first, second] = await Promise.all([ready().runPipeline(project, SHA, 'main'), ready().runPipeline(project, SHA, 'main')]);
+    expect(first).toMatchObject({ id: `pipeline-run-proj-1-${SHA}-2` });
+    expect(second).toMatchObject({ id: `pipeline-run-proj-1-${SHA}-2` });
+    expect((await db.releases.getPipelineRuns()).map((run) => run.id).sort()).toEqual([`proj-1-${SHA}-1`, `proj-1-${SHA}-2`]);
+    expect(new Set(workflow.start.mock.calls.map(([, options]) => options.workflowId))).toEqual(new Set([`pipeline-run-proj-1-${SHA}-2`]));
+  });
+
+  it('builds a failed build again in a new attempt when asked to', async () => {
+    const { ready, db } = bridge();
+    const failed = { id: `proj-1-${SHA}-1`, projectId: 'proj-1', commitSha: SHA, ref: 'main', attempt: 1, status: 'failed' as const, startedAt: 't', temporalWorkflowId: `pipeline-run-proj-1-${SHA}-1` };
+    await db.releases.savePipelineRun(failed);
+    expect(await ready().askBuildAgain(project, failed)).toMatchObject({ id: `pipeline-run-proj-1-${SHA}-2` });
   });
 
   it('shows a build Temporal refused for good as refused with why, in Needs attention too, says so to the push, and tries it again when the commit is pushed again', async () => {
@@ -272,12 +291,12 @@ describe('a push to a project', () => {
     expect(run).toMatchObject({ status: 'queued', refused: { why: containing('the build could not be started: namespace koala-x is not found') } });
     expect(run).not.toHaveProperty('temporalWorkflowId');
     expect((await db.projects.getProjects())[0]?.lastBuildStatus).not.toBe('failed');
-    expect(await db.infrastructure.getWorkFailures('u1')).toEqual([expect.objectContaining({ workflowId: `pipeline-run-proj-1-${SHA}`, reason: containing('namespace koala-x is not found') })]);
+    expect(await db.infrastructure.getWorkFailures('u1')).toEqual([expect.objectContaining({ workflowId: `pipeline-run-proj-1-${SHA}-1`, reason: containing('namespace koala-x is not found') })]);
     await ready().startAsked();
     expect(workflow.start).toHaveBeenCalledTimes(1);
     workflow.start.mockResolvedValue(undefined as never);
     await ready().runPipeline(project, SHA, 'main');
-    expect((await db.releases.getPipelineRuns())[0]).toMatchObject({ status: 'queued', temporalWorkflowId: `pipeline-run-proj-1-${SHA}` });
+    expect((await db.releases.getPipelineRuns())[0]).toMatchObject({ status: 'queued', temporalWorkflowId: `pipeline-run-proj-1-${SHA}-1` });
     expect((await db.releases.getPipelineRuns())[0]).not.toHaveProperty('refused');
   });
 

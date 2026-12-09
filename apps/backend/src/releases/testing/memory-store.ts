@@ -38,6 +38,12 @@ export class MemoryReleasesStore implements ReleasesStore {
     return this.pipelineRuns.all();
   }
 
+  async addPipelineRun(run: PipelineRunMetadata): Promise<boolean> {
+    if (this.pipelineRuns.all().some((one) => one.id === run.id)) return false;
+    this.pipelineRuns.put(asStored(run));
+    return true;
+  }
+
   async deletePipelineRun(id: string): Promise<void> {
     this.pipelineRuns.delete(id);
   }

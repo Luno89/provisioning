@@ -1,6 +1,6 @@
-import { Router, type Request } from 'express';
+import { Router, type Request, type Response } from 'express';
 import type { Server as SocketServer } from 'socket.io';
-import { asyncRoute, at, type AskWaiting, type Database, type DeploymentMetadata, listAt, principalFrom } from '../../platform/index.js';
+import { asyncRoute, at, authorize, type AskWaiting, type Database, type DeploymentMetadata, listAt, principalFrom } from '../../platform/index.js';
 import { APP_SETTINGS_SCHEMAS, NO_WEB_UI_APP_TYPES } from '../lib/app-schemas.js';
 import { deployRequestFrom } from '../lib/app-namespace.js';
 import { withoutDeploymentSecrets } from '../lib/deployment-secrets.js';
@@ -64,9 +64,21 @@ export function deploymentsRouter(deps: DeploymentsRouterDeps): Router {
     });
   }));
 
-  router.delete('/:id', asyncRoute(async (req, res) => {
+  const runnable = async (req: Request, res: Response): Promise<DeploymentMetadata | undefined> => {
     const dep = await appService.getById(idOf(req), userOf(req).id);
-    if (!dep) return res.status(404).json({ error: 'Deployment not found' });
+    if (!dep) {
+      res.status(404).json({ error: 'Deployment not found' });
+      return undefined;
+    }
+    const may = mayRun(req, dep);
+    if (may.allowed) return dep;
+    res.status(may.status).json({ error: may.error });
+    return undefined;
+  };
+
+  router.delete('/:id', asyncRoute(async (req, res) => {
+    const dep = await runnable(req, res);
+    if (!dep) return undefined;
     const info = await temporalBridge.destroyApp(idOf(req));
     return res.status(202).json({
       message: info.waiting ? 'Removal asked for; it starts when Temporal answers' : 'Destroying app',
@@ -77,15 +89,15 @@ export function deploymentsRouter(deps: DeploymentsRouterDeps): Router {
   }));
 
   router.post('/:id/ask', asyncRoute(async (req, res) => {
-    const dep = await appService.getById(idOf(req), userOf(req).id);
-    if (!dep) return res.status(404).json({ error: 'Deployment not found' });
+    const dep = await runnable(req, res);
+    if (!dep) return undefined;
     const info = await temporalBridge.askAgain(dep.id);
     return res.status(202).json({ deploymentId: dep.id, workflowId: info.id, ...stateOf(info) });
   }));
 
   router.delete('/:id/ask', asyncRoute(async (req, res) => {
-    const dep = await appService.getById(idOf(req), userOf(req).id);
-    if (!dep) return res.status(404).json({ error: 'Deployment not found' });
+    const dep = await runnable(req, res);
+    if (!dep) return undefined;
     const withdrawn = await temporalBridge.withdrawAsk(dep.id);
     if (withdrawn === 'nothing-asked') return res.status(409).json({ error: `${dep.name} has nothing asked that has not started` });
     return res.json({ withdrawn: true });
@@ -142,7 +154,7 @@ export function deploymentsRouter(deps: DeploymentsRouterDeps): Router {
   }));
 
   router.patch('/:id/storage', asyncRoute(async (req, res) => {
-    if (!(await appService.getById(idOf(req), userOf(req).id))) return res.status(404).json({ error: 'Deployment not found' });
+    if (!(await runnable(req, res))) return undefined;
     const storage = at(req.body, 'storage');
     if (!isTexts(storage)) return res.status(400).json({ error: 'storage must be an object of sizes' });
     const info = await temporalBridge.resizeDisk(idOf(req), storage);
@@ -164,8 +176,8 @@ export function deploymentsRouter(deps: DeploymentsRouterDeps): Router {
   }));
 
   router.patch('/:id/config', asyncRoute(async (req, res) => {
-    const current = await appService.getById(idOf(req), userOf(req).id);
-    if (!current) return res.status(404).json({ error: 'Deployment not found' });
+    const current = await runnable(req, res);
+    if (!current) return undefined;
     const read = deploymentConfigPatch(req.body);
     if ('problem' in read) return res.status(400).json({ error: read.problem });
     const patch: Partial<DeploymentMetadata> = read.patch;
@@ -202,3 +214,5 @@ export function deploymentsRouter(deps: DeploymentsRouterDeps): Router {
 
 const stateOf = (info: WorkflowDeal): { state: 'running' } | { state: 'waiting'; waiting: AskWaiting } =>
   info.waiting ? { state: 'waiting', waiting: info.waiting } : { state: 'running' };
+
+const mayRun = (req: Request, dep: Pick<DeploymentMetadata, 'ownerId'>) => authorize(principalFrom(req), 'run', { kind: 'deployment', ownerId: dep.ownerId });

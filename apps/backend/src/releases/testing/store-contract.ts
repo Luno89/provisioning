@@ -49,6 +49,13 @@ export function releasesStoreContract(make: () => Promise<ReleasesStore>): void 
   });
 
   describe('pipeline builds', () => {
+    it('adds a build only when none has its id, so two pushes cannot both take one attempt', async () => {
+      const store = await make();
+      expect(await store.addPipelineRun(run('r1'))).toBe(true);
+      expect(await store.addPipelineRun(run('r1', { status: 'running' }))).toBe(false);
+      expect(await store.getPipelineRuns()).toEqual([run('r1')]);
+    });
+
     it('deletes one build and leaves the others', async () => {
       const store = await make();
       await store.savePipelineRun(run('r1'));
