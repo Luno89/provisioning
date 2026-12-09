@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Step } from '@koala/provision';
 import { describedBy, RecordRefused, stepOf, type Description, type RemovableWhenAbsent, type StepRecord, type WorldContext } from './registry.js';
@@ -17,27 +17,30 @@ export interface Recorded extends StepRecord {
 
 export const sameRecord = (one: StepRecord, other: StepRecord): boolean => one.description === other.description && JSON.stringify(one.place) === JSON.stringify(other.place);
 
+type Entry = Recorded | (StepRecord & { state: 'forgotten' });
+
+export const appliedText = (records: readonly Recorded[]): string => records.map((record) => `${JSON.stringify(record)}\n`).join('');
+
 export async function appliedOf(folder: string): Promise<Recorded[]> {
   const text = await readOr(() => readFile(join(folder, APPLIED), 'utf8'), gone);
-  return text === undefined ? [] : JSON.parse(text) as Recorded[];
+  const held: Recorded[] = [];
+  for (const line of (text ?? '').split('\n').filter(Boolean)) {
+    const entry = JSON.parse(line) as Entry;
+    const at = held.findIndex((one) => sameRecord(one, entry));
+    if (entry.state === 'forgotten') {
+      if (at !== -1) held.splice(at, 1);
+    } else if (at === -1) held.push(entry);
+    else held[at] = entry;
+  }
+  return held;
 }
 
-async function writeApplied(folder: string, records: readonly Recorded[]): Promise<void> {
-  const path = join(folder, APPLIED);
-  await writeFile(`${path}.next`, JSON.stringify(records));
-  await rename(`${path}.next`, path);
-}
+const noted = (folder: string, entry: Entry): Promise<void> =>
+  appendFile(join(folder, APPLIED), `${JSON.stringify({ description: entry.description, module: entry.module, place: entry.place, state: entry.state })}\n`);
 
-async function recordIn(folder: string, record: StepRecord, state: AppliedState): Promise<void> {
-  const records = await appliedOf(folder);
-  const kept = { description: record.description, module: record.module, place: record.place, state };
-  const at = records.findIndex((one) => sameRecord(one, record));
-  await writeApplied(folder, at === -1 ? [...records, kept] : records.map((one, index) => (index === at ? kept : one)));
-}
+const recordIn = (folder: string, record: StepRecord, state: AppliedState): Promise<void> => noted(folder, { ...record, state });
 
-export async function forgetIn(folder: string, record: StepRecord): Promise<void> {
-  await writeApplied(folder, (await appliedOf(folder)).filter((one) => !sameRecord(one, record)));
-}
+export const forgetIn = (folder: string, record: StepRecord): Promise<void> => noted(folder, { ...record, state: 'forgotten' });
 
 export const recordApplying = (run: TestRun, record: StepRecord): Promise<void> => recordIn(runFolder(run), record, 'applying');
 export const recordApplied = (run: TestRun, record: StepRecord): Promise<void> => recordIn(runFolder(run), record, 'applied');
