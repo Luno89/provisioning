@@ -988,4 +988,13 @@ export const DECISIONS: Decision[] = [
     ],
     reading: 'The owner\'s exception to only truly final signals, a learned clock: Koala records how each thing behaves (time from start to ready, crashes before ready, how long what it depends on takes), per app and version on each machine (asked per machine or shared across the person\'s machines: per machine), as history shown to the person. A crash loop is not ready while it has crashed for less than twice its usual time to ready, as the in-flight limit takes its tolerance; past that, crashing the same way twice (same exit code, same last log line) is final, saying both. The usual time is learned slowly; the first time, the app\'s own description gives the starting estimate. Taking longer than usual goes to Needs attention without ending anything.',
   },
+  {
+    id: 'app-ready-when-its-check-answers',
+    subject: 'when an app a person deployed is ready',
+    terms: ['yes, that matches'],
+    words: [
+      { at: '2026-12-09T01:08', text: 'yes, that matches, go ahead' },
+    ],
+    reading: 'Asked: every app is ready when its workloads are ready and its own health check answers, named in its description (vLLM\'s /health); a public app must also answer at its public address, asked by the person\'s Koala out and back through root; the check keeps running after ready, so a broken route turns the app not ready under Needs attention. Yes.',
+  },
 ];
