@@ -4,7 +4,9 @@ import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import type { ProvisionTarget } from '@koala/engine-core/koala-install';
 import { outageInFrontOf, type Outage } from '@koala/engine-core/testing/outage';
-import { temporalAt, type TestTemporal } from '@koala/engine-core/testing/temporal';
+import { Connection, type Client } from '@temporalio/client';
+import { createClient } from '@koala/engine-core/temporal';
+import type { TestTemporal } from '@koala/engine-core/testing/temporal';
 import { reopening } from '@koala/engine-core/reopening';
 import { endingOf } from '../platform/lib/workflow-close.js';
 import { provisionPieceStart } from './provision-piece.js';
@@ -17,15 +19,17 @@ const WORLD = `outages-${randomUUID().slice(0, 8)}`;
 
 let env: TestTemporal;
 let relay: Outage;
-let throughRelay: TestTemporal;
+let relayed: Connection;
+let throughRelay: Client;
 
 beforeAll(async () => {
   env = await realTemporalEnvironment();
   relay = await outageInFrontOf(inject('temporalAddress') ?? (env as unknown as { address: string }).address);
-  throughRelay = await temporalAt(relay.address, { ...(env.namespace ? { namespace: env.namespace } : {}), payloads: env.payloads });
+  relayed = await Connection.connect({ address: relay.address, interceptors: [] });
+  throughRelay = createClient({ connection: relayed, namespace: env.namespace ?? 'default', payloads: env.payloads });
 });
 afterAll(async () => {
-  await throughRelay?.teardown();
+  await relayed?.close();
   await relay?.close();
   await env?.teardown();
 });
@@ -54,7 +58,7 @@ describe('Koala waiting on its own work while Temporal goes away and comes back,
     const back = reopening(0);
     const again = { ...back, get seconds() { return 0; }, after: async () => { waited.push('Temporal away'); relay.up(); } };
     const ended = await worker.runUntil(async () => {
-      const handle = await throughRelay.client.workflow.start('ProvisionPieceWorkflow', provisionPieceStart(piece, taskQueue));
+      const handle = await throughRelay.workflow.start('ProvisionPieceWorkflow', provisionPieceStart(piece, taskQueue));
       await started.promise;
       relay.down();
       const ending = endingOf(handle, again);
