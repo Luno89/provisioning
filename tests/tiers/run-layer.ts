@@ -4,6 +4,8 @@ import { join, resolve } from 'node:path';
 import { liveRuns } from '../lib/test-runs.js';
 import { LAYER_BUDGET, layerOverBudget, layerStoppedLine, type Tier } from '../lib/timings.js';
 import { budgetAsked, filesListed, noFilesIn, testedWorkspaces, workspacesWithFiles } from './layers.js';
+import { runEnv } from '@koala/environments';
+import { thisRun } from './run-stamp.js';
 import { holdTimedLock, timedLockFolder } from './timed-lock.js';
 
 const CHECKOUT = resolve(import.meta.dirname, '..', '..');
@@ -91,6 +93,7 @@ const ran = (folder: string, left: number): Promise<Ended> => new Promise((done,
 
 async function runAll(): Promise<number> {
   await holdTimedLock({ folder: timedLockFolder(process.env), worktree: CHECKOUT, command: `run-layer ${args.join(' ')}`, env: process.env, say: (line) => console.log(line) });
+  Object.assign(process.env, runEnv(await thisRun(process.env)));
   const ones = workspacesToRun();
   const started = Date.now();
   for (const workspace of ones) {

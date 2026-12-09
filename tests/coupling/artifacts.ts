@@ -1,3 +1,4 @@
+import { runEnv, type TestRun } from '@koala/environments';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -55,8 +56,8 @@ export const SCOPE_OF: Record<Artifact, SourceScope> = { 'in-process': 'all', li
 
 export const runsOf = (out: string, artifact: Artifact): string => join(out, artifact, 'runs');
 
-export function gatherEnv(base: NodeJS.ProcessEnv, coverage: string | undefined): NodeJS.ProcessEnv {
-  const env = { ...base };
+export function gatherEnv(base: NodeJS.ProcessEnv, coverage: string | undefined, run: TestRun): NodeJS.ProcessEnv {
+  const env = { ...base, ...runEnv(run) };
   delete env.COUPLING_COVERAGE;
   delete env.TEMPORAL_DEBUG;
   return coverage ? { ...env, COUPLING_COVERAGE: coverage } : env;

@@ -2,10 +2,12 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, openSync, readFileSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { commitOf, FAILED_NAMES, gatherEnv, gatherSummary, gatherWorkspace, HASHED_PATHS, layerLine, layerScripts, OUT, record, ROOT, runsOf, sourceOf, type LayerRun, type Timing, type WorkspaceGather } from './artifacts.js';
+import type { TestRun } from '@koala/environments';
 import { fileHashes } from './impact.js';
 import { watchQuiet } from '../lib/quiet-watch.js';
 import { WORKSPACES, type Workspace } from './workspaces.js';
 import { refuseWithoutRoom } from '../tiers/room.js';
+import { thisRun } from '../tiers/run-stamp.js';
 import { holdTimedLock, timedLockFolder } from '../tiers/timed-lock.js';
 
 interface Options { only: Workspace[]; out: string; cost: boolean }
@@ -17,12 +19,12 @@ function optionsFrom(args: readonly string[]): Options {
   return { only, out: resolve(value('--out') ?? OUT), cost: args.includes('--cost') };
 }
 
-function suite(workspace: Workspace, script: string, log: string, coverage: string | undefined): LayerRun {
+function suite(workspace: Workspace, script: string, log: string, coverage: string | undefined, run: TestRun): LayerRun {
   const failedNames = `${log}.failed`;
   rmSync(failedNames, { force: true });
   const started = Date.now();
   const output = openSync(log, 'w');
-  const env = gatherEnv(process.env, coverage);
+  const env = gatherEnv(process.env, coverage, run);
   const watch = watchQuiet({ progress: true });
   let ran;
   try {
@@ -40,6 +42,7 @@ const options = optionsFrom(process.argv.slice(2));
 refuseWithoutRoom(ROOT);
 const layersOf = new Map(options.only.map((workspace) => [workspace, scriptsOf(workspace)]));
 await holdTimedLock({ folder: timedLockFolder(process.env), worktree: ROOT, command: `gather ${process.argv.slice(2).join(' ')}`.trim(), env: process.env, say: (line) => console.log(line) });
+const gatherRun = await thisRun(process.env);
 const folder = join(options.out, 'in-process');
 const runs = runsOf(options.out, 'in-process');
 const source = sourceOf();
@@ -53,7 +56,7 @@ const gathered: (WorkspaceGather & { workspace: string })[] = [];
 for (const workspace of options.only) {
   const run = (script: string, covered: boolean): LayerRun => {
     const layer = script.slice('test:'.length);
-    const ran = suite(workspace, script, join(folder, `${workspace.name}.${layer}${covered ? '' : '-plain'}.log`), covered ? runs : undefined);
+    const ran = suite(workspace, script, join(folder, `${workspace.name}.${layer}${covered ? '' : '-plain'}.log`), covered ? runs : undefined, gatherRun);
     if (!process.stdout.isTTY) console.log(layerLine(workspace.name, `${layer}${covered ? '' : ' without coverage'}`, ran));
     return ran;
   };

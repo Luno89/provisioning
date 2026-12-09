@@ -1,3 +1,4 @@
+import { RUN_VARIABLE, runEnv, runStamp, type TestRun } from '@koala/environments';
 import { describe, expect, it } from 'vitest';
 import { failedReport, gatherEnv, gatherSummary, gatherWorkspace, judgedGather, layerScripts, type Gathered, type LayerRun } from './artifacts.js';
 
@@ -19,12 +20,19 @@ describe('which gathered runs the coupler judges', () => {
 });
 
 describe('the environment the gather runs tests in', () => {
+  const run: TestRun = { root: '/tests', checkout: '/checkout', pid: 4242, started: '99' };
+
   it('runs workflows sandboxed as production does, even when the shell asked for Temporal debug mode', () => {
-    expect(gatherEnv({ PATH: '/bin', TEMPORAL_DEBUG: '1' }, '/runs')).toEqual({ PATH: '/bin', COUPLING_COVERAGE: '/runs' });
+    expect(gatherEnv({ PATH: '/bin', TEMPORAL_DEBUG: '1' }, '/runs', run)).toEqual({ PATH: '/bin', COUPLING_COVERAGE: '/runs', ...runEnv(run) });
   });
 
   it('gathers nothing when the run is not covered, whatever the shell carried', () => {
-    expect(gatherEnv({ PATH: '/bin', COUPLING_COVERAGE: '/old', TEMPORAL_DEBUG: '1' }, undefined)).toEqual({ PATH: '/bin' });
+    expect(gatherEnv({ PATH: '/bin', COUPLING_COVERAGE: '/old', TEMPORAL_DEBUG: '1' }, undefined, run)).toEqual({ PATH: '/bin', ...runEnv(run) });
+  });
+
+  it('gives each layer it starts the gather\'s run, so a layer started by the gather knows its run\'s stamp as one started by run-layer does', () => {
+    expect(runStamp(gatherEnv({ PATH: '/bin' }, '/runs', run))).toBe(runStamp(runEnv(run)));
+    expect(gatherEnv({ [RUN_VARIABLE]: 'an outer run' }, undefined, run)[RUN_VARIABLE]).toBe(runEnv(run)[RUN_VARIABLE]);
   });
 });
 
