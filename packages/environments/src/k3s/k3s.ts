@@ -46,7 +46,7 @@ async function addOnsReady(kubectl: Kubectl): Promise<StepState> {
   }
 }
 
-export function k3sReady(kubectl: Kubectl, since: () => number = () => 0): () => Promise<StepState> {
+export function k3sReady(kubectl: Kubectl, since: () => number | Promise<number> = () => 0): () => Promise<StepState> {
   const node = k3sAnswers(kubectl, since);
   return async () => {
     const [answered, addOns] = await Promise.all([node(), addOnsReady(kubectl)]);
@@ -96,18 +96,16 @@ export function k3sWipe<Context extends ServiceContext>(kubectlIn: (ctx: Context
 
 export type K3sStep<Context> = Step<Context> & Required<Pick<Step<Context>, 'check' | 'apply' | 'wipe'>>;
 
-export const CLOCK_GRAIN_MS = 1000;
+export interface K3sProvider<Context> extends Provider<Context> {
+  startedAt(ctx: Context): Promise<number>;
+}
 
-export function k3sServiceStep<Context extends ServiceContext>(provider: Provider<Context>, kubectlIn: (ctx: Context) => Kubectl, now: () => number = Date.now): K3sStep<Context> {
-  let since = 0;
-  const starting: Provider<Context> = {
-    ...provider,
-    async start(ctx, progress, unanswered) {
-      since = now() - CLOCK_GRAIN_MS;
-      await provider.start(ctx, progress, unanswered);
-    },
-  };
-  const step = serviceStep<Context>({ id: 'k3s', title: K3S_TITLE, provider: starting, answers: (ctx) => k3sReady(kubectlIn(ctx), () => since)() });
+const SECOND_MS = 1000;
+
+const toTheSecond = (ms: number): number => Math.floor(ms / SECOND_MS) * SECOND_MS;
+
+export function k3sServiceStep<Context extends ServiceContext>(provider: K3sProvider<Context>, kubectlIn: (ctx: Context) => Kubectl): K3sStep<Context> {
+  const step = serviceStep<Context>({ id: 'k3s', title: K3S_TITLE, provider, answers: (ctx) => k3sReady(kubectlIn(ctx), async () => toTheSecond(await provider.startedAt(ctx)))() });
   return { ...step, check: step.check!, apply: step.apply, wipe: k3sWipe(kubectlIn, (ctx, progress) => provider.ended(ctx, progress)) };
 }
 
@@ -120,7 +118,9 @@ export const k3sUnitOf = (cluster: string): string => `k3s-${cluster}.service`;
 
 const SYSTEMCTL_ANSWERS = [0, 1, 2, 3, 4];
 
-export function k3sThroughClusterSh<Context extends ServiceContext & { commands: CommandRunner }>(root: K3sOnRoot): Provider<Context> {
+const UNIX_STAMP = /^@(\d+)$/;
+
+export function k3sThroughClusterSh<Context extends ServiceContext & { commands: CommandRunner }>(root: K3sOnRoot): K3sProvider<Context> {
   const unit = k3sUnitOf(root.cluster);
   const activeState = async (ctx: Context): Promise<string> => (await ctx.commands.run({ command: 'systemctl', args: ['show', unit, '--property=ActiveState', '--value'] }, quiet)).stdout.trim();
   return {
@@ -130,6 +130,12 @@ export function k3sThroughClusterSh<Context extends ServiceContext & { commands:
     },
     async start(ctx, progress) {
       await ctx.commands.run({ command: 'bash', args: [root.script, 'create', root.cluster] }, progress);
+    },
+    async startedAt(ctx) {
+      const said = (await ctx.commands.run({ command: 'systemctl', args: ['show', unit, '--property=InactiveExitTimestamp', '--value', '--timestamp=unix'] }, quiet)).stdout.trim();
+      const seconds = UNIX_STAMP.exec(said)?.[1];
+      if (seconds === undefined) throw new Error(`${unit} says no time it started: systemd answered "${said}"`);
+      return Number(seconds) * SECOND_MS;
     },
     async ended(ctx) {
       return await activeState(ctx) === 'failed' ? `${unit} failed: journalctl -u ${unit} says why` : undefined;
@@ -205,8 +211,14 @@ export async function k3sContainerPid(place: K3sPlace, commands: CommandRunner):
 const madeFor = async (place: K3sPlace, commands: CommandRunner): Promise<string[]> =>
   (await docker(commands, ['ps', '-a', '--filter', `label=${K3S_FOLDER_LABEL}=${place.folder}`, '--format', '{{.Names}}'])).stdout.split('\n').filter(Boolean);
 
-export function k3sContainer(place: K3sPlace): Provider<WorldContext> & Required<Pick<Provider<WorldContext>, 'remove'>> {
+export function k3sContainer(place: K3sPlace): K3sProvider<WorldContext> & Required<Pick<Provider<WorldContext>, 'remove'>> {
   return {
+    async startedAt(ctx) {
+      const said = (await docker(ctx.commands, ['inspect', '-f', '{{.State.StartedAt}}', place.name])).stdout.trim();
+      const at = Date.parse(said);
+      if (Number.isNaN(at)) throw new Error(`k3s's container ${place.name} says no time it started: docker answered "${said}"`);
+      return at;
+    },
     async running(ctx) {
       const state = await stateOf(place, ctx.commands);
       if (!state) return { done: false, why: `k3s's container ${place.name} is not there` };

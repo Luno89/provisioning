@@ -5,6 +5,8 @@ import { k3sReady, k3sServiceStep, k3sThroughClusterSh } from './k3s.js';
 
 const NOW = new Date().toISOString();
 
+const unixStamp = (ms: number): string => `@${Math.floor(ms / 1000)}`;
+
 interface Cluster {
   node?: string;
   dns?: string;
@@ -69,7 +71,7 @@ describe('k3s, ready to be used', () => {
 
   it('not yet while its node is not Ready, saying so before anything of its add-ons', async () => {
     const cluster = clusterOf({ node: `False ${NOW}`, account: '' });
-    expect(await k3sReady(kubectlOn(cluster))()).toEqual({ done: false, why: 'its node has not turned Ready since it started' });
+    expect(await k3sReady(kubectlOn(cluster))()).toEqual({ done: false, why: 'its node has not reported Ready since it started' });
   });
 });
 
@@ -83,6 +85,7 @@ describe('root\'s k3s, run by cluster.sh as a unit of systemd', () => {
       if (states.length > 1) states.shift();
       return { code: state === 'active' ? 0 : 3, stdout: `${state}\n` };
     }
+    if (command.command === 'systemctl' && args[0] === 'show' && args.includes('--property=InactiveExitTimestamp')) return { stdout: `${unixStamp(Date.now() - 60_000)}\n` };
     if (command.command === 'systemctl' && args[0] === 'show') return { stdout: `${states[0] === 'failed' ? 'failed' : 'activating'}\n` };
     if (command.command === 'bash') {
       ran.push(args.join(' '));
@@ -98,21 +101,69 @@ describe('root\'s k3s, run by cluster.sh as a unit of systemd', () => {
     expect(ran).toEqual(['/opt/koala/scripts/cluster.sh create provisioning-lunorica']);
   });
 
-  it('is not taken as ready by a node that turned Ready before this start, and fails once its unit has failed', async () => {
-    const before = new Date(Date.now() - 60_000).toISOString();
+  const unitStartedAt = (at: () => number, failsAfter: number, ran: string[] = []) => {
     let looks = 0;
+    let active = false;
     const commands = fakeCommands((command: Command) => {
       const args = command.args ?? [];
-      if (command.command === 'systemctl' && args[0] === 'is-active') return looks === 0 ? { code: 3, stdout: 'inactive\n' } : { stdout: 'active\n' };
+      if (command.command === 'systemctl' && args[0] === 'is-active') return active ? { stdout: 'active\n' } : { code: 3, stdout: 'inactive\n' };
+      if (command.command === 'systemctl' && args.includes('--property=InactiveExitTimestamp')) return { stdout: `${unixStamp(at())}\n` };
       if (command.command === 'systemctl' && args[0] === 'show') {
         looks += 1;
-        return { stdout: looks > 3 ? 'failed\n' : 'active\n' };
+        return { stdout: looks > failsAfter ? 'failed\n' : 'active\n' };
       }
-      if (command.command === 'bash') return {};
+      if (command.command === 'bash') {
+        ran.push(args.join(' '));
+        active = true;
+        return {};
+      }
       return undefined;
     });
-    const failure = await stepFailureOf(runSteps([k3sServiceStep(k3sThroughClusterSh(root), () => kubectlOn(clusterOf({ node: `True ${before}`, dns: `True ${before}` })))], { commands, ...noPause }, memoryReporter()));
-    expect(failure.why).toBe('k3s, its node, DNS and add-ons ready to answer: k3s-provisioning-lunorica.service failed: journalctl -u k3s-provisioning-lunorica.service says why (its node has not turned Ready since it started)');
+    return { ...commands, active: () => { active = true; } };
+  };
+
+  it('is not taken as ready by a node whose kubelet last reported before its unit started, and fails once its unit has failed', async () => {
+    const before = new Date(Date.now() - 60_000).toISOString();
+    const started = Date.now();
+    const failure = await stepFailureOf(runSteps([k3sServiceStep(k3sThroughClusterSh(root), () => kubectlOn(clusterOf({ node: `True ${before}`, dns: `True ${before}` })))], { commands: unitStartedAt(() => started, 3), ...noPause }, memoryReporter()));
+    expect(failure.why).toBe('k3s, its node, DNS and add-ons ready to answer: k3s-provisioning-lunorica.service failed: journalctl -u k3s-provisioning-lunorica.service says why (its node has not reported Ready since it started)');
+  });
+
+  it('is judged from when its unit itself started, so a step that finds it active but not answering yet ends once it answers, never waiting for a start that will not come', async () => {
+    const unitStarted = Date.now() - 30_000;
+    const reported = new Date(unitStarted + 10_000).toISOString();
+    const cluster = clusterOf({ node: `True ${reported}`, dns: `True ${reported}`, deployments: 'coredns=True\nlocal-path-provisioner=False\n' });
+    const ran: string[] = [];
+    const commands = unitStartedAt(() => unitStarted, 3, ran);
+    commands.active();
+    const kubectl = kubectlOn(cluster);
+    let looked = 0;
+    const answering: Kubectl = async (args) => {
+      if (args[0] === 'get' && args[1] === 'deployments' && (looked += 1) > 1) cluster.deployments = 'coredns=True\nlocal-path-provisioner=True\n';
+      return kubectl(args);
+    };
+    await runSteps([k3sServiceStep(k3sThroughClusterSh(root), () => answering)], { commands, ...noPause }, memoryReporter());
+    expect(ran).toEqual(['/opt/koala/scripts/cluster.sh create provisioning-lunorica']);
+  });
+
+  it('after it was stopped to take new settings, waits until its node reports Ready since its unit started again', async () => {
+    let unitStarted = Date.now() - 3_600_000;
+    const cluster = clusterOf({ node: `True ${new Date(unitStarted + 1000).toISOString()}` });
+    const ran: string[] = [];
+    const inner = unitStartedAt(() => unitStarted, 6, ran);
+    const commands = { run: async (command: Command, progress: Parameters<typeof inner.run>[1]) => {
+      if (command.command === 'bash') unitStarted = Date.now();
+      return inner.run(command, progress);
+    } };
+    const kubectl = kubectlOn(cluster);
+    let nodeLooks = 0;
+    const reporting: Kubectl = async (args) => {
+      if (args[1] === 'nodes' && (nodeLooks += 1) === 3) cluster.node = `True ${new Date(unitStarted + 1000).toISOString()}`;
+      return kubectl(args);
+    };
+    await runSteps([k3sServiceStep(k3sThroughClusterSh(root), () => reporting)], { commands, ...noPause }, memoryReporter());
+    expect(ran).toEqual(['/opt/koala/scripts/cluster.sh create provisioning-lunorica']);
+    expect(nodeLooks).toBeGreaterThan(2);
   });
 
   it('is left alone when its unit is active and it answers', async () => {
