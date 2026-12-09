@@ -900,9 +900,6 @@ export const DECISIONS: Decision[] = [
       { at: '2026-12-06T22:32', text: 'go with 1, fix it after hosting, don\'t stop on these kinda questions, do the recomended and we can revist after the release' },
     ],
     reading: 'Until root is hosted, a question like whether a test that swings with the network goes on the known-slow list now and is fixed after hosting is not stopped on: Claude does what it recommends, records it, and it is revisited after the release. Root\'s log collector test, which fetches promtail\'s chart from the internet on every run and so swings from 26 to 62 s, goes on the known-slow list until it pulls through the run\'s local caches.',
-    grows: [
-      { path: 'tests/tiers/slow.json', rule: '*', from: 7, to: 8 },
-    ],
   },
   {
     id: 'upgrade-gap-until-hosted',
