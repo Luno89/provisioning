@@ -1,4 +1,9 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { parse } from 'yaml';
+import { ROOT_CADDY_MOUNTS, ROOT_CADDYFILE_INSIDE } from '@koala/environments/caddy';
+import { REPO } from '../testing/root-services-world.js';
 import { ROOT_SERVICE_NAMES, rootServicesAsked, rootServicesAt, rootServiceSteps, rootServicesIn } from './root-services.js';
 
 const KEY = 'k'.repeat(64);
@@ -10,7 +15,12 @@ describe('root\'s services, as steps', () => {
     expect(services.mongo).toEqual({ files: ['/opt/nowrinkles/docker-compose.mongo.yml'], address: '127.0.0.1:27017' });
     expect(services.headscale).toEqual({ files: ['/opt/nowrinkles/docker-compose.headscale.yml'], url: 'http://127.0.0.1:8080' });
     expect(services.registry).toEqual({ files: ['/opt/nowrinkles/docker-compose.registry.yml'], push: '127.0.0.1:5000' });
-    expect(services.caddy).toEqual({ files: ['/opt/nowrinkles/docker-compose.caddy.yml'], admin: { socket: '/run/koala-caddy/admin.sock' } });
+    expect(services.caddy).toEqual({
+      files: ['/opt/nowrinkles/docker-compose.caddy.yml'],
+      admin: { socket: '/run/koala-caddy/admin.sock' },
+      caddyfile: '/opt/nowrinkles/Caddyfile',
+      routes: ['/opt/nowrinkles/apps/backend/data/caddy/apps', '/opt/nowrinkles/apps/backend/data/caddy/instances', '/opt/nowrinkles/apps/backend/data/caddy/instance-sites'],
+    });
   });
 
   it('are the steps of the services named, in the order named, Temporal\'s keys before Temporal and each step once', () => {
@@ -34,5 +44,12 @@ describe('what the entry is asked to start', () => {
     expect(() => rootServicesAsked(['--compose', 'docker compose', 'mail'])).toThrow(`mail is not one of root's services; ${usage}`);
     expect(() => rootServicesAsked(['temporal'])).toThrow(`name the compose program to run them with; ${usage}`);
     expect(() => rootServicesAsked(['--compose', 'docker compose'])).toThrow(`name at least one service; ${usage}`);
+  });
+
+  it('mounts into Caddy what the container a test layer runs mounts, so a proof on one holds for the other', () => {
+    const compose = parse(readFileSync(join(REPO, 'docker-compose.caddy.yml'), 'utf8')) as { services: { caddy: { volumes: string[] } } };
+    const inside = new Map(compose.services.caddy.volumes.map((volume) => { const [, target = '', flags = ''] = volume.split(':'); return [target, flags.split(',').sort().join(',')] as const; }));
+    expect(inside.get(ROOT_CADDYFILE_INSIDE)).toBe('ro,z');
+    for (const mount of ROOT_CADDY_MOUNTS) expect(inside.get(mount.inside), mount.inside).toBe(mount.writable ? 'z' : 'ro,z');
   });
 });

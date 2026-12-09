@@ -11,6 +11,10 @@
       "types": "./src/index.ts",
       "default": "./src/index.ts"
     },
+    "./caddy": {
+      "types": "./src/caddy/index.ts",
+      "default": "./src/caddy/index.ts"
+    },
     "./mongo": {
       "types": "./src/mongo/index.ts",
       "default": "./src/mongo/index.ts"

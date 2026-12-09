@@ -2,12 +2,13 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { machineScript } from '@koala/provision';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Ran } from './collect.js';
 import type { Graph } from './graph.js';
 import { judge } from './join.js';
 import { shellEnds } from './shell-edges.js';
-import { runScript, scriptExcerpt, shellRan, traceInto, type ShellRun } from './shell-trace.js';
+import { runAssembled, runScript, scriptExcerpt, shellRan, traceInto, type ShellRun } from './shell-trace.js';
 
 const ROOT = join(import.meta.dirname, '..', '..');
 const SCRIPT = 'tests/coupling/fixture-shell/scripts/report.sh';
@@ -43,6 +44,20 @@ describe('scripts run under tests, traced line by line', () => {
     expect(ran.status, ran.stderr).toBe(0);
     expect(ran.stdout).toBe('curl -sS -d from-an-excerpt http://root/api/things\n');
     expect(ranLines(shellRan(join(dir, 'run.trace'), ROOT), SCRIPT)).toEqual(['7-8', '9-9']);
+  });
+
+  it('attributes a script root assembles from its own file and the one it puts in to those files\' own lines', () => {
+    const template = join(ROOT, 'tests/coupling/fixture-shell/scripts/served.sh');
+    const inserted = join(ROOT, 'tests/coupling/fixture-shell/scripts/inserted.sh');
+    const assembled = join(dir, 'assembled.sh');
+    writeFileSync(assembled, machineScript(readFileSync(template, 'utf8'), readFileSync(inserted, 'utf8'), 'http://root'));
+    const ran = run(runAssembled(assembled, { template, inserted, mark: '__FETCHED__' }, [], { posix: true }));
+    expect(ran.status, ran.stderr).toBe(0);
+    expect(ran.stdout).toBe('one\ntwo\n');
+    const lines = shellRan(join(dir, 'run.trace'), ROOT);
+    expect(ranLines(lines, 'tests/coupling/fixture-shell/scripts/served.sh')).toEqual(['2-2', '4-4', '5-5']);
+    expect(ranLines(lines, 'tests/coupling/fixture-shell/scripts/inserted.sh')).toEqual(['2-2']);
+    expect(Object.keys(lines).filter((file) => file.includes('assembled'))).toEqual([]);
   });
 
   it('runs scripts untouched when coverage is off', () => {

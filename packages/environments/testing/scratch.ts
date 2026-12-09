@@ -10,7 +10,7 @@ export interface Scratch<Ctx> {
   folder(): Promise<string>;
 }
 
-export function scratch<Ctx>(prefix: string, ctx: Ctx): Scratch<Ctx> {
+export function scratch<Ctx>(prefix: string, ctx: Ctx, root: string = tmpdir()): Scratch<Ctx> {
   const started: Step<Ctx>[] = [];
   const folders: string[] = [];
   afterEach(async () => {
@@ -20,7 +20,7 @@ export function scratch<Ctx>(prefix: string, ctx: Ctx): Scratch<Ctx> {
   return {
     started,
     async folder() {
-      const made = await mkdtemp(join(tmpdir(), prefix));
+      const made = await mkdtemp(join(root, prefix));
       folders.push(made);
       return made;
     },

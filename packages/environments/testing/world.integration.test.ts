@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { sharedTmp } from '@koala/engine-core/testing/shared';
+import { SHARED_VARIABLE, sharedTmp } from '@koala/engine-core/testing/shared';
 import { portToHandOn } from '@koala/engine-core/testing/ports';
 import { localCommands, removeSteps, runSteps, waiting, waitUntil } from '@koala/provision';
 import { memoryReporter, stepFailureOf, THIS_CHECKOUT } from '@koala/provision/testing';
@@ -379,6 +379,16 @@ describe('the plan a world says', () => {
     expect(process.env.TMPDIR).not.toBe(own[0]);
     await remove();
     expect(own.some((folder) => existsSync(folder))).toBe(false);
+  });
+
+  it('makes a run started inside another run\'s folder under the same root, never a root nested in the run\'s folder', async () => {
+    const { outer, disk } = await privateWorld();
+    const parent = runFolder({ root: join(outer, TESTS_FOLDER), checkout: THIS_CHECKOUT, pid: 1, started: '' });
+    const env: NodeJS.ProcessEnv = { TMPDIR: parent, [SHARED_VARIABLE]: outer };
+    const remove = await startWorld({ sweep: false, disk, env, say: () => undefined });
+    expect(env.TMPDIR).toBe(runFolder({ root: join(outer, TESTS_FOLDER), checkout: THIS_CHECKOUT, pid: process.pid, started: '' }));
+    expect(env.TMPDIR!.slice(join(outer, TESTS_FOLDER).length)).not.toContain(TESTS_FOLDER);
+    await remove();
   });
 
   it('plans a gone run\'s folder exactly when the sweep removes it: this checkout\'s, a gone checkout\'s, and not a live checkout\'s', async () => {

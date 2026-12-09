@@ -932,4 +932,78 @@ export const DECISIONS: Decision[] = [
     ],
     reading: 'Provisional, Claude\'s calls to review: mesh, routing, root-metrics and instance share one world, a root bootstrapped once with the inputs they need and one owner\'s Koala on a machine, built once and held by one process while they run in that order; each puts back what it changed and ends on a check that the world is as the next expects, so blame lands on the suite that broke it; after one fails, the rest are not run and get no record. release-live and restore-live keep worlds of their own, as they upgrade or destroy root. hardening-live stays a release step, run beside the world when memory allows. A suite run alone builds the same world through the same code.',
   },
+  {
+    id: 'root-ready-stays-measured',
+    subject: 'whether root keeps checking its own cluster while it says it is ready',
+    terms: ['1 - yes'],
+    words: [
+      { at: '2026-12-08T22:42', text: '1 - yes, 2 - yes' },
+    ],
+    reading: 'Asked: should root keep checking its cluster while ready, so ready cannot go stale? Yes: root measures its cluster again while ready, on the rhythm every dependency is measured on, and stops saying ready the moment its cluster stops answering.',
+  },
+  {
+    id: 'koala-ready-when-root-serves-it',
+    subject: 'when a person\'s Koala is shown as ready',
+    terms: ['2 - yes'],
+    words: [
+      { at: '2026-12-08T22:42', text: '1 - yes, 2 - yes' },
+    ],
+    reading: 'Asked: should a Koala show ready only once root\'s address for it actually serves it? Yes: a Koala is ready only once its address on root answers it through root\'s routing, not only once its pods are up.',
+  },
+  {
+    id: 'one-kubectl-for-packages-and-backend',
+    subject: 'how the code that brings a cluster up in a package runs kubectl, beside ClusterAccess in the backend',
+    terms: ['move what we can'],
+    words: [
+      { at: '2026-12-08T22:54', text: 'way we should probably move what we can' },
+    ],
+    reading: 'Asked: the k3s description in packages/environments, like packages/provision before it, runs kubectl itself because ClusterAccess lives in the backend and packages cannot import apps; move the part of ClusterAccess that runs kubectl and helm into a package so all three share one, or write an exception into the rule? Move what can be moved: the part that runs kubectl and helm against a cluster becomes one package that ClusterAccess, provision and environments all use, and the lint rule stays that nothing else runs them.',
+  },
+  {
+    id: 'readiness-never-only-final-signals',
+    subject: 'what ends a wait for something that will never be ready, and how Kubernetes readiness is judged',
+    terms: ['only truly final signals', 'go watcher poc'],
+    words: [
+      { at: '2026-12-09T00:26', text: 'only truly final signals, do the go watcher poc' },
+    ],
+    reading: 'Asked: Kubernetes tools (kstatus, behind Helm 4 and Flux) settle "ready" but end a wait that can never succeed with the caller\'s timeout or the Deployment progress deadline; accept that deadline as the one clock, or only truly final signals? Only truly final signals: a crash loop, a pod that cannot be scheduled, a failed Job, an image that does not exist or is not authorized; anything else stays not ready yet with why, until the person acts. Next: a proof of concept of a pinned build of the Go kstatus watcher reporting to Koala, run against a real k3s with each failure caused for real.',
+  },
+  {
+    id: 'readiness-final-layer-in-typescript',
+    subject: 'where the judge of truly final signals lives beside the kstatus watcher',
+    terms: ['Your take sounds good'],
+    words: [
+      { at: '2026-12-09T00:54', text: '2 - Your take sounds good' },
+    ],
+    reading: 'Asked: the final layer in Go next to kstatus, or in TypeScript over a thin Go stream? The Go part stays thin: kstatus and the watch, code Koala did not write, built apart, pinned, streaming what it sees. The judge of truly final signals is Koala\'s own TypeScript in provision, unit-tested with Koala\'s tools, and the same judge serves what is not in Kubernetes (Docker events, Mongo, Temporal).',
+  },
+  {
+    id: 'readiness-crash-judged-by-learned-behaviour',
+    subject: 'when a crash loop is final, judged by how the thing usually behaves',
+    terms: ['netflix style backoff timeout', "starting estimate in the app's description"],
+    words: [
+      { at: '2026-12-09T00:54', text: "1 - can we keep track of dependencies behaviour and do the netflix style backoff timeout we've implemented other places?" },
+      { at: '2026-12-09T00:56', text: "starting estimate in the app's description, go ahead" },
+      { at: '2026-12-09T01:00', text: 'probably should be per machine' },
+    ],
+    reading: 'The owner\'s exception to only truly final signals, a learned clock: Koala records how each thing behaves (time from start to ready, crashes before ready, how long what it depends on takes), per app and version on each machine (asked per machine or shared across the person\'s machines: per machine), as history shown to the person. A crash loop is not ready while it has crashed for less than twice its usual time to ready, as the in-flight limit takes its tolerance; past that, crashing the same way twice (same exit code, same last log line) is final, saying both. The usual time is learned slowly; the first time, the app\'s own description gives the starting estimate. Taking longer than usual goes to Needs attention without ending anything.',
+  },
+  {
+    id: 'app-ready-when-its-check-answers',
+    subject: 'when an app a person deployed is ready',
+    terms: ['yes, that matches'],
+    words: [
+      { at: '2026-12-09T01:08', text: 'yes, that matches, go ahead' },
+    ],
+    reading: 'Asked: every app is ready when its workloads are ready and its own health check answers, named in its description (vLLM\'s /health); a public app must also answer at its public address, asked by the person\'s Koala out and back through root; the check keeps running after ready, so a broken route turns the app not ready under Needs attention. Yes.',
+  },
+  {
+    id: 'no-ship-until-one-run',
+    subject: 'whether ship runs daily while ship and the release are being made one run',
+    terms: ["I don't think we need ship"],
+    words: [
+      { at: '2026-12-09T01:15', text: "I don't think we need ship untill we finish this work, we're combining ship and release right?" },
+    ],
+    reading: 'The daily ship (owner, 2026-12-01) is held until the test-worlds work makes ship and the release one run (its Task 22) and that run is proven (its Task 23). Until then work is checked with the tiers and the suites it touches, and nothing is pushed to main by ship.',
+  },
 ];
