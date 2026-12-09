@@ -238,6 +238,6 @@ describe('work asked for when the backend died before it started', () => {
     expect(shop).toMatchObject({ status: 'running', temporalWorkflowId: `app-${shop?.id}-1` });
     expect(deployments.get('grown')).toMatchObject({ status: 'running', storage: { data: '20Gi' }, temporalWorkflowId: 'app-grown-1' });
     expect(deployments.get('synced')).toMatchObject({ status: 'unhealthy', healthReason: 'its pod cannot pull its image', temporalWorkflowId: 'app-synced-1' });
-    expect(await db.releases.getPipelineRuns()).toEqual([expect.objectContaining({ status: 'succeeded', imageTag: 'reg/bo/shop:bbb', temporalWorkflowId: `pipeline-run-p1-${'c'.repeat(40)}` })]);
+    expect(await db.releases.getPipelineRuns()).toEqual([expect.objectContaining({ status: 'succeeded', imageTag: 'reg/bo/shop:bbb', temporalWorkflowId: `pipeline-run-p1-${'c'.repeat(40)}-1` })]);
   });
 });

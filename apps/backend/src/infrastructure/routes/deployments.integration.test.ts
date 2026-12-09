@@ -117,11 +117,12 @@ describe('patching config', () => {
     expect(refused).toMatchObject({ status: 400, data: { error: 'someone/their-own-model\'s chat template has no tool call format Koala knows: pick a parser, or turn tool calling off' } });
   });
 
-  it('reports Temporal being down as 503, not as a bad patch', async () => {
+  it('answers 202 waiting for Temporal, with its state, when the sync cannot start yet, not a bad patch', async () => {
     const { h, svc } = await mount();
-    svc.temporalBridge.updateConfigAndSync.mockRejectedValue(new Error('no worker') as never);
-    const err = await axios.patch<unknown>(h.url('/api/deployments/d1/config'), { replicas: 2 }, ANY_STATUS);
-    expect(err.status).toBe(503);
+    const waiting = { dependency: 'temporal' as const, name: 'Temporal', since: '2026-12-09T10:00:00.000Z', reason: 'it refused the connection (ECONNREFUSED)' };
+    svc.temporalBridge.updateConfigAndSync.mockResolvedValue({ id: 'app-d1-2', waiting } as never);
+    const answer = await axios.patch<unknown>(h.url('/api/deployments/d1/config'), { replicas: 2 }, ANY_STATUS);
+    expect(answer).toMatchObject({ status: 202, data: { state: 'waiting', waiting } });
   });
 });
 

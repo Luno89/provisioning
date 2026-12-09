@@ -1,5 +1,5 @@
 import type { WorkflowClient } from '@temporalio/client';
-import { DemoWorkflow } from './workflows/index.js';
+import { DemoWorkflow, OtherWorkflow } from './workflows/index.js';
 
 const OTHER = 'OtherWorkflow';
 type Named = 'DemoWorkflow' | 'OtherWorkflow';
@@ -27,4 +27,10 @@ export async function byAnyName(client: WorkflowClient, picked: string): Promise
 
 export function notTemporal(list: { start: (name: string) => void }): void {
   list.start('DemoWorkflow');
+}
+
+const BY_KEY = { demo: DemoWorkflow, other: OtherWorkflow } as const;
+
+export async function byTable(client: WorkflowClient, key: keyof typeof BY_KEY): Promise<void> {
+  await client.start(BY_KEY[key], options);
 }
