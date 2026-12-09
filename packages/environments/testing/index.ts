@@ -1,4 +1,5 @@
 export { goneRuns, goneRunsOf, leftoversStep, strayActions, sweepGoneRuns, SWEEP_STEP, type LeftoversOptions } from './leftovers.js';
+export { layerPlace } from './layer-place.js';
 export { testMongoPlace } from './mongo-place.js';
 export { pinnedImage } from './pinned-image.js';
 export { ROOT_CADDY_IMAGE, ROOT_CADDYFILE, caddyHostsServed, runCaddyFolder, testCaddyPlace, type TestCaddyOptions } from './caddy-place.js';

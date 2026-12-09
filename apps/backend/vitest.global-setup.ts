@@ -1,9 +1,7 @@
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import type { TestProject } from 'vitest/node';
 import { recordOf, runStamp, type WorldContext } from '@koala/environments';
 import { mongo as mongoDependency, mongoProcess, mongoProcessStep, type MongoPlace } from '@koala/environments/mongo';
-import { applyWorld, testMongoPlace } from '@koala/environments/testing';
+import { applyWorld, layerPlace, testMongoPlace } from '@koala/environments/testing';
 import { namedSetup } from '@koala/environments/testing';
 
 declare module 'vitest' {
@@ -15,7 +13,7 @@ declare module 'vitest' {
 }
 
 export default namedSetup('Mongo, the layer\'s own', async (project: TestProject): Promise<() => Promise<void>> => {
-  const place = await testMongoPlace(join(tmpdir(), `mongo-${project.name}`));
+  const place = await testMongoPlace(layerPlace('mongo', project.name));
   const mongo = mongoProcess(place);
   const remove = await applyWorld([{ record: recordOf(mongoDependency, place), step: mongoProcessStep<WorldContext>(mongo) }]);
   mongo.onEnded((why) => {
