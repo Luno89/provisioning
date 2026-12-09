@@ -4,6 +4,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 
 export const RUN_VARIABLE = 'KOALA_TEST_RUN';
+export const WORLD_VARIABLE = 'KOALA_TEST_WORLD';
 export const TESTS_FOLDER = 'koala-tests';
 export const DISK_TESTS = join(homedir(), '.cache', TESTS_FOLDER);
 
