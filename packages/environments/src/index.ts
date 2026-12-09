@@ -1,5 +1,5 @@
 export { DEPENDENCY_MODULES, describedBy, descriptionOf, RecordRefused, registerDescription, stepOf, type Description, type RemovableWhenAbsent, type StepRecord, type WorldContext } from './registry.js';
 export { defineDependency, recordOf, type Dependency, type DependencyStep } from './dependency.js';
-export { alive, DISK_TESTS, runEnv, runFolder, runOf, runOfEnv, runStamp, RUN_VARIABLE, TESTS_FOLDER, vmFolderOf, type TestRun } from './run.js';
+export { alive, DISK_TESTS, runEnv, runFolder, runOf, runOfEnv, runStamp, RUN_VARIABLE, TESTS_FOLDER, WORLD_VARIABLE, vmFolderOf, type TestRun } from './run.js';
 export { appliedOf, appliedStep, leftStepOf, recordApplied, recordApplying, runFolderStep, sameRecord, type AppliedState, type Recorded } from './applied.js';
 export { planSaid, planWorld, type GoneRun, type PlannedAction } from './plan.js';

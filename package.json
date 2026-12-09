@@ -45,7 +45,7 @@
     "test:contract": "tsx tests/tiers/run-layer.ts contract",
     "test:dependency": "tsx tests/tiers/run-layer.ts dependency",
     "test:container": "tsx tests/tiers/run-layer.ts container",
-    "test:integration": "tsx tests/tiers/room.ts && npm run test:integration -w packages/context-engine -w packages/engine-core -w packages/agent-engine -w apps/frontend -w apps/backend -w apps/local-agent -w packages/cdktf-infra -w packages/provision -w packages/environments",
+    "test:integration": "tsx tests/tiers/room.ts && tsx tests/tiers/run-layer.ts integration",
     "test:integration:coupled": "tsx tests/coupling/gather.ts",
     "test:status": "tsx tests/lib/test-status.ts",
     "test:e2e": "tsx tests/e2e.ts",

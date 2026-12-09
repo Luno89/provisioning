@@ -3,6 +3,8 @@ import { spawn } from 'node:child_process';
 import { appendFileSync, existsSync, readdirSync, readFileSync, rmSync, copyFileSync } from 'node:fs';
 import { keptOnce } from './file-lock.js';
 import { join, resolve } from 'node:path';
+import { inject } from 'vitest';
+import type { Step } from '@koala/provision';
 import { createDisposableVm, type DisposableVm } from './disposable-vm.js';
 import { until, waiting } from './until.js';
 
@@ -87,30 +89,52 @@ async function repositoryRevisions(): Promise<string[]> {
   return revisions;
 }
 
-export async function rootBase(): Promise<string> {
+declare module 'vitest' {
+  export interface ProvidedContext {
+    rootBase?: string;
+  }
+}
+
+export const NO_ROOT_BASE = 'no base image of root was built for this layer: the container layer builds it once before its tests (tests/root-steps/root-base-setup.ts), and a hook never builds one';
+
+async function buildRootBase(into: string): Promise<void> {
+  const vm = await createDisposableVm('root-base', { os: 'almalinux-10', memoryMB: 4096, cpus: 2, diskGB: 40, imageCaches: false });
+  try {
+    await pushScripts(vm);
+    const built = await inStepVm(vm, `sudo bash ${STEP_REPO}/scripts/root-node/almalinux.sh /etc/os-release && sudo bash ${STEP_REPO}/scripts/root-node/packages.sh && sudo dnf -y -q upgrade --security 'kernel*'`);
+    if (built.code !== 0) throw new Error(`root's packages did not install on the base image (${built.code}):\n${built.out.slice(-4000)}`);
+    await inStepVm(vm, 'sudo rm -rf /opt/koala-steps && sudo sync && sudo poweroff');
+    if (!vm.exited) throw new Error('the base image VM was not started by this process, so its power-off cannot be heard');
+    await vm.exited;
+    copyFileSync(join(vm.state.workDir, 'disk.qcow2'), into);
+  } finally {
+    await vm.destroy();
+  }
+}
+
+export interface RootBase { path: string; step: Step<unknown> }
+
+export async function rootBase(): Promise<RootBase> {
   const name = `${BASE_PREFIX}${rootBaseKey(BUILT_FROM.map((file) => readFileSync(join(ROOT, file))), await repositoryRevisions())}.qcow2`;
-  const base = join(CACHE, name);
-  if (existsSync(base)) return base;
-  await keptOnce(base, "root's base image", async (into) => {
-    const vm = await createDisposableVm('root-base', { os: 'almalinux-10', memoryMB: 4096, cpus: 2, diskGB: 40, imageCaches: false });
-    try {
-      await pushScripts(vm);
-      const built = await inStepVm(vm, `sudo bash ${STEP_REPO}/scripts/root-node/almalinux.sh /etc/os-release && sudo bash ${STEP_REPO}/scripts/root-node/packages.sh && sudo dnf -y -q upgrade --security 'kernel*'`);
-      if (built.code !== 0) throw new Error(`root's packages did not install on the base image (${built.code}):\n${built.out.slice(-4000)}`);
-      await inStepVm(vm, 'sudo rm -rf /opt/koala-steps && sudo sync && sudo poweroff');
-      if (!vm.exited) throw new Error('the base image VM was not started by this process, so its power-off cannot be heard');
-      await vm.exited;
-      copyFileSync(join(vm.state.workDir, 'disk.qcow2'), into);
-    } finally {
-      await vm.destroy();
-    }
-  });
-  for (const older of readdirSync(CACHE).filter((file) => file.startsWith(BASE_PREFIX) && file !== name && file.endsWith('.qcow2'))) rmSync(join(CACHE, older), { force: true });
-  return base;
+  const path = join(CACHE, name);
+  return {
+    path,
+    step: {
+      id: 'root-base-image',
+      title: `root's base image ${name}, kept between runs`,
+      check: async () => (existsSync(path) ? { done: true } : { done: false, why: `${path} is not built for today's scripts, pins and AlmaLinux repositories` }),
+      async apply() {
+        await keptOnce(path, "root's base image", buildRootBase);
+        for (const older of readdirSync(CACHE).filter((file) => file.startsWith(BASE_PREFIX) && file !== name && file.endsWith('.qcow2'))) rmSync(join(CACHE, older), { force: true });
+      },
+    },
+  };
 }
 
 export async function stepVm(name: string, options: { reboots?: boolean } = {}): Promise<DisposableVm> {
-  const vm = await createDisposableVm(name, { os: 'almalinux-10', memoryMB: 4096, cpus: 2, diskGB: 40, baseImage: await rootBase(), imageCaches: false, ...(options.reboots ? { reboots: true } : {}) });
+  const baseImage = inject('rootBase');
+  if (!baseImage) throw new Error(NO_ROOT_BASE);
+  const vm = await createDisposableVm(name, { os: 'almalinux-10', memoryMB: 4096, cpus: 2, diskGB: 40, baseImage, imageCaches: false, ...(options.reboots ? { reboots: true } : {}) });
   await pushScripts(vm);
   return vm;
 }

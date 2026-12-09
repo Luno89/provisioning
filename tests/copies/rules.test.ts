@@ -44,6 +44,14 @@ describe('the baseline', () => {
     expect(against([moved, today[1]!], carried.baseline)).toEqual({ added: [], fixed: [] });
   });
 
+  it('carries a copy inside a file that moved to another test layer, the layer being no part of which file it is', () => {
+    const inUnit = copy('graph.test.ts', 'graph.test.ts');
+    const inComponent = copy('graph.component.test.ts', 'graph.component.test.ts');
+    const carried = movedIn(counted([inUnit]), [inComponent]);
+    expect(carried.moves).toEqual([{ from: keyOf(inUnit), to: keyOf(inComponent), count: 1 }]);
+    expect(against([inComponent], carried.baseline)).toEqual({ added: [], fixed: [] });
+  });
+
   it('carries nothing whose tokens changed or whose both files are new', () => {
     expect(movedIn(baseline, [copy('a.ts', 'renamed.ts', 'changed()'), today[1]!]).moves).toEqual([]);
     expect(movedIn(baseline, [copy('p.ts', 'q.ts'), today[1]!]).moves).toEqual([]);

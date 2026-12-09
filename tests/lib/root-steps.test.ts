@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mappedTrace, repositoriesOf, revisionOf, rootBaseKey } from './root-steps.js';
+import { mappedTrace, repositoriesOf, revisionOf, rootBaseKey, stepVm } from './root-steps.js';
 
 describe('a shell trace taken inside a step VM', () => {
   it('names this repo\'s files where it named the VM\'s copy of them, and keeps every other line', () => {
@@ -36,5 +36,11 @@ describe('the base image the root step VMs start from', () => {
       { name: 'BaseOS', url: 'https://repo.almalinux.org/almalinux/10/BaseOS/x86_64/os/repodata/repomd.xml' },
       { name: 'AppStream', url: 'https://repo.almalinux.org/almalinux/10/AppStream/x86_64/os/repodata/repomd.xml' },
     ]);
+  });
+});
+
+describe('a step VM', () => {
+  it('is made only on the base image its layer built once before its tests, and never builds one in a hook', async () => {
+    await expect(stepVm('step-without-a-base')).rejects.toThrow('no base image of root was built for this layer: the container layer builds it once before its tests (tests/root-steps/root-base-setup.ts), and a hook never builds one');
   });
 });

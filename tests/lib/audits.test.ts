@@ -22,6 +22,15 @@ describe('a test that fails twice', () => {
     expect(owedAudits(failures, () => undefined)).toEqual(['routes-live']);
   });
 
+  it('counts the failures of a file that moved to another test layer as one test, the layer being no part of which test it is', () => {
+    const before = 'tests/coupling/ends.integration.test.ts';
+    const after = 'tests/coupling/ends.component.test.ts';
+    const failures = withFailure(withFailure({}, before, { at: '2026-12-01T00:00:00Z' }), after, { at: '2026-12-02T00:00:00Z' });
+    expect(owedAudits(failures, () => undefined)).toEqual([after]);
+    expect(owedAudits(failures, (name) => (name === before ? '2026-12-03T00:00:00Z' : undefined))).toEqual([]);
+    expect(owedAudits(withFailure(failures, after, { at: '2026-12-04T00:00:00Z' }), (name) => (name === before ? '2026-12-01T12:00:00Z' : undefined))).toEqual([after]);
+  });
+
   it('names where the audit goes, and says what to do', () => {
     expect(auditFileOf('routes-live')).toBe('tests/audits/routes-live.md');
     expect(auditFileOf('apps/backend/src/extensions/grove/grove-run.integration.test.ts')).toBe('tests/audits/apps_backend_src_extensions_grove_grove-run.integration.test.ts.md');

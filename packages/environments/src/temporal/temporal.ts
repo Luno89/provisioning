@@ -129,16 +129,50 @@ function handshake(address: string, ca: Buffer): Promise<void> {
   });
 }
 
+const refusedHandshake = (refused: unknown): Error => {
+  const handshaking = failureOf(refused);
+  return handshaking.kind === 'final' ? new Error(`Temporal's certificate is refused: ${handshaking.reason}`) : stillDown(`it takes no connections yet: ${handshaking.reason}`);
+};
+
+const HTTP2_PREFACE = Buffer.concat([Buffer.from('PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n'), Buffer.from([0, 0, 0, 4, 0, 0, 0, 0, 0])]);
+const SETTINGS_FRAME = 4;
+const OPENING_LIMIT_MS = 10_000;
+const NO_GRPC_YET = 'its TLS handshake completes, but its gRPC connection did not open yet';
+
+function opensHttp2(address: string, ca: Buffer): Promise<void> {
+  const split = address.lastIndexOf(':');
+  return new Promise((resolve, reject) => {
+    let secured = false;
+    let heard = Buffer.alloc(0);
+    const socket = tlsConnect({ host: address.slice(0, split), port: Number(address.slice(split + 1)), ca, ALPNProtocols: ['h2'] }, () => {
+      secured = true;
+      socket.write(HTTP2_PREFACE);
+    });
+    socket.setTimeout(OPENING_LIMIT_MS, () => {
+      socket.destroy();
+      reject(stillDown(`${secured ? NO_GRPC_YET : 'it takes no connections yet'}: nothing came within the ${OPENING_LIMIT_MS / 1000} s a connection may take to open`));
+    });
+    socket.on('data', (chunk: Buffer) => {
+      heard = Buffer.concat([heard, chunk]);
+      if (heard.length < 9) return;
+      socket.destroy();
+      if (heard[3] === SETTINGS_FRAME) resolve();
+      else reject(stillDown(`${NO_GRPC_YET}: its first frame is not HTTP/2's settings`));
+    });
+    socket.once('error', (err) => reject(secured ? stillDown(`${NO_GRPC_YET}: ${err.message}`) : refusedHandshake(err)));
+    socket.once('close', () => reject(stillDown(`${NO_GRPC_YET}: it closed the connection after the handshake`)));
+  });
+}
+
 async function whyNotConnected(address: string, ca: Buffer, err: unknown): Promise<Error> {
   const connecting = failureOf(err);
   if (connecting.kind === 'final') return err instanceof Error ? err : new Error(String(err));
   try {
     await handshake(address, ca);
   } catch (refused) {
-    const handshaking = failureOf(refused);
-    return handshaking.kind === 'final' ? new Error(`Temporal's certificate is refused: ${handshaking.reason}`) : stillDown(`it takes no connections yet: ${handshaking.reason}`);
+    return refusedHandshake(refused);
   }
-  return stillDown(`its TLS handshake completes, but its gRPC connection did not open yet: ${connecting.reason}`);
+  return stillDown(`${NO_GRPC_YET}: ${connecting.reason}`);
 }
 
 export const TEMPORAL_SYSTEM_QUEUE = 'temporal-sys-tq-scanner-taskqueue-0';
@@ -150,6 +184,7 @@ const systemAdmin = (temporal: TemporalAt): string => temporalToken(temporal.key
 export function temporalAnswers(temporal: TemporalAt): () => Promise<StepState> {
   return async () => {
     const dial = dialOf(temporal, 'read');
+    await opensHttp2(temporal.address, Buffer.from(dial.tls.ca));
     let connection: Connection;
     try {
       connection = await connectTemporal(dial, 'client');

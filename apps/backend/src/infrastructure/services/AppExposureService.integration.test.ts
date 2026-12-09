@@ -83,7 +83,7 @@ beforeAll(async () => {
 afterAll(async () => {
   if (edge) await removeSteps([edge.step], edgeCtx, memoryReporter());
   await k3s.stop();
-}, 0);
+});
 
 const MACHINE = { id: 'machine-desk', name: 'desk', provider: 'machine', machineId: 'desk', status: 'healthy', ownerId: 'bo', createdAt: 't' } as ClusterMetadata;
 let shopOnDesk: Promise<string> | undefined;

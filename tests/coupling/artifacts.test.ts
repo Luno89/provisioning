@@ -1,5 +1,6 @@
+import { RUN_VARIABLE, runEnv, runStamp, type TestRun } from '@koala/environments';
 import { describe, expect, it } from 'vitest';
-import { gatherEnv, judgedGather, type Gathered } from './artifacts.js';
+import { failedReport, gatherEnv, gatherSummary, gatherWorkspace, judgedGather, layerScripts, type Gathered, type LayerRun } from './artifacts.js';
 
 const gathered: Gathered = { artifact: 'in-process', source: 'abc', commit: '698bc7368c21', at: '2026-11-23T12:31:00.000Z', workspaces: ['backend'], complete: true, timings: {} };
 
@@ -19,11 +20,72 @@ describe('which gathered runs the coupler judges', () => {
 });
 
 describe('the environment the gather runs tests in', () => {
+  const run: TestRun = { root: '/tests', checkout: '/checkout', pid: 4242, started: '99' };
+
   it('runs workflows sandboxed as production does, even when the shell asked for Temporal debug mode', () => {
-    expect(gatherEnv({ PATH: '/bin', TEMPORAL_DEBUG: '1' }, '/runs')).toEqual({ PATH: '/bin', COUPLING_COVERAGE: '/runs' });
+    expect(gatherEnv({ PATH: '/bin', TEMPORAL_DEBUG: '1' }, '/runs', run)).toEqual({ PATH: '/bin', COUPLING_COVERAGE: '/runs', ...runEnv(run) });
   });
 
   it('gathers nothing when the run is not covered, whatever the shell carried', () => {
-    expect(gatherEnv({ PATH: '/bin', COUPLING_COVERAGE: '/old', TEMPORAL_DEBUG: '1' }, undefined)).toEqual({ PATH: '/bin' });
+    expect(gatherEnv({ PATH: '/bin', COUPLING_COVERAGE: '/old', TEMPORAL_DEBUG: '1' }, undefined, run)).toEqual({ PATH: '/bin', ...runEnv(run) });
+  });
+
+  it('gives each layer it starts the gather\'s run, so a layer started by the gather knows its run\'s stamp as one started by run-layer does', () => {
+    expect(runStamp(gatherEnv({ PATH: '/bin' }, '/runs', run))).toBe(runStamp(runEnv(run)));
+    expect(gatherEnv({ [RUN_VARIABLE]: 'an outer run' }, undefined, run)[RUN_VARIABLE]).toBe(runEnv(run)[RUN_VARIABLE]);
+  });
+});
+
+describe('what a failed workspace gather says', () => {
+  it('names each failing file and test under the workspace, and says so when the run recorded none', () => {
+    expect(failedReport('backend', 'a.test.ts > one: boom\nb.test.ts: setup broke\n')).toBe('backend failed in:\n  a.test.ts > one: boom\n  b.test.ts: setup broke');
+    expect(failedReport('backend', '')).toBe('backend failed with no failing test or file recorded: read its log');
+  });
+});
+
+describe('the layers a workspace gather runs', () => {
+  it('are the layer scripts its test script names, in order', () => {
+    expect(layerScripts('backend', 'npm run test:unit && npm run test:component && npm run test:container')).toEqual(['test:unit', 'test:component', 'test:container']);
+  });
+
+  it('refuse a test script that is not a chain of layer scripts, since the gather could not run each layer of it', () => {
+    expect(() => layerScripts('environments', 'vitest run')).toThrow('environments\'s test script is "vitest run"; the gather runs each layer it names, so it must be npm run test:<layer> joined by &&');
+    expect(() => layerScripts('coupling', undefined)).toThrow('coupling has no test script; the gather runs each layer it names, so it must be npm run test:<layer> joined by &&');
+  });
+
+  it('runs every layer though an earlier one failed, and the workspace fails with the layers that did', () => {
+    const ran: string[] = [];
+    const run = (script: string, covered: boolean): LayerRun => {
+      ran.push(`${script}${covered ? '' : ' plain'}`);
+      return script === 'test:unit' ? { seconds: 2, passed: false, failed: 'a.test.ts > one: boom\n' } : { seconds: 3, passed: true, failed: '' };
+    };
+    const gathered = gatherWorkspace(['test:unit', 'test:component', 'test:container'], run, false);
+    expect(ran).toEqual(['test:unit', 'test:component', 'test:container']);
+    expect(gathered.timing).toEqual({ seconds: 8, passed: false, layers: { unit: { seconds: 2, passed: false }, component: { seconds: 3, passed: true }, container: { seconds: 3, passed: true } } });
+    expect(gathered.failed).toEqual({ unit: 'a.test.ts > one: boom\n' });
+  });
+
+  it('runs each layer again without coverage when its cost is asked, and keeps both times', () => {
+    const run = (script: string, covered: boolean): LayerRun => ({ seconds: covered ? 4 : 1, passed: covered || script !== 'test:unit', failed: covered ? '' : 'b.test.ts: slow\n' });
+    const gathered = gatherWorkspace(['test:unit', 'test:integration'], run, true);
+    expect(gathered.timing).toEqual({ seconds: 8, plainSeconds: 2, passed: true, layers: { unit: { seconds: 4, plainSeconds: 1, passed: true }, integration: { seconds: 4, plainSeconds: 1, passed: true } } });
+    expect(gathered.failed).toEqual({});
+    expect(gathered.plainFailed).toEqual({ unit: 'b.test.ts: slow\n' });
+  });
+});
+
+describe('what the gather says when it ends', () => {
+  it('gives every layer of every workspace its result, then each failed layer\'s failures', () => {
+    const summary = gatherSummary([
+      { workspace: 'backend', timing: { seconds: 8, passed: false, layers: { unit: { seconds: 2, passed: false }, component: { seconds: 6, plainSeconds: 4, passed: true } } }, failed: { unit: 'a.test.ts > one: boom\n' }, plainFailed: {} },
+      { workspace: 'frontend', timing: { seconds: 1, passed: true, layers: { unit: { seconds: 1, passed: true } } }, failed: {}, plainFailed: { unit: '' } },
+    ]);
+    expect(summary).toBe([
+      'backend unit: FAILED in 2s with coverage',
+      'backend component: passed in 6s with coverage, 4s without',
+      'frontend unit: passed in 1s with coverage',
+      'backend unit failed in:\n  a.test.ts > one: boom',
+      'frontend unit without coverage failed with no failing test or file recorded: read its log',
+    ].join('\n'));
   });
 });

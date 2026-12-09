@@ -54,7 +54,7 @@ describe('the copied-code gate on a workspace of its own', () => {
     expect(Object.keys(baseline())).toEqual([expect.stringMatching(/^src apps\/backend\/src\/totals\.ts <-> packages\/core\/src\/totals\.ts #[0-9a-f]{12}$/)]);
     expect(audit('--seed-baseline').status).toBe(1);
     expect(audit()).toMatchObject({ status: 0 });
-  }, 0);
+  });
 
   it('fails a new copy, naming both files and their lines', () => {
     write('apps/backend/src/labels.ts', LABELS);
@@ -63,7 +63,7 @@ describe('the copied-code gate on a workspace of its own', () => {
     expect(run.status).toBe(1);
     expect(run.out).toMatch(/new copy in src: apps\/backend\/src\/labels\.ts:1-6 <-> packages\/core\/src\/labels\.ts:3-8/);
     expect(Object.keys(baseline())).toHaveLength(1);
-  }, 0);
+  });
 
   it('exempts a marked copy only when the marker names the other file', () => {
     write('packages/core/src/labels.ts', marked('apps/frontend/src/people.ts'));
@@ -72,7 +72,7 @@ describe('the copied-code gate on a workspace of its own', () => {
     expect(wrong.out).toMatch(/packages\/core\/src\/labels\.ts:5 is marked, but its authority does not name apps\/backend\/src\/labels\.ts/);
     write('packages/core/src/labels.ts', marked('apps/backend/src/labels.ts'));
     expect(audit()).toMatchObject({ status: 0 });
-  }, 0);
+  });
 
   it('carries a copy whose file moved, as the same copy', () => {
     renameSync(join(world, 'packages/core/src/totals.ts'), join(world, 'packages/core/src/sums.ts'));
@@ -80,7 +80,7 @@ describe('the copied-code gate on a workspace of its own', () => {
     expect(run.status).toBe(0);
     expect(run.out).toMatch(/moved: .*packages\/core\/src\/totals\.ts.* -> .*packages\/core\/src\/sums\.ts/);
     expect(Object.keys(baseline())).toEqual([expect.stringContaining('packages/core/src/sums.ts')]);
-  }, 0);
+  });
 
   it('fails a fixed copy until it is pruned, and pruning shrinks the baseline', () => {
     write('packages/core/src/sums.ts', 'export const sum = (a: number, b: number): number => a + b;');
@@ -89,11 +89,11 @@ describe('the copied-code gate on a workspace of its own', () => {
     expect(fixed.out).toMatch(/fixed, prune it: src apps\/backend\/src\/totals\.ts <-> packages\/core\/src\/sums\.ts/);
     expect(audit('--prune')).toMatchObject({ status: 0 });
     expect(baseline()).toEqual({});
-  }, 0);
+  });
 
   it('fails a copy that comes back after it was pruned', () => {
     write('packages/core/src/sums.ts', TOTALS);
     expect(audit('--prune').status).toBe(1);
     expect(baseline()).toEqual({});
-  }, 0);
+  });
 });

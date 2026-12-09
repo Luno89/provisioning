@@ -27,4 +27,4 @@ afterAll(async () => {
   if (added.length) {
     throw new Error(`the shared k3s holds what no test may leave or make there: ${added.join(', ')}. A test that needs cluster-wide state makes a cluster of its own (privateCluster).`);
   }
-}, 0);
+});
