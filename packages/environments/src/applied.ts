@@ -75,7 +75,7 @@ export async function appliedStep(run: TestRun, record: StepRecord, held?: Remov
   };
 }
 
-export function runFolderStep(run: TestRun, id = 'run-folder'): Step<WorldContext> {
+export function runFolderStep(run: TestRun, id = 'run-folder', recordsIn: string = runFolder(run)): Step<WorldContext> {
   const folder = runFolder(run);
   return {
     id,
@@ -87,8 +87,8 @@ export function runFolderStep(run: TestRun, id = 'run-folder'): Step<WorldContex
       await writeFile(join(folder, RECORD), JSON.stringify({ pid: run.pid, started: run.started, ...(run.parent === undefined ? {} : { parent: run.parent }) }));
     },
     async remove(_ctx, progress) {
-      const held = await appliedOf(folder);
-      if (held.length > 0) throw new Error(`${folder} still holds what test run ${run.pid} applied: ${(await Promise.all(held.map(async (record) => (await stepOf(record)).title))).join(', ')}; it is kept so the next run removes them`);
+      const held = await appliedOf(recordsIn);
+      if (held.length > 0) throw new Error(`${folder} still holds what test run ${run.pid} applied${recordsIn === folder ? '' : ` (recorded in ${recordsIn})`}: ${(await Promise.all(held.map(async (record) => (await stepOf(record)).title))).join(', ')}; it is kept so the next run removes them`);
       await rm(folder, { recursive: true, force: true });
       progress.line(`removed ${folder}`);
     },

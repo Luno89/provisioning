@@ -22,6 +22,12 @@ async function planned(steps: readonly Step<WorldContext>[], ctx: WorldContext, 
 
 const reporter = namingSteps(terminalReporter({ write: (text: string) => process.stderr.write(text) }));
 
+const WORLDS_UP = Symbol.for('koala.worldsUp');
+
+interface WorldUp { worlds: number; remove: () => Promise<void> }
+
+const worldsUp = (): Map<string, WorldUp> => ((globalThis as unknown as Record<typeof WORLDS_UP, Map<string, WorldUp> | undefined>)[WORLDS_UP] ??= new Map());
+
 export interface WorldOptions extends LeftoversOptions {
   sweep?: boolean;
   world?: readonly StepRecord[];
@@ -40,15 +46,21 @@ export async function startWorld(options: WorldOptions): Promise<() => Promise<v
   const ctx: WorldContext = { commands: localCommands(process.env) };
   await mkdir(diskRoot, { recursive: true });
   const disk = { ...run, root: diskRoot };
-  const steps: Step<WorldContext>[] = [
-    runFolderStep(run),
+  const own = await Promise.all(world.map((record) => appliedStep(disk, record)));
+  const key = runFolder(run);
+  const up = worldsUp().get(key);
+  const base: Step<WorldContext>[] = up ? [] : [
+    runFolderStep(run, 'run-folder', runFolder(disk)),
     runFolderStep(disk, 'run-disk-folder'),
     ...(sweep ? [leftoversStep(run, { ...leftovers, alsoIn: [diskRoot] })] : []),
     await roomStep({ id: 'room', for: 'a test run', path: outer, needs: RUN_NEEDS }),
-    ...await Promise.all(world.map((record) => appliedStep(disk, record))),
   ];
-  await planned(steps, ctx, say, sweep ? { run, roots: [run.root, diskRoot], options: { ...leftovers, alsoIn: [diskRoot] } } : undefined);
+  const steps = [...base, ...own];
+  await planned(steps, ctx, say, sweep && !up ? { run, roots: [run.root, diskRoot], options: { ...leftovers, alsoIn: [diskRoot] } } : undefined);
   await runSteps(steps, ctx, reporter);
+  const shared = up ?? { worlds: 0, remove: () => removeSteps(base, ctx, reporter) };
+  shared.worlds += 1;
+  worldsUp().set(key, shared);
   const before = env.TMPDIR;
   const worldBefore = env[WORLD_VARIABLE];
   env.TMPDIR = runFolder(run);
@@ -60,7 +72,11 @@ export async function startWorld(options: WorldOptions): Promise<() => Promise<v
     else env.TMPDIR = before;
     if (worldBefore === undefined) delete env[WORLD_VARIABLE];
     else env[WORLD_VARIABLE] = worldBefore;
-    await removeSteps(steps, ctx, reporter);
+    await removeSteps(own, ctx, reporter);
+    shared.worlds -= 1;
+    if (shared.worlds > 0) return;
+    worldsUp().delete(key);
+    await shared.remove();
   };
 }
 
