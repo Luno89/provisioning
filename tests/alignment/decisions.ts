@@ -977,4 +977,14 @@ export const DECISIONS: Decision[] = [
     ],
     reading: 'Asked: the final layer in Go next to kstatus, or in TypeScript over a thin Go stream? The Go part stays thin: kstatus and the watch, code Koala did not write, built apart, pinned, streaming what it sees. The judge of truly final signals is Koala\'s own TypeScript in provision, unit-tested with Koala\'s tools, and the same judge serves what is not in Kubernetes (Docker events, Mongo, Temporal).',
   },
+  {
+    id: 'readiness-crash-judged-by-learned-behaviour',
+    subject: 'when a crash loop is final, judged by how the thing usually behaves',
+    terms: ['netflix style backoff timeout', "starting estimate in the app's description"],
+    words: [
+      { at: '2026-12-09T00:54', text: "1 - can we keep track of dependencies behaviour and do the netflix style backoff timeout we've implemented other places?" },
+      { at: '2026-12-09T00:56', text: "starting estimate in the app's description, go ahead" },
+    ],
+    reading: 'The owner\'s exception to only truly final signals, a learned clock: Koala records how each thing behaves (time from start to ready, crashes before ready, how long what it depends on takes), per app and version, as history shown to the person. A crash loop is not ready while it has crashed for less than twice its usual time to ready, as the in-flight limit takes its tolerance; past that, crashing the same way twice (same exit code, same last log line) is final, saying both. The usual time is learned slowly; the first time, the app\'s own description gives the starting estimate. Taking longer than usual goes to Needs attention without ending anything.',
+  },
 ];
