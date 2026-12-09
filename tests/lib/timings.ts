@@ -90,9 +90,7 @@ export type Tier = Layer | 'integration';
 
 export const TEST_BUDGET: Record<Tier, number> = { unit: 1, component: 10, contract: 10, dependency: 60, container: 60, integration: 30 };
 
-export const LAYER_BUDGET: Record<Layer, number> = { unit: 120, component: 300, contract: 300, dependency: 900, container: 900 };
-
-const HELD: ReadonlySet<Tier> = new Set<Tier>(['component', 'contract', 'dependency', 'container']);
+export const LAYER_BUDGET: Record<Tier, number> = { unit: 120, component: 300, contract: 300, dependency: 900, container: 900, integration: 900 };
 
 const TIER_NAME: Record<Tier, string> = {
   unit: 'a unit test', component: 'a component test', contract: 'a contract test', dependency: 'a dependency test', container: 'a container test', integration: 'an integration test',
@@ -112,11 +110,12 @@ export function overBudget(tests: readonly TestTime[]): string[] {
   return slowTests(tests).map(overBudgetLine);
 }
 
-export function heldOverBudget(tests: readonly TestTime[]): string[] {
-  return overBudget(tests.filter((test) => HELD.has(test.tier)));
-}
+export const timeLimitOf = (tier: Tier): number => TEST_BUDGET[tier] * 1000;
 
-export const isHeld = (tier: Tier): boolean => HELD.has(tier);
+export const stoppedLine = (name: string, tier: Tier, hook?: string): string =>
+  hook
+    ? `${name} > ${hook}: stopped at ${TEST_BUDGET[tier]} s, the most a hook of ${TIER_NAME[tier]} may take`
+    : `${name}: stopped at ${TEST_BUDGET[tier]} s, the most ${TIER_NAME[tier]} may take`;
 
 export function tierOf(project: string): Tier {
   if (project in TEST_BUDGET) return project as Tier;
@@ -125,6 +124,9 @@ export function tierOf(project: string): Tier {
 
 const minutes = (seconds: number): string => `${(seconds / 60).toFixed(1)} min`;
 
-export function layerOverBudget(layer: Layer, seconds: number): string | undefined {
+export function layerOverBudget(layer: Tier, seconds: number): string | undefined {
   return seconds > LAYER_BUDGET[layer] ? `the ${layer} layer took ${minutes(seconds)}, over the ${minutes(LAYER_BUDGET[layer])} it may take` : undefined;
 }
+
+export const layerStoppedLine = (layer: Tier, budget: number, running: readonly string[]): string =>
+  `the ${layer} layer was stopped at ${shown(budget)}, the most it may take${running.length > 0 ? `, while running:\n${running.map((one) => `  ${one}`).join('\n')}` : ', before any of its files had started'}`;

@@ -36,6 +36,11 @@ describe('the projects a workspace gets', () => {
     expect(names(test?.globalSetup)[0]).toBe('own-dependencies-setup.ts');
   });
 
+  it.each([['unit', 1_000], ['component', 10_000], ['contract', 10_000], ['dependency', 60_000], ['container', 60_000], ['integration', 30_000]] as const)('stop a %s test or hook the moment it passes its budget', (name, limit) => {
+    const test = projects.find((one) => one.test?.name === name)?.test;
+    expect([test?.testTimeout, test?.hookTimeout]).toEqual([limit, limit]);
+  });
+
   it('give a plain *.test file to unit alone', () => {
     const owners = projects.filter((one) => matches(one.test?.include ?? [], pattern('unit').replace('.unit', '')) && !matches(one.test?.exclude ?? [], pattern('unit').replace('.unit', ''))).map((one) => one.test?.name);
     expect(owners).toEqual(['unit']);

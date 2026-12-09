@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { compactTimings, slowerThanUsual, timingsIn, type Timed, overBudget, heldOverBudget, layerOverBudget, tierOf } from './timings.js';
+import { compactTimings, slowerThanUsual, timingsIn, type Timed, overBudget, layerOverBudget, layerStoppedLine, LAYER_BUDGET, stoppedLine, tierOf, timeLimitOf } from './timings.js';
 
 const timed = (commit: string, name: string, seconds: number, kind: Timed['kind'] = 'step'): Timed => ({ at: '2026-11-10T00:00:00Z', commit, kind, name, seconds });
 
@@ -62,12 +62,26 @@ describe('the budgets each layer is held to', () => {
     ]);
   });
 
-  it('holds every layer to its budget but leaves the old integration files only named', () => {
-    expect(heldOverBudget(tests)).toEqual([
-      'e.container.test.ts > slow: 75 s, over the 60 s a container test may take',
-      'c.contract.test.ts > slow: 12 s, over the 10 s a contract test may take',
-      'b.component.test.ts > slow: 11 s, over the 10 s a component test may take',
-    ]);
+  it('gives each layer\'s tests and hooks their layer\'s budget as the time they are stopped at', () => {
+    expect(timeLimitOf('unit')).toBe(1_000);
+    expect(timeLimitOf('component')).toBe(10_000);
+    expect(timeLimitOf('container')).toBe(60_000);
+    expect(timeLimitOf('integration')).toBe(30_000);
+  });
+
+  it('says which test or hook was stopped, in which layer, at which budget', () => {
+    expect(stoppedLine('a.component.test.ts > hangs', 'component')).toBe('a.component.test.ts > hangs: stopped at 10 s, the most a component test may take');
+    expect(stoppedLine('a.test.ts', 'unit', 'beforeAll')).toBe('a.test.ts > beforeAll: stopped at 1 s, the most a hook of a unit test may take');
+  });
+
+  it('holds the old integration files to a whole-layer budget like every other layer', () => {
+    expect(LAYER_BUDGET.integration).toBe(900);
+    expect(layerOverBudget('integration', 901)).toBe('the integration layer took 15.0 min, over the 15.0 min it may take');
+  });
+
+  it('names the layer it stopped, its budget, and the files still running', () => {
+    expect(layerStoppedLine('unit', 120, ['apps/backend/src/a.test.ts: a › hangs'])).toBe('the unit layer was stopped at 2.0 min, the most it may take, while running:\n  apps/backend/src/a.test.ts: a › hangs');
+    expect(layerStoppedLine('container', 900, [])).toBe('the container layer was stopped at 15.0 min, the most it may take, before any of its files had started');
   });
 
   it('names a whole layer that took longer than it may, and says nothing of one within it', () => {

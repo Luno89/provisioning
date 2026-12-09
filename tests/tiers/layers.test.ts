@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { filesListed, noFilesIn, testedWorkspaces, workspacesWithFiles } from './layers.js';
+import { budgetAsked, filesListed, noFilesIn, testedWorkspaces, workspacesWithFiles } from './layers.js';
 import { WORKSPACES } from '../coupling/workspaces.js';
 
 describe('the workspaces that have files of a layer', () => {
@@ -33,5 +33,19 @@ describe('the workspaces a layer runs in', () => {
 
   it('refuse a workspace pattern they cannot read, naming it', () => {
     expect(() => testedWorkspaces(['tools/**'], () => [], () => true)).toThrow('tools/**');
+  });
+});
+
+describe('the budget a layer runs under', () => {
+  it('is the layer\'s own when none is asked for, and one asked for only below it', () => {
+    expect(budgetAsked('unit', undefined)).toEqual({ seconds: 120 });
+    expect(budgetAsked('integration', undefined)).toEqual({ seconds: 900 });
+    expect(budgetAsked('unit', '3')).toEqual({ seconds: 3 });
+  });
+
+  it('is refused above the layer\'s own, or when it is no number of seconds', () => {
+    expect(budgetAsked('unit', '121')).toEqual({ refused: '--budget 121 is above the 120 s the unit layer may take; a budget only comes down' });
+    expect(budgetAsked('unit', 'soon')).toEqual({ refused: '--budget soon is no number of seconds above zero' });
+    expect(budgetAsked('unit', '0')).toEqual({ refused: '--budget 0 is no number of seconds above zero' });
   });
 });

@@ -80,4 +80,4 @@ afterAll(() => {
   if (left.length === 0) return;
   for (const program of left) killed(program.pid);
   throw new Error(`this file left ${left.length} program${left.length === 1 ? '' : 's'} of its own running after its last afterAll, now killed: ${left.map((program) => `${program.pid} ${program.command}`).join(', ')}`);
-}, 0);
+});

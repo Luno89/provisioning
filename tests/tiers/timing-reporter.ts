@@ -1,13 +1,45 @@
 import { relative, resolve } from 'node:path';
-import type { Reporter, TestModule } from 'vitest/node';
+import type { Reporter, ReportedHookContext, TestCase, TestModule } from 'vitest/node';
 import { judgeTests, KNOWN_SLOW, readSlow, SLOW_LIST, SLOW_LIST_FROM } from '../lib/slow.js';
-import { keepTimings, tierOf } from '../lib/timings.js';
+import { keepTimings, stoppedLine, tierOf } from '../lib/timings.js';
 
 const ROOT = resolve(import.meta.dirname, '..', '..');
 
 const lines = (lines: readonly string[]): string => lines.map((line) => `  ${line}`).join('\n');
 
+const TEST_STOPPED = /^Test timed out in \d+ms/;
+const HOOK_STOPPED = /^Hook timed out in \d+ms/;
+
 export default class TimingReporter implements Reporter {
+  private readonly openHooks = new Map<string, string>();
+
+  onHookStart(hook: ReportedHookContext): void {
+    this.openHooks.set(hook.entity.id, hook.name);
+  }
+
+  onHookEnd(hook: ReportedHookContext): void {
+    this.openHooks.delete(hook.entity.id);
+  }
+
+  onTestCaseResult(test: TestCase): void {
+    const tier = tierOf(test.project.name);
+    const name = `${relative(ROOT, test.module.moduleId)} > ${test.fullName}`;
+    for (const error of test.result().errors ?? []) {
+      if (TEST_STOPPED.test(error.message)) console.error(`\n${stoppedLine(name, tier)}`);
+      else if (HOOK_STOPPED.test(error.message)) console.error(`\n${stoppedLine(name, tier, this.openHooks.get(test.id) ?? 'beforeEach or afterEach')}`);
+    }
+  }
+
+  onTestModuleEnd(module: TestModule): void {
+    const tier = tierOf(module.project.name);
+    const file = relative(ROOT, module.moduleId);
+    const entities = [{ id: module.id, name: file, errors: module.errors() }, ...[...module.children.allSuites()].map((suite) => ({ id: suite.id, name: `${file} > ${suite.fullName}`, errors: suite.errors() }))];
+    for (const entity of entities) {
+      if (entity.errors.some((error) => HOOK_STOPPED.test(error.message))) console.error(`\n${stoppedLine(entity.name, tier, this.openHooks.get(entity.id) ?? 'beforeAll or afterAll')}`);
+      this.openHooks.delete(entity.id);
+    }
+  }
+
   onTestRunEnd(modules: ReadonlyArray<TestModule>): void {
     const tests = modules.flatMap((module) => {
       const tier = tierOf(module.project.name);
@@ -22,7 +54,6 @@ export default class TimingReporter implements Reporter {
       process.exitCode = 1;
     }
     if (judged.known.length > 0) console.log(`\ntests over budget, ${KNOWN_SLOW}:\n${lines(judged.known)}`);
-    if (judged.printed.length > 0) console.log(`\ntests that took longer than they may:\n${lines(judged.printed)}`);
     if (judged.stale.length > 0) console.log(`\non the slow list and within budget, prune with npx tsx tests/tiers/slow.ts --prune <key>:\n${lines(judged.stale)}`);
     const timings = process.env.KOALA_GATE_TIMINGS;
     const commit = process.env.KOALA_GATE_COMMIT;

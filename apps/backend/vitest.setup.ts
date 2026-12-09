@@ -13,4 +13,4 @@ afterAll(async () => {
   } finally {
     await wipeSteps([mongoProcessStep(mongoProcess(inject('mongoPlace')))], {}, memoryReporter(), { mark: stamp });
   }
-}, 0);
+});

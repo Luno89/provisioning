@@ -11,16 +11,14 @@ describe('which tests over budget fail', () => {
     expect(judged.known).toEqual(['a.component.test.ts > two: 20 s, over the 10 s a component test may take']);
   });
 
-  it('only prints a unit test over its budget until the unit layer has a baseline', () => {
+  it('fails a unit test over its budget', () => {
     const judged = judgeTests([unit('a.test.ts > one', 3)], {}, ['a.test.ts']);
-    expect(judged.failing).toEqual([]);
-    expect(judged.printed).toEqual(['a.test.ts > one: 3 s, over the 1 s a unit test may take']);
+    expect(judged.failing).toEqual(['a.test.ts > one: 3 s, over the 1 s a unit test may take']);
   });
 
-  it('only prints an integration test over its budget', () => {
+  it('fails an integration test over its budget', () => {
     const judged = judgeTests([{ name: 'a.integration.test.ts > slow', tier: 'integration', seconds: 40 }], {}, ['a.integration.test.ts']);
-    expect(judged.failing).toEqual([]);
-    expect(judged.printed).toHaveLength(1);
+    expect(judged.failing).toEqual(['a.integration.test.ts > slow: 40 s, over the 30 s an integration test may take']);
   });
 
   it('lists a key of a file that ran and was not over budget, never one of a file that did not run or a layer', () => {
@@ -36,9 +34,12 @@ describe('which layers over budget fail', () => {
     expect(judgeLayer('component', 400, { 'layer component': 1 }).known).toBeDefined();
   });
 
-  it('only prints the unit layer over its budget until it has a baseline', () => {
-    expect(judgeLayer('unit', 400, {}).failing).toBeUndefined();
-    expect(judgeLayer('unit', 400, {}).printed).toContain('the unit layer took');
+  it('fails the unit layer over its two minutes', () => {
+    expect(judgeLayer('unit', 121, {}).failing).toBe('the unit layer took 2.0 min, over the 2.0 min it may take');
+  });
+
+  it('fails the integration layer over its budget', () => {
+    expect(judgeLayer('integration', 901, {}).failing).toContain('the integration layer took');
   });
 
   it('lists a layer on the list that was within budget', () => {
