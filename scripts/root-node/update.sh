@@ -267,7 +267,6 @@ ok "Now on ${NEW_COMMIT:0:12} ($(git log -1 --format=%s | cut -c1-60))"
 step "Keeping the host's settings"
 if [ -f scripts/root-node/harden-host.sh ]; then
   LAB="$LAB" bash scripts/root-node/harden-host.sh
-  bash scripts/root-node/k3s.sh || die "root's k3s did not take this release's settings; the step that failed says why above"
 else
   warn "this release predates harden-host.sh, so the host keeps the settings it has"
 fi
@@ -332,6 +331,10 @@ ok "Temporal answers only what this release's processes sign"
 step "Updating Mongo"
 root_services mongo || die "Mongo did not come back with this release's settings; the step that failed says why above"
 ok "Mongo runs as a replica set, so Koala can follow its records as they change"
+
+step "Updating root's k3s"
+bash scripts/root-node/k3s.sh || die "root's k3s did not take this release's settings; the step that failed says why above"
+npx tsx apps/backend/src/scripts/root-k3s.ts || die "root's k3s is not ready to use with this release; the step that failed says why above"
 
 step "Measuring root: the cluster's monitoring, the exporters and the host collector"
 if [ -f scripts/root-node/root-telemetry.sh ]; then
