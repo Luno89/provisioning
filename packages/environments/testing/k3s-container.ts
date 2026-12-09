@@ -1,12 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import type { CommandRunner, Kubectl, Progress, Provider } from '@koala/provision';
-import { throwawayLabel } from '@koala/provision/testing';
+import { composeCommand, composeStep, runSteps, type CommandRunner, type ComposeProject, type Kubectl, type Progress, type Provider, type Reporter } from '@koala/provision';
+import { throwawayLabels } from '@koala/provision/testing';
 import { defineDependency, type DependencyStep } from '../src/dependency.js';
 import type { WorldContext } from '../src/registry.js';
 import { gone, readOr } from '../src/run.js';
-import { ensureImageCaches, imageCacheMirrors } from './image-caches.js';
+import { ensureImageCaches, imageCacheMirrors } from '../src/k3s/image-caches.js';
 import { K3S_TITLE, k3sServiceStep, type K3sProvider } from '../src/k3s/k3s.js';
 
 const quiet: Progress = { line: () => undefined };
@@ -84,6 +84,35 @@ export async function k3sContainerPid(place: K3sPlace, commands: CommandRunner):
   return state?.state === 'running' && Number.isInteger(pid) && pid > 0 ? pid : undefined;
 }
 
+const COMPOSE: ComposeProject['program'] = [resolve(import.meta.dirname, '..', '..', '..', 'bin', 'docker-compose')];
+
+const composeFileOf = (place: K3sPlace): string => join(place.folder, 'k3s-compose.json');
+
+const composeOf = (place: K3sPlace): ComposeProject => ({ program: COMPOSE, files: [composeFileOf(place)], project: place.name });
+
+const composedK3s = (place: K3sPlace, registries: string) => ({
+  services: {
+    k3s: {
+      image: place.image,
+      container_name: place.name,
+      privileged: true,
+      network_mode: 'bridge',
+      labels: { [K3S_FOLDER_LABEL]: place.folder, ...throwawayLabels() },
+      ports: [`127.0.0.1:${place.port}:6443`],
+      volumes: [`${registries}:/etc/rancher/k3s/registries.yaml:ro`],
+      entrypoint: ['/bin/sh', '-c', SERVER],
+    },
+  },
+});
+
+const linesTo = (progress: Progress): Reporter => ({
+  started: () => undefined,
+  alreadyDone: () => undefined,
+  line: (_step, text) => progress.line(text),
+  done: () => undefined,
+  failed: () => undefined,
+});
+
 const madeFor = async (place: K3sPlace, commands: CommandRunner): Promise<string[]> =>
   (await docker(commands, ['ps', '-a', '--filter', `label=${K3S_FOLDER_LABEL}=${place.folder}`, '--format', '{{.Names}}'])).stdout.split('\n').filter(Boolean);
 
@@ -105,11 +134,9 @@ export function k3sContainer(place: K3sPlace): K3sProvider<WorldContext> & Requi
       await ensureImageCaches(ctx.commands, progress);
       const registries = join(place.folder, 'registries.yaml');
       await writeFile(registries, await imageCacheMirrors(ctx.commands), { mode: 0o644 });
-      if (await stateOf(place, ctx.commands)) {
-        await docker(ctx.commands, ['start', place.name], { progress });
-        return;
-      }
-      await docker(ctx.commands, ['run', '-d', '--name', place.name, '--label', `${K3S_FOLDER_LABEL}=${place.folder}`, ...throwawayLabel(), '--privileged', '-p', `127.0.0.1:${place.port}:6443`, '-v', `${registries}:/etc/rancher/k3s/registries.yaml:ro`, '--entrypoint', '/bin/sh', place.image, '-c', SERVER], { progress });
+      const compose = composeOf(place);
+      await writeFile(composeFileOf(place), JSON.stringify(composedK3s(place, registries)), { mode: 0o644 });
+      await runSteps([composeStep({ id: 'k3s-container', title: `k3s's container ${place.name}`, compose, answers: async () => ({ done: true }) })], ctx, linesTo(progress));
     },
     async ended(ctx, progress) {
       const state = await stateOf(place, ctx.commands);
@@ -120,6 +147,7 @@ export function k3sContainer(place: K3sPlace): K3sProvider<WorldContext> & Requi
       return `k3s's container ${place.name} exited with ${state.code}${said.length > 0 ? `: ${said.slice(-LAST_SAID).join(' | ')}` : ''}`;
     },
     async remove(ctx, progress) {
+      if (await readOr(() => readFile(composeFileOf(place), 'utf8'), gone) !== undefined) await ctx.commands.run(composeCommand(composeOf(place), ['down', '--volumes', '--remove-orphans']), quiet);
       const made = await madeFor(place, ctx.commands);
       for (const name of made) await docker(ctx.commands, ['rm', '--force', '--volumes', name]);
       await rm(place.folder, { recursive: true, force: true });

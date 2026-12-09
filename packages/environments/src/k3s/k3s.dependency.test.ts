@@ -9,7 +9,7 @@ import type { WorldContext } from '../registry.js';
 import { dependencyContract } from '../../testing/dependency-contract.js';
 import { scratch } from '../../testing/scratch.js';
 import { testK3sPlace } from '../../testing/k3s.js';
-import { IMAGE_CACHES, imageCacheContainer } from '../../testing/image-caches.js';
+import { IMAGE_CACHES, imageCacheContainer } from './image-caches.js';
 import { K3S_OWN_NAMESPACES } from './k3s.js';
 import { k3s, k3sContainerPid, k3sKubeconfig, k3sKubectl, type K3sPlace } from '../../testing/k3s-container.js';
 
@@ -96,7 +96,7 @@ describe('k3s run in a container for a test layer, by the step root\'s k3s is ch
     const { step } = await stepFor('alpine:3.20');
     const failure = await stepFailureOf(runSteps([step], ctx, memoryReporter()));
     expect(failure.stepId).toBe('k3s');
-    expect(failure.why).toMatch(/^k3s, its node, DNS and add-ons ready to answer: k3s's container koala-k3s-[0-9a-f]{8} exited with \d+/);
+    expect(failure.why).toMatch(/^k3s's container koala-k3s-[0-9a-f]{8} \(k3s-container\): k3s exited with \d+/);
   });
 
   it('carries the labels the sweep of gone runs finds a throwaway container by, naming the process and checkout that made it', async () => {

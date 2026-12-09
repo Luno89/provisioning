@@ -1,5 +1,5 @@
 import { localCommands, type CommandRunner, type Progress } from '@koala/provision';
-import { IMAGE_CACHES } from '../src/k3s/image-cache-list.js';
+import { IMAGE_CACHES } from './image-cache-list.js';
 
 export { IMAGE_CACHES };
 
