@@ -8,6 +8,7 @@ import { METRICS_CLIENT_SECRET, metricsClientManifest } from '@koala/engine-core
 import { nodeProcesses, nodeStreams } from '../platform/index.js';
 import { CLUSTER_TOOL_PATHS, ClusterAccess, InfrastructureService, startedMachine, terraformPlacesFor, type Reach } from '../infrastructure/index.js';
 import { privateCluster, type PrivateCluster } from '../infrastructure/testing/private-cluster.js';
+import { untilRolledOut } from '../infrastructure/testing/rolled-out.js';
 import { testDataDir } from '../platform/testing/data-dir.js';
 import { koalaClusterMonitoring } from '../monitoring/index.js';
 import { installClusterMonitoring } from './cluster-monitoring.js';
@@ -97,7 +98,7 @@ describe('a machine\'s monitoring set up on a cluster where the machine\'s agent
       spec: { containers: [{ name: 'root', image: 'python:3.12-slim', command: ['python3', '-c', SERVING], env: [{ name: 'CLIENT_ID', value: client.clientId }, { name: 'CLIENT_SECRET', value: client.clientSecret }], ports: [{ containerPort: 8080 }], readinessProbe: { tcpSocket: { port: 8080 } } }] },
     }));
     await access.apply(reach, JSON.stringify({ apiVersion: 'v1', kind: 'Service', metadata: { name: 'root', namespace: STAND_IN }, spec: { selector: { app: 'root' }, ports: [{ port: 8080 }] } }));
-    await access.kubectl(reach, ['wait', '-n', STAND_IN, '--for=condition=Ready', 'pod/root', '--timeout=720h']);
+    await untilRolledOut(access.chartCluster(reach), STAND_IN, 'pod/root', cluster.k3s.ending);
     await agentPutsItsSecret(access, reach, client);
     const at = `http://root.${STAND_IN}.svc.cluster.local:8080`;
     await installClusterMonitoring({ access, infra }, { physicalName: 'machine-desk', reach, pool: false, machine: { url: `${at}/write`, tokenUrl: `${at}/token`, resource: RESOURCE } }, {}, quickly);

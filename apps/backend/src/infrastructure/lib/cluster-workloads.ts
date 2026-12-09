@@ -1,4 +1,4 @@
-import { RECENT_RESTART_MS } from '@koala/provision';
+import { heldByPullLimit, RECENT_RESTART_MS } from '@koala/provision';
 
 export type WorkloadState = 'ok' | 'starting' | 'warning' | 'down';
 export type WorkloadKind = 'Deployment' | 'StatefulSet' | 'DaemonSet' | 'Job' | 'Pod';
@@ -150,6 +150,7 @@ export function podVerdict(pod: PodJson, now: number): PodVerdict {
     return { ...base, state: 'down', failed: true, reason: why };
   }
   for (const container of containers) {
+    if (heldByPullLimit(container)) return { ...base, state: 'starting', reason: "its image waits on the kubelet's own pull limit" };
     const waiting = container.state?.waiting?.reason;
     if (waiting && BROKEN[waiting]) {
       const last = container.lastState?.terminated?.reason;

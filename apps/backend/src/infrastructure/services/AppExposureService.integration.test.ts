@@ -16,6 +16,7 @@ import { CLUSTER_TOOL_PATHS, ClusterAccess } from './ClusterAccess.js';
 import { localCommands, removeSteps, runSteps } from '@koala/provision';
 import { memoryReporter, type ContainerContext } from '@koala/provision/testing';
 import { edgeCaddy, type EdgeCaddy } from '../../platform/testing/edge-caddy.js';
+import { untilRolledOut } from '../testing/rolled-out.js';
 
 const KEY = 'test-key' as never;
 const k3s = await privateCluster(import.meta.filename);
@@ -97,7 +98,7 @@ async function deskWithShop(db: Awaited<ReturnType<typeof testDatabase>>): Promi
     await access.kubectl('machine-desk', ['create', 'service', 'clusterip', 'shop-live', '-n', NAMESPACE, '--tcp=80:80']);
     await access.kubectl('machine-desk', ['create', 'namespace', 'traefik']);
     await access.apply('machine-desk', POD);
-    await access.kubectl('machine-desk', ['wait', '--for=condition=Ready', 'pod/web', '-n', 'traefik', '--timeout=720h']);
+    await untilRolledOut(access.chartCluster('machine-desk'), 'traefik', 'pod/web', k3s.ending);
     const nodeAddress = k3s.address;
     const nodePort = (await access.kubectl('machine-desk', ['get', 'service', 'traefik', '-n', 'traefik', '-o', 'jsonpath={.spec.ports[0].nodePort}'])).trim();
     while ((await nodeProcesses.run({ command: 'docker', args: ['exec', edgeName, 'wget', '-q', '-T', '5', '-O', '-', `http://${nodeAddress}:${nodePort}/`] })).stdout !== 'from-the-app\n') {

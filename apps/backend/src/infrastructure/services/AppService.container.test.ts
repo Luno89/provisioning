@@ -1,19 +1,20 @@
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, it, expect, inject } from 'vitest';
-import { encryptValue, nodeProcesses, nodeStreams, succeeded, type ClusterMetadata, type DeploymentMetadata } from '../../platform/index.js';
+import { encryptValue, nodeProcesses, nodeStreams, type ClusterMetadata, type DeploymentMetadata } from '../../platform/index.js';
 import { objectWith } from '../../platform/lib/test-matchers.js';
 import { PALWORLD_SECRET } from '../lib/app-sign-in.js';
 import type { Server as SocketServer } from 'socket.io';
 import { testDatabase } from '../../platform/lib/test-database.js';
 import { AppService } from './AppService.js';
-import { CLUSTER_TOOL_PATHS, ClusterAccess } from './ClusterAccess.js';
+import { CLUSTER_TOOL_PATHS, ClusterAccess, clusterAccessOfKubeconfig } from './ClusterAccess.js';
 import { testNamespaces } from '../testing/test-namespaces.js';
+import { untilRolledOut } from '../testing/rolled-out.js';
 
 const KEY = 'test-key' as never;
 const k3s = inject('k3s');
-const namespaces = testNamespaces(k3s.admin);
+const namespaces = testNamespaces(k3s);
 const LISTED = namespaces.name('listed');
 const WORLD = namespaces.name('world');
 const SHOP = namespaces.name('shop');
@@ -59,13 +60,13 @@ describe('reading an app on its machine', () => {
     const on = (args: string[]) => access.kubectl('machine-world', args);
     await on(['create', 'namespace', WORLD]);
     await on(['create', 'deployment', 'palworld', '-n', WORLD, '--image=registry.k8s.io/pause:3.9']);
-    await on(['rollout', 'status', 'deployment/palworld', '-n', WORLD, '--timeout=720h']);
+    await untilRolledOut(access.chartCluster('machine-world'), WORLD, 'deployment/palworld');
     await on(['create', 'secret', 'generic', PALWORLD_SECRET, '-n', WORLD, '--from-literal=ADMIN_PASSWORD=castle-key', '--from-literal=SERVER_PASSWORD=join-me']);
     const chart = mkdtempSync(join(tmpdir(), 'koala-apps-chart-'));
     mkdirSync(join(chart, 'templates'));
     writeFileSync(join(chart, 'Chart.yaml'), 'apiVersion: v2\nname: palworld\nversion: 0.1.0\n');
     writeFileSync(join(chart, 'templates', 'note.yaml'), 'apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: palworld-note\ndata:\n  said: hello\n');
-    await access.helm('machine-world', ['install', 'palworld', chart, '-n', WORLD, '--wait']);
+    await access.helm('machine-world', ['install', 'palworld', chart, '-n', WORLD]);
     await db.infrastructure.saveDeploymentInfo({ id: 'world', name: 'World', namespace: WORLD, clusterId: 'machine-world', strategy: 'helm', appType: 'palworld', ownerId: 'bo', status: 'running', createdAt: 't' } as DeploymentMetadata);
     const apps = new AppService(db, {} as never, { access } as never, {} as never);
 
@@ -102,6 +103,7 @@ describe('updating an Odoo app\'s modules', () => {
     const env = await applied.promise;
 
     expect(env).toMatchObject({ CLUSTER_NAME: 'machine-shop', DEPLOYMENT_ID: 'shop1a2b', WEB_IMAGE_TAG: 'mods' });
-    expect((await succeeded(nodeProcesses, { command: CLUSTER_TOOL_PATHS.kubectl, args: ['--kubeconfig', env.KUBECONFIG!, 'get', 'namespace', SHOP, '-o', 'name'] })).trim()).toBe(`namespace/${SHOP}`);
+    const given = clusterAccessOfKubeconfig(readFileSync(env.KUBECONFIG!, 'utf8'), 'machine-shop');
+    expect((await given.access.kubectl(given.target, ['get', 'namespace', SHOP, '-o', 'name'])).trim()).toBe(`namespace/${SHOP}`);
   });
 });

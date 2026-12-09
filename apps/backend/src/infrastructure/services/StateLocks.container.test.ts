@@ -11,7 +11,7 @@ import { StateLocks } from './StateLocks.js';
 
 const TERRAFORM = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../../../bin/terraform');
 const k3s = inject('k3s');
-const namespaces = testNamespaces(k3s.admin);
+const namespaces = testNamespaces(k3s);
 const NAMESPACE = namespaces.name('state-locks');
 const STACK = 'platform-egress';
 const target: Target = { clusterId: 'machine-locks', kind: 'machine', kubeconfig: k3s.admin };

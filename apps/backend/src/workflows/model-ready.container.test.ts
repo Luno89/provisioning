@@ -25,11 +25,11 @@ let standIn: HuggingFaceStandIn;
 
 beforeAll(async () => {
   env = await temporalTestEnvironment();
-  standIn = await startHuggingFaceStandIn(access, DESK);
+  standIn = await startHuggingFaceStandIn(access, DESK, k3s.ending);
 });
 
 afterAll(async () => {
-  await standIn.stop();
+  await standIn?.stop();
   await env.teardown();
   await k3s.stop();
 });

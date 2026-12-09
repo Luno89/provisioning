@@ -4,7 +4,7 @@ import { appendFileSync, existsSync, readdirSync, readFileSync, rmSync, copyFile
 import { keptOnce } from './file-lock.js';
 import { join, resolve } from 'node:path';
 import { inject } from 'vitest';
-import type { Step } from '@koala/provision';
+import { argvOf, commandOutput, shown, type CommandRunner, type Step } from '@koala/provision';
 import { createDisposableVm, type DisposableVm } from './disposable-vm.js';
 import { until, waiting } from './until.js';
 
@@ -36,6 +36,26 @@ export function inStepVm(vm: DisposableVm, command: string, input?: Buffer): Pro
     child.on('close', (code) => done({ code: code ?? 1, out }));
     child.stdin.end(input);
   });
+}
+
+export function stepVmCommands(vm: DisposableVm): CommandRunner {
+  return {
+    run: (command, progress) => new Promise((done, failed) => {
+      const output = commandOutput(command, progress);
+      const child = spawn('ssh', [...sshArgs(vm), shown(argvOf({ ...command, sudo: true }))], { stdio: ['pipe', 'pipe', 'pipe'] });
+      child.stdout.on('data', (chunk: Buffer) => { output.stdout(chunk.toString()); });
+      child.stderr.on('data', (chunk: Buffer) => { output.stderr(chunk.toString()); });
+      child.on('error', failed);
+      child.on('close', (code) => {
+        try {
+          done(output.ended({ code: code ?? 1 }));
+        } catch (err) {
+          failed(err);
+        }
+      });
+      child.stdin.end(command.stdin ?? '');
+    }),
+  };
 }
 
 function scriptsTar(): Promise<Buffer> {

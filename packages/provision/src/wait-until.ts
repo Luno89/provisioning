@@ -28,6 +28,8 @@ const MISTAKES = [TypeError, ReferenceError, RangeError, SyntaxError];
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
+const turnOfTheEventLoop = (): Promise<void> => new Promise((resolve) => { setImmediate(resolve); });
+
 function waitingOn(err: unknown): string {
   if (err instanceof Hopeless || err instanceof AssertionError) throw err;
   if (MISTAKES.some((kind) => err instanceof kind) && failureOf(err).kind !== 'temporary') throw err;
@@ -61,5 +63,6 @@ export async function waitUntil<T extends Found>(what: string, look: () => Promi
     if (reason) throw new Error(`${what}: ${reason}${last && !reason.includes(last) ? ` (${last.slice(0, 200)})` : ''}`);
     if (looked % sayEvery === 0) options.waiting?.(what, last.slice(0, 200));
     await pause(looked <= SHORT_PAUSES ? FIRST_PAUSE_MS : LATER_PAUSE_MS);
+    await turnOfTheEventLoop();
   }
 }

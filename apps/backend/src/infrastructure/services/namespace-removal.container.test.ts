@@ -1,15 +1,27 @@
 import { mkdtempSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, inject, it, vi } from 'vitest';
-import { encryptValue, nodeProcesses, nodeStreams, type ClusterMetadata } from '../../platform/index.js';
+import { tmpdir } from 'node:os';
+import { afterAll, describe, expect, inject, it } from 'vitest';
 import { testDatabase } from '../../platform/lib/test-database.js';
+import { encryptValue, nodeProcesses, nodeStreams, type ClusterMetadata } from '../../platform/index.js';
 import { removalHoldOf, removeNamespace } from '../lib/app-namespace.js';
 import { CLUSTER_TOOL_PATHS, ClusterAccess } from './ClusterAccess.js';
+import { testNamespaces } from '../testing/test-namespaces.js';
+import { untilListed } from '../testing/rolled-out.js';
 
 const k3s = inject('k3s');
 const KEY = 'namespace-key' as never;
 const CLUSTER = 'machine-namespaces';
+const namespaces = testNamespaces(k3s);
+const LEAVING = namespaces.name('leaving-1a2b3c');
+const HELD = namespaces.name('held-4d5e6f');
+
+let letGo: (() => Promise<void>) | undefined;
+
+afterAll(async () => {
+  await letGo?.();
+  await namespaces.removeAll();
+});
 
 async function onK3s() {
   const db = await testDatabase();
@@ -21,30 +33,34 @@ async function onK3s() {
 describe('removing an app\'s namespace on a real cluster', () => {
   it('returns once the namespace and everything in it are gone', async () => {
     const { kubectl, remove } = await onK3s();
-    await kubectl('create', 'namespace', 'leaving-1a2b3c');
-    await kubectl('create', 'configmap', 'settings', '-n', 'leaving-1a2b3c', '--from-literal=a=b');
-    await remove('leaving-1a2b3c');
-    expect(await kubectl('get', 'namespace', 'leaving-1a2b3c', '--ignore-not-found', '-o', 'name')).toBe('');
+    await kubectl('create', 'namespace', LEAVING);
+    await kubectl('create', 'configmap', 'settings', '-n', LEAVING, '--from-literal=a=b');
+    await remove(LEAVING);
+    expect(await kubectl('get', 'namespace', LEAVING, '--ignore-not-found', '-o', 'name')).toBe('');
   });
 
   it('waits on a finalizer holding the namespace without clearing it, says what holds it, and ends once its controller lets go', async () => {
     const { access, kubectl, remove } = await onK3s();
-    await kubectl('create', 'namespace', 'held-4d5e6f');
-    await access.apply(CLUSTER, 'apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: held\n  namespace: held-4d5e6f\n  finalizers: [koala.test/hold]\n');
+    await kubectl('create', 'namespace', HELD);
+    letGo = async () => {
+      if ((await kubectl('get', 'configmap', 'held', '-n', HELD, '--ignore-not-found', '-o', 'name')).trim()) await kubectl('patch', 'configmap', 'held', '-n', HELD, '--type=merge', '-p', '{"metadata":{"finalizers":null}}');
+    };
+    await access.apply(CLUSTER, `apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: held\n  namespace: ${HELD}\n  finalizers: [koala.test/hold]\n`);
     let ended = false;
-    const waiting = remove('held-4d5e6f').then(() => { ended = true; });
+    const waiting = remove(HELD).then(() => { ended = true; });
 
-    const hold = await vi.waitFor(async () => {
-      const found = removalHoldOf(JSON.parse(await kubectl('get', 'namespace', 'held-4d5e6f', '-o', 'json')) as unknown);
-      if (!found?.includes('koala.test/hold')) throw new Error(`not held yet: ${found}`);
-      return found;
-    }, { timeout: 60_000, interval: 500 });
+    const hold = await untilListed(access.chartCluster(CLUSTER), `${HELD} to be held by its finalizer`, [{ kind: 'Namespace', path: '/api/v1/namespaces' }], (listed) => {
+      const namespace = listed.items.find((item) => item.metadata?.name === HELD);
+      if (!namespace) return { hopeless: `${HELD} is gone, though its finalizer was never cleared` };
+      const found = removalHoldOf(namespace);
+      return found?.includes('koala.test/hold') ? { done: found } : { waiting: `not held yet: ${found}` };
+    });
     expect(hold).toMatch(/^it is being removed, and Kubernetes is waiting on: .*koala\.test\/hold/);
     expect(ended).toBe(false);
-    expect(await kubectl('get', 'configmap', 'held', '-n', 'held-4d5e6f', '-o', 'jsonpath={.metadata.finalizers}')).toContain('koala.test/hold');
+    expect(await kubectl('get', 'configmap', 'held', '-n', HELD, '-o', 'jsonpath={.metadata.finalizers}')).toContain('koala.test/hold');
 
-    await kubectl('patch', 'configmap', 'held', '-n', 'held-4d5e6f', '--type=merge', '-p', '{"metadata":{"finalizers":null}}');
+    await letGo();
     await waiting;
-    expect(await kubectl('get', 'namespace', 'held-4d5e6f', '--ignore-not-found', '-o', 'name')).toBe('');
+    expect(await kubectl('get', 'namespace', HELD, '--ignore-not-found', '-o', 'name')).toBe('');
   });
 });

@@ -191,8 +191,8 @@ async function main(): Promise<void> {
   }, () => first.vm.gone());
   note(`without it, ${exposed.join(', ')} answered this computer through the VM's own address`);
   await sh(first.vm, `cd ${REPO_DIR} && sudo LAB=1 bash scripts/root-node/harden-host.sh`);
-  const settled = await sh(first.vm, `cd ${REPO_DIR} && sudo bash scripts/root-node/k3s.sh`);
-  assert.match(settled, /k3s restarted to take its new settings/, `k3s.sh did not write the node port setting back:\n${settled.slice(-1500)}`);
+  const settled = await sh(first.vm, `cd ${REPO_DIR} && sudo bash scripts/root-node/k3s.sh && sudo npx tsx apps/backend/src/scripts/root-k3s.ts`);
+  assert.match(settled, /k3s stopped to take its new settings/, `k3s.sh did not write the node port setting back:\n${settled.slice(-1500)}`);
   await until('root\'s node ports to close to the outside again', async () => {
     const open = await fromOutside();
     return open.length === 0 ? true : waiting(`node ports ${open.join(', ')} still answer from outside`);
@@ -201,7 +201,7 @@ async function main(): Promise<void> {
     const [loopback, mesh] = await Promise.all([inside('127.0.0.1'), inside(meshIp)]);
     return loopback.length === onLoopback.length && mesh.length === onLoopback.length ? true : waiting(`${loopback.length} of ${onLoopback.length} answer on loopback, ${mesh.length} on the mesh`);
   }, () => first.vm.gone());
-  note('k3s.sh wrote the setting back and restarted k3s: nothing answers from outside, everything answers on loopback and the mesh');
+  note('k3s.sh wrote the setting back and root\'s k3s step started k3s again: nothing answers from outside, everything answers on loopback and the mesh');
 
   const mailRun = await mailChecked;
   if ('error' in mailRun) throw mailRun.error;

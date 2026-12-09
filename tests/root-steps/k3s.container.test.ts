@@ -1,11 +1,29 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { DisposableVm } from '../lib/disposable-vm.js';
-import { inStepVm, rebootStepVm, runStep, stepVm, STEP_REPO } from '../lib/root-steps.js';
+import { runSteps, type CommandRunner } from '@koala/provision';
+import { memoryReporter, stepFailureOf } from '@koala/provision/testing';
+import { inStepVm, rebootStepVm, runStep, stepVm, stepVmCommands, STEP_REPO } from '../lib/root-steps.js';
+import { rootK3sIn, rootK3sStep } from '../../apps/backend/src/scripts/root-k3s.js';
 import { answeringIn, nodePortsOf, probeCommand } from '../lib/node-ports.js';
 import { until, waiting } from '../lib/until.js';
 import { PROMTAIL_VALUES } from '../../packages/cdktf-infra/lib/logging-values.js';
 
 const DATA = '/var/lib/rancher/k3s-provisioning-lunorica';
+
+const quiet = { line: () => undefined };
+
+const rootK3sOnVm = (commands: CommandRunner) => rootK3sStep(rootK3sIn(STEP_REPO), (root) => async (args) => (await commands.run({ command: `${STEP_REPO}/bin/kubectl`, args: ['--kubeconfig', root.kubeconfig, ...args] }, quiet)).stdout);
+
+async function setUpThenStarted(vm: DisposableVm): Promise<CommandRunner> {
+  const ran = await runStep(vm, 'scripts/root-node/k3s.sh');
+  expect(ran.code, ran.out).toBe(0);
+  expect((await inStepVm(vm, 'systemctl is-active k3s-provisioning-lunorica')).out.trim()).toBe('inactive');
+  const commands = stepVmCommands(vm);
+  const reporter = memoryReporter();
+  await runSteps([rootK3sOnVm(commands)], { commands }, reporter);
+  expect(reporter.reported.at(-1)).toEqual({ kind: 'done', id: 'k3s' });
+  return commands;
+}
 
 describe('root\'s k3s on AlmaLinux', () => {
   let vm: DisposableVm;
@@ -16,9 +34,15 @@ describe('root\'s k3s on AlmaLinux', () => {
   });
   afterAll(async () => { await vm?.destroy(); });
 
+  it('is set up by k3s.sh and started only by root\'s k3s step, through cluster.sh, ready once the description\'s check answers', async () => {
+    const commands = await setUpThenStarted(vm);
+    expect((await inStepVm(vm, 'systemctl is-active k3s-provisioning-lunorica')).out.trim()).toBe('active');
+    const again = memoryReporter();
+    await runSteps([rootK3sOnVm(commands)], { commands }, again);
+    expect(again.reported.map((entry) => entry.kind)).toEqual(['started', 'already-done']);
+  });
+
   it('runs with its data in its own folder, confines its pods with SELinux, and is denied nothing', async () => {
-    const ran = await runStep(vm, 'scripts/root-node/k3s.sh');
-    expect(ran.code, ran.out).toBe(0);
     const runtime = await inStepVm(vm, `sudo /usr/local/bin/k3s --data-dir ${DATA} crictl info`);
     expect(runtime.out).toMatch(/"enableSelinux": true/);
     expect((await inStepVm(vm, `sudo ls -Zd ${DATA}`)).out).toMatch(/container_var_lib_t/);
@@ -34,6 +58,17 @@ describe('root\'s k3s on AlmaLinux', () => {
     const ran = await runStep(vm, 'scripts/root-node/k3s.sh');
     expect(ran.code, ran.out).toBe(0);
     expect((await inStepVm(vm, 'systemctl show -p MainPID --value k3s-provisioning-lunorica')).out.trim()).toBe(before);
+  });
+
+  it('is stopped by k3s.sh when a setting it reads changed, and started again by root\'s k3s step, done once its node and DNS report Ready since that start, though its pods kept running', async () => {
+    const before = (await inStepVm(vm, 'systemctl show -p MainPID --value k3s-provisioning-lunorica')).out.trim();
+    const dns = async () => (await inStepVm(vm, `sudo /usr/local/bin/k3s --data-dir ${DATA} crictl ps --name coredns -q`)).out.trim();
+    const dnsBefore = await dns();
+    expect(dnsBefore).not.toBe('');
+    await inStepVm(vm, 'sudo rm /etc/rancher/k3s/config.yaml.d/koala-node-ports.yaml');
+    await setUpThenStarted(vm);
+    expect((await inStepVm(vm, 'systemctl show -p MainPID --value k3s-provisioning-lunorica')).out.trim()).not.toBe(before);
+    expect(await dns()).toBe(dnsBefore);
   });
 
   it('lets root\'s log collector, the one pod SELinux leaves unconfined, read every pod\'s log and keep its place', async () => {
@@ -89,5 +124,8 @@ describe('root\'s k3s on AlmaLinux', () => {
     const ran = await runStep(vm, 'scripts/cluster.sh', {}, ['create', 'provisioning-lunorica']);
     expect(ran.code).not.toBe(0);
     expect(ran.out).toMatch(/journalctl -u k3s-provisioning-lunorica|did not start/);
+    const failure = await stepFailureOf(runSteps([rootK3sOnVm(stepVmCommands(vm))], { commands: stepVmCommands(vm) }, memoryReporter()));
+    expect(failure.stepId).toBe('k3s');
+    expect(failure.why).toMatch(/cluster\.sh create provisioning-lunorica exited with 1/);
   });
 });

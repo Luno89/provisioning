@@ -2,6 +2,7 @@ import { mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { afterAll, inject } from 'vitest';
 import { clusterWide } from './src/infrastructure/testing/cluster-wide.js';
+import { wipeFileNamespaces } from './src/infrastructure/testing/test-namespaces.js';
 
 declare module 'vitest' {
   export interface ProvidedContext {
@@ -20,6 +21,7 @@ const firstToSee = (folder: string, entry: string): boolean => {
 };
 
 afterAll(async () => {
+  await wipeFileNamespaces();
   const { adminFile, baseline } = inject('k3sClusterWide');
   const seen = join(dirname(adminFile), 'left');
   mkdirSync(seen, { recursive: true });

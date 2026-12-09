@@ -1,6 +1,6 @@
-import { ensureImageCaches as ensureCaches, IMAGE_CACHES } from '../../apps/backend/src/infrastructure/testing/image-caches.js';
+import { ensureImageCaches as ensureCaches, IMAGE_CACHES } from '@koala/environments/k3s';
 
-export { ensureImageCaches, IMAGE_CACHES, imageCacheContainer } from '../../apps/backend/src/infrastructure/testing/image-caches.js';
+export { ensureImageCaches, IMAGE_CACHES, imageCacheContainer } from '@koala/environments/k3s';
 
 export function hostFromVm(network = '10.0.2.0/24'): string {
   const [base] = network.split('/');

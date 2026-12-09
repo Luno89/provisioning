@@ -1,10 +1,10 @@
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
-import { encryptValue, nodeProcesses, nodeStreams, succeeded, type ClusterMetadata } from '../platform/index.js';
+import { encryptValue, nodeProcesses, nodeStreams, type ClusterMetadata } from '../platform/index.js';
 import { testDatabase } from '../platform/lib/test-database.js';
-import { ClusterAccess } from '../infrastructure/index.js';
+import { ClusterAccess, clusterAccessOfKubeconfig } from '../infrastructure/index.js';
 import { CLUSTER_TOOL_PATHS } from '../infrastructure/index.js';
 import { testNamespaces } from '../infrastructure/testing/test-namespaces.js';
 import { releaseLoginSecret, vaultDatabaseSecret } from '../releases/index.js';
@@ -34,15 +34,14 @@ describe('reading a build\'s browser tests through Gitea', () => {
 
 describe('browser tests on a release whose database password the cluster will not hand over', () => {
   const k3s = inject('k3s');
-  const namespaces = testNamespaces(k3s.admin);
+  const namespaces = testNamespaces(k3s);
   const NAMESPACE = namespaces.name('shop');
   const KEY = 'browser-tests-vault-key' as never;
   afterAll(async () => { await namespaces.removeAll(); });
 
   it('are unavailable, saying the database\'s password could not be read and why, and run nothing', async () => {
-    const adminFile = join(mkdtempSync(join(tmpdir(), 'koala-vault-refused-')), 'admin.yaml');
-    writeFileSync(adminFile, k3s.admin, { mode: 0o600 });
-    const admin = (...args: string[]) => succeeded(nodeProcesses, { command: CLUSTER_TOOL_PATHS.kubectl, args: ['--kubeconfig', adminFile, '-n', NAMESPACE, ...args] });
+    const shared = clusterAccessOfKubeconfig(k3s.admin, 'shared-k3s');
+    const admin = (...args: string[]) => shared.access.kubectl(shared.target, ['-n', NAMESPACE, ...args]);
     await admin('create', 'namespace', NAMESPACE);
     await admin('create', 'secret', 'generic', releaseLoginSecret('shop'), '--from-literal=password=p');
     await admin('create', 'serviceaccount', 'releaser');

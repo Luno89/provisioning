@@ -186,26 +186,7 @@ native_k3s_ensure_running() {
   fi
 
   [ -s "$kubeconfig" ] || { echo "  ❌ native k3s (${name}) said it was ready without writing ${kubeconfig}: journalctl -u ${unit} says why"; return 1; }
-  [ -x "$KUBECTL" ] || { echo "  ❌ native k3s (${name}) runs, but ${KUBECTL}, which reads its node, is not there: run npm run setup:binaries"; return 1; }
-
-  echo "  ▶  waiting for its node to be Ready..."
-  local said="" status
-  coproc NODE_WATCH { KUBECONFIG="$kubeconfig" exec "$KUBECTL" get nodes --watch -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}{"\n"}' 2>&1; }
-  local watching="$NODE_WATCH_PID"
-  while IFS= read -r status <&"${NODE_WATCH[0]}"; do
-    [ "$status" = "True" ] && break
-    said="$status"
-  done
-  kill "$watching" 2>/dev/null || true
-  wait "$watching" 2>/dev/null || true
-  if [ "$status" != "True" ]; then
-    if native_k3s_is_active "$name"; then
-      echo "  ❌ native k3s (${name}) runs, but watching its node ended before it was Ready: ${said:-nothing said}"
-    else
-      echo "  ❌ native k3s (${name}) stopped before its node was Ready: journalctl -u ${unit} says why"
-    fi
-    return 1
-  fi
+  [ -x "$KUBECTL" ] || { echo "  ❌ native k3s (${name}) runs, but ${KUBECTL}, which merges its kubeconfig, is not there: run npm run setup:binaries"; return 1; }
 
   # Merge into the default kubeconfig, renamed to match k3d's context convention.
   local tmp; tmp="$(mktemp)"
@@ -218,8 +199,8 @@ native_k3s_ensure_running() {
   # (renamed) kubeconfig MUST come before the existing default — otherwise a stale entry
   # from a previous k3d "provisioning-lunorica" cluster silently wins and this rename is a
   # no-op (confirmed empirically: reversing this order is what actually fixes it).
-  KUBECONFIG="${tmp}:${HOME}/.kube/config" "$KUBECTL" config view --flatten > "${HOME}/.kube/config.merged"
   mkdir -p "${HOME}/.kube"
+  KUBECONFIG="${tmp}:${HOME}/.kube/config" "$KUBECTL" config view --flatten > "${HOME}/.kube/config.merged"
   mv "${HOME}/.kube/config.merged" "${HOME}/.kube/config"
   rm -f "$tmp"
 
@@ -366,8 +347,8 @@ case "${1:-}" in
   create)
     # Cluster creation (sets env for WorkerService)
     run_cluster_create "${2:-${PROVISIONER_CLUSTER:-provisioning-lunorica}}"
-    # run_cluster_create already blocks until ready on Linux (native k3s); on macOS (k3d)
-    # readiness is a separate wait step against `k3d cluster list`.
+    # On Linux (native k3s) readiness is root's k3s step's check (apps/backend/src/scripts/root-k3s.ts),
+    # which runs this as its start; on macOS (k3d) it is a separate wait against `k3d cluster list`.
     if ! is_linux; then
       cluster_until_ready "${2:-${PROVISIONER_CLUSTER:-provisioning-lunorica}}"
     fi

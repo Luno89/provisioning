@@ -12,7 +12,7 @@ import { CLUSTER_TOOL_PATHS, ClusterAccess, type ClusterAccessDeps } from './Clu
 const KEY = 'test-key' as never;
 
 const k3s = inject('k3s');
-const namespaces = testNamespaces(k3s.admin);
+const namespaces = testNamespaces(k3s);
 const OWN = namespaces.name('koala-own');
 const FROM_A_WORKFLOW = namespaces.name('from-a-workflow');
 const PLAYGROUND = namespaces.name('cluster-access');

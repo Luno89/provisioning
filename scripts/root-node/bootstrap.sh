@@ -293,6 +293,7 @@ ok "Catalogues seeded"
 
 step "Creating the management cluster"
 bash "$REPO_DIR/scripts/root-node/k3s.sh" || die "the management cluster did not come up; the step that failed says why above"
+npx tsx apps/backend/src/scripts/root-k3s.ts || die "root's k3s is not ready to use; the step that failed says why above"
 KOALA_ROOT_NODE=1 bash scripts/ensure-cluster.sh || warn "ensure-cluster.sh reported a problem — check before provisioning"
 
 step "Completing root's settings"

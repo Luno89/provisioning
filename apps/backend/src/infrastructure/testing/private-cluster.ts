@@ -1,13 +1,16 @@
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
-import { waitUntil, waiting } from '@koala/provision';
+import { informer, waitUntil, type ClusterWatch } from '@koala/provision';
+import { until } from '@koala/engine-core/until';
 import { inject } from 'vitest';
 import { installVcluster, vclusterSecret } from '../../activities/vcluster.js';
 import { nodeProcesses, nodeStreams } from '../../platform/index.js';
 import { startedMachine, type ServiceAccount } from '../lib/cluster-places.js';
 import { CLUSTER_TOOL_PATHS, ClusterAccess } from '../services/ClusterAccess.js';
-import { testNamespaces } from './test-namespaces.js';
+import { CRDS, crdsEstablished, endedBy, untilListed, untilMadeAndRolledOut, untilRolledOut, type Ending } from './rolled-out.js';
+import { k3sEnding } from './k3s-ending.js';
+import { NAMESPACE_MARK_LENGTH, testNamespaces, wipedOn, type SharedK3sOf } from './test-namespaces.js';
 
 export interface PrivateCluster {
   namespace: string;
@@ -15,14 +18,19 @@ export interface PrivateCluster {
   admin: string;
   account: ServiceAccount;
   folder: string;
+  kubectl(args: readonly string[]): Promise<string>;
+  cluster: ClusterWatch;
+  ending: Ending;
   stop(): Promise<void>;
 }
+
+export type MadePrivateCluster = Omit<PrivateCluster, 'stop' | 'kubectl' | 'cluster' | 'ending'>;
 
 export const TEST_CHARTS = join(homedir(), '.cache', 'koala', 'charts');
 
 const RELEASE = 'cluster';
 const K3S_OWN = ['runtimeclass/nvidia', 'crd/helmcharts.helm.cattle.io', 'crd/helmchartconfigs.helm.cattle.io'];
-const NAMESPACE_ROOM = 63 - 'vc-'.length - '-12345678'.length;
+const NAMESPACE_ROOM = 63 - NAMESPACE_MARK_LENGTH - 'vc-'.length;
 
 export const slugOf = (file: string): string => basename(file).replace(/\.((integration|component|contract|dependency|container)\.)?test\.ts/, '').replace(/\.ts$/, '').toLowerCase()
   .replace(/[^a-z0-9]+/g, '-').slice(0, NAMESPACE_ROOM).replace(/^-+|-+$/g, '');
@@ -46,9 +54,22 @@ export async function controlPlaneGone(access: Pick<ClusterAccess, 'kubectl' | '
   return left.trim() ? undefined : 'its control plane is gone';
 }
 
+export async function controlPlaneAnswering(host: ClusterWatch, inside: ClusterWatch, namespace: string, ending: Ending): Promise<void> {
+  await untilRolledOut(host, namespace, `deployment/${RELEASE}`, ending);
+  await untilListed(inside, `the private cluster in ${namespace} to answer its API`, [{ kind: 'Namespace', path: '/api/v1/namespaces' }], (listed) => (listed.items.length > 0 ? { done: true } : { waiting: 'no namespace listed yet' }), ending);
+}
+
+export const controlPlaneEnding = (host: ClusterWatch, namespace: string, shared: Ending): Ending => (listener) => {
+  const deployments = informer(host, { kind: 'Deployment', path: `/apis/apps/v1/namespaces/${encodeURIComponent(namespace)}/deployments` });
+  return endedBy(deployments, [shared])({
+    change: (listed) => { if (!listed.items.some((item) => item.metadata?.name === RELEASE)) listener.broke(`the private cluster in ${namespace}: its control plane is gone`); },
+    broke: (why) => listener.broke(why),
+  });
+};
+
 declare module 'vitest' {
   export interface ProvidedContext {
-    privateClusters?: Record<string, Omit<PrivateCluster, 'stop'>>;
+    privateClusters?: Record<string, MadePrivateCluster>;
   }
 }
 
@@ -78,16 +99,22 @@ export async function privateCluster(file: string): Promise<PrivateCluster> {
   const name = slugOf(file);
   const made = inject('privateClusters')?.[name];
   if (!made) throw new Error(NO_PRIVATE_CLUSTER(name));
-  const namespaces = testNamespaces(inject('k3s').admin);
-  namespaces.taken(made.namespace);
-  return { ...made, stop: () => namespaces.removeAll() };
+  const shared = inject('k3s');
+  const access = accessOn(made.folder, shared.account);
+  const inside = startedMachine(`private-${made.namespace}`, made.admin);
+  const ending = controlPlaneEnding(access.chartCluster(access.own()), made.namespace, k3sEnding(shared.place));
+  await controlPlaneAnswering(access.chartCluster(access.own()), access.chartCluster(inside), made.namespace, ending);
+  return { ...made, kubectl: (args) => access.kubectl(inside, [...args]), cluster: access.chartCluster(inside), ending, stop: () => wipedOn(shared, made.namespace) };
 }
 
-export async function makePrivateCluster(name: string, shared: { admin: string; account: ServiceAccount }): Promise<PrivateCluster> {
+const accessOn = (folder: string, account: ServiceAccount): ClusterAccess =>
+  new ClusterAccess({ here: { koalaMachineId: 'test-run', root: false }, folder, processes: nodeProcesses, streams: nodeStreams, tools: CLUSTER_TOOL_PATHS, serviceAccount: account });
+
+export async function makePrivateCluster(name: string, shared: SharedK3sOf & { account: ServiceAccount }): Promise<PrivateCluster> {
   const folder = mkdtempSync(join(tmpdir(), 'koala-private-cluster-'));
-  const access = new ClusterAccess({ here: { koalaMachineId: 'test-run', root: false }, folder, processes: nodeProcesses, streams: nodeStreams, tools: CLUSTER_TOOL_PATHS, serviceAccount: shared.account });
+  const access = accessOn(folder, shared.account);
   const host = access.own();
-  const namespaces = testNamespaces(shared.admin);
+  const namespaces = testNamespaces(shared);
   const namespace = namespaces.name(`vc-${name}`);
   try {
     await access.kubectl(host, ['create', 'namespace', namespace]);
@@ -99,23 +126,22 @@ export async function makePrivateCluster(name: string, shared: { admin: string; 
     writeFileSync(join(folder, 'admin.yaml'), admin, { mode: 0o600 });
     const inside = startedMachine(`private-${namespace}`, admin);
     await waitUntil(`the vcluster in ${namespace} to answer at ${nodeAddress}:${nodePort}`, async () => { await access.kubectl(inside, ['get', '--raw', '/readyz']); return true; }, () => controlPlaneGone(access, namespace));
-    await access.kubectl(inside, ['wait', '--for=create', 'serviceaccount/default', '-n', 'default', '--timeout=720h']);
-    await access.kubectl(inside, ['wait', '--for=create', 'deployment/coredns', '-n', 'kube-system', '--timeout=720h']);
-    await access.kubectl(inside, ['wait', '--for=condition=Available', 'deployment/coredns', '-n', 'kube-system', '--timeout=720h']);
+    const ending = controlPlaneEnding(access.chartCluster(host), namespace, k3sEnding(shared.place));
+    const cluster = access.chartCluster(inside);
+    await until(`the private cluster in ${namespace} to make its default account`, endedBy(informer(cluster, { kind: 'ServiceAccount', path: '/api/v1/namespaces/default/serviceaccounts' }), [ending]),
+      (listed) => (listed.items.some((item) => item.metadata?.name === 'default') ? { done: true } : { waiting: 'no default service account yet' }));
+    await untilMadeAndRolledOut(cluster, 'kube-system', 'deployment/coredns', ending);
     const k3sOwn = JSON.parse(await access.kubectl(host, ['get', ...K3S_OWN, '-o', 'json'])) as { items: { apiVersion: string; kind: string; metadata: { name: string; labels?: Record<string, string> }; status?: unknown }[] };
     await access.apply(inside, k3sOwn.items.map(({ apiVersion, kind, metadata, status: _status, ...rest }) => JSON.stringify({ apiVersion, kind, metadata: { name: metadata.name, labels: metadata.labels ?? {} }, ...rest })).join('\n---\n'));
     const crds = K3S_OWN.filter((name) => name.startsWith('crd/'));
-    await waitUntil(`the private cluster in ${namespace} to establish ${crds.join(', ')}`, async () => {
-      const left = notEstablished(JSON.parse(await access.kubectl(inside, ['get', ...crds, '-o', 'json'])) as CrdListed);
-      return left.length === 0 ? true : waiting(`${left.join(', ')} not yet established`);
-    }, () => controlPlaneGone(access, namespace));
+    await untilListed(cluster, `the private cluster in ${namespace} to establish ${crds.join(', ')}`, [CRDS], crdsEstablished(crds.map((crd) => crd.slice('crd/'.length))), ending);
     await access.kubectl(inside, ['create', 'serviceaccount', 'koala', '-n', 'default']);
     await access.kubectl(inside, ['create', 'clusterrolebinding', 'koala', '--clusterrole=cluster-admin', '--serviceaccount=default:koala']);
     const token = (await access.kubectl(inside, ['create', 'token', 'koala', '-n', 'default', '--duration=1h'])).trim();
     const account: ServiceAccount = { host: nodeAddress, port: nodePort, caFile: join(folder, 'ca.crt'), tokenFile: join(folder, 'token') };
     writeFileSync(account.caFile, Buffer.from(/certificate-authority-data: (\S+)/.exec(admin)![1]!, 'base64').toString('utf8'), { mode: 0o600 });
     writeFileSync(account.tokenFile, token, { mode: 0o600 });
-    return { namespace, address: nodeAddress, admin, account, folder, stop: () => namespaces.removeAll() };
+    return { namespace, address: nodeAddress, admin, account, folder, kubectl: (args) => access.kubectl(inside, [...args]), cluster, ending, stop: () => namespaces.removeAll() };
   } catch (failure) {
     await namespaces.removeAll();
     throw failure;

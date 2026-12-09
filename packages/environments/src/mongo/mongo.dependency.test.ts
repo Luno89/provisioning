@@ -47,7 +47,7 @@ const uriOf = (place: MongoPlace): string => `mongodb://127.0.0.1:${place.port}/
 
 dependencyContract(mongo, {
   ctx: { commands: localCommands(process.env) },
-  place: async () => testMongoPlace(join(await folder(), 'mongo')),
+  place: async (lives) => testMongoPlace(join(await folder(lives), 'mongo')),
   own: MONGO_OWN_DATABASES,
   stamped: { mark: 'k0000aaaa', names: ['k0000aaaa_one', 'k0000aaaa_two', 'k1111bbbb_other', 'koala'] },
   emptyMarkRefused: 'a wipe scoped by an empty stamp would drop every database; name the stamp, or no scope to wipe everything',
