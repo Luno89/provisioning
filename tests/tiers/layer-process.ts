@@ -1,7 +1,8 @@
 import { spawn, type ChildProcess, type StdioOptions } from 'node:child_process';
-import { statOf } from '@koala/environments';
+import { childScopeEnv, statOf, type TestRun } from '@koala/environments';
 import { liveRuns } from '../lib/test-runs.js';
 import { layerHangLimit, layerStoppedLine, type Tier } from '../lib/timings.js';
+import { sweepUnderLimit, type Leftovers } from './sweep.js';
 
 export type Ended = { code: number | null } | { stopped: string };
 
@@ -13,6 +14,8 @@ export interface LayerProcess {
   cwd: string;
   env: NodeJS.ProcessEnv;
   stdio: StdioOptions;
+  parent: TestRun;
+  leftovers: Leftovers;
   spent?: number;
   ran?: readonly string[];
 }
@@ -48,7 +51,7 @@ export function runLayerProcess(layer: LayerProcess): Promise<Ended> {
   endWithThisProcess();
   const left = layerHangLimit(layer.budget) * 1000 - (layer.spent ?? 0);
   return new Promise((done, failed) => {
-    const child = spawn(layer.command, [...layer.args], { cwd: layer.cwd, env: layer.env, stdio: layer.stdio, detached: true });
+    const child = spawn(layer.command, [...layer.args], { cwd: layer.cwd, env: { ...layer.env, ...childScopeEnv(layer.parent) }, stdio: layer.stdio, detached: true });
     running.add(child);
     let stopped: string | undefined;
     const limit = setTimeout(() => {
@@ -64,7 +67,8 @@ export function runLayerProcess(layer: LayerProcess): Promise<Ended> {
     child.once('exit', (code) => {
       clearTimeout(limit);
       running.delete(child);
-      done(stopped === undefined ? { code } : { stopped });
+      const ended: Ended = stopped === undefined ? { code } : { stopped };
+      sweepUnderLimit(layer.parent, layer.leftovers).then(() => done(ended), failed);
     });
   });
 }

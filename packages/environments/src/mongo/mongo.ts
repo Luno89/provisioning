@@ -103,11 +103,11 @@ export const mongodRuns = alive;
 
 export const mongoHolderOf = (place: MongoPlace): Promise<number | undefined> => holderOf(place.dbPath, place.port);
 
-async function stopHolder(ctx: ServiceContext, place: MongoPlace, progress: Progress): Promise<boolean> {
+async function stopHolder(place: MongoPlace, progress: Progress): Promise<boolean> {
   const { dbPath } = place;
   const pid = await holderOf(dbPath, place.port);
   if (pid === undefined) return false;
-  await stopHeld(ctx, { name: 'mongod', pid, place: dbPath }, progress);
+  await stopHeld({ name: 'mongod', pid, place: dbPath }, progress);
   return true;
 }
 
@@ -150,12 +150,12 @@ export function mongoProcess(place: MongoPlace, options: MongoProcessOptions = {
       if (mongod) await mongod.remove!(ctx, progress);
       const running = mongod !== undefined;
       mongod = undefined;
-      const left = running ? false : await stopHolder(ctx, place, progress);
+      const left = running ? false : await stopHolder(place, progress);
       progress.line(running || left ? `stopped the test Mongo, its data kept in ${dbPath}` : `no test Mongo was running for ${dbPath}, its data kept`);
     },
     async remove(ctx, progress) {
       if (mongod) await mongod.remove!(ctx, progress);
-      await stopHolder(ctx, place, progress);
+      await stopHolder(place, progress);
       await rm(dbPath, { recursive: true, force: true });
       progress.line(`stopped the test Mongo and removed ${dbPath}`);
     },

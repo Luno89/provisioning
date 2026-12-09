@@ -98,12 +98,23 @@ export const SETUP_HANG_LIMIT = 600;
 
 export const SETUP_LIMIT_ASKED = 'KOALA_SETUP_HANG_LIMIT';
 
-export function setupLimitAsked(asked: string | undefined): number {
-  if (asked === undefined) return SETUP_HANG_LIMIT;
+export const SWEEP_HANG_LIMIT = 600;
+
+export const SWEEP_LIMIT_ASKED = 'KOALA_SWEEP_HANG_LIMIT';
+
+function limitAsked(variable: string, most: number, what: string, asked: string | undefined): number {
+  if (asked === undefined) return most;
   const seconds = Number(asked);
-  if (!Number.isFinite(seconds) || seconds <= 0 || seconds > SETUP_HANG_LIMIT) throw new Error(`${SETUP_LIMIT_ASKED}=${asked} is no number of seconds above zero and at most the ${SETUP_HANG_LIMIT} s a layer's global setup may hang; a limit only comes down`);
+  if (!Number.isFinite(seconds) || seconds <= 0 || seconds > most) throw new Error(`${variable}=${asked} is no number of seconds above zero and at most the ${most} s ${what} may hang; a limit only comes down`);
   return seconds;
 }
+
+export const setupLimitAsked = (asked: string | undefined): number => limitAsked(SETUP_LIMIT_ASKED, SETUP_HANG_LIMIT, 'a layer\'s global setup', asked);
+
+export const sweepLimitAsked = (asked: string | undefined): number => limitAsked(SWEEP_LIMIT_ASKED, SWEEP_HANG_LIMIT, 'the sweep of what gone test runs left', asked);
+
+export const sweepStoppedLine = (seconds: number, step: string | undefined): string =>
+  `the sweep of what gone test runs left was stopped at ${shown(seconds)}, its hang limit, ${step === undefined ? 'outside any named step' : `in its step ${step}`}`;
 
 export const setupStoppedLine = (layer: string, seconds: number, step: string | undefined): string =>
   `the ${layer} layer's global setup was stopped at ${shown(seconds)}, its hang limit, ${step === undefined ? 'outside any named step' : `in its step ${step}`}`;

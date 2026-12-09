@@ -285,10 +285,10 @@ const namesPlace = (cmdline: CommandLine, place: TemporalProcessPlace): boolean 
 
 export const temporalHolderOf = (place: TemporalProcessPlace): Promise<number | undefined> => processNaming((cmdline) => namesPlace(cmdline, place));
 
-async function stopHolder(ctx: ServiceContext, place: TemporalProcessPlace, progress: Progress): Promise<boolean> {
+async function stopHolder(place: TemporalProcessPlace, progress: Progress): Promise<boolean> {
   const pid = await temporalHolderOf(place);
   if (pid === undefined) return false;
-  await stopHeld(ctx, { name: 'Temporal', pid, place: place.folder }, progress);
+  await stopHeld({ name: 'Temporal', pid, place: place.folder }, progress);
   return true;
 }
 
@@ -348,12 +348,12 @@ export function temporalProcess(place: TemporalProcessPlace): TemporalProcess {
     },
     async stop(ctx, progress) {
       const ours = await halt(ctx, progress);
-      const left = ours ? false : await stopHolder(ctx, place, progress);
+      const left = ours ? false : await stopHolder(place, progress);
       progress.line(ours || left ? `stopped the test Temporal, its data kept in ${folder}` : `no test Temporal was running for ${folder}, its data kept`);
     },
     async remove(ctx, progress) {
       await halt(ctx, progress);
-      await stopHolder(ctx, place, progress);
+      await stopHolder(place, progress);
       await rm(folder, { recursive: true, force: true });
       progress.line(`stopped the test Temporal and removed ${folder}`);
     },

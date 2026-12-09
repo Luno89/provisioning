@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { alive } from '@koala/environments';
 import { freshPlaces } from '../lib/fresh-places.js';
 import { innerRunEnv } from '../tiers/inner-run.js';
+import { thisRun } from '../tiers/run-stamp.js';
 import { gatherLayer } from './gather-layer.js';
 
 const aPlace = freshPlaces('gather-layer-');
@@ -14,7 +15,7 @@ describe('a layer the gather runs', () => {
     const started = join(place, 'started');
     writeFileSync(started, '');
     const log = join(place, 'unit.log');
-    const ran = await gatherLayer({ folder: join(import.meta.dirname, 'fixture-gather-hangs'), script: 'test:unit', log, env: { ...process.env, ...innerRunEnv({ KOALA_TEST_RUNS: join(place, 'runs'), FIXTURE_STARTED_IN: started }) }, budget: 1 });
+    const ran = await gatherLayer({ folder: join(import.meta.dirname, 'fixture-gather-hangs'), script: 'test:unit', log, env: { ...process.env, ...innerRunEnv({ KOALA_TEST_RUNS: join(place, 'runs'), FIXTURE_STARTED_IN: started }) }, parent: { ...(await thisRun(process.env)), root: join(place, 'koala-tests') }, leftovers: { containers: false, disk: join(place, 'disk') }, budget: 1 });
     expect(ran.passed).toBe(false);
     expect(ran.failed).toContain('the unit layer was stopped at 2 s, its hang limit, twice its 1 s budget, before any of its files had started');
     expect(readFileSync(log, 'utf8')).toContain('the unit layer was stopped at 2 s, its hang limit');

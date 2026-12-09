@@ -3,8 +3,8 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { LAYER_BUDGET, layerOverBudget, type Tier } from '../lib/timings.js';
 import { budgetAsked, filesListed, noFilesIn, testedWorkspaces, workspacesWithFiles } from './layers.js';
-import { childScopeEnv } from '@koala/environments';
 import { runLayerProcess } from './layer-process.js';
+import { MACHINE_LEFTOVERS } from './sweep.js';
 import { thisRun } from './run-stamp.js';
 import { holdTimedLock, timedLockFolder } from './timed-lock.js';
 
@@ -57,12 +57,12 @@ function workspacesToRun(): typeof workspaces {
 
 async function runAll(): Promise<number> {
   await holdTimedLock({ folder: timedLockFolder(process.env), worktree: CHECKOUT, command: `run-layer ${args.join(' ')}`, env: process.env, say: (line) => console.log(line) });
-  const env = { ...process.env, ...childScopeEnv(await thisRun(process.env)) };
+  const parent = await thisRun(process.env);
   const ones = workspacesToRun();
   const started = Date.now();
   const ran: string[] = [];
   for (const workspace of ones) {
-    const ended = await runLayerProcess({ layer, budget, command: VITEST, args: ['run', '--project', layer, ...(RUN_ARGS[layer] ?? [])], cwd: join(ROOT, workspace.folder), env, stdio: 'inherit', spent: Date.now() - started, ran });
+    const ended = await runLayerProcess({ layer, budget, command: VITEST, args: ['run', '--project', layer, ...(RUN_ARGS[layer] ?? [])], cwd: join(ROOT, workspace.folder), env: process.env, stdio: 'inherit', parent, leftovers: MACHINE_LEFTOVERS, spent: Date.now() - started, ran });
     if ('stopped' in ended) {
       console.error(ended.stopped);
       process.exit(1);

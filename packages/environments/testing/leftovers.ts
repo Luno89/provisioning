@@ -1,11 +1,13 @@
 import { existsSync } from 'node:fs';
 import { readdir, readFile, readlink, rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import { removeSteps, waiting, waitUntil, type CommandRunner, type Progress, type Reporter, type Step } from '@koala/provision';
+import { localCommands, removeSteps, runSteps, type CommandRunner, type Progress, type Reporter, type Step } from '@koala/provision';
 import { containersOn } from '@koala/provision/testing';
 import { appliedOf, CHECKOUT_FILE, forgetIn, leftStepOf, RECORD, type Recorded } from '../src/applied.js';
 import type { GoneRun, PlannedAction } from '../src/plan.js';
 import type { RemovableWhenAbsent, WorldContext } from '../src/registry.js';
+import { processEnded } from '../src/held.js';
+import { duringSetupStep, namingSteps } from './setup-step.js';
 import { alive, checkoutFolder, checkoutKey, gone, notOurs, ranBy, readOr, statOf, type TestRun } from '../src/run.js';
 
 export const LEFTOVERS_ID = 'leftovers';
@@ -133,12 +135,13 @@ async function leftProcesses(run: TestRun): Promise<Leftover[]> {
       said: `stopped process ${pid} (${cmdline}), ${reason}`,
       plan: { id: `stray-process-${pid}`, title: `process ${pid} (${cmdline})`, why: reason },
       async remove() {
+        const ended = processEnded(pid, `process ${pid} (${cmdline})`);
         try {
           process.kill(pid, 'SIGKILL');
         } catch (err) {
           if (!gone(err)) throw err;
         }
-        await waitUntil(`process ${pid} to end`, async () => ((await alive(pid, stat.started)) ? waiting(`process ${pid} is still running`) : true));
+        await ended;
       },
     });
   }
@@ -182,9 +185,14 @@ export function leftoversStep(run: TestRun, options: LeftoversOptions = {}): Ste
     },
     async apply(ctx, progress) {
       for (const leftover of await leftovers(run, options, ctx)) {
-        await leftover.remove(progress);
+        await duringSetupStep(leftover.said.replace(/^(removed|stopped) /, ''), () => leftover.remove(progress));
         progress.line(leftover.said);
       }
     },
   };
 }
+
+export const SWEEP_STEP = 'the sweep of what gone test runs left';
+
+export const sweepGoneRuns = (run: TestRun, options: LeftoversOptions, reporter: Reporter): Promise<void> =>
+  duringSetupStep(SWEEP_STEP, () => runSteps([leftoversStep(run, options)], { commands: localCommands(process.env) }, namingSteps(reporter)));

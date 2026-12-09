@@ -1,7 +1,7 @@
 import { closeSync, existsSync, openSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { runStamp, RUN_VARIABLE, runEnv, type TestRun } from '@koala/environments';
+import { DISK_TESTS, runStamp, RUN_VARIABLE, runEnv, type TestRun } from '@koala/environments';
 import { gatherEnv } from '../coupling/artifacts.js';
 import { freshPlaces } from '../lib/fresh-places.js';
 import { innerRunEnv } from './inner-run.js';
@@ -18,7 +18,7 @@ const aPlace = freshPlaces('layer-runs-');
 interface Said { run: string; folder: string }
 
 describe('two layers one gather starts, the first of which dies', () => {
-  it('each run as a child of the gather\'s run, and the second removes what the first left, though the gather lives on', async () => {
+  it('each run as a child of the gather\'s run, and what the first left is removed before the second starts, though the gather lives on', async () => {
     const place = aPlace();
     const runsIn = join(place, 'runs.jsonl');
     writeFileSync(runsIn, '');
@@ -28,7 +28,7 @@ describe('two layers one gather starts, the first of which dies', () => {
       const log = join(place, `${name}.log`);
       const out = openSync(log, 'w');
       try {
-        return { ended: await runLayerProcess({ layer: 'unit', budget, command: VITEST, args: ['run', '--project', 'unit'], cwd: DIES, env: { ...env, ...extra }, stdio: ['ignore', out, out] }), said: readFileSync(log, 'utf8') };
+        return { ended: await runLayerProcess({ layer: 'unit', budget, command: VITEST, args: ['run', '--project', 'unit'], cwd: DIES, env: { ...env, ...extra }, stdio: ['ignore', out, out], parent: gather, leftovers: { containers: false, disk: DISK_TESTS } }), said: readFileSync(log, 'utf8') };
       } finally {
         closeSync(out);
       }
@@ -36,15 +36,13 @@ describe('two layers one gather starts, the first of which dies', () => {
     const first = await layer('first', 5, { FIXTURE_HANGS: '1' });
     expect('stopped' in first.ended, first.said).toBe(true);
     const [dead] = readFileSync(runsIn, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line) as Said);
-    expect(existsSync(dead!.folder)).toBe(true);
+    expect(existsSync(dead!.folder)).toBe(false);
     const second = await layer('second', 60, {});
     const { said } = second;
     expect(second.ended, said).toEqual({ code: 0 });
     const [, alive] = readFileSync(runsIn, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line) as Said);
     expect(runStamp({ [RUN_VARIABLE]: alive!.run })).not.toBe(runStamp({ [RUN_VARIABLE]: dead!.run }));
     expect(runStamp({ ...env, [RUN_VARIABLE]: dead!.run }).startsWith(runStamp(runEnv(gather)))).toBe(true);
-    expect(said).toContain(`removed the folder of gone test run ${dead!.run.split(':')[0]}`);
-    expect(existsSync(dead!.folder)).toBe(false);
   });
 });
 

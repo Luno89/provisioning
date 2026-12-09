@@ -1,14 +1,12 @@
 import { mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { commitOf, gatherEnv, gatherSummary, gatherWorkspace, HASHED_PATHS, layerLine, layerScripts, OUT, record, ROOT, runsOf, sourceOf, type LayerRun, type Timing, type WorkspaceGather } from './artifacts.js';
-import { localCommands, runSteps, terminalReporter } from '@koala/provision';
-import { DISK_TESTS } from '@koala/environments';
-import { leftoversStep } from '@koala/environments/testing';
 import { gatherLayer } from './gather-layer.js';
 import { fileHashes } from './impact.js';
 import { WORKSPACES, type Workspace } from './workspaces.js';
 import { refuseWithoutRoom } from '../tiers/room.js';
 import { thisRun } from '../tiers/run-stamp.js';
+import { MACHINE_LEFTOVERS } from '../tiers/sweep.js';
 import { holdTimedLock, timedLockFolder } from '../tiers/timed-lock.js';
 
 interface Options { only: Workspace[]; out: string; cost: boolean }
@@ -41,7 +39,7 @@ const gathered: (WorkspaceGather & { workspace: string })[] = [];
 for (const workspace of options.only) {
   const run = async (script: string, covered: boolean): Promise<LayerRun> => {
     const layer = script.slice('test:'.length);
-    const ran = await gatherLayer({ folder: join(ROOT, workspace.folder), script, log: join(folder, `${workspace.name}.${layer}${covered ? '' : '-plain'}.log`), env: gatherEnv(process.env, covered ? runs : undefined, gatherRun) });
+    const ran = await gatherLayer({ folder: join(ROOT, workspace.folder), script, log: join(folder, `${workspace.name}.${layer}${covered ? '' : '-plain'}.log`), env: gatherEnv(process.env, covered ? runs : undefined, gatherRun), parent: gatherRun, leftovers: MACHINE_LEFTOVERS });
     if (!process.stdout.isTTY) console.log(layerLine(workspace.name, `${layer}${covered ? '' : ' without coverage'}`, ran));
     return ran;
   };
@@ -50,7 +48,6 @@ for (const workspace of options.only) {
   gathered.push({ workspace: workspace.name, ...one });
 }
 console.log(gatherSummary(gathered));
-await runSteps([leftoversStep(gatherRun, { containers: true, alsoIn: [DISK_TESTS] })], { commands: localCommands(process.env) }, terminalReporter({ write: (text: string) => process.stdout.write(text) }));
 
 if (sourceOf() !== source) throw new Error('the code changed while it was gathered, so what was gathered is not kept: gather again');
 record(options.out, {
