@@ -61,16 +61,16 @@ Work stopped:
 
 ## Approach
 
-### Phase 0: a hang fails within its budget
+### Phase 0: a hang fails within its limit
 
-This comes before any wait is fixed.
+This comes before any wait is fixed. As built (merged into test-worlds 2026-12-09), after the owner's decisions that day:
 
-- **The budget becomes the test's own time limit.** Each vitest project's `testTimeout` and `hookTimeout` is set from `TEST_BUDGET` for its layer (`tests/tiers/projects.ts` and every config that sets 0): unit 1 s, component and contract 10 s, dependency and container 60 s, integration 30 s.
-- **A test over its budget fails at that moment**, naming itself and its budget. It never retries and never waits longer. The budget only stops a test; no test waits on it.
-- **Every layer is held.** Unit and integration join HELD. The unit layer's 2.8 min is fixed by moving tests or sharing setup, never by raising the budget.
-- **The layer budget is checked while the layer runs.** `run-layer.ts` spawns vitest with a time limit of `LAYER_BUDGET` and fails naming the layer and the file that was running. `test:integration` goes through run-layer too.
-- **The slow list goes to zero.** Each of its 8 tests is fixed or moved to the right layer in this phase.
-- **Red first:** a fixture test that never ends must fail at its budget. So must a fixture layer whose setup never ends (`tests/tiers/fixture-*`).
+- **Hang limits fail live**, naming what they stopped: a test or hook at 10 s in unit, 60 s in component and contract, 300 s in dependency, container and integration; a layer's global setup at 600 s, naming the step it was in; a layer at twice its LAYER_BUDGET.
+- **Speed budgets are reported, never failed, until each layer has a baseline** (owner: "maybe we should losen them untill we have baselines"). Unit's are measured in its plain run, since coverage instrumentation slows tests unevenly.
+- **One machine-wide lock for timed runs.** A run waiting for it names who holds it. A layer's time is measured only under the lock.
+- **The coverage gather runs every layer of every workspace**, reports each, and names each failing test or file.
+- **Inner test runs get an environment of their own**, and a world started inside another live world makes a run of its own.
+- **Red first:** fixtures that never end fail at their hang limit; slow fixtures pass and are reported.
 
 ### Phase 1: one way to wait
 
@@ -117,16 +117,16 @@ This comes before any wait is fixed.
 
 ### Order and agents
 
-- **Order:** Phase 0 first, on the test-worlds branch. Then Task 5 resumes, its round 3 done under the new rules. Then Phase 2 (readiness Plan 1) and Phase 1 by area, since each wait's replacement needs the judge. Phase 3 comes last.
+- **Order:** Phase 0 first, on the test-worlds branch. Then Task 5 resumes, its round 3 done under the new rules. Then Phase 1's waits that need no judge (processes, sockets, files, Temporal results, the test helpers) beside Phase 2 (readiness Plan 1); Phase 1's Kubernetes waits move with the judge. Phase 3 comes last.
 - **Agents:** at most 3, each run under a Monitor. A run that goes past its budget now fails by itself.
 
 ## Verification
 
 - **Phase 0:**
-  - a fixture test that hangs fails at its budget, naming it;
-  - a fixture layer whose setup hangs fails at the layer budget;
-  - the unit layer fails over 2 min;
-  - `npm run test` passes with every layer held.
+  - a fixture test, hook, global setup or layer that never ends fails at its hang limit, naming it;
+  - a slow fixture passes and is reported over its speed budget;
+  - a second timed run waits on the lock and names the holder;
+  - the gather runs and reports every layer of every workspace.
 - **Phase 1:**
   - lint refuses a new sleep loop and any import of the deleted helpers;
   - a search finds `waitUntil` nowhere;
