@@ -3,8 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { localCommands } from '@koala/provision';
 import { recordOf, runStamp } from '@koala/environments';
-import { k3s, k3sKubeconfig, type K3sPlace } from '@koala/environments/k3s';
-import { applyWorld, testK3sPlace } from '@koala/environments/testing';
+import { applyWorld, k3s, k3sKubeconfig, testK3sPlace, type K3sPlace } from '@koala/environments/testing';
 import type { ServiceAccount } from '../lib/cluster-places.js';
 import { clusterAccessOfKubeconfig } from '../services/ClusterAccess.js';
 

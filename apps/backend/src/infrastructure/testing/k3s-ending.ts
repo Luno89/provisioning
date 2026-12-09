@@ -4,7 +4,7 @@ import { ignore } from '@koala/engine-core/failures';
 import type { Source } from '@koala/engine-core/until';
 import type { Followed } from '@koala/engine-core/processes';
 import { localCommands } from '@koala/provision';
-import { k3sContainer, type K3sPlace } from '@koala/environments/k3s';
+import { k3sContainer, type K3sPlace } from '@koala/environments/testing';
 import { untilFileSays } from '@koala/environments/testing/watch-file';
 import { nodeStreams } from '../../platform/index.js';
 

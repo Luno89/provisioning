@@ -2,7 +2,8 @@ import { randomBytes } from 'node:crypto';
 import { inject } from 'vitest';
 import { localCommands, type ComposeContext, type Progress } from '@koala/provision';
 import { runStamp } from '@koala/environments';
-import { k3sWipe, type K3sPlace } from '@koala/environments/k3s';
+import { k3sWipe } from '@koala/environments/k3s';
+import type { K3sPlace } from '@koala/environments/testing';
 import { k3sEndOf } from './k3s-ending.js';
 import { clusterAccessOfKubeconfig } from '../services/ClusterAccess.js';
 

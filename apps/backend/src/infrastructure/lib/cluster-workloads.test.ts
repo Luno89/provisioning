@@ -30,6 +30,10 @@ describe('a pod, judged', () => {
       .toMatchObject({ state: 'down', reason: 'it keeps crashing: it ran out of memory', restarts: 7 });
     expect(podVerdict(pod('a', 'p', undefined, { phase: 'Pending', containerStatuses: [{ ready: false, state: { waiting: { reason: 'ImagePullBackOff' } } }] }), NOW))
       .toMatchObject({ state: 'down', reason: 'its image cannot be pulled' });
+    expect(podVerdict(pod('a', 'p', undefined, { phase: 'Pending', containerStatuses: [{ ready: false, state: { waiting: { reason: 'ErrImagePull', message: 'pull QPS exceeded' } } }] }), NOW))
+      .toMatchObject({ state: 'starting', reason: "its image waits on the kubelet's own pull limit" });
+    expect(podVerdict(pod('a', 'p', undefined, { phase: 'Pending', containerStatuses: [{ ready: false, state: { waiting: { reason: 'ImagePullBackOff', message: 'Back-off pulling image "x": ErrImagePull: pull QPS exceeded' } } }] }), NOW))
+      .toMatchObject({ state: 'starting' });
     expect(podVerdict(pod('a', 'p', undefined, { phase: 'Pending', conditions: [{ type: 'PodScheduled', status: 'False', message: '0/1 nodes are available: Insufficient memory.' }] }), NOW))
       .toMatchObject({ state: 'warning', reason: 'it waits for room on a node: 0/1 nodes are available: Insufficient memory.' });
     expect(podVerdict(pod('a', 'p', undefined, { phase: 'Pending' }, { created: minutesAgo(1) }), NOW)).toMatchObject({ state: 'starting' });

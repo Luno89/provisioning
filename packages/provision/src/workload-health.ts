@@ -24,12 +24,12 @@ const TOLD_WHY = new Set(['CreateContainerError']);
 
 const KUBELET_PULL_LIMIT = /pull QPS exceeded/;
 
-const heldByPullLimit = (container: ContainerLike): boolean => {
+export const heldByPullLimit = (container: ContainerLike): boolean => {
   const waiting = container.state?.waiting;
   return PULLING.has(waiting?.reason ?? '') && KUBELET_PULL_LIMIT.test(waiting?.message ?? '');
 };
 
-interface ContainerLike {
+export interface ContainerLike {
   name?: string;
   image?: string;
   ready?: boolean;

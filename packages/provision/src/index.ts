@@ -18,4 +18,4 @@ export { releaseRollout, ROLLOUT_KINDS, rolloutAcross, rolloutOf, rolloutOfOne, 
 export { informer, informers, kubectlFailure, type ClusterWatch, type Item, type Listed, type Resource, type Watch } from './informer.js';
 export { rolledOut, workloadResources } from './rolled-out.js';
 export { chartInputs, chartStep, followRelease, INPUTS_VALUE, releaseRevision, runsInputs, type ChartCluster, type ChartContext, type ChartRelease } from './chart.js';
-export { assessWorkload, reconciledStatus, RECENT_RESTART_MS, type WorkloadHealth, type WorkloadStatus } from './workload-health.js';
+export { assessWorkload, heldByPullLimit, reconciledStatus, RECENT_RESTART_MS, type WorkloadHealth, type WorkloadStatus } from './workload-health.js';
