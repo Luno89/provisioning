@@ -10,7 +10,7 @@ import { startedMachine, type ServiceAccount } from '../lib/cluster-places.js';
 import { CLUSTER_TOOL_PATHS, ClusterAccess } from '../services/ClusterAccess.js';
 import { CRDS, crdsEstablished, endedBy, untilListed, untilMadeAndRolledOut, untilRolledOut, type Ending } from './rolled-out.js';
 import { k3sEnding } from './k3s-ending.js';
-import { NAMESPACE_MARK_LENGTH, testNamespaces, wipedOn, type SharedK3sOf } from './test-namespaces.js';
+import { testNamespaces, wipedOn, type SharedK3sOf } from './test-namespaces.js';
 
 export interface PrivateCluster {
   namespace: string;
@@ -30,10 +30,9 @@ export const TEST_CHARTS = join(homedir(), '.cache', 'koala', 'charts');
 
 const RELEASE = 'cluster';
 const K3S_OWN = ['runtimeclass/nvidia', 'crd/helmcharts.helm.cattle.io', 'crd/helmchartconfigs.helm.cattle.io'];
-const NAMESPACE_ROOM = 63 - NAMESPACE_MARK_LENGTH - 'vc-'.length;
 
 export const slugOf = (file: string): string => basename(file).replace(/\.((integration|component|contract|dependency|container)\.)?test\.ts/, '').replace(/\.ts$/, '').toLowerCase()
-  .replace(/[^a-z0-9]+/g, '-').slice(0, NAMESPACE_ROOM).replace(/^-+|-+$/g, '');
+  .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
 
 const valuesOn = (nodeAddress: string): Record<string, unknown> => ({
   controlPlane: {
