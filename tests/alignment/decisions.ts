@@ -997,4 +997,13 @@ export const DECISIONS: Decision[] = [
     ],
     reading: 'Asked: every app is ready when its workloads are ready and its own health check answers, named in its description (vLLM\'s /health); a public app must also answer at its public address, asked by the person\'s Koala out and back through root; the check keeps running after ready, so a broken route turns the app not ready under Needs attention. Yes.',
   },
+  {
+    id: 'no-ship-until-one-run',
+    subject: 'whether ship runs daily while ship and the release are being made one run',
+    terms: ["I don't think we need ship"],
+    words: [
+      { at: '2026-12-09T01:15', text: "I don't think we need ship untill we finish this work, we're combining ship and release right?" },
+    ],
+    reading: 'The daily ship (owner, 2026-12-01) is held until the test-worlds work makes ship and the release one run (its Task 22) and that run is proven (its Task 23). Until then work is checked with the tiers and the suites it touches, and nothing is pushed to main by ship.',
+  },
 ];
