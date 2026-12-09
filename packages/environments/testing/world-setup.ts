@@ -4,9 +4,10 @@ import { join } from 'node:path';
 import { SHARED_VARIABLE } from '@koala/engine-core/testing/shared';
 import { localCommands, removeSteps, roomStep, runSteps, terminalReporter, type Step } from '@koala/provision';
 import { RUN_NEEDS, THIS_CHECKOUT } from '@koala/provision/testing';
-import { appliedStep, DISK_TESTS, RUN_VARIABLE, runEnv, runFolder, runFolderStep, runOf, runOfEnv, TESTS_FOLDER, type RemovableWhenAbsent, type StepRecord, type TestRun, type WorldContext } from '../src/index.js';
+import { appliedStep, DISK_TESTS, RUN_VARIABLE, runEnv, runFolder, runFolderStep, runOf, runOfEnv, TESTS_FOLDER, WORLD_VARIABLE, type RemovableWhenAbsent, type StepRecord, type TestRun, type WorldContext } from '../src/index.js';
 import { planSaid, planWorld } from '../src/plan.js';
 import { goneRunsOf, LEFTOVERS_ID, leftoversStep, strayActions, type LeftoversOptions } from './leftovers.js';
+import { namingSteps } from './setup-step.js';
 
 export type Say = (text: string) => void;
 
@@ -19,7 +20,7 @@ async function planned(steps: readonly Step<WorldContext>[], ctx: WorldContext, 
   if (actions.length > 0) say(planSaid(actions));
 }
 
-const reporter = terminalReporter({ write: (text: string) => process.stderr.write(text) });
+const reporter = namingSteps(terminalReporter({ write: (text: string) => process.stderr.write(text) }));
 
 export interface WorldOptions extends LeftoversOptions {
   sweep?: boolean;
@@ -33,7 +34,9 @@ export interface WorldOptions extends LeftoversOptions {
 export async function startWorld(options: WorldOptions): Promise<() => Promise<void>> {
   const { sweep = true, world = [], say = sayOnStderr, outer: given, disk: diskRoot = DISK_TESTS, env = process.env, ...leftovers } = options;
   const outer = given ?? env[SHARED_VARIABLE] ?? tmpdir();
-  const run = env[RUN_VARIABLE] ? runOfEnv(env, join(outer, TESTS_FOLDER)) : await runOf(process.pid, join(outer, TESTS_FOLDER), THIS_CHECKOUT);
+  const ownWorld = String(process.pid);
+  const underAnotherWorld = env[WORLD_VARIABLE] !== undefined && env[WORLD_VARIABLE] !== ownWorld;
+  const run = env[RUN_VARIABLE] && !underAnotherWorld ? runOfEnv(env, join(outer, TESTS_FOLDER)) : await runOf(process.pid, join(outer, TESTS_FOLDER), THIS_CHECKOUT);
   const ctx: WorldContext = { commands: localCommands(process.env) };
   await mkdir(diskRoot, { recursive: true });
   const disk = { ...run, root: diskRoot };
@@ -47,12 +50,16 @@ export async function startWorld(options: WorldOptions): Promise<() => Promise<v
   await planned(steps, ctx, say, sweep ? { run, roots: [run.root, diskRoot], options: { ...leftovers, alsoIn: [diskRoot] } } : undefined);
   await runSteps(steps, ctx, reporter);
   const before = env.TMPDIR;
+  const worldBefore = env[WORLD_VARIABLE];
   env.TMPDIR = runFolder(run);
+  env[WORLD_VARIABLE] = ownWorld;
   env[SHARED_VARIABLE] ??= outer;
   Object.assign(env, runEnv(run));
   return async () => {
     if (before === undefined) delete env.TMPDIR;
     else env.TMPDIR = before;
+    if (worldBefore === undefined) delete env[WORLD_VARIABLE];
+    else env[WORLD_VARIABLE] = worldBefore;
     await removeSteps(steps, ctx, reporter);
   };
 }

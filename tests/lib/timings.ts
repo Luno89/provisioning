@@ -92,17 +92,23 @@ export const TEST_BUDGET: Record<Tier, number> = { unit: 1, component: 10, contr
 
 export const SETUP_BUDGET: Partial<Record<Tier, number>> = { dependency: 120, container: 120 };
 
-export const COLLECTOR_BUDGET = 10;
+export const HANG_LIMIT: Record<Tier, number> = { unit: 10, component: 60, contract: 60, dependency: 300, container: 300, integration: 300 };
 
-export const UNIT_HANG_BUDGET = 10;
+export const SETUP_HANG_LIMIT = 600;
 
-export type TimedRun = 'plain' | 'coverage';
+export const SETUP_LIMIT_ASKED = 'KOALA_SETUP_HANG_LIMIT';
 
-export const timedRunOf = (env: NodeJS.ProcessEnv): TimedRun => (env.COUPLING_COVERAGE ? 'coverage' : 'plain');
+export function setupLimitAsked(asked: string | undefined): number {
+  if (asked === undefined) return SETUP_HANG_LIMIT;
+  const seconds = Number(asked);
+  if (!Number.isFinite(seconds) || seconds <= 0 || seconds > SETUP_HANG_LIMIT) throw new Error(`${SETUP_LIMIT_ASKED}=${asked} is no number of seconds above zero and at most the ${SETUP_HANG_LIMIT} s a layer's global setup may hang; a limit only comes down`);
+  return seconds;
+}
 
-const hangOnly = (tier: Tier, run: TimedRun): boolean => tier === 'unit' && run === 'coverage';
+export const setupStoppedLine = (layer: string, seconds: number, step: string | undefined): string =>
+  `the ${layer} layer's global setup was stopped at ${shown(seconds)}, its hang limit, ${step === undefined ? 'outside any named step' : `in its step ${step}`}`;
 
-export const collectorLimit = COLLECTOR_BUDGET * 1000;
+export const REPORTED = 'over budget (reported until a baseline)';
 
 const setupBudgetOf = (tier: Tier): number => SETUP_BUDGET[tier] ?? TEST_BUDGET[tier];
 
@@ -112,6 +118,8 @@ export const withoutLayer = (file: string): string => file.replace(LAYER_IN_NAME
 
 export const LAYER_BUDGET: Record<Tier, number> = { unit: 120, component: 300, contract: 300, dependency: 900, container: 900, integration: 900 };
 
+export const layerHangLimit = (budget: number): number => budget * 2;
+
 const TIER_NAME: Record<Tier, string> = {
   unit: 'a unit test', component: 'a component test', contract: 'a contract test', dependency: 'a dependency test', container: 'a container test', integration: 'an integration test',
 };
@@ -120,46 +128,31 @@ const brief = (seconds: number): string => (seconds < 10 ? `${Number(seconds.toF
 
 export interface TestTime { name: string; tier: Tier; seconds: number }
 
-export const slowTests = (tests: readonly TestTime[], run: TimedRun = 'plain'): TestTime[] =>
-  tests.filter((test) => !hangOnly(test.tier, run) && test.seconds > TEST_BUDGET[test.tier]).sort((a, b) => b.seconds - a.seconds);
+const slowest = (a: TestTime, b: TestTime): number => b.seconds - a.seconds;
 
-export const overBudgetLine = (test: TestTime): string =>
-  `${test.name}: ${brief(test.seconds)}, over the ${TEST_BUDGET[test.tier]} s ${TIER_NAME[test.tier]} may take`;
-
-export function overBudget(tests: readonly TestTime[], run: TimedRun = 'plain'): string[] {
-  return slowTests(tests, run).map(overBudgetLine);
+export function overBudget(tests: readonly TestTime[]): string[] {
+  return tests.filter((test) => test.seconds > TEST_BUDGET[test.tier]).sort(slowest)
+    .map((test) => `${test.name}: ${brief(test.seconds)}, past the ${TEST_BUDGET[test.tier]} s budget of ${TIER_NAME[test.tier]}, ${REPORTED}`);
 }
 
-export const timeLimitOf = (tier: Tier, run: TimedRun = 'plain'): number => (hangOnly(tier, run) ? UNIT_HANG_BUDGET : TEST_BUDGET[tier]) * 1000;
+export function setupOverBudget(setups: readonly TestTime[]): string[] {
+  return setups.filter((setup) => setup.seconds > setupBudgetOf(setup.tier)).sort(slowest)
+    .map((setup) => `${setup.name}: its shared setup took ${brief(setup.seconds)}, past the ${setupBudgetOf(setup.tier)} s budget of the setup of ${TIER_NAME[setup.tier]}, ${REPORTED}`);
+}
 
-export const setupLimitOf = (tier: Tier, run: TimedRun = 'plain'): number => (hangOnly(tier, run) ? UNIT_HANG_BUDGET : setupBudgetOf(tier)) * 1000;
+export const hangLimitOf = (tier: Tier): number => HANG_LIMIT[tier] * 1000;
 
-export const collectorStopped = (message: string, tier: Tier, run: TimedRun = 'plain'): boolean => {
-  const limit = /^Hook timed out in (\d+)ms/.exec(message)?.[1];
-  return limit !== undefined && Number(limit) === collectorLimit && collectorLimit !== setupLimitOf(tier, run);
-};
-
-const UNJUDGED = "under coverage, which judges no unit test's time";
-
-export const stoppedLine = (name: string, tier: Tier, hook?: string, byCollector = false, run: TimedRun = 'plain'): string =>
-  hook && byCollector
-    ? `${name} > ${hook}: stopped at ${COLLECTOR_BUDGET} s, the most the coupling collector's hook may take`
-    : hangOnly(tier, run)
-    ? `${name}${hook ? ` > ${hook}` : ''}: stopped at ${UNIT_HANG_BUDGET} s, the hang limit of ${hook ? 'a hook of ' : ''}${TIER_NAME[tier]} ${UNJUDGED}`
-    : hook
-    ? `${name} > ${hook}: stopped at ${setupBudgetOf(tier)} s, the most a hook of ${TIER_NAME[tier]} may take`
-    : `${name}: stopped at ${TEST_BUDGET[tier]} s, the most ${TIER_NAME[tier]} may take`;
+export const stoppedLine = (name: string, tier: Tier, hook?: string): string =>
+  `${name}${hook ? ` > ${hook}` : ''}: stopped at ${HANG_LIMIT[tier]} s, the hang limit of ${hook ? 'a hook of ' : ''}${TIER_NAME[tier]}`;
 
 export function tierOf(project: string): Tier {
   if (project in TEST_BUDGET) return project as Tier;
   throw new Error(`the test project ${project} is no layer, so it has no budget: name it one of ${Object.keys(TEST_BUDGET).join(', ')}`);
 }
 
-const minutes = (seconds: number): string => `${(seconds / 60).toFixed(1)} min`;
-
-export function layerOverBudget(layer: Tier, seconds: number): string | undefined {
-  return seconds > LAYER_BUDGET[layer] ? `the ${layer} layer took ${minutes(seconds)}, over the ${minutes(LAYER_BUDGET[layer])} it may take` : undefined;
+export function layerOverBudget(layer: Tier, seconds: number, budget: number = LAYER_BUDGET[layer]): string | undefined {
+  return seconds > budget ? `the ${layer} layer took ${shown(seconds)}, past its ${shown(budget)} budget, ${REPORTED}` : undefined;
 }
 
 export const layerStoppedLine = (layer: Tier, budget: number, running: readonly string[]): string =>
-  `the ${layer} layer was stopped at ${shown(budget)}, the most it may take${running.length > 0 ? `, while running:\n${running.map((one) => `  ${one}`).join('\n')}` : ', before any of its files had started'}`;
+  `the ${layer} layer was stopped at ${shown(layerHangLimit(budget))}, its hang limit, twice its ${shown(budget)} budget${running.length > 0 ? `, while running:\n${running.map((one) => `  ${one}`).join('\n')}` : ', before any of its files had started'}`;

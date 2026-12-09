@@ -15,8 +15,8 @@ import { testMongoPlace } from './mongo-place.js';
 import { goneRunsOf, leftoversStep } from './leftovers.js';
 import { APPLIED, appliedText, RECORD } from '../src/applied.js';
 import { checkoutFolder } from '../src/run.js';
-import { mongo as mongoDependency, mongodRuns, mongoProcess } from '../src/mongo/index.js';
-import { appliedOf, appliedStep, descriptionOf, DISK_TESTS, recordOf, registerDescription, RUN_VARIABLE, runEnv, runFolder, runFolderStep, runOf, runStamp, sameRecord, stepOf, TESTS_FOLDER, vmFolderOf, type Recorded, type StepRecord, type TestRun } from '../src/index.js';
+import { mongo as mongoDependency, mongodRuns, mongoProcess, mongoProcessStep } from '../src/mongo/index.js';
+import { appliedOf, appliedStep, descriptionOf, DISK_TESTS, recordOf, registerDescription, RUN_VARIABLE, runEnv, runFolder, runFolderStep, runOf, runStamp, sameRecord, stepOf, TESTS_FOLDER, vmFolderOf, type Recorded, type StepRecord, type TestRun, type WorldContext } from '../src/index.js';
 
 const children: ChildProcess[] = [];
 const folders: string[] = [];
@@ -536,6 +536,32 @@ describe('a piece a layer applies into its run', () => {
     await expect(applyWorld([{ record: { description: 'never-registered', module: '@koala/environments/mongo', place: {} } }], runEnv(run), root)).rejects.toThrow('no description never-registered is registered');
     expect(existsSync(record.place.path ?? '')).toBe(false);
     expect(await appliedOf(runFolder(run))).toEqual([]);
+  });
+});
+
+describe('a run started under a run whose world is up', () => {
+  it('makes a world of its own, so applying and removing its Mongo leaves the outer run\'s Mongo running', async () => {
+    const outer = await made('koala-outer-run-');
+    const disk = await made('koala-outer-disk-');
+    const env: NodeJS.ProcessEnv = {};
+    const removeWorld = await startWorld({ sweep: false, outer, disk, env, say: () => undefined });
+    const place = await testMongoPlace(join(env.TMPDIR!, 'mongo'));
+    const outerMongo = mongoProcess(place);
+    const removeMongo = await applyWorld([{ record: recordOf(mongoDependency, place), step: mongoProcessStep<WorldContext>(outerMongo) }], env, disk, () => undefined);
+    try {
+      const inner = spawn(process.execPath, ['--import', import.meta.resolve('tsx'), join(import.meta.dirname, 'world.inner-run.fixture-program.ts'), disk], { env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
+      children.push(inner);
+      let said = '';
+      inner.stdout!.on('data', (chunk: Buffer) => { said += chunk.toString(); });
+      inner.stderr!.on('data', (chunk: Buffer) => { said += chunk.toString(); });
+      const code = await new Promise<number | null>((done) => inner.once('close', done));
+      expect(await mongodRuns(outerMongo.pid()), said).toBe(true);
+      expect(code, said).toBe(0);
+      expect(said.split('\n')).not.toContain(place.dbPath);
+    } finally {
+      await removeMongo();
+      await removeWorld();
+    }
   });
 });
 

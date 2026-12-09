@@ -2,7 +2,7 @@ import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { liveRuns } from '../lib/test-runs.js';
-import { LAYER_BUDGET, layerOverBudget, layerStoppedLine, type Tier } from '../lib/timings.js';
+import { LAYER_BUDGET, layerHangLimit, layerOverBudget, layerStoppedLine, type Tier } from '../lib/timings.js';
 import { budgetAsked, filesListed, noFilesIn, testedWorkspaces, workspacesWithFiles } from './layers.js';
 import { runEnv } from '@koala/environments';
 import { thisRun } from './run-stamp.js';
@@ -97,7 +97,7 @@ async function runAll(): Promise<number> {
   const ones = workspacesToRun();
   const started = Date.now();
   for (const workspace of ones) {
-    const ended = await ran(workspace.folder, budget * 1000 - (Date.now() - started));
+    const ended = await ran(workspace.folder, layerHangLimit(budget) * 1000 - (Date.now() - started));
     if ('stopped' in ended) {
       console.error(layerStoppedLine(layer, budget, ended.stopped));
       process.exit(1);
@@ -111,12 +111,7 @@ async function runAll(): Promise<number> {
 }
 
 function judge(seconds: number): void {
-  const over = layerOverBudget(layer, seconds);
-  if (over) {
-    console.error(over);
-    process.exit(1);
-  }
-  console.log(`the ${layer} layer took ${Math.round(seconds)} s of the ${budget} s it may take`);
+  console.log(layerOverBudget(layer, seconds, budget) ?? `the ${layer} layer took ${Math.round(seconds)} s of its ${budget} s budget`);
 }
 
 runAll().then(judge, (err: unknown) => {

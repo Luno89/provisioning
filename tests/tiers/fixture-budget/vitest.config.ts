@@ -1,9 +1,9 @@
 import { defineConfig } from 'vitest/config';
-import { REPORTERS, timeLimits } from '../projects.js';
+import { REPORTERS, STATUS_SETUP, timeLimits } from '../projects.js';
 
 export default defineConfig({
   test: {
     reporters: REPORTERS,
-    projects: [{ extends: true, test: { name: 'unit', ...timeLimits('unit'), include: ['*.unit.fixture.ts'] } }],
+    projects: [{ extends: true, test: { name: 'unit', ...timeLimits('unit'), include: ['*.unit.fixture.ts'], setupFiles: [STATUS_SETUP] } }],
   },
 });
