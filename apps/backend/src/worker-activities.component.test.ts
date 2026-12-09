@@ -6,7 +6,8 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import * as workflows from './workflows/index.js';
 import { BY_TYPE, HIDDEN_TYPES } from './infrastructure/lib/running.js';
 import { FAILURE_SHOWN_ON_RECORD } from './infrastructure/lib/work-failures.js';
-import { STARTED_ON, temporalWorld, WORKERS, type TemporalWorld } from '../../../tests/coupling/temporal-edges.js';
+import { builtWorld } from '../../../tests/coupling/built-world.js';
+import { STARTED_ON, type TemporalWorld } from '../../../tests/coupling/temporal-edges.js';
 import { HOST_ACTIVITIES, roleRuns, WORKFLOWS } from './platform/index.js';
 
 const SRC = dirname(fileURLToPath(import.meta.url));
@@ -24,12 +25,7 @@ function sourceFiles(dir: string): string[] {
 }
 
 beforeAll(() => {
-  const configPath = join(SRC, '../tsconfig.json');
-  const config = ts.getParsedCommandLineOfConfigFile(configPath, {}, { ...ts.sys, onUnRecoverableConfigFileDiagnostic: (problem) => { throw new Error(String(problem.messageText)); } });
-  if (!config) throw new Error('the backend tsconfig could not be read');
-  const workflowFiles = readdirSync(join(SRC, 'workflows')).filter((entry) => entry.endsWith('.ts') && !entry.endsWith('.test.ts')).map((entry) => join(SRC, 'workflows', entry));
-  program = ts.createProgram([...workflowFiles, ...Object.values(WORKERS).map((file) => join(SRC, file))], { ...config.options, noEmit: true });
-  world = temporalWorld(program, SRC);
+  ({ program, world } = builtWorld());
 });
 
 describe('what each workflow calls is what its worker runs', () => {
