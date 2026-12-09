@@ -36,9 +36,9 @@ describe('the projects a workspace gets', () => {
     expect(names(test?.globalSetup)[0]).toBe('own-dependencies-setup.ts');
   });
 
-  it.each([['unit', 1_000], ['component', 10_000], ['contract', 10_000], ['dependency', 60_000], ['container', 60_000], ['integration', 30_000]] as const)('stop a %s test or hook the moment it passes its budget', (name, limit) => {
+  it.each([['unit', 1_000, 1_000], ['component', 10_000, 10_000], ['contract', 10_000, 10_000], ['dependency', 60_000, 120_000], ['container', 60_000, 120_000], ['integration', 30_000, 30_000]] as const)('stop a %s test the moment it passes its budget and its shared setup at its setup budget', (name, limit, setup) => {
     const test = projects.find((one) => one.test?.name === name)?.test;
-    expect([test?.testTimeout, test?.hookTimeout]).toEqual([limit, limit]);
+    expect([test?.testTimeout, test?.hookTimeout]).toEqual([limit, setup]);
   });
 
   it('give a plain *.test file to unit alone', () => {

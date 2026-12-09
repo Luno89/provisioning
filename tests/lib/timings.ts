@@ -90,6 +90,10 @@ export type Tier = Layer | 'integration';
 
 export const TEST_BUDGET: Record<Tier, number> = { unit: 1, component: 10, contract: 10, dependency: 60, container: 60, integration: 30 };
 
+export const SETUP_BUDGET: Partial<Record<Tier, number>> = { dependency: 120, container: 120 };
+
+const setupBudgetOf = (tier: Tier): number => SETUP_BUDGET[tier] ?? TEST_BUDGET[tier];
+
 const LAYER_IN_NAME = new RegExp(`\\.(${Object.keys(TEST_BUDGET).filter((tier) => tier !== 'unit').join('|')})\\.test\\.`);
 
 export const withoutLayer = (file: string): string => file.replace(LAYER_IN_NAME, '.test.');
@@ -116,9 +120,11 @@ export function overBudget(tests: readonly TestTime[]): string[] {
 
 export const timeLimitOf = (tier: Tier): number => TEST_BUDGET[tier] * 1000;
 
+export const setupLimitOf = (tier: Tier): number => setupBudgetOf(tier) * 1000;
+
 export const stoppedLine = (name: string, tier: Tier, hook?: string): string =>
   hook
-    ? `${name} > ${hook}: stopped at ${TEST_BUDGET[tier]} s, the most a hook of ${TIER_NAME[tier]} may take`
+    ? `${name} > ${hook}: stopped at ${setupBudgetOf(tier)} s, the most a hook of ${TIER_NAME[tier]} may take`
     : `${name}: stopped at ${TEST_BUDGET[tier]} s, the most ${TIER_NAME[tier]} may take`;
 
 export function tierOf(project: string): Tier {

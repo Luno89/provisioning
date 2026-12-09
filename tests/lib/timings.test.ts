@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { compactTimings, slowerThanUsual, timingsIn, type Timed, overBudget, layerOverBudget, layerStoppedLine, LAYER_BUDGET, stoppedLine, tierOf, timeLimitOf } from './timings.js';
+import { compactTimings, slowerThanUsual, timingsIn, type Timed, overBudget, layerOverBudget, layerStoppedLine, LAYER_BUDGET, stoppedLine, tierOf, timeLimitOf, setupLimitOf } from './timings.js';
 
 const timed = (commit: string, name: string, seconds: number, kind: Timed['kind'] = 'step'): Timed => ({ at: '2026-11-10T00:00:00Z', commit, kind, name, seconds });
 
@@ -67,10 +67,18 @@ describe('the budgets each layer is held to', () => {
     expect(timeLimitOf('component')).toBe(10_000);
     expect(timeLimitOf('container')).toBe(60_000);
     expect(timeLimitOf('integration')).toBe(30_000);
+    expect(setupLimitOf('component')).toBe(10_000);
+  });
+
+  it('gives a dependency or container file\'s shared setup 120 s while each of its tests keeps 60 s', () => {
+    expect(setupLimitOf('dependency')).toBe(120_000);
+    expect(setupLimitOf('container')).toBe(120_000);
+    expect(timeLimitOf('container')).toBe(60_000);
   });
 
   it('says which test or hook was stopped, in which layer, at which budget', () => {
     expect(stoppedLine('a.component.test.ts > hangs', 'component')).toBe('a.component.test.ts > hangs: stopped at 10 s, the most a component test may take');
+    expect(stoppedLine('a.container.test.ts', 'container', 'beforeAll')).toBe('a.container.test.ts > beforeAll: stopped at 120 s, the most a hook of a container test may take');
     expect(stoppedLine('a.test.ts', 'unit', 'beforeAll')).toBe('a.test.ts > beforeAll: stopped at 1 s, the most a hook of a unit test may take');
   });
 

@@ -1,7 +1,7 @@
 import { fileURLToPath } from 'node:url';
 import type { TestProjectInlineConfiguration } from 'vitest/config';
 import type { PluginOption } from 'vite';
-import { timeLimitOf, type Tier } from '../lib/timings.js';
+import { setupLimitOf, timeLimitOf, type Tier } from '../lib/timings.js';
 
 const here = (file: string): string => fileURLToPath(new URL(file, import.meta.url));
 
@@ -57,7 +57,7 @@ export interface Tiers {
   integration?: LayerOptions;
 }
 
-export const timeLimits = (tier: Tier): { testTimeout: number; hookTimeout: number } => ({ testTimeout: timeLimitOf(tier), hookTimeout: timeLimitOf(tier) });
+export const timeLimits = (tier: Tier): { testTimeout: number; hookTimeout: number } => ({ testTimeout: timeLimitOf(tier), hookTimeout: setupLimitOf(tier) });
 
 const named = (include: string[], kind: string): string[] => include.map((pattern) => pattern.replace(/\*\.test\.([^/]+)$/, `*.${kind}.test.$1`));
 
