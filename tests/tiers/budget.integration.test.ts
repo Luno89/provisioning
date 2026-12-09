@@ -66,7 +66,7 @@ describe('a layer\'s global setup that never ends', () => {
   it('is stopped at its hang limit, naming the layer and the setup step it was in', async () => {
     const ran = await here.run({ command: VITEST, args: ['run', '--project', 'unit'], cwd: SETUP_HANGS, env: { ...quietly(), [SETUP_LIMIT_ASKED]: '2' } });
     expect(ran.code).toBe(1);
-    expect(ran.stdout + ran.stderr).toContain('the unit layer\'s global setup was stopped at 2 s, its hang limit, in its step waiting for something that never comes');
+    expect(ran.stdout + ran.stderr).toContain('the unit layer\'s global setup was stopped at 2 s, its hang limit, in its step a setup that never ends › waiting for something that never comes');
   });
 });
 

@@ -1,7 +1,4 @@
 import { createServer } from 'node:net';
-import { inSetupStep } from '@koala/environments/testing';
+import { duringSetupStep, namedSetup } from '@koala/environments/testing';
 
-export default function setup(): Promise<void> {
-  inSetupStep('waiting for something that never comes');
-  return new Promise(() => { createServer().listen(0, '127.0.0.1'); });
-}
+export default namedSetup('a setup that never ends', () => duringSetupStep('waiting for something that never comes', () => new Promise<void>(() => { createServer().listen(0, '127.0.0.1'); })));

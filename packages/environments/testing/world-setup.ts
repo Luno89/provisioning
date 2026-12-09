@@ -7,7 +7,7 @@ import { RUN_NEEDS, THIS_CHECKOUT } from '@koala/provision/testing';
 import { appliedStep, DISK_TESTS, RUN_VARIABLE, runEnv, runFolder, runFolderStep, runOf, runOfEnv, TESTS_FOLDER, WORLD_VARIABLE, type RemovableWhenAbsent, type StepRecord, type TestRun, type WorldContext } from '../src/index.js';
 import { planSaid, planWorld } from '../src/plan.js';
 import { goneRunsOf, LEFTOVERS_ID, leftoversStep, strayActions, type LeftoversOptions } from './leftovers.js';
-import { namingSteps } from './setup-step.js';
+import { namedSetup, namingSteps } from './setup-step.js';
 
 export type Say = (text: string) => void;
 
@@ -83,6 +83,6 @@ export async function applyWorld(pieces: readonly WorldPiece[], env: NodeJS.Proc
   return () => removeSteps(steps, ctx, reporter);
 }
 
-export default function setup(): Promise<() => Promise<void>> {
+export default namedSetup('this run\'s world', (): Promise<() => Promise<void>> => {
   return startWorld({ containers: true });
-}
+});

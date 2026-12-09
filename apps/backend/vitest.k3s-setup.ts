@@ -2,8 +2,9 @@ import { join } from 'node:path';
 import type { TestProject } from 'vitest/node';
 import { clusterWide, namespacesOf, volumesOf } from './src/infrastructure/testing/cluster-wide.js';
 import { startK3s } from './src/infrastructure/testing/real-k3s.js';
+import { namedSetup } from '@koala/environments/testing';
 
-export default async function setup(project: TestProject): Promise<() => Promise<void>> {
+export default namedSetup('k3s, shared by the layer', async (project: TestProject): Promise<() => Promise<void>> => {
   const k3s = await startK3s();
   const adminFile = join(k3s.folder, 'admin.yaml');
   const namespaces = await namespacesOf(adminFile);
@@ -23,4 +24,4 @@ export default async function setup(project: TestProject): Promise<() => Promise
       process.exitCode = 1;
     }
   };
-}
+});

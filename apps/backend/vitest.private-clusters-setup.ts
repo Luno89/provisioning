@@ -1,7 +1,8 @@
 import type { TestProject } from 'vitest/node';
 import { makePrivateCluster, privateClustersOf, type PrivateCluster } from './src/infrastructure/testing/private-cluster.js';
+import { namedSetup } from '@koala/environments/testing';
 
-export default async function setup(project: TestProject): Promise<() => Promise<void>> {
+export default namedSetup('the layer\'s private clusters, made side by side', async (project: TestProject): Promise<() => Promise<void>> => {
   const shared = project.getProvidedContext().k3s;
   const made: PrivateCluster[] = [];
   const { testFiles } = await project.globTestFiles();
@@ -18,4 +19,4 @@ export default async function setup(project: TestProject): Promise<() => Promise
   }
   project.provide('privateClusters', Object.fromEntries(settled.flatMap((one) => (one.status === 'fulfilled' ? [[one.value[0], (({ stop: _stop, ...cluster }) => cluster)(one.value[1])]] : []))));
   return remove;
-}
+});

@@ -1,17 +1,54 @@
 import type { Reporter } from '@koala/provision';
 
-const STEP = Symbol.for('koala.globalSetupStep');
+const STEPS = Symbol.for('koala.globalSetupSteps');
+const TITLE = Symbol.for('koala.globalSetupTitle');
 
-type Holder = Record<typeof STEP, string | undefined>;
+interface Open { title: string }
 
-export const inSetupStep = (title: string | undefined): void => { (globalThis as unknown as Holder)[STEP] = title; };
+type Holder = Record<typeof STEPS, Open[] | undefined>;
 
-export const setupStepNow = (): string | undefined => (globalThis as unknown as Holder)[STEP];
+const open = (): Open[] => ((globalThis as unknown as Holder)[STEPS] ??= []);
 
-export const namingSteps = (reporter: Reporter): Reporter => ({
-  started: (step) => { inSetupStep(step.title); return reporter.started(step); },
-  alreadyDone: (step) => reporter.alreadyDone(step),
-  line: (step, text) => reporter.line(step, text),
-  done: (step) => { inSetupStep(undefined); return reporter.done(step); },
-  failed: (step, failure) => { inSetupStep(undefined); return reporter.failed(step, failure); },
-});
+const enter = (title: string): Open => {
+  const step = { title };
+  open().push(step);
+  return step;
+};
+
+const leave = (step: Open | undefined): void => {
+  const steps = open();
+  const at = step ? steps.lastIndexOf(step) : -1;
+  if (at >= 0) steps.splice(at, 1);
+};
+
+export const setupStepNow = (): string | undefined => (open().length === 0 ? undefined : open().map((step) => step.title).join(' › '));
+
+export async function duringSetupStep<T>(title: string, work: () => Promise<T> | T): Promise<T> {
+  const step = enter(title);
+  try {
+    return await work();
+  } finally {
+    leave(step);
+  }
+}
+
+export type GlobalSetup<P, T> = ((project: P) => Promise<T>) & { [TITLE]: string };
+
+export function namedSetup<P, T>(title: string, setup: (project: P) => Promise<T> | T): GlobalSetup<P, T> {
+  return Object.assign((project: P) => duringSetupStep(title, () => setup(project)), { [TITLE]: title });
+}
+
+export const setupTitleOf = (setup: unknown): string | undefined =>
+  typeof setup === 'function' && TITLE in setup ? (setup as GlobalSetup<unknown, unknown>)[TITLE] : undefined;
+
+export const namingSteps = (reporter: Reporter): Reporter => {
+  const entered = new Map<string, Open>();
+  const left = (id: string): void => { leave(entered.get(id)); entered.delete(id); };
+  return {
+    started: (step) => { entered.set(step.id, enter(step.title)); return reporter.started(step); },
+    alreadyDone: (step) => reporter.alreadyDone(step),
+    line: (step, text) => reporter.line(step, text),
+    done: (step) => { left(step.id); return reporter.done(step); },
+    failed: (step, failure) => { left(step.id); return reporter.failed(step, failure); },
+  };
+};
