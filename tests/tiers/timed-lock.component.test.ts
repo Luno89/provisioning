@@ -1,0 +1,96 @@
+import { writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { PassThrough } from 'node:stream';
+import { describe, expect, it } from 'vitest';
+import { freshPlaces } from '../lib/fresh-places.js';
+import { here } from '../lib/processes.js';
+import { TIMED_LOCK_HELD } from './timed-lock.js';
+
+const CHECKOUT = resolve(import.meta.dirname, '..', '..');
+const TSX = join(CHECKOUT, 'node_modules', '.bin', 'tsx');
+const HOLD = join(import.meta.dirname, 'fixture-lock', 'hold.ts');
+const aPlace = freshPlaces('timed-lock-');
+
+interface Holding { heard: (text: string) => Promise<void>; holding: () => Promise<number>; said: () => string; release: () => void; ended: Promise<{ code: number }> }
+
+function hold(folder: string, command: string, env: Record<string, string | undefined> = {}): Holding {
+  const input = new PassThrough();
+  let said = '';
+  const listening = new Set<() => void>();
+  const hear = (chunk: string) => { said += chunk; for (const listener of listening) listener(); };
+  const run = here.start({ command: TSX, args: [HOLD, folder, command], cwd: CHECKOUT, env: { [TIMED_LOCK_HELD]: undefined, ...env } }, { input, heard: { stdout: hear, stderr: hear } });
+  let over: number | undefined;
+  const ended = run.ended.then((result) => { over = result.code; for (const listener of listening) listener(); return result; });
+  const heard = (text: string): Promise<void> => new Promise((done, failed) => {
+    const check = () => {
+      if (said.includes(text)) { listening.delete(check); done(); } else if (over !== undefined) { listening.delete(check); failed(new Error(`${command} ended (${over}) before it said ${text}: ${said}`)); }
+    };
+    listening.add(check);
+    check();
+  });
+  const holding = async (): Promise<number> => {
+    await heard('holding as ');
+    await heard('.\n');
+    return Number(/holding as (\d+)\./.exec(said)![1]);
+  };
+  return { heard, holding, said: () => said, release: () => input.end(), ended };
+}
+
+describe('the lock a timed run holds', () => {
+  it('keeps a second run waiting while the first holds it, naming the first, and gives it to the second the moment the first ends', async () => {
+    const folder = aPlace();
+    const first = hold(folder, 'first layer');
+    const firstPid = await first.holding();
+    const second = hold(folder, 'second layer');
+    await second.heard(`waiting for the timed-run lock, held by pid ${firstPid} running first layer in /a/worktree since `);
+    expect(second.said()).not.toContain('holding as');
+    first.release();
+    await second.holding();
+    expect(second.said().match(/waiting for the timed-run lock/g)).toHaveLength(1);
+    second.release();
+    expect((await second.ended).code).toBe(0);
+  });
+
+  it('gives it to the waiting run when the holder is killed', async () => {
+    const folder = aPlace();
+    const first = hold(folder, 'first layer');
+    const firstPid = await first.holding();
+    const second = hold(folder, 'second layer');
+    await second.heard(`held by pid ${firstPid} `);
+    process.kill(firstPid, 'SIGKILL');
+    await second.holding();
+    second.release();
+    expect((await second.ended).code).toBe(0);
+  });
+
+  it('never names a run that no longer holds it', async () => {
+    const folder = aPlace();
+    writeFileSync(join(folder, 'timed-run.holder.json'), JSON.stringify({ worktree: '/old/worktree', command: 'old layer', pid: 2 ** 22 + 1, started: '1', since: '2026-12-01T00:00:00.000Z' }));
+    const raw = new PassThrough();
+    const holder = here.start({ command: 'sh', args: ['-c', 'exec 9>>"$1"; flock 9; echo held; exec cat >/dev/null', 'sh', join(folder, 'timed-run.lock')] }, { input: raw, heard: { stdout: () => undefined } });
+    const second = hold(folder, 'second layer');
+    await second.heard('waiting for the timed-run lock, held by a run that has not yet written who it is');
+    expect(second.said()).not.toContain('old layer');
+    raw.end();
+    await holder.ended;
+    await second.holding();
+    second.release();
+    expect((await second.ended).code).toBe(0);
+  });
+
+  it('is not taken again by a run inside the run that holds it, and is refused to one that names a run not holding it', async () => {
+    const folder = aPlace();
+    const outer = hold(folder, 'gather');
+    const outerPid = await outer.holding();
+    const inner = hold(folder, 'inner layer', { [TIMED_LOCK_HELD]: String(outerPid) });
+    const innerPid = await inner.holding();
+    expect(inner.said()).not.toContain('waiting');
+    inner.release();
+    expect((await inner.ended).code).toBe(0);
+    const stranger = hold(folder, 'stranger', { [TIMED_LOCK_HELD]: String(innerPid) });
+    expect((await stranger.ended).code).not.toBe(0);
+    expect(stranger.said()).toContain(`${TIMED_LOCK_HELD} says pid ${innerPid} holds the timed-run lock in ${folder}, but it does not hold it`);
+    outer.release();
+    expect((await outer.ended).code).toBe(0);
+  });
+});

@@ -4,6 +4,7 @@ import { join, resolve } from 'node:path';
 import { liveRuns } from '../lib/test-runs.js';
 import { LAYER_BUDGET, layerOverBudget, layerStoppedLine, type Tier } from '../lib/timings.js';
 import { budgetAsked, filesListed, noFilesIn, testedWorkspaces, workspacesWithFiles } from './layers.js';
+import { holdTimedLock, timedLockFolder } from './timed-lock.js';
 
 const CHECKOUT = resolve(import.meta.dirname, '..', '..');
 const VITEST = join(CHECKOUT, 'node_modules', '.bin', 'vitest');
@@ -35,19 +36,21 @@ const workspaces = testedWorkspaces(
   (folder) => existsSync(join(ROOT, folder, 'vitest.config.ts')),
 );
 
-const listed = new Map(workspaces.map((workspace) => {
-  const listing = spawnSync(VITEST, ['list', '--filesOnly', '--project', layer], { cwd: join(ROOT, workspace.folder), encoding: 'utf8' });
-  if (listing.status !== 0) {
-    console.error(`${workspace.name}: listing the ${layer} files failed\n${listing.stdout}${listing.stderr}`);
+function workspacesToRun(): typeof workspaces {
+  const listed = new Map(workspaces.map((workspace) => {
+    const listing = spawnSync(VITEST, ['list', '--filesOnly', '--project', layer], { cwd: join(ROOT, workspace.folder), encoding: 'utf8' });
+    if (listing.status !== 0) {
+      console.error(`${workspace.name}: listing the ${layer} files failed\n${listing.stdout}${listing.stderr}`);
+      process.exit(1);
+    }
+    return [workspace.name, filesListed(layer, listing.stdout)];
+  }));
+  const ones = workspacesWithFiles(workspaces, listed);
+  if (ones.length === 0) {
+    console.error(noFilesIn(layer));
     process.exit(1);
   }
-  return [workspace.name, filesListed(layer, listing.stdout)];
-}));
-
-const ones = workspacesWithFiles(workspaces, listed);
-if (ones.length === 0) {
-  console.error(noFilesIn(layer));
-  process.exit(1);
+  return ones;
 }
 
 let running: ChildProcess | undefined;
@@ -87,6 +90,8 @@ const ran = (folder: string, left: number): Promise<Ended> => new Promise((done,
 });
 
 async function runAll(): Promise<number> {
+  await holdTimedLock({ folder: timedLockFolder(process.env), worktree: CHECKOUT, command: `run-layer ${args.join(' ')}`, env: process.env, say: (line) => console.log(line) });
+  const ones = workspacesToRun();
   const started = Date.now();
   for (const workspace of ones) {
     const ended = await ran(workspace.folder, budget * 1000 - (Date.now() - started));
