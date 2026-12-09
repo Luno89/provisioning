@@ -65,7 +65,10 @@ describe('the settings root keeps in its env file', () => {
     expect(env.PORT).toBe('4000');
     expect(env).toMatchObject({ APP_URL: 'https://app.koala.dev', INSTANCE_IMAGE_TAG: commit, TEMPORAL_TLS_CA: `${repo}/apps/backend/data/temporal-tls/ca.crt`, MAIL_RELAYHOST: '[smtp.relay.example]:587' });
 
+    expect(env.METRICS_TOKEN).toMatch(/^[0-9a-f]{64}$/);
+    expect(ran.stdout + ran.stderr).not.toContain(env.METRICS_TOKEN!);
     const backend = backendSettingsFrom(env);
+    expect(backend.metricsToken).toBe(env.METRICS_TOKEN);
     expect(env.TRUST_PROXY).toBeUndefined();
     expect(backend).toMatchObject({ port: 4000, production: true, trustProxy: 'loopback', terraform: { kind: 'local' }, mesh: { loginServer: 'https://mesh.koala.dev', headscaleUrl: 'http://127.0.0.1:8080', headscaleApiKey: 'headscale-key' } });
     expect(backend.root).toMatchObject({ imageTag: commit, routing: { domain: 'nowrinkles.app' }, mailReputation: { domain: 'koala.dev', relayhost: '[smtp.relay.example]:587' } });

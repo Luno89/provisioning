@@ -2,6 +2,7 @@ import express from 'express';
 import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
 import { DependencyStates } from '../services/DependencyStates.js';
+import { MetricsService } from '../services/MetricsService.js';
 import { readinessRouter } from './readiness.js';
 
 const servers: Array<{ close(done: () => void): void }> = [];
@@ -11,19 +12,21 @@ afterEach(async () => {
 });
 
 const OPERATOR = 'operator-cookie';
+const METRICS_TOKEN = 'root-metrics-token';
+const metrics = new MetricsService({ token: METRICS_TOKEN, role: 'root' });
 const DOWN_SINCE = new Date('2026-12-08T12:00:00.000Z');
 
 async function served(states: DependencyStates, off = {}): Promise<string> {
   const app = express();
-  const operatorOnly: express.RequestHandler = (req, res, next) => (req.headers.cookie === OPERATOR ? next() : res.status(403).json({ error: 'Sign in first' }));
-  app.use('/api/ready', readinessRouter({ readiness: () => states.readiness(off), operatorOnly }));
+  const askedBy = async (req: express.Request) => (req.headers.cookie === OPERATOR ? 'operator' as const : req.headers.cookie ? 'someone' as const : 'nobody' as const);
+  app.use('/api/ready', readinessRouter({ readiness: () => states.readiness(off), askedBy, metrics }));
   const server = await new Promise<ReturnType<typeof app.listen>>((done) => { const made = app.listen(0, '127.0.0.1', () => done(made)); });
   servers.push(server);
   return `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/ready`;
 }
 
-const asked = async (url: string, cookie?: string) => {
-  const answer = await fetch(url, cookie ? { headers: { cookie } } : {});
+const asked = async (url: string, cookie?: string, authorization?: string) => {
+  const answer = await fetch(url, { headers: { ...(cookie ? { cookie } : {}), ...(authorization ? { authorization } : {}) } });
   return { status: answer.status, body: await answer.json() as unknown, cache: answer.headers.get('cache-control') };
 };
 
@@ -44,7 +47,7 @@ describe('GET /api/ready on root', () => {
     states.stop();
   });
 
-  it('tells a stranger only whether it is ready, and its operator what it waits on and what is off, with why', async () => {
+  it('tells a stranger only whether it is ready, and its operator or root\'s own METRICS_TOKEN what it waits on and what is off, with why', async () => {
     const states = new DependencyStates({ process: 'backend', described: ['mongo', 'temporal'], now: () => DOWN_SINCE, log: () => undefined });
     states.checkWith('mongo', async () => undefined);
     states.checkWith('temporal', async () => { throw Object.assign(new Error('connect ECONNREFUSED 127.0.0.1:7233'), { code: 'ECONNREFUSED' }); });
@@ -52,7 +55,12 @@ describe('GET /api/ready on root', () => {
     const url = await served(states, { cluster: 'POOL_KUBECONFIG is not set, so root reaches no cluster of its own' });
     const stranger = await asked(url);
     expect(stranger).toEqual({ status: 503, body: { ready: false }, cache: 'no-store' });
-    expect((await asked(`${url}/detail`)).status).toBe(403);
+    expect((await asked(`${url}/detail`)).status).toBe(401);
+    expect((await asked(`${url}/detail`, undefined, 'Bearer not-the-token')).status).toBe(401);
+    expect((await asked(url, undefined, `Bearer ${METRICS_TOKEN}`)).body).toEqual({ ready: false });
+    expect((await asked(`${url}/detail`, 'someone-else')).status).toBe(403);
+    const byToken = await asked(`${url}/detail`, undefined, `Bearer ${METRICS_TOKEN}`);
+    expect([byToken.status, (byToken.body as { waitingOn: unknown[] }).waitingOn]).toEqual([503, [{ dependency: 'temporal', name: 'Temporal', state: 'down', since: DOWN_SINCE.toISOString() }]]);
     const operator = await asked(`${url}/detail`, OPERATOR);
     expect(operator.status).toBe(503);
     expect(operator.body).toEqual({

@@ -21,6 +21,7 @@ ensure_root_settings() {
   ensure_root_setting "$file" HEADSCALE_URL http://127.0.0.1:8080
   ensure_root_setting "$file" HEALTH_PORT 0
   ensure_root_setting "$file" TEMPORAL_METRICS_PORT 9465
+  ensure_root_setting "$file" METRICS_TOKEN "$(od -An -N32 -tx1 /dev/urandom | tr -d " \n")"
   ensure_root_setting "$file" INSTANCE_IMAGE_TAG "$(git -C "$repo" rev-parse --short=12 HEAD)"
   relay="$(grep -E '^MAIL_RELAYHOST=' "$compose" 2>/dev/null | cut -d= -f2- || true)"
   [ -n "$relay" ] && ensure_root_setting "$file" MAIL_RELAYHOST "$relay"

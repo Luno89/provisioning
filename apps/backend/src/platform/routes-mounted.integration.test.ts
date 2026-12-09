@@ -123,6 +123,7 @@ describe('every router answers where it is mounted, and what is public answers b
     const stranger = await atRoot('/api/ready');
     expect([stranger.status, JSON.parse(stranger.body)]).toEqual([200, { ready: true }]);
     expect((await atRoot('/api/ready/detail')).status).toBe(401);
+    expect((await fetch(`${urls.root}/api/ready/detail`, { headers: { authorization: 'Bearer not-root-s-metrics-token' } })).status).toBe(401);
     const operator = await atRoot('/api/ready/detail', { cookie: roles.operator.cookie });
     expect([operator.status, JSON.parse(operator.body)]).toEqual([200, {
       ready: true, waitingOn: [],

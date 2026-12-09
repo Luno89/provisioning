@@ -190,9 +190,17 @@ describe('the hourly release watch', () => {
   });
 });
 
-interface Root { repo: string; bin: string; asked: string }
+interface Root { repo: string; bin: string; asked: string; bearers: string }
 
-function root(servesReadiness: boolean, answers: string[], restartsAfter?: number): Root {
+interface Answer { code: string; body?: unknown }
+
+const TOKEN = 'root-metrics-token-4f1c';
+const CLUSTER = 'this Koala\'s own cluster (Kubernetes)';
+const waitingOnCluster = { ready: false, off: [], waitingOn: [{ dependency: 'cluster', name: CLUSTER, state: 'down', since: '2026-12-08T12:00:00.000Z' }] };
+const clusterRefused = { ready: false, off: [], waitingOn: [{ dependency: 'cluster', name: CLUSTER, state: 'refused', since: '2026-12-08T12:00:00.000Z' }] };
+const isReady = { ready: true, waitingOn: [], off: [] };
+
+function root(servesReadiness: boolean, answers: Answer[], options: { restartsAfter?: number; token?: boolean } = {}): Root {
   const repo = scratch('root-ready-repo-');
   const git = (...args: string[]) => execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', ...args], { cwd: repo });
   git('init', '-q');
@@ -203,44 +211,76 @@ function root(servesReadiness: boolean, answers: string[], restartsAfter?: numbe
   writeFileSync(join(repo, 'README'), 'root\n');
   git('add', '-A');
   git('commit', '-qm', 'release');
+  mkdirSync(join(repo, 'apps', 'backend'), { recursive: true });
+  writeFileSync(join(repo, 'apps', 'backend', '.env'), `ROLE=root\n${options.token === false ? '' : `METRICS_TOKEN=${TOKEN}\n`}`);
   const bin = scratch('root-ready-bin-');
   const asked = join(bin, 'asked');
-  writeFileSync(join(bin, 'answers'), `${answers.join('\n')}\n`);
+  const bearers = join(bin, 'bearers');
+  answers.forEach((answer, at) => {
+    writeFileSync(join(bin, `code-${at + 1}`), answer.code);
+    writeFileSync(join(bin, `body-${at + 1}`), answer.body === undefined ? '' : JSON.stringify(answer.body));
+  });
   const stubs: Record<string, string> = {
-    curl: `#!/usr/bin/env bash\nfor arg in "$@"; do case "$arg" in http*) echo "$arg" >> ${asked};; esac; done\nn=$(wc -l < ${asked})\nsed -n "\${n}p" ${join(bin, 'answers')}\n`,
-    systemctl: `#!/usr/bin/env bash\nn=$( [ -f ${asked} ] && wc -l < ${asked} || echo 0)\ncase "$1" in is-active) exit 0;; show) if [ -n "${restartsAfter ?? ''}" ] && [ "$n" -ge "${restartsAfter ?? 0}" ]; then echo 1; else echo 0; fi;; esac\n`,
+    curl: [
+      '#!/usr/bin/env bash',
+      'quiet=0; config=0',
+      `for arg in "$@"; do case "$arg" in http*) echo "$arg" >> ${asked};; -o) quiet=1;; -K) config=1;; esac; done`,
+      `if [ "$config" = 1 ]; then if grep -q 'Authorization: Bearer ${TOKEN}'; then echo bearer >> ${bearers}; else echo none >> ${bearers}; fi; fi`,
+      `n=$(wc -l < ${asked})`,
+      `if [ "$quiet" = 1 ]; then cat ${bin}/code-$n; else cat ${bin}/body-$n; printf '\\n'; cat ${bin}/code-$n; fi`,
+      '',
+    ].join('\n'),
+    systemctl: `#!/usr/bin/env bash\nn=$( [ -f ${asked} ] && wc -l < ${asked} || echo 0)\ncase "$1" in is-active) exit 0;; show) if [ -n "${options.restartsAfter ?? ''}" ] && [ "$n" -ge "${options.restartsAfter ?? 0}" ]; then echo 1; else echo 0; fi;; esac\n`,
     sleep: '#!/usr/bin/env bash\nexit 0\n',
   };
   for (const [name, body] of Object.entries(stubs)) {
     writeFileSync(join(bin, name), body);
     chmodSync(join(bin, name), 0o755);
   }
-  return { repo, bin, asked };
+  return { repo, bin, asked, bearers };
 }
 
 const waited = (at: Root) => spawnScript(join(ROOT_NODE, 'root-ready.sh'), ['wait'], { encoding: 'utf8', env: { ...process.env, PATH: `${at.bin}:${process.env.PATH}`, REPO_DIR: at.repo } });
-const askedOf = (at: Root): string[] => readFileSync(at.asked, 'utf8').trim().split('\n');
+const linesOf = (file: string): string[] => readFileSync(file, 'utf8').trim().split('\n');
 
 describe('root-ready.sh: waiting for root after it was started or restarted', () => {
-  it('waits on root saying it is ready, on a release that says so', () => {
-    const at = root(true, ['000', '503', '200']);
+  it('waits on what root tells its own operator, with the token from root\'s settings and never printing it, until it says it is ready', () => {
+    const at = root(true, [{ code: '000' }, { code: '503', body: waitingOnCluster }, { code: '200', body: isReady }]);
     const ran = waited(at);
     expect(ran.status, ran.stdout + ran.stderr).toBe(0);
-    expect(askedOf(at)).toEqual(Array(3).fill('http://127.0.0.1:3001/api/ready'));
+    expect(linesOf(at.asked)).toEqual(Array(3).fill('http://127.0.0.1:3001/api/ready/detail'));
+    expect(linesOf(at.bearers)).toEqual(Array(3).fill('bearer'));
+    expect(ran.stdout + ran.stderr).not.toContain(TOKEN);
+  });
+
+  it('ends the wait, so the update rolls back, the moment root says a dependency it needs is refused, naming it', () => {
+    const at = root(true, [{ code: '503', body: waitingOnCluster }, { code: '503', body: clusterRefused }, { code: '200', body: isReady }]);
+    const ran = waited(at);
+    expect(ran.status).toBe(1);
+    expect(ran.stdout).toContain(`root will never be ready: it will not retry ${CLUSTER}, refused since 2026-12-08T12:00:00.000Z`);
+    expect(linesOf(at.asked)).toHaveLength(2);
+    expect(ran.stdout + ran.stderr).not.toContain(TOKEN);
   });
 
   it('gives up, so the update rolls back, when root restarts before it ever said it is ready', () => {
-    const at = root(true, ['503', '503', '503', '503'], 3);
+    const at = root(true, Array<Answer>(4).fill({ code: '503', body: waitingOnCluster }), { restartsAfter: 3 });
     const ran = waited(at);
     expect(ran.status).toBe(1);
     expect(ran.stdout).toMatch(/root restarted or stopped before it said it is ready/);
   });
 
+  it('refuses to wait blind when root\'s settings hold no METRICS_TOKEN to read its readiness with', () => {
+    const at = root(true, [{ code: '200', body: isReady }], { token: false });
+    const ran = waited(at);
+    expect(ran.status).toBe(1);
+    expect(ran.stdout).toMatch(/METRICS_TOKEN is not in root's settings/);
+  });
+
   it('waits only on an answer, saying so, from a release that predates /api/ready', () => {
-    const at = root(false, ['000', '401']);
+    const at = root(false, [{ code: '000' }, { code: '401' }]);
     const ran = waited(at);
     expect(ran.status, ran.stdout + ran.stderr).toBe(0);
     expect(ran.stdout).toMatch(/this release predates \/api\/ready, so only its answering is waited on/);
-    expect(askedOf(at)).toEqual(Array(2).fill('http://127.0.0.1:3001/api/clusters'));
+    expect(linesOf(at.asked)).toEqual(Array(2).fill('http://127.0.0.1:3001/api/clusters'));
   });
 });
