@@ -95,13 +95,11 @@ describe('two owners each deploy an app called shop on one backend', () => {
     expect((await listedFor(BOB)).filter((dep) => dep.name === 'shop').map((dep) => dep.id)).toEqual([bob.id]);
   });
 
-  it('deploying it again as the same owner goes to the same app, not a second one, and a namespace or id in the request is not taken', async () => {
+  it('deploying it again as the same owner while it deploys is refused as busy, makes no second app, and a namespace or id in the request is not taken', async () => {
     const before = (await db.infrastructure.getDeployments()).find((dep) => dep.id === bob.id)!;
     h.setUser(BOB);
     const again = await axios.post<Started>(h.url('/api/deployments'), { ...asked(BOB), namespace: 'kube-system', id: ann.id }, QUIET);
-    expect(again.status, JSON.stringify(again.data)).toBe(202);
-    workflows.push(again.data.workflowId);
-    expect(again.data.id).toBe(bob.id);
+    expect(again).toMatchObject({ status: 409, data: { error: 'shop is already being deployed; wait for it or stop it' } });
     const stored = await db.infrastructure.getDeployments();
     expect(stored.filter((dep) => dep.name === 'shop').map((dep) => [dep.ownerId, dep.id]).sort()).toEqual([['ann', ann.id], ['bob', bob.id]].sort());
     expect(stored.find((dep) => dep.id === bob.id)!.namespace).toBe(before.namespace);

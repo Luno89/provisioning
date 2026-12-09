@@ -55,6 +55,8 @@ export { clusterAccessRouter } from './routes/cluster-access.js';
 export { egressRouter } from './routes/egress.js';
 export { AccessService } from './services/AccessService.js';
 export { deployProjectBuild } from './services/AppDeploy.js';
+export { AppJobs } from './services/AppJobs.js';
+export { waitingOn, withoutAsk } from './lib/app-jobs.js';
 export { AppExposureService } from './services/AppExposureService.js';
 export type { InstanceEdge } from './services/AppExposureService.js';
 export { AppService } from './services/AppService.js';

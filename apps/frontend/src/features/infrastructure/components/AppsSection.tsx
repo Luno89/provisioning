@@ -1,17 +1,24 @@
 import { ExternalLink, Plus, Settings2, Shield, Trash2 } from 'lucide-react'
 import { deployStatusClass } from '../lib/deploy-status'
 import { NO_WEB_UI_APP_TYPES } from '../lib/app-ui'
-import { useShellStore } from '../../platform'
+import { useCan, useShellStore } from '../../platform'
 import { Section, StateBadge } from '../../monitoring'
 import { useShellContext } from '../hooks/shell-context'
 import { QuietButton } from './Parts'
 import { appRows, bytes, healthHash, percent, rate, seconds, useInfrastructure } from '../shared'
 import { safeHref } from '../../../shared/lib/safe-href'
+import { errorMessage } from '../../../api/client'
+import { askSaid } from '../lib/app-ask'
+import { useAskAgain, useWithdrawAsk } from '../api/deployments'
 
 export function AppsSection() {
   const ctx = useShellContext()
   const view = useInfrastructure()
   const setConfirmDestroy = useShellStore((s) => s.setConfirmDestroy)
+  const withdraw = useWithdrawAsk()
+  const again = useAskAgain()
+  const can = useCan()
+  const canRun = (app: { can?: ('run')[] }) => can('run', app)
   if (!ctx) return null
   const rows = appRows(ctx.deployments, view.data?.monitoring.apps ?? [])
   const clusterName = (id: string) => ctx.clusters.find((cluster) => cluster.id === id)?.name ?? 'a cluster that is gone'
@@ -63,6 +70,15 @@ export function AppsSection() {
                   <td className="px-3 py-2">
                     {health ? <StateBadge state={health.state} /> : <span title={app.healthReason || undefined} className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${deployStatusClass(app.status)}`}>{app.status}</span>}
                     {health && health.reasons.length > 0 && <div className="mt-0.5 max-w-[16rem] text-[11px] text-slate-500">{health.reasons.join('; ')}</div>}
+                    {app.asked && (
+                      <div className="mt-0.5 max-w-[16rem] text-[11px] text-amber-300" data-testid="app-ask">
+                        {askSaid(app.asked)}{' '}
+                        {canRun(app) && app.asked.refused && <button type="button" className="mr-2 underline hover:text-amber-100" disabled={again.isPending} onClick={() => again.mutate(app.id)}>Ask again</button>}
+                        {canRun(app) && <button type="button" className="underline hover:text-amber-100" disabled={withdraw.isPending} onClick={() => withdraw.mutate(app.id)}>Withdraw it</button>}
+                        {withdraw.isError && withdraw.variables === app.id && <span className="block text-rose-300">{errorMessage(withdraw.error)}</span>}
+                        {again.isError && again.variables === app.id && <span className="block text-rose-300">{errorMessage(again.error)}</span>}
+                      </div>
+                    )}
                     {app.status === 'failed' && app.failure && <div className="mt-0.5 max-w-[16rem] text-[11px] text-red-300" data-testid="app-failure">{app.failure}</div>}
                     {app.listing && !app.listing.checked && <div className="mt-0.5 max-w-[16rem] text-[11px] text-amber-300" data-testid="app-not-checked">Not checked just now, so this may be out of date: {app.listing.why}</div>}
                     {app.listing?.checked && !app.listing.onCluster && (app.status === 'running' || app.status === 'unhealthy') && <div className="mt-0.5 max-w-[16rem] text-[11px] text-red-300" data-testid="app-not-on-cluster">Not on its cluster: nothing of it runs there. Destroy it or deploy it again.</div>}

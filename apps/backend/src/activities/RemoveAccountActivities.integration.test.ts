@@ -58,9 +58,9 @@ describe('the steps that remove an account', () => {
   it('plans the destroy of every app it still has, and only its own', async () => {
     await db.infrastructure.saveDeploymentInfo({ id: 'odoo-bo', name: 'shop', clusterId: 'system', strategy: 'helm', appType: 'odoo-project', namespace: 'shop-1a2b3c', ownerId: 'bo', status: 'running' });
     await db.infrastructure.saveDeploymentInfo({ id: 'odoo-ana', name: 'ana-shop', clusterId: 'system', strategy: 'helm', appType: 'odoo-project', ownerId: 'ana', status: 'running' });
-    const planned = await createAccountRemovalActivities(deps()).RemoveAccountAppsActivity({ ownerId: 'bo' });
-    expect(planned.map((app) => [app.deploymentId, app.args.namespace, app.taskQueue])).toEqual([['odoo-bo', 'shop-1a2b3c', 'cluster-ops-queue']]);
-    expect((await db.infrastructure.getDeployments()).map((deployment) => [deployment.id, deployment.status])).toEqual([['odoo-bo', 'destroying'], ['odoo-ana', 'running']]);
+    const planned = await createAccountRemovalActivities(deps()).RemoveAccountAppsActivity({ ownerId: 'bo', removalId: 'delete-account-bo' });
+    expect(planned.map((app) => [app.deploymentId, app.workflowId, app.args.namespace, app.taskQueue])).toEqual([['odoo-bo', 'app-destroy-odoo-bo-delete-account-bo', 'shop-1a2b3c', 'cluster-ops-queue']]);
+    expect((await db.infrastructure.getDeployments()).map((deployment) => [deployment.id, deployment.status])).toEqual([['odoo-bo', 'running'], ['odoo-ana', 'running']]);
   });
 
   it('deletes its workspaces by their owner label, and takes "none left" as done', async () => {

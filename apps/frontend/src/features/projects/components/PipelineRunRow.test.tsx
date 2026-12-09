@@ -82,4 +82,16 @@ describe('PipelineRunRow', () => {
     fireEvent.click(screen.getByText('Deploy'));
     expect(onPromote).toHaveBeenCalledWith(baseRun);
   });
+
+  it('offers to build a failed build again, and to ask again for or withdraw a refused one', () => {
+    const asked: string[] = [];
+    const { unmount } = render(<PipelineRunRow run={{ ...baseRun, status: 'failed' }} onViewLogs={vi.fn()} onBuildAgain={(run) => asked.push(`again ${run.id}`)} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Build again' }));
+    unmount();
+    render(<PipelineRunRow run={{ ...baseRun, status: 'queued', refused: { why: 'namespace gone', at: 't' } }} onViewLogs={vi.fn()} onAskAgain={(run) => asked.push(`again ${run.id}`)} onWithdraw={(run) => asked.push(`withdraw ${run.id}`)} />);
+    expect(screen.getByTestId('build-refused').textContent).toContain('This build was refused: namespace gone.');
+    fireEvent.click(screen.getByRole('button', { name: 'Ask again' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Withdraw it' }));
+    expect(asked).toEqual(['again run-1', 'again run-1', 'withdraw run-1']);
+  });
 });

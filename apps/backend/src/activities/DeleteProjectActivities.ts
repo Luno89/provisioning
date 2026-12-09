@@ -4,7 +4,7 @@ import { withWorkFor } from '@koala/engine-core/work-for';
 import { Context } from '@temporalio/activity';
 import { cancelIfRunning, cancelledDetailsIn, DEPENDENCIES, DependencyDownError, frozenWorkersIn, killedIn, machinesOffIn, projectQuery, startedFor, type CancellableWorkflow, type CancelPayload, type HistoryEvent } from '../platform/index.js';
 import { PURGE_PROJECT_WORKFLOW, SERVICE_BACK_SIGNAL, SERVICE_DOWN_SIGNAL, keptUntil, purgeStart, type OpenWork, type ProjectsStore, type ServiceDown } from '../projects/index.js';
-import type { ProjectRemovalActivities, RemoveProjectArgs } from './RemoveProjectActivities.js';
+import type { PlanRemovalArgs, ProjectRemovalActivities, RemoveProjectArgs } from './RemoveProjectActivities.js';
 import type { ProjectDeletionMode } from '../platform/index.js';
 
 export interface DeleteProjectArgs extends RemoveProjectArgs {
@@ -19,7 +19,7 @@ export interface ProjectWork {
   decode(payloads: readonly CancelPayload[]): Promise<unknown[]>;
 }
 
-export type ProjectRemovalSteps = Pick<ProjectRemovalActivities, 'RemoveProjectAppsActivity' | 'RemoveProjectAppStartedActivity' | 'RemoveProjectWebhookActivity' | 'RemoveProjectWorkspacesActivity' | 'RemoveProjectSecretsActivity' | 'RemoveProjectRepositoriesActivity' | 'RemoveProjectFilesActivity' | 'RemoveProjectRecordsActivity'>;
+export type ProjectRemovalSteps = Pick<ProjectRemovalActivities, 'RemoveProjectAppsActivity' | 'AppDestroyStartedActivity' | 'RemoveProjectWebhookActivity' | 'RemoveProjectWorkspacesActivity' | 'RemoveProjectSecretsActivity' | 'RemoveProjectRepositoriesActivity' | 'RemoveProjectFilesActivity' | 'RemoveProjectRecordsActivity'>;
 
 export interface ProjectArchive {
   archive(projectId: string): Promise<boolean>;
@@ -60,7 +60,7 @@ export interface FrozenWorkActivities {
 
 export interface ProjectDeletionActivities extends ProjectRemovalSteps {
   StopProjectWorkActivity(args: RemoveProjectArgs): Promise<OpenWork[]>;
-  SweepProjectActivity(args: RemoveProjectArgs): Promise<SweepPass>;
+  SweepProjectActivity(args: RemoveProjectArgs & PlanRemovalArgs): Promise<SweepPass>;
   ArchiveProjectActivity(args: RemoveProjectArgs): Promise<{ keptUntil: string }>;
 }
 

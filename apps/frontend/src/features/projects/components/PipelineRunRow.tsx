@@ -1,3 +1,4 @@
+import { refusedSaid, waitingSaid, type AskRefused, type DependencyWait } from '../../infrastructure';
 import { Clock, Loader2, CheckCircle2, XCircle, Terminal, Rocket, type LucideIcon } from 'lucide-react';
 
 export interface PipelineRun {
@@ -11,6 +12,10 @@ export interface PipelineRun {
   startedAt: string;
   finishedAt?: string;
   errorMessage?: string;
+  waiting?: DependencyWait;
+  refused?: AskRefused;
+  attempt?: number;
+  can?: ('build' | 'promote')[];
   commitMessage?: string;
   promotedAt?: string;
   deploymentId?: string;
@@ -37,11 +42,14 @@ export function StatusBadge({ status }: { status?: string | undefined }) {
 }
 
 export function PipelineRunRow({
-  run, isLive, onViewLogs, onPromote, promoting,
+  run, isLive, onViewLogs, onPromote, promoting, onAskAgain, onWithdraw, onBuildAgain,
 }: {
   run: PipelineRun;
   isLive?: boolean;
   onViewLogs: (runId: string) => void;
+  onAskAgain?: ((run: PipelineRun) => void) | undefined;
+  onWithdraw?: ((run: PipelineRun) => void) | undefined;
+  onBuildAgain?: ((run: PipelineRun) => void) | undefined;
   onPromote?: (run: PipelineRun) => void;
   promoting?: boolean;
 }) {
@@ -73,6 +81,19 @@ export function PipelineRunRow({
         {duration !== undefined && ` · ${duration}s`}
       </div>
 
+      {run.refused && (
+        <div className="text-[11px] text-rose-300 break-words" data-testid="build-refused">
+          {refusedSaid('This build', run.refused)}{' '}
+          {onAskAgain && <button type="button" className="mr-2 underline" onClick={() => onAskAgain(run)}>Ask again</button>}
+          {onWithdraw && <button type="button" className="underline" onClick={() => onWithdraw(run)}>Withdraw it</button>}
+        </div>
+      )}
+      {run.waiting && (
+        <div className="text-[11px] text-amber-300 break-words" data-testid="build-waiting">{waitingSaid('This build', run.waiting)}</div>
+      )}
+      {onBuildAgain && (
+        <button type="button" className="text-[11px] text-slate-300 underline" data-testid="build-again" onClick={() => onBuildAgain(run)}>Build again</button>
+      )}
       {run.errorMessage && (
         <div className="text-[11px] text-rose-400 break-words">{run.errorMessage}</div>
       )}

@@ -8,6 +8,8 @@ import type { GoneRun, PlannedAction } from '../src/plan.js';
 import type { RemovableWhenAbsent, WorldContext } from '../src/registry.js';
 import { alive, checkoutFolder, checkoutKey, gone, notOurs, ranBy, readOr, statOf, type TestRun } from '../src/run.js';
 
+const notARunFolder = (err: unknown): boolean => gone(err) || (err as NodeJS.ErrnoException).code === 'ENOTDIR';
+
 export const LEFTOVERS_ID = 'leftovers';
 const DELETED = ' (deleted)';
 
@@ -76,7 +78,7 @@ export async function goneRunsOf(run: TestRun, roots: readonly string[]): Promis
     for (const key of await readOr(() => readdir(root), gone) ?? []) {
       if (key === own) continue;
       const folder = join(root, key);
-      const checkout = await readOr(() => readFile(join(folder, CHECKOUT_FILE), 'utf8'), gone);
+      const checkout = await readOr(() => readFile(join(folder, CHECKOUT_FILE), 'utf8'), notARunFolder);
       if (checkout === undefined || existsSync(checkout)) continue;
       found.push(...await goneRuns(folder, (pid) => `test run ${pid} of ${checkout}, a checkout that is gone`));
     }

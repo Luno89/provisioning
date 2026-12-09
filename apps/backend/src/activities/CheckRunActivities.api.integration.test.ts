@@ -303,8 +303,8 @@ async function releasing(options: { builds?: Record<string, unknown>[]; never?: 
     releases[1]!.state = 'cutting-over';
     return releases[1] as never;
   });
-  api.ports.appService.getAll.mockImplementation(async () => (appGone ? [] : [{ id: 'd1', gitappProjectId: 'p1', status: 'running', clusterId: 'c', namespace: 'shop' }]) as never);
-  api.ports.appService.getById.mockImplementation(async () => ({ id: 'd1', status: 'running' }) as never);
+  api.ports.appService.getAll.mockImplementation(async () => (appGone ? [] : [{ id: 'd1', ownerId: 'space-1', gitappProjectId: 'p1', status: 'running', clusterId: 'c', namespace: 'shop' }]) as never);
+  api.ports.appService.getById.mockImplementation(async () => ({ id: 'd1', ownerId: 'space-1', status: 'running' }) as never);
   api.ports.bridge.destroyApp.mockImplementation(async () => {
     appGone = true;
     return { id: 'wf-destroy' } as never;

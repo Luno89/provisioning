@@ -405,6 +405,7 @@ describe('the plan a world says', () => {
     await mkdir(checkoutFolder(root, goneCheckout), { recursive: true });
     await writeFile(join(checkoutFolder(root, goneCheckout), 'checkout'), goneCheckout);
     await writeFile(join(checkoutFolder(root, live), 'checkout'), live);
+    await writeFile(join(root, 'timed-run.holder.json'), '{}');
     const planned = (await goneRunsOf(ours, [root])).map((one) => one.path).sort();
     await sweep(ours);
     const removed = Object.values(paths).filter((path) => !existsSync(path)).sort();

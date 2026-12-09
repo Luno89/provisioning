@@ -1,5 +1,5 @@
-import { defineQuery, proxyActivities, setHandler, startChild } from '@temporalio/workflow';
-import { executeDestroyAppWorkflow } from './DestroyAppWorkflow.js';
+import { defineQuery, proxyActivities, setHandler, workflowInfo } from '@temporalio/workflow';
+import { destroyEach } from './project-apps.js';
 import { ACTIVITY_RETRY } from '../platform/lib/activity-retry.js';
 import { REMOVAL_PROGRESS_QUERY, type AccountDeletionChange, type RemovalStep } from '../accounts/lib/account-removal.js';
 import type { AccountRemovalActivities, RemoveAccountArgs } from '../activities/RemoveAccountActivities.js';
@@ -54,15 +54,9 @@ export async function DeleteAccountWorkflow(args: RemoveAccountArgs): Promise<Ac
 
   let apps = 0;
   const destroyApps = async (): Promise<void> => {
-    const found = await steps.RemoveAccountAppsActivity(args);
+    const found = await steps.RemoveAccountAppsActivity({ ...args, removalId: workflowInfo().workflowId });
     if (found.length > 0) await tell((current) => partDeleting(current, 'apps', found.length));
-    for (const app of found) {
-      const destroy = await startChild(executeDestroyAppWorkflow, { workflowId: app.workflowId, taskQueue: app.taskQueue, args: [app.args] });
-      await steps.RemoveAccountAppStartedActivity({ deploymentId: app.deploymentId, workflowId: app.workflowId });
-      await destroy.result();
-      apps += 1;
-      await tell(appRemoved);
-    }
+    await destroyEach(found, steps, async () => { apps += 1; await tell(appRemoved); });
   };
 
   try {

@@ -33,18 +33,20 @@ export interface MachineSidesDeps {
   instances: () => InstancesNow | undefined;
   installWorkflows?: InstallWorkflows | undefined;
   machineRemovals?: MachineRemovals | undefined;
-  dependencies: Pick<DependencyStates, 'whenAnswering'>;
+  dependencies: Pick<DependencyStates, 'whenAnswering' | 'failed' | 'answered'>;
 }
 
 const ended = (err: Error): void => {
   if (!/not found|already completed/i.test(err.message)) throw err;
 };
 
-export const temporalInstallWorkflows = (client: () => Promise<Client> = getTemporalClient, taskQueue: string = QUEUES.host): InstallWorkflows => {
+export const INSTALL_START = { workflow: KoalaInstallWorkflow, queue: QUEUES.host };
+
+export const temporalInstallWorkflows = (client: () => Promise<Client> = getTemporalClient, taskQueue: string = INSTALL_START.queue): InstallWorkflows => {
   const handle = async (installId: string) => (await client()).workflow.getHandle(koalaInstallWorkflowId(installId));
   return {
     start: async (installId, ownerId) => {
-      await (await client()).workflow.start(KoalaInstallWorkflow, { workflowId: koalaInstallWorkflowId(installId), taskQueue, args: [{ installId }], ...startedFor(ownerId) });
+      await (await client()).workflow.start(INSTALL_START.workflow, { workflowId: koalaInstallWorkflowId(installId), taskQueue, args: [{ installId }], ...startedFor(ownerId), workflowIdConflictPolicy: 'USE_EXISTING' });
     },
     progress: async (installId, progress) => { await (await handle(installId)).signal(KOALA_INSTALL_SIGNALS.progress, progress); },
     setup: async (installId, report) => { await (await handle(installId)).signal(KOALA_INSTALL_SIGNALS.setup, report); },
@@ -98,6 +100,7 @@ export function machineSides(deps: MachineSidesDeps): MachineSides {
     toMachines: { placeKoala: (deviceId, placed) => toMachines.placeKoala(deviceId, placed), stopKoala: (deviceId, stop) => toMachines.stopKoala(deviceId, stop) },
     toOwner: { installChanged: (ownerId) => { deps.io.to(userRoom(ownerId)).emit(KOALA_INSTALL_CHANGED, {}); } },
     whereKoala: { tell: async (ownerId) => { await accounts?.tellKoala(ownerId); } },
+    dependencies: deps.dependencies,
   }) : undefined;
   const accounts = holdsAccounts(role) && role.signing ? new MachineAccounts({
     store: db.machines,

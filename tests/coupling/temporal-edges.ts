@@ -220,6 +220,14 @@ export function temporalWorld(program: ts.Program, src: string, tables: Temporal
       const member = checker.getSymbolAtLocation(expression.name)?.getDeclarations()?.find((declaration) => ts.isPropertySignature(declaration) || ts.isPropertyDeclaration(declaration));
       if (member && !checker.getTypeAtLocation(expression).isStringLiteral()) return [...new Set(valuesGiven(member).flatMap(workflowsNamedBy))];
     }
+    if (ts.isElementAccessExpression(expression)) {
+      const table = checker.getSymbolAtLocation(expression.expression)?.valueDeclaration;
+      let initializer = table && ts.isVariableDeclaration(table) ? table.initializer : undefined;
+      while (initializer && (ts.isAsExpression(initializer) || ts.isParenthesizedExpression(initializer) || ts.isSatisfiesExpression(initializer))) initializer = initializer.expression;
+      if (initializer && ts.isObjectLiteralExpression(initializer)) {
+        return [...new Set(initializer.properties.flatMap((property) => (ts.isPropertyAssignment(property) ? workflowsNamedBy(property.initializer) : ts.isShorthandPropertyAssignment(property) ? workflowsNamedBy(property.name) : [])))];
+      }
+    }
     const type = checker.getTypeAtLocation(expression);
     if (type.isStringLiteral()) return workflowFunction(type.value);
     if (type.isUnion() && type.types.every((part) => part.isStringLiteral())) return type.types.flatMap((part) => (part.isStringLiteral() ? workflowFunction(part.value) : []));

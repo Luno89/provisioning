@@ -38,7 +38,7 @@ async function mountWithGitea(gitea: Pick<GiteaService, 'getCommit'>): Promise<H
       db,
       giteaService: gitea,
       projectRepoService: { createProject: unused },
-      temporalBridge: { promoteProjectBuild: unused },
+      temporalBridge: { promoteProjectBuild: unused, askBuildAgain: unused, withdrawBuild: unused },
       clusterService: { getById: unused },
       getOwnedProject: async (id: string, principal: Principal) => {
         const p = (await db.projects.getProjects()).find((x) => x.id === id);
@@ -54,7 +54,7 @@ async function mountForCreate(defaultCluster?: string): Promise<Harness> {
     router: (db: Database) => projectsRouter({
       db,
       giteaService: { getCommit: unused },
-      temporalBridge: { promoteProjectBuild: unused },
+      temporalBridge: { promoteProjectBuild: unused, askBuildAgain: unused, withdrawBuild: unused },
       projectRepoService: new ProjectRepoService(db, {
         createUserAccount: async (username: string) => ({ username, password: 'pw' }),
         findRepo: async (owner: string, name: string) => ({ owner, name }),

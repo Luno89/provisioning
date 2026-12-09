@@ -3,6 +3,7 @@ import { testDatabase } from '../../platform/lib/test-database.js';
 import type { ClusterMetadata } from '../../platform/lib/types.js';
 import { encryptValue } from '../../platform/lib/crypto.js';
 import { startAppDeploy, type AppDeployDeps } from './AppDeploy.js';
+import { appDeployDepsFor } from '../testing/app-deploy-deps.js';
 import { testClusterAccess } from '../testing/cluster-access.js';
 import { chatTemplatesOverHttp, seedToolCallParsers, ToolCallParsers } from '../../models/index.js';
 import { startHuggingFaceStandIn, type HuggingFaceStandIn } from '../../models/testing/hugging-face-stand-in.js';
@@ -22,7 +23,7 @@ afterAll(async () => { await hf.close(); });
 
 const CLUSTER: ClusterMetadata = { id: 'c1', name: 'shared', provider: 'machine', machineId: 'dev2', status: 'healthy', capacity: { cpuCores: 16, ramGb: 64 }, gpus: [{ vendor: 'nvidia', model: 'RTX 3090', memoryMiB: 24576, count: 2, runtime: true }] } as ClusterMetadata;
 
-async function deps(): Promise<{ deps: AppDeployDeps; started: { workflowId: string; args: Record<string, unknown> }[] }> {
+async function deps(known: ClusterMetadata[] = [CLUSTER]): Promise<{ deps: AppDeployDeps; started: { workflowId: string; args: Record<string, unknown> }[] }> {
   const db = await testDatabase();
   await db.infrastructure.saveCluster(CLUSTER);
   await seedToolCallParsers(db.models);
@@ -32,15 +33,15 @@ async function deps(): Promise<{ deps: AppDeployDeps; started: { workflowId: str
     return {};
   });
   return {
-    deps: {
+    deps: appDeployDepsFor({
       db,
       client: () => ({ workflow: { start } }) as never,
       masterKey: KEY as never,
-      clusterById: async (id) => (id === CLUSTER.id ? CLUSTER : undefined),
+      clusterById: async (id) => known.find((cluster) => cluster.id === id),
       handOver: (clusterId) => testClusterAccess(db).handOver(clusterId),
       logDir: '/tmp',
       toolCalling: new ToolCallParsers({ store: db.models, templates: chatTemplatesOverHttp(hf.url), savedToken: savedHuggingFaceTokenOf(db.accounts, KEY as never) }),
-    },
+    }),
     started,
   };
 }
@@ -69,12 +70,13 @@ describe('two people can each have an app called shop', () => {
   it('deploying the same app again as its owner reuses the record, not another owner\'s', async () => {
     const { deps: d } = await deps();
     const first = await startAppDeploy(d, { name: 'shop', clusterId: 'c1', appType: 'wordpress' }, 'ann');
-    await startAppDeploy(d, { name: 'shop', clusterId: 'c1', appType: 'wordpress' }, 'bob');
+    const bobs = await startAppDeploy(d, { name: 'shop', clusterId: 'c1', appType: 'wordpress' }, 'bob');
+    for (const ran of [first, bobs]) await d.db.infrastructure.saveDeploymentInfo({ id: ran.deployment.id, status: 'running' });
     const again = await startAppDeploy(d, { name: 'shop', clusterId: 'c1', appType: 'wordpress' }, 'ann');
 
+    const stored = (await d.db.infrastructure.getDeployments()).map((dep) => [dep.ownerId, dep.id, dep.namespace]).sort();
+    expect(stored).toEqual([['ann', first.deployment.id, first.deployment.namespace], ['bob', bobs.deployment.id, bobs.deployment.namespace]]);
     expect(again.deployment.id).toBe(first.deployment.id);
-    expect(again.deployment.namespace).toBe(first.deployment.namespace);
-    expect((await d.db.infrastructure.getDeployments()).length).toBe(2);
   });
 
   it('the database refuses one owner two apps of one name and allows two owners one each', async () => {
@@ -121,9 +123,9 @@ describe('a vLLM deploy\'s tool calling, as the database keeps it', () => {
 describe('a deploy asking for GPUs, decided by what the machine reported', () => {
   const DESK: ClusterMetadata = { id: 'machine-desk', name: 'desk', provider: 'machine', machineId: 'desk', status: 'stopped', capacity: { cpuCores: 16, ramGb: 64, gpuCount: 2, gpuVendor: 'nvidia' }, gpus: [{ vendor: 'nvidia', model: 'RTX 3090', memoryMiB: 24576, count: 2, runtime: true }] } as ClusterMetadata;
   const onDesk = async () => {
-    const made = await deps();
+    const made = await deps([DESK]);
     await made.deps.db.infrastructure.saveCluster(DESK);
-    return { ...made, deps: { ...made.deps, clusterById: async (id: string) => (id === DESK.id ? DESK : undefined) } };
+    return made;
   };
 
   it('refuses more GPUs than the machine has, and a model app that names no count, recording and starting nothing', async () => {
