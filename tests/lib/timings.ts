@@ -154,5 +154,8 @@ export function layerOverBudget(layer: Tier, seconds: number, budget: number = L
   return seconds > budget ? `the ${layer} layer took ${shown(seconds)}, past its ${shown(budget)} budget, ${REPORTED}` : undefined;
 }
 
-export const layerStoppedLine = (layer: Tier, budget: number, running: readonly string[]): string =>
-  `the ${layer} layer was stopped at ${shown(layerHangLimit(budget))}, its hang limit, twice its ${shown(budget)} budget${running.length > 0 ? `, while running:\n${running.map((one) => `  ${one}`).join('\n')}` : ', before any of its files had started'}`;
+const notStarted = (ran: readonly string[]): string =>
+  ran.length === 0 ? ', before any of its files had started' : `, after ${ran.join(', ')} had run, before any file of the next had started`;
+
+export const layerStoppedLine = (layer: Tier, budget: number, running: readonly string[], ran: readonly string[] = []): string =>
+  `the ${layer} layer was stopped at ${shown(layerHangLimit(budget))}, its hang limit, twice its ${shown(budget)} budget${running.length > 0 ? `, while running:\n${running.map((one) => `  ${one}`).join('\n')}` : notStarted(ran)}`;

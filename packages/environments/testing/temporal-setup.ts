@@ -5,7 +5,7 @@ import type {} from '@koala/engine-core/testing/temporal';
 import { ownTemporal, TEMPORAL_SERVER_NAME, testTemporalPlace } from './temporal.js';
 
 export default async function setup(project: TestProject): Promise<() => Promise<void>> {
-  const { temporal, remove } = await ownTemporal(await testTemporalPlace(join(tmpdir(), 'temporal')));
+  const { temporal, remove } = await ownTemporal(await testTemporalPlace(join(tmpdir(), `temporal-${project.name}`)));
   temporal.onEnded((why) => {
     process.stderr.write(`\n${why}\nThe run ends here, since every test after this would wait on it.\n`);
     void remove().finally(() => process.exit(1));

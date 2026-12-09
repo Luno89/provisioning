@@ -84,7 +84,7 @@ export function runFolderStep(run: TestRun, id = 'run-folder'): Step<WorldContex
     async apply() {
       await mkdir(folder, { recursive: true });
       await writeFile(join(checkoutFolder(run.root, run.checkout), CHECKOUT_FILE), run.checkout);
-      await writeFile(join(folder, RECORD), JSON.stringify({ pid: run.pid, started: run.started }));
+      await writeFile(join(folder, RECORD), JSON.stringify({ pid: run.pid, started: run.started, ...(run.parent === undefined ? {} : { parent: run.parent }) }));
     },
     async remove(_ctx, progress) {
       const held = await appliedOf(folder);

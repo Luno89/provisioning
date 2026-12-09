@@ -12,6 +12,7 @@ import { temporalDial } from '@koala/engine-core/temporal-dial';
 import { setUpTemporal, TEMPORAL_SYSTEM_NAMESPACE, temporalSetUpState } from '@koala/engine-core/temporal-setup';
 import { processProvider, runSteps, serviceStep, type ComposeContext, type ProcessProvider, type Progress, type Provider, type Reporter, type ServiceContext, type Step, type StepState, type WipeScope } from '@koala/provision';
 import { argumentAfter, processNaming, stopHeld, type CommandLine, type PlacedProcess } from '../held.js';
+import { runOwnedEnv } from '../run.js';
 import { tlsInFrontOf, type TlsFront } from './tls-front.js';
 import { defineDependency } from '../dependency.js';
 import type { WorldContext } from '../registry.js';
@@ -287,7 +288,7 @@ export const temporalHolderOf = (place: TemporalProcessPlace): Promise<number | 
 async function stopHolder(ctx: ServiceContext, place: TemporalProcessPlace, progress: Progress): Promise<boolean> {
   const pid = await temporalHolderOf(place);
   if (pid === undefined) return false;
-  await stopHeld(ctx, pid, `Temporal ${pid}, which held ${place.folder}`, progress);
+  await stopHeld(ctx, { name: 'Temporal', pid, place: place.folder }, progress);
   return true;
 }
 
@@ -332,7 +333,7 @@ export function temporalProcess(place: TemporalProcessPlace): TemporalProcess {
     running: async (ctx) => (server && fronts.has(folder) ? server.running(ctx) : { done: false, why: 'the test Temporal is not started' }),
     async start(ctx, progress) {
       await mkdir(folder, { recursive: true });
-      server = processProvider({ name: 'temporal', command: binary, args: ['server', 'start-dev', '--ip', '127.0.0.1', '--port', port, '--headless', '--log-level', 'warn', '--db-filename', databaseOf(folder)] });
+      server = processProvider({ name: 'temporal', command: binary, args: ['server', 'start-dev', '--ip', '127.0.0.1', '--port', port, '--headless', '--log-level', 'warn', '--db-filename', databaseOf(folder)], env: runOwnedEnv() });
       server.onEnded((why) => { for (const listener of listeners) listener(`the test Temporal ended while the run needed it: ${why}`); });
       await server.start(ctx, progress);
       const tlsDir = tlsDirOf(folder);

@@ -10,6 +10,7 @@ import { dependencyContract } from '../../testing/dependency-contract.js';
 import { scratch } from '../../testing/scratch.js';
 import { portToHandOn } from '@koala/engine-core/testing/ports';
 import { testMongoPlace } from '../../testing/mongo-place.js';
+import { RUN_VARIABLE, statOf } from '../run.js';
 import { mongoClientFor } from './client.js';
 import { mongo, MONGO_OWN_DATABASES, MONGO_PROCESS_CACHE_GB, mongodRuns, mongoHolderOf, mongoProcess, mongoProcessStep, type MongoPlace } from './mongo.js';
 
@@ -162,6 +163,38 @@ describe('Mongo run as a process for a test layer, by the step root\'s Mongo is'
     expect(stopped).toBe(false);
     expect(existsSync(dbPath)).toBe(false);
     expect(lines[0]).toBe(`stopped mongod ${left.pid}, which held ${dbPath}`);
+  });
+
+  const holderFor = async (dbPath: string, run: string) => {
+    await mkdir(dbPath);
+    const script = join(await folder(), 'holder-of-a-run');
+    await writeFile(script, '#!/bin/sh\nwhile :; do sleep 1; done\n');
+    await chmod(script, 0o755);
+    const place = { binary: script, dbPath, port: String(await portToHandOn()) };
+    const held = spawn(script, ['--port', place.port, '--dbpath', dbPath, '--replSet', 'rs0'], { stdio: 'ignore', env: { ...process.env, [RUN_VARIABLE]: run } });
+    held.once('error', () => undefined);
+    return { place, held };
+  };
+
+  it('never signals a mongod holding its folder for another test run that is live, and says whose it is', async () => {
+    const init = await statOf(1);
+    const { place, held } = await holderFor(join(await folder(), 'mongo'), `1:${init!.started}:/another/checkout`);
+    try {
+      await expect(mongo.step(place).remove({ commands: localCommands(process.env) }, { line: () => undefined })).rejects.toThrow(`mongod ${held.pid} holds ${place.dbPath} for test run 1, which is live, so it is not this run's to stop`);
+      expect(await mongodRuns(held.pid!)).toBe(true);
+    } finally {
+      held.kill('SIGKILL');
+    }
+  });
+
+  it('stops a mongod holding its folder for a test run that is gone', async () => {
+    const { place, held } = await holderFor(join(await folder(), 'mongo'), `${2 ** 22 + 1}:1:/another/checkout`);
+    const lines: string[] = [];
+    await mongo.step(place).remove({ commands: localCommands(process.env) }, { line: (text) => lines.push(text) });
+    const stopped = await mongodRuns(held.pid!);
+    if (!stopped) held.kill('SIGKILL');
+    expect(stopped).toBe(false);
+    expect(lines[0]).toBe(`stopped mongod ${held.pid}, which held ${place.dbPath}`);
   });
 
   it('leaves a process alone that runs in another folder or on another port, though it is the same program', async () => {

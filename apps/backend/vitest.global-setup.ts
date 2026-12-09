@@ -14,7 +14,7 @@ declare module 'vitest' {
 }
 
 export default async function setup(project: TestProject): Promise<() => Promise<void>> {
-  const place = await testMongoPlace(join(tmpdir(), 'mongo'));
+  const place = await testMongoPlace(join(tmpdir(), `mongo-${project.name}`));
   const mongo = mongoProcess(place);
   const remove = await applyWorld([{ record: recordOf(mongoDependency, place), step: mongoProcessStep<WorldContext>(mongo) }]);
   mongo.onEnded((why) => {

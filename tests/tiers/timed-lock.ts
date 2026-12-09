@@ -14,7 +14,13 @@ export interface Holder { worktree: string; command: string; pid: number; starte
 const LOCK = 'timed-run.lock';
 const HOLDER = 'timed-run.holder.json';
 
-const TAKE = 'exec 9>>"$1"; if ! flock -n 9; then echo waiting; flock 9; fi; echo held; exec cat >/dev/null';
+const WOULD_WAIT = 200;
+const NOT_FOUND = 127;
+
+const TAKE = `exec 9>>"$1" || exit 1; flock -n -E ${WOULD_WAIT} 9; got=$?; if [ "$got" -eq ${WOULD_WAIT} ]; then echo waiting; flock 9 || exit $?; elif [ "$got" -ne 0 ]; then exit "$got"; fi; echo held; exec cat >/dev/null`;
+
+export const notTakenLine = (code: number | null, said: string): string =>
+  `the timed-run lock could not be taken: ${code === NOT_FOUND ? 'flock is not installed (util-linux gives it)' : `flock ended (${code})${said.trim() ? `: ${said.trim()}` : ''}`}`;
 
 export const waitingLine = (holder: Holder | undefined): string =>
   holder
@@ -43,21 +49,26 @@ export async function holdTimedLock(run: TimedRun): Promise<void> {
     throw new Error(`${TIMED_LOCK_HELD} says pid ${inherited} holds the timed-run lock in ${run.folder}, but it does not hold it`);
   }
   mkdirSync(run.folder, { recursive: true });
-  const child = spawn('sh', ['-c', TAKE, 'sh', join(run.folder, LOCK)], { stdio: ['pipe', 'pipe', 'inherit'] });
+  const child = spawn('sh', ['-c', TAKE, 'sh', join(run.folder, LOCK)], { stdio: ['pipe', 'pipe', 'pipe'] });
   const lines = createInterface({ input: child.stdout });
+  let said = '';
+  const hear = (chunk: Buffer): void => { said += chunk.toString(); };
+  child.stderr.on('data', hear);
   await new Promise<void>((done, failed) => {
-    const ended = (code: number | null) => failed(new Error(`taking the timed-run lock in ${run.folder} ended (${code}) before it was held`));
+    const ended = (code: number | null) => failed(new Error(`${notTakenLine(code, said)}, in ${run.folder}`));
     child.once('error', failed);
-    child.once('exit', ended);
+    child.once('close', ended);
     lines.on('line', (line) => {
       if (line === 'waiting') {
         void holding(holderIn(run.folder)).then((holder) => run.say(waitingLine(holder)), failed);
         return;
       }
       if (line !== 'held') return;
-      child.off('exit', ended);
+      child.off('close', ended);
       lines.close();
       child.stdout.destroy();
+      child.stderr.off('data', hear);
+      child.stderr.destroy();
       done();
     });
   });

@@ -4,7 +4,7 @@ import { bytes, composedEnvironment, freeAt, processProvider, serviceStep, type 
 import { mongoClientFor } from './client.js';
 import { ensureReplicaSet, replicaSetProblem } from './replica-set.js';
 import { argumentAfter, commandLineOf, processNaming, stopHeld, type CommandLine, type PlacedProcess } from '../held.js';
-import { alive, gone, readOr } from '../run.js';
+import { alive, gone, readOr, runOwnedEnv } from '../run.js';
 import { defineDependency } from '../dependency.js';
 import type { WorldContext } from '../registry.js';
 
@@ -107,7 +107,7 @@ async function stopHolder(ctx: ServiceContext, place: MongoPlace, progress: Prog
   const { dbPath } = place;
   const pid = await holderOf(dbPath, place.port);
   if (pid === undefined) return false;
-  await stopHeld(ctx, pid, `mongod ${pid}, which held ${dbPath}`, progress);
+  await stopHeld(ctx, { name: 'mongod', pid, place: dbPath }, progress);
   return true;
 }
 
@@ -132,7 +132,7 @@ export function mongoProcess(place: MongoPlace, options: MongoProcessOptions = {
       } catch (err) {
         throw new Error(`the test Mongo could not start: ${err instanceof Error ? err.message : String(err)} ${await disk(dbPath)}`, { cause: err });
       }
-      mongod = processProvider({ name: 'mongod', command: binary, args: ['--port', port, '--dbpath', dbPath, ...(options.standalone ? [] : ['--replSet', options.replSet ?? 'rs0']), '--bind_ip', '127.0.0.1', '--nounixsocket', '--wiredTigerCacheSizeGB', String(MONGO_PROCESS_CACHE_GB), '--wiredTigerEngineConfigString', MONGO_PROCESS_ENGINE] });
+      mongod = processProvider({ name: 'mongod', command: binary, args: ['--port', port, '--dbpath', dbPath, ...(options.standalone ? [] : ['--replSet', options.replSet ?? 'rs0']), '--bind_ip', '127.0.0.1', '--nounixsocket', '--wiredTigerCacheSizeGB', String(MONGO_PROCESS_CACHE_GB), '--wiredTigerEngineConfigString', MONGO_PROCESS_ENGINE], env: runOwnedEnv() });
       mongod.onEnded((why) => {
         void disk(dbPath).then((where) => { for (const listener of listeners) listener(`the test Mongo ended while the run needed it: ${why} ${where}`); });
       });

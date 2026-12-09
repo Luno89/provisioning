@@ -11,6 +11,10 @@
       "types": "./src/index.ts",
       "default": "./src/index.ts"
     },
+    "./run": {
+      "types": "./src/run.ts",
+      "default": "./src/run.ts"
+    },
     "./caddy": {
       "types": "./src/caddy/index.ts",
       "default": "./src/caddy/index.ts"

@@ -78,6 +78,7 @@ describe('the hang limits that stop a test, a hook or a layer', () => {
     expect(layerHangLimit(LAYER_BUDGET.unit)).toBe(240);
     expect(layerStoppedLine('unit', 120, ['apps/backend/src/a.test.ts: a › hangs'])).toBe('the unit layer was stopped at 4.0 min, its hang limit, twice its 2.0 min budget, while running:\n  apps/backend/src/a.test.ts: a › hangs');
     expect(layerStoppedLine('container', 900, [])).toBe('the container layer was stopped at 30.0 min, its hang limit, twice its 15.0 min budget, before any of its files had started');
+    expect(layerStoppedLine('unit', 120, [], ['backend', 'frontend'])).toBe('the unit layer was stopped at 4.0 min, its hang limit, twice its 2.0 min budget, after backend, frontend had run, before any file of the next had started');
   });
 });
 

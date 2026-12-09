@@ -1,6 +1,6 @@
 import { readdir, readFile } from 'node:fs/promises';
 import { waiting, waitUntil, type Progress, type Provider, type ServiceContext } from '@koala/provision';
-import { alive, gone, readOr } from './run.js';
+import { alive, gone, notOurs, ranBy, readOr, RUN_VARIABLE } from './run.js';
 
 export type CommandLine = readonly string[];
 
@@ -21,7 +21,21 @@ export async function processNaming(names: (cmdline: CommandLine) => boolean): P
   return undefined;
 }
 
-export async function stopHeld(ctx: ServiceContext, pid: number, what: string, progress: Progress): Promise<void> {
+async function whoseRunLives(pid: number, env: NodeJS.ProcessEnv): Promise<string | undefined> {
+  const environ = await readOr(() => readFile(`/proc/${pid}/environ`, 'utf8'), notOurs);
+  if (environ === undefined) return (await alive(pid)) ? 'a process of another user, no test run\'s' : undefined;
+  const maker = ranBy(environ);
+  if (!maker) return 'a process no test run started';
+  const own = ranBy(`${RUN_VARIABLE}=${env[RUN_VARIABLE] ?? ''}`);
+  if (own && own.pid === maker.pid && own.started === maker.started) return undefined;
+  return (await alive(maker.pid, maker.started)) ? `test run ${maker.pid}, which is live` : undefined;
+}
+
+export async function stopHeld(ctx: ServiceContext, held: { name: string; pid: number; place: string }, progress: Progress, env: NodeJS.ProcessEnv = process.env): Promise<void> {
+  const { pid } = held;
+  const what = `${held.name} ${pid}, which held ${held.place}`;
+  const whose = await whoseRunLives(pid, env);
+  if (whose !== undefined) throw new Error(`${held.name} ${pid} holds ${held.place} for ${whose}, so it is not this run's to stop`);
   try {
     process.kill(pid, 'SIGTERM');
   } catch (err) {
