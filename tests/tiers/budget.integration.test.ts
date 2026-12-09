@@ -23,9 +23,7 @@ const alive = (pid: number): boolean => {
 
 const quietly = (): Record<string, string> => {
   const place = aPlace();
-  const slow = join(place, 'slow.json');
-  writeFileSync(slow, '{}');
-  return { KOALA_SLOW_LIST: slow, KOALA_TEST_RUNS: join(place, 'runs'), CI: '1', FORCE_COLOR: '0' };
+  return { KOALA_TEST_RUNS: join(place, 'runs'), CI: '1', FORCE_COLOR: '0' };
 };
 
 const fixture = (file: string) => here.run({ command: VITEST, args: ['run', '--project', 'unit', file], cwd: BUDGET, env: quietly() });

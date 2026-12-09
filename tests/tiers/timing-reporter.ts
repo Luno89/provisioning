@@ -1,7 +1,6 @@
 import { relative, resolve } from 'node:path';
 import type { Reporter, ReportedHookContext, TestCase, TestModule } from 'vitest/node';
-import { judgeTests, KNOWN_SLOW, readSlow, SLOW_LIST, SLOW_LIST_FROM } from '../lib/slow.js';
-import { keepTimings, stoppedLine, tierOf } from '../lib/timings.js';
+import { keepTimings, overBudget, stoppedLine, tierOf } from '../lib/timings.js';
 
 const ROOT = resolve(import.meta.dirname, '..', '..');
 
@@ -54,13 +53,11 @@ export default class TimingReporter implements Reporter {
         name: `${file} > ${test.fullName}`, tier, seconds: (test.diagnostic()?.duration ?? 0) / 1000,
       }));
     });
-    const judged = judgeTests(tests, readSlow(process.env[SLOW_LIST_FROM] ?? SLOW_LIST), modules.map((module) => relative(ROOT, module.moduleId)));
-    if (judged.failing.length > 0) {
-      console.log(`\ntests over budget:\n${lines(judged.failing)}`);
+    const over = overBudget(tests);
+    if (over.length > 0) {
+      console.log(`\ntests over budget:\n${lines(over)}`);
       process.exitCode = 1;
     }
-    if (judged.known.length > 0) console.log(`\ntests over budget, ${KNOWN_SLOW}:\n${lines(judged.known)}`);
-    if (judged.stale.length > 0) console.log(`\non the slow list and within budget, prune with npx tsx tests/tiers/slow.ts --prune <key>:\n${lines(judged.stale)}`);
     const timings = process.env.KOALA_GATE_TIMINGS;
     const commit = process.env.KOALA_GATE_COMMIT;
     if (!timings || !commit) return;

@@ -86,6 +86,7 @@ describe('the budgets each layer is held to', () => {
 
   it('names a whole layer that took longer than it may, and says nothing of one within it', () => {
     expect(layerOverBudget('unit', 150)).toBe('the unit layer took 2.5 min, over the 2.0 min it may take');
+    expect(layerOverBudget('unit', 121)).toBe('the unit layer took 2.0 min, over the 2.0 min it may take');
     expect(layerOverBudget('container', 900)).toBeUndefined();
     expect(layerOverBudget('component', 301)).toBe('the component layer took 5.0 min, over the 5.0 min it may take');
   });

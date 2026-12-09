@@ -1,9 +1,8 @@
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { judgeLayer, KNOWN_SLOW, readSlow, SLOW_LIST, SLOW_LIST_FROM } from '../lib/slow.js';
 import { liveRuns } from '../lib/test-runs.js';
-import { LAYER_BUDGET, layerStoppedLine, type Tier } from '../lib/timings.js';
+import { LAYER_BUDGET, layerOverBudget, layerStoppedLine, type Tier } from '../lib/timings.js';
 import { budgetAsked, filesListed, noFilesIn, testedWorkspaces, workspacesWithFiles } from './layers.js';
 
 const CHECKOUT = resolve(import.meta.dirname, '..', '..');
@@ -104,11 +103,9 @@ async function runAll(): Promise<number> {
 }
 
 function judge(seconds: number): void {
-  const judged = judgeLayer(layer, seconds, readSlow(process.env[SLOW_LIST_FROM] ?? SLOW_LIST));
-  if (judged.known) console.log(`${judged.known}: ${KNOWN_SLOW}`);
-  if (judged.stale) console.log(`${judged.stale} is on the slow list and the layer is within its budget, prune it: npx tsx tests/tiers/slow.ts --prune "${judged.stale}"`);
-  if (judged.failing) {
-    console.error(judged.failing);
+  const over = layerOverBudget(layer, seconds);
+  if (over) {
+    console.error(over);
     process.exit(1);
   }
   console.log(`the ${layer} layer took ${Math.round(seconds)} s of the ${budget} s it may take`);
