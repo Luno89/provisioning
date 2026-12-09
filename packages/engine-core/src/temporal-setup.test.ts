@@ -102,6 +102,18 @@ describe('waiting for Temporal\'s namespace to be set up', () => {
     expect([added, times()]).toEqual([2, 1]);
   });
 
+  it('adds the search attributes once Temporal answers again, when it was away as they were added, saying why it waits', async () => {
+    const answers = [() => { throw grpc(14, '14 UNAVAILABLE: No connection established'); }, () => undefined];
+    let added = 0;
+    const { again, times } = askedAgain();
+    const said: string[] = [];
+
+    await onceNamespaceKnown(async () => { answers[added++]!(); }, 'default', (line) => said.push(line), again);
+
+    expect(said).toEqual(['waiting to add the search attributes Koala uses to Temporal\'s namespace default: it is unavailable: 14 UNAVAILABLE: No connection established']);
+    expect([added, times()]).toEqual([2, 1]);
+  });
+
   it('ends at once with the reason when adding the search attributes is refused for any other reason', async () => {
     const { again, times } = askedAgain();
 

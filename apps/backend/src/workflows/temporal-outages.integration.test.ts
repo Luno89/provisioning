@@ -4,14 +4,15 @@ import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import type { ProvisionTarget } from '@koala/engine-core/koala-install';
 import { outageInFrontOf, type Outage } from '@koala/engine-core/testing/outage';
-import { Connection, type Client } from '@temporalio/client';
-import { createClient } from '@koala/engine-core/temporal';
+import type { Client, Connection } from '@temporalio/client';
+import { connectTemporal, createClient } from '@koala/engine-core/temporal';
+import { temporalDial } from '@koala/engine-core/temporal-dial';
 import type { TestTemporal } from '@koala/engine-core/testing/temporal';
 import { reopening } from '@koala/engine-core/reopening';
 import { endingOf } from '../platform/lib/workflow-close.js';
 import { provisionPieceStart } from './provision-piece.js';
 import type { ProvisionPieceInput } from '../infrastructure/index.js';
-import { bundled, realTemporalEnvironment } from './testing/temporal-test-env.js';
+import { bundled, layerTemporal, realTemporalEnvironment } from './testing/temporal-test-env.js';
 import { testWorker } from './testing/test-worker.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -24,9 +25,10 @@ let throughRelay: Client;
 
 beforeAll(async () => {
   env = await realTemporalEnvironment();
-  relay = await outageInFrontOf(inject('temporalAddress') ?? (env as unknown as { address: string }).address);
-  relayed = await Connection.connect({ address: relay.address, interceptors: [] });
-  throughRelay = createClient({ connection: relayed, namespace: env.namespace ?? 'default', payloads: env.payloads });
+  const namespace = env.namespace ?? 'default';
+  relay = await outageInFrontOf(inject('temporalTlsAddress'));
+  relayed = await connectTemporal(temporalDial('koala-backend', { temporal: { address: relay.address, namespace, caPath: inject('temporalCa') }, keys: { temporal: layerTemporal(namespace).key() } }), 'client');
+  throughRelay = createClient({ connection: relayed, namespace, payloads: env.payloads });
 });
 afterAll(async () => {
   await relayed?.close();
@@ -56,7 +58,8 @@ describe('Koala waiting on its own work while Temporal goes away and comes back,
     const piece: ProvisionPieceInput = { ownerId: 'bo', recordId: `provision-${KOALA.clusterId}~${randomUUID().slice(0, 8)}`, target: KOALA, revision: 3, piece: 'egress' };
     const waited: string[] = [];
     const back = reopening(0);
-    const again = { ...back, get seconds() { return 0; }, after: async () => { waited.push('Temporal away'); relay.up(); } };
+    let askedWhileAway: number | undefined;
+    const again = { ...back, get seconds() { return 0; }, after: async () => { askedWhileAway = relay.refused; waited.push('Temporal away'); relay.up(); } };
     const ended = await worker.runUntil(async () => {
       const handle = await throughRelay.workflow.start('ProvisionPieceWorkflow', provisionPieceStart(piece, taskQueue));
       await started.promise;
@@ -68,5 +71,6 @@ describe('Koala waiting on its own work while Temporal goes away and comes back,
     });
     expect(ended).toEqual({ ended: { ok: true } });
     expect(waited.length).toBeGreaterThan(0);
+    expect(askedWhileAway).toBe(0);
   });
 });
