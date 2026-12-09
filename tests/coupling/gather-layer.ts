@@ -19,6 +19,7 @@ export async function gatherLayer(one: GatherLayer): Promise<LayerRun> {
   } finally {
     watch.stop();
     closeSync(output);
+    await watch.ended;
   }
   const seconds = Math.round((Date.now() - started) / 100) / 10;
   if ('stopped' in ended) {
