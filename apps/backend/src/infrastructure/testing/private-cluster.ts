@@ -8,7 +8,7 @@ import { installVcluster, vclusterSecret } from '../../activities/vcluster.js';
 import { nodeProcesses, nodeStreams } from '../../platform/index.js';
 import { startedMachine, type ServiceAccount } from '../lib/cluster-places.js';
 import { CLUSTER_TOOL_PATHS, ClusterAccess } from '../services/ClusterAccess.js';
-import { CRDS, crdsEstablished, endedBy, untilListed, untilMadeAndRolledOut, type Ending } from './rolled-out.js';
+import { CRDS, crdsEstablished, endedBy, untilListed, untilMadeAndRolledOut, untilRolledOut, type Ending } from './rolled-out.js';
 import { k3sEnding } from './k3s-ending.js';
 import { NAMESPACE_MARK_LENGTH, testNamespaces, wipedOn, type SharedK3sOf } from './test-namespaces.js';
 
@@ -54,6 +54,11 @@ export async function controlPlaneGone(access: Pick<ClusterAccess, 'kubectl' | '
   return left.trim() ? undefined : 'its control plane is gone';
 }
 
+export async function controlPlaneAnswering(host: ClusterWatch, inside: ClusterWatch, namespace: string, ending: Ending): Promise<void> {
+  await untilRolledOut(host, namespace, `deployment/${RELEASE}`, ending);
+  await untilListed(inside, `the private cluster in ${namespace} to answer its API`, [{ kind: 'Namespace', path: '/api/v1/namespaces' }], (listed) => (listed.items.length > 0 ? { done: true } : { waiting: 'no namespace listed yet' }), ending);
+}
+
 export const controlPlaneEnding = (host: ClusterWatch, namespace: string, shared: Ending): Ending => (listener) => {
   const deployments = informer(host, { kind: 'Deployment', path: `/apis/apps/v1/namespaces/${encodeURIComponent(namespace)}/deployments` });
   return endedBy(deployments, [shared])({
@@ -97,7 +102,9 @@ export async function privateCluster(file: string): Promise<PrivateCluster> {
   const shared = inject('k3s');
   const access = accessOn(made.folder, shared.account);
   const inside = startedMachine(`private-${made.namespace}`, made.admin);
-  return { ...made, kubectl: (args) => access.kubectl(inside, [...args]), cluster: access.chartCluster(inside), ending: controlPlaneEnding(access.chartCluster(access.own()), made.namespace, k3sEnding(shared.place)), stop: () => wipedOn(shared, made.namespace) };
+  const ending = controlPlaneEnding(access.chartCluster(access.own()), made.namespace, k3sEnding(shared.place));
+  await controlPlaneAnswering(access.chartCluster(access.own()), access.chartCluster(inside), made.namespace, ending);
+  return { ...made, kubectl: (args) => access.kubectl(inside, [...args]), cluster: access.chartCluster(inside), ending, stop: () => wipedOn(shared, made.namespace) };
 }
 
 const accessOn = (folder: string, account: ServiceAccount): ClusterAccess =>

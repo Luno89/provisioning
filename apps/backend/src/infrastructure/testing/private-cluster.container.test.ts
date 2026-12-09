@@ -6,7 +6,8 @@ import { runStamp } from '@koala/environments';
 import { nodeProcesses, nodeStreams } from '../../platform/index.js';
 import { CLUSTER_TOOL_PATHS, ClusterAccess, clusterAccessOfKubeconfig } from '../services/ClusterAccess.js';
 import { clusterWide, namespacesOf } from './cluster-wide.js';
-import { controlPlaneGone, privateCluster } from './private-cluster.js';
+import { controlPlaneAnswering, controlPlaneEnding, controlPlaneGone, makePrivateCluster, privateCluster } from './private-cluster.js';
+import { k3sEnding } from './k3s-ending.js';
 import { untilRolledOut } from './rolled-out.js';
 
 const shared = join(mkdtempSync(join(tmpdir(), 'koala-private-cluster-')), 'shared.yaml');
@@ -17,6 +18,23 @@ const onShared = (...args: string[]) => {
 };
 
 describe('a cluster of a test file\'s own', () => {
+  it('is waited on, by its control plane\'s rollout, while the control plane restarts, so a file that starts then reaches an API that answers', async () => {
+    const made = await makePrivateCluster('answering', inject('k3s'));
+    try {
+      const { access, target } = clusterAccessOfKubeconfig(inject('k3s').admin, 'shared-k3s');
+      await access.kubectl(target, ['scale', 'deployment/cluster', '-n', made.namespace, '--replicas=0']);
+      await access.kubectl(target, ['wait', '--for=delete', 'pod', '-l', 'app=vcluster', '-n', made.namespace]);
+      await access.kubectl(target, ['scale', 'deployment/cluster', '-n', made.namespace, '--replicas=1']);
+
+      const { access: inside, target: own } = clusterAccessOfKubeconfig(made.admin, 'private');
+      await controlPlaneAnswering(access.chartCluster(target), inside.chartCluster(own), made.namespace, controlPlaneEnding(access.chartCluster(target), made.namespace, k3sEnding(inject('k3s').place)));
+
+      expect(await inside.kubectl(own, ['get', '--raw', '/readyz'])).toBe('ok');
+    } finally {
+      await made.stop();
+    }
+  });
+
   it('gives a file a cluster of its own inside the run\'s k3s that no other file sees, with the runtime and Helm kinds a machine\'s k3s has, and takes it away after', async () => {
     const before = await clusterWide(shared);
     const cluster = await privateCluster(import.meta.filename);
