@@ -22,6 +22,14 @@ vi.mock('../api/server-orders', async (importOriginal) => ({
 }))
 vi.mock('../api/vps-catalog', async (importOriginal) => ({ ...(await importOriginal<typeof vpsApi>()), getVpsCatalog: vi.fn() }))
 
+const fillTheOrder = (): void => {
+  fireEvent.change(document.getElementById('host-koala-plan')!, { target: { value: 'ovh:vps-2027-model2' } })
+  fireEvent.change(document.getElementById('host-koala-datacenter')!, { target: { value: 'SYD' } })
+  fireEvent.change(document.getElementById('host-koala-domain')!, { target: { value: 'nowrinkles.dev' } })
+  fireEvent.change(document.getElementById('host-koala-ingress')!, { target: { value: 'nowrinkles.app' } })
+  fireEvent.change(document.getElementById('host-koala-email')!, { target: { value: 'me@example.com' } })
+}
+
 async function withTypingSettled(test: (typed: (typing: () => void) => Promise<void>) => Promise<void>): Promise<void> {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true })
   try {
@@ -132,11 +140,7 @@ describe('the page', () => {
     vi.mocked(ordersApi.quoteServer).mockResolvedValue(order)
     wrap(<HostKoala />)
     await screen.findByRole('option', { name: /VPS-2 2027/ })
-    fireEvent.change(document.getElementById('host-koala-plan')!, { target: { value: 'ovh:vps-2027-model2' } })
-    fireEvent.change(document.getElementById('host-koala-datacenter')!, { target: { value: 'SYD' } })
-    fireEvent.change(document.getElementById('host-koala-domain')!, { target: { value: 'nowrinkles.dev' } })
-    fireEvent.change(document.getElementById('host-koala-ingress')!, { target: { value: 'nowrinkles.app' } })
-    fireEvent.change(document.getElementById('host-koala-email')!, { target: { value: 'me@example.com' } })
+    fillTheOrder()
     fireEvent.click(screen.getByRole('button', { name: 'Price it' }))
     await waitFor(() => expect(ordersApi.quoteServer).toHaveBeenCalledWith({ planCode: 'vps-2027-model2', planLabel: 'VPS-2 2027', datacenter: 'SYD', domain: 'nowrinkles.dev', ingressDomain: 'nowrinkles.app', acmeEmail: 'me@example.com' }))
     expect(ordersApi.buyServer).not.toHaveBeenCalled()
@@ -174,13 +178,7 @@ describe('the page', () => {
       await screen.findByRole('option', { name: /VPS-2 2027/ })
       expect(await screen.findByTestId('sign-in-sso')).toBeTruthy()
       expect(screen.getByText('A provider added later')).toBeTruthy()
-      await typingSettled(() => {
-        fireEvent.change(document.getElementById('host-koala-plan')!, { target: { value: 'ovh:vps-2027-model2' } })
-        fireEvent.change(document.getElementById('host-koala-datacenter')!, { target: { value: 'SYD' } })
-        fireEvent.change(document.getElementById('host-koala-domain')!, { target: { value: 'nowrinkles.dev' } })
-        fireEvent.change(document.getElementById('host-koala-ingress')!, { target: { value: 'nowrinkles.app' } })
-        fireEvent.change(document.getElementById('host-koala-email')!, { target: { value: 'me@example.com' } })
-      })
+      await typingSettled(fillTheOrder)
       expect((await screen.findByTestId('redirect-google')).textContent).toBe('https://app.nowrinkles.dev/api/auth/provider/google/callback')
       fireEvent.change(document.getElementById('host-koala-sign-in-google-clientId')!, { target: { value: 'google-id' } })
       fireEvent.change(document.getElementById('host-koala-sign-in-google-clientSecret')!, { target: { value: 'google-fake-secret' } })

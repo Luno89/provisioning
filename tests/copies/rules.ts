@@ -52,6 +52,8 @@ const partsOf = (key: string): { scope: string; files: [string, string]; hash: s
   return at ? { scope: at[1]!, files: [at[2]!, at[3]!], hash: at[4]! } : undefined;
 };
 
+const withoutLayer = (file: string): string => file.replace(/\.(component|contract|dependency|container|integration)\.test\./, '.test.');
+
 export function movedIn(baseline: Baseline, found: readonly Copy[]): { baseline: Baseline; moves: Move[] } {
   const now = counted(found);
   const gone = Object.keys(baseline).filter((key) => now[key] === undefined);
@@ -64,7 +66,7 @@ export function movedIn(baseline: Baseline, found: readonly Copy[]): { baseline:
     if (!parts) continue;
     const from = gone.find((old) => {
       const was = partsOf(old);
-      return !taken.has(old) && was !== undefined && was.scope === parts.scope && was.hash === parts.hash && was.files.some((file) => parts.files.includes(file));
+      return !taken.has(old) && was !== undefined && was.scope === parts.scope && was.hash === parts.hash && was.files.some((file) => parts.files.map(withoutLayer).includes(withoutLayer(file)));
     });
     if (!from) continue;
     taken.add(from);
