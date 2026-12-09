@@ -4,7 +4,8 @@ import { PassThrough } from 'node:stream';
 import { describe, expect, it } from 'vitest';
 import { freshPlaces } from '../lib/fresh-places.js';
 import { here } from '../lib/processes.js';
-import { TIMED_LOCK_HELD, TIMED_LOCKS, timedLockFolder } from './timed-lock.js';
+import { innerRunEnv } from './inner-run.js';
+import { TIMED_LOCKS, timedLockFolder } from './timed-lock.js';
 
 const CHECKOUT = resolve(import.meta.dirname, '..', '..');
 const VITEST = join(CHECKOUT, 'node_modules', '.bin', 'vitest');
@@ -25,7 +26,7 @@ const alive = (pid: number): boolean => {
 
 const quietly = (): Record<string, string | undefined> => {
   const place = aPlace();
-  return { KOALA_TEST_RUNS: join(place, 'runs'), CI: '1', FORCE_COLOR: '0', [TIMED_LOCKS]: join(place, 'locks'), [TIMED_LOCK_HELD]: undefined };
+  return innerRunEnv({ KOALA_TEST_RUNS: join(place, 'runs'), CI: '1', FORCE_COLOR: '0', [TIMED_LOCKS]: join(place, 'locks') });
 };
 
 const fixture = (file: string, env: Record<string, string> = {}) => here.run({ command: VITEST, args: ['run', '--project', 'unit', file], cwd: BUDGET, env: { ...quietly(), ...env } });
