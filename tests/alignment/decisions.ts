@@ -968,4 +968,13 @@ export const DECISIONS: Decision[] = [
     ],
     reading: 'Asked: Kubernetes tools (kstatus, behind Helm 4 and Flux) settle "ready" but end a wait that can never succeed with the caller\'s timeout or the Deployment progress deadline; accept that deadline as the one clock, or only truly final signals? Only truly final signals: a crash loop, a pod that cannot be scheduled, a failed Job, an image that does not exist or is not authorized; anything else stays not ready yet with why, until the person acts. Next: a proof of concept of a pinned build of the Go kstatus watcher reporting to Koala, run against a real k3s with each failure caused for real.',
   },
+  {
+    id: 'readiness-final-layer-in-typescript',
+    subject: 'where the judge of truly final signals lives beside the kstatus watcher',
+    terms: ['Your take sounds good'],
+    words: [
+      { at: '2026-12-09T00:54', text: '2 - Your take sounds good' },
+    ],
+    reading: 'Asked: the final layer in Go next to kstatus, or in TypeScript over a thin Go stream? The Go part stays thin: kstatus and the watch, code Koala did not write, built apart, pinned, streaming what it sees. The judge of truly final signals is Koala\'s own TypeScript in provision, unit-tested with Koala\'s tools, and the same judge serves what is not in Kubernetes (Docker events, Mongo, Temporal).',
+  },
 ];
