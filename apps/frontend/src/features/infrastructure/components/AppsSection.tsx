@@ -1,7 +1,7 @@
 import { ExternalLink, Plus, Settings2, Shield, Trash2 } from 'lucide-react'
 import { deployStatusClass } from '../lib/deploy-status'
 import { NO_WEB_UI_APP_TYPES } from '../lib/app-ui'
-import { useShellStore } from '../../platform'
+import { useCan, useShellStore } from '../../platform'
 import { Section, StateBadge } from '../../monitoring'
 import { useShellContext } from '../hooks/shell-context'
 import { QuietButton } from './Parts'
@@ -17,6 +17,8 @@ export function AppsSection() {
   const setConfirmDestroy = useShellStore((s) => s.setConfirmDestroy)
   const withdraw = useWithdrawAsk()
   const again = useAskAgain()
+  const can = useCan()
+  const canRun = (app: { can?: ('run')[] }) => can('run', app)
   if (!ctx) return null
   const rows = appRows(ctx.deployments, view.data?.monitoring.apps ?? [])
   const clusterName = (id: string) => ctx.clusters.find((cluster) => cluster.id === id)?.name ?? 'a cluster that is gone'
@@ -71,8 +73,8 @@ export function AppsSection() {
                     {app.asked && (
                       <div className="mt-0.5 max-w-[16rem] text-[11px] text-amber-300" data-testid="app-ask">
                         {askSaid(app.asked)}{' '}
-                        {app.asked.refused && <button type="button" className="mr-2 underline hover:text-amber-100" disabled={again.isPending} onClick={() => again.mutate(app.id)}>Ask again</button>}
-                        <button type="button" className="underline hover:text-amber-100" disabled={withdraw.isPending} onClick={() => withdraw.mutate(app.id)}>Withdraw it</button>
+                        {canRun(app) && app.asked.refused && <button type="button" className="mr-2 underline hover:text-amber-100" disabled={again.isPending} onClick={() => again.mutate(app.id)}>Ask again</button>}
+                        {canRun(app) && <button type="button" className="underline hover:text-amber-100" disabled={withdraw.isPending} onClick={() => withdraw.mutate(app.id)}>Withdraw it</button>}
                         {withdraw.isError && withdraw.variables === app.id && <span className="block text-rose-300">{errorMessage(withdraw.error)}</span>}
                         {again.isError && again.variables === app.id && <span className="block text-rose-300">{errorMessage(again.error)}</span>}
                       </div>

@@ -42,10 +42,13 @@ function setup() {
 }
 
 describe('listing deployments', () => {
-  it('scopes to the caller', async () => {
+  it('scopes to the caller, saying on each app what the caller may do with it', async () => {
     const { appService, call } = setup();
-    appService.getAll.calledWith(PERSON.id).mockResolvedValue([{ ...deployment(), listing: { checked: true, onCluster: true } }]);
-    expect((await call('')).data).toEqual([{ ...deployment(), listing: { checked: true, onCluster: true } }]);
+    appService.getAll.calledWith(PERSON.id).mockResolvedValue([{ ...deployment(), listing: { checked: true, onCluster: true } }, { ...deployment({ id: 'd3', ownerId: 'someone-else' }), listing: { checked: true, onCluster: true } }]);
+    expect((await call('')).data).toEqual([
+      { ...deployment(), listing: { checked: true, onCluster: true }, can: ['run'] },
+      { ...deployment({ id: 'd3', ownerId: 'someone-else' }), listing: { checked: true, onCluster: true }, can: [] },
+    ]);
   });
 
   it('never rides a sealed field along in a listing or anything else it sends', async () => {
@@ -349,6 +352,20 @@ describe('changing a deployment', () => {
     expect(await call('/d1/config', 'PATCH', { vllmGpuCount: 2 })).toMatchObject({ status: 502, data: { error: 'the settings change could not be started: namespace gone' } });
     temporalBridge.updateConfigAndSync.mockRejectedValue(new AppBusy('shop', 'app-resize'));
     expect((await call('/d1/config', 'PATCH', { vllmGpuCount: 2 })).status).toBe(409);
+  });
+
+  it('changes an app\'s modules or exposure only for whoever may run its jobs, even when they may see it', async () => {
+    const { appService, appExposureService, call } = setup();
+    appService.getById.calledWith('d2', PERSON.id).mockResolvedValue(deployment({ id: 'd2', ownerId: 'someone-else' }));
+    const refused = { status: 403, data: { error: 'Only the owner can deploy, resize, change or remove this app.' } };
+    expect(await call('/d2/modules', 'PATCH', { modules: ['sale'] })).toMatchObject(refused);
+    expect(await call('/d2/expose', 'POST', { mode: 'public' })).toMatchObject(refused);
+    expect(await call('/d2/unexpose', 'POST', { mode: 'public' })).toMatchObject(refused);
+    expect(await call('/d2/exposure-path', 'PATCH', { path: '/shop' })).toMatchObject(refused);
+    expect(appService.updateModules).not.toHaveBeenCalled();
+    expect(appExposureService.exposePublic).not.toHaveBeenCalled();
+    expect(appExposureService.unexposePublic).not.toHaveBeenCalled();
+    expect(appExposureService.updateExposurePath).not.toHaveBeenCalled();
   });
 
   it('asks again or withdraws only for whoever may run the app\'s jobs, even when they may see it', async () => {

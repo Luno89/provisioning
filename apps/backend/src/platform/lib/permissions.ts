@@ -52,7 +52,7 @@ export interface Actions {
   account: 'remove' | 'see-sessions';
   cluster: 'see' | 'deploy-to' | 'see-everything' | 'change' | 'delete';
   deployment: 'see' | 'change' | 'run';
-  project: 'see' | 'propose' | 'change' | 'build' | 'see-secrets' | 'see-env';
+  project: 'see' | 'propose' | 'change' | 'build' | 'promote' | 'see-secrets' | 'see-env';
   record: 'see' | 'change';
   workflow: 'see' | 'cancel';
 }
@@ -118,6 +118,7 @@ export const PERMISSIONS: { readonly [K in ResourceKind]: { readonly [A in Actio
     propose: { who: ['owner'], hidden: false, said: 'Only the owner can propose changes to this project.' },
     change: { who: ['owner'], hidden: false, said: 'Only the owner can change this project.' },
     build: { who: ['owner'], hidden: false, said: 'Only the owner can build this project.' },
+    promote: { who: ['owner'], hidden: false, said: 'Only the owner can put this project\'s builds live.' },
     'see-secrets': { who: ['owner'], hidden: false, said: 'Only the owner can see this project\'s secrets.' },
     'see-env': { who: ['owner'], hidden: false, said: 'Only the owner can see this project\'s environment.' },
   },

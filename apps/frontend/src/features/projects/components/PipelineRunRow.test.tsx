@@ -85,7 +85,7 @@ describe('PipelineRunRow', () => {
 
   it('offers to build a failed build again, and to ask again for or withdraw a refused one', () => {
     const asked: string[] = [];
-    const { unmount } = render(<PipelineRunRow run={{ ...baseRun, status: 'failed' }} onViewLogs={vi.fn()} onAskAgain={(run) => asked.push(`again ${run.id}`)} />);
+    const { unmount } = render(<PipelineRunRow run={{ ...baseRun, status: 'failed' }} onViewLogs={vi.fn()} onBuildAgain={(run) => asked.push(`again ${run.id}`)} />);
     fireEvent.click(screen.getByRole('button', { name: 'Build again' }));
     unmount();
     render(<PipelineRunRow run={{ ...baseRun, status: 'queued', refused: { why: 'namespace gone', at: 't' } }} onViewLogs={vi.fn()} onAskAgain={(run) => asked.push(`again ${run.id}`)} onWithdraw={(run) => asked.push(`withdraw ${run.id}`)} />);

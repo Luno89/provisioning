@@ -265,14 +265,31 @@ describe('a push to a project', () => {
     expect((await db.releases.getPipelineRuns()).find((run) => run.id === `proj-1-${SHA}-3`)).toMatchObject({ status: 'queued', temporalWorkflowId: `pipeline-run-proj-1-${SHA}-3` });
   });
 
-  it('gives two pushes of a commit whose build ended one new attempt between them', async () => {
+  it('gives two pushes of a commit whose build failed one new attempt between them', async () => {
     const { ready, db, workflow } = bridge();
-    await db.releases.savePipelineRun({ id: `proj-1-${SHA}-1`, projectId: 'proj-1', commitSha: SHA, ref: 'main', attempt: 1, status: 'succeeded', temporalWorkflowId: `pipeline-run-proj-1-${SHA}-1`, startedAt: 't' });
+    await db.releases.savePipelineRun({ id: `proj-1-${SHA}-1`, projectId: 'proj-1', commitSha: SHA, ref: 'main', attempt: 1, status: 'failed', temporalWorkflowId: `pipeline-run-proj-1-${SHA}-1`, startedAt: 't' });
     const [first, second] = await Promise.all([ready().runPipeline(project, SHA, 'main'), ready().runPipeline(project, SHA, 'main')]);
     expect(first).toMatchObject({ id: `pipeline-run-proj-1-${SHA}-2` });
     expect(second).toMatchObject({ id: `pipeline-run-proj-1-${SHA}-2` });
     expect((await db.releases.getPipelineRuns()).map((run) => run.id).sort()).toEqual([`proj-1-${SHA}-1`, `proj-1-${SHA}-2`]);
     expect(new Set(workflow.start.mock.calls.map(([, options]) => options.workflowId))).toEqual(new Set([`pipeline-run-proj-1-${SHA}-2`]));
+  });
+
+  it('answers a push of a commit that built with that build, building nothing again', async () => {
+    const { ready, db, workflow } = bridge();
+    await db.releases.savePipelineRun({ id: `proj-1-${SHA}-1`, projectId: 'proj-1', commitSha: SHA, ref: 'main', attempt: 1, status: 'succeeded', imageTag: 'reg/acme/notes:abc', temporalWorkflowId: `pipeline-run-proj-1-${SHA}-1`, startedAt: 't' });
+    expect(await ready().runPipeline(project, SHA, 'main')).toMatchObject({ id: `pipeline-run-proj-1-${SHA}-1`, resourceId: `proj-1-${SHA}-1` });
+    expect(workflow.start).not.toHaveBeenCalled();
+    expect(await db.releases.getPipelineRuns()).toHaveLength(1);
+  });
+
+  it('answers Build again on an earlier failed build with the attempt already under way, starting no second build', async () => {
+    const { ready, db, workflow } = bridge();
+    const failed = { id: `proj-1-${SHA}-1`, projectId: 'proj-1', commitSha: SHA, ref: 'main', attempt: 1, status: 'failed' as const, startedAt: 't', temporalWorkflowId: `pipeline-run-proj-1-${SHA}-1` };
+    await db.releases.savePipelineRun(failed);
+    await db.releases.savePipelineRun({ id: `proj-1-${SHA}-2`, projectId: 'proj-1', commitSha: SHA, ref: 'main', attempt: 2, status: 'running', startedAt: 't', temporalWorkflowId: `pipeline-run-proj-1-${SHA}-2` });
+    expect(await ready().askBuildAgain(project, failed)).toMatchObject({ id: `pipeline-run-proj-1-${SHA}-2`, resourceId: `proj-1-${SHA}-2` });
+    expect(workflow.start).not.toHaveBeenCalled();
   });
 
   it('builds a failed build again in a new attempt when asked to', async () => {

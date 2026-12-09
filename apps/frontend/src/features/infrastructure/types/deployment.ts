@@ -56,6 +56,7 @@ export interface Deployment {
   lastLogPath?: string
   temporalWorkflowId?: string
   asked?: AppAsk
+  can?: ('run')[]
   storage?: Record<string, unknown>
 
   vllmModel?: string

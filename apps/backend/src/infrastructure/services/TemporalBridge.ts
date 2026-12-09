@@ -758,7 +758,7 @@ export class TemporalBridge {
     }
     const latest = latestAttempt(await this.db.releases.getPipelineRuns(), project.id, commitSha)
     if (latest?.refused) return this.askBuildAgain(project, latest)
-    if (latest && buildUnderway(latest)) return this.buildDeal(project, latest, latest.waiting ? { waiting: latest.waiting } : {})
+    if (latest && latest.status !== 'failed') return this.buildDeal(project, latest, latest.waiting ? { waiting: latest.waiting } : {})
     return this.nextAttempt(project, commitSha, ref, (latest?.attempt ?? 0) + 1)
   }
 
@@ -793,7 +793,12 @@ export class TemporalBridge {
   }
 
   async askBuildAgain(project: ProjectMetadata, run: PipelineRunMetadata): Promise<ResourceDeal> {
-    if (run.status === 'failed') return this.nextAttempt(project, run.commitSha, run.ref, (latestAttempt(await this.db.releases.getPipelineRuns(), project.id, run.commitSha)?.attempt ?? 0) + 1)
+    if (run.status === 'failed') {
+      const latest = latestAttempt(await this.db.releases.getPipelineRuns(), project.id, run.commitSha)
+      if (latest && latest.id !== run.id && latest.refused) return this.askBuildAgain(project, latest)
+      if (latest && buildUnderway(latest)) return this.buildDeal(project, latest, latest.waiting ? { waiting: latest.waiting } : {})
+      return this.nextAttempt(project, run.commitSha, run.ref, (latest?.attempt ?? 0) + 1)
+    }
     if (!run.refused) throw Object.assign(new Error(`the build of ${run.commitSha.slice(0, 8)} was neither refused nor failed, so there is nothing to build again`), { status: 409 })
     const { refused: _refused, waiting: _waiting, ...asked } = run
     await this.db.releases.savePipelineRun(asked)

@@ -79,6 +79,17 @@ describe('listing projects', () => {
 });
 
 describe('a project\'s runs', () => {
+  it('says on each run what the person may do with it, as the routes that do it decide', async () => {
+    const mine = await setUp();
+    await mine.db.projects.saveProjectInfo(project);
+    await mine.db.releases.savePipelineRunInfo(run());
+    expect(((await mine.routes.get('/proj-1/runs')).data as { can?: string[] }[])[0]?.can).toEqual(['build', 'promote']);
+    const theirs = await setUp(true, true);
+    await theirs.db.projects.saveProjectInfo({ ...project, ownerId: 'someone-else' });
+    await theirs.db.releases.savePipelineRunInfo(run());
+    expect(((await theirs.routes.get('/proj-1/runs')).data as { can?: string[] }[])[0]?.can).toEqual([]);
+  });
+
   it('fetches the commit message from Gitea and keeps it for next time', async () => {
     const { db, gitea, routes } = await setUp();
     gitea.getCommit.calledWith('acme', 'demo', 'abc123').mockResolvedValue({ message: 'Fix the thing\n\nlonger body' });
@@ -246,6 +257,18 @@ describe('changing a project', () => {
     const { db, routes } = await setUp();
     await db.projects.saveProjectInfo({ ...project, giteaRepo: 'theirs', ownerId: 'someone-else' });
     expect(plain(await routes.patch('/proj-1', { executionTargetDeviceId: 'dev-1' }))).toEqual({ status: 404, body: { error: 'Project not found' } });
+  });
+});
+
+describe('a project someone may see but not act on', () => {
+  it('is neither changed nor has a build put live by them', async () => {
+    const { db, bridge, routes } = await setUp(true, true);
+    await db.projects.saveProjectInfo({ ...project, ownerId: 'someone-else' });
+    await db.releases.savePipelineRunInfo(run());
+    expect(plain(await routes.post('/proj-1/runs/run-1/promote'))).toEqual({ status: 403, body: { error: 'Only the owner can put this project\'s builds live.' } });
+    expect(plain(await routes.patch('/proj-1', { autoDeployOnBuild: true }))).toEqual({ status: 403, body: { error: 'Only the owner can change this project.' } });
+    expect(bridge.promoteProjectBuild).not.toHaveBeenCalled();
+    expect((await db.projects.getProjects())[0]?.autoDeployOnBuild).toBeUndefined();
   });
 });
 

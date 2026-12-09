@@ -39,7 +39,7 @@ export function deploymentsRouter(deps: DeploymentsRouterDeps): Router {
     next();
   });
 
-  router.get('/', asyncRoute(async (req, res) => res.json(await appService.getAll(userOf(req).id))));
+  router.get('/', asyncRoute(async (req, res) => res.json((await appService.getAll(userOf(req).id)).map((app) => ({ ...app, can: mayRun(req, app).allowed ? ['run'] : [] })))));
 
   // The one place both koala (list_infrastructure's deployable field) and the deploy wizard read
   // "what's deployable" from — see lib/app-spec.ts's visibleAppSpecs (built-ins + this user's own).
@@ -116,8 +116,8 @@ export function deploymentsRouter(deps: DeploymentsRouterDeps): Router {
 
   router.post('/:id/expose', asyncRoute(async (req, res) => {
     try {
-      const dep = await appService.getById(idOf(req), userOf(req).id);
-      if (!dep) return res.status(404).json({ error: 'Deployment not found' });
+      const dep = await runnable(req, res);
+      if (!dep) return undefined;
       if (NO_WEB_UI_APP_TYPES.has(dep.appType ?? '')) {
         return res.status(400).json({
           error: `"${dep.appType}" has no HTTP interface to expose — players connect directly to the cluster node on its game port.`,
@@ -130,7 +130,7 @@ export function deploymentsRouter(deps: DeploymentsRouterDeps): Router {
   }));
   router.post('/:id/unexpose', asyncRoute(async (req, res) => {
     try {
-      if (!(await appService.getById(idOf(req), userOf(req).id))) return res.status(404).json({ error: 'Deployment not found' });
+      if (!(await runnable(req, res))) return undefined;
       const mode = at(req.body, 'mode') === 'local' ? 'local' : 'public';
       const result = mode === 'local' ? await appExposureService.unexposeLocal(idOf(req)) : await appExposureService.unexposePublic(idOf(req));
       res.json(result);
@@ -138,7 +138,7 @@ export function deploymentsRouter(deps: DeploymentsRouterDeps): Router {
   }));
   router.patch('/:id/exposure-path', asyncRoute(async (req, res) => {
     try {
-      if (!(await appService.getById(idOf(req), userOf(req).id))) return res.status(404).json({ error: 'Deployment not found' });
+      if (!(await runnable(req, res))) return undefined;
       const path = at(req.body, 'path');
       if (typeof path !== 'string') return res.status(400).json({ error: 'path must be text' });
       res.json(await appExposureService.updateExposurePath(idOf(req), path));
@@ -148,6 +148,7 @@ export function deploymentsRouter(deps: DeploymentsRouterDeps): Router {
   }));
 
   router.patch('/:id/modules', asyncRoute(async (req, res) => {
+    if (!(await runnable(req, res))) return undefined;
     const modules = at(req.body, 'modules');
     if (!Array.isArray(modules) || !modules.every((m) => typeof m === 'string')) return res.status(400).json({ error: 'modules must be a list of module names' });
     res.status(202).json(await appService.updateModules(idOf(req), listAt(modules).map(String), userOf(req).id, io));

@@ -14,6 +14,8 @@ export interface PipelineRun {
   errorMessage?: string;
   waiting?: DependencyWait;
   refused?: AskRefused;
+  attempt?: number;
+  can?: ('build' | 'promote')[];
   commitMessage?: string;
   promotedAt?: string;
   deploymentId?: string;
@@ -40,13 +42,14 @@ export function StatusBadge({ status }: { status?: string | undefined }) {
 }
 
 export function PipelineRunRow({
-  run, isLive, onViewLogs, onPromote, promoting, onAskAgain, onWithdraw,
+  run, isLive, onViewLogs, onPromote, promoting, onAskAgain, onWithdraw, onBuildAgain,
 }: {
   run: PipelineRun;
   isLive?: boolean;
   onViewLogs: (runId: string) => void;
-  onAskAgain?: (run: PipelineRun) => void;
-  onWithdraw?: (run: PipelineRun) => void;
+  onAskAgain?: ((run: PipelineRun) => void) | undefined;
+  onWithdraw?: ((run: PipelineRun) => void) | undefined;
+  onBuildAgain?: ((run: PipelineRun) => void) | undefined;
   onPromote?: (run: PipelineRun) => void;
   promoting?: boolean;
 }) {
@@ -88,8 +91,8 @@ export function PipelineRunRow({
       {run.waiting && (
         <div className="text-[11px] text-amber-300 break-words" data-testid="build-waiting">{waitingSaid('This build', run.waiting)}</div>
       )}
-      {run.status === 'failed' && onAskAgain && (
-        <button type="button" className="text-[11px] text-slate-300 underline" data-testid="build-again" onClick={() => onAskAgain(run)}>Build again</button>
+      {onBuildAgain && (
+        <button type="button" className="text-[11px] text-slate-300 underline" data-testid="build-again" onClick={() => onBuildAgain(run)}>Build again</button>
       )}
       {run.errorMessage && (
         <div className="text-[11px] text-rose-400 break-words">{run.errorMessage}</div>
