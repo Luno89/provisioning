@@ -22,7 +22,7 @@ export interface HuggingFaceStandIn {
 export async function startHuggingFaceStandIn(access: Pick<ClusterAccess, 'kubectl' | 'apply'>, reach: Reach): Promise<HuggingFaceStandIn> {
   const namespace = `hf-stand-in-${Math.random().toString(36).slice(2, 8)}`;
   await access.kubectl(reach, ['create', 'namespace', namespace]);
-  await access.apply(reach, JSON.stringify({ apiVersion: 'v1', kind: 'Pod', metadata: { name: 'hf', namespace, labels: { app: 'hf' } }, spec: { containers: [{ name: 'hf', image: STAND_IN_IMAGE, command: ['sh', '-c', `mkdir -p /srv && cd /srv && ${SERVING}`], ports: [{ containerPort: 8080 }], readinessProbe: { tcpSocket: { port: 8080 } } }] } }));
+  await access.apply(reach, JSON.stringify({ apiVersion: 'v1', kind: 'Pod', metadata: { name: 'hf', namespace, labels: { app: 'hf' } }, spec: { containers: [{ name: 'hf', image: STAND_IN_IMAGE, command: ['sh', '-c', `mkdir -p /srv && cd /srv && ${SERVING}`], ports: [{ containerPort: 8080 }], readinessProbe: { tcpSocket: { port: 8080 }, periodSeconds: 1 } }], terminationGracePeriodSeconds: 0 } }));
   await access.apply(reach, JSON.stringify({ apiVersion: 'v1', kind: 'Service', metadata: { name: 'hf', namespace }, spec: { selector: { app: 'hf' }, ports: [{ port: 8080 }] } }));
   await access.kubectl(reach, ['wait', '-n', namespace, '--for=condition=Ready', 'pod/hf', '--timeout=720h']);
   const endpoint = `http://hf.${namespace}.svc.cluster.local:8080`;

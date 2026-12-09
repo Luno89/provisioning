@@ -76,7 +76,7 @@ describe('the sandbox runner against a real k3s', () => {
     run = createKubeRunner(cluster);
     for (const step of [
       ['create', 'namespace', namespace],
-      ['run', pod, '-n', namespace, '--image=busybox:1.37', '--restart=Never', '--command', '--', 'sleep', '100000'],
+      ['run', pod, '-n', namespace, '--image=busybox:1.37', '--restart=Never', '--overrides={"spec":{"terminationGracePeriodSeconds":0}}', '--command', '--', 'sleep', '100000'],
       ['wait', `pod/${pod}`, '-n', namespace, '--for=condition=Ready', '--timeout=720h'],
     ]) {
       const done = await run(step);
