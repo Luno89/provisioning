@@ -1,5 +1,5 @@
 import net from 'node:net';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { removeSteps, runSteps, wipeSteps, type Step } from '@koala/provision';
 import { memoryReporter } from '@koala/provision/testing';
 import { recordOf, type Dependency } from '../src/dependency.js';
@@ -33,43 +33,44 @@ const answerOf = (port: number): Promise<string> => new Promise((done) => {
   socket.once('error', (err: NodeJS.ErrnoException) => done(err.code ?? err.message));
 });
 
+interface SetUp<Place> { place: Place; step: Step<WorldContext>; pid: number }
+
 export function dependencyContract<Place extends Record<string, string>>(dependency: Dependency<Place>, harness: ContractHarness<Place>): void {
-  describe(`${dependency.title}, as every dependency is`, () => {
+  async function setUp(applied: Step<WorldContext>[]): Promise<SetUp<Place>> {
+    const place = await harness.place();
+    const step = dependency.step(place);
+    applied.push(step);
+    await runSteps([step], harness.ctx, memoryReporter());
+    const pid = await harness.pid(place);
+    if (pid === undefined) throw new Error(`${dependency.title} was set up at ${JSON.stringify(place)}, and nothing runs for it`);
+    return { place, step, pid };
+  }
+
+  async function expectGone(place: Place, pid: number): Promise<void> {
+    expect(await alive(pid)).toBe(false);
+    for (const port of harness.ports(place)) expect(await answerOf(port)).toBe('ECONNREFUSED');
+    expect(harness.left(place)).toBe(false);
+  }
+
+  describe(`${dependency.title}, as every dependency is, set up once for the cases that use it running`, () => {
     const applied: Step<WorldContext>[] = [];
+    let running: SetUp<Place> | undefined;
+    beforeAll(async () => { running = await setUp(applied); });
     afterEach(async () => {
+      if (running) await wipeSteps([running.step], harness.ctx, memoryReporter(), {});
+    });
+    afterAll(async () => {
       await removeSteps(applied.splice(0), harness.ctx, memoryReporter());
     });
 
-    async function setUp(): Promise<{ place: Place; step: Step<WorldContext>; pid: number }> {
-      const place = await harness.place();
-      const step = dependency.step(place);
-      applied.push(step);
-      await runSteps([step], harness.ctx, memoryReporter());
-      const pid = await harness.pid(place);
-      if (pid === undefined) throw new Error(`${dependency.title} was set up at ${JSON.stringify(place)}, and nothing runs for it`);
-      return { place, step, pid };
+    async function wipedToItsOwn(): Promise<SetUp<Place>> {
+      if (!running) throw new Error(`${dependency.title} was not set up for these cases`);
+      expect(await harness.names(running.place)).toEqual([...harness.own].sort());
+      return running;
     }
 
-    async function expectGone(place: Place, pid: number): Promise<void> {
-      expect(await alive(pid)).toBe(false);
-      for (const port of harness.ports(place)) expect(await answerOf(port)).toBe('ECONNREFUSED');
-      expect(harness.left(place)).toBe(false);
-    }
-
-    it('names every key its place lacks', async () => {
-      const keys = Object.keys(await harness.place());
-      expect(keys.length).toBeGreaterThan(0);
-      let refused = '';
-      try {
-        dependency.placeOf({});
-      } catch (err) {
-        refused = err instanceof Error ? err.message : String(err);
-      }
-      for (const key of keys) expect(refused).toContain(key);
-    });
-
-    it('is set up from nothing, is ready by its own check, runs, and is left alone when set up again', async () => {
-      const { place, step, pid } = await setUp();
+    it('is ready by its own check, runs, is usable, and is left alone when set up again', async () => {
+      const { place, step, pid } = await wipedToItsOwn();
       expect(await step.check(harness.ctx, quiet)).toEqual({ done: true });
       expect(await alive(pid)).toBe(true);
       expect(harness.left(place)).toBe(true);
@@ -80,7 +81,7 @@ export function dependencyContract<Place extends Record<string, string>>(depende
     });
 
     it('is wiped of one mark\'s alone, then of everything but its own, and is still running and usable with nothing set up again', async () => {
-      const { place, step, pid } = await setUp();
+      const { place, step, pid } = await wipedToItsOwn();
       const { mark, names } = harness.stamped;
       expect(names.some((name) => name.startsWith(mark))).toBe(true);
       expect(names.some((name) => !name.startsWith(mark))).toBe(true);
@@ -96,15 +97,41 @@ export function dependencyContract<Place extends Record<string, string>>(depende
     });
 
     it('refuses a wipe scoped by an empty stamp, which would take everything, and takes nothing', async () => {
-      const { place, step } = await setUp();
+      const { place, step } = await wipedToItsOwn();
       await harness.write(place, harness.stamped.names);
       const before = await harness.names(place);
       await expect(wipeSteps([step], harness.ctx, memoryReporter(), { mark: '' })).rejects.toThrow(harness.emptyMarkRefused);
       expect(await harness.names(place)).toEqual(before);
     });
+  });
+
+  describe(`${dependency.title}, as every dependency is, started and removed at a place of each case's own`, () => {
+    const applied: Step<WorldContext>[] = [];
+    afterEach(async () => {
+      await removeSteps(applied.splice(0), harness.ctx, memoryReporter());
+    });
+
+    it('names every key its place lacks', async () => {
+      const keys = Object.keys(await harness.place());
+      expect(keys.length).toBeGreaterThan(0);
+      let refused = '';
+      try {
+        dependency.placeOf({});
+      } catch (err) {
+        refused = err instanceof Error ? err.message : String(err);
+      }
+      for (const key of keys) expect(refused).toContain(key);
+    });
+
+    it('is set up from nothing, ready by its own check, and runs', async () => {
+      const { place, step, pid } = await setUp(applied);
+      expect(await step.check(harness.ctx, quiet)).toEqual({ done: true });
+      expect(await alive(pid)).toBe(true);
+      expect(harness.left(place)).toBe(true);
+    });
 
     it('is removed, the process it started gone, its addresses refusing and nothing left on disk, and removed again without fault once absent', async () => {
-      const { place, step, pid } = await setUp();
+      const { place, step, pid } = await setUp(applied);
       await removeSteps([step], harness.ctx, memoryReporter());
       await expectGone(place, pid);
       await removeSteps([step], harness.ctx, memoryReporter());
