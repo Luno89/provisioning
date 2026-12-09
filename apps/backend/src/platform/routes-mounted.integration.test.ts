@@ -124,6 +124,10 @@ describe('every router answers where it is mounted, and what is public answers b
     expect([stranger.status, JSON.parse(stranger.body)]).toEqual([200, { ready: true }]);
     expect((await atRoot('/api/ready/detail')).status).toBe(401);
     expect((await fetch(`${urls.root}/api/ready/detail`, { headers: { authorization: 'Bearer not-root-s-metrics-token' } })).status).toBe(401);
+    const invite = await call(`${roles.root.url}/api/admin/invites`, { method: 'POST', body: {}, cookie: roles.operator.cookie });
+    const person = await roles.signUp(`not-root-s-operator-${Date.now()}@routes.test`, (invite.body as { code: string }).code);
+    const { cookie } = await signInWithPassword(roles.root.url, { email: person.email, password: person.password });
+    expect((await atRoot('/api/ready/detail', { cookie })).status).toBe(403);
     const operator = await atRoot('/api/ready/detail', { cookie: roles.operator.cookie });
     expect([operator.status, JSON.parse(operator.body)]).toEqual([200, {
       ready: true, waitingOn: [],

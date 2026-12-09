@@ -2,8 +2,7 @@ import { Router, type Request, type Response } from 'express';
 import type { Readiness } from '../lib/readiness.js';
 import type { MetricsService } from '../services/MetricsService.js';
 import { asyncRoute } from '../middleware/async-route.js';
-
-export type Asker = 'operator' | 'someone' | 'nobody';
+import type { Asker } from '../middleware/auth.js';
 
 export interface ReadinessRoutes {
   readiness: () => Readiness;

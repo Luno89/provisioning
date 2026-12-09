@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -145,8 +145,8 @@ describe('the hourly release watch', () => {
     git('init', '-q');
     git('remote', 'add', 'origin', 'https://github.com/luno89/nowrinkles.git');
     mkdirSync(join(repo, 'scripts/root-node'), { recursive: true });
-    writeFileSync(join(repo, 'scripts/root-node/update.sh'), 'echo "update.sh moved root onto $1"\n');
-    for (const name of ['cdktf-bindings.sh', 'verify-release.sh', 'lab.sh', 'root-tls.sh']) writeFileSync(join(repo, 'scripts/root-node', name), '');
+    writeFileSync(join(repo, 'scripts/root-node/update.sh'), 'echo "update.sh moved root onto $1"\nhere="$(dirname "$0")"\n[ -f "$here/root-ready.sh" ] && [ -f "$here/ready-verdict.ts" ] && echo "with root-ready.sh and ready-verdict.ts beside it"\nexit 0\n');
+    for (const name of ['cdktf-bindings.sh', 'verify-release.sh', 'lab.sh', 'root-tls.sh', 'root-ready.sh', 'ready-verdict.ts']) writeFileSync(join(repo, 'scripts/root-node', name), '');
     git('add', '-A');
     git('commit', '-qm', 'running');
     git('tag', '-a', 'v2026.10.29', '-m', tagMessage('v2026.10.29', 'a'.repeat(40), 'v2026.10.28', ran, false));
@@ -166,6 +166,7 @@ describe('the hourly release watch', () => {
     const moved = watch(rootOn('v2026.10.30'));
     expect(moved.status).toBe(0);
     expect(moved.stdout).toContain('update.sh moved root onto v2026.10.30');
+    expect(moved.stdout).toContain('with root-ready.sh and ready-verdict.ts beside it');
   });
 
   it('waits quietly while nothing is published yet, and fails saying why when GitHub cannot be asked', () => {
@@ -190,17 +191,27 @@ describe('the hourly release watch', () => {
   });
 });
 
-interface Root { repo: string; bin: string; asked: string; bearers: string }
+interface Root { repo: string; bin: string; asked: string; bearers: string; args: string; scripts: string }
 
 interface Answer { code: string; body?: unknown }
 
 const TOKEN = 'root-metrics-token-4f1c';
+const HEALTH_PORT = '9466';
 const CLUSTER = 'this Koala\'s own cluster (Kubernetes)';
 const waitingOnCluster = { ready: false, off: [], waitingOn: [{ dependency: 'cluster', name: CLUSTER, state: 'down', since: '2026-12-08T12:00:00.000Z' }] };
 const clusterRefused = { ready: false, off: [], waitingOn: [{ dependency: 'cluster', name: CLUSTER, state: 'refused', since: '2026-12-08T12:00:00.000Z' }] };
 const isReady = { ready: true, waitingOn: [], off: [] };
+const WORKTREE = new URL('../../', import.meta.url).pathname;
 
-function root(servesReadiness: boolean, answers: Answer[], options: { restartsAfter?: number; token?: boolean } = {}): Root {
+interface RootOptions {
+  restartsAfter?: number;
+  workerRestartsAfter?: number;
+  token?: boolean;
+  healthPort?: string;
+  scripts?: 'checkout' | 'copied pair' | 'copied without its verdict';
+}
+
+function root(servesReadiness: boolean, answers: Answer[], options: RootOptions = {}): Root {
   const repo = scratch('root-ready-repo-');
   const git = (...args: string[]) => execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', ...args], { cwd: repo });
   git('init', '-q');
@@ -211,46 +222,80 @@ function root(servesReadiness: boolean, answers: Answer[], options: { restartsAf
   writeFileSync(join(repo, 'README'), 'root\n');
   git('add', '-A');
   git('commit', '-qm', 'release');
+  rmSync(join(repo, 'apps'), { recursive: true, force: true });
   mkdirSync(join(repo, 'apps', 'backend'), { recursive: true });
-  writeFileSync(join(repo, 'apps', 'backend', '.env'), `ROLE=root\n${options.token === false ? '' : `METRICS_TOKEN=${TOKEN}\n`}`);
+  symlinkSync(join(WORKTREE, 'apps', 'backend', 'src'), join(repo, 'apps', 'backend', 'src'));
+  symlinkSync(join(WORKTREE, 'node_modules'), join(repo, 'node_modules'));
+  writeFileSync(join(repo, 'apps', 'backend', '.env'), [
+    'ROLE=root',
+    ...(options.token === false ? [] : [`METRICS_TOKEN=${TOKEN}`]),
+    `HEALTH_PORT=${options.healthPort ?? HEALTH_PORT}`,
+    '',
+  ].join('\n'));
+  const kind = options.scripts ?? 'checkout';
+  const scripts = kind === 'checkout' ? ROOT_NODE : scratch('root-ready-copied-');
+  if (kind !== 'checkout') copyFileSync(join(ROOT_NODE, 'root-ready.sh'), join(scripts, 'root-ready.sh'));
+  if (kind === 'copied pair') copyFileSync(join(ROOT_NODE, 'ready-verdict.ts'), join(scripts, 'ready-verdict.ts'));
   const bin = scratch('root-ready-bin-');
   const asked = join(bin, 'asked');
   const bearers = join(bin, 'bearers');
+  const args = join(bin, 'args');
   answers.forEach((answer, at) => {
     writeFileSync(join(bin, `code-${at + 1}`), answer.code);
     writeFileSync(join(bin, `body-${at + 1}`), answer.body === undefined ? '' : JSON.stringify(answer.body));
   });
+  const restartsOf = (after: number | undefined) => after === undefined ? 'echo 0' : `if [ "$n" -ge "${after}" ]; then echo 1; else echo 0; fi`;
   const stubs: Record<string, string> = {
     curl: [
       '#!/usr/bin/env bash',
       'quiet=0; config=0',
+      `printf '%s\\n' "$*" >> ${args}`,
       `for arg in "$@"; do case "$arg" in http*) echo "$arg" >> ${asked};; -o) quiet=1;; -K) config=1;; esac; done`,
       `if [ "$config" = 1 ]; then if grep -q 'Authorization: Bearer ${TOKEN}'; then echo bearer >> ${bearers}; else echo none >> ${bearers}; fi; fi`,
       `n=$(wc -l < ${asked})`,
+      `[ -f ${bin}/code-$n ] || { echo "the test gave no answer for ask $n" >&2; exit 7; }`,
       `if [ "$quiet" = 1 ]; then cat ${bin}/code-$n; else cat ${bin}/body-$n; printf '\\n'; cat ${bin}/code-$n; fi`,
       '',
     ].join('\n'),
-    systemctl: `#!/usr/bin/env bash\nn=$( [ -f ${asked} ] && wc -l < ${asked} || echo 0)\ncase "$1" in is-active) exit 0;; show) if [ -n "${options.restartsAfter ?? ''}" ] && [ "$n" -ge "${options.restartsAfter ?? 0}" ]; then echo 1; else echo 0; fi;; esac\n`,
+    systemctl: [
+      '#!/usr/bin/env bash',
+      `n=$( [ -f ${asked} ] && wc -l < ${asked} || echo 0)`,
+      'unit="${@: -1}"',
+      'case "$1" in',
+      '  is-active) exit 0;;',
+      `  show) case "$unit" in *-workers) ${restartsOf(options.workerRestartsAfter)};; *) ${restartsOf(options.restartsAfter)};; esac;;`,
+      'esac',
+      '',
+    ].join('\n'),
     sleep: '#!/usr/bin/env bash\nexit 0\n',
   };
   for (const [name, body] of Object.entries(stubs)) {
     writeFileSync(join(bin, name), body);
     chmodSync(join(bin, name), 0o755);
   }
-  return { repo, bin, asked, bearers };
+  return { repo, bin, asked, bearers, args, scripts };
 }
 
-const waited = (at: Root) => spawnScript(join(ROOT_NODE, 'root-ready.sh'), ['wait'], { encoding: 'utf8', env: { ...process.env, PATH: `${at.bin}:${process.env.PATH}`, REPO_DIR: at.repo } });
+const envOf = (at: Root) => ({ ...process.env, PATH: `${at.bin}:${process.env.PATH}`, REPO_DIR: at.repo });
+const waited = (at: Root) => spawnScript(join(at.scripts, 'root-ready.sh'), ['wait'], { encoding: 'utf8', env: envOf(at) });
+const waitedInsideIf = (at: Root, wait = 'wait_for_root_running') => {
+  const driver = join(at.bin, 'update-like.sh');
+  writeFileSync(driver, `set -euo pipefail\nsource "${join(at.scripts, 'root-ready.sh')}"\nif ${wait}; then echo "the wait said root runs"; else echo "the wait ended without root running"; exit 1; fi\n`);
+  return spawnScript(driver, [], { encoding: 'utf8', env: envOf(at) });
+};
 const linesOf = (file: string): string[] => readFileSync(file, 'utf8').trim().split('\n');
+const DETAIL = 'http://127.0.0.1:3001/api/ready/detail';
+const HEALTHZ = `http://127.0.0.1:${HEALTH_PORT}/healthz`;
 
 describe('root-ready.sh: waiting for root after it was started or restarted', () => {
-  it('waits on what root tells its own operator, with the token from root\'s settings and never printing it, until it says it is ready', () => {
-    const at = root(true, [{ code: '000' }, { code: '503', body: waitingOnCluster }, { code: '200', body: isReady }]);
+  it('waits on what root tells its own operator, with the token from root\'s settings and never printing it or passing it as an argument, until it says it is ready', () => {
+    const at = root(true, [{ code: '000' }, { code: '503', body: waitingOnCluster }, { code: '200', body: isReady }, { code: '200' }]);
     const ran = waited(at);
     expect(ran.status, ran.stdout + ran.stderr).toBe(0);
-    expect(linesOf(at.asked)).toEqual(Array(3).fill('http://127.0.0.1:3001/api/ready/detail'));
+    expect(linesOf(at.asked)).toEqual([DETAIL, DETAIL, DETAIL, HEALTHZ]);
     expect(linesOf(at.bearers)).toEqual(Array(3).fill('bearer'));
     expect(ran.stdout + ran.stderr).not.toContain(TOKEN);
+    expect(linesOf(at.args).filter((line) => line.includes(TOKEN))).toEqual([]);
   });
 
   it('ends the wait, so the update rolls back, the moment root says a dependency it needs is refused, naming it', () => {
@@ -260,6 +305,21 @@ describe('root-ready.sh: waiting for root after it was started or restarted', ()
     expect(ran.stdout).toContain(`root will never be ready: it will not retry ${CLUSTER}, refused since 2026-12-08T12:00:00.000Z`);
     expect(linesOf(at.asked)).toHaveLength(2);
     expect(ran.stdout + ran.stderr).not.toContain(TOKEN);
+  });
+
+  it('ends the wait inside update.sh\'s if, where set -e does not hold, when root\'s answer cannot be judged, saying why', () => {
+    const at = root(true, Array<Answer>(4).fill({ code: '503', body: waitingOnCluster }), { scripts: 'copied without its verdict', restartsAfter: 3 });
+    const ran = waitedInsideIf(at, 'wait_for_root');
+    expect(ran.status).toBe(1);
+    expect(ran.stdout).toMatch(/root's answer \(503\) could not be judged/);
+    expect(linesOf(at.asked)).toHaveLength(1);
+  });
+
+  it('judges root\'s answer with the wait\'s own verdict beside it, as release-watch.sh copies them, and the release\'s tsx and readiness', () => {
+    const at = root(true, [{ code: '503', body: clusterRefused }], { scripts: 'copied pair' });
+    const ran = waited(at);
+    expect(ran.status).toBe(1);
+    expect(ran.stdout).toContain(`root will never be ready: it will not retry ${CLUSTER}`);
   });
 
   it('gives up, so the update rolls back, when root restarts before it ever said it is ready', () => {
@@ -276,11 +336,41 @@ describe('root-ready.sh: waiting for root after it was started or restarted', ()
     expect(ran.stdout).toMatch(/METRICS_TOKEN is not in root's settings/);
   });
 
-  it('waits only on an answer, saying so, from a release that predates /api/ready', () => {
-    const at = root(false, [{ code: '000' }, { code: '401' }]);
+  it('waits only on an answer, saying so, from a release that predates /api/ready, then on its host worker', () => {
+    const at = root(false, [{ code: '000' }, { code: '401' }, { code: '200' }]);
     const ran = waited(at);
     expect(ran.status, ran.stdout + ran.stderr).toBe(0);
     expect(ran.stdout).toMatch(/this release predates \/api\/ready, so only its answering is waited on/);
-    expect(linesOf(at.asked)).toEqual(Array(2).fill('http://127.0.0.1:3001/api/clusters'));
+    expect(linesOf(at.asked)).toEqual([...Array(2).fill('http://127.0.0.1:3001/api/clusters'), HEALTHZ]);
+  });
+});
+
+describe('root-ready.sh: waiting for root\'s host worker after root said it is ready', () => {
+  it('waits until the host worker says it runs, on the port root\'s settings give it', () => {
+    const at = root(true, [{ code: '200', body: isReady }, { code: '000' }, { code: '503' }, { code: '200' }]);
+    const ran = waitedInsideIf(at);
+    expect(ran.status, ran.stdout + ran.stderr).toBe(0);
+    expect(linesOf(at.asked)).toEqual([DETAIL, HEALTHZ, HEALTHZ, HEALTHZ]);
+  });
+
+  it('ends the wait, so the update rolls back, when the host worker restarts or stops before it said it runs, naming its unit', () => {
+    const at = root(true, [{ code: '200', body: isReady }, ...Array<Answer>(3).fill({ code: '503' })], { workerRestartsAfter: 3 });
+    const ran = waitedInsideIf(at);
+    expect(ran.status).toBe(1);
+    expect(ran.stdout).toContain('the host worker (nowrinkles-workers) restarted or stopped before it said it runs');
+  });
+
+  it('ends the wait, naming the port, when something other than the host worker answers on it', () => {
+    const at = root(true, [{ code: '200', body: isReady }, { code: '404' }]);
+    const ran = waitedInsideIf(at);
+    expect(ran.status).toBe(1);
+    expect(ran.stdout).toContain(`something other than the host worker answers on 127.0.0.1:${HEALTH_PORT} (404)`);
+  });
+
+  it('refuses to wait blind when root\'s settings give the host worker no health port', () => {
+    const at = root(true, [{ code: '200', body: isReady }], { healthPort: '0' });
+    const ran = waitedInsideIf(at);
+    expect(ran.status).toBe(1);
+    expect(ran.stdout).toMatch(/HEALTH_PORT in root's settings is 0, so whether the host worker runs cannot be read; root-settings.sh sets it/);
   });
 });

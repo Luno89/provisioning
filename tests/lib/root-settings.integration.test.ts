@@ -47,17 +47,28 @@ const bootstrapWrote = (identity: string): string => [
 
 const UNIT = { CADDY_ADMIN_SOCKET: '/run/koala-caddy/admin.sock', CADDY_LOG: '/var/log/koala-caddy/caddy.log', CADDY_CONFIG: '/opt/nowrinkles/Caddyfile', CADDY_TLS_ADDRESS: '127.0.0.1:443', POOL_KUBECONFIG: '/etc/koala/backend-kubeconfig' };
 
+function rootKept(kept: string, composeKept: string): { repo: string; commit: string; file: string; compose: string } {
+  const repo = scratch();
+  execFileSync('git', ['init', '-q', repo]);
+  execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'root']);
+  const commit = execFileSync('git', ['-C', repo, 'rev-parse', '--short=12', 'HEAD'], { encoding: 'utf8' }).trim();
+  const file = join(repo, 'backend.env');
+  const compose = join(repo, 'compose.env');
+  const identity = Buffer.from(String(generateKeyPairSync('ed25519').privateKey.export({ type: 'pkcs8', format: 'pem' }))).toString('base64');
+  writeFileSync(file, `${bootstrapWrote(identity)}${kept}`);
+  writeFileSync(compose, composeKept);
+  return { repo, commit, file, compose };
+}
+
+function expectUnchangedOnASecondRun(repo: string, file: string, compose: string): void {
+  const before = readFileSync(file, 'utf8');
+  expect(ensure(repo, file, repo, compose).status).toBe(0);
+  expect(readFileSync(file, 'utf8')).toBe(before);
+}
+
 describe('the settings root keeps in its env file', () => {
   it('are completed by bootstrap and update to everything root\'s backend and host worker require, without changing one already there', () => {
-    const repo = scratch();
-    execFileSync('git', ['init', '-q', repo]);
-    execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'root']);
-    const commit = execFileSync('git', ['-C', repo, 'rev-parse', '--short=12', 'HEAD'], { encoding: 'utf8' }).trim();
-    const file = join(repo, 'backend.env');
-    const compose = join(repo, 'compose.env');
-    const identity = Buffer.from(String(generateKeyPairSync('ed25519').privateKey.export({ type: 'pkcs8', format: 'pem' }))).toString('base64');
-    writeFileSync(file, `${bootstrapWrote(identity)}PORT=4000\n`);
-    writeFileSync(compose, 'MAIL_RELAYHOST=[smtp.relay.example]:587\n');
+    const { repo, commit, file, compose } = rootKept('PORT=4000\n', 'MAIL_RELAYHOST=[smtp.relay.example]:587\n');
 
     const ran = ensure(repo, file, repo, compose);
     expect(ran.status, ran.stderr).toBe(0);
@@ -72,11 +83,22 @@ describe('the settings root keeps in its env file', () => {
     expect(env.TRUST_PROXY).toBeUndefined();
     expect(backend).toMatchObject({ port: 4000, production: true, trustProxy: 'loopback', terraform: { kind: 'local' }, mesh: { loginServer: 'https://mesh.koala.dev', headscaleUrl: 'http://127.0.0.1:8080', headscaleApiKey: 'headscale-key' } });
     expect(backend.root).toMatchObject({ imageTag: commit, routing: { domain: 'nowrinkles.app' }, mailReputation: { domain: 'koala.dev', relayhost: '[smtp.relay.example]:587' } });
-    expect(hostWorkerSettingsFrom(env)).toMatchObject({ healthPort: 0, temporalMetricsPort: 9465, publicUrl: 'https://app.koala.dev', root: { imageTag: commit } });
+    expect(hostWorkerSettingsFrom(env)).toMatchObject({ healthPort: 9466, temporalMetricsPort: 9465, publicUrl: 'https://app.koala.dev', root: { imageTag: commit } });
 
-    const before = readFileSync(file, 'utf8');
-    expect(ensure(repo, file, repo, compose).status).toBe(0);
-    expect(readFileSync(file, 'utf8')).toBe(before);
+    expectUnchangedOnASecondRun(repo, file, compose);
+  });
+
+  it('turns the HEALTH_PORT=0 an earlier root kept into the port its host worker answers /healthz on, once, saying so', () => {
+    const { repo, file, compose } = rootKept('HEALTH_PORT=0\n', '');
+
+    const ran = ensure(repo, file, repo, compose);
+    expect(ran.status, ran.stderr).toBe(0);
+    expect(ran.stdout).toContain('HEALTH_PORT set to 9466, where root\'s host worker answers /healthz');
+    const env = readEnvFile(file);
+    expect(readFileSync(file, 'utf8').match(/^HEALTH_PORT=.*$/gm)).toEqual(['HEALTH_PORT=9466']);
+    expect(hostWorkerSettingsFrom({ ...env, ...UNIT })).toMatchObject({ healthPort: 9466 });
+
+    expectUnchangedOnASecondRun(repo, file, compose);
   });
 
   it('refuses to guess root\'s addresses when its env file names no PUBLIC_URL', () => {

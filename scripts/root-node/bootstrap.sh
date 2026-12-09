@@ -352,7 +352,7 @@ fi
 
 echo
 echo "Next:"
-echo "  1. systemctl start nowrinkles && bash scripts/root-node/root-ready.sh wait   (it ends once root says it is ready)"
+echo "  1. systemctl start nowrinkles && bash scripts/root-node/root-ready.sh wait   (it ends once root says it is ready and its host worker that it runs)"
 [ "$LAB" -eq 1 ] && echo "  2. Publish the first instance image:  bash scripts/root-node/update.sh"
 [ "$LAB" -eq 1 ] || echo "  2. Publish the first instance image:  bash scripts/root-node/release-watch.sh   (the newest signed release, its image checked with cosign)"
 echo "  3. Sign up the first account at ${PUBLIC_URL} with this setup code in the invite field:"
