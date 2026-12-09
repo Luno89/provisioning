@@ -11,7 +11,7 @@ import { testNamespaces } from '../infrastructure/testing/test-namespaces.js';
 import { setupWaitsOn, setupWaitsStep } from './setup-waits.js';
 
 const k3s = inject('k3s');
-const namespaces = testNamespaces(k3s.admin);
+const namespaces = testNamespaces(k3s);
 afterAll(async () => { await namespaces.removeAll(); });
 
 const cluster = () => new ClusterAccess({ here: { root: false }, folder: mkdtempSync(join(tmpdir(), 'koala-setup-waits-')), processes: nodeProcesses, streams: nodeStreams, tools: CLUSTER_TOOL_PATHS })

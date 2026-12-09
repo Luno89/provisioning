@@ -12,7 +12,7 @@ import { testNamespaces } from '../../infrastructure/testing/test-namespaces.js'
 
 const KEY = 'test-key' as never;
 const k3s = inject('k3s');
-const namespaces = testNamespaces(k3s.admin);
+const namespaces = testNamespaces(k3s);
 const FIRST = namespaces.name('shop');
 const SECOND = namespaces.name('shop');
 

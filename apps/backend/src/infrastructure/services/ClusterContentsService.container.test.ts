@@ -7,9 +7,10 @@ import { testDatabase } from '../../platform/lib/test-database.js';
 import { CLUSTER_TOOL_PATHS, ClusterAccess, runnersByRecord } from './ClusterAccess.js';
 import { ClusterContentsService } from './ClusterContentsService.js';
 import { testNamespaces } from '../testing/test-namespaces.js';
+import { untilRolledOut } from '../testing/rolled-out.js';
 
 const k3s = inject('k3s');
-const namespaces = testNamespaces(k3s.admin);
+const namespaces = testNamespaces(k3s);
 const SHOP = namespaces.name('shop');
 const KOALA = namespaces.name('koala');
 
@@ -25,7 +26,7 @@ describe('what is on a machine\'s cluster, read through ClusterAccess', () => {
     const access = new ClusterAccess({ clusters: db.infrastructure, here: { koalaMachineId: 'elsewhere', root: false }, folder: mkdtempSync(join(tmpdir(), 'koala-contents-')), processes: nodeProcesses, streams: nodeStreams, tools: CLUSTER_TOOL_PATHS, dataKey: KEY });
     await access.kubectl(desk.id, ['create', 'namespace', SHOP]);
     await access.kubectl(desk.id, ['create', 'deployment', 'shop', '-n', SHOP, '--image=registry.k8s.io/pause:3.9']);
-    await access.kubectl(desk.id, ['rollout', 'status', 'deployment/shop', '-n', SHOP, '--timeout=720h']);
+    await untilRolledOut((args) => access.kubectl(desk.id, args), SHOP, 'deployment/shop');
     const chart = mkdtempSync(join(tmpdir(), 'koala-contents-chart-'));
     mkdirSync(join(chart, 'templates'));
     writeFileSync(join(chart, 'Chart.yaml'), 'apiVersion: v2\nname: shelf\nversion: 0.1.0\nappVersion: "1.2"\n');
@@ -55,7 +56,7 @@ describe('what is on a machine\'s cluster, read through ClusterAccess', () => {
     const access = new ClusterAccess({ clusters: db.infrastructure, here: { koalaMachineId: 'elsewhere', root: false }, folder: mkdtempSync(join(tmpdir(), 'koala-contents-')), processes: nodeProcesses, streams: nodeStreams, tools: CLUSTER_TOOL_PATHS, dataKey: KEY });
     await access.kubectl(desk.id, ['create', 'namespace', KOALA]);
     await access.kubectl(desk.id, ['create', 'deployment', 'instance-backend', '-n', KOALA, '--image=registry.k8s.io/pause:3.9']);
-    await access.kubectl(desk.id, ['rollout', 'status', 'deployment/instance-backend', '-n', KOALA, '--timeout=720h']);
+    await untilRolledOut((args) => access.kubectl(desk.id, args), KOALA, 'deployment/instance-backend');
     const contentsWith = (koala: { clusterId: string; namespace: string } | undefined) => new ClusterContentsService({
       monitoring: { clustersOf: async () => [desk], ownsCluster: () => true, reach: async () => ({}) },
       deployments: async () => [],

@@ -192,7 +192,7 @@ describe('an instance upgrading itself to what root released', () => {
 });
 
 const k3s = inject('k3s');
-const namespaces = testNamespaces(k3s.admin);
+const namespaces = testNamespaces(k3s);
 afterAll(async () => { await namespaces.removeAll(); });
 
 function imageChart(): string {

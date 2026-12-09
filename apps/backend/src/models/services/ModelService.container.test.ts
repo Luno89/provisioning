@@ -10,6 +10,7 @@ import { encryptValue, nodeProcesses, nodeStreams } from '../../platform/index.j
 import { ClusterAccess, sharedClusterProxy } from '../../infrastructure/index.js';
 import { CLUSTER_TOOL_PATHS } from '../../infrastructure/index.js';
 import { testNamespaces } from '../../infrastructure/testing/test-namespaces.js';
+import { untilRolledOut } from '../../infrastructure/testing/rolled-out.js';
 
 /**
  * An account that registers a gateway gets one endpoint row PER MODEL — an OpenRouter key is
@@ -152,7 +153,7 @@ describe('an endpoint named by a host', () => {
 });
 
 const k3s = inject('k3s');
-const namespaces = testNamespaces(k3s.admin);
+const namespaces = testNamespaces(k3s);
 const QWEN = namespaces.name('qwen');
 
 afterAll(async () => { await namespaces.removeAll(); });
@@ -184,7 +185,7 @@ describe('a model deployed as an app on the person\'s machine', () => {
     const access = new ClusterAccess({ clusters: db.infrastructure, here: { root: false }, folder: mkdtempSync(join(tmpdir(), 'koala-model-reach-')), processes: nodeProcesses, streams: nodeStreams, tools: CLUSTER_TOOL_PATHS, dataKey: KEY });
     await access.kubectl(cluster.id, ['create', 'namespace', QWEN]);
     await access.apply(cluster.id, SERVED);
-    await access.kubectl(cluster.id, ['wait', '--for=condition=Ready', 'pod/server', '-n', QWEN, '--timeout=720h']);
+    await untilRolledOut((args) => access.kubectl(cluster.id, args), QWEN, 'pod/server');
     const deployed = { id: 'vllm-1', name: 'Qwen', appType: 'vllm', status: 'running', clusterId: cluster.id, namespace: QWEN, vllmModel: 'Qwen/Qwen3', vllmToolCallingEnabled: true, vllmToolCallParser: 'hermes', ownerId: 'u1', strategy: 'native', createdAt: 't' } as DeploymentMetadata;
     const proxy = sharedClusterProxy(access);
     const models = new ModelService(db, { getAll: async () => [deployed] }, { getById: async () => cluster } as never, proxy, { read: async () => undefined }, 'master-key');

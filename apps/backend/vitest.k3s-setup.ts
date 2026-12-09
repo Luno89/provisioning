@@ -2,13 +2,14 @@ import { join } from 'node:path';
 import type { TestProject } from 'vitest/node';
 import { clusterWide, namespacesOf, volumesOf } from './src/infrastructure/testing/cluster-wide.js';
 import { sharedK3s } from './src/infrastructure/testing/real-k3s.js';
+import type {} from './src/infrastructure/testing/test-namespaces.js';
 
 export default async function setup(project: TestProject): Promise<() => Promise<void>> {
-  const k3s = await sharedK3s();
+  const k3s = await sharedK3s(project.name);
   const adminFile = join(k3s.folder, 'admin.yaml');
   const namespaces = await namespacesOf(adminFile);
   const volumes = await volumesOf(adminFile);
-  project.provide('k3s', { admin: k3s.admin, account: k3s.account });
+  project.provide('k3s', { admin: k3s.admin, account: k3s.account, place: k3s.place });
   project.provide('k3sClusterWide', { adminFile, baseline: await clusterWide(adminFile) });
   return async () => {
     const left = (await namespacesOf(adminFile)).filter((name) => !namespaces.includes(name));

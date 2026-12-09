@@ -11,7 +11,7 @@ import { testDataDir } from '../../platform/testing/data-dir.js';
 
 const KEY = 'test-key' as never;
 const k3s = inject('k3s');
-const namespaces = testNamespaces(k3s.admin);
+const namespaces = testNamespaces(k3s);
 const HERE = namespaces.name('here');
 
 afterAll(async () => { await namespaces.removeAll(); });

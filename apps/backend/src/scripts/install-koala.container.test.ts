@@ -8,7 +8,7 @@ import { tinyChart } from '../infrastructure/testing/tiny-chart.js';
 import { installKoalaChart } from './install-koala.js';
 
 const k3s = inject('k3s');
-const namespaces = testNamespaces(k3s.admin);
+const namespaces = testNamespaces(k3s);
 afterAll(async () => { await namespaces.removeAll(); });
 
 function kubeconfig(): string {

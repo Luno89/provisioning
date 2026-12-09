@@ -2,27 +2,30 @@ import { writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { localCommands } from '@koala/provision';
-import { recordOf } from '@koala/environments';
-import { k3s, k3sKubeconfig } from '@koala/environments/k3s';
+import { recordOf, runStamp } from '@koala/environments';
+import { k3s, k3sKubeconfig, type K3sPlace } from '@koala/environments/k3s';
 import { applyWorld, testK3sPlace } from '@koala/environments/testing';
 import type { ServiceAccount } from '../lib/cluster-places.js';
 import { clusterAccessOfKubeconfig } from '../services/ClusterAccess.js';
 
 declare module 'vitest' {
   export interface ProvidedContext {
-    k3s: { admin: string; account: ServiceAccount };
+    k3s: { admin: string; account: ServiceAccount; place: K3sPlace };
   }
 }
 
 export interface SharedK3s {
+  place: K3sPlace;
   admin: string;
   account: ServiceAccount;
   folder: string;
   remove(): Promise<void>;
 }
 
-export async function sharedK3s(): Promise<SharedK3s> {
-  const place = await testK3sPlace(join(tmpdir(), 'k3s'));
+export const sharedK3sFolder = (project: string, env: NodeJS.ProcessEnv = process.env): string => join(tmpdir(), `k3s-${runStamp(env)}-${project}`);
+
+export async function sharedK3s(project: string): Promise<SharedK3s> {
+  const place = await testK3sPlace(sharedK3sFolder(project));
   const remove = await applyWorld([{ record: recordOf(k3s, place) }]);
   try {
     const admin = await k3sKubeconfig(place, localCommands(process.env));
@@ -34,7 +37,7 @@ export async function sharedK3s(): Promise<SharedK3s> {
     const account: ServiceAccount = { host: '127.0.0.1', port: place.port, caFile: join(place.folder, 'ca.crt'), tokenFile: join(place.folder, 'token') };
     writeFileSync(account.caFile, Buffer.from(/certificate-authority-data: (\S+)/.exec(admin)![1]!, 'base64').toString('utf8'), { mode: 0o600 });
     writeFileSync(account.tokenFile, token, { mode: 0o600 });
-    return { admin, account, folder: place.folder, remove };
+    return { place, admin, account, folder: place.folder, remove };
   } catch (failure) {
     await remove();
     throw failure;

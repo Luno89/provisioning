@@ -2,14 +2,19 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, inject, it } from 'vitest';
-import { nodeProcesses, nodeStreams, succeeded } from '../../platform/index.js';
-import { CLUSTER_TOOL_PATHS, ClusterAccess } from '../services/ClusterAccess.js';
+import { runStamp } from '@koala/environments';
+import { nodeProcesses, nodeStreams } from '../../platform/index.js';
+import { CLUSTER_TOOL_PATHS, ClusterAccess, clusterAccessOfKubeconfig } from '../services/ClusterAccess.js';
 import { clusterWide, namespacesOf } from './cluster-wide.js';
 import { controlPlaneGone, privateCluster } from './private-cluster.js';
+import { untilRolledOut } from './rolled-out.js';
 
 const shared = join(mkdtempSync(join(tmpdir(), 'koala-private-cluster-')), 'shared.yaml');
 writeFileSync(shared, inject('k3s').admin, { mode: 0o600 });
-const onShared = (...args: string[]) => succeeded(nodeProcesses, { command: CLUSTER_TOOL_PATHS.kubectl, args: ['--kubeconfig', shared, ...args] });
+const onShared = (...args: string[]) => {
+  const { access, target } = clusterAccessOfKubeconfig(inject('k3s').admin, 'shared-k3s');
+  return access.kubectl(target, args);
+};
 
 describe('a cluster of a test file\'s own', () => {
   it('gives a file a cluster of its own inside the run\'s k3s that no other file sees, with the runtime and Helm kinds a machine\'s k3s has, and takes it away after', async () => {
@@ -18,7 +23,7 @@ describe('a cluster of a test file\'s own', () => {
     const access = new ClusterAccess({ here: { koalaMachineId: 'desk', root: false }, folder: mkdtempSync(join(tmpdir(), 'koala-private-cluster-access-')), processes: nodeProcesses, streams: nodeStreams, tools: CLUSTER_TOOL_PATHS, serviceAccount: cluster.account });
     const own = access.own();
 
-    expect(cluster.namespace).toMatch(/^vc-private-cluster-[0-9a-f]{8}$/);
+    expect(cluster.namespace).toMatch(new RegExp(`^${runStamp(process.env)}-[0-9a-f]{10}-vc-private-cluster$`));
     expect(await namespacesOf(shared)).toContain(cluster.namespace);
     const sharedAccess = new ClusterAccess({ here: { koalaMachineId: 'desk', root: false }, folder: mkdtempSync(join(tmpdir(), 'koala-private-cluster-shared-')), processes: nodeProcesses, streams: nodeStreams, tools: CLUSTER_TOOL_PATHS, serviceAccount: inject('k3s').account });
     expect(await controlPlaneGone(sharedAccess, cluster.namespace)).toBeUndefined();
@@ -30,7 +35,7 @@ describe('a cluster of a test file\'s own', () => {
     }));
     await access.kubectl(own, ['create', 'namespace', 'shop']);
     await access.kubectl(own, ['run', 'web', '-n', 'shop', '--image=busybox:1.37', '--restart=Never', '--', 'sh', '-c', 'nslookup kubernetes.default.svc.cluster.local && sleep 3600']);
-    await access.kubectl(own, ['wait', '--for=condition=Ready', 'pod/web', '-n', 'shop', '--timeout=720h']);
+    await untilRolledOut((args) => access.kubectl(own, args), 'shop', 'pod/web');
 
     expect(await access.kubectl(own, ['get', 'clusterrole', 'only-in-here', '-o', 'name'])).toBe('clusterrole.rbac.authorization.k8s.io/only-in-here\n');
     expect(await access.kubectl(own, ['get', 'runtimeclass', 'nvidia', '-o', 'jsonpath={.handler}'])).toBe('nvidia');

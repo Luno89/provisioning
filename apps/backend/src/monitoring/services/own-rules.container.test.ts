@@ -13,12 +13,15 @@ import { INSTANCE_ALERTS } from '../lib/root-alerts.js';
 import { MonitoringService, prometheusAt } from './MonitoringService.js';
 import { AlertWatchService } from './AlertWatchService.js';
 import { prometheusStandIn, type PrometheusStandIn } from '../testing/prometheus-stand-in.js';
+import { waiting, waitUntil } from '@koala/provision';
 
 let k3s: PrivateCluster;
 let sources: ChartSourcesStandIn;
 const KEY = 'own-rules-key' as never;
 const RULE_TYPE = readFileSync(join(import.meta.dirname, '../testing/prometheusrules-crd-operator-0.93.1.json'), 'utf8');
 const STACK_VERSION = '0.1.0';
+
+const ruleTypeEstablished = (access: ClusterAccess, cluster: string): Promise<unknown> => waitUntil('the PrometheusRule kind to be established', async () => ((await access.kubectl(cluster, ['get', 'crd/prometheusrules.monitoring.coreos.com', '-o', 'jsonpath={.status.conditions[?(@.type=="Established")].status}'])).trim() === 'True' ? true : waiting('not established yet')), () => k3s.gone());
 
 const crdOf = (plural: string, kind: string): string => `apiVersion: apiextensions.k8s.io/v1
 kind: CustomResourceDefinition
@@ -78,7 +81,7 @@ describe('the alerts a Koala sets on the cluster it runs in, applied to a real c
     await db.infrastructure.saveCluster(home);
     const access = new ClusterAccess({ clusters: db.infrastructure, here: { koalaMachineId: 'elsewhere', root: false }, folder: mkdtempSync(join(tmpdir(), 'koala-own-rules-')), processes: nodeProcesses, streams: nodeStreams, tools: CLUSTER_TOOL_PATHS, dataKey: KEY });
     await access.apply(home.id, RULE_TYPE);
-    await access.kubectl(home.id, ['wait', '--for=condition=Established', 'crd/prometheusrules.monitoring.coreos.com', '--timeout=720h']);
+    await ruleTypeEstablished(access, home.id);
     await access.kubectl(home.id, ['create', 'namespace', 'monitoring', '--dry-run=client', '-o', 'yaml']).then((namespace) => access.apply(home.id, namespace));
 
     const monitoring = new MonitoringService({
@@ -98,7 +101,7 @@ describe('the alerts a Koala sets on the cluster it runs in, applied to a real c
   it('on an instance, are written by the alert watcher\'s own pass, which carries on past what the cluster lacks', async () => {
     const { access, home, watch, said, prom } = await watched('machine-watched', { instanceAlerts: true });
     await access.apply(home.id, RULE_TYPE);
-    await access.kubectl(home.id, ['wait', '--for=condition=Established', 'crd/prometheusrules.monitoring.coreos.com', '--timeout=720h']);
+    await ruleTypeEstablished(access, home.id);
     await access.kubectl(home.id, ['create', 'namespace', 'monitoring', '--dry-run=client', '-o', 'yaml']).then((namespace) => access.apply(home.id, namespace));
     await access.kubectl(home.id, ['delete', 'prometheusrule', 'koala-instance-alerts', '-n', 'monitoring', '--ignore-not-found']);
 

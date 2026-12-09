@@ -1,35 +1,39 @@
-import { randomUUID } from 'node:crypto';
-import { mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { nodeProcesses, succeeded } from '../../platform/index.js';
-import { CLUSTER_TOOL_PATHS } from '../services/ClusterAccess.js';
+import { randomBytes } from 'node:crypto';
+import { inject } from 'vitest';
+import { localCommands, type ComposeContext, type Progress } from '@koala/provision';
+import { runStamp } from '@koala/environments';
+import { k3sContainer, k3sWipe, type K3sPlace } from '@koala/environments/k3s';
+import { clusterAccessOfKubeconfig } from '../services/ClusterAccess.js';
+
+export interface SharedK3sOf {
+  admin: string;
+  place: K3sPlace;
+}
 
 export interface TestNamespaces {
   name(prefix: string): string;
-  taken(name: string): void;
   removeAll(): Promise<void>;
 }
 
-export function testNamespaces(admin: string): TestNamespaces {
-  const kubeconfig = join(mkdtempSync(join(tmpdir(), 'koala-test-namespaces-')), 'admin.yaml');
-  writeFileSync(kubeconfig, admin, { mode: 0o600 });
-  const named: string[] = [];
+export const FILE_MARK = `${runStamp(process.env)}-${randomBytes(3).toString('hex')}`;
+
+export const NAMESPACE_MARK_LENGTH = `${FILE_MARK}0000-`.length;
+
+const quiet: Progress = { line: () => undefined };
+
+export async function wipedOn(shared: SharedK3sOf, mark: string): Promise<void> {
+  const commands = localCommands(process.env);
+  const { access, target } = clusterAccessOfKubeconfig(shared.admin, shared.place.name);
+  const wipe = k3sWipe<ComposeContext>(() => (args) => access.kubectl(target, args), (ctx, progress) => k3sContainer(shared.place).ended(ctx, progress));
+  await wipe({ commands }, quiet, { mark });
+}
+
+export function testNamespaces(shared: SharedK3sOf): TestNamespaces {
+  const mark = `${FILE_MARK}${randomBytes(2).toString('hex')}`;
   return {
-    name: (prefix) => {
-      const name = `${prefix}-${randomUUID().slice(0, 8)}`;
-      named.push(name);
-      return name;
-    },
-    taken: (name) => { named.push(name); },
-    removeAll: async () => {
-      if (!named.length) return;
-      const kubectl = (...args: string[]) => succeeded(nodeProcesses, { command: CLUSTER_TOOL_PATHS.kubectl, args: ['--kubeconfig', kubeconfig, ...args] });
-      const volumes = (JSON.parse(await kubectl('get', 'persistentvolumes', '-o', 'json')) as { items: { metadata: { name: string }; spec: { claimRef?: { namespace: string } } }[] }).items
-        .filter((volume) => named.includes(volume.spec.claimRef?.namespace ?? '')).map((volume) => `persistentvolume/${volume.metadata.name}`);
-      for (const namespace of named) await kubectl('delete', 'pods', '--all', '-n', namespace, '--grace-period=0', '--force', '--ignore-not-found', '--wait=false');
-      await kubectl('delete', 'namespace', ...named, '--ignore-not-found', '--wait=true');
-      if (volumes.length) await kubectl('wait', '--for=delete', ...volumes, '--timeout=720h');
-    },
+    name: (prefix) => `${mark}-${prefix}`,
+    removeAll: () => wipedOn(shared, `${mark}-`),
   };
 }
+
+export const wipeFileNamespaces = (): Promise<void> => wipedOn(inject('k3s'), `${FILE_MARK}`);

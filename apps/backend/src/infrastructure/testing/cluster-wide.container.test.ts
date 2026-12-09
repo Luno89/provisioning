@@ -4,14 +4,10 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { clusterWide, namespacesOf } from './cluster-wide.js';
 import { privateCluster, type PrivateCluster } from './private-cluster.js';
-import { clusterAccessOfKubeconfig } from '../services/ClusterAccess.js';
 
 let k3s: PrivateCluster;
 let kubeconfig: string;
-const kubectl = (...args: string[]) => {
-  const { access, target } = clusterAccessOfKubeconfig(k3s.admin, k3s.namespace);
-  return access.kubectl(target, args);
-};
+const kubectl = (...args: string[]) => k3s.kubectl(args);
 
 beforeAll(async () => {
   k3s = await privateCluster(import.meta.filename);

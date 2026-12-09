@@ -10,6 +10,8 @@ import { http, HttpResponse } from 'msw';
 import { interceptHttp } from '../platform/testing/http.js';
 import { DestroyAppActivity, type DestroyAppArgs } from '../activities/DestroyAppActivity.js';
 import { handedReach } from '../activities/handed-reach.js';
+import { waiting, waitUntil } from '@koala/provision';
+import { sharedK3sEnded } from '../infrastructure/testing/rolled-out.js';
 import { ClusterAccess } from '../infrastructure/services/ClusterAccess.js';
 import { InfrastructureService, terraformPlacesFor } from '../infrastructure/services/InfrastructureService.js';
 import { InfisicalService } from '../infrastructure/services/InfisicalService.js';
@@ -52,7 +54,7 @@ const placedRefused = async (args: DeployAppArgs) => {
   await access.kubectl(reach, ['create', 'namespace', namespace]);
   await access.kubectl(reach, ['create', 'quota', 'none', '-n', namespace, '--hard=pods=0']);
   await access.kubectl(reach, ['create', 'deployment', args.name, '-n', namespace, '--image=registry.k8s.io/pause:3.9']);
-  await access.kubectl(reach, ['wait', `deployment/${args.name}`, '-n', namespace, '--for=condition=ReplicaFailure', '--timeout=720h']);
+  await waitUntil(`${args.name} in ${namespace} to be refused its pods`, async () => ((await access.kubectl(reach, ['get', `deployment/${args.name}`, '-n', namespace, '-o', 'jsonpath={.status.conditions[?(@.type=="ReplicaFailure")].status}'])).trim() === 'True' ? true : waiting('no ReplicaFailure yet')), sharedK3sEnded);
   return { status: 'running', msg: 'deployed', displayUrl: '' };
 };
 

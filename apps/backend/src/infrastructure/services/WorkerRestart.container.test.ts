@@ -10,7 +10,7 @@ import { WorkerRestart } from './WorkerRestart.js';
 import { KoalaPods } from './KoalaPods.js';
 
 const k3s = inject('k3s');
-const namespaces = testNamespaces(k3s.admin);
+const namespaces = testNamespaces(k3s);
 const KOALA = namespaces.name('koala-workers');
 const reach = startedMachine('machine-dev3', k3s.admin);
 

@@ -7,9 +7,10 @@ import { testDatabase } from '../../platform/lib/test-database.js';
 import { CLUSTER_TOOL_PATHS, ClusterAccess } from './ClusterAccess.js';
 import { PodLogTails } from './PodLogTails.js';
 import { testNamespaces } from '../testing/test-namespaces.js';
+import { untilRolledOut } from '../testing/rolled-out.js';
 
 const k3s = inject('k3s');
-const namespaces = testNamespaces(k3s.admin);
+const namespaces = testNamespaces(k3s);
 const NAMESPACE = namespaces.name('shop');
 
 afterAll(async () => { await namespaces.removeAll(); });
@@ -25,7 +26,7 @@ beforeAll(async () => {
   access = new ClusterAccess({ clusters: db.infrastructure, here: { koalaMachineId: 'elsewhere', root: false }, folder: mkdtempSync(join(tmpdir(), 'koala-pod-logs-')), processes: nodeProcesses, streams: nodeStreams, tools: CLUSTER_TOOL_PATHS, dataKey: KEY });
   await access.kubectl(CLUSTER, ['create', 'namespace', NAMESPACE]);
   await access.kubectl(CLUSTER, ['run', 'shop-0', '-n', NAMESPACE, '--image=busybox:1.37', '--restart=Never', '--command', '--', 'sh', '-c', 'echo first; while true; do echo tick; sleep 1; done']);
-  await access.kubectl(CLUSTER, ['wait', 'pod/shop-0', '-n', NAMESPACE, '--for=condition=Ready', '--timeout=720h']);
+  await untilRolledOut((args) => access.kubectl(CLUSTER, args), NAMESPACE, 'pod/shop-0');
 });
 
 describe('following a pod\'s logs on a real cluster', () => {

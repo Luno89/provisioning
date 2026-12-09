@@ -7,7 +7,8 @@ import { nodeStreams } from '../../platform/index.js';
 import { testDatabase } from '../../platform/lib/test-database.js';
 import { startedMachine } from '../../infrastructure/lib/cluster-places.js';
 import { testClusterAccess } from '../../infrastructure/testing/cluster-access.js';
-import { CLUSTER_TOOL_PATHS } from '../../infrastructure/index.js';
+import { untilRolledOut } from '../../infrastructure/testing/rolled-out.js';
+import { testNamespaces } from '../../infrastructure/testing/test-namespaces.js';
 import { EXEC_PIDS, GROUPED_EXEC, STOP_GROUPED_EXEC } from './cluster-backend.js';
 import { createKubeRunner, createKubeStreamer, type KoalasCluster, type KubeRunner } from './kube.js';
 import { SEND_IN } from './workspace-documents.js';
@@ -57,7 +58,8 @@ describe('running kubectl', () => {
 
 describe('the sandbox runner against a real k3s', () => {
   const k3s = inject('k3s');
-  const namespace = `sandbox-${randomUUID().slice(0, 8)}`;
+  const namespaces = testNamespaces(k3s);
+  const namespace = namespaces.name('sandbox');
   const pod = 'workspace';
   let cluster: KoalasCluster;
   let run: KubeRunner;
@@ -71,21 +73,21 @@ describe('the sandbox runner against a real k3s', () => {
 
   beforeAll(async () => {
     const access = testClusterAccess(await testDatabase());
-    const kubeconfig = await access.kubeconfigOf(startedMachine('machine-sandbox', k3s.admin));
-    cluster = { start: async (args, io) => nodeStreams.start({ command: CLUSTER_TOOL_PATHS.kubectl, args: ['--kubeconfig', kubeconfig, ...args] }, io) };
+    const reach = startedMachine('machine-sandbox', k3s.admin);
+    cluster = { start: async (args, io) => access.start(reach, args, io) };
     run = createKubeRunner(cluster);
     for (const step of [
       ['create', 'namespace', namespace],
       ['run', pod, '-n', namespace, '--image=busybox:1.37', '--restart=Never', '--overrides={"spec":{"terminationGracePeriodSeconds":0}}', '--command', '--', 'sleep', '100000'],
-      ['wait', `pod/${pod}`, '-n', namespace, '--for=condition=Ready', '--timeout=720h'],
     ]) {
       const done = await run(step);
       if (done.exitCode !== 0) throw new Error(done.stderr);
     }
+    await untilRolledOut((args) => access.kubectl(reach, args), namespace, `pod/${pod}`);
   });
 
   afterAll(async () => {
-    await run(['delete', 'namespace', namespace, '--wait=true']);
+    await namespaces.removeAll();
   });
 
   it('runs a command in a pod, with its input, and answers what it printed and how it exited', async () => {
