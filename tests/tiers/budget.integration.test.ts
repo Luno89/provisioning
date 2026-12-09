@@ -55,6 +55,15 @@ describe('a test past its budget', () => {
   });
 });
 
+describe('a test that passes past its budget', () => {
+  it('fails the run and is named, with its time and its budget, in the file a gather asks for', async () => {
+    const names = join(aPlace(), 'failed-names.txt');
+    const ran = await here.run({ command: VITEST, args: ['run', '--project', 'unit', 'slow.unit.fixture.ts'], cwd: BUDGET, env: { ...quietly(), KOALA_FAILED_NAMES: names } });
+    expect(ran.code).toBe(1);
+    expect(readFileSync(names, 'utf8')).toMatch(/^tests\/tiers\/fixture-budget\/slow\.unit\.fixture\.ts > a test that passes slowly > works past its budget before it ends: 1\.\d s, over the 1 s a unit test may take\n$/);
+  });
+});
+
 describe('a layer past its budget', () => {
   it('is stopped while its setup never ends, saying no file had started, and leaves nothing of the run behind', async () => {
     const { ran, started } = layer('setup-hangs', 3);

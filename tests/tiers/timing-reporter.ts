@@ -1,3 +1,4 @@
+import { appendFileSync } from 'node:fs';
 import { relative, resolve } from 'node:path';
 import type { Reporter, ReportedHookContext, TestCase, TestModule } from 'vitest/node';
 import { collectorStopped, keepTimings, overBudget, stoppedLine, tierOf } from '../lib/timings.js';
@@ -58,6 +59,8 @@ export default class TimingReporter implements Reporter {
     if (over.length > 0) {
       console.log(`\ntests over budget:\n${lines(over)}`);
       process.exitCode = 1;
+      const names = process.env.KOALA_FAILED_NAMES;
+      if (names) appendFileSync(names, over.map((line) => `${line}\n`).join(''));
     }
     const timings = process.env.KOALA_GATE_TIMINGS;
     const commit = process.env.KOALA_GATE_COMMIT;
