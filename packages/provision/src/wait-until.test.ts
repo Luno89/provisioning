@@ -77,6 +77,15 @@ describe('waitUntil', () => {
     await expect(waitUntil('root', async () => waiting('starting'), async () => { throw new TypeError('no such field'); }, instant())).rejects.toThrow('no such field');
   });
 
+  it('lets the event loop run between looks even when its pause ends at once, so a test\'s time limit can stop a wait that never ends instead of it spinning until memory runs out', async () => {
+    let looks = 0;
+    let looksWhenATimerRan = -1;
+    setTimeout(() => { looksWhenATimerRan = looks; }, 0);
+    await expect(waitUntil('the node', async () => { looks += 1; return waiting('not yet'); }, async () => (looks >= 1000 ? 'it will never come' : undefined), instant())).rejects.toThrow('the node: it will never come');
+    expect(looksWhenATimerRan).toBeGreaterThanOrEqual(0);
+    expect(looksWhenATimerRan).toBeLessThan(1000);
+  });
+
   it('backs off from short pauses to longer ones and never stops on a count', async () => {
     let looks = 0;
     const options = instant();
