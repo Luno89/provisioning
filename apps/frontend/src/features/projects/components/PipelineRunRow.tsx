@@ -1,3 +1,4 @@
+import { waitingSaid } from '../../infrastructure';
 import { Clock, Loader2, CheckCircle2, XCircle, Terminal, Rocket, type LucideIcon } from 'lucide-react';
 
 export interface PipelineRun {
@@ -11,6 +12,7 @@ export interface PipelineRun {
   startedAt: string;
   finishedAt?: string;
   errorMessage?: string;
+  waiting?: { dependency: 'temporal'; since: string; reason: string };
   commitMessage?: string;
   promotedAt?: string;
   deploymentId?: string;
@@ -73,6 +75,9 @@ export function PipelineRunRow({
         {duration !== undefined && ` · ${duration}s`}
       </div>
 
+      {run.waiting && (
+        <div className="text-[11px] text-amber-300 break-words" data-testid="build-waiting">{waitingSaid('This build', run.waiting)}</div>
+      )}
       {run.errorMessage && (
         <div className="text-[11px] text-rose-400 break-words">{run.errorMessage}</div>
       )}

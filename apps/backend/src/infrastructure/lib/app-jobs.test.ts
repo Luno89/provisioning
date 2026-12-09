@@ -1,0 +1,68 @@
+import { describe, expect, it } from 'vitest';
+import { DependencyDownError, type DeploymentMetadata } from '../../platform/index.js';
+import { AppBusy, appJobId, askOf, jobUnderway, pipelineRunIdOf, pipelineWorkflowIdOf, startedRecord, waitingOn } from './app-jobs.js';
+
+const app = (extra: Partial<DeploymentMetadata> = {}): DeploymentMetadata => ({ id: 'shop1', name: 'shop', clusterId: 'c1', strategy: 'helm', status: 'running', ...extra });
+
+describe('an app job\'s id, from the app and how many jobs it has had', () => {
+  it('names the job by the app and its generation, so the same ask always starts the same workflow', () => {
+    expect(appJobId('shop1', 3)).toBe('app-shop1-3');
+  });
+
+  it('asks the next generation, the first for an app that has had none', () => {
+    expect(askOf(app(), 'app-deploy', { at: 't', logPath: '/l' })).toEqual({ action: 'app-deploy', generation: 1, at: 't', logPath: '/l' });
+    expect(askOf(app({ generation: 4 }), 'app-resize', { at: 't', logPath: '/l', newStorage: { data: '2Gi' } })).toEqual({ action: 'app-resize', generation: 5, at: 't', logPath: '/l', newStorage: { data: '2Gi' } });
+  });
+
+  it('names a build by its project and commit, so a redelivered push is the same build', () => {
+    expect(pipelineWorkflowIdOf('p1', 'a'.repeat(40))).toBe(`pipeline-run-p1-${'a'.repeat(40)}`);
+    expect(pipelineRunIdOf('p1', 'a'.repeat(40))).toBe(`p1-${'a'.repeat(40)}`);
+  });
+});
+
+describe('whether a job for an app is already under way', () => {
+  it('sees an ask not yet started, a followed deploy, resize or sync, and a removal', () => {
+    expect(jobUnderway(app({ asked: { action: 'app-resize', generation: 2, at: 't', logPath: '/l' } }))).toBe('app-resize');
+    expect(jobUnderway(app({ status: 'deploying', temporalWorkflowId: 'app-shop1-2' }))).toBe('app-deploy');
+    expect(jobUnderway(app({ status: 'deploying', temporalWorkflowId: 'app-shop1-2', followedFor: { workflowId: 'app-shop1-2', action: 'app-sync-config' } }))).toBe('app-sync-config');
+    expect(jobUnderway(app({ status: 'destroying', temporalWorkflowId: 'app-shop1-3' }))).toBe('app-destroy');
+  });
+
+  it('sees nothing under way for an app at rest, or one whose record names no workflow', () => {
+    expect(jobUnderway(app())).toBeUndefined();
+    expect(jobUnderway(app({ status: 'failed', temporalWorkflowId: 'app-shop1-2' }))).toBeUndefined();
+    expect(jobUnderway(app({ status: 'deploying', temporalWorkflowId: '' }))).toBeUndefined();
+  });
+
+  it('refuses a second job with a 409 that says what runs and what the person can do', () => {
+    const busy = new AppBusy('shop', 'app-resize');
+    expect(busy.status).toBe(409);
+    expect(busy.message).toBe('shop is already being resized; wait for it or stop it');
+  });
+});
+
+describe('the record once its job has started', () => {
+  it('names the workflow, says what it is for, keeps the generation and drops the ask', () => {
+    const asked = app({ asked: { action: 'app-resize', generation: 2, at: 't', logPath: '/logs/2.log', newStorage: { data: '2Gi' } }, healthReason: 'slow', deployNotes: ['x'] });
+    const started = startedRecord(asked, asked.asked!);
+    expect(started).toMatchObject({ status: 'deploying', temporalWorkflowId: 'app-shop1-2', generation: 2, lastLogPath: '/logs/2.log', healthReason: '', deployNotes: [], followedFor: { workflowId: 'app-shop1-2', action: 'app-resize', newStorage: { data: '2Gi' } } });
+    expect(started).not.toHaveProperty('asked');
+  });
+
+  it('marks a removal destroying', () => {
+    const asked = app({ asked: { action: 'app-destroy', generation: 3, at: 't', logPath: '/logs/3.log' } });
+    expect(startedRecord(asked, asked.asked!)).toMatchObject({ status: 'destroying', temporalWorkflowId: 'app-shop1-3', followedFor: { workflowId: 'app-shop1-3', action: 'app-destroy' } });
+  });
+});
+
+describe('what an ask waits on when Temporal does not answer', () => {
+  it('carries the dependency\'s own since and why', () => {
+    const down = new DependencyDownError('temporal', '2026-12-09T10:00:00.000Z', 'it refused the connection (ECONNREFUSED)');
+    expect(waitingOn(down, new Date('2026-12-09T11:00:00.000Z'))).toEqual({ dependency: 'temporal', since: '2026-12-09T10:00:00.000Z', reason: 'it refused the connection (ECONNREFUSED)' });
+  });
+
+  it('starts the wait now with the failure\'s reason when no state was kept for it', () => {
+    const refused = Object.assign(new Error('connect ECONNREFUSED 127.0.0.1:7233'), { code: 'ECONNREFUSED' });
+    expect(waitingOn(refused, new Date('2026-12-09T11:00:00.000Z'))).toEqual({ dependency: 'temporal', since: '2026-12-09T11:00:00.000Z', reason: 'it refused the connection (ECONNREFUSED)' });
+  });
+});

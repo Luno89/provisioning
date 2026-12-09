@@ -188,3 +188,56 @@ describe('settling the work the bridge itself starts', () => {
     expect((await db.infrastructure.getDeployments()).map((dep) => dep.id)).not.toContain('halfway');
   });
 });
+
+describe('work asked for when the backend died before it started', () => {
+  it('is started by the next backend under the id it was asked under, and followed to its end: a deploy, a resize, a settings change and a build', async () => {
+    const db = await testDatabase();
+    const namespace = file.env.namespace ?? 'default';
+    const connection = await Connection.connect({ address: inject('temporalAddress') });
+    const KEY = 'bridge-died-key' as never;
+    const clusters = new ClusterService(db, testClusterAccess(db, { dataKey: KEY }));
+    await db.infrastructure.saveCluster({ id: 'c1', name: 'spare', provider: 'machine', machineId: 'spare', kubeconfigEnc: encryptValue('apiVersion: v1', KEY), status: 'healthy', ownerId: 'u1' });
+    const app = (id: string): DeploymentMetadata => ({ id, name: id, clusterId: 'c1', strategy: 'helm', status: 'running', ownerId: 'u1', temporalWorkflowId: 'done', appType: 'wordpress', deploymentId: `${id}-stack` });
+    for (const id of ['grown', 'synced']) await db.infrastructure.saveDeployment(app(id));
+    const project = { id: 'p1', name: 'Shop', ownerId: 'u1', giteaOwner: 'bo', giteaRepo: 'shop', createdAt: 't' } as ProjectMetadata;
+    await db.projects.saveProject(project);
+
+    const dying = new TemporalBridge(db, testDataDir(), undefined, KEY, clusters);
+    dying.client = createClient({ connection, namespace, payloads: file.env.payloads });
+    let reachedStart!: () => void;
+    let starts = 0;
+    const allAtStart = new Promise<void>((done) => { reachedStart = done; });
+    vi.spyOn(dying.client.workflow, 'start').mockImplementation(() => {
+      starts += 1;
+      if (starts === 4) reachedStart();
+      return new Promise<never>(() => undefined);
+    });
+    void dying.deployApp({ name: 'shop', clusterId: 'c1', appType: 'wordpress' }, 'u1');
+    void dying.resizeDisk('grown', { data: '20Gi' });
+    void dying.syncConfig('synced');
+    void dying.runPipeline(project, 'c'.repeat(40), 'refs/heads/main');
+    await allAtStart;
+
+    const next = new TemporalBridge(db, testDataDir(), undefined, KEY, clusters);
+    next.client = createClient({ connection, namespace, payloads: file.env.payloads });
+    const { followings, settled } = followedThrough(next);
+    const bundle = await bundled(resolve(__dirname, '../testing/bridge.fixture-workflow.ts'));
+    const worker = await testWorker(file.env, { namespace, taskQueue: 'cluster-ops-queue', workflowBundle: bundle });
+    await worker.runUntil(async () => {
+      await next.followWork();
+      await next.startAsked();
+      const named = [...(await db.infrastructure.getDeployments()).map((dep) => dep.temporalWorkflowId), ...(await db.releases.getPipelineRuns()).map((run) => run.temporalWorkflowId)];
+      for (const workflowId of named) if (workflowId && workflowId !== 'done') await settled(workflowId);
+      await Promise.all(followings);
+    });
+    await next.stop();
+    await connection.close();
+
+    const deployments = new Map((await db.infrastructure.getDeployments()).map((dep) => [dep.name, dep]));
+    const shop = deployments.get('shop');
+    expect(shop).toMatchObject({ status: 'running', temporalWorkflowId: `app-${shop?.id}-1` });
+    expect(deployments.get('grown')).toMatchObject({ status: 'running', storage: { data: '20Gi' }, temporalWorkflowId: 'app-grown-1' });
+    expect(deployments.get('synced')).toMatchObject({ status: 'unhealthy', healthReason: 'its pod cannot pull its image', temporalWorkflowId: 'app-synced-1' });
+    expect(await db.releases.getPipelineRuns()).toEqual([expect.objectContaining({ status: 'succeeded', imageTag: 'reg/bo/shop:bbb', temporalWorkflowId: `pipeline-run-p1-${'c'.repeat(40)}` })]);
+  });
+});

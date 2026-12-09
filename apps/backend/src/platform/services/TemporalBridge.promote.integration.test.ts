@@ -3,6 +3,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { testDatabase } from '../lib/test-database.js';
 import type { MongoDB } from '../lib/mongo-db.js';
 import { deployProjectBuild, type AppDeployDeps } from '../../infrastructure/services/AppDeploy.js';
+import { appDeployDepsFor } from '../../infrastructure/testing/app-deploy-deps.js';
 import { testClusterAccess } from '../../infrastructure/testing/cluster-access.js';
 import type { ClusterMetadata, ProjectMetadata, PipelineRunMetadata } from '../lib/types.js';
 
@@ -36,7 +37,7 @@ describe('deploying a project\'s build', () => {
     await db.releases.savePipelineRunInfo(run);
     await db.infrastructure.saveCluster({ id: 'cluster-1', name: 'dev', provider: 'machine', machineId: 'dev2', status: 'healthy' } as ClusterMetadata);
     starts = [];
-    deps = {
+    deps = appDeployDepsFor({
       db,
       client: () => ({ workflow: { start: async (_type: unknown, options: { workflowId: string; taskQueue: string; args: unknown[] }) => { starts.push(options); return { workflowId: options.workflowId }; } } }) as never,
       masterKey: 'k',
@@ -44,7 +45,7 @@ describe('deploying a project\'s build', () => {
       handOver: (clusterId) => testClusterAccess(db).handOver(clusterId),
       logDir: '/tmp',
       toolCalling: {} as never,
-    };
+    });
   });
 
   it('starts the app deploy with the build\'s image, records the deployment deploying, and stamps the build with it', async () => {

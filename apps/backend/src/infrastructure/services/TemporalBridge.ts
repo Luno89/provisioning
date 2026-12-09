@@ -2,9 +2,9 @@ import { withWorkFor } from '@koala/engine-core/work-for'
 import path from 'path';
 import { isCommitSha, type BuildPlan } from '../../releases/index.js'
 import {
-  cancelIfRunning, getTemporalClient, closedWith, reopening, thrownFor, type ClosedAs, type Watching, type SecretKey, type Database, type DependencyReporter,
+  cancelIfRunning, getTemporalClient, closedWith, reopening, thrownFor, failureOf, type ClosedAs, type Watching, type SecretKey, type Database, type DependencyReporter,
   type ClusterMetadata, type DeploymentMetadata, type ProjectMetadata,
-  type PipelineRunMetadata, PLATFORM_OWNER, ownerIn, startedFor,
+  type PipelineRunMetadata, type AppJobAction, type AskWaiting, PLATFORM_OWNER, ownerIn, startedFor,
 } from '../../platform/index.js'
 import {
   looksLikeMcp, cachedProbes, mcpReachFrom, type McpProbe, type WaitingAsk,
@@ -19,7 +19,7 @@ import { isGrpcServiceError, WorkflowNotFoundError, type Client, type WorkflowEx
 import type { temporal } from '@temporalio/proto'
 import { ignore } from '@koala/engine-core/failures'
 import { at, isOff, listAt, textAt, type MemoryIndexReach, type Off } from '../../platform/index.js'
-import { appSettingsOf, deployRequestOf } from '../lib/deploy-request.js'
+import { deployRequestOf } from '../lib/deploy-request.js'
 import { AdoptPlanWorkflow } from '../../workflows/AdoptPlanWorkflow.js'
 
 const __filename = fileURLToPath(import.meta.url);
@@ -32,22 +32,16 @@ export type GroveRunStatus =
   | { state: 'finished'; startedAt: string; closedAt?: string; result: GroveRunResult; turnId?: string | undefined }
   | { state: 'failed'; startedAt: string; closedAt?: string; reason: string; turnId?: string | undefined }
 import { deploymentForProject, projectOfWork } from '../../projects/index.js'
-import { destroyAppArgs, destroyAppWorkflowId } from '../lib/app-destroy.js'
-import { AppStackUnknown, appStackOf } from '../lib/deployment-id.js'
 import { keepEveryOwner, type ConsolidationReport } from '../../memory/index.js'
 import { assessWorkload, reconciledStatus } from '@koala/provision'
 import type { Reach } from '../lib/cluster-places.js'
 import { isModelKind } from '../../models/index.js'
 import type { ToolCallParsers } from '../../models/index.js'
 import { ClusterService } from './ClusterService.js'
-import { deployProjectBuild, startAppDeploy, resolveOpenaiApiBaseUrl, servingArgsOf, type AppDeployDeps } from './AppDeploy.js'
-import { executeDestroyAppWorkflow } from '../../workflows/DestroyAppWorkflow.js'
-import { executeResizeDiskWorkflow } from '../../workflows/ResizeDiskWorkflow.js'
-import { executeSyncConfigWorkflow } from '../../workflows/SyncConfigWorkflow.js'
+import { deployProjectBuild, startAppDeploy, startedDeployOf, type AppDeployDeps } from './AppDeploy.js'
+import { AppJobs } from './AppJobs.js'
+import { AppBusy, jobUnderway, pipelineRunIdOf, pipelineWorkflowIdOf, waitingOn } from '../lib/app-jobs.js'
 import { executePipelineRunWorkflow } from '../../workflows/PipelineRunWorkflow.js'
-import { resolveVllmDefaults, resolveTabbyDefaults, resolveCrawl4aiDefaults, resolveSearxngDefaults,
-  resolveHermesDefaults, resolveMinioDefaults, resolveNextcloudDefaults } from '../lib/app-env.js'
-import { resolveAppSettingsDefaults } from '../lib/app-schemas.js'
 import type { Server as SocketServer } from 'socket.io'
 import { QUEUES } from '../../platform/index.js';
 
@@ -93,7 +87,12 @@ const attributesOf = (event: temporal.api.history.v1.IHistoryEvent): string | nu
 export interface WorkflowDeal {
   readonly id: string
   readonly event: string
+  readonly waiting?: AskWaiting
 }
+
+type BuildStart = { started: string } | { waiting: AskWaiting } | { failed: string }
+
+const EVENTS: Record<AppJobAction, string> = { 'app-deploy': 'app-deploy', 'app-resize': 'disk-resize', 'app-sync-config': 'config-sync', 'app-destroy': 'app-destroy' }
 
 export interface ResourceDeal extends WorkflowDeal {
   readonly resourceId: string
@@ -186,11 +185,6 @@ export const connectToTemporal = async (address: string, connect: TemporalConnec
   return c
 }
 
-const appTypeOf = (dep: Pick<DeploymentMetadata, 'name' | 'appType'>): string => {
-  if (!dep.appType) throw new AppStackUnknown(`${dep.name} records no app type, so Koala cannot tell how to apply it again`);
-  return dep.appType;
-};
-
 export class TemporalBridge {
   db!: Database
   private mcpProbeCache: ((dep: DeploymentMetadata) => Promise<McpProbe>) | undefined
@@ -203,6 +197,7 @@ export class TemporalBridge {
   private neverReached!: (why: Error) => void
   private readonly reaching = new Promise<void>((reached, never) => { this.reached = reached; this.neverReached = never })
   clusterService?: ClusterService
+  readonly appJobs: AppJobs
 
   lastConsolidation?: ConsolidationReport
 
@@ -218,6 +213,15 @@ export class TemporalBridge {
     this.io = io
     this.masterKey = masterKey || ''
     if (clusterService !== undefined) this.clusterService = clusterService
+    this.appJobs = new AppJobs({
+      db,
+      client: () => this.client,
+      handOver: (clusterId) => this.clusterAccess().handOver(clusterId),
+      clusterById: (id) => this.getClusterById(id),
+      logDir,
+      told: (ownerId) => tellDeploymentChanged(this.io, ownerId),
+      dependencies: seams.dependencies,
+    })
     this.reaching.catch(ignore('a backend that stopped before it reached Temporal tells whoever waits on connected(), and nobody else'))
   }
 
@@ -616,50 +620,42 @@ export class TemporalBridge {
   }
 
   async deployApp(config: Record<string, unknown>, userId?: string): Promise<ResourceDeal> {
-    const { workflowId, deployment } = await startAppDeploy(this.appDeployDeps(), deployRequestOf(config), userId)
-    return {
-      id: workflowId,
-      resourceId: deployment.id,
-      event: 'app-deploy',
-    }
+    const { workflowId, deployment, waiting } = await startAppDeploy(this.appDeployDeps(), deployRequestOf(config), userId)
+    return { id: workflowId, resourceId: deployment.id, event: 'app-deploy', ...(waiting ? { waiting } : {}) }
   }
 
   appDeployDeps(): AppDeployDeps {
-    return { db: this.db, client: () => this.client, masterKey: this.masterKey, clusterById: (id) => this.getClusterById(id), handOver: (clusterId) => this.clusterAccess().handOver(clusterId), logDir: this.logDir, toolCalling: { decide: async (app, asking) => this.toolCalling().decide(app, asking) } }
+    return { db: this.db, jobs: this.appJobs, masterKey: this.masterKey, clusterById: (id) => this.getClusterById(id), handOver: (clusterId) => this.clusterAccess().handOver(clusterId), toolCalling: { decide: async (app, asking) => this.toolCalling().decide(app, asking) } }
+  }
+
+  async startAsked(): Promise<void> {
+    await this.appJobs.startAsked()
+    await this.startAskedBuilds()
+  }
+
+  startAskedWhenTemporalAnswers(states: { whenAnswering(dependency: 'temporal', heard: () => Promise<void> | void): void }): void {
+    states.whenAnswering('temporal', () => this.startAsked().catch((err: Error) => console.warn(`[TemporalBridge] the work asked for while Temporal was down is started at the next start: ${err.message}`)))
+  }
+
+  private async appJob(deploymentId: string, action: AppJobAction, given: { newStorage?: Record<string, string> } = {}): Promise<WorkflowDeal> {
+    const dep = (await this.db.infrastructure.getDeployments()).find((d: DeploymentMetadata) => d.id === deploymentId)
+    if (!dep) throw new Error(`DeploymentMetadata not found (${action})`)
+    const { workflowId, waiting } = startedDeployOf(await this.appJobs.ask(dep, action, given))
+    return { id: workflowId, event: EVENTS[action], ...(waiting ? { waiting } : {}) }
   }
 
   async destroyApp(deploymentId: string): Promise<WorkflowDeal> {
     const found = (await this.db.infrastructure.getDeployments()).find((d: DeploymentMetadata) => d.id === deploymentId)
     if (!found) throw new Error('DeploymentMetadata not found (destroyApp)')
-    if (found.status === 'deploying' && found.temporalWorkflowId) await this.stopDeploy(found)
+    if (found.asked) await this.appJobs.withdraw(found)
+    else if (found.status === 'deploying' && found.temporalWorkflowId) await this.stopDeploy(found)
+    if (found.asked?.action === 'app-deploy' && !found.temporalWorkflowId && found.asked.generation === 1) return { id: '', event: 'app-destroy' }
+    return this.appJob(deploymentId, 'app-destroy')
+  }
+
+  async withdrawAsk(deploymentId: string): Promise<'withdrawn' | 'nothing-asked'> {
     const dep = (await this.db.infrastructure.getDeployments()).find((d: DeploymentMetadata) => d.id === deploymentId)
-    if (!dep) throw new Error('DeploymentMetadata not found (destroyApp)')
-
-    const cluster = await this.getClusterById(dep.clusterId)
-    const wfId = destroyAppWorkflowId(dep, Date.now(), Math.random().toString(36).slice(2, 8))
-    const logFileName = `${Date.now()}-${Math.random().toString(36).slice(2)}-D4.log`
-    const absoluteLogPath = path.join(this.logDir, logFileName)
-
-    const activityArgs = destroyAppArgs(dep, cluster, absoluteLogPath, await this.clusterAccess().handOver(dep.clusterId))
-
-    await this.forProject(dep.gitappProjectId, () => this.client!.workflow.start(executeDestroyAppWorkflow, {
-      workflowId: wfId,
-      taskQueue: CLUSTER_QUEUE,
-      args: [activityArgs],
-      ...startedFor(dep.ownerId ?? PLATFORM_OWNER),
-    }))
-
-    await this.db.infrastructure.saveDeploymentInfo({
-      id: dep.id,
-      status: 'destroying',
-      temporalWorkflowId: wfId,
-      lastLogPath: absoluteLogPath,
-    })
-
-    return {
-      id: wfId,
-      event: 'app-destroy',
-    }
+    return dep ? this.appJobs.withdraw(dep) : 'nothing-asked'
   }
 
   private async stopDeploy(dep: DeploymentMetadata): Promise<void> {
@@ -671,108 +667,20 @@ export class TemporalBridge {
     await this.following.get(wfId)
   }
 
-  private async startFollowedAs(dep: DeploymentMetadata, wfId: string, followedFor: NonNullable<DeploymentMetadata['followedFor']>, start: () => Promise<unknown>): Promise<void> {
-    await this.forProject(dep.gitappProjectId, start)
-    await this.db.infrastructure.saveDeploymentInfo({ id: dep.id, temporalWorkflowId: wfId, followedFor })
-  }
-
   async resizeDisk(deploymentId: string, storage: Record<string, string>): Promise<WorkflowDeal> {
-    const deployments = await this.db.infrastructure.getDeployments()
-    const [dep] = deployments.filter((d: DeploymentMetadata) => d.id === deploymentId)
-    if (!dep) throw new Error('DeploymentMetadata not found (resizeDisk)')
-
-    const cluster = await this.getClusterById(dep.clusterId)
-    const handed = await this.clusterAccess().handOver(dep.clusterId)
-    const wfId = `resize-disk-${dep.name}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
-    const logFileName = `${Date.now()}-${Math.random().toString(36).slice(2)}-E5.log`
-    const absoluteLogPath = path.join(this.logDir, logFileName)
-
-    const activityArgs = {
-      name: dep.name,
-      namespace: dep.namespace,
-      ...handed,
-      ...appStackOf(dep, cluster),
-      strategy: dep.strategy || 'helm',
-      appType: appTypeOf(dep),
-      storage,
-      logFile: absoluteLogPath,
-    }
-
-    await this.db.infrastructure.saveDeploymentInfo({
-      ...dep,
-      status: 'deploying',
-      healthReason: '',
-      deployNotes: [],
-      temporalWorkflowId: '',
-      lastLogPath: absoluteLogPath,
-    })
-
-    await this.startFollowedAs(dep, wfId, { workflowId: wfId, action: 'app-resize', newStorage: storage }, () => this.client!.workflow.start(executeResizeDiskWorkflow, { workflowId: wfId, taskQueue: CLUSTER_QUEUE, args: [activityArgs], ...startedFor(dep.ownerId ?? PLATFORM_OWNER) }))
-
-    return {
-      id: wfId,
-      event: 'disk-resize',
-    }
+    return this.appJob(deploymentId, 'app-resize', { newStorage: storage })
   }
 
   async syncConfig(deploymentId: string): Promise<WorkflowDeal> {
-    const deployments = await this.db.infrastructure.getDeployments()
-    let [dep] = deployments.filter((d: DeploymentMetadata) => d.id === deploymentId)
-    if (!dep) throw new Error('DeploymentMetadata not found (syncConfig)')
-    dep = resolveVllmDefaults(dep)
-    dep = resolveTabbyDefaults(dep)
-    dep = resolveCrawl4aiDefaults(dep)
-    dep = resolveSearxngDefaults(dep)
-    dep = resolveNextcloudDefaults(resolveMinioDefaults(dep))
-    dep = resolveHermesDefaults(dep)
-    dep = resolveAppSettingsDefaults(dep)
-
-    const openaiApiBaseUrl = resolveOpenaiApiBaseUrl(dep, deployments);
-
-    const cluster = await this.getClusterById(dep.clusterId)
-    const handed = await this.clusterAccess().handOver(dep.clusterId)
-    const wfId = `sync-config-${dep.name}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
-    const logFileName = `${Date.now()}-${Math.random().toString(36).slice(2)}-G7.log`
-    const absoluteLogPath = path.join(this.logDir, logFileName)
-
-    const activityArgs = {
-      name: dep.name,
-      namespace: dep.namespace,
-      ...handed,
-      ...appStackOf(dep, cluster),
-      ...servingArgsOf(dep),
-      appType: appTypeOf(dep),
-      webRepo: dep.webRepo,
-      webTag: dep.webTag,
-      dbRepo: dep.dbRepo,
-      dbTag: dep.dbTag,
-      storage: dep.storage || {},
-      logFile: absoluteLogPath,
-      ...appSettingsOf(dep),
-      ...(openaiApiBaseUrl ? { openaiApiBaseUrl } : {}),
-    }
-
-    await this.db.infrastructure.saveDeploymentInfo({
-      id: dep.id,
-      status: 'deploying',
-      healthReason: '',
-      deployNotes: [],
-      temporalWorkflowId: '',
-      lastLogPath: absoluteLogPath,
-    })
-
-    await this.startFollowedAs(dep, wfId, { workflowId: wfId, action: 'app-sync-config' }, () => this.client!.workflow.start(executeSyncConfigWorkflow, { workflowId: wfId, taskQueue: CLUSTER_QUEUE, args: [activityArgs], ...startedFor(dep.ownerId ?? PLATFORM_OWNER) }))
-
-    return {
-      id: wfId,
-      event: 'config-sync',
-    }
+    return this.appJob(deploymentId, 'app-sync-config')
   }
 
   async updateConfigAndSync(deploymentId: string, patch: Partial<DeploymentMetadata>): Promise<WorkflowDeal> {
     const deployments = await this.db.infrastructure.getDeployments()
     const dep = deployments.find((d: DeploymentMetadata) => d.id === deploymentId)
     if (!dep) throw new Error('DeploymentMetadata not found (updateConfigAndSync)')
+    const underway = jobUnderway(dep)
+    if (underway && dep.asked?.action !== 'app-sync-config') throw new AppBusy(dep.name, underway)
 
     const merged: DeploymentMetadata = { ...dep, ...patch }
     for (const field of DEEP_MERGE_FIELDS) {
@@ -836,44 +744,75 @@ export class TemporalBridge {
       console.log(`[pipeline] ${project.name}: ${plan.reason}; no build recorded`)
       return { event: 'nothing-to-build', reason: plan.reason }
     }
-    const runId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
-    const wfId = `pipeline-run-${project.giteaRepo}-${runId}`
-    const logFileName = `${Date.now()}-${Math.random().toString(36).slice(2)}-A1.log`
-    const absoluteLogPath = path.join(this.logDir, logFileName)
-
-    const activityArgs = {
-      projectId: project.id,
-      giteaOwner: project.giteaOwner,
-      giteaRepo: project.giteaRepo,
-      commitSha,
-      ref,
-      logFile: absoluteLogPath,
-      runId,
+    const runId = pipelineRunIdOf(project.id, commitSha)
+    const wfId = pipelineWorkflowIdOf(project.id, commitSha)
+    const known = (await this.db.releases.getPipelineRuns()).find((run) => run.id === runId)
+    if (known && (known.status === 'queued' || known.status === 'running')) {
+      return { id: wfId, resourceId: runId, event: 'pipeline-run', ...(known.waiting ? { waiting: known.waiting } : {}) }
     }
-
-    await this.db.releases.savePipelineRunInfo({
+    const run: PipelineRunMetadata = {
       id: runId,
       projectId: project.id,
       commitSha,
       ref,
       status: 'queued',
-      logFile: absoluteLogPath,
-      temporalWorkflowId: '',
+      logFile: path.join(this.logDir, `${Date.now()}-${Math.random().toString(36).slice(2)}-A1.log`),
       startedAt: new Date().toISOString(),
-    })
+    }
+    await this.db.releases.savePipelineRun(run)
     await this.db.projects.saveProjectInfo({ ...project, lastBuildStatus: 'queued' })
-
-    await this.forProject(project.id, () => this.client!.workflow.start(executePipelineRunWorkflow, {
-      workflowId: wfId,
-      taskQueue: CLUSTER_QUEUE,
-      args: [activityArgs],
-      ...startedFor(project.ownerId ?? PLATFORM_OWNER),
-    }))
-
-    await this.db.releases.savePipelineRunInfo({ id: runId, temporalWorkflowId: wfId })
     if (this.io) this.io.emit('pipeline-run-updated')
+    const outcome = await this.startBuild(project, run)
+    return { id: wfId, resourceId: runId, event: 'pipeline-run', ...('waiting' in outcome ? { waiting: outcome.waiting } : {}) }
+  }
 
-    return { id: wfId, resourceId: runId, event: 'pipeline-run' }
+  private async buildFailed(run: PipelineRunMetadata, why: string): Promise<BuildStart> {
+    await updatePipelineRunStatus(this.db, run.id, 'failed', { errorMessage: why })
+    if (this.io) this.io.emit('pipeline-run-updated')
+    return { failed: why }
+  }
+
+  private async startBuild(project: ProjectMetadata, run: PipelineRunMetadata): Promise<BuildStart> {
+    if (!project.giteaOwner || !project.giteaRepo) return this.buildFailed(run, `the build could not be started: the project ${project.id} has no repository any more`)
+    const wfId = pipelineWorkflowIdOf(project.id, run.commitSha)
+    const args = { projectId: project.id, giteaOwner: project.giteaOwner, giteaRepo: project.giteaRepo, commitSha: run.commitSha, ref: run.ref, logFile: run.logFile ?? '', runId: run.id }
+    if (!this.client) return this.buildWaits(run, { dependency: 'temporal', since: new Date().toISOString(), reason: 'this backend has not reached Temporal yet' })
+    const client = this.client
+    try {
+      await this.forProject(project.id, () => client.workflow.start(executePipelineRunWorkflow, {
+        workflowId: wfId,
+        taskQueue: CLUSTER_QUEUE,
+        args: [args],
+        ...startedFor(project.ownerId ?? PLATFORM_OWNER),
+        workflowIdConflictPolicy: 'USE_EXISTING',
+      }))
+    } catch (err) {
+      const thrown = thrownFor(this.seams.dependencies, 'temporal', err)
+      if (failureOf(thrown).kind === 'temporary') return this.buildWaits(run, waitingOn(thrown, new Date()))
+      return this.buildFailed(run, `the build could not be started: ${(thrown as Error).message}`)
+    }
+    const { waiting: _waiting, ...started } = run
+    await this.db.releases.savePipelineRun({ ...started, temporalWorkflowId: wfId })
+    if (this.io) this.io.emit('pipeline-run-updated')
+    return { started: wfId }
+  }
+
+  private async buildWaits(run: PipelineRunMetadata, waiting: AskWaiting): Promise<BuildStart> {
+    await this.db.releases.savePipelineRun({ ...run, waiting })
+    if (this.io) this.io.emit('pipeline-run-updated')
+    return { waiting }
+  }
+
+  private async startAskedBuilds(): Promise<void> {
+    if (!this.client) return
+    const asked = (await this.db.releases.getPipelineRuns()).filter((run) => run.status === 'queued' && !run.temporalWorkflowId)
+    if (!asked.length) return
+    const projects = await this.db.projects.getProjects()
+    for (const run of asked) {
+      const project = projects.find((one) => one.id === run.projectId)
+      if (project) await this.startBuild(project, run)
+      else await this.buildFailed(run, 'the build could not be started: its project is gone')
+    }
   }
 
   async promoteProjectBuild(project: ProjectMetadata, run: PipelineRunMetadata, userId?: string): Promise<ResourceDeal> {

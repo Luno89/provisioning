@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { mock, type MockProxy } from 'vitest-mock-extended';
 import type { ClusterAccess, ClusterService, InfrastructureService, Reach } from '../infrastructure/index.js';
 import { startAppDeploy } from '../infrastructure/services/AppDeploy.js';
+import { appDeployDepsFor } from '../infrastructure/testing/app-deploy-deps.js';
 import { TemporalBridge } from '../infrastructure/services/TemporalBridge.js';
 import type { AppSettings, ClusterMetadata, DeploymentMetadata } from '../platform/index.js';
 import { memoryDatabase } from '../platform/testing/memory-database.js';
@@ -63,12 +64,12 @@ async function deployed(): Promise<Record<string, unknown>> {
   const db = memoryDatabase();
   await db.infrastructure.saveCluster(CLUSTER);
   await db.infrastructure.saveDeploymentInfo(APP);
-  return handedToTheWorkflow((workflow) => startAppDeploy({
-    db, client: () => ({ workflow }), masterKey: KEY, logDir: testDataDir(),
+  return handedToTheWorkflow((workflow) => startAppDeploy(appDeployDepsFor({
+    db, client: () => ({ workflow }) as never, masterKey: KEY, logDir: testDataDir(),
     clusterById: async (id) => (id === CLUSTER.id ? CLUSTER : undefined),
     handOver: async (clusterId) => ({ clusterId, reach: DESK }),
     toolCalling: mock<Pick<ToolCallParsers, 'decide'>>(),
-  }, { id: APP.id, clusterId: APP.clusterId }, 'ann'));
+  }), { id: APP.id, clusterId: APP.clusterId }, 'ann'));
 }
 
 async function synced(): Promise<Record<string, unknown>> {

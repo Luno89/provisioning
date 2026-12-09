@@ -234,9 +234,12 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
   const toolCallParsers = new ToolCallParsers({ store: db.models, templates: chatTemplatesOverHttp(settings.tests.huggingFaceUrl), savedToken: savedHuggingFaceTokenOf(db.accounts, keys.data) });
   const temporalBridge = new TemporalBridge(db, path.join(settings.dataDir, 'logs'), io, keys.data, clusterService, { dependencies, toolCalling: toolCallParsers, memoryIndex: memoryIndexReachOf(memoryIndexOf(tenantServices, role.role), dependencies) });
   if (tenants) {
+    await temporalBridge.appJobs.endNeverStarted();
+    temporalBridge.startAskedWhenTemporalAnswers(dependencies);
     await keepTrying('⚠️ Temporal is not connected yet, so work that needs it is refused until it is', async () => {
       await temporalBridge.start();
       await temporalBridge.startActiveWorkflowRecovery();
+      await temporalBridge.startAsked();
     }, (message) => console.warn(message), (reason) => stopsNaming('Connecting to Temporal', reason));
   }
 
@@ -283,13 +286,11 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
       if ('ignored' in decided) return res.status(200).json({ status: 'ignored', reason: decided.ignored });
       const payload = decided.build;
 
-      res.status(202).json({ status: 'accepted' });
-      temporalBridge.runPipeline(project, payload.after, payload.ref).catch((err: Error) =>
-        console.error(`[webhook] Failed to start pipeline run for project ${project.id}: ${err.message}`)
-      );
       workspaceBuilds.pushed(project, payload.after, payload.commits).catch((err: Error) =>
         console.error(`[webhook] Failed to start the workspace build for project ${project.id}: ${err.message}`)
       );
+      const build = await temporalBridge.runPipeline(project, payload.after, payload.ref);
+      res.status(202).json({ status: 'accepted', ...('waiting' in build && build.waiting ? { waiting: build.waiting } : {}) });
     } catch (err) {
       console.error(`[webhook] Gitea webhook error: ${(err as Error).message}`);
       res.status(500).json({ error: 'Internal error processing webhook' });

@@ -4,7 +4,7 @@ import { containing } from '../../platform/lib/test-matchers.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 import type { Server as SocketServer } from 'socket.io';
-import { REOPEN_FIRST_MS, type ClusterMetadata, type DeploymentMetadata, type MemoryIndexReach, type Off, type ProjectMetadata } from '../../platform/index.js';
+import { DependencyDownError, REOPEN_FIRST_MS, type ClusterMetadata, type DeploymentMetadata, type MemoryIndexReach, type Off, type ProjectMetadata } from '../../platform/index.js';
 import { unreportedReach } from '../../platform/testing/memory-index.js';
 import { http, HttpResponse } from 'msw';
 import { interceptHttp } from '../../platform/testing/http.js';
@@ -194,13 +194,46 @@ describe('a push to a project', () => {
     if (!('id' in answer)) throw new Error(`no build was started: ${answer.reason}`);
     const deal = answer;
     expect(deal.event).toBe('pipeline-run');
-    expect(deal.id).toMatch(/^pipeline-run-notes-/);
+    expect(deal.id).toBe(`pipeline-run-proj-1-${SHA}`);
     const [run] = await db.releases.getPipelineRuns();
     expect(run).toMatchObject({ projectId: 'proj-1', commitSha: SHA, ref: 'refs/heads/main', status: 'queued', temporalWorkflowId: deal.id });
     expect(deal.resourceId).toBe(run?.id);
     const started = startedWith(workflow);
     expect(started).toMatchObject({ workflowId: deal.id, taskQueue: 'cluster-ops-queue', args: [{ projectId: 'proj-1', giteaOwner: 'acme', giteaRepo: 'notes', commitSha: SHA, ref: 'refs/heads/main', runId: run?.id }], typedSearchAttributes: startedFor('u1').typedSearchAttributes });
     expect(io.emit).toHaveBeenCalledWith('pipeline-run-updated');
+  });
+
+  it('joins a push of the same commit while its build is under way, starting nothing more', async () => {
+    const { ready, db, workflow } = bridge();
+    const first = await ready().runPipeline(project, SHA, 'refs/heads/main');
+    const again = await ready().runPipeline(project, SHA, 'refs/heads/main');
+    expect(again).toEqual(first);
+    expect(workflow.start).toHaveBeenCalledTimes(1);
+    expect(await db.releases.getPipelineRuns()).toHaveLength(1);
+  });
+
+  it('keeps a build queued with Temporal\'s state while Temporal does not answer, and starts it when asked to start what waits', async () => {
+    const io = mock<SocketServer>();
+    const { ready, db, workflow } = bridge({ io });
+    workflow.start.mockRejectedValueOnce(new DependencyDownError('temporal', '2026-12-09T10:00:00.000Z', 'it refused the connection (ECONNREFUSED)'));
+    const answer = await ready().runPipeline(project, SHA, 'main');
+    expect(answer).toMatchObject({ waiting: { dependency: 'temporal', since: '2026-12-09T10:00:00.000Z' } });
+    expect((await db.releases.getPipelineRuns())[0]).toMatchObject({ status: 'queued', waiting: { reason: 'it refused the connection (ECONNREFUSED)' } });
+    expect((await db.releases.getPipelineRuns())[0]).not.toHaveProperty('temporalWorkflowId');
+    await db.projects.saveProjectInfo(project);
+    await ready().startAsked();
+    const [run] = await db.releases.getPipelineRuns();
+    expect(run).toMatchObject({ status: 'queued', temporalWorkflowId: `pipeline-run-proj-1-${SHA}` });
+    expect(run).not.toHaveProperty('waiting');
+  });
+
+  it('records the build failed with why when Temporal refuses it for good', async () => {
+    const { ready, db, workflow } = bridge();
+    await db.projects.saveProjectInfo(project);
+    workflow.start.mockRejectedValue(Object.assign(new Error('namespace koala-x is not found'), { status: 404 }));
+    await ready().runPipeline(project, SHA, 'main');
+    expect((await db.releases.getPipelineRuns())[0]).toMatchObject({ status: 'failed', errorMessage: containing('the build could not be started: namespace koala-x is not found') });
+    expect((await db.projects.getProjects())[0]?.lastBuildStatus).toBe('failed');
   });
 
   it('starts the build as work for its project, so deleting the project refuses and stops what the build still does', async () => {
@@ -237,7 +270,7 @@ describe('changing an app\'s config', () => {
     await db.infrastructure.saveDeploymentInfo(stored({ storage: { data: '10Gi', cache: '5Gi' }, appSettings: { a: '1', b: '2' }, tabbyMaxSeqLen: 4096 }));
     const deal = await ready().updateConfigAndSync('d1', { storage: { data: '20Gi' }, appSettings: { b: '3' }, tabbyMaxSeqLen: 8192 });
     expect(deal.event).toBe('config-sync');
-    expect(deal.id).toMatch(/^sync-config-model-/);
+    expect(deal.id).toBe('app-d1-1');
     const [saved] = await db.infrastructure.getDeployments();
     expect(saved).toMatchObject({ storage: { data: '20Gi', cache: '5Gi' }, appSettings: { a: '1', b: '3' }, tabbyMaxSeqLen: 8192, status: 'deploying', temporalWorkflowId: deal.id });
     expect(startedWith(workflow)).toMatchObject({ workflowId: deal.id, taskQueue: 'cluster-ops-queue', args: [{ name: 'model', clusterName: 'shared', reach: { clusterId: 'c1', kind: 'koala' }, tabbyMaxSeqLen: 8192, storage: { data: '20Gi', cache: '5Gi' } }], typedSearchAttributes: startedFor('ann').typedSearchAttributes });
@@ -546,12 +579,20 @@ describe('the work the bridge starts on an app\'s cluster is handed how to reach
     expect((await db.infrastructure.getDeployments())[0]?.status).toBe('destroying');
   });
 
-  it('keeps an app as it was when its destroy cannot be started, and says why', async () => {
+  it('keeps an app as it was when its destroy waits on Temporal, and says why', async () => {
+    const { db, ready, workflow } = starting();
+    workflow.start.mockRejectedValue(Object.assign(new Error('connect ECONNREFUSED 127.0.0.1:7233'), { code: 'ECONNREFUSED' }));
+    await db.infrastructure.saveDeploymentInfo(app);
+    expect(await ready().destroyApp('shop')).toMatchObject({ waiting: { dependency: 'temporal', reason: 'it refused the connection (ECONNREFUSED)' } });
+    expect((await db.infrastructure.getDeployments())[0]).toMatchObject({ status: 'running', asked: { action: 'app-destroy', waiting: { reason: 'it refused the connection (ECONNREFUSED)' } } });
+  });
+
+  it('records an app failed with why when its destroy is refused for good', async () => {
     const { db, ready, workflow } = starting();
     workflow.start.mockRejectedValue(new Error('Temporal is not answering'));
     await db.infrastructure.saveDeploymentInfo(app);
-    await expect(ready().destroyApp('shop')).rejects.toThrow('Temporal is not answering');
-    expect((await db.infrastructure.getDeployments())[0]).toMatchObject({ status: 'running' });
+    await expect(ready().destroyApp('shop')).rejects.toThrow('the removal could not be started: Temporal is not answering');
+    expect((await db.infrastructure.getDeployments())[0]).toMatchObject({ status: 'failed', failure: 'the removal could not be started: Temporal is not answering' });
   });
 
   it('hands a disk resize and a settings sync the machine to start, as a deploy and a removal are, so a machine stopped until something runs on it is started for them', async () => {
@@ -559,6 +600,7 @@ describe('the work the bridge starts on an app\'s cluster is handed how to reach
     await db.infrastructure.saveDeploymentInfo(app);
     await ready().resizeDisk('shop', { data: '20Gi' });
     expect(startedWith(workflow)?.args[0]).toMatchObject({ clusterId: 'machine-desk', machine: { deviceId: 'desk' } });
+    await db.infrastructure.saveDeploymentInfo({ id: 'shop', status: 'running' });
     await ready().syncConfig('shop');
     expect(startedWith(workflow)?.args[0]).toMatchObject({ clusterId: 'machine-desk', machine: { deviceId: 'desk' } });
     expect(access.handOver.mock.calls).toEqual([['machine-desk'], ['machine-desk']]);
@@ -576,6 +618,7 @@ describe('the work the bridge starts on an app\'s cluster is handed how to reach
     } as never);
     await db.infrastructure.saveDeploymentInfo({ ...app, gitappProjectId: 'p1' });
     await ready().resizeDisk('shop', { data: '20Gi' });
+    await db.infrastructure.saveDeploymentInfo({ id: 'shop', status: 'running' });
     await ready().syncConfig('shop');
     await ready().destroyApp('shop');
     await db.infrastructure.saveDeploymentInfo({ ...app, id: 'blog', name: 'blog' });

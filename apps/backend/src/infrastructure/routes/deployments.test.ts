@@ -16,6 +16,8 @@ import type { ClusterService } from '../services/ClusterService.js';
 import type { TemporalBridge, WorkflowDeal } from '../services/TemporalBridge.js';
 import { ChatTemplateUnread, type ToolCallParsers } from '../../models/index.js';
 import { deploymentsRouter } from './deployments.js';
+import { AppBusy } from '../lib/app-jobs.js';
+import { AppJobRefused } from '../services/AppJobs.js';
 import type { HarnessUser } from '../../platform/routes/test-harness.js';
 import { PERSON, routesInProcess, type RouteAnswer } from '../../platform/testing/routes.js';
 
@@ -23,6 +25,7 @@ const server = interceptHttp();
 
 const deployment = (over: Partial<DeploymentMetadata> = {}): DeploymentMetadata => ({ id: 'd1', name: 'odoo', appType: 'odoo', clusterId: 'c1', ownerId: PERSON.id, strategy: 'helm', status: 'running', ...over });
 const deal = (id: string): WorkflowDeal => ({ id, event: 'x' });
+const WAITING = { dependency: 'temporal' as const, since: '2026-12-09T10:00:00.000Z', reason: 'it refused the connection (ECONNREFUSED)' };
 
 function setup() {
   const appService = mock<AppService>();
@@ -274,8 +277,10 @@ describe('changing a deployment', () => {
     expect(answer.data).toEqual({ message: 'Resize started', deploymentId: 'd1', workflowId: 'w3', state: 'running' });
     expect((await call('/d1/storage', 'PATCH', { storage: 5 })).status).toBe(400);
     expect((await call('/elsewhere/storage', 'PATCH', { storage: { data: '1Gi' } })).status).toBe(404);
-    temporalBridge.resizeDisk.mockRejectedValue(new Error('no worker'));
-    expect((await call('/d1/storage', 'PATCH', { storage: { data: '2Gi' } })).status).toBe(503);
+    temporalBridge.resizeDisk.mockRejectedValue(new AppBusy('shop', 'app-deploy'));
+    expect(await call('/d1/storage', 'PATCH', { storage: { data: '2Gi' } })).toMatchObject({ status: 409, data: { error: 'shop is already being deployed; wait for it or stop it' } });
+    temporalBridge.resizeDisk.mockResolvedValue({ ...deal('app-d1-4'), waiting: WAITING });
+    expect(await call('/d1/storage', 'PATCH', { storage: { data: '2Gi' } })).toMatchObject({ status: 202, data: { state: 'waiting', waiting: WAITING } });
   });
 
   it('syncs a config change, merging settings the app\'s schema accepts', async () => {
@@ -336,10 +341,23 @@ describe('changing a deployment', () => {
     expect((await call('/elsewhere/config', 'PATCH', { vllmGpuCount: 1 })).status).toBe(404);
   });
 
-  it('reports Temporal being down as 503, not as a bad patch', async () => {
+  it('answers a change that waits on Temporal with its state, a change refused for good with why, and one while another job runs with 409', async () => {
     const { temporalBridge, call } = setup();
-    temporalBridge.updateConfigAndSync.mockRejectedValue(new Error('no worker'));
-    expect((await call('/d1/config', 'PATCH', { vllmGpuCount: 2 })).status).toBe(503);
+    temporalBridge.updateConfigAndSync.mockResolvedValue({ ...deal('app-d1-4'), waiting: WAITING });
+    expect(await call('/d1/config', 'PATCH', { vllmGpuCount: 2 })).toMatchObject({ status: 202, data: { state: 'waiting', waiting: WAITING, message: 'Config updated; the sync starts when Temporal answers' } });
+    temporalBridge.updateConfigAndSync.mockRejectedValue(new AppJobRefused('the settings change could not be started: namespace gone'));
+    expect(await call('/d1/config', 'PATCH', { vllmGpuCount: 2 })).toMatchObject({ status: 502, data: { error: 'the settings change could not be started: namespace gone' } });
+    temporalBridge.updateConfigAndSync.mockRejectedValue(new AppBusy('shop', 'app-resize'));
+    expect((await call('/d1/config', 'PATCH', { vllmGpuCount: 2 })).status).toBe(409);
+  });
+
+  it('withdraws an ask that has not started, and says when there is none', async () => {
+    const { temporalBridge, call } = setup();
+    temporalBridge.withdrawAsk.mockResolvedValue('withdrawn');
+    expect(await call('/d1/ask', 'DELETE')).toMatchObject({ status: 200, data: { withdrawn: true } });
+    temporalBridge.withdrawAsk.mockResolvedValue('nothing-asked');
+    expect((await call('/d1/ask', 'DELETE')).status).toBe(409);
+    expect((await call('/elsewhere/ask', 'DELETE')).status).toBe(404);
   });
 });
 
