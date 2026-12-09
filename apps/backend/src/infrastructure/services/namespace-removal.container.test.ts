@@ -1,9 +1,9 @@
 import { mkdtempSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { tmpdir } from 'node:os';
 import { afterAll, describe, expect, inject, it } from 'vitest';
-import { encryptValue, nodeProcesses, nodeStreams, type ClusterMetadata } from '../../platform/index.js';
 import { testDatabase } from '../../platform/lib/test-database.js';
+import { encryptValue, nodeProcesses, nodeStreams, type ClusterMetadata } from '../../platform/index.js';
 import { removalHoldOf, removeNamespace } from '../lib/app-namespace.js';
 import { CLUSTER_TOOL_PATHS, ClusterAccess } from './ClusterAccess.js';
 import { testNamespaces } from '../testing/test-namespaces.js';

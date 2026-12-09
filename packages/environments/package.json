@@ -27,6 +27,10 @@
       "types": "./src/k3s/index.ts",
       "default": "./src/k3s/index.ts"
     },
+    "./k3s/root": {
+      "types": "./src/k3s/root.ts",
+      "default": "./src/k3s/root.ts"
+    },
     "./testing": {
       "types": "./testing/index.ts",
       "default": "./testing/index.ts"

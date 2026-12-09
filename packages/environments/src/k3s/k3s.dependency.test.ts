@@ -9,8 +9,9 @@ import type { WorldContext } from '../registry.js';
 import { dependencyContract } from '../../testing/dependency-contract.js';
 import { scratch } from '../../testing/scratch.js';
 import { testK3sPlace } from '../../testing/k3s.js';
-import { IMAGE_CACHES, imageCacheContainer } from './image-caches.js';
-import { k3s, K3S_OWN_NAMESPACES, k3sContainerPid, k3sKubeconfig, k3sKubectl, type K3sPlace } from './k3s.js';
+import { IMAGE_CACHES, imageCacheContainer } from '../../testing/image-caches.js';
+import { K3S_OWN_NAMESPACES } from './k3s.js';
+import { k3s, k3sContainerPid, k3sKubeconfig, k3sKubectl, type K3sPlace } from '../../testing/k3s-container.js';
 
 const commands = localCommands(process.env);
 const ctx: WorldContext = { commands };

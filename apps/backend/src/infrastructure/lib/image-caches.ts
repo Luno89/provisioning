@@ -1,4 +1,4 @@
-import { IMAGE_CACHES } from '@koala/environments/k3s';
+import { IMAGE_CACHES } from '@koala/environments/k3s/root';
 
 export { IMAGE_CACHES };
 

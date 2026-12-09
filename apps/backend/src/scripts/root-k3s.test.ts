@@ -26,6 +26,7 @@ describe('root\'s k3s, as a step', () => {
         const state = states.length > 1 ? states.shift()! : states[0]!;
         return { code: state === 'active' ? 0 : 3, stdout: `${state}\n` };
       }
+      if (command.command === 'systemctl' && command.args?.includes('--property=InactiveExitTimestamp')) return { stdout: `@${Math.floor(Date.now() / 1000) - 1}\n` };
       if (command.command === 'systemctl') return { stdout: 'activating\n' };
       if (command.command === 'bash') return {};
       return undefined;

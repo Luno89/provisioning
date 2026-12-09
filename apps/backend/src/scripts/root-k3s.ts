@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { localCommands, runSteps, StepFailed, terminalReporter, type ComposeContext, type Kubectl, type Terminal } from '@koala/provision';
-import { k3sServiceStep, k3sThroughClusterSh, type K3sOnRoot, type K3sStep } from '@koala/environments/k3s';
+import { k3sServiceStep, k3sThroughClusterSh, type K3sOnRoot, type K3sStep } from '@koala/environments/k3s/root';
 import { clusterAccessOfKubeconfig } from '../infrastructure/index.js';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..');
