@@ -1,6 +1,6 @@
 import { relative, resolve } from 'node:path';
 import type { Reporter, ReportedHookContext, TestCase, TestModule } from 'vitest/node';
-import { keepTimings, overBudget, stoppedLine, tierOf } from '../lib/timings.js';
+import { collectorStopped, keepTimings, overBudget, stoppedLine, tierOf } from '../lib/timings.js';
 
 const ROOT = resolve(import.meta.dirname, '..', '..');
 
@@ -31,7 +31,7 @@ export default class TimingReporter implements Reporter {
     const name = `${relative(ROOT, test.module.moduleId)} > ${test.fullName}`;
     for (const error of test.result().errors ?? []) {
       if (TEST_STOPPED.test(error.message)) console.error(`\n${stoppedLine(name, tier)}`);
-      else if (HOOK_STOPPED.test(error.message)) console.error(`\n${stoppedLine(name, tier, this.hookOf(test.id, 'beforeEach or afterEach'))}`);
+      else if (HOOK_STOPPED.test(error.message)) console.error(`\n${stoppedLine(name, tier, this.hookOf(test.id, 'beforeEach or afterEach'), collectorStopped(error.message, tier))}`);
     }
   }
 
@@ -40,7 +40,8 @@ export default class TimingReporter implements Reporter {
     const file = relative(ROOT, module.moduleId);
     const entities = [{ id: module.id, name: file, errors: module.errors() }, ...[...module.children.allSuites()].map((suite) => ({ id: suite.id, name: `${file} > ${suite.fullName}`, errors: suite.errors() }))];
     for (const entity of entities) {
-      if (entity.errors.some((error) => HOOK_STOPPED.test(error.message))) console.error(`\n${stoppedLine(entity.name, tier, this.hookOf(entity.id, 'beforeAll or afterAll'))}`);
+      const stopped = entity.errors.find((error) => HOOK_STOPPED.test(error.message));
+      if (stopped) console.error(`\n${stoppedLine(entity.name, tier, this.hookOf(entity.id, 'beforeAll or afterAll'), collectorStopped(stopped.message, tier))}`);
       this.openHooks.delete(entity.id);
     }
   }

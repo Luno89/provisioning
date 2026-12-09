@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { compactTimings, slowerThanUsual, timingsIn, type Timed, overBudget, layerOverBudget, layerStoppedLine, LAYER_BUDGET, stoppedLine, tierOf, timeLimitOf, setupLimitOf } from './timings.js';
+import { compactTimings, slowerThanUsual, timingsIn, type Timed, overBudget, layerOverBudget, layerStoppedLine, LAYER_BUDGET, stoppedLine, tierOf, timeLimitOf, setupLimitOf, COLLECTOR_BUDGET, collectorStopped } from './timings.js';
 
 const timed = (commit: string, name: string, seconds: number, kind: Timed['kind'] = 'step'): Timed => ({ at: '2026-11-10T00:00:00Z', commit, kind, name, seconds });
 
@@ -80,6 +80,14 @@ describe('the budgets each layer is held to', () => {
     expect(stoppedLine('a.component.test.ts > hangs', 'component')).toBe('a.component.test.ts > hangs: stopped at 10 s, the most a component test may take');
     expect(stoppedLine('a.container.test.ts', 'container', 'beforeAll')).toBe('a.container.test.ts > beforeAll: stopped at 120 s, the most a hook of a container test may take');
     expect(stoppedLine('a.test.ts', 'unit', 'beforeAll')).toBe('a.test.ts > beforeAll: stopped at 1 s, the most a hook of a unit test may take');
+  });
+
+  it('gives the coupling collector\'s hooks 10 s of their own, whatever the layer, and names them when one is stopped', () => {
+    expect(COLLECTOR_BUDGET).toBe(10);
+    expect(collectorStopped('Hook timed out in 10000ms.', 'unit')).toBe(true);
+    expect(collectorStopped('Hook timed out in 1000ms.', 'unit')).toBe(false);
+    expect(collectorStopped('Hook timed out in 120000ms.', 'container')).toBe(false);
+    expect(stoppedLine('a.test.ts', 'unit', 'afterEach', true)).toBe('a.test.ts > afterEach: stopped at 10 s, the most the coupling collector\'s hook may take');
   });
 
   it('holds the old integration files to a whole-layer budget like every other layer', () => {

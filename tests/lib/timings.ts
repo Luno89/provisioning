@@ -92,6 +92,10 @@ export const TEST_BUDGET: Record<Tier, number> = { unit: 1, component: 10, contr
 
 export const SETUP_BUDGET: Partial<Record<Tier, number>> = { dependency: 120, container: 120 };
 
+export const COLLECTOR_BUDGET = 10;
+
+export const collectorLimit = COLLECTOR_BUDGET * 1000;
+
 const setupBudgetOf = (tier: Tier): number => SETUP_BUDGET[tier] ?? TEST_BUDGET[tier];
 
 const LAYER_IN_NAME = new RegExp(`\\.(${Object.keys(TEST_BUDGET).filter((tier) => tier !== 'unit').join('|')})\\.test\\.`);
@@ -122,8 +126,15 @@ export const timeLimitOf = (tier: Tier): number => TEST_BUDGET[tier] * 1000;
 
 export const setupLimitOf = (tier: Tier): number => setupBudgetOf(tier) * 1000;
 
-export const stoppedLine = (name: string, tier: Tier, hook?: string): string =>
-  hook
+export const collectorStopped = (message: string, tier: Tier): boolean => {
+  const limit = /^Hook timed out in (\d+)ms/.exec(message)?.[1];
+  return limit !== undefined && Number(limit) === collectorLimit && collectorLimit !== setupLimitOf(tier);
+};
+
+export const stoppedLine = (name: string, tier: Tier, hook?: string, byCollector = false): string =>
+  hook && byCollector
+    ? `${name} > ${hook}: stopped at ${COLLECTOR_BUDGET} s, the most the coupling collector's hook may take`
+    : hook
     ? `${name} > ${hook}: stopped at ${setupBudgetOf(tier)} s, the most a hook of ${TIER_NAME[tier]} may take`
     : `${name}: stopped at ${TEST_BUDGET[tier]} s, the most ${TIER_NAME[tier]} may take`;
 
