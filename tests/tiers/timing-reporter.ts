@@ -1,7 +1,7 @@
 import { appendFileSync } from 'node:fs';
 import { relative, resolve } from 'node:path';
 import type { Reporter, ReportedHookContext, TestCase, TestModule } from 'vitest/node';
-import { collectorStopped, keepTimings, overBudget, stoppedLine, tierOf } from '../lib/timings.js';
+import { collectorStopped, keepTimings, overBudget, stoppedLine, tierOf, timedRunOf } from '../lib/timings.js';
 
 const ROOT = resolve(import.meta.dirname, '..', '..');
 
@@ -11,6 +11,7 @@ const TEST_STOPPED = /^Test timed out in \d+ms/;
 const HOOK_STOPPED = /^Hook timed out in \d+ms/;
 
 export default class TimingReporter implements Reporter {
+  private readonly run = timedRunOf(process.env);
   private readonly openHooks = new Map<string, string[]>();
 
   onHookStart(hook: ReportedHookContext): void {
@@ -31,8 +32,8 @@ export default class TimingReporter implements Reporter {
     const tier = tierOf(test.project.name);
     const name = `${relative(ROOT, test.module.moduleId)} > ${test.fullName}`;
     for (const error of test.result().errors ?? []) {
-      if (TEST_STOPPED.test(error.message)) console.error(`\n${stoppedLine(name, tier)}`);
-      else if (HOOK_STOPPED.test(error.message)) console.error(`\n${stoppedLine(name, tier, this.hookOf(test.id, 'beforeEach or afterEach'), collectorStopped(error.message, tier))}`);
+      if (TEST_STOPPED.test(error.message)) console.error(`\n${stoppedLine(name, tier, undefined, false, this.run)}`);
+      else if (HOOK_STOPPED.test(error.message)) console.error(`\n${stoppedLine(name, tier, this.hookOf(test.id, 'beforeEach or afterEach'), collectorStopped(error.message, tier, this.run), this.run)}`);
     }
   }
 
@@ -42,7 +43,7 @@ export default class TimingReporter implements Reporter {
     const entities = [{ id: module.id, name: file, errors: module.errors() }, ...[...module.children.allSuites()].map((suite) => ({ id: suite.id, name: `${file} > ${suite.fullName}`, errors: suite.errors() }))];
     for (const entity of entities) {
       const stopped = entity.errors.find((error) => HOOK_STOPPED.test(error.message));
-      if (stopped) console.error(`\n${stoppedLine(entity.name, tier, this.hookOf(entity.id, 'beforeAll or afterAll'), collectorStopped(stopped.message, tier))}`);
+      if (stopped) console.error(`\n${stoppedLine(entity.name, tier, this.hookOf(entity.id, 'beforeAll or afterAll'), collectorStopped(stopped.message, tier, this.run), this.run)}`);
       this.openHooks.delete(entity.id);
     }
   }
@@ -55,7 +56,7 @@ export default class TimingReporter implements Reporter {
         name: `${file} > ${test.fullName}`, tier, seconds: (test.diagnostic()?.duration ?? 0) / 1000,
       }));
     });
-    const over = overBudget(tests);
+    const over = overBudget(tests, this.run);
     if (over.length > 0) {
       console.log(`\ntests over budget:\n${lines(over)}`);
       process.exitCode = 1;

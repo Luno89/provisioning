@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { compactTimings, slowerThanUsual, timingsIn, type Timed, overBudget, layerOverBudget, layerStoppedLine, LAYER_BUDGET, stoppedLine, tierOf, timeLimitOf, setupLimitOf, COLLECTOR_BUDGET, collectorStopped } from './timings.js';
+import { compactTimings, slowerThanUsual, timingsIn, type Timed, overBudget, layerOverBudget, layerStoppedLine, LAYER_BUDGET, stoppedLine, tierOf, timeLimitOf, setupLimitOf, COLLECTOR_BUDGET, collectorStopped, UNIT_HANG_BUDGET, timedRunOf } from './timings.js';
 
 const timed = (commit: string, name: string, seconds: number, kind: Timed['kind'] = 'step'): Timed => ({ at: '2026-11-10T00:00:00Z', commit, kind, name, seconds });
 
@@ -40,6 +40,38 @@ describe('tests that take too long', () => {
       'd.integration.test.ts > slower: 95 s, over the 30 s an integration test may take',
       'b.test.ts > slow: 1.4 s, over the 1 s a unit test may take',
     ]);
+  });
+});
+
+describe('unit under the coverage gather', () => {
+  it('is a coverage run only while the gather asks for coverage', () => {
+    expect(timedRunOf({ COUPLING_COVERAGE: '/runs' })).toBe('coverage');
+    expect(timedRunOf({})).toBe('plain');
+  });
+
+  it('gives a unit test and hook 10 s that only stop a hang, and every other layer its own budget as in the plain run', () => {
+    expect(UNIT_HANG_BUDGET).toBe(10);
+    expect(timeLimitOf('unit', 'coverage')).toBe(10_000);
+    expect(setupLimitOf('unit', 'coverage')).toBe(10_000);
+    expect(timeLimitOf('unit', 'plain')).toBe(1_000);
+    expect(setupLimitOf('unit', 'plain')).toBe(1_000);
+    expect(timeLimitOf('component', 'coverage')).toBe(10_000);
+    expect(setupLimitOf('container', 'coverage')).toBe(120_000);
+  });
+
+  it('judges no unit test\'s time, and every other layer\'s as in the plain run', () => {
+    const tests = [
+      { name: 'b.test.ts > slow', tier: 'unit', seconds: 1.5 },
+      { name: 'c.component.test.ts > slow', tier: 'component', seconds: 11 },
+    ] as const;
+    expect(overBudget(tests, 'coverage')).toEqual(['c.component.test.ts > slow: 11 s, over the 10 s a component test may take']);
+    expect(overBudget(tests, 'plain')).toEqual(['c.component.test.ts > slow: 11 s, over the 10 s a component test may take', 'b.test.ts > slow: 1.5 s, over the 1 s a unit test may take']);
+  });
+
+  it('names the hang limit when it stops a unit test or hook', () => {
+    expect(stoppedLine('a.test.ts > hangs', 'unit', undefined, false, 'coverage')).toBe('a.test.ts > hangs: stopped at 10 s, the hang limit of a unit test under coverage, which judges no unit test\'s time');
+    expect(stoppedLine('a.test.ts', 'unit', 'beforeAll', false, 'coverage')).toBe('a.test.ts > beforeAll: stopped at 10 s, the hang limit of a hook of a unit test under coverage, which judges no unit test\'s time');
+    expect(stoppedLine('a.component.test.ts > hangs', 'component', undefined, false, 'coverage')).toBe('a.component.test.ts > hangs: stopped at 10 s, the most a component test may take');
   });
 });
 

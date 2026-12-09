@@ -94,6 +94,14 @@ export const SETUP_BUDGET: Partial<Record<Tier, number>> = { dependency: 120, co
 
 export const COLLECTOR_BUDGET = 10;
 
+export const UNIT_HANG_BUDGET = 10;
+
+export type TimedRun = 'plain' | 'coverage';
+
+export const timedRunOf = (env: NodeJS.ProcessEnv): TimedRun => (env.COUPLING_COVERAGE ? 'coverage' : 'plain');
+
+const hangOnly = (tier: Tier, run: TimedRun): boolean => tier === 'unit' && run === 'coverage';
+
 export const collectorLimit = COLLECTOR_BUDGET * 1000;
 
 const setupBudgetOf = (tier: Tier): number => SETUP_BUDGET[tier] ?? TEST_BUDGET[tier];
@@ -112,28 +120,32 @@ const brief = (seconds: number): string => (seconds < 10 ? `${Number(seconds.toF
 
 export interface TestTime { name: string; tier: Tier; seconds: number }
 
-export const slowTests = (tests: readonly TestTime[]): TestTime[] =>
-  tests.filter((test) => test.seconds > TEST_BUDGET[test.tier]).sort((a, b) => b.seconds - a.seconds);
+export const slowTests = (tests: readonly TestTime[], run: TimedRun = 'plain'): TestTime[] =>
+  tests.filter((test) => !hangOnly(test.tier, run) && test.seconds > TEST_BUDGET[test.tier]).sort((a, b) => b.seconds - a.seconds);
 
 export const overBudgetLine = (test: TestTime): string =>
   `${test.name}: ${brief(test.seconds)}, over the ${TEST_BUDGET[test.tier]} s ${TIER_NAME[test.tier]} may take`;
 
-export function overBudget(tests: readonly TestTime[]): string[] {
-  return slowTests(tests).map(overBudgetLine);
+export function overBudget(tests: readonly TestTime[], run: TimedRun = 'plain'): string[] {
+  return slowTests(tests, run).map(overBudgetLine);
 }
 
-export const timeLimitOf = (tier: Tier): number => TEST_BUDGET[tier] * 1000;
+export const timeLimitOf = (tier: Tier, run: TimedRun = 'plain'): number => (hangOnly(tier, run) ? UNIT_HANG_BUDGET : TEST_BUDGET[tier]) * 1000;
 
-export const setupLimitOf = (tier: Tier): number => setupBudgetOf(tier) * 1000;
+export const setupLimitOf = (tier: Tier, run: TimedRun = 'plain'): number => (hangOnly(tier, run) ? UNIT_HANG_BUDGET : setupBudgetOf(tier)) * 1000;
 
-export const collectorStopped = (message: string, tier: Tier): boolean => {
+export const collectorStopped = (message: string, tier: Tier, run: TimedRun = 'plain'): boolean => {
   const limit = /^Hook timed out in (\d+)ms/.exec(message)?.[1];
-  return limit !== undefined && Number(limit) === collectorLimit && collectorLimit !== setupLimitOf(tier);
+  return limit !== undefined && Number(limit) === collectorLimit && collectorLimit !== setupLimitOf(tier, run);
 };
 
-export const stoppedLine = (name: string, tier: Tier, hook?: string, byCollector = false): string =>
+const UNJUDGED = "under coverage, which judges no unit test's time";
+
+export const stoppedLine = (name: string, tier: Tier, hook?: string, byCollector = false, run: TimedRun = 'plain'): string =>
   hook && byCollector
     ? `${name} > ${hook}: stopped at ${COLLECTOR_BUDGET} s, the most the coupling collector's hook may take`
+    : hangOnly(tier, run)
+    ? `${name}${hook ? ` > ${hook}` : ''}: stopped at ${UNIT_HANG_BUDGET} s, the hang limit of ${hook ? 'a hook of ' : ''}${TIER_NAME[tier]} ${UNJUDGED}`
     : hook
     ? `${name} > ${hook}: stopped at ${setupBudgetOf(tier)} s, the most a hook of ${TIER_NAME[tier]} may take`
     : `${name}: stopped at ${TEST_BUDGET[tier]} s, the most ${TIER_NAME[tier]} may take`;

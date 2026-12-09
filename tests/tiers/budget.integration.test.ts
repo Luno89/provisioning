@@ -26,7 +26,9 @@ const quietly = (): Record<string, string> => {
   return { KOALA_TEST_RUNS: join(place, 'runs'), CI: '1', FORCE_COLOR: '0' };
 };
 
-const fixture = (file: string) => here.run({ command: VITEST, args: ['run', '--project', 'unit', file], cwd: BUDGET, env: quietly() });
+const fixture = (file: string, env: Record<string, string> = {}) => here.run({ command: VITEST, args: ['run', '--project', 'unit', file], cwd: BUDGET, env: { ...quietly(), ...env } });
+
+const underCoverage = (): Record<string, string> => ({ COUPLING_COVERAGE: join(aPlace(), 'runs') });
 
 const layer = (root: string, budget: number) => {
   const started = join(aPlace(), 'started');
@@ -61,6 +63,20 @@ describe('a test that passes past its budget', () => {
     const ran = await here.run({ command: VITEST, args: ['run', '--project', 'unit', 'slow.unit.fixture.ts'], cwd: BUDGET, env: { ...quietly(), KOALA_FAILED_NAMES: names } });
     expect(ran.code).toBe(1);
     expect(readFileSync(names, 'utf8')).toMatch(/^tests\/tiers\/fixture-budget\/slow\.unit\.fixture\.ts > a test that passes slowly > works past its budget before it ends: 1\.\d s, over the 1 s a unit test may take\n$/);
+  });
+});
+
+describe('a unit test under the coverage gather', () => {
+  it('passes past the 1 s the plain run holds it to, its time judged only there', async () => {
+    const ran = await fixture('slow.unit.fixture.ts', underCoverage());
+    expect(ran.stdout + ran.stderr).not.toContain('over the 1 s a unit test may take');
+    expect(ran.code).toBe(0);
+  });
+
+  it('is stopped at the 10 s hang limit when it never ends, naming that limit', async () => {
+    const ran = await fixture('hangs.unit.fixture.ts', underCoverage());
+    expect(ran.code).toBe(1);
+    expect(ran.stdout + ran.stderr).toContain('tests/tiers/fixture-budget/hangs.unit.fixture.ts > a test that never ends > waits for something that never comes: stopped at 10 s, the hang limit of a unit test under coverage, which judges no unit test\'s time');
   });
 });
 
