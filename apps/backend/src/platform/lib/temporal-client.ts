@@ -1,5 +1,5 @@
 import type { Client, WorkflowClientInterceptor } from '@temporalio/client'
-import { connectTemporal, createClient } from '@koala/engine-core/temporal'
+import { connectTemporal, createClient, type TemporalDial } from '@koala/engine-core/temporal'
 import { untilTemporalSetUp } from '@koala/engine-core/temporal-setup'
 import { traceWorkflowStarts } from '@koala/engine-core/telemetry'
 import { withProjectAttribute } from '@koala/engine-core/workflow-owner'
@@ -8,7 +8,7 @@ import type { Payload } from '@temporalio/common'
 import { UnownedWorkflowError, ownerIn, startedFor } from './workflow-owner.js'
 import { sharedPayloadBlobs } from './db-interface.js'
 import type { PlatformKeys } from './keys.js'
-import { temporalDial, type TemporalPlace } from '@koala/engine-core/temporal-dial'
+import { temporalDial, type TemporalDialSettings, type TemporalPlace } from '@koala/engine-core/temporal-dial'
 import { thrownFor, type DependencyReporter } from './dependencies.js'
 
 export interface TemporalClientSettings {
@@ -88,12 +88,16 @@ export const namesItsWork: WorkflowClientInterceptor = {
   signalWithStart: (input, next) => next(withItsWork(input)),
 }
 
+export const TEMPORAL_CLIENT_SUBJECT = 'koala-backend'
+
+export const startingDial = (settings: TemporalDialSettings): TemporalDial => temporalDial(TEMPORAL_CLIENT_SUBJECT, settings)
+
 export async function getTemporalClient(): Promise<Client> {
   if (shared) return shared
   if (!given) throw new Error('this process was not given Temporal\'s settings: its entry point calls connectTemporalAs with them first')
   const marks = givenDeletingMarks()
   const { temporal, keys } = given
-  const connection = await connectTemporal(temporalDial('koala-backend', given), 'client').catch((err: unknown) => {
+  const connection = await connectTemporal(startingDial(given), 'client').catch((err: unknown) => {
     throw thrownFor(reporter, 'temporal', err)
   })
   await untilTemporalSetUp(connection, temporal.namespace, (line) => console.warn(`[temporal] ${line}`)).catch(async (err: unknown) => {

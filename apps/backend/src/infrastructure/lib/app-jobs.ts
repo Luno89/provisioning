@@ -2,7 +2,7 @@ import { followedAction } from './followed-work.js';
 import type { WorkFailure } from './work-failures.js';
 import { DEPENDENCIES, DependencyDownError, failureOf, type DependencyId } from '../../platform/lib/dependencies.js';
 import { ODOO_PROJECT_APP } from '../../releases/lib/odoo-release.js';
-import type { AppJobAction, AppJobAsk, AskWaiting, DeploymentMetadata } from '../../platform/index.js';
+import type { AppJobAction, AppJobAsk, AskWaiting, DeploymentMetadata, PipelineRunMetadata } from '../../platform/index.js';
 
 export const appJobId = (deploymentId: string, generation: number): string => `app-${deploymentId}-${generation}`;
 
@@ -66,8 +66,22 @@ export function withoutAsk(dep: DeploymentMetadata): DeploymentMetadata {
   return asked ? { ...rest, generation: Math.max(rest.generation ?? 0, asked.generation) } : rest;
 }
 
+export interface BuildArgs {
+  projectId: string;
+  giteaOwner: string;
+  giteaRepo: string;
+  commitSha: string;
+  ref: string;
+  logFile: string;
+  runId: string;
+}
+
+export function buildArgsOf(project: { id: string; giteaOwner: string; giteaRepo: string }, run: Pick<PipelineRunMetadata, 'id' | 'commitSha' | 'ref'> & { logFile: string }): BuildArgs {
+  return { projectId: project.id, giteaOwner: project.giteaOwner, giteaRepo: project.giteaRepo, commitSha: run.commitSha, ref: run.ref, logFile: run.logFile, runId: run.id };
+}
+
 export function refusedWork(workflowId: string, ownerId: string, title: string, why: string, at: string): WorkFailure {
-  return { id: `refused:${workflowId}`, ownerId, workflowId, kind: 'deploy', title, opens: { kind: 'temporal', id: workflowId }, reason: why, failedAt: at };
+  return { id: `refused:${workflowId}:${at}`, ownerId, workflowId, kind: 'deploy', title, opens: { kind: 'temporal', id: workflowId }, reason: why, failedAt: at };
 }
 
 export function waitingOn(error: unknown, now: Date, dependency: DependencyId = 'temporal'): AskWaiting {

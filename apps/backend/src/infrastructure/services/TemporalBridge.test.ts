@@ -1,4 +1,5 @@
 import { WorkflowExecutionAlreadyStartedError } from '@temporalio/common';
+import { landingStarts } from '../testing/landing-starts.js';
 import { workFor } from '@koala/engine-core/work-for';
 import { WorkflowNotFoundError, type Client, type WorkflowClient, type WorkflowExecutionDescription, type WorkflowExecutionInfo, type WorkflowHandle } from '@temporalio/client';
 import { containing } from '../../platform/lib/test-matchers.js';
@@ -228,13 +229,33 @@ describe('a push to a project', () => {
     expect(run).not.toHaveProperty('waiting');
   });
 
+  it('stops a build withdrawn before its start landed, and names nothing for it', async () => {
+    const { ready, db, workflow } = bridge();
+    const { cancelled, atStart, release } = landingStarts(workflow);
+    const building = ready().runPipeline(project, SHA, 'main');
+    await atStart;
+    const run = (await db.releases.getPipelineRuns())[0]!;
+    expect(await ready().withdrawBuild(project, run)).toBe('withdrawn');
+    release();
+    expect(await building).toMatchObject({ failed: 'the build was withdrawn as it started, so it was stopped' });
+    expect(cancelled).toEqual([`pipeline-run-proj-1-${SHA}`]);
+    expect(await db.releases.getPipelineRuns()).toEqual([]);
+  });
+
+  it('asks again only for a build Temporal refused', async () => {
+    const { ready, db } = bridge();
+    const run = { id: `proj-1-${SHA}`, projectId: 'proj-1', commitSha: SHA, ref: 'main', status: 'succeeded' as const, startedAt: 't', temporalWorkflowId: `pipeline-run-proj-1-${SHA}` };
+    await db.releases.savePipelineRun(run);
+    await expect(ready().askBuildAgain(project, run)).rejects.toMatchObject({ status: 409 });
+  });
+
   it('never builds a commit twice: a closed build of it is answered as it is, and a start whose id already ran is named and followed', async () => {
     const { ready, db, workflow } = bridge();
     await db.releases.savePipelineRun({ id: `proj-1-${SHA}`, projectId: 'proj-1', commitSha: SHA, ref: 'refs/heads/main', status: 'succeeded', imageTag: 'reg/acme/notes:abc', promotedAt: 't', temporalWorkflowId: `pipeline-run-proj-1-${SHA}`, startedAt: 't' });
     expect(await ready().runPipeline(project, SHA, 'refs/heads/other')).toMatchObject({ id: `pipeline-run-proj-1-${SHA}`, event: 'pipeline-run' });
     expect(workflow.start).not.toHaveBeenCalled();
     expect((await db.releases.getPipelineRuns())[0]).toMatchObject({ status: 'succeeded', imageTag: 'reg/acme/notes:abc', promotedAt: 't' });
-    await db.releases.savePipelineRun({ id: `proj-1-${SHA}`, projectId: 'proj-1', commitSha: SHA, ref: 'main', status: 'queued', startedAt: 't' });
+    await db.releases.savePipelineRun({ id: `proj-1-${SHA}`, projectId: 'proj-1', commitSha: SHA, ref: 'main', status: 'queued', logFile: '/logs/build.log', startedAt: 't' });
     workflow.start.mockRejectedValue(new WorkflowExecutionAlreadyStartedError('Workflow execution already started', `pipeline-run-proj-1-${SHA}`, 'executePipelineRunWorkflow'));
     await db.projects.saveProjectInfo(project);
     await ready().startAsked();

@@ -67,7 +67,7 @@ export class KoalaInstalls {
   private readonly toldToStop = new Set<string>();
   private readonly toldWhere = new Set<string>();
   private readonly following = new Map<string, Set<Following>>();
-  private readonly placing = new Map<string, Promise<Outcome<string>>>();
+  private readonly placing = new Map<string, Promise<Outcome<{ instanceId: string; replaces?: string | undefined }>>>();
 
   constructor(private readonly deps: KoalaInstallsDeps) {}
 
@@ -87,9 +87,13 @@ export class KoalaInstalls {
     const wantedAt = device.koalaWanted?.at;
     if (!wantedAt) return { ok: false, status: 409, error: `${device.name} has not been asked to hold Koala` };
     const installId = installIdFor(device.id, wantedAt);
-    const placed = await this.placedOnce(installId, () => this.place(places, ownerId, device, requestedName, installId, refused));
+    const placing = this.placing.get(installId);
+    const placement = placing ?? this.place(places, ownerId, device, requestedName, installId, refused).finally(() => this.placing.delete(installId));
+    if (!placing) this.placing.set(installId, placement);
+    const placed = await placement;
     if (!placed.ok) return placed;
-    const instanceId = placed.value;
+    const { instanceId, replaces } = placed.value;
+    if (replaces && !placing) await this.deps.workflows.cancel(replaces);
     try {
       await this.deps.workflows.start(installId, ownerId);
     } catch (err) {
@@ -110,24 +114,15 @@ export class KoalaInstalls {
     return { ok: true, value: { installId } };
   }
 
-  private placedOnce(installId: string, placing: () => Promise<Outcome<string>>): Promise<Outcome<string>> {
-    const already = this.placing.get(installId);
-    if (already) return already;
-    const placement = placing().finally(() => this.placing.delete(installId));
-    this.placing.set(installId, placement);
-    return placement;
-  }
-
-  private async place(places: InstallPlaces, ownerId: string, device: LocalAgentDeviceMetadata, requestedName: unknown, installId: string, refused: (refusal: Refusal) => Promise<void>): Promise<Outcome<string>> {
+  private async place(places: InstallPlaces, ownerId: string, device: LocalAgentDeviceMetadata, requestedName: unknown, installId: string, refused: (refusal: Refusal) => Promise<void>): Promise<Outcome<{ instanceId: string; replaces?: string | undefined }>> {
     const known = await places.installOf(installId);
-    if (known?.install && installUnfinished(known.install)) return { ok: true, value: known.id };
+    if (known?.install && installUnfinished(known.install)) return { ok: true, value: { instanceId: known.id } };
     const placed = await places.placeOn(ownerId, placing(device), requestedName, installId);
     if (!placed.ok) {
       await refused(placed);
       return placed;
     }
-    if (placed.value.replaces) await this.deps.workflows.cancel(placed.value.replaces);
-    return { ok: true, value: placed.value.instanceId };
+    return placed;
   }
 
   async follow(token: string | undefined, listener: InstallFollower): Promise<Outcome<{ stop(): void }>> {

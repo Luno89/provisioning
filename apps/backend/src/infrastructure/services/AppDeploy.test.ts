@@ -261,6 +261,18 @@ describe('a vLLM deploy\'s tool calling', () => {
 });
 
 describe('deployProjectBuild', () => {
+  it('does not deploy a build again that its app already runs, as a promotion retried after its deploy ended would', async () => {
+    const promoted = { id: 'p1', name: 'books', ownerId: 'ann', targetClusterId: 'c1' } as unknown as ProjectMetadata;
+    const built = { id: 'run-1', projectId: 'p1', commitSha: 'abc', imageTag: 'registry.local:5000/acme/books:abc123', status: 'succeeded', startedAt: 'x' } as unknown as PipelineRunMetadata;
+    const { deps: d, db, workflow, settle } = await deps();
+    await db.releases.savePipelineRunInfo(built);
+    const first = await deployProjectBuild(d, promoted, built);
+    await settle(first.deployment.id);
+    const again = await deployProjectBuild(d, promoted, built);
+    expect(again.workflowId).toBe(first.workflowId);
+    expect(workflow.start).toHaveBeenCalledTimes(1);
+  });
+
   it('joins the deploy of the same build already under way, as a retried promotion does, starting nothing more', async () => {
     const promoted = { id: 'p1', name: 'books', ownerId: 'ann', targetClusterId: 'c1' } as unknown as ProjectMetadata;
     const built = { id: 'run-1', projectId: 'p1', commitSha: 'abc', imageTag: 'registry.local:5000/acme/books:abc123', status: 'succeeded', startedAt: 'x' } as unknown as PipelineRunMetadata;

@@ -56,6 +56,13 @@ const startsAgainUnderOneId = async (): Promise<void> => {
   expect(workflows.start.mock.calls).toEqual([[WANTED_ID, 'bo'], [WANTED_ID, 'bo']]);
 };
 
+const startsAgainUnderOneIdOnce = async (): Promise<void> => {
+  places.installOf.calledWith(WANTED_ID).mockResolvedValue(installOf('asked', { id: WANTED_ID }));
+  expect(await installs.start('bo', wanting, 'bobby')).toEqual({ ok: true, value: { installId: WANTED_ID } });
+  expect(places.placeOn).toHaveBeenCalledTimes(1);
+  expect(workflows.start.mock.calls).toEqual([[WANTED_ID, 'bo']]);
+};
+
 describe('root putting Koala on a machine, its pieces stood in for', () => {
   it('records the install, stops the one it replaces, starts its workflow and tells the owner', async () => {
     places.placeOn.mockResolvedValue({ ok: true, value: { instanceId: 'inst-bo', replaces: 'install-1' } });
@@ -111,6 +118,16 @@ describe('root putting Koala on a machine, its pieces stood in for', () => {
     void installs.start('bo', wanting, 'bobby');
     await atStart;
     await startsAgainUnderOneId();
+  });
+
+  it('lets a later delivery of a want start while the cancel of the install it replaces has not answered', async () => {
+    places.placeOn.mockResolvedValue({ ok: true, value: { instanceId: 'inst-bo', replaces: 'install-1' } });
+    let reachedCancel!: () => void;
+    const atCancel = new Promise<void>((done) => { reachedCancel = done; });
+    workflows.cancel.mockImplementationOnce(async () => { reachedCancel(); await new Promise<never>(() => undefined); });
+    void installs.start('bo', wanting, 'bobby');
+    await atCancel;
+    await startsAgainUnderOneIdOnce();
   });
 
   it('shows the dependency layer\'s own state of Temporal, since when and why, when Temporal does not answer, and tells the layer it is down', async () => {

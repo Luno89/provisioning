@@ -41,7 +41,7 @@ import type { ToolCallParsers } from '../../models/index.js'
 import { ClusterService } from './ClusterService.js'
 import { deployProjectBuild, startAppDeploy, startedDeployOf, type AppDeployDeps } from './AppDeploy.js'
 import { AppJobs } from './AppJobs.js'
-import { AppBusy, jobUnderway, pipelineRunIdOf, pipelineWorkflowIdOf, refusedWork, waitingOn } from '../lib/app-jobs.js'
+import { AppBusy, buildArgsOf, jobUnderway, pipelineRunIdOf, pipelineWorkflowIdOf, refusedWork, waitingOn } from '../lib/app-jobs.js'
 import { executePipelineRunWorkflow } from '../../workflows/PipelineRunWorkflow.js'
 import type { Server as SocketServer } from 'socket.io'
 import { QUEUES } from '../../platform/index.js';
@@ -778,6 +778,7 @@ export class TemporalBridge {
   }
 
   async askBuildAgain(project: ProjectMetadata, run: PipelineRunMetadata): Promise<ResourceDeal> {
+    if (!run.refused) throw Object.assign(new Error(`the build of ${run.commitSha.slice(0, 8)} was not refused, so there is nothing to ask again`), { status: 409 })
     const { refused: _refused, waiting: _waiting, ...asked } = run
     await this.db.releases.savePipelineRun(asked)
     const outcome = await this.startBuild(project, asked)
@@ -788,8 +789,16 @@ export class TemporalBridge {
     const current = (await this.db.releases.getPipelineRuns()).find((one) => one.id === run.id && one.projectId === project.id)
     if (!current || current.temporalWorkflowId || current.status !== 'queued') return 'nothing-asked'
     await this.db.releases.deletePipelineRun(current.id)
+    await this.stopBuild(pipelineWorkflowIdOf(project.id, current.commitSha))
     if (this.io) this.io.emit('pipeline-run-updated')
     return 'withdrawn'
+  }
+
+  private async stopBuild(workflowId: string): Promise<void> {
+    if (!this.client) return
+    await this.client.workflow.getHandle(workflowId).cancel().catch((err: unknown) => {
+      if (!(err instanceof WorkflowNotFoundError)) throw err
+    })
   }
 
   private async buildRefused(run: PipelineRunMetadata, project: ProjectMetadata, why: string, byTemporal?: string): Promise<BuildStart> {
@@ -810,7 +819,8 @@ export class TemporalBridge {
   private async startBuild(project: ProjectMetadata, run: PipelineRunMetadata): Promise<BuildStart> {
     if (!project.giteaOwner || !project.giteaRepo) return this.buildRefused(run, project, `the build could not be started: the project ${project.id} has no repository any more`)
     const wfId = pipelineWorkflowIdOf(project.id, run.commitSha)
-    const args = { projectId: project.id, giteaOwner: project.giteaOwner, giteaRepo: project.giteaRepo, commitSha: run.commitSha, ref: run.ref, logFile: run.logFile ?? '', runId: run.id }
+    if (!run.logFile) return this.buildRefused(run, project, `the build could not be started: its run ${run.id} names no log file`)
+    const args = buildArgsOf({ id: project.id, giteaOwner: project.giteaOwner, giteaRepo: project.giteaRepo }, { ...run, logFile: run.logFile })
     if (!this.client) return this.buildWaits(run, { dependency: 'temporal', name: 'Temporal', since: new Date().toISOString(), reason: 'this backend has not reached Temporal yet' })
     const client = this.client
     try {
@@ -830,7 +840,11 @@ export class TemporalBridge {
       }
     }
     const current = (await this.db.releases.getPipelineRuns()).find((one) => one.id === run.id)
-    if (!current || current.temporalWorkflowId === wfId || current.status !== 'queued') return { started: wfId }
+    if (!current) {
+      await this.stopBuild(wfId)
+      return { failed: 'the build was withdrawn as it started, so it was stopped' }
+    }
+    if (current.temporalWorkflowId === wfId || current.status !== 'queued') return { started: wfId }
     const { waiting: _waiting, ...started } = current
     await this.db.releases.savePipelineRun({ ...started, temporalWorkflowId: wfId })
     if (this.io) this.io.emit('pipeline-run-updated')

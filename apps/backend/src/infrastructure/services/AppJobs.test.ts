@@ -5,6 +5,7 @@ import { mock } from 'vitest-mock-extended';
 import { DependencyDownError, type ClusterMetadata, type DeploymentMetadata } from '../../platform/index.js';
 import { memoryDatabase } from '../../platform/testing/memory-database.js';
 import { AppJobs, type AppJobsDeps } from './AppJobs.js';
+import { landingStarts } from '../testing/landing-starts.js';
 import { containing, matching } from '../../platform/lib/test-matchers.js';
 
 const CLUSTER: ClusterMetadata = { id: 'c1', name: 'desk', provider: 'machine', machineId: 'desk', status: 'healthy' };
@@ -64,7 +65,7 @@ describe('asking for a job on an app', () => {
     expect(outcome).toMatchObject({ failed: containing('namespace koala-x is not found') });
     expect(await record()).toMatchObject({ status: 'running', asked: { action: 'app-deploy', generation: 3, refused: { why: containing('the deploy could not be started'), at: '2026-12-09T11:00:00.000Z' } } });
     expect(await record()).not.toHaveProperty('failure');
-    expect(await db.infrastructure.getWorkFailures('ann')).toEqual([expect.objectContaining({ workflowId: 'app-shop1-3', kind: 'deploy', reason: containing('namespace koala-x is not found') })]);
+    expect(await db.infrastructure.getWorkFailures('ann')).toEqual([expect.objectContaining({ id: 'refused:app-shop1-3:2026-12-09T11:00:00.000Z', workflowId: 'app-shop1-3', kind: 'deploy', reason: containing('namespace koala-x is not found') })]);
     await service.startAsked();
     expect(workflow.start, 'a refused ask is not started again on its own').toHaveBeenCalledTimes(1);
     workflow.start.mockResolvedValue(undefined as never);
@@ -151,7 +152,7 @@ describe('asks Temporal could not take', () => {
     workflow.getHandle.mockReturnValue(handle as never);
     workflow.start.mockImplementation((async () => { await service.withdraw((await record())!); return undefined; }) as never);
     expect(await service.ask(SHOP, 'app-resize', { newStorage: { data: '2Gi' } })).toMatchObject({ failed: 'the disk resize was withdrawn as it started, so it was stopped' });
-    expect(cancelled).toBe(1);
+    expect(cancelled, 'once by the withdraw, and again when its start landed').toBe(2);
     expect(await record()).toEqual({ ...SHOP, generation: 3 });
   });
 });
@@ -172,25 +173,34 @@ describe('one job per app, whatever else is asked or answered meanwhile', () => 
     expect(await record()).toMatchObject({ status: 'deploying', temporalWorkflowId: 'app-shop1-3', followedFor: { action: 'app-resize' } });
   });
 
-  it('refuses a second job while the first is still starting, and a removal asked meanwhile runs under an id of its own', async () => {
+  it('refuses a second job while the first is still starting, and stops the first once it lands when a removal withdrew it before Temporal had it', async () => {
     const { db, service, workflow, startedIds } = jobs();
-    const cancelled = cancelling(workflow);
+    const { cancelled, atStart, release } = landingStarts(workflow);
     await db.infrastructure.saveDeployment(SHOP);
-    let release!: () => void;
-    const held = new Promise<void>((done) => { release = done; });
-    workflow.start.mockImplementationOnce((async () => { await held; return undefined; }) as never);
     const deploying = service.ask(SHOP, 'app-deploy');
-    await expect.poll(() => startedIds().length).toBe(1);
+    await atStart;
     await expect(service.ask(SHOP, 'app-resize', { newStorage: { data: '1Gi' } })).rejects.toMatchObject({ status: 409 });
-    const asked = (await db.infrastructure.getDeployments())[0]!;
-    await service.withdraw(asked);
+    await service.withdraw((await db.infrastructure.getDeployments())[0]!);
     const removing = await service.ask((await db.infrastructure.getDeployments())[0]!, 'app-destroy');
     release();
     expect(await deploying).toMatchObject({ failed: 'the deploy was withdrawn as it started, so it was stopped' });
     expect(removing).toMatchObject({ started: 'app-shop1-4' });
     expect(startedIds()).toEqual(['app-shop1-3', 'app-shop1-4']);
-    expect(cancelled).toContain('app-shop1-3');
-    expect(cancelled).not.toContain('app-shop1-4');
+    expect(cancelled, 'the deploy that landed after its withdraw is stopped').toEqual(['app-shop1-3']);
+  });
+
+  it('answers a first ask whose app\'s cluster record cannot be read with the database\'s own state, as any route does', async () => {
+    const down = new DependencyDownError('mongo', '2026-12-09T10:00:00.000Z', 'it cannot be reached: connection closed');
+    const { db, service } = jobs({ clusterById: async () => { throw down; }, dependencies: { failed: (_dependency, error) => error, answered: () => undefined } });
+    await db.infrastructure.saveDeployment(SHOP);
+    await expect(service.ask(SHOP, 'app-resize', { newStorage: { data: '1Gi' } })).rejects.toBe(down);
+  });
+
+  it('says a resume waits for the database, not the cluster, when the cluster\'s record could not be read', async () => {
+    const { db, service, record } = jobs({ handOver: async () => { throw Object.assign(new Error('connection 3 to 127.0.0.1:27017 closed'), { name: 'MongoNetworkError' }); } });
+    await db.infrastructure.saveDeployment({ ...SHOP, asked: { action: 'app-resize', generation: 3, at: 't', logPath: '/l', newStorage: { data: '2Gi' } } });
+    await service.startAsked();
+    expect(await record()).toMatchObject({ asked: { waiting: { dependency: 'mongo' } } });
   });
 
   it('withdrawing an ask stops the job it may have started and moves the app past its id, so the next ask never joins it', async () => {

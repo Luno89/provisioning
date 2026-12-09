@@ -136,7 +136,8 @@ export async function startAppDeploy(deps: AppDeployDeps, config: DeployRequest,
 
 function joinedDeployOf(dep: DeploymentMetadata, config: DeployRequest): StartedDeploy | undefined {
   if (!config.gitappImageTag || dep.gitappImageTag !== config.gitappImageTag || dep.asked || !dep.temporalWorkflowId) return undefined
-  return jobUnderway(dep) === 'app-deploy' ? { workflowId: dep.temporalWorkflowId, deployment: dep } : undefined
+  const deployed = dep.status === 'running' || dep.status === 'unhealthy'
+  return deployed || jobUnderway(dep) === 'app-deploy' ? { workflowId: dep.temporalWorkflowId, deployment: dep } : undefined
 }
 
 export function startedDeployOf(outcome: AppJobOutcome): StartedDeploy {

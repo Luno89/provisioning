@@ -43,6 +43,8 @@ export class AppJobRefused extends Error {
   }
 }
 
+const readsTheDatabase = (err: unknown): boolean => /^Mongo/.test((err as Error | undefined)?.name ?? '');
+
 class PlaceUnread extends Error {
   constructor(readonly dependency: DependencyId, override readonly cause: unknown) {
     super((cause as Error).message ?? String(cause));
@@ -63,7 +65,6 @@ export interface AppJobsDeps {
 
 export class AppJobs {
   private readonly starting = new Map<string, { action: AppJobAction; token: symbol }>();
-  private readonly stopped = new Set<string>();
 
   constructor(private readonly deps: AppJobsDeps) {}
 
@@ -79,7 +80,9 @@ export class AppJobs {
     const underway = jobUnderway(dep);
     if (underway) throw new AppBusy(dep.name, underway);
     const ask = askOf(dep, action, { at: this.now().toISOString(), logPath: this.logPathFor(action), newStorage: given.newStorage });
-    const args = appJobArgs(dep, ask, await this.placeOf(dep, given.handed));
+    const args = appJobArgs(dep, ask, await this.placeOf(dep, given.handed).catch((err: unknown) => {
+      throw err instanceof PlaceUnread ? thrownFor(this.deps.dependencies, err.dependency, err.cause) : err;
+    }));
     return this.holding(dep.id, action, async () => {
       const asked: DeploymentMetadata = { ...dep, asked: ask };
       await this.deps.db.infrastructure.saveDeployment(asked);
@@ -146,7 +149,6 @@ export class AppJobs {
   private async stop(workflowId: string): Promise<void> {
     const client = this.deps.client();
     if (!client) return;
-    this.stopped.add(workflowId);
     await client.workflow.getHandle(workflowId).cancel().catch((err: unknown) => {
       if (!(err instanceof WorkflowNotFoundError)) throw err;
     });
@@ -202,7 +204,7 @@ export class AppJobs {
     const current = await this.current(dep.id);
     if (current?.temporalWorkflowId === workflowId) return { started: workflowId, deployment: current };
     if (!current || current.asked?.generation !== ask.generation || current.asked.action !== ask.action) {
-      if (!this.stopped.has(workflowId)) await this.stop(workflowId);
+      await this.stop(workflowId);
       return { failed: `the ${NAMED[ask.action]} was withdrawn as it started, so it was stopped`, deployment: current ?? dep };
     }
     const started = startedRecord(current, ask);
@@ -246,7 +248,9 @@ export class AppJobs {
       }
     };
     return {
-      handed: handed ?? await read('cluster', () => this.deps.handOver(dep.clusterId)),
+      handed: handed ?? await read('cluster', () => this.deps.handOver(dep.clusterId)).catch((err: unknown) => {
+        throw err instanceof PlaceUnread && readsTheDatabase(err.cause) ? new PlaceUnread('mongo', err.cause) : err;
+      }),
       cluster: await read('mongo', () => this.deps.clusterById(dep.clusterId)),
       all: await read('mongo', () => this.deps.db.infrastructure.getDeployments()),
     };
