@@ -3,6 +3,7 @@ import { Context } from '@temporalio/activity';
 import { passed, scenario } from '../checks/testing/check-scenarios.js';
 import type { CheckProgressArgs, CheckRunActivities } from '../activities/CheckRunActivities.js';
 import type { AccountRemovalActivities } from '../activities/RemoveAccountActivities.js';
+import { quietRemovalSteps } from './testing/account-removal-steps.js';
 import type { CheckRunOutcome } from './CheckRunWorkflow.js';
 import { ownerIn, startedFor } from '../platform/lib/workflow-owner.js';
 import { removeAccountWorkflowId } from '../accounts/lib/account-removal.js';
@@ -20,20 +21,12 @@ function harness(runScenario: CheckRunActivities['CheckRunScenarioActivity'], le
     CheckSpaceGoneActivity: async ({ spaceId }) => { log.push('gone?'); return leaks.has(spaceId) ? ['1 in memories'] : []; },
     CheckNoticedActivity: async () => noticing,
   };
-  const removal: AccountRemovalActivities = {
+  const removal: AccountRemovalActivities = quietRemovalSteps({
     MarkAccountRemovingActivity: async ({ ownerId }) => { log.push(`mark ${ownerId.startsWith('space-') ? 'space' : ownerId}`); },
     StopAccountWorkActivity: async () => { log.push('stop'); return []; },
-    RemoveAccountProjectsActivity: async () => [],
-    DeleteAccountProjectActivity: async () => undefined,
     RemoveAccountKeepRunsActivity: async ({ keepRunsFor }) => { log.push(`keep for ${keepRunsFor}`); return 0; },
-    RemoveAccountAppsActivity: async () => [],
-    RemoveAccountAppStartedActivity: async () => undefined,
-    RemoveAccountWorkspacesActivity: async () => '',
-    RemoveAccountSecretsActivity: async () => 0,
-    RemoveAccountMeshActivity: async () => ({ devices: 0, user: false }),
-    RemoveAccountRepositoriesActivity: async () => false,
     RemoveAccountRecordsActivity: async ({ ownerId }) => { log.push(`removed ${ownerId.startsWith('space-') ? 'space' : ownerId}`); return {}; },
-  };
+  });
   const run = async (body: (taskQueue: string) => Promise<void>) => {
     const taskQueue = uniqueName('check-run-test');
     const worker = await testWorker(temporal.env, {

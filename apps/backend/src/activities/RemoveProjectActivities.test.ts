@@ -130,26 +130,27 @@ describe('the steps that delete a project', () => {
     await db.infrastructure.saveDeploymentInfo({ id: 'odoo-p1', name: 'shop-p1', clusterId: 'system', strategy: 'helm', appType: 'odoo-project', namespace: 'shop-p1-1a2b3c', ownerId: 'bo', gitappProjectId: 'p1', status: 'running' });
     await db.infrastructure.saveDeploymentInfo({ id: 'odoo-p2', name: 'shop-p2', clusterId: 'system', strategy: 'helm', appType: 'odoo-project', ownerId: 'bo', gitappProjectId: 'p2', status: 'running' });
 
-    const planned = await steps().RemoveProjectAppsActivity({ projectId: 'p1' });
+    const planned = await steps().RemoveProjectAppsActivity({ projectId: 'p1', removalId: 'delete-project-p1' });
     expect(planned).toHaveLength(1);
     expect(planned[0]).toMatchObject({
       deploymentId: 'odoo-p1',
       taskQueue: 'cluster-ops-queue',
       args: { name: 'shop-p1', clusterId: 'system', clusterName: 'koala', strategy: 'helm', logFile: '/logs/destroy.log', appType: 'odoo-project', namespace: 'shop-p1-1a2b3c', reach: { clusterId: 'system', kind: 'koala' } },
     });
-    expect(planned[0]!.workflowId).toMatch(/^app-destroy-shop-p1-/);
-    const marked = (await db.infrastructure.getDeployments()).find((deployment) => deployment.id === 'odoo-p1');
-    expect(marked, 'nothing names a destroy before it has started, or a follower would find no such workflow').toMatchObject({ status: 'destroying', temporalWorkflowId: '', lastLogPath: '/logs/destroy.log' });
-    await steps().RemoveProjectAppStartedActivity({ deploymentId: 'odoo-p1', workflowId: planned[0]!.workflowId });
-    expect((await db.infrastructure.getDeployments()).find((deployment) => deployment.id === 'odoo-p1')).toMatchObject({ status: 'destroying', temporalWorkflowId: planned[0]!.workflowId });
+    expect(planned[0]!.workflowId).toBe('app-destroy-odoo-p1-delete-project-p1');
+    const unmarked = (await db.infrastructure.getDeployments()).find((deployment) => deployment.id === 'odoo-p1');
+    expect(unmarked, 'an app keeps its own state until its destroy has started, so one never reached is never left destroying').toMatchObject({ status: 'running' });
+    expect(unmarked).not.toHaveProperty('temporalWorkflowId');
+    await steps().AppDestroyStartedActivity({ deploymentId: 'odoo-p1', workflowId: planned[0]!.workflowId, logFile: planned[0]!.args.logFile });
+    expect((await db.infrastructure.getDeployments()).find((deployment) => deployment.id === 'odoo-p1')).toMatchObject({ status: 'destroying', temporalWorkflowId: planned[0]!.workflowId, lastLogPath: '/logs/destroy.log', followedFor: { workflowId: planned[0]!.workflowId, action: 'app-destroy' } });
 
     expect(await steps().RemoveProjectRecordsActivity({ projectId: 'p1' })).toMatchObject({ deployments: 1 });
     expect((await db.infrastructure.getDeployments()).map((deployment) => deployment.id)).toEqual(['odoo-p2']);
   });
 
   it('plans nothing for a project with no app, or one that is gone', async () => {
-    expect(await steps().RemoveProjectAppsActivity({ projectId: 'p1' })).toEqual([]);
-    expect(await steps().RemoveProjectAppsActivity({ projectId: 'nope' })).toEqual([]);
+    expect(await steps().RemoveProjectAppsActivity({ projectId: 'p1', removalId: 'r' })).toEqual([]);
+    expect(await steps().RemoveProjectAppsActivity({ projectId: 'nope', removalId: 'r' })).toEqual([]);
   });
 
   it('finds nothing to do for a project already gone', async () => {
@@ -166,10 +167,10 @@ describe('planning the destroy of apps', () => {
       { id: 'a', name: 'one', clusterId: 'system', strategy: 'helm', appType: 'wordpress', status: 'running', deploymentId: 'one1' },
       { id: 'b', name: 'two', clusterId: 'gone', strategy: 'helm', appType: 'wordpress', status: 'running', deploymentId: 'two2' },
     ] as never[];
-    const planned = await planAppDestroys(deployments, ['b'], { clusterById: async (id: string) => ({ id, name: id }) as never, handOver: async (clusterId: string) => ({ clusterId, reach: { clusterId, kind: 'koala' as const } }), logFile: () => '/l', taskQueue: 'q' }, () => 'abc123');
+    const planned = await planAppDestroys(deployments, ['b'], { clusterById: async (id: string) => ({ id, name: id }) as never, handOver: async (clusterId: string) => ({ clusterId, reach: { clusterId, kind: 'koala' as const } }), logFile: () => '/l', taskQueue: 'q' }, 'removal-1');
     expect(planned).toHaveLength(1);
     expect(planned[0]).toMatchObject({ deploymentId: 'b', taskQueue: 'q', args: { reach: { clusterId: 'gone', kind: 'koala' } } });
-    expect(planned[0]!.workflowId).toMatch(/abc123$/);
+    expect(planned[0]!.workflowId).toBe('app-destroy-b-removal-1');
   });
 
   it('hands a machine\'s app over as the machine to start, naming the app that leaves it, and no reach', async () => {
@@ -179,7 +180,7 @@ describe('planning the destroy of apps', () => {
       handOver: async (clusterId) => ({ clusterId, machine: { deviceId: 'desk' } }),
       logFile: () => '/l',
       taskQueue: 'q',
-    }, () => 'abc123');
+    }, 'removal-1');
     expect(planned[0]!.args).toMatchObject({ clusterId: 'machine-desk', clusterName: 'desk', machine: { deviceId: 'desk', leaving: 'books' } });
     expect(planned[0]!.args).not.toHaveProperty('reach');
     expect(planned[0]!.args).not.toHaveProperty('provider');
@@ -188,7 +189,7 @@ describe('planning the destroy of apps', () => {
   it('plans nothing, and says why, for an app whose cluster cannot be reached', async () => {
     const deployments = [{ id: 'b', name: 'two', clusterId: 'old', strategy: 'helm', status: 'running' }] as never[];
     const unreachable = Object.assign(new Error('old is a k3d cluster, and every cluster Koala reaches is a machine\'s'), { name: 'ClusterUnreachable' });
-    await expect(planAppDestroys(deployments, ['b'], { clusterById: async () => undefined, handOver: async () => { throw unreachable; }, logFile: () => '/l', taskQueue: 'q' }, () => 'abc123'))
+    await expect(planAppDestroys(deployments, ['b'], { clusterById: async () => undefined, handOver: async () => { throw unreachable; }, logFile: () => '/l', taskQueue: 'q' }, 'removal-1'))
       .rejects.toThrow('every cluster Koala reaches is a machine\'s');
   });
 });

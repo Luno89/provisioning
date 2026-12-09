@@ -17,6 +17,19 @@ const temporal = environmentForFile(temporalTestEnvironment);
 
 const work = (workflowId: string, type = 'AgentRunWorkflow') => ({ workflowId, type, startedAt: '2026-11-21T10:00:00.000Z' });
 
+const quietDeletion = (over: Partial<ProjectDeletionActivities> = {}): ProjectDeletionActivities => ({
+  StopProjectWorkActivity: async () => [],
+  RemoveProjectAppsActivity: async () => [],
+  AppDestroyStartedActivity: async () => undefined,
+  RemoveProjectWebhookActivity: async () => 0,
+  RemoveProjectWorkspacesActivity: async () => 0,
+  RemoveProjectSecretsActivity: async () => ({ workspace: false, readers: 0 }),
+  SweepProjectActivity: async () => ({ open: [], apps: 0, workspaces: 0, secrets: 0 }),
+  ...deletedForGood([]),
+  ArchiveProjectActivity: async () => ({ keptUntil: '2027-02-19T10:00:00.000Z' }),
+  ...over,
+});
+
 const nothingFrozen = { AwaitProjectWorkActivity: async () => ({ frozen: [], killed: [], machines: [] }), RestartWorkerActivity: async () => 'restarted' as const };
 
 async function deleting(activities: ProjectDeletionActivities, projectId: string, mode: 'archive' | 'permanent', ending: (ended: Promise<unknown>) => Promise<void>) {
@@ -43,7 +56,7 @@ describe('deleting a project for good through Temporal', () => {
       activities: { DestroyAppActivity: async (args: { name: string; namespace?: string }) => { seen.push(`destroy ${args.name} in ${args.namespace}`); return { status: 'destroyed', msg: '' }; } },
     });
     const db = await testDatabase();
-    await db.infrastructure.saveDeployment({ id: 'd1', name: 'shop', clusterId: 'c', strategy: 'helm', status: 'destroying', ownerId: 'bo', temporalWorkflowId: '' } as DeploymentMetadata);
+    await db.infrastructure.saveDeployment({ id: 'd1', name: 'shop', clusterId: 'c', strategy: 'helm', status: 'running', ownerId: 'bo' } as DeploymentMetadata);
     const real = createProjectRemovalActivities({ ...mock<ProjectRemovalDeps>(), store: db });
     let appsAsked = 0;
     const activities: ProjectDeletionActivities = {
@@ -53,7 +66,7 @@ describe('deleting a project for good through Temporal', () => {
         appsAsked += 1;
         return appsAsked > 1 ? [] : [{ deploymentId: 'd1', workflowId: `app-destroy-shop-${appsQueue}`, taskQueue: appsQueue, args: { name: 'shop', clusterId: 'c', clusterName: 'system', provider: 'k3d', strategy: 'helm', logFile: '/tmp/x.log', appType: 'odoo-project', namespace: 'shop-1a2b3c', reach: { clusterId: 'c', kind: 'koala' as const } } }];
       },
-      RemoveProjectAppStartedActivity: real.RemoveProjectAppStartedActivity,
+      AppDestroyStartedActivity: real.AppDestroyStartedActivity,
       RemoveProjectWebhookActivity: async () => { seen.push('webhook'); return 1; },
       RemoveProjectWorkspacesActivity: async () => { seen.push('workspaces'); return 1; },
       RemoveProjectSecretsActivity: async () => { seen.push('secrets'); return { workspace: true, readers: 0 }; },
@@ -103,12 +116,38 @@ describe('deleting a project for good through Temporal', () => {
     expect((await db.infrastructure.getDeployments()).find((dep) => dep.id === 'd1')?.temporalWorkflowId, 'the app names its destroy once that destroy has started').toBe(`app-destroy-shop-${appsQueue}`);
   });
 
+  it('names each app\'s destroy only once it has started, so when one fails the apps not yet reached keep their own state', async () => {
+    const appsQueue = uniqueName('delete-project-stuck');
+    const appsWorker = await testWorker(temporal.env, {
+      taskQueue: appsQueue,
+      workflows: 'DestroyAppWorkflow.ts',
+      activities: { DestroyAppActivity: async (args: { name: string }) => { if (args.name === 'first') throw ApplicationFailure.nonRetryable('the cluster refused to delete first'); return { status: 'destroyed', msg: '' }; } },
+    });
+    const db = await testDatabase();
+    await db.projects.saveProject({ id: 'p6', name: 'shop', ownerId: 'bo', appType: 'gitapp', createdAt: 'then' });
+    for (const name of ['first', 'second']) await db.infrastructure.saveDeployment({ id: name, name, clusterId: 'system', strategy: 'helm', appType: 'odoo-project', namespace: `${name}-1a2b3c`, status: 'running', ownerId: 'bo', gitappProjectId: 'p6' } as DeploymentMetadata);
+    const real = createProjectRemovalActivities({
+      ...mock<ProjectRemovalDeps>(),
+      store: db,
+      apps: { clusterById: async () => ({ id: 'system', name: 'koala', provider: 'machine', status: 'healthy' }), handOver: async (clusterId) => ({ clusterId, reach: { clusterId, kind: 'koala' } }), logFile: () => '/logs/destroy.log', taskQueue: appsQueue },
+    });
+    const activities = quietDeletion({ RemoveProjectAppsActivity: real.RemoveProjectAppsActivity, AppDestroyStartedActivity: real.AppDestroyStartedActivity });
+    const deletions = await appsWorker.runUntil(deleting(activities, 'p6', 'permanent', async (ended) => {
+      await expect(ended).rejects.toThrow();
+    }));
+    expect(latest(deletions)).toMatchObject({ phase: 'deleting', problem: 'the cluster refused to delete first', parts: { apps: { state: 'deleting' } } });
+    const apps = new Map((await db.infrastructure.getDeployments()).map((dep) => [dep.id, dep]));
+    expect(apps.get('first')).toMatchObject({ status: 'destroying', temporalWorkflowId: `app-destroy-first-${deleteProjectWorkflowId('p6')}` });
+    expect(apps.get('second'), 'an app the removal never reached is left as it was, not destroying with no workflow').toMatchObject({ status: 'running' });
+    expect(apps.get('second')).not.toHaveProperty('temporalWorkflowId');
+  });
+
   it('keeps what can be restored when asked to: stops and deletes what runs, sweeps, then archives it and deletes nothing for good', async () => {
     const seen: string[] = [];
     const activities: ProjectDeletionActivities = {
       StopProjectWorkActivity: async () => { seen.push('stop'); return []; },
       RemoveProjectAppsActivity: async () => { seen.push('apps'); return []; },
-      RemoveProjectAppStartedActivity: async () => undefined,
+      AppDestroyStartedActivity: async () => undefined,
       RemoveProjectWebhookActivity: async () => { seen.push('webhook'); return 1; },
       RemoveProjectWorkspacesActivity: async () => { seen.push('workspaces'); return 0; },
       RemoveProjectSecretsActivity: async () => { seen.push('secrets'); return { workspace: false, readers: 0 }; },
@@ -125,18 +164,10 @@ describe('deleting a project for good through Temporal', () => {
 
   it('tells the person why a part can never be deleted, and never says it is deleted', async () => {
     const seen: string[] = [];
-    const activities: ProjectDeletionActivities = {
-      StopProjectWorkActivity: async () => [],
-      RemoveProjectAppsActivity: async () => [],
-      RemoveProjectAppStartedActivity: async () => undefined,
-      RemoveProjectWebhookActivity: async () => 0,
-      RemoveProjectWorkspacesActivity: async () => 0,
-      RemoveProjectSecretsActivity: async () => ({ workspace: false, readers: 0 }),
-      SweepProjectActivity: async () => ({ open: [], apps: 0, workspaces: 0, secrets: 0 }),
+    const activities = quietDeletion({
       ...deletedForGood(seen),
       RemoveProjectRepositoriesActivity: async () => { throw ApplicationFailure.nonRetryable('Gitea refused to delete koala-bo/shop: 403'); },
-      ArchiveProjectActivity: async () => ({ keptUntil: '2027-02-19T10:00:00.000Z' }),
-    };
+    });
     const deletions = await deleting(activities, 'p3', 'permanent', async (ended) => {
       await expect(ended).rejects.toThrow();
     });
@@ -149,21 +180,14 @@ describe('deleting a project for good through Temporal', () => {
     const seen: string[] = [];
     let secretsAsked = 0;
     const since = '2026-11-21T10:05:00.000Z';
-    const activities: ProjectDeletionActivities = tellingWhenDown({
-      StopProjectWorkActivity: async () => [],
-      RemoveProjectAppsActivity: async () => [],
-      RemoveProjectAppStartedActivity: async () => undefined,
-      RemoveProjectWebhookActivity: async () => 0,
-      RemoveProjectWorkspacesActivity: async () => 0,
+    const activities: ProjectDeletionActivities = tellingWhenDown(quietDeletion({
       RemoveProjectSecretsActivity: async () => {
         secretsAsked += 1;
         if (secretsAsked === 1) throw new DependencyDownError('infisical', since, 'it cannot be reached: ECONNREFUSED');
         return { workspace: true, readers: 0 };
       },
-      SweepProjectActivity: async () => ({ open: [], apps: 0, workspaces: 0, secrets: 0 }),
       ...deletedForGood(seen),
-      ArchiveProjectActivity: async () => ({ keptUntil: '2027-02-19T10:00:00.000Z' }),
-    }, deletionToldThrough(async () => temporal.env.client));
+    }), deletionToldThrough(async () => temporal.env.client));
     const deletions = await deleting(activities, 'p4', 'permanent', async (ended) => {
       expect(await ended).toMatchObject({ archived: false });
     });

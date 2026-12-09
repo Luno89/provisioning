@@ -385,5 +385,48 @@
         ]
       }
     ]
+  },
+  {
+    "name": "account-removed",
+    "title": "An account is removed, by its owner or by an operator",
+    "entries": [
+      "apps/frontend/src/features/accounts/api.ts#removeMyAccount",
+      "apps/frontend/src/features/accounts/api.ts#removePerson"
+    ],
+    "concepts": [
+      "work",
+      "calls-out",
+      "config",
+      "kubeconfig",
+      "cluster-command",
+      "dependencies"
+    ],
+    "endings": [
+      {
+        "title": "The removal shows its progress, or why it stopped",
+        "entries": [
+          "apps/frontend/src/features/accounts/api.ts#getMyRemovalProgress"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "withdraw-app-ask",
+    "title": "Withdraw a job asked of an app that has not started",
+    "entries": [
+      "apps/frontend/src/features/infrastructure/api/deployments.ts#withdrawAsk"
+    ],
+    "concepts": [
+      "work",
+      "dependencies"
+    ],
+    "endings": [
+      {
+        "title": "Apps shows the app as it was, or gone if it never started",
+        "entries": [
+          "apps/frontend/src/features/infrastructure/api/deployments.ts#listDeployments"
+        ]
+      }
+    ]
   }
 ]

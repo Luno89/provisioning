@@ -2,7 +2,9 @@ import { Context } from '@temporalio/activity';
 import {
   type ClusterMetadata, type ProjectMetadata, type ProjectDeletionAsked, type DeploymentMetadata, type PipelineRunMetadata, CLI_CEILING,
 } from '../platform/index.js';
-import { destroyAppArgs, destroyAppWorkflowId, type DestroyAppArgs, type HandOver } from '../infrastructure/index.js';
+import { destroyAppArgs, destroyAppWorkflowId, type HandOver } from '../infrastructure/index.js';
+import { appDestroyStarted, type AppDestroyStarted, type AppToDestroy } from './app-destroy-started.js';
+export type { AppToDestroy } from './app-destroy-started.js';
 import { type Tree, type Branch, type Leaf, type PlanProposal, loadProjectScope } from '../projects/index.js';
 import type { Task } from '../engine-host/tools/tasks.js';
 import { currentMemory, type MemoryIndexing, type MemoryItem } from '../memory/index.js';
@@ -61,17 +63,14 @@ export interface AppTeardown {
   taskQueue: string;
 }
 
-export interface AppToDestroy {
-  deploymentId: string;
-  workflowId: string;
-  taskQueue: string;
-  args: DestroyAppArgs;
+export interface PlanRemovalArgs {
+  removalId: string;
 }
 
-export function planAppDestroys(deployments: readonly DeploymentMetadata[], ids: readonly string[], teardown: AppTeardown, nonce: () => string): Promise<AppToDestroy[]> {
+export function planAppDestroys(deployments: readonly DeploymentMetadata[], ids: readonly string[], teardown: AppTeardown, removalId: string): Promise<AppToDestroy[]> {
   return Promise.all(deployments.filter((deployment) => ids.includes(deployment.id)).map(async (deployment) => ({
     deploymentId: deployment.id,
-    workflowId: destroyAppWorkflowId(deployment, Date.now(), nonce()),
+    workflowId: destroyAppWorkflowId(deployment.id, removalId),
     taskQueue: teardown.taskQueue,
     args: destroyAppArgs(deployment, await teardown.clusterById(deployment.clusterId), teardown.logFile(), await teardown.handOver(deployment.clusterId)),
   })));
@@ -89,9 +88,8 @@ export interface ProjectRemovalDeps {
   memoryIndex: Pick<MemoryIndexing, 'unindex'>;
 }
 
-export interface ProjectRemovalActivities {
-  RemoveProjectAppsActivity(args: RemoveProjectArgs): Promise<AppToDestroy[]>;
-  RemoveProjectAppStartedActivity(args: { deploymentId: string; workflowId: string }): Promise<void>;
+export interface ProjectRemovalActivities extends AppDestroyStarted {
+  RemoveProjectAppsActivity(args: RemoveProjectArgs & PlanRemovalArgs): Promise<AppToDestroy[]>;
   RemoveProjectWebhookActivity(args: RemoveProjectArgs): Promise<number>;
   RemoveProjectWorkspacesActivity(args: RemoveProjectArgs): Promise<number>;
   RemoveProjectSecretsActivity(args: RemoveProjectArgs): Promise<{ workspace: boolean; readers: number }>;
@@ -114,17 +112,13 @@ export function createProjectRemovalActivities(deps: ProjectRemovalDeps): Projec
   const scopeOf = (projectId: string) => loadProjectScope(store, projectId);
 
   return {
-    async RemoveProjectAppsActivity({ projectId }) {
+    async RemoveProjectAppsActivity({ projectId, removalId }) {
       const found = await scopeOf(projectId);
       if (!found || found.scope.apps.length === 0) return [];
-      const planned = await planAppDestroys(await store.infrastructure.getDeployments(), found.scope.apps.map((app) => app.id), deps.apps, () => Math.random().toString(36).slice(2, 8));
-      for (const app of planned) await store.infrastructure.saveDeploymentInfo({ id: app.deploymentId, status: 'destroying', temporalWorkflowId: '', lastLogPath: app.args.logFile });
-      return planned;
+      return planAppDestroys(await store.infrastructure.getDeployments(), found.scope.apps.map((app) => app.id), deps.apps, removalId);
     },
 
-    async RemoveProjectAppStartedActivity({ deploymentId, workflowId }) {
-      await store.infrastructure.saveDeploymentInfo({ id: deploymentId, temporalWorkflowId: workflowId });
-    },
+    ...appDestroyStarted(store.infrastructure),
 
     RemoveProjectWebhookActivity: ({ projectId }) => deps.webhooks.unhook(projectId),
 

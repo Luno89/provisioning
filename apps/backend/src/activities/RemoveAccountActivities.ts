@@ -9,7 +9,8 @@ import { labelValue } from '../engine-host/sandboxes/workspace.js';
 import { type DeploymentMetadata, type ProjectMetadata, type RoleConfig, type UserMetadata, CLI_CEILING, holdsAccounts, innermostMessage, startedFor } from '../platform/index.js';
 import { PURGE_PROJECT_WORKFLOW, purgeNow, type OpenWork } from '../projects/index.js';
 import { cancelOpen, type ProjectWork } from './DeleteProjectActivities.js';
-import { planAppDestroys, type AppTeardown, type AppToDestroy } from './RemoveProjectActivities.js';
+import { planAppDestroys, type AppTeardown, type AppToDestroy, type PlanRemovalArgs } from './RemoveProjectActivities.js';
+import { appDestroyStarted, type AppDestroyStarted } from './app-destroy-started.js';
 
 export interface RemoveAccountArgs {
   ownerId: string;
@@ -77,14 +78,13 @@ export const NO_MESH_HERE: RemovalMesh = { removeUser: async () => ({ devices: 0
 export const removalMeshFor = (role: RoleConfig, headscale: () => RemovalMesh): RemovalMesh =>
   holdsAccounts(role) ? headscale() : NO_MESH_HERE;
 
-export interface AccountRemovalActivities {
+export interface AccountRemovalActivities extends AppDestroyStarted {
   MarkAccountRemovingActivity(args: RemoveAccountArgs): Promise<void>;
   StopAccountWorkActivity(args: RemoveAccountArgs): Promise<OpenWork[]>;
   RemoveAccountProjectsActivity(args: RemoveAccountArgs): Promise<string[]>;
   DeleteAccountProjectActivity(args: { ownerId: string; projectId: string }): Promise<void>;
   RemoveAccountKeepRunsActivity(args: { ownerId: string; keepRunsFor: string }): Promise<number>;
-  RemoveAccountAppsActivity(args: RemoveAccountArgs): Promise<AppToDestroy[]>;
-  RemoveAccountAppStartedActivity(args: { deploymentId: string; workflowId: string }): Promise<void>;
+  RemoveAccountAppsActivity(args: RemoveAccountArgs & PlanRemovalArgs): Promise<AppToDestroy[]>;
   RemoveAccountWorkspacesActivity(args: RemoveAccountArgs): Promise<string>;
   RemoveAccountSecretsActivity(args: RemoveAccountArgs): Promise<number>;
   RemoveAccountMeshActivity(args: RemoveAccountArgs): Promise<{ devices: number; user: boolean }>;
@@ -120,18 +120,14 @@ export function createAccountRemovalActivities(deps: AccountRemovalDeps): Accoun
       return (await deps.store.engine.reownRuns(ownerId, keepRunsFor)) + (await deps.store.files.reownRunFiles(ownerId, keepRunsFor));
     },
 
-    async RemoveAccountAppsActivity({ ownerId }) {
+    async RemoveAccountAppsActivity({ ownerId, removalId }) {
       const deployments = await deps.store.infrastructure.getDeployments();
       const owned = deployments.filter((deployment) => deployment.ownerId === ownerId).map((deployment) => deployment.id);
       if (owned.length === 0) return [];
-      const planned = await planAppDestroys(deployments, owned, deps.apps, () => Math.random().toString(36).slice(2, 8));
-      for (const app of planned) await deps.store.infrastructure.saveDeploymentInfo({ id: app.deploymentId, status: 'destroying', temporalWorkflowId: '', lastLogPath: app.args.logFile });
-      return planned;
+      return planAppDestroys(deployments, owned, deps.apps, removalId);
     },
 
-    async RemoveAccountAppStartedActivity({ deploymentId, workflowId }) {
-      await deps.store.infrastructure.saveDeploymentInfo({ id: deploymentId, temporalWorkflowId: workflowId });
-    },
+    ...appDestroyStarted(deps.store.infrastructure),
 
     async RemoveAccountWorkspacesActivity({ ownerId }) {
       const result = await deps.kube(['delete', 'namespace', '-l', `koala.dev/owner=${labelValue(ownerId)}`, '--wait=true', `--timeout=${CLI_CEILING}`]);

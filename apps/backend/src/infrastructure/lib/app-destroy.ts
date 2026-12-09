@@ -43,6 +43,6 @@ export function destroyAppArgs(
   };
 }
 
-export function destroyAppWorkflowId(deployment: Pick<DeploymentMetadata, 'name'>, now: number, nonce: string): string {
-  return `app-destroy-${deployment.name}-${now}-${nonce}`;
+export function destroyAppWorkflowId(deploymentId: string, removalId: string): string {
+  return `app-destroy-${deploymentId}-${removalId}`;
 }

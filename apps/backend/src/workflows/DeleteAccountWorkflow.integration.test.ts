@@ -74,7 +74,7 @@ describe('removing an account through Temporal', () => {
     const clusterQueue = uniqueName('remove-account-apps');
     const destroyed: string[] = [];
     const db = await testDatabase();
-    await db.infrastructure.saveDeployment({ id: 'd1', name: 'shop', clusterId: 'c', strategy: 'helm', status: 'destroying', ownerId: 'eve', temporalWorkflowId: '' } as DeploymentMetadata);
+    await db.infrastructure.saveDeployment({ id: 'd1', name: 'shop', clusterId: 'c', strategy: 'helm', status: 'running', ownerId: 'eve' } as DeploymentMetadata);
     const real = createAccountRemovalActivities({ ...mock<AccountRemovalDeps>(), store: db });
     const clusterWorker = await testWorker(temporal.env, {
       taskQueue: clusterQueue,
@@ -84,7 +84,7 @@ describe('removing an account through Temporal', () => {
     const app = { name: 'shop', clusterId: 'c', clusterName: 'system', provider: 'k3d', strategy: 'helm', logFile: '/tmp/x.log', appType: 'odoo-project', namespace: 'shop-1a2b3c', reach: { clusterId: 'c', kind: 'koala' as const } };
     await clusterWorker.runUntil(removingAccounts(temporal.env, fakeRemovalSteps(seen, {
       RemoveAccountAppsActivity: async () => { seen.push('apps'); return [{ deploymentId: 'd1', workflowId: `app-destroy-shop-${clusterQueue}`, taskQueue: clusterQueue, args: app }]; },
-      RemoveAccountAppStartedActivity: real.RemoveAccountAppStartedActivity,
+      AppDestroyStartedActivity: real.AppDestroyStartedActivity,
     }), async (workflows) => {
       await workflows.start(DELETE_ACCOUNT_WORKFLOW, removeAccountWorkflowId('eve'), [{ ownerId: 'eve' }], 'eve');
       expect(await temporal.env.client.workflow.getHandle(removeAccountWorkflowId('eve')).result()).toMatchObject({ apps: 1 });
@@ -92,6 +92,34 @@ describe('removing an account through Temporal', () => {
     expect(destroyed).toEqual(['shop in shop-1a2b3c']);
     expect((await db.infrastructure.getDeployments()).find((dep) => dep.id === 'd1')?.temporalWorkflowId, 'the app names its destroy once that destroy has started').toBe(`app-destroy-shop-${clusterQueue}`);
     expect(seen.slice(0, 7)).toEqual(['mark', 'workflows', 'projects', 'repositories', 'apps', 'destroyed', 'workspaces']);
+  });
+
+  it('names each app\'s destroy only once it has started, so when one fails the apps not yet reached keep their own state', async () => {
+    const clusterQueue = uniqueName('remove-account-stuck');
+    const db = await testDatabase();
+    for (const name of ['first', 'second']) await db.infrastructure.saveDeployment({ id: name, name, clusterId: 'system', strategy: 'helm', appType: 'odoo-project', namespace: `${name}-1a2b3c`, status: 'running', ownerId: 'fay' } as DeploymentMetadata);
+    const real = createAccountRemovalActivities({
+      ...mock<AccountRemovalDeps>(),
+      store: db,
+      apps: { clusterById: async () => ({ id: 'system', name: 'koala', provider: 'machine', status: 'healthy' }), handOver: async (clusterId) => ({ clusterId, reach: { clusterId, kind: 'koala' } }), logFile: () => '/logs/destroy.log', taskQueue: clusterQueue },
+    });
+    const clusterWorker = await testWorker(temporal.env, {
+      taskQueue: clusterQueue,
+      workflows: 'DestroyAppWorkflow.ts',
+      activities: { DestroyAppActivity: async (args: { name: string }) => { if (args.name === 'first') throw ApplicationFailure.nonRetryable('the cluster refused to delete first'); return { status: 'destroyed', msg: '' }; } },
+    });
+    await clusterWorker.runUntil(removingAccounts(temporal.env, fakeRemovalSteps([], {
+      RemoveAccountAppsActivity: real.RemoveAccountAppsActivity,
+      AppDestroyStartedActivity: real.AppDestroyStartedActivity,
+    }), async (workflows) => {
+      await workflows.start(DELETE_ACCOUNT_WORKFLOW, removeAccountWorkflowId('fay'), [{ ownerId: 'fay' }], 'fay');
+      await expect(temporal.env.client.workflow.getHandle(removeAccountWorkflowId('fay')).result()).rejects.toThrow();
+      expect(await workflows.state(removeAccountWorkflowId('fay'))).toEqual({ state: 'failed', reason: 'the cluster refused to delete first' });
+    }));
+    const apps = new Map((await db.infrastructure.getDeployments()).map((dep) => [dep.id, dep]));
+    expect(apps.get('first')).toMatchObject({ status: 'destroying', temporalWorkflowId: `app-destroy-first-${removeAccountWorkflowId('fay')}` });
+    expect(apps.get('second'), 'an app the removal never reached is left as it was, not destroying with no workflow').toMatchObject({ status: 'running' });
+    expect(apps.get('second')).not.toHaveProperty('temporalWorkflowId');
   });
 
   it('tells root, when root asked for it, each run it stops with its real state, each thing it deletes, and that the owner is deleted only at the end', async () => {
