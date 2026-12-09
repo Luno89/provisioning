@@ -76,7 +76,7 @@ async function slowToStart(): Promise<string> {
 
 dependencyContract(temporalDependency, {
   ctx,
-  place: async () => testTemporalPlace(join(await folder(), 'temporal')),
+  place: async (lives) => testTemporalPlace(join(await folder(lives), 'temporal')),
   own: ['default', 'temporal-system'],
   stamped: { mark: 'k0000aaaa', names: ['k0000aaaa-one', 'k0000aaaa-two', 'k1111bbbb-other'] },
   emptyMarkRefused: 'a wipe scoped by an empty stamp would delete every namespace; name the stamp, or no scope to wipe everything',

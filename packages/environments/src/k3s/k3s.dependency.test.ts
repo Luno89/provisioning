@@ -49,7 +49,7 @@ const readyz = (kubeconfig: string): Promise<string> => new Promise((done, faile
 
 dependencyContract(k3s, {
   ctx,
-  place: async () => testK3sPlace(join(await folder(), 'k3s')),
+  place: async (lives) => testK3sPlace(join(await folder(lives), 'k3s')),
   own: K3S_OWN_NAMESPACES,
   stamped: { mark: 'k0000aaaa', names: ['k0000aaaa-one', 'k0000aaaa-two', 'k1111bbbb-other', 'koala'] },
   emptyMarkRefused: 'a wipe scoped by an empty stamp would remove every namespace; name the stamp, or no scope to wipe everything',

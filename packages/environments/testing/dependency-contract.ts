@@ -5,6 +5,7 @@ import { memoryReporter } from '@koala/provision/testing';
 import { recordOf, type Dependency } from '../src/dependency.js';
 import { stepOf, type WorldContext } from '../src/registry.js';
 import { alive } from '../src/run.js';
+import type { Lives } from './scratch.js';
 
 export interface Stamped {
   mark: string;
@@ -13,7 +14,7 @@ export interface Stamped {
 
 export interface ContractHarness<Place extends Record<string, string>> {
   ctx: WorldContext;
-  place(): Promise<Place>;
+  place(lives: Lives): Promise<Place>;
   own: readonly string[];
   stamped: Stamped;
   emptyMarkRefused: string;
@@ -36,8 +37,8 @@ const answerOf = (port: number): Promise<string> => new Promise((done) => {
 interface SetUp<Place> { place: Place; step: Step<WorldContext>; pid: number }
 
 export function dependencyContract<Place extends Record<string, string>>(dependency: Dependency<Place>, harness: ContractHarness<Place>): void {
-  async function setUp(applied: Step<WorldContext>[]): Promise<SetUp<Place>> {
-    const place = await harness.place();
+  async function setUp(applied: Step<WorldContext>[], lives: Lives): Promise<SetUp<Place>> {
+    const place = await harness.place(lives);
     const step = dependency.step(place);
     applied.push(step);
     await runSteps([step], harness.ctx, memoryReporter());
@@ -55,7 +56,7 @@ export function dependencyContract<Place extends Record<string, string>>(depende
   describe(`${dependency.title}, as every dependency is, set up once for the cases that use it running`, () => {
     const applied: Step<WorldContext>[] = [];
     let running: SetUp<Place> | undefined;
-    beforeAll(async () => { running = await setUp(applied); });
+    beforeAll(async () => { running = await setUp(applied, 'file'); });
     afterEach(async () => {
       if (running) await wipeSteps([running.step], harness.ctx, memoryReporter(), {});
     });
@@ -112,7 +113,7 @@ export function dependencyContract<Place extends Record<string, string>>(depende
     });
 
     it('names every key its place lacks', async () => {
-      const keys = Object.keys(await harness.place());
+      const keys = Object.keys(await harness.place('case'));
       expect(keys.length).toBeGreaterThan(0);
       let refused = '';
       try {
@@ -124,14 +125,14 @@ export function dependencyContract<Place extends Record<string, string>>(depende
     });
 
     it('is set up from nothing, ready by its own check, and runs', async () => {
-      const { place, step, pid } = await setUp(applied);
+      const { place, step, pid } = await setUp(applied, 'case');
       expect(await step.check(harness.ctx, quiet)).toEqual({ done: true });
       expect(await alive(pid)).toBe(true);
       expect(harness.left(place)).toBe(true);
     });
 
     it('is removed, the process it started gone, its addresses refusing and nothing left on disk, and removed again without fault once absent', async () => {
-      const { place, step, pid } = await setUp(applied);
+      const { place, step, pid } = await setUp(applied, 'case');
       await removeSteps([step], harness.ctx, memoryReporter());
       await expectGone(place, pid);
       await removeSteps([step], harness.ctx, memoryReporter());
@@ -139,7 +140,7 @@ export function dependencyContract<Place extends Record<string, string>>(depende
     });
 
     it('is rebuilt from its recorded place alone and removed by it, as a later run removes what a killed one left', async () => {
-      const place = await harness.place();
+      const place = await harness.place('case');
       const recorded = recordOf(dependency, { ...place });
       const rebuilt = await stepOf(recorded);
       applied.push(rebuilt);
@@ -152,7 +153,7 @@ export function dependencyContract<Place extends Record<string, string>>(depende
     });
 
     it('is removed without fault by its recorded place when nothing of it was ever made', async () => {
-      const place = await harness.place();
+      const place = await harness.place('case');
       await (await stepOf(recordOf(dependency, { ...place }))).remove(harness.ctx, quiet);
       expect(harness.left(place)).toBe(false);
     });

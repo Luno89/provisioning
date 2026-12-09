@@ -35,7 +35,7 @@ const pidOf = async (name: string): Promise<number | undefined> => {
 
 dependencyContract(caddy, {
   ctx,
-  place: async () => testCaddyPlace(join(await folder(), 'caddy')),
+  place: async (lives) => testCaddyPlace(join(await folder(lives), 'caddy')),
   own: [],
   stamped: { mark: 'k0000aaaa', names: ['k0000aaaa-one', 'k0000aaaa-two', 'k1111bbbb-other', 'plain'] },
   emptyMarkRefused: 'a wipe scoped by an empty stamp would remove every route; name the stamp, or no scope to wipe everything',
