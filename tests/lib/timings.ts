@@ -90,6 +90,10 @@ export type Tier = Layer | 'integration';
 
 export const TEST_BUDGET: Record<Tier, number> = { unit: 1, component: 10, contract: 10, dependency: 60, container: 60, integration: 30 };
 
+const LAYER_IN_NAME = new RegExp(`\\.(${Object.keys(TEST_BUDGET).filter((tier) => tier !== 'unit').join('|')})\\.test\\.`);
+
+export const withoutLayer = (file: string): string => file.replace(LAYER_IN_NAME, '.test.');
+
 export const LAYER_BUDGET: Record<Tier, number> = { unit: 120, component: 300, contract: 300, dependency: 900, container: 900, integration: 900 };
 
 const TIER_NAME: Record<Tier, string> = {

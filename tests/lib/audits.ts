@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { basename, dirname } from 'node:path';
+import { withoutLayer } from './timings.js';
 
 export const AUDITS_DIR = 'tests/audits';
 export const FAILURES_FILE = 'tests/test-failures.json';
@@ -31,8 +32,17 @@ export function auditOwed(failed: readonly Failure[], auditedAt: string | undefi
   return since.length >= AUDIT_AFTER;
 }
 
+const latest = (times: readonly (string | undefined)[]): string | undefined =>
+  times.filter((time): time is string => time !== undefined).sort((a, b) => Date.parse(a) - Date.parse(b)).at(-1);
+
 export function owedAudits(failures: Failures, auditedAt: (name: string) => string | undefined): string[] {
-  return Object.entries(failures).filter(([name, failed]) => auditOwed(failed, auditedAt(name))).map(([name]) => name).sort();
+  const lastFailed = (name: string): number => Date.parse(latest((failures[name] ?? []).map(({ at }) => at)) ?? '');
+  const ofTest = new Map<string, string[]>();
+  for (const name of Object.keys(failures)) ofTest.set(withoutLayer(name), [...(ofTest.get(withoutLayer(name)) ?? []), name]);
+  return [...ofTest.values()]
+    .filter((names) => auditOwed(names.flatMap((name) => failures[name] ?? []), latest(names.map(auditedAt))))
+    .map((names) => [...names].sort((a, b) => lastFailed(a) - lastFailed(b)).at(-1)!)
+    .sort();
 }
 
 export function auditRefusal(owed: readonly string[]): string | undefined {

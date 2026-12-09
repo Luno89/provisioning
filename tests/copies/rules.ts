@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import ts from 'typescript';
+import { withoutLayer } from '../lib/timings.js';
 
 export type Scope = 'src' | 'tests';
 export interface Side { file: string; start: number; end: number }
@@ -51,8 +52,6 @@ const partsOf = (key: string): { scope: string; files: [string, string]; hash: s
   const at = KEY.exec(key);
   return at ? { scope: at[1]!, files: [at[2]!, at[3]!], hash: at[4]! } : undefined;
 };
-
-const withoutLayer = (file: string): string => file.replace(/\.(component|contract|dependency|container|integration)\.test\./, '.test.');
 
 export function movedIn(baseline: Baseline, found: readonly Copy[]): { baseline: Baseline; moves: Move[] } {
   const now = counted(found);
