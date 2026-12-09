@@ -23,7 +23,7 @@ describe('a cluster of a test file\'s own', () => {
     const access = new ClusterAccess({ here: { koalaMachineId: 'desk', root: false }, folder: mkdtempSync(join(tmpdir(), 'koala-private-cluster-access-')), processes: nodeProcesses, streams: nodeStreams, tools: CLUSTER_TOOL_PATHS, serviceAccount: cluster.account });
     const own = access.own();
 
-    expect(cluster.namespace).toMatch(new RegExp(`^${runStamp(process.env)}-[0-9a-f]{10}-vc-private-cluster$`));
+    expect(cluster.namespace).toMatch(new RegExp(`^${runStamp(process.env)}-[0-9a-f]{10}[0-9a-z]+-vc-private-cluster$`));
     expect(await namespacesOf(shared)).toContain(cluster.namespace);
     const sharedAccess = new ClusterAccess({ here: { koalaMachineId: 'desk', root: false }, folder: mkdtempSync(join(tmpdir(), 'koala-private-cluster-shared-')), processes: nodeProcesses, streams: nodeStreams, tools: CLUSTER_TOOL_PATHS, serviceAccount: inject('k3s').account });
     expect(await controlPlaneGone(sharedAccess, cluster.namespace)).toBeUndefined();
