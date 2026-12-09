@@ -984,7 +984,8 @@ export const DECISIONS: Decision[] = [
     words: [
       { at: '2026-12-09T00:54', text: "1 - can we keep track of dependencies behaviour and do the netflix style backoff timeout we've implemented other places?" },
       { at: '2026-12-09T00:56', text: "starting estimate in the app's description, go ahead" },
+      { at: '2026-12-09T01:00', text: 'probably should be per machine' },
     ],
-    reading: 'The owner\'s exception to only truly final signals, a learned clock: Koala records how each thing behaves (time from start to ready, crashes before ready, how long what it depends on takes), per app and version, as history shown to the person. A crash loop is not ready while it has crashed for less than twice its usual time to ready, as the in-flight limit takes its tolerance; past that, crashing the same way twice (same exit code, same last log line) is final, saying both. The usual time is learned slowly; the first time, the app\'s own description gives the starting estimate. Taking longer than usual goes to Needs attention without ending anything.',
+    reading: 'The owner\'s exception to only truly final signals, a learned clock: Koala records how each thing behaves (time from start to ready, crashes before ready, how long what it depends on takes), per app and version on each machine (asked per machine or shared across the person\'s machines: per machine), as history shown to the person. A crash loop is not ready while it has crashed for less than twice its usual time to ready, as the in-flight limit takes its tolerance; past that, crashing the same way twice (same exit code, same last log line) is final, saying both. The usual time is learned slowly; the first time, the app\'s own description gives the starting estimate. Taking longer than usual goes to Needs attention without ending anything.',
   },
 ];
