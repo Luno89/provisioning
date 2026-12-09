@@ -1,6 +1,7 @@
 import { SHARED_VARIABLE } from '@koala/engine-core/testing/shared';
 import { RUN_VARIABLE } from '@koala/environments';
 import { GROUP, RUN_PID } from '../lib/test-runs.js';
+import { SETUP_LIMIT_ASKED } from '../lib/timings.js';
 import { RECORD_VARIABLE } from './own-dependencies.js';
 import { TIMED_LOCK_HELD, TIMED_LOCKS } from './timed-lock.js';
 
@@ -25,6 +26,7 @@ export const OUTER_RUN_VARIABLES: readonly string[] = [
   SHARED_VARIABLE,
   TIMED_LOCK_HELD,
   TIMED_LOCKS,
+  SETUP_LIMIT_ASKED,
 ];
 
 export type InnerEnv = Record<string, string | undefined>;

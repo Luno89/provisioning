@@ -7,6 +7,7 @@ import { RUN_NEEDS, THIS_CHECKOUT } from '@koala/provision/testing';
 import { appliedStep, DISK_TESTS, RUN_VARIABLE, runEnv, runFolder, runFolderStep, runOf, runOfEnv, TESTS_FOLDER, type RemovableWhenAbsent, type StepRecord, type TestRun, type WorldContext } from '../src/index.js';
 import { planSaid, planWorld } from '../src/plan.js';
 import { goneRunsOf, LEFTOVERS_ID, leftoversStep, strayActions, type LeftoversOptions } from './leftovers.js';
+import { namingSteps } from './setup-step.js';
 
 export type Say = (text: string) => void;
 
@@ -19,7 +20,7 @@ async function planned(steps: readonly Step<WorldContext>[], ctx: WorldContext, 
   if (actions.length > 0) say(planSaid(actions));
 }
 
-const reporter = terminalReporter({ write: (text: string) => process.stderr.write(text) });
+const reporter = namingSteps(terminalReporter({ write: (text: string) => process.stderr.write(text) }));
 
 export interface WorldOptions extends LeftoversOptions {
   sweep?: boolean;

@@ -33,17 +33,19 @@ describe('the projects a workspace gets', () => {
     const test = projects.find((one) => one.test?.name === name)?.test;
     const names = (files: unknown): string[] => (Array.isArray(files) ? files : [files]).map((file) => String(file).split('/').pop() ?? '');
     expect(names(test?.setupFiles)).toContain('own-dependencies.ts');
-    expect(names(test?.globalSetup)[0]).toBe('own-dependencies-setup.ts');
+    expect(names(test?.globalSetup)[1]).toBe('own-dependencies-setup.ts');
   });
 
-  it.each([['unit', 1_000, 1_000], ['component', 10_000, 10_000], ['contract', 10_000, 10_000], ['dependency', 60_000, 120_000], ['container', 60_000, 120_000], ['integration', 30_000, 30_000]] as const)('stop a %s test the moment it passes its budget and its shared setup at its setup budget in a plain run', (name, limit, setup) => {
-    const test = tiers({ include: ['src/**/*.test.ts'], run: 'plain' }).find((one) => one.test?.name === name)?.test;
-    expect([test?.testTimeout, test?.hookTimeout]).toEqual([limit, setup]);
+  it.each([['unit', 10_000], ['component', 60_000], ['contract', 60_000], ['dependency', 300_000], ['container', 300_000], ['integration', 300_000]] as const)('stop a %s test or hook only at its hang limit, whatever run it is in', (name, limit) => {
+    const test = projects.find((one) => one.test?.name === name)?.test;
+    expect([test?.testTimeout, test?.hookTimeout]).toEqual([limit, limit]);
   });
 
-  it.each([['unit', 10_000, 10_000], ['component', 10_000, 10_000], ['integration', 30_000, 30_000]] as const)('stop a %s test at its hang limit or budget and its shared setup at its setup budget in the coverage gather', (name, limit, setup) => {
-    const test = tiers({ include: ['src/**/*.test.ts'], run: 'coverage' }).find((one) => one.test?.name === name)?.test;
-    expect([test?.testTimeout, test?.hookTimeout]).toEqual([limit, setup]);
+  it.each(['unit', 'component', 'contract', 'dependency', 'container', 'integration'])('hold the %s layer\'s whole global setup, its optional setups included, to the setup hang limit', (name) => {
+    const mail = { optional: { mail: { globalSetup: './mail-setup.ts' } } };
+    const setups = tiers({ include: ['src/**/*.test.ts'], component: mail, contract: mail, dependency: mail, container: mail, integration: mail }).find((one) => one.test?.name === name)?.test?.globalSetup;
+    const files = (Array.isArray(setups) ? setups : []).map((file) => String(file).split('/').pop());
+    expect([files[0], files.at(-1)]).toEqual(['setup-limit-start.ts', 'setup-limit-end.ts']);
   });
 
   it('give a plain *.test file to unit alone', () => {
