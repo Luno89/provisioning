@@ -959,4 +959,13 @@ export const DECISIONS: Decision[] = [
     ],
     reading: 'Asked: the k3s description in packages/environments, like packages/provision before it, runs kubectl itself because ClusterAccess lives in the backend and packages cannot import apps; move the part of ClusterAccess that runs kubectl and helm into a package so all three share one, or write an exception into the rule? Move what can be moved: the part that runs kubectl and helm against a cluster becomes one package that ClusterAccess, provision and environments all use, and the lint rule stays that nothing else runs them.',
   },
+  {
+    id: 'readiness-never-only-final-signals',
+    subject: 'what ends a wait for something that will never be ready, and how Kubernetes readiness is judged',
+    terms: ['only truly final signals', 'go watcher poc'],
+    words: [
+      { at: '2026-12-09T00:26', text: 'only truly final signals, do the go watcher poc' },
+    ],
+    reading: 'Asked: Kubernetes tools (kstatus, behind Helm 4 and Flux) settle "ready" but end a wait that can never succeed with the caller\'s timeout or the Deployment progress deadline; accept that deadline as the one clock, or only truly final signals? Only truly final signals: a crash loop, a pod that cannot be scheduled, a failed Job, an image that does not exist or is not authorized; anything else stays not ready yet with why, until the person acts. Next: a proof of concept of a pinned build of the Go kstatus watcher reporting to Koala, run against a real k3s with each failure caused for real.',
+  },
 ];
