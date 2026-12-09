@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { gatherEnv, judgedGather, type Gathered } from './artifacts.js';
+import { failedReport, gatherEnv, judgedGather, type Gathered } from './artifacts.js';
 
 const gathered: Gathered = { artifact: 'in-process', source: 'abc', commit: '698bc7368c21', at: '2026-11-23T12:31:00.000Z', workspaces: ['backend'], complete: true, timings: {} };
 
@@ -25,5 +25,12 @@ describe('the environment the gather runs tests in', () => {
 
   it('gathers nothing when the run is not covered, whatever the shell carried', () => {
     expect(gatherEnv({ PATH: '/bin', COUPLING_COVERAGE: '/old', TEMPORAL_DEBUG: '1' }, undefined)).toEqual({ PATH: '/bin' });
+  });
+});
+
+describe('what a failed workspace gather says', () => {
+  it('names each failing file and test under the workspace, and says so when the run recorded none', () => {
+    expect(failedReport('backend', 'a.test.ts > one: boom\nb.test.ts: setup broke\n')).toBe('backend failed in:\n  a.test.ts > one: boom\n  b.test.ts: setup broke');
+    expect(failedReport('backend', '')).toBe('backend failed with no failing test or file recorded: read its log');
   });
 });

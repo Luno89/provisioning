@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, openSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, openSync, readFileSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { commitOf, gatherEnv, HASHED_PATHS, OUT, record, ROOT, runsOf, sourceOf, type Timing } from './artifacts.js';
+import { commitOf, failedReport, FAILED_NAMES, gatherEnv, HASHED_PATHS, OUT, record, ROOT, runsOf, sourceOf, type Timing } from './artifacts.js';
 import { fileHashes } from './impact.js';
 import { watchQuiet } from '../lib/quiet-watch.js';
 import { WORKSPACES, type Workspace } from './workspaces.js';
@@ -16,18 +16,20 @@ function optionsFrom(args: readonly string[]): Options {
   return { only, out: resolve(value('--out') ?? OUT), cost: args.includes('--cost') };
 }
 
-function suite(workspace: Workspace, log: string, coverage: string | undefined): { seconds: number; passed: boolean } {
+function suite(workspace: Workspace, log: string, coverage: string | undefined): { seconds: number; passed: boolean; failed: string } {
+  const failedNames = `${log}.failed`;
+  rmSync(failedNames, { force: true });
   const started = Date.now();
   const output = openSync(log, 'w');
   const env = gatherEnv(process.env, coverage);
   const watch = watchQuiet({ progress: true });
   let ran;
   try {
-    ran = spawnSync('npm', ['run', 'test'], { cwd: join(ROOT, workspace.folder), env: { ...env, ...watch.env }, stdio: ['ignore', output, output] });
+    ran = spawnSync('npm', ['run', 'test'], { cwd: join(ROOT, workspace.folder), env: { ...env, ...watch.env, [FAILED_NAMES]: failedNames }, stdio: ['ignore', output, output] });
   } finally {
     watch.stop();
   }
-  return { seconds: Math.round((Date.now() - started) / 100) / 10, passed: ran.status === 0 };
+  return { seconds: Math.round((Date.now() - started) / 100) / 10, passed: ran.status === 0, failed: existsSync(failedNames) ? readFileSync(failedNames, 'utf8') : '' };
 }
 
 const options = optionsFrom(process.argv.slice(2));
@@ -46,6 +48,8 @@ for (const workspace of options.only) {
   const plain = options.cost ? suite(workspace, join(folder, `${workspace.name}-plain.log`), undefined) : undefined;
   timings[workspace.name] = { seconds: covered.seconds, passed: covered.passed, ...(plain ? { plainSeconds: plain.seconds } : {}) };
   if (!process.stdout.isTTY) console.log(`${workspace.name}: ${covered.passed ? 'passed' : 'FAILED'} in ${covered.seconds}s with coverage${plain ? `, ${plain.seconds}s without` : ''}`);
+  if (!covered.passed) console.log(failedReport(workspace.name, covered.failed));
+  if (plain && !plain.passed) console.log(failedReport(`${workspace.name} without coverage`, plain.failed));
 }
 
 if (sourceOf() !== source) throw new Error('the code changed while it was gathered, so what was gathered is not kept: gather again');

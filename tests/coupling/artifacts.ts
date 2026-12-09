@@ -59,6 +59,13 @@ export function gatherEnv(base: NodeJS.ProcessEnv, coverage: string | undefined)
   delete env.TEMPORAL_DEBUG;
   return coverage ? { ...env, COUPLING_COVERAGE: coverage } : env;
 }
+export const FAILED_NAMES = 'KOALA_FAILED_NAMES';
+
+export function failedReport(workspace: string, named: string): string {
+  const lines = named.split('\n').filter(Boolean);
+  return lines.length === 0 ? `${workspace} failed with no failing test or file recorded: read its log` : `${workspace} failed in:\n${lines.map((line) => `  ${line}`).join('\n')}`;
+}
+
 const gatheredFile = (out: string, artifact: Artifact): string => join(out, artifact, 'gathered.json');
 
 export function gatheredIn(out: string): Partial<Record<Artifact, Gathered>> {
