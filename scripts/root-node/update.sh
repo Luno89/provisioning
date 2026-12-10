@@ -259,8 +259,8 @@ fi
 # points at later — and so rolling back to a bare SHA works the same way as deploying a tag.
 # Side effect: bootstrap.sh's `git pull --ff-only` no longer applies, which is why it only warns.
 git rev-parse -q --verify "${REF}^{commit}" >/dev/null || die "Could not check out '${REF}': this root's repository has no such commit. Nothing was changed."
-for piece in scripts/root-node/harden-host.sh scripts/root-node/k3s.sh scripts/root-node/checks.sh scripts/root-node/units.sh scripts/root-node/root-telemetry.sh scripts/root-node/dns.ts; do
-  git cat-file -e "${REF}:${piece}" 2>/dev/null || die "Refusing ${REF}: it has no ${piece}, which root's update runs. Nothing was changed."
+for piece in harden-host.sh k3s.sh checks.sh units.sh root-telemetry.sh dns.ts; do
+  git cat-file -e "${REF}:scripts/root-node/${piece}" 2>/dev/null || die "Refusing ${REF}: it has no scripts/root-node/${piece}, which root's update runs. Nothing was changed."
 done
 git clean -fdqX packages/cdktf-infra/.gen
 git checkout --detach "$REF" || die "Could not check out '${REF}'"
