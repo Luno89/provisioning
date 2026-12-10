@@ -119,6 +119,8 @@ export const sweepStoppedLine = (seconds: number, step: string | undefined): str
 export const setupStoppedLine = (layer: string, seconds: number, step: string | undefined): string =>
   `the ${layer} layer's global setup was stopped at ${shown(seconds)}, its hang limit, ${step === undefined ? 'outside any named step' : `in its step ${step}`}`;
 
+export const OVER_BUDGET = 'KOALA_OVER_BUDGET';
+
 export const REPORTED = 'over budget (reported until a baseline)';
 
 const setupBudgetOf = (tier: Tier): number => SETUP_BUDGET[tier] ?? TEST_BUDGET[tier];

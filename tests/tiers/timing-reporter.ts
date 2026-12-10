@@ -1,6 +1,7 @@
+import { appendFileSync } from 'node:fs';
 import { relative, resolve } from 'node:path';
 import type { Reporter, ReportedHookContext, TestCase, TestModule } from 'vitest/node';
-import { keepTimings, overBudget, setupOverBudget, stoppedLine, tierOf } from '../lib/timings.js';
+import { keepTimings, OVER_BUDGET, overBudget, setupOverBudget, stoppedLine, tierOf } from '../lib/timings.js';
 
 const ROOT = resolve(import.meta.dirname, '..', '..');
 
@@ -60,6 +61,8 @@ export default class TimingReporter implements Reporter {
     });
     const over = [...overBudget(tests), ...setupOverBudget(setups)];
     if (over.length > 0) console.log(`\nover budget, reported until each layer has a baseline:\n${lines(over)}`);
+    const overFile = process.env[OVER_BUDGET];
+    if (overFile && over.length > 0) appendFileSync(overFile, over.map((line) => `${line}\n`).join(''));
     const timings = process.env.KOALA_GATE_TIMINGS;
     const commit = process.env.KOALA_GATE_COMMIT;
     if (!timings || !commit) return;

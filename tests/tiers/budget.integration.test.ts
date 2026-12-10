@@ -79,6 +79,13 @@ describe('a test that passes past its speed budget', () => {
     expect(existsSync(names) ? readFileSync(names, 'utf8') : '').toBe('');
   });
 
+  it('writes what ran past its budget to the file a gather asks for, one line each', async () => {
+    const over = join(aPlace(), 'over-budget.txt');
+    const ran = await fixture('slow.unit.fixture.ts', { KOALA_OVER_BUDGET: over });
+    expect(ran.code, ran.stdout + ran.stderr).toBe(0);
+    expect(readFileSync(over, 'utf8')).toMatch(/^tests\/tiers\/fixture-budget\/slow\.unit\.fixture\.ts > a test that passes slowly > works past its budget before it ends: 1\.\d s, past the 1 s budget of a unit test, over budget \(reported until a baseline\)\n$/);
+  });
+
   it('passes when its file\'s shared setup takes past its budget, and the run reports the file with that setup\'s time', async () => {
     const ran = await fixture('slow-setup.unit.fixture.ts');
     expect(ran.code, ran.stdout + ran.stderr).toBe(0);
