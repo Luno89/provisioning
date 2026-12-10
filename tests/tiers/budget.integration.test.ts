@@ -14,6 +14,7 @@ const TSX = join(CHECKOUT, 'node_modules', '.bin', 'tsx');
 const BUDGET = join(import.meta.dirname, 'fixture-budget');
 const LAYER_RUN = join(import.meta.dirname, 'fixture-layer-run');
 const SETUP_HANGS = join(import.meta.dirname, 'fixture-setup-hangs');
+const TEARDOWN_HANGS = join(import.meta.dirname, 'fixture-teardown-hangs');
 const aPlace = freshPlaces('budget-');
 
 const alive = (pid: number): boolean => {
@@ -67,6 +68,14 @@ describe('a layer\'s global setup that never ends', () => {
     const ran = await here.run({ command: VITEST, args: ['run', '--project', 'unit'], cwd: SETUP_HANGS, env: { ...quietly(), [SETUP_LIMIT_ASKED]: '2' } });
     expect(ran.code).toBe(1);
     expect(ran.stdout + ran.stderr).toContain('the unit layer\'s global setup was stopped at 2 s, its hang limit, in its step a setup that never ends › waiting for something that never comes');
+  });
+});
+
+describe('a layer\'s global setup whose teardown never ends', () => {
+  it('is stopped at its hang limit, naming the layer and the setup whose teardown it was in', async () => {
+    const ran = await here.run({ command: VITEST, args: ['run', '--project', 'unit'], cwd: TEARDOWN_HANGS, env: { ...quietly(), [SETUP_LIMIT_ASKED]: '2' } });
+    expect(ran.code).toBe(1);
+    expect(ran.stdout + ran.stderr).toContain('the unit layer\'s global setup teardown was stopped at 2 s, its hang limit, in its step a setup whose teardown never ends');
   });
 });
 
