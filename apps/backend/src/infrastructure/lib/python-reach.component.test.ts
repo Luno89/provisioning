@@ -104,6 +104,29 @@ describe('a Python program in a pod asks over HTTP with a limit on connecting, n
     expect((await asked(`${redirecting}away`)).stdout).toContain('answered 200 token not sent');
     expect((await asked(`${redirecting}here`)).stdout).toContain('answered 200 token sent');
   });
+
+  it('never hands the token to another port on the same host', async () => {
+    const otherPort = await serving((res, req) => res.end(`token ${req.headers.authorization ? 'sent' : 'not sent'}`));
+    const redirecting = await serving((res) => { res.writeHead(302, { location: otherPort }); res.end(); });
+    expect((await asked(redirecting)).stdout).toContain('answered 200 token not sent');
+  });
+
+  it('keeps the token only for the same scheme, host and port, or an upgrade from http to https on their default ports', async () => {
+    const pairs = [
+      ['https://hf.example/a', 'https://hf.example/b'],
+      ['https://hf.example/a', 'https://hf.example:443/b'],
+      ['http://hf.example/a', 'https://hf.example/b'],
+      ['https://hf.example/a', 'http://hf.example/b'],
+      ['https://hf.example/a', 'https://hf.example:8443/b'],
+      ['http://hf.example:8080/a', 'https://hf.example/b'],
+      ['https://hf.example/a', 'https://cdn.example/b'],
+    ];
+    const ran = await nodeProcesses.run({ command: 'python3', args: ['-c', `${pythonReach(LIMIT_MS)}
+import json, sys
+print(json.dumps([_keeps_auth(was, now) for was, now in json.loads(sys.argv[1])]))
+`, JSON.stringify(pairs)] });
+    expect(JSON.parse(ran.stdout)).toEqual([true, true, true, false, false, false, false]);
+  });
 });
 
 describe('a Python program in a pod reports a busy SQLite database', () => {

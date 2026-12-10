@@ -29,10 +29,17 @@ class _HttpHandler(_request.HTTPHandler):
 class _HttpsHandler(_request.HTTPSHandler):
     def https_open(self, req):
         return self.do_open(_Https, req, context=self._context)
+_DEFAULT_PORTS = {'http': 80, 'https': 443}
+def _origin(url):
+    parts = _parse.urlsplit(url)
+    return parts.scheme, parts.hostname, parts.port or _DEFAULT_PORTS.get(parts.scheme)
+def _keeps_auth(was, now):
+    before, after = _origin(was), _origin(now)
+    return before == after or (before[1] == after[1] and before[0::2] == ('http', 80) and after[0::2] == ('https', 443))
 class _Redirects(_request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         follow = super().redirect_request(req, fp, code, msg, headers, newurl)
-        if follow is not None and _parse.urlsplit(newurl).hostname != _parse.urlsplit(req.full_url).hostname:
+        if follow is not None and not _keeps_auth(req.full_url, newurl):
             follow.remove_header('Authorization')
         return follow
 opener = _request.build_opener(_HttpHandler, _HttpsHandler, _Redirects)
