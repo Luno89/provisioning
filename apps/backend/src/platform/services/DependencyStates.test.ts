@@ -317,3 +317,34 @@ describe('DependencyStates: whether this process is ready', () => {
     made.stop();
   });
 });
+
+describe('waiting for a dependency to answer again', () => {
+  it('lets a follower wait on the dependency\'s own event: at once when it answers, on its next answer when it is down, refused when it is refused or the states stop', async () => {
+    const { made } = states();
+    await made.answering('mongo');
+
+    made.failed('gitea', refused());
+    let heard = false;
+    const back = made.answering('gitea').then(() => { heard = true; });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(heard).toBe(false);
+    made.answered('gitea');
+    await back;
+    expect(heard).toBe(true);
+
+    made.failed('minio', refused());
+    const refusedWait = made.answering('minio');
+    made.refused('minio', 'its keys are wrong');
+    await expect(refusedWait).rejects.toThrow('its keys are wrong');
+    await expect(made.answering('minio')).rejects.toThrow('its keys are wrong');
+
+    made.failed('gitea', refused());
+    const stopped = new AbortController();
+    const given = made.answering('gitea', stopped.signal);
+    stopped.abort(new Error('the backend stops'));
+    await expect(given).rejects.toThrow('the backend stops');
+    const ending = made.answering('gitea');
+    made.stop();
+    await expect(ending).rejects.toThrow(/stopped/);
+  });
+});

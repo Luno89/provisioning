@@ -1,7 +1,17 @@
-import { resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import { Connection } from '@temporalio/client';
 import { temporal } from '@temporalio/proto';
-import { describe, expect, inject, it, vi } from 'vitest';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { afterAll, beforeAll, describe, expect, inject, it, vi } from 'vitest';
+import { removeSteps, runSteps } from '@koala/provision';
+import { memoryReporter } from '@koala/provision/testing';
+import { mongoProcess, mongoProcessStep, type MongoProcess, type MongoProcessStep } from '@koala/environments/mongo';
+import { testMongoPlace } from '@koala/environments/testing';
+import { createDatabase } from '../../platform/lib/db-interface.js';
+import { mongoTarget } from '../../platform/lib/mongo-target.js';
+import { TEST_DATA_KEY } from '../../platform/lib/test-database.js';
+import { DependencyStates } from '../../platform/services/DependencyStates.js';
 import { encryptValue, type DeploymentMetadata, type ProjectMetadata } from '../../platform/index.js';
 import { testDatabase } from '../../platform/lib/test-database.js';
 import { bundled, realTemporalEnvironment } from '../../workflows/testing/temporal-test-env.js';
@@ -239,5 +249,70 @@ describe('work asked for when the backend died before it started', () => {
     expect(deployments.get('grown')).toMatchObject({ status: 'running', storage: { data: '20Gi' }, temporalWorkflowId: 'app-grown-1' });
     expect(deployments.get('synced')).toMatchObject({ status: 'unhealthy', healthReason: 'its pod cannot pull its image', temporalWorkflowId: 'app-synced-1' });
     expect(await db.releases.getPipelineRuns()).toEqual([expect.objectContaining({ status: 'succeeded', imageTag: 'reg/bo/shop:bbb', temporalWorkflowId: `pipeline-run-p1-${'c'.repeat(40)}-1` })]);
+  });
+});
+
+describe('following work while the database is gone', () => {
+  let folder: string;
+  let mongo: MongoProcess;
+  let step: MongoProcessStep<object>;
+  const started = (): Promise<void> => runSteps([step], {}, memoryReporter());
+  const stopped = (): Promise<void> => mongo.stop({}, { line: () => undefined });
+
+  beforeAll(async () => {
+    folder = await mkdtemp(join(tmpdir(), 'koala-follow-mongo-'));
+    mongo = mongoProcess(await testMongoPlace(join(folder, 'mongo')));
+    step = mongoProcessStep(mongo);
+    await started();
+  });
+
+  afterAll(async () => {
+    if (step) await removeSteps([step], {}, memoryReporter());
+    if (folder) await rm(folder, { recursive: true, force: true });
+  });
+
+  it('keeps following an app whose end could not be written while Mongo was down, and writes it running once Mongo is back', async () => {
+    const uri = new URL(mongo.uri());
+    uri.pathname = '/follow-while-gone';
+    uri.searchParams.set('heartbeatFrequencyMS', '500');
+    uri.searchParams.set('serverSelectionTimeoutMS', '500');
+    const db = createDatabase({ mongo: mongoTarget({ MONGO_URI: uri.toString() }), dataKey: TEST_DATA_KEY });
+    const states = new DependencyStates({ process: 'backend', described: ['mongo', 'temporal'], firstMs: 200, log: () => undefined });
+    db.reportReachTo(states);
+    states.checkWith('mongo', () => db.ping());
+    states.toldByConnection('temporal');
+    await db.init();
+    await states.start();
+    const namespace = file.env.namespace ?? 'default';
+    const connection = await Connection.connect({ address: inject('temporalAddress') });
+    const bridge = new TemporalBridge(db, testDataDir(), undefined, undefined, undefined, { dependencies: states });
+    bridge.client = createClient({ connection, namespace, payloads: file.env.payloads });
+    const taskQueue = `gone-${Math.random().toString(36).slice(2, 8)}`;
+    const worker = await testWorker(file.env, { namespace, taskQueue, workflowBundle: await bundled(resolve(__dirname, '../testing/follow.fixture-workflow.ts')) });
+    let waited!: () => void;
+    const waiting = new Promise<'waiting'>((heard) => { waited = () => heard('waiting'); });
+    const answering = states.answering.bind(states);
+    vi.spyOn(states, 'answering').mockImplementation((dependency, signal) => { if (dependency === 'mongo') waited(); return answering(dependency, signal); });
+
+    try {
+      await worker.runUntil(async () => {
+        const deploy = await file.env.client.workflow.start('deploysWhenTold', { taskQueue, workflowId: `deploy-gone-${taskQueue}` });
+        const record: DeploymentMetadata = { id: 'shop', name: 'shop', clusterId: 'c1', strategy: 'helm', status: 'deploying', ownerId: 'u1', temporalWorkflowId: deploy.workflowId };
+        await db.infrastructure.saveDeployment(record);
+        const following = bridge.follow(deploy.workflowId, 'app-deploy', 'shop', 'shop', record);
+
+        await stopped();
+        await deploy.signal('deploy');
+        expect(await Promise.race([waiting, following.then(() => 'ended while Mongo was down')])).toBe('waiting');
+
+        await started();
+        await following;
+      });
+      expect((await db.infrastructure.getDeployments()).find((dep) => dep.id === 'shop')).toMatchObject({ status: 'running' });
+    } finally {
+      await bridge.stop();
+      states.stop();
+      await db.close();
+    }
   });
 });

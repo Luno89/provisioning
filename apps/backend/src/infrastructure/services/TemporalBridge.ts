@@ -2,7 +2,7 @@ import { withWorkFor } from '@koala/engine-core/work-for'
 import path from 'path';
 import { isCommitSha, type BuildPlan } from '../../releases/index.js'
 import {
-  cancelIfRunning, getTemporalClient, closedWith, reopening, thrownFor, failureOf, type ClosedAs, type Watching, type SecretKey, type Database, type DependencyReporter,
+  cancelIfRunning, getTemporalClient, closedWith, thrownFor, failureOf, followThrough, type ClosedAs, type Watching, type SecretKey, type Database, type DependencyWaits,
   type ClusterMetadata, type DeploymentMetadata, type ProjectMetadata,
   type PipelineRunMetadata, type AppJobAction, type AskWaiting, type DependencyId, PLATFORM_OWNER, ownerIn, startedFor,
 } from '../../platform/index.js'
@@ -12,7 +12,7 @@ import {
 import type { DeploymentHealth } from '../store.js'
 import { missingNamespaceReason, namespacesByName, namespaceOf, removalHoldOf } from '../lib/app-namespace.js'
 import { healthFromProbe } from '../lib/service-health.js'
-import { followedAction, type FollowedAction, type FollowedRecord } from '../lib/followed-work.js'
+import { FOLLOWED_DEPLOYMENT_STATUSES, FOLLOWED_RUN_STATUSES, followedAction, followedWhat, namesWorkflow, type FollowedAction, type FollowedRecord } from '../lib/followed-work.js'
 import { tellDeploymentChanged } from './deployment-told.js'
 import { fileURLToPath } from 'url';
 import { WorkflowExecutionAlreadyStartedError } from '@temporalio/common'
@@ -198,6 +198,7 @@ export class TemporalBridge {
   client!: Client
   masterKey: SecretKey
   private readonly following = new Map<string, Promise<void>>()
+  private readonly stopping = new AbortController()
   private watching: Watching[] = []
   private reached!: () => void
   private neverReached!: (why: Error) => void
@@ -213,7 +214,7 @@ export class TemporalBridge {
     io?: SocketServer,
     masterKey?: SecretKey,
     clusterService?: ClusterService,
-    private readonly seams: { connect?: TemporalConnect | undefined; dependencies?: DependencyReporter | undefined; toolCalling?: Pick<ToolCallParsers, 'decide'> | undefined; memoryIndex?: MemoryIndexReach | Off | undefined } = {},
+    private readonly seams: { connect?: TemporalConnect | undefined; dependencies?: DependencyWaits | undefined; toolCalling?: Pick<ToolCallParsers, 'decide'> | undefined; memoryIndex?: MemoryIndexReach | Off | undefined } = {},
   ) {
     this.db = db
     this.io = io
@@ -297,6 +298,7 @@ export class TemporalBridge {
   }
 
   async stop(): Promise<void> {
+    this.stopping.abort(new Error('the backend stops, so it follows no more work'))
     if (!this.client) this.neverReached(new Error('the backend stopped before it connected to Temporal, so nothing it was waiting to start will start'))
     await Promise.all(this.watching.splice(0).map((watching) => watching.close()))
     try {
@@ -306,19 +308,12 @@ export class TemporalBridge {
     }
   }
 
-  private async resultOf<T>(wfId: string, what: string): Promise<T> {
-    const again = reopening()
-    let told: string | undefined
-    for (;;) {
-      try {
-        return await this.client.workflow.getHandle(wfId).result() as T
-      } catch (err) {
-        if (err instanceof WorkflowNotFoundError) throw err
-        const reason = (thrownFor(this.seams.dependencies, 'temporal', err) as Error).message
-        if (reason !== told) console.warn(`[TemporalBridge] ${wfId} finished, but ${what} could not be read (${reason}); reading it again`)
-        told = reason
-        await again.after()
-      }
+  private async resultOf<T>(wfId: string): Promise<T> {
+    try {
+      return await this.client.workflow.getHandle(wfId).result() as T
+    } catch (err) {
+      if (err instanceof WorkflowNotFoundError) throw err
+      throw thrownFor(this.seams.dependencies, 'temporal', err)
     }
   }
 
@@ -326,7 +321,7 @@ export class TemporalBridge {
     wfId: string,
     meta: DeploymentMetadata,
   ): Promise<{ status: 'running' | 'unhealthy'; meta: DeploymentMetadata }> {
-    const verdict = await this.resultOf<unknown>(wfId, 'its verdict on the workload')
+    const verdict = await this.resultOf<unknown>(wfId)
     const unhealthy = textAt(verdict, 'workload') === 'unhealthy'
     return {
       status: unhealthy ? 'unhealthy' : 'running',
@@ -344,9 +339,13 @@ export class TemporalBridge {
     if (!wfId) return Promise.resolve()
     const already = this.following.get(wfId)
     if (already) return already
-    const following = this.followUntilClosed(wfId, action, resourceId, resourceName, meta)
-      .catch((err: Error) => console.error(`[TemporalBridge] what ${wfId} ended as could not be recorded: ${err.message}`))
-      .finally(() => this.following.delete(wfId))
+    const following = followThrough(() => this.followUntilClosed(wfId, action, resourceId, resourceName, meta), {
+      what: followedWhat(action, resourceName),
+      waits: this.seams.dependencies,
+      signal: this.stopping.signal,
+      failed: (why) => this.failedRecording(wfId, action, resourceId, why),
+      log: (line) => console.warn(`[TemporalBridge] ${wfId}: ${line}`),
+    }).finally(() => this.following.delete(wfId))
     this.following.set(wfId, following)
     return following
   }
@@ -367,23 +366,30 @@ export class TemporalBridge {
     resourceName: string,
     meta?: DeploymentMetadata
   ): Promise<void> {
-    const again = reopening()
-    for (;;) {
-      let closed: ClosedAs
-      let why: string | undefined
-      try {
-        ({ as: closed, why } = await closedWith(this.client.workflow.getHandle(wfId)))
-      } catch (err) {
-        this.seams.dependencies?.failed('temporal', err)
-        console.warn(`[TemporalBridge] lost ${wfId} while following it (${(err as Error).message}); following it again in ${again.seconds} s`)
-        await again.after()
-        continue
-      }
-      if (closed === 'RUNNING') continue
-      if (closed === 'NOT_FOUND') console.warn(`[TemporalBridge] ${action} ${wfId} of ${resourceId} is not in Temporal, so it is taken as failed`)
-      await this.settle(wfId, action, resourceId, resourceName, meta, closed === 'COMPLETED' || closed === 'TERMINATED' || closed === 'CANCELLED' ? closed : 'FAILED', why)
+    let closed: ClosedAs
+    let why: string | undefined
+    try {
+      ({ as: closed, why } = await closedWith(this.client.workflow.getHandle(wfId)))
+    } catch (err) {
+      throw thrownFor(this.seams.dependencies, 'temporal', err)
+    }
+    if (closed === 'RUNNING') return this.followUntilClosed(wfId, action, resourceId, resourceName, meta)
+    if (closed === 'NOT_FOUND') console.warn(`[TemporalBridge] ${action} ${wfId} of ${resourceId} is not in Temporal, so it is taken as failed`)
+    await this.settle(wfId, action, resourceId, resourceName, meta, closed === 'COMPLETED' || closed === 'TERMINATED' || closed === 'CANCELLED' ? closed : 'FAILED', why)
+  }
+
+  private async failedRecording(wfId: string, action: FollowedAction, resourceId: string, why: string): Promise<void> {
+    if (action === 'pipeline-run') {
+      const run = (await this.db.releases.getPipelineRuns()).find((entry) => entry.id === resourceId)
+      if (!run || run.temporalWorkflowId !== wfId || !namesWorkflow(run, FOLLOWED_RUN_STATUSES)) return
+      await updatePipelineRunStatus(this.db, resourceId, 'failed', { errorMessage: why })
+      if (this.io) this.io.emit('pipeline-run-updated')
       return
     }
+    const current = (await this.db.infrastructure.getDeployments()).find((dep) => dep.id === resourceId)
+    if (!current || current.temporalWorkflowId !== wfId || !namesWorkflow(current, FOLLOWED_DEPLOYMENT_STATUSES)) return
+    await updateDeploymentStatus(this.db, resourceId, current, 'failed', current.storage, why)
+    tellDeploymentChanged(this.io, current.ownerId)
   }
 
   private async settle(
@@ -404,7 +410,7 @@ export class TemporalBridge {
     const ownerId = meta?.ownerId
     let pipelineImageTag: string | undefined
     if (name === 'COMPLETED' && action === 'pipeline-run') {
-      pipelineImageTag = (await this.resultOf<Awaited<ReturnType<typeof executePipelineRunWorkflow>>>(wfId, 'the image it built')).imageTag
+      pipelineImageTag = (await this.resultOf<Awaited<ReturnType<typeof executePipelineRunWorkflow>>>(wfId)).imageTag
     }
 
     if (action === 'app-deploy' || action === 'app-resize' || action === 'app-sync-config') {

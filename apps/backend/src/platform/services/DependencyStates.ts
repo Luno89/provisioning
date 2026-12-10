@@ -31,6 +31,7 @@ export class DependencyStates implements DependencyReporter, DependencyRefusals 
   private readonly strays = new Set<string>();
   private readonly seen = new Set<DependencyId>();
   private readonly listeners = new Map<DependencyId, (() => Promise<void> | void)[]>();
+  private readonly waiters = new Map<DependencyId, Set<{ heard: () => void; ended: (why: Error) => void }>>();
   private stopped = false;
   private readonly observe = (observed: ObservableResult): void => {
     for (const dependency of this.described) observed.observe(this.stateOf(dependency).state === 'answering' ? 1 : 0, { dependency });
@@ -56,6 +57,33 @@ export class DependencyStates implements DependencyReporter, DependencyRefusals 
     this.listeners.set(dependency, [...(this.listeners.get(dependency) ?? []), heard]);
   }
 
+  answering(dependency: DependencyId, signal?: AbortSignal): Promise<void> {
+    const state = this.stateOf(dependency);
+    if (state.state === 'refused') return Promise.reject(new Error(`${DEPENDENCIES[dependency].name} refused, and will not be asked again: ${state.reason}`));
+    if (!this.described.has(dependency) || state.state === 'answering') return Promise.resolve();
+    if (this.stopped) return Promise.reject(new Error(`${this.deps.process} stopped, so it no longer hears whether ${DEPENDENCIES[dependency].name} answers`));
+    if (signal?.aborted) return Promise.reject(signal.reason);
+    return new Promise<void>((heard, ended) => {
+      const waiting = this.waiters.get(dependency) ?? new Set();
+      this.waiters.set(dependency, waiting);
+      const unheard = (): void => { waiting.delete(waiter); signal?.removeEventListener('abort', aborted); };
+      const aborted = (): void => { unheard(); ended(signal?.reason); };
+      const waiter = { heard: () => { unheard(); heard(); }, ended: (why: Error) => { unheard(); ended(why); } };
+      waiting.add(waiter);
+      signal?.addEventListener('abort', aborted, { once: true });
+    });
+  }
+
+  private endWaits(dependency: DependencyId | undefined, why?: Error): void {
+    for (const [each, waiting] of this.waiters) {
+      if (dependency !== undefined && each !== dependency) continue;
+      for (const waiter of [...waiting]) {
+        if (why) waiter.ended(why);
+        else waiter.heard();
+      }
+    }
+  }
+
   toldByConnection(dependency: DependencyId): void {
     if (!this.described.has(dependency)) return;
     this.told.add(dependency);
@@ -72,6 +100,7 @@ export class DependencyStates implements DependencyReporter, DependencyRefusals 
     this.stopped = true;
     for (const timer of this.timers.values()) clearTimeout(timer);
     this.timers.clear();
+    this.endWaits(undefined, new Error(`${this.deps.process} stopped, so it no longer hears whether its dependencies answer`));
     koalaMetrics().dependencyUp.removeCallback(this.observe);
   }
 
@@ -103,6 +132,7 @@ export class DependencyStates implements DependencyReporter, DependencyRefusals 
     this.states.set(dependency, { state: 'refused', since: this.now().toISOString(), reason });
     this.say(`${DEPENDENCIES[dependency].name} refused, will not retry: ${reason}`);
     this.write(dependency);
+    this.endWaits(dependency, new Error(`${DEPENDENCIES[dependency].name} refused, and will not be asked again: ${reason}`));
   }
 
   answered(dependency: DependencyId): void {
@@ -121,6 +151,7 @@ export class DependencyStates implements DependencyReporter, DependencyRefusals 
   }
 
   private tell(dependency: DependencyId): void {
+    this.endWaits(dependency);
     for (const heard of this.listeners.get(dependency) ?? []) void heard();
   }
 
