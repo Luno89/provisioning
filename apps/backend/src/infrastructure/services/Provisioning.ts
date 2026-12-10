@@ -2,7 +2,7 @@ import type { ProvisioningView, ProvisionReason, ProvisionReport, ProvisionRootR
 import type { MachineProgress } from '@koala/engine-core/machine-progress';
 import { reopening, type Reopening } from '@koala/engine-core/reopening';
 import { failureOf } from '@koala/engine-core/failures';
-import { runStamp, type Watching } from '../../platform/index.js';
+import { followThrough, runStamp, thrownFor, type DependencyWaits, type Watching } from '../../platform/index.js';
 import {
   againPieces, askAnswered, heardPatch, openedRecord, progressSince, provisionedFor, provisioningView, provisionRunId, rootRefusal, rootReportOf, runEnded, startDecision,
   type Provisioned, type Provisioner, type ProvisioningRecord, type ProvisionRunInput,
@@ -32,6 +32,7 @@ export interface SetupCpuControl {
 export interface ProvisioningDeps {
   store: Pick<InfrastructureStore, 'getProvisioning' | 'getProvisioningRun' | 'openProvisioning' | 'patchProvisioning' | 'watchProvisioning'>;
   runs: ProvisionRuns;
+  dependencies: DependencyWaits;
   root: ProvisionRoot;
   koala: { ownerId: string; clusterId: string; revision: number };
   changed(ownerId: string, view: ProvisioningView): void;
@@ -40,7 +41,6 @@ export interface ProvisioningDeps {
   now?: () => Date;
   tellAgain?: Reopening;
   startAgain?: Reopening;
-  followAgain?: Reopening;
   liftAgain?: Reopening;
 }
 
@@ -106,7 +106,6 @@ export class Provisioning implements Provisioner {
   private readonly following = new Set<string>();
   private readonly watches = new Set<Promise<void>>();
   private readonly starting = new Set<string>();
-  private readonly followAgain: Reopening;
   private readonly toldRoot = new Map<string, ProvisioningRecord>();
   private readonly givenBack = new Set<string>();
   private readonly untold = new Map<string, MachineProgress[]>();
@@ -118,7 +117,6 @@ export class Provisioning implements Provisioner {
 
   constructor(private readonly deps: ProvisioningDeps) {
     this.tellAgain = deps.tellAgain ?? reopening();
-    this.followAgain = deps.followAgain ?? reopening();
   }
 
   private get koalaTarget(): ProvisionTarget {
@@ -316,24 +314,29 @@ export class Provisioning implements Provisioner {
   private follow(recordId: string, workflowId: string): void {
     if (this.following.has(recordId) || this.closed) return;
     this.following.add(recordId);
-    const watch = async (): Promise<void> => {
-      try {
-        const why = await this.deps.runs.ended(workflowId, this.stopping.signal);
-        const record = await this.deps.store.getProvisioningRun(recordId);
-        if (record?.state === 'running') await this.settle(record, why);
-        this.followAgain.reset();
-        this.following.delete(recordId);
-      } catch (err) {
-        if (this.closed) return;
-        this.deps.log(`[provisioning] following the setup ${recordId} stopped (${messageOf(err)}); following it again in ${this.followAgain.seconds} s`);
-        this.followAgain.later(() => { watched(); });
-      }
+    const settleRunning = async (why: string): Promise<void> => {
+      const record = await this.deps.store.getProvisioningRun(recordId);
+      if (record?.state === 'running') await this.settle(record, why);
     };
-    const watched = (): void => {
-      if (this.closed) return;
-      const running = watch().finally(() => { this.watches.delete(running); });
-      this.watches.add(running);
-    };
-    watched();
+    const running: Promise<void> = followThrough(async () => settleRunning(await this.ended(workflowId)), {
+      what: 'the setup',
+      waits: this.deps.dependencies,
+      signal: this.stopping.signal,
+      failed: settleRunning,
+      log: (line) => this.deps.log(`[provisioning] ${recordId}: ${line}`),
+    }).finally(() => {
+      this.following.delete(recordId);
+      this.watches.delete(running);
+    });
+    this.watches.add(running);
+  }
+
+  private async ended(workflowId: string): Promise<string> {
+    try {
+      return await this.deps.runs.ended(workflowId, this.stopping.signal);
+    } catch (err) {
+      if (this.stopping.signal.aborted) throw err;
+      throw thrownFor(this.deps.dependencies, 'temporal', err);
+    }
   }
 }

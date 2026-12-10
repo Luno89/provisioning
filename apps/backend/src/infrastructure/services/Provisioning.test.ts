@@ -6,11 +6,12 @@ import { MemoryInfrastructureStore } from '../testing/memory-store.js';
 import { openedRecord, pieceHeard, provisionWorkflowId, runEnded, setUpProgress, type ProvisioningRecord, type ProvisionRunInput } from '../lib/provisioning.js';
 import type { SetupShare } from '../lib/setup-share.js';
 import { ProvisionAsks, Provisioning, type ProvisionRoot, type ProvisionRuns } from './Provisioning.js';
+import { DependencyStates } from '../../platform/services/DependencyStates.js';
 
 const KOALA: ProvisionTarget = { kind: 'koala', clusterId: 'machine-desk' };
 const LAB: ProvisionTarget = { kind: 'machine', clusterId: 'machine-lab', machine: 'lab', deviceId: 'device-lab' };
 
-function setUp(given: { revision?: number; tellAgain?: Reopening; startAgain?: Reopening; followAgain?: Reopening; share?: () => Promise<SetupShare>; liftFails?: number } = {}) {
+function setUp(given: { revision?: number; tellAgain?: Reopening; startAgain?: Reopening; share?: () => Promise<SetupShare>; liftFails?: number } = {}) {
   const store = new MemoryInfrastructureStore();
   const cpu: string[] = [];
   const lifted: { done: () => void }[] = [];
@@ -41,9 +42,11 @@ function setUp(given: { revision?: number; tellAgain?: Reopening; startAgain?: R
   const rootHeard = (count: number) => (reported.length >= count ? Promise.resolve() : new Promise<void>((done) => { hearing.push({ count, done }); }));
   const logged: string[] = [];
   let clock = Date.parse('2026-11-18T10:00:00.000Z');
+  const dependencies = new DependencyStates({ process: 'backend', described: ['mongo', 'temporal'], log: () => undefined });
   const provisioning = new Provisioning({
     store,
     runs,
+    dependencies,
     root,
     koala: { ownerId: 'owner-1', clusterId: KOALA.clusterId, revision: given.revision ?? 4 },
     changed: (ownerId, view) => {
@@ -64,7 +67,6 @@ function setUp(given: { revision?: number; tellAgain?: Reopening; startAgain?: R
     liftAgain: reopening(1),
     ...(given.tellAgain ? { tellAgain: given.tellAgain } : {}),
     ...(given.startAgain ? { startAgain: given.startAgain } : {}),
-    ...(given.followAgain ? { followAgain: given.followAgain } : {}),
   });
   const end = (workflowId: string, why: string) => {
     const ending = endings.get(workflowId);
@@ -72,7 +74,7 @@ function setUp(given: { revision?: number; tellAgain?: Reopening; startAgain?: R
     ending(why);
   };
   const followed = (workflowId: string) => endings.has(workflowId);
-  return { store, runs, started, told, toldWhen, reported, rootHeard, root, logged, provisioning, end, followed, cpu, liftedOnce, followsEnded };
+  return { store, runs, started, told, toldWhen, reported, rootHeard, root, logged, provisioning, end, followed, cpu, liftedOnce, followsEnded, dependencies };
 }
 
 const earlier = (target: ProvisionTarget, revision: number, stamp: string, over: Partial<ProvisioningRecord> = {}): ProvisioningRecord => ({
@@ -585,20 +587,36 @@ describe('a Koala\'s setup when the Koala stops', () => {
 });
 
 describe('following a Koala\'s setup to its end', () => {
-  it('follows its run again once Temporal answers, saying why it stopped following, and settles it when the run ends', async () => {
-    const { provisioning, store, runs, end, logged } = setUp({ followAgain: reopening(0) });
+  it('follows its run again once Temporal answers, saying why it waits, and settles it when the run ends', async () => {
+    const { provisioning, store, runs, end, logged, dependencies } = setUp();
     let followedAgain!: () => void;
     const again = new Promise<void>((done) => { followedAgain = done; });
     const following = runs.ended.getMockImplementation()!;
     runs.ended.mockRejectedValueOnce(Object.assign(new Error('14 UNAVAILABLE: Connection refused'), { code: 14 }))
       .mockImplementationOnce((workflowId, signal) => { followedAgain(); return following(workflowId, signal); });
+    let waited!: () => void;
+    const waiting = new Promise<void>((done) => { waited = done; });
+    const answering = dependencies.answering.bind(dependencies);
+    vi.spyOn(dependencies, 'answering').mockImplementation((dependency, signal) => { waited(); return answering(dependency, signal); });
     await provisioning.start();
     const [record] = await store.getProvisioning(KOALA.clusterId);
+    await waiting;
+    expect(runs.ended).toHaveBeenCalledTimes(1);
+    expect(logged).toContain(`[provisioning] ${record!.id}: the setup is recorded once Temporal answers again: it is unavailable: 14 UNAVAILABLE: Connection refused`);
+    dependencies.answered('temporal');
     await again;
     expect(runs.ended).toHaveBeenCalledTimes(2);
-    expect(logged.some((line) => line.startsWith(`[provisioning] following the setup ${record!.id} stopped (14 UNAVAILABLE: Connection refused)`))).toBe(true);
     end(record!.workflowId!, 'the setup\'s run was stopped');
     expect(await provisioning.settled(record!.id)).toEqual({ state: 'failed', why: 'the setup\'s run was stopped' });
+    await provisioning.close();
+  });
+
+  it('settles a setup failed with why when how its run ended can never be read, rather than following it for ever', async () => {
+    const { provisioning, store, runs } = setUp();
+    runs.ended.mockRejectedValueOnce(new TypeError('the run said nothing Koala can read'));
+    await provisioning.start();
+    const [record] = await store.getProvisioning(KOALA.clusterId);
+    expect(await provisioning.settled(record!.id)).toEqual({ state: 'failed', why: 'Koala could not record how the setup ended: the run said nothing Koala can read' });
     await provisioning.close();
   });
 });

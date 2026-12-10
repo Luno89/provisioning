@@ -476,7 +476,7 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
     const instanceNamespace = settings.instance.namespace;
     wireOwnerRemoval(instanceSide, new OwnerRemoval({ ownerId: role.instance.ownerId, root: instanceReporter, workflows: temporalRemovalWorkflows(getTemporalClient, QUEUES.engine) }));
     const provisioning = wireProvisioning({
-      tenant, db, io, runs: engineRuns,
+      tenant, db, io, runs: engineRuns, dependencies,
       client: () => (temporalBridge.isReady() ? temporalBridge.client.workflow : undefined),
       connected: () => temporalBridge.connected(),
       root: instanceReporter,

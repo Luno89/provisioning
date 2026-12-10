@@ -39,6 +39,7 @@ import type { TestTemporal } from '@koala/engine-core/testing/temporal';
 import { grantsHeldInMemory, runsActingAsTheirOwner } from '../../engine/testing/run-grants.js';
 import { tokenOfInstance } from '../../instances/testing/placed-koala.js';
 import { nothingRunsHere } from '../testing/setup-cpu.js';
+import { DependencyStates } from '../../platform/services/DependencyStates.js';
 
 const GRANTS = grantsHeldInMemory();
 
@@ -160,7 +161,7 @@ describe('Koala setting itself up after its chart, from the backend\'s start to 
     await watching.ready;
     closing.push(() => watching.close());
 
-    const provisioning = new Provisioning({
+    const provisioning = new Provisioning({ dependencies: new DependencyStates({ process: 'backend', described: ['mongo', 'temporal'] }), 
       store: instanceDb.infrastructure,
       cpu: nothingRunsHere,
       runs: engineProvisionRuns({
