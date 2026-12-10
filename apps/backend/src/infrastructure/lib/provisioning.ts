@@ -1,10 +1,10 @@
 import {
   PROVISION_DONE_STAGE, PROVISION_DONE_TITLE, PROVISION_PIECES,
-  type ProvisioningView, type ProvisionPieceKey, type ProvisionPieceView, type ProvisionReason, type ProvisionReport, type ProvisionRootRefusal, type ProvisionTarget,
+  type MachineWait, type ProvisioningView, type ProvisionPieceKey, type ProvisionPieceView, type ProvisionReason, type ProvisionReport, type ProvisionRootRefusal, type ProvisionTarget,
 } from '@koala/engine-core/koala-install';
 import { boundedLine, boundedWhy, type MachineProgress } from '@koala/engine-core/machine-progress';
 
-export interface ProvisioningRecord extends ProvisioningView {
+export interface ProvisioningRecord extends Omit<ProvisioningView, 'waitsFor'> {
   runId: string;
   ownerId: string;
   workflowId?: string;
@@ -173,9 +173,9 @@ export function runEnded(record: ProvisioningRecord, why: string, at: string): P
   };
 }
 
-export function provisioningView(record: ProvisioningRecord): ProvisioningView {
+export function provisioningView(record: ProvisioningRecord, waitsFor?: MachineWait): ProvisioningView {
   const { runId: _run, ownerId: _owner, workflowId: _workflow, ...view } = record;
-  return view;
+  return waitsFor ? { ...view, waitsFor } : view;
 }
 
 const HEARD_AS: Record<MachineProgress['state'], string> = { started: 'under way', done: 'up', 'already-done': 'up', failed: 'failed' };

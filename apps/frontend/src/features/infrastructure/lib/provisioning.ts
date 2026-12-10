@@ -1,4 +1,4 @@
-import type { ProvisioningView, ProvisionPieceKey, ProvisionPieceState, ProvisionPieceView, ProvisionReason } from '@koala/engine-core/koala-install'
+import type { MachineWait, ProvisioningView, ProvisionPieceKey, ProvisionPieceState, ProvisionPieceView, ProvisionReason } from '@koala/engine-core/koala-install'
 
 export interface PieceShown {
   key: ProvisionPieceKey
@@ -9,7 +9,7 @@ export interface PieceShown {
 
 export type SetupShown =
   | { kind: 'up'; key: string; line: string; root?: string }
-  | { kind: 'open'; key: string; heading: string; because: string; pieces: PieceShown[]; share?: string; failed?: string; again: boolean; root?: string }
+  | { kind: 'open'; key: string; heading: string; because: string; pieces: PieceShown[]; share?: string; failed?: string; waits?: string; again: boolean; root?: string }
 
 export type CardShown =
   | { kind: 'not-started'; line: string }
@@ -22,7 +22,8 @@ const BECAUSE: Record<ProvisionReason, string> = {
   asked: 'because you asked',
 }
 
-function pieceWords(piece: ProvisionPieceView): string {
+function pieceWords(piece: ProvisionPieceView, waitsFor?: MachineWait): string {
+  if (waitsFor && (piece.state === 'waiting' || piece.state === 'working')) return `waits for ${waitsFor.machine} to come online`
   if (piece.state === 'waiting') return 'waiting to start'
   if (piece.state === 'working') return piece.line ?? 'under way'
   if (piece.state === 'up') return 'up'
@@ -54,7 +55,8 @@ function setupShown(setup: ProvisioningView, canAgain: boolean): SetupShown {
     key,
     heading: heading(setup),
     because: BECAUSE[setup.reason],
-    pieces: setup.pieces.map((piece) => ({ key: piece.key, title: piece.title, state: piece.state, words: pieceWords(piece) })),
+    pieces: setup.pieces.map((piece) => ({ key: piece.key, title: piece.title, state: piece.state, words: pieceWords(piece, setup.state === 'running' ? setup.waitsFor : undefined) })),
+    ...(setup.state === 'running' && setup.waitsFor ? { waits: `Waits for ${setup.waitsFor.machine} to come online; it goes on when ${setup.waitsFor.machine} connects.` } : {}),
     ...(setup.state === 'running' && setup.share ? { share: setup.share.why } : {}),
     ...(setup.state === 'failed' ? { failed: stoppedLine(setup) } : {}),
     again: setup.state === 'failed' && canAgain,

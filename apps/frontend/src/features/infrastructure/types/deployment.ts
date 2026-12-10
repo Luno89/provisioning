@@ -1,3 +1,4 @@
+import type { MachineWait } from '@koala/engine-core/koala-install'
 export type AppListing = { checked: true; onCluster: boolean } | { checked: false; why: string }
 
 /**
@@ -12,6 +13,8 @@ export interface DependencyWait {
   since: string
   reason: string
 }
+
+export type { MachineWait }
 
 export interface AskRefused {
   why: string
@@ -56,6 +59,7 @@ export interface Deployment {
   lastLogPath?: string
   temporalWorkflowId?: string
   asked?: AppAsk
+  waitsFor?: MachineWait
   can?: ('run')[]
   storage?: Record<string, unknown>
 

@@ -91,5 +91,8 @@ export const newMachineCluster = (device: Pick<LocalAgentDeviceMetadata, 'id' | 
   ...(device.meshIp ? { meshIp: device.meshIp } : {}),
 });
 
+export const backOnline = (cluster: Pick<ClusterMetadata, 'kubeconfigEnc'>, state: Exclude<ReportedClusterState, 'absent'>): ClusterMetadata['status'] =>
+  (state === 'running' && cluster.kubeconfigEnc ? 'healthy' : 'stopped');
+
 export const appsOn = (deployments: readonly DeploymentMetadata[], clusterId: string): DeploymentMetadata[] =>
   deployments.filter((deployment) => deployment.clusterId === clusterId && !deployment.goneFromCluster);

@@ -10,7 +10,7 @@ export type ClusterPlace =
   | { kind: 'machine'; clusterId: string; sealed: string }
   | { kind: 'root'; clusterId: string };
 
-export type WhyUnreachable = 'unknown' | 'stopped' | 'not-started' | 'other-kind' | 'not-root' | 'no-account' | 'no-key' | 'not-configured' | 'no-records';
+export type WhyUnreachable = 'unknown' | 'stopped' | 'offline' | 'not-started' | 'other-kind' | 'not-root' | 'no-account' | 'no-key' | 'not-configured' | 'no-records';
 
 export type Reach =
   | { clusterId: string; kind: 'koala' }
@@ -58,7 +58,7 @@ export function hereFrom(env: Readonly<Record<string, string | undefined>>, root
 }
 
 export function machineToStart(clusterId: string, cluster: KnownCluster | undefined, here: Here): MachineOfCluster | undefined {
-  if (cluster?.provider === 'machine' && cluster.machineId) return { deviceId: cluster.machineId };
+  if (cluster?.provider === 'machine' && cluster.machineId) return { deviceId: cluster.machineId, name: cluster.name };
   if (here.koalaMachineId && clusterId === machineClusterId(here.koalaMachineId)) return { deviceId: here.koalaMachineId };
   return undefined;
 }
@@ -71,6 +71,7 @@ export function placeOf(clusterId: string, cluster: KnownCluster | undefined, he
   if (!cluster) return unreachable(clusterId, 'unknown', `there is no cluster ${clusterId}`);
   if (cluster.provider !== 'machine') return unreachable(clusterId, 'other-kind', `${cluster.name} is a ${cluster.provider} cluster, and every cluster Koala reaches is a machine's`);
   if (here.koalaMachineId && cluster.machineId === here.koalaMachineId) return { kind: 'koala', clusterId };
+  if (cluster.status === 'offline') return unreachable(clusterId, 'offline', `${cluster.name} is offline; what needs it waits for it to come online`);
   if (cluster.status === 'stopped') return unreachable(clusterId, 'stopped', `${cluster.name} is stopped until something runs on it`);
   if (!cluster.kubeconfigEnc) return unreachable(clusterId, 'not-started', `${cluster.name} has not started yet, so there is no way to reach it`);
   return { kind: 'machine', clusterId, sealed: cluster.kubeconfigEnc };

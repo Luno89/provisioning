@@ -8,7 +8,9 @@ import { appServiceType, placedOnPool } from '../lib/cluster-places.js';
 import { AppStackUnknown, appStackName, appStackOf } from '../lib/deployment-id.js';
 import { listingOf, namespaceOf, namespacesByName, type AppListing, type ClusterRead } from '../lib/app-namespace.js';
 
-export type ListedApp = DeploymentMetadata & { listing: AppListing };
+import { appWaitsFor, machinesOffline, type MachineWait } from '../lib/machine-waits.js';
+
+export type ListedApp = DeploymentMetadata & { listing: AppListing; waitsFor?: MachineWait | undefined };
 import { appSignIns, PALWORLD_SECRET, secretValues, type AppSignIn } from '../lib/app-sign-in.js';
 import { Server as SocketServer } from 'socket.io';
 
@@ -40,7 +42,11 @@ export class AppService extends BaseService {
         reads.set(clusterId, { unread: (err as Error).message });
       }
     }));
-    return mine.map((dep) => ({ ...dep, listing: listingOf(dep, reads.get(dep.clusterId)!) }));
+    const offline = machinesOffline(await this.db.infrastructure.getClusters());
+    return mine.map((dep) => {
+      const waitsFor = appWaitsFor(dep, offline);
+      return { ...dep, listing: listingOf(dep, reads.get(dep.clusterId)!), ...(waitsFor ? { waitsFor } : {}) };
+    });
   }
 
   async updateModules(id: string, modules: string[], userId: string, io: SocketServer) {

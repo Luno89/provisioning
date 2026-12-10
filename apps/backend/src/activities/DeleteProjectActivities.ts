@@ -72,8 +72,20 @@ export const cancelOpen = async (work: ProjectWork, query: string): Promise<Open
   return sent.filter((found): found is OpenWork => found !== undefined);
 };
 
+export type MachineGone = FrozenWorkDeps['machineGone'];
+
+export function createMachineRemovedActivity(machineGone: MachineGone): Pick<FrozenWorkActivities, 'AwaitMachineRemovedActivity'> {
+  return {
+    async AwaitMachineRemovedActivity({ deviceId }) {
+      const stop = Context.current().cancellationSignal;
+      if ((await machineGone(deviceId, stop)) === 'stopped') throw stop.reason;
+    },
+  };
+}
+
 export function createFrozenWorkActivities(deps: FrozenWorkDeps): FrozenWorkActivities {
   return {
+    ...createMachineRemovedActivity(deps.machineGone),
     async AwaitProjectWorkActivity({ workflowId }) {
       const handle = deps.work.handle(workflowId);
       await handle.result().catch(ignore('a workflow that ends cancelled or failed rejects its result, which is it closing all the same'));
@@ -84,10 +96,6 @@ export function createFrozenWorkActivities(deps: FrozenWorkDeps): FrozenWorkActi
       return { frozen: frozenWorkersIn(events), killed: killedIn(details.flat()), machines };
     },
     RestartWorkerActivity: ({ worker }) => deps.workers.restart(worker),
-    async AwaitMachineRemovedActivity({ deviceId }) {
-      const stop = Context.current().cancellationSignal;
-      if ((await deps.machineGone(deviceId, stop)) === 'stopped') throw stop.reason;
-    },
   };
 }
 

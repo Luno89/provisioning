@@ -248,7 +248,7 @@ export class MonitoringService {
 
   async clustersOf(viewer: Viewer): Promise<ClusterMetadata[]> {
     const own = await this.deps.ownCluster();
-    const records = (await this.deps.store.infrastructure.getClusters()).filter((cluster) => cluster.status !== 'destroying' && cluster.id !== own?.id && this.may(viewer, 'see', cluster));
+    const records = (await this.deps.store.infrastructure.getClusters()).filter((cluster) => cluster.id !== own?.id && this.may(viewer, 'see', cluster));
     return [...(own && this.may(viewer, 'see', own) ? [own] : []), ...records];
   }
 
@@ -262,7 +262,7 @@ export class MonitoringService {
   }
 
   async reach(cluster: ClusterMetadata): Promise<Reached> {
-    if (cluster.status === 'provisioning') return { cluster, state: 'installing', reason: 'it is being made' };
+    if (cluster.status === 'offline') return { cluster, state: 'offline', reason: 'its machine is offline; what needs it waits for it to come online' };
     if (cluster.status === 'stopped') return { cluster, state: 'stopped', reason: 'its machine stops it while nothing runs on it' };
     if (cluster.status !== 'healthy') return { cluster, state: 'unreachable', reason: `it is ${cluster.status}` };
     try {
@@ -460,7 +460,7 @@ export class MonitoringService {
     const appRows = worstFirst(per.flatMap((entry) => entry.rows));
     const clusterRows = worstFirst(per.map((entry) => entry.row));
     const attention = worstFirst([
-      ...clusterRows.filter((row) => row.state !== 'ok' && row.state !== 'stopped').map((row) => ({ subject: { kind: 'cluster' as const, id: row.id, name: row.name }, state: row.state, reasons: row.reasons, name: row.name })),
+      ...clusterRows.filter((row) => row.state !== 'ok' && row.state !== 'stopped' && row.state !== 'offline').map((row) => ({ subject: { kind: 'cluster' as const, id: row.id, name: row.name }, state: row.state, reasons: row.reasons, name: row.name })),
       ...appRows.filter((row) => row.state !== 'ok').map((row) => ({ subject: { kind: 'app' as const, id: row.id, name: row.name }, state: row.state, reasons: row.reasons, name: row.name })),
     ]).map(({ name: _name, ...entry }) => entry);
     return { attention, apps: appRows, clusters: clusterRows, firing: per.flatMap((entry) => entry.firing), checkedAt: this.now().toISOString() };

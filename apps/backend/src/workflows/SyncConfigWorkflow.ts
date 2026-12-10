@@ -2,7 +2,7 @@ import { patched, proxyActivities } from '@temporalio/workflow';
 import type { SyncConfigArgs, SyncConfigResult } from '../activities/SyncConfigActivity.js';
 import { awaitWorkload } from './await-workload.js';
 import { handedOver } from './handed-over.js';
-import { startMachineCluster } from './machine-cluster.js';
+import { onItsMachine, startMachineCluster } from './machine-cluster.js';
 import { readyModel } from './ready-model.js';
 import { LIVE_ACTIVITY } from '../platform/lib/activity-liveness.js';
 import { ACTIVITY_RETRY } from '../platform/lib/activity-retry.js';
@@ -11,7 +11,11 @@ const { SyncConfigActivity } = proxyActivities<{ SyncConfigActivity: (args: Sync
 
 export const MODELS_READY_ON_SYNC_PATCH = 'models-ready-on-sync';
 
-export async function executeSyncConfigWorkflow(given: SyncConfigArgs) {
+export function executeSyncConfigWorkflow(given: SyncConfigArgs) {
+  return onItsMachine(given, () => synced(given));
+}
+
+async function synced(given: SyncConfigArgs) {
   const args = await handedOver(given, startMachineCluster);
   const modelPreDownloaded = patched(MODELS_READY_ON_SYNC_PATCH) ? await readyModel(args) : false;
   const result = await SyncConfigActivity({ ...args, modelPreDownloaded });

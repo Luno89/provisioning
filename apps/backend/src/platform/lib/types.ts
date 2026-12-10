@@ -13,7 +13,7 @@ export interface ClusterMetadata {
   id: string;
   name: string;
   provider: ClusterProviderName;
-  status: 'provisioning' | 'healthy' | 'failed' | 'destroying' | 'discovered' | 'destroyed' | 'stopped';
+  status: 'healthy' | 'stopped' | 'offline';
   lastLogPath?: string;
   temporalWorkflowId?: string;
   createdAt?: string;

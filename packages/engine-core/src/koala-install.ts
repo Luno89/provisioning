@@ -179,8 +179,13 @@ export interface ProvisionPieceView {
   at?: string;
 }
 
+export interface MachineWait {
+  machine: string;
+}
+
 export interface ProvisioningView {
   id: string;
+  waitsFor?: MachineWait;
   target: ProvisionTarget;
   revision: number;
   reason: ProvisionReason;

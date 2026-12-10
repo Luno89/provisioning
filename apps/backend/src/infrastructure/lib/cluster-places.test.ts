@@ -23,6 +23,7 @@ describe('where a cluster is, as ClusterAccess sees it', () => {
 
   it('never starts a stopped machine to reach it, and says why it cannot be reached', () => {
     expect(placeOf('machine-dev2', machine({ status: 'stopped' }), instance)).toMatchObject({ kind: 'unreachable', why: 'stopped', reason: 'machine-dev2 is stopped until something runs on it' });
+    expect(placeOf('machine-dev2', machine({ status: 'offline' }), instance)).toMatchObject({ kind: 'unreachable', why: 'offline', reason: 'machine-dev2 is offline; what needs it waits for it to come online' });
     expect(placeOf('machine-dev2', unsealed(), instance)).toMatchObject({ kind: 'unreachable', why: 'not-started' });
   });
 
@@ -73,7 +74,8 @@ describe('the cluster this Koala runs in', () => {
 
 describe('what a workflow is handed to reach a cluster', () => {
   it('is the machine to start for a machine\'s cluster, Koala\'s own machine included, whatever state it is in', () => {
-    expect(machineToStart('machine-dev2', machine({ status: 'stopped' }), instance)).toEqual({ deviceId: 'dev2' });
+    expect(machineToStart('machine-dev2', machine({ status: 'stopped' }), instance)).toEqual({ deviceId: 'dev2', name: 'machine-dev2' });
+    expect(machineToStart('machine-dev2', machine({ status: 'offline' }), instance)).toEqual({ deviceId: 'dev2', name: 'machine-dev2' });
     expect(machineToStart('machine-dev1', undefined, instance)).toEqual({ deviceId: 'dev1' });
   });
 

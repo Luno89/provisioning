@@ -6,7 +6,7 @@ import type { Provisioning } from '../services/Provisioning.js';
 export type SetupAction = 'set-up-again';
 
 export interface ProvisioningRouterDeps {
-  provisioning: Pick<Provisioning, 'latest' | 'again'> | Off;
+  provisioning: Pick<Provisioning, 'shown' | 'again'> | Off;
 }
 
 export function provisioningRouter({ provisioning }: ProvisioningRouterDeps): Router {
@@ -15,9 +15,9 @@ export function provisioningRouter({ provisioning }: ProvisioningRouterDeps): Ro
   router.get('/', asyncRoute(async (req, res) => {
     if (isOff(provisioning)) return res.json({ setups: [], can: [], off: provisioning.off });
     const principal = principalFrom(req);
-    const setups = (await provisioning.latest()).filter((record) => allowed(principal, 'see', { kind: 'record', noun: 'provisioning', ownerId: record.ownerId }));
+    const setups = await provisioning.shown((ownerId) => allowed(principal, 'see', { kind: 'record', noun: 'provisioning', ownerId }));
     const can: SetupAction[] = allowed(principal, 'set-up-again', { kind: 'install' }) ? ['set-up-again'] : [];
-    return res.json({ setups: setups.map(provisioningView), can });
+    return res.json({ setups, can });
   }));
 
   router.post('/again', asyncRoute(async (req, res) => {

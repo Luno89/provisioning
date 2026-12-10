@@ -16,7 +16,7 @@ const world = (over: Partial<RemovalWorld> = {}): RemovalWorld => ({
 describe('what stops an account being removed', () => {
   it('refuses the only admin, and any cluster or app still standing, naming each', () => {
     expect(removalBlockers('ana', world({
-      clusters: [{ id: 'c1', name: 'prod', status: 'healthy', ownerId: 'ana' }, { id: 'c2', name: 'old', status: 'destroyed', ownerId: 'ana' }, { id: 'c3', name: 'theirs', status: 'healthy', ownerId: 'bo' }],
+      clusters: [{ id: 'c1', name: 'prod', status: 'healthy', ownerId: 'ana' }, { id: 'c3', name: 'theirs', status: 'healthy', ownerId: 'bo' }],
       deployments: [{ id: 'd1', name: 'odoo', ownerId: 'ana' }],
     }))).toEqual([
       'this is the only admin account; make someone else an admin first',

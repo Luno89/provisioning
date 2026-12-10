@@ -372,6 +372,20 @@ describe('setting Koala up after its chart', () => {
     expect((await provisioning.latest()).map((record) => record.id)).toEqual(['provision-machine-desk~cc', 'provision-machine-lab~b']);
   });
 
+  it('shows each latest run as the card does, only those the viewer may see, a running one for an offline machine waiting for it by name', async () => {
+    const { provisioning, store } = setUp();
+    await store.saveCluster({ id: 'machine-lab', name: 'lab', provider: 'machine', machineId: 'device-lab', status: 'offline', ownerId: 'owner-1' });
+    await store.openProvisioning(earlier(LAB, 4, 'b'));
+    await store.openProvisioning(earlier(KOALA, 4, 'a'));
+    await store.patchProvisioning('provision-machine-desk~a', { state: 'up', endedAt: '2026-11-17T09:30:00.000Z' });
+
+    const shown = await provisioning.shown(() => true);
+    expect(shown.map((view) => [view.id, view.waitsFor])).toEqual([['provision-machine-desk~a', undefined], ['provision-machine-lab~b', { machine: 'lab' }]]);
+    expect(JSON.stringify(shown)).not.toContain('owner-1');
+    expect(await provisioning.shown((ownerId) => ownerId !== 'owner-1')).toEqual([]);
+    await provisioning.close();
+  });
+
   it('tells the owner each time a run changes, as the card shows it', async () => {
     const { provisioning, store, told } = setUp();
     await provisioning.start();

@@ -64,7 +64,7 @@ export function infrastructureStoreContract(make: () => Promise<InfrastructureSt
       const watching = store.watchFollowed((followed) => listening.on(`${followed.kind} ${followed.record.id} ${followed.record.status}`));
       await watching.ready;
 
-      await store.saveCluster(cluster('c1', { status: 'provisioning', temporalWorkflowId: 'wf-c1' }));
+      await store.saveCluster(cluster('c1', { status: 'healthy', temporalWorkflowId: 'wf-c1' }));
       await store.saveDeploymentInfo({ id: 'd1', name: 'shop', clusterId: 'c1', status: 'deploying', temporalWorkflowId: 'wf-d1' });
       await store.saveDeploymentInfo({ id: 'd1', status: 'running' });
       await store.saveDeploymentInfo({ id: 'd2', name: 'blog', clusterId: 'c1', status: 'deploying', temporalWorkflowId: 'wf-d2' });
@@ -82,8 +82,8 @@ export function infrastructureStoreContract(make: () => Promise<InfrastructureSt
       await store.saveCluster(cluster('a', { machineId: 'desk', capacity: { cpuCores: 4, ramGb: 8 } }));
       await store.saveCluster(cluster('b'));
       expect(await store.getClusters()).toEqual([cluster('a', { machineId: 'desk', capacity: { cpuCores: 4, ramGb: 8 } }), cluster('b')]);
-      await store.saveCluster(cluster('a', { status: 'failed' }));
-      expect((await store.getClusters()).find((stored) => stored.id === 'a')).toEqual(cluster('a', { status: 'failed' }));
+      await store.saveCluster(cluster('a', { status: 'stopped' }));
+      expect((await store.getClusters()).find((stored) => stored.id === 'a')).toEqual(cluster('a', { status: 'stopped' }));
       await store.deleteCluster('a');
       await store.deleteCluster('never-was');
       expect((await store.getClusters()).map((stored) => stored.id)).toEqual(['b']);
@@ -102,15 +102,15 @@ export function infrastructureStoreContract(make: () => Promise<InfrastructureSt
       const store = await make();
       await store.saveCluster(cluster('a', { name: 'shared' }));
       await expect(store.saveCluster(cluster('b', { name: 'shared' }))).rejects.toThrow();
-      await store.saveCluster(cluster('a', { name: 'shared', status: 'failed' }));
+      await store.saveCluster(cluster('a', { name: 'shared', status: 'stopped' }));
       expect((await store.getClusters()).map((stored) => stored.id)).toEqual(['a']);
     });
 
     it('patches only the fields named and leaves the rest', async () => {
       const store = await make();
       await store.saveCluster(cluster('a', { meshIp: '100.64.0.1' }));
-      await store.patchCluster('a', { status: 'destroying', lastSyncedAt: '2026-10-11T00:00:00.000Z' });
-      expect((await store.getClusters())[0]).toEqual(cluster('a', { meshIp: '100.64.0.1', status: 'destroying', lastSyncedAt: '2026-10-11T00:00:00.000Z' }));
+      await store.patchCluster('a', { status: 'offline', lastSyncedAt: '2026-10-11T00:00:00.000Z' });
+      expect((await store.getClusters())[0]).toEqual(cluster('a', { meshIp: '100.64.0.1', status: 'offline', lastSyncedAt: '2026-10-11T00:00:00.000Z' }));
     });
 
     it('patches nothing for an empty patch, an id inside the patch, or a cluster it does not have', async () => {
@@ -118,7 +118,7 @@ export function infrastructureStoreContract(make: () => Promise<InfrastructureSt
       await store.saveCluster(cluster('a'));
       await store.patchCluster('a', {});
       await store.patchCluster('a', { id: 'other' });
-      await store.patchCluster('gone', { status: 'failed' });
+      await store.patchCluster('gone', { status: 'stopped' });
       expect(await store.getClusters()).toEqual([cluster('a')]);
     });
 

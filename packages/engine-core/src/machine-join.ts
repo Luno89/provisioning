@@ -8,6 +8,8 @@ export const JOIN_PROGRESS: ProgressContract = { lines: false };
 
 export const MACHINE_JOINS_CHANGED = 'machine-joins-changed';
 
+export const MACHINE_CLUSTER_CHANGED = 'machine-cluster-changed';
+
 export const MACHINE_CLIENT_TOKEN = 'machine:client-token';
 
 export const MACHINE_KEY_REPLACE = 'machine:key-replace';

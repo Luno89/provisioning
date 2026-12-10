@@ -1,8 +1,10 @@
+import { ignore } from '@koala/engine-core/failures';
 import { encryptValue, type ClusterMetadata, type Database, type LocalAgentDeviceMetadata, type SecretKey } from '../../platform/index.js';
 import type { GpuReport, MachineCapacity, MachineClusterResult } from '@koala/engine-core';
+import { MACHINE_CLUSTER_CHANGED } from '@koala/engine-core/machine-join';
 import { tellDeploymentChanged } from '../../infrastructure/index.js';
-import type { SocketLike } from '../../engine-host/temporal/stream-worker.js';
-import { appsOn, clusterCapacityOf, machineClusterId, newMachineCluster, type ReportedClusterState } from '../lib/machine-clusters.js';
+import { userRoom, type SocketLike } from '../../engine-host/temporal/stream-worker.js';
+import { appsOn, backOnline, clusterCapacityOf, machineClusterId, newMachineCluster, type ReportedClusterState } from '../lib/machine-clusters.js';
 
 export type GpuReportOf = Pick<ClusterMetadata, 'gpus' | 'gpuProblems' | 'gpusWithoutDriver'>;
 
@@ -16,28 +18,67 @@ export interface MachineClustersDeps {
 }
 
 export class MachineClusters {
+  private readonly turns = new Map<string, Promise<unknown>>();
+
   constructor(private readonly deps: MachineClustersDeps) {}
+
+  private inTurn<T>(deviceId: string, work: () => Promise<T>): Promise<T> {
+    const next = (this.turns.get(deviceId) ?? Promise.resolve()).then(work, work);
+    const settled = next.then(() => undefined, ignore('whoever asked for this turn hears its failure; the next turn only waits for it to end'));
+    this.turns.set(deviceId, settled);
+    void settled.then(() => { if (this.turns.get(deviceId) === settled) this.turns.delete(deviceId); });
+    return next;
+  }
+
+  private tellOwner(cluster: Pick<ClusterMetadata, 'ownerId'>): void {
+    if (cluster.ownerId) this.deps.io.to(userRoom(cluster.ownerId)).emit(MACHINE_CLUSTER_CHANGED);
+  }
+
+  offline(deviceId: string, connected: () => boolean): Promise<void> {
+    return this.inTurn(deviceId, async () => {
+      if (connected()) return;
+      const cluster = await this.clusterOf(deviceId);
+      if (!cluster || cluster.status === 'offline') return;
+      await this.deps.store.patchCluster(cluster.id, { status: 'offline' });
+      this.tellOwner(cluster);
+    });
+  }
+
+  async noneConnected(connected: (deviceId: string) => boolean): Promise<void> {
+    const away = (await this.deps.store.getClusters()).filter((cluster) => cluster.provider === 'machine' && cluster.machineId && cluster.status !== 'offline' && !connected(cluster.machineId));
+    await Promise.all(away.map((cluster) => this.offline(cluster.machineId!, () => connected(cluster.machineId!))));
+  }
 
   private async clusterOf(deviceId: string): Promise<ClusterMetadata | undefined> {
     const id = machineClusterId(deviceId);
     return (await this.deps.store.getClusters()).find((cluster) => cluster.id === id);
   }
 
-  async reported(device: Pick<LocalAgentDeviceMetadata, 'id' | 'ownerId' | 'name' | 'meshIp'>, state: ReportedClusterState, gpus?: GpuReport, capacity?: MachineCapacity): Promise<ClusterMetadata | undefined> {
+  reported(device: Pick<LocalAgentDeviceMetadata, 'id' | 'ownerId' | 'name' | 'meshIp'>, state: ReportedClusterState, gpus?: GpuReport, capacity?: MachineCapacity): Promise<ClusterMetadata | undefined> {
+    return this.inTurn(device.id, () => this.recordReport(device, state, gpus, capacity));
+  }
+
+  private async recordReport(device: Pick<LocalAgentDeviceMetadata, 'id' | 'ownerId' | 'name' | 'meshIp'>, state: ReportedClusterState, gpus?: GpuReport, capacity?: MachineCapacity): Promise<ClusterMetadata | undefined> {
     const cluster = await this.clusterOf(device.id);
     if (state === 'absent') {
-      if (cluster && !appsOn(await this.deps.store.getDeployments(), cluster.id).length) {
+      if (!cluster) return undefined;
+      if (!appsOn(await this.deps.store.getDeployments(), cluster.id).length) {
         await this.deps.store.deleteCluster(cluster.id);
+      } else if (cluster.status === 'offline') {
+        await this.deps.store.patchCluster(cluster.id, { status: 'stopped' });
+        this.tellOwner(cluster);
       }
       return undefined;
     }
     const reported: Partial<ClusterMetadata> = {
       ...(gpus ? { gpus: gpus.gpus, gpuProblems: gpus.problems, gpusWithoutDriver: gpus.withoutDriver } : {}),
       ...(capacity ? { capacity: clusterCapacityOf(capacity, gpus?.gpus ?? cluster?.gpus) } : {}),
+      ...(cluster?.status === 'offline' ? { status: backOnline(cluster, state) } : {}),
     };
     if (cluster) {
       if (!Object.keys(reported).length) return cluster;
       await this.deps.store.patchCluster(cluster.id, reported);
+      if (reported.status) this.tellOwner(cluster);
       return { ...cluster, ...reported };
     }
     const made = { ...newMachineCluster(device, (this.deps.now ?? (() => new Date()))().toISOString()), ...reported };

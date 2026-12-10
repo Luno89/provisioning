@@ -9,7 +9,12 @@ describe('where an app can be deployed', () => {
     expect(deployableTo({ status: 'stopped', provider: 'machine' })).toBe(true)
     expect(deployableTo({ status: 'healthy', provider: 'pool' })).toBe(true)
     expect(deployableTo({ status: 'stopped', provider: 'pool' })).toBe(false)
-    expect(deployableTo({ status: 'failed', provider: 'machine' })).toBe(false)
+    expect(deployableTo({ status: 'offline', provider: 'pool' })).toBe(false)
+  })
+
+  it('takes a deploy to a machine that is offline, saying it deploys once the machine comes online', () => {
+    expect(deployableTo({ status: 'offline', provider: 'machine' })).toBe(true)
+    expect(targetLabel({ name: 'desk', provider: 'machine', status: 'offline' })).toBe('desk (my machine, offline: this deploys when it comes online)')
   })
 
   it('names a machine as the person\'s own and says a stopped one starts for the deploy', () => {

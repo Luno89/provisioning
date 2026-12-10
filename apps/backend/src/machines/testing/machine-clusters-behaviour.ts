@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { decryptValue } from '../../platform/lib/crypto.js';
 import type { Database } from '../../platform/lib/db-interface.js';
 import type { DeploymentMetadata } from '../../platform/lib/types.js';
+import { MACHINE_CLUSTER_CHANGED } from '@koala/engine-core/machine-join';
 import { MachineClusters } from '../services/MachineClusters.js';
 
 export function machineClustersBehaviour(make: () => Promise<Database>): void {
@@ -102,6 +103,44 @@ export function machineClustersBehaviour(make: () => Promise<Database>): void {
       await clusters.gone('blog');
       expect(await clusters.idle('machine-desk')).toBe(true);
       expect((await db.infrastructure.getDeployments()).find((deployment) => deployment.id === 'shop')).toMatchObject({ goneFromCluster: '2026-11-05T12:00:00.000Z' });
+    });
+
+    it('is offline once its machine disconnects, telling its owner, and is back as the machine reports it: healthy with the kubeconfig it handed over, else stopped', async () => {
+      await clusters.reported(DESK, 'stopped');
+      await clusters.started('machine-desk', { state: 'running', meshIp: DESK.meshIp, kubeconfig: 'k' });
+      await clusters.offline(DESK.id, () => false);
+      expect((await stored())?.status).toBe('offline');
+      expect(told).toEqual([`user:bo ${MACHINE_CLUSTER_CHANGED}`]);
+      await clusters.reported(DESK, 'running');
+      expect((await stored())?.status).toBe('healthy');
+      expect(told).toEqual([`user:bo ${MACHINE_CLUSTER_CHANGED}`, `user:bo ${MACHINE_CLUSTER_CHANGED}`]);
+      await clusters.offline(DESK.id, () => false);
+      await clusters.reported(DESK, 'stopped');
+      expect((await stored())?.status).toBe('stopped');
+    });
+
+    it('comes back stopped when its machine says k3s runs but never handed Koala a way to reach it', async () => {
+      await clusters.reported(DESK, 'stopped');
+      await clusters.offline(DESK.id, () => false);
+      await clusters.reported(DESK, 'running');
+      expect((await stored())?.status).toBe('stopped');
+    });
+
+    it('stays as it is when its machine connected again before its old connection\'s end was heard, and for a machine with no cluster', async () => {
+      await clusters.reported(DESK, 'stopped');
+      await clusters.offline(DESK.id, () => true);
+      await clusters.offline('nas', () => false);
+      expect((await stored())?.status).toBe('stopped');
+      expect(told).toEqual([]);
+    });
+
+    it('is offline when Koala starts while its machine is not connected, and left alone when it is', async () => {
+      await clusters.reported(DESK, 'stopped');
+      await clusters.reported({ ...DESK, id: 'nas', name: 'nas' }, 'stopped');
+      await clusters.noneConnected((deviceId) => deviceId === 'nas');
+      expect((await stored())?.status).toBe('offline');
+      expect((await db.infrastructure.getClusters()).find((cluster) => cluster.id === 'machine-nas')?.status).toBe('stopped');
+      expect(told).toEqual([`user:bo ${MACHINE_CLUSTER_CHANGED}`]);
     });
 
     it('is never idle while Koala runs on it, apps or none', async () => {
