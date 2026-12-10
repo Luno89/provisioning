@@ -1,17 +1,12 @@
-import { join, resolve } from 'node:path';
+import { resolve } from 'node:path';
 import { Connection } from '@temporalio/client';
 import { temporal } from '@temporalio/proto';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { afterAll, beforeAll, describe, expect, inject, it, vi } from 'vitest';
-import { removeSteps, runSteps } from '@koala/provision';
-import { memoryReporter } from '@koala/provision/testing';
-import { mongoProcess, mongoProcessStep, type MongoProcess, type MongoProcessStep } from '@koala/environments/mongo';
-import { testMongoPlace } from '@koala/environments/testing';
+import { describe, expect, inject, it, vi } from 'vitest';
 import { createDatabase } from '../../platform/lib/db-interface.js';
 import { mongoTarget } from '../../platform/lib/mongo-target.js';
 import { TEST_DATA_KEY } from '../../platform/lib/test-database.js';
 import { DependencyStates } from '../../platform/services/DependencyStates.js';
+import { mongoThatStops } from '../../platform/testing/mongo-that-stops.js';
 import { encryptValue, type DeploymentMetadata, type ProjectMetadata } from '../../platform/index.js';
 import { testDatabase } from '../../platform/lib/test-database.js';
 import { bundled, realTemporalEnvironment } from '../../workflows/testing/temporal-test-env.js';
@@ -253,23 +248,8 @@ describe('work asked for when the backend died before it started', () => {
 });
 
 describe('following work while the database is gone', () => {
-  let folder: string;
-  let mongo: MongoProcess;
-  let step: MongoProcessStep<object>;
-  const started = (): Promise<void> => runSteps([step], {}, memoryReporter());
-  const stopped = (): Promise<void> => mongo.stop({}, { line: () => undefined });
-
-  beforeAll(async () => {
-    folder = await mkdtemp(join(tmpdir(), 'koala-follow-mongo-'));
-    mongo = mongoProcess(await testMongoPlace(join(folder, 'mongo')));
-    step = mongoProcessStep(mongo);
-    await started();
-  });
-
-  afterAll(async () => {
-    if (step) await removeSteps([step], {}, memoryReporter());
-    if (folder) await rm(folder, { recursive: true, force: true });
-  });
+  const mongo = mongoThatStops('koala-follow-mongo-');
+  const { started, stopped } = mongo;
 
   it('keeps following an app whose end could not be written while Mongo was down, and writes it running once Mongo is back', async () => {
     const uri = new URL(mongo.uri());

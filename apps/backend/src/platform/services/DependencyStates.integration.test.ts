@@ -1,23 +1,17 @@
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { removeSteps, runSteps } from '@koala/provision';
-import { memoryReporter } from '@koala/provision/testing';
 import { portToHandOn } from '@koala/engine-core/testing/ports';
 import { DependencyStates } from './DependencyStates.js';
 import { createDatabase, type Database } from '../lib/db-interface.js';
 import { mongoTarget } from '../lib/mongo-target.js';
 import { downAcross } from '../lib/dependencies.js';
 import { testDatabase, TEST_DATA_KEY } from '../lib/test-database.js';
+import { mongoThatStops } from '../testing/mongo-that-stops.js';
 import { answersHttp, collectorAnswers, workerDependencies } from '../wiring/dependencies.js';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { connectTemporalAs, refuseWorkWith } from '../lib/temporal-client.js';
 import { hostWorkerSettingsFrom } from '../lib/settings.js';
 import { leaseMongo } from '../lib/mongo-lease.js';
-import { mongoProcess, mongoProcessStep, type MongoProcess, type MongoProcessStep } from '@koala/environments/mongo';
-import { testMongoPlace } from '@koala/environments/testing';
 import { MongoPlatformStore } from '../store.js';
 import { testIdentityKey, testKeyEnv } from '../testing/keys.js';
 import { testDataDir } from '../testing/data-dir.js';
@@ -85,23 +79,8 @@ describe('a dependency that stops answering and comes back', () => {
 });
 
 describe('the database stopping and starting again', () => {
-  let folder: string;
-  let mongo: MongoProcess;
-  let step: MongoProcessStep<object>;
-  const started = (): Promise<void> => runSteps([step], {}, memoryReporter());
-  const stopped = (): Promise<void> => mongo.stop({}, { line: () => undefined });
-
-  beforeAll(async () => {
-    folder = await mkdtemp(join(tmpdir(), 'koala-dependency-states-'));
-    mongo = mongoProcess(await testMongoPlace(join(folder, 'mongo')));
-    step = mongoProcessStep(mongo);
-    await started();
-  });
-
-  afterAll(async () => {
-    if (step) await removeSteps([step], {}, memoryReporter());
-    if (folder) await rm(folder, { recursive: true, force: true });
-  });
+  const mongo = mongoThatStops('koala-dependency-states-');
+  const { started, stopped } = mongo;
 
   it('hears from the driver that Mongo is gone, says why, and that it is back once Mongo answers again', async () => {
     const uri = new URL(mongo.uri());
