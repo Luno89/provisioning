@@ -85,18 +85,16 @@ describe('app OAuth clients and RS256 discovery on root', () => {
     expect(created.resource).toBe(resource);
     const basic = `Basic ${Buffer.from(`${created.clientId}:${created.clientSecret}`).toString('base64')}`;
 
-    const wrongTarget = await call(`${url}/token`, {
+    const tokenFor = (target: string) => call(`${url}/token`, {
       method: 'POST',
       headers: { 'content-type': 'application/x-www-form-urlencoded', authorization: basic },
-      body: new URLSearchParams({ grant_type: 'client_credentials', scope: APP_SCOPE, resource: appResourceOf('inst-1', 'dep-other') }),
+      body: new URLSearchParams({ grant_type: 'client_credentials', scope: APP_SCOPE, resource: target }),
     });
+
+    const wrongTarget = await tokenFor(appResourceOf('inst-1', 'dep-other'));
     expect(wrongTarget.status).toBe(400);
 
-    const issued = await call(`${url}/token`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/x-www-form-urlencoded', authorization: basic },
-      body: new URLSearchParams({ grant_type: 'client_credentials', scope: APP_SCOPE, resource }),
-    });
+    const issued = await tokenFor(resource);
     expect(issued.status).toBe(200);
     const body = await issued.json() as { access_token: string };
     expect(decodeProtectedHeader(body.access_token).alg).toBe(SIGNING_ALG);
@@ -110,11 +108,7 @@ describe('app OAuth clients and RS256 discovery on root', () => {
     });
 
     expect(await rp.revokeAppClient('inst-1', created.clientId)).toBe(true);
-    const afterRevoke = await call(`${url}/token`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/x-www-form-urlencoded', authorization: basic },
-      body: new URLSearchParams({ grant_type: 'client_credentials', scope: APP_SCOPE, resource }),
-    });
+    const afterRevoke = await tokenFor(resource);
     expect(afterRevoke.status).toBe(401);
   });
 });

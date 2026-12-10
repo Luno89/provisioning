@@ -12,25 +12,17 @@ import { localCommands, removeSteps, runSteps } from '@koala/provision';
 import { containerProvider, memoryReporter, throwawayLabel, type ContainerContext } from '@koala/provision/testing';
 import { caddyStep } from '../../platform/wiring/root-services.js';
 import { EDGE_TEST_IMAGE } from '../../platform/testing/edge-caddy.js';
-import { generateKey, principalOf, type DeploymentMetadata, type UserMetadata } from '../../platform/index.js';
+import { generateKey, principalOf, type DeploymentMetadata } from '../../platform/index.js';
 import { memoryDatabase } from '../../platform/testing/memory-database.js';
 import { edgeSite, localHost } from '../lib/edge-addresses.js';
+import { edgeOwner, edgeClaims, signInOwnerSession } from '../testing/edge-people.js';
 import { EdgeAuthService } from './EdgeAuthService.js';
 import { edgeAuthRouter } from '../routes/edge-auth.js';
 
 const REPO = resolve(import.meta.dirname, '../../../../..');
 
-const owner: UserMetadata = {
-  id: 'owner-1',
-  email: 'alice@example.com',
-  emailVerified: true,
-  passwordHash: '',
-  roles: [],
-  createdAt: '2026-01-01T00:00:00.000Z',
-  twoFactorEnabled: false,
-};
-
-const claims = { role: 'instance' as const, instanceOwnerId: owner.id };
+const owner = edgeOwner;
+const claims = edgeClaims;
 
 const freePort = async (): Promise<number> => {
   const probe = http.createServer();
@@ -124,19 +116,8 @@ beforeAll(async () => {
   await db.infrastructure.saveDeployment(privateDep);
   await db.infrastructure.saveDeployment(publicDep);
 
-  await new Promise<void>((done, failed) => {
-    db.platform.browserSessions().set('sid-live', {
-      cookie: { originalMaxAge: 60_000, expires: new Date(Date.now() + 60_000), path: '/' },
-      person: {
-        sub: owner.id,
-        email: owner.email,
-        claims: ownerPrincipal.claims,
-        tokens: { access: 'a', refresh: 'r', id: 'i' },
-        accessExp: Date.now() + 60_000,
-        sessionAt: Date.now(),
-      },
-    } as never, (err) => (err ? failed(err) : done()));
-  });
+  await signInOwnerSession(db, 'sid-live', owner, ownerPrincipal);
+
 
   const edgeAuth = new EdgeAuthService({
     db,

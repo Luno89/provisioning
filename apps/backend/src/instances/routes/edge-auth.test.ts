@@ -3,19 +3,11 @@ import { generateKey, principalOf, type DeploymentMetadata, type UserMetadata } 
 import { memoryDatabase } from '../../platform/testing/memory-database.js';
 import { routesInProcess } from '../../platform/testing/routes.js';
 import { EdgeAuthService } from '../services/EdgeAuthService.js';
+import { edgeOwner, edgeClaims, signInOwnerSession } from '../testing/edge-people.js';
 import { edgeAuthRouter } from './edge-auth.js';
 
-const owner: UserMetadata = {
-  id: 'owner-1',
-  email: 'alice@example.com',
-  emailVerified: true,
-  passwordHash: '',
-  roles: [],
-  createdAt: '2026-01-01T00:00:00.000Z',
-  twoFactorEnabled: false,
-};
-
-const claims = { role: 'instance' as const, instanceOwnerId: owner.id };
+const owner = edgeOwner;
+const claims = edgeClaims;
 
 const privateApp: DeploymentMetadata = {
   id: 'dep-odoo',
@@ -34,6 +26,20 @@ const privateApp: DeploymentMetadata = {
   edgeAuthSecret: 'edge-token-secret',
 };
 
+const jsonRpcHeaders = {
+  'x-forwarded-host': 'erp.koala.example.com',
+  'x-forwarded-uri': '/jsonrpc',
+  'x-forwarded-proto': 'https',
+  'x-forwarded-method': 'POST',
+  accept: 'application/json',
+};
+
+const expectAllowedAsOwner = (allowed: { status: number; headers: Record<string, unknown> }) => {
+  expect(allowed.status).toBe(200);
+  expect(allowed.headers['x-koala-email']).toBe('alice@example.com');
+  expect(allowed.headers['x-koala-edge-token']).toBe('edge-token-secret');
+};
+
 const makeRig = async (signedInUser?: { user: UserMetadata; sid: string }) => {
   const sessionSecret = generateKey();
   const dataKey = generateKey();
@@ -43,19 +49,7 @@ const makeRig = async (signedInUser?: { user: UserMetadata; sid: string }) => {
 
   const ownerPrincipal = principalOf(owner, claims);
   if (signedInUser) {
-    await new Promise<void>((resolve, reject) => {
-      db.platform.browserSessions().set(signedInUser.sid, {
-        cookie: { originalMaxAge: 60_000, expires: new Date(Date.now() + 60_000), path: '/' },
-        person: {
-          sub: signedInUser.user.id,
-          email: signedInUser.user.email,
-          claims: ownerPrincipal.claims,
-          tokens: { access: 'a', refresh: 'r', id: 'i' },
-          accessExp: Date.now() + 60_000,
-          sessionAt: Date.now(),
-        },
-      } as never, (err) => (err ? reject(err) : resolve()));
-    });
+    await signInOwnerSession(db, signedInUser.sid, signedInUser.user, ownerPrincipal);
   }
 
   const edgeAuth = new EdgeAuthService({
@@ -143,39 +137,25 @@ describe('edgeAuthRouter', () => {
         cookie: cookiePair,
       },
     });
-    expect(allowed.status).toBe(200);
-    expect(allowed.headers['x-koala-email']).toBe('alice@example.com');
-    expect(allowed.headers['x-koala-edge-token']).toBe('edge-token-secret');
+    expectAllowedAsOwner(allowed);
   });
 
   it('returns 401 with WWW-Authenticate Bearer for unauthenticated API calls and 200 for valid Bearer tokens', async () => {
     const client = await makeRig();
 
     const denied = await client.post('/api/edge/auth', {}, {
-      headers: {
-        'x-forwarded-host': 'erp.koala.example.com',
-        'x-forwarded-uri': '/jsonrpc',
-        'x-forwarded-proto': 'https',
-        'x-forwarded-method': 'POST',
-        accept: 'application/json',
-      },
+      headers: jsonRpcHeaders,
     });
     expect(denied.status).toBe(401);
     expect(denied.headers['www-authenticate']).toBe('Bearer');
 
     const allowed = await client.post('/api/edge/auth', {}, {
       headers: {
-        'x-forwarded-host': 'erp.koala.example.com',
-        'x-forwarded-uri': '/jsonrpc',
-        'x-forwarded-proto': 'https',
-        'x-forwarded-method': 'POST',
-        accept: 'application/json',
+        ...jsonRpcHeaders,
         authorization: 'Bearer valid-jwt',
       },
     });
-    expect(allowed.status).toBe(200);
-    expect(allowed.headers['x-koala-email']).toBe('alice@example.com');
-    expect(allowed.headers['x-koala-edge-token']).toBe('edge-token-secret');
+    expectAllowedAsOwner(allowed);
   });
 
   it('redirects signed-out browsers from /api/edge/start to root OIDC sign-in with next', async () => {

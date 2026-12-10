@@ -101,6 +101,7 @@ export type { WorkflowRun, Workflows } from './lib/workflows.js';
 export { asyncRoute, errorResponder } from './middleware/async-route.js';
 export { projectWork } from './middleware/project-work.js';
 export type { DeletingRequests, ProjectOf } from './middleware/project-work.js';
+export { routeId, signedInUser } from './middleware/request-user.js';
 export { createAuth, parseCookie, principalFrom, requireAllowed } from './middleware/auth.js';
 export type { Auth, OpenMount, OpenRoute } from './middleware/auth.js';
 export { BrowserSessions, browserSessionsFor } from './services/BrowserSessions.js';

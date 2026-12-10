@@ -88,6 +88,16 @@ export class EdgeAuthService {
     return Number.isFinite(at) ? at : 0;
   }
 
+  private useDecision(
+    deployment: DeploymentMetadata,
+    person: { id: string; email: string; name?: string | undefined; claims: readonly Claim[] },
+  ): EdgeAuthDecision {
+    const principal: Principal = { kind: 'person', id: person.id, claims: person.claims };
+    const decision = authorize(principal, 'use', { kind: 'deployment', ownerId: deployment.ownerId });
+    if (!decision.allowed) return { kind: 'deny', status: 403, error: decision.error };
+    return { kind: 'allow', headers: identityHeadersOf(person, this.edgeTokenOf(deployment)) };
+  }
+
   async recordUserRevocation(event: AccessRevoked): Promise<void> {
     const at = Date.parse(event.at) || this.now();
     await this.deps.db.instances.oidcUpsert('EdgeRevokedUser', event.personId, { at }, EDGE_REVOCATION_TTL_SECONDS);
@@ -112,13 +122,7 @@ export class EdgeAuthService {
       if (await this.isClientRevoked(checked.clientId)) return { kind: 'deny', status: 401, error: 'This OAuth client was revoked.' };
       const revokedAt = await this.userRevokedAt(checked.ownerId);
       if (revokedAt > 0 && checked.issuedAtMs <= revokedAt) return { kind: 'deny', status: 401, error: 'This token was issued before your sessions were revoked.' };
-      const principal: Principal = { kind: 'person', id: checked.ownerId, claims: checked.claims };
-      const decision = authorize(principal, 'use', { kind: 'deployment', ownerId: deployment.ownerId });
-      if (!decision.allowed) return { kind: 'deny', status: 403, error: decision.error };
-      return {
-        kind: 'allow',
-        headers: identityHeadersOf({ id: checked.ownerId, email: checked.email, name: checked.name, claims: checked.claims }, this.edgeTokenOf(deployment)),
-      };
+      return this.useDecision(deployment, { id: checked.ownerId, email: checked.email, name: checked.name, claims: checked.claims });
     }
 
     const secure = arrivedOverHttps(input.proto, input.secure === true);
@@ -131,13 +135,7 @@ export class EdgeAuthService {
         const revokedAt = await this.userRevokedAt(person.sub);
         if (revokedAt === 0 || (person.sessionAt ?? parsed.at) > revokedAt) {
           const claims: readonly Claim[] = person.claims ?? principalOf({ id: person.sub }, this.deps.claims).claims;
-          const principal: Principal = { kind: 'person', id: person.sub, claims };
-          const decision = authorize(principal, 'use', { kind: 'deployment', ownerId: deployment.ownerId });
-          if (!decision.allowed) return { kind: 'deny', status: 403, error: decision.error };
-          return {
-            kind: 'allow',
-            headers: identityHeadersOf({ id: person.sub, email: person.email, claims }, this.edgeTokenOf(deployment)),
-          };
+          return this.useDecision(deployment, { id: person.sub, email: person.email, claims });
         }
       }
     }

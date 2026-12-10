@@ -199,18 +199,22 @@ export function instancesRouter(deps: {
     return res.json({ status: outcome.value.status });
   }));
 
-  const ownerOfCaller = async (req: Request, res: Response): Promise<string | undefined> => {
-    if (!deps.ownerRemoval) {
-      res.status(404).json({ error: 'this server removes no accounts' });
-      return undefined;
-    }
+  const ownerOfRequest = async (req: Request, res: Response): Promise<{ instanceId: string; ownerId: string } | undefined> => {
     const { instanceId, credential } = credentialOf(req);
     const owner = await deps.instances.ownerOf(instanceId, credential);
     if (!owner.ok) {
       res.status(owner.status).json({ error: owner.error });
       return undefined;
     }
-    return owner.value.ownerId;
+    return { instanceId, ownerId: owner.value.ownerId };
+  };
+
+  const ownerOfCaller = async (req: Request, res: Response): Promise<string | undefined> => {
+    if (!deps.ownerRemoval) {
+      res.status(404).json({ error: 'this server removes no accounts' });
+      return undefined;
+    }
+    return (await ownerOfRequest(req, res))?.ownerId;
   };
 
   router.get('/owner-removal', asyncRoute(async (req: Request, res: Response) => {
@@ -227,20 +231,28 @@ export function instancesRouter(deps: {
     return answer(res, await deps.ownerRemoval!.told(ownerId, progress));
   }));
 
+  const appClientsCaller = async (req: Request, res: Response) => {
+    const appClients = deps.appClients;
+    if (!appClients) {
+      res.status(404).json({ error: 'this server issues no app OAuth clients' });
+      return undefined;
+    }
+    const owner = await ownerOfRequest(req, res);
+    return owner && { ...owner, appClients };
+  };
+
   router.get('/app-clients', asyncRoute(async (req: Request, res: Response) => {
-    if (!deps.appClients) return res.status(404).json({ error: 'this server issues no app OAuth clients' });
-    const { instanceId, credential } = credentialOf(req);
-    const owner = await deps.instances.ownerOf(instanceId, credential);
-    if (!owner.ok) return res.status(owner.status).json({ error: owner.error });
+    const caller = await appClientsCaller(req, res);
+    if (!caller) return undefined;
+    const { instanceId, appClients } = caller;
     const deploymentId = typeof req.query.deploymentId === 'string' && req.query.deploymentId ? req.query.deploymentId : undefined;
-    return res.json({ clients: await deps.appClients.listAppClients(instanceId, deploymentId) });
+    return res.json({ clients: await appClients.listAppClients(instanceId, deploymentId) });
   }));
 
   router.post('/app-clients', asyncRoute(async (req: Request, res: Response) => {
-    if (!deps.appClients) return res.status(404).json({ error: 'this server issues no app OAuth clients' });
-    const { instanceId, credential } = credentialOf(req);
-    const owner = await deps.instances.ownerOf(instanceId, credential);
-    if (!owner.ok) return res.status(owner.status).json({ error: owner.error });
+    const caller = await appClientsCaller(req, res);
+    if (!caller) return undefined;
+    const { instanceId, appClients } = caller;
     const body = (req.body ?? {}) as { deploymentId?: unknown; kind?: unknown; name?: unknown; redirectUris?: unknown; authMethod?: unknown };
     if (typeof body.deploymentId !== 'string' || !body.deploymentId.trim()) return res.status(400).json({ error: 'send "deploymentId"' });
     if (body.kind !== 'app-api' && body.kind !== 'app-sso') return res.status(400).json({ error: 'send "kind" as "app-api" or "app-sso"' });
@@ -253,9 +265,9 @@ export function instancesRouter(deps: {
       }
       redirectUris = body.redirectUris;
     }
-    const created = await deps.appClients.createAppClient({
+    const created = await appClients.createAppClient({
       instanceId,
-      ownerId: owner.value.ownerId,
+      ownerId: caller.ownerId,
       deploymentId: body.deploymentId.trim(),
       kind: body.kind,
       name,
@@ -266,21 +278,19 @@ export function instancesRouter(deps: {
   }));
 
   router.delete('/app-clients/:clientId', asyncRoute(async (req: Request, res: Response) => {
-    if (!deps.appClients) return res.status(404).json({ error: 'this server issues no app OAuth clients' });
-    const { instanceId, credential } = credentialOf(req);
-    const owner = await deps.instances.ownerOf(instanceId, credential);
-    if (!owner.ok) return res.status(owner.status).json({ error: owner.error });
-    const deleted = await deps.appClients.revokeAppClient(instanceId, String(req.params.clientId ?? ''));
+    const caller = await appClientsCaller(req, res);
+    if (!caller) return undefined;
+    const { instanceId, appClients } = caller;
+    const deleted = await appClients.revokeAppClient(instanceId, String(req.params.clientId ?? ''));
     if (!deleted) return res.status(404).json({ error: 'no such app OAuth client' });
     return res.json({ revoked: true });
   }));
 
   router.delete('/app-clients/deployment/:deploymentId', asyncRoute(async (req: Request, res: Response) => {
-    if (!deps.appClients) return res.status(404).json({ error: 'this server issues no app OAuth clients' });
-    const { instanceId, credential } = credentialOf(req);
-    const owner = await deps.instances.ownerOf(instanceId, credential);
-    if (!owner.ok) return res.status(owner.status).json({ error: owner.error });
-    const deleted = await deps.appClients.revokeDeploymentAppClients(instanceId, String(req.params.deploymentId ?? ''));
+    const caller = await appClientsCaller(req, res);
+    if (!caller) return undefined;
+    const { instanceId, appClients } = caller;
+    const deleted = await appClients.revokeDeploymentAppClients(instanceId, String(req.params.deploymentId ?? ''));
     return res.json({ deleted });
   }));
 
