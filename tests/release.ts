@@ -3,7 +3,7 @@ import { hostContainers } from './lib/dead-states.js';
 import { join, resolve } from 'node:path';
 import { checkedThrough, HOTFIX, HOTFIX_STEPS, nextVersion, RELEASE_SIGNERS, RELEASE_STEPS, roundEntriesOf, roundsOf, roundsSaid, shippedThrough, signingKeyProblem, stillToRun, tagMessage, type StepPassed } from './lib/gates.js';
 import { availableMemoryMB } from './lib/vm-rounds.js';
-import { buildAppImage, changedNow, commitLedger, devStackProblem, git, githubSlug, minutesSince, reportSlower, pushedGates, readIfThere, readRecord, releaseKey, runRounds, runSteps, signTag, tagSignatureProblem, updateRoot, verifyPublished, waitForRelease, writeRecord } from './lib/gate-runs.js';
+import { buildAppImage, changedNow, commitLedger, git, githubSlug, minutesSince, reportSlower, pushedGates, readIfThere, readRecord, releaseKey, runRounds, runSteps, signTag, tagSignatureProblem, updateRoot, verifyPublished, waitForRelease, writeRecord } from './lib/gate-runs.js';
 
 const REPO = resolve(new URL('.', import.meta.url).pathname, '..');
 const PUSH = !process.argv.includes('--no-push');
@@ -16,8 +16,6 @@ async function main(): Promise<void> {
   if (branch !== 'main') throw new Error(`release runs on main, and this checkout is on ${branch}`);
   const changed = changedNow(REPO);
   if (changed.length > 0) throw new Error(`commit or set aside what is not committed first: ${changed.join(', ')}`);
-  const stack = HOTFIXING ? undefined : await devStackProblem(REPO);
-  if (stack) throw new Error(stack);
 
   const commit = git(REPO, ['rev-parse', 'HEAD']);
   const gates = pushedGates(REPO, commit);

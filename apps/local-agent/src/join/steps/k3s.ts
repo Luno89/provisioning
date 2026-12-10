@@ -120,12 +120,27 @@ const systemctlOf = async (ctx: JoinContext): Promise<string> => {
 
 const ruleWanted = async (ctx: JoinContext): Promise<string> => sudoRule(ctx.host.user, await systemctlOf(ctx));
 
-async function ruleState(ctx: JoinContext): Promise<StepState> {
-  for (const command of sudoCommands(await systemctlOf(ctx))) {
-    const allowed = await ctx.commands.run({ command: 'sudo', args: ['-k', '-n', '-l', ...command.split(' ')], accept: [0, 1] }, SILENT);
-    if (allowed.code !== 0) return { done: false, why: `sudo asks a password for ${command}` };
+export function nopasswdCommandsIn(output: string): Set<string> {
+  const allowed = new Set<string>();
+  const joined = output.replace(/\\\r?\n/g, ' ');
+  for (const line of joined.split(/\r?\n/)) {
+    const match = /\bNOPASSWD:\s*(.+)$/.exec(line);
+    if (!match) continue;
+    for (const entry of match[1]!.split(',')) {
+      const normalized = entry.trim().replace(/\s+/g, ' ');
+      if (normalized) allowed.add(normalized);
+    }
   }
-  return DONE;
+  return allowed;
+}
+
+async function ruleState(ctx: JoinContext): Promise<StepState> {
+  const listed = await ctx.commands.run({ command: 'sudo', args: ['-k', '-n', '-l'], accept: [0, 1] }, SILENT);
+  if (listed.code !== 0) return { done: false, why: 'sudo asks a password to list its rules' };
+  const nopasswd = nopasswdCommandsIn(listed.stdout);
+  if (nopasswd.has('ALL')) return DONE;
+  const missing = sudoCommands(await systemctlOf(ctx)).filter((command) => !nopasswd.has(command));
+  return missing.length === 0 ? DONE : { done: false, why: `sudo asks a password for ${missing[0]}` };
 }
 
 export const k3sSudoStep: Step<JoinContext> = {

@@ -122,6 +122,26 @@ describe('the share of the machine a Koala\'s setup gets', () => {
     expect(record!.share).toEqual({ capped: false, why: 'setup could not be given its share of this machine, so it uses all of it: Prometheus answered 503' });
     await provisioning.close();
   });
+
+  it('does not lift the cap when a run was never capped, and drops stale lift retries once a newer run caps again', async () => {
+    const uncapped = setUp();
+    await uncapped.provisioning.start();
+    const [first] = await uncapped.store.getProvisioning(KOALA.clusterId);
+    uncapped.end(first!.workflowId!, 'Koala is set up');
+    await uncapped.provisioning.settled(first!.id);
+    expect(uncapped.cpu).toEqual(['cap', 'start']);
+    await uncapped.provisioning.close();
+
+    const raced = setUp({ liftFails: 1, share: async () => ({ capped: true, cores: 1, why: 'capped' }) });
+    await raced.provisioning.start();
+    const [run1] = await raced.store.getProvisioning(KOALA.clusterId);
+    raced.end(run1!.workflowId!, 'failed');
+    await raced.provisioning.settled(run1!.id);
+    await raced.provisioning.again(KOALA.clusterId);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(raced.cpu).toEqual(['cap', 'start', 'lift', 'cap', 'start']);
+    await raced.provisioning.close();
+  });
 });
 
 describe('setting Koala up after its chart', () => {
@@ -581,6 +601,16 @@ describe('a Koala\'s setup when the Koala stops', () => {
     await provisioning.close();
     expect(signal?.aborted).toBe(true);
     expect(followsEnded).toEqual([workflowId]);
+  });
+
+  it('breaks out of retrying a setup start when closing instead of sleeping for the retry window', async () => {
+    const { provisioning, runs } = setUp({ startAgain: reopening(60_000) });
+    runs.start.mockRejectedValue(Object.assign(new Error('14 UNAVAILABLE: Connection refused'), { code: 14 }));
+    const starting = provisioning.start();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    await provisioning.close();
+    await starting;
+    expect(runs.start).toHaveBeenCalledTimes(1);
   });
 });
 

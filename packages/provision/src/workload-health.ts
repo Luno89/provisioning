@@ -66,9 +66,10 @@ const ended = (pod: PodLike): boolean => pod.status?.phase === 'Succeeded' || po
 
 function containersOf(pod: PodLike): { name: string; container: ContainerLike }[] {
   const name = pod.metadata?.name ?? 'pod';
+  const main = pod.status?.containerStatuses ?? [];
   return [
     ...(pod.status?.initContainerStatuses ?? []).map((container) => ({ name: `${name} (init container ${container.name ?? 'unnamed'})`, container })),
-    ...(pod.status?.containerStatuses ?? []).map((container) => ({ name, container })),
+    ...main.map((container) => ({ name: main.length > 1 ? `${name}/${container.name ?? 'unnamed'}` : name, container })),
   ];
 }
 

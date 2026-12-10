@@ -154,7 +154,8 @@ describe('a scratch folder for the life of the process', () => {
     const folder = processScratch(prefix);
     try {
       expect(processScratch(prefix)).toBe(folder);
-      expect(folder).toBe(join(tmpdir(), `${prefix}-${process.pid}`));
+      expect(folder.startsWith(join(tmpdir(), `${prefix}-${process.pid}-`))).toBe(true);
+      expect(folder.length).toBeGreaterThan(join(tmpdir(), `${prefix}-${process.pid}-`).length);
       expect(statSync(folder).mode & 0o777).toBe(0o700);
     } finally {
       rmSync(folder, { recursive: true, force: true });
@@ -178,14 +179,17 @@ describe('a scratch folder for the life of the process', () => {
 
   it('clears away what processes no longer running left, and leaves a running one\'s alone', () => {
     const prefix = `koala-files-${randomUUID()}`;
-    const gone = join(tmpdir(), `${prefix}-2147483646`);
-    const running = join(tmpdir(), `${prefix}-${process.ppid}`);
+    const goneLegacy = join(tmpdir(), `${prefix}-2147483646`);
+    const goneRandom = join(tmpdir(), `${prefix}-2147483645-abc123`);
+    const running = join(tmpdir(), `${prefix}-${process.ppid}-xyz`);
     const other = join(tmpdir(), `${prefix}-not-a-process`);
-    for (const folder of [gone, running, other]) mkdirSync(folder);
-    writeFileSync(join(gone, 'kubeconfig-a'), 'secret');
+    for (const folder of [goneLegacy, goneRandom, running, other]) mkdirSync(folder);
+    writeFileSync(join(goneLegacy, 'kubeconfig-a'), 'secret');
+    writeFileSync(join(goneRandom, 'kubeconfig-b'), 'secret');
     try {
       rmSync(processScratch(prefix), { recursive: true, force: true });
-      expect(existsSync(gone)).toBe(false);
+      expect(existsSync(goneLegacy)).toBe(false);
+      expect(existsSync(goneRandom)).toBe(false);
       expect(existsSync(running)).toBe(true);
       expect(existsSync(other)).toBe(true);
     } finally {

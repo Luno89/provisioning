@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { assessWorkload, reconciledStatus } from './workload-health.js';
+import { assessWorkload, podTroubles, reconciledStatus } from './workload-health.js';
 
 const pods = (...containers: object[][]) => ({
   items: containers.map((cs, i) => ({
@@ -122,6 +122,13 @@ describe('a workload that has settled into failing', () => {
   it('says which pod, because a namespace can hold several', () => {
     const r = assessWorkload(pods([ok], [{ ready: false, restartCount: 5, state: { waiting: { reason: 'CrashLoopBackOff' } } }]));
     expect(r.reason).toContain('pod-1');
+  });
+
+  it('names each container distinctly when a pod has more than one', () => {
+    const crashing = (name: string) => ({ name, ready: false, restartCount: 2, state: { waiting: { reason: 'CrashLoopBackOff' } }, lastState: { terminated: { finishedAt: '2026-10-18T11:50:00Z' } } });
+    const list = { items: [{ metadata: { name: 'app-0' }, status: { phase: 'Running', containerStatuses: [crashing('app'), crashing('vpn-sidecar')] } }] };
+    expect(podTroubles(list.items).map((trouble) => trouble.kind === 'crashing' ? trouble.name : trouble.reason)).toEqual(['app-0/app', 'app-0/vpn-sidecar']);
+    expect(assessWorkload(list).reason).toBe('app-0/app: CrashLoopBackOff');
   });
 });
 

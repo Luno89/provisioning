@@ -3,7 +3,7 @@ fetched_why() {
     7) echo "it refused the connection (curl 7)" ;;
     28) echo "it did not answer in time (curl 28)" ;;
     6) return 1 ;;
-    18|35|52|55|56|92) echo "the connection to it was cut off (curl $1)" ;;
+    18|52|55|56|92) echo "the connection to it was cut off (curl $1)" ;;
     *) return 1 ;;
   esac
 }
@@ -14,7 +14,7 @@ fetched() {
   fetched_wait=1
   while :; do
     fetched_status=0
-    fetched_code="$(curl -sSL --connect-timeout 30 -o "$fetched_out" -w '%{http_code}' "$fetched_url" 2>"$fetched_out.err")" || fetched_status=$?
+    fetched_code="$(curl -sSL --connect-timeout 30 --speed-limit 1024 --speed-time 60 -o "$fetched_out" -w '%{http_code}' "$fetched_url" 2>"$fetched_out.err")" || fetched_status=$?
     if [ "$fetched_status" -eq 0 ]; then
       case "$fetched_code" in
         2??) rm -f "$fetched_out.err"; return 0 ;;

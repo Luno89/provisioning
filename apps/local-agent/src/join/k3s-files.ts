@@ -19,8 +19,13 @@ const KIB_PER_MIB = 1024;
 const LEAST_RESERVED_MIB = 2048;
 const RESERVED_SHARE = 0.15;
 
-export const k3sMemoryReserved = (totalKiB: number): string =>
-  `kubelet-arg+:\n  - system-reserved=memory=${Math.max(LEAST_RESERVED_MIB, Math.floor((totalKiB / KIB_PER_MIB) * RESERVED_SHARE))}Mi\n`;
+const MAX_RESERVED_SHARE = 0.5;
+
+export const k3sMemoryReserved = (totalKiB: number): string => {
+  const totalMiB = totalKiB / KIB_PER_MIB;
+  const reserved = Math.min(Math.floor(totalMiB * MAX_RESERVED_SHARE), Math.max(LEAST_RESERVED_MIB, Math.floor(totalMiB * RESERVED_SHARE)));
+  return `kubelet-arg+:\n  - system-reserved=memory=${reserved}Mi\n`;
+};
 
 const mirrorEntry = (registry: string, endpoint: string): string => `  "${registry}":\n    endpoint:\n      - "${endpoint}"\n`;
 

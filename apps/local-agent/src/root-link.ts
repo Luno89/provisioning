@@ -40,11 +40,14 @@ export const koalaFrom = (raw: unknown): Koala | undefined => {
 export function linkToRoot(options: RootLinkOptions): RootLink {
   const { say } = options;
   let held: string | undefined;
+  let tokenFailed = false;
   const auth = (answer: (data: { token?: string }) => void): void => {
     options.client.freshToken().then((token) => {
+      tokenFailed = false;
       held = token;
       answer({ token });
     }, (err: Error) => {
+      tokenFailed = true;
       say(`this machine could not take a token from root (${err.message}); it asks again as it connects again`);
       answer({});
     });
@@ -118,7 +121,17 @@ export function linkToRoot(options: RootLinkOptions): RootLink {
   let closed = false;
   socket.on('disconnect', (reason) => say(`root disconnected: ${reason}`));
   socket.on('connect_error', (err: Error) => say(`root refused or could not be reached: ${err.message}`));
-  connectsAgainByItself(socket, { to: 'root', say, stopped: () => Boolean(removal) || closed, again: options.again });
+  connectsAgainByItself(socket, {
+    to: 'root',
+    say,
+    stopped: () => Boolean(removal) || closed,
+    again: options.again,
+    shouldRetry: () => {
+      if (!tokenFailed) return false;
+      tokenFailed = false;
+      return true;
+    },
+  });
   return {
     socket,
     askKoala,

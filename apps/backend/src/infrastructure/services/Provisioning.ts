@@ -109,6 +109,7 @@ export class Provisioning implements Provisioner {
   private readonly followAgain: Reopening;
   private readonly toldRoot = new Map<string, ProvisioningRecord>();
   private readonly givenBack = new Set<string>();
+  private capGeneration = 0;
   private readonly untold = new Map<string, MachineProgress[]>();
   private readonly unread = new Set<string>();
   private readonly tellAgain: Reopening;
@@ -183,7 +184,7 @@ export class Provisioning implements Provisioner {
   private heard(record: ProvisioningRecord): void {
     this.deps.changed(record.ownerId, provisioningView(record));
     if (record.target.kind === 'koala') this.tellRoot(record);
-    if (record.target.kind === 'koala' && record.state !== 'running' && !this.givenBack.has(record.id)) this.giveBack(record.id);
+    if (record.target.kind === 'koala' && record.state !== 'running' && record.share?.capped !== false && !this.givenBack.has(record.id)) this.giveBack(record.id, this.capGeneration);
     if (record.state === 'running' && record.workflowId) this.follow(record.id, record.workflowId);
     if (record.state === 'running' && !record.workflowId && !this.closed) void this.startAsked(record.id);
   }
@@ -267,6 +268,7 @@ export class Provisioning implements Provisioner {
   }
 
   private async share(record: ProvisioningRecord): Promise<void> {
+    this.capGeneration += 1;
     let share: SetupShare;
     try {
       share = await this.deps.cpu.cap();
@@ -276,16 +278,18 @@ export class Provisioning implements Provisioner {
     await this.deps.store.patchProvisioning(record.id, { share }, true);
   }
 
-  private giveBack(recordId: string, again: Reopening = this.deps.liftAgain ?? reopening()): void {
+  private giveBack(recordId: string, generation: number, again: Reopening = this.deps.liftAgain ?? reopening()): void {
+    if (this.capGeneration !== generation) return;
     this.givenBack.add(recordId);
     this.deps.cpu.lift().catch((err: unknown) => {
+      if (this.capGeneration !== generation) return;
       const failure = failureOf(err);
       if (failure.kind === 'final' || this.closed) {
         this.deps.log(`[provisioning] the setup ${recordId} ended, and the cluster worker could not be given the whole machine back: ${messageOf(err)}`);
         return;
       }
       this.deps.log(`[provisioning] the setup ${recordId} ended; the cluster worker gets the whole machine back once ${failure.reason}, trying again in ${again.seconds} s`);
-      again.later(() => { if (!this.closed) this.giveBack(recordId, again); });
+      again.later(() => { if (!this.closed && this.capGeneration === generation) this.giveBack(recordId, generation, again); });
     });
   }
 
@@ -294,14 +298,21 @@ export class Provisioning implements Provisioner {
     let workflowId: string;
     const again = this.deps.startAgain ?? reopening();
     for (;;) {
+      if (this.closed) return record;
       try {
         workflowId = await this.deps.runs.start({ ownerId: record.ownerId, recordId: record.id, target: record.target, revision: record.revision, reason: record.reason });
         break;
       } catch (err) {
+        if (this.closed) return record;
         const failure = failureOf(err);
         if (failure.kind === 'final') return this.settle(record, `the setup could not start: ${messageOf(err)}`);
         this.deps.log(`the setup ${record.id} waits to start: ${failure.reason}; trying again in ${again.seconds} s`);
-        await again.after();
+        await new Promise<void>((resume) => {
+          if (this.stopping.signal.aborted) return resume();
+          const done = () => { this.stopping.signal.removeEventListener('abort', done); resume(); };
+          this.stopping.signal.addEventListener('abort', done, { once: true });
+          void again.after().then(done);
+        });
       }
     }
     const named = await this.deps.store.patchProvisioning(record.id, { workflowId }, true);

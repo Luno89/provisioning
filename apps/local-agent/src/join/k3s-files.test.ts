@@ -11,6 +11,7 @@ describe('k3s\'s settings on a machine', () => {
     const GiB = 1024 * 1024;
     expect(k3sMemoryReserved(12 * GiB)).toBe('kubelet-arg+:\n  - system-reserved=memory=2048Mi\n');
     expect(k3sMemoryReserved(64 * GiB)).toBe('kubelet-arg+:\n  - system-reserved=memory=9830Mi\n');
+    expect(k3sMemoryReserved(2 * GiB)).toBe('kubelet-arg+:\n  - system-reserved=memory=1024Mi\n');
   });
 
   it('adds a pull-through cache as a registry\'s mirror, its endpoint the cache rather than the registry', () => {

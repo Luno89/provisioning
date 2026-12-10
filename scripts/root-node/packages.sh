@@ -37,7 +37,11 @@ esac
 
 dnf_source() {
   local name="$1" key_url="$2" fingerprint="$3" baseurl="$4" signed_metadata="$5" priority="$6" key="/etc/pki/rpm-gpg/koala-$1.asc" fetched primaries
-  if [ ! -s "$key" ]; then
+  primaries=""
+  if [ -s "$key" ]; then
+    primaries="$(gpg --show-keys --with-colons "$key" 2>/dev/null | awk -F: '/^pub/ { want = 1; next } /^fpr/ && want { print $10; want = 0 }')"
+  fi
+  if [ "$primaries" != "$fingerprint" ]; then
     fetched="$(mktemp)"
     fetched "$key_url" "$fetched"
     primaries="$(gpg --show-keys --with-colons "$fetched" 2>/dev/null | awk -F: '/^pub/ { want = 1; next } /^fpr/ && want { print $10; want = 0 }')"

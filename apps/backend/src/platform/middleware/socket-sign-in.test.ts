@@ -65,4 +65,19 @@ describe('a backend that stops taking connections', () => {
     expect(machines.middlewares).toEqual([]);
     expect(machines.disconnectSockets).not.toHaveBeenCalled();
   });
+
+  it('puts its stopping refusal ahead of existing namespace middleware so shutting down beats auth errors', async () => {
+    const { io, machines } = socketServer();
+    const authFirst = vi.fn<Middleware>((_socket, next) => next(new Error('Unauthorized')));
+    const fns: Middleware[] = [authFirst];
+    Object.assign(machines, { _fns: fns });
+
+    signSocketsIn(io, signedIn()).stopTaking();
+
+    expect(fns).toHaveLength(2);
+    const refused = await answerOf(fns[0]!);
+    expect(refused?.message).toBe('this backend is stopping; try again');
+    expect(tryAgainAfterRefusal(refused)).toBe(true);
+    expect(authFirst).not.toHaveBeenCalled();
+  });
 });

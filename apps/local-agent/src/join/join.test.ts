@@ -177,6 +177,20 @@ describe('running the command again', () => {
     ]);
   });
 
+  it('replaces an older sudoers rule missing a required command even when another NOPASSWD entry lets sudo -l succeed without a password', async () => {
+    const world = machine({
+      files: {
+        '/etc/os-release': UBUNTU,
+        '/etc/sudoers.d/koala-k3s': 'ada ALL=(root) NOPASSWD: /usr/bin/systemctl start k3s\n',
+      },
+      executables: ['/usr/bin/systemctl'],
+    });
+    const ran = await join(world, ['--yes', 'first-code']);
+    expect(ran.code, ran.said).toBe(0);
+    expect(statesOf(ran.root)).toContain('k3s-sudo done');
+    expect(world.files.get('/etc/sudoers.d/koala-k3s')).toContain('/usr/local/lib/koala/machine-k3s-reset.sh');
+  });
+
   it('stops the agent that is running before it joins root again, so the agent never connects mid-join on the settings it rewrites, and starts it again at the end', async () => {
     const { world, again } = await joinedTwice();
     expect(world.agentRunningAtJoin).toEqual([false, false]);

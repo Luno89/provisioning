@@ -54,7 +54,12 @@ export function signSocketsIn(io: SocketServer, deps: SocketSignInDeps): SignedI
     stopTaking: () => {
       stopping = true;
       for (const namespace of io._nsps.values()) {
-        if (namespace !== io.sockets) namespace.use((_socket, next) => next(refusedForNow('this backend is stopping; try again')));
+        if (namespace !== io.sockets) {
+          const reject = (_socket: unknown, next: (err?: Error) => void) => next(refusedForNow('this backend is stopping; try again'));
+          const fns = (namespace as unknown as { _fns?: Array<typeof reject> })._fns;
+          if (Array.isArray(fns)) fns.unshift(reject);
+          else namespace.use(reject);
+        }
         namespace.disconnectSockets(true);
       }
     },

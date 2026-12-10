@@ -78,9 +78,12 @@ export function joinWorld(options: WorldOptions = {}): World {
         if (flags.includes('-v')) { passwordKept = true; return {}; }
         if (!flags.includes('-l')) return {};
         const asked = args.slice(flags.length).join(' ');
-        if (passwordKept && !flags.includes('-k')) return { stdout: `${asked}\n` };
         const rule = files.get('/etc/sudoers.d/koala-k3s') ?? '';
-        return rule.split(/NOPASSWD: /)[1]?.trim().split(', ').includes(asked) ? { stdout: `${asked}\n` } : { code: 1, stderr: 'sudo: a password is required' };
+        const nopasswdLine = rule.split(/\r?\n/).find((line) => line.includes('NOPASSWD:'));
+        if (!nopasswdLine && !(passwordKept && !flags.includes('-k'))) return { code: 1, stderr: 'sudo: a password is required' };
+        if (asked) return { stdout: `${asked}\n` };
+        const entries = ['    (ALL : ALL) ALL', ...(nopasswdLine ? [`    (root) ${nopasswdLine.slice(nopasswdLine.indexOf('NOPASSWD:'))}`] : [])];
+        return { stdout: `User ada may run the following commands on desk:\n${entries.join('\n')}\n` };
       }
       case 'test': return { code: files.has(at(1)) ? 0 : 1 };
       case 'cat': return files.has(at(0)) ? { stdout: files.get(at(0))! } : { code: 1, stderr: `cat: ${at(0)}: No such file or directory` };

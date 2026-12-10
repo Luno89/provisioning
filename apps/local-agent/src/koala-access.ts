@@ -66,11 +66,14 @@ export interface KoalaSocketOptions {
 export function koalaSocket(options: KoalaSocketOptions): Socket {
   const { access, resource, say } = options;
   let held: string | undefined;
+  let tokenFailed = false;
   const auth = (answer: (data: Record<string, unknown>) => void): void => {
     access.freshToken(resource).then((token) => {
+      tokenFailed = false;
       held = token;
       answer({ ...options.auth, token });
     }, (err: Error) => {
+      tokenFailed = true;
       say(`this machine could not take a token for its Koala from root (${err.message}); it asks again once root is back`);
       answer({ ...options.auth });
     });
@@ -79,7 +82,17 @@ export function koalaSocket(options: KoalaSocketOptions): Socket {
   let closed = false;
   const close = socket.close.bind(socket);
   socket.close = () => { closed = true; return close(); };
-  connectsAgainByItself(socket, { to: 'its Koala', say, stopped: () => closed, again: options.again });
+  connectsAgainByItself(socket, {
+    to: 'its Koala',
+    say,
+    stopped: () => closed,
+    again: options.again,
+    shouldRetry: () => {
+      if (!tokenFailed) return false;
+      tokenFailed = false;
+      return true;
+    },
+  });
   const emit = socket.emit.bind(socket);
   let sending = Promise.resolve();
   socket.emit = ((event: string, ...args: unknown[]) => {

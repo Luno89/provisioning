@@ -20,4 +20,28 @@ describe('asking a dependency until it answers', () => {
     expect((await untilAnswered(async () => new Response('no such instance', { status: 401 }), reopening(1), () => undefined)).status).toBe(401);
     await expect(untilAnswered(async () => { throw new Error('the request was malformed'); }, reopening(1), () => undefined)).rejects.toThrow('the request was malformed');
   });
+
+  it('stops waiting as soon as its signal aborts, and removes its abort listener after each retry', async () => {
+    const controller = new AbortController();
+    let listeners = 0;
+    const add = controller.signal.addEventListener.bind(controller.signal);
+    const remove = controller.signal.removeEventListener.bind(controller.signal);
+    controller.signal.addEventListener = ((...args: Parameters<AbortSignal['addEventListener']>) => {
+      if (args[0] === 'abort') listeners += 1;
+      add(...args);
+    }) as typeof controller.signal.addEventListener;
+    controller.signal.removeEventListener = ((...args: Parameters<AbortSignal['removeEventListener']>) => {
+      if (args[0] === 'abort') listeners -= 1;
+      remove(...args);
+    }) as typeof controller.signal.removeEventListener;
+
+    let calls = 0;
+    const ok = await untilAnswered(async () => (++calls < 4 ? new Response('busy', { status: 503 }) : new Response('ok', { status: 200 })), reopening(1), () => undefined, controller.signal);
+    expect(ok.status).toBe(200);
+    expect(listeners).toBe(0);
+
+    const pending = untilAnswered(async () => new Response('busy', { status: 503 }), reopening(60_000), () => undefined, controller.signal);
+    controller.abort(new Error('stopped'));
+    await expect(pending).rejects.toThrow('stopped');
+  });
 });

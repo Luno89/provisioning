@@ -30,10 +30,20 @@ export function reopening(firstMs = REOPEN_FIRST_MS): Reopening {
   };
 }
 
-const stopped = (signal: AbortSignal): Promise<never> => new Promise((_done, refused) => {
-  if (signal.aborted) refused(signal.reason);
-  else signal.addEventListener('abort', () => refused(signal.reason), { once: true });
-});
+function waitOrAbort(wait: Reopening, signal: AbortSignal): Promise<void> {
+  if (signal.aborted) return Promise.reject(signal.reason);
+  return new Promise<void>((done, refused) => {
+    const onAbort = (): void => { refused(signal.reason); };
+    signal.addEventListener('abort', onAbort, { once: true });
+    void wait.after().then(() => {
+      signal.removeEventListener('abort', onAbort);
+      done();
+    }, (err: unknown) => {
+      signal.removeEventListener('abort', onAbort);
+      refused(err);
+    });
+  });
+}
 
 export async function untilAnswered(ask: () => Promise<Response>, wait: Reopening, waiting: (why: string, seconds: number) => void, signal?: AbortSignal): Promise<Response> {
   for (;;) {
@@ -49,6 +59,6 @@ export async function untilAnswered(ask: () => Promise<Response>, wait: Reopenin
       return answer;
     }
     waiting(typeof answer === 'string' ? answer : `it answered ${answer.status}`, wait.seconds);
-    await (signal ? Promise.race([wait.after(), stopped(signal)]) : wait.after());
+    await (signal ? waitOrAbort(wait, signal) : wait.after());
   }
 }

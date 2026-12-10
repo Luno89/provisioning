@@ -129,7 +129,7 @@ async function startWithLaunchd(ctx: JoinContext, progress: Progress): Promise<v
 export async function stopRunningAgent(ctx: JoinContext, say: (line: string) => void): Promise<void> {
   if (await ctx.host.readOwn(unitFile(ctx)) !== undefined) {
     const shown = (await systemdUser(ctx, ['show', SERVICE_UNIT, '--property=ActiveState'], [0, 1])).stdout.split('\n');
-    if (!shown.includes('ActiveState=active')) return;
+    if (!shown.includes('ActiveState=active') && !shown.includes('ActiveState=activating')) return;
     await systemdUser(ctx, ['stop', SERVICE_UNIT]);
     say('Stopped the machine agent running here until this join starts it again');
     return;

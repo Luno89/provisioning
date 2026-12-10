@@ -138,7 +138,10 @@ if [ -z "$TEMPORAL" ]; then
   warn "No Temporal container is running, so nothing can be in flight"
 else
   TEMPORAL_CLI="$(docker ps -a --filter label=com.docker.compose.service=temporal-schema --format '{{.Image}}' | head -1)"
-  [ -n "$TEMPORAL_CLI" ] || die "Temporal's admin tools (the temporal-schema container) are not on this host, so the workflows in flight cannot be listed"
+  if [ -z "$TEMPORAL_CLI" ] && [ -f "${REPO_DIR}/docker-compose.temporal.yml" ]; then
+    TEMPORAL_CLI="$(awk '/image:[[:space:]]*temporalio\/admin-tools:/ { print $2; exit }' "${REPO_DIR}/docker-compose.temporal.yml")"
+  fi
+  [ -n "$TEMPORAL_CLI" ] || die "Temporal's admin tools image is neither in a temporal-schema container nor named in docker-compose.temporal.yml, so the workflows in flight cannot be listed"
   temporal_cli() { docker run --rm --network "container:${TEMPORAL}" --entrypoint temporal "${TEMPORAL_CLI}" "$@"; }
   TEMPORAL_AT=""
   for address in 127.0.0.1:7236 temporal:7233; do
@@ -301,7 +304,9 @@ ok "Now on ${NEW_COMMIT:0:12} ($(git log -1 --format=%s | cut -c1-60))"
 step "Keeping the host's settings"
 if [ -f scripts/root-node/harden-host.sh ]; then
   LAB="$LAB" bash scripts/root-node/harden-host.sh
-  bash scripts/root-node/k3s.sh || die "root's k3s did not take this release's settings; the step that failed says why above"
+  if [ -f scripts/root-node/k3s.sh ]; then
+    bash scripts/root-node/k3s.sh || die "root's k3s did not take this release's settings; the step that failed says why above"
+  fi
 else
   warn "this release predates harden-host.sh, so the host keeps the settings it has"
 fi
@@ -312,7 +317,12 @@ fi
 # could have caught while the old version was still happily serving.
 step "Building"
 build_and_check() {
-  install_dependencies && bash scripts/root-node/checks.sh
+  install_dependencies || return 1
+  if [ -f scripts/root-node/checks.sh ]; then
+    bash scripts/root-node/checks.sh
+  else
+    NODE_OPTIONS="--max-old-space-size=4096" npm run build --silent && npm run typecheck --silent && npm run lint --silent
+  fi
 }
 if ! build_and_check; then
   warn "Build, typecheck or lint failed — reverting to ${PREVIOUS_COMMIT:0:12}, service untouched"

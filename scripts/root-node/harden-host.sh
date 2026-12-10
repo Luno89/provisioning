@@ -89,13 +89,14 @@ write_if_changed /usr/local/sbin/koala-restart-services <<'SCRIPT'
 #!/usr/bin/env bash
 set -euo pipefail
 needs-restarting -s | while read -r unit; do
+  [ -n "$unit" ] || continue
   case "$unit" in
-    docker.service|containerd.service|k3s*.service|nowrinkles*.service|tailscaled.service|dnf-automatic*.service) ;;
+    docker.service|containerd.service|firewalld.service|k3s*.service|nowrinkles*.service|tailscaled.service|dnf-automatic*.service) ;;
     *)
       if [ "$(systemctl show -p RefuseManualStop --value "$unit")" = yes ]; then
         echo "${unit} refuses a manual restart, so it takes the new libraries at the next reboot"
-      else
-        systemctl try-restart "$unit"
+      elif ! systemctl try-restart "$unit"; then
+        echo "${unit} could not be restarted cleanly, so it takes the new libraries at the next reboot" >&2
       fi
       ;;
   esac

@@ -435,6 +435,24 @@ describe('calling the model', () => {
     expect(model).toHaveBeenCalledTimes(2);
   });
 
+  it('caps repeated silent nudges even when the model varies its thinking each time', async () => {
+    let calls = 0;
+    const fetchImpl = vi.fn(async () => {
+      calls += 1;
+      return sseResponse([
+        { choices: [{ delta: { reasoning_content: `distinct silent reflection number ${calls} with completely unique words ${String(calls).repeat(12)}` }, finish_reason: 'stop' }] },
+      ]);
+    });
+    vi.stubGlobal('fetch', fetchImpl);
+    const { services } = world();
+
+    const result = await runV2(services, 'sandboxed');
+
+    expect(result.outcome).toBe('failed');
+    expect(result.reason).toBe('stopped without saying what it did');
+    expect(fetchImpl).toHaveBeenCalledTimes(4);
+  });
+
   it('resolves the endpoint for the persona that is being called', async () => {
     const { services } = world();
     const resolveBaseUrl = vi.fn(services.models.resolveBaseUrl);

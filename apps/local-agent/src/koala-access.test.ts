@@ -116,11 +116,16 @@ describe('a machine keeping its token for its Koala fresh', () => {
 });
 
 describe('a machine connecting to its Koala', () => {
-  it('connects with only its own details, no token, when root cannot give it one', async () => {
+  it('connects with only its own details, no token, when root cannot give it one, and schedules a reconnect instead of stopping permanently on the resulting auth refusal', async () => {
     const access: KoalaAccess = { token: async () => 'held', freshToken: async () => { throw new Error('unexpected HTTP response status code'); }, renewsAt: () => undefined };
-    koalaSocket({ url: 'http://koala.test', resource: RESOURCE, access, auth: { bundle: 'b1' }, say: () => undefined });
+    const again = { seconds: 5, take: () => 5000, later: () => { throw new Error('unused'); }, after: async () => undefined, reset: () => undefined };
+    koalaSocket({ url: 'http://koala.test', resource: RESOURCE, access, auth: { bundle: 'b1' }, say: () => undefined, again });
+    const opening = opened.sockets.at(-1)!;
     const answered = await new Promise<Record<string, unknown>>((done) => opened.auth.at(-1)!(done));
     expect(answered).toEqual({ bundle: 'b1' });
+    opening.heard.get('connect_error')!(new Error('Unauthorized: missing token'));
+    await new Promise((done) => { setImmediate(done); });
+    expect(opening.connects).toBe(1);
   });
 
   it('closes its socket and connects again no more once the machine closed it', async () => {

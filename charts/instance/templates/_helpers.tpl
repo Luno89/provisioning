@@ -31,7 +31,7 @@ app.kubernetes.io/component: {{ .component }}
 {{- define "instance.image" -}}{{ .Values.image.repository }}:{{ .Values.image.tag }}{{ with .Values.image.digest }}@{{ . }}{{ end }}{{- end -}}
 
 {{- define "instance.resources" -}}
-{{- $declared := index .root.Values.resources .component | default dict }}
+{{- $declared := index (.root.Values.resources | default dict) .component | default dict }}
 {{- if not (dig "requests" "memory" "" $declared) }}{{ fail (printf "resources.%s names no memory request: every container Koala runs says how much memory it needs" .component) }}{{ end }}
 resources: {{- toYaml $declared | nindent 2 }}
 {{- end -}}

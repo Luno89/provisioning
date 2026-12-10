@@ -86,7 +86,10 @@ export class MongoPlatformStore implements PlatformStore {
 
   async browserSessionsOf(sub: string): Promise<Array<{ id: string; held: HeldSession }>> {
     const found = await this.db().collection<{ _id: string; session: HeldSession }>(BROWSER_SESSIONS)
-      .find({ 'session.person.sub': sub }, { projection: { _id: 1, 'session.person.sub': 1, 'session.person.rootSid': 1, 'session.signedInFrom': 1 } }).toArray();
+      .find(
+        { 'session.person.sub': sub, $or: [{ expires: { $exists: false } }, { expires: { $gt: new Date() } }] },
+        { projection: { _id: 1, 'session.person.sub': 1, 'session.person.rootSid': 1, 'session.signedInFrom': 1 } },
+      ).toArray();
     return found.map((doc) => ({ id: String(doc._id), held: heldOf(doc.session) }));
   }
 

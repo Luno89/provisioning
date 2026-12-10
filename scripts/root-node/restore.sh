@@ -87,8 +87,12 @@ docker start "$CADDY" >/dev/null
 if [ "$(setting CERTIFICATES "$COMPOSE_ENV")" = internal ]; then
   CADDY_AUTHORITY="$(mktemp)"
   docker cp "$CADDY:/data/caddy/pki/authorities/local/root.crt" "$CADDY_AUTHORITY"
-  bash "$REPO_DIR/scripts/root-node/lab-trust.sh" "$CADDY_AUTHORITY" || die "this lab host could not trust the restored authority; the step says why above"
+  if ! bash "$REPO_DIR/scripts/root-node/lab-trust.sh" "$CADDY_AUTHORITY"; then
+    rm -f "$CADDY_AUTHORITY"
+    die "this lab host could not trust the restored authority; the step says why above"
+  fi
   rm -f "$CADDY_AUTHORITY"
+  REPO_DIR="$REPO_DIR" bash "$REPO_DIR/scripts/root-node/units.sh" >/dev/null
   ok "Caddy's certificates restored, and this lab host trusts the restored authority"
 else
   ok "Caddy's certificates restored"
@@ -121,6 +125,7 @@ if [ -d "$RESTORED/var/lib/tailscale" ]; then
   systemctl stop tailscaled
   rm -rf /var/lib/tailscale
   cp -a "$RESTORED/var/lib/tailscale" /var/lib/tailscale
+  command -v restorecon >/dev/null 2>&1 && restorecon -R /var/lib/tailscale
   systemctl start tailscaled
   MESH_IP=""
   for _ in $(seq 1 60); do MESH_IP="$(tailscale ip -4 2>/dev/null | head -n1 || true)"; [ -n "$MESH_IP" ] && tailscale status >/dev/null 2>&1 && break; sleep 2; done
