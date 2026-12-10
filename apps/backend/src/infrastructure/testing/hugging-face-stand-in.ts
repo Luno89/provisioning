@@ -13,7 +13,7 @@ const SERVING = [
   'echo \'[{"type":"file","path":"config.json","size":2},{"type":"file","path":"weights.bin","size":5}]\' > api/models/acme/tiny/tree/main',
   'echo \'[]\' > api/models/acme/empty/tree/main',
   'echo \'[{"type":"file","path":"README.md","size":3}]\' > api/models/acme/noconfig/tree/main',
-  'echo \'{}\' > acme/tiny/resolve/main/config.json',
+  'printf \'{}\' > acme/tiny/resolve/main/config.json',
   'printf hello > acme/tiny/resolve/main/weights.bin',
   'echo hi > acme/noconfig/resolve/main/README.md',
   'exec python3 -m http.server 8080',
