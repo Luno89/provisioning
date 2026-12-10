@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { allReporters, keptSudo, runSteps, StepFailed, terminalReporter, type CommandRunner, type Every, type Reporter, type Terminal, type WaitOptions } from '@koala/provision';
+import { allReporters, keptSudo, runSteps, StepFailed, terminalReporter, type CommandRunner, type Every, type Reporter, type StepName, type Terminal, type WaitOptions } from '@koala/provision';
 import type { AdapterChoice } from '../agent-setup.js';
 import { followInstall, type FollowEnd } from './follow-install.js';
 import { folderProblem } from '../machine-config.js';
@@ -31,6 +31,7 @@ export interface JoinDeps {
   pins?: (args: JoinArgs) => JoinPins;
   every?: Every;
   onInterrupt?: (stop: () => void) => () => void;
+  onStop?: (stop: (signal: string) => void) => () => void;
   followWait?: WaitOptions;
 }
 
@@ -62,6 +63,41 @@ async function followKoala(args: JoinArgs, token: () => Promise<string>, deps: J
   }
 }
 
+interface StageTracking {
+  reporter: Reporter;
+  stopped(why: string): Promise<void>;
+}
+
+function trackedStage(root: Reporter): StageTracking {
+  let at: { step: StepName; finished: boolean } | undefined;
+  let quiet = false;
+  const told = (step: StepName, finished: boolean) => { at = { step, finished }; };
+  return {
+    reporter: {
+      started: (step) => { told(step, false); return quiet ? undefined : root.started(step); },
+      alreadyDone: (step) => { told(step, true); return quiet ? undefined : root.alreadyDone(step); },
+      line: (step, text) => { if (!quiet) root.line(step, text); },
+      done: (step) => { told(step, true); return quiet ? undefined : root.done(step); },
+      failed: (step, failure) => { told(step, true); at = undefined; return quiet ? undefined : root.failed(step, failure); },
+    },
+    stopped: async (why) => {
+      const was = at;
+      quiet = true;
+      if (!was) return;
+      const said = was.finished ? `after ${was.step.title} was done, the join stopped: ${why}` : why;
+      await root.failed(was.step, new StepFailed(was.step.id, was.step.title, said, []));
+    },
+  };
+}
+
+export const JOIN_STOPPED_BY = (signal: string): string => `the join was stopped on this machine (${signal}) before it finished`;
+
+class JoinSignalled extends Error {
+  constructor(readonly signal: string) {
+    super(JOIN_STOPPED_BY(signal));
+  }
+}
+
 export async function runJoin(argv: readonly string[], deps: JoinDeps): Promise<number> {
   const out = (text: string): void => { deps.terminal.write(text); };
   const say = (line: string): void => out(`  ${line}\n`);
@@ -80,22 +116,32 @@ export async function runJoin(argv: readonly string[], deps: JoinDeps): Promise<
   }
   const commands = keptSudo(deps.commands, { lost: say, ...(deps.every ? { every: deps.every } : {}) });
   const ask = { yesNo: (question: string) => (args.yes ? Promise.resolve(true) : deps.ask.yesNo(question)) };
+  let tracking: StageTracking | undefined;
+  let release: (() => void) | undefined;
+  const signalled = new Promise<string>((done) => { release = deps.onStop?.(done); });
+  const unlessStopped = async <T>(work: Promise<T>): Promise<T> => {
+    const ended = await Promise.race([work.then((value) => ({ value })), signalled.then((signal) => ({ signal }))]);
+    if ('signal' in ended) throw new JoinSignalled(ended.signal);
+    return ended.value;
+  };
   try {
     section('Checking this machine');
     const folder = await folderOf(args, deps, say);
     const ctx: JoinContext = { args, host: deps.host, commands, pins: (deps.pins ?? ((given) => joinPins(given.k3sMirror)))(args), folder, agentDir: deps.agentDir, node: deps.node };
     const plan = await planJoin(ctx, ask, say);
-    const reporter = allReporters(terminalReporter(deps.terminal), (deps.rootReporter ?? ((url, code) => rootReporter(rootProgress(rootUrlOf(url, JOIN_PROGRESS_PATH), code, deps.host.fetch))))(args.url, args.code));
+    tracking = trackedStage((deps.rootReporter ?? ((url, code) => rootReporter(rootProgress(rootUrlOf(url, JOIN_PROGRESS_PATH), code, deps.host.fetch))))(args.url, args.code));
+    const reporter = allReporters(terminalReporter(deps.terminal), tracking.reporter);
     await stopRunningAgent(ctx, say);
-    await runSteps(plan.steps, ctx, reporter);
+    await unlessStopped(runSteps(plan.steps, ctx, reporter));
     section('Coding agents on this machine');
-    const notSetUp = await deps.setUpAgents(args.adapters, folder).then(() => undefined, (err: Error) => err.message);
+    const notSetUp = await unlessStopped(deps.setUpAgents(args.adapters, folder).then(() => undefined, (err: Error) => err.message));
     if (notSetUp) {
       await keepAgentsNotSetUp(ctx, notSetUp);
       say(`The coding agents are not set up: ${notSetUp}. My Machines shows them so; run this command again to set them up.`);
     }
     if (plan.service) {
-      await runSteps([plan.service], ctx, reporter);
+      await unlessStopped(runSteps([plan.service], ctx, reporter));
+      release?.();
       const joined = joinedOf(ctx);
       const client = machineClientOf({ rootUrl: joined.rootUrl, deviceId: joined.deviceId, key: joined.key, reach: deps.host.fetch });
       const followed = await followKoala(args, () => client.token(), deps, say, section);
@@ -109,9 +155,12 @@ export async function runJoin(argv: readonly string[], deps: JoinDeps): Promise<
     return 0;
   } catch (err) {
     if (err instanceof StepFailed) return 1;
-    say(err instanceof JoinStopped ? err.message : `stopped: ${(err as Error).message}`);
-    return 1;
+    const why = err instanceof JoinSignalled ? JOIN_STOPPED_BY(err.signal) : (err as Error).message;
+    say(err instanceof JoinStopped ? err.message : `stopped: ${why}`);
+    await tracking?.stopped(why).catch((told: Error) => say(`root could not be told the join stopped: ${told.message}`));
+    return err instanceof JoinSignalled ? 130 : 1;
   } finally {
+    release?.();
     commands.end();
   }
 }

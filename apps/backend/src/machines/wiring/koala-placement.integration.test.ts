@@ -1,7 +1,11 @@
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { koalaInstallProgressPath, type PlacedKoala } from '@koala/engine-core/koala-install';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { linkToRoot, type RootLink } from '../../../../local-agent/src/root-link.js';
-import { placedFrom } from '../../../../local-agent/src/koala-install.js';
+import { installNotesAt, koalaPlacements, placedFrom, type KoalaPlacements } from '../../../../local-agent/src/koala-install.js';
+import { hostCluster, type MachineHost } from '../../../../local-agent/src/machine-cluster.js';
 import { rootProgress } from '../../../../local-agent/src/root-progress.js';
 import { followInstall } from '../../../../local-agent/src/join/follow-install.js';
 import { emptiedEachTime, testDatabase } from '../../platform/lib/test-database.js';
@@ -43,7 +47,7 @@ beforeEach(async () => {
   db = await fresh();
   current = () => db;
   temporalDown = false;
-  world = await placingRoot({ db, workflows: temporal.workflows(() => temporalDown) });
+  world = await placingRoot({ db, workflows: temporal.workflows(() => temporalDown), rootUrlIsServed: true });
   ({ url, accounts } = world);
   await deskOf(db);
   world.headscale.joinNode('platform-bo', ['100.64.0.7']);
@@ -55,10 +59,10 @@ afterEach(async () => {
 });
 
 const keyToken = (store: MongoDB = db) => () => machineTokenAt(store, 'desk');
-const agentOf = (rootUrl: string, onPlaceKoala: (raw: unknown) => boolean, store: MongoDB = db, onStopKoala?: (raw: unknown) => void) => {
+const agentOf = (rootUrl: string, onPlaceKoala: (raw: unknown) => boolean, store: MongoDB = db, onStopKoala?: (raw: unknown) => void, onConnect?: () => void) => {
   const link = linkToRoot({
     rootUrl, client: { token: keyToken(store), freshToken: keyToken(store) }, meshIp: async () => '100.64.0.7',
-    onKoala: () => undefined, onRemoved: () => undefined, onPlaceKoala, onStopKoala, say: () => undefined,
+    onKoala: () => undefined, onRemoved: () => undefined, onPlaceKoala, onStopKoala, ...(onConnect ? { onConnect } : {}), say: () => undefined,
   });
   links.push(link);
   return link;
@@ -132,6 +136,38 @@ describe('Koala put on a machine by root\'s install workflow, the machine doing 
     await reporting(again).tell({ stage: 'koala', title: 'Putting Koala on this machine', state: 'failed', why: 'job/instance-seed-2 failed: Mongo refused its password' });
     await until(async () => ((await instanceOf()).status === 'failed' ? true : undefined));
     expect(await instanceOf()).toMatchObject({ status: 'failed', detail: 'Putting Koala on desk stopped at Putting Koala on this machine: job/instance-seed-2 failed: Mongo refused its password', install: { state: 'failed', stage: 'koala', why: 'job/instance-seed-2 failed: Mongo refused its password' } });
+  });
+
+  it('fails an install whose agent died mid-stage with the stage it was at once the machine connects again, and puts Koala on again when the person asks', async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), 'koala-install-notes-'));
+    try {
+      const notes = installNotesAt(path.join(dir, 'koala-installing'));
+      const neverAnswers = new Promise<string>(() => undefined);
+      const machine: MachineHost = { ...hostCluster(async () => '100.64.0.7', { koalaHere: path.join(dir, 'koala-here'), wantedAt: path.join(dir, 'cluster-wanted') }), run: () => neverAnswers };
+      const placementsOf = (): KoalaPlacements => koalaPlacements({ cluster: machine, helm: path.join(dir, 'helm'), fetch, token: keyToken(), say: () => undefined, notes, wait: { pause: async () => undefined } });
+      const dying = placementsOf();
+      const first = agent((raw) => dying.place(raw));
+      await until(async () => ((await db.instances.getInstances('bo'))[0]?.install?.stage === 'cluster' ? true : undefined));
+      first.close();
+
+      const handed: PlacedKoala[] = [];
+      const back = placementsOf();
+      agentOf(url, (raw) => { const placed = placedFrom(raw); if (placed) handed.push(placed); return back.place(raw); }, db, undefined, () => { void back.connected(); });
+      const failed = await until(async () => { const instance = await instanceOf(); return instance.status === 'failed' ? instance : undefined; });
+      expect(failed).toMatchObject({
+        status: 'failed',
+        detail: 'Putting Koala on desk stopped at Starting this machine\'s cluster: this machine\'s agent stopped before it finished',
+        install: { state: 'failed', stage: 'cluster', why: 'this machine\'s agent stopped before it finished' },
+      });
+      expect(await notes.read()).toBeUndefined();
+
+      const died = failed.install!.id;
+      expect(await accounts.putKoalaOn('bo', 'desk')).toEqual({ ok: true, value: { placing: true } });
+      const again = await until(async () => handed.find((placed) => placed.installId !== died));
+      expect(await until(async () => { const instance = await instanceOf(); return instance.install?.id === again.installId && instance.install.stage === 'cluster' ? instance : undefined; })).toMatchObject({ status: 'installing', install: { state: 'installing' } });
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 
   it('stops following the install when the machine is removed on the way, cancelling its workflow', async () => {

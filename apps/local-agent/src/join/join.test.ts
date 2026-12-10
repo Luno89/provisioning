@@ -433,6 +433,36 @@ describe('a join that fails', () => {
   });
 });
 
+describe('a join that ends on this machine before it finishes', () => {
+  it('tells root it stopped at the stage it was at, naming the signal, when it is stopped on this machine, and tells root nothing after', async () => {
+    const world = machine({ files: { '/etc/os-release': UBUNTU }, executables: ['/usr/bin/systemctl'] });
+    const told = memoryReporter();
+    let stop: (signal: string) => void = () => undefined;
+    let released = false;
+    const ran = await join(world, ['--yes', 'the-code'], {}, {
+      onStop: (stopped) => { stop = stopped; return () => { released = true; }; },
+      rootReporter: () => ({ ...told, started: async (step) => { await told.started(step); if (step.id === 'k3s') stop('SIGHUP'); } }),
+    });
+    expect(ran.code).toBe(130);
+    expect(ran.said).toContain('stopped: the join was stopped on this machine (SIGHUP) before it finished');
+    expect(statesOf(told).slice(-2)).toEqual(['k3s started', 'k3s failed']);
+    expect(told.reported.at(-1)).toMatchObject({ kind: 'failed', id: 'k3s', why: 'the join was stopped on this machine (SIGHUP) before it finished' });
+    expect(released).toBe(true);
+  });
+
+  it('tells root it stopped after the stage it last finished, with why, when an error of its own ends it once the code was used', async () => {
+    const world = machine({ files: { '/etc/os-release': UBUNTU }, executables: ['/usr/bin/systemctl'] });
+    const host = { ...world.host, writeOwn: async (file: string, content: string, mode: number) => {
+      if (content.includes('agentsNotSetUp')) throw new Error('no space left on device');
+      await world.host.writeOwn(file, content, mode);
+    } };
+    const ran = await join(world, ['--yes', 'the-code'], {}, { host }, async () => { throw new Error('npm is not installed'); });
+    expect(ran.code).toBe(1);
+    expect(ran.said).toContain('stopped: no space left on device');
+    expect(ran.root.reported.at(-1)).toMatchObject({ kind: 'failed', id: 'helm', why: expect.stringMatching(/^after .+ was done, the join stopped: no space left on device$/) as unknown });
+  });
+});
+
 describe('the settings this machine kept from its last join', () => {
   const SETTINGS = `${HOME}/.config/koala/machine.json`;
 
