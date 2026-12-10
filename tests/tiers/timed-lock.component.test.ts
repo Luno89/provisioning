@@ -6,7 +6,7 @@ import { freshPlaces } from '../lib/fresh-places.js';
 import { here } from '../lib/processes.js';
 import { runOf } from '@koala/environments';
 import { goneRunsOf } from '@koala/environments/testing';
-import { TIMED_LOCK_HELD, TIMED_LOCKS, timedLockFolder } from './timed-lock.js';
+import { REFS_LOCK_HELD, TIMED_LOCK_HELD, TIMED_LOCKS, refsLockFolder, timedLockFolder } from './timed-lock.js';
 
 const CHECKOUT = resolve(import.meta.dirname, '..', '..');
 const TSX = join(CHECKOUT, 'node_modules', '.bin', 'tsx');
@@ -15,12 +15,12 @@ const aPlace = freshPlaces('timed-lock-');
 
 interface Holding { heard: (text: string) => Promise<void>; holding: () => Promise<number>; said: () => string; release: () => void; ended: Promise<{ code: number }> }
 
-function hold(folder: string, command: string, env: Record<string, string | undefined> = {}): Holding {
+function hold(folder: string, command: string, env: Record<string, string | undefined> = {}, name?: string): Holding {
   const input = new PassThrough();
   let said = '';
   const listening = new Set<() => void>();
   const hear = (chunk: string) => { said += chunk; for (const listener of listening) listener(); };
-  const run = here.start({ command: TSX, args: [HOLD, folder, command], cwd: CHECKOUT, env: { [TIMED_LOCK_HELD]: undefined, ...env } }, { input, heard: { stdout: hear, stderr: hear } });
+  const run = here.start({ command: TSX, args: [HOLD, folder, command, ...(name ? [name] : [])], cwd: CHECKOUT, env: { [TIMED_LOCK_HELD]: undefined, [REFS_LOCK_HELD]: undefined, ...env } }, { input, heard: { stdout: hear, stderr: hear } });
   let over: number | undefined;
   const ended = run.ended.then((result) => { over = result.code; for (const listener of listening) listener(); return result; });
   const heard = (text: string): Promise<void> => new Promise((done, failed) => {
@@ -130,5 +130,47 @@ describe('the lock a timed run holds', () => {
       holder.release();
     }
     expect((await holder.ended).code).toBe(0);
+  });
+});
+
+describe('the lock a refs run holds', () => {
+  it('keeps a second refs run waiting while the first holds it, naming the lock and the first, and gives it to the second when the first exits', async () => {
+    const folder = refsLockFolder({ [TIMED_LOCKS]: aPlace() });
+    const first = hold(folder, 'refs a.ts A', {}, 'refs');
+    const firstPid = await first.holding();
+    const second = hold(folder, 'refs b.ts B', {}, 'refs');
+    await second.heard(`waiting for the refs lock, held by pid ${firstPid} running refs a.ts A in /a/worktree since `);
+    expect(second.said()).not.toContain('holding as');
+    first.release();
+    await second.holding();
+    second.release();
+    expect((await second.ended).code).toBe(0);
+  });
+
+  it('does not wait on a held timed-run lock, and a timed run does not wait on a held refs lock', async () => {
+    const root = aPlace();
+    const timed = hold(timedLockFolder({ [TIMED_LOCKS]: root }), 'a layer');
+    await timed.holding();
+    const refs = hold(refsLockFolder({ [TIMED_LOCKS]: root }), 'refs a.ts A', {}, 'refs');
+    await refs.holding();
+    expect(refs.said()).not.toContain('waiting');
+    refs.release();
+    expect((await refs.ended).code).toBe(0);
+    const refsAgain = hold(refsLockFolder({ [TIMED_LOCKS]: root }), 'refs a.ts A', {}, 'refs');
+    await refsAgain.holding();
+    timed.release();
+    expect((await timed.ended).code).toBe(0);
+    const timedAgain = hold(timedLockFolder({ [TIMED_LOCKS]: root }), 'a layer');
+    await timedAgain.holding();
+    expect(timedAgain.said()).not.toContain('waiting');
+    timedAgain.release();
+    refsAgain.release();
+  });
+
+  it('names its own variable when refused a lock it says it holds', async () => {
+    const folder = refsLockFolder({ [TIMED_LOCKS]: aPlace() });
+    const stranger = hold(folder, 'stranger', { [REFS_LOCK_HELD]: '4242' }, 'refs');
+    expect((await stranger.ended).code).not.toBe(0);
+    expect(stranger.said()).toContain(`${REFS_LOCK_HELD} says pid 4242 holds the refs lock in ${folder}, but it does not hold it`);
   });
 });
