@@ -26,6 +26,7 @@ const CUT_OFF = new Set(['ECONNRESET', 'EPIPE', 'UND_ERR_SOCKET', 'UND_ERR_CLOSE
 const UNREACHABLE = new Set(['EHOSTUNREACH', 'ENETUNREACH']);
 const TOO_SLOW = new Set(['ETIMEDOUT', 'UND_ERR_CONNECT_TIMEOUT', 'UND_ERR_HEADERS_TIMEOUT', 'UND_ERR_BODY_TIMEOUT', 'ECONNABORTED']);
 const TEMPORARY_CODES: ReadonlySet<string> = new Set([...LOST_CONNECTION, ...TOO_SLOW, 'EAI_AGAIN']);
+const BUSY = new Set(['SQLITE_BUSY', 'SQLITE_LOCKED']);
 const S3_TEMPORARY = new Set(['SlowDown', 'ServiceUnavailable', 'InternalError', 'RequestTimeout', 'XMinioServerNotInitialized']);
 const MONGO_TEMPORARY = new Set(['MongoNetworkError', 'MongoNetworkTimeoutError', 'MongoServerSelectionError', 'MongoNotConnectedError', 'MongoTopologyClosedError']);
 const GRPC_UNAVAILABLE = 14;
@@ -113,6 +114,7 @@ function codeFailure(code: string): Failure | undefined {
   if (TEMPORARY_CODES.has(code)) return temporary(`the connection to it was lost (${code})`);
   if (NAME_NOT_FOUND.has(code)) return final(`its name does not resolve (${code})`);
   if (S3_TEMPORARY.has(code)) return temporary(`it answered ${code}`);
+  if (BUSY.has(code)) return temporary(`it is busy (${code})`);
   return undefined;
 }
 

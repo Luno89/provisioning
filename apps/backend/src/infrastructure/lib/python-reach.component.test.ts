@@ -110,3 +110,20 @@ describe('a Python program in a pod asks over HTTP with a limit on connecting, n
     expect((await asked(`${redirecting}here`)).stdout).toContain('answered 200 token sent');
   });
 });
+
+describe('a Python program in a pod reports a busy SQLite database', () => {
+  it('names it so the one rule asks again', async () => {
+    const ran = await nodeProcesses.run({ command: 'python3', args: ['-c', `${pythonReach(LIMIT_MS)}
+import sqlite3, tempfile, os
+path = os.path.join(tempfile.mkdtemp(), 'locked.db')
+holder = sqlite3.connect(path, isolation_level=None)
+holder.execute('create table t (x)')
+holder.execute('begin exclusive')
+try:
+    sqlite3.connect(path, timeout=0).execute('select * from t')
+except sqlite3.Error as err:
+    report(err, 'sqlite://' + path)
+`] });
+    expect(failureOf(reportedError(reportedIn(ran.stdout)!))).toEqual({ kind: 'temporary', reason: 'it is busy (SQLITE_BUSY)' });
+  });
+});

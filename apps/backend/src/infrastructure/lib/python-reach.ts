@@ -60,6 +60,10 @@ def failure_of(err, url):
         code = None
     elif isinstance(cause, OSError) and cause.errno:
         code = _errno.errorcode.get(cause.errno)
+    elif getattr(cause, 'sqlite_errorname', None):
+        code = cause.sqlite_errorname
+    elif 'database is locked' in str(cause):
+        code = 'SQLITE_BUSY'
     said = {'url': url, 'said': str(cause) or type(cause).__name__}
     if code:
         said['code'] = code
