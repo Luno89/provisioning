@@ -1,6 +1,5 @@
-import { EventEmitter } from 'node:events';
-import https from 'https';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { failureOf } from '@koala/engine-core/failures';
 import { hashPassword } from '../../platform/lib/auth.js';
 import type { UserMetadata } from '../../platform/lib/types.js';
 import { memoryDatabase } from '../../platform/testing/memory-database.js';
@@ -14,29 +13,15 @@ class AuthService extends KeyedAuthService {
   }
 }
 
-vi.mock('https', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('https')>();
-  return { ...actual, default: { ...actual, request: vi.fn() } };
-});
+type TwilioRequest = { url: string; init: RequestInit };
 
-type TwilioRequest = { options: https.RequestOptions; written: string[] };
-
-function twilioAnswers(status: number, body: string, requests: TwilioRequest[] = []): TwilioRequest[] {
-  vi.mocked(https.request).mockImplementation(((options: https.RequestOptions, onResponse: (res: EventEmitter & { statusCode: number }) => void) => {
-    const written: string[] = [];
-    requests.push({ options, written });
-    const req = Object.assign(new EventEmitter(), {
-      write: (chunk: string) => { written.push(chunk); },
-      end: () => {
-        const res = Object.assign(new EventEmitter(), { statusCode: status });
-        onResponse(res);
-        res.emit('data', body);
-        res.emit('end');
-      },
-    });
-    return req;
-  }) as never);
-  return requests;
+function twilioAnswers(status: number, body: string, headers: Record<string, string> = {}): { requests: TwilioRequest[]; fetch: typeof fetch } {
+  const requests: TwilioRequest[] = [];
+  const answer = (async (url: string | URL | Request, init?: RequestInit) => {
+    requests.push({ url: String(url), init: init ?? {} });
+    return new Response(body, { status, headers });
+  }) as typeof fetch;
+  return { requests, fetch: answer };
 }
 
 const codeMail = () => {
@@ -261,41 +246,44 @@ describe('AuthService', () => {
     describe('by SMS', () => {
       const texted = someone('user-20', { twoFactorPreferredMethod: 'sms', twoFactorPhone: '+15550100' });
 
-      beforeEach(() => {
-        vi.mocked(https.request).mockReset();
-      });
-
       const twilio = { accountSid: 'AC123', authToken: 'token', phoneNumber: '+15550199' };
+      const textedWith = (answered: { fetch: typeof fetch }) => new AuthService(memoryDatabase(), { twilio, fetch: answered.fetch });
 
       it('sends the code through Twilio, signed in as the account', async () => {
-        const requests = twilioAnswers(201, '{}');
-        await new AuthService(memoryDatabase(), { twilio }).send2FACode(texted, '123456');
-        expect(requests).toHaveLength(1);
-        expect(requests[0]?.options).toMatchObject({ hostname: 'api.twilio.com', path: '/2010-04-01/Accounts/AC123/Messages.json', method: 'POST' });
-        expect((requests[0]?.options.headers as Record<string, string>).Authorization).toBe(`Basic ${Buffer.from('AC123:token').toString('base64')}`);
-        const sent = new URLSearchParams(requests[0]?.written.join(''));
+        const answered = twilioAnswers(201, '{}');
+        await textedWith(answered).send2FACode(texted, '123456');
+        expect(answered.requests).toHaveLength(1);
+        expect(answered.requests[0]?.url).toBe('https://api.twilio.com/2010-04-01/Accounts/AC123/Messages.json');
+        expect(answered.requests[0]?.init.method).toBe('POST');
+        expect((answered.requests[0]?.init.headers as Record<string, string>).Authorization).toBe(`Basic ${Buffer.from('AC123:token').toString('base64')}`);
+        const sent = new URLSearchParams(String(answered.requests[0]?.init.body));
         expect(sent.get('To')).toBe('+15550100');
         expect(sent.get('From')).toBe('+15550199');
         expect(sent.get('Body')).toBe('Your Koala sign-in code is: 123456');
       });
 
       it('words a confirmation code as one', async () => {
-        const requests = twilioAnswers(201, '{}');
-        await new AuthService(memoryDatabase(), { twilio }).send2FACode(texted, '654321', 'confirm');
-        expect(new URLSearchParams(requests[0]?.written.join('')).get('Body')).toBe('Your Koala confirmation code is: 654321');
+        const answered = twilioAnswers(201, '{}');
+        await textedWith(answered).send2FACode(texted, '654321', 'confirm');
+        expect(new URLSearchParams(String(answered.requests[0]?.init.body)).get('Body')).toBe('Your Koala confirmation code is: 654321');
       });
 
-      it('fails with what Twilio said when it refuses', async () => {
-        twilioAnswers(401, 'bad credentials');
-        await expect(new AuthService(memoryDatabase(), { twilio }).send2FACode(texted, '123456')).rejects.toThrow('Twilio API responded with status 401: bad credentials');
+      it('fails for good with what Twilio said when it refuses', async () => {
+        const failed = await textedWith(twilioAnswers(401, 'bad credentials')).send2FACode(texted, '123456').then(() => undefined, (err: unknown) => err);
+        expect((failed as Error).message).toBe('Twilio API responded with status 401: bad credentials');
+        expect(failureOf(failed)).toEqual({ kind: 'final', reason: 'it refused the request (401)' });
       });
 
-      it('fails when the request itself fails', async () => {
-        vi.mocked(https.request).mockImplementation((() => {
-          const req = Object.assign(new EventEmitter(), { write: vi.fn(), end: () => queueMicrotask(() => req.emit('error', new Error('socket hang up'))) });
-          return req;
-        }) as never);
-        await expect(new AuthService(memoryDatabase(), { twilio }).send2FACode(texted, '123456')).rejects.toThrow('socket hang up');
+      it('fails as temporary when Twilio is busy, carrying when to ask again', async () => {
+        const failed = await textedWith(twilioAnswers(503, 'down', { 'retry-after': '20' })).send2FACode(texted, '123456').then(() => undefined, (err: unknown) => err);
+        expect(failureOf(failed)).toEqual({ kind: 'temporary', reason: 'it answered 503, asking to be asked again after 20' });
+      });
+
+      it('fails with the connection\'s own failure, which the one rule judges', async () => {
+        const refused = Object.assign(new TypeError('fetch failed'), { cause: Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' }) });
+        const failed = await new AuthService(memoryDatabase(), { twilio, fetch: (async () => { throw refused; }) as typeof fetch }).send2FACode(texted, '123456').then(() => undefined, (err: unknown) => err);
+        expect(failed).toBe(refused);
+        expect(failureOf(failed).kind).toBe('temporary');
       });
 
       it('shows the code to the developer when Twilio is not set up, and refuses in production', async () => {

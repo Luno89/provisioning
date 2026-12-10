@@ -1,9 +1,9 @@
 import {
-  ACCOUNT_KEY, attemptsKeyFor, BaseService, CONFIRM_CODES, confirmCodesKeyFor, confirmCodesSaid, generateOTP, LOCKOUT, lockedSaid, passwordMatches, SignInAttemptLog, TWO_FACTOR_LOCKOUT, twoFactorKeyFor, twoFactorLockedSaid,
+  ACCOUNT_KEY, answerFailure, attemptsKeyFor, BaseService, CONFIRM_CODES, confirmCodesKeyFor, confirmCodesSaid, generateOTP, LOCKOUT, lockedSaid, passwordMatches, SignInAttemptLog, TWO_FACTOR_LOCKOUT, twoFactorKeyFor, twoFactorLockedSaid,
   type Database, type MailMessage, type SecretKey, type UserMetadata,
 } from '../../platform/index.js';
 import { codeHash, sameCode } from '../lib/codes.js';
-import https from 'https';
+import { dependencyFetch } from '@koala/engine-core/http';
 import { v4 as uuidv4 } from 'uuid';
 import { linkedTo, providerMatch, type ProviderPerson } from '../lib/provider-sign-in.js';
 import { signUpCodeMail } from '../lib/sign-up.js';
@@ -22,11 +22,14 @@ export type Checked = { kind: 'ok' } | { kind: 'wrong' } | { kind: 'locked'; sai
 
 export type Refusal = { status: 403 | 429; error: string };
 
+const TWILIO_API = 'https://api.twilio.com';
+
 export type SignedInDevice = { account: string; id: string } | undefined;
 
 export class AuthService extends BaseService {
   private readonly attempts: SignInAttemptLog;
   private readonly now: () => number;
+  private readonly fetch: typeof fetch;
 
   constructor(db: Database, private readonly options: {
     codeKey: SecretKey;
@@ -35,9 +38,11 @@ export class AuthService extends BaseService {
     twilio?: { accountSid: string; authToken: string; phoneNumber: string } | undefined;
     push?: { toPerson(ownerId: string, message: { title: string; body: string; path?: string | undefined; tag?: string | undefined }): Promise<number> } | undefined;
     now?: (() => number) | undefined;
+    fetch?: typeof fetch | undefined;
   }) {
     super(db);
     this.now = options.now ?? (() => Date.now());
+    this.fetch = options.fetch ?? dependencyFetch;
     this.attempts = new SignInAttemptLog(db.platform, this.now);
   }
 
@@ -241,47 +246,22 @@ export class AuthService extends BaseService {
     this.shownToDeveloper(`by email to ${user.email}, since ${sending && !sending.ok ? sending.why : 'this server sends no email'}`, code);
   }
 
-  private sendTwilioSMS(
+  private async sendTwilioSMS(
     accountSid: string,
     authToken: string,
     from: string,
     to: string,
     body: string,
   ): Promise<void> {
-    return new Promise((resolve, reject) => {
-      const postData = new URLSearchParams({
-        From: from,
-        To: to,
-        Body: body,
-      }).toString();
-
-      const options = {
-        hostname: 'api.twilio.com',
-        port: 443,
-        path: `/2010-04-01/Accounts/${accountSid}/Messages.json`,
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/x-www-form-urlencoded',
-          'Content-Length': Buffer.byteLength(postData),
-          Authorization: `Basic ${Buffer.from(`${accountSid}:${authToken}`).toString('base64')}`,
-        },
-      };
-
-      const req = https.request(options, (res) => {
-        let responseBody = '';
-        res.on('data', (chunk) => { responseBody += chunk; });
-        res.on('end', () => {
-          if (res.statusCode && res.statusCode >= 200 && res.statusCode < 300) {
-            resolve();
-          } else {
-            reject(new Error(`Twilio API responded with status ${res.statusCode}: ${responseBody}`));
-          }
-        });
-      });
-
-      req.on('error', (err) => { reject(err); });
-      req.write(postData);
-      req.end();
+    const answer = await this.fetch(`${TWILIO_API}/2010-04-01/Accounts/${accountSid}/Messages.json`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded',
+        Authorization: `Basic ${Buffer.from(`${accountSid}:${authToken}`).toString('base64')}`,
+      },
+      body: new URLSearchParams({ From: from, To: to, Body: body }).toString(),
     });
+    const said = await answer.text();
+    if (!answer.ok) throw Object.assign(answerFailure(answer.status, answer.headers.get('retry-after')), { message: `Twilio API responded with status ${answer.status}: ${said}` });
   }
 }
