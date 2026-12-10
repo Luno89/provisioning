@@ -115,11 +115,6 @@
       "count": 2
     }
   },
-  "src/activities/SyncConfigActivity.ts": {
-    "no-restricted-syntax": {
-      "count": 1
-    }
-  },
   "src/activities/VerifyGpuRuntimeActivity.ts": {
     "polling/no-polling": {
       "count": 1
