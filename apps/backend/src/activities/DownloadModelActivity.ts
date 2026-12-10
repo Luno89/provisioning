@@ -1,7 +1,7 @@
 import fsp from 'fs/promises';
 import { Context } from '@temporalio/activity';
 import { ApplicationFailure } from '@temporalio/common';
-import { ignore } from '@koala/engine-core/failures';
+import { failureOf, ignore } from '@koala/engine-core/failures';
 import { ALREADY_HERE, HUGGING_FACE, HUGGING_FACE_NOT_REACHED, judgedDownload, MODEL_DOWNLOADS, modelDownloadJob, modelJobName, reportedIn, type Reach } from '../infrastructure/index.js';
 import { computeModelFolderName } from '../models/index.js';
 import { namespacedOn, runClusterJob } from './cluster-jobs.js';
@@ -47,7 +47,12 @@ export async function DownloadModelActivity(args: DownloadModelArgs, steps: Pick
   try {
     await runClusterJob(cluster, { name, namespace: MODEL_DOWNLOADS, manifest: modelDownloadJob({ name, image: args.image, repo: args.modelRepo, revision: args.revision, folder, cacheHostPath: args.cacheHostPath, endpoint, tokenSecret }) }, { beat: heartbeat });
   } catch (failed) {
-    const reported = reportedIn(await cluster.kubectl(['logs', `job/${name}`, '--tail=5']).catch(ignore('the job\'s own failure is what the person is told when its log cannot be read')) ?? '');
+    const logs = await cluster.kubectl(['logs', `job/${name}`, '--tail=5']).catch((unread: unknown) => {
+      const failure = failureOf(unread);
+      if (failure.kind === 'final') throw failed;
+      throw ApplicationFailure.retryable(`the log of the job that downloads ${said} could not be read just now: ${failure.reason}; it is asked again`, HUGGING_FACE_NOT_REACHED);
+    });
+    const reported = reportedIn(logs);
     if (!reported) throw failed;
     const judged = judgedDownload(said, reported);
     await note(judged.why);

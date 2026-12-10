@@ -76,9 +76,20 @@ describe('downloading a model on the machine that runs it', () => {
     expect(said.message).toContain('no files found for acme/tiny@main');
   });
 
+  it('asks again when the failed job\'s log could not be read just now, rather than failing for good', async () => {
+    access.kubectl.mockImplementation(async (_target, argv) => {
+      if (argv.includes('logs')) throw Object.assign(new Error('connect ECONNREFUSED 10.0.0.1:6443'), { code: 'ECONNREFUSED' });
+      return argv.includes('jsonpath={.status.succeeded}|{.status.failed}') ? '|1' : '';
+    });
+    const unread = await failure();
+    expect(unread.nonRetryable).toBe(false);
+    expect(unread.message).toBe('the log of the job that downloads acme/tiny could not be read just now: it refused the connection (ECONNREFUSED); it is asked again');
+  });
+
   it('says the machine\'s disk is read-only, with the path, for good', async () => {
     failedSaying('koala-reach-failed {"url": "https://huggingface.co/acme/tiny/resolve/main/config.json", "disk": "/cache/acme-tiny", "said": "[Errno 30] Read-only file system", "code": "EROFS"}');
     const readOnly = await failure();
     expect(readOnly.nonRetryable).toBe(true);
     expect(readOnly.message).toBe('acme/tiny could not be written on the machine: its disk is read-only at /cache/acme-tiny');
-  });});
+  });
+});
