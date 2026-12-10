@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { clusterNotAnswered, clusterUnanswered, failureOf, ignore, stillDown, tokenAlreadyGone } from './failures.js';
+import { refusedForNow } from './socket-again.js';
 
 describe('a service that listens on a socket file', () => {
   it('is not answering yet, rather than gone for good, while the file it will listen on is not there', () => {
@@ -102,6 +103,17 @@ describe('an answer an OpenID client could not read as one', () => {
 
   it('is final when the answer refused the request', () => {
     expect(failureOf(unreadable(403))).toEqual({ kind: 'final', reason: 'it refused the request (403)' });
+  });
+});
+
+describe('a socket its server refused at its door', () => {
+  it('is not answering yet when the server said it refuses only for now', () => {
+    expect(failureOf(refusedForNow('Koala could not look up this machine just now'))).toEqual({ kind: 'temporary', reason: 'it refused only for now: Koala could not look up this machine just now' });
+  });
+
+  it('is final when the server refused it with no word of asking again', () => {
+    expect(failureOf(Object.assign(new Error('Unauthorized'), { data: { tryAgain: false } })).kind).toBe('final');
+    expect(failureOf(new Error('Unauthorized')).kind).toBe('final');
   });
 });
 

@@ -6,23 +6,35 @@ import { refusedForNow } from '@koala/engine-core/socket-again';
 import { linkToRoot } from './root-link.js';
 import { rootRemoval } from './machine-removal.js';
 
-function linked() {
+function linked(freshToken: () => Promise<string> = async () => 'token') {
   const socket = Object.assign(new EventEmitter(), { connected: true, io: { opts: { reconnection: true } }, connect: vi.fn(), close: vi.fn() });
   const said: string[] = [];
   let pauses = 0;
+  let auth!: (answer: (data: { token?: string }) => void) => void;
+  const onRemoved = vi.fn(async () => undefined);
+  const onRemovedEnd = vi.fn();
   const again: Reopening = { get seconds() { return 5; }, take: () => 5000, later: () => { throw new Error('asked again through after()'); }, after: async () => { pauses += 1; }, reset: () => undefined };
   const link = linkToRoot({
     rootUrl: 'https://root.test',
-    client: { token: async () => 'token', freshToken: async () => 'token' },
+    client: { token: async () => 'token', freshToken },
     meshIp: async () => undefined,
     onKoala: () => undefined,
-    onRemoved: () => undefined,
+    onRemoved,
+    onRemovedEnd,
     say: (line) => said.push(line),
-    connect: () => socket as unknown as Socket,
+    connect: (_url, options) => {
+      auth = (options as { auth: typeof auth }).auth;
+      return socket as unknown as Socket;
+    },
     again,
   });
   const settled = () => new Promise((done) => setImmediate(done));
-  return { socket, said, link, pauses: () => pauses, settled };
+  const refusedAfterAsking = async () => {
+    await new Promise<void>((answered) => { auth(() => answered()); });
+    socket.emit('connect_error', new Error('Unauthorized: send a token of this machine\'s key'));
+    await settled();
+  };
+  return { socket, said, link, pauses: () => pauses, settled, refusedAfterAsking, onRemoved, onRemovedEnd };
 }
 
 describe('a machine\'s link to root after root ends it', () => {
@@ -47,6 +59,33 @@ describe('a machine\'s link to root after root ends it', () => {
     await machine.settled();
     expect(machine.socket.connect).not.toHaveBeenCalled();
     expect(machine.said).toContain('root refused or could not be reached: Unauthorized');
+  });
+
+  it('connects again by itself, after a pause, when root could not give it a token just now and refused it for that', async () => {
+    const machine = linked(async () => { throw Object.assign(new TypeError('fetch failed'), { cause: Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' }) }); });
+    await machine.refusedAfterAsking();
+    expect(machine.socket.connect).toHaveBeenCalledTimes(1);
+    expect(machine.pauses()).toBe(1);
+    expect(machine.onRemoved).not.toHaveBeenCalled();
+  });
+
+  it('connects again no more, says why, uninstalls what the join put there and stops, when root no longer knows this machine\'s key', async () => {
+    const machine = linked(async () => { throw Object.assign(new Error('server responded with an error in the response body'), { name: 'ResponseBodyError', status: 401, error: 'invalid_client' }); });
+    await machine.refusedAfterAsking();
+    expect(machine.socket.connect).not.toHaveBeenCalled();
+    expect(machine.pauses()).toBe(0);
+    expect(machine.said).toContain('root no longer knows this machine (it refused: server responded with an error in the response body): it was removed at root, or its key was revoked, while the agent could not hear it; it uninstalls what the join put here and stops');
+    expect(machine.onRemoved).toHaveBeenCalledTimes(1);
+    expect(machine.onRemovedEnd).toHaveBeenCalledTimes(1);
+    expect(machine.socket.io.opts.reconnection).toBe(false);
+  });
+
+  it('stays off, saying why, and uninstalls nothing, when root refused it a token for good for another reason', async () => {
+    const machine = linked(async () => { throw Object.assign(new Error('unexpected HTTP response status code', { cause: new Response('', { status: 403 }) }), { name: 'ClientError' }); });
+    await machine.refusedAfterAsking();
+    expect(machine.socket.connect).not.toHaveBeenCalled();
+    expect(machine.onRemoved).not.toHaveBeenCalled();
+    expect(machine.said).toContain('root refused this machine for good (it refused the request (403)); it connects to root again only when the agent starts again');
   });
 
   it('closes its socket and never connects again once the machine closed its link', async () => {

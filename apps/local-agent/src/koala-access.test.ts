@@ -116,16 +116,29 @@ describe('a machine keeping its token for its Koala fresh', () => {
 });
 
 describe('a machine connecting to its Koala', () => {
-  it('connects with only its own details, no token, when root cannot give it one, and schedules a reconnect instead of stopping permanently on the resulting auth refusal', async () => {
-    const access: KoalaAccess = { token: async () => 'held', freshToken: async () => { throw new Error('unexpected HTTP response status code'); }, renewsAt: () => undefined };
-    const again = { seconds: 5, take: () => 5000, later: () => { throw new Error('unused'); }, after: async () => undefined, reset: () => undefined };
-    koalaSocket({ url: 'http://koala.test', resource: RESOURCE, access, auth: { bundle: 'b1' }, say: () => undefined, again });
+  const refusedWhenTokenFails = async (failing: Error) => {
+    const access: KoalaAccess = { token: async () => 'held', freshToken: async () => { throw failing; }, renewsAt: () => undefined };
+    const said: string[] = [];
+    const again = { seconds: 5, take: () => 5000, later: () => { throw new Error('asked again through after()'); }, after: async () => undefined, reset: () => undefined };
+    koalaSocket({ url: 'http://koala.test', resource: RESOURCE, access, auth: { bundle: 'b1' }, say: (line) => said.push(line), again });
     const opening = opened.sockets.at(-1)!;
     const answered = await new Promise<Record<string, unknown>>((done) => opened.auth.at(-1)!(done));
-    expect(answered).toEqual({ bundle: 'b1' });
-    opening.heard.get('connect_error')!(new Error('Unauthorized: missing token'));
+    opening.heard.get('connect_error')!(new Error('Unauthorized: send a token root gave this machine for this Koala'));
     await new Promise((done) => { setImmediate(done); });
-    expect(opening.connects).toBe(1);
+    return { answered, said, connects: opening.connects };
+  };
+
+  it('connects with only its own details, no token, when root cannot give it one just now, and connects again after a pause once its Koala refuses it for that', async () => {
+    const machine = await refusedWhenTokenFails(Object.assign(new Error('unexpected HTTP response status code', { cause: new Response('', { status: 503 }) }), { name: 'ClientError' }));
+    expect(machine.answered).toEqual({ bundle: 'b1' });
+    expect(machine.connects).toBe(1);
+    expect(machine.said).toContain('this machine connects to its Koala again in 5 s');
+  });
+
+  it('connects to its Koala again no more, saying why, when root refuses this machine a token for good', async () => {
+    const machine = await refusedWhenTokenFails(Object.assign(new Error('server responded with an error in the response body'), { name: 'ResponseBodyError', status: 401, error: 'invalid_client' }));
+    expect(machine.connects).toBe(0);
+    expect(machine.said).toContain('its Koala refused this machine, because root refused it a token for good (it refused: server responded with an error in the response body); it asks its Koala again only once root names its Koala again');
   });
 
   it('closes its socket and connects again no more once the machine closed it', async () => {

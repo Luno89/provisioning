@@ -66,15 +66,15 @@ export interface KoalaSocketOptions {
 export function koalaSocket(options: KoalaSocketOptions): Socket {
   const { access, resource, say } = options;
   let held: string | undefined;
-  let tokenFailed = false;
+  let tokenRefused: unknown;
   const auth = (answer: (data: Record<string, unknown>) => void): void => {
     access.freshToken(resource).then((token) => {
-      tokenFailed = false;
+      tokenRefused = undefined;
       held = token;
       answer({ ...options.auth, token });
     }, (err: Error) => {
-      tokenFailed = true;
-      say(`this machine could not take a token for its Koala from root (${err.message}); it asks again once root is back`);
+      tokenRefused = err;
+      say(`this machine could not take a token for its Koala from root (${err.message})`);
       answer({ ...options.auth });
     });
   };
@@ -87,11 +87,10 @@ export function koalaSocket(options: KoalaSocketOptions): Socket {
     say,
     stopped: () => closed,
     again: options.again,
-    shouldRetry: () => {
-      if (!tokenFailed) return false;
-      tokenFailed = false;
-      return true;
-    },
+    tokenRefused: () => tokenRefused,
+    refusedForGood: (cause, reason) => say(cause === tokenRefused
+      ? `its Koala refused this machine, because root refused it a token for good (${reason}); it asks its Koala again only once root names its Koala again`
+      : `its Koala refused this machine for good (${reason}); it asks its Koala again only once root names its Koala again`),
   });
   const emit = socket.emit.bind(socket);
   let sending = Promise.resolve();

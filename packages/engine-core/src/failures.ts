@@ -1,3 +1,5 @@
+import { tryAgainAfterRefusal } from './socket-again.js';
+
 export function ignore(why: string): (failure?: unknown) => undefined {
   if (!why.trim()) throw new Error('say why the failure does not matter');
   return () => undefined;
@@ -119,6 +121,7 @@ function codeFailure(code: string): Failure | undefined {
 export function failureOf(error: unknown): Failure {
   if (nameOf(error) === 'DependencyDownError') return temporary(String(field(error, 'reason') ?? messageOf(error)));
   if (nameOf(error) === STILL_DOWN) return temporary(messageOf(error));
+  if (tryAgainAfterRefusal(error)) return temporary(`it refused only for now: ${messageOf(error)}`);
   if (refusedByServer(error)) return final(`it refused: ${messageOf(error)}`);
   const status = httpStatusOf(error);
   if (status !== undefined) return statusFailure(status, retryAfterOf(error));

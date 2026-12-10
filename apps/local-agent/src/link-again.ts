@@ -1,16 +1,18 @@
 import type { Socket } from 'socket.io-client';
+import { failureOf } from '@koala/engine-core/failures';
 import { reopening, type Reopening } from '@koala/engine-core/reopening';
-import { SERVER_CLOSED, tryAgainAfterRefusal } from '@koala/engine-core/socket-again';
+import { SERVER_CLOSED } from '@koala/engine-core/socket-again';
 
 export interface LinkAgain {
   to: string;
   say: (line: string) => void;
   stopped: () => boolean;
   again?: Reopening | undefined;
-  shouldRetry?: ((err: Error) => boolean) | undefined;
+  tokenRefused?: (() => unknown) | undefined;
+  refusedForGood?: ((cause: unknown, reason: string) => void) | undefined;
 }
 
-export function connectsAgainByItself(socket: Pick<Socket, 'on' | 'connect'>, link: LinkAgain): void {
+export function connectsAgainByItself(socket: Pick<Socket, 'on' | 'connect' | 'active'>, link: LinkAgain): void {
   const again = link.again ?? reopening();
   let scheduled = false;
   const connectAgain = (): void => {
@@ -24,5 +26,11 @@ export function connectsAgainByItself(socket: Pick<Socket, 'on' | 'connect'>, li
   };
   socket.on('connect', () => { again.reset(); });
   socket.on('disconnect', (reason: string) => { if (reason === SERVER_CLOSED) connectAgain(); });
-  socket.on('connect_error', (err: Error) => { if (tryAgainAfterRefusal(err) || link.shouldRetry?.(err)) connectAgain(); });
+  socket.on('connect_error', (err: Error) => {
+    if (socket.active || link.stopped()) return;
+    const cause = link.tokenRefused?.() ?? err;
+    const failure = failureOf(cause);
+    if (failure.kind === 'temporary') connectAgain();
+    else link.refusedForGood?.(cause, failure.reason);
+  });
 }
