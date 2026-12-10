@@ -179,9 +179,9 @@ describe('ClusterAccess: what a workflow is handed', () => {
     expect((await door({ here: { root: true } })).access.own()).toEqual({ clusterId: 'root', kind: 'root' });
   });
 
-  it('hands over a machine as the machine to start, stopped or not, and opens nothing for it', async () => {
+  it('hands over a machine, by name, as the machine to start, stopped or not, and opens nothing for it', async () => {
     const { access } = await door({ dataKey: undefined }, [cluster({ status: 'stopped' })]);
-    expect(await access.handOver('machine-dev2')).toEqual({ clusterId: 'machine-dev2', machine: { deviceId: 'dev2' } });
+    expect(await access.handOver('machine-dev2')).toEqual({ clusterId: 'machine-dev2', machine: { deviceId: 'dev2', name: 'machine-dev2' } });
   });
 
   it('hands over anything else as its reach, and refuses what cannot be reached with why', async () => {
