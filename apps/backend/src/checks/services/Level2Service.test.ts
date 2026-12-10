@@ -5,6 +5,7 @@ import type { ScenarioResult } from '../../eval/level2/results.js';
 import type { Scenario } from '../../eval/level2/scenario.js';
 import type { Database } from '../../platform/lib/db-interface.js';
 import { memoryDatabase } from '../../platform/testing/memory-database.js';
+import { DependencyStates } from '../../platform/services/DependencyStates.js';
 import { asPerson } from '../../platform/lib/permissions.js';
 import { BUILDER_SAVES, level2Options, scenarioResult } from '../testing/level2-options.js';
 import type { CheckRunInput, CheckRunOutcome } from '../../workflows/CheckRunWorkflow.js';
@@ -46,13 +47,20 @@ function fakeRunner() {
 function world(over: { builtIn?: Scenario[]; onFinished?: (run: Level2Run) => Promise<void>; runner?: CheckRunner; fingerprints?: (ownerId: string, agents: readonly string[]) => Promise<Record<string, string>> } = {}) {
   const db: Database = memoryDatabase();
   const fake = fakeRunner();
+  const dependencies = new DependencyStates({ process: 'backend', described: ['mongo', 'temporal'], log: () => undefined });
   const service = new Level2Service({
     ...level2Options(db, over.runner ?? fake.runner, over.builtIn ?? [SCENARIO]),
+    dependencies,
     ...(over.onFinished ? { onFinished: over.onFinished } : {}),
     fingerprints: over.fingerprints ?? (async (_ownerId, agents) => Object.fromEntries(agents.map((agent) => [agent, `${agent}-v1`]))),
   });
-  return { service, db, fake };
+  return { service, db, fake, dependencies };
 }
+
+const waitingOn = (states: DependencyStates, dependency: 'mongo' | 'temporal'): Promise<void> => new Promise((heard) => {
+  const answering = states.answering.bind(states);
+  vi.spyOn(states, 'answering').mockImplementation((asked, signal) => { if (asked === dependency) heard(); return answering(asked, signal); });
+});
 
 const settled = async (service: Level2Service, id: string): Promise<Level2Run> => {
   for (let tries = 0; tries < 400; tries += 1) {
@@ -178,7 +186,44 @@ describe('Level 2 scenarios run as checks', () => {
     broken.outcome.mockRejectedValue(new Error('the connection dropped'));
     const { service } = world({ runner: broken });
     const run = await service.start({ ownerId: 'user-1' }) as Level2Run;
-    expect(await settled(service, run.id)).toMatchObject({ state: 'failed', error: 'the connection dropped' });
+    expect(await settled(service, run.id)).toMatchObject({ state: 'failed', error: 'Koala could not record how the check run ended: the connection dropped' });
+  });
+
+  it('keeps following a run whose end could not be written while the database was gone, and writes it once the database answers', async () => {
+    const { service, db, fake, dependencies } = world();
+    const run = await service.start({ ownerId: 'user-1' }) as Level2Run;
+    vi.spyOn(db.checks, 'saveEvalRecord').mockRejectedValueOnce(Object.assign(new Error('connection to 127.0.0.1:27017 closed'), { name: 'MongoNetworkError' }));
+    const waiting = waitingOn(dependencies, 'mongo');
+    fake.finish(`check-run-${run.id}`, { cancelled: false, results: [result('builder-saves', true)] });
+    expect(await Promise.race([waiting.then(() => 'waiting'), settled(service, run.id).then((ended) => `settled ${ended.state}`, (err: Error) => err.message)])).toBe('waiting');
+    expect((await service.get('user-1', run.id))?.state).toBe('running');
+    dependencies.answered('mongo');
+    expect(await settled(service, run.id)).toMatchObject({ state: 'done', finished: 1 });
+  });
+
+  it('reads how the checks ended again once Temporal answers, never taking a lost connection as the checks failing', async () => {
+    const unsure = fakeRunner();
+    const read = unsure.runner.outcome.getMockImplementation()!;
+    unsure.runner.outcome.mockRejectedValueOnce(Object.assign(new Error('14 UNAVAILABLE: connection refused'), { code: 14 })).mockImplementation(read);
+    const { service, dependencies } = world({ runner: unsure.runner });
+    const waiting = waitingOn(dependencies, 'temporal');
+    const run = await service.start({ ownerId: 'user-1' }) as Level2Run;
+    expect(await Promise.race([waiting.then(() => 'waiting'), settled(service, run.id).then((ended) => `settled ${ended.state}`, (err: Error) => err.message)])).toBe('waiting');
+    expect((await service.get('user-1', run.id))?.state).toBe('running');
+    dependencies.answered('temporal');
+    unsure.finish(`check-run-${run.id}`, { cancelled: false, results: [result('builder-saves', true)] });
+    expect(await settled(service, run.id)).toMatchObject({ state: 'done' });
+  });
+
+  it('shows a run failed with why when how its checks ended cannot be recorded', async () => {
+    const { service, db, fake } = world();
+    const run = await service.start({ ownerId: 'user-1' }) as Level2Run;
+    const get = db.checks.getEvalRecord.bind(db.checks);
+    let reads = 0;
+    vi.spyOn(db.checks, 'getEvalRecord').mockImplementation(async (...args) => { reads += 1; if (reads === 1) throw new TypeError('the run has no owner'); return get(...args); });
+    fake.finish(`check-run-${run.id}`, { cancelled: false, results: [] });
+    const unspied = { get: async (ownerId: string, id: string) => (await get('evalScenarioRuns', ownerId, id)) ?? undefined } as Level2Service;
+    expect(await settled(unspied, run.id)).toMatchObject({ state: 'failed', error: 'Koala could not record how the check run ended: the run has no owner' });
   });
 
   it('keeps the run settled even when what follows from it fails, saying so', async () => {
@@ -363,6 +408,8 @@ describe('the check runner on Temporal', () => {
     expect(await runner().outcome('w')).toEqual({ failed: 'the model went away' });
     handle.result.mockRejectedValueOnce({});
     expect(await runner().outcome('w')).toEqual({ failed: 'the checks failed' });
+    handle.result.mockRejectedValueOnce(Object.assign(new Error('14 UNAVAILABLE: connection refused'), { code: 14 }));
+    await expect(runner().outcome('w')).rejects.toThrow('14 UNAVAILABLE');
   });
 
   it('names a workflow after its check run', () => {

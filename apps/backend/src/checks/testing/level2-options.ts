@@ -3,6 +3,7 @@ import { ENGINE_TOOL_SEEDS } from '../../engine-host/tools/engine-tool-seeds.js'
 import { seededPersonas } from '../../extensions/seeds.js';
 import { grantsActingAsOwner } from '../../engine/testing/run-grants.js';
 import type { Database } from '../../platform/lib/db-interface.js';
+import { DependencyStates } from '../../platform/services/DependencyStates.js';
 import type { Scenario } from '../../eval/level2/scenario.js';
 import type { ScenarioResult } from '../../eval/level2/results.js';
 import type { CheckRunner, Level2ServiceOptions } from '../services/Level2Service.js';
@@ -31,6 +32,7 @@ export function level2Options(db: Pick<Database, 'checks' | 'engine'>, checks: C
     agents: async () => seededPersonas().map((agent) => agent.slug),
     procedures: async () => ['tool-rounds', 'research'],
     store: db.checks,
+    dependencies: new DependencyStates({ process: 'backend', described: ['mongo', 'temporal'], log: () => undefined }),
     ...grantsActingAsOwner(db.engine),
     builtIn,
     newId: () => `run-${(ids += 1)}`,

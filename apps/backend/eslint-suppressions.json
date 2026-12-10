@@ -175,7 +175,7 @@
   },
   "src/checks/services/Level2Service.ts": {
     "failures/no-warn-and-carry-on": {
-      "count": 2
+      "count": 1
     },
     "no-restricted-syntax": {
       "count": 1
