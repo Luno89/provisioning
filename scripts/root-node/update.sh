@@ -63,31 +63,7 @@ set_backend_env() {
 }
 
 install_units() {
-  if [ -f scripts/root-node/units.sh ]; then
-    REPO_DIR="$REPO_DIR" bash scripts/root-node/units.sh
-    return
-  fi
-  systemctl disable --now nowrinkles-workers.service >/dev/null 2>&1 || true
-  rm -f /etc/systemd/system/nowrinkles-workers.service
-  cat > /etc/systemd/system/nowrinkles.service <<UNIT
-[Unit]
-Description=No Wrinkles platform
-After=docker.service network-online.target
-Requires=docker.service
-
-[Service]
-Type=simple
-WorkingDirectory=${REPO_DIR}
-ExecStart=/usr/bin/npm run start
-Restart=always
-RestartSec=10
-Environment=NODE_ENV=production
-
-[Install]
-WantedBy=multi-user.target
-UNIT
-  systemctl daemon-reload
-  ok "this release runs the backend and its workers in one unit, as root"
+  REPO_DIR="$REPO_DIR" bash scripts/root-node/units.sh
 }
 
 published() {
@@ -137,11 +113,10 @@ TEMPORAL="$(docker ps --filter label=com.docker.compose.service=temporal --forma
 if [ -z "$TEMPORAL" ]; then
   warn "No Temporal container is running, so nothing can be in flight"
 else
-  TEMPORAL_CLI="$(docker ps -a --filter label=com.docker.compose.service=temporal-schema --format '{{.Image}}' | head -1)"
-  if [ -z "$TEMPORAL_CLI" ] && [ -f "${REPO_DIR}/docker-compose.temporal.yml" ]; then
-    TEMPORAL_CLI="$(awk '/image:[[:space:]]*temporalio\/admin-tools:/ { print $2; exit }' "${REPO_DIR}/docker-compose.temporal.yml")"
-  fi
-  [ -n "$TEMPORAL_CLI" ] || die "Temporal's admin tools image is neither in a temporal-schema container nor named in docker-compose.temporal.yml, so the workflows in flight cannot be listed"
+  TEMPORAL_COMPOSE="${REPO_DIR}/docker-compose.temporal.yml"
+  [ -f "$TEMPORAL_COMPOSE" ] || die "Temporal runs, but ${TEMPORAL_COMPOSE}, which names the admin tools image whose temporal CLI lists the workflows in flight, is not there. Nothing was changed."
+  TEMPORAL_CLI="$(awk '/image:[[:space:]]*temporalio\/admin-tools:/ { print $2; exit }' "$TEMPORAL_COMPOSE")"
+  [ -n "$TEMPORAL_CLI" ] || die "${TEMPORAL_COMPOSE} names no temporalio/admin-tools image, whose temporal CLI lists the workflows in flight. Nothing was changed."
   temporal_cli() { docker run --rm --network "container:${TEMPORAL}" --entrypoint temporal "${TEMPORAL_CLI}" "$@"; }
   TEMPORAL_AT=""
   for address in 127.0.0.1:7236 temporal:7233; do
@@ -283,6 +258,10 @@ fi
 # Detached on purpose, so a deploy pins an exact commit rather than tracking whatever a branch
 # points at later — and so rolling back to a bare SHA works the same way as deploying a tag.
 # Side effect: bootstrap.sh's `git pull --ff-only` no longer applies, which is why it only warns.
+git rev-parse -q --verify "${REF}^{commit}" >/dev/null || die "Could not check out '${REF}': this root's repository has no such commit. Nothing was changed."
+for piece in scripts/root-node/harden-host.sh scripts/root-node/k3s.sh scripts/root-node/checks.sh scripts/root-node/units.sh scripts/root-node/root-telemetry.sh scripts/root-node/dns.ts; do
+  git cat-file -e "${REF}:${piece}" 2>/dev/null || die "Refusing ${REF}: it has no ${piece}, which root's update runs. Nothing was changed."
+done
 git clean -fdqX packages/cdktf-infra/.gen
 git checkout --detach "$REF" || die "Could not check out '${REF}'"
 ensure_cdktf_bindings || die "Could not generate the CDKTF bindings this commit needs"
@@ -305,14 +284,8 @@ fi
 ok "Now on ${NEW_COMMIT:0:12} ($(git log -1 --format=%s | cut -c1-60))"
 
 step "Keeping the host's settings"
-if [ -f scripts/root-node/harden-host.sh ]; then
-  LAB="$LAB" bash scripts/root-node/harden-host.sh
-  if [ -f scripts/root-node/k3s.sh ]; then
-    bash scripts/root-node/k3s.sh || die "root's k3s did not take this release's settings; the step that failed says why above"
-  fi
-else
-  warn "this release predates harden-host.sh, so the host keeps the settings it has"
-fi
+LAB="$LAB" bash scripts/root-node/harden-host.sh
+bash scripts/root-node/k3s.sh || die "root's k3s did not take this release's settings; the step that failed says why above"
 
 # ── 5. Build and verify BEFORE restarting ──────────────────────────────────────────────────────
 # The point of ordering it this way: a build or type error should leave the running service
@@ -321,11 +294,7 @@ fi
 step "Building"
 build_and_check() {
   install_dependencies || return 1
-  if [ -f scripts/root-node/checks.sh ]; then
-    bash scripts/root-node/checks.sh
-  else
-    NODE_OPTIONS="--max-old-space-size=4096" npm run build --silent && npm run typecheck --silent && npm run lint --silent
-  fi
+  bash scripts/root-node/checks.sh
 }
 if ! build_and_check; then
   warn "Build, typecheck or lint failed — reverting to ${PREVIOUS_COMMIT:0:12}, service untouched"
@@ -367,11 +336,7 @@ if ! grep -q '^INGRESS_DOMAIN=' .env; then
   HELD_INGRESS="$(grep '^INGRESS_DOMAIN=' "$BACKEND_ENV" | cut -d= -f2- || true)"
   [ -n "$HELD_INGRESS" ] && echo "INGRESS_DOMAIN=${HELD_INGRESS}" >> .env && ok "Caddy serves people's addresses under ${HELD_INGRESS}, as the backend gives them"
 fi
-if [ -f scripts/root-node/dns.ts ]; then
-  COMPOSE_ENV="$REPO_DIR/.env" npx tsx scripts/root-node/dns.ts setup || die "Koala cannot set up DNS and certificates for this release; see above. Nothing was restarted yet."
-else
-  die "${REF} predates DNS providers and sets up Caddy's certificates from ROOT_TLS, which this root no longer keeps (it says CERTIFICATES now); root does not move onto it. Nothing was restarted yet."
-fi
+COMPOSE_ENV="$REPO_DIR/.env" npx tsx scripts/root-node/dns.ts setup || die "Koala cannot set up DNS and certificates for this release; see above. Nothing was restarted yet."
 docker compose -f docker-compose.caddy.yml up -d
 while ! said="$(docker exec nowrinkles-caddy caddy reload --config /etc/caddy/Caddyfile --force 2>&1)"; do
   case "$said" in
@@ -392,13 +357,9 @@ root_services mongo || die "Mongo did not come back with this release's settings
 ok "Mongo runs as a replica set, so Koala can follow its records as they change"
 
 step "Measuring root: the cluster's monitoring, the exporters and the host collector"
-if [ -f scripts/root-node/root-telemetry.sh ]; then
-  root_services registry || die "the registry did not come back with this release's settings. Nothing was restarted yet."
-  REPO_DIR="$REPO_DIR" COMPOSE_ENV="$REPO_DIR/.env" BACKEND_ENV="$REPO_DIR/$BACKEND_ENV" bash scripts/root-node/root-telemetry.sh \
-    || die "root cannot be measured with this release; see above. Nothing was restarted yet."
-else
-  warn "this release predates root-telemetry.sh, so the host collector stays as it is"
-fi
+root_services registry || die "the registry did not come back with this release's settings. Nothing was restarted yet."
+REPO_DIR="$REPO_DIR" COMPOSE_ENV="$REPO_DIR/.env" BACKEND_ENV="$REPO_DIR/$BACKEND_ENV" bash scripts/root-node/root-telemetry.sh \
+  || die "root cannot be measured with this release; see above. Nothing was restarted yet."
 
 step "Restarting ${SERVICE}"
 systemctl restart "$SERVICE"
