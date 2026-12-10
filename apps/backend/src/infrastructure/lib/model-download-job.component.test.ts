@@ -52,6 +52,15 @@ describe('the model download\'s script, keeping only whole files', () => {
     expect(existsSync(join(root, 'acme-tiny.complete'))).toBe(false);
   });
 
+  it('fails for good when an answer is longer than the listing says, as asking again gets the same answer', async () => {
+    const root = cache();
+    const ran = await downloaded(await huggingFace((res) => res.end('hello!')), root);
+    expect(ran.code).not.toBe(0);
+    expect(judgedDownload('acme/tiny', ran.reported!)).toEqual({ final: true, why: expect.stringMatching(/weights\.bin: the answer was 6 bytes, more than the 5 Hugging Face lists for it$/) as unknown });
+    expect(existsSync(join(root, 'acme-tiny', 'weights.bin'))).toBe(false);
+    expect(existsSync(join(root, 'acme-tiny.complete'))).toBe(false);
+  });
+
   it('downloads again a kept file whose size is not the listing\'s', async () => {
     const root = cache();
     const endpoint = await huggingFace(whole);

@@ -70,6 +70,8 @@ def failure_of(err, url):
     return said
 def report(err, url):
     print('${REPORTED}' + _json.dumps(failure_of(err, url)), flush=True)
+def report_said(url, said):
+    print('${REPORTED}' + _json.dumps({'url': url, 'said': said}), flush=True)
 def report_short(url, got, wanted):
     print('${REPORTED}' + _json.dumps({'url': url, 'said': 'the answer ended after %d of %d bytes' % (got, wanted), 'code': 'ECONNRESET'}), flush=True)
 def report_disk(err, path, url):

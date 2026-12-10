@@ -70,8 +70,12 @@ for entry in files:
             got += len(chunk)
     got = fetched(url, copied)
     on_disk(part, out.close, url)
-    if size is not None and got != size:
+    if size is not None and got < size:
         report_short(url, got, size)
+        sys.exit(1)
+    if size is not None and got > size:
+        on_disk(part, part.unlink, url)
+        report_said(url, f'the answer was {got} bytes, more than the {size} Hugging Face lists for it')
         sys.exit(1)
     on_disk(target, lambda: part.replace(target), url)
     print(f"fetched {entry['path']}", flush=True)
