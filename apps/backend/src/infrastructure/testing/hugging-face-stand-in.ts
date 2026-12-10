@@ -1,6 +1,5 @@
-import type { ClusterAccess, Reach } from '../index.js';
+import { pythonReach, type ClusterAccess, type Reach } from '../index.js';
 import { NAME_NOT_FOUND, stillDown } from '@koala/engine-core/failures';
-import { CONNECT_MS } from '@koala/engine-core/http';
 import { reopening, untilAnswered, type Reopening } from '@koala/engine-core/reopening';
 import { until, type Source } from '@koala/engine-core/until';
 import { informers, type Listed, type Resource } from '@koala/provision';
@@ -20,31 +19,18 @@ const SERVING = [
   'exec python3 -m http.server 8080',
 ].join('\n');
 
-const ASKED_BY_NAME = `
-import errno, http.client, json, socket, sys, urllib.parse
-url = urllib.parse.urlsplit(sys.argv[1])
-connect_limit = float(sys.argv[2])
-class Limited(http.client.HTTPConnection):
-    def connect(self):
-        self.sock = socket.create_connection((self.host, self.port), connect_limit)
-        self.sock.settimeout(None)
-def said(code, err):
-    print(json.dumps({'code': code, 'said': str(err)}))
+const ASKED_BY_NAME = `${pythonReach()}
+import json, sys
+url = sys.argv[1]
 try:
-    connection = Limited(url.hostname, url.port or 80)
-    connection.request('GET', url.path)
-    answer = connection.getresponse()
-    answer.read()
-    print(json.dumps({'status': answer.status}))
-except socket.gaierror as err:
-    said('ENOTFOUND' if err.errno == socket.EAI_NONAME else 'EAI_AGAIN', err)
-except (socket.timeout, TimeoutError) as err:
-    said('ETIMEDOUT', err)
-except OSError as err:
-    said(errno.errorcode.get(err.errno or 0, 'EIO'), err)
+    with opener.open(url) as answer:
+        answer.read()
+        print(json.dumps({'status': answer.status}))
+except reach_failures as err:
+    print(json.dumps(failure_of(err, url)))
 `;
 
-export type Checked = { status: number } | { code: string; said: string };
+export type Checked = { status: number } | { code?: string | undefined; said: string };
 
 export interface AnsweredByName {
   what: string;
@@ -82,11 +68,11 @@ export async function answeredByName(options: AnsweredByName): Promise<void> {
     const answer = await untilAnswered(async () => {
       const checked = await ask();
       if ('status' in checked) return new Response(null, { status: checked.status });
-      if (NAME_NOT_FOUND.has(checked.code)) {
+      if (checked.code !== undefined && NAME_NOT_FOUND.has(checked.code)) {
         if (serviceThere) throw stillDown(`its name does not resolve yet, though service/${service} is there (${checked.said})`);
         throw new Error(`service/${service} is gone, and its name does not resolve (${checked.said})`);
       }
-      throw Object.assign(new Error(checked.said), { code: checked.code });
+      throw Object.assign(new Error(checked.said), checked.code === undefined ? {} : { code: checked.code });
     }, options.wait ?? reopening(), () => undefined, stopped.signal).catch((err: unknown) => {
       throw err instanceof Error && err.message.startsWith(`${what}:`) ? err : new Error(`${what}: ${err instanceof Error ? err.message : String(err)}`, { cause: err });
     });
@@ -99,6 +85,7 @@ export async function answeredByName(options: AnsweredByName): Promise<void> {
 
 export interface HuggingFaceStandIn {
   endpoint: string;
+  namespace: string;
   stop(): Promise<void>;
 }
 
@@ -120,7 +107,7 @@ export async function startHuggingFaceStandIn(access: Pick<ClusterAccess, 'kubec
   ];
   await answeredByName({
     what: `the Hugging Face stand-in in ${namespace} to answer by its name`,
-    ask: async () => JSON.parse(await access.kubectl(reach, ['exec', '-n', namespace, 'hf', '--', 'python3', '-c', ASKED_BY_NAME, `${endpoint}/api/models/acme/tiny/tree/main`, String(CONNECT_MS / 1000)])) as Checked,
+    ask: async () => JSON.parse(await access.kubectl(reach, ['exec', '-n', namespace, 'hf', '--', 'python3', '-c', ASKED_BY_NAME, `${endpoint}/api/models/acme/tiny/tree/main`])) as Checked,
     watching: informers(cluster, watchedHere),
     service: 'hf',
     pod: 'hf',
@@ -128,6 +115,7 @@ export async function startHuggingFaceStandIn(access: Pick<ClusterAccess, 'kubec
   });
   return {
     endpoint,
+    namespace,
     stop: async () => { await access.kubectl(reach, ['delete', 'namespace', namespace, '--wait=false', '--ignore-not-found']); },
   };
 }

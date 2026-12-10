@@ -1,0 +1,74 @@
+import { CONNECT_MS } from '@koala/engine-core/http';
+
+export const REPORTED = 'koala-reach-failed ';
+
+export interface Reported {
+  url: string;
+  said: string;
+  status?: number;
+  retryAfter?: string;
+  code?: string;
+}
+
+export const pythonReach = (connectMs: number = CONNECT_MS): string => `
+import errno as _errno, http.client as _http, json as _json, socket as _socket, ssl as _ssl, urllib.error as _urlerror, urllib.request as _request
+CONNECT_LIMIT = ${connectMs / 1000}
+class _ConnectLimited:
+    def connect(self):
+        self.timeout = CONNECT_LIMIT
+        super().connect()
+        self.sock.settimeout(None)
+class _Http(_ConnectLimited, _http.HTTPConnection):
+    pass
+class _Https(_ConnectLimited, _http.HTTPSConnection):
+    pass
+class _HttpHandler(_request.HTTPHandler):
+    def http_open(self, req):
+        return self.do_open(_Http, req)
+class _HttpsHandler(_request.HTTPSHandler):
+    def https_open(self, req):
+        return self.do_open(_Https, req, context=self._context)
+opener = _request.build_opener(_HttpHandler, _HttpsHandler)
+reach_failures = (OSError, _http.HTTPException)
+_NAMES = {getattr(_socket, name): name for name in dir(_socket) if name.startswith('EAI_')}
+_AS_NODE_NAMES = {'EAI_NONAME': 'ENOTFOUND', 'EAI_NODATA': 'ENODATA'}
+_CUT_OFF = (_http.RemoteDisconnected, _http.IncompleteRead, _ssl.SSLEOFError, _ssl.SSLZeroReturnError)
+def failure_of(err, url):
+    if isinstance(err, _urlerror.HTTPError):
+        said = {'url': url, 'status': err.code, 'said': '%s %s' % (err.code, err.reason)}
+        later = err.headers.get('Retry-After') if err.headers else None
+        if later:
+            said['retryAfter'] = later
+        return said
+    cause = err.reason if isinstance(err, _urlerror.URLError) and isinstance(err.reason, BaseException) else err
+    code = None
+    if isinstance(cause, _socket.gaierror):
+        name = _NAMES.get(cause.errno)
+        code = _AS_NODE_NAMES.get(name, name)
+    elif isinstance(cause, _CUT_OFF):
+        code = 'ECONNRESET'
+    elif isinstance(cause, TimeoutError):
+        code = 'ETIMEDOUT'
+    elif isinstance(cause, _ssl.SSLError):
+        code = None
+    elif isinstance(cause, OSError) and cause.errno:
+        code = _errno.errorcode.get(cause.errno)
+    said = {'url': url, 'said': str(cause) or type(cause).__name__}
+    if code:
+        said['code'] = code
+    return said
+def report(err, url):
+    print('${REPORTED}' + _json.dumps(failure_of(err, url)), flush=True)
+`;
+
+export function reportedIn(said: string): Reported | undefined {
+  const line = said.split('\n').reverse().find((one) => one.startsWith(REPORTED));
+  return line === undefined ? undefined : JSON.parse(line.slice(REPORTED.length)) as Reported;
+}
+
+export const reportedError = (reported: Reported): Error =>
+  Object.assign(new Error(reported.said), {
+    ...(reported.status !== undefined ? { status: reported.status } : {}),
+    ...(reported.retryAfter !== undefined ? { retryAfter: reported.retryAfter } : {}),
+    ...(reported.code !== undefined ? { code: reported.code } : {}),
+  });

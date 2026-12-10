@@ -1,7 +1,8 @@
 import fsp from 'fs/promises';
 import { Context } from '@temporalio/activity';
+import { ApplicationFailure } from '@temporalio/common';
 import { ignore } from '@koala/engine-core/failures';
-import { ALREADY_HERE, HUGGING_FACE, MODEL_DOWNLOADS, modelDownloadJob, modelJobName, type Reach } from '../infrastructure/index.js';
+import { ALREADY_HERE, HUGGING_FACE, HUGGING_FACE_NOT_REACHED, judgedDownload, MODEL_DOWNLOADS, modelDownloadJob, modelJobName, reportedIn, type Reach } from '../infrastructure/index.js';
 import { computeModelFolderName } from '../models/index.js';
 import { namespacedOn, runClusterJob } from './cluster-jobs.js';
 import type { ClusterSteps } from './cluster-steps.js';
@@ -45,6 +46,12 @@ export async function DownloadModelActivity(args: DownloadModelArgs, steps: Pick
   await note(`${said} is downloaded on the machine into ${args.cacheHostPath}/${folder}, by the job ${name} in ${MODEL_DOWNLOADS}`);
   try {
     await runClusterJob(cluster, { name, namespace: MODEL_DOWNLOADS, manifest: modelDownloadJob({ name, image: args.image, repo: args.modelRepo, revision: args.revision, folder, cacheHostPath: args.cacheHostPath, endpoint, tokenSecret }) }, { beat: heartbeat });
+  } catch (failed) {
+    const reported = reportedIn(await cluster.kubectl(['logs', `job/${name}`, '--tail=5']).catch(ignore('the job\'s own failure is what the person is told when its log cannot be read')) ?? '');
+    if (!reported) throw failed;
+    const judged = judgedDownload(said, reported);
+    await note(judged.why);
+    throw judged.final ? ApplicationFailure.nonRetryable(judged.why) : ApplicationFailure.retryable(judged.why, HUGGING_FACE_NOT_REACHED);
   } finally {
     if (tokenSecret) await cluster.kubectl(['delete', 'secret', tokenSecret, '--ignore-not-found']);
   }
