@@ -117,6 +117,7 @@ async function offline<T>(work: (connect: <R>(then: () => Promise<R>) => Promise
     activities: {
       DeployAppActivity: async (args: DeployAppArgs) => { handed.push({ activity: 'deploy', kubeconfig: args.reach?.kind === 'machine' ? args.reach.kubeconfig : undefined }); return { status: 'deployed', msg: 'deployed', displayUrl: '' }; },
       CheckWorkloadActivity: async (args: DeployAppArgs) => { handed.push({ activity: 'check', kubeconfig: args.reach?.kind === 'machine' ? args.reach.kubeconfig : undefined }); return { health: 'healthy', reason: '' }; },
+      DestroyAppActivity: async (args: DestroyAppArgs) => { handed.push({ activity: 'destroy', kubeconfig: args.reach?.kind === 'machine' ? args.reach.kubeconfig : undefined }); return { status: 'destroyed', msg: 'destroyed' }; },
       ProvisionPieceActivity: async (run: ProvisionPieceRun) => { handed.push({ activity: 'piece', kubeconfig: run.kubeconfig }); },
     },
   });
@@ -135,29 +136,7 @@ async function offline<T>(work: (connect: <R>(then: () => Promise<R>) => Promise
   return workflows.runUntil(() => stream.runUntil(() => cluster.runUntil(() => work(connect))));
 }
 
-async function working<T>(work: () => Promise<T>): Promise<T> {
-  const namespace = world.namespace;
-  const services: StreamServices = { registry: {} as never, endpoints: {} as never, bus: {} as never, machineClusters: clusters };
-  const workflows = await testWorker(env, {
-    namespace, taskQueue: QUEUE,
-    workflowBundle: await bundled(resolve(__dirname, 'index.ts')),
-    activities: {
-      DeployAppActivity: async (args: DeployAppArgs) => { handed.push({ activity: 'deploy', kubeconfig: args.reach?.kind === 'machine' ? args.reach.kubeconfig : undefined }); return { status: 'deployed', msg: 'deployed', displayUrl: '' }; },
-      CheckWorkloadActivity: async (args: DeployAppArgs) => { handed.push({ activity: 'check', kubeconfig: args.reach?.kind === 'machine' ? args.reach.kubeconfig : undefined }); return { health: 'healthy', reason: '' }; },
-      DestroyAppActivity: async (args: DestroyAppArgs) => { handed.push({ activity: 'destroy', kubeconfig: args.reach?.kind === 'machine' ? args.reach.kubeconfig : undefined }); return { status: 'destroyed', msg: 'destroyed' }; },
-      ProvisionPieceActivity: async (run: ProvisionPieceRun) => { handed.push({ activity: 'piece', kubeconfig: run.kubeconfig }); },
-    },
-  });
-  const stream = await testWorker(env, {
-    namespace, taskQueue: DEFAULT_STREAM_TASK_QUEUE,
-    activities: createStreamActivities(services),
-  });
-  const device = await testWorker(env, {
-    namespace, taskQueue: deviceQueue(DESK.id),
-    activities: createDeviceActivities({ rootDir, deviceId: DESK.id, gate, cluster: (op) => runMachineCluster(host, op) }),
-  });
-  return workflows.runUntil(() => stream.runUntil(() => device.runUntil(work)));
-}
+const working = <T>(work: () => Promise<T>): Promise<T> => offline((connect) => connect(work));
 
 const stored = async () => (await db.infrastructure.getClusters()).find((cluster) => cluster.id === 'machine-desk')!;
 const ONE_MESH = 'clusters:\n- cluster:\n    server: https://100.64.0.7:6443\n';
