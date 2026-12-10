@@ -78,6 +78,17 @@ describe('the model download\'s script, keeping only whole files', () => {
     expect(readFileSync(join(root, 'acme-tiny', 'weights.bin'), 'utf8')).toBe('hello');
   });
 
+  it('downloads again a file a cache marked complete holds short of the listing\'s size', async () => {
+    const root = cache();
+    const endpoint = await huggingFace(whole);
+    expect((await downloaded(endpoint, root)).code).toBe(0);
+    truncateSync(join(root, 'acme-tiny', 'weights.bin'), 2);
+    const again = await downloaded(endpoint, root);
+    expect(again.code).toBe(0);
+    expect(again.stdout).toContain('fetched weights.bin');
+    expect(readFileSync(join(root, 'acme-tiny', 'weights.bin'), 'utf8')).toBe('hello');
+  });
+
   it('finds a cache marked complete whose files are the listing\'s sizes already on the machine', async () => {
     const root = cache();
     const endpoint = await huggingFace(whole);

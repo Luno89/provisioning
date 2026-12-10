@@ -19,7 +19,14 @@ done = Path(str(folder) + '.complete')
 listing = Path(str(folder) + '.listing')
 token = os.environ.get('HF_TOKEN')
 headers = {'Authorization': 'Bearer ' + token} if token else {}
-if done.exists() and (folder / 'config.json').exists():
+def whole(path, size):
+    return path.exists() and (size is None or path.stat().st_size == size)
+def kept_whole():
+    try:
+        return all(whole(folder / path, size) for path, size, _ in json.loads(listing.read_text()))
+    except (OSError, ValueError):
+        return False
+if done.exists() and (folder / 'config.json').exists() and kept_whole():
     print('${ALREADY_HERE}', flush=True)
     sys.exit(0)
 def fetched(url, use):
@@ -50,8 +57,8 @@ if not (listing.exists() and listing.read_text() == wanted and folder.is_dir()):
     on_disk(folder, reset, '')
 total = sum(entry.get('size') or 0 for entry in files)
 print(f'{len(files)} files, {total / 1e9:.1f} GB, into {folder}', flush=True)
-def whole(path, size):
-    return path.exists() and (size is None or path.stat().st_size == size)
+if done.exists():
+    on_disk(done, done.unlink, '')
 for entry in files:
     target = folder / entry['path']
     size = entry.get('size')
