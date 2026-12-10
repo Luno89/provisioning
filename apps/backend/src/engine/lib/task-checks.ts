@@ -1,3 +1,4 @@
+import { CONNECT_MS } from '@koala/engine-core/http';
 import { linearPattern, PATTERN_DIALECT } from '../../platform/lib/linear-patterns.js';
 import type { TaskChecks } from '../../projects/index.js';
 import { browserTestsMissing } from './browser-tests.js';
@@ -76,7 +77,7 @@ async function httpProbe(environment: CheckEnvironment, url: string, status: num
   const check = `${url} answers ${status}`;
   // Probed from inside the sandbox, because that is the network the work lives on.
   const outcome = await environment.exec(
-    `curl -s -o /dev/null -w '%{http_code}' --max-time 20 ${quote(url)}`,
+    `curl -s -o /dev/null -w '%{http_code}' --connect-timeout ${CONNECT_MS / 1000} ${quote(url)}`,
   );
 
   if (outcome.exitCode === 127) return { check, passed: false, says: 'curl is not installed in the workspace, so the endpoint could not be probed' };

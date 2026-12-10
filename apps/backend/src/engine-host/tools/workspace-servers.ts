@@ -1,3 +1,5 @@
+import { CONNECT_MS } from '@koala/engine-core/http';
+import { curlMet } from '@koala/engine-core/failures';
 import { createHash } from 'node:crypto';
 import { quoteArgument, type EnvironmentDriver, type ToolOutcome } from '@koala/engine-core';
 import { McpClient, type Fetcher } from '../../engine/lib/mcp-client.js';
@@ -68,10 +70,13 @@ export function execFetch(driver: EnvironmentDriver, signal: () => AbortSignal |
       .map(([key, value]) => `-H ${quoteArgument(`${key}: ${value}`)}`)
       .join(' ');
     const body = Buffer.from(String(init?.body ?? ''), 'utf8').toString('base64');
-    const command = `printf '%s' ${quoteArgument(body)} | base64 -d | curl -sS -i -X ${init?.method ?? 'POST'} ${headers} --data-binary @- ${quoteArgument(url)}`;
+    const command = `printf '%s' ${quoteArgument(body)} | base64 -d | curl -sS -i --connect-timeout ${CONNECT_MS / 1000} -X ${init?.method ?? 'POST'} ${headers} --data-binary @- ${quoteArgument(url)}`;
     const stop = signal();
     const result = await driver.exec({ command, ...(stop ? { signal: stop } : {}) });
-    if (result.exitCode !== 0) throw new Error(`curl in the workspace failed: ${(result.stderr || result.stdout).trim().slice(0, 300)}`);
+    if (result.exitCode !== 0) {
+      const met = curlMet(result.exitCode);
+      throw Object.assign(new Error(`curl in the workspace failed: ${(result.stderr || result.stdout).trim().slice(0, 300)}`), met ? { code: met } : {});
+    }
     const reply = parseCurlReply(result.stdout);
     return new Response(reply.body, { status: reply.status, headers: reply.headers });
   }) as Fetcher;

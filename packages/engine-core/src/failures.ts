@@ -179,4 +179,8 @@ export function clusterNotAnswered(error: unknown): string | undefined {
   return undefined;
 }
 
+const CURL_MET: Readonly<Record<number, string>> = { 6: 'ENOTFOUND', 7: 'ECONNREFUSED', 28: 'ETIMEDOUT', 18: 'ECONNRESET', 35: 'ECONNRESET', 52: 'ECONNRESET', 55: 'ECONNRESET', 56: 'ECONNRESET', 92: 'ECONNRESET' };
+
+export const curlMet = (exitCode: number): string | undefined => CURL_MET[exitCode];
+
 export const WAITING_RETRY = { initialInterval: '5s', backoffCoefficient: 2, maximumInterval: '1m' } as const;
