@@ -5,6 +5,7 @@ import { pythonReach, reportedError, type Reported } from './python-reach.js';
 export const MODEL_DOWNLOADS = 'koala-models';
 export const HUGGING_FACE = 'https://huggingface.co';
 export const ALREADY_HERE = 'already on this machine';
+const CACHE_MOUNT = '/cache';
 export const HUGGING_FACE_NOT_REACHED = 'HuggingFaceNotReached';
 
 export const DOWNLOAD_SCRIPT = `${pythonReach()}
@@ -13,7 +14,7 @@ from pathlib import Path
 endpoint = os.environ['HF_ENDPOINT'].rstrip('/')
 repo = os.environ['REPO']
 revision = os.environ.get('REVISION') or 'main'
-folder = Path('/cache') / os.environ['FOLDER']
+folder = Path(os.environ['CACHE']) / os.environ['FOLDER']
 done = Path(str(folder) + '.complete')
 listing = Path(str(folder) + '.listing')
 token = os.environ.get('HF_TOKEN')
@@ -33,23 +34,41 @@ files = [entry for entry in listed if entry.get('type') == 'file']
 if not files:
     sys.exit(f'no files found for {repo}@{revision}: check the model name and revision')
 wanted = json.dumps(sorted([entry['path'], entry.get('size'), entry.get('oid')] for entry in files))
-if not (listing.exists() and listing.read_text() == wanted and folder.is_dir()):
+def reset():
     shutil.rmtree(folder, ignore_errors=True)
     done.unlink(missing_ok=True)
     folder.mkdir(parents=True)
     listing.write_text(wanted)
+if not (listing.exists() and listing.read_text() == wanted and folder.is_dir()):
+    reset()
 total = sum(entry.get('size') or 0 for entry in files)
 print(f'{len(files)} files, {total / 1e9:.1f} GB, into {folder}', flush=True)
+def whole(path, size):
+    return path.exists() and (size is None or path.stat().st_size == size)
 for entry in files:
     target = folder / entry['path']
-    if target.exists():
+    size = entry.get('size')
+    url = f"{endpoint}/{repo}/resolve/{revision}/{entry['path']}"
+    if whole(target, size):
         print(f"kept {entry['path']}", flush=True)
         continue
-    target.parent.mkdir(parents=True, exist_ok=True)
     part = target.with_name(target.name + '.part')
-    with open(part, 'wb') as out:
-        fetched(f"{endpoint}/{repo}/resolve/{revision}/{entry['path']}", lambda answer: shutil.copyfileobj(answer, out, 1 << 20))
-    part.rename(target)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    out = open(part, 'wb')
+    def copied(answer):
+        got = 0
+        while True:
+            chunk = answer.read(1 << 20)
+            if not chunk:
+                return got
+            out.write(chunk)
+            got += len(chunk)
+    got = fetched(url, copied)
+    out.close()
+    if size is not None and got != size:
+        report_short(url, got, size)
+        sys.exit(1)
+    part.replace(target)
     print(f"fetched {entry['path']}", flush=True)
 if not (folder / 'config.json').exists():
     sys.exit(f'config.json is missing after downloading {repo}@{revision}: the repository does not have the layout a model server reads')
@@ -111,10 +130,11 @@ export function modelDownloadJob(job: ModelDownload): Record<string, unknown> {
               { name: 'REPO', value: job.repo },
               { name: 'REVISION', value: job.revision ?? '' },
               { name: 'FOLDER', value: job.folder },
+              { name: 'CACHE', value: CACHE_MOUNT },
               ...(job.tokenSecret ? [{ name: 'HF_TOKEN', valueFrom: { secretKeyRef: { name: job.tokenSecret, key: 'HF_TOKEN' } } }] : []),
             ],
             securityContext: { runAsUser: 0 },
-            volumeMounts: [{ name: 'cache', mountPath: '/cache' }],
+            volumeMounts: [{ name: 'cache', mountPath: CACHE_MOUNT }],
           }],
           volumes: [{ name: 'cache', hostPath: { path: job.cacheHostPath, type: 'DirectoryOrCreate' } }],
         },

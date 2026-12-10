@@ -23,6 +23,7 @@ describe('the job that downloads a model on the machine that runs it', () => {
       { name: 'REPO', value: 'Qwen/Qwen2.5-0.5B-Instruct' },
       { name: 'REVISION', value: '' },
       { name: 'FOLDER', value: 'qwen-qwen2-5-0-5b-instruct' },
+      { name: 'CACHE', value: '/cache' },
     ]);
   });
 

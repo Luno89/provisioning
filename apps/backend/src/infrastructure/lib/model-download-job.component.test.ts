@@ -1,0 +1,73 @@
+import http from 'node:http';
+import { mkdtempSync, readFileSync, rmSync, truncateSync, unlinkSync, existsSync } from 'node:fs';
+import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { nodeProcesses } from '../../platform/index.js';
+import { DOWNLOAD_SCRIPT, judgedDownload } from './model-download-job.js';
+import { reportedIn } from './python-reach.js';
+
+const TREE = JSON.stringify([{ type: 'file', path: 'config.json', size: 2 }, { type: 'file', path: 'weights.bin', size: 5 }]);
+const made: string[] = [];
+const servers: http.Server[] = [];
+
+afterEach(async () => {
+  for (const folder of made.splice(0)) rmSync(folder, { recursive: true, force: true });
+  await Promise.all(servers.splice(0).map((server) => new Promise((closed) => { server.closeAllConnections(); server.close(closed); })));
+});
+
+const huggingFace = async (weights: (res: http.ServerResponse) => void): Promise<string> => {
+  const server = http.createServer((req, res) => {
+    if (req.url?.startsWith('/api/models/acme/tiny/tree/main')) { res.end(TREE); return; }
+    if (req.url === '/acme/tiny/resolve/main/config.json') { res.end('{}'); return; }
+    if (req.url === '/acme/tiny/resolve/main/weights.bin') { weights(res); return; }
+    res.statusCode = 404;
+    res.end();
+  });
+  servers.push(server);
+  await new Promise<void>((listening) => server.listen(0, '127.0.0.1', listening));
+  return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+};
+
+const whole = (res: http.ServerResponse) => res.end('hello');
+const cutShort = (res: http.ServerResponse) => {
+  res.writeHead(200, { 'content-length': '5' });
+  res.write('hel', () => res.socket?.end());
+};
+
+const cache = () => {
+  const folder = mkdtempSync(join(tmpdir(), 'koala-model-cache-'));
+  made.push(folder);
+  return folder;
+};
+
+const downloaded = async (endpoint: string, root: string) => {
+  const ran = await nodeProcesses.run({ command: 'python3', args: ['-c', DOWNLOAD_SCRIPT], env: { HF_ENDPOINT: endpoint, REPO: 'acme/tiny', REVISION: '', FOLDER: 'acme-tiny', CACHE: root } });
+  return { ...ran, reported: reportedIn(ran.stdout) };
+};
+
+describe('the model download\'s script, keeping only whole files', () => {
+  it('reports a file whose answer ended short as cut off, which is asked again, and never marks it whole', async () => {
+    const root = cache();
+    const ran = await downloaded(await huggingFace(cutShort), root);
+    expect(ran.code).not.toBe(0);
+    expect(ran.reported).toMatchObject({ code: 'ECONNRESET', said: 'the answer ended after 3 of 5 bytes' });
+    expect(judgedDownload('acme/tiny', ran.reported!).final).toBe(false);
+    expect(existsSync(join(root, 'acme-tiny', 'weights.bin'))).toBe(false);
+    expect(existsSync(join(root, 'acme-tiny.complete'))).toBe(false);
+  });
+
+  it('downloads again a kept file whose size is not the listing\'s', async () => {
+    const root = cache();
+    const endpoint = await huggingFace(whole);
+    expect((await downloaded(endpoint, root)).code).toBe(0);
+    truncateSync(join(root, 'acme-tiny', 'weights.bin'), 2);
+    unlinkSync(join(root, 'acme-tiny.complete'));
+    const again = await downloaded(endpoint, root);
+    expect(again.code).toBe(0);
+    expect(again.stdout).toContain('kept config.json');
+    expect(again.stdout).toContain('fetched weights.bin');
+    expect(readFileSync(join(root, 'acme-tiny', 'weights.bin'), 'utf8')).toBe('hello');
+  });
+});
