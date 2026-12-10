@@ -5,6 +5,7 @@ export const REPORTED = 'koala-reach-failed ';
 export interface Reported {
   url: string;
   said: string;
+  disk?: string;
   status?: number;
   retryAfter?: string;
   code?: string;
@@ -67,6 +68,12 @@ def report(err, url):
     print('${REPORTED}' + _json.dumps(failure_of(err, url)), flush=True)
 def report_short(url, got, wanted):
     print('${REPORTED}' + _json.dumps({'url': url, 'said': 'the answer ended after %d of %d bytes' % (got, wanted), 'code': 'ECONNRESET'}), flush=True)
+def report_disk(err, path, url):
+    said = {'url': url, 'disk': str(path), 'said': str(err)}
+    name = _errno.errorcode.get(err.errno or 0)
+    if name:
+        said['code'] = name
+    print('${REPORTED}' + _json.dumps(said), flush=True)
 `;
 
 export function reportedIn(said: string): Reported | undefined {

@@ -1,5 +1,5 @@
 import http from 'node:http';
-import { mkdtempSync, readFileSync, rmSync, truncateSync, unlinkSync, existsSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, symlinkSync, truncateSync, unlinkSync, existsSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -69,5 +69,18 @@ describe('the model download\'s script, keeping only whole files', () => {
     expect(again.stdout).toContain('kept config.json');
     expect(again.stdout).toContain('fetched weights.bin');
     expect(readFileSync(join(root, 'acme-tiny', 'weights.bin'), 'utf8')).toBe('hello');
+  });
+
+  it('says the machine\'s disk is full, with the path, final, and never blames Hugging Face', async () => {
+    const root = cache();
+    const endpoint = await huggingFace(whole);
+    expect((await downloaded(endpoint, root)).code).toBe(0);
+    unlinkSync(join(root, 'acme-tiny', 'weights.bin'));
+    unlinkSync(join(root, 'acme-tiny.complete'));
+    symlinkSync('/dev/full', join(root, 'acme-tiny', 'weights.bin.part'));
+    const ran = await downloaded(endpoint, root);
+    const part = join(root, 'acme-tiny', 'weights.bin.part');
+    expect(ran.reported).toMatchObject({ disk: part, code: 'ENOSPC' });
+    expect(judgedDownload('acme/tiny', ran.reported!)).toEqual({ final: true, why: `acme/tiny could not be written on the machine: its disk is full at ${part}` });
   });
 });

@@ -34,13 +34,19 @@ files = [entry for entry in listed if entry.get('type') == 'file']
 if not files:
     sys.exit(f'no files found for {repo}@{revision}: check the model name and revision')
 wanted = json.dumps(sorted([entry['path'], entry.get('size'), entry.get('oid')] for entry in files))
+def on_disk(path, act, url):
+    try:
+        return act()
+    except OSError as err:
+        report_disk(err, path, url)
+        sys.exit(1)
 def reset():
     shutil.rmtree(folder, ignore_errors=True)
     done.unlink(missing_ok=True)
     folder.mkdir(parents=True)
     listing.write_text(wanted)
 if not (listing.exists() and listing.read_text() == wanted and folder.is_dir()):
-    reset()
+    on_disk(folder, reset, '')
 total = sum(entry.get('size') or 0 for entry in files)
 print(f'{len(files)} files, {total / 1e9:.1f} GB, into {folder}', flush=True)
 def whole(path, size):
@@ -53,26 +59,25 @@ for entry in files:
         print(f"kept {entry['path']}", flush=True)
         continue
     part = target.with_name(target.name + '.part')
-    target.parent.mkdir(parents=True, exist_ok=True)
-    out = open(part, 'wb')
+    out = on_disk(part, lambda: (target.parent.mkdir(parents=True, exist_ok=True), open(part, 'wb'))[1], url)
     def copied(answer):
         got = 0
         while True:
             chunk = answer.read(1 << 20)
             if not chunk:
                 return got
-            out.write(chunk)
+            on_disk(part, lambda: out.write(chunk), url)
             got += len(chunk)
     got = fetched(url, copied)
-    out.close()
+    on_disk(part, out.close, url)
     if size is not None and got != size:
         report_short(url, got, size)
         sys.exit(1)
-    part.replace(target)
+    on_disk(target, lambda: part.replace(target), url)
     print(f"fetched {entry['path']}", flush=True)
 if not (folder / 'config.json').exists():
     sys.exit(f'config.json is missing after downloading {repo}@{revision}: the repository does not have the layout a model server reads')
-done.touch()
+on_disk(done, done.touch, '')
 print('complete', flush=True)
 `;
 
@@ -87,8 +92,15 @@ export interface JudgedDownload {
   why: string;
 }
 
+const DISK: Partial<Record<string, string>> = { ENOSPC: 'its disk is full', EROFS: 'its disk is read-only' };
+
 export function judgedDownload(model: string, reported: Reported): JudgedDownload {
   const failure = failureOf(reportedError(reported));
+  if (reported.disk !== undefined) {
+    const disk = reported.code === undefined ? undefined : DISK[reported.code];
+    const why = `${model} could not be written on the machine: ${disk ? `${disk} at ${reported.disk}` : `${reported.disk}: ${reported.said}`}`;
+    return failure.kind === 'final' ? { final: true, why } : { final: false, why: `${why}; it is asked again` };
+  }
   if (failure.kind === 'temporary') return { final: false, why: `${model} could not be downloaded from ${reported.url} just now: ${failure.reason}; it is asked again` };
   const check = reported.status === undefined ? undefined : CHECK[reported.status];
   const said = reported.status === undefined ? `${model} could not be downloaded from ${reported.url}` : `Hugging Face answered ${reported.status} for ${reported.url}`;
