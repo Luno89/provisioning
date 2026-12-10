@@ -945,4 +945,32 @@ export const DECISIONS: Decision[] = [
     ],
     reading: 'Ship and the release stay two runs for now, and the daily ship is no longer held: the hold until the test-worlds work made them one run (its Tasks 22 and 23) is lifted. Ship runs daily with --no-push as before, and main is pushed on the owner\'s say.',
   },
+  {
+    id: 'apps-sign-in-through-root',
+    subject: 'how a deployed app signs its person in, now that no app trusts an identity header',
+    terms: ['use oidc where apps support it', 'turn it off', 'app sign-in', 'ROOT_APP_SIGNING_KEY'],
+    words: [
+      { at: '2026-12-10T17:13', text: 'yes turn it off, use oidc where apps support it' },
+      { at: '2026-12-10T17:36', text: '1 - yep, 2 - alright 3,4 - ok' },
+    ],
+    reading: 'No app signs a person in from a trusted header. An app that speaks OpenID Connect, itself or through a pinned plugin, signs its person in through root, which is the OpenID provider for apps (1). Root signs app id_tokens with an RSA key that is a required root setting, ROOT_APP_SIGNING_KEY, with a previous key kept for rotation, never a key made at boot and kept in Mongo (2). A .localhost exposure passes the edge check like every other site (3). Signing out everywhere, a password or two-factor change and account removal also revoke the person\'s API clients, and the confirm says how many (4). An app without OpenID Connect keeps its own login behind the edge check.',
+  },
+  {
+    id: 'app-sign-in-generic',
+    subject: 'how Koala keeps app sign-in from becoming one implementation per app',
+    terms: ['make this generic', 'one off auth implementations', 'factory with injection'],
+    words: [
+      { at: '2026-12-10T17:36', text: "can we make this generic somehow? I'm not sure I really want to maintain a bunch of one off auth implementations? if we have to lets plan that out and make a factory with injection or something like that after researching some best practices" },
+    ],
+    reading: 'Each app type carries a sign-in description as data: its method, redirect paths, PKCE, token auth, scopes, plugin, how its owner becomes admin, and the delivery steps that hand the standard sign-in values to it. One engine applies every description, through a registry of delivery adapters (env, file, http-setup, exec), each a pure function with one contract test against a real app; what must run in the app\'s pod is a step one service carries out. Adding an app is a description, and a new adapter only for a new way an app takes settings. A plugin is a pins entry whose image is built apart, tested alone and pinned.',
+  },
+  {
+    id: 'app-sign-in-odoo-first',
+    subject: 'the order app sign-in is built in',
+    terms: ['lets do odoo first', 'start with pinning and one deploy path', 'put the rest as to-do'],
+    words: [
+      { at: '2026-12-10T17:54', text: 'Yeah start with pinning and one deploy path, lets do odoo first and put the rest as to-do' },
+    ],
+    reading: 'App sign-in starts with Odoo and Koala-built Odoo projects only: their images pinned and one deploy path, the machinery root and the instance need, the auth_oidc plugin image, the exec adapter, a browser sign-in into Odoo in routing-live, and Odoo\'s trusted-header addon removed. Pinning and one deploy path for every other app, the env, file and http-setup adapters, the other plugins, the own-login apps\' page text and the remaining leftovers are to do after it.',
+  },
 ];

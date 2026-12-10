@@ -171,7 +171,7 @@
     ],
     "endings": [
       {
-        "title": "Studio → Models shows the default",
+        "title": "Studio \u2192 Models shows the default",
         "entries": [
           "apps/frontend/src/features/models/api.ts#getDefaultModel"
         ]
@@ -382,6 +382,110 @@
         "title": "the Koala's Settings show which release it runs and which it is moving to",
         "entries": [
           "apps/frontend/src/features/instances/api/instance-updates.ts#getInstanceUpdates"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "expose-app",
+    "title": "Expose an app on this computer or at its public address, or take that away",
+    "entries": [
+      "apps/frontend/src/features/infrastructure/api/deployments.ts#exposeDeployment",
+      "apps/frontend/src/features/infrastructure/api/deployments.ts#unexposeDeployment"
+    ],
+    "concepts": [
+      "work",
+      "calls-out",
+      "config",
+      "store",
+      "dependencies"
+    ],
+    "endings": [
+      {
+        "title": "Apps shows the app's address, or why it was refused",
+        "entries": [
+          "apps/frontend/src/features/infrastructure/api/deployments.ts#listDeployments"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "remove-app",
+    "title": "Remove a deployed app",
+    "entries": [
+      "apps/frontend/src/features/infrastructure/api/deployments.ts#destroyResource"
+    ],
+    "concepts": [
+      "work",
+      "calls-out",
+      "kubeconfig",
+      "cluster-command",
+      "config",
+      "store",
+      "dependencies"
+    ],
+    "endings": [
+      {
+        "title": "Apps no longer lists it, or shows it still removing with why",
+        "entries": [
+          "apps/frontend/src/features/infrastructure/api/deployments.ts#listDeployments"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "sign-out-everywhere",
+    "title": "Sign out everywhere",
+    "entries": [
+      "apps/frontend/src/features/accounts/api.ts#endOtherSessions"
+    ],
+    "concepts": [
+      "work",
+      "calls-out",
+      "store",
+      "dependencies"
+    ],
+    "endings": [
+      {
+        "title": "Every other session is ended",
+        "entries": [
+          "apps/frontend/src/features/accounts/api.ts#listSessions"
+        ]
+      },
+      {
+        "title": "The person's app addresses refuse them at the edge",
+        "entries": [
+          "apps/backend/src/instances/services/EdgeAuthService.ts#EdgeAuthService.checkForwardAuth"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "app-sign-in",
+    "title": "Deploy an app that signs its person in through root",
+    "entries": [
+      "apps/frontend/src/features/infrastructure/api/deployments.ts#deployApp"
+    ],
+    "concepts": [
+      "work",
+      "calls-out",
+      "kubeconfig",
+      "cluster-command",
+      "config",
+      "store",
+      "dependencies"
+    ],
+    "endings": [
+      {
+        "title": "Apps shows the app running with its sign-in applied, or the sign-in step that failed and why",
+        "entries": [
+          "apps/frontend/src/features/infrastructure/api/deployments.ts#listDeployments"
+        ]
+      },
+      {
+        "title": "The person lands in the app as its admin with no second login: root answers the app's own client",
+        "entries": [
+          "apps/backend/src/instances/services/AppSignIn.ts#AppSignIn.ensure"
         ]
       }
     ]
