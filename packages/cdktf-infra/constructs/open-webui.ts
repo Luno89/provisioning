@@ -18,7 +18,6 @@ export interface OpenWebUiConfig {
   // matches this platform's zero-setup-by-default philosophy elsewhere. Still overridable for anyone who wants a more reliable/less rate-limited provider.
   readonly webSearchEngine?: string;
   readonly webSearchApiKey?: string;
-  readonly edgeAuthEnabled?: boolean;
 }
 
 export class OpenWebUiApp extends Construct {
@@ -67,10 +66,6 @@ export class OpenWebUiApp extends Construct {
     ];
     if (config.openaiApiBaseUrl) {
       env.push({ name: "OPENAI_API_BASE_URL", value: config.openaiApiBaseUrl });
-    }
-    if (config.edgeAuthEnabled) {
-      env.push({ name: "WEBUI_AUTH_TRUSTED_EMAIL_HEADER", value: "X-Koala-Email" });
-      env.push({ name: "WEBUI_AUTH_TRUSTED_NAME_HEADER", value: "X-Koala-Name" });
     }
 
     // On by default — confirmed live: with this unset (the prior state of this construct), the

@@ -146,6 +146,13 @@ describe('an app\'s sign-in', () => {
   });
 });
 
+describe('an app\'s network exposure', () => {
+  it('says its .localhost address has no sign-in in front of it', () => {
+    setup();
+    expect(screen.getByText(/its own \.localhost address, with no sign-in in front of it/)).toBeInTheDocument();
+  });
+});
+
 describe('vLLM\'s tool calling in an app\'s settings', () => {
   const served = (over: Partial<Deployment> = {}) => deployment({ appType: 'vllm', vllmModel: 'Qwen/Qwen3-8B', vllmGpuCount: 1, vllmGpuVendor: 'nvidia', ...over } as Partial<Deployment>);
 

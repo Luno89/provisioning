@@ -775,7 +775,7 @@ export default function AppDashboard({
                  <div>
                    <h4 className="text-xl font-bold mb-2 flex items-center gap-2"><Zap className="text-blue-400" size={20} /> Network Exposure</h4>
                    <p className="text-slate-400 text-sm leading-relaxed max-w-2xl">
-                     Expose this app on this computer at its own .localhost address, or publicly at its own address protected by Koala sign-in by default (with an option to make it public).
+                     Expose this app on this computer at its own .localhost address, with no sign-in in front of it, or publicly at its own address where this instance has a domain, behind Koala sign-in unless you make it public. Either or both.
                    </p>
                  </div>
 

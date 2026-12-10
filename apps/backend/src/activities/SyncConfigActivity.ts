@@ -30,7 +30,6 @@ export interface SyncConfigArgs extends AppSettings {
   modelPreDownloaded?: boolean | undefined;
   deploymentId?: string | undefined;
   openaiApiBaseUrl?: string | undefined;
-  edgeAuthEnabled?: boolean | undefined;
   edgeAuthSecret?: string | undefined;
   ssoOidcConfigUrl?: string | undefined;
   ssoOidcClientId?: string | undefined;
@@ -76,7 +75,6 @@ export async function SyncConfigActivity(args: SyncConfigArgs, steps: ClusterSte
     dbRepo: args.dbRepo,
     dbTag: args.dbTag,
     openaiApiBaseUrl: args.openaiApiBaseUrl,
-    edgeAuthEnabled: args.edgeAuthEnabled,
     edgeAuthSecret: args.edgeAuthSecret,
     ssoOidcConfigUrl: args.ssoOidcConfigUrl,
     ssoOidcClientId: args.ssoOidcClientId,

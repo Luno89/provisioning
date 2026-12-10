@@ -716,14 +716,12 @@ export class TemporalBridge {
   }
 
   private ssoArgsOf(dep: DeploymentMetadata): {
-    edgeAuthEnabled: boolean
     edgeAuthSecret?: string | undefined
     ssoOidcConfigUrl?: string | undefined
     ssoOidcClientId?: string | undefined
     ssoOidcClientSecret?: string | undefined
     ssoOidcRedirectUri?: string | undefined
   } {
-    const edgeAuthEnabled = dep.publicAccess !== 'public'
     const minioOidc = dep.appType === 'minio' && this.seams.rootUrl && dep.ssoClientId && dep.ssoClientSecret && dep.publicExposureUrl
       ? {
         ssoOidcConfigUrl: `${this.seams.rootUrl.replace(/\/+$/, '')}/oidc/.well-known/openid-configuration`,
@@ -733,7 +731,6 @@ export class TemporalBridge {
       }
       : {}
     return {
-      edgeAuthEnabled,
       ...(dep.edgeAuthSecret ? { edgeAuthSecret: dep.edgeAuthSecret } : {}),
       ...minioOidc,
     }

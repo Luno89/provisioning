@@ -23,24 +23,6 @@ const DESCRIPTORS: Record<string, AppSsoDescriptor> = {
     description: 'Signs you into Odoo automatically using Koala\'s verified edge headers and a per-deployment secret.',
     automatic: true,
   },
-  openwebui: {
-    mode: 'trusted-header',
-    label: 'Single sign-on via Koala',
-    description: 'Signs you into Open WebUI automatically using Koala\'s verified X-Koala-Email and X-Koala-Name edge headers.',
-    automatic: true,
-  },
-  navidrome: {
-    mode: 'trusted-header',
-    label: 'Single sign-on via Koala',
-    description: 'Signs you into Navidrome automatically using Koala\'s verified X-Koala-Email reverse-proxy header.',
-    automatic: true,
-  },
-  prometheus: {
-    mode: 'trusted-header',
-    label: 'Single sign-on via Koala',
-    description: 'Signs you into Grafana automatically using Koala\'s verified X-Koala-Email auth proxy header.',
-    automatic: true,
-  },
   minio: {
     mode: 'oidc',
     label: 'Koala edge + OpenID Connect',

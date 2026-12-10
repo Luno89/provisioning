@@ -69,7 +69,6 @@ export interface DeployAppArgs extends AppSettings {
   modelImage?: string | undefined;
   modelPreDownloaded?: boolean | undefined;
   openaiApiBaseUrl?: string | undefined;
-  edgeAuthEnabled?: boolean | undefined;
   edgeAuthSecret?: string | undefined;
   ssoOidcConfigUrl?: string | undefined;
   ssoOidcClientId?: string | undefined;
@@ -318,7 +317,6 @@ export async function DeployAppActivity(args: DeployAppArgs, steps: DeploySteps,
     dbTag: args.dbTag,
     tabbyModelSizeBytes,
     openaiApiBaseUrl: args.openaiApiBaseUrl,
-    edgeAuthEnabled: args.edgeAuthEnabled,
     edgeAuthSecret: args.edgeAuthSecret,
     ssoOidcConfigUrl: args.ssoOidcConfigUrl,
     ssoOidcClientId: args.ssoOidcClientId,

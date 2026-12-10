@@ -114,7 +114,7 @@ describe('the defaults a deploy fills in, held to their exact values', () => {
   });
 
   it('hands the stack an empty value for every setting a deploy left out, never some other text', () => {
-    const asked = new Set(['STACK_TYPE', 'CLUSTER_NAME', 'DEPLOYMENT_STRATEGY', 'DEPLOYMENT_NAME', 'DEPLOYMENT_ID', 'KUBECONFIG', 'APP_SERVICE_TYPE', 'APP_TYPE', 'VPN_ENABLED', 'VPN_PROTOCOL', 'VLLM_MODEL_PREDOWNLOADED', 'VLLM_TOOL_CALLING_ENABLED', 'VLLM_ENABLE_PREFIX_CACHING', 'TABBYAPI_REASONING', 'TABBYAPI_INLINE_MODEL_LOADING', 'TABBYAPI_DISABLE_AUTH', 'APP_SETTINGS_JSON', 'KOALA_EDGE_AUTH']);
+    const asked = new Set(['STACK_TYPE', 'CLUSTER_NAME', 'DEPLOYMENT_STRATEGY', 'DEPLOYMENT_NAME', 'DEPLOYMENT_ID', 'KUBECONFIG', 'APP_SERVICE_TYPE', 'APP_TYPE', 'VPN_ENABLED', 'VPN_PROTOCOL', 'VLLM_MODEL_PREDOWNLOADED', 'VLLM_TOOL_CALLING_ENABLED', 'VLLM_ENABLE_PREFIX_CACHING', 'TABBYAPI_REASONING', 'TABBYAPI_INLINE_MODEL_LOADING', 'TABBYAPI_DISABLE_AUTH', 'APP_SETTINGS_JSON']);
     const left = Object.entries(buildAppEnv({ serviceType: 'ClusterIP', physicalName: 'desk', strategy: 'helm', namespace: 'shop-1a2b', deploymentId: 'd1', kubeconfigPath: '/k/config', appType: 'odoo', storageEnv: {} })).filter(([name]) => !asked.has(name));
     expect(left.map(([name]) => name).sort()).toEqual([
       'APP_SPEC_JSON', 'BINDINGS_JSON', 'CRAWL4AI_API_TOKEN', 'CRAWL4AI_MEMORY_LIMIT', 'CRAWL4AI_SHM_SIZE', 'DB_IMAGE_REPO', 'DB_IMAGE_TAG', 'GITAPP_ENV',

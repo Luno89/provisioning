@@ -31,7 +31,6 @@ export interface AppEnvArgs extends EnvSettings {
   hfToken?: string | undefined;
   tabbyModelSizeBytes?: number | undefined;
   openaiApiBaseUrl?: string | undefined;
-  edgeAuthEnabled?: boolean | undefined;
   edgeAuthSecret?: string | undefined;
   ssoOidcConfigUrl?: string | undefined;
   ssoOidcClientId?: string | undefined;
@@ -188,7 +187,6 @@ export function buildAppEnv(a: AppEnvArgs): Record<string, string> {
     APP_SETTINGS_JSON: JSON.stringify(a.appSettings ?? {}),
     APP_SPEC_JSON: a.renderedSpec ? JSON.stringify(a.renderedSpec) : '',
     BINDINGS_JSON: a.bindingsJson || '',
-    KOALA_EDGE_AUTH: a.edgeAuthEnabled === false ? 'false' : 'true',
     KOALA_EDGE_TOKEN: a.edgeAuthSecret || '',
     SSO_OIDC_CONFIG_URL: a.ssoOidcConfigUrl || '',
     SSO_OIDC_CLIENT_ID: a.ssoOidcClientId || '',

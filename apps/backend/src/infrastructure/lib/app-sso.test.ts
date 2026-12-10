@@ -6,9 +6,9 @@ describe('per-app SSO registry and Odoo edge auth addon', () => {
   it('classifies every known app type honestly and defaults unknown apps to edge-protected app-own', () => {
     expect(appSsoOf('odoo')).toMatchObject({ mode: 'trusted-header', automatic: true });
     expect(appSsoOf('odoo-project')).toMatchObject({ mode: 'trusted-header', automatic: true });
-    expect(appSsoOf('openwebui')).toMatchObject({ mode: 'trusted-header', automatic: true });
-    expect(appSsoOf('navidrome')).toMatchObject({ mode: 'trusted-header', automatic: true });
-    expect(appSsoOf('prometheus')).toMatchObject({ mode: 'trusted-header', automatic: true });
+    expect(appSsoOf('openwebui')).toMatchObject({ mode: 'app-own', automatic: false });
+    expect(appSsoOf('navidrome')).toMatchObject({ mode: 'app-own', automatic: false });
+    expect(appSsoOf('prometheus')).toMatchObject({ mode: 'app-own', automatic: false });
     expect(appSsoOf('minio')).toMatchObject({ mode: 'oidc', automatic: true });
     expect(appSsoOf('vllm')).toMatchObject({ mode: 'edge-only', automatic: true });
     expect(appSsoOf('wordpress')).toMatchObject({ mode: 'app-own', automatic: false });
