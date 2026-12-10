@@ -39,7 +39,7 @@ function computer(options: { nodeThere?: boolean; bundleSha?: (real: string) => 
   tool('sleep', 'exit 0');
   tool('curl', [
     'out=""; url=""; write_code=0',
-    'while [ $# -gt 0 ]; do case "$1" in -o) out="$2"; shift ;; -w) write_code=1; shift ;; --connect-timeout|--speed-limit|--speed-time) shift ;; -*) ;; *) url="$1" ;; esac; shift; done',
+    'while [ $# -gt 0 ]; do case "$1" in -o) out="$2"; shift ;; -w) write_code=1; shift ;; --connect-timeout|-C) shift ;; -*) ;; *) url="$1" ;; esac; shift; done',
     `echo "$url" >> '${fetched}'`,
     `n=0; [ -f '${attempts}' ] && n="$(cat '${attempts}')"; n=$((n + 1)); echo "$n" > '${attempts}'`,
     `if [ "$n" -le ${options.transientFails ?? 0} ]; then echo "connection reset by peer" >&2; exit 56; fi`,
