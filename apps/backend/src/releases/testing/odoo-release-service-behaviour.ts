@@ -8,17 +8,33 @@ import { noRepositoryRead } from './no-repository.js';
 import { newReleaseName } from '../lib/odoo-release.js';
 import { marked, type ReleaseMark, type ReleaseRunInput, type RollBackRunInput } from '../lib/release-run.js';
 import type { ClusterMetadata, PipelineRunMetadata, ProjectMetadata } from '../../platform/lib/types.js';
+import { DependencyStates } from '../../platform/services/DependencyStates.js';
 
 export function odooReleaseServiceBehaviour(make: () => Promise<Database>): void {
   const made: OdooReleaseService[] = [];
+  const statesMade: DependencyStates[] = [];
+  const statesOf = (): DependencyStates => {
+    const states = new DependencyStates({ process: 'backend', described: ['mongo', 'temporal'], log: () => undefined });
+    statesMade.push(states);
+    return states;
+  };
   type Deps = ConstructorParameters<typeof OdooReleaseService>[0];
   class Stopped extends OdooReleaseService {
-    constructor(deps: Omit<Deps, 'decide' | 'io'> & Partial<Pick<Deps, 'decide' | 'io'>>) {
-      super({ decide: releaseDecider({ trees: db.projects, changed: noRepositoryRead }), io: { to: () => ({ emit: () => true }) }, ...deps });
+    constructor(deps: Omit<Deps, 'decide' | 'io' | 'dependencies'> & Partial<Pick<Deps, 'decide' | 'io' | 'dependencies'>>) {
+      super({ decide: releaseDecider({ trees: db.projects, changed: noRepositoryRead }), io: { to: () => ({ emit: () => true }) }, dependencies: statesOf(), ...deps });
       made.push(this);
     }
   }
-  afterEach(async () => { await Promise.all(made.splice(0).map((svc) => svc.stop())); });
+  afterEach(async () => {
+    await Promise.all(made.splice(0).map((svc) => svc.stop()));
+    for (const states of statesMade.splice(0)) states.stop();
+  });
+  const temporalAway = (): Error => Object.assign(new Error('14 UNAVAILABLE: temporal is away'), { code: 14 });
+  const mongoAway = (): Error => Object.assign(new Error('connection to 127.0.0.1:27017 closed'), { name: 'MongoNetworkError' });
+  const waitingOn = (states: DependencyStates, dependency: 'mongo' | 'temporal'): Promise<void> => new Promise((heard) => {
+    const answering = states.answering.bind(states);
+    vi.spyOn(states, 'answering').mockImplementation((asked, signal) => { if (asked === dependency) heard(); return answering(asked, signal); });
+  });
 
   let db: Database;
   let running: boolean;
@@ -342,22 +358,49 @@ export function odooReleaseServiceBehaviour(make: () => Promise<Database>): void
       expect(await stateOf('r1')).toMatchObject({ state: 'failed', reason: 'the release stopped before it said how it went' });
     });
 
-    it('follows its run again while Temporal cannot say whether it runs, and settles it once Temporal answers', async () => {
-      const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-      try {
-        let away = 0;
-        const unsure: ReleaseRuns = { ...runs, running: async (projectId) => { if (away > 0) { away -= 1; throw new Error('temporal is away'); } return runs.running(projectId); } };
-        const svc = new Stopped({ store: db, runs: unsure, chartAt: async () => true, now, newId: () => `r${(ids += 1)}`, reopenMs: 1 });
-        await svc.release(project, run('b1', 'abc'));
-        away = 2;
-        const following = svc.follow('bo', 'p1');
-        endRun();
-        await following;
-        expect(warn.mock.calls.filter(([line]) => String(line).includes('cannot follow p1\'s release run (temporal is away)'))).toHaveLength(2);
-        expect(await stateOf('r1')).toMatchObject({ state: 'failed', reason: 'the release stopped before it said how it went' });
-      } finally {
-        warn.mockRestore();
-      }
+    it('follows its run again once Temporal answers after it could not say whether it runs, and settles it then', async () => {
+      let away = 0;
+      const unsure: ReleaseRuns = { ...runs, running: async (projectId) => { if (away > 0) { away -= 1; throw temporalAway(); } return runs.running(projectId); } };
+      const dependencies = statesOf();
+      const svc = new Stopped({ store: db, runs: unsure, chartAt: async () => true, now, newId: () => `r${(ids += 1)}`, dependencies });
+      await svc.release(project, run('b1', 'abc'));
+      const waiting = waitingOn(dependencies, 'temporal');
+      away = 1;
+      endRun();
+      const following = svc.follow('bo', 'p1');
+      expect(await Promise.race([waiting.then(() => 'waiting'), following.then(() => 'ended while Temporal was away', (err: unknown) => `broke while Temporal was away: ${String(err)}`)])).toBe('waiting');
+      expect(await stateOf('r1')).toMatchObject({ state: 'preparing' });
+      dependencies.answered('temporal');
+      await following;
+      expect(await stateOf('r1')).toMatchObject({ state: 'failed', reason: 'the release stopped before it said how it went' });
+    });
+
+    it('keeps following a release whose state could not be written while the database was gone, and writes it once the database answers', async () => {
+      const dependencies = statesOf();
+      const svc = new Stopped({ store: db, runs, chartAt: async () => true, now, newId: () => `r${(ids += 1)}`, dependencies });
+      await svc.release(project, run('b1', 'abc'));
+      vi.spyOn(db.releases, 'saveOdooRelease').mockRejectedValueOnce(mongoAway());
+      const waiting = waitingOn(dependencies, 'mongo');
+      const following = runEnds(svc);
+      expect(await Promise.race([waiting.then(() => 'waiting'), following.then(() => 'ended while the database was gone', (err: unknown) => `broke while the database was gone: ${String(err)}`)])).toBe('waiting');
+      dependencies.answered('mongo');
+      await following;
+      expect(await stateOf('r1')).toMatchObject({ state: 'failed', reason: 'the release stopped before it said how it went' });
+    });
+
+    it('stops a release run it can no longer follow and shows its releases failed with why', async () => {
+      const svc = service();
+      await svc.release(project, run('b1', 'abc'));
+      await svc.release(project, run('b2', 'def'));
+      const read = db.releases.getOdooReleases.bind(db.releases);
+      let reads = 0;
+      vi.spyOn(db.releases, 'getOdooReleases').mockImplementation(async (...args) => { reads += 1; if (reads === 1) throw new TypeError('a release has no state'); return read(...args); });
+      const following = svc.follow('bo', 'p1');
+      for (const done of closing.splice(0)) done();
+      await following;
+      expect(stopped).toEqual(['p1']);
+      expect(await stateOf('r1')).toMatchObject({ state: 'failed', reason: 'Koala could not record how the release run of p1 ended: a release has no state' });
+      expect(await stateOf('r2')).toMatchObject({ state: 'failed', reason: 'Koala could not record how the release run of p1 ended: a release has no state' });
     });
   });
 
@@ -670,18 +713,22 @@ export function odooReleaseServiceBehaviour(make: () => Promise<Database>): void
       expect((await db.releases.getOdooReleases('bo', 'p3'))[0]).toMatchObject({ state: 'failed', reason: 'the project\'s cluster is gone' });
     });
 
-    it('follows a release run again, waiting longer each time, while it cannot tell whether it still runs, and says so', async () => {
+    it('follows a release run again once Temporal answers, while it cannot tell whether it still runs, and says so', async () => {
       const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
       try {
         const unsure = mock<ReleaseRuns>();
-        unsure.running.mockRejectedValueOnce(new Error('temporal is away')).mockRejectedValueOnce(new Error('temporal is away')).mockResolvedValue(false);
-        const svc = new Stopped({ store: db, runs: unsure, chartAt: async () => true, now, reopenMs: 1 });
+        unsure.running.mockRejectedValueOnce(temporalAway()).mockResolvedValue(false);
+        const dependencies = statesOf();
+        const svc = new Stopped({ store: db, runs: unsure, chartAt: async () => true, now, dependencies });
         await stored('prep', 'preparing');
-        await svc.follow('bo', 'p1');
-        expect(unsure.running).toHaveBeenCalledTimes(3);
+        const waiting = waitingOn(dependencies, 'temporal');
+        const following = svc.follow('bo', 'p1');
+        expect(await Promise.race([waiting.then(() => 'waiting'), following.then(() => 'ended while Temporal was away', (err: unknown) => `broke while Temporal was away: ${String(err)}`)])).toBe('waiting');
+        dependencies.answered('temporal');
+        await following;
+        expect(unsure.running).toHaveBeenCalledTimes(2);
         expect(warn.mock.calls.map(([line]) => String(line))).toEqual([
-          '[releases] cannot follow p1\'s release run (temporal is away); following it again in 0 s',
-          '[releases] cannot follow p1\'s release run (temporal is away); following it again in 0 s',
+          '[releases] the release run of p1 is recorded once Temporal answers again: it is unavailable: 14 UNAVAILABLE: temporal is away',
         ]);
         expect(await stateOf('prep')).toMatchObject({ state: 'failed' });
       } finally {

@@ -18,6 +18,7 @@ import { releaseRunsOnTemporal, type ReleaseRunsOnTemporal } from '../testing/re
 import { clientImportRouter } from './client-import.js';
 import { releaseDecider } from '../services/release-decider.js';
 import { noRepositoryRead } from '../testing/no-repository.js';
+import { DependencyStates } from '../../platform/services/DependencyStates.js';
 
 const NOW = '2026-10-10T09:00:00.000Z';
 const quiet = { validateStatus: () => true };
@@ -59,7 +60,7 @@ async function harness() {
     prefix: '/api/projects',
     router: (db) => {
       const clusters = new ClusterService(db, seam.access);
-      releases = new OdooReleaseService({
+      releases = new OdooReleaseService({ dependencies: new DependencyStates({ process: 'backend', described: ['mongo', 'temporal'] }),
         store: db,
         decide: releaseDecider({ trees: db.projects, changed: noRepositoryRead }),
         runs: temporal.runs,

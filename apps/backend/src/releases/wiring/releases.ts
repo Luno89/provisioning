@@ -30,7 +30,7 @@ import { projectAppRouter } from '../routes/project-app.js';
 import { customizationsRouter } from '../routes/customizations.js';
 import { clientImportRouter } from '../routes/client-import.js';
 import { releasesRouter } from '../routes/releases.js';
-import type { Mounts } from '../../platform/index.js';
+import type { DependencyWaits, Mounts } from '../../platform/index.js';
 import { changesIn } from '../services/repo-changes.js';
 import { releaseDecider } from '../services/release-decider.js';
 
@@ -44,6 +44,7 @@ export interface ReleasesWiringDeps {
   clusters: ClusterService;
   projectRepos: ProjectRepoService;
   temporalBridge: TemporalBridge;
+  dependencies: DependencyWaits;
   runs: RunStarter;
   notices: ConversationNoticeService;
   postNotice: (what: string, posting: Promise<unknown>) => void;
@@ -102,6 +103,7 @@ export function wireReleases(deps: ReleasesWiringDeps): ReleasesWiring {
     decide: decideRelease,
     changed: changedBetween,
     runs: engineReleaseRuns({ runs: deps.runs, client: () => (temporalBridge.isReady() ? temporalBridge.client.workflow : undefined) }),
+    dependencies: deps.dependencies,
     how: async (project) => releaseHowOf(project, await treeTypeOfProject(db.projects, project), true),
     chartAt: async (owner, repo, commit) => (await gitea.getRawFile(owner, repo, CHART_FILE, commit)) !== null,
     io: deps.io,

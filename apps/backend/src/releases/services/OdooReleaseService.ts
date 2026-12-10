@@ -11,7 +11,7 @@ import {
   CUT_OVER, CUT_OVER_LOSING, DECISION_NODE, DEFAULT_RELEASE_APP, DISCARD, LOSING_DECISION_NODE, RELEASE_AGENT, RETEST, ROLL_BACK_AGENT, UNSETTLED_STATES,
   type ReleaseBuildInput, type ReleaseHow, type ReleaseRunInput, type RollBackRunInput,
 } from '../lib/release-run.js';
-import { reopening, type Watching } from '../../platform/index.js';
+import { followThrough, thrownFor, type DependencyWaits, type Watching } from '../../platform/index.js';
 import { tellDeploymentChanged } from '../../infrastructure/index.js';
 import type { SocketLike } from '../../engine-host/temporal/stream-worker.js';
 
@@ -59,6 +59,7 @@ export interface OdooReleaseDeps {
   changed?: ((project: ProjectMetadata, since: string, commit: string) => Promise<string[]>) | undefined;
   secrets?: ReleaseSecrets | undefined;
   runs: ReleaseRuns;
+  dependencies: DependencyWaits;
   how?: ((project: ProjectMetadata) => Promise<ReleaseHow>) | undefined;
   chartAt: (owner: string, repo: string, commit: string) => Promise<boolean>;
   io: SocketLike;
@@ -69,7 +70,6 @@ export interface OdooReleaseDeps {
   awaiting?: ((ownerId: string, project: ProjectMetadata, run: PipelineRunMetadata) => void) | undefined;
   now?: (() => string) | undefined;
   newId?: (() => string) | undefined;
-  reopenMs?: number | undefined;
 }
 
 export type ReleaseRefusal = { status: number; error: string; losing?: string[] | undefined };
@@ -214,12 +214,12 @@ export class OdooReleaseService {
     }
     if (release.state !== 'preparing') await this.save({ ...release, state: 'preparing', updatedAt: this.now() });
     const how = await this.howOf(project);
-    await this.deps.runs.start({
+    await this.temporal(() => this.deps.runs.start({
       projectId: project.id,
       ownerId: release.ownerId,
       agent: how.agent,
       inputs: { ...this.inputFor(project, cluster, release.ownerId, how.app), build: this.buildOf(project, release, vault) },
-    });
+    }));
     return { ok: true };
   }
 
@@ -452,7 +452,13 @@ export class OdooReleaseService {
     const already = this.following.get(key);
     if (already) return already;
     if (this.ending.signal.aborted) return Promise.resolve();
-    const followed = this.watch(ownerId, projectId).finally(() => this.following.delete(key));
+    const followed = followThrough(() => this.watch(ownerId, projectId), {
+      what: `the release run of ${projectId}`,
+      waits: this.deps.dependencies,
+      signal: this.ending.signal,
+      failed: (why) => this.unfollowed(ownerId, projectId, why),
+      log: (line) => this.log(line),
+    }).finally(() => this.following.delete(key));
     this.following.set(key, followed);
     return followed;
   }
@@ -502,30 +508,28 @@ export class OdooReleaseService {
     return releases;
   }
 
+  private async temporal<T>(asking: () => Promise<T>): Promise<T> {
+    try {
+      return await asking();
+    } catch (err) {
+      throw thrownFor(this.deps.dependencies, 'temporal', err);
+    }
+  }
+
+  private async unfollowed(ownerId: string, projectId: string, why: string): Promise<void> {
+    if (await this.temporal(() => this.deps.runs.running(projectId))) await this.temporal(() => this.deps.runs.stop(projectId));
+    const unsettled = (await this.deps.store.releases.getOdooReleases(ownerId, projectId)).filter((release) => UNSETTLED_STATES.includes(release.state));
+    for (const release of unsettled) await this.save({ ...release, state: 'failed', reason: why, updatedAt: this.now() });
+  }
+
   private async watch(ownerId: string, projectId: string): Promise<void> {
-    const again = reopening(this.deps.reopenMs);
-    const lost = async (err: unknown): Promise<void> => {
-      this.log(`cannot follow ${projectId}'s release run (${(err as Error).message}); following it again in ${again.seconds} s`);
-      await Promise.race([again.after(), this.ended]);
-    };
     for (;;) {
       if (this.ending.signal.aborted) return;
-      let running: boolean;
-      try {
-        running = await this.deps.runs.running(projectId);
-      } catch (err) {
-        await lost(err);
-        continue;
-      }
-      again.reset();
+      const running = await this.temporal(() => this.deps.runs.running(projectId));
       if (this.ending.signal.aborted) return;
       const releases = await this.tellUntold(ownerId, projectId);
       if (running) {
-        try {
-          await Promise.race([this.deps.runs.closed(projectId), this.ended]);
-        } catch (err) {
-          await lost(err);
-        }
+        await this.temporal(() => Promise.race([this.deps.runs.closed(projectId), this.ended]));
         continue;
       }
       if (this.ending.signal.aborted) return;
