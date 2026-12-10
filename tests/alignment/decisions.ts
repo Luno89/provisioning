@@ -1009,5 +1009,14 @@ export const DECISIONS: Decision[] = [
       { at: '2026-12-09T01:15', text: "I don't think we need ship untill we finish this work, we're combining ship and release right?" },
     ],
     reading: 'The daily ship (owner, 2026-12-01) is held until the test-worlds work makes ship and the release one run (its Task 22) and that run is proven (its Task 23). Until then work is checked with the tiers and the suites it touches, and nothing is pushed to main by ship.',
+  },  {
+    id: 'work-in-pieces-by-concept',
+    subject: 'how the work is cut into pieces for agents',
+    terms: ['by concept', 'pieces'],
+    words: [
+      { at: '2026-12-10T04:27', text: "Yeah I like those are ok, but we want to make sure that we're doing it by concept and not area" },
+    ],
+    reading: 'Work is cut into small pieces, each one concept (a kind of wait, a state that must finish, one judge), carried across every area that holds it, product and tests together, never one piece per area or folder. Each piece is red first, reviewed once and merged often; a full gather under the timed-run lock confirms each batch of merged pieces. npm run refs runs one at a time behind a lock, so more agents may work at once.',
   },
+
 ];
