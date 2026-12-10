@@ -85,23 +85,7 @@ emit_via = stdio
 [base]
 debuglevel = 1
 CONF
-write_if_changed /usr/local/sbin/koala-restart-services <<'SCRIPT'
-#!/usr/bin/env bash
-set -euo pipefail
-needs-restarting -s | while read -r unit; do
-  [ -n "$unit" ] || continue
-  case "$unit" in
-    docker.service|containerd.service|firewalld.service|k3s*.service|nowrinkles*.service|tailscaled.service|dnf-automatic*.service) ;;
-    *)
-      if [ "$(systemctl show -p RefuseManualStop --value "$unit")" = yes ]; then
-        echo "${unit} refuses a manual restart, so it takes the new libraries at the next reboot"
-      elif ! systemctl try-restart "$unit"; then
-        echo "${unit} could not be restarted cleanly, so it takes the new libraries at the next reboot" >&2
-      fi
-      ;;
-  esac
-done
-SCRIPT
+write_if_changed /usr/local/sbin/koala-restart-services < "$(dirname "${BASH_SOURCE[0]}")/koala-restart-services.sh"
 chmod 755 /usr/local/sbin/koala-restart-services
 write_if_changed /etc/systemd/system/dnf-automatic.service.d/90-koala.conf <<'CONF'
 [Service]
