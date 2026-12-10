@@ -1,8 +1,8 @@
 import http from 'node:http';
-import type { AddressInfo } from 'node:net';
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { failureOf } from '@koala/engine-core/failures';
 import { nodeProcesses } from '../../platform/index.js';
+import { loopbackServers } from '../../platform/testing/loopback-server.js';
 import { pythonReach, reportedError, reportedIn } from './python-reach.js';
 
 const LIMIT_MS = 300;
@@ -42,20 +42,15 @@ const asked = async (url: string, how = 'ask') => {
 
 const judged = (reported: ReturnType<typeof reportedIn>) => failureOf(reportedError(reported!));
 
-const servers: http.Server[] = [];
-afterEach(async () => { await Promise.all(servers.splice(0).map((server) => new Promise((closed) => { server.closeAllConnections(); server.close(closed); }))); });
+const loopback = loopbackServers();
 
-const serving = async (answer: (res: http.ServerResponse, req: http.IncomingMessage) => void): Promise<string> => {
-  const server = http.createServer((req, res) => answer(res, req));
-  servers.push(server);
-  await new Promise<void>((listening) => server.listen(0, '127.0.0.1', listening));
-  return `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
-};
+const serving = async (answer: (res: http.ServerResponse, req: http.IncomingMessage) => void): Promise<string> =>
+  `${await loopback.serve((req, res) => answer(res, req))}/`;
 
 describe('a Python program in a pod asks over HTTP with a limit on connecting, none on the answer, and reports what failed for the one rule', () => {
   it('reports a refused connection, which the rule asks again', async () => {
     const url = await serving((res) => res.end());
-    await new Promise((closed) => { servers.pop()!.close(closed); });
+    await loopback.stop(url);
     const ran = await asked(url);
     expect(ran.reported).toMatchObject({ url, code: 'ECONNREFUSED' });
     expect(judged(ran.reported)).toEqual({ kind: 'temporary', reason: 'it refused the connection (ECONNREFUSED)' });

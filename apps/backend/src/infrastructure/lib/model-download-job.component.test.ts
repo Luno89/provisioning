@@ -1,34 +1,28 @@
 import http from 'node:http';
 import { mkdtempSync, readFileSync, rmSync, symlinkSync, truncateSync, unlinkSync, existsSync } from 'node:fs';
-import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { nodeProcesses } from '../../platform/index.js';
+import { loopbackServers } from '../../platform/testing/loopback-server.js';
 import { DOWNLOAD_SCRIPT, judgedDownload } from './model-download-job.js';
 import { reportedIn } from './python-reach.js';
 
 const TREE = JSON.stringify([{ type: 'file', path: 'config.json', size: 2 }, { type: 'file', path: 'weights.bin', size: 5 }]);
 const made: string[] = [];
-const servers: http.Server[] = [];
+const loopback = loopbackServers();
 
 afterEach(async () => {
   for (const folder of made.splice(0)) rmSync(folder, { recursive: true, force: true });
-  await Promise.all(servers.splice(0).map((server) => new Promise((closed) => { server.closeAllConnections(); server.close(closed); })));
 });
 
-const huggingFace = async (weights: (res: http.ServerResponse) => void): Promise<string> => {
-  const server = http.createServer((req, res) => {
-    if (req.url?.startsWith('/api/models/acme/tiny/tree/main')) { res.end(TREE); return; }
-    if (req.url === '/acme/tiny/resolve/main/config.json') { res.end('{}'); return; }
-    if (req.url === '/acme/tiny/resolve/main/weights.bin') { weights(res); return; }
-    res.statusCode = 404;
-    res.end();
-  });
-  servers.push(server);
-  await new Promise<void>((listening) => server.listen(0, '127.0.0.1', listening));
-  return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-};
+const huggingFace = (weights: (res: http.ServerResponse) => void): Promise<string> => loopback.serve((req, res) => {
+  if (req.url?.startsWith('/api/models/acme/tiny/tree/main')) { res.end(TREE); return; }
+  if (req.url === '/acme/tiny/resolve/main/config.json') { res.end('{}'); return; }
+  if (req.url === '/acme/tiny/resolve/main/weights.bin') { weights(res); return; }
+  res.statusCode = 404;
+  res.end();
+});
 
 const whole = (res: http.ServerResponse) => res.end('hello');
 const cutShort = (res: http.ServerResponse) => {

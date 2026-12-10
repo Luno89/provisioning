@@ -1,29 +1,23 @@
 import http from 'node:http';
-import type { AddressInfo } from 'node:net';
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { dependencyFetch } from '@koala/engine-core/http';
 import { failureOf } from '@koala/engine-core/failures';
 import { reportingFetch, type DependencyId, type DependencyReporter } from '../../platform/index.js';
 import type { UserMetadata } from '../../platform/lib/types.js';
+import { loopbackServers } from '../../platform/testing/loopback-server.js';
 import { memoryDatabase } from '../../platform/testing/memory-database.js';
 import { AuthService } from './AuthService.js';
 
 const twilio = { accountSid: 'AC123', authToken: 'token', phoneNumber: '+15550199' };
 const texted: UserMetadata = { id: 'user-20', email: 'user-20@example.com', twoFactorEnabled: true, twoFactorPreferredMethod: 'sms', twoFactorPhone: '+15550100', emailVerified: true, createdAt: '' };
 
-const servers: http.Server[] = [];
-afterEach(async () => { await Promise.all(servers.splice(0).map((server) => new Promise((closed) => { server.closeAllConnections(); server.close(closed); }))); });
+const loopback = loopbackServers();
 
-const standIn = async (answer: (req: http.IncomingMessage, body: string, res: http.ServerResponse) => void): Promise<string> => {
-  const server = http.createServer((req, res) => {
-    let body = '';
-    req.on('data', (chunk: Buffer) => { body += chunk.toString(); });
-    req.on('end', () => answer(req, body, res));
-  });
-  servers.push(server);
-  await new Promise<void>((listening) => server.listen(0, '127.0.0.1', listening));
-  return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-};
+const standIn = (answer: (req: http.IncomingMessage, body: string, res: http.ServerResponse) => void): Promise<string> => loopback.serve((req, res) => {
+  let body = '';
+  req.on('data', (chunk: Buffer) => { body += chunk.toString(); });
+  req.on('end', () => answer(req, body, res));
+});
 
 const reported = () => {
   const said: string[] = [];
@@ -57,10 +51,10 @@ describe('a sign-in code sent by SMS through Twilio, over the one HTTP client to
     expect(said).toEqual(['twilio failed: it answered 503, asking to be asked again after 20']);
   });
 
-  it('fails for good when Twilio refuses the account, with what it said', async () => {
+  it('tells Needs attention Twilio is up when it refuses the account, as the refusal is the account\'s, not Twilio\'s', async () => {
     const api = await standIn((_req, _body, res) => { res.statusCode = 401; res.end('bad credentials'); });
-    const failed = await sending(api, reported().fetch).then(() => undefined, (err: unknown) => err);
-    expect((failed as Error).message).toBe('Twilio API responded with status 401: bad credentials');
-    expect(failureOf(failed)).toEqual({ kind: 'final', reason: 'it refused the request (401)' });
+    const { said, fetch } = reported();
+    await expect(sending(api, fetch)).rejects.toThrow('status 401');
+    expect(said).toEqual(['twilio answered']);
   });
 });
