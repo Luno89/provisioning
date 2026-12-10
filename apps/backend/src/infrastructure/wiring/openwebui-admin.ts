@@ -1,4 +1,29 @@
+import { stillDown } from '@koala/engine-core/failures';
 import { pythonReach, reportedError, reportedIn } from '../lib/python-reach.js';
+
+const DEPLOYMENT = 'open-webui';
+const CONTAINER = 'open-webui';
+const POD_WENT_AWAY = /container not found|pods? "[^"]+" not found|cannot exec into a container in a completed pod|is terminating|command terminated with exit code 137/i;
+
+interface ListedPod {
+  metadata?: { name?: string; creationTimestamp?: string; deletionTimestamp?: string };
+  status?: { conditions?: { type?: string; status?: string }[] };
+}
+
+export function readyPodOf(pods: readonly ListedPod[]): string | undefined {
+  const ready = pods.filter((pod) => !pod.metadata?.deletionTimestamp && pod.status?.conditions?.some((condition) => condition.type === 'Ready' && condition.status === 'True'));
+  const newest = ready.sort((a, b) => (b.metadata?.creationTimestamp ?? '').localeCompare(a.metadata?.creationTimestamp ?? ''))[0];
+  return newest?.metadata?.name;
+}
+
+async function readyPod(kubectl: (args: string[]) => Promise<string>, namespace: string): Promise<string> {
+  const deployment = JSON.parse(await kubectl(['get', 'deployment', DEPLOYMENT, '-n', namespace, '-o', 'json'])) as { spec?: { selector?: { matchLabels?: Record<string, string> } } };
+  const selector = Object.entries(deployment.spec?.selector?.matchLabels ?? {}).map(([key, value]) => `${key}=${value}`).join(',');
+  const listed = JSON.parse(await kubectl(['get', 'pods', '-n', namespace, '-l', selector, '-o', 'json'])) as { items?: ListedPod[] };
+  const pod = readyPodOf(listed.items ?? []);
+  if (!pod) throw stillDown(`Open WebUI in ${namespace} has no Ready pod that is not shutting down yet`);
+  return pod;
+}
 
 export interface OpenWebUiWebSearchPatch {
   enableWebSearch?: boolean;
@@ -35,10 +60,13 @@ from datetime import datetime, timezone
 
 with open('/app/backend/.webui_secret_key') as f:
     secret = f.read().strip()
-conn = sqlite3.connect('/app/backend/data/webui.db')
-cur = conn.cursor()
-cur.execute("SELECT id FROM user WHERE role='admin' ORDER BY created_at LIMIT 1")
-row = cur.fetchone()
+database = '/app/backend/data/webui.db'
+try:
+    conn = sqlite3.connect(database)
+    row = conn.execute("SELECT id FROM user WHERE role='admin' ORDER BY created_at LIMIT 1").fetchone()
+except sqlite3.Error as err:
+    report(err, 'sqlite://' + database)
+    sys.exit(0)
 if row is None:
     print('SKIP: no admin user yet - fresh deployment, env vars will seed it on first boot')
     sys.exit(0)
@@ -62,7 +90,12 @@ except reach_failures as err:
 print('OK: pushed web search config via Open WebUI admin API')
 `.trim();
 
-  const output = await kubectl(['exec', '-n', namespace, 'deployment/open-webui', '--', 'python3', '-c', script]);
+  const pod = await readyPod(kubectl, namespace);
+  const output = await kubectl(['exec', '-n', namespace, pod, '-c', CONTAINER, '--', 'python3', '-c', script]).catch((err: unknown) => {
+    const said = err instanceof Error ? err.message : String(err);
+    if (POD_WENT_AWAY.test(said)) throw stillDown(`the pod ${pod} of Open WebUI in ${namespace} went away while it was asked: ${said}`);
+    throw err;
+  });
   const reported = reportedIn(output);
   if (reported) throw reportedError({ ...reported, said: `Open WebUI's web search settings could not be pushed to ${reported.url}: ${reported.said}` });
   console.log(`[openwebui-admin] ${String(output).trim()}`);

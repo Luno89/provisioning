@@ -12,6 +12,8 @@ import { CheckWorkloadActivity } from './CheckWorkloadActivity.js';
 import { DestroyAppActivity } from './DestroyAppActivity.js';
 import { ResizeDiskActivity } from './ResizeDiskActivity.js';
 import { SyncConfigActivity } from './SyncConfigActivity.js';
+import { PushOpenWebUiSettingsActivity } from './PushOpenWebUiSettingsActivity.js';
+import { failureOf } from '@koala/engine-core/failures';
 import { VerifyGpuRuntimeActivity } from './VerifyGpuRuntimeActivity.js';
 import { handedReach } from './handed-reach.js';
 import { clusterActivities, type ClusterSetup } from '../worker-cluster.js';
@@ -313,16 +315,44 @@ describe('an app handed no stack id', () => {
 });
 
 describe('syncing an app\'s settings', () => {
-  it('applies its stack, restarts its deployments and pushes Open WebUI\'s search settings, all on the cluster it was handed', async () => {
+  it('applies its stack and restarts its deployments on the cluster it was handed, and leaves Open WebUI\'s search settings to their own step', async () => {
     access.kubectl.mockImplementation(async (target, args) => {
       said.push({ reach: target as Reach, args });
-      if (args.includes('deployments,statefulsets,daemonsets,replicasets,jobs,pods')) return JSON.stringify({ items: [{ kind: 'Deployment', metadata: { name: 'open-webui', generation: 1 }, spec: { replicas: 0 }, status: { observedGeneration: 1 } }] });
       return 'OK';
     });
-    await SyncConfigActivity({ name: 'chat', namespace: 'chat-1', clusterId: 'machine-desk', reach: DESK, clusterName: 'desk', strategy: 'native', appType: 'openwebui', logFile: LOG, deploymentId: 'd2', webuiEnableWebSearch: true }, steps());
+    const synced = await SyncConfigActivity({ name: 'chat', namespace: 'chat-1', clusterId: 'machine-desk', reach: DESK, clusterName: 'desk', strategy: 'native', appType: 'openwebui', logFile: LOG, deploymentId: 'd2', webuiEnableWebSearch: true }, steps());
+    expect(synced).toMatchObject({ status: 'synced', namespace: 'chat-1' });
     expect(infra.deploy.mock.calls[0]![1]?.env).toMatchObject({ KUBECONFIG: '/clusters/kubeconfig-machine', APP_SERVICE_TYPE: 'NodePort' });
     expect(said.every((call) => call.reach === DESK)).toBe(true);
-    expect(said.map((call) => call.args.slice(0, 3).join(' '))).toEqual(['rollout restart deployment', '-n chat-1 get', 'exec -n chat-1']);
+    expect(said.map((call) => call.args.slice(0, 3).join(' '))).toEqual(['rollout restart deployment']);
+  });
+});
+
+describe('pushing Open WebUI\'s search settings, a step of its own', () => {
+  const ROLLED_OUT = JSON.stringify({ items: [{ kind: 'Deployment', metadata: { name: 'open-webui', generation: 1 }, spec: { replicas: 0 }, status: { observedGeneration: 1 } }] });
+  const PODS = JSON.stringify({ items: [{ metadata: { name: 'open-webui-new', creationTimestamp: '2026-12-09T10:00:00Z' }, status: { conditions: [{ type: 'Ready', status: 'True' }] } }] });
+  const answering = (exec: string) => access.kubectl.mockImplementation(async (target, args) => {
+    said.push({ reach: target as Reach, args });
+    if (args.includes('deployments,statefulsets,daemonsets,replicasets,jobs,pods')) return ROLLED_OUT;
+    if (args[0] === 'get' && args[1] === 'deployment') return JSON.stringify({ spec: { selector: { matchLabels: { app: 'open-webui-a1' } } } });
+    if (args[0] === 'get' && args[1] === 'pods') return PODS;
+    return exec;
+  });
+
+  it('waits for Open WebUI\'s rollout, then asks its Ready pod, on the cluster it was handed, and never applies or restarts anything', async () => {
+    answering('OK: pushed web search config via Open WebUI admin API');
+    await PushOpenWebUiSettingsActivity({ name: 'chat', namespace: 'chat-1', clusterId: 'machine-desk', reach: DESK, webuiEnableWebSearch: true }, steps());
+    expect(said.every((call) => call.reach === DESK)).toBe(true);
+    expect(said.at(-1)!.args.slice(0, 4)).toEqual(['exec', '-n', 'chat-1', 'open-webui-new']);
+    expect(said.some((call) => call.args.includes('restart'))).toBe(false);
+    expect(infra.deploy).not.toHaveBeenCalled();
+  });
+
+  it('fails as temporary when Open WebUI refused the connection, so only this step is asked again', async () => {
+    answering('koala-reach-failed {"url": "http://localhost:8080/api/v1/retrieval/config", "said": "[Errno 111] Connection refused", "code": "ECONNREFUSED"}');
+    const refused = await PushOpenWebUiSettingsActivity({ name: 'chat', namespace: 'chat-1', clusterId: 'machine-desk', reach: DESK, webuiEnableWebSearch: true }, steps()).then(() => undefined, (err: unknown) => err);
+    expect(failureOf(refused).kind).toBe('temporary');
+    expect(infra.deploy).not.toHaveBeenCalled();
   });
 });
 
