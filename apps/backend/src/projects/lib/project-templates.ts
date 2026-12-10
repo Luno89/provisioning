@@ -628,7 +628,7 @@ echo "Reproducing failure case for {{projectName}}..."
   },
 ];
 
-const ODOO_DOCKERFILE = `FROM odoo:{{version}}
+const ODOO_DOCKERFILE = `FROM {{odooImage}}
 USER root
 COPY ./addons /mnt/extra-addons
 RUN chown -R odoo:odoo /mnt/extra-addons
@@ -637,7 +637,7 @@ USER odoo
 
 const ODOO_README = (name: string) => `# ${name}
 
-Odoo {{version}} Community addons, built into an image \`FROM odoo:{{version}}\` with \`addons/\` copied to \`/mnt/extra-addons\`.
+Odoo {{version}} Community addons, built on the Odoo {{version}} image Koala pins (\`{{odooImage}}\`), with \`addons/\` copied to \`/mnt/extra-addons\`.
 
 - Every feature is a module, or a change to one, under \`addons/\` — see \`addons/README.md\`.
 - How a change is checked: \`CHECKS.md\`.
@@ -772,6 +772,7 @@ test('a person signs in and reaches the Odoo home', async ({ page }) => {
 `;
 
 export const ODOO_18_VARS = {
+  odooImage: 'odoo:18.0@sha256:580af0e1c1d7bd791bb085400faaf1d56be091ea91a8d0706fb73b5fa876c174',
   accessFile: 'security/ir.model.access.csv',
   versionNotes: [
     '- Access rules are `ir.model.access` rows: `id,name,model_id:id,group_id:id,perm_read,perm_write,perm_create,perm_unlink`, with `model_id:id` written `model_<model_with_underscores>`. Record rules are `ir.rule` records.',
@@ -780,6 +781,7 @@ export const ODOO_18_VARS = {
 };
 
 export const ODOO_20_VARS = {
+  odooImage: 'odoo:20.0@sha256:d6055b1c76fab523e9e441c8ce89d8392c634a18f28f604ad4b4d89c9dcff11b',
   accessFile: 'security/ir.access.csv',
   versionNotes: [
     'Odoo 20 changed things that Odoo 18 and older did differently; write it the Odoo 20 way:',

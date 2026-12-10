@@ -43,6 +43,7 @@ export interface AppUiDefaults {
   strategies?: ('helm' | 'native')[]
   gpuOnly?: boolean
   toolFormats?: string[]
+  pinned?: string
 }
 
 /** A catalogue entry — a stored AppSpec (built-in or a user's own), the one source koala and the deploy wizard both read from. */

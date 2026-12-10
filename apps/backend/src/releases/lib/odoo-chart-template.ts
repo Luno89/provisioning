@@ -35,7 +35,7 @@ export const ODOO_CHART_FILES: { path: string; content: string }[] = [
       "    tag: \"\"",
       "",
       "postgres:",
-      "  image: postgres:17",
+      "  image: postgres:17.12@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9",
       "  storage: 5Gi",
       "  resources:",
       "    requests: { cpu: 100m, memory: 256Mi }",

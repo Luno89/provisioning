@@ -72,6 +72,7 @@ export default function AppDashboard({
   const { data: catalogue = [] } = useAppCatalogue();
   const hasDatabaseFor = (appType: string | undefined) =>
     Boolean(catalogue.find((c) => c.id === (appType || 'odoo'))?.uiDefaults?.hasDatabase);
+  const pinnedBuildOf = (appType: string | undefined) => catalogue.find((c) => c.id === appType)?.uiDefaults?.pinned;
   const tabbyToolFormats = catalogue.find((c) => c.id === 'tabbyapi')?.uiDefaults?.toolFormats ?? [];
   const { options: tabbyImageTagOptions, loading: loadingTabbyImageTags, unread: tabbyTagsUnread } = useTabbyImageTags(
     currentDeployment?.appType === 'tabbyapi',
@@ -327,7 +328,7 @@ export default function AppDashboard({
                            if (configInputs.webuiWebSearchApiKey) patch.webuiWebSearchApiKey = configInputs.webuiWebSearchApiKey;
                          } else if (appType === 'hermes') {
                            patch.hermesTargetId = configInputs.hermesTargetId;
-                         } else {
+                         } else if (!pinnedBuildOf(appType)) {
                            patch.webRepo = configInputs.webRepo;
                            patch.webTag = configInputs.webTag;
                            if (hasDatabaseFor(appType)) {
@@ -569,6 +570,9 @@ export default function AppDashboard({
                  {!NO_WEB_UI_APP_TYPES.has(currentDeployment.appType || '') && currentDeployment.appType !== 'vllm' && currentDeployment.appType !== 'tabbyapi' && currentDeployment.appType !== 'openwebui' && currentDeployment.appType !== 'hermes' && (
                    <div className="border border-slate-700/60 bg-slate-900/40 rounded-2xl p-6 flex flex-col gap-4">
                      <h5 className="text-sm font-bold text-slate-300 uppercase tracking-wider flex items-center gap-2"><Layers size={16} className="text-indigo-400" /> Image Version</h5>
+                     {pinnedBuildOf(currentDeployment.appType) ? (
+                     <p className="text-sm text-slate-400">Runs {pinnedBuildOf(currentDeployment.appType)}, the build Koala pins.</p>
+                     ) : (
                      <div className="grid grid-cols-2 gap-4">
                        <div>
                          <label className="block text-[10px] font-black text-slate-500 uppercase tracking-widest mb-2">Docker Repository</label>
@@ -591,6 +595,7 @@ export default function AppDashboard({
                          </>
                        )}
                      </div>
+                     )}
                    </div>
                  )}
 

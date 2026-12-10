@@ -560,14 +560,18 @@ export default function AppDeployWizard({
           )}
           {wizardStep === 4 && wizardData.appType !== 'vllm' && wizardData.appType !== 'tabbyapi' && (
             <div className="space-y-6 animate-in fade-in slide-in-from-right-4 duration-300">
-              <div className="p-6 bg-blue-500/5 rounded-2xl border border-blue-500/10"><h4 className="font-bold flex items-center gap-2 mb-2"><Zap className="text-yellow-500" size={18}/> Component: {wizardData.appType.charAt(0).toUpperCase() + wizardData.appType.slice(1)}</h4><p className="text-slate-400 text-sm">Select the image version.</p></div>
-              <div><label htmlFor="wizard-docker-repository" className="block text-[10px] font-black text-slate-500 uppercase tracking-widest mb-2">Docker Repository</label><input id="wizard-docker-repository" value={wizardData.odooRepo} onChange={e => setWizardData({...wizardData, odooRepo: e.target.value})} className="w-full bg-slate-900 border border-slate-700 rounded-xl px-5 py-3 text-sm" /></div>
-              <TagPicker
-                repo={wizardData.odooRepo}
-                selected={wizardData.odooTag}
-                onSelect={(tag) => setWizardData({ ...wizardData, odooTag: tag })}
-                enabled={wizardStep === 4}
-              />
+              <div className="p-6 bg-blue-500/5 rounded-2xl border border-blue-500/10"><h4 className="font-bold flex items-center gap-2 mb-2"><Zap className="text-yellow-500" size={18}/> Component: {wizardData.appType.charAt(0).toUpperCase() + wizardData.appType.slice(1)}</h4><p className="text-slate-400 text-sm">{currentUiDefaults.pinned ? `Runs ${currentUiDefaults.pinned}, the build Koala pins.` : 'Select the image version.'}</p></div>
+              {!currentUiDefaults.pinned && (
+                <>
+                  <div><label htmlFor="wizard-docker-repository" className="block text-[10px] font-black text-slate-500 uppercase tracking-widest mb-2">Docker Repository</label><input id="wizard-docker-repository" value={wizardData.odooRepo} onChange={e => setWizardData({...wizardData, odooRepo: e.target.value})} className="w-full bg-slate-900 border border-slate-700 rounded-xl px-5 py-3 text-sm" /></div>
+                  <TagPicker
+                    repo={wizardData.odooRepo}
+                    selected={wizardData.odooTag}
+                    onSelect={(tag) => setWizardData({ ...wizardData, odooTag: tag })}
+                    enabled={wizardStep === 4}
+                  />
+                </>
+              )}
               {wizardData.appType === 'openwebui' && (
                 <div>
                   <label htmlFor="wizard-llm-backend-vllm-tabbyapi-deployment" className="block text-[10px] font-black text-slate-500 uppercase tracking-widest mb-2">LLM Backend (vLLM / TabbyAPI Deployment)</label>
@@ -670,7 +674,7 @@ export default function AppDeployWizard({
                 ) : (
                   <>
                     <div className="flex justify-between border-b border-slate-800 pb-3"><span>Strategy</span><span className="font-bold text-blue-400 uppercase tracking-widest text-[10px]">{wizardData.strategy}</span></div>
-                    <div className="flex justify-between border-b border-slate-800 pb-3"><span>{wizardData.appType.charAt(0).toUpperCase() + wizardData.appType.slice(1)}</span><span className="font-mono text-xs text-slate-300">{wizardData.appType === 'tabbyapi' ? `${wizardData.tabbyModel}${wizardData.tabbyRevision ? '@' + wizardData.tabbyRevision : ''} (${chosen.tabbyGpuCount} GPU)` : wizardData.appType === 'vllm' ? `${wizardData.vllmModel} (${chosen.vllmGpuCount === '0' ? 'CPU only' : `${chosen.vllmGpuCount} GPU`})` : `${wizardData.odooRepo}:${wizardData.odooTag}`}</span></div>
+                    <div className="flex justify-between border-b border-slate-800 pb-3"><span>{wizardData.appType.charAt(0).toUpperCase() + wizardData.appType.slice(1)}</span><span className="font-mono text-xs text-slate-300">{wizardData.appType === 'tabbyapi' ? `${wizardData.tabbyModel}${wizardData.tabbyRevision ? '@' + wizardData.tabbyRevision : ''} (${chosen.tabbyGpuCount} GPU)` : wizardData.appType === 'vllm' ? `${wizardData.vllmModel} (${chosen.vllmGpuCount === '0' ? 'CPU only' : `${chosen.vllmGpuCount} GPU`})` : currentUiDefaults.pinned ?? `${wizardData.odooRepo}:${wizardData.odooTag}`}</span></div>
                     {currentUiDefaults.hasDatabase && (
                       <div className="flex justify-between"><span>Database</span><span className="font-mono text-xs text-slate-300">{wizardData.pgRepo}:{wizardData.pgTag}</span></div>
                     )}

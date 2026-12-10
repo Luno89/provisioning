@@ -3,7 +3,7 @@ import { nextStep, prevStep, isModelApp, hasDatabase, FIRST_STEP, LAST_STEP } fr
 import type { CatalogueEntry } from '../../api/deployments'
 
 const catalogue: CatalogueEntry[] = [
-  { id: 'odoo', deploysFromSpec: false, uiDefaults: { hasDatabase: true } },
+  { id: 'odoo', deploysFromSpec: false, uiDefaults: { hasDatabase: true, pinned: 'Odoo 18.0' } },
   { id: 'wordpress', deploysFromSpec: false, uiDefaults: { hasDatabase: true } },
   { id: 'palworld', deploysFromSpec: false, uiDefaults: { hasDatabase: false } },
   { id: 'vllm', deploysFromSpec: false, uiDefaults: { hasDatabase: false, gpuOnly: true } },
@@ -18,9 +18,15 @@ describe('moving forward', () => {
   })
 
   it('skips the database step for apps that have no database', () => {
-    expect(hasDatabase('odoo', catalogue)).toBe(true)
-    expect(nextStep(4, 'odoo', false, catalogue)).toBe(5)
+    expect(hasDatabase('wordpress', catalogue)).toBe(true)
+    expect(nextStep(4, 'wordpress', false, catalogue)).toBe(5)
     expect(nextStep(4, 'palworld', false, catalogue)).toBe(6)
+  })
+
+  it('skips the database step for an app whose build, database included, Koala pins', () => {
+    expect(hasDatabase('odoo', catalogue)).toBe(true)
+    expect(nextStep(4, 'odoo', false, catalogue)).toBe(6)
+    expect(prevStep(6, 'odoo', false, catalogue)).toBe(4)
   })
 
   it('has no database and no defaults for an app not yet in the catalogue', () => {

@@ -107,11 +107,28 @@ function valueOf(key: string, kind: Kind, value: unknown): unknown {
 
 const NOT_A_MODEL_SERVERS = ['odooRepo', 'odooTag', 'pgRepo', 'pgTag', 'dbRepo', 'dbTag'] as const;
 
+const IMAGE_FIELDS = ['webRepo', 'webTag', ...NOT_A_MODEL_SERVERS] as const;
+
+const PINNED_BUILD: Record<string, string> = { odoo: 'Odoo runs the build Koala pins, with its sign-in through Koala; Odoo with modules of your own is an Odoo project' };
+
+const sentAny = (fields: Record<string, unknown>, keys: readonly string[]): string | undefined => keys.find((key) => fields[key] !== undefined && fields[key] !== null && fields[key] !== '');
+
+export function pinnedBuildRefusal(appType: unknown, fields: Record<string, unknown>): string | undefined {
+  const pinned = typeof appType === 'string' ? PINNED_BUILD[appType] : undefined;
+  if (!pinned) return undefined;
+  const sent = sentAny(fields, IMAGE_FIELDS);
+  if (sent) return `${pinned}, so it takes no ${sent}`;
+  if (fields.strategy === 'helm') return `${pinned}, which runs natively, never through a chart`;
+  return undefined;
+}
+
 export function deployRequestOf(fields: Record<string, unknown>): DeployRequest {
   if (fields.appType === 'vllm' || fields.appType === 'tabbyapi') {
-    const sent = NOT_A_MODEL_SERVERS.find((key) => fields[key] !== undefined && fields[key] !== null && fields[key] !== '');
+    const sent = sentAny(fields, NOT_A_MODEL_SERVERS);
     if (sent) throw new DeployRequestProblem(`a model server takes no ${sent}: its GPUs, vendor, Hugging Face token and image each have their own field`);
   }
+  const pinned = pinnedBuildRefusal(fields.appType, fields);
+  if (pinned) throw new DeployRequestProblem(pinned);
   const request: Record<string, unknown> = {};
   for (const [key, kind] of Object.entries(KINDS) as [keyof DeployRequest, Kind][]) {
     const value = valueOf(key, kind, fields[key]);

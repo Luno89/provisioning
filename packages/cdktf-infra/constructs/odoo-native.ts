@@ -4,10 +4,6 @@ import { KOALA_EDGE_AUTH_FILES, KOALA_EDGE_AUTH_SECRET_NAME, KOALA_EDGE_AUTH_TOK
 
 export interface OdooNativeConfig extends VpnConfig {
   readonly namespace?: string;
-  readonly odooRepo?: string;
-  readonly odooTag?: string;
-  readonly pgRepo?: string;
-  readonly pgTag?: string;
   readonly dbStorage?: string;
   readonly enabledModules?: string;
   readonly gitRepoPath?: string;
@@ -15,13 +11,14 @@ export interface OdooNativeConfig extends VpnConfig {
   readonly edgeAuthSecret?: string;
 }
 
+export const ODOO_IMAGE = "library/odoo:18.0@sha256:580af0e1c1d7bd791bb085400faaf1d56be091ea91a8d0706fb73b5fa876c174";
+export const ODOO_DB_IMAGE = "library/postgres:16.4@sha256:e62fbf9d3e2b49816a32c400ed2dba83e3b361e6833e624024309c35d334b412";
+
 export class OdooNativeApp extends Construct {
   constructor(scope: Construct, id: string, config: OdooNativeConfig = {}) {
     super(scope, id);
 
     const namespaceName = config.namespace || "odoo-native";
-    const odooImage = `${config.odooRepo || "library/odoo"}:${config.odooTag || "18.0"}`;
-    const pgImage = `${config.pgRepo || "library/postgres"}:${config.pgTag || "16.4"}`;
     const dbSize = config.dbStorage || "2Gi";
 
     const serviceType = config.serviceType || defaultServiceType();
@@ -79,7 +76,7 @@ export class OdooNativeApp extends Construct {
             container: [
               {
                 name: "postgres",
-                image: pgImage,
+                image: ODOO_DB_IMAGE,
                 resources: { requests: { memory: "256Mi", cpu: "100m" } },
                 env: [
                   { name: "POSTGRES_USER", value: "odoo" },
@@ -153,10 +150,10 @@ export class OdooNativeApp extends Construct {
       container: [
         {
           name: "odoo",
-          image: odooImage,
+          image: ODOO_IMAGE,
           args: ["--proxy-mode", "--load=base,web,koala_edge_auth"],
           resources: { requests: { memory: "512Mi", cpu: "100m" } },
-          imagePullPolicy: odooImage.includes('custom') ? "Never" : "IfNotPresent",
+          imagePullPolicy: "IfNotPresent",
           env: [
             { name: "HOST", value: "db" },
             { name: "USER", value: "odoo" },

@@ -10,6 +10,16 @@ import type { CatalogueEntry } from '../../api/deployments';
 
 const catalogueFixture: CatalogueEntry[] = [
   {
+    id: 'odoo',
+    deploysFromSpec: false,
+    uiDefaults: {
+      native: { webRepo: '', webTag: '', dbRepo: '', dbTag: '' },
+      hasDatabase: true,
+      strategies: ['native'],
+      pinned: 'Odoo 18.0',
+    },
+  },
+  {
     id: 'wordpress',
     deploysFromSpec: false,
     uiDefaults: {
@@ -330,5 +340,22 @@ describe('a model whose size cannot be read', () => {
     for (let step = 0; step < 3; step++) await user.click(screen.getByRole('button', { name: /^Next/ }));
     expect(screen.getByText('Koala could not read this model\'s size from Hugging Face: Hugging Face answered 404 for Qwen/Nope. How much it downloads and how much GPU memory it needs are not known; check the model ID.')).toBeInTheDocument();
     expect(screen.queryByText(/will still work/)).toBeNull();
+  });
+});
+
+describe('the image an app with a pinned build is offered', () => {
+  it('says Odoo runs the build Koala pins, offers no image to pick, and sends none', async () => {
+    const { user, onDeploy } = setup([{ id: 'c1', name: 'dev', provider: 'machine', status: 'healthy' }]);
+    await user.selectOptions(screen.getByLabelText(/application type/i), 'odoo');
+    await user.selectOptions(screen.getByRole('combobox', { name: /cluster/i }), 'c1');
+    for (let step = 0; step < 2; step++) await user.click(screen.getByRole('button', { name: /^Next/ }));
+    expect(screen.getByText('Runs Odoo 18.0, the build Koala pins.')).toBeInTheDocument();
+    expect(screen.queryByLabelText(/Docker Repository/)).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /^Next/ }));
+    expect(screen.queryByText('Component: Database')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Initiate Deployment/ }));
+    const payload = onDeploy.mock.calls[0]![0] as Record<string, unknown>;
+    expect(payload).toMatchObject({ appType: 'odoo', clusterId: 'c1', strategy: 'native' });
+    for (const field of ['odooRepo', 'odooTag', 'pgRepo', 'pgTag']) expect(payload).not.toHaveProperty(field);
   });
 });

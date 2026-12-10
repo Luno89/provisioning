@@ -10,6 +10,7 @@ import { validateAppSettings } from '../lib/app-settings-schema.js';
 import { resourcePlanOf } from '../services/resource-plan.js';
 import { visibleAppSpecs } from '../lib/app-spec.js';
 import { deploymentConfigPatch, isTexts } from '../lib/deployment-config.js';
+import { pinnedBuildRefusal } from '../lib/deploy-request.js';
 import { gpuChangeRefusal } from '../lib/cluster-gpus.js';
 import type { AppService } from '../services/AppService.js';
 import type { ClusterService } from '../services/ClusterService.js';
@@ -217,6 +218,8 @@ export function deploymentsRouter(deps: DeploymentsRouterDeps): Router {
     if (!current) return res.status(404).json({ error: 'Deployment not found' });
     const read = deploymentConfigPatch(req.body);
     if ('problem' in read) return res.status(400).json({ error: read.problem });
+    const pinned = pinnedBuildRefusal(current.appType, read.patch);
+    if (pinned) return res.status(400).json({ error: pinned });
     const patch: Partial<DeploymentMetadata> = read.patch;
     const gpus = gpuChangeRefusal(current as Record<string, unknown>, patch as Record<string, unknown>, await clusterService.getById(current.clusterId, principalFrom(req)));
     if (gpus && 'refused' in gpus) return res.status(400).json({ error: gpus.refused });

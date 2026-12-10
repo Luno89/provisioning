@@ -289,6 +289,15 @@ describe('changing a deployment', () => {
     expect(answer.data).toEqual({ message: 'Config updated, sync started', deploymentId: 'd1', workflowId: 'w4', state: 'running' });
   });
 
+  it('refuses an image for Odoo, which runs the build Koala pins, saying so, and syncs nothing', async () => {
+    const { appService, temporalBridge, call } = setup();
+    appService.getById.mockResolvedValue(deployment({ appType: 'odoo' }));
+    const answer = await call('/d1/config', 'PATCH', { webRepo: 'someone/odoo', webTag: '17.0' });
+    expect(answer.status).toBe(400);
+    expect(answer.data).toEqual({ error: 'Odoo runs the build Koala pins, with its sign-in through Koala; Odoo with modules of your own is an Odoo project, so it takes no webRepo' });
+    expect(temporalBridge.updateConfigAndSync).not.toHaveBeenCalled();
+  });
+
   it('decides a change to a model server\'s GPUs against what its machine reports, as a deploy is, and syncs only what it allows', async () => {
     const { appService, clusterService, temporalBridge, call } = setup();
     appService.getById.mockResolvedValue(deployment({ appType: 'vllm', vllmGpuCount: 1, clusterId: 'machine-desk' }));

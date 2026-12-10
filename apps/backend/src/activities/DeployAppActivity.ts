@@ -96,7 +96,6 @@ export async function DeployAppActivity(args: DeployAppArgs, steps: DeploySteps,
   const namespace = args.namespace ?? SANITIZE(args.name);
 
   const DEFAULT_APP_REPOS: Record<string, { repo: string; tag: string }> = {
-    odoo: { repo: 'library/odoo', tag: 'latest' },
     wordpress: { repo: 'library/wordpress', tag: 'latest' },
     nextcloud: { repo: 'library/nextcloud', tag: 'latest' },
     audiobookshelf: { repo: 'ghcr.io/advplyr/audiobookshelf', tag: 'latest' },

@@ -436,10 +436,6 @@ class AppStack extends TerraformStack {
       } else {
         new OdooNativeApp(this, "odoo-native", {
           namespace: deploymentName,
-          ...(webRepo ? { odooRepo: webRepo } : {}),
-          ...(webTag ? { odooTag: webTag } : {}),
-          ...(dbRepo ? { pgRepo: dbRepo } : {}),
-          ...(dbTag ? { pgTag: dbTag } : {}),
           ...(process.env.ENABLED_MODULES ? { enabledModules: process.env.ENABLED_MODULES } : {}),
           ...(process.env.GIT_REPO_PATH ? { gitRepoPath: process.env.GIT_REPO_PATH } : {}),
           ...(storageDb ? { dbStorage: storageDb } : {}),

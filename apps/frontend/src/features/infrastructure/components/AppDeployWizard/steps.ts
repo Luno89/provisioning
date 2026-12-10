@@ -9,6 +9,9 @@ export const isModelApp = (appType: string): boolean =>
 export const hasDatabase = (appType: string, catalogue: readonly CatalogueEntry[] = []): boolean =>
   Boolean(catalogue.find((c) => c.id === appType)?.uiDefaults?.hasDatabase);
 
+const picksDatabase = (appType: string, catalogue: readonly CatalogueEntry[]): boolean =>
+  hasDatabase(appType, catalogue) && !catalogue.find((c) => c.id === appType)?.uiDefaults?.pinned;
+
 /**
  * A catalogue app (built-in or a user's own custom spec) deploys entirely from its stored AppSpec
  * — image, ports, env, volumes are never read from the wizard, so steps 2-5 (strategy, model
@@ -21,7 +24,7 @@ export function nextStep(
   if (isCatalogueApp) return step === 1 ? LAST_STEP : Math.min(step + 1, LAST_STEP);
   if (step === 2) return isModelApp(appType) ? 3 : 4;
   if (step === 3) return 4;
-  if (step === 4 && !hasDatabase(appType, catalogue)) return 6;
+  if (step === 4 && !picksDatabase(appType, catalogue)) return 6;
   return Math.min(step + 1, LAST_STEP);
 }
 
@@ -31,6 +34,6 @@ export function prevStep(
   if (isCatalogueApp) return step === LAST_STEP ? 1 : Math.max(step - 1, FIRST_STEP);
   if (step === 4) return isModelApp(appType) ? 3 : 2;
   if (step === 3) return 2;
-  if (step === 6 && !hasDatabase(appType, catalogue)) return 4;
+  if (step === 6 && !picksDatabase(appType, catalogue)) return 4;
   return Math.max(step - 1, FIRST_STEP);
 }

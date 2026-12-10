@@ -35,7 +35,15 @@ describe('what Deploy sends for a model server', () => {
   })
 
   it('sends any other app as the wizard holds it', () => {
-    const odoo = { ...EMPTY_WIZARD_DATA, appType: 'odoo' }
-    expect(deployPayloadOf(odoo)).toEqual(odoo)
+    const wordpress = { ...EMPTY_WIZARD_DATA, appType: 'wordpress', odooRepo: 'library/wordpress', odooTag: '6.7-apache' }
+    expect(deployPayloadOf(wordpress)).toEqual(wordpress)
+  })
+})
+
+describe('what Deploy sends for Odoo', () => {
+  it('sends no image or database image, since Odoo runs the build Koala pins', () => {
+    const payload = deployPayloadOf({ ...EMPTY_WIZARD_DATA, appType: 'odoo', name: 'shop', clusterId: 'machine-desk' })
+    expect(payload).toMatchObject({ appType: 'odoo', name: 'shop', strategy: 'native' })
+    for (const field of ['odooRepo', 'odooTag', 'pgRepo', 'pgTag']) expect(payload).not.toHaveProperty(field)
   })
 })

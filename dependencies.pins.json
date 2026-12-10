@@ -2304,14 +2304,20 @@
     {
       "kind": "image",
       "name": "postgres",
-      "version": "17",
-      "floating": true,
+      "version": "17.12",
       "where": "an Odoo project's release database",
-      "source": "docker.io/library/postgres:17",
+      "source": "docker.io/library/postgres:17.12@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9",
       "uses": [
         {
           "file": "apps/backend/src/releases/lib/odoo-chart-template.ts",
-          "pattern": "image: postgres:([0-9]+)\""
+          "pattern": "image: postgres:([0-9.]+)@sha256"
+        }
+      ],
+      "sha256": "97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9",
+      "shaUses": [
+        {
+          "file": "apps/backend/src/releases/lib/odoo-chart-template.ts",
+          "pattern": "image: postgres:[0-9.]+@sha256:([0-9a-f]{64})\""
         }
       ]
     },
@@ -2334,11 +2340,18 @@
       "name": "library/postgres",
       "version": "16.4",
       "where": "the native Odoo app's database",
-      "source": "docker.io/library/postgres:16.4",
+      "source": "docker.io/library/postgres:16.4@sha256:e62fbf9d3e2b49816a32c400ed2dba83e3b361e6833e624024309c35d334b412",
       "uses": [
         {
           "file": "packages/cdktf-infra/constructs/odoo-native.ts",
-          "pattern": "config.pgTag \\|\\| \"([0-9.]+)\""
+          "pattern": "ODOO_DB_IMAGE = \"library/postgres:([0-9.]+)@sha256"
+        }
+      ],
+      "sha256": "e62fbf9d3e2b49816a32c400ed2dba83e3b361e6833e624024309c35d334b412",
+      "shaUses": [
+        {
+          "file": "packages/cdktf-infra/constructs/odoo-native.ts",
+          "pattern": "ODOO_DB_IMAGE = \"library/postgres:[0-9.]+@sha256:([0-9a-f]{64})\""
         }
       ]
     },
@@ -2377,12 +2390,51 @@
       "kind": "image",
       "name": "library/odoo",
       "version": "18.0",
-      "where": "the native Odoo app",
-      "source": "docker.io/library/odoo:18.0",
+      "where": "the Odoo app, and Odoo 18 projects' image base",
+      "source": "docker.io/library/odoo:18.0@sha256:580af0e1c1d7bd791bb085400faaf1d56be091ea91a8d0706fb73b5fa876c174",
       "uses": [
         {
           "file": "packages/cdktf-infra/constructs/odoo-native.ts",
-          "pattern": "config.odooTag \\|\\| \"([0-9.]+)\""
+          "pattern": "ODOO_IMAGE = \"library/odoo:([0-9.]+)@sha256"
+        },
+        {
+          "file": "apps/backend/src/projects/lib/project-templates.ts",
+          "pattern": "odooImage: 'odoo:(18\\.[0-9]+)@sha256"
+        },
+        {
+          "file": "apps/backend/src/infrastructure/lib/app-spec.ts",
+          "pattern": "pinned: 'Odoo ([0-9.]+)'"
+        }
+      ],
+      "sha256": "580af0e1c1d7bd791bb085400faaf1d56be091ea91a8d0706fb73b5fa876c174",
+      "shaUses": [
+        {
+          "file": "packages/cdktf-infra/constructs/odoo-native.ts",
+          "pattern": "ODOO_IMAGE = \"library/odoo:[0-9.]+@sha256:([0-9a-f]{64})\""
+        },
+        {
+          "file": "apps/backend/src/projects/lib/project-templates.ts",
+          "pattern": "odooImage: 'odoo:18\\.[0-9]+@sha256:([0-9a-f]{64})'"
+        }
+      ]
+    },
+    {
+      "kind": "image",
+      "name": "library/odoo",
+      "version": "20.0",
+      "sha256": "d6055b1c76fab523e9e441c8ce89d8392c634a18f28f604ad4b4d89c9dcff11b",
+      "where": "Odoo 20 projects' image base",
+      "source": "docker.io/library/odoo:20.0@sha256:d6055b1c76fab523e9e441c8ce89d8392c634a18f28f604ad4b4d89c9dcff11b",
+      "uses": [
+        {
+          "file": "apps/backend/src/projects/lib/project-templates.ts",
+          "pattern": "odooImage: 'odoo:(20\\.[0-9]+)@sha256"
+        }
+      ],
+      "shaUses": [
+        {
+          "file": "apps/backend/src/projects/lib/project-templates.ts",
+          "pattern": "odooImage: 'odoo:20\\.[0-9]+@sha256:([0-9a-f]{64})'"
         }
       ]
     },
@@ -2879,13 +2931,6 @@
     },
     {
       "name": "bitnamilegacy/",
-      "how": "an app a person deploys, outside v1 and frozen: its image floats with the tag its maker moves",
-      "usedIn": [
-        "apps/backend/src/infrastructure/lib/app-spec.ts"
-      ]
-    },
-    {
-      "name": "library/odoo",
       "how": "an app a person deploys, outside v1 and frozen: its image floats with the tag its maker moves",
       "usedIn": [
         "apps/backend/src/infrastructure/lib/app-spec.ts"

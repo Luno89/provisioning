@@ -492,6 +492,7 @@ export interface AppUiDefaults {
   gpuOnly?: boolean;
   /** tabbyapi only — quantization/tool-call format choices for its advanced config panel. */
   toolFormats?: string[];
+  pinned?: string;
 }
 
 const BLANK_IMAGE: AppImageDefaults = { webRepo: '', webTag: '', dbRepo: '', dbTag: '' };
@@ -499,10 +500,10 @@ const BLANK_IMAGE: AppImageDefaults = { webRepo: '', webTag: '', dbRepo: '', dbT
 /** The web deploy wizard's per-app image defaults/strategy gating for construct-backed apps — the one place this data lives now, read by both the wizard and (indirectly) anything inspecting the catalogue. */
 export const NATIVE_APP_UI_DEFAULTS: Record<string, AppUiDefaults> = {
   odoo: {
-    helm: { webRepo: 'bitnamilegacy/odoo', webTag: 'latest', dbRepo: 'bitnamilegacy/postgresql', dbTag: 'latest' },
-    native: { webRepo: 'library/odoo', webTag: 'latest', dbRepo: 'library/postgres', dbTag: 'latest' },
+    native: BLANK_IMAGE,
     hasDatabase: true,
     strategies: ['native'],
+    pinned: 'Odoo 18.0',
   },
   wordpress: {
     helm: { webRepo: 'bitnamilegacy/wordpress', webTag: 'latest', dbRepo: 'bitnamilegacy/mariadb', dbTag: 'latest' },
