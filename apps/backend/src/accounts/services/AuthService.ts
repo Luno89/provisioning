@@ -1,5 +1,5 @@
 import {
-  ACCOUNT_KEY, answerFailure, attemptsKeyFor, BaseService, CONFIRM_CODES, confirmCodesKeyFor, confirmCodesSaid, generateOTP, LOCKOUT, lockedSaid, passwordMatches, SignInAttemptLog, TWO_FACTOR_LOCKOUT, twoFactorKeyFor, twoFactorLockedSaid,
+  ACCOUNT_KEY, answerFailure, TWILIO_API, attemptsKeyFor, BaseService, CONFIRM_CODES, confirmCodesKeyFor, confirmCodesSaid, generateOTP, LOCKOUT, lockedSaid, passwordMatches, SignInAttemptLog, TWO_FACTOR_LOCKOUT, twoFactorKeyFor, twoFactorLockedSaid,
   type Database, type MailMessage, type SecretKey, type UserMetadata,
 } from '../../platform/index.js';
 import { codeHash, sameCode } from '../lib/codes.js';
@@ -22,8 +22,6 @@ export type Checked = { kind: 'ok' } | { kind: 'wrong' } | { kind: 'locked'; sai
 
 export type Refusal = { status: 403 | 429; error: string };
 
-const TWILIO_API = 'https://api.twilio.com';
-
 export type SignedInDevice = { account: string; id: string } | undefined;
 
 export class AuthService extends BaseService {
@@ -39,6 +37,7 @@ export class AuthService extends BaseService {
     push?: { toPerson(ownerId: string, message: { title: string; body: string; path?: string | undefined; tag?: string | undefined }): Promise<number> } | undefined;
     now?: (() => number) | undefined;
     fetch?: typeof fetch | undefined;
+    twilioApi?: string | undefined;
   }) {
     super(db);
     this.now = options.now ?? (() => Date.now());
@@ -253,7 +252,7 @@ export class AuthService extends BaseService {
     to: string,
     body: string,
   ): Promise<void> {
-    const answer = await this.fetch(`${TWILIO_API}/2010-04-01/Accounts/${accountSid}/Messages.json`, {
+    const answer = await this.fetch(`${this.options.twilioApi ?? TWILIO_API}/2010-04-01/Accounts/${accountSid}/Messages.json`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/x-www-form-urlencoded',
