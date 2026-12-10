@@ -11,7 +11,7 @@ export interface Reported {
 }
 
 export const pythonReach = (connectMs: number = CONNECT_MS): string => `
-import errno as _errno, http.client as _http, json as _json, socket as _socket, ssl as _ssl, urllib.error as _urlerror, urllib.request as _request
+import errno as _errno, http.client as _http, json as _json, socket as _socket, ssl as _ssl, urllib.error as _urlerror, urllib.parse as _parse, urllib.request as _request
 CONNECT_LIMIT = ${connectMs / 1000}
 class _ConnectLimited:
     def connect(self):
@@ -28,7 +28,13 @@ class _HttpHandler(_request.HTTPHandler):
 class _HttpsHandler(_request.HTTPSHandler):
     def https_open(self, req):
         return self.do_open(_Https, req, context=self._context)
-opener = _request.build_opener(_HttpHandler, _HttpsHandler)
+class _Redirects(_request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        follow = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if follow is not None and _parse.urlsplit(newurl).hostname != _parse.urlsplit(req.full_url).hostname:
+            follow.remove_header('Authorization')
+        return follow
+opener = _request.build_opener(_HttpHandler, _HttpsHandler, _Redirects)
 reach_failures = (OSError, _http.HTTPException)
 _NAMES = {getattr(_socket, name): name for name in dir(_socket) if name.startswith('EAI_')}
 _AS_NODE_NAMES = {'EAI_NONAME': 'ENOTFOUND', 'EAI_NODATA': 'ENODATA'}

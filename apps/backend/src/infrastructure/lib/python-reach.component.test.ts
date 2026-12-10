@@ -8,7 +8,7 @@ import { pythonReach, reportedError, reportedIn } from './python-reach.js';
 const LIMIT_MS = 300;
 
 const ASKED = `
-import socket, sys
+import socket, sys, urllib.request
 url, how = sys.argv[1], sys.argv[2]
 if how == 'lag':
     report(socket.gaierror(socket.EAI_AGAIN, 'Temporary failure in name resolution'), url)
@@ -28,7 +28,7 @@ if how == 'full':
         waiting.connect_ex(listener.getsockname())
         held.append(waiting)
 try:
-    with opener.open(url) as answer:
+    with opener.open(urllib.request.Request(url, headers={'Authorization': 'Bearer hf_secret'})) as answer:
         print('answered %d %s' % (answer.status, answer.read().decode()), flush=True)
 except Exception as err:
     report(err, url)
@@ -45,8 +45,8 @@ const judged = (reported: ReturnType<typeof reportedIn>) => failureOf(reportedEr
 const servers: http.Server[] = [];
 afterEach(async () => { await Promise.all(servers.splice(0).map((server) => new Promise((closed) => { server.closeAllConnections(); server.close(closed); }))); });
 
-const serving = async (answer: (res: http.ServerResponse) => void): Promise<string> => {
-  const server = http.createServer((_req, res) => answer(res));
+const serving = async (answer: (res: http.ServerResponse, req: http.IncomingMessage) => void): Promise<string> => {
+  const server = http.createServer((req, res) => answer(res, req));
   servers.push(server);
   await new Promise<void>((listening) => server.listen(0, '127.0.0.1', listening));
   return `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
@@ -96,5 +96,17 @@ describe('a Python program in a pod asks over HTTP with a limit on connecting, n
     const ran = await asked(slow);
     expect(ran.reported).toBeUndefined();
     expect(ran.stdout).toContain('answered 200 slow answer');
+  });
+
+  it('never hands the token to a redirect on another host, and keeps it on the same host', async () => {
+    const seen = await serving((res, req) => res.end(`token ${req.headers.authorization ? 'sent' : 'not sent'}`));
+    const elsewhere = seen.replace('127.0.0.1', 'localhost');
+    const redirecting = await serving((res, req) => {
+      if (req.url === '/same') { res.end(`token ${req.headers.authorization ? 'sent' : 'not sent'}`); return; }
+      res.writeHead(302, { location: req.url === '/away' ? elsewhere : '/same' });
+      res.end();
+    });
+    expect((await asked(`${redirecting}away`)).stdout).toContain('answered 200 token not sent');
+    expect((await asked(`${redirecting}here`)).stdout).toContain('answered 200 token sent');
   });
 });
