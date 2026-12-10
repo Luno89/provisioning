@@ -851,47 +851,63 @@ async function main(): Promise<void> {
   assert.deepEqual({ auto: seen.auto, running: seen.running, target: seen.target }, { auto: true, running: candidateTag, target: candidateTag }, `the instance's updates read ${JSON.stringify(seen)}`);
   const held = await changeUpdates({ auto: false });
   assert.deepEqual({ auto: held.auto, picked: held.picked, checking: held.checking }, { auto: false, picked: candidateTag, checking: undefined });
-  const brokenTag = `broken-${STAMP}`;
-  await sh(root, `printf '%s\\n' 'FROM 127.0.0.1:5000/${IMAGE_REPO}:${candidateTag}' 'ENTRYPOINT ["sh", "-c", "if [ \\"$1\\" = backend ]; then echo broken release on purpose >&2; exit 1; fi; exec tini -- entrypoint \\"$@\\"", "--"]' | sudo docker build -q -t 127.0.0.1:5000/${IMAGE_REPO}:${brokenTag} - >/dev/null && sudo docker push -q 127.0.0.1:5000/${IMAGE_REPO}:${brokenTag} >/dev/null`);
-  const brokenDigest = (await sh(root, `curl -fsSI -H 'Accept: ${MANIFESTS}' http://127.0.0.1:5000/v2/${IMAGE_REPO}/manifests/${brokenTag} | tr -d '\\r' | sed -n 's/^[Dd]ocker-[Cc]ontent-[Dd]igest: *//p'`)).trim();
-  assert.match(brokenDigest, /^sha256:[0-9a-f]{64}$/, `root's registry gives no digest for ${brokenTag}`);
-  await sh(root, `sudo sed -i -e 's|^INSTANCE_IMAGE_TAG=.*|INSTANCE_IMAGE_TAG=${brokenTag}|' -e 's|^INSTANCE_IMAGE_DIGEST=.*|INSTANCE_IMAGE_DIGEST=${brokenDigest}|' ${REPO_DIR}/apps/backend/.env && sudo systemctl restart nowrinkles`);
-  await until('root answering with the newer release', rootAnswers, gone);
+  const PULL_FAILED = /ErrImagePull|ImagePullBackOff/;
+  const serve = async (tag: string, digest: string) => {
+    await sh(root!, `sudo sed -i -e 's|^INSTANCE_IMAGE_TAG=.*|INSTANCE_IMAGE_TAG=${tag}|' -e 's|^INSTANCE_IMAGE_DIGEST=.*|INSTANCE_IMAGE_DIGEST=${digest}|' ${REPO_DIR}/apps/backend/.env && sudo systemctl restart nowrinkles`);
+    await until(`root answering with ${tag}`, rootAnswers, gone);
+  };
+  const offeredOnly = async (tag: string) => {
+    const offered = (await updatesNow()).releases.find((row) => row.imageTag === tag);
+    assert.ok(offered?.current && offered.choosable, `the instance is not offered ${tag}: ${JSON.stringify(offered)}`);
+  };
+  const pickedFailsAndRollsBack = async (tag: string, how: string, pullFails: boolean) => {
+    const stopWatching = await watchReports();
+    const askedThroughRollback = keepAsking(`${tag} ${how} and the instance rolled itself back to ${candidateTag}`, 0);
+    const picked = await changeUpdates({ version: tag });
+    assert.equal(picked.target, tag);
+    assert.match(picked.checking ?? '', /^instance-self-upgrade-/, `picking a release started no check-in: ${JSON.stringify(picked)}`);
+    const failed = { ended: await jobEnds(picked.checking!), trail: await stopWatching() };
+    note(`the instance started ${picked.checking}; root heard: ${failed.trail.map((report) => `${report.status} "${report.detail}"`).join(' → ')}`);
+    assert.ok(failed.ended.includes('Failed'), `the job for ${tag}, which ${how}, ended ${failed.ended}`);
+    assert.ok(endsWith(failed.trail, failedUpgradeReports(candidateTag, tag)), 'root did not hear installing then failed');
+    await allOn(candidateTag);
+    await askedThroughRollback();
+    assert.equal((await https(instanceHost, '/api/auth/sign-in')).status, 200, `the instance stopped answering at its address after ${tag} failed`);
+    const failedState = await mine();
+    assert.equal(failedState.status, 'failed');
+    assert.ok(failedState.detail?.startsWith(`${UPGRADE_WORDS.rolledBack(tag, candidateTag)}: `), `root shows ${failedState.detail}`);
+    assert.equal(PULL_FAILED.test(failedState.detail ?? ''), pullFails, pullFails ? `${tag} did not fail on pulling its image: ${failedState.detail}` : `${tag} failed to pull instead of crashing after starting: ${failedState.detail}`);
+    c.cookie = await handoff();
+    await appAnswers('edge');
+    note(`after ${tag} failed: root shows it failed and rolled back, and sign-in through root, the handoff and the app's address still work`);
+    const helmHistory = await helm('history instance');
+    note(helmHistory.trim().split('\n').slice(-4).join('\n  '));
+  };
+  const nothing = `nothing-${STAMP}`;
+  await serve(nothing, registryDigest);
   await sh(instance, `curl -fsSL ${ROOT_URL}/api/instances/chart.tgz -o /tmp/current-chart.tgz`);
   await helm('upgrade instance /tmp/current-chart.tgz --reuse-values');
   await rolledOut();
   const stayed = await checkIn('check-in-held');
   assert.deepEqual(stayed.trail[stayed.trail.length - 1], { status: 'ready', detail: `Running ${candidateTag}` }, 'the instance moved with automatic updates off');
-  const offered = (await updatesNow()).releases.find((row) => row.imageTag === brokenTag);
-  assert.ok(offered?.current && offered.choosable, `the instance is not offered ${brokenTag}: ${JSON.stringify(offered)}`);
+  await offeredOnly(nothing);
   const person = json<{ people: { instance?: { name?: string; version?: string; autoUpdates?: boolean } }[] }>(await asOwner('/api/admin/people')).people.find((entry) => entry.instance?.name === NAME);
   assert.deepEqual({ version: person?.instance?.version, autoUpdates: person?.instance?.autoUpdates }, { version: CANDIDATE_REF, autoUpdates: false }, `root's People does not show what the instance runs and how it updates: ${JSON.stringify(person?.instance)}`);
-  note(`root offers ${brokenTag} (crashing backend image, ${brokenDigest.slice(0, 19)}…); with automatic updates off the instance checked in and stayed on ${candidateTag}, and root's People says so`);
+  note(`root offers ${nothing}, whose image its registry does not hold; with automatic updates off the instance checked in and stayed on ${candidateTag}, and root's People says so`);
 
-  step(`${brokenTag} picked in the instance's Settings: the instance starts its check-in at once, the new backend crashes after starting, it rolls itself back, tells root, and stays at its addresses`);
-  const stopWatching = await watchReports();
-  const askedThroughRollback = keepAsking(`${brokenTag} crashed and the instance rolled itself back to ${candidateTag}`, 0);
-  const picked = await changeUpdates({ version: brokenTag });
-  assert.equal(picked.target, brokenTag);
-  assert.match(picked.checking ?? '', /^instance-self-upgrade-/, `picking a release started no check-in: ${JSON.stringify(picked)}`);
-  const broken = { ended: await jobEnds(picked.checking!), trail: await stopWatching() };
-  note(`the instance started ${picked.checking}; root heard: ${broken.trail.map((report) => `${report.status} "${report.detail}"`).join(' → ')}`);
-  assert.ok(broken.ended.includes('Failed'), `the job for a crashing release ended ${broken.ended}`);
-  assert.ok(endsWith(broken.trail, failedUpgradeReports(candidateTag, brokenTag)), 'root did not hear installing then failed');
-  await allOn(candidateTag);
-  await askedThroughRollback();
-  assert.equal((await https(instanceHost, '/api/auth/sign-in')).status, 200, 'the instance stopped answering at its address after the failed upgrade');
-  const failedState = await mine();
-  assert.equal(failedState.status, 'failed');
-  assert.ok(failedState.detail?.startsWith(`${UPGRADE_WORDS.rolledBack(brokenTag, candidateTag)}: `), `root shows ${failedState.detail}`);
-  assert.ok(!failedState.detail?.includes('ImagePullBackOff'), `the broken release failed to pull instead of crashing after starting: ${failedState.detail}`);
-  c.cookie = await handoff();
-  await appAnswers('edge');
-  note(`after the failed upgrade: root shows it failed and rolled back, and sign-in through root, the handoff and the app's address still work`);
-  const helmHistory = await helm('history instance');
-  note(helmHistory.trim().split('\n').slice(-4).join('\n  '));
-  await sh(root, `sudo sed -i -e 's|^INSTANCE_IMAGE_TAG=.*|INSTANCE_IMAGE_TAG=${candidateTag}|' -e 's|^INSTANCE_IMAGE_DIGEST=.*|INSTANCE_IMAGE_DIGEST=${registryDigest}|' ${REPO_DIR}/apps/backend/.env && sudo systemctl restart nowrinkles`);
-  await until('root answering with the candidate release again', rootAnswers, gone);
+  step(`${nothing} picked in the instance's Settings: the instance starts its check-in at once, its image cannot be pulled, it rolls itself back, tells root, and stays at its addresses`);
+  await pickedFailsAndRollsBack(nothing, 'could not be pulled', true);
+
+  const brokenTag = `broken-${STAMP}`;
+  step(`root serves ${brokenTag}, whose backend crashes after starting, and it is picked in the instance's Settings: the instance rolls itself back, tells root, and stays at its addresses`);
+  await sh(root, `printf '%s\\n' 'FROM 127.0.0.1:5000/${IMAGE_REPO}:${candidateTag}' 'ENTRYPOINT ["sh", "-c", "if [ \\"$1\\" = backend ]; then echo broken release on purpose >&2; exit 1; fi; exec tini -- entrypoint \\"$@\\"", "--"]' | sudo docker build -q -t 127.0.0.1:5000/${IMAGE_REPO}:${brokenTag} - >/dev/null && sudo docker push -q 127.0.0.1:5000/${IMAGE_REPO}:${brokenTag} >/dev/null`);
+  const brokenDigest = (await sh(root, `curl -fsSI -H 'Accept: ${MANIFESTS}' http://127.0.0.1:5000/v2/${IMAGE_REPO}/manifests/${brokenTag} | tr -d '\\r' | sed -n 's/^[Dd]ocker-[Cc]ontent-[Dd]igest: *//p'`)).trim();
+  assert.match(brokenDigest, /^sha256:[0-9a-f]{64}$/, `root's registry gives no digest for ${brokenTag}`);
+  await serve(brokenTag, brokenDigest);
+  await offeredOnly(brokenTag);
+  note(`root offers ${brokenTag} (${brokenDigest.slice(0, 19)}…), its backend crashing on purpose`);
+  await pickedFailsAndRollsBack(brokenTag, 'crashed after starting', false);
+  await serve(candidateTag, registryDigest);
   const following = await changeUpdates({ auto: true });
   assert.deepEqual({ auto: following.auto, target: following.target, checking: following.checking }, { auto: true, target: candidateTag, checking: undefined }, 'automatic updates back on moved the instance off the release root runs');
   note(`automatic updates are back on, following root's ${candidateTag} without another check-in`);
@@ -978,6 +994,8 @@ main()
     if (root) {
       const seen = await inVm(root, 'cd /opt/nowrinkles && sudo docker compose -f docker-compose.temporal.yml ps -a; sudo docker compose -f docker-compose.temporal.yml logs --no-color --tail 120 temporal');
       console.error(`\nroot's Temporal when it failed:\n${seen.out}`);
+      const backend = await inVm(root, 'sudo journalctl -u nowrinkles --no-pager -n 200');
+      console.error(`\nroot's backend when it failed${backend.code === 0 ? '' : ` (exited ${backend.code})`}:\n${backend.out}`);
     }
     if (instance) {
       for (const [what, command] of MACHINE_WHEN_FAILED) {
