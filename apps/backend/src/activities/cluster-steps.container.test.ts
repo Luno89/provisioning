@@ -166,7 +166,7 @@ describe('a model downloaded on the machine that runs it', () => {
     const refused = await DownloadModelActivity({ clusterId: DESK.clusterId, reach: DESK, image: STAND_IN_IMAGE, modelRepo: 'acme/tiny', cacheHostPath: `${cache}-refused` }, { access }, 'http://127.0.0.1:9').then(() => undefined, (err: unknown) => err as ApplicationFailure);
     expect(refused).toBeInstanceOf(ApplicationFailure);
     expect(refused!.nonRetryable).toBe(false);
-    expect(refused!.message).toMatch(/^acme\/tiny could not be downloaded from http:\/\/127\.0\.0\.1:9\/api\/models\/acme\/tiny\/tree\/main\?recursive=true just now: it refused the connection \(ECONNREFUSED\); it is asked again$/);
+    expect(refused!.message).toMatch(/^acme\/tiny could not be downloaded from http:\/\/127\.0\.0\.1:9\/api\/models\/acme\/tiny\/revision\/main just now: it refused the connection \(ECONNREFUSED\); it is asked again$/);
   });
 
   it('fails with what to check: a model with no files, one Hugging Face does not have, one without config.json', async () => {

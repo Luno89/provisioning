@@ -16,10 +16,14 @@ afterEach(async () => {
   for (const folder of made.splice(0)) rmSync(folder, { recursive: true, force: true });
 });
 
+const COMMIT = 'c0ffee';
+
 const huggingFace = (weights: (res: http.ServerResponse) => void): Promise<string> => loopback.serve((req, res) => {
-  if (req.url?.startsWith('/api/models/acme/tiny/tree/main')) { res.end(TREE); return; }
-  if (req.url === '/acme/tiny/resolve/main/config.json') { res.end('{}'); return; }
-  if (req.url === '/acme/tiny/resolve/main/weights.bin') { weights(res); return; }
+  if (req.url === '/api/models/acme/tiny/revision/main') { res.end(JSON.stringify({ sha: COMMIT })); return; }
+  if (req.url?.startsWith('/api/models/acme/tiny/tree/main') || req.url?.startsWith(`/api/models/acme/tiny/tree/${COMMIT}`)) { res.end(TREE); return; }
+  if (req.url === '/acme/tiny/resolve/main/config.json' || req.url === `/acme/tiny/resolve/${COMMIT}/config.json`) { res.end('{}'); return; }
+  if (req.url === `/acme/tiny/resolve/${COMMIT}/weights.bin`) { weights(res); return; }
+  if (req.url === '/acme/tiny/resolve/main/weights.bin') { res.end('hello, a commit later'); return; }
   res.statusCode = 404;
   res.end();
 });
@@ -71,6 +75,23 @@ describe('the model download\'s script, keeping only whole files', () => {
     expect(again.code).toBe(0);
     expect(again.stdout).toContain('kept config.json');
     expect(again.stdout).toContain('fetched weights.bin');
+    expect(readFileSync(join(root, 'acme-tiny', 'weights.bin'), 'utf8')).toBe('hello');
+  });
+
+  it('finds a cache marked complete whose files are the listing\'s sizes already on the machine', async () => {
+    const root = cache();
+    const endpoint = await huggingFace(whole);
+    expect((await downloaded(endpoint, root)).code).toBe(0);
+    const again = await downloaded(endpoint, root);
+    expect(again.stdout).toContain('already on this machine');
+    expect(again.stdout).not.toContain('fetched');
+  });
+
+  it('downloads every file at the commit its listing was read at, while main moves on', async () => {
+    const root = cache();
+    const ran = await downloaded(await huggingFace(whole), root);
+    expect(ran.reported).toBeUndefined();
+    expect(ran.code).toBe(0);
     expect(readFileSync(join(root, 'acme-tiny', 'weights.bin'), 'utf8')).toBe('hello');
   });
 

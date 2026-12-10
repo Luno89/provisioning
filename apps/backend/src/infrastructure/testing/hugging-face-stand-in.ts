@@ -7,15 +7,18 @@ import { endedBy, untilListed, untilRolledOut, type Ending } from './rolled-out.
 
 export const STAND_IN_IMAGE = 'python:3.12-slim';
 
+const COMMIT = 'c0ffee';
+
 const SERVING = [
   'set -e',
-  'mkdir -p api/models/acme/tiny/tree api/models/acme/empty/tree api/models/acme/noconfig/tree acme/tiny/resolve/main acme/noconfig/resolve/main',
-  'echo \'[{"type":"file","path":"config.json","size":2},{"type":"file","path":"weights.bin","size":5}]\' > api/models/acme/tiny/tree/main',
-  'echo \'[]\' > api/models/acme/empty/tree/main',
-  'echo \'[{"type":"file","path":"README.md","size":3}]\' > api/models/acme/noconfig/tree/main',
-  'printf \'{}\' > acme/tiny/resolve/main/config.json',
-  'printf hello > acme/tiny/resolve/main/weights.bin',
-  'echo hi > acme/noconfig/resolve/main/README.md',
+  `mkdir -p api/models/acme/tiny/revision api/models/acme/empty/revision api/models/acme/noconfig/revision api/models/acme/tiny/tree api/models/acme/empty/tree api/models/acme/noconfig/tree acme/tiny/resolve/${COMMIT} acme/noconfig/resolve/${COMMIT}`,
+  `for model in tiny empty noconfig; do echo '{"sha":"${COMMIT}"}' > api/models/acme/$model/revision/main; done`,
+  `echo '[{"type":"file","path":"config.json","size":2},{"type":"file","path":"weights.bin","size":5}]' > api/models/acme/tiny/tree/${COMMIT}`,
+  `echo '[]' > api/models/acme/empty/tree/${COMMIT}`,
+  `echo '[{"type":"file","path":"README.md","size":3}]' > api/models/acme/noconfig/tree/${COMMIT}`,
+  `printf '{}' > acme/tiny/resolve/${COMMIT}/config.json`,
+  `printf hello > acme/tiny/resolve/${COMMIT}/weights.bin`,
+  `echo hi > acme/noconfig/resolve/${COMMIT}/README.md`,
   'exec python3 -m http.server 8080',
 ].join('\n');
 
@@ -107,7 +110,7 @@ export async function startHuggingFaceStandIn(access: Pick<ClusterAccess, 'kubec
   ];
   await answeredByName({
     what: `the Hugging Face stand-in in ${namespace} to answer by its name`,
-    ask: async () => JSON.parse(await access.kubectl(reach, ['exec', '-n', namespace, 'hf', '--', 'python3', '-c', ASKED_BY_NAME, `${endpoint}/api/models/acme/tiny/tree/main`])) as Checked,
+    ask: async () => JSON.parse(await access.kubectl(reach, ['exec', '-n', namespace, 'hf', '--', 'python3', '-c', ASKED_BY_NAME, `${endpoint}/api/models/acme/tiny/revision/main`])) as Checked,
     watching: informers(cluster, watchedHere),
     service: 'hf',
     pod: 'hf',

@@ -29,7 +29,8 @@ def fetched(url, use):
     except reach_failures as err:
         report(err, url)
         sys.exit(1)
-listed = fetched(f"{endpoint}/api/models/{repo}/tree/{urllib.parse.quote(revision, safe='')}?recursive=true", json.load)
+commit = fetched(f"{endpoint}/api/models/{repo}/revision/{urllib.parse.quote(revision, safe='')}", json.load)['sha']
+listed = fetched(f"{endpoint}/api/models/{repo}/tree/{commit}?recursive=true", json.load)
 files = [entry for entry in listed if entry.get('type') == 'file']
 if not files:
     sys.exit(f'no files found for {repo}@{revision}: check the model name and revision')
@@ -54,7 +55,7 @@ def whole(path, size):
 for entry in files:
     target = folder / entry['path']
     size = entry.get('size')
-    url = f"{endpoint}/{repo}/resolve/{revision}/{entry['path']}"
+    url = f"{endpoint}/{repo}/resolve/{commit}/{entry['path']}"
     if whole(target, size):
         print(f"kept {entry['path']}", flush=True)
         continue
