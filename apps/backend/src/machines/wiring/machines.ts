@@ -5,6 +5,7 @@ import type express from 'express';
 import { installView } from '../../instances/index.js';
 import { type Database, type SecretKey, asyncRoute, ringOf, temporalApiKey, type PayloadBlobs } from '../../platform/index.js';
 import { gatewayServerName } from '../lib/gateway-name.js';
+import { renderMachineScript } from '../lib/machines.js';
 import { deviceByMachineToken, machineAdmission, metricsAdmission, type MachineTokens } from './machine-admission.js';
 import type { MachineAccounts } from '../services/MachineAccounts.js';
 import type { KoalaInstalls } from '../services/KoalaInstalls.js';
@@ -112,8 +113,11 @@ export function wireMachines(deps: MachinesWiringDeps): void {
       deps.app.use('/api/my-machines', myMachinesRouter({ accounts, koalaOf: koalaOfOwner(db) }));
     }
     deps.app.get('/machine.sh', asyncRoute(async (_req, res) => {
-      const installer = await fs.readFile(path.join(deps.repoRoot, 'scripts/machine/machine.sh'), 'utf8');
-      res.type('text/x-shellscript').send(installer.replaceAll('__KOALA_URL__', deps.publicUrl));
+      const [installer, fetched] = await Promise.all([
+        fs.readFile(path.join(deps.repoRoot, 'scripts/machine/machine.sh'), 'utf8'),
+        fs.readFile(path.join(deps.repoRoot, 'scripts/lib/fetched.sh'), 'utf8'),
+      ]);
+      res.type('text/x-shellscript').send(renderMachineScript(installer, fetched, deps.publicUrl));
     }));
   }
 }

@@ -76,6 +76,9 @@ export const newMachineCode = (): string => commandSafeCode(24);
 
 export const machineCommand = (url: string, code: string): string => `curl -fsSL ${url}/machine.sh | sh -s -- ${code}`;
 
+export const renderMachineScript = (installer: string, fetched: string, publicUrl: string): string =>
+  installer.replaceAll('# __FETCHED_SH__', fetched.trimEnd()).replaceAll('__KOALA_URL__', publicUrl);
+
 const STATES: readonly MachineAgentState[] = ['checking', 'ready', 'needs-adapter', 'not-answering'];
 const AGENT_ID = /^[a-z][a-z0-9-]{0,39}$/;
 const LIMIT = 300;

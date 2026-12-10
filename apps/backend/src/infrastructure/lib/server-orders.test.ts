@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { zonePlan } from './dns-plan.js';
 import { ovhErrorMessage, ovhHeaders, ovhSignature } from './ovh-api.js';
 import {
-  bootstrapScript, configurationFor, mandatoryOptions, newestRelease, orderStateOf, priceChangeProblem, quoteFromCheckout,
+  bootstrapScript, configurationFor, mandatoryOptions, matchingRootOs, newestRelease, orderStateOf, priceChangeProblem, quoteFromCheckout, ROOT_OS,
   redacted, rootDnsRecords, rootDomainProblem, setupCodeFrom, withoutOrderSecrets,
 } from './server-orders.js';
 
@@ -95,8 +95,13 @@ describe('the configuration a cart item asks for', () => {
     expect(configurationFor([
       { label: 'vps_datacenter', required: true, allowedValues: ['SYD', 'SGP'] },
       { label: 'vps_os', required: false },
-    ], { vps_datacenter: 'SYD', vps_os: 'Ubuntu 24.04' })).toEqual([{ label: 'vps_datacenter', value: 'SYD' }, { label: 'vps_os', value: 'Ubuntu 24.04' }]);
-    expect(configurationFor([], { vps_os: 'Ubuntu 24.04' })).toEqual([{ label: 'vps_os', value: 'Ubuntu 24.04' }]);
+    ], { vps_datacenter: 'SYD', vps_os: ROOT_OS })).toEqual([{ label: 'vps_datacenter', value: 'SYD' }, { label: 'vps_os', value: 'AlmaLinux 10' }]);
+    expect(configurationFor([
+      { label: 'vps_os', required: true, allowedValues: ['Debian 13', 'AlmaLinux 10.3'] },
+    ], { vps_os: ROOT_OS })).toEqual([{ label: 'vps_os', value: 'AlmaLinux 10.3' }]);
+    expect(configurationFor([], { vps_os: ROOT_OS })).toEqual([{ label: 'vps_os', value: 'AlmaLinux 10' }]);
+    expect(matchingRootOs(['Ubuntu 24.04', 'AlmaLinux 9'])).toBeUndefined();
+    expect(matchingRootOs(['AlmaLinux 10 (64bits)', 'AlmaLinux 10'])).toBe('AlmaLinux 10');
   });
 
   it('refuses a datacenter the plan does not offer, and a question Koala cannot answer', () => {
@@ -159,7 +164,11 @@ describe('installing root over SSH', () => {
   });
 
   it('checks out the signed release, runs bootstrap with the domains, each zone\'s provider and its credentials, starts root and publishes the image', () => {
+    expect(script).toContain('dnf install -y -q git');
+    expect(script).not.toContain('apt-get');
+    expect(script).toContain('verify-tag \'refs/tags/v2026.10.29\'');
     expect(script).toContain("git checkout -q --detach 'v2026.10.29'");
+    expect(script).toContain("bash scripts/root-node/release-watch.sh 'v2026.10.29'");
     expect(script).toContain("export DOMAIN='nowrinkles.dev' INGRESS_DOMAIN='nowrinkles.app' ACME_EMAIL='me@example.com'");
     expect(script).toContain("export CERTIFICATES=acme DOMAIN_DNS='cloudflare' INGRESS_DNS='porkbun'");
     expect(script).toContain("export CLOUDFLARE_API_TOKEN='tok'\\''en'");

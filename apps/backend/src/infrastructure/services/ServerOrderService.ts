@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { decryptValue, encryptValue, mailCheckFrom, mailHostOf, mailReport, type SecretKey } from '../../platform/index.js';
 import type { InfrastructureStore } from '../store.js';
 import {
-  configurationFor, FOLLOWING, mandatoryOptions, newestRelease, orderStateOf, priceChangeProblem, quoteFromCheckout, ROOT_OS,
+  configurationFor, FOLLOWING, mandatoryOptions, matchingRootOs, newestRelease, orderStateOf, priceChangeProblem, quoteFromCheckout, ROOT_OS,
   rootDomainProblem, STATE_SAID, withoutOrderSecrets, type ServerOrder, type ServerOrderState, type ServerQuote,
 } from '../lib/server-orders.js';
 import { rootSignInEnv, rootSignInProviders, type RootSignInProvider } from '../lib/root-sign-in.js';
@@ -284,11 +284,13 @@ export class ServerOrderService {
     if (!order.serviceName) throw new Error('the server is not delivered yet');
     const client = await this.ovh(order.ownerId);
     const images = await client.get<string[]>(`/vps/${order.serviceName}/images/available`);
-    let imageId: string | undefined;
+    const offered: { id: string; name: string }[] = [];
     for (const candidate of images) {
       const image = await client.get<{ id?: string; name?: string }>(`/vps/${order.serviceName}/images/available/${candidate}`);
-      if (image.name === ROOT_OS) imageId = image.id ?? candidate;
+      if (typeof image.name === 'string') offered.push({ id: image.id ?? candidate, name: image.name });
     }
+    const chosen = matchingRootOs(offered.map((image) => image.name));
+    const imageId = chosen ? offered.find((image) => image.name === chosen)?.id : undefined;
     if (!imageId) throw new ServerOrderProblem(409, `OVHcloud offers no ${ROOT_OS} image for ${order.serviceName}.`);
     await client.post(`/vps/${order.serviceName}/rebuild`, { imageId, publicSshKey: keypair.publicKey.trim(), doNotSendPassword: true });
     const ips = await client.get<string[]>(`/vps/${order.serviceName}/ips`);

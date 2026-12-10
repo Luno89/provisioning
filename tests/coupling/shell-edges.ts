@@ -37,7 +37,7 @@ export function shellEnds(root: string, file: string): ExtraEnd[] {
   const lines = text.split('\n');
   const ends: ExtraEnd[] = [];
   for (const command of commandsOf(text)) {
-    if (!/\bcurl\b/.test(command.text)) continue;
+    if (!/\b(?:curl|fetched)\b/.test(command.text)) continue;
     const method = /\s(?:-X|--request)\s+([A-Z]+)/.exec(command.text)?.[1] ?? (DATA.test(command.text) ? 'POST' : 'GET');
     for (const found of command.text.matchAll(URL_AT)) {
       const path = found[1]!.replace(/\$\{[^}]+\}|\$[A-Za-z_][A-Za-z0-9_]*/g, ':*').replace(/\/+$/, '') || '/';
