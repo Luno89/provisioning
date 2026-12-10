@@ -15,6 +15,7 @@ import type { AppService } from '../services/AppService.js';
 import type { ClusterService } from '../services/ClusterService.js';
 import type { TemporalBridge, WorkflowDeal } from '../services/TemporalBridge.js';
 import { ChatTemplateUnread, type ToolCallParsers } from '../../models/index.js';
+import type { AppOAuthClients } from '../../instances/index.js';
 import { deploymentsRouter } from './deployments.js';
 import type { HarnessUser } from '../../platform/routes/test-harness.js';
 import { PERSON, routesInProcess, type RouteAnswer } from '../../platform/testing/routes.js';
@@ -24,18 +25,19 @@ const server = interceptHttp();
 const deployment = (over: Partial<DeploymentMetadata> = {}): DeploymentMetadata => ({ id: 'd1', name: 'odoo', appType: 'odoo', clusterId: 'c1', ownerId: PERSON.id, strategy: 'helm', status: 'running', ...over });
 const deal = (id: string): WorkflowDeal => ({ id, event: 'x' });
 
-function setup() {
+function setup(withOAuth = false) {
   const appService = mock<AppService>();
   const clusterService = mock<Pick<ClusterService, 'getById'>>();
   const appExposureService = mock<AppExposureService>();
   const temporalBridge = mock<TemporalBridge>();
   const toolCalling = mock<Pick<ToolCallParsers, 'change'>>();
+  const appOAuthClients = withOAuth ? mock<Pick<AppOAuthClients, 'info' | 'list' | 'create' | 'revoke' | 'revokeForDeployment'>>() : undefined;
   const db = memoryDatabase();
-  const router = deploymentsRouter({ appService, clusterService, appExposureService, temporalBridge, toolCalling, db, io: mock<SocketServer>() });
+  const router = deploymentsRouter({ appService, clusterService, appExposureService, temporalBridge, toolCalling, db, io: mock<SocketServer>(), appOAuthClients });
   appService.getById.calledWith('d1', PERSON.id).mockResolvedValue(deployment());
-  const call = (path: string, method: 'GET' | 'POST' | 'PATCH' | 'DELETE' = 'GET', body?: unknown, user?: HarnessUser): Promise<RouteAnswer> =>
+  const call = (path: string, method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' = 'GET', body?: unknown, user?: HarnessUser): Promise<RouteAnswer> =>
     routesInProcess({ prefix: '/api/deployments', router: () => router, user: PERSON }).then((routes) => routes.request(method, `/api/deployments${path}`, { ...(body !== undefined ? { body } : {}), ...(user ? { user } : {}) }));
-  return { appService, clusterService, appExposureService, temporalBridge, toolCalling, db, call };
+  return { appService, clusterService, appExposureService, temporalBridge, toolCalling, appOAuthClients, db, call };
 }
 
 describe('listing deployments', () => {
@@ -381,5 +383,69 @@ describe('a TabbyAPI deployment\'s resource plan', () => {
     expect(plan.unsized).toMatch(/^Koala could not read how big org\/model is from Hugging Face \(.*500.*\), so it cannot size the memory it needs\./);
     expect(plan).not.toHaveProperty('memoryLimit');
     expect(plan).not.toHaveProperty('basis');
+  });
+});
+
+describe('public access toggle and OAuth API clients', () => {
+  it('switches an exposed deployment between private and public and rejects invalid values', async () => {
+    const { appExposureService, call } = setup();
+    appExposureService.setPublicAccess.calledWith('d1', 'public').mockResolvedValue(deployment({ publicAccess: 'public', edgeAuthSecret: 'secret-never-shown' }));
+    const bad = await call('/d1/public-access', 'PUT', { access: 'everyone' });
+    expect(bad.status).toBe(400);
+    const ok = await call('/d1/public-access', 'PUT', { access: 'public' });
+    expect(ok.status).toBe(200);
+    expect(ok.data).toMatchObject({ id: 'd1', publicAccess: 'public' });
+    expect(JSON.stringify(ok.data)).not.toContain('secret-never-shown');
+  });
+
+  it('lists, creates, and revokes deployment-scoped app-api OAuth clients and cleans them up on destroy', async () => {
+    const { appOAuthClients, temporalBridge, call } = setup(true);
+    appOAuthClients!.info.calledWith('d1').mockReturnValue({
+      issuer: 'https://root.example.com/oidc',
+      tokenEndpoint: 'https://root.example.com/oidc/token',
+      resource: 'urn:koala:app:inst-1:d1',
+    });
+    appOAuthClients!.list.calledWith('d1').mockResolvedValue([
+      { clientId: 'c-api', deploymentId: 'd1', kind: 'app-api', name: 'CI', resource: 'urn:koala:app:inst-1:d1', createdAt: '2026-01-01T00:00:00Z' },
+      { clientId: 'c-sso', deploymentId: 'd1', kind: 'app-sso', name: 'MinIO SSO', resource: 'urn:koala:app:inst-1:d1', createdAt: '2026-01-01T00:00:00Z' },
+    ]);
+    appOAuthClients!.create.mockResolvedValue({
+      clientId: 'c-new',
+      clientSecret: 'one-time-secret',
+      deploymentId: 'd1',
+      kind: 'app-api',
+      name: 'Zapier',
+      resource: 'urn:koala:app:inst-1:d1',
+      issuer: 'https://root.example.com/oidc',
+      tokenEndpoint: 'https://root.example.com/oidc/token',
+      createdAt: '2026-01-01T00:00:00Z',
+    });
+    appOAuthClients!.revoke.mockResolvedValue();
+    appOAuthClients!.revokeForDeployment.mockResolvedValue();
+    temporalBridge.destroyApp.calledWith('d1').mockResolvedValue(deal('w-del'));
+
+    const listed = await call('/d1/oauth-clients');
+    expect(listed.status).toBe(200);
+    expect(listed.data).toMatchObject({
+      supported: true,
+      tokenEndpoint: 'https://root.example.com/oidc/token',
+      resource: 'urn:koala:app:inst-1:d1',
+      clients: [{ clientId: 'c-api', name: 'CI' }],
+    });
+
+    const created = await call('/d1/oauth-clients', 'POST', { name: 'Zapier' });
+    expect(created.status).toBe(201);
+    expect(created.headers['cache-control']).toBe('no-store');
+    expect(created.data).toMatchObject({ clientId: 'c-new', clientSecret: 'one-time-secret' });
+
+    const refusedOther = await call('/d1/oauth-clients/c-sso', 'DELETE');
+    expect(refusedOther.status).toBe(404);
+    const revoked = await call('/d1/oauth-clients/c-api', 'DELETE');
+    expect(revoked.status).toBe(200);
+    expect(appOAuthClients!.revoke).toHaveBeenCalledWith('c-api');
+
+    const destroyed = await call('/d1', 'DELETE');
+    expect(destroyed.status).toBe(202);
+    expect(appOAuthClients!.revokeForDeployment).toHaveBeenCalledWith('d1');
   });
 });

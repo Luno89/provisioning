@@ -18,17 +18,36 @@ describe('the addresses an instance gives its apps', () => {
     expect(`${freeLabel('a'.repeat(80), 'luno', new Set([long]))}-luno`.length).toBeLessThanOrEqual(63);
   });
 
-  it('serves every address of an app from one plain-http block, sending the app\'s own host to its cluster', () => {
+  it('serves every address of an app from one plain-http block, gated by forward_auth by default, sending the app\'s own host to its cluster', () => {
     const site = edgeSite(['shop-luno.koala.dev', 'shop.luno.koala.dev'], '100.64.0.9:31080', 'shop.apps.local');
     expect(site).toMatch(/^http:\/\/shop-luno\.koala\.dev, http:\/\/shop\.luno\.koala\.dev \{/);
+    expect(site).toContain('handle /.koala/auth/callback');
+    expect(site).toContain('rewrite * /api/edge/callback');
+    expect(site).toContain('request_header -X-Koala-Email');
+    expect(site).toContain('request_header -X-Koala-Edge-Token');
+    expect(site).toContain('forward_auth 127.0.0.1:3001');
+    expect(site).toContain('uri /api/edge/auth');
+    expect(site).toContain('copy_headers X-Koala-User X-Koala-Email X-Koala-Name X-Koala-Roles X-Koala-Edge-Token');
     expect(site).toContain('reverse_proxy 100.64.0.9:31080');
     expect(site).toContain('header_up Host shop.apps.local');
     expect(site).toContain('header_up X-Forwarded-Proto https');
+    expect(site.indexOf('request_header -X-Koala-Email')).toBeLessThan(site.indexOf('forward_auth'));
+    expect(site.indexOf('forward_auth')).toBeLessThan(site.indexOf('reverse_proxy 100.64.0.9:31080'));
   });
 
-  it('serves an app on this computer at <label>.localhost on the edge\'s local port, as plain http', () => {
+  it('serves explicit public opt-in apps without forward_auth while still stripping identity headers', () => {
+    const site = edgeSite(['site-luno.koala.dev'], '100.64.0.9:31080', 'site.apps.local', 'https', { auth: 'public' });
+    expect(site).not.toContain('forward_auth');
+    expect(site).not.toContain('/.koala/auth/callback');
+    expect(site).toContain('header_up -X-Koala-Email');
+    expect(site).toContain('header_up -X-Koala-Edge-Token');
+    expect(site).toContain('reverse_proxy 100.64.0.9:31080');
+  });
+
+  it('serves an app on this computer at <label>.localhost on the edge\'s local port, as plain http without forward_auth', () => {
     const site = edgeSite([localHost('tabbyapi', 8000)], 'traefik.kube-system.svc.cluster.local:80', 'tabbyapi-ab12cd.apps.local', 'http');
     expect(site).toMatch(/^http:\/\/tabbyapi\.localhost:8000 \{/);
+    expect(site).not.toContain('forward_auth');
     expect(site).toContain('header_up X-Forwarded-Proto http\n');
   });
 

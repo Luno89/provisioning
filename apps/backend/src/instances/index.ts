@@ -40,5 +40,12 @@ export type { RootMachine } from './services/RootMachines.js';
 export type { InstancesStore } from './store.js';
 export { IDENTITY_OPEN } from './routes/identity.js';
 export { INSTANCES_OPEN } from './routes/instances.js';
+export { EDGE_AUTH_OPEN, edgeAuthRouter } from './routes/edge-auth.js';
 export { ROOT_CLIENT_OPEN, SIGN_IN_OPEN } from './routes/sign-in.js';
-export { INTERACTION_PATH, OIDC_PATH, START_PATH } from './lib/oidc.js';
+export { EdgeAuthService } from './services/EdgeAuthService.js';
+export { AppOAuthClients, AppOAuthClientError, type CreatedAppOAuthClient } from './services/AppOAuthClients.js';
+export {
+  EDGE_APP_CALLBACK_PATH, EDGE_AUTH_PATH, EDGE_CALLBACK_PATH, EDGE_COOKIE_NAME, EDGE_IDENTITY_HEADERS, EDGE_START_PATH, EDGE_STRIPPED_HEADERS,
+  deploymentPublicHosts, edgeCookieName, formatEdgeSetCookie, identityHeadersOf, matchesDeploymentHost, normalizeHost, safeAppPath, signEdgeCookie, verifyEdgeCookie,
+} from './lib/edge-auth.js';
+export { APP_SCOPE, appResourceOf, INTERACTION_PATH, OIDC_PATH, START_PATH, type AppOAuthClientView } from './lib/oidc.js';

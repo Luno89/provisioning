@@ -1,7 +1,9 @@
 import { Router, type Request } from 'express';
 import type { Server as SocketServer } from 'socket.io';
+import { ignore } from '@koala/engine-core/failures';
 import { asyncRoute, at, type Database, type DeploymentMetadata, listAt, principalFrom } from '../../platform/index.js';
 import { APP_SETTINGS_SCHEMAS, NO_WEB_UI_APP_TYPES } from '../lib/app-schemas.js';
+import { appSsoOf } from '../lib/app-sso.js';
 import { deployRequestFrom } from '../lib/app-namespace.js';
 import { withoutDeploymentSecrets } from '../lib/deployment-secrets.js';
 import { validateAppSettings } from '../lib/app-settings-schema.js';
@@ -14,6 +16,7 @@ import type { ClusterService } from '../services/ClusterService.js';
 import type { AppExposureService } from '../services/AppExposureService.js';
 import type { TemporalBridge } from '../services/TemporalBridge.js';
 import type { ToolCallParsers } from '../../models/index.js';
+import { AppOAuthClientError, type AppOAuthClients } from '../../instances/index.js';
 
 export interface DeploymentsRouterDeps {
   appService: AppService;
@@ -23,6 +26,7 @@ export interface DeploymentsRouterDeps {
   toolCalling: Pick<ToolCallParsers, 'change'>;
   db: Database;
   io: SocketServer;
+  appOAuthClients?: Pick<AppOAuthClients, 'info' | 'list' | 'create' | 'revoke' | 'revokeForDeployment'> | undefined;
 }
 
 const idOf = (req: Request): string => String(req.params.id ?? '');
@@ -67,6 +71,9 @@ export function deploymentsRouter(deps: DeploymentsRouterDeps): Router {
   router.delete('/:id', asyncRoute(async (req, res) => {
     const dep = await appService.getById(idOf(req), userOf(req).id);
     if (!dep) return res.status(404).json({ error: 'Deployment not found' });
+    if (deps.appOAuthClients) {
+      await deps.appOAuthClients.revokeForDeployment(dep.id).catch(ignore('the deployment is being destroyed, so any leftover OAuth client can no longer reach a removed host'));
+    }
     const info = await temporalBridge.destroyApp(idOf(req));
     return res.status(202).json({
       message: 'Destroying app',
@@ -117,6 +124,64 @@ export function deploymentsRouter(deps: DeploymentsRouterDeps): Router {
       res.json(await appExposureService.updateExposurePath(idOf(req), path));
     } catch (err) {
       res.status(500).json({ error: (err as Error).message });
+    }
+  }));
+
+  router.put('/:id/public-access', asyncRoute(async (req, res) => {
+    try {
+      if (!(await appService.getById(idOf(req), userOf(req).id))) return res.status(404).json({ error: 'Deployment not found' });
+      const access = at(req.body, 'access');
+      if (access !== 'private' && access !== 'public') return res.status(400).json({ error: 'access must be "private" or "public"' });
+      res.json(await appExposureService.setPublicAccess(idOf(req), access));
+    } catch (err) {
+      res.status(500).json({ error: (err as Error).message });
+    }
+  }));
+
+  router.get('/:id/oauth-clients', asyncRoute(async (req, res) => {
+    const dep = await appService.getById(idOf(req), userOf(req).id);
+    if (!dep) return res.status(404).json({ error: 'Deployment not found' });
+    const sso = appSsoOf(dep.appType);
+    if (!deps.appOAuthClients) return res.json({ clients: [], supported: false, sso });
+    try {
+      const clients = (await deps.appOAuthClients.list(dep.id)).filter((client) => client.kind === 'app-api');
+      return res.json({ clients, supported: true, sso, ...deps.appOAuthClients.info(dep.id) });
+    } catch (err) {
+      const status = err instanceof AppOAuthClientError ? err.status : 502;
+      return res.status(status).json({ error: (err as Error).message });
+    }
+  }));
+
+  router.post('/:id/oauth-clients', asyncRoute(async (req, res) => {
+    const dep = await appService.getById(idOf(req), userOf(req).id);
+    if (!dep) return res.status(404).json({ error: 'Deployment not found' });
+    if (!deps.appOAuthClients) return res.status(503).json({ error: 'OAuth API clients require an instance connected to Koala root.' });
+    const rawName = at(req.body, 'name');
+    const name = typeof rawName === 'string' ? rawName.trim() : '';
+    if (!name || name.length > 80) return res.status(400).json({ error: 'name must be 1 to 80 characters' });
+    try {
+      const created = await deps.appOAuthClients.create({ deploymentId: dep.id, kind: 'app-api', name });
+      return res.status(201).set('Cache-Control', 'no-store').json(created);
+    } catch (err) {
+      const status = err instanceof AppOAuthClientError ? err.status : 502;
+      return res.status(status).json({ error: (err as Error).message });
+    }
+  }));
+
+  router.delete('/:id/oauth-clients/:clientId', asyncRoute(async (req, res) => {
+    const dep = await appService.getById(idOf(req), userOf(req).id);
+    if (!dep) return res.status(404).json({ error: 'Deployment not found' });
+    if (!deps.appOAuthClients) return res.status(503).json({ error: 'OAuth API clients require an instance connected to Koala root.' });
+    const clientId = String(req.params.clientId ?? '').trim();
+    if (!clientId) return res.status(400).json({ error: 'clientId is required' });
+    try {
+      const owned = (await deps.appOAuthClients.list(dep.id)).some((client) => client.clientId === clientId && client.kind === 'app-api');
+      if (!owned) return res.status(404).json({ error: 'OAuth client not found' });
+      await deps.appOAuthClients.revoke(clientId);
+      return res.json({ revoked: true });
+    } catch (err) {
+      const status = err instanceof AppOAuthClientError ? err.status : 502;
+      return res.status(status).json({ error: (err as Error).message });
     }
   }));
 

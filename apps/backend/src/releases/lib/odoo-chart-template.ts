@@ -1,3 +1,10 @@
+import { KOALA_EDGE_AUTH_FILES, KOALA_EDGE_AUTH_SECRET_NAME, KOALA_EDGE_AUTH_TOKEN_KEY } from '../../infrastructure/lib/app-sso.js';
+
+const indentBlock = (content: string, spaces: number): string => {
+  const pad = ' '.repeat(spaces);
+  return content.split('\n').map((line) => (line ? `${pad}${line}` : '')).join('\n');
+};
+
 export const ODOO_CHART_FILES: { path: string; content: string }[] = [
   {
     path: "deploy/chart/Chart.yaml",
@@ -203,6 +210,7 @@ export const ODOO_CHART_FILES: { path: string; content: string }[] = [
       "            - --db-filter=^odoo_{{ $slot }}$",
       "            - --no-database-list",
       "            - --proxy-mode",
+      "            - --load=base,web,koala_edge_auth",
       "            - --http-interface=0.0.0.0",
       "            - --workers={{ $root.Values.odoo.workers }}",
       "            - --data-dir=/var/lib/odoo",
@@ -214,6 +222,9 @@ export const ODOO_CHART_FILES: { path: string; content: string }[] = [
       "            - name: PASSWORD",
       "              valueFrom:",
       "                secretKeyRef: { name: {{ $name }}-vault, key: POSTGRES_PASSWORD }",
+      `            - name: ${KOALA_EDGE_AUTH_TOKEN_KEY}`,
+      "              valueFrom:",
+      `                secretKeyRef: { name: ${KOALA_EDGE_AUTH_SECRET_NAME}, key: ${KOALA_EDGE_AUTH_TOKEN_KEY}, optional: true }`,
       "          ports:",
       "            - containerPort: 8069",
       "          readinessProbe:",
@@ -224,10 +235,16 @@ export const ODOO_CHART_FILES: { path: string; content: string }[] = [
       "          volumeMounts:",
       "            - name: filestore",
       "              mountPath: /var/lib/odoo",
+      "            - name: edge-auth-addon",
+      "              mountPath: /mnt/extra-addons/koala_edge_auth",
+      "              readOnly: true",
       "      volumes:",
       "        - name: filestore",
       "          persistentVolumeClaim:",
       "            claimName: {{ $name }}-filestore",
+      "        - name: edge-auth-addon",
+      "          configMap:",
+      "            name: {{ $name }}-edge-auth-addon",
       "{{- end }}",
       "{{- end }}",
     ].join('\n') + '\n',
@@ -282,6 +299,18 @@ export const ODOO_CHART_FILES: { path: string; content: string }[] = [
       "                port: { number: 8069 }",
       "    {{- end }}",
       "{{- end }}",
+    ].join('\n') + '\n',
+  },
+  {
+    path: "deploy/chart/templates/edge-auth.yaml",
+    content: [
+      "apiVersion: v1",
+      "kind: ConfigMap",
+      "metadata:",
+      "  name: {{ include \"odoo-project.name\" . }}-edge-auth-addon",
+      "  labels: {{- include \"odoo-project.labels\" . | nindent 4 }}",
+      "data:",
+      ...Object.entries(KOALA_EDGE_AUTH_FILES).map(([name, body]) => `  ${name}: |\n${indentBlock(body.trimEnd(), 4)}`),
     ].join('\n') + '\n',
   },
 ];

@@ -69,6 +69,12 @@ export interface DeployAppArgs extends AppSettings {
   modelImage?: string | undefined;
   modelPreDownloaded?: boolean | undefined;
   openaiApiBaseUrl?: string | undefined;
+  edgeAuthEnabled?: boolean | undefined;
+  edgeAuthSecret?: string | undefined;
+  ssoOidcConfigUrl?: string | undefined;
+  ssoOidcClientId?: string | undefined;
+  ssoOidcClientSecret?: string | undefined;
+  ssoOidcRedirectUri?: string | undefined;
 }
 
 export interface DeployAppResult {
@@ -312,6 +318,12 @@ export async function DeployAppActivity(args: DeployAppArgs, steps: DeploySteps,
     dbTag: args.dbTag,
     tabbyModelSizeBytes,
     openaiApiBaseUrl: args.openaiApiBaseUrl,
+    edgeAuthEnabled: args.edgeAuthEnabled,
+    edgeAuthSecret: args.edgeAuthSecret,
+    ssoOidcConfigUrl: args.ssoOidcConfigUrl,
+    ssoOidcClientId: args.ssoOidcClientId,
+    ssoOidcClientSecret: args.ssoOidcClientSecret,
+    ssoOidcRedirectUri: args.ssoOidcRedirectUri,
     storageEnv,
   });
 

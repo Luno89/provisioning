@@ -89,7 +89,7 @@ const gone = async (): Promise<string | undefined> => (await root?.gone()) ?? (a
 let previousTag = '';
 
 const httpsSide = (host: string): Side => fetchSide(`https://${host}:${TLS_PORT}`, undefined, labFetch(join(work, 'ca.crt')));
-const https = async (host: string, path: string, init: { method?: string; body?: unknown; cookie?: string } = {}): Promise<Hop> => httpsSide(host)(path, init);
+const https = async (host: string, path: string, init: { method?: string; body?: unknown; cookie?: string; headers?: Record<string, string> } = {}): Promise<Hop> => httpsSide(host)(path, init);
 
 const json = <T>(answer: Hop): T => JSON.parse(answer.body) as T;
 
@@ -226,7 +226,46 @@ async function main(): Promise<void> {
     const read = json<{ content: string }>(await onInstance(`/api/projects/${c.projectId}/files/content?path=${encodeURIComponent(c.repoFile)}`));
     assert.ok(read.content.endsWith(`${mark}\n`), 'the repository does not hold the commit');
   };
-  const appAnswers = () => until(`the app at https://${appHost}`, async () => { const answer = await https(appHost, '/'); return answer.status < 400 ? true : waiting(`${answer.status}: ${answer.body.slice(0, 200)}`); }, gone);
+  const edgeSignIn = async (host: string): Promise<string> => {
+    const start = await until(`edge handoff redirect at https://${host}`, async () => {
+      const answer = await https(host, '/', { headers: { accept: 'text/html' } });
+      return answer.status === 302 && answer.location.includes('/api/edge/start?')
+        ? answer
+        : waiting(`${answer.status} loc=${answer.location || 'none'}: ${answer.body.slice(0, 120)}`);
+    }, gone);
+    const startUrl = new URL(start.location);
+    const handoff = await onInstance(`${startUrl.pathname}${startUrl.search}`);
+    assert.equal(handoff.status, 302, `edge start did not hand off: ${handoff.status} ${handoff.body}`);
+    const cbUrl = new URL(handoff.location);
+    const cb = await https(host, `${cbUrl.pathname}${cbUrl.search}`);
+    assert.equal(cb.status, 302, `edge callback answered ${cb.status}: ${cb.body}`);
+    const edgeLine = cb.setCookies.find((line) => /^__Host-koala_edge=/.test(line)) ?? '';
+    assert.ok(edgeLine.startsWith('__Host-koala_edge='), `edge callback set no __Host-koala_edge cookie: ${cb.setCookies.join(' | ')}`);
+    return edgeLine.split(';')[0]!;
+  };
+  const appAnswers = async (mode: 'any' | 'edge' = 'any') => {
+    if (mode === 'edge') {
+      await until(`unauthenticated API refused at https://${appHost}`, async () => {
+        const answer = await https(appHost, '/', { headers: { accept: 'application/json' } });
+        return answer.status === 401 ? true : waiting(`${answer.status}: ${answer.body.slice(0, 120)}`);
+      }, gone);
+      const edgeCookie = await edgeSignIn(appHost);
+      await until(`the app at https://${appHost} with edge cookie`, async () => {
+        const answer = await https(appHost, '/', { cookie: edgeCookie, headers: { accept: 'text/html' } });
+        return answer.status < 400 ? true : waiting(`${answer.status}: ${answer.body.slice(0, 200)}`);
+      }, gone);
+      return;
+    }
+    let edgeCookie = '';
+    await until(`the app at https://${appHost}`, async () => {
+      const answer = await https(appHost, '/', edgeCookie ? { cookie: edgeCookie, headers: { accept: 'text/html' } } : { headers: { accept: 'text/html' } });
+      if (answer.status === 302 && answer.location.includes('/api/edge/start?')) {
+        edgeCookie = await edgeSignIn(appHost);
+        return waiting('completed edge sign-in, retrying');
+      }
+      return answer.status < 400 ? true : waiting(`${answer.status}: ${answer.body.slice(0, 200)}`);
+    }, gone);
+  };
   const sandboxedRun = async (id: string) => {
     const saved = await onInstance(`/api/procedures/${id}`, { method: 'PUT', body: SANDBOX_PROCEDURE(id) });
     assert.equal(saved.status, 200, saved.body);
@@ -794,7 +833,7 @@ async function main(): Promise<void> {
     note(`the agent went from ${previousAgent.slice(0, 12)} to ${candidateTag}'s ${served.slice(0, 12)} (${candidateAgentVersion}) as pid ${after.pid}, and kept ${previousAgent.slice(0, 12)} in ${AGENT_DIR}.previous`);
   }
 
-  await appAnswers();
+  await appAnswers('edge');
   (await repositoryWorks(`upgraded to ${candidateTag}`));
   await sandboxedRun('release-live-upgraded');
   const settled = await checkIn('check-in-upgraded');
@@ -816,7 +855,6 @@ async function main(): Promise<void> {
   await sh(root, `printf '%s\\n' 'FROM 127.0.0.1:5000/${IMAGE_REPO}:${candidateTag}' 'ENTRYPOINT ["sh", "-c", "if [ \\"$1\\" = backend ]; then echo broken release on purpose >&2; exit 1; fi; exec tini -- entrypoint \\"$@\\"", "--"]' | sudo docker build -q -t 127.0.0.1:5000/${IMAGE_REPO}:${brokenTag} - >/dev/null && sudo docker push -q 127.0.0.1:5000/${IMAGE_REPO}:${brokenTag} >/dev/null`);
   const brokenDigest = (await sh(root, `curl -fsSI -H 'Accept: ${MANIFESTS}' http://127.0.0.1:5000/v2/${IMAGE_REPO}/manifests/${brokenTag} | tr -d '\\r' | sed -n 's/^[Dd]ocker-[Cc]ontent-[Dd]igest: *//p'`)).trim();
   assert.match(brokenDigest, /^sha256:[0-9a-f]{64}$/, `root's registry gives no digest for ${brokenTag}`);
-  await sh(root, `sudo cp ${REPO_DIR}/apps/backend/data/instance-charts/${candidateTag}.tgz ${REPO_DIR}/apps/backend/data/instance-charts/${brokenTag}.tgz`);
   await sh(root, `sudo sed -i -e 's|^INSTANCE_IMAGE_TAG=.*|INSTANCE_IMAGE_TAG=${brokenTag}|' -e 's|^INSTANCE_IMAGE_DIGEST=.*|INSTANCE_IMAGE_DIGEST=${brokenDigest}|' ${REPO_DIR}/apps/backend/.env && sudo systemctl restart nowrinkles`);
   await until('root answering with the newer release', rootAnswers, gone);
   await sh(instance, `curl -fsSL ${ROOT_URL}/api/instances/chart.tgz -o /tmp/current-chart.tgz`);
@@ -848,7 +886,7 @@ async function main(): Promise<void> {
   assert.ok(failedState.detail?.startsWith(`${UPGRADE_WORDS.rolledBack(brokenTag, candidateTag)}: `), `root shows ${failedState.detail}`);
   assert.ok(!failedState.detail?.includes('ImagePullBackOff'), `the broken release failed to pull instead of crashing after starting: ${failedState.detail}`);
   c.cookie = await handoff();
-  await appAnswers();
+  await appAnswers('edge');
   note(`after the failed upgrade: root shows it failed and rolled back, and sign-in through root, the handoff and the app's address still work`);
   const helmHistory = await helm('history instance');
   note(helmHistory.trim().split('\n').slice(-4).join('\n  '));

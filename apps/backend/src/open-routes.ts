@@ -1,7 +1,7 @@
 import { ACCOUNT_OPEN, AUTH_OPEN, PASSWORD_OPEN } from './accounts/index.js';
 import { CHECKS_OPEN } from './checks/index.js';
 import { SHARE_OPEN } from './files/index.js';
-import { IDENTITY_OPEN, INSTANCES_OPEN, ROOT_CLIENT_OPEN, SIGN_IN_OPEN } from './instances/index.js';
+import { EDGE_AUTH_OPEN, IDENTITY_OPEN, INSTANCES_OPEN, ROOT_CLIENT_OPEN, SIGN_IN_OPEN } from './instances/index.js';
 import { ACCOUNT_MACHINES_OPEN, MACHINES_OPEN } from './machines/index.js';
 import type { OpenMount, PlatformRole } from './platform/index.js';
 
@@ -21,6 +21,7 @@ const BY_ROLE: Record<PlatformRole, readonly OpenMount[]> = {
   ],
   instance: [
     { mount: '/auth', routes: SIGN_IN_OPEN },
+    { mount: '/edge', routes: EDGE_AUTH_OPEN },
     { mount: '/checks', routes: CHECKS_OPEN },
     { mount: '/share', routes: SHARE_OPEN },
   ],

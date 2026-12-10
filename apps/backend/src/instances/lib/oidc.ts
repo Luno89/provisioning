@@ -14,13 +14,18 @@ export const START_PATH = '/api/auth/oidc/start';
 export const CALLBACK_PATH = '/api/auth/oidc/callback';
 export const BACKCHANNEL_PATH = '/api/auth/oidc/backchannel-logout';
 export const KOALA_SCOPE = 'koala';
+export const PROFILE_SCOPE = 'profile';
 export const SERVICE_SCOPE = 'koala:service';
+export const APP_SCOPE = 'koala:app';
 export const SIGN_IN_SCOPES = ['openid', 'email', 'offline_access', KOALA_SCOPE] as const;
+export const APP_SSO_SCOPES = ['openid', 'email', PROFILE_SCOPE, 'offline_access', KOALA_SCOPE] as const;
 export const KOALA_CLAIMS = 'koala_claims';
 export const CLAIMS_SECONDS = 20 * 60;
 export const SESSION_SECONDS = 14 * 24 * 60 * 60;
 export const SERVICE_TOKEN_SECONDS = 5 * 60;
+export const APP_TOKEN_SECONDS = 15 * 60;
 export const SIGNING_ALG = 'Ed25519';
+export const RSA_SIGNING_ALG = 'RS256';
 export const LOGOUT_EVENT = 'http://schemas.openid.net/event/backchannel-logout';
 export const LOGOUT_TYP = 'logout+jwt';
 export const LOGOUT_TOKEN_SECONDS = 120;
@@ -33,8 +38,67 @@ export const MACHINE_TOKEN_SECONDS = 5 * 60;
 export const ACCESS_JWT_TYP = 'at+jwt';
 export const REGISTRATION_POLICY = 'koala-instance';
 export const runResourceOf = (clientId: string): string => `urn:koala:instance:${clientId}`;
+export const appResourceOf = (instanceId: string, deploymentId: string): string => `urn:koala:app:${instanceId}:${deploymentId}`;
 
-export type ClientKind = 'instance' | 'machine' | 'machine-metrics' | 'root-web';
+export type ClientKind = 'instance' | 'machine' | 'machine-metrics' | 'root-web' | 'app-api' | 'app-sso';
+
+export interface RsaPrivateJwk {
+  kty: 'RSA';
+  kid: string;
+  n: string;
+  e: string;
+  d: string;
+  p: string;
+  q: string;
+  dp: string;
+  dq: string;
+  qi: string;
+}
+
+export interface AppOAuthClient {
+  clientId: string;
+  instanceId: string;
+  deploymentId: string;
+  ownerId: string;
+  kind: 'app-api' | 'app-sso';
+  name: string;
+  secretEncrypted: string;
+  authMethod?: 'client_secret_basic' | 'client_secret_post' | undefined;
+  redirectUris?: string[] | undefined;
+  createdAt: string;
+}
+
+export interface AppOAuthClientView {
+  clientId: string;
+  deploymentId: string;
+  kind: 'app-api' | 'app-sso';
+  name: string;
+  redirectUris?: string[] | undefined;
+  resource?: string | undefined;
+  createdAt: string;
+}
+
+export function generateRsaSigningJwk(): RsaPrivateJwk {
+  const { privateKey, publicKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const exported = privateKey.export({ format: 'jwk' }) as Record<string, string>;
+  return {
+    kty: 'RSA',
+    kid: kidOf(publicKey),
+    n: exported.n!,
+    e: exported.e!,
+    d: exported.d!,
+    p: exported.p!,
+    q: exported.q!,
+    dp: exported.dp!,
+    dq: exported.dq!,
+    qi: exported.qi!,
+  };
+}
+
+export function rsaSigningJwkShaped(value: unknown): value is RsaPrivateJwk {
+  const jwk = value as Partial<RsaPrivateJwk> | undefined;
+  return jwk?.kty === 'RSA' && typeof jwk.kid === 'string' && typeof jwk.n === 'string' && typeof jwk.e === 'string' && typeof jwk.d === 'string';
+}
 
 export interface RegisteringClient {
   kind: 'instance' | 'machine';
@@ -211,9 +275,40 @@ export const metricsClientMetadata = (machine: { id: string; ownerId: string; se
   koala_owner: machine.ownerId,
 });
 
+export const appApiClientMetadata = (client: { clientId: string; ownerId: string; instanceId: string; deploymentId: string; secret: string; authMethod?: 'client_secret_basic' | 'client_secret_post' | undefined }): Record<string, unknown> => ({
+  client_id: client.clientId,
+  client_secret: client.secret,
+  token_endpoint_auth_method: client.authMethod ?? 'client_secret_basic',
+  grant_types: ['client_credentials'],
+  response_types: [],
+  redirect_uris: [],
+  scope: APP_SCOPE,
+  koala_kind: 'app-api',
+  koala_owner: client.ownerId,
+  koala_instance: client.instanceId,
+  koala_deployment: client.deploymentId,
+});
+
+export const appSsoClientMetadata = (client: { clientId: string; ownerId: string; instanceId: string; deploymentId: string; secret: string; redirectUris: readonly string[]; authMethod?: 'client_secret_basic' | 'client_secret_post' | undefined; signingAlg?: 'RS256' | 'Ed25519' | undefined }): Record<string, unknown> => ({
+  client_id: client.clientId,
+  client_secret: client.secret,
+  token_endpoint_auth_method: client.authMethod ?? 'client_secret_basic',
+  grant_types: ['authorization_code', 'refresh_token'],
+  response_types: ['code'],
+  redirect_uris: [...client.redirectUris],
+  scope: APP_SSO_SCOPES.join(' '),
+  id_token_signed_response_alg: client.signingAlg ?? RSA_SIGNING_ALG,
+  koala_kind: 'app-sso',
+  koala_owner: client.ownerId,
+  koala_instance: client.instanceId,
+  koala_deployment: client.deploymentId,
+});
+
 export function signInRefusal(client: { kind: ClientKind; owner?: string | undefined }, accountId: string): string | undefined {
   if (client.kind === 'machine' || client.kind === 'machine-metrics') return 'a machine signs no one in';
+  if (client.kind === 'app-api') return 'an API client signs no one into a browser';
   if (client.kind === 'instance' && client.owner !== accountId) return 'this instance belongs to someone else';
+  if (client.kind === 'app-sso' && client.owner !== accountId) return 'this app belongs to someone else';
   return undefined;
 }
 

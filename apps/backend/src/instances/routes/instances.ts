@@ -1,6 +1,7 @@
 import { Router, type NextFunction, type Request, type RequestHandler, type Response } from 'express';
 import { mailProblem, MailError, type MailReputation, type MailService, allowed, asyncRoute, principalFrom, type OpenRoute } from '../../platform/index.js';
 import type { InstanceService, StatusReport } from '../services/InstanceService.js';
+import type { RootProvider } from '../services/RootProvider.js';
 import type { DependencyWatch } from '../services/DependencyWatch.js';
 import type { InstanceMailLimit } from '../services/InstanceMailLimit.js';
 import { heldBackMail } from '../lib/instance-mail-limit.js';
@@ -23,7 +24,7 @@ const answer = <T,>(res: Response, outcome: { ok: true; value: T } | { ok: false
 
 const notifyOf = (req: Request): unknown => ((req.body ?? {}) as { notifyWhenUnreachable?: unknown }).notifyWhenUnreachable;
 
-export const INSTANCES_OPEN: readonly OpenRoute[] = ['/chart.tgz', '/chart/:file', '/release', '/status', '/addresses', '/updates', '/release-findings', '/groups', '/groups/check', '/groups/:projectId', '/watch', '/mail', '/owner-removal', '/setup-again'];
+export const INSTANCES_OPEN: readonly OpenRoute[] = ['/chart.tgz', '/chart/:file', '/release', '/status', '/addresses', '/updates', '/release-findings', '/groups', '/groups/check', '/groups/:projectId', '/watch', '/mail', '/owner-removal', '/setup-again', '/app-clients', '/app-clients/:clientId', '/app-clients/deployment/:deploymentId'];
 
 export type MyKoalaAction = 'set-up-again';
 
@@ -38,6 +39,7 @@ export function instancesRouter(deps: {
   dependencies?: Pick<DependencyWatch, 'view' | 'check' | 'forRelease'> | undefined;
   mailReputation?: Pick<MailReputation, 'view' | 'check'> | undefined;
   ownerRemoval?: OwnerRemovalAtRoot | undefined;
+  appClients?: Pick<RootProvider, 'createAppClient' | 'listAppClients' | 'revokeAppClient' | 'revokeDeploymentAppClients'> | undefined;
 }): Router {
   const router = Router();
 
@@ -223,6 +225,63 @@ export function instancesRouter(deps: {
     const progress = ((req.body ?? {}) as { progress?: unknown }).progress;
     if (!isDeletionProgress(progress)) return res.status(400).json({ error: 'send progress: how the removal stands, its seq, phase, work and parts' });
     return answer(res, await deps.ownerRemoval!.told(ownerId, progress));
+  }));
+
+  router.get('/app-clients', asyncRoute(async (req: Request, res: Response) => {
+    if (!deps.appClients) return res.status(404).json({ error: 'this server issues no app OAuth clients' });
+    const { instanceId, credential } = credentialOf(req);
+    const owner = await deps.instances.ownerOf(instanceId, credential);
+    if (!owner.ok) return res.status(owner.status).json({ error: owner.error });
+    const deploymentId = typeof req.query.deploymentId === 'string' && req.query.deploymentId ? req.query.deploymentId : undefined;
+    return res.json({ clients: await deps.appClients.listAppClients(instanceId, deploymentId) });
+  }));
+
+  router.post('/app-clients', asyncRoute(async (req: Request, res: Response) => {
+    if (!deps.appClients) return res.status(404).json({ error: 'this server issues no app OAuth clients' });
+    const { instanceId, credential } = credentialOf(req);
+    const owner = await deps.instances.ownerOf(instanceId, credential);
+    if (!owner.ok) return res.status(owner.status).json({ error: owner.error });
+    const body = (req.body ?? {}) as { deploymentId?: unknown; kind?: unknown; name?: unknown; redirectUris?: unknown; authMethod?: unknown };
+    if (typeof body.deploymentId !== 'string' || !body.deploymentId.trim()) return res.status(400).json({ error: 'send "deploymentId"' });
+    if (body.kind !== 'app-api' && body.kind !== 'app-sso') return res.status(400).json({ error: 'send "kind" as "app-api" or "app-sso"' });
+    const name = typeof body.name === 'string' && body.name.trim() ? body.name.trim().slice(0, 80) : body.kind;
+    const authMethod = body.authMethod === 'client_secret_post' || body.authMethod === 'client_secret_basic' ? body.authMethod : undefined;
+    let redirectUris: string[] | undefined;
+    if (body.kind === 'app-sso') {
+      if (!Array.isArray(body.redirectUris) || body.redirectUris.length === 0 || !body.redirectUris.every((u): u is string => typeof u === 'string' && /^https?:\/\//.test(u))) {
+        return res.status(400).json({ error: 'send "redirectUris" as a non-empty list of http(s) URLs' });
+      }
+      redirectUris = body.redirectUris;
+    }
+    const created = await deps.appClients.createAppClient({
+      instanceId,
+      ownerId: owner.value.ownerId,
+      deploymentId: body.deploymentId.trim(),
+      kind: body.kind,
+      name,
+      authMethod,
+      redirectUris,
+    });
+    return res.status(201).json(created);
+  }));
+
+  router.delete('/app-clients/:clientId', asyncRoute(async (req: Request, res: Response) => {
+    if (!deps.appClients) return res.status(404).json({ error: 'this server issues no app OAuth clients' });
+    const { instanceId, credential } = credentialOf(req);
+    const owner = await deps.instances.ownerOf(instanceId, credential);
+    if (!owner.ok) return res.status(owner.status).json({ error: owner.error });
+    const deleted = await deps.appClients.revokeAppClient(instanceId, String(req.params.clientId ?? ''));
+    if (!deleted) return res.status(404).json({ error: 'no such app OAuth client' });
+    return res.json({ revoked: true });
+  }));
+
+  router.delete('/app-clients/deployment/:deploymentId', asyncRoute(async (req: Request, res: Response) => {
+    if (!deps.appClients) return res.status(404).json({ error: 'this server issues no app OAuth clients' });
+    const { instanceId, credential } = credentialOf(req);
+    const owner = await deps.instances.ownerOf(instanceId, credential);
+    if (!owner.ok) return res.status(owner.status).json({ error: owner.error });
+    const deleted = await deps.appClients.revokeDeploymentAppClients(instanceId, String(req.params.deploymentId ?? ''));
+    return res.json({ deleted });
   }));
 
   return router;

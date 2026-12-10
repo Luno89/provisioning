@@ -10,6 +10,7 @@ import type { GiteaService } from '../../projects/index.js';
 import type { InfisicalService } from '../services/InfisicalService.js';
 import type { TemporalBridge } from '../services/TemporalBridge.js';
 import type { ToolCallParsers } from '../../models/index.js';
+import type { AppOAuthClients } from '../../instances/index.js';
 import { backupRouter } from '../routes/backup.js';
 import { clustersRouter } from '../routes/clusters.js';
 import { credentialsRouter } from '../routes/credentials.js';
@@ -61,6 +62,7 @@ export interface InfrastructureWiringDeps {
   worker: WorkerService;
   registry: RegistryService;
   gitModules: GitModuleService;
+  appOAuthClients?: AppOAuthClients | undefined;
 }
 
 const adminOnly = (operatorOnly: RequestHandler, router: Router): Router => Router().use(operatorOnly, router);
@@ -76,7 +78,7 @@ export function wireInfrastructure(deps: InfrastructureWiringDeps): void {
     giteaService: deps.gitea, infisicalService: deps.infisical,
   }));
   tenant.use('/api/deployments', deploymentsRouter({
-    appService: deps.apps, clusterService: deps.clusters, appExposureService: deps.exposure, temporalBridge: deps.temporalBridge, toolCalling: deps.toolCalling, db, io,
+    appService: deps.apps, clusterService: deps.clusters, appExposureService: deps.exposure, temporalBridge: deps.temporalBridge, toolCalling: deps.toolCalling, db, io, appOAuthClients: deps.appOAuthClients,
   }));
   tenant.use('/api/pending-approvals', pendingApprovalsRouter({ db }));
   tenant.use('/api/vps-catalog', vpsCatalogRouter({ vpsCatalogService: deps.vpsCatalog, operatorOnly: deps.operatorOnly }));

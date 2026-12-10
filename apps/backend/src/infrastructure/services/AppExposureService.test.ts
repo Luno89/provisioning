@@ -159,6 +159,29 @@ describe('exposing an app publicly, at an address root routes to the edge', () =
     await service.syncExposedApps();
     expect(await stored()).toMatchObject({ publicHostname: 'shop-luno.koala.dev', publicExposureUrl: 'https://shop.luno.koala.dev' });
   });
+  it('defaults public exposure to private with forward_auth and toggles cleanly between public and private', async () => {
+    domain = 'koala.dev';
+    const { service, site, stored, edge } = await setUp([app({ appType: 'odoo-project', ownerId: 'bo' })]);
+    const exposed = await service.exposePublic('d1abcdef');
+    expect(exposed.publicAccess).toBe('private');
+    expect(typeof exposed.edgeAuthSecret).toBe('string');
+    expect((exposed.edgeAuthSecret ?? '').length).toBeGreaterThanOrEqual(32);
+    expect(site('shop-d1abcd.public.caddy')).toContain('forward_auth 127.0.0.1:3001');
+    expect(site('shop-d1abcd-preview.public.caddy')).toContain('forward_auth 127.0.0.1:3001');
+
+    const opened = await service.setPublicAccess('d1abcdef', 'public');
+    expect(opened.publicAccess).toBe('public');
+    expect(site('shop-d1abcd.public.caddy')).not.toContain('forward_auth');
+    expect(site('shop-d1abcd.public.caddy')).toContain('header_up -X-Koala-Email');
+    expect(site('shop-d1abcd-preview.public.caddy')).not.toContain('forward_auth');
+    expect(edge?.reloads).toBe(2);
+
+    const locked = await service.setPublicAccess('d1abcdef', 'private');
+    expect(locked.publicAccess).toBe('private');
+    expect((await stored()).edgeAuthSecret).toBe(exposed.edgeAuthSecret);
+    expect(site('shop-d1abcd.public.caddy')).toContain('forward_auth 127.0.0.1:3001');
+    expect(edge?.reloads).toBe(3);
+  });
 });
 
 describe('the path an app\'s link opens at', () => {

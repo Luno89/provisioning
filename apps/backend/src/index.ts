@@ -32,7 +32,7 @@ import { wireMonitoring } from './monitoring/wiring/monitoring.js';
 import { wireInfrastructure } from './infrastructure/wiring/infrastructure.js';
 import { wireAccounts } from './accounts/wiring/accounts.js';
 import { InstanceSide, wireInstances } from './instances/wiring/instances.js';
-import { machineTokensCheckedBy, rootProviderFor, rootSignInFor, rootTokenOf, rootWebSignInFor, runBearersFor, toOwnProvider } from './instances/wiring/sign-in.js';
+import { ensureRsaSigningKey, machineTokensCheckedBy, rootProviderFor, rootSignInFor, rootTokenOf, rootWebSignInFor, runBearersFor, toOwnProvider } from './instances/wiring/sign-in.js';
 import { projectsCore, wireProjects } from './projects/wiring/projects.js';
 import { refuseWebhookOfDeletingProjects, refuseWorkOfDeletingProjects } from './projects/wiring/deleting-refusals.js';
 import { engineCore, wireEngine, startEngineStream } from './engine/wiring/engine.js';
@@ -46,7 +46,7 @@ import { onKoalasCluster } from './engine-host/sandboxes/kube.js';
 import { runClosedVia, runLifeVia } from './engine-host/temporal/run-cancellation.js';
 import { askDevice, dropDevice, localAgentStatus, tellDevice, machineTelemetry } from './machines/index.js';
 import { machineSides } from './machines/wiring/sides.js';
-import { generateIdentityKey, identityKeysFrom, IdentityService, INTERACTION_PATH, InstanceReach, InstanceReporter, OIDC_PATH, START_PATH } from './instances/index.js';
+import { AppOAuthClients, EdgeAuthService, edgeAuthRouter, generateIdentityKey, identityKeysFrom, IdentityService, INTERACTION_PATH, InstanceReach, InstanceReporter, OIDC_PATH, START_PATH } from './instances/index.js';
 import { chatTemplatesOverHttp, modelsRouter, ModelService, servedWindowsOverHttp, ToolCallParsers, toolCallParsersRouter } from './models/index.js';
 
 import {
@@ -129,7 +129,8 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
   const instanceReach = new InstanceReach(settings.reach);
   const webKeys = identityKeysFrom(generateIdentityKey());
   const machineTokens = machineTokensCheckedBy(() => machineAccounts);
-  const rootProvider = rootProviderFor({ role, publicUrl: PUBLIC_URL, keys, db, proxied: production, reach: instanceReach, webKeys, machineTokens });
+  const rsaSigning = role.role === 'root' && role.signing ? await ensureRsaSigningKey(db.instances, keys.data) : undefined;
+  const rootProvider = rootProviderFor({ role, publicUrl: PUBLIC_URL, keys, db, proxied: production, reach: instanceReach, webKeys, machineTokens, rsaSigning });
   if (rootProvider) revocations.listen((revoked) => rootProvider.revoke(revoked));
   const browserSessions = browserSessionsFor(role.role, PUBLIC_URL, { store: db.platform, secret: keys.session });
   const servedAt = (): string => {
@@ -180,10 +181,13 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
   const instanceReporter = role.role === 'instance' && role.instance && rootToken
     ? new InstanceReporter({ root: { url: role.instance.rootUrl, instanceId: role.instance.id, token: rootToken } })
     : undefined;
+  let appOAuthClients: AppOAuthClients | undefined;
   const appExposureService = new AppExposureService(db, clusterService, io, {
     edge: instanceSide.edge,
     groupOf: async (dep) => (dep.gitappProjectId ? db.projects.getProjectGroup(dep.gitappProjectId) : undefined),
     domain: () => (isOff(settings.ingressDomain) ? undefined : settings.ingressDomain),
+    authBackend: `127.0.0.1:${port}`,
+    oauthClients: () => appOAuthClients,
   });
   const clusterProxyService = sharedClusterProxy(clusterAccess);
   const telemetrySink = collectorSink({
@@ -231,7 +235,7 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
   const modelService = new ModelService(db, appService, clusterService, clusterProxyService, servedWindowsOverHttp(), keys.data, settings.endpointRules);
 
   const toolCallParsers = new ToolCallParsers({ store: db.models, templates: chatTemplatesOverHttp(settings.tests.huggingFaceUrl), savedToken: savedHuggingFaceTokenOf(db.accounts, keys.data) });
-  const temporalBridge = new TemporalBridge(db, path.join(settings.dataDir, 'logs'), io, keys.data, clusterService, { dependencies, toolCalling: toolCallParsers, memoryIndex: memoryIndexReachOf(memoryIndexOf(tenantServices, role.role), dependencies) });
+  const temporalBridge = new TemporalBridge(db, path.join(settings.dataDir, 'logs'), io, keys.data, clusterService, { dependencies, toolCalling: toolCallParsers, memoryIndex: memoryIndexReachOf(memoryIndexOf(tenantServices, role.role), dependencies), rootUrl: role.instance?.rootUrl });
   if (tenants) {
     await keepTrying('⚠️ Temporal is not connected yet, so work that needs it is refused until it is', async () => {
       await temporalBridge.start();
@@ -312,11 +316,12 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
     legacyHeaders: false,
     message: { error: rule.said },
     skipSuccessfulRequests: rule.countsOnlyFailures,
-    skip: (req) => ruleFor(req.path)?.name !== rule.name,
+    skip: (req) => req.path === '/edge/auth' || ruleFor(req.path)?.name !== rule.name,
   }));
   app.use('/api', ...limited);
   app.use(OIDC_PATH, ...limited);
   const sameSiteOnly: express.RequestHandler = (req, res, next) => {
+    if (req.path === '/edge/auth') return next();
     const refused = crossSiteRefusal(req.method, { host: req.headers.host, origin: req.headers.origin, fetchSite: req.get('sec-fetch-site') }, ours);
     if (refused) return res.status(403).json({ error: `Refused: ${refused}` });
     next();
@@ -368,6 +373,26 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
     instanceArrived, installs: koalaInstalls, stopsNaming,
     ownerRemoval: { removing: (ownerId) => accountRemoval().ownerRemoving(ownerId), told: (ownerId, progress) => accountRemoval().koalaTold(ownerId, progress) },
   });
+  const edgeAuth = signsInThroughRoot(role.role)
+    ? new EdgeAuthService({
+      db,
+      sessionSecret: keys.session,
+      dataKey: keys.data,
+      publicUrl: PUBLIC_URL,
+      claims: claimSettings,
+      checkAppToken: (token, deploymentId) => rootSignIn.checkAppToken(token, deploymentId),
+    })
+    : undefined;
+  if (edgeAuth) {
+    revocations.listen((event) => edgeAuth.recordUserRevocation(event));
+    app.use('/api/edge', edgeAuthRouter({ edgeAuth, auth, sessions: browserSessions }));
+  }
+  appOAuthClients = role.instance && rootToken
+    ? new AppOAuthClients(
+      { rootUrl: role.instance.rootUrl, instanceId: role.instance.id, token: rootToken },
+      edgeAuth ? (clientId) => edgeAuth.recordClientRevocation(clientId) : undefined,
+    )
+    : undefined;
   late.instances = instancesWiring;
   const people = async () => (await db.accounts.getUsers()).filter((user) => !user.space).map((user) => auth.principalFor(user));
   const { monitoring } = wireMonitoring({ machineStatus: localAgentStatus, tenant, app, operatorOnly: requireOperator('administer'), db, role, io, clusters: clusterService, proxy: clusterProxyService, notices, notifications, push, mail, people });
@@ -376,7 +401,7 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
     tenant, operatorOnly: requireOperator('administer'), db, io, dataKey: keys.data, sessionKey: keys.session, publicUrl: PUBLIC_URL, appUrl: APP_URL, openRouterUrl: settings.tests.openRouterUrl, googleDrive: settings.operator.googleDrive, repoRoot: path.join(__dirname, '../../..'),
     credentials: credentialService, clusters: clusterService, apps: appService, proxy: clusterProxyService,
     temporalBridge, toolCalling: toolCallParsers, gitea: giteaService, infisical: infisicalService, exposure: appExposureService,
-    vpsCatalog: vpsCatalogService, worker: workerService, registry: registryService, gitModules: gitModuleService,
+    vpsCatalog: vpsCatalogService, worker: workerService, registry: registryService, gitModules: gitModuleService, appOAuthClients,
   });
 
   const getOwnedProject = async (id: string, principal: Principal) => {

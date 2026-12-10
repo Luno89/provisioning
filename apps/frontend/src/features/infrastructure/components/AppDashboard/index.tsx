@@ -2,6 +2,7 @@ import { TypedTag } from '../AppDeployWizard/TypedTag';
 import { useState, useRef, useEffect } from 'react';
 import { Activity, AlertTriangle, Box, Check, Cpu, Database, ExternalLink, FileText, Gauge, HardDrive, Layers, Loader2, Puzzle, RefreshCw, Server, Settings, Shield, Terminal, Trash2, X, Zap } from 'lucide-react';
 import { AppSignInReveal } from './AppSignInReveal';
+import { AppAccessPanel } from './AppAccessPanel';
 import { signsIn } from '../../lib/app-sign-in';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import {
@@ -774,7 +775,7 @@ export default function AppDashboard({
                  <div>
                    <h4 className="text-xl font-bold mb-2 flex items-center gap-2"><Zap className="text-blue-400" size={20} /> Network Exposure</h4>
                    <p className="text-slate-400 text-sm leading-relaxed max-w-2xl">
-                     Expose this app on this computer at its own .localhost address, with no sign-in in front of it, or publicly at its own address where this instance has a domain. Either or both.
+                     Expose this app on this computer at its own .localhost address, or publicly at its own address protected by Koala sign-in by default (with an option to make it public).
                    </p>
                  </div>
 
@@ -842,7 +843,9 @@ export default function AppDashboard({
                                 <ExternalLink size={16} className="opacity-70 group-hover:opacity-100 transition-opacity" />
                               </a>
                             </div>
-                            <span className="text-[10px] font-bold px-3 py-1 rounded-full bg-green-500/10 text-green-400 border border-green-500/20 uppercase tracking-wider">Active</span>
+                            <span className="text-[10px] font-bold px-3 py-1 rounded-full bg-green-500/10 text-green-400 border border-green-500/20 uppercase tracking-wider">
+                              {currentDeployment.publicAccess === 'public' ? 'Public' : 'Private'}
+                            </span>
                           </div>
                         )}
                         {currentDeployment.isExposedLocally && currentDeployment.localExposureUrl && (
@@ -896,6 +899,7 @@ export default function AppDashboard({
                             Edit the sub-path appended to the exposure URL (e.g. <code>/web/database/selector</code>). Saves automatically on blur or pressing Enter.
                           </span>
                         </div>
+                        <AppAccessPanel deployment={currentDeployment} />
                       </div>
                     )}
                  </div>

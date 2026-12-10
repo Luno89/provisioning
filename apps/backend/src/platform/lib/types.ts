@@ -116,10 +116,15 @@ export interface DeploymentMetadata extends AppSettings {
   isExposedLocally?: boolean;
   localExposureUrl?: string;
   isExposedPublicly?: boolean;
+  publicAccess?: 'private' | 'public';
   publicExposureUrl?: string;
   previewLocalUrl?: string;
   previewPublicUrl?: string;
   publicHostname?: string;
+  edgeAuthSecret?: string;
+  ssoMode?: 'trusted-header' | 'oidc' | 'app-own' | 'edge-only';
+  ssoClientId?: string;
+  ssoClientSecret?: string;
   lastLogPath?: string;
   modules?: string[];
   storage?: Record<string, string>;

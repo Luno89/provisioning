@@ -7,6 +7,7 @@ export interface NavidromeNativeConfig extends VpnConfig {
   readonly dataStorage?: string;
   readonly musicStorage?: string;
   readonly serviceType?: string;
+  readonly edgeAuthEnabled?: boolean;
 }
 
 export class NavidromeNativeApp extends Construct {
@@ -68,6 +69,10 @@ export class NavidromeNativeApp extends Construct {
             { name: "ND_DATAFOLDER", value: "/data" },
             { name: "ND_MUSICFOLDER", value: "/music" },
             { name: "ND_PORT", value: "4533" },
+            ...(config.edgeAuthEnabled ? [
+              { name: "ND_EXTAUTH_USERHEADER", value: "X-Koala-Email" },
+              { name: "ND_EXTAUTH_TRUSTEDSOURCES", value: "*" },
+            ] : []),
           ],
           port: [{ containerPort: 4533 }],
           volumeMount: [

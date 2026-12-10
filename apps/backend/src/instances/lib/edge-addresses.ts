@@ -1,3 +1,5 @@
+import { EDGE_APP_CALLBACK_PATH, EDGE_IDENTITY_HEADERS, EDGE_STRIPPED_HEADERS } from './edge-auth.js';
+
 const LABEL_MAX = 63;
 
 export const appLabel = (name: string): string =>
@@ -41,16 +43,64 @@ export function labelOfLocal(url: string | undefined, port: number): string | un
   return found && Number(found[2]) === port ? found[1] : undefined;
 }
 
-export function edgeSite(hosts: readonly string[], backendTarget: string, appHostname: string, proto: 'http' | 'https' = 'https'): string {
-  return `${hosts.map((host) => `http://${host}`).join(', ')} {
-	reverse_proxy ${backendTarget} {
-		header_up Host ${appHostname}
-		header_up X-Forwarded-Proto ${proto}
-		transport http {
-			read_timeout 0
-			write_timeout 0
+export type EdgeSiteAuth = 'private' | 'public' | 'local';
+
+export interface EdgeSiteOptions {
+  auth?: EdgeSiteAuth | undefined;
+  authBackend?: string | undefined;
+}
+
+const DEFAULT_EDGE_AUTH_BACKEND = '127.0.0.1:3001';
+
+const proxyBlock = (backendTarget: string, appHostname: string, proto: 'http' | 'https', stripHeaders: boolean, indent: string): string => {
+  const strip = stripHeaders ? EDGE_STRIPPED_HEADERS.map((name) => `${indent}\theader_up -${name}\n`).join('') : '';
+  return `${indent}reverse_proxy ${backendTarget} {
+${strip}${indent}\theader_up Host ${appHostname}
+${indent}\theader_up X-Forwarded-Proto ${proto}
+${indent}\ttransport http {
+${indent}\t\tread_timeout 0
+${indent}\t\twrite_timeout 0
+${indent}\t}
+${indent}}`;
+};
+
+export function edgeSite(
+  hosts: readonly string[],
+  backendTarget: string,
+  appHostname: string,
+  proto: 'http' | 'https' = 'https',
+  options: EdgeSiteOptions = {},
+): string {
+  const auth: EdgeSiteAuth = options.auth ?? (proto === 'http' ? 'local' : 'private');
+  const authBackend = options.authBackend ?? DEFAULT_EDGE_AUTH_BACKEND;
+  const header = `${hosts.map((host) => `http://${host}`).join(', ')} {`;
+  if (auth === 'private') {
+    const stripLines = EDGE_STRIPPED_HEADERS.map((name) => `\t\t\trequest_header -${name}`).join('\n');
+    const copyHeaders = EDGE_IDENTITY_HEADERS.join(' ');
+    return `${header}
+	handle ${EDGE_APP_CALLBACK_PATH} {
+		rewrite * /api/edge/callback
+		reverse_proxy ${authBackend} {
+			header_up X-Forwarded-Host {host}
+			header_up X-Forwarded-Proto ${proto}
 		}
 	}
+	handle {
+		route {
+${stripLines}
+			forward_auth ${authBackend} {
+				uri /api/edge/auth
+				header_up X-Forwarded-Proto ${proto}
+				copy_headers ${copyHeaders}
+			}
+${proxyBlock(backendTarget, appHostname, proto, false, '\t\t\t')}
+		}
+	}
+}
+`;
+  }
+  return `${header}
+${proxyBlock(backendTarget, appHostname, proto, auth === 'public', '\t')}
 }
 `;
 }

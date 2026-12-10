@@ -185,6 +185,16 @@ class AppStack extends TerraformStack {
     const vpnConfig = process.env.VPN_CONFIG;
     const vpnDedicatedIp = process.env.VPN_DEDICATED_IP;
     const vpnProps: VpnConfig = vpnEnabled ? { vpnEnabled, vpnProtocol: vpnProtocol || 'wireguard', vpnConfig, vpnDedicatedIp } : {};
+    const edgeAuthEnabled = process.env.KOALA_EDGE_AUTH !== 'false';
+    const edgeAuthSecret = process.env.KOALA_EDGE_TOKEN || undefined;
+    const minioOidc = process.env.SSO_OIDC_CONFIG_URL && process.env.SSO_OIDC_CLIENT_ID && process.env.SSO_OIDC_CLIENT_SECRET && process.env.SSO_OIDC_REDIRECT_URI
+      ? {
+        configUrl: process.env.SSO_OIDC_CONFIG_URL,
+        clientId: process.env.SSO_OIDC_CLIENT_ID,
+        clientSecret: process.env.SSO_OIDC_CLIENT_SECRET,
+        redirectUri: process.env.SSO_OIDC_REDIRECT_URI,
+      }
+      : undefined;
 
     /**
      * A spec deploys before any construct is consulted.
@@ -290,6 +300,7 @@ class AppStack extends TerraformStack {
           ...(process.env.WEBUI_ENABLE_WEB_SEARCH === 'false' ? { enableWebSearch: false } : {}),
           ...(process.env.WEBUI_WEB_SEARCH_ENGINE ? { webSearchEngine: process.env.WEBUI_WEB_SEARCH_ENGINE } : {}),
           ...(process.env.WEBUI_WEB_SEARCH_API_KEY ? { webSearchApiKey: process.env.WEBUI_WEB_SEARCH_API_KEY } : {}),
+          edgeAuthEnabled,
         });
       } else if (appType === 'hermes') {
         new HermesAgentApp(this, "hermes-app", {
@@ -349,6 +360,7 @@ class AppStack extends TerraformStack {
           ...(webTag ? { webTag } : {}),
           ...(storageData ? { dataStorage: storageData } : {}),
           ...(storageMusic ? { musicStorage: storageMusic } : {}),
+          edgeAuthEnabled,
           ...vpnProps,
         });
       } else if (appType === 'kavita') {
@@ -404,6 +416,7 @@ class AppStack extends TerraformStack {
           ...(process.env.MINIO_ROOT_USER ? { rootUser: process.env.MINIO_ROOT_USER } : {}),
           ...(process.env.MINIO_ROOT_PASSWORD ? { rootPassword: process.env.MINIO_ROOT_PASSWORD } : {}),
           ...(process.env.MINIO_STORAGE ? { storage: process.env.MINIO_STORAGE } : {}),
+          ...(minioOidc ? { oidc: minioOidc } : {}),
           ...vpnProps,
         });
       } else if (appType === 'verdaccio') {
@@ -433,6 +446,7 @@ class AppStack extends TerraformStack {
           ...(process.env.ENABLED_MODULES ? { enabledModules: process.env.ENABLED_MODULES } : {}),
           ...(process.env.GIT_REPO_PATH ? { gitRepoPath: process.env.GIT_REPO_PATH } : {}),
           ...(storageDb ? { dbStorage: storageDb } : {}),
+          ...(edgeAuthSecret ? { edgeAuthSecret } : {}),
           ...vpnProps,
         });
       }
@@ -475,6 +489,7 @@ class AppStack extends TerraformStack {
           ...(webRepo ? { webRepo } : {}),
           ...(webTag ? { webTag } : {}),
           ...(storageServer ? { serverStorage: storageServer } : {}),
+          edgeAuthEnabled,
         });
       } else if (appType === 'temporal') {
         new TemporalApp(this, "temporal-app", {

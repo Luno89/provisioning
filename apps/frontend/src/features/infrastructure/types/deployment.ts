@@ -16,6 +16,7 @@ export interface Deployment {
   isExposed?: boolean
   exposureUrl?: string
   isExposedPublicly?: boolean
+  publicAccess?: 'private' | 'public'
   publicExposureUrl?: string
   exposurePath?: string
   isExposedLocally?: boolean

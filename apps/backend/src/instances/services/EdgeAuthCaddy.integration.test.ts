@@ -1,0 +1,293 @@
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { execFileSync } from 'node:child_process';
+import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { randomUUID } from 'node:crypto';
+import express from 'express';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { parseAllDocuments } from 'yaml';
+import { localCommands, removeSteps, runSteps } from '@koala/provision';
+import { containerProvider, memoryReporter, throwawayLabel, type ContainerContext } from '@koala/provision/testing';
+import { caddyStep } from '../../platform/wiring/root-services.js';
+import { EDGE_TEST_IMAGE } from '../../platform/testing/edge-caddy.js';
+import { generateKey, principalOf, type DeploymentMetadata, type UserMetadata } from '../../platform/index.js';
+import { memoryDatabase } from '../../platform/testing/memory-database.js';
+import { edgeSite } from '../lib/edge-addresses.js';
+import { EdgeAuthService } from './EdgeAuthService.js';
+import { edgeAuthRouter } from '../routes/edge-auth.js';
+
+const REPO = resolve(import.meta.dirname, '../../../../..');
+
+const owner: UserMetadata = {
+  id: 'owner-1',
+  email: 'alice@example.com',
+  emailVerified: true,
+  passwordHash: '',
+  roles: [],
+  createdAt: '2026-01-01T00:00:00.000Z',
+  twoFactorEnabled: false,
+};
+
+const claims = { role: 'instance' as const, instanceOwnerId: owner.id };
+
+const freePort = async (): Promise<number> => {
+  const probe = http.createServer();
+  await new Promise<void>((done) => probe.listen(0, '127.0.0.1', done));
+  const port = (probe.address() as AddressInfo).port;
+  await new Promise<void>((done) => probe.close(() => done()));
+  return port;
+};
+
+function chartEdgeCaddyfile(httpPort: number, adminPort: number, localPort: number): string {
+  const rendered = execFileSync(join(REPO, 'bin/helm'), [
+    'template', 'luno', join(REPO, 'charts/instance'),
+    '--set', 'instance.id=i',
+    '--set', 'instance.ownerId=o',
+    '--set', 'instance.rootUrl=https://app.example.com',
+    '--set', 'instance.rootPublicKeys=PEM',
+    '--set', 'instance.registrationCode=c',
+    '--set', 'publicUrl=https://luno.example.com',
+    '--set', 'storage.total=1Gi',
+  ], { encoding: 'utf8' });
+  const edge = parseAllDocuments(rendered)
+    .map((doc) => doc.toJSON() as { kind?: string; metadata?: { name?: string }; data?: Record<string, string> })
+    .find((doc) => doc.kind === 'ConfigMap' && doc.metadata?.name === 'luno-edge');
+  return edge!.data!.Caddyfile!
+    .replace('admin localhost:2019', `admin 127.0.0.1:${adminPort}`)
+    .replace('http_port 8080', `http_port ${httpPort}`)
+    .replace(':8080 {', `:${httpPort} {`)
+    .replace(':8000 {', `:${localPort} {`);
+}
+
+let edgePort = 0;
+let adminPort = 0;
+let authPort = 0;
+let upstreamPort = 0;
+let authServer: http.Server | undefined;
+let upstreamServer: http.Server | undefined;
+let caddyRun: ReturnType<typeof caddyStep> | undefined;
+const ctx: ContainerContext = { commands: localCommands(process.env) };
+const upstreamCalls: Array<{ url: string; headers: http.IncomingHttpHeaders }> = [];
+
+const askEdge = (host: string, path: string, headers: Record<string, string> = {}): Promise<{ status: number; headers: http.IncomingHttpHeaders; body: string }> =>
+  new Promise((done, failed) => {
+    const req = http.request(`http://127.0.0.1:${edgePort}${path}`, { headers: { Host: host, ...headers } }, (res) => {
+      let body = '';
+      res.setEncoding('utf8');
+      res.on('data', (chunk: string) => { body += chunk; });
+      res.on('end', () => done({ status: res.statusCode ?? 0, headers: res.headers, body }));
+    });
+    req.on('error', failed);
+    req.end();
+  });
+
+beforeAll(async () => {
+  const sessionSecret = generateKey();
+  const dataKey = generateKey();
+  const db = memoryDatabase();
+  const ownerPrincipal = principalOf(owner, claims);
+
+  const privateDep: DeploymentMetadata = {
+    id: 'dep-erp',
+    name: 'erp',
+    appType: 'odoo-project',
+    strategy: 'helm',
+    clusterId: 'c1',
+    namespace: 'erp-111111',
+    ownerId: owner.id,
+    status: 'running',
+    isExposedPublicly: true,
+    publicAccess: 'private',
+    publicHostname: 'erp-luno.koala.dev',
+    publicExposureUrl: 'https://erp-luno.koala.dev',
+    edgeAuthSecret: 'edge-shared-token-123',
+  };
+  const publicDep: DeploymentMetadata = {
+    id: 'dep-site',
+    name: 'site',
+    appType: 'wordpress',
+    strategy: 'native',
+    clusterId: 'c1',
+    namespace: 'site-222222',
+    ownerId: owner.id,
+    status: 'running',
+    isExposedPublicly: true,
+    publicAccess: 'public',
+    publicHostname: 'site-luno.koala.dev',
+    publicExposureUrl: 'https://site-luno.koala.dev',
+    edgeAuthSecret: 'unused-public-secret',
+  };
+  await db.accounts.saveUser(owner);
+  await db.infrastructure.saveDeployment(privateDep);
+  await db.infrastructure.saveDeployment(publicDep);
+
+  await new Promise<void>((done, failed) => {
+    db.platform.browserSessions().set('sid-live', {
+      cookie: { originalMaxAge: 60_000, expires: new Date(Date.now() + 60_000), path: '/' },
+      person: {
+        sub: owner.id,
+        email: owner.email,
+        claims: ownerPrincipal.claims,
+        tokens: { access: 'a', refresh: 'r', id: 'i' },
+        accessExp: Date.now() + 60_000,
+        sessionAt: Date.now(),
+      },
+    } as never, (err) => (err ? failed(err) : done()));
+  });
+
+  const edgeAuth = new EdgeAuthService({
+    db,
+    sessionSecret,
+    dataKey,
+    publicUrl: 'https://luno.koala.dev',
+    claims,
+    checkAppToken: async (token, deploymentId) => {
+      if (token === 'valid-app-jwt' && deploymentId === privateDep.id) {
+        return {
+          clientId: 'client-1',
+          deploymentId,
+          ownerId: owner.id,
+          email: owner.email,
+          name: 'Alice',
+          claims: ownerPrincipal.claims,
+          issuedAtMs: Date.now() - 1000,
+        };
+      }
+      return 'bad token';
+    },
+  });
+
+  const authApp = express();
+  authApp.use('/api/edge', edgeAuthRouter({
+    edgeAuth,
+    sessions: { handle: (_req, _res, next) => next() },
+    auth: {
+      sessionOf: async () => ({ user: owner, sessionId: 'sid-live', sessionAt: Date.now() }),
+    },
+  }));
+  authServer = http.createServer(authApp);
+  await new Promise<void>((done) => authServer!.listen(0, '127.0.0.1', done));
+  authPort = (authServer.address() as AddressInfo).port;
+
+  upstreamServer = http.createServer((req, res) => {
+    upstreamCalls.push({ url: req.url ?? '', headers: req.headers });
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ url: req.url, headers: req.headers }));
+  });
+  await new Promise<void>((done) => upstreamServer!.listen(0, '127.0.0.1', done));
+  upstreamPort = (upstreamServer.address() as AddressInfo).port;
+
+  edgePort = await freePort();
+  adminPort = await freePort();
+  const localPort = await freePort();
+
+  const folder = mkdtempSync(join(tmpdir(), 'koala-edge-auth-caddy-'));
+  const sites = join(folder, 'apps');
+  mkdirSync(sites);
+  chmodSync(folder, 0o755);
+  chmodSync(sites, 0o755);
+  writeFileSync(join(folder, 'Caddyfile'), chartEdgeCaddyfile(edgePort, adminPort, localPort));
+  writeFileSync(
+    join(sites, 'erp.public.caddy'),
+    edgeSite([`erp-luno.koala.dev:${edgePort}`], `127.0.0.1:${upstreamPort}`, 'erp.apps.local', 'https', { auth: 'private', authBackend: `127.0.0.1:${authPort}` }),
+  );
+  writeFileSync(
+    join(sites, 'site.public.caddy'),
+    edgeSite([`site-luno.koala.dev:${edgePort}`], `127.0.0.1:${upstreamPort}`, 'site.apps.local', 'https', { auth: 'public' }),
+  );
+
+  const container = containerProvider({
+    name: `koala-edge-auth-${randomUUID().slice(0, 8)}`,
+    image: EDGE_TEST_IMAGE,
+    run: [
+      ...throwawayLabel(),
+      '--network', 'host',
+      '-v', `${join(folder, 'Caddyfile')}:/etc/caddy/Caddyfile:ro`,
+      '-v', `${sites}:/app/apps/backend/data/caddy/apps:ro`,
+    ],
+    command: ['caddy', 'run', '--config', '/etc/caddy/Caddyfile'],
+    publish: [],
+  });
+  caddyRun = caddyStep(container, () => ({ url: `http://127.0.0.1:${adminPort}` }));
+  await runSteps([caddyRun], ctx, memoryReporter());
+}, 60_000);
+
+afterAll(async () => {
+  if (caddyRun) await removeSteps([caddyRun], ctx, memoryReporter());
+  if (authServer) await new Promise<void>((done) => authServer!.close(() => done()));
+  if (upstreamServer) await new Promise<void>((done) => upstreamServer!.close(() => done()));
+}, 60_000);
+
+describe('real instance edge Caddy enforcing Edge Identity', () => {
+  it('blocks unauthenticated API and browser requests, completes /.koala/auth/callback, strips spoofed headers, and forwards verified identity', async () => {
+    upstreamCalls.length = 0;
+
+    const deniedApi = await askEdge('erp-luno.koala.dev', '/jsonrpc', {
+      Accept: 'application/json',
+      'X-Koala-Email': 'attacker@evil.example',
+      'X-Koala-Edge-Token': 'edge-shared-token-123',
+    });
+    expect(deniedApi.status).toBe(401);
+    expect(deniedApi.headers['www-authenticate']).toBe('Bearer');
+    expect(upstreamCalls).toHaveLength(0);
+
+    const deniedBrowser = await askEdge('erp-luno.koala.dev', '/web?db=main', { Accept: 'text/html' });
+    expect(deniedBrowser.status).toBe(302);
+    expect(String(deniedBrowser.headers.location ?? '')).toMatch(/^https:\/\/luno\.koala\.dev\/api\/edge\/start\?/);
+    expect(upstreamCalls).toHaveLength(0);
+
+    const startUrl = new URL(String(deniedBrowser.headers.location));
+    const handoffRes = await fetch(`http://127.0.0.1:${authPort}${startUrl.pathname}${startUrl.search}`, { redirect: 'manual' });
+    expect(handoffRes.status).toBe(302);
+    const cbUrl = new URL(handoffRes.headers.get('location') ?? '');
+    expect(cbUrl.pathname).toBe('/.koala/auth/callback');
+
+    const cbRes = await askEdge('erp-luno.koala.dev', `${cbUrl.pathname}${cbUrl.search}`);
+    expect(cbRes.status).toBe(302);
+    expect(cbRes.headers.location).toBe('/web?db=main');
+    const setCookie = (Array.isArray(cbRes.headers['set-cookie']) ? cbRes.headers['set-cookie'][0] : cbRes.headers['set-cookie']) ?? '';
+    expect(setCookie.startsWith('__Host-koala_edge=')).toBe(true);
+    const cookiePair = setCookie.split(';')[0]!;
+
+    const authedBrowser = await askEdge('erp-luno.koala.dev', '/web?db=main', {
+      Accept: 'text/html',
+      Cookie: cookiePair,
+      'X-Koala-Email': 'spoofed@evil.example',
+      'X-Koala-Edge-Token': 'spoofed-token',
+    });
+    expect(authedBrowser.status).toBe(200);
+    const seenBrowser = JSON.parse(authedBrowser.body) as { headers: Record<string, string> };
+    expect(seenBrowser.headers['x-koala-email']).toBe('alice@example.com');
+    expect(seenBrowser.headers['x-koala-edge-token']).toBe('edge-shared-token-123');
+    expect(seenBrowser.headers.host).toBe('erp.apps.local');
+
+    const authedBearer = await askEdge('erp-luno.koala.dev', '/jsonrpc', {
+      Accept: 'application/json',
+      Authorization: 'Bearer valid-app-jwt',
+      'X-Koala-Email': 'spoofed@evil.example',
+    });
+    expect(authedBearer.status).toBe(200);
+    const seenBearer = JSON.parse(authedBearer.body) as { headers: Record<string, string> };
+    expect(seenBearer.headers['x-koala-email']).toBe('alice@example.com');
+    expect(seenBearer.headers['x-koala-edge-token']).toBe('edge-shared-token-123');
+  });
+
+  it('allows unauthenticated visitors on public opt-in apps while stripping spoofed identity headers', async () => {
+    const res = await askEdge('site-luno.koala.dev', '/hello', {
+      Accept: 'text/html',
+      'X-Koala-Email': 'spoofed@evil.example',
+      'X-Koala-Edge-Token': 'spoofed-token',
+      'X-Koala-User': 'evil-id',
+      'X-Forwarded-User': 'evil-user',
+    });
+    expect(res.status).toBe(200);
+    const seen = JSON.parse(res.body) as { headers: Record<string, string> };
+    expect(seen.headers['x-koala-email']).toBeUndefined();
+    expect(seen.headers['x-koala-edge-token']).toBeUndefined();
+    expect(seen.headers['x-koala-user']).toBeUndefined();
+    expect(seen.headers['x-forwarded-user']).toBeUndefined();
+    expect(seen.headers.host).toBe('site.apps.local');
+  });
+});

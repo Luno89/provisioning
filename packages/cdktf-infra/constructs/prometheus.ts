@@ -11,6 +11,7 @@ export interface PrometheusConfig {
   readonly webTag?: string;
   readonly serverStorage?: string;
   readonly serviceType?: string;
+  readonly edgeAuthEnabled?: boolean;
 }
 
 export class PrometheusApp extends Construct {
@@ -30,6 +31,15 @@ export class PrometheusApp extends Construct {
       { name: "grafana.enabled", value: "true" },
       { name: "prometheus.prometheusSpec.service.type", value: serviceType }
     ];
+
+    if (config.edgeAuthEnabled) {
+      helmValues.push(
+        { name: "grafana.grafana\\.ini.auth\\.proxy.enabled", value: "true" },
+        { name: "grafana.grafana\\.ini.auth\\.proxy.header_name", value: "X-Koala-Email" },
+        { name: "grafana.grafana\\.ini.auth\\.proxy.header_property", value: "email" },
+        { name: "grafana.grafana\\.ini.auth\\.proxy.auto_sign_up", value: "true" },
+      );
+    }
 
     if (config.serverStorage) {
       helmValues.push({ name: "prometheus.prometheusSpec.storageSpec.volumeClaimTemplate.spec.resources.requests.storage", value: config.serverStorage });

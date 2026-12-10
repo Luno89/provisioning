@@ -69,6 +69,12 @@ describe('signing in on an instance through root', () => {
     expect((await (await on(router)).get(`${prefix}/oidc/callback`)).headers.location).toBe('/#/chat');
   });
 
+  it('redirects directly to /api/edge/start when sign-in began from an edge-gated app', async () => {
+    const { signIn, router } = rig();
+    signIn.callback.mockResolvedValue({ ok: true, person, next: '/api/edge/start?host=erp.example.com&path=%2Fweb' });
+    expect((await (await on(router)).get(`${prefix}/oidc/callback`)).headers.location).toBe('/api/edge/start?host=erp.example.com&path=%2Fweb');
+  });
+
   it('says in a page, with the reason escaped, why root\'s answer was refused, and holds no one', async () => {
     const { signIn, router } = rig();
     signIn.callback.mockResolvedValue({ ok: false, status: 403, error: 'this instance belongs to <someone> else & "more"' });

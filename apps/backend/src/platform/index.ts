@@ -9,7 +9,7 @@ export { clientOptionsFor, mongoClientFor } from './lib/collection.js';
 export { leaseMongo, type MongoLease } from './lib/mongo-lease.js';
 export type { AreaStore } from './lib/collection.js';
 export { CommandFailedError } from './lib/command-error.js';
-export { decryptValue, encryptValue, keyId, maskSecret, ringOf } from './lib/crypto.js';
+export { decryptValue, encryptValue, keyId, looksEncrypted, maskSecret, ringOf } from './lib/crypto.js';
 export type { Keyring, SecretKey } from './lib/crypto.js';
 export { CSP_REPORT_PATH, cspHeader, cspModeFrom, formActionAlso, violationLine } from './lib/csp.js';
 export { createDatabase, keepPayloadsIn, sharedPayloadBlobs } from './lib/db-interface.js';

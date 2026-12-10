@@ -51,7 +51,7 @@ export interface Actions {
   koala: 'set-up-again';
   account: 'remove' | 'see-sessions';
   cluster: 'see' | 'deploy-to' | 'see-everything' | 'change' | 'delete';
-  deployment: 'see' | 'change';
+  deployment: 'see' | 'change' | 'use';
   project: 'see' | 'propose' | 'change' | 'see-secrets' | 'see-env';
   record: 'see' | 'change';
   workflow: 'see' | 'cancel';
@@ -111,6 +111,7 @@ export const PERMISSIONS: { readonly [K in ResourceKind]: { readonly [A in Actio
   deployment: {
     see: OWN('Deployment not found'),
     change: OWN('Deployment not found'),
+    use: OWN('Deployment not found'),
   },
   project: {
     see: OWN('Project not found'),

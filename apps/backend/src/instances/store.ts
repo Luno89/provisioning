@@ -4,7 +4,7 @@ import { fieldChanges } from '../platform/lib/collection.js';
 import { keepWrittenDocuments, watchDeletes, watchDocument, watchWrites, type Watching } from '../platform/lib/change-streams.js';
 import { stampServed, type InstanceRecord } from './lib/instances.js';
 import type { InstanceRelease, Withdrawal } from './lib/instance-updates.js';
-import { keptRootSession, REGISTERING_FIELD, registeringOf, type RegisteringClient, type SignInKey } from './lib/oidc.js';
+import { keptRootSession, REGISTERING_FIELD, registeringOf, type AppOAuthClient, type RegisteringClient, type SignInKey } from './lib/oidc.js';
 import type { LogoutDelivery } from './lib/sign-in-state.js';
 import type { InstanceWatchRecord, Reach } from './lib/instance-watch.js';
 import type { DependencyCheck, DependencyFinding } from './lib/dependency-findings.js';
@@ -49,6 +49,11 @@ export interface InstancesStore extends AreaStore {
   withdrawRelease(imageTag: string, withdrawal: Withdrawal | undefined): Promise<void>;
   withdrawalTold(key: string): Promise<boolean>;
   recordWithdrawalTold(key: string, ownerId: string, at: string): Promise<void>;
+  getAppClients(instanceId: string, deploymentId?: string): Promise<AppOAuthClient[]>;
+  getAppClient(clientId: string): Promise<AppOAuthClient | undefined>;
+  saveAppClient(client: AppOAuthClient): Promise<void>;
+  deleteAppClient(clientId: string): Promise<boolean>;
+  deleteDeploymentAppClients(instanceId: string, deploymentId: string): Promise<number>;
 }
 
 const asStored = (doc: Record<string, unknown> | null): Record<string, unknown> | undefined =>
@@ -77,6 +82,10 @@ export class MongoInstancesStore implements InstancesStore {
     return this.db().collection('logoutDeliveries');
   }
 
+  private get appOAuthClients(): Collection {
+    return this.db().collection('appOAuthClients');
+  }
+
   async ensureIndexes(): Promise<void> {
     await keepWrittenDocuments(this.db(), ['instances']);
     await this.instanceRegistry.createIndex({ ownerId: 1 });
@@ -86,6 +95,8 @@ export class MongoInstancesStore implements InstancesStore {
     await this.oidcArtifacts.createIndex({ accountId: 1 });
     await this.oidcArtifacts.createIndex({ model: 1, uid: 1 });
     await this.oidcArtifacts.createIndex({ model: 1, userCode: 1 });
+    await this.appOAuthClients.createIndex({ instanceId: 1, deploymentId: 1 });
+    await this.appOAuthClients.createIndex({ ownerId: 1 });
   }
 
   async dropJoinTokens(): Promise<number> {
@@ -177,6 +188,34 @@ export class MongoInstancesStore implements InstancesStore {
 
   async recordWithdrawalTold(key: string, ownerId: string, at: string): Promise<void> {
     await this.db().collection('releaseWithdrawalNotices').updateOne({ _id: key as never }, { $setOnInsert: { ownerId, at } }, { upsert: true });
+  }
+
+  async getAppClients(instanceId: string, deploymentId?: string): Promise<AppOAuthClient[]> {
+    const filter = deploymentId ? { instanceId, deploymentId } : { instanceId };
+    const docs = await this.appOAuthClients.find(filter).toArray();
+    return docs.map(({ _id, ...rest }) => ({ clientId: String(_id), ...rest }) as AppOAuthClient);
+  }
+
+  async getAppClient(clientId: string): Promise<AppOAuthClient | undefined> {
+    const doc = await this.appOAuthClients.findOne({ _id: clientId as never });
+    if (!doc) return undefined;
+    const { _id, ...rest } = doc as Record<string, unknown>;
+    return { clientId: String(_id), ...rest } as AppOAuthClient;
+  }
+
+  async saveAppClient(client: AppOAuthClient): Promise<void> {
+    const { clientId, ...rest } = client;
+    await this.appOAuthClients.replaceOne({ _id: clientId as never }, rest, { upsert: true });
+  }
+
+  async deleteAppClient(clientId: string): Promise<boolean> {
+    const result = await this.appOAuthClients.deleteOne({ _id: clientId as never });
+    return result.deletedCount > 0;
+  }
+
+  async deleteDeploymentAppClients(instanceId: string, deploymentId: string): Promise<number> {
+    const result = await this.appOAuthClients.deleteMany({ instanceId, deploymentId });
+    return result.deletedCount;
   }
 
   async withdrawRelease(imageTag: string, withdrawal: Withdrawal | undefined): Promise<void> {

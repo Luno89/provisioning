@@ -212,7 +212,7 @@ export class TemporalBridge {
     io?: SocketServer,
     masterKey?: SecretKey,
     clusterService?: ClusterService,
-    private readonly seams: { connect?: TemporalConnect | undefined; dependencies?: DependencyReporter | undefined; toolCalling?: Pick<ToolCallParsers, 'decide'> | undefined; memoryIndex?: MemoryIndexReach | Off | undefined } = {},
+    private readonly seams: { connect?: TemporalConnect | undefined; dependencies?: DependencyReporter | undefined; toolCalling?: Pick<ToolCallParsers, 'decide'> | undefined; memoryIndex?: MemoryIndexReach | Off | undefined; rootUrl?: string | undefined } = {},
   ) {
     this.db = db
     this.io = io
@@ -715,6 +715,30 @@ export class TemporalBridge {
     }
   }
 
+  private ssoArgsOf(dep: DeploymentMetadata): {
+    edgeAuthEnabled: boolean
+    edgeAuthSecret?: string | undefined
+    ssoOidcConfigUrl?: string | undefined
+    ssoOidcClientId?: string | undefined
+    ssoOidcClientSecret?: string | undefined
+    ssoOidcRedirectUri?: string | undefined
+  } {
+    const edgeAuthEnabled = dep.publicAccess !== 'public'
+    const minioOidc = dep.appType === 'minio' && this.seams.rootUrl && dep.ssoClientId && dep.ssoClientSecret && dep.publicExposureUrl
+      ? {
+        ssoOidcConfigUrl: `${this.seams.rootUrl.replace(/\/+$/, '')}/oidc/.well-known/openid-configuration`,
+        ssoOidcClientId: dep.ssoClientId,
+        ssoOidcClientSecret: dep.ssoClientSecret,
+        ssoOidcRedirectUri: `${dep.publicExposureUrl.replace(/\/+$/, '')}/oauth_callback`,
+      }
+      : {}
+    return {
+      edgeAuthEnabled,
+      ...(dep.edgeAuthSecret ? { edgeAuthSecret: dep.edgeAuthSecret } : {}),
+      ...minioOidc,
+    }
+  }
+
   async syncConfig(deploymentId: string): Promise<WorkflowDeal> {
     const deployments = await this.db.infrastructure.getDeployments()
     let [dep] = deployments.filter((d: DeploymentMetadata) => d.id === deploymentId)
@@ -750,6 +774,7 @@ export class TemporalBridge {
       logFile: absoluteLogPath,
       ...appSettingsOf(dep),
       ...(openaiApiBaseUrl ? { openaiApiBaseUrl } : {}),
+      ...this.ssoArgsOf(dep),
     }
 
     await this.db.infrastructure.saveDeploymentInfo({

@@ -6,10 +6,11 @@ import { decodeProtectedHeader, SignJWT } from 'jose';
 import { decryptValue, encryptValue, formActionAlso, reopening, type AccessRevoked, type Database, type Reopening, type SecretKey, type Watching } from '../../platform/index.js';
 import type { IdentityKeyPair } from '../lib/identity-token.js';
 import {
-  ACCESS_TOKEN_TYPE, basicSecretOf, CLAIMS_SECONDS, clientAt, clientMetadata, claimsFor, instanceClient, INTERACTION_PATH, KOALA_CLAIMS, KOALA_SCOPE, LOGOUT_TYP, MACHINE_TOKEN_SECONDS, OWNER_TOKEN_TYPE, RUN_SCOPE, RUN_TOKEN_SECONDS, runResourceOf, TOKEN_EXCHANGE,
-  logoutClaims, logoutPage, privateJwkOf, registeredKeyOf, REGISTRATION_POLICY, rootWebMetadata, type PublicJwk, SERVICE_SCOPE, SERVICE_TOKEN_SECONDS, SESSION_SECONDS, SIGN_IN_SCOPES, SIGNING_ALG, signInRefusal,
+  ACCESS_TOKEN_TYPE, APP_SCOPE, APP_SSO_SCOPES, APP_TOKEN_SECONDS, appApiClientMetadata, appResourceOf, appSsoClientMetadata, basicSecretOf, CLAIMS_SECONDS, clientAt, clientMetadata, claimsFor, generateRsaSigningJwk, instanceClient, INTERACTION_PATH, KOALA_CLAIMS, KOALA_SCOPE, LOGOUT_TYP, MACHINE_TOKEN_SECONDS, OWNER_TOKEN_TYPE, PROFILE_SCOPE, RSA_SIGNING_ALG, rsaSigningJwkShaped, RUN_SCOPE, RUN_TOKEN_SECONDS, runResourceOf, TOKEN_EXCHANGE,
+  logoutClaims, logoutPage, privateJwkOf, registeredKeyOf, REGISTRATION_POLICY, rootWebMetadata, type AppOAuthClient, type AppOAuthClientView, type PublicJwk, type RsaPrivateJwk, SERVICE_SCOPE, SERVICE_TOKEN_SECONDS, SESSION_SECONDS, SIGN_IN_SCOPES, SIGNING_ALG, signInRefusal,
   machineClientMetadata, metricsClientMetadata, refusedClientOf, tokenRefusalLine, type TokenRefusal, type ClientAt, type ClientKind, type ClientRegistration, type RegisteringClient, type SignInKey,
 } from '../lib/oidc.js';
+import type { InstancesStore } from '../store.js';
 import { MACHINE_SCOPE, machineKeyEnds, machineOfMetricsClient, METRICS_CLIENT_FIELDS, METRICS_SCOPE, metricsClientIdOf, type KeyReplacement } from '@koala/engine-core/root-client';
 import type { LocalAgentDeviceMetadata } from '../../platform/index.js';
 import type { LogoutDelivery } from '../lib/sign-in-state.js';
@@ -20,12 +21,24 @@ type Store = Pick<Database, 'instances' | 'accounts' | 'machines'>;
 export interface RootProviderSettings {
   issuer: string;
   signing: IdentityKeyPair;
+  rsaSigning?: RsaPrivateJwk | undefined;
   cookieKey: string;
   proxied: boolean;
   reach: InstanceReach;
   web: { publicUrl: string; key: PublicJwk };
   dataKey: SecretKey;
   machineTokens: MachineTokens;
+}
+
+export async function ensureRsaSigningKey(store: Pick<InstancesStore, 'oidcFind' | 'oidcUpsert'>, dataKey: SecretKey): Promise<RsaPrivateJwk> {
+  const held = await store.oidcFind('RootSigningKey', 'rs256');
+  if (typeof held?.encrypted === 'string') {
+    const parsed = JSON.parse(decryptValue(held.encrypted, dataKey)) as unknown;
+    if (rsaSigningJwkShaped(parsed)) return parsed;
+  }
+  const created = generateRsaSigningJwk();
+  await store.oidcUpsert('RootSigningKey', 'rs256', { encrypted: encryptValue(JSON.stringify(created), dataKey) });
+  return created;
 }
 
 export interface MachineTokens {
@@ -51,12 +64,16 @@ interface KoalaClient {
   clientId: string;
   koala_kind?: ClientKind;
   koala_owner?: string;
+  koala_instance?: string;
+  koala_deployment?: string;
 }
 
-const kindOf = (client: unknown): { kind: ClientKind; owner?: string | undefined } => {
+const KNOWN_KINDS = new Set<ClientKind>(['instance', 'machine', 'machine-metrics', 'root-web', 'app-api', 'app-sso']);
+
+const kindOf = (client: unknown): { kind: ClientKind; owner?: string | undefined; instanceId?: string | undefined; deploymentId?: string | undefined } => {
   const known = client as KoalaClient;
-  if (known.koala_kind !== 'instance' && known.koala_kind !== 'machine' && known.koala_kind !== 'machine-metrics' && known.koala_kind !== 'root-web') throw new errors.InvalidClient(`root does not know what kind of client ${known.clientId} is`);
-  return { kind: known.koala_kind, owner: known.koala_owner };
+  if (!known.koala_kind || !KNOWN_KINDS.has(known.koala_kind)) throw new errors.InvalidClient(`root does not know what kind of client ${known.clientId} is`);
+  return { kind: known.koala_kind, owner: known.koala_owner, instanceId: known.koala_instance, deploymentId: known.koala_deployment };
 };
 
 const metricsClientIssued = (deviceId: string, waiting?: string): Record<string, string> => ({
@@ -103,6 +120,12 @@ export class RootProvider {
 
   async resourceServerInfo(indicator: string, client: unknown): Promise<ResourceServer> {
     const kind = kindOf(client);
+    if (kind.kind === 'app-api') {
+      if (!kind.instanceId || !kind.deploymentId || indicator !== appResourceOf(kind.instanceId, kind.deploymentId)) {
+        throw new errors.InvalidTarget('an app API client takes tokens only for its own app');
+      }
+      return { audience: indicator, scope: APP_SCOPE, accessTokenFormat: 'jwt', accessTokenTTL: APP_TOKEN_SECONDS, jwt: { sign: { alg: SIGNING_ALG } } };
+    }
     if (kind.kind === 'machine' || kind.kind === 'machine-metrics') {
       const koala = kind.owner ? servingOf(await this.store.instances.getInstances(kind.owner)) : undefined;
       if (!koala || indicator !== runResourceOf(koala.id)) throw new errors.InvalidTarget('a machine takes tokens only for its owner\'s Koala');
@@ -293,7 +316,23 @@ export class RootProvider {
           const client = await this.addressedClient(id);
           if (client) return clientMetadata(client) as AdapterPayload;
           const device = await this.device(id);
-          return device?.signIn ? machineClientMetadata({ id: device.id, ownerId: device.ownerId, key: device.signIn.jwk, previous: device.previousSignIn?.jwk }) as AdapterPayload : undefined;
+          if (device?.signIn) return machineClientMetadata({ id: device.id, ownerId: device.ownerId, key: device.signIn.jwk, previous: device.previousSignIn?.jwk }) as AdapterPayload;
+          const appClient = await instances.getAppClient(id);
+          if (!appClient) return undefined;
+          const secret = decryptValue(appClient.secretEncrypted, this.settings.dataKey);
+          if (appClient.kind === 'app-api') {
+            return appApiClientMetadata({ clientId: appClient.clientId, ownerId: appClient.ownerId, instanceId: appClient.instanceId, deploymentId: appClient.deploymentId, secret, authMethod: appClient.authMethod }) as AdapterPayload;
+          }
+          return appSsoClientMetadata({
+            clientId: appClient.clientId,
+            ownerId: appClient.ownerId,
+            instanceId: appClient.instanceId,
+            deploymentId: appClient.deploymentId,
+            secret,
+            redirectUris: appClient.redirectUris ?? [],
+            authMethod: appClient.authMethod,
+            signingAlg: this.settings.rsaSigning ? RSA_SIGNING_ALG : SIGNING_ALG,
+          }) as AdapterPayload;
         },
         findByUserCode: async () => undefined,
         findByUid: async () => undefined,
@@ -315,6 +354,10 @@ export class RootProvider {
 
   private configuration(): Configuration {
     const signInScope = SIGN_IN_SCOPES.filter((scope) => scope !== 'offline_access').join(' ');
+    const appSsoScope = APP_SSO_SCOPES.filter((scope) => scope !== 'offline_access').join(' ');
+    const hasRsa = Boolean(this.settings.rsaSigning);
+    const signingKeys: Record<string, unknown>[] = [{ ...privateJwkOf(this.settings.signing), alg: SIGNING_ALG, use: 'sig' }];
+    if (this.settings.rsaSigning) signingKeys.push({ ...this.settings.rsaSigning, alg: RSA_SIGNING_ALG, use: 'sig' });
     return {
       adapter: (name: string) => this.adapterFor(name),
       fetch: (url, options) => this.providerFetch(url, options),
@@ -323,21 +366,38 @@ export class RootProvider {
         const user = await this.store.accounts.getUserById(sub);
         if (!user || user.removal) return undefined;
         const client = ctx.oidc.client ? kindOf(ctx.oidc.client) : undefined;
+        const display = user.email.split('@')[0] || user.email;
         return {
           accountId: sub,
-          claims: async () => ({ sub, email: user.email, email_verified: user.emailVerified !== false, ...(client ? { [KOALA_CLAIMS]: claimsFor(user, client) } : {}) }),
+          claims: async () => ({
+            sub,
+            email: user.email,
+            email_verified: user.emailVerified !== false,
+            name: display,
+            preferred_username: user.email,
+            ...(client ? { [KOALA_CLAIMS]: claimsFor(user, client) } : {}),
+          }),
         };
       },
-      claims: { openid: ['sub'], email: ['email', 'email_verified'], [KOALA_SCOPE]: [KOALA_CLAIMS] },
-      scopes: [...SIGN_IN_SCOPES, SERVICE_SCOPE, RUN_SCOPE, MACHINE_SCOPE, METRICS_SCOPE],
+      claims: {
+        openid: ['sub'],
+        email: ['email', 'email_verified'],
+        [PROFILE_SCOPE]: ['name', 'preferred_username'],
+        [KOALA_SCOPE]: [KOALA_CLAIMS],
+      },
+      scopes: [...SIGN_IN_SCOPES, PROFILE_SCOPE, SERVICE_SCOPE, APP_SCOPE, RUN_SCOPE, MACHINE_SCOPE, METRICS_SCOPE],
       conformIdTokenClaims: false,
       clientDefaults: { grant_types: ['authorization_code'], id_token_signed_response_alg: SIGNING_ALG, response_types: ['code'], token_endpoint_auth_method: 'private_key_jwt' },
-      clientAuthMethods: ['private_key_jwt', 'client_secret_basic'],
-      extraClientMetadata: { properties: ['koala_kind', 'koala_owner', METRICS_CLIENT_FIELDS.id, METRICS_CLIENT_FIELDS.secret] },
+      clientAuthMethods: ['private_key_jwt', 'client_secret_basic', 'client_secret_post'],
+      extraClientMetadata: { properties: ['koala_kind', 'koala_owner', 'koala_instance', 'koala_deployment', METRICS_CLIENT_FIELDS.id, METRICS_CLIENT_FIELDS.secret] },
       responseTypes: ['code'],
-      pkce: { required: () => true },
-      jwks: { keys: [{ ...privateJwkOf(this.settings.signing), alg: SIGNING_ALG, use: 'sig' }] as never },
-      enabledJWA: { idTokenSigningAlgValues: [SIGNING_ALG], clientAuthSigningAlgValues: [SIGNING_ALG] } as never,
+      pkce: { required: (_ctx, client) => kindOf(client).kind !== 'app-sso' },
+      jwks: { keys: signingKeys as never },
+      enabledJWA: {
+        idTokenSigningAlgValues: hasRsa ? [SIGNING_ALG, RSA_SIGNING_ALG] : [SIGNING_ALG],
+        clientAuthSigningAlgValues: hasRsa ? [SIGNING_ALG, RSA_SIGNING_ALG] : [SIGNING_ALG],
+        userinfoSigningAlgValues: hasRsa ? [RSA_SIGNING_ALG, SIGNING_ALG] : [SIGNING_ALG],
+      } as never,
       cookies: { keys: [this.settings.cookieKey], long: { httpOnly: true, sameSite: 'lax' }, short: { httpOnly: true, sameSite: 'lax' } },
       features: {
         devInteractions: { enabled: false },
@@ -374,7 +434,7 @@ export class RootProvider {
           policies: { [REGISTRATION_POLICY]: async (ctx, properties) => this.registering(ctx, properties as Record<string, unknown>) },
         },
         registrationManagement: { enabled: true, rotateRegistrationAccessToken: false },
-        userinfo: { enabled: false },
+        userinfo: { enabled: true },
         pushedAuthorizationRequests: { enabled: false },
       },
       interactions: { url: (_ctx, interaction) => `${INTERACTION_PATH}/${interaction.uid}` },
@@ -383,6 +443,8 @@ export class RootProvider {
       extraTokenClaims: async (ctx, token) => {
         if (token.kind === 'ClientCredentials') {
           await this.metricsSecretUsed(ctx, token.clientId);
+          const appClaims = await this.appApiClaims(ctx, token.clientId);
+          if (appClaims) return appClaims;
           return this.machineKeyClaim(ctx, token.clientId);
         }
         if (token.kind !== 'AccessToken' || !token.grantId) return undefined;
@@ -394,11 +456,13 @@ export class RootProvider {
       loadExistingGrant: async (ctx: KoaContextWithOIDC) => {
         const accountId = ctx.oidc.session?.accountId;
         const client = ctx.oidc.client;
-        if (!accountId || !client || signInRefusal(kindOf(client), accountId)) return undefined;
+        if (!accountId || !client) return undefined;
+        const kind = kindOf(client);
+        if (signInRefusal(kind, accountId)) return undefined;
         const existing = ctx.oidc.result?.consent?.grantId || ctx.oidc.session?.grantIdFor(client.clientId);
         const grant = (existing ? await this.provider.Grant.find(existing) : undefined) ?? new this.provider.Grant({ clientId: client.clientId, accountId });
-        grant.addOIDCScope(signInScope);
-        grant.addOIDCClaims(['email', 'email_verified', KOALA_CLAIMS]);
+        grant.addOIDCScope(kind.kind === 'app-sso' ? appSsoScope : signInScope);
+        grant.addOIDCClaims(kind.kind === 'app-sso' ? ['email', 'email_verified', 'name', 'preferred_username', KOALA_CLAIMS] : ['email', 'email_verified', KOALA_CLAIMS]);
         await grant.save();
         return grant;
       },
@@ -426,8 +490,9 @@ export class RootProvider {
     if (refusal) return { result: { error: 'access_denied', error_description: refusal }, merge: false };
     if (details.prompt.name === 'login') return { result: { login: { accountId } }, merge: false };
     const grant = (details.grantId ? await this.provider.Grant.find(details.grantId) : undefined) ?? new this.provider.Grant({ clientId: client!.clientId, accountId });
-    grant.addOIDCScope(SIGN_IN_SCOPES.filter((scope) => scope !== 'offline_access').join(' '));
-    grant.addOIDCClaims(['email', 'email_verified', KOALA_CLAIMS]);
+    const kind = kindOf(client!);
+    grant.addOIDCScope((kind.kind === 'app-sso' ? APP_SSO_SCOPES : SIGN_IN_SCOPES).filter((scope) => scope !== 'offline_access').join(' '));
+    grant.addOIDCClaims(kind.kind === 'app-sso' ? ['email', 'email_verified', 'name', 'preferred_username', KOALA_CLAIMS] : ['email', 'email_verified', KOALA_CLAIMS]);
     return { result: { consent: { grantId: await grant.save() } }, merge: true };
   }
 
@@ -468,6 +533,83 @@ export class RootProvider {
     const client = await this.provider.Client.find(found.clientId);
     if (!client || kindOf(client).kind !== 'instance') return undefined;
     return { clientId: client.clientId, kind: 'instance', until: found.exp * 1000 };
+  }
+
+  private async appApiClaims(ctx: KoaContextWithOIDC | undefined, clientId: string | undefined): Promise<Record<string, unknown> | undefined> {
+    const authenticated = ctx?.oidc?.client;
+    const client = authenticated?.clientId === clientId ? authenticated : clientId ? await this.provider.Client.find(clientId) : undefined;
+    if (!client) return undefined;
+    const kind = kindOf(client);
+    if (kind.kind !== 'app-api' || !kind.owner || !kind.instanceId || !kind.deploymentId) return undefined;
+    const user = await this.store.accounts.getUserById(kind.owner);
+    if (!user || user.removal) throw new errors.InvalidGrant('the owner of this app API client is gone');
+    return {
+      koala_owner: user.id,
+      koala_email: user.email,
+      koala_name: user.email.split('@')[0] || user.email,
+      koala_instance: kind.instanceId,
+      koala_deployment: kind.deploymentId,
+      [KOALA_CLAIMS]: claimsFor(user, { kind: 'instance', owner: user.id }),
+    };
+  }
+
+  private viewOfAppClient(client: AppOAuthClient): AppOAuthClientView {
+    return {
+      clientId: client.clientId,
+      deploymentId: client.deploymentId,
+      kind: client.kind,
+      name: client.name,
+      ...(client.redirectUris ? { redirectUris: client.redirectUris } : {}),
+      ...(client.kind === 'app-api' ? { resource: appResourceOf(client.instanceId, client.deploymentId) } : {}),
+      createdAt: client.createdAt,
+    };
+  }
+
+  async createAppClient(input: {
+    instanceId: string;
+    ownerId: string;
+    deploymentId: string;
+    kind: 'app-api' | 'app-sso';
+    name: string;
+    redirectUris?: string[] | undefined;
+    authMethod?: 'client_secret_basic' | 'client_secret_post' | undefined;
+  }): Promise<AppOAuthClientView & { clientSecret: string; issuer: string; tokenEndpoint: string }> {
+    const prefix = input.kind === 'app-api' ? 'app-api' : 'app-sso';
+    const clientId = `${prefix}-${crypto.randomBytes(12).toString('hex')}`;
+    const clientSecret = crypto.randomBytes(32).toString('base64url');
+    const stored: AppOAuthClient = {
+      clientId,
+      instanceId: input.instanceId,
+      deploymentId: input.deploymentId,
+      ownerId: input.ownerId,
+      kind: input.kind,
+      name: input.name.trim() || clientId,
+      secretEncrypted: encryptValue(clientSecret, this.settings.dataKey),
+      ...(input.authMethod ? { authMethod: input.authMethod } : {}),
+      ...(input.redirectUris ? { redirectUris: input.redirectUris } : {}),
+      createdAt: new Date(this.now()).toISOString(),
+    };
+    await this.store.instances.saveAppClient(stored);
+    return {
+      ...this.viewOfAppClient(stored),
+      clientSecret,
+      issuer: this.settings.issuer,
+      tokenEndpoint: `${this.settings.issuer}/token`,
+    };
+  }
+
+  async listAppClients(instanceId: string, deploymentId?: string): Promise<AppOAuthClientView[]> {
+    return (await this.store.instances.getAppClients(instanceId, deploymentId)).map((client) => this.viewOfAppClient(client));
+  }
+
+  async revokeAppClient(instanceId: string, clientId: string): Promise<boolean> {
+    const found = await this.store.instances.getAppClient(clientId);
+    if (!found || found.instanceId !== instanceId) return false;
+    return this.store.instances.deleteAppClient(clientId);
+  }
+
+  async revokeDeploymentAppClients(instanceId: string, deploymentId: string): Promise<number> {
+    return this.store.instances.deleteDeploymentAppClients(instanceId, deploymentId);
   }
 
   private async machineKeyClaim(ctx: KoaContextWithOIDC | undefined, clientId: string | undefined): Promise<{ [MACHINE_KEY_CLAIM]: string } | undefined> {

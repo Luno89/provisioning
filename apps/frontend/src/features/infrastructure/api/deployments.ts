@@ -10,6 +10,7 @@ export const deploymentKeys = {
   helm: (id?: string) => ['helm', id] as const,
   diagnostics: (id?: string) => ['diagnostics', id] as const,
   signIn: (id: string) => ['app-sign-in', id] as const,
+  oauthClients: (id?: string) => ['app-oauth-clients', id] as const,
   modules: (appType?: string) => ['modules', appType] as const,
   resourcePlan: (id?: string) => ['resource-plan', id] as const,
   logs: (type?: string, id?: string) => ['logs', type, id] as const,
@@ -169,3 +170,53 @@ export const patchDeploymentConfig = (id: string, patch: Record<string, unknown>
 
 export const setExposurePath = (id: string, path: string): Promise<void> =>
   api.patch(`/deployments/${id}/exposure-path`, { path }).then(() => undefined)
+
+export type PublicAccess = 'private' | 'public'
+
+export interface AppSsoDescriptor {
+  mode: 'trusted-header' | 'oidc' | 'edge-only' | 'app-own' | 'none'
+  label: string
+  description: string
+  automatic: boolean
+}
+
+export interface AppOAuthClientView {
+  clientId: string
+  deploymentId: string
+  kind: 'app-api' | 'app-sso'
+  name: string
+  resource: string
+  createdAt: string
+}
+
+export interface AppOAuthClientsResponse {
+  clients: AppOAuthClientView[]
+  supported: boolean
+  sso: AppSsoDescriptor
+  issuer?: string
+  tokenEndpoint?: string
+  resource?: string
+}
+
+export interface CreatedAppOAuthClient extends AppOAuthClientView {
+  clientSecret: string
+  issuer: string
+  tokenEndpoint: string
+}
+
+export const setPublicAccess = (id: string, access: PublicAccess): Promise<Deployment> =>
+  api.put<Deployment>(`/deployments/${id}/public-access`, { access }).then((r) => r.data)
+
+export function useAppOAuthClients(id: string | undefined, enabled: boolean) {
+  return useQuery({
+    queryKey: deploymentKeys.oauthClients(id),
+    queryFn: () => api.get<AppOAuthClientsResponse>(`/deployments/${id}/oauth-clients`).then((r) => r.data),
+    enabled: enabled && !!id,
+  })
+}
+
+export const createAppOAuthClient = (id: string, name: string): Promise<CreatedAppOAuthClient> =>
+  api.post<CreatedAppOAuthClient>(`/deployments/${id}/oauth-clients`, { name }).then((r) => r.data)
+
+export const revokeAppOAuthClient = (id: string, clientId: string): Promise<void> =>
+  api.delete(`/deployments/${id}/oauth-clients/${encodeURIComponent(clientId)}`).then(() => undefined)
