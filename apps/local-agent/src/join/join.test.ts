@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { stoppingWith } from '@koala/engine-core/stops-with';
+import { argvOf, CommandFailed, type CommandRunner } from '@koala/provision';
 import { memoryReporter, type MemoryReporter } from '@koala/provision/testing';
 import { K3S_BINARY, K3S_MARKER, K3S_RESET, K3S_UNINSTALL } from '../machine-cluster.js';
 import { AGENT_DIR, archive, HOME, joinWorld, NODE, type World, type WorldOptions } from '../testing/join-world.js';
@@ -434,20 +436,44 @@ describe('a join that fails', () => {
 });
 
 describe('a join that ends on this machine before it finishes', () => {
-  it('tells root it stopped at the stage it was at, naming the signal, when it is stopped on this machine, and tells root nothing after', async () => {
+  it('stops the command running when it is stopped on this machine, tells root the stage it stopped in, naming the signal, and runs no step after', async () => {
     const world = machine({ files: { '/etc/os-release': UBUNTU }, executables: ['/usr/bin/systemctl'] });
     const told = memoryReporter();
     let stop: (signal: string) => void = () => undefined;
+    let inK3s = false;
+    let killed = false;
     let released = false;
+    const commands: CommandRunner = {
+      run: async (command, progress) => {
+        if (!inK3s || !command.sudo) return world.commands.run(command, progress);
+        inK3s = false;
+        const stopping = stoppingWith();
+        if (!stopping) throw new Error('the step\'s command was started outside the join\'s stop');
+        const ended = new Promise<never>((_, fail) => { stopping.addEventListener('abort', () => { killed = true; fail(new CommandFailed(argvOf(command), { signal: 'SIGKILL' }, [])); }, { once: true }); });
+        stop('SIGHUP');
+        return ended;
+      },
+    };
     const ran = await join(world, ['--yes', 'the-code'], {}, {
+      commands,
       onStop: (stopped) => { stop = stopped; return () => { released = true; }; },
-      rootReporter: () => ({ ...told, started: async (step) => { await told.started(step); if (step.id === 'k3s') stop('SIGHUP'); } }),
+      rootReporter: () => ({ ...told, started: async (step) => { await told.started(step); if (step.id === 'k3s') inK3s = true; } }),
     });
     expect(ran.code).toBe(130);
+    expect(killed).toBe(true);
     expect(ran.said).toContain('stopped: the join was stopped on this machine (SIGHUP) before it finished');
     expect(statesOf(told).slice(-2)).toEqual(['k3s started', 'k3s failed']);
     expect(told.reported.at(-1)).toMatchObject({ kind: 'failed', id: 'k3s', why: 'the join was stopped on this machine (SIGHUP) before it finished' });
+    expect(world.files.has(`${HOME}/.local/share/koala/bin/helm`)).toBe(false);
     expect(released).toBe(true);
+  });
+
+  it('ends before any step starts when it is stopped while it plans, telling root nothing', async () => {
+    const world = machine({ files: { '/etc/os-release': UBUNTU }, executables: ['/usr/bin/systemctl'] });
+    const ran = await join(world, ['--yes', 'the-code'], {}, { onStop: (stopped) => { stopped('SIGINT'); return () => undefined; } });
+    expect(ran.code).toBe(130);
+    expect(ran.root.reported).toEqual([]);
+    expect(world.joins).toEqual([]);
   });
 
   it('tells root it stopped after the stage it last finished, with why, when an error of its own ends it once the code was used', async () => {

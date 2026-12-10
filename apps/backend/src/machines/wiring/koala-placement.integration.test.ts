@@ -6,6 +6,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { linkToRoot, type RootLink } from '../../../../local-agent/src/root-link.js';
 import { installNotesAt, koalaPlacements, placedFrom, type KoalaPlacements } from '../../../../local-agent/src/koala-install.js';
 import { hostCluster, type MachineHost } from '../../../../local-agent/src/machine-cluster.js';
+import { IdleGate } from '../../../../local-agent/src/idle-gate.js';
 import { rootProgress } from '../../../../local-agent/src/root-progress.js';
 import { followInstall } from '../../../../local-agent/src/join/follow-install.js';
 import { emptiedEachTime, testDatabase } from '../../platform/lib/test-database.js';
@@ -144,7 +145,7 @@ describe('Koala put on a machine by root\'s install workflow, the machine doing 
       const notes = installNotesAt(path.join(dir, 'koala-installing'));
       const neverAnswers = new Promise<string>(() => undefined);
       const machine: MachineHost = { ...hostCluster(async () => '100.64.0.7', { koalaHere: path.join(dir, 'koala-here'), wantedAt: path.join(dir, 'cluster-wanted') }), run: () => neverAnswers };
-      const placementsOf = (): KoalaPlacements => koalaPlacements({ cluster: machine, helm: path.join(dir, 'helm'), fetch, token: keyToken(), say: () => undefined, notes, wait: { pause: async () => undefined } });
+      const placementsOf = (): KoalaPlacements => koalaPlacements({ cluster: machine, gate: new IdleGate(), helm: path.join(dir, 'helm'), fetch, token: keyToken(), say: () => undefined, notes, wait: { pause: async () => undefined } });
       const dying = placementsOf();
       const first = agent((raw) => dying.place(raw));
       await until(async () => ((await db.instances.getInstances('bo'))[0]?.install?.stage === 'cluster' ? true : undefined));

@@ -16,9 +16,18 @@ export interface SelfUpgradeDeps {
   fetch?: typeof fetch;
   wait?: Reopening;
   log?: (line: string) => void;
+  now?: () => Date;
 }
 
-interface Released { imageTag: string; chartUrl: string; digest?: string; chartSha256?: string; dataVersion?: number }
+interface Released { imageTag: string; chartUrl: string; digest?: string; chartSha256?: string; dataVersion?: number; askedAt?: string }
+
+interface DiedOn { target: string; at: string }
+
+async function upgradeThatDied(cluster: ChartCluster, namespace: string, cronJob: string): Promise<DiedOn | undefined> {
+  const listed = JSON.parse(await cluster.kubectl(['get', 'cronjob', cronJob, '-n', namespace, '-o', 'json'])) as { metadata: { annotations?: Record<string, string> } };
+  const [target, at] = (listed.metadata.annotations?.[UPGRADE_FAILED_MARK] ?? '').split(' ');
+  return target && at ? { target, at } : undefined;
+}
 
 type Ended = { state: 'done' } | { state: 'hopeless'; reason: string };
 
@@ -56,7 +65,9 @@ export const UPGRADE_MARK = 'koala.app/upgrading';
 
 interface Unfinished { job: string; from: string; to: string }
 
-interface CheckIns { mine: string; before?: string | undefined; unfinished: Unfinished[] }
+interface CheckIns { mine: string; cronJob: string; before?: string | undefined; unfinished: Unfinished[] }
+
+export const UPGRADE_FAILED_MARK = 'koala.app/upgrade-failed';
 
 const unfinishedOf = (job: CheckInJob): Unfinished | undefined => {
   const [from, to] = (job.metadata.annotations?.[UPGRADE_MARK] ?? '').split(' ');
@@ -72,9 +83,11 @@ async function checkIns(cluster: ChartCluster, namespace: string, pod: string): 
   const cronJob = mine?.metadata.ownerReferences?.find((owner) => owner.kind === 'CronJob')?.name;
   if (!mine || !cronJob) throw new Error(`this check-in's job ${job} is not a job of the self-upgrade's CronJob in ${namespace}, so it cannot tell whether another check-in started first`);
   const order = (each: CheckInJob): string => `${each.metadata.creationTimestamp ?? ''} ${each.metadata.name}`;
-  const earlier = listed.items.filter((each) => each.metadata.ownerReferences?.some((owner) => owner.kind === 'CronJob' && owner.name === cronJob) && order(each) < order(mine));
+  const earlier = listed.items.filter((each) => each.metadata.ownerReferences?.some((owner) => owner.kind === 'CronJob' && owner.name === cronJob) && order(each) < order(mine))
+    .sort((one, other) => order(one).localeCompare(order(other)));
   return {
     mine: job,
+    cronJob,
     before: earlier.find((each) => (each.status?.active ?? 0) > 0)?.metadata.name,
     unfinished: earlier.filter((each) => (each.status?.active ?? 0) === 0).flatMap((each) => unfinishedOf(each) ?? []),
   };
@@ -111,13 +124,18 @@ export async function selfUpgrade(deps: SelfUpgradeDeps): Promise<boolean> {
   };
   const runs = (): Promise<number> => releaseRevision(ctx, { release: name, namespace });
 
-  const { mine, before, unfinished } = await checkIns(deps.cluster, namespace, deps.release.pod);
+  const { mine, cronJob, before, unfinished } = await checkIns(deps.cluster, namespace, deps.release.pod);
   if (before) {
     log(`the check-in ${before} started before this one and is still upgrading this Koala, so this one leaves it to it`);
     return true;
   }
+  let diedHere: DiedOn | undefined;
   for (const ended of unfinished) {
-    if (ended.to !== current) await report('failed', UPGRADE_WORDS.endedUnfinished(ended.from, ended.to, ended.job));
+    if (ended.to !== current) {
+      await report('failed', UPGRADE_WORDS.endedUnfinished(ended.from, ended.to, ended.job));
+      diedHere = { target: ended.to, at: (deps.now ?? (() => new Date()))().toISOString() };
+      await deps.cluster.kubectl(['annotate', 'cronjob', cronJob, '-n', namespace, '--overwrite', `${UPGRADE_FAILED_MARK}=${diedHere.target} ${diedHere.at}`]);
+    }
     await deps.cluster.kubectl(marking(namespace, ended.job));
   }
 
@@ -137,6 +155,11 @@ export async function selfUpgrade(deps: SelfUpgradeDeps): Promise<boolean> {
   if (wanted.digest && !DIGEST.test(wanted.digest)) {
     await report('failed', UPGRADE_WORDS.notADigest(wanted.digest, wanted.imageTag));
     return false;
+  }
+  const died = diedHere ?? await upgradeThatDied(deps.cluster, namespace, cronJob);
+  if (died?.target === wanted.imageTag && !(wanted.askedAt && wanted.askedAt > died.at)) {
+    log(`the upgrade to ${wanted.imageTag} died before it finished at ${died.at}, so this check-in does not try it again until root names a newer release or the owner asks for an update`);
+    return true;
   }
 
   const upgrading = async (): Promise<boolean> => {

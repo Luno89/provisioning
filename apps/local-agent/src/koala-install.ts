@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { parse } from 'yaml';
 import { withScratch, writePrivate } from '@koala/engine-core/files';
+import { holding, type IdleGate } from './idle-gate.js';
 import { KOALA_INSTALL_LAST_STAGE, koalaInstallProgressPath, koalaStopOf, type PlacedKoala } from '@koala/engine-core/koala-install';
 import { boundedWhy } from '@koala/engine-core/machine-progress';
 import { allReporters, chartInputs, chartStep, Hopeless, releaseRevision, runSteps, StepFailed, type ChartRelease, type ChartContext, type Reporter, type StepName, type Step, type WaitOptions } from '@koala/provision';
@@ -141,6 +142,7 @@ export interface InstallNotes {
   read(): Promise<InstallNote | undefined>;
   write(note: InstallNote): Promise<void>;
   clear(installId: string): Promise<void>;
+  discard(): Promise<void>;
 }
 
 export const installNoteFile = (env: NodeJS.ProcessEnv = process.env): string =>
@@ -178,17 +180,19 @@ export function installNotesAt(file: string): InstallNotes {
     read,
     write: async (note) => {
       await mkdir(path.dirname(file), { recursive: true });
-      await writeFile(file, `${JSON.stringify(note)}\n`);
+      await writePrivate(file, `${JSON.stringify(note)}\n`);
     },
     clear: async (installId) => {
       if ((await read())?.installId === installId) await rm(file, { force: true });
     },
+    discard: () => rm(file, { force: true }),
   };
 }
 
 export interface KoalaInstallDeps {
   cluster: MachineHost;
   notes: InstallNotes;
+  gate: IdleGate;
   helm: string;
   fetch: typeof fetch;
   token: () => Promise<string>;
@@ -234,29 +238,50 @@ const STOPPED_LINE = 'Putting Koala on this machine stopped: root stopped it bef
 
 export const AGENT_STOPPED = 'this machine\'s agent stopped before it finished';
 
+const unreadWhy = (installId: string): string => `this machine's agent could not read its note of install ${installId}; it is marked failed`;
+
 const noteOf = (placed: PlacedKoala, step: StepName): InstallNote =>
   ({ installId: placed.installId, instanceId: placed.instanceId, rootUrl: placed.rootUrl, stage: step.id, title: step.title });
 
-function notesStage(notes: InstallNotes, placed: PlacedKoala): Reporter {
-  return { started: (step) => notes.write(noteOf(placed, step)), alreadyDone: () => undefined, line: () => undefined, done: () => undefined, failed: () => undefined };
+const NOTE_UNKEPT = 'this machine could not keep its note of the install it works on';
+
+interface Stage {
+  at: InstallNote;
 }
 
-async function tellEnded(note: InstallNote, deps: KoalaInstallDeps): Promise<void> {
+function notesStage(deps: KoalaInstallDeps, placed: PlacedKoala, stage: Stage): Reporter {
+  const started = async (step: StepName): Promise<void> => {
+    stage.at = noteOf(placed, step);
+    await deps.notes.write(stage.at).catch((err: unknown) => deps.say(`${NOTE_UNKEPT} (${reasonOf(err)}); root still hears each stage`));
+  };
+  return { started, alreadyDone: () => undefined, line: () => undefined, done: () => undefined, failed: () => undefined };
+}
+
+async function tellRoot(note: InstallNote, deps: KoalaInstallDeps): Promise<void> {
   const root = rootProgress(rootUrlOf(note.rootUrl, koalaInstallProgressPath(note.installId)), deps.token, deps.fetch, deps.wait);
   try {
     await root.tell({ stage: note.stage, title: note.title, state: 'failed', why: boundedWhy(note.why ?? AGENT_STOPPED) });
   } catch (err) {
     if (!(err instanceof Hopeless)) throw err;
   }
-  await deps.notes.clear(note.installId);
 }
 
-async function endedUnheard(placed: PlacedKoala, deps: KoalaInstallDeps, why: string): Promise<void> {
-  const noted = await deps.notes.read();
-  const note = noted?.installId === placed.installId ? noted : noteOf(placed, KOALA_INSTALL_STEPS[0]!);
-  const ended = { ...note, why };
-  await deps.notes.write(ended);
-  await tellEnded(ended, deps);
+const letGo = (deps: KoalaInstallDeps, installId: string): Promise<void> =>
+  deps.notes.clear(installId).catch((err: unknown) => deps.say(`this machine could not let go of its note of install ${installId} (${reasonOf(err)})`));
+
+async function endedUnheard(deps: KoalaInstallDeps, ended: InstallNote): Promise<void> {
+  let untold: { err: unknown } | undefined;
+  try {
+    await tellRoot(ended, deps);
+  } catch (err) {
+    untold = { err };
+  }
+  if (!untold) {
+    await letGo(deps, ended.installId);
+    return;
+  }
+  deps.say(`root could not be told yet that putting Koala on this machine ended (${reasonOf(untold.err)}); it is told when this machine next connects`);
+  await deps.notes.write(ended).catch((unkept: unknown) => deps.say(`${NOTE_UNKEPT} (${reasonOf(unkept)}), so root hears this install ended only when it asks for it again`));
 }
 
 export async function installKoala(placed: PlacedKoala, deps: KoalaInstallDeps, stop: AbortSignal = new AbortController().signal): Promise<void> {
@@ -273,23 +298,27 @@ export async function installKoala(placed: PlacedKoala, deps: KoalaInstallDeps, 
     rootProgress(rootUrlOf(placed.rootUrl, koalaInstallProgressPath(placed.installId)), deps.token, fetcher, wait),
     { lines: true, ending: { stage: KOALA_INSTALL_LAST_STAGE, url, revision: () => releaseRevision({ cluster: machineChartCluster(host, deps.helm) }, { release: KOALA_RELEASE, namespace: KOALA_NAMESPACE }) } },
   );
+  const stage: Stage = { at: noteOf(placed, KOALA_INSTALL_STEPS[0]!) };
+  let failed: { err: unknown } | undefined;
   try {
     await withScratch('koala-install', async (work) => {
       if ((await deps.cluster.heldKoala())?.installId !== placed.installId) await deps.cluster.holdKoala(placed.instanceId, placed.installId);
       if (own) deps.say(`Koala takes this machine's own values from ${own.file}`);
-      await runSteps(KOALA_INSTALL_STEPS, { placed, host, helm: deps.helm, fetch: fetcher, work, own, wait }, quietOnceStopped(allReporters(saying(deps.say), notesReady(deps.cluster, placed), notesStage(deps.notes, placed), root), stop));
+      await runSteps(KOALA_INSTALL_STEPS, { placed, host, helm: deps.helm, fetch: fetcher, work, own, wait }, quietOnceStopped(allReporters(saying(deps.say), notesReady(deps.cluster, placed), notesStage(deps, placed, stage), root), stop));
     });
-    await deps.notes.clear(placed.installId);
-    deps.say(`Koala runs on this machine at ${url}`);
   } catch (err) {
-    if (stop.aborted || err instanceof StepFailed) {
-      await deps.notes.clear(placed.installId);
-      if (stop.aborted) deps.say(STOPPED_LINE);
-      return;
-    }
-    const why = `Koala could not be put on this machine: ${reasonOf(err)}`;
+    failed = { err };
+  }
+  if (!failed) {
+    await letGo(deps, placed.installId);
+    deps.say(`Koala runs on this machine at ${url}`);
+  } else if (stop.aborted || failed.err instanceof StepFailed) {
+    await letGo(deps, placed.installId);
+    if (stop.aborted) deps.say(STOPPED_LINE);
+  } else {
+    const why = `Koala could not be put on this machine: ${reasonOf(failed.err)}`;
     deps.say(why);
-    await endedUnheard(placed, deps, why).catch((told: unknown) => deps.say(`root could not be told yet that putting Koala on this machine ended (${reasonOf(told)}); it is told when this machine next connects`));
+    await endedUnheard(deps, { ...stage.at, why });
   }
 }
 
@@ -309,12 +338,33 @@ export function koalaPlacements(deps: KoalaInstallDeps): KoalaPlacements {
   let chain: Promise<void> = Promise.resolve();
   const running = new Map<string, Running>();
   const ended = new Set<string>();
-  const telling = async (installId?: string): Promise<'none' | 'told' | { untold: string }> => {
+  let unreadableTold = false;
+  const unreadable = async (placed: PlacedKoala | undefined, err: unknown): Promise<'none' | 'told'> => {
+    if (!placed || unreadableTold) return 'none';
+    unreadableTold = true;
+    deps.say(`this machine's agent could not read its note of the install it was working on: ${reasonOf(err)}`);
+    await tellRoot({ ...noteOf(placed, KOALA_INSTALL_STEPS[0]!), why: unreadWhy(placed.installId) }, deps);
+    ended.add(placed.installId);
+    await deps.notes.discard();
+    return 'told';
+  };
+  const telling = async (placed?: PlacedKoala): Promise<'none' | 'told' | { untold: string }> => {
     try {
-      const note = await deps.notes.read();
-      if (!note || (installId !== undefined && note.installId !== installId)) return 'none';
-      await tellEnded(note, deps);
+      let note: InstallNote | undefined;
+      try {
+        note = await deps.notes.read();
+      } catch (err) {
+        return await unreadable(placed, err);
+      }
+      if (!note || (placed !== undefined && note.installId !== placed.installId)) return 'none';
+      const held = await deps.cluster.heldKoala();
+      if (held?.installId === note.installId && held.readyAt) {
+        await letGo(deps, note.installId);
+        return 'none';
+      }
+      await tellRoot(note, deps);
       ended.add(note.installId);
+      await letGo(deps, note.installId);
       return 'told';
     } catch (err) {
       const untold = reasonOf(err);
@@ -338,8 +388,8 @@ export function koalaPlacements(deps: KoalaInstallDeps): KoalaPlacements {
       void after(async () => {
         try {
           if (ended.has(placed.installId)) return;
-          if (await telling(placed.installId) !== 'none') return;
-          await installKoala(placed, deps, entry.stop.signal);
+          if (await telling(placed) !== 'none') return;
+          await holding(deps.gate, 'putting Koala on this machine', () => installKoala(placed, deps, entry.stop.signal));
         } finally {
           entry.runs -= 1;
           if (entry.runs === 0 && running.get(placed.installId) === entry) running.delete(placed.installId);

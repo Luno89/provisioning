@@ -9,7 +9,7 @@ const CHART = 'the chart root released';
 const DIGEST = `sha256:${'e'.repeat(64)}`;
 const UPGRADING = UPGRADE_WORDS.upgrading('old111', 'new222');
 
-function rootReleasing(release: { dataVersion?: number; digest?: string } = {}, chartAnswer?: () => Response) {
+function rootReleasing(release: { dataVersion?: number; digest?: string; imageTag?: string; askedAt?: string } = {}, chartAnswer?: () => Response) {
   const told: Array<Record<string, unknown>> = [];
   const released = { imageTag: 'new222', chartUrl: `${ROOT}/api/instances/chart`, digest: DIGEST, chartSha256: createHash('sha256').update(CHART).digest('hex'), ...release };
   const fetch: typeof globalThis.fetch = async (url, init) => {
@@ -147,19 +147,46 @@ describe('a check-in that ends before it finishes its upgrade', () => {
     expect(kube.ran.filter((line) => line.startsWith('kubectl annotate'))).toEqual([OWN_MARK, OWN_UNMARK]);
   });
 
-  it('tells root an earlier check-in stopped before it finished its upgrade, naming it, then upgrades again', async () => {
+  const FAILED_MARK = 'koala.app/upgrade-failed';
+  const dead = () => checkInJob('luno-self-upgrade-old', '2026-12-06T13:00:00Z', false, { [MARK]: 'old111 new222' });
+  const own = () => checkInJob('luno-self-upgrade-a', '2026-12-06T14:00:00Z', true);
+
+  it('tells root an earlier check-in stopped before it finished its upgrade, naming it, and leaves that release untried', async () => {
     const root = rootReleasing();
-    const kube = upgradingCluster([[rolledOut('3', STARTING, false), rolledOut('3', READY, true)]], [], '', [
-      checkInJob('luno-self-upgrade-old', '2026-12-06T13:00:00Z', false, { [MARK]: 'old111 new222' }),
-      checkInJob('luno-self-upgrade-a', '2026-12-06T14:00:00Z', true),
-    ]);
+    const kube = upgradingCluster([], [], '', [dead(), own()]);
     expect(await upgrade(root, kube)).toBe(true);
     expect(root.told.map(({ status, detail }) => ({ status, detail }))).toEqual([
       { status: 'failed', detail: UPGRADE_WORDS.endedUnfinished('old111', 'new222', 'luno-self-upgrade-old') },
-      { status: 'installing', detail: UPGRADING },
-      { status: 'installing', detail: UPGRADE_WORDS.upgraded('new222') },
     ]);
+    expect(helmRan(kube.ran)).toEqual([]);
     expect(kube.ran).toContain(`kubectl annotate job luno-self-upgrade-old -n nowrinkles ${MARK}-`);
+    expect(kube.ran.find((line) => line.startsWith('kubectl annotate cronjob'))).toMatch(new RegExp(`^kubectl annotate cronjob luno-self-upgrade -n nowrinkles --overwrite ${FAILED_MARK}=new222 \\d{4}-\\d{2}-\\d{2}T`));
+  });
+
+  it('leaves a release whose upgrade died untried at later check-ins, saying nothing more to root', async () => {
+    const root = rootReleasing();
+    const kube = upgradingCluster([], [], '', [own()], undefined, { [FAILED_MARK]: 'new222 2026-12-06T13:30:00.000Z' });
+    expect(await upgrade(root, kube)).toBe(true);
+    expect(root.told).toEqual([]);
+    expect(helmRan(kube.ran)).toEqual([]);
+  });
+
+  it('tries that release again once the person asks for an update after it died', async () => {
+    const root = rootReleasing({ askedAt: '2026-12-06T15:00:00.000Z' });
+    const kube = upgradingCluster([[rolledOut('3', STARTING, false), rolledOut('3', READY, true)]], [], '', [own()], undefined, { [FAILED_MARK]: 'new222 2026-12-06T13:30:00.000Z' });
+    expect(await upgrade(root, kube)).toBe(true);
+    expect(helmRan(kube.ran)).toEqual(['helm upgrade']);
+  });
+
+  it('tries a newer release than the one whose upgrade died', async () => {
+    const root = rootReleasing({ imageTag: 'new333' });
+    const kube = upgradingCluster([[rolledOut('3', STARTING, false), rolledOut('3', READY, true)]], [], '', [dead(), own()]);
+    expect(await upgrade(root, kube)).toBe(true);
+    expect(root.told.map(({ status, detail }) => ({ status, detail }))).toEqual([
+      { status: 'failed', detail: UPGRADE_WORDS.endedUnfinished('old111', 'new222', 'luno-self-upgrade-old') },
+      { status: 'installing', detail: UPGRADE_WORDS.upgrading('old111', 'new333') },
+      { status: 'installing', detail: UPGRADE_WORDS.upgraded('new333') },
+    ]);
   });
 
   it('only clears an earlier check-in\'s mark when the release it was upgrading to already runs, since that upgrade landed', async () => {
