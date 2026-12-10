@@ -82,7 +82,7 @@ print('complete', flush=True)
 `;
 
 const CHECK: Partial<Record<number, string>> = {
-  401: 'check the token for a gated model',
+  401: 'check the model\'s name or your token: Hugging Face answers 401 for a model it does not have as well as for a token it refuses',
   403: 'check the token for a gated model, and that its account accepted the model\'s terms',
   404: 'check the model name and its revision',
 };

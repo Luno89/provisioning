@@ -66,7 +66,7 @@ describe('downloading a model on the machine that runs it', () => {
     failedSaying(`koala-reach-failed {"url": "${TREE}", "status": 401, "said": "401 Unauthorized"}`);
     const refused = await failure();
     expect(refused.nonRetryable).toBe(true);
-    expect(refused.message).toBe(`Hugging Face answered 401 for ${TREE}: it refused the request (401); check the token for a gated model`);
+    expect(refused.message).toBe(`Hugging Face answered 401 for ${TREE}: it refused the request (401); check the model's name or your token: Hugging Face answers 401 for a model it does not have as well as for a token it refuses`);
   });
 
   it('fails for good with the job\'s own words when it failed without asking Hugging Face anything', async () => {
