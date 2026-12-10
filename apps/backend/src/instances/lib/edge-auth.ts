@@ -21,7 +21,7 @@ export const EDGE_IDENTITY_HEADERS = [
 ] as const;
 
 export const EDGE_STRIPPED_HEADERS = [
-  ...EDGE_IDENTITY_HEADERS,
+  'X-Koala-*',
   'X-Auth-Request-User',
   'X-Auth-Request-Email',
   'X-Forwarded-User',

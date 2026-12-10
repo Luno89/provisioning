@@ -14,7 +14,7 @@ import { caddyStep } from '../../platform/wiring/root-services.js';
 import { EDGE_TEST_IMAGE } from '../../platform/testing/edge-caddy.js';
 import { generateKey, principalOf, type DeploymentMetadata, type UserMetadata } from '../../platform/index.js';
 import { memoryDatabase } from '../../platform/testing/memory-database.js';
-import { edgeSite } from '../lib/edge-addresses.js';
+import { edgeSite, localHost } from '../lib/edge-addresses.js';
 import { EdgeAuthService } from './EdgeAuthService.js';
 import { edgeAuthRouter } from '../routes/edge-auth.js';
 
@@ -62,6 +62,7 @@ function chartEdgeCaddyfile(httpPort: number, adminPort: number, localPort: numb
 }
 
 let edgePort = 0;
+let localPort = 0;
 let adminPort = 0;
 let authPort = 0;
 let upstreamPort = 0;
@@ -71,9 +72,9 @@ let caddyRun: ReturnType<typeof caddyStep> | undefined;
 const ctx: ContainerContext = { commands: localCommands(process.env) };
 const upstreamCalls: Array<{ url: string; headers: http.IncomingHttpHeaders }> = [];
 
-const askEdge = (host: string, path: string, headers: Record<string, string> = {}): Promise<{ status: number; headers: http.IncomingHttpHeaders; body: string }> =>
+const askEdge = (host: string, path: string, headers: Record<string, string> = {}, port = edgePort): Promise<{ status: number; headers: http.IncomingHttpHeaders; body: string }> =>
   new Promise((done, failed) => {
-    const req = http.request(`http://127.0.0.1:${edgePort}${path}`, { headers: { Host: host, ...headers } }, (res) => {
+    const req = http.request(`http://127.0.0.1:${port}${path}`, { headers: { Host: host, ...headers } }, (res) => {
       let body = '';
       res.setEncoding('utf8');
       res.on('data', (chunk: string) => { body += chunk; });
@@ -181,7 +182,7 @@ beforeAll(async () => {
 
   edgePort = await freePort();
   adminPort = await freePort();
-  const localPort = await freePort();
+  localPort = await freePort();
 
   const folder = mkdtempSync(join(tmpdir(), 'koala-edge-auth-caddy-'));
   const sites = join(folder, 'apps');
@@ -196,6 +197,10 @@ beforeAll(async () => {
   writeFileSync(
     join(sites, 'site.public.caddy'),
     edgeSite([`site-luno.koala.dev:${edgePort}`], `127.0.0.1:${upstreamPort}`, 'site.apps.local', 'https', { auth: 'public' }),
+  );
+  writeFileSync(
+    join(sites, 'chat.local.caddy'),
+    edgeSite([localHost('chat', localPort)], `127.0.0.1:${upstreamPort}`, 'chat.apps.local', 'http'),
   );
 
   const container = containerProvider({
@@ -289,5 +294,36 @@ describe('real instance edge Caddy enforcing Edge Identity', () => {
     expect(seen.headers['x-koala-user']).toBeUndefined();
     expect(seen.headers['x-forwarded-user']).toBeUndefined();
     expect(seen.headers.host).toBe('site.apps.local');
+  });
+
+  const forged = {
+    'X-Koala-Email': 'spoofed@evil.example',
+    'X-Koala-Name': 'Mallory',
+    'X-Koala-Admin': 'true',
+    'x-koala-anything': 'forged',
+  };
+  const seenOn = async (host: string, headers: Record<string, string>, port?: number): Promise<Record<string, string>> => {
+    const res = await askEdge(host, '/hello', { Accept: 'application/json', ...forged, ...headers }, port);
+    expect(res.status).toBe(200);
+    return (JSON.parse(res.body) as { headers: Record<string, string> }).headers;
+  };
+  const koalaHeaders = (seen: Record<string, string>): string[] => Object.keys(seen).filter((name) => name.startsWith('x-koala-'));
+
+  it('strips every inbound X-Koala-* header on a private route, so only the forward-auth answer sets one', async () => {
+    const seen = await seenOn('erp-luno.koala.dev', { Authorization: 'Bearer valid-app-jwt' });
+    expect(seen['x-koala-email']).toBe('alice@example.com');
+    expect(seen['x-koala-name']).toBe('Alice');
+    expect(seen['x-koala-admin']).toBeUndefined();
+    expect(seen['x-koala-anything']).toBeUndefined();
+  });
+
+  it('strips every inbound X-Koala-* header on a public route', async () => {
+    expect(koalaHeaders(await seenOn('site-luno.koala.dev', {}))).toEqual([]);
+  });
+
+  it('strips every inbound X-Koala-* header on a .localhost route, which has no sign-in in front of it', async () => {
+    const seen = await seenOn(localHost('chat', localPort), {}, localPort);
+    expect(seen.host).toBe('chat.apps.local');
+    expect(koalaHeaders(seen)).toEqual([]);
   });
 });

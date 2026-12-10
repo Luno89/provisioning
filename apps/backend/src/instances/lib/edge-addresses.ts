@@ -52,17 +52,17 @@ export interface EdgeSiteOptions {
 
 const DEFAULT_EDGE_AUTH_BACKEND = '127.0.0.1:3001';
 
-const proxyBlock = (backendTarget: string, appHostname: string, proto: 'http' | 'https', stripHeaders: boolean, indent: string): string => {
-  const strip = stripHeaders ? EDGE_STRIPPED_HEADERS.map((name) => `${indent}\theader_up -${name}\n`).join('') : '';
-  return `${indent}reverse_proxy ${backendTarget} {
-${strip}${indent}\theader_up Host ${appHostname}
+const proxyBlock = (backendTarget: string, appHostname: string, proto: 'http' | 'https', indent: string): string =>
+  `${indent}reverse_proxy ${backendTarget} {
+${indent}\theader_up Host ${appHostname}
 ${indent}\theader_up X-Forwarded-Proto ${proto}
 ${indent}\ttransport http {
 ${indent}\t\tread_timeout 0
 ${indent}\t\twrite_timeout 0
 ${indent}\t}
 ${indent}}`;
-};
+
+const stripInbound = EDGE_STRIPPED_HEADERS.map((name) => `\trequest_header -${name}`).join('\n');
 
 export function edgeSite(
   hosts: readonly string[],
@@ -73,9 +73,9 @@ export function edgeSite(
 ): string {
   const auth: EdgeSiteAuth = options.auth ?? (proto === 'http' ? 'local' : 'private');
   const authBackend = options.authBackend ?? DEFAULT_EDGE_AUTH_BACKEND;
-  const header = `${hosts.map((host) => `http://${host}`).join(', ')} {`;
+  const header = `${hosts.map((host) => `http://${host}`).join(', ')} {
+${stripInbound}`;
   if (auth === 'private') {
-    const stripLines = EDGE_STRIPPED_HEADERS.map((name) => `\t\t\trequest_header -${name}`).join('\n');
     const copyHeaders = EDGE_IDENTITY_HEADERS.join(' ');
     return `${header}
 	handle ${EDGE_APP_CALLBACK_PATH} {
@@ -87,20 +87,19 @@ export function edgeSite(
 	}
 	handle {
 		route {
-${stripLines}
 			forward_auth ${authBackend} {
 				uri /api/edge/auth
 				header_up X-Forwarded-Proto ${proto}
 				copy_headers ${copyHeaders}
 			}
-${proxyBlock(backendTarget, appHostname, proto, false, '\t\t\t')}
+${proxyBlock(backendTarget, appHostname, proto, '\t\t\t')}
 		}
 	}
 }
 `;
   }
   return `${header}
-${proxyBlock(backendTarget, appHostname, proto, auth === 'public', '\t')}
+${proxyBlock(backendTarget, appHostname, proto, '\t')}
 }
 `;
 }

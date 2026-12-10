@@ -172,7 +172,7 @@ describe('exposing an app publicly, at an address root routes to the edge', () =
     const opened = await service.setPublicAccess('d1abcdef', 'public');
     expect(opened.publicAccess).toBe('public');
     expect(site('shop-d1abcd.public.caddy')).not.toContain('forward_auth');
-    expect(site('shop-d1abcd.public.caddy')).toContain('header_up -X-Koala-Email');
+    expect(site('shop-d1abcd.public.caddy')).toContain('request_header -X-Koala-*');
     expect(site('shop-d1abcd-preview.public.caddy')).not.toContain('forward_auth');
     expect(edge?.reloads).toBe(2);
 
