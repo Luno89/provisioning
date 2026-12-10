@@ -2,6 +2,19 @@
   "src/liveness.ts": {
     "no-restricted-syntax": {
       "count": 1
+    },
+    "polling/no-polling": {
+      "count": 1
+    }
+  },
+  "src/payload-codec.integration.test.ts": {
+    "polling/no-polling": {
+      "count": 1
+    }
+  },
+  "src/reopening.ts": {
+    "polling/no-polling": {
+      "count": 1
     }
   },
   "src/stops-with.integration.test.ts": {
@@ -11,6 +24,26 @@
   },
   "src/telemetry.ts": {
     "no-restricted-syntax": {
+      "count": 1
+    }
+  },
+  "src/temporal-auth.ts": {
+    "polling/no-polling": {
+      "count": 1
+    }
+  },
+  "src/temporal-setup.ts": {
+    "polling/no-polling": {
+      "count": 3
+    }
+  },
+  "src/temporal.integration.test.ts": {
+    "polling/no-polling": {
+      "count": 1
+    }
+  },
+  "src/temporal.ts": {
+    "polling/no-polling": {
       "count": 1
     }
   }

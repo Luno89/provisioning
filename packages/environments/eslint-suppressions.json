@@ -1,0 +1,27 @@
+{
+  "src/k3s/k3s.test.ts": {
+    "polling/no-polling": {
+      "count": 3
+    }
+  },
+  "src/k3s/k3s.ts": {
+    "polling/no-polling": {
+      "count": 4
+    }
+  },
+  "src/mongo/mongo.ts": {
+    "polling/no-polling": {
+      "count": 1
+    }
+  },
+  "testing/world-test-steps.ts": {
+    "polling/no-polling": {
+      "count": 1
+    }
+  },
+  "testing/world.integration.test.ts": {
+    "polling/no-polling": {
+      "count": 1
+    }
+  }
+}

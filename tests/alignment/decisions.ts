@@ -1010,4 +1010,22 @@ export const DECISIONS: Decision[] = [
     ],
     reading: 'The daily ship (owner, 2026-12-01) is held until the test-worlds work makes ship and the release one run (its Task 22) and that run is proven (its Task 23). Until then work is checked with the tiers and the suites it touches, and nothing is pushed to main by ship.',
   },
+  {
+    id: 'no-polling-baseline',
+    subject: 'no polling: new waits by polling are refused, the sites that exist are held in a baseline that only shrinks',
+    terms: ['no polling everything', 'delete waitUntil'],
+    words: [
+      { at: '2026-12-09T04:14', text: "delete waitUntil, unless there's actually a reason to use it, or pass in an event, I don't understand" },
+      { at: '2026-12-09T04:15', text: 'no polling everything should be and event, states have to finish one way or another' },
+    ],
+    reading: 'A lint rule, polling/no-polling, refuses setTimeout, a sleep or a delay in a loop, setInterval, an endless loop around a check, the imports of waitUntil, untilPolling and the old until helpers, kubectl wait with a timeout and helm --wait, and points to until(event). The sites that exist when the rule comes in are held in each workspace\'s suppressions, a count that only shrinks as each wait is made an event; one path is left for the one visible prober.',
+    grows: [
+      { path: 'apps/backend/eslint-suppressions.json', rule: 'polling/no-polling', from: 0, to: 259 },
+      { path: 'apps/frontend/eslint-suppressions.json', rule: 'polling/no-polling', from: 0, to: 67 },
+      { path: 'apps/local-agent/eslint-suppressions.json', rule: 'polling/no-polling', from: 0, to: 26 },
+      { path: 'packages/agent-engine/eslint-suppressions.json', rule: 'polling/no-polling', from: 0, to: 10 },
+      { path: 'packages/cdktf-infra/eslint-suppressions.json', rule: 'polling/no-polling', from: 0, to: 2 },
+      { path: 'packages/engine-core/eslint-suppressions.json', rule: 'polling/no-polling', from: 0, to: 9 },
+    ],
+  },
 ];

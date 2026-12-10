@@ -14,6 +14,8 @@ export const SUPPRESSION_FILES = [
   'packages/cdktf-infra',
   'packages/context-engine',
   'packages/engine-core',
+  'packages/environments',
+  'packages/provision',
 ].map((workspace) => `${workspace}/eslint-suppressions.json`);
 
 export function flattenSuppressions(suppressions: Suppressions): Baseline {

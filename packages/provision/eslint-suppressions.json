@@ -1,0 +1,52 @@
+{
+  "src/chart.ts": {
+    "polling/no-polling": {
+      "count": 1
+    }
+  },
+  "src/compose.test.ts": {
+    "polling/no-polling": {
+      "count": 1
+    }
+  },
+  "src/compose.ts": {
+    "polling/no-polling": {
+      "count": 1
+    }
+  },
+  "src/index.ts": {
+    "polling/no-polling": {
+      "count": 1
+    }
+  },
+  "src/kept-sudo.ts": {
+    "polling/no-polling": {
+      "count": 1
+    }
+  },
+  "src/service.ts": {
+    "polling/no-polling": {
+      "count": 1
+    }
+  },
+  "src/wait-until.integration.test.ts": {
+    "polling/no-polling": {
+      "count": 1
+    }
+  },
+  "src/wait-until.test.ts": {
+    "polling/no-polling": {
+      "count": 1
+    }
+  },
+  "src/wait-until.ts": {
+    "polling/no-polling": {
+      "count": 2
+    }
+  },
+  "testing/containers.integration.test.ts": {
+    "polling/no-polling": {
+      "count": 1
+    }
+  }
+}
