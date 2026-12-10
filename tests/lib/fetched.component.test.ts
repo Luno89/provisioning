@@ -55,6 +55,14 @@ const fetch = (url: string, out: string, env: NodeJS.ProcessEnv = process.env): 
   child.on('exit', (code) => done({ code, said }));
 });
 
+async function fetchedWhole(url: string, into: string): Promise<{ code: number | null; said: string }> {
+  const out = join(into, 'node.tar.gz');
+  const ran = await fetch(url, out);
+  expect(ran.code, ran.said).toBe(0);
+  expect(readFileSync(out, 'utf8')).toBe(BODY);
+  return ran;
+}
+
 describe('what the install scripts fetch from the internet', () => {
   const folder = freshPlaces('fetched-');
 
@@ -85,10 +93,7 @@ describe('what the install scripts fetch from the internet', () => {
       res.writeHead(206, { 'content-range': `bytes ${from}-${BODY.length - 1}/${BODY.length}`, 'content-length': BODY.length - from });
       res.end(BODY.slice(from));
     });
-    const out = join(folder(), 'node.tar.gz');
-    const ran = await fetch(host.url, out);
-    expect(ran.code, ran.said).toBe(0);
-    expect(readFileSync(out, 'utf8')).toBe(BODY);
+    const ran = await fetchedWhole(host.url, folder());
     expect(host.ranges).toEqual([undefined, 'bytes=20-']);
     expect(ran.said).toMatch(/node\.tar\.gz: the connection to it was cut off \(curl 18\); it carries on from byte 20; asking again in \d+ s/);
   });
@@ -98,10 +103,7 @@ describe('what the install scripts fetch from the internet', () => {
       res.writeHead(200, { 'content-length': BODY.length });
       res.end(BODY);
     });
-    const out = join(folder(), 'node.tar.gz');
-    const ran = await fetch(host.url, out);
-    expect(ran.code, ran.said).toBe(0);
-    expect(readFileSync(out, 'utf8')).toBe(BODY);
+    const ran = await fetchedWhole(host.url, folder());
     expect(host.ranges).toEqual([undefined, 'bytes=20-', undefined]);
     expect(ran.said).toContain('it cannot carry on a download that was cut off (curl 33), so it starts again from the beginning');
   });
