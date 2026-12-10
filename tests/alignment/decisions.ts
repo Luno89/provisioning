@@ -933,4 +933,16 @@ export const DECISIONS: Decision[] = [
     ],
     reading: 'Provisional, Claude\'s calls to review: mesh, routing, root-metrics and instance share one world, a root bootstrapped once with the inputs they need and one owner\'s Koala on a machine, built once and held by one process while they run in that order; each puts back what it changed and ends on a check that the world is as the next expects, so blame lands on the suite that broke it; after one fails, the rest are not run and get no record. release-live and restore-live keep worlds of their own, as they upgrade or destroy root. hardening-live stays a release step, run beside the world when memory allows. A suite run alone builds the same world through the same code.',
   },
+  {
+    id: 'no-ship-until-one-run',
+    subject: 'whether ship and the release become one run, and whether the daily ship is held for it',
+    terms: ['keeping them separate', "I don't think we need ship"],
+    words: [
+      { at: '2026-12-10T17:58', text: 'gemini suggested keeping them separate, ship and release, ship just passed, and gemini was working on a failed release test before it ran out of tokens, I think we can go with that for now, so I think your alright with your first 1-3, maybe your talking about the same thing with 4?' },
+    ],
+    replaced: [
+      { words: { at: '2026-12-09T01:15', text: "I don't think we need ship untill we finish this work, we're combining ship and release right?" }, by: 'ship and release stay two runs on 2026-12-10: "gemini suggested keeping them separate, ship and release, ship just passed … I think we can go with that for now"' },
+    ],
+    reading: 'Ship and the release stay two runs for now, and the daily ship is no longer held: the hold until the test-worlds work made them one run (its Tasks 22 and 23) is lifted. Ship runs daily with --no-push as before, and main is pushed on the owner\'s say.',
+  },
 ];
