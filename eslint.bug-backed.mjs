@@ -62,6 +62,99 @@ export const SWALLOWING = [
   { selector: "CallExpression[callee.property.name=/^(start|signalWithStart|execute)$/][callee.object.property.name='workflow'] > Literal.arguments:first-child", message: 'start a workflow by its function, so a renamed or misspelt workflow fails the typecheck rather than every start' },
 ]
 
+const POLLING_MESSAGE = (what) => `polling is refused (${what}): pass in the event the wait is for with until(event) from @koala/engine-core/until, and name the final states that end it; only what cannot push belongs in the one visible prober`
+
+export const PROBER_HOME = 'packages/engine-core/src/prober/index.ts'
+
+const PROBER_PATHS = ['packages/engine-core/src/prober/', PROBER_HOME]
+
+const LOOPS = new Set(['ForStatement', 'WhileStatement', 'DoWhileStatement', 'ForOfStatement', 'ForInStatement'])
+const SLEEPERS = /^(sleep|delay|snooze|pause)(Ms)?$/i
+const WAITERS_BY_NAME = new Set(['waitUntil', 'untilPolling'])
+const WAITERS_BY_SOURCE = new Set(['until', 'untilWhile'])
+const POLLING_SOURCE = /(^|\/)(three-roles|wiring-world)(\.js)?$|(^|\/)lib\/until(\.js)?$/
+const WAIT_UNTIL_SOURCE = /(^|\/)wait-until(\.js)?$/
+
+const calleeName = (callee) => {
+  if (callee.type === 'Identifier') return callee.name
+  if (callee.type === 'MemberExpression' && !callee.computed && callee.property.type === 'Identifier') return callee.property.name
+  return undefined
+}
+
+const endless = (test) => test === null || (test.type === 'Literal' && (test.value === true || test.value === 1))
+
+const stringsOf = (node) => (node.type === 'Literal' && typeof node.value === 'string' ? [node.value] : [])
+
+const refusedText = (text) => (/\bkubectl\b[^\n]*\bwait\b/.test(text) && /--timeout\b/.test(text) ? 'kubectl wait with --timeout' : /\bhelm\b[^\n]*--wait\b/.test(text) ? 'helm --wait' : undefined)
+
+const refusedArgs = (elements) => {
+  const words = elements.flatMap((element) => (element && element.type === 'Literal' && typeof element.value === 'string' ? [element.value] : []))
+  if (words.includes('wait') && words.some((word) => word.startsWith('--timeout'))) return 'kubectl wait with --timeout'
+  if (words.some((word) => word === '--wait' || word.startsWith('--wait=') || word === '--wait-for-jobs')) return 'helm --wait'
+  return undefined
+}
+
+export const POLLING_PLUGIN = {
+  rules: {
+    'no-polling': {
+      meta: { type: 'problem', schema: [] },
+      create(context) {
+        const file = context.filename.replaceAll('\\', '/')
+        if (PROBER_PATHS.some((home) => file.endsWith(home))) return {}
+        const report = (node, what) => context.report({ node, message: POLLING_MESSAGE(what) })
+        const inLoop = (node) => context.sourceCode.getAncestors(node).some((ancestor) => LOOPS.has(ancestor.type))
+        const refuseSource = (node, source, names) => {
+          if (typeof source !== 'string') return
+          if (WAIT_UNTIL_SOURCE.test(source)) return report(node, 'waitUntil')
+          if (/(^|\/)lib\/until(\.js)?$/.test(source)) return report(node, 'tests/lib/until')
+          if (names.some((name) => WAITERS_BY_NAME.has(name))) return report(node, 'a polling wait')
+          if (POLLING_SOURCE.test(source) && names.some((name) => WAITERS_BY_SOURCE.has(name))) return report(node, 'a polling wait')
+        }
+        const refuseSpecifiers = (node) => {
+          if (!node.source) return
+          const names = node.specifiers.map((specifier) => (specifier.type === 'ImportSpecifier' || specifier.type === 'ExportSpecifier' ? (specifier.local?.name === undefined ? undefined : specifier.type === 'ImportSpecifier' ? specifier.imported.name : specifier.local.name) : specifier.type === 'ImportNamespaceSpecifier' || specifier.type === 'ExportAllDeclaration' ? 'until' : undefined)).filter((name) => name !== undefined)
+          refuseSource(node, node.source.value, names)
+        }
+        const loopTest = (node) => {
+          if (endless(node.test)) report(node, 'an endless loop around a check')
+        }
+        return {
+          ImportDeclaration: refuseSpecifiers,
+          ExportNamedDeclaration: refuseSpecifiers,
+          ExportAllDeclaration(node) {
+            refuseSource(node, node.source.value, ['until'])
+          },
+          ImportExpression(node) {
+            if (node.source.type === 'Literal') refuseSource(node, node.source.value, [...WAITERS_BY_NAME, ...WAITERS_BY_SOURCE])
+          },
+          ForStatement: loopTest,
+          WhileStatement: loopTest,
+          DoWhileStatement: loopTest,
+          CallExpression(node) {
+            const name = calleeName(node.callee)
+            if (name === 'setInterval') return report(node, 'setInterval')
+            if (name === 'setTimeout' && inLoop(node)) return report(node, 'setTimeout in a loop')
+            if (name !== undefined && SLEEPERS.test(name) && inLoop(node)) return report(node, 'a sleep in a loop')
+            if (name === 'require' && node.arguments[0]?.type === 'Literal') refuseSource(node, node.arguments[0].value, [...WAITERS_BY_NAME, ...WAITERS_BY_SOURCE])
+          },
+          ArrayExpression(node) {
+            const what = refusedArgs(node.elements)
+            if (what) report(node, what)
+          },
+          Literal(node) {
+            const what = stringsOf(node).map(refusedText).find((found) => found !== undefined)
+            if (what) report(node, what)
+          },
+          TemplateLiteral(node) {
+            const what = refusedText(node.quasis.map((quasi) => quasi.value.cooked ?? '').join(' '))
+            if (what) report(node, what)
+          },
+        }
+      },
+    },
+  },
+}
+
 export const BUG_BACKED = {
   '@typescript-eslint/no-explicit-any': 'error',
   '@typescript-eslint/no-unsafe-member-access': 'error',
@@ -76,13 +169,14 @@ export const BUG_BACKED = {
   '@typescript-eslint/switch-exhaustiveness-check': ['error', { considerDefaultExhaustiveForUnions: true }],
   'no-empty': ['error', { allowEmptyCatch: false }],
   'failures/no-warn-and-carry-on': 'error',
+  'polling/no-polling': 'error',
 }
 
 export function bugBacked({ files, root, project = true }) {
   return {
     files,
     languageOptions: { parser: tseslint.parser, parserOptions: { ...(project === true ? { projectService: true } : { project }), tsconfigRootDir: root } },
-    plugins: { '@typescript-eslint': tseslint.plugin, failures: FAILURES_PLUGIN },
+    plugins: { '@typescript-eslint': tseslint.plugin, failures: FAILURES_PLUGIN, polling: POLLING_PLUGIN },
     rules: BUG_BACKED,
   }
 }
