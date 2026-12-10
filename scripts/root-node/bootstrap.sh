@@ -95,15 +95,16 @@ else
   ok "Repo fetched"
 fi
 cd "$REPO_DIR"
-if [ ! -s "$SIGNERS" ] && [ "$LAB" -eq 1 ] && [ ! -s scripts/root-node/release-signers ]; then
-  warn "a lab without release signers checks no tag's signature until ${SIGNERS} is written"
-elif [ ! -s "$SIGNERS" ]; then
-  [ -s scripts/root-node/release-signers ] || die "the checkout has no scripts/root-node/release-signers, so root could trust no release"
+if [ -s "$SIGNERS" ]; then
+  ok "root trusts releases signed by $(bash scripts/root-node/verify-release.sh fingerprints "$SIGNERS" | paste -sd, -), from ${SIGNERS}, which only a release they sign changes"
+elif [ "$LAB" -eq 0 ]; then
+  die "root trusts no release signers: ${SIGNERS} is missing. Install root with install-root.sh, which names the keys it trusts and writes them there."
+elif [ -s scripts/root-node/release-signers ]; then
   install -d -m 755 /etc/koala
   install -m 644 scripts/root-node/release-signers "$SIGNERS"
-  ok "root trusts releases signed by: $(ssh-keygen -lf "$SIGNERS" 2>/dev/null | awk '{print $2}' | paste -sd, -) — check that this is your release key"
+  ok "a lab trusts the release signers its checkout names: $(bash scripts/root-node/verify-release.sh fingerprints "$SIGNERS" | paste -sd, -)"
 else
-  ok "root trusts the release signers in ${SIGNERS} (changed only by hand)"
+  warn "a lab without release signers checks no tag's signature until ${SIGNERS} is written"
 fi
 if [ "$LAB" -eq 0 ]; then
   RELEASE="$(git tag --list 'v*' --sort=-v:refname | head -1)"

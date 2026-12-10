@@ -91,7 +91,10 @@ Putting one back: write the line into `apps/backend/.env` as it was, `systemctl 
 
 Any server running AlmaLinux 10 with SELinux enforcing, from any provider, that you can reach as root (the scripts refuse any other system):
 
-1. Copy the one script over: `scp scripts/root-node/install-root.sh <user>@<server>:`.
+1. Copy the one script over from a checkout of a signed release: `scp scripts/root-node/install-root.sh <user>@<server>:`. Its
+   `TRUSTED_SIGNERS` line names the release keys it trusts by fingerprint; check it against `ssh-keygen -lf
+   ~/.ssh/koala-release.pub`. It installs only a release one of them signed, writes those keys alone into
+   `/etc/koala/release-signers`, and never reads who may sign from a branch.
 2. On the server, `sudo -i`, then `bash /home/<user>/install-root.sh`. It asks for both domains, your email for Let's Encrypt,
    each DNS provider's key and, if you want Google sign-in, its client; secrets are typed hidden and never written to a file
    you keep. It installs the newest signed release, which makes `app.`, `mesh.` and the wildcard under the people's domain
@@ -117,7 +120,8 @@ On the dev box: `npm run release:check` (every release step, in rounds), then `n
 
 Root then moves at its next hourly look, or now: `bash scripts/root-node/release-watch.sh <tag>` on root, or
 `ROOT_SSH=<user@host> npm run release` from the dev box. Root refuses a tag not signed by a key in
-`/etc/koala/release-signers`, and refuses while a workflow is working, an activity or a workflow task in flight (wait, or add `--force`, which costs each one a retry); one waiting on a timer or a person, such as the daily dependency check, does not hold it up.
+`/etc/koala/release-signers`; once it moves onto a release, that file becomes the signers the release names. GitHub's
+workflows check a tag against the signers the release before it names, never the tag's own commit. Root refuses while a workflow is working, an activity or a workflow task in flight (wait, or add `--force`, which costs each one a retry); one waiting on a timer or a person, such as the daily dependency check, does not hold it up.
 `update.sh` builds and checks everything before restarting, and goes back to the previous commit by itself if the
 backend does not come back.
 
@@ -170,8 +174,12 @@ data (it lives on the person's machine).
   `apps/backend/.env` and restart.
 - **The Cloudflare or Porkbun credentials, OVHcloud keys**: revoke them at the provider, make new ones, put them back in
   root's `.env` (DNS) or Cloud providers (OVHcloud), restart Caddy: `docker compose -f docker-compose.caddy.yml up -d`.
-- **The release signing key**: make a new one, replace the line in `scripts/root-node/release-signers` and
-  `/etc/koala/release-signers` on root by hand (root never takes it from the checkout), and release again.
+- **The release signing key**: who may sign changes only through a release signed by a key already trusted. Make a new key,
+  add its line to `scripts/root-node/release-signers` beside the old one and its fingerprint to `TRUSTED_SIGNERS` in
+  `scripts/root-node/install-root.sh` (a unit test holds the two equal), ship, and release signed with the old key; root
+  then trusts both. Release again signed with the new key with the old line removed;
+  root then trusts only the new one. A leaked key that signs a release removing yours is the one case this cannot undo:
+  then reinstall root with an install-root.sh that names your new key.
 - **`METRICS_TOKEN`**: change it in `.env`, restart.
 - **A sign-in provider's client secret**: make a new secret at the provider (Google Cloud console, GitHub's OAuth app, the
   organisation's provider), revoke the old one there, replace the line in `apps/backend/.env`, `systemctl restart nowrinkles`.

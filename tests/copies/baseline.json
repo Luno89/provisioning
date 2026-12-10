@@ -540,6 +540,5 @@
  "tests tests/lib/harden-host.integration.test.ts <-> tests/lib/root-telemetry.integration.test.ts #963d750fedb3": 1,
  "tests tests/lib/join-mesh.integration.test.ts <-> tests/lib/ssh-over-mesh.integration.test.ts #e317dcbe5a46": 1,
  "tests tests/lib/root-lab.integration.test.ts <-> tests/lib/root-telemetry.integration.test.ts #f1f3e17ac670": 1,
- "tests tests/lib/root-settings.integration.test.ts <-> tests/lib/root-telemetry.integration.test.ts #65e32fdd6802": 1,
- "tests tests/lib/ssh-over-mesh.integration.test.ts <-> tests/lib/verify-release.integration.test.ts #d5630c9d3e32": 1
+ "tests tests/lib/root-settings.integration.test.ts <-> tests/lib/root-telemetry.integration.test.ts #65e32fdd6802": 1
 }

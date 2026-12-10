@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { zonePlan } from './dns-plan.js';
 import { ovhErrorMessage, ovhHeaders, ovhSignature } from './ovh-api.js';
@@ -158,35 +159,37 @@ describe('the domains root is reached at', () => {
 });
 
 describe('installing root over SSH', () => {
+  const installer = readFileSync(new URL('../../../../../scripts/root-node/install-root.sh', import.meta.url), 'utf8');
   const script = bootstrapScript({
     release: 'v2026.10.29', domain: 'nowrinkles.dev', ingressDomain: 'nowrinkles.app', acmeEmail: 'me@example.com',
     domainDns: 'cloudflare', ingressDns: 'porkbun', dnsEnv: { CLOUDFLARE_API_TOKEN: "tok'en", PORKBUN_API_KEY: 'pk1_a', PORKBUN_API_SECRET_KEY: 'sk1_b' },
-  });
+  }, installer);
 
-  it('checks out the signed release, runs bootstrap with the domains, each zone\'s provider and its credentials, starts root and publishes the image', () => {
-    expect(script).toContain('dnf install -y -q git');
-    expect(script).not.toContain('apt-get');
-    expect(script).toContain('verify-tag \'refs/tags/v2026.10.29\'');
-    expect(script).toContain("git checkout -q --detach 'v2026.10.29'");
-    expect(script).toContain("bash scripts/root-node/release-watch.sh 'v2026.10.29'");
-    expect(script).toContain("export DOMAIN='nowrinkles.dev' INGRESS_DOMAIN='nowrinkles.app' ACME_EMAIL='me@example.com'");
-    expect(script).toContain("export CERTIFICATES=acme DOMAIN_DNS='cloudflare' INGRESS_DNS='porkbun'");
+  it('runs install-root.sh, the installer a person runs by hand, with the release, the domains, each zone\'s provider and its credentials given', () => {
+    expect(script.endsWith(installer.trimEnd())).toBe(true);
+    expect(script).toContain("export RELEASE='v2026.10.29' DOMAIN='nowrinkles.dev' INGRESS_DOMAIN='nowrinkles.app' ACME_EMAIL='me@example.com'");
+    expect(script).toContain("export DOMAIN_DNS='cloudflare' INGRESS_DNS='porkbun'");
     expect(script).toContain("export CLOUDFLARE_API_TOKEN='tok'\\''en'");
     expect(script).toContain("export PORKBUN_API_SECRET_KEY='sk1_b'");
-    expect(() => bootstrapScript({ release: 'v', domain: 'a.dev', ingressDomain: 'b.app', acmeEmail: 'x@y.z', domainDns: 'cloudflare', ingressDns: 'cloudflare', dnsEnv: { 'BAD NAME': 'x' } })).toThrow(/not an environment variable name/);
-    expect(script.indexOf('bootstrap.sh')).toBeLessThan(script.indexOf('systemctl start nowrinkles'));
-    expect(script.indexOf('systemctl start nowrinkles')).toBeLessThan(script.indexOf('release-watch.sh'));
+    expect(script.indexOf('PORKBUN_API_SECRET_KEY')).toBeLessThan(script.indexOf(installer.trimEnd()));
+    expect(() => bootstrapScript({ release: 'v', domain: 'a.dev', ingressDomain: 'b.app', acmeEmail: 'x@y.z', domainDns: 'cloudflare', ingressDns: 'cloudflare', dnsEnv: { 'BAD NAME': 'x' } }, installer)).toThrow(/not an environment variable name/);
   });
 
-  it('hands root the sign-in providers\' keys on stdin with the rest, before bootstrap.sh runs', () => {
+  it('trusts only the signer keys the installer names, never a branch', () => {
+    expect(script).toMatch(/^TRUSTED_SIGNERS="SHA256:[A-Za-z0-9+/]{43}( SHA256:[A-Za-z0-9+/]{43})*"$/m);
+    expect(script).not.toContain('origin/main');
+    expect(script).not.toMatch(/verify-tag[^\n]*>\/dev\/null/);
+  });
+
+  it('hands root the sign-in providers\' keys on stdin with the rest, before the installer runs', () => {
     const withSignIn = bootstrapScript({
       release: 'v2026.10.30', domain: 'nowrinkles.dev', ingressDomain: 'nowrinkles.app', acmeEmail: 'me@example.com',
       domainDns: 'cloudflare', ingressDns: 'cloudflare', dnsEnv: { CLOUDFLARE_API_TOKEN: 'tok' },
       signInEnv: { OIDC_ISSUER: 'https://login.example.com', OIDC_CLIENT_ID: 'koala', OIDC_CLIENT_SECRET: "s3cr'et", OIDC_LABEL: 'Example staff' },
-    });
+    }, installer);
     expect(withSignIn).toContain("export OIDC_CLIENT_SECRET='s3cr'\\''et'");
     expect(withSignIn).toContain("export OIDC_LABEL='Example staff'");
-    expect(withSignIn.indexOf('OIDC_CLIENT_SECRET')).toBeLessThan(withSignIn.indexOf('bash scripts/root-node/bootstrap.sh'));
+    expect(withSignIn.indexOf('OIDC_CLIENT_SECRET')).toBeLessThan(withSignIn.indexOf(installer.trimEnd()));
     expect(script).not.toContain('OIDC_');
   });
 

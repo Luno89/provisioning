@@ -6,24 +6,72 @@ COSIGN="${COSIGN:-cosign}"
 PUBLISHED_IMAGE="${PUBLISHED_IMAGE:-ghcr.io/luno89/nowrinkles/app}"
 RELEASE_REPO="${RELEASE_REPO:-Luno89/provisioning}"
 ISSUER=https://token.actions.githubusercontent.com
+NAMED=scripts/root-node/release-signers
 
 usage() {
   cat <<EOF >&2
 verify-release.sh tag <repo dir> <tag>       the tag is signed by a key in ${SIGNERS}; prints the commit it names
+verify-release.sh adopt <repo dir> <tag>     the same, then ${SIGNERS} becomes the signers the tag's release names
+verify-release.sh after <repo dir> <tag>     the tag is signed by a key the release before it names, never one its own
+                                             commit adds; prints the commit it names
+verify-release.sh fingerprints <file>        the fingerprint of each key in an allowed signers file
 verify-release.sh image <tag> <commit>       the image the Release workflow published for that commit was built by
                                              release.yml at that tag; pulls it and prints it by digest
 EOF
   exit 2
 }
 
-tag() {
-  local repo="$1" name="$2"
-  [ -s "$SIGNERS" ] || { echo "no release signers at ${SIGNERS}, so no tag can be trusted" >&2; exit 1; }
-  [ "$(git -C "$repo" cat-file -t "refs/tags/${name}" 2>/dev/null)" = tag ] || { echo "${name} is not an annotated tag" >&2; exit 1; }
-  local said
-  said="$(git -C "$repo" -c gpg.ssh.allowedSignersFile="$SIGNERS" verify-tag "$name" 2>&1)" \
-    || { echo "${name} is not signed by a key in ${SIGNERS}: $(printf '%s' "$said" | tail -1)" >&2; exit 1; }
+fingerprints() {
+  { grep -v '^[[:space:]]*#' "$1" || true; } \
+    | { grep -oE '(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp[0-9]+|sk-ssh-ed25519@openssh\.com|sk-ecdsa-sha2-nistp256@openssh\.com) [A-Za-z0-9+/=]+' || true; } \
+    | while read -r key; do printf '%s\n' "$key" | ssh-keygen -lf - | awk '{print $2}'; done
+}
+
+annotated() {
+  [ "$(git -C "$1" cat-file -t "refs/tags/${2}" 2>/dev/null)" = tag ] || { echo "${2} is not an annotated tag" >&2; exit 1; }
+}
+
+signed_by() {
+  local repo="$1" name="$2" file="$3" described="$4" said
+  [ -s "$file" ] || { echo "no release signers at ${described}, so no tag can be trusted" >&2; exit 1; }
+  annotated "$repo" "$name"
+  said="$(git -C "$repo" -c gpg.ssh.allowedSignersFile="$file" verify-tag "$name" 2>&1)" \
+    || { echo "${name} is not signed by a key in ${described}: $(printf '%s' "$said" | tail -1)" >&2; exit 1; }
   git -C "$repo" rev-parse "refs/tags/${name}^{commit}"
+}
+
+tag() {
+  signed_by "$1" "$2" "$SIGNERS" "$SIGNERS"
+}
+
+adopt() {
+  local repo="$1" name="$2" commit next
+  commit="$(tag "$repo" "$name")"
+  next="$(mktemp "${SIGNERS}.XXXXXX")"
+  git -C "$repo" show "${commit}:${NAMED}" > "$next" 2>/dev/null \
+    || { rm -f "$next"; echo "${name} names no release signers in ${NAMED}, so root keeps trusting $(fingerprints "$SIGNERS" | paste -sd, -) and does not move onto it" >&2; exit 1; }
+  [ -n "$(fingerprints "$next")" ] \
+    || { rm -f "$next"; echo "${name}'s ${NAMED} holds no key, so root keeps trusting $(fingerprints "$SIGNERS" | paste -sd, -) and does not move onto it" >&2; exit 1; }
+  if cmp -s "$next" "$SIGNERS"; then
+    rm -f "$next"
+  else
+    chmod 644 "$next"
+    mv "$next" "$SIGNERS"
+    echo "${name}, signed by a key root trusted, names who signs releases from now on: root trusts $(fingerprints "$SIGNERS" | paste -sd, -)" >&2
+  fi
+  echo "$commit"
+}
+
+after() {
+  local repo="$1" name="$2" previous file
+  annotated "$repo" "$name"
+  previous="$(git -C "$repo" describe --tags --abbrev=0 --match 'v*' --exclude "$name" "refs/tags/${name}^{commit}" 2>&1)" \
+    || { echo "no release comes before ${name}, so nothing it did not write itself names who may sign it: ${previous}" >&2; exit 1; }
+  file="$(mktemp)"
+  git -C "$repo" show "refs/tags/${previous}:${NAMED}" > "$file" 2>/dev/null \
+    || { rm -f "$file"; echo "${previous}, the release before ${name}, names no release signers in ${NAMED}" >&2; exit 1; }
+  ( signed_by "$repo" "$name" "$file" "${previous}'s ${NAMED}" ) || { rm -f "$file"; exit 1; }
+  rm -f "$file"
 }
 
 image() {
@@ -44,6 +92,9 @@ image() {
 
 case "${1:-}" in
   tag) [ $# -eq 3 ] || usage; tag "$2" "$3" ;;
+  adopt) [ $# -eq 3 ] || usage; adopt "$2" "$3" ;;
+  after) [ $# -eq 3 ] || usage; after "$2" "$3" ;;
+  fingerprints) [ $# -eq 2 ] || usage; fingerprints "$2" ;;
   image) [ $# -eq 3 ] || usage; image "$2" "$3" ;;
   *) usage ;;
 esac

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { COOLING_OFF_DAYS, devOnly, type JudgedVulnerability, type Vulnerability } from '../../apps/backend/src/platform/lib/dependency-rule.js';
 
 export { COOLING_OFF_DAYS, compareVersions, devOnly, fixOf, judgeVulnerabilities, type JudgedVulnerability, type Vulnerability } from '../../apps/backend/src/platform/lib/dependency-rule.js';
@@ -139,12 +140,25 @@ export const RELEASE_SIGNERS = 'scripts/root-node/release-signers';
 export const unsignedTagRefusal = (tag: string, problem: string | undefined): string | undefined =>
   problem ? `root would refuse ${tag}: ${problem}. \`npm run release\` signs the tag with your release key.` : undefined;
 
-export function signingKeyProblem(keyPath: string, publicKey: string | undefined, signers: string | undefined): string | undefined {
+export function signingKeyProblem(keyPath: string, publicKey: string | undefined, previous: string, signers: string | undefined): string | undefined {
   if (!publicKey) return `there is no release key at ${keyPath} (no ${keyPath}.pub). Make one with \`ssh-keygen -t ed25519 -f ${keyPath}\`, or point KOALA_RELEASE_KEY at yours`;
   const material = publicKey.trim().split(/\s+/).slice(0, 2).join(' ');
   const trusted = (signers ?? '').split('\n').some((line) => !line.trimStart().startsWith('#') && line.includes(material));
-  return trusted ? undefined : `${keyPath} is not in ${RELEASE_SIGNERS}, so the Release workflow and root would refuse what it signs. Add its public half there and ship that first`;
+  return trusted ? undefined : `${keyPath} is not in ${previous}'s ${RELEASE_SIGNERS}, so the Release workflow and root would refuse what it signs. A new key is trusted only through a release: add its public half to ${RELEASE_SIGNERS} beside a key already trusted, release that signed with the trusted key, then sign with the new one`;
 }
+
+const SIGNER_KEY = /(?:ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp\d+|sk-ssh-ed25519@openssh\.com|sk-ecdsa-sha2-nistp256@openssh\.com) ([A-Za-z0-9+/=]+)/;
+
+export function signerFingerprints(signers: string): string[] {
+  return signers.split('\n')
+    .filter((line) => !line.trimStart().startsWith('#'))
+    .map((line) => SIGNER_KEY.exec(line)?.[1])
+    .filter((blob): blob is string => blob !== undefined)
+    .map((blob) => `SHA256:${createHash('sha256').update(Buffer.from(blob, 'base64')).digest('base64').replace(/=+$/, '')}`);
+}
+
+export const installerSigners = (installer: string): string[] =>
+  (/^TRUSTED_SIGNERS="([^"]*)"$/m.exec(installer)?.[1] ?? '').split(' ').filter(Boolean);
 
 export function tagMessage(version: string, commit: string, previous: string, steps: readonly StepPassed[], hotfix: boolean): string {
   const ran = steps.map((step) => step.script.replace(/^test:/, '')).join(', ');

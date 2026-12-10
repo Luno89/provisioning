@@ -269,9 +269,12 @@ git fetch --all --tags --prune
 REF="${TARGET_REF:-origin/main}"
 RELEASE_NAME=""
 if git rev-parse -q --verify "refs/tags/${REF}" >/dev/null; then
-  if [ "$LAB" -eq 0 ] || [ -s "$SIGNERS" ]; then
-    bash "$VERIFY" tag "$REPO_DIR" "$REF" >/dev/null || die "Refusing ${REF}: root moves only onto a release signed by a key in ${SIGNERS}"
-    ok "${REF} is signed by a release key root trusts"
+  if [ "$LAB" -eq 0 ]; then
+    RELEASE_SIGNERS="$SIGNERS" bash "$VERIFY" adopt "$REPO_DIR" "$REF" >/dev/null || die "Refusing ${REF}: root moves only onto a release signed by a key in ${SIGNERS}"
+    ok "${REF} is signed by a release key root trusts, and root trusts the signers it names from here on"
+  elif [ -s "$SIGNERS" ]; then
+    RELEASE_SIGNERS="$SIGNERS" bash "$VERIFY" tag "$REPO_DIR" "$REF" >/dev/null || die "Refusing ${REF}: root moves only onto a release signed by a key in ${SIGNERS}"
+    ok "${REF} is signed by a release key root trusts; a lab keeps the signers it was given"
   fi
   RELEASE_NAME="$REF"
 elif [ "$LAB" -eq 0 ]; then

@@ -261,30 +261,17 @@ export interface BootstrapInputs {
 
 const shellQuote = (value: string): string => `'${value.replace(/'/g, `'\\''`)}'`;
 
-export function bootstrapScript(inputs: BootstrapInputs, repository = KOALA_REPOSITORY): string {
+export function bootstrapScript(inputs: BootstrapInputs, installer: string): string {
   const credentials = Object.entries({ ...inputs.dnsEnv, ...(inputs.signInEnv ?? {}) }).map(([name, value]) => {
     if (!/^[A-Z][A-Z0-9_]*$/.test(name)) throw new Error(`${name} is not an environment variable name`);
     return `export ${name}=${shellQuote(value)}`;
   });
   return [
     'set -euo pipefail',
-    'command -v dnf >/dev/null || { echo "Root runs on AlmaLinux 10 only, and this system has no dnf." >&2; exit 1; }',
-    'command -v git >/dev/null || dnf install -y -q git >/dev/null',
-    `[ -d /opt/nowrinkles/.git ] || git clone -q ${shellQuote(repository)} /opt/nowrinkles`,
-    'cd /opt/nowrinkles',
-    'git fetch -q origin main --tags --prune',
-    'SIGNERS="$(mktemp)"',
-    'trap \'rm -f "$SIGNERS"\' EXIT',
-    'git show origin/main:scripts/root-node/release-signers > "$SIGNERS"',
-    `git -c "gpg.ssh.allowedSignersFile=\${SIGNERS}" verify-tag ${shellQuote(`refs/tags/${inputs.release}`)} >/dev/null 2>&1 || { echo ${shellQuote(`Refusing ${inputs.release}: not signed by a key in origin/main:scripts/root-node/release-signers.`)} >&2; exit 1; }`,
-    `git checkout -q --detach ${shellQuote(inputs.release)}`,
-    `export DOMAIN=${shellQuote(inputs.domain)} INGRESS_DOMAIN=${shellQuote(inputs.ingressDomain)} ACME_EMAIL=${shellQuote(inputs.acmeEmail)}`,
-    `export CERTIFICATES=acme DOMAIN_DNS=${shellQuote(inputs.domainDns)} INGRESS_DNS=${shellQuote(inputs.ingressDns)}`,
+    `export RELEASE=${shellQuote(inputs.release)} DOMAIN=${shellQuote(inputs.domain)} INGRESS_DOMAIN=${shellQuote(inputs.ingressDomain)} ACME_EMAIL=${shellQuote(inputs.acmeEmail)}`,
+    `export DOMAIN_DNS=${shellQuote(inputs.domainDns)} INGRESS_DNS=${shellQuote(inputs.ingressDns)}`,
     ...credentials,
-    'bash scripts/root-node/bootstrap.sh',
-    'systemctl start nowrinkles',
-    `bash scripts/root-node/release-watch.sh ${shellQuote(inputs.release)}`,
-    'echo "KOALA-ROOT-READY"',
+    installer.trimEnd(),
   ].join('\n');
 }
 

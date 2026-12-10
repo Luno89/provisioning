@@ -176,8 +176,13 @@ export const releaseKey = (): string => process.env.KOALA_RELEASE_KEY ?? join(ho
 
 export const readIfThere = (file: string): string | undefined => (existsSync(file) ? readFileSync(file, 'utf8') : undefined);
 
+export function signersAt(repo: string, release: string): string | undefined {
+  const shown = spawnSync('git', ['show', `refs/tags/${release}:${RELEASE_SIGNERS}`], { cwd: repo, encoding: 'utf8' });
+  return shown.status === 0 ? shown.stdout : undefined;
+}
+
 export function tagSignatureProblem(repo: string, tag: string): string | undefined {
-  const checked = spawnSync('bash', [VERIFY_RELEASE, 'tag', repo, tag], { encoding: 'utf8', env: { ...process.env, RELEASE_SIGNERS: join(repo, RELEASE_SIGNERS) } });
+  const checked = spawnSync('bash', [VERIFY_RELEASE, 'after', repo, tag], { encoding: 'utf8' });
   return checked.status === 0 ? undefined : checked.stderr.trim() || `verify-release.sh ended with ${checked.status}`;
 }
 

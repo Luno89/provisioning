@@ -24,13 +24,14 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
+          fetch-depth: 0
 
       - name: The tag was made by npm run release
         run: |
           [ -n "${ACT:-}" ] || git fetch --force origin "refs/tags/${VERSION}:refs/tags/${VERSION}"
           [ "$(git cat-file -t "refs/tags/${VERSION}")" = tag ] || { echo "::error::${VERSION} is not an annotated tag; npm run release makes them"; exit 1; }
           git cat-file tag "refs/tags/${VERSION}" | grep -qE '^(Shipped and released|Hotfix released) from ' || { echo "::error::${VERSION} was not made by npm run release"; exit 1; }
-          git -c gpg.ssh.allowedSignersFile=scripts/root-node/release-signers verify-tag "refs/tags/${VERSION}" || { echo "::error::${VERSION} is not signed by a key in scripts/root-node/release-signers"; exit 1; }
+          bash scripts/root-node/verify-release.sh after . "${VERSION}" || { echo "::error::${VERSION} is not signed by a key the release before it names; the line above says why"; exit 1; }
           echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/nowrinkles/app" >> "$GITHUB_ENV"
           echo "COMMIT=$(git rev-parse "refs/tags/${VERSION}^{commit}" | cut -c1-12)" >> "$GITHUB_ENV"
 

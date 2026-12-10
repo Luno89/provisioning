@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { ApplicationFailure } from '@temporalio/common';
 import { claimSettingsFrom, createDatabase, nodeProcesses, succeeded, unpromptedGit, type Database } from '../platform/index.js';
 import { hostSettings } from './host-settings.js';
@@ -61,6 +62,7 @@ export async function ServerOrderReleaseActivity(orderId: string): Promise<strin
 }
 
 const SETUP_CODE_SHAPE = /\b[0-9a-f]{32}\b/g;
+const INSTALLER = new URL('../../../../scripts/root-node/install-root.sh', import.meta.url);
 
 export async function ServerOrderBootstrapActivity(orderId: string, release: string): Promise<void> {
   return withOrders(async (orders) => {
@@ -70,6 +72,7 @@ export async function ServerOrderBootstrapActivity(orderId: string, release: str
     const signInEnv = await orders.signInFor(orderId);
     const secrets = [...Object.values(dns.env), ...signInSecretsOf(signInEnv)];
     const target = { host: order.ip, privateKey: orders.privateKeyOf(order) };
+    const installer = await readFile(INSTALLER, 'utf8');
     await orders.mark(orderId, 'bootstrapping', `Installing Koala's root (${release}) on ${order.ip}`, { release });
     let buffered: string[] = [];
     let readyMarked = false;
@@ -79,7 +82,7 @@ export async function ServerOrderBootstrapActivity(orderId: string, release: str
       await orders.log(orderId, lines);
     };
     let flushing = Promise.resolve();
-    const code = await runScriptOverSsh(target, bootstrapScript({ release, domain: order.domain, ingressDomain: order.ingressDomain, acmeEmail: order.acmeEmail, domainDns: dns.domainDns, ingressDns: dns.ingressDns, dnsEnv: dns.env, signInEnv }), (line) => {
+    const code = await runScriptOverSsh(target, bootstrapScript({ release, domain: order.domain, ingressDomain: order.ingressDomain, acmeEmail: order.acmeEmail, domainDns: dns.domainDns, ingressDns: dns.ingressDns, dnsEnv: dns.env, signInEnv }, installer), (line) => {
       if (line.includes(READY_MARK)) { readyMarked = true; return; }
       buffered.push(redacted(line, secrets).replace(SETUP_CODE_SHAPE, '••••'));
       if (buffered.length >= 20) flushing = flushing.then(flush);
