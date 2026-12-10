@@ -17,7 +17,7 @@ const RECORD_FILE = 'world-a.json';
 
 export const WORLD_A_WATCH_MINUTES = 1;
 
-export interface WorldKoala extends KoalaPlaced { name: string; bundle: string; backendEnv: string }
+export interface WorldKoala extends KoalaPlaced { name: string; bundle: string; backendEnv: string; headscaleUsers: string[] }
 
 export interface WorldA extends LabWorld { mailbox: Mailbox; koala: WorldKoala; atKoala: Side }
 
@@ -27,7 +27,7 @@ export interface WorldRecord {
   root: { vm: VmState; tlsPort: number; lanPort: number; ca: string; setupCode: string };
   owner: { email: string; password: string };
   mailbox: { api: string };
-  koala: { name: string; id: string; vm: VmState; joined: string; bundle: string; backendEnv: string };
+  koala: { name: string; id: string; vm: VmState; joined: string; bundle: string; backendEnv: string; headscaleUsers: string[] };
 }
 
 const VM_FIELDS = { name: 'string', workDir: 'string', port: 'number', k3sApiPort: 'number', username: 'string', monitorPath: 'string' } as const;
@@ -62,20 +62,22 @@ export function worldRecordFrom(text: string): WorldRecord {
     throw new Error(`world A's record cannot be read: ${(err as Error).message}`);
   }
   const missing = Object.entries(RECORD_FIELDS).filter(([path, type]) => typeof at(read, path) !== type).map(([path, type]) => `${path} (a ${type})`);
+  const users = at(read, 'koala.headscaleUsers');
+  if (!Array.isArray(users) || users.some((entry) => typeof entry !== 'string')) missing.push('koala.headscaleUsers (a string[])');
   if (missing.length) throw new Error(`world A's record lacks what a suite reaches the world by: ${missing.join(', ')}`);
   return read as WorldRecord;
 }
 
 export function recordOf(world: WorldA, holder: number): WorldRecord {
   const { vm: rootVm, tlsPort, lanPort, ca, setupCode } = world.root;
-  const { name, id, vm, joined, bundle, backendEnv } = world.koala;
+  const { name, id, vm, joined, bundle, backendEnv, headscaleUsers } = world.koala;
   return {
     holder,
     k3sUrl: world.k3s.url,
     root: { vm: rootVm.state, tlsPort, lanPort, ca, setupCode },
     owner: { email: world.owner.email, password: world.owner.password },
     mailbox: world.mailbox,
-    koala: { name, id, vm: vm.state, joined, bundle, backendEnv },
+    koala: { name, id, vm: vm.state, joined, bundle, backendEnv, headscaleUsers },
   };
 }
 
@@ -88,11 +90,14 @@ export interface WorldLooks {
   koalaSignIn: Look<true>;
   apps: Look<string[]>;
   nested: Look<boolean>;
+  benchEnabled: Look<boolean>;
   bundle: Look<string>;
   backendEnv: Look<string>;
+  headscaleUsers: Look<string[]>;
+  backupLeftovers: Look<string[]>;
 }
 
-export function worldProblems(looks: WorldLooks, built: { bundle: string; backendEnv: string }): string[] {
+export function worldProblems(looks: WorldLooks, built: { bundle: string; backendEnv: string; headscaleUsers: readonly string[] }): string[] {
   const problems: string[] = [];
   const either = <T>(look: Look<T>, failed: (why: string) => string, seen: (value: T) => string | undefined): void => {
     const problem = 'failed' in look ? failed(look.failed) : seen(look.seen);
@@ -104,8 +109,14 @@ export function worldProblems(looks: WorldLooks, built: { bundle: string; backen
   either(looks.koalaSignIn, (why) => `the owner is not signed in to their Koala through root: ${why}`, () => undefined);
   either(looks.apps, (why) => `the owner's apps cannot be listed: ${why}`, (apps) => (apps.length ? `the owner's Koala still runs ${apps.join(', ')}` : undefined));
   either(looks.nested, (why) => `the owner's addresses cannot be read: ${why}`, (nested) => (nested ? 'the owner\'s Koala still gives its apps nested addresses' : undefined));
+  either(looks.benchEnabled, (why) => `the owner's idle bench setting cannot be read: ${why}`, (enabled) => (enabled ? 'the owner\'s Koala has idle bench enabled' : undefined));
   either(looks.bundle, (why) => `the agent bundle the Koala serves cannot be read: ${why}`, (bundle) => (bundle === built.bundle ? undefined : `the owner's Koala serves the agent bundle ${bundle.slice(0, 12)}, not ${built.bundle.slice(0, 12)}, the one it served when world A was built`));
   either(looks.backendEnv, (why) => `instance-backend's env cannot be read: ${why}`, (env) => (env === built.backendEnv ? undefined : `instance-backend's env is ${env}, not ${built.backendEnv} as world A was built with`));
+  either(looks.headscaleUsers, (why) => `root's Headscale users cannot be listed: ${why}`, (users) => {
+    const extra = users.filter((name) => !built.headscaleUsers.includes(name));
+    return extra.length ? `root's Headscale still holds extra users: ${extra.join(', ')}` : undefined;
+  });
+  either(looks.backupLeftovers, (why) => `root's backup folder cannot be checked: ${why}`, (files) => (files.length ? `root still holds test backup files: ${files.join(', ')}` : undefined));
   return problems;
 }
 
@@ -118,6 +129,10 @@ const look = async <T>(seen: () => Promise<T>): Promise<Look<T>> => {
 };
 
 const BACKEND_ENV = 'sudo k3s kubectl -n nowrinkles get deployment instance-backend -o jsonpath="{.spec.template.spec.containers[0].env}"';
+const BACKUP_LEFTOVERS = 'sudo ls -d /var/lib/koala-backup/root-metrics-live /var/lib/koala-backup/metrics/backup.json 2>/dev/null || true';
+
+const headscaleUsersOf = async (world: Pick<LabWorld, 'headscale'>): Promise<string[]> =>
+  (JSON.parse(await world.headscale('users list -o json')) as Array<{ name: string }>).map((user) => user.name).sort();
 
 async function looksOf(world: Omit<WorldA, 'koala'> & { koala: KoalaPlaced }): Promise<WorldLooks> {
   let koalaCookie: string | undefined;
@@ -144,8 +159,11 @@ async function looksOf(world: Omit<WorldA, 'koala'> & { koala: KoalaPlaced }): P
     koalaSignIn,
     apps: await look(async () => (JSON.parse(await onKoala('/api/deployments')) as Array<{ id: string; name?: string }>).map((app) => app.name ?? app.id)),
     nested: await look(async () => (JSON.parse(await onKoala('/api/instance-addresses')) as { nested?: boolean } | null)?.nested === true),
+    benchEnabled: await look(async () => (JSON.parse(await onKoala('/api/evals/level2/bench')) as { settings?: { enabled?: boolean } }).settings?.enabled === true),
     bundle: await look(async () => (await onKoala('/api/machines/agent.tgz.sha256')).trim().split(/\s+/)[0] ?? ''),
     backendEnv: await look(async () => (await sh(world.koala.vm, BACKEND_ENV)).trim()),
+    headscaleUsers: await look(() => headscaleUsersOf(world)),
+    backupLeftovers: await look(async () => (await sh(world.root.vm, BACKUP_LEFTOVERS)).trim().split('\n').filter(Boolean)),
   };
 }
 
@@ -161,11 +179,20 @@ export async function buildWorldA(repo: string, say: (line: string) => void): Pr
     const atKoala = labSide(lab.root.tlsPort, lab.root.ca, `${name}.${LAB_DOMAIN}`);
     say(`the owner adds a machine at root that puts their Koala, "${name}", on itself: it joins the mesh, installs k3s and helm, and its agent installs Koala there`);
     const placed = await ownersKoala(lab.root, lab.asOwner, atKoala, { name, label: `world-a-koala-${lab.stamp}`, address: KOALA_LAN, k3sUrl: lab.k3s.url, keep: lab.keep, gone: lab.gone });
+    const { exchange } = await handOff(lab.asOwner, atKoala, '/api/identity/go');
+    const koalaCookie = signedInLanding(exchange) ? sessionFrom(exchange.setCookies) : undefined;
+    if (!koalaCookie) throw new Error(`world A could not sign in to its Koala to pause idle bench: ${exchange.status} ${exchange.body.slice(0, 200)}`);
+    const paused = await atKoala('/api/evals/level2/bench', { method: 'PUT', cookie: koalaCookie, body: { enabled: false, idleMinutes: 15, fullEveryHours: 24 } });
+    if (paused.status !== 200) throw new Error(`world A could not pause idle bench on its Koala: ${paused.status} ${paused.body.slice(0, 200)}`);
     const looks = await looksOf({ ...lab, atKoala, koala: placed });
-    const built = { bundle: 'seen' in looks.bundle ? looks.bundle.seen : '', backendEnv: 'seen' in looks.backendEnv ? looks.backendEnv.seen : '' };
+    const built = {
+      bundle: 'seen' in looks.bundle ? looks.bundle.seen : '',
+      backendEnv: 'seen' in looks.backendEnv ? looks.backendEnv.seen : '',
+      headscaleUsers: 'seen' in looks.headscaleUsers ? looks.headscaleUsers.seen : [],
+    };
     const problems = worldProblems(looks, built);
     if (problems.length) throw new Error(`world A, once built, is not as its suites expect: ${problems.join('; ')}`);
-    say(`world A is built: root ${lab.root.vm.state.name}, the owner's Koala "${name}" on ${placed.vm.state.name}, serving the agent bundle ${built.bundle.slice(0, 12)}`);
+    say(`world A is built: root ${lab.root.vm.state.name}, the owner's Koala "${name}" on ${placed.vm.state.name}, idle bench paused, serving the agent bundle ${built.bundle.slice(0, 12)}`);
     return { ...lab, atKoala, koala: { ...placed, name, ...built } };
   } catch (err) {
     await lab.teardown();
@@ -189,7 +216,20 @@ async function attached(state: VmState): Promise<DisposableVm> {
   return vm;
 }
 
-export async function attachWorldA(file: string, say: (line: string) => void): Promise<WorldA> {
+export interface AttachWorldOptions { mayDestroyKoala?: boolean }
+
+export function guardedLetGo<V extends Pick<DisposableVm, 'destroy' | 'state'>>(
+  vms: V[],
+  protectedVms: ReadonlySet<V>,
+): (vm: V) => Promise<void> {
+  const release = letGoOf(vms);
+  return async (vm: V) => {
+    if (protectedVms.has(vm)) throw new Error(`refusing to destroy world A's shared VM ${vm.state.name}`);
+    await release(vm);
+  };
+}
+
+export async function attachWorldA(file: string, say: (line: string) => void, options: AttachWorldOptions = {}): Promise<WorldA> {
   const record = worldRecordFrom(readFileSync(file, 'utf8'));
   const holderGone = (): string | undefined => (running(record.holder) ? undefined : `world A's holder, process ${record.holder}, is gone, and with it the lab switch, the k3s mirror and the mailbox tunnel`);
   const gone = holderGone();
@@ -197,6 +237,7 @@ export async function attachWorldA(file: string, say: (line: string) => void): P
   const rootVm = await attached(record.root.vm);
   const koalaVm = await attached(record.koala.vm);
   const held = new Set<DisposableVm>([rootVm, koalaVm]);
+  const protectedVms = new Set<DisposableVm>(options.mayDestroyKoala ? [rootVm] : [rootVm, koalaVm]);
   const vms: DisposableVm[] = [rootVm, koalaVm];
   const root = { ...record.root, vm: rootVm };
   const atRoot = labSide(root.tlsPort, root.ca);
@@ -212,7 +253,7 @@ export async function attachWorldA(file: string, say: (line: string) => void): P
     atRoot,
     asOwner: asPerson(atRoot, cookie),
     keep: (vm) => { vms.push(vm); },
-    letGo: letGoOf(vms),
+    letGo: guardedLetGo(vms, protectedVms),
     vms,
     gone: async () => holderGone() ?? firstGone(vms),
     headscale: headscaleOn(rootVm),
@@ -226,9 +267,9 @@ export async function attachWorldA(file: string, say: (line: string) => void): P
   };
 }
 
-export async function worldA(suite: string, repo: string, say: (line: string) => void): Promise<WorldA> {
+export async function worldA(suite: string, repo: string, say: (line: string) => void, options: AttachWorldOptions = {}): Promise<WorldA> {
   const handed = process.env[WORLD_A_VARIABLE];
-  if (handed) return attachWorldA(handed, say);
+  if (handed) return attachWorldA(handed, say, options);
   say(`${suite} runs alone, so it builds world A itself, as the release builds it once for every suite that shares it`);
   return buildWorldA(repo, say);
 }
@@ -244,7 +285,7 @@ async function hold(): Promise<void> {
   for (const signal of STOPS) process.once(signal, () => { void end(130); });
   try {
     world = await buildWorldA(REPO, (line) => console.log(`\n▶ ${line}`));
-    const file = join(tmpdir(), RECORD_FILE);
+    const file = join(world.work, RECORD_FILE);
     writeFileSync(`${file}.part`, JSON.stringify(recordOf(world, process.pid)), { mode: 0o600 });
     renameSync(`${file}.part`, file);
     console.log(`world A is recorded at ${file}`);

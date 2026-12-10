@@ -21,6 +21,9 @@ export function setupShare(measure: SetupMeasure): SetupShare {
   return { capped: true, cores: measure.freeCores, why: `setup uses the ${coresText(measure.freeCores)} cores that sat free over the last hour, so your apps keep the rest` };
 }
 
+export const MIN_SETUP_CPU_MILLIS = 100;
+
 export function cpuLimitOf(cores: number): string {
-  return `${Math.max(1, Math.floor(cores * 1000))}m`;
+  const millis = Math.max(MIN_SETUP_CPU_MILLIS, Math.floor(cores * 1000));
+  return millis % 1000 === 0 ? `${millis / 1000}` : `${millis}m`;
 }

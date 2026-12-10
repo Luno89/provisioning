@@ -135,7 +135,8 @@ async function main(): Promise<void> {
   await asRoot(`docker stop ${containerOf('mongodb')} >/dev/null`);
   await seen('mongodb_up', { service: 'mongo' }, 0);
 
-  step('root-metrics puts back what it changed: root\'s Mongo started again and up through its exporter, and world A as the next suite expects');
+  step('root-metrics puts back what it changed: root\'s Mongo started again and up through its exporter, backup test files removed, and world A as the next suite expects');
+  await asRoot(`rm -rf /var/lib/koala-backup/root-metrics-live ${METRICS_DIR}/backup.json`);
   await asRoot(`docker start ${containerOf('mongodb')} >/dev/null`);
   await seen('mongodb_up', { service: 'mongo' }, 1);
   await until('root answering the owner once its Mongo is back', async () => {

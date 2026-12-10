@@ -363,6 +363,9 @@ async function main(): Promise<void> {
     note(`${got === wanted ? '✓' : '✗'} ${what}: ${got ? 'reached' : 'blocked'}`);
     assert.equal(got, wanted, `${what} was ${got ? 'reached' : 'blocked'}`);
   }
+  const otherNodes = (JSON.parse(await headscale('nodes list -o json')) as Array<{ id: number; user?: { id?: number; name?: string } }>).filter((entry) => entry.user?.id === otherUser.id || entry.user?.name === OTHER_USER);
+  for (const entry of otherNodes) await headscale(`nodes delete -i ${entry.id} --force`);
+  await headscale(`users destroy -i ${otherUser.id} --force`);
 
   step('removing the machine on the Koala takes it off the mesh through root, stops its agent, uninstalls its k3s and deletes its token, project and cluster');
   const projectsBefore = json<{ id: string; executionTarget?: { deviceId?: string } }[]>(await onKoala('/api/projects'));

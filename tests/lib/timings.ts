@@ -37,16 +37,39 @@ export function timingsIn(file: string, chunkBytes = 1 << 20): Timed[] {
   return rows;
 }
 
-export function compactTimings(rows: readonly Timed[]): Timed[] {
-  const commitsOf = new Map<string, string[]>();
+export const MAX_ACTIVE_COMMITS = 20;
+
+export function compactTimings(rows: readonly Timed[], activeCommits = MAX_ACTIVE_COMMITS): Timed[] {
+  const commitLatest = new Map<string, { at: string; order: number }>();
+  rows.forEach((row, order) => {
+    const prev = commitLatest.get(row.commit);
+    if (!prev || row.at >= prev.at) commitLatest.set(row.commit, { at: row.at, order });
+  });
+  const active = new Set(
+    [...commitLatest.entries()]
+      .sort(([, a], [, b]) => a.at.localeCompare(b.at) || a.order - b.order)
+      .slice(-activeCommits)
+      .map(([commit]) => commit),
+  );
+  const latestPerKeyCommit = new Map<string, Map<string, Timed>>();
   for (const row of rows) {
     const key = `${row.kind} ${row.name}`;
-    const seen = commitsOf.get(key) ?? [];
-    if (!seen.includes(row.commit)) seen.push(row.commit);
-    commitsOf.set(key, seen);
+    let perCommit = latestPerKeyCommit.get(key);
+    if (!perCommit) {
+      perCommit = new Map<string, Timed>();
+      latestPerKeyCommit.set(key, perCommit);
+    }
+    perCommit.delete(row.commit);
+    perCommit.set(row.commit, row);
   }
-  const keptOf = new Map([...commitsOf].map(([key, commits]) => [key, new Set(commits.slice(-(SLOWER.runs + 1)))]));
-  return rows.filter((row) => keptOf.get(`${row.kind} ${row.name}`)!.has(row.commit));
+  const kept: Timed[] = [];
+  for (const perCommit of latestPerKeyCommit.values()) {
+    const entries = [...perCommit.values()];
+    const newest = entries.at(-1);
+    if (!newest || !active.has(newest.commit)) continue;
+    kept.push(...entries.slice(-(SLOWER.runs + 1)));
+  }
+  return kept;
 }
 
 export function trimTimings(file: string): Timed[] {

@@ -11,9 +11,9 @@ export interface ManifestDoc extends Named {
 }
 
 const UNITS: Readonly<Record<string, number>> = {
-  '': 1, k: 1e3, M: 1e6, G: 1e9, T: 1e12, Ki: 1024, Mi: 1024 ** 2, Gi: 1024 ** 3, Ti: 1024 ** 4,
+  '': 1, m: 1e-3, k: 1e3, M: 1e6, G: 1e9, T: 1e12, P: 1e15, E: 1e18, Ki: 1024, Mi: 1024 ** 2, Gi: 1024 ** 3, Ti: 1024 ** 4, Pi: 1024 ** 5, Ei: 1024 ** 6,
 };
-const QUANTITY = /^(\d+(?:\.\d+)?(?:e\d+)?)(Ki|Mi|Gi|Ti|k|M|G|T)?$/;
+const QUANTITY = /^(\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)(Ki|Mi|Gi|Ti|Pi|Ei|m|k|M|G|T|P|E)?$/;
 const ENDED = new Set(['Succeeded', 'Failed']);
 
 export function memoryBytes(quantity: string): number {
@@ -41,9 +41,21 @@ export function unclaimedMemory(nodes: readonly NodeListed[], pods: readonly Pod
   return allocatable - claimed;
 }
 
-const startsBeside = (doc: ManifestDoc): boolean =>
-  doc.kind === 'Deployment' && doc.spec?.strategy?.type !== 'Recreate' && Number(doc.spec?.strategy?.rollingUpdate?.maxSurge ?? 1) > 0;
+const surgeCount = (raw: number | string | undefined): number => {
+  if (raw === undefined) return 1;
+  if (typeof raw === 'number') return raw > 0 ? Math.ceil(raw) : 0;
+  const pct = /^(\d+(?:\.\d+)?)%$/.exec(raw.trim());
+  if (pct) return Number(pct[1]) > 0 ? 1 : 0;
+  const num = Number(raw);
+  return num > 0 ? Math.ceil(num) : 0;
+};
+
+const startsBeside = (doc: ManifestDoc): number =>
+  doc.kind === 'Deployment' && doc.spec?.strategy?.type !== 'Recreate' ? surgeCount(doc.spec?.strategy?.rollingUpdate?.maxSurge) : 0;
 
 export function sideBySideNeeds(manifest: readonly ManifestDoc[]): number {
-  return manifest.filter((doc) => startsBeside(doc) || doc.kind === 'Job').reduce((sum, doc) => sum + podAsks(doc.spec?.template?.spec), 0);
+  return manifest.reduce((sum, doc) => {
+    const count = doc.kind === 'Job' ? 1 : startsBeside(doc);
+    return count > 0 ? sum + count * podAsks(doc.spec?.template?.spec) : sum;
+  }, 0);
 }

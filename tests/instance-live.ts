@@ -6,6 +6,7 @@ import { inVm, labSide, ownersKoala, sh } from './lib/lab-root.js';
 import { labFetch } from './lib/lab-fetch.js';
 import { invitedPerson } from './lib/lab-world.js';
 import { worldA, type WorldA } from './lib/world-a.js';
+import { temporalProbeProblems, temporalProbeScript, type TemporalProbeResult } from './lib/temporal-probe.js';
 import { LAB_DOMAIN, ROOT_REPO, ROOT_URL } from './lib/release-lab.js';
 import { Hopeless, until, waiting } from './lib/until.js';
 import { runEndedBadlyOver } from './lib/dead-states.js';
@@ -21,7 +22,7 @@ let world: WorldA | undefined;
 const vms = (): readonly DisposableVm[] => world?.vms ?? [];
 
 async function main(): Promise<void> {
-  const lab = await worldA('instance-live', REPO, step);
+  const lab = await worldA('instance-live', REPO, step, { mayDestroyKoala: true });
   world = lab;
   const { k3s, root, asOwner, keep, letGo, gone, stamp: STAMP, atKoala, koala: placed } = lab;
   const NAME = placed.name;
@@ -125,58 +126,18 @@ Promise.all(${JSON.stringify(only)}.map(at)).then((found) => console.log('KNOCKE
 
   step('the instance\'s own pods reach its Temporal only over TLS, with a token signed by the instance\'s key, and never its internal frontend');
   const temporalPod = (await kubectl('-n nowrinkles get pod -l app.kubernetes.io/component=temporal -o jsonpath="{.items[0].status.podIP}"')).trim();
-  const probe = `import net from 'node:net';
-import { readFileSync } from 'node:fs';
-import { Client, Connection } from '@temporalio/client';
-import { temporalToken } from './src/platform/lib/temporal-auth.ts';
-const address = (process.env.TEMPORAL_CONNECTION_ADDRESS ?? '').replace(/^https?:\\/\\//, '');
-const grant = { subject: 'instance-live', namespace: 'default', role: 'read' };
-const listed = async (apiKey) => {
-  try {
-    const connection = await Connection.connect({ address, tls: { serverRootCACertificate: readFileSync(process.env.TEMPORAL_TLS_CA ?? '') }, connectTimeout: '10s', ...(apiKey ? { apiKey } : {}) });
-    for await (const _ of new Client({ connection }).workflow.list()) break;
-    return 'allowed';
-  } catch { return 'refused'; }
-};
-const reached = (host, port) => new Promise((done) => {
-  const socket = net.connect(port, host);
-  const quiet = setTimeout(() => { socket.destroy(); done('no answer'); }, 5000);
-  socket.on('connect', () => { clearTimeout(quiet); socket.destroy(); done('reached'); });
-  socket.on('error', (err) => { clearTimeout(quiet); done(err.code); });
-});
-const found = {
-  unsigned: await listed(),
-  otherKey: await listed(temporalToken('another-instance-key-'.padEnd(64, 'x'), grant)),
-  signed: await listed(temporalToken(process.env.TEMPORAL_KEY, grant)),
-  internalFrontend: await reached(${JSON.stringify(temporalPod)}, 7236),
-  plainText: await (async () => {
-    try {
-      const connection = await Connection.connect({ address, tls: false, connectTimeout: '10s', apiKey: temporalToken(process.env.TEMPORAL_KEY, grant) });
-      for await (const _ of new Client({ connection }).workflow.list()) break;
-      return 'allowed';
-    } catch { return 'refused'; }
-  })(),
-};
-console.log('TEMPORAL ' + JSON.stringify(found));
-process.exit(0);`;
+  const probe = temporalProbeScript('instance-live', temporalPod);
   const said = await kubectl(`-n nowrinkles exec -i deploy/instance-backend -- sh -c 'cd /app/apps/backend && cat > temporal-probe.mts && npx tsx temporal-probe.mts; status=$?; rm -f temporal-probe.mts; exit $status'`, probe);
-  const temporalAnswers = JSON.parse(said.split('TEMPORAL ')[1]!.split('\n')[0]!) as Record<string, string>;
+  const temporalAnswers = JSON.parse(said.split('TEMPORAL ')[1]!.split('\n')[0]!) as TemporalProbeResult;
   console.log(`  from the instance's backend pod: ${Object.entries(temporalAnswers).map(([what, answer]) => `${what} ${answer}`).join(' · ')}`);
-  assert.equal(temporalAnswers.signed, 'allowed', 'Temporal refused a token signed by the instance\'s own key');
-  assert.equal(temporalAnswers.unsigned, 'refused', 'Temporal answered a call that carried no token');
-  assert.equal(temporalAnswers.otherKey, 'refused', 'Temporal answered a token signed by another key');
-  assert.notEqual(temporalAnswers.internalFrontend, 'reached', 'another pod reached Temporal\'s internal frontend, which checks nothing');
-  assert.equal(temporalAnswers.plainText, 'refused', 'Temporal answered a connection without TLS');
+  assert.deepEqual(temporalProbeProblems(temporalAnswers), []);
 
   step('deleting an account is root\'s: the instance removes none and points there');
   const place = await (await http('/api/auth/account-removal')).json() as { url: string | null };
   assert.equal(place.url, `${ROOT_URL}/#/remove-account`, 'the instance does not send people to root to delete their account');
   assert.equal((await http('/api/account', { method: 'DELETE', body: JSON.stringify({ confirm: 'live' }) })).status, 404, 'the instance still removes accounts itself');
   const held = JSON.parse((await kubectl(`-n nowrinkles exec statefulset/instance-mongo-stores -- sh -c 'mongosh -u admin -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin provisioning --quiet --eval "EJSON.stringify(db.users.find({}, { _id: 1, email: 1, createdAt: 1, space: 1 }).toArray())"'`)).trim()) as Array<{ _id: unknown; email?: string; createdAt?: unknown; space?: { person?: string } }>;
-  const persons = held.filter((user) => !user.space);
-  assert.equal(persons.length, 1, `the instance holds someone other than its owner: ${JSON.stringify(persons)}`);
-  const strangers = held.filter((user) => user.space && user.space.person !== persons[0]?._id);
-  assert.deepEqual(strangers, [], 'the instance holds a check\'s space that is not its owner\'s');
+  assert.equal(held.length, 1, `the instance holds someone other than its owner: ${JSON.stringify(held)}`);
 
   step('a person who put their own Koala on their machine removes their account at root: their Koala removes them and tells root, their machine uninstalls what the join put there, and root removes the account last');
   await letGo(instanceVm);

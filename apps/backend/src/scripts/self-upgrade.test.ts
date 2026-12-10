@@ -53,10 +53,11 @@ describe('an instance applying the chart root released for it', () => {
     ]);
   });
 
-  it('starts the new beside the old when the machine has the memory for both', async () => {
+  it('starts the new beside the old when the machine has the memory for both, rendering the dry-run with sideBySide=true so a prior stop-first upgrade does not hide side-by-side needs', async () => {
     const root = rootReleasing();
     const kube = upgradingCluster([[rolledOut('3', STARTING, false), rolledOut('3', READY, true)]]);
     expect(await upgrade(root, kube)).toBe(true);
+    expect(kube.ran.find((line) => line.startsWith('helm upgrade') && line.includes('--dry-run'))).toContain('--set upgrade.sideBySide=true');
     expect(kube.ran.find((line) => line.startsWith('helm upgrade') && !line.includes('--dry-run'))).toContain('--set upgrade.sideBySide=true');
   });
 

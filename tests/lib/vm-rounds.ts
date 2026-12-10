@@ -3,8 +3,8 @@ import { hostContainers } from './dead-states.js';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { buildAppImage, changedNow, pushedGates, runRounds } from './gate-runs.js';
-import { RELEASE_STEPS, roundEntriesOf, roundsOf, roundsSaid, vmSuiteRefusal } from './gates.js';
+import { buildAppImage, changedNow, codeCommitOf, pushedGates, readRecord, runRounds, writeRecord } from './gate-runs.js';
+import { checkedThrough, RELEASE_STEPS, roundEntriesOf, roundsOf, roundsSaid, stillToRun, vmSuiteRefusal, type GateStep, type StepPassed } from './gates.js';
 import { here } from './processes.js';
 
 export interface VmSuite {
@@ -26,27 +26,52 @@ export function availableMemoryMB(meminfo = readFileSync('/proc/meminfo', 'utf8'
   return Math.floor(Number(kb) / 1024);
 }
 
+export function vmStepsToRun(selected: readonly GateStep[], already: readonly StepPassed[], fresh: boolean): GateStep[] {
+  return fresh ? [...selected] : stillToRun(selected, already);
+}
+
+export function mergeChecked(already: readonly StepPassed[], passed: readonly StepPassed[]): StepPassed[] {
+  return [...already.filter((before) => !passed.some((now) => now.script === before.script)), ...passed];
+}
+
 const REPO = resolve(fileURLToPath(new URL('.', import.meta.url)), '../..');
 
 async function main(): Promise<void> {
-  const picked = process.argv.slice(2);
+  const args = process.argv.slice(2);
+  const fresh = args.includes('--fresh');
+  const picked = args.filter((arg) => arg !== '--fresh');
   const suites = picked.length ? VM_SUITES.filter((suite) => picked.includes(suite.script)) : VM_SUITES;
   const unknown = picked.filter((name) => !VM_SUITES.some((suite) => suite.script === name));
   if (unknown.length) throw new Error(`not VM suites: ${unknown.join(', ')} (known: ${VM_SUITES.map((suite) => suite.script).join(', ')})`);
 
   const commit = (await succeeded(here, { command: 'git', args: ['-C', REPO, 'rev-parse', 'HEAD'] })).trim();
-  const refused = suites.map((suite) => vmSuiteRefusal(`test:${suite.script}`, commit, pushedGates(REPO, commit), changedNow(REPO))).find((refusal) => refusal !== undefined);
+  const gates = pushedGates(REPO, commit);
+  const refused = suites.map((suite) => vmSuiteRefusal(`test:${suite.script}`, commit, gates, changedNow(REPO))).find((refusal) => refusal !== undefined);
   if (refused) throw new Error(refused);
+  const selectedSteps = RELEASE_STEPS.filter((step) => suites.some((suite) => step.script === `test:${suite.script}`));
+  const already = checkedThrough(gates);
+  const steps = vmStepsToRun(selectedSteps, already, fresh);
+  const skipped = selectedSteps.filter((step) => !steps.includes(step));
+  if (skipped.length) console.log(`  already passed for ${commit.slice(0, 12)}: ${skipped.map((step) => step.script.replace(/^test:/, '')).join(', ')} (pass --fresh to rerun)`);
+  if (steps.length === 0) {
+    console.log('\nall requested VM suites already passed on this commit');
+    process.exit(0);
+  }
   const image = await buildAppImage(REPO, commit, (line) => console.log(`  ${line}`));
   await hostContainers.tag(image, 'nowrinkles/app:dev');
   console.log(`  ${image} is nowrinkles/app:dev`);
 
   const available = availableMemoryMB();
-  const steps = RELEASE_STEPS.filter((step) => suites.some((suite) => step.script === `test:${suite.script}`));
   const rounds = roundsOf(roundEntriesOf(steps), available);
   console.log(`${available} MB available: ${rounds.length} round${rounds.length === 1 ? '' : 's'}: ${roundsSaid(rounds)}`);
 
   const results = await runRounds(REPO, commit, rounds, {});
+  const passed = results.filter((result) => result.passed).map((result) => ({ name: result.step.name, script: result.step.script, minutes: result.minutes }));
+  if (passed.length > 0) {
+    const code = codeCommitOf(REPO, commit);
+    const record = readRecord(REPO, code) ?? { commit: code };
+    writeRecord(REPO, { ...record, checked: mergeChecked(record.checked ?? already, passed) });
+  }
 
   console.log('\n| Suite | Result | Minutes |\n|---|---|---|');
   for (const result of results) console.log(`| ${result.step.script} | ${result.passed ? 'passed' : result.notRun ?? 'failed'} | ${result.minutes} |`);

@@ -89,13 +89,14 @@ describe('the layer of a test project', () => {
 });
 
 describe('the timings a gate keeps between runs', () => {
-  const row = (name: string, commit: string, seconds = 1): Timed => ({ at: `2026-12-06T00:00:0${commit.length}Z`, commit, kind: 'test', name, seconds });
+  const row = (name: string, commit: string, seconds = 1, at = `2026-12-06T00:00:0${commit.replace(/\D/g, '') || '0'}Z`): Timed => ({ at, commit, kind: 'test', name, seconds });
 
-  it('keeps, for each test, only the runs on the commits its slower-than-usual judgement reads, so the file stops growing', () => {
+  it('keeps, for each active test, only the latest row per commit across the commits its slower-than-usual judgement reads, and drops retired tests from older commits', () => {
     const commits = ['c1', 'c2', 'c3', 'c4', 'c5', 'c6', 'c7', 'c8'];
-    const kept = compactTimings([...commits.map((commit) => row('a', commit)), row('b', 'c1'), row('b', 'c1', 2)]);
+    const kept = compactTimings([row('old', 'c0'), ...commits.map((commit) => row('a', commit)), row('b', 'c1'), row('b', 'c1', 2)], 8);
     expect(kept.filter((one) => one.name === 'a').map((one) => one.commit)).toEqual(['c3', 'c4', 'c5', 'c6', 'c7', 'c8']);
-    expect(kept.filter((one) => one.name === 'b')).toHaveLength(2);
+    expect(kept.filter((one) => one.name === 'b')).toEqual([row('b', 'c1', 2)]);
+    expect(kept.filter((one) => one.name === 'old')).toEqual([]);
   });
 
   it('judges what is slower the same from what it keeps as from everything', () => {

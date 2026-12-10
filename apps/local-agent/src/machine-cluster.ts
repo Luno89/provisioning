@@ -217,9 +217,18 @@ export async function metricsClientInto(host: MachineHost): Promise<void> {
 
 const MESH_GIVEN_UP = new Set(['NeedsLogin', 'NeedsMachineAuth', 'Stopped']);
 
+async function tailscaleStatusJson(host: MachineHost): Promise<string> {
+  try {
+    return await host.run('tailscale', ['status', '--json']);
+  } catch (err) {
+    if (err instanceof ProcessFailed && err.result.code === 1 && err.result.stdout.trim()) return err.result.stdout;
+    throw err;
+  }
+}
+
 async function backOnTheMesh(host: MachineHost): Promise<void> {
   await waitUntil(MACHINE_OFF_MESH, async () => ((await host.meshIp()) ? true : waiting('Tailscale has given this machine no address yet')), async () => {
-    const state = (JSON.parse((await host.run('tailscale', ['status', '--json'])) || '{}') as { BackendState?: string }).BackendState;
+    const state = (JSON.parse((await tailscaleStatusJson(host)) || '{}') as { BackendState?: string }).BackendState;
     return state && MESH_GIVEN_UP.has(state) ? `Tailscale is ${state}, so it will not join by itself; run the command from My Machines again` : undefined;
   }, { pause: host.pause });
 }

@@ -85,8 +85,8 @@ export async function startOver(host: ClusterHost, log: (line: string) => void, 
   if (mesh.WantRunning === true) await host.run('tailscale', ['down']);
   log('this machine has left the private network; Tailscale keeps its settings, the person as its operator included, so joining again asks no password');
   await host.letKoalaGo();
-  await forgetThisMachine(log, env);
   await stopThisMachine(log, processes);
+  await forgetThisMachine(log, env);
 }
 
 export async function meshIp(processes: Processes = nodeProcesses): Promise<string | undefined> {

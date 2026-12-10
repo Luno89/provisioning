@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { rerunBy, GATED_STEPS, vmSuiteRefusal, checksToRun, E2E_STEPS, unmetNeeds, shipPlan, shipRun, stepFailed, changedBesidesLedger, HOTFIX_STEPS, productionVulnerabilities, takeNowLines, judgeVulnerabilities, compareVersions, fixOf, waitingLines, ignoredRefusal, leaksRefusal, NO_COMMIT, nextVersion, pushedRange, onlyLedger, pushRefusal, RELEASE_SIGNERS, RELEASE_STEPS, SHIP_STEPS, checkedThrough, stillToRun, roundsOf, roundEntriesOf, roundsSaid, nextInWorld, WORLD_A, signingKeyProblem, TAG_SIGNATURE, tagMessage, unsignedTagRefusal } from './gates.js';
-import { VM_SUITES } from './vm-rounds.js';
+import { mergeChecked, VM_SUITES, vmStepsToRun } from './vm-rounds.js';
 import { KOALA_MACHINE_MB } from './lab-root.js';
 
 const shipped = { at: '2026-10-24T01:00:00.000Z', steps: [] };
@@ -132,12 +132,11 @@ describe('the gates', () => {
     expect(SHIP_STEPS.map((step) => step.script)).toContain('test:v1-live');
   });
 
-  it('provision the shared model in a suite of its own, after v1 and the mechanics checks, which need no model up, and run the Odoo story on a scripted model, not on what the shared model says', () => {
+  it('leave no shared model occupying a GPU while no ship suite declares needing one, and run the Odoo story on a scripted model', () => {
     expect(unmetNeeds(SHIP_STEPS)).toBeUndefined();
-    expect(SHIP_STEPS.filter((step) => step.provides?.includes('model')).map((step) => step.script)).toEqual(['test:model-live']);
+    expect(SHIP_STEPS.filter((step) => step.needs?.includes('model'))).toEqual([]);
+    expect(SHIP_STEPS.filter((step) => step.provides?.includes('model'))).toEqual([]);
     expect(SHIP_STEPS.find((step) => step.script === 'test:odoo-release-live')?.needs).toBeUndefined();
-    const order = SHIP_STEPS.map((step) => step.script);
-    expect(order.indexOf('test:model-live')).toBeGreaterThan(Math.max(order.indexOf('test:checks-live'), order.indexOf('test:v1-live')));
   });
 
   it('refuse a run in which a step comes before what provides what it needs, naming both', () => {
@@ -310,6 +309,25 @@ describe('checking a release before tagging it', () => {
     expect(rounds[0]).toEqual(['mesh-live+routing-live+root-metrics-live+instance-live', 'hardening-live']);
   });
 
+  it('refuses placing another suite after one marked destroysWorld in the same world', () => {
+    const killer = { name: 'instance', script: 'test:instance-live', world: WORLD_A, destroysWorld: true as const };
+    const after = { name: 'routing', script: 'test:routing-live', world: WORLD_A };
+    expect(() => roundEntriesOf([killer, after])).toThrow('routing-live cannot follow instance-live in world A, because instance-live destroys that world');
+    expect(roundEntriesOf([after, killer])[0]!.steps).toEqual([after, killer]);
+  });
+
+  it('skips already-passed VM suites by default in vm-rounds unless --fresh is set, and merges newly passed steps without duplicates', () => {
+    const mesh = { name: 'mesh', script: 'test:mesh-live' };
+    const routing = { name: 'routing', script: 'test:routing-live' };
+    expect(vmStepsToRun([mesh, routing], [passed('test:mesh-live')], false)).toEqual([routing]);
+    expect(vmStepsToRun([mesh, routing], [passed('test:mesh-live')], true)).toEqual([mesh, routing]);
+    expect(mergeChecked([passed('test:mesh-live'), passed('lint')], [{ name: 'mesh', script: 'test:mesh-live', minutes: 9 }, passed('test:routing-live')])).toEqual([
+      passed('lint'),
+      { name: 'mesh', script: 'test:mesh-live', minutes: 9 },
+      passed('test:routing-live'),
+    ]);
+  });
+
   it('packs routing-live with the memory of its lab root and the owner\'s machine VM', () => {
     expect(VM_SUITES.find((suite) => suite.script === 'routing-live')).toEqual({ script: 'routing-live', memoryMB: 12288 + KOALA_MACHINE_MB });
   });
@@ -443,9 +461,13 @@ describe('which steps the changes of a commit make run again', () => {
     expect(rerun('tests/lib/release-lab.ts')).toEqual(['lint', 'test:coupling', 'test:integration:coupled', 'test:release-live', 'test:unit']);
   });
 
-  it('reruns every step for source, and for what runs the live suites', () => {
+  it('reruns every step for source, and for the gate and suite runners', () => {
     expect(rerun('apps/backend/src/platform/store.ts')).toEqual(every);
     expect(rerun('tests/lib/run-live.ts')).toEqual(every);
+    expect(rerun('tests/lib/gates.ts')).toEqual(every);
+    expect(rerun('tests/lib/gate-runs.ts')).toEqual(every);
+    expect(rerun('tests/ship.ts')).toEqual(every);
+    expect(rerun('tests/release.ts')).toEqual(every);
   });
 });
 

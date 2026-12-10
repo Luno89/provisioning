@@ -47,6 +47,30 @@ describe('what a machine may ask Temporal', () => {
     expect(gatewayDecision('ListSearchAttributes', attributes('other'), machine)).toEqual({ refused: 'a machine works only in the namespace default' });
   });
 
+  it('refuses requests carrying duplicate protobuf fields so a second scalar cannot override the checked first value', () => {
+    const smuggledQuery = Buffer.concat([
+      bytes(ws.ListWorkflowExecutionsRequest.encode({ namespace: 'default', query: TEMPORAL_SETUP_QUERY })),
+      bytes(ws.ListWorkflowExecutionsRequest.encode({ query: "KoalaOwner = 'other'" })),
+    ]);
+    expect(gatewayDecision('ListWorkflowExecutions', smuggledQuery, machine)).toEqual({ refused: 'a machine request may name query only once' });
+    const smuggledNamespace = Buffer.concat([
+      bytes(ws.PollActivityTaskQueueRequest.encode({ namespace: 'default', taskQueue: { name: 'device-d1' } })),
+      bytes(ws.PollActivityTaskQueueRequest.encode({ namespace: 'other' })),
+    ]);
+    expect(gatewayDecision('PollActivityTaskQueue', smuggledNamespace, machine)).toEqual({ refused: 'a machine request may name namespace only once' });
+    const smuggledQueue = Buffer.concat([
+      bytes(ws.PollActivityTaskQueueRequest.encode({ namespace: 'default', taskQueue: { name: 'device-d1' } })),
+      bytes(ws.PollActivityTaskQueueRequest.encode({ taskQueue: { name: 'engine-queue' } })),
+    ]);
+    expect(gatewayDecision('PollActivityTaskQueue', smuggledQueue, machine)).toEqual({ refused: 'a machine request may name task_queue only once' });
+    const sealed = Buffer.from(ws.PollActivityTaskQueueResponse.decode(sealedPollAnswer(bytes(ws.PollActivityTaskQueueResponse.encode({ taskToken: Buffer.from('t') })), 'd1', 'the-key')).taskToken);
+    const smuggledToken = Buffer.concat([
+      bytes(ws.RespondActivityTaskCompletedRequest.encode({ namespace: 'default', taskToken: sealed })),
+      bytes(ws.RespondActivityTaskCompletedRequest.encode({ taskToken: Buffer.from('forged') })),
+    ]);
+    expect(gatewayDecision('RespondActivityTaskCompleted', smuggledToken, machine)).toEqual({ refused: 'a machine request may name task_token only once' });
+  });
+
   it('hands out a task sealed to the machine, and takes an answer only with that seal, forwarding Temporal\'s own token', () => {
     const token = Buffer.from('temporal-task-token');
     const answer = bytes(ws.PollActivityTaskQueueResponse.encode({ taskToken: token, workflowNamespace: 'default', activityId: '7', attempt: 2 }));

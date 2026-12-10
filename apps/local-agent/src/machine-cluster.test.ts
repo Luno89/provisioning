@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 import { MACHINE_CLUSTER_ABSENT, MACHINE_CLUSTER_KEPT, MACHINE_OFF_MESH } from '@koala/engine-core';
+import { ProcessFailed } from '@koala/engine-core/processes';
 import { expectReadyOnlySinceStart } from '@koala/provision/testing';
 import { K3S_BINARY, K3S_KILLALL, K3S_KUBECONFIG, K3S_MARKER, K3S_UNINSTALL, METRICS_CLIENT_MISSING, clusterOnConnect, machineClusterOp, metricsClientInto, clusterState, kubeconfigOnMesh, machineChartCluster, readySince, runMachineCluster, startIfWanted, uninstallMachineCluster, type MachineHost } from './machine-cluster.js';
 
@@ -28,7 +29,12 @@ function host(opts: { installed?: boolean; active?: string; meshIp?: string | un
   machine.isWanted.mockImplementation(async () => wanted);
   machine.holdsKoala.mockResolvedValue(opts.koala ?? false);
   machine.run.mockImplementation(async (file, args) => {
-    if (file === 'tailscale') return JSON.stringify({ BackendState: opts.tailscale ?? 'Running' });
+    if (file === 'tailscale') {
+      const state = opts.tailscale ?? 'Running';
+      const stdout = JSON.stringify({ BackendState: state });
+      if (state !== 'Running') throw new ProcessFailed({ command: file, args }, { code: 1, stdout, stderr: '' });
+      return stdout;
+    }
     calls.push([file, ...args].join(' '));
     if (file === 'systemctl' && args[0] === 'show') return `${state}\n`;
     if (file === 'systemctl' && args[0] === 'status') return 'k3s.service - failed: no space left';

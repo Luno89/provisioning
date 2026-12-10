@@ -60,6 +60,15 @@ export function gatewayCallOf(path: string): GatewayCall | undefined {
   return callIn(path, WORKFLOW_SERVICE, GATEWAY_CALLS) ?? callIn(path, OPERATOR_SERVICE, OPERATOR_CALLS);
 }
 
+const bytesFields = (message: Buffer, number: number): Buffer[] =>
+  wireFields(message).filter((field) => field.number === number && field.value !== undefined).map((field) => field.value!);
+
+const singleBytesField = (message: Buffer, number: number): { value?: Buffer; duplicate?: true } => {
+  const found = bytesFields(message, number);
+  if (found.length > 1) return { duplicate: true };
+  return found[0] ? { value: found[0] } : {};
+};
+
 const bytesField = (message: Buffer, number: number): Buffer | undefined => wireFields(message).find((field) => field.number === number && field.value)?.value;
 
 export function withBytesField(message: Buffer, number: number, value: Buffer): Buffer {
@@ -88,16 +97,24 @@ export interface GatewayRequest {
   namespace?: string | undefined;
   taskQueue?: string | undefined;
   taskToken?: Buffer | undefined;
+  ambiguous?: string | undefined;
 }
 
 export function gatewayRequestOf(call: GatewayCall, message: Buffer): GatewayRequest {
   const namespaceField = NAMESPACE_FIELD[call];
-  const namespace = namespaceField === undefined ? undefined : bytesField(message, namespaceField)?.toString('utf8');
-  const queue = call === 'PollActivityTaskQueue' ? bytesField(message, TASK_QUEUE_FIELD) : undefined;
+  const namespaceFound = namespaceField === undefined ? undefined : singleBytesField(message, namespaceField);
+  if (namespaceFound?.duplicate) return { ambiguous: 'namespace' };
+  const namespace = namespaceFound?.value?.toString('utf8');
+  const queueFound = call === 'PollActivityTaskQueue' ? singleBytesField(message, TASK_QUEUE_FIELD) : undefined;
+  if (queueFound?.duplicate) return { ambiguous: 'task_queue' };
+  const queueNameFound = queueFound?.value ? singleBytesField(queueFound.value, TASK_QUEUE_NAME_FIELD) : undefined;
+  if (queueNameFound?.duplicate) return { ambiguous: 'task_queue.name' };
+  const tokenFound = ON_A_TASK.has(call) ? singleBytesField(message, TASK_TOKEN_FIELD) : undefined;
+  if (tokenFound?.duplicate) return { ambiguous: 'task_token' };
   return {
     ...(namespace !== undefined ? { namespace } : {}),
-    ...(queue ? { taskQueue: bytesField(queue, TASK_QUEUE_NAME_FIELD)?.toString('utf8') ?? '' } : {}),
-    ...(ON_A_TASK.has(call) ? { taskToken: bytesField(message, TASK_TOKEN_FIELD) } : {}),
+    ...(queueFound?.value ? { taskQueue: queueNameFound?.value?.toString('utf8') ?? '' } : {}),
+    ...(tokenFound?.value ? { taskToken: tokenFound.value } : {}),
   };
 }
 
@@ -137,12 +154,17 @@ export function gatewayDecision(
   machine: { deviceId: string; namespace: string; keys: readonly string[] },
 ): GatewayDecision {
   const request = gatewayRequestOf(call, message);
+  if (request.ambiguous) return { refused: `a machine request may name ${request.ambiguous} only once` };
   if (call !== 'GetSystemInfo' && request.namespace !== machine.namespace) return { refused: `a machine works only in the namespace ${machine.namespace}` };
   if (call === 'PollActivityTaskQueue' && request.taskQueue !== deviceQueueOf(machine.deviceId)) {
     return { refused: `a machine takes work only from its own queue, ${deviceQueueOf(machine.deviceId)}` };
   }
-  if (call === 'ListWorkflowExecutions' && bytesField(message, LIST_QUERY_FIELD)?.toString('utf8') !== TEMPORAL_SETUP_QUERY) {
-    return { refused: 'a machine asks Temporal only for its own work: it lists no workflows, only whether Temporal is set up for Koala' };
+  if (call === 'ListWorkflowExecutions') {
+    const query = singleBytesField(message, LIST_QUERY_FIELD);
+    if (query.duplicate) return { refused: 'a machine request may name query only once' };
+    if (query.value?.toString('utf8') !== TEMPORAL_SETUP_QUERY) {
+      return { refused: 'a machine asks Temporal only for its own work: it lists no workflows, only whether Temporal is set up for Koala' };
+    }
   }
   if (!ON_A_TASK.has(call)) return { forward: message };
   const token = request.taskToken ? unsealToken(request.taskToken, machine.deviceId, machine.keys) : undefined;

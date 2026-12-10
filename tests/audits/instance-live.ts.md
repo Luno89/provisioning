@@ -41,3 +41,17 @@ The check counts people, the user records without `space`, and holds every check
 
 ## What is left
 Nothing of the instance; the next world A run proves the check.
+
+# Audit: instance-live.ts (2026-12-08 13:43 and 14:39 UTC)
+
+## What failed
+- 2026-12-08 13:43: failed at the Mongo user query with a `mongosh` syntax error (`Unexpected token, expected ","`) introduced by shell-quoting `\"space.person\"` inside `--eval "..."` in `6cb587fa7` (patched in `e08d3fff7`).
+- 2026-12-08 14:39: failed earlier at the Temporal probe (`Temporal refused a token signed by the instance's own key`), never reaching the Mongo query.
+
+## The true cause (including the 11:29 and 12:48 runs)
+The 11:29 and 12:48 failures were misdiagnosed in `6cb587fa7`. VM logs (`tests/.vm-logs/test-instance-live-2026-12-08T*.log`) show that sharing World A stretched the Koala VM's lifetime past 15 minutes (`DEFAULT_BENCH_SETTINGS.idleMinutes = 15`). During `mesh-live`, a chat turn called `BenchService.activity()` and armed `BenchIdleWorkflow`. Right as `instance-live` began, the 15-minute idle timer fired and launched a full 75-scenario background `CheckRunWorkflow` on World A's Koala VM (creating `space-*@checks.internal` users and spawning `books-*`, `koala-run-*`, and `ws-build-*` pods). On the 14:39 run, that 75-scenario bench load timed out the Temporal `signed` probe (`connectTimeout: '10s'`), and the probe's bare `catch { return 'refused'; }` swallowed the timeout and reported it as `'refused'`.
+
+## The fix
+- `tests/lib/world-a.ts` pauses idle bench when building World A via the real API (`PUT /api/evals/level2/bench` with `{ enabled: false, idleMinutes: 15, fullEveryHours: 24 }`) and checks `benchEnabled === false` in `holdsForNext`.
+- `tests/instance-live.ts` reverts the `6cb587fa7` filter back to asserting `held.length === 1` (keeping the full user listing on failure), and both `instance-live.ts` and `release-live.ts` now use `tests/lib/temporal-probe.ts`, which surfaces exact gRPC/transport errors instead of swallowing them behind `'refused'`.
+- World A suites also clean up leaked Headscale users (`mesh-live`), Mailpit messages (`routing-live`), and backup files (`root-metrics-live`), and `world-a.ts` guards `letGo` against accidentally destroying shared VMs.

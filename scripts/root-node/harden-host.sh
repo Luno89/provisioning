@@ -162,6 +162,7 @@ if [ -z "$ADMIN" ] || [ "$ADMIN" = root ]; then
     useradd --create-home --shell /bin/bash --groups wheel "$ADMIN"
     install -d -m 700 -o "$ADMIN" -g "$ADMIN" "/home/${ADMIN}/.ssh"
     install -m 600 -o "$ADMIN" -g "$ADMIN" /root/.ssh/authorized_keys "/home/${ADMIN}/.ssh/authorized_keys"
+    restorecon -R "/home/${ADMIN}/.ssh"
     echo "${ADMIN} ALL=(ALL) NOPASSWD:ALL" > "/etc/sudoers.d/90-${ADMIN}"
     chmod 440 "/etc/sudoers.d/90-${ADMIN}"
     visudo -cf "/etc/sudoers.d/90-${ADMIN}" >/dev/null || die "the sudo rule for ${ADMIN} does not parse"

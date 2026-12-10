@@ -31,8 +31,9 @@ async function listedRaw<T>(cluster: ChartCluster, path: string): Promise<T[]> {
 }
 
 async function upgradeRoom(cluster: ChartCluster, release: ChartRelease): Promise<Room> {
-  const planned = JSON.parse(await cluster.helm(['upgrade', release.release, release.chart, '-n', release.namespace, ...release.values, '--dry-run=server', '-o', 'json'])) as { manifest?: string };
-  const manifest = parseAllDocuments(planned.manifest ?? '').map((doc) => doc.toJSON() as ManifestDoc | null).filter((doc): doc is ManifestDoc => doc !== null);
+  const planned = JSON.parse(await cluster.helm(['upgrade', release.release, release.chart, '-n', release.namespace, ...release.values, '--set', 'upgrade.sideBySide=true', '--dry-run=server', '-o', 'json'])) as { manifest?: string; hooks?: Array<{ manifest?: string }> };
+  const sources = [planned.manifest ?? '', ...(planned.hooks ?? []).map((hook) => hook.manifest ?? '')];
+  const manifest = sources.flatMap((source) => parseAllDocuments(source).map((doc) => doc.toJSON() as ManifestDoc | null)).filter((doc): doc is ManifestDoc => doc !== null);
   try {
     const [nodes, pods, usage] = await Promise.all([
       listedRaw<NodeListed>(cluster, '/api/v1/nodes'),

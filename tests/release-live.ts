@@ -19,6 +19,7 @@ import { activeSince } from '../apps/local-agent/src/join/steps/service.js';
 import { until, Hopeless, waiting } from './lib/until.js';
 import { labFetch } from './lib/lab-fetch.js';
 import { droppedPastGap, type Miss } from './lib/dropped-requests.js';
+import { temporalProbeProblems, temporalProbeScript, type TemporalProbeResult } from './lib/temporal-probe.js';
 import { instanceServiceToken } from './lib/instance-token.js';
 import { signInWithPassword } from '../apps/backend/src/accounts/services/sign-in/password-at-root.js';
 
@@ -114,37 +115,6 @@ const knock = ([host, port]) => new Promise((done) => {
   socket.once('error', (err) => end(err.code));
 });
 Promise.all(${JSON.stringify(targets)}.map(knock)).then((said) => console.log('KNOCKED ' + JSON.stringify(said)));`;
-
-const TEMPORAL_PROBE = (temporalPod: string) => `import net from 'node:net';
-import { readFileSync } from 'node:fs';
-import { Client, Connection } from '@temporalio/client';
-import { temporalToken } from '/app/apps/backend/src/platform/lib/temporal-auth.ts';
-const address = (process.env.TEMPORAL_CONNECTION_ADDRESS ?? '').replace(/^https?:\\/\\//, '');
-const ca = readFileSync(process.env.TEMPORAL_TLS_CA ?? '');
-const grant = { subject: 'release-live', namespace: process.env.TEMPORAL_NAMESPACE, role: 'read' };
-const listing = async (options) => {
-  try {
-    const connection = await Connection.connect({ address, connectTimeout: '10s', ...options });
-    for await (const _ of new Client({ connection, namespace: grant.namespace }).workflow.list()) break;
-    return 'allowed';
-  } catch { return 'refused'; }
-};
-const opens = (host, port) => new Promise((done) => {
-  const socket = net.connect({ host, port, timeout: 5000 });
-  const end = (said) => { socket.destroy(); done(said); };
-  socket.once('connect', () => end('reached'));
-  socket.once('timeout', () => end('no answer'));
-  socket.once('error', (err) => end(err.code));
-});
-const said = {
-  signed: await listing({ tls: { serverRootCACertificate: ca }, apiKey: temporalToken(process.env.TEMPORAL_KEY, grant) }),
-  unsigned: await listing({ tls: { serverRootCACertificate: ca } }),
-  otherKey: await listing({ tls: { serverRootCACertificate: ca }, apiKey: temporalToken('a-key-that-is-not-the-instances-'.padEnd(64, 'k'), grant) }),
-  plainText: await listing({ tls: false, apiKey: temporalToken(process.env.TEMPORAL_KEY, grant) }),
-  internalFrontend: await opens(${JSON.stringify(temporalPod)}, 7236),
-};
-console.log('TEMPORAL ' + JSON.stringify(said));
-process.exit(0);`;
 
 async function buildImage(commit: string, label: string): Promise<string> {
   await buildAppImage(REPO, commit, (line) => note(`${label}: ${line}`));
@@ -291,8 +261,10 @@ async function main(): Promise<void> {
     return { ended, trail: await stop() };
   };
   const rolledOut = async () => {
-    const names = (await kubectl(`get deploy -o jsonpath='{range .items[*]}{.metadata.name}{"\\n"}{end}'`)).trim().split('\n').filter(Boolean);
-    for (const name of names) await kubectl(`rollout status deploy/${name}`);
+    for (const kind of ['deploy', 'statefulset'] as const) {
+      const names = (await kubectl(`get ${kind} -o jsonpath='{range .items[*]}{.metadata.name}{"\\n"}{end}'`)).trim().split('\n').filter(Boolean);
+      for (const name of names) await kubectl(`rollout status ${kind}/${name}`);
+    }
   };
   const deploymentImages = async () => Object.fromEntries((await kubectl(`get deploy -o jsonpath='{range .items[*]}{.metadata.name}={.spec.template.spec.containers[0].image}{"\\n"}{end}'`)).trim().split('\n').map((line) => line.split('=') as [string, string]));
   const allOn = async (tag: string) => {
@@ -314,7 +286,7 @@ async function main(): Promise<void> {
         const when = new Date();
         const at = when.toISOString();
         const answered: Promise<void> = https(host, path).then(
-          (answer) => { if (answer.status >= 400) misses.push({ at: when, what: `${at} https://${host}${path} answered ${answer.status}: ${answer.body.slice(0, 120)}` }); },
+          (answer) => { if (answer.status >= 400) misses.push({ at: when, status: answer.status, what: `${at} https://${host}${path} answered ${answer.status}: ${answer.body.slice(0, 120)}` }); },
           (err: Error) => { misses.push({ at: when, what: `${at} https://${host}${path} failed: ${err.message}` }); },
         ).finally(() => { pending.delete(answered); });
         pending.add(answered);
@@ -621,15 +593,11 @@ async function main(): Promise<void> {
     step("the instance's own pods reach its Temporal only over TLS with a token signed by the instance's key, and none reaches its internal frontend");
     const temporalIp = (await kubectl("get pod -l app.kubernetes.io/component=temporal -o jsonpath='{.items[0].status.podIP}'")).trim();
     const probeFile = '/app/apps/backend/data/release-live-temporal-probe.mts';
-    const probed = await inVm(instance, `sudo kubectl -n ${NAMESPACE} exec -i deploy/instance-backend -c backend -- sh -c 'cat > ${probeFile} && cd /app/apps/backend && node --import tsx ${probeFile}; status=$?; rm -f ${probeFile}; exit $status'`, false, Readable.from([TEMPORAL_PROBE(temporalIp)]));
+    const probed = await inVm(instance, `sudo kubectl -n ${NAMESPACE} exec -i deploy/instance-backend -c backend -- sh -c 'cat > ${probeFile} && cd /app/apps/backend && node --import tsx ${probeFile}; status=$?; rm -f ${probeFile}; exit $status'`, false, Readable.from([temporalProbeScript('release-live', temporalIp)]));
     assert.ok(probed.code === 0 && probed.out.includes('TEMPORAL '), `the Temporal probe did not run in the instance's backend pod: ${probed.out.slice(-1500)}`);
-    const temporalSaid = JSON.parse(probed.out.split('TEMPORAL ')[1]!.split('\n')[0]!) as Record<string, string>;
+    const temporalSaid = JSON.parse(probed.out.split('TEMPORAL ')[1]!.split('\n')[0]!) as TemporalProbeResult;
     note(`from the instance's backend pod: ${Object.entries(temporalSaid).map(([what, answer]) => `${what} ${answer}`).join(' · ')}`);
-    assert.equal(temporalSaid.signed, 'allowed', "the instance's Temporal refused a token signed by the instance's own key");
-    assert.equal(temporalSaid.unsigned, 'refused', "the instance's Temporal answered a call that carried no token");
-    assert.equal(temporalSaid.otherKey, 'refused', "the instance's Temporal answered a token signed by another key");
-    assert.equal(temporalSaid.plainText, 'refused', "the instance's Temporal answered a connection without TLS");
-    assert.notEqual(temporalSaid.internalFrontend, 'reached', "another of the instance's pods reached Temporal's internal frontend, which checks nothing");
+    assert.deepEqual(temporalProbeProblems(temporalSaid), []);
 
     step("on the machine, the instance's Temporal answers neither on the mesh nor on the machine's network, the machine gateway answers on the mesh, and its NodePorts answer on loopback and the mesh, never its network");
     const meshAddress = (await sh(instance, 'sudo tailscale ip -4 | head -n1')).trim();
@@ -844,41 +812,47 @@ async function main(): Promise<void> {
   assert.deepEqual({ auto: seen.auto, running: seen.running, target: seen.target }, { auto: true, running: candidateTag, target: candidateTag }, `the instance's updates read ${JSON.stringify(seen)}`);
   const held = await changeUpdates({ auto: false });
   assert.deepEqual({ auto: held.auto, picked: held.picked, checking: held.checking }, { auto: false, picked: candidateTag, checking: undefined });
-  const nothing = `nothing-${STAMP}`;
-  await sh(root, `sudo sed -i 's|^INSTANCE_IMAGE_TAG=.*|INSTANCE_IMAGE_TAG=${nothing}|' ${REPO_DIR}/apps/backend/.env && sudo systemctl restart nowrinkles`);
+  const brokenTag = `broken-${STAMP}`;
+  await sh(root, `printf '%s\\n' 'FROM 127.0.0.1:5000/${IMAGE_REPO}:${candidateTag}' 'ENTRYPOINT ["sh", "-c", "if [ \\"$1\\" = backend ]; then echo broken release on purpose >&2; exit 1; fi; exec tini -- entrypoint \\"$@\\"", "--"]' | sudo docker build -q -t 127.0.0.1:5000/${IMAGE_REPO}:${brokenTag} - >/dev/null && sudo docker push -q 127.0.0.1:5000/${IMAGE_REPO}:${brokenTag} >/dev/null`);
+  const brokenDigest = (await sh(root, `curl -fsSI -H 'Accept: ${MANIFESTS}' http://127.0.0.1:5000/v2/${IMAGE_REPO}/manifests/${brokenTag} | tr -d '\\r' | sed -n 's/^[Dd]ocker-[Cc]ontent-[Dd]igest: *//p'`)).trim();
+  assert.match(brokenDigest, /^sha256:[0-9a-f]{64}$/, `root's registry gives no digest for ${brokenTag}`);
+  await sh(root, `sudo cp ${REPO_DIR}/apps/backend/data/instance-charts/${candidateTag}.tgz ${REPO_DIR}/apps/backend/data/instance-charts/${brokenTag}.tgz`);
+  await sh(root, `sudo sed -i -e 's|^INSTANCE_IMAGE_TAG=.*|INSTANCE_IMAGE_TAG=${brokenTag}|' -e 's|^INSTANCE_IMAGE_DIGEST=.*|INSTANCE_IMAGE_DIGEST=${brokenDigest}|' ${REPO_DIR}/apps/backend/.env && sudo systemctl restart nowrinkles`);
   await until('root answering with the newer release', rootAnswers, gone);
   await sh(instance, `curl -fsSL ${ROOT_URL}/api/instances/chart.tgz -o /tmp/current-chart.tgz`);
   await helm('upgrade instance /tmp/current-chart.tgz --reuse-values');
   await rolledOut();
   const stayed = await checkIn('check-in-held');
   assert.deepEqual(stayed.trail[stayed.trail.length - 1], { status: 'ready', detail: `Running ${candidateTag}` }, 'the instance moved with automatic updates off');
-  const offered = (await updatesNow()).releases.find((row) => row.imageTag === nothing);
-  assert.ok(offered?.current && offered.choosable, `the instance is not offered ${nothing}: ${JSON.stringify(offered)}`);
+  const offered = (await updatesNow()).releases.find((row) => row.imageTag === brokenTag);
+  assert.ok(offered?.current && offered.choosable, `the instance is not offered ${brokenTag}: ${JSON.stringify(offered)}`);
   const person = json<{ people: { instance?: { name?: string; version?: string; autoUpdates?: boolean } }[] }>(await asOwner('/api/admin/people')).people.find((entry) => entry.instance?.name === NAME);
   assert.deepEqual({ version: person?.instance?.version, autoUpdates: person?.instance?.autoUpdates }, { version: CANDIDATE_REF, autoUpdates: false }, `root's People does not show what the instance runs and how it updates: ${JSON.stringify(person?.instance)}`);
-  note(`root offers ${nothing}; with automatic updates off the instance checked in and stayed on ${candidateTag}, and root's People says so`);
+  note(`root offers ${brokenTag} (crashing backend image, ${brokenDigest.slice(0, 19)}…); with automatic updates off the instance checked in and stayed on ${candidateTag}, and root's People says so`);
 
-  step(`${nothing} picked in the instance's Settings: the instance starts its check-in at once, the release fails, it rolls itself back, tells root, and stays at its addresses`);
+  step(`${brokenTag} picked in the instance's Settings: the instance starts its check-in at once, the new backend crashes after starting, it rolls itself back, tells root, and stays at its addresses`);
   const stopWatching = await watchReports();
-  const askedThroughRollback = keepAsking(`${nothing} failed and the instance rolled itself back to ${candidateTag}`, 0);
-  const picked = await changeUpdates({ version: nothing });
-  assert.equal(picked.target, nothing);
+  const askedThroughRollback = keepAsking(`${brokenTag} crashed and the instance rolled itself back to ${candidateTag}`, 0);
+  const picked = await changeUpdates({ version: brokenTag });
+  assert.equal(picked.target, brokenTag);
   assert.match(picked.checking ?? '', /^instance-self-upgrade-/, `picking a release started no check-in: ${JSON.stringify(picked)}`);
   const broken = { ended: await jobEnds(picked.checking!), trail: await stopWatching() };
   note(`the instance started ${picked.checking}; root heard: ${broken.trail.map((report) => `${report.status} "${report.detail}"`).join(' → ')}`);
-  assert.ok(broken.ended.includes('Failed'), `the job for a missing release ended ${broken.ended}`);
-  assert.ok(endsWith(broken.trail, failedUpgradeReports(candidateTag, nothing)), 'root did not hear installing then failed');
+  assert.ok(broken.ended.includes('Failed'), `the job for a crashing release ended ${broken.ended}`);
+  assert.ok(endsWith(broken.trail, failedUpgradeReports(candidateTag, brokenTag)), 'root did not hear installing then failed');
   await allOn(candidateTag);
   await askedThroughRollback();
   assert.equal((await https(instanceHost, '/api/auth/sign-in')).status, 200, 'the instance stopped answering at its address after the failed upgrade');
-  assert.equal((await mine()).status, 'failed');
-  assert.ok((await mine()).detail?.startsWith(`${UPGRADE_WORDS.rolledBack(nothing, candidateTag)}: `), `root shows ${(await mine()).detail}`);
+  const failedState = await mine();
+  assert.equal(failedState.status, 'failed');
+  assert.ok(failedState.detail?.startsWith(`${UPGRADE_WORDS.rolledBack(brokenTag, candidateTag)}: `), `root shows ${failedState.detail}`);
+  assert.ok(!failedState.detail?.includes('ImagePullBackOff'), `the broken release failed to pull instead of crashing after starting: ${failedState.detail}`);
   c.cookie = await handoff();
   await appAnswers();
   note(`after the failed upgrade: root shows it failed and rolled back, and sign-in through root, the handoff and the app's address still work`);
   const helmHistory = await helm('history instance');
   note(helmHistory.trim().split('\n').slice(-4).join('\n  '));
-  await sh(root, `sudo sed -i 's|^INSTANCE_IMAGE_TAG=.*|INSTANCE_IMAGE_TAG=${candidateTag}|' ${REPO_DIR}/apps/backend/.env && sudo systemctl restart nowrinkles`);
+  await sh(root, `sudo sed -i -e 's|^INSTANCE_IMAGE_TAG=.*|INSTANCE_IMAGE_TAG=${candidateTag}|' -e 's|^INSTANCE_IMAGE_DIGEST=.*|INSTANCE_IMAGE_DIGEST=${registryDigest}|' ${REPO_DIR}/apps/backend/.env && sudo systemctl restart nowrinkles`);
   await until('root answering with the candidate release again', rootAnswers, gone);
   const following = await changeUpdates({ auto: true });
   assert.deepEqual({ auto: following.auto, target: following.target, checking: following.checking }, { auto: true, target: candidateTag, checking: undefined }, 'automatic updates back on moved the instance off the release root runs');

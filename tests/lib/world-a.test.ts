@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { worldProblems, worldRecordFrom, type WorldLooks, type WorldRecord } from './world-a.js';
+import { describe, expect, it, vi } from 'vitest';
+import { guardedLetGo, worldProblems, worldRecordFrom, type WorldLooks, type WorldRecord } from './world-a.js';
 
 const vm = (name: string) => ({ name, workDir: `/runs/1/vms/${name}`, port: 2222, k3sApiPort: 6443, username: 'koala', monitorPath: `/runs/1/vms/${name}.monitor` });
 
@@ -9,7 +9,7 @@ const record: WorldRecord = {
   root: { vm: vm('world-a-root-x'), tlsPort: 8443, lanPort: 4100, ca: '/runs/1/world-a-root-x-ca.crt', setupCode: 'SETUP-1' },
   owner: { email: 'world-a-x@example.com', password: 'secret' },
   mailbox: { api: 'http://127.0.0.1:41000' },
-  koala: { name: 'wx', id: 'inst-1', vm: vm('world-a-koala-x'), joined: 'helm v3.17.0 installed', bundle: 'a'.repeat(64), backendEnv: '[]' },
+  koala: { name: 'wx', id: 'inst-1', vm: vm('world-a-koala-x'), joined: 'helm v3.17.0 installed', bundle: 'a'.repeat(64), backendEnv: '[]', headscaleUsers: ['platform-owner'] },
 };
 
 const healthy: WorldLooks = {
@@ -19,8 +19,11 @@ const healthy: WorldLooks = {
   koalaSignIn: { seen: true },
   apps: { seen: [] },
   nested: { seen: false },
+  benchEnabled: { seen: false },
   bundle: { seen: 'a'.repeat(64) },
   backendEnv: { seen: '[]' },
+  headscaleUsers: { seen: ['platform-owner'] },
+  backupLeftovers: { seen: [] },
 };
 
 describe('world A\'s record, handed to the suites that attach to it', () => {
@@ -41,7 +44,7 @@ describe('world A\'s record, handed to the suites that attach to it', () => {
 });
 
 describe('the check between world A\'s suites', () => {
-  const expected = { bundle: 'a'.repeat(64), backendEnv: '[]' };
+  const expected = { bundle: 'a'.repeat(64), backendEnv: '[]', headscaleUsers: ['platform-owner'] };
 
   it('finds nothing wrong with a world as the next suite expects it', () => {
     expect(worldProblems(healthy, expected)).toEqual([]);
@@ -62,21 +65,57 @@ describe('the check between world A\'s suites', () => {
     expect(worldProblems({ ...healthy, koala: { failed: 'root has no instance for the owner' } }, expected)).toEqual(['the owner\'s Koala cannot be looked at: root has no instance for the owner']);
   });
 
-  it('names what a suite left on the Koala: apps, nested addresses, another agent bundle, and the backend\'s env changed', () => {
-    expect(worldProblems({ ...healthy, apps: { seen: ['books'] }, nested: { seen: true }, bundle: { seen: 'b'.repeat(64) }, backendEnv: { seen: '[{"name":"WATCH_UNREACHABLE_MINUTES","value":"1"}]' } }, expected)).toEqual([
+  it('names what a suite left on the Koala or root: apps, nested addresses, idle bench enabled, another agent bundle, changed backend env, extra Headscale users, and backup files', () => {
+    expect(worldProblems({
+      ...healthy,
+      apps: { seen: ['books'] },
+      nested: { seen: true },
+      benchEnabled: { seen: true },
+      bundle: { seen: 'b'.repeat(64) },
+      backendEnv: { seen: '[{"name":"WATCH_UNREACHABLE_MINUTES","value":"1"}]' },
+      headscaleUsers: { seen: ['platform-owner', 'mesh-live-other-1'] },
+      backupLeftovers: { seen: ['/var/lib/koala-backup/root-metrics-live'] },
+    }, expected)).toEqual([
       'the owner\'s Koala still runs books',
       'the owner\'s Koala still gives its apps nested addresses',
+      'the owner\'s Koala has idle bench enabled',
       `the owner's Koala serves the agent bundle ${'b'.repeat(12)}, not ${'a'.repeat(12)}, the one it served when world A was built`,
       'instance-backend\'s env is [{"name":"WATCH_UNREACHABLE_MINUTES","value":"1"}], not [] as world A was built with',
+      'root\'s Headscale still holds extra users: mesh-live-other-1',
+      'root still holds test backup files: /var/lib/koala-backup/root-metrics-live',
     ]);
   });
 
   it('names every look that could not be made, with why', () => {
-    expect(worldProblems({ ...healthy, apps: { failed: 'a' }, nested: { failed: 'b' }, bundle: { failed: 'c' }, backendEnv: { failed: 'd' } }, expected)).toEqual([
+    expect(worldProblems({
+      ...healthy,
+      apps: { failed: 'a' },
+      nested: { failed: 'b' },
+      benchEnabled: { failed: 'e' },
+      bundle: { failed: 'c' },
+      backendEnv: { failed: 'd' },
+      headscaleUsers: { failed: 'f' },
+      backupLeftovers: { failed: 'g' },
+    }, expected)).toEqual([
       'the owner\'s apps cannot be listed: a',
       'the owner\'s addresses cannot be read: b',
+      'the owner\'s idle bench setting cannot be read: e',
       'the agent bundle the Koala serves cannot be read: c',
       'instance-backend\'s env cannot be read: d',
+      'root\'s Headscale users cannot be listed: f',
+      'root\'s backup folder cannot be checked: g',
     ]);
+  });
+
+  it('refuses to destroy a shared VM held by world A, while letting a suite destroy VMs it created itself', async () => {
+    const shared = { state: vm('world-a-koala'), destroy: vi.fn(async () => undefined) };
+    const own = { state: vm('mesh-other'), destroy: vi.fn(async () => undefined) };
+    const vms = [shared, own];
+    const letGo = guardedLetGo(vms, new Set([shared]));
+    await expect(letGo(shared)).rejects.toThrow(/refusing to destroy world A's shared VM world-a-koala/);
+    expect(shared.destroy).not.toHaveBeenCalled();
+    await letGo(own);
+    expect(own.destroy).toHaveBeenCalledOnce();
+    expect(vms).toEqual([shared]);
   });
 });

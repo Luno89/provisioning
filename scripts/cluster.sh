@@ -186,18 +186,18 @@ native_k3s_ensure_running() {
   fi
 
   [ -s "$kubeconfig" ] || { echo "  ❌ native k3s (${name}) said it was ready without writing ${kubeconfig}: journalctl -u ${unit} says why"; return 1; }
-  [ -x "$KUBECTL" ] || { echo "  ❌ native k3s (${name}) runs, but ${KUBECTL}, which reads its node, is not there: run npm run setup:binaries"; return 1; }
+  command -v "$KUBECTL" >/dev/null 2>&1 || { echo "  ❌ native k3s (${name}) runs, but ${KUBECTL}, which reads its node, is not there: run npm run setup:binaries"; return 1; }
 
   echo "  ▶  waiting for its node to be Ready..."
-  local said="" status
+  local said="" status=""
   coproc NODE_WATCH { KUBECONFIG="$kubeconfig" exec "$KUBECTL" get nodes --watch -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}{"\n"}' 2>&1; }
-  local watching="$NODE_WATCH_PID"
+  local watching="${NODE_WATCH_PID:-}"
   while IFS= read -r status <&"${NODE_WATCH[0]}"; do
     [ "$status" = "True" ] && break
     said="$status"
   done
-  kill "$watching" 2>/dev/null || true
-  wait "$watching" 2>/dev/null || true
+  [ -n "$watching" ] && kill "$watching" 2>/dev/null || true
+  [ -n "$watching" ] && wait "$watching" 2>/dev/null || true
   if [ "$status" != "True" ]; then
     if native_k3s_is_active "$name"; then
       echo "  ❌ native k3s (${name}) runs, but watching its node ended before it was Ready: ${said:-nothing said}"

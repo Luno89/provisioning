@@ -50,7 +50,12 @@ export function upgradedToReady(trail: Report[], from: string, to: string): bool
   const asked = trail.findIndex((report) => report.status === 'installing' && report.detail === UPGRADE_WORDS.upgrading(from, to));
   if (asked < 0) return false;
   const after = trail.slice(asked + 1);
-  return after.length > 0 && after[after.length - 1]!.status === 'ready' && after.slice(0, -1).every((report) => report.status === 'installing');
+  if (after.length === 0) return false;
+  const final = after[after.length - 1]!;
+  if (final.status !== 'ready' || !after.slice(0, -1).every((report) => report.status === 'installing')) return false;
+  const onTarget = (detail: string | undefined): boolean => detail === UPGRADE_WORDS.upgraded(to) || detail === UPGRADE_WORDS.running(to);
+  if (onTarget(final.detail)) return true;
+  return final.detail === 'Ready' && after.slice(0, -1).some((report) => onTarget(report.detail));
 }
 
 export const failedUpgradeReports = (from: string, to: string): Expected[] => [

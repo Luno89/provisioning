@@ -4,7 +4,7 @@ export { COOLING_OFF_DAYS, compareVersions, devOnly, fixOf, judgeVulnerabilities
 
 export const LEDGER_FILES = ['tests/last-passed.json', 'tests/LAST-PASSED.md', 'tests/coupling/untested.json', 'tests/copies/baseline.json', 'tests/test-failures.json'];
 
-export interface GateStep { name: string; script: string; memoryMB?: number; alone?: true; world?: string; provides?: readonly string[]; needs?: readonly string[] }
+export interface GateStep { name: string; script: string; memoryMB?: number; alone?: true; world?: string; destroysWorld?: true; provides?: readonly string[]; needs?: readonly string[] }
 
 export const WORLD_A = 'A';
 
@@ -22,7 +22,6 @@ export const E2E_STEPS: GateStep[] = [
   { name: 'a person in a browser: sign-in, a first model and a chat, Infrastructure, Settings, sign-out', script: 'test:browser-live' },
   { name: 'the mechanics checks', script: 'test:checks-live' },
   { name: 'v1 in a browser: signed in through root, this machine and its GPUs, vLLM and TabbyAPI deployed through the wizard and chatted with', script: 'test:v1-live' },
-  { name: 'the shared model the suites that need one run on: TabbyAPI serving the pinned model on this machine\'s GPU, the Koala\'s default', script: 'test:model-live', provides: ['model'] },
   { name: 'an Odoo release cut over and rolled back, its story played by a scripted model', script: 'test:odoo-release-live' },
 ];
 
@@ -38,7 +37,7 @@ export const RELEASE_STEPS: GateStep[] = [
   { name: 'a machine joins over the mesh with its agents found, updates itself, and is kept apart from other people\'s; its own cluster starts and stops with its apps', script: 'test:mesh-live', memoryMB: 40960, world: WORLD_A },
   { name: 'addresses through root\'s Caddy', script: 'test:routing-live', memoryMB: 32768, world: WORLD_A },
   { name: 'every service on root measured on loopback and relayed with its service name', script: 'test:root-metrics-live', memoryMB: 32768, world: WORLD_A },
-  { name: 'an instance on a machine VM signs in through root', script: 'test:instance-live', memoryMB: 40960, world: WORLD_A },
+  { name: 'an instance on a machine VM signs in through root', script: 'test:instance-live', memoryMB: 40960, world: WORLD_A, destroysWorld: true },
   { name: 'production refuses what only a dev box allows, and sees each visitor', script: 'test:hardening-live', memoryMB: 2048 },
   { name: 'a root restored from its backup on a fresh host', script: 'test:restore-live', memoryMB: 24576 },
   { name: 'the release rehearsal', script: 'test:release-live', memoryMB: 32768 },
@@ -184,7 +183,15 @@ export const GATED_STEPS: readonly GateStep[] = [...SHIP_STEPS, ...RELEASE_STEPS
 
 const TIER_SCRIPTS = ['lint', 'test:unit', 'test:integration:coupled', 'test:coupling'];
 const CODE_SCRIPTS = ['lint', 'test:unit'];
-const RUNNERS = ['tests/lib/run-live.ts', 'tests/lib/run-live-signals.ts', 'tests/lib/vm-rounds.ts'];
+const RUNNERS = [
+  'tests/lib/run-live.ts',
+  'tests/lib/run-live-signals.ts',
+  'tests/lib/vm-rounds.ts',
+  'tests/lib/gates.ts',
+  'tests/lib/gate-runs.ts',
+  'tests/ship.ts',
+  'tests/release.ts',
+];
 const TIER_TEST = /(\.(test|integration\.test|component\.test|contract\.test|container\.test)\.tsx?$)|(\/testing\/)/;
 
 export const suiteFileOf = (script: string): string | undefined => (/^test:.+-live$/.test(script) ? `tests/${shortName(script)}.ts` : undefined);
@@ -300,6 +307,8 @@ export function roundEntriesOf(steps: readonly GateStep[]): RoundEntry[] {
   for (const step of steps) {
     const shared = step.world === undefined ? undefined : entries.find((entry) => entry.world === step.world);
     if (shared) {
+      const destroyer = shared.steps.find((before) => before.destroysWorld);
+      if (destroyer) throw new Error(`${shortName(step.script)} cannot follow ${shortName(destroyer.script)} in world ${step.world}, because ${shortName(destroyer.script)} destroys that world`);
       shared.steps.push(step);
       shared.memoryMB = Math.max(shared.memoryMB ?? 0, step.memoryMB ?? 0);
       continue;

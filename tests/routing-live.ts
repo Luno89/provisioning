@@ -246,6 +246,8 @@ async function main(): Promise<void> {
   assert.equal(json<{ nested: boolean }>(flat).nested, false);
   await sh(vm, `${backend} set env deployment/instance-backend WATCH_UNREACHABLE_MINUTES- && ${backend} rollout status deployment/instance-backend`);
   await until('the instance through Caddy once its threshold is back', async () => { const answer = await atKoala('/api/auth/sign-in'); return answer.status === 200 ? true : waiting(`${answer.status}: ${answer.body.slice(0, 200)}`); }, gone);
+  const clearedMail = await fetch(`${lab.mailbox.api}/api/v1/messages`, { method: 'DELETE' });
+  assert.ok(clearedMail.ok, `could not clear Mailpit messages: ${clearedMail.status}`);
   await holdsForNext(lab, 'routing-live');
 
   console.log('\nrouting live — PASS');
