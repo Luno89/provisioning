@@ -782,8 +782,9 @@ export const DECISIONS: Decision[] = [
       { at: '2026-12-05T00:01', text: 'I wouldn\'t half ass that impelmention, make it explisit about provisioning tabbyAPI with a model and the tests that depend on it' },
       { at: '2026-12-05T00:03', text: 'Like a suite named and obvious that we\'re provisioning a model and then a bunch of tests that depend on it' },
       { at: '2026-12-05T00:04', text: 'no sorry 2 is what I was intending' },
+      { at: '2026-12-10T17:05', text: 'Sounds like we don\'t need it, so thats fine' },
     ],
-    reading: 'Ship runs one live suite, model-live, that provisions the shared model from nothing: TabbyAPI serving the pinned model on this machine\'s GPU, made the Koala\'s default and proven to answer. The live suites that need a model declare it and run after that suite, which ship reruns whenever one of them reruns; a suite that finds no ready shared model fails at once saying why.',
+    reading: 'model-live provisions the shared model from nothing: TabbyAPI serving the pinned model on this machine\'s GPU, made the Koala\'s default and proven to answer. The live suites that need a model declare it and run after that suite, which ship reruns whenever one of them reruns; a suite that finds no ready shared model fails at once saying why. While no suite on ship needs a model, model-live is off ship (owner, 2026-12-10), since v1-live already deploys vLLM and TabbyAPI on the GPU, makes the model the default and has a Koala chat answer from it; the first suite that declares it needs a model brings model-live back onto ship ahead of it.',
   },
   {
     id: 'empty-turn-asked-again',
@@ -803,7 +804,7 @@ export const DECISIONS: Decision[] = [
       { at: '2026-12-05T03:55', text: 'is there any way to avoid that?' },
       { at: '2026-12-05T04:32', text: 'I think thats ok as long as we have test that prove end to end the model could be hooked up, I just don\'t want to rely on the output' },
     ],
-    reading: 'A live suite that drives agents runs them on the scripted model, every other part of Koala real, so it fails only when Koala breaks; the scripted model is offered to ship\'s live suites as it is to check runs, and never for real work. model-live keeps proving end to end that a real model is provisioned, made the default and answers, without judging what it says. Whether a real model can do a task is measured on the bench, not gated.',
+    reading: 'A live suite that drives agents runs them on the scripted model, every other part of Koala real, so it fails only when Koala breaks; the scripted model is offered to ship\'s live suites as it is to check runs, and never for real work. v1-live keeps proving end to end that a real model is provisioned, made the default and answers, without judging what it says. Whether a real model can do a task is measured on the bench, not gated.',
   },
   {
     id: 'machine-live-into-mesh-live',
