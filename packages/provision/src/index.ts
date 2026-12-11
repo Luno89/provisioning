@@ -15,7 +15,9 @@ export { processProvider, type ProcessProvider, type ProcessSpec } from './proce
 export { serviceStep, type Provider, type Service, type ServiceContext } from './service.js';
 export { composeCommand, composedEnvironment, composeProvider, composeStep, type ComposeContext, type ComposeProject, type ComposeService } from './compose.js';
 export { releaseRollout, ROLLOUT_KINDS, rolloutAcross, rolloutOf, rolloutOfOne, SETUP_LABEL, stuckHook, TRIES_BEFORE_FINAL, type CrashTries, type ReleaseRollout, type Rollout, type RolloutOptions } from './rollout.js';
-export { informer, informers, kubectlFailure, type ClusterWatch, type Item, type Listed, type Resource, type Watch } from './informer.js';
+export { informer, informers, kubectlFailure, watchOf, type ClusterWatch, type Item, type Listed, type Resource, type Watch } from './informer.js';
 export { rolledOut, workloadResources } from './rolled-out.js';
 export { chartInputs, chartStep, followRelease, INPUTS_VALUE, releaseRevision, runsInputs, type ChartCluster, type ChartContext, type ChartRelease } from './chart.js';
 export { assessWorkload, reconciledStatus, RECENT_RESTART_MS, type WorkloadHealth, type WorkloadStatus } from './workload-health.js';
+export { addressGiven, onlineWith, tailscaleAnswers, TAILSCALED_FAILED, type TailscaleState } from './tailscale-state.js';
+export { tailscaleNotices, unlessFailed, WATCH_IPN, type FollowTailscale } from './tailscale-notices.js';

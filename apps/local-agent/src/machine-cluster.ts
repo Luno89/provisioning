@@ -5,7 +5,8 @@ import { access, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promise
 import os from 'node:os';
 import path from 'node:path';
 import { pacedBy } from '@koala/engine-core/probed';
-import { allReporters, k3sStep, runSteps, waiting, waitUntil, type ChartCluster, type Provider, type ServiceContext, type Watch } from '@koala/provision';
+import { addressGiven, allReporters, k3sStep, runSteps, tailscaleNotices, unlessFailed, watchOf, type ChartCluster, type Provider, type ServiceContext, type Watch } from '@koala/provision';
+import { until } from '@koala/engine-core/until';
 import { MACHINE_CLUSTER_ABSENT, MACHINE_CLUSTER_KEPT, MACHINE_OFF_MESH, type MachineClusterOp, type MachineClusterResult } from '@koala/engine-core';
 import type { GpuProbe } from './machine-gpus.js';
 import { configFile, metricsClientFile } from './machine-config.js';
@@ -63,8 +64,7 @@ export const hostCluster = (meshIp: () => Promise<string | undefined>, { wantedA
   platform: process.platform,
   run: (file, args) => succeeded(processes, { command: at(file), args: args.map(at), env: passedOn(PERSON_SESSION) }),
   follow: async (file, args, heard) => {
-    const followed = streams.follow({ command: at(file), args: args.map(at), env: passedOn(PERSON_SESSION) }, heard);
-    return { stop: () => followed.stop(), ended: followed.ended.then(({ code, stderr }) => ({ code, stderr })) };
+    return watchOf(streams.follow({ command: at(file), args: args.map(at), env: passedOn(PERSON_SESSION) }, heard));
   },
   exists: (file) => access(at(file)).then(() => true, (err: NodeJS.ErrnoException) => { if (err.code === 'ENOENT') return false; throw err; }),
   read: (file) => readFile(at(file), 'utf8'),
@@ -216,22 +216,17 @@ export async function metricsClientInto(host: MachineHost): Promise<void> {
   await kubectl(host, ['apply', '-f', await heldMetricsClient(host)]);
 }
 
-const MESH_GIVEN_UP = new Set(['NeedsLogin', 'NeedsMachineAuth', 'Stopped']);
-
-async function tailscaleStatusJson(host: MachineHost): Promise<string> {
+async function tailscaledFailed(host: MachineHost): Promise<boolean> {
   try {
-    return await host.run('tailscale', ['status', '--json']);
+    return (await host.run('systemctl', ['is-failed', 'tailscaled'])).trim() === 'failed';
   } catch (err) {
-    if (err instanceof ProcessFailed && err.result.code === 1 && err.result.stdout.trim()) return err.result.stdout;
+    if (err instanceof ProcessFailed && err.result.code === 1) return false;
     throw err;
   }
 }
 
 async function backOnTheMesh(host: MachineHost): Promise<void> {
-  await waitUntil(MACHINE_OFF_MESH, async () => ((await host.meshIp()) ? true : waiting('Tailscale has given this machine no address yet')), async () => {
-    const state = (JSON.parse((await tailscaleStatusJson(host)) || '{}') as { BackendState?: string }).BackendState;
-    return state && MESH_GIVEN_UP.has(state) ? `Tailscale is ${state}, so it will not join by itself; run the command from My Machines again` : undefined;
-  }, { pause: host.pause });
+  await until(MACHINE_OFF_MESH, tailscaleNotices((args, heard) => host.follow('tailscale', [...args], heard)), unlessFailed(addressGiven, () => tailscaledFailed(host)));
 }
 
 export async function startIfWanted(host: MachineHost, log: (line: string) => void): Promise<void> {
