@@ -10,7 +10,7 @@ const userOf = (req: Request): { id: string } =>
   (req as unknown as { user: { id: string } }).user;
 
 const answer = (res: Response, decided: ActionDecision) =>
-  (decided.ok ? res.json(decided.proposal) : res.status(decided.status).json({ error: decided.error }));
+  (decided.ok ? res.json(decided.proposal) : res.status(decided.status).json({ error: decided.error, ...('proposal' in decided ? { proposal: decided.proposal } : {}) }));
 
 export function actionsRouter(deps: ActionsRouterDeps): Router {
   const router = Router();

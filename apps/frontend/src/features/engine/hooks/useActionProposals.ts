@@ -15,8 +15,8 @@ export function useActionProposals(key: QueryKey, list: () => Promise<ActionProp
   }, [streaming, qc])
 
   const settled = () => { void qc.invalidateQueries({ queryKey: actionKeys.all }) }
-  const apply = useMutation({ mutationFn: (id: string) => applyAction(id), onSuccess: settled })
-  const reject = useMutation({ mutationFn: (id: string) => rejectAction(id), onSuccess: settled })
+  const apply = useMutation({ mutationFn: (id: string) => applyAction(id), onSettled: settled })
+  const reject = useMutation({ mutationFn: (id: string) => rejectAction(id), onSettled: settled })
   const failed = apply.error ?? reject.error
 
   return {

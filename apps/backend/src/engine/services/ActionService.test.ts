@@ -95,7 +95,7 @@ describe('cards the person decides on', () => {
   it('records a failure with its reason, tells nobody it settled, and lets it be tried again', async () => {
     deployer.deployApp.mockRejectedValueOnce(new Error('not enough memory on k'));
     await db.engine.saveActionProposal(proposal({ params: { appType: 'qdrant', name: 'v', clusterId: 'k' } }));
-    expect(await service().apply(OWNER, 'a1')).toMatchObject({ ok: true, proposal: { status: 'failed', reason: 'not enough memory on k' } });
+    expect(await service().apply(OWNER, 'a1')).toMatchObject({ ok: false, status: 422, error: 'not enough memory on k', proposal: { status: 'failed', reason: 'not enough memory on k' } });
     expect(settled).toEqual([]);
 
     deployer.deployApp.mockResolvedValueOnce({ id: 'wf-3' });
@@ -120,7 +120,7 @@ describe('cards the person decides on', () => {
     expect((await db.projects.getProjects()).find((p) => p.id === 'p1')?.deployEnv).toBe('A=1\nB=2');
 
     await db.engine.saveActionProposal(proposal({ id: 'a2', kind: 'set_project_env', params: { projectId: 'gone', env: 'A=1' } }));
-    expect(await service().apply(OWNER, 'a2')).toMatchObject({ ok: true, proposal: { status: 'failed', reason: 'the project no longer exists' } });
+    expect(await service().apply(OWNER, 'a2')).toMatchObject({ ok: false, status: 422, proposal: { status: 'failed', reason: 'the project no longer exists' } });
   });
 
   it('deploys a project\'s build, and fails for a build that is gone', async () => {
@@ -130,7 +130,7 @@ describe('cards the person decides on', () => {
     expect(await service().apply(OWNER, 'a1')).toMatchObject({ ok: true, proposal: { status: 'applied', result: 'deploying billing from build run1 (workflow wf-2)' } });
 
     await db.engine.saveActionProposal(proposal({ id: 'a2', kind: 'deploy_project', params: { projectId: 'p1', runId: 'nope' } }));
-    expect(await service().apply(OWNER, 'a2')).toMatchObject({ ok: true, proposal: { status: 'failed', reason: 'that build no longer exists' } });
+    expect(await service().apply(OWNER, 'a2')).toMatchObject({ ok: false, status: 422, proposal: { status: 'failed', reason: 'that build no longer exists' } });
   });
 
   it('adds an app spec to the person\'s catalogue when applied, and refuses one that does not hold together', async () => {
@@ -140,17 +140,17 @@ describe('cards the person decides on', () => {
     expect((await db.infrastructure.getAppSpecs()).find((entry) => entry.id === 'mongo')).toMatchObject({ builtIn: false, ownerId: OWNER, spec: { image: 'mongo:7' } });
 
     await db.engine.saveActionProposal(proposal({ id: 'a2', kind: 'add_app_spec', params: { spec: JSON.stringify({ id: 'broken' }) } }));
-    expect(await service().apply(OWNER, 'a2')).toMatchObject({ ok: true, proposal: { status: 'failed' } });
+    expect(await service().apply(OWNER, 'a2')).toMatchObject({ ok: false, status: 422, proposal: { status: 'failed' } });
   });
 
   it('declares a project\'s dependency when applied', async () => {
     await db.engine.saveActionProposal(proposal({ kind: 'add_project_dependency', params: { projectId: 'nope', service: 'redis', as: 'cache' } }));
-    expect(await service().apply(OWNER, 'a1')).toMatchObject({ ok: true, proposal: { status: 'failed' } });
+    expect(await service().apply(OWNER, 'a1')).toMatchObject({ ok: false, status: 422, proposal: { status: 'failed' } });
   });
 
   it('fails an MCP card that reaches the plain path, since a server is added only by its own', async () => {
     await db.engine.saveActionProposal(proposal({ kind: 'add_mcp_server', params: { spec: '{"name":"x","agents":[]}' } }));
-    expect(await service().apply(OWNER, 'a1')).toMatchObject({ ok: true, proposal: { status: 'failed', reason: 'MCP servers cannot be added from here' } });
+    expect(await service().apply(OWNER, 'a1')).toMatchObject({ ok: false, status: 422, proposal: { status: 'failed', reason: 'MCP servers cannot be added from here' } });
   });
 });
 
@@ -164,7 +164,7 @@ describe('a deploy card checks its cluster again', () => {
     expect(await service({ clusters: getById }).apply(OWNER, 'a1', principal)).toMatchObject({ ok: true, proposal: { status: 'applied' } });
 
     await db.engine.saveActionProposal(proposal({ id: 'a2', params: { appType: 'odoo', name: 'shop', clusterId: 'c9' } }));
-    expect(await service({ clusters: getById }).apply(OWNER, 'a2', principal)).toMatchObject({ ok: true, proposal: { status: 'failed', reason: 'that cluster is not one you can deploy to' } });
+    expect(await service({ clusters: getById }).apply(OWNER, 'a2', principal)).toMatchObject({ ok: false, status: 422, proposal: { status: 'failed', reason: 'that cluster is not one you can deploy to' } });
     expect(deployer.deployApp).toHaveBeenCalledTimes(1);
   });
 
@@ -241,18 +241,18 @@ describe('a card adding an MCP server', () => {
     const dependency = { name: 'browser', summary: 'a browser', install: { on: 'any', script: 'true' } };
     dependencies.save.mockResolvedValueOnce({ saved: false, problems: ['no script'] });
     await db.engine.saveActionProposal(proposal({ kind: 'add_mcp_server', params: { spec: spec({ template: 'playwright', dependencies: [dependency] }) } }));
-    expect(await withServers().apply(OWNER, 'a1')).toMatchObject({ ok: true, proposal: { status: 'failed', reason: 'the dependency browser could not be added: no script' } });
+    expect(await withServers().apply(OWNER, 'a1')).toMatchObject({ ok: false, status: 422, proposal: { status: 'failed', reason: 'the dependency browser could not be added: no script' } });
     expect(added).toEqual([]);
 
     await db.engine.saveActionProposal(proposal({ id: 'a2', kind: 'add_mcp_server', params: { spec: spec({ template: 'playwright', dependencies: [dependency] }) } }));
-    expect(await service({ servers, agents }).apply(OWNER, 'a2')).toMatchObject({ ok: true, proposal: { status: 'failed', reason: 'dependencies cannot be added from here' } });
+    expect(await service({ servers, agents }).apply(OWNER, 'a2')).toMatchObject({ ok: false, status: 422, proposal: { status: 'failed', reason: 'dependencies cannot be added from here' } });
   });
 
   it('fails the card naming an agent that is gone, or a server that is', async () => {
     await db.engine.saveActionProposal(proposal({ kind: 'add_mcp_server', params: { spec: spec({ template: 'playwright', agents: ['ghost'] }) } }));
-    expect(await withServers().apply(OWNER, 'a1')).toMatchObject({ ok: true, proposal: { status: 'failed', reason: 'there is no agent called ghost any more' } });
+    expect(await withServers().apply(OWNER, 'a1')).toMatchObject({ ok: false, status: 422, proposal: { status: 'failed', reason: 'there is no agent called ghost any more' } });
     await db.engine.saveActionProposal(proposal({ id: 'a2', kind: 'add_mcp_server', params: { spec: spec({ server: 'vanished', agents: ['planner'] }) } }));
-    expect(await withServers().apply(OWNER, 'a2')).toMatchObject({ ok: true, proposal: { status: 'failed', reason: 'there is no MCP server called vanished any more' } });
+    expect(await withServers().apply(OWNER, 'a2')).toMatchObject({ ok: false, status: 422, proposal: { status: 'failed', reason: 'there is no MCP server called vanished any more' } });
   });
 
   it('follows what it started until the tools are captured and every image is built', async () => {
@@ -286,7 +286,7 @@ describe('a card adding an MCP server', () => {
     expect(await withServers().apply(OWNER, 'a2')).toMatchObject({ ok: true, proposal: { status: 'applied', result: 'docs was already held by everyone named' } });
 
     await db.engine.saveActionProposal(proposal({ id: 'a3', kind: 'add_mcp_server', params: { spec: spec({ template: 'nothing' }) } }));
-    expect(await withServers().apply(OWNER, 'a3')).toMatchObject({ ok: true, proposal: { status: 'failed', reason: 'there is no known server called "nothing"' } });
+    expect(await withServers().apply(OWNER, 'a3')).toMatchObject({ ok: false, status: 422, proposal: { status: 'failed', reason: 'there is no known server called "nothing"' } });
     expect(await withServers().progress(OWNER, 'a3')).toBeUndefined();
   });
 
@@ -321,7 +321,7 @@ describe('a card changing how builds are released', () => {
   it('sets a tree type\'s release, not a project\'s, when the card is about the type', async () => {
     releases.setForType.mockResolvedValue({ ok: false, status: 404, error: 'there is no tree type odoo' });
     await db.engine.saveActionProposal(proposal({ kind: 'set_release', params: { target: 'treeType', id: 'odoo', agent: 'release-replace' } }));
-    expect(await service({ releases }).apply(OWNER, 'a1')).toMatchObject({ ok: true, proposal: { status: 'failed', reason: 'there is no tree type odoo' } });
+    expect(await service({ releases }).apply(OWNER, 'a1')).toMatchObject({ ok: false, status: 422, proposal: { status: 'failed', reason: 'there is no tree type odoo' } });
     expect(releases.setForType).toHaveBeenCalledWith(OWNER, 'odoo', { agent: 'release-replace' });
     expect(releases.setForProject).not.toHaveBeenCalled();
   });
@@ -329,9 +329,9 @@ describe('a card changing how builds are released', () => {
   it('fails a card whose release no longer fits, saying why, and one where releases cannot be changed', async () => {
     releases.setForProject.mockResolvedValue({ ok: false, status: 400, error: 'release releases beside the live app, so it needs the app\'s adapter (odoo)' });
     await db.engine.saveActionProposal(proposal({ kind: 'set_release', params: { target: 'project', id: 'p1', agent: 'release' } }));
-    expect(await service({ releases }).apply(OWNER, 'a1')).toMatchObject({ ok: true, proposal: { status: 'failed', reason: 'release releases beside the live app, so it needs the app\'s adapter (odoo)' } });
+    expect(await service({ releases }).apply(OWNER, 'a1')).toMatchObject({ ok: false, status: 422, proposal: { status: 'failed', reason: 'release releases beside the live app, so it needs the app\'s adapter (odoo)' } });
     await db.engine.saveActionProposal(proposal({ id: 'a2', kind: 'set_release', params: { target: 'project', id: 'p1', agent: 'release' } }));
-    expect(await service().apply(OWNER, 'a2')).toMatchObject({ ok: true, proposal: { status: 'failed', reason: 'release settings cannot be changed here' } });
+    expect(await service().apply(OWNER, 'a2')).toMatchObject({ ok: false, status: 422, proposal: { status: 'failed', reason: 'release settings cannot be changed here' } });
   });
 });
 
@@ -355,9 +355,9 @@ describe('a card choosing a tree\'s model', () => {
     expect(await service({ treeModels }).apply(OWNER, 'a2')).toMatchObject({ ok: true, proposal: { status: 'applied', result: 'executor is back on its own model in this tree' } });
 
     await db.engine.saveActionProposal(proposal({ id: 'a3', kind: 'set_tree_model', params: { treeId: 't1', agent: 'executor', modelId: 'gone' } }));
-    expect(await service({ treeModels }).apply(OWNER, 'a3')).toMatchObject({ ok: true, proposal: { status: 'failed', reason: 'There is no model gone among yours' } });
+    expect(await service({ treeModels }).apply(OWNER, 'a3')).toMatchObject({ ok: false, status: 422, proposal: { status: 'failed', reason: 'There is no model gone among yours' } });
     await db.engine.saveActionProposal(proposal({ id: 'a4', kind: 'set_tree_model', params: { treeId: 't1', agent: 'executor', modelId: 'vllm' } }));
-    expect(await service().apply(OWNER, 'a4')).toMatchObject({ ok: true, proposal: { status: 'failed', reason: 'a tree\'s models cannot be changed here' } });
+    expect(await service().apply(OWNER, 'a4')).toMatchObject({ ok: false, status: 422, proposal: { status: 'failed', reason: 'a tree\'s models cannot be changed here' } });
   });
 });
 
@@ -381,12 +381,12 @@ describe('a card setting an alert', () => {
     expect(alerts.remove).toHaveBeenCalledWith(OWNER, 'r1');
 
     await db.engine.saveActionProposal(proposal({ id: 'a2', kind: 'set_alert', params: { deploymentId: 'books', kind: 'memory', threshold: '500', forMinutes: '5' } }));
-    expect(await service({ alerts }).apply(OWNER, 'a2')).toMatchObject({ ok: true, proposal: { status: 'failed', reason: 'the threshold for "memory" is in % of its limit, between 10 and 100' } });
+    expect(await service({ alerts }).apply(OWNER, 'a2')).toMatchObject({ ok: false, status: 422, proposal: { status: 'failed', reason: 'the threshold for "memory" is in % of its limit, between 10 and 100' } });
 
     await db.engine.saveActionProposal(proposal({ id: 'a3', kind: 'set_alert', params: { deploymentId: 'books', kind: 'sparkles' } }));
-    expect(await service({ alerts }).apply(OWNER, 'a3')).toMatchObject({ ok: true, proposal: { status: 'failed', reason: 'there is no alert of kind sparkles' } });
+    expect(await service({ alerts }).apply(OWNER, 'a3')).toMatchObject({ ok: false, status: 422, proposal: { status: 'failed', reason: 'there is no alert of kind sparkles' } });
 
     await db.engine.saveActionProposal(proposal({ id: 'a4', kind: 'set_alert', params: { remove: 'r1' } }));
-    expect(await service().apply(OWNER, 'a4')).toMatchObject({ ok: true, proposal: { status: 'failed', reason: 'alerts cannot be set here' } });
+    expect(await service().apply(OWNER, 'a4')).toMatchObject({ ok: false, status: 422, proposal: { status: 'failed', reason: 'alerts cannot be set here' } });
   });
 });

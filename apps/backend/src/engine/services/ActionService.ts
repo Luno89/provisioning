@@ -43,7 +43,8 @@ export interface ActionDeployer {
 
 export type ActionDecision =
   | { ok: true; proposal: ActionProposal }
-  | { ok: false; status: 404 | 409; error: string };
+  | { ok: false; status: 404 | 409; error: string }
+  | { ok: false; status: 422; error: string; proposal: ActionProposal };
 
 export class ActionService {
   constructor(private readonly deps: {
@@ -97,9 +98,10 @@ export class ActionService {
       this.deps.onSettled?.(ownerId, proposal.conversationId);
       return { ok: true, proposal: applied };
     } catch (err) {
-      const failed: ActionProposal = { ...proposal, status: 'failed', reason: (err as Error).message, updatedAt: this.now() };
+      const reason = (err as Error).message;
+      const failed: ActionProposal = { ...proposal, status: 'failed', reason, updatedAt: this.now() };
       await this.deps.store.engine.saveActionProposal(failed);
-      return { ok: true, proposal: failed };
+      return { ok: false, status: 422, error: reason, proposal: failed };
     }
   }
 

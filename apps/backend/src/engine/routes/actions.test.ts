@@ -46,6 +46,12 @@ describe('/api/actions', () => {
     expect(await app.post('/api/actions/a1/apply')).toMatchObject({ status: 409, data: { error: 'This proposal is already applied.' } });
   });
 
+  it('answers a card whose action failed with the failure and the card as it now stands, never as a success', async () => {
+    const failed = card({ status: 'failed', reason: 'not enough memory on k' });
+    actions.apply.mockResolvedValue({ ok: false, status: 422, error: 'not enough memory on k', proposal: failed });
+    expect(await app.post('/api/actions/a1/apply')).toMatchObject({ status: 422, data: { error: 'not enough memory on k', proposal: { id: 'a1', status: 'failed', reason: 'not enough memory on k' } } });
+  });
+
   it('rejects a card for its owner', async () => {
     actions.reject.calledWith(TEST_USER.id, 'a1').mockResolvedValue({ ok: true, proposal: card({ status: 'rejected' }) });
     expect(await app.post('/api/actions/a1/reject')).toMatchObject({ status: 200, data: { status: 'rejected' } });
