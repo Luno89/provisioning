@@ -1,4 +1,5 @@
 import { k3sAnswers, serviceStep, waiting, untilFound, type CommandRunner, type Kubectl, type Progress, type Provider, type ServiceContext, type Step, type StepState, type WipeScope } from '@koala/provision';
+import { wipeScoped } from '../wipe.js';
 
 const quiet: Progress = { line: () => undefined };
 
@@ -48,8 +49,6 @@ export function k3sReady(kubectl: Kubectl, since: () => number | Promise<number>
   };
 }
 
-const isOwn = (name: string): boolean => (K3S_OWN_NAMESPACES as readonly string[]).includes(name);
-
 const namespacesOn = async (kubectl: Kubectl): Promise<string[]> => (await kubectl(['get', 'namespaces', '-o', 'jsonpath={.items[*].metadata.name}'])).split(' ').filter(Boolean);
 
 interface Volume { metadata: { name: string }; spec: { claimRef?: { namespace?: string }; persistentVolumeReclaimPolicy?: string } }
@@ -61,9 +60,9 @@ export type Ended<Context> = (ctx: Context, progress: Progress) => Promise<strin
 
 export function k3sWipe<Context extends ServiceContext>(kubectlIn: (ctx: Context) => Kubectl, ended: Ended<Context>): (ctx: Context, progress: Progress, scope: WipeScope) => Promise<void> {
   return async (ctx, progress, scope) => {
-    if (scope.mark === '') throw new Error('a wipe scoped by an empty stamp would remove every namespace; name the stamp, or no scope to wipe everything');
+    const stamped = wipeScoped(scope, 'remove every namespace', K3S_OWN_NAMESPACES);
     const kubectl = kubectlIn(ctx);
-    const removed = (await namespacesOn(kubectl)).filter((name) => !isOwn(name) && (scope.mark === undefined || name.startsWith(scope.mark)));
+    const removed = stamped(await namespacesOn(kubectl));
     const which = scope.mark === undefined ? 'every namespace but k3s\'s own' : `the namespaces stamped ${scope.mark}`;
     if (removed.length === 0) {
       progress.line(`${which}: none to remove`);

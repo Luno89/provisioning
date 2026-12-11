@@ -6,6 +6,7 @@ import { ensureReplicaSet, replicaSetProblem } from './replica-set.js';
 import { argumentAfter, commandLineOf, processNaming, stopHeld, type CommandLine, type PlacedProcess } from '../held.js';
 import { alive, gone, readOr, runOwnedEnv } from '../run.js';
 import { defineDependency } from '../dependency.js';
+import { wipeScoped } from '../wipe.js';
 import type { WorldContext } from '../registry.js';
 
 export const MONGO_TITLE = 'Mongo, as a replica set';
@@ -41,13 +42,11 @@ export function mongoAnswers<Context>(address: () => string, signIn?: MongoSignI
   });
 }
 
-const isOwn = (name: string): boolean => (MONGO_OWN_DATABASES as readonly string[]).includes(name);
-
 export function mongoWipe<Context>(address: () => string, signIn?: MongoSignIn<Context>): (ctx: Context, progress: Progress, scope: WipeScope) => Promise<void> {
   return (ctx, progress, scope) => signedIn(ctx, address, signIn, async (client) => {
-    if (scope.mark === '') throw new Error('a wipe scoped by an empty stamp would drop every database; name the stamp, or no scope to wipe everything');
+    const stamped = wipeScoped(scope, 'drop every database', MONGO_OWN_DATABASES);
     const { databases } = await client.db('admin').admin().listDatabases({ nameOnly: true });
-    const dropped = databases.map((one) => one.name).filter((name) => !isOwn(name) && (scope.mark === undefined || name.startsWith(scope.mark)));
+    const dropped = stamped(databases.map((one) => one.name));
     for (const name of dropped) await client.db(name).dropDatabase();
     const which = scope.mark === undefined ? 'every database but Mongo\'s own' : `the databases stamped ${scope.mark}`;
     progress.line(dropped.length > 0 ? `dropped ${which}: ${dropped.join(', ')}` : `${which}: none to drop`);
