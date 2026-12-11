@@ -209,6 +209,14 @@ export function joinWorld(options: WorldOptions = {}): World {
       if (content === 'tampered') throw new Error(`${what} from ${url} is not the one Koala pins (its sha256 differs); nothing was installed`);
       put(to, content);
     },
+    follow: async (file, args, heard) => {
+      if (file !== 'tailscale' || args.slice(0, 2).join(' ') !== 'debug watch-ipn') throw new Error(`${file} ${args.join(' ')} is not followed in this world`);
+      const backend = mesh.server === undefined || options.tailscale?.keyRefused ? 'NeedsLogin' : 'Running';
+      heard(`${JSON.stringify({ State: backend === 'Running' ? 6 : 2, InitialStatus: { BackendState: backend, Self: { TailscaleIPs: mesh.ip ? [mesh.ip] : null, Online: mesh.online } } }, null, '\t')}\n`);
+      let stop = (): void => undefined;
+      const ended = new Promise<{ code: number; stderr: string }>((resolve) => { stop = () => resolve({ code: 137, stderr: '' }); });
+      return { stop, ended };
+    },
     fetch: fetcher,
   };
 

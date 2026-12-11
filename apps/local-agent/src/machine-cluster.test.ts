@@ -11,7 +11,7 @@ const at = (ms: number) => new Date(ms).toISOString();
 
 const METRICS_CLIENT = '/home/bo/.config/koala/metrics-client.json';
 
-function host(opts: { installed?: boolean; active?: string; meshIp?: string | undefined; meshAfter?: number; tailscale?: string; readyAt?: number[]; failsAfter?: number; wanted?: boolean; koala?: boolean; metricsClient?: boolean } = {}) {
+function host(opts: { installed?: boolean; active?: string; meshIp?: string | undefined; addressLater?: boolean; tailscale?: string; readyAt?: number[]; failsAfter?: number; wanted?: boolean; koala?: boolean; metricsClient?: boolean; tailscaled?: string; silent?: boolean } = {}) {
   const machine = mock<MachineHost>();
   machine.metricsClient.mockResolvedValue(opts.metricsClient === false ? undefined : METRICS_CLIENT);
   const calls: string[] = [];
@@ -20,8 +20,25 @@ function host(opts: { installed?: boolean; active?: string; meshIp?: string | un
   let asked = 0;
   machine.exists.mockImplementation(async (path) => (opts.installed ?? true) && [K3S_MARKER, K3S_UNINSTALL].includes(path));
   machine.read.mockImplementation(async (path) => { if (path !== K3S_KUBECONFIG) throw new Error(path); return KUBECONFIG; });
-  let meshAsked = 0;
-  machine.meshIp.mockImplementation(async () => (meshAsked++ < (opts.meshAfter ?? 0) ? undefined : 'meshIp' in opts ? opts.meshIp : '100.64.0.7'));
+  const meshIp = 'meshIp' in opts ? opts.meshIp : '100.64.0.7';
+  machine.meshIp.mockResolvedValue(meshIp);
+  const notice = (said: object): string => `${JSON.stringify(said, null, '\t')}\n`;
+  machine.follow.mockImplementation(async (file, args, heard) => {
+    if (file !== 'tailscale' || args.slice(0, 2).join(' ') !== 'debug watch-ipn') throw new Error(`${file} ${args.join(' ')} is not followed here`);
+    if (opts.silent) return { stop: () => undefined, ended: Promise.resolve({ code: 1, stderr: 'failed to connect to local tailscaled; it doesn\'t appear to be running\n' }) };
+    const addresses = meshIp && !opts.addressLater ? [meshIp] : null;
+    const backend = opts.tailscale ?? 'Running';
+    heard(notice({ State: ['NoState', 'InUseOtherUser', 'NeedsLogin', 'NeedsMachineAuth', 'Stopped', 'Starting', 'Running'].indexOf(backend), InitialStatus: { BackendState: backend, Self: { TailscaleIPs: addresses } } }));
+    if (opts.addressLater && meshIp) {
+      void Promise.resolve().then(() => {
+        heard(notice({ SelfChange: { Addresses: [`${meshIp}/32`], Online: true } }));
+        heard(notice({ State: 6 }));
+      });
+    }
+    let stop = (): void => undefined;
+    const ended = new Promise<{ code: number; stderr: string }>((resolve) => { stop = () => resolve({ code: 137, stderr: '' }); });
+    return { stop, ended };
+  });
   machine.now.mockReturnValue(START);
   machine.pause.mockResolvedValue(undefined);
   let wanted = opts.wanted ?? false;
@@ -29,11 +46,9 @@ function host(opts: { installed?: boolean; active?: string; meshIp?: string | un
   machine.isWanted.mockImplementation(async () => wanted);
   machine.holdsKoala.mockResolvedValue(opts.koala ?? false);
   machine.run.mockImplementation(async (file, args) => {
-    if (file === 'tailscale') {
-      const state = opts.tailscale ?? 'Running';
-      const stdout = JSON.stringify({ BackendState: state });
-      if (state !== 'Running') throw new ProcessFailed({ command: file, args }, { code: 1, stdout, stderr: '' });
-      return stdout;
+    if (file === 'systemctl' && args.join(' ') === 'is-failed tailscaled') {
+      if (opts.tailscaled === 'failed') return 'failed\n';
+      throw new ProcessFailed({ command: file, args }, { code: 1, stdout: `${opts.tailscaled ?? 'active'}\n`, stderr: '' });
     }
     calls.push([file, ...args].join(' '));
     if (file === 'systemctl' && args[0] === 'show') return `${state}\n`;
@@ -151,7 +166,7 @@ describe('a machine\'s own cluster', () => {
   });
 
   it('after a restart, waits for the machine to be back on the private network before starting the cluster the apps on it need, rather than giving up because Tailscale came up after the agent', async () => {
-    const rebooted = host({ wanted: true, meshAfter: 3, tailscale: 'Starting' });
+    const rebooted = host({ wanted: true, addressLater: true, tailscale: 'Starting' });
     const said: string[] = [];
     await startIfWanted(rebooted.machine, (line) => said.push(line));
     expect(rebooted.calls).toContain('sudo -n systemctl start k3s');
@@ -164,8 +179,12 @@ describe('a machine\'s own cluster', () => {
     const signedOut = host({ wanted: true, meshIp: undefined, tailscale: 'NeedsLogin' });
     const said: string[] = [];
     expect(await clusterOnConnect(signedOut.machine, (line) => said.push(line))).toBe('stopped');
-    expect(said.at(-1)).toBe(`this machine's cluster could not start again: ${MACHINE_OFF_MESH}: Tailscale is NeedsLogin, so it will not join by itself; run the command from My Machines again (Tailscale has given this machine no address yet)`);
+    expect(said.at(-1)).toBe(`this machine's cluster could not start again: ${MACHINE_OFF_MESH}: Tailscale is NeedsLogin, so it will not join by itself; run the command from My Machines again`);
     expect(await clusterOnConnect(host({ installed: false }).machine, () => undefined)).toBe('absent');
+    const tailscaledDown = host({ wanted: true, silent: true, tailscaled: 'failed' });
+    expect(await clusterOnConnect(tailscaledDown.machine, (line) => said.push(line))).toBe('stopped');
+    expect(said.at(-1)).toBe(`this machine's cluster could not start again: ${MACHINE_OFF_MESH}: tailscaled failed to start: journalctl -u tailscaled says why`);
+    expect(tailscaledDown.calls.some((call) => call.includes('start k3s'))).toBe(false);
   });
 
   it('judges readiness only from a transition since the start, and points the kubeconfig at the mesh', () => {

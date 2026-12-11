@@ -1,13 +1,14 @@
 import path from 'node:path';
-import { waiting, waitUntil, type Progress, type Step, type Waiting } from '@koala/provision';
+import { until } from '@koala/engine-core/until';
+import { onlineWith, tailscaleAnswers, tailscaleNotices, unlessFailed, type Progress, type Step } from '@koala/provision';
 import { archOf, daemonReload, joinedOf, SILENT, type JoinContext } from '../context.js';
 
 const TAILSCALE_DEFAULTS = '/etc/default/tailscaled';
 
-async function tailscaleAnswers(ctx: JoinContext): Promise<true | Waiting> {
-  const asked = await ctx.commands.run({ command: 'tailscale', args: ['debug', 'prefs'], accept: [0, 1] }, SILENT);
-  return asked.code === 0 ? true : waiting(`tailscale debug prefs ended with ${asked.code}${asked.stdout.trim() ? `: ${asked.stdout.trim().slice(0, 200)}` : ''}`);
-}
+const tailscaleSays = (ctx: JoinContext) => tailscaleNotices((args, heard) => ctx.host.follow('tailscale', args, heard));
+
+const tailscaledFailed = async (ctx: JoinContext): Promise<boolean> =>
+  (await ctx.commands.run({ command: 'systemctl', args: ['is-failed', 'tailscaled'], accept: [0, 1] }, SILENT)).stdout.trim() === 'failed';
 
 async function installTailscale(ctx: JoinContext, progress: Progress): Promise<void> {
   const { tailscale } = ctx.pins;
@@ -28,10 +29,7 @@ async function installTailscale(ctx: JoinContext, progress: Progress): Promise<v
   }
   await daemonReload(ctx, progress);
   await ctx.commands.run({ command: 'systemctl', args: ['enable', '--now', 'tailscaled'], sudo: true }, progress);
-  await waitUntil('Tailscale to answer', () => tailscaleAnswers(ctx), async () => {
-    const state = (await ctx.commands.run({ command: 'systemctl', args: ['is-failed', 'tailscaled'], accept: [0, 1] }, SILENT)).stdout.trim();
-    return state === 'failed' ? 'tailscaled failed to start: journalctl -u tailscaled says why' : undefined;
-  });
+  await until('Tailscale to answer', tailscaleSays(ctx), unlessFailed(tailscaleAnswers, () => tailscaledFailed(ctx)));
   progress.line(`Tailscale ${tailscale.version} installed`);
 }
 
@@ -43,7 +41,7 @@ export const tailscaleStep = (version: string): Step<JoinContext> => ({
 });
 
 interface Prefs { ControlURL?: unknown; LoggedOut?: unknown; WantRunning?: unknown; OperatorUser?: unknown }
-interface Status { BackendState?: unknown; Self?: { Online?: unknown } }
+interface Status { Self?: { Online?: unknown } }
 
 const sameServer = (a: string, b: string): boolean => a.replace(/\/+$/, '') === b.replace(/\/+$/, '');
 
@@ -87,13 +85,7 @@ async function joinMesh(ctx: JoinContext, progress: Progress): Promise<void> {
     } finally {
       await scratch.remove();
     }
-    await waitUntil(`${joined.meshLoginServer} to have this machine online`, async () => {
-      const status = await statusOf(ctx);
-      return status.Self?.Online === true ? true : waiting(`Tailscale is ${String(status.BackendState)}, not yet online with ${joined.meshLoginServer}`);
-    }, async () => {
-      const state = (await statusOf(ctx)).BackendState;
-      return state === 'NeedsLogin' || state === 'Stopped' ? `Tailscale is ${state} after joining ${joined.meshLoginServer}, so the key was not taken` : undefined;
-    });
+    await until(`${joined.meshLoginServer} to have this machine online`, tailscaleSays(ctx), unlessFailed(onlineWith(joined.meshLoginServer), () => tailscaledFailed(ctx)));
   }
   const address = await meshAddress(ctx);
   if (address) progress.line(`on the private network as ${address}`);
