@@ -1,13 +1,14 @@
-import { existsSync, readFileSync } from 'node:fs';
-import { writeFile } from 'node:fs/promises';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { failureOf } from '@koala/engine-core/failures';
+import { http, HttpResponse, interceptHttp } from '@koala/engine-core/testing/http';
 import { fakeCommands } from '@koala/provision/testing';
 import { runCaddyFolder, testCaddyPlace } from '../../testing/caddy-place.js';
 import { scratch } from '../../testing/scratch.js';
 import { checkoutKey, runFolder } from '../run.js';
-import { adminFailureOf, caddy, caddyAnswers, caddyContainer, caddyPlaceOf, caddyWipe, ROOT_CADDY_FOLDERS } from './caddy.js';
+import { adminFailureOf, caddy, caddyAnswers, caddyContainer, caddyPlaceOf, caddyStep, caddyWipe, ROOT_CADDY_FOLDERS } from './caddy.js';
 
 const longSocket = join('/tmp', 'x'.repeat(100), 'admin', 'admin.sock');
 
@@ -124,5 +125,93 @@ describe('wiping people\'s routes from root\'s Caddy', () => {
     const wipe = caddyWipe({ admin: () => ({ socket: join(routes, 'admin.sock') }), caddyfile: join(routes, 'Caddyfile'), routes: [routes] });
     await expect(wipe({}, quiet, { mark: '' })).rejects.toThrow('a wipe scoped by an empty stamp would remove every route; name the stamp, or no scope to wipe everything');
     expect(existsSync(join(routes, 'k1234-app.caddy'))).toBe(true);
+  });
+});
+
+const ADMIN = 'http://caddy-admin.koala.test';
+let configStatus = 200;
+let loadStatus = 200;
+const loaded: { body: string; type: string | null }[] = [];
+
+const caddyAdmin = interceptHttp(
+  http.get(`${ADMIN}/config/`, () => new HttpResponse('{}', { status: configStatus })),
+  http.post(`${ADMIN}/load`, async ({ request }) => {
+    loaded.push({ body: await request.text(), type: request.headers.get('content-type') });
+    return new HttpResponse(loadStatus === 200 ? '' : 'adapting config: unknown directive\n', { status: loadStatus });
+  }),
+);
+
+describe('Caddy answering on its admin API', () => {
+  const admin = { url: ADMIN };
+  const provider = { running: async () => ({ done: true as const }), start: async () => undefined, ended: async () => undefined };
+
+  it('is ready once its admin API gives its config', async () => {
+    configStatus = 200;
+    expect(await caddyStep(provider, () => admin).check({}, quiet)).toEqual({ done: true });
+  });
+
+  it('is not ready while it answers anything else, saying what it answered', async () => {
+    configStatus = 503;
+    const refused = await caddyAnswers(admin)().then(() => undefined, (err: unknown) => err);
+    expect(refused).toMatchObject({ message: 'it answered 503', status: 503 });
+  });
+
+  it('is waited for while its admin API cannot be reached yet, which is how a Caddy that is starting looks', async () => {
+    caddyAdmin.use(http.get(`${ADMIN}/config/`, () => HttpResponse.error()));
+    const refused = await caddyAnswers(admin)().then(() => undefined, (err: unknown) => err);
+    expect(failureOf(refused).kind).toBe('temporary');
+  });
+});
+
+describe('wiping people\'s routes from root\'s Caddy, which answers', () => {
+  async function routed() {
+    const at = await folder();
+    const apps = join(at, 'apps');
+    const sites = join(at, 'instance-sites');
+    await mkdir(apps);
+    await mkdir(sites);
+    for (const name of ['k1a-shop.caddy', 'k2b-blog.caddy']) await writeFile(join(apps, name), 'route\n');
+    await mkdir(join(sites, 'k1a-site'));
+    await writeFile(join(sites, 'k1a-site', 'site.caddy'), 'route\n');
+    const caddyfile = join(at, 'Caddyfile');
+    await writeFile(caddyfile, ':80 {\n  import apps/*\n}\n');
+    return { apps, sites, caddyfile, wipe: caddyWipe({ admin: () => ({ url: ADMIN }), caddyfile, routes: [apps, sites, join(at, 'never-made')] }) };
+  }
+
+  it('removes only the routes the stamp begins and reloads the base config, naming what it removed', async () => {
+    loadStatus = 200;
+    loaded.length = 0;
+    const { apps, sites, caddyfile, wipe } = await routed();
+    const said: string[] = [];
+    await wipe({}, { line: (text) => { said.push(text); } }, { mark: 'k1a' });
+    expect(existsSync(join(apps, 'k1a-shop.caddy'))).toBe(false);
+    expect(existsSync(join(sites, 'k1a-site'))).toBe(false);
+    expect(existsSync(join(apps, 'k2b-blog.caddy'))).toBe(true);
+    expect(loaded).toEqual([{ body: readFileSync(caddyfile, 'utf8'), type: 'text/caddyfile' }]);
+    expect(said).toEqual([`removed the routes stamped k1a: ${join(apps, 'k1a-shop.caddy')}, ${join(sites, 'k1a-site')}; reloaded the base config`]);
+  });
+
+  it('removes every route when no stamp scopes it', async () => {
+    loadStatus = 200;
+    const { apps, sites, wipe } = await routed();
+    const said: string[] = [];
+    await wipe({}, { line: (text) => { said.push(text); } }, {});
+    expect(readdirSync(apps)).toEqual([]);
+    expect(readdirSync(sites)).toEqual([]);
+    expect(said[0]).toMatch(/^removed every person's route and reloaded the base config \(.+\)$/);
+  });
+
+  it('says there were none to remove when the stamp begins no route', async () => {
+    loadStatus = 200;
+    const { wipe } = await routed();
+    const said: string[] = [];
+    await wipe({}, { line: (text) => { said.push(text); } }, { mark: 'k9z' });
+    expect(said).toEqual(['the routes stamped k9z: none to remove; reloaded the base config']);
+  });
+
+  it('fails, saying what Caddy answered, when Caddy refuses its base config', async () => {
+    loadStatus = 400;
+    const { caddyfile, wipe } = await routed();
+    await expect(wipe({}, quiet, { mark: 'k1a' })).rejects.toThrow(`Caddy refused its base config from ${caddyfile} (400): adapting config: unknown directive`);
   });
 });
