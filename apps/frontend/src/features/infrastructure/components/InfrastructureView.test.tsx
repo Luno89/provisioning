@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { api } from '../../../api/client'
 import * as monitoringApi from '../../monitoring/api/monitoring'
 import * as infrastructureApi from '../api/infrastructure'
 import * as runningApi from '../api/running'
@@ -349,6 +350,53 @@ describe('the Infrastructure page', () => {
     expect(shell.openDashboard).toHaveBeenCalledWith('app', 'books')
     fireEvent.click(within(rows[2]!).getByRole('button', { name: 'Destroy New' }))
     expect(useShellStore.getState().confirmDestroy).toEqual({ type: 'app', id: 'new', name: 'New', isAbort: true })
+  })
+
+  describe('an app whose deploy Koala refused', () => {
+    afterEach(() => { vi.restoreAllMocks() })
+    const refusedDeploy = (can: string[]) => ({
+      ...shell,
+      deployments: [{ id: 'shop', name: 'Shop', appType: 'odoo', clusterId: 'machine-koala', status: 'deploying', can, asked: { action: 'app-deploy', generation: 1, at: 'then', refused: { why: 'the cluster worker is not set up', at: 'then' } } }],
+    } as unknown as ShellContext)
+    const ask = async () => { await waitFor(() => expect(screen.getAllByTestId('app-row')[0]).toHaveTextContent('Shop')); return screen.getByTestId('app-ask') }
+
+    it('says why, and asks for it again when the person who may run it asks', async () => {
+      const post = vi.spyOn(api, 'post').mockResolvedValue({ data: {} })
+      show(refusedDeploy(['run']))
+      const said = await ask()
+      expect(said).toHaveTextContent('The deploy was refused: the cluster worker is not set up. Withdraw it, or ask again once Koala is fixed.')
+      fireEvent.click(within(said).getByRole('button', { name: 'Ask again' }))
+      await waitFor(() => expect(post).toHaveBeenCalledWith('/deployments/shop/ask'))
+    })
+
+    it('withdraws it when the person who may run it asks', async () => {
+      const remove = vi.spyOn(api, 'delete').mockResolvedValue({ data: { withdrawn: true } })
+      show(refusedDeploy(['run']))
+      fireEvent.click(within(await ask()).getByRole('button', { name: 'Withdraw it' }))
+      await waitFor(() => expect(remove).toHaveBeenCalledWith('/deployments/shop/ask'))
+    })
+
+    it('says why when Koala would not withdraw it', async () => {
+      const remove = vi.spyOn(api, 'delete').mockRejectedValue(Object.assign(new Error('Request failed with status code 409'), { response: { status: 409, data: { error: 'Shop has nothing asked that has not started' } } }))
+      show(refusedDeploy(['run']))
+      fireEvent.click(within(await ask()).getByRole('button', { name: 'Withdraw it' }))
+      expect(await within(screen.getByTestId('app-ask')).findByText('Shop has nothing asked that has not started')).toBeInTheDocument()
+      expect(remove).toHaveBeenCalledWith('/deployments/shop/ask')
+    })
+
+    it('says why when Koala would not take it again', async () => {
+      vi.spyOn(api, 'post').mockRejectedValue(Object.assign(new Error('Request failed with status code 409'), { response: { status: 409, data: { error: 'Shop has nothing refused to ask again' } } }))
+      show(refusedDeploy(['run']))
+      fireEvent.click(within(await ask()).getByRole('button', { name: 'Ask again' }))
+      expect(await within(screen.getByTestId('app-ask')).findByText('Shop has nothing refused to ask again')).toBeInTheDocument()
+    })
+
+    it('offers neither to someone who may not run it', async () => {
+      show(refusedDeploy([]))
+      const said = await ask()
+      expect(said).toHaveTextContent('The deploy was refused: the cluster worker is not set up.')
+      expect(within(said).queryByRole('button')).toBeNull()
+    })
   })
 
   it('says an app being deployed to a machine that is offline waits for that machine by name', async () => {

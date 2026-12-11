@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createMemoryHistory } from '@tanstack/react-router'
 import App from '../App'
@@ -182,5 +183,27 @@ describe('the apps a person has open follow every change to their status, told b
   it.each(changes)('shows it as $change', async ({ act, shows }) => {
     const page = await openApps()
     await seen(page, shows, act)
+  })
+})
+
+describe('the apps a person has open follow their machines, told by the backend', () => {
+  it('says an app cannot be checked just now the moment its machine goes offline', async () => {
+    const page = await openApps()
+    const notChecked = await shown(() => { const row = rowOf('shop'); return row && within(row).queryByTestId('app-not-checked') }, page, () => machines!.offline('rack', () => false))
+    expect(notChecked.textContent).toBe('Not checked just now, so this may be out of date: rack is offline; what needs it waits for it to come online')
+  })
+})
+
+describe('deploying an app from the apps page', () => {
+  it('closes the wizard and opens the new app\'s dashboard once the backend took the deploy', async () => {
+    const page = await openApps()
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: /Deploy an app/ }))
+    await user.selectOptions(screen.getByLabelText(/target cluster/i), 'machine-rack')
+    await user.selectOptions(screen.getByLabelText(/application type/i), 'wordpress')
+    for (let next = screen.queryByRole('button', { name: /^Next/ }); next; next = screen.queryByRole('button', { name: /^Next/ })) await user.click(next)
+    const close = await shown(() => (screen.queryByText('Deployment Wizard') ? null : screen.queryByRole('button', { name: 'Close dashboard' })), page, () => user.click(screen.getByRole('button', { name: /Initiate Deployment/ })))
+    expect(close.getAttribute('aria-label')).toBe('Close dashboard')
+    expect((await db.infrastructure.getDeployments()).some((dep) => dep.name === 'Wordpress-Production' && dep.clusterId === 'machine-rack')).toBe(true)
   })
 })
