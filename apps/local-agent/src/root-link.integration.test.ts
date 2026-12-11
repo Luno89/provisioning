@@ -26,7 +26,7 @@ const askedAgain = (heard: () => void = () => undefined) => {
 };
 
 describe('a machine whose root no longer knows it', () => {
-  it('connects to root again no more, says why, uninstalls what the join put there and stops', async () => {
+  it('connects to root again no more, says why naming how to uninstall, and stops its service, uninstalling nothing', async () => {
     const { http, root, tokens } = rootAt();
     const port = await listening(http);
     const said: string[] = [];
@@ -43,15 +43,16 @@ describe('a machine whose root no longer knows it', () => {
       },
       meshIp: async () => undefined,
       onKoala: () => undefined,
-      onRemoved: () => { happened.push('uninstalled what the join put there'); },
-      onRemovedEnd: () => { happened.push('stopped its own service'); stopped(); },
+      onRemoved: () => { connectsAgain(new Error(`the machine uninstalled itself on root's refusal; it said: ${said.join(' | ')}`)); },
+      onNotKnown: () => { happened.push('stopped its own service'); stopped(); },
+      removeCommand: 'koala-agent remove',
       say: (line) => said.push(line),
       again,
     });
     try {
       await ended;
-      expect(happened).toEqual(['uninstalled what the join put there', 'stopped its own service']);
-      expect(said).toContain('root no longer knows this machine (it refused: server responded with an error in the response body): it was removed at root, or its key was revoked, while the agent could not hear it; it uninstalls what the join put here and stops');
+      expect(happened).toEqual(['stopped its own service']);
+      expect(said).toContain('root no longer knows this machine (it refused: server responded with an error in the response body): it was removed at root, or its key was revoked, while the agent could not hear it. It connects to root again no more and stops its own service; it uninstalls nothing. To uninstall what the join put here, run: koala-agent remove');
       expect(asked).toEqual([]);
       expect(link.socket.active).toBe(false);
       expect(tokens).toEqual([undefined]);
@@ -75,6 +76,8 @@ describe('a machine whose root cannot be reached', () => {
       meshIp: async () => undefined,
       onKoala: () => undefined,
       onRemoved: () => { throw new Error('root never removed this machine'); },
+      onNotKnown: () => { throw new Error('root still knows this machine'); },
+      removeCommand: 'koala-agent remove',
       say: (line) => said.push(line),
       again,
     });
@@ -110,6 +113,8 @@ describe('a machine whose root cannot be reached', () => {
       meshIp: async () => undefined,
       onKoala: () => undefined,
       onRemoved: () => { throw new Error('root never removed this machine'); },
+      onNotKnown: () => { throw new Error('root still knows this machine'); },
+      removeCommand: 'koala-agent remove',
       say: () => undefined,
       again,
     });

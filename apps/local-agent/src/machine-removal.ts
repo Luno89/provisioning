@@ -48,9 +48,12 @@ export interface RootRemovalSteps {
   say: (line: string) => void;
 }
 
-export function rootRemoval(steps: RootRemovalSteps): { onRemoved: () => Promise<void>; onRemovedEnd: () => void; stopped: Promise<void> } {
+export function rootRemoval(steps: RootRemovalSteps): { onRemoved: () => Promise<void>; onRemovedEnd: () => void; onNotKnown: () => void; stopped: Promise<void> } {
   let stoppedNow!: () => void;
   const stopped = new Promise<void>((done) => { stoppedNow = done; });
+  const stopService = (): void => {
+    void steps.stop().catch((err: Error) => steps.say(`the agent could not stop its own service: ${err.message}`)).finally(stoppedNow);
+  };
   return {
     async onRemoved() {
       await steps.closing().catch((err: Error) => steps.say(`its sessions could not all be closed before the uninstall: ${err.message}`));
@@ -59,9 +62,8 @@ export function rootRemoval(steps: RootRemovalSteps): { onRemoved: () => Promise
         throw err;
       });
     },
-    onRemovedEnd() {
-      void steps.stop().catch((err: Error) => steps.say(`the agent could not stop its own service: ${err.message}`)).finally(stoppedNow);
-    },
+    onRemovedEnd: stopService,
+    onNotKnown: stopService,
     stopped,
   };
 }

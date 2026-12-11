@@ -17,6 +17,8 @@ export interface RootLinkOptions {
   onKoala: (koala: Koala) => void;
   onRemoved: () => Promise<void> | void;
   onRemovedEnd?: (() => void) | undefined;
+  onNotKnown: () => void;
+  removeCommand: string;
   onPlaceKoala?: ((raw: unknown) => boolean) | undefined;
   onStopKoala?: ((raw: unknown) => void) | undefined;
   onReplaceKey?: ((offer: KeyReplacement) => Promise<void>) | undefined;
@@ -70,16 +72,13 @@ export function linkToRoot(options: RootLinkOptions): RootLink {
     void options.meshIp().then((ip) => { if (ip) send('machine:mesh', { ip }); });
   });
   let removal: Promise<{ uninstalled: true } | { uninstalled: false; problem: string }> | undefined;
-  const removed = () => {
+  socket.on('machine:removed', (ack?: (answer: { uninstalled: boolean; problem?: string }) => void) => {
     socket.io.opts.reconnection = false;
     removal ??= Promise.resolve().then(() => options.onRemoved()).then(
       () => ({ uninstalled: true as const }),
       (err: Error) => ({ uninstalled: false as const, problem: err.message }),
     );
-    return removal;
-  };
-  socket.on('machine:removed', (ack?: (answer: { uninstalled: boolean; problem?: string }) => void) => {
-    void removed().then((answer) => {
+    void removal.then((answer) => {
       if (typeof ack !== 'function' || !socket.connected) return endRemoval();
       socket.once('disconnect', endRemoval);
       ack(answer);
@@ -122,12 +121,13 @@ export function linkToRoot(options: RootLinkOptions): RootLink {
     options.onKoala(koala);
   });
   let closed = false;
+  let notKnown = false;
   socket.on('disconnect', (reason) => say(`root disconnected: ${reason}`));
   socket.on('connect_error', (err: Error) => say(`root refused or could not be reached: ${err.message}`));
   connectsAgainByItself(socket, {
     to: 'root',
     say,
-    stopped: () => Boolean(removal) || closed,
+    stopped: () => Boolean(removal) || notKnown || closed,
     again: options.again,
     tokenRefused: () => tokenRefused,
     refusedForGood: (cause, reason) => {
@@ -135,8 +135,10 @@ export function linkToRoot(options: RootLinkOptions): RootLink {
         say(`root refused this machine for good (${reason}); it connects to root again only when the agent starts again`);
         return;
       }
-      say(`root no longer knows this machine (${reason}): it was removed at root, or its key was revoked, while the agent could not hear it; it uninstalls what the join put here and stops`);
-      void removed().then(endRemoval);
+      notKnown = true;
+      socket.io.opts.reconnection = false;
+      say(`root no longer knows this machine (${reason}): it was removed at root, or its key was revoked, while the agent could not hear it. It connects to root again no more and stops its own service; it uninstalls nothing. To uninstall what the join put here, run: ${options.removeCommand}`);
+      options.onNotKnown();
     },
   });
   return {

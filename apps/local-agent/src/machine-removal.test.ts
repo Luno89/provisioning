@@ -141,4 +141,14 @@ describe('this machine\'s removal when root asks for it', () => {
     await removal.stopped;
     expect(said).toEqual(['the agent could not stop its own service: systemctl exited 1']);
   });
+
+  it('stops its service and ends, uninstalling nothing, when root no longer knows this machine', async () => {
+    const removed = vi.fn(async () => undefined);
+    const stopped = vi.fn(async () => undefined);
+    const { removal } = steps({ remove: removed, stop: stopped });
+    removal.onNotKnown();
+    await removal.stopped;
+    expect(stopped).toHaveBeenCalledOnce();
+    expect(removed).not.toHaveBeenCalled();
+  });
 });
