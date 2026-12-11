@@ -331,8 +331,8 @@ describe('a tree type with versions', () => {
 
   it('starts a tree from files written for its version, with what that version does its own way', () => {
     const starter = (version: string, path: string) => renderStarterFiles(odoo.files, { projectName: 'p', registryHost: '', ...versionVars(odoo, { version }) }).find((file) => file.path === path)?.content ?? '';
-    expect(starter('20', 'Dockerfile')).toMatch(/^FROM odoo:20$/m);
-    expect(starter('18', 'Dockerfile')).toMatch(/^FROM odoo:18$/m);
+    expect(starter('20', 'Dockerfile')).toMatch(/^FROM odoo:20\.0@sha256:[a-f0-9]{64}$/m);
+    expect(starter('18', 'Dockerfile')).toMatch(/^FROM odoo:18\.0@sha256:[a-f0-9]{64}$/m);
     expect(starter('20', 'addons/README.md')).toContain('security/ir.access.csv  access rules for any new model');
     expect(starter('20', 'addons/README.md')).toContain('## Odoo 20\n\nOdoo 20 changed things');
     expect(starter('20', 'addons/README.md')).toContain('`ir.model.access` and `ir.rule` no longer exist');

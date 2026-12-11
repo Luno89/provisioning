@@ -846,6 +846,10 @@
         {
           "file": "packages/cdktf-infra/lib/vpn-service.ts",
           "pattern": "image: \"alpine:([0-9.]+)\""
+        },
+        {
+          "file": "packages/cdktf-infra/lib/sign-in.ts",
+          "pattern": "image: \"alpine:([0-9.]+)\""
         }
       ]
     },
