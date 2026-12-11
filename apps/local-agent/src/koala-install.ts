@@ -5,6 +5,7 @@ import path from 'node:path';
 import { parse } from 'yaml';
 import { withScratch, writePrivate } from '@koala/engine-core/files';
 import { KOALA_INSTALL_LAST_STAGE, koalaInstallProgressPath, koalaStopOf, type PlacedKoala } from '@koala/engine-core/koala-install';
+import type { Reopening } from '@koala/engine-core/reopening';
 import { allReporters, chartInputs, chartStep, releaseRevision, runSteps, StepFailed, type ChartRelease, type ChartContext, type Reporter, type StepName, type Step, type WaitOptions } from '@koala/provision';
 import { clusterState, machineChartCluster, machineClusterOp, stoppableHost, stoppedPause, type ClusterHost, type MachineHost } from './machine-cluster.js';
 import { rootProgress, rootReporter, rootUrlOf } from './root-progress.js';
@@ -135,6 +136,7 @@ export interface KoalaInstallDeps {
   say: (line: string) => void;
   ownValues?: string | undefined;
   wait?: WaitOptions | undefined;
+  reopening?: Reopening | undefined;
 }
 
 const saying = (say: (line: string) => void): Reporter => ({
@@ -183,7 +185,7 @@ export async function installKoala(placed: PlacedKoala, deps: KoalaInstallDeps, 
   const fetcher = stoppableFetch(deps.fetch, stop);
   const wait: WaitOptions = { ...deps.wait, pause: stoppedPause(deps.wait?.pause ?? ((ms) => deps.cluster.pause(ms)), stop) };
   const root = rootReporter(
-    rootProgress(rootUrlOf(placed.rootUrl, koalaInstallProgressPath(placed.installId)), deps.token, fetcher, wait),
+    rootProgress(rootUrlOf(placed.rootUrl, koalaInstallProgressPath(placed.installId)), deps.token, fetcher, { waiting: (why, seconds) => { deps.say(`root cannot be reached yet (${why}); telling it again in ${seconds} s`); }, signal: stop, ...(deps.reopening ? { reopening: deps.reopening } : {}) }),
     { lines: true, ending: { stage: KOALA_INSTALL_LAST_STAGE, url, revision: () => releaseRevision({ cluster: machineChartCluster(host, deps.helm) }, { release: KOALA_RELEASE, namespace: KOALA_NAMESPACE }) } },
   );
   try {

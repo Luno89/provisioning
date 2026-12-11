@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 import { createHash } from 'node:crypto';
+import { reopening } from '@koala/engine-core/reopening';
 import { KOALA_INSTALL_PROGRESS, koalaInstallProgressPath } from '@koala/engine-core/koala-install';
 import { progressOf } from '@koala/engine-core/machine-progress';
 import { INPUTS_VALUE, SETUP_LABEL } from '@koala/provision';
@@ -73,7 +74,7 @@ function root(chart = CHART, answer: (body: Record<string, unknown>) => Response
 }
 
 const noPause = { pause: async () => undefined };
-const deps = (host: MachineHost, fetchImpl: typeof fetch, more: Record<string, unknown> = {}) => ({ cluster: host, helm: HELM, fetch: fetchImpl, token: async () => 'key-token', say: () => undefined, wait: noPause, ...more });
+const deps = (host: MachineHost, fetchImpl: typeof fetch, more: Record<string, unknown> = {}) => ({ cluster: host, helm: HELM, fetch: fetchImpl, token: async () => 'key-token', say: () => undefined, wait: noPause, reopening: reopening(1), ...more });
 const said = (heard: Array<{ body: Record<string, unknown> }>) => heard.map(({ body }) => [body.stage, body.state, body.line ?? body.why ?? body.url].filter((part) => part !== undefined).join(' '));
 
 describe('putting Koala on this machine', () => {

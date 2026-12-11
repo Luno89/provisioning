@@ -1,3 +1,4 @@
+import { reopening } from '@koala/engine-core/reopening';
 import { describe, expect, it } from 'vitest';
 import { memoryReporter, type MemoryReporter } from '@koala/provision/testing';
 import { K3S_BINARY, K3S_MARKER, K3S_RESET, K3S_UNINSTALL } from '../machine-cluster.js';
@@ -55,7 +56,8 @@ async function join(world: World, argv: string[], answers: Record<string, boolea
     },
     rootReporter: () => root,
     every: () => ({ stop: () => undefined }),
-    followWait: { pause: async () => undefined },
+    followReopening: reopening(1),
+    rootReopening: reopening(1),
     ...more,
   });
   world.tick();

@@ -1,6 +1,7 @@
-import { failureOf, statusFailure } from '@koala/engine-core/failures';
+import { failureOf, statusFailure, stillDown } from '@koala/engine-core/failures';
 import { KOALA_INSTALL_FOLLOW_BEAT_MS, KOALA_INSTALL_FOLLOW_PATH, KOALA_INSTALL_FOLLOW_STOPPED, koalaInstallFollowedOf, koalaInstallStoppedOf, type KoalaInstallFollowed } from '@koala/engine-core/koala-install';
-import { Hopeless, waitUntil, type WaitOptions } from '@koala/provision';
+import { reopening, untilAnswered, waitOrAbort, type Reopening } from '@koala/engine-core/reopening';
+import { Hopeless } from '@koala/provision';
 import { reasonOf, rootUrlOf } from '../root-progress.js';
 
 export type FollowEnd = 'none' | 'ready' | 'failed' | 'stopped' | 'interrupted';
@@ -12,7 +13,7 @@ export interface InstallFollow {
   say(line: string): void;
   section(title: string): void;
   interrupted: AbortSignal;
-  wait?: WaitOptions | undefined;
+  reopening?: Reopening | undefined;
 }
 
 const QUIET_BEATS = 4;
@@ -83,74 +84,89 @@ export async function followInstall(follow: InstallFollow): Promise<FollowEnd> {
     return undefined;
   };
 
-  const once = async (): Promise<FollowEnd> => {
-    if (follow.interrupted.aborted) return 'interrupted';
-    const quiet = new AbortController();
+  let quiet = new AbortController();
+  let quietTimer: NodeJS.Timeout | undefined;
+  const heard = (): void => {
+    clearTimeout(quietTimer);
+    const mine = quiet;
+    quietTimer = setTimeout(() => { mine.abort(new Dropped(`root sent nothing for ${(QUIET_BEATS * KOALA_INSTALL_FOLLOW_BEAT_MS) / 1000} s`)); }, QUIET_BEATS * KOALA_INSTALL_FOLLOW_BEAT_MS);
+  };
+
+  const connect = async (): Promise<Response> => {
+    quiet = new AbortController();
     const signal = AbortSignal.any([follow.interrupted, quiet.signal]);
-    let quietTimer: NodeJS.Timeout | undefined;
-    const heard = (): void => {
-      clearTimeout(quietTimer);
-      quietTimer = setTimeout(() => { quiet.abort(new Dropped(`root sent nothing for ${(QUIET_BEATS * KOALA_INSTALL_FOLLOW_BEAT_MS) / 1000} s`)); }, QUIET_BEATS * KOALA_INSTALL_FOLLOW_BEAT_MS);
-    };
-    const lost = (err: unknown): FollowEnd => {
-      if (follow.interrupted.aborted) return 'interrupted';
-      const why = reasonOf(quiet.signal.aborted ? quiet.signal.reason : err);
-      if (connected) follow.say(`The connection to root dropped (${why}); following again`);
-      connected = false;
-      throw new Dropped(why);
-    };
+    heard();
     try {
-      let response: Response;
-      try {
-        heard();
-        response = await follow.fetch(rootUrlOf(follow.rootUrl, KOALA_INSTALL_FOLLOW_PATH), { headers: { authorization: `Bearer ${await follow.token()}`, accept: 'text/event-stream' }, signal });
-      } catch (err) {
-        if (!follow.interrupted.aborted && !quiet.signal.aborted && failureOf(err).kind === 'final') throw new Hopeless(`root could not be asked how putting Koala on this machine goes: ${reasonOf(err)}`, { cause: err });
-        return lost(err);
+      const response = await follow.fetch(rootUrlOf(follow.rootUrl, KOALA_INSTALL_FOLLOW_PATH), { headers: { authorization: `Bearer ${await follow.token()}`, accept: 'text/event-stream' }, signal });
+      if (response.status === 204 || (response.status === 200 && response.body)) return response;
+      const text = (await response.text()).trim();
+      if (statusFailure(response.status).kind === 'temporary') {
+        clearTimeout(quietTimer);
+        return response;
       }
-      if (response.status === 204) return 'none';
-      if (response.status !== 200 || !response.body) {
-        const text = (await response.text()).trim();
-        if (statusFailure(response.status).kind === 'final') throw new Hopeless(`root would not say how putting Koala on this machine goes (${response.status}): ${text}`);
-        throw new Dropped(`root answered ${response.status}: ${text}`);
-      }
-      connected = true;
-      const decoder = new TextDecoder();
-      let pending = '';
-      try {
-        for await (const chunk of response.body as unknown as AsyncIterable<Uint8Array>) {
-          heard();
-          const read = eventsOf(pending + decoder.decode(chunk, { stream: true }));
-          pending = read.rest;
-          for (const event of read.events) {
-            if (event.kind === KOALA_INSTALL_FOLLOW_STOPPED) {
-              const stopped = koalaInstallStoppedOf(parsed(event.data));
-              if (!stopped.ok) throw new Hopeless(`root sent what is not a reason: ${stopped.problem}`);
-              follow.say(stopped.why);
-              return 'stopped';
-            }
-            const followed = koalaInstallFollowedOf(parsed(event.data));
-            if (!followed.ok) throw new Hopeless(`root sent what is not an install's progress: ${followed.problem}`);
-            const end = show(followed.value);
-            if (end) return end;
-          }
-        }
-      } catch (err) {
-        if (err instanceof Hopeless) throw err;
-        return lost(err);
-      }
-      return lost(new Error('root closed the connection before the install ended'));
-    } finally {
+      throw new Hopeless(`root would not say how putting Koala on this machine goes (${response.status}): ${text}`);
+    } catch (err) {
       clearTimeout(quietTimer);
+      if (follow.interrupted.aborted || err instanceof Hopeless) throw err;
+      if (quiet.signal.aborted) throw stillDown(reasonOf(quiet.signal.reason));
+      if (failureOf(err).kind === 'final') throw new Hopeless(`root could not be asked how putting Koala on this machine goes: ${reasonOf(err)}`, { cause: err });
+      throw err;
     }
   };
 
-  return waitUntil('root to say how putting Koala on this machine goes', async () => {
+  const read = async (response: Response): Promise<FollowEnd | Dropped> => {
+    const decoder = new TextDecoder();
+    let pending = '';
     try {
-      return await once();
+      for await (const chunk of response.body as unknown as AsyncIterable<Uint8Array>) {
+        heard();
+        const chunkRead = eventsOf(pending + decoder.decode(chunk, { stream: true }));
+        pending = chunkRead.rest;
+        for (const event of chunkRead.events) {
+          if (event.kind === KOALA_INSTALL_FOLLOW_STOPPED) {
+            const stopped = koalaInstallStoppedOf(parsed(event.data));
+            if (!stopped.ok) throw new Hopeless(`root sent what is not a reason: ${stopped.problem}`);
+            follow.say(stopped.why);
+            return 'stopped';
+          }
+          const followed = koalaInstallFollowedOf(parsed(event.data));
+          if (!followed.ok) throw new Hopeless(`root sent what is not an install's progress: ${followed.problem}`);
+          const end = show(followed.value);
+          if (end) return end;
+        }
+      }
     } catch (err) {
       if (err instanceof Hopeless) throw err;
-      throw new Error(reasonOf(err));
+      return new Dropped(reasonOf(quiet.signal.aborted ? quiet.signal.reason : err));
+    } finally {
+      clearTimeout(quietTimer);
     }
-  }, undefined, { waiting: (_what, last) => { follow.say(`root cannot be reached yet${last ? ` (${last})` : ''}; following again`); }, ...follow.wait });
+    return new Dropped('root closed the connection before the install ended');
+  };
+
+  const wait = follow.reopening ?? reopening();
+  const waiting = (why: string): void => { follow.say(`root cannot be reached yet (${why}); following again`); };
+  for (;;) {
+    if (follow.interrupted.aborted) return 'interrupted';
+    let response: Response;
+    try {
+      response = await untilAnswered(connect, wait, waiting, follow.interrupted);
+    } catch (err) {
+      if (follow.interrupted.aborted) return 'interrupted';
+      throw err;
+    }
+    if (response.status === 204) return 'none';
+    connected = true;
+    const ended = await read(response);
+    if (typeof ended === 'string') return ended;
+    if (follow.interrupted.aborted) return 'interrupted';
+    if (connected) follow.say(`The connection to root dropped (${ended.message}); following again`);
+    connected = false;
+    try {
+      await waitOrAbort(wait, follow.interrupted);
+    } catch (err) {
+      if (follow.interrupted.aborted) return 'interrupted';
+      throw err;
+    }
+  }
 }
