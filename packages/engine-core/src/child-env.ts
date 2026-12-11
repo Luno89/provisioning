@@ -1,9 +1,11 @@
 export type Named = Readonly<Record<string, string | undefined>>;
 
+export const TEST_RUN = 'KOALA_TEST_RUN';
+
 const BASE = [
   'PATH', 'HOME', 'TMPDIR', 'LANG', 'LANGUAGE', 'TZ',
   'HTTP_PROXY', 'HTTPS_PROXY', 'NO_PROXY', 'http_proxy', 'https_proxy', 'no_proxy', 'SSL_CERT_FILE', 'SSL_CERT_DIR', 'NODE_EXTRA_CA_CERTS',
-  'NODE_V8_COVERAGE', 'NODE_OPTIONS',
+  'NODE_V8_COVERAGE', 'NODE_OPTIONS', TEST_RUN,
 ] as const;
 
 const LOCALE = /^LC_[A-Z]+$/;

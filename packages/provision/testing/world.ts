@@ -1,3 +1,4 @@
+import { TEST_RUN } from '@koala/engine-core/child-env';
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdir, readdir, readFile, readlink, rm, writeFile } from 'node:fs/promises';
@@ -8,7 +9,7 @@ import type { Progress, Step } from '../src/steps.js';
 import { waiting, untilFound } from '@koala/engine-core/probed';
 import { containersOn } from './containers.js';
 
-export const RUN_VARIABLE = 'KOALA_TEST_RUN';
+export const RUN_VARIABLE = TEST_RUN;
 export const TESTS_FOLDER = 'koala-tests';
 export const DISK_TESTS = join(homedir(), '.cache', TESTS_FOLDER);
 const RECORD = '.run';

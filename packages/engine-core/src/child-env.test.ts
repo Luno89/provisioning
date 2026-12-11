@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { childEnv, passedOn } from './child-env.js';
+import { childEnv, passedOn, TEST_RUN } from './child-env.js';
 
 const parent = {
   PATH: '/usr/bin',
@@ -34,6 +34,11 @@ describe('the environment a child process starts with', () => {
 
   it('hands on the git settings the host gives the parent, so git in a child trusts the checkout the host told it to', () => {
     expect(childEnv({}, { GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'safe.directory', GIT_CONFIG_VALUE_0: '/opt/nowrinkles', GIT_DIR: '/elsewhere' })).toEqual({ GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'safe.directory', GIT_CONFIG_VALUE_0: '/opt/nowrinkles' });
+  });
+
+  it('carries the test run it was started in, so what a gone run left running is found and stopped before its folder is removed', () => {
+    expect(childEnv({}, { ...parent, [TEST_RUN]: '4242:1700:/home/someone/koala' })[TEST_RUN]).toBe('4242:1700:/home/someone/koala');
+    expect(TEST_RUN in childEnv({}, parent)).toBe(false);
   });
 
   it('passes on from the parent only the names a caller asks for, and only those it has', () => {
