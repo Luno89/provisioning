@@ -1,4 +1,5 @@
 import { at, listAt, recordAt } from '../../../platform/lib/json-shapes.js';
+import { OVH_API_HOSTS } from '../../../platform/lib/dependencies.js';
 import { withDerived, type AdapterResult, type VpsArch, type VpsCatalogAdapter, type VpsCpuType, type VpsOffer, type VpsPricePart } from './types.js';
 
 async function getJson(url: string, headers: Record<string, string> = {}): Promise<unknown> {
@@ -168,9 +169,9 @@ export const scalewayAdapter: VpsCatalogAdapter = {
 };
 
 const OVH_HOSTS: readonly { host: string; subsidiaries: readonly string[] }[] = [
-  { host: 'https://ca.api.ovh.com/1.0', subsidiaries: ['ASIA', 'AU', 'CA', 'IN', 'QC', 'SG', 'WE', 'WS'] },
-  { host: 'https://eu.api.ovh.com/1.0', subsidiaries: ['CZ', 'DE', 'ES', 'EU', 'FI', 'FR', 'GB', 'IE', 'IT', 'LT', 'MA', 'NL', 'PL', 'PT', 'SN', 'TN'] },
-  { host: 'https://api.us.ovhcloud.com/1.0', subsidiaries: ['US'] },
+  { host: OVH_API_HOSTS.ca, subsidiaries: ['ASIA', 'AU', 'CA', 'IN', 'QC', 'SG', 'WE', 'WS'] },
+  { host: OVH_API_HOSTS.eu, subsidiaries: ['CZ', 'DE', 'ES', 'EU', 'FI', 'FR', 'GB', 'IE', 'IT', 'LT', 'MA', 'NL', 'PL', 'PT', 'SN', 'TN'] },
+  { host: OVH_API_HOSTS.us, subsidiaries: ['US'] },
 ];
 
 export const OVH_SUBSIDIARIES: readonly string[] = OVH_HOSTS.flatMap((h) => h.subsidiaries);

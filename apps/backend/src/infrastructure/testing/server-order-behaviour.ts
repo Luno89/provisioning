@@ -7,6 +7,8 @@ import { DnsProviders } from '../services/dns/DnsProviders.js';
 import { fakeCloudflare, fakePorkbun, type FakeDns } from '../services/dns/fake-dns.js';
 import { ServerOrderProblem, ServerOrderService } from '../services/ServerOrderService.js';
 import { CredentialService } from '../services/CredentialService.js';
+import { DependencyDownError } from '../../platform/lib/dependencies.js';
+import { DependencyStates } from '../../platform/services/DependencyStates.js';
 
 const KEY = 'server-order-test-key';
 const ASK = { planCode: 'vps-2027-model2', planLabel: 'VPS-2 2027', datacenter: 'SYD', domain: 'nowrinkles.dev', ingressDomain: 'nowrinkles.app', acmeEmail: 'me@example.com' };
@@ -217,6 +219,21 @@ export function serverOrderBehaviour(database: () => Promise<Database>): void {
         ['oidc', 'https://app.nowrinkles.dev/api/auth/provider/oidc/callback'],
       ]);
       expect(service.signInProviders(undefined)[0]?.redirectUri).toBeUndefined();
+    });
+
+    it('tells whether OVHcloud\'s API answers, and a price asked of it while it does not is answered with its state', async () => {
+      const states = new DependencyStates({ process: 'backend', described: ['ovhcloud'], log: () => undefined });
+      try {
+        const down = { now: true };
+        const reporting = make({ reporter: states, fetchImpl: async (input, init) => { if (down.now) throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNREFUSED' } }); return ovh.fetch(input, init); } });
+        await expect(reporting.quote('op', ASK)).rejects.toBeInstanceOf(DependencyDownError);
+        expect(states.stateOf('ovhcloud')).toMatchObject({ state: 'down', reason: containing('ECONNREFUSED') });
+        down.now = false;
+        await reporting.quote('op', ASK);
+        expect(states.stateOf('ovhcloud').state).toBe('answering');
+      } finally {
+        states.stop();
+      }
     });
 
     it('stamps what it records with the current time when no clock is given', async () => {

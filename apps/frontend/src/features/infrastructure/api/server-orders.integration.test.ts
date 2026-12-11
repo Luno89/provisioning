@@ -1,7 +1,7 @@
 import { describe, expect, expectTypeOf, it } from 'vitest'
-import { type RootSignInProvider, type ServerOrder, cancelServerOrder, checkZones, getServerOrder, listRootSignInProviders, listServerOrders, quoteServer, revealSetupCode, revealSshKey } from './server-orders'
+import { type RootSignInProvider, type ServerOrder, cancelServerOrder, checkZones, downloadRecoveryKit, getServerOrder, listRootSignInProviders, listServerOrders, quoteServer, revealSetupCode, revealSshKey } from './server-orders'
 import { getVpsCatalog, refreshVpsCatalog } from './vps-catalog'
-import { startBackend } from '../../../test/backend/site'
+import { PASSWORD, startBackend } from '../../../test/backend/site'
 import { DATA_KEY } from '../../../test/backend/machines'
 import { outsideThisTier } from '../../../test/backend/outside'
 import type { Wire } from '../../../test/backend/wire'
@@ -12,12 +12,19 @@ import { VpsCatalogService } from '../../../../../backend/src/infrastructure/ser
 import { CredentialService } from '../../../../../backend/src/infrastructure/services/CredentialService'
 import type { RootSignInProvider as BackendRootSignInProvider } from '../../../../../backend/src/infrastructure/lib/root-sign-in'
 import { arrayWith, containing, objectWith } from '../../../../../backend/src/platform/lib/test-matchers'
+import { encryptValue } from '../../../../../backend/src/platform/lib/crypto'
+import type { Database } from '../../../../../backend/src/platform/lib/db-interface'
+import type { UserMetadata } from '../../../../../backend/src/platform/lib/types'
+import type { ServerOrder as StoredOrder } from '../../../../../backend/src/infrastructure/lib/server-orders'
 
-const backend = await startBackend(({ api, db, auth }) => {
+let stored: Database | undefined
+const backend = await startBackend(({ api, db, auth, devices }) => {
+  stored = db
   const credentials = new CredentialService(db, DATA_KEY)
   const operatorOnly = auth.requireOperator('administer')
   api.use('/server-orders', serverOrdersRouter({
     operatorOnly,
+    confirmed: (req) => devices.confirmed(req, (req as unknown as { user: UserMetadata }).user),
     serverOrders: new ServerOrderService({
       store: db.infrastructure,
       dataKey: DATA_KEY,
@@ -63,6 +70,24 @@ describe('Host Koala on a server, as its page asks for it', () => {
     await expect(cancelServerOrder('none')).rejects.toMatchObject(missing)
     await expect(revealSetupCode('none')).rejects.toMatchObject(missing)
     await expect(revealSshKey('none')).rejects.toMatchObject(missing)
+  })
+
+  it('gives root\'s recovery kit only with the password, then says it was downloaded', async () => {
+    const me = await backend.signIn()
+    const kit = { format: 'koala-recovery-kit', version: 1, domain: 'koala-root.dev', release: 'v2026.12.10', madeAt: '2026-12-11T10:05:00.000Z', settings: { DATA_KEY: 'k' } }
+    const order: StoredOrder = {
+      id: 'kit-order', ownerId: me.id, provider: 'ovh', purpose: 'root', subsidiary: 'FR', planCode: 'vps', planLabel: 'VPS-1', datacenter: 'GRA', domain: 'koala-root.dev', ingressDomain: 'koala-people.app',
+      acmeEmail: 'ops@koala-root.dev', dns: { domain: 'cloudflare', ingress: 'porkbun' }, quote: { currency: 'EUR', withoutTax: 1, tax: 0, withTax: 1, monthly: 1, setupFee: 0, lines: [], contracts: [] },
+      quotedAt: '2026-12-11T00:00:00.000Z', state: 'ready', sealedRecoveryKit: encryptValue(JSON.stringify(kit), DATA_KEY), recoveryKitMadeAt: kit.madeAt, createdAt: '2026-12-11T00:00:00.000Z', updatedAt: '2026-12-11T00:00:00.000Z',
+    }
+    await stored!.infrastructure.saveServerOrder(order)
+    expect(await getServerOrder('kit-order')).toMatchObject({ recoveryKit: 'not-downloaded', recoveryKitMadeAt: kit.madeAt })
+    await expect(downloadRecoveryKit('kit-order', { password: 'not the password at all' })).rejects.toMatchObject({ response: { status: 403 } })
+    expect((await getServerOrder('kit-order')).recoveryKit).toBe('not-downloaded')
+    const file = await downloadRecoveryKit('kit-order', { password: PASSWORD })
+    expect(file.fileName).toBe('koala-recovery-kit-koala-root.dev-2026-12-11.json')
+    expect(JSON.parse(file.text)).toEqual(kit)
+    expect((await getServerOrder('kit-order')).recoveryKit).toBe('downloaded')
   })
 
   it('refuses a zone check that names no zone, or too many', async () => {

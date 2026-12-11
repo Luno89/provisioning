@@ -171,7 +171,7 @@
     ],
     "endings": [
       {
-        "title": "Studio \u2192 Models shows the default",
+        "title": "Studio → Models shows the default",
         "entries": [
           "apps/frontend/src/features/models/api.ts#getDefaultModel"
         ]
@@ -569,6 +569,28 @@
         "title": "The person lands in the app as its admin with no second login: root answers the app's own client",
         "entries": [
           "apps/backend/src/instances/services/AppSignIn.ts#AppSignIn.ensure"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "host-root-on-a-server",
+    "title": "Buy a server and make it Koala's root",
+    "entries": [
+      "apps/frontend/src/features/infrastructure/api/server-orders.ts#buyServer"
+    ],
+    "concepts": [
+      "work",
+      "calls-out",
+      "config",
+      "store",
+      "dependencies"
+    ],
+    "endings": [
+      {
+        "title": "The order shows each step as it goes: root running with its setup code, backups on, the recovery kit not downloaded; or the step it stopped at and why",
+        "entries": [
+          "apps/frontend/src/features/infrastructure/api/server-orders.ts#getServerOrder"
         ]
       }
     ]

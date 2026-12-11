@@ -9,6 +9,8 @@ import type { Database } from '../../platform/lib/db-interface.js';
 import type { UserMetadata } from '../../platform/lib/types.js';
 import { FAKE_OVH_KEYS, fakeOvh } from './fake-ovh.js';
 import { fakePorkbun } from './dns/fake-dns.js';
+import { DependencyDownError } from '../../platform/lib/dependencies.js';
+import { DependencyStates } from '../../platform/services/DependencyStates.js';
 
 const TEST_KEY = 'test-master-key-for-credential-tests';
 
@@ -225,5 +227,23 @@ describe('CredentialService.validateCredentials for each provider', () => {
     expect(await service.validateCredentials('artificialanalysis', { apiKey: 'k' })).toEqual({ valid: true, message: 'Credentials formatted.' });
     server.use(http.get('https://huggingface.co/api/whoami-v2', () => HttpResponse.error()));
     await expect(service.validateCredentials('huggingface', { hfToken: 't' })).rejects.toMatchObject({ status: 502, message: matching(/^Hugging Face could not check these credentials just now: /) });
+  });
+
+  it('tells whether OVHcloud\'s API answers, and a check it cannot take now is answered with its state, not as keys that are wrong', async () => {
+    const ovh = fakeOvh();
+    const states = new DependencyStates({ process: 'backend', described: ['ovhcloud'], log: () => undefined });
+    try {
+      const down = { now: true };
+      const withOvh = new CredentialService(memoryDatabase(), TEST_KEY, undefined, async (input, init) => { if (down.now) throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNREFUSED' } }); return ovh.fetch(input, init); });
+      withOvh.reportTo(states);
+      const refused = await withOvh.validateCredentials('ovh', { ...FAKE_OVH_KEYS, subsidiary: 'AU' }).catch((error: unknown) => error);
+      expect(refused).toBeInstanceOf(DependencyDownError);
+      expect(refused).toMatchObject({ status: 503, dependency: 'ovhcloud' });
+      down.now = false;
+      await expect(withOvh.validateCredentials('ovh', { ...FAKE_OVH_KEYS, subsidiary: 'AU' })).resolves.toMatchObject({ valid: true });
+      expect(states.stateOf('ovhcloud').state).toBe('answering');
+    } finally {
+      states.stop();
+    }
   });
 });

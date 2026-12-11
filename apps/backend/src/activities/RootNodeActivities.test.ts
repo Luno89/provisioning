@@ -3,7 +3,7 @@ import { ApplicationFailure } from '@temporalio/common';
 import { describe, expect, it } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 import { readOverSsh, runScriptOverSsh, ServerOrderProblem, type BootstrapSsh, type ServerOrderService } from '../infrastructure/index.js';
-import { ServerOrderBootstrapActivity } from './RootNodeActivities.js';
+import { ServerOrderBackupsActivity, ServerOrderBootstrapActivity, ServerOrderRecoveryKitActivity } from './RootNodeActivities.js';
 
 const ordersGiving = (orders: ServerOrderService) => <T>(work: (given: ServerOrderService) => Promise<T>): Promise<T> => work(orders);
 
@@ -29,5 +29,25 @@ describe('installing root on an ordered server', () => {
     const cut = new Error('the SSH connection was cut off');
     lost.bootstrap.mockRejectedValue(cut);
     await expect(ServerOrderBootstrapActivity('order-1', 'v1.2.3', ordersGiving(lost))).rejects.toBe(cut);
+  });
+});
+
+describe('backing up an ordered root and keeping its recovery kit', () => {
+  it('sets up backups over SSH and says whether the step is done or waits on the person', async () => {
+    const orders = mock<ServerOrderService>();
+    const handed: BootstrapSsh[] = [];
+    orders.provisionBackups.mockImplementation(async (_id, ssh) => { handed.push(ssh); return { done: false }; });
+    expect(await ServerOrderBackupsActivity('order-1', ordersGiving(orders))).toBe(false);
+    expect(handed[0]).toMatchObject({ run: runScriptOverSsh, read: readOverSsh });
+  });
+
+  it('makes the recovery kit over SSH, and a problem with the order fails it for good', async () => {
+    const orders = mock<ServerOrderService>();
+    orders.makeRecoveryKit.mockResolvedValue(undefined);
+    await ServerOrderRecoveryKitActivity('order-1', ordersGiving(orders));
+    expect(orders.makeRecoveryKit).toHaveBeenCalledWith('order-1', expect.objectContaining({ read: readOverSsh }));
+    const refused = mock<ServerOrderService>();
+    refused.makeRecoveryKit.mockRejectedValue(new ServerOrderProblem(404, 'No such server order'));
+    await expect(ServerOrderRecoveryKitActivity('order-1', ordersGiving(refused))).rejects.toMatchObject({ nonRetryable: true });
   });
 });

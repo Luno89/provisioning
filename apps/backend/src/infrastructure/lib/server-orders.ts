@@ -2,6 +2,7 @@ import type { WantedRecord } from './dns-plan.js';
 import type { ServerReverseDns } from './reverse-dns.js';
 import type { MailReport } from '../../platform/index.js';
 import { isDomainName, type RootSignInChoice } from './root-sign-in.js';
+import { BACKUP_SETTINGS, type BackupSettings } from './backup-targets.js';
 
 export type ServerOrderState =
   | 'quoted'
@@ -68,13 +69,19 @@ export interface ServerOrder {
   workflowId?: string | undefined;
   reverseDns?: ServerReverseDns | undefined;
   mail?: MailReport | undefined;
+  backups?: ServerBackups | undefined;
+  backupSecrets?: string | undefined;
+  sealedRecoveryKit?: string | undefined;
+  recoveryKitMadeAt?: string | undefined;
+  recoveryKitDownloadedAt?: string | undefined;
+  recoveryKitProblem?: string | undefined;
   createdAt: string;
   updatedAt: string;
 }
 
 export const SERVER_ORDER_LOG_LINES = 2000;
 
-export const ORDER_SECRET_FIELDS = ['sshPrivateKey', 'setupCode', 'signInEnv'] as const satisfies readonly (keyof ServerOrder)[];
+export const ORDER_SECRET_FIELDS = ['sshPrivateKey', 'setupCode', 'signInEnv', 'backupSecrets', 'sealedRecoveryKit'] as const satisfies readonly (keyof ServerOrder)[];
 
 const ORDER_SECRETS = new Set<string>(ORDER_SECRET_FIELDS);
 
@@ -293,3 +300,73 @@ export function rootDomainProblem(domain: string, ingressDomain: string): string
   if (registered(domain) === registered(ingressDomain)) return 'People\'s instances and apps must be under a different registered domain from root\'s, or a page someone deploys would count as root\'s own site.';
   return undefined;
 }
+
+export type ServerBackupsState = 'making' | 'waiting' | 'on' | 'refused';
+
+export interface ServerBackups {
+  state: ServerBackupsState;
+  said: string;
+  at: string;
+  repository?: string | undefined;
+  firstSnapshot?: string | undefined;
+}
+
+export const ROOT_REPO_DIR = '/opt/nowrinkles';
+export const ROOT_BACKUP_ENV = '/etc/koala/backup.env';
+
+export function backupInstallScript(settings: BackupSettings, repoDir: string = ROOT_REPO_DIR): string {
+  const lines = BACKUP_SETTINGS.map((name) => {
+    const value = settings[name];
+    if (!value || /[\r\n]/.test(value)) throw new Error(`${name} is not one line of text`);
+    return `${name}=${value}`;
+  });
+  return [
+    'set -euo pipefail',
+    `install -d -m 700 ${shellQuote(ROOT_BACKUP_ENV.replace(/\/[^/]+$/, ''))}`,
+    'umask 077',
+    `cat > ${shellQuote(`${ROOT_BACKUP_ENV}.next`)} <<'KOALA_BACKUP_ENV'`,
+    ...lines,
+    'KOALA_BACKUP_ENV',
+    `chmod 600 ${shellQuote(`${ROOT_BACKUP_ENV}.next`)}`,
+    `mv -f ${shellQuote(`${ROOT_BACKUP_ENV}.next`)} ${shellQuote(ROOT_BACKUP_ENV)}`,
+    `REPO_DIR=${shellQuote(repoDir)} bash ${shellQuote(`${repoDir}/scripts/root-node/units.sh`)}`,
+    `bash ${shellQuote(`${repoDir}/scripts/root-node/backup.sh`)}`,
+  ].join('\n');
+}
+
+export function firstSnapshotOf(lines: readonly string[]): string | undefined {
+  for (const line of lines) {
+    const found = /backed up to \S+: snapshot (\S+ at \S+)/.exec(line)?.[1];
+    if (found) return found;
+  }
+  return undefined;
+}
+
+export const RECOVERY_KIT_FORMAT = 'koala-recovery-kit';
+export const RECOVERY_KIT_VERSION = 1;
+
+export interface RecoveryKit {
+  format: typeof RECOVERY_KIT_FORMAT;
+  version: typeof RECOVERY_KIT_VERSION;
+  domain: string;
+  release: string;
+  madeAt: string;
+  settings: Record<string, string>;
+  backup?: BackupSettings | undefined;
+}
+
+export function envValuesOf(text: string, names: readonly string[]): { values: Record<string, string> } | { missing: string[] } {
+  const values: Record<string, string> = {};
+  for (const line of text.split('\n')) {
+    const found = /^([A-Z][A-Z0-9_]*)=(.*)$/.exec(line.trim());
+    if (found && names.includes(found[1]!) && found[2]!.trim()) values[found[1]!] = found[2]!.trim();
+  }
+  const missing = names.filter((name) => !(name in values));
+  return missing.length ? { missing } : { values: Object.fromEntries(names.map((name) => [name, values[name]!])) };
+}
+
+export const ROOT_BACKEND_ENV = `${ROOT_REPO_DIR}/apps/backend/.env`;
+
+export const irreplaceableReadCommand = (names: readonly string[]): string => `grep -E '^(${names.join('|')})=' ${shellQuote(ROOT_BACKEND_ENV)}`;
+
+export const recoveryKitFileName =(domain: string, madeAt: string): string => `koala-recovery-kit-${domain}-${madeAt.slice(0, 10)}.json`;

@@ -1,4 +1,4 @@
-import { at, type CloudCredentials, type CloudProvider, type Database, decryptValue, encryptValue, failureOf, isRecord, maskSecret, type SecretKey, temporaryStatus, textAt } from '../../platform/index.js';
+import { at, type CloudCredentials, type CloudProvider, type Database, DependencyDownError, type DependencyReporter, decryptValue, encryptValue, failureOf, isRecord, maskSecret, type SecretKey, temporaryStatus, textAt } from '../../platform/index.js';
 import { usesOperatorCredentials, type OperatorEnv, type ResolvedCredentials } from '../lib/credential-resolver.js';
 import { resolveCloudCredentials } from './cloud-credentials.js';
 import { OVH_SUBSIDIARIES } from '../lib/vps-catalog/adapters.js';
@@ -55,6 +55,12 @@ export class CredentialService {
     private readonly dns: DnsProviders = new DnsProviders(fetchImpl),
   ) {}
 
+  private ovhReporter: DependencyReporter | undefined;
+
+  reportTo(reporter: DependencyReporter): void {
+    this.ovhReporter = reporter;
+  }
+
   private operatorEnvFor(user: ClaimedUser | undefined): OperatorEnv | undefined {
     return this.operator && usesOperatorCredentials(user, this.operator.claims) ? this.operator.credentials.env : undefined;
   }
@@ -100,12 +106,13 @@ export class CredentialService {
         return { valid: false, message: `${subsidiary} is not an OVHcloud subsidiary; known ones are ${OVH_SUBSIDIARIES.join(', ')}.` };
       }
       try {
-        const me = await new OvhClient({ applicationKey, applicationSecret, consumerKey, subsidiary }, this.fetchImpl).get<{ nichandle?: string; ovhSubsidiary?: string; currency?: { code?: string } }>('/me');
+        const me = await new OvhClient({ applicationKey, applicationSecret, consumerKey, subsidiary }, this.fetchImpl, this.ovhReporter).get<{ nichandle?: string; ovhSubsidiary?: string; currency?: { code?: string } }>('/me');
         if (me.ovhSubsidiary && me.ovhSubsidiary !== subsidiary) {
           return { valid: false, message: `These keys belong to an OVHcloud ${me.ovhSubsidiary} account, not ${subsidiary}; set the subsidiary to ${me.ovhSubsidiary}.` };
         }
         return { valid: true, message: `Signed in to OVHcloud as ${me.nichandle ?? 'your account'} (${subsidiary}${me.currency?.code ? `, ${me.currency.code}` : ''}).` };
       } catch (error) {
+        if (error instanceof DependencyDownError) throw error;
         const failure = failureOf(error);
         if (failure.kind === 'temporary') throw uncheckable('OVHcloud', failure.reason);
         return { valid: false, message: (error as Error).message };

@@ -5,7 +5,7 @@ import { koalasClusterId, ownReach } from '../../infrastructure/lib/cluster-plac
 
 export type DependencyId =
   | 'mongo' | 'temporal' | 'cluster' | 'minio' | 'gitea' | 'infisical' | 'registry'
-  | 'huggingface' | 'searxng' | 'crawl4ai' | 'quickwit' | 'qdrant' | 'tei' | 'root' | 'collector' | 'twilio';
+  | 'huggingface' | 'searxng' | 'crawl4ai' | 'quickwit' | 'qdrant' | 'tei' | 'root' | 'collector' | 'twilio' | 'ovhcloud' | 'ovh-object-storage';
 
 export interface DependencyDescription {
   name: string;
@@ -29,6 +29,8 @@ export const DEPENDENCIES: { readonly [D in DependencyId]: DependencyDescription
   root: { name: 'Koala\'s root', checkedBy: 'whether this instance\'s connection to root is open, and for its cluster worker GET /oidc/.well-known/openid-configuration' },
   collector: { name: 'the telemetry collector', checkedBy: 'whether its OTLP receiver answers' },
   twilio: { name: 'Twilio, which sends sign-in codes by SMS', checkedBy: 'GET https://api.twilio.com/2010-04-01, and every code it is asked to send' },
+  ovhcloud: { name: 'OVHcloud\'s API', checkedBy: 'GET /1.0/auth/time on each of its API hosts (Europe, Canada and the US), and every call Koala makes to it' },
+  'ovh-object-storage': { name: 'OVHcloud Object Storage, where root\'s backups are kept', checkedBy: 'GET on the S3 endpoint of every root backed up there, and every check of its backup keys' },
 };
 
 export const DEPENDENCY_IDS = Object.keys(DEPENDENCIES) as DependencyId[];
@@ -122,6 +124,10 @@ export const HUGGING_FACE_CHECK = 'https://huggingface.co/api/models?limit=1';
 
 export const TWILIO_API = 'https://api.twilio.com';
 
+export const OVH_API_HOSTS = { eu: 'https://eu.api.ovh.com/1.0', ca: 'https://ca.api.ovh.com/1.0', us: 'https://api.us.ovhcloud.com/1.0' } as const;
+
+export const OVH_API_CHECKS: readonly string[] = Object.values(OVH_API_HOSTS).map((host) => `${host}/auth/time`);
+
 export const TWILIO_CHECK = `${TWILIO_API}/2010-04-01`;
 
 const sendsBySms = (settings: BackendSettings): DependencyId[] =>
@@ -156,7 +162,7 @@ export function dependenciesOf(settings: AnyProcessSettings): DependencyId[] {
   const ownCluster: DependencyId[] = koalasClusterId(settings.clusters.here) ? ['cluster'] : [];
   switch (settings.koalaProcess) {
     case 'backend': {
-      if (settings.tenant) return [...always, ...ownCluster, 'minio', 'gitea', 'infisical', 'registry', 'huggingface', ...webDependencies(settings.tenant.webTools), ...MEMORY_INDEX_DEPENDENCIES, 'root', ...sendsBySms(settings)];
+      if (settings.tenant) return [...always, ...ownCluster, 'minio', 'gitea', 'infisical', 'registry', 'huggingface', 'ovhcloud', ...webDependencies(settings.tenant.webTools), ...MEMORY_INDEX_DEPENDENCIES, 'root', ...sendsBySms(settings)];
       return [...always, ...(settings.clusters.here.root && typeof settings.clusters.rootKubeconfig === 'string' ? ['cluster' as const] : []), ...sendsBySms(settings)];
     }
     case 'worker-engine':
@@ -164,7 +170,7 @@ export function dependenciesOf(settings: AnyProcessSettings): DependencyId[] {
     case 'worker-cluster':
       return [...always, ...ownCluster, 'gitea', 'infisical', 'huggingface', ...(settings.role.instance ? ['root' as const] : [])];
     case 'worker-host':
-      return always;
+      return settings.role.role === 'instance' ? [...always, 'ovhcloud', 'ovh-object-storage'] : always;
   }
 }
 

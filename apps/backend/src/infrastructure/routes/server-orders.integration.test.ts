@@ -30,6 +30,7 @@ async function mount() {
     user: { ...TEST_USER, roles: ['operator'] },
     router: (db) => serverOrdersRouter({
       operatorOnly,
+      confirmed: async () => undefined,
       serverOrders: new ServerOrderService({
         store: db.infrastructure,
         dataKey: 'route-test-key',

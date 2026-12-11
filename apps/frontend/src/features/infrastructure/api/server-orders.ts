@@ -1,5 +1,6 @@
 import { api } from '../../../api/client'
 import type { MailReport } from '../../../shared/components/MailReport'
+import type { Proof } from '../../accounts'
 
 /**
  * ── DUPLICATED, KNOWINGLY ──
@@ -50,7 +51,26 @@ export interface ServerOrder {
   updatedAt: string
   reverseDns?: ServerReverseDns
   mail?: MailReport
+  backups?: ServerBackups
+  recoveryKit: RecoveryKitState
+  recoveryKitSaid?: string
+  recoveryKitMadeAt?: string
+  recoveryKitDownloadedAt?: string
 }
+
+/**
+ * ── DUPLICATED, KNOWINGLY ── `ServerBackups` in `apps/backend/src/infrastructure/lib/server-orders.ts` and `RecoveryKitState` in
+ * `apps/backend/src/infrastructure/services/ServerOrderService.ts` are the authority.
+ */
+export interface ServerBackups {
+  state: 'making' | 'waiting' | 'on' | 'refused'
+  said: string
+  at: string
+  repository?: string
+  firstSnapshot?: string
+}
+
+export type RecoveryKitState = 'none' | 'refused' | 'not-downloaded' | 'downloaded'
 
 export interface QuoteAsk {
   planCode: string
@@ -122,6 +142,14 @@ export const buyServer = (id: string, confirmedTotal: number): Promise<ServerOrd
 export const cancelServerOrder = (id: string): Promise<ServerOrder> => api.delete<ServerOrder>(`/server-orders/${encodeURIComponent(id)}`).then((r) => r.data)
 export const revealSetupCode = (id: string): Promise<string> =>
   api.post<{ setupCode: string }>(`/server-orders/${encodeURIComponent(id)}/setup-code`, {}).then((r) => r.data.setupCode)
+export const askBackupsAgain = (id: string): Promise<ServerOrder> =>
+  api.post<ServerOrder>(`/server-orders/${encodeURIComponent(id)}/backups-again`, {}).then((r) => r.data)
+export const downloadRecoveryKit = (id: string, proof: Proof): Promise<{ fileName: string; text: string }> =>
+  api.post<string>(`/server-orders/${encodeURIComponent(id)}/recovery-kit`, proof, { responseType: 'text', transformResponse: (body: string) => body }).then((r) => {
+    const fileName = /filename="([^"]+)"/.exec(String(r.headers['content-disposition'] ?? ''))?.[1]
+    if (!fileName) throw new Error('Koala sent the recovery kit without its file name')
+    return { fileName, text: r.data }
+  })
 export const revealSshKey = (id: string): Promise<{ privateKey: string; host?: string }> =>
   api.post<{ privateKey: string; host?: string }>(`/server-orders/${encodeURIComponent(id)}/ssh-key`, {}).then((r) => r.data)
 

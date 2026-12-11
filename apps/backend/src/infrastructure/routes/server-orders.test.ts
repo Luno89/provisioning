@@ -1,9 +1,10 @@
-import type { RequestHandler } from 'express';
+import type { Request, RequestHandler } from 'express';
 import { describe, expect, it } from 'vitest';
 import { matches, mock } from 'vitest-mock-extended';
 import type { ServerOrderView } from '../services/ServerOrderService.js';
 import { ServerOrderProblem, type QuoteAsk, type ServerOrderService } from '../services/ServerOrderService.js';
 import { serverOrdersRouter } from './server-orders.js';
+import { DependencyDownError } from '../../platform/lib/dependencies.js';
 import { PERSON, routesInProcess } from '../../platform/testing/routes.js';
 
 const open: RequestHandler = (_req, _res, next) => next();
@@ -12,8 +13,11 @@ const closed: RequestHandler = (_req, res) => { res.status(403).json({ error: 'o
 const ASK = { planCode: 'vps-2027-model2', planLabel: 'VPS-2 2027', datacenter: 'SYD', domain: 'nowrinkles.dev', ingressDomain: 'nowrinkles.app', acmeEmail: 'me@example.com' };
 const order = (extra: object = {}): ServerOrderView => ({ id: 'o1', state: 'quoted', sshPrivateKey: 'PRIVATE', setupCode: 'CODE', signInEnv: 'v2:sealed', ...extra }) as unknown as ServerOrderView;
 
-const call = (serverOrders: ServerOrderService, path: string, method: 'GET' | 'POST' | 'DELETE' = 'GET', body?: unknown, operatorOnly: RequestHandler = open) =>
-  routesInProcess({ prefix: '/api/server-orders', router: () => serverOrdersRouter({ serverOrders, operatorOnly }), user: PERSON })
+type Confirmed = (req: Request) => Promise<{ status: number; error: string } | undefined>;
+const proven: Confirmed = async (req) => ((req.body as { password?: string } | undefined)?.password === 'the-password' ? undefined : { status: 403, error: 'Enter your password to do this' });
+
+const call = (serverOrders: ServerOrderService, path: string, method: 'GET' | 'POST' | 'DELETE' = 'GET', body?: unknown, operatorOnly: RequestHandler = open, confirmed: Confirmed = proven) =>
+  routesInProcess({ prefix: '/api/server-orders', router: () => serverOrdersRouter({ serverOrders, operatorOnly, confirmed }), user: PERSON })
     .then((routes) => routes.request(method, `/api/server-orders${path}`, body !== undefined ? { body } : {}));
 
 describe('/api/server-orders', () => {
@@ -106,4 +110,43 @@ describe('/api/server-orders', () => {
     expect(none.status).toBe(404);
     expect(none.headers['cache-control']).toBe('no-store');
   });
+
+  it('gives root\'s recovery kit as a file, uncached, only to the person proving it is them', async () => {
+    const serverOrders = mock<ServerOrderService>();
+    serverOrders.recoveryKit.calledWith(PERSON.id, 'o1').mockResolvedValue({ fileName: 'koala-recovery-kit-nowrinkles.dev-2026-12-11.json', text: '{"format":"koala-recovery-kit"}\n' });
+    const refused = await call(serverOrders, '/o1/recovery-kit', 'POST', { password: 'a-guess' });
+    expect(refused.status).toBe(403);
+    expect(refused.data).toEqual({ error: 'Enter your password to do this' });
+    expect(serverOrders.recoveryKit).not.toHaveBeenCalled();
+    const kit = await call(serverOrders, '/o1/recovery-kit', 'POST', { password: 'the-password' });
+    expect(kit.status).toBe(200);
+    expect(kit.data).toEqual({ format: 'koala-recovery-kit' });
+    expect(kit.headers['cache-control']).toBe('no-store');
+    expect(kit.headers['content-disposition']).toBe('attachment; filename="koala-recovery-kit-nowrinkles.dev-2026-12-11.json"');
+    serverOrders.recoveryKit.calledWith(PERSON.id, 'o2').mockRejectedValue(new ServerOrderProblem(404, 'Root\'s recovery kit is not made yet'));
+    expect((await call(serverOrders, '/o2/recovery-kit', 'POST', { password: 'the-password' })).status).toBe(404);
+  });
+
+  it('asks the order to try root\'s backups again, answering the order without a secret', async () => {
+    const serverOrders = mock<ServerOrderService>();
+    serverOrders.backupsAgain.calledWith(PERSON.id, 'o1').mockResolvedValue(order({ state: 'ready' }));
+    serverOrders.backupsAgain.calledWith(PERSON.id, 'o2').mockRejectedValue(new ServerOrderProblem(409, 'not waiting on you'));
+    expect((await call(serverOrders, '/o1/backups-again', 'POST')).data).toEqual({ id: 'o1', state: 'ready' });
+    expect((await call(serverOrders, '/o2/backups-again', 'POST')).status).toBe(409);
+  });
+
+  it('answers an order with the state of its recovery kit, never the sealed kit', async () => {
+    const serverOrders = mock<ServerOrderService>();
+    serverOrders.get.calledWith(PERSON.id, 'o1').mockResolvedValue({ ...order({ state: 'ready' }), recoveryKit: 'not-downloaded', sealedRecoveryKit: 'v2:sealed' } as unknown as ServerOrderView);
+    expect((await call(serverOrders, '/o1')).data).toEqual({ id: 'o1', state: 'ready', recoveryKit: 'not-downloaded' });
+  });
+
+  it('answers a call OVHcloud cannot take right now with its state and 503, never another answer', async () => {
+    const serverOrders = mock<ServerOrderService>();
+    serverOrders.get.calledWith(PERSON.id, 'o1').mockRejectedValue(new DependencyDownError('ovhcloud', '2026-12-11T10:00:00.000Z', 'connect ECONNREFUSED'));
+    const answered = await call(serverOrders, '/o1');
+    expect(answered.status).toBe(503);
+    expect(answered.data).toEqual({ error: 'OVHcloud\'s API isn\'t answering since 10:00 UTC: connect ECONNREFUSED', dependency: 'ovhcloud', since: '2026-12-11T10:00:00.000Z', reason: 'connect ECONNREFUSED' });
+  });
 });
+

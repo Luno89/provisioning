@@ -93,6 +93,8 @@ export { StateLocks } from './services/StateLocks.js';
 export type { ExecuteOptions, TerraformPlaces } from './services/InfrastructureService.js';
 export { RegistryService } from './services/RegistryService.js';
 export { ServerOrderProblem, ServerOrderService, type BootstrapSsh } from './services/ServerOrderService.js';
+export { BackupTargets } from './services/backup/BackupTargets.js';
+export { backupEndpointsOf } from './lib/backup-targets.js';
 export { readOverSsh, runScriptOverSsh, sshAnswers } from './services/ssh-session.js';
 export { StorageAdapter } from './services/StorageAdapter.js';
 export { DEPLOYMENT_UPDATED, tellDeploymentChanged } from './services/deployment-told.js';

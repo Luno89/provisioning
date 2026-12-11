@@ -1,4 +1,4 @@
-import { memoryIndexOf, nodeRunner, QUEUES, reportingFetch } from './platform/index.js';
+import { memoryIndexOf, nodeRunner, QUEUES, reportingFetch, type UserMetadata } from './platform/index.js';
 import { getModelRateLimiterSnapshot } from '@koala/agent-engine';
 import express from 'express';
 import cors from 'cors';
@@ -212,6 +212,7 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
   if (tenantServices) reportHuggingFaceTo(dependencies);
   checkServices(dependencies, {
     huggingFace: Boolean(tenantServices),
+    ovhcloud: Boolean(tenantServices),
     twilio: !isOff(settings.twilio),
     gitea: gitea?.url,
     infisical: tenantServices?.infisical.url,
@@ -342,6 +343,7 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
   app.use('/api', sameSiteOnly);
   app.use(INTERACTION_PATH, sameSiteOnly);
   const credentialService = new CredentialService(db, keys.data, { claims: claimSettings, credentials: settings.operator });
+  credentialService.reportTo(dependencies);
   const vpsCatalogService = new VpsCatalogService(vpsCatalogAdapters(() => ovhSubsidiaryOf(settings.operator.ovhSubsidiary)));
 
   const setup = settings.root ? firstAdminSetup({ setupCode: settings.root.setupCode, production }, (await db.accounts.getUsers()).length === 0) : undefined;
@@ -414,7 +416,7 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
   const { monitoring } = wireMonitoring({ machineStatus: localAgentStatus, tenant, app, operatorOnly: requireOperator('administer'), db, role, io, clusters: clusterService, proxy: clusterProxyService, notices, notifications, push, mail, people });
   const workerService = new WorkerService();
   wireInfrastructure({
-    tenant, operatorOnly: requireOperator('administer'), db, io, dataKey: keys.data, sessionKey: keys.session, publicUrl: PUBLIC_URL, appUrl: APP_URL, openRouterUrl: settings.tests.openRouterUrl, googleDrive: settings.operator.googleDrive, repoRoot: path.join(__dirname, '../../..'),
+    tenant, operatorOnly: requireOperator('administer'), confirmed: (req) => devices.confirmed(req, (req as unknown as { user: UserMetadata }).user), reporter: dependencies, db, io, dataKey: keys.data, sessionKey: keys.session, publicUrl: PUBLIC_URL, appUrl: APP_URL, openRouterUrl: settings.tests.openRouterUrl, googleDrive: settings.operator.googleDrive, repoRoot: path.join(__dirname, '../../..'),
     credentials: credentialService, clusters: clusterService, apps: appService, proxy: clusterProxyService,
     temporalBridge, toolCalling: toolCallParsers, gitea: giteaService, infisical: infisicalService, exposure: appExposureService,
     vpsCatalog: vpsCatalogService, worker: workerService, registry: registryService, gitModules: gitModuleService, appOAuthClients,

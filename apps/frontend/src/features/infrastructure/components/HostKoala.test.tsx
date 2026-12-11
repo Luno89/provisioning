@@ -17,6 +17,8 @@ vi.mock('../api/server-orders', async (importOriginal) => ({
   cancelServerOrder: vi.fn(),
   revealSetupCode: vi.fn(),
   revealSshKey: vi.fn(),
+  downloadRecoveryKit: vi.fn(),
+  askBackupsAgain: vi.fn(),
   checkZones: vi.fn(),
   listRootSignInProviders: vi.fn(),
 }))
@@ -46,7 +48,7 @@ const order: ordersApi.ServerOrder = {
   id: 'o1', provider: 'ovh', purpose: 'root', subsidiary: 'AU', planCode: 'vps-2027-model2', planLabel: 'VPS-2 2027', datacenter: 'SYD',
   domain: 'nowrinkles.dev', ingressDomain: 'nowrinkles.app', acmeEmail: 'me@example.com', dns: { domain: 'cloudflare', ingress: 'porkbun' },
   quote: { currency: 'AUD', withoutTax: 14, tax: 1.4, withTax: 15.4, monthly: 14, setupFee: 0, lines: [{ description: 'VPS-2 2027', amount: 14 }], contracts: [{ name: 'General Terms', url: 'https://example.ovh/terms.pdf' }] },
-  signIn: [], quotedAt: 'x', state: 'quoted', said: 'Priced', hasSetupCode: false, hasSshKey: false, createdAt: 'x', updatedAt: 'x',
+  signIn: [], quotedAt: 'x', state: 'quoted', said: 'Priced', hasSetupCode: false, hasSshKey: false, recoveryKit: 'none', createdAt: 'x', updatedAt: 'x',
 }
 
 const signInProviders = (domain: string): ordersApi.RootSignInProvider[] => [
@@ -119,6 +121,65 @@ describe('a bought server', () => {
     wrap(<OrderDetail id="o1" />)
     expect(await screen.findByText(/Waiting for OVHcloud to check/)).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Stop following' })).toBeTruthy()
+  })
+})
+
+describe('root\'s backups and recovery kit', () => {
+  const ready: ordersApi.ServerOrder = {
+    ...order, state: 'ready', said: 'Root is running at https://app.nowrinkles.dev, on v2026.12.10.', ip: '203.0.113.7',
+    backups: { state: 'on', said: 'Backups are on: every night at 03:30 to s3:https://s3.gra.io.cloud.ovh.net/koala-backups-root-o1. The first is snapshot 4f2a9c1e at 2026-12-11T10:00:00Z.', at: 'x', repository: 's3:https://s3.gra.io.cloud.ovh.net/koala-backups-root-o1' },
+    recoveryKit: 'not-downloaded', recoveryKitMadeAt: '2026-12-11T10:05:00.000Z',
+  }
+
+  it('says what root\'s backups are doing, and why when they wait or were refused', async () => {
+    vi.mocked(ordersApi.getServerOrder).mockResolvedValue({ ...ready, backups: { state: 'waiting', said: 'Your OVHcloud account has no Public Cloud project, where Object Storage lives.', at: 'x' }, recoveryKit: 'none' })
+    wrap(<OrderDetail id="o1" />)
+    expect((await screen.findByTestId('server-order-backups')).textContent).toContain('no Public Cloud project')
+  })
+
+  it('tries root\'s backups again when the person asks, only while they wait on them', async () => {
+    const waiting = { ...ready, backups: { state: 'waiting' as const, said: 'Your OVHcloud account has no Public Cloud project, where Object Storage lives.', at: 'x' }, recoveryKit: 'none' as const }
+    vi.mocked(ordersApi.getServerOrder).mockResolvedValueOnce(waiting).mockResolvedValue({ ...waiting, backups: { state: 'making', said: 'Trying root\'s backups again, as you asked', at: 'y' } })
+    vi.mocked(ordersApi.askBackupsAgain).mockResolvedValue({ ...waiting, backups: { state: 'making', said: 'Trying root\'s backups again, as you asked', at: 'y' } })
+    wrap(<OrderDetail id="o1" />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Try the backups again' }))
+    await waitFor(() => expect(ordersApi.askBackupsAgain).toHaveBeenCalledWith('o1'))
+    await waitFor(() => expect(screen.getByTestId('server-order-backups').textContent).toContain('again, as you asked'))
+    expect(screen.queryByRole('button', { name: 'Try the backups again' })).toBeNull()
+  })
+
+  it('says the recovery kit is not downloaded, and downloads it only with the password, then says it was', async () => {
+    useShellStore.setState({ user: { id: 'op', email: 'op@example.com', permissions: { administer: true }, confirmWith: 'password' } as never })
+    vi.mocked(ordersApi.getServerOrder).mockResolvedValueOnce(ready).mockResolvedValue({ ...ready, recoveryKit: 'downloaded', recoveryKitDownloadedAt: '2026-12-11T11:00:00.000Z' })
+    vi.mocked(ordersApi.downloadRecoveryKit).mockRejectedValueOnce(Object.assign(new Error('refused'), { response: { status: 403, data: { error: 'That is not your password' } } }))
+      .mockResolvedValue({ fileName: 'koala-recovery-kit-nowrinkles.dev-2026-12-11.json', text: '{"format":"koala-recovery-kit"}\n' })
+    const saved: { name: string; size: number }[] = []
+    const createObjectURL = vi.fn((blob: Blob) => { saved.push({ name: '', size: blob.size }); return 'blob:kit' })
+    Object.assign(URL, { createObjectURL, revokeObjectURL: vi.fn() })
+    const clicks = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) { saved[saved.length - 1]!.name = this.download })
+    try {
+      wrap(<OrderDetail id="o1" />)
+      expect((await screen.findByTestId('recovery-kit')).textContent).toContain('Recovery kit not downloaded')
+      const download = screen.getByRole('button', { name: 'Download the recovery kit' }) as HTMLButtonElement
+      expect(download.disabled).toBe(true)
+      fireEvent.change(screen.getByLabelText('Your password'), { target: { value: 'a-guess' } })
+      fireEvent.click(download)
+      expect(await screen.findByText('That is not your password')).toBeTruthy()
+      fireEvent.change(screen.getByLabelText('Your password'), { target: { value: 'the-password' } })
+      fireEvent.click(download)
+      await waitFor(() => expect(ordersApi.downloadRecoveryKit).toHaveBeenLastCalledWith('o1', { password: 'the-password' }))
+      await waitFor(() => expect(saved).toEqual([{ name: 'koala-recovery-kit-nowrinkles.dev-2026-12-11.json', size: 32 }]))
+      expect(await screen.findByText(/Recovery kit downloaded/)).toBeTruthy()
+    } finally {
+      clicks.mockRestore()
+    }
+  })
+
+  it('says why no kit was made when root lacked a setting', async () => {
+    vi.mocked(ordersApi.getServerOrder).mockResolvedValue({ ...ready, recoveryKit: 'refused', recoveryKitSaid: 'Root\'s .env holds no PAYLOAD_KEY, so Koala made no recovery kit.' })
+    wrap(<OrderDetail id="o1" />)
+    expect((await screen.findByTestId('recovery-kit')).textContent).toContain('holds no PAYLOAD_KEY')
+    expect(screen.queryByRole('button', { name: 'Download the recovery kit' })).toBeNull()
   })
 })
 
