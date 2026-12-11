@@ -84,6 +84,7 @@ export function moduleOf(file: string): string | undefined {
   const at = file.lastIndexOf('/node_modules/');
   if (at < 0) return undefined;
   const parts = file.slice(at + '/node_modules/'.length).split('/');
+  if (parts[0] === '@types' && parts[1] === 'node' && parts[2] === 'web-globals' && parts[3] === 'fetch.d.ts') return 'fetch';
   if (parts[0] === '@types' && parts[1] === 'node') return `node:${parts.slice(2).join('/').replace(/\.d\.ts$/, '').replace(/\/index$/, '')}`;
   if (parts[0] === '@types') return parts[1];
   return parts[0]?.startsWith('@') ? `${parts[0]}/${parts[1]}` : parts[0];

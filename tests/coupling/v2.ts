@@ -15,12 +15,19 @@ export const DEPENDENCIES: Readonly<Record<string, Layer>> = {
   '@temporalio/worker': 'component',
   '@temporalio/activity': 'component',
   'node:child_process': 'component',
+  'node:net': 'component',
+  'node:tls': 'component',
+  'node:http': 'component',
+  'node:http2': 'component',
+  fetch: 'component',
   minio: 'container',
   nodemailer: 'container',
   'web-push': 'container',
   'openid-client': 'container',
   'oidc-provider': 'container',
 };
+
+export const isDependency = (module: string): boolean => module in DEPENDENCIES;
 
 export const SHARING: Sharing = { service: 0.6, resource: 0.2, operation: 0.2 };
 
