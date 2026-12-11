@@ -8,16 +8,22 @@ export interface MachineMetricsDeps {
 
 export interface RelayAnswer { status: number; text?: string | undefined }
 
+export interface MetricsSender { cluster: string }
+
 export class MachineMetricsRelay {
   constructor(private readonly deps: MachineMetricsDeps) {}
 
-  async write(token: string | undefined, body: Buffer): Promise<RelayAnswer> {
+  async admit(token: string | undefined): Promise<MetricsSender | RelayAnswer> {
     if (!token) return { status: 401, text: 'a machine\'s Prometheus sends its metrics with the token root gave it for this Koala' };
     const admitted = await this.deps.admit(token);
     if (typeof admitted === 'string') return { status: 401, text: admitted };
+    return { cluster: machineClusterId(admitted.device.id) };
+  }
+
+  async write(sender: MetricsSender, body: Buffer): Promise<RelayAnswer> {
     let stamped: Buffer;
     try {
-      stamped = stampedBody(body, machineClusterId(admitted.device.id));
+      stamped = stampedBody(body, sender.cluster);
     } catch (err) {
       return { status: 400, text: `not a remote-write request Koala reads: ${(err as Error).message}` };
     }

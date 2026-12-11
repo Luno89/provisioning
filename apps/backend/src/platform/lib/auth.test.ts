@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { createHmac } from 'node:crypto';
-import { hashPassword, verifyPassword, passwordMatches, signJWT, verifyJWT, generateOTP, removalProgressOf, removalProgressToken } from './auth.js';
+import { hashPassword, verifyPassword, passwordMatches, signJWT, verifyJWT, generateOTP, removalProgressOf, removalProgressToken, REMOVAL_PROGRESS_SECONDS } from './auth.js';
 
 describe('Auth Utilities', () => {
   describe('Password Hashing', () => {
@@ -76,10 +76,14 @@ describe('Auth Utilities', () => {
       expect(verifyJWT(`${signed}.${createHmac('sha256', secret).update(signed).digest('base64url')}`, 'oauth-state', secret)).toBeNull();
     });
 
-    it('signs a token for reading one account\'s removal progress that lasts as long as the removal, and reads nothing else', () => {
+    it('signs a token for reading one account\'s removal progress that lasts as long as a removal page is followed, and reads nothing else', () => {
+      const before = Math.floor(Date.now() / 1000);
       const token = removalProgressToken('bob', secret);
+      const after = Math.floor(Date.now() / 1000);
       expect(removalProgressOf(token, secret)).toBe('bob');
-      expect(verifyJWT(token, 'removal-progress', secret)).not.toHaveProperty('exp');
+      const exp = verifyJWT(token, 'removal-progress', secret)?.exp as number;
+      expect(exp).toBeGreaterThanOrEqual(before + REMOVAL_PROGRESS_SECONDS);
+      expect(exp).toBeLessThanOrEqual(after + REMOVAL_PROGRESS_SECONDS);
       expect(verifyJWT(token, 'oauth-state', secret)).toBeNull();
       expect(removalProgressOf(token, 'wrongSecret')).toBeUndefined();
       expect(removalProgressOf(signJWT('oauth-state', { progressOf: 'bob' }, secret, 60), secret)).toBeUndefined();

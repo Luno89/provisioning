@@ -23,7 +23,7 @@ export type { DependencyDown, DependencyId, DependencyRefusals, DependencyReport
 export { emailWayFrom } from './lib/email-way.js';
 export { firstAdminSetup } from './lib/first-admin.js';
 export { unpromptedGit } from './lib/git-env.js';
-export { ACCOUNT_KEY, afterFailure, attemptsKeyFor, CONFIRM_CODES, confirmCodesKeyFor, confirmCodesSaid, CSP_REPORT_LIMIT, fullUntil, JSON_LIMITS, jsonLimitFor, lockedSaid, lockedUntil, LOCKOUT, RATE_LIMITS, ruleFor, TWO_FACTOR_LOCKOUT, twoFactorKeyFor, twoFactorLockedSaid } from './lib/http-limits.js';
+export { ACCOUNT_KEY, afterFailure, attemptsKeyFor, CONFIRM_CODES, confirmCodesKeyFor, confirmCodesSaid, CSP_REPORT_LIMIT, fullUntil, JSON_LIMITS, jsonLimitFor, lockedSaid, lockedUntil, LOCKOUT, RATE_LIMITS, ruleFor, countedAgainst, TWO_FACTOR_LOCKOUT, twoFactorKeyFor, twoFactorLockedSaid } from './lib/http-limits.js';
 export type { LockoutRule, SignInAttempts } from './lib/http-limits.js';
 export { INVITE_DAYS, inviteCodeHash, inviteExpired, inviteExpiry, inviteView, newInviteCode } from './lib/invite-codes.js';
 export type { InviteView } from './lib/invite-codes.js';

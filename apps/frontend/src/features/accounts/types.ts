@@ -80,7 +80,7 @@ export interface RemovalStarted {
   progress: string
 }
 
-export type MyRemovalProgress = { removal: PersonRemoval } | { removed: true }
+export type MyRemovalProgress = { removal: PersonRemoval; progress: string } | { removed: true }
 
 export interface RemovalPreview {
   email: string

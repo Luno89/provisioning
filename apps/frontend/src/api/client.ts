@@ -50,6 +50,13 @@ export const noneWhenMissing = (err: unknown): null => {
   throw err
 }
 
-export const errorMessage = (err: unknown): string =>
-  serverError(err) ?? (err as { message?: string } | undefined)?.message ?? 'Something went wrong.'
+const errorIdOf = (err: unknown): string | undefined =>
+  (err as { response?: { data?: { errorId?: string } } } | undefined)?.response?.data?.errorId
+
+export const errorMessage = (err: unknown): string => {
+  const said = serverError(err)
+  const errorId = errorIdOf(err)
+  if (said !== undefined) return errorId ? `${said} (error id ${errorId})` : said
+  return (err as { message?: string } | undefined)?.message ?? 'Something went wrong.'
+}
 

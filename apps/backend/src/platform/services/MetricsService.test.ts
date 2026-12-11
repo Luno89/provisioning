@@ -25,9 +25,14 @@ function exchange(url: string, statusCode: number, method = 'GET'): Exchange {
     statusCode,
     setHeader: (name: string, value: string) => { headers.set(name, value); },
   }) as unknown as Response & EventEmitter;
-  const req = { method, headers: {}, originalUrl: url, path: url.split('?')[0] } as unknown as Request;
+  const req = { method, headers: {}, originalUrl: url, path: url.split('?')[0], baseUrl: '', params: {} } as unknown as Request;
   return { req, res, headers, ran: () => true };
 }
+
+const matched = (req: Request, baseUrl: string, path: string, params: Record<string, string> = {}): void => {
+  Object.assign(req, { baseUrl, params });
+  (req as unknown as { route: { path: string } }).route = { path };
+};
 
 describe('metrics about Koala itself', () => {
   it('groups request paths by route, not by id or token', () => {
@@ -64,6 +69,7 @@ describe('metrics about Koala itself', () => {
     const { req, res, headers } = exchange('/api/evals/level2/runs?x=1', 200, 'POST');
     const next = vi.fn();
     metrics.middleware()(req, res, next);
+    matched(req, '/api/evals/level2', '/runs');
     expect(next).toHaveBeenCalledTimes(1);
     expect(headers.get(TRACE_ID_HEADER)).toBe(TRACE_ID);
     res.emit('finish');
@@ -77,9 +83,31 @@ describe('metrics about Koala itself', () => {
     const metrics = new MetricsService({ role: 'instance' });
     const { req, res } = exchange('/api/things', 204);
     metrics.middleware()(req, res, vi.fn());
+    matched(req, '/api', '/things');
     res.emit('finish');
     res.emit('close');
     expect(await metrics.text()).toContain('koala_http_request_seconds_count{role="instance",method="GET",route="/api/things",status="204"} 1');
+  });
+
+  it('names a request no route matched by one name, whatever its path', async () => {
+    const metrics = new MetricsService({ role: 'root' });
+    for (const path of ['/wp-login.php', '/api/zz-1', '/api/zz-2']) {
+      const { req, res } = exchange(path, 404);
+      metrics.middleware()(req, res, vi.fn());
+      res.emit('finish');
+    }
+    expect(await metrics.text()).toContain('koala_http_request_seconds_count{role="root",method="GET",route="unmatched",status="404"} 3');
+  });
+
+  it('names a request by the patterns it was routed through, a mounted id by its name', async () => {
+    const metrics = new MetricsService({ role: 'root' });
+    for (const uid of ['a1', 'b2']) {
+      const { req, res } = exchange(`/oidc/interaction/${uid}/login`, 410, 'POST');
+      metrics.middleware()(req, res, vi.fn());
+      matched(req, `/oidc/interaction/${uid}`, '/login', { uid });
+      res.emit('finish');
+    }
+    expect(await metrics.text()).toContain('koala_http_request_seconds_count{role="root",method="POST",route="/oidc/interaction/:uid/login",status="410"} 2');
   });
 
   it('marks the trace of a request that failed on the server as an error, and not one that was refused', () => {

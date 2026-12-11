@@ -170,8 +170,10 @@ export const DECISIONS: Decision[] = [
     words: [
       { at: '2026-11-06T04:26', asked: 'On a machine\'s cluster, what should happen when GPUs were asked for but can\'t be used?', text: 'Like the dev environment needs the correct dev setup to do the passthrough' },
       { at: '2026-11-06T05:21', asked: 'When someone deploys vLLM or TabbyAPI asking for GPUs on a machine that can\'t give them', text: 'Refuse, say what to fix (Recommended)' },
+      { at: '2026-11-14T07:54', text: 'I don\'t want to offer any inference deployments targeting the cpu' },
+      { at: '2026-12-11T12:23', text: '1 - yes refuse' },
     ],
-    reading: 'A deploy asking for GPUs a machine cannot give is refused with what to fix; CPU only when the person picks no GPUs.',
+    reading: 'An inference deploy asks for at least one GPU, and one asking for none is refused; a deploy asking for GPUs a machine cannot give is refused with what to fix.',
   },
   {
     id: 'mac-inference-native',

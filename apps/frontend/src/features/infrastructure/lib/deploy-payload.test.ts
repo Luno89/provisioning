@@ -11,7 +11,7 @@ describe('what Deploy sends for a model server', () => {
     for (const field of ['odooRepo', 'odooTag', 'pgRepo', 'pgTag']) expect(payload).not.toHaveProperty(field)
   })
 
-  it('sends 0 GPUs as CPU only, never as one GPU', () => {
+  it('sends the GPU count as picked, 0 as 0 for the server to refuse, never as one GPU', () => {
     expect(deployPayloadOf({ ...vllm, vllmGpuCount: '0' })).toMatchObject({ vllmGpuCount: 0 })
   })
 

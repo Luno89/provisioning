@@ -147,7 +147,7 @@ describe('deploying', () => {
     temporalBridge.deployApp.mockRejectedValue(new Error('the deployment record could not be saved'));
     const answer = await call('', 'POST', asked);
     expect(answer.status).toBe(500);
-    expect(answer.data).toEqual({ error: 'the deployment record could not be saved' });
+    expect(answer.data).toEqual({ error: 'the deployment record could not be saved', errorId: expect.any(String) as string });
   });
 });
 
@@ -206,7 +206,7 @@ describe('an app\'s details', () => {
     appService.getHelmStatus.mockRejectedValue(new Error('cluster unreachable'));
     const down = await call('/d1/helm');
     expect(down.status).toBe(500);
-    expect(down.data).toEqual({ error: 'cluster unreachable' });
+    expect(down.data).toEqual({ error: 'cluster unreachable', errorId: expect.any(String) as string });
   });
 
   it('lists the app\'s pods, and says so when they cannot be listed', async () => {

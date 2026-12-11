@@ -30,7 +30,7 @@ describe('deleting your account on root', () => {
   it('says what happens to the instance, and removes only once the email and the password are typed', async () => {
     vi.mocked(accountApi.getRemovalPreview).mockResolvedValue({ email: 'bo@example.com', blockers: [], instance: { name: 'bo', status: 'ready', url: 'https://bo.koala.dev' } })
     vi.mocked(accountApi.removeMyAccount).mockResolvedValue(STARTED)
-    vi.mocked(accountApi.getMyRemovalProgress).mockResolvedValue({ removal: { startedAt: 'then', requestedBy: 'bo', state: { state: 'running', done: [] } } })
+    vi.mocked(accountApi.getMyRemovalProgress).mockResolvedValue({ removal: { startedAt: 'then', requestedBy: 'bo', state: { state: 'running', done: [] } }, progress: 'renewed' })
     const onRemoved = renderPage()
 
     expect(await screen.findByText(/Your instance bo is let go of/)).toBeInTheDocument()
@@ -65,12 +65,33 @@ describe('deleting your account on root', () => {
         koala: { seq: 1, phase: 'deleting', work: [{ workflowId: 'run-1', type: 'AgentRunWorkflow', startedAt: 'then', state: 'stopping', what: 'An agent at work' }], parts: {} },
         machinesAway: [{ machine: 'Desk', since: '2026-11-21T09:00:00.000Z' }],
       },
+      progress: 'renewed',
     })
     await removeOnThePage()
     expect(await screen.findByText('their own Koala deleting everything of theirs (2 of 5)')).toBeInTheDocument()
     expect(screen.getByText('An agent at work: stopping')).toBeInTheDocument()
     expect(screen.getByText(/Waiting for Desk to be back, off since/)).toBeInTheDocument()
     expect(accountApi.getMyRemovalProgress).toHaveBeenCalledWith('progress-of-bo')
+  })
+
+  it('keeps following the removal with what each answer renews, so a long removal is still followed', async () => {
+    const running = { startedAt: 'then', requestedBy: 'bo', state: { state: 'running' as const, done: [] } }
+    vi.mocked(accountApi.getMyRemovalProgress)
+      .mockResolvedValueOnce({ removal: running, progress: 'renewed-once' })
+      .mockResolvedValueOnce({ removal: running, progress: 'renewed-twice' })
+      .mockResolvedValue({ removed: true })
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      await removeOnThePage()
+      await vi.waitFor(() => expect(accountApi.getMyRemovalProgress).toHaveBeenCalledTimes(1))
+      await vi.advanceTimersByTimeAsync(3_000)
+      await vi.waitFor(() => expect(accountApi.getMyRemovalProgress).toHaveBeenCalledTimes(2))
+      await vi.advanceTimersByTimeAsync(3_000)
+      expect(await screen.findByText('Your account is removed.')).toBeInTheDocument()
+      expect(vi.mocked(accountApi.getMyRemovalProgress).mock.calls.map(([token]) => token)).toEqual(['progress-of-bo', 'renewed-once', 'renewed-twice'])
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('says the account is removed once the removal has finished', async () => {

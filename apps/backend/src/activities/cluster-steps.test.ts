@@ -241,7 +241,7 @@ describe('readying a machine\'s GPUs', () => {
   });
 
   it('refuses a deploy that did not say how many GPUs it uses, touching nothing', async () => {
-    await expect(VerifyGpuRuntimeActivity({ clusterId: 'machine-desk', reach: DESK, vendor: 'nvidia' }, { access })).rejects.toThrow('did not say how many GPUs it uses');
+    await expect(VerifyGpuRuntimeActivity({ clusterId: 'machine-desk', reach: DESK, vendor: 'nvidia' }, { access })).rejects.toThrow('the deploy did not say how many GPUs it uses: deploy it again, saying 1 or more. Koala runs no model on CPU.');
     expect(access.apply).not.toHaveBeenCalled();
   });
 });

@@ -11,6 +11,7 @@ import { machineAccessAt, machineAccessCheckedAt, machineMetricsClient, machineS
 import { MachineMetricsRelay } from '../services/MachineMetricsRelay.js';
 import { metricsAdmission } from '../wiring/machine-admission.js';
 import { machinesRouter } from './machines.js';
+import { METRICS_MAX_BYTES } from '../lib/machine-metrics.js';
 import { closedAfterEach } from '../testing/wiring-world.js';
 
 const WriteRequest = protobuf.parse(`
@@ -74,6 +75,25 @@ const send = (site: Harness, body: Buffer, token?: string) => fetch(site.url('/a
   method: 'POST', body, headers: { 'content-type': 'application/x-protobuf', 'content-encoding': 'snappy', ...(token ? { authorization: `Bearer ${token}` } : {}) },
 });
 
+const CHUNK = 64 * 1024;
+
+const streamed = (site: Harness, headers: Record<string, string>) => new Promise<{ status: number; sent: number }>((answered, failed) => {
+  const at = new URL(site.url('/api/machines/metrics'));
+  const req = http.request({ host: '127.0.0.1', port: at.port, path: at.pathname, method: 'POST', headers: { 'content-type': 'application/x-protobuf', 'content-encoding': 'snappy', 'content-length': String(METRICS_MAX_BYTES + CHUNK), ...headers } });
+  const chunk = Buffer.alloc(CHUNK);
+  let sent = 0;
+  let status: number | undefined;
+  req.on('response', (res) => { status = res.statusCode ?? 0; res.resume(); answered({ status, sent }); req.destroy(); });
+  req.on('error', (err) => { if (status === undefined) failed(err); });
+  const more = (): void => {
+    while (status === undefined && sent <= METRICS_MAX_BYTES) {
+      sent += CHUNK;
+      if (!req.write(chunk)) { req.once('drain', more); return; }
+    }
+  };
+  more();
+});
+
 describe('a machine\'s cluster sending its metrics to its Koala', () => {
   it('reaches the instance\'s Prometheus under its own cluster, whatever cluster it named, compressed as remote write sends it, with the token root gave its Prometheus', async () => {
     const receiver = await prometheusReceiver();
@@ -99,6 +119,20 @@ describe('a machine\'s cluster sending its metrics to its Koala', () => {
     clock.now += 6 * 60 * 1000;
     const late = await send(site, body, fresh);
     expect([late.status, await late.text()]).toEqual([401, expect.stringMatching(/exp/)]);
+    expect(receiver.received).toEqual([]);
+  });
+
+  it('answers a sender without a good token before reading what it sends, and an admitted one sending more than a batch before reading it', async () => {
+    const receiver = await prometheusReceiver();
+    const { site, token } = await koala(receiver);
+    for (const headers of [{}, { authorization: `Bearer ${randomBytes(32).toString('base64url')}` }]) {
+      const refused = await streamed(site, headers);
+      expect(refused.status).toBe(401);
+      expect(refused.sent).toBeLessThan(METRICS_MAX_BYTES);
+    }
+    const oversized = await streamed(site, { authorization: `Bearer ${await token()}` });
+    expect(oversized.status).toBe(413);
+    expect(oversized.sent).toBeLessThan(METRICS_MAX_BYTES);
     expect(receiver.received).toEqual([]);
   });
 

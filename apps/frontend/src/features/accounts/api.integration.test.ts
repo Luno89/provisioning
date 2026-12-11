@@ -128,7 +128,7 @@ describe('what someone who is not an operator may do on root', () => {
     expect(started.state).toEqual({ state: 'running', done: [] })
     expect(temporal.started).toEqual([objectWith({ workflowType: 'RootAccountRemovalWorkflow' })])
     expect(await getMe()).toBeNull()
-    expect(await getMyRemovalProgress(started.progress)).toEqual({ removal: objectWith({ requestedBy: anyOf(String), state: { state: 'running', done: [] } }) })
+    expect(await getMyRemovalProgress(started.progress)).toEqual({ removal: objectWith({ requestedBy: anyOf(String), state: { state: 'running', done: [] } }), progress: anyOf(String) })
     await expect(getMyRemovalProgress('not-a-removal')).rejects.toMatchObject({ response: { status: 401 } })
   })
 })
