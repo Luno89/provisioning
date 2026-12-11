@@ -21,15 +21,10 @@ export const PROBE_MOST_MS = 2000;
 
 export const probing = (): Reopening => reopening(PROBE_FIRST_MS, PROBE_MOST_MS);
 
-export function pacedBy(pause: (ms: number) => Promise<unknown>, pace: Reopening = probing()): Reopening {
-  const after = async (): Promise<void> => { await pause(pace.take()); };
-  return {
-    get seconds() { return pace.seconds; },
-    take: () => pace.take(),
-    later: (run) => setTimeout(() => { void after().then(run); }, 0),
-    after,
-    reset: () => { pace.reset(); },
-  };
+export type Pace = Pick<Reopening, 'after'>;
+
+export function pacedBy(pause: (ms: number) => Promise<unknown>, pace: Reopening = probing()): Pace {
+  return { after: async () => { await pause(pace.take()); } };
 }
 
 const NOT_THERE_YET = new Set([404, 409, 425]);
@@ -46,7 +41,7 @@ function stillComing(err: unknown): string | undefined {
   return messageOf(err);
 }
 
-export function probed<T extends Found>(what: string, look: () => Promise<T | Waiting>, ended?: Ended, pace: Reopening = probing()): Source<Probe<T>> {
+export function probed<T extends Found>(what: string, look: () => Promise<T | Waiting>, ended?: Ended, pace: Pace = probing()): Source<Probe<T>> {
   return (listener) => {
     let closed = false;
     let last = '';
@@ -106,7 +101,7 @@ export function judgeProbe<T>(probe: Probe<T>): Judged<T> {
 }
 
 export interface Probing {
-  pace?: Reopening | undefined;
+  pace?: Pace | undefined;
   say?: ((what: string, waiting: string) => void) | undefined;
 }
 

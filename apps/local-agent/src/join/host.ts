@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { scratchFolder, writeWhole } from '@koala/engine-core/files';
 import { spawnedProcesses, withEnvironment } from '@koala/engine-core/node-processes';
+import type { Streams } from '@koala/engine-core/processes';
 import { downloadChecked, watchOf, type Watch } from '@koala/provision';
 import { onMachine } from '../machine-cluster.js';
 
@@ -47,6 +48,7 @@ export interface LocalHostOptions {
   platform?: NodeJS.Platform;
   arch?: string;
   fetch?: typeof fetch;
+  streams?: Streams;
 }
 
 const readText = (at: string, file: string): Promise<string | undefined> => readFile(at, 'utf8').then((text) => text, (err: unknown) => {
@@ -56,7 +58,7 @@ const readText = (at: string, file: string): Promise<string | undefined> => read
 
 export function localJoinHost(options: LocalHostOptions): JoinHost {
   const at = onMachine(options.machineRoot);
-  const streams = spawnedProcesses(withEnvironment(options.env));
+  const streams = options.streams ?? spawnedProcesses(withEnvironment(options.env));
   const executable = (file: string): Promise<boolean> => access(file, constants.X_OK).then(() => true, (err: unknown) => {
     if (missing(err) || (err as NodeJS.ErrnoException).code === 'EACCES') return false;
     throw err;

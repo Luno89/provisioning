@@ -3,7 +3,7 @@ import { PLACE_KOALA, STOP_KOALA } from '@koala/engine-core/koala-install';
 import { MACHINE_CLIENT_TOKEN, MACHINE_KEY_REPLACE } from '@koala/engine-core/machine-join';
 import { clientRefused, keyReplacementFrom, type KeyReplacement } from '@koala/engine-core/root-client';
 import type { Reopening } from '@koala/engine-core/reopening';
-import { connectsAgainByItself } from './link-again.js';
+import { connectsAgainByItself, handedToken } from './link-again.js';
 
 export interface Koala {
   url: string;
@@ -39,25 +39,13 @@ export const koalaFrom = (raw: unknown): Koala | undefined => {
 
 export function linkToRoot(options: RootLinkOptions): RootLink {
   const { say } = options;
-  let held: string | undefined;
-  let tokenRefused: unknown;
-  const auth = (answer: (data: { token?: string }) => void): void => {
-    options.client.freshToken().then((token) => {
-      tokenRefused = undefined;
-      held = token;
-      answer({ token });
-    }, (err: Error) => {
-      tokenRefused = err;
-      say(`this machine could not take a token from root (${err.message})`);
-      answer({});
-    });
-  };
-  const socket = (options.connect ?? io)(`${options.rootUrl}/machine-account`, { auth, reconnection: true });
+  const handed = handedToken(() => options.client.freshToken(), {}, (reason) => { say(`this machine could not take a token from root (${reason})`); });
+  const socket = (options.connect ?? io)(`${options.rootUrl}/machine-account`, { auth: handed.auth, reconnection: true });
   const send = (event: string, ...args: unknown[]): void => {
     options.client.token().then((token) => {
       if (!socket.connected) return;
-      if (token !== held) {
-        held = token;
+      if (token !== handed.held) {
+        handed.held = token;
         socket.emit(MACHINE_CLIENT_TOKEN, { token });
       }
       socket.emit(event, ...args);
@@ -129,7 +117,7 @@ export function linkToRoot(options: RootLinkOptions): RootLink {
     say,
     stopped: () => Boolean(removal) || closed,
     again: options.again,
-    tokenRefused: () => tokenRefused,
+    tokenRefused: () => handed.refused,
     refusedForGood: (cause, reason) => {
       if (!clientRefused(cause)) {
         say(`root refused this machine for good (${reason}); it connects to root again only when the agent starts again`);

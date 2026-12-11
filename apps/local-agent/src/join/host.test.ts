@@ -2,6 +2,7 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, w
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { recordingProcesses, type RecordingProcesses } from '@koala/engine-core/testing/processes';
 import { localJoinHost } from './host.js';
 
 describe('the files the join keeps on the person\'s own machine', () => {
@@ -10,6 +11,7 @@ describe('the files the join keeps on the person\'s own machine', () => {
   afterEach(() => { rmSync(dir, { recursive: true, force: true }); });
 
   const host = () => localJoinHost({ env: {}, machineRoot: '/', user: { uid: 1000, name: 'ada', group: 'ada', home: dir }, hostname: 'desk' });
+  const following = (streams: RecordingProcesses) => localJoinHost({ env: {}, machineRoot: '/', user: { uid: 1000, name: 'ada', group: 'ada', home: dir }, hostname: 'desk', streams });
 
   it('writes a setting whole and readable by the person alone, even over one that was readable by everyone', async () => {
     const file = path.join(dir, '.config', 'koala', 'machine.json');
@@ -38,5 +40,22 @@ describe('the files the join keeps on the person\'s own machine', () => {
     await host().writeOwn(file, '[Unit]', 0o644);
     expect(statSync(file).mode & 0o777).toBe(0o644);
     expect(readFileSync(file, 'utf8')).toBe('[Unit]');
+  });
+
+
+  it('follows a program, hearing what it prints as it prints it, until it ends saying why', async () => {
+    const processes = recordingProcesses((run) => (run.command === 'tailscale' ? { stdout: '{"State":6}\n', stderr: 'tailscaled is not running', code: 1 } : undefined));
+    const heard: string[] = [];
+    const watch = await following(processes).follow('tailscale', ['debug', 'watch-ipn'], (chunk) => heard.push(chunk));
+    expect(await watch.ended).toEqual({ code: 1, stderr: 'tailscaled is not running' });
+    expect(heard).toEqual(['{"State":6}\n']);
+    expect(processes.ran.map((run) => [run.command, ...(run.args ?? [])].join(' '))).toEqual(['tailscale debug watch-ipn']);
+  });
+
+  it('stops following a program that would print forever', async () => {
+    const processes = recordingProcesses(() => ({ stdout: '{"State":2}\n', runsUntilStopped: true }));
+    const watch = await following(processes).follow('tailscale', ['debug', 'watch-ipn'], () => undefined);
+    watch.stop();
+    expect((await watch.ended).code).not.toBe(0);
   });
 });

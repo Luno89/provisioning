@@ -12,6 +12,32 @@ export interface LinkAgain {
   refusedForGood?: ((cause: unknown, reason: string) => void) | undefined;
 }
 
+export interface HandedToken {
+  auth(answer: (data: Record<string, unknown>) => void): void;
+  held: string | undefined;
+  readonly refused: unknown;
+}
+
+export function handedToken(fresh: () => Promise<string>, always: Record<string, unknown>, refused: (reason: string) => void): HandedToken {
+  let lastRefusal: unknown;
+  const handed: HandedToken = {
+    held: undefined,
+    get refused() { return lastRefusal; },
+    auth: (answer) => {
+      fresh().then((token) => {
+        lastRefusal = undefined;
+        handed.held = token;
+        answer({ ...always, token });
+      }, (err: Error) => {
+        lastRefusal = err;
+        refused(err.message);
+        answer({ ...always });
+      });
+    },
+  };
+  return handed;
+}
+
 export function connectsAgainByItself(socket: Pick<Socket, 'on' | 'connect' | 'active'>, link: LinkAgain): void {
   const again = link.again ?? reopening();
   let scheduled = false;
