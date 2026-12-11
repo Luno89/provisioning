@@ -16,3 +16,9 @@ describe('root\'s image registry', () => {
     expect(published('docker-compose.registry.yml', 'registry-reader')).toEqual(['${REGISTRY_MESH_BIND:-127.0.0.1}:5001:5000', '127.0.0.1:5006:5002']);
   });
 });
+
+describe('root\'s Temporal', () => {
+  it('is published on loopback alone, whatever root\'s compose env says, for root\'s own processes and the machine gateway in them', () => {
+    expect(published('docker-compose.temporal.yml', 'temporal')).toEqual(['127.0.0.1:7233:7233', '127.0.0.1:9233:9233']);
+  });
+});

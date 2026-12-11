@@ -152,6 +152,18 @@ describe('root\'s services from their pinned compose files, on this computer\'s 
     expect(await provisioned(services, ['caddy'])).toEqual(['caddy already-done']);
   });
 
+  it('Temporal answers only on a network of its own stack, which root\'s other services are not on', async () => {
+    const { services } = await world();
+    await provisioned(services, ['temporal', 'mongo']);
+    const networksOf = async (files: string[], service: string): Promise<string[]> => {
+      const id = (await commands.run(composeCommand({ program: services.program, files, project: services.project! }, ['ps', '-q', service]), quiet)).stdout.trim();
+      const listed = (await commands.run({ command: 'docker', args: ['inspect', '--format', '{{range $name, $_ := .NetworkSettings.Networks}}{{$name}} {{end}}', id] }, quiet)).stdout;
+      return listed.trim().split(/\s+/).sort();
+    };
+    expect(await networksOf(services.temporal.files, 'temporal')).toEqual([`${services.project}_temporal`]);
+    expect(await networksOf(services.mongo.files, 'mongodb')).not.toContain(`${services.project}_temporal`);
+  });
+
   it('Headscale starts and answers its health check', async () => {
     const { services } = await world();
     expect(await provisioned(services, ['headscale'])).toEqual(['headscale done']);

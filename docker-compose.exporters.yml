@@ -26,3 +26,7 @@ services:
       DATA_SOURCE_PASS: ${POSTGRES_EXPORTER_PASSWORD:?run scripts/root-node/root-telemetry.sh, which makes the exporters' passwords}
     ports:
       - "127.0.0.1:9187:9187"
+    networks: [temporal-metrics]
+
+networks:
+  temporal-metrics:
