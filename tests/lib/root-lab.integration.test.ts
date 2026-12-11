@@ -1,22 +1,13 @@
 import { execFileSync } from 'node:child_process';
-import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { chmodSync, copyFileSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { tagMessage } from './gates.js';
 import { spawnScript } from '../coupling/shell-trace.js';
+import { scratchFolders } from './script-folders.js';
 
 const ROOT_NODE = new URL('../../scripts/root-node/', import.meta.url).pathname;
-const dirs: string[] = [];
-const scratch = (prefix: string): string => {
-  const dir = mkdtempSync(join(tmpdir(), prefix));
-  dirs.push(dir);
-  return dir;
-};
-
-afterEach(() => {
-  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
-});
+const scratch = scratchFolders();
 
 function stubs(scripts: Record<string, string>): string {
   const dir = scratch('root-lab-stubs-');

@@ -1,26 +1,12 @@
 import { spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { excerptEnv, scriptExcerpt, spawnScript } from '../coupling/shell-trace.js';
+import { executable, scratchFolders } from './script-folders.js';
 
 const ROOT_NODE = new URL('../../scripts/root-node/', import.meta.url).pathname;
-const dirs: string[] = [];
-const scratch = (prefix: string): string => {
-  const dir = mkdtempSync(join(tmpdir(), prefix));
-  dirs.push(dir);
-  return dir;
-};
-
-afterEach(() => {
-  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
-});
-
-const executable = (file: string, body: string): void => {
-  writeFileSync(file, body);
-  chmodSync(file, 0o755);
-};
+const scratch = scratchFolders();
 
 const STUBS: Record<string, string> = {
   id: '#!/usr/bin/env bash\necho 0\n',

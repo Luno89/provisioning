@@ -199,6 +199,98 @@ wait_for_backend() {
   wait_for_root_running
 }
 
+reload_caddy() {
+  while ! CADDY_SAID="$(docker exec nowrinkles-caddy caddy reload --config /etc/caddy/Caddyfile --force 2>&1)"; do
+    case "$CADDY_SAID" in
+      *"connection refused"*|*"no such file or directory"*) sleep 1 ;;
+      *) CADDY_SAID="Caddy did not take the $1 Caddyfile: $(printf '%s' "$CADDY_SAID" | tail -n1)"; return 1 ;;
+    esac
+  done
+}
+
+update_caddy() {
+  COMPOSE_ENV="$REPO_DIR/.env" npx tsx scripts/root-node/dns.ts setup || { CADDY_SAID="Koala could not set up DNS and certificates for the $1 release; see above"; return 1; }
+  docker compose -f docker-compose.caddy.yml up -d || { CADDY_SAID="Caddy's container did not start on the $1 release; see above"; return 1; }
+  reload_caddy "$1"
+}
+
+update_k3s() {
+  bash scripts/root-node/k3s.sh && npx tsx apps/backend/src/scripts/root-k3s.ts
+}
+
+update_telemetry() {
+  [ -f scripts/root-node/root-telemetry.sh ] || return 1
+  root_services registry && REPO_DIR="$REPO_DIR" COMPOSE_ENV="$REPO_DIR/.env" BACKEND_ENV="$REPO_DIR/$BACKEND_ENV" bash scripts/root-node/root-telemetry.sh
+}
+
+REACHED=()
+reach() { REACHED+=("$1"); }
+reached() {
+  local piece
+  for piece in "${REACHED[@]}"; do [ "$piece" = "$1" ] && return 0; done
+  return 1
+}
+
+joined() {
+  local out="" item
+  for item in "$@"; do out="${out:+${out}; }${item}"; done
+  printf '%s' "$out"
+}
+
+declare -A PIECE_NAMES=([harden]="the host's settings" [image]="the instance image instances move to" [seed]="the catalogues in Mongo" [units]="the systemd units" [caddy]="Caddy's DNS settings and Caddyfile" [temporal]="Temporal's settings" [mongo]="Mongo's settings" [k3s]="root's k3s" [telemetry]="the registry and root's measuring" [mail]="the mail server")
+
+unbuilt() {
+  local touched=() piece
+  for piece in "${REACHED[@]}"; do [ -n "${PIECE_NAMES[$piece]:-}" ] && touched+=("${PIECE_NAMES[$piece]}"); done
+  local service="${SERVICE} still runs ${PREVIOUS_COMMIT:0:12} as it was started, and must not restart before that checkout is built"
+  reached restarted && service="${SERVICE} was restarted on ${NEW_COMMIT:0:12} and is not ready"
+  local named=""
+  [ "${#touched[@]}" -gt 0 ] && named=" Left as ${NEW_COMMIT:0:12} made them: $(joined "${touched[@]}")."
+  die "$1. The rollback stopped: ${PREVIOUS_COMMIT:0:12} is checked out but not built, since $2. ${service}.${named} Fix what failed above, then run: bash ${REPO_DIR}/scripts/root-node/update.sh ${PREVIOUS_RELEASE:-${PREVIOUS_COMMIT:0:12}}"
+}
+
+roll_back() {
+  local why="$1" said left=() piece
+  warn "${why} — rolling back to ${PREVIOUS_COMMIT:0:12}"
+  git clean -fdqX packages/cdktf-infra/.gen
+  said="$(git checkout --detach "$PREVIOUS_COMMIT" 2>&1)" \
+    || die "${why}. The rollback stopped: ${REPO_DIR} could not go back to ${PREVIOUS_COMMIT:0:12} (${said}), so it holds ${NEW_COMMIT:0:12}'s files; nothing of the previous release was put back"
+  ensure_cdktf_bindings || unbuilt "$why" "its CDKTF bindings could not be made"
+  install_dependencies || unbuilt "$why" "its packages did not install"
+  npm run build --silent || unbuilt "$why" "it did not build"
+  for piece in "${REACHED[@]}"; do
+    case "$piece" in
+      harden)
+        if [ -f scripts/root-node/harden-host.sh ]; then LAB="$LAB" bash scripts/root-node/harden-host.sh || left+=("${PIECE_NAMES[harden]}"); fi ;;
+      image)
+        [ -n "$PREVIOUS_TAG" ] && set_backend_env INSTANCE_IMAGE_TAG "$PREVIOUS_TAG"
+        [ -n "$PREVIOUS_DIGEST" ] && set_backend_env INSTANCE_IMAGE_DIGEST "$PREVIOUS_DIGEST" ;;
+      seed)
+        npx tsx apps/backend/src/scripts/seed-all.ts || left+=("${PREVIOUS_COMMIT:0:12}'s catalogues, whose seed failed")
+        left+=("Mongo keeps what ${NEW_COMMIT:0:12}'s seeding and migrations wrote") ;;
+      units) install_units || left+=("${PIECE_NAMES[units]}") ;;
+      caddy) update_caddy previous || left+=("${PIECE_NAMES[caddy]} (${CADDY_SAID})") ;;
+      temporal) update_temporal || left+=("${PIECE_NAMES[temporal]}") ;;
+      mongo) root_services mongo || left+=("${PIECE_NAMES[mongo]}") ;;
+      k3s) update_k3s || left+=("${PIECE_NAMES[k3s]}") ;;
+      telemetry) update_telemetry || left+=("${PIECE_NAMES[telemetry]}") ;;
+      mail) docker compose -f docker-compose.mail.yml up -d || left+=("${PIECE_NAMES[mail]}") ;;
+    esac
+  done
+  local ready=""
+  if reached restarted; then
+    if systemctl restart "$SERVICE" && wait_for_backend; then
+      ready=" Root says it is ready on ${PREVIOUS_COMMIT:0:12}."
+    else
+      ready=" But root did not say it is ready on the previous release either; check: journalctl -u ${SERVICE} -n 100."
+    fi
+  fi
+  if [ "${#left[@]}" -gt 0 ]; then
+    die "${why}. Rolled back to ${PREVIOUS_COMMIT:0:12}${PREVIOUS_TAG:+, instances stay on ${PREVIOUS_TAG}}, but these are left as the new release made them: $(joined "${left[@]}").${ready}"
+  fi
+  die "${why}. Rolled back to ${PREVIOUS_COMMIT:0:12}${PREVIOUS_TAG:+, instances stay on ${PREVIOUS_TAG}}.${ready}"
+}
+
 restart_and_check() {
   step "Restarting ${SERVICE}"
   systemctl restart "$SERVICE"
@@ -245,9 +337,9 @@ elif [ "$LAB" -eq 0 ]; then
 fi
 git clean -fdqX packages/cdktf-infra/.gen
 git checkout --detach "$REF" || die "Could not check out '${REF}'"
-ensure_cdktf_bindings || die "Could not generate the CDKTF bindings this commit needs"
 NEW_COMMIT="$(git rev-parse HEAD)"
 RELEASE_TAG="$(git rev-parse --short=12 HEAD)"
+ensure_cdktf_bindings || roll_back "Could not generate the CDKTF bindings ${REF} needs"
 if [ "$NEW_COMMIT" = "$PREVIOUS_COMMIT" ]; then
   ok "Already on ${NEW_COMMIT:0:12}"
   if published "$RELEASE_TAG" && [ "$PREVIOUS_TAG" = "$RELEASE_TAG" ]; then
@@ -266,109 +358,72 @@ ok "Now on ${NEW_COMMIT:0:12} ($(git log -1 --format=%s | cut -c1-60))"
 
 step "Keeping the host's settings"
 if [ -f scripts/root-node/harden-host.sh ]; then
-  LAB="$LAB" bash scripts/root-node/harden-host.sh
+  reach harden
+  LAB="$LAB" bash scripts/root-node/harden-host.sh || roll_back "The host's settings of ${REF} did not apply; the step that failed says why above"
 else
   warn "this release predates harden-host.sh, so the host keeps the settings it has"
 fi
 
 step "Building"
-build_and_check() {
-  install_dependencies && bash scripts/root-node/checks.sh
-}
-if ! build_and_check; then
-  warn "Build, typecheck or lint failed — reverting to ${PREVIOUS_COMMIT:0:12}, service untouched"
-  git clean -fdqX packages/cdktf-infra/.gen
-  git checkout --detach "$PREVIOUS_COMMIT"
-  ensure_cdktf_bindings
-  install_dependencies && npm run build --silent
-  die "Update aborted before restart. The running version was never interrupted."
-fi
+{ install_dependencies && bash scripts/root-node/checks.sh; } || roll_back "Build, typecheck or lint failed; the service was never interrupted"
 ok "Build, typecheck and lint clean"
 
+reach image
 if ! publish_image "$RELEASE_TAG"; then
-  if [ "$LAB" -eq 0 ]; then
-    warn "the release's image could not be verified — reverting to ${PREVIOUS_COMMIT:0:12}, service untouched"
-    git clean -fdqX packages/cdktf-infra/.gen
-    git checkout --detach "$PREVIOUS_COMMIT"
-    ensure_cdktf_bindings
-    install_dependencies && npm run build --silent
-    die "Update aborted before restart: root runs a release only with the image GitHub attested for it."
-  fi
+  [ "$LAB" -eq 0 ] && roll_back "The release's image could not be verified; root runs a release only with the image GitHub attested for it"
   warn "could not build or push the instance image — instances stay on the version they run"
 fi
 
 step "Seeding catalogues"
-npx tsx apps/backend/src/scripts/seed-all.ts || warn "seed failed — the new version may be missing catalogue entries"
+reach seed
+npx tsx apps/backend/src/scripts/seed-all.ts || roll_back "The catalogues did not seed; the step that failed says why above"
 
 step "Installing this release's units"
-install_units
+reach units
+install_units || roll_back "This release's units did not install; the step that failed says why above"
 
 step "Updating Caddy"
 if ! grep -q '^INGRESS_DOMAIN=' .env; then
   HELD_INGRESS="$(grep '^INGRESS_DOMAIN=' "$BACKEND_ENV" | cut -d= -f2- || true)"
   [ -n "$HELD_INGRESS" ] && echo "INGRESS_DOMAIN=${HELD_INGRESS}" >> .env && ok "Caddy serves people's addresses under ${HELD_INGRESS}, as the backend gives them"
 fi
-if [ -f scripts/root-node/dns.ts ]; then
-  COMPOSE_ENV="$REPO_DIR/.env" npx tsx scripts/root-node/dns.ts setup || die "Koala cannot set up DNS and certificates for this release; see above. Nothing was restarted yet."
-else
-  die "${REF} predates DNS providers and sets up Caddy's certificates from ROOT_TLS, which this root no longer keeps (it says CERTIFICATES now); root does not move onto it. Nothing was restarted yet."
-fi
-docker compose -f docker-compose.caddy.yml up -d
-while ! said="$(docker exec nowrinkles-caddy caddy reload --config /etc/caddy/Caddyfile --force 2>&1)"; do
-  case "$said" in
-    *"connection refused"*|*"no such file or directory"*) sleep 1 ;;
-    *) warn "Caddy did not take the new Caddyfile: $(printf '%s' "$said" | tail -n1)"; break ;;
-  esac
-done
+[ -f scripts/root-node/dns.ts ] || roll_back "${REF} predates DNS providers and sets up Caddy's certificates from ROOT_TLS, which this root no longer keeps (it says CERTIFICATES now); root does not move onto it"
+reach caddy
+update_caddy new || roll_back "$CADDY_SAID"
 
 step "Updating Temporal"
 ensure_platform_keys
 . scripts/root-node/root-settings.sh
-ensure_root_settings "$BACKEND_ENV" "$REPO_DIR" "$REPO_DIR/.env" || die "root's settings could not be completed; see above. Nothing was restarted yet."
-update_temporal || die "Temporal did not come back with this release's settings; the step that failed says why above"
+ensure_root_settings "$BACKEND_ENV" "$REPO_DIR" "$REPO_DIR/.env" || roll_back "Root's settings could not be completed; see above"
+reach temporal
+update_temporal || roll_back "Temporal did not come back with this release's settings; the step that failed says why above"
 ok "Temporal answers only what this release's processes sign"
 
 step "Updating Mongo"
-root_services mongo || die "Mongo did not come back with this release's settings; the step that failed says why above"
+reach mongo
+root_services mongo || roll_back "Mongo did not come back with this release's settings; the step that failed says why above"
 ok "Mongo runs as a replica set, so Koala can follow its records as they change"
 
 step "Updating root's k3s"
-bash scripts/root-node/k3s.sh || die "root's k3s did not take this release's settings; the step that failed says why above"
-npx tsx apps/backend/src/scripts/root-k3s.ts || die "root's k3s is not ready to use with this release; the step that failed says why above"
+reach k3s
+update_k3s || roll_back "Root's k3s did not take this release's settings, or is not ready to use; the step that failed says why above"
 
 step "Measuring root: the cluster's monitoring, the exporters and the host collector"
-if [ -f scripts/root-node/root-telemetry.sh ]; then
-  root_services registry || die "the registry did not come back with this release's settings. Nothing was restarted yet."
-  REPO_DIR="$REPO_DIR" COMPOSE_ENV="$REPO_DIR/.env" BACKEND_ENV="$REPO_DIR/$BACKEND_ENV" bash scripts/root-node/root-telemetry.sh \
-    || die "root cannot be measured with this release; see above. Nothing was restarted yet."
-else
-  warn "this release predates root-telemetry.sh, so the host collector stays as it is"
-fi
+[ -f scripts/root-node/root-telemetry.sh ] || roll_back "${REF} predates root-telemetry.sh, so root could not be measured on it"
+reach telemetry
+update_telemetry || roll_back "The registry or root's measuring did not come back with this release's settings; see above"
 
 step "Restarting ${SERVICE}"
-systemctl restart "$SERVICE"
+reach restarted
+systemctl restart "$SERVICE" || roll_back "${SERVICE} did not restart"
 
 step "Updating the mail server"
-docker compose -f docker-compose.mail.yml up -d
+reach mail
+docker compose -f docker-compose.mail.yml up -d || roll_back "The mail server did not start with this release's settings; see above"
 
 step "Waiting for it to come back"
-if wait_for_backend; then
-  ok "Root says it is ready, and its host worker that it runs"
-else
-  warn "Root did not say it is ready — rolling back to ${PREVIOUS_COMMIT:0:12}"
-  git clean -fdqX packages/cdktf-infra/.gen
-  git checkout --detach "$PREVIOUS_COMMIT"
-  ensure_cdktf_bindings
-  install_dependencies && npm run build --silent
-  install_units
-  docker compose -f docker-compose.caddy.yml up -d
-  update_temporal || warn "Temporal did not come back with the previous release's settings; the step that failed says why above"
-  [ -n "$PREVIOUS_TAG" ] && set_backend_env INSTANCE_IMAGE_TAG "$PREVIOUS_TAG"
-  [ -n "$PREVIOUS_DIGEST" ] && set_backend_env INSTANCE_IMAGE_DIGEST "$PREVIOUS_DIGEST"
-  systemctl restart "$SERVICE"
-  die "Rolled back${PREVIOUS_TAG:+, instances stay on ${PREVIOUS_TAG}}. Check: journalctl -u ${SERVICE} -n 100"
-fi
-
+wait_for_backend || roll_back "Root did not say it is ready on ${NEW_COMMIT:0:12}"
+ok "Root says it is ready, and its host worker that it runs"
 
 echo
 echo -e "${GREEN}Updated${NC} ${PREVIOUS_COMMIT:0:12} → ${NEW_COMMIT:0:12}"

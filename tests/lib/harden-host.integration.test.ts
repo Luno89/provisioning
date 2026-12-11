@@ -1,21 +1,13 @@
-import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { spawnSync } from 'node:child_process';
 import { excerptEnv, scriptExcerpt } from '../coupling/shell-trace.js';
+import { scratchFolders } from './script-folders.js';
 
 const SCRIPT = new URL('../../scripts/root-node/harden-host.sh', import.meta.url).pathname;
-const dirs: string[] = [];
-const scratch = (): string => {
-  const dir = mkdtempSync(join(tmpdir(), 'koala-harden-'));
-  dirs.push(dir);
-  return dir;
-};
-
-afterEach(() => {
-  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
-});
+const folder = scratchFolders();
+const scratch = (): string => folder('koala-harden-');
 
 const writing = (path: string, content: string) => spawnSync('bash', ['-c', scriptExcerpt(SCRIPT, ['write_if_changed'],
   `set -euo pipefail\ndie() { echo "$1" >&2; exit 1; }\nwrite_if_changed '${path}' <<'CONF'\n${content}\nCONF\necho "changed=$CHANGED"\n`)],

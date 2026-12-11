@@ -114,7 +114,9 @@ describe('measuring root, which reads root\'s settings', () => {
 
   it.each(['scripts/root-node/bootstrap.sh', 'scripts/root-node/update.sh'])('runs in %s only once every setting it reads is written', (script) => {
     const text = read(script);
-    const before = text.slice(0, text.indexOf('root-node/root-telemetry.sh'));
+    const runs = /^\s*(REPO_DIR=.*bash \S*root-node\/root-telemetry\.sh|update_telemetry \|\|)/m.exec(text);
+    expect(runs, `${script} never runs root-telemetry.sh`).not.toBeNull();
+    const before = text.slice(0, runs!.index);
     const written = new Set([
       ...[...before.matchAll(/set_env ([A-Z_]+) /g)].map((found) => found[1]!),
       ...[...before.matchAll(/echo "([A-Z_]+)=/g)].map((found) => found[1]!),

@@ -1,24 +1,16 @@
 import { execFileSync } from 'node:child_process';
 import { generateKeyPairSync } from 'node:crypto';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { spawnScript } from '../coupling/shell-trace.js';
 import { readEnvFile } from '../../scripts/root-node/root-env.js';
 import { backendSettingsFrom, hostWorkerSettingsFrom } from '../../apps/backend/src/platform/lib/settings.js';
+import { scratchFolders } from './script-folders.js';
 
 const HELPER = new URL('../../scripts/root-node/root-settings.sh', import.meta.url).pathname;
-const dirs: string[] = [];
-const scratch = (): string => {
-  const dir = mkdtempSync(join(tmpdir(), 'koala-root-settings-'));
-  dirs.push(dir);
-  return dir;
-};
-
-afterEach(() => {
-  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
-});
+const folder = scratchFolders();
+const scratch = (): string => folder('koala-root-settings-');
 
 const key = (): string => 'k'.repeat(64);
 
