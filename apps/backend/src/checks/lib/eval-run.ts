@@ -14,5 +14,6 @@ export interface EvalRecordStore {
   getEvalRecordsInState<T extends EvalRecord>(collection: EvalCollection, state: string): Promise<T[]>;
   getEvalRecord<T extends EvalRecord>(collection: EvalCollection, ownerId: string, id: string): Promise<T | null>;
   saveEvalRecord<T extends EvalRecord>(collection: EvalCollection, record: T): Promise<void>;
+  moveEvalRecord<T extends EvalRecord & { status: string }>(collection: EvalCollection, from: readonly string[], next: T): Promise<boolean>;
   deleteEvalRecord(collection: EvalCollection, ownerId: string, id: string): Promise<void>;
 }

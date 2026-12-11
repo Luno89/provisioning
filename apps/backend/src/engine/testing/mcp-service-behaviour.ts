@@ -69,6 +69,13 @@ export function mcpServiceBehaviour(make: () => Promise<Database>): void {
       expect(await service.enable(OWNER, 'q3')).toEqual({ ok: false, status: 409, error: 'retired is no longer running' });
     });
 
+    it('lets only one of an enable and a dismiss made at once decide the request, and the conversation follows the one that did', async () => {
+      const [enabled, dismissed] = await Promise.all([service.enable(OWNER, 'q1'), service.dismiss(OWNER, 'q1')]);
+      expect([enabled.ok, dismissed.ok].filter(Boolean)).toHaveLength(1);
+      expect((await db.engine.getMcpRequest(OWNER, 'q1'))?.status).toBe(enabled.ok ? 'enabled' : 'dismissed');
+      expect((await db.engine.getConversation(OWNER, 'c1'))?.mcpServers).toEqual(enabled.ok ? ['gitea'] : undefined);
+    });
+
     it('is dismissed without touching the conversation', async () => {
       expect(await service.dismiss(OWNER, 'q1')).toMatchObject({ ok: true, request: { status: 'dismissed' } });
       expect((await db.engine.getConversation(OWNER, 'c1'))?.mcpServers).toBeUndefined();

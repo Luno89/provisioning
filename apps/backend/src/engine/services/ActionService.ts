@@ -43,7 +43,8 @@ export interface ActionDeployer {
 
 export type ActionDecision =
   | { ok: true; proposal: ActionProposal }
-  | { ok: false; status: 404 | 409; error: string };
+  | { ok: false; status: 404 | 409; error: string }
+  | { ok: false; status: 422; error: string; proposal: ActionProposal };
 
 export class ActionService {
   constructor(private readonly deps: {
@@ -75,12 +76,20 @@ export class ActionService {
     return { found: proposal };
   }
 
-  async apply(ownerId: string, id: string, principal?: Principal | undefined): Promise<ActionDecision> {
+  private async decide(ownerId: string, id: string, status: 'applying' | 'rejected'): Promise<{ found: ActionProposal; decided: ActionProposal } | ActionDecision> {
     const checked = await this.decidable(ownerId, id);
     if (!('found' in checked)) return checked;
-    const proposal = checked.found;
+    const decided: ActionProposal = { ...checked.found, status, updatedAt: this.now() };
+    if (await this.deps.store.engine.moveActionProposal(DECIDABLE, decided)) return { found: checked.found, decided };
+    const now = await this.decidable(ownerId, id);
+    return 'found' in now ? { ok: false, status: 409, error: 'This proposal was decided at the same moment; look again.' } : now;
+  }
 
-    await this.deps.store.engine.saveActionProposal({ ...proposal, status: 'applying', updatedAt: this.now() });
+  async apply(ownerId: string, id: string, principal?: Principal | undefined): Promise<ActionDecision> {
+    const claimed = await this.decide(ownerId, id, 'applying');
+    if (!('found' in claimed)) return claimed;
+    const proposal = claimed.found;
+
     try {
       const { result, started } = await this.execute(ownerId, proposal, principal);
       const applied: ActionProposal = { ...proposal, status: 'applied', result, ...(started ? { started } : {}), updatedAt: this.now() };
@@ -89,18 +98,17 @@ export class ActionService {
       this.deps.onSettled?.(ownerId, proposal.conversationId);
       return { ok: true, proposal: applied };
     } catch (err) {
-      const failed: ActionProposal = { ...proposal, status: 'failed', reason: (err as Error).message, updatedAt: this.now() };
+      const reason = (err as Error).message;
+      const failed: ActionProposal = { ...proposal, status: 'failed', reason, updatedAt: this.now() };
       await this.deps.store.engine.saveActionProposal(failed);
-      return { ok: true, proposal: failed };
+      return { ok: false, status: 422, error: reason, proposal: failed };
     }
   }
 
   async reject(ownerId: string, id: string): Promise<ActionDecision> {
-    const checked = await this.decidable(ownerId, id);
-    if (!('found' in checked)) return checked;
-    const rejected: ActionProposal = { ...checked.found, status: 'rejected', updatedAt: this.now() };
-    await this.deps.store.engine.saveActionProposal(rejected);
-    return { ok: true, proposal: rejected };
+    const decided = await this.decide(ownerId, id, 'rejected');
+    if (!('found' in decided)) return decided;
+    return { ok: true, proposal: decided.decided };
   }
 
   private async project(ownerId: string, projectId: string | undefined): Promise<ProjectMetadata> {

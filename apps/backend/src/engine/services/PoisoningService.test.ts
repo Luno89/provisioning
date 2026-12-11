@@ -110,3 +110,27 @@ describe('the findings a person sees and acts on', () => {
     await following.close();
   });
 });
+
+describe('telling a person what was found', () => {
+  it('keeps a serious finding to be told again when neither its push nor its email reached the person, and tells it once one does', async () => {
+    const { db, poisoning, push, mail } = await service();
+    push.mockRejectedValueOnce(new Error('the push service is down'));
+    mail.mockRejectedValueOnce(new Error('root did not send it (502): no reason given'));
+    await db.engine.savePoisoningSignal(signal({ id: 'canary', kind: 'canary', severity: 'certain' }));
+    expect(await poisoning.tellNew()).toBe(0);
+    expect((await db.engine.getUntoldPoisoningSignals()).map((untold) => untold.id)).toEqual(['canary']);
+    expect(await poisoning.tellNew()).toBe(1);
+    expect(await db.engine.getUntoldPoisoningSignals()).toEqual([]);
+  });
+
+  it('counts a serious finding told when no device of theirs is notified but the email went, and keeps it when neither reached them', async () => {
+    const { db, poisoning, push, mail } = await service();
+    push.mockResolvedValue(0);
+    await db.engine.savePoisoningSignal(signal({ id: 'emailed', kind: 'canary', severity: 'certain' }));
+    expect(await poisoning.tellNew()).toBe(1);
+    mail.mockRejectedValueOnce(new Error('root did not send it (502): no reason given'));
+    await db.engine.savePoisoningSignal(signal({ id: 'unheard', kind: 'canary', severity: 'certain', at: '2026-10-29T10:05:00.000Z' }));
+    expect(await poisoning.tellNew()).toBe(0);
+    expect((await db.engine.getUntoldPoisoningSignals()).map((untold) => untold.id)).toEqual(['unheard']);
+  });
+});

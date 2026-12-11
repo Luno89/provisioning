@@ -1,21 +1,16 @@
 import type { AreaStore } from '../platform/index.js';
 import type { BenchSettings, BenchState } from './lib/bench.js';
 import type { Collection, Db } from 'mongodb';
-import { type EvalCollection, type EvalRecord, evalRecordKey } from './lib/eval-run.js';
+import { type EvalCollection, type EvalRecord, type EvalRecordStore, evalRecordKey } from './lib/eval-run.js';
 import type { ScriptedRequestRecord } from './lib/check-script.js';
 
-export interface ChecksStore extends AreaStore {
+export interface ChecksStore extends AreaStore, EvalRecordStore {
   saveScriptedRequest(request: ScriptedRequestRecord): Promise<void>;
   getScriptedRequests(ownerId: string): Promise<ScriptedRequestRecord[]>;
   getBenchSettings(ownerId: string): Promise<BenchSettings | undefined>;
   saveBenchSettings(ownerId: string, settings: BenchSettings): Promise<void>;
   getBenchState(ownerId: string): Promise<BenchState | undefined>;
   saveBenchState(state: BenchState): Promise<void>;
-  getEvalRecords<T extends EvalRecord>(collection: EvalCollection, ownerId: string, limit?: number): Promise<T[]>;
-  getEvalRecordsInState<T extends EvalRecord>(collection: EvalCollection, state: string): Promise<T[]>;
-  getEvalRecord<T extends EvalRecord>(collection: EvalCollection, ownerId: string, id: string): Promise<T | null>;
-  saveEvalRecord<T extends EvalRecord>(collection: EvalCollection, record: T): Promise<void>;
-  deleteEvalRecord(collection: EvalCollection, ownerId: string, id: string): Promise<void>;
 }
 
 export class MongoChecksStore implements ChecksStore {
@@ -77,6 +72,11 @@ export class MongoChecksStore implements ChecksStore {
 
   async saveEvalRecord<T extends EvalRecord>(collection: EvalCollection, record: T): Promise<void> {
     await this.keyed(collection).replaceOne({ _id: evalRecordKey(record.ownerId, record.id) }, { ...record }, { upsert: true });
+  }
+
+  async moveEvalRecord<T extends EvalRecord & { status: string }>(collection: EvalCollection, from: readonly string[], next: T): Promise<boolean> {
+    const moved = await this.keyed(collection).replaceOne({ _id: evalRecordKey(next.ownerId, next.id), status: { $in: [...from] } }, { ...next });
+    return moved.matchedCount === 1;
   }
 
   async deleteEvalRecord(collection: EvalCollection, ownerId: string, id: string): Promise<void> {

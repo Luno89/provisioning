@@ -1,5 +1,5 @@
 import { asStored } from '../../platform/testing/as-stored.js';
-import type { ActionProposal, McpRequest } from '@koala/harness-types';
+import type { ActionProposal, ActionStatus, McpRequest, McpRequestStatus } from '@koala/harness-types';
 import type { PersonaRecord as EnginePersona, ToolDefinition as EngineTool, GrantKind, ToolGrant, WorkspaceDependency } from '@koala/agent-engine';
 import type { RunEffort } from '@koala/agent-engine/procedure';
 import { collectionIn, copied, type Collections } from '../../platform/testing/memory-records.js';
@@ -249,6 +249,10 @@ export class MemoryEngineStore implements EngineStore {
     return this.runReads.keyed().filter(([, reads]) => reads.runs.some((run) => runIds.includes(run))).map(([key, reads]) => readsOut(key, reads));
   }
 
+  async dateRunReads(): Promise<number> {
+    return 0;
+  }
+
   private readonly signalWatchers = new Set<() => void>();
 
   async savePoisoningSignal(signal: PoisoningSignal): Promise<boolean> {
@@ -445,6 +449,13 @@ export class MemoryEngineStore implements EngineStore {
     this.actionProposals.put(proposal.id, proposal);
   }
 
+  async moveActionProposal(from: readonly ActionStatus[], next: ActionProposal): Promise<boolean> {
+    const stored = this.actionProposals.get(next.id);
+    if (!stored || stored.ownerId !== next.ownerId || !from.includes(stored.status)) return false;
+    this.actionProposals.put(next.id, next);
+    return true;
+  }
+
   async getExtensionSettings(ownerId: string): Promise<ExtensionSettings | undefined> {
     const settings = this.extensionSettings.get(ownerId);
     return settings ? { ...settings, ownerId } : undefined;
@@ -477,6 +488,13 @@ export class MemoryEngineStore implements EngineStore {
 
   async saveMcpRequest(request: McpRequest): Promise<void> {
     this.mcpRequests.put(request.id, request);
+  }
+
+  async moveMcpRequest(from: readonly McpRequestStatus[], next: McpRequest): Promise<boolean> {
+    const stored = this.mcpRequests.get(next.id);
+    if (!stored || stored.ownerId !== next.ownerId || !from.includes(stored.status)) return false;
+    this.mcpRequests.put(next.id, next);
+    return true;
   }
 
   async getProcedure(ownerId: string, id: string): Promise<ProcedureSource | undefined> {

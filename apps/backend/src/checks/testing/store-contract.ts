@@ -176,6 +176,24 @@ export function checksStoreContract(make: () => Promise<ChecksStore>): void {
     });
   });
 
+  it('moves a record on only from a status named, for its person only, so of two movers only one wins', async () => {
+    const store = await make();
+    const change = (status: string, extra: Partial<Run> = {}) => ({ ...run('u1', 'c1', extra), status });
+    await store.saveEvalRecord('evalAgentChanges', change('proposed'));
+    const moves = await Promise.all([
+      store.moveEvalRecord('evalAgentChanges', ['proposed'], change('handed-over', { note: 'first' })),
+      store.moveEvalRecord('evalAgentChanges', ['proposed'], change('dismissed', { note: 'second' })),
+    ]);
+    expect(moves.filter(Boolean)).toHaveLength(1);
+    const winner = moves[0] ? change('handed-over', { note: 'first' }) : change('dismissed', { note: 'second' });
+    expect(await store.getEvalRecord('evalAgentChanges', 'u1', 'c1')).toEqual(winner);
+    expect(await store.moveEvalRecord('evalAgentChanges', ['proposed'], change('accepted'))).toBe(false);
+    expect(await store.moveEvalRecord('evalAgentChanges', [winner.status], { ...change('accepted'), ownerId: 'u2' })).toBe(false);
+    expect(await store.moveEvalRecord('evalAgentChanges', ['proposed'], { ...change('accepted'), id: 'never' })).toBe(false);
+    expect(await store.getEvalRecord('evalAgentChanges', 'u1', 'never')).toBeNull();
+    expect(await store.getEvalRecord('evalAgentChanges', 'u1', 'c1')).toEqual(winner);
+  });
+
   it('keeps each collection of records apart', async () => {
     const store = await make();
     await store.saveEvalRecord('evalScenarioRuns', run('u1', 'r1', { note: 'a run' }));

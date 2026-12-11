@@ -1,5 +1,5 @@
 import { sessionOf, type Tx } from '../platform/lib/transaction.js';
-import type { ActionProposal, McpRequest } from '@koala/harness-types';
+import type { ActionProposal, ActionStatus, McpRequest, McpRequestStatus } from '@koala/harness-types';
 import { type AreaStore, type Identified, fieldChanges, fromDoc } from '../platform/lib/collection.js';
 import { watchNudges, type Watching } from '../platform/lib/change-streams.js';
 import type { AuthoredExtension } from './lib/authored-extensions.js';
@@ -39,11 +39,13 @@ export interface EngineStore extends AreaStore {
   getMcpRequests(ownerId: string, conversationId?: string): Promise<McpRequest[]>;
   getMcpRequest(ownerId: string, id: string): Promise<McpRequest | undefined>;
   saveMcpRequest(request: McpRequest): Promise<void>;
+  moveMcpRequest(from: readonly McpRequestStatus[], next: McpRequest): Promise<boolean>;
   getMcpToolHints(ownerId: string): Promise<McpToolHint[]>;
   deleteMcpToolHint(ownerId: string, server: string, tool: string): Promise<void>;
   getActionProposals(ownerId: string, filter?: { conversationId?: string | undefined; treeId?: string | undefined }): Promise<ActionProposal[]>;
   getActionProposal(ownerId: string, id: string): Promise<ActionProposal | undefined>;
   saveActionProposal(proposal: ActionProposal): Promise<void>;
+  moveActionProposal(from: readonly ActionStatus[], next: ActionProposal): Promise<boolean>;
   getExtensionSettings(ownerId: string): Promise<ExtensionSettings | undefined>;
   getAuthoredExtensions(ownerId: string): Promise<AuthoredExtension[]>;
   saveAuthoredExtension(extension: AuthoredExtension): Promise<void>;
@@ -99,6 +101,7 @@ export interface EngineStore extends AreaStore {
   openRunReads(key: string, ownerId: string, runId: string, fpKey: string, at: string): Promise<RunReads>;
   addRunReads(key: string, part: ReadsPart, at: string): Promise<void>;
   getRunReadsOfRuns(runIds: readonly string[]): Promise<RunReads[]>;
+  dateRunReads(): Promise<number>;
   savePoisoningSignal(signal: PoisoningSignal): Promise<boolean>;
   getPoisoningSignals(ownerId: string, filter?: { state?: SignalState | undefined; runIds?: readonly string[] | undefined }): Promise<PoisoningSignal[]>;
   getPoisoningSignal(ownerId: string, id: string): Promise<PoisoningSignal | undefined>;
@@ -123,6 +126,9 @@ const keyedDoc = <T extends Identified>(entity: T): { _id: string; rest: Omit<T,
   const { id, ...rest } = entity;
   return { _id: id, rest };
 };
+
+const readsOf = ({ _id, lastReadAt, ...rest }: Record<string, unknown>): RunReads =>
+  ({ key: String(_id), ...rest, lastReadAt: (lastReadAt as Date).toISOString() }) as RunReads;
 
 const toolGrantKey = (ownerId: string, agent: string, tool: string, kind?: GrantKind | undefined): string => (kind === 'server' || kind === 'agent' ? `${ownerId}:${agent}:${kind}:${tool}` : `${ownerId}:${agent}:${tool}`);
 const kindFilter = (kind: GrantKind | undefined): Record<string, unknown> => (kind === 'tool' ? { kind: { $nin: ['server', 'agent'] } } : kind ? { kind } : {});
@@ -287,11 +293,10 @@ export class MongoEngineStore implements EngineStore {
   async openRunReads(key: string, ownerId: string, runId: string, fpKey: string, at: string): Promise<RunReads> {
     const doc = await this.runReads.findOneAndUpdate(
       { _id: key as never },
-      { $setOnInsert: { ownerId, fpKey, classes: [], private: [], outside: [], hosts: [] }, $addToSet: { runs: runId }, $set: { lastReadAt: at } },
+      { $setOnInsert: { ownerId, fpKey, classes: [], private: [], outside: [], hosts: [] }, $addToSet: { runs: runId }, $set: { lastReadAt: new Date(at) } },
       { upsert: true, returnDocument: 'after' },
     );
-    const { _id, ...rest } = doc as Record<string, unknown>;
-    return { key: String(_id), ...rest } as RunReads;
+    return readsOf(doc as Record<string, unknown>);
   }
 
   async addRunReads(key: string, part: ReadsPart, at: string): Promise<void> {
@@ -299,16 +304,18 @@ export class MongoEngineStore implements EngineStore {
     await this.runReads.updateOne({ _id: key as never }, {
       $addToSet: { classes: { $each: part.classes }, hosts: { $each: part.hosts }, readRuns: { $each: part.readRuns ?? [] } },
       $push: { private: { $each: part.private, $slice: -PRINTS_KEPT }, outside: { $each: part.outside, $slice: -PRINTS_KEPT } },
-      $set: { lastReadAt: at },
+      $set: { lastReadAt: new Date(at) },
     } as never);
   }
 
   async getRunReadsOfRuns(runIds: readonly string[]): Promise<RunReads[]> {
     if (!runIds.length) return [];
-    return (await this.runReads.find({ runs: { $in: [...runIds] } }).toArray()).map((doc) => {
-      const { _id, ...rest } = doc as Record<string, unknown>;
-      return { key: String(_id), ...rest } as RunReads;
-    });
+    return (await this.runReads.find({ runs: { $in: [...runIds] } }).toArray()).map((doc) => readsOf(doc as Record<string, unknown>));
+  }
+
+  async dateRunReads(): Promise<number> {
+    const dated = await this.runReads.updateMany({ lastReadAt: { $type: 'string' } } as never, [{ $set: { lastReadAt: { $toDate: '$lastReadAt' } } }]);
+    return dated.modifiedCount;
   }
 
   async savePoisoningSignal(signal: PoisoningSignal): Promise<boolean> {
@@ -536,6 +543,12 @@ export class MongoEngineStore implements EngineStore {
     await this.actionProposals.replaceOne({ _id: id }, rest, { upsert: true });
   }
 
+  async moveActionProposal(from: readonly ActionStatus[], next: ActionProposal): Promise<boolean> {
+    const { _id: id, rest } = keyedDoc(next);
+    const moved = await this.actionProposals.replaceOne({ _id: id, ownerId: next.ownerId, status: { $in: [...from] } }, rest);
+    return moved.matchedCount === 1;
+  }
+
   async getExtensionSettings(ownerId: string): Promise<ExtensionSettings | undefined> {
     const doc = await this.extensionSettings.findOne({ _id: ownerId as never });
     if (!doc) return undefined;
@@ -579,6 +592,12 @@ export class MongoEngineStore implements EngineStore {
   async saveMcpRequest(request: McpRequest): Promise<void> {
     const { _id: id, rest } = keyedDoc(request);
     await this.mcpRequests.replaceOne({ _id: id }, rest, { upsert: true });
+  }
+
+  async moveMcpRequest(from: readonly McpRequestStatus[], next: McpRequest): Promise<boolean> {
+    const { _id: id, rest } = keyedDoc(next);
+    const moved = await this.mcpRequests.replaceOne({ _id: id, ownerId: next.ownerId, status: { $in: [...from] } }, rest);
+    return moved.matchedCount === 1;
   }
 
   async getProcedure(ownerId: string, id: string): Promise<ProcedureSource | undefined> {
