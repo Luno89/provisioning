@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import type { Database } from '../../platform/lib/db-interface.js';
-import type { AgentChange } from '../lib/agent-changes.js';
+import type { AgentChange, PromptComparison } from '../lib/agent-changes.js';
 import { AgentChangeService } from '../services/AgentChangeService.js';
 
 let db: Database;
@@ -53,6 +53,28 @@ export function agentChangeServiceBehaviour(make: () => Promise<Database>): void
       expect((await changes().pending('u1')).map((change) => change.id)).toEqual(['c1']);
       expect(await changes().dismiss('u1', 'c1')).toBe(true);
       expect(await changes().dismiss('u1', 'c2')).toBe(false);
+    });
+
+    it('shows the bench comparing it, then ready with what the comparison found, and no longer pending', async () => {
+      const comparison: PromptComparison = { runId: 'bench-1', checkedAt: '2026-12-11T10:00:00.000Z', scenarios: [], better: ['answers the DNS question'], worse: [] };
+      await db.checks.saveEvalRecord('evalAgentChanges', prompt({ status: 'proposed' }));
+      await changes().comparing('u1', 'c1');
+      expect((await changes().list('u1'))[0]).toMatchObject({ status: 'comparing' });
+      expect(await changes().settle('u1', 'c1', comparison)).toMatchObject({ status: 'ready', comparison });
+      expect((await changes().list('u1'))[0]).toMatchObject({ status: 'ready', comparison });
+      expect(await changes().pending('u1')).toEqual([]);
+    });
+
+    it('leaves a change the person already decided as it is when the bench compares or settles it, and anything not a prompt change', async () => {
+      await db.checks.saveEvalRecord('evalAgentChanges', prompt({ status: 'accepted' }));
+      await db.checks.saveEvalRecord('evalAgentChanges', request());
+      await changes().comparing('u1', 'c1');
+      await changes().comparing('u1', 'r1');
+      const comparison: PromptComparison = { checkedAt: '2026-12-11T10:00:00.000Z', scenarios: [], better: [], worse: [] };
+      expect(await changes().settle('u1', 'c1', comparison)).toBeUndefined();
+      expect(await changes().settle('u1', 'r1', comparison)).toBeUndefined();
+      expect(await changes().settle('u1', 'gone', comparison)).toBeUndefined();
+      expect((await changes().list('u1')).map((change) => [change.id, change.status]).sort()).toEqual([['c1', 'accepted'], ['r1', 'proposed']]);
     });
   });
 
