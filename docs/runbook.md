@@ -128,6 +128,9 @@ Any server running AlmaLinux 10 with SELinux enforcing, from any provider, that 
 
 On the dev box: `npm run release:check` (every release step, in rounds), then `npm run ship`, push `main`, then
 `npm run release`. It signs the tag, pushes it, waits for GitHub's Release workflow and checks the published image.
+The OVHcloud contract step (`test:ovh-live`) reads `OVH_CONTRACT_APPLICATION_KEY`, `OVH_CONTRACT_APPLICATION_SECRET`,
+`OVH_CONTRACT_CONSUMER_KEY` and `OVH_CONTRACT_SUBSIDIARY` from the environment `npm run release` runs in, as `ROOT_SSH` is, and
+refuses naming those missing.
 
 Root then moves at its next hourly look, or now: `bash scripts/root-node/release-watch.sh <tag>` on root, or
 `ROOT_SSH=<user@host> npm run release` from the dev box. Root refuses a tag not signed by a key in

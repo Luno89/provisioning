@@ -13,17 +13,14 @@ export interface OvhReach {
 
 const OWNER = 'contract';
 
-export function ovhPublicCloudContract(against: string, reach: (() => OvhReach) | { off: string }): void {
-  const runs = typeof reach === 'function';
-  const suite = runs ? describe : describe.skip;
-  suite(`OVHcloud's Public Cloud as root's backup target uses it, against ${against}${runs ? '' : ` (not run: ${reach.off})`}`, () => {
+export function ovhPublicCloudContract(against: string, reach: () => OvhReach): void {
+  describe(`OVHcloud's Public Cloud as root's backup target uses it, against ${against}`, () => {
     const states = new DependencyStates({ process: 'worker-host', described: ['ovhcloud', 'ovh-object-storage'], log: () => undefined });
     const made: MadeBackup[] = [];
     let reached: { target: OvhObjectStorage; client: OvhClient } | undefined;
 
     const at = (): { target: OvhObjectStorage; client: OvhClient } => {
       if (reached) return reached;
-      if (!runs) throw new Error(reach.off);
       const { account, fetch } = reach();
       reached = {
         target: new OvhObjectStorage({
