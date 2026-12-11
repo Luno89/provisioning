@@ -1,10 +1,12 @@
 import { randomBytes } from 'node:crypto';
 import { chmod, chown, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { connect as tlsConnect } from 'node:tls';
+import { connect as tlsConnect, type ConnectionOptions, type TLSSocket } from 'node:tls';
 import type { Connection } from '@temporalio/client';
 import protos from '@temporalio/proto';
 import { failureOf, stillDown } from '@koala/engine-core/failures';
+import { nodeStreams } from '@koala/engine-core/node-processes';
+import type { Streams } from '@koala/engine-core/processes';
 import { withScratch } from '@koala/engine-core/files';
 import { connectTemporal } from '@koala/engine-core/temporal';
 import { temporalJwks, temporalToken } from '@koala/engine-core/temporal-auth';
@@ -120,10 +122,14 @@ export function temporalJwksStep(target: string, key: () => string): Step<Compos
   };
 }
 
-function handshake(address: string, ca: Buffer): Promise<void> {
+export type TlsOpening = Pick<TLSSocket, 'end' | 'write' | 'destroy' | 'setTimeout' | 'on' | 'once'>;
+
+export type TlsDial = (options: ConnectionOptions, secured: () => void) => TlsOpening;
+
+function handshake(address: string, ca: Buffer, dial: TlsDial): Promise<void> {
   const split = address.lastIndexOf(':');
   return new Promise((resolve, reject) => {
-    const socket = tlsConnect({ host: address.slice(0, split), port: Number(address.slice(split + 1)), ca, ALPNProtocols: ['h2'] }, () => {
+    const socket = dial({ host: address.slice(0, split), port: Number(address.slice(split + 1)), ca, ALPNProtocols: ['h2'] }, () => {
       socket.end();
       resolve();
     });
@@ -141,12 +147,12 @@ const SETTINGS_FRAME = 4;
 const OPENING_LIMIT_MS = 10_000;
 const NO_GRPC_YET = 'its TLS handshake completes, but its gRPC connection did not open yet';
 
-function opensHttp2(address: string, ca: Buffer): Promise<void> {
+export function opensHttp2(address: string, ca: Buffer, dial: TlsDial): Promise<void> {
   const split = address.lastIndexOf(':');
   return new Promise((resolve, reject) => {
     let secured = false;
     let heard = Buffer.alloc(0);
-    const socket = tlsConnect({ host: address.slice(0, split), port: Number(address.slice(split + 1)), ca, ALPNProtocols: ['h2'] }, () => {
+    const socket = dial({ host: address.slice(0, split), port: Number(address.slice(split + 1)), ca, ALPNProtocols: ['h2'] }, () => {
       secured = true;
       socket.write(HTTP2_PREFACE);
     });
@@ -166,11 +172,11 @@ function opensHttp2(address: string, ca: Buffer): Promise<void> {
   });
 }
 
-async function whyNotConnected(address: string, ca: Buffer, err: unknown): Promise<Error> {
+export async function whyNotConnected(address: string, ca: Buffer, err: unknown, dial: TlsDial): Promise<Error> {
   const connecting = failureOf(err);
   if (connecting.kind === 'final') return err instanceof Error ? err : new Error(String(err));
   try {
-    await handshake(address, ca);
+    await handshake(address, ca, dial);
   } catch (refused) {
     return refusedHandshake(refused);
   }
@@ -179,19 +185,19 @@ async function whyNotConnected(address: string, ca: Buffer, err: unknown): Promi
 
 export const TEMPORAL_SYSTEM_QUEUE = 'temporal-sys-tq-scanner-taskqueue-0';
 
-const dialOf = (temporal: TemporalAt, role?: 'read') => temporalDial(TEMPORAL_SUBJECT, { temporal: { address: temporal.address, namespace: temporal.namespace, caPath: join(temporal.tlsDir, 'ca.crt') }, keys: { temporal: temporal.key() } }, role);
+export const dialOf = (temporal: TemporalAt, role?: 'read') => temporalDial(TEMPORAL_SUBJECT, { temporal: { address: temporal.address, namespace: temporal.namespace, caPath: join(temporal.tlsDir, 'ca.crt') }, keys: { temporal: temporal.key() } }, role);
 
-const systemAdmin = (temporal: TemporalAt): string => temporalToken(temporal.key(), { subject: TEMPORAL_SUBJECT, namespace: TEMPORAL_SYSTEM_NAMESPACE, role: 'admin' });
+export const systemAdmin = (temporal: TemporalAt): string => temporalToken(temporal.key(), { subject: TEMPORAL_SUBJECT, namespace: TEMPORAL_SYSTEM_NAMESPACE, role: 'admin' });
 
 export function temporalAnswers(temporal: TemporalAt): () => Promise<StepState> {
   return async () => {
     const dial = dialOf(temporal, 'read');
-    await opensHttp2(temporal.address, Buffer.from(dial.tls.ca));
+    await opensHttp2(temporal.address, Buffer.from(dial.tls.ca), tlsConnect);
     let connection: Connection;
     try {
       connection = await connectTemporal(dial, 'client');
     } catch (err) {
-      throw await whyNotConnected(temporal.address, Buffer.from(dial.tls.ca), err);
+      throw await whyNotConnected(temporal.address, Buffer.from(dial.tls.ca), err, tlsConnect);
     }
     try {
       await connection.workflowService.getSystemInfo({});
@@ -231,17 +237,24 @@ export function temporalSetUpStep<Context>(temporal: TemporalAt): Step<Context> 
 
 const REGISTERED = protos.temporal.api.enums.v1.NamespaceState.NAMESPACE_STATE_REGISTERED;
 
+export interface NamespacesPage {
+  namespaces: ReadonlyArray<{ namespaceInfo?: { name?: string | null; state?: protos.temporal.api.enums.v1.NamespaceState | null } | null }>;
+  nextPageToken: Uint8Array;
+}
+
+export function registeredOn(page: NamespacesPage): { names: string[]; next?: Uint8Array } {
+  const names = page.namespaces.flatMap((one) => (one.namespaceInfo?.name && one.namespaceInfo.state === REGISTERED ? [one.namespaceInfo.name] : []));
+  return page.nextPageToken.length > 0 ? { names, next: page.nextPageToken } : { names };
+}
+
 async function namespacesOf(connection: Connection): Promise<string[]> {
   const names: string[] = [];
-  let nextPageToken: Uint8Array | undefined;
+  let next: Uint8Array | undefined;
   do {
-    const page = await connection.workflowService.listNamespaces({ pageSize: 100, ...(nextPageToken ? { nextPageToken } : {}) });
-    for (const one of page.namespaces) {
-      const name = one.namespaceInfo?.name;
-      if (name && one.namespaceInfo?.state === REGISTERED) names.push(name);
-    }
-    nextPageToken = page.nextPageToken.length > 0 ? page.nextPageToken : undefined;
-  } while (nextPageToken);
+    const page = registeredOn(await connection.workflowService.listNamespaces({ pageSize: 100, ...(next ? { nextPageToken: next } : {}) }));
+    names.push(...page.names);
+    next = page.next;
+  } while (next);
   return names;
 }
 
@@ -306,7 +319,7 @@ async function closeFront(folder: string): Promise<void> {
   await front?.close();
 }
 
-export function temporalProcess(place: TemporalProcessPlace): TemporalProcess {
+export function temporalProcess(place: TemporalProcessPlace, streams: Streams = nodeStreams, front: typeof tlsInFrontOf = tlsInFrontOf): TemporalProcess {
   const { binary, folder, port } = place;
   const key = randomBytes(32).toString('hex');
   let server: ProcessProvider | undefined;
@@ -333,11 +346,11 @@ export function temporalProcess(place: TemporalProcessPlace): TemporalProcess {
     running: async (ctx) => (server && fronts.has(folder) ? server.running(ctx) : { done: false, why: 'the test Temporal is not started' }),
     async start(ctx, progress) {
       await mkdir(folder, { recursive: true });
-      server = processProvider({ name: 'temporal', command: binary, args: ['server', 'start-dev', '--ip', '127.0.0.1', '--port', port, '--headless', '--log-level', 'warn', '--db-filename', databaseOf(folder)], env: runOwnedEnv() });
+      server = processProvider({ name: 'temporal', command: binary, args: ['server', 'start-dev', '--ip', '127.0.0.1', '--port', port, '--headless', '--log-level', 'warn', '--db-filename', databaseOf(folder)], env: runOwnedEnv() }, streams);
       server.onEnded((why) => { for (const listener of listeners) listener(`the test Temporal ended while the run needed it: ${why}`); });
       await server.start(ctx, progress);
       const tlsDir = tlsDirOf(folder);
-      fronts.set(folder, await tlsInFrontOf(`127.0.0.1:${port}`, { cert: await readFile(join(tlsDir, 'server.crt'), 'utf8'), key: await readFile(join(tlsDir, 'server.key'), 'utf8') }, Number(place.front)));
+      fronts.set(folder, await front(`127.0.0.1:${port}`, { cert: await readFile(join(tlsDir, 'server.crt'), 'utf8'), key: await readFile(join(tlsDir, 'server.key'), 'utf8') }, Number(place.front)));
     },
     async ended(ctx, progress) {
       const why = server ? await server.ended(ctx, progress) : undefined;
@@ -368,13 +381,8 @@ const forwarding = (progress: Progress): Reporter => ({
   failed: () => undefined,
 });
 
-export type TemporalProcessStep<Context> = TemporalStep<Context> & Required<Pick<Step<Context>, 'remove'>>;
-
-export function temporalProcessStep<Context extends ComposeContext = ComposeContext>(temporal: TemporalProcess): TemporalProcessStep<Context> {
-  const parts: Step<Context>[] = [temporalTlsStep(temporal.at.tlsDir), temporalStep<Context>(temporal, temporal.at), temporalSetUpStep<Context>(temporal.at)];
+export function stepsAsOne<Context>(parts: readonly Step<Context>[]): Pick<Step<Context>, 'check' | 'apply'> {
   return {
-    id: 'temporal',
-    title: `${TEMPORAL_TITLE}, with its namespace ${temporal.at.namespace}`,
     async check(ctx, progress) {
       for (const part of parts) {
         const state = await part.check(ctx, progress);
@@ -383,6 +391,16 @@ export function temporalProcessStep<Context extends ComposeContext = ComposeCont
       return { done: true };
     },
     apply: (ctx, progress) => runSteps(parts, ctx, forwarding(progress)),
+  };
+}
+
+export type TemporalProcessStep<Context> = TemporalStep<Context> & Required<Pick<Step<Context>, 'remove'>>;
+
+export function temporalProcessStep<Context extends ComposeContext = ComposeContext>(temporal: TemporalProcess): TemporalProcessStep<Context> {
+  return {
+    id: 'temporal',
+    title: `${TEMPORAL_TITLE}, with its namespace ${temporal.at.namespace}`,
+    ...stepsAsOne<Context>([temporalTlsStep(temporal.at.tlsDir), temporalStep<Context>(temporal, temporal.at), temporalSetUpStep<Context>(temporal.at)]),
     wipe: temporalWipe(temporal.at),
     remove: (ctx, progress) => temporal.remove(ctx, progress),
   };

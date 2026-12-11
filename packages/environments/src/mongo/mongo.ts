@@ -1,6 +1,8 @@
 import { mkdir, readFile, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { bytes, composedEnvironment, freeAt, processProvider, serviceStep, type ComposeContext, type ComposeProject, type ProcessProvider, type Progress, type Provider, type ServiceContext, type Step, type StepState, type WipeScope } from '@koala/provision';
+import { nodeStreams } from '@koala/engine-core/node-processes';
+import type { Streams } from '@koala/engine-core/processes';
 import { mongoClientFor } from './client.js';
 import { ensureReplicaSet, replicaSetProblem } from './replica-set.js';
 import { argumentAfter, commandLineOf, processNaming, stopHeld, type CommandLine, type PlacedProcess } from '../held.js';
@@ -110,7 +112,7 @@ async function stopHolder(place: MongoPlace, progress: Progress): Promise<boolea
   return true;
 }
 
-export function mongoProcess(place: MongoPlace, options: MongoProcessOptions = {}): MongoProcess {
+export function mongoProcess(place: MongoPlace, options: MongoProcessOptions = {}, streams: Streams = nodeStreams): MongoProcess {
   const { binary, dbPath, port } = place;
   let mongod: ProcessProvider | undefined;
   const listeners: Array<(why: string) => void> = [];
@@ -131,7 +133,7 @@ export function mongoProcess(place: MongoPlace, options: MongoProcessOptions = {
       } catch (err) {
         throw new Error(`the test Mongo could not start: ${err instanceof Error ? err.message : String(err)} ${await disk(dbPath)}`, { cause: err });
       }
-      mongod = processProvider({ name: 'mongod', command: binary, args: ['--port', port, '--dbpath', dbPath, ...(options.standalone ? [] : ['--replSet', options.replSet ?? 'rs0']), '--bind_ip', '127.0.0.1', '--nounixsocket', '--wiredTigerCacheSizeGB', String(MONGO_PROCESS_CACHE_GB), '--wiredTigerEngineConfigString', MONGO_PROCESS_ENGINE], env: runOwnedEnv() });
+      mongod = processProvider({ name: 'mongod', command: binary, args: ['--port', port, '--dbpath', dbPath, ...(options.standalone ? [] : ['--replSet', options.replSet ?? 'rs0']), '--bind_ip', '127.0.0.1', '--nounixsocket', '--wiredTigerCacheSizeGB', String(MONGO_PROCESS_CACHE_GB), '--wiredTigerEngineConfigString', MONGO_PROCESS_ENGINE], env: runOwnedEnv() }, streams);
       mongod.onEnded((why) => {
         void disk(dbPath).then((where) => { for (const listener of listeners) listener(`the test Mongo ended while the run needed it: ${why} ${where}`); });
       });
@@ -164,7 +166,7 @@ export function mongoProcess(place: MongoPlace, options: MongoProcessOptions = {
 export type MongoProcessStep<Context> = MongoStep<Context> & Required<Pick<Step<Context>, 'remove'>>;
 
 export function mongoProcessStep<Context extends ServiceContext = ServiceContext>(mongo: MongoProcess): MongoProcessStep<Context> {
-  return { ...mongoStep<Context>(mongo, () => mongo.address()), remove: (ctx, progress) => mongo.remove(ctx, progress) };
+  return { ...mongoStep<Context>(mongo, mongo.address), remove: (ctx, progress) => mongo.remove(ctx, progress) };
 }
 
 export const MONGO_DESCRIPTION = 'mongo';

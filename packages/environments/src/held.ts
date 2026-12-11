@@ -1,6 +1,7 @@
-import { spawn } from 'node:child_process';
 import { readdir, readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
+import { nodeProcesses } from '@koala/engine-core/node-processes';
+import { ProcessNotStarted, type ProcessResult, type Processes } from '@koala/engine-core/processes';
 import type { Progress, Provider, ServiceContext } from '@koala/provision';
 import { RECORD } from './applied.js';
 import { alive, gone, notOurs, ranBy, readOr, RUN_VARIABLE } from './run.js';
@@ -24,17 +25,19 @@ export async function processNaming(names: (cmdline: CommandLine) => boolean): P
   return undefined;
 }
 
-export function processEnded(pid: number, what: string): Promise<void> {
-  return new Promise((done, failed) => {
-    const child = spawn('waitpid', ['--exited', String(pid)], { stdio: ['ignore', 'ignore', 'pipe'] });
-    let said = '';
-    child.stderr.on('data', (chunk: Buffer) => { said += chunk.toString(); });
-    child.once('error', (err: NodeJS.ErrnoException) => failed(err.code === 'ENOENT' ? new Error(`waitpid is not installed (util-linux gives it), so the end of ${what}, cannot be waited for`) : err));
-    child.once('close', (code, signal) => (code === 0 ? done() : failed(new Error(`waitpid ended (${code ?? signal}) waiting for the end of ${what}${said.trim() ? `: ${said.trim()}` : ''}`))));
-  });
+export async function processEnded(pid: number, what: string, processes: Processes = nodeProcesses): Promise<void> {
+  let ended: ProcessResult;
+  try {
+    ended = await processes.run({ command: 'waitpid', args: ['--exited', String(pid)] });
+  } catch (err) {
+    if (err instanceof ProcessNotStarted && err.code === 'ENOENT') throw new Error(`waitpid is not installed (util-linux gives it), so the end of ${what}, cannot be waited for`, { cause: err });
+    throw err;
+  }
+  const said = ended.stderr.trim();
+  if (ended.code !== 0) throw new Error(`waitpid ended (${ended.signal ?? ended.code}) waiting for the end of ${what}${said ? `: ${said}` : ''}`);
 }
 
-async function runFolderHolding(place: string): Promise<{ pid: number; started: string } | undefined> {
+export async function runFolderHolding(place: string): Promise<{ pid: number; started: string } | undefined> {
   for (let at = dirname(place); at !== dirname(at); at = dirname(at)) {
     const record = await readOr(() => readFile(join(at, RECORD), 'utf8'), gone);
     if (record !== undefined) return JSON.parse(record) as { pid: number; started: string };

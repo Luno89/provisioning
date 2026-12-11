@@ -1,13 +1,17 @@
+import { EventEmitter } from 'node:events';
 import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
+import type { ConnectionOptions } from 'node:tls';
 import { describe, expect, it } from 'vitest';
-import { runSteps, type Command } from '@koala/provision';
+import protos from '@temporalio/proto';
+import { recordingProcesses } from '@koala/engine-core/testing/processes';
+import { runSteps, StepFailed, type Command, type Step } from '@koala/provision';
 import { fakeCommands, memoryReporter } from '@koala/provision/testing';
 import { temporalJwks } from '@koala/engine-core/temporal-auth';
 import { scratch } from '../../testing/scratch.js';
 import type { WorldContext } from '../registry.js';
-import { temporal, temporalHolderOf, temporalJwksStep, temporalProcess, temporalProcessStep, temporalTlsStep, type TemporalProcessPlace } from './temporal.js';
+import { dialOf, opensHttp2, registeredOn, stepsAsOne, systemAdmin, temporal, temporalHolderOf, temporalJwksStep, temporalPlaceOf, temporalProcess, temporalProcessStep, temporalTlsStep, whyNotConnected, type TemporalProcessPlace, type TlsDial, type TlsOpening } from './temporal.js';
 
 const KEY = 'k'.repeat(64);
 const { folder } = scratch('koala-temporal-', {});
@@ -83,6 +87,216 @@ describe('the key Temporal checks Koala\'s tokens with', () => {
   });
 });
 
+class Opening extends EventEmitter {
+  readonly written: Buffer[] = [];
+  ended = false;
+  destroyed = false;
+  idleAfter: number | undefined;
+  idle: (() => void) | undefined;
+  secured: () => void = () => undefined;
+  write(data: Buffer): boolean { this.written.push(data); return true; }
+  end(): this { this.ended = true; return this; }
+  destroy(): this { this.destroyed = true; return this; }
+  setTimeout(after: number, then: () => void): this { this.idleAfter = after; this.idle = then; return this; }
+}
+
+const dialling = () => {
+  const asked: ConnectionOptions[] = [];
+  const socket = new Opening();
+  const dial: TlsDial = (options, secured) => { asked.push(options); socket.secured = secured; return socket as unknown as TlsOpening; };
+  return { asked, socket, dial };
+};
+
+const CA = Buffer.from('its CA\n');
+const SETTINGS = Buffer.from([0, 0, 0, 4, 0, 0, 0, 0, 0]);
+const NO_GRPC_YET = 'its TLS handshake completes, but its gRPC connection did not open yet';
+const failedWith = (code: string, message = code) => Object.assign(new Error(message), { code });
+const settled = async (running: Promise<unknown>): Promise<unknown> => running.then(() => 'resolved', (err: unknown) => err);
+const stillDownSaying = (said: string): unknown => expect.objectContaining({ name: 'DependencyStillDown', message: said });
+
+describe('the place a Temporal description is recorded with', () => {
+  it('names the binary, folder, port and TLS front\'s port alone, whatever else a place carries', () => {
+    expect(temporalPlaceOf({ binary: '/b/temporal', folder: '/f', port: '7299', front: '7298', other: 'x' })).toEqual({ binary: '/b/temporal', folder: '/f', port: '7299', front: '7298' });
+  });
+
+  it('refuses a place that lacks one, naming what is missing', () => {
+    expect(() => temporalPlaceOf({ binary: '/b/temporal', port: '7299' })).toThrow(/^a Temporal process is placed by its binary, folder, port and TLS front's port; \{"binary":"\/b\/temporal","port":"7299"\} lacks folder, front$/);
+  });
+});
+
+const claimsOf = (token: string): { sub: string; permissions: string[] } => JSON.parse(Buffer.from(token.split('.')[1]!, 'base64url').toString()) as { sub: string; permissions: string[] };
+
+describe('how Koala\'s root services sign in to a Temporal', () => {
+  const at = async () => {
+    const tlsDir = await folder();
+    writeFileSync(join(tlsDir, 'ca.crt'), 'its CA\n');
+    return { address: '127.0.0.1:7298', namespace: 'koala', tlsDir, key: () => KEY };
+  };
+
+  it('dials its address trusting the CA in its TLS folder, signed as the root services for its namespace, writing unless only reading is asked', async () => {
+    const temporal = await at();
+    const writing = dialOf(temporal);
+    expect(writing.address).toBe('127.0.0.1:7298');
+    expect(Buffer.from(writing.tls.ca).toString()).toBe('its CA\n');
+    expect('apiKey' in writing.auth && claimsOf(writing.auth.apiKey())).toMatchObject({ sub: 'koala-root-services', permissions: ['koala:write'] });
+    const reading = dialOf(temporal, 'read');
+    expect('apiKey' in reading.auth && claimsOf(reading.auth.apiKey())).toMatchObject({ sub: 'koala-root-services', permissions: ['koala:read'] });
+  });
+
+  it('wipes as the admin of Temporal\'s own system namespace', async () => {
+    expect(claimsOf(systemAdmin(await at()))).toMatchObject({ sub: 'koala-root-services', permissions: ['temporal-system:admin'] });
+  });
+});
+
+describe('a page of the namespaces Temporal lists', () => {
+  const { NAMESPACE_STATE_REGISTERED, NAMESPACE_STATE_DEPRECATED, NAMESPACE_STATE_DELETED } = protos.temporal.api.enums.v1.NamespaceState;
+
+  it('names the namespaces registered on it, leaving out those deprecated, deleted or nameless', () => {
+    expect(registeredOn({
+      namespaces: [
+        { namespaceInfo: { name: 'koala', state: NAMESPACE_STATE_REGISTERED } },
+        { namespaceInfo: { name: 'old', state: NAMESPACE_STATE_DEPRECATED } },
+        { namespaceInfo: { name: 'gone', state: NAMESPACE_STATE_DELETED } },
+        { namespaceInfo: { name: '', state: NAMESPACE_STATE_REGISTERED } },
+        { namespaceInfo: null },
+        { namespaceInfo: { name: 'temporal-system', state: NAMESPACE_STATE_REGISTERED } },
+      ],
+      nextPageToken: new Uint8Array(),
+    })).toEqual({ names: ['koala', 'temporal-system'] });
+  });
+
+  it('says where the next page starts while Temporal gives one', () => {
+    expect(registeredOn({ namespaces: [], nextPageToken: Uint8Array.from([7, 1]) })).toEqual({ names: [], next: Uint8Array.from([7, 1]) });
+  });
+});
+
+describe('steps run as one', () => {
+  const part = (id: string, done: boolean, says: string[] = [], fails?: string): Step<WorldContext> => ({
+    id,
+    title: `the ${id} part`,
+    check: async () => (done ? { done: true } : { done: false, why: `${id} is not there` }),
+    apply: async (_ctx, progress) => {
+      for (const line of says) progress.line(line);
+      if (fails) throw new Error(fails);
+      done = true;
+    },
+  });
+  const ctx: WorldContext = { commands: openssl() };
+
+  it('is done once every part is, and otherwise names the first part that is not and why', async () => {
+    const one = stepsAsOne([part('first', true), part('second', false), part('third', false)]);
+    expect(await one.check(ctx)).toEqual({ done: false, why: 'the second part: second is not there' });
+    expect(await stepsAsOne([part('first', true)]).check(ctx)).toEqual({ done: true });
+  });
+
+  it('applies the parts not done in order, passing on only what they say', async () => {
+    const said: string[] = [];
+    await stepsAsOne([part('first', true, ['never said']), part('second', false, ['made the second']), part('third', false, ['made the third'])]).apply(ctx, { line: (text) => { said.push(text); } });
+    expect(said).toEqual(['made the second', 'made the third']);
+  });
+
+  it('fails as the part that failed, after passing on what it said', async () => {
+    const said: string[] = [];
+    const failed = await stepsAsOne([part('first', false, ['trying the first'], 'the disk is full'), part('second', false, ['never said'])]).apply(ctx, { line: (text) => { said.push(text); } }).then(() => undefined, (err: unknown) => err);
+    expect(failed).toBeInstanceOf(StepFailed);
+    expect((failed as StepFailed).message).toBe('the first part (first): the disk is full');
+    expect(said).toEqual(['trying the first']);
+  });
+});
+
+describe('whether Temporal opens a gRPC connection', () => {
+  it('dials its address over TLS for HTTP/2, trusting its CA, writes HTTP/2\'s preface once secured, and opens when its first frame is HTTP/2\'s settings, however it arrives', async () => {
+    const { asked, socket, dial } = dialling();
+    const opening = opensHttp2('127.0.0.1:7233', CA, dial);
+    expect(asked).toEqual([{ host: '127.0.0.1', port: 7233, ca: CA, ALPNProtocols: ['h2'] }]);
+    socket.secured();
+    expect(Buffer.concat(socket.written).subarray(0, 24).toString()).toBe('PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n');
+    socket.emit('data', SETTINGS.subarray(0, 4));
+    expect(socket.destroyed).toBe(false);
+    socket.emit('data', SETTINGS.subarray(4));
+    expect(await settled(opening)).toBe('resolved');
+    expect(socket.destroyed).toBe(true);
+  });
+
+  it('is still down when its first frame is not HTTP/2\'s settings', async () => {
+    const { socket, dial } = dialling();
+    const opening = opensHttp2('127.0.0.1:7233', CA, dial);
+    socket.secured();
+    socket.emit('data', Buffer.from([0, 0, 0, 7, 0, 0, 0, 0, 0]));
+    expect(await settled(opening)).toEqual(stillDownSaying(`${NO_GRPC_YET}: its first frame is not HTTP/2's settings`));
+  });
+
+  it('is still down, saying what failed, when the connection fails after its handshake or closes', async () => {
+    const failing = dialling();
+    const failed = opensHttp2('127.0.0.1:7233', CA, failing.dial);
+    failing.socket.secured();
+    failing.socket.emit('error', failedWith('ECONNRESET', 'read ECONNRESET'));
+    expect(await settled(failed)).toEqual(stillDownSaying(`${NO_GRPC_YET}: read ECONNRESET`));
+    const closing = dialling();
+    const closed = opensHttp2('127.0.0.1:7233', CA, closing.dial);
+    closing.socket.secured();
+    closing.socket.emit('close');
+    expect(await settled(closed)).toEqual(stillDownSaying(`${NO_GRPC_YET}: it closed the connection after the handshake`));
+  });
+
+  it('is still down while nothing takes the connection, and refused for good when its certificate is', async () => {
+    const refusing = dialling();
+    const refused = opensHttp2('127.0.0.1:7233', CA, refusing.dial);
+    refusing.socket.emit('error', failedWith('ECONNREFUSED', 'connect ECONNREFUSED 127.0.0.1:7233'));
+    expect(await settled(refused)).toEqual(stillDownSaying('it takes no connections yet: it refused the connection (ECONNREFUSED)'));
+    const untrusted = dialling();
+    const distrusted = opensHttp2('127.0.0.1:7233', CA, untrusted.dial);
+    untrusted.socket.emit('error', failedWith('SELF_SIGNED_CERT_IN_CHAIN', 'self-signed certificate in certificate chain'));
+    const final = await settled(distrusted);
+    expect(final).toBeInstanceOf(Error);
+    expect((final as Error).name).toBe('Error');
+    expect((final as Error).message).toBe('Temporal\'s certificate is refused: self-signed certificate in certificate chain');
+  });
+
+  it('gives up on this attempt after the ten seconds a connection may take to open, saying how far it got', async () => {
+    const silent = dialling();
+    const unanswered = opensHttp2('127.0.0.1:7233', CA, silent.dial);
+    expect(silent.socket.idleAfter).toBe(10_000);
+    silent.socket.idle!();
+    expect(await settled(unanswered)).toEqual(stillDownSaying('it takes no connections yet: nothing came within the 10 s a connection may take to open'));
+    expect(silent.socket.destroyed).toBe(true);
+    const secured = dialling();
+    const quiet = opensHttp2('127.0.0.1:7233', CA, secured.dial);
+    secured.socket.secured();
+    secured.socket.idle!();
+    expect(await settled(quiet)).toEqual(stillDownSaying(`${NO_GRPC_YET}: nothing came within the 10 s a connection may take to open`));
+  });
+});
+
+describe('why Temporal\'s client did not connect', () => {
+  it('is the client\'s own failure when it is final, without dialling again', async () => {
+    const { asked, dial } = dialling();
+    const refused = new Error('7 PERMISSION_DENIED: Request unauthorized.');
+    expect(await whyNotConnected('127.0.0.1:7233', CA, refused, dial)).toBe(refused);
+    expect(asked).toEqual([]);
+  });
+
+  it('is that gRPC does not answer yet when a TLS handshake to it completes, the handshake then ended', async () => {
+    const { asked, socket, dial } = dialling();
+    const why = whyNotConnected('127.0.0.1:7233', CA, failedWith('ECONNRESET'), dial);
+    expect(asked).toEqual([{ host: '127.0.0.1', port: 7233, ca: CA, ALPNProtocols: ['h2'] }]);
+    socket.secured();
+    expect(await why).toEqual(stillDownSaying(`${NO_GRPC_YET}: the connection to it was cut off (ECONNRESET)`));
+    expect(socket.ended).toBe(true);
+  });
+
+  it('is what refused the handshake when one fails: still down while nothing takes connections, for good when its certificate is refused', async () => {
+    const closed = dialling();
+    const notYet = whyNotConnected('127.0.0.1:7233', CA, failedWith('ECONNRESET'), closed.dial);
+    closed.socket.emit('error', failedWith('ECONNREFUSED'));
+    expect(await notYet).toEqual(stillDownSaying('it takes no connections yet: it refused the connection (ECONNREFUSED)'));
+    const untrusted = dialling();
+    const never = whyNotConnected('127.0.0.1:7233', CA, failedWith('ECONNRESET'), untrusted.dial);
+    untrusted.socket.emit('error', failedWith('CERT_HAS_EXPIRED', 'certificate has expired'));
+    expect(await never).toEqual(expect.objectContaining({ name: 'Error', message: 'Temporal\'s certificate is refused: certificate has expired' }));
+  });
+});
+
 describe('a test Temporal process before it is started', () => {
   const ctx: WorldContext = { commands: openssl() };
   const quiet = { line: () => undefined };
@@ -124,6 +338,52 @@ describe('a test Temporal process before it is started', () => {
     await temporalProcess(place).stop(ctx, progress);
     expect(existsSync(place.folder)).toBe(true);
     expect(said).toEqual([`no test Temporal was running for ${place.folder}, its data kept`]);
+  });
+
+  const certified = async (place: TemporalProcessPlace): Promise<void> => {
+    await mkdir(join(place.folder, 'tls'), { recursive: true });
+    writeFileSync(join(place.folder, 'tls', 'server.crt'), 'its certificate\n');
+    writeFileSync(join(place.folder, 'tls', 'server.key'), 'its key\n');
+  };
+
+  const fronted = () => {
+    const opened: Array<{ target: string; certificate: { cert: string; key: string }; port: number; closed: boolean }> = [];
+    const front = async (target: string, certificate: { cert: string; key: string }, port: number) => {
+      const one = { target, certificate, port, closed: false };
+      opened.push(one);
+      return { address: `127.0.0.1:${port}`, close: async () => { one.closed = true; } };
+    };
+    return { opened, front };
+  };
+
+  it('runs Temporal\'s dev server on loopback with its database in its folder, behind a TLS front with its own certificate, and stops both with its data kept', async () => {
+    const place = await placed();
+    await certified(place);
+    const streams = recordingProcesses(() => ({ runsUntilStopped: true }));
+    const { opened, front } = fronted();
+    const temporal = temporalProcess(place, streams, front);
+    await temporal.start(ctx, quiet);
+    expect(streams.ran[0]?.command).toBe('/nowhere/temporal');
+    expect(streams.ran[0]?.args).toEqual(['server', 'start-dev', '--ip', '127.0.0.1', '--port', '7299', '--headless', '--log-level', 'warn', '--db-filename', join(place.folder, 'temporal.db')]);
+    expect(opened).toEqual([{ target: '127.0.0.1:7299', certificate: { cert: 'its certificate\n', key: 'its key\n' }, port: 7298, closed: false }]);
+    expect(await temporal.running(ctx)).toEqual({ done: true });
+    expect(temporal.pid()).toEqual(expect.any(Number));
+    const { said, progress } = lines();
+    await temporal.stop(ctx, progress);
+    expect(streams.recorded[0]?.stoppedWith).toBe('SIGTERM');
+    expect(opened[0]?.closed).toBe(true);
+    expect(await temporal.running(ctx)).toEqual({ done: false, why: 'the test Temporal is not started' });
+    expect(said).toEqual([`stopped the test Temporal, its data kept in ${place.folder}`]);
+    expect(existsSync(place.folder)).toBe(true);
+  });
+
+  it('tells whoever listens when its server ends while the run needs it, with what it last said', async () => {
+    const place = await placed();
+    await certified(place);
+    const temporal = temporalProcess(place, recordingProcesses(() => ({ code: 1, stderr: 'database is locked\n' })), fronted().front);
+    const heard = new Promise<string>((done) => { temporal.onEnded(done); });
+    await temporal.start(ctx, quiet);
+    expect(await heard).toBe('the test Temporal ended while the run needed it: temporal exited with 1 (last said: database is locked)');
   });
 
   it('is removed with its data, through the step its recorded place describes', async () => {

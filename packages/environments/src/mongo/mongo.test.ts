@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs';
 import { chmod, mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { recordingProcesses } from '@koala/engine-core/testing/processes';
 import { fakeCommands } from '@koala/provision/testing';
 import { scratch } from '../../testing/scratch.js';
 import type { WorldContext } from '../registry.js';
@@ -62,6 +63,39 @@ describe('a test Mongo process before it is started', () => {
     await mongo.step(place).remove(ctx, progress);
     expect(existsSync(place.dbPath)).toBe(false);
     expect(said).toEqual([`stopped the test Mongo and removed ${place.dbPath}`]);
+  });
+
+  it('runs mongod at its folder as a replica set on loopback alone, and stops it with its data kept', async () => {
+    const place = await placed();
+    const streams = recordingProcesses(() => ({ runsUntilStopped: true }));
+    const mongo = mongoProcess(place, {}, streams);
+    await mongo.start(ctx, quiet);
+    expect(streams.ran[0]?.command).toBe('/nowhere/mongod');
+    expect(streams.ran[0]?.args).toEqual(['--port', '27999', '--dbpath', place.dbPath, '--replSet', 'rs0', '--bind_ip', '127.0.0.1', '--nounixsocket', '--wiredTigerCacheSizeGB', '0.25', '--wiredTigerEngineConfigString', 'file_manager=(close_idle_time=5,close_scan_interval=2)']);
+    expect(await mongo.running(ctx)).toEqual({ done: true });
+    expect(mongo.pid()).toEqual(expect.any(Number));
+    const { said, progress } = lines();
+    await mongo.stop(ctx, progress);
+    expect(streams.recorded[0]?.stoppedWith).toBe('SIGTERM');
+    expect(said).toEqual([`stopped the test Mongo, its data kept in ${place.dbPath}`]);
+    expect(existsSync(place.dbPath)).toBe(true);
+  });
+
+  it('runs on its own when asked to stand alone, under the replica set name it is given otherwise', async () => {
+    const alone = recordingProcesses(() => ({ runsUntilStopped: true }));
+    await mongoProcess(await placed(), { standalone: true }, alone).start(ctx, quiet);
+    expect(alone.ran[0]?.args).not.toContain('--replSet');
+    const named = recordingProcesses(() => ({ runsUntilStopped: true }));
+    await mongoProcess(await placed(), { replSet: 'koala' }, named).start(ctx, quiet);
+    expect(named.ran[0]?.args).toEqual(expect.arrayContaining(['--replSet', 'koala']));
+  });
+
+  it('tells whoever listens when mongod ends while the run needs it, with what it last said and the room on the disk where it writes', async () => {
+    const place = await placed();
+    const mongo = mongoProcess(place, {}, recordingProcesses(() => ({ code: 48, stderr: 'starting\naddress already in use\n' })));
+    const heard = new Promise<string>((done) => { mongo.onEnded(done); });
+    await mongo.start(ctx, quiet);
+    expect(await heard).toMatch(new RegExp(`^the test Mongo ended while the run needed it: mongod exited with 48 \\(last said: starting \\| address already in use\\) \\(disk where it writes: ${place.dbPath}, [\\d.]+ [KMGT]?i?B free\\)$`));
   });
 
   it('cannot start where its folder cannot be made, saying why and how much room the disk under it has', async () => {
