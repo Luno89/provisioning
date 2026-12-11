@@ -9,7 +9,7 @@ services:
       REGISTRY_HTTP_DEBUG_ADDR: 0.0.0.0:5002
       REGISTRY_HTTP_DEBUG_PROMETHEUS_ENABLED: "true"
     ports:
-      - "${PLATFORM_BIND:-127.0.0.1}:5000:5000"
+      - "127.0.0.1:5000:5000"
       - "127.0.0.1:5005:5002"
     volumes:
       - registry-data:/var/lib/registry

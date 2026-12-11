@@ -233,12 +233,6 @@ if [ "$LAB" -eq 1 ]; then
   ok "this host and its tailscaled trust Caddy's own certificate authority (${LAB_CA})"
 fi
 
-for port in 27017 7233 8233 8080 9090 50443 2525; do
-  if ss -ltnH "( sport = :$port )" | awk '{print $4}' | grep -qv '^127\.0\.0\.1:'; then
-    die "port $port is listening beyond 127.0.0.1 — check PLATFORM_BIND in $COMPOSE_ENV before going further"
-  fi
-done
-ok "Mongo, Temporal and Headscale listen on 127.0.0.1 only"
 
 step "Setting up email"
 until docker exec nowrinkles-mail test -s /var/lib/dkim/koala.txt; do sleep 1; done
@@ -283,6 +277,9 @@ set_env INSTANCE_REGISTRY "${ROOT_MESH_IP}:5001"
 npx tsx apps/backend/src/scripts/root-services.ts --compose "docker compose" registry \
   || die "the image registry did not start; the step that failed says why above"
 ok "machines pull from ${ROOT_MESH_IP}:5001 over the mesh; root pushes to 127.0.0.1:5000"
+. scripts/root-node/listening.sh
+listens_privately "$ROOT_MESH_IP" || die "root answers beyond loopback and the mesh on a port only its own processes may use; see above"
+ok "Mongo, Temporal, Headscale and the registry listen on 127.0.0.1, machines read the registry on ${ROOT_MESH_IP} alone"
 
 # Nothing seeds the catalogues at server start any more, and this host never runs setup.sh — so
 # without this a fresh VPS comes up with no tools, personas, packs or tree types. Idempotent: a

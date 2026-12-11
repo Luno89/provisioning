@@ -38,6 +38,7 @@ const PATH_STUBS: Record<string, string[]> = {
     '  *) ran "docker $*" ;;',
     'esac',
   ],
+  ss: ['args="$*"; port="${args##*:}"; port="${port%% )}"; for entry in ${STUB_LISTENING:-}; do [ "${entry%%=*}" = "$port" ] && echo "LISTEN 0 4096 ${entry#*=} 0.0.0.0:*"; done; exit 0'],
   curl: [
     'case "$*" in',
     '  *tags/list*) [ -n "${STUB_PUBLISHED:-}" ] && echo "{\\"name\\":\\"nowrinkles/app\\",\\"tags\\":[\\"${STUB_PUBLISHED}\\"]}" ;;',
@@ -84,6 +85,7 @@ function freshRoot(): Root {
   mkdirSync(join(repo, 'apps/backend'), { recursive: true });
   for (const [name, body] of Object.entries(REPO_STUBS)) executable(join(repo, 'scripts/root-node', name), stub(name, body));
   writeFileSync(join(repo, 'scripts/root-node/root-settings.sh'), 'ensure_root_settings() { return 0; }\n');
+  copyFileSync(join(ROOT_NODE, 'listening.sh'), join(repo, 'scripts/root-node/listening.sh'));
   executable(join(repo, 'scripts/root-node/dns.ts'), '');
   writeFileSync(join(repo, 'scripts/fix-dnd-kit-hoisting.js'), '');
   writeFileSync(join(repo, '.gitignore'), '.env\napps/backend/.env\n');
@@ -96,7 +98,7 @@ function freshRoot(): Root {
   const next = git(repo, 'rev-parse', 'HEAD');
   git(repo, 'tag', '-a', RELEASE, '-m', RELEASE);
   git(repo, 'checkout', '-q', '--detach', previous);
-  writeFileSync(join(repo, '.env'), 'CERTIFICATES=acme\nDOMAIN=root.example\nINGRESS_DOMAIN=people.example\n', { mode: 0o600 });
+  writeFileSync(join(repo, '.env'), 'CERTIFICATES=acme\nDOMAIN=root.example\nINGRESS_DOMAIN=people.example\nREGISTRY_MESH_BIND=100.64.0.1\n', { mode: 0o600 });
   writeFileSync(join(repo, 'apps/backend/.env'), `PUBLIC_URL=https://app.root.example\nINSTANCE_IMAGE_TAG=${previous.slice(0, 12)}\nINSTANCE_IMAGE_DIGEST=sha256:0000\n`, { mode: 0o600 });
   return { repo, beside, stubs, previous, next };
 }
@@ -121,6 +123,37 @@ describe('update.sh moving root onto a signed release', () => {
     expect(ran.calls.filter((call) => call.startsWith('systemctl:restart'))).toEqual(['systemctl:restart-nowrinkles@new']);
   });
 
+  it('checks the attestation of the release\'s image even when root\'s registry already holds its tag, and publishes the image it checked', () => {
+    const root = freshRoot();
+    const ran = update(root, { STUB_PUBLISHED: root.next.slice(0, 12) });
+    expect(ran.status, ran.out).toBe(0);
+    expect(ran.calls).toContain(`verify-release.sh:verify-image ${RELEASE} ${root.next}@new`);
+    expect(ran.calls).toContain(`docker:push 127.0.0.1:5000/nowrinkles/app:${root.next.slice(0, 12)}@new`);
+    expect(ran.backendEnv).toContain(`INSTANCE_IMAGE_TAG=${root.next.slice(0, 12)}`);
+  });
+
+  it('refuses the release, and moves root back before restarting, when a port only root\'s own processes use answers beyond loopback', () => {
+    const root = freshRoot();
+    const ran = update(root, { STUB_LISTENING: '5000=127.0.0.1:5000 5000=0.0.0.0:5000 5001=100.64.0.1:5001' });
+    expect(ran.status).toBe(1);
+    expect(ran.out).toContain('port 5000 is listening beyond 127.0.0.1');
+    expect(ran.head).toBe(root.previous);
+    expect(ran.calls).not.toContain('systemctl:restart-nowrinkles@new');
+  });
+
+  it('takes the release when root\'s services listen on loopback and the registry machines read on root\'s mesh address', () => {
+    const root = freshRoot();
+    const ran = update(root, { STUB_LISTENING: '5000=127.0.0.1:5000 7233=127.0.0.1:7233 5001=100.64.0.1:5001' });
+    expect(ran.status, ran.out).toBe(0);
+  });
+
+  it('refuses the release, and moves root back, when the image under its tag in root\'s registry carries no attestation', () => {
+    const root = freshRoot();
+    const ran = update(root, { STUB_PUBLISHED: root.next.slice(0, 12), STUB_FAIL_NEW: `verify-image` });
+    expect(ran.status).toBe(1);
+    expect(ran.head).toBe(root.previous);
+    expect(ran.calls.some((call) => call.startsWith('docker:push'))).toBe(false);
+  });
 });
 
 describe('update.sh rolling root back', () => {

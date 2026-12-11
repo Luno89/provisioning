@@ -167,15 +167,15 @@ ok "Currently on ${PREVIOUS_COMMIT:0:12}${PREVIOUS_TAG:+, instances on ${PREVIOU
 publish_image() {
   step "Publishing the instance image"
   local tag="$1" image="${REGISTRY}/${IMAGE_REPO}:$1"
-  if published "$tag"; then
-    ok "the registry already holds ${image}"
-  elif [ "$LAB" -eq 0 ]; then
+  if [ "$LAB" -eq 0 ]; then
     [ -n "$RELEASE_NAME" ] || { warn "only a signed release's image goes to instances, and ${REF} is not one"; return 1; }
     local verified
     verified="$(COSIGN="${COSIGN:-/usr/local/bin/cosign}" PUBLISHED_IMAGE="$PUBLISHED_IMAGE" bash "$VERIFY" image "$RELEASE_NAME" "$NEW_COMMIT")" || return 1
-    docker tag "$verified" "$image"
+    docker tag "$verified" "$image" || return 1
     docker push -q "$image" >/dev/null || return 1
-    ok "${verified} is attested as built by release.yml from ${NEW_COMMIT:0:12} at ${RELEASE_NAME}; pushed as ${image}"
+    ok "${verified} is attested as built by release.yml from ${NEW_COMMIT:0:12} at ${RELEASE_NAME}; pushed as ${image}, whatever the registry held under that tag before"
+  elif published "$tag"; then
+    ok "the registry already holds ${image}"
   elif [ -n "$PUBLISHED_IMAGE" ] && docker pull -q "${PUBLISHED_IMAGE}:${tag}" >/dev/null 2>&1; then
     docker tag "${PUBLISHED_IMAGE}:${tag}" "$image"
     docker push -q "$image" >/dev/null || return 1
@@ -412,6 +412,9 @@ step "Measuring root: the cluster's monitoring, the exporters and the host colle
 [ -f scripts/root-node/root-telemetry.sh ] || roll_back "${REF} predates root-telemetry.sh, so root could not be measured on it"
 reach telemetry
 update_telemetry || roll_back "The registry or root's measuring did not come back with this release's settings; see above"
+. scripts/root-node/listening.sh
+listens_privately "$(grep -E '^REGISTRY_MESH_BIND=' .env | cut -d= -f2-)" || roll_back "Root answers beyond loopback and the mesh on a port only its own processes may use; see above"
+ok "Mongo, Temporal, Headscale and the registry listen on 127.0.0.1, machines read the registry on root's mesh address alone"
 
 step "Restarting ${SERVICE}"
 reach restarted
