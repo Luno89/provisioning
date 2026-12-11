@@ -12,6 +12,7 @@ import { rootAuthOver } from '../../platform/testing/root-auth.js';
 import { injectedFetch } from '../../platform/testing/injected-fetch.js';
 import type { HarnessUser } from '../../platform/routes/test-harness.js';
 import { INTERACTION_PATH, START_PATH } from '../../instances/lib/oidc.js';
+import { OwnerApiClients } from '../../instances/index.js';
 import { SIGN_UP_WRONG_CODES } from '../lib/sign-up.js';
 import { codeHash } from '../lib/codes.js';
 import type { AuthService } from '../services/AuthService.js';
@@ -80,6 +81,7 @@ function set(options: { accounts?: boolean; withProviders?: boolean } = {}) {
     db, authService, auth: root.auth, devices, codeKey: CODE_KEY, appUrl: APP, passwords, start: START_PATH, interactionPath: INTERACTION_PATH,
     accounts: options.accounts,
     revocations: root.revocations,
+    apiClients: new OwnerApiClients(db.instances),
     providers: options.withProviders === false ? undefined : providers,
   }));
   const send = injectedFetch(app);
@@ -681,6 +683,30 @@ describe('signing out everywhere else', () => {
   it('asks for a session', async () => {
     const answer = await set().post('/sessions/end-others', {});
     expect(answer.status).toBe(401);
+  });
+});
+
+describe('the API clients a revocation would revoke', () => {
+  const apiClient = (clientId: string, ownerId: string) => ({
+    clientId, secretEncrypted: 'h', instanceId: 'i1', ownerId, deploymentId: 'd1', kind: 'app-api' as const, name: 'CLI', createdAt: '2026-10-01T00:00:00.000Z',
+  });
+
+  it('counts the signed-in person\'s own API clients and no one else\'s', async () => {
+    const s = set();
+    await s.db.instances.saveAppClient(apiClient('api-1', 'ann'));
+    await s.db.instances.saveAppClient(apiClient('api-2', 'ann'));
+    await s.db.instances.saveAppClient(apiClient('api-3', 'bob'));
+    const answer = await s.get('/api-clients', { user: member() });
+    expect(answer.status).toBe(200);
+    expect(answer.data).toEqual({ revokedApiClients: 2 });
+  });
+
+  it('says none when there are none, as a count', async () => {
+    expect((await set().get('/api-clients', { user: member() })).data).toEqual({ revokedApiClients: 0 });
+  });
+
+  it('asks for a session', async () => {
+    expect((await set().get('/api-clients')).status).toBe(401);
   });
 });
 

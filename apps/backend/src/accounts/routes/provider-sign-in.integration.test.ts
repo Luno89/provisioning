@@ -16,6 +16,7 @@ import { SignInProviders } from '../services/sign-in/SignInProviders.js';
 import { GITHUB_ISSUER, providerCallbackUrl, signInProvidersFrom, type SignInProvider } from '../lib/sign-in-providers.js';
 import { inviteCodeHash } from '../../platform/lib/invite-codes.js';
 import { INTERACTION_PATH, START_PATH } from '../../instances/lib/oidc.js';
+import { OwnerApiClients } from '../../instances/index.js';
 import { interactionAt, type Interaction } from '../testing/interaction-driver.js';
 import { startStandInIssuer, type StandInIssuer } from '../testing/stand-in-issuer.js';
 import { openRoutesOf } from '../../open-routes.js';
@@ -91,6 +92,7 @@ async function serve(db: Database, { server, url }: { server: http.Server; url: 
     db, authService, auth, devices, codeKey: CODE_KEY, appUrl: APP_URL, start: START_PATH, interactionPath: INTERACTION_PATH,
     revocations: root.revocations,
     providers: signInProviders,
+    apiClients: new OwnerApiClients(db.instances),
     passwords: new PasswordService({ db, codeKey: CODE_KEY, auth: authService, breached: breachedFrom('') }),
   }));
   server.on('request', app);

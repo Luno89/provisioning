@@ -5,6 +5,7 @@ import { hashPassword, type Auth,
   type AccessRevocations, type Database, type SecretKey, principalFrom, sessionView, type Principal, type UserMetadata, type OpenRoute, } from '../../platform/index.js';
 import { v4 as uuidv4 } from 'uuid';
 import type { AuthService } from '../services/AuthService.js';
+import type { OwnerApiClients } from '../../instances/index.js';
 import type { PasswordService } from '../services/PasswordService.js';
 import type { SignInProviders } from '../services/sign-in/SignInProviders.js';
 import { emailProblem, normalEmail, signUpExpiry, signUpLive } from '../lib/sign-up.js';
@@ -33,6 +34,7 @@ export interface AuthRouterDeps {
   revocations: Pick<AccessRevocations, 'revoked'>;
   providers?: Pick<SignInProviders, 'offered' | 'returnedElsewhere'> | undefined;
   passwords: Pick<PasswordService, 'newPasswordProblem'>;
+  apiClients: Pick<OwnerApiClients, 'count'>;
 }
 
 export const AUTH_OPEN: readonly OpenRoute[] = ['/register', '/register/resend', '/sign-in', '/provider/:id/callback'];
@@ -155,13 +157,17 @@ export function authRouter(deps: AuthRouterDeps): Router {
     });
   });
 
+  accountRoutes.get('/api-clients', asyncRoute(async (req, res) => {
+    const user = userOf(req);
+    if (!user) return res.status(401).json({ error: 'Not authenticated' });
+    res.json({ revokedApiClients: await deps.apiClients.count(user.id) });
+  }));
+
   accountRoutes.post('/sessions/end-others', asyncRoute(async (req, res) => {
     try {
       const user = userOf(req);
       if (!user) return res.status(401).json({ error: 'Not authenticated' });
-      const revokedApiClients = typeof db.instances?.countOwnerApiClients === 'function'
-        ? await db.instances.countOwnerApiClients(user.id)
-        : 0;
+      const revokedApiClients = await deps.apiClients.count(user.id);
       await deps.revocations.revoked({ personId: user.id, because: 'signed-out-everywhere', at: new Date().toISOString(), kept: await devices.kept(req) });
       res.json({ ended: true, revokedApiClients });
     } catch (err) {

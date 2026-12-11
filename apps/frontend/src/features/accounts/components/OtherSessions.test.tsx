@@ -6,9 +6,9 @@ import { useShellStore } from '../../platform'
 import * as api from '../api'
 import { refused } from '../../../test/refused'
 
-vi.mock('../api', async (original) => ({ ...(await original<typeof import('../api')>()), endOtherSessions: vi.fn(async () => ({ revokedApiClients: 2 })) }))
+vi.mock('../api', async (original) => ({ ...(await original<typeof import('../api')>()), endOtherSessions: vi.fn(async () => ({ revokedApiClients: 2 })), getApiClientsRevoked: vi.fn(async () => ({ revokedApiClients: 2 })) }))
 
-const show = () => render(<QueryClientProvider client={new QueryClient()}><OtherSessions /></QueryClientProvider>)
+const show = () => render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><OtherSessions /></QueryClientProvider>)
 
 describe('signing out everywhere else', () => {
   beforeEach(() => {
@@ -20,6 +20,9 @@ describe('signing out everywhere else', () => {
     const pushed = vi.spyOn(useShellStore.getState(), 'pushNotification')
     show()
     fireEvent.click(screen.getByRole('button', { name: 'Sign out everywhere else' }))
+    expect(await screen.findByText('This revokes 2 API clients.')).toBeInTheDocument()
+    expect(api.endOtherSessions).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Sign out and revoke' }))
     await waitFor(() => expect(api.endOtherSessions).toHaveBeenCalledOnce())
     await waitFor(() => expect(pushed.mock.calls.map(([notice]) => notice.message).join('\n')).toContain('2 API clients were revoked'))
   })
@@ -29,8 +32,17 @@ describe('signing out everywhere else', () => {
     const pushed = vi.spyOn(useShellStore.getState(), 'pushNotification')
     show()
     fireEvent.click(screen.getByRole('button', { name: 'Sign out everywhere else' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Sign out and revoke' }))
     expect(await screen.findByText('This sign-in has expired; sign in again')).toBeInTheDocument()
     expect(pushed.mock.calls.map(([notice]) => notice.message).join('\n')).not.toContain('signed out')
+  })
+
+  it('says so when the count could not be had, never a number', async () => {
+    vi.mocked(api.getApiClientsRevoked).mockRejectedValueOnce(refused(503, { error: 'root cannot count them' }))
+    show()
+    fireEvent.click(screen.getByRole('button', { name: 'Sign out everywhere else' }))
+    expect(await screen.findByText(/root cannot count them/)).toBeInTheDocument()
+    expect(screen.queryByText(/API clients?\./)).toBeNull()
   })
 
   it('is not offered on an instance, whose sessions come from root', () => {

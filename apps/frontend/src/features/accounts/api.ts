@@ -9,6 +9,7 @@ export const accountKeys = {
   invites: () => ['admin', 'invites'] as const,
   projectInvites: () => ['admin', 'project-invites'] as const,
   sessions: () => ['account', 'sessions'] as const,
+  apiClients: () => ['account', 'api-clients'] as const,
 }
 
 export const getProjectInviteLimits = (): Promise<ProjectInviteLimits> =>
@@ -47,8 +48,11 @@ export const removePerson = (id: string, confirm: string): Promise<RemovalState>
 export const listSessions = (): Promise<SessionListed[]> =>
   api.get<{ sessions: SessionListed[] }>('/auth/sessions').then((r) => r.data.sessions)
 
+export const getApiClientsRevoked = (): Promise<{ revokedApiClients: number }> =>
+  api.get<{ revokedApiClients: number }>('/auth/api-clients').then((r) => r.data)
+
 export const endOtherSessions = (): Promise<{ revokedApiClients: number }> =>
-  api.post<{ revokedApiClients?: number }>('/auth/sessions/end-others', {}).then((r) => ({ revokedApiClients: r.data?.revokedApiClients ?? 0 }))
+  api.post<{ revokedApiClients: number }>('/auth/sessions/end-others', {}).then((r) => r.data)
 
 export const forgotPassword = (email: string): Promise<PasswordReset> =>
   api.post<PasswordReset>('/auth/password/forgot', { email }).then((r) => r.data)

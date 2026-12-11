@@ -10,12 +10,20 @@ vi.mock('../api', async (importOriginal) => ({
   ...(await importOriginal<typeof accountApi>()),
   saveTwoFactor: vi.fn(),
   sendConfirmCode: vi.fn(),
+  getApiClientsRevoked: vi.fn(async () => ({ revokedApiClients: 2 })),
 }))
 
 const show = () => render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><TwoFactorSettings /></QueryClientProvider>)
 
 describe('two-factor sign-in in Settings', () => {
   beforeEach(() => vi.clearAllMocks())
+
+  it('says how many API clients saving the change revokes', async () => {
+    useShellStore.getState().setUser({ id: 'bo', email: 'bo@example.com', twoFactorEnabled: false, confirmWith: 'password', permissions: { 'manage-own-account': true } } as never)
+    show()
+    fireEvent.click(screen.getByLabelText('Two-factor sign-in'))
+    expect(await screen.findByText('This revokes 2 API clients.')).toBeInTheDocument()
+  })
 
   it('turns it on only with the password, and keeps what the server saved', async () => {
     useShellStore.getState().setUser({ id: 'bo', email: 'bo@example.com', twoFactorEnabled: false, confirmWith: 'password', permissions: { 'manage-own-account': true } } as never)
