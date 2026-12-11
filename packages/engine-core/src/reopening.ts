@@ -10,9 +10,9 @@ export interface Reopening {
   reset(): void;
 }
 
-export function reopening(firstMs = REOPEN_FIRST_MS): Reopening {
+export function reopening(firstMs = REOPEN_FIRST_MS, mostMs = REOPEN_MOST_MS): Reopening {
   let wait = firstMs;
-  const grow = () => { wait = Math.min(wait * 2, Math.max(firstMs, REOPEN_MOST_MS)); };
+  const grow = () => { wait = Math.min(wait * 2, Math.max(firstMs, mostMs)); };
   return {
     get seconds() { return Math.round(wait / 1000); },
     take() {

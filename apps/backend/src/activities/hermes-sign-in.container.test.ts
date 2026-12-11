@@ -2,7 +2,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { waiting, waitUntil } from '@koala/provision';
+import { waiting, untilFound } from '@koala/provision';
 import { nodeProcesses, nodeStreams, type DeploymentMetadata } from '../platform/index.js';
 import {
   appServiceType, appStackName, buildAppEnv, CLUSTER_TOOL_PATHS, ClusterAccess, envSettingsOf, InfrastructureService, StorageAdapter, startedMachine, terraformPlacesFor, type Reach,
@@ -66,7 +66,7 @@ beforeAll(async () => {
   await applyWatched(steps, appStackName(app.clusterName, ID), { logFile: LOG, env }, watched);
   await untilRolledOut(steps, watched);
   dashboard = (await proxy.ensurePortForward(DESK, 'hermes', { service: 'hermes', namespace: NAMESPACE, remotePort: 9119 })).replace(/\/$/, '');
-  await waitUntil('the Hermes dashboard answering through the port-forward', async () => {
+  await untilFound('the Hermes dashboard answering through the port-forward', async () => {
     const answer = await fetch(`${dashboard}/api/auth/providers`);
     return answer.status === 200 ? true : waiting(`the dashboard answered ${answer.status}`);
   });

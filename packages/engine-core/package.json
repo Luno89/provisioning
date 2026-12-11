@@ -83,6 +83,10 @@
       "types": "./src/until.ts",
       "default": "./src/until.ts"
     },
+    "./probed": {
+      "types": "./src/probed.ts",
+      "default": "./src/probed.ts"
+    },
     "./reopening": {
       "types": "./src/reopening.ts",
       "default": "./src/reopening.ts"

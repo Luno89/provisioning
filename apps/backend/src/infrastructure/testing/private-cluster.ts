@@ -1,7 +1,7 @@
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
-import { waitUntil, waiting } from '@koala/provision';
+import { untilFound, waiting } from '@koala/provision';
 import { inject } from 'vitest';
 import { installVcluster, vclusterSecret } from '../../activities/vcluster.js';
 import { nodeProcesses, nodeStreams } from '../../platform/index.js';
@@ -62,14 +62,14 @@ export async function privateCluster(file: string): Promise<PrivateCluster> {
     const admin = signIn.replace(/server: \S+/, `server: https://${nodeAddress}:${nodePort}`);
     writeFileSync(join(folder, 'admin.yaml'), admin, { mode: 0o600 });
     const inside = startedMachine(`private-${namespace}`, admin);
-    await waitUntil(`the vcluster in ${namespace} to answer at ${nodeAddress}:${nodePort}`, async () => { await access.kubectl(inside, ['get', '--raw', '/readyz']); return true; }, () => controlPlaneGone(access, namespace));
+    await untilFound(`the vcluster in ${namespace} to answer at ${nodeAddress}:${nodePort}`, async () => { await access.kubectl(inside, ['get', '--raw', '/readyz']); return true; }, () => controlPlaneGone(access, namespace));
     await access.kubectl(inside, ['wait', '--for=create', 'serviceaccount/default', '-n', 'default', '--timeout=720h']);
     await access.kubectl(inside, ['wait', '--for=create', 'deployment/coredns', '-n', 'kube-system', '--timeout=720h']);
     await access.kubectl(inside, ['wait', '--for=condition=Available', 'deployment/coredns', '-n', 'kube-system', '--timeout=720h']);
     const k3sOwn = JSON.parse(await access.kubectl(host, ['get', ...K3S_OWN, '-o', 'json'])) as { items: { apiVersion: string; kind: string; metadata: { name: string; labels?: Record<string, string> }; status?: unknown }[] };
     await access.apply(inside, k3sOwn.items.map(({ apiVersion, kind, metadata, status: _status, ...rest }) => JSON.stringify({ apiVersion, kind, metadata: { name: metadata.name, labels: metadata.labels ?? {} }, ...rest })).join('\n---\n'));
     const crds = K3S_OWN.filter((name) => name.startsWith('crd/'));
-    await waitUntil(`the private cluster in ${namespace} to establish ${crds.join(', ')}`, async () => {
+    await untilFound(`the private cluster in ${namespace} to establish ${crds.join(', ')}`, async () => {
       const left = notEstablished(JSON.parse(await access.kubectl(inside, ['get', ...crds, '-o', 'json'])) as CrdListed);
       return left.length === 0 ? true : waiting(`${left.join(', ')} not yet established`);
     }, () => controlPlaneGone(access, namespace));

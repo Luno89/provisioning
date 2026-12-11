@@ -4,14 +4,9 @@ import { Hopeless } from '@koala/engine-core/until';
 
 export { Hopeless };
 
-export class Waiting {
-  private declare readonly brand: 'waiting';
-  constructor(readonly state: string) {}
-}
+import { Waiting, waiting, type Found } from '@koala/engine-core/probed';
 
-export const waiting = (state: string): Waiting => new Waiting(state);
-
-export type Found = string | number | bigint | symbol | true | object;
+export { Waiting, waiting, type Found };
 
 export interface WaitOptions {
   pause?: (ms: number) => Promise<void>;

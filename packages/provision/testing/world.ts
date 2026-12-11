@@ -5,7 +5,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { CommandRunner } from '../src/commands.js';
 import type { Progress, Step } from '../src/steps.js';
-import { waiting, waitUntil } from '../src/wait-until.js';
+import { waiting, untilFound } from '@koala/engine-core/probed';
 import { containersOn } from './containers.js';
 
 export const RUN_VARIABLE = 'KOALA_TEST_RUN';
@@ -175,7 +175,7 @@ async function leftProcesses(run: TestRun): Promise<Leftover[]> {
         } catch (err) {
           if (!gone(err)) throw err;
         }
-        await waitUntil(`process ${pid} to end`, async () => ((await alive(pid, stat.started)) ? waiting(`process ${pid} is still running`) : true));
+        await untilFound(`process ${pid} to end`, async () => ((await alive(pid, stat.started)) ? waiting(`process ${pid} is still running`) : true));
       },
     });
   }

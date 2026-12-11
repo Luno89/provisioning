@@ -3,7 +3,7 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync
 import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { localCommands, waiting, waitUntil } from '@koala/provision';
+import { localCommands, waiting, untilFound } from '@koala/provision';
 import { containersOn, throwawayLabel } from '@koala/provision/testing';
 import { caddyTlsSnippet, DNS_PROVIDERS } from '../../apps/backend/src/infrastructure/lib/dns-providers.js';
 import { pinnedImage } from './pinned-image.js';
@@ -66,7 +66,7 @@ export async function startCaddy(): Promise<RealCaddy> {
       '-v', `${join(folder, 'admin')}:/run/caddy-admin:z`,
       pinnedImage('ghcr.io/luno89/nowrinkles/caddy'), 'caddy', 'run', '--adapter', 'caddyfile', '--config', '/etc/caddy/Caddyfile']);
     const places = { admin: join(folder, 'admin', 'admin.sock'), tls: join(folder, 'tls') };
-    await waitUntil('root\'s Caddy to answer on its admin socket', async () => {
+    await untilFound('root\'s Caddy to answer on its admin socket', async () => {
       if (!existsSync(places.admin)) return waiting('its admin socket is not there yet');
       const answer = await adminAnswer(places.admin, 'GET', '/config/');
       return answer.status === 200 ? true : waiting(`it answered ${answer.status}: ${answer.body}`);

@@ -15,7 +15,7 @@ import { InstanceService } from '../instances/services/InstanceService.js';
 import { UPGRADE_WORDS, withWhy } from '../instances/index.js';
 import { selfUpgrade, selfUpgradeStep } from './self-upgrade.js';
 import { reopening } from '@koala/engine-core/reopening';
-import { waiting, waitUntil } from '@koala/provision';
+import { waiting, untilFound } from '@koala/provision';
 import { helmRan, PULLING, READY, rolledOut, setupJob, STARTING, upgradingCluster as cluster, withJob } from '../instances/testing/upgrading-cluster.js';
 import { koalaPlacedAndUp } from '../instances/testing/placed-koala.js';
 import { rootWebFor } from '../instances/testing/root-web.js';
@@ -229,7 +229,7 @@ describe('an instance upgrading itself as its CronJob runs it, on a real k3s', (
     await admin.helm(desk, ['upgrade', '--install', 'luno', chart, '-n', namespace]);
     await admin.kubectl(desk, ['create', 'cronjob', 'luno-self-upgrade', '--image=busybox:1.37', '--schedule=17 * * * *', '-n', namespace, '--', 'sleep', '100000']);
     await admin.kubectl(desk, ['create', 'job', '--from=cronjob/luno-self-upgrade', 'check-in-1', '-n', namespace]);
-    const checkInPod = await waitUntil('the check-in\'s pod', async () => (await admin.kubectl(desk, ['get', 'pods', '-n', namespace, '-l', 'batch.kubernetes.io/job-name=check-in-1', '-o', 'jsonpath={.items[*].metadata.name}'])).trim() || waiting('the job has made no pod yet'));
+    const checkInPod = await untilFound('the check-in\'s pod', async () => (await admin.kubectl(desk, ['get', 'pods', '-n', namespace, '-l', 'batch.kubernetes.io/job-name=check-in-1', '-o', 'jsonpath={.items[*].metadata.name}'])).trim() || waiting('the job has made no pod yet'));
     const packed = mkdtempSync(join(tmpdir(), 'koala-upgrade-packed-'));
     await admin.packageChart(chart, packed);
     const { root, client, record } = await rootServing(undefined, undefined, readFileSync(join(packed, 'luno-0.1.0.tgz')));

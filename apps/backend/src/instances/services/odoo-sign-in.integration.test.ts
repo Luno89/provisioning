@@ -9,7 +9,7 @@ import { promisify } from 'node:util';
 import express from 'express';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { portToHandOn } from '@koala/engine-core/testing/ports';
-import { localCommands, waiting, waitUntil } from '@koala/provision';
+import { localCommands, waiting, untilFound } from '@koala/provision';
 import { containerProvider, throwawayLabel, type ContainerContext, type ContainerProvider } from '@koala/provision/testing';
 import { generateKey, type DeploymentMetadata } from '../../platform/index.js';
 import { memoryDatabase } from '../../platform/testing/memory-database.js';
@@ -199,7 +199,7 @@ beforeAll(async () => {
   );
   await pgContainer.start(ctx, quiet);
 
-  await waitUntil('postgres ready for Odoo 20', async () => {
+  await untilFound('postgres ready for Odoo 20', async () => {
     try {
       await execFileAsync('docker', ['exec', pgContainerName, 'pg_isready', '-h', '127.0.0.1', '-p', String(pgPort), '-U', 'odoo']);
       return true;
@@ -242,7 +242,7 @@ beforeAll(async () => {
   );
   await odooContainer.start(ctx, quiet);
 
-  await waitUntil('Odoo 20 HTTP ready', async () => {
+  await untilFound('Odoo 20 HTTP ready', async () => {
     try {
       const res = await fetch(`http://127.0.0.1:${odooPort}/web/health`);
       return res.status === 200 ? true : waiting(`health answered ${res.status}`);

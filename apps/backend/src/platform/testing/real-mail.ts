@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { localCommands, waiting, waitUntil } from '@koala/provision';
+import { localCommands, waiting, untilFound } from '@koala/provision';
 import { containersOn, throwawayLabel } from '@koala/provision/testing';
 import { REPO } from './root-services-world.js';
 
@@ -58,11 +58,11 @@ export async function startMail(domain = 'koala.localhost'): Promise<RealMail> {
     await containers.run(mail, [...throwawayLabel(), '--network', network, '--network', outside,
       '-e', `MAIL_DOMAIN=${domain}`, '-e', `MAIL_PORT=${SMTP}`, '-e', 'MAIL_LISTEN=all', '-e', `MAIL_TRUSTED=${koala}/32`, '-e', `MAIL_RELAYHOST=[${pit}]:1025`, pinned('ghcr.io/luno89/nowrinkles/mail')]);
     const mailboxApi = `http://${await containers.addressOn(pit, network)}:8025/api/v1`;
-    await waitUntil('the test mailbox', async () => {
+    await untilFound('the test mailbox', async () => {
       const answer = await fetch(`${mailboxApi}/messages`).catch((err: unknown) => err as Error);
       return answer instanceof Response && answer.ok ? true : waiting(answer instanceof Response ? `it answered ${answer.status}` : answer.message);
     }, () => ended(pit));
-    await waitUntil('the mail server', async () => {
+    await untilFound('the mail server', async () => {
       const logs = await containers.logs(mail, 200);
       return logs.includes('daemon started') ? true : waiting(`its last line: ${logs.split('\n').at(-1) ?? 'none'}`);
     }, () => ended(mail));

@@ -1,9 +1,10 @@
 import { failureOf, stillDown } from '@koala/engine-core/failures';
+import { untilFound, type Probing } from '@koala/engine-core/probed';
+import { Hopeless } from '@koala/engine-core/until';
 import type { Progress, Step, StepState } from './steps.js';
-import { Hopeless, waitUntil, type WaitOptions } from './wait-until.js';
 
 export interface ServiceContext {
-  wait?: WaitOptions;
+  probing?: Probing;
 }
 
 export interface Provider<Context> {
@@ -48,7 +49,7 @@ export function serviceStep<Context extends ServiceContext>(service: Service<Con
       const running = await provider.running(ctx);
       const answer = running.done ? await answered(ctx, service) : undefined;
       await provider.start(ctx, progress, answer && !answer.done ? answer.why.replace(NOT_ANSWERING, '') : undefined);
-      await waitUntil(
+      await untilFound(
         `${service.title} to answer`,
         async () => {
           const state = await (provider.ending ? Promise.race([stateOf(ctx, service), provider.ending(ctx).then((why) => { throw new Hopeless(`${service.title} to answer: ${why}`); })]) : stateOf(ctx, service));
@@ -56,7 +57,7 @@ export function serviceStep<Context extends ServiceContext>(service: Service<Con
           return true;
         },
         () => provider.ended(ctx, progress),
-        ctx.wait,
+        ctx.probing,
       );
     },
   };

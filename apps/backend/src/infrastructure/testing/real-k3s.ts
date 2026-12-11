@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { k3sStep, localCommands, removeSteps, runSteps, waiting, waitUntil, type Step, type Waiting } from '@koala/provision';
+import { k3sStep, localCommands, removeSteps, runSteps, waiting, untilFound, type Step, type Waiting } from '@koala/provision';
 import { containerProvider, containersOn, type ContainerContext, memoryReporter, throwawayLabel } from '@koala/provision/testing';
 import type { ServiceAccount } from '../lib/cluster-places.js';
 import { ClusterCommandFailed, clusterAccessOfKubeconfig } from '../services/ClusterAccess.js';
@@ -64,8 +64,8 @@ function addOnsStep(name: string, kubectl: Kubectl, ended: () => Promise<string 
     title: 'k3s\'s own add-ons applied and available, and Koala\'s account on it',
     check: async () => (await answersAt(kubectl, ['get', 'serviceaccount', 'koala', '-n', 'default']) ? { done: true } : { done: false, why: 'Koala has no account on it yet' }),
     async apply(ctx) {
-      await waitUntil('k3s to make its default service account', async () => (await answersAt(kubectl, ['get', 'serviceaccount', 'default', '-n', 'default']) ? true : waiting('no default service account yet')), ended);
-      await waitUntil('k3s to apply its own add-ons', () => applied(ctx), ended);
+      await untilFound('k3s to make its default service account', async () => (await answersAt(kubectl, ['get', 'serviceaccount', 'default', '-n', 'default']) ? true : waiting('no default service account yet')), ended);
+      await untilFound('k3s to apply its own add-ons', () => applied(ctx), ended);
       await kubectl(['wait', '--for=condition=Available', 'deployment', '--all', '-n', 'kube-system', '--timeout=720h']);
       await kubectl(['create', 'serviceaccount', 'koala', '-n', 'default']);
       await kubectl(['create', 'clusterrolebinding', 'koala', '--clusterrole=cluster-admin', '--serviceaccount=default:koala']);

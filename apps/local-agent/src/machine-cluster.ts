@@ -4,6 +4,7 @@ import { ProcessFailed, succeeded, type Processes, type Streams } from '@koala/e
 import { access, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { pacedBy } from '@koala/engine-core/probed';
 import { allReporters, k3sStep, runSteps, waiting, waitUntil, type ChartCluster, type Provider, type ServiceContext, type Watch } from '@koala/provision';
 import { MACHINE_CLUSTER_ABSENT, MACHINE_CLUSTER_KEPT, MACHINE_OFF_MESH, type MachineClusterOp, type MachineClusterResult } from '@koala/engine-core';
 import type { GpuProbe } from './machine-gpus.js';
@@ -192,7 +193,7 @@ export async function runMachineCluster(host: ClusterHost, op: MachineClusterOp)
   const running = await clusterState(host) === 'running';
   const since = running ? 0 : host.now() - 1000;
   await host.wanted(true);
-  await runSteps([k3sStep(machineK3s(host), (args) => kubectl(host, [...args]), () => since)], { wait: { pause: host.pause } }, allReporters());
+  await runSteps([k3sStep(machineK3s(host), (args) => kubectl(host, [...args]), () => since)], { probing: { pace: pacedBy(host.pause) } }, allReporters());
   return { state: 'running', meshIp, kubeconfig: kubeconfigOnMesh(await host.read(K3S_KUBECONFIG), meshIp) };
 }
 

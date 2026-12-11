@@ -9,6 +9,7 @@ export { ROLLING_LINES, terminalReporter, type Terminal } from './terminal-repor
 export { bytes, freeAt, roomStep, type RoomContext, type RoomOptions } from './room.js';
 export { memoryBytes, podAsks, sideBySideNeeds, unclaimedMemory, type ManifestDoc, type NodeListed, type PodListed, type PodUsage } from './memory-room.js';
 export { Hopeless, waiting, Waiting, waitUntil, type Found, type WaitOptions } from './wait-until.js';
+export { untilFound, pacedBy, type Probing } from '@koala/engine-core/probed';
 export { k3sAnswers, k3sStep, readySince, type Kubectl } from './k3s.js';
 export { processProvider, type ProcessProvider, type ProcessSpec } from './process.js';
 export { serviceStep, type Provider, type Service, type ServiceContext } from './service.js';

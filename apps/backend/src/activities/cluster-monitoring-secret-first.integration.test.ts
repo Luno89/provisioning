@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { waiting, waitUntil } from '@koala/provision';
+import { waiting, untilFound } from '@koala/provision';
 import { METRICS_CLIENT_SECRET, metricsClientManifest } from '@koala/engine-core/root-client';
 import { nodeProcesses, nodeStreams } from '../platform/index.js';
 import { CLUSTER_TOOL_PATHS, ClusterAccess, InfrastructureService, startedMachine, terraformPlacesFor, type Reach } from '../infrastructure/index.js';
@@ -102,7 +102,7 @@ describe('monitoring set up on a cluster where the machine\'s agent put its Secr
 
       await installClusterMonitoring({ access, infra }, { physicalName: 'machine-desk', reach, pool: false, machine: { url: `${at}/write`, tokenUrl: `${at}/token`, resource: RESOURCE } }, {}, quickly);
 
-      const written = await waitUntil('the machine\'s Prometheus to remote-write to its Koala', async () => {
+      const written = await untilFound('the machine\'s Prometheus to remote-write to its Koala', async () => {
         const seen = await seenBy(access, reach);
         const write = seen.find((each) => each.authorization);
         return write ?? waiting(`it has written ${seen.length} times`);

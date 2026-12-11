@@ -4,8 +4,9 @@ import { dirname, join } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { leaseMongo } from '../lib/mongo-lease.js';
 import { ignore } from '@koala/engine-core/failures';
+import { reopening } from '@koala/engine-core/reopening';
 import { expect, inject } from 'vitest';
-import { waiting, waitUntil, type Found, type Waiting } from '@koala/provision';
+import { waiting, untilFound, type Found, type Waiting } from '@koala/provision';
 import { roleFromEnv } from '../lib/platform-role.js';
 import { testAppSigningKey, testIdentityKey, testKeyEnv } from './keys.js';
 import { createDatabase } from '../lib/db-interface.js';
@@ -92,19 +93,18 @@ async function workerEnv(): Promise<Record<string, string>> {
 
 export { waiting };
 
-export const SAY_EVERY_LOOKS = 120;
+const LOOK_EVERY_MS = 250;
 
 export async function until<T extends Found>(what: string, look: () => Promise<T | Waiting>): Promise<T> {
-  return waitUntil(what, async () => {
+  return untilFound(what, async () => {
     try {
       return await look();
     } catch (err) {
       return waiting(`it does not answer yet: ${err instanceof Error ? err.message : String(err)}`);
     }
   }, undefined, {
-    pause: () => new Promise((done) => setTimeout(done, 250)),
-    sayEvery: SAY_EVERY_LOOKS,
-    waiting: (waited, last) => { console.log(`    still waiting for ${waited}${last ? ` (${last})` : ''}`); },
+    pace: reopening(LOOK_EVERY_MS, LOOK_EVERY_MS),
+    say: (waited, last) => { console.log(`    still waiting for ${waited}${last ? ` (${last})` : ''}`); },
   });
 }
 

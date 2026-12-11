@@ -4,7 +4,7 @@ import { BlockList, isIPv6 } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, inject, it } from 'vitest';
-import { localCommands, processProvider, waiting, waitUntil, type ProcessProvider } from '@koala/provision';
+import { localCommands, processProvider, waiting, untilFound, type ProcessProvider } from '@koala/provision';
 import { testDataDir } from '../../platform/testing/data-dir.js';
 import type { MeshPlace } from '../testing/real-mesh.js';
 import { HeadscaleService } from './HeadscaleService.js';
@@ -69,7 +69,7 @@ async function joined(place: MeshPlace, run: string, name: NodeName, key: string
   });
   await daemon.start({}, quiet);
   const node = { name, socket, daemon };
-  await waitUntil(`${name}'s tailscaled to listen`, async () => (existsSync(socket) ? true : waiting('its socket is not there yet')), () => daemon.ended({}, quiet));
+  await untilFound(`${name}'s tailscaled to listen`, async () => (existsSync(socket) ? true : waiting('its socket is not there yet')), () => daemon.ended({}, quiet));
   await tailscale(node, ['up', `--authkey=${key}`, `--hostname=${hostOf(run, name)}`, `--login-server=${place.url}`, '--accept-dns=false']);
   return node;
 }
@@ -93,7 +93,7 @@ async function filterSourcesOf(node: MeshNode): Promise<string[]> {
 }
 
 async function online(place: MeshPlace, node: MeshNode, everyone: MeshNode[]): Promise<string[]> {
-  return waitUntil(`${node.name} on the mesh`, async () => {
+  return untilFound(`${node.name} on the mesh`, async () => {
     const status = await statusOf(node);
     const addresses = status.Self?.TailscaleIPs ?? [];
     return status.BackendState === 'Running' && addresses.length > 0 ? addresses : waiting(`its state is ${status.BackendState}`);
@@ -131,7 +131,7 @@ async function meshViews(place: MeshPlace): Promise<Record<NodeName, NodeView>> 
   const nameOfHost = new Map((Object.keys(nodes) as NodeName[]).map((name) => [hostOf(run, name), name]));
   const views: Partial<Record<NodeName, NodeView>> = {};
   await Promise.all((Object.keys(nodes) as NodeName[]).map(async (name) => {
-    const peers = await waitUntil(`${name}'s map of the mesh after root joined last`, async () => {
+    const peers = await untilFound(`${name}'s map of the mesh after root joined last`, async () => {
       const seen = Object.values((await statusOf(nodes[name]!)).Peer ?? {}).map((peer) => nameOfHost.get(peer.HostName) ?? peer.HostName as NodeName);
       return name === 'ROOT' || seen.includes('ROOT') ? seen : waiting(`it lists ${seen.join(', ') || 'no peers'} and not root yet`);
     }, () => stopped(place, everyone));

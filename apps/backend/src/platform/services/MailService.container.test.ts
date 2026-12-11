@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import net from 'node:net';
 import { describe, expect, inject, it } from 'vitest';
 import { authenticate } from 'mailauth';
-import { waiting, waitUntil } from '@koala/provision';
+import { waiting, untilFound } from '@koala/provision';
 import { dkimValue } from '../../infrastructure/lib/mail-dns.js';
 import { alertMail } from '../lib/mail.js';
 import { emailWayFrom } from '../lib/email-way.js';
@@ -29,7 +29,7 @@ describe('root\'s own mail server, the image root builds from docker/mail', () =
     const message = alert(`books has not answered for 5 minutes (${randomUUID()})`);
     await sendingThrough(mail.trustedSmtpUrl).toOwner('o', message);
 
-    const listed = await waitUntil('the alert in the mailbox', async () => {
+    const listed = await untilFound('the alert in the mailbox', async () => {
       const answer = await (await fetch(`${mail.mailboxApi}/messages`)).json() as { messages: Listed[] };
       return answer.messages.find((entry) => entry.Subject === message.subject) ?? waiting(`${answer.messages.length} messages, none titled ${message.subject}`);
     }, async () => (await gone('the mail server', mail.trustedSmtpUrl)) ?? (await gone('the test mailbox', mail.mailboxApi)));
