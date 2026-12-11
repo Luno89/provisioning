@@ -1,7 +1,7 @@
 import zlib from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { temporal } from '@temporalio/proto';
-import { frame, gatewayCallOf, gatewayDecision, handedWorkflowOf, sealedPollAnswer, unframe, unsealToken, withBytesField } from './temporal-gateway.js';
+import { frame, gatewayCallOf, gatewayDecision, handedWorkflowOf, MessageTooLarge, sealedPollAnswer, TEMPORAL_FRONTEND_RECEIVES_AT_MOST_BYTES, unframe, unsealToken, withBytesField } from './temporal-gateway.js';
 import { wireFields } from './protobuf-wire.js';
 import { TEMPORAL_SETUP_QUERY } from '@koala/engine-core/temporal-setup';
 
@@ -114,5 +114,19 @@ describe('what a machine may ask Temporal', () => {
     const compressed = Buffer.concat([Buffer.from([1, 0, 0, 0, zipped.length]), zipped]);
     expect(unframe(compressed, 'gzip')).toEqual(message);
     expect(() => unframe(compressed, 'snappy')).toThrow(/snappy/);
+  });
+
+  it('refuses a compressed message that inflates past what Temporal takes, as too large', () => {
+    const zipped = zlib.gzipSync(Buffer.alloc(TEMPORAL_FRONTEND_RECEIVES_AT_MOST_BYTES + 1));
+    const head = Buffer.from([1, 0, 0, 0, 0]);
+    head.writeUInt32BE(zipped.length, 1);
+    expect(() => unframe(Buffer.concat([head, zipped]), 'gzip')).toThrow(MessageTooLarge);
+    const fits = zlib.gzipSync(Buffer.alloc(TEMPORAL_FRONTEND_RECEIVES_AT_MOST_BYTES));
+    head.writeUInt32BE(fits.length, 1);
+    expect(unframe(Buffer.concat([head, fits]), 'gzip')).toHaveLength(TEMPORAL_FRONTEND_RECEIVES_AT_MOST_BYTES);
+  });
+
+  it('refuses an uncompressed message longer than Temporal takes, as too large', () => {
+    expect(() => unframe(frame(Buffer.alloc(TEMPORAL_FRONTEND_RECEIVES_AT_MOST_BYTES + 1)), undefined)).toThrow(MessageTooLarge);
   });
 });

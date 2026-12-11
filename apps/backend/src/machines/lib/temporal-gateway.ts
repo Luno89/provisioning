@@ -5,7 +5,9 @@ import { encodeVarint, wireFields } from './protobuf-wire.js';
 
 export const WORKFLOW_SERVICE = '/temporal.api.workflowservice.v1.WorkflowService/';
 
-const OPERATOR_SERVICE = '/temporal.api.operatorservice.v1.OperatorService/';
+export const TEMPORAL_FRONTEND_RECEIVES_AT_MOST_BYTES = 4 * 1024 * 1024;
+
+const OPERATOR_SERVICE ='/temporal.api.operatorservice.v1.OperatorService/';
 
 export type GatewayCall =
   | 'GetSystemInfo'
@@ -78,17 +80,35 @@ export function withBytesField(message: Buffer, number: number, value: Buffer): 
   return Buffer.concat(parts);
 }
 
+export const GRPC_FRAME_HEAD_BYTES = 5;
+
+export class MessageTooLarge extends Error {
+  constructor() {
+    super(`a message between a machine and Temporal is larger than the ${TEMPORAL_FRONTEND_RECEIVES_AT_MOST_BYTES} bytes Temporal takes`);
+  }
+}
+
+const inflated = (message: Buffer): Buffer => {
+  try {
+    return zlib.gunzipSync(message, { maxOutputLength: TEMPORAL_FRONTEND_RECEIVES_AT_MOST_BYTES });
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ERR_BUFFER_TOO_LARGE') throw new MessageTooLarge();
+    throw err;
+  }
+};
+
 export function unframe(body: Buffer, encoding: string | undefined): Buffer {
-  if (body.length < 5) throw new Error('a gRPC message was shorter than its frame');
+  if (body.length < GRPC_FRAME_HEAD_BYTES) throw new Error('a gRPC message was shorter than its frame');
   const length = body.readUInt32BE(1);
-  const message = body.subarray(5, 5 + length);
+  if (length > TEMPORAL_FRONTEND_RECEIVES_AT_MOST_BYTES) throw new MessageTooLarge();
+  const message = body.subarray(GRPC_FRAME_HEAD_BYTES, GRPC_FRAME_HEAD_BYTES + length);
   if (body[0] === 0) return message;
-  if (encoding === 'gzip') return zlib.gunzipSync(message);
+  if (encoding === 'gzip') return inflated(message);
   throw new Error(`a gRPC message compressed as ${encoding ?? 'nothing named'} cannot be read here`);
 }
 
 export function frame(message: Buffer): Buffer {
-  const head = Buffer.alloc(5);
+  const head = Buffer.alloc(GRPC_FRAME_HEAD_BYTES);
   head.writeUInt32BE(message.length, 1);
   return Buffer.concat([head, message]);
 }

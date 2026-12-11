@@ -1,10 +1,12 @@
 import { EventEmitter } from 'node:events';
+import zlib from 'node:zlib';
 import type http2 from 'node:http2';
 import { constants } from 'node:http2';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 import { temporal } from '@temporalio/proto';
-import { frame, sealToken, unframe, unsealToken, WORKFLOW_SERVICE } from '../lib/temporal-gateway.js';
+import { encodeVarint } from '../lib/protobuf-wire.js';
+import { frame, sealToken, TEMPORAL_FRONTEND_RECEIVES_AT_MOST_BYTES, unframe, unsealToken, WORKFLOW_SERVICE } from '../lib/temporal-gateway.js';
 import { MachineTemporalGateway, type MachineTemporalGatewayDeps } from './MachineTemporalGateway.js';
 
 const ws = temporal.api.workflowservice.v1;
@@ -28,6 +30,8 @@ class FakeMachineSession extends EventEmitter {
 
 class FakeStream extends EventEmitter {
   closed = false;
+  paused = false;
+  readonly closedWith: number[] = [];
   constructor(readonly session: FakeMachineSession = new FakeMachineSession()) {
     super();
   }
@@ -51,14 +55,34 @@ class FakeStream extends EventEmitter {
     this.emit('wantTrailers');
   }
 
+  close(code: number): void {
+    this.closedWith.push(code);
+    this.closed = true;
+  }
+
+  pause(): this {
+    this.paused = true;
+    return this;
+  }
+
   refusal(): string | undefined {
     const headers = this.responded[0]?.headers;
     return headers?.['grpc-status'] === undefined ? undefined : `${String(headers['grpc-status'])}: ${String(headers['grpc-message'])}`;
   }
 
   sent(message: Buffer, ended = true): void {
-    this.emit('data', frame(message));
-    if (ended) this.emit('end');
+    const deliver = () => {
+      this.emit('data', frame(message));
+      if (ended) this.emit('end');
+    };
+    if (this.listenerCount('data') > 0) return deliver();
+    const added = (event: string | symbol) => {
+      if (event !== 'data') return;
+      this.off('newListener', added);
+      queueMicrotask(deliver);
+    };
+    this.on('newListener', added);
+    return undefined;
   }
 }
 
@@ -116,6 +140,19 @@ class FakeSession extends EventEmitter {
 }
 
 const asStream = (stream: FakeStream) => stream as unknown as http2.ServerHttp2Stream;
+
+const reading = (stream: FakeStream): Promise<void> => new Promise((done) => {
+  const added = (event: string | symbol) => {
+    if (event !== 'data') return;
+    stream.off('newListener', added);
+    queueMicrotask(done);
+  };
+  stream.on('newListener', added);
+});
+
+const UNKNOWN_BYTES_FIELD = 15 * 8 + 2;
+const fillerLength = TEMPORAL_FRONTEND_RECEIVES_AT_MOST_BYTES - 1 - encodeVarint(TEMPORAL_FRONTEND_RECEIVES_AT_MOST_BYTES).length;
+const asLargeAsTemporalTakes = Buffer.concat([encodeVarint(UNKNOWN_BYTES_FIELD), encodeVarint(fillerLength), Buffer.alloc(fillerLength)]);
 
 const SYSTEM_INFO = `${WORKFLOW_SERVICE}GetSystemInfo`;
 const POLL = `${WORKFLOW_SERVICE}PollActivityTaskQueue`;
@@ -201,7 +238,62 @@ describe('a machine reaching Temporal through the gateway', () => {
     expect(none.refusal()).toBe('16: Unauthorized: send a token root gave this machine for this Koala');
     const stranger = await call(gateway(), asMachine(SYSTEM_INFO, { authorization: 'Bearer who-is-this' }), Buffer.alloc(0));
     expect(stranger.refusal()).toBe('16: Unauthorized: the machine\'s token could not be checked: not root\'s');
-    expect(stranger.session.closed).toBe(false);
+    expect(none.session.closed).toBe(true);
+    expect(stranger.session.closed).toBe(true);
+    expect([...none.closedWith, ...stranger.closedWith]).toEqual([constants.NGHTTP2_NO_ERROR, constants.NGHTTP2_NO_ERROR]);
+    expect(session.requests).toEqual([]);
+  });
+
+  it('reads nothing a caller sends until its token is checked, and nothing at all once it is refused', async () => {
+    let decide: (answer: string) => void = () => undefined;
+    const machine = gateway({ admit: () => new Promise((done) => { decide = done; }) });
+    const stream = new FakeStream();
+    const handling = machine.handle(asStream(stream), asMachine(SYSTEM_INFO, { authorization: 'Bearer made-up' }));
+    expect(stream.listenerCount('data')).toBe(0);
+    decide('Unauthorized: the machine\'s token could not be checked: not root\'s');
+    await handling;
+    expect(stream.listenerCount('data')).toBe(0);
+    expect(stream.refusal()).toMatch(/^16: /);
+    expect(stream.closedWith).toEqual([constants.NGHTTP2_NO_ERROR]);
+    expect(stream.session.closed).toBe(true);
+  });
+
+  it('refuses a machine\'s call larger than Temporal takes as resource exhausted and stops reading it', async () => {
+    const stream = new FakeStream();
+    const read = reading(stream);
+    const handling = gateway().handle(asStream(stream), asMachine(SYSTEM_INFO));
+    await read;
+    stream.emit('data', Buffer.alloc(TEMPORAL_FRONTEND_RECEIVES_AT_MOST_BYTES));
+    stream.emit('data', Buffer.alloc(6));
+    stream.emit('end');
+    await handling;
+    expect(stream.refusal()).toBe(`8: a message between a machine and Temporal is larger than the ${TEMPORAL_FRONTEND_RECEIVES_AT_MOST_BYTES} bytes Temporal takes`);
+    expect(stream.listenerCount('data')).toBe(0);
+    expect(stream.paused).toBe(true);
+    expect(stream.closedWith).toEqual([constants.NGHTTP2_NO_ERROR]);
+    expect(stream.session.closed).toBe(false);
+    expect(session.requests).toEqual([]);
+  });
+
+  it('takes a machine\'s call of exactly what Temporal takes', async () => {
+    expect(asLargeAsTemporalTakes).toHaveLength(TEMPORAL_FRONTEND_RECEIVES_AT_MOST_BYTES);
+    const stream = await call(gateway(), asMachine(SYSTEM_INFO), asLargeAsTemporalTakes);
+    expect(stream.refusal()).toBeUndefined();
+    expect(session.requests).toHaveLength(1);
+  });
+
+  it('refuses a machine\'s compressed call that inflates past what Temporal takes as resource exhausted', async () => {
+    const zipped = zlib.gzipSync(Buffer.alloc(4 * TEMPORAL_FRONTEND_RECEIVES_AT_MOST_BYTES));
+    const head = Buffer.from([1, 0, 0, 0, 0]);
+    head.writeUInt32BE(zipped.length, 1);
+    const stream = new FakeStream();
+    const read = reading(stream);
+    const handling = gateway().handle(asStream(stream), asMachine(SYSTEM_INFO, { 'grpc-encoding': 'gzip' }));
+    await read;
+    stream.emit('data', Buffer.concat([head, zipped]));
+    stream.emit('end');
+    await handling;
+    expect(stream.refusal()).toMatch(/^8: a message between a machine and Temporal is larger than/);
     expect(session.requests).toEqual([]);
   });
 
