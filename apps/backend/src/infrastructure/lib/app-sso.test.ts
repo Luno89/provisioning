@@ -4,12 +4,12 @@ import { KOALA_EDGE_AUTH_FILES as CDKTF_ADDON_FILES } from '../../../../../packa
 
 describe('per-app SSO registry and Odoo edge auth addon', () => {
   it('classifies every known app type honestly and defaults unknown apps to edge-protected app-own', () => {
-    expect(appSsoOf('odoo')).toMatchObject({ mode: 'trusted-header', automatic: true });
-    expect(appSsoOf('odoo-project')).toMatchObject({ mode: 'trusted-header', automatic: true });
+    expect(appSsoOf('odoo')).toMatchObject({ mode: 'oidc', automatic: true });
+    expect(appSsoOf('odoo-project')).toMatchObject({ mode: 'oidc', automatic: true });
     expect(appSsoOf('openwebui')).toMatchObject({ mode: 'app-own', automatic: false });
     expect(appSsoOf('navidrome')).toMatchObject({ mode: 'app-own', automatic: false });
-    expect(appSsoOf('prometheus')).toMatchObject({ mode: 'app-own', automatic: false });
-    expect(appSsoOf('minio')).toMatchObject({ mode: 'oidc', automatic: true });
+    expect(appSsoOf('prometheus')).toMatchObject({ mode: 'edge-only', automatic: true });
+    expect(appSsoOf('minio')).toMatchObject({ mode: 'app-own', automatic: false });
     expect(appSsoOf('vllm')).toMatchObject({ mode: 'edge-only', automatic: true });
     expect(appSsoOf('wordpress')).toMatchObject({ mode: 'app-own', automatic: false });
     expect(appSsoOf('palworld')).toMatchObject({ mode: 'none', automatic: false });

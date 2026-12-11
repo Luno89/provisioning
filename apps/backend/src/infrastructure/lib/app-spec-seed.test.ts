@@ -1,10 +1,14 @@
 import { describe, it, expect } from 'vitest';
 import { specsToSeed, BUILT_IN_SPECS, MINIO_SPEC, APP_CATALOGUE_META, type StoredAppSpec, type AppSpec } from './app-spec.js';
+import { builtInSignInOf } from './app-sign-in.js';
 import { validateSpec } from './app-spec-validate.js';
 
-const stored = (id: string, spec: AppSpec, over: Partial<StoredAppSpec> = {}): StoredAppSpec => ({
-  id, spec, builtIn: true, createdAt: 'then', updatedAt: 'then', ...(APP_CATALOGUE_META[id] ?? {}), ...over,
-});
+const stored = (id: string, spec: AppSpec, over: Partial<StoredAppSpec> = {}): StoredAppSpec => {
+  const signIn = builtInSignInOf(id);
+  return {
+    id, spec, builtIn: true, createdAt: 'then', updatedAt: 'then', ...(APP_CATALOGUE_META[id] ?? {}), ...(signIn ? { signIn } : {}), ...over,
+  };
+};
 
 describe('what gets written', () => {
   it('seeds everything into an empty database — the fresh-clone case', () => {

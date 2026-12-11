@@ -1,3 +1,5 @@
+import { signInSummaryOf } from './app-sign-in.js';
+
 export type AppSsoMode = 'trusted-header' | 'oidc' | 'edge-only' | 'app-own' | 'none';
 
 export interface AppSsoDescriptor {
@@ -10,91 +12,8 @@ export interface AppSsoDescriptor {
 export const KOALA_EDGE_AUTH_SECRET_NAME = 'koala-edge-auth';
 export const KOALA_EDGE_AUTH_TOKEN_KEY = 'KOALA_EDGE_TOKEN';
 
-const DESCRIPTORS: Record<string, AppSsoDescriptor> = {
-  odoo: {
-    mode: 'trusted-header',
-    label: 'Single sign-on via Koala',
-    description: 'Signs you into Odoo automatically using Koala\'s verified edge headers and a per-deployment secret.',
-    automatic: true,
-  },
-  'odoo-project': {
-    mode: 'trusted-header',
-    label: 'Single sign-on via Koala',
-    description: 'Signs you into Odoo automatically using Koala\'s verified edge headers and a per-deployment secret.',
-    automatic: true,
-  },
-  minio: {
-    mode: 'oidc',
-    label: 'Koala edge + OpenID Connect',
-    description: 'Protected by Koala at the edge with OpenID Connect configured for the MinIO console.',
-    automatic: true,
-  },
-  nextcloud: {
-    mode: 'oidc',
-    label: 'Koala edge + OpenID Connect capable',
-    description: 'Protected by Koala at the edge. Sign in inside Nextcloud with its generated admin password or configure OIDC against Koala.',
-    automatic: false,
-  },
-  immich: {
-    mode: 'oidc',
-    label: 'Koala edge + OpenID Connect capable',
-    description: 'Protected by Koala at the edge. Enable OAuth in Immich Administration using Koala\'s OIDC issuer.',
-    automatic: false,
-  },
-  audiobookshelf: {
-    mode: 'oidc',
-    label: 'Koala edge + OpenID Connect capable',
-    description: 'Protected by Koala at the edge. Enable OpenID Connect in Audiobookshelf Settings using Koala\'s OIDC issuer.',
-    automatic: false,
-  },
-  vllm: {
-    mode: 'edge-only',
-    label: 'Protected by Koala (OAuth Bearer API)',
-    description: 'No separate app login. Browsers use your Koala session; API callers authenticate with an OAuth Bearer token.',
-    automatic: true,
-  },
-  tabbyapi: {
-    mode: 'edge-only',
-    label: 'Protected by Koala (OAuth Bearer API)',
-    description: 'No separate app login. Browsers use your Koala session; API callers authenticate with an OAuth Bearer token.',
-    automatic: true,
-  },
-  searxng: {
-    mode: 'edge-only',
-    label: 'Protected by Koala at the edge',
-    description: 'No separate app login. Only signed-in Koala users (or authorized OAuth clients) can reach this app.',
-    automatic: true,
-  },
-  verdaccio: {
-    mode: 'edge-only',
-    label: 'Protected by Koala at the edge',
-    description: 'Protected by Koala at the edge for browsers and OAuth Bearer API callers.',
-    automatic: true,
-  },
-  crawl4ai: {
-    mode: 'edge-only',
-    label: 'Protected by Koala (OAuth Bearer API)',
-    description: 'No separate app login. API callers authenticate with a Koala OAuth Bearer token.',
-    automatic: true,
-  },
-  palworld: {
-    mode: 'none',
-    label: 'Game server (non-HTTP)',
-    description: 'Palworld uses a direct UDP game port rather than Koala\'s HTTP edge.',
-    automatic: false,
-  },
-};
-
-const APP_OWN_DEFAULT: AppSsoDescriptor = {
-  mode: 'app-own',
-  label: 'Protected by Koala at the edge',
-  description: 'Koala requires sign-in before any request reaches this app; inside, the app uses its own login.',
-  automatic: false,
-};
-
 export function appSsoOf(appType: string | undefined): AppSsoDescriptor {
-  if (!appType) return APP_OWN_DEFAULT;
-  return DESCRIPTORS[appType] ?? APP_OWN_DEFAULT;
+  return signInSummaryOf(appType);
 }
 
 export const KOALA_EDGE_AUTH_MANIFEST = `{

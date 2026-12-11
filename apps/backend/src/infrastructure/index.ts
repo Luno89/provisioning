@@ -101,3 +101,13 @@ export type { WorkFailureService } from './services/WorkFailureService.js';
 export { default as WorkerService } from './services/WorkerService.js';
 export type { DeploymentHealth, InfrastructureStore, ProvisioningOpened, ProvisioningPatch } from './store.js';
 export { pushOpenWebUiWebSearchConfig } from './wiring/openwebui-admin.js';
+export {
+  BUILT_IN_APP_SIGN_IN, builtInSignInOf, DEFAULT_DELIVERY_REGISTRY, envDeliveryAdapter, execDeliveryAdapter,
+  fileDeliveryAdapter, isBuiltInPkceExempt, ownerClaimsForAppType, renderSignInBundle, RESERVED_OIDC_CLAIMS,
+  signInSummaryOf, validateAppSignIn,
+} from './lib/app-sign-in.js';
+export type {
+  AdminBy, AfterReadyExecStep, AfterReadyStep, AppSignIn, Delivery, DeliveryFileFormat, DeliveryRegistry,
+  LogoutConfig, OidcNeeds, PodContribution, SignInBundle, SignInDelivery, SignInSummary, SignInValueKey, SignInValues,
+} from './lib/app-sign-in.js';
+export { ODOO_OIDC_ADDON_FILES, ODOO_OIDC_ADDON_NAME, ODOO_SIGN_IN_SETUP_SCRIPT } from './lib/odoo-oidc-addon.js';

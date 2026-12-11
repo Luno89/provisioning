@@ -1,5 +1,6 @@
 import { withBuiltIns } from '../../platform/lib/ownership.js';
 import { VLLM_VERSION } from './model-images.js';
+import { builtInSignInOf, type AppSignIn } from './app-sign-in.js';
 
 export interface SpecPort {
   name: string;
@@ -573,6 +574,7 @@ export interface StoredAppSpec {
   /** Absent for a construct-backed catalogue entry (see CONSTRUCT_BACKED_TYPES) — it deploys via its own CDKTF construct, never renderApp(). */
   spec?: AppSpec;
   uiDefaults?: AppUiDefaults;
+  signIn?: AppSignIn;
   builtIn: boolean;
   ownerId?: string;
   editedAt?: string;
@@ -596,10 +598,12 @@ export function specsToSeed(
     if (!existing) return true;
     if (existing.editedAt) return false;
     const meta = APP_CATALOGUE_META[spec.id];
+    const signIn = builtInSignInOf(spec.id);
     return JSON.stringify(existing.spec) !== JSON.stringify(spec)
       || existing.label !== meta?.label
       || existing.is !== meta?.is
-      || JSON.stringify(existing.provides) !== JSON.stringify(meta?.provides);
+      || JSON.stringify(existing.provides) !== JSON.stringify(meta?.provides)
+      || JSON.stringify(existing.signIn) !== JSON.stringify(signIn);
   });
 }
 
@@ -627,12 +631,14 @@ export async function seedAppSpecs(store: AppSpecSeedStore): Promise<number> {
   for (const spec of pending) {
     const existing = stored.find((s) => s.id === spec.id);
     const meta = APP_CATALOGUE_META[spec.id] ?? { label: spec.id, is: '', provides: [] };
+    const signIn = builtInSignInOf(spec.id);
     await store.saveAppSpec({
       id: spec.id,
       label: meta.label,
       is: meta.is,
       provides: meta.provides,
       spec,
+      ...(signIn ? { signIn } : {}),
       builtIn: true,
       createdAt: existing?.createdAt ?? now,
       updatedAt: now,
@@ -652,10 +658,12 @@ export function constructBackedToSeed(
     if (existing.editedAt) return false;
     const meta = APP_CATALOGUE_META[id];
     const defaults = NATIVE_APP_UI_DEFAULTS[id];
+    const signIn = builtInSignInOf(id);
     return existing.label !== meta?.label
       || existing.is !== meta?.is
       || JSON.stringify(existing.provides) !== JSON.stringify(meta?.provides)
-      || JSON.stringify(existing.uiDefaults) !== JSON.stringify(defaults);
+      || JSON.stringify(existing.uiDefaults) !== JSON.stringify(defaults)
+      || JSON.stringify(existing.signIn) !== JSON.stringify(signIn);
   });
 }
 
@@ -668,12 +676,14 @@ export async function seedConstructBackedTypes(store: AppSpecSeedStore): Promise
     const existing = stored.find((s) => s.id === id);
     const meta = APP_CATALOGUE_META[id] ?? { label: id, is: '', provides: [] };
     const defaults = NATIVE_APP_UI_DEFAULTS[id];
+    const signIn = builtInSignInOf(id);
     await store.saveAppSpec({
       id,
       label: meta.label,
       is: meta.is,
       provides: meta.provides,
       ...(defaults ? { uiDefaults: defaults } : {}),
+      ...(signIn ? { signIn } : {}),
       builtIn: true,
       createdAt: existing?.createdAt ?? now,
       updatedAt: now,
