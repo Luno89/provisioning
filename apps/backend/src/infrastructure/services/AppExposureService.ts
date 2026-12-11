@@ -10,6 +10,7 @@ import {
 import { namespaceOf } from '../lib/app-namespace.js';
 import type { Reach } from '../lib/cluster-places.js';
 import { assertUpstreamTarget } from '../lib/upstream-target.js';
+import { builtInSignInOf } from '../lib/sign-in-spec.js';
 import { tellDeploymentChanged } from './deployment-told.js';
 import type { ClusterAccess } from './ClusterAccess.js';
 
@@ -29,6 +30,8 @@ export interface AppAddressing {
   signIn?: (() => Pick<AppSignIn, 'syncHosts'> | undefined) | undefined;
   onSignInChanged?: ((deploymentId: string) => Promise<void>) | undefined;
 }
+
+export const NO_SIGN_IN_HERE = 'this Koala holds no client of root, so it cannot sign anyone in to an app';
 
 export interface AppExposureDb {
   infrastructure: Pick<Database['infrastructure'], 'getDeployments' | 'saveDeployment'>;
@@ -250,7 +253,11 @@ export class AppExposureService extends BaseService<AppExposureDb> {
 
   private async syncSignIn(dep: DeploymentMetadata): Promise<void> {
     const signIn = this.signIn();
-    if (!signIn) return;
+    if (!signIn) {
+      if (builtInSignInOf(dep.appType)?.method !== 'oidc') return;
+      await this.db.infrastructure.saveDeployment({ ...dep, signInStatus: 'failed', signInReason: NO_SIGN_IN_HERE });
+      return;
+    }
     const result = await signIn.syncHosts(dep.id);
     if (result.needsConfigSync && this.onSignInChanged) {
       await this.onSignInChanged(dep.id);

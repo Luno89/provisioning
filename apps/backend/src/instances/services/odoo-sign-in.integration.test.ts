@@ -150,8 +150,8 @@ beforeAll(async () => {
   });
 
   const ensured = await appSignIn.ensure(dep.id);
-  expect(ensured).toBeDefined();
-  const bundle = ensured!.bundle;
+  if (!ensured || 'waiting' in ensured) throw new Error(`the exposed Odoo got no sign-in: ${JSON.stringify(ensured)}`);
+  const bundle = ensured.bundle;
   clientSecret = bundle.secretData.KOALA_OIDC_CLIENT_SECRET!;
   expect(bundle.mounts).toEqual([]);
   setupCommand = bundle.afterReady[0]!.command;

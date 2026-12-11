@@ -172,6 +172,12 @@ describe('exposing an app publicly, at an address root routes to the edge', () =
     await service.syncExposedApps();
     expect(await stored()).toMatchObject({ publicHostname: 'shop-luno.koala.dev', publicExposureUrl: 'https://shop.luno.koala.dev' });
   });
+  it('says on the app that sign-in failed, and why, when this Koala cannot sign anyone in to an app that signs in through root', async () => {
+    const { service, stored } = await setUp([app({ appType: 'odoo', ownerId: 'bo' })]);
+    await service.exposeLocal('d1abcdef');
+    expect(await stored()).toMatchObject({ signInStatus: 'failed', signInReason: 'this Koala holds no client of root, so it cannot sign anyone in to an app' });
+  });
+
   it('defaults both local and public exposure to private with forward_auth, toggles cleanly, and syncs OIDC sign-in', async () => {
     domain = 'koala.dev';
     const synced: string[] = [];

@@ -20,6 +20,7 @@ export interface ApplyAppSignInArgs {
   reach?: Reach | undefined;
   kubeconfig?: string | undefined;
   bundle?: SignInBundle | undefined;
+  notUp?: string | undefined;
 }
 
 export interface RevokeAppClientsArgs {
@@ -47,7 +48,12 @@ export async function EnsureAppSignInActivity(
 ): Promise<EnsureAppSignInResult> {
   if (!args.deploymentRecordId) return {};
   const ensured = await signIn.ensure(args.deploymentRecordId);
-  return ensured ? { bundle: ensured.bundle } : {};
+  if (!ensured) return {};
+  if ('waiting' in ensured) {
+    await signIn.recordApplied(args.deploymentRecordId, { status: 'waiting', why: ensured.waiting });
+    return {};
+  }
+  return { bundle: ensured.bundle };
 }
 
 export async function ApplyAppSignInActivity(
@@ -56,6 +62,10 @@ export async function ApplyAppSignInActivity(
   signIn: AppSignInService,
 ): Promise<void> {
   if (!args.bundle || args.bundle.afterReady.length === 0) return;
+  if (args.notUp !== undefined) {
+    if (args.deploymentRecordId) await signIn.recordApplied(args.deploymentRecordId, { status: 'failed', error: `the app did not come up, so sign-in was not set up in it: ${args.notUp}` });
+    return;
+  }
   const reach = handedReach(args);
   try {
     await signIn.applyAfterReady(args.bundle, async (container, command) => {

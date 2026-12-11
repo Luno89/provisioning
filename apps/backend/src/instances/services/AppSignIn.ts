@@ -20,6 +20,7 @@ export type ProjectSignInReady =
   | { waiting: string };
 
 export const NO_ADDRESS_YET = 'sign-in through Koala is set up once the project has an address';
+export const APP_NO_ADDRESS_YET = 'sign-in through Koala is set up once the app has an address';
 
 export function signInSecretOf(bundle: SignInBundle): Record<string, unknown> {
   return { apiVersion: 'v1', kind: 'Secret', metadata: { name: bundle.secretName }, type: 'Opaque', stringData: bundle.secretData };
@@ -93,14 +94,14 @@ export class AppSignIn {
     return looksEncrypted(raw) ? decryptValue(raw, this.deps.dataKey) : raw;
   }
 
-  async ensure(deploymentId: string): Promise<EnsuredAppSignIn | undefined> {
+  async ensure(deploymentId: string): Promise<EnsuredAppSignIn | { waiting: string } | undefined> {
     const dep = (await this.deps.db.infrastructure.getDeployments()).find((entry) => entry.id === deploymentId);
     if (!dep || !dep.appType) return undefined;
     const spec = await this.specOf(dep);
     if (!spec || spec.method !== 'oidc') return undefined;
 
     const hosts = deploymentSignInHosts(dep);
-    if (hosts.length === 0) return undefined;
+    if (hosts.length === 0) return { waiting: APP_NO_ADDRESS_YET };
 
     const owner = dep.ownerId ? await this.deps.db.accounts.getUserById(dep.ownerId) : undefined;
     if (!owner) throw new Error(`deployment ${dep.name} has no owner account for OIDC sign-in`);
@@ -152,6 +153,10 @@ export class AppSignIn {
   async syncHosts(deploymentId: string): Promise<SyncedAppSignIn> {
     const ensured = await this.ensure(deploymentId);
     if (!ensured) return { synced: false, needsConfigSync: false };
+    if ('waiting' in ensured) {
+      await this.recordApplied(deploymentId, { status: 'waiting', why: ensured.waiting });
+      return { synced: false, needsConfigSync: false };
+    }
     return {
       synced: true,
       needsConfigSync: ensured.created || ensured.spec.addressInConfig,
@@ -177,7 +182,7 @@ export class AppSignIn {
     const dep = await this.projectDeployment(ownerId, projectId);
     if (deploymentSignInHosts(dep).length === 0) return { waiting: NO_ADDRESS_YET };
     const ensured = await this.ensure(dep.id);
-    if (!ensured) throw new Error(`${dep.name} has an address, yet no sign-in could be made for it`);
+    if (!ensured || 'waiting' in ensured) throw new Error(`${dep.name} has an address, yet no sign-in could be made for it`);
     return {
       secret: signInSecretOf(ensured.bundle),
       checksum: signInChecksumOf(ensured.bundle),

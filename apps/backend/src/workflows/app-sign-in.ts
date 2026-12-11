@@ -45,6 +45,7 @@ export async function runWorkloadWithSignIn<A extends WorkloadSignInArgs, R exte
       reach: args.reach,
       kubeconfig: args.kubeconfig,
       bundle: signInBundle,
+      ...(verdict.workload === 'healthy' ? {} : { notUp: verdict.workloadReason }),
     });
   }
   return { ...result, ...verdict };

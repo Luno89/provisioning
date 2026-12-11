@@ -23,6 +23,22 @@ describe('AppSignInActivities', () => {
     expect(await EnsureAppSignInActivity({}, signIn)).toEqual({});
   });
 
+  it('records that an app with no address waits for one, and hands no bundle on', async () => {
+    const signIn = mock<AppSignInService>();
+    signIn.ensure.mockResolvedValue({ waiting: 'sign-in through Koala is set up once the app has an address' });
+    expect(await EnsureAppSignInActivity({ deploymentRecordId: 'dep-1' }, signIn)).toEqual({});
+    expect(signIn.recordApplied).toHaveBeenCalledWith('dep-1', { status: 'waiting', why: 'sign-in through Koala is set up once the app has an address' });
+  });
+
+  it('runs nothing in an app that did not come up, and records why sign-in was not set up', async () => {
+    const access = mock<ClusterAccess>();
+    const signIn = mock<AppSignInService>();
+    await ApplyAppSignInActivity({ deploymentRecordId: 'dep-1', namespace: 'shop', clusterId: 'c1', reach, bundle, notUp: 'CrashLoopBackOff' }, { access }, signIn);
+    expect(access.kubectl).not.toHaveBeenCalled();
+    expect(signIn.applyAfterReady).not.toHaveBeenCalled();
+    expect(signIn.recordApplied).toHaveBeenCalledWith('dep-1', { status: 'failed', error: 'the app did not come up, so sign-in was not set up in it: CrashLoopBackOff' });
+  });
+
   it('runs each afterReady command in the running pod of its container and records applied state', async () => {
     const access = mock<ClusterAccess>();
     access.kubectl.mockImplementation(async (_target, args) => {
