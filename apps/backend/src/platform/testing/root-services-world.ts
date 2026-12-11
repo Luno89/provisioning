@@ -30,7 +30,7 @@ export async function rootServicesWorld(): Promise<RootServicesWorld> {
     return file;
   };
   const composeEnv = join(folder, 'compose.env');
-  writeFileSync(composeEnv, `MONGO_ROOT_PASSWORD=${randomUUID().replaceAll('-', '')}\n`, { mode: 0o600 });
+  writeFileSync(composeEnv, `MONGO_ROOT_PASSWORD=${randomUUID().replaceAll('-', '')}\nKOALA_GID=${process.getgid!()}\n`, { mode: 0o600 });
   const program = [COMPOSE, '--env-file', composeEnv] as const;
   const labelled = (name: string, services: readonly string[]): string => override(`${name}-labels`, ['services:', ...services.flatMap((service) => [`  ${service}:`, '    labels:', ...Object.entries(throwawayLabels()).map(([key, value]) => `      ${key}: "${value}"`)]), ''].join('\n'));
   const caddyFolder = runCaddyFolder(`compose-${id}`);

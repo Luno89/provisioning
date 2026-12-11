@@ -10,9 +10,22 @@ ok()   { echo -e "  ${GREEN}✅${NC} $1"; }
 warn() { echo -e "  ${YELLOW}⚠${NC}  $1"; }
 die()  { echo -e "  ${RED}❌${NC} $1"; exit 1; }
 
+name_koala_group() {
+  local file="$1" gid
+  [ -f "$file" ] || die "${file}, root's compose settings, is not there; bootstrap.sh writes it"
+  gid="$(getent group koala | cut -d: -f3)"
+  [ -n "$gid" ] || die "the koala group has no id; Caddy makes its admin socket for that group alone"
+  if grep -q '^KOALA_GID=' "$file"; then
+    sed -i "s|^KOALA_GID=.*|KOALA_GID=${gid}|" "$file"
+  else
+    echo "KOALA_GID=${gid}" >> "$file"
+  fi
+}
+
 [ "$(id -u)" -eq 0 ] || die "Run as root: this writes systemd units and makes the koala user."
 
 id koala &>/dev/null || useradd --system --home-dir /var/lib/koala --shell /usr/sbin/nologin koala
+name_koala_group "${REPO_DIR}/.env"
 cat > /etc/tmpfiles.d/koala.conf <<CONF
 d /run/koala-caddy 0750 root koala -
 d /var/log/koala-caddy 0750 root koala -

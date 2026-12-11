@@ -9,6 +9,7 @@ services:
     image: ghcr.io/luno89/nowrinkles/caddy:2.10.2-54056a91a51a@sha256:11133700df31848dca67181651af508586cad2f0a679892e39ff84f022871dd6
     container_name: nowrinkles-caddy
     restart: unless-stopped
+    user: "0:${KOALA_GID:?units.sh writes the koala group's id into root's compose .env; Caddy makes its admin socket for root and that group alone}"
     # Host networking rather than published ports plus a shared bridge: it lets Caddy reach the
     # backend (a plain node process on the host) and Headscale (a container publishing 8080) as
     # localhost, without a user-defined network that all four compose files would have to join.

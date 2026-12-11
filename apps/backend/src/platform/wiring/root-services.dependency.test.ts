@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Client } from '@temporalio/client';
@@ -150,6 +150,15 @@ describe('root\'s services from their pinned compose files, on this computer\'s 
     expect(await hosts()).toEqual([]);
     expect((await caddyAdminAnswer(admin, 'GET', '/config/admin/listen')).body.trim()).toBe(JSON.stringify(ROOT_CADDY_ADMIN_SOCKET));
     expect(await provisioned(services, ['caddy'])).toEqual(['caddy already-done']);
+  });
+
+  it('Caddy makes its admin socket for its own user and the group root\'s compose env names alone, so no other account on root can drive it', async () => {
+    const { services } = await world();
+    expect(await provisioned(services, ['caddy'])).toEqual(['caddy done']);
+    const { admin } = services.caddy;
+    const socket = statSync('socket' in admin ? admin.socket : '');
+    expect({ mode: (socket.mode & 0o777).toString(8), uid: socket.uid, gid: socket.gid }).toEqual({ mode: '660', uid: 0, gid: process.getgid!() });
+    expect((await caddyAdminAnswer(services.caddy.admin, 'GET', '/config/admin/listen')).status).toBe(200);
   });
 
   it('Temporal answers only on a network of its own stack, which root\'s other services are not on', async () => {

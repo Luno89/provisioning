@@ -14,6 +14,7 @@ describe('the units that run root\'s backend as koala', () => {
     vm = await stepVm('step-units');
     const made = await inStepVm(vm, [
       `sudo mkdir -p ${DATA}/temporal-tls ${DATA}/files`,
+      `echo MONGO_ROOT_PASSWORD=kept | sudo tee ${STEP_REPO}/.env >/dev/null`,
       `sudo touch ${STEP_REPO}/apps/backend/.env`,
       `echo key | sudo tee ${DATA}/temporal-tls/server.key >/dev/null`,
       `echo ca | sudo tee ${DATA}/temporal-tls/ca.crt >/dev/null`,

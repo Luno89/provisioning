@@ -23,7 +23,7 @@ export function testCaddyPlace(folder: string, options: TestCaddyOptions = {}): 
     caddyfile: options.caddyfile ?? ROOT_CADDYFILE,
     tls: options.tls ?? 'tls internal\n',
     env: JSON.stringify({ INGRESS_DOMAIN: 'people.example', APP_DOMAIN: 'app.example', MESH_DOMAIN: 'mesh.example', ...options.env }),
-    args: JSON.stringify(options.args ?? ['--network', 'none']),
+    args: JSON.stringify([...(options.args ?? ['--network', 'none']), '--user', `0:${process.getgid!()}`]),
   };
 }
 

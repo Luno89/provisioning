@@ -8,7 +8,7 @@ import { gone, readOr } from '../run.js';
 
 export const CADDY_TITLE = 'Caddy, answering on its admin API';
 
-export const ROOT_CADDY_ADMIN_SOCKET = 'unix//run/caddy-admin/admin.sock|0666';
+export const ROOT_CADDY_ADMIN_SOCKET = 'unix//run/caddy-admin/admin.sock|0660';
 
 export type CaddyAdmin = { socket: string } | { url: string };
 
