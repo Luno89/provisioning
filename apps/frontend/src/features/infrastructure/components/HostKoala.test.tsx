@@ -278,6 +278,33 @@ describe('the page', () => {
     })
   })
 
+  it('goes back to pricing a server when the person picks buying again', async () => {
+    vi.mocked(ordersApi.listServerOrders).mockResolvedValue([])
+    vi.mocked(vpsApi.getVpsCatalog).mockResolvedValue({ offers: [], sources: [], fetchedAt: 'x' })
+    wrap(<HostKoala />)
+    fireEvent.click(screen.getByRole('radio', { name: /Take over a server you have/ }))
+    expect(screen.getByText('Take over a server')).toBeTruthy()
+    fireEvent.click(screen.getByRole('radio', { name: /Buy a server from OVHcloud/ }))
+    expect(screen.getByText('Price a server')).toBeTruthy()
+    expect(document.getElementById('host-koala-plan')).toBeTruthy()
+    expect(document.getElementById('host-koala-address')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Price it' })).toBeTruthy()
+  })
+
+  it('lists root\'s servers by name and domain with what each is doing, leaves a price out, and opens the one picked', async () => {
+    const taken: ordersApi.ServerOrder = { ...order, id: 'o2', state: 'dns', said: 'Pointing the domains at the server', ip: '51.68.10.20', takeOver: { address: '51.68.10.20', hostKey: 'ssh-ed25519 AAAAHOST' } }
+    vi.mocked(ordersApi.listServerOrders).mockResolvedValue([{ ...order, id: 'o3', domain: 'priced.dev' }, taken])
+    vi.mocked(ordersApi.getServerOrder).mockResolvedValue(taken)
+    vi.mocked(vpsApi.getVpsCatalog).mockResolvedValue({ offers: [], sources: [], fetchedAt: 'x' })
+    wrap(<HostKoala />)
+    const listed = await screen.findByRole('button', { name: /Your server at 51\.68\.10\.20 · nowrinkles\.dev/ })
+    expect(listed.textContent).toContain('Pointing the domains at the server')
+    expect(screen.queryByRole('button', { name: /priced\.dev/ })).toBeNull()
+    fireEvent.click(listed)
+    await waitFor(() => expect(ordersApi.getServerOrder).toHaveBeenCalledWith('o2'))
+    expect(await screen.findByTestId('server-order')).toBeTruthy()
+  })
+
   it('asks who serves both domains\' DNS once the operator stops typing, and shows each zone\'s provider', async () => {
     await withTypingSettled(async (typingSettled) => {
       vi.mocked(ordersApi.listServerOrders).mockResolvedValue([])

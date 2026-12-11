@@ -306,6 +306,15 @@ describe('a machine host that can be told to stop', () => {
     await expect(stoppable.pause(1)).rejects.toBe(reason);
     await expect(stoppable.run('uname', [])).rejects.toBe(reason);
   });
+
+  it('still notes in the agent\'s own log what happened after it was stopped', () => {
+    const { machine } = host();
+    const stop = new AbortController();
+    const stoppable = stoppableHost(machine, stop.signal);
+    stop.abort(new Error('the run was stopped'));
+    stoppable.log('k3s was left starting when the run was stopped');
+    expect(machine.log).toHaveBeenCalledWith('k3s was left starting when the run was stopped');
+  });
 });
 
 describe('Koala\'s chart on this machine\'s own k3s', () => {
