@@ -293,8 +293,6 @@
  "tests apps/backend/src/engine/routes/procedures.integration.test.ts <-> apps/backend/src/engine/services/ProcedureService.test.ts #441420a1309e": 1,
  "tests apps/backend/src/engine/routes/procedures.integration.test.ts <-> apps/backend/src/engine/services/ProcedureService.test.ts #8461bfb8950b": 1,
  "tests apps/backend/src/engine/routes/procedures.integration.test.ts <-> apps/backend/src/engine/services/ProcedureService.test.ts #bd7b15336f5f": 1,
- "tests apps/backend/src/engine/services/AgentChangeService.integration.test.ts <-> apps/backend/src/engine/services/AgentChangeService.test.ts #2ec387b57ea5": 1,
- "tests apps/backend/src/engine/services/AgentChangeService.integration.test.ts <-> apps/backend/src/engine/services/AgentChangeService.test.ts #8e6169e1807e": 1,
  "tests apps/backend/src/engine/services/AgentService.integration.test.ts <-> apps/backend/src/engine/services/AgentService.test.ts #9d636ebbba43": 1,
  "tests apps/backend/src/engine/services/AgentService.integration.test.ts <-> apps/backend/src/engine/services/AgentService.test.ts #b9845deea03e": 1,
  "tests apps/backend/src/engine/services/AgentService.integration.test.ts <-> apps/backend/src/engine/services/AgentService.test.ts #fc06947249cf": 1,
