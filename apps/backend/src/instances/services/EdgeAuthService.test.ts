@@ -25,7 +25,7 @@ function dep(over: Partial<DeploymentMetadata> = {}): DeploymentMetadata {
   };
 }
 
-function setUp(checkAppToken?: ConstructorParameters<typeof EdgeAuthService>[0]['checkAppToken']) {
+function setUp(checkAppToken?: NonNullable<ConstructorParameters<typeof EdgeAuthService>[0]['appTokens']>['checkAppToken']) {
   const db = memoryDatabase();
   const service = new EdgeAuthService({
     db,
@@ -33,7 +33,7 @@ function setUp(checkAppToken?: ConstructorParameters<typeof EdgeAuthService>[0][
     dataKey: DATA_KEY,
     publicUrl: 'https://desk.nowrinkles.app',
     claims: CLAIMS,
-    checkAppToken,
+    appTokens: checkAppToken ? { checkAppToken } : undefined,
     now: () => Date.parse('2026-12-10T12:00:00Z'),
   });
   return { db, service };
@@ -167,6 +167,31 @@ describe('instance edge auth service', () => {
       method: 'POST',
       authorization: 'Bearer good-jwt',
     })).toMatchObject({ kind: 'deny', status: 401 });
+  });
+
+  it('refuses an app token issued before its owner signed out everywhere, and takes one issued after', async () => {
+    let issuedAtMs = Date.parse('2026-12-10T11:55:00Z');
+    const check = vi.fn(async () => ({
+      clientId: 'app-api-1',
+      ownerId: OWNER.id,
+      email: OWNER.email,
+      name: 'alice',
+      deploymentId: 'dep-1',
+      claims: principalOf(OWNER, CLAIMS).claims,
+      issuedAtMs,
+    }));
+    const { db, service } = setUp(check);
+    await db.infrastructure.saveDeployment(dep());
+    const call = () => service.checkForwardAuth({ host: 'odoo-desk.nowrinkles.app', uri: '/jsonrpc', proto: 'https', method: 'POST', authorization: 'Bearer good-jwt' });
+
+    await service.recordUserRevocation({ personId: 'someone-else', because: 'signed-out-everywhere', at: '2026-12-10T11:58:00Z' });
+    expect(await call()).toMatchObject({ kind: 'allow' });
+
+    await service.recordUserRevocation({ personId: OWNER.id, because: 'signed-out-everywhere', at: '2026-12-10T11:58:00Z' });
+    expect(await call()).toEqual({ kind: 'deny', status: 401, error: 'This token was issued before your sessions were revoked.' });
+
+    issuedAtMs = Date.parse('2026-12-10T11:59:00Z');
+    expect(await call()).toMatchObject({ kind: 'allow', headers: { 'X-Koala-Email': OWNER.email } });
   });
 
   it('allows public opt-in apps without authentication and injects zero identity headers', async () => {

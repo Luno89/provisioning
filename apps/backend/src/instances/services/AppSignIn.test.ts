@@ -99,6 +99,23 @@ describe('AppSignIn', () => {
     expect(clients.create).not.toHaveBeenCalled();
   });
 
+  it('follows an app\'s new address: moves its sign-in there and has an Odoo, which keeps its address in its config, synced again', async () => {
+    const { clients, service } = await setupSignIn([dep(), dep({ id: 'minio', name: 'minio', appType: 'minio' })]);
+    const first = await service.syncHosts('dep-1');
+    expect(first).toMatchObject({ synced: true, needsConfigSync: true, ensured: { clientId: 'app-sso-1', created: true } });
+    const moved = await service.syncHosts('dep-1');
+    expect(moved).toMatchObject({ synced: true, needsConfigSync: true, ensured: { created: false } });
+    expect(clients.updateHosts).toHaveBeenCalledWith('app-sso-1', ['https://shop.bo.koala.app', 'https://shop-bo.koala.app', 'http://shop.localhost:8080']);
+    expect(await service.syncHosts('minio')).toEqual({ synced: false, needsConfigSync: false });
+  });
+
+  it('shows on the app\'s page that sign-in waits for an address when the app lost its last one', async () => {
+    const { db, clients, service } = await setupSignIn([dep({ isExposedPublicly: false, isExposedLocally: false })]);
+    expect(await service.syncHosts('dep-1')).toEqual({ synced: false, needsConfigSync: false });
+    expect((await db.infrastructure.getDeployments())[0]).toMatchObject({ signInStatus: 'waiting', signInReason: 'sign-in through Koala is set up once the app has an address' });
+    expect(clients.create).not.toHaveBeenCalled();
+  });
+
   it('runs afterReady exec steps and propagates errors without swallowing', async () => {
     const { service } = await setupSignIn([dep()], {
       create: vi.fn().mockResolvedValue({ clientId: 'c1', clientSecret: 's1' }),

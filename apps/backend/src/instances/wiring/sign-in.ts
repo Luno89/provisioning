@@ -1,5 +1,6 @@
 import crypto from 'crypto';
 import type { AccessRevocations, Database, DependencyReporter, InstanceClient, LocalAgentDeviceMetadata, Off, PlatformKeys, RoleConfig, SecretKey } from '../../platform/index.js';
+import { ODOO_PROJECT_APP } from '../../releases/index.js';
 import { AppOAuthClients } from '../services/AppOAuthClients.js';
 import { AppSignIn } from '../services/AppSignIn.js';
 import { RootClient } from '../services/RootClient.js';
@@ -85,6 +86,8 @@ export function runBearersFor(signIn: RootSignIn | undefined, db: Database, clai
   return (token) => bearers.signIn(token);
 }
 
+export function rootTokenOf(signIn: Pick<RootSignIn, 'serviceToken'>): () => Promise<string>;
+export function rootTokenOf(signIn: Pick<RootSignIn, 'serviceToken'> | undefined): (() => Promise<string>) | undefined;
 export function rootTokenOf(signIn: Pick<RootSignIn, 'serviceToken'> | undefined): (() => Promise<string>) | undefined {
   return signIn ? () => signIn.serviceToken() : undefined;
 }
@@ -102,6 +105,36 @@ export function workerAppSignIn(deps: { role: RoleConfig; client: InstanceClient
     keys: deps.client.keys,
     registrationCode: deps.client.registrationCode,
   });
-  const clients = new AppOAuthClients({ rootUrl: instance.rootUrl, instanceId: instance.id, token: () => rootClient.serviceToken(), dependency: deps.dependency });
+  const clients = new AppOAuthClients({ rootUrl: instance.rootUrl, instanceId: instance.id, token: rootTokenOf(rootClient), dependency: deps.dependency });
   return new AppSignIn({ db: deps.db, clients, rootUrl: instance.rootUrl, dataKey: deps.dataKey });
+}
+
+export interface SignInFollows {
+  deployments: Pick<Database['infrastructure'], 'getDeployments'>;
+  signIn: Pick<AppSignIn, 'recordApplied'> | undefined;
+  releases: { signInAgain(ownerId: string, projectId: string): Promise<{ started: true } | { waiting: string }> };
+  configs: { syncConfig(deploymentId: string): Promise<unknown> };
+}
+
+export class SignInFollowing {
+  private follows: SignInFollows | undefined;
+
+  followWith(follows: SignInFollows): void {
+    this.follows = follows;
+  }
+
+  readonly changed = async (deploymentId: string): Promise<void> => {
+    const follows = this.follows;
+    if (!follows) throw new Error('sign-in cannot follow an app\'s address before Koala has finished starting');
+    const dep = (await follows.deployments.getDeployments()).find((entry) => entry.id === deploymentId);
+    if (!dep) return;
+    if (dep.appType === ODOO_PROJECT_APP) {
+      if (!dep.gitappProjectId || !dep.ownerId) throw new Error(`${dep.name} is a project's app with no project or owner recorded, so sign-in cannot follow its address`);
+      if (!follows.signIn) throw new Error('this Koala holds no client of root, so it cannot sign anyone in to an app');
+      const outcome = await follows.releases.signInAgain(dep.ownerId, dep.gitappProjectId);
+      if ('waiting' in outcome) await follows.signIn.recordApplied(dep.id, { status: 'waiting', why: outcome.waiting });
+      return;
+    }
+    await follows.configs.syncConfig(deploymentId);
+  };
 }

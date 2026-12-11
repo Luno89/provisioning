@@ -14,7 +14,7 @@ import { MACHINE_SCOPE, machineKeyEnds, machineOfMetricsClient, METRICS_CLIENT_F
 import type { LocalAgentDeviceMetadata } from '../../platform/index.js';
 import type { LogoutDelivery } from '../lib/sign-in-state.js';
 import type { InstanceReach } from './InstanceReach.js';
-import { isBuiltInPkceExempt, ownerClaimsForAppType, RESERVED_OIDC_CLAIMS } from '../../infrastructure/index.js';
+import { isBuiltInPkceExempt, ownerClaimsForAppType } from '../../infrastructure/index.js';
 
 type Store = Pick<Database, 'instances' | 'accounts' | 'machines'>;
 
@@ -368,15 +368,7 @@ export class RootProvider {
         return {
           accountId: sub,
           claims: async () => {
-            const extra: Record<string, unknown> = {};
-            if (client?.kind === 'app-sso' && client.owner === sub) {
-              const appClaims = ownerClaimsForAppType(client.appType);
-              if (appClaims) {
-                for (const [key, val] of Object.entries(appClaims)) {
-                  if (!RESERVED_OIDC_CLAIMS.has(key)) extra[key] = val;
-                }
-              }
-            }
+            const extra = client?.kind === 'app-sso' && client.owner === sub ? ownerClaimsForAppType(client.appType) ?? {} : {};
             return {
               sub,
               email: user.email,
@@ -473,7 +465,7 @@ export class RootProvider {
         const grant = (existing ? await this.provider.Grant.find(existing) : undefined) ?? new this.provider.Grant({ clientId: client.clientId, accountId });
         grant.addOIDCScope(kind.kind === 'app-sso' ? appSsoScope : signInScope);
         const extraClaims = kind.kind === 'app-sso'
-          ? Object.keys(ownerClaimsForAppType(kind.appType) ?? {}).filter((key) => !RESERVED_OIDC_CLAIMS.has(key))
+          ? Object.keys(ownerClaimsForAppType(kind.appType) ?? {})
           : [];
         grant.addOIDCClaims(kind.kind === 'app-sso' ? ['email', 'email_verified', 'name', 'preferred_username', KOALA_CLAIMS, ...extraClaims] : ['email', 'email_verified', KOALA_CLAIMS]);
         await grant.save();

@@ -26,7 +26,7 @@ export interface DeploymentsRouterDeps {
   toolCalling: Pick<ToolCallParsers, 'change'>;
   db: Database;
   io: SocketServer;
-  appOAuthClients?: Pick<AppOAuthClients, 'info' | 'list' | 'create' | 'revoke' | 'revokeForDeployment'> | undefined;
+  appOAuthClients?: Pick<AppOAuthClients, 'info' | 'list' | 'create' | 'revoke'> | undefined;
 }
 
 const oauthClientFailure = (res: Response, err: unknown) =>
