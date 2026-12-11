@@ -3,7 +3,8 @@ import { ApplicationFailure } from '@temporalio/common';
 import { describe, expect, it } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 import { readOverSsh, runScriptOverSsh, ServerOrderProblem, type BootstrapSsh, type ServerOrderService } from '../infrastructure/index.js';
-import { ServerOrderBackupsActivity, ServerOrderBootstrapActivity, ServerOrderRecoveryKitActivity, ServerOrderTakeOverActivity } from './RootNodeActivities.js';
+import { deliveredOrder } from '../infrastructure/testing/server-order-fixture.js';
+import { ServerOrderBackupsActivity, ServerOrderBootstrapActivity, ServerOrderMailCheckActivity, ServerOrderRecoveryKitActivity, ServerOrderSshActivity, ServerOrderTakeOverActivity } from './RootNodeActivities.js';
 
 const ordersGiving = (orders: ServerOrderService) => <T>(work: (given: ServerOrderService) => Promise<T>): Promise<T> => work(orders);
 
@@ -63,5 +64,67 @@ describe('checking a server the person is handing over', () => {
     const refused = mock<ServerOrderService>();
     refused.checkTakeOver.mockRejectedValue(new ServerOrderProblem(404, 'No such server order'));
     await expect(ServerOrderTakeOverActivity('order-1', ordersGiving(refused))).rejects.toMatchObject({ nonRetryable: true });
+  });
+});
+
+describe('waiting for an ordered server to answer over SSH', () => {
+  const target = { host: '203.0.113.7', privateKey: 'the-key', hostKey: 'ssh-ed25519 AAAAHOST' };
+
+  it('signs in to the server at the order\'s address with the order\'s key and host key, and says whether it answered', async () => {
+    const orders = mock<ServerOrderService>();
+    orders.order.mockResolvedValue(deliveredOrder('root-node-activities-key'));
+    orders.targetOf.mockReturnValue(target);
+    const asked: unknown[] = [];
+    const answers = async (to: unknown): Promise<boolean> => { asked.push(to); return asked.length > 1; };
+    expect(await ServerOrderSshActivity('order-1', ordersGiving(orders), answers)).toBe(false);
+    expect(await ServerOrderSshActivity('order-1', ordersGiving(orders), answers)).toBe(true);
+    expect(asked).toEqual([target, target]);
+  });
+
+  it('is tried again while the server has no address yet, and fails for good when the order is gone', async () => {
+    const orders = mock<ServerOrderService>();
+    orders.order.mockResolvedValue(deliveredOrder('root-node-activities-key', { ip: undefined }));
+    const answers = async (): Promise<boolean> => true;
+    const waiting = await ServerOrderSshActivity('order-1', ordersGiving(orders), answers).catch((error: unknown) => error);
+    expect(waiting).not.toBeInstanceOf(ApplicationFailure);
+    expect(waiting).toMatchObject({ message: 'the server has no address yet' });
+    const gone = mock<ServerOrderService>();
+    gone.order.mockRejectedValue(new ServerOrderProblem(404, 'No such server order'));
+    await expect(ServerOrderSshActivity('order-1', ordersGiving(gone), answers)).rejects.toMatchObject({ nonRetryable: true });
+  });
+});
+
+describe('checking an installed root\'s mail', () => {
+  const ranOn = (code: number, lines: string[]) => {
+    const scripts: Array<{ target: unknown; script: string }> = [];
+    const run = async (target: unknown, script: string, onLine: (line: string) => void): Promise<number> => {
+      scripts.push({ target, script });
+      for (const line of lines) onLine(line);
+      return code;
+    };
+    return { run, scripts };
+  };
+
+  it('runs root\'s own mail check on the server for its domain and address, and records what it said', async () => {
+    const orders = mock<ServerOrderService>();
+    orders.order.mockResolvedValue(deliveredOrder('root-node-activities-key', { domain: 'o\'brien.dev' }));
+    orders.targetOf.mockReturnValue({ host: '203.0.113.7', privateKey: 'the-key' });
+    const ssh = ranOn(0, ['{"spf":"pass",', '"dkim":"pass"}']);
+    await ServerOrderMailCheckActivity('order-1', ordersGiving(orders), ssh.run);
+    expect(ssh.scripts.map(({ target }) => target)).toEqual([{ host: '203.0.113.7', privateKey: 'the-key' }]);
+    expect(ssh.scripts[0]?.script).toContain('mail-check.ts \'o\'\\\'\'brien.dev\' --ip \'203.0.113.7\' --json');
+    expect(orders.recordMailCheck).toHaveBeenCalledWith('order-1', '{"spf":"pass",\n"dkim":"pass"}');
+  });
+
+  it('records no check for a root whose release has no mail check, and none for a server with no address yet', async () => {
+    const orders = mock<ServerOrderService>();
+    orders.order.mockResolvedValue(deliveredOrder('root-node-activities-key'));
+    orders.targetOf.mockReturnValue({ host: '203.0.113.7', privateKey: 'the-key' });
+    await ServerOrderMailCheckActivity('order-1', ordersGiving(orders), ranOn(3, []).run);
+    expect(orders.recordMailCheck).toHaveBeenCalledWith('order-1', undefined);
+    const unaddressed = mock<ServerOrderService>();
+    unaddressed.order.mockResolvedValue(deliveredOrder('root-node-activities-key', { ip: undefined }));
+    await expect(ServerOrderMailCheckActivity('order-1', ordersGiving(unaddressed), ranOn(0, []).run)).rejects.toThrow('the server has no address yet');
+    expect(unaddressed.recordMailCheck).not.toHaveBeenCalled();
   });
 });

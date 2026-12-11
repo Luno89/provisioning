@@ -1,6 +1,6 @@
 import { Router, type RequestHandler } from 'express';
 import type { Server as SocketServer } from 'socket.io';
-import { getTemporalClient, startedFor, type Database, type DependencyReporter, type SecretKey } from '../../platform/index.js';
+import { getTemporalClient, type Database, type DependencyReporter, type SecretKey } from '../../platform/index.js';
 import type { sharedClusterProxy } from '../services/ClusterProxyService.js';
 import type { AppExposureService } from '../services/AppExposureService.js';
 import type { AppService } from '../services/AppService.js';
@@ -32,9 +32,8 @@ import { vpsCatalogRouter } from '../routes/vps-catalog.js';
 import { workerRouter } from '../routes/worker.js';
 import { serverOrdersRouter, type ProofAsked } from '../routes/server-orders.js';
 import { ServerOrderService } from '../services/ServerOrderService.js';
-import { orderStartOf, rootNodeWorkflowId } from '../lib/server-orders.js';
+import { serverOrderWorkflowsOn } from '../services/server-order-workflows.js';
 import { generateSshKeypair } from '../lib/ssh-keypair.js';
-import { backupsAgainSignal, keyInstalledSignal, RootNodeWorkflow } from '../../workflows/RootNodeWorkflow.js';
 import type { Mounts } from '../../platform/index.js';
 import { QUEUES } from '../../platform/index.js';
 
@@ -90,23 +89,8 @@ export function wireInfrastructure(deps: InfrastructureWiringDeps): void {
     dataKey: deps.dataKey,
     credentials: deps.credentials,
     reporter: deps.reporter,
-    startFollowing: async (order) => {
-      const workflowId = rootNodeWorkflowId(order.id);
-      await (await getTemporalClient()).workflow.start(RootNodeWorkflow, {
-        workflowId,
-        taskQueue: QUEUES.host,
-        args: [order.id, orderStartOf(order)],
-        ...startedFor(order.ownerId),
-      });
-      return workflowId;
-    },
-    stopFollowing: async (workflowId) => {
-      await (await getTemporalClient()).workflow.getHandle(workflowId).cancel();
-    },
-    signalOrder: async (workflowId, signal) => {
-      await (await getTemporalClient()).workflow.getHandle(workflowId).signal(signal === 'keyInstalled' ? keyInstalledSignal : backupsAgainSignal);
-    },
-    makeKeypair: (comment) => generateSshKeypair(comment),
+    ...serverOrderWorkflowsOn({ client: getTemporalClient, queue: QUEUES.host }),
+    makeKeypair: generateSshKeypair,
   });
   tenant.use('/api/server-orders', serverOrdersRouter({ serverOrders, operatorOnly: deps.operatorOnly, confirmed: deps.confirmed }));
   tenant.use('/api/temporal', temporalRouter({ temporalBridge: deps.temporalBridge }));

@@ -51,11 +51,11 @@ export async function ServerOrderRebuildActivity(orderId: string): Promise<{ ip:
   }).catch(final);
 }
 
-export async function ServerOrderSshActivity(orderId: string): Promise<boolean> {
-  return withOrders(async (orders) => {
+export async function ServerOrderSshActivity(orderId: string, ordersAt: OrdersAt = withOrders, answers: (target: Parameters<typeof sshAnswers>[0]) => Promise<boolean> = sshAnswers): Promise<boolean> {
+  return ordersAt(async (orders) => {
     const order = await orders.order(orderId);
     if (!order.ip) throw new Error('the server has no address yet');
-    return sshAnswers(orders.targetOf(order));
+    return answers(orders.targetOf(order));
   }).catch(final);
 }
 
@@ -95,14 +95,14 @@ export async function ServerOrderReverseDnsActivity(orderId: string): Promise<bo
   return withOrders(async (orders) => (await orders.setReverseDns(orderId)).done).catch(final);
 }
 
-export async function ServerOrderMailCheckActivity(orderId: string): Promise<void> {
-  return withOrders(async (orders) => {
+export async function ServerOrderMailCheckActivity(orderId: string, ordersAt: OrdersAt = withOrders, run: BootstrapSsh['run'] = runScriptOverSsh): Promise<void> {
+  return ordersAt(async (orders) => {
     const order = await orders.order(orderId);
     if (!order.ip) throw new Error('the server has no address yet');
     const lines: string[] = [];
     const quoted = (value: string) => `'${value.replace(/'/g, `'\\''`)}'`;
     const script = `[ -f /opt/nowrinkles/scripts/root-node/mail-check.ts ] || exit 3\ncd /opt/nowrinkles && npx tsx scripts/root-node/mail-check.ts ${quoted(order.domain)} --ip ${quoted(order.ip)} --json`;
-    const code = await runScriptOverSsh(orders.targetOf(order), script, (line) => lines.push(line));
+    const code = await run(orders.targetOf(order), script, (line) => lines.push(line));
     await orders.recordMailCheck(orderId, code === 3 ? undefined : lines.join('\n'));
   }).catch(final);
 }

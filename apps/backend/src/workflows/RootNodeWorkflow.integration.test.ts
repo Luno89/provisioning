@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { ApplicationFailure } from '@temporalio/common';
 import { clockSkippingEnvironment } from './testing/temporal-test-env.js';
 import { environmentForFile, uniqueName, testWorker } from './testing/test-worker.js';
-import { startedFor } from '../platform/lib/workflow-owner.js';
+import { serverOrderWorkflowsOn } from '../infrastructure/services/server-order-workflows.js';
+import type { ServerOrder } from '../infrastructure/lib/server-orders.js';
 
 const temporal = environmentForFile(clockSkippingEnvironment);
 
@@ -67,14 +68,15 @@ function activities(script: Script, done: string[], askAgain: () => Promise<void
 async function run(script: Script, start: 'buy' | 'take-over' = 'buy'): Promise<string[]> {
   const done: string[] = [];
   const taskQueue = uniqueName('root-node');
-  const workflowId = `root-node-${taskQueue}`;
-  const signal = (name: string) => async (): Promise<void> => { await temporal.env.client.workflow.getHandle(workflowId).signal(name); };
-  const ranIt = async (): Promise<void> => { done.push('signal keyInstalled'); await signal('keyInstalled')(); };
-  const worker = await testWorker(temporal.env, { taskQueue, workflows: 'RootNodeWorkflow.ts', activities: activities(script, done, signal('backupsAgain'), ranIt) });
+  const orders = serverOrderWorkflowsOn({ client: async () => temporal.env.client, queue: taskQueue });
+  const order: Pick<ServerOrder, 'id' | 'ownerId' | 'takeOver'> = { id: taskQueue, ownerId: 'op', ...(start === 'take-over' ? { takeOver: { address: '51.68.10.20' } } : {}) };
+  let workflowId = '';
+  const ranIt = async (): Promise<void> => { done.push('signal keyInstalled'); await orders.signalOrder(workflowId, 'keyInstalled'); };
+  const worker = await testWorker(temporal.env, { taskQueue, workflows: 'RootNodeWorkflow.ts', activities: activities(script, done, () => orders.signalOrder(workflowId, 'backupsAgain'), ranIt) });
   await worker.runUntil(async () => {
-    const handle = await temporal.env.client.workflow.start('RootNodeWorkflow', { workflowId, taskQueue, args: start === 'buy' ? ['order-1'] : ['order-1', start], ...startedFor('op') });
+    workflowId = await orders.startFollowing(order);
     if (start === 'take-over') await ranIt();
-    await handle.result();
+    await temporal.env.client.workflow.getHandle(workflowId).result();
   });
   return done;
 }
@@ -127,14 +129,16 @@ describe('following a bought server until root runs on it', () => {
   it('records that it stopped following when cancelled, and says the server is still bought', async () => {
     const done: string[] = [];
     const taskQueue = uniqueName('root-node');
+    const orders = serverOrderWorkflowsOn({ client: async () => temporal.env.client, queue: taskQueue });
     const worker = await testWorker(temporal.env, { taskQueue, workflows: 'RootNodeWorkflow.ts', activities: activities({ undelivered: 1_000_000 }, done) });
     await worker.runUntil(async () => {
-      const handle = await temporal.env.client.workflow.start('RootNodeWorkflow', { workflowId: `root-node-${taskQueue}`, taskQueue, args: ['order-1'], ...startedFor('op') });
+      const workflowId = await orders.startFollowing({ id: taskQueue, ownerId: 'op' });
+      const handle = temporal.env.client.workflow.getHandle(workflowId);
       const follows = async (count: number) => { while (done.filter((step) => step === 'follow').length < count) await new Promise((wait) => setTimeout(wait, 50)); };
       await follows(1);
       await temporal.env.sleep('1 minute');
       await follows(2);
-      await handle.cancel();
+      await orders.stopFollowing(workflowId);
       await handle.result();
     });
     expect(done.at(-1)).toBe('stopped');
