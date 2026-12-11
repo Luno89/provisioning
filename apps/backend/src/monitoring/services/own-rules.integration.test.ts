@@ -1,3 +1,4 @@
+import { establishedCrds } from '@koala/provision';
 import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -78,7 +79,7 @@ describe('the alerts a Koala sets on the cluster it runs in, applied to a real c
     await db.infrastructure.saveCluster(home);
     const access = new ClusterAccess({ clusters: db.infrastructure, here: { koalaMachineId: 'elsewhere', root: false }, folder: mkdtempSync(join(tmpdir(), 'koala-own-rules-')), processes: nodeProcesses, streams: nodeStreams, tools: CLUSTER_TOOL_PATHS, dataKey: KEY });
     await access.apply(home.id, RULE_TYPE);
-    await access.kubectl(home.id, ['wait', '--for=condition=Established', 'crd/prometheusrules.monitoring.coreos.com', '--timeout=720h']);
+    await establishedCrds(access.chartCluster(home.id), ['prometheusrules.monitoring.coreos.com']);
     await access.kubectl(home.id, ['create', 'namespace', 'monitoring', '--dry-run=client', '-o', 'yaml']).then((namespace) => access.apply(home.id, namespace));
 
     const monitoring = new MonitoringService({
@@ -98,7 +99,7 @@ describe('the alerts a Koala sets on the cluster it runs in, applied to a real c
   it('on an instance, are written by the alert watcher\'s own pass, which carries on past what the cluster lacks', async () => {
     const { access, home, watch, said, prom } = await watched('machine-watched', { instanceAlerts: true });
     await access.apply(home.id, RULE_TYPE);
-    await access.kubectl(home.id, ['wait', '--for=condition=Established', 'crd/prometheusrules.monitoring.coreos.com', '--timeout=720h']);
+    await establishedCrds(access.chartCluster(home.id), ['prometheusrules.monitoring.coreos.com']);
     await access.kubectl(home.id, ['create', 'namespace', 'monitoring', '--dry-run=client', '-o', 'yaml']).then((namespace) => access.apply(home.id, namespace));
     await access.kubectl(home.id, ['delete', 'prometheusrule', 'koala-instance-alerts', '-n', 'monitoring', '--ignore-not-found']);
 
