@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { backupBucketName, backupEnvOf, resticRepositoryOf, s3RegionOf, type MadeBackup } from './backup-targets.js';
+import { backupBucketName, backupEnvOf, backupEndpointsOf, resticRepositoryOf, s3RegionOf, type MadeBackup } from './backup-targets.js';
 
 const MADE: MadeBackup = {
   target: 'ovh',
@@ -39,4 +39,15 @@ describe('where a backup target keeps root\'s backups', () => {
     expect(backupBucketName('x'.repeat(80))).toHaveLength(63);
     expect(backupBucketName('x'.repeat(80))).toMatch(/^[a-z0-9][a-z0-9-]*[a-z0-9]$/);
   });
+
+  it('reads where each root is backed up from its restic repository, once per endpoint, and nothing from a root with no backups', () => {
+    expect(backupEndpointsOf([
+      { backups: { state: 'on', repository: resticRepositoryOf(MADE.place) } },
+      { backups: { state: 'on', repository: 's3:https://s3.gra.io.cloud.ovh.net/koala-root-2' } },
+      { backups: { state: 'on', repository: 's3:https://s3.waw.io.cloud.ovh.net/koala-root-3' } },
+      { backups: { state: 'waiting' } },
+      {},
+    ])).toEqual(['https://s3.gra.io.cloud.ovh.net', 'https://s3.waw.io.cloud.ovh.net']);
+  });
 });
+

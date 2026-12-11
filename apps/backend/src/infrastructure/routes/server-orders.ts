@@ -1,11 +1,12 @@
 import { Router, type Request, type RequestHandler, type Response } from 'express';
-import { asyncRoute, at } from '../../platform/index.js';
+import { asyncRoute, at, DependencyDownError } from '../../platform/index.js';
 import { withoutOrderSecrets } from '../lib/server-orders.js';
 import { ServerOrderProblem, type ServerOrderService } from '../services/ServerOrderService.js';
 
 const userOf = (req: Request): { id: string } => (req as unknown as { user: { id: string } }).user;
 
 const answer = (res: Response, error: unknown): void => {
+  if (error instanceof DependencyDownError) throw error;
   if (error instanceof ServerOrderProblem) {
     res.status(error.status).json({ error: error.message });
     return;

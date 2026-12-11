@@ -37,6 +37,15 @@ export const BACKUP_SETTINGS = ['BACKUP_REPOSITORY', 'BACKUP_PASSWORD', 'AWS_ACC
 
 export type BackupSettings = Record<(typeof BACKUP_SETTINGS)[number], string>;
 
+export function backupEndpointsOf(orders: readonly { backups?: { state: string; repository?: string | undefined } | undefined }[]): string[] {
+  const endpoints = orders.flatMap((order) => {
+    const repository = order.backups?.state === 'on' ? order.backups.repository : undefined;
+    const endpoint = repository?.startsWith('s3:') ? repository.slice(3).replace(/\/[^/]*$/, '') : undefined;
+    return endpoint ? [endpoint] : [];
+  });
+  return [...new Set(endpoints)].sort();
+}
+
 export const resticRepositoryOf = (place: BackupPlace): string => `s3:${place.endpoint.replace(/\/+$/, '')}/${place.bucket}`;
 
 export function backupEnvOf(made: MadeBackup, password: string): BackupSettings {

@@ -10,8 +10,10 @@ import { createWorkerLogger, hostWorkerSettingsFrom, telemetrySettings } from '.
 import { giveHostActivities, hostClusterAccess } from './activities/host-settings.js';
 import { startTelemetry } from '@koala/engine-core/telemetry-sdk';
 import { backendWorkerOnceTemporalAnswers } from './worker-interceptors.js';
-import { HOST_ACTIVITIES, QUEUES, type HostWorkerSettings } from './platform/index.js';
+import { HOST_ACTIVITIES, QUEUES, type DependencyStates, type HostWorkerSettings } from './platform/index.js';
 import { connectedWorker, runAsProgram } from './worker-program.js';
+import { checkServices, objectStorageAnswers } from './platform/wiring/dependencies.js';
+import { backupEndpointsOf, type ServerOrder } from './infrastructure/index.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -30,11 +32,19 @@ export function hostActivitiesFor(role: HostWorkerSettings['role']['role']): Par
   return Object.fromEntries(Object.entries(HOST_WORKER_ACTIVITIES).filter(([name]) => names.includes(name)));
 }
 
+export function checkHostServices(states: DependencyStates, settings: HostWorkerSettings, orders: { getServerOrders(ownerId: string): Promise<ServerOrder[]> }, doFetch: typeof fetch = fetch): void {
+  const instance = settings.role.instance;
+  if (!instance) return;
+  checkServices(states, { ovhcloud: true }, doFetch);
+  states.checkWith('ovh-object-storage', objectStorageAnswers(async () => backupEndpointsOf(await orders.getServerOrders(instance.ownerId)), doFetch));
+}
+
 export async function startHostWorker(settings: HostWorkerSettings) {
   logger.keepIn(settings.dataDir);
   const telemetry = startTelemetry(telemetrySettings(settings, 'koala-worker-host'));
   const access = hostClusterAccess(settings);
-  const { dependencies } = await connectedWorker(settings, telemetry, access);
+  const { dependencies, db } = await connectedWorker(settings, telemetry, access);
+  checkHostServices(dependencies, settings, db.infrastructure);
   giveHostActivities(settings, access, dependencies);
   void dependencies.start();
   const queue = QUEUES.host;

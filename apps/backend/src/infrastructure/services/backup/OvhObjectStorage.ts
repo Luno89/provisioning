@@ -3,11 +3,13 @@ import {
   backupBucketName, BackupTargetRefusal, s3RegionOf, type BackupTarget, type CheckBucketKeys, type MadeBackup, type RegionOffer,
 } from '../../lib/backup-targets.js';
 import { OvhClient, OvhError, type FetchLike } from '../OvhClient.js';
+import { thrownFor, type DependencyReporter } from '../../../platform/index.js';
 
 export interface OvhObjectStorageDeps {
   accountOf: (ownerId: string) => Promise<OvhAccount | undefined>;
   checkBucketKeys: CheckBucketKeys;
   fetchImpl?: FetchLike | undefined;
+  reporter: DependencyReporter;
 }
 
 const refusedForGood = (error: unknown): never => {
@@ -29,7 +31,7 @@ export class OvhObjectStorage implements BackupTarget {
   private async client(ownerId: string): Promise<OvhClient> {
     const account = await this.deps.accountOf(ownerId);
     if (!account) throw new BackupTargetRefusal('Add your OVHcloud keys under Cloud providers; root\'s backups go to OVHcloud Object Storage on that account.', true);
-    return new OvhClient(account, this.deps.fetchImpl ?? fetch);
+    return new OvhClient(account, this.deps.fetchImpl ?? fetch, this.deps.reporter);
   }
 
   async create(ownerId: string, name: string): Promise<MadeBackup> {
@@ -65,7 +67,10 @@ export class OvhObjectStorage implements BackupTarget {
   }
 
   async check(made: MadeBackup): Promise<void> {
-    const checked = await this.deps.checkBucketKeys(made.place, made.credentials);
+    const checked = await this.deps.checkBucketKeys(made.place, made.credentials).catch((error: unknown) => {
+      throw thrownFor(this.deps.reporter, 'ovh-object-storage', error);
+    });
+    this.deps.reporter.answered('ovh-object-storage');
     if ('refused' in checked) throw new BackupTargetRefusal(checked.refused, false);
   }
 

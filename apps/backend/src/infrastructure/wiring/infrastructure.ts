@@ -1,6 +1,6 @@
 import { Router, type RequestHandler } from 'express';
 import type { Server as SocketServer } from 'socket.io';
-import { getTemporalClient, startedFor, type Database, type SecretKey } from '../../platform/index.js';
+import { getTemporalClient, startedFor, type Database, type DependencyReporter, type SecretKey } from '../../platform/index.js';
 import type { sharedClusterProxy } from '../services/ClusterProxyService.js';
 import type { AppExposureService } from '../services/AppExposureService.js';
 import type { AppService } from '../services/AppService.js';
@@ -41,6 +41,7 @@ export interface InfrastructureWiringDeps {
   tenant: Mounts;
   operatorOnly: RequestHandler;
   confirmed: ProofAsked;
+  reporter: DependencyReporter;
   db: Database;
   io: SocketServer;
   dataKey: SecretKey;
@@ -87,6 +88,7 @@ export function wireInfrastructure(deps: InfrastructureWiringDeps): void {
     store: db.infrastructure,
     dataKey: deps.dataKey,
     credentials: deps.credentials,
+    reporter: deps.reporter,
     startFollowing: async (order) => {
       const workflowId = rootNodeWorkflowId(order.id);
       await (await getTemporalClient()).workflow.start(RootNodeWorkflow, {

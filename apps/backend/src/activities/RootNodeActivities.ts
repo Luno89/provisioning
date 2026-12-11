@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { ApplicationFailure } from '@temporalio/common';
 import { claimSettingsFrom, createDatabase, nodeProcesses, succeeded, unpromptedGit, type Database } from '../platform/index.js';
-import { hostSettings } from './host-settings.js';
+import { hostDependencies, hostSettings } from './host-settings.js';
 import { checkBucketKeys } from '../files/index.js';
 import {
   BackupTargets, CredentialService, generateSshKeypair, KOALA_REPOSITORY, readOverSsh, runScriptOverSsh, ServerOrderProblem, ServerOrderService, sshAnswers, type BootstrapSsh,
@@ -15,12 +15,15 @@ async function withOrders<T>(work: (orders: ServerOrderService) => Promise<T>): 
   const db: Database = createDatabase({ mongo: settings.mongo, dataKey: keys.data });
   await db.init();
   try {
+    const reporter = hostDependencies();
     const credentials = new CredentialService(db, keys.data, { claims: claimSettingsFrom(settings.role), credentials: settings.operator });
+    credentials.reportTo(reporter);
     const orders = new ServerOrderService({
       store: db.infrastructure,
       dataKey: keys.data,
       credentials,
-      backupTargets: new BackupTargets({ credentials, checkBucketKeys }),
+      reporter,
+      backupTargets: new BackupTargets({ credentials, checkBucketKeys, reporter }),
       lsRemote: () => succeeded(nodeProcesses, { command: 'git', args: ['ls-remote', '--tags', KOALA_REPOSITORY], env: unpromptedGit({}) }),
     });
     return await work(orders);

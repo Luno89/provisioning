@@ -4,6 +4,7 @@ import { matches, mock } from 'vitest-mock-extended';
 import type { ServerOrderView } from '../services/ServerOrderService.js';
 import { ServerOrderProblem, type QuoteAsk, type ServerOrderService } from '../services/ServerOrderService.js';
 import { serverOrdersRouter } from './server-orders.js';
+import { DependencyDownError } from '../../platform/lib/dependencies.js';
 import { PERSON, routesInProcess } from '../../platform/testing/routes.js';
 
 const open: RequestHandler = (_req, _res, next) => next();
@@ -138,6 +139,14 @@ describe('/api/server-orders', () => {
     const serverOrders = mock<ServerOrderService>();
     serverOrders.get.calledWith(PERSON.id, 'o1').mockResolvedValue({ ...order({ state: 'ready' }), recoveryKit: 'not-downloaded', sealedRecoveryKit: 'v2:sealed' } as unknown as ServerOrderView);
     expect((await call(serverOrders, '/o1')).data).toEqual({ id: 'o1', state: 'ready', recoveryKit: 'not-downloaded' });
+  });
+
+  it('answers a call OVHcloud cannot take right now with its state and 503, never another answer', async () => {
+    const serverOrders = mock<ServerOrderService>();
+    serverOrders.get.calledWith(PERSON.id, 'o1').mockRejectedValue(new DependencyDownError('ovhcloud', '2026-12-11T10:00:00.000Z', 'connect ECONNREFUSED'));
+    const answered = await call(serverOrders, '/o1');
+    expect(answered.status).toBe(503);
+    expect(answered.data).toEqual({ error: 'OVHcloud\'s API isn\'t answering since 10:00 UTC: connect ECONNREFUSED', dependency: 'ovhcloud', since: '2026-12-11T10:00:00.000Z', reason: 'connect ECONNREFUSED' });
   });
 });
 

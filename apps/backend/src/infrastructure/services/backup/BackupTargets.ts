@@ -1,16 +1,18 @@
 import type { BackupTarget, CheckBucketKeys } from '../../lib/backup-targets.js';
 import type { CredentialService } from '../CredentialService.js';
 import type { FetchLike } from '../OvhClient.js';
+import type { DependencyReporter } from '../../../platform/index.js';
 import { OvhObjectStorage } from './OvhObjectStorage.js';
 
 export interface BackupTargetDeps {
   credentials: Pick<CredentialService, 'ovhAccountOf'>;
   checkBucketKeys: CheckBucketKeys;
   fetchImpl?: FetchLike | undefined;
+  reporter: DependencyReporter;
 }
 
 export const BACKUP_TARGETS: readonly ((deps: BackupTargetDeps) => BackupTarget)[] = [
-  (deps) => new OvhObjectStorage({ accountOf: (ownerId) => deps.credentials.ovhAccountOf(ownerId), checkBucketKeys: deps.checkBucketKeys, fetchImpl: deps.fetchImpl }),
+  (deps) => new OvhObjectStorage({ accountOf: (ownerId) => deps.credentials.ovhAccountOf(ownerId), checkBucketKeys: deps.checkBucketKeys, fetchImpl: deps.fetchImpl, reporter: deps.reporter }),
 ];
 
 export class BackupTargets {

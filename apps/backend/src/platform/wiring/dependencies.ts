@@ -1,7 +1,7 @@
 import axios from 'axios';
 import { dependencyFetch, useDependencyHttp } from '@koala/engine-core/http';
 import type { SinkListener } from '@koala/engine-core/telemetry-sdk';
-import { answerFailure, dependenciesOf, HUGGING_FACE_CHECK, TWILIO_CHECK, minioHealthUrl, reachingMemoryIndex, temporaryStatus, type DependencyId, type DependencyReporter, type MemoryIndexReach } from '../lib/dependencies.js';
+import { answerFailure, dependenciesOf, HUGGING_FACE_CHECK, OVH_API_CHECKS, TWILIO_CHECK, minioHealthUrl, reachingMemoryIndex, temporaryStatus, type DependencyId, type DependencyReporter, type MemoryIndexReach } from '../lib/dependencies.js';
 import type { MongoTarget } from '../lib/mongo-target.js';
 import type { Db } from 'mongodb';
 import { leaseMongo, type MongoLease } from '../lib/mongo-lease.js';
@@ -21,6 +21,19 @@ export function answersHttp(url: string, doFetch: typeof fetch = fetch): Depende
 }
 
 const trimmed = (url: string): string => url.replace(/\/+$/, '');
+
+async function eachAnswers(urls: readonly string[], doFetch: typeof fetch): Promise<void> {
+  for (const url of urls) {
+    const response = await doFetch(url);
+    await response.body?.cancel();
+    if (temporaryStatus(response.status)) throw Object.assign(answerFailure(response.status, response.headers.get('retry-after')), { message: `${url} answered ${response.status}` });
+  }
+}
+
+export const ovhcloudAnswers = (doFetch: typeof fetch = fetch): DependencyCheck => () => eachAnswers(OVH_API_CHECKS, doFetch);
+
+export const objectStorageAnswers = (endpoints: () => Promise<readonly string[]>, doFetch: typeof fetch = fetch): DependencyCheck =>
+  async () => eachAnswers((await endpoints()).map((endpoint) => `${trimmed(endpoint)}/`), doFetch);
 
 export const temporalAnswers: DependencyCheck = async () => {
   await (await getTemporalClient()).workflowService.getSystemInfo({});
@@ -46,6 +59,7 @@ export const sinkListenerFor = (reporter: DependencyReporter): SinkListener => (
 export interface ServiceAddresses {
   huggingFace?: boolean | undefined;
   twilio?: boolean | undefined;
+  ovhcloud?: boolean | undefined;
   gitea?: string | undefined;
   infisical?: string | undefined;
   minio?: { endPoint: string; port: number; useSSL: boolean } | undefined;
@@ -77,6 +91,7 @@ export function checkServices(states: DependencyStates, at: ServiceAddresses, do
     ['root', at.root && `${trimmed(at.root)}/oidc/.well-known/openid-configuration`],
   ];
   for (const [dependency, url] of checks) if (url) states.checkWith(dependency, answersHttp(url, doFetch));
+  if (at.ovhcloud) states.checkWith('ovhcloud', ovhcloudAnswers(doFetch));
 }
 
 export function useOneHttpClient(): void {

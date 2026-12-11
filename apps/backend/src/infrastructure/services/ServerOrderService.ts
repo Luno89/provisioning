@@ -1,6 +1,6 @@
 import { ignore } from '@koala/engine-core/failures';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { decryptValue, encryptValue, IRREPLACEABLE_ROOT_SETTINGS, mailCheckFrom, mailHostOf, mailReport, type SecretKey } from '../../platform/index.js';
+import { decryptValue, encryptValue, IRREPLACEABLE_ROOT_SETTINGS, mailCheckFrom, mailHostOf, mailReport, type DependencyReporter, type SecretKey } from '../../platform/index.js';
 import type { InfrastructureStore } from '../store.js';
 import {
   backupInstallScript, bootstrapScript, configurationFor, envValuesOf, firstSnapshotOf, FOLLOWING, irreplaceableReadCommand, RECOVERY_KIT_FORMAT, RECOVERY_KIT_VERSION, recoveryKitFileName, mandatoryOptions, matchingRootOs, newestRelease, orderStateOf, priceChangeProblem, quoteFromCheckout,
@@ -32,6 +32,7 @@ export interface ServerOrderDeps {
   lsRemote?: () => Promise<string>;
   backupTargets?: Pick<BackupTargets, 'named'>;
   askBackupsAgain?: (workflowId: string) => Promise<void>;
+  reporter?: DependencyReporter | undefined;
   fetchImpl?: FetchLike;
   now?: () => Date;
 }
@@ -112,7 +113,7 @@ export class ServerOrderService {
   private async ovh(ownerId: string): Promise<OvhClient> {
     const account = await this.deps.credentials.ovhAccountOf(ownerId);
     if (!account) throw new ServerOrderProblem(409, 'Add your OVHcloud keys under Cloud providers first.');
-    return new OvhClient(account, this.fetchImpl);
+    return new OvhClient(account, this.fetchImpl, this.deps.reporter);
   }
 
   private async credentialsFor(ownerId: string, provider: string): Promise<DnsCredentials> {

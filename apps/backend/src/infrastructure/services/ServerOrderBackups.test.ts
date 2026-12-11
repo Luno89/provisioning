@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { DependencyStates } from '../../platform/services/DependencyStates.js';
 import type { Database } from '../../platform/lib/db-interface.js';
 import { memoryDatabase } from '../../platform/testing/memory-database.js';
 import type { ServerOrder } from '../lib/server-orders.js';
@@ -42,10 +43,15 @@ describe('setting up root\'s backups as part of its order', () => {
       credentials: { ovhAccountOf: async () => ({ ...FAKE_OVH_KEYS, subsidiary: 'AU' }) },
       fetchImpl: ovh.fetch,
       checkBucketKeys: async () => s3Says,
+      reporter: states,
     }),
   });
 
   const stored = async (): Promise<ServerOrder> => (await db.infrastructure.getServerOrder('order-1'))!;
+
+  let states: DependencyStates;
+  beforeEach(() => { states = new DependencyStates({ process: 'worker-host', described: ['ovhcloud', 'ovh-object-storage'], log: () => undefined }); });
+  afterEach(() => { states.stop(); });
 
   beforeEach(async () => {
     db = memoryDatabase();
