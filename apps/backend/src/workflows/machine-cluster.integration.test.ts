@@ -78,6 +78,8 @@ class DeskHost implements ClusterHost {
   async meshIp(): Promise<string | undefined> { return DESK.meshIp; }
   now(): number { return this.clock; }
   async pause(): Promise<void> { this.clock += 2_000; }
+  readonly logged: string[] = [];
+  log(line: string): void { this.logged.push(line); }
 }
 
 let env: TestTemporal;

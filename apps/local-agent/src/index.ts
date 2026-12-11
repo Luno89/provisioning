@@ -24,6 +24,7 @@ import { useDependencyHttp } from '@koala/engine-core/http';
 import { machineClientOf } from '@koala/engine-core/root-client';
 import { serviceManagerOf } from './self-update.js';
 import { ownBundle, ownVersion, readCgroup } from './agent-bundle.js';
+import { agentLog } from './agent-log.js';
 
 const AGENT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const OWN_BUNDLE = ownBundle(AGENT_DIR);
@@ -31,7 +32,7 @@ const OWN_BUNDLE = ownBundle(AGENT_DIR);
 const machineBusy = new IdleGate();
 const machineCluster = hostCluster(meshIp, { machineRoot: process.env.KOALA_MACHINE_ROOT || '/' });
 
-const say = (line: string) => console.log(`[koala-local-agent] ${line}`);
+const say = agentLog;
 
 const helmBinary = (env: NodeJS.ProcessEnv = process.env) => path.join(env.XDG_DATA_HOME || path.join(os.homedir(), '.local', 'share'), 'koala', 'bin', 'helm');
 

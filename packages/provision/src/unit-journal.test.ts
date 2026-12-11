@@ -88,6 +88,13 @@ describe('a unit\'s journal', () => {
     expect(await second.whenBroken).toBe('the journal of k3s ended (exit 1): Failed to open journal: No such file or directory');
   });
 
+  it('ends saying why when the journal cannot be followed at all', async () => {
+    const { whenBroken, listener } = heardBy();
+    const missing: FollowProcess = () => Promise.reject(new Error('journalctl could not start: spawn journalctl ENOENT'));
+    unitJournal(missing, 'k3s')(listener);
+    expect(await whenBroken).toBe('the journal of k3s could not be followed: journalctl could not start: spawn journalctl ENOENT');
+  });
+
   it('stops following when closed, and says nothing after', async () => {
     const journal = fakeJournal();
     const { changes, broken, listener } = heardBy();

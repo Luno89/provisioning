@@ -3,7 +3,26 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { recordingProcesses, type RecordingProcesses } from '@koala/engine-core/testing/processes';
-import { localJoinHost } from './host.js';
+import { localJoinHost, stopsOnSignals } from './host.js';
+
+describe('the agent stopping on a signal', () => {
+  const SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const;
+  const listening = () => Object.fromEntries(SIGNALS.map((signal) => [signal, process.listeners(signal)]));
+
+  it('stops on Ctrl-C, on systemd stopping it and on its terminal closing, naming the signal, and listens for none of them once released', () => {
+    const before = listening();
+    const heard: string[] = [];
+    const release = stopsOnSignals((signal) => heard.push(signal));
+    for (const signal of SIGNALS) {
+      const added = process.listeners(signal).filter((listener) => !before[signal]!.includes(listener));
+      expect(added).toHaveLength(1);
+      (added[0] as () => void)();
+    }
+    expect(heard).toEqual(['SIGINT', 'SIGTERM', 'SIGHUP']);
+    release();
+    expect(listening()).toEqual(before);
+  });
+});
 
 describe('the files the join keeps on the person\'s own machine', () => {
   let dir: string;

@@ -111,6 +111,16 @@ describe('kube: the cluster a chart is applied to', () => {
     expect(stop).toHaveBeenCalled();
   });
 
+  it('watches the API server of the cluster the chart is applied to, on its kubeconfig', async () => {
+    const { kube, streams } = runner();
+    streams.follow.mockImplementation((_run, onOutput) => { onOutput('{"type":"MODIFIED"}'); return { pid: undefined, stop: vi.fn(), exited: Promise.resolve({ code: 0 }), ended: Promise.resolve({ code: 0, stdout: '', stderr: '' }) }; });
+    const heard: string[] = [];
+    const watch = await kube.chartCluster(AT).watch('/apis/batch/v1/namespaces/nowrinkles/jobs?watch=1', (chunk) => heard.push(chunk));
+    expect(streams.follow).toHaveBeenCalledWith({ command: tools.kubectl, args: ['--kubeconfig', AT.kubeconfig, 'get', '--raw=/apis/batch/v1/namespaces/nowrinkles/jobs?watch=1'], input: undefined }, expect.any(Function));
+    expect(heard).toEqual(['{"type":"MODIFIED"}']);
+    expect(await watch.ended).toEqual({ code: 0, stderr: '' });
+  });
+
   it('is a plain kubectl on one kubeconfig for whatever takes only arguments', async () => {
     const { kube, processes } = runner();
     expect(await kubectlAt(kube, AT)(['get', 'nodes'])).toBe('ok');

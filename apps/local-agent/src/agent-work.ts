@@ -20,6 +20,7 @@ import { discardBundle, placeOf, prepareBundle, swapBundle } from './agent-bundl
 import type { DeviceWorker, DeviceWorkerOptions } from './engine-worker.js';
 import { machineCapacity } from './machine-capacity.js';
 import { machineGpus } from './machine-gpus.js';
+import { agentLog } from './agent-log.js';
 
 export interface AgentPlace {
   agentDir: string;
@@ -35,7 +36,7 @@ export interface AgentPlace {
   exit(code: number): void;
 }
 
-const say = (line: string) => console.log(`[koala-local-agent] ${line}`);
+const say = agentLog;
 
 
 const manualOver = (socket: Socket) => new Promise<ManualAgent[]>((resolve, reject) => {

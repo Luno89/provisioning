@@ -91,6 +91,7 @@ function host(opts: { installed?: boolean; active?: string; meshIp?: string | un
     restarts: () => unit('activating', 'auto-restart', 'k3s.service: Scheduled restart job, restart counter is at 1.'),
     runs: () => unit('active', 'running', 'Started k3s.service - Lightweight Kubernetes.'),
     refused: () => journals[0]!.end(1, 'sudo: a password is required\n'),
+    prints: (line: string) => { for (const journal of journals) journal.say(line); },
     lookAgain: () => paces.shift()?.(),
     looks: () => asked,
   };
@@ -173,6 +174,15 @@ describe('a machine\'s own cluster', () => {
     expect(k3s.journals()).toEqual([['sudo', '-n', 'journalctl', '--unit', 'k3s', '--follow', '--lines', '1', '--output', 'json', '--no-pager']]);
     k3s.fails();
     await expect(starting).rejects.toThrow(/k3s stopped while it started on this machine:\nk3s.service - failed: no space left/);
+  });
+
+  it('notes in the agent\'s own log, once, a line k3s\'s journal printed that is not a journal entry, and goes on starting', async () => {
+    const { machine, k3s, starting } = await startingK3s();
+    k3s.prints('-- No entries --');
+    k3s.prints('-- No entries --');
+    k3s.fails();
+    await expect(starting).rejects.toThrow(/k3s stopped while it started on this machine/);
+    expect(machine.log.mock.calls.map(([line]) => line)).toEqual([expect.stringMatching(/^the journal of k3s printed a line that is not a journal entry \(.+\), which is skipped, as are any more like it: -- No entries --$/)]);
   });
 
   it('ends saying k3s stopped when its unit goes inactive while it starts, which nothing restarts', async () => {

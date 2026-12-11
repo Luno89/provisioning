@@ -1,7 +1,9 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { api } from '../../../../api/client'
 import { BuildsDeploysPanel, type LinkedProject } from './BuildsDeploysPanel.js'
+import type { PipelineRun } from '../PipelineRunRow.js'
 import * as projectsApi from '../../api/projects.js'
 import * as localAgentsApi from '../../../machines/api.js'
 
@@ -120,5 +122,60 @@ describe('BuildsDeploysPanel — execution target', () => {
     fireEvent.change(screen.getByDisplayValue('My Laptop'), { target: { value: '' } })
 
     await waitFor(() => expect(projectsApi.patchProject).toHaveBeenCalledWith('p1', { executionTargetDeviceId: '' }))
+  })
+})
+
+describe('BuildsDeploysPanel — a build Koala refused or that failed', () => {
+  const run = (over: Partial<PipelineRun>): PipelineRun => ({ id: 'r1', projectId: 'p1', commitSha: 'abc1234', ref: 'main', status: 'queued', startedAt: '2026-12-01T10:00:00Z', can: ['build'], ...over })
+  const refused = run({ refused: { why: 'the builder is not set up', at: '2026-12-01T10:00:01Z' } })
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.mocked(projectsApi.listProjects).mockResolvedValue([project])
+    vi.mocked(localAgentsApi.listLocalAgentDevices).mockResolvedValue([])
+  })
+  afterEach(() => { vi.restoreAllMocks() })
+
+  it('asks for a refused build again and shows the build as Koala now has it', async () => {
+    vi.mocked(projectsApi.listProjectRuns).mockResolvedValueOnce([refused]).mockResolvedValue([run({})])
+    const post = vi.spyOn(api, 'post').mockResolvedValue({ data: {} })
+    renderPanel()
+    const said = await screen.findByTestId('build-refused')
+    expect(said).toHaveTextContent('This build was refused: the builder is not set up. Withdraw it, or ask again once Koala is fixed.')
+    fireEvent.click(within(said).getByRole('button', { name: 'Ask again' }))
+    await waitFor(() => expect(screen.queryByTestId('build-refused')).toBeNull())
+    expect(post).toHaveBeenCalledWith('/projects/p1/runs/r1/ask')
+  })
+
+  it('withdraws a refused build', async () => {
+    vi.mocked(projectsApi.listProjectRuns).mockResolvedValueOnce([refused]).mockResolvedValue([])
+    const remove = vi.spyOn(api, 'delete').mockResolvedValue({ data: {} })
+    renderPanel()
+    fireEvent.click(within(await screen.findByTestId('build-refused')).getByRole('button', { name: 'Withdraw it' }))
+    await waitFor(() => expect(screen.queryByTestId('build-refused')).toBeNull())
+    expect(remove).toHaveBeenCalledWith('/projects/p1/runs/r1/ask')
+  })
+
+  it('builds the latest failed build again', async () => {
+    vi.mocked(projectsApi.listProjectRuns).mockResolvedValue([run({ status: 'failed', errorMessage: 'npm ci failed' })])
+    const post = vi.spyOn(api, 'post').mockResolvedValue({ data: {} })
+    renderPanel()
+    fireEvent.click(await screen.findByTestId('build-again'))
+    await waitFor(() => expect(post).toHaveBeenCalledWith('/projects/p1/runs/r1/ask'))
+  })
+
+  it('offers nothing to someone who may not build the project', async () => {
+    vi.mocked(projectsApi.listProjectRuns).mockResolvedValue([{ ...refused, can: [] }])
+    renderPanel()
+    expect(await screen.findByTestId('build-refused')).not.toHaveTextContent('Ask again')
+    expect(screen.queryByRole('button', { name: 'Withdraw it' })).toBeNull()
+  })
+
+  it('says why Koala would not take the build again', async () => {
+    vi.mocked(projectsApi.listProjectRuns).mockResolvedValue([refused])
+    vi.spyOn(api, 'post').mockRejectedValue(Object.assign(new Error('Request failed with status code 409'), { response: { status: 409, data: { error: 'that build has nothing refused to ask again' } } }))
+    renderPanel()
+    fireEvent.click(within(await screen.findByTestId('build-refused')).getByRole('button', { name: 'Ask again' }))
+    expect(await screen.findByText('that build has nothing refused to ask again')).toBeInTheDocument()
   })
 })

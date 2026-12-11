@@ -509,16 +509,28 @@ describe('a join that ends on this machine before it finishes', () => {
     expect(world.joins).toEqual([]);
   });
 
-  it('tells root it stopped after the stage it last finished, with why, when an error of its own ends it once the code was used', async () => {
+  const endedByItsOwnError = (more: Partial<JoinDeps> = {}): Promise<Ran> => {
     const world = machine({ files: { '/etc/os-release': UBUNTU }, executables: ['/usr/bin/systemctl', '/usr/bin/journalctl'] });
     const host = { ...world.host, writeOwn: async (file: string, content: string, mode: number) => {
       if (content.includes('agentsNotSetUp')) throw new Error('no space left on device');
       await world.host.writeOwn(file, content, mode);
     } };
-    const ran = await join(world, ['--yes', 'the-code'], {}, { host }, async () => { throw new Error('npm is not installed'); });
+    return join(world, ['--yes', 'the-code'], {}, { host, ...more }, async () => { throw new Error('npm is not installed'); });
+  };
+
+  it('tells root it stopped after the stage it last finished, with why, when an error of its own ends it once the code was used', async () => {
+    const ran = await endedByItsOwnError();
     expect(ran.code).toBe(1);
     expect(ran.said).toContain('stopped: no space left on device');
     expect(ran.root.reported.at(-1)).toMatchObject({ kind: 'failed', id: 'helm', why: expect.stringMatching(/^after .+ was done, the join stopped: no space left on device$/) as unknown });
+  });
+
+  it('says root could not be told it stopped, and still ends saying why, when root does not take the news', async () => {
+    const told = memoryReporter();
+    const ran = await endedByItsOwnError({ rootReporter: () => ({ ...told, failed: async () => { throw new Error('root.test did not answer'); } }) });
+    expect(ran.code).toBe(1);
+    expect(ran.said).toContain('stopped: no space left on device');
+    expect(ran.said).toContain('root could not be told the join stopped: root.test did not answer');
   });
 });
 

@@ -3,7 +3,7 @@ import { mock } from 'vitest-mock-extended';
 import { createHash } from 'node:crypto';
 import { reopening } from '@koala/engine-core/reopening';
 import { mkdtempSync, statSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { KOALA_INSTALL_PROGRESS, koalaInstallProgressPath } from '@koala/engine-core/koala-install';
 import { progressOf } from '@koala/engine-core/machine-progress';
@@ -11,7 +11,7 @@ import { INPUTS_VALUE, SETUP_LABEL } from '@koala/provision';
 import { scriptedRollout, type Snapshot } from '@koala/provision/testing';
 import { K3S_BINARY, K3S_MARKER, type KoalaHeld, type MachineHost } from './machine-cluster.js';
 import { IdleGate } from './idle-gate.js';
-import { AGENT_STOPPED, installKoala, installNotesAt, koalaPlacements, koalaUrlOf, koalaValues, placedFrom, type InstallNotes, type PlacedKoala } from './koala-install.js';
+import { AGENT_STOPPED, installKoala, installNoteFile, installNotesAt, koalaPlacements, koalaUrlOf, koalaValues, placedFrom, type InstallNotes, type PlacedKoala } from './koala-install.js';
 
 const CHART = Buffer.from('a chart');
 const PLACED: PlacedKoala = {
@@ -299,6 +299,51 @@ describe('an install that ends on this machine before root hears how', () => {
     expect(ran).toEqual([]);
   });
 
+  it('says root cannot be reached yet while it restarts, tells it again until it answers, and then lets the note go', async () => {
+    const notes = notesHere();
+    await notes.write(NOTED);
+    const lines: string[] = [];
+    let restarting = true;
+    const { fetchImpl, heard } = root(CHART, () => {
+      if (!restarting) return undefined;
+      restarting = false;
+      return new Response('restarting', { status: 503 });
+    });
+    await koalaPlacements(deps(machine().host, fetchImpl, { notes, say: (line: string) => lines.push(line) })).connected();
+    expect(lines).toEqual(['root cannot be reached yet (it answered 503); telling it again in 0 s']);
+    expect(heard.map(({ body }) => body)).toEqual([{ stage: 'koala', title: 'Putting Koala on this machine', state: 'failed', why: AGENT_STOPPED }]);
+    expect(await notes.read()).toBeUndefined();
+  });
+
+  it('keeps the note, saying root is told when this machine next connects, when root cannot be told yet', async () => {
+    const notes = notesHere();
+    await notes.write(NOTED);
+    const lines: string[] = [];
+    const { fetchImpl, heard } = root();
+    await koalaPlacements(deps(machine().host, fetchImpl, { notes, token: async () => { throw new Error('this machine holds no key'); }, say: (line: string) => lines.push(line) })).connected();
+    expect(lines).toEqual(['root could not be told yet that putting Koala on this machine ended (this machine holds no key); it is told when this machine next connects']);
+    expect(heard).toEqual([]);
+    expect(await notes.read()).toEqual(NOTED);
+  });
+
+  it('says root hears the install ended only when it asks again, when the install fails, root cannot be told yet and the note cannot be kept either', async () => {
+    const notes: InstallNotes = {
+      read: async () => undefined,
+      write: async () => { throw new Error('read-only file system'); },
+      clear: async () => undefined,
+      discard: async () => undefined,
+    };
+    const { host } = machine();
+    host.holdKoala.mockRejectedValue(new Error('no space left on device'));
+    const lines: string[] = [];
+    await installKoala(PLACED, deps(host, root().fetchImpl, { notes, token: async () => { throw new Error('this machine holds no key'); }, say: (line: string) => lines.push(line) }));
+    expect(lines).toEqual([
+      'Koala could not be put on this machine: no space left on device',
+      'root could not be told yet that putting Koala on this machine ended (this machine holds no key); it is told when this machine next connects',
+      'this machine could not keep its note of the install it works on (read-only file system), so root hears this install ended only when it asks for it again',
+    ]);
+  });
+
   it('lets the note go without a word when root already holds how that install ended', async () => {
     const notes = notesHere();
     await notes.write(NOTED);
@@ -311,6 +356,11 @@ describe('an install that ends on this machine before root hears how', () => {
 });
 
 describe('the note an install keeps on this machine', () => {
+  it('lives in the person\'s own data folder, under XDG_DATA_HOME when they set one', () => {
+    expect(installNoteFile({ XDG_DATA_HOME: '/data/bo' })).toBe('/data/bo/koala/koala-installing');
+    expect(installNoteFile({ XDG_DATA_HOME: '' })).toBe(join(homedir(), '.local', 'share', 'koala', 'koala-installing'));
+  });
+
   const UNREAD = 'this machine\'s agent could not read its note of install install-7; it is marked failed';
 
   it('is written whole and readable only by this machine\'s person', async () => {
@@ -349,6 +399,17 @@ describe('the note an install keeps on this machine', () => {
     const { fetchImpl, heard } = root();
     await installKoala(PLACED, deps(host, fetchImpl, { notes: installNotesAt(join(blocked, 'koala-installing')) }));
     expect(heard.at(-1)?.body).toEqual({ stage: 'cluster', title: 'Starting this machine\'s cluster', state: 'failed', why: 'Koala could not be put on this machine: no space left on device' });
+  });
+
+  it('puts Koala on the machine all the same, saying the note could not be kept, when the note cannot be written', async () => {
+    const blocked = noteFile();
+    writeFileSync(blocked, 'a file where the note\'s folder would be');
+    const lines: string[] = [];
+    const { fetchImpl, heard } = root();
+    await installKoala(PLACED, deps(machine().host, fetchImpl, { notes: installNotesAt(join(blocked, 'koala-installing')), say: (line: string) => lines.push(line) }));
+    expect(said(heard).at(-1)).toBe('koala done http://100.64.0.7:30320');
+    expect(lines.filter((line) => line.startsWith('this machine could not keep its note of the install it works on ('))).toHaveLength(3);
+    expect(lines.every((line) => !line.startsWith('this machine could not keep') || line.endsWith('; root still hears each stage'))).toBe(true);
   });
 
   it('holds the machine busy while Koala is put on it, so the agent never updates itself mid-install', async () => {
