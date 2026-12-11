@@ -343,9 +343,9 @@ describe('pushing Open WebUI\'s search settings, a step of its own', () => {
     return { webui, watched };
   };
 
-  it('waits for Open WebUI\'s rollout, then asks its Ready pod, on the cluster it was handed, and never applies or restarts anything', async () => {
+  it('waits for Open WebUI\'s rollout, then asks its Ready pod, on the cluster it was handed, and never applies or restarts anything, as the cluster worker serves it', async () => {
     const { webui, watched } = answering('OK: pushed web search config via Open WebUI admin API');
-    await PushOpenWebUiSettingsActivity({ name: 'chat', namespace: 'chat-1', clusterId: 'machine-desk', reach: DESK, webuiEnableWebSearch: true }, steps());
+    await clusterActivities(steps(), mock<ClusterSetup>()).PushOpenWebUiSettingsActivity({ name: 'chat', namespace: 'chat-1', clusterId: 'machine-desk', reach: DESK, webuiEnableWebSearch: true });
     expect(said.every((call) => call.reach === DESK)).toBe(true);
     expect(watched).toEqual([DESK]);
     expect(webui.listed.filter((path) => path.startsWith('/apis/apps/v1/namespaces/chat-1/deployments'))).toHaveLength(1);
