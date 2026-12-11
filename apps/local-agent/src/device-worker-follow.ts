@@ -8,6 +8,7 @@ import type { ExternalAgentSessions } from './external-agents.js';
 import type { IdleGate } from './idle-gate.js';
 import type { DeviceWorker, DeviceWorkerOptions } from './engine-worker.js';
 import { keepTokenFresh, type KoalaAccess } from './koala-access.js';
+import { agentLog } from './agent-log.js';
 
 export interface KoalaReach {
   url: string;
@@ -15,7 +16,7 @@ export interface KoalaReach {
   access: KoalaAccess;
 }
 
-const say = (line: string) => console.log(`[koala-local-agent] ${line}`);
+const say = agentLog;
 
 export function followEngineWorker(socket: Socket, config: MachineConfig, koala: KoalaReach, sessions: ExternalAgentSessions, gate: IdleGate, machineCluster: MachineHost, startDeviceWorker: (options: DeviceWorkerOptions) => Promise<DeviceWorker>): DeviceWorkerHost | undefined {
   if (!config.deviceId) return undefined;

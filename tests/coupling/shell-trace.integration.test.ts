@@ -5,14 +5,15 @@ import { join } from 'node:path';
 import { machineScript } from '@koala/provision';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Ran } from './collect.js';
-import type { Graph } from './graph.js';
-import { judge } from './join.js';
+import { assemble, type Graph } from './graph.js';
+import { judge, unitsRanBy } from './join.js';
 import { shellEnds } from './shell-edges.js';
 import { runAssembled, runScript, scriptExcerpt, shellRan, traceInto, type ShellRun } from './shell-trace.js';
 
 const ROOT = join(import.meta.dirname, '..', '..');
 const SCRIPT = 'tests/coupling/fixture-shell/scripts/report.sh';
 const CHILD = 'tests/coupling/fixture-shell/scripts/child.sh';
+const TOP = 'tests/coupling/fixture-shell/scripts/top.sh';
 
 const ranLines = (ran: ReturnType<typeof shellRan>, file: string) => (ran[file] ?? []).map((range) => `${range.start.line}-${range.end.line}`);
 
@@ -72,19 +73,36 @@ describe('scripts run under tests, traced line by line', () => {
     run(runScript(join(ROOT, SCRIPT)));
     const handler = 'apps/backend/src/x/things.ts';
     const ends = shellEnds(ROOT, SCRIPT);
-    expect(ends.map((end) => `${end.unit.line} ${end.name}`)).toEqual(['7 POST /api/things', '12 GET /api/never']);
+    expect(ends.map((end) => `${end.at} ${end.name}`)).toEqual(['7 POST /api/things', '12 GET /api/never']);
     const graph: Graph = {
       units: {
         sent: { id: 'sent', file: SCRIPT, name: 'post', line: 7, column: 1, start: 0, end: 0, inTest: false },
         never: { id: 'never', file: SCRIPT, name: 'never', line: 12, column: 1, start: 0, end: 0, inTest: false },
         handler: { id: 'handler', file: handler, name: 'things', line: 1, column: 1, start: 0, end: 0, inTest: false },
       },
-      edges: ends.map((end) => ({ from: end.unit.line === 7 ? 'sent' : 'never', site: { file: SCRIPT, line: end.unit.line, column: 1, start: 0, end: 0 }, to: ['handler'], through: 'http' as const })),
+      edges: ends.map((end) => ({ from: end.at === 7 ? 'sent' : 'never', site: { file: SCRIPT, line: end.at!, column: 1, start: 0, end: 0 }, to: ['handler'], through: 'http' as const })),
       unresolved: [],
       unmatched: [], records: [],
     };
     const runs: Ran[] = [{ testFile: 'x.test.ts', files: { ...shellRan(join(dir, 'run.trace'), ROOT), [handler]: [{ start: { line: 1, column: 1 }, end: { line: 9, column: 1 }, count: 1, fn: 'things' }] } }];
     expect(judge(graph, runs, () => 'component').map((entry) => entry.covered.length)).toEqual([1, 0]);
+  });
+
+  it('judges a script\'s function run by the lines its trace recorded within the function, and the script itself by its lines outside every function', () => {
+    const units = (file: string, shell: () => ShellRun): string[] => {
+      restore();
+      const traced = mkdtempSync(join(tmpdir(), 'shell-trace-'));
+      restore = traceInto(traced);
+      const graph = assemble({ projects: [], root: ROOT, calledFrom: () => true, extraEnds: shellEnds(ROOT, file) }, []);
+      const ran = run(shell());
+      expect(ran.status, ran.stderr).toBe(0);
+      const by = unitsRanBy(graph, [{ testFile: 'x.test.ts', files: shellRan(join(traced, 'run.trace'), ROOT) }]);
+      return Object.values(graph.units).map((unit) => `${unit.name} ${unit.line}-${unit.ends?.line} ${by.has(unit.id) ? 'ran' : 'not run'}`);
+    };
+
+    expect(units(SCRIPT, () => runScript(join(ROOT, SCRIPT), [], { posix: true }))).toEqual(['post 6-10 ran', 'never 11-13 not run']);
+    expect(units(TOP, () => ({ command: 'sh', args: ['-c', scriptExcerpt(join(ROOT, TOP), ['fetch'], 'set -eu\nfetch')], env: {} }))).toEqual(['fetch 3-5 ran', '(script) 1-7 not run']);
+    expect(units(TOP, () => runScript(join(ROOT, TOP), [], { posix: true }))).toEqual(['fetch 3-5 ran', '(script) 1-7 ran']);
   });
 });
 

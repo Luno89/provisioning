@@ -91,18 +91,29 @@ describe('Koala\'s code as the coupler sees it', () => {
     expect(codebase.links.at(-1)).toEqual({ id: `${STORE}:5`, from: 'store', to: ['pkg:mongodb#Collection.insertOne'], kind: 'dependency', path: ['mongodb', 'users', 'Collection.insertOne'], realFrom: 'component' });
   });
 
+  const WIRE = 'apps/backend/src/x/wiring/x.ts';
+  const span = (id: string, name: string, from: number, to: number): Unit => unit(id, WIRE, name, { line: from, ends: { line: to, column: 1 } });
+  const lined: Graph = {
+    ...graph,
+    units: { ...graph.units, wire: span('wire', 'wire', 1, 20), inner: span('inner', 'inner', 5, 7), other: span('other', 'other', 10, 12), next: span('next', 'next', 22, 24), whole: unit('whole', WIRE, '(module)', { line: 1, ends: { line: 30, column: 1 } }) },
+  };
+
   it('counts as changed only the innermost function holding a changed line, and the whole of a file that is new', () => {
-    const WIRE = 'apps/backend/src/x/wiring/x.ts';
-    const span = (id: string, name: string, from: number, to: number): Unit => unit(id, WIRE, name, { line: from, ends: { line: to, column: 1 } });
-    const lined: Graph = {
-      ...graph,
-      units: { ...graph.units, wire: span('wire', 'wire', 1, 20), inner: span('inner', 'inner', 5, 7), other: span('other', 'other', 10, 12), whole: unit('whole', WIRE, '(module)', { line: 1, ends: { line: 30, column: 1 } }) },
-    };
 
     expect(codebaseOf(lined, [], { changed: [], changedLines: { [WIRE]: [[6, 6]] } }).changed).toEqual(['inner']);
     expect(codebaseOf(lined, [], { changed: [], changedLines: { [WIRE]: [[15, 15], [11, 13]] } }).changed).toEqual(['other', 'wire']);
     expect(codebaseOf(lined, [], { changed: [], changedLines: { [WIRE]: [[25, 26]] } }).changed).toEqual([]);
-    expect(codebaseOf(lined, [], { changed: [WIRE, HELP], changedLines: { [WIRE]: [[6, 6]] } }).changed).toEqual(['help', 'inner', 'other', 'wire']);
+    expect(codebaseOf(lined, [], { changed: [WIRE, HELP], changedLines: { [WIRE]: [[6, 6]] } }).changed).toEqual(['help', 'inner', 'next', 'other', 'wire']);
+  });
+
+  it('counts a removal as changing only the innermost function that holds the lines on both sides of it, never the next function\'s first line', () => {
+    const removedAfter = (line: number): string[] => codebaseOf(lined, [], { changed: [], removedAfter: { [WIRE]: [line] } }).changed;
+
+    expect(removedAfter(5)).toEqual(['inner']);
+    expect(removedAfter(4)).toEqual(['wire']);
+    expect(removedAfter(12)).toEqual(['wire']);
+    expect(removedAfter(21)).toEqual([]);
+    expect(removedAfter(20)).toEqual([]);
   });
 
   it('marks as wiring what puts a process together: an area\'s wiring folder and each process\'s entry, and nothing else', () => {
@@ -117,7 +128,7 @@ describe('Koala\'s code as the coupler sees it', () => {
     expect(assembles('apps/local-agent/src/koala-access.ts')).toBeUndefined();
   });
 
-  it('reads the lines a diff changed in each file, a file new since as whole, and a removal as the lines around it', () => {
+  it('reads the lines a diff changed in each file, a file new since as whole, and a removal as the line it came after', () => {
     const diff = [
       'diff --git a/apps/x.ts b/apps/x.ts',
       '--- a/apps/x.ts',
@@ -135,7 +146,7 @@ describe('Koala\'s code as the coupler sees it', () => {
       '+++ /dev/null',
       '@@ -1,4 +0,0 @@',
     ].join('\n');
-    expect(changedLinesIn(diff)).toEqual({ whole: ['apps/new.ts'], lines: { 'apps/x.ts': [[3, 3], [10, 13], [21, 22]] } });
+    expect(changedLinesIn(diff)).toEqual({ whole: ['apps/new.ts'], lines: { 'apps/x.ts': [[3, 3], [10, 13]] }, removedAfter: { 'apps/x.ts': [21] } });
   });
 
   it('carries what has happened since each run: proofs of code changed since go stale, each run keeps the versions it ran, and history weighs the risk', () => {

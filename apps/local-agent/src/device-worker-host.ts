@@ -1,5 +1,6 @@
 import { reopening } from '@koala/engine-core/reopening';
 import { settingsFingerprint, type EngineSettings } from './remote-blobs.js';
+import { agentLog } from './agent-log.js';
 
 export interface RunningWorker {
   run(): Promise<void>;
@@ -51,7 +52,7 @@ export class DeviceWorkerHost {
 
   constructor(
     private readonly start: (settings: EngineSettings) => Promise<RunningWorker>,
-    private readonly log: (line: string) => void = (line) => console.log(`[koala-local-agent] ${line}`),
+    private readonly log: (line: string) => void = agentLog,
     private readonly after: After = realAfter,
     private readonly now: () => number = Date.now,
   ) {}

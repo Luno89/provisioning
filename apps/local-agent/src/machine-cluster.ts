@@ -10,6 +10,7 @@ import { until } from '@koala/engine-core/until';
 import { MACHINE_CLUSTER_ABSENT, MACHINE_CLUSTER_KEPT, MACHINE_OFF_MESH, type MachineClusterOp, type MachineClusterResult } from '@koala/engine-core';
 import type { GpuProbe } from './machine-gpus.js';
 import { configFile, metricsClientFile } from './machine-config.js';
+import { agentLog } from './agent-log.js';
 
 export const K3S_BINARY = '/usr/local/bin/k3s';
 export const K3S_KUBECONFIG = '/etc/rancher/k3s/k3s.yaml';
@@ -31,6 +32,7 @@ export interface ClusterHost extends GpuProbe {
   meshIp(): Promise<string | undefined>;
   now(): number;
   pause(ms: number): Promise<void>;
+  log(line: string): void;
 }
 
 export interface MachineHost extends ClusterHost {
@@ -92,6 +94,7 @@ export const hostCluster = (meshIp: () => Promise<string | undefined>, { wantedA
     const until = Date.now() + ms;
     while (Date.now() < until) await new Promise((done) => setTimeout(done, until - Date.now()));
   },
+  log: agentLog,
   };
 };
 
@@ -147,6 +150,7 @@ export function stoppableHost(host: MachineHost, stop: AbortSignal): MachineHost
     metricsClient: () => host.metricsClient(),
     now: () => host.now(),
     pause: stoppedPause((ms) => host.pause(ms), stop),
+    log: (line) => host.log(line),
   };
 }
 
@@ -180,7 +184,7 @@ function machineK3s(host: ClusterHost): Provider<ServiceContext> {
       const ended = await unitEnded(host);
       return ended ? `k3s stopped while it started on this machine:\n${ended}` : undefined;
     },
-    heard: (_ctx, progress) => unitJournal((file, args, heard) => host.follow(file, [...args], heard), 'k3s', { sudo: true, say: (line) => progress.line(line) }),
+    heard: () => unitJournal((file, args, heard) => host.follow(file, [...args], heard), 'k3s', { sudo: true, say: (line) => host.log(line) }),
   };
 }
 

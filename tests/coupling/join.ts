@@ -52,6 +52,8 @@ function untakenAround(ranges: readonly RanRange[], at: Position): { from: numbe
 function unitRan(ranges: readonly RanRange[] | undefined, unit: Unit): boolean {
   if (!ranges) return false;
   if (unit.name === '(module)') return ranges.some((range) => range.count > 0);
+  const own = unit.lines;
+  if (own) return ranges.some((range) => range.count > 0 && own.some((line) => line >= range.start.line && line <= range.end.line));
   const functions = ranges.filter((range) => range.fn !== undefined);
   const ends = unit.ends;
   if (ends) {

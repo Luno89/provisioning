@@ -31,6 +31,7 @@ export type LineSpan = readonly [number, number];
 export interface Context {
   changed: readonly string[];
   changedLines?: Readonly<Record<string, readonly LineSpan[]>>;
+  removedAfter?: Readonly<Record<string, readonly number[]>>;
   since?: (testFile: string) => Since | undefined;
   versions?: Record<string, string>;
   churn?: Record<string, number>;
@@ -136,15 +137,19 @@ export function codebaseOf(graph: Graph, ran: readonly Ran[], context: Context):
   const changedUnits = (): string[] => {
     const found = new Set(unitsIn(context.changed));
     const kept = new Set(units.map((unit) => unit.id));
+    const spanned = (file: string) => Object.values(graph.units).filter((unit) => unit.file === file && unit.ends !== undefined);
+    const holdingAll = (inFile: readonly Unit[], from: number, to: number): void => {
+      const holding = inFile.filter((unit) => unit.line <= from && unit.ends!.line >= to);
+      const innermost = holding.reduce<Unit | undefined>((best, unit) => (best === undefined || unit.ends!.line - unit.line < best.ends!.line - best.line ? unit : best), undefined);
+      if (innermost && kept.has(innermost.id)) found.add(innermost.id);
+    };
     for (const [file, spans] of Object.entries(context.changedLines ?? {})) {
-      const inFile = Object.values(graph.units).filter((unit) => unit.file === file && unit.ends !== undefined);
-      for (const [from, to] of spans) {
-        for (let line = from; line <= to; line += 1) {
-          const holding = inFile.filter((unit) => unit.line <= line && unit.ends!.line >= line);
-          const innermost = holding.reduce<Unit | undefined>((best, unit) => (best === undefined || unit.ends!.line - unit.line < best.ends!.line - best.line ? unit : best), undefined);
-          if (innermost && kept.has(innermost.id)) found.add(innermost.id);
-        }
-      }
+      const inFile = spanned(file);
+      for (const [from, to] of spans) for (let line = from; line <= to; line += 1) holdingAll(inFile, line, line);
+    }
+    for (const [file, points] of Object.entries(context.removedAfter ?? {})) {
+      const inFile = spanned(file);
+      for (const line of points) holdingAll(inFile, line, line + 1);
     }
     return [...found].sort();
   };
@@ -179,9 +184,10 @@ export function codebaseOf(graph: Graph, ran: readonly Ran[], context: Context):
   };
 }
 
-export function changedLinesIn(diff: string): { whole: string[]; lines: Record<string, LineSpan[]> } {
+export function changedLinesIn(diff: string): { whole: string[]; lines: Record<string, LineSpan[]>; removedAfter: Record<string, number[]> } {
   const whole: string[] = [];
   const lines: Record<string, LineSpan[]> = {};
+  const removedAfter: Record<string, number[]> = {};
   let file: string | undefined;
   let isNew = false;
   for (const line of diff.split('\n')) {
@@ -196,9 +202,10 @@ export function changedLinesIn(diff: string): { whole: string[]; lines: Record<s
     if (!hunk || file === undefined) continue;
     const from = Number(hunk[1]);
     const count = hunk[2] === undefined ? 1 : Number(hunk[2]);
-    (lines[file] ??= []).push(count === 0 ? [from, from + 1] : [from, from + count - 1]);
+    if (count === 0) (removedAfter[file] ??= []).push(from);
+    else (lines[file] ??= []).push([from, from + count - 1]);
   }
-  return { whole, lines };
+  return { whole, lines, removedAfter };
 }
 
 export function versionsIn(lock: string, modules: readonly string[]): Record<string, string> {

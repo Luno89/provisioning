@@ -24,26 +24,41 @@ function commandsOf(text: string): Command[] {
   return commands;
 }
 
-const functionAt = (lines: readonly string[], line: number): string => {
-  for (let at = line - 1; at >= 0; at -= 1) {
+interface Span { name: string; from: number; to: number }
+
+const functionsOf = (lines: readonly string[]): Span[] => {
+  const spans: Span[] = [];
+  for (let at = 0; at < lines.length; at += 1) {
     const found = FUNCTION.exec(lines[at]!);
-    if (found) return found[1]!;
-    if (/^\}\s*$/.test(lines[at]!) && at < line - 1) return '(script)';
+    if (!found) continue;
+    const close = lines.findIndex((line, index) => index > at && /^\}\s*$/.test(line));
+    if (close === -1) continue;
+    spans.push({ name: found[1]!, from: at + 1, to: close + 1 });
+    at = close;
   }
-  return '(script)';
+  return spans;
+};
+
+const unitAt = (lines: readonly string[], functions: readonly Span[], line: number): Span & { lines: number[] } => {
+  const holding = functions.find((span) => span.from <= line && span.to >= line);
+  const span = holding ?? { name: '(script)', from: 1, to: lines.at(-1) === '' ? lines.length - 1 : lines.length };
+  const own = Array.from({ length: span.to - span.from + 1 }, (_, index) => span.from + index);
+  return { ...span, lines: holding ? own : own.filter((at) => !functions.some((inner) => inner.from <= at && inner.to >= at)) };
 };
 
 export function shellEnds(root: string, file: string): ExtraEnd[] {
   const text = readFileSync(join(root, file), 'utf8');
   const lines = text.split('\n');
   const ends: ExtraEnd[] = [];
+  const functions = functionsOf(lines);
   for (const command of commandsOf(text)) {
     if (!/\bcurl\b/.test(command.text) && !FETCHED_CALL.test(command.text.trim())) continue;
     const method = /\s(?:-X|--request)\s+([A-Z]+)/.exec(command.text)?.[1] ?? (DATA.test(command.text) ? 'POST' : 'GET');
     for (const found of command.text.matchAll(URL_AT)) {
       const path = found[1]!.replace(/\$\{[^}]+\}|\$[A-Za-z_][A-Za-z0-9_]*/g, ':*').replace(/\/+$/, '') || '/';
       if (!path.startsWith('/api/') && !/^\/[a-z-]+\.sh$/.test(path)) continue;
-      ends.push({ unit: { file, line: command.line, name: functionAt(lines, command.line) }, kind: 'http', name: `${method} ${path}`, side: 'sends' });
+      const unit = unitAt(lines, functions, command.line);
+      ends.push({ unit: { file, line: unit.from, name: unit.name, ends: unit.to, lines: unit.lines }, at: command.line, kind: 'http', name: `${method} ${path}`, side: 'sends' });
     }
   }
   return ends;

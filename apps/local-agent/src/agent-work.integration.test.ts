@@ -18,6 +18,7 @@ import { deviceQueue, startDeviceWorker } from './engine-worker.js';
 import type { MachineHost } from './machine-cluster.js';
 import { koalaAnsweringPayloads, temporalBehindTls } from './testing/temporal-world.js';
 import { TAILSCALE_SOCKET } from '@koala/provision';
+import { agentLog } from './agent-log.js';
 
 const made = vi.hoisted(() => ({ sockets: [] as ClientSocket[] }));
 vi.mock('./koala-access.js', async (importOriginal) => {
@@ -49,6 +50,7 @@ const noKoalaK3s: MachineHost = {
   metricsClient: async () => undefined,
   now: () => Date.now(),
   pause: (ms) => new Promise((done) => setTimeout(done, ms)),
+  log: agentLog,
 };
 
 const placeHere = (stops: Array<() => void>, pins: () => AgentPins = () => AGENT_PINS): AgentPlace => ({

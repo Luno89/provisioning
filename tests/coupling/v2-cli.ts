@@ -61,6 +61,7 @@ const changedNow = changedLinesIn(git(['diff', '-U0', '--no-color', '--no-ext-di
 const codebase = { ...codebaseOf(graph, runs, {
   changed: [...new Set([...changedNow.whole, ...untracked])],
   changedLines: changedNow.lines,
+  removedAfter: changedNow.removedAfter,
   since: (test) => sinceByTest.get(test),
   versions: versionsIn(readFileSync(join(ROOT, 'package-lock.json'), 'utf8'), modules),
   churn,
