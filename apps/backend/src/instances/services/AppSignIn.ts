@@ -35,12 +35,8 @@ export interface AppliedSignInState {
 }
 
 function originOf(raw: string | undefined): string | undefined {
-  if (!raw) return undefined;
-  try {
-    return new URL(raw).origin;
-  } catch {
-    return undefined;
-  }
+  if (!raw || !URL.canParse(raw)) return undefined;
+  return new URL(raw).origin;
 }
 
 export function deploymentSignInHosts(dep: Pick<

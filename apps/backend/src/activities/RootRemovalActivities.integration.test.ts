@@ -1,23 +1,11 @@
-import { beforeAll, describe, expect, inject, it } from 'vitest';
-import { hostWorkerSettingsFrom } from '../platform/index.js';
-import { testAppSigningKey, testIdentityKey, testKeyEnv } from '../platform/testing/keys.js';
-import { testDatabaseAt } from '../platform/lib/test-database.js';
-import { testDataDir } from '../platform/testing/data-dir.js';
-import { dependencyStatesFor } from '../platform/wiring/dependencies.js';
-import { giveHostActivities, hostClusterAccess } from './host-settings.js';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { RootRemovalInstanceActivity, RootRemovalMachinesActivity, RootRemovalRecordsActivity } from './RootRemovalActivities.js';
+import { setupRootHostActivities } from './testing/root-host-setup.js';
 
-let db: Awaited<ReturnType<typeof testDatabaseAt>>['db'];
+let db: Awaited<ReturnType<typeof setupRootHostActivities>>;
 
 beforeAll(async () => {
-  const at = await testDatabaseAt();
-  db = at.db;
-  const settings = hostWorkerSettingsFrom({
-    NODE_ENV: 'development', ...testKeyEnv('root-removal-host'), ROLE: 'root', ROOT_IDENTITY_KEY: testIdentityKey(), ROOT_APP_SIGNING_KEY: testAppSigningKey(), MONGO_URI: at.uri.replace(/\/[^/?]*(\?|$)/, `/${at.dbName}$1`),
-    TEMPORAL_CONNECTION_ADDRESS: inject('temporalTlsAddress'), TEMPORAL_NAMESPACE: 'default', TEMPORAL_TLS_CA: inject('temporalCa'), DATA_DIR: testDataDir(),
-    HEALTH_PORT: '0', TEMPORAL_METRICS_PORT: '0', PUBLIC_URL: 'https://app.root.test', INSTANCE_IMAGE_TAG: 'v1',
-  });
-  giveHostActivities(settings, hostClusterAccess(settings), dependencyStatesFor(settings));
+  db = await setupRootHostActivities('root-removal-host');
 });
 
 const instance = (ownerId: string, over: Record<string, unknown>) => ({ id: `inst-${ownerId}`, ownerId, url: '', createdAt: 't', updatedAt: 't', credentialHash: 'h', ...over }) as never;

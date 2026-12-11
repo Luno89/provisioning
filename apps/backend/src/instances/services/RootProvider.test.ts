@@ -117,19 +117,14 @@ describe('app OAuth clients and RS256 discovery on root', () => {
 
     const apiForRevoke = await rp.createAppClient({ instanceId: 'inst-1', ownerId: 'owner-1', deploymentId: 'dep-1', kind: 'app-api', name: 'Revoked on sign-out' });
     const apiBasic = `Basic ${Buffer.from(`${apiForRevoke.clientId}:${apiForRevoke.clientSecret}`).toString('base64')}`;
-    const beforeSignOut = await call(`${url}/token`, {
+    const apiToken = () => call(`${url}/token`, {
       method: 'POST',
       headers: { 'content-type': 'application/x-www-form-urlencoded', authorization: apiBasic },
       body: new URLSearchParams({ grant_type: 'client_credentials', scope: APP_SCOPE, resource }),
     });
-    expect(beforeSignOut.status).toBe(200);
+    expect((await apiToken()).status).toBe(200);
     await rp.revoke({ personId: 'owner-1', at: new Date().toISOString(), because: 'signed-out-everywhere' });
-    const afterSignOut = await call(`${url}/token`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/x-www-form-urlencoded', authorization: apiBasic },
-      body: new URLSearchParams({ grant_type: 'client_credentials', scope: APP_SCOPE, resource }),
-    });
-    expect(afterSignOut.status).toBe(401);
+    expect((await apiToken()).status).toBe(401);
 
     const sso = await rp.createAppClient({
       instanceId: 'inst-1',

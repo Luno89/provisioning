@@ -4,6 +4,7 @@ export const ODOO_OIDC_ADDON_FILES: Readonly<Record<string, string>> = {
   '__manifest__.py': `{
     'name': 'Koala OpenID Connect',
     'version': '20.0.1.0.0',
+    'author': 'Koala',
     'category': 'Authentication',
     'summary': 'Sign in through Koala root using OpenID Connect (Authorization Code + PKCE S256 + RS256)',
     'depends': ['base', 'web', 'auth_oauth'],
@@ -243,7 +244,7 @@ class KoalaOidcLogin(OAuthLogin):
             providers = self.list_providers()
             auto = [p for p in providers if p.get('autologin') and p.get('auth_link')]
             if len(auto) == 1:
-                resp = request.redirect(auto[0]['auth_link'], 303)
+                resp = request.redirect(auto[0]['auth_link'], 303, local=False)
                 resp.autocorrect_location_header = False
                 return resp
         return super().web_login(*args, **kw)
@@ -312,6 +313,7 @@ export const ODOO_SIGN_IN_SETUP_SCRIPT = `python3 - <<'KOALA_ODOO_SETUP_PY'
 import json
 import os
 import subprocess
+import time
 import urllib.request
 import psycopg2
 
@@ -334,31 +336,36 @@ db_flags = ['--db_host', db_host, '--db_port', db_port, '--db_user', db_user]
 if db_password:
     db_flags += ['--db_password', db_password]
 
-def module_state():
+def db_module_states():
     try:
         conn = psycopg2.connect(host=db_host, port=int(db_port), user=db_user, password=db_password, dbname=db_name)
     except psycopg2.OperationalError:
-        return 'no-db'
+        return 'no-db', None
     try:
         with conn.cursor() as cur:
             cur.execute("SELECT to_regclass('public.ir_module_module')")
             if cur.fetchone()[0] is None:
-                return 'uninitialized'
-            cur.execute("SELECT state FROM ir_module_module WHERE name = 'koala_oidc'")
-            row = cur.fetchone()
-            return row[0] if row else 'missing'
+                return 'initializing', None
+            cur.execute("SELECT name, state FROM ir_module_module WHERE name IN ('base', 'koala_oidc')")
+            rows = dict(cur.fetchall())
+            return rows.get('base', 'initializing'), rows.get('koala_oidc')
     finally:
         conn.close()
 
-state = module_state()
-if state in ('no-db', 'uninitialized'):
+deadline = time.time() + 120
+base_state, oidc_state = db_module_states()
+while base_state in ('initializing', 'to install', 'to upgrade') and time.time() < deadline:
+    time.sleep(2)
+    base_state, oidc_state = db_module_states()
+
+if base_state == 'no-db':
     subprocess.run(
-        ['odoo', '-d', db_name, *db_flags, '-i', 'base,web,auth_oauth,koala_oidc', '--without-demo=all', '--stop-after-init', '--no-http'],
+        ['odoo', '-d', db_name, *db_flags, '-i', 'base,web,auth_oauth,koala_oidc', '--without-demo', '--stop-after-init', '--no-http'],
         check=True,
     )
-elif state != 'installed':
+elif oidc_state != 'installed':
     subprocess.run(
-        ['odoo', '-d', db_name, *db_flags, '-i', 'auth_oauth,koala_oidc', '--stop-after-init', '--no-http'],
+        ['odoo', '-d', db_name, *db_flags, '-i', 'auth_oauth,koala_oidc', '--without-demo', '--stop-after-init', '--no-http'],
         check=True,
     )
 
@@ -400,8 +407,9 @@ admin.write({
 })
 app_url = (os.environ.get('KOALA_APP_URL') or '').rstrip('/')
 if app_url:
-    env['ir.config_parameter'].sudo().set_param('web.base.url', app_url)
-    env['ir.config_parameter'].sudo().set_param('web.base.url.freeze', 'True')
+    params = env['ir.config_parameter'].sudo()
+    params.set_str('web.base.url', app_url)
+    params.set_bool('web.base.url.freeze', True)
 env.cr.commit()
 """
 

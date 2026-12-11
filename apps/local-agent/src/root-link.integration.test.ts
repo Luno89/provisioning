@@ -63,6 +63,22 @@ describe('a machine whose root no longer knows it', () => {
   });
 });
 
+const linkOptions = (
+  port: number,
+  overrides: Partial<Parameters<typeof linkToRoot>[0]>,
+): Parameters<typeof linkToRoot>[0] => ({
+  rootUrl: `http://127.0.0.1:${port}`,
+  client: { token: async () => 'held', freshToken: async () => 'fresh' },
+  meshIp: async () => undefined,
+  onKoala: () => undefined,
+  onRemoved: () => { throw new Error('root never removed this machine'); },
+  onNotKnown: () => { throw new Error('root still knows this machine'); },
+  removeCommand: 'koala-agent remove',
+  say: () => undefined,
+  again: askedAgain().again,
+  ...overrides,
+});
+
 describe('a machine whose root cannot be reached', () => {
   it('keeps connecting until root is there, then connects with the token root gives it', async () => {
     const { http, root, tokens } = rootAt();
@@ -70,17 +86,7 @@ describe('a machine whose root cannot be reached', () => {
     await new Promise<void>((done) => { http.close(() => done()); });
     const { again } = askedAgain();
     const said: string[] = [];
-    const link = linkToRoot({
-      rootUrl: `http://127.0.0.1:${port}`,
-      client: { token: async () => 'held', freshToken: async () => 'fresh' },
-      meshIp: async () => undefined,
-      onKoala: () => undefined,
-      onRemoved: () => { throw new Error('root never removed this machine'); },
-      onNotKnown: () => { throw new Error('root still knows this machine'); },
-      removeCommand: 'koala-agent remove',
-      say: (line) => said.push(line),
-      again,
-    });
+    const link = linkToRoot(linkOptions(port, { say: (line) => said.push(line), again }));
     try {
       await new Promise<void>((unreachable) => link.socket.once('connect_error', () => unreachable()));
       expect(link.socket.active).toBe(true);
@@ -100,8 +106,7 @@ describe('a machine whose root cannot be reached', () => {
     const port = await listening(http);
     const { again, asked } = askedAgain();
     let rootAnswers = false;
-    const link = linkToRoot({
-      rootUrl: `http://127.0.0.1:${port}`,
+    const link = linkToRoot(linkOptions(port, {
       client: {
         token: async () => 'held',
         freshToken: async () => {
@@ -110,14 +115,8 @@ describe('a machine whose root cannot be reached', () => {
           throw Object.assign(new TypeError('fetch failed'), { cause: Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' }) });
         },
       },
-      meshIp: async () => undefined,
-      onKoala: () => undefined,
-      onRemoved: () => { throw new Error('root never removed this machine'); },
-      onNotKnown: () => { throw new Error('root still knows this machine'); },
-      removeCommand: 'koala-agent remove',
-      say: () => undefined,
       again,
-    });
+    }));
     try {
       await new Promise<void>((done) => link.socket.once('connect', () => done()));
       expect(tokens).toEqual([undefined, 'fresh']);

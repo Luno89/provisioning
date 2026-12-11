@@ -1,4 +1,4 @@
-import { ODOO_OIDC_ADDON_FILES, ODOO_OIDC_ADDON_NAME } from '../../platform/index.js';
+import { ODOO_OIDC_ADDON_FILES, ODOO_OIDC_ADDON_NAME } from '../../platform/lib/odoo-oidc-addon.js';
 
 const indentBlock = (content: string, spaces: number): string => {
   const pad = ' '.repeat(spaces);

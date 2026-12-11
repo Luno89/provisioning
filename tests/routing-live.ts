@@ -282,10 +282,24 @@ async function main(): Promise<void> {
   }, gone);
   console.log('  cleared once root answers again');
 
-  step('signing out everywhere at root ends the session on the instance at once');
+  step('signing out everywhere at root ends the session on the instance and revokes owner API clients at once');
+  const apiBeforeSignOut = await onInstance(`/api/deployments/${deploymentId}/oauth-clients`, { method: 'POST', body: { name: 'routing-live-signout-revoke' } });
+  assert.equal(apiBeforeSignOut.status, 201, apiBeforeSignOut.body);
+  const apiToRevoke = json<{ clientId: string; clientSecret: string; resource: string }>(apiBeforeSignOut);
   assert.equal((await atKoala('/api/auth/me', { cookie })).status, 200, 'the instance session no longer worked before the sign-out');
   const ended = await asOwner('/api/auth/sessions/end-others', { method: 'POST', body: {} });
   assert.equal(ended.status, 200, `root did not sign the owner out everywhere: ${ended.status}`);
+  const endedBody = json<{ ended: boolean; revokedApiClients?: number }>(ended);
+  assert.ok((endedBody.revokedApiClients ?? 0) >= 1, `expected revokedApiClients >= 1, got ${ended.body}`);
+  const revokedTokenRes = await send(`${rootBase}/oidc/token`, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/x-www-form-urlencoded',
+      authorization: `Basic ${Buffer.from(`${apiToRevoke.clientId}:${apiToRevoke.clientSecret}`).toString('base64')}`,
+    },
+    body: new URLSearchParams({ grant_type: 'client_credentials', scope: 'koala:app', resource: apiToRevoke.resource }).toString(),
+  });
+  assert.equal(revokedTokenRes.status, 401, `API client was not revoked on sign-out everywhere: ${revokedTokenRes.status}`);
   const logoutDeliveries = async () => JSON.parse((await sh(root.vm, `sudo docker exec $(sudo docker ps --filter label=com.docker.compose.service=mongodb --format '{{.Names}}' | head -1) mongosh --quiet "mongodb://admin:$(sudo grep '^MONGO_ROOT_PASSWORD=' ${ROOT_REPO}/.env | cut -d= -f2-)@127.0.0.1:27017/provisioning?authSource=admin" --eval 'JSON.stringify(db.logoutDeliveries.find({}, { _id: 0, url: 1, attempts: 1, lastError: 1 }).toArray())'`)).trim()) as Array<{ url: string; attempts?: number; lastError?: string }>;
   await until('the instance to hear from root that the owner signed out everywhere', async () => {
     if ((await atKoala('/api/auth/me', { cookie })).status === 401) return true;

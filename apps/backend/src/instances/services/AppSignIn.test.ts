@@ -21,6 +21,32 @@ const dep = (over: Partial<DeploymentMetadata> = {}): DeploymentMetadata => ({
   ...over,
 }) as DeploymentMetadata;
 
+async function setupSignIn(
+  deployments: DeploymentMetadata[] = [dep()],
+  clients = {
+    create: vi.fn().mockResolvedValue({
+      clientId: 'app-sso-1',
+      clientSecret: 'secret-1',
+      deploymentId: 'dep-1',
+      kind: 'app-sso',
+      appType: 'odoo',
+      name: 'shop sign-in',
+      redirectUris: [],
+      createdAt: '2026-12-10T00:00:00.000Z',
+      issuer: 'https://root.example/oidc',
+      tokenEndpoint: 'https://root.example/oidc/token',
+    }),
+    updateHosts: vi.fn().mockResolvedValue({ clientId: 'app-sso-1' }),
+    revokeForDeployment: vi.fn().mockResolvedValue(undefined),
+  },
+) {
+  const db = memoryDatabase();
+  await db.accounts.saveUser({ id: 'u1', email: 'owner@example.com' } as never);
+  for (const item of deployments) await db.infrastructure.saveDeployment(item);
+  const service = new AppSignIn({ db, clients, rootUrl: 'https://root.example', dataKey: key });
+  return { db, clients, service };
+}
+
 describe('AppSignIn', () => {
   it('collects public flat, nested, preview and local origins with primary first', () => {
     expect(deploymentSignInHosts(dep({ previewPublicUrl: 'https://shop-preview.bo.koala.app' }))).toEqual([
@@ -33,26 +59,7 @@ describe('AppSignIn', () => {
   });
 
   it('registers an app-sso client on first ensure, persists credentials, renders the bundle, and updates hosts on re-run', async () => {
-    const db = memoryDatabase();
-    await db.accounts.saveUser({ id: 'u1', email: 'owner@example.com' } as never);
-    await db.infrastructure.saveDeployment(dep());
-    const clients = {
-      create: vi.fn().mockResolvedValue({
-        clientId: 'app-sso-1',
-        clientSecret: 'secret-1',
-        deploymentId: 'dep-1',
-        kind: 'app-sso',
-        appType: 'odoo',
-        name: 'shop sign-in',
-        redirectUris: [],
-        createdAt: '2026-12-10T00:00:00.000Z',
-        issuer: 'https://root.example/oidc',
-        tokenEndpoint: 'https://root.example/oidc/token',
-      }),
-      updateHosts: vi.fn().mockResolvedValue({ clientId: 'app-sso-1' }),
-      revokeForDeployment: vi.fn().mockResolvedValue(undefined),
-    };
-    const service = new AppSignIn({ db, clients, rootUrl: 'https://root.example', dataKey: key });
+    const { clients, service } = await setupSignIn();
 
     const first = await service.ensure('dep-1');
     expect(first?.created).toBe(true);
@@ -78,27 +85,21 @@ describe('AppSignIn', () => {
   });
 
   it('returns undefined for unexposed or non-OIDC deployments', async () => {
-    const db = memoryDatabase();
-    await db.accounts.saveUser({ id: 'u1', email: 'owner@example.com' } as never);
-    await db.infrastructure.saveDeployment(dep({ id: 'unexposed', name: 'unexposed', isExposedPublicly: false, isExposedLocally: false }));
-    await db.infrastructure.saveDeployment(dep({ id: 'minio', name: 'minio', appType: 'minio' }));
-    const clients = { create: vi.fn(), updateHosts: vi.fn(), revokeForDeployment: vi.fn() };
-    const service = new AppSignIn({ db, clients, rootUrl: 'https://root.example', dataKey: key });
+    const { clients, service } = await setupSignIn([
+      dep({ id: 'unexposed', name: 'unexposed', isExposedPublicly: false, isExposedLocally: false }),
+      dep({ id: 'minio', name: 'minio', appType: 'minio' }),
+    ]);
     expect(await service.ensure('unexposed')).toBeUndefined();
     expect(await service.ensure('minio')).toBeUndefined();
     expect(clients.create).not.toHaveBeenCalled();
   });
 
   it('runs afterReady exec steps and propagates errors without swallowing', async () => {
-    const db = memoryDatabase();
-    await db.accounts.saveUser({ id: 'u1', email: 'owner@example.com' } as never);
-    await db.infrastructure.saveDeployment(dep());
-    const clients = {
+    const { service } = await setupSignIn([dep()], {
       create: vi.fn().mockResolvedValue({ clientId: 'c1', clientSecret: 's1' }),
       updateHosts: vi.fn(),
       revokeForDeployment: vi.fn().mockRejectedValue(new Error('root unreachable')),
-    };
-    const service = new AppSignIn({ db, clients, rootUrl: 'https://root.example', dataKey: key });
+    });
     const ensured = await service.ensure('dep-1');
     const ran: Array<{ container: string; script: string }> = [];
     await service.applyAfterReady(ensured!.bundle, async (container, script) => { ran.push({ container, script }); });

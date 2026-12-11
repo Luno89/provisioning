@@ -8,6 +8,7 @@ import { randomUUID } from 'node:crypto';
 import express from 'express';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { parseAllDocuments } from 'yaml';
+import { portToHandOn } from '@koala/engine-core/testing/ports';
 import { localCommands, removeSteps, runSteps } from '@koala/provision';
 import { containerProvider, memoryReporter, throwawayLabel, type ContainerContext } from '@koala/provision/testing';
 import { caddyStep } from '../../platform/wiring/root-services.js';
@@ -23,14 +24,6 @@ const REPO = resolve(import.meta.dirname, '../../../../..');
 
 const owner = edgeOwner;
 const claims = edgeClaims;
-
-const freePort = async (): Promise<number> => {
-  const probe = http.createServer();
-  await new Promise<void>((done) => probe.listen(0, '127.0.0.1', done));
-  const port = (probe.address() as AddressInfo).port;
-  await new Promise<void>((done) => probe.close(() => done()));
-  return port;
-};
 
 function chartEdgeCaddyfile(httpPort: number, adminPort: number, localPort: number): string {
   const rendered = execFileSync(join(REPO, 'bin/helm'), [
@@ -174,9 +167,9 @@ beforeAll(async () => {
   await new Promise<void>((done) => upstreamServer!.listen(0, '127.0.0.1', done));
   upstreamPort = (upstreamServer.address() as AddressInfo).port;
 
-  edgePort = await freePort();
-  adminPort = await freePort();
-  localPort = await freePort();
+  edgePort = await portToHandOn();
+  adminPort = await portToHandOn();
+  localPort = await portToHandOn();
   localDep.localExposureUrl = `http://chat.localhost:${localPort}`;
   await db.infrastructure.saveDeployment(localDep);
 

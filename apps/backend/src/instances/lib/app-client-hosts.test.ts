@@ -20,10 +20,9 @@ describe('validating app OIDC hosts and building redirect URIs', () => {
       ok: true,
       redirectUris: ['http://shop.localhost:8080/auth_oauth/signin'],
     });
-    expect(redirectUrisForHosts(['http://shop.localhost:8080'], ['/auth_oauth/signin'], { ...scope, allowLocalhost: false })).toEqual({
-      ok: false,
-      error: expect.stringContaining('localhost'),
-    });
+    const refused = redirectUrisForHosts(['http://shop.localhost:8080'], ['/auth_oauth/signin'], { ...scope, allowLocalhost: false });
+    expect(refused.ok).toBe(false);
+    if (!refused.ok) expect(refused.error).toContain('localhost');
   });
 
   it('refuses foreign hosts, other instances, and plain http on public hosts', () => {

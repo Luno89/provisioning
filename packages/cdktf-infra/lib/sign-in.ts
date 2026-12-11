@@ -2,10 +2,10 @@ import path from "node:path";
 import { Construct } from "constructs";
 import type { IResolvable } from "cdktf";
 import { Secret } from "../.gen/providers/kubernetes/secret/index.js";
+import { listOf } from "./vpn-service.js";
 import type {
   DeploymentSpecTemplateSpecContainer,
   DeploymentSpecTemplateSpecContainerEnv,
-  DeploymentSpecTemplateSpecContainerVolumeMount,
   DeploymentSpecTemplateSpecInitContainer,
   DeploymentSpecTemplateSpecVolume,
 } from "../.gen/providers/kubernetes/deployment/index.js";
@@ -33,12 +33,6 @@ export interface SignInPod {
   container?: DeploymentSpecTemplateSpecContainer[] | IResolvable;
   initContainer?: DeploymentSpecTemplateSpecInitContainer[] | IResolvable;
   volume?: DeploymentSpecTemplateSpecVolume[] | IResolvable;
-}
-
-function listOf<T>(list: T[] | IResolvable | undefined, what: string): T[] {
-  if (list === undefined) return [];
-  if (Array.isArray(list)) return list;
-  throw new Error(`the pod's ${what} is a Terraform token, so sign-in cannot be added to it`);
 }
 
 function recordOf(value: unknown, what: string): Record<string, unknown> {

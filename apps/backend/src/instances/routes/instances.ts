@@ -251,6 +251,28 @@ export function instancesRouter(deps: {
     return res.json({ clients: await appClients.listAppClients(instanceId, deploymentId) });
   }));
 
+  const checkedAppRedirects = (
+    rawHosts: unknown,
+    redirectPaths: readonly string[],
+    caller: { name?: string | undefined; domain?: string | undefined },
+    res: Response,
+  ): string[] | undefined => {
+    if (!Array.isArray(rawHosts) || !rawHosts.every((h): h is string => typeof h === 'string')) {
+      res.status(400).json({ error: 'send "hosts" as a list of app hosts' });
+      return undefined;
+    }
+    const checked = redirectUrisForHosts(rawHosts, redirectPaths, {
+      instanceName: caller.name,
+      domain: caller.domain,
+      allowLocalhost: true,
+    });
+    if (!checked.ok) {
+      res.status(400).json({ error: checked.error });
+      return undefined;
+    }
+    return checked.redirectUris;
+  };
+
   router.post('/app-clients', asyncRoute(async (req: Request, res: Response) => {
     const caller = await appClientsCaller(req, res);
     if (!caller) return undefined;
@@ -271,16 +293,8 @@ export function instancesRouter(deps: {
       if (!row || row.method !== 'oidc') {
         return res.status(400).json({ error: `app type "${appType}" does not use OIDC sign-in` });
       }
-      if (!Array.isArray(body.hosts) || !body.hosts.every((h): h is string => typeof h === 'string')) {
-        return res.status(400).json({ error: 'send "hosts" as a list of app hosts' });
-      }
-      const checked = redirectUrisForHosts(body.hosts, row.oidc.redirectPaths, {
-        instanceName: caller.name,
-        domain: caller.domain,
-        allowLocalhost: true,
-      });
-      if (!checked.ok) return res.status(400).json({ error: checked.error });
-      redirectUris = checked.redirectUris;
+      redirectUris = checkedAppRedirects(body.hosts, row.oidc.redirectPaths, caller, res);
+      if (!redirectUris) return undefined;
       authMethod = row.oidc.tokenAuth;
     }
     const created = await appClients.createAppClient({
@@ -305,17 +319,9 @@ export function instancesRouter(deps: {
     if (!existing || existing.kind !== 'app-sso') return res.status(404).json({ error: 'no such app-sso OAuth client' });
     const row = builtInSignInOf(existing.appType);
     if (!row || row.method !== 'oidc') return res.status(400).json({ error: `app type "${existing.appType ?? ''}" does not use OIDC sign-in` });
-    const hosts = ((req.body ?? {}) as { hosts?: unknown }).hosts;
-    if (!Array.isArray(hosts) || !hosts.every((h): h is string => typeof h === 'string')) {
-      return res.status(400).json({ error: 'send "hosts" as a list of app hosts' });
-    }
-    const checked = redirectUrisForHosts(hosts, row.oidc.redirectPaths, {
-      instanceName: caller.name,
-      domain: caller.domain,
-      allowLocalhost: true,
-    });
-    if (!checked.ok) return res.status(400).json({ error: checked.error });
-    const updated = await appClients.updateAppClientRedirects(instanceId, clientId, checked.redirectUris);
+    const redirectUris = checkedAppRedirects(((req.body ?? {}) as { hosts?: unknown }).hosts, row.oidc.redirectPaths, caller, res);
+    if (!redirectUris) return undefined;
+    const updated = await appClients.updateAppClientRedirects(instanceId, clientId, redirectUris);
     if (!updated) return res.status(404).json({ error: 'no such app-sso OAuth client' });
     return res.json(updated);
   }));

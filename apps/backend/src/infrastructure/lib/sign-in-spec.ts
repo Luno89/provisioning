@@ -1,4 +1,4 @@
-import { ODOO_OIDC_ADDON_FILES, ODOO_OIDC_ADDON_NAME, ODOO_SIGN_IN_SETUP_SCRIPT } from '../../platform/index.js';
+import { ODOO_OIDC_ADDON_FILES, ODOO_OIDC_ADDON_NAME, ODOO_SIGN_IN_SETUP_SCRIPT } from '../../platform/lib/odoo-oidc-addon.js';
 
 export type SignInValueKey =
   | 'KOALA_OIDC_ISSUER'

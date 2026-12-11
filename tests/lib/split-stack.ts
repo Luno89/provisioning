@@ -6,7 +6,7 @@ import dotenv from 'dotenv';
 import { leaseMongo } from '../../apps/backend/src/platform/lib/mongo-lease.js';
 import { parse } from 'yaml';
 import { createDatabase, roleFromEnv } from '../../apps/backend/src/platform/index.js';
-import { DEV, devSplitPlan, generateIdentityKey, instanceIdFor, publicKeyPem, type SplitPlace } from '../../apps/backend/src/instances/index.js';
+import { DEV, devSplitPlan, generateAppSigningKey, generateIdentityKey, instanceIdFor, publicKeyPem, type SplitPlace } from '../../apps/backend/src/instances/index.js';
 import { registrationCodeAt } from '../../apps/backend/src/instances/testing/registration-code.js';
 import { buildAppImage } from './gate-runs.js';
 import { fetchSide, handOff, sessionFrom, signedInLanding } from './handoff.js';
@@ -159,7 +159,8 @@ export async function startSplitStack(options: { engine?: boolean; rootEnv?: (ro
 
     const setupCode = randomBytes(12).toString('base64url');
     const clientKey = generateIdentityKey();
-    const signing = roleFromEnv({ ...process.env, ROLE: 'root' }).signing;
+    const appSigningKey = process.env.ROOT_APP_SIGNING_KEY || generateAppSigningKey();
+    const signing = roleFromEnv({ ...process.env, ROLE: 'root', ROOT_APP_SIGNING_KEY: appSigningKey }).signing;
     if (!signing) throw new Error('the dev env holds no ROOT_IDENTITY_KEY for root to sign with');
 
     const shared = (gateway: number): Record<string, string> => ({
@@ -181,7 +182,7 @@ export async function startSplitStack(options: { engine?: boolean; rootEnv?: (ro
       temporal: { address: DEV_TEMPORAL_ADDRESS, namespace: names.namespace, ca: CONTAINER_TEMPORAL_CA }, release: { imageTag: 'split', registry: DEV.registry }, dataDir: '/app/apps/backend/data',
     });
 
-    const rootEnv = { ...draft({ id: 'pending', email: 'pending@split.test' }, 'root-is-given-no-registration-code').rootEnv, ...shared(ports.rootGateway), ADMIN_SETUP_CODE: setupCode, ...(options.rootEnv ? await options.rootEnv(place.rootUrl) : {}) };
+    const rootEnv = { ...draft({ id: 'pending', email: 'pending@split.test' }, 'root-is-given-no-registration-code').rootEnv, ...shared(ports.rootGateway), ROOT_APP_SIGNING_KEY: appSigningKey, ADMIN_SETUP_CODE: setupCode, ...(options.rootEnv ? await options.rootEnv(place.rootUrl) : {}) };
     await backend('root', rootEnv);
     await backend('root-host', { ...rootEnv, HEALTH_PORT: '0', TEMPORAL_METRICS_PORT: String(ports.metrics) }, 'worker-host');
     await until('root answering', () => answers(`${place.rootUrl}/api/identity/keys`), () => containerNotRunning(names.containers['root']));

@@ -265,10 +265,14 @@ export class InstanceService {
     return { ok: true, value: await this.viewOf(instance) };
   }
 
-  async runningOf(instanceId: unknown, credential: unknown): Promise<Outcome<{ running?: string | undefined }>> {
+  private async withAuthenticated<T>(instanceId: unknown, credential: unknown, read: (instance: InstanceRecord) => T): Promise<Outcome<T>> {
     const instance = await this.authenticated(instanceId, credential);
     if (!instance) return { ok: false, status: 401, error: 'unknown instance or credential' };
-    return { ok: true, value: { running: instance.running } };
+    return { ok: true, value: read(instance) };
+  }
+
+  async runningOf(instanceId: unknown, credential: unknown): Promise<Outcome<{ running?: string | undefined }>> {
+    return this.withAuthenticated(instanceId, credential, (instance) => ({ running: instance.running }));
   }
 
   async setUpdates(instanceId: unknown, credential: unknown, change: { auto?: unknown; version?: unknown }): Promise<Outcome<UpdatesView>> {
@@ -397,16 +401,11 @@ export class InstanceService {
   }
 
   async ownerOf(instanceId: unknown, credential: unknown): Promise<Outcome<{ ownerId: string; name?: string | undefined; domain?: string | undefined }>> {
-    const instance = await this.authenticated(instanceId, credential);
-    if (!instance) return { ok: false, status: 401, error: 'unknown instance or credential' };
-    return {
-      ok: true,
-      value: {
-        ownerId: instance.ownerId,
-        ...(instance.name ? { name: instance.name } : {}),
-        ...(this.settings.domain ? { domain: this.settings.domain } : {}),
-      },
-    };
+    return this.withAuthenticated(instanceId, credential, (instance) => ({
+      ownerId: instance.ownerId,
+      ...(instance.name ? { name: instance.name } : {}),
+      ...(this.settings.domain ? { domain: this.settings.domain } : {}),
+    }));
   }
 
   private async watchViewOf(instance: InstanceRecord): Promise<WatchView> {
