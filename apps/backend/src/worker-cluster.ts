@@ -77,7 +77,7 @@ export async function startClusterWorker(settings: ClusterWorkerSettings) {
   };
 
   reportHuggingFaceTo(dependencies);
-  checkServices(dependencies, { huggingFace: true, gitea: settings.gitea.url, infisical: settings.infisical.url });
+  checkServices(dependencies, { huggingFace: true, gitea: settings.gitea.url, infisical: settings.infisical.url, root: settings.role.instance?.rootUrl });
   void dependencies.start();
   const koalaClusterId = koalasClusterId(settings.clusters.here);
   const setUp = new SetUpPieces(koalaClusterId ? { store: db.infrastructure, clusterId: koalaClusterId } : { off: NO_CLUSTER_OF_ITS_OWN }, (line) => console.warn(line));

@@ -1,0 +1,33 @@
+import { readFile } from 'node:fs/promises';
+import { ApplicationFailure } from '@temporalio/common';
+import { describe, expect, it } from 'vitest';
+import { mock } from 'vitest-mock-extended';
+import { readOverSsh, runScriptOverSsh, ServerOrderProblem, type BootstrapSsh, type ServerOrderService } from '../infrastructure/index.js';
+import { ServerOrderBootstrapActivity } from './RootNodeActivities.js';
+
+const ordersGiving = (orders: ServerOrderService) => <T>(work: (given: ServerOrderService) => Promise<T>): Promise<T> => work(orders);
+
+describe('installing root on an ordered server', () => {
+  it('hands the order\'s bootstrap the root installer from the repository and runs it over SSH', async () => {
+    const orders = mock<ServerOrderService>();
+    const handed: BootstrapSsh[] = [];
+    orders.bootstrap.mockImplementation(async (_id, _release, ssh) => { handed.push(ssh); });
+    await ServerOrderBootstrapActivity('order-1', 'v1.2.3', ordersGiving(orders));
+    const installer = await readFile(new URL('../../../../scripts/root-node/install-root.sh', import.meta.url), 'utf8');
+    expect(orders.bootstrap).toHaveBeenCalledWith('order-1', 'v1.2.3', expect.anything());
+    expect(handed).toEqual([{ installer, run: runScriptOverSsh, read: readOverSsh }]);
+  });
+
+  it('fails for good when the order cannot be bootstrapped, and leaves any other failure to be tried again', async () => {
+    const refused = mock<ServerOrderService>();
+    refused.bootstrap.mockRejectedValue(new ServerOrderProblem(409, 'the order has no domain'));
+    const failure = await ServerOrderBootstrapActivity('order-1', 'v1.2.3', ordersGiving(refused)).catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(ApplicationFailure);
+    expect(failure).toMatchObject({ message: 'the order has no domain', type: 'ServerOrderProblem', nonRetryable: true });
+
+    const lost = mock<ServerOrderService>();
+    const cut = new Error('the SSH connection was cut off');
+    lost.bootstrap.mockRejectedValue(cut);
+    await expect(ServerOrderBootstrapActivity('order-1', 'v1.2.3', ordersGiving(lost))).rejects.toBe(cut);
+  });
+});

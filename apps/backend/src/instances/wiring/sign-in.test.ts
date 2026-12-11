@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { DeploymentMetadata, LocalAgentDeviceMetadata } from '../../platform/index.js';
-import { machineTokensCheckedBy, SignInFollowing, type MeshAddressCheck } from './sign-in.js';
+import { machineTokensCheckedBy, rootTokenOf, SignInFollowing, type MeshAddressCheck } from './sign-in.js';
 
 const desk = { id: 'dev-1', name: 'desk' } as LocalAgentDeviceMetadata;
 
@@ -21,6 +21,18 @@ describe('a machine given its token by root', () => {
   it('fails with what the check found', async () => {
     const tokens = machineTokensCheckedBy(() => ({ checkMeshAddress: async () => { throw new Error('desk has no mesh address yet'); } }));
     await expect(tokens.issued(desk)).rejects.toThrow('desk has no mesh address yet');
+  });
+});
+
+describe('the token a process shows root', () => {
+  it('is asked of its sign-in at root each time it is shown, so a token that ran out is never shown again', async () => {
+    const tokens = ['first', 'second'];
+    const show = rootTokenOf({ serviceToken: async () => tokens.shift() ?? 'none left' });
+    expect([await show(), await show()]).toEqual(['first', 'second']);
+  });
+
+  it('is none for a process that signs in to no root', () => {
+    expect(rootTokenOf(undefined)).toBeUndefined();
   });
 });
 

@@ -128,6 +128,22 @@ describe('a machine connecting to its Koala', () => {
     return { answered, said, connects: opening.connects };
   };
 
+  it('connects with a fresh token root gives it for its Koala beside its own details, asking root for that Koala alone', async () => {
+    const asked: string[] = [];
+    const access: KoalaAccess = { token: async () => 'held', freshToken: async (resource) => { asked.push(resource); return 'fresh-for-koala'; }, renewsAt: () => undefined };
+    const said: string[] = [];
+    koalaSocket({ url: 'http://koala.test', resource: RESOURCE, access, auth: { bundle: 'b1' }, say: (line) => said.push(line) });
+    const answered = await new Promise<Record<string, unknown>>((done) => opened.auth.at(-1)!(done));
+    expect(answered).toEqual({ bundle: 'b1', token: 'fresh-for-koala' });
+    expect(asked).toEqual([RESOURCE]);
+    expect(said).toEqual([]);
+  });
+
+  it('says root gave it no token for its Koala, and why, as it connects without one', async () => {
+    const machine = await refusedWhenTokenFails(new Error('root is restarting'));
+    expect(machine.said[0]).toBe('this machine could not take a token for its Koala from root (root is restarting)');
+  });
+
   it('connects with only its own details, no token, when root cannot give it one just now, and connects again after a pause once its Koala refuses it for that', async () => {
     const machine = await refusedWhenTokenFails(Object.assign(new Error('unexpected HTTP response status code', { cause: new Response('', { status: 503 }) }), { name: 'ClientError' }));
     expect(machine.answered).toEqual({ bundle: 'b1' });

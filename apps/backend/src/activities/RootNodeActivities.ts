@@ -6,6 +6,8 @@ import {
   CredentialService, generateSshKeypair, KOALA_REPOSITORY, readOverSsh, runScriptOverSsh, ServerOrderProblem, ServerOrderService, sshAnswers,
 } from '../infrastructure/index.js';
 
+export type OrdersAt = <T>(work: (orders: ServerOrderService) => Promise<T>) => Promise<T>;
+
 async function withOrders<T>(work: (orders: ServerOrderService) => Promise<T>): Promise<T> {
   const settings = hostSettings();
   const { keys } = settings;
@@ -62,9 +64,9 @@ export async function ServerOrderReleaseActivity(orderId: string): Promise<strin
 
 const INSTALLER = new URL('../../../../scripts/root-node/install-root.sh', import.meta.url);
 
-export async function ServerOrderBootstrapActivity(orderId: string, release: string): Promise<void> {
+export async function ServerOrderBootstrapActivity(orderId: string, release: string, ordersAt: OrdersAt = withOrders): Promise<void> {
   const installer = await readFile(INSTALLER, 'utf8');
-  return withOrders((orders) => orders.bootstrap(orderId, release, { installer, run: runScriptOverSsh, read: readOverSsh })).catch(final);
+  return ordersAt((orders) => orders.bootstrap(orderId, release, { installer, run: runScriptOverSsh, read: readOverSsh })).catch(final);
 }
 
 export async function ServerOrderReverseDnsActivity(orderId: string): Promise<boolean> {

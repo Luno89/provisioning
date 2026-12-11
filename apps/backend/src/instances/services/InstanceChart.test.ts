@@ -42,6 +42,16 @@ describe('the instance chart root serves', () => {
     expect(charts.packageChart).toHaveBeenCalledTimes(1);
   });
 
+  it('hands the same file to whoever was given only its path, as root\'s routes and release catalogue are', async () => {
+    const repo = repoWith();
+    const charts = packaging(repo, 'instance-0.4.2.tgz');
+    const { path } = new InstanceChart(repo, charts);
+    const file = await path();
+    expect(file.endsWith('instance-0.4.2.tgz')).toBe(true);
+    expect(await path()).toBe(file);
+    expect(charts.packageChart).toHaveBeenCalledTimes(1);
+  });
+
   it('fails when helm writes no chart, and packages again the next time it is asked', async () => {
     const repo = repoWith();
     const charts = packaging(repo, undefined);

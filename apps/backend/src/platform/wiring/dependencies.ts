@@ -51,6 +51,7 @@ export interface ServiceAddresses {
   registryPush?: string | undefined;
   webTools?: WebToolSettings | undefined;
   memoryIndex?: MemoryIndex | Off | undefined;
+  root?: string | undefined;
 }
 
 const indexChecks = (index: MemoryIndex | Off | undefined): [DependencyId, string | undefined][] =>
@@ -71,6 +72,7 @@ export function checkServices(states: DependencyStates, at: ServiceAddresses, do
     ['searxng', at.webTools?.searxngUrl && `${trimmed(at.webTools.searxngUrl)}/healthz`],
     ['crawl4ai', at.webTools?.crawl4aiUrl && `${trimmed(at.webTools.crawl4aiUrl)}/health`],
     ...indexChecks(at.memoryIndex),
+    ['root', at.root && `${trimmed(at.root)}/oidc/.well-known/openid-configuration`],
   ];
   for (const [dependency, url] of checks) if (url) states.checkWith(dependency, answersHttp(url, doFetch));
 }

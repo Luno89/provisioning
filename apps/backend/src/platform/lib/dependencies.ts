@@ -26,7 +26,7 @@ export const DEPENDENCIES: { readonly [D in DependencyId]: DependencyDescription
   quickwit: { name: 'the memory index\'s words (Quickwit)', checkedBy: 'GET /health/readyz' },
   qdrant: { name: 'the memory index\'s meanings (Qdrant)', checkedBy: 'GET /readyz' },
   tei: { name: 'the memory index\'s embeddings (TEI)', checkedBy: 'GET /health' },
-  root: { name: 'Koala\'s root', checkedBy: 'whether this instance\'s connection to root is open' },
+  root: { name: 'Koala\'s root', checkedBy: 'whether this instance\'s connection to root is open, and for its cluster worker GET /oidc/.well-known/openid-configuration' },
   collector: { name: 'the telemetry collector', checkedBy: 'whether its OTLP receiver answers' },
 };
 
@@ -154,7 +154,7 @@ export function dependenciesOf(settings: AnyProcessSettings): DependencyId[] {
     case 'worker-engine':
       return [...always, ...ownCluster, 'minio', 'gitea', 'infisical', 'registry', ...webDependencies(settings.tenant.webTools), ...MEMORY_INDEX_DEPENDENCIES];
     case 'worker-cluster':
-      return [...always, ...ownCluster, 'gitea', 'infisical', 'huggingface'];
+      return [...always, ...ownCluster, 'gitea', 'infisical', 'huggingface', ...(settings.role.instance ? ['root' as const] : [])];
     case 'worker-host':
       return always;
   }

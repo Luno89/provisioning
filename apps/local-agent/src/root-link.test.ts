@@ -34,8 +34,24 @@ function linked(freshToken: () => Promise<string> = async () => 'token') {
     socket.emit('connect_error', new Error('Unauthorized: send a token of this machine\'s key'));
     await settled();
   };
-  return { socket, said, link, pauses: () => pauses, settled, refusedAfterAsking, onRemoved, onRemovedEnd };
+  return { socket, said, link, auth: (answer: (data: { token?: string }) => void) => auth(answer), pauses: () => pauses, settled, refusedAfterAsking, onRemoved, onRemovedEnd };
 }
+
+describe('a machine\'s link to root asking root for a token as it connects', () => {
+  const answeredWith = (machine: ReturnType<typeof linked>) => new Promise<{ token?: string }>((done) => { machine.auth(done); });
+
+  it('connects with the fresh token root gives it', async () => {
+    const machine = linked(async () => 'fresh-from-root');
+    expect(await answeredWith(machine)).toEqual({ token: 'fresh-from-root' });
+    expect(machine.said).toEqual([]);
+  });
+
+  it('connects without a token, saying root gave it none and why, when root cannot give it one', async () => {
+    const machine = linked(async () => { throw new Error('root is restarting'); });
+    expect(await answeredWith(machine)).toEqual({});
+    expect(machine.said).toEqual(['this machine could not take a token from root (root is restarting)']);
+  });
+});
 
 describe('a machine\'s link to root after root ends it', () => {
   it('connects again by itself, after a pause, when root closed it, as when the token it held ran out', async () => {

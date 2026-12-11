@@ -64,6 +64,27 @@ describe('checking a dependency over HTTP', () => {
     expect(asked.sort()).toEqual(['/health no key', '/health/readyz no key', '/readyz no key']);
     expect(states.down()).toEqual([]);
   });
+
+  it('checks root, for an instance\'s cluster worker, at its sign-in discovery, and judges it down while it answers 5xx', async () => {
+    const asked: string[] = [];
+    let status = 502;
+    const server = http.createServer((req, res) => { asked.push(req.url ?? ''); res.writeHead(status); res.end(); });
+    await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+    closing.push(() => new Promise<void>((done) => { server.close(() => done()); }));
+    const root = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
+    const states = new DependencyStates({ process: 'worker-cluster', described: ['root'], firstMs: 50, log: quiet });
+    closing.push(async () => { states.stop(); });
+    checkServices(states, { root });
+    await states.start();
+    expect(asked).toEqual(['/oidc/.well-known/openid-configuration']);
+    expect(states.down().map((down) => [down.dependency, down.reason])).toEqual([['root', 'it answered 502']]);
+    status = 200;
+    for (;;) {
+      if (!states.down().length) break;
+      await new Promise((done) => setTimeout(done, 50));
+    }
+    expect(states.stateOf('root')).toEqual({ state: 'answering' });
+  });
 });
 
 describe('web search at the platform\'s SearXNG', () => {
