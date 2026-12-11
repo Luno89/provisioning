@@ -17,6 +17,11 @@ describe('errorMessage', () => {
       .toBe('That provider is not configured.')
   })
 
+  it('gives the error id the server logged a failure under, so the person can quote it', () => {
+    expect(errorMessage({ response: { data: { error: 'Something went wrong on our side; give this error id if you report it', errorId: '8cf64315-ccd2-406d-9e22-e75f0ed1e4ae' } } }))
+      .toBe('Something went wrong on our side; give this error id if you report it (error id 8cf64315-ccd2-406d-9e22-e75f0ed1e4ae)')
+  })
+
   it('falls back to the transport error when there is no response at all', () => {
     expect(errorMessage({ message: 'Network Error' })).toBe('Network Error')
   })

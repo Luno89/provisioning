@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 import { DependencyDownError } from '../lib/dependencies.js';
 import { WorkStopped } from '@koala/engine-core/work-for';
-import { asyncRoute, errorResponder } from './async-route.js';
+import { asyncRoute, errorResponder, UNEXPECTED_FAILURE } from './async-route.js';
 
 function answered() {
   const res = mock<Response>();
@@ -33,14 +33,41 @@ describe('what a route answers when it fails', () => {
     expect(res.json).toHaveBeenCalledWith({ error: 'this project is being deleted' });
   });
 
-  it('answers any other failure with its own status, or 500, and its message', () => {
+  it('answers a failure that carries a status below 500 with that status and its message', () => {
     const res = answered();
     errorResponder(Object.assign(new Error('not yours'), { status: 404 }), mock<Request>(), res, vi.fn());
     expect(res.status).toHaveBeenCalledWith(404);
     expect(res.json).toHaveBeenCalledWith({ error: 'not yours' });
-    const other = answered();
-    errorResponder(new Error('broke'), mock<Request>(), other, vi.fn());
-    expect(other.status).toHaveBeenCalledWith(500);
+  });
+
+  it('answers a stranger an unexpected failure with a fixed sentence and an id, and logs the failure under that id', () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    for (const [failure, status] of [[new Error('mongodb://admin:hunter2@db refused'), 500], [Object.assign(new Error('twilio said 21211 for +15550001'), { status: 502 }), 502]] as const) {
+      logged.mockClear();
+      const res = answered();
+      errorResponder(failure, { method: 'POST', originalUrl: '/api/auth/register' } as Request, res, vi.fn());
+      expect(res.status).toHaveBeenCalledWith(status);
+      const answer = res.json.mock.calls[0]![0] as { error: string; errorId: string };
+      expect(answer).toEqual({ error: UNEXPECTED_FAILURE, errorId: expect.stringMatching(/^[0-9a-f-]{36}$/) as string });
+      expect(JSON.stringify(answer)).not.toContain(failure.message);
+      const line = logged.mock.calls.map((call) => call.map(String).join(' ')).join('\n');
+      expect(line).toContain(answer.errorId);
+      expect(line).toContain(failure.message);
+    }
+    logged.mockRestore();
+  });
+
+  it('answers a signed-in person an unexpected failure with its message and the id it is logged under', () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const res = answered();
+    const req = mock<Request>({ method: 'GET', originalUrl: '/api/projects' });
+    (req as unknown as { user: { id: string } }).user = { id: 'ann' };
+    errorResponder(new Error('broke'), req, res, vi.fn());
+    expect(res.status).toHaveBeenCalledWith(500);
+    const answer = res.json.mock.calls[0]![0] as { error: string; errorId: string };
+    expect(answer.error).toBe('broke');
+    expect(logged.mock.calls.flat().map(String).join(' ')).toContain(answer.errorId);
+    logged.mockRestore();
   });
 
   it('hands a failure on when the answer already started, and an async handler\'s rejection to the next handler', async () => {

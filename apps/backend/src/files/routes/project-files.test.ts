@@ -131,7 +131,7 @@ describe('GET /:id/files/content', () => {
     const { routes } = await setUp();
     deviceAnswering(() => ({ error: 'EACCES: permission denied' }));
     const res = await routes.get('/proj-device/files/content?path=secret.md');
-    expect([res.status, res.data]).toEqual([500, { error: 'EACCES: permission denied' }]);
+    expect([res.status, res.data]).toEqual([500, { error: 'EACCES: permission denied', errorId: expect.any(String) as string }]);
   });
 });
 

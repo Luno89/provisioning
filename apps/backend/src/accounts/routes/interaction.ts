@@ -58,84 +58,71 @@ export function interactionRouter(deps: InteractionRouterDeps): Router {
   };
 
   router.post('/login', asyncRoute(async (req, res) => {
-    try {
-      const { password, email } = bodyOf(req);
-      const account = normalEmail(email);
-      if (!account || typeof password !== 'string' || !password) {
-        return res.status(400).json({ error: 'Email and password are required' });
-      }
-      if (!await goneAnswered(req, res)) return;
-      const user = await db.accounts.getUserByEmail(account);
-      const checked = await authService.checkPassword(account, user, password, await deps.devices.known(req), req.ip);
-      if (checked.kind === 'locked') return res.status(429).json({ error: checked.said });
-      if (checked.kind === 'wrong' || !user) return res.status(401).json({ error: 'Invalid email or password' });
-      if (user.removal) return res.status(403).json({ error: 'This account is being removed' });
-      if (user.twoFactorEnabled) {
-        const sent = await authService.sendCode(user, 'sign-in');
-        if (sent.kind === 'locked') return res.status(429).json({ error: sent.said });
-        await interactions.holdInInteraction(req, res, { twoFactorFor: user.id });
-        return res.json({ twoFactorRequired: true });
-      }
-      await finished(req, res, user);
-    } catch (err) {
-      res.status(500).json({ error: (err as Error).message });
+    const { password, email } = bodyOf(req);
+    const account = normalEmail(email);
+    if (!account || typeof password !== 'string' || !password) {
+      return res.status(400).json({ error: 'Email and password are required' });
     }
+    if (!await goneAnswered(req, res)) return;
+    const user = await db.accounts.getUserByEmail(account);
+    const checked = await authService.checkPassword(account, user, password, await deps.devices.known(req), req.ip);
+    if (checked.kind === 'locked') return res.status(429).json({ error: checked.said });
+    if (checked.kind === 'wrong' || !user || user.removal) return res.status(401).json({ error: 'Invalid email or password' });
+    if (user.twoFactorEnabled) {
+      const sent = await authService.sendCode(user, 'sign-in');
+      if (sent.kind === 'locked') return res.status(429).json({ error: sent.said });
+      await interactions.holdInInteraction(req, res, { twoFactorFor: user.id });
+      return res.json({ twoFactorRequired: true });
+    }
+    await finished(req, res, user);
   }));
 
   router.post('/second-factor', asyncRoute(async (req, res) => {
-    try {
-      const { code } = bodyOf(req);
-      if (typeof code !== 'string' || !code) return res.status(400).json({ error: 'The code is required' });
-      const interaction = await goneAnswered(req, res);
-      if (!interaction) return;
-      const userId = interaction.held.twoFactorFor;
-      const user = typeof userId === 'string' ? await db.accounts.getUserById(userId) : undefined;
-      if (!user || user.removal) return res.status(400).json({ error: 'This sign-in has expired; sign in again' });
-      const checked = await authService.checkCode(user.id, 'sign-in', code);
-      if (checked.kind === 'locked') return res.status(429).json({ error: checked.said });
-      if (checked.kind === 'wrong') return res.status(400).json({ error: 'Invalid or expired 2FA code' });
-      await finished(req, res, user);
-    } catch (err) {
-      res.status(500).json({ error: (err as Error).message });
-    }
+    const { code } = bodyOf(req);
+    if (typeof code !== 'string' || !code) return res.status(400).json({ error: 'The code is required' });
+    const interaction = await goneAnswered(req, res);
+    if (!interaction) return;
+    const userId = interaction.held.twoFactorFor;
+    const user = typeof userId === 'string' ? await db.accounts.getUserById(userId) : undefined;
+    if (!user || user.removal) return res.status(400).json({ error: 'This sign-in has expired; sign in again' });
+    const checked = await authService.checkCode(user.id, 'sign-in', code);
+    if (checked.kind === 'locked') return res.status(429).json({ error: checked.said });
+    if (checked.kind === 'wrong') return res.status(400).json({ error: 'Invalid or expired 2FA code' });
+    await finished(req, res, user);
   }));
 
   router.post('/sign-up/verify', asyncRoute(async (req, res) => {
-    try {
-      const { id, code } = bodyOf(req);
-      if (typeof code !== 'string' || !/^\s*\d{6}\s*$/.test(code)) {
-        return res.status(400).json({ error: 'Enter the six digits from the email' });
-      }
-      if (!await goneAnswered(req, res)) return;
-      const found = typeof id === 'string' && id ? await db.accounts.getPendingSignUp(id) : undefined;
-      const pendingSignUp = signUpLive(found, new Date()) ? found : undefined;
-      if (!pendingSignUp) return res.status(410).json({ error: SIGN_UP_GONE });
-      if (!sameCode(deps.codeKey, pendingSignUp, code)) {
-        const wrong = await db.accounts.wrongSignUpCode(pendingSignUp.id);
-        if (wrong >= SIGN_UP_WRONG_CODES) {
-          await db.accounts.deletePendingSignUp(pendingSignUp.id);
-          return res.status(410).json({ error: 'That code was wrong too many times; sign up again' });
-        }
-        return res.status(401).json({ error: 'That code is not the one we sent; check the email and try again' });
-      }
-      if (!await db.accounts.deletePendingSignUp(pendingSignUp.id)) return res.status(410).json({ error: SIGN_UP_GONE });
-      if (await db.accounts.getUserByEmail(pendingSignUp.email)) return res.status(410).json({ error: SIGN_UP_GONE });
-      const userId = uuidv4();
-      const inviteError = await deps.auth.claimHeldInvite(pendingSignUp.inviteHash, userId, pendingSignUp.email);
-      if (inviteError) return res.status(403).json({ error: inviteError });
-      const user: UserMetadata = {
-        id: userId,
-        email: pendingSignUp.email,
-        passwordHash: pendingSignUp.passwordHash,
-        twoFactorEnabled: false,
-        emailVerified: true,
-        createdAt: new Date().toISOString(),
-      };
-      await db.accounts.saveUser(user);
-      await finished(req, res, user);
-    } catch (err) {
-      res.status(500).json({ error: (err as Error).message });
+    const { id, code } = bodyOf(req);
+    if (typeof code !== 'string' || !/^\s*\d{6}\s*$/.test(code)) {
+      return res.status(400).json({ error: 'Enter the six digits from the email' });
     }
+    if (!await goneAnswered(req, res)) return;
+    const found = typeof id === 'string' && id ? await db.accounts.getPendingSignUp(id) : undefined;
+    const pendingSignUp = signUpLive(found, new Date()) ? found : undefined;
+    if (!pendingSignUp) return res.status(410).json({ error: SIGN_UP_GONE });
+    if (!sameCode(deps.codeKey, pendingSignUp, code)) {
+      const wrong = await db.accounts.wrongSignUpCode(pendingSignUp.id);
+      if (wrong >= SIGN_UP_WRONG_CODES) {
+        await db.accounts.deletePendingSignUp(pendingSignUp.id);
+        return res.status(410).json({ error: 'That code was wrong too many times; sign up again' });
+      }
+      return res.status(401).json({ error: 'That code is not the one we sent; check the email and try again' });
+    }
+    if (!await db.accounts.deletePendingSignUp(pendingSignUp.id)) return res.status(410).json({ error: SIGN_UP_GONE });
+    if (await db.accounts.getUserByEmail(pendingSignUp.email)) return res.status(410).json({ error: SIGN_UP_GONE });
+    const userId = uuidv4();
+    const inviteError = await deps.auth.claimHeldInvite(pendingSignUp.inviteHash, userId, pendingSignUp.email);
+    if (inviteError) return res.status(403).json({ error: inviteError });
+    const user: UserMetadata = {
+      id: userId,
+      email: pendingSignUp.email,
+      passwordHash: pendingSignUp.passwordHash,
+      twoFactorEnabled: false,
+      emailVerified: true,
+      createdAt: new Date().toISOString(),
+    };
+    await db.accounts.saveUser(user);
+    await finished(req, res, user);
   }));
 
   router.get('/provider/:id', asyncRoute(async (req, res) => {
