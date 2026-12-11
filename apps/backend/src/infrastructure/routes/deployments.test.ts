@@ -1,9 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { http, HttpResponse } from 'msw';
 import { matches, mock } from 'vitest-mock-extended';
 import type { Server as SocketServer } from 'socket.io';
 import type { ClusterMetadata, DeploymentMetadata, Principal } from '../../platform/index.js';
-import { interceptHttp } from '../../platform/testing/http.js';
+import { http, HttpResponse, interceptHttp } from '@koala/engine-core/testing/http';
 import { memoryDatabase } from '../../platform/testing/memory-database.js';
 import { CapacityError } from '../lib/cluster-capacity.js';
 import { DeployRequestProblem } from '../lib/deploy-request.js';

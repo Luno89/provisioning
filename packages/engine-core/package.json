@@ -127,6 +127,10 @@
       "types": "./testing/temporal.ts",
       "default": "./testing/temporal.ts"
     },
+    "./testing/http": {
+      "types": "./testing/http.ts",
+      "default": "./testing/http.ts"
+    },
     "./testing/outage": {
       "types": "./testing/outage.ts",
       "default": "./testing/outage.ts"
@@ -197,6 +201,7 @@
     "@temporalio/activity": "^1.23.0",
     "@temporalio/testing": "^1.23.0",
     "@temporalio/workflow": "^1.23.0",
-    "axios": "^1.17.0"
+    "axios": "^1.17.0",
+    "msw": "3.0.3"
   }
 }

@@ -25,6 +25,13 @@ describe('the registry of dependency descriptions', () => {
     expect(descriptionOf('must-not-load')).toBeUndefined();
   });
 
+  it('refuses a record whose module this checkout cannot load, naming why and how to go on', async () => {
+    const refused = await describedBy({ description: 'registry-gone-module', module: '@koala/environments/no-such-dependency' }).then(() => undefined, (err: unknown) => err);
+    expect(refused).toBeInstanceOf(Error);
+    expect((refused as Error).message).toMatch(/^naming its module @koala\/environments\/no-such-dependency, which cannot be loaded \(.+\)$/);
+    expect((refused as { remedy?: string }).remedy).toBe('run from a checkout that has @koala/environments/no-such-dependency, or remove');
+  });
+
   it('refuses a record that names no module, though its description is registered here', async () => {
     registerDescription('registry-without-module', () => { throw new Error('never described'); });
     await expect(describedBy({ description: 'registry-without-module', module: undefined as unknown as string })).rejects.toThrow('naming no module, so the dependency it was applied with is not known');

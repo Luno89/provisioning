@@ -10,7 +10,7 @@ import { testClusterAccess } from '../../infrastructure/testing/cluster-access.j
 import { ClusterProxyService } from '../../infrastructure/services/ClusterProxyService.js';
 import { monitoringDepsFor, monitoringServiceFor, type MonitoredClusters, type PrometheusProxy } from './monitoring.js';
 import { containing } from '../../platform/lib/test-matchers.js';
-import { http, HttpResponse, interceptHttp } from '../../platform/testing/http.js';
+import { http, HttpResponse, interceptHttp } from '@koala/engine-core/testing/http';
 
 const server = interceptHttp();
 

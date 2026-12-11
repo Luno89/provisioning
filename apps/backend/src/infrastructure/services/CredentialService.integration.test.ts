@@ -1,7 +1,6 @@
 import { containing, matching } from '../../platform/lib/test-matchers.js';
 import { describe, it, expect, beforeEach } from 'vitest';
-import { http, HttpResponse } from 'msw';
-import { interceptHttp } from '../../platform/testing/http.js';
+import { http, HttpResponse, interceptHttp } from '@koala/engine-core/testing/http';
 import { CredentialService } from './CredentialService.js';
 import { decryptValue } from '../../platform/lib/crypto.js';
 import { emptiedEachTime } from '../../platform/lib/test-database.js';

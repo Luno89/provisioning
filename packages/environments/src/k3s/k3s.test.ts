@@ -77,6 +77,16 @@ describe('k3s, ready to be used', () => {
     expect(await k3sReady(kubectlOn(clusterOf({ deployments: 'coredns=True\nlocal-path-provisioner=False\nmetrics-server=\n' })))()).toEqual({ done: false, why: 'local-path-provisioner, metrics-server in kube-system not available yet' });
   });
 
+  it('not yet while its API refuses kubectl as it starts, saying what it answered', async () => {
+    const cluster = clusterOf();
+    const answering = kubectlOn(cluster);
+    const refusing: Kubectl = async (args) => {
+      if (args[1] === 'addons') throw new Error('the server is currently unable to handle the request');
+      return answering(args);
+    };
+    expect(await k3sReady(refusing)()).toEqual({ done: false, why: 'its API refuses kubectl while it starts: the server is currently unable to handle the request' });
+  });
+
   it('not yet while its node is not Ready, saying so before anything of its add-ons', async () => {
     const cluster = clusterOf({ node: `False ${NOW}`, account: '' });
     expect(await k3sReady(kubectlOn(cluster))()).toEqual({ done: false, why: 'its node has not reported Ready since it started' });

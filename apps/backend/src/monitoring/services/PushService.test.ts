@@ -1,11 +1,10 @@
 import crypto from 'node:crypto';
 import { createRequire } from 'node:module';
-import { http, HttpResponse } from 'msw';
 import { importJWK, jwtVerify } from 'jose';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { anyOf } from '../../platform/lib/test-matchers.js';
 import type { Database } from '../../platform/lib/db-interface.js';
-import { interceptHttp } from '../../platform/testing/http.js';
+import { http, HttpResponse, interceptHttp } from '@koala/engine-core/testing/http';
 import { memoryDatabase } from '../../platform/testing/memory-database.js';
 import { pushPayload, TEST_PUSH, vapidKeysFrom } from '../lib/web-push.js';
 import { PushError, PushService, webPushSend, type PushSend } from './PushService.js';

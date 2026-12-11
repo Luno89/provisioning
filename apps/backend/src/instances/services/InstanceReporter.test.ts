@@ -1,7 +1,6 @@
-import { http, HttpResponse } from 'msw';
 import { describe, expect, it } from 'vitest';
 import { reopening } from '@koala/engine-core/reopening';
-import { interceptHttp } from '../../platform/testing/http.js';
+import { http, HttpResponse, interceptHttp } from '@koala/engine-core/testing/http';
 import { InstanceReporter } from './InstanceReporter.js';
 
 const ROOT = 'https://root.example.test';

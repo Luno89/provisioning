@@ -1,9 +1,8 @@
 import { createHash } from 'node:crypto';
 import * as client from 'openid-client';
 import { exportJWK, generateKeyPair, SignJWT, type JWK, type CryptoKey } from 'jose';
-import { http, HttpResponse } from 'msw';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { interceptHttp } from '../../../platform/testing/http.js';
+import { http, HttpResponse, interceptHttp } from '@koala/engine-core/testing/http';
 import { SignInRefusal, type SignInChecks, type SignInProvider } from '../../lib/sign-in-providers.js';
 import { oidcSignIn, reachedOverPlainHttp } from './oidc.js';
 

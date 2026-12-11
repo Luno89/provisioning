@@ -7,7 +7,7 @@ import type { Processes } from '@koala/engine-core/processes';
 import { decryptValue, encryptValue } from '../../platform/lib/crypto.js';
 import { DependencyDownError } from '../../platform/lib/dependencies.js';
 import { DependencyStates } from '../../platform/services/DependencyStates.js';
-import { http, HttpResponse, interceptHttp } from '../../platform/testing/http.js';
+import { http, HttpResponse, interceptHttp } from '@koala/engine-core/testing/http';
 import { memoryDatabase } from '../../platform/testing/memory-database.js';
 import { GiteaService } from './GiteaService.js';
 import { documentsThroughAnAccountBehaviour, unexpectedRefusals } from '../testing/project-repo-behaviour.js';

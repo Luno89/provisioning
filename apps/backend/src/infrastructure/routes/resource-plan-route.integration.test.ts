@@ -1,12 +1,11 @@
 import axios from 'axios';
-import { http, HttpResponse, passthrough } from 'msw';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 import type { DeploymentMetadata } from '../../platform/index.js';
 import { emptiedEachTime } from '../../platform/lib/test-database.js';
 import type { MongoDB } from '../../platform/lib/mongo-db.js';
 import { mountRouter, type Harness } from '../../platform/routes/test-harness.js';
-import { interceptHttp } from '../../platform/testing/http.js';
+import { http, HttpResponse, interceptHttp, passthrough } from '@koala/engine-core/testing/http';
 import type { AppService } from '../services/AppService.js';
 import { ClusterService } from '../services/ClusterService.js';
 import { testClusterAccess } from '../testing/cluster-access.js';

@@ -1,10 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import express from 'express';
-import { http, HttpResponse } from 'msw';
 import { mock } from 'vitest-mock-extended';
 import { encryptValue, reopening } from '../../platform/index.js';
 import { memoryDatabase } from '../../platform/testing/memory-database.js';
-import { interceptHttp } from '../../platform/testing/http.js';
+import { http, HttpResponse, interceptHttp } from '@koala/engine-core/testing/http';
 import { serveInProcess } from '../testing/serve-in-process.js';
 import { InstanceReach, type ReachFetchers } from './InstanceReach.js';
 import { appTokensThroughRoot, machinesThroughRoot, rootSignInWorld, signingInThroughRoot, sessionsThroughRoot,logoutKeptFromAPrivateAddress, having, signedByRoot, type Served } from '../testing/root-sign-in-behaviour.js';

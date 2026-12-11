@@ -5,6 +5,7 @@ import { serviceStep, type Progress, type Provider, type ServiceContext, type St
 import { containerProvider, containersOn, throwawayLabel, type ContainerContext } from '@koala/provision/testing';
 import { defineDependency } from '../dependency.js';
 import { gone, readOr } from '../run.js';
+import { wipeScoped } from '../wipe.js';
 
 export const CADDY_TITLE = 'Caddy, answering on its admin API';
 
@@ -71,11 +72,10 @@ export interface RootCaddy {
 
 export function caddyWipe<Context>(caddy: RootCaddy): (ctx: Context, progress: Progress, scope: WipeScope) => Promise<void> {
   return async (_ctx, progress, scope) => {
-    if (scope.mark === '') throw new Error('a wipe scoped by an empty stamp would remove every route; name the stamp, or no scope to wipe everything');
+    const stamped = wipeScoped(scope, 'remove every route');
     const removed: string[] = [];
     for (const folder of caddy.routes) {
-      const names = await readOr(() => readdir(folder), gone) ?? [];
-      for (const name of names.filter((one) => scope.mark === undefined || one.startsWith(scope.mark)).sort()) {
+      for (const name of stamped(await readOr(() => readdir(folder), gone) ?? [])) {
         await rm(join(folder, name), { recursive: true, force: true });
         removed.push(join(folder, name));
       }

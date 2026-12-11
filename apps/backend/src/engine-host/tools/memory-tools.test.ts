@@ -6,7 +6,7 @@ import type { MemoryItem } from '../drivers/memory-store.js';
 import { createMemoryTools, searchAnswer } from './memory-tools.js';
 import { DependencyDownError } from '../../platform/index.js';
 import { MEMORY_TOOLS } from './memory-tools-catalogue.js';
-import { interceptHttp, http, HttpResponse } from '../../platform/testing/http.js';
+import { interceptHttp, http, HttpResponse } from '@koala/engine-core/testing/http';
 import { unindexerFrom } from '../../memory/lib/memory-index.js';
 import { unreportedReach } from '../../platform/testing/memory-index.js';
 import { pointId } from '../../engine/lib/corpus-backend.js';

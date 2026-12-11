@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { http, HttpResponse } from 'msw';
-import { interceptHttp } from '../../platform/testing/http.js';
+import { http, HttpResponse, interceptHttp } from '@koala/engine-core/testing/http';
 import { intercepted as settings, QDRANT, qdrantAt, QUICKWIT, quickwitAt, TEI, unreportedReach } from '../../platform/testing/memory-index.js';
 import { DependencyStates } from '../../platform/services/DependencyStates.js';
 import { DependencyDownError, MEMORY_INDEX_DEPENDENCIES, reachingMemoryIndex } from '../../platform/lib/dependencies.js';

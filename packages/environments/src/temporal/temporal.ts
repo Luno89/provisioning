@@ -15,6 +15,7 @@ import { argumentAfter, processNaming, stopHeld, type CommandLine, type PlacedPr
 import { runOwnedEnv } from '../run.js';
 import { tlsInFrontOf, type TlsFront } from './tls-front.js';
 import { defineDependency } from '../dependency.js';
+import { wipeScoped } from '../wipe.js';
 import type { WorldContext } from '../registry.js';
 
 export const TEMPORAL_TITLE = 'Temporal, answering over TLS';
@@ -246,11 +247,10 @@ async function namespacesOf(connection: Connection): Promise<string[]> {
 
 export function temporalWipe<Context>(temporal: TemporalAt): (ctx: Context, progress: Progress, scope: WipeScope) => Promise<void> {
   return async (_ctx, progress, scope) => {
-    if (scope.mark === '') throw new Error('a wipe scoped by an empty stamp would delete every namespace; name the stamp, or no scope to wipe everything');
+    const stamped = wipeScoped(scope, 'delete every namespace', [TEMPORAL_SYSTEM_NAMESPACE]);
     await onTemporal(temporal, async (connection) => {
       const system = systemAdmin(temporal);
-      const names = await connection.withApiKey(system, () => namespacesOf(connection));
-      const deleted = names.filter((name) => name !== TEMPORAL_SYSTEM_NAMESPACE && (scope.mark === undefined || name.startsWith(scope.mark))).sort();
+      const deleted = stamped(await connection.withApiKey(system, () => namespacesOf(connection)));
       for (const namespace of deleted) await connection.withApiKey(system, () => connection.operatorService.deleteNamespace({ namespace }));
       const which = scope.mark === undefined ? 'every namespace but Temporal\'s own' : `the namespaces stamped ${scope.mark}`;
       progress.line(deleted.length > 0 ? `deleted ${which}: ${deleted.join(', ')}` : `${which}: none to delete`);
