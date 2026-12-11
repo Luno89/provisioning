@@ -25,6 +25,23 @@ describe('the activities the cluster worker serves', () => {
     expect(access.apply).toHaveBeenCalled();
   });
 
+  it('make, apply and revoke an app\'s sign-in through the worker\'s own sign-in at root', async () => {
+    const appSignIn = mock<ClusterSetup['appSignIn']>();
+    appSignIn.ensure.mockResolvedValue({ waiting: 'sign-in through Koala is set up once the app has an address' });
+    const activities = clusterActivities(mock<ClusterSteps>(), mock<ClusterSetup>({ appSignIn }));
+    const bundle = { secretName: 'odoo-sign-in', secretData: {}, env: [], mounts: [], afterReady: [{ kind: 'exec' as const, container: 'odoo', command: ['koala-sign-in-setup'] }] };
+
+    expect(await activities.EnsureAppSignInActivity({ deploymentRecordId: 'dep-1' })).toEqual({});
+    await activities.ApplyAppSignInActivity({ deploymentRecordId: 'dep-1', namespace: 'shop-1a2b3c', clusterId: 'machine-desk', bundle, notUp: 'shop-a: CrashLoopBackOff' });
+    await activities.RevokeAppClientsActivity({ deploymentRecordId: 'dep-1' });
+
+    expect(appSignIn.recordApplied.mock.calls).toEqual([
+      ['dep-1', { status: 'waiting', why: 'sign-in through Koala is set up once the app has an address' }],
+      ['dep-1', { status: 'failed', error: 'the app did not come up, so sign-in was not set up in it: shop-a: CrashLoopBackOff' }],
+    ]);
+    expect(appSignIn.revoke).toHaveBeenCalledWith('dep-1');
+  });
+
   it('set up a piece of Koala knowing which attempt Temporal is on and stopping when Temporal cancels it', async () => {
     const access = mock<ClusterAccess>();
     access.own.mockReturnValue({ clusterId: 'machine-desk', kind: 'koala' });

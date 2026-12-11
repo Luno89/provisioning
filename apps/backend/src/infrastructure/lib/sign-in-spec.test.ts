@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { BUILT_IN_SPECS, CONSTRUCT_BACKED_TYPES } from './app-spec.js';
 import {
-  BUILT_IN_APP_SIGN_IN, DEFAULT_DELIVERY_REGISTRY, isBuiltInPkceExempt, renderSignInBundle,
+  BUILT_IN_APP_SIGN_IN, DEFAULT_DELIVERY_REGISTRY, isBuiltInPkceExempt, ownerClaimsForAppType, renderSignInBundle,
   signInSummaryOf, validateAppSignIn, type AppSignIn, type SignInValues,
 } from './sign-in-spec.js';
 
@@ -33,6 +33,15 @@ describe('built-in app sign-in descriptions', () => {
     expect(BUILT_IN_APP_SIGN_IN['odoo-project']).toMatchObject({ method: 'oidc', oidc: { pkce: 'S256', redirectPaths: ['/auth_oauth/signin'] } });
     expect(isBuiltInPkceExempt('odoo')).toBe(false);
     expect(isBuiltInPkceExempt('custom-app')).toBe(false);
+  });
+
+  it('has root add no owner claims to an app\'s sign-in where the app makes its owner admin by its own setup, has no OpenID sign-in, or is unknown', () => {
+    expect(ownerClaimsForAppType('odoo')).toBeUndefined();
+    expect(ownerClaimsForAppType('odoo-project')).toBeUndefined();
+    expect(ownerClaimsForAppType('vllm')).toBeUndefined();
+    expect(ownerClaimsForAppType('wordpress')).toBeUndefined();
+    expect(ownerClaimsForAppType('custom-app')).toBeUndefined();
+    expect(ownerClaimsForAppType(undefined)).toBeUndefined();
   });
 
   it('refuses custom specs that claim a PKCE exemption, reserved claims, or exec steps', () => {

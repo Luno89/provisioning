@@ -103,7 +103,7 @@ export type { DeploymentHealth, InfrastructureStore, ProvisioningOpened, Provisi
 export { pushOpenWebUiWebSearchConfig } from './wiring/openwebui-admin.js';
 export {
   BUILT_IN_APP_SIGN_IN, builtInSignInOf, DEFAULT_DELIVERY_REGISTRY, envDeliveryAdapter, execDeliveryAdapter,
-  fileDeliveryAdapter, isBuiltInPkceExempt, ownerClaimsForAppType, renderSignInBundle, RESERVED_OIDC_CLAIMS,
+  fileDeliveryAdapter, isBuiltInPkceExempt, ownerClaimsForAppType, renderSignInBundle,
   signInSummaryOf, validateAppSignIn,
 } from './lib/sign-in-spec.js';
 export type {

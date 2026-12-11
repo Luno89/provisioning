@@ -131,7 +131,7 @@ beforeAll(async () => {
     dataKey,
     publicUrl: 'https://luno.koala.dev',
     claims,
-    checkAppToken: async (token, deploymentId) => {
+    appTokens: { checkAppToken: async (token, deploymentId) => {
       if ((token === 'valid-app-jwt' && deploymentId === privateDep.id) || (token === 'valid-local-jwt' && deploymentId === localDep.id)) {
         return {
           clientId: 'client-1',
@@ -144,7 +144,7 @@ beforeAll(async () => {
         };
       }
       return 'bad token';
-    },
+    } },
   });
 
   const authApp = express();

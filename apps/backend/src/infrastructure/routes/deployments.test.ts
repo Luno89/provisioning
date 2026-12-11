@@ -15,7 +15,7 @@ import type { AppService } from '../services/AppService.js';
 import type { ClusterService } from '../services/ClusterService.js';
 import type { TemporalBridge, WorkflowDeal } from '../services/TemporalBridge.js';
 import { ChatTemplateUnread, type ToolCallParsers } from '../../models/index.js';
-import type { AppOAuthClients } from '../../instances/index.js';
+import { AppOAuthClientError, type AppOAuthClients } from '../../instances/index.js';
 import { deploymentsRouter } from './deployments.js';
 import type { HarnessUser } from '../../platform/routes/test-harness.js';
 import { PERSON, routesInProcess, type RouteAnswer } from '../../platform/testing/routes.js';
@@ -31,7 +31,7 @@ function setup(withOAuth = false) {
   const appExposureService = mock<AppExposureService>();
   const temporalBridge = mock<TemporalBridge>();
   const toolCalling = mock<Pick<ToolCallParsers, 'change'>>();
-  const appOAuthClients = withOAuth ? mock<Pick<AppOAuthClients, 'info' | 'list' | 'create' | 'revoke' | 'revokeForDeployment'>>() : undefined;
+  const appOAuthClients = withOAuth ? mock<Pick<AppOAuthClients, 'info' | 'list' | 'create' | 'revoke'>>() : undefined;
   const db = memoryDatabase();
   const router = deploymentsRouter({ appService, clusterService, appExposureService, temporalBridge, toolCalling, db, io: mock<SocketServer>(), appOAuthClients });
   appService.getById.calledWith('d1', PERSON.id).mockResolvedValue(deployment());
@@ -407,6 +407,19 @@ describe('public access toggle and OAuth API clients', () => {
     expect(JSON.stringify(ok.data)).not.toContain('secret-never-shown');
   });
 
+  it('tells the person root\'s own refusal of an OAuth client, with root\'s status', async () => {
+    const { appOAuthClients, call } = setup(true);
+    appOAuthClients!.create.mockRejectedValue(new AppOAuthClientError(404, 'this server issues no app OAuth clients'));
+    appOAuthClients!.list.mockRejectedValue(new AppOAuthClientError(401, 'unknown instance or credential'));
+    const created = await call('/d1/oauth-clients', 'POST', { name: 'Zapier' });
+    expect([created.status, created.data]).toEqual([404, { error: 'this server issues no app OAuth clients' }]);
+    const listed = await call('/d1/oauth-clients');
+    expect([listed.status, listed.data]).toEqual([401, { error: 'unknown instance or credential' }]);
+    const revoked = await call('/d1/oauth-clients/c-api', 'DELETE');
+    expect([revoked.status, revoked.data]).toEqual([401, { error: 'unknown instance or credential' }]);
+    expect(appOAuthClients!.revoke).not.toHaveBeenCalled();
+  });
+
   it('lists, creates, and revokes deployment-scoped app-api OAuth clients and cleans them up on destroy', async () => {
     const { appOAuthClients, temporalBridge, call } = setup(true);
     appOAuthClients!.info.calledWith('d1').mockReturnValue({
@@ -430,7 +443,6 @@ describe('public access toggle and OAuth API clients', () => {
       createdAt: '2026-01-01T00:00:00Z',
     });
     appOAuthClients!.revoke.mockResolvedValue();
-    appOAuthClients!.revokeForDeployment.mockResolvedValue();
     temporalBridge.destroyApp.calledWith('d1').mockResolvedValue(deal('w-del'));
 
     const listed = await call('/d1/oauth-clients');

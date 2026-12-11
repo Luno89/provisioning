@@ -1,6 +1,7 @@
 import { reportingFetch, type DependencyReporter } from '../../platform/index.js';
 import { appResourceOf, OIDC_PATH, type AppOAuthClientView } from '../lib/oidc.js';
 import { rootAnswer } from '../lib/root-answer.js';
+import type { EdgeAuthService } from './EdgeAuthService.js';
 
 export interface AppOAuthClientsSettings {
   rootUrl: string;
@@ -30,7 +31,7 @@ export class AppOAuthClients {
 
   constructor(
     private readonly settings: AppOAuthClientsSettings,
-    private readonly onRevoked?: (clientId: string) => Promise<void>,
+    private readonly edge?: Pick<EdgeAuthService, 'recordClientRevocation'>,
     fetchImpl: typeof fetch = globalThis.fetch,
   ) {
     this.send = settings.dependency ? reportingFetch(settings.dependency, 'root', fetchImpl) : fetchImpl;
@@ -80,14 +81,14 @@ export class AppOAuthClients {
 
   async revoke(clientId: string): Promise<void> {
     await this.request<{ revoked: true }>('DELETE', `/api/instances/app-clients/${encodeURIComponent(clientId)}`);
-    if (this.onRevoked) await this.onRevoked(clientId);
+    if (this.edge) await this.edge.recordClientRevocation(clientId);
   }
 
   async revokeForDeployment(deploymentId: string): Promise<void> {
     const existing = await this.list(deploymentId);
     await this.request<{ deleted: number }>('DELETE', `/api/instances/app-clients/deployment/${encodeURIComponent(deploymentId)}`);
-    if (this.onRevoked) {
-      for (const client of existing) await this.onRevoked(client.clientId);
+    if (this.edge) {
+      for (const client of existing) await this.edge.recordClientRevocation(client.clientId);
     }
   }
 }

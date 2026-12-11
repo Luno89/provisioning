@@ -32,7 +32,7 @@ import { wireMonitoring } from './monitoring/wiring/monitoring.js';
 import { wireInfrastructure } from './infrastructure/wiring/infrastructure.js';
 import { wireAccounts } from './accounts/wiring/accounts.js';
 import { InstanceSide, wireInstances } from './instances/wiring/instances.js';
-import { machineTokensCheckedBy, rootProviderFor, rootSignInFor, rootTokenOf, rootWebSignInFor, runBearersFor, toOwnProvider } from './instances/wiring/sign-in.js';
+import { machineTokensCheckedBy, rootProviderFor, SignInFollowing, rootSignInFor, rootTokenOf, rootWebSignInFor, runBearersFor, toOwnProvider } from './instances/wiring/sign-in.js';
 import { projectsCore, wireProjects } from './projects/wiring/projects.js';
 import { refuseWebhookOfDeletingProjects, refuseWorkOfDeletingProjects } from './projects/wiring/deleting-refusals.js';
 import { engineCore, wireEngine, startEngineStream } from './engine/wiring/engine.js';
@@ -55,7 +55,6 @@ import {
   HeadscaleService, BUILD_TOKENS_MIGRATION, cleanUpBuildTokens, MEMORY_INDEX_APPS_MIGRATION, removeMemoryIndexApps, pullSecretWriter, ovhSubsidiaryOf, terraformPlacesFor, koalaPlace, koalasClusterId, NO_CLUSTER_OF_ITS_OWN, SetUpPieces, setupCpuFor, vpsCatalogAdapters,
   savedHuggingFaceTokenOf, reportHuggingFaceTo,
 } from './infrastructure/index.js';
-import { ODOO_PROJECT_APP } from './releases/index.js';
 import { TemporalBridge } from './infrastructure/services/TemporalBridge.js';
 import { Runtime } from '@temporalio/worker';
 import { GiteaService, pushToBuild } from './projects/index.js';
@@ -189,16 +188,14 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
     : undefined;
   let appOAuthClients: AppOAuthClients | undefined;
   let appSignIn: AppSignIn | undefined;
-  let onSignInChanged: ((deploymentId: string) => Promise<void>) | undefined;
+  const signInFollowing = new SignInFollowing();
   const appExposureService = new AppExposureService(db, clusterService, io, {
     edge: instanceSide.edge,
     groupOf: async (dep) => (dep.gitappProjectId ? db.projects.getProjectGroup(dep.gitappProjectId) : undefined),
     domain: () => (isOff(settings.ingressDomain) ? undefined : settings.ingressDomain),
     authBackend: `127.0.0.1:${port}`,
     signIn: () => appSignIn,
-    onSignInChanged: async (deploymentId) => {
-      if (onSignInChanged) await onSignInChanged(deploymentId);
-    },
+    onSignInChanged: signInFollowing.changed,
   });
   const clusterProxyService = sharedClusterProxy(clusterAccess);
   const telemetrySink = collectorSink({
@@ -247,18 +244,6 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
 
   const toolCallParsers = new ToolCallParsers({ store: db.models, templates: chatTemplatesOverHttp(settings.tests.huggingFaceUrl), savedToken: savedHuggingFaceTokenOf(db.accounts, keys.data) });
   const temporalBridge = new TemporalBridge(db, path.join(settings.dataDir, 'logs'), io, keys.data, clusterService, { dependencies, toolCalling: toolCallParsers, memoryIndex: memoryIndexReachOf(memoryIndexOf(tenantServices, role.role), dependencies), rootUrl: role.instance?.rootUrl });
-  onSignInChanged = async (deploymentId) => {
-    const dep = (await db.infrastructure.getDeployments()).find((entry) => entry.id === deploymentId);
-    if (!dep) return;
-    if (dep.appType === ODOO_PROJECT_APP) {
-      if (!dep.gitappProjectId || !dep.ownerId) throw new Error(`${dep.name} is a project's app with no project or owner recorded, so sign-in cannot follow its address`);
-      if (!appSignIn) throw new Error('this Koala holds no client of root, so it cannot sign anyone in to an app');
-      const outcome = await odooReleases.signInAgain(dep.ownerId, dep.gitappProjectId);
-      if ('waiting' in outcome) await appSignIn.recordApplied(dep.id, { status: 'waiting', why: outcome.waiting });
-      return;
-    }
-    await temporalBridge.syncConfig(deploymentId);
-  };
   if (tenants) {
     await keepTrying('⚠️ Temporal is not connected yet, so work that needs it is refused until it is', async () => {
       await temporalBridge.start();
@@ -403,7 +388,7 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
       dataKey: keys.data,
       publicUrl: PUBLIC_URL,
       claims: claimSettings,
-      checkAppToken: (token, deploymentId) => rootSignIn.checkAppToken(token, deploymentId),
+      appTokens: rootSignIn,
     })
     : undefined;
   if (edgeAuth) {
@@ -413,7 +398,7 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
   appOAuthClients = role.instance && rootToken
     ? new AppOAuthClients(
       { rootUrl: role.instance.rootUrl, instanceId: role.instance.id, token: rootToken, dependency: dependencies },
-      edgeAuth ? (clientId) => edgeAuth.recordClientRevocation(clientId) : undefined,
+      edgeAuth,
     )
     : undefined;
   appSignIn = appOAuthClients && role.instance
@@ -442,6 +427,7 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
     exposure: appExposureService, channels, getOwnedProject,
   });
   const { odooReleases, releaseSettings, customizations } = releases;
+  signInFollowing.followWith({ deployments: db.infrastructure, signIn: appSignIn, releases: odooReleases, configs: temporalBridge });
   wireMachines({
     app, tenant, servesTenants: tenants, accounts: machineAccounts, installs: koalaInstalls,
     machineTokens: signsInThroughRoot(role.role) ? rootSignIn : undefined, ownerId: role.instance?.ownerId,

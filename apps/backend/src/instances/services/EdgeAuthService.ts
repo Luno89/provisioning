@@ -8,7 +8,7 @@ import {
   edgeCookieName, formatEdgeSetCookie, identityHeadersOf, isBrowserRequest, matchedDeploymentOrigin, matchesDeploymentHost, normalizeHost, safeAppPath,
   signEdgeCookie, verifyEdgeCookie,
 } from '../lib/edge-auth.js';
-import type { CheckedAppToken } from './RootSignIn.js';
+import type { RootSignIn } from './RootSignIn.js';
 
 export interface EdgeAuthDeps {
   db: Pick<Database, 'infrastructure' | 'platform' | 'instances' | 'accounts'>;
@@ -16,7 +16,7 @@ export interface EdgeAuthDeps {
   dataKey: SecretKey;
   publicUrl: string;
   claims: ClaimSettings;
-  checkAppToken?: ((token: string, deploymentId: string) => Promise<CheckedAppToken | string>) | undefined;
+  appTokens?: Pick<RootSignIn, 'checkAppToken'> | undefined;
   now?: (() => number) | undefined;
 }
 
@@ -110,8 +110,8 @@ export class EdgeAuthService {
 
     const bearer = bearerFrom(input.authorization);
     if (bearer) {
-      if (!this.deps.checkAppToken) return { kind: 'deny', status: 401, error: 'This instance does not accept OAuth bearer tokens.' };
-      const checked = await this.deps.checkAppToken(bearer, deployment.id);
+      if (!this.deps.appTokens) return { kind: 'deny', status: 401, error: 'This instance does not accept OAuth bearer tokens.' };
+      const checked = await this.deps.appTokens.checkAppToken(bearer, deployment.id);
       if (typeof checked === 'string') return { kind: 'deny', status: 401, error: checked };
       if (await this.isClientRevoked(checked.clientId)) return { kind: 'deny', status: 401, error: 'This OAuth client was revoked.' };
       const revokedAt = await this.userRevokedAt(checked.ownerId);

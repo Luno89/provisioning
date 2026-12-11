@@ -57,7 +57,7 @@ const makeRig = async (signedInUser?: { user: UserMetadata; sid: string }) => {
     dataKey,
     publicUrl: 'https://koala.example.com',
     claims,
-    checkAppToken: async (token, deploymentId) => {
+    appTokens: { checkAppToken: async (token, deploymentId) => {
       if (token === 'valid-jwt' && deploymentId === privateApp.id) {
         return {
           clientId: 'app-client-1',
@@ -71,7 +71,7 @@ const makeRig = async (signedInUser?: { user: UserMetadata; sid: string }) => {
         };
       }
       return 'bad token';
-    },
+    } },
   });
 
   const router = edgeAuthRouter({

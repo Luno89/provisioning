@@ -577,6 +577,23 @@ export function instancesStoreContract(make: () => Promise<InstancesStore>): voi
       expect(await store.getAppClient('api-other')).toBeDefined();
     });
 
+    it('lists an instance\'s clients, or one deployment\'s, and deletes one client or a deployment\'s alone', async () => {
+      const store = await make();
+      await store.saveAppClient(client('shop-sso', 'app-sso', { deploymentId: 'dep-shop' }));
+      await store.saveAppClient(client('shop-api', 'app-api', { deploymentId: 'dep-shop' }));
+      await store.saveAppClient(client('blog-api', 'app-api', { deploymentId: 'dep-blog' }));
+      await store.saveAppClient(client('elsewhere', 'app-api', { deploymentId: 'dep-shop', instanceId: 'inst-b' }));
+      const ids = async (deploymentId?: string) => (await store.getAppClients('inst-a', deploymentId)).map((one) => one.clientId).sort();
+      expect(await ids()).toEqual(['blog-api', 'shop-api', 'shop-sso']);
+      expect(await ids('dep-shop')).toEqual(['shop-api', 'shop-sso']);
+      expect((await store.getAppClients('inst-a', 'dep-shop')).find((one) => one.clientId === 'shop-sso')).toEqual(client('shop-sso', 'app-sso', { deploymentId: 'dep-shop' }));
+      expect(await store.deleteAppClient('shop-api')).toBe(true);
+      expect(await store.deleteAppClient('shop-api')).toBe(false);
+      expect(await store.deleteDeploymentAppClients('inst-a', 'dep-shop')).toBe(1);
+      expect(await ids()).toEqual(['blog-api']);
+      expect(await store.getAppClient('elsewhere')).toBeDefined();
+    });
+
     it('removes all app clients belonging to an instance when that instance is deleted', async () => {
       const store = await make();
       await store.saveInstance(instance('inst-a', 'owner-1'));
