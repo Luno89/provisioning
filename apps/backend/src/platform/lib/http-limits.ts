@@ -39,7 +39,7 @@ export const RATE_LIMITS: readonly RateLimitRule[] = [
   },
   {
     name: 'joining',
-    paths: ['/machines/join'],
+    paths: ['/machines/join', '/machines/join-progress'],
     prefixes: [],
     windowMs: 15 * MINUTES,
     max: 60,

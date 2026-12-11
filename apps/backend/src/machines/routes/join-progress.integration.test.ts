@@ -67,6 +67,23 @@ describe('a joining machine reporting its progress to root', () => {
     expect(after.data).toBe('that command has expired, or its join has finished or was dismissed: make a new one on My Machines');
   });
 
+  it('hears a spent code only while its join is under way: not after it failed, nor after its last stage is done', async () => {
+    const { site, accounts } = await root();
+    const failing = await codeFor(site);
+    const first = await accounts.join(failing, { hostname: 'desk', rootDir: '/home/me/koala' });
+    if (!first.ok) throw new Error(first.error);
+    expect((await report(site, failing, { stage: 'k3s', title: 'Installing k3s', state: 'started' })).status).toBe(204);
+    expect((await report(site, failing, { stage: 'k3s', title: 'Installing k3s', state: 'failed', why: 'no space left on /var' })).status).toBe(204);
+    expect((await report(site, failing, { stage: 'k3s', title: 'Installing k3s', state: 'started' })).status).toBe(401);
+    const finishing = await codeFor(site);
+    const second = await accounts.join(finishing, { hostname: 'lab', rootDir: '/home/me/lab' });
+    if (!second.ok) throw new Error(second.error);
+    expect((await report(site, finishing, { stage: 'service', title: 'Starting the service', state: 'done' })).status).toBe(204);
+    const after = await report(site, finishing, { stage: 'k3s', title: 'Installing k3s', state: 'failed', why: 'made up' });
+    expect(after.status).toBe(401);
+    expect(after.data).toBe('that command has expired, or its join has finished or was dismissed: make a new one on My Machines');
+  });
+
   it('refuses a report without the join code, or with one root never gave', async () => {
     const { site, told } = await root();
     expect((await report(site, undefined, { stage: 'k3s', title: 'Installing k3s', state: 'started' })).status).toBe(401);

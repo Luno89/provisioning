@@ -39,6 +39,9 @@ export const machineJoinView = (join: MachineJoinCode & { progress: MachineJoinS
 export const joinCodeLapsed = (join: Pick<MachineJoinCode, 'expiresAt' | 'usedAt'>, now: Date): boolean =>
   join.usedAt === undefined && join.expiresAt <= now.toISOString();
 
+export const joinReportingEnded = (join: Pick<MachineJoinCode, 'progress' | 'usedAt'>): boolean =>
+  join.usedAt !== undefined && join.progress !== undefined && (join.progress.state === 'failed' || joinEndsOnConnecting(join));
+
 export const joinDismissable = (join: Pick<MachineJoinCode, 'expiresAt' | 'usedAt' | 'progress'>, now: Date): boolean =>
   join.progress?.state === 'failed' || join.usedAt !== undefined || joinCodeLapsed(join, now);
 

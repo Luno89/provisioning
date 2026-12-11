@@ -9,7 +9,7 @@ import { runResourceOf, type MachineCaller } from '../../instances/index.js';
 import { machineKeyEnds, type KeyReplacement } from '@koala/engine-core/root-client';
 import type { KeyReplaced } from '../lib/machines.js';
 import type { KoalaInstalls } from './KoalaInstalls.js';
-import { MACHINE_CODE_TTL_SECONDS, hashMachineCode, joinCodeLapsed, joinDismissable, joinEndsOnConnecting, joinShown, machineCommand, machineJoinView, meshAddress, newMachineCode } from '../lib/machines.js';
+import { MACHINE_CODE_TTL_SECONDS, hashMachineCode, joinCodeLapsed, joinDismissable, joinEndsOnConnecting, joinReportingEnded, joinShown, machineCommand, machineJoinView, meshAddress, newMachineCode } from '../lib/machines.js';
 import type { MachinesStore } from '../store.js';
 
 type Store = Pick<MachinesStore, 'getLocalAgentDevices' | 'saveLocalAgentDevice' | 'updateLocalAgentDevice' | 'deleteLocalAgentDevice'
@@ -178,7 +178,7 @@ export class MachineAccounts {
   async reportJoinProgress(code: unknown, body: unknown): Promise<Outcome<{ recorded: true }>> {
     if (typeof code !== 'string' || !code) return { ok: false, status: 401, error: 'send the code from My Machines as the bearer credential' };
     const join = await this.deps.store.getMachineJoin(hashMachineCode(code));
-    if (!join || joinCodeLapsed(join, this.now())) return { ok: false, status: 401, error: JOIN_GONE };
+    if (!join || joinCodeLapsed(join, this.now()) || joinReportingEnded(join)) return { ok: false, status: 401, error: JOIN_GONE };
     const read = progressOf(body, JOIN_PROGRESS);
     if (!read.ok) return { ok: false, status: 400, error: read.problem };
     const progress = { ...read.value, at: this.now().toISOString() };
