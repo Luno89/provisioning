@@ -531,4 +531,52 @@ export function instancesStoreContract(make: () => Promise<InstancesStore>): voi
       expect(await store.getDependencyCheck()).toEqual({ ...check, checkedAt: '2026-10-11T00:00:00.000Z', problems: ['osv unreachable'] });
     });
   });
+
+  describe('app OAuth clients kept on root', () => {
+    const client = (clientId: string, kind: 'app-api' | 'app-sso', more: Partial<Parameters<InstancesStore['saveAppClient']>[0]> = {}) => ({
+      clientId,
+      secretEncrypted: `enc-${clientId}`,
+      instanceId: 'inst-a',
+      ownerId: 'owner-1',
+      deploymentId: 'dep-1',
+      kind,
+      name: clientId,
+      createdAt: '2026-10-01T00:00:00.000Z',
+      ...(kind === 'app-sso' ? { appType: 'odoo', redirectUris: ['https://odoo-a.koala.app/auth_oauth/signin'] } : {}),
+      ...more,
+    });
+
+    it('updates redirect URIs only for an existing client', async () => {
+      const store = await make();
+      await store.saveAppClient(client('c-sso', 'app-sso'));
+      expect(await store.updateAppClientRedirects('missing', ['https://x/cb'])).toBe(false);
+      expect(await store.updateAppClientRedirects('c-sso', ['https://odoo.a.koala.app/auth_oauth/signin'])).toBe(true);
+      expect((await store.getAppClient('c-sso'))?.redirectUris).toEqual(['https://odoo.a.koala.app/auth_oauth/signin']);
+    });
+
+    it('counts and deletes only an owner\'s app-api clients, leaving app-sso and other owners untouched', async () => {
+      const store = await make();
+      await store.saveAppClient(client('api-1', 'app-api', { ownerId: 'owner-1' }));
+      await store.saveAppClient(client('api-2', 'app-api', { ownerId: 'owner-1' }));
+      await store.saveAppClient(client('sso-1', 'app-sso', { ownerId: 'owner-1' }));
+      await store.saveAppClient(client('api-other', 'app-api', { ownerId: 'owner-2', instanceId: 'inst-b' }));
+      expect(await store.countOwnerApiClients('owner-1')).toBe(2);
+      expect(await store.countOwnerApiClients('owner-2')).toBe(1);
+      expect(await store.deleteOwnerApiClients('owner-1')).toBe(2);
+      expect(await store.countOwnerApiClients('owner-1')).toBe(0);
+      expect(await store.getAppClient('sso-1')).toBeDefined();
+      expect(await store.getAppClient('api-other')).toBeDefined();
+    });
+
+    it('removes all app clients belonging to an instance when that instance is deleted', async () => {
+      const store = await make();
+      await store.saveInstance(instance('inst-a', 'owner-1'));
+      await store.saveInstance(instance('inst-b', 'owner-2'));
+      await store.saveAppClient(client('c-a', 'app-sso', { instanceId: 'inst-a' }));
+      await store.saveAppClient(client('c-b', 'app-sso', { instanceId: 'inst-b', ownerId: 'owner-2' }));
+      await store.deleteInstance('inst-a');
+      expect(await store.getAppClient('c-a')).toBeUndefined();
+      expect(await store.getAppClient('c-b')).toBeDefined();
+    });
+  });
 }

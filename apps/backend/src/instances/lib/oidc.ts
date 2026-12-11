@@ -62,6 +62,7 @@ export interface AppOAuthClient {
   ownerId: string;
   kind: 'app-api' | 'app-sso';
   name: string;
+  appType?: string | undefined;
   secretEncrypted: string;
   authMethod?: 'client_secret_basic' | 'client_secret_post' | undefined;
   redirectUris?: string[] | undefined;
@@ -73,6 +74,7 @@ export interface AppOAuthClientView {
   deploymentId: string;
   kind: 'app-api' | 'app-sso';
   name: string;
+  appType?: string | undefined;
   redirectUris?: string[] | undefined;
   resource?: string | undefined;
   createdAt: string;
@@ -283,7 +285,7 @@ export const appApiClientMetadata = (client: { clientId: string; ownerId: string
   koala_deployment: client.deploymentId,
 });
 
-export const appSsoClientMetadata = (client: { clientId: string; ownerId: string; instanceId: string; deploymentId: string; secret: string; redirectUris: readonly string[]; authMethod?: 'client_secret_basic' | 'client_secret_post' | undefined; signingAlg?: 'RS256' | 'Ed25519' | undefined }): Record<string, unknown> => ({
+export const appSsoClientMetadata = (client: { clientId: string; ownerId: string; instanceId: string; deploymentId: string; appType?: string | undefined; secret: string; redirectUris: readonly string[]; authMethod?: 'client_secret_basic' | 'client_secret_post' | undefined; signingAlg?: 'RS256' | 'Ed25519' | undefined }): Record<string, unknown> => ({
   client_id: client.clientId,
   client_secret: client.secret,
   token_endpoint_auth_method: client.authMethod ?? 'client_secret_basic',
@@ -296,6 +298,7 @@ export const appSsoClientMetadata = (client: { clientId: string; ownerId: string
   koala_owner: client.ownerId,
   koala_instance: client.instanceId,
   koala_deployment: client.deploymentId,
+  ...(client.appType ? { koala_app_type: client.appType } : {}),
 });
 
 export function signInRefusal(client: { kind: ClientKind; owner?: string | undefined }, accountId: string): string | undefined {

@@ -116,6 +116,9 @@ export class MemoryInstancesStore implements InstancesStore {
 
   async deleteInstance(id: string): Promise<void> {
     const was = this.instances.delete(id);
+    for (const [clientId, client] of [...this.appClients.entries()]) {
+      if (client.instanceId === id) this.appClients.delete(clientId);
+    }
     this.written(id);
     if (was) for (const watcher of this.removalWatchers) queueMicrotask(() => watcher(id));
     await this.deleteWatch(id);
@@ -321,6 +324,13 @@ export class MemoryInstancesStore implements InstancesStore {
     this.appClients.set(client.clientId, asStored(copied(client)));
   }
 
+  async updateAppClientRedirects(clientId: string, redirectUris: string[]): Promise<boolean> {
+    const found = this.appClients.get(clientId);
+    if (!found) return false;
+    this.appClients.set(clientId, asStored(copied({ ...found, redirectUris })));
+    return true;
+  }
+
   async deleteAppClient(clientId: string): Promise<boolean> {
     return this.appClients.delete(clientId);
   }
@@ -334,5 +344,24 @@ export class MemoryInstancesStore implements InstancesStore {
       }
     }
     return deleted;
+  }
+
+  async deleteOwnerApiClients(ownerId: string): Promise<number> {
+    let deleted = 0;
+    for (const [id, client] of [...this.appClients.entries()]) {
+      if (client.ownerId === ownerId && client.kind === 'app-api') {
+        this.appClients.delete(id);
+        deleted += 1;
+      }
+    }
+    return deleted;
+  }
+
+  async countOwnerApiClients(ownerId: string): Promise<number> {
+    let count = 0;
+    for (const client of this.appClients.values()) {
+      if (client.ownerId === ownerId && client.kind === 'app-api') count += 1;
+    }
+    return count;
   }
 }

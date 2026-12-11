@@ -105,9 +105,9 @@ export {
   BUILT_IN_APP_SIGN_IN, builtInSignInOf, DEFAULT_DELIVERY_REGISTRY, envDeliveryAdapter, execDeliveryAdapter,
   fileDeliveryAdapter, isBuiltInPkceExempt, ownerClaimsForAppType, renderSignInBundle, RESERVED_OIDC_CLAIMS,
   signInSummaryOf, validateAppSignIn,
-} from './lib/app-sign-in.js';
+} from './lib/sign-in-spec.js';
 export type {
   AdminBy, AfterReadyExecStep, AfterReadyStep, AppSignIn, Delivery, DeliveryFileFormat, DeliveryRegistry,
   LogoutConfig, OidcNeeds, PodContribution, SignInBundle, SignInDelivery, SignInSummary, SignInValueKey, SignInValues,
-} from './lib/app-sign-in.js';
+} from './lib/sign-in-spec.js';
 export { ODOO_OIDC_ADDON_FILES, ODOO_OIDC_ADDON_NAME, ODOO_SIGN_IN_SETUP_SCRIPT } from './lib/odoo-oidc-addon.js';

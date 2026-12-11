@@ -159,8 +159,11 @@ export function authRouter(deps: AuthRouterDeps): Router {
     try {
       const user = userOf(req);
       if (!user) return res.status(401).json({ error: 'Not authenticated' });
+      const revokedApiClients = typeof db.instances?.countOwnerApiClients === 'function'
+        ? await db.instances.countOwnerApiClients(user.id)
+        : 0;
       await deps.revocations.revoked({ personId: user.id, because: 'signed-out-everywhere', at: new Date().toISOString(), kept: await devices.kept(req) });
-      res.json({ ended: true });
+      res.json({ ended: true, revokedApiClients });
     } catch (err) {
       res.status(500).json({ error: (err as Error).message });
     }

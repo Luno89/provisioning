@@ -396,10 +396,17 @@ export class InstanceService {
     return { ok: true, value: setupAgainOf(instance) === 'asked' && setupAsked ? { asked: true, at: setupAsked.at, revision: setupAsked.revision } : { asked: false } };
   }
 
-  async ownerOf(instanceId: unknown, credential: unknown): Promise<Outcome<{ ownerId: string }>> {
+  async ownerOf(instanceId: unknown, credential: unknown): Promise<Outcome<{ ownerId: string; name?: string | undefined; domain?: string | undefined }>> {
     const instance = await this.authenticated(instanceId, credential);
     if (!instance) return { ok: false, status: 401, error: 'unknown instance or credential' };
-    return { ok: true, value: { ownerId: instance.ownerId } };
+    return {
+      ok: true,
+      value: {
+        ownerId: instance.ownerId,
+        ...(instance.name ? { name: instance.name } : {}),
+        ...(this.settings.domain ? { domain: this.settings.domain } : {}),
+      },
+    };
   }
 
   private async watchViewOf(instance: InstanceRecord): Promise<WatchView> {

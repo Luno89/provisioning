@@ -655,11 +655,27 @@ describe('signing out everywhere else', () => {
     const { here, other } = await signedInTwice(s, member());
     expect(await s.holds(other)).toBe('ann');
     const answer = await s.post('/sessions/end-others', {}, { cookie: here });
-    expect(answer.data).toEqual({ ended: true });
+    expect(answer.data).toEqual({ ended: true, revokedApiClients: 0 });
     expect(s.revoked).toEqual([{ personId: 'ann', because: 'signed-out-everywhere', at: expect.any(String) as string, kept: { session: expect.any(String) as string, rootSid: expect.any(String) as string } }]);
     expect(await s.holds(other)).toBeUndefined();
     expect(await s.holds(here)).toBe('ann');
     expect(cookieOf(answer, 'koala_sid')).toBe(here);
+  });
+
+  it('reports how many API app clients the owner had before ending other sessions', async () => {
+    const s = set();
+    const { here } = await signedInTwice(s, member());
+    await s.db.instances.saveAppClient({
+      clientId: 'api-1', secretEncrypted: 'h1', instanceId: 'i1', ownerId: 'ann',
+      deploymentId: 'd1', kind: 'app-api', name: 'CLI', createdAt: '2026-10-01T00:00:00.000Z',
+    });
+    await s.db.instances.saveAppClient({
+      clientId: 'sso-1', secretEncrypted: 'h2', instanceId: 'i1', ownerId: 'ann',
+      deploymentId: 'd1', kind: 'app-sso', appType: 'odoo', name: 'Odoo',
+      redirectUris: ['https://odoo-bo.koala.app/auth_oauth/signin'], createdAt: '2026-10-01T00:00:00.000Z',
+    });
+    const answer = await s.post('/sessions/end-others', {}, { cookie: here });
+    expect(answer.data).toEqual({ ended: true, revokedApiClients: 1 });
   });
 
   it('asks for a session', async () => {

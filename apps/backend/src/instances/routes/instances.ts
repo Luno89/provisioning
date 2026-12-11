@@ -5,6 +5,8 @@ import type { RootProvider } from '../services/RootProvider.js';
 import type { DependencyWatch } from '../services/DependencyWatch.js';
 import type { InstanceMailLimit } from '../services/InstanceMailLimit.js';
 import { heldBackMail } from '../lib/instance-mail-limit.js';
+import { redirectUrisForHosts } from '../lib/app-client-hosts.js';
+import { builtInSignInOf } from '../../infrastructure/index.js';
 import { isDeletionProgress, type DeletionProgress } from '../../projects/index.js';
 
 export interface OwnerRemovalAtRoot {
@@ -24,7 +26,7 @@ const answer = <T,>(res: Response, outcome: { ok: true; value: T } | { ok: false
 
 const notifyOf = (req: Request): unknown => ((req.body ?? {}) as { notifyWhenUnreachable?: unknown }).notifyWhenUnreachable;
 
-export const INSTANCES_OPEN: readonly OpenRoute[] = ['/chart.tgz', '/chart/:file', '/release', '/status', '/addresses', '/updates', '/release-findings', '/groups', '/groups/check', '/groups/:projectId', '/watch', '/mail', '/owner-removal', '/setup-again', '/app-clients', '/app-clients/:clientId', '/app-clients/deployment/:deploymentId'];
+export const INSTANCES_OPEN: readonly OpenRoute[] = ['/chart.tgz', '/chart/:file', '/release', '/status', '/addresses', '/updates', '/release-findings', '/groups', '/groups/check', '/groups/:projectId', '/watch', '/mail', '/owner-removal', '/setup-again', '/app-clients', '/app-clients/:clientId', '/app-clients/:clientId/hosts', '/app-clients/deployment/:deploymentId'];
 
 export type MyKoalaAction = 'set-up-again';
 
@@ -39,7 +41,7 @@ export function instancesRouter(deps: {
   dependencies?: Pick<DependencyWatch, 'view' | 'check' | 'forRelease'> | undefined;
   mailReputation?: Pick<MailReputation, 'view' | 'check'> | undefined;
   ownerRemoval?: OwnerRemovalAtRoot | undefined;
-  appClients?: Pick<RootProvider, 'createAppClient' | 'listAppClients' | 'revokeAppClient' | 'revokeDeploymentAppClients'> | undefined;
+  appClients?: Pick<RootProvider, 'createAppClient' | 'listAppClients' | 'revokeAppClient' | 'revokeDeploymentAppClients' | 'updateAppClientRedirects' | 'getAppClientForInstance'> | undefined;
 }): Router {
   const router = Router();
 
@@ -199,14 +201,14 @@ export function instancesRouter(deps: {
     return res.json({ status: outcome.value.status });
   }));
 
-  const ownerOfRequest = async (req: Request, res: Response): Promise<{ instanceId: string; ownerId: string } | undefined> => {
+  const ownerOfRequest = async (req: Request, res: Response): Promise<{ instanceId: string; ownerId: string; name?: string | undefined; domain?: string | undefined } | undefined> => {
     const { instanceId, credential } = credentialOf(req);
     const owner = await deps.instances.ownerOf(instanceId, credential);
     if (!owner.ok) {
       res.status(owner.status).json({ error: owner.error });
       return undefined;
     }
-    return { instanceId, ownerId: owner.value.ownerId };
+    return { instanceId, ...owner.value };
   };
 
   const ownerOfCaller = async (req: Request, res: Response): Promise<string | undefined> => {
@@ -253,17 +255,33 @@ export function instancesRouter(deps: {
     const caller = await appClientsCaller(req, res);
     if (!caller) return undefined;
     const { instanceId, appClients } = caller;
-    const body = (req.body ?? {}) as { deploymentId?: unknown; kind?: unknown; name?: unknown; redirectUris?: unknown; authMethod?: unknown };
+    const body = (req.body ?? {}) as { deploymentId?: unknown; kind?: unknown; name?: unknown; appType?: unknown; hosts?: unknown };
     if (typeof body.deploymentId !== 'string' || !body.deploymentId.trim()) return res.status(400).json({ error: 'send "deploymentId"' });
     if (body.kind !== 'app-api' && body.kind !== 'app-sso') return res.status(400).json({ error: 'send "kind" as "app-api" or "app-sso"' });
     const name = typeof body.name === 'string' && body.name.trim() ? body.name.trim().slice(0, 80) : body.kind;
-    const authMethod = body.authMethod === 'client_secret_post' || body.authMethod === 'client_secret_basic' ? body.authMethod : undefined;
+    let appType: string | undefined;
+    let authMethod: 'client_secret_basic' | 'client_secret_post' | undefined;
     let redirectUris: string[] | undefined;
     if (body.kind === 'app-sso') {
-      if (!Array.isArray(body.redirectUris) || body.redirectUris.length === 0 || !body.redirectUris.every((u): u is string => typeof u === 'string' && /^https?:\/\//.test(u))) {
-        return res.status(400).json({ error: 'send "redirectUris" as a non-empty list of http(s) URLs' });
+      if (typeof body.appType !== 'string' || !body.appType.trim()) {
+        return res.status(400).json({ error: 'send "appType" for app-sso clients' });
       }
-      redirectUris = body.redirectUris;
+      appType = body.appType.trim();
+      const row = builtInSignInOf(appType);
+      if (!row || row.method !== 'oidc') {
+        return res.status(400).json({ error: `app type "${appType}" does not use OIDC sign-in` });
+      }
+      if (!Array.isArray(body.hosts) || !body.hosts.every((h): h is string => typeof h === 'string')) {
+        return res.status(400).json({ error: 'send "hosts" as a list of app hosts' });
+      }
+      const checked = redirectUrisForHosts(body.hosts, row.oidc.redirectPaths, {
+        instanceName: caller.name,
+        domain: caller.domain,
+        allowLocalhost: true,
+      });
+      if (!checked.ok) return res.status(400).json({ error: checked.error });
+      redirectUris = checked.redirectUris;
+      authMethod = row.oidc.tokenAuth;
     }
     const created = await appClients.createAppClient({
       instanceId,
@@ -271,10 +289,35 @@ export function instancesRouter(deps: {
       deploymentId: body.deploymentId.trim(),
       kind: body.kind,
       name,
+      appType,
       authMethod,
       redirectUris,
     });
     return res.status(201).json(created);
+  }));
+
+  router.put('/app-clients/:clientId/hosts', asyncRoute(async (req: Request, res: Response) => {
+    const caller = await appClientsCaller(req, res);
+    if (!caller) return undefined;
+    const { instanceId, appClients } = caller;
+    const clientId = String(req.params.clientId ?? '').trim();
+    const existing = await appClients.getAppClientForInstance(instanceId, clientId);
+    if (!existing || existing.kind !== 'app-sso') return res.status(404).json({ error: 'no such app-sso OAuth client' });
+    const row = builtInSignInOf(existing.appType);
+    if (!row || row.method !== 'oidc') return res.status(400).json({ error: `app type "${existing.appType ?? ''}" does not use OIDC sign-in` });
+    const hosts = ((req.body ?? {}) as { hosts?: unknown }).hosts;
+    if (!Array.isArray(hosts) || !hosts.every((h): h is string => typeof h === 'string')) {
+      return res.status(400).json({ error: 'send "hosts" as a list of app hosts' });
+    }
+    const checked = redirectUrisForHosts(hosts, row.oidc.redirectPaths, {
+      instanceName: caller.name,
+      domain: caller.domain,
+      allowLocalhost: true,
+    });
+    if (!checked.ok) return res.status(400).json({ error: checked.error });
+    const updated = await appClients.updateAppClientRedirects(instanceId, clientId, checked.redirectUris);
+    if (!updated) return res.status(404).json({ error: 'no such app-sso OAuth client' });
+    return res.json(updated);
   }));
 
   router.delete('/app-clients/:clientId', asyncRoute(async (req: Request, res: Response) => {

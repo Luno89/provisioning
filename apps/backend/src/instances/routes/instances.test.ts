@@ -330,6 +330,70 @@ describe('an instance sending mail through root', () => {
   });
 });
 
+describe('app OAuth clients on root', () => {
+  const withClients = () => {
+    const appClients = {
+      createAppClient: vi.fn(),
+      listAppClients: vi.fn(),
+      getAppClientForInstance: vi.fn(),
+      updateAppClientRedirects: vi.fn(),
+      revokeAppClient: vi.fn(),
+      revokeDeploymentAppClients: vi.fn(),
+    };
+    const { instances, router } = route({ appClients });
+    instances.ownerOf.calledWith('inst-1', 'secret').mockResolvedValue(ok({ ownerId: 'bo', name: 'bo', domain: 'koala.app' }));
+    return { appClients, instances, router };
+  };
+
+  it('builds Odoo redirect URIs from validated hosts on create and refuses foreign hosts', async () => {
+    const { appClients, router } = withClients();
+    appClients.createAppClient.mockResolvedValue({ clientId: 'app-1', clientSecret: 'sec', kind: 'app-sso', appType: 'odoo', redirectUris: ['https://odoo-bo.koala.app/auth_oauth/signin'] });
+    const created = await (await on(router)).post(`${prefix}/app-clients`, {
+      deploymentId: 'dep-1', kind: 'app-sso', name: 'Odoo', appType: 'odoo',
+      hosts: ['https://odoo-bo.koala.app', 'http://odoo.localhost:8080'],
+    }, { headers: asInstance });
+    expect(created.status).toBe(201);
+    expect(appClients.createAppClient).toHaveBeenCalledWith({
+      instanceId: 'inst-1', ownerId: 'bo', deploymentId: 'dep-1', kind: 'app-sso', name: 'Odoo',
+      appType: 'odoo', authMethod: 'client_secret_basic',
+      redirectUris: ['https://odoo-bo.koala.app/auth_oauth/signin', 'http://odoo.localhost:8080/auth_oauth/signin'],
+    });
+
+    const foreign = await (await on(router)).post(`${prefix}/app-clients`, {
+      deploymentId: 'dep-1', kind: 'app-sso', name: 'Odoo', appType: 'odoo',
+      hosts: ['https://evil.example'],
+    }, { headers: asInstance });
+    expect(foreign.status).toBe(400);
+    expect(appClients.createAppClient).toHaveBeenCalledTimes(1);
+
+    const unsupported = await (await on(router)).post(`${prefix}/app-clients`, {
+      deploymentId: 'dep-1', kind: 'app-sso', name: 'Other', appType: 'ghost',
+      hosts: ['https://ghost-bo.koala.app'],
+    }, { headers: asInstance });
+    expect(unsupported.status).toBe(400);
+  });
+
+  it('updates redirect URIs on PUT /app-clients/:clientId/hosts and refuses foreign hosts or unknown clients', async () => {
+    const { appClients, router } = withClients();
+    appClients.getAppClientForInstance.mockResolvedValue({ clientId: 'app-1', kind: 'app-sso', appType: 'odoo', deploymentId: 'dep-1', name: 'Odoo', createdAt: '2026-10-01T00:00:00.000Z' });
+    appClients.updateAppClientRedirects.mockResolvedValue({ clientId: 'app-1', kind: 'app-sso', appType: 'odoo', redirectUris: ['https://odoo.bo.koala.app/auth_oauth/signin'] });
+    const updated = await (await on(router)).put(`${prefix}/app-clients/app-1/hosts`, {
+      hosts: ['https://odoo.bo.koala.app'],
+    }, { headers: asInstance });
+    expect(updated.status).toBe(200);
+    expect(appClients.updateAppClientRedirects).toHaveBeenCalledWith('inst-1', 'app-1', ['https://odoo.bo.koala.app/auth_oauth/signin']);
+
+    const bad = await (await on(router)).put(`${prefix}/app-clients/app-1/hosts`, {
+      hosts: ['https://attacker.example'],
+    }, { headers: asInstance });
+    expect(bad.status).toBe(400);
+    expect(appClients.updateAppClientRedirects).toHaveBeenCalledTimes(1);
+
+    appClients.getAppClientForInstance.mockResolvedValue(undefined);
+    expect((await (await on(router)).put(`${prefix}/app-clients/missing/hosts`, { hosts: ['https://odoo.bo.koala.app'] }, { headers: asInstance })).status).toBe(404);
+  });
+});
+
 describe('the install.sh join root no longer serves', () => {
   it('answers 404 to a join command asked for, a join made with one and its shell form, from a person or a machine', async () => {
     const { router } = route();

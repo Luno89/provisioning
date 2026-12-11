@@ -47,8 +47,8 @@ export const removePerson = (id: string, confirm: string): Promise<RemovalState>
 export const listSessions = (): Promise<SessionListed[]> =>
   api.get<{ sessions: SessionListed[] }>('/auth/sessions').then((r) => r.data.sessions)
 
-export const endOtherSessions = (): Promise<void> =>
-  api.post('/auth/sessions/end-others', {}).then(() => undefined)
+export const endOtherSessions = (): Promise<{ revokedApiClients: number }> =>
+  api.post<{ revokedApiClients?: number }>('/auth/sessions/end-others', {}).then((r) => ({ revokedApiClients: r.data?.revokedApiClients ?? 0 }))
 
 export const forgotPassword = (email: string): Promise<PasswordReset> =>
   api.post<PasswordReset>('/auth/password/forgot', { email }).then((r) => r.data)

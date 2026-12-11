@@ -183,13 +183,13 @@ export function useSessions() {
   return useQuery({ queryKey: accountKeys.sessions(), queryFn: listSessions })
 }
 
-export function useEndOtherSessions(onEnded: () => void) {
+export function useEndOtherSessions(onEnded: (result: { revokedApiClients: number }) => void) {
   const client = useQueryClient()
   return useMutation({
     mutationFn: endOtherSessions,
-    onSuccess: () => {
+    onSuccess: (result) => {
       void client.invalidateQueries({ queryKey: accountKeys.sessions() })
-      onEnded()
+      onEnded(result)
     },
   })
 }

@@ -1,105 +1,30 @@
 import { describe, expect, it } from 'vitest';
-import { BUILT_IN_SPECS, CONSTRUCT_BACKED_TYPES } from './app-spec.js';
-import {
-  BUILT_IN_APP_SIGN_IN, DEFAULT_DELIVERY_REGISTRY, isBuiltInPkceExempt, renderSignInBundle,
-  signInSummaryOf, validateAppSignIn, type AppSignIn, type SignInValues,
-} from './app-sign-in.js';
+import type { DeploymentMetadata } from '../../platform/index.js';
+import { appSignIns, secretValues, signsIn } from './app-sign-in.js';
 
-const VALUES: SignInValues = {
-  KOALA_OIDC_ISSUER: 'https://root.example/oidc',
-  KOALA_OIDC_DISCOVERY_URL: 'https://root.example/oidc/.well-known/openid-configuration',
-  KOALA_OIDC_CLIENT_ID: 'app-sso-123',
-  KOALA_OIDC_CLIENT_SECRET: 'sec"ret<with>\nnewline',
-  KOALA_OIDC_SCOPES: 'openid profile email',
-  KOALA_OIDC_REDIRECT_URI: 'https://shop.me.example/auth_oauth/signin',
-  KOALA_APP_URL: 'https://shop.me.example',
-  KOALA_OWNER_SUB: 'owner-1',
-  KOALA_OWNER_EMAIL: 'owner@example.com',
-  KOALA_OWNER_NAME: 'Owner',
-};
+const dep = (over: Partial<DeploymentMetadata>): DeploymentMetadata => ({ id: 'd1', name: 'app', clusterId: 'c1', ownerId: 'u1', ...over } as DeploymentMetadata);
 
-describe('built-in app sign-in descriptions', () => {
-  it('covers every built-in catalogue type and odoo-project with a valid row', () => {
-    const expected = [...CONSTRUCT_BACKED_TYPES, ...BUILT_IN_SPECS.map((s) => s.id), 'odoo-project'];
-    for (const id of expected) {
-      const row = BUILT_IN_APP_SIGN_IN[id];
-      expect(row, `missing signIn row for ${id}`).toBeDefined();
-      expect(validateAppSignIn(row!, { builtIn: true }), `invalid signIn row for ${id}`).toEqual([]);
-    }
+describe('an app\'s sign-in', () => {
+  it('is the generated password of each app that has one, with the login it is for', () => {
+    expect(appSignIns(dep({ appType: 'hermes', hermesDashboardPassword: 'h' }))).toEqual([{ describe: 'The Hermes dashboard', login: 'admin', password: 'h' }]);
+    expect(appSignIns(dep({ appType: 'nextcloud', nextcloudAdminPassword: 'n' }))).toEqual([{ describe: 'Nextcloud\'s admin', login: 'admin', password: 'n' }]);
+    expect(appSignIns(dep({ appType: 'minio', minioRootPassword: 'm' }))).toEqual([{ describe: 'MinIO\'s console, as its root user', login: 'koala', password: 'm' }]);
+    expect(appSignIns(dep({ appType: 'minio', minioRootUser: 'root', minioRootPassword: 'm' }))[0]?.login).toBe('root');
   });
 
-  it('requires PKCE S256 for Odoo and Odoo projects, with no PKCE exemption', () => {
-    expect(BUILT_IN_APP_SIGN_IN.odoo).toMatchObject({ method: 'oidc', oidc: { pkce: 'S256', redirectPaths: ['/auth_oauth/signin'] } });
-    expect(BUILT_IN_APP_SIGN_IN['odoo-project']).toMatchObject({ method: 'oidc', oidc: { pkce: 'S256', redirectPaths: ['/auth_oauth/signin'] } });
-    expect(isBuiltInPkceExempt('odoo')).toBe(false);
-    expect(isBuiltInPkceExempt('custom-app')).toBe(false);
+  it('reads Palworld\'s from the Secret its deploy made, saying what each is for', () => {
+    const palworld = secretValues(JSON.stringify({ ADMIN_PASSWORD: Buffer.from('a').toString('base64'), SERVER_PASSWORD: Buffer.from('s').toString('base64'), RCON_PASSWORD: Buffer.from('r').toString('base64') }));
+    expect(appSignIns(dep({ appType: 'palworld' }), palworld)).toEqual([
+      { describe: 'The in-game admin password (/AdminPassword)', password: 'a' },
+      { describe: 'The password players join with', password: 's' },
+      { describe: 'RCON', password: 'r' },
+    ]);
+    expect(appSignIns(dep({ appType: 'palworld' }), secretValues(''))).toEqual([]);
   });
 
-  it('refuses custom specs that claim a PKCE exemption, reserved claims, or exec steps', () => {
-    const bad: AppSignIn = {
-      method: 'oidc',
-      oidc: { redirectPaths: ['/cb'], pkce: { unsupported: 'no' }, tokenAuth: 'client_secret_post', scopes: ['openid'] },
-      delivery: [{ kind: 'exec', container: 'app', script: 'echo hi' }],
-      admin: { claims: { email: 'forged@example.com', sub: 'root' } },
-      addressInConfig: false,
-    };
-    const problems = validateAppSignIn(bad, { builtIn: false });
-    expect(problems).toContain('custom app specs cannot exempt themselves from PKCE');
-    expect(problems).toContain('custom app specs must use client_secret_basic');
-    expect(problems).toContain('custom app specs cannot run exec sign-in steps');
-    expect(problems).toContain('owner claim "email" is reserved and cannot be overridden');
-    expect(problems).toContain('owner claim "sub" is reserved and cannot be overridden');
-  });
-});
-
-describe('sign-in delivery adapters and bundle rendering', () => {
-  it('keeps secrets only in secretData and references them via secretKey, never plaintext Deployment env', () => {
-    const bundle = renderSignInBundle('odoo', BUILT_IN_APP_SIGN_IN.odoo!, VALUES);
-    expect(bundle.secretName).toBe('odoo-sign-in');
-    expect(bundle.secretData.KOALA_OIDC_CLIENT_SECRET).toBe(VALUES.KOALA_OIDC_CLIENT_SECRET);
-    const secretEnv = bundle.env.find((entry) => entry.name === 'KOALA_OIDC_CLIENT_SECRET');
-    expect(secretEnv).toEqual({ name: 'KOALA_OIDC_CLIENT_SECRET', secretKey: 'KOALA_OIDC_CLIENT_SECRET' });
-    expect(secretEnv?.value).toBeUndefined();
-    expect(bundle.mounts.some((m) => m.path === '/mnt/extra-addons/koala_oidc/__manifest__.py')).toBe(true);
-    expect(bundle.afterReady).toHaveLength(1);
-    expect(bundle.afterReady[0]).toMatchObject({ kind: 'exec', container: 'odoo' });
-    expect(bundle.secretData[bundle.afterReady[0]!.scriptSecretKey]).not.toContain(VALUES.KOALA_OIDC_CLIENT_SECRET);
-  });
-
-  it('escapes interpolated secrets safely for json, yaml and xml file formats', () => {
-    const spec: AppSignIn = {
-      method: 'oidc',
-      oidc: { redirectPaths: ['/cb'], pkce: 'S256', tokenAuth: 'client_secret_basic', scopes: ['openid'] },
-      delivery: [
-        { kind: 'file', path: '/etc/app/config.json', format: 'json', template: '{"secret":"{{KOALA_OIDC_CLIENT_SECRET}}"}', mode: 'mount' },
-        { kind: 'file', path: '/etc/app/config.xml', format: 'xml', template: '<secret>{{KOALA_OIDC_CLIENT_SECRET}}</secret>', mode: 'mount' },
-        { kind: 'file', path: '/etc/app/config.yaml', format: 'yaml', template: 'secret: {{KOALA_OIDC_CLIENT_SECRET}}\n', mode: 'seed' },
-      ],
-      admin: { firstUser: true },
-      addressInConfig: false,
-    };
-    const bundle = renderSignInBundle('demo', spec, VALUES);
-    const jsonKey = bundle.mounts.find((m) => m.path === '/etc/app/config.json')!.secretKey;
-    expect(JSON.parse(bundle.secretData[jsonKey]!)).toEqual({ secret: VALUES.KOALA_OIDC_CLIENT_SECRET });
-    const xmlKey = bundle.mounts.find((m) => m.path === '/etc/app/config.xml')!.secretKey;
-    expect(bundle.secretData[xmlKey]).toBe('<secret>sec&quot;ret&lt;with&gt;\nnewline</secret>');
-    const yamlKey = bundle.mounts.find((m) => m.path === '/etc/app/config.yaml')!.secretKey;
-    expect(bundle.secretData[yamlKey]).toContain(JSON.stringify(VALUES.KOALA_OIDC_CLIENT_SECRET));
-  });
-
-  it('refuses an unknown delivery kind loudly', () => {
-    const bad = {
-      ...BUILT_IN_APP_SIGN_IN.odoo!,
-      delivery: [{ kind: 'mystery' as never }],
-    } as AppSignIn;
-    expect(() => renderSignInBundle('odoo', bad, VALUES, DEFAULT_DELIVERY_REGISTRY)).toThrow(/no sign-in delivery adapter for kind "mystery"/);
-  });
-
-  it('produces identical bundles on re-run and truthful UI summaries', () => {
-    expect(renderSignInBundle('odoo', BUILT_IN_APP_SIGN_IN.odoo!, VALUES)).toEqual(renderSignInBundle('odoo', BUILT_IN_APP_SIGN_IN.odoo!, VALUES));
-    expect(signInSummaryOf('odoo')).toMatchObject({ mode: 'oidc', automatic: true });
-    expect(signInSummaryOf('minio')).toMatchObject({ mode: 'app-own', automatic: false });
-    expect(signInSummaryOf('vllm')).toMatchObject({ mode: 'edge-only', automatic: true });
-    expect(signInSummaryOf('palworld')).toMatchObject({ mode: 'none', automatic: false });
+  it('is nothing for an app with no sign-in, or one whose password was never made', () => {
+    expect(appSignIns(dep({ appType: 'odoo' }))).toEqual([]);
+    expect(appSignIns(dep({ appType: 'hermes' }))).toEqual([]);
+    expect(['hermes', 'nextcloud', 'minio', 'palworld', 'odoo'].map(signsIn)).toEqual([true, true, true, true, false]);
   });
 });

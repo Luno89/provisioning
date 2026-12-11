@@ -1,6 +1,6 @@
 import { withBuiltIns } from '../../platform/lib/ownership.js';
 import { VLLM_VERSION } from './model-images.js';
-import { builtInSignInOf, type AppSignIn } from './app-sign-in.js';
+import { builtInSignInOf, type AppSignIn } from './sign-in-spec.js';
 
 export interface SpecPort {
   name: string;

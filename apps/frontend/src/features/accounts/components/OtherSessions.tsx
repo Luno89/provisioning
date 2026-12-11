@@ -5,7 +5,12 @@ import { dangerPanel, quietButton, useEndOtherSessions } from '../shared'
 export function OtherSessions() {
   const managesAccount = useCan()('manage-own-account')
   const pushNotification = useShellStore((s) => s.pushNotification)
-  const end = useEndOtherSessions(() => pushNotification({ type: 'info', message: 'Every other browser and device signed in as you is signed out.' }))
+  const end = useEndOtherSessions(({ revokedApiClients }) => pushNotification({
+    type: 'info',
+    message: revokedApiClients > 0
+      ? `Every other browser and device signed in as you is signed out, and ${revokedApiClients} API ${revokedApiClients === 1 ? 'client was' : 'clients were'} revoked.`
+      : 'Every other browser and device signed in as you is signed out.',
+  }))
   if (!managesAccount) return null
   return (
     <div className={dangerPanel}>
@@ -14,7 +19,7 @@ export function OtherSessions() {
         <button type="button" className={quietButton} disabled={end.isPending} onClick={() => end.mutate()}>Sign out everywhere else</button>
       </div>
       <p className="text-xs text-slate-400">
-        Ends every session but this one: other browsers, devices and anyone holding an old session cookie. Changing your password or two-factor settings does the same.
+        Ends every session but this one and revokes your app API clients: other browsers, devices and anyone holding an old session cookie or client secret. Changing your password or two-factor settings does the same.
       </p>
       {end.isError && <div className="mt-2 text-sm text-red-300">{errorMessage(end.error)}</div>}
     </div>

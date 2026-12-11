@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { specsToSeed, BUILT_IN_SPECS, MINIO_SPEC, APP_CATALOGUE_META, type StoredAppSpec, type AppSpec } from './app-spec.js';
-import { builtInSignInOf } from './app-sign-in.js';
+import { builtInSignInOf } from './sign-in-spec.js';
 import { validateSpec } from './app-spec-validate.js';
 
 const stored = (id: string, spec: AppSpec, over: Partial<StoredAppSpec> = {}): StoredAppSpec => {

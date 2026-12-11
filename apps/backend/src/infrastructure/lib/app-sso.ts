@@ -1,4 +1,4 @@
-import { signInSummaryOf } from './app-sign-in.js';
+import { signInSummaryOf } from './sign-in-spec.js';
 
 export type AppSsoMode = 'trusted-header' | 'oidc' | 'edge-only' | 'app-own' | 'none';
 

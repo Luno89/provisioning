@@ -6,7 +6,7 @@ import { useShellStore } from '../../platform'
 import * as api from '../api'
 import { refused } from '../../../test/refused'
 
-vi.mock('../api', async (original) => ({ ...(await original<typeof import('../api')>()), endOtherSessions: vi.fn(async () => undefined) }))
+vi.mock('../api', async (original) => ({ ...(await original<typeof import('../api')>()), endOtherSessions: vi.fn(async () => ({ revokedApiClients: 2 })) }))
 
 const show = () => render(<QueryClientProvider client={new QueryClient()}><OtherSessions /></QueryClientProvider>)
 
@@ -21,7 +21,7 @@ describe('signing out everywhere else', () => {
     show()
     fireEvent.click(screen.getByRole('button', { name: 'Sign out everywhere else' }))
     await waitFor(() => expect(api.endOtherSessions).toHaveBeenCalledOnce())
-    await waitFor(() => expect(pushed.mock.calls.map(([notice]) => notice.message).join('\n')).toContain('signed out'))
+    await waitFor(() => expect(pushed.mock.calls.map(([notice]) => notice.message).join('\n')).toContain('2 API clients were revoked'))
   })
 
   it('says why the other sessions were not ended', async () => {

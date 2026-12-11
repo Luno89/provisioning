@@ -114,5 +114,46 @@ describe('app OAuth clients and RS256 discovery on root', () => {
     expect(await rp.revokeAppClient('inst-1', created.clientId)).toBe(true);
     const afterRevoke = await tokenFor(resource);
     expect(afterRevoke.status).toBe(401);
+
+    const apiForRevoke = await rp.createAppClient({ instanceId: 'inst-1', ownerId: 'owner-1', deploymentId: 'dep-1', kind: 'app-api', name: 'Revoked on sign-out' });
+    const apiBasic = `Basic ${Buffer.from(`${apiForRevoke.clientId}:${apiForRevoke.clientSecret}`).toString('base64')}`;
+    const beforeSignOut = await call(`${url}/token`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded', authorization: apiBasic },
+      body: new URLSearchParams({ grant_type: 'client_credentials', scope: APP_SCOPE, resource }),
+    });
+    expect(beforeSignOut.status).toBe(200);
+    await rp.revoke({ personId: 'owner-1', at: new Date().toISOString(), because: 'signed-out-everywhere' });
+    const afterSignOut = await call(`${url}/token`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded', authorization: apiBasic },
+      body: new URLSearchParams({ grant_type: 'client_credentials', scope: APP_SCOPE, resource }),
+    });
+    expect(afterSignOut.status).toBe(401);
+
+    const sso = await rp.createAppClient({
+      instanceId: 'inst-1',
+      ownerId: 'owner-1',
+      deploymentId: 'dep-odoo',
+      kind: 'app-sso',
+      name: 'Odoo SSO',
+      appType: 'odoo',
+      redirectUris: ['https://shop.bo.nowrinkles.app/auth_oauth/signin'],
+      authMethod: 'client_secret_basic',
+    });
+    const noPkceAuth = await call(`${url}/auth?${new URLSearchParams({
+      client_id: sso.clientId,
+      redirect_uri: 'https://shop.bo.nowrinkles.app/auth_oauth/signin',
+      response_type: 'code',
+      scope: 'openid profile email',
+    }).toString()}`, { redirect: 'manual' });
+    expect(noPkceAuth.status).toBe(303);
+    expect(noPkceAuth.headers.get('location')).toContain('error=invalid_request');
+    expect(noPkceAuth.headers.get('location')).toContain('PKCE');
+
+    await expect(rp.resourceServerInfo(appResourceOf('inst-1', 'dep-odoo'), { clientId: sso.clientId, koala_kind: 'app-sso', koala_owner: 'owner-1', koala_instance: 'inst-1', koala_deployment: 'dep-odoo' })).rejects.toMatchObject({ message: 'invalid_target', error_description: 'an app sign-in client takes no resource tokens' });
+
+    await instances.deleteInstance('inst-1');
+    expect(await instances.getAppClients('inst-1')).toEqual([]);
   });
 });

@@ -52,8 +52,11 @@ export interface InstancesStore extends AreaStore {
   getAppClients(instanceId: string, deploymentId?: string): Promise<AppOAuthClient[]>;
   getAppClient(clientId: string): Promise<AppOAuthClient | undefined>;
   saveAppClient(client: AppOAuthClient): Promise<void>;
+  updateAppClientRedirects(clientId: string, redirectUris: string[]): Promise<boolean>;
   deleteAppClient(clientId: string): Promise<boolean>;
   deleteDeploymentAppClients(instanceId: string, deploymentId: string): Promise<number>;
+  deleteOwnerApiClients(ownerId: string): Promise<number>;
+  countOwnerApiClients(ownerId: string): Promise<number>;
 }
 
 const asStored = (doc: Record<string, unknown> | null): Record<string, unknown> | undefined =>
@@ -143,6 +146,7 @@ export class MongoInstancesStore implements InstancesStore {
 
   async deleteInstance(id: string): Promise<void> {
     await this.instanceRegistry.deleteOne({ _id: id as never });
+    await this.appOAuthClients.deleteMany({ instanceId: id });
     await this.deleteWatch(id);
   }
 
@@ -208,6 +212,11 @@ export class MongoInstancesStore implements InstancesStore {
     await this.appOAuthClients.replaceOne({ _id: clientId as never }, rest, { upsert: true });
   }
 
+  async updateAppClientRedirects(clientId: string, redirectUris: string[]): Promise<boolean> {
+    const result = await this.appOAuthClients.updateOne({ _id: clientId as never }, { $set: { redirectUris } });
+    return result.matchedCount > 0;
+  }
+
   async deleteAppClient(clientId: string): Promise<boolean> {
     const result = await this.appOAuthClients.deleteOne({ _id: clientId as never });
     return result.deletedCount > 0;
@@ -216,6 +225,15 @@ export class MongoInstancesStore implements InstancesStore {
   async deleteDeploymentAppClients(instanceId: string, deploymentId: string): Promise<number> {
     const result = await this.appOAuthClients.deleteMany({ instanceId, deploymentId });
     return result.deletedCount;
+  }
+
+  async deleteOwnerApiClients(ownerId: string): Promise<number> {
+    const result = await this.appOAuthClients.deleteMany({ ownerId, kind: 'app-api' });
+    return result.deletedCount;
+  }
+
+  async countOwnerApiClients(ownerId: string): Promise<number> {
+    return this.appOAuthClients.countDocuments({ ownerId, kind: 'app-api' });
   }
 
   async withdrawRelease(imageTag: string, withdrawal: Withdrawal | undefined): Promise<void> {
