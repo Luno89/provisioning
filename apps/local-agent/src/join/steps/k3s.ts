@@ -120,16 +120,42 @@ const systemctlOf = async (ctx: JoinContext): Promise<string> => {
 
 const ruleWanted = async (ctx: JoinContext): Promise<string> => sudoRule(ctx.host.user, await systemctlOf(ctx));
 
+const RUNAS_ROOT = new Set(['root', 'ALL']);
+
+function runasAllowsRoot(spec: string): boolean {
+  const users = spec.split(':')[0] ?? '';
+  return users.split(',').some((user) => RUNAS_ROOT.has(user.trim()));
+}
+
 export function nopasswdCommandsIn(output: string): Set<string> {
   const allowed = new Set<string>();
   const joined = output.replace(/\\\r?\n/g, ' ');
   for (const line of joined.split(/\r?\n/)) {
-    const match = /\bNOPASSWD:\s*(.+)$/.exec(line);
-    if (!match) continue;
-    for (const entry of match[1]!.split(',')) {
-      const normalized = entry.trim().replace(/\s+/g, ' ');
-      if (normalized) allowed.add(normalized);
+    const match = /^\s*\(([^)]+)\)\s+(.+)$/.exec(line);
+    if (!match || !runasAllowsRoot(match[1]!)) continue;
+    let nopasswd = false;
+    let hasNegation = false;
+    const lineAllowed = new Set<string>();
+    for (const rawEntry of match[2]!.split(',')) {
+      let rest = rawEntry.trim();
+      for (;;) {
+        const tag = /^([A-Z_]+):\s*/.exec(rest);
+        if (!tag) break;
+        if (tag[1] === 'NOPASSWD') nopasswd = true;
+        else if (tag[1] === 'PASSWD') nopasswd = false;
+        rest = rest.slice(tag[0].length);
+      }
+      const normalized = rest.replace(/\s+/g, ' ').trim();
+      if (!normalized) continue;
+      if (normalized.startsWith('!')) {
+        hasNegation = true;
+        lineAllowed.delete(normalized.slice(1).trim());
+        continue;
+      }
+      if (nopasswd) lineAllowed.add(normalized);
     }
+    if (hasNegation) lineAllowed.delete('ALL');
+    for (const command of lineAllowed) allowed.add(command);
   }
   return allowed;
 }
