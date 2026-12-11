@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url'
 import tseslint from 'typescript-eslint'
 import { defineConfig, globalIgnores } from 'eslint/config'
 import { bugBacked, SWALLOWING } from '../../eslint.bug-backed.mjs'
+import { oneDoor } from '../../eslint.clusters.mjs'
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url))
 
@@ -17,5 +18,6 @@ export default defineConfig([
       'no-restricted-syntax': ['error', ...SWALLOWING],
     },
   },
+  oneDoor({ files: ['src/**/*.ts', 'testing/**/*.ts'], ignores: [], parser: tseslint.parser }),
   bugBacked({ files: ['src/**/*.ts', 'testing/**/*.ts'], root: ROOT }),
 ])

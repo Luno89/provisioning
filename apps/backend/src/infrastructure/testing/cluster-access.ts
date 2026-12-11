@@ -1,7 +1,7 @@
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { KUBE_TOOLS } from '@koala/provision';
+import { kube, KUBE_TOOLS, type Kube } from '@koala/provision';
 import { nodeProcesses, nodeStreams, type Database, type Processes, type SecretKey, type Streams } from '../../platform/index.js';
 import type { ServiceAccount } from '../lib/cluster-places.js';
 import { ClusterAccess } from '../services/ClusterAccess.js';
@@ -38,3 +38,5 @@ export const testClusterAccess = (db: Pick<Database, 'infrastructure'>, options:
   dataKey: options.dataKey,
   serviceAccount: options.serviceAccount,
 });
+
+export const localKube: Kube = kube({ processes: nodeProcesses, streams: nodeStreams, tools: KUBE_TOOLS });

@@ -39,7 +39,7 @@ spec:
 
 beforeAll(async () => {
   sources = await chartSourcesStandIn();
-  sources.publish(chartFolder({
+  await sources.publish(chartFolder({
     'Chart.yaml': `apiVersion: v2\nname: ${PROMETHEUS_CHART}\nversion: ${STACK_VERSION}\n`,
     'values.yaml': 'prometheus:\n  prometheusSpec:\n    enableRemoteWriteReceiver: false\n',
     'crds/prometheuses.yaml': crdOf('prometheuses', 'Prometheus'),

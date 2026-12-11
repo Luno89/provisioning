@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { mock, type MockProxy } from 'vitest-mock-extended';
 import { MockActivityEnvironment } from '@temporalio/testing';
-import { ClusterCommandFailed } from '@koala/provision';
+import { ClusterCommandFailed, KUBE_TOOLS } from '@koala/provision';
 import { scriptedRollout } from '@koala/provision/testing';
 import { ClusterUnreachable, type ClusterAccess, type InfisicalService, type InfrastructureService, type Reach } from '../infrastructure/index.js';
 import type { GiteaService } from '../projects/index.js';
@@ -155,7 +155,7 @@ describe('checking a workload', () => {
   it('keeps waiting while the cluster does not answer yet, writing why to the deploy log once', async () => {
     const log = join(mkdtempSync(join(tmpdir(), 'unanswered-')), 'deploy.log');
     const refused = { code: 1, stdout: '', stderr: 'The connection to the server 100.64.0.7:6443 was refused - did you specify the right host or port?' };
-    access.kubectl.mockRejectedValue(new ClusterCommandFailed('machine-desk', { command: 'kubectl', args: ['get'] }, refused));
+    access.kubectl.mockRejectedValue(new ClusterCommandFailed('machine-desk', { command: KUBE_TOOLS.kubectl, args: ['get'] }, refused));
     const first = await CheckWorkloadActivity({ name: 'shop', clusterId: 'machine-desk', reach: DESK, logFile: log }, { access });
     expect(first.health).toBe('unknown');
     expect(first.reason).toMatch(/^the workload cannot be read yet: .*was refused/);

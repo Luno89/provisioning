@@ -21,9 +21,9 @@ describe('the mocks a unit test stands in for real dependencies with', () => {
 
   it('answers a program by the arguments it was given, and only those', async () => {
     const processes = mock<Processes>();
-    processes.run.calledWith(matches<ProcessRun>((run) => run.command === 'kubectl' && run.args.join(' ') === 'get ns')).mockResolvedValue({ code: 0, stdout: 'default\n', stderr: '' });
-    expect(await succeeded(processes, { command: 'kubectl', args: ['get', 'ns'] })).toBe('default\n');
-    expect(await processes.run({ command: 'kubectl', args: ['delete', 'ns', 'default'] })).toBeUndefined();
+    processes.run.calledWith(matches<ProcessRun>((run) => run.command === 'git' && run.args.join(' ') === 'branch --show-current')).mockResolvedValue({ code: 0, stdout: 'main\n', stderr: '' });
+    expect(await succeeded(processes, { command: 'git', args: ['branch', '--show-current'] })).toBe('main\n');
+    expect(await processes.run({ command: 'git', args: ['branch', '-D', 'main'] })).toBeUndefined();
     expect(processes.run).toHaveBeenCalledTimes(2);
   });
 

@@ -20,6 +20,7 @@ vi.mock('../../platform/index.js', async (actual) => ({
 const KEY = 'test-key' as never;
 const ADMIN = 'apiVersion: v1\nkind: Config\nclusters: []\n';
 const OK = { code: 0, stdout: 'ok', stderr: '' };
+const tools = { kubectl: '/bin/kubectl', helm: '/bin/helm' };
 
 const cluster = (overrides: Partial<ClusterMetadata>): ClusterMetadata =>
   ({ id: 'machine-dev2', name: 'machine-dev2', machineId: 'dev2', status: 'healthy', ownerId: 'owner', createdAt: 't', ...overrides }) as ClusterMetadata;
@@ -42,7 +43,7 @@ async function door(overrides: Partial<ClusterAccessDeps> = {}, records: Cluster
   processes.run.mockResolvedValue(OK);
   const streams = mock<Streams>();
   const folder = mkdtempSync(join(tmpdir(), 'koala-cluster-access-'));
-  const access = new ClusterAccess({ clusters: store, here: { koalaMachineId: 'dev1', root: false }, folder, processes, streams, tools: { kubectl: '/bin/kubectl', helm: '/bin/helm' }, dataKey: KEY, ...overrides });
+  const access = new ClusterAccess({ clusters: store, here: { koalaMachineId: 'dev1', root: false }, folder, processes, streams, tools, dataKey: KEY, ...overrides });
   return { access, processes, streams, folder };
 }
 
@@ -77,7 +78,7 @@ describe('ClusterAccess: running kubectl and helm with a reach, wherever it was 
     const { access, processes, folder } = await door({ clusters: undefined, dataKey: undefined });
     expect(await access.kubectl(startedMachine('machine-dev2', ADMIN), ['get', 'pods'], 'x')).toBe('ok');
     const where = join(folder, 'kubeconfig-machine-machine-dev2');
-    expect(processes.run).toHaveBeenCalledWith({ command: '/bin/kubectl', args: ['--kubeconfig', where, 'get', 'pods'], input: 'x' });
+    expect(processes.run).toHaveBeenCalledWith({ command: tools.kubectl, args: ['--kubeconfig', where, 'get', 'pods'], input: 'x' });
     expect(readFileSync(where, 'utf8')).toBe(ADMIN);
     expect(statSync(where).mode & 0o777).toBe(0o600);
   });

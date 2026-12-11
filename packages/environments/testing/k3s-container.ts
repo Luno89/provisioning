@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { composeCommand, composeStep, runSteps, type CommandRunner, type ComposeProject, type Kubectl, type Progress, type Provider, type Reporter } from '@koala/provision';
+import { nodeRunner } from '@koala/engine-core/node-processes';
+import { composeCommand, composeStep, kube, KUBE_TOOLS, kubectlAt, runSteps, type CommandRunner, type ComposeProject, type Kubectl, type Progress, type Provider, type Reporter } from '@koala/provision';
 import { throwawayLabels } from '@koala/provision/testing';
 import { defineDependency, type DependencyStep } from '../src/dependency.js';
 import type { WorldContext } from '../src/registry.js';
@@ -31,8 +32,6 @@ const SERVER = 'mount --make-rshared / && exec /bin/k3s server --disable=traefik
 
 const docker = (commands: CommandRunner, args: readonly string[], options: { accept?: number[]; progress?: Progress } = {}) =>
   commands.run({ command: 'docker', args, ...(options.accept ? { accept: options.accept } : {}) }, options.progress ?? quiet);
-
-export const KUBECTL = resolve(import.meta.dirname, '..', '..', '..', 'bin', 'kubectl');
 
 const kubeconfigAt = (place: K3sPlace): string => join(place.folder, 'kubeconfig.yaml');
 
@@ -66,9 +65,14 @@ export async function k3sKubeconfig(place: K3sPlace, commands: CommandRunner): P
   return kubeconfig;
 }
 
-export const k3sKubectl = (place: K3sPlace, commands: CommandRunner): Kubectl => async (args) => {
-  await k3sKubeconfig(place, commands);
-  return (await commands.run({ command: KUBECTL, args: ['--kubeconfig', kubeconfigAt(place), ...args] }, quiet)).stdout;
+const kubeHere = kube({ processes: nodeRunner, streams: nodeRunner, tools: KUBE_TOOLS });
+
+export const k3sKubectl = (place: K3sPlace, commands: CommandRunner): Kubectl => {
+  const kubectl = kubectlAt(kubeHere, { clusterId: place.name, kubeconfig: kubeconfigAt(place) });
+  return async (args) => {
+    await k3sKubeconfig(place, commands);
+    return kubectl(args);
+  };
 };
 
 async function stateOf(place: K3sPlace, commands: CommandRunner): Promise<{ state: string; code: string; pid: string } | undefined> {

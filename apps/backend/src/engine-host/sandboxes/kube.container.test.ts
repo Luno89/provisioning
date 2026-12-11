@@ -21,7 +21,7 @@ describe('running kubectl', () => {
 
   beforeEach(async () => {
     binDir = await fs.mkdtemp(path.join(os.tmpdir(), 'koala-kubectl-'));
-    kubectl = path.join(binDir, 'kubectl');
+    kubectl = path.join(binDir, 'stand-in-kubectl');
     await fs.writeFile(kubectl, '#!/bin/sh\necho "started $*"\nexec sleep "$1"\n', { mode: 0o755 });
   });
 

@@ -1,15 +1,14 @@
-import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { KUBE_TOOLS } from '@koala/provision';
+import { localKube } from './cluster-access.js';
 
 export interface ChartSourcesStandIn {
   url: string;
-  publish(chart: string, repository?: string): void;
+  publish(chart: string, repository?: string): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -31,12 +30,12 @@ export async function chartSourcesStandIn(): Promise<ChartSourcesStandIn> {
   const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   return {
     url,
-    publish: (chart, repository = '') => {
+    publish: async (chart, repository = '') => {
       const path = repository.replace(/^https:\/\//, '');
       const folder = join(served, path);
       mkdirSync(folder, { recursive: true });
-      execFileSync(KUBE_TOOLS.helm, ['package', chart, '--destination', folder]);
-      execFileSync(KUBE_TOOLS.helm, ['repo', 'index', folder, '--url', path ? `${url}/${path}` : url]);
+      await localKube.packageChart(chart, folder);
+      await localKube.indexCharts(folder, path ? `${url}/${path}` : url);
     },
     close: () => new Promise((closed) => { server.close(() => closed()); }),
   };

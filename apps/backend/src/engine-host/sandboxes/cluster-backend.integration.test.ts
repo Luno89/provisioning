@@ -51,9 +51,9 @@ let inPod: KubeRunner;
 beforeEach(async () => {
   root = await mkdtemp(path.join(os.tmpdir(), 'koala-cluster-backend-'));
   await mkdir(path.join(root, 'bin'));
-  await writeFile(path.join(root, 'bin', 'kubectl'), kubectlInAFolder(root));
-  await chmod(path.join(root, 'bin', 'kubectl'), 0o755);
-  const kubectl = path.join(root, 'bin', 'kubectl');
+  await writeFile(path.join(root, 'bin', 'kubectl-in-a-folder'), kubectlInAFolder(root));
+  await chmod(path.join(root, 'bin', 'kubectl-in-a-folder'), 0o755);
+  const kubectl = path.join(root, 'bin', 'kubectl-in-a-folder');
   inPod = createKubeRunner({ start: async (args, io) => nodeStreams.start({ command: kubectl, args }, io) });
 });
 

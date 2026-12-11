@@ -1,4 +1,3 @@
-import { execFileSync } from 'node:child_process';
 import { chmodSync, mkdirSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -17,14 +16,15 @@ import { localCommands, removeSteps, runSteps, KUBE_TOOLS } from '@koala/provisi
 import { memoryReporter, type ContainerContext } from '@koala/provision/testing';
 import { edgeCaddy, type EdgeCaddy } from '../../platform/testing/edge-caddy.js';
 import { untilRolledOut } from '../testing/rolled-out.js';
+import { localKube } from '../testing/cluster-access.js';
 
 const KEY = 'test-key' as never;
 const k3s = await privateCluster(import.meta.filename);
 const REPO = resolve(import.meta.dirname, '../../../../..');
 const NAMESPACE = `shop-${randomUUID().slice(0, 6)}`;
 
-function chartEdgeCaddyfile(): string {
-  const rendered = execFileSync(join(REPO, 'bin/helm'), ['template', 'luno', join(REPO, 'charts/instance'), '--set', 'instance.id=i', '--set', 'instance.ownerId=o', '--set', 'instance.rootUrl=https://app.example.com', '--set', 'instance.rootPublicKeys=PEM', '--set', 'instance.registrationCode=c', '--set', 'publicUrl=https://luno.example.com', '--set', 'storage.total=1Gi'], { encoding: 'utf8' });
+async function chartEdgeCaddyfile(): Promise<string> {
+  const rendered = await localKube.renderChart(['luno', join(REPO, 'charts/instance'), '--set', 'instance.id=i', '--set', 'instance.ownerId=o', '--set', 'instance.rootUrl=https://app.example.com', '--set', 'instance.rootPublicKeys=PEM', '--set', 'instance.registrationCode=c', '--set', 'publicUrl=https://luno.example.com', '--set', 'storage.total=1Gi']);
   const edge = parseAllDocuments(rendered).map((doc) => doc.toJSON() as { kind?: string; metadata?: { name?: string }; data?: Record<string, string> })
     .find((doc) => doc.kind === 'ConfigMap' && doc.metadata?.name === 'luno-edge');
   return edge!.data!.Caddyfile!.replace('admin localhost:2019', 'admin 0.0.0.0:2019');
@@ -74,7 +74,7 @@ beforeAll(async () => {
   mkdirSync(sites);
   chmodSync(folder, 0o755);
   chmodSync(sites, 0o777);
-  edge = edgeCaddy(chartEdgeCaddyfile(), { folder, publish: [8000], mounts: [`${sites}:/app/apps/backend/data/caddy/apps:ro`] });
+  edge = edgeCaddy(await chartEdgeCaddyfile(), { folder, publish: [8000], mounts: [`${sites}:/app/apps/backend/data/caddy/apps:ro`] });
   await runSteps([edge.step], edgeCtx, memoryReporter());
   edgeName = edge.container.name;
   admin = edge.admin();

@@ -1,6 +1,5 @@
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { execFileSync } from 'node:child_process';
 import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -18,6 +17,7 @@ import { memoryDatabase } from '../../platform/testing/memory-database.js';
 import { edgeSite, localHost } from '../lib/edge-addresses.js';
 import { edgeOwner, edgeClaims, signInOwnerSession } from '../testing/edge-people.js';
 import { EdgeAuthService } from './EdgeAuthService.js';
+import { localKube } from '../../infrastructure/testing/cluster-access.js';
 import { edgeAuthRouter } from '../routes/edge-auth.js';
 
 const REPO = resolve(import.meta.dirname, '../../../../..');
@@ -25,9 +25,9 @@ const REPO = resolve(import.meta.dirname, '../../../../..');
 const owner = edgeOwner;
 const claims = edgeClaims;
 
-function chartEdgeCaddyfile(httpPort: number, adminPort: number, localPort: number): string {
-  const rendered = execFileSync(join(REPO, 'bin/helm'), [
-    'template', 'luno', join(REPO, 'charts/instance'),
+async function chartEdgeCaddyfile(httpPort: number, adminPort: number, localPort: number): Promise<string> {
+  const rendered = await localKube.renderChart([
+    'luno', join(REPO, 'charts/instance'),
     '--set', 'instance.id=i',
     '--set', 'instance.ownerId=o',
     '--set', 'instance.rootUrl=https://app.example.com',
@@ -35,7 +35,7 @@ function chartEdgeCaddyfile(httpPort: number, adminPort: number, localPort: numb
     '--set', 'instance.registrationCode=c',
     '--set', 'publicUrl=https://luno.example.com',
     '--set', 'storage.total=1Gi',
-  ], { encoding: 'utf8' });
+  ]);
   const edge = parseAllDocuments(rendered)
     .map((doc) => doc.toJSON() as { kind?: string; metadata?: { name?: string }; data?: Record<string, string> })
     .find((doc) => doc.kind === 'ConfigMap' && doc.metadata?.name === 'luno-edge');
@@ -178,7 +178,7 @@ beforeAll(async () => {
   mkdirSync(sites);
   chmodSync(folder, 0o755);
   chmodSync(sites, 0o755);
-  writeFileSync(join(folder, 'Caddyfile'), chartEdgeCaddyfile(edgePort, adminPort, localPort));
+  writeFileSync(join(folder, 'Caddyfile'), await chartEdgeCaddyfile(edgePort, adminPort, localPort));
   writeFileSync(
     join(sites, 'erp.public.caddy'),
     edgeSite([`erp-luno.koala.dev:${edgePort}`], `127.0.0.1:${upstreamPort}`, 'erp.apps.local', 'https', { auth: 'private', authBackend: `127.0.0.1:${authPort}` }),
