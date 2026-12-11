@@ -5,7 +5,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 import { decryptValue, encryptValue } from '../../platform/lib/crypto.js';
-import { containing } from '../../platform/lib/test-matchers.js';
+import { containing, matching } from '../../platform/lib/test-matchers.js';
 import { interceptHttp } from '../../platform/testing/http.js';
 import { GiteaConflictError, GiteaService } from './GiteaService.js';
 import { DependencyDownError, failureOf } from '../../platform/lib/dependencies.js';
@@ -40,6 +40,14 @@ function setUp() {
 const said = (run: GitRun): string => run.args.filter((arg) => !arg.endsWith('repo.git')).join(' ');
 const writeData = (name: string, content: string) => writeFileSync(path.join(dataDir, name), content);
 const dataFile = (name: string) => path.join(dataDir, name);
+
+function holdingToken() {
+  const made = setUp();
+  writeData('.gitea-admin-token', encryptValue('bot-token', KEY));
+  writeData('.gitea-admin-token.scopes', JSON.stringify(ALL_SCOPES));
+  server.use(http.get(`${BASE}/api/v1/user`, () => HttpResponse.json({})));
+  return made;
+}
 
 describe('the admin password and token Koala keeps for Gitea', () => {
   it('reads the admin password from its file, trimmed', async () => {
@@ -82,7 +90,7 @@ describe('the admin password and token Koala keeps for Gitea', () => {
         return HttpResponse.json({ commit: { message: 'm' } });
       }));
       await gitea.getCommit('acme', 'demo', 'abc');
-      expect(made).toEqual([{ auth: ADMIN, body: { name: expect.stringMatching(/^backend-[0-9a-f]{8}$/) as unknown as string, scopes: ALL_SCOPES } }]);
+      expect(made).toEqual([{ auth: ADMIN, body: { name: matching(/^backend-[0-9a-f]{8}$/) as unknown as string, scopes: ALL_SCOPES } }]);
       expect(decryptValue(readFileSync(dataFile('.gitea-admin-token'), 'utf8'), KEY)).toBe('fresh-token');
       expect(readFileSync(dataFile('.gitea-admin-token'), 'utf8')).not.toContain('fresh-token');
       expect(JSON.parse(readFileSync(dataFile('.gitea-admin-token.scopes'), 'utf8'))).toEqual(ALL_SCOPES);
@@ -147,14 +155,6 @@ describe('the admin password and token Koala keeps for Gitea', () => {
 });
 
 describe('calling Gitea\'s API as the bot', () => {
-  function holdingToken() {
-    const made = setUp();
-    writeData('.gitea-admin-token', encryptValue('bot-token', KEY));
-    writeData('.gitea-admin-token.scopes', JSON.stringify(ALL_SCOPES));
-    server.use(http.get(`${BASE}/api/v1/user`, () => HttpResponse.json({})));
-    return made;
-  }
-
   it('sends the token with every request, and the content type only when there is a body', async () => {
     const { gitea } = holdingToken();
     const seen: { method: string; auth: string | null; type: string | null; body: unknown }[] = [];
@@ -544,5 +544,330 @@ describe('what Gitea answering with a failure says', () => {
     expect(down).toBeInstanceOf(DependencyDownError);
     expect(down).toMatchObject({ status: 503, dependency: 'gitea', reason: 'it answered 502' });
     states.stop();
+  });
+});
+
+describe('a project\'s webhook on Gitea', () => {
+  const HOOKS = `${BASE}/api/v1/repos/acme/shop/hooks`;
+
+  it('asks Gitea to post every push to the address, signed with the secret', async () => {
+    const { gitea } = holdingToken();
+    const made: unknown[] = [];
+    server.use(http.post(HOOKS, async ({ request }) => { made.push(await request.json()); return HttpResponse.json({ id: 1 }, { status: 201 }); }));
+    await gitea.createWebhook('acme', 'shop', 'http://koala.test/webhooks/gitea/p1', 's3cret');
+    expect(made).toEqual([{ type: 'gitea', active: true, events: ['push'], config: { url: 'http://koala.test/webhooks/gitea/p1', content_type: 'json', secret: 's3cret' } }]);
+    server.use(http.post(HOOKS, () => HttpResponse.text('hook limit reached', { status: 422 })));
+    await expect(gitea.createWebhook('acme', 'shop', 'http://koala.test/webhooks/gitea/p1', 's3cret')).rejects.toMatchObject({ status: 422, message: containing('hook limit reached') });
+  });
+
+  it('removes only the hooks posting to the project\'s path, at any address, and finds none on a repository that is gone', async () => {
+    const { gitea } = holdingToken();
+    const removed: string[] = [];
+    server.use(
+      http.get(HOOKS, () => HttpResponse.json([{ id: 1, config: { url: 'http://10.0.0.5:3001/webhooks/gitea/p1' } }, { id: 2, config: { url: 'http://koala.test/webhooks/gitea/p2' } }, { id: 3, config: { url: 'http://instance.svc/webhooks/gitea/p1' } }])),
+      http.delete(`${HOOKS}/:id`, ({ params }) => { removed.push(String(params.id)); return params.id === '3' ? new HttpResponse(null, { status: 404 }) : new HttpResponse(null, { status: 204 }); }),
+    );
+    expect(await gitea.removeWebhook('acme', 'shop', 'http://koala.test/webhooks/gitea/p1')).toBe(2);
+    expect(removed).toEqual(['1', '3']);
+    server.use(http.get(`${BASE}/api/v1/repos/acme/gone/hooks`, () => new HttpResponse(null, { status: 404 })));
+    expect(await gitea.removeWebhook('acme', 'gone', 'http://koala.test/webhooks/gitea/p1')).toBe(0);
+  });
+
+  it('fails with Gitea\'s status when it cannot list or remove a hook', async () => {
+    const { gitea } = holdingToken();
+    server.use(http.get(HOOKS, () => new HttpResponse(null, { status: 503 })));
+    await expect(gitea.removeWebhook('acme', 'shop', 'http://koala.test/webhooks/gitea/p1')).rejects.toMatchObject({ status: 503, message: 'Failed to list the webhooks of "acme/shop": HTTP 503' });
+    server.use(
+      http.get(HOOKS, () => HttpResponse.json([{ id: 1, config: { url: 'http://koala.test/webhooks/gitea/p1' } }])),
+      http.delete(`${HOOKS}/1`, () => new HttpResponse(null, { status: 403 })),
+    );
+    await expect(gitea.removeWebhook('acme', 'shop', 'http://koala.test/webhooks/gitea/p1')).rejects.toMatchObject({ status: 403 });
+  });
+});
+
+describe('the bot\'s build tokens', () => {
+  const TOKENS = `${BASE}/api/v1/users/provisioning-bot/tokens`;
+
+  it('mints a build token by the admin password that reads repositories and writes packages', async () => {
+    const { gitea } = setUp();
+    writeData('.gitea-admin-password', 'admin-pass');
+    const asked: { auth: string | null; body: unknown }[] = [];
+    server.use(http.post(TOKENS, async ({ request }) => { asked.push({ auth: request.headers.get('authorization'), body: await request.json() }); return HttpResponse.json({ sha1: 'minted' }, { status: 201 }); }));
+    const token = await gitea.createDeployToken();
+    expect(token).toEqual({ name: matching(/^build-[0-9a-f]{8}$/), token: 'minted' });
+    expect(asked).toEqual([{ auth: ADMIN, body: { name: token.name, scopes: ['read:repository', 'write:package'] } }]);
+    server.use(http.post(TOKENS, () => HttpResponse.text('name taken', { status: 422 })));
+    await expect(gitea.createDeployToken()).rejects.toMatchObject({ status: 422 });
+  });
+
+  it('lists every build token page by page, leaving the bot\'s other tokens out', async () => {
+    const { gitea } = setUp();
+    writeData('.gitea-admin-password', 'admin-pass');
+    const pages: string[] = [];
+    const first = Array.from({ length: 50 }, (_, index) => ({ name: index % 2 ? `build-${index}` : `koala-${index}` }));
+    server.use(http.get(TOKENS, ({ request }) => { const page = new URL(request.url).searchParams.get('page')!; pages.push(page); return HttpResponse.json(page === '1' ? first : [{ name: 'build-last' }]); }));
+    const names = await gitea.buildTokenNames();
+    expect(pages).toEqual(['1', '2']);
+    expect(names).toHaveLength(26);
+    expect(names.every((name) => name.startsWith('build-'))).toBe(true);
+    expect(names.at(-1)).toBe('build-last');
+    server.use(http.get(TOKENS, () => new HttpResponse(null, { status: 500 })));
+    await expect(gitea.buildTokenNames()).rejects.toMatchObject({ status: 500, message: 'Gitea would not list the build tokens: HTTP 500' });
+  });
+
+  it('revokes a build token, taking one already gone as revoked', async () => {
+    const { gitea } = setUp();
+    writeData('.gitea-admin-password', 'admin-pass');
+    let status = 204;
+    const revoked: string[] = [];
+    server.use(http.delete(`${TOKENS}/:name`, ({ params }) => { revoked.push(String(params.name)); return new HttpResponse(null, { status }); }));
+    await gitea.revokeToken('build-1');
+    status = 404;
+    await gitea.revokeToken('build-2');
+    expect(revoked).toEqual(['build-1', 'build-2']);
+    status = 403;
+    await expect(gitea.revokeToken('build-3')).rejects.toMatchObject({ status: 403, message: 'Gitea would not revoke the token build-3: HTTP 403' });
+  });
+});
+
+describe('a person\'s own tokens', () => {
+  const TOKENS = `${BASE}/api/v1/users/koala-bo/tokens`;
+  const BO = `Basic ${Buffer.from('koala-bo:bo-pass').toString('base64')}`;
+
+  it('mints a push token and a read token by the person\'s own password, each scoped to what it is for', async () => {
+    const { gitea } = setUp();
+    const asked: { auth: string | null; body: { name: string; scopes: string[] } }[] = [];
+    server.use(http.post(TOKENS, async ({ request }) => { asked.push({ auth: request.headers.get('authorization'), body: await request.json() as { name: string; scopes: string[] } }); return HttpResponse.json({ sha1: `t${asked.length}` }, { status: 201 }); }));
+    expect(await gitea.createPushToken('koala-bo', 'bo-pass')).toEqual({ name: matching(/^koala-run-/), token: 't1' });
+    expect(await gitea.createReadToken('koala-bo', 'bo-pass')).toEqual({ name: matching(/^koala-mcp-/), token: 't2' });
+    expect(asked.map(({ auth, body }) => [auth, body.scopes])).toEqual([[BO, ['write:repository']], [BO, ['read:repository', 'read:user']]]);
+    server.use(http.post(TOKENS, () => HttpResponse.text('user does not exist', { status: 404 })));
+    await expect(gitea.createPushToken('koala-bo', 'bo-pass')).rejects.toMatchObject({ status: 404, message: containing('Failed to mint token for koala-bo') });
+  });
+
+  it('revokes a person\'s token by their password, taking one already gone as revoked', async () => {
+    const { gitea } = setUp();
+    let status = 204;
+    const heard: string[] = [];
+    server.use(http.delete(`${TOKENS}/:name`, ({ request, params }) => { heard.push(`${String(params.name)} ${request.headers.get('authorization')}`); return status === 401 ? HttpResponse.text('wrong password', { status }) : new HttpResponse(null, { status }); }));
+    await gitea.revokeUserToken('koala-bo', 'bo-pass', 'koala-run-1');
+    status = 404;
+    await gitea.revokeUserToken('koala-bo', 'bo-pass', 'koala-run-2');
+    expect(heard).toEqual([`koala-run-1 ${BO}`, `koala-run-2 ${BO}`]);
+    status = 401;
+    await expect(gitea.revokeUserToken('koala-bo', 'bo-pass', 'koala-run-3')).rejects.toMatchObject({ status: 401, message: containing('wrong password') });
+  });
+});
+
+describe('a person\'s repository, as the bot keeps it', () => {
+  const REPO = `${BASE}/api/v1/repos/koala-bo/shop`;
+
+  it('writes a file only where there is none, saying whether it wrote', async () => {
+    const { gitea } = setUp();
+    writeData('.gitea-admin-password', 'admin-pass');
+    const written: unknown[] = [];
+    server.use(
+      http.get(`${REPO}/contents/README.md`, () => HttpResponse.json({ path: 'README.md' })),
+      http.get(`${REPO}/contents/.gitignore`, () => new HttpResponse(null, { status: 404 })),
+      http.post(`${REPO}/contents/.gitignore`, async ({ request }) => { written.push(await request.json()); return HttpResponse.json({}, { status: 201 }); }),
+    );
+    expect(await gitea.ensureFile('koala-bo', 'shop', 'README.md', '# shop', 'Add README')).toBe(false);
+    expect(await gitea.ensureFile('koala-bo', 'shop', '.gitignore', 'node_modules/\n', 'Add .gitignore')).toBe(true);
+    expect(written).toEqual([{ content: Buffer.from('node_modules/\n').toString('base64'), message: 'Add .gitignore' }]);
+    server.use(http.post(`${REPO}/contents/.gitignore`, () => HttpResponse.text('repo archived', { status: 423 })));
+    await expect(gitea.ensureFile('koala-bo', 'shop', '.gitignore', 'x', 'm')).rejects.toMatchObject({ status: 423, message: containing('repo archived') });
+  });
+
+  it('makes a person\'s repository with a .gitignore, or empty with none, and says why when Gitea refuses', async () => {
+    const { gitea } = setUp();
+    writeData('.gitea-admin-password', 'admin-pass');
+    const asked: unknown[] = [];
+    const ignored: string[] = [];
+    server.use(
+      http.post(`${BASE}/api/v1/admin/users/koala-bo/repos`, async ({ request }) => { const body = await request.json() as { name: string }; asked.push(body); return HttpResponse.json({ clone_url: `http://gitea.test/koala-bo/${body.name}.git`, full_name: `koala-bo/${body.name}` }, { status: 201 }); }),
+      http.get(`${BASE}/api/v1/repos/koala-bo/:name/contents/.gitignore`, () => new HttpResponse(null, { status: 404 })),
+      http.post(`${BASE}/api/v1/repos/koala-bo/:name/contents/.gitignore`, ({ params }) => { ignored.push(String(params.name)); return HttpResponse.json({}, { status: 201 }); }),
+    );
+    expect(await gitea.createRepoForUser('koala-bo', 'shop', { description: 'the shop' })).toEqual({ fullName: 'koala-bo/shop', cloneUrl: 'http://gitea.test/koala-bo/shop.git' });
+    expect(await gitea.createRepoForUser('koala-bo', 'moved', { empty: true })).toEqual({ fullName: 'koala-bo/moved', cloneUrl: 'http://gitea.test/koala-bo/moved.git' });
+    expect(asked).toEqual([{ name: 'shop', private: true, description: 'the shop', auto_init: true }, { name: 'moved', private: true, auto_init: false }]);
+    expect(ignored).toEqual(['shop']);
+    server.use(http.post(`${BASE}/api/v1/admin/users/koala-bo/repos`, () => HttpResponse.text('repository already exists', { status: 409 })));
+    await expect(gitea.createRepoForUser('koala-bo', 'shop')).rejects.toMatchObject({ status: 409, message: containing('repository already exists') });
+  });
+
+  it('says a branch is not there, naming every file missing, and counts an empty file as missing', async () => {
+    const { gitea } = setUp();
+    writeData('.gitea-admin-password', 'admin-pass');
+    server.use(
+      http.get(`${REPO}/branches/gone`, () => new HttpResponse(null, { status: 404 })),
+      http.get(`${REPO}/branches/main`, () => HttpResponse.json({ name: 'main' })),
+      http.get(`${REPO}/contents/Dockerfile`, () => HttpResponse.json({ size: 40 })),
+      http.get(`${REPO}/contents/empty.txt`, () => HttpResponse.json({ size: 0 })),
+      http.get(`${REPO}/contents/odoo/__manifest__.py`, () => new HttpResponse(null, { status: 404 })),
+    );
+    const paths = ['Dockerfile', 'empty.txt', 'odoo/__manifest__.py'];
+    expect(await gitea.inspectBranch('koala-bo', 'shop', 'gone', paths)).toEqual({ exists: false, found: [], missing: paths });
+    expect(await gitea.inspectBranch('koala-bo', 'shop', 'main', paths)).toEqual({ exists: true, found: ['Dockerfile'], missing: ['empty.txt', 'odoo/__manifest__.py'] });
+    server.use(http.get(`${REPO}/contents/Dockerfile`, () => new HttpResponse(null, { status: 500 })));
+    await expect(gitea.inspectBranch('koala-bo', 'shop', 'main', paths)).rejects.toMatchObject({ status: 500, message: 'Gitea would not say whether koala-bo/shop has Dockerfile on main (HTTP 500)' });
+    server.use(http.get(`${REPO}/branches/main`, () => new HttpResponse(null, { status: 502 })));
+    await expect(gitea.inspectBranch('koala-bo', 'shop', 'main', paths)).rejects.toMatchObject({ status: 502 });
+  });
+
+  it('finds a repository or answers none, and deletes one or a branch of it, taking what is already gone as deleted', async () => {
+    const { gitea } = holdingToken();
+    const deleted: string[] = [];
+    server.use(
+      http.get(REPO, () => HttpResponse.json({ name: 'shop' })),
+      http.get(`${BASE}/api/v1/repos/koala-bo/gone`, () => new HttpResponse(null, { status: 404 })),
+      http.delete(REPO, () => { deleted.push('shop'); return new HttpResponse(null, { status: 204 }); }),
+      http.delete(`${BASE}/api/v1/repos/koala-bo/gone`, () => { deleted.push('gone'); return new HttpResponse(null, { status: 404 }); }),
+      http.delete(`${REPO}/branches/*`, ({ request }) => { deleted.push(new URL(request.url).pathname.split('/branches/')[1]!); return new HttpResponse(null, { status: 204 }); }),
+    );
+    expect(await gitea.findRepo('koala-bo', 'shop')).toEqual({ owner: 'koala-bo', name: 'shop' });
+    expect(await gitea.findRepo('koala-bo', 'gone')).toBeNull();
+    await gitea.deleteRepo('koala-bo', 'shop');
+    await gitea.deleteRepo('koala-bo', 'gone');
+    await gitea.deleteBranch('koala-bo', 'shop', 'story/a b');
+    expect(deleted).toEqual(['shop', 'gone', 'story/a%20b']);
+  });
+
+  it('fails with Gitea\'s status when it cannot look up or delete', async () => {
+    const { gitea } = holdingToken();
+    server.use(
+      http.get(REPO, () => new HttpResponse(null, { status: 503 })),
+      http.delete(REPO, () => new HttpResponse(null, { status: 403 })),
+      http.delete(`${REPO}/branches/main`, () => new HttpResponse(null, { status: 403 })),
+    );
+    await expect(gitea.findRepo('koala-bo', 'shop')).rejects.toMatchObject({ status: 503, message: 'Could not look up koala-bo/shop: HTTP 503' });
+    await expect(gitea.deleteRepo('koala-bo', 'shop')).rejects.toMatchObject({ status: 403, message: 'Could not delete koala-bo/shop: HTTP 403' });
+    await expect(gitea.deleteBranch('koala-bo', 'shop', 'main')).rejects.toMatchObject({ status: 403, message: 'Could not delete main of koala-bo/shop: HTTP 403' });
+  });
+
+  it('deletes a person with what they own, answering whether there was one', async () => {
+    const { gitea } = holdingToken();
+    const asked: string[] = [];
+    let status = 204;
+    server.use(http.delete(`${BASE}/api/v1/admin/users/koala-bo`, ({ request }) => { asked.push(new URL(request.url).search); return status === 500 ? HttpResponse.text('database locked', { status }) : new HttpResponse(null, { status }); }));
+    expect(await gitea.deleteUser('koala-bo')).toBe(true);
+    status = 404;
+    expect(await gitea.deleteUser('koala-bo')).toBe(false);
+    expect(asked).toEqual(['?purge=true', '?purge=true']);
+    status = 500;
+    await expect(gitea.deleteUser('koala-bo')).rejects.toMatchObject({ status: 500, message: containing('database locked') });
+  });
+
+  it('lists a repository\'s pull requests, open and closed', async () => {
+    const { gitea } = holdingToken();
+    const asked: string[] = [];
+    server.use(http.get(`${REPO}/pulls`, ({ request }) => { asked.push(new URL(request.url).search); return HttpResponse.json([{ number: 3, state: 'closed', merged: true, head: { ref: 'story/a' }, base: { ref: 'main' } }]); }));
+    expect(await gitea.pullRequests('koala-bo', 'shop')).toMatchObject([{ number: 3 }]);
+    expect(asked).toEqual(['?state=all&limit=50']);
+    server.use(http.get(`${REPO}/pulls`, () => new HttpResponse(null, { status: 502 })));
+    await expect(gitea.pullRequests('koala-bo', 'shop')).rejects.toMatchObject({ status: 502, message: 'Gitea would not list the pull requests of koala-bo/shop (HTTP 502)' });
+  });
+});
+
+describe('reading a repository\'s files', () => {
+  const REPO = `${BASE}/api/v1/repos/koala-bo/shop`;
+  const TREE = { tree: [{ path: 'odoo', type: 'tree', sha: 't1' }, { path: 'odoo/models.py', type: 'blob', sha: 'b1' }, { path: 'README.md', type: 'blob', sha: 'b2' }] };
+
+  it('lists a commit\'s files and their hashes, folders left out, and no files where the ref is unknown', async () => {
+    const { gitea } = holdingToken();
+    server.use(
+      http.get(`${REPO}/git/trees/main`, () => HttpResponse.json(TREE)),
+      http.get(`${REPO}/git/trees/nowhere`, () => new HttpResponse(null, { status: 404 })),
+      http.get(`${REPO}/git/trees/bad`, () => new HttpResponse(null, { status: 400 })),
+    );
+    expect(await gitea.listPaths('koala-bo', 'shop', 'main')).toEqual(['odoo/models.py', 'README.md']);
+    expect(await gitea.listPaths('koala-bo', 'shop', 'nowhere')).toEqual([]);
+    expect(await gitea.listPaths('koala-bo', 'shop', 'bad')).toEqual([]);
+    expect([...(await gitea.fileHashes('koala-bo', 'shop', 'main'))]).toEqual([['odoo/models.py', 'b1'], ['README.md', 'b2']]);
+    await expect(gitea.fileHashes('koala-bo', 'shop', 'nowhere')).rejects.toMatchObject({ status: 404 });
+  });
+
+  it('refuses a listing Gitea cut short rather than answering part of it, and fails with Gitea\'s status', async () => {
+    const { gitea } = holdingToken();
+    server.use(http.get(`${REPO}/git/trees/main`, () => HttpResponse.json({ ...TREE, truncated: true })));
+    await expect(gitea.listPaths('koala-bo', 'shop', 'main')).rejects.toThrow('"koala-bo/shop" at main has more files than one listing returns');
+    await expect(gitea.fileHashes('koala-bo', 'shop', 'main')).rejects.toThrow('has more files than one listing returns');
+    server.use(http.get(`${REPO}/git/trees/main`, () => new HttpResponse(null, { status: 503 })));
+    await expect(gitea.listPaths('koala-bo', 'shop', 'main')).rejects.toMatchObject({ status: 503 });
+  });
+
+  it('reads a file\'s text at a ref, answers none for one that is not there, and fails with Gitea\'s status otherwise', async () => {
+    const { gitea } = holdingToken();
+    const asked: string[] = [];
+    server.use(
+      http.get(`${REPO}/raw/*`, ({ request }) => {
+        const url = new URL(request.url);
+        asked.push(`${url.pathname.split('/raw/')[1]}${url.search}`);
+        if (url.pathname.endsWith('missing.txt')) return new HttpResponse(null, { status: 404 });
+        if (url.pathname.endsWith('locked.txt')) return new HttpResponse(null, { status: 500 });
+        return HttpResponse.text('the text');
+      }),
+    );
+    expect(await gitea.getRawFile('koala-bo', 'shop', 'odoo/models.py', 'story/a')).toBe('the text');
+    expect(await gitea.getRawFile('koala-bo', 'shop', 'missing.txt')).toBeNull();
+    await expect(gitea.getRawFile('koala-bo', 'shop', 'locked.txt')).rejects.toMatchObject({ status: 500, message: 'Failed to fetch "locked.txt" from "koala-bo/shop": HTTP 500' });
+    expect(asked).toEqual(['odoo/models.py?ref=story%2Fa', 'missing.txt', 'locked.txt']);
+  });
+});
+
+describe('a person\'s files, read and written with their own token', () => {
+  const REPO = `${BASE}/api/v1/repos/koala-bo/shop`;
+  const encoded = (text: string) => Buffer.from(text).toString('base64');
+
+  it('lists a folder as files and folders, a file alone as itself, and nothing where there is no folder', async () => {
+    const { gitea } = setUp();
+    const auths: (string | null)[] = [];
+    server.use(
+      http.get(`${REPO}/contents`, ({ request }) => { auths.push(request.headers.get('authorization')); return HttpResponse.json([{ path: 'odoo', name: 'odoo', type: 'dir' }, { path: 'README.md', name: 'README.md', type: 'file', size: 12 }]); }),
+      http.get(`${REPO}/contents/README.md`, () => HttpResponse.json({ path: 'README.md', name: 'README.md', type: 'file', size: 12 })),
+      http.get(`${REPO}/contents/gone`, () => new HttpResponse(null, { status: 404 })),
+      http.get(`${REPO}/contents/locked`, () => new HttpResponse(null, { status: 500 })),
+    );
+    expect(await gitea.listDirectory('bo-token', 'koala-bo', 'shop', '')).toEqual([{ path: 'odoo', name: 'odoo', type: 'dir' }, { path: 'README.md', name: 'README.md', type: 'file', size: 12 }]);
+    expect(await gitea.listDirectory('bo-token', 'koala-bo', 'shop', 'README.md')).toEqual([{ path: 'README.md', name: 'README.md', type: 'file', size: 12 }]);
+    expect(await gitea.listDirectory('bo-token', 'koala-bo', 'shop', 'gone')).toEqual([]);
+    await expect(gitea.listDirectory('bo-token', 'koala-bo', 'shop', 'locked')).rejects.toMatchObject({ status: 500, message: 'Failed to list "locked" in "koala-bo/shop": HTTP 500' });
+    expect(auths).toEqual(['token bo-token']);
+  });
+
+  it('reads a file\'s text and hash, answers none for one not there, and refuses a folder', async () => {
+    const { gitea } = setUp();
+    server.use(
+      http.get(`${REPO}/contents/README.md`, () => HttpResponse.json({ path: 'README.md', content: encoded('# shop'), sha: 'abc', encoding: 'base64', type: 'file' })),
+      http.get(`${REPO}/contents/plain.txt`, () => HttpResponse.json({ path: 'plain.txt', content: 'as is', sha: 'def', encoding: '', type: 'file' })),
+      http.get(`${REPO}/contents/odoo`, () => HttpResponse.json({ path: 'odoo', content: '', sha: 't', encoding: '', type: 'dir' })),
+      http.get(`${REPO}/contents/gone`, () => new HttpResponse(null, { status: 404 })),
+    );
+    expect(await gitea.getFileContent('bo-token', 'koala-bo', 'shop', 'README.md')).toEqual({ path: 'README.md', content: '# shop', sha: 'abc' });
+    expect(await gitea.getFileContent('bo-token', 'koala-bo', 'shop', 'plain.txt')).toEqual({ path: 'plain.txt', content: 'as is', sha: 'def' });
+    expect(await gitea.getFileContent('bo-token', 'koala-bo', 'shop', 'gone')).toBeNull();
+    await expect(gitea.getFileContent('bo-token', 'koala-bo', 'shop', 'odoo')).rejects.toThrow('"odoo" is a directory, not a file.');
+  });
+
+  it('updates and deletes a file against the hash it was read at, refusing one changed since as a conflict', async () => {
+    const { gitea } = setUp();
+    const sent: unknown[] = [];
+    let status = 200;
+    const answer = async (request: Request) => { sent.push({ method: request.method, body: await request.json() }); return status === 200 ? HttpResponse.json({ content: { sha: 'new-sha' } }) : HttpResponse.text('sha does not match', { status }); };
+    server.use(http.put(`${REPO}/contents/README.md`, ({ request }) => answer(request)), http.delete(`${REPO}/contents/README.md`, ({ request }) => answer(request)));
+    expect(await gitea.updateFile('bo-token', 'koala-bo', 'shop', 'README.md', '# shop!', 'Edit README', 'old-sha', 'story/a')).toEqual({ sha: 'new-sha' });
+    await gitea.deleteFile('bo-token', 'koala-bo', 'shop', 'README.md', 'Remove README', 'new-sha');
+    expect(sent).toEqual([
+      { method: 'PUT', body: { content: encoded('# shop!'), message: 'Edit README', sha: 'old-sha', branch: 'story/a' } },
+      { method: 'DELETE', body: { message: 'Remove README', sha: 'new-sha' } },
+    ]);
+    for (const conflict of [409, 422]) {
+      status = conflict;
+      await expect(gitea.updateFile('bo-token', 'koala-bo', 'shop', 'README.md', 'x', 'm', 'old-sha')).rejects.toBeInstanceOf(GiteaConflictError);
+      await expect(gitea.deleteFile('bo-token', 'koala-bo', 'shop', 'README.md', 'm', 'old-sha')).rejects.toBeInstanceOf(GiteaConflictError);
+    }
+    status = 500;
+    await expect(gitea.updateFile('bo-token', 'koala-bo', 'shop', 'README.md', 'x', 'm', 'old-sha')).rejects.toMatchObject({ status: 500, message: containing('Failed to update "README.md" in "koala-bo/shop"') });
+    await expect(gitea.deleteFile('bo-token', 'koala-bo', 'shop', 'README.md', 'm', 'old-sha')).rejects.toMatchObject({ status: 500, message: containing('Failed to delete "README.md" from "koala-bo/shop"') });
   });
 });
