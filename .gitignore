@@ -119,3 +119,6 @@ tests/.gate-checks.json
 /tests/.dev-stack.log
 
 .stryker-tmp/
+
+# Generated codebase knowledge graph (kept locally, not tracked in git)
+/graphify-out/
