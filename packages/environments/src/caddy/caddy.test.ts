@@ -1,9 +1,13 @@
+import { existsSync, readFileSync } from 'node:fs';
+import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { failureOf } from '@koala/engine-core/failures';
+import { fakeCommands } from '@koala/provision/testing';
 import { runCaddyFolder, testCaddyPlace } from '../../testing/caddy-place.js';
+import { scratch } from '../../testing/scratch.js';
 import { checkoutKey, runFolder } from '../run.js';
-import { adminFailureOf, caddyAnswers, caddyContainer, caddyPlaceOf } from './caddy.js';
+import { adminFailureOf, caddy, caddyAnswers, caddyContainer, caddyPlaceOf, caddyWipe, ROOT_CADDY_FOLDERS } from './caddy.js';
 
 const longSocket = join('/tmp', 'x'.repeat(100), 'admin', 'admin.sock');
 
@@ -58,5 +62,67 @@ describe('what Caddy\'s admin answers ask of a wait', () => {
     const failure = failureOf(await caddyAnswers({ socket: longSocket })().then(() => undefined, (err: unknown) => err));
     expect(failure.kind).toBe('final');
     expect(failure.reason).toContain(longSocket);
+  });
+});
+
+const { folder } = scratch('koala-caddy-', {});
+const quiet = { line: () => undefined };
+
+const dockerWith = (state?: string) => fakeCommands((command) => {
+  if (command.args?.[0] !== 'inspect') return {};
+  return state === undefined ? { code: 1, stderr: 'No such object' } : { stdout: `${state} 0\n` };
+});
+
+async function placed() {
+  const at = await folder();
+  const caddyfile = join(at, 'Caddyfile.source');
+  await writeFile(caddyfile, '{\n  admin unix//run/caddy-admin/admin.sock|0660\n}\n');
+  return testCaddyPlace(join(at, 'caddy'), { caddyfile, tls: 'tls internal\n', env: { INGRESS_DOMAIN: 'people.test' } });
+}
+
+describe('root\'s Caddy in a container of a test run\'s own', () => {
+  it('is started with its config and certificate laid out in its folder and every folder mounted where Caddy reads it', async () => {
+    const place = await placed();
+    const commands = dockerWith();
+    await caddyContainer(place).start({ commands }, quiet);
+    for (const inner of ROOT_CADDY_FOLDERS) expect(existsSync(join(place.folder, inner))).toBe(true);
+    expect(readFileSync(join(place.folder, 'Caddyfile'), 'utf8')).toBe(readFileSync(place.caddyfile, 'utf8'));
+    expect(readFileSync(join(place.folder, 'tls', 'koala.caddy'), 'utf8')).toBe('tls internal\n');
+    const run = commands.ran.find((command) => command.args?.[0] === 'run')?.args ?? [];
+    expect(run).toEqual(expect.arrayContaining(['--name', place.name, '-e', 'INGRESS_DOMAIN=people.test', '--network', 'none']));
+    expect(run).toEqual(expect.arrayContaining([
+      '-v', `${join(place.folder, 'Caddyfile')}:/etc/caddy/Caddyfile:ro,z`,
+      '-v', `${join(place.folder, 'tls')}:/etc/caddy/tls:ro,z`,
+      '-v', `${join(place.folder, 'admin')}:/run/caddy-admin:z`,
+      '-v', `${join(place.folder, 'log')}:/var/log/caddy:z`,
+    ]));
+    expect(run.slice(-7)).toEqual([place.image, 'caddy', 'run', '--adapter', 'caddyfile', '--config', '/etc/caddy/Caddyfile']);
+  });
+
+  it('is refused when its environment is not a JSON object of strings, saying so', async () => {
+    const place = { ...await placed(), env: '{"INGRESS_DOMAIN":1}' };
+    expect(() => caddyContainer(place)).toThrow('a Caddy container\'s env is a JSON object of strings; {"INGRESS_DOMAIN":1} is not');
+  });
+
+  it('is removed, through the step its recorded place describes, with its container and its folder', async () => {
+    const place = await placed();
+    await caddyContainer(place).start({ commands: dockerWith() }, quiet);
+    const commands = dockerWith('running');
+    const said: string[] = [];
+    await caddy.step(place).remove({ commands }, { line: (text) => { said.push(text); } });
+    expect(commands.ran.map((command) => command.args?.slice(0, 1)[0])).toEqual(['inspect', 'stop', 'rm']);
+    expect(commands.ran.at(-1)?.args).toEqual(['rm', '--volumes', place.name]);
+    expect(existsSync(place.folder)).toBe(false);
+    expect(said).toEqual([`removed the container ${place.name} and ${place.folder}`]);
+  });
+});
+
+describe('wiping people\'s routes from root\'s Caddy', () => {
+  it('is refused for an empty stamp, which would remove every route, and touches none', async () => {
+    const routes = await folder();
+    await writeFile(join(routes, 'k1234-app.caddy'), 'kept\n');
+    const wipe = caddyWipe({ admin: () => ({ socket: join(routes, 'admin.sock') }), caddyfile: join(routes, 'Caddyfile'), routes: [routes] });
+    await expect(wipe({}, quiet, { mark: '' })).rejects.toThrow('a wipe scoped by an empty stamp would remove every route; name the stamp, or no scope to wipe everything');
+    expect(existsSync(join(routes, 'k1234-app.caddy'))).toBe(true);
   });
 });
