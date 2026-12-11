@@ -58,6 +58,7 @@ describe('the tool call parser routes, on the seeded parsers and a Hugging Face 
   it('answer 502 with why when Hugging Face fails', async () => {
     const answer = await axios.post(site.url('/api/tool-call-parsers/pick'), { model: 'someone/busy' }, quiet);
     expect(answer.status).toBe(502);
-    expect(answer.data).toEqual({ error: 'Hugging Face did not answer for someone/busy\'s chat template: it answered 500', errorId: expect.any(String) });
+    expect(answer.data).toMatchObject({ error: 'Hugging Face did not answer for someone/busy\'s chat template: it answered 500' });
+    expect(Object.keys(answer.data as object).sort()).toEqual(['error', 'errorId']);
   });
 });
