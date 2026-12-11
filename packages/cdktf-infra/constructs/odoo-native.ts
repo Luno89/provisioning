@@ -11,7 +11,7 @@ export interface OdooNativeConfig extends VpnConfig {
   readonly edgeAuthSecret?: string;
 }
 
-export const ODOO_IMAGE = "library/odoo:18.0@sha256:580af0e1c1d7bd791bb085400faaf1d56be091ea91a8d0706fb73b5fa876c174";
+export const ODOO_IMAGE = "library/odoo:20.0@sha256:d6055b1c76fab523e9e441c8ce89d8392c634a18f28f604ad4b4d89c9dcff11b";
 export const ODOO_DB_IMAGE = "library/postgres:16.4@sha256:e62fbf9d3e2b49816a32c400ed2dba83e3b361e6833e624024309c35d334b412";
 
 export class OdooNativeApp extends Construct {

@@ -16,7 +16,7 @@ const catalogueFixture: CatalogueEntry[] = [
       native: { webRepo: '', webTag: '', dbRepo: '', dbTag: '' },
       hasDatabase: true,
       strategies: ['native'],
-      pinned: 'Odoo 18.0',
+      pinned: 'Odoo 20.0',
     },
   },
   {
@@ -349,7 +349,7 @@ describe('the image an app with a pinned build is offered', () => {
     await user.selectOptions(screen.getByLabelText(/application type/i), 'odoo');
     await user.selectOptions(screen.getByRole('combobox', { name: /cluster/i }), 'c1');
     for (let step = 0; step < 2; step++) await user.click(screen.getByRole('button', { name: /^Next/ }));
-    expect(screen.getByText('Runs Odoo 18.0, the build Koala pins.')).toBeInTheDocument();
+    expect(screen.getByText('Runs Odoo 20.0, the build Koala pins.')).toBeInTheDocument();
     expect(screen.queryByLabelText(/Docker Repository/)).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: /^Next/ }));
     expect(screen.queryByText('Component: Database')).not.toBeInTheDocument();

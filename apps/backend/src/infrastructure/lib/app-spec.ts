@@ -503,7 +503,7 @@ export const NATIVE_APP_UI_DEFAULTS: Record<string, AppUiDefaults> = {
     native: BLANK_IMAGE,
     hasDatabase: true,
     strategies: ['native'],
-    pinned: 'Odoo 18.0',
+    pinned: 'Odoo 20.0',
   },
   wordpress: {
     helm: { webRepo: 'bitnamilegacy/wordpress', webTag: 'latest', dbRepo: 'bitnamilegacy/mariadb', dbTag: 'latest' },

@@ -16,7 +16,7 @@ vi.mock('../../api/deployments', async (importOriginal) => ({
   useResourcePlan: vi.fn(() => ({ data: undefined })),
   useInitialLogs: vi.fn(() => ({ data: undefined })),
   getAppSignIn: vi.fn(async () => [{ describe: 'The Hermes dashboard', login: 'admin', password: 'made-for-this-app' }]),
-  useAppCatalogue: vi.fn(() => ({ data: [{ id: 'odoo', deploysFromSpec: false, uiDefaults: { native: { webRepo: '', webTag: '', dbRepo: '', dbTag: '' }, hasDatabase: true, strategies: ['native'], pinned: 'Odoo 18.0' } }], isLoading: false })),
+  useAppCatalogue: vi.fn(() => ({ data: [{ id: 'odoo', deploysFromSpec: false, uiDefaults: { native: { webRepo: '', webTag: '', dbRepo: '', dbTag: '' }, hasDatabase: true, strategies: ['native'], pinned: 'Odoo 20.0' } }], isLoading: false })),
 }));
 vi.mock('../../../models/api', async (importOriginal) => ({
   ...(await importOriginal<typeof modelsApi>()),
@@ -226,7 +226,7 @@ describe('the image of an app whose build Koala pins', () => {
   it('says which build Odoo runs, offers no image or database image to change, and saves none', async () => {
     const patched = vi.spyOn(deploymentsApi, 'patchDeploymentConfig').mockResolvedValue({} as never);
     const { user } = setup(deployment({ appType: 'odoo' }), 'storage');
-    expect(screen.getByText('Runs Odoo 18.0, the build Koala pins.')).toBeInTheDocument();
+    expect(screen.getByText('Runs Odoo 20.0, the build Koala pins.')).toBeInTheDocument();
     expect(screen.queryByText('Docker Repository')).toBeNull();
     expect(screen.queryByText('Database Repository')).toBeNull();
     await user.click(screen.getByRole('button', { name: /Save & Restart/ }));

@@ -3,7 +3,7 @@ import { nextStep, prevStep, isModelApp, hasDatabase, FIRST_STEP, LAST_STEP } fr
 import type { CatalogueEntry } from '../../api/deployments'
 
 const catalogue: CatalogueEntry[] = [
-  { id: 'odoo', deploysFromSpec: false, uiDefaults: { hasDatabase: true, pinned: 'Odoo 18.0' } },
+  { id: 'odoo', deploysFromSpec: false, uiDefaults: { hasDatabase: true, pinned: 'Odoo 20.0' } },
   { id: 'wordpress', deploysFromSpec: false, uiDefaults: { hasDatabase: true } },
   { id: 'palworld', deploysFromSpec: false, uiDefaults: { hasDatabase: false } },
   { id: 'vllm', deploysFromSpec: false, uiDefaults: { hasDatabase: false, gpuOnly: true } },
