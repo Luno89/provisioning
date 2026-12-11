@@ -111,3 +111,11 @@ export const stopsOnCtrlC = (stop: () => void): (() => void) => {
   process.once('SIGINT', stop);
   return () => { process.off('SIGINT', stop); };
 };
+
+const STOPPING_SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const;
+
+export const stopsOnSignals = (stop: (signal: string) => void): (() => void) => {
+  const handlers = STOPPING_SIGNALS.map((signal) => [signal, () => stop(signal)] as const);
+  for (const [signal, handler] of handlers) process.once(signal, handler);
+  return () => { for (const [signal, handler] of handlers) process.off(signal, handler); };
+};

@@ -20,6 +20,7 @@ export interface RootLinkOptions {
   onPlaceKoala?: ((raw: unknown) => boolean) | undefined;
   onStopKoala?: ((raw: unknown) => void) | undefined;
   onReplaceKey?: ((offer: KeyReplacement) => Promise<void>) | undefined;
+  onConnect?: (() => void) | undefined;
   say: (line: string) => void;
   connect?: ((url: string, options: Parameters<typeof io>[1]) => Socket) | undefined;
   again?: Reopening | undefined;
@@ -55,6 +56,7 @@ export function linkToRoot(options: RootLinkOptions): RootLink {
 
   socket.on('connect', () => {
     say(`connected to root at ${options.rootUrl}`);
+    options.onConnect?.();
     void options.meshIp().then((ip) => { if (ip) send('machine:mesh', { ip }); });
   });
   let removal: Promise<{ uninstalled: true } | { uninstalled: false; problem: string }> | undefined;

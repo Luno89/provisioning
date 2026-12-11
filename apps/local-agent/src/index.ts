@@ -11,14 +11,15 @@ import { installAgent } from './agent-install.js';
 import { setUpAgents, type AdapterChoice } from './agent-setup.js';
 import { askFolder, askNoByDefault, askOnTerminal } from './terminal-ask.js';
 import { localCommands } from '@koala/provision';
-import { localJoinHost, stopsOnCtrlC } from './join/host.js';
+import { localJoinHost, stopsOnCtrlC, stopsOnSignals } from './join/host.js';
 import { runJoin } from './join/join.js';
 import { ExternalAgentSessions } from './external-agents.js';
 import { startWork, type AgentPlace } from './agent-work.js';
+import { IdleGate } from './idle-gate.js';
 import { whenRootNamesKoala } from './koala-access.js';
 import { forgetThisMachine, meshIp, removeThisMachine, rootRemoval, startOver, stopThisMachine } from './machine-removal.js';
 import { hostCluster, metricsClientInto, startIfWanted } from './machine-cluster.js';
-import { koalaPlacements, ownValuesFile } from './koala-install.js';
+import { installNoteFile, installNotesAt, koalaPlacements, ownValuesFile } from './koala-install.js';
 import { useDependencyHttp } from '@koala/engine-core/http';
 import { machineClientOf } from '@koala/engine-core/root-client';
 import { serviceManagerOf } from './self-update.js';
@@ -27,6 +28,7 @@ import { ownBundle, ownVersion, readCgroup } from './agent-bundle.js';
 const AGENT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const OWN_BUNDLE = ownBundle(AGENT_DIR);
 
+const machineBusy = new IdleGate();
 const machineCluster = hostCluster(meshIp, { machineRoot: process.env.KOALA_MACHINE_ROOT || '/' });
 
 const say = (line: string) => console.log(`[koala-local-agent] ${line}`);
@@ -46,6 +48,7 @@ const thisComputer = (service: ReturnType<typeof serviceManagerOf>): AgentPlace 
   ownBundle: OWN_BUNDLE,
   service,
   cluster: machineCluster,
+  gate: machineBusy,
   discovery: (rootDir) => systemDeps(rootDir, probeAcp),
   install: installAgent,
   agentsNotSetUp: () => agentsNotSetUp(),
@@ -63,7 +66,7 @@ async function main() {
   let sessionsOf: ExternalAgentSessions | undefined;
   let working: { url: string; again: () => void } | undefined;
   const client = await heldMachineKey(configFile(), (key) => machineClientOf({ rootUrl, deviceId: config.deviceId, key }));
-  const placements = koalaPlacements({ cluster: machineCluster, helm: helmBinary(), fetch, token: () => client.token(), say, ownValues: ownValuesFile() });
+  const placements = koalaPlacements({ cluster: machineCluster, gate: machineBusy, notes: installNotesAt(installNoteFile()), helm: helmBinary(), fetch, token: () => client.token(), say, ownValues: ownValuesFile() });
   const removal = rootRemoval({ remove: removeHere, stop: () => stopThisMachine(say), closing: () => sessionsOf?.closeAll() ?? Promise.resolve(), say });
   void removal.stopped.then(() => process.exit(0));
   linkToRoot({
@@ -74,6 +77,7 @@ async function main() {
     ...removal,
     onPlaceKoala: (raw) => placements.place(raw),
     onStopKoala: (raw) => { void placements.stop(raw); },
+    onConnect: () => { void placements.connected(); },
     onReplaceKey: async (offer) => {
       await client.replaceKey(offer);
       await metricsClientInto(machineCluster);
@@ -118,6 +122,7 @@ async function joinHere(args: string[]): Promise<number> {
     node: process.execPath,
     setUpAgents: setUpAgentsIn,
     onInterrupt: stopsOnCtrlC,
+    onStop: stopsOnSignals,
   });
 }
 

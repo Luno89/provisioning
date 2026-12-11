@@ -295,7 +295,7 @@ export function instanceServiceBehaviour(make: () => Promise<Database>, start: (
       await service.report(id, token, { status: 'ready', imageTag: 'old111' });
       await service.setUpdates(id, token, { version: 'v2026.10.24' });
       const older = await service.release(id, token);
-      expect(older).toEqual({ ok: true, value: { imageTag: 'old111', chartUrl: 'https://app.example.com/api/instances/chart/old111.tgz' } });
+      expect(older).toEqual({ ok: true, value: { imageTag: 'old111', chartUrl: 'https://app.example.com/api/instances/chart/old111.tgz', askedAt: now.toISOString() } });
     });
 
     it('stays where it is once automatic updates are off, and moves to the release picked', async () => {
@@ -304,7 +304,7 @@ export function instanceServiceBehaviour(make: () => Promise<Database>, start: (
       expect(await service.setUpdates(id, token, { auto: false })).toMatchObject({ ok: true, value: { auto: false, picked: 'old111', target: 'old111' } });
       expect(await service.release(id, token)).toMatchObject({ ok: true, value: { imageTag: 'old111' } });
       expect(await service.setUpdates(id, token, { version: 'v2026.10.25' })).toMatchObject({ ok: true, value: { auto: false, picked: 'mid222', target: 'mid222' } });
-      expect(await service.release(id, token)).toEqual({ ok: true, value: { imageTag: 'mid222', chartUrl: 'https://app.example.com/api/instances/chart/mid222.tgz' } });
+      expect(await service.release(id, token)).toEqual({ ok: true, value: { imageTag: 'mid222', chartUrl: 'https://app.example.com/api/instances/chart/mid222.tgz', askedAt: now.toISOString() } });
       expect(await service.setUpdates(id, token, { auto: true })).toMatchObject({ ok: true, value: { auto: true, target: 'abc123' } });
     });
 

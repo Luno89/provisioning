@@ -245,14 +245,14 @@ export class InstanceService {
     return (await this.settings.releases?.releases()) ?? [];
   }
 
-  async release(instanceId: unknown, credential: unknown): Promise<Outcome<{ imageTag: string; chartUrl: string; digest?: string; chartSha256?: string; dataVersion?: number }>> {
+  async release(instanceId: unknown, credential: unknown): Promise<Outcome<{ imageTag: string; chartUrl: string; digest?: string; chartSha256?: string; dataVersion?: number; askedAt?: string }>> {
     const instance = await this.authenticated(instanceId, credential);
     if (!instance) return { ok: false, status: 401, error: 'unknown instance or credential' };
     const releases = await this.knownReleases();
     const imageTag = updateTarget(instance.updates ?? DEFAULT_UPDATES, instance.running, this.settings.imageTag, releases, instance.dataVersion ?? 0);
     const release = findRelease(releases, imageTag);
     const { imageDigest, chartSha256 } = pinned(release);
-    return { ok: true, value: { imageTag, chartUrl: this.chartUrlFor(imageTag), ...(imageDigest ? { digest: imageDigest } : {}), ...(chartSha256 ? { chartSha256 } : {}), ...(release?.dataVersion ? { dataVersion: release.dataVersion } : {}) } };
+    return { ok: true, value: { imageTag, chartUrl: this.chartUrlFor(imageTag), ...(imageDigest ? { digest: imageDigest } : {}), ...(chartSha256 ? { chartSha256 } : {}), ...(release?.dataVersion ? { dataVersion: release.dataVersion } : {}), ...(instance.updates?.at ? { askedAt: instance.updates.at } : {}) } };
   }
 
   private async viewOf(instance: InstanceRecord): Promise<UpdatesView> {
@@ -285,11 +285,12 @@ export class InstanceService {
       const releases = await this.knownReleases();
       const problem = pickProblem(releases, instance.running, instance.previous, change.version, instance.dataVersion ?? 0);
       if (problem) return { ok: false, status: 409, error: problem };
-      const saved = await this.save(instance, { updates: { auto: false, picked: findRelease(releases, change.version)!.imageTag } });
+      const saved = await this.save(instance, { updates: { auto: false, picked: findRelease(releases, change.version)!.imageTag, at: this.now().toISOString() } });
       return { ok: true, value: await this.viewOf(saved) };
     }
     if (change.auto === undefined) return { ok: false, status: 400, error: 'send "auto", or "version" to move to' };
-    const saved = await this.save(instance, { updates: change.auto ? { auto: true } : { auto: false, ...(instance.running ? { picked: instance.running } : {}) } });
+    const at = this.now().toISOString();
+    const saved = await this.save(instance, { updates: change.auto ? { auto: true, at } : { auto: false, at, ...(instance.running ? { picked: instance.running } : {}) } });
     return { ok: true, value: await this.viewOf(saved) };
   }
 

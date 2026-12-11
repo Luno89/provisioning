@@ -11,6 +11,7 @@ import type { Socket as ClientSocket } from 'socket.io-client';
 import { describe, expect, it, vi } from 'vitest';
 import { MACHINE_CLIENT_TOKEN } from '@koala/engine-core/machine-join';
 import { startWork, type AgentPlace } from './agent-work.js';
+import { IdleGate } from './idle-gate.js';
 import { installAgent, systemInstallDeps } from './agent-install.js';
 import { AGENT_PINS, type AgentPins } from './agent-pins.js';
 import { deviceQueue, startDeviceWorker } from './engine-worker.js';
@@ -54,6 +55,7 @@ const placeHere = (stops: Array<() => void>, pins: () => AgentPins = () => AGENT
   ownBundle: 'bundle-sha',
   service: undefined,
   cluster: noKoalaK3s,
+  gate: new IdleGate(),
   discovery: () => ({ which: async () => undefined, exists: async () => false, probe: async () => { throw new Error('nothing to probe'); } }),
   agentsNotSetUp: async () => undefined,
   startDeviceWorker,

@@ -1,5 +1,7 @@
 import { reopening } from '@koala/engine-core/reopening';
 import { describe, expect, it } from 'vitest';
+import { stoppingWith } from '@koala/engine-core/stops-with';
+import { argvOf, CommandFailed, type CommandRunner } from '@koala/provision';
 import { memoryReporter, type MemoryReporter } from '@koala/provision/testing';
 import { TAILSCALED_FAILED } from '@koala/provision';
 import { K3S_BINARY, K3S_MARKER, K3S_RESET, K3S_UNINSTALL } from '../machine-cluster.js';
@@ -463,6 +465,60 @@ describe('a join that fails', () => {
     expect(ran.code).toBe(1);
     expect(ran.said).toContain('Tailscale gives this machine no private address, so Koala could not reach its cluster');
     expect(world.files.has(K3S_CONFIG)).toBe(false);
+  });
+});
+
+describe('a join that ends on this machine before it finishes', () => {
+  it('stops the command running when it is stopped on this machine, tells root the stage it stopped in, naming the signal, and runs no step after', async () => {
+    const world = machine({ files: { '/etc/os-release': UBUNTU }, executables: ['/usr/bin/systemctl'] });
+    const told = memoryReporter();
+    let stop: (signal: string) => void = () => undefined;
+    let inK3s = false;
+    let killed = false;
+    let released = false;
+    const commands: CommandRunner = {
+      run: async (command, progress) => {
+        if (!inK3s || !command.sudo) return world.commands.run(command, progress);
+        inK3s = false;
+        const stopping = stoppingWith();
+        if (!stopping) throw new Error('the step\'s command was started outside the join\'s stop');
+        const ended = new Promise<never>((_, fail) => { stopping.addEventListener('abort', () => { killed = true; fail(new CommandFailed(argvOf(command), { signal: 'SIGKILL' }, [])); }, { once: true }); });
+        stop('SIGHUP');
+        return ended;
+      },
+    };
+    const ran = await join(world, ['--yes', 'the-code'], {}, {
+      commands,
+      onStop: (stopped) => { stop = stopped; return () => { released = true; }; },
+      rootReporter: () => ({ ...told, started: async (step) => { await told.started(step); if (step.id === 'k3s') inK3s = true; } }),
+    });
+    expect(ran.code).toBe(130);
+    expect(killed).toBe(true);
+    expect(ran.said).toContain('stopped: the join was stopped on this machine (SIGHUP) before it finished');
+    expect(statesOf(told).slice(-2)).toEqual(['k3s started', 'k3s failed']);
+    expect(told.reported.at(-1)).toMatchObject({ kind: 'failed', id: 'k3s', why: 'the join was stopped on this machine (SIGHUP) before it finished' });
+    expect(world.files.has(`${HOME}/.local/share/koala/bin/helm`)).toBe(false);
+    expect(released).toBe(true);
+  });
+
+  it('ends before any step starts when it is stopped while it plans, telling root nothing', async () => {
+    const world = machine({ files: { '/etc/os-release': UBUNTU }, executables: ['/usr/bin/systemctl'] });
+    const ran = await join(world, ['--yes', 'the-code'], {}, { onStop: (stopped) => { stopped('SIGINT'); return () => undefined; } });
+    expect(ran.code).toBe(130);
+    expect(ran.root.reported).toEqual([]);
+    expect(world.joins).toEqual([]);
+  });
+
+  it('tells root it stopped after the stage it last finished, with why, when an error of its own ends it once the code was used', async () => {
+    const world = machine({ files: { '/etc/os-release': UBUNTU }, executables: ['/usr/bin/systemctl'] });
+    const host = { ...world.host, writeOwn: async (file: string, content: string, mode: number) => {
+      if (content.includes('agentsNotSetUp')) throw new Error('no space left on device');
+      await world.host.writeOwn(file, content, mode);
+    } };
+    const ran = await join(world, ['--yes', 'the-code'], {}, { host }, async () => { throw new Error('npm is not installed'); });
+    expect(ran.code).toBe(1);
+    expect(ran.said).toContain('stopped: no space left on device');
+    expect(ran.root.reported.at(-1)).toMatchObject({ kind: 'failed', id: 'helm', why: expect.stringMatching(/^after .+ was done, the join stopped: no space left on device$/) as unknown });
   });
 });
 

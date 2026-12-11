@@ -67,7 +67,7 @@
   },
   "src/join/join.ts": {
     "no-restricted-syntax": {
-      "count": 2
+      "count": 1
     }
   },
   "src/local-mcp.ts": {
