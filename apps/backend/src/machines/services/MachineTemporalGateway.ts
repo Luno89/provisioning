@@ -1,6 +1,5 @@
 import http2 from 'node:http2';
-import { ignore } from '@koala/engine-core/failures';
-import { frame, gatewayCallOf, gatewayDecision, handedWorkflowOf, sealedPollAnswer, unframe } from '../lib/temporal-gateway.js';
+import { frame, gatewayCallOf, gatewayDecision, GRPC_FRAME_HEAD_BYTES, handedWorkflowOf, MessageTooLarge, sealedPollAnswer, TEMPORAL_FRONTEND_RECEIVES_AT_MOST_BYTES, unframe } from '../lib/temporal-gateway.js';
 
 export interface MachineTemporalGatewayDeps {
   upstream: string;
@@ -17,7 +16,7 @@ export interface MachineTemporalGatewayDeps {
   connect?: ((authority: string, options?: http2.SecureClientSessionOptions) => http2.ClientHttp2Session) | undefined;
 }
 
-const GRPC = { ok: 0, permissionDenied: 7, unimplemented: 12, unavailable: 14, unauthenticated: 16 } as const;
+const GRPC = { ok: 0, permissionDenied: 7, resourceExhausted: 8, unimplemented: 12, unavailable: 14, unauthenticated: 16 } as const;
 const STATUS_FIELDS = new Set(['grpc-status', 'grpc-message', 'grpc-status-details-bin']);
 const FORWARDED = ['content-type', 'te', 'grpc-timeout', 'grpc-accept-encoding', 'user-agent', 'client-name', 'client-version', 'supported-server-versions'];
 const NO_TOKEN = 'Unauthorized: send a token root gave this machine for this Koala';
@@ -29,9 +28,35 @@ interface Admitted {
   until: number;
 }
 
-const collect = (readable: NodeJS.ReadableStream): Promise<Buffer> => new Promise((resolve, reject) => {
+interface UnreadBody { readUpTo: (atMost: number) => Promise<Buffer> }
+
+const unreadBodyOf = (readable: NodeJS.ReadableStream): UnreadBody => {
+  let failure: Error | undefined;
+  const failed = (err: Error) => { failure = err; };
+  readable.on('error', failed);
+  return {
+    readUpTo: (atMost) => {
+      readable.off('error', failed);
+      return failure ? Promise.reject(failure) : collectUpTo(readable, atMost);
+    },
+  };
+};
+
+const collectUpTo = (readable: NodeJS.ReadableStream, atMost: number): Promise<Buffer> => new Promise((resolve, reject) => {
   const chunks: Buffer[] = [];
-  readable.on('data', (chunk: Buffer) => chunks.push(chunk));
+  let size = 0;
+  const take = (chunk: Buffer) => {
+    size += chunk.length;
+    if (size <= atMost) {
+      chunks.push(chunk);
+      return;
+    }
+    readable.off('data', take);
+    readable.pause();
+    chunks.length = 0;
+    reject(new MessageTooLarge());
+  };
+  readable.on('data', take);
   readable.on('end', () => resolve(Buffer.concat(chunks)));
   readable.on('error', reject);
 });
@@ -44,6 +69,7 @@ const grpcMessage = (message: string): string =>
 function refuse(stream: http2.ServerHttp2Stream, status: number, message: string): void {
   if (stream.closed || stream.headersSent) return;
   stream.respond({ ':status': 200, 'content-type': 'application/grpc', 'grpc-status': String(status), 'grpc-message': grpcMessage(message) }, { endStream: true });
+  stream.close(http2.constants.NGHTTP2_NO_ERROR);
 }
 
 export class MachineTemporalGateway {
@@ -114,8 +140,7 @@ export class MachineTemporalGateway {
       const path = header(headers[':path']) ?? '';
       const call = gatewayCallOf(path);
       if (!call) return refuse(stream, GRPC.unimplemented, 'a machine asks Temporal only for its own work');
-      const received = collect(stream);
-      received.catch(ignore('what the machine sent is awaited below when its call goes on; a call refused before that has no use for it'));
+      const sent = unreadBodyOf(stream);
       const token = (header(headers.authorization) ?? '').replace(/^Bearer\s+/i, '');
       const { session } = stream;
       let admitted: { deviceId: string } | { refused: string };
@@ -126,12 +151,16 @@ export class MachineTemporalGateway {
       }
       if ('refused' in admitted) {
         refuse(stream, GRPC.unauthenticated, admitted.refused);
-        if (session && this.admitted.delete(session)) session.close();
+        if (session) {
+          this.admitted.delete(session);
+          session.close();
+        }
         return undefined;
       }
       const { deviceId } = admitted;
       const keys = this.deps.keys();
-      const decision = gatewayDecision(call, unframe(await received, header(headers['grpc-encoding'])), { deviceId, namespace: this.deps.namespace, keys });
+      const received = await sent.readUpTo(GRPC_FRAME_HEAD_BYTES + TEMPORAL_FRONTEND_RECEIVES_AT_MOST_BYTES);
+      const decision = gatewayDecision(call, unframe(received, header(headers['grpc-encoding'])), { deviceId, namespace: this.deps.namespace, keys });
       if ('refused' in decision) {
         this.deps.log?.(`[machine-gateway] refused ${call} from ${deviceId}: ${decision.refused}`);
         return refuse(stream, GRPC.permissionDenied, decision.refused);
@@ -167,6 +196,7 @@ export class MachineTemporalGateway {
       stream.once('wantTrailers', () => stream.sendTrailers(Object.keys(ending).length ? ending : { 'grpc-status': String(GRPC.unavailable), 'grpc-message': grpcMessage('Temporal ended the call without saying how') }));
       stream.end(sealed);
     } catch (err) {
+      if (err instanceof MessageTooLarge) return refuse(stream, GRPC.resourceExhausted, err.message);
       refuse(stream, GRPC.unavailable, `the machine gateway could not reach Temporal: ${(err as Error).message}`);
     }
   }
