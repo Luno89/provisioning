@@ -97,6 +97,10 @@ export function fakeOvh(overrides: Partial<FakeOvhState> = {}): { fetch: FetchLi
       at.policies.push({ bucket: match[2]!, user: match[3]!, roleName: String(sent.roleName), objectKey: String(sent.objectKey) });
       return json(null);
     }
+    if (method === 'GET' && (match = /^\/region\/([^/]+)\/storage\/([^/]+)$/.exec(rest))) {
+      const bucket = at.buckets.find((one) => one.region === match![1] && one.name === match![2]);
+      return bucket ? json({ name: bucket.name, region: bucket.region, ownerId: bucket.ownerId, objects: [] }) : json({ message: `container ${match[2]} does not exist` }, 404);
+    }
     if (method === 'DELETE' && (match = /^\/region\/([^/]+)\/storage\/([^/]+)$/.exec(rest))) {
       if (!at.buckets.some((bucket) => bucket.region === match![1] && bucket.name === match![2])) return json({ message: `container ${match[2]} does not exist` }, 404);
       at.buckets = at.buckets.filter((bucket) => bucket.name !== match![2]);
