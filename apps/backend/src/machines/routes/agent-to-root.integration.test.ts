@@ -5,6 +5,7 @@ import express from 'express';
 import { describe, expect, it } from 'vitest';
 import { JOIN_PROGRESS_PATH } from '@koala/engine-core/machine-join';
 import { KOALA_INSTALL_FOLLOW_PATH, koalaInstallProgressPath, PROVISION_DONE_STAGE, PROVISION_DONE_TITLE } from '@koala/engine-core/koala-install';
+import { reopening } from '@koala/engine-core/reopening';
 import { runSteps, type Step } from '@koala/provision';
 import { memoryReporter } from '@koala/provision/testing';
 import { joinArgsOf } from '../../../../local-agent/src/join/args.js';
@@ -109,7 +110,7 @@ describe('the machine agent\'s own HTTP calls, against root\'s real routes in th
     const { db, accounts, url } = await root();
     const { code } = await accounts.createJoinCode('bo');
     const ctx = await joinContext(url, code);
-    const reporter = rootReporter(rootProgress(rootUrlOf(url, JOIN_PROGRESS_PATH), code, fetch, { pause: async () => undefined }));
+    const reporter = rootReporter(rootProgress(rootUrlOf(url, JOIN_PROGRESS_PATH), code, fetch, { waiting: () => undefined, reopening: reopening(1) }));
     await runSteps([joinRootStep(url)], ctx, reporter);
     expect(ctx.joined).toMatchObject({ rootUrl: url, meshLoginServer: 'https://mesh.test', meshAuthKey: 'hskey' });
     const settings = path.join(ctx.host.env.XDG_CONFIG_HOME!, 'koala', 'machine.json');
@@ -129,7 +130,7 @@ describe('the machine agent\'s own HTTP calls, against root\'s real routes in th
     const { code } = await accounts.createJoinCode('bo');
     const ctx = await joinContext(url, code);
     ctx.host = { ...ctx.host, fetch: refusingRegistration(provider) };
-    const reporter = rootReporter(rootProgress(rootUrlOf(url, JOIN_PROGRESS_PATH), code, fetch, { pause: async () => undefined }));
+    const reporter = rootReporter(rootProgress(rootUrlOf(url, JOIN_PROGRESS_PATH), code, fetch, { waiting: () => undefined, reopening: reopening(1) }));
     await expect(runSteps([joinRootStep(url)], ctx, reporter)).rejects.toThrow(MACHINE_REGISTRATION_REFUSED);
     expect((await db.machines.getLocalAgentDevices())[0]?.signIn).toBeUndefined();
     const [join] = await accounts.joins('bo');
@@ -262,7 +263,7 @@ describe('the machine agent\'s own HTTP calls, against root\'s real routes in th
     const settings = path.join(ctx.host.env.XDG_CONFIG_HOME!, 'koala', 'machine.json');
     await mkdir(path.dirname(settings), { recursive: true });
     await writeFile(settings, '{"token": ');
-    const reporter = rootReporter(rootProgress(rootUrlOf(url, JOIN_PROGRESS_PATH), code, fetch, { pause: async () => undefined }));
+    const reporter = rootReporter(rootProgress(rootUrlOf(url, JOIN_PROGRESS_PATH), code, fetch, { waiting: () => undefined, reopening: reopening(1) }));
     await expect(runSteps([joinRootStep(url)], ctx, reporter)).rejects.toThrow(`${settings} is not the settings Koala writes (`);
     expect(await db.machines.getLocalAgentDevices()).toEqual([]);
     const [join] = await accounts.joins('bo');
@@ -281,7 +282,7 @@ describe('the machine agent\'s own HTTP calls, against root\'s real routes in th
     const started = await installs.start('bo', (await db.machines.getLocalAgentDevices())[0]!, 'bobby');
     if (!started.ok) throw new Error(started.error);
     const koala: Step<{ ready: boolean }> = { id: 'koala', title: 'Putting Koala on this machine', check: async (state) => (state.ready ? { done: true } : { done: false, why: 'not yet' }), apply: async (state, progress) => { progress.line('waiting for job/instance-seed-1 runs'); state.ready = true; } };
-    const install = (installId: string, token: () => Promise<string> = keyTokenOf(ctx)) => rootReporter(rootProgress(rootUrlOf(url, koalaInstallProgressPath(installId)), token, fetch, { pause: async () => undefined }), { lines: true, ending: { stage: 'koala', url: 'http://100.64.0.7:30320', revision: async () => 3 } });
+    const install = (installId: string, token: () => Promise<string> = keyTokenOf(ctx)) => rootReporter(rootProgress(rootUrlOf(url, koalaInstallProgressPath(installId)), token, fetch, { waiting: () => undefined, reopening: reopening(1) }), { lines: true, ending: { stage: 'koala', url: 'http://100.64.0.7:30320', revision: async () => 3 } });
     await expect(runSteps([koala], { ready: false }, install(started.value.installId, async () => 'a-token-of-no-key'))).rejects.toThrow('root did not take this machine\'s progress (401): this machine is not one of Koala\'s: run the command from My Machines again');
     await runSteps([koala], { ready: false }, install(started.value.installId));
     expect(heard).toEqual([
@@ -303,7 +304,7 @@ describe('the machine agent\'s own HTTP calls, against root\'s real routes in th
       const said: string[] = [];
       const following = followInstall({
         rootUrl: world.url, token: keyTokenOf(ctx), fetch, say: (line) => { said.push(line); }, section: (title) => { said.push(`# ${title}`); },
-        interrupted: new AbortController().signal, wait: { pause: async () => undefined },
+        interrupted: new AbortController().signal, reopening: reopening(1),
       });
       return { ...world, deviceId: ctx.joined!.deviceId, token: keyTokenOf(ctx), said, following };
     }

@@ -1,5 +1,6 @@
 import path from 'node:path';
-import { allReporters, keptSudo, runSteps, StepFailed, terminalReporter, type CommandRunner, type Every, type Reporter, type Terminal, type WaitOptions } from '@koala/provision';
+import type { Reopening } from '@koala/engine-core/reopening';
+import { allReporters, keptSudo, runSteps, StepFailed, terminalReporter, type CommandRunner, type Every, type Reporter, type Terminal } from '@koala/provision';
 import type { AdapterChoice } from '../agent-setup.js';
 import { followInstall, type FollowEnd } from './follow-install.js';
 import { folderProblem } from '../machine-config.js';
@@ -31,7 +32,8 @@ export interface JoinDeps {
   pins?: (args: JoinArgs) => JoinPins;
   every?: Every;
   onInterrupt?: (stop: () => void) => () => void;
-  followWait?: WaitOptions;
+  followReopening?: Reopening;
+  rootReopening?: Reopening;
 }
 
 const BOLD = (terminal: Terminal, text: string): string => (terminal.isTTY ? `\u001b[1m${text}\u001b[0m` : text);
@@ -54,7 +56,7 @@ async function followKoala(args: JoinArgs, token: () => Promise<string>, deps: J
   const watching = new AbortController();
   const release = deps.onInterrupt?.(() => { watching.abort(new Error('the person stopped watching')); });
   try {
-    const end = await followInstall({ rootUrl: args.url, token, fetch: deps.host.fetch, say, section, interrupted: watching.signal, wait: deps.followWait });
+    const end = await followInstall({ rootUrl: args.url, token, fetch: deps.host.fetch, say, section, interrupted: watching.signal, ...(deps.followReopening ? { reopening: deps.followReopening } : {}) });
     if (end === 'interrupted') say('Putting Koala on this machine carries on; My Machines shows it');
     return end;
   } finally {
@@ -85,7 +87,7 @@ export async function runJoin(argv: readonly string[], deps: JoinDeps): Promise<
     const folder = await folderOf(args, deps, say);
     const ctx: JoinContext = { args, host: deps.host, commands, pins: (deps.pins ?? ((given) => joinPins(given.k3sMirror)))(args), folder, agentDir: deps.agentDir, node: deps.node };
     const plan = await planJoin(ctx, ask, say);
-    const reporter = allReporters(terminalReporter(deps.terminal), (deps.rootReporter ?? ((url, code) => rootReporter(rootProgress(rootUrlOf(url, JOIN_PROGRESS_PATH), code, deps.host.fetch))))(args.url, args.code));
+    const reporter = allReporters(terminalReporter(deps.terminal), (deps.rootReporter ?? ((url, code) => rootReporter(rootProgress(rootUrlOf(url, JOIN_PROGRESS_PATH), code, deps.host.fetch, { waiting: (why, seconds) => { say(`root cannot be reached yet (${why}); telling it again in ${seconds} s`); }, ...(deps.rootReopening ? { reopening: deps.rootReopening } : {}) }))))(args.url, args.code));
     await stopRunningAgent(ctx, say);
     await runSteps(plan.steps, ctx, reporter);
     section('Coding agents on this machine');

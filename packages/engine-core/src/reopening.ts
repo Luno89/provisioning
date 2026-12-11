@@ -30,7 +30,7 @@ export function reopening(firstMs = REOPEN_FIRST_MS, mostMs = REOPEN_MOST_MS): R
   };
 }
 
-function waitOrAbort(wait: Reopening, signal: AbortSignal): Promise<void> {
+export function waitOrAbort(wait: Reopening, signal: AbortSignal): Promise<void> {
   if (signal.aborted) return Promise.reject(signal.reason);
   return new Promise<void>((done, refused) => {
     const onAbort = (): void => { refused(signal.reason); };

@@ -66,7 +66,7 @@ const agentOf = (rootUrl: string, onPlaceKoala: (raw: unknown) => boolean, store
 const agent = (onPlaceKoala: (raw: unknown) => boolean, onStopKoala?: (raw: unknown) => void) => agentOf(url, onPlaceKoala, db, onStopKoala);
 
 const handing = (handed: PlacedKoala[]) => (raw: unknown) => { const placed = placedFrom(raw); if (placed) handed.push(placed); return Boolean(placed); };
-const reporting = (placed: PlacedKoala, at = url) => rootProgress(`${at}${koalaInstallProgressPath(placed.installId)}`, keyToken(), fetch, { pause: async () => undefined });
+const reporting = (placed: PlacedKoala, at = url) => rootProgress(`${at}${koalaInstallProgressPath(placed.installId)}`, keyToken(), fetch, { waiting: () => undefined, reopening: reopening(1) });
 const instanceOf = async () => (await db.instances.getInstances('bo'))[0]!;
 
 const going = new AbortController().signal;
@@ -107,7 +107,7 @@ describe('Koala put on a machine by root\'s install workflow, the machine doing 
     const said: string[] = [];
     const following = followInstall({
       rootUrl: url, token: keyToken(), fetch, say: (line) => { said.push(line); }, section: (title) => { said.push(`# ${title}`); },
-      interrupted: new AbortController().signal, wait: { pause: async () => undefined },
+      interrupted: new AbortController().signal, reopening: reopening(1),
     });
     await untilWhile(following, () => (said.includes('# Putting Koala on this machine') ? true : undefined));
     const root = reporting(placed);
@@ -182,7 +182,7 @@ describe('a machine following its install while root\'s database stops answering
       const watching = new AbortController();
       const following = followInstall({
         rootUrl: alone.url, token: keyToken(own), fetch, say: (line) => { said.push(line); }, section: (title) => { said.push(`# ${title}`); },
-        interrupted: watching.signal, wait: { pause: (ms) => new Promise((done) => setTimeout(done, Math.min(ms, 20))) },
+        interrupted: watching.signal, reopening: reopening(20),
       });
       await untilWhile(following, () => (said.includes('# Putting Koala on this machine') ? true : undefined));
       await alone.sides.watched!.close();
