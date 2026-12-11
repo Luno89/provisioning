@@ -151,9 +151,43 @@ export function deploymentPublicHosts(deployment: Pick<DeploymentMetadata, 'publ
   return [...hosts];
 }
 
-export function matchesDeploymentHost(deployment: Pick<DeploymentMetadata, 'isExposedPublicly' | 'publicHostname' | 'publicExposureUrl' | 'previewPublicUrl'>, host: string): boolean {
-  if (!deployment.isExposedPublicly) return false;
-  return deploymentPublicHosts(deployment).includes(host.toLowerCase());
+export function deploymentLocalHosts(deployment: Pick<DeploymentMetadata, 'localExposureUrl' | 'previewLocalUrl'>): string[] {
+  const hosts = new Set<string>();
+  const main = hostOfUrl(deployment.localExposureUrl);
+  if (main) hosts.add(main);
+  const preview = hostOfUrl(deployment.previewLocalUrl);
+  if (preview) hosts.add(preview);
+  return [...hosts];
+}
+
+export function matchesDeploymentHost(
+  deployment: Pick<DeploymentMetadata, 'isExposedPublicly' | 'publicHostname' | 'publicExposureUrl' | 'previewPublicUrl' | 'isExposedLocally' | 'localExposureUrl' | 'previewLocalUrl'>,
+  host: string,
+): boolean {
+  const lower = host.toLowerCase();
+  if (deployment.isExposedPublicly && deploymentPublicHosts(deployment).includes(lower)) return true;
+  if (deployment.isExposedLocally && deploymentLocalHosts(deployment).includes(lower)) return true;
+  return false;
+}
+
+export function matchedDeploymentOrigin(
+  deployment: Pick<DeploymentMetadata, 'isExposedLocally' | 'localExposureUrl' | 'previewLocalUrl'>,
+  host: string,
+  publicScheme: 'http' | 'https',
+): string {
+  const lower = host.toLowerCase();
+  if (deployment.isExposedLocally) {
+    for (const candidate of [deployment.localExposureUrl, deployment.previewLocalUrl]) {
+      if (!candidate) continue;
+      try {
+        const parsed = new URL(candidate);
+        if (parsed.hostname.toLowerCase() === lower) return parsed.origin;
+      } catch (err) {
+        ignore('unparseable local exposure URL falls back to public origin')(err);
+      }
+    }
+  }
+  return `${publicScheme}://${lower}`;
 }
 
 export function identityHeadersOf(user: { id: string; email: string; name?: string | undefined; claims: readonly Claim[] }, edgeToken?: string): Record<string, string> {

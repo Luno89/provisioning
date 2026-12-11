@@ -1,6 +1,5 @@
 import { Router, type Response } from 'express';
 import type { Server as SocketServer } from 'socket.io';
-import { ignore } from '@koala/engine-core/failures';
 import { asyncRoute, routeId, signedInUser, at, type Database, type DeploymentMetadata, listAt, principalFrom } from '../../platform/index.js';
 import { APP_SETTINGS_SCHEMAS, NO_WEB_UI_APP_TYPES } from '../lib/app-schemas.js';
 import { appSsoOf } from '../lib/app-sso.js';
@@ -70,9 +69,6 @@ export function deploymentsRouter(deps: DeploymentsRouterDeps): Router {
   router.delete('/:id', asyncRoute(async (req, res) => {
     const dep = await appService.getById(routeId(req), signedInUser(req).id);
     if (!dep) return res.status(404).json({ error: 'Deployment not found' });
-    if (deps.appOAuthClients) {
-      await deps.appOAuthClients.revokeForDeployment(dep.id).catch(ignore('the deployment is being destroyed, so any leftover OAuth client can no longer reach a removed host'));
-    }
     const info = await temporalBridge.destroyApp(routeId(req));
     return res.status(202).json({
       message: 'Destroying app',

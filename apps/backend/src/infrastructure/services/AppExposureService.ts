@@ -1,4 +1,3 @@
-import crypto from 'crypto';
 import fs from 'fs/promises';
 import path from 'path';
 import type { Server as SocketServer } from 'socket.io';
@@ -6,10 +5,9 @@ import { BaseService, listAt, numberAt, textAt, type ClusterMetadata, type Datab
 import { ODOO_PROJECT_APP } from '../../releases/index.js';
 import {
   addressScope, appLabel, edgeSite, flatHost, freeLabel, inScope, labelOfFlat, labelOfLocal, localHost, nestedHost, offersNested,
-  type AddressScope, type AppOAuthClients,
+  type AddressScope, type AppSignIn,
 } from '../../instances/index.js';
 import { namespaceOf } from '../lib/app-namespace.js';
-import { koalaEdgeAuthSecretManifest } from '../lib/app-sso.js';
 import type { Reach } from '../lib/cluster-places.js';
 import { assertUpstreamTarget } from '../lib/upstream-target.js';
 import { tellDeploymentChanged } from './deployment-told.js';
@@ -28,7 +26,8 @@ export interface AppAddressing {
   groupOf?: ((dep: DeploymentMetadata) => Promise<string | undefined>) | undefined;
   domain?: (() => string | undefined) | undefined;
   authBackend?: string | undefined;
-  oauthClients?: (() => Pick<AppOAuthClients, 'create'> | undefined) | undefined;
+  signIn?: (() => Pick<AppSignIn, 'syncHosts'> | undefined) | undefined;
+  onSignInChanged?: ((deploymentId: string) => Promise<void>) | undefined;
 }
 
 export interface AppExposureDb {
@@ -56,7 +55,8 @@ export class AppExposureService extends BaseService<AppExposureDb> {
   private readonly groupOf: (dep: DeploymentMetadata) => Promise<string | undefined>;
   private readonly ingressDomain: () => string | undefined;
   private readonly authBackend: string | undefined;
-  private readonly oauthClients: () => Pick<AppOAuthClients, 'create'> | undefined;
+  private readonly signIn: () => Pick<AppSignIn, 'syncHosts'> | undefined;
+  private readonly onSignInChanged: ((deploymentId: string) => Promise<void>) | undefined;
 
   constructor(db: AppExposureDb, private readonly clusters: ExposureClusters, private readonly io?: SocketServer, addressing: AppAddressing = {}) {
     super(db);
@@ -64,7 +64,8 @@ export class AppExposureService extends BaseService<AppExposureDb> {
     this.groupOf = addressing.groupOf ?? (async () => undefined);
     this.ingressDomain = addressing.domain ?? (() => undefined);
     this.authBackend = addressing.authBackend;
-    this.oauthClients = addressing.oauthClients ?? (() => undefined);
+    this.signIn = addressing.signIn ?? (() => undefined);
+    this.onSignInChanged = addressing.onSignInChanged;
   }
 
   private theEdge(): InstanceEdge {
@@ -214,39 +215,17 @@ export class AppExposureService extends BaseService<AppExposureDb> {
   private async placeLocal(dep: DeploymentMetadata, up: Upstream): Promise<void> {
     const port = this.localPort();
     const label = await this.localLabelFor(dep, port);
-    await this.writeSite(up.namespace, 'local', edgeSite([localHost(label, port)], up.backendTarget, up.appHostname, 'http'));
+    const access: 'private' | 'public' = dep.publicAccess === 'public' ? 'public' : 'private';
+    dep.publicAccess = access;
+    const siteOptions = { auth: access, authBackend: this.authBackend };
+    await this.writeSite(up.namespace, 'local', edgeSite([localHost(label, port)], up.backendTarget, up.appHostname, 'http', siteOptions));
     dep.localExposureUrl = `http://${localHost(label, port)}`;
     const preview = this.previewOf(dep);
     if (preview) {
       const previewHost = localHost(`${label}-preview`, port);
-      await this.writeSite(preview.key, 'local', edgeSite([previewHost], up.backendTarget, preview.appHostname, 'http'));
+      await this.writeSite(preview.key, 'local', edgeSite([previewHost], up.backendTarget, preview.appHostname, 'http', siteOptions));
       dep.previewLocalUrl = `http://${previewHost}`;
     }
-  }
-
-  private async syncEdgeAuthSecret(dep: DeploymentMetadata, namespace: string, access: 'private' | 'public'): Promise<void> {
-    if (dep.appType !== ODOO_PROJECT_APP && dep.appType !== 'odoo') return;
-    if (!this.clusters.access.apply) return;
-    const reach = await this.clusters.access.reach(dep.clusterId);
-    if (reach.kind === 'root') return;
-    const token = access === 'private' ? (dep.edgeAuthSecret ?? '') : '';
-    await this.clusters.access.apply(reach, koalaEdgeAuthSecretManifest(namespace, token));
-  }
-
-  private async ensureOidcSsoClient(dep: DeploymentMetadata, publicUrl: string): Promise<void> {
-    if (dep.appType !== 'minio' || dep.ssoClientId) return;
-    const clients = this.oauthClients();
-    if (!clients) return;
-    const created = await clients.create({
-      deploymentId: dep.id,
-      kind: 'app-sso',
-      name: `${dep.name} SSO`,
-      redirectUris: [`${publicUrl.replace(/\/+$/, '')}/oauth_callback`],
-      authMethod: 'client_secret_post',
-    });
-    dep.ssoMode = 'oidc';
-    dep.ssoClientId = created.clientId;
-    dep.ssoClientSecret = created.clientSecret;
   }
 
   private async placePublic(dep: DeploymentMetadata, up: Upstream): Promise<void> {
@@ -256,10 +235,7 @@ export class AppExposureService extends BaseService<AppExposureDb> {
     const site = this.publicHosts(publicHostname, domain, scope);
     const access: 'private' | 'public' = dep.publicAccess === 'public' ? 'public' : 'private';
     dep.publicAccess = access;
-    if (!dep.edgeAuthSecret) dep.edgeAuthSecret = crypto.randomBytes(32).toString('hex');
-    await this.syncEdgeAuthSecret(dep, up.namespace, access);
     const publicUrl = `https://${site.shown}`;
-    await this.ensureOidcSsoClient(dep, publicUrl);
     const siteOptions = { auth: access, authBackend: this.authBackend };
     await this.writeSite(up.namespace, 'public', edgeSite(site.hosts, up.backendTarget, up.appHostname, 'https', siteOptions));
     dep.publicHostname = publicHostname;
@@ -269,6 +245,15 @@ export class AppExposureService extends BaseService<AppExposureDb> {
       const previewSite = this.publicHosts(this.previewPublicHostname(dep, domain, publicHostname, scope), domain, scope);
       await this.writeSite(preview.key, 'public', edgeSite(previewSite.hosts, up.backendTarget, preview.appHostname, 'https', siteOptions));
       dep.previewPublicUrl = `https://${previewSite.shown}`;
+    }
+  }
+
+  private async syncSignIn(dep: DeploymentMetadata): Promise<void> {
+    const signIn = this.signIn();
+    if (!signIn) return;
+    const result = await signIn.syncHosts(dep.id);
+    if (result.needsConfigSync && this.onSignInChanged) {
+      await this.onSignInChanged(dep.id);
     }
   }
 
@@ -285,7 +270,9 @@ export class AppExposureService extends BaseService<AppExposureDb> {
     await this.placeLocal(dep, await this.upstream(dep));
     await this.reload();
     dep.isExposedLocally = true;
-    return this.saved(dep);
+    const stored = await this.saved(dep);
+    await this.syncSignIn(stored);
+    return stored;
   }
 
   async exposePublic(id: string): Promise<DeploymentMetadata> {
@@ -294,16 +281,24 @@ export class AppExposureService extends BaseService<AppExposureDb> {
     await this.placePublic(dep, await this.upstream(dep));
     await this.reload();
     dep.isExposedPublicly = true;
-    return this.saved(dep);
+    const stored = await this.saved(dep);
+    await this.syncSignIn(stored);
+    return stored;
   }
 
   async setPublicAccess(id: string, access: 'private' | 'public'): Promise<DeploymentMetadata> {
     const dep = await this.deployment(id);
     dep.publicAccess = access;
-    if (access === 'private' && !dep.edgeAuthSecret) dep.edgeAuthSecret = crypto.randomBytes(32).toString('hex');
-    if (dep.isExposedPublicly) {
-      this.domain();
-      await this.placePublic(dep, await this.upstream(dep));
+    if (dep.isExposedPublicly || dep.isExposedLocally) {
+      const up = await this.upstream(dep);
+      if (dep.isExposedPublicly) {
+        this.domain();
+        await this.placePublic(dep, up);
+      }
+      if (dep.isExposedLocally) {
+        this.localPort();
+        await this.placeLocal(dep, up);
+      }
       await this.reload();
     }
     return this.saved(dep);
@@ -316,7 +311,9 @@ export class AppExposureService extends BaseService<AppExposureDb> {
     dep.isExposedLocally = false;
     delete dep.localExposureUrl;
     delete dep.previewLocalUrl;
-    return this.saved(dep);
+    const stored = await this.saved(dep);
+    await this.syncSignIn(stored);
+    return stored;
   }
 
   async unexposePublic(id: string): Promise<DeploymentMetadata> {
@@ -326,7 +323,9 @@ export class AppExposureService extends BaseService<AppExposureDb> {
     dep.isExposedPublicly = false;
     delete dep.publicExposureUrl;
     delete dep.previewPublicUrl;
-    return this.saved(dep);
+    const stored = await this.saved(dep);
+    await this.syncSignIn(stored);
+    return stored;
   }
 
   async syncExposedApps(): Promise<void> {
@@ -347,7 +346,8 @@ export class AppExposureService extends BaseService<AppExposureDb> {
         const up = await this.upstream(dep);
         if (dep.isExposedLocally) await this.placeLocal(dep, up);
         if (dep.isExposedPublicly) await this.placePublic(dep, up);
-        await this.saved(dep);
+        const stored = await this.saved(dep);
+        await this.syncSignIn(stored);
       } catch (err) {
         failed.push(`${dep.name}: ${(err as Error).message}`);
       }

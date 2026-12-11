@@ -46,7 +46,7 @@ import { onKoalasCluster } from './engine-host/sandboxes/kube.js';
 import { runClosedVia, runLifeVia } from './engine-host/temporal/run-cancellation.js';
 import { askDevice, dropDevice, localAgentStatus, tellDevice, machineTelemetry } from './machines/index.js';
 import { machineSides } from './machines/wiring/sides.js';
-import { AppOAuthClients, EdgeAuthService, edgeAuthRouter, generateIdentityKey, identityKeysFrom, IdentityService, INTERACTION_PATH, InstanceReach, InstanceReporter, OIDC_PATH, START_PATH } from './instances/index.js';
+import { AppOAuthClients, AppSignIn, EdgeAuthService, edgeAuthRouter, generateIdentityKey, identityKeysFrom, IdentityService, INTERACTION_PATH, InstanceReach, InstanceReporter, OIDC_PATH, START_PATH } from './instances/index.js';
 import { chatTemplatesOverHttp, modelsRouter, ModelService, servedWindowsOverHttp, ToolCallParsers, toolCallParsersRouter } from './models/index.js';
 
 import {
@@ -187,12 +187,17 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
     ? new InstanceReporter({ root: { url: role.instance.rootUrl, instanceId: role.instance.id, token: rootToken } })
     : undefined;
   let appOAuthClients: AppOAuthClients | undefined;
+  let appSignIn: AppSignIn | undefined;
+  let onSignInChanged: ((deploymentId: string) => Promise<void>) | undefined;
   const appExposureService = new AppExposureService(db, clusterService, io, {
     edge: instanceSide.edge,
     groupOf: async (dep) => (dep.gitappProjectId ? db.projects.getProjectGroup(dep.gitappProjectId) : undefined),
     domain: () => (isOff(settings.ingressDomain) ? undefined : settings.ingressDomain),
     authBackend: `127.0.0.1:${port}`,
-    oauthClients: () => appOAuthClients,
+    signIn: () => appSignIn,
+    onSignInChanged: async (deploymentId) => {
+      if (onSignInChanged) await onSignInChanged(deploymentId);
+    },
   });
   const clusterProxyService = sharedClusterProxy(clusterAccess);
   const telemetrySink = collectorSink({
@@ -241,6 +246,9 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
 
   const toolCallParsers = new ToolCallParsers({ store: db.models, templates: chatTemplatesOverHttp(settings.tests.huggingFaceUrl), savedToken: savedHuggingFaceTokenOf(db.accounts, keys.data) });
   const temporalBridge = new TemporalBridge(db, path.join(settings.dataDir, 'logs'), io, keys.data, clusterService, { dependencies, toolCalling: toolCallParsers, memoryIndex: memoryIndexReachOf(memoryIndexOf(tenantServices, role.role), dependencies), rootUrl: role.instance?.rootUrl });
+  onSignInChanged = async (deploymentId) => {
+    await temporalBridge.syncConfig(deploymentId);
+  };
   if (tenants) {
     await keepTrying('⚠️ Temporal is not connected yet, so work that needs it is refused until it is', async () => {
       await temporalBridge.start();
@@ -394,9 +402,12 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
   }
   appOAuthClients = role.instance && rootToken
     ? new AppOAuthClients(
-      { rootUrl: role.instance.rootUrl, instanceId: role.instance.id, token: rootToken },
+      { rootUrl: role.instance.rootUrl, instanceId: role.instance.id, token: rootToken, dependency: dependencies },
       edgeAuth ? (clientId) => edgeAuth.recordClientRevocation(clientId) : undefined,
     )
+    : undefined;
+  appSignIn = appOAuthClients && role.instance
+    ? new AppSignIn({ db, clients: appOAuthClients, rootUrl: role.instance.rootUrl, dataKey: keys.data })
     : undefined;
   late.instances = instancesWiring;
   const people = async () => (await db.accounts.getUsers()).filter((user) => !user.space).map((user) => auth.principalFor(user));

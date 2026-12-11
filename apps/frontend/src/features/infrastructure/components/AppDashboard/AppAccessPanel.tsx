@@ -24,7 +24,8 @@ export function AppAccessPanel({ deployment }: AppAccessPanelProps) {
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
 
   const access: PublicAccess = deployment.publicAccess === 'public' ? 'public' : 'private'
-  const oauthQuery = useAppOAuthClients(deployment.id, Boolean(deployment.isExposedPublicly))
+  const isExposed = Boolean(deployment.isExposedPublicly || deployment.isExposedLocally)
+  const oauthQuery = useAppOAuthClients(deployment.id, isExposed)
 
   const updateAccess = useMutation({
     mutationFn: (next: PublicAccess) => setPublicAccess(deployment.id, next),
@@ -68,7 +69,7 @@ export function AppAccessPanel({ deployment }: AppAccessPanelProps) {
     setTimeout(() => setCopiedField((current) => (current === key ? null : current)), 2000)
   }
 
-  if (!deployment.isExposedPublicly) return null
+  if (!isExposed) return null
 
   const sso = oauthQuery.data?.sso
   const clients = oauthQuery.data?.clients ?? []
@@ -135,6 +136,12 @@ export function AppAccessPanel({ deployment }: AppAccessPanelProps) {
             <div>
               <div className="font-semibold text-slate-200">{sso.label}</div>
               <div className="text-slate-400">{sso.description}</div>
+              {deployment.signInStatus === 'applied' && (
+                <div className="text-emerald-400 mt-1">Sign-in applied.</div>
+              )}
+              {deployment.signInStatus === 'failed' && (
+                <div className="text-red-400 mt-1">Sign-in setup failed: {deployment.signInError || 'unknown error'}</div>
+              )}
             </div>
           </div>
         ) : null}

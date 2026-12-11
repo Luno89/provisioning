@@ -43,14 +43,12 @@ export function labelOfLocal(url: string | undefined, port: number): string | un
   return found && Number(found[2]) === port ? found[1] : undefined;
 }
 
-export type EdgeSiteAuth = 'private' | 'public' | 'local';
+export type EdgeSiteAuth = 'private' | 'public';
 
 export interface EdgeSiteOptions {
   auth?: EdgeSiteAuth | undefined;
   authBackend?: string | undefined;
 }
-
-const DEFAULT_EDGE_AUTH_BACKEND = '127.0.0.1:3001';
 
 const proxyBlock = (backendTarget: string, appHostname: string, proto: 'http' | 'https', indent: string): string =>
   `${indent}reverse_proxy ${backendTarget} {
@@ -71,11 +69,12 @@ export function edgeSite(
   proto: 'http' | 'https' = 'https',
   options: EdgeSiteOptions = {},
 ): string {
-  const auth: EdgeSiteAuth = options.auth ?? (proto === 'http' ? 'local' : 'private');
-  const authBackend = options.authBackend ?? DEFAULT_EDGE_AUTH_BACKEND;
+  const auth: EdgeSiteAuth = options.auth ?? 'private';
   const header = `${hosts.map((host) => `http://${host}`).join(', ')} {
 ${stripInbound}`;
   if (auth === 'private') {
+    const authBackend = options.authBackend?.trim();
+    if (!authBackend) throw new Error('edgeSite requires authBackend when auth is private');
     const copyHeaders = EDGE_IDENTITY_HEADERS.join(' ');
     return `${header}
 	handle ${EDGE_APP_CALLBACK_PATH} {

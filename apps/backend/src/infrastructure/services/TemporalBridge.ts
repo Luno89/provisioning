@@ -715,27 +715,6 @@ export class TemporalBridge {
     }
   }
 
-  private ssoArgsOf(dep: DeploymentMetadata): {
-    edgeAuthSecret?: string | undefined
-    ssoOidcConfigUrl?: string | undefined
-    ssoOidcClientId?: string | undefined
-    ssoOidcClientSecret?: string | undefined
-    ssoOidcRedirectUri?: string | undefined
-  } {
-    const minioOidc = dep.appType === 'minio' && this.seams.rootUrl && dep.ssoClientId && dep.ssoClientSecret && dep.publicExposureUrl
-      ? {
-        ssoOidcConfigUrl: `${this.seams.rootUrl.replace(/\/+$/, '')}/oidc/.well-known/openid-configuration`,
-        ssoOidcClientId: dep.ssoClientId,
-        ssoOidcClientSecret: dep.ssoClientSecret,
-        ssoOidcRedirectUri: `${dep.publicExposureUrl.replace(/\/+$/, '')}/oauth_callback`,
-      }
-      : {}
-    return {
-      ...(dep.edgeAuthSecret ? { edgeAuthSecret: dep.edgeAuthSecret } : {}),
-      ...minioOidc,
-    }
-  }
-
   async syncConfig(deploymentId: string): Promise<WorkflowDeal> {
     const deployments = await this.db.infrastructure.getDeployments()
     let [dep] = deployments.filter((d: DeploymentMetadata) => d.id === deploymentId)
@@ -770,8 +749,8 @@ export class TemporalBridge {
       storage: dep.storage || {},
       logFile: absoluteLogPath,
       ...appSettingsOf(dep),
+      deploymentRecordId: dep.id,
       ...(openaiApiBaseUrl ? { openaiApiBaseUrl } : {}),
-      ...this.ssoArgsOf(dep),
     }
 
     await this.db.infrastructure.saveDeploymentInfo({

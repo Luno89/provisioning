@@ -148,9 +148,9 @@ describe('an app\'s sign-in', () => {
 });
 
 describe('an app\'s network exposure', () => {
-  it('says its .localhost address has no sign-in in front of it', () => {
+  it('says both its .localhost and public addresses sit behind Koala sign-in by default', () => {
     setup();
-    expect(screen.getByText(/its own \.localhost address, with no sign-in in front of it/)).toBeInTheDocument();
+    expect(screen.getByText(/both behind Koala sign-in unless you make it public/)).toBeInTheDocument();
   });
 });
 

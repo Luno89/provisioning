@@ -122,9 +122,12 @@ export interface DeploymentMetadata extends AppSettings {
   previewPublicUrl?: string;
   publicHostname?: string;
   edgeAuthSecret?: string;
-  ssoMode?: 'trusted-header' | 'oidc' | 'app-own' | 'edge-only';
+  ssoMode?: 'oidc' | 'app-own' | 'edge-only';
   ssoClientId?: string;
   ssoClientSecret?: string;
+  signInStatus?: 'applied' | 'failed';
+  signInError?: string;
+  signInAppliedAt?: string;
   lastLogPath?: string;
   modules?: string[];
   storage?: Record<string, string>;

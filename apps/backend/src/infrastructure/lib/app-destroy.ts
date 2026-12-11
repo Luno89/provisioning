@@ -10,6 +10,7 @@ export interface DestroyAppArgs {
   strategy: string;
   logFile: string;
   deploymentId?: string;
+  deploymentRecordId?: string | undefined;
   appType?: string | undefined;
   namespace?: string | undefined;
   machine?: MachineOfCluster | undefined;
@@ -35,6 +36,7 @@ export function destroyAppArgs(
     ...stack,
     strategy: deployment.strategy || 'helm',
     logFile,
+    ...(deployment.id ? { deploymentRecordId: deployment.id } : {}),
     ...(deployment.appType ? { appType: deployment.appType } : {}),
     ...(deployment.namespace ? { namespace: deployment.namespace } : {}),
     ...('machine' in handed

@@ -26,6 +26,7 @@ export interface InstancesStore extends AreaStore {
   oidcFindBy(model: string, field: 'uid' | 'userCode', value: string): Promise<Record<string, unknown> | undefined>;
   oidcConsume(model: string, id: string): Promise<void>;
   oidcDestroy(model: string, id: string): Promise<void>;
+  oidcTake(model: string, id: string): Promise<Record<string, unknown> | undefined>;
   oidcRevokeGrant(grantId: string): Promise<void>;
   oidcForgetAccount(accountId: string, keepRootSid?: string): Promise<string[]>;
   oidcGrantsOf(accountId: string): Promise<Record<string, unknown>[]>;
@@ -285,6 +286,10 @@ export class MongoInstancesStore implements InstancesStore {
 
   async oidcDestroy(model: string, id: string): Promise<void> {
     await this.oidcArtifacts.deleteOne({ _id: `${model}:${id}` as never });
+  }
+
+  async oidcTake(model: string, id: string): Promise<Record<string, unknown> | undefined> {
+    return asStored(await this.oidcArtifacts.findOneAndDelete({ _id: `${model}:${id}` as never }));
   }
 
   async oidcRevokeGrant(grantId: string): Promise<void> {

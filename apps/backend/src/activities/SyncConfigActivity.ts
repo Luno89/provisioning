@@ -1,5 +1,5 @@
 import {
-  StorageAdapter, buildAppEnv, envSettingsOf, modelHfToken, pushOpenWebUiWebSearchConfig, type MachineOfCluster, type Reach,
+  StorageAdapter, buildAppEnv, envSettingsOf, modelHfToken, pushOpenWebUiWebSearchConfig, type MachineOfCluster, type Reach, type SignInBundle,
 } from '../infrastructure/index.js';
 import { namespacedOn, waitUntilRolledOut } from './cluster-jobs.js';
 import { applyWatched } from './watched-apply.js';
@@ -29,12 +29,9 @@ export interface SyncConfigArgs extends AppSettings {
   modelImage?: string | undefined;
   modelPreDownloaded?: boolean | undefined;
   deploymentId?: string | undefined;
+  deploymentRecordId?: string | undefined;
   openaiApiBaseUrl?: string | undefined;
-  edgeAuthSecret?: string | undefined;
-  ssoOidcConfigUrl?: string | undefined;
-  ssoOidcClientId?: string | undefined;
-  ssoOidcClientSecret?: string | undefined;
-  ssoOidcRedirectUri?: string | undefined;
+  signInBundle?: SignInBundle | undefined;
 }
 
 export interface SyncConfigResult {
@@ -75,11 +72,7 @@ export async function SyncConfigActivity(args: SyncConfigArgs, steps: ClusterSte
     dbRepo: args.dbRepo,
     dbTag: args.dbTag,
     openaiApiBaseUrl: args.openaiApiBaseUrl,
-    edgeAuthSecret: args.edgeAuthSecret,
-    ssoOidcConfigUrl: args.ssoOidcConfigUrl,
-    ssoOidcClientId: args.ssoOidcClientId,
-    ssoOidcClientSecret: args.ssoOidcClientSecret,
-    ssoOidcRedirectUri: args.ssoOidcRedirectUri,
+    ...(args.signInBundle ? { signInBundle: args.signInBundle } : {}),
     storageEnv,
   });
 

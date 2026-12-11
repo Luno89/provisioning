@@ -112,9 +112,24 @@ beforeAll(async () => {
     publicExposureUrl: 'https://site-luno.koala.dev',
     edgeAuthSecret: 'unused-public-secret',
   };
+  const localDep: DeploymentMetadata = {
+    id: 'dep-chat',
+    name: 'chat',
+    appType: 'openwebui',
+    strategy: 'native',
+    clusterId: 'c1',
+    namespace: 'chat-333333',
+    ownerId: owner.id,
+    status: 'running',
+    isExposedPublicly: false,
+    isExposedLocally: true,
+    publicAccess: 'private',
+    localExposureUrl: `http://chat.localhost:${localPort}`,
+  };
   await db.accounts.saveUser(owner);
   await db.infrastructure.saveDeployment(privateDep);
   await db.infrastructure.saveDeployment(publicDep);
+  await db.infrastructure.saveDeployment(localDep);
 
   await signInOwnerSession(db, 'sid-live', owner, ownerPrincipal);
 
@@ -126,7 +141,7 @@ beforeAll(async () => {
     publicUrl: 'https://luno.koala.dev',
     claims,
     checkAppToken: async (token, deploymentId) => {
-      if (token === 'valid-app-jwt' && deploymentId === privateDep.id) {
+      if ((token === 'valid-app-jwt' && deploymentId === privateDep.id) || (token === 'valid-local-jwt' && deploymentId === localDep.id)) {
         return {
           clientId: 'client-1',
           deploymentId,
@@ -164,6 +179,8 @@ beforeAll(async () => {
   edgePort = await freePort();
   adminPort = await freePort();
   localPort = await freePort();
+  localDep.localExposureUrl = `http://chat.localhost:${localPort}`;
+  await db.infrastructure.saveDeployment(localDep);
 
   const folder = mkdtempSync(join(tmpdir(), 'koala-edge-auth-caddy-'));
   const sites = join(folder, 'apps');
@@ -181,7 +198,7 @@ beforeAll(async () => {
   );
   writeFileSync(
     join(sites, 'chat.local.caddy'),
-    edgeSite([localHost('chat', localPort)], `127.0.0.1:${upstreamPort}`, 'chat.apps.local', 'http'),
+    edgeSite([localHost('chat', localPort)], `127.0.0.1:${upstreamPort}`, 'chat.apps.local', 'http', { auth: 'private', authBackend: `127.0.0.1:${authPort}` }),
   );
 
   const container = containerProvider({
@@ -302,9 +319,13 @@ describe('real instance edge Caddy enforcing Edge Identity', () => {
     expect(koalaHeaders(await seenOn('site-luno.koala.dev', {}))).toEqual([]);
   });
 
-  it('strips every inbound X-Koala-* header on a .localhost route, which has no sign-in in front of it', async () => {
-    const seen = await seenOn(localHost('chat', localPort), {}, localPort);
+  it('gates a .localhost route behind forward_auth and strips every inbound X-Koala-* header', async () => {
+    const denied = await askEdge(localHost('chat', localPort), '/hello', { Accept: 'application/json', ...forged }, localPort);
+    expect(denied.status).toBe(401);
+    const seen = await seenOn(localHost('chat', localPort), { Authorization: 'Bearer valid-local-jwt' }, localPort);
     expect(seen.host).toBe('chat.apps.local');
-    expect(koalaHeaders(seen)).toEqual([]);
+    expect(seen['x-koala-email']).toBe('alice@example.com');
+    expect(seen['x-koala-admin']).toBeUndefined();
+    expect(seen['x-koala-anything']).toBeUndefined();
   });
 });

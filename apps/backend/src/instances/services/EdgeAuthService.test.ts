@@ -183,4 +183,60 @@ describe('instance edge auth service', () => {
       accept: 'text/html',
     })).toEqual({ kind: 'allow', headers: {} });
   });
+
+  it('gates .localhost exposures over http with non-Secure cookie and atomic single-use handoff', async () => {
+    const { db, service } = setUp();
+    await db.infrastructure.saveDeployment(dep({
+      isExposedPublicly: false,
+      isExposedLocally: true,
+      localExposureUrl: 'http://odoo.localhost:8000',
+    }));
+    await new Promise<void>((resolve, reject) => {
+      db.platform.browserSessions().set('sid-local', {
+        cookie: { originalMaxAge: 60_000, expires: new Date(Date.now() + 60_000), path: '/' },
+        person: { sub: OWNER.id, email: OWNER.email, claims: principalOf(OWNER, CLAIMS).claims, sessionAt: Date.parse('2026-12-10T11:50:00Z') },
+      } as never, (err) => (err ? reject(err) : resolve()));
+    });
+
+    const first = await service.checkForwardAuth({
+      host: 'odoo.localhost:8000',
+      uri: '/web',
+      proto: 'http',
+      method: 'GET',
+      accept: 'text/html',
+    });
+    expect(first).toEqual({
+      kind: 'redirect',
+      location: 'https://desk.nowrinkles.app/api/edge/start?host=odoo.localhost&path=%2Fweb',
+    });
+
+    const handoff = await service.startHandoff({ sessionId: 'sid-local', user: OWNER }, 'odoo.localhost', '/web');
+    expect(handoff.ok).toBe(true);
+    if (!handoff.ok) return;
+    const cbUrl = new URL(handoff.redirectTo);
+    expect(cbUrl.origin).toBe('http://odoo.localhost:8000');
+    const code = cbUrl.searchParams.get('code');
+
+    const [cb1, cb2] = await Promise.all([
+      service.completeCallback(code, 'odoo.localhost:8000', false),
+      service.completeCallback(code, 'odoo.localhost:8000', false),
+    ]);
+    const winner = cb1.ok ? cb1 : cb2;
+    const loser = cb1.ok ? cb2 : cb1;
+    expect(winner.ok).toBe(true);
+    expect(loser.ok).toBe(false);
+    if (!winner.ok) return;
+    expect(winner.setCookie).toMatch(/^koala_edge=/);
+    expect(winner.setCookie).not.toContain('Secure');
+
+    const allowed = await service.checkForwardAuth({
+      host: 'odoo.localhost:8000',
+      uri: '/web',
+      proto: 'http',
+      method: 'GET',
+      accept: 'text/html',
+      cookie: winner.setCookie.split(';')[0],
+    });
+    expect(allowed.kind).toBe('allow');
+  });
 });

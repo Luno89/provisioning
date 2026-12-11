@@ -21,6 +21,9 @@ export interface Deployment {
   exposurePath?: string
   isExposedLocally?: boolean
   localExposureUrl?: string
+  signInStatus?: 'applied' | 'failed'
+  signInError?: string
+  signInAppliedAt?: string
   url?: string
 
   webRepo?: string

@@ -455,6 +455,6 @@ describe('public access toggle and OAuth API clients', () => {
 
     const destroyed = await call('/d1', 'DELETE');
     expect(destroyed.status).toBe(202);
-    expect(appOAuthClients!.revokeForDeployment).toHaveBeenCalledWith('d1');
+    expect(temporalBridge.destroyApp).toHaveBeenCalledWith('d1');
   });
 });

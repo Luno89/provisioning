@@ -226,6 +226,14 @@ export class MemoryInstancesStore implements InstancesStore {
     this.artifacts.delete(`${model}:${id}`);
   }
 
+  async oidcTake(model: string, id: string): Promise<Record<string, unknown> | undefined> {
+    const key = `${model}:${id}`;
+    const found = this.artifacts.get(key);
+    if (!found) return undefined;
+    this.artifacts.delete(key);
+    return JSON.parse(found.payload) as Record<string, unknown>;
+  }
+
   async oidcRevokeGrant(grantId: string): Promise<void> {
     for (const [key, artifact] of [...this.artifacts]) if (artifact.grantId === grantId) this.artifacts.delete(key);
     this.artifacts.delete(`Grant:${grantId}`);

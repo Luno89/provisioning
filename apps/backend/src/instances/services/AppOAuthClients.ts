@@ -1,3 +1,4 @@
+import { reportingFetch, type DependencyReporter } from '../../platform/index.js';
 import { appResourceOf, OIDC_PATH, type AppOAuthClientView } from '../lib/oidc.js';
 import { rootAnswer } from '../lib/root-answer.js';
 
@@ -5,6 +6,7 @@ export interface AppOAuthClientsSettings {
   rootUrl: string;
   instanceId: string;
   token: () => Promise<string>;
+  dependency?: DependencyReporter | undefined;
 }
 
 export interface CreatedAppOAuthClient extends AppOAuthClientView {
@@ -19,12 +21,20 @@ export class AppOAuthClientError extends Error {
   }
 }
 
+export type CreateAppOAuthClientInput =
+  | { deploymentId: string; kind: 'app-api'; name: string }
+  | { deploymentId: string; kind: 'app-sso'; name: string; appType: string; hosts: string[] };
+
 export class AppOAuthClients {
+  private readonly send: typeof fetch;
+
   constructor(
     private readonly settings: AppOAuthClientsSettings,
     private readonly onRevoked?: (clientId: string) => Promise<void>,
-    private readonly fetchImpl: typeof fetch = globalThis.fetch,
-  ) {}
+    fetchImpl: typeof fetch = globalThis.fetch,
+  ) {
+    this.send = settings.dependency ? reportingFetch(settings.dependency, 'root', fetchImpl) : fetchImpl;
+  }
 
   private async headers(): Promise<Record<string, string>> {
     return {
@@ -34,8 +44,8 @@ export class AppOAuthClients {
     };
   }
 
-  private async request<T>(method: 'GET' | 'POST' | 'DELETE', path: string, body?: unknown): Promise<T> {
-    const response = await this.fetchImpl(`${this.settings.rootUrl.replace(/\/+$/, '')}${path}`, {
+  private async request<T>(method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, body?: unknown): Promise<T> {
+    const response = await this.send(`${this.settings.rootUrl.replace(/\/+$/, '')}${path}`, {
       method,
       headers: await this.headers(),
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
@@ -60,14 +70,12 @@ export class AppOAuthClients {
     return answer.clients;
   }
 
-  async create(input: {
-    deploymentId: string;
-    kind: 'app-api' | 'app-sso';
-    name: string;
-    redirectUris?: string[] | undefined;
-    authMethod?: 'client_secret_basic' | 'client_secret_post' | undefined;
-  }): Promise<CreatedAppOAuthClient> {
+  async create(input: CreateAppOAuthClientInput): Promise<CreatedAppOAuthClient> {
     return this.request<CreatedAppOAuthClient>('POST', '/api/instances/app-clients', input);
+  }
+
+  async updateHosts(clientId: string, hosts: string[]): Promise<AppOAuthClientView> {
+    return this.request<AppOAuthClientView>('PUT', `/api/instances/app-clients/${encodeURIComponent(clientId)}/hosts`, { hosts });
   }
 
   async revoke(clientId: string): Promise<void> {

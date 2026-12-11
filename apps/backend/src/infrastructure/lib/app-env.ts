@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import type { AppSettings, DeploymentMetadata } from '../../platform/index.js';
 import { appSettingsOf } from './deploy-request.js';
+import type { SignInBundle } from './sign-in-spec.js';
 
 export const FOLDED_SETTINGS = ['vllmHfToken', 'tabbyHfToken', 'tabbyImageTag'] as const satisfies readonly (keyof AppSettings)[];
 
@@ -31,11 +32,7 @@ export interface AppEnvArgs extends EnvSettings {
   hfToken?: string | undefined;
   tabbyModelSizeBytes?: number | undefined;
   openaiApiBaseUrl?: string | undefined;
-  edgeAuthSecret?: string | undefined;
-  ssoOidcConfigUrl?: string | undefined;
-  ssoOidcClientId?: string | undefined;
-  ssoOidcClientSecret?: string | undefined;
-  ssoOidcRedirectUri?: string | undefined;
+  signInBundle?: SignInBundle | undefined;
   storageEnv: Record<string, string>;
 }
 
@@ -187,11 +184,7 @@ export function buildAppEnv(a: AppEnvArgs): Record<string, string> {
     APP_SETTINGS_JSON: JSON.stringify(a.appSettings ?? {}),
     APP_SPEC_JSON: a.renderedSpec ? JSON.stringify(a.renderedSpec) : '',
     BINDINGS_JSON: a.bindingsJson || '',
-    KOALA_EDGE_TOKEN: a.edgeAuthSecret || '',
-    SSO_OIDC_CONFIG_URL: a.ssoOidcConfigUrl || '',
-    SSO_OIDC_CLIENT_ID: a.ssoOidcClientId || '',
-    SSO_OIDC_CLIENT_SECRET: a.ssoOidcClientSecret || '',
-    SSO_OIDC_REDIRECT_URI: a.ssoOidcRedirectUri || '',
+    APP_SIGN_IN_JSON: a.signInBundle ? JSON.stringify(a.signInBundle) : '',
     ...a.storageEnv,
   };
 }

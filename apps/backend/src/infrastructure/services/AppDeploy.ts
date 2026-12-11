@@ -188,6 +188,7 @@ export async function startAppDeploy(deps: AppDeployDeps, config: DeployRequest,
       dbTag: (dep.dbTag as string) || '',
       logFile: absoluteLogPath,
       deploymentId,
+      deploymentRecordId: dep.id,
       ...appSettingsOf(dep),
       ...(openaiApiBaseUrl ? { openaiApiBaseUrl } : {}),
     }

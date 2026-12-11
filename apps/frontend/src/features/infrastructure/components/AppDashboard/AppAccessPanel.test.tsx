@@ -48,9 +48,9 @@ describe('AppAccessPanel', () => {
         tokenEndpoint: 'https://root.example.com/oidc/token',
         resource: 'urn:koala:app:inst-1:dep-odoo',
         sso: {
-          mode: 'trusted-header',
-          label: 'Single sign-on via Koala',
-          description: 'Signs you into Odoo automatically using Koala\'s verified edge headers.',
+          mode: 'oidc',
+          label: 'Single sign-on via Koala (OIDC)',
+          description: 'Signs you in automatically through Koala root using OpenID Connect (PKCE + RS256).',
           automatic: true,
         },
         clients: [
@@ -86,7 +86,7 @@ describe('AppAccessPanel', () => {
     renderPanel(baseDep)
 
     expect(screen.getByText(/Private — Koala sign-in required/i)).toBeTruthy()
-    await waitFor(() => expect(screen.getByText('Single sign-on via Koala')).toBeTruthy())
+    await waitFor(() => expect(screen.getByText('Single sign-on via Koala (OIDC)')).toBeTruthy())
 
     fireEvent.click(screen.getByRole('button', { name: /Public/i }))
     await waitFor(() => {
@@ -119,5 +119,12 @@ describe('AppAccessPanel', () => {
     renderPanel({ ...baseDep, publicAccess: 'public' })
     expect(screen.getByText(/Anyone on the internet can reach this URL/i)).toBeTruthy()
     expect(screen.queryByText(/API OAuth Clients/i)).toBeNull()
+  })
+
+  it('shows sign-in applied or failed status on exposed apps', async () => {
+    renderPanel({ ...baseDep, signInStatus: 'applied' })
+    await waitFor(() => expect(screen.getByText('Sign-in applied.')).toBeTruthy())
+    renderPanel({ ...baseDep, isExposedPublicly: false, isExposedLocally: true, localExposureUrl: 'http://erp.localhost:8080', signInStatus: 'failed', signInError: 'pod not ready' })
+    await waitFor(() => expect(screen.getByText(/Sign-in setup failed: pod not ready/)).toBeTruthy())
   })
 })

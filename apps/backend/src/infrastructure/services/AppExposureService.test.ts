@@ -24,7 +24,17 @@ function edgeOn(sites: string, over: Partial<InstanceEdge> = {}): InstanceEdge &
   return edge;
 }
 
-async function setUp(deployments: DeploymentMetadata[], options: { edge?: Partial<InstanceEdge> | 'none'; traefikIn?: 'traefik' | 'kube-system'; groups?: Map<string, string>; told?: string[] } = {}) {
+async function setUp(
+  deployments: DeploymentMetadata[],
+  options: {
+    edge?: Partial<InstanceEdge> | 'none';
+    traefikIn?: 'traefik' | 'kube-system';
+    groups?: Map<string, string>;
+    told?: string[];
+    signIn?: { syncHosts: (id: string) => Promise<{ synced: boolean; needsConfigSync: boolean }> };
+    onSignInChanged?: (id: string) => Promise<void>;
+  } = {},
+) {
   const store = new MemoryInfrastructureStore();
   for (const dep of deployments) await store.saveDeployment(dep);
   await store.saveCluster(desk);
@@ -48,6 +58,9 @@ async function setUp(deployments: DeploymentMetadata[], options: { edge?: Partia
     edge,
     groupOf: async (dep) => (dep.gitappProjectId ? groups.get(dep.gitappProjectId) : undefined),
     domain: () => domain,
+    authBackend: '127.0.0.1:3001',
+    ...(options.signIn ? { signIn: () => options.signIn } : {}),
+    ...(options.onSignInChanged ? { onSignInChanged: options.onSignInChanged } : {}),
   });
   const site = (file: string): string => readFileSync(join(sites, file), 'utf8');
   const files = (): string[] => readdirSync(sites).sort();
@@ -159,28 +172,39 @@ describe('exposing an app publicly, at an address root routes to the edge', () =
     await service.syncExposedApps();
     expect(await stored()).toMatchObject({ publicHostname: 'shop-luno.koala.dev', publicExposureUrl: 'https://shop.luno.koala.dev' });
   });
-  it('defaults public exposure to private with forward_auth and toggles cleanly between public and private', async () => {
+  it('defaults both local and public exposure to private with forward_auth, toggles cleanly, and syncs OIDC sign-in', async () => {
     domain = 'koala.dev';
-    const { service, site, stored, edge } = await setUp([app({ appType: 'odoo-project', ownerId: 'bo' })]);
+    const synced: string[] = [];
+    const configSynced: string[] = [];
+    const { service, site, edge } = await setUp([app({ appType: 'odoo-project', ownerId: 'bo' })], {
+      signIn: { syncHosts: async (id) => { synced.push(id); return { synced: true, needsConfigSync: true }; } },
+      onSignInChanged: async (id) => { configSynced.push(id); },
+    });
+    const localExposed = await service.exposeLocal('d1abcdef');
+    expect(localExposed.publicAccess).toBe('private');
+    expect(site('shop-d1abcd.local.caddy')).toContain('forward_auth 127.0.0.1:3001');
+    expect(site('shop-d1abcd-preview.local.caddy')).toContain('forward_auth 127.0.0.1:3001');
+
     const exposed = await service.exposePublic('d1abcdef');
     expect(exposed.publicAccess).toBe('private');
-    expect(typeof exposed.edgeAuthSecret).toBe('string');
-    expect((exposed.edgeAuthSecret ?? '').length).toBeGreaterThanOrEqual(32);
     expect(site('shop-d1abcd.public.caddy')).toContain('forward_auth 127.0.0.1:3001');
     expect(site('shop-d1abcd-preview.public.caddy')).toContain('forward_auth 127.0.0.1:3001');
+    expect(synced).toEqual(['d1abcdef', 'd1abcdef']);
+    expect(configSynced).toEqual(['d1abcdef', 'd1abcdef']);
 
     const opened = await service.setPublicAccess('d1abcdef', 'public');
     expect(opened.publicAccess).toBe('public');
     expect(site('shop-d1abcd.public.caddy')).not.toContain('forward_auth');
+    expect(site('shop-d1abcd.local.caddy')).not.toContain('forward_auth');
     expect(site('shop-d1abcd.public.caddy')).toContain('request_header -X-Koala-*');
     expect(site('shop-d1abcd-preview.public.caddy')).not.toContain('forward_auth');
-    expect(edge?.reloads).toBe(2);
+    expect(edge?.reloads).toBe(3);
 
     const locked = await service.setPublicAccess('d1abcdef', 'private');
     expect(locked.publicAccess).toBe('private');
-    expect((await stored()).edgeAuthSecret).toBe(exposed.edgeAuthSecret);
     expect(site('shop-d1abcd.public.caddy')).toContain('forward_auth 127.0.0.1:3001');
-    expect(edge?.reloads).toBe(3);
+    expect(site('shop-d1abcd.local.caddy')).toContain('forward_auth 127.0.0.1:3001');
+    expect(edge?.reloads).toBe(4);
   });
 });
 

@@ -5,7 +5,7 @@ import {
 } from '../../platform/index.js';
 import {
   cookieFromHeader, EDGE_APP_CALLBACK_PATH, EDGE_HANDOFF_TTL_SECONDS, EDGE_REVOCATION_TTL_SECONDS, EDGE_START_PATH,
-  edgeCookieName, formatEdgeSetCookie, identityHeadersOf, isBrowserRequest, matchesDeploymentHost, normalizeHost, safeAppPath,
+  edgeCookieName, formatEdgeSetCookie, identityHeadersOf, isBrowserRequest, matchedDeploymentOrigin, matchesDeploymentHost, normalizeHost, safeAppPath,
   signEdgeCookie, verifyEdgeCookie,
 } from '../lib/edge-auth.js';
 import type { CheckedAppToken } from './RootSignIn.js';
@@ -174,7 +174,8 @@ export class EdgeAuthService {
     };
     await this.deps.db.instances.oidcUpsert('EdgeHandoff', code, handoff as unknown as Record<string, unknown>, EDGE_HANDOFF_TTL_SECONDS);
     const scheme = this.deps.publicUrl.startsWith('http://') ? 'http' : 'https';
-    return { ok: true, redirectTo: `${scheme}://${host}${EDGE_APP_CALLBACK_PATH}?code=${encodeURIComponent(code)}` };
+    const origin = matchedDeploymentOrigin(deployment, host, scheme);
+    return { ok: true, redirectTo: `${origin}${EDGE_APP_CALLBACK_PATH}?code=${encodeURIComponent(code)}` };
   }
 
   async completeCallback(
@@ -185,8 +186,7 @@ export class EdgeAuthService {
     const code = typeof rawCode === 'string' && rawCode ? rawCode : undefined;
     const host = normalizeHost(rawHost);
     if (!code || !host) return { ok: false, status: 400, error: 'Missing edge sign-in code or host.' };
-    const stored = await this.deps.db.instances.oidcFind('EdgeHandoff', code) as StoredHandoff | undefined;
-    await this.deps.db.instances.oidcDestroy('EdgeHandoff', code);
+    const stored = await this.deps.db.instances.oidcTake('EdgeHandoff', code) as StoredHandoff | undefined;
     if (!stored || stored.host !== host) return { ok: false, status: 401, error: 'This edge sign-in link has expired or was already used.' };
     const signed = signEdgeCookie({
       sid: stored.sid,

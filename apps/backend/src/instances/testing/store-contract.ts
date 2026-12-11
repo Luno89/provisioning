@@ -315,6 +315,15 @@ export function instancesStoreContract(make: () => Promise<InstancesStore>): voi
       expect(await store.oidcFind('AccessToken', 's1')).toBeDefined();
     });
 
+    it('takes an artifact atomically once, even under concurrent calls', async () => {
+      const store = await make();
+      await store.oidcUpsert('EdgeHandoff', 'code-1', { sid: 's1', host: 'app.example' }, 60);
+      const both = await Promise.all([store.oidcTake('EdgeHandoff', 'code-1'), store.oidcTake('EdgeHandoff', 'code-1')]);
+      expect(both).toEqual(expect.arrayContaining([{ sid: 's1', host: 'app.example' }, undefined]));
+      expect(await store.oidcFind('EdgeHandoff', 'code-1')).toBeUndefined();
+      expect(await store.oidcTake('EdgeHandoff', 'never')).toBeUndefined();
+    });
+
     it('finds an artifact by its uid or its user code within its model only', async () => {
       const store = await make();
       await store.oidcUpsert('Interaction', 'i1', { uid: 'shared', note: 'interaction' });
