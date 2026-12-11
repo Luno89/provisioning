@@ -8,10 +8,10 @@ import { HELD_FOR_CLIENT, awaits, missingFrom, missingSentence, restorable, wron
 import { vaultSecretName } from '../lib/infisical-sync.js';
 import type { TreeTypeSecret } from '../../projects/index.js';
 import {
-  CUT_OVER, CUT_OVER_LOSING, DECISION_NODE, DEFAULT_RELEASE_APP, DISCARD, LOSING_DECISION_NODE, RELEASE_AGENT, RETEST, ROLL_BACK_AGENT, UNSETTLED_STATES,
-  type ReleaseBuildInput, type ReleaseHow, type ReleaseRunInput, type RollBackRunInput,
+  CUT_OVER, CUT_OVER_LOSING, DECISION_NODE, DEFAULT_RELEASE_APP, DISCARD, LOSING_DECISION_NODE, RELEASE_AGENT, RETEST, ROLL_BACK_AGENT, SIGN_IN_AGENT, UNSETTLED_STATES,
+  type ReleaseBuildInput, type ReleaseHow, type ReleaseRunInput, type RollBackRunInput, type SignInRunInput,
 } from '../lib/release-run.js';
-import { reopening, type Watching } from '../../platform/index.js';
+import { followThrough, thrownFor, type DependencyWaits, type Watching } from '../../platform/index.js';
 import { tellDeploymentChanged } from '../../infrastructure/index.js';
 import type { SocketLike } from '../../engine-host/temporal/stream-worker.js';
 
@@ -37,7 +37,7 @@ export interface OdooReleaseStore {
 }
 
 export interface ReleaseRuns {
-  start(request: { projectId: string; ownerId: string; agent: string; inputs: ReleaseRunInput | RollBackRunInput }): Promise<void>;
+  start(request: { projectId: string; ownerId: string; agent: string; inputs: ReleaseRunInput | RollBackRunInput | SignInRunInput }): Promise<void>;
   running(projectId: string): Promise<boolean>;
   closed(projectId: string): Promise<void>;
   answer(projectId: string, choice: string, nodeId?: string): Promise<void>;
@@ -59,6 +59,7 @@ export interface OdooReleaseDeps {
   changed?: ((project: ProjectMetadata, since: string, commit: string) => Promise<string[]>) | undefined;
   secrets?: ReleaseSecrets | undefined;
   runs: ReleaseRuns;
+  dependencies: DependencyWaits;
   how?: ((project: ProjectMetadata) => Promise<ReleaseHow>) | undefined;
   chartAt: (owner: string, repo: string, commit: string) => Promise<boolean>;
   io: SocketLike;
@@ -69,7 +70,6 @@ export interface OdooReleaseDeps {
   awaiting?: ((ownerId: string, project: ProjectMetadata, run: PipelineRunMetadata) => void) | undefined;
   now?: (() => string) | undefined;
   newId?: (() => string) | undefined;
-  reopenMs?: number | undefined;
 }
 
 export type ReleaseRefusal = { status: number; error: string; losing?: string[] | undefined };
@@ -214,12 +214,12 @@ export class OdooReleaseService {
     }
     if (release.state !== 'preparing') await this.save({ ...release, state: 'preparing', updatedAt: this.now() });
     const how = await this.howOf(project);
-    await this.deps.runs.start({
+    await this.temporal(() => this.deps.runs.start({
       projectId: project.id,
       ownerId: release.ownerId,
       agent: how.agent,
       inputs: { ...this.inputFor(project, cluster, release.ownerId, how.app), build: this.buildOf(project, release, vault) },
-    });
+    }));
     return { ok: true };
   }
 
@@ -352,6 +352,25 @@ export class OdooReleaseService {
     return live;
   }
 
+  async signInAgain(ownerId: string, projectId: string): Promise<{ started: true } | { waiting: string }> {
+    const project = (await this.deps.store.projects.getProjects()).find((entry) => entry.id === projectId && entry.ownerId === ownerId);
+    if (!project) throw new Error(`project ${projectId} is not ${ownerId}'s, so no one is signed in to it again`);
+    const live = (await this.deps.store.releases.getOdooReleases(ownerId, projectId)).find((entry) => entry.state === 'live');
+    if (await this.deps.runs.running(projectId)) return { waiting: 'a release is running, and it sets sign-in up for the new address as it brings a slot up' };
+    if (!live) return { waiting: 'sign-in is set up when the project\'s first release is installed' };
+    const cluster = await this.clusterOf(project);
+    if (!cluster) throw new Error('the project\'s cluster is gone, so sign-in cannot follow its address');
+    if (!project.giteaOwner || !project.giteaRepo) throw new Error('the project has no repository, so sign-in cannot follow its address');
+    await this.deps.runs.start({
+      projectId,
+      ownerId,
+      agent: SIGN_IN_AGENT,
+      inputs: { ...this.inputFor(project, cluster, ownerId, (await this.howOf(project)).app), live: this.buildOf(project, live) },
+    });
+    void this.follow(ownerId, projectId);
+    return { started: true };
+  }
+
   private async deploymentFor(project: ProjectMetadata, ownerId: string, cluster: ClusterMetadata, run: PipelineRunMetadata): Promise<void> {
     const existing = (await this.deps.store.infrastructure.getDeployments()).find((entry) => entry.gitappProjectId === project.id);
     await this.deps.store.infrastructure.saveDeploymentInfo({
@@ -452,7 +471,13 @@ export class OdooReleaseService {
     const already = this.following.get(key);
     if (already) return already;
     if (this.ending.signal.aborted) return Promise.resolve();
-    const followed = this.watch(ownerId, projectId).finally(() => this.following.delete(key));
+    const followed = followThrough(() => this.watch(ownerId, projectId), {
+      what: `the release run of ${projectId}`,
+      waits: this.deps.dependencies,
+      signal: this.ending.signal,
+      failed: (why) => this.unfollowed(ownerId, projectId, why),
+      log: (line) => this.log(line),
+    }).finally(() => this.following.delete(key));
     this.following.set(key, followed);
     return followed;
   }
@@ -502,30 +527,28 @@ export class OdooReleaseService {
     return releases;
   }
 
+  private async temporal<T>(asking: () => Promise<T>): Promise<T> {
+    try {
+      return await asking();
+    } catch (err) {
+      throw thrownFor(this.deps.dependencies, 'temporal', err);
+    }
+  }
+
+  private async unfollowed(ownerId: string, projectId: string, why: string): Promise<void> {
+    if (await this.temporal(() => this.deps.runs.running(projectId))) await this.temporal(() => this.deps.runs.stop(projectId));
+    const unsettled = (await this.deps.store.releases.getOdooReleases(ownerId, projectId)).filter((release) => UNSETTLED_STATES.includes(release.state));
+    for (const release of unsettled) await this.save({ ...release, state: 'failed', reason: why, updatedAt: this.now() });
+  }
+
   private async watch(ownerId: string, projectId: string): Promise<void> {
-    const again = reopening(this.deps.reopenMs);
-    const lost = async (err: unknown): Promise<void> => {
-      this.log(`cannot follow ${projectId}'s release run (${(err as Error).message}); following it again in ${again.seconds} s`);
-      await Promise.race([again.after(), this.ended]);
-    };
     for (;;) {
       if (this.ending.signal.aborted) return;
-      let running: boolean;
-      try {
-        running = await this.deps.runs.running(projectId);
-      } catch (err) {
-        await lost(err);
-        continue;
-      }
-      again.reset();
+      const running = await this.temporal(() => this.deps.runs.running(projectId));
       if (this.ending.signal.aborted) return;
       const releases = await this.tellUntold(ownerId, projectId);
       if (running) {
-        try {
-          await Promise.race([this.deps.runs.closed(projectId), this.ended]);
-        } catch (err) {
-          await lost(err);
-        }
+        await this.temporal(() => Promise.race([this.deps.runs.closed(projectId), this.ended]));
         continue;
       }
       if (this.ending.signal.aborted) return;

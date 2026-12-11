@@ -14,6 +14,7 @@ const TSX = join(CHECKOUT, 'node_modules', '.bin', 'tsx');
 const BUDGET = join(import.meta.dirname, 'fixture-budget');
 const LAYER_RUN = join(import.meta.dirname, 'fixture-layer-run');
 const SETUP_HANGS = join(import.meta.dirname, 'fixture-setup-hangs');
+const TEARDOWN_HANGS = join(import.meta.dirname, 'fixture-teardown-hangs');
 const aPlace = freshPlaces('budget-');
 
 const alive = (pid: number): boolean => {
@@ -70,6 +71,14 @@ describe('a layer\'s global setup that never ends', () => {
   });
 });
 
+describe('a layer\'s global setup whose teardown never ends', () => {
+  it('is stopped at its hang limit, naming the layer and the setup whose teardown it was in', async () => {
+    const ran = await here.run({ command: VITEST, args: ['run', '--project', 'unit'], cwd: TEARDOWN_HANGS, env: { ...quietly(), [SETUP_LIMIT_ASKED]: '2' } });
+    expect(ran.code).toBe(1);
+    expect(ran.stdout + ran.stderr).toContain('the unit layer\'s global setup teardown was stopped at 2 s, its hang limit, in its step a setup whose teardown never ends');
+  });
+});
+
 describe('a test that passes past its speed budget', () => {
   it('passes, and the run reports it with its time and its budget, never in the file of failed names', async () => {
     const names = join(aPlace(), 'failed-names.txt');
@@ -77,6 +86,13 @@ describe('a test that passes past its speed budget', () => {
     expect(ran.code, ran.stdout + ran.stderr).toBe(0);
     expect(ran.stdout).toMatch(new RegExp(`tests/tiers/fixture-budget/slow\\.unit\\.fixture\\.ts > a test that passes slowly > works past its budget before it ends: 1\\.\\d s, past the 1 s budget of a unit test, over budget \\(reported until a baseline\\)`));
     expect(existsSync(names) ? readFileSync(names, 'utf8') : '').toBe('');
+  });
+
+  it('writes what ran past its budget to the file a gather asks for, one line each', async () => {
+    const over = join(aPlace(), 'over-budget.txt');
+    const ran = await fixture('slow.unit.fixture.ts', { KOALA_OVER_BUDGET: over });
+    expect(ran.code, ran.stdout + ran.stderr).toBe(0);
+    expect(readFileSync(over, 'utf8')).toMatch(/^tests\/tiers\/fixture-budget\/slow\.unit\.fixture\.ts > a test that passes slowly > works past its budget before it ends: 1\.\d s, past the 1 s budget of a unit test, over budget \(reported until a baseline\)\n$/);
   });
 
   it('passes when its file\'s shared setup takes past its budget, and the run reports the file with that setup\'s time', async () => {

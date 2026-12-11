@@ -9,11 +9,6 @@
       "count": 2
     }
   },
-  "src/procedure/extensions.test.ts": {
-    "polling/no-polling": {
-      "count": 1
-    }
-  },
   "src/procedure/groups.ts": {
     "polling/no-polling": {
       "count": 1
@@ -21,11 +16,6 @@
   },
   "src/procedure/machine-choice.ts": {
     "no-restricted-syntax": {
-      "count": 1
-    }
-  },
-  "src/procedure/nodes/nodes.test.ts": {
-    "polling/no-polling": {
       "count": 1
     }
   }

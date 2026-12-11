@@ -5,11 +5,11 @@ import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import { encryptValue, nodeProcesses, nodeStreams, type ClusterMetadata } from '../platform/index.js';
 import { testDatabase } from '../platform/lib/test-database.js';
 import { ClusterAccess, clusterAccessOfKubeconfig } from '../infrastructure/index.js';
-import { CLUSTER_TOOL_PATHS } from '../infrastructure/index.js';
 import { testNamespaces } from '../infrastructure/testing/test-namespaces.js';
 import { releaseLoginSecret, vaultDatabaseSecret } from '../releases/index.js';
 import { giteaStandIn, type GiteaStandIn } from '../projects/testing/gitea-api.js';
 import { createReleaseBrowserTestActivities, namespacedCluster } from './ReleaseBrowserTestsActivity.js';
+import { KUBE_TOOLS } from '@koala/provision';
 
 const COMMIT = 'e'.repeat(40);
 let gitea: GiteaStandIn;
@@ -53,7 +53,7 @@ describe('browser tests on a release whose database password the cluster will no
     const db = await testDatabase();
     const cluster = { id: 'machine-limited', name: 'limited', provider: 'machine', machineId: 'limited', status: 'healthy', ownerId: 'bo', createdAt: 't', kubeconfigEnc: encryptValue(limited, KEY) } as ClusterMetadata;
     await db.infrastructure.saveCluster(cluster);
-    const access = new ClusterAccess({ clusters: db.infrastructure, here: { koalaMachineId: 'dev1', root: false }, folder: mkdtempSync(join(tmpdir(), 'koala-vault-access-')), processes: nodeProcesses, streams: nodeStreams, tools: CLUSTER_TOOL_PATHS, dataKey: KEY });
+    const access = new ClusterAccess({ clusters: db.infrastructure, here: { koalaMachineId: 'dev1', root: false }, folder: mkdtempSync(join(tmpdir(), 'koala-vault-access-')), processes: nodeProcesses, streams: nodeStreams, tools: KUBE_TOOLS, dataKey: KEY });
     const tests = createReleaseBrowserTestActivities({
       cluster: namespacedCluster(access, async () => { throw new Error('nothing is pulled when nothing runs'); }),
       specs: async () => { throw new Error('the specs are handed over'); },

@@ -24,7 +24,7 @@ export function accountRouter(deps: AccountRouterDeps): Router {
     if (!ownerId) return res.status(401).json({ error: 'This does not show a removal' });
     const progress = await deps.removal.removalProgress(ownerId);
     if (!progress) return res.status(404).json({ error: 'This account is not being removed' });
-    return res.json(progress);
+    return res.json('removal' in progress ? { ...progress, progress: removalProgressToken(ownerId, deps.progressKey) } : progress);
   }));
 
   router.get('/removal', asyncRoute(async (req: Request, res: Response) => {

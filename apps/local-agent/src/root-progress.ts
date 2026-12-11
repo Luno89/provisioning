@@ -1,6 +1,8 @@
 import { failureOf, statusFailure } from '@koala/engine-core/failures';
 import { boundedLine, boundedWhy, progressCredential, type MachineProgress, type ProgressState } from '@koala/engine-core/machine-progress';
-import { Hopeless, waitUntil, type Reporter, type StepName, type WaitOptions } from '@koala/provision';
+import { JOIN_PROGRESS_PATH } from '@koala/engine-core/machine-join';
+import { reopening, untilAnswered, type Reopening } from '@koala/engine-core/reopening';
+import { Hopeless, type Reporter, type StepName } from '@koala/provision';
 
 export interface ProgressSink {
   tell(progress: MachineProgress): Promise<void>;
@@ -21,26 +23,29 @@ export async function askRoot(fetcher: typeof fetch, url: string, init: RequestI
   try {
     response = await fetcher(url, init);
   } catch (err) {
-    const failure = failureOf(err);
-    if (failure.kind === 'final') throw new Hopeless(`root ${asking.unreachable}: ${reasonOf(err)}`, { cause: err });
-    throw new Error(`root could not be reached: ${reasonOf(err)}`, { cause: err });
+    if (failureOf(err).kind === 'final') throw new Hopeless(`root ${asking.unreachable}: ${reasonOf(err)}`, { cause: err });
+    throw err;
   }
-  if (response.ok) return response;
+  if (response.ok || statusFailure(response.status).kind === 'temporary') return response;
   const said = (await response.text()).trim();
-  if (statusFailure(response.status).kind === 'final') throw new Hopeless(`root ${asking.refused} (${response.status}): ${said}`);
-  throw new Error(`root answered ${response.status}: ${said}`);
+  throw new Hopeless(`root ${asking.refused} (${response.status}): ${said}`);
 }
 
 const TELLING: RootAsking = { unreachable: 'could not be told this machine\'s progress', refused: 'did not take this machine\'s progress' };
 
-export function rootProgress(url: string, credential: string | (() => Promise<string>), fetcher: typeof fetch, wait: WaitOptions = {}): ProgressSink {
-  const post = async (progress: MachineProgress): Promise<true> => {
-    await askRoot(fetcher, url, { method: 'POST', headers: { 'content-type': 'application/json', ...progressCredential(typeof credential === 'string' ? credential : await credential()) }, body: JSON.stringify(progress) }, TELLING);
-    return true;
-  };
+export interface RootTelling {
+  waiting: (why: string, seconds: number) => void;
+  reopening?: Reopening;
+  signal?: AbortSignal;
+}
+
+export function rootProgress(url: string, credential: string | (() => Promise<string>), fetcher: typeof fetch, telling: RootTelling): ProgressSink {
+  const wait = telling.reopening ?? reopening();
+  const post = async (progress: MachineProgress): Promise<Response> =>
+    askRoot(fetcher, url, { method: 'POST', headers: { 'content-type': 'application/json', ...progressCredential(typeof credential === 'string' ? credential : await credential()) }, body: JSON.stringify(progress) }, TELLING);
   return {
     tell: async (progress) => {
-      await waitUntil(`root to hear that ${progress.stage} ${progress.state}`, () => post(progress), undefined, wait);
+      await untilAnswered(() => post(progress), wait, telling.waiting, telling.signal);
     },
   };
 }
@@ -79,3 +84,9 @@ export function rootReporter(sink: ProgressSink, reporting: RootReporting = {}):
     failed: (step, failure) => inTurn(() => tell(step, 'failed', { why: boundedWhy(failure.why) })),
   };
 }
+
+export const joinRootReporter = (fetcher: typeof fetch, say: (line: string) => void, again?: Reopening) => (rootUrl: string, code: string): Reporter =>
+  rootReporter(rootProgress(rootUrlOf(rootUrl, JOIN_PROGRESS_PATH), code, fetcher, {
+    waiting: (why, seconds) => { say(`root cannot be reached yet (${why}); telling it again in ${seconds} s`); },
+    ...(again ? { reopening: again } : {}),
+  }));

@@ -7,7 +7,6 @@ import {
   giteaUsernameFor,
   sanitiseRepoName,
   MAX_PROJECTS_PER_USER,
-  type GiteaAccount,
 } from '../lib/projects.js';
 
 export interface NewProject {
@@ -33,69 +32,44 @@ export class ProjectRepoService {
     private gitea: GiteaService,
     private masterKey: SecretKey,
     private webhookUrl: ((projectId: string) => Promise<string>) | undefined,
-    private options: { recordWaitMs?: number | undefined; defaultCluster?: string | undefined; again?: (() => Reopening) | undefined; log?: ((message: string) => void) | undefined; process?: string | undefined; refusals: DependencyRefusals },
+    private options: { defaultCluster?: string | undefined; again?: (() => Reopening) | undefined; log?: ((message: string) => void) | undefined; process?: string | undefined; refusals: DependencyRefusals },
   ) {}
 
   async ensureAccountFor(ownerId: string): Promise<{ username: string }> {
     return { username: (await this.ensureAccount(ownerId)).username };
   }
 
-  private readonly creating = new Map<string, Promise<{ username: string; password: string }>>();
+  private readonly ensuring = new Map<string, Promise<{ username: string; password: string }>>();
 
   private async ensureAccount(ownerId: string): Promise<{ username: string; password: string }> {
-    const existing = await this.db.projects.getGiteaAccount(ownerId);
-    if (existing) {
-      return { username: existing.username, password: decryptValue(existing.passwordEnc, this.masterKey) };
-    }
-    const under = this.creating.get(ownerId);
+    const under = this.ensuring.get(ownerId);
     if (under) return under;
-    const made = this.createAccount(ownerId).finally(() => this.creating.delete(ownerId));
-    this.creating.set(ownerId, made);
+    const made = this.accountInGitea(ownerId).finally(() => this.ensuring.delete(ownerId));
+    this.ensuring.set(ownerId, made);
     return made;
   }
 
-  private async createAccount(ownerId: string): Promise<{ username: string; password: string }> {
-    const username = giteaUsernameFor(ownerId);
-    let password: string;
-    try {
-      ({ password } = await this.gitea.createUserAccount(username, `${username}@koala.local`));
-    } catch (err) {
-      const said = (err as Error).message;
-      if (!/HTTP \d{3}/.test(said) && !/duplicate key|already exists|user already/i.test(said)) {
-        if (await this.gitea.userExists(username)) return this.takeOver(ownerId, username);
-        throw err;
-      }
-      if (!/duplicate key|already exists|user already/i.test(said)) throw err;
-      const waitMs = this.options.recordWaitMs ?? 30_000;
-      const step = Math.min(1_000, waitMs);
-      for (let waited = 0; waited < waitMs; waited += step) {
-        const saved = await this.db.projects.getGiteaAccount(ownerId);
-        if (saved) return { username: saved.username, password: decryptValue(saved.passwordEnc, this.masterKey) };
-        await new Promise((resolve) => setTimeout(resolve, step));
-      }
-      return this.takeOver(ownerId, username);
-    }
-
-    const account: GiteaAccount = {
+  private async accountInGitea(ownerId: string): Promise<{ username: string; password: string }> {
+    const kept = await this.db.projects.getGiteaAccount(ownerId) ?? await this.db.projects.keepFirstGiteaAccount({
       ownerId,
-      username,
-      passwordEnc: encryptValue(password, this.masterKey),
-      createdAt: new Date().toISOString(),
-    };
-    await this.db.projects.saveGiteaAccount(account);
-    return { username, password };
-  }
-
-  private async takeOver(ownerId: string, username: string): Promise<{ username: string; password: string }> {
-    const stored = await this.db.projects.claimGiteaAccount({
-      ownerId,
-      username,
+      username: giteaUsernameFor(ownerId),
       passwordEnc: encryptValue(crypto.randomBytes(24).toString('base64url'), this.masterKey),
       createdAt: new Date().toISOString(),
     });
-    const password = decryptValue(stored.passwordEnc, this.masterKey);
-    await this.gitea.setUserPassword(stored.username, password);
-    return { username: stored.username, password };
+    const account = { username: kept.username, password: decryptValue(kept.passwordEnc, this.masterKey) };
+    if (await this.gitea.passwordWorks(account.username, account.password)) return account;
+    if (await this.gitea.userExists(account.username)) await this.gitea.setUserPassword(account.username, account.password);
+    else await this.madeOrSet(account);
+    return account;
+  }
+
+  private async madeOrSet(account: { username: string; password: string }): Promise<void> {
+    try {
+      await this.gitea.createUserAccount(account.username, `${account.username}@koala.local`, account.password);
+    } catch (err) {
+      if (!(await this.gitea.userExists(account.username))) throw err;
+      await this.gitea.setUserPassword(account.username, account.password);
+    }
   }
 
   async register(

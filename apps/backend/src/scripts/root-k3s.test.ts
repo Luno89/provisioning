@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { runSteps, type Command } from '@koala/provision';
+import { pacedBy, runSteps, type Command } from '@koala/provision';
 import { fakeCommands, memoryReporter } from '@koala/provision/testing';
 import { rootK3sIn, rootK3sStep } from './root-k3s.js';
 
@@ -32,7 +32,7 @@ describe('root\'s k3s, as a step', () => {
       return undefined;
     });
     const reporter = memoryReporter();
-    await runSteps([rootK3sStep(rootK3sIn('/opt/nowrinkles'), () => ready)], { commands, wait: { pause: async () => undefined } }, reporter);
+    await runSteps([rootK3sStep(rootK3sIn('/opt/nowrinkles'), () => ready)], { commands, probing: { pace: pacedBy(async () => undefined) } }, reporter);
     expect(commands.ran.filter((command) => command.command === 'bash').map((command) => command.args)).toEqual([['/opt/nowrinkles/scripts/cluster.sh', 'create', 'provisioning-lunorica']]);
     expect(reporter.reported.at(-1)).toEqual({ kind: 'done', id: 'k3s' });
   });

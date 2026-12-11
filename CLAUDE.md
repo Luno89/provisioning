@@ -216,7 +216,7 @@ on this computer's GPUs. `tests/LAST-PASSED.md` shows when each last passed.
   reader, setting it in every writer, and extending the writer tests.
 - **`ROLE` is root or instance**, each exactly one thing. A process started without it stops.
 - **Where work runs is no setting** (owner, 2026-11-10): every queue and the roles that run it are named once in code.
-- Five platform keys, one per purpose; no process starts without them. Nothing is derived from an old secret any more.
+- Five platform keys, one per purpose, plus root's `ROOT_IDENTITY_KEY` (Ed25519) and `ROOT_APP_SIGNING_KEY` (RSA-3072 for app `id_token`s, with optional `ROOT_APP_SIGNING_PREVIOUS` for rotation); no process starts without them. Nothing is derived from an old secret any more.
 
 ## Clusters
 
@@ -313,6 +313,9 @@ Nothing has a deadline: work ends when it finishes, fails for good, or is stoppe
   back on failure. Rollback is git-based; snapshots are disaster recovery only.
 - **Root moves only onto a signed release** (owner, 2026-10-25), and never builds an image outside a lab. A lab is only a domain
   nothing public resolves.
+- **Who may sign a release** is fixed by the fingerprints in the installer a person runs, then only by root's own signers file,
+  which changes only through a release its current signers signed. GitHub checks a tag against the release before it. No tag
+  vouches for itself and no branch names a signer.
 - **Each DNS provider is one description and one client** (owner, 2026-10-29: Porkbun beside Cloudflare, nothing hardcoded to either).
   Koala never rewrites a DNS record it did not make.
 - Headscale's policy is required; with none it allows everything.

@@ -18,6 +18,8 @@ describe('how much memory a machine has unclaimed', () => {
     expect(memoryBytes('1G')).toBe(1e9);
     expect(memoryBytes('500M')).toBe(5e8);
     expect(memoryBytes('1048576')).toBe(Mi);
+    expect(memoryBytes('512000m')).toBe(512);
+    expect(memoryBytes('1E+6')).toBe(1e6);
     expect(() => memoryBytes('lots')).toThrow('"lots" is not a size of memory Kubernetes writes');
   });
 
@@ -47,5 +49,11 @@ describe('what an upgrade needs on top of what runs, to start the new beside the
       { kind: 'Service', metadata: { name: 'backend' } },
     ];
     expect(sideBySideNeeds(manifest)).toBe(480 * Mi + Gi + 256 * Mi);
+  });
+
+  it('counts percentage maxSurge deployments instead of treating "25%" as zero', () => {
+    const percentage = { kind: 'Deployment', metadata: { name: 'api' }, spec: { strategy: { type: 'RollingUpdate', rollingUpdate: { maxSurge: '25%' } }, template: { spec: { containers: [container('512Mi')] } } } };
+    const zeroPct = { kind: 'Deployment', metadata: { name: 'zero' }, spec: { strategy: { type: 'RollingUpdate', rollingUpdate: { maxSurge: '0%' } }, template: { spec: { containers: [container('512Mi')] } } } };
+    expect(sideBySideNeeds([percentage, zeroPct])).toBe(512 * Mi);
   });
 });

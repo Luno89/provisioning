@@ -1,0 +1,162 @@
+import { describe, expect, it, vi } from 'vitest';
+import { generateKey, type DeploymentMetadata } from '../../platform/index.js';
+import { memoryDatabase } from '../../platform/testing/memory-database.js';
+import { AppSignIn, deploymentSignInHosts, type EnsuredAppSignIn } from './AppSignIn.js';
+
+const made = (ensured: EnsuredAppSignIn | { waiting: string } | undefined): EnsuredAppSignIn => {
+  if (!ensured || 'waiting' in ensured) throw new Error(`expected a sign-in, got ${JSON.stringify(ensured)}`);
+  return ensured;
+};
+
+const key = generateKey();
+
+const dep = (over: Partial<DeploymentMetadata> = {}): DeploymentMetadata => ({
+  id: 'dep-1',
+  name: 'shop',
+  clusterId: 'c1',
+  ownerId: 'u1',
+  strategy: 'native',
+  appType: 'odoo',
+  status: 'running',
+  isExposedPublicly: true,
+  publicHostname: 'shop-bo.koala.app',
+  publicExposureUrl: 'https://shop.bo.koala.app',
+  isExposedLocally: true,
+  localExposureUrl: 'http://shop.localhost:8080',
+  ...over,
+}) as DeploymentMetadata;
+
+async function setupSignIn(
+  deployments: DeploymentMetadata[] = [dep()],
+  clients = {
+    create: vi.fn().mockResolvedValue({
+      clientId: 'app-sso-1',
+      clientSecret: 'secret-1',
+      deploymentId: 'dep-1',
+      kind: 'app-sso',
+      appType: 'odoo',
+      name: 'shop sign-in',
+      redirectUris: [],
+      createdAt: '2026-12-10T00:00:00.000Z',
+      issuer: 'https://root.example/oidc',
+      tokenEndpoint: 'https://root.example/oidc/token',
+    }),
+    updateHosts: vi.fn().mockResolvedValue({ clientId: 'app-sso-1' }),
+    revokeForDeployment: vi.fn().mockResolvedValue(undefined),
+  },
+) {
+  const db = memoryDatabase();
+  await db.accounts.saveUser({ id: 'u1', email: 'owner@example.com' } as never);
+  for (const item of deployments) await db.infrastructure.saveDeployment(item);
+  const service = new AppSignIn({ db, clients, rootUrl: 'https://root.example', dataKey: key });
+  return { db, clients, service };
+}
+
+describe('AppSignIn', () => {
+  it('collects public flat, nested, preview and local origins with primary first', () => {
+    expect(deploymentSignInHosts(dep({ previewPublicUrl: 'https://shop-preview.bo.koala.app' }))).toEqual([
+      'https://shop.bo.koala.app',
+      'https://shop-bo.koala.app',
+      'https://shop-preview.bo.koala.app',
+      'https://shop-preview-bo.koala.app',
+      'http://shop.localhost:8080',
+    ]);
+  });
+
+  it('registers an app-sso client on first ensure, persists credentials, renders the bundle, and updates hosts on re-run', async () => {
+    const { clients, service } = await setupSignIn();
+
+    const first = made(await service.ensure('dep-1'));
+    expect(first?.created).toBe(true);
+    expect(clients.create).toHaveBeenCalledWith({
+      deploymentId: 'dep-1',
+      kind: 'app-sso',
+      name: 'shop sign-in',
+      appType: 'odoo',
+      hosts: ['https://shop.bo.koala.app', 'https://shop-bo.koala.app', 'http://shop.localhost:8080'],
+    });
+    expect(first?.bundle.secretName).toBe('odoo-sign-in');
+    expect(first?.bundle.secretData.KOALA_OIDC_CLIENT_ID).toBe('app-sso-1');
+    expect(first?.bundle.secretData.KOALA_OIDC_CLIENT_SECRET).toBe('secret-1');
+    expect(first?.bundle.secretData.KOALA_APP_URL).toBe('https://shop.bo.koala.app');
+    expect(first?.bundle.secretData.KOALA_OIDC_REDIRECT_URI).toBe('https://shop.bo.koala.app/auth_oauth/signin');
+    expect(first?.bundle.afterReady).toHaveLength(1);
+
+    const second = made(await service.ensure('dep-1'));
+    expect(second?.created).toBe(false);
+    expect(clients.create).toHaveBeenCalledTimes(1);
+    expect(clients.updateHosts).toHaveBeenCalledWith('app-sso-1', ['https://shop.bo.koala.app', 'https://shop-bo.koala.app', 'http://shop.localhost:8080']);
+    expect(second?.bundle).toEqual(first?.bundle);
+  });
+
+  it('says an unexposed app waits for an address, and gives no sign-in to an app that has none', async () => {
+    const { clients, service } = await setupSignIn([
+      dep({ id: 'unexposed', name: 'unexposed', isExposedPublicly: false, isExposedLocally: false }),
+      dep({ id: 'minio', name: 'minio', appType: 'minio' }),
+    ]);
+    expect(await service.ensure('unexposed')).toEqual({ waiting: 'sign-in through Koala is set up once the app has an address' });
+    expect(await service.ensure('minio')).toBeUndefined();
+    expect(clients.create).not.toHaveBeenCalled();
+  });
+
+  it('follows an app\'s new address: moves its sign-in there and has an Odoo, which keeps its address in its config, synced again', async () => {
+    const { clients, service } = await setupSignIn([dep(), dep({ id: 'minio', name: 'minio', appType: 'minio' })]);
+    const first = await service.syncHosts('dep-1');
+    expect(first).toMatchObject({ synced: true, needsConfigSync: true, ensured: { clientId: 'app-sso-1', created: true } });
+    const moved = await service.syncHosts('dep-1');
+    expect(moved).toMatchObject({ synced: true, needsConfigSync: true, ensured: { created: false } });
+    expect(clients.updateHosts).toHaveBeenCalledWith('app-sso-1', ['https://shop.bo.koala.app', 'https://shop-bo.koala.app', 'http://shop.localhost:8080']);
+    expect(await service.syncHosts('minio')).toEqual({ synced: false, needsConfigSync: false });
+  });
+
+  it('shows on the app\'s page that sign-in waits for an address when the app lost its last one', async () => {
+    const { db, clients, service } = await setupSignIn([dep({ isExposedPublicly: false, isExposedLocally: false })]);
+    expect(await service.syncHosts('dep-1')).toEqual({ synced: false, needsConfigSync: false });
+    expect((await db.infrastructure.getDeployments())[0]).toMatchObject({ signInStatus: 'waiting', signInReason: 'sign-in through Koala is set up once the app has an address' });
+    expect(clients.create).not.toHaveBeenCalled();
+  });
+
+  it('runs afterReady exec steps and propagates errors without swallowing', async () => {
+    const { service } = await setupSignIn([dep()], {
+      create: vi.fn().mockResolvedValue({ clientId: 'c1', clientSecret: 's1' }),
+      updateHosts: vi.fn(),
+      revokeForDeployment: vi.fn().mockRejectedValue(new Error('root unreachable')),
+    });
+    const ensured = made(await service.ensure('dep-1'));
+    const ran: Array<{ container: string; command: readonly string[] }> = [];
+    await service.applyAfterReady(ensured!.bundle, async (container, command) => { ran.push({ container, command }); });
+    expect(ran).toEqual([{ container: 'odoo', command: ['koala-sign-in-setup'] }]);
+    await expect(service.revoke('dep-1')).rejects.toThrow('root unreachable');
+  });
+});
+
+describe('signing a person in to the project a release brings up', () => {
+  const project = (over: Partial<DeploymentMetadata> = {}) => dep({ id: 'dep-p', appType: 'odoo-project', gitappProjectId: 'p1', ...over });
+
+  it('hands the release the Secret to write, a checksum of it, and the commands to run in the slot', async () => {
+    const { service } = await setupSignIn([project()]);
+    const ready = await service.forProject('u1', 'p1');
+    if (!('secret' in ready)) throw new Error(`expected a Secret, got ${JSON.stringify(ready)}`);
+    expect(ready.secret).toMatchObject({ apiVersion: 'v1', kind: 'Secret', metadata: { name: 'odoo-project-sign-in' }, type: 'Opaque' });
+    expect((ready.secret.stringData as Record<string, string>).KOALA_OIDC_CLIENT_SECRET).toBe('secret-1');
+    expect(ready.commands).toEqual([['koala-sign-in-setup']]);
+    expect(ready.checksum).toMatch(/^[0-9a-f]{64}$/);
+    expect((await service.forProject('u1', 'p1') as { checksum: string }).checksum).toBe(ready.checksum);
+  });
+
+  it('says it waits for an address when the project has none yet', async () => {
+    const { service } = await setupSignIn([project({ isExposedPublicly: false, isExposedLocally: false })]);
+    expect(await service.forProject('u1', 'p1')).toEqual({ waiting: 'sign-in through Koala is set up once the project has an address' });
+  });
+
+  it('refuses, naming the project, when no deployment of it is recorded for that person', async () => {
+    const { service } = await setupSignIn([project()]);
+    await expect(service.forProject('u2', 'p1')).rejects.toThrow('project p1 has no deployment recorded for its owner, so sign-in cannot be set up for it');
+  });
+
+  it('records what happened on the project\'s deployment, which its page shows', async () => {
+    const { db, service } = await setupSignIn([project()]);
+    await service.recordForProject('u1', 'p1', { status: 'waiting', why: 'no address' });
+    expect((await db.infrastructure.getDeployments()).find((entry) => entry.id === 'dep-p')).toMatchObject({ signInStatus: 'waiting', signInReason: 'no address' });
+  });
+});

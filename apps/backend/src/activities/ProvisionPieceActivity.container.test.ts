@@ -6,7 +6,7 @@ import { nodeProcesses, nodeStreams } from '../platform/index.js';
 import { emptiedEachTime } from '../platform/lib/test-database.js';
 import { ClusterAccess, InfrastructureService, openedRecord, terraformPlacesFor, type ProvisionPieceInput } from '../infrastructure/index.js';
 import { privateCluster, type PrivateCluster } from '../infrastructure/testing/private-cluster.js';
-import { CLUSTER_TOOL_PATHS } from '../infrastructure/index.js';
+import { KUBE_TOOLS } from '@koala/provision';
 import { testDataDir } from '../platform/testing/data-dir.js';
 import { CannotRollOut } from './watched-apply.js';
 import type { ClusterSteps } from './cluster-steps.js';
@@ -14,7 +14,6 @@ import { ProvisionPieceActivity, recordedLines, type ProvisionPlace } from './Pr
 
 const ALL_BUT_JOBS = ['', 'apps', 'networking.k8s.io', 'rbac.authorization.k8s.io', 'policy', 'admissionregistration.k8s.io', 'apiextensions.k8s.io', 'coordination.k8s.io', 'autoscaling', 'discovery.k8s.io', 'storage.k8s.io', 'scheduling.k8s.io', 'events.k8s.io'];
 const fresh = await emptiedEachTime();
-const quickly = (ms: number): Promise<void> => new Promise((done) => { setTimeout(done, Math.min(ms, 500)); });
 
 let k3s: PrivateCluster;
 let steps: Pick<ClusterSteps, 'access' | 'infra' | 'database' | 'machineMetricsUrl'>;
@@ -25,7 +24,7 @@ beforeAll(async () => {
   const access = new ClusterAccess({
     here: { koalaMachineId: 'desk', root: false },
     folder: mkdtempSync(join(tmpdir(), 'koala-provision-piece-')),
-    processes: nodeProcesses, streams: nodeStreams, tools: CLUSTER_TOOL_PATHS, serviceAccount: k3s.account,
+    processes: nodeProcesses, streams: nodeStreams, tools: KUBE_TOOLS, serviceAccount: k3s.account,
   });
   const dataDir = testDataDir();
   mkdirSync(dataDir, { recursive: true });
@@ -63,7 +62,7 @@ async function accessReadingNoJobs(): Promise<ClusterAccess> {
   return new ClusterAccess({
     here: { koalaMachineId: 'desk', root: false },
     folder: mkdtempSync(join(tmpdir(), 'koala-provision-piece-')),
-    processes: nodeProcesses, streams: nodeStreams, tools: CLUSTER_TOOL_PATHS, serviceAccount: { ...k3s.account, caFile: join(folder, 'ca.crt'), tokenFile: join(folder, 'token') },
+    processes: nodeProcesses, streams: nodeStreams, tools: KUBE_TOOLS, serviceAccount: { ...k3s.account, caFile: join(folder, 'ca.crt'), tokenFile: join(folder, 'token') },
   });
 }
 
@@ -77,15 +76,15 @@ describe('one piece of a Koala\'s setup, applied on a real cluster and kept on i
     const heard: typeof lines = {
       async heard(given, change) {
         if (change.state === 'started' && change.line) said.push(change.line);
-        if (!granted && change.state === 'started' && change.line?.includes('could not be read')) granted = steps.access.kubectl(steps.access.own(), ['create', 'clusterrolebinding', 'piece-jobs', '--clusterrole=cluster-admin', '--serviceaccount=default:piece']);
+        if (!granted && change.state === 'started' && change.line?.includes('could not be watched')) granted = steps.access.kubectl(steps.access.own(), ['create', 'clusterrolebinding', 'piece-jobs', '--clusterrole=cluster-admin', '--serviceaccount=default:piece']);
         await lines.heard(given, change);
       },
     };
 
-    await ProvisionPieceActivity(input('egress'), { steps: { ...steps, access }, place, lines: heard }, quickly);
+    await ProvisionPieceActivity(input('egress'), { steps: { ...steps, access }, place, lines: heard });
     await granted;
 
-    const unread = said.filter((line) => line.startsWith('what the egress proxy made could not be read while it applies: '));
+    const unread = said.filter((line) => line.startsWith('what the egress proxy made could not be watched while it applies: '));
     expect(unread, said.join('\n')).toHaveLength(1);
     expect(unread[0]).toMatch(/jobs.* is forbidden/);
     expect(said).toContain('the egress proxy: ready');
@@ -94,7 +93,7 @@ describe('one piece of a Koala\'s setup, applied on a real cluster and kept on i
   it('brings the egress proxy up, its record saying what the apply said while it worked', async () => {
     const { store, input } = await opened('provision-machine-desk~egress');
 
-    await ProvisionPieceActivity(input('egress'), { steps, place, lines: recordedLines(store) }, quickly);
+    await ProvisionPieceActivity(input('egress'), { steps, place, lines: recordedLines(store) });
 
     const egress = (await store.getProvisioningRun('provision-machine-desk~egress'))?.pieces.find((piece) => piece.key === 'egress');
     expect(egress).toMatchObject({ state: 'working', line: 'the egress proxy: ready' });
@@ -106,7 +105,7 @@ describe('one piece of a Koala\'s setup, applied on a real cluster and kept on i
     await steps.access.kubectl(steps.access.own(), ['create', 'namespace', 'searxng']);
     await steps.access.kubectl(steps.access.own(), ['create', 'quota', 'none', '-n', 'searxng', '--hard=pods=0']);
 
-    const failed = await ProvisionPieceActivity(input('searxng'), { steps, place, lines: recordedLines(store) }, quickly).then(() => undefined, (err: unknown) => err);
+    const failed = await ProvisionPieceActivity(input('searxng'), { steps, place, lines: recordedLines(store) }).then(() => undefined, (err: unknown) => err);
 
     expect(failed, `the piece ended otherwise: ${String((failed as Error | undefined)?.message ?? failed)}`).toBeInstanceOf(CannotRollOut);
     expect((failed as CannotRollOut).why).toMatch(/^searxng cannot make its pods: .*exceeded quota/);

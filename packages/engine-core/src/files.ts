@@ -42,9 +42,16 @@ const held = new Map<string, string>();
 function sweepLeftBy(prefix: string, root: string): void {
   for (const name of readdirSync(root)) {
     if (!name.startsWith(`${prefix}-`)) continue;
-    const pid = name.slice(prefix.length + 1);
-    if (!/^\d+$/.test(pid) || Number(pid) === process.pid || running(Number(pid))) continue;
-    rmSync(join(root, name), { recursive: true, force: true });
+    const match = /^(\d+)(?:-.+)?$/.exec(name.slice(prefix.length + 1));
+    if (!match) continue;
+    const pid = Number(match[1]);
+    if (pid === process.pid || running(pid)) continue;
+    try {
+      rmSync(join(root, name), { recursive: true, force: true });
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code;
+      if (code !== 'EPERM' && code !== 'EACCES') throw err;
+    }
   }
 }
 
@@ -56,8 +63,7 @@ export function processScratch(prefix: string): string {
     return known;
   }
   sweepLeftBy(prefix, root);
-  const folder = join(root, `${prefix}-${process.pid}`);
-  mkdirSync(folder, { recursive: true, mode: 0o700 });
+  const folder = mkdtempSync(join(root, `${prefix}-${process.pid}-`));
   held.set(prefix, folder);
   process.once('exit', () => { rmSync(folder, { recursive: true, force: true }); });
   return folder;

@@ -56,7 +56,7 @@ async function mountForCreate(defaultCluster?: string): Promise<Harness> {
       giteaService: { getCommit: unused },
       temporalBridge: { promoteProjectBuild: unused, askBuildAgain: unused, withdrawBuild: unused },
       projectRepoService: new ProjectRepoService(db, {
-        createUserAccount: async (username: string) => ({ username, password: 'pw' }),
+        passwordWorks: async () => true,
         findRepo: async (owner: string, name: string) => ({ owner, name }),
         createRepoForUser: async () => ({}),
         replaceWebhook: async () => undefined,

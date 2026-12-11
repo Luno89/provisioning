@@ -150,4 +150,16 @@ export const RELEASE_OPERATIONS: readonly HostOperation[] = [
     summary: 'rolls back to the kept release',
     idempotent: false,
   },
+  {
+    name: 'releases.sign-in',
+    title: 'Sign In Again',
+    group: 'Releases',
+    describe: 'Puts the project\'s sign-in through Koala in step with its address: writes the sign-in for the address it has now, rolls the live slot onto it, and once that slot answers sets sign-in up in it. With no address left, the live slot runs without sign-in and the project says it waits for one.',
+    inputs: [],
+    outputs: [REASON_OUT],
+    exits: [DONE, FAILED],
+    settings: NONE,
+    summary: 'puts sign-in in step with the project\'s address',
+    idempotent: true,
+  },
 ];

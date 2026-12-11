@@ -8,7 +8,7 @@ import { askDevice, dropDevice, localAgentStatus, registerDevice, tellDevice } f
 import { ProjectRepoService } from '../../../../backend/src/projects/services/ProjectRepoService'
 import { unexpectedRefusals } from '../../../../backend/src/projects/testing/project-repo-behaviour'
 import { InstanceService } from '../../../../backend/src/instances/services/InstanceService'
-import { generateIdentityKey } from '../../../../backend/src/instances/lib/identity-token'
+import { generateAppSigningKey, generateIdentityKey } from '../../../../backend/src/instances/lib/identity-token'
 import type { GiteaService } from '../../../../backend/src/projects/services/GiteaService'
 import type { LocalAgentDeviceMetadata } from '../../../../backend/src/platform/lib/types'
 import { machineSides, type MachineSides } from '../../../../backend/src/machines/wiring/sides'
@@ -50,7 +50,7 @@ export interface RootSides {
 
 export async function rootSidesOf(site: Site): Promise<RootSides> {
   const { db, io, origin, api } = site
-  const role = roleFromEnv({ ROLE: 'root', ROOT_IDENTITY_KEY: generateIdentityKey() })
+  const role = roleFromEnv({ ROLE: 'root', ROOT_IDENTITY_KEY: generateIdentityKey() , ROOT_APP_SIGNING_KEY: generateAppSigningKey()})
   const { headscale, mesh } = await meshStandIn()
   const places = new InstanceService(db, { rootUrl: origin, rootPublicKeys: () => ['PEM'], ...testInstanceClients, meshLoginServer: 'https://mesh.koala.test', registry: '100.64.0.1:5001', imageTag: 'v1', domain: '' }, () => new Date(), () => undefined)
   const started: string[] = []

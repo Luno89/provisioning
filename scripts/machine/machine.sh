@@ -53,10 +53,10 @@ export PATH
 ok "Node.js $("$NODE_DIR/bin/node" -v) of Koala's own, in $NODE_DIR; your own Node.js is left as it is"
 
 AGENT_DIR="$SHARE/machine"
-said="$(mktemp)"
-fetched "${KOALA_URL}/api/machines/agent.tgz.sha256" "$said" || { rm -f "$said"; die "could not ask ${KOALA_URL} which machine agent it serves"; }
-AGENT_SHA256=$(cut -d' ' -f1 "$said")
-rm -f "$said"
+sha_file="$(mktemp)"
+fetched "${KOALA_URL}/api/machines/agent.tgz.sha256" "$sha_file" || { rm -f "$sha_file"; die "${KOALA_URL} did not say which machine agent it serves; nothing was installed"; }
+AGENT_SHA256="$(cut -d' ' -f1 < "$sha_file")"
+rm -f "$sha_file"
 [ -n "$AGENT_SHA256" ] || die "${KOALA_URL} did not say which machine agent it serves; nothing was installed"
 if [ "$(cat "$AGENT_DIR/bundle.sha256" 2>/dev/null)" != "$AGENT_SHA256" ]; then
   next="$AGENT_DIR.next"

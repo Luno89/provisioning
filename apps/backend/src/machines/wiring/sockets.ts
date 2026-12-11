@@ -5,7 +5,7 @@ import {
   type PayloadBlobs, type Database, type Keyring, type SecretKey, type UserMetadata, servesTenants,
   type RoleConfig, allowed, type Principal, type createAuth, signSocketsIn, type SignedInSockets, type SessionSockets, nodeStreams, type Followed, type Streams,
 } from '../../platform/index.js';
-import { registerDevice, unregisterDevice } from '../lib/local-agent-registry.js';
+import { localAgentStatus, registerDevice, unregisterDevice } from '../lib/local-agent-registry.js';
 import { MACHINE_CLIENT_TOKEN } from '@koala/engine-core/machine-join';
 import { machinePayloads, type GetAnswer, type MachineTemporal, type PutAnswer, type RingAnswer } from '../lib/machine-payloads.js';
 import type { MachineTelemetry, TelemetryAnswer } from '../lib/machine-telemetry.js';
@@ -46,7 +46,7 @@ export interface SocketsWiringDeps {
   sessionSockets: Pick<SessionSockets, 'track' | 'forget'>;
   machines: Pick<MachineService, 'seen' | 'recordAgents' | 'manualAgents' | 'recordAgentBundle' | 'recordAgentUpdate' | 'currentBundle'>;
   machineTokens?: MachineTokens | undefined;
-  machineClusters?: Pick<MachineClusters, 'reported'> | undefined;
+  machineClusters?: Pick<MachineClusters, 'reported' | 'offline'> | undefined;
   clusters: ClusterService;
   apps: AppService;
   telemetry: MachineTelemetry;
@@ -118,6 +118,8 @@ export function wireSockets(deps: SocketsWiringDeps): SignedInSockets {
     socket.on('disconnect', () => {
       unregisterDevice(device.id, socket);
       runWatch?.forget(device.id, tellRunEnded);
+      const clusters = deps.machineClusters;
+      if (clusters) inTurn(() => clusters.offline(device.id, () => localAgentStatus(device.id).online), 'that it went offline');
     });
     socket.on('machine:runs', (report: unknown) => runWatch?.follow(device.id, device.ownerId, report, tellRunEnded));
     socket.on('machine:cluster', (report: unknown) => {

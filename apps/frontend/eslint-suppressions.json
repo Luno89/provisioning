@@ -1,52 +1,7 @@
 {
-  "src/features/checks/components/BenchSchedule.test.tsx": {
-    "polling/no-polling": {
-      "count": 1
-    }
-  },
-  "src/features/checks/components/ChangesPanel.test.tsx": {
-    "polling/no-polling": {
-      "count": 1
-    }
-  },
-  "src/features/checks/components/CheckList.test.tsx": {
-    "polling/no-polling": {
-      "count": 1
-    }
-  },
-  "src/features/checks/components/ComparePanel.test.tsx": {
-    "polling/no-polling": {
-      "count": 1
-    }
-  },
-  "src/features/checks/components/PracticesPanel.test.tsx": {
-    "polling/no-polling": {
-      "count": 1
-    }
-  },
-  "src/features/checks/components/ProposalsPanel.test.tsx": {
-    "polling/no-polling": {
-      "count": 1
-    }
-  },
-  "src/features/checks/components/ToolNotesPanel.test.tsx": {
-    "polling/no-polling": {
-      "count": 1
-    }
-  },
-  "src/features/checks/lib/check-subjects.test.ts": {
-    "polling/no-polling": {
-      "count": 1
-    }
-  },
   "src/features/checks/lib/scenario-draft.ts": {
     "no-restricted-syntax": {
       "count": 2
-    }
-  },
-  "src/features/engine/api/chat-pack.test.ts": {
-    "polling/no-polling": {
-      "count": 1
     }
   },
   "src/features/engine/components/Chat/chat-stream.ts": {
@@ -54,48 +9,8 @@
       "count": 1
     }
   },
-  "src/features/engine/components/ChatSurface.test.tsx": {
-    "polling/no-polling": {
-      "count": 1
-    }
-  },
-  "src/features/engine/components/EngineRun/RunControls.test.tsx": {
-    "polling/no-polling": {
-      "count": 1
-    }
-  },
-  "src/features/engine/components/Studio/AgentEditor.test.tsx": {
-    "polling/no-polling": {
-      "count": 2
-    }
-  },
-  "src/features/engine/components/Studio/ExtensionsView.test.tsx": {
-    "polling/no-polling": {
-      "count": 1
-    }
-  },
-  "src/features/engine/components/Studio/ProcedureEditor.test.tsx": {
-    "polling/no-polling": {
-      "count": 2
-    }
-  },
-  "src/features/engine/components/Studio/ProcedureEditor.tsx": {
-    "polling/no-polling": {
-      "count": 2
-    }
-  },
-  "src/features/engine/components/Studio/ProcedureExplorer.test.tsx": {
-    "polling/no-polling": {
-      "count": 1
-    }
-  },
   "src/features/engine/components/Studio/StepNode.tsx": {
     "no-restricted-syntax": {
-      "count": 1
-    }
-  },
-  "src/features/engine/components/Studio/ToolEditor.test.tsx": {
-    "polling/no-polling": {
       "count": 1
     }
   },
@@ -129,82 +44,12 @@
       "count": 1
     }
   },
-  "src/features/infrastructure/components/InfrastructureView.test.tsx": {
-    "polling/no-polling": {
-      "count": 1
-    }
-  },
-  "src/features/infrastructure/components/ProvisioningCard.test.tsx": {
-    "polling/no-polling": {
-      "count": 2
-    }
-  },
-  "src/features/instances/components/InstanceUpdates.test.tsx": {
-    "polling/no-polling": {
-      "count": 1
-    }
-  },
-  "src/features/instances/components/InstanceWatch.test.tsx": {
-    "polling/no-polling": {
-      "count": 1
-    }
-  },
-  "src/features/machines/components/AccountMachines.test.tsx": {
-    "polling/no-polling": {
-      "count": 2
-    }
-  },
-  "src/features/memory/components/Memories.test.tsx": {
-    "polling/no-polling": {
-      "count": 1
-    }
-  },
-  "src/features/models/api.test.tsx": {
-    "polling/no-polling": {
-      "count": 1
-    }
-  },
   "src/features/models/components/FirstModel.tsx": {
     "no-restricted-syntax": {
       "count": 2
     }
   },
-  "src/features/monitoring/components/Chart.tsx": {
-    "polling/no-polling": {
-      "count": 1
-    }
-  },
-  "src/features/platform/stores/shell.test.ts": {
-    "polling/no-polling": {
-      "count": 1
-    }
-  },
-  "src/features/platform/stores/socket.integration.test.ts": {
-    "polling/no-polling": {
-      "count": 2
-    }
-  },
   "src/features/projects/components/Board/StoryFeed.tsx": {
-    "polling/no-polling": {
-      "count": 1
-    }
-  },
-  "src/features/projects/components/ProjectDeletions.test.tsx": {
-    "polling/no-polling": {
-      "count": 1
-    }
-  },
-  "src/features/projects/components/Projects.test.tsx": {
-    "polling/no-polling": {
-      "count": 1
-    }
-  },
-  "src/features/projects/components/Projects.tsx": {
-    "polling/no-polling": {
-      "count": 5
-    }
-  },
-  "src/features/projects/components/TreeTypes/Becomes.test.tsx": {
     "polling/no-polling": {
       "count": 1
     }
@@ -214,19 +59,9 @@
       "count": 1
     }
   },
-  "src/features/projects/hooks/useGroveChanges.test.tsx": {
-    "polling/no-polling": {
-      "count": 1
-    }
-  },
   "src/features/projects/lib/channel-asks.ts": {
     "no-restricted-syntax": {
       "count": 3
-    }
-  },
-  "src/features/releases/components/ReleasesPanel.test.tsx": {
-    "polling/no-polling": {
-      "count": 2
     }
   },
   "src/shared/chat-parser/CodeBlock.tsx": {
@@ -254,24 +89,9 @@
       "count": 1
     }
   },
-  "src/shell/App.test.tsx": {
-    "polling/no-polling": {
-      "count": 5
-    }
-  },
-  "src/shell/RootLayout.test.tsx": {
-    "polling/no-polling": {
-      "count": 5
-    }
-  },
   "src/shell/RootLayout.tsx": {
     "failures/no-warn-and-carry-on": {
       "count": 1
-    }
-  },
-  "src/shell/Router.test.tsx": {
-    "polling/no-polling": {
-      "count": 5
     }
   },
   "src/test/backend/hooks.tsx": {

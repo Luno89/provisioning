@@ -3,16 +3,15 @@ import { mkdirSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { waiting, waitUntil } from '@koala/provision';
+import { waiting, untilFound, KUBE_TOOLS } from '@koala/provision';
 import { METRICS_CLIENT_SECRET, metricsClientManifest } from '@koala/engine-core/root-client';
 import { nodeProcesses, nodeStreams } from '../platform/index.js';
-import { CLUSTER_TOOL_PATHS, ClusterAccess, InfrastructureService, startedMachine, terraformPlacesFor, type Reach } from '../infrastructure/index.js';
+import { ClusterAccess, InfrastructureService, startedMachine, terraformPlacesFor, type Reach } from '../infrastructure/index.js';
 import { privateCluster, type PrivateCluster } from '../infrastructure/testing/private-cluster.js';
 import { untilRolledOut } from '../infrastructure/testing/rolled-out.js';
 import { testDataDir } from '../platform/testing/data-dir.js';
 import { koalaClusterMonitoring } from '../monitoring/index.js';
 import { installClusterMonitoring } from './cluster-monitoring.js';
-import { quickly } from './testing/platform-cluster.js';
 
 const STAND_IN = 'root-stand-in';
 const RESOURCE = 'urn:koala:instance:inst-1';
@@ -60,7 +59,7 @@ async function freshCluster(file: string): Promise<FreshCluster> {
   const access = new ClusterAccess({
     here: { koalaMachineId: 'desk', root: false },
     folder: mkdtempSync(join(tmpdir(), 'koala-monitoring-')),
-    processes: nodeProcesses, streams: nodeStreams, tools: CLUSTER_TOOL_PATHS, serviceAccount: k3s.account,
+    processes: nodeProcesses, streams: nodeStreams, tools: KUBE_TOOLS, serviceAccount: k3s.account,
   });
   const dataDir = testDataDir();
   mkdirSync(dataDir, { recursive: true });
@@ -101,7 +100,7 @@ describe('a machine\'s monitoring set up on a cluster where the machine\'s agent
     await untilRolledOut(access.chartCluster(reach), STAND_IN, 'pod/root', cluster.k3s.ending);
     await agentPutsItsSecret(access, reach, client);
     const at = `http://root.${STAND_IN}.svc.cluster.local:8080`;
-    await installClusterMonitoring({ access, infra }, { physicalName: 'machine-desk', reach, pool: false, machine: { url: `${at}/write`, tokenUrl: `${at}/token`, resource: RESOURCE } }, {}, quickly);
+    await installClusterMonitoring({ access, infra }, { physicalName: 'machine-desk', reach, pool: false, machine: { url: `${at}/write`, tokenUrl: `${at}/token`, resource: RESOURCE } });
   });
 
   afterAll(async () => {
@@ -110,7 +109,7 @@ describe('a machine\'s monitoring set up on a cluster where the machine\'s agent
 
   it('remote-writes from its Prometheus with a token it took from root with that Secret', async () => {
     const { access, reach } = cluster;
-    const written = await waitUntil('the machine\'s Prometheus to remote-write to its Koala', async () => {
+    const written = await untilFound('the machine\'s Prometheus to remote-write to its Koala', async () => {
       const seen = await seenBy(access, reach);
       const write = seen.find((each) => each.authorization);
       return write ?? waiting(`it has written ${seen.length} times`);
@@ -145,7 +144,7 @@ describe('Koala\'s own monitoring, on the machine Koala runs on, set up where th
       if (stack.endsWith('-observability')) throw observability;
       return applies(stack, options);
     };
-    installed = await installClusterMonitoring({ access, infra }, koalaClusterMonitoring(false, reach), {}, quickly).then(() => 'installed', (err: unknown) => err);
+    installed = await installClusterMonitoring({ access, infra }, koalaClusterMonitoring(false, reach)).then(() => 'installed', (err: unknown) => err);
   });
 
   afterAll(async () => {

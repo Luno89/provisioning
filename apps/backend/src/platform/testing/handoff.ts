@@ -8,7 +8,7 @@ export interface Hop {
   headers?: Record<string, string>;
 }
 
-export type Side = (path: string, init?: { method?: string; body?: unknown; cookie?: string }) => Hop | Promise<Hop>;
+export type Side = (path: string, init?: { method?: string; body?: unknown; cookie?: string; headers?: Record<string, string> }) => Hop | Promise<Hop>;
 
 export interface Handoff {
   exchange: Hop;
@@ -22,7 +22,7 @@ export const fetchSide = (base: string, cookie?: string, send: typeof fetch = fe
   const response = await send(`${base}${path}`, {
     method: init.method ?? 'GET',
     redirect: 'manual',
-    headers: { ...(init.body !== undefined ? { 'content-type': 'application/json' } : {}), ...(sent ? { Cookie: sent } : {}) },
+    headers: { ...(init.body !== undefined ? { 'content-type': 'application/json' } : {}), ...(init.headers ?? {}), ...(sent ? { Cookie: sent } : {}) },
     ...(init.body !== undefined ? { body: JSON.stringify(init.body) } : {}),
   });
   return { status: response.status, location: response.headers.get('location') ?? '', setCookies: response.headers.getSetCookie(), body: await response.text(), headers: Object.fromEntries(response.headers) };

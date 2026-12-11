@@ -9,7 +9,7 @@ import { roleFromEnv } from '../../platform/lib/platform-role.js';
 import { testDatabase } from '../../platform/lib/test-database.js';
 import type { Database } from '../../platform/lib/db-interface.js';
 import { DependencyStates } from '../../platform/services/DependencyStates.js';
-import { generateIdentityKey, identityKeysFrom, publicKeyPem } from '../../instances/lib/identity-token.js';
+import { generateAppSigningKey, generateIdentityKey, identityKeysFrom, publicKeyPem } from '../../instances/lib/identity-token.js';
 import type { MachineDevices } from '../services/MachineService.js';
 import { accountMachinesRouter } from '../routes/account-machines.js';
 import { machineSides, type MachineSides } from './sides.js';
@@ -123,7 +123,7 @@ async function rootAndInstance(before?: (instanceDb: Database) => Promise<void>,
     arrived: (arrived) => rootSide?.instanceArrived(arrived),
   });
   rootSide = machineSides({
-    role: roleFromEnv({ ROLE: 'root', ROOT_IDENTITY_KEY: pem }),
+    role: roleFromEnv({ ROLE: 'root', ROOT_IDENTITY_KEY: pem , ROOT_APP_SIGNING_KEY: generateAppSigningKey()}),
     db: rootDb, io: root.io, dataKey: KEY, publicUrl: root.url, mesh, meshLoginServer: 'https://mesh.koala.test', clients: machineClientsAt(rootDb, root.url),
     devices: recordingDevices(), projects: new ProjectRepoService(rootDb, {} as GiteaService, KEY, undefined, { refusals: unexpectedRefusals }),
     instances: () => ({ service: instances, places: instances, tellInstance }),

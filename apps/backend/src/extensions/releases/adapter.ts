@@ -15,7 +15,7 @@ export interface SlotAdapter {
   title: string;
   workload(target: ReleaseTarget, slot: Slot): string;
   dataStore(target: ReleaseTarget): string;
-  sets(input: { image: string; state: SlotState; host: string; previewHost?: string | undefined }): string[];
+  sets(input: { image: string; state: SlotState; host: string; signIn: string; previewHost?: string | undefined }): string[];
   init(cluster: SlotCluster, target: ReleaseTarget, slot: Slot, build: SlotBuild): Promise<void>;
   restore?(cluster: SlotCluster, target: ReleaseTarget, slot: Slot, build: SlotBuild, mode: ImportMode): Promise<void>;
   copy(cluster: SlotCluster, target: ReleaseTarget, from: Slot, to: Slot, build: SlotBuild): Promise<void>;

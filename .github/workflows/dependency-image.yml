@@ -24,12 +24,14 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
+          fetch-depth: 0
 
       - name: The tag is signed and names what docker/<name> holds
         run: |
           [ -n "${ACT:-}" ] || git fetch --force origin "refs/tags/${TAG}:refs/tags/${TAG}"
           [ "$(git cat-file -t "refs/tags/${TAG}")" = tag ] || { echo "::error::${TAG} is not an annotated tag"; exit 1; }
-          git -c gpg.ssh.allowedSignersFile=scripts/root-node/release-signers verify-tag "refs/tags/${TAG}" || { echo "::error::${TAG} is not signed by a key in scripts/root-node/release-signers"; exit 1; }
+          [ "$(git rev-parse HEAD)" = "$(git rev-parse "refs/tags/${TAG}^{commit}")" ] || { echo "::error::${TAG} moved from the checked-out commit"; exit 1; }
+          bash scripts/root-node/verify-release.sh after . "${TAG}" || { echo "::error::${TAG} is not signed by a key the release before it names; the line above says why"; exit 1; }
           rest="${TAG#image-}"
           name="${rest%%-*}"
           version="${rest#"${name}"-}"

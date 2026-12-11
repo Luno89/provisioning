@@ -1,7 +1,7 @@
 import type { Command, CommandRunner } from './commands.js';
 import { serviceStep, type Provider } from './service.js';
 import type { Progress, Step, StepState } from './steps.js';
-import type { WaitOptions } from './wait-until.js';
+import type { Probing } from '@koala/engine-core/probed';
 
 export interface ComposeProject {
   program: readonly [string, ...string[]];
@@ -11,7 +11,7 @@ export interface ComposeProject {
 
 export interface ComposeContext {
   commands: CommandRunner;
-  wait?: WaitOptions;
+  probing?: Probing;
 }
 
 export interface ComposeService {

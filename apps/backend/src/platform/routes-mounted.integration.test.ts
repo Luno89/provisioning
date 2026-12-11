@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { interactionAt } from '../accounts/testing/interaction-driver.js';
 import { signInWithPassword } from '../accounts/services/sign-in/password-at-root.js';
-import { waitUntil } from '@koala/provision';
+import { untilFound } from '@koala/provision';
 import { fetchSide } from './testing/handoff.js';
 import { readyAt } from './testing/ready-at.js';
 import { startThreeRoles, type ThreeRoles } from './testing/three-roles.js';
@@ -119,7 +119,7 @@ describe('every router answers where it is mounted, and what is public answers b
 
   it('root tells a stranger only whether it is ready, and its operator what it needs and that its cluster is off, with why', async () => {
     const atRoot = fetchSide(urls.root);
-    await waitUntil('root saying it is ready', readyAt(atRoot));
+    await untilFound('root saying it is ready', readyAt(atRoot));
     const stranger = await atRoot('/api/ready');
     expect([stranger.status, JSON.parse(stranger.body)]).toEqual([200, { ready: true }]);
     expect((await atRoot('/api/ready/detail')).status).toBe(401);

@@ -1,101 +1,133 @@
-import { describe, expect, it, vi } from 'vitest';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { describe, expect, it } from 'vitest';
 import { mock } from 'vitest-mock-extended';
-import { decryptValue } from '../../platform/lib/crypto.js';
+import type { Processes } from '@koala/engine-core/processes';
+import { decryptValue, encryptValue } from '../../platform/lib/crypto.js';
+import { DependencyDownError } from '../../platform/lib/dependencies.js';
+import { DependencyStates } from '../../platform/services/DependencyStates.js';
+import { http, HttpResponse, interceptHttp } from '../../platform/testing/http.js';
 import { memoryDatabase } from '../../platform/testing/memory-database.js';
-import type { GiteaService } from './GiteaService.js';
+import { GiteaService } from './GiteaService.js';
 import { documentsThroughAnAccountBehaviour, unexpectedRefusals } from '../testing/project-repo-behaviour.js';
 import { ProjectRepoService } from './ProjectRepoService.js';
 
 const KEY = 'a'.repeat(64) as never;
 const webhook = async (id: string) => `http://10.0.0.5:3001/webhooks/gitea/${id}`;
 
-function setUp(options: { webhook?: typeof webhook | undefined; recordWaitMs?: number; defaultCluster?: string | undefined } = {}) {
+function setUp(options: { webhook?: typeof webhook | undefined; defaultCluster?: string | undefined } = {}) {
   const db = memoryDatabase();
   const gitea = mock<GiteaService>();
-  gitea.createUserAccount.mockImplementation(async (username) => ({ password: `pw-${username}` }));
+  gitea.createUserAccount.mockImplementation(async (_username, _email, password) => ({ password: password! }));
   gitea.revokeUserToken.mockResolvedValue(undefined);
-  const make = (withDb = db, withGitea: GiteaService = gitea) => new ProjectRepoService(withDb, withGitea, KEY, 'webhook' in options ? options.webhook : webhook, { refusals: unexpectedRefusals, ...(options.recordWaitMs === undefined ? {} : { recordWaitMs: options.recordWaitMs }), ...(options.defaultCluster ? { defaultCluster: options.defaultCluster } : {}) });
+  const make = (withDb = db, withGitea: GiteaService = gitea) => new ProjectRepoService(withDb, withGitea, KEY, 'webhook' in options ? options.webhook : webhook, { refusals: unexpectedRefusals, ...(options.defaultCluster ? { defaultCluster: options.defaultCluster } : {}) });
   return { db, gitea, repos: make(), make };
 }
 
 describe('the Gitea user behind an account', () => {
-  it('is made with a name from the owner and a password only Koala keeps, sealed', async () => {
+  const kept = async (db: ReturnType<typeof memoryDatabase>, ownerId: string) => decryptValue((await db.projects.getGiteaAccount(ownerId))!.passwordEnc, KEY);
+
+  it('is made in Gitea with the password Koala keeps, sealed, and that password is the one handed back', async () => {
     const { db, gitea, repos } = setUp();
-    expect(await repos.ensureAccountFor('space-1')).toEqual({ username: 'koala-space1' });
-    expect(gitea.createUserAccount).toHaveBeenCalledWith('koala-space1', 'koala-space1@koala.local');
-    const stored = await db.projects.getGiteaAccount('space-1');
-    expect(stored).toMatchObject({ ownerId: 'space-1', username: 'koala-space1' });
-    expect(stored?.passwordEnc).not.toContain('pw-koala-space1');
-    expect(decryptValue(stored!.passwordEnc, KEY)).toBe('pw-koala-space1');
-  });
-
-  it('is made once when several runs need it at the same moment, and reused afterwards', async () => {
-    const { gitea, repos } = setUp();
-    gitea.createUserAccount.mockImplementation(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); return { password: 'secret' }; });
-    const accounts = await Promise.all([repos.ensureAccountFor('space-1'), repos.ensureAccountFor('space-1'), repos.ensureAccountFor('space-1')]);
-    await repos.ensureAccountFor('space-1');
-    expect(gitea.createUserAccount).toHaveBeenCalledTimes(1);
-    expect(new Set(accounts.map((account) => account.username))).toEqual(new Set(['koala-space1']));
-  });
-
-  it('is tried again after a failure rather than remembering it', async () => {
-    const { gitea, repos } = setUp();
-    gitea.createUserAccount.mockRejectedValueOnce(new Error('Failed to create Gitea account: HTTP 503 down'));
-    await expect(repos.ensureAccountFor('space-1')).rejects.toThrow('HTTP 503');
-    expect((await repos.ensureAccountFor('space-1')).username).toBe('koala-space1');
-  });
-
-  it('waits for the record when another process made the user first', async () => {
-    vi.useFakeTimers();
-    try {
-      const { db, gitea, repos, make } = setUp({ recordWaitMs: 2_000 });
-      gitea.createUserAccount.mockRejectedValue(new Error('HTTP 500 {"message":"pq: duplicate key value violates unique constraint \\"UQE_user_lower_name\\""}'));
-      const waiting = repos.ensureAccountFor('space-2');
-      const theirGitea = mock<GiteaService>();
-      theirGitea.createUserAccount.mockResolvedValue({ password: 'theirs' });
-      await make(db, theirGitea).ensureAccountFor('space-2');
-      await vi.advanceTimersByTimeAsync(1_000);
-      expect((await waiting).username).toBe('koala-space2');
-      expect(gitea.setUserPassword).not.toHaveBeenCalled();
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it('takes over a user an earlier attempt made but never recorded, once, instead of failing forever', async () => {
-    const { db, gitea, repos, make } = setUp({ recordWaitMs: 20 });
-    gitea.createUserAccount.mockRejectedValue(new Error('Failed to create Gitea account koala-space3: HTTP 422 {"message":"user already exists [name: koala-space3]"}'));
-    const passwords: string[] = [];
-    gitea.setUserPassword.mockImplementation(async (_username, password) => { passwords.push(password); });
-    const [first, second] = await Promise.all([repos.ensureAccountFor('space-3'), make().ensureAccountFor('space-3')]);
-    expect([first.username, second.username]).toEqual(['koala-space3', 'koala-space3']);
-    expect((await db.projects.getGiteaAccount('space-3'))?.username).toBe('koala-space3');
-    expect(new Set(passwords).size).toBe(1);
-  });
-
-  it('takes the user over at once when the answer to making it was lost on the way', async () => {
-    const { db, gitea, repos } = setUp({ recordWaitMs: 20 });
-    gitea.createUserAccount.mockRejectedValue(new Error('This socket has been ended by the other party'));
-    gitea.userExists.mockResolvedValue(true);
-    const accounts = await Promise.all([repos.ensureAccountFor('space-4'), repos.ensureAccountFor('space-4')]);
-    expect(new Set(accounts.map((account) => account.username))).toEqual(new Set(['koala-space4']));
-    expect(gitea.setUserPassword).toHaveBeenCalledTimes(1);
-    expect((await db.projects.getGiteaAccount('space-4'))?.username).toBe('koala-space4');
-  });
-
-  it('passes on a lost answer when the user was never made', async () => {
-    const { db, gitea, repos } = setUp();
-    gitea.createUserAccount.mockRejectedValue(new Error('This socket has been ended by the other party'));
+    gitea.passwordWorks.mockResolvedValue(false);
     gitea.userExists.mockResolvedValue(false);
-    await expect(repos.ensureAccountFor('space-5')).rejects.toThrow(/ended by the other party/);
-    expect(await db.projects.getGiteaAccount('space-5')).toBeNull();
+    expect(await repos.ensureAccountFor('space-1')).toEqual({ username: 'koala-space1' });
+    const password = await kept(db, 'space-1');
+    expect(gitea.createUserAccount).toHaveBeenCalledWith('koala-space1', 'koala-space1@koala.local', password);
+    expect((await db.projects.getGiteaAccount('space-1'))?.passwordEnc).not.toContain(password);
   });
 
-  it('passes on a refusal that is not a duplicate', async () => {
-    const { gitea, repos } = setUp();
-    gitea.createUserAccount.mockRejectedValue(new Error('Failed to create Gitea account: HTTP 403 forbidden'));
-    await expect(repos.ensureAccountFor('space-6')).rejects.toThrow('HTTP 403');
+  it('asks Gitea nothing more once Gitea confirms it holds the kept password', async () => {
+    const { db, gitea, repos } = setUp();
+    gitea.passwordWorks.mockResolvedValue(true);
+    await repos.ensureAccountFor('space-2');
+    expect(gitea.passwordWorks).toHaveBeenCalledWith('koala-space2', await kept(db, 'space-2'));
+    expect(gitea.createUserAccount).not.toHaveBeenCalled();
     expect(gitea.setUserPassword).not.toHaveBeenCalled();
+  });
+
+  it('sets Gitea\'s password to the kept one again whenever it cannot confirm Gitea holds it', async () => {
+    const { db, gitea, repos } = setUp();
+    gitea.passwordWorks.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+    gitea.userExists.mockResolvedValue(true);
+    await repos.ensureAccountFor('space-3');
+    expect(gitea.setUserPassword).not.toHaveBeenCalled();
+    await repos.ensureAccountFor('space-3');
+    expect(gitea.setUserPassword).toHaveBeenCalledWith('koala-space3', await kept(db, 'space-3'));
+  });
+
+  it('ends with one kept password when two processes make the account at once, both setting Gitea to it', async () => {
+    const { db, gitea, repos, make } = setUp();
+    gitea.passwordWorks.mockResolvedValue(false);
+    gitea.userExists.mockResolvedValue(false);
+    const inGitea: string[] = [];
+    let made = false;
+    gitea.createUserAccount.mockImplementation(async (_username, _email, password) => {
+      if (made) throw new Error('Failed to create Gitea account koala-space4: HTTP 422 {"message":"user already exists [name: koala-space4]"}');
+      made = true;
+      inGitea.push(password!);
+      return { password: password! };
+    });
+    gitea.userExists.mockImplementation(async () => made);
+    gitea.setUserPassword.mockImplementation(async (_username, password) => { inGitea.push(password); });
+    const [ours, theirs] = await Promise.all([repos.ensureAccountFor('space-4'), make().ensureAccountFor('space-4')]);
+    expect([ours.username, theirs.username]).toEqual(['koala-space4', 'koala-space4']);
+    expect(new Set(inGitea)).toEqual(new Set([await kept(db, 'space-4')]));
+  });
+
+  it('is asked of Gitea once when several runs of one process need it at the same moment', async () => {
+    const { gitea, repos } = setUp();
+    gitea.passwordWorks.mockImplementation(async () => { await new Promise((done) => setImmediate(done)); return true; });
+    await Promise.all([repos.ensureAccountFor('space-5'), repos.ensureAccountFor('space-5'), repos.ensureAccountFor('space-5')]);
+    expect(gitea.passwordWorks).toHaveBeenCalledTimes(1);
+  });
+
+  it('passes on a refusal to make the user, keeping the password, so the next call makes it with that password', async () => {
+    const { db, gitea, repos } = setUp();
+    gitea.passwordWorks.mockResolvedValue(false);
+    gitea.userExists.mockResolvedValue(false);
+    gitea.createUserAccount.mockRejectedValueOnce(Object.assign(new Error('Failed to create Gitea account koala-space6: HTTP 403 forbidden'), { status: 403 }));
+    await expect(repos.ensureAccountFor('space-6')).rejects.toThrow('HTTP 403');
+    const password = await kept(db, 'space-6');
+    await repos.ensureAccountFor('space-6');
+    expect(gitea.createUserAccount).toHaveBeenLastCalledWith('koala-space6', 'koala-space6@koala.local', password);
+  });
+});
+
+describe('the Gitea user behind an account, while Gitea is down', () => {
+  const server = interceptHttp();
+  const BASE = 'http://gitea.test';
+
+  it('answers the person at once with Gitea\'s state, holding no backoff, and sets the kept password on the next call once Gitea answers', async () => {
+    const dataDir = mkdtempSync(path.join(tmpdir(), 'gitea-down-'));
+    writeFileSync(path.join(dataDir, '.gitea-admin-password'), 'admin-pass');
+    writeFileSync(path.join(dataDir, '.gitea-admin-token'), encryptValue('bot-token', KEY));
+    writeFileSync(path.join(dataDir, '.gitea-admin-token.scopes'), JSON.stringify(['write:repository', 'write:package', 'write:admin', 'write:user', 'write:organization']));
+    const states = new DependencyStates({ process: 'backend', described: ['gitea'], log: () => undefined });
+    const gitea = new GiteaService(KEY, { url: BASE }, { processes: mock<Processes>(), dataDir, reportsTo: states });
+    const db = memoryDatabase();
+    const repos = new ProjectRepoService(db, gitea, KEY, webhook, { refusals: unexpectedRefusals, again: () => { throw new Error('a person\'s request was put on a backoff'); } });
+    let up = false;
+    let inGitea: string | undefined;
+    server.use(
+      http.get(`${BASE}/api/v1/user`, ({ request }) => {
+        if (!up) return new HttpResponse('gitea is restarting', { status: 503 });
+        const auth = request.headers.get('authorization') ?? '';
+        if (auth.startsWith('token ')) return HttpResponse.json({});
+        return auth === `Basic ${Buffer.from(`koala-space7:${inGitea}`).toString('base64')}` ? HttpResponse.json({ login: 'koala-space7' }) : new HttpResponse(null, { status: 401 });
+      }),
+      http.get(`${BASE}/api/v1/users/koala-space7`, () => HttpResponse.json({ login: 'koala-space7' })),
+      http.patch(`${BASE}/api/v1/admin/users/koala-space7`, async ({ request }) => { inGitea = ((await request.json()) as { password: string }).password; return HttpResponse.json({}); }),
+    );
+    const down = await repos.ensureAccountFor('space-7').catch((err: unknown) => err);
+    expect(down).toBeInstanceOf(DependencyDownError);
+    expect(down).toMatchObject({ status: 503, dependency: 'gitea', reason: 'it answered 503' });
+    up = true;
+    expect(await repos.ensureAccountFor('space-7')).toEqual({ username: 'koala-space7' });
+    expect(inGitea).toBe(decryptValue((await db.projects.getGiteaAccount('space-7'))!.passwordEnc, KEY));
+    states.stop();
+    rmSync(dataDir, { recursive: true, force: true });
   });
 });
 

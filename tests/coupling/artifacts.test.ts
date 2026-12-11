@@ -63,7 +63,7 @@ describe('the layers a workspace gather runs', () => {
     const ran: string[] = [];
     const run = async (script: string, covered: boolean): Promise<LayerRun> => {
       ran.push(`${script}${covered ? '' : ' plain'}`);
-      return script === 'test:unit' ? { seconds: 2, passed: false, failed: 'a.test.ts > one: boom\n' } : { seconds: 3, passed: true, failed: '' };
+      return script === 'test:unit' ? { seconds: 2, passed: false, failed: 'a.test.ts > one: boom\n', over: '' } : { seconds: 3, passed: true, failed: '', over: '' };
     };
     const gathered = await gatherWorkspace(['test:unit', 'test:component', 'test:container'], run, false);
     expect(ran).toEqual(['test:unit', 'test:component', 'test:container']);
@@ -72,7 +72,7 @@ describe('the layers a workspace gather runs', () => {
   });
 
   it('runs each layer again without coverage when its cost is asked, and keeps both times', async () => {
-    const run = async (script: string, covered: boolean): Promise<LayerRun> => ({ seconds: covered ? 4 : 1, passed: covered || script !== 'test:unit', failed: covered ? '' : 'b.test.ts: slow\n' });
+    const run = async (script: string, covered: boolean): Promise<LayerRun> => ({ seconds: covered ? 4 : 1, passed: covered || script !== 'test:unit', failed: covered ? '' : 'b.test.ts: slow\n', over: '' });
     const gathered = await gatherWorkspace(['test:unit', 'test:integration'], run, true);
     expect(gathered.timing).toEqual({ seconds: 8, plainSeconds: 2, passed: true, layers: { unit: { seconds: 4, plainSeconds: 1, passed: true }, integration: { seconds: 4, plainSeconds: 1, passed: true } } });
     expect(gathered.failed).toEqual({});
@@ -81,10 +81,21 @@ describe('the layers a workspace gather runs', () => {
 });
 
 describe('what the gather says when it ends', () => {
+  it('names, under each layer, the tests and setups it ran past their budget', () => {
+    const summary = gatherSummary([
+      { workspace: 'backend', timing: { seconds: 6, passed: true, layers: { unit: { seconds: 2, passed: true }, component: { seconds: 4, passed: true } } }, failed: {}, plainFailed: {}, over: { component: 'a.component.test.ts > one: 12 s, past the 10 s budget\n' } },
+    ]);
+    expect(summary).toBe([
+      'backend unit: passed in 2s with coverage',
+      'backend component: passed in 4s with coverage',
+      'backend component over budget, reported until each layer has a baseline:\n  a.component.test.ts > one: 12 s, past the 10 s budget',
+    ].join('\n'));
+  });
+
   it('gives every layer of every workspace its result, then each failed layer\'s failures', () => {
     const summary = gatherSummary([
-      { workspace: 'backend', timing: { seconds: 8, passed: false, layers: { unit: { seconds: 2, passed: false }, component: { seconds: 6, plainSeconds: 4, passed: true } } }, failed: { unit: 'a.test.ts > one: boom\n' }, plainFailed: {} },
-      { workspace: 'frontend', timing: { seconds: 1, passed: true, layers: { unit: { seconds: 1, passed: true } } }, failed: {}, plainFailed: { unit: '' } },
+      { workspace: 'backend', timing: { seconds: 8, passed: false, layers: { unit: { seconds: 2, passed: false }, component: { seconds: 6, plainSeconds: 4, passed: true } } }, failed: { unit: 'a.test.ts > one: boom\n' }, plainFailed: {}, over: {} },
+      { workspace: 'frontend', timing: { seconds: 1, passed: true, layers: { unit: { seconds: 1, passed: true } } }, failed: {}, plainFailed: { unit: '' }, over: {} },
     ]);
     expect(summary).toBe([
       'backend unit: FAILED in 2s with coverage',

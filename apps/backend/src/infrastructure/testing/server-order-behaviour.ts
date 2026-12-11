@@ -55,7 +55,7 @@ export function serverOrderBehaviour(database: () => Promise<Database>): void {
       service = make();
     });
 
-    it('prices a cart with the plan, the datacenter, Ubuntu and every mandatory option, and buys nothing', async () => {
+    it('prices a cart with the plan, the datacenter, AlmaLinux 10 and every mandatory option, and buys nothing', async () => {
       const order = await service.quote('op', ASK);
       expect(order).toMatchObject({ state: 'quoted', subsidiary: 'AU', quote: { currency: 'AUD', withTax: 15.4, monthly: 14, setupFee: 0 }, hasSetupCode: false, hasSshKey: false });
       expect(order.quote.contracts).toEqual([{ name: 'General Terms of Service', url: 'https://example.ovh/terms.pdf' }]);
@@ -132,7 +132,7 @@ export function serverOrderBehaviour(database: () => Promise<Database>): void {
       expect((await service.get('op', other.id)).said).toMatch(/bought \(OVHcloud order 123456\); to stop paying for it, terminate it/);
     });
 
-    it('follows OVHcloud\'s check and delivery, then installs Ubuntu with Koala\'s key and seals it', async () => {
+    it('follows OVHcloud\'s check and delivery, then installs AlmaLinux 10 with Koala\'s key and seals it', async () => {
       const quoted = await service.quote('op', ASK);
       await service.buy('op', quoted.id, 15.4);
       ovh.state.status = 'checking';
@@ -142,7 +142,7 @@ export function serverOrderBehaviour(database: () => Promise<Database>): void {
       expect(await service.follow(quoted.id)).toEqual({ delivered: true });
       expect((await service.get('op', quoted.id)).serviceName).toBe('vps-a1b2c3.vps.ovh.ca');
       expect(await service.rebuild(quoted.id, { publicKey: 'ssh-ed25519 AAAA koala\n', privateKey: 'PRIVATE-KEY-TEXT' })).toEqual({ ip: '203.0.113.7' });
-      expect(ovh.state.rebuilt).toEqual([{ serviceName: 'vps-a1b2c3.vps.ovh.ca', body: { imageId: 'img-ubuntu', publicSshKey: 'ssh-ed25519 AAAA koala', doNotSendPassword: true } }]);
+      expect(ovh.state.rebuilt).toEqual([{ serviceName: 'vps-a1b2c3.vps.ovh.ca', body: { imageId: 'img-almalinux', publicSshKey: 'ssh-ed25519 AAAA koala', doNotSendPassword: true } }]);
       const stored = await db.infrastructure.getServerOrder(quoted.id);
       expect(stored?.sshPrivateKey).toBeDefined();
       expect(stored?.sshPrivateKey).not.toContain('PRIVATE-KEY-TEXT');

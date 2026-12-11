@@ -214,6 +214,8 @@ export interface ClusterWorkerSettings extends CommonSettings, WorkerHealth {
   crawl4aiToken: string;
   qdrantApiKey: string;
   koala: { ownerId: string; revision: number };
+  client: InstanceClient;
+  publicUrl?: string | undefined;
 }
 
 export interface EngineWorkerSettings extends CommonSettings, WorkerHealth {
@@ -640,7 +642,9 @@ export function clusterWorkerSettingsFrom(env: Env): ClusterWorkerSettings {
   const instance = role?.instance;
   const ownerId = instance?.ownerId;
   if (role && !ownerId) read.problems.push('the cluster worker asks Koala to set up a cluster for its owner, and this process knows no instance owner (INSTANCE_OWNER_ID)');
-  if (!base || !health || !gitea || !infisical || !terraform || !registryPullHost || !podNamespace || !crawl4aiToken || !qdrantApiKey || revision === undefined || !instance || !ownerId) return finish<ClusterWorkerSettings>(read, 'the cluster worker');
+  const client = instanceClient(read);
+  const publicUrl = settingIn(read.env, 'PUBLIC_URL');
+  if (!base || !health || !gitea || !infisical || !terraform || !registryPullHost || !podNamespace || !crawl4aiToken || !qdrantApiKey || revision === undefined || !instance || !ownerId || !client) return finish<ClusterWorkerSettings>(read, 'the cluster worker');
   return finish(read, 'the cluster worker', {
     ...base,
     ...health,
@@ -653,6 +657,8 @@ export function clusterWorkerSettingsFrom(env: Env): ClusterWorkerSettings {
     crawl4aiToken,
     qdrantApiKey,
     koala: { ownerId, revision },
+    client,
+    ...(publicUrl ? { publicUrl } : {}),
     machineMetricsUrl: metricsUrl
       ? { url: read.take(() => wholeUrl('MACHINE_METRICS_URL', metricsUrl)) ?? metricsUrl, tokenUrl: rootTokenUrlOf(instance.rootUrl), resource: runResourceOf(instance.id) }
       : { off: 'MACHINE_METRICS_URL is not set (the instance chart sets it from mesh.address and backend.nodePort), so an app on another machine gets no monitoring and is not deployed' },

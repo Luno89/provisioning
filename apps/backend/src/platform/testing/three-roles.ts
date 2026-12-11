@@ -4,10 +4,11 @@ import { dirname, join } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { leaseMongo } from '../lib/mongo-lease.js';
 import { ignore } from '@koala/engine-core/failures';
+import { reopening } from '@koala/engine-core/reopening';
 import { expect, inject } from 'vitest';
-import { waiting, waitUntil, type Found, type Waiting } from '@koala/provision';
+import { waiting, untilFound, type Found, type Waiting } from '@koala/provision';
 import { roleFromEnv } from '../lib/platform-role.js';
-import { testIdentityKey, testKeyEnv } from './keys.js';
+import { testAppSigningKey, testIdentityKey, testKeyEnv } from './keys.js';
 import { createDatabase } from '../lib/db-interface.js';
 import { databaseSettingsFrom } from '../lib/settings.js';
 import { devSplitPlan, type SplitPlace } from '../../instances/lib/dev-split.js';
@@ -92,19 +93,18 @@ async function workerEnv(): Promise<Record<string, string>> {
 
 export { waiting };
 
-export const SAY_EVERY_LOOKS = 120;
+const LOOK_EVERY_MS = 250;
 
 export async function until<T extends Found>(what: string, look: () => Promise<T | Waiting>): Promise<T> {
-  return waitUntil(what, async () => {
+  return untilFound(what, async () => {
     try {
       return await look();
     } catch (err) {
       return waiting(`it does not answer yet: ${err instanceof Error ? err.message : String(err)}`);
     }
   }, undefined, {
-    pause: () => new Promise((done) => setTimeout(done, 250)),
-    sayEvery: SAY_EVERY_LOOKS,
-    waiting: (waited, last) => { console.log(`    still waiting for ${waited}${last ? ` (${last})` : ''}`); },
+    pace: reopening(LOOK_EVERY_MS, LOOK_EVERY_MS),
+    say: (waited, last) => { console.log(`    still waiting for ${waited}${last ? ` (${last})` : ''}`); },
   });
 }
 
@@ -131,7 +131,7 @@ export async function startThreeRoles(label: string, options: ThreeRolesOptions 
     rootDatabase: databases.root, instanceDatabase: databases.instance,
   };
   const identityKey = testIdentityKey();
-  const signing = roleFromEnv({ ROOT_IDENTITY_KEY: identityKey, ROLE: 'root' }).signing!;
+  const signing = roleFromEnv({ ROOT_IDENTITY_KEY: identityKey, ROOT_APP_SIGNING_KEY: testAppSigningKey(), ROLE: 'root' }).signing!;
   const rootPublicKeys = publicKeyPem(signing.publicKey);
   const draft = (person: { id: string; email: string }, registrationCode: string) => devSplitPlan({
     name: label.replace(/[^a-z0-9]/g, '').slice(0, 12) || 'three', owner: { id: person.id, email: person.email, twoFactorEnabled: false, emailVerified: true, createdAt: new Date().toISOString() },
@@ -142,7 +142,7 @@ export async function startThreeRoles(label: string, options: ThreeRolesOptions 
   });
   const shared = {
     ...testKeyEnv(secret),
-    ROOT_IDENTITY_KEY: identityKey,
+    ROOT_IDENTITY_KEY: identityKey, ROOT_APP_SIGNING_KEY: testAppSigningKey(),
     TEMPORAL_CONNECTION_ADDRESS: inject('temporalTlsAddress'),
     TEMPORAL_NAMESPACE: temporalNamespace.namespace,
     MAIL_SMTP_URL: mail.url,

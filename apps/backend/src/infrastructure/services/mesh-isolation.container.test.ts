@@ -4,7 +4,9 @@ import { BlockList, isIPv6 } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, inject, it } from 'vitest';
-import { localCommands, processProvider, waiting, waitUntil, type ProcessProvider } from '@koala/provision';
+import { nodeStreams } from '@koala/engine-core/node-processes';
+import { Hopeless, until } from '@koala/engine-core/until';
+import { addressGiven, localCommands, onlineWith, processProvider, tailscaleAnswers, tailscaleNotices, waiting, untilFound, watchOf, type ProcessProvider, type TailscaledState, type TailscaleState } from '@koala/provision';
 import { testDataDir } from '../../platform/testing/data-dir.js';
 import type { MeshPlace } from '../testing/real-mesh.js';
 import { HeadscaleService } from './HeadscaleService.js';
@@ -59,17 +61,22 @@ const tailscale = async (node: MeshNode, args: readonly string[]): Promise<strin
 
 const hostOf = (run: string, name: NodeName): string => `${name.toLowerCase()}-${run}`;
 
-async function joined(place: MeshPlace, run: string, name: NodeName, key: string): Promise<MeshNode> {
-  const folder = mkdtempSync(join(tmpdir(), `koala-mesh-${run}-${name.toLowerCase()}-`));
+function tailscaled(prefix: string, name: string): { socket: string; daemon: ProcessProvider } {
+  const folder = mkdtempSync(join(tmpdir(), prefix));
   const socket = join(folder, 'tailscaled.sock');
-  const daemon = processProvider({ name: `${name}'s tailscaled`, command: mesh.tailscaled, args: ['--tun=userspace-networking', `--socket=${socket}`, `--statedir=${join(folder, 'state')}`, '--port=0'] });
+  const daemon = processProvider({ name, command: mesh.tailscaled, args: ['--tun=userspace-networking', `--socket=${socket}`, `--statedir=${join(folder, 'state')}`, '--port=0'] });
   made.push(async () => {
     await daemon.remove?.({}, quiet);
     rmSync(folder, { recursive: true, force: true });
   });
+  return { socket, daemon };
+}
+
+async function joined(place: MeshPlace, run: string, name: NodeName, key: string): Promise<MeshNode> {
+  const { socket, daemon } = tailscaled(`koala-mesh-${run}-${name.toLowerCase()}-`, `${name}'s tailscaled`);
   await daemon.start({}, quiet);
   const node = { name, socket, daemon };
-  await waitUntil(`${name}'s tailscaled to listen`, async () => (existsSync(socket) ? true : waiting('its socket is not there yet')), () => daemon.ended({}, quiet));
+  await untilFound(`${name}'s tailscaled to listen`, async () => (existsSync(socket) ? true : waiting('its socket is not there yet')), () => daemon.ended({}, quiet));
   await tailscale(node, ['up', `--authkey=${key}`, `--hostname=${hostOf(run, name)}`, `--login-server=${place.url}`, '--accept-dns=false']);
   return node;
 }
@@ -93,7 +100,7 @@ async function filterSourcesOf(node: MeshNode): Promise<string[]> {
 }
 
 async function online(place: MeshPlace, node: MeshNode, everyone: MeshNode[]): Promise<string[]> {
-  return waitUntil(`${node.name} on the mesh`, async () => {
+  return untilFound(`${node.name} on the mesh`, async () => {
     const status = await statusOf(node);
     const addresses = status.Self?.TailscaleIPs ?? [];
     return status.BackendState === 'Running' && addresses.length > 0 ? addresses : waiting(`its state is ${status.BackendState}`);
@@ -131,7 +138,7 @@ async function meshViews(place: MeshPlace): Promise<Record<NodeName, NodeView>> 
   const nameOfHost = new Map((Object.keys(nodes) as NodeName[]).map((name) => [hostOf(run, name), name]));
   const views: Partial<Record<NodeName, NodeView>> = {};
   await Promise.all((Object.keys(nodes) as NodeName[]).map(async (name) => {
-    const peers = await waitUntil(`${name}'s map of the mesh after root joined last`, async () => {
+    const peers = await untilFound(`${name}'s map of the mesh after root joined last`, async () => {
       const seen = Object.values((await statusOf(nodes[name]!)).Peer ?? {}).map((peer) => nameOfHost.get(peer.HostName) ?? peer.HostName as NodeName);
       return name === 'ROOT' || seen.includes('ROOT') ? seen : waiting(`it lists ${seen.join(', ') || 'no peers'} and not root yet`);
     }, () => stopped(place, everyone));
@@ -177,5 +184,48 @@ describe('people\'s machines on Koala\'s mesh, joined to real Headscale under ro
     const found = crossings(await meshViews(mesh.allowAll));
     expect(found).toEqual(expect.arrayContaining(['A1 lists B1 as a peer', 'B2 lists A2 as a peer']));
     expect(found.some((crossing) => crossing.startsWith('A1\'s packet filter accepts B1\'s'))).toBe(true);
+  });
+});
+
+describe('Tailscale\'s notices, from a real tailscaled joining real Headscale', () => {
+  it('opens before tailscaled answers and again the moment it makes its socket, then hears it need a login, be given an address and come online', async () => {
+    const place = mesh.rootPolicy;
+    const run = randomUUID().slice(0, 8);
+    const { socket, daemon } = tailscaled(`koala-notices-${run}-`, 'tailscaled');
+    let started = false;
+    const state = async (): Promise<TailscaledState> => {
+      const ended = await daemon.ended({}, quiet);
+      return ended ? { gone: ended } : { active: started };
+    };
+    const notices = () => tailscaleNotices((args, heard) => Promise.resolve(watchOf(nodeStreams.follow({ command: mesh.tailscale, args: [`--socket=${socket}`, ...args] }, heard))), { socket, state });
+    const heard: TailscaleState[] = [];
+    let unanswered = (): void => undefined;
+    const silent = new Promise<void>((resolve) => { unanswered = resolve; });
+    const answering = until('tailscaled to answer', notices(), (said) => {
+      heard.push(said);
+      if (!said.answering) unanswered();
+      return tailscaleAnswers(said);
+    });
+    await silent;
+    started = true;
+    await daemon.start({}, quiet);
+    await answering;
+    expect(heard[0]).toMatchObject({ answering: false });
+    expect(heard.at(-1)).toMatchObject({ answering: true });
+
+    await expect(until('an address', notices(), addressGiven)).rejects.toThrow(new Hopeless('an address: Tailscale is NeedsLogin, so it will not join by itself; run the command from My Machines again'));
+
+    const backends: string[] = [];
+    const given = until('an address after joining', notices(), (said) => {
+      if (said.answering) backends.push(said.backend);
+      const judged = addressGiven(said);
+      return 'hopeless' in judged && said.answering && said.backend === 'NeedsLogin' ? { waiting: 'not joined yet' } : judged;
+    });
+    const { key } = await new HeadscaleService('mesh-notices', { headscaleUrl: place.url, headscaleApiKey: place.apiKey }, testDataDir()).createPreAuthKey(`notices-${run}`, { reusable: false });
+    await commands.run({ command: mesh.tailscale, args: [`--socket=${socket}`, 'up', `--authkey=${key}`, `--hostname=notices-${run}`, `--login-server=${place.url}`, '--accept-dns=false'] }, quiet);
+    const address = await given;
+    expect(backends[0]).toBe('NeedsLogin');
+    expect(address).toBe((await commands.run({ command: mesh.tailscale, args: [`--socket=${socket}`, 'ip', '-4'] }, quiet)).stdout.trim());
+    await expect(until(`${place.url} to have this machine online`, notices(), onlineWith(place.url))).resolves.toBe(true);
   });
 });

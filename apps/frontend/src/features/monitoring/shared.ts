@@ -47,6 +47,7 @@ export const STATE_LOOK: Record<HealthState, { label: string; dot: string; text:
   unreachable: { label: 'Unreachable', dot: 'bg-slate-500', text: 'text-slate-400' },
   installing: { label: 'Getting monitoring', dot: 'bg-sky-400', text: 'text-sky-300' },
   stopped: { label: 'Stopped until needed', dot: 'bg-zinc-500', text: 'text-zinc-400' },
+  offline: { label: 'Offline, work waits for it', dot: 'bg-zinc-500', text: 'text-amber-300' },
 }
 
 export const percent = (value: number | undefined): string => (value === undefined ? '—' : `${Math.round(value * 100)}%`)

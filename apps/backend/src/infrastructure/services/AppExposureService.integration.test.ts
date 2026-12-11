@@ -12,8 +12,8 @@ import { testDatabase } from '../../platform/lib/test-database.js';
 import { adminEdge } from '../../instances/services/InstanceAddresses.js';
 import { privateCluster } from '../testing/private-cluster.js';
 import { AppExposureService } from './AppExposureService.js';
-import { CLUSTER_TOOL_PATHS, ClusterAccess } from './ClusterAccess.js';
-import { localCommands, removeSteps, runSteps } from '@koala/provision';
+import { ClusterAccess } from './ClusterAccess.js';
+import { localCommands, removeSteps, runSteps, KUBE_TOOLS } from '@koala/provision';
 import { memoryReporter, type ContainerContext } from '@koala/provision/testing';
 import { edgeCaddy, type EdgeCaddy } from '../../platform/testing/edge-caddy.js';
 import { untilRolledOut } from '../testing/rolled-out.js';
@@ -90,7 +90,7 @@ const MACHINE = { id: 'machine-desk', name: 'desk', provider: 'machine', machine
 let shopOnDesk: Promise<string> | undefined;
 
 async function deskWithShop(db: Awaited<ReturnType<typeof testDatabase>>): Promise<ClusterAccess> {
-  const access = new ClusterAccess({ clusters: db.infrastructure, here: { koalaMachineId: 'dev1', root: false }, folder: mkdtempSync(join(tmpdir(), 'koala-expose-')), processes: nodeProcesses, streams: nodeStreams, tools: CLUSTER_TOOL_PATHS, dataKey: KEY });
+  const access = new ClusterAccess({ clusters: db.infrastructure, here: { koalaMachineId: 'dev1', root: false }, folder: mkdtempSync(join(tmpdir(), 'koala-expose-')), processes: nodeProcesses, streams: nodeStreams, tools: KUBE_TOOLS, dataKey: KEY });
   const machine = { ...MACHINE, kubeconfigEnc: encryptValue(k3s.admin, KEY) } as ClusterMetadata;
   await db.infrastructure.saveCluster(machine);
   shopOnDesk ??= (async () => {
@@ -117,6 +117,7 @@ describe('an app exposed on this computer through the instance\'s real edge', ()
   it('answers at <app>.localhost through the edge from the chart, reaching the app on the person\'s machine at its mesh address, and stops answering once taken away', async () => {
     const db = await testDatabase();
     const access = await deskWithShop(db);
+    await db.infrastructure.saveDeployment({ id: 'd1abcdef', name: 'Shop', namespace: NAMESPACE, clusterId: 'machine-desk', strategy: 'helm', status: 'running', ownerId: 'bo', publicAccess: 'public' } as DeploymentMetadata);
 
     const edge = adminEdge({ name: undefined, localPort: 8000, sites, adminUrl: admin, caddyfile: join(sites, '..', 'Caddyfile') }, () => undefined);
     const exposure = new AppExposureService(db, { access, getByIdUnscoped: async (id) => (await db.infrastructure.getClusters()).find((c) => c.id === id) }, undefined, { edge });
@@ -141,7 +142,7 @@ describe('an app exposed on this computer through the instance\'s real edge', ()
     const told: string[] = [];
     const io = { to: (room: string) => ({ emit: (event: string) => { told.push(`${room} ${event}`); return true; } }) } as unknown as SocketServer;
     const edge = adminEdge({ name: 'luno', localPort: 8000, sites, adminUrl: admin, caddyfile: join(sites, '..', 'Caddyfile') }, () => undefined);
-    const exposure = new AppExposureService(db, { access, getByIdUnscoped: async (id) => (await db.infrastructure.getClusters()).find((c) => c.id === id) }, io, { edge, domain: () => 'koala.dev' });
+    const exposure = new AppExposureService(db, { access, getByIdUnscoped: async (id) => (await db.infrastructure.getClusters()).find((c) => c.id === id) }, io, { edge, domain: () => 'koala.dev', authBackend: '127.0.0.1:4000' });
 
     expect(await exposure.exposePublic('d1abcdef')).toMatchObject({ publicHostname: 'shop-2-luno.koala.dev', publicExposureUrl: 'https://shop-2-luno.koala.dev' });
     expect(await exposure.updateExposurePath('d1abcdef', ' admin ')).toMatchObject({ exposurePath: '/admin' });

@@ -85,22 +85,7 @@ emit_via = stdio
 [base]
 debuglevel = 1
 CONF
-write_if_changed /usr/local/sbin/koala-restart-services <<'SCRIPT'
-#!/usr/bin/env bash
-set -euo pipefail
-needs-restarting -s | while read -r unit; do
-  case "$unit" in
-    docker.service|containerd.service|k3s*.service|nowrinkles*.service|tailscaled.service|dnf-automatic*.service) ;;
-    *)
-      if [ "$(systemctl show -p RefuseManualStop --value "$unit")" = yes ]; then
-        echo "${unit} refuses a manual restart, so it takes the new libraries at the next reboot"
-      else
-        systemctl try-restart "$unit"
-      fi
-      ;;
-  esac
-done
-SCRIPT
+write_if_changed /usr/local/sbin/koala-restart-services < "$(dirname "${BASH_SOURCE[0]}")/koala-restart-services.sh"
 chmod 755 /usr/local/sbin/koala-restart-services
 write_if_changed /etc/systemd/system/dnf-automatic.service.d/90-koala.conf <<'CONF'
 [Service]
@@ -162,6 +147,7 @@ if [ -z "$ADMIN" ] || [ "$ADMIN" = root ]; then
     useradd --create-home --shell /bin/bash --groups wheel "$ADMIN"
     install -d -m 700 -o "$ADMIN" -g "$ADMIN" "/home/${ADMIN}/.ssh"
     install -m 600 -o "$ADMIN" -g "$ADMIN" /root/.ssh/authorized_keys "/home/${ADMIN}/.ssh/authorized_keys"
+    restorecon -R "/home/${ADMIN}/.ssh"
     echo "${ADMIN} ALL=(ALL) NOPASSWD:ALL" > "/etc/sudoers.d/90-${ADMIN}"
     chmod 440 "/etc/sudoers.d/90-${ADMIN}"
     visudo -cf "/etc/sudoers.d/90-${ADMIN}" >/dev/null || die "the sudo rule for ${ADMIN} does not parse"

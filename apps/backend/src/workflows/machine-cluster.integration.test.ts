@@ -4,7 +4,8 @@ import { join, resolve } from 'node:path';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createDeviceActivities } from '../../../local-agent/src/engine-worker.js';
 import { IdleGate } from '../../../local-agent/src/idle-gate.js';
-import { K3S_KUBECONFIG, K3S_MARKER, runMachineCluster, type ClusterHost } from '../../../local-agent/src/machine-cluster.js';
+import { K3S_JOURNAL, K3S_KUBECONFIG, K3S_MARKER, runMachineCluster, type ClusterHost } from '../../../local-agent/src/machine-cluster.js';
+import type { Watch } from '@koala/provision';
 import { bundled, temporalTestEnvironment, newWorld, type TestWorld } from './testing/temporal-test-env.js';
 import { emptiedEachTime } from '../platform/lib/test-database.js';
 import type { MongoDB } from '../platform/lib/mongo-db.js';
@@ -24,6 +25,9 @@ import type { ProvisionTarget } from '@koala/engine-core/koala-install';
 import type { ProvisionPieceInput } from '../infrastructure/index.js';
 import { provisionPieceStart } from './provision-piece.js';
 import { testWorker } from './testing/test-worker.js';
+import { createMachineRemovedActivity } from '../activities/DeleteProjectActivities.js';
+import { QUEUES } from '../platform/lib/work-places.js';
+import { machineSignInKey } from '../instances/testing/registration-code.js';
 import type { TestTemporal } from '@koala/engine-core/testing/temporal';
 
 const KEY = 'machine-cluster-workflow-key';
@@ -51,10 +55,15 @@ class DeskHost implements ClusterHost {
     if (line === 'sudo -n systemctl stop k3s') { this.active = false; return ''; }
     if (line.startsWith('sudo -n ') && line.endsWith('k3s-killall.sh')) return '';
     if (line === 'systemctl show k3s --property=ActiveState --value') return this.active ? 'active\n' : 'inactive\n';
+    if (line === 'systemctl show k3s --property=ActiveState,SubState --value') return this.active ? 'active\nrunning\n' : 'inactive\ndead\n';
     if (line.includes(' get nodes ') || line.includes(' get pod ')) return this.active ? `True ${new Date(this.startedAt + 5_000).toISOString()}` : '';
     throw new Error(`the desk was asked to run what a machine's cluster never runs: ${line}`);
   }
-  async follow(file: string, args: string[]): Promise<never> { throw new Error(`the desk was asked to follow what a machine's cluster never follows: ${[file, ...args].join(' ')}`); }
+  async follow(file: string, args: string[]): Promise<Watch> {
+    if ([file, ...args].join(' ') !== `sudo -n journalctl ${K3S_JOURNAL.join(' ')}`) throw new Error(`the desk was asked to follow what a machine's cluster never follows: ${[file, ...args].join(' ')}`);
+    let stop = (): void => undefined;
+    return { stop: () => stop(), ended: new Promise((resolve) => { stop = () => resolve({ code: 143, stderr: '' }); }) };
+  }
   async exists(path: string): Promise<boolean> { return path === K3S_MARKER; }
   async read(path: string): Promise<string> {
     if (path !== K3S_KUBECONFIG) throw new Error(`the desk has no ${path}`);
@@ -97,11 +106,17 @@ beforeEach(async () => {
   clusters = new MachineClusters({ store: db.infrastructure, accounts: db.accounts, dataKey: KEY, io: { to: () => ({ emit: () => true }) } });
   handed.length = 0;
   await clusters.reported(DESK, 'stopped');
+  await db.machines.saveLocalAgentDevice({ ...DESK, rootDir: '/home/bo/koala', createdAt: new Date().toISOString(), signIn: machineSignInKey() });
+  watched = new Promise<void>((done) => { removalWatched = done; });
 });
 
-async function working<T>(work: () => Promise<T>): Promise<T> {
+let watched: Promise<void>;
+let removalWatched: () => void = () => undefined;
+
+async function offline<T>(work: (connect: <R>(then: () => Promise<R>) => Promise<R>) => Promise<T>): Promise<T> {
   const namespace = world.namespace;
   const services: StreamServices = { registry: {} as never, endpoints: {} as never, bus: {} as never, machineClusters: clusters };
+  const removal = createMachineRemovedActivity((deviceId, stop) => db.machines.untilDeviceGone(deviceId, stop));
   const workflows = await testWorker(env, {
     namespace, taskQueue: QUEUE,
     workflowBundle: await bundled(resolve(__dirname, 'index.ts')),
@@ -112,23 +127,29 @@ async function working<T>(work: () => Promise<T>): Promise<T> {
       ProvisionPieceActivity: async (run: ProvisionPieceRun) => { handed.push({ activity: 'piece', kubeconfig: run.kubeconfig }); },
     },
   });
-  const stream = await testWorker(env, {
-    namespace, taskQueue: DEFAULT_STREAM_TASK_QUEUE,
-    activities: createStreamActivities(services),
+  const stream = await testWorker(env, { namespace, taskQueue: DEFAULT_STREAM_TASK_QUEUE, activities: createStreamActivities(services) });
+  const cluster = await testWorker(env, {
+    namespace, taskQueue: QUEUES.cluster,
+    activities: { AwaitMachineRemovedActivity: (args: { deviceId: string }) => { removalWatched(); return removal.AwaitMachineRemovedActivity(args); } },
   });
-  const device = await testWorker(env, {
-    namespace, taskQueue: deviceQueue(DESK.id),
-    activities: createDeviceActivities({ rootDir, deviceId: DESK.id, gate, cluster: (op) => runMachineCluster(host, op) }),
-  });
-  return workflows.runUntil(() => stream.runUntil(() => device.runUntil(work)));
+  const connect = async <R>(then: () => Promise<R>): Promise<R> => {
+    const device = await testWorker(env, {
+      namespace, taskQueue: deviceQueue(DESK.id),
+      activities: createDeviceActivities({ rootDir, deviceId: DESK.id, gate, cluster: (op) => runMachineCluster(host, op) }),
+    });
+    return device.runUntil(then);
+  };
+  return workflows.runUntil(() => stream.runUntil(() => cluster.runUntil(() => work(connect))));
 }
+
+const working = <T>(work: () => Promise<T>): Promise<T> => offline((connect) => connect(work));
 
 const stored = async () => (await db.infrastructure.getClusters()).find((cluster) => cluster.id === 'machine-desk')!;
 const ONE_MESH = 'clusters:\n- cluster:\n    server: https://100.64.0.7:6443\n';
 
 const deploy = (name: string) => world.client.workflow.execute<typeof executeDeployAppWorkflow>('executeDeployAppWorkflow', {
   taskQueue: QUEUE, workflowId: `deploy-${name}-${Math.random().toString(36).slice(2, 8)}`, ...startedFor('bo'),
-  args: [{ name, clusterId: 'machine-desk', clusterName: 'desk', provider: 'machine', strategy: 'native', appType: 'nginx', machine: { deviceId: DESK.id } } as unknown as DeployAppArgs],
+  args: [{ name, clusterId: 'machine-desk', clusterName: 'desk', provider: 'machine', strategy: 'native', appType: 'nginx', machine: { deviceId: DESK.id, name: DESK.name } } as unknown as DeployAppArgs],
 });
 
 const destroy = (name: string) => world.client.workflow.execute<typeof executeDestroyAppWorkflow>('executeDestroyAppWorkflow', {
@@ -190,5 +211,41 @@ describe('a machine\'s own cluster under a piece of a Koala\'s setup', () => {
     const record = await stored();
     expect(record.status).toBe('stopped');
     expect(decryptValue(record.kubeconfigEnc!, KEY)).toBe(ONE_MESH);
+  });
+});
+
+describe('work on a machine that is not connected', () => {
+  it('a deploy waits for the machine, and goes on once the machine connects', async () => {
+    const outcome = await offline(async (connect) => {
+      const deploying = deploy('books');
+      await watched;
+      expect(handed).toEqual([]);
+      return connect(() => deploying);
+    });
+    expect(outcome).toMatchObject({ status: 'deployed', workload: 'healthy' });
+    expect(handed).toEqual([{ activity: 'deploy', kubeconfig: ONE_MESH }, { activity: 'check', kubeconfig: ONE_MESH }]);
+  });
+
+  it('a deploy waiting for a machine that is removed ends failed, saying the machine was removed', async () => {
+    await offline(async () => {
+      const deploying = deploy('books');
+      await watched;
+      await db.machines.deleteLocalAgentDevice(DESK.id);
+      await expect(deploying).rejects.toMatchObject({ cause: { message: 'desk was removed, so what waited for it ends' } });
+    });
+    expect(handed).toEqual([]);
+  });
+
+  it('a piece of a Koala\'s setup waiting for a machine that is removed ends failed, saying the machine was removed', async () => {
+    const target: ProvisionTarget = { kind: 'machine', clusterId: 'machine-desk', machine: 'desk', deviceId: DESK.id };
+    const args: ProvisionPieceInput = { ownerId: 'bo', recordId: `provision-machine-desk~${Math.random().toString(36).slice(2, 8)}`, target, revision: 3, piece: 'monitoring' };
+    const result = await offline(async () => {
+      const piece = (await world.client.workflow.start<typeof ProvisionPieceWorkflow>('ProvisionPieceWorkflow', provisionPieceStart(args, QUEUE))).result();
+      await watched;
+      await db.machines.deleteLocalAgentDevice(DESK.id);
+      return piece;
+    });
+    expect(result).toEqual({ ok: false, why: 'desk was removed, so what waited for it ends' });
+    expect(handed).toEqual([]);
   });
 });

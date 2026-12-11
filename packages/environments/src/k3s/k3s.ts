@@ -1,4 +1,4 @@
-import { k3sAnswers, serviceStep, waiting, waitUntil, type CommandRunner, type Kubectl, type Progress, type Provider, type ServiceContext, type Step, type StepState, type WipeScope } from '@koala/provision';
+import { k3sAnswers, serviceStep, waiting, untilFound, type CommandRunner, type Kubectl, type Progress, type Provider, type ServiceContext, type Step, type StepState, type WipeScope } from '@koala/provision';
 
 const quiet: Progress = { line: () => undefined };
 
@@ -72,18 +72,18 @@ export function k3sWipe<Context extends ServiceContext>(kubectlIn: (ctx: Context
     const running = new Set((await kubectl(['get', 'pods', '--all-namespaces', '-o', 'jsonpath={.items[*].metadata.namespace}'])).split(' '));
     for (const namespace of removed.filter((name) => running.has(name))) await kubectl(['delete', 'pods', '--all', '-n', namespace, '--grace-period=0', '--force', '--ignore-not-found', '--wait=false']);
     await kubectl(['delete', 'namespace', ...removed, '--ignore-not-found', '--wait=false']);
-    await waitUntil(`${removed.join(', ')} to be gone`, async () => {
+    await untilFound(`${removed.join(', ')} to be gone`, async () => {
       const left = (await namespacesOn(kubectl)).filter((name) => removed.includes(name));
       return left.length === 0 ? true : waiting(`still there: ${left.join(', ')}`);
-    }, () => ended(ctx, progress), ctx.wait);
+    }, () => ended(ctx, progress), ctx.probing);
     const held = await volumesClaimedIn(kubectl, removed);
     const kept = held.filter((volume) => volume.spec.persistentVolumeReclaimPolicy === 'Retain').map((volume) => volume.metadata.name);
     if (kept.length > 0) await kubectl(['delete', 'persistentvolume', ...kept, '--ignore-not-found', '--wait=false']);
     if (held.length > 0) {
-      await waitUntil(`the volumes ${removed.join(', ')} held to be gone`, async () => {
+      await untilFound(`the volumes ${removed.join(', ')} held to be gone`, async () => {
         const left = await volumesClaimedIn(kubectl, removed);
         return left.length === 0 ? true : waiting(`still there: ${left.map((volume) => `persistentvolume/${volume.metadata.name}`).join(', ')}`);
-      }, () => ended(ctx, progress), ctx.wait);
+      }, () => ended(ctx, progress), ctx.probing);
     }
     progress.line(`removed ${which}: ${removed.join(', ')}`);
   };

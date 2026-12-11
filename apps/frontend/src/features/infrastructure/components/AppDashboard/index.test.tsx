@@ -16,6 +16,7 @@ vi.mock('../../api/deployments', async (importOriginal) => ({
   useResourcePlan: vi.fn(() => ({ data: undefined })),
   useInitialLogs: vi.fn(() => ({ data: undefined })),
   getAppSignIn: vi.fn(async () => [{ describe: 'The Hermes dashboard', login: 'admin', password: 'made-for-this-app' }]),
+  useAppCatalogue: vi.fn(() => ({ data: [{ id: 'odoo', deploysFromSpec: false, uiDefaults: { native: { webRepo: '', webTag: '', dbRepo: '', dbTag: '' }, hasDatabase: true, strategies: ['native'], pinned: 'Odoo 20.0' } }], isLoading: false })),
 }));
 vi.mock('../../../models/api', async (importOriginal) => ({
   ...(await importOriginal<typeof modelsApi>()),
@@ -146,6 +147,13 @@ describe('an app\'s sign-in', () => {
   });
 });
 
+describe('an app\'s network exposure', () => {
+  it('says both its .localhost and public addresses sit behind Koala sign-in by default', () => {
+    setup();
+    expect(screen.getByText(/both behind Koala sign-in unless you make it public/)).toBeInTheDocument();
+  });
+});
+
 describe('vLLM\'s tool calling in an app\'s settings', () => {
   const served = (over: Partial<Deployment> = {}) => deployment({ appType: 'vllm', vllmModel: 'Qwen/Qwen3-8B', vllmGpuCount: 1, vllmGpuVendor: 'nvidia', ...over } as Partial<Deployment>);
 
@@ -211,6 +219,19 @@ describe('an app\'s volumes in its settings', () => {
     await user.type(screen.getByLabelText('Target Size:', { selector: '#vol-size-library' }), '50Gi');
     await user.click(screen.getByRole('button', { name: /Save & Restart/ }));
     expect(patched).toHaveBeenCalledWith('d1', expect.objectContaining({ storage: { library: '50Gi' } }));
+  });
+});
+
+describe('the image of an app whose build Koala pins', () => {
+  it('says which build Odoo runs, offers no image or database image to change, and saves none', async () => {
+    const patched = vi.spyOn(deploymentsApi, 'patchDeploymentConfig').mockResolvedValue({} as never);
+    const { user } = setup(deployment({ appType: 'odoo' }), 'storage');
+    expect(screen.getByText('Runs Odoo 20.0, the build Koala pins.')).toBeInTheDocument();
+    expect(screen.queryByText('Docker Repository')).toBeNull();
+    expect(screen.queryByText('Database Repository')).toBeNull();
+    await user.click(screen.getByRole('button', { name: /Save & Restart/ }));
+    const patch = patched.mock.calls[0]![1] as Record<string, unknown>;
+    for (const field of ['webRepo', 'webTag', 'dbRepo', 'dbTag']) expect(patch).not.toHaveProperty(field);
   });
 });
 

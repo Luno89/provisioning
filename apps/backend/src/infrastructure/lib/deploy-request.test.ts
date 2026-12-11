@@ -30,7 +30,17 @@ describe('a model server\'s request', () => {
     }
     expect(deployRequestOf({ appType: 'vllm', vllmGpuCount: 1, vllmGpuVendor: 'amd', vllmHfToken: 'hf_secret' }))
       .toEqual({ appType: 'vllm', vllmGpuCount: 1, vllmGpuVendor: 'amd', vllmHfToken: 'hf_secret' });
-    expect(deployRequestOf({ appType: 'odoo', odooTag: '18.0', pgTag: '16.4' })).toEqual({ appType: 'odoo', odooTag: '18.0', pgTag: '16.4' });
+    expect(deployRequestOf({ appType: 'wordpress', odooTag: '6.7-apache', pgTag: '11.4' })).toEqual({ appType: 'wordpress', odooTag: '6.7-apache', pgTag: '11.4' });
+  });
+});
+
+describe('Odoo\'s request', () => {
+  it('takes no image or chart of the person\'s, since Odoo runs the build Koala pins, and says where Odoo of their own goes', () => {
+    for (const field of ['webRepo', 'webTag', 'odooRepo', 'odooTag', 'dbRepo', 'dbTag', 'pgRepo', 'pgTag']) {
+      expect(() => deployRequestOf({ appType: 'odoo', name: 'shop', [field]: 'x' }), field).toThrow(`Odoo runs the build Koala pins, with its sign-in through Koala; Odoo with modules of your own is an Odoo project, so it takes no ${field}`);
+    }
+    expect(() => deployRequestOf({ appType: 'odoo', name: 'shop', strategy: 'helm' })).toThrow(/runs natively, never through a chart/);
+    expect(deployRequestOf({ appType: 'odoo', name: 'shop', odooRepo: '', odooTag: '', strategy: 'native' })).toEqual({ appType: 'odoo', name: 'shop', strategy: 'native' });
   });
 });
 

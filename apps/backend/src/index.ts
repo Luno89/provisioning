@@ -1,4 +1,4 @@
-import { memoryIndexOf, nodeRunner, QUEUES } from './platform/index.js';
+import { memoryIndexOf, nodeRunner, QUEUES, reportingFetch } from './platform/index.js';
 import { getModelRateLimiterSnapshot } from '@koala/agent-engine';
 import express from 'express';
 import cors from 'cors';
@@ -16,14 +16,14 @@ import { Server as SocketServer } from 'socket.io';
 
 import { authRouter, AuthService, devicesFor, interactionRouter, loadBreachedPasswords, OwnerRemoval, passwordRouter, PasswordService, SignInProviders, temporalRemovalWorkflows, wireOwnerRemoval } from './accounts/index.js';
 import helmet from 'helmet';
-import { CSP_REPORT_LIMIT, CSP_REPORT_PATH, cspHeader, violationLine, crossSiteRefusal, foreignOrigin, MetricsService, JSON_LIMITS, jsonLimitFor, RATE_LIMITS, ruleFor,
+import { CSP_REPORT_LIMIT, CSP_REPORT_PATH, cspHeader, violationLine, crossSiteRefusal, foreignOrigin, MetricsService, JSON_LIMITS, jsonLimitFor, RATE_LIMITS, ruleFor, countedAgainst,
   getTemporalClient, resolveOwnersWith, refuseWorkWith, deletingMarksIn, PayloadStorageService, createAuth, inFlightLimit, keepTrying, stopsNamingWith, asyncRoute, errorResponder,
   TEMPORAL_JWKS_PATH, temporalTls, temporalTlsProblem, temporalKeysRouter, readinessRouter,
   authorize, claimSettingsFrom, type Principal, createDatabase, sharedPayloadBlobs, type Database, migrateLegacyOwnership, operatorsFromAdmins, ownUnownedProjects, decryptValue,
   AccessRevocations, browserSessionsFor, SessionSockets, signsInThroughRoot, servesTenants, holdsAccounts, MailService, telemetrySettings, firstAdminSetup, inClusterSlices, runOnce, fenceRecordsDropped,
   backendSettingsFrom, connectTemporalAs, isOff, keepPayloadsIn, SettingsError, type BackendSettings } from './platform/index.js';
 import { startTelemetry } from '@koala/engine-core/telemetry-sdk';
-import { takesConnection } from '@koala/engine-core/http';
+import { dependencyFetch, takesConnection } from '@koala/engine-core/http';
 import { checkServices, collectorAnswers, dependencyStatesFor, memoryIndexReachOf, reportCollectorTo } from './platform/wiring/dependencies.js';
 import { rateLimit } from 'express-rate-limit';
 import { wireReleases } from './releases/wiring/releases.js';
@@ -33,7 +33,7 @@ import { wireMonitoring } from './monitoring/wiring/monitoring.js';
 import { wireInfrastructure } from './infrastructure/wiring/infrastructure.js';
 import { wireAccounts } from './accounts/wiring/accounts.js';
 import { InstanceSide, wireInstances } from './instances/wiring/instances.js';
-import { machineTokensCheckedBy, rootProviderFor, rootSignInFor, rootTokenOf, rootWebSignInFor, runBearersFor, toOwnProvider } from './instances/wiring/sign-in.js';
+import { instanceAppSignIn, machineTokensCheckedBy, rootProviderFor, SignInFollowing, rootSignInFor, rootTokenOf, rootWebSignInFor, runBearersFor, toOwnProvider } from './instances/wiring/sign-in.js';
 import { projectsCore, wireProjects } from './projects/wiring/projects.js';
 import { refuseWebhookOfDeletingProjects, refuseWorkOfDeletingProjects } from './projects/wiring/deleting-refusals.js';
 import { engineCore, wireEngine, startEngineStream } from './engine/wiring/engine.js';
@@ -47,7 +47,7 @@ import { onKoalasCluster } from './engine-host/sandboxes/kube.js';
 import { runClosedVia, runLifeVia } from './engine-host/temporal/run-cancellation.js';
 import { askDevice, dropDevice, localAgentStatus, tellDevice, machineTelemetry } from './machines/index.js';
 import { machineSides } from './machines/wiring/sides.js';
-import { generateIdentityKey, identityKeysFrom, IdentityService, INTERACTION_PATH, InstanceReach, InstanceReporter, OIDC_PATH, START_PATH } from './instances/index.js';
+import { type AppOAuthClients, type AppSignIn, EdgeAuthService, edgeAuthRouter, generateIdentityKey, identityKeysFrom, IdentityService, INTERACTION_PATH, InstanceReach, InstanceReporter, OIDC_PATH, OwnerApiClients, START_PATH } from './instances/index.js';
 import { chatTemplatesOverHttp, modelsRouter, ModelService, servedWindowsOverHttp, ToolCallParsers, toolCallParsersRouter } from './models/index.js';
 
 import {
@@ -130,6 +130,12 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
   const instanceReach = new InstanceReach(settings.reach);
   const webKeys = identityKeysFrom(generateIdentityKey());
   const machineTokens = machineTokensCheckedBy(() => machineAccounts);
+  await runOnce(db.platform, 'drop-mongo-root-rsa-key', new Date().toISOString(), async () => {
+    const held = await db.instances.oidcFind('RootSigningKey', 'rs256');
+    if (!held) return { removed: 0 };
+    await db.instances.oidcDestroy('RootSigningKey', 'rs256');
+    return { removed: 1 };
+  });
   const rootProvider = rootProviderFor({ role, publicUrl: PUBLIC_URL, keys, db, proxied: production, reach: instanceReach, webKeys, machineTokens });
   if (rootProvider) revocations.listen((revoked) => rootProvider.revoke(revoked));
   const browserSessions = browserSessionsFor(role.role, PUBLIC_URL, { store: db.platform, secret: keys.session });
@@ -181,10 +187,16 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
   const instanceReporter = role.role === 'instance' && role.instance && rootToken
     ? new InstanceReporter({ root: { url: role.instance.rootUrl, instanceId: role.instance.id, token: rootToken } })
     : undefined;
+  let appOAuthClients: AppOAuthClients | undefined;
+  let appSignIn: AppSignIn | undefined;
+  const signInFollowing = new SignInFollowing();
   const appExposureService = new AppExposureService(db, clusterService, io, {
     edge: instanceSide.edge,
     groupOf: async (dep) => (dep.gitappProjectId ? db.projects.getProjectGroup(dep.gitappProjectId) : undefined),
     domain: () => (isOff(settings.ingressDomain) ? undefined : settings.ingressDomain),
+    authBackend: `127.0.0.1:${port}`,
+    signIn: () => appSignIn,
+    onSignInChanged: signInFollowing.changed,
   });
   const clusterProxyService = sharedClusterProxy(clusterAccess);
   const telemetrySink = collectorSink({
@@ -200,6 +212,7 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
   if (tenantServices) reportHuggingFaceTo(dependencies);
   checkServices(dependencies, {
     huggingFace: Boolean(tenantServices),
+    twilio: !isOff(settings.twilio),
     gitea: gitea?.url,
     infisical: tenantServices?.infisical.url,
     minio: tenantServices?.minio,
@@ -232,7 +245,7 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
   const modelService = new ModelService(db, appService, clusterService, clusterProxyService, servedWindowsOverHttp(), keys.data, settings.endpointRules);
 
   const toolCallParsers = new ToolCallParsers({ store: db.models, templates: chatTemplatesOverHttp(settings.tests.huggingFaceUrl), savedToken: savedHuggingFaceTokenOf(db.accounts, keys.data) });
-  const temporalBridge = new TemporalBridge(db, path.join(settings.dataDir, 'logs'), io, keys.data, clusterService, { dependencies, toolCalling: toolCallParsers, memoryIndex: memoryIndexReachOf(memoryIndexOf(tenantServices, role.role), dependencies) });
+  const temporalBridge = new TemporalBridge(db, path.join(settings.dataDir, 'logs'), io, keys.data, clusterService, { dependencies, toolCalling: toolCallParsers, memoryIndex: memoryIndexReachOf(memoryIndexOf(tenantServices, role.role), dependencies), rootUrl: role.instance?.rootUrl });
   if (tenants) {
     await temporalBridge.appJobs.endNeverStarted();
     temporalBridge.startAskedWhenAnswering(dependencies);
@@ -256,7 +269,7 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
   if (instanceFiles) keepStoredFilesSwept({ workflows: async () => (await getTemporalClient()).workflow, engineTaskQueue, stopsNaming });
   if (instanceFiles && !settings.underTest) archiveOldFilesOnce({ db, storedFiles: instanceFiles.storedFiles, clusters: clusterService, refusals: dependencies });
 
-  const authService = new AuthService(db, { codeKey: keys.data, mail, production, push, ...(isOff(settings.twilio) ? {} : { twilio: settings.twilio }) });
+  const authService = new AuthService(db, { codeKey: keys.data, mail, production, push, ...(isOff(settings.twilio) ? {} : { twilio: settings.twilio, fetch: reportingFetch(dependencies, 'twilio', dependencyFetch) }) });
   const passwords = new PasswordService({ db, codeKey: keys.data, auth: authService, breached: loadBreachedPasswords(), revocations });
   const sessionSockets = new SessionSockets();
   browserSessions.onEnd((sessionId) => sessionSockets.end({ kind: 'session', sessionId }));
@@ -315,11 +328,13 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
     legacyHeaders: false,
     message: { error: rule.said },
     skipSuccessfulRequests: rule.countsOnlyFailures,
-    skip: (req) => ruleFor(req.path)?.name !== rule.name,
+    requestWasSuccessful: (_req, res) => !countedAgainst(rule, res.statusCode),
+    skip: (req) => req.path === '/edge/auth' || ruleFor(req.path)?.name !== rule.name,
   }));
   app.use('/api', ...limited);
   app.use(OIDC_PATH, ...limited);
   const sameSiteOnly: express.RequestHandler = (req, res, next) => {
+    if (req.path === '/edge/auth') return next();
     const refused = crossSiteRefusal(req.method, { host: req.headers.host, origin: req.headers.origin, fetchSite: req.get('sec-fetch-site') }, ours);
     if (refused) return res.status(403).json({ error: `Refused: ${refused}` });
     next();
@@ -356,7 +371,7 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
   const signInProviders = new SignInProviders({ providers: signInWith.providers, publicUrl: PUBLIC_URL, returnUrl: signInReturn.url, accounts: authService });
   app.use('/api/auth', authRouter({
     db, authService, auth, devices, codeKey: keys.data, appUrl: APP_URL, start: START_PATH, interactionPath: INTERACTION_PATH, accounts: holdsAccounts(role), revocations,
-    providers: signInProviders, passwords,
+    providers: signInProviders, passwords, apiClients: new OwnerApiClients(db.instances),
   }));
   const interactions = rootProvider ? interactionRouter({ db, authService, auth, devices, codeKey: keys.data, appUrl: APP_URL, interactions: rootProvider, providers: signInProviders }) : undefined;
   if (holdsAccounts(role)) app.use('/api/auth/password', passwordRouter({ passwords, devices }));
@@ -375,6 +390,25 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
     instanceArrived, installs: koalaInstalls, stopsNaming,
     ownerRemoval: { removing: (ownerId) => accountRemoval().ownerRemoving(ownerId), told: (ownerId, progress) => accountRemoval().koalaTold(ownerId, progress) },
   });
+  const edgeAuth = signsInThroughRoot(role.role)
+    ? new EdgeAuthService({
+      db,
+      sessionSecret: keys.session,
+      dataKey: keys.data,
+      publicUrl: PUBLIC_URL,
+      claims: claimSettings,
+      appTokens: rootSignIn,
+    })
+    : undefined;
+  if (edgeAuth) {
+    revocations.listen((event) => edgeAuth.recordUserRevocation(event));
+    app.use('/api/edge', edgeAuthRouter({ edgeAuth, auth, sessions: browserSessions }));
+  }
+  const appSignInOfInstance = role.instance && rootToken
+    ? instanceAppSignIn({ rootUrl: role.instance.rootUrl, instanceId: role.instance.id, token: rootToken, db, dataKey: keys.data, dependency: dependencies })
+    : undefined;
+  appOAuthClients = appSignInOfInstance?.clients;
+  appSignIn = appSignInOfInstance?.signIn;
   late.instances = instancesWiring;
   const people = async () => (await db.accounts.getUsers()).filter((user) => !user.space).map((user) => auth.principalFor(user));
   const { monitoring } = wireMonitoring({ machineStatus: localAgentStatus, tenant, app, operatorOnly: requireOperator('administer'), db, role, io, clusters: clusterService, proxy: clusterProxyService, notices, notifications, push, mail, people });
@@ -383,7 +417,7 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
     tenant, operatorOnly: requireOperator('administer'), db, io, dataKey: keys.data, sessionKey: keys.session, publicUrl: PUBLIC_URL, appUrl: APP_URL, openRouterUrl: settings.tests.openRouterUrl, googleDrive: settings.operator.googleDrive, repoRoot: path.join(__dirname, '../../..'),
     credentials: credentialService, clusters: clusterService, apps: appService, proxy: clusterProxyService,
     temporalBridge, toolCalling: toolCallParsers, gitea: giteaService, infisical: infisicalService, exposure: appExposureService,
-    vpsCatalog: vpsCatalogService, worker: workerService, registry: registryService, gitModules: gitModuleService,
+    vpsCatalog: vpsCatalogService, worker: workerService, registry: registryService, gitModules: gitModuleService, appOAuthClients,
   });
 
   const getOwnedProject = async (id: string, principal: Principal) => {
@@ -393,11 +427,12 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
 
   const files = instanceFiles ? wireFiles({ tenant, db, files: instanceFiles, projectRepos: projectRepoService, gitea: giteaService, getOwnedProject }) : undefined;
   const releases = wireReleases({
-    tenant, db, database: { mongo: settings.mongo, dataKey: keys.data }, io, gitea: giteaService, infisical: infisicalService, clusters: clusterService, projectRepos: projectRepoService, temporalBridge,
+    tenant, db, database: { mongo: settings.mongo, dataKey: keys.data }, io, gitea: giteaService, infisical: infisicalService, clusters: clusterService, projectRepos: projectRepoService, temporalBridge, dependencies,
     runs: engineRuns, notices, postNotice, secrets: projectSecrets, agents: agentDirectory, registry: engineRegistry,
     exposure: appExposureService, channels, getOwnedProject,
   });
   const { odooReleases, releaseSettings, customizations } = releases;
+  signInFollowing.followWith({ deployments: db.infrastructure, signIn: appSignIn, releases: odooReleases, configs: temporalBridge });
   wireMachines({
     app, tenant, servesTenants: tenants, accounts: machineAccounts, installs: koalaInstalls,
     machineTokens: signsInThroughRoot(role.role) ? rootSignIn : undefined, ownerId: role.instance?.ownerId,
@@ -430,7 +465,7 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
   tenant.use('/api/tool-call-parsers', toolCallParsersRouter({ parsers: toolCallParsers }));
 
   const { poisoning, evalHost, level2Service, mcpCatalogue } = await wireEngine({
-    tenant, db, io, port, registry: tenantServices ? tenantServices.registry : { none: `${role.role} builds no workspace images, so it pushes to no registry` }, webTools: { settings: tenantServices?.webTools ?? {}, dependencies }, memoryIndex: memoryIndexReachOf(memoryIndexOf(tenantServices, role.role), dependencies), role, dataKey: keys.data, core: engine, temporalBridge, models: modelService, gitea: giteaService, koalasCluster: onKoalasCluster(clusterAccess, koalasCluster), access: clusterAccess,
+    tenant, db, io, port, registry: tenantServices ? tenantServices.registry : { none: `${role.role} builds no workspace images, so it pushes to no registry` }, webTools: { settings: tenantServices?.webTools ?? {}, dependencies }, dependencies, memoryIndex: memoryIndexReachOf(memoryIndexOf(tenantServices, role.role), dependencies), role, dataKey: keys.data, core: engine, temporalBridge, models: modelService, gitea: giteaService, koalasCluster: onKoalasCluster(clusterAccess, koalasCluster), access: clusterAccess,
     ...(instanceFiles ? { files: instanceFiles.fileService, artifacts: instanceFiles.artifacts } : {}), projectRepos: projectRepoService, customizations, releaseSettings, treeModels: () => treeModels, operatorOnly: requireOperator('administer'), push, mail,
   });
   if (evalHost.storyDrops && files) files.setStoryDrops(storyDropsFor({ db, projectRepos: projectRepoService, gitea: giteaService, work: evalHost.storyDrops }));
@@ -476,7 +511,7 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
     const instanceNamespace = settings.instance.namespace;
     wireOwnerRemoval(instanceSide, new OwnerRemoval({ ownerId: role.instance.ownerId, root: instanceReporter, workflows: temporalRemovalWorkflows(getTemporalClient, QUEUES.engine) }));
     const provisioning = wireProvisioning({
-      tenant, db, io, runs: engineRuns,
+      tenant, db, io, runs: engineRuns, dependencies,
       client: () => (temporalBridge.isReady() ? temporalBridge.client.workflow : undefined),
       connected: () => temporalBridge.connected(),
       root: instanceReporter,

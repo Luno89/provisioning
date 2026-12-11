@@ -77,7 +77,7 @@ describe('an instance\'s updates on root', () => {
 
     expect((await call('get', '/api/instances/updates')).data).toMatchObject({ auto: true, running: 'new222', target: 'new222' });
     expect((await call('put', '/api/instances/updates', { version: 'v2026.10.24' })).data).toMatchObject({ auto: false, picked: 'old111', target: 'old111' });
-    expect((await call('get', '/api/instances/release')).data).toEqual({ imageTag: 'old111', chartUrl: 'https://app.koala.dev/api/instances/chart/old111.tgz' });
+    expect((await call('get', '/api/instances/release')).data).toEqual({ imageTag: 'old111', chartUrl: 'https://app.koala.dev/api/instances/chart/old111.tgz', askedAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/) as unknown });
     expect((await call('get', '/api/instances/chart/old111.tgz')).data).toBe('old chart');
     expect((await call('get', '/api/instances/chart/nothing.tgz')).status).toBe(404);
     expect((await call('get', '/api/instances/updates', undefined, 'wrong')).status).toBe(401);

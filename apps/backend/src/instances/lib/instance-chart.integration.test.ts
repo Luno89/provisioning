@@ -146,6 +146,7 @@ describe('the instance chart', () => {
     expect(Buffer.from(keys.data!.DATA_KEY!, 'base64').toString().length).toBeGreaterThanOrEqual(32);
     expect(keys.metadata.annotations?.['helm.sh/resource-policy']).toBe('keep');
     expect(Object.keys(keys.data ?? {})).not.toContain('ROOT_IDENTITY_KEY');
+    expect(Object.keys(keys.data ?? {})).not.toContain('ROOT_APP_SIGNING_KEY');
   });
 
   it('runs its own Mongo and Temporal, and points the app at them', () => {

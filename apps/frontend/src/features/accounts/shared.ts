@@ -1,13 +1,15 @@
 import { addPushDevice, getNotifications, getPush, notificationKeys, pushKeys, removePushDevice, sendTestEmail, sendTestPush, setEmailChoice, type EmailChoice, type NotificationView } from '../monitoring'
 import { abilitiesOf, pushSupport, subscribeThisDevice, thisDeviceEndpoint, unsubscribeThisDevice } from './lib/this-device'
+import { useRef } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { accountKeys, changePassword, endOtherSessions, listSessions, forgotPassword, getMyRemovalProgress, getPersonRemoval, getProjectInviteLimits, getRemovalPreview, listInvites, listPeople, mintInvite, removeMyAccount, removePerson, resendPasswordReset, resetPassword, saveTwoFactor, sendConfirmCode, setOwnInviteAccounts, setProjectInviteLimits } from './api'
+import { accountKeys, changePassword, endOtherSessions, getApiClientsRevoked, listSessions, forgotPassword, getMyRemovalProgress, getPersonRemoval, getProjectInviteLimits, getRemovalPreview, listInvites, listPeople, mintInvite, removeMyAccount, removePerson, resendPasswordReset, resetPassword, saveTwoFactor, sendConfirmCode, setOwnInviteAccounts, setProjectInviteLimits } from './api'
 import type { Proof, RemovalStarted, TwoFactorChange, TwoFactorSaved } from './types'
 import { getInstanceAddresses, instanceAddressKeys, setNestedAddresses } from '../instances'
 import { deploymentKeys } from '../infrastructure'
 import { accountRemovalPlace, disconnectShared, pauseShared, reconnectSocket, signOut } from '../platform'
 
 export { confirmMatches, koalaAwayText, koalaProblemText, refusalBlockers, removalText } from './lib/removal-text'
+export { apiClientsText } from './lib/api-clients'
 export { newPasswordProblem, proofAsked, proofReady, proofSent, sendsCode } from './lib/proof'
 
 export const dangerPanel = 'pt-6 border-t border-slate-700'
@@ -24,10 +26,16 @@ export function useRemoveMyAccount(onRemoved: (started: RemovalStarted) => void)
 }
 
 export function useMyRemovalProgress(progress: string) {
+  const renewed = useRef(progress)
   return useQuery({
     queryKey: accountKeys.myRemovalProgress(progress),
-    queryFn: () => getMyRemovalProgress(progress),
+    queryFn: async () => {
+      const answer = await getMyRemovalProgress(renewed.current)
+      if ('progress' in answer) renewed.current = answer.progress
+      return answer
+    },
     refetchInterval: (query) => (query.state.data && 'removed' in query.state.data ? false : 3_000),
+    refetchIntervalInBackground: true,
   })
 }
 
@@ -183,13 +191,17 @@ export function useSessions() {
   return useQuery({ queryKey: accountKeys.sessions(), queryFn: listSessions })
 }
 
-export function useEndOtherSessions(onEnded: () => void) {
+export function useApiClientsRevoked() {
+  return useQuery({ queryKey: accountKeys.apiClients(), queryFn: getApiClientsRevoked, gcTime: 0 })
+}
+
+export function useEndOtherSessions(onEnded: (result: { revokedApiClients: number }) => void) {
   const client = useQueryClient()
   return useMutation({
     mutationFn: endOtherSessions,
-    onSuccess: () => {
+    onSuccess: (result) => {
       void client.invalidateQueries({ queryKey: accountKeys.sessions() })
-      onEnded()
+      onEnded(result)
     },
   })
 }

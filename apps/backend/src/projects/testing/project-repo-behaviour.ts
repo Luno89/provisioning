@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { matches, mock } from 'vitest-mock-extended';
 import { containing } from '../../platform/lib/test-matchers.js';
+import { encryptValue } from '../../platform/lib/crypto.js';
 import type { Database } from '../../platform/lib/db-interface.js';
 import type { GiteaService } from '../services/GiteaService.js';
 import { ProjectRepoService } from '../services/ProjectRepoService.js';
@@ -16,8 +17,9 @@ export const unexpectedRefusals: DependencyRefusals = {
 
 async function setUp(make: () => Promise<Database>) {
   const db = await make();
+  await db.projects.saveGiteaAccount({ ownerId: 'u1', username: 'koala-u1', passwordEnc: encryptValue('pw-koala-u1', KEY), createdAt: '2026-11-17T10:00:00.000Z' });
   const gitea = mock<GiteaService>();
-  gitea.createUserAccount.mockImplementation(async (username) => ({ password: `pw-${username}` }));
+  gitea.passwordWorks.mockResolvedValue(true);
   gitea.revokeUserToken.mockResolvedValue(undefined);
   return { db, gitea, repos: new ProjectRepoService(db, gitea, KEY, undefined, { refusals: unexpectedRefusals }) };
 }

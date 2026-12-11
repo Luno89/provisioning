@@ -11,7 +11,7 @@ describe('what Deploy sends for a model server', () => {
     for (const field of ['odooRepo', 'odooTag', 'pgRepo', 'pgTag']) expect(payload).not.toHaveProperty(field)
   })
 
-  it('sends 0 GPUs as CPU only, never as one GPU', () => {
+  it('sends the GPU count as picked, 0 as 0 for the server to refuse, never as one GPU', () => {
     expect(deployPayloadOf({ ...vllm, vllmGpuCount: '0' })).toMatchObject({ vllmGpuCount: 0 })
   })
 
@@ -35,7 +35,15 @@ describe('what Deploy sends for a model server', () => {
   })
 
   it('sends any other app as the wizard holds it', () => {
-    const odoo = { ...EMPTY_WIZARD_DATA, appType: 'odoo' }
-    expect(deployPayloadOf(odoo)).toEqual(odoo)
+    const wordpress = { ...EMPTY_WIZARD_DATA, appType: 'wordpress', odooRepo: 'library/wordpress', odooTag: '6.7-apache' }
+    expect(deployPayloadOf(wordpress)).toEqual(wordpress)
+  })
+})
+
+describe('what Deploy sends for Odoo', () => {
+  it('sends no image or database image, since Odoo runs the build Koala pins', () => {
+    const payload = deployPayloadOf({ ...EMPTY_WIZARD_DATA, appType: 'odoo', name: 'shop', clusterId: 'machine-desk' })
+    expect(payload).toMatchObject({ appType: 'odoo', name: 'shop', strategy: 'native' })
+    for (const field of ['odooRepo', 'odooTag', 'pgRepo', 'pgTag']) expect(payload).not.toHaveProperty(field)
   })
 })

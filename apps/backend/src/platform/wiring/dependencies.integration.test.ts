@@ -43,11 +43,10 @@ describe('checking a dependency over HTTP', () => {
       ['gitea', 'it answered 503, asking to be asked again after 7'],
       ['infisical', 'it answered 503, asking to be asked again after 7'],
     ]);
+    const answering = new Promise<void>((done) => { states.whenAnswering('gitea', done); });
     status = 200;
-    for (;;) {
-      if (!states.down().length) break;
-      await new Promise((done) => setTimeout(done, 50));
-    }
+    await answering;
+    expect(states.down()).toEqual([]);
     expect(states.stateOf('gitea')).toEqual({ state: 'answering' });
   });
 
@@ -63,6 +62,26 @@ describe('checking a dependency over HTTP', () => {
     await states.start();
     expect(asked.sort()).toEqual(['/health no key', '/health/readyz no key', '/readyz no key']);
     expect(states.down()).toEqual([]);
+  });
+
+  it('checks root, for an instance\'s cluster worker, at its sign-in discovery, and judges it down while it answers 5xx', async () => {
+    const asked: string[] = [];
+    let status = 502;
+    const server = http.createServer((req, res) => { asked.push(req.url ?? ''); res.writeHead(status); res.end(); });
+    await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+    closing.push(() => new Promise<void>((done) => { server.close(() => done()); }));
+    const root = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
+    const states = new DependencyStates({ process: 'worker-cluster', described: ['root'], firstMs: 50, log: quiet });
+    closing.push(async () => { states.stop(); });
+    checkServices(states, { root });
+    await states.start();
+    expect(asked).toEqual(['/oidc/.well-known/openid-configuration']);
+    expect(states.down().map((down) => [down.dependency, down.reason])).toEqual([['root', 'it answered 502']]);
+    const answering = new Promise<void>((done) => { states.whenAnswering('root', done); });
+    status = 200;
+    await answering;
+    expect(states.down()).toEqual([]);
+    expect(states.stateOf('root')).toEqual({ state: 'answering' });
   });
 });
 

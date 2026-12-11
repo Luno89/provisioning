@@ -1,5 +1,6 @@
 import { afterEach, describe, it, expect, vi } from 'vitest';
 import { mock } from 'vitest-mock-extended';
+import { scriptedRollout } from '@koala/provision/testing';
 import { existsSync, readFileSync } from 'fs';
 import { Readable } from 'stream';
 import { createSlotCluster, preparedNamespace, releaseCluster, releaseNamespace, type RepoFiles, type VaultSyncArgs } from './slot-cluster.js';
@@ -220,9 +221,20 @@ describe('working in the release\'s namespace', () => {
 
   it('waits for a rollout on the target\'s cluster', async () => {
     const { access, cluster } = made();
-    access.kubectl.mockResolvedValue(JSON.stringify({ items: [{ kind: 'Deployment', metadata: { name: 'shop-a', generation: 1 }, spec: { replicas: 0 }, status: { observedGeneration: 1 } }] }));
+    const shop = (seen: number) => ({ kind: 'Deployment', metadata: { name: 'shop-a', namespace: 'shop-1a2b3c', generation: 2 }, spec: { replicas: 0 }, status: { observedGeneration: seen } });
+    const rollout = scriptedRollout([[{ items: [shop(1)] }, { items: [shop(2)] }]]);
+    access.chartCluster.mockReturnValue({ ...rollout, helm: async () => '' });
     await cluster.waitReady(target, 'deployment/shop-a');
-    expect(access.kubectl).toHaveBeenCalledWith('machine-own', ['-n', 'shop-1a2b3c', 'get', 'deployments,statefulsets,daemonsets,replicasets,jobs,pods', '-o', 'json']);
+    expect(access.chartCluster).toHaveBeenCalledWith('machine-own');
+    expect(rollout.listed).toContain('/apis/apps/v1/namespaces/shop-1a2b3c/deployments?');
+    expect(access.kubectl).not.toHaveBeenCalled();
+  });
+
+  it('fails the release for good, saying why, once the workload it waits on can never become ready', async () => {
+    const { access, cluster } = made();
+    const shop = { kind: 'Deployment', metadata: { name: 'shop-a', namespace: 'shop-1a2b3c', generation: 1 }, spec: { replicas: 1 }, status: { observedGeneration: 1, conditions: [{ type: 'ReplicaFailure', status: 'True', message: 'exceeded quota' }] } };
+    access.chartCluster.mockReturnValue({ ...scriptedRollout([[{ items: [shop] }]]), helm: async () => '' });
+    await expect(cluster.waitReady(target, 'deployment/shop-a')).rejects.toMatchObject({ nonRetryable: true, message: 'deployment/shop-a cannot become ready: shop-a cannot make its pods: exceeded quota' });
   });
 });
 

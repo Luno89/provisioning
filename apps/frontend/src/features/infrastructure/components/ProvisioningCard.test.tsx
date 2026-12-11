@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, waitFor, fireEvent } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { PROVISION_PIECES, PROVISIONING_CHANGED, type ProvisioningView, type ProvisionPieceView } from '@koala/engine-core/koala-install'
+import { MACHINE_CLUSTER_CHANGED } from '@koala/engine-core/machine-join'
 import { ProvisioningCard } from './ProvisioningCard'
 import type { ProvisioningAnswer } from '../api/provisioning'
 import { api } from '../../../api/client'
@@ -47,6 +48,19 @@ describe('the "Setting Koala up" card on Infrastructure', () => {
     handlers.get(PROVISIONING_CHANGED)!()
     expect(await screen.findByText('waiting for deployment/searxng in searxng: 0 of 1 ready')).toBeDefined()
     expect(screen.getByText('The egress proxy').closest('li')?.textContent).toContain('up')
+  })
+
+  it('says a machine\'s setup waits for the machine while it is offline, and goes back to its pieces when the machine says it is back', async () => {
+    const lab = { kind: 'machine' as const, clusterId: 'machine-lab', machine: 'lab', deviceId: 'device-lab' }
+    const collector = (over: Partial<ProvisioningView> = {}) => setup({ id: 'provision-lab~1', target: lab, pieces: [{ key: 'monitoring', title: 'Monitoring', state: 'working' }], ...over })
+    answering({ setups: [setup({ state: 'up', pieces: pieces((piece) => ({ ...piece, state: 'up' })) }), collector({ waitsFor: { machine: 'lab' } })], can: ['set-up-again'] })
+    renderCard()
+    expect(await screen.findByText('Waits for lab to come online; it goes on when lab connects.')).toBeDefined()
+    expect(screen.getByText('Monitoring').closest('li')?.textContent).toContain('waits for lab to come online')
+    answering({ setups: [setup({ state: 'up', pieces: pieces((piece) => ({ ...piece, state: 'up' })) }), collector()], can: ['set-up-again'] })
+    handlers.get(MACHINE_CLUSTER_CHANGED)!()
+    await waitFor(() => expect(screen.queryByText('Waits for lab to come online; it goes on when lab connects.')).toBeNull())
+    expect(screen.getByText('Monitoring').closest('li')?.textContent).toContain('under way')
   })
 
   it('shows where the setup stopped and why, and "Set up again" asks for the same setup again', async () => {

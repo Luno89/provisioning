@@ -7,7 +7,7 @@ import {
   type PlatformServicePlan, type Reach, type SecretSource, type SecretValues,
 } from '../infrastructure/index.js';
 import type { ClusterSteps } from './cluster-steps.js';
-import { applyWatched, untilRolledOut, type Pause } from './watched-apply.js';
+import { applyWatched, untilRolledOut } from './watched-apply.js';
 
 export interface PlatformPlace {
   reach: Reach;
@@ -59,7 +59,7 @@ async function alreadyThere(steps: Steps, reach: Reach, service: PlatformService
   return existingOnCluster(service.namespaces, namespaces, objects, releases);
 }
 
-export async function provisionPlatformService(steps: Steps, place: PlatformPlace, service: PlatformServicePlan, report: (line: string) => void, wait?: Pause, signal?: AbortSignal): Promise<void> {
+export async function provisionPlatformService(steps: Steps, place: PlatformPlace, service: PlatformServicePlan, report: (line: string) => void, signal?: AbortSignal): Promise<void> {
   const logFile = steps.infra.getLogPath(platformStackName(service.key));
   report(`${service.what}: applying; Terraform writes to ${logFile}`);
   if (service.checkIngressWebhook) {
@@ -77,11 +77,11 @@ export async function provisionPlatformService(steps: Steps, place: PlatformPlac
     stamp: secretStamp(values),
   });
   const watched = { what: service.what, reach: place.reach, namespaces: service.watch, log: report };
-  await applyWatched(steps, platformStackName(service.key), { env, logFile }, { ...watched, signal }, wait);
-  await untilRolledOut(steps, watched, wait);
+  await applyWatched(steps, platformStackName(service.key), { env, logFile }, { ...watched, signal });
+  await untilRolledOut(steps, watched);
   report(`${service.what}: ready`);
 }
 
-export async function provisionPlatformServices(steps: Steps, place: PlatformPlace, report: (line: string) => void, wait?: Pause): Promise<void> {
-  for (const service of PLATFORM_PLAN) await provisionPlatformService(steps, place, service, report, wait);
+export async function provisionPlatformServices(steps: Steps, place: PlatformPlace, report: (line: string) => void): Promise<void> {
+  for (const service of PLATFORM_PLAN) await provisionPlatformService(steps, place, service, report);
 }

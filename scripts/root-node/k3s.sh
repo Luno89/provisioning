@@ -31,7 +31,12 @@ CONF
 K3S_KUBECONFIG_MODE=600 bash "$REPO/scripts/cluster.sh" install provisioning-lunorica || die "native k3s could not be installed"
 semanage fcontext -l -C | grep -q "^${K3S_DATA_DIR} = /var/lib/rancher/k3s$" || semanage fcontext -a -e /var/lib/rancher/k3s "$K3S_DATA_DIR"
 install -d -m 700 "$K3S_DATA_DIR"
-restorecon -R /usr/local/bin/k3s /etc/systemd/system /var/lib/rancher
+restorecon -R /usr/local/bin/k3s /etc/systemd/system/k3s*
+RESTORE_EXCLUDES=()
+for live_dir in "${K3S_DATA_DIR}/agent/kubelet/pods" "${K3S_DATA_DIR}/agent/containerd"; do
+  [ -d "$live_dir" ] && RESTORE_EXCLUDES+=(-e "$live_dir")
+done
+restorecon -R "${RESTORE_EXCLUDES[@]}" "$K3S_DATA_DIR"
 ok "k3s, its unit and ${K3S_DATA_DIR} carry k3s-selinux's labels"
 
 if [ "$CHANGED" = 1 ] && systemctl is-active --quiet "$K3S_UNIT"; then

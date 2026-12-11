@@ -8,6 +8,7 @@ import { commitOf, gatherEnv, gatheredIn, HASHED_PATHS, OUT, record, ROOT, runsO
 import { changedBetween, changedLines, fileHashes, testsToRerun } from './impact.js';
 import { runsIn } from './artifacts.js';
 import { providedIn, setupsFor } from './setups.js';
+import { holdTimedLock, timedLockFolder } from '../tiers/timed-lock.js';
 import { workspaceOf, WORKSPACES, type Workspace } from './workspaces.js';
 
 const TEST_FILE = /\.test\.(ts|tsx|mjs)$/;
@@ -32,6 +33,8 @@ async function providersOf(workspace: Workspace): Promise<Map<string, string>> {
 }
 
 const workspaceOfTest = (test: string): Workspace | undefined => (REPO_TESTS.test(test) ? BACKEND : workspaceOf(test));
+
+await holdTimedLock({ folder: timedLockFolder(process.env), worktree: ROOT, command: 'refresh', env: process.env, say: (line) => console.log(line) });
 
 const gathered = gatheredIn(OUT)['in-process'];
 const now = fileHashes(ROOT, HASHED_PATHS);

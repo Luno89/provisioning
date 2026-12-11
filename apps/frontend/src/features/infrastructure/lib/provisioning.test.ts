@@ -115,3 +115,14 @@ describe('the "Setting Koala up" card', () => {
     expect(shown.kind === 'setting-up' && shown.setups[0]).toMatchObject({ kind: 'open', root: rootSaid })
   })
 })
+
+describe('a setup whose machine is offline', () => {
+  it('says the setup and each piece not yet up wait for the machine by name', () => {
+    const shown = provisioningShown([collector({ waitsFor: { machine: 'desk-2' } })], true)
+    expect(shown).toMatchObject({
+      kind: 'setting-up',
+      setups: [{ kind: 'open', waits: 'Waits for desk-2 to come online; it goes on when desk-2 connects.', pieces: [{ key: 'monitoring', words: 'waits for desk-2 to come online' }] }],
+    })
+  })
+})
+

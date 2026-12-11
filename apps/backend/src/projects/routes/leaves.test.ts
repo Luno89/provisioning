@@ -36,7 +36,7 @@ describe('listing leaves', () => {
   it('answers with the error rather than hanging when the database throws', async () => {
     const router = leavesRouter({ db: { getLeaves: async () => { throw new Error('db is down'); } }, runs: mock<GroveRunService>(), deletion: mock<GroveDeletionService>() });
     const routes = await routesInProcess({ prefix: '/', router: () => router });
-    expect(plain(await routes.get('/'))).toEqual({ status: 500, body: { error: 'db is down' } });
+    expect(plain(await routes.get('/'))).toEqual({ status: 500, body: { error: 'db is down', errorId: expect.any(String) as string } });
   });
 });
 

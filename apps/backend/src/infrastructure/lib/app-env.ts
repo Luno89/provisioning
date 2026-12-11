@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import type { AppSettings, DeploymentMetadata } from '../../platform/index.js';
 import { appSettingsOf } from './deploy-request.js';
+import type { SignInBundle } from './sign-in-spec.js';
 
 export const FOLDED_SETTINGS = ['vllmHfToken', 'tabbyHfToken', 'tabbyImageTag'] as const satisfies readonly (keyof AppSettings)[];
 
@@ -31,6 +32,7 @@ export interface AppEnvArgs extends EnvSettings {
   hfToken?: string | undefined;
   tabbyModelSizeBytes?: number | undefined;
   openaiApiBaseUrl?: string | undefined;
+  signInBundle?: SignInBundle | undefined;
   storageEnv: Record<string, string>;
 }
 
@@ -182,6 +184,7 @@ export function buildAppEnv(a: AppEnvArgs): Record<string, string> {
     APP_SETTINGS_JSON: JSON.stringify(a.appSettings ?? {}),
     APP_SPEC_JSON: a.renderedSpec ? JSON.stringify(a.renderedSpec) : '',
     BINDINGS_JSON: a.bindingsJson || '',
+    APP_SIGN_IN_JSON: a.signInBundle ? JSON.stringify(a.signInBundle) : '',
     ...a.storageEnv,
   };
 }

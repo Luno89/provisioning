@@ -2,7 +2,7 @@ import { hostname } from 'node:os';
 import { interceptorsOf, pollersOf, REFUSING_DELETING_WORK, untilPolling, watchedRun } from '@koala/engine-core/testing/temporal';
 import { describe, expect, it } from 'vitest';
 import { HOST_ACTIVITIES, hostWorkerSettingsFrom, QUEUES } from './platform/index.js';
-import { testIdentityKey } from './platform/testing/keys.js';
+import { testAppSigningKey, testIdentityKey } from './platform/testing/keys.js';
 import { workerWorld } from './platform/testing/worker-world.js';
 import { startHostWorker } from './worker-host.js';
 
@@ -12,7 +12,7 @@ const placeFor = (role: 'root' | 'instance'): Record<string, string> => ({
   ...placed(`host-${role}`, role),
   HEALTH_PORT: '0', TEMPORAL_METRICS_PORT: '0',
   ...(role === 'root'
-    ? { ROOT_IDENTITY_KEY: testIdentityKey(), PUBLIC_URL: 'http://127.0.0.1:1', INSTANCE_IMAGE_TAG: 'test' }
+    ? { ROOT_IDENTITY_KEY: testIdentityKey(), ROOT_APP_SIGNING_KEY: testAppSigningKey(), PUBLIC_URL: 'http://127.0.0.1:1', INSTANCE_IMAGE_TAG: 'test' }
     : { INSTANCE_ID: 'inst-1', INSTANCE_OWNER_ID: 'owner-1', ROOT_URL: 'http://127.0.0.1:1', ROOT_PUBLIC_KEYS: rootKey, POD_NAME: 'luno-worker-host-7d9f-abcde' }),
 });
 

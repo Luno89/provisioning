@@ -2,7 +2,7 @@ import { asStored } from '../../platform/testing/as-stored.js';
 import { collectionIn, copied, type Collections } from '../../platform/testing/memory-records.js';
 import { stampServed, type InstanceRecord } from '../lib/instances.js';
 import type { InstanceRelease, Withdrawal } from '../lib/instance-updates.js';
-import { keptRootSession, REGISTERING_FIELD, registeringOf, type RegisteringClient, type SignInKey } from '../lib/oidc.js';
+import { keptRootSession, REGISTERING_FIELD, registeringOf, type AppOAuthClient, type RegisteringClient, type SignInKey } from '../lib/oidc.js';
 import type { LogoutDelivery } from '../lib/sign-in-state.js';
 import type { InstanceWatchRecord, Reach } from '../lib/instance-watch.js';
 import type { DependencyCheck, DependencyFinding } from '../lib/dependency-findings.js';
@@ -39,6 +39,7 @@ export class MemoryInstancesStore implements InstancesStore {
   private readonly findings = new Map<string, Omit<DependencyFinding, 'key'>>();
   private check: DependencyCheck | undefined;
   private readonly withdrawalNotices: Map<string, { ownerId: string; at: string }>;
+  private readonly appClients: Map<string, AppOAuthClient>;
   private readonly installWatchers = new Set<(instance: InstanceRecord) => void>();
   private readonly removalWatchers = new Set<(instanceId: string) => void>();
   private readonly followers = new Map<string, Set<(instance: InstanceRecord | undefined) => void>>();
@@ -48,6 +49,7 @@ export class MemoryInstancesStore implements InstancesStore {
     this.watches = collectionIn<StoredWatch>(collections, 'instanceWatches');
     this.artifacts = collectionIn<Artifact>(collections, 'oidcArtifacts');
     this.withdrawalNotices = collectionIn<{ ownerId: string; at: string }>(collections, 'releaseWithdrawalNotices');
+    this.appClients = collectionIn<AppOAuthClient>(collections, 'appOAuthClients');
   }
 
   async ensureIndexes(): Promise<void> {}
@@ -114,6 +116,9 @@ export class MemoryInstancesStore implements InstancesStore {
 
   async deleteInstance(id: string): Promise<void> {
     const was = this.instances.delete(id);
+    for (const [clientId, client] of [...this.appClients.entries()]) {
+      if (client.instanceId === id) this.appClients.delete(clientId);
+    }
     this.written(id);
     if (was) for (const watcher of this.removalWatchers) queueMicrotask(() => watcher(id));
     await this.deleteWatch(id);
@@ -221,6 +226,14 @@ export class MemoryInstancesStore implements InstancesStore {
     this.artifacts.delete(`${model}:${id}`);
   }
 
+  async oidcTake(model: string, id: string): Promise<Record<string, unknown> | undefined> {
+    const key = `${model}:${id}`;
+    const found = this.artifacts.get(key);
+    if (!found) return undefined;
+    this.artifacts.delete(key);
+    return JSON.parse(found.payload) as Record<string, unknown>;
+  }
+
   async oidcRevokeGrant(grantId: string): Promise<void> {
     for (const [key, artifact] of [...this.artifacts]) if (artifact.grantId === grantId) this.artifacts.delete(key);
     this.artifacts.delete(`Grant:${grantId}`);
@@ -302,5 +315,61 @@ export class MemoryInstancesStore implements InstancesStore {
 
   async saveDependencyCheck(check: DependencyCheck): Promise<void> {
     this.check = asStored(copied({ ...check }));
+  }
+
+  async getAppClients(instanceId: string, deploymentId?: string): Promise<AppOAuthClient[]> {
+    return [...this.appClients.values()]
+      .filter((client) => client.instanceId === instanceId && (!deploymentId || client.deploymentId === deploymentId))
+      .map(copied);
+  }
+
+  async getAppClient(clientId: string): Promise<AppOAuthClient | undefined> {
+    const found = this.appClients.get(clientId);
+    return found ? copied(found) : undefined;
+  }
+
+  async saveAppClient(client: AppOAuthClient): Promise<void> {
+    this.appClients.set(client.clientId, asStored(copied(client)));
+  }
+
+  async updateAppClientRedirects(clientId: string, redirectUris: string[]): Promise<boolean> {
+    const found = this.appClients.get(clientId);
+    if (!found) return false;
+    this.appClients.set(clientId, asStored(copied({ ...found, redirectUris })));
+    return true;
+  }
+
+  async deleteAppClient(clientId: string): Promise<boolean> {
+    return this.appClients.delete(clientId);
+  }
+
+  async deleteDeploymentAppClients(instanceId: string, deploymentId: string): Promise<number> {
+    let deleted = 0;
+    for (const [id, client] of [...this.appClients.entries()]) {
+      if (client.instanceId === instanceId && client.deploymentId === deploymentId) {
+        this.appClients.delete(id);
+        deleted += 1;
+      }
+    }
+    return deleted;
+  }
+
+  async deleteOwnerApiClients(ownerId: string): Promise<number> {
+    let deleted = 0;
+    for (const [id, client] of [...this.appClients.entries()]) {
+      if (client.ownerId === ownerId && client.kind === 'app-api') {
+        this.appClients.delete(id);
+        deleted += 1;
+      }
+    }
+    return deleted;
+  }
+
+  async countOwnerApiClients(ownerId: string): Promise<number> {
+    let count = 0;
+    for (const client of this.appClients.values()) {
+      if (client.ownerId === ownerId && client.kind === 'app-api') count += 1;
+    }
+    return count;
   }
 }

@@ -123,7 +123,7 @@ describe('the steps that delete a project', () => {
       deploymentId: 'odoo-p1',
       workflowId: 'app-destroy-odoo-p1-delete-project-p1',
       taskQueue: 'cluster-ops-queue',
-      args: { name: 'shop-p1', clusterId: 'system', clusterName: 'koala', strategy: 'helm', logFile: '/logs/destroy.log', appType: 'odoo-project', namespace: 'shop-p1-1a2b3c', reach: { clusterId: 'system', kind: 'koala' } },
+      args: { name: 'shop-p1', deploymentRecordId: 'odoo-p1', clusterId: 'system', clusterName: 'koala', strategy: 'helm', logFile: '/logs/destroy.log', appType: 'odoo-project', namespace: 'shop-p1-1a2b3c', reach: { clusterId: 'system', kind: 'koala' } },
     }]);
     expect((await db.infrastructure.getDeployments()).find((deployment) => deployment.id === 'odoo-p1')?.status).toBe('running');
     await steps.AppDestroyStartedActivity({ deploymentId: 'odoo-p1', workflowId: 'app-destroy-odoo-p1-delete-project-p1', logFile: '/logs/destroy.log' });

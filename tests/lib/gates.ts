@@ -1,10 +1,11 @@
+import { createHash } from 'node:crypto';
 import { COOLING_OFF_DAYS, devOnly, type JudgedVulnerability, type Vulnerability } from '../../apps/backend/src/platform/lib/dependency-rule.js';
 
 export { COOLING_OFF_DAYS, compareVersions, devOnly, fixOf, judgeVulnerabilities, type JudgedVulnerability, type Vulnerability } from '../../apps/backend/src/platform/lib/dependency-rule.js';
 
 export const LEDGER_FILES = ['tests/last-passed.json', 'tests/LAST-PASSED.md', 'tests/coupling/untested.json', 'tests/copies/baseline.json', 'tests/test-failures.json'];
 
-export interface GateStep { name: string; script: string; memoryMB?: number; alone?: true; world?: string; provides?: readonly string[]; needs?: readonly string[] }
+export interface GateStep { name: string; script: string; memoryMB?: number; alone?: true; world?: string; destroysWorld?: true; provides?: readonly string[]; needs?: readonly string[] }
 
 export const WORLD_A = 'A';
 
@@ -22,7 +23,6 @@ export const E2E_STEPS: GateStep[] = [
   { name: 'a person in a browser: sign-in, a first model and a chat, Infrastructure, Settings, sign-out', script: 'test:browser-live' },
   { name: 'the mechanics checks', script: 'test:checks-live' },
   { name: 'v1 in a browser: signed in through root, this machine and its GPUs, vLLM and TabbyAPI deployed through the wizard and chatted with', script: 'test:v1-live' },
-  { name: 'the shared model the suites that need one run on: TabbyAPI serving the pinned model on this machine\'s GPU, the Koala\'s default', script: 'test:model-live', provides: ['model'] },
   { name: 'an Odoo release cut over and rolled back, its story played by a scripted model', script: 'test:odoo-release-live' },
 ];
 
@@ -38,7 +38,7 @@ export const RELEASE_STEPS: GateStep[] = [
   { name: 'a machine joins over the mesh with its agents found, updates itself, and is kept apart from other people\'s; its own cluster starts and stops with its apps', script: 'test:mesh-live', memoryMB: 40960, world: WORLD_A },
   { name: 'addresses through root\'s Caddy', script: 'test:routing-live', memoryMB: 32768, world: WORLD_A },
   { name: 'every service on root measured on loopback and relayed with its service name', script: 'test:root-metrics-live', memoryMB: 32768, world: WORLD_A },
-  { name: 'an instance on a machine VM signs in through root', script: 'test:instance-live', memoryMB: 40960, world: WORLD_A },
+  { name: 'an instance on a machine VM signs in through root', script: 'test:instance-live', memoryMB: 40960, world: WORLD_A, destroysWorld: true },
   { name: 'production refuses what only a dev box allows, and sees each visitor', script: 'test:hardening-live', memoryMB: 2048 },
   { name: 'a root restored from its backup on a fresh host', script: 'test:restore-live', memoryMB: 24576 },
   { name: 'the release rehearsal', script: 'test:release-live', memoryMB: 32768 },
@@ -140,12 +140,25 @@ export const RELEASE_SIGNERS = 'scripts/root-node/release-signers';
 export const unsignedTagRefusal = (tag: string, problem: string | undefined): string | undefined =>
   problem ? `root would refuse ${tag}: ${problem}. \`npm run release\` signs the tag with your release key.` : undefined;
 
-export function signingKeyProblem(keyPath: string, publicKey: string | undefined, signers: string | undefined): string | undefined {
+export function signingKeyProblem(keyPath: string, publicKey: string | undefined, previous: string, signers: string | undefined): string | undefined {
   if (!publicKey) return `there is no release key at ${keyPath} (no ${keyPath}.pub). Make one with \`ssh-keygen -t ed25519 -f ${keyPath}\`, or point KOALA_RELEASE_KEY at yours`;
   const material = publicKey.trim().split(/\s+/).slice(0, 2).join(' ');
   const trusted = (signers ?? '').split('\n').some((line) => !line.trimStart().startsWith('#') && line.includes(material));
-  return trusted ? undefined : `${keyPath} is not in ${RELEASE_SIGNERS}, so the Release workflow and root would refuse what it signs. Add its public half there and ship that first`;
+  return trusted ? undefined : `${keyPath} is not in ${previous}'s ${RELEASE_SIGNERS}, so the Release workflow and root would refuse what it signs. A new key is trusted only through a release: add its public half to ${RELEASE_SIGNERS} beside a key already trusted, release that signed with the trusted key, then sign with the new one`;
 }
+
+const SIGNER_KEY = /(?:ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp\d+|sk-ssh-ed25519@openssh\.com|sk-ecdsa-sha2-nistp256@openssh\.com) ([A-Za-z0-9+/=]+)/;
+
+export function signerFingerprints(signers: string): string[] {
+  return signers.split('\n')
+    .filter((line) => !line.trimStart().startsWith('#'))
+    .map((line) => SIGNER_KEY.exec(line)?.[1])
+    .filter((blob): blob is string => blob !== undefined)
+    .map((blob) => `SHA256:${createHash('sha256').update(Buffer.from(blob, 'base64')).digest('base64').replace(/=+$/, '')}`);
+}
+
+export const installerSigners = (installer: string): string[] =>
+  (/^TRUSTED_SIGNERS="([^"]*)"$/m.exec(installer)?.[1] ?? '').split(' ').filter(Boolean);
 
 export function tagMessage(version: string, commit: string, previous: string, steps: readonly StepPassed[], hotfix: boolean): string {
   const ran = steps.map((step) => step.script.replace(/^test:/, '')).join(', ');
@@ -184,7 +197,15 @@ export const GATED_STEPS: readonly GateStep[] = [...SHIP_STEPS, ...RELEASE_STEPS
 
 const TIER_SCRIPTS = ['lint', 'test:unit', 'test:integration:coupled', 'test:coupling'];
 const CODE_SCRIPTS = ['lint', 'test:unit'];
-const RUNNERS = ['tests/lib/run-live.ts', 'tests/lib/run-live-signals.ts', 'tests/lib/vm-rounds.ts'];
+const RUNNERS = [
+  'tests/lib/run-live.ts',
+  'tests/lib/run-live-signals.ts',
+  'tests/lib/vm-rounds.ts',
+  'tests/lib/gates.ts',
+  'tests/lib/gate-runs.ts',
+  'tests/ship.ts',
+  'tests/release.ts',
+];
 const TIER_TEST = /(\.(test|integration\.test|component\.test|contract\.test|container\.test)\.tsx?$)|(\/testing\/)/;
 
 export const suiteFileOf = (script: string): string | undefined => (/^test:.+-live$/.test(script) ? `tests/${shortName(script)}.ts` : undefined);
@@ -300,6 +321,8 @@ export function roundEntriesOf(steps: readonly GateStep[]): RoundEntry[] {
   for (const step of steps) {
     const shared = step.world === undefined ? undefined : entries.find((entry) => entry.world === step.world);
     if (shared) {
+      const destroyer = shared.steps.find((before) => before.destroysWorld);
+      if (destroyer) throw new Error(`${shortName(step.script)} cannot follow ${shortName(destroyer.script)} in world ${step.world}, because ${shortName(destroyer.script)} destroys that world`);
       shared.steps.push(step);
       shared.memoryMB = Math.max(shared.memoryMB ?? 0, step.memoryMB ?? 0);
       continue;

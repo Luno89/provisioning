@@ -46,6 +46,7 @@ describe('polling', () => {
     ['kubectl wait without a timeout in args', "spawn('kubectl', ['get', 'pod']);"],
     ['helm upgrade without wait', "spawn('helm', ['upgrade', '--install', 'koala']);"],
     ['the word wait in a sentence', "const m = 'we wait for the pod';"],
+    ['a dynamic import of a module that is no wait', "const { executeDeployAppWorkflow } = await import('./AppDeployWorkflow.js');"],
   ])('allows %s', (_name, code) => {
     expect(lint(code)).toEqual([]);
   });

@@ -2,10 +2,11 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
+import { KUBE_TOOLS } from '@koala/provision';
 import { nodeProcesses, nodeStreams } from '../../platform/index.js';
 import { startedMachine } from '../lib/cluster-places.js';
 import { testNamespaces } from '../testing/test-namespaces.js';
-import { CLUSTER_TOOL_PATHS, ClusterAccess } from './ClusterAccess.js';
+import { ClusterAccess } from './ClusterAccess.js';
 import { WorkerRestart } from './WorkerRestart.js';
 import { KoalaPods } from './KoalaPods.js';
 
@@ -19,7 +20,7 @@ const access = new ClusterAccess({
   folder: mkdtempSync(join(tmpdir(), 'koala-worker-restart-')),
   processes: nodeProcesses,
   streams: nodeStreams,
-  tools: CLUSTER_TOOL_PATHS,
+  tools: KUBE_TOOLS,
   serviceAccount: k3s.account,
 });
 

@@ -1,9 +1,0 @@
-import { defineConfig } from 'vitest/config';
-
-export default defineConfig({
-  test: {
-    root: import.meta.dirname,
-    include: ['*.fixture.ts'],
-    globalSetup: ['../../../../../../packages/environments/testing/world-setup.ts', './read-only-mongo.ts', '../../../../vitest.global-setup.ts'],
-  },
-});

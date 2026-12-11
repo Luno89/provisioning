@@ -1,25 +1,19 @@
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { removeSteps, runSteps } from '@koala/provision';
-import { memoryReporter } from '@koala/provision/testing';
 import { portToHandOn } from '@koala/engine-core/testing/ports';
 import { DependencyStates } from './DependencyStates.js';
 import { createDatabase, type Database } from '../lib/db-interface.js';
 import { mongoTarget } from '../lib/mongo-target.js';
 import { downAcross } from '../lib/dependencies.js';
 import { testDatabase, TEST_DATA_KEY } from '../lib/test-database.js';
+import { mongoThatStops } from '../testing/mongo-that-stops.js';
 import { answersHttp, collectorAnswers, workerDependencies } from '../wiring/dependencies.js';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { connectTemporalAs, refuseWorkWith } from '../lib/temporal-client.js';
 import { hostWorkerSettingsFrom } from '../lib/settings.js';
 import { leaseMongo } from '../lib/mongo-lease.js';
-import { mongoProcess, mongoProcessStep, type MongoProcess, type MongoProcessStep } from '@koala/environments/mongo';
-import { testMongoPlace } from '@koala/environments/testing';
 import { MongoPlatformStore } from '../store.js';
-import { testIdentityKey, testKeyEnv } from '../testing/keys.js';
+import { testAppSigningKey, testIdentityKey, testKeyEnv } from '../testing/keys.js';
 import { testDataDir } from '../testing/data-dir.js';
 import { until, waiting } from '../testing/three-roles.js';
 import { startMinio, testBucket, type RealMinio } from '../../files/testing/real-minio.js';
@@ -85,23 +79,8 @@ describe('a dependency that stops answering and comes back', () => {
 });
 
 describe('the database stopping and starting again', () => {
-  let folder: string;
-  let mongo: MongoProcess;
-  let step: MongoProcessStep<object>;
-  const started = (): Promise<void> => runSteps([step], {}, memoryReporter());
-  const stopped = (): Promise<void> => mongo.stop({}, { line: () => undefined });
-
-  beforeAll(async () => {
-    folder = await mkdtemp(join(tmpdir(), 'koala-dependency-states-'));
-    mongo = mongoProcess(await testMongoPlace(join(folder, 'mongo')));
-    step = mongoProcessStep(mongo);
-    await started();
-  });
-
-  afterAll(async () => {
-    if (step) await removeSteps([step], {}, memoryReporter());
-    if (folder) await rm(folder, { recursive: true, force: true });
-  });
+  const mongo = mongoThatStops('koala-dependency-states-');
+  const { started, stopped } = mongo;
 
   it('hears from the driver that Mongo is gone, says why, and that it is back once Mongo answers again', async () => {
     const uri = new URL(mongo.uri());
@@ -141,7 +120,7 @@ describe('the database stopping and starting again', () => {
     uri.searchParams.set('heartbeatFrequencyMS', '500');
     uri.searchParams.set('serverSelectionTimeoutMS', '500');
     const settings = hostWorkerSettingsFrom({
-      NODE_ENV: 'development', ...testKeyEnv('worker-dependencies'), ROLE: 'root', ROOT_IDENTITY_KEY: testIdentityKey(), MONGO_URI: uri.toString(),
+      NODE_ENV: 'development', ...testKeyEnv('worker-dependencies'), ROLE: 'root', ROOT_IDENTITY_KEY: testIdentityKey(), ROOT_APP_SIGNING_KEY: testAppSigningKey(), MONGO_URI: uri.toString(),
       TEMPORAL_CONNECTION_ADDRESS: inject('temporalTlsAddress'), TEMPORAL_NAMESPACE: 'default', TEMPORAL_TLS_CA: inject('temporalCa'), DATA_DIR: testDataDir(),
       HEALTH_PORT: '0', TEMPORAL_METRICS_PORT: '0', PUBLIC_URL: 'http://127.0.0.1:1', INSTANCE_IMAGE_TAG: 'test',
     });

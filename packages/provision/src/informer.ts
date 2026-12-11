@@ -1,5 +1,6 @@
 import { clusterUnanswered, statusFailure, type Failure } from '@koala/engine-core/failures';
 import { reopening, type Reopening } from '@koala/engine-core/reopening';
+import type { Followed } from '@koala/engine-core/processes';
 import { joined, type Source } from '@koala/engine-core/until';
 import { lineSplitter } from './lines.js';
 
@@ -7,6 +8,11 @@ export interface Watch {
   stop(): void;
   ended: Promise<{ code: number; stderr: string }>;
 }
+
+export const watchOf = (followed: Followed): Watch => ({
+  stop: () => followed.stop(),
+  ended: followed.ended.then(({ code, stderr }) => ({ code, stderr })),
+});
 
 export interface ClusterWatch {
   kubectl(args: readonly string[]): Promise<string>;
@@ -17,6 +23,7 @@ export interface Resource {
   kind: string;
   path: string;
   labelSelector?: string;
+  fieldSelector?: string;
 }
 
 export interface Item {
@@ -51,7 +58,11 @@ export function kubectlFailure(said: string): Failure & { status?: number } {
 }
 
 const pathOf = (resource: Resource, query: Record<string, string>): string => {
-  const params = new URLSearchParams({ ...(resource.labelSelector ? { labelSelector: resource.labelSelector } : {}), ...query });
+  const params = new URLSearchParams({
+    ...(resource.labelSelector ? { labelSelector: resource.labelSelector } : {}),
+    ...(resource.fieldSelector ? { fieldSelector: resource.fieldSelector } : {}),
+    ...query,
+  });
   return `${resource.path}?${params.toString()}`;
 };
 

@@ -137,7 +137,7 @@ describe('the hourly release watch', () => {
     git('remote', 'add', 'origin', 'https://github.com/luno89/nowrinkles.git');
     mkdirSync(join(repo, 'scripts/root-node'), { recursive: true });
     writeFileSync(join(repo, 'scripts/root-node/update.sh'), 'echo "update.sh moved root onto $1"\nhere="$(dirname "$0")"\n[ -f "$here/root-ready.sh" ] && [ -f "$here/ready-verdict.ts" ] && echo "with root-ready.sh and ready-verdict.ts beside it"\nexit 0\n');
-    for (const name of ['cdktf-bindings.sh', 'verify-release.sh', 'lab.sh', 'root-tls.sh', 'root-ready.sh', 'ready-verdict.ts']) writeFileSync(join(repo, 'scripts/root-node', name), '');
+    for (const name of ['cdktf-bindings.sh', 'verify-release.sh', 'lab.sh', 'root-tls.sh', 'root-ready.sh', 'ready-verdict.ts', 'listening.sh', 'headscale-key.sh']) writeFileSync(join(repo, 'scripts/root-node', name), '');
     git('add', '-A');
     git('commit', '-qm', 'running');
     git('tag', '-a', 'v2026.10.29', '-m', tagMessage('v2026.10.29', 'a'.repeat(40), 'v2026.10.28', ran, false));

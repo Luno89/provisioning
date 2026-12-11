@@ -15,6 +15,8 @@ import type { AppService } from '../services/AppService.js';
 import type { ClusterService } from '../services/ClusterService.js';
 import type { TemporalBridge, WorkflowDeal } from '../services/TemporalBridge.js';
 import { ChatTemplateUnread, type ToolCallParsers } from '../../models/index.js';
+import { AppOAuthClientError, AppOAuthClients } from '../../instances/index.js';
+import { DependencyStates } from '../../platform/services/DependencyStates.js';
 import { deploymentsRouter } from './deployments.js';
 import { AppBusy } from '../lib/app-jobs.js';
 import { AppJobRefused } from '../services/AppJobs.js';
@@ -27,18 +29,22 @@ const deployment = (over: Partial<DeploymentMetadata> = {}): DeploymentMetadata 
 const deal = (id: string): WorkflowDeal => ({ id, event: 'x' });
 const WAITING = { dependency: 'temporal' as const, name: 'Temporal', since: '2026-12-09T10:00:00.000Z', reason: 'it refused the connection (ECONNREFUSED)' };
 
-function setup() {
+type OAuthClientsOfRoute = Pick<AppOAuthClients, 'info' | 'list' | 'create' | 'revoke'>;
+
+function setup(withOAuth: boolean | OAuthClientsOfRoute = false) {
   const appService = mock<AppService>();
   const clusterService = mock<Pick<ClusterService, 'getById'>>();
   const appExposureService = mock<AppExposureService>();
   const temporalBridge = mock<TemporalBridge>();
   const toolCalling = mock<Pick<ToolCallParsers, 'change'>>();
+  const mockedClients = withOAuth === true ? mock<OAuthClientsOfRoute>() : undefined;
+  const appOAuthClients = typeof withOAuth === 'object' ? withOAuth : mockedClients;
   const db = memoryDatabase();
-  const router = deploymentsRouter({ appService, clusterService, appExposureService, temporalBridge, toolCalling, db, io: mock<SocketServer>() });
+  const router = deploymentsRouter({ appService, clusterService, appExposureService, temporalBridge, toolCalling, db, io: mock<SocketServer>(), appOAuthClients });
   appService.getById.calledWith('d1', PERSON.id).mockResolvedValue(deployment());
-  const call = (path: string, method: 'GET' | 'POST' | 'PATCH' | 'DELETE' = 'GET', body?: unknown, user?: HarnessUser): Promise<RouteAnswer> =>
+  const call = (path: string, method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' = 'GET', body?: unknown, user?: HarnessUser): Promise<RouteAnswer> =>
     routesInProcess({ prefix: '/api/deployments', router: () => router, user: PERSON }).then((routes) => routes.request(method, `/api/deployments${path}`, { ...(body !== undefined ? { body } : {}), ...(user ? { user } : {}) }));
-  return { appService, clusterService, appExposureService, temporalBridge, toolCalling, db, call };
+  return { appService, clusterService, appExposureService, temporalBridge, toolCalling, appOAuthClients: mockedClients, db, call };
 }
 
 describe('listing deployments', () => {
@@ -141,7 +147,7 @@ describe('deploying', () => {
     temporalBridge.deployApp.mockRejectedValue(new Error('the deployment record could not be saved'));
     const answer = await call('', 'POST', asked);
     expect(answer.status).toBe(500);
-    expect(answer.data).toEqual({ error: 'the deployment record could not be saved' });
+    expect(answer.data).toEqual({ error: 'the deployment record could not be saved', errorId: expect.any(String) as string });
   });
 });
 
@@ -200,7 +206,7 @@ describe('an app\'s details', () => {
     appService.getHelmStatus.mockRejectedValue(new Error('cluster unreachable'));
     const down = await call('/d1/helm');
     expect(down.status).toBe(500);
-    expect(down.data).toEqual({ error: 'cluster unreachable' });
+    expect(down.data).toEqual({ error: 'cluster unreachable', errorId: expect.any(String) as string });
   });
 
   it('lists the app\'s pods, and says so when they cannot be listed', async () => {
@@ -293,6 +299,15 @@ describe('changing a deployment', () => {
     const answer = await call('/d1/config', 'PATCH', { vllmGpuCount: 2 });
     expect(answer.status).toBe(202);
     expect(answer.data).toEqual({ message: 'Config updated, sync started', deploymentId: 'd1', workflowId: 'w4', state: 'running' });
+  });
+
+  it('refuses an image for Odoo, which runs the build Koala pins, saying so, and syncs nothing', async () => {
+    const { appService, temporalBridge, call } = setup();
+    appService.getById.mockResolvedValue(deployment({ appType: 'odoo' }));
+    const answer = await call('/d1/config', 'PATCH', { webRepo: 'someone/odoo', webTag: '17.0' });
+    expect(answer.status).toBe(400);
+    expect(answer.data).toEqual({ error: 'Odoo runs the build Koala pins, with its sign-in through Koala; Odoo with modules of your own is an Odoo project, so it takes no webRepo' });
+    expect(temporalBridge.updateConfigAndSync).not.toHaveBeenCalled();
   });
 
   it('decides a change to a model server\'s GPUs against what its machine reports, as a deploy is, and syncs only what it allows', async () => {
@@ -434,5 +449,107 @@ describe('a TabbyAPI deployment\'s resource plan', () => {
     expect(plan.unsized).toMatch(/^Koala could not read how big org\/model is from Hugging Face \(.*500.*\), so it cannot size the memory it needs\./);
     expect(plan).not.toHaveProperty('memoryLimit');
     expect(plan).not.toHaveProperty('basis');
+  });
+});
+
+describe('public access toggle and OAuth API clients', () => {
+  it('switches an exposed deployment between private and public and rejects invalid values', async () => {
+    const { appExposureService, call } = setup();
+    appExposureService.setPublicAccess.calledWith('d1', 'public').mockResolvedValue(deployment({ publicAccess: 'public', ssoClientSecret: 'secret-never-shown' }));
+    const bad = await call('/d1/public-access', 'PUT', { access: 'everyone' });
+    expect(bad.status).toBe(400);
+    const ok = await call('/d1/public-access', 'PUT', { access: 'public' });
+    expect(ok.status).toBe(200);
+    expect(ok.data).toMatchObject({ id: 'd1', publicAccess: 'public' });
+    expect(JSON.stringify(ok.data)).not.toContain('secret-never-shown');
+  });
+
+  it('tells the person root\'s own refusal of an OAuth client, with root\'s status', async () => {
+    const { appOAuthClients, call } = setup(true);
+    appOAuthClients!.create.mockRejectedValue(new AppOAuthClientError(404, 'this server issues no app OAuth clients'));
+    appOAuthClients!.list.mockRejectedValue(new AppOAuthClientError(401, 'unknown instance or credential'));
+    const created = await call('/d1/oauth-clients', 'POST', { name: 'Zapier' });
+    expect([created.status, created.data]).toEqual([404, { error: 'this server issues no app OAuth clients' }]);
+    const listed = await call('/d1/oauth-clients');
+    expect([listed.status, listed.data]).toEqual([401, { error: 'unknown instance or credential' }]);
+    const revoked = await call('/d1/oauth-clients/c-api', 'DELETE');
+    expect([revoked.status, revoked.data]).toEqual([401, { error: 'unknown instance or credential' }]);
+    expect(appOAuthClients!.revoke).not.toHaveBeenCalled();
+  });
+
+  it('answers root not answering with its state, since when and why, for listing, creating and revoking OAuth clients', async () => {
+    const rootUrl = 'https://root.oauth-down.test';
+    server.use(http.all(`${rootUrl}/*`, () => HttpResponse.error()));
+    const states = new DependencyStates({ process: 'backend', described: ['root'], log: () => undefined });
+    const clients = new AppOAuthClients({ rootUrl, instanceId: 'inst-1', token: async () => 'instance-token', dependency: states }, { recordClientRevocation: async () => undefined });
+    const { call } = setup(clients);
+    for (const [path, method, body] of [['/d1/oauth-clients', 'GET', undefined], ['/d1/oauth-clients', 'POST', { name: 'Zapier' }], ['/d1/oauth-clients/c-api', 'DELETE', undefined]] as const) {
+      const answer = await call(path, method, body);
+      expect(answer.status).toBe(503);
+      expect(answer.data).toMatchObject({ dependency: 'root', reason: 'the connection to it failed (fetch failed)' });
+      expect((answer.data as { since: string }).since).toMatch(/^\d{4}-\d\d-\d\dT/);
+      expect((answer.data as { error: string }).error).toMatch(/^Koala's root isn't answering since \d\d:\d\d UTC: the connection to it failed/);
+    }
+  });
+
+  it('answers root failing for now with root\'s state, never as root\'s refusal', async () => {
+    const rootUrl = 'https://root.oauth-busy.test';
+    server.use(http.all(`${rootUrl}/*`, () => HttpResponse.json({ error: 'bad gateway' }, { status: 502 })));
+    const states = new DependencyStates({ process: 'backend', described: ['root'], log: () => undefined });
+    const clients = new AppOAuthClients({ rootUrl, instanceId: 'inst-1', token: async () => 'instance-token', dependency: states }, { recordClientRevocation: async () => undefined });
+    const { call } = setup(clients);
+    const answer = await call('/d1/oauth-clients', 'POST', { name: 'Zapier' });
+    expect(answer.status).toBe(503);
+    expect(answer.data).toMatchObject({ dependency: 'root', reason: 'it answered 502' });
+  });
+
+  it('lists, creates, and revokes deployment-scoped app-api OAuth clients and cleans them up on destroy', async () => {
+    const { appOAuthClients, temporalBridge, call } = setup(true);
+    appOAuthClients!.info.calledWith('d1').mockReturnValue({
+      issuer: 'https://root.example.com/oidc',
+      tokenEndpoint: 'https://root.example.com/oidc/token',
+      resource: 'urn:koala:app:inst-1:d1',
+    });
+    appOAuthClients!.list.calledWith('d1').mockResolvedValue([
+      { clientId: 'c-api', deploymentId: 'd1', kind: 'app-api', name: 'CI', resource: 'urn:koala:app:inst-1:d1', createdAt: '2026-01-01T00:00:00Z' },
+      { clientId: 'c-sso', deploymentId: 'd1', kind: 'app-sso', name: 'MinIO SSO', resource: 'urn:koala:app:inst-1:d1', createdAt: '2026-01-01T00:00:00Z' },
+    ]);
+    appOAuthClients!.create.mockResolvedValue({
+      clientId: 'c-new',
+      clientSecret: 'one-time-secret',
+      deploymentId: 'd1',
+      kind: 'app-api',
+      name: 'Zapier',
+      resource: 'urn:koala:app:inst-1:d1',
+      issuer: 'https://root.example.com/oidc',
+      tokenEndpoint: 'https://root.example.com/oidc/token',
+      createdAt: '2026-01-01T00:00:00Z',
+    });
+    appOAuthClients!.revoke.mockResolvedValue();
+    temporalBridge.destroyApp.calledWith('d1').mockResolvedValue(deal('w-del'));
+
+    const listed = await call('/d1/oauth-clients');
+    expect(listed.status).toBe(200);
+    expect(listed.data).toMatchObject({
+      supported: true,
+      tokenEndpoint: 'https://root.example.com/oidc/token',
+      resource: 'urn:koala:app:inst-1:d1',
+      clients: [{ clientId: 'c-api', name: 'CI' }],
+    });
+
+    const created = await call('/d1/oauth-clients', 'POST', { name: 'Zapier' });
+    expect(created.status).toBe(201);
+    expect(created.headers['cache-control']).toBe('no-store');
+    expect(created.data).toMatchObject({ clientId: 'c-new', clientSecret: 'one-time-secret' });
+
+    const refusedOther = await call('/d1/oauth-clients/c-sso', 'DELETE');
+    expect(refusedOther.status).toBe(404);
+    const revoked = await call('/d1/oauth-clients/c-api', 'DELETE');
+    expect(revoked.status).toBe(200);
+    expect(appOAuthClients!.revoke).toHaveBeenCalledWith('c-api');
+
+    const destroyed = await call('/d1', 'DELETE');
+    expect(destroyed.status).toBe(202);
+    expect(temporalBridge.destroyApp).toHaveBeenCalledWith('d1');
   });
 });

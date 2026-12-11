@@ -16,4 +16,13 @@ describe('the Odoo chart', () => {
       expect(text).not.toMatch(/serviceAccount|privileged|hostPath/);
     }
   });
+
+  it('takes koala_oidc from the image, rolls its pods when the sign-in changes, and reads the odoo-project-sign-in Secret with no koala_edge_auth', () => {
+    const all = ODOO_CHART_FILES.map((file) => file.content).join('\n');
+    expect(all).not.toContain('koala_oidc');
+    expect(all).toContain('koala.dev/sign-in: {{ $root.Values.signIn.checksum | quote }}');
+    expect(all).toContain('odoo-project-sign-in');
+    expect(all).not.toContain('koala_edge_auth');
+    expect(all).not.toContain('KOALA_EDGE_TOKEN');
+  });
 });

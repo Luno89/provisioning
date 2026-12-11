@@ -4,7 +4,9 @@ import { join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { mock, type MockProxy } from 'vitest-mock-extended';
 import { MockActivityEnvironment } from '@temporalio/testing';
-import { ClusterCommandFailed, ClusterUnreachable, type ClusterAccess, type InfisicalService, type InfrastructureService, type Reach } from '../infrastructure/index.js';
+import { ClusterCommandFailed } from '@koala/provision';
+import { scriptedRollout } from '@koala/provision/testing';
+import { ClusterUnreachable, type ClusterAccess, type InfisicalService, type InfrastructureService, type Reach } from '../infrastructure/index.js';
 import type { GiteaService } from '../projects/index.js';
 import { ODOO_PROJECT_APP } from '../releases/index.js';
 import type { Followed } from '../platform/index.js';
@@ -12,6 +14,8 @@ import { CheckWorkloadActivity } from './CheckWorkloadActivity.js';
 import { DestroyAppActivity } from './DestroyAppActivity.js';
 import { ResizeDiskActivity } from './ResizeDiskActivity.js';
 import { SyncConfigActivity } from './SyncConfigActivity.js';
+import { PushOpenWebUiSettingsActivity } from './PushOpenWebUiSettingsActivity.js';
+import { failureOf } from '@koala/engine-core/failures';
 import { VerifyGpuRuntimeActivity } from './VerifyGpuRuntimeActivity.js';
 import { handedReach } from './handed-reach.js';
 import { clusterActivities, type ClusterSetup } from '../worker-cluster.js';
@@ -47,6 +51,7 @@ beforeEach(() => {
     return args.includes('services,endpointslices.discovery.k8s.io') ? JSON.stringify({ items: [] }) : '';
   });
   access.helm.mockResolvedValue('');
+  access.chartCluster.mockImplementation(() => ({ ...scriptedRollout([[{ items: [] }]]), helm: async () => '' }));
   access.apply.mockResolvedValue('');
   infra.deploy.mockResolvedValue({ stdout: '', logFile: LOG });
   infra.destroy.mockResolvedValue({ stdout: '', logFile: LOG });
@@ -174,76 +179,69 @@ describe('checking a workload', () => {
 });
 
 describe('readying a machine\'s GPUs', () => {
-  const nodes = (gpus: number) => JSON.stringify({ items: [{ status: { allocatable: { cpu: '16', 'nvidia.com/gpu': String(gpus) } } }] });
-  const none = JSON.stringify({ items: [] });
-  const plugin = (generation: number, seen: number, updated: number) => JSON.stringify({ kind: 'DaemonSet', metadata: { name: 'nvidia-device-plugin-daemonset', generation }, status: { observedGeneration: seen, desiredNumberScheduled: 1, updatedNumberScheduled: updated, numberAvailable: updated } });
-  const pluginPod = JSON.stringify({ items: [{ kind: 'Pod', metadata: { name: 'nvidia-device-plugin-daemonset-x', ownerReferences: [{ kind: 'DaemonSet', name: 'nvidia-device-plugin-daemonset' }] }, status: { phase: 'Running', containerStatuses: [{ ready: true, restartCount: 0, state: { running: {} } }] } }] });
+  const node = (gpus: number) => ({ kind: 'Node', metadata: { name: 'desk' }, status: { allocatable: { cpu: '16', 'nvidia.com/gpu': String(gpus) } } });
+  const plugin = (generation: number, seen: number, updated: number) => ({ kind: 'DaemonSet', metadata: { name: 'nvidia-device-plugin-daemonset', namespace: 'kube-system', generation }, status: { observedGeneration: seen, desiredNumberScheduled: 1, updatedNumberScheduled: updated, numberAvailable: updated } });
+  const pluginPod = (status: Record<string, unknown>) => ({ kind: 'Pod', metadata: { name: 'nvidia-device-plugin-daemonset-x', namespace: 'kube-system', ownerReferences: [{ kind: 'DaemonSet', name: 'nvidia-device-plugin-daemonset' }] }, status });
+  const running = pluginPod({ phase: 'Running', containerStatuses: [{ ready: true, restartCount: 0, state: { running: {} } }] });
+  const crashing = (restarts: number) => pluginPod({ phase: 'Running', containerStatuses: [{ ready: false, restartCount: restarts, state: { waiting: { reason: 'CrashLoopBackOff', message: 'back-off restarting failed container' } } }] });
+  const machine = (...rounds: object[][]) => {
+    const cluster = scriptedRollout([rounds.map((items) => ({ items }))]);
+    access.chartCluster.mockImplementation((target) => {
+      said.push({ reach: target as Reach, args: ['watch'] });
+      return { ...cluster, helm: async () => '' };
+    });
+    return cluster;
+  };
+  const logFile = () => join(mkdtempSync(join(tmpdir(), 'koala-gpus-')), 'deploy.log');
 
   it('is not ready while the plugin it applied has not rolled out, even though the plugin from before still advertises the GPUs', async () => {
-    access.apply.mockResolvedValue('');
-    let reads = 0;
-    access.kubectl.mockImplementation(async (_target, args) => {
-      if (args[1] === 'nodes') return nodes(2);
-      if (args[1] === 'daemonset') return (reads += 1) > 2 ? plugin(2, 2, 1) : plugin(2, 1, 0);
-      if (args[1] === 'pods') return pluginPod;
-      return none;
-    });
-    await VerifyGpuRuntimeActivity({ clusterId: 'machine-desk', reach: DESK, vendor: 'nvidia', count: 2, machine: 'desk' }, { access }, async () => undefined);
-    expect(reads).toBe(3);
+    machine([node(2), plugin(2, 1, 0), running], [node(2), plugin(2, 2, 1), running]);
+    const log = logFile();
+    await VerifyGpuRuntimeActivity({ clusterId: 'machine-desk', reach: DESK, vendor: 'nvidia', count: 2, machine: 'desk', logFile: log }, { access });
+    expect(readFileSync(log, 'utf8').split('\n').filter(Boolean)).toEqual([
+      '[gpus] the NVIDIA device plugin is not running its new spec yet: daemonset/nvidia-device-plugin-daemonset has not seen its new spec',
+      '[gpus] desk advertises 2 NVIDIA GPUs to the scheduler',
+    ]);
   });
 
   it('fails with what to do when k3s there has no NVIDIA runtime for the plugin', async () => {
-    access.apply.mockResolvedValue('');
-    access.kubectl.mockImplementation(async (_target, args) => {
-      if (args[1] === 'nodes') return nodes(0);
-      if (args[1] === 'daemonset') return plugin(1, 1, 0);
-      if (args[1] === 'pods') return JSON.stringify({ items: [{ kind: 'Pod', metadata: { name: 'nvidia-device-plugin-daemonset-x' }, status: { phase: 'Pending' } }] });
-      if (args[1] === 'events') return JSON.stringify({ items: [{ reason: 'FailedCreatePodSandBox', message: 'failed to get sandbox runtime: no runtime for "nvidia" is configured' }] });
-      return none;
-    });
-    await expect(VerifyGpuRuntimeActivity({ clusterId: 'machine-desk', reach: DESK, vendor: 'nvidia', count: 1, machine: 'desk' }, { access }, async () => undefined))
+    machine([node(0), plugin(1, 1, 0), pluginPod({ phase: 'Pending' })], [node(0), plugin(1, 1, 0), pluginPod({ phase: 'Pending' }), { kind: 'Event', metadata: { name: 'x.1', namespace: 'kube-system' }, reason: 'FailedCreatePodSandBox', message: 'failed to get sandbox runtime: no runtime for "nvidia" is configured' }]);
+    await expect(VerifyGpuRuntimeActivity({ clusterId: 'machine-desk', reach: DESK, vendor: 'nvidia', count: 1, machine: 'desk' }, { access }))
       .rejects.toThrow(/^the NVIDIA device plugin cannot run on desk: failed to get sandbox runtime: no runtime for "nvidia" is configured\. Run the command from My Machines again on it, .*restart k3s there once it is installed, then deploy again\.$/);
   });
 
   it('applies the vendor\'s device plugin on the cluster it was handed and is ready once the node advertises what the app asks', async () => {
     const applied: string[] = [];
     access.apply.mockImplementation(async (target, manifest) => { said.push({ reach: target as Reach, args: ['apply'] }); applied.push(manifest); return ''; });
-    let reads = 0;
-    access.kubectl.mockImplementation(async (target, args) => {
-      said.push({ reach: target as Reach, args });
-      if (args[1] === 'nodes') return nodes((reads += 1) > 2 ? 2 : 0);
-      if (args[1] === 'daemonset') return plugin(1, 1, 1);
-      if (args[1] === 'pods') return pluginPod;
-      return none;
-    });
-    const log = join(mkdtempSync(join(tmpdir(), 'koala-gpus-')), 'deploy.log');
-    await VerifyGpuRuntimeActivity({ clusterId: 'machine-desk', reach: DESK, vendor: 'nvidia', count: 2, machine: 'desk', logFile: log }, { access }, async () => undefined);
+    machine([node(0), plugin(1, 1, 1), running], [node(1), plugin(1, 1, 1), running], [node(2), plugin(1, 1, 1), running]);
+    const log = logFile();
+    await VerifyGpuRuntimeActivity({ clusterId: 'machine-desk', reach: DESK, vendor: 'nvidia', count: 2, machine: 'desk', logFile: log }, { access });
     expect(readFileSync(log, 'utf8')).toContain('[gpus] desk advertises 2 NVIDIA GPUs to the scheduler');
     expect(applied[0]).toContain('nvidia-device-plugin-daemonset');
+    expect(said.map((call) => call.args[0])).toEqual(['apply', 'watch']);
     expect(said.every((call) => call.reach === DESK)).toBe(true);
-    expect(reads).toBe(3);
   });
 
-  it('fails with what to do once the plugin\'s pod has crashed on three tries, and reads only the nodes, the plugin and its pods\' events', async () => {
-    access.apply.mockResolvedValue('');
-    const asked: string[] = [];
-    let restarts = 5;
-    access.kubectl.mockImplementation(async (_target, args) => {
-      asked.push(args[1]!);
-      if (args[1] === 'nodes') return nodes(0);
-      if (args[1] === 'daemonset') return plugin(1, 1, 0);
-      if (args[1] === 'pods') restarts += 1;
-      if (args[1] === 'pods') return JSON.stringify({ items: [{ kind: 'Pod', metadata: { name: 'nvidia-device-plugin-daemonset-x', ownerReferences: [{ kind: 'DaemonSet', name: 'nvidia-device-plugin-daemonset' }] }, status: { phase: 'Running', containerStatuses: [{ ready: false, restartCount: restarts, state: { waiting: { reason: 'CrashLoopBackOff', message: 'back-off restarting failed container' } } }] } }] });
-      return none;
-    });
-    await expect(VerifyGpuRuntimeActivity({ clusterId: 'machine-desk', reach: DESK, vendor: 'nvidia', count: 1, machine: 'desk' }, { access }, async () => undefined))
-      .rejects.toThrow(/^the NVIDIA device plugin cannot run on desk: .*CrashLoopBackOff.*\. Run the command from My Machines again on it, which offers to install NVIDIA's CDI support \(the NVIDIA Container Toolkit\), restart k3s there once it is installed, then deploy again\.$/);
-    expect([...new Set(asked)].sort()).toEqual(['daemonset', 'events', 'nodes', 'pods']);
-    expect(restarts).toBe(8);
+  it('fails with what to do once the plugin\'s pod has crashed on three tries, and watches only the nodes, the plugin, its pods and their events', async () => {
+    const cluster = machine([node(0), plugin(1, 1, 0), crashing(6)], [node(0), plugin(1, 1, 0), crashing(7)], [node(0), plugin(1, 1, 0), crashing(8)], [node(0), plugin(1, 1, 0), crashing(9)]);
+    await expect(VerifyGpuRuntimeActivity({ clusterId: 'machine-desk', reach: DESK, vendor: 'nvidia', count: 1, machine: 'desk' }, { access }))
+      .rejects.toThrow(/^the NVIDIA device plugin cannot run on desk: .*CrashLoopBackOff.*on 3 tries.*\. Run the command from My Machines again on it, which offers to install NVIDIA's CDI support \(the NVIDIA Container Toolkit\), restart k3s there once it is installed, then deploy again\.$/);
+    expect(cluster.listed.sort()).toEqual([
+      '/api/v1/namespaces/kube-system/events?fieldSelector=involvedObject.kind%3DPod',
+      '/api/v1/namespaces/kube-system/pods?labelSelector=name%3Dnvidia-device-plugin-ds',
+      '/api/v1/nodes?',
+      '/apis/apps/v1/namespaces/kube-system/daemonsets?fieldSelector=metadata.name%3Dnvidia-device-plugin-daemonset',
+    ]);
+  });
+
+  it('fails, saying why, when the cluster refuses to show the GPUs\' state', async () => {
+    access.chartCluster.mockReturnValue({ helm: async () => '', kubectl: async () => { throw new Error('Error from server (Forbidden): nodes is forbidden'); }, watch: async () => { throw new Error('a refused list opens no watch'); } });
+    await expect(VerifyGpuRuntimeActivity({ clusterId: 'machine-desk', reach: DESK, vendor: 'nvidia', count: 1, machine: 'desk' }, { access }))
+      .rejects.toThrow('the NVIDIA GPUs of desk could not be watched: Error from server (Forbidden): nodes is forbidden');
   });
 
   it('refuses a deploy that did not say how many GPUs it uses, touching nothing', async () => {
-    await expect(VerifyGpuRuntimeActivity({ clusterId: 'machine-desk', reach: DESK, vendor: 'nvidia' }, { access })).rejects.toThrow('did not say how many GPUs it uses');
+    await expect(VerifyGpuRuntimeActivity({ clusterId: 'machine-desk', reach: DESK, vendor: 'nvidia' }, { access })).rejects.toThrow('the deploy did not say how many GPUs it uses: deploy it again, saying 1 or more. Koala runs no model on CPU.');
     expect(access.apply).not.toHaveBeenCalled();
   });
 });
@@ -253,7 +251,7 @@ describe('removing an app', () => {
 
   it('destroys its stack with the kubeconfig of the cluster it was handed, then waits for its namespace to go', async () => {
     await DestroyAppActivity(base, steps());
-    expect(infra.destroy).toHaveBeenCalledWith('app-desk-d1', { logFile: LOG, env: expect.objectContaining({ KUBECONFIG: '/clusters/kubeconfig-machine', CLUSTER_NAME: 'desk', DEPLOYMENT_NAME: 'shop-1a2b3c', APP_SERVICE_TYPE: 'NodePort' }) as unknown });
+    expect(infra.destroy).toHaveBeenCalledWith('app-desk-d1', { logFile: LOG, env: expect.objectContaining({ APP_STACK_PURPOSE: 'destroy', KUBECONFIG: '/clusters/kubeconfig-machine', CLUSTER_NAME: 'desk', DEPLOYMENT_NAME: 'shop-1a2b3c', APP_SERVICE_TYPE: 'NodePort' }) as unknown });
     expect(infra.destroy.mock.calls[0]![1]?.env).not.toHaveProperty('KUBECONFIG_CONTEXT');
     expect(infra.destroy.mock.calls[0]![1]?.env).not.toHaveProperty('SELF_MANAGED_K8S');
     expect(said.map((call) => [call.reach, call.args.slice(0, 3)])).toEqual([
@@ -313,16 +311,54 @@ describe('an app handed no stack id', () => {
 });
 
 describe('syncing an app\'s settings', () => {
-  it('applies its stack, restarts its deployments and pushes Open WebUI\'s search settings, all on the cluster it was handed', async () => {
+  it('applies its stack and restarts its deployments on the cluster it was handed, and leaves Open WebUI\'s search settings to their own step', async () => {
     access.kubectl.mockImplementation(async (target, args) => {
       said.push({ reach: target as Reach, args });
-      if (args.includes('deployments,statefulsets,daemonsets,replicasets,jobs,pods')) return JSON.stringify({ items: [{ kind: 'Deployment', metadata: { name: 'open-webui', generation: 1 }, spec: { replicas: 0 }, status: { observedGeneration: 1 } }] });
       return 'OK';
     });
-    await SyncConfigActivity({ name: 'chat', namespace: 'chat-1', clusterId: 'machine-desk', reach: DESK, clusterName: 'desk', strategy: 'native', appType: 'openwebui', logFile: LOG, deploymentId: 'd2', webuiEnableWebSearch: true }, steps());
+    const synced = await SyncConfigActivity({ name: 'chat', namespace: 'chat-1', clusterId: 'machine-desk', reach: DESK, clusterName: 'desk', strategy: 'native', appType: 'openwebui', logFile: LOG, deploymentId: 'd2', webuiEnableWebSearch: true }, steps());
+    expect(synced).toMatchObject({ status: 'synced', namespace: 'chat-1' });
     expect(infra.deploy.mock.calls[0]![1]?.env).toMatchObject({ KUBECONFIG: '/clusters/kubeconfig-machine', APP_SERVICE_TYPE: 'NodePort' });
     expect(said.every((call) => call.reach === DESK)).toBe(true);
-    expect(said.map((call) => call.args.slice(0, 3).join(' '))).toEqual(['rollout restart deployment', '-n chat-1 get', 'exec -n chat-1']);
+    expect(said.map((call) => call.args.slice(0, 3).join(' '))).toEqual(['rollout restart deployment']);
+  });
+});
+
+describe('pushing Open WebUI\'s search settings, a step of its own', () => {
+  const PODS = JSON.stringify({ items: [{ metadata: { name: 'open-webui-new', creationTimestamp: '2026-12-09T10:00:00Z' }, status: { conditions: [{ type: 'Ready', status: 'True' }] } }] });
+  const webuiAt = (observed: number) => ({ items: [{ kind: 'Deployment', metadata: { name: 'open-webui', namespace: 'chat-1', generation: 2 }, spec: { replicas: 0 }, status: { observedGeneration: observed } }] });
+  const answering = (exec: string) => {
+    access.kubectl.mockImplementation(async (target, args) => {
+      said.push({ reach: target as Reach, args });
+      if (args[0] === 'get' && args[1] === 'deployment') return JSON.stringify({ spec: { selector: { matchLabels: { app: 'open-webui-a1' } } } });
+      if (args[0] === 'get' && args[1] === 'pods') return PODS;
+      return exec;
+    });
+    const webui = scriptedRollout([[webuiAt(1), webuiAt(2)]]);
+    const watched: unknown[] = [];
+    access.chartCluster.mockImplementation((target) => {
+      watched.push(target);
+      return { ...webui, helm: async () => '' };
+    });
+    return { webui, watched };
+  };
+
+  it('waits for Open WebUI\'s rollout, then asks its Ready pod, on the cluster it was handed, and never applies or restarts anything', async () => {
+    const { webui, watched } = answering('OK: pushed web search config via Open WebUI admin API');
+    await PushOpenWebUiSettingsActivity({ name: 'chat', namespace: 'chat-1', clusterId: 'machine-desk', reach: DESK, webuiEnableWebSearch: true }, steps());
+    expect(said.every((call) => call.reach === DESK)).toBe(true);
+    expect(watched).toEqual([DESK]);
+    expect(webui.listed.filter((path) => path.startsWith('/apis/apps/v1/namespaces/chat-1/deployments'))).toHaveLength(1);
+    expect(said.at(-1)!.args.slice(0, 4)).toEqual(['exec', '-n', 'chat-1', 'open-webui-new']);
+    expect(said.some((call) => call.args.includes('restart'))).toBe(false);
+    expect(infra.deploy).not.toHaveBeenCalled();
+  });
+
+  it('fails as temporary when Open WebUI refused the connection, so only this step is asked again', async () => {
+    answering('koala-reach-failed {"url": "http://localhost:8080/api/v1/retrieval/config", "said": "[Errno 111] Connection refused", "code": "ECONNREFUSED"}');
+    const refused = await PushOpenWebUiSettingsActivity({ name: 'chat', namespace: 'chat-1', clusterId: 'machine-desk', reach: DESK, webuiEnableWebSearch: true }, steps()).then(() => undefined, (err: unknown) => err);
+    expect(failureOf(refused).kind).toBe('temporary');
+    expect(infra.deploy).not.toHaveBeenCalled();
   });
 });
 

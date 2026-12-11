@@ -1,0 +1,93 @@
+import { answerFailure, reportingFetch, temporaryStatus, thrownFor, type DependencyReporter } from '../../platform/index.js';
+import { appResourceOf, OIDC_PATH, type AppOAuthClientView } from '../lib/oidc.js';
+import { rootAnswer } from '../lib/root-answer.js';
+import type { EdgeRevocations } from './EdgeRevocations.js';
+
+export interface AppOAuthClientsSettings {
+  rootUrl: string;
+  instanceId: string;
+  token: () => Promise<string>;
+  dependency?: DependencyReporter | undefined;
+}
+
+export interface CreatedAppOAuthClient extends AppOAuthClientView {
+  clientSecret: string;
+  issuer: string;
+  tokenEndpoint: string;
+}
+
+export class AppOAuthClientError extends Error {
+  constructor(readonly status: number, message: string) {
+    super(message);
+  }
+}
+
+export type CreateAppOAuthClientInput =
+  | { deploymentId: string; kind: 'app-api'; name: string }
+  | { deploymentId: string; kind: 'app-sso'; name: string; appType: string; hosts: string[] };
+
+export class AppOAuthClients {
+  private readonly send: typeof fetch;
+
+  constructor(
+    private readonly settings: AppOAuthClientsSettings,
+    private readonly edge: Pick<EdgeRevocations, 'recordClientRevocation'>,
+    fetchImpl: typeof fetch = globalThis.fetch,
+  ) {
+    this.send = settings.dependency ? reportingFetch(settings.dependency, 'root', fetchImpl) : fetchImpl;
+  }
+
+  private async headers(): Promise<Record<string, string>> {
+    return {
+      'content-type': 'application/json',
+      'x-instance-id': this.settings.instanceId,
+      authorization: `Bearer ${await this.settings.token()}`,
+    };
+  }
+
+  private async request<T>(method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, body?: unknown): Promise<T> {
+    const response = await this.send(`${this.settings.rootUrl.replace(/\/+$/, '')}${path}`, {
+      method,
+      headers: await this.headers(),
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+    if (temporaryStatus(response.status)) throw thrownFor(this.settings.dependency, 'root', answerFailure(response.status, response.headers.get('retry-after')));
+    const parsed = rootAnswer(response.ok, response.status, await response.text());
+    if (!response.ok) throw new AppOAuthClientError(response.status, parsed.error ?? `root answered ${response.status}`);
+    return parsed.body as T;
+  }
+
+  info(deploymentId: string): { issuer: string; tokenEndpoint: string; resource: string } {
+    const issuer = `${this.settings.rootUrl.replace(/\/+$/, '')}${OIDC_PATH}`;
+    return {
+      issuer,
+      tokenEndpoint: `${issuer}/token`,
+      resource: appResourceOf(this.settings.instanceId, deploymentId),
+    };
+  }
+
+  async list(deploymentId?: string): Promise<AppOAuthClientView[]> {
+    const query = deploymentId ? `?deploymentId=${encodeURIComponent(deploymentId)}` : '';
+    const answer = await this.request<{ clients: AppOAuthClientView[] }>('GET', `/api/instances/app-clients${query}`);
+    return answer.clients;
+  }
+
+  async create(input: CreateAppOAuthClientInput): Promise<CreatedAppOAuthClient> {
+    return this.request<CreatedAppOAuthClient>('POST', '/api/instances/app-clients', input);
+  }
+
+  async updateHosts(clientId: string, hosts: string[]): Promise<AppOAuthClientView> {
+    return this.request<AppOAuthClientView>('PUT', `/api/instances/app-clients/${encodeURIComponent(clientId)}/hosts`, { hosts });
+  }
+
+  async revoke(clientId: string): Promise<void> {
+    await this.request<{ revoked: true }>('DELETE', `/api/instances/app-clients/${encodeURIComponent(clientId)}`);
+    await this.edge.recordClientRevocation(clientId);
+  }
+
+  async revokeForDeployment(deploymentId: string): Promise<void> {
+    const existing = await this.list(deploymentId);
+    await this.request<{ deleted: number }>('DELETE', `/api/instances/app-clients/deployment/${encodeURIComponent(deploymentId)}`);
+    for (const client of existing) await this.edge.recordClientRevocation(client.clientId);
+  }
+}

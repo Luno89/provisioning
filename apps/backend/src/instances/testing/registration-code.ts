@@ -15,19 +15,19 @@ const REGISTRATION_DATA = createHash('sha256').update('a-provider-that-only-make
 
 export const unwatchedMachineTokens: MachineTokens = { issued: async () => undefined };
 
-const providerAt = (root: { db: RootDb; url: string; signing: IdentityKeyPair; machineTokens?: MachineTokens | undefined }): RootProvider =>
+export const rootProviderAt = (root: { db: RootDb; url: string; signing: IdentityKeyPair; machineTokens?: MachineTokens | undefined }): RootProvider =>
   new RootProvider({ issuer: `${root.url}/oidc`, signing: root.signing, cookieKey: 'a-provider-that-only-makes-a-registration-code', proxied: false, reach: new InstanceReach({ open: true }), web: rootWebFor(root.url), dataKey: REGISTRATION_DATA, machineTokens: root.machineTokens ?? unwatchedMachineTokens }, root.db);
 
 export const machineMetricsClient = (secret = randomBytes(32).toString('base64url')): { secret: string; since: string } =>
   ({ secret: encryptValue(secret, REGISTRATION_DATA), since: new Date().toISOString() });
 
 export const registrationCodeAt = (root: { db: RootDb; url: string; signing: IdentityKeyPair }, instance: { id: string; ownerId: string }): Promise<string> =>
-  providerAt(root).registrationCode(instance);
+  rootProviderAt(root).registrationCode(instance);
 
 export const machineSignInKey = (): { jwk: ClientPublicJwk; since: string } => ({ jwk: clientPublicJwkOf(clientKeysFrom(newClientKey())), since: new Date().toISOString() });
 
 export async function machineTokenAt(db: RootDb, deviceId: string, lifetime?: { seconds: number }): Promise<string> {
-  const { provider } = providerAt({ db, url: 'http://127.0.0.1:1', signing: identityKeysFrom(generateIdentityKey()) });
+  const { provider } = rootProviderAt({ db, url: 'http://127.0.0.1:1', signing: identityKeysFrom(generateIdentityKey()) });
   const client = await provider.Client.find(deviceId);
   if (!client) throw new Error(`root keeps no key for the machine ${deviceId}, so it gives it no token`);
   return new provider.ClientCredentials({ client, scope: MACHINE_SCOPE, ...(lifetime ? { expiresIn: lifetime.seconds } : {}) }).save();
@@ -40,7 +40,7 @@ export interface RootSigning {
 }
 
 export async function machineAccessAt(db: RootDb, root: RootSigning, machine: { deviceId: string; koala: string }, lifetime?: { seconds: number }): Promise<string> {
-  const rootProvider = providerAt({ db, ...root });
+  const rootProvider = rootProviderAt({ db, ...root });
   const { provider } = rootProvider;
   const client = await provider.Client.find(machine.deviceId);
   if (!client) throw new Error(`root keeps no key for the machine ${machine.deviceId}, so it gives it no token`);
@@ -52,7 +52,7 @@ export async function machineAccessAt(db: RootDb, root: RootSigning, machine: { 
 }
 
 export async function metricsAccessAt(db: RootDb, root: RootSigning, machine: { deviceId: string; koala: string }): Promise<string> {
-  const rootProvider = providerAt({ db, ...root });
+  const rootProvider = rootProviderAt({ db, ...root });
   const { provider } = rootProvider;
   const client = await provider.Client.find(metricsClientIdOf(machine.deviceId));
   if (!client) throw new Error(`root keeps no client for the Prometheus of the machine ${machine.deviceId}, so it gives it no token`);
@@ -81,7 +81,7 @@ export const machineAccessCheckedByServedRoot = (rootUrl: string, koala: string,
   machineAccessChecked(rootUrl, rootKeySet(new URL(served.keysAt ?? `${rootIssuerOf(rootUrl)}/jwks`)), koala, served.now ?? (() => Date.now()));
 
 export const machineClientsAt =(db: RootDb, url = 'http://127.0.0.1:1'): Pick<RootProvider, 'machineRegistrationCode' | 'machineCaller' | 'machineOfKey' | 'keyReplacement'> => {
-  const provider = providerAt({ db, url, signing: identityKeysFrom(generateIdentityKey()) });
+  const provider = rootProviderAt({ db, url, signing: identityKeysFrom(generateIdentityKey()) });
   return {
     machineRegistrationCode: (machine) => provider.machineRegistrationCode(machine),
     machineCaller: (token) => provider.machineCaller(token),

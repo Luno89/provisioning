@@ -37,21 +37,6 @@
       "count": 1
     }
   },
-  "src/activities/DeployAppActivity.test.ts": {
-    "polling/no-polling": {
-      "count": 2
-    }
-  },
-  "src/activities/DeployAppActivity.ts": {
-    "polling/no-polling": {
-      "count": 2
-    }
-  },
-  "src/activities/KoalaInstallActivities.test.ts": {
-    "polling/no-polling": {
-      "count": 1
-    }
-  },
   "src/activities/ReleaseBrowserTestsActivity.ts": {
     "failures/no-warn-and-carry-on": {
       "count": 1
@@ -110,39 +95,14 @@
       "count": 3
     }
   },
-  "src/activities/SyncConfigActivity.test.ts": {
-    "polling/no-polling": {
-      "count": 2
-    }
-  },
-  "src/activities/SyncConfigActivity.ts": {
-    "no-restricted-syntax": {
-      "count": 1
-    }
-  },
-  "src/activities/VerifyGpuRuntimeActivity.ts": {
-    "polling/no-polling": {
-      "count": 1
-    }
-  },
   "src/activities/cluster-jobs.ts": {
     "polling/no-polling": {
-      "count": 5
-    }
-  },
-  "src/activities/cluster-monitoring-secret-first.container.test.ts": {
-    "polling/no-polling": {
-      "count": 1
+      "count": 3
     }
   },
   "src/activities/cluster-steps.container.test.ts": {
     "polling/no-polling": {
       "count": 2
-    }
-  },
-  "src/activities/hermes-sign-in.container.test.ts": {
-    "polling/no-polling": {
-      "count": 1
     }
   },
   "src/activities/vcluster.ts": {
@@ -151,11 +111,6 @@
     },
     "polling/no-polling": {
       "count": 3
-    }
-  },
-  "src/activities/watched-apply.ts": {
-    "polling/no-polling": {
-      "count": 2
     }
   },
   "src/checks/routes/checks.ts": {
@@ -175,7 +130,7 @@
   },
   "src/checks/services/Level2Service.ts": {
     "failures/no-warn-and-carry-on": {
-      "count": 2
+      "count": 1
     },
     "no-restricted-syntax": {
       "count": 1
@@ -199,11 +154,6 @@
   "src/engine-host/sandboxes/cluster-backend.integration.test.ts": {
     "polling/no-polling": {
       "count": 2
-    }
-  },
-  "src/engine-host/sandboxes/environments.test.ts": {
-    "polling/no-polling": {
-      "count": 1
     }
   },
   "src/engine-host/sandboxes/image-builder.ts": {
@@ -235,16 +185,6 @@
   },
   "src/engine-host/sandboxes/run-environments.ts": {
     "failures/no-warn-and-carry-on": {
-      "count": 1
-    }
-  },
-  "src/engine-host/sandboxes/tree-language.test.ts": {
-    "polling/no-polling": {
-      "count": 3
-    }
-  },
-  "src/engine-host/temporal/activities.test.ts": {
-    "polling/no-polling": {
       "count": 1
     }
   },
@@ -309,11 +249,6 @@
       "count": 1
     }
   },
-  "src/engine/lib/conversations.test.ts": {
-    "polling/no-polling": {
-      "count": 2
-    }
-  },
   "src/engine/lib/e2e.ts": {
     "no-restricted-syntax": {
       "count": 1
@@ -334,24 +269,9 @@
       "count": 1
     }
   },
-  "src/engine/routes/actions.integration.test.ts": {
-    "polling/no-polling": {
-      "count": 4
-    }
-  },
   "src/engine/services/ConversationNoticeService.ts": {
     "failures/no-warn-and-carry-on": {
       "count": 1
-    }
-  },
-  "src/engine/services/EngineToolService.integration.test.ts": {
-    "polling/no-polling": {
-      "count": 2
-    }
-  },
-  "src/engine/services/EngineToolService.test.ts": {
-    "polling/no-polling": {
-      "count": 2
     }
   },
   "src/engine/services/TurnLogWriter.ts": {
@@ -392,11 +312,6 @@
       "count": 4
     }
   },
-  "src/files/lib/artifacts.test.ts": {
-    "polling/no-polling": {
-      "count": 3
-    }
-  },
   "src/files/services/StoryDropService.ts": {
     "failures/no-warn-and-carry-on": {
       "count": 1
@@ -420,24 +335,9 @@
       "count": 1
     }
   },
-  "src/infrastructure/lib/app-spec.test.ts": {
-    "polling/no-polling": {
-      "count": 1
-    }
-  },
-  "src/infrastructure/lib/cluster-name.test.ts": {
-    "polling/no-polling": {
-      "count": 2
-    }
-  },
   "src/infrastructure/lib/dns-issue-check.ts": {
     "no-restricted-syntax": {
       "count": 1
-    }
-  },
-  "src/infrastructure/lib/ssh-keypair.integration.test.ts": {
-    "polling/no-polling": {
-      "count": 2
     }
   },
   "src/infrastructure/lib/terraform-state.ts": {
@@ -446,11 +346,6 @@
     }
   },
   "src/infrastructure/routes/app-names.integration.test.ts": {
-    "polling/no-polling": {
-      "count": 1
-    }
-  },
-  "src/infrastructure/routes/deployments.ts": {
     "polling/no-polling": {
       "count": 1
     }
@@ -520,7 +415,7 @@
       "count": 6
     },
     "polling/no-polling": {
-      "count": 3
+      "count": 1
     }
   },
   "src/infrastructure/services/WorkerRestart.container.test.ts": {
@@ -538,23 +433,8 @@
       "count": 1
     }
   },
-  "src/infrastructure/services/mesh-isolation.container.test.ts": {
-    "polling/no-polling": {
-      "count": 1
-    }
-  },
   "src/infrastructure/testing/hugging-face-stand-in.ts": {
     "polling/no-polling": {
-      "count": 1
-    }
-  },
-  "src/infrastructure/testing/private-cluster.ts": {
-    "polling/no-polling": {
-      "count": 1
-    }
-  },
-  "src/infrastructure/wiring/openwebui-admin.ts": {
-    "failures/no-warn-and-carry-on": {
       "count": 1
     }
   },
@@ -565,7 +445,7 @@
   },
   "src/instance-boot.integration.test.ts": {
     "polling/no-polling": {
-      "count": 2
+      "count": 1
     }
   },
   "src/instances/lib/edge-addresses.ts": {
@@ -586,11 +466,6 @@
   "src/instances/lib/oidc.ts": {
     "no-restricted-syntax": {
       "count": 2
-    }
-  },
-  "src/instances/lib/setup-waits.ts": {
-    "polling/no-polling": {
-      "count": 1
     }
   },
   "src/instances/services/DependencyWatch.ts": {
@@ -652,11 +527,6 @@
     }
   },
   "src/machines/routes/agent-to-root.integration.test.ts": {
-    "polling/no-polling": {
-      "count": 1
-    }
-  },
-  "src/machines/routes/local-agents.integration.test.ts": {
     "polling/no-polling": {
       "count": 1
     }
@@ -771,11 +641,6 @@
       "count": 1
     }
   },
-  "src/models/services/ModelService.container.test.ts": {
-    "polling/no-polling": {
-      "count": 1
-    }
-  },
   "src/models/services/ModelService.ts": {
     "no-restricted-syntax": {
       "count": 1
@@ -842,16 +707,6 @@
       "count": 1
     }
   },
-  "src/platform/lib/mongo-lease.test.ts": {
-    "polling/no-polling": {
-      "count": 2
-    }
-  },
-  "src/platform/lib/mongo-payload-blobs.test.ts": {
-    "polling/no-polling": {
-      "count": 1
-    }
-  },
   "src/platform/lib/same-site.ts": {
     "no-restricted-syntax": {
       "count": 1
@@ -867,22 +722,7 @@
       "count": 1
     }
   },
-  "src/platform/middleware/async-route.test.ts": {
-    "polling/no-polling": {
-      "count": 1
-    }
-  },
-  "src/platform/routes-mounted.integration.test.ts": {
-    "polling/no-polling": {
-      "count": 1
-    }
-  },
   "src/platform/services/DependencyStates.integration.test.ts": {
-    "polling/no-polling": {
-      "count": 1
-    }
-  },
-  "src/platform/services/MailService.container.test.ts": {
     "polling/no-polling": {
       "count": 1
     }
@@ -907,11 +747,6 @@
       "count": 1
     }
   },
-  "src/platform/testing/real-mail.ts": {
-    "polling/no-polling": {
-      "count": 1
-    }
-  },
   "src/platform/testing/roles-on-loopback.ts": {
     "polling/no-polling": {
       "count": 1
@@ -920,16 +755,6 @@
   "src/platform/testing/smtp-sink.ts": {
     "polling/no-polling": {
       "count": 1
-    }
-  },
-  "src/platform/testing/three-roles.ts": {
-    "polling/no-polling": {
-      "count": 1
-    }
-  },
-  "src/platform/wiring/dependencies.integration.test.ts": {
-    "polling/no-polling": {
-      "count": 2
     }
   },
   "src/process-starts.integration.test.ts": {
@@ -963,11 +788,6 @@
     },
     "polling/no-polling": {
       "count": 2
-    }
-  },
-  "src/projects/services/ProjectRepoService.ts": {
-    "polling/no-polling": {
-      "count": 1
     }
   },
   "src/projects/services/ProjectSecretSync.ts": {
@@ -1015,11 +835,6 @@
       "count": 1
     }
   },
-  "src/routes.integration.test.ts": {
-    "polling/no-polling": {
-      "count": 3
-    }
-  },
   "src/scripts/dev-machine.ts": {
     "polling/no-polling": {
       "count": 4
@@ -1030,17 +845,7 @@
       "count": 1
     }
   },
-  "src/scripts/self-upgrade.container.test.ts": {
-    "polling/no-polling": {
-      "count": 1
-    }
-  },
   "src/worker-cluster.integration.test.ts": {
-    "polling/no-polling": {
-      "count": 1
-    }
-  },
-  "src/worker-cluster.start.test.ts": {
     "polling/no-polling": {
       "count": 1
     }
@@ -1129,11 +934,6 @@
   "src/workflows/RootNodeWorkflow.ts": {
     "polling/no-polling": {
       "count": 5
-    }
-  },
-  "src/workflows/await-workload.test.ts": {
-    "polling/no-polling": {
-      "count": 1
     }
   },
   "src/workflows/await-workload.ts": {

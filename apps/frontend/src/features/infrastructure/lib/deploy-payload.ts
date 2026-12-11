@@ -49,6 +49,7 @@ function payloadOf(data: WizardData): Payload {
       strategy: 'native',
     }
   }
+  if (data.appType === 'odoo') return { ...withoutOtherAppsFields(data), appType: 'odoo', strategy: 'native' }
   if (data.appType === 'openwebui') return { ...data, openWebuiTargetId: data.openWebuiTargetId || undefined, webuiWebSearchApiKey: data.webuiWebSearchApiKey || undefined, appType: 'openwebui', strategy: 'native' }
   if (data.appType === 'hermes') return { ...data, hermesTargetId: data.hermesTargetId || undefined, appType: 'hermes', strategy: 'native' }
   if (data.appType === 'palworld') return { ...data, appSettings: { SERVER_NAME: data.name || 'A Palworld Server', PLAYERS: String(parseInt(data.palworldPlayers) || 16) }, appType: 'palworld', strategy: 'native' }

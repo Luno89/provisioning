@@ -49,7 +49,7 @@ export function QuoteCard({ order, onBought }: { order: ServerOrder; onBought: (
       </p>
       <p className="text-[11px] text-slate-400">
         It is charged to the payment method on your OVHcloud account and renews each month until you terminate it in OVHcloud's control panel.
-        Koala then installs Ubuntu 24.04 with its own SSH key, points app.{order.domain}, mesh.{order.domain} and *.{order.ingressDomain} at it, and installs root.
+        Koala then installs AlmaLinux 10 with its own SSH key, points app.{order.domain}, mesh.{order.domain} and *.{order.ingressDomain} at it, and installs root.
       </p>
       <label className="flex items-center gap-2 text-[12px] text-slate-200">
         <input type="checkbox" checked={accepted} onChange={(event) => setAccepted(event.target.checked)} className="accent-amber-500" />

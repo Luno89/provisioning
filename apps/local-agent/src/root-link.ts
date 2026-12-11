@@ -1,9 +1,9 @@
 import { io, type Socket } from 'socket.io-client';
 import { PLACE_KOALA, STOP_KOALA } from '@koala/engine-core/koala-install';
 import { MACHINE_CLIENT_TOKEN, MACHINE_KEY_REPLACE } from '@koala/engine-core/machine-join';
-import { keyReplacementFrom, type KeyReplacement } from '@koala/engine-core/root-client';
+import { clientRefused, keyReplacementFrom, type KeyReplacement } from '@koala/engine-core/root-client';
 import type { Reopening } from '@koala/engine-core/reopening';
-import { connectsAgainByItself } from './link-again.js';
+import { connectsAgainByItself, handedToken } from './link-again.js';
 
 export interface Koala {
   url: string;
@@ -20,6 +20,7 @@ export interface RootLinkOptions {
   onPlaceKoala?: ((raw: unknown) => boolean) | undefined;
   onStopKoala?: ((raw: unknown) => void) | undefined;
   onReplaceKey?: ((offer: KeyReplacement) => Promise<void>) | undefined;
+  onConnect?: (() => void) | undefined;
   say: (line: string) => void;
   connect?: ((url: string, options: Parameters<typeof io>[1]) => Socket) | undefined;
   again?: Reopening | undefined;
@@ -39,22 +40,13 @@ export const koalaFrom = (raw: unknown): Koala | undefined => {
 
 export function linkToRoot(options: RootLinkOptions): RootLink {
   const { say } = options;
-  let held: string | undefined;
-  const auth = (answer: (data: { token?: string }) => void): void => {
-    options.client.freshToken().then((token) => {
-      held = token;
-      answer({ token });
-    }, (err: Error) => {
-      say(`this machine could not take a token from root (${err.message}); it asks again as it connects again`);
-      answer({});
-    });
-  };
-  const socket = (options.connect ?? io)(`${options.rootUrl}/machine-account`, { auth, reconnection: true });
+  const handed = handedToken(() => options.client.freshToken(), {}, (reason) => { say(`this machine could not take a token from root (${reason})`); });
+  const socket = (options.connect ?? io)(`${options.rootUrl}/machine-account`, { auth: handed.auth, reconnection: true });
   const send = (event: string, ...args: unknown[]): void => {
     options.client.token().then((token) => {
       if (!socket.connected) return;
-      if (token !== held) {
-        held = token;
+      if (token !== handed.held) {
+        handed.held = token;
         socket.emit(MACHINE_CLIENT_TOKEN, { token });
       }
       socket.emit(event, ...args);
@@ -64,16 +56,20 @@ export function linkToRoot(options: RootLinkOptions): RootLink {
 
   socket.on('connect', () => {
     say(`connected to root at ${options.rootUrl}`);
+    options.onConnect?.();
     void options.meshIp().then((ip) => { if (ip) send('machine:mesh', { ip }); });
   });
   let removal: Promise<{ uninstalled: true } | { uninstalled: false; problem: string }> | undefined;
-  socket.on('machine:removed', (ack?: (answer: { uninstalled: boolean; problem?: string }) => void) => {
+  const removed = () => {
     socket.io.opts.reconnection = false;
     removal ??= Promise.resolve().then(() => options.onRemoved()).then(
       () => ({ uninstalled: true as const }),
       (err: Error) => ({ uninstalled: false as const, problem: err.message }),
     );
-    void removal.then((answer) => {
+    return removal;
+  };
+  socket.on('machine:removed', (ack?: (answer: { uninstalled: boolean; problem?: string }) => void) => {
+    void removed().then((answer) => {
       if (typeof ack !== 'function' || !socket.connected) return endRemoval();
       socket.once('disconnect', endRemoval);
       ack(answer);
@@ -118,7 +114,21 @@ export function linkToRoot(options: RootLinkOptions): RootLink {
   let closed = false;
   socket.on('disconnect', (reason) => say(`root disconnected: ${reason}`));
   socket.on('connect_error', (err: Error) => say(`root refused or could not be reached: ${err.message}`));
-  connectsAgainByItself(socket, { to: 'root', say, stopped: () => Boolean(removal) || closed, again: options.again });
+  connectsAgainByItself(socket, {
+    to: 'root',
+    say,
+    stopped: () => Boolean(removal) || closed,
+    again: options.again,
+    tokenRefused: () => handed.refused,
+    refusedForGood: (cause, reason) => {
+      if (!clientRefused(cause)) {
+        say(`root refused this machine for good (${reason}); it connects to root again only when the agent starts again`);
+        return;
+      }
+      say(`root no longer knows this machine (${reason}): it was removed at root, or its key was revoked, while the agent could not hear it; it uninstalls what the join put here and stops`);
+      void removed().then(endRemoval);
+    },
+  });
   return {
     socket,
     askKoala,

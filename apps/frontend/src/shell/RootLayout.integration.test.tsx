@@ -35,8 +35,9 @@ import { testClusterAccess } from '../../../backend/src/infrastructure/testing/c
 import { testDataDir } from '../../../backend/src/platform/testing/data-dir'
 import { encryptValue } from '../../../backend/src/platform/lib/crypto'
 import { roleFromEnv } from '../../../backend/src/platform/lib/platform-role'
-import { generateIdentityKey } from '../../../backend/src/instances/lib/identity-token'
+import { generateAppSigningKey, generateIdentityKey } from '../../../backend/src/instances/lib/identity-token'
 import type { DeploymentMetadata } from '../../../backend/src/platform/lib/types'
+import { DependencyStates } from '../../../backend/src/platform/services/DependencyStates'
 
 const temporal = temporalOnPaper()
 let sockets: PageSockets | undefined
@@ -60,7 +61,7 @@ const backend = await startBackend(async (site) => {
   bridge = new TemporalBridge(db, testDataDir(), io, DATA_KEY, clusters, { connect: async () => temporal.client, toolCalling: parsers })
   await bridge.start()
   machines = new MachineClusters({ store: db.infrastructure, accounts: db.accounts, dataKey: DATA_KEY, io })
-  releases = new OdooReleaseService({
+  releases = new OdooReleaseService({ dependencies: new DependencyStates({ process: 'backend', described: ['mongo', 'temporal'] }),
     store: db,
     decide: outsideThisTier<{ decide: OdooReleaseDeps['decide'] }>('the release decider').decide,
     runs: outsideThisTier<OdooReleaseDeps['runs']>('the release runs'),
@@ -84,7 +85,7 @@ const backend = await startBackend(async (site) => {
     db,
     io,
   }))
-  sockets = pageSocketsOf(site, roleFromEnv({ ROLE: 'root', ROOT_IDENTITY_KEY: generateIdentityKey() }))
+  sockets = pageSocketsOf(site, roleFromEnv({ ROLE: 'root', ROOT_IDENTITY_KEY: generateIdentityKey() , ROOT_APP_SIGNING_KEY: generateAppSigningKey()}))
 })
 
 const owner = await backend.signIn()

@@ -1,8 +1,9 @@
 import { mkdirSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { KUBE_TOOLS } from '@koala/provision';
 import { nodeProcesses, nodeStreams } from '../../platform/index.js';
-import { CLUSTER_TOOL_PATHS, ClusterAccess, InfrastructureService, PLATFORM_PLAN, terraformPlacesFor, type PlatformServicePlan, type Reach } from '../../infrastructure/index.js';
+import { ClusterAccess, InfrastructureService, PLATFORM_PLAN, terraformPlacesFor, type PlatformServicePlan, type Reach } from '../../infrastructure/index.js';
 import { privateCluster, type PrivateCluster } from '../../infrastructure/testing/private-cluster.js';
 import { testDataDir } from '../../platform/testing/data-dir.js';
 import type { PlatformPlace } from '../platform-provision.js';
@@ -21,14 +22,13 @@ export const platformPlan = (key: string): PlatformServicePlan => {
   return found;
 };
 
-export const quickly = (ms: number): Promise<void> => new Promise((done) => { setTimeout(done, Math.min(ms, 500)); });
 
 export async function platformCluster(file: string): Promise<PlatformCluster> {
   const k3s = await privateCluster(file);
   const access = new ClusterAccess({
     here: { koalaMachineId: 'desk', root: false },
     folder: mkdtempSync(join(tmpdir(), 'koala-platform-')),
-    processes: nodeProcesses, streams: nodeStreams, tools: CLUSTER_TOOL_PATHS, serviceAccount: k3s.account,
+    processes: nodeProcesses, streams: nodeStreams, tools: KUBE_TOOLS, serviceAccount: k3s.account,
   });
   const own = access.own();
   const dataDir = testDataDir();

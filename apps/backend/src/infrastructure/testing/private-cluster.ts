@@ -1,14 +1,14 @@
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
-import { informer, waitUntil, type ClusterWatch } from '@koala/provision';
+import { CRDS, crdsEstablished, informer, untilFound, type ClusterWatch, KUBE_TOOLS } from '@koala/provision';
 import { until } from '@koala/engine-core/until';
 import { inject } from 'vitest';
 import { installVcluster, vclusterSecret } from '../../activities/vcluster.js';
 import { nodeProcesses, nodeStreams } from '../../platform/index.js';
 import { startedMachine, type ServiceAccount } from '../lib/cluster-places.js';
-import { CLUSTER_TOOL_PATHS, ClusterAccess } from '../services/ClusterAccess.js';
-import { CRDS, crdsEstablished, endedBy, untilListed, untilMadeAndRolledOut, untilRolledOut, type Ending } from './rolled-out.js';
+import { ClusterAccess } from '../services/ClusterAccess.js';
+import { endedBy, untilListed, untilMadeAndRolledOut, untilRolledOut, type Ending } from './rolled-out.js';
 import { k3sEnding } from './k3s-ending.js';
 import { testNamespaces, wipedOn, type SharedK3sOf } from './test-namespaces.js';
 
@@ -107,7 +107,7 @@ export async function privateCluster(file: string): Promise<PrivateCluster> {
 }
 
 const accessOn = (folder: string, account: ServiceAccount): ClusterAccess =>
-  new ClusterAccess({ here: { koalaMachineId: 'test-run', root: false }, folder, processes: nodeProcesses, streams: nodeStreams, tools: CLUSTER_TOOL_PATHS, serviceAccount: account });
+  new ClusterAccess({ here: { koalaMachineId: 'test-run', root: false }, folder, processes: nodeProcesses, streams: nodeStreams, tools: KUBE_TOOLS, serviceAccount: account });
 
 export async function makePrivateCluster(name: string, shared: SharedK3sOf & { account: ServiceAccount }): Promise<PrivateCluster> {
   const folder = mkdtempSync(join(tmpdir(), 'koala-private-cluster-'));
@@ -124,7 +124,7 @@ export async function makePrivateCluster(name: string, shared: SharedK3sOf & { a
     const admin = signIn.replace(/server: \S+/, `server: https://${nodeAddress}:${nodePort}`);
     writeFileSync(join(folder, 'admin.yaml'), admin, { mode: 0o600 });
     const inside = startedMachine(`private-${namespace}`, admin);
-    await waitUntil(`the vcluster in ${namespace} to answer at ${nodeAddress}:${nodePort}`, async () => { await access.kubectl(inside, ['get', '--raw', '/readyz']); return true; }, () => controlPlaneGone(access, namespace));
+    await untilFound(`the vcluster in ${namespace} to answer at ${nodeAddress}:${nodePort}`, async () => { await access.kubectl(inside, ['get', '--raw', '/readyz']); return true; }, () => controlPlaneGone(access, namespace));
     const ending = controlPlaneEnding(access.chartCluster(host), namespace, k3sEnding(shared.place));
     const cluster = access.chartCluster(inside);
     await until(`the private cluster in ${namespace} to make its default account`, endedBy(informer(cluster, { kind: 'ServiceAccount', path: '/api/v1/namespaces/default/serviceaccounts' }), [ending]),

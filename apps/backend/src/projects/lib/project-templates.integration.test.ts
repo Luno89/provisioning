@@ -6,7 +6,7 @@ import { join, dirname } from 'node:path';
 import { NODE_SERVICE_FILES, LIBRARY_FILES, UI_APP_FILES } from './project-templates.js';
 import { readWorkspaceFile, WORKSPACE_FILE } from '../../engine/lib/workspace-file.js';
 import { PLAYWRIGHT_VERSION } from '../../engine/lib/e2e.js';
-import { renderStarterFiles } from './tree-types.js';
+import { renderStarterFiles, versionVars } from './tree-types.js';
 import { TREE_TYPE_SEEDS } from './tree-type-seeds.js';
 import { portToHandOn } from '@koala/engine-core/testing/ports';
 
@@ -94,12 +94,13 @@ describe('choosing a template', () => {
 });
 
 describe('every shipped type\'s Dockerfile', () => {
-  const IMAGE = /^FROM (?:--platform=\S+ )?[a-z0-9][a-z0-9._-]*(?:[:/][a-z0-9._-]+)*(?::[\w.-]+)?(?: AS \w+)?$/i;
+  const IMAGE = /^FROM (?:--platform=\S+ )?[a-z0-9][a-z0-9._-]*(?:[:/][a-z0-9._-]+)*(?::[\w.-]+)?(?:@sha256:[a-f0-9]{64})?(?: AS \w+)?$/i;
 
   it('starts FROM an image a build can pull, whatever registry the install has', () => {
     for (const seed of TREE_TYPE_SEEDS) {
       for (const [registryHost, version] of ['', '10.0.0.130:31737'].flatMap((host) => (seed.versions?.choices.map((choice) => choice.version) ?? [undefined]).map((v) => [host, v] as const))) {
-        const dockerfile = renderStarterFiles(seed.files, { projectName: 'probe', registryHost, version }).find((file) => file.path === 'Dockerfile');
+        const vars = version ? versionVars(seed, { version }) : {};
+        const dockerfile = renderStarterFiles(seed.files, { projectName: 'probe', registryHost, version, ...vars }).find((file) => file.path === 'Dockerfile');
         if (!dockerfile) continue;
         const froms = dockerfile.content.split('\n').filter((line) => line.startsWith('FROM'));
         expect(froms.length, seed.id).toBeGreaterThan(0);

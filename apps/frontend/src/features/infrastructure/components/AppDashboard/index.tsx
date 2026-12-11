@@ -2,6 +2,7 @@ import { TypedTag } from '../AppDeployWizard/TypedTag';
 import { useState, useRef, useEffect } from 'react';
 import { Activity, AlertTriangle, Box, Check, Cpu, Database, ExternalLink, FileText, Gauge, HardDrive, Layers, Loader2, Puzzle, RefreshCw, Server, Settings, Shield, Terminal, Trash2, X, Zap } from 'lucide-react';
 import { AppSignInReveal } from './AppSignInReveal';
+import { AppAccessPanel } from './AppAccessPanel';
 import { signsIn } from '../../lib/app-sign-in';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import {
@@ -71,6 +72,7 @@ export default function AppDashboard({
   const { data: catalogue = [] } = useAppCatalogue();
   const hasDatabaseFor = (appType: string | undefined) =>
     Boolean(catalogue.find((c) => c.id === (appType || 'odoo'))?.uiDefaults?.hasDatabase);
+  const pinnedBuildOf = (appType: string | undefined) => catalogue.find((c) => c.id === appType)?.uiDefaults?.pinned;
   const tabbyToolFormats = catalogue.find((c) => c.id === 'tabbyapi')?.uiDefaults?.toolFormats ?? [];
   const { options: tabbyImageTagOptions, loading: loadingTabbyImageTags, unread: tabbyTagsUnread } = useTabbyImageTags(
     currentDeployment?.appType === 'tabbyapi',
@@ -326,7 +328,7 @@ export default function AppDashboard({
                            if (configInputs.webuiWebSearchApiKey) patch.webuiWebSearchApiKey = configInputs.webuiWebSearchApiKey;
                          } else if (appType === 'hermes') {
                            patch.hermesTargetId = configInputs.hermesTargetId;
-                         } else {
+                         } else if (!pinnedBuildOf(appType)) {
                            patch.webRepo = configInputs.webRepo;
                            patch.webTag = configInputs.webTag;
                            if (hasDatabaseFor(appType)) {
@@ -568,6 +570,9 @@ export default function AppDashboard({
                  {!NO_WEB_UI_APP_TYPES.has(currentDeployment.appType || '') && currentDeployment.appType !== 'vllm' && currentDeployment.appType !== 'tabbyapi' && currentDeployment.appType !== 'openwebui' && currentDeployment.appType !== 'hermes' && (
                    <div className="border border-slate-700/60 bg-slate-900/40 rounded-2xl p-6 flex flex-col gap-4">
                      <h5 className="text-sm font-bold text-slate-300 uppercase tracking-wider flex items-center gap-2"><Layers size={16} className="text-indigo-400" /> Image Version</h5>
+                     {pinnedBuildOf(currentDeployment.appType) ? (
+                     <p className="text-sm text-slate-400">Runs {pinnedBuildOf(currentDeployment.appType)}, the build Koala pins.</p>
+                     ) : (
                      <div className="grid grid-cols-2 gap-4">
                        <div>
                          <label className="block text-[10px] font-black text-slate-500 uppercase tracking-widest mb-2">Docker Repository</label>
@@ -590,6 +595,7 @@ export default function AppDashboard({
                          </>
                        )}
                      </div>
+                     )}
                    </div>
                  )}
 
@@ -774,7 +780,7 @@ export default function AppDashboard({
                  <div>
                    <h4 className="text-xl font-bold mb-2 flex items-center gap-2"><Zap className="text-blue-400" size={20} /> Network Exposure</h4>
                    <p className="text-slate-400 text-sm leading-relaxed max-w-2xl">
-                     Expose this app on this computer at its own .localhost address, with no sign-in in front of it, or publicly at its own address where this instance has a domain. Either or both.
+                     Expose this app on this computer at its own .localhost address, or publicly at its own address where this instance has a domain — both behind Koala sign-in unless you make it public. Either or both.
                    </p>
                  </div>
 
@@ -842,7 +848,9 @@ export default function AppDashboard({
                                 <ExternalLink size={16} className="opacity-70 group-hover:opacity-100 transition-opacity" />
                               </a>
                             </div>
-                            <span className="text-[10px] font-bold px-3 py-1 rounded-full bg-green-500/10 text-green-400 border border-green-500/20 uppercase tracking-wider">Active</span>
+                            <span className="text-[10px] font-bold px-3 py-1 rounded-full bg-green-500/10 text-green-400 border border-green-500/20 uppercase tracking-wider">
+                              {currentDeployment.publicAccess === 'public' ? 'Public' : 'Private'}
+                            </span>
                           </div>
                         )}
                         {currentDeployment.isExposedLocally && currentDeployment.localExposureUrl && (
@@ -896,6 +904,7 @@ export default function AppDashboard({
                             Edit the sub-path appended to the exposure URL (e.g. <code>/web/database/selector</code>). Saves automatically on blur or pressing Enter.
                           </span>
                         </div>
+                        <AppAccessPanel deployment={currentDeployment} />
                       </div>
                     )}
                  </div>

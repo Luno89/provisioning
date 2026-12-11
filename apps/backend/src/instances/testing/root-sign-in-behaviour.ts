@@ -6,7 +6,7 @@ import type { DependencyId } from '../../platform/lib/dependencies.js';
 import type { AccessRevoked } from '../../platform/lib/revocations.js';
 import { sessionView, type Principal } from '../../platform/lib/permissions.js';
 import { AccessRevocations } from '../../platform/services/AccessRevocations.js';
-import { claimsFor, clientMetadata, publicJwkOf, RUN_TOKEN_SECONDS, runResourceOf, SERVICE_TOKEN_SECONDS } from '../lib/oidc.js';
+import { APP_SCOPE, appResourceOf, claimsFor, clientMetadata, publicJwkOf, RUN_TOKEN_SECONDS, runResourceOf, SERVICE_TOKEN_SECONDS } from '../lib/oidc.js';
 import { generateIdentityKey, identityKeysFrom, type IdentityKeyPair } from '../lib/identity-token.js';
 import { createRemoteJWKSet, jwtVerify, SignJWT } from 'jose';
 import { clientKeysFrom, clientPublicJwkOf, KEY_REPLACEMENT_REFUSED, MACHINE_KEY_DAYS, MACHINE_REGISTRATION_REFUSED, MACHINE_SCOPE, machineClientOf, metricsClientFrom, METRICS_SCOPE, newClientKey, rootTokenUrlOf, type MachineClient, type MetricsClient } from '@koala/engine-core/root-client';
@@ -520,6 +520,41 @@ export function runTokensThroughRoot<S extends Served>(world: SignInWorld<S>): v
     await world.provider.revoke({ personId: 'u1', at: world.revokedAt(), because: 'signed-out-everywhere' });
     await expect(world.signIn.renewRunToken(live.refreshToken)).rejects.toThrow();
     await expect(world.signIn.runToken('run-after')).rejects.toThrow(/not signed in to this Koala/);
+  });
+}
+
+export function appTokensThroughRoot<S extends Served>(world: SignInWorld<S>): void {
+  const appTokenFor = async (deploymentId: string): Promise<string> => {
+    const client = await world.provider.createAppClient({ instanceId: 'inst-u1', ownerId: 'u1', deploymentId, kind: 'app-api', name: 'Zapier' });
+    const answer = await fetch(`${world.root.url}/oidc/token`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded', authorization: `Basic ${Buffer.from(`${client.clientId}:${client.clientSecret}`).toString('base64')}` },
+      body: new URLSearchParams({ grant_type: 'client_credentials', scope: APP_SCOPE, resource: appResourceOf('inst-u1', deploymentId) }),
+    });
+    if (!answer.ok) throw new Error(`root gave no app token (${answer.status}): ${await answer.text()}`);
+    return ((await answer.json()) as { access_token: string }).access_token;
+  };
+
+  it('takes a token root issued for one of its apps as its owner\'s, and refuses it at any other app', async () => {
+    await world.signIn.register();
+    const token = await appTokenFor('dep-shop');
+    const owner = (await world.rootDb.accounts.getUserById('u1'))!;
+    expect(await world.signIn.checkAppToken(token, 'dep-shop')).toEqual({
+      clientId: expect.stringMatching(/^app-api-/) as unknown,
+      ownerId: 'u1',
+      email: 'u1@example.com',
+      name: 'u1',
+      deploymentId: 'dep-shop',
+      claims: claimsFor(owner, { kind: 'instance', owner: 'u1' }),
+      issuedAtMs: anyTime,
+    });
+    expect(await world.signIn.checkAppToken(token, 'dep-blog')).toEqual(matching(/^the app token could not be checked: /));
+  });
+
+  it('refuses a token root signed for the app that does not say whose it is', async () => {
+    await world.signIn.register();
+    const unnamed = await signedByRoot({ iss: `${world.root.url}/oidc`, aud: appResourceOf('inst-u1', 'dep-shop'), scope: APP_SCOPE, client_id: 'app-api-1', koala_email: 'u1@example.com', koala_deployment: 'dep-shop', koala_claims: [{ role: 'person' }], iat: Math.floor(Date.now() / 1000), exp: Math.floor(Date.now() / 1000) + 60 }, 'at+jwt');
+    expect(await world.signIn.checkAppToken(unnamed, 'dep-shop')).toBe('that token does not carry valid claims for this app');
   });
 }
 

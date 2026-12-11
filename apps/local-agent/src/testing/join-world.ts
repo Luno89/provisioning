@@ -11,7 +11,7 @@ export interface WorldOptions {
   uid?: number;
   files?: Record<string, string>;
   executables?: string[];
-  tailscale?: { server?: string; ip?: string; installed?: boolean; noAddress?: boolean; online?: boolean; operator?: string; keyRefused?: boolean };
+  tailscale?: { server?: string; ip?: string; installed?: boolean; noAddress?: boolean; online?: boolean; operator?: string; keyRefused?: boolean; daemonFailed?: boolean };
   userSystemd?: boolean;
   refuse?: (command: Command) => Answer | undefined;
   root?: (body: Record<string, unknown>) => { status: number; body: unknown };
@@ -78,9 +78,12 @@ export function joinWorld(options: WorldOptions = {}): World {
         if (flags.includes('-v')) { passwordKept = true; return {}; }
         if (!flags.includes('-l')) return {};
         const asked = args.slice(flags.length).join(' ');
-        if (passwordKept && !flags.includes('-k')) return { stdout: `${asked}\n` };
         const rule = files.get('/etc/sudoers.d/koala-k3s') ?? '';
-        return rule.split(/NOPASSWD: /)[1]?.trim().split(', ').includes(asked) ? { stdout: `${asked}\n` } : { code: 1, stderr: 'sudo: a password is required' };
+        const nopasswdLine = rule.split(/\r?\n/).find((line) => line.includes('NOPASSWD:'));
+        if (!nopasswdLine && !(passwordKept && !flags.includes('-k'))) return { code: 1, stderr: 'sudo: a password is required' };
+        if (asked) return { stdout: `${asked}\n` };
+        const entries = ['    (ALL : ALL) ALL', ...(nopasswdLine ? [`    (root) ${nopasswdLine.slice(nopasswdLine.indexOf('NOPASSWD:'))}`] : [])];
+        return { stdout: `User ada may run the following commands on desk:\n${entries.join('\n')}\n` };
       }
       case 'test': return { code: files.has(at(1)) ? 0 : 1 };
       case 'cat': return files.has(at(0)) ? { stdout: files.get(at(0))! } : { code: 1, stderr: `cat: ${at(0)}: No such file or directory` };
@@ -133,7 +136,10 @@ export function joinWorld(options: WorldOptions = {}): World {
       case 'systemctl': {
         const user = at(0) === '--user';
         const rest = user ? args.slice(1) : args;
-        if (!user) return rest[0] === 'is-failed' ? { code: 1, stdout: 'active\n' } : {};
+        if (!user) {
+          if (rest[0] !== 'is-failed') return {};
+          return options.tailscale?.daemonFailed && rest[1] === 'tailscaled' ? { code: 0, stdout: 'failed\n' } : { code: 1, stdout: 'active\n' };
+        }
         if (rest[0] === 'show-environment') return { code: options.userSystemd === false ? 1 : 0 };
         if (rest[0] === 'enable') service.enabled = true;
         if (rest[0] === 'restart') service.activeSince = clock;
@@ -205,6 +211,15 @@ export function joinWorld(options: WorldOptions = {}): World {
       if (content === undefined) throw new Error(`${what} could not be downloaded: ${url} answered 404`);
       if (content === 'tampered') throw new Error(`${what} from ${url} is not the one Koala pins (its sha256 differs); nothing was installed`);
       put(to, content);
+    },
+    follow: async (file, args, heard) => {
+      if (file !== 'tailscale' || args.slice(0, 2).join(' ') !== 'debug watch-ipn') throw new Error(`${file} ${args.join(' ')} is not followed in this world`);
+      if (options.tailscale?.daemonFailed) return { stop: () => undefined, ended: Promise.resolve({ code: 1, stderr: 'failed to connect to local tailscaled; it doesn\'t appear to be running' }) };
+      const backend = mesh.server === undefined || options.tailscale?.keyRefused ? 'NeedsLogin' : 'Running';
+      heard(`${JSON.stringify({ State: backend === 'Running' ? 6 : 2, InitialStatus: { BackendState: backend, Self: { TailscaleIPs: mesh.ip ? [mesh.ip] : null, Online: mesh.online } } }, null, '\t')}\n`);
+      let stop = (): void => undefined;
+      const ended = new Promise<{ code: number; stderr: string }>((resolve) => { stop = () => resolve({ code: 137, stderr: '' }); });
+      return { stop, ended };
     },
     fetch: fetcher,
   };

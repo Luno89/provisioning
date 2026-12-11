@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import type { CommandRunner } from '../src/commands.js';
 import type { Progress } from '../src/steps.js';
 
@@ -7,6 +7,7 @@ const LABEL = 'koala.throwaway-of';
 const CHECKOUT_LABEL = 'koala.throwaway-checkout';
 const PROJECT_LABEL = 'com.docker.compose.project';
 export const THIS_CHECKOUT = resolve(import.meta.dirname, '../../..');
+export const COMPOSE = join(THIS_CHECKOUT, 'bin/docker-compose');
 
 const orphansIn = (listed: string, checkout: string, running: (pid: number) => boolean): string[] =>
   listed.split('\n').map((line) => line.trim().split(' ')).filter(([name, pid, madeIn]) => name && pid && madeIn && !running(Number(pid)) && (madeIn === checkout || !existsSync(madeIn))).map(([name]) => name!);

@@ -1,10 +1,11 @@
+import { TEST_RUN } from '@koala/engine-core/child-env';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
-export const RUN_VARIABLE = 'KOALA_TEST_RUN';
+export const RUN_VARIABLE = TEST_RUN;
 export const WORLD_VARIABLE = 'KOALA_TEST_WORLD';
 export const RUN_PARENT_VARIABLE = 'KOALA_TEST_RUN_PARENT';
 export const TESTS_FOLDER = 'koala-tests';

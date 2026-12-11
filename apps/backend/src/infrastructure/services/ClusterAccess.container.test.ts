@@ -3,11 +3,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PassThrough, Readable } from 'node:stream';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
+import { KUBE_TOOLS } from '@koala/provision';
 import { encryptValue, nodeProcesses, nodeStreams, type ClusterMetadata } from '../../platform/index.js';
 import { testDatabase } from '../../platform/lib/test-database.js';
 import { startedMachine } from '../lib/cluster-places.js';
 import { testNamespaces } from '../testing/test-namespaces.js';
-import { CLUSTER_TOOL_PATHS, ClusterAccess, type ClusterAccessDeps } from './ClusterAccess.js';
+import { ClusterAccess, type ClusterAccessDeps } from './ClusterAccess.js';
 
 const KEY = 'test-key' as never;
 
@@ -34,7 +35,7 @@ async function door(records: ClusterMetadata[], overrides: Partial<ClusterAccess
     folder: mkdtempSync(join(tmpdir(), 'koala-cluster-access-')),
     processes: nodeProcesses,
     streams: nodeStreams,
-    tools: CLUSTER_TOOL_PATHS,
+    tools: KUBE_TOOLS,
     dataKey: KEY,
     serviceAccount: k3s.account,
     ...overrides,

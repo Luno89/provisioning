@@ -10,7 +10,7 @@ import ts from 'typescript';
 import { clientCallsIn, served, type Route } from '../../../tests/coupling/http-edges.js';
 import { isTest } from '../../../tests/coupling/graph.js';
 import { FRONTEND_CLIENTS, httpChannels } from '../../../tests/coupling/http-routes.js';
-import { devSplitPlan, generateIdentityKey, publicKeyPem } from './instances/index.js';
+import { devSplitPlan, generateAppSigningKey, generateIdentityKey, publicKeyPem } from './instances/index.js';
 import { identityKeysFrom } from './instances/lib/identity-token.js';
 import { testDataDir } from './platform/testing/data-dir.js';
 import { openRoutesOf } from './open-routes.js';
@@ -49,7 +49,7 @@ beforeAll(async () => {
     temporal: { address: NO_SERVICE_HOST, namespace: 'default', ca: inject('temporalCa') }, release: TEST_RELEASE, dataDir: testDataDir(),
   });
   const own = (database: string) => ({ MONGO_URI: `${mongo}${database}_${randomUUID().slice(0, 8)}` });
-  const keys = { ...testKeyEnv('frontend-routes'), ROOT_IDENTITY_KEY: Buffer.from(identity).toString('base64') };
+  const keys = { ...testKeyEnv('frontend-routes'), ROOT_IDENTITY_KEY: Buffer.from(identity).toString('base64') , ROOT_APP_SIGNING_KEY: generateAppSigningKey()};
   const roles = { root: { ...keys, ...plan.rootEnv, ...own('root') }, instance: { ...keys, ...plan.instanceEnv, ...own('instance') } };
   await Promise.all(Object.entries(roles).map(async ([role, env]) => { byRole[role] = await routesFor(env as Record<string, string>); }));
 });

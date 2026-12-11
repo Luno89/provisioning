@@ -5,8 +5,9 @@ import { JOIN_PROGRESS, JOIN_PROGRESS_PATH } from '@koala/engine-core/machine-jo
 import { KOALA_INSTALL_PROGRESS, koalaInstallProgressPath } from '@koala/engine-core/koala-install';
 import { PROGRESS_LIMITS, progressCredential, progressOf } from '@koala/engine-core/machine-progress';
 import { machineProgressContract } from '@koala/engine-core/testing/machine-progress';
+import { reopening } from '@koala/engine-core/reopening';
 import { runSteps, StepFailed, type Step } from '@koala/provision';
-import { rootProgress, rootReporter, rootUrlOf } from './root-progress.js';
+import { joinRootReporter, rootProgress, rootReporter, rootUrlOf } from './root-progress.js';
 
 const ROOT = 'https://root.koala.test';
 const CODE = 'the-join-code';
@@ -28,6 +29,7 @@ beforeAll(() => server.listen({ onUnhandledFrame: 'error' }));
 afterEach(() => {
   server.resetHandlers();
   heard.length = 0;
+  said.length = 0;
   answers = [];
 });
 afterAll(() => server.close());
@@ -41,8 +43,9 @@ machineProgressContract('the stand-in for root in these tests', JOIN_PROGRESS, a
   })).status,
 }));
 
-const noPause = { pause: async () => undefined };
-const reporterFor = (code = CODE) => rootReporter(rootProgress(rootUrlOf(`${ROOT}/`, JOIN_PROGRESS_PATH), code, fetch, noPause));
+const asking = (signal?: AbortSignal) => ({ reopening: reopening(1), waiting: () => undefined, ...(signal ? { signal } : {}) });
+const said: string[] = [];
+const reporterFor = (code = CODE) => joinRootReporter(fetch, (line) => { said.push(line); }, reopening(1))(`${ROOT}/`, code);
 
 const steps: Step<{ made: Set<string> }>[] = [
   { id: 'mesh', title: 'Joining your private network', check: async (ctx) => (ctx.made.has('mesh') ? { done: true } : { done: false, why: 'not on it' }), apply: async (ctx) => { ctx.made.add('mesh'); } },
@@ -89,6 +92,27 @@ describe('telling root how a machine\'s join goes', () => {
     answers = [503, 502];
     await runSteps([steps[0]!], { made: new Set(['mesh']) }, reporterFor());
     expect(heard.map(({ body }) => (body as { state: string }).state)).toEqual(['started', 'started', 'started', 'already-done']);
+    expect(said).toEqual(['root cannot be reached yet (it answered 503); telling it again in 0 s', 'root cannot be reached yet (it answered 502); telling it again in 0 s']);
+  });
+
+  it('tells the person it is waiting and asks again when root cannot be reached at all, and goes on once it answers', async () => {
+    let tries = 0;
+    server.use(http.post(`${ROOT}${JOIN_PROGRESS_PATH}`, () => {
+      tries += 1;
+      return tries === 1 ? HttpResponse.error() : new HttpResponse(null, { status: 204 });
+    }));
+    await runSteps([steps[0]!], { made: new Set(['mesh']) }, reporterFor());
+    expect(tries).toBe(3);
+    expect(said).toHaveLength(1);
+    expect(said[0]).toMatch(/^root cannot be reached yet \(.*connection to it failed.*\); telling it again in 0 s$/);
+  });
+
+  it('stops asking when the person stops the install while root is down', async () => {
+    answers = [503, 503, 503, 503, 503, 503];
+    const stop = new AbortController();
+    const sink = rootProgress(rootUrlOf(`${ROOT}/`, JOIN_PROGRESS_PATH), CODE, fetch, { ...asking(stop.signal), waiting: () => { stop.abort(new Error('root stopped it')); } });
+    await expect(sink.tell({ stage: 'mesh', title: 'Joining your private network', state: 'started' })).rejects.toThrow('root stopped it');
+    expect(heard).toHaveLength(1);
   });
 
   it('stops the join, saying why, when root refuses to hear it', async () => {
@@ -125,7 +149,7 @@ describe('telling root how putting Koala on this machine goes', () => {
       const read = progressOf(body, KOALA_INSTALL_PROGRESS);
       return read.ok ? new HttpResponse(null, { status: 204 }) : new HttpResponse(read.problem, { status: 400 });
     }));
-    await runSteps(installing, { ready: false }, rootReporter(rootProgress(installUrl, 'device-token', fetch, noPause), { lines: true, ending: { stage: 'koala', url: 'https://bo.koala.app', revision: async () => 2 } }));
+    await runSteps(installing, { ready: false }, rootReporter(rootProgress(installUrl, 'device-token', fetch, asking()), { lines: true, ending: { stage: 'koala', url: 'https://bo.koala.app', revision: async () => 2 } }));
     expect(installHeard).toEqual([
       { stage: 'koala', title: 'Putting Koala on this machine', state: 'started' },
       { stage: 'koala', title: 'Putting Koala on this machine', state: 'started', line: 'deployment/instance-backend has 0 of 1 available' },
@@ -139,7 +163,7 @@ describe('telling root how putting Koala on this machine goes', () => {
       const body = await request.json() as { line?: string };
       return body.line ? new HttpResponse('no such install', { status: 404 }) : new HttpResponse(null, { status: 204 });
     }));
-    await expect(runSteps(installing, { ready: false }, rootReporter(rootProgress(installUrl, 'device-token', fetch, noPause), { lines: true, ending: { stage: 'koala', url: 'https://bo.koala.app', revision: async () => 2 } })))
+    await expect(runSteps(installing, { ready: false }, rootReporter(rootProgress(installUrl, 'device-token', fetch, asking()), { lines: true, ending: { stage: 'koala', url: 'https://bo.koala.app', revision: async () => 2 } })))
       .rejects.toThrow('root did not take this machine\'s progress (404): no such install');
   });
 });

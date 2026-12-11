@@ -7,10 +7,11 @@ import { nodeProcesses, nodeStreams } from '../../platform/index.js';
 import { emptiedEachTime, testDatabase } from '../../platform/lib/test-database.js';
 import { egressBehaviour } from '../testing/egress-behaviour.js';
 import { privateCluster, type PrivateCluster } from '../testing/private-cluster.js';
-import { CLUSTER_TOOL_PATHS, ClusterAccess } from './ClusterAccess.js';
+import { ClusterAccess } from './ClusterAccess.js';
 import { untilRolledOut } from '../testing/rolled-out.js';
 import { EgressProxyService, PROXY_NAMESPACE } from './EgressProxyService.js';
 import { EgressService } from './EgressService.js';
+import { KUBE_TOOLS } from '@koala/provision';
 
 egressBehaviour(await emptiedEachTime());
 
@@ -32,7 +33,7 @@ describe('the egress proxy on a real cluster', () => {
 
   it('a revoke the proxy refuses for good is not tried again, and leaves the proxy\'s config with the next change once the proxy answers again', async () => {
     const db = await testDatabase();
-    const access = new ClusterAccess({ clusters: db.infrastructure, here: { koalaMachineId: 'home', root: false }, folder: mkdtempSync(join(tmpdir(), 'koala-egress-')), processes: nodeProcesses, streams: nodeStreams, tools: CLUSTER_TOOL_PATHS, serviceAccount: k3s.account });
+    const access = new ClusterAccess({ clusters: db.infrastructure, here: { koalaMachineId: 'home', root: false }, folder: mkdtempSync(join(tmpdir(), 'koala-egress-')), processes: nodeProcesses, streams: nodeStreams, tools: KUBE_TOOLS, serviceAccount: k3s.account });
     const egress = new EgressService({ store: db.infrastructure, proxy: new EgressProxyService({ kube: access, secret: 'egress-test-secret' }), again: () => reopening(200), log: () => undefined });
     const asked = (id: string, host: string) => db.infrastructure.saveEgressRequest({ id, ownerId: 'owner', agentSlug: 'executor', host, why: 'docs', status: 'requested', createdAt: 'x', updatedAt: 'x' });
     await asked('r1', 'example.com');

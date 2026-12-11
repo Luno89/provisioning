@@ -19,7 +19,7 @@ export class InstanceChart {
     return chart.version ?? '0.0.0';
   }
 
-  path(): Promise<string> {
+  readonly path = (): Promise<string> => {
     this.packaged ??= (async () => {
       const out = scratchFolder('instance-chart');
       try {
@@ -34,7 +34,7 @@ export class InstanceChart {
     })();
     this.packaged.catch(() => { this.packaged = undefined; });
     return this.packaged;
-  }
+  };
 }
 
 export async function releaseInventory(repoRoot: string, release: string, out: string, processes: Processes = nodeProcesses): Promise<void> {

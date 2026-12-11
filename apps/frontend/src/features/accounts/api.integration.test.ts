@@ -1,6 +1,6 @@
 import { describe, expect, expectTypeOf, it } from 'vitest'
 import {
-  changePassword, endOtherSessions, listSessions, forgotPassword, getPersonRemoval, getProjectInviteLimits, getRemovalPreview, listInvites, listPeople,
+  changePassword, endOtherSessions, getApiClientsRevoked, listSessions, forgotPassword, getPersonRemoval, getProjectInviteLimits, getRemovalPreview, listInvites, listPeople,
   getMyRemovalProgress, mintInvite, removeMyAccount, removePerson, resendPasswordReset, resetPassword, saveTwoFactor, sendConfirmCode, setOwnInviteAccounts, setProjectInviteLimits,
 } from './api'
 import type { Invite, PersonEntry, ProjectInviteLimits, RemovalPreview, SessionListed } from './types'
@@ -83,8 +83,10 @@ describe('a person\'s own password, second factor and sessions, combined', () =>
     expect((await listSessions()).filter((session) => session.current)).toEqual([{ current: true, address: anyOf(String), device: anyOf(String), signedInAt: anyOf(Number) }])
   })
 
-  it('ends the other sessions and keeps this one', async () => {
-    await endOtherSessions()
+  it('counts the API clients signing out everywhere else revokes, then ends the other sessions, revoking that many, and keeps this one', async () => {
+    const counted = await getApiClientsRevoked()
+    expect(counted).toEqual({ revokedApiClients: anyOf(Number) })
+    expect(await endOtherSessions()).toEqual(objectWith({ revokedApiClients: counted.revokedApiClients }))
     expect(await getMe()).toMatchObject({ email: 'owner@koala.test' })
   })
 
@@ -126,7 +128,7 @@ describe('what someone who is not an operator may do on root', () => {
     expect(started.state).toEqual({ state: 'running', done: [] })
     expect(temporal.started).toEqual([objectWith({ workflowType: 'RootAccountRemovalWorkflow' })])
     expect(await getMe()).toBeNull()
-    expect(await getMyRemovalProgress(started.progress)).toEqual({ removal: objectWith({ requestedBy: anyOf(String), state: { state: 'running', done: [] } }) })
+    expect(await getMyRemovalProgress(started.progress)).toEqual({ removal: objectWith({ requestedBy: anyOf(String), state: { state: 'running', done: [] } }), progress: anyOf(String) })
     await expect(getMyRemovalProgress('not-a-removal')).rejects.toMatchObject({ response: { status: 401 } })
   })
 })

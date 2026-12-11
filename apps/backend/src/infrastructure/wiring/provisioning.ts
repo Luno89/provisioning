@@ -11,13 +11,14 @@ import { provisioningRouter } from '../routes/provisioning.js';
 import { Provisioning, type ProvisionRoot, type SetupCpuControl } from '../services/Provisioning.js';
 import { SetupCpu } from '../services/SetupCpu.js';
 import type { ClusterAccess } from '../services/ClusterAccess.js';
-import type { DeploymentMetadata } from '../../platform/index.js';
+import type { DependencyWaits, DeploymentMetadata } from '../../platform/index.js';
 
 export interface ProvisioningWiringDeps {
   tenant: Mounts;
   db: Database;
   io: SocketServer;
   runs: Pick<RunStarter, 'start'>;
+  dependencies: DependencyWaits;
   client: () => Pick<WorkflowClient, 'getHandle' | 'withAbortSignal'> | undefined;
   connected: () => Promise<void>;
   root: ProvisionRoot;
@@ -34,6 +35,7 @@ export function wireProvisioning(deps: ProvisioningWiringDeps): Provisioning | O
   const provisioning = new Provisioning({
     store: deps.db.infrastructure,
     runs: engineProvisionRuns({ runs: deps.runs, client: deps.client, connected: deps.connected, agent: PROVISION_AGENT }),
+    dependencies: deps.dependencies,
     root: deps.root,
     koala,
     cpu: deps.cpu(koala.clusterId),

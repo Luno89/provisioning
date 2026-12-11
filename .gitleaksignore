@@ -7,6 +7,7 @@
 70f025f1a06d29c05fe3facb6a74d688acd434c6:apps/backend/src/platform/lib/key-rotation.test.ts:private-key:72
 80d4e397466c30daa8be82989bfebd34d9b6fd22:apps/local-agent/src/koala-install.test.ts:generic-api-key:22
 80d4e397466c30daa8be82989bfebd34d9b6fd22:apps/local-agent/src/koala-install.test.ts:generic-api-key:23
+847f2feeab6c45e6054d3a52a544598e4b0b2bdc:apps/frontend/src/features/infrastructure/components/AppDashboard/AppAccessPanel.tsx:curl-auth-user:225
 8ae3b9139b49104ca0046af845e0c9c60d6d9f7c:apps/local-agent/src/join/pins.ts:generic-api-key:9
 9cb2b38cd3fdeef285c10941e9a2ca68fd49d652:apps/backend/src/infrastructure/lib/server-orders.test.ts:generic-api-key:10
 a5c31cf0cc22b1584e3f7f561d0509aba4b17e1f:apps/backend/src/files/testing/store-contract.ts:generic-api-key:7
@@ -18,3 +19,4 @@ aa4c7be600b3e903715aec34bd958d27fd425d72:packages/cdktf-infra/constructs/platfor
 c487162659c79a1283b2e9497b079bcb409dd94d:apps/backend/src/infrastructure/services/AppDeploy.test.ts:generic-api-key:9
 e3ee1f7b5a40b4d1838f56f8ed274e1be1d49e85:scripts/machine/machine.sh:generic-api-key:26
 eba2ca52bc1f39d65d7bd7a49dbefb25ec32df5d:apps/backend/src/infrastructure/services/InfisicalService.test.ts:generic-api-key:130
+eca1c6017db89c7a04f183c4a750204e9fc54293:apps/backend/src/platform/lib/key-rotation.test.ts:private-key:93

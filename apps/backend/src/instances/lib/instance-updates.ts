@@ -19,6 +19,7 @@ export interface Withdrawal {
 export interface UpdateSetting {
   auto: boolean;
   picked?: string | undefined;
+  at?: string | undefined;
 }
 
 export const DEFAULT_UPDATES: UpdateSetting = { auto: true };

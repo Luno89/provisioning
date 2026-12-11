@@ -14,7 +14,6 @@ import { MinioNativeApp } from "./minio-native.js";
 import { NavidromeNativeApp } from "./navidrome-native.js";
 import { NextcloudApp } from "./nextcloud.js";
 import { NextcloudNativeApp } from "./nextcloud-native.js";
-import { OdooApp } from "./odoo.js";
 import { OdooNativeApp } from "./odoo-native.js";
 import { OpenWebUiApp } from "./open-webui.js";
 import { PalworldApp } from "./palworld.js";
@@ -103,7 +102,6 @@ const apps: [string, (scope: Construct) => unknown][] = [
 
 const helmApps: [string, (scope: Construct) => unknown][] = [
   ["Nextcloud through its chart", (scope) => new NextcloudApp(scope, "app", {})],
-  ["Odoo through its chart", (scope) => new OdooApp(scope, "app", {})],
   ["WordPress through its chart", (scope) => new WordPressApp(scope, "app", {})],
 ];
 

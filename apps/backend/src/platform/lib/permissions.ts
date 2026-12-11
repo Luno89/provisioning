@@ -51,7 +51,7 @@ export interface Actions {
   koala: 'set-up-again';
   account: 'remove' | 'see-sessions';
   cluster: 'see' | 'deploy-to' | 'see-everything' | 'change' | 'delete';
-  deployment: 'see' | 'change' | 'run';
+  deployment: 'see' | 'change' | 'use' | 'run';
   project: 'see' | 'propose' | 'change' | 'build' | 'promote' | 'see-secrets' | 'see-env';
   record: 'see' | 'change';
   workflow: 'see' | 'cancel';
@@ -111,6 +111,7 @@ export const PERMISSIONS: { readonly [K in ResourceKind]: { readonly [A in Actio
   deployment: {
     see: OWN('Deployment not found'),
     change: OWN('Deployment not found'),
+    use: OWN('Deployment not found'),
     run: { who: ['owner'], hidden: false, said: 'Only the owner can deploy, resize, change or remove this app.' },
   },
   project: {

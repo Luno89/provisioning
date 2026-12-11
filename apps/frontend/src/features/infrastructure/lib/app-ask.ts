@@ -1,4 +1,4 @@
-import type { AppAsk, AppJobAction, DependencyWait } from '../types/deployment'
+import type { AppAsk, AppJobAction, DependencyWait, MachineWait } from '../types/deployment'
 import { shownTime } from './dependency-lines'
 
 const JOBS: Record<AppJobAction, string> = {
@@ -18,3 +18,8 @@ export function askSaid(ask: AppAsk): string {
   if (ask.refused) return refusedSaid(JOBS[ask.action], ask.refused)
   return ask.waiting ? waitingSaid(JOBS[ask.action], ask.waiting) : `${JOBS[ask.action]} is starting.`
 }
+
+const UNDER_WAY: Record<string, string> = { deploying: 'The deploy', destroying: 'The removal' }
+
+export const machineWaitSaid = (status: string, waits: MachineWait): string =>
+  `${UNDER_WAY[status] ?? 'Its work'} waits for ${waits.machine} to come online. It goes on when ${waits.machine} connects.`

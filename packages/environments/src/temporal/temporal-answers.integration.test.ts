@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import tls from 'node:tls';
 import protos from '@temporalio/proto';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { pacedBy } from '@koala/engine-core/probed';
 import { composeStep, runSteps } from '@koala/provision';
 import { fakeCommands, memoryReporter, stepFailureOf, type MemoryReporter } from '@koala/provision/testing';
 import { portToHandOn } from '@koala/engine-core/testing/ports';
@@ -95,7 +96,7 @@ async function answeredOnceOpened(port: number, before: () => Promise<void>): Pr
     await listening(systemInfoServer(1), port);
   };
   const reporter = memoryReporter();
-  await runSteps([composeStep({ id: 'temporal', title: 'Temporal', compose: { program: ['docker', 'compose'], files: [] }, answers: temporalAnswers(temporalOn(port)) })], { commands: running(), wait: { pause } }, reporter);
+  await runSteps([composeStep({ id: 'temporal', title: 'Temporal', compose: { program: ['docker', 'compose'], files: [] }, answers: temporalAnswers(temporalOn(port)) })], { commands: running(), probing: { pace: pacedBy(pause) } }, reporter);
   return { opened: () => opened, reporter };
 }
 
@@ -111,7 +112,7 @@ describe('whether Temporal answers over TLS to its own CA', () => {
 
   it('fails at once, saying why, when the server on its address shows a certificate another CA signed', async () => {
     const port = await listening(tls.createServer({ key: readFileSync(at('other-ca.key')), cert: readFileSync(at('other-ca.crt')) }));
-    const failure = await stepFailureOf(runSteps([composeStep({ id: 'temporal', title: 'Temporal', compose: { program: ['docker', 'compose'], files: [] }, answers: temporalAnswers(temporalOn(port)) })], { commands: running(), wait: { pause: async () => undefined } }, memoryReporter()));
+    const failure = await stepFailureOf(runSteps([composeStep({ id: 'temporal', title: 'Temporal', compose: { program: ['docker', 'compose'], files: [] }, answers: temporalAnswers(temporalOn(port)) })], { commands: running(), probing: { pace: pacedBy(async () => undefined) } }, memoryReporter()));
     expect(failure.why).toContain('Temporal\'s certificate is refused');
     expect(failure.why).toContain('self-signed certificate');
   });

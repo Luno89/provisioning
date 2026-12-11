@@ -68,6 +68,7 @@ import { releaseDecider } from '../../../../backend/src/releases/services/releas
 import { changesIn } from '../../../../backend/src/releases/services/repo-changes'
 import { testDataDir } from '../../../../backend/src/platform/testing/data-dir'
 import { runsActingAsTheirOwner } from '../../../../backend/src/engine/testing/run-grants'
+import { DependencyStates } from '../../../../backend/src/platform/services/DependencyStates'
 
 export interface PaperWorkflow {
   workflowType: string
@@ -278,7 +279,7 @@ export function releasesOf(site: Site, side: ProjectsSide): ReleasesSide {
   const clusterById = (id: string) => side.clusters.getByIdUnscoped(id)
   const how = async (project: ProjectMetadata) => releaseHowOf(project, await treeTypeOfProject(db.projects, project), true)
   const exposed: ReleasesSide['exposed'] = []
-  const releases = new OdooReleaseService({
+  const releases = new OdooReleaseService({ dependencies: new DependencyStates({ process: 'backend', described: ['mongo', 'temporal'] }),
     store: db,
     decide: releaseDecider({ trees: db.projects, changed: changesIn(gitea) }),
     runs: engineReleaseRuns({ runs: side.runs, client: () => side.temporal.client.workflow }),

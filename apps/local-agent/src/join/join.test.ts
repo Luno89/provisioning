@@ -1,5 +1,9 @@
+import { reopening } from '@koala/engine-core/reopening';
 import { describe, expect, it } from 'vitest';
+import { stoppingWith } from '@koala/engine-core/stops-with';
+import { argvOf, CommandFailed, type CommandRunner } from '@koala/provision';
 import { memoryReporter, type MemoryReporter } from '@koala/provision/testing';
+import { TAILSCALED_FAILED } from '@koala/provision';
 import { K3S_BINARY, K3S_MARKER, K3S_RESET, K3S_UNINSTALL } from '../machine-cluster.js';
 import { AGENT_DIR, archive, HOME, joinWorld, NODE, type World, type WorldOptions } from '../testing/join-world.js';
 import { runJoin, type JoinDeps } from './join.js';
@@ -55,7 +59,8 @@ async function join(world: World, argv: string[], answers: Record<string, boolea
     },
     rootReporter: () => root,
     every: () => ({ stop: () => undefined }),
-    followWait: { pause: async () => undefined },
+    followReopening: reopening(1),
+    rootReopening: reopening(1),
     ...more,
   });
   world.tick();
@@ -66,7 +71,7 @@ const statesOf = (root: MemoryReporter): string[] => root.reported.filter((entry
 
 describe('joining a fresh Linux machine with --yes', () => {
   it('joins root, the private network and installs k3s stopped, helm and the service, asking nothing, telling root each stage', async () => {
-    const world = machine({ files: { '/etc/os-release': UBUNTU }, executables: ['/usr/bin/systemctl'] });
+    const world = machine({ files: { '/etc/os-release': UBUNTU }, executables: ['/usr/bin/systemctl', '/usr/bin/journalctl'] });
     const ran = await join(world, ['--yes', 'the-code']);
     expect(ran.code, ran.said).toBe(0);
     expect(ran.asked).toEqual([]);
@@ -96,7 +101,7 @@ describe('joining a fresh Linux machine with --yes', () => {
     expect(world.executables.has(K3S_FIREWALL)).toBe(true);
     expect(world.files.get(K3S_MARKER)).toBe(`${pins.k3s.version}\n`);
     expect(world.files.get(K3S_BINARY)).toBe('k3s binary');
-    expect(world.files.get(K3S_SUDOERS)).toBe('ada ALL=(root) NOPASSWD: /usr/bin/systemctl start k3s, /usr/bin/systemctl stop k3s, /usr/local/bin/k3s-killall.sh, /usr/local/lib/koala/machine-uninstall.sh, /usr/local/lib/koala/machine-k3s-reset.sh\n');
+    expect(world.files.get(K3S_SUDOERS)).toBe('ada ALL=(root) NOPASSWD: /usr/bin/systemctl start k3s, /usr/bin/systemctl stop k3s, /usr/local/bin/k3s-killall.sh, /usr/local/lib/koala/machine-uninstall.sh, /usr/local/lib/koala/machine-k3s-reset.sh, /usr/bin/journalctl --unit k3s --follow --lines 1 --output json --no-pager\n');
     expect(world.modes.get(K3S_SUDOERS)).toBe(0o440);
     expect(world.files.get(`${HOME}/.local/share/koala/bin/helm`)).toBe(`${pins.helm.version}+g7bf0dd5`);
     expect(world.files.get(`${HOME}/.config/systemd/user/koala-machine.service`)).toContain(`ExecStart=${NODE} --use-system-ca ${AGENT_DIR}/agent.mjs\nWorkingDirectory=${HOME}/koala\n`);
@@ -105,21 +110,21 @@ describe('joining a fresh Linux machine with --yes', () => {
   });
 
   it('has k3s pull images through the caches it was given, beside root\'s registry', async () => {
-    const world = machine({ files: { '/etc/os-release': UBUNTU }, executables: ['/usr/bin/systemctl'] });
+    const world = machine({ files: { '/etc/os-release': UBUNTU }, executables: ['/usr/bin/systemctl', '/usr/bin/journalctl'] });
     const ran = await join(world, ['--yes', 'the-code', '--image-mirror', 'docker.io=http://127.0.0.1:5101']);
     expect(ran.code, ran.said).toBe(0);
     expect(world.files.get(K3S_REGISTRIES)).toBe('mirrors:\n  "docker.io":\n    endpoint:\n      - "http://127.0.0.1:5101"\n  "registry.root.test:5000":\n    endpoint:\n      - "http://registry.root.test:5000"\n');
   });
 
   it('writes the rule that lets the agent start k3s without a password even while sudo still keeps the password the person gave, which says yes to anything', async () => {
-    const world = machine({ files: { '/etc/os-release': UBUNTU }, executables: ['/usr/bin/systemctl'] });
+    const world = machine({ files: { '/etc/os-release': UBUNTU }, executables: ['/usr/bin/systemctl', '/usr/bin/journalctl'] });
     const ran = await join(world, ['--yes', 'the-code']);
     expect(ran.code, ran.said).toBe(0);
     expect(world.files.get(K3S_SUDOERS)).toContain('NOPASSWD: /usr/bin/systemctl start k3s');
   });
 
   it('asks sudo for the password once, and starts k3s never', async () => {
-    const world = machine({ files: { '/etc/os-release': UBUNTU }, executables: ['/usr/bin/systemctl'] });
+    const world = machine({ files: { '/etc/os-release': UBUNTU }, executables: ['/usr/bin/systemctl', '/usr/bin/journalctl'] });
     await join(world, ['--yes', 'the-code']);
     expect(world.ran().filter((line) => line.startsWith('sudo -v'))).toHaveLength(1);
     expect(world.ran().some((line) => !line.startsWith('sudo -k -n -l ') && /systemctl (enable|start|restart).*k3s/.test(line))).toBe(false);
@@ -127,7 +132,7 @@ describe('joining a fresh Linux machine with --yes', () => {
   });
 
   it('joins the private network with the key in a file only the person reads, never on the command line', async () => {
-    const world = machine({ executables: ['/usr/bin/systemctl'] });
+    const world = machine({ executables: ['/usr/bin/systemctl', '/usr/bin/journalctl'] });
     const ran = await join(world, ['--yes', '--no-cluster', 'the-code']);
     const up = world.ran().find((line) => line.startsWith('tailscale up'))!;
     expect(up).toMatch(/^tailscale up --login-server=https:\/\/mesh\.root\.test --auth-key=file:\/tmp\/koala-join-\d+\/mesh-key --accept-dns=false --force-reauth$/);
@@ -138,14 +143,30 @@ describe('joining a fresh Linux machine with --yes', () => {
   });
 
   it('stops, saying so, when Tailscale does not take the key root gave, rather than waiting for a machine that will never be online', async () => {
-    const world = machine({ tailscale: { installed: true, keyRefused: true }, executables: ['/usr/bin/systemctl'] });
+    const world = machine({ tailscale: { installed: true, keyRefused: true }, executables: ['/usr/bin/systemctl', '/usr/bin/journalctl'] });
     const ran = await join(world, ['--yes', '--no-cluster', 'the-code']);
     expect(ran.code).toBe(1);
     expect(ran.said).toContain('Tailscale is NeedsLogin after joining https://mesh.root.test, so the key was not taken');
   });
 
+  it('stops, saying tailscaled failed to start, when Tailscale it just installed never answers', async () => {
+    const world = machine({ files: { '/etc/os-release': UBUNTU }, executables: ['/usr/bin/systemctl', '/usr/bin/journalctl'], tailscale: { daemonFailed: true } });
+    const ran = await join(world, ['--yes', '--no-cluster', 'the-code']);
+    expect(ran.code).toBe(1);
+    expect(ran.said).toContain(TAILSCALED_FAILED);
+    expect(statesOf(ran.root)).toContain('tailscale failed');
+  });
+
+  it('stops, saying tailscaled failed to start, when Tailscale never answers after joining the private network', async () => {
+    const world = machine({ tailscale: { installed: true, daemonFailed: true }, executables: ['/usr/bin/systemctl', '/usr/bin/journalctl'] });
+    const ran = await join(world, ['--yes', '--no-cluster', 'the-code']);
+    expect(ran.code).toBe(1);
+    expect(ran.said).toContain(TAILSCALED_FAILED);
+    expect(statesOf(ran.root)).toContain('mesh failed');
+  });
+
   it('makes the person Tailscale\'s operator, the one thing of the mesh it asks sudo for, and joins the mesh as them', async () => {
-    const world = machine({ tailscale: { installed: true }, executables: ['/usr/bin/systemctl'] });
+    const world = machine({ tailscale: { installed: true }, executables: ['/usr/bin/systemctl', '/usr/bin/journalctl'] });
     const ran = await join(world, ['--yes', '--no-cluster', 'the-code']);
     expect(ran.code, ran.said).toBe(0);
     expect(world.sudo().filter((line) => line.startsWith('tailscale'))).toEqual(['tailscale set --operator=ada']);
@@ -155,7 +176,7 @@ describe('joining a fresh Linux machine with --yes', () => {
 
 describe('running the command again', () => {
   async function joinedTwice(between: (world: World) => void = () => undefined) {
-    const world = machine({ files: { '/etc/os-release': UBUNTU }, executables: ['/usr/bin/systemctl'] });
+    const world = machine({ files: { '/etc/os-release': UBUNTU }, executables: ['/usr/bin/systemctl', '/usr/bin/journalctl'] });
     await join(world, ['--yes', 'first-code']);
     between(world);
     const sudoBefore = world.sudo().length;
@@ -177,6 +198,20 @@ describe('running the command again', () => {
     ]);
   });
 
+  it('replaces an older sudoers rule missing a required command even when another NOPASSWD entry lets sudo -l succeed without a password', async () => {
+    const world = machine({
+      files: {
+        '/etc/os-release': UBUNTU,
+        '/etc/sudoers.d/koala-k3s': 'ada ALL=(root) NOPASSWD: /usr/bin/systemctl start k3s\n',
+      },
+      executables: ['/usr/bin/systemctl', '/usr/bin/journalctl'],
+    });
+    const ran = await join(world, ['--yes', 'first-code']);
+    expect(ran.code, ran.said).toBe(0);
+    expect(statesOf(ran.root)).toContain('k3s-sudo done');
+    expect(world.files.get('/etc/sudoers.d/koala-k3s')).toContain('/usr/local/lib/koala/machine-k3s-reset.sh');
+  });
+
   it('stops the agent that is running before it joins root again, so the agent never connects mid-join on the settings it rewrites, and starts it again at the end', async () => {
     const { world, again } = await joinedTwice();
     expect(world.agentRunningAtJoin).toEqual([false, false]);
@@ -192,7 +227,7 @@ describe('running the command again', () => {
   });
 
   it('restarts the service when machine.sh installed a newer agent since it started', async () => {
-    const world = machine({ executables: ['/usr/bin/systemctl'] });
+    const world = machine({ executables: ['/usr/bin/systemctl', '/usr/bin/journalctl'] });
     await join(world, ['--yes', '--no-cluster', 'first-code']);
     world.tick();
     world.files.set(`${AGENT_DIR}/bundle.sha256`, `${'b'.repeat(64)}\n`);
@@ -230,7 +265,7 @@ describe('running the command again', () => {
 
 describe('a machine with k3s of the person\'s own', () => {
   it('leaves it alone: no question, nothing of k3s installed or changed, no helm', async () => {
-    const world = machine({ executables: [K3S_BINARY, '/usr/bin/systemctl', '/usr/bin/nvidia-smi'], files: { '/etc/os-release': UBUNTU } });
+    const world = machine({ executables: [K3S_BINARY, '/usr/bin/systemctl', '/usr/bin/journalctl', '/usr/bin/nvidia-smi'], files: { '/etc/os-release': UBUNTU } });
     const ran = await join(world, ['the-code'], { 'Tailscale': true });
     expect(ran.code, ran.said).toBe(0);
     expect(ran.said).toContain('this machine already runs k3s of its own; Koala leaves it alone and runs no apps here');
@@ -244,7 +279,7 @@ describe('a machine with k3s of the person\'s own', () => {
 
 describe('asking the person', () => {
   it('asks y/N for each install, and the folder, unless --yes', async () => {
-    const world = machine({ executables: ['/usr/bin/systemctl', '/usr/bin/nvidia-smi'], files: { '/etc/os-release': UBUNTU } });
+    const world = machine({ executables: ['/usr/bin/systemctl', '/usr/bin/journalctl', '/usr/bin/nvidia-smi'], files: { '/etc/os-release': UBUNTU } });
     const ran = await join(world, ['the-code'], { 'Tailscale': true, 'Koala runs apps': true, 'This machine has an NVIDIA GPU': true });
     expect(ran.asked).toEqual([
       'Which folder may Koala work in?',
@@ -265,7 +300,7 @@ describe('asking the person', () => {
   });
 
   it('runs only the coding agents when the person declines k3s, saying how to add it later', async () => {
-    const world = machine({ tailscale: { installed: true }, executables: ['/usr/bin/systemctl'] });
+    const world = machine({ tailscale: { installed: true }, executables: ['/usr/bin/systemctl', '/usr/bin/journalctl'] });
     const ran = await join(world, ['the-code'], {});
     expect(ran.code, ran.said).toBe(0);
     expect(ran.said).toContain('without it Koala runs only your coding agents here; run this command again to add it');
@@ -286,7 +321,7 @@ describe('asking the person', () => {
 });
 
 describe('NVIDIA\'s CDI support on a machine with an NVIDIA GPU', () => {
-  const gpu = (osRelease: string, extra: Partial<WorldOptions> = {}) => machine({ executables: ['/usr/bin/systemctl', '/usr/bin/nvidia-smi', ...(extra.executables ?? [])], files: { '/etc/os-release': osRelease }, ...(extra.refuse ? { refuse: extra.refuse } : {}), ...(extra.downloads ? { downloads: extra.downloads } : {}) });
+  const gpu = (osRelease: string, extra: Partial<WorldOptions> = {}) => machine({ executables: ['/usr/bin/systemctl', '/usr/bin/journalctl', '/usr/bin/nvidia-smi', ...(extra.executables ?? [])], files: { '/etc/os-release': osRelease }, ...(extra.refuse ? { refuse: extra.refuse } : {}), ...(extra.downloads ? { downloads: extra.downloads } : {}) });
 
   it('on Debian or Ubuntu, adds NVIDIA\'s own repository under the pinned key and installs the pinned packages, then keeps its CDI spec fresh', async () => {
     const world = gpu(UBUNTU);
@@ -360,7 +395,7 @@ describe('a GPU whose driver is not installed', () => {
   const driverLines = (said: string): string[] => said.split('\n').map((line) => line.trim()).filter((line) => /driver/i.test(line));
 
   it('says which card is there without its driver, for NVIDIA and AMD alike, with no instructions, and joins anyway', async () => {
-    const world = machine({ files: { '/etc/os-release': UBUNTU }, executables: ['/usr/bin/systemctl'], pci: `${NOUVEAU_3090}\n${BARE_NAVI}` });
+    const world = machine({ files: { '/etc/os-release': UBUNTU }, executables: ['/usr/bin/systemctl', '/usr/bin/journalctl'], pci: `${NOUVEAU_3090}\n${BARE_NAVI}` });
     const ran = await join(world, ['--yes', 'the-code']);
     expect(ran.code, ran.said).toBe(0);
     expect(driverLines(ran.said)).toEqual([
@@ -370,14 +405,14 @@ describe('a GPU whose driver is not installed', () => {
   });
 
   it('says it cannot tell when lspci is not installed, rather than saying nothing', async () => {
-    const world = machine({ files: { '/etc/os-release': UBUNTU }, executables: ['/usr/bin/systemctl'], pci: false });
+    const world = machine({ files: { '/etc/os-release': UBUNTU }, executables: ['/usr/bin/systemctl', '/usr/bin/journalctl'], pci: false });
     const ran = await join(world, ['--yes', 'the-code']);
     expect(ran.code, ran.said).toBe(0);
     expect(driverLines(ran.said)).toEqual(['lspci is not installed here, so Koala cannot tell whether a GPU here is missing its driver']);
   });
 
   it('says nothing of drivers on a machine whose cards all have theirs', async () => {
-    const world = machine({ files: { '/etc/os-release': UBUNTU }, executables: ['/usr/bin/systemctl'], pci: card('NVIDIA Corporation [10de]', 'GA102 [GeForce RTX 3090] [2204]', 'nvidia') });
+    const world = machine({ files: { '/etc/os-release': UBUNTU }, executables: ['/usr/bin/systemctl', '/usr/bin/journalctl'], pci: card('NVIDIA Corporation [10de]', 'GA102 [GeForce RTX 3090] [2204]', 'nvidia') });
     const ran = await join(world, ['--yes', 'the-code']);
     expect(driverLines(ran.said)).toEqual([]);
   });
@@ -385,7 +420,7 @@ describe('a GPU whose driver is not installed', () => {
 
 describe('a join that fails', () => {
   it('says where and why, tells root the same why, and installs nothing from a download that is not the one Koala pins', async () => {
-    const world = machine({ executables: ['/usr/bin/systemctl'], downloads: { ...DOWNLOADS, [pins.k3s.url('amd64')]: 'tampered' } });
+    const world = machine({ executables: ['/usr/bin/systemctl', '/usr/bin/journalctl'], downloads: { ...DOWNLOADS, [pins.k3s.url('amd64')]: 'tampered' } });
     const ran = await join(world, ['--yes', 'the-code']);
     expect(ran.code).toBe(1);
     expect(ran.said).toContain(`failed: k3s ${pins.k3s.version} from ${pins.k3s.url('amd64')} is not the one Koala pins (its sha256 differs); nothing was installed`);
@@ -425,7 +460,7 @@ describe('a join that fails', () => {
   });
 
   it('installs nothing of k3s when Tailscale gives the machine no private address', async () => {
-    const world = machine({ tailscale: { installed: true, noAddress: true }, executables: ['/usr/bin/systemctl'] });
+    const world = machine({ tailscale: { installed: true, noAddress: true }, executables: ['/usr/bin/systemctl', '/usr/bin/journalctl'] });
     const ran = await join(world, ['--yes', 'the-code'], {});
     expect(ran.code).toBe(1);
     expect(ran.said).toContain('Tailscale gives this machine no private address, so Koala could not reach its cluster');
@@ -433,11 +468,65 @@ describe('a join that fails', () => {
   });
 });
 
+describe('a join that ends on this machine before it finishes', () => {
+  it('stops the command running when it is stopped on this machine, tells root the stage it stopped in, naming the signal, and runs no step after', async () => {
+    const world = machine({ files: { '/etc/os-release': UBUNTU }, executables: ['/usr/bin/systemctl', '/usr/bin/journalctl'] });
+    const told = memoryReporter();
+    let stop: (signal: string) => void = () => undefined;
+    let inK3s = false;
+    let killed = false;
+    let released = false;
+    const commands: CommandRunner = {
+      run: async (command, progress) => {
+        if (!inK3s || !command.sudo) return world.commands.run(command, progress);
+        inK3s = false;
+        const stopping = stoppingWith();
+        if (!stopping) throw new Error('the step\'s command was started outside the join\'s stop');
+        const ended = new Promise<never>((_, fail) => { stopping.addEventListener('abort', () => { killed = true; fail(new CommandFailed(argvOf(command), { signal: 'SIGKILL' }, [])); }, { once: true }); });
+        stop('SIGHUP');
+        return ended;
+      },
+    };
+    const ran = await join(world, ['--yes', 'the-code'], {}, {
+      commands,
+      onStop: (stopped) => { stop = stopped; return () => { released = true; }; },
+      rootReporter: () => ({ ...told, started: async (step) => { await told.started(step); if (step.id === 'k3s') inK3s = true; } }),
+    });
+    expect(ran.code).toBe(130);
+    expect(killed).toBe(true);
+    expect(ran.said).toContain('stopped: the join was stopped on this machine (SIGHUP) before it finished');
+    expect(statesOf(told).slice(-2)).toEqual(['k3s started', 'k3s failed']);
+    expect(told.reported.at(-1)).toMatchObject({ kind: 'failed', id: 'k3s', why: 'the join was stopped on this machine (SIGHUP) before it finished' });
+    expect(world.files.has(`${HOME}/.local/share/koala/bin/helm`)).toBe(false);
+    expect(released).toBe(true);
+  });
+
+  it('ends before any step starts when it is stopped while it plans, telling root nothing', async () => {
+    const world = machine({ files: { '/etc/os-release': UBUNTU }, executables: ['/usr/bin/systemctl', '/usr/bin/journalctl'] });
+    const ran = await join(world, ['--yes', 'the-code'], {}, { onStop: (stopped) => { stopped('SIGINT'); return () => undefined; } });
+    expect(ran.code).toBe(130);
+    expect(ran.root.reported).toEqual([]);
+    expect(world.joins).toEqual([]);
+  });
+
+  it('tells root it stopped after the stage it last finished, with why, when an error of its own ends it once the code was used', async () => {
+    const world = machine({ files: { '/etc/os-release': UBUNTU }, executables: ['/usr/bin/systemctl', '/usr/bin/journalctl'] });
+    const host = { ...world.host, writeOwn: async (file: string, content: string, mode: number) => {
+      if (content.includes('agentsNotSetUp')) throw new Error('no space left on device');
+      await world.host.writeOwn(file, content, mode);
+    } };
+    const ran = await join(world, ['--yes', 'the-code'], {}, { host }, async () => { throw new Error('npm is not installed'); });
+    expect(ran.code).toBe(1);
+    expect(ran.said).toContain('stopped: no space left on device');
+    expect(ran.root.reported.at(-1)).toMatchObject({ kind: 'failed', id: 'helm', why: expect.stringMatching(/^after .+ was done, the join stopped: no space left on device$/) as unknown });
+  });
+});
+
 describe('the settings this machine kept from its last join', () => {
   const SETTINGS = `${HOME}/.config/koala/machine.json`;
 
   it('stops at the join, naming the file, why and what to do, and makes no machine, when they are not the settings Koala writes', async () => {
-    const world = machine({ tailscale: { installed: true }, executables: ['/usr/bin/systemctl'], files: { [SETTINGS]: 'not what Koala writes' } });
+    const world = machine({ tailscale: { installed: true }, executables: ['/usr/bin/systemctl', '/usr/bin/journalctl'], files: { [SETTINGS]: 'not what Koala writes' } });
     const ran = await join(world, ['--yes', '--no-cluster', 'the-code']);
     expect(ran.code).toBe(1);
     expect(ran.said).toContain(`failed: ${SETTINGS} is not the settings Koala writes (`);
@@ -474,7 +563,7 @@ describe('setting up the coding agents', () => {
   const SETTINGS = `${HOME}/.config/koala/machine.json`;
 
   it('still joins when it fails, keeping why in the machine\'s settings for its agent to report, not as a warning', async () => {
-    const world = machine({ tailscale: { installed: true }, executables: ['/usr/bin/systemctl'] });
+    const world = machine({ tailscale: { installed: true }, executables: ['/usr/bin/systemctl', '/usr/bin/journalctl'] });
     const ran = await join(world, ['--yes', '--no-cluster', 'the-code'], {}, {}, async () => { throw new Error('the ACP registry could not be reached'); });
     expect(ran.code, ran.said).toBe(0);
     expect(statesOf(ran.root)).toContain('service done');
@@ -484,7 +573,7 @@ describe('setting up the coding agents', () => {
   });
 
   it('forgets the failure once running the command again sets them up', async () => {
-    const world = machine({ tailscale: { installed: true }, executables: ['/usr/bin/systemctl'] });
+    const world = machine({ tailscale: { installed: true }, executables: ['/usr/bin/systemctl', '/usr/bin/journalctl'] });
     await join(world, ['--yes', '--no-cluster', 'first-code'], {}, {}, async () => { throw new Error('the ACP registry could not be reached'); });
     expect(JSON.parse(world.files.get(SETTINGS)!)).toHaveProperty('agentsNotSetUp');
     const again = await join(world, ['--yes', '--no-cluster', 'second-code']);
@@ -510,7 +599,7 @@ describe('following root putting Koala on the machine it joined', () => {
       controller.close();
     },
   }), { status: 200, headers: { 'content-type': 'text/event-stream' } });
-  const linux = (following: WorldOptions['following']) => machine({ files: { '/etc/os-release': UBUNTU }, executables: ['/usr/bin/systemctl'], ...(following ? { following } : {}) });
+  const linux = (following: WorldOptions['following']) => machine({ files: { '/etc/os-release': UBUNTU }, executables: ['/usr/bin/systemctl', '/usr/bin/journalctl'], ...(following ? { following } : {}) });
   const lastLine = (said: string): string => said.trimEnd().split('\n').at(-1)!.trim();
 
   it('prints each stage and line root records, with the machine\'s own token, ending when Koala is ready', async () => {

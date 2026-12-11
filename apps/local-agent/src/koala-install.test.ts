@@ -1,12 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 import { createHash } from 'node:crypto';
+import { reopening } from '@koala/engine-core/reopening';
+import { mkdtempSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { KOALA_INSTALL_PROGRESS, koalaInstallProgressPath } from '@koala/engine-core/koala-install';
 import { progressOf } from '@koala/engine-core/machine-progress';
 import { INPUTS_VALUE, SETUP_LABEL } from '@koala/provision';
 import { scriptedRollout, type Snapshot } from '@koala/provision/testing';
 import { K3S_BINARY, K3S_MARKER, type KoalaHeld, type MachineHost } from './machine-cluster.js';
-import { installKoala, koalaPlacements, koalaUrlOf, koalaValues, placedFrom, type PlacedKoala } from './koala-install.js';
+import { IdleGate } from './idle-gate.js';
+import { AGENT_STOPPED, installKoala, installNotesAt, koalaPlacements, koalaUrlOf, koalaValues, placedFrom, type InstallNotes, type PlacedKoala } from './koala-install.js';
 
 const CHART = Buffer.from('a chart');
 const PLACED: PlacedKoala = {
@@ -26,7 +31,13 @@ const rolledOut = (ready: boolean) => ({ items: [
 function machine(rounds: Snapshot[][] = [[rolledOut(false), rolledOut(true)]]) {
   const host = mock<MachineHost>();
   const rollout = scriptedRollout(rounds);
-  host.follow.mockImplementation(async (_file, args, heard) => rollout.watch(args.find((arg) => arg.startsWith('--raw='))!.slice('--raw='.length), heard));
+  host.follow.mockImplementation(async (_file, args, heard) => {
+    if (args.includes('journalctl')) {
+      let stop = (): void => undefined;
+      return { stop: () => stop(), ended: new Promise((resolve) => { stop = () => resolve({ code: 143, stderr: '' }); }) };
+    }
+    return rollout.watch(args.find((arg) => arg.startsWith('--raw='))!.slice('--raw='.length), heard);
+  });
   host.metricsClient.mockResolvedValue('/home/bo/.config/koala/metrics-client.json');
   const ran: string[][] = [];
   let state = 'inactive';
@@ -74,8 +85,9 @@ function root(chart = CHART, answer: (body: Record<string, unknown>) => Response
   return { fetchImpl, heard };
 }
 
-const noPause = { pause: async () => undefined };
-const deps = (host: MachineHost, fetchImpl: typeof fetch, more: Record<string, unknown> = {}) => ({ cluster: host, helm: HELM, fetch: fetchImpl, token: async () => 'key-token', say: () => undefined, wait: noPause, ...more });
+const noteFile = (): string => join(mkdtempSync(join(tmpdir(), 'koala-install-notes-')), 'koala-installing');
+const notesHere = (): InstallNotes => installNotesAt(noteFile());
+const deps = (host: MachineHost, fetchImpl: typeof fetch, more: Record<string, unknown> = {}) => ({ cluster: host, notes: notesHere(), gate: new IdleGate(), helm: HELM, fetch: fetchImpl, token: async () => 'key-token', say: () => undefined, reopening: reopening(1), ...more });
 const said = (heard: Array<{ body: Record<string, unknown> }>) => heard.map(({ body }) => [body.stage, body.state, body.line ?? body.why ?? body.url].filter((part) => part !== undefined).join(' '));
 
 describe('putting Koala on this machine', () => {
@@ -231,5 +243,136 @@ describe('root stopping Koala on this machine', () => {
     while (!newer) await new Promise((done) => setImmediate(done));
     await newer;
     expect(lines.filter((line) => line === STOPPED_LINE)).toHaveLength(2);
+  });
+});
+
+describe('an install that ends on this machine before root hears how', () => {
+  const NOTED = { installId: PLACED.installId, instanceId: PLACED.instanceId, rootUrl: PLACED.rootUrl, stage: 'koala', title: 'Putting Koala on this machine' };
+
+  it('keeps a note of the stage it is at while it works, and lets it go once root heard how it ended, done or failed', async () => {
+    const notes = notesHere();
+    const seen: unknown[] = [];
+    const { host } = machine();
+    const { fetchImpl } = root(CHART, (body) => {
+      if (body.stage === 'chart' && body.state === 'started') void notes.read().then((note) => seen.push(note));
+      return undefined;
+    });
+    await installKoala(PLACED, deps(host, fetchImpl, { notes }));
+    expect(seen).toEqual([{ ...NOTED, stage: 'chart', title: 'Fetching Koala\'s chart from root' }]);
+    expect(await notes.read()).toBeUndefined();
+    await installKoala(PLACED, deps(machine().host, root(Buffer.from('something else')).fetchImpl, { notes }));
+    expect(await notes.read()).toBeUndefined();
+  });
+
+  it('tells root at once that it failed at the stage it was at, with why, when it ends with an error that is not a stage failing', async () => {
+    const notes = notesHere();
+    const { host } = machine();
+    host.holdKoala.mockRejectedValue(new Error('no space left on device'));
+    const { fetchImpl, heard } = root();
+    await installKoala(PLACED, deps(host, fetchImpl, { notes }));
+    expect(heard.at(-1)?.body).toEqual({ stage: 'cluster', title: 'Starting this machine\'s cluster', state: 'failed', why: 'Koala could not be put on this machine: no space left on device' });
+    expect(await notes.read()).toBeUndefined();
+  });
+
+  it('tells root, on connecting, that the install it was working on when its agent stopped ended at that stage, and lets the note go', async () => {
+    const notes = notesHere();
+    await notes.write(NOTED);
+    const { host, ran } = machine();
+    const { fetchImpl, heard } = root();
+    await koalaPlacements(deps(host, fetchImpl, { notes })).connected();
+    expect(heard.map(({ body }) => body)).toEqual([{ stage: 'koala', title: 'Putting Koala on this machine', state: 'failed', why: AGENT_STOPPED }]);
+    expect(ran).toEqual([]);
+    expect(await notes.read()).toBeUndefined();
+  });
+
+  it('tells root the noted install ended rather than starting it again when root asks for it again, and starts nothing for it after', async () => {
+    const notes = notesHere();
+    await notes.write({ ...NOTED, why: 'Koala could not be put on this machine: no space left on device' });
+    const { host, ran } = machine();
+    const { fetchImpl, heard } = root();
+    const placements = koalaPlacements(deps(host, fetchImpl, { notes }));
+    expect(placements.place(PLACED)).toBe(true);
+    await placements.connected();
+    expect(placements.place(PLACED)).toBe(true);
+    await placements.connected();
+    expect(heard.map(({ body }) => body)).toEqual([{ stage: 'koala', title: 'Putting Koala on this machine', state: 'failed', why: 'Koala could not be put on this machine: no space left on device' }]);
+    expect(ran).toEqual([]);
+  });
+
+  it('lets the note go without a word when root already holds how that install ended', async () => {
+    const notes = notesHere();
+    await notes.write(NOTED);
+    const lines: string[] = [];
+    const { fetchImpl } = root(CHART, () => new Response('that install has ended failed', { status: 409 }));
+    await koalaPlacements(deps(machine().host, fetchImpl, { notes, say: (line: string) => lines.push(line) })).connected();
+    expect(await notes.read()).toBeUndefined();
+    expect(lines).toEqual([]);
+  });
+});
+
+describe('the note an install keeps on this machine', () => {
+  const UNREAD = 'this machine\'s agent could not read its note of install install-7; it is marked failed';
+
+  it('is written whole and readable only by this machine\'s person', async () => {
+    const file = noteFile();
+    const modes: number[] = [];
+    const { fetchImpl } = root(CHART, (body) => {
+      if (body.stage === 'chart' && body.state === 'started') modes.push(statSync(file).mode & 0o777);
+      return undefined;
+    });
+    await installKoala(PLACED, deps(machine().host, fetchImpl, { notes: installNotesAt(file) }));
+    expect(modes).toEqual([0o600]);
+  });
+
+  it('when it cannot be read, tells root the install root asks for failed, saying so, removes it, and blocks no later install', async () => {
+    const file = noteFile();
+    writeFileSync(file, '{"installId": "insta');
+    const { host, ran } = machine([[rolledOut(true)]]);
+    const { fetchImpl, heard } = root();
+    const eitherInstall = ((url: string | URL | Request, init?: RequestInit) => fetchImpl(String(url).replace('install-8', 'install-7'), init)) as typeof fetch;
+    const placements = koalaPlacements(deps(host, eitherInstall, { notes: installNotesAt(file) }));
+    expect(placements.place(PLACED)).toBe(true);
+    await placements.connected();
+    expect(heard.map(({ body }) => body)).toEqual([{ stage: 'cluster', title: 'Starting this machine\'s cluster', state: 'failed', why: UNREAD }]);
+    expect(ran).toEqual([]);
+    expect(() => statSync(file)).toThrow();
+    expect(placements.place({ ...PLACED, installId: 'install-8' })).toBe(true);
+    await placements.connected();
+    expect(ran.some(([file2, verb]) => file2 === HELM && verb === 'upgrade')).toBe(true);
+  });
+
+  it('never stops root hearing why an install ended when the note itself cannot be written', async () => {
+    const blocked = noteFile();
+    writeFileSync(blocked, 'a file where the note\'s folder would be');
+    const { host } = machine();
+    host.holdKoala.mockRejectedValue(new Error('no space left on device'));
+    const { fetchImpl, heard } = root();
+    await installKoala(PLACED, deps(host, fetchImpl, { notes: installNotesAt(join(blocked, 'koala-installing')) }));
+    expect(heard.at(-1)?.body).toEqual({ stage: 'cluster', title: 'Starting this machine\'s cluster', state: 'failed', why: 'Koala could not be put on this machine: no space left on device' });
+  });
+
+  it('holds the machine busy while Koala is put on it, so the agent never updates itself mid-install', async () => {
+    const gate = new IdleGate();
+    const busy: string[][] = [];
+    const { fetchImpl } = root(CHART, (body) => {
+      if (body.stage === 'chart' && body.state === 'started') busy.push(gate.busyWith());
+      return undefined;
+    });
+    const placements = koalaPlacements(deps(machine([[rolledOut(true)]]).host, fetchImpl, { gate }));
+    placements.place(PLACED);
+    await placements.connected();
+    expect(busy).toEqual([['putting Koala on this machine']]);
+    expect(gate.idle).toBe(true);
+  });
+
+  it('lets the note go without telling root when the install reached its end before the agent stopped', async () => {
+    const notes = notesHere();
+    await notes.write({ installId: PLACED.installId, instanceId: PLACED.instanceId, rootUrl: PLACED.rootUrl, stage: 'koala', title: 'Putting Koala on this machine' });
+    const { host } = machine();
+    host.heldKoala.mockResolvedValue({ instanceId: PLACED.instanceId, installId: PLACED.installId, readyAt: '2026-11-05T10:00:00.000Z' });
+    const { fetchImpl, heard } = root();
+    await koalaPlacements(deps(host, fetchImpl, { notes })).connected();
+    expect(heard).toEqual([]);
+    expect(await notes.read()).toBeUndefined();
   });
 });

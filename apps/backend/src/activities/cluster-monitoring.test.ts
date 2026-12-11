@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 import type { ClusterAccess, InfrastructureService, Reach } from '../infrastructure/index.js';
-import { ROLLOUT_KINDS } from '@koala/provision';
+import { scriptedRollout, type Snapshot } from '@koala/provision/testing';
 import { METRICS_CLIENT_SECRET } from '@koala/engine-core/root-client';
 import { koalaClusterMonitoring, METRICS_SECRET_MISSING, MONITORING_CHARTS } from '../monitoring/lib/cluster-monitoring.js';
 import { installClusterMonitoring } from './cluster-monitoring.js';
@@ -12,7 +12,7 @@ const SENDING = { url: 'http://100.64.0.7:30320/api/machines/metrics', tokenUrl:
 const DESK: Reach = { clusterId: 'machine-desk', kind: 'machine', kubeconfig: 'apiVersion: v1' };
 const OWN: Reach = { clusterId: 'machine-desk', kind: 'koala' };
 
-function cluster(seen: { operator: boolean; blackbox: boolean; rolled?: (namespace: string) => unknown[]; charts?: Record<string, string>; telemetry?: boolean; namespaces?: string[]; metricsSecret?: false }) {
+function cluster(seen: { operator: boolean; blackbox: boolean; rollouts?: Snapshot[][]; charts?: Record<string, string>; telemetry?: boolean; namespaces?: string[]; metricsSecret?: false }) {
   const access = mock<ClusterAccess>();
   const reached: Reach[] = [];
   access.kubectl.mockImplementation(async (target, args) => {
@@ -21,7 +21,6 @@ function cluster(seen: { operator: boolean; blackbox: boolean; rolled?: (namespa
     if (args[0] === 'get' && args[1] === 'service') return (args[2] === 'blackbox-exporter' && seen.blackbox) || (seen.telemetry && (args[2] === 'otel-collector' || args[2] === 'tempo')) ? `service/${args[2]}` : '';
     if (args[0] === 'get' && args[1] === 'namespaces') return JSON.stringify({ items: (seen.namespaces ?? ['default', 'kube-system']).map((name) => ({ apiVersion: 'v1', kind: 'Namespace', metadata: { name } })) });
     if (args[0] === 'get' && args[1] === 'secret') return seen.metricsSecret === false ? '' : `secret/${args[2]}`;
-    if (args[0] === 'get' && args[1] === ROLLOUT_KINDS) return JSON.stringify({ items: seen.rolled?.(args[3]!) ?? [] });
     return '';
   });
   access.apply.mockResolvedValue('');
@@ -31,9 +30,14 @@ function cluster(seen: { operator: boolean; blackbox: boolean; rolled?: (namespa
     return '';
   });
   access.kubeconfigOf.mockImplementation(async (target) => `/clusters/kubeconfig-${(target as Reach).kind}`);
+  const rollout = scriptedRollout(seen.rollouts ?? [[{ items: [] }]]);
+  access.chartCluster.mockImplementation((target) => {
+    reached.push(target as Reach);
+    return { ...rollout, helm: async () => '' };
+  });
   const terraform = mock<InfrastructureService>();
   terraform.deploy.mockResolvedValue(undefined as never);
-  return { access, infra: terraform, reached };
+  return { access, infra: terraform, reached, rollout };
 }
 
 describe('monitoring a machine\'s cluster', () => {
@@ -113,31 +117,33 @@ describe('monitoring a cluster that cannot be reached', () => {
 });
 
 describe('waiting for the monitoring to run', () => {
-  const exporter = (available: number) => ({ kind: 'Deployment', metadata: { name: 'blackbox-exporter', generation: 1, annotations: { 'deployment.kubernetes.io/revision': '1' } }, spec: { replicas: 1 }, status: { observedGeneration: 1, replicas: 1, updatedReplicas: 1, availableReplicas: available } });
-  const set = { kind: 'ReplicaSet', metadata: { name: 'blackbox-exporter-1', annotations: { 'deployment.kubernetes.io/revision': '1' }, ownerReferences: [{ kind: 'Deployment', name: 'blackbox-exporter' }] } };
-  const pod = (state: Record<string, unknown>) => ({ kind: 'Pod', metadata: { name: 'blackbox-exporter-1-a', ownerReferences: [{ kind: 'ReplicaSet', name: 'blackbox-exporter-1' }] }, status: { phase: 'Running', containerStatuses: [{ name: 'c', ...state }] } });
+  const exporter = (available: number) => ({ kind: 'Deployment', metadata: { name: 'blackbox-exporter', namespace: 'monitoring', generation: 1, annotations: { 'deployment.kubernetes.io/revision': '1' } }, spec: { replicas: 1 }, status: { observedGeneration: 1, replicas: 1, updatedReplicas: 1, availableReplicas: available } });
+  const set = { kind: 'ReplicaSet', metadata: { name: 'blackbox-exporter-1', namespace: 'monitoring', annotations: { 'deployment.kubernetes.io/revision': '1' }, ownerReferences: [{ kind: 'Deployment', name: 'blackbox-exporter' }] } };
+  const pod = (state: Record<string, unknown>) => ({ kind: 'Pod', metadata: { name: 'blackbox-exporter-1-a', namespace: 'monitoring', ownerReferences: [{ kind: 'ReplicaSet', name: 'blackbox-exporter-1' }] }, status: { phase: 'Running', containerStatuses: [{ name: 'c', ...state }] } });
+  const starting = { items: [exporter(0), set, pod({ ready: false, state: { waiting: { reason: 'ContainerCreating' } } })] };
+  const running = { items: [exporter(1), set, pod({ ready: true, state: { running: {} } })] };
 
-  it('reads the namespaces each part installs into once Terraform is done, and ends when everything there has rolled out', async () => {
-    let reads = 0;
-    const steps = cluster({ operator: false, blackbox: false, rolled: (namespace) => (namespace === 'monitoring' && (reads += 1) < 3 ? [exporter(0), set, pod({ ready: false, state: { waiting: { reason: 'ContainerCreating' } } })] : [exporter(1), set, pod({ ready: true, state: { running: {} } })]) });
-    await installClusterMonitoring(steps, { physicalName: 'shop-box', reach: DESK }, {}, async () => undefined);
-    const watched = steps.access.kubectl.mock.calls.filter(([, args]) => args[1] === ROLLOUT_KINDS).map(([, args]) => args[3]);
+  it('watches the namespaces each part installs into once Terraform is done, and ends when everything there has rolled out', async () => {
+    const steps = cluster({ operator: false, blackbox: false, rollouts: [[starting], [starting, running]] });
+    const told: string[] = [];
+    await installClusterMonitoring(steps, { physicalName: 'shop-box', reach: DESK }, { report: (line) => told.push(line) });
+    const watched = steps.rollout.listed.map((path) => path.split('/namespaces/')[1]?.split('/')[0]);
     expect(new Set(watched)).toEqual(new Set(['monitoring', 'traefik']));
-    expect(reads).toBeGreaterThanOrEqual(3);
+    expect(told).toContain('the monitoring of shop-box waits: deployment/blackbox-exporter has 0 of 1 available');
+    expect(steps.infra.deploy.mock.calls.map(([name]) => name)).toEqual(['shop-box', 'shop-box-observability']);
   });
 
   it('tells whoever follows it what it installs and each line the watch says while it waits', async () => {
-    let reads = 0;
-    const steps = cluster({ operator: false, blackbox: false, rolled: (namespace) => (namespace === 'monitoring' && (reads += 1) < 2 ? [exporter(0), set, pod({ ready: false, state: { waiting: { reason: 'ContainerCreating' } } })] : [exporter(1), set, pod({ ready: true, state: { running: {} } })]) });
+    const steps = cluster({ operator: false, blackbox: false, rollouts: [[starting], [starting, running]] });
     const told: string[] = [];
-    await installClusterMonitoring(steps, koalaClusterMonitoring(false, OWN), { report: (line) => told.push(line) }, async () => undefined);
+    await installClusterMonitoring(steps, koalaClusterMonitoring(false, OWN), { report: (line) => told.push(line) });
     expect(told[0]).toBe('machine-desk has no monitoring yet; installing cluster and observability');
     expect(told.filter((line) => line.startsWith('the monitoring of machine-desk waits: '))).toHaveLength(1);
   });
 
   it('fails the install, saying why, once something it made can never run', async () => {
-    const steps = cluster({ operator: false, blackbox: false, rolled: (namespace) => (namespace === 'monitoring' ? [exporter(0), set, pod({ ready: false, state: { waiting: { reason: 'ImagePullBackOff' } } })] : []) });
-    await expect(installClusterMonitoring(steps, { physicalName: 'shop-box', reach: DESK }, {}, async () => undefined))
+    const steps = cluster({ operator: false, blackbox: false, rollouts: [[{ items: [exporter(0), set, pod({ ready: false, state: { waiting: { reason: 'ImagePullBackOff' } } })] }]] });
+    await expect(installClusterMonitoring(steps, { physicalName: 'shop-box', reach: DESK }))
       .rejects.toThrow('the monitoring of shop-box cannot finish: blackbox-exporter-1-a: ImagePullBackOff');
     expect(steps.infra.deploy.mock.calls.map(([name]) => name)).toEqual(['shop-box']);
   });

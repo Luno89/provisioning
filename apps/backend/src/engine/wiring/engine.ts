@@ -60,7 +60,7 @@ import { runCancelledVia } from '../../engine-host/temporal/run-cancellation.js'
 import { BENCH_IDLE_WORKFLOW, CONVERSATION_CONCLUSION_WORKFLOW, DEFAULT_ENGINE_TASK_QUEUE, benchIdleId, conversationConclusionId, treeOfGroveRun, workflowOfRun } from '../../engine-host/temporal/contracts.js';
 import { MCP_SERVER_TEMPLATES } from '../../extensions/mcp/templates.js';
 import { buildWebTools, type WebToolsPlace } from './web-tools.js';
-import type { Mounts } from '../../platform/index.js';
+import type { DependencyWaits, Mounts } from '../../platform/index.js';
 import { proceduresRouter } from '../routes/procedures.js';
 import { engineRouter } from '../routes/engine.js';
 import { engineToolsRouter } from '../routes/engine-tools.js';
@@ -258,6 +258,7 @@ export interface EngineWiringDeps {
   port: number;
   registry: RegistryHosts | { none: string };
   webTools: WebToolsPlace;
+  dependencies: DependencyWaits;
   memoryIndex: MemoryIndexReach | Off;
   role: RoleConfig;
   dataKey: SecretKey;
@@ -397,6 +398,7 @@ export async function wireEngine(deps: EngineWiringDeps): Promise<EngineWiring> 
     agents: async (ownerId: string) => (await draftRegistry.agents(ownerId)).map((agent) => agent.slug),
     procedures: async (ownerId: string) => (await engineRegistry.procedures(ownerId)).map((procedure) => procedure.id),
     store: db.checks,
+    dependencies: deps.dependencies,
     grants: core.runGrants,
     principal: async (ownerId: string) => principalOf((await db.accounts.getUserById(ownerId)) ?? { id: ownerId }, claimSettingsFrom(deps.role)),
     onFinished: async (run) => { await bench.service?.finished(run); },

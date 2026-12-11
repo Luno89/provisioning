@@ -75,18 +75,28 @@ export function codeCommitOf(repo: string, commit: string): string {
 
 const RELATIVE_IMPORT = /(?:from|import)\s*\(?\s*['"](\.{1,2}\/[^'"]+)['"]/g;
 
+export function importCandidates(fromFile: string, specifier: string): string[] {
+  const base = posix.normalize(posix.join(posix.dirname(fromFile), specifier));
+  if (base.endsWith('.js')) return [base.replace(/\.js$/, '.ts'), base.replace(/\.js$/, '.tsx'), base.replace(/\.js$/, '.mjs'), base];
+  if (/\.(?:ts|tsx|mjs|cjs|json)$/.test(base)) return [base];
+  return [`${base}.ts`, `${base}.tsx`, `${base}.mjs`, `${base}.js`, `${base}.json`, `${base}/index.ts`, `${base}/index.tsx`, `${base}/index.js`];
+}
+
 function reachedFrom(repo: string, commit: string, entry: string): Set<string> {
   const reached = new Set<string>();
   const waiting = [entry];
+  const readAt = (file: string): string | undefined => {
+    try { return gitOut(repo, ['show', `${commit}:${file}`]); } catch { return undefined; }
+  };
   while (waiting.length) {
     const file = waiting.pop()!;
     if (reached.has(file)) continue;
-    let text: string;
-    try { text = gitOut(repo, ['show', `${commit}:${file}`]); } catch { continue; }
+    const text = readAt(file);
+    if (text === undefined) continue;
     reached.add(file);
     for (const found of text.matchAll(RELATIVE_IMPORT)) {
-      const target = posix.normalize(posix.join(posix.dirname(file), found[1]!)).replace(/\.js$/, '.ts');
-      waiting.push(target);
+      const resolved = importCandidates(file, found[1]!).find((candidate) => reached.has(candidate) || readAt(candidate) !== undefined);
+      if (resolved && !reached.has(resolved)) waiting.push(resolved);
     }
   }
   return reached;
@@ -168,8 +178,13 @@ export const releaseKey = (): string => process.env.KOALA_RELEASE_KEY ?? join(ho
 
 export const readIfThere = (file: string): string | undefined => (existsSync(file) ? readFileSync(file, 'utf8') : undefined);
 
+export function signersAt(repo: string, release: string): string | undefined {
+  const shown = spawnSync('git', ['show', `refs/tags/${release}:${RELEASE_SIGNERS}`], { cwd: repo, encoding: 'utf8' });
+  return shown.status === 0 ? shown.stdout : undefined;
+}
+
 export function tagSignatureProblem(repo: string, tag: string): string | undefined {
-  const checked = spawnSync('bash', [VERIFY_RELEASE, 'tag', repo, tag], { encoding: 'utf8', env: { ...process.env, RELEASE_SIGNERS: join(repo, RELEASE_SIGNERS) } });
+  const checked = spawnSync('bash', [VERIFY_RELEASE, 'after', repo, tag], { encoding: 'utf8' });
   return checked.status === 0 ? undefined : checked.stderr.trim() || `verify-release.sh ended with ${checked.status}`;
 }
 
@@ -376,22 +391,25 @@ async function runInWorld(repo: string, commit: string, entry: RoundEntry, env: 
   let unbuilt: string | undefined;
   let recorded: string | undefined;
   try {
-    recorded = holding.recorded.exec(await untilFileSays(holderLog, holding.recorded, ended))?.[1];
-  } catch (err) {
-    unbuilt = (err as Error).message;
-  }
-  for (let next = nextInWorld(entry, results, unbuilt); next; next = nextInWorld(entry, results, unbuilt)) {
-    if (next.notRun !== undefined || recorded === undefined) {
-      const why = next.notRun ?? `world ${world}'s holder named no record`;
-      console.log(`━━ ✗ ${next.step.name} not run: ${why}`);
-      results.push({ step: next.step, passed: false, minutes: 0, seconds: 0, log: holderLog, notRun: why });
-      continue;
+    try {
+      recorded = holding.recorded.exec(await untilFileSays(holderLog, holding.recorded, ended))?.[1];
+    } catch (err) {
+      unbuilt = (err as Error).message;
     }
-    results.push(await runLogged(repo, commit, next.step, { ...env, [holding.variable]: recorded }, logOf(next.step.script)));
+    for (let next = nextInWorld(entry, results, unbuilt); next; next = nextInWorld(entry, results, unbuilt)) {
+      if (next.notRun !== undefined || recorded === undefined) {
+        const why = next.notRun ?? `world ${world}'s holder named no record`;
+        console.log(`━━ ✗ ${next.step.name} not run: ${why}`);
+        results.push({ step: next.step, passed: false, minutes: 0, seconds: 0, log: holderLog, notRun: why });
+        continue;
+      }
+      results.push(await runLogged(repo, commit, next.step, { ...env, [holding.variable]: recorded }, logOf(next.step.script)));
+    }
+  } finally {
+    holder.stdin?.end();
+    console.log(`━━ ${await ended}`);
+    untrackHolder();
   }
-  holder.stdin?.end();
-  console.log(`━━ ${await ended}`);
-  untrackHolder();
   return results;
 }
 
@@ -412,6 +430,7 @@ export async function runRounds(repo: string, commit: string, rounds: readonly R
     for (const result of finished) if (result.notRun === undefined) console.log(`━━ ${result.passed ? '✓' : '✗'} ${result.step.name} in ${result.minutes} min${result.passed ? '' : ` (${result.log})`}`);
     results.push(...finished);
     keepTimings(timingsFileOf(repo), finished.filter((result) => result.passed).map((result) => ({ at: new Date().toISOString(), commit, kind: 'step' as const, name: result.step.script, seconds: result.seconds })));
+    trimTimings(timingsFileOf(repo));
     const moved = checkoutProblem(repo, commit);
     if (moved) throw new Error(`${moved} while round ${index + 1} ran, so what it tested is not this commit; run it again once the checkout is back`);
   }

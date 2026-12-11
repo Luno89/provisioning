@@ -8,7 +8,7 @@ import { pageSocketsOf, type PageSockets } from '../../../test/backend/sockets'
 import { temporalOnPaper } from '../../../test/backend/projects'
 import { asItOpens, openPage } from '../../../test/backend/hooks'
 import { roleFromEnv } from '../../../../../backend/src/platform/lib/platform-role'
-import { testIdentityKey } from '../../../../../backend/src/platform/testing/keys'
+import { testAppSigningKey, testIdentityKey } from '../../../../../backend/src/platform/testing/keys'
 import { createAgentRegistry } from '../../../../../backend/src/engine-host/registries/registry'
 import { createRunStarter } from '../../../../../backend/src/engine-host/registries/run-starter'
 import { Provisioning } from '../../../../../backend/src/infrastructure/services/Provisioning'
@@ -20,6 +20,7 @@ import { PROVISION_AGENT } from '../../../../../backend/src/extensions/provision
 import { pieceHeard, pieceProgress, recordedOn, runEnded, setUpProgress, type PieceChange, type ProvisioningRecord } from '../../../../../backend/src/infrastructure/lib/provisioning'
 import { PROVISIONING_CHANGED, type ProvisionPieceKey } from '@koala/engine-core/koala-install'
 import { runsActingAsTheirOwner } from '../../../../../backend/src/engine/testing/run-grants'
+import { DependencyStates } from '../../../../../backend/src/platform/services/DependencyStates'
 
 let site: Site | undefined
 let sockets: PageSockets | undefined
@@ -28,7 +29,7 @@ const mounted = Router()
 const backend = await startBackend((given) => {
   site = given
   given.api.use(mounted)
-  sockets = pageSocketsOf(given, roleFromEnv({ ROLE: 'root', ROOT_IDENTITY_KEY: testIdentityKey() }))
+  sockets = pageSocketsOf(given, roleFromEnv({ ROLE: 'root', ROOT_IDENTITY_KEY: testIdentityKey() , ROOT_APP_SIGNING_KEY: testAppSigningKey()}))
 })
 const person = await backend.signIn()
 await sockets!.open()
@@ -41,7 +42,7 @@ const openCard = () => {
   return { card: page, on }
 }
 
-const provisioning = new Provisioning({
+const provisioning = new Provisioning({ dependencies: new DependencyStates({ process: 'backend', described: ['mongo', 'temporal'] }), 
   store: db.infrastructure,
   runs: engineProvisionRuns({ runs: createRunStarter({ ...runsActingAsTheirOwner(), registry: createAgentRegistry(), workflows: () => temporal.starter }), client: () => temporal.client.workflow, connected: async () => undefined, agent: PROVISION_AGENT }),
   root: { setup: async () => ({ ok: true }), setupAsked: async () => undefined },

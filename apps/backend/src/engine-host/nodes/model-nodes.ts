@@ -189,11 +189,17 @@ export function createModelNodes(services: ModelNodeServices): NodeImplementatio
       let { answered: result, circled: why } = await ask(messages);
       let before: string | undefined;
       let silentBefore: string | undefined;
+      let nudges = 0;
+      const MAX_NUDGES = 3;
       const saidNothing = () => !result.interrupted && replyExit({ ...result, id: '' }) === 'empty';
       while (
-        (result.interrupted && why && !(before !== undefined && sameCircle(before, result.thinking)))
-        || (saidNothing() && !(silentBefore !== undefined && sameCircle(silentBefore, result.thinking)))
+        nudges < MAX_NUDGES
+        && (
+          (result.interrupted && why && !(before !== undefined && sameCircle(before, result.thinking)))
+          || (saidNothing() && !(silentBefore !== undefined && sameCircle(silentBefore, result.thinking)))
+        )
       ) {
+        nudges += 1;
         let nudge: string;
         if (result.interrupted && why) {
           before = result.thinking;

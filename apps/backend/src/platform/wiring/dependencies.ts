@@ -1,7 +1,7 @@
 import axios from 'axios';
 import { dependencyFetch, useDependencyHttp } from '@koala/engine-core/http';
 import type { SinkListener } from '@koala/engine-core/telemetry-sdk';
-import { answerFailure, dependenciesOf, HUGGING_FACE_CHECK, minioHealthUrl, reachingMemoryIndex, temporaryStatus, type DependencyId, type DependencyReporter, type MemoryIndexReach } from '../lib/dependencies.js';
+import { answerFailure, dependenciesOf, HUGGING_FACE_CHECK, TWILIO_CHECK, minioHealthUrl, reachingMemoryIndex, temporaryStatus, type DependencyId, type DependencyReporter, type MemoryIndexReach } from '../lib/dependencies.js';
 import type { MongoTarget } from '../lib/mongo-target.js';
 import type { Db } from 'mongodb';
 import { leaseMongo, type MongoLease } from '../lib/mongo-lease.js';
@@ -45,12 +45,14 @@ export const sinkListenerFor = (reporter: DependencyReporter): SinkListener => (
 
 export interface ServiceAddresses {
   huggingFace?: boolean | undefined;
+  twilio?: boolean | undefined;
   gitea?: string | undefined;
   infisical?: string | undefined;
   minio?: { endPoint: string; port: number; useSSL: boolean } | undefined;
   registryPush?: string | undefined;
   webTools?: WebToolSettings | undefined;
   memoryIndex?: MemoryIndex | Off | undefined;
+  root?: string | undefined;
 }
 
 const indexChecks = (index: MemoryIndex | Off | undefined): [DependencyId, string | undefined][] =>
@@ -68,9 +70,11 @@ export function checkServices(states: DependencyStates, at: ServiceAddresses, do
     ['minio', at.minio && minioHealthUrl(at.minio)],
     ['registry', at.registryPush && `http://${at.registryPush}/v2/`],
     ['huggingface', at.huggingFace ? HUGGING_FACE_CHECK : undefined],
+    ['twilio', at.twilio ? TWILIO_CHECK : undefined],
     ['searxng', at.webTools?.searxngUrl && `${trimmed(at.webTools.searxngUrl)}/healthz`],
     ['crawl4ai', at.webTools?.crawl4aiUrl && `${trimmed(at.webTools.crawl4aiUrl)}/health`],
     ...indexChecks(at.memoryIndex),
+    ['root', at.root && `${trimmed(at.root)}/oidc/.well-known/openid-configuration`],
   ];
   for (const [dependency, url] of checks) if (url) states.checkWith(dependency, answersHttp(url, doFetch));
 }

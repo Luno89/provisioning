@@ -8,7 +8,7 @@ import { QuietButton } from './Parts'
 import { appRows, bytes, healthHash, percent, rate, seconds, useInfrastructure } from '../shared'
 import { safeHref } from '../../../shared/lib/safe-href'
 import { errorMessage } from '../../../api/client'
-import { askSaid } from '../lib/app-ask'
+import { askSaid, machineWaitSaid } from '../lib/app-ask'
 import { useAskAgain, useWithdrawAsk } from '../api/deployments'
 
 export function AppsSection() {
@@ -79,6 +79,7 @@ export function AppsSection() {
                         {again.isError && again.variables === app.id && <span className="block text-rose-300">{errorMessage(again.error)}</span>}
                       </div>
                     )}
+                    {app.waitsFor && <div className="mt-0.5 max-w-[16rem] text-[11px] text-amber-300" data-testid="app-waits-for-machine">{machineWaitSaid(app.status, app.waitsFor)}</div>}
                     {app.status === 'failed' && app.failure && <div className="mt-0.5 max-w-[16rem] text-[11px] text-red-300" data-testid="app-failure">{app.failure}</div>}
                     {app.listing && !app.listing.checked && <div className="mt-0.5 max-w-[16rem] text-[11px] text-amber-300" data-testid="app-not-checked">Not checked just now, so this may be out of date: {app.listing.why}</div>}
                     {app.listing?.checked && !app.listing.onCluster && (app.status === 'running' || app.status === 'unhealthy') && <div className="mt-0.5 max-w-[16rem] text-[11px] text-red-300" data-testid="app-not-on-cluster">Not on its cluster: nothing of it runs there. Destroy it or deploy it again.</div>}

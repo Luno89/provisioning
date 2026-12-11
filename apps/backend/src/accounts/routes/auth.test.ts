@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import express from 'express';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 import { browserIdOf, rememberedUntil } from '../lib/remembered-browsers.js';
 import { inviteCodeHash } from '../../platform/lib/invite-codes.js';
@@ -8,10 +8,12 @@ import { principalOf } from '../../platform/lib/permissions.js';
 import type { AccessRevoked } from '../../platform/lib/revocations.js';
 import type { UserMetadata } from '../../platform/lib/types.js';
 import { memoryDatabase } from '../../platform/testing/memory-database.js';
+import { errorResponder, UNEXPECTED_FAILURE } from '../../platform/middleware/async-route.js';
 import { rootAuthOver } from '../../platform/testing/root-auth.js';
 import { injectedFetch } from '../../platform/testing/injected-fetch.js';
 import type { HarnessUser } from '../../platform/routes/test-harness.js';
 import { INTERACTION_PATH, START_PATH } from '../../instances/lib/oidc.js';
+import { OwnerApiClients } from '../../instances/index.js';
 import { SIGN_UP_WRONG_CODES } from '../lib/sign-up.js';
 import { codeHash } from '../lib/codes.js';
 import type { AuthService } from '../services/AuthService.js';
@@ -80,8 +82,10 @@ function set(options: { accounts?: boolean; withProviders?: boolean } = {}) {
     db, authService, auth: root.auth, devices, codeKey: CODE_KEY, appUrl: APP, passwords, start: START_PATH, interactionPath: INTERACTION_PATH,
     accounts: options.accounts,
     revocations: root.revocations,
+    apiClients: new OwnerApiClients(db.instances),
     providers: options.withProviders === false ? undefined : providers,
   }));
+  app.use(errorResponder);
   const send = injectedFetch(app);
   const call = async (method: 'GET' | 'POST', path: string, body: unknown, asked: Asked): Promise<Answer> => {
     const who = asked.user ? (() => { const named = randomUUID(); as.set(named, asked.user); return { 'x-test-as': named }; })() : asked.cookie ? { cookie: asked.cookie } : { 'x-test-as': NOBODY };
@@ -119,6 +123,18 @@ const annSignedInBy = async (s: Set, interaction: Interaction, answer: Answer): 
   const { cookie } = await interaction.followed(nextOf(answer));
   expect(await s.holds(cookie)).toBe('ann');
   return (await s.me(cookie)).data;
+};
+
+const toldOnlyAnId = async (asking: () => Promise<Answer>): Promise<void> => {
+  const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  try {
+    const answer = await asking();
+    expect(answer.status).toBe(500);
+    expect(answer.data).toEqual({ error: UNEXPECTED_FAILURE, errorId: expect.any(String) as string });
+    expect(logged.mock.calls.flat().map(String).join(' ')).toContain((answer.data as { errorId: string }).errorId);
+  } finally {
+    logged.mockRestore();
+  }
 };
 
 const member = (extra: Partial<UserMetadata> = {}): UserMetadata => ({ id: 'ann', email: 'ann@example.com', twoFactorEnabled: false, emailVerified: true, createdAt: '2026-01-01', ...extra });
@@ -248,14 +264,12 @@ describe('signing up', () => {
     expect((await s.db.accounts.getPendingSignUp(id))?.taken).toBe(true);
   });
 
-  it('answers 500 with the reason when something fails', async () => {
+  it('answers a stranger 500 with a fixed sentence and an error id when something fails, never what failed', async () => {
     const s = set();
     await withFirstUser(s);
     await withInvite(s, 'BOOM');
-    s.authService.sendSignUpCode.mockRejectedValue(new Error('mail exploded'));
-    const answer = await s.post('/register', { email: 'boom@example.com', password: 'hunter2hunter2', inviteCode: 'BOOM' });
-    expect(answer.status).toBe(500);
-    expect(answer.data).toEqual({ error: 'mail exploded' });
+    s.authService.sendSignUpCode.mockRejectedValue(new Error('mail exploded at smtp://admin:hunter2@mail'));
+    await toldOnlyAnId(() => s.post('/register', { email: 'boom@example.com', password: 'hunter2hunter2', inviteCode: 'BOOM' }));
   });
 });
 
@@ -472,13 +486,14 @@ describe('signing in', () => {
     expect(await s.holds(sessionIn(interaction))).toBeUndefined();
   });
 
-  it('refuses an account being removed', async () => {
+  it('refuses an account being removed as it refuses a wrong password, so a stranger cannot tell the password was right', async () => {
     const s = set();
     await login(s, { removal: { startedAt: 't', requestedBy: 'ann' } });
     s.authService.checkPassword.mockResolvedValue({ kind: 'ok' });
-    const { answer } = await loggingIn(s, { email: 'ann@example.com', password: 'p' });
-    expect(answer.status).toBe(403);
-    expect(answer.data).toEqual({ error: 'This account is being removed' });
+    const { interaction, answer } = await loggingIn(s, { email: 'ann@example.com', password: 'p' });
+    expect(answer.status).toBe(401);
+    expect(answer.data).toEqual({ error: 'Invalid email or password' });
+    expect(await s.holds(sessionIn(interaction))).toBeUndefined();
   });
 
   it('says a sign-in that is not there has ended', async () => {
@@ -514,13 +529,11 @@ describe('signing in', () => {
     expect(answer.data).toEqual({ error: 'Too many wrong codes' });
   });
 
-  it('answers 500 with the reason when something fails', async () => {
+  it('answers a stranger 500 with a fixed sentence and an error id when something fails, never what failed', async () => {
     const s = set();
     await login(s);
-    s.authService.checkPassword.mockRejectedValue(new Error('store gone'));
-    const { answer } = await loggingIn(s, { email: 'ann@example.com', password: 'p' });
-    expect(answer.status).toBe(500);
-    expect(answer.data).toEqual({ error: 'store gone' });
+    s.authService.checkPassword.mockRejectedValue(new Error('a sign-in code cannot be sent by email to ann@example.com, since mail is down'));
+    await toldOnlyAnId(async () => (await loggingIn(s, { email: 'ann@example.com', password: 'p' })).answer);
   });
 });
 
@@ -655,16 +668,56 @@ describe('signing out everywhere else', () => {
     const { here, other } = await signedInTwice(s, member());
     expect(await s.holds(other)).toBe('ann');
     const answer = await s.post('/sessions/end-others', {}, { cookie: here });
-    expect(answer.data).toEqual({ ended: true });
+    expect(answer.data).toEqual({ ended: true, revokedApiClients: 0 });
     expect(s.revoked).toEqual([{ personId: 'ann', because: 'signed-out-everywhere', at: expect.any(String) as string, kept: { session: expect.any(String) as string, rootSid: expect.any(String) as string } }]);
     expect(await s.holds(other)).toBeUndefined();
     expect(await s.holds(here)).toBe('ann');
     expect(cookieOf(answer, 'koala_sid')).toBe(here);
   });
 
+  it('reports how many API app clients the owner had before ending other sessions', async () => {
+    const s = set();
+    const { here } = await signedInTwice(s, member());
+    await s.db.instances.saveAppClient({
+      clientId: 'api-1', secretEncrypted: 'h1', instanceId: 'i1', ownerId: 'ann',
+      deploymentId: 'd1', kind: 'app-api', name: 'CLI', createdAt: '2026-10-01T00:00:00.000Z',
+    });
+    await s.db.instances.saveAppClient({
+      clientId: 'sso-1', secretEncrypted: 'h2', instanceId: 'i1', ownerId: 'ann',
+      deploymentId: 'd1', kind: 'app-sso', appType: 'odoo', name: 'Odoo',
+      redirectUris: ['https://odoo-bo.koala.app/auth_oauth/signin'], createdAt: '2026-10-01T00:00:00.000Z',
+    });
+    const answer = await s.post('/sessions/end-others', {}, { cookie: here });
+    expect(answer.data).toEqual({ ended: true, revokedApiClients: 1 });
+  });
+
   it('asks for a session', async () => {
     const answer = await set().post('/sessions/end-others', {});
     expect(answer.status).toBe(401);
+  });
+});
+
+describe('the API clients a revocation would revoke', () => {
+  const apiClient = (clientId: string, ownerId: string) => ({
+    clientId, secretEncrypted: 'h', instanceId: 'i1', ownerId, deploymentId: 'd1', kind: 'app-api' as const, name: 'CLI', createdAt: '2026-10-01T00:00:00.000Z',
+  });
+
+  it('counts the signed-in person\'s own API clients and no one else\'s', async () => {
+    const s = set();
+    await s.db.instances.saveAppClient(apiClient('api-1', 'ann'));
+    await s.db.instances.saveAppClient(apiClient('api-2', 'ann'));
+    await s.db.instances.saveAppClient(apiClient('api-3', 'bob'));
+    const answer = await s.get('/api-clients', { user: member() });
+    expect(answer.status).toBe(200);
+    expect(answer.data).toEqual({ revokedApiClients: 2 });
+  });
+
+  it('says none when there are none, as a count', async () => {
+    expect((await set().get('/api-clients', { user: member() })).data).toEqual({ revokedApiClients: 0 });
+  });
+
+  it('asks for a session', async () => {
+    expect((await set().get('/api-clients')).status).toBe(401);
   });
 });
 

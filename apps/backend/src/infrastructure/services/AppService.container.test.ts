@@ -8,9 +8,10 @@ import { PALWORLD_SECRET } from '../lib/app-sign-in.js';
 import type { Server as SocketServer } from 'socket.io';
 import { testDatabase } from '../../platform/lib/test-database.js';
 import { AppService } from './AppService.js';
-import { CLUSTER_TOOL_PATHS, ClusterAccess, clusterAccessOfKubeconfig } from './ClusterAccess.js';
+import { ClusterAccess, clusterAccessOfKubeconfig } from './ClusterAccess.js';
 import { testNamespaces } from '../testing/test-namespaces.js';
 import { untilRolledOut } from '../testing/rolled-out.js';
+import { KUBE_TOOLS } from '@koala/provision';
 
 const KEY = 'test-key' as never;
 const k3s = inject('k3s');
@@ -22,7 +23,7 @@ const SHOP = namespaces.name('shop');
 const machine = (id: string, status: ClusterMetadata['status']): ClusterMetadata =>
   ({ id, name: id, provider: 'machine', machineId: id, status, ownerId: 'bo', createdAt: 't', kubeconfigEnc: encryptValue(k3s.admin, KEY) }) as ClusterMetadata;
 const accessOver = (db: Awaited<ReturnType<typeof testDatabase>>): ClusterAccess =>
-  new ClusterAccess({ clusters: db.infrastructure, here: { koalaMachineId: 'dev1', root: false }, folder: mkdtempSync(join(tmpdir(), 'koala-apps-')), processes: nodeProcesses, streams: nodeStreams, tools: CLUSTER_TOOL_PATHS, dataKey: KEY });
+  new ClusterAccess({ clusters: db.infrastructure, here: { koalaMachineId: 'dev1', root: false }, folder: mkdtempSync(join(tmpdir(), 'koala-apps-')), processes: nodeProcesses, streams: nodeStreams, tools: KUBE_TOOLS, dataKey: KEY });
 
 afterAll(async () => { await namespaces.removeAll(); });
 

@@ -1,9 +1,6 @@
-import { basename, join, resolve } from 'node:path';
-import type { ChartCluster, Watch } from '@koala/provision';
-import { processScratch, writePrivate } from '@koala/engine-core/files';
-import { decryptValue, nodeProcesses, nodeStreams, stillDown, type DependencyCheck, type DependencyReporter, type Followed, type Io, type PlatformRole, type ProcessResult, type ProcessRun, type Processes, type SecretKey, type Streams, type ClusterSettings } from '../../platform/index.js';
-import { lostCreateRace } from '../lib/apply-races.js';
-import { helmArgsFor } from '../lib/chart-sources.js';
+import { kube, KUBE_TOOLS, writtenKubeconfig, type ChartCluster, type ClusterCommandFailed, type Kube, type KubeAt, type KubeTools, type Watch } from '@koala/provision';
+import { processScratch } from '@koala/engine-core/files';
+import { decryptValue, nodeProcesses, nodeStreams, stillDown, type DependencyCheck, type DependencyReporter, type Followed, type Io, type PlatformRole, type Processes, type SecretKey, type Streams, type ClusterSettings } from '../../platform/index.js';
 import { nodePortsOf } from '../lib/node-ports.js';
 import { machineToStart, ownReach, placeOf, serviceAccountKubeconfig, type HandOver, type Here, type Reach, type ServiceAccount, type WhyUnreachable } from '../lib/cluster-places.js';
 import type { InfrastructureStore } from '../store.js';
@@ -15,19 +12,12 @@ export class ClusterUnreachable extends Error {
   }
 }
 
-export class ClusterCommandFailed extends Error {
-  constructor(readonly clusterId: string, readonly run: ProcessRun, readonly result: ProcessResult) {
-    super(result.stderr.trim() || result.stdout.trim() || `${basename(run.command)} on ${clusterId} exited ${result.code}`);
-    this.name = 'ClusterCommandFailed';
-  }
-}
-
 export interface ClusterAccessDeps {
   here: Here;
   folder: string;
   processes: Processes;
   streams: Streams;
-  tools: { kubectl: string; helm: string };
+  tools: KubeTools;
   clusters?: Pick<InfrastructureStore, 'getClusters'> | undefined;
   dataKey?: SecretKey | undefined;
   serviceAccount?: ServiceAccount | undefined;
@@ -41,8 +31,17 @@ const clusterIdOf = (target: Target): string => (typeof target === 'string' ? ta
 
 export class ClusterAccess {
   private reporter: DependencyReporter | undefined;
+  private readonly kube: Kube;
 
-  constructor(private readonly deps: ClusterAccessDeps) {}
+  constructor(private readonly deps: ClusterAccessDeps) {
+    this.kube = kube({
+      processes: deps.processes,
+      streams: deps.streams,
+      tools: deps.tools,
+      ...(deps.chartSources === undefined ? {} : { chartSources: deps.chartSources }),
+      answered: (clusterId, outcome) => this.heard(clusterId, outcome),
+    });
+  }
 
   reportTo(reporter: DependencyReporter): void {
     this.reporter = reporter;
@@ -93,9 +92,9 @@ export class ClusterAccess {
     switch (reach.kind) {
       case 'koala':
         if (!this.deps.serviceAccount) throw new ClusterUnreachable(reach.clusterId, 'no-account', 'this process is not running inside Koala\'s cluster, so it has no account there to reach it with');
-        return this.written('koala', serviceAccountKubeconfig(this.deps.serviceAccount));
+        return writtenKubeconfig(this.deps.folder, 'koala', serviceAccountKubeconfig(this.deps.serviceAccount));
       case 'machine':
-        return this.written(`machine-${reach.clusterId}`, reach.kubeconfig);
+        return writtenKubeconfig(this.deps.folder, `machine-${reach.clusterId}`, reach.kubeconfig);
       case 'root':
         if (!this.deps.rootKubeconfig) throw new ClusterUnreachable(reach.clusterId, 'not-configured', 'root was given no kubeconfig for its own cluster');
         return this.deps.rootKubeconfig;
@@ -103,11 +102,11 @@ export class ClusterAccess {
   }
 
   async kubectl(target: Target, args: readonly string[], input?: string): Promise<string> {
-    return this.ran(target, await this.run(target, this.deps.tools.kubectl, args, input));
+    return this.kube.kubectl(await this.at(target), args, input);
   }
 
   async helm(target: Target, args: readonly string[]): Promise<string> {
-    return this.ran(target, await this.run(target, this.deps.tools.helm, helmArgsFor(args, this.deps.chartSources)));
+    return this.kube.helm(await this.at(target), args);
   }
 
   chartCluster(target: Target): ChartCluster {
@@ -119,68 +118,42 @@ export class ClusterAccess {
   }
 
   async apply(target: Target, manifest: string, options: { serverSide?: boolean } = {}): Promise<string> {
-    const run = await this.run(target, this.deps.tools.kubectl, options.serverSide ? ['apply', '--server-side', '--force-conflicts', '-f', '-'] : ['apply', '-f', '-'], manifest);
-    const first = await this.deps.processes.run(run);
-    if (first.code !== 0 && lostCreateRace(first.stderr)) return this.ran(target, run);
-    return this.answered(target, run, first);
+    return this.kube.apply(await this.at(target), manifest, options);
   }
 
   async pipe(target: Target, args: readonly string[], input: NodeJS.ReadableStream): Promise<string> {
-    const run = await this.run(target, this.deps.tools.kubectl, args);
-    return this.answered(target, run, await this.deps.streams.pipe(run, input));
+    return this.kube.pipe(await this.at(target), args, input);
   }
 
-  private async ran(target: Target, run: ProcessRun): Promise<string> {
-    return this.answered(target, run, await this.deps.processes.run(run));
-  }
-
-  private answered(target: Target, run: ProcessRun, result: ProcessResult): string {
-    const clusterId = clusterIdOf(target);
-    const own = clusterId === this.ownId() ? this.reporter : undefined;
-    if (result.code === 0) {
-      if (!this.deps.here.root) own?.answered('cluster');
-      return result.stdout;
-    }
-    const failed = new ClusterCommandFailed(clusterId, run, result);
-    own?.failed('cluster', failed);
-    throw failed;
-  }
-
-  async packageChart(chartDir: string, out: string): Promise<void> {
-    await this.helmHere(['package', chartDir, '-d', out], `helm package of ${chartDir}`);
+  packageChart(chartDir: string, out: string): Promise<void> {
+    return this.kube.packageChart(chartDir, out);
   }
 
   renderChart(args: readonly string[]): Promise<string> {
-    return this.helmHere(['template', ...args], `helm template of ${args[1] ?? 'a chart'}`);
-  }
-
-  private async helmHere(args: readonly string[], what: string): Promise<string> {
-    const result = await this.deps.processes.run({ command: this.deps.tools.helm, args: [...args] });
-    if (result.code !== 0) throw new Error(result.stderr.trim() || result.stdout.trim() || `${what} exited ${result.code}`);
-    return result.stdout;
+    return this.kube.renderChart(args);
   }
 
   async start(target: Target, args: readonly string[], io?: Io): Promise<Followed> {
-    return this.deps.streams.start(await this.run(target, this.deps.tools.kubectl, args), io);
+    return this.kube.start(await this.at(target), args, io);
   }
 
   async follow(target: Target, args: readonly string[], onOutput: (chunk: string) => void): Promise<Followed> {
-    return this.deps.streams.follow(await this.run(target, this.deps.tools.kubectl, args), onOutput);
+    return this.kube.follow(await this.at(target), args, onOutput);
   }
 
   async watch(target: Target, path: string, heard: (chunk: string) => void): Promise<Watch> {
-    const followed = await this.follow(target, ['get', `--raw=${path}`], heard);
-    return { stop: () => followed.stop(), ended: followed.ended.then(({ code, stderr }) => ({ code, stderr })) };
+    return this.kube.watch(await this.at(target), path, heard);
   }
 
-  private async run(target: Target, command: string, args: readonly string[], input?: string): Promise<ProcessRun> {
-    return { command, args: ['--kubeconfig', await this.kubeconfigOf(target), ...args], input };
+  private async at(target: Target): Promise<KubeAt> {
+    return { clusterId: clusterIdOf(target), kubeconfig: await this.kubeconfigOf(target) };
   }
 
-  private async written(name: string, kubeconfig: string): Promise<string> {
-    const where = join(this.deps.folder, `kubeconfig-${name}`);
-    await writePrivate(where, kubeconfig);
-    return where;
+  private heard(clusterId: string, outcome: { ok: true } | { ok: false; error: ClusterCommandFailed }): void {
+    if (clusterId !== this.ownId()) return;
+    if (outcome.ok) {
+      if (!this.deps.here.root) this.reporter?.answered('cluster');
+    } else this.reporter?.failed('cluster', outcome.error);
   }
 }
 
@@ -196,9 +169,6 @@ export const runnersByRecord = (access: Pick<ClusterAccess, 'kubectl' | 'helm' |
   apply: async (cluster, manifest) => { await access.apply(cluster.id, manifest); },
 });
 
-const REPO = resolve(import.meta.dirname, '../../../../../');
-
-export const CLUSTER_TOOL_PATHS = { kubectl: join(REPO, 'bin', 'kubectl'), helm: join(REPO, 'bin', 'helm') } as const;
 export interface ClusterAccessFrom {
   role: PlatformRole;
   clusters?: Pick<InfrastructureStore, 'getClusters'> | undefined;
@@ -224,7 +194,7 @@ export const rootClusterAnswers = (access: Pick<ClusterAccess, 'kubectl' | 'own'
 export function clusterAccessOfKubeconfig(kubeconfig: string, clusterId: string): { access: ClusterAccess; target: Reach } {
   const folder = processScratch('koala-clusters');
   return {
-    access: new ClusterAccess({ here: { root: false }, folder, processes: nodeProcesses, streams: nodeStreams, tools: CLUSTER_TOOL_PATHS }),
+    access: new ClusterAccess({ here: { root: false }, folder, processes: nodeProcesses, streams: nodeStreams, tools: KUBE_TOOLS }),
     target: { clusterId, kind: 'machine', kubeconfig },
   };
 }
@@ -237,7 +207,7 @@ export function clusterAccessFrom(settings: ClusterSettings, from: ClusterAccess
     folder,
     processes: nodeProcesses,
     streams: nodeStreams,
-    tools: CLUSTER_TOOL_PATHS,
+    tools: KUBE_TOOLS,
     clusters: from.clusters,
     dataKey: from.dataKey,
     serviceAccount: settings.serviceAccount,

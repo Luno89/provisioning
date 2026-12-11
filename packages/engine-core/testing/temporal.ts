@@ -7,6 +7,7 @@ import { bundleWorkflowCode, type Worker, type WorkflowBundle } from '@temporali
 import { inject } from 'vitest';
 import type { BlobReach, SecretKey, StoredBlob } from '../src/payload-codec.js';
 import { temporalTestServerExecutable } from './shared.js';
+import { untilFound, waiting } from '../src/probed.js';
 import { createClient, createWorker, payloadConverter, type KoalaClientOptions, type KoalaWorkerOptions, type TemporalPayloads } from '../src/temporal.js';
 
 declare module 'vitest' {
@@ -146,12 +147,10 @@ export async function pollersOf(client: Client, at: ActivityQueue): Promise<stri
   return (pollers ?? []).map((poller) => poller.identity ?? '');
 }
 
-export async function untilPolling(client: Client, wait: PollingAs): Promise<string[]> {
-  for (;;) {
+export function untilPolling(client: Client, wait: PollingAs): Promise<string[]> {
+  const who = `${wait.queue}${wait.identity === undefined ? '' : ` as ${wait.identity}`}`;
+  return untilFound(`something to poll ${who}`, async () => {
     const identities = await pollersOf(client, wait);
-    if (wait.identity === undefined ? identities.length > 0 : identities.includes(wait.identity)) return identities;
-    const why = wait.ended();
-    if (why) throw new Error(`nothing polls ${wait.queue}${wait.identity === undefined ? '' : ` as ${wait.identity}`}, and nothing will: ${why}`);
-    await new Promise((done) => setTimeout(done, 100));
-  }
+    return (wait.identity === undefined ? identities.length > 0 : identities.includes(wait.identity)) ? identities : waiting(`nothing polls ${who} yet`);
+  }, async () => wait.ended());
 }

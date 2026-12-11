@@ -91,7 +91,7 @@ describe('setting up one piece of a Koala', () => {
     const { steps, lines } = world();
     const stop = new AbortController();
     await ProvisionPieceActivity(input('egress'), { steps, place: PLACE, lines, signal: stop.signal });
-    expect(vi.mocked(provisionPlatformService).mock.calls[0]![5]).toBe(stop.signal);
+    expect(vi.mocked(provisionPlatformService).mock.calls[0]![4]).toBe(stop.signal);
     await ProvisionPieceActivity(input('monitoring'), { steps, place: PLACE, lines, signal: stop.signal });
     expect(vi.mocked(installClusterMonitoring).mock.calls[0]![2]?.signal).toBe(stop.signal);
   });

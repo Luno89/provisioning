@@ -1,7 +1,7 @@
 import zlib from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { temporal } from '@temporalio/proto';
-import { frame, gatewayCallOf, gatewayDecision, handedWorkflowOf, sealedPollAnswer, unframe, unsealToken, withBytesField } from './temporal-gateway.js';
+import { frame, gatewayCallOf, gatewayDecision, handedWorkflowOf, MessageTooLarge, sealedPollAnswer, TEMPORAL_FRONTEND_RECEIVES_AT_MOST_BYTES, unframe, unsealToken, withBytesField } from './temporal-gateway.js';
 import { wireFields } from './protobuf-wire.js';
 import { TEMPORAL_SETUP_QUERY } from '@koala/engine-core/temporal-setup';
 
@@ -47,6 +47,30 @@ describe('what a machine may ask Temporal', () => {
     expect(gatewayDecision('ListSearchAttributes', attributes('other'), machine)).toEqual({ refused: 'a machine works only in the namespace default' });
   });
 
+  it('refuses requests carrying duplicate protobuf fields so a second scalar cannot override the checked first value', () => {
+    const smuggledQuery = Buffer.concat([
+      bytes(ws.ListWorkflowExecutionsRequest.encode({ namespace: 'default', query: TEMPORAL_SETUP_QUERY })),
+      bytes(ws.ListWorkflowExecutionsRequest.encode({ query: "KoalaOwner = 'other'" })),
+    ]);
+    expect(gatewayDecision('ListWorkflowExecutions', smuggledQuery, machine)).toEqual({ refused: 'a machine request may name query only once' });
+    const smuggledNamespace = Buffer.concat([
+      bytes(ws.PollActivityTaskQueueRequest.encode({ namespace: 'default', taskQueue: { name: 'device-d1' } })),
+      bytes(ws.PollActivityTaskQueueRequest.encode({ namespace: 'other' })),
+    ]);
+    expect(gatewayDecision('PollActivityTaskQueue', smuggledNamespace, machine)).toEqual({ refused: 'a machine request may name namespace only once' });
+    const smuggledQueue = Buffer.concat([
+      bytes(ws.PollActivityTaskQueueRequest.encode({ namespace: 'default', taskQueue: { name: 'device-d1' } })),
+      bytes(ws.PollActivityTaskQueueRequest.encode({ taskQueue: { name: 'engine-queue' } })),
+    ]);
+    expect(gatewayDecision('PollActivityTaskQueue', smuggledQueue, machine)).toEqual({ refused: 'a machine request may name task_queue only once' });
+    const sealed = Buffer.from(ws.PollActivityTaskQueueResponse.decode(sealedPollAnswer(bytes(ws.PollActivityTaskQueueResponse.encode({ taskToken: Buffer.from('t') })), 'd1', 'the-key')).taskToken);
+    const smuggledToken = Buffer.concat([
+      bytes(ws.RespondActivityTaskCompletedRequest.encode({ namespace: 'default', taskToken: sealed })),
+      bytes(ws.RespondActivityTaskCompletedRequest.encode({ taskToken: Buffer.from('forged') })),
+    ]);
+    expect(gatewayDecision('RespondActivityTaskCompleted', smuggledToken, machine)).toEqual({ refused: 'a machine request may name task_token only once' });
+  });
+
   it('hands out a task sealed to the machine, and takes an answer only with that seal, forwarding Temporal\'s own token', () => {
     const token = Buffer.from('temporal-task-token');
     const answer = bytes(ws.PollActivityTaskQueueResponse.encode({ taskToken: token, workflowNamespace: 'default', activityId: '7', attempt: 2 }));
@@ -90,5 +114,19 @@ describe('what a machine may ask Temporal', () => {
     const compressed = Buffer.concat([Buffer.from([1, 0, 0, 0, zipped.length]), zipped]);
     expect(unframe(compressed, 'gzip')).toEqual(message);
     expect(() => unframe(compressed, 'snappy')).toThrow(/snappy/);
+  });
+
+  it('refuses a compressed message that inflates past what Temporal takes, as too large', () => {
+    const zipped = zlib.gzipSync(Buffer.alloc(TEMPORAL_FRONTEND_RECEIVES_AT_MOST_BYTES + 1));
+    const head = Buffer.from([1, 0, 0, 0, 0]);
+    head.writeUInt32BE(zipped.length, 1);
+    expect(() => unframe(Buffer.concat([head, zipped]), 'gzip')).toThrow(MessageTooLarge);
+    const fits = zlib.gzipSync(Buffer.alloc(TEMPORAL_FRONTEND_RECEIVES_AT_MOST_BYTES));
+    head.writeUInt32BE(fits.length, 1);
+    expect(unframe(Buffer.concat([head, fits]), 'gzip')).toHaveLength(TEMPORAL_FRONTEND_RECEIVES_AT_MOST_BYTES);
+  });
+
+  it('refuses an uncompressed message longer than Temporal takes, as too large', () => {
+    expect(() => unframe(frame(Buffer.alloc(TEMPORAL_FRONTEND_RECEIVES_AT_MOST_BYTES + 1)), undefined)).toThrow(MessageTooLarge);
   });
 });

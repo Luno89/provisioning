@@ -6,11 +6,12 @@ import { MemoryInfrastructureStore } from '../testing/memory-store.js';
 import { openedRecord, pieceHeard, provisionWorkflowId, runEnded, setUpProgress, type ProvisioningRecord, type ProvisionRunInput } from '../lib/provisioning.js';
 import type { SetupShare } from '../lib/setup-share.js';
 import { ProvisionAsks, Provisioning, type ProvisionRoot, type ProvisionRuns } from './Provisioning.js';
+import { DependencyStates } from '../../platform/services/DependencyStates.js';
 
 const KOALA: ProvisionTarget = { kind: 'koala', clusterId: 'machine-desk' };
 const LAB: ProvisionTarget = { kind: 'machine', clusterId: 'machine-lab', machine: 'lab', deviceId: 'device-lab' };
 
-function setUp(given: { revision?: number; tellAgain?: Reopening; startAgain?: Reopening; followAgain?: Reopening; share?: () => Promise<SetupShare>; liftFails?: number } = {}) {
+function setUp(given: { revision?: number; tellAgain?: Reopening; startAgain?: Reopening; share?: () => Promise<SetupShare>; liftFails?: number } = {}) {
   const store = new MemoryInfrastructureStore();
   const cpu: string[] = [];
   const lifted: { done: () => void }[] = [];
@@ -41,9 +42,11 @@ function setUp(given: { revision?: number; tellAgain?: Reopening; startAgain?: R
   const rootHeard = (count: number) => (reported.length >= count ? Promise.resolve() : new Promise<void>((done) => { hearing.push({ count, done }); }));
   const logged: string[] = [];
   let clock = Date.parse('2026-11-18T10:00:00.000Z');
+  const dependencies = new DependencyStates({ process: 'backend', described: ['mongo', 'temporal'], log: () => undefined });
   const provisioning = new Provisioning({
     store,
     runs,
+    dependencies,
     root,
     koala: { ownerId: 'owner-1', clusterId: KOALA.clusterId, revision: given.revision ?? 4 },
     changed: (ownerId, view) => {
@@ -64,7 +67,6 @@ function setUp(given: { revision?: number; tellAgain?: Reopening; startAgain?: R
     liftAgain: reopening(1),
     ...(given.tellAgain ? { tellAgain: given.tellAgain } : {}),
     ...(given.startAgain ? { startAgain: given.startAgain } : {}),
-    ...(given.followAgain ? { followAgain: given.followAgain } : {}),
   });
   const end = (workflowId: string, why: string) => {
     const ending = endings.get(workflowId);
@@ -72,7 +74,7 @@ function setUp(given: { revision?: number; tellAgain?: Reopening; startAgain?: R
     ending(why);
   };
   const followed = (workflowId: string) => endings.has(workflowId);
-  return { store, runs, started, told, toldWhen, reported, rootHeard, root, logged, provisioning, end, followed, cpu, liftedOnce, followsEnded };
+  return { store, runs, started, told, toldWhen, reported, rootHeard, root, logged, provisioning, end, followed, cpu, liftedOnce, followsEnded, dependencies };
 }
 
 const earlier = (target: ProvisionTarget, revision: number, stamp: string, over: Partial<ProvisioningRecord> = {}): ProvisioningRecord => ({
@@ -121,6 +123,26 @@ describe('the share of the machine a Koala\'s setup gets', () => {
     expect(started).toHaveLength(1);
     expect(record!.share).toEqual({ capped: false, why: 'setup could not be given its share of this machine, so it uses all of it: Prometheus answered 503' });
     await provisioning.close();
+  });
+
+  it('does not lift the cap when a run was never capped, and drops stale lift retries once a newer run caps again', async () => {
+    const uncapped = setUp();
+    await uncapped.provisioning.start();
+    const [first] = await uncapped.store.getProvisioning(KOALA.clusterId);
+    uncapped.end(first!.workflowId!, 'Koala is set up');
+    await uncapped.provisioning.settled(first!.id);
+    expect(uncapped.cpu).toEqual(['cap', 'start']);
+    await uncapped.provisioning.close();
+
+    const raced = setUp({ liftFails: 1, share: async () => ({ capped: true, cores: 1, why: 'capped' }) });
+    await raced.provisioning.start();
+    const [run1] = await raced.store.getProvisioning(KOALA.clusterId);
+    raced.end(run1!.workflowId!, 'failed');
+    await raced.provisioning.settled(run1!.id);
+    await raced.provisioning.again(KOALA.clusterId);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(raced.cpu).toEqual(['cap', 'start', 'lift', 'cap', 'start']);
+    await raced.provisioning.close();
   });
 });
 
@@ -372,6 +394,20 @@ describe('setting Koala up after its chart', () => {
     expect((await provisioning.latest()).map((record) => record.id)).toEqual(['provision-machine-desk~cc', 'provision-machine-lab~b']);
   });
 
+  it('shows each latest run as the card does, only those the viewer may see, a running one for an offline machine waiting for it by name', async () => {
+    const { provisioning, store } = setUp();
+    await store.saveCluster({ id: 'machine-lab', name: 'lab', provider: 'machine', machineId: 'device-lab', status: 'offline', ownerId: 'owner-1' });
+    await store.openProvisioning(earlier(LAB, 4, 'b'));
+    await store.openProvisioning(earlier(KOALA, 4, 'a'));
+    await store.patchProvisioning('provision-machine-desk~a', { state: 'up', endedAt: '2026-11-17T09:30:00.000Z' });
+
+    const shown = await provisioning.shown(() => true);
+    expect(shown.map((view) => [view.id, view.waitsFor])).toEqual([['provision-machine-desk~a', undefined], ['provision-machine-lab~b', { machine: 'lab' }]]);
+    expect(JSON.stringify(shown)).not.toContain('owner-1');
+    expect(await provisioning.shown((ownerId) => ownerId !== 'owner-1')).toEqual([]);
+    await provisioning.close();
+  });
+
   it('tells the owner each time a run changes, as the card shows it', async () => {
     const { provisioning, store, told } = setUp();
     await provisioning.start();
@@ -582,23 +618,49 @@ describe('a Koala\'s setup when the Koala stops', () => {
     expect(signal?.aborted).toBe(true);
     expect(followsEnded).toEqual([workflowId]);
   });
+
+  it('breaks out of retrying a setup start when closing instead of sleeping for the retry window', async () => {
+    const { provisioning, runs } = setUp({ startAgain: reopening(60_000) });
+    runs.start.mockRejectedValue(Object.assign(new Error('14 UNAVAILABLE: Connection refused'), { code: 14 }));
+    const starting = provisioning.start();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    await provisioning.close();
+    await starting;
+    expect(runs.start).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('following a Koala\'s setup to its end', () => {
-  it('follows its run again once Temporal answers, saying why it stopped following, and settles it when the run ends', async () => {
-    const { provisioning, store, runs, end, logged } = setUp({ followAgain: reopening(0) });
+  it('follows its run again once Temporal answers, saying why it waits, and settles it when the run ends', async () => {
+    const { provisioning, store, runs, end, logged, dependencies } = setUp();
     let followedAgain!: () => void;
     const again = new Promise<void>((done) => { followedAgain = done; });
     const following = runs.ended.getMockImplementation()!;
     runs.ended.mockRejectedValueOnce(Object.assign(new Error('14 UNAVAILABLE: Connection refused'), { code: 14 }))
       .mockImplementationOnce((workflowId, signal) => { followedAgain(); return following(workflowId, signal); });
+    let waited!: () => void;
+    const waiting = new Promise<void>((done) => { waited = done; });
+    const answering = dependencies.answering.bind(dependencies);
+    vi.spyOn(dependencies, 'answering').mockImplementation((dependency, signal) => { waited(); return answering(dependency, signal); });
     await provisioning.start();
     const [record] = await store.getProvisioning(KOALA.clusterId);
+    await waiting;
+    expect(runs.ended).toHaveBeenCalledTimes(1);
+    expect(logged).toContain(`[provisioning] ${record!.id}: the setup is recorded once Temporal answers again: it is unavailable: 14 UNAVAILABLE: Connection refused`);
+    dependencies.answered('temporal');
     await again;
     expect(runs.ended).toHaveBeenCalledTimes(2);
-    expect(logged.some((line) => line.startsWith(`[provisioning] following the setup ${record!.id} stopped (14 UNAVAILABLE: Connection refused)`))).toBe(true);
     end(record!.workflowId!, 'the setup\'s run was stopped');
     expect(await provisioning.settled(record!.id)).toEqual({ state: 'failed', why: 'the setup\'s run was stopped' });
+    await provisioning.close();
+  });
+
+  it('settles a setup failed with why when how its run ended can never be read, rather than following it for ever', async () => {
+    const { provisioning, store, runs } = setUp();
+    runs.ended.mockRejectedValueOnce(new TypeError('the run said nothing Koala can read'));
+    await provisioning.start();
+    const [record] = await store.getProvisioning(KOALA.clusterId);
+    expect(await provisioning.settled(record!.id)).toEqual({ state: 'failed', why: 'Koala could not record how the setup ended: the run said nothing Koala can read' });
     await provisioning.close();
   });
 });

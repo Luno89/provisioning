@@ -81,10 +81,14 @@ describe('the release lab', () => {
     const settingUp = { status: 'installing', detail: 'Koala on desk is setting itself up: Monitoring' };
     const before = [{ status: 'ready', detail: 'Running a' }, upgrading, settingUp, { status: 'ready', detail: 'Upgraded to b' }];
     const after = [{ status: 'ready', detail: 'Running a' }, upgrading, { status: 'installing', detail: 'Upgraded to b' }, settingUp, { status: 'ready', detail: 'Ready' }];
+    const settledRunning = [{ status: 'ready', detail: 'Running a' }, upgrading, settingUp, { status: 'ready', detail: 'Running b' }];
     expect(upgradedToReady(before, 'a', 'b')).toBe(true);
     expect(upgradedToReady(after, 'a', 'b')).toBe(true);
+    expect(upgradedToReady(settledRunning, 'a', 'b')).toBe(true);
     expect(upgradedToReady([upgrading, settingUp], 'a', 'b')).toBe(false);
     expect(upgradedToReady([upgrading, { status: 'failed', detail: 'Koala on desk stopped setting itself up' }, { status: 'ready', detail: 'Ready' }], 'a', 'b')).toBe(false);
+    expect(upgradedToReady([upgrading, { status: 'ready', detail: 'Running a' }], 'a', 'b')).toBe(false);
+    expect(upgradedToReady([upgrading, { status: 'ready', detail: 'Ready' }], 'a', 'b')).toBe(false);
     expect(upgradedToReady([{ status: 'ready', detail: 'Upgraded to b' }], 'a', 'b')).toBe(false);
     expect(upgradedToReady([{ status: 'installing', detail: 'Upgrading from a to c' }, { status: 'ready', detail: 'Ready' }], 'a', 'b')).toBe(false);
   });

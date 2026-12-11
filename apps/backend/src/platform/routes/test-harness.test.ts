@@ -82,7 +82,7 @@ describe('the router test harness', () => {
 
   it('turns a thrown handler into an error body, not a hung request', async () => {
     harness = await mountRouter({ prefix: '/api/probe', router: () => probeRouter() });
-    expect(await ask('/api/probe/boom')).toEqual({ status: 500, body: { error: 'deliberate' } });
+    expect(await ask('/api/probe/boom')).toEqual({ status: 500, body: { error: 'deliberate', errorId: expect.any(String) as string } });
   });
 
   it('stops listening when closed', async () => {

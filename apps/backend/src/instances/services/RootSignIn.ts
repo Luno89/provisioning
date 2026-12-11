@@ -7,7 +7,7 @@ import {
 import type { IdentityKeyPair } from '../lib/identity-token.js';
 import type { RunToken, RunTokenRoot } from '../../engine/index.js';
 import {
-  ACCESS_JWT_TYP, claimsShaped, KOALA_CLAIMS, LOGOUT_EVENT, LOGOUT_TYP, OWNER_TOKEN_TYPE, ROOT_WEB_ID_TOKEN_CLAIMS, runResourceOf, safeNextPath, TOKEN_EXCHANGE,
+  ACCESS_JWT_TYP, APP_SCOPE, appResourceOf, claimsShaped, KOALA_CLAIMS, LOGOUT_EVENT, LOGOUT_TYP, OWNER_TOKEN_TYPE, ROOT_WEB_ID_TOKEN_CLAIMS, runResourceOf, safeNextPath, TOKEN_EXCHANGE,
   SIGN_IN_SCOPES, SIGNING_ALG, type ClientKind,
 } from '../lib/oidc.js';
 import { RootClient } from './RootClient.js';
@@ -61,6 +61,16 @@ const reasonOf = (err: unknown): string => {
 };
 
 type GrantedTokens = Awaited<ReturnType<typeof client.authorizationCodeGrant>>;
+
+export interface CheckedAppToken {
+  clientId: string;
+  ownerId: string;
+  email: string;
+  name: string;
+  deploymentId: string;
+  claims: readonly Claim[];
+  issuedAtMs: number;
+}
 
 export class RootSignIn implements RunTokenRoot, PersonThroughRoot {
   private keys: Promise<JWTVerifyGetKey> | undefined;
@@ -261,6 +271,42 @@ export class RootSignIn implements RunTokenRoot, PersonThroughRoot {
     const space = payload.koala_space;
     if (typeof payload.sub !== 'string' || typeof payload.koala_run !== 'string' || !claimsShaped(claims) || (space !== undefined && typeof space !== 'string')) return 'the run token does not say whose run it is';
     return { personId: payload.sub, runId: payload.koala_run, claims, ...(typeof space === 'string' ? { space } : {}) };
+  }
+
+  async checkAppToken(token: string, deploymentId: string): Promise<CheckedAppToken | string> {
+    let payload: JWTPayload;
+    try {
+      ({ payload } = await jwtVerify(token, await this.rootKeys(), {
+        issuer: this.issuer,
+        audience: appResourceOf(this.settings.clientId, deploymentId),
+        algorithms: [SIGNING_ALG],
+        typ: ACCESS_JWT_TYP,
+      }));
+    } catch (err) {
+      return `the app token could not be checked: ${(err as Error).message}`;
+    }
+    const scopes = typeof payload.scope === 'string' ? payload.scope.split(/\s+/) : [];
+    const claims = payload[KOALA_CLAIMS];
+    if (
+      !scopes.includes(APP_SCOPE)
+      || typeof payload.client_id !== 'string' || !payload.client_id
+      || typeof payload.koala_owner !== 'string' || !payload.koala_owner
+      || typeof payload.koala_email !== 'string' || !payload.koala_email
+      || payload.koala_deployment !== deploymentId
+      || !claimsShaped(claims)
+    ) {
+      return 'that token does not carry valid claims for this app';
+    }
+    const name = typeof payload.koala_name === 'string' && payload.koala_name ? payload.koala_name : payload.koala_email.split('@')[0] || payload.koala_email;
+    return {
+      clientId: payload.client_id,
+      ownerId: payload.koala_owner,
+      email: payload.koala_email,
+      name,
+      deploymentId,
+      claims,
+      issuedAtMs: typeof payload.iat === 'number' ? payload.iat * 1000 : 0,
+    };
   }
 
   async checkMachineToken(token: string): Promise<MachineAccess | string> {

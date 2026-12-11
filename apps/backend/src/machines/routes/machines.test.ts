@@ -275,23 +275,27 @@ describe('/api/machines/git', () => {
 });
 
 describe('POST /api/machines/metrics', () => {
-  const metricsCall = async (raw: Buffer, headers: Record<string, string>, relay?: { write: ReturnType<typeof mock<Pick<MachineMetricsRelay, 'write'>>>['write'] }) => {
+  type Relay = Pick<MachineMetricsRelay, 'admit' | 'write'>;
+  const metricsCall = async (raw: Buffer, headers: Record<string, string>, relay?: ReturnType<typeof mock<Relay>>) => {
     const routes = await routesInProcess({ prefix: '/api/machines', router: () => machinesRouter({ bundle, ...(relay ? { metrics: relay } : {}) }), user: null, open: true });
     return routes.request('POST', '/api/machines/metrics', { raw, headers });
   };
 
-  it('hands the relay the token and the body as sent, snappy and all, and answers as it does', async () => {
-    const relay = mock<Pick<MachineMetricsRelay, 'write'>>();
+  it('admits the sender by its token, then hands the relay the body as sent, snappy and all, and answers as it does', async () => {
+    const relay = mock<Relay>();
+    relay.admit.mockResolvedValue({ cluster: 'machine-desk' });
     relay.write.mockResolvedValue({ status: 204 });
     const answer = await metricsCall(Buffer.from([1, 2, 3]), { authorization: 'Bearer tok', 'content-encoding': 'snappy', 'content-type': 'application/x-protobuf' }, relay);
     expect(answer.status).toBe(204);
-    expect(relay.write).toHaveBeenCalledWith('tok', Buffer.from([1, 2, 3]));
+    expect(relay.admit).toHaveBeenCalledWith('tok');
+    expect(relay.write).toHaveBeenCalledWith({ cluster: 'machine-desk' }, Buffer.from([1, 2, 3]));
   });
 
-  it('passes on what the relay refused, and is not there where no metrics are taken', async () => {
-    const relay = mock<Pick<MachineMetricsRelay, 'write'>>();
-    relay.write.mockResolvedValue({ status: 401, text: 'no machine\'s cluster sends with that token' });
+  it('passes on the refusal of a sender it did not admit, writing nothing, and is not there where no metrics are taken', async () => {
+    const relay = mock<Relay>();
+    relay.admit.mockResolvedValue({ status: 401, text: 'no machine\'s cluster sends with that token' });
     expect(await metricsCall(Buffer.alloc(0), {}, relay)).toMatchObject({ status: 401 });
+    expect(relay.write).not.toHaveBeenCalled();
     expect((await metricsCall(Buffer.alloc(0), {})).status).toBe(404);
   });
 });

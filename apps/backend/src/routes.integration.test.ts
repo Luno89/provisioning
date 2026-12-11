@@ -1,4 +1,4 @@
-import { testIdentityKey, testKeyEnv } from './platform/testing/keys.js';
+import { testAppSigningKey, testIdentityKey, testKeyEnv } from './platform/testing/keys.js';
 import { describe, it, expect, beforeAll, inject } from 'vitest';
 import { testMinioEnv } from './files/testing/real-minio.js';
 import { NO_SERVICE_HOST, TEST_RELEASE, unreachedPlatformServices } from './platform/testing/platform-services.js';
@@ -27,7 +27,7 @@ describe('Auth Endpoints & Route Protection Integration', () => {
     process.env.IS_E2E = 'true';
     port = await portToHandOn();
     const PUBLIC_URL = getUrl('');
-    Object.assign(process.env, testMinioEnv(), unreachedPlatformServices(), testKeyEnv('routes'), { ROOT_IDENTITY_KEY: testIdentityKey() }, {
+    Object.assign(process.env, testMinioEnv(), unreachedPlatformServices(), testKeyEnv('routes'), { ROOT_IDENTITY_KEY: testIdentityKey() , ROOT_APP_SIGNING_KEY: testAppSigningKey()}, {
       PORT: String(port), PUBLIC_URL, APP_URL: PUBLIC_URL, TERRAFORM_STATE: 'local',
       TEMPORAL_CONNECTION_ADDRESS: NO_SERVICE_HOST, TEMPORAL_NAMESPACE: 'default', TEMPORAL_TLS_CA: inject('temporalCa'),
       INSTANCE_IMAGE_TAG: TEST_RELEASE.imageTag, INSTANCE_REGISTRY: TEST_RELEASE.registry,

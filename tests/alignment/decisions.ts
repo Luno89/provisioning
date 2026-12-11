@@ -170,8 +170,10 @@ export const DECISIONS: Decision[] = [
     words: [
       { at: '2026-11-06T04:26', asked: 'On a machine\'s cluster, what should happen when GPUs were asked for but can\'t be used?', text: 'Like the dev environment needs the correct dev setup to do the passthrough' },
       { at: '2026-11-06T05:21', asked: 'When someone deploys vLLM or TabbyAPI asking for GPUs on a machine that can\'t give them', text: 'Refuse, say what to fix (Recommended)' },
+      { at: '2026-11-14T07:54', text: 'I don\'t want to offer any inference deployments targeting the cpu' },
+      { at: '2026-12-11T12:23', text: '1 - yes refuse' },
     ],
-    reading: 'A deploy asking for GPUs a machine cannot give is refused with what to fix; CPU only when the person picks no GPUs.',
+    reading: 'An inference deploy asks for at least one GPU, and one asking for none is refused; a deploy asking for GPUs a machine cannot give is refused with what to fix.',
   },
   {
     id: 'mac-inference-native',
@@ -789,8 +791,9 @@ export const DECISIONS: Decision[] = [
       { at: '2026-12-05T00:01', text: 'I wouldn\'t half ass that impelmention, make it explisit about provisioning tabbyAPI with a model and the tests that depend on it' },
       { at: '2026-12-05T00:03', text: 'Like a suite named and obvious that we\'re provisioning a model and then a bunch of tests that depend on it' },
       { at: '2026-12-05T00:04', text: 'no sorry 2 is what I was intending' },
+      { at: '2026-12-10T17:05', text: 'Sounds like we don\'t need it, so thats fine' },
     ],
-    reading: 'Ship runs one live suite, model-live, that provisions the shared model from nothing: TabbyAPI serving the pinned model on this machine\'s GPU, made the Koala\'s default and proven to answer. The live suites that need a model declare it and run after that suite, which ship reruns whenever one of them reruns; a suite that finds no ready shared model fails at once saying why.',
+    reading: 'model-live provisions the shared model from nothing: TabbyAPI serving the pinned model on this machine\'s GPU, made the Koala\'s default and proven to answer. The live suites that need a model declare it and run after that suite, which ship reruns whenever one of them reruns; a suite that finds no ready shared model fails at once saying why. While no suite on ship needs a model, model-live is off ship (owner, 2026-12-10), since v1-live already deploys vLLM and TabbyAPI on the GPU, makes the model the default and has a Koala chat answer from it; the first suite that declares it needs a model brings model-live back onto ship ahead of it.',
   },
   {
     id: 'empty-turn-asked-again',
@@ -810,7 +813,7 @@ export const DECISIONS: Decision[] = [
       { at: '2026-12-05T03:55', text: 'is there any way to avoid that?' },
       { at: '2026-12-05T04:32', text: 'I think thats ok as long as we have test that prove end to end the model could be hooked up, I just don\'t want to rely on the output' },
     ],
-    reading: 'A live suite that drives agents runs them on the scripted model, every other part of Koala real, so it fails only when Koala breaks; the scripted model is offered to ship\'s live suites as it is to check runs, and never for real work. model-live keeps proving end to end that a real model is provisioned, made the default and answers, without judging what it says. Whether a real model can do a task is measured on the bench, not gated.',
+    reading: 'A live suite that drives agents runs them on the scripted model, every other part of Koala real, so it fails only when Koala breaks; the scripted model is offered to ship\'s live suites as it is to check runs, and never for real work. v1-live keeps proving end to end that a real model is provisioned, made the default and answers, without judging what it says. Whether a real model can do a task is measured on the bench, not gated.',
   },
   {
     id: 'machine-live-into-mesh-live',
@@ -1003,13 +1006,63 @@ export const DECISIONS: Decision[] = [
   },
   {
     id: 'no-ship-until-one-run',
-    subject: 'whether ship runs daily while ship and the release are being made one run',
-    terms: ["I don't think we need ship"],
+    subject: 'whether ship and the release become one run, and whether the daily ship is held for it',
+    terms: ['keeping them separate', "I don't think we need ship"],
     words: [
-      { at: '2026-12-09T01:15', text: "I don't think we need ship untill we finish this work, we're combining ship and release right?" },
+      { at: '2026-12-10T17:58', text: 'gemini suggested keeping them separate, ship and release, ship just passed, and gemini was working on a failed release test before it ran out of tokens, I think we can go with that for now, so I think your alright with your first 1-3, maybe your talking about the same thing with 4?' },
     ],
-    reading: 'The daily ship (owner, 2026-12-01) is held until the test-worlds work makes ship and the release one run (its Task 22) and that run is proven (its Task 23). Until then work is checked with the tiers and the suites it touches, and nothing is pushed to main by ship.',
-  },  {
+    replaced: [
+      { words: { at: '2026-12-09T01:15', text: "I don't think we need ship untill we finish this work, we're combining ship and release right?" }, by: 'ship and release stay two runs on 2026-12-10: "gemini suggested keeping them separate, ship and release, ship just passed … I think we can go with that for now"' },
+    ],
+    reading: 'Ship and the release stay two runs for now, and the daily ship is no longer held: the hold until the test-worlds work made them one run (its Tasks 22 and 23) is lifted. Ship runs daily with --no-push as before, and main is pushed on the owner\'s say.',
+  },
+  {
+    id: 'apps-sign-in-through-root',
+    subject: 'how a deployed app signs its person in, now that no app trusts an identity header',
+    terms: ['use oidc where apps support it', 'turn it off', 'app sign-in', 'ROOT_APP_SIGNING_KEY'],
+    words: [
+      { at: '2026-12-10T17:13', text: 'yes turn it off, use oidc where apps support it' },
+      { at: '2026-12-10T17:36', text: '1 - yep, 2 - alright 3,4 - ok' },
+    ],
+    reading: 'No app signs a person in from a trusted header. An app that speaks OpenID Connect, itself or through a pinned plugin, signs its person in through root, which is the OpenID provider for apps (1). Root signs app id_tokens with an RSA key that is a required root setting, ROOT_APP_SIGNING_KEY, with a previous key kept for rotation, never a key made at boot and kept in Mongo (2). A .localhost exposure passes the edge check like every other site (3). Signing out everywhere, a password or two-factor change and account removal also revoke the person\'s API clients, and the confirm says how many (4). An app without OpenID Connect keeps its own login behind the edge check.',
+  },
+  {
+    id: 'app-sign-in-generic',
+    subject: 'how Koala keeps app sign-in from becoming one implementation per app',
+    terms: ['make this generic', 'one off auth implementations', 'factory with injection'],
+    words: [
+      { at: '2026-12-10T17:36', text: "can we make this generic somehow? I'm not sure I really want to maintain a bunch of one off auth implementations? if we have to lets plan that out and make a factory with injection or something like that after researching some best practices" },
+    ],
+    reading: 'Each app type carries a sign-in description as data: its method, redirect paths, PKCE, token auth, scopes, plugin, how its owner becomes admin, and the delivery steps that hand the standard sign-in values to it. One engine applies every description, through a registry of delivery adapters (env, file, http-setup, exec), each a pure function with one contract test against a real app; what must run in the app\'s pod is a step one service carries out. Adding an app is a description, and a new adapter only for a new way an app takes settings. A plugin is a pins entry whose image is built apart, tested alone and pinned.',
+  },
+  {
+    id: 'app-sign-in-odoo-first',
+    subject: 'the order app sign-in is built in',
+    terms: ['lets do odoo first', 'start with pinning and one deploy path', 'put the rest as to-do'],
+    words: [
+      { at: '2026-12-10T17:54', text: 'Yeah start with pinning and one deploy path, lets do odoo first and put the rest as to-do' },
+    ],
+    reading: 'App sign-in starts with Odoo and Koala-built Odoo projects only: their images pinned and one deploy path, the machinery root and the instance need, the auth_oidc plugin image, the exec adapter, a browser sign-in into Odoo in routing-live, and Odoo\'s trusted-header addon removed. Pinning and one deploy path for every other app, the env, file and http-setup adapters, the other plugins, the own-login apps\' page text and the remaining leftovers are to do after it.',
+  },
+  {
+    id: 'odoo-20-target',
+    subject: 'which Odoo version Koala deploys and signs people into',
+    terms: ['target odoo 20', '20 for now', 'sso works'],
+    words: [
+      { at: '2026-12-11T05:25', text: 'Yeah we decided to target odoo 20 for now, we should for sure test that the sso works, 1 - ok we can go back, 2- 20 for now' },
+    ],
+    reading: 'Odoo 20 is the version Koala targets for now, the standalone app and Odoo projects alike, and an existing app on another version is not kept on it. Signing in to Odoo through root is proven by a test that signs in the way a person does.',
+  },
+  {
+    id: 'machine-unknown-to-root-uninstalls',
+    subject: 'what a machine does when root answers that it no longer knows it',
+    terms: ['we can go back', 'invalid_client', 'root no longer knows'],
+    words: [
+      { at: '2026-12-11T05:25', text: '1 - ok we can go back' },
+    ],
+    reading: 'A machine that root no longer knows, removed or its key revoked while it could not hear, uninstalls what the join put there and stops its service, as when root removes it while connected.',
+  },
+  {
     id: 'work-in-pieces-by-concept',
     subject: 'how the work is cut into pieces for agents',
     terms: ['by concept', 'pieces'],

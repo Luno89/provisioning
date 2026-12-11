@@ -3,6 +3,7 @@ import { errorMessage } from '../../../api/client'
 import { useCan, useShellStore } from '../../platform'
 import type { Proof } from '../types'
 import { dangerPanel, emailField, newPasswordProblem, proofSent, quietButton, useChangePassword } from '../shared'
+import { ApiClientsRevoked } from './ApiClientsRevoked'
 import { ProofField } from './ProofField'
 
 export function ChangePassword() {
@@ -64,6 +65,7 @@ export function ChangePassword() {
           </label>
           {password && weak && <div className="text-xs text-amber-300">{weak}</div>}
           {asksCode && <ProofField confirmWith={user.twoFactorEnabled ? 'two-factor' : 'email-code'} value={proof} onChange={setProof} />}
+          <ApiClientsRevoked />
           {change.isError && <div role="alert" className="text-sm text-red-300">{errorMessage(change.error)}</div>}
           <div className="flex gap-2">
             <button type="submit" className={quietButton} disabled={!ready || change.isPending}>{change.isPending ? 'Changing…' : 'Change password'}</button>

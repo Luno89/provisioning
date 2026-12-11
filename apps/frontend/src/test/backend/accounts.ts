@@ -1,4 +1,4 @@
-import { testIdentityKey } from '../../../../backend/src/platform/testing/keys'
+import { testAppSigningKey, testIdentityKey } from '../../../../backend/src/platform/testing/keys'
 import type { Client, WorkflowHandle, WorkflowStartOptions } from '@temporalio/client'
 import type { Site } from './site'
 import { SESSION_KEY } from './site'
@@ -35,7 +35,7 @@ export function followedTemporal(): FollowedTemporal {
 export function mountAccounts(site: Site, temporal: FollowedTemporal): void {
   wireAccounts({
     app: { use: (path, router) => site.api.use(path.replace(/^\/api/, ''), router) },
-    role: roleFromEnv({ ROLE: 'root', ROOT_IDENTITY_KEY: testIdentityKey() }),
+    role: roleFromEnv({ ROLE: 'root', ROOT_IDENTITY_KEY: testIdentityKey() , ROOT_APP_SIGNING_KEY: testAppSigningKey()}),
     db: site.db,
     temporal: () => temporal.client,
     operatorOnly: site.auth.requireOperator('manage-accounts'),

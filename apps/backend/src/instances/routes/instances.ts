@@ -1,9 +1,12 @@
 import { Router, type NextFunction, type Request, type RequestHandler, type Response } from 'express';
 import { mailProblem, MailError, type MailReputation, type MailService, allowed, asyncRoute, principalFrom, type OpenRoute } from '../../platform/index.js';
 import type { InstanceService, StatusReport } from '../services/InstanceService.js';
+import type { RootProvider } from '../services/RootProvider.js';
 import type { DependencyWatch } from '../services/DependencyWatch.js';
 import type { InstanceMailLimit } from '../services/InstanceMailLimit.js';
 import { heldBackMail } from '../lib/instance-mail-limit.js';
+import { redirectUrisForHosts } from '../lib/app-client-hosts.js';
+import { builtInSignInOf } from '../../infrastructure/index.js';
 import { isDeletionProgress, type DeletionProgress } from '../../projects/index.js';
 
 export interface OwnerRemovalAtRoot {
@@ -23,7 +26,7 @@ const answer = <T,>(res: Response, outcome: { ok: true; value: T } | { ok: false
 
 const notifyOf = (req: Request): unknown => ((req.body ?? {}) as { notifyWhenUnreachable?: unknown }).notifyWhenUnreachable;
 
-export const INSTANCES_OPEN: readonly OpenRoute[] = ['/chart.tgz', '/chart/:file', '/release', '/status', '/addresses', '/updates', '/release-findings', '/groups', '/groups/check', '/groups/:projectId', '/watch', '/mail', '/owner-removal', '/setup-again'];
+export const INSTANCES_OPEN: readonly OpenRoute[] = ['/chart.tgz', '/chart/:file', '/release', '/status', '/addresses', '/updates', '/release-findings', '/groups', '/groups/check', '/groups/:projectId', '/watch', '/mail', '/owner-removal', '/setup-again', '/app-clients', '/app-clients/:clientId', '/app-clients/:clientId/hosts', '/app-clients/deployment/:deploymentId'];
 
 export type MyKoalaAction = 'set-up-again';
 
@@ -38,6 +41,7 @@ export function instancesRouter(deps: {
   dependencies?: Pick<DependencyWatch, 'view' | 'check' | 'forRelease'> | undefined;
   mailReputation?: Pick<MailReputation, 'view' | 'check'> | undefined;
   ownerRemoval?: OwnerRemovalAtRoot | undefined;
+  appClients?: Pick<RootProvider, 'createAppClient' | 'listAppClients' | 'revokeAppClient' | 'revokeDeploymentAppClients' | 'updateAppClientRedirects' | 'getAppClientForInstance'> | undefined;
 }): Router {
   const router = Router();
 
@@ -197,18 +201,22 @@ export function instancesRouter(deps: {
     return res.json({ status: outcome.value.status });
   }));
 
-  const ownerOfCaller = async (req: Request, res: Response): Promise<string | undefined> => {
-    if (!deps.ownerRemoval) {
-      res.status(404).json({ error: 'this server removes no accounts' });
-      return undefined;
-    }
+  const ownerOfRequest = async (req: Request, res: Response): Promise<{ instanceId: string; ownerId: string; name?: string | undefined; domain?: string | undefined } | undefined> => {
     const { instanceId, credential } = credentialOf(req);
     const owner = await deps.instances.ownerOf(instanceId, credential);
     if (!owner.ok) {
       res.status(owner.status).json({ error: owner.error });
       return undefined;
     }
-    return owner.value.ownerId;
+    return { instanceId, ...owner.value };
+  };
+
+  const ownerOfCaller = async (req: Request, res: Response): Promise<string | undefined> => {
+    if (!deps.ownerRemoval) {
+      res.status(404).json({ error: 'this server removes no accounts' });
+      return undefined;
+    }
+    return (await ownerOfRequest(req, res))?.ownerId;
   };
 
   router.get('/owner-removal', asyncRoute(async (req: Request, res: Response) => {
@@ -223,6 +231,116 @@ export function instancesRouter(deps: {
     const progress = ((req.body ?? {}) as { progress?: unknown }).progress;
     if (!isDeletionProgress(progress)) return res.status(400).json({ error: 'send progress: how the removal stands, its seq, phase, work and parts' });
     return answer(res, await deps.ownerRemoval!.told(ownerId, progress));
+  }));
+
+  const appClientsCaller = async (req: Request, res: Response) => {
+    const appClients = deps.appClients;
+    if (!appClients) {
+      res.status(404).json({ error: 'this server issues no app OAuth clients' });
+      return undefined;
+    }
+    const owner = await ownerOfRequest(req, res);
+    return owner && { ...owner, appClients };
+  };
+
+  router.get('/app-clients', asyncRoute(async (req: Request, res: Response) => {
+    const caller = await appClientsCaller(req, res);
+    if (!caller) return undefined;
+    const { instanceId, appClients } = caller;
+    const deploymentId = typeof req.query.deploymentId === 'string' && req.query.deploymentId ? req.query.deploymentId : undefined;
+    return res.json({ clients: await appClients.listAppClients(instanceId, deploymentId) });
+  }));
+
+  const checkedAppRedirects = (
+    rawHosts: unknown,
+    redirectPaths: readonly string[],
+    caller: { name?: string | undefined; domain?: string | undefined },
+    res: Response,
+  ): string[] | undefined => {
+    if (!Array.isArray(rawHosts) || !rawHosts.every((h): h is string => typeof h === 'string')) {
+      res.status(400).json({ error: 'send "hosts" as a list of app hosts' });
+      return undefined;
+    }
+    const checked = redirectUrisForHosts(rawHosts, redirectPaths, {
+      instanceName: caller.name,
+      domain: caller.domain,
+      allowLocalhost: true,
+    });
+    if (!checked.ok) {
+      res.status(400).json({ error: checked.error });
+      return undefined;
+    }
+    return checked.redirectUris;
+  };
+
+  router.post('/app-clients', asyncRoute(async (req: Request, res: Response) => {
+    const caller = await appClientsCaller(req, res);
+    if (!caller) return undefined;
+    const { instanceId, appClients } = caller;
+    const body = (req.body ?? {}) as { deploymentId?: unknown; kind?: unknown; name?: unknown; appType?: unknown; hosts?: unknown };
+    if (typeof body.deploymentId !== 'string' || !body.deploymentId.trim()) return res.status(400).json({ error: 'send "deploymentId"' });
+    if (body.kind !== 'app-api' && body.kind !== 'app-sso') return res.status(400).json({ error: 'send "kind" as "app-api" or "app-sso"' });
+    const name = typeof body.name === 'string' && body.name.trim() ? body.name.trim().slice(0, 80) : body.kind;
+    let appType: string | undefined;
+    let authMethod: 'client_secret_basic' | 'client_secret_post' | undefined;
+    let redirectUris: string[] | undefined;
+    if (body.kind === 'app-sso') {
+      if (typeof body.appType !== 'string' || !body.appType.trim()) {
+        return res.status(400).json({ error: 'send "appType" for app-sso clients' });
+      }
+      appType = body.appType.trim();
+      const row = builtInSignInOf(appType);
+      if (!row || row.method !== 'oidc') {
+        return res.status(400).json({ error: `app type "${appType}" does not use OIDC sign-in` });
+      }
+      redirectUris = checkedAppRedirects(body.hosts, row.oidc.redirectPaths, caller, res);
+      if (!redirectUris) return undefined;
+      authMethod = row.oidc.tokenAuth;
+    }
+    const created = await appClients.createAppClient({
+      instanceId,
+      ownerId: caller.ownerId,
+      deploymentId: body.deploymentId.trim(),
+      kind: body.kind,
+      name,
+      appType,
+      authMethod,
+      redirectUris,
+    });
+    return res.status(201).json(created);
+  }));
+
+  router.put('/app-clients/:clientId/hosts', asyncRoute(async (req: Request, res: Response) => {
+    const caller = await appClientsCaller(req, res);
+    if (!caller) return undefined;
+    const { instanceId, appClients } = caller;
+    const clientId = String(req.params.clientId ?? '').trim();
+    const existing = await appClients.getAppClientForInstance(instanceId, clientId);
+    if (!existing || existing.kind !== 'app-sso') return res.status(404).json({ error: 'no such app-sso OAuth client' });
+    const row = builtInSignInOf(existing.appType);
+    if (!row || row.method !== 'oidc') return res.status(400).json({ error: `app type "${existing.appType ?? ''}" does not use OIDC sign-in` });
+    const redirectUris = checkedAppRedirects(((req.body ?? {}) as { hosts?: unknown }).hosts, row.oidc.redirectPaths, caller, res);
+    if (!redirectUris) return undefined;
+    const updated = await appClients.updateAppClientRedirects(instanceId, clientId, redirectUris);
+    if (!updated) return res.status(404).json({ error: 'no such app-sso OAuth client' });
+    return res.json(updated);
+  }));
+
+  router.delete('/app-clients/:clientId', asyncRoute(async (req: Request, res: Response) => {
+    const caller = await appClientsCaller(req, res);
+    if (!caller) return undefined;
+    const { instanceId, appClients } = caller;
+    const deleted = await appClients.revokeAppClient(instanceId, String(req.params.clientId ?? ''));
+    if (!deleted) return res.status(404).json({ error: 'no such app OAuth client' });
+    return res.json({ revoked: true });
+  }));
+
+  router.delete('/app-clients/deployment/:deploymentId', asyncRoute(async (req: Request, res: Response) => {
+    const caller = await appClientsCaller(req, res);
+    if (!caller) return undefined;
+    const { instanceId, appClients } = caller;
+    const deleted = await appClients.revokeDeploymentAppClients(instanceId, String(req.params.deploymentId ?? ''));
+    return res.json({ deleted });
   }));
 
   return router;

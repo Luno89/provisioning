@@ -126,13 +126,76 @@ async function main(): Promise<void> {
   console.log(`  ${monitoring.trim().split('\n').join(', ')}`);
   const exposed = await onInstance(`/api/deployments/${deploymentId}/expose`, { method: 'POST', body: { mode: 'public' } });
   assert.equal(exposed.status, 200, exposed.body);
-  const flatUrl = json<{ publicExposureUrl: string }>(exposed).publicExposureUrl;
-  assert.equal(flatUrl, `https://books-${NAME}.${LAB_DOMAIN}`);
-  const app = await until('the app at its address', async () => {
-    const answer = await at(`books-${NAME}.${LAB_DOMAIN}`)('/');
+  const exposedData = json<{ publicExposureUrl: string; publicAccess?: string }>(exposed);
+  assert.equal(exposedData.publicExposureUrl, `https://books-${NAME}.${LAB_DOMAIN}`);
+  assert.equal(exposedData.publicAccess, 'private', 'a newly exposed public app must default to private');
+
+  const edgeSignIn = async (host: string, path = '/'): Promise<string> => {
+    const start = await until(`edge handoff redirect at ${host}`, async () => {
+      const answer = await at(host)(path, { headers: { accept: 'text/html' } });
+      return answer.status === 302 && answer.location.includes('/api/edge/start?')
+        ? answer
+        : waiting(`${answer.status} loc=${answer.location || 'none'}: ${answer.body.slice(0, 120)}`);
+    }, gone);
+    const startUrl = new URL(start.location);
+    const handoff = await onInstance(`${startUrl.pathname}${startUrl.search}`);
+    assert.equal(handoff.status, 302, `edge start did not hand off: ${handoff.status} ${handoff.body}`);
+    const cbUrl = new URL(handoff.location);
+    assert.equal(cbUrl.hostname, host, `edge handoff pointed at ${cbUrl.hostname}, not ${host}`);
+    const cb = await at(host)(`${cbUrl.pathname}${cbUrl.search}`);
+    assert.equal(cb.status, 302, `edge callback answered ${cb.status}: ${cb.body}`);
+    const edgeLine = cb.setCookies.find((line) => /^__Host-koala_edge=/.test(line)) ?? '';
+    assert.ok(edgeLine.startsWith('__Host-koala_edge='), `edge callback set no __Host-koala_edge cookie: ${cb.setCookies.join(' | ')}`);
+    return edgeLine.split(';')[0]!;
+  };
+
+  step('the exposed app is private by default: unauthenticated API calls get 401, browsers hand off via Koala, OAuth Bearer works and revokes, and public opt-in works');
+  const anonApi = await until('unauthenticated API request refused at the edge', async () => {
+    const answer = await at(`books-${NAME}.${LAB_DOMAIN}`)('/', { headers: { accept: 'application/json' } });
+    return answer.status === 401 ? answer : waiting(`${answer.status}: ${answer.body.slice(0, 120)}`);
+  }, gone);
+  assert.equal(anonApi.headers?.['www-authenticate'], 'Bearer');
+  const flatEdgeCookie = await edgeSignIn(`books-${NAME}.${LAB_DOMAIN}`);
+  const app = await until('the app at its address with the edge cookie', async () => {
+    const answer = await at(`books-${NAME}.${LAB_DOMAIN}`)('/', { cookie: flatEdgeCookie, headers: { accept: 'text/html' } });
     return answer.status < 400 ? answer : waiting(`${answer.status}: ${answer.body.slice(0, 200)}`);
   }, gone);
-  console.log(`  ${app.status} from books-${NAME}.${LAB_DOMAIN}`);
+  console.log(`  ${app.status} from books-${NAME}.${LAB_DOMAIN} (edge-authenticated)`);
+
+  const createdClient = await onInstance(`/api/deployments/${deploymentId}/oauth-clients`, { method: 'POST', body: { name: 'routing-live-ci' } });
+  assert.equal(createdClient.status, 201, createdClient.body);
+  const oauth = json<{ clientId: string; clientSecret: string; resource: string }>(createdClient);
+  const tokenRes = await send(`${rootBase}/oidc/token`, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/x-www-form-urlencoded',
+      authorization: `Basic ${Buffer.from(`${oauth.clientId}:${oauth.clientSecret}`).toString('base64')}`,
+    },
+    body: new URLSearchParams({ grant_type: 'client_credentials', scope: 'koala:app', resource: oauth.resource }).toString(),
+  });
+  assert.equal(tokenRes.status, 200, await tokenRes.clone().text());
+  const { access_token: appJwt } = await tokenRes.json() as { access_token: string };
+  assert.ok(appJwt, 'root issued no app bearer JWT');
+  const bearerAllowed = await at(`books-${NAME}.${LAB_DOMAIN}`)('/', { headers: { accept: 'application/json', authorization: `Bearer ${appJwt}` } });
+  assert.ok(bearerAllowed.status < 400, `app refused valid OAuth bearer JWT: ${bearerAllowed.status}`);
+  const revokedClient = await onInstance(`/api/deployments/${deploymentId}/oauth-clients/${encodeURIComponent(oauth.clientId)}`, { method: 'DELETE' });
+  assert.equal(revokedClient.status, 200, revokedClient.body);
+  const bearerRevoked = await at(`books-${NAME}.${LAB_DOMAIN}`)('/', { headers: { accept: 'application/json', authorization: `Bearer ${appJwt}` } });
+  assert.equal(bearerRevoked.status, 401, `revoked OAuth client token was still accepted: ${bearerRevoked.status}`);
+
+  const openedPublic = await onInstance(`/api/deployments/${deploymentId}/public-access`, { method: 'PUT', body: { access: 'public' } });
+  assert.equal(openedPublic.status, 200, openedPublic.body);
+  const publicOk = await until('public opt-in allowing unauthenticated visitor', async () => {
+    const answer = await at(`books-${NAME}.${LAB_DOMAIN}`)('/', { headers: { accept: 'application/json' } });
+    return answer.status < 400 ? answer : waiting(`${answer.status}`);
+  }, gone);
+  assert.ok(publicOk.status < 400);
+  const relocked = await onInstance(`/api/deployments/${deploymentId}/public-access`, { method: 'PUT', body: { access: 'private' } });
+  assert.equal(relocked.status, 200, relocked.body);
+  await until('relocked app refusing unauthenticated visitor again', async () => {
+    const answer = await at(`books-${NAME}.${LAB_DOMAIN}`)('/', { headers: { accept: 'application/json' } });
+    return answer.status === 401 ? true : waiting(`${answer.status}`);
+  }, gone);
   assert.equal((await at(`books-nobody${NAME}.${LAB_DOMAIN}`)('/')).status, 404, 'another person\'s name gets nothing');
 
   step('root routes a group the instance claims to its edge, and frees it when the instance lets it go');
@@ -168,12 +231,14 @@ async function main(): Promise<void> {
     return found?.publicExposureUrl === `https://books.${NAME}.${LAB_DOMAIN}` ? found.publicExposureUrl : waiting(`it shows ${found?.publicExposureUrl ?? 'no address'}`);
   }, gone);
   console.log(`  the app shows ${shown}`);
+  const nestedEdgeCookie = await edgeSignIn(`books.${NAME}.${LAB_DOMAIN}`);
+  assert.equal((await at(`books.${NAME}.${LAB_DOMAIN}`)('/', { cookie: flatEdgeCookie, headers: { accept: 'application/json' } })).status, 401, 'flat host edge cookie must not replay on nested host');
   const nested = await until('the app at its nested address', async () => {
-    const answer = await at(`books.${NAME}.${LAB_DOMAIN}`)('/');
+    const answer = await at(`books.${NAME}.${LAB_DOMAIN}`)('/', { cookie: nestedEdgeCookie, headers: { accept: 'text/html' } });
     return answer.status < 400 ? answer : waiting(`${answer.status}: ${answer.body.slice(0, 200)}`);
   }, gone);
   assert.ok(nested.status < 400);
-  assert.ok((await at(`books-${NAME}.${LAB_DOMAIN}`)('/')).status < 400, 'the flat address still answers');
+  assert.ok((await at(`books-${NAME}.${LAB_DOMAIN}`)('/', { cookie: flatEdgeCookie, headers: { accept: 'text/html' } })).status < 400, 'the flat address still answers');
 
   step('root tells the owner when their instance\'s connection to it is gone, and once when it is back');
   const mailTo = async (subject: RegExp) => until(`an email "${subject.source}" at root's mailbox`, async () => {
@@ -216,10 +281,24 @@ async function main(): Promise<void> {
   }, gone);
   console.log('  cleared once root answers again');
 
-  step('signing out everywhere at root ends the session on the instance at once');
+  step('signing out everywhere at root ends the session on the instance and revokes owner API clients at once');
+  const apiBeforeSignOut = await onInstance(`/api/deployments/${deploymentId}/oauth-clients`, { method: 'POST', body: { name: 'routing-live-signout-revoke' } });
+  assert.equal(apiBeforeSignOut.status, 201, apiBeforeSignOut.body);
+  const apiToRevoke = json<{ clientId: string; clientSecret: string; resource: string }>(apiBeforeSignOut);
   assert.equal((await atKoala('/api/auth/me', { cookie })).status, 200, 'the instance session no longer worked before the sign-out');
   const ended = await asOwner('/api/auth/sessions/end-others', { method: 'POST', body: {} });
   assert.equal(ended.status, 200, `root did not sign the owner out everywhere: ${ended.status}`);
+  const endedBody = json<{ ended: boolean; revokedApiClients?: number }>(ended);
+  assert.ok((endedBody.revokedApiClients ?? 0) >= 1, `expected revokedApiClients >= 1, got ${ended.body}`);
+  const revokedTokenRes = await send(`${rootBase}/oidc/token`, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/x-www-form-urlencoded',
+      authorization: `Basic ${Buffer.from(`${apiToRevoke.clientId}:${apiToRevoke.clientSecret}`).toString('base64')}`,
+    },
+    body: new URLSearchParams({ grant_type: 'client_credentials', scope: 'koala:app', resource: apiToRevoke.resource }).toString(),
+  });
+  assert.equal(revokedTokenRes.status, 401, `API client was not revoked on sign-out everywhere: ${revokedTokenRes.status}`);
   const logoutDeliveries = async () => JSON.parse((await sh(root.vm, `sudo docker exec $(sudo docker ps --filter label=com.docker.compose.service=mongodb --format '{{.Names}}' | head -1) mongosh --quiet "mongodb://admin:$(sudo grep '^MONGO_ROOT_PASSWORD=' ${ROOT_REPO}/.env | cut -d= -f2-)@127.0.0.1:27017/provisioning?authSource=admin" --eval 'JSON.stringify(db.logoutDeliveries.find({}, { _id: 0, url: 1, attempts: 1, lastError: 1 }).toArray())'`)).trim()) as Array<{ url: string; attempts?: number; lastError?: string }>;
   await until('the instance to hear from root that the owner signed out everywhere', async () => {
     if ((await atKoala('/api/auth/me', { cookie })).status === 401) return true;
@@ -229,6 +308,7 @@ async function main(): Promise<void> {
     return waiting('the instance still takes the session');
   }, gone);
   console.log('  the instance refuses the session root revoked');
+  assert.equal((await at(`books-${NAME}.${LAB_DOMAIN}`)('/', { cookie: flatEdgeCookie, headers: { accept: 'application/json' } })).status, 401, 'signing out everywhere must immediately revoke edge app cookies too');
 
   step('routing puts back what it changed: books removed, flat addresses again, instance-backend\'s env as it was, and world A as the next suite expects');
   const { exchange: again } = await handOff(asOwner, atKoala);
@@ -245,6 +325,8 @@ async function main(): Promise<void> {
   assert.equal(json<{ nested: boolean }>(flat).nested, false);
   await sh(vm, `${backend} set env deployment/instance-backend WATCH_UNREACHABLE_MINUTES- && ${backend} rollout status deployment/instance-backend`);
   await until('the instance through Caddy once its threshold is back', async () => { const answer = await atKoala('/api/auth/sign-in'); return answer.status === 200 ? true : waiting(`${answer.status}: ${answer.body.slice(0, 200)}`); }, gone);
+  const clearedMail = await fetch(`${lab.mailbox.api}/api/v1/messages`, { method: 'DELETE' });
+  assert.ok(clearedMail.ok, `could not clear Mailpit messages: ${clearedMail.status}`);
   await holdsForNext(lab, 'routing-live');
 
   console.log('\nrouting live — PASS');

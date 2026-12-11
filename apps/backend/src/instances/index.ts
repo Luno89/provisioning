@@ -3,7 +3,7 @@ export { DEV_SPLIT, devSplitOwner, devSplitPlace, devSplitPlan, envFileText, rea
 export type { SplitPlace } from './lib/dev-split.js';
 export { addressScope, appLabel, edgeSite, flatHost, freeLabel, inScope, labelOfFlat, labelOfLocal, localHost, nestedHost, offersNested } from './lib/edge-addresses.js';
 export type { AddressScope } from './lib/edge-addresses.js';
-export { generateIdentityKey, identityKeysFrom, publicKeyPem } from './lib/identity-token.js';
+export { appSigningKeysFrom, generateAppSigningKey, generateIdentityKey, identityKeysFrom, publicKeyPem } from './lib/identity-token.js';
 export type { IdentityKeyPair } from './lib/identity-token.js';
 export { nameProblem } from './lib/instance-names.js';
 export { dataHolds } from './lib/instance-updates.js';
@@ -12,7 +12,7 @@ export type { InstanceWatchRecord } from './lib/instance-watch.js';
 export type { InstanceRecord, InstanceStatus, MachineAddress } from './lib/instances.js';
 export { inService } from './lib/instances.js';
 export { koalaReadinessOf, MY_KOALA_PATH } from './lib/koala-readiness.js';
-export { setupWaits, type SetupWaitsDeps } from './lib/setup-waits.js';
+export { setupWaits, type MongoHeard, type SetupWaitsDeps } from './lib/setup-waits.js';
 export { installArgsOf, KOALA_CHART_STEP, valuesFilesIn, type InstallArgs } from './lib/koala-chart-install.js';
 export type { KoalaReadiness } from './lib/koala-readiness.js';
 export { publicJwkShaped, runResourceOf } from './lib/oidc.js';
@@ -40,5 +40,14 @@ export type { RootMachine } from './services/RootMachines.js';
 export type { InstancesStore } from './store.js';
 export { IDENTITY_OPEN } from './routes/identity.js';
 export { INSTANCES_OPEN } from './routes/instances.js';
+export { EDGE_AUTH_OPEN, edgeAuthRouter } from './routes/edge-auth.js';
 export { ROOT_CLIENT_OPEN, SIGN_IN_OPEN } from './routes/sign-in.js';
-export { INTERACTION_PATH, OIDC_PATH, START_PATH } from './lib/oidc.js';
+export { EdgeAuthService } from './services/EdgeAuthService.js';
+export { AppOAuthClients, AppOAuthClientError, type CreateAppOAuthClientInput, type CreatedAppOAuthClient } from './services/AppOAuthClients.js';
+export { OwnerApiClients } from './services/OwnerApiClients.js';
+export { AppSignIn, deploymentSignInHosts, NO_ADDRESS_YET, signInChecksumOf, signInSecretOf, type ProjectSignInReady, type AppliedSignInState, type AppSignInDeps, type EnsuredAppSignIn, type SyncedAppSignIn } from './services/AppSignIn.js';
+export {
+  EDGE_APP_CALLBACK_PATH, EDGE_AUTH_PATH, EDGE_CALLBACK_PATH, EDGE_COOKIE_NAME, EDGE_IDENTITY_HEADERS, EDGE_START_PATH, EDGE_STRIPPED_HEADERS,
+  deploymentLocalHosts, deploymentPublicHosts, edgeCookieName, formatEdgeSetCookie, identityHeadersOf, matchedDeploymentOrigin, matchesDeploymentHost, normalizeHost, safeAppPath, signEdgeCookie, verifyEdgeCookie,
+} from './lib/edge-auth.js';
+export { APP_SCOPE, appResourceOf, INTERACTION_PATH, OIDC_PATH, START_PATH, type AppOAuthClientView } from './lib/oidc.js';

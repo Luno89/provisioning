@@ -34,6 +34,12 @@ export interface MinioNativeConfig extends VpnConfig {
    */
   readonly storage?: string;
   readonly memoryLimit?: string;
+  readonly oidc?: {
+    readonly configUrl: string;
+    readonly clientId: string;
+    readonly clientSecret: string;
+    readonly redirectUri: string;
+  };
 }
 
 export class MinioNativeApp extends Construct {
@@ -56,7 +62,11 @@ export class MinioNativeApp extends Construct {
     const secret = new Secret(this, "secret", {
       metadata: { name: "minio-secret", namespace: ns.metadata.name },
       // Plaintext — the provider base64-encodes `data` itself (see searxng-native.ts).
-      data: { root_user: rootUser, root_password: rootPassword },
+      data: {
+        root_user: rootUser,
+        root_password: rootPassword,
+        ...(config.oidc ? { oidc_client_secret: config.oidc.clientSecret } : {}),
+      },
       type: "Opaque",
     });
 
@@ -80,6 +90,14 @@ export class MinioNativeApp extends Construct {
           env: [
             { name: "MINIO_ROOT_USER", valueFrom: { secretKeyRef: { name: secret.metadata.name, key: "root_user" } } },
             { name: "MINIO_ROOT_PASSWORD", valueFrom: { secretKeyRef: { name: secret.metadata.name, key: "root_password" } } },
+            ...(config.oidc ? [
+              { name: "MINIO_IDENTITY_OPENID_CONFIG_URL", value: config.oidc.configUrl },
+              { name: "MINIO_IDENTITY_OPENID_CLIENT_ID", value: config.oidc.clientId },
+              { name: "MINIO_IDENTITY_OPENID_CLIENT_SECRET", valueFrom: { secretKeyRef: { name: secret.metadata.name, key: "oidc_client_secret" } } },
+              { name: "MINIO_IDENTITY_OPENID_SCOPES", value: "openid,email,profile" },
+              { name: "MINIO_IDENTITY_OPENID_REDIRECT_URI", value: config.oidc.redirectUri },
+              { name: "MINIO_IDENTITY_OPENID_DISPLAY_NAME", value: "Koala" },
+            ] : []),
           ],
           port: [{ containerPort: 9000, name: "s3" }, { containerPort: 9001, name: "console" }],
           volumeMount: [{ name: "data", mountPath: "/data" }],

@@ -1,4 +1,4 @@
-import { testIdentityKey, testKeyEnv } from '../../platform/testing/keys.js';
+import { testAppSigningKey, testIdentityKey, testKeyEnv } from '../../platform/testing/keys.js';
 import { describe, expect, it } from 'vitest';
 import { accountOf, devSplitOwner, devSplitPlan, envFileText, readEnvFile, withDatabase, type SplitPlace } from './dev-split.js';
 import type { UserMetadata } from '../../platform/lib/types.js';
@@ -92,7 +92,7 @@ describe('the same split somewhere else, as a suite starts it', () => {
       name: 'dev', owner, instanceId: 'inst-1', clientKey, registrationCode: 'code', rootPublicKeys: rootKey,
       mongoUri: 'mongodb://admin:admin@localhost:27017/provisioning?authSource=admin', now: '2026-10-29T00:00:00Z', place, temporal: TEMPORAL, release: RELEASE, dataDir: '/repo/apps/backend/data',
     });
-    const keys = { ...testKeyEnv('dev-split'), ROOT_IDENTITY_KEY: testIdentityKey() };
+    const keys = { ...testKeyEnv('dev-split'), ROOT_IDENTITY_KEY: testIdentityKey() , ROOT_APP_SIGNING_KEY: testAppSigningKey()};
     const minio = { MINIO_ENDPOINT: '127.0.0.1:9000', MINIO_ROOT_USER: 'koala', MINIO_ROOT_PASSWORD: 'koala-minio-secret', MINIO_BUCKET: 'koala' };
     expect(backendSettingsFrom({ ...keys, ...roles.rootEnv })).toMatchObject({ port: 41001, trustProxy: 'loopback', temporal: { namespace: 'koala-split' }, root: { imageTag: 'dev' } });
     expect(backendSettingsFrom({ ...keys, ...roles.instanceEnv, ...minio, ...unreachedPlatformServices(roles.instanceUrl), MACHINE_GATEWAY_PORT: '0' })).toMatchObject({ port: 41002, trustProxy: 'loopback', instance: { client: { registrationCode: 'code' } }, clusters: { here: { root: false } } });

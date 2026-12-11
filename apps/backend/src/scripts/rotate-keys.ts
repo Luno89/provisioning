@@ -4,7 +4,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import dotenv from 'dotenv';
 import { generateKey, keyId, leaseMongo, loadKey, missingKeyLines, reencrypt, sealedBeforeKeys, type Keyring } from '../platform/index.js';
-import { generateIdentityKey } from '../instances/index.js';
+import { generateAppSigningKey, generateIdentityKey } from '../instances/index.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const KEY_FILES = ['.gitea-admin-token', '.headscale-api-key'];
@@ -12,7 +12,7 @@ const KEY_FILES = ['.gitea-admin-token', '.headscale-api-key'];
 export async function writeMissingKeys(envFile: string, log: (line: string) => void): Promise<void> {
   const present = existsSync(envFile) ? readFileSync(envFile, 'utf8') : '';
   const jwtSecret = /^JWT_SECRET=(.+)$/m.exec(present)?.[1];
-  const { lines, written } = missingKeyLines(present, { key: generateKey, identity: generateIdentityKey }, jwtSecret);
+  const { lines, written } = missingKeyLines(present, { key: generateKey, identity: generateIdentityKey, appSigning: generateAppSigningKey }, jwtSecret);
   if (lines.length === 0) {
     log(`keys: all of them are already in ${envFile}`);
     return;

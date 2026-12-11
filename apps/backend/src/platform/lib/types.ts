@@ -13,7 +13,7 @@ export interface ClusterMetadata {
   id: string;
   name: string;
   provider: ClusterProviderName;
-  status: 'provisioning' | 'healthy' | 'failed' | 'destroying' | 'discovered' | 'destroyed' | 'stopped';
+  status: 'healthy' | 'stopped' | 'offline';
   lastLogPath?: string;
   temporalWorkflowId?: string;
   createdAt?: string;
@@ -141,10 +141,17 @@ export interface DeploymentMetadata extends AppSettings {
   isExposedLocally?: boolean;
   localExposureUrl?: string;
   isExposedPublicly?: boolean;
+  publicAccess?: 'private' | 'public';
   publicExposureUrl?: string;
   previewLocalUrl?: string;
   previewPublicUrl?: string;
   publicHostname?: string;
+  ssoMode?: 'oidc' | 'app-own' | 'edge-only';
+  ssoClientId?: string;
+  ssoClientSecret?: string;
+  signInStatus?: 'applied' | 'failed' | 'waiting';
+  signInReason?: string;
+  signInAppliedAt?: string;
   lastLogPath?: string;
   modules?: string[];
   storage?: Record<string, string>;

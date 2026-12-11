@@ -20,9 +20,12 @@ describe('how much of the machine a Koala\'s setup may use', () => {
 });
 
 describe('the cluster worker\'s CPU limit for a share', () => {
-  it('is the share in whole millicores, never below one', () => {
+  it('canonicalizes whole cores as Kubernetes reports them, keeps millicores for fractions, and stays at or above the worker\'s 100m request', () => {
+    expect(cpuLimitOf(2)).toBe('2');
+    expect(cpuLimitOf(1)).toBe('1');
     expect(cpuLimitOf(1.5)).toBe('1500m');
     expect(cpuLimitOf(0.12345)).toBe('123m');
-    expect(cpuLimitOf(0)).toBe('1m');
+    expect(cpuLimitOf(0.05)).toBe('100m');
+    expect(cpuLimitOf(0)).toBe('100m');
   });
 });

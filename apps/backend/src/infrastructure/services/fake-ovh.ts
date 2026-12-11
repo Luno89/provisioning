@@ -77,9 +77,9 @@ export function fakeOvh(overrides: Partial<FakeOvhState> = {}): { fetch: FetchLi
     }
     if (method === 'GET' && /^\/me\/order\/\d+\/status$/.test(path)) return json(state.status);
     if (method === 'GET' && /^\/me\/order\/\d+\/associatedObject$/.test(path)) return json({ id: 'vps-a1b2c3.vps.ovh.ca', type: 'VPS' });
-    if (method === 'GET' && /^\/vps\/[^/]+\/images\/available$/.test(path)) return json(['img-debian', 'img-ubuntu']);
+    if (method === 'GET' && /^\/vps\/[^/]+\/images\/available$/.test(path)) return json(['img-debian', 'img-almalinux']);
     if (method === 'GET' && (match = /^\/vps\/[^/]+\/images\/available\/([^/]+)$/.exec(path))) {
-      return json({ id: match[1], name: match[1] === 'img-ubuntu' ? 'Ubuntu 24.04' : 'Debian 13' });
+      return json({ id: match[1], name: match[1] === 'img-almalinux' ? 'AlmaLinux 10' : 'Debian 13' });
     }
     if (method === 'POST' && (match = /^\/vps\/([^/]+)\/rebuild$/.exec(path))) {
       state.rebuilt.push({ serviceName: match[1]!, body: sent });

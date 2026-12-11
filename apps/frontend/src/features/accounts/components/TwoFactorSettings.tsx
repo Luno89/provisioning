@@ -3,6 +3,7 @@ import { errorMessage } from '../../../api/client'
 import { useCan, useShellStore, type AppUser } from '../../platform'
 import type { Proof, TwoFactorChange, TwoFactorSaved } from '../types'
 import { proofReady, proofSent, quietButton, useSaveTwoFactor } from '../shared'
+import { ApiClientsRevoked } from './ApiClientsRevoked'
 import { ProofField } from './ProofField'
 
 const savedOf = (user: AppUser): TwoFactorChange => ({
@@ -81,6 +82,7 @@ export function TwoFactorSettings() {
         {changed && (
           <div className="space-y-3 rounded-2xl border border-white/5 bg-slate-900/40 p-4">
             <p className="text-xs text-slate-400">Saving this signs out every other browser and device signed in as you.</p>
+            <ApiClientsRevoked />
             <ProofField confirmWith={user.confirmWith} value={proof} onChange={setProof} />
             {save.isError && <div role="alert" className="text-sm text-red-300">{errorMessage(save.error)}</div>}
             <div className="flex gap-2">

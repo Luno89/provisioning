@@ -3,9 +3,21 @@ import { describe, it, expect } from 'vitest';
 import {
   renderApp, MINIO_SPEC, type AppSpec,
   CONSTRUCT_BACKED_TYPES, APP_CATALOGUE_META, NATIVE_APP_UI_DEFAULTS,
-  constructBackedToSeed, seedConstructBackedTypes, appTypeFromName,
+  constructBackedToSeed, seedConstructBackedTypes, seedAppSpecs, BUILT_IN_SPECS, appTypeFromName,
   type StoredAppSpec,
 } from './app-spec.js';
+
+const store = (existing: StoredAppSpec[] = []) => {
+  const rows = [...existing];
+  return {
+    getAppSpecs: async () => rows,
+    saveAppSpec: async (spec: StoredAppSpec) => {
+      const i = rows.findIndex((r) => r.id === spec.id);
+      if (i >= 0) rows[i] = spec; else rows.push(spec);
+    },
+    rows,
+  };
+};
 
 const ctx = {
   id: 'abc123',
@@ -287,18 +299,6 @@ describe('construct-backed catalogue entries (Odoo, WordPress, vLLM, ...)', () =
     expect(NATIVE_APP_UI_DEFAULTS.odoo?.gpuOnly).toBeFalsy();
   });
 
-  const store = (existing: StoredAppSpec[] = []) => {
-    const rows = [...existing];
-    return {
-      getAppSpecs: async () => rows,
-      saveAppSpec: async (spec: StoredAppSpec) => {
-        const i = rows.findIndex((r) => r.id === spec.id);
-        if (i >= 0) rows[i] = spec; else rows.push(spec);
-      },
-      rows,
-    };
-  };
-
   it('seeds a catalogue-only row per construct-backed type, with no renderable spec', async () => {
     const db = store();
     const n = await seedConstructBackedTypes(db);
@@ -322,6 +322,42 @@ describe('construct-backed catalogue entries (Odoo, WordPress, vLLM, ...)', () =
       editedAt: now, createdAt: now, updatedAt: now,
     };
     expect(constructBackedToSeed([edited], ['odoo'])).toEqual([]);
+  });
+});
+
+describe('seeding the built-in specs', () => {
+  it('saves a built-in row for each shipped spec with its catalogue words, and says how many it saved', async () => {
+    const db = store();
+    expect(await seedAppSpecs(db)).toBe(BUILT_IN_SPECS.length);
+    expect(db.rows.map((row) => row.id).sort()).toEqual(BUILT_IN_SPECS.map((spec) => spec.id).sort());
+    const minio = db.rows.find((row) => row.id === 'minio');
+    expect(minio).toMatchObject({ builtIn: true, spec: MINIO_SPEC, label: APP_CATALOGUE_META['minio']?.label ?? 'minio', is: APP_CATALOGUE_META['minio']?.is ?? '' });
+    expect(minio?.createdAt).toBe(minio?.updatedAt);
+  });
+
+  it('seeds nothing on a second pass', async () => {
+    const db = store();
+    await seedAppSpecs(db);
+    expect(await seedAppSpecs(db)).toBe(0);
+  });
+
+  it('refreshes a row whose spec changed, keeping when it was first made', async () => {
+    const old = '2026-01-01T00:00:00.000Z';
+    const stale: StoredAppSpec = { id: 'minio', label: 'old', is: 'old', provides: [], spec: { ...MINIO_SPEC, image: 'old:1' }, builtIn: true, createdAt: old, updatedAt: old };
+    const db = store([stale]);
+    expect(await seedAppSpecs(db)).toBe(BUILT_IN_SPECS.length);
+    const row = db.rows.find((one) => one.id === 'minio');
+    expect(row?.spec).toEqual(MINIO_SPEC);
+    expect(row?.createdAt).toBe(old);
+    expect(row?.updatedAt).not.toBe(old);
+  });
+
+  it('leaves a row the person edited alone', async () => {
+    const old = '2026-01-01T00:00:00.000Z';
+    const edited: StoredAppSpec = { id: 'minio', label: 'mine', is: 'mine', provides: [], spec: { ...MINIO_SPEC, image: 'mine:1' }, builtIn: true, editedAt: old, createdAt: old, updatedAt: old };
+    const db = store([edited]);
+    await seedAppSpecs(db);
+    expect(db.rows.find((one) => one.id === 'minio')).toEqual(edited);
   });
 });
 

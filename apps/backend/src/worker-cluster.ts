@@ -7,16 +7,22 @@ import { CheckWorkloadActivity, type CheckWorkloadArgs } from './activities/Chec
 import { DestroyAppActivity, type DestroyAppArgs } from './activities/DestroyAppActivity.js';
 import { ResizeDiskActivity, type ResizeDiskArgs } from './activities/ResizeDiskActivity.js';
 import { SyncConfigActivity, type SyncConfigArgs } from './activities/SyncConfigActivity.js';
+import { PushOpenWebUiSettingsActivity, type PushOpenWebUiSettingsArgs } from './activities/PushOpenWebUiSettingsActivity.js';
 import { DownloadModelActivity, type DownloadModelArgs } from './activities/DownloadModelActivity.js';
 import { VerifyGpuRuntimeActivity, type VerifyGpuRuntimeArgs } from './activities/VerifyGpuRuntimeActivity.js';
 import { RunPipelineActivity, type RunPipelineArgs } from './activities/RunPipelineActivity.js';
+import {
+  ApplyAppSignInActivity, EnsureAppSignInActivity, RevokeAppClientsActivity,
+  type AppSignInService, type ApplyAppSignInArgs, type EnsureAppSignInArgs, type RevokeAppClientsArgs,
+} from './activities/AppSignInActivities.js';
 import type { ClusterSteps } from './activities/cluster-steps.js';
 import { ProvisionPieceActivity, recordedLines, type ProvisionLines, type ProvisionPieceRun, type ProvisionPlace } from './activities/ProvisionPieceActivity.js';
-import { type ClusterWorkerSettings, createWorkerLogger, clusterWorkerSettingsFrom, telemetrySettings } from './platform/index.js';
+import { type ClusterWorkerSettings, createWorkerLogger, clusterWorkerSettingsFrom, isOff, telemetrySettings } from './platform/index.js';
 import { hostname } from 'node:os';
 import { clusterAccessFrom, InfisicalService, InfrastructureService, koalasClusterId, NO_CLUSTER_OF_ITS_OWN, ownClusterAnswers, ProvisionAsks, SetUpPieces, StateLocks, terraformPlacesFor, type Provisioner } from './infrastructure/index.js';
 import { nodeRunner } from './platform/index.js';
 import { GiteaService, ProjectRepoService } from './projects/index.js';
+import { workerAppSignIn } from './instances/wiring/sign-in.js';
 import { startTelemetry } from '@koala/engine-core/telemetry-sdk';
 import { Context } from '@temporalio/activity';
 import { checkServices } from './platform/wiring/dependencies.js';
@@ -36,6 +42,7 @@ export interface ClusterSetup {
   place: ProvisionPlace;
   lines: ProvisionLines;
   provisioner: Provisioner;
+  appSignIn: AppSignInService;
 }
 
 export const clusterActivities = (steps: ClusterSteps, setup: ClusterSetup, huggingFace: string = HUGGING_FACE) => ({
@@ -44,10 +51,14 @@ export const clusterActivities = (steps: ClusterSteps, setup: ClusterSetup, hugg
       DestroyAppActivity: (args: DestroyAppArgs) => DestroyAppActivity(args, steps),
       ResizeDiskActivity: (args: ResizeDiskArgs) => ResizeDiskActivity(args, steps, Context.current().cancellationSignal),
       SyncConfigActivity: (args: SyncConfigArgs) => SyncConfigActivity(args, steps, Context.current().cancellationSignal),
+      PushOpenWebUiSettingsActivity: (args: PushOpenWebUiSettingsArgs) => PushOpenWebUiSettingsActivity(args, steps),
       DownloadModelActivity: (args: DownloadModelArgs) => DownloadModelActivity(args, steps, huggingFace),
       VerifyGpuRuntimeActivity: (args: VerifyGpuRuntimeArgs) => VerifyGpuRuntimeActivity(args, steps),
       RunPipelineActivity: (args: RunPipelineArgs) => RunPipelineActivity(args, steps),
       ProvisionPieceActivity: (run: ProvisionPieceRun) => ProvisionPieceActivity(run, { steps, place: setup.place, lines: setup.lines, attempt: Context.current().info.attempt, signal: Context.current().cancellationSignal }),
+      EnsureAppSignInActivity: (args: EnsureAppSignInArgs) => EnsureAppSignInActivity(args, setup.appSignIn),
+      ApplyAppSignInActivity: (args: ApplyAppSignInArgs) => ApplyAppSignInActivity(args, steps, setup.appSignIn),
+      RevokeAppClientsActivity: (args: RevokeAppClientsArgs) => RevokeAppClientsActivity(args, setup.appSignIn),
 });
 
 export async function startClusterWorker(settings: ClusterWorkerSettings) {
@@ -68,7 +79,7 @@ export async function startClusterWorker(settings: ClusterWorkerSettings) {
   };
 
   reportHuggingFaceTo(dependencies);
-  checkServices(dependencies, { huggingFace: true, gitea: settings.gitea.url, infisical: settings.infisical.url });
+  checkServices(dependencies, { huggingFace: true, gitea: settings.gitea.url, infisical: settings.infisical.url, root: settings.role.instance?.rootUrl });
   void dependencies.start();
   const koalaClusterId = koalasClusterId(settings.clusters.here);
   const setUp = new SetUpPieces(koalaClusterId ? { store: db.infrastructure, clusterId: koalaClusterId } : { off: NO_CLUSTER_OF_ITS_OWN }, (line) => console.warn(line));
@@ -80,6 +91,9 @@ export async function startClusterWorker(settings: ClusterWorkerSettings) {
   const { address } = settings.temporal;
   logger.info(`[ClusterWorker] Starting — taskQueue=${queue}, address=${address}`);
 
+  const appSignIn = workerAppSignIn({ role: settings.role, client: settings.client, publicUrl: settings.publicUrl, db, dataKey, dependency: dependencies });
+  if (isOff(appSignIn)) throw new Error(`the cluster worker cannot start: ${appSignIn.off}`);
+
   const worker = await backendWorkerOnceTemporalAnswers(settings, { tag: '[ClusterWorker]', logger, dependencies }, {
     subject: 'koala-worker-cluster',
     taskQueue: queue,
@@ -88,6 +102,7 @@ export async function startClusterWorker(settings: ClusterWorkerSettings) {
         place: { koalaNamespace: settings.podNamespace, pool: Boolean(settings.clusters.here.poolName), dataDir: settings.dataDir, crawl4aiToken: settings.crawl4aiToken, qdrantApiKey: settings.qdrantApiKey },
         lines: recordedLines(db.infrastructure),
         provisioner: new ProvisionAsks({ store: db.infrastructure, koala: settings.koala }),
+        appSignIn,
       }, settings.tests.huggingFaceUrl),
       ...createFrozenWorkActivities({
         work: temporalProjectWork(() => getTemporalClient()),

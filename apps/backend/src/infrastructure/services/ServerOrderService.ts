@@ -3,10 +3,10 @@ import { randomUUID } from 'node:crypto';
 import { decryptValue, encryptValue, mailCheckFrom, mailHostOf, mailReport, type SecretKey } from '../../platform/index.js';
 import type { InfrastructureStore } from '../store.js';
 import {
-  configurationFor, FOLLOWING, mandatoryOptions, newestRelease, orderStateOf, priceChangeProblem, quoteFromCheckout, ROOT_OS,
-  rootDomainProblem, STATE_SAID, withoutOrderSecrets, type ServerOrder, type ServerOrderState, type ServerQuote,
+  bootstrapScript, configurationFor, FOLLOWING, mandatoryOptions, matchingRootOs, newestRelease, orderStateOf, priceChangeProblem, quoteFromCheckout,
+  READY_MARK, redacted, ROOT_OS, rootDomainProblem, setupCodeFrom, STATE_SAID, withoutOrderSecrets, type ServerOrder, type ServerOrderState, type ServerQuote,
 } from '../lib/server-orders.js';
-import { rootSignInEnv, rootSignInProviders, type RootSignInProvider } from '../lib/root-sign-in.js';
+import { missingFromEnvFile, rootSignInEnv, rootSignInProviders, signInSecretsOf, type RootSignInProvider } from '../lib/root-sign-in.js';
 import { credentialEnvOf, dnsProviderNamed, DnsProviderRefusal, type DnsCredentials } from '../lib/dns-providers.js';
 import { DnsProviders } from './dns/DnsProviders.js';
 import { OvhClient, OvhError, type FetchLike } from './OvhClient.js';
@@ -30,6 +30,15 @@ export interface ServerOrderDeps {
   fetchImpl?: FetchLike;
   now?: () => Date;
 }
+
+export interface BootstrapSsh {
+  installer: string;
+  run: (target: { host: string; privateKey: string }, script: string, onLine: (line: string) => void) => Promise<number>;
+  read: (target: { host: string; privateKey: string }, command: string) => Promise<string>;
+}
+
+const SETUP_CODE_SHAPE = /\b[0-9a-f]{32}\b/g;
+const LOG_BATCH = 20;
 
 export interface QuoteAsk {
   planCode: string;
@@ -284,11 +293,13 @@ export class ServerOrderService {
     if (!order.serviceName) throw new Error('the server is not delivered yet');
     const client = await this.ovh(order.ownerId);
     const images = await client.get<string[]>(`/vps/${order.serviceName}/images/available`);
-    let imageId: string | undefined;
+    const offered: { id: string; name: string }[] = [];
     for (const candidate of images) {
       const image = await client.get<{ id?: string; name?: string }>(`/vps/${order.serviceName}/images/available/${candidate}`);
-      if (image.name === ROOT_OS) imageId = image.id ?? candidate;
+      if (typeof image.name === 'string') offered.push({ id: image.id ?? candidate, name: image.name });
     }
+    const chosen = matchingRootOs(offered.map((image) => image.name));
+    const imageId = chosen ? offered.find((image) => image.name === chosen)?.id : undefined;
     if (!imageId) throw new ServerOrderProblem(409, `OVHcloud offers no ${ROOT_OS} image for ${order.serviceName}.`);
     await client.post(`/vps/${order.serviceName}/rebuild`, { imageId, publicSshKey: keypair.publicKey.trim(), doNotSendPassword: true });
     const ips = await client.get<string[]>(`/vps/${order.serviceName}/ips`);
@@ -352,6 +363,40 @@ export class ServerOrderService {
   privateKeyOf(order: ServerOrder): string {
     if (!order.sshPrivateKey) throw new ServerOrderProblem(404, 'This server has no key from Koala yet.');
     return decryptValue(order.sshPrivateKey, this.deps.dataKey);
+  }
+
+  async bootstrap(id: string, release: string, ssh: BootstrapSsh): Promise<void> {
+    const order = await this.order(id);
+    if (!order.ip) throw new Error('the server has no address yet');
+    const dns = await this.dnsFor(id);
+    const signInEnv = await this.signInFor(id);
+    const secrets = [...Object.values(dns.env), ...signInSecretsOf(signInEnv)];
+    const target = { host: order.ip, privateKey: this.privateKeyOf(order) };
+    await this.mark(id, 'bootstrapping', `Installing Koala's root (${release}) on ${order.ip}`, { release });
+    let buffered: string[] = [];
+    let readyMarked = false;
+    const flush = async () => {
+      const lines = buffered;
+      buffered = [];
+      await this.log(id, lines);
+    };
+    let flushing = Promise.resolve();
+    const code = await ssh.run(target, bootstrapScript({ release, domain: order.domain, ingressDomain: order.ingressDomain, acmeEmail: order.acmeEmail, domainDns: dns.domainDns, ingressDns: dns.ingressDns, dnsEnv: dns.env, signInEnv }, ssh.installer), (line) => {
+      if (line.includes(READY_MARK)) { readyMarked = true; return; }
+      buffered.push(redacted(line, secrets).replace(SETUP_CODE_SHAPE, '••••'));
+      if (buffered.length >= LOG_BATCH) flushing = flushing.then(flush);
+    });
+    await flushing;
+    await flush();
+    if (code !== 0 || !readyMarked) throw new ServerOrderProblem(500, `Installing root ended with ${code}; the log above says where. Fix it on the server or in its DNS, then retry from the order.`);
+    const setupCode = setupCodeFrom(await ssh.read(target, "grep '^ADMIN_SETUP_CODE=' /opt/nowrinkles/apps/backend/.env"));
+    if (Object.keys(signInEnv).length) {
+      const missing = missingFromEnvFile(await ssh.read(target, "grep -oE '^[A-Z][A-Z0-9_]*=' /opt/nowrinkles/apps/backend/.env"), signInEnv);
+      await this.log(id, [missing.length
+        ? `${release} did not write ${missing.join(', ')} into root's .env, so root offers passwords only until they are added there by hand and nowrinkles.service is restarted (docs/runbook.md, Sign-in providers)`
+        : `root offers sign-in with ${(order.signIn ?? []).map((provider) => provider.label).join(', ')} beside passwords`]);
+    }
+    await this.ready(id, setupCode, release);
   }
 
   async ready(id: string, setupCode: string | undefined, release: string): Promise<void> {

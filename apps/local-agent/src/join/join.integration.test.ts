@@ -11,7 +11,8 @@ import { JOIN_PROGRESS, JOIN_PROGRESS_PATH } from '@koala/engine-core/machine-jo
 import { progressOf, type MachineProgress } from '@koala/engine-core/machine-progress';
 import { KOALA_INSTALL_FOLLOW_PATH } from '@koala/engine-core/koala-install';
 import { createServer as createSecureServer } from 'node:https';
-import { localCommands, type CommandRunner, type Every, type WaitOptions } from '@koala/provision';
+import { reopening, type Reopening } from '@koala/engine-core/reopening';
+import { localCommands, type CommandRunner, type Every } from '@koala/provision';
 import { K3S_BINARY, K3S_MARKER } from '../machine-cluster.js';
 import { makeCertificates } from '@koala/engine-core/testing/temporal-tls';
 import { followInstall } from './follow-install.js';
@@ -72,7 +73,21 @@ beforeAll(async () => {
     '[ "$1" = -k ] && { ignore_kept=1; shift; }',
     'case "$1" in',
     '  -v) touch "$S/sudo-kept"; exit 0 ;;',
-    '  -n) if [ "$2" = -l ]; then shift 2; [ $ignore_kept = 0 ] && [ -f "$S/sudo-kept" ] && { echo "$*"; exit 0; }; grep -qF "$*" "$KOALA_MACHINE_ROOT/etc/sudoers.d/koala-k3s" 2>/dev/null && { echo "$*"; exit 0; }; echo "sudo: a password is required" >&2; exit 1; fi',
+    '  -n) if [ "$2" = -l ]; then shift 2',
+    '      if [ $# -eq 0 ]; then',
+    '        if grep -q "NOPASSWD:" "$KOALA_MACHINE_ROOT/etc/sudoers.d/koala-k3s" 2>/dev/null; then',
+    '          while IFS= read -r line; do',
+    '            case "$line" in *NOPASSWD:*) printf "    %s\\n" "${line#*ALL=}" ;; esac',
+    '          done < "$KOALA_MACHINE_ROOT/etc/sudoers.d/koala-k3s"',
+    '          exit 0',
+    '        fi',
+    '        [ $ignore_kept = 0 ] && [ -f "$S/sudo-kept" ] && { printf "    (ALL : ALL) ALL\\n"; exit 0; }',
+    '        echo "sudo: a password is required" >&2; exit 1',
+    '      fi',
+    '      [ $ignore_kept = 0 ] && [ -f "$S/sudo-kept" ] && { echo "$*"; exit 0; }',
+    '      grep -qF "$*" "$KOALA_MACHINE_ROOT/etc/sudoers.d/koala-k3s" 2>/dev/null && { echo "$*"; exit 0; }',
+    '      echo "sudo: a password is required" >&2; exit 1',
+    '    fi',
     '    [ -f "$S/sudo-forgets" ] && { echo "sudo: a password is required" >&2; exit 1; }; exit 0 ;;',
     '  --) shift ;;',
     'esac',
@@ -95,10 +110,12 @@ beforeAll(async () => {
   tool('ps', `cat '${state}/launchd-started'`);
   tool('visudo', 'grep -q "NOPASSWD" "$2"');
   tool('loginctl', 'exit 1');
+  tool('journalctl', 'exit 0');
   const fakeTailscale = [
     `S='${state}'`,
     'case "$1" in',
-    '  debug) [ -f "$S/tailscaled-up" ] || { touch "$S/tailscaled-up"; echo "failed to connect to local tailscaled; it doesn\'t appear to be running" >&2; exit 1; }',
+    '  debug) [ -f "$S/tailscaled-up" ] || { touch "$S/tailscaled-up"; mkdir -p "$KOALA_MACHINE_ROOT/var/run/tailscale"; touch "$KOALA_MACHINE_ROOT/var/run/tailscale/tailscaled.sock"; echo "failed to connect to local tailscaled; it doesn\'t appear to be running" >&2; exit 1; }',
+    '    if [ "$2" = watch-ipn ]; then if [ -f "$S/mesh" ]; then printf \'{\\n\\t"State": 6,\\n\\t"InitialStatus": {"BackendState": "Running", "Self": {"Online": true, "TailscaleIPs": ["100.64.0.9"]}}\\n}\\n\'; else printf \'{\\n\\t"State": 2,\\n\\t"InitialStatus": {"BackendState": "NeedsLogin", "Self": {"Online": false}}\\n}\\n\'; fi; exec sleep infinity; fi',
     '    if [ -f "$S/mesh" ]; then printf \'{"ControlURL":"%s","LoggedOut":false,"WantRunning":true,"OperatorUser":"%s"}\' "$(cat "$S/mesh")" "$(cat "$S/operator" 2>/dev/null)"; else printf \'{"ControlURL":"https://controlplane.tailscale.com","LoggedOut":true,"WantRunning":false,"OperatorUser":"%s"}\' "$(cat "$S/operator" 2>/dev/null)"; fi ;;',
     '  status) if [ -f "$S/mesh" ]; then echo \'{"BackendState":"Running","Self":{"Online":true}}\'; else echo \'{"BackendState":"NeedsLogin","Self":{"Online":false}}\'; fi ;;',
     '  set) case "$2" in --operator=*) echo "${2#--operator=}" > "$S/operator" ;; esac ;;',
@@ -224,7 +241,7 @@ afterAll(async () => {
 
 const machineEnv = () => ({ PATH: `${bin}:${path.join(machineRoot, 'usr/bin')}:${tools}`, HOME: home, XDG_CONFIG_HOME: path.join(home, '.config'), XDG_DATA_HOME: path.join(home, '.local/share'), KOALA_MACHINE_ROOT: machineRoot });
 
-interface JoinWorld { platform?: NodeJS.Platform; every?: Every; commands?: (real: CommandRunner) => CommandRunner; setUpAgents?: () => Promise<void>; followWait?: WaitOptions }
+interface JoinWorld { platform?: NodeJS.Platform; every?: Every; commands?: (real: CommandRunner) => CommandRunner; setUpAgents?: () => Promise<void>; followReopening?: Reopening }
 
 async function join(code: string, world: JoinWorld = {}): Promise<{ code: number; said: string }> {
   let said = '';
@@ -240,7 +257,7 @@ async function join(code: string, world: JoinWorld = {}): Promise<{ code: number
     pins: () => pins,
     onInterrupt: stopsOnCtrlC,
     ...(world.every ? { every: world.every } : {}),
-    ...(world.followWait ? { followWait: world.followWait } : {}),
+    ...(world.followReopening ? { followReopening: world.followReopening } : {}),
   });
   return { code: exit, said };
 }
@@ -446,7 +463,7 @@ describe('a machine\'s join through real commands, files and HTTP, on a throwawa
     const event = (body: unknown): string => `data: ${JSON.stringify(body)}\n\n`;
     followedWith.length = 0;
     followings.push({ events: [], refused: true }, { events: [event({ install: { id: 'install-2', machineId: 'device-1', state: 'ready', at: '2026-11-18T11:00:00.000Z', stage: 'koala', title: 'Koala' }, url: 'https://bobby.koala.app' })] });
-    const ready = await join('koala-code-dropped', { followWait: { pause: async () => undefined, sayEvery: 1 } });
+    const ready = await join('koala-code-dropped', { followReopening: reopening(1) });
     expect(ready.code, ready.said).toBe(0);
     expect(followedWith).toHaveLength(2);
     expect(ready.said).toMatch(/ {2}root cannot be reached yet \(.+\); following again\n/);
@@ -461,7 +478,7 @@ describe('a machine\'s join through real commands, files and HTTP, on a throwawa
       const said: string[] = [];
       const following = followInstall({
         rootUrl: `https://127.0.0.1:${(secure.address() as { port: number }).port}`, token: async () => 'token-1', fetch, say: (line) => { said.push(line); }, section: () => undefined,
-        interrupted: new AbortController().signal, wait: { pause: async () => { throw new Error('the follow was tried again after root\'s certificate was refused, which no later try can change'); } },
+        interrupted: new AbortController().signal, reopening: { ...reopening(1), after: async () => { throw new Error('the follow was tried again after root\'s certificate was refused, which no later try can change'); } },
       });
       await expect(following).rejects.toThrow(/^root could not be asked how putting Koala on this machine goes: .+/);
       expect(said).toEqual([]);

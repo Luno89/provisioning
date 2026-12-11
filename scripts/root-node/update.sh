@@ -11,6 +11,8 @@ SIGNERS="${RELEASE_SIGNERS:-/etc/koala/release-signers}"
 LAB_SH="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lab.sh"
 ROOT_TLS_SH="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/root-tls.sh"
 ROOT_READY_SH="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/root-ready.sh"
+LISTENING_SH="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/listening.sh"
+HEADSCALE_KEY_SH="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/headscale-key.sh"
 FORCE=0
 TARGET_REF=""
 
@@ -39,6 +41,10 @@ env_value() { grep -E "^$1=" .env 2>/dev/null | tail -n1 | cut -d= -f2- || true;
 [ -f "$ROOT_READY_SH" ] || die "root-ready.sh is neither beside this update.sh nor in ${REPO_DIR}: it waits for root to say it is ready after a restart"
 [ -f "$(dirname "$ROOT_READY_SH")/ready-verdict.ts" ] || die "ready-verdict.ts is not beside ${ROOT_READY_SH}: it judges what root says while the wait runs"
 source "$ROOT_READY_SH"
+[ -f "$LISTENING_SH" ] || die "listening.sh is not beside this update.sh: it checks root answers on loopback and the mesh alone before restarting"
+source "$LISTENING_SH"
+[ -f "$HEADSCALE_KEY_SH" ] || die "headscale-key.sh is not beside this update.sh: it renews root's Headscale API key"
+source "$HEADSCALE_KEY_SH"
 [ -f "$ROOT_TLS_SH" ] || die "root-tls.sh is neither beside this update.sh nor in ${REPO_DIR}: it turns an older root's ROOT_TLS into CERTIFICATES before anything reads them"
 RENAMED="$(bash "$ROOT_TLS_SH" .env 2>&1)" || die "$RENAMED"
 [ -n "$RENAMED" ] && ok "$RENAMED"
@@ -53,31 +59,7 @@ set_backend_env() {
 }
 
 install_units() {
-  if [ -f scripts/root-node/units.sh ]; then
-    REPO_DIR="$REPO_DIR" bash scripts/root-node/units.sh
-    return
-  fi
-  systemctl disable --now nowrinkles-workers.service >/dev/null 2>&1 || true
-  rm -f /etc/systemd/system/nowrinkles-workers.service
-  cat > /etc/systemd/system/nowrinkles.service <<UNIT
-[Unit]
-Description=No Wrinkles platform
-After=docker.service network-online.target
-Requires=docker.service
-
-[Service]
-Type=simple
-WorkingDirectory=${REPO_DIR}
-ExecStart=/usr/bin/npm run start
-Restart=always
-RestartSec=10
-Environment=NODE_ENV=production
-
-[Install]
-WantedBy=multi-user.target
-UNIT
-  systemctl daemon-reload
-  ok "this release runs the backend and its workers in one unit, as root"
+  REPO_DIR="$REPO_DIR" bash scripts/root-node/units.sh
 }
 
 published() {
@@ -123,8 +105,10 @@ TEMPORAL="$(docker ps --filter label=com.docker.compose.service=temporal --forma
 if [ -z "$TEMPORAL" ]; then
   warn "No Temporal container is running, so nothing can be in flight"
 else
-  TEMPORAL_CLI="$(docker ps -a --filter label=com.docker.compose.service=temporal-schema --format '{{.Image}}' | head -1)"
-  [ -n "$TEMPORAL_CLI" ] || die "Temporal's admin tools (the temporal-schema container) are not on this host, so the workflows in flight cannot be listed"
+  TEMPORAL_COMPOSE="${REPO_DIR}/docker-compose.temporal.yml"
+  [ -f "$TEMPORAL_COMPOSE" ] || die "Temporal runs, but ${TEMPORAL_COMPOSE}, which names the admin tools image whose temporal CLI lists the workflows in flight, is not there. Nothing was changed."
+  TEMPORAL_CLI="$(awk '/image:[[:space:]]*temporalio\/admin-tools:/ { print $2; exit }' "$TEMPORAL_COMPOSE")"
+  [ -n "$TEMPORAL_CLI" ] || die "${TEMPORAL_COMPOSE} names no temporalio/admin-tools image, whose temporal CLI lists the workflows in flight. Nothing was changed."
   temporal_cli() { docker run --rm --network "container:${TEMPORAL}" --entrypoint temporal "${TEMPORAL_CLI}" "$@"; }
   TEMPORAL_AT=""
   for address in 127.0.0.1:7236 temporal:7233; do
@@ -327,14 +311,24 @@ git fetch --all --tags --prune
 REF="${TARGET_REF:-origin/main}"
 RELEASE_NAME=""
 if git rev-parse -q --verify "refs/tags/${REF}" >/dev/null; then
-  if [ "$LAB" -eq 0 ] || [ -s "$SIGNERS" ]; then
-    bash "$VERIFY" tag "$REPO_DIR" "$REF" >/dev/null || die "Refusing ${REF}: root moves only onto a release signed by a key in ${SIGNERS}"
-    ok "${REF} is signed by a release key root trusts"
+  if [ "$LAB" -eq 0 ]; then
+    RELEASE_SIGNERS="$SIGNERS" bash "$VERIFY" adopt "$REPO_DIR" "$REF" >/dev/null || die "Refusing ${REF}: root moves only onto a release signed by a key in ${SIGNERS}"
+    ok "${REF} is signed by a release key root trusts, and root trusts the signers it names from here on"
+  elif [ -s "$SIGNERS" ]; then
+    RELEASE_SIGNERS="$SIGNERS" bash "$VERIFY" tag "$REPO_DIR" "$REF" >/dev/null || die "Refusing ${REF}: root moves only onto a release signed by a key in ${SIGNERS}"
+    ok "${REF} is signed by a release key root trusts; a lab keeps the signers it was given"
   fi
   RELEASE_NAME="$REF"
 elif [ "$LAB" -eq 0 ]; then
   die "Refusing ${REF}: root moves only onto a signed release tag. Name one (bash scripts/root-node/release-watch.sh <tag>), or roll back with update.sh <the tag it ran before>."
 fi
+# Detached on purpose, so a deploy pins an exact commit rather than tracking whatever a branch
+# points at later — and so rolling back to a bare SHA works the same way as deploying a tag.
+# Side effect: bootstrap.sh's `git pull --ff-only` no longer applies, which is why it only warns.
+git rev-parse -q --verify "${REF}^{commit}" >/dev/null || die "Could not check out '${REF}': this root's repository has no such commit. Nothing was changed."
+for piece in harden-host.sh k3s.sh checks.sh units.sh root-telemetry.sh dns.ts; do
+  git cat-file -e "${REF}:scripts/root-node/${piece}" 2>/dev/null || die "Refusing ${REF}: it has no scripts/root-node/${piece}, which root's update runs. Nothing was changed."
+done
 git clean -fdqX packages/cdktf-infra/.gen
 git checkout --detach "$REF" || die "Could not check out '${REF}'"
 NEW_COMMIT="$(git rev-parse HEAD)"
@@ -342,7 +336,6 @@ RELEASE_TAG="$(git rev-parse --short=12 HEAD)"
 ensure_cdktf_bindings || roll_back "Could not generate the CDKTF bindings ${REF} needs"
 if [ "$NEW_COMMIT" = "$PREVIOUS_COMMIT" ]; then
   ok "Already on ${NEW_COMMIT:0:12}"
-  . scripts/root-node/headscale-key.sh
   headscale_key_renew "$BACKEND_ENV" || die "Root's Headscale API key could not be renewed; see above"
   if ! { published "$RELEASE_TAG" && [ "$PREVIOUS_TAG" = "$RELEASE_TAG" ]; }; then
     publish_image "$RELEASE_TAG" || die "Could not build or push the instance image"
@@ -361,12 +354,10 @@ fi
 ok "Now on ${NEW_COMMIT:0:12} ($(git log -1 --format=%s | cut -c1-60))"
 
 step "Keeping the host's settings"
-if [ -f scripts/root-node/harden-host.sh ]; then
-  reach harden
-  LAB="$LAB" bash scripts/root-node/harden-host.sh || roll_back "The host's settings of ${REF} did not apply; the step that failed says why above"
-else
-  warn "this release predates harden-host.sh, so the host keeps the settings it has"
-fi
+reach harden
+LAB="$LAB" bash scripts/root-node/harden-host.sh || roll_back "The host's settings of ${REF} did not apply; the step that failed says why above"
+reach k3s
+bash scripts/root-node/k3s.sh || roll_back "Root's k3s did not take this release's settings; the step that failed says why above"
 
 step "Building"
 { install_dependencies && bash scripts/root-node/checks.sh; } || roll_back "Build, typecheck or lint failed; the service was never interrupted"
@@ -391,7 +382,6 @@ if ! grep -q '^INGRESS_DOMAIN=' .env; then
   HELD_INGRESS="$(grep '^INGRESS_DOMAIN=' "$BACKEND_ENV" | cut -d= -f2- || true)"
   [ -n "$HELD_INGRESS" ] && echo "INGRESS_DOMAIN=${HELD_INGRESS}" >> .env && ok "Caddy serves people's addresses under ${HELD_INGRESS}, as the backend gives them"
 fi
-[ -f scripts/root-node/dns.ts ] || roll_back "${REF} predates DNS providers and sets up Caddy's certificates from ROOT_TLS, which this root no longer keeps (it says CERTIFICATES now); root does not move onto it"
 reach caddy
 update_caddy new || roll_back "$CADDY_SAID"
 
@@ -409,19 +399,15 @@ root_services mongo || roll_back "Mongo did not come back with this release's se
 ok "Mongo runs as a replica set, so Koala can follow its records as they change"
 
 step "Updating root's k3s"
-reach k3s
 update_k3s || roll_back "Root's k3s did not take this release's settings, or is not ready to use; the step that failed says why above"
 
 step "Measuring root: the cluster's monitoring, the exporters and the host collector"
-[ -f scripts/root-node/root-telemetry.sh ] || roll_back "${REF} predates root-telemetry.sh, so root could not be measured on it"
 reach telemetry
 update_telemetry || roll_back "The registry or root's measuring did not come back with this release's settings; see above"
-. scripts/root-node/listening.sh
 listens_privately "$(grep -E '^REGISTRY_MESH_BIND=' .env | cut -d= -f2-)" || roll_back "Root answers beyond loopback and the mesh on a port only its own processes may use; see above"
 ok "Mongo, Temporal, Headscale and the registry listen on 127.0.0.1, machines read the registry on root's mesh address alone"
 
 step "Renewing root's Headscale API key"
-. scripts/root-node/headscale-key.sh
 headscale_key_renew "$BACKEND_ENV" || roll_back "Root's Headscale API key could not be renewed; see above"
 
 step "Restarting ${SERVICE}"

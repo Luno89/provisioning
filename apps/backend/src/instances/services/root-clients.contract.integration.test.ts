@@ -4,6 +4,7 @@ import { InstanceGroups } from './InstanceGroups.js';
 import { InstanceWatchSetting } from './InstanceWatchSetting.js';
 import { InstanceUpdates } from './InstanceUpdates.js';
 import { InstanceAddresses } from './InstanceAddresses.js';
+import { appClientsBehaviour } from '../testing/app-clients-behaviour.js';
 
 const roots: RootWithAnInstance[] = [];
 afterEach(async () => { await Promise.all(roots.splice(0).map((root) => root.close())); });
@@ -82,3 +83,5 @@ describe('an instance\'s clients against root\'s own routes', () => {
     await expect(addresses.refresh()).rejects.toThrow('root did not answer about this instance\'s addresses (401): unknown instance or credential');
   });
 });
+
+appClientsBehaviour(openRoot);

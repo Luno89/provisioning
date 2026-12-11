@@ -14,7 +14,7 @@ import type { Procedure } from '@koala/agent-engine/procedure';
 import { turnProcedure } from '../lib/turn-check.js';
 import { stepProcedure } from '../lib/step-check.js';
 import { platformCatalogue, platformGroups } from '../../extensions/installed.js';
-import { startedFor } from '../../platform/index.js';
+import { failureOf, followThrough, startedFor, thrownFor, type DependencyWaits } from '../../platform/index.js';
 
 export type Level2RunState = 'running' | 'done' | 'failed' | 'cancelled' | 'interrupted';
 
@@ -75,6 +75,7 @@ export function temporalCheckRunner(client: () => Client | undefined | null, tas
       try {
         return await connected().workflow.getHandle<typeof CheckRunWorkflow>(workflowId).result();
       } catch (err) {
+        if (failureOf(err).kind === 'temporary') throw err;
         const reason = innermost(err) ?? 'the checks failed';
         return /not\s*found/i.test(reason) ? { missing: true } : { failed: reason };
       }
@@ -89,6 +90,7 @@ export interface Level2ServiceOptions {
   procedures: (ownerId: string) => Promise<string[]>;
   store: EvalRecordStore;
   grants: Pick<RunGrantService, 'issue' | 'endRun'>;
+  dependencies: DependencyWaits;
   principal: (ownerId: string) => Promise<Principal>;
   builtIn?: readonly Scenario[] | undefined;
   now?: (() => string) | undefined;
@@ -233,13 +235,33 @@ export class Level2Service {
   }
 
   private settleLater(ownerId: string, id: string): void {
-    this.settle(ownerId, id).catch((err: Error) => {
-      console.warn(`[checks] run ${id} could not be settled, so it stays running until the backend next starts and settles it: ${err.message}`);
+    void followThrough(() => this.settle(ownerId, id), {
+      what: 'the check run',
+      waits: this.options.dependencies,
+      failed: (why) => this.unsettled(ownerId, id, why),
+      log: (line) => console.warn(`[checks] run ${id}: ${line}`),
     });
   }
 
+  private async unsettled(ownerId: string, id: string, why: string): Promise<void> {
+    const run = await this.get(ownerId, id);
+    if (run?.state === 'running') {
+      const { running: _running, ...rest } = run;
+      await this.options.store.saveEvalRecord('evalScenarioRuns', { ...rest, state: 'failed', error: why, finishedAt: this.now() });
+    }
+    await this.options.grants.endRun(id);
+  }
+
+  private async outcome(id: string): ReturnType<CheckRunner['outcome']> {
+    try {
+      return await this.options.checks.outcome(checkRunWorkflowId(id));
+    } catch (err) {
+      throw thrownFor(this.options.dependencies, 'temporal', err);
+    }
+  }
+
   private async settle(ownerId: string, id: string): Promise<void> {
-    const outcome = await this.options.checks.outcome(checkRunWorkflowId(id)).catch((err: Error) => ({ failed: err.message }));
+    const outcome = await this.outcome(id);
     await this.options.grants.endRun(id);
     const run = await this.get(ownerId, id);
     if (!run || run.state !== 'running') return;

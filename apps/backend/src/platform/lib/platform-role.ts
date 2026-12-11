@@ -1,5 +1,6 @@
 import crypto from 'crypto';
 import {
+  appSigningKeysFrom,
   identityKeysFrom,
   trustedKeys,
   type IdentityKeyPair,
@@ -17,6 +18,8 @@ export interface InstanceIdentity {
 export interface RoleConfig {
   role: PlatformRole;
   signing?: IdentityKeyPair | undefined;
+  appSigning?: IdentityKeyPair | undefined;
+  appSigningPrevious?: readonly IdentityKeyPair[] | undefined;
   trusted?: ReadonlyMap<string, crypto.KeyObject> | undefined;
   instance?: InstanceIdentity | undefined;
 }
@@ -38,9 +41,32 @@ export const pemOf = (value: string): string => {
 export const pemList = (value: string): string[] =>
   pemOf(value).split(/(?=-----BEGIN PUBLIC KEY-----)/).map((pem) => pem.trim()).filter(Boolean);
 
+const privatePemList = (value: string): string[] =>
+  pemOf(value).split(/(?=-----BEGIN (?:RSA )?PRIVATE KEY-----)/).map((pem) => pem.trim()).filter(Boolean);
+
 function signingKeys(env: Readonly<Record<string, string | undefined>>): IdentityKeyPair {
   if (env.ROOT_IDENTITY_KEY?.trim()) return identityKeysFrom(pemOf(env.ROOT_IDENTITY_KEY));
   throw new RoleConfigError('ROOT_IDENTITY_KEY is not set. Run `npm run keys -w apps/backend -- --write-env` to generate it.');
+}
+
+function appSigningKey(env: Readonly<Record<string, string | undefined>>): IdentityKeyPair {
+  if (!env.ROOT_APP_SIGNING_KEY?.trim()) {
+    throw new RoleConfigError('ROOT_APP_SIGNING_KEY is not set. Run `npm run keys -w apps/backend -- --write-env` to generate it.');
+  }
+  try {
+    return appSigningKeysFrom(pemOf(env.ROOT_APP_SIGNING_KEY));
+  } catch (err) {
+    throw new RoleConfigError(`ROOT_APP_SIGNING_KEY holds no RSA private key Koala can read: ${(err as Error).message}`);
+  }
+}
+
+function previousAppSigningKeys(env: Readonly<Record<string, string | undefined>>): readonly IdentityKeyPair[] | undefined {
+  if (!env.ROOT_APP_SIGNING_PREVIOUS?.trim()) return undefined;
+  try {
+    return privatePemList(env.ROOT_APP_SIGNING_PREVIOUS).map((pem) => appSigningKeysFrom(pem));
+  } catch (err) {
+    throw new RoleConfigError(`ROOT_APP_SIGNING_PREVIOUS holds no RSA private key Koala can read: ${(err as Error).message}`);
+  }
 }
 
 function rootKeysFrom(value: string): ReadonlyMap<string, crypto.KeyObject> {
@@ -73,7 +99,13 @@ export function roleFromEnv(env: Readonly<Record<string, string | undefined>>): 
     };
   }
 
-  return { role, signing: signingKeys(env) };
+  const appSigningPrevious = previousAppSigningKeys(env);
+  return {
+    role,
+    signing: signingKeys(env),
+    appSigning: appSigningKey(env),
+    ...(appSigningPrevious ? { appSigningPrevious } : {}),
+  };
 }
 
 export const claimSettingsFrom = (config: RoleConfig): { role: PlatformRole; instanceOwnerId?: string | undefined } =>

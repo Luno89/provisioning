@@ -5,10 +5,10 @@ import type { Command } from './commands.js';
 import { composedEnvironment, composeStep, type ComposeProject } from './compose.js';
 import { runSteps, type StepState } from './steps.js';
 import { stepFailureOf } from '../testing/step-failure.js';
-import type { WaitOptions } from './wait-until.js';
+import { pacedBy, type Probing } from '@koala/engine-core/probed';
 
 const PROJECT: ComposeProject = { program: ['docker', 'compose'], files: ['/repo/docker-compose.mongo.yml'], project: 'koala-test' };
-const instant: WaitOptions = { pause: async () => undefined };
+const instant: Probing = { pace: pacedBy(async () => undefined) };
 const BASE = ['compose', '-p', 'koala-test', '-f', '/repo/docker-compose.mongo.yml'];
 
 interface Container { state: string; exitCode?: number; hash: string; oneShot?: boolean; id?: string; restarts?: number }
@@ -54,7 +54,7 @@ describe('a service started through its compose file', () => {
   it('is left alone when every service runs with the compose file\'s settings and answers', async () => {
     const commands = docker({ configured: { mongodb: 'h1' }, containers: { mongodb: { state: 'running', hash: 'h1' } } });
     const reporter = memoryReporter();
-    await runSteps([composeStep({ id: 'mongo', title: 'Mongo', compose: PROJECT, answers: answering([{ done: true }]) })], { commands, wait: instant }, reporter);
+    await runSteps([composeStep({ id: 'mongo', title: 'Mongo', compose: PROJECT, answers: answering([{ done: true }]) })], { commands, probing: instant }, reporter);
     expect(reporter.reported.map((entry) => entry.kind)).toEqual(['started', 'already-done']);
     expect(verbs(commands.ran)).not.toContain('up -d');
   });
@@ -64,7 +64,7 @@ describe('a service started through its compose file', () => {
     const commands = docker(host);
     const reporter = memoryReporter();
     const answers = answering([{ done: false, why: 'not a replica set member yet' }, { done: true }, { done: true }]);
-    await runSteps([composeStep({ id: 'mongo', title: 'Mongo', compose: PROJECT, answers })], { commands, wait: instant }, reporter);
+    await runSteps([composeStep({ id: 'mongo', title: 'Mongo', compose: PROJECT, answers })], { commands, probing: instant }, reporter);
     expect(verbs(commands.ran)).toContain('up -d');
     expect(reporter.reported.at(-1)).toEqual({ kind: 'done', id: 'mongo' });
     expect(reporter.linesOf('mongo')).toContain(' Container koala-test-mongodb-1  Started');
@@ -78,7 +78,7 @@ describe('a service started through its compose file', () => {
       if (asked < 3) throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNREFUSED' } });
       return { done: true };
     };
-    await runSteps([composeStep({ id: 'mongo', title: 'Mongo', compose: PROJECT, answers })], { commands: docker(host), wait: instant }, memoryReporter());
+    await runSteps([composeStep({ id: 'mongo', title: 'Mongo', compose: PROJECT, answers })], { commands: docker(host), probing: instant }, memoryReporter());
     expect(asked).toBeGreaterThanOrEqual(3);
   });
 
@@ -92,7 +92,7 @@ describe('a service started through its compose file', () => {
       return { done: true };
     };
     const reporter = memoryReporter();
-    await runSteps([composeStep({ id: 'temporal', title: 'Temporal', compose: PROJECT, answers })], { commands: docker(host), wait: { ...instant, waiting: (_what, last) => { waited.push(last); } } }, reporter);
+    await runSteps([composeStep({ id: 'temporal', title: 'Temporal', compose: PROJECT, answers })], { commands: docker(host), probing: { ...instant, say: (_what, last) => { waited.push(last); } } }, reporter);
     expect(asked).toBeGreaterThan(12);
     expect(reporter.reported.at(-1)).toEqual({ kind: 'done', id: 'temporal' });
     expect(waited[0]).toContain('Failed to connect before the deadline');
@@ -112,7 +112,7 @@ describe('a service started through its compose file', () => {
       throw new Error('Failed to connect before the deadline');
     };
     const commands = docker(host);
-    const failure = await stepFailureOf(runSteps([composeStep({ id: 'temporal', title: 'Temporal', compose: PROJECT, answers })], { commands, wait: instant }, memoryReporter()));
+    const failure = await stepFailureOf(runSteps([composeStep({ id: 'temporal', title: 'Temporal', compose: PROJECT, answers })], { commands, probing: instant }, memoryReporter()));
     expect(failure.why).toContain('Temporal to answer: temporal exited with 1');
     expect(failure.tail).toContain('temporal-1  | unable to start: listen tcp :7233: bind: address already in use');
     expect(asked).toBe(3);
@@ -122,7 +122,7 @@ describe('a service started through its compose file', () => {
     const host: Host = { configured: { mongodb: 'new' }, containers: { mongodb: { state: 'running', hash: 'old' } }, afterUp: (h) => { h.containers['mongodb'] = { state: 'running', hash: 'new' }; } };
     const commands = docker(host);
     const reporter = memoryReporter();
-    await runSteps([composeStep({ id: 'mongo', title: 'Mongo', compose: PROJECT, answers: answering([]) })], { commands, wait: instant }, reporter);
+    await runSteps([composeStep({ id: 'mongo', title: 'Mongo', compose: PROJECT, answers: answering([]) })], { commands, probing: instant }, reporter);
     expect(verbs(commands.ran)).toContain('up -d');
     expect(reporter.reported.at(-1)).toEqual({ kind: 'done', id: 'mongo' });
   });
@@ -131,7 +131,7 @@ describe('a service started through its compose file', () => {
     const host: Host = { configured: { mongodb: 'h1' }, containers: { mongodb: { state: 'running', hash: 'h1' } } };
     const commands = docker(host);
     const reporter = memoryReporter();
-    await runSteps([composeStep({ id: 'mongo', title: 'Mongo', compose: PROJECT, answers: answering([{ done: false, why: 'its certificate is not the one its CA signed' }, { done: false, why: 'its certificate is not the one its CA signed' }]) })], { commands, wait: instant }, reporter);
+    await runSteps([composeStep({ id: 'mongo', title: 'Mongo', compose: PROJECT, answers: answering([{ done: false, why: 'its certificate is not the one its CA signed' }, { done: false, why: 'its certificate is not the one its CA signed' }]) })], { commands, probing: instant }, reporter);
     expect(verbs(commands.ran)).toContain('up -d --force-recreate');
     expect(reporter.linesOf('mongo')[0]).toBe('Mongo runs with the compose file\'s settings but does not answer (its certificate is not the one its CA signed), so its containers are made again');
   });
@@ -144,7 +144,7 @@ describe('a service started through its compose file', () => {
       afterUp: (h) => { h.containers['temporal'] = { state: 'exited', exitCode: 1, hash: 't' }; },
     };
     const commands = docker(host);
-    const failure = await stepFailureOf(runSteps([composeStep({ id: 'temporal', title: 'Temporal', compose: PROJECT, answers: answering([]) })], { commands, wait: instant }, memoryReporter()));
+    const failure = await stepFailureOf(runSteps([composeStep({ id: 'temporal', title: 'Temporal', compose: PROJECT, answers: answering([]) })], { commands, probing: instant }, memoryReporter()));
     expect(failure.why).toContain('Temporal to answer: temporal exited with 1');
     expect(failure.tail).toContain('temporal-1  | unable to start: sql schema version compatibility check failed');
     expect(verbs(commands.ran)).toContain('logs --no-color --tail 40 temporal');
@@ -157,7 +157,7 @@ describe('a service started through its compose file', () => {
     };
     const commands = docker(host);
     const reporter = memoryReporter();
-    await runSteps([composeStep({ id: 'temporal', title: 'Temporal', compose: PROJECT, answers: answering([]) })], { commands, wait: instant }, reporter);
+    await runSteps([composeStep({ id: 'temporal', title: 'Temporal', compose: PROJECT, answers: answering([]) })], { commands, probing: instant }, reporter);
     expect(reporter.reported.at(-1)).toEqual({ kind: 'already-done', id: 'temporal' });
     expect(verbs(commands.ran).some((verb) => verb.startsWith('up'))).toBe(false);
   });
@@ -170,7 +170,7 @@ describe('a service started through its compose file', () => {
       afterUp: (h) => { h.containers['temporal-schema'] = { state: 'exited', exitCode: 1, hash: 's', oneShot: true }; },
     };
     const commands = docker(host);
-    const failure = await stepFailureOf(runSteps([composeStep({ id: 'temporal', title: 'Temporal', compose: PROJECT, answers: answering([]) })], { commands, wait: instant }, memoryReporter()));
+    const failure = await stepFailureOf(runSteps([composeStep({ id: 'temporal', title: 'Temporal', compose: PROJECT, answers: answering([]) })], { commands, probing: instant }, memoryReporter()));
     expect(failure.why).toContain('temporal-schema exited with 1');
     expect(failure.tail).toContain('temporal-schema-1  | Temporal\'s database temporal is at schema 1.99, past what this Temporal knows (1.19)');
   });
@@ -187,7 +187,7 @@ describe('a service started through its compose file', () => {
       },
     };
     const reporter = memoryReporter();
-    await runSteps([composeStep({ id: 'mongo', title: 'Mongo', compose: PROJECT, answers: answering([]) })], { commands: docker(host), wait: instant }, reporter);
+    await runSteps([composeStep({ id: 'mongo', title: 'Mongo', compose: PROJECT, answers: answering([]) })], { commands: docker(host), probing: instant }, reporter);
     expect(listed).toBeGreaterThanOrEqual(5);
     expect(reporter.reported.at(-1)).toEqual({ kind: 'done', id: 'mongo' });
   });
@@ -207,7 +207,7 @@ describe('a service started through its compose file', () => {
     };
     const answers = async (): Promise<StepState> => ({ done: false, why: 'its system worker polls none of its queues yet' });
     const commands = docker(host);
-    const failure = await stepFailureOf(runSteps([composeStep({ id: 'temporal', title: 'Temporal', compose: PROJECT, answers })], { commands, wait: instant }, memoryReporter()));
+    const failure = await stepFailureOf(runSteps([composeStep({ id: 'temporal', title: 'Temporal', compose: PROJECT, answers })], { commands, probing: instant }, memoryReporter()));
     expect(failure.why).toContain('Temporal to answer: temporal keeps exiting as it starts');
     expect(failure.tail).toContain('temporal-1  | Unable to start server. Error: failed to start service worker: context deadline exceeded');
     expect(verbs(commands.ran)).toContain('up -d --force-recreate');
@@ -222,7 +222,7 @@ describe('a service started through its compose file', () => {
       onPs: (h) => { if (h.containers['mongodb'] !== undefined) h.containers['mongodb'] = { state: 'running', hash: 'h1', id: 'm', restarts: 1 }; },
     };
     const answers = async (): Promise<StepState> => ({ done: false, why: 'not a replica set member yet' });
-    const failure = await stepFailureOf(runSteps([composeStep({ id: 'mongo', title: 'Mongo', compose: PROJECT, answers })], { commands: docker(host), wait: instant }, memoryReporter()));
+    const failure = await stepFailureOf(runSteps([composeStep({ id: 'mongo', title: 'Mongo', compose: PROJECT, answers })], { commands: docker(host), probing: instant }, memoryReporter()));
     expect(failure.why).toContain('mongodb keeps exiting as it starts');
     expect(failure.tail).toContain('mongodb-1  | exiting: replica set config invalid');
   });
@@ -234,13 +234,13 @@ describe('a service started through its compose file', () => {
       asked += 1;
       throw Object.assign(new Error('Authentication failed'), { response: { status: 401 } });
     };
-    const failure = await stepFailureOf(runSteps([composeStep({ id: 'mongo', title: 'Mongo', compose: PROJECT, answers })], { commands: docker(host), wait: instant }, memoryReporter()));
+    const failure = await stepFailureOf(runSteps([composeStep({ id: 'mongo', title: 'Mongo', compose: PROJECT, answers })], { commands: docker(host), probing: instant }, memoryReporter()));
     expect(failure.why).toContain('it refused the request (401)');
     expect(asked).toBe(1);
   });
 
   it('fails with compose\'s own words when compose cannot start it', async () => {
-    const failure = await stepFailureOf(runSteps([composeStep({ id: 'mongo', title: 'Mongo', compose: PROJECT, answers: answering([]) })], { commands: docker({ configured: { mongodb: 'h1' }, containers: {}, upFails: true }), wait: instant }, memoryReporter()));
+    const failure = await stepFailureOf(runSteps([composeStep({ id: 'mongo', title: 'Mongo', compose: PROJECT, answers: answering([]) })], { commands: docker({ configured: { mongodb: 'h1' }, containers: {}, upFails: true }), probing: instant }, memoryReporter()));
     expect(failure.why).toContain('up -d exited with 1');
     expect(failure.tail).toContain('Error response from daemon: port is already allocated');
   });
@@ -253,7 +253,7 @@ describe('a service started through its compose file', () => {
       if (args.includes('ps')) return { stdout: 'headscale\trunning\t0\th\n' };
       return undefined;
     });
-    await runSteps([composeStep({ id: 'headscale', title: 'Headscale', compose: { program: ['/repo/bin/docker-compose'], files: ['/repo/docker-compose.headscale.yml'] }, answers: answering([]) })], { commands, wait: instant }, memoryReporter());
+    await runSteps([composeStep({ id: 'headscale', title: 'Headscale', compose: { program: ['/repo/bin/docker-compose'], files: ['/repo/docker-compose.headscale.yml'] }, answers: answering([]) })], { commands, probing: instant }, memoryReporter());
     expect(commands.ran[0]).toMatchObject({ command: '/repo/bin/docker-compose', args: ['-f', '/repo/docker-compose.headscale.yml', 'config', '--hash', '*'] });
   });
 });

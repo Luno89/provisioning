@@ -48,7 +48,7 @@ describe('root\'s hardening on AlmaLinux', () => {
   });
 
   it('runs its daily security update to the end, restarting what the update left running on old libraries', async () => {
-    const ran = await inStepVm(vm, 'sudo systemctl start dnf-automatic.service; echo "failed=$(systemctl is-failed dnf-automatic.service)"; sudo journalctl -u dnf-automatic.service --no-pager | tail -15');
+    const ran = await inStepVm(vm, 'until said="$(sudo systemctl start dnf-automatic.service 2>&1)"; do echo "$said"; echo "$said" | grep -q "D-Bus connection terminated" || break; done; echo "failed=$(systemctl is-failed dnf-automatic.service)"; sudo journalctl -u dnf-automatic.service --no-pager | tail -15');
     expect(ran.out, ran.out).toMatch(/^failed=inactive$/m);
   });
 });

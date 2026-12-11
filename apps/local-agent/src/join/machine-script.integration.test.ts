@@ -30,7 +30,7 @@ const served = (home: string): string => {
   return file;
 };
 
-function computer(options: { nodeThere?: boolean; bundleSha?: (real: string) => string } = {}) {
+function computer(options: { nodeThere?: boolean; bundleSha?: (real: string) => string; transientFails?: number } = {}) {
   const home = mkdtempSync(path.join(tmpdir(), 'koala-machine-script-'));
   homes.push(home);
   const bin = path.join(home, 'bin');
@@ -48,18 +48,22 @@ function computer(options: { nodeThere?: boolean; bundleSha?: (real: string) => 
   execFileSync('tar', ['-czf', tarball, '-C', staged, '.']);
   const sha = createHash('sha256').update(readFileSync(tarball)).digest('hex');
   const fetched = path.join(home, 'fetched.log');
+  const attempts = path.join(home, 'attempts.count');
   const tool = (name: string, body: string) => { writeFileSync(path.join(bin, name), `#!/bin/sh\n${body}\n`); chmodSync(path.join(bin, name), 0o755); };
+  tool('sleep', 'exit 0');
   tool('curl', [
-    'out=""; url=""',
-    'while [ $# -gt 0 ]; do case "$1" in -o|-w|--connect-timeout) if [ "$1" = -o ]; then out="$2"; fi; shift ;; -*) ;; *) url="$1" ;; esac; shift; done',
+    'out=""; url=""; write_code=0',
+    'while [ $# -gt 0 ]; do case "$1" in -o) out="$2"; shift ;; -w) write_code=1; shift ;; --connect-timeout|-C) shift ;; -*) ;; *) url="$1" ;; esac; shift; done',
     `echo "$url" >> '${fetched}'`,
+    `n=0; [ -f '${attempts}' ] && n="$(cat '${attempts}')"; n=$((n + 1)); echo "$n" > '${attempts}'`,
+    `if [ "$n" -le ${options.transientFails ?? 0} ]; then echo "connection reset by peer" >&2; exit 56; fi`,
     'case "$url" in',
     `  */api/machines/agent.tgz.sha256) echo "${(options.bundleSha ?? ((real: string) => real))(sha)}  machine-agent.tgz" > "$out" ;;`,
     `  */api/machines/agent.tgz) cp '${tarball}' "$out" ;;`,
     '  https://nodejs.org/*) echo "not node" > "$out" ;;',
-    '  *) exit 22 ;;',
+    '  *) [ "$write_code" = 1 ] && printf "404"; exit 0 ;;',
     'esac',
-    'printf 200',
+    '[ "$write_code" = 1 ] && printf "200"',
   ].join('\n'));
   tool('npm', 'mkdir -p node_modules');
   const run = (args: string[]) => {
@@ -121,6 +125,15 @@ describe('machine.sh, the one-line entry of a machine\'s join', () => {
     expect(ran.said).toContain('the Node.js download is not the one Koala pins (its sha256 differs); nothing was installed');
     expect(existsSync(path.join(here.share, `node-v${NODE_VERSION}`))).toBe(false);
     expect(ran.handed).toBeUndefined();
+  });
+
+  it('retries a cut-off download through the shared fetched helper and finishes the install', async () => {
+    const here = computer({ transientFails: 1 });
+    const ran = here.run(['--url', ROOT, 'the-code']);
+    expect(ran.code, ran.said).toBe(0);
+    expect(ran.said).toContain('the connection to it was cut off (curl 56); asking again in 1 s');
+    expect(here.fetched()).toEqual([`${ROOT}/api/machines/agent.tgz.sha256`, `${ROOT}/api/machines/agent.tgz.sha256`, `${ROOT}/api/machines/agent.tgz`]);
+    expect(ran.handed?.argv.at(-1)).toBe('the-code');
   });
 
   it('downloads the agent through a connection cut off on its first ask, checking its sha256, with the real curl', async () => {

@@ -4,7 +4,7 @@ import { ApplicationFailure } from '@temporalio/common';
 import {
   renderApp, specSecrets, minioStorageFor, specStorageFor, visibleAppSpecs, resolveBindings, bindingFiles, bindingProjection, bindingSecretName,
   type ProjectedBinding, StorageAdapter, buildAppEnv, envSettingsOf, modelHfToken, TABBYAPI_DEFAULT_MAX_SEQ_LEN, planHostMemory,
-  parseQuantity, type HostMemoryPlan, appStackName, NO_STACK_ID, gitappPullSecretArgs, type MachineOfCluster, type Provisioner, type Reach, unsizedModel } from '../infrastructure/index.js';
+  parseQuantity, type HostMemoryPlan, appStackName, NO_STACK_ID, gitappPullSecretArgs, type MachineOfCluster, type Provisioner, type Reach, type SignInBundle, unsizedModel } from '../infrastructure/index.js';
 import type { ProvisionTarget } from '@koala/engine-core/koala-install';
 import { readBindingCredentials, sanitiseNamespaceName, syncProjectSecrets } from '../projects/index.js';
 import { createDatabase, failureOf, type AppSettings } from '../platform/index.js';
@@ -65,10 +65,12 @@ export interface DeployAppArgs extends AppSettings {
   dbTag: string;
   logFile: string;
   deploymentId?: string | undefined;
+  deploymentRecordId?: string | undefined;
   modelCacheHostPath?: string | undefined;
   modelImage?: string | undefined;
   modelPreDownloaded?: boolean | undefined;
   openaiApiBaseUrl?: string | undefined;
+  signInBundle?: SignInBundle | undefined;
 }
 
 export interface DeployAppResult {
@@ -91,7 +93,6 @@ export async function DeployAppActivity(args: DeployAppArgs, steps: DeploySteps,
   const namespace = args.namespace ?? SANITIZE(args.name);
 
   const DEFAULT_APP_REPOS: Record<string, { repo: string; tag: string }> = {
-    odoo: { repo: 'library/odoo', tag: 'latest' },
     wordpress: { repo: 'library/wordpress', tag: 'latest' },
     nextcloud: { repo: 'library/nextcloud', tag: 'latest' },
     audiobookshelf: { repo: 'ghcr.io/advplyr/audiobookshelf', tag: 'latest' },
@@ -312,6 +313,7 @@ export async function DeployAppActivity(args: DeployAppArgs, steps: DeploySteps,
     dbTag: args.dbTag,
     tabbyModelSizeBytes,
     openaiApiBaseUrl: args.openaiApiBaseUrl,
+    ...(args.signInBundle ? { signInBundle: args.signInBundle } : {}),
     storageEnv,
   });
 

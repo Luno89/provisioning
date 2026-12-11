@@ -2,7 +2,9 @@ import { access, constants, mkdir, readFile, rm, stat } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { scratchFolder, writeWhole } from '@koala/engine-core/files';
-import { downloadChecked } from '@koala/provision';
+import { spawnedProcesses, withEnvironment } from '@koala/engine-core/node-processes';
+import type { Streams } from '@koala/engine-core/processes';
+import { downloadChecked, watchOf, type Watch } from '@koala/provision';
 import { onMachine } from '../machine-cluster.js';
 
 export interface Scratch {
@@ -32,6 +34,7 @@ export interface JoinHost {
   makeFolder(folder: string): Promise<string>;
   scratch(): Promise<Scratch>;
   download(what: string, url: string, to: string, sha256: string): Promise<void>;
+  follow(file: string, args: readonly string[], heard: (chunk: string) => void): Promise<Watch>;
   fetch: typeof fetch;
 }
 
@@ -45,6 +48,7 @@ export interface LocalHostOptions {
   platform?: NodeJS.Platform;
   arch?: string;
   fetch?: typeof fetch;
+  streams?: Streams;
 }
 
 const readText = (at: string, file: string): Promise<string | undefined> => readFile(at, 'utf8').then((text) => text, (err: unknown) => {
@@ -54,6 +58,7 @@ const readText = (at: string, file: string): Promise<string | undefined> => read
 
 export function localJoinHost(options: LocalHostOptions): JoinHost {
   const at = onMachine(options.machineRoot);
+  const streams = options.streams ?? spawnedProcesses(withEnvironment(options.env));
   const executable = (file: string): Promise<boolean> => access(file, constants.X_OK).then(() => true, (err: unknown) => {
     if (missing(err) || (err as NodeJS.ErrnoException).code === 'EACCES') return false;
     throw err;
@@ -97,6 +102,7 @@ export function localJoinHost(options: LocalHostOptions): JoinHost {
       return { dir, remove: () => rm(dir, { recursive: true, force: true }) };
     },
     download: (what, url, to, sha256) => downloadChecked({ what, url, to, sha256, fetcher: options.fetch ?? fetch }),
+    follow: async (file, args, heard) => watchOf(streams.follow({ command: file, args }, heard)),
     fetch: options.fetch ?? fetch,
   };
 }
@@ -104,4 +110,12 @@ export function localJoinHost(options: LocalHostOptions): JoinHost {
 export const stopsOnCtrlC = (stop: () => void): (() => void) => {
   process.once('SIGINT', stop);
   return () => { process.off('SIGINT', stop); };
+};
+
+const STOPPING_SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const;
+
+export const stopsOnSignals = (stop: (signal: string) => void): (() => void) => {
+  const handlers = STOPPING_SIGNALS.map((signal) => [signal, () => stop(signal)] as const);
+  for (const [signal, handler] of handlers) process.once(signal, handler);
+  return () => { for (const [signal, handler] of handlers) process.off(signal, handler); };
 };

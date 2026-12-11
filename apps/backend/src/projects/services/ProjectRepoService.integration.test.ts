@@ -14,80 +14,7 @@ import { documentsThroughAnAccountBehaviour, unexpectedRefusals } from '../testi
 import { ProjectRepoService } from './ProjectRepoService.js';
 
 const KEY = 'a'.repeat(64);
-const recordingQuickly = (db: MongoDB, gitea: unknown) => new ProjectRepoService(db, gitea as never, KEY as never, undefined, { recordWaitMs: 20, refusals: unexpectedRefusals });
-
-describe('the Gitea user behind an account', () => {
-  it('is made once when several runs need it at the same moment', async () => {
-    const db = await testDatabase();
-    let made = 0;
-    const gitea = { createUserAccount: async (username: string) => { made += 1; await new Promise((resolve) => setTimeout(resolve, 20)); return { username, password: 'secret' }; } };
-    const repos = new ProjectRepoService(db, gitea as never, KEY as never, undefined, { refusals: unexpectedRefusals });
-
-    const accounts = await Promise.all([repos.ensureAccountFor('space-1'), repos.ensureAccountFor('space-1'), repos.ensureAccountFor('space-1')]);
-
-    expect(made).toBe(1);
-    expect(new Set(accounts.map((account) => account.username)).size).toBe(1);
-  });
-
-  it('waits for the record when another process made the user first', async () => {
-    const db = await testDatabase();
-    const theirs = new ProjectRepoService(db, { createUserAccount: async (username: string) => ({ username, password: 'theirs' }) } as never, KEY as never, undefined, { refusals: unexpectedRefusals });
-    const gitea = { createUserAccount: async () => { throw new Error('HTTP 500 {"message":"pq: duplicate key value violates unique constraint \\"UQE_user_lower_name\\""}'); } };
-    const ours = new ProjectRepoService(db, gitea as never, KEY as never, undefined, { refusals: unexpectedRefusals });
-
-    const waiting = ours.ensureAccountFor('space-2');
-    await theirs.ensureAccountFor('space-2');
-
-    expect((await waiting).username).toBe((await theirs.ensureAccountFor('space-2')).username);
-  });
-
-  it('takes over a user an earlier attempt made but never recorded, instead of failing forever', async () => {
-    const db = await testDatabase();
-    const passwords: string[] = [];
-    const gitea = {
-      createUserAccount: async () => { throw new Error('Failed to create Gitea account koala-space3: HTTP 422 {"message":"user already exists [name: koala-space3]"}'); },
-      setUserPassword: async (_username: string, password: string) => { passwords.push(password); },
-    };
-    const repos = recordingQuickly(db, gitea);
-
-    const [first, second] = await Promise.all([repos.ensureAccountFor('space-3'), recordingQuickly(db, gitea).ensureAccountFor('space-3')]);
-
-    expect(first.username).toBe('koala-space3');
-    expect(second.username).toBe('koala-space3');
-    const stored = await db.projects.getGiteaAccount('space-3');
-    expect(stored?.username).toBe('koala-space3');
-    expect(new Set(passwords).size).toBe(1);
-    expect((await repos.ensureAccountFor('space-3')).username).toBe('koala-space3');
-  });
-
-  it('takes the user over at once when the answer to making it was lost on the way', async () => {
-    const db = await testDatabase();
-    const passwords: string[] = [];
-    const gitea = {
-      createUserAccount: async () => { throw new Error('This socket has been ended by the other party'); },
-      userExists: async () => true,
-      setUserPassword: async (_username: string, password: string) => { passwords.push(password); },
-    };
-    const repos = recordingQuickly(db, gitea);
-
-    const accounts = await Promise.all([repos.ensureAccountFor('space-4'), repos.ensureAccountFor('space-4'), repos.ensureAccountFor('space-4')]);
-
-    expect(new Set(accounts.map((account) => account.username))).toEqual(new Set(['koala-space4']));
-    expect(passwords).toHaveLength(1);
-    expect((await db.projects.getGiteaAccount('space-4'))?.username).toBe('koala-space4');
-  });
-
-  it('passes on a lost answer when the user was never made', async () => {
-    const db = await testDatabase();
-    const gitea = {
-      createUserAccount: async () => { throw new Error('This socket has been ended by the other party'); },
-      userExists: async () => false,
-      setUserPassword: async () => undefined,
-    };
-    await expect(new ProjectRepoService(db, gitea as never, KEY as never, undefined, { refusals: unexpectedRefusals }).ensureAccountFor('space-5')).rejects.toThrow(/ended by the other party/);
-    expect(await db.projects.getGiteaAccount('space-5')).toBeNull();
-  });
-});
+const repoService = (db: MongoDB, gitea: unknown) => new ProjectRepoService(db, gitea as never, KEY as never, undefined, { refusals: unexpectedRefusals });
 
 describe('making a project with a repository', () => {
   const fakeGitea = (options: { repos?: string[]; failWebhook?: boolean } = {}) => {
@@ -96,7 +23,7 @@ describe('making a project with a repository', () => {
     return {
       calls,
       gitea: {
-        createUserAccount: async (username: string) => ({ username, password: 'pw' }),
+        passwordWorks: async () => true,
         findRepo: async (owner: string, name: string) => (repos.has(`${owner}/${name}`) ? { owner, name } : null),
         addRepo: (path: string) => { repos.add(path); },
         createRepoForUser: async (owner: string, name: string) => { calls.push(`repo ${owner}/${name}`); repos.add(`${owner}/${name}`); return {}; },
@@ -190,6 +117,17 @@ describe('the Gitea tokens a push makes, on a real Gitea', () => {
   afterAll(async () => {
     await realGitea.close();
     await rm(scratch, { recursive: true, force: true });
+  });
+
+  it('ends on one kept password Gitea holds when two processes make the account at once, and sets it back when Gitea\'s was changed behind Koala', async () => {
+    const db = await testDatabase();
+    const [first, second] = [repoService(db, gitea), repoService(db, gitea)];
+    await Promise.all([first.ensureAccountFor('space-1'), second.ensureAccountFor('space-1')]);
+    const password = decryptValue((await db.projects.getGiteaAccount('space-1'))!.passwordEnc, KEY as never);
+    expect(await gitea.passwordWorks('koala-space1', password)).toBe(true);
+    await gitea.setUserPassword('koala-space1', 'changed-behind-koala');
+    expect(await second.ensureAccountFor('space-1')).toEqual({ username: 'koala-space1' });
+    expect(await gitea.passwordWorks('koala-space1', password)).toBe(true);
   });
 
   const tokensOf = async (db: MongoDB, ownerId: string): Promise<string[]> => {

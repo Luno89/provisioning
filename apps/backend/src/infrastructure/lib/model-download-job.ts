@@ -1,46 +1,123 @@
 import { createHash } from 'node:crypto';
+import { failureOf } from '@koala/engine-core/failures';
+import { pythonReach, reportedError, type Reported } from './python-reach.js';
 
 export const MODEL_DOWNLOADS = 'koala-models';
 export const HUGGING_FACE = 'https://huggingface.co';
 export const ALREADY_HERE = 'already on this machine';
+const CACHE_MOUNT = '/cache';
+export const HUGGING_FACE_NOT_REACHED = 'HuggingFaceNotReached';
 
-export const DOWNLOAD_SCRIPT = `
-import json, os, shutil, sys, urllib.error, urllib.parse, urllib.request
+export const DOWNLOAD_SCRIPT = `${pythonReach()}
+import json, os, shutil, sys, urllib.parse, urllib.request
 from pathlib import Path
 endpoint = os.environ['HF_ENDPOINT'].rstrip('/')
 repo = os.environ['REPO']
 revision = os.environ.get('REVISION') or 'main'
-folder = Path('/cache') / os.environ['FOLDER']
+folder = Path(os.environ['CACHE']) / os.environ['FOLDER']
 done = Path(str(folder) + '.complete')
+listing = Path(str(folder) + '.listing')
 token = os.environ.get('HF_TOKEN')
 headers = {'Authorization': 'Bearer ' + token} if token else {}
-if done.exists() and (folder / 'config.json').exists():
+def whole(path, size):
+    return path.exists() and (size is None or path.stat().st_size == size)
+def kept_whole():
+    try:
+        return all(whole(folder / path, size) for path, size, _ in json.loads(listing.read_text()))
+    except (OSError, ValueError):
+        return False
+if done.exists() and (folder / 'config.json').exists() and kept_whole():
     print('${ALREADY_HERE}', flush=True)
     sys.exit(0)
-def get(url):
+def fetched(url, use):
     try:
-        return urllib.request.urlopen(urllib.request.Request(url, headers=headers))
-    except urllib.error.HTTPError as err:
-        sys.exit(f'Hugging Face answered {err.code} for {url}: check the model name, its revision, and the token for a gated model')
-shutil.rmtree(folder, ignore_errors=True)
-folder.mkdir(parents=True)
-listed = json.load(get(f"{endpoint}/api/models/{repo}/tree/{urllib.parse.quote(revision, safe='')}?recursive=true"))
+        with opener.open(urllib.request.Request(url, headers=headers)) as answer:
+            return use(answer)
+    except reach_failures as err:
+        report(err, url)
+        sys.exit(1)
+commit = fetched(f"{endpoint}/api/models/{repo}/revision/{urllib.parse.quote(revision, safe='')}", json.load)['sha']
+listed = fetched(f"{endpoint}/api/models/{repo}/tree/{commit}?recursive=true", json.load)
 files = [entry for entry in listed if entry.get('type') == 'file']
 if not files:
     sys.exit(f'no files found for {repo}@{revision}: check the model name and revision')
+wanted = json.dumps(sorted([entry['path'], entry.get('size'), entry.get('oid')] for entry in files))
+def on_disk(path, act, url):
+    try:
+        return act()
+    except OSError as err:
+        report_disk(err, path, url)
+        sys.exit(1)
+def reset():
+    shutil.rmtree(folder, ignore_errors=True)
+    done.unlink(missing_ok=True)
+    folder.mkdir(parents=True)
+    listing.write_text(wanted)
+if not (listing.exists() and listing.read_text() == wanted and folder.is_dir()):
+    on_disk(folder, reset, '')
 total = sum(entry.get('size') or 0 for entry in files)
 print(f'{len(files)} files, {total / 1e9:.1f} GB, into {folder}', flush=True)
+if done.exists():
+    on_disk(done, done.unlink, '')
 for entry in files:
     target = folder / entry['path']
-    target.parent.mkdir(parents=True, exist_ok=True)
-    with get(f"{endpoint}/{repo}/resolve/{revision}/{entry['path']}") as answer, open(target, 'wb') as out:
-        shutil.copyfileobj(answer, out, 1 << 20)
+    size = entry.get('size')
+    url = f"{endpoint}/{repo}/resolve/{commit}/{entry['path']}"
+    if whole(target, size):
+        print(f"kept {entry['path']}", flush=True)
+        continue
+    part = target.with_name(target.name + '.part')
+    out = on_disk(part, lambda: (target.parent.mkdir(parents=True, exist_ok=True), open(part, 'wb'))[1], url)
+    def copied(answer):
+        got = 0
+        while True:
+            chunk = answer.read(1 << 20)
+            if not chunk:
+                return got
+            on_disk(part, lambda: out.write(chunk), url)
+            got += len(chunk)
+    got = fetched(url, copied)
+    on_disk(part, out.close, url)
+    if size is not None and got < size:
+        report_short(url, got, size)
+        sys.exit(1)
+    if size is not None and got > size:
+        on_disk(part, part.unlink, url)
+        report_said(url, f'the answer was {got} bytes, more than the {size} Hugging Face lists for it')
+        sys.exit(1)
+    on_disk(target, lambda: part.replace(target), url)
     print(f"fetched {entry['path']}", flush=True)
 if not (folder / 'config.json').exists():
     sys.exit(f'config.json is missing after downloading {repo}@{revision}: the repository does not have the layout a model server reads')
-done.touch()
+on_disk(done, done.touch, '')
 print('complete', flush=True)
 `;
+
+const CHECK: Partial<Record<number, string>> = {
+  401: 'check the model\'s name or your token: Hugging Face answers 401 for a model it does not have as well as for a token it refuses',
+  403: 'check the token for a gated model, and that its account accepted the model\'s terms',
+  404: 'check the model name and its revision',
+};
+
+export interface JudgedDownload {
+  final: boolean;
+  why: string;
+}
+
+const DISK: Partial<Record<string, string>> = { ENOSPC: 'its disk is full', EROFS: 'its disk is read-only' };
+
+export function judgedDownload(model: string, reported: Reported): JudgedDownload {
+  const failure = failureOf(reportedError(reported));
+  if (reported.disk !== undefined) {
+    const disk = reported.code === undefined ? undefined : DISK[reported.code];
+    const why = `${model} could not be written on the machine: ${disk ? `${disk} at ${reported.disk}` : `${reported.disk}: ${reported.said}`}`;
+    return failure.kind === 'final' ? { final: true, why } : { final: false, why: `${why}; it is asked again` };
+  }
+  if (failure.kind === 'temporary') return { final: false, why: `${model} could not be downloaded from ${reported.url} just now: ${failure.reason}; it is asked again` };
+  const check = reported.status === undefined ? undefined : CHECK[reported.status];
+  const said = reported.status === undefined ? `${model} could not be downloaded from ${reported.url}` : `Hugging Face answered ${reported.status} for ${reported.url}`;
+  return { final: true, why: `${said}: ${failure.reason}${check ? `; ${check}` : ''}` };
+}
 
 export const modelJobName = (folder: string): string => `model-${createHash('sha256').update(folder).digest('hex').slice(0, 16)}`;
 
@@ -77,10 +154,11 @@ export function modelDownloadJob(job: ModelDownload): Record<string, unknown> {
               { name: 'REPO', value: job.repo },
               { name: 'REVISION', value: job.revision ?? '' },
               { name: 'FOLDER', value: job.folder },
+              { name: 'CACHE', value: CACHE_MOUNT },
               ...(job.tokenSecret ? [{ name: 'HF_TOKEN', valueFrom: { secretKeyRef: { name: job.tokenSecret, key: 'HF_TOKEN' } } }] : []),
             ],
             securityContext: { runAsUser: 0 },
-            volumeMounts: [{ name: 'cache', mountPath: '/cache' }],
+            volumeMounts: [{ name: 'cache', mountPath: CACHE_MOUNT }],
           }],
           volumes: [{ name: 'cache', hostPath: { path: job.cacheHostPath, type: 'DirectoryOrCreate' } }],
         },

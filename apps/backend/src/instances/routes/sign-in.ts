@@ -2,6 +2,7 @@ import express, { Router, type Request, type Response } from 'express';
 import { asyncRoute, authorize, principalFrom, signInRefusedPage, type BrowserSessions, type OpenRoute } from '../../platform/index.js';
 import type { IdentityService } from '../services/IdentityService.js';
 import type { RootSignIn } from '../services/RootSignIn.js';
+import { EDGE_START_PATH } from '../lib/edge-auth.js';
 import { START_PATH } from '../lib/oidc.js';
 
 export interface InstanceSignIn {
@@ -38,6 +39,7 @@ export function rootClientRouter(deps: RootClientRouterDeps): Router {
       return res.status(signedIn.status).type('html').send(signInRefusedPage(signedIn.error, START_PATH));
     }
     await deps.sessions.hold(req, signedIn.person);
+    if (signedIn.next?.startsWith(`${EDGE_START_PATH}?`)) return res.redirect(302, signedIn.next);
     return res.redirect(302, `/#${signedIn.next ?? deps.landing}`);
   }));
 

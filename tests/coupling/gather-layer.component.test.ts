@@ -23,4 +23,12 @@ describe('a layer the gather runs', () => {
     expect(pids).toHaveLength(1);
     expect(await Promise.all(pids.map((pid) => alive(pid)))).toEqual([false]);
   });
+
+  it('keeps what its tests ran past their budget, as the layer\'s own record', async () => {
+    const place = aPlace();
+    const log = join(place, 'unit.log');
+    const ran = await gatherLayer({ folder: join(import.meta.dirname, 'fixture-gather-over'), script: 'test:unit', log, env: { ...process.env, ...innerRunEnv({ KOALA_TEST_RUNS: join(place, 'runs') }) }, parent: { ...(await thisRun(process.env)), root: join(place, 'koala-tests') }, leftovers: { containers: false, disk: join(place, 'disk') } });
+    expect(ran.passed).toBe(true);
+    expect(ran.over).toBe('a.test.ts > one: 12 s, past the 1 s budget of a unit test\n');
+  });
 });

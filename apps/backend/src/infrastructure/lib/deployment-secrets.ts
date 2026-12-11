@@ -12,6 +12,7 @@ export const DEPLOYMENT_SECRET_FIELDS = [
   'nextcloudDbRootPassword',
   'hermesDashboardPassword',
   'webuiWebSearchApiKey',
+  'ssoClientSecret',
 ] as const satisfies readonly (keyof DeploymentMetadata)[];
 
 export type DeploymentSecretField = (typeof DEPLOYMENT_SECRET_FIELDS)[number];

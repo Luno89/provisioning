@@ -2,13 +2,9 @@
 import type { GpuWithoutDriver } from '@koala/engine-core/machine-gpus'
 
 export type ClusterStatus =
-  | 'provisioning'
   | 'healthy'
-  | 'failed'
-  | 'destroying'
-  | 'discovered'
-  | 'destroyed'
   | 'stopped'
+  | 'offline'
 
 export interface Cluster {
   id: string

@@ -7,7 +7,6 @@ import { Router, type NextFunction, type Request, type Response } from 'express'
 import { afterAll, afterEach, describe, expect, inject, it } from 'vitest';
 import { nodeProcesses, nodeStreams } from '../platform/index.js';
 import { ClusterAccess } from '../infrastructure/services/ClusterAccess.js';
-import { CLUSTER_TOOL_PATHS } from '../infrastructure/index.js';
 import { testNamespaces } from '../infrastructure/testing/test-namespaces.js';
 import { mountRouter, TEST_USER, type Harness } from '../platform/routes/test-harness.js';
 import { instancesRouter } from '../instances/routes/instances.js';
@@ -15,7 +14,7 @@ import { InstanceService } from '../instances/services/InstanceService.js';
 import { UPGRADE_WORDS, withWhy } from '../instances/index.js';
 import { selfUpgrade, selfUpgradeStep } from './self-upgrade.js';
 import { reopening } from '@koala/engine-core/reopening';
-import { waiting, waitUntil } from '@koala/provision';
+import { waiting, untilFound, KUBE_TOOLS } from '@koala/provision';
 import { helmRan, PULLING, READY, rolledOut, setupJob, STARTING, upgradingCluster as cluster, withJob } from '../instances/testing/upgrading-cluster.js';
 import { koalaPlacedAndUp } from '../instances/testing/placed-koala.js';
 import { rootWebFor } from '../instances/testing/root-web.js';
@@ -222,14 +221,14 @@ function imageChart(): string {
 describe('an instance upgrading itself as its CronJob runs it, on a real k3s', () => {
   it('rolls the release back to what it ran when root\'s release can never start, and tells root why', async () => {
     const namespace = namespaces.name('self-upgrade');
-    const admin = new ClusterAccess({ here: { root: false }, folder: mkdtempSync(join(tmpdir(), 'koala-self-upgrade-')), processes: nodeProcesses, streams: nodeStreams, tools: CLUSTER_TOOL_PATHS });
+    const admin = new ClusterAccess({ here: { root: false }, folder: mkdtempSync(join(tmpdir(), 'koala-self-upgrade-')), processes: nodeProcesses, streams: nodeStreams, tools: KUBE_TOOLS });
     const desk = { clusterId: 'desk', kind: 'machine' as const, kubeconfig: k3s.admin };
     const chart = imageChart();
     await admin.kubectl(desk, ['create', 'namespace', namespace]);
     await admin.helm(desk, ['upgrade', '--install', 'luno', chart, '-n', namespace]);
     await admin.kubectl(desk, ['create', 'cronjob', 'luno-self-upgrade', '--image=busybox:1.37', '--schedule=17 * * * *', '-n', namespace, '--', 'sleep', '100000']);
     await admin.kubectl(desk, ['create', 'job', '--from=cronjob/luno-self-upgrade', 'check-in-1', '-n', namespace]);
-    const checkInPod = await waitUntil('the check-in\'s pod', async () => (await admin.kubectl(desk, ['get', 'pods', '-n', namespace, '-l', 'batch.kubernetes.io/job-name=check-in-1', '-o', 'jsonpath={.items[*].metadata.name}'])).trim() || waiting('the job has made no pod yet'));
+    const checkInPod = await untilFound('the check-in\'s pod', async () => (await admin.kubectl(desk, ['get', 'pods', '-n', namespace, '-l', 'batch.kubernetes.io/job-name=check-in-1', '-o', 'jsonpath={.items[*].metadata.name}'])).trim() || waiting('the job has made no pod yet'));
     const packed = mkdtempSync(join(tmpdir(), 'koala-upgrade-packed-'));
     await admin.packageChart(chart, packed);
     const { root, client, record } = await rootServing(undefined, undefined, readFileSync(join(packed, 'luno-0.1.0.tgz')));

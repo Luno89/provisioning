@@ -351,6 +351,16 @@ describe('the Infrastructure page', () => {
     expect(useShellStore.getState().confirmDestroy).toEqual({ type: 'app', id: 'new', name: 'New', isAbort: true })
   })
 
+  it('says an app being deployed to a machine that is offline waits for that machine by name', async () => {
+    show({
+      ...shell,
+      clusters: [{ id: 'c2', name: 'edge', provider: 'machine', status: 'offline' }],
+      deployments: [{ id: 'new', name: 'New', appType: 'vllm', clusterId: 'c2', status: 'deploying', waitsFor: { machine: 'edge' }, listing: { checked: false, why: 'edge is offline; what needs it waits for it to come online' } }],
+    } as unknown as ShellContext)
+    await waitFor(() => expect(screen.getAllByTestId('app-row')[0]).toHaveTextContent('New'))
+    expect(screen.getByTestId('app-waits-for-machine')).toHaveTextContent('The deploy waits for edge to come online. It goes on when edge connects.')
+  })
+
   it('lists every cluster, the one Koala runs in first, sends you to My Machines for a new one, and offers no way to destroy any', async () => {
     show()
     await waitFor(() => expect(screen.getAllByTestId('cluster-card').map((card) => within(card).getAllByRole('link')[0]?.textContent)).toEqual(['machine-koala', 'edge']))

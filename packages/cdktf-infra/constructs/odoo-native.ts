@@ -1,24 +1,23 @@
 import { Construct, Namespace, AppDeployment, appDeployment, type DeploymentSpecTemplateSpec, Service, Secret, PersistentVolumeClaim, type VpnConfig, defaultServiceType, exposeApp } from "../lib/native-app.js";
+import { SignIn, type SignInBundle } from "../lib/sign-in.js";
 
 export interface OdooNativeConfig extends VpnConfig {
   readonly namespace?: string;
-  readonly odooRepo?: string;
-  readonly odooTag?: string;
-  readonly pgRepo?: string;
-  readonly pgTag?: string;
   readonly dbStorage?: string;
   readonly enabledModules?: string;
   readonly gitRepoPath?: string;
   readonly serviceType?: string;
+  readonly signIn?: SignInBundle;
 }
+
+export const ODOO_IMAGE = "ghcr.io/luno89/nowrinkles/odoo:20.0-a78d86b7a5be@sha256:4ffafc655d1ad098315083a9efd0bf36fc333c32017a6dcc07e4a8078b4086e0";
+export const ODOO_DB_IMAGE = "library/postgres:16.4@sha256:e62fbf9d3e2b49816a32c400ed2dba83e3b361e6833e624024309c35d334b412";
 
 export class OdooNativeApp extends Construct {
   constructor(scope: Construct, id: string, config: OdooNativeConfig = {}) {
     super(scope, id);
 
     const namespaceName = config.namespace || "odoo-native";
-    const odooImage = `${config.odooRepo || "library/odoo"}:${config.odooTag || "18.0"}`;
-    const pgImage = `${config.pgRepo || "library/postgres"}:${config.pgTag || "16.4"}`;
     const dbSize = config.dbStorage || "2Gi";
 
     const serviceType = config.serviceType || defaultServiceType();
@@ -76,7 +75,7 @@ export class OdooNativeApp extends Construct {
             container: [
               {
                 name: "postgres",
-                image: pgImage,
+                image: ODOO_DB_IMAGE,
                 resources: { requests: { memory: "256Mi", cpu: "100m" } },
                 env: [
                   { name: "POSTGRES_USER", value: "odoo" },
@@ -129,14 +128,17 @@ export class OdooNativeApp extends Construct {
       container: [
         {
           name: "odoo",
-          image: odooImage,
+          image: ODOO_IMAGE,
+          args: ["--database=odoo", "--db-filter=^odoo$", "--no-database-list", "--proxy-mode", "--http-interface=0.0.0.0"],
           resources: { requests: { memory: "512Mi", cpu: "100m" } },
-          imagePullPolicy: odooImage.includes('custom') ? "Never" : "IfNotPresent",
+          imagePullPolicy: "IfNotPresent",
           env: [
-            { name: "HOST", value: "db" },
-            { name: "USER", value: "odoo" },
+            { name: "PGHOST", value: "db" },
+            { name: "PGPORT", value: "5432" },
+            { name: "PGUSER", value: "odoo" },
+            { name: "PGDATABASE", value: "odoo" },
             {
-              name: "PASSWORD",
+              name: "PGPASSWORD",
               valueFrom: {
                 secretKeyRef: {
                   name: pgSecret.metadata.name,
@@ -150,6 +152,7 @@ export class OdooNativeApp extends Construct {
       ],
     };
 
+    SignIn.apply(this, ns.metadata.name, podSpec, config.signIn, "odoo");
     appDeployment(this, "odoo-deployment", { name: "odoo", namespace: ns.metadata.name, label: `odoo-${id}`, pod: podSpec, vpn: config });
 
     new Service(this, "odoo-service", {

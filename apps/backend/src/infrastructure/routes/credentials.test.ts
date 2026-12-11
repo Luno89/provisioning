@@ -46,7 +46,7 @@ describe('listing configured providers', () => {
     credentialService.getConfiguredProviders.mockRejectedValue(new Error('vault unreachable'));
     const answer = await call(credentialService, '');
     expect(answer.status).toBe(500);
-    expect(answer.data).toEqual({ error: 'vault unreachable' });
+    expect(answer.data).toEqual({ error: 'vault unreachable', errorId: expect.any(String) as string });
   });
 });
 

@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import zlib from 'node:zlib';
 import { readFileSync } from 'node:fs';
 import http2 from 'node:http2';
 import { dirname, join, resolve } from 'node:path';
@@ -12,6 +13,7 @@ import { untilTemporalSetUp } from '@koala/engine-core/temporal-setup';
 import { bundled, freshNamespace, temporalTestEnvironment, type TestTemporal } from '../../workflows/testing/temporal-test-env.js';
 import { testPayloadBlobs } from '../../platform/lib/test-database.js';
 import { MachineTemporalGateway } from './MachineTemporalGateway.js';
+import { frame, TEMPORAL_FRONTEND_RECEIVES_AT_MOST_BYTES } from '../lib/temporal-gateway.js';
 import { temporalApiKey, temporalJwks } from '@koala/engine-core/temporal-auth';
 import { askMachine } from '../testing/MachineTemporalGateway.fixture-workflow.js';
 import { testWorker } from '../../workflows/testing/test-worker.js';
@@ -183,5 +185,76 @@ describe('a machine reaching Temporal through the gateway', () => {
     const failed = await new Promise<string>((done) => { plain.once('error', (err: Error) => done(err.message)); plain.once('close', () => done('closed')); plain.once('connect', () => { const asked = plain.request({ ':path': '/temporal.api.workflowservice.v1.WorkflowService/GetSystemInfo' }); asked.once('response', () => done('answered')); asked.once('error', (err: Error) => done(err.message)); asked.end(); }); });
     plain.destroy();
     expect(failed).not.toBe('answered');
+  });
+});
+
+interface RawCall { status: string | undefined; message: string | undefined; bytesSent: number; connectionCut: boolean; failures: string[] }
+
+async function rawCall(token: string | undefined, body: Buffer, extra: http2.OutgoingHttpHeaders = {}): Promise<RawCall> {
+  const failures: string[] = [];
+  const client = http2.connect(`https://${address}`, { ca: CA, servername: 'temporal' });
+  let connectionCut = false;
+  client.on('goaway', () => { connectionCut = true; });
+  client.on('error', (err: Error) => failures.push(`connection: ${err.message}`));
+  const asked = client.request({
+    ':method': 'POST', ':path': '/temporal.api.workflowservice.v1.WorkflowService/GetSystemInfo', 'content-type': 'application/grpc', te: 'trailers',
+    ...(token ? { authorization: `Bearer ${token}` } : {}), ...extra,
+  });
+  let status: string | undefined;
+  let message: string | undefined;
+  const said = (headers: http2.IncomingHttpHeaders) => {
+    if (headers['grpc-status'] !== undefined) status = String(headers['grpc-status']);
+    if (headers['grpc-message'] !== undefined) message = decodeURIComponent(String(headers['grpc-message']));
+  };
+  asked.on('response', said);
+  asked.on('trailers', said);
+  asked.on('error', (err: Error) => failures.push(`call: ${err.message}`));
+  asked.resume();
+  asked.end(body);
+  await new Promise((done) => asked.once('close', done));
+  const bytesSent = client.socket.bytesWritten;
+  if (!client.destroyed) await new Promise<void>((done) => { if (!client.ping((err) => { if (err) failures.push(`ping: ${err.message}`); done(); })) done(); });
+  client.destroy();
+  return { status, message, bytesSent, connectionCut, failures };
+}
+
+const compressedFrame = (message: Buffer): Buffer => {
+  const zipped = zlib.gzipSync(message);
+  const head = Buffer.alloc(5);
+  head[0] = 1;
+  head.writeUInt32BE(zipped.length, 1);
+  return Buffer.concat([head, zipped]);
+};
+
+describe('what the gateway reads from a caller', () => {
+  it('answers a machine\'s ordinary call as before', async () => {
+    expect(await rawCall('token-d1', frame(Buffer.alloc(0)))).toMatchObject({ status: '0', connectionCut: false });
+  });
+
+  it('refuses a caller with no token before reading what it sends, and cuts its connection', async () => {
+    const answered = await rawCall(undefined, frame(Buffer.alloc(2 * TEMPORAL_FRONTEND_RECEIVES_AT_MOST_BYTES)));
+    expect(answered.bytesSent).toBeLessThan(TEMPORAL_FRONTEND_RECEIVES_AT_MOST_BYTES);
+    expect(answered).toMatchObject({ status: '16', message: 'Unauthorized: send a token root gave this machine for this Koala', connectionCut: true });
+  });
+
+  it('refuses a caller whose token is not root\'s before reading what it sends, and cuts its connection', async () => {
+    const answered = await rawCall('who-is-this', frame(Buffer.alloc(2 * TEMPORAL_FRONTEND_RECEIVES_AT_MOST_BYTES)));
+    expect(answered.bytesSent).toBeLessThan(TEMPORAL_FRONTEND_RECEIVES_AT_MOST_BYTES);
+    expect(answered).toMatchObject({ status: '16', connectionCut: true });
+  });
+
+  it('refuses a machine\'s call larger than Temporal takes as resource exhausted, reading no more of it, and keeps its connection', async () => {
+    const answered = await rawCall('token-d1', frame(Buffer.alloc(3 * TEMPORAL_FRONTEND_RECEIVES_AT_MOST_BYTES)));
+    expect(answered).toMatchObject({ status: '8', connectionCut: false });
+    expect(answered.message).toMatch(/larger than/);
+    expect(answered.bytesSent).toBeLessThan(2 * TEMPORAL_FRONTEND_RECEIVES_AT_MOST_BYTES);
+  });
+
+  it('refuses a machine\'s compressed call that inflates past what Temporal takes as resource exhausted', async () => {
+    const bomb = compressedFrame(Buffer.alloc(4 * TEMPORAL_FRONTEND_RECEIVES_AT_MOST_BYTES));
+    expect(bomb.length).toBeLessThan(64 * 1024);
+    const answered = await rawCall('token-d1', bomb, { 'grpc-encoding': 'gzip' });
+    expect(answered).toMatchObject({ status: '8', connectionCut: false });
+    expect(answered.message).toMatch(/larger than/);
   });
 });

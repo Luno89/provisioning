@@ -1,5 +1,7 @@
 export { destroyAppArgs, destroyAppWorkflowId } from './lib/app-destroy.js';
 export type { DestroyAppArgs, MachineOfCluster } from './lib/app-destroy.js';
+export { appSsoOf } from './lib/app-sso.js';
+export type { AppSsoDescriptor, AppSsoMode } from './lib/app-sso.js';
 export { buildAppEnv, envSettingsOf, modelHfToken, TABBYAPI_DEFAULT_MAX_SEQ_LEN } from './lib/app-env.js';
 export { IMAGE_CACHES, imageMirrorsOnThisComputer } from './lib/image-caches.js';
 export { namespaceOf, platformNamespaceProblem, podLogTarget, removeNamespace } from './lib/app-namespace.js';
@@ -46,7 +48,8 @@ export type { ServerOrder, ServerOrderState } from './lib/server-orders.js';
 export { generateSshKeypair } from './lib/ssh-keypair.js';
 export { ovhSubsidiaryOf, vpsCatalogAdapters } from './lib/vps-catalog/adapters.js';
 export { serveHealth } from './lib/worker-health.js';
-export { ALREADY_HERE, HUGGING_FACE, MODEL_DOWNLOADS, modelDownloadJob, modelJobName } from './lib/model-download-job.js';
+export { ALREADY_HERE, HUGGING_FACE, HUGGING_FACE_NOT_REACHED, judgedDownload, MODEL_DOWNLOADS, modelDownloadJob, modelJobName } from './lib/model-download-job.js';
+export { pythonReach, reportedError, reportedIn, type Reported } from './lib/python-reach.js';
 export { modelImageOf, VLLM_VERSION } from './lib/model-images.js';
 export { advertisedGpus, GPU_PLUGINS, gpuAskOf, gpuChangeRefusal, gpuDeployRefusal, gpuPluginState, runtimeRefused } from './lib/cluster-gpus.js';
 export type { GpuAsk, GpuDecision } from './lib/cluster-gpus.js';
@@ -70,7 +73,7 @@ export type { ProvisionAsksDeps, ProvisioningDeps, ProvisionRoot, ProvisionRuns,
 export { NO_CLUSTER_OF_ITS_OWN, SetUpPieces } from './services/SetUpPieces.js';
 export type { SetUpPiecesOf, WhenPieceUp } from './services/SetUpPieces.js';
 export type { PodLogTailsDeps, PodToTail } from './services/PodLogTails.js';
-export { CLUSTER_TOOL_PATHS, ClusterAccess, ClusterCommandFailed, ClusterUnreachable, clusterAccessFrom, clusterAccessOfKubeconfig, ownClusterAnswers, rootClusterAnswers, runnersByRecord } from './services/ClusterAccess.js';
+export { ClusterAccess, ClusterUnreachable, clusterAccessFrom, clusterAccessOfKubeconfig, ownClusterAnswers, rootClusterAnswers, runnersByRecord } from './services/ClusterAccess.js';
 export type { ClusterAccessDeps, ClusterAccessFrom, RecordRunners, Target } from './services/ClusterAccess.js';
 export { sharedClusterProxy } from './services/ClusterProxyService.js';
 export type { ClusterProxyService } from './services/ClusterProxyService.js';
@@ -89,7 +92,7 @@ export { InfrastructureService, terraformPlacesFor } from './services/Infrastruc
 export { StateLocks } from './services/StateLocks.js';
 export type { ExecuteOptions, TerraformPlaces } from './services/InfrastructureService.js';
 export { RegistryService } from './services/RegistryService.js';
-export { ServerOrderProblem, ServerOrderService } from './services/ServerOrderService.js';
+export { ServerOrderProblem, ServerOrderService, type BootstrapSsh } from './services/ServerOrderService.js';
 export { readOverSsh, runScriptOverSsh, sshAnswers } from './services/ssh-session.js';
 export { StorageAdapter } from './services/StorageAdapter.js';
 export { DEPLOYMENT_UPDATED, tellDeploymentChanged } from './services/deployment-told.js';
@@ -101,4 +104,13 @@ export type { WorkFailureService } from './services/WorkFailureService.js';
 export { default as WorkerService } from './services/WorkerService.js';
 export type { DeploymentHealth, InfrastructureStore, ProvisioningOpened, ProvisioningPatch } from './store.js';
 export { pushOpenWebUiWebSearchConfig } from './wiring/openwebui-admin.js';
+export {
+  BUILT_IN_APP_SIGN_IN, builtInSignInOf, DEFAULT_DELIVERY_REGISTRY, envDeliveryAdapter, execDeliveryAdapter,
+  fileDeliveryAdapter, isBuiltInPkceExempt, ownerClaimsForAppType, renderSignInBundle,
+  signInSummaryOf, validateAppSignIn,
+} from './lib/sign-in-spec.js';
+export type {
+  AdminBy, AfterReadyExecStep, AfterReadyStep, AppSignIn, Delivery, DeliveryFileFormat, DeliveryRegistry,
+  LogoutConfig, OidcNeeds, PodContribution, SignInBundle, SignInDelivery, SignInSummary, SignInValueKey, SignInValues,
+} from './lib/sign-in-spec.js';
 export { SERVING_KINDS, servingOf, type Serving } from './lib/app-serving.js';

@@ -83,6 +83,10 @@
       "types": "./src/until.ts",
       "default": "./src/until.ts"
     },
+    "./probed": {
+      "types": "./src/probed.ts",
+      "default": "./src/probed.ts"
+    },
     "./reopening": {
       "types": "./src/reopening.ts",
       "default": "./src/reopening.ts"
@@ -134,6 +138,10 @@
     "./work-header": {
       "types": "./src/work-header.ts",
       "default": "./src/work-header.ts"
+    },
+    "./stops-with": {
+      "types": "./src/stops-with.ts",
+      "default": "./src/stops-with.ts"
     },
     "./processes": {
       "types": "./src/processes.ts",

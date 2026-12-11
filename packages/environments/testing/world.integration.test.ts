@@ -6,13 +6,13 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { SHARED_VARIABLE, sharedTmp } from '@koala/engine-core/testing/shared';
 import { portToHandOn } from '@koala/engine-core/testing/ports';
-import { localCommands, removeSteps, runSteps, waiting, waitUntil } from '@koala/provision';
-import { memoryReporter, stepFailureOf, THIS_CHECKOUT } from '@koala/provision/testing';
+import { composeStep, localCommands, removeSteps, runSteps, untilFound, waiting } from '@koala/provision';
+import { COMPOSE, containersOn, memoryReporter, stepFailureOf, THIS_CHECKOUT, throwawayLabels } from '@koala/provision/testing';
 import { pathToFileURL } from 'node:url';
 import { failingRecord, fileRecord, gatedRecord } from './world-test-steps.js';
 import { applyWorld, startWorld } from './world-setup.js';
 import { testMongoPlace } from './mongo-place.js';
-import { goneRunsOf, leftoversStep } from './leftovers.js';
+import { goneRunsOf, leftoversStep, type LeftoversOptions } from './leftovers.js';
 import { APPLIED, appliedText, RECORD } from '../src/applied.js';
 import { checkoutFolder } from '../src/run.js';
 import { mongo as mongoDependency, mongodRuns, mongoProcess, mongoProcessStep } from '../src/mongo/index.js';
@@ -20,12 +20,15 @@ import { appliedOf, appliedStep, descriptionOf, DISK_TESTS, recordOf, registerDe
 
 const children: ChildProcess[] = [];
 const folders: string[] = [];
+const stacks: string[] = [];
 afterEach(async () => {
+  for (const project of stacks.splice(0)) await containersOn(ctx.commands).removeProject(project);
   for (const child of children.splice(0)) if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
   for (const folder of folders.splice(0)) await rm(folder, { recursive: true, force: true });
 });
 
 const ctx = { commands: localCommands(process.env) };
+const quiet = { line: () => undefined };
 
 async function made(prefix: string): Promise<string> {
   const folder = await mkdtemp(join(tmpdir(), prefix));
@@ -56,9 +59,9 @@ async function world(): Promise<{ root: string; checkout: string; ours: TestRun 
   return { root, checkout, ours: await runOf(process.pid, root, checkout) };
 }
 
-const sweep = async (run: TestRun) => {
+const sweep = async (run: TestRun, options: LeftoversOptions = {}) => {
   const reporter = memoryReporter();
-  await runSteps([leftoversStep(run)], ctx, reporter);
+  await runSteps([leftoversStep(run, options)], ctx, reporter);
   return reporter.linesOf('leftovers');
 };
 
@@ -152,7 +155,7 @@ describe('the leftovers of this checkout\'s gone runs', () => {
     const worktree = await made('koala-worktree-');
     await mkdir(join(worktree, 'apps'));
     const stranded = sleeper({}, join(worktree, 'apps'), 'node vitest');
-    await waitUntil('the stranded process to run as vitest', async () => {
+    await untilFound('the stranded process to run as vitest', async () => {
       const cmdline = (await readFile(`/proc/${stranded.pid}/cmdline`, 'utf8')).split('\0').join(' ');
       return cmdline.includes('vitest') ? true : waiting(`it runs as ${cmdline}`);
     });
@@ -306,7 +309,7 @@ describe('what a run applied', () => {
     const second = gatedRecord(files, 'second');
     const third = fileRecord(files, 'third');
     const applyingSecond = (list: Recorded[]): boolean => list.some((one) => sameRecord(one, second) && one.state === 'applying');
-    const recorded = await waitUntil('the child to record the step it is applying', async () => {
+    const recorded = await untilFound('the child to record the step it is applying', async () => {
       const list = await appliedOf(folder);
       return applyingSecond(list) ? list : waiting(`it recorded ${JSON.stringify(list)}`);
     }, async () => {
@@ -605,6 +608,70 @@ describe('a run\'s stamp', () => {
     expect(runStamp(runEnv(other))).not.toBe(runStamp(runEnv(run)));
     expect(runStamp(runEnv(run))).toMatch(/^k[0-9a-f]{8}$/);
     expect(() => runStamp({})).toThrow(`a run's stamp is known only inside a test run: start it through npm run test:<suite> or a tier, which sets ${RUN_VARIABLE}`);
+  });
+});
+
+const pins = JSON.parse(await readFile(new URL('../../../dependencies.pins.json', import.meta.url), 'utf8')) as { components: Array<{ kind: string; name: string; version?: string }> };
+const ALPINE = `alpine:${pins.components.find((pin) => pin.kind === 'image' && pin.name === 'alpine')?.version}`;
+
+async function stackIn(run: TestRun): Promise<string> {
+  const project = `koala-leftovers-${run.pid}-${process.pid}`;
+  stacks.push(project);
+  const folder = join(runFolder(run), 'koala-root-services-stack');
+  await mkdir(folder);
+  const file = join(folder, 'compose.yml');
+  await writeFile(file, [
+    'services:',
+    '  idle:',
+    `    image: ${ALPINE}`,
+    '    command: ["sleep", "infinity"]',
+    '    labels:',
+    ...Object.entries(throwawayLabels(run.pid, run.checkout)).map(([key, value]) => `      ${key}: "${value}"`),
+    '    volumes: ["kept:/kept"]',
+    'volumes:',
+    '  kept: {}',
+    '',
+  ].join('\n'));
+  await runSteps([composeStep({ id: `idle-${project}`, title: `the idle stack ${project}`, compose: { program: [COMPOSE], files: [file], project }, answers: async () => ({ done: true }) })], ctx, memoryReporter());
+  return project;
+}
+
+const docker = async (args: readonly string[]): Promise<string[]> => (await ctx.commands.run({ command: 'docker', args }, quiet)).stdout.split('\n').filter(Boolean);
+const leftOf = async (project: string) => ({
+  containers: await docker(['ps', '-a', '--filter', `label=com.docker.compose.project=${project}`, '--format', '{{.Names}}']),
+  networks: await docker(['network', 'ls', '--filter', `label=com.docker.compose.project=${project}`, '--format', '{{.Name}}']),
+  volumes: await docker(['volume', 'ls', '--filter', `label=com.docker.compose.project=${project}`, '--format', '{{.Name}}']),
+});
+
+describe('the compose stacks of gone runs', () => {
+  it('are taken down with their networks and volumes when the run that made them is gone, and a run still going keeps its own', async () => {
+    const { root, checkout, ours } = await world();
+    const killed = await runningIn(root, checkout);
+    const busy = await runningIn(root, checkout);
+    const leaked = await stackIn(killed.run);
+    const kept = await stackIn(busy.run);
+    killed.maker.kill('SIGKILL');
+    await ended(killed.maker);
+    const said = await sweep(ours, { containers: true });
+    expect(await leftOf(leaked)).toEqual({ containers: [], networks: [], volumes: [] });
+    expect((await leftOf(kept)).containers).toHaveLength(1);
+    expect(said).toContain(`removed compose project ${leaked}, whose test run is gone, its containers, networks and volumes`);
+  });
+
+  it('leave another checkout\'s gone run to that checkout, and take down those of a checkout that is gone', async () => {
+    const { root, ours } = await world();
+    const other = await made('koala-checkout-other-');
+    const deleted = await made('koala-checkout-deleted-');
+    const theirs = await runningIn(root, other);
+    const orphaned = await runningIn(root, deleted);
+    const theirStack = await stackIn(theirs.run);
+    const orphanedStack = await stackIn(orphaned.run);
+    for (const gone of [theirs, orphaned]) { gone.maker.kill('SIGKILL'); await ended(gone.maker); }
+    await rm(deleted, { recursive: true });
+    const said = await sweep(ours, { containers: true });
+    expect((await leftOf(theirStack)).containers).toHaveLength(1);
+    expect(await leftOf(orphanedStack)).toEqual({ containers: [], networks: [], volumes: [] });
+    expect(said).toContain(`removed compose project ${orphanedStack}, whose test run is gone, its containers, networks and volumes`);
   });
 });
 

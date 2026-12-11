@@ -26,6 +26,7 @@ export interface AgentPlace {
   ownBundle: string | undefined;
   service: ReturnType<typeof serviceManagerOf>;
   cluster: MachineHost;
+  gate: IdleGate;
   discovery(rootDir: string): DiscoveryDeps;
   install(install: AgentInstall): Promise<InstallOutcome>;
   agentsNotSetUp(): Promise<string | undefined>;
@@ -86,7 +87,7 @@ export function startWork(
 ): { url: string; again: () => void } {
   const { rootDir } = config;
   const koalaUrl = koala.url;
-  const gate = new IdleGate();
+  const { gate } = place;
   const socket = koalaSocket({ url: koalaUrl, resource: koala.resource, access, auth: { bundle: place.ownBundle ?? '' }, say });
   const bundlePlace = placeOf(place.agentDir);
   let worker: DeviceWorkerHost | undefined;

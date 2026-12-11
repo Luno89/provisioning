@@ -43,6 +43,12 @@ export const QUIET_REPOSITORY: Named = {
   GIT_CONFIG_VALUE_1: '0',
 };
 
+function configured(env: Named, settings: Readonly<Record<string, string>>): Named {
+  const count = Number(env['GIT_CONFIG_COUNT'] ?? '0');
+  const added = Object.entries(settings).flatMap(([key, value], at): Array<[string, string]> => [[`GIT_CONFIG_KEY_${count + at}`, key], [`GIT_CONFIG_VALUE_${count + at}`, value]]);
+  return { ...env, ...Object.fromEntries(added), GIT_CONFIG_COUNT: String(count + Object.keys(settings).length) };
+}
+
 export const remoteFor =(backendUrl: string, repo: string): string =>
   `${backendUrl.replace(/\/$/, '')}/api/machines/git/${encodeURIComponent(repo)}.git`;
 
@@ -51,10 +57,10 @@ export function createMachineGit(options: MachineGitOptions): (op: MachineGitOp)
   const env: Named = { GIT_TERMINAL_PROMPT: '0', ...QUIET_REPOSITORY };
   return async (op) => {
     const sent = new Set<string>(typeof options.token === 'string' ? [options.token] : []);
-    const signedIn = async (): Promise<string[]> => {
+    const signedIn = async (): Promise<Named> => {
       const token = typeof options.token === 'function' ? await options.token() : options.token;
       sent.add(token);
-      return ['-c', 'credential.helper=', '-c', 'core.askPass=', '-c', `http.extraHeader=Authorization: Bearer ${token}`];
+      return configured(env, { 'credential.helper': '', 'core.askPass': '', 'http.extraHeader': `Authorization: Bearer ${token}` });
     };
     const hidden = (text: string): string => [...sent].filter(Boolean).reduce((said, token) => said.replaceAll(token, '***'), text).trim();
     const relative = path.posix.join(MACHINE_TREES, op.folder);
@@ -66,12 +72,12 @@ export function createMachineGit(options: MachineGitOptions): (op: MachineGitOp)
       return { ok: true, path: relative, commit: '' };
     }
     const remote = options.remote?.(op.repo) ?? remoteFor(options.backendUrl, op.repo);
-    const answered = async (args: string[], accepted: readonly number[], what: string): Promise<ProcessResult> => {
-      const ran = await git(args, folder, env);
+    const answered = async (args: string[], accepted: readonly number[], what: string, with_: Named = env): Promise<ProcessResult> => {
+      const ran = await git(args, folder, with_);
       if (!accepted.includes(ran.code)) throw new Error(`${what}: ${hidden(ran.stderr || ran.stdout)}`);
       return ran;
     };
-    const must = async (args: string[], what: string): Promise<string> => (await answered(args, [0], what)).stdout.trim();
+    const must = async (args: string[], what: string, with_?: Named): Promise<string> => (await answered(args, [0], what, with_)).stdout.trim();
     const changed = async (what: string): Promise<boolean> => (await answered(['diff', '--cached', '--quiet'], [0, 1], what)).code === 1;
 
     const unmerged = async (): Promise<string[]> =>
@@ -95,7 +101,7 @@ export function createMachineGit(options: MachineGitOptions): (op: MachineGitOp)
         if (!(await present(path.join(folder, '.git')))) {
           await must(['init', '-q', '-b', 'koala-work'], 'could not start the folder');
         }
-        await must([...(await signedIn()), 'fetch', '-q', remote, `+refs/heads/${op.branch}:refs/remotes/koala/work`], `could not fetch ${op.branch}`);
+        await must(['fetch', '-q', remote, `+refs/heads/${op.branch}:refs/remotes/koala/work`], `could not fetch ${op.branch}`, await signedIn());
         await must(['checkout', '-q', '-f', '-B', 'koala-work', 'refs/remotes/koala/work'], 'could not check it out');
         await must(['clean', '-q', '-fd'], 'could not clear what the last turn left');
         await must(['update-ref', SENT, 'HEAD'], 'could not note what the workspace has');
@@ -107,7 +113,7 @@ export function createMachineGit(options: MachineGitOptions): (op: MachineGitOp)
         if (await changed('could not tell whether there is work to commit')) {
           await must([...AS_MACHINE, 'commit', '-q', '-m', 'Work so far, before the workspace is merged in'], 'could not commit the work');
         }
-        await must([...(await signedIn()), 'fetch', '-q', remote, `+refs/heads/${op.branch}:${WORKSPACE_NOW}`], `could not fetch ${op.branch}`);
+        await must(['fetch', '-q', remote, `+refs/heads/${op.branch}:${WORKSPACE_NOW}`], `could not fetch ${op.branch}`, await signedIn());
         const merged = await git([...AS_MACHINE, 'merge', '-q', '--no-edit', '-m', 'Merge what the workspace has now', WORKSPACE_NOW], folder, env);
         const conflicts = merged.code === 0 ? [] : await unmerged();
         if (merged.code !== 0 && conflicts.length === 0) throw new Error(`could not merge the workspace in: ${hidden(merged.stderr || merged.stdout)}`);
@@ -128,7 +134,7 @@ export function createMachineGit(options: MachineGitOptions): (op: MachineGitOp)
       } else if (await changed('could not tell whether there is work to commit')) {
         await must([...AS_MACHINE, 'commit', '-q', '-m', op.message], 'could not commit the work');
       }
-      await must([...(await signedIn()), 'push', '-q', '--force', remote, `HEAD:refs/heads/${op.branch}`], `could not push ${op.branch}`);
+      await must(['push', '-q', '--force', remote, `HEAD:refs/heads/${op.branch}`], `could not push ${op.branch}`, await signedIn());
       await must(['update-ref', SENT, 'HEAD'], 'could not note what the workspace has');
       return { ok: true, path: relative, commit: await must(['rev-parse', 'HEAD'], 'could not read the commit') };
     } catch (err) {

@@ -2,8 +2,8 @@ import { patched, proxyActivities } from '@temporalio/workflow';
 import { handedOver } from './handed-over.js';
 import type { DeployAppArgs, DeployAppResult } from '../activities/DeployAppActivity.js';
 import type { VerifyGpuRuntimeArgs } from '../activities/VerifyGpuRuntimeActivity.js';
-import { awaitWorkload } from './await-workload.js';
-import { startMachineCluster } from './machine-cluster.js';
+import { runWorkloadWithSignIn } from './app-sign-in.js';
+import { onItsMachine, startMachineCluster } from './machine-cluster.js';
 import { readyModel } from './ready-model.js';
 import { LIVE_ACTIVITY } from '../platform/lib/activity-liveness.js';
 import { ACTIVITY_RETRY } from '../platform/lib/activity-retry.js';
@@ -12,8 +12,13 @@ const { DeployAppActivity } = proxyActivities<{ DeployAppActivity: (args: Deploy
 const { VerifyGpuRuntimeActivity } = proxyActivities<{ VerifyGpuRuntimeActivity: (args: VerifyGpuRuntimeArgs) => Promise<void> }>({ retry: { maximumAttempts: 1 }, ...LIVE_ACTIVITY });
 
 export const GPUS_READIED_PATCH = 'gpus-readied';
+export const APP_SIGN_IN_PATCH = 'app-sign-in';
 
-export async function executeDeployAppWorkflow(given: DeployAppArgs) {
+export function executeDeployAppWorkflow(given: DeployAppArgs) {
+  return onItsMachine(given, () => deployed(given));
+}
+
+async function deployed(given: DeployAppArgs) {
   const args = await handedOver(given, startMachineCluster);
   if (patched(GPUS_READIED_PATCH)) {
     const gpuApp = args.appType === 'tabbyapi' || args.appType === 'vllm';
@@ -31,8 +36,10 @@ export async function executeDeployAppWorkflow(given: DeployAppArgs) {
     await VerifyGpuRuntimeActivity({ clusterId: args.clusterId, reach: args.reach, vendor: 'nvidia' });
   }
 
-  const modelPreDownloaded = await readyModel(args);
-  const result = await DeployAppActivity({ ...args, modelPreDownloaded });
-  const verdict = await awaitWorkload({ name: args.name, namespace: args.namespace, clusterId: args.clusterId, reach: args.reach, logFile: args.logFile });
-  return { ...result, ...verdict };
+  return runWorkloadWithSignIn(
+    patched(APP_SIGN_IN_PATCH),
+    args,
+    () => readyModel(args),
+    (next) => DeployAppActivity(next),
+  );
 }

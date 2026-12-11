@@ -32,13 +32,14 @@ import { InstanceReporter } from '../../instances/services/InstanceReporter.js';
 import { rootInstallsServed } from '../../instances/testing/root-installs.js';
 import { ClusterAccess, InfrastructureService, terraformPlacesFor, type ProvisioningRecord } from '../index.js';
 import { privateCluster, type PrivateCluster } from '../testing/private-cluster.js';
-import { CLUSTER_TOOL_PATHS } from '../services/ClusterAccess.js';
+import { KUBE_TOOLS } from '@koala/provision';
 import { Provisioning } from '../services/Provisioning.js';
 import { testWorker } from '../../workflows/testing/test-worker.js';
 import type { TestTemporal } from '@koala/engine-core/testing/temporal';
 import { grantsHeldInMemory, runsActingAsTheirOwner } from '../../engine/testing/run-grants.js';
 import { tokenOfInstance } from '../../instances/testing/placed-koala.js';
 import { nothingRunsHere } from '../testing/setup-cpu.js';
+import { DependencyStates } from '../../platform/services/DependencyStates.js';
 
 const GRANTS = grantsHeldInMemory();
 
@@ -82,7 +83,7 @@ function clusterSteps(): { steps: Pick<ClusterSteps, 'access' | 'infra' | 'datab
   const access = new ClusterAccess({
     here: { koalaMachineId: 'desk', root: false },
     folder: mkdtempSync(join(tmpdir(), 'koala-provision-to-root-')),
-    processes: nodeProcesses, streams: nodeStreams, tools: CLUSTER_TOOL_PATHS, serviceAccount: k3s.account,
+    processes: nodeProcesses, streams: nodeStreams, tools: KUBE_TOOLS, serviceAccount: k3s.account,
   });
   const dataDir = testDataDir();
   mkdirSync(dataDir, { recursive: true });
@@ -160,7 +161,7 @@ describe('Koala setting itself up after its chart, from the backend\'s start to 
     await watching.ready;
     closing.push(() => watching.close());
 
-    const provisioning = new Provisioning({
+    const provisioning = new Provisioning({ dependencies: new DependencyStates({ process: 'backend', described: ['mongo', 'temporal'] }), 
       store: instanceDb.infrastructure,
       cpu: nothingRunsHere,
       runs: engineProvisionRuns({

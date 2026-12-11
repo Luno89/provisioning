@@ -115,6 +115,13 @@ describe('an endpoint a task says must answer', () => {
     expect(world.ran[0]).toContain(`'http://localhost:3000/health'`);
   });
 
+  it('limits only the connecting, never how long the endpoint takes to answer', async () => {
+    const world = environment(() => ({ stdout: '200' }));
+    await runTaskChecks(world, { httpUrl: 'http://localhost:3000/health' });
+    expect(world.ran[0]).toContain('--connect-timeout 10');
+    expect(world.ran[0]).not.toContain('--max-time');
+  });
+
   it('fails on the status it answered with', async () => {
     const [outcome] = await runTaskChecks(environment(() => ({ stdout: '404' })), { httpUrl: 'http://x/health', httpStatus: 200 });
 

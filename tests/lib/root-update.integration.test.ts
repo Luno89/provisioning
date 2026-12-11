@@ -88,8 +88,8 @@ function freshRoot(): Root {
   mkdirSync(join(repo, 'apps/backend'), { recursive: true });
   for (const [name, body] of Object.entries(REPO_STUBS)) executable(join(repo, 'scripts/root-node', name), stub(name, body));
   writeFileSync(join(repo, 'scripts/root-node/root-settings.sh'), 'ensure_root_settings() { return 0; }\n');
-  copyFileSync(join(ROOT_NODE, 'listening.sh'), join(repo, 'scripts/root-node/listening.sh'));
-  copyFileSync(join(ROOT_NODE, 'headscale-key.sh'), join(repo, 'scripts/root-node/headscale-key.sh'));
+  copyFileSync(join(ROOT_NODE, 'listening.sh'), join(beside, 'listening.sh'));
+  copyFileSync(join(ROOT_NODE, 'headscale-key.sh'), join(beside, 'headscale-key.sh'));
   executable(join(repo, 'scripts/root-node/dns.ts'), '');
   writeFileSync(join(repo, 'scripts/fix-dnd-kit-hoisting.js'), '');
   writeFileSync(join(repo, '.gitignore'), '.env\napps/backend/.env\n');
@@ -264,6 +264,8 @@ describe('update.sh rolling root back', () => {
       'npm:install@previous',
       'npm:build@previous',
       'harden-host.sh:harden@previous',
+      'k3s.sh:k3s@previous',
+      'npx:root-k3s@previous',
       'npx:seed@previous',
       'units.sh:units@previous',
       'npx:dns@previous',
@@ -271,8 +273,6 @@ describe('update.sh rolling root back', () => {
       'docker:caddy-reload@previous',
       'npx:services-temporal@previous',
       'npx:services-mongo@previous',
-      'k3s.sh:k3s@previous',
-      'npx:root-k3s@previous',
       'npx:services-registry@previous',
       'root-telemetry.sh:telemetry@previous',
       'docker:mail-up@previous',
@@ -289,7 +289,7 @@ describe('update.sh rolling root back', () => {
     expect(ran.status).toBe(1);
     expect(ran.calls).toContain('npx:services-mongo@previous');
     expect(ran.calls).toContain('systemctl:restart-nowrinkles@previous');
-    expect(ran.out).toMatch(/left as the new release made them: .*Temporal.*root's k3s/s);
+    expect(ran.out).toMatch(/left as the new release made them: .*root's k3s.*Temporal/s);
   });
 
   it('says root is not ready on the previous release either, when it does not come back after the rollback', () => {

@@ -39,6 +39,7 @@ export async function DestroyAppActivity(args: DestroyAppArgs, steps: ClusterSte
     logFile,
     env: {
       STACK_TYPE: 'app',
+      APP_STACK_PURPOSE: 'destroy',
       CLUSTER_NAME: physicalName,
       DEPLOYMENT_STRATEGY: args.strategy,
       DEPLOYMENT_NAME: namespace,

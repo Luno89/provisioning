@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { rerunBy, GATED_STEPS, vmSuiteRefusal, checksToRun, E2E_STEPS, unmetNeeds, shipPlan, shipRun, stepFailed, changedBesidesLedger, HOTFIX_STEPS, productionVulnerabilities, takeNowLines, judgeVulnerabilities, compareVersions, fixOf, waitingLines, ignoredRefusal, leaksRefusal, NO_COMMIT, nextVersion, pushedRange, onlyLedger, pushRefusal, RELEASE_SIGNERS, RELEASE_STEPS, SHIP_STEPS, checkedThrough, stillToRun, roundsOf, roundEntriesOf, roundsSaid, nextInWorld, WORLD_A, signingKeyProblem, TAG_SIGNATURE, tagMessage, unsignedTagRefusal } from './gates.js';
-import { VM_SUITES } from './vm-rounds.js';
+import { rerunBy, GATED_STEPS, vmSuiteRefusal, checksToRun, E2E_STEPS, unmetNeeds, shipPlan, shipRun, stepFailed, changedBesidesLedger, HOTFIX_STEPS, productionVulnerabilities, takeNowLines, judgeVulnerabilities, compareVersions, fixOf, waitingLines, ignoredRefusal, leaksRefusal, NO_COMMIT, nextVersion, pushedRange, onlyLedger, pushRefusal, RELEASE_SIGNERS, RELEASE_STEPS, SHIP_STEPS, checkedThrough, stillToRun, roundsOf, roundEntriesOf, roundsSaid, nextInWorld, WORLD_A, installerSigners, signerFingerprints, signingKeyProblem, TAG_SIGNATURE, tagMessage, unsignedTagRefusal } from './gates.js';
+import { mergeChecked, VM_SUITES, vmStepsToRun } from './vm-rounds.js';
 import { KOALA_MACHINE_MB } from './lab-root.js';
 
 const shipped = { at: '2026-10-24T01:00:00.000Z', steps: [] };
@@ -132,12 +132,11 @@ describe('the gates', () => {
     expect(SHIP_STEPS.map((step) => step.script)).toContain('test:v1-live');
   });
 
-  it('provision the shared model in a suite of its own, after v1 and the mechanics checks, which need no model up, and run the Odoo story on a scripted model, not on what the shared model says', () => {
+  it('leave no shared model occupying a GPU while no ship suite declares needing one, and run the Odoo story on a scripted model', () => {
     expect(unmetNeeds(SHIP_STEPS)).toBeUndefined();
-    expect(SHIP_STEPS.filter((step) => step.provides?.includes('model')).map((step) => step.script)).toEqual(['test:model-live']);
+    expect(SHIP_STEPS.filter((step) => step.needs?.includes('model'))).toEqual([]);
+    expect(SHIP_STEPS.filter((step) => step.provides?.includes('model'))).toEqual([]);
     expect(SHIP_STEPS.find((step) => step.script === 'test:odoo-release-live')?.needs).toBeUndefined();
-    const order = SHIP_STEPS.map((step) => step.script);
-    expect(order.indexOf('test:model-live')).toBeGreaterThan(Math.max(order.indexOf('test:checks-live'), order.indexOf('test:v1-live')));
   });
 
   it('refuse a run in which a step comes before what provides what it needs, naming both', () => {
@@ -173,14 +172,14 @@ describe('the key a release is signed with', () => {
   const key = '/home/someone/.ssh/koala-release';
   const publicKey = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGs4bWFkZXVwLWtleS1mb3ItYS10ZXN0LW9ubHk= someone@box\n';
 
-  it('is one the signers file trusts, whatever its comment says', () => {
-    expect(signingKeyProblem(key, publicKey, '# who signs releases\nkoala-release namespaces="git" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGs4bWFkZXVwLWtleS1mb3ItYS10ZXN0LW9ubHk= release key\n')).toBeUndefined();
+  it('is one the release before it trusts, whatever its comment says', () => {
+    expect(signingKeyProblem(key, publicKey, 'v2026.10.30', '# who signs releases\nkoala-release namespaces="git" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGs4bWFkZXVwLWtleS1mb3ItYS10ZXN0LW9ubHk= release key\n')).toBeUndefined();
   });
 
-  it('is refused before the suites run when it is missing or root would not trust it', () => {
-    expect(signingKeyProblem(key, undefined, 'koala-release ssh-ed25519 AAAA')).toContain(`there is no release key at ${key}`);
-    expect(signingKeyProblem(key, publicKey, undefined)).toContain(`is not in ${RELEASE_SIGNERS}`);
-    expect(signingKeyProblem(key, publicKey, '# koala-release namespaces="git" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGs4bWFkZXVwLWtleS1mb3ItYS10ZXN0LW9ubHk=\n')).toContain(`is not in ${RELEASE_SIGNERS}`);
+  it('is refused before the suites run when it is missing or the release before it does not trust it', () => {
+    expect(signingKeyProblem(key, undefined, 'v2026.10.30', 'koala-release ssh-ed25519 AAAA')).toContain(`there is no release key at ${key}`);
+    expect(signingKeyProblem(key, publicKey, 'v2026.10.30', undefined)).toContain(`is not in v2026.10.30's ${RELEASE_SIGNERS}`);
+    expect(signingKeyProblem(key, publicKey, 'v2026.10.30', '# koala-release namespaces="git" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGs4bWFkZXVwLWtleS1mb3ItYS10ZXN0LW9ubHk=\n')).toContain('A new key is trusted only through a release');
   });
 
   it('refuses to push a tag that does not verify, and names why', () => {
@@ -188,9 +187,25 @@ describe('the key a release is signed with', () => {
     expect(unsignedTagRefusal('v2026.10.25', 'v2026.10.25 is not signed by a key in scripts/root-node/release-signers')).toBe('root would refuse v2026.10.25: v2026.10.25 is not signed by a key in scripts/root-node/release-signers. `npm run release` signs the tag with your release key.');
   });
 
-  it('is what the Release workflow checks the tag against', () => {
-    const workflow = readFileSync(new URL('../../.github/workflows/release.yml', import.meta.url), 'utf8');
-    expect(workflow).toContain(`gpg.ssh.allowedSignersFile=${RELEASE_SIGNERS} verify-tag`);
+  it('is checked by both GitHub workflows against the release before the tag, never the tag\'s own commit or a branch', () => {
+    for (const name of ['release.yml', 'dependency-image.yml']) {
+      const workflow = readFileSync(new URL(`../../.github/workflows/${name}`, import.meta.url), 'utf8');
+      expect(workflow).toContain('bash scripts/root-node/verify-release.sh after . ');
+      expect(workflow).not.toContain('allowedSignersFile');
+      expect(workflow).not.toContain('origin/main');
+    }
+  });
+
+  it('is fingerprinted as ssh-keygen does', () => {
+    expect(signerFingerprints('# a comment ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGs4bWFkZXVwLWtleS1mb3ItYS10ZXN0LW9ubHk=\nkoala-release namespaces="git" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIObarGAxlMDfBDgERS4QqqG0x32NMulymqMcMekO6B6D release key\n'))
+      .toEqual(['SHA256:KZVUsqr7MAHyZytVVIw9KgX8LJx2fVQHVvh/ctp6d+M']);
+  });
+
+  it('is what install-root.sh trusts: exactly the keys scripts/root-node/release-signers names', () => {
+    const installer = readFileSync(new URL('../../scripts/root-node/install-root.sh', import.meta.url), 'utf8');
+    const signers = readFileSync(new URL(`../../${RELEASE_SIGNERS}`, import.meta.url), 'utf8');
+    expect(installerSigners(installer)).toEqual(signerFingerprints(signers));
+    expect(installerSigners(installer).length).toBeGreaterThan(0);
   });
 });
 
@@ -308,6 +323,25 @@ describe('checking a release before tagging it', () => {
   it('packs world A\'s entry by memory beside the steps that fit with it', () => {
     const rounds = roundsOf(roundEntriesOf(RELEASE_STEPS), 40960 + 2048).map((round) => round.map((entry) => entry.steps.map((step) => step.script.replace(/^test:/, '')).join('+')));
     expect(rounds[0]).toEqual(['mesh-live+routing-live+root-metrics-live+instance-live', 'hardening-live']);
+  });
+
+  it('refuses placing another suite after one marked destroysWorld in the same world', () => {
+    const killer = { name: 'instance', script: 'test:instance-live', world: WORLD_A, destroysWorld: true as const };
+    const after = { name: 'routing', script: 'test:routing-live', world: WORLD_A };
+    expect(() => roundEntriesOf([killer, after])).toThrow('routing-live cannot follow instance-live in world A, because instance-live destroys that world');
+    expect(roundEntriesOf([after, killer])[0]!.steps).toEqual([after, killer]);
+  });
+
+  it('skips already-passed VM suites by default in vm-rounds unless --fresh is set, and merges newly passed steps without duplicates', () => {
+    const mesh = { name: 'mesh', script: 'test:mesh-live' };
+    const routing = { name: 'routing', script: 'test:routing-live' };
+    expect(vmStepsToRun([mesh, routing], [passed('test:mesh-live')], false)).toEqual([routing]);
+    expect(vmStepsToRun([mesh, routing], [passed('test:mesh-live')], true)).toEqual([mesh, routing]);
+    expect(mergeChecked([passed('test:mesh-live'), passed('lint')], [{ name: 'mesh', script: 'test:mesh-live', minutes: 9 }, passed('test:routing-live')])).toEqual([
+      passed('lint'),
+      { name: 'mesh', script: 'test:mesh-live', minutes: 9 },
+      passed('test:routing-live'),
+    ]);
   });
 
   it('packs routing-live with the memory of its lab root and the owner\'s machine VM', () => {
@@ -443,9 +477,13 @@ describe('which steps the changes of a commit make run again', () => {
     expect(rerun('tests/lib/release-lab.ts')).toEqual(['lint', 'test:coupling', 'test:integration:coupled', 'test:release-live', 'test:unit']);
   });
 
-  it('reruns every step for source, and for what runs the live suites', () => {
+  it('reruns every step for source, and for the gate and suite runners', () => {
     expect(rerun('apps/backend/src/platform/store.ts')).toEqual(every);
     expect(rerun('tests/lib/run-live.ts')).toEqual(every);
+    expect(rerun('tests/lib/gates.ts')).toEqual(every);
+    expect(rerun('tests/lib/gate-runs.ts')).toEqual(every);
+    expect(rerun('tests/ship.ts')).toEqual(every);
+    expect(rerun('tests/release.ts')).toEqual(every);
   });
 });
 

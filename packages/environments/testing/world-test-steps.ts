@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { waiting, waitUntil } from '@koala/provision';
+import { untilFound, waiting } from '@koala/provision';
 import { alive, registerDescription, runOf, type StepRecord } from '../src/index.js';
 
 registerDescription('test-file', (place) => ({
@@ -37,7 +37,7 @@ registerDescription('test-gated-file', (place) => ({
   async apply() {
     const parent = await runOf(process.ppid, '', '');
     await writeFile(place.path ?? '', 'half made by a world step');
-    await waitUntil(`${place.gate ?? ''} to be written`, async () => (existsSync(place.gate ?? '') ? true : waiting(`${place.gate ?? ''} is not written`)), async () => (process.ppid !== parent.pid || !(await alive(parent.pid, parent.started)) ? `the test that writes the gate, process ${parent.pid}, is gone` : undefined));
+    await untilFound(`${place.gate ?? ''} to be written`, async () => (existsSync(place.gate ?? '') ? true : waiting(`${place.gate ?? ''} is not written`)), async () => (process.ppid !== parent.pid || !(await alive(parent.pid, parent.started)) ? `the test that writes the gate, process ${parent.pid}, is gone` : undefined));
   },
   async remove(_ctx, progress) {
     await rm(place.path ?? '', { force: true });

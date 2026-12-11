@@ -3,6 +3,7 @@ import { errorMessage } from '../../../api/client'
 import { useShellStore } from '../../platform'
 import { confirmMatches, dangerButton, emailField, proofReady, proofSent, useRemoveMyAccount } from '../shared'
 import type { Proof } from '../types'
+import { ApiClientsRevoked } from './ApiClientsRevoked'
 import { ProofField } from './ProofField'
 
 export function RemovalBlockers({ blockers }: { blockers: readonly string[] }) {
@@ -29,6 +30,7 @@ export function MyRemovalConfirm({ email, remove, keep }: { email: string; remov
   return (
     <>
       <EmailConfirm email={email} typed={typed} onType={setTyped} purpose="to confirm" />
+      <ApiClientsRevoked />
       <ProofField confirmWith={confirmWith} value={proof} onChange={setProof} />
       {remove.isError && <div role="alert" className="text-sm text-red-300">{errorMessage(remove.error)}</div>}
       <div className="flex gap-2">

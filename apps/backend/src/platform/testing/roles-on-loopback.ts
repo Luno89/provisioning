@@ -8,7 +8,7 @@ import { portToHandOn } from '@koala/engine-core/testing/ports';
 import { inject } from 'vitest';
 import { testBucket } from '../../files/testing/real-minio.js';
 import { unreachedPlatformServices } from './platform-services.js';
-import { testIdentityKey, testKeyEnv } from './keys.js';
+import { testAppSigningKey, testIdentityKey, testKeyEnv } from './keys.js';
 
 const BACKEND = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const TSX = import.meta.resolve('tsx');
@@ -71,7 +71,7 @@ export async function startProcess(name: string, entry: string, env: Record<stri
     DATA_DIR: join(home, 'data'),
     NODE_ENV: 'development',
     ...testKeyEnv(`${name}-loopback-test`),
-    ROOT_IDENTITY_KEY: testIdentityKey(),
+    ROOT_IDENTITY_KEY: testIdentityKey(), ROOT_APP_SIGNING_KEY: testAppSigningKey(),
     ...minioEnv(),
     ...unreachedPlatformServices(),
     ...(process.env.NODE_V8_COVERAGE ? { NODE_V8_COVERAGE: process.env.NODE_V8_COVERAGE, NODE_OPTIONS: '--enable-source-maps' } : {}),

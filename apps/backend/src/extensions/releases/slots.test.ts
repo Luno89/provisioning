@@ -1,14 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import type { Procedure, QuestionRequest } from '@koala/agent-engine/procedure';
 import type { OdooRelease, SlotState } from '../../releases/lib/odoo-release.js';
-import { CUT_OVER, CUT_OVER_LOSING, DISCARD, RETEST, type ReleaseRunInput, type RollBackRunInput } from '../../releases/lib/release-run.js';
+import { CUT_OVER, CUT_OVER_LOSING, DISCARD, RETEST, type ReleaseRunInput, type RollBackRunInput, type SignInRunInput } from '../../releases/lib/release-run.js';
 import type { SchemaSnapshot } from '../../releases/lib/release-compare.js';
 import { SNAPSHOT_SQL } from './postgres-compare.js';
 import { askingNodes, runOnHost } from '../testing/host-op-runs.js';
-import type { SlotAdapter } from './adapter.js';
 import { createReleaseOperations } from './operations/handlers.js';
-import { REPLACE, SLOTS, SLOTS_ROLL_BACK } from './procedures.js';
-import type { SlotCluster } from './slot-cluster.js';
+import { REPLACE, SLOTS, SLOTS_ROLL_BACK, SLOTS_SIGN_IN } from './procedures.js';
+import { acting, fakeSlotAdapter, memorySlotCluster, recordedReleases } from './testing/fake-slots.js';
 
 const INPUT: ReleaseRunInput = {
   ownerId: 'bo', projectId: 'p1', adapter: 'fake',
@@ -28,58 +27,27 @@ interface Compared {
 function world(over: { state: SlotState; records: OdooRelease[]; answers?: string[]; breakOn?: string; deploy?: { ok: true } | { ok: false; reason: string }; compared?: Compared }) {
   const compared = over.compared ?? { live: {}, prepared: {}, counts: [] };
   const counted = [...compared.counts];
-  let state = over.state;
   let records = over.records;
-  const actions: string[] = [];
   const asked: QuestionRequest[] = [];
   const answers = [...(over.answers ?? [])];
-  const act = async (what: string) => {
-    actions.push(what);
-    if (over.breakOn && what.startsWith(over.breakOn)) throw new Error(`${what} broke`);
-  };
-  const cluster = {
-    state: async () => state,
-    files: async () => [],
-    file: async () => null,
-    apply: async (_target, source, sets) => {
-      await act(`apply ${source.commit} ${sets.join(' ')}`);
-      const [live, a, b] = sets.map((entry) => entry.split('=')[1]);
-      state = { installed: true, live: live as 'a' | 'b', tags: { a: a === '-' ? undefined : a, b: b === '-' ? undefined : b } };
-    },
-    vault: async () => { await act('vault'); },
-    waitReady: async (_target, workload) => { await act(`wait ${workload}`); },
+  const { actions, act } = acting(() => over.breakOn);
+  const cluster = memorySlotCluster(act, {
     exec: async (_target, _pod, command) => {
       const sql = command.at(-1)!;
       const database = command[command.indexOf('-d') + 1];
-      if (sql === SNAPSHOT_SQL) return JSON.stringify(database === `db_${state.live}` ? compared.live : compared.prepared);
+      const { live } = await cluster.state(INPUT.target);
+      if (sql === SNAPSHOT_SQL) return JSON.stringify(database === `db_${live}` ? compared.live : compared.prepared);
       return JSON.stringify(counted.length > 1 ? counted.shift() : counted[0] ?? {});
     },
-    job: async () => undefined,
-    scale: async (_target, workload, replicas) => { await act(`scale ${workload} ${replicas}`); },
     put: async () => undefined,
-    remove: async (_target, kind, name) => { await act(`remove ${kind} ${name}`); },
-    running: async () => undefined,
-    pipe: async () => '',
-    pullAccess: async () => undefined,
-  } as SlotCluster;
-  const adapter: SlotAdapter = {
-    id: 'fake', title: 'Fake',
-    workload: (_target, slot) => `app-${slot}`,
-    dataStore: () => 'data',
-    sets: ({ state: slots, previewHost }) => [`live=${slots.live}`, `a=${slots.tags.a ?? '-'}`, `b=${slots.tags.b ?? '-'}`, ...(previewHost ? ['preview'] : [])],
-    init: async (_c, _t, slot) => { await act(`init ${slot}`); },
-    copy: async (_c, _t, from, to) => { await act(`copy ${from}->${to}`); },
-    quiet: async (_c, _t, slot) => { await act(`quiet ${slot}`); },
-    upgrade: async (_c, _t, slot) => { await act(`upgrade ${slot}`); },
-    database: (_t, slot) => ({ pod: 'db-0', user: 'app', database: `db_${slot}` }),
-  };
+  });
+  cluster.seed(INPUT.target, over.state);
+  const adapter = fakeSlotAdapter(act);
   const operations = createReleaseOperations({
     cluster,
+    signIn: { ready: async () => ({ waiting: 'this project has no address in this test' }), record: async () => undefined },
     adapters: { fake: adapter },
-    releases: {
-      list: async () => records.map((entry) => ({ ...entry })),
-      save: async (saved) => { records = [...records.filter((entry) => entry.id !== saved.id), saved]; },
-    },
+    releases: recordedReleases({ get: () => records, set: (next) => { records = next; } }),
     browserTests: async () => { actions.push('tests'); return { state: 'passed', summary: '1 passed', startedAt: 't0', finishedAt: 't1' }; },
     images: {
       deploy: async (projectId, pipelineRunId) => { actions.push(`deploy ${projectId} ${pipelineRunId}`); return { workflowId: 'app-deploy-1' }; },
@@ -92,9 +60,9 @@ function world(over: { state: SlotState; records: OdooRelease[]; answers?: strin
     const answer = answers.shift();
     return answer ? { answered: true, value: answer } : { answered: false, reason: 'the run was stopped' };
   });
-  const run = (procedure: Procedure, inputs: ReleaseRunInput | RollBackRunInput | Record<string, unknown>) =>
+  const run = (procedure: Procedure, inputs: ReleaseRunInput | RollBackRunInput | SignInRunInput | Record<string, unknown>) =>
     runOnHost({ procedure, operations, nodes, runId: 'release-p1~1', agentId: 'release', ownerId: 'bo', inputs });
-  return { run, actions, asked, records: () => records, state: () => state };
+  return { run, actions, asked, records: () => records, state: () => cluster.state(INPUT.target) };
 }
 
 const stateOf = (records: OdooRelease[], id: string) => records.find((entry) => entry.id === id);
@@ -103,7 +71,7 @@ describe('releasing beside the live slot', () => {
   it('puts the first release into slot a and makes it live', async () => {
     const w = world({ state: { installed: false, live: 'a', tags: { a: undefined, b: undefined } }, records: [record('r2')] });
     expect(await w.run(SLOTS, INPUT)).toMatchObject({ outcome: 'ok', reason: 'the first release is live in slot a' });
-    expect(w.actions).toEqual(['apply two live=a a=- b=-', 'wait data', 'init a', 'apply two live=a a=two b=-', 'wait app-a']);
+    expect(w.actions).toEqual(['apply two live=a a=- b=- sign-in=-', 'wait data', 'init a', 'apply two live=a a=two b=- sign-in=-', 'wait app-a']);
     expect(stateOf(w.records(), 'r2')).toMatchObject({ state: 'live', slot: 'a' });
   });
 
@@ -111,14 +79,14 @@ describe('releasing beside the live slot', () => {
     const w = world({ state: { installed: true, live: 'a', tags: { a: 'one', b: undefined } }, records: [record('r1', { state: 'live', slot: 'a' }), record('r2', { state: 'queued' })], answers: [RETEST, CUT_OVER] });
     expect(await w.run(SLOTS, INPUT)).toMatchObject({ outcome: 'ok', reason: 'the release is live' });
     expect(w.actions).toEqual([
-      'apply two live=a a=one b=-', 'copy a->b', 'quiet b', 'upgrade b', 'apply two live=a a=one b=two preview', 'wait app-b',
+      'apply two live=a a=one b=- sign-in=-', 'copy a->b', 'quiet b', 'upgrade b', 'apply two live=a a=one b=two preview sign-in=-', 'wait app-b',
       'tests', 'tests',
-      'scale app-a 0', 'apply two live=a a=one b=-', 'copy a->b', 'upgrade b', 'apply two live=b a=one b=two', 'scale app-a 0', 'wait app-b',
+      'scale app-a 0', 'apply two live=a a=one b=- sign-in=-', 'copy a->b', 'upgrade b', 'apply two live=b a=one b=two sign-in=-', 'scale app-a 0', 'wait app-b',
     ]);
     expect(w.asked.map((question) => question.choices)).toEqual([[CUT_OVER, DISCARD, RETEST], [CUT_OVER, DISCARD, RETEST]]);
     expect(stateOf(w.records(), 'r2')).toMatchObject({ state: 'live', slot: 'b', e2e: { state: 'passed' } });
     expect(stateOf(w.records(), 'r1')).toMatchObject({ state: 'superseded', replacedBy: 'r2' });
-    expect(w.state()).toEqual({ installed: true, live: 'b', tags: { a: 'one', b: 'two' } });
+    expect(await w.state()).toEqual({ installed: true, live: 'b', tags: { a: 'one', b: 'two' } });
   });
 
   it('asks the person to confirm what a release would lose, records it, and cuts over only on that answer', async () => {
@@ -142,7 +110,7 @@ describe('releasing beside the live slot', () => {
     expect(stateOf(w.records(), 'r2')?.reason).toContain('the column shop_order.note is dropped; 2 rows held a value in it');
     expect(stateOf(w.records(), 'r2')?.reason).toContain('The slot that was live serves again');
     expect(stateOf(w.records(), 'r2')).toMatchObject({ state: 'failed', changes: { losing: false } });
-    expect(w.state().live).toBe('a');
+    expect((await w.state()).live).toBe('a');
   });
 
   it('says the live slot is still in maintenance when a stopped cut-over could not put it back', async () => {
@@ -158,7 +126,7 @@ describe('releasing beside the live slot', () => {
   it('clears the preview when the person discards it, leaving the live slot as it was', async () => {
     const w = world({ state: { installed: true, live: 'a', tags: { a: 'one', b: undefined } }, records: [record('r1', { state: 'live', slot: 'a' }), record('r2')], answers: [DISCARD] });
     expect(await w.run(SLOTS, INPUT)).toMatchObject({ outcome: 'ok', reason: 'the person discarded the preview' });
-    expect(w.actions.slice(-1)).toEqual(['apply two live=a a=one b=-']);
+    expect(w.actions.slice(-2)).toEqual(['apply two live=a a=one b=- sign-in=-', 'wait app-a']);
     expect(stateOf(w.records(), 'r2')).toMatchObject({ state: 'discarded' });
     expect(stateOf(w.records(), 'r1')).toMatchObject({ state: 'live' });
   });
@@ -174,7 +142,7 @@ describe('releasing beside the live slot', () => {
     const w = world({ state: { installed: true, live: 'a', tags: { a: 'one', b: undefined } }, records: [record('r1', { state: 'live', slot: 'a' }), record('r2')], answers: [] });
     expect(await w.run(SLOTS, INPUT)).toMatchObject({ outcome: 'failed', reason: 'the run was stopped' });
     expect(stateOf(w.records(), 'r2')).toMatchObject({ state: 'superseded', reason: 'a newer build took its place' });
-    expect(w.state().tags.b).toBeUndefined();
+    expect((await w.state()).tags.b).toBeUndefined();
   });
 });
 
@@ -185,7 +153,16 @@ describe('rolling back', () => {
     expect(await w.run(SLOTS_ROLL_BACK, back)).toMatchObject({ outcome: 'ok', reason: 'the kept release is live again' });
     expect(stateOf(w.records(), 'r1')).toMatchObject({ state: 'live', slot: 'a' });
     expect(stateOf(w.records(), 'r2')).toMatchObject({ state: 'rolled-back' });
-    expect(w.state()).toEqual({ installed: true, live: 'a', tags: { a: 'one', b: undefined } });
+    expect(await w.state()).toEqual({ installed: true, live: 'a', tags: { a: 'one', b: undefined } });
+  });
+});
+
+describe('signing the person in again', () => {
+  it('rolls the live slot onto the project\'s new sign-in and ends when it is set up there', async () => {
+    const w = world({ state: { installed: true, live: 'a', tags: { a: 'one', b: undefined } }, records: [record('r1', { state: 'live', slot: 'a' })] });
+    const again: SignInRunInput = { ...INPUT, live: { releaseId: 'r1', image: 'reg/shop:one', source: { owner: 'bo', repo: 'shop', commit: 'one' } } };
+    expect(await w.run(SLOTS_SIGN_IN, again)).toMatchObject({ outcome: 'ok', reason: 'sign-in follows the project\'s address' });
+    expect(await w.state()).toEqual({ installed: true, live: 'a', tags: { a: 'one', b: undefined } });
   });
 });
 

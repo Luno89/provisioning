@@ -10,7 +10,7 @@ export const READY = { ready: true, state: { running: {} } };
 export const STARTING = { ready: false, state: { waiting: { reason: 'ContainerCreating' } } };
 export const PULLING = { ready: false, state: { waiting: { reason: 'ImagePullBackOff' } } };
 
-export const checkInJob = (name: string, created: string, active: boolean) => ({ metadata: { name, creationTimestamp: created, ownerReferences: [{ kind: 'CronJob', name: 'luno-self-upgrade' }] }, status: active ? { active: 1 } : { succeeded: 1 } });
+export const checkInJob = (name: string, created: string, active: boolean, annotations?: Record<string, string>) => ({ metadata: { name, creationTimestamp: created, ownerReferences: [{ kind: 'CronJob', name: 'luno-self-upgrade' }], ...(annotations ? { annotations } : {}) }, status: active ? { active: 1 } : annotations ? { failed: 1 } : { succeeded: 1 } });
 
 export interface MachineMemory { allocatable: string; pods: unknown[]; usage: unknown[]; manifest: unknown[] }
 
@@ -19,7 +19,7 @@ export const NEW_RELEASE = [surging('luno-backend', '1Gi'), surging('luno-worker
 export const runningPod = (name: string, memory: string) => ({ metadata: { namespace: 'nowrinkles', name }, spec: { containers: [{ name, resources: { requests: { memory } } }] }, status: { phase: 'Running' } });
 export const ROOMY: MachineMemory = { allocatable: '10Gi', pods: [runningPod('luno-backend-old', '1Gi')], usage: [], manifest: NEW_RELEASE };
 
-export function upgradingCluster(rollouts: Snapshot[][], refusing: string[] = [], logs = '', jobs: unknown[] = [checkInJob('luno-self-upgrade-a', '2026-12-06T14:00:00Z', true)], machine: MachineMemory | 'unmeasured' = ROOMY): { cluster: ChartCluster; ran: string[] } {
+export function upgradingCluster(rollouts: Snapshot[][], refusing: string[] = [], logs = '', jobs: unknown[] = [checkInJob('luno-self-upgrade-a', '2026-12-06T14:00:00Z', true)], machine: MachineMemory | 'unmeasured' = ROOMY, cronJob: Record<string, string> = {}): { cluster: ChartCluster; ran: string[] } {
   const ran: string[] = [];
   const rollout = scriptedRollout(rollouts.length > 0 ? rollouts : [[{ items: [] }]]);
   let inputs = 'what old111 was installed from';
@@ -46,7 +46,9 @@ export function upgradingCluster(rollouts: Snapshot[][], refusing: string[] = []
     }
     if (command === 'helm' && args[0] === 'rollback') return '';
     if (command === 'kubectl' && args[0] === 'logs') return logs;
+    if (command === 'kubectl' && args[0] === 'annotate') return '';
     if (command === 'kubectl' && args[0] === 'get' && args[1] === 'jobs') return JSON.stringify({ items: jobs });
+    if (command === 'kubectl' && args[0] === 'get' && args[1] === 'cronjob') return JSON.stringify({ metadata: { name: args[2], annotations: cronJob } });
     if (command === 'kubectl' && args[0] === 'get' && args[1] === 'pod') return JSON.stringify({ metadata: { name: args[2], labels: { 'batch.kubernetes.io/job-name': String(args[2]).replace(/-[a-z0-9]+$/, '') } } });
     if (command === 'kubectl' && args[0] === 'get') return rollout.kubectl(args);
     throw new Error(`the cluster was asked ${line}, which the test does not answer`);

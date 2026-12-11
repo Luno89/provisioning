@@ -125,7 +125,7 @@ export const POLLING_PLUGIN = {
             refuseSource(node, node.source.value, ['until'])
           },
           ImportExpression(node) {
-            if (node.source.type === 'Literal') refuseSource(node, node.source.value, [...WAITERS_BY_NAME, ...WAITERS_BY_SOURCE])
+            if (node.source.type === 'Literal') refuseSource(node, node.source.value, [...WAITERS_BY_SOURCE])
           },
           ForStatement: loopTest,
           WhileStatement: loopTest,

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { LocalAgentDeviceMetadata } from '../../platform/index.js';
-import { machineTokensCheckedBy, type MeshAddressCheck } from './sign-in.js';
+import type { DeploymentMetadata, LocalAgentDeviceMetadata } from '../../platform/index.js';
+import { machineTokensCheckedBy, rootTokenOf, SignInFollowing, type MeshAddressCheck } from './sign-in.js';
 
 const desk = { id: 'dev-1', name: 'desk' } as LocalAgentDeviceMetadata;
 
@@ -21,5 +21,66 @@ describe('a machine given its token by root', () => {
   it('fails with what the check found', async () => {
     const tokens = machineTokensCheckedBy(() => ({ checkMeshAddress: async () => { throw new Error('desk has no mesh address yet'); } }));
     await expect(tokens.issued(desk)).rejects.toThrow('desk has no mesh address yet');
+  });
+});
+
+describe('the token a process shows root', () => {
+  it('is asked of its sign-in at root each time it is shown, so a token that ran out is never shown again', async () => {
+    const tokens = ['first', 'second'];
+    const show = rootTokenOf({ serviceToken: async () => tokens.shift() ?? 'none left' });
+    expect([await show(), await show()]).toEqual(['first', 'second']);
+  });
+
+  it('is none for a process that signs in to no root', () => {
+    expect(rootTokenOf(undefined)).toBeUndefined();
+  });
+});
+
+describe('sign-in following an app to its new address', () => {
+  const shop = { id: 'dep-shop', name: 'shop', appType: 'odoo', clusterId: 'machine-desk', ownerId: 'u1', strategy: 'native', status: 'running' } as DeploymentMetadata;
+  const project = { ...shop, id: 'dep-p', name: 'acme', appType: 'odoo-project', gitappProjectId: 'p1' } as DeploymentMetadata;
+
+  const following = (outcome: { started: true } | { waiting: string } = { started: true }, signIn = true) => {
+    const done: string[] = [];
+    const recorded: unknown[] = [];
+    const follows = new SignInFollowing();
+    follows.followWith({
+      deployments: { getDeployments: async () => [shop, project, { ...shop, id: 'dep-lost', name: 'lost', appType: 'odoo-project' }] },
+      signIn: signIn ? { recordApplied: async (id, state) => { recorded.push([id, state]); } } : undefined,
+      releases: { signInAgain: async (ownerId, projectId) => { done.push(`sign in again ${ownerId} ${projectId}`); return outcome; } },
+      configs: { syncConfig: async (id) => { done.push(`sync ${id}`); } },
+    });
+    return { follows, done, recorded };
+  };
+
+  it('syncs an app\'s config again, which carries its sign-in', async () => {
+    const { follows, done } = following();
+    await follows.changed('dep-shop');
+    expect(done).toEqual(['sync dep-shop']);
+  });
+
+  it('has a project\'s Odoo released with its sign-in again, and shows on its page when that waits', async () => {
+    const started = following();
+    await started.follows.changed('dep-p');
+    expect(started.done).toEqual(['sign in again u1 p1']);
+    expect(started.recorded).toEqual([]);
+    const waiting = following({ waiting: 'a release of acme is running' });
+    await waiting.follows.changed('dep-p');
+    expect(waiting.recorded).toEqual([['dep-p', { status: 'waiting', why: 'a release of acme is running' }]]);
+  });
+
+  it('does nothing for an app that is gone', async () => {
+    const { follows, done } = following();
+    await follows.changed('dep-gone');
+    expect(done).toEqual([]);
+  });
+
+  it('says why it cannot follow a project\'s app with no project recorded, or on a Koala with no client of root', async () => {
+    await expect(following().follows.changed('dep-lost')).rejects.toThrow('lost is a project\'s app with no project or owner recorded, so sign-in cannot follow its address');
+    await expect(following({ started: true }, false).follows.changed('dep-p')).rejects.toThrow('this Koala holds no client of root, so it cannot sign anyone in to an app');
+  });
+
+  it('says it cannot follow an address before Koala has finished starting', async () => {
+    await expect(new SignInFollowing().changed('dep-shop')).rejects.toThrow('sign-in cannot follow an app\'s address before Koala has finished starting');
   });
 });

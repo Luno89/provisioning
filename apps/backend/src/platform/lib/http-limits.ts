@@ -6,6 +6,7 @@ export interface RateLimitRule {
   max: number;
   said: string;
   countsOnlyFailures: boolean;
+  countsOnly?: readonly number[] | undefined;
 }
 
 const MINUTES = 60_000;
@@ -39,12 +40,22 @@ export const RATE_LIMITS: readonly RateLimitRule[] = [
   },
   {
     name: 'joining',
-    paths: ['/machines/join'],
+    paths: ['/machines/join', '/machines/join-progress'],
     prefixes: [],
     windowMs: 15 * MINUTES,
     max: 60,
     said: 'Too many requests from this address; wait a few minutes and try again.',
     countsOnlyFailures: true,
+  },
+  {
+    name: 'machine-metrics',
+    paths: ['/machines/metrics'],
+    prefixes: [],
+    windowMs: 15 * MINUTES,
+    max: 60,
+    said: 'Too many metrics sent from this address with a token this Koala refused; wait a few minutes and try again.',
+    countsOnlyFailures: true,
+    countsOnly: [401],
   },
   {
     name: 'share-links',
@@ -56,6 +67,11 @@ export const RATE_LIMITS: readonly RateLimitRule[] = [
     countsOnlyFailures: false,
   },
 ];
+
+export const countedAgainst = (rule: RateLimitRule, status: number): boolean => {
+  if (!rule.countsOnlyFailures) return true;
+  return rule.countsOnly ? rule.countsOnly.includes(status) : status >= 400;
+};
 
 export const CSP_REPORT_LIMIT = { windowMs: 15 * MINUTES, max: 120 } as const;
 

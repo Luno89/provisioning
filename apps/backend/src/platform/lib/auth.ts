@@ -44,11 +44,9 @@ function base64urlDecode(str: string): Record<string, unknown> | null {
   return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed as Record<string, unknown> : null;
 }
 
-type LastingPurpose = 'removal-progress';
-export type TokenPurpose = 'oauth-state' | LastingPurpose;
-const LASTING: ReadonlySet<TokenPurpose> = new Set<LastingPurpose>(['removal-progress']);
+export type TokenPurpose = 'oauth-state' | 'removal-progress';
 
-export function signJWT(purpose: Exclude<TokenPurpose, LastingPurpose>, payload: Record<string, unknown>, key: SecretKey, expiresInSeconds: number): string {
+export function signJWT(purpose: TokenPurpose, payload: Record<string, unknown>, key: SecretKey, expiresInSeconds: number): string {
   return signed(purpose, { ...payload, exp: Math.floor(Date.now() / 1000) + expiresInSeconds }, key);
 }
 
@@ -87,7 +85,7 @@ export function verifyJWT(token: string, purpose: TokenPurpose, key: SecretKey):
 
     const payload = base64urlDecode(encodedPayload);
     if (!payload) return null;
-    if (!LASTING.has(purpose) && (typeof payload.exp !== 'number' || payload.exp < Math.floor(Date.now() / 1000))) {
+    if (typeof payload.exp !== 'number' || payload.exp < Math.floor(Date.now() / 1000)) {
       return null;
     }
     if (payload.purpose !== purpose) return null;
@@ -105,7 +103,9 @@ export function generateOTP(): string {
 
 export const cookieNamed = (name: string, secure: boolean): string => (secure ? `__Host-${name}` : name);
 
-export const removalProgressToken = (account: string, key: SecretKey): string => signed('removal-progress', { progressOf: account }, key);
+export const REMOVAL_PROGRESS_SECONDS = 60 * 60;
+
+export const removalProgressToken = (account: string, key: SecretKey): string => signJWT('removal-progress', { progressOf: account }, key, REMOVAL_PROGRESS_SECONDS);
 
 export function removalProgressOf(token: string, key: SecretKey): string | undefined {
   const decoded = verifyJWT(token, 'removal-progress', key);

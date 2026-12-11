@@ -1,7 +1,7 @@
 import { io, type Socket } from 'socket.io-client';
 import { reopening, type Reopening } from '@koala/engine-core/reopening';
 import { failureOf } from '@koala/engine-core/failures';
-import { connectsAgainByItself } from './link-again.js';
+import { connectsAgainByItself, handedToken } from './link-again.js';
 import { MACHINE_CLIENT_TOKEN } from '@koala/engine-core/machine-join';
 import { realAfter, type After } from './device-worker-host.js';
 
@@ -65,27 +65,27 @@ export interface KoalaSocketOptions {
 
 export function koalaSocket(options: KoalaSocketOptions): Socket {
   const { access, resource, say } = options;
-  let held: string | undefined;
-  const auth = (answer: (data: Record<string, unknown>) => void): void => {
-    access.freshToken(resource).then((token) => {
-      held = token;
-      answer({ ...options.auth, token });
-    }, (err: Error) => {
-      say(`this machine could not take a token for its Koala from root (${err.message}); it asks again once root is back`);
-      answer({ ...options.auth });
-    });
-  };
-  const socket = io(`${options.url}/agent`, { auth, reconnection: true });
+  const handed = handedToken(() => access.freshToken(resource), options.auth, (reason) => { say(`this machine could not take a token for its Koala from root (${reason})`); });
+  const socket = io(`${options.url}/agent`, { auth: handed.auth, reconnection: true });
   let closed = false;
   const close = socket.close.bind(socket);
   socket.close = () => { closed = true; return close(); };
-  connectsAgainByItself(socket, { to: 'its Koala', say, stopped: () => closed, again: options.again });
+  connectsAgainByItself(socket, {
+    to: 'its Koala',
+    say,
+    stopped: () => closed,
+    again: options.again,
+    tokenRefused: () => handed.refused,
+    refusedForGood: (cause, reason) => say(cause === handed.refused
+      ? `its Koala refused this machine, because root refused it a token for good (${reason}); it asks its Koala again only once root names its Koala again`
+      : `its Koala refused this machine for good (${reason}); it asks its Koala again only once root names its Koala again`),
+  });
   const emit = socket.emit.bind(socket);
   let sending = Promise.resolve();
   socket.emit = ((event: string, ...args: unknown[]) => {
     sending = sending.then(() => access.token(resource)).then((token) => {
-      if (token !== held && socket.connected) {
-        held = token;
+      if (token !== handed.held && socket.connected) {
+        handed.held = token;
         emit(MACHINE_CLIENT_TOKEN, { token });
       }
       emit(event, ...args);

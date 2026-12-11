@@ -1,8 +1,8 @@
-import type { CommandRunner, Step, WaitOptions } from '@koala/provision';
+import type { CommandRunner, Probing, Step } from '@koala/provision';
 
 export interface WorldContext {
   commands: CommandRunner;
-  wait?: WaitOptions;
+  probing?: Probing;
 }
 
 export interface StepRecord {

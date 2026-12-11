@@ -15,10 +15,10 @@ export interface SidecarPod {
   volume?: DeploymentSpecTemplateSpecVolume[] | IResolvable;
 }
 
-function listOf<T>(list: T[] | IResolvable | undefined, what: string): T[] {
+export function listOf<T>(list: T[] | IResolvable | undefined, what: string, feature = "the VPN sidecar"): T[] {
   if (list === undefined) return [];
   if (Array.isArray(list)) return list;
-  throw new Error(`the pod's ${what} is a Terraform token, so the VPN sidecar cannot be added to it`);
+  throw new Error(`the pod's ${what} is a Terraform token, so ${feature} cannot be added to it`);
 }
 
 export class VpnService {

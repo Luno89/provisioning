@@ -100,6 +100,18 @@ describe('what the Odoo app holds that is not in its repository', () => {
     expect(removed).toEqual(['job shop-restore-a']);
   });
 
+  it('sets the chart from the build: the image repository without its tag, the live slot, each slot\'s tag, the hosts and the sign-in checksum', () => {
+    const state = { installed: true, live: 'b' as const, tags: { a: 'one', b: 'two' } };
+    const pairs = (sets: string[]): Record<string, string> => Object.fromEntries(sets.filter((_, at) => at % 2 === 1).map((pair) => [pair.slice(0, pair.indexOf('=')), pair.slice(pair.indexOf('=') + 1)] as const));
+    const given = ODOO_RELEASE_ADAPTER.sets({ image: 'reg:5000/shop:two', state, host: 'shop.example', signIn: 'sum-1', previewHost: 'preview.shop.example' });
+    expect(given.filter((_, at) => at % 2 === 0).every((flag) => flag === '--set-string')).toBe(true);
+    expect(pairs(given)).toEqual({
+      'image.repository': 'reg:5000/shop', live: 'b', host: 'shop.example', previewHost: 'preview.shop.example', 'signIn.checksum': 'sum-1', 'slots.a.tag': 'one', 'slots.b.tag': 'two',
+    });
+    expect(pairs(ODOO_RELEASE_ADAPTER.sets({ image: 'reg/shop:two', state, host: 'shop.example', signIn: 'sum-1' }))['previewHost']).toBe('');
+    expect(() => ODOO_RELEASE_ADAPTER.sets({ image: 'reg/shop', state, host: 'h', signIn: 's' })).toThrow(/no tag/);
+  });
+
   it('restores a client\'s database, as the list of release apps says it does', () => {
     expect(typeof ODOO_RELEASE_ADAPTER.restore).toBe('function');
     expect(restoringApp(ODOO_RELEASE_ADAPTER.id)).toEqual({ title: 'Odoo' });

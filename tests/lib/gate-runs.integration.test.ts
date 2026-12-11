@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { codeCommitOf, ignoredIn, leaksIn, pushedGates, readRehearsedRoot, recordRehearsedRoot, writeRecord } from './gate-runs.js';
+import { codeCommitOf, ignoredIn, importCandidates, leaksIn, pushedGates, readRehearsedRoot, recordRehearsedRoot, writeRecord } from './gate-runs.js';
 import { checkedThrough } from './gates.js';
 
 const repos: string[] = [];
@@ -111,6 +111,21 @@ describe('which passes a new commit keeps', () => {
     writeRecord(repo, { commit: helper, checked: passed('lint', 'test:unit', 'test:integration:coupled', 'test:coupling', 'test:release-live', 'test:restore-live') });
     const source = commit(repo, 'src/a.ts', 'two', 'more code');
     expect(kept(repo, source)).toEqual([]);
+  });
+
+  it('follows extensionless, directory index, and .tsx relative imports when deciding which live suites a helper change touches', () => {
+    expect(importCandidates('tests/model-live.ts', '../apps/frontend/src/lib/payload')).toContain('apps/frontend/src/lib/payload.ts');
+    expect(importCandidates('tests/model-live.ts', './lib/dir')).toContain('tests/lib/dir/index.ts');
+    const repo = mkdtempSync(join(tmpdir(), 'gate-imports-'));
+    repos.push(repo);
+    run(repo, 'init', '-q');
+    commit(repo, 'tests/lib/dir/index.ts', "export { leaf } from './leaf';", 'index');
+    commit(repo, 'tests/lib/dir/leaf.tsx', 'export const leaf = 1;', 'leaf');
+    commit(repo, 'tests/release-live.ts', "import { leaf } from './lib/dir';", 'rehearsal');
+    const recorded = commit(repo, 'tests/restore-live.ts', 'export const x = 1;', 'restore');
+    writeRecord(repo, { commit: recorded, checked: passed('lint', 'test:unit', 'test:integration:coupled', 'test:coupling', 'test:release-live', 'test:restore-live') });
+    const changed = commit(repo, 'tests/lib/dir/leaf.tsx', 'export const leaf = 2;', 'leaf changed');
+    expect(kept(repo, changed)).toEqual(['test:restore-live']);
   });
 });
 

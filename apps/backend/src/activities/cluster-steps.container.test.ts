@@ -4,6 +4,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { ApplicationFailure } from '@temporalio/common';
 import { nodeProcesses, nodeStreams } from '../platform/index.js';
 import { ClusterAccess, startedMachine, type Reach } from '../infrastructure/index.js';
 import { applyWatched, CannotRollOut } from './watched-apply.js';
@@ -14,7 +15,7 @@ import { InfrastructureService, terraformPlacesFor } from '../infrastructure/ser
 import { InfisicalService } from '../infrastructure/services/InfisicalService.js';
 import { GiteaService } from '../projects/services/GiteaService.js';
 import { privateCluster } from '../infrastructure/testing/private-cluster.js';
-import { CLUSTER_TOOL_PATHS } from '../infrastructure/index.js';
+import { KUBE_TOOLS } from '@koala/provision';
 import { ODOO_PROJECT_APP } from '../releases/index.js';
 import { CheckWorkloadActivity } from './CheckWorkloadActivity.js';
 import type { ClusterSteps } from './cluster-steps.js';
@@ -32,7 +33,7 @@ const access = new ClusterAccess({
   folder: mkdtempSync(path.join(tmpdir(), 'koala-cluster-steps-')),
   processes: nodeProcesses,
   streams: nodeStreams,
-  tools: CLUSTER_TOOL_PATHS,
+  tools: KUBE_TOOLS,
   serviceAccount: k3s.account,
 });
 const KOALA: Reach = access.own();
@@ -120,7 +121,7 @@ describe('cluster steps against a real k3s, through ClusterAccess', () => {
   it('stops Terraform the moment what it applies can never roll out, saying why, rather than waiting on it', async () => {
     const env = { CLUSTER_NAME: 'desk', DEPLOYMENT_ID: 'd9', DEPLOYMENT_NAME: 'stuck-9a8b7c', KUBECONFIG: await access.kubeconfigOf(DESK), STUCK_IMAGE: 'registry.invalid/koala/none:1' };
     const told: string[] = [];
-    const failed = await applyWatched(steps, 'app-desk-d9', { env, logFile: path.join(root, 'stuck.log') }, { what: 'stuck', reach: DESK, namespaces: ['stuck-9a8b7c'], log: (line) => told.push(line) }, (ms) => new Promise((done) => { setTimeout(done, Math.min(ms, 300)); }))
+    const failed = await applyWatched(steps, 'app-desk-d9', { env, logFile: path.join(root, 'stuck.log') }, { what: 'stuck', reach: DESK, namespaces: ['stuck-9a8b7c'], log: (line) => told.push(line) })
       .then(() => undefined, (err: unknown) => err);
     expect(failed, `the apply ended otherwise: ${String((failed as Error | undefined)?.message ?? failed)}`).toBeInstanceOf(CannotRollOut);
     expect((failed as CannotRollOut).why).toMatch(/pull|image/i);
@@ -129,7 +130,7 @@ describe('cluster steps against a real k3s, through ClusterAccess', () => {
 
   it('applies the NVIDIA device plugin on a machine without NVIDIA\'s CDI support, and fails with what to do rather than wait', async () => {
     try {
-      await expect(VerifyGpuRuntimeActivity({ clusterId: DESK.clusterId, reach: DESK, vendor: 'nvidia', count: 1, machine: 'desk' }, steps, (ms) => new Promise((done) => { setTimeout(done, Math.min(ms, 500)); })))
+      await expect(VerifyGpuRuntimeActivity({ clusterId: DESK.clusterId, reach: DESK, vendor: 'nvidia', count: 1, machine: 'desk' }, steps))
         .rejects.toThrow(/the NVIDIA device plugin cannot run on desk: .*install NVIDIA's CDI support/s);
     } finally {
       await access.kubectl(DESK, ['delete', 'daemonset', 'nvidia-device-plugin-daemonset', '-n', 'kube-system', '--ignore-not-found', '--wait=false']);
@@ -159,6 +160,13 @@ describe('a model downloaded on the machine that runs it', () => {
     expect(await download('acme/tiny', log)).toEqual({ skipped: false, modelDir: `${cache}/acme-tiny` });
     expect(await download('acme/tiny', log)).toEqual({ skipped: true, modelDir: `${cache}/acme-tiny` });
     expect(await readFile(log, 'utf8')).toMatch(/acme\/tiny is on the machine\n[\s\S]*acme\/tiny was already on the machine\n/);
+  });
+
+  it('asks again, never failing for good, when Hugging Face refused the connection', async () => {
+    const refused = await DownloadModelActivity({ clusterId: DESK.clusterId, reach: DESK, image: STAND_IN_IMAGE, modelRepo: 'acme/tiny', cacheHostPath: `${cache}-refused` }, { access }, 'http://127.0.0.1:9').then(() => undefined, (err: unknown) => err as ApplicationFailure);
+    expect(refused).toBeInstanceOf(ApplicationFailure);
+    expect(refused!.nonRetryable).toBe(false);
+    expect(refused!.message).toMatch(/^acme\/tiny could not be downloaded from http:\/\/127\.0\.0\.1:9\/api\/models\/acme\/tiny\/revision\/main just now: it refused the connection \(ECONNREFUSED\); it is asked again$/);
   });
 
   it('fails with what to check: a model with no files, one Hugging Face does not have, one without config.json', async () => {

@@ -1,4 +1,4 @@
-import { testIdentityKey } from '../../../../../backend/src/platform/testing/keys'
+import { testAppSigningKey, testIdentityKey } from '../../../../../backend/src/platform/testing/keys'
 import { afterAll, describe, expect, it } from 'vitest'
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -25,7 +25,7 @@ afterAll(() => osv.close())
 const leftPad = { 'bom-ref': 'koala:pkg:npm/left-pad@1.3.0', name: 'left-pad', version: '1.3.0', properties: [{ name: 'koala:kind', value: 'npm' }, { name: 'koala:in', value: 'koala' }] }
 
 const backend = await startBackend(({ api, db, auth, origin }) => {
-  const identity = new IdentityService(roleFromEnv({ ROLE: 'root', ROOT_IDENTITY_KEY: testIdentityKey() }), db)
+  const identity = new IdentityService(roleFromEnv({ ROLE: 'root', ROOT_IDENTITY_KEY: testIdentityKey() , ROOT_APP_SIGNING_KEY: testAppSigningKey()}), db)
   const instances = new InstanceService(db, {
     rootUrl: origin,
     rootPublicKeys: () => identity.publicKeys().map((key) => key.publicKey),

@@ -4,11 +4,6 @@
       "count": 2
     }
   },
-  "src/acp-session.integration.test.ts": {
-    "polling/no-polling": {
-      "count": 1
-    }
-  },
   "src/acp-session.ts": {
     "no-restricted-syntax": {
       "count": 1
@@ -17,11 +12,6 @@
   "src/agent-bundle.ts": {
     "no-restricted-syntax": {
       "count": 3
-    }
-  },
-  "src/agent-discovery.integration.test.ts": {
-    "polling/no-polling": {
-      "count": 1
     }
   },
   "src/agent-program.integration.test.ts": {
@@ -70,11 +60,6 @@
       "count": 1
     }
   },
-  "src/index.ts": {
-    "polling/no-polling": {
-      "count": 1
-    }
-  },
   "src/join/follow-install.ts": {
     "polling/no-polling": {
       "count": 1
@@ -82,11 +67,6 @@
   },
   "src/join/join.ts": {
     "no-restricted-syntax": {
-      "count": 2
-    }
-  },
-  "src/join/steps/mesh.ts": {
-    "polling/no-polling": {
       "count": 1
     }
   },
@@ -97,15 +77,10 @@
   },
   "src/machine-cluster.ts": {
     "polling/no-polling": {
-      "count": 2
-    }
-  },
-  "src/machine-key.ts": {
-    "polling/no-polling": {
       "count": 1
     }
   },
-  "src/root-progress.ts": {
+  "src/machine-key.ts": {
     "polling/no-polling": {
       "count": 1
     }

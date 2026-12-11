@@ -8,6 +8,8 @@ import { decryptValue, encryptValue } from '../../platform/lib/crypto.js';
 import { containing } from '../../platform/lib/test-matchers.js';
 import { interceptHttp } from '../../platform/testing/http.js';
 import { GiteaConflictError, GiteaService } from './GiteaService.js';
+import { DependencyDownError, failureOf } from '../../platform/lib/dependencies.js';
+import { DependencyStates } from '../../platform/services/DependencyStates.js';
 import type { ProcessResult, Processes } from '@koala/engine-core/processes';
 
 const KEY = 'test-master-key-for-unit-tests-only' as never;
@@ -513,5 +515,34 @@ describe('scaffolding a repository', () => {
     answer = 503;
     await expect(gitea.seedTemplate('koala-u1', 'shop', files)).rejects.toMatchObject({ status: 503, message: 'Gitea did not scaffold koala-u1/shop (HTTP 503): the repository is being migrated' });
     expect(commits).toHaveLength(2);
+  });
+});
+
+describe('what Gitea answering with a failure says', () => {
+  const answering = (status: number) => {
+    writeData('.gitea-admin-password', 'admin-pass');
+    server.use(http.post(`${BASE}/api/v1/admin/users`, () => new HttpResponse('gitea is restarting', { status })));
+  };
+
+  it('carries Gitea\'s status, so an answer of 503 is temporary and a 403 is final', async () => {
+    const { gitea } = setUp();
+    answering(503);
+    const down = await gitea.createUserAccount('koala-bo', 'bo@koala.local').catch((err: unknown) => err);
+    expect(down).toMatchObject({ status: 503 });
+    expect(failureOf(down).kind).toBe('temporary');
+    answering(403);
+    const refused = await gitea.createUserAccount('koala-bo', 'bo@koala.local').catch((err: unknown) => err);
+    expect(refused).toMatchObject({ status: 403 });
+    expect(failureOf(refused).kind).toBe('final');
+  });
+
+  it('reaches the person as Gitea\'s state, since when and why, when Gitea answers 5xx', async () => {
+    const states = new DependencyStates({ process: 'backend', described: ['gitea'], log: () => undefined });
+    const gitea = new GiteaService(KEY, { url: BASE }, { processes: mock<Processes>(), dataDir, reportsTo: states });
+    answering(502);
+    const down = await gitea.createUserAccount('koala-bo', 'bo@koala.local').catch((err: unknown) => err);
+    expect(down).toBeInstanceOf(DependencyDownError);
+    expect(down).toMatchObject({ status: 503, dependency: 'gitea', reason: 'it answered 502' });
+    states.stop();
   });
 });

@@ -106,3 +106,29 @@ export function joined<T>(sources: readonly Source<T>[]): Source<T[]> {
     return { close };
   };
 }
+
+export function anyOf<T>(sources: readonly Source<T>[]): Source<T> {
+  return (listener) => {
+    let over = false;
+    const subscriptions: Subscription[] = [];
+    const close = (): void => {
+      over = true;
+      for (const subscription of subscriptions) subscription.close();
+    };
+    for (const source of sources) {
+      if (over) break;
+      subscriptions.push(source({
+        change: (state) => {
+          if (!over) listener.change(state);
+        },
+        broke: (why) => {
+          if (over) return;
+          close();
+          listener.broke(why);
+        },
+      }));
+    }
+    if (over) close();
+    return { close };
+  };
+}
