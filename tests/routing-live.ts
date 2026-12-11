@@ -1,3 +1,4 @@
+import { markFailing } from './lib/failure-evidence.js';
 import assert from 'node:assert/strict';
 import { stillDown } from '@koala/engine-core/failures';
 import { resolve } from 'node:path';
@@ -365,6 +366,7 @@ main()
   .then(async () => { await teardown(); process.exit(0); })
   .catch(async (err) => {
     console.error(err);
+    markFailing();
     await whatWasThere().catch((reason: Error) => console.error(`  what the VMs said could not be read: ${reason.message}`));
     if (process.argv.includes('--keep')) {
       for (const vm of vms()) console.error(`kept: ssh -i ${vm.privateKeyPath} -p ${vm.port} ${vm.username}@${vm.host}`);

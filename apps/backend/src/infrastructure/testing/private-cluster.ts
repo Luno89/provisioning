@@ -1,12 +1,12 @@
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
-import { untilFound, waiting } from '@koala/provision';
+import { untilFound, waiting, KUBE_TOOLS } from '@koala/provision';
 import { inject } from 'vitest';
 import { installVcluster, vclusterSecret } from '../../activities/vcluster.js';
 import { nodeProcesses, nodeStreams } from '../../platform/index.js';
 import { startedMachine, type ServiceAccount } from '../lib/cluster-places.js';
-import { CLUSTER_TOOL_PATHS, ClusterAccess } from '../services/ClusterAccess.js';
+import { ClusterAccess } from '../services/ClusterAccess.js';
 import { testNamespaces } from './test-namespaces.js';
 
 export interface PrivateCluster {
@@ -49,7 +49,7 @@ export async function controlPlaneGone(access: Pick<ClusterAccess, 'kubectl' | '
 export async function privateCluster(file: string): Promise<PrivateCluster> {
   const shared = inject('k3s');
   const folder = mkdtempSync(join(tmpdir(), 'koala-private-cluster-'));
-  const access = new ClusterAccess({ here: { koalaMachineId: 'test-run', root: false }, folder, processes: nodeProcesses, streams: nodeStreams, tools: CLUSTER_TOOL_PATHS, serviceAccount: shared.account });
+  const access = new ClusterAccess({ here: { koalaMachineId: 'test-run', root: false }, folder, processes: nodeProcesses, streams: nodeStreams, tools: KUBE_TOOLS, serviceAccount: shared.account });
   const host = access.own();
   const namespaces = testNamespaces(shared.admin);
   const namespace = namespaces.name(`vc-${slugOf(file)}`);

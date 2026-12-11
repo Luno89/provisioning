@@ -1,13 +1,13 @@
 import { mkdtempSync, readFileSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { PassThrough, Readable } from 'node:stream';
 import { describe, expect, it, vi } from 'vitest';
 import { mock } from 'vitest-mock-extended';
+import { KUBE_TOOLS } from '@koala/provision';
 import { encryptValue, type ClusterMetadata, type DependencyReporter, type Processes, type Streams } from '../../platform/index.js';
 import { startedMachine } from '../lib/cluster-places.js';
 import { MemoryInfrastructureStore } from '../testing/memory-store.js';
-import { CLUSTER_TOOL_PATHS, ClusterAccess, clusterAccessFrom, clusterAccessOfKubeconfig, ownClusterAnswers, runnersByRecord, type ClusterAccessDeps } from './ClusterAccess.js';
+import { ClusterAccess, clusterAccessFrom, clusterAccessOfKubeconfig, ownClusterAnswers, runnersByRecord, type ClusterAccessDeps } from './ClusterAccess.js';
 
 const spawned = vi.hoisted(() => ({ runs: [] as Array<{ command: string; args: readonly string[] }> }));
 
@@ -70,16 +70,6 @@ describe('ClusterAccess: running kubectl and helm with a reach, wherever it was 
     expect(statSync(where).mode & 0o777).toBe(0o600);
   });
 
-  it('reads a chart from the repository standing in for every one when CHART_SOURCES is set, and from the pinned one otherwise', async () => {
-    const args = ['upgrade', '--install', 'kps', 'kube-prometheus-stack', '--repo', 'https://prometheus-community.github.io/helm-charts', '--version', '91.7.0'];
-    const pinned = await door({ clusters: undefined, dataKey: undefined });
-    await pinned.access.helm(startedMachine('machine-dev2', ADMIN), args);
-    expect(pinned.processes.run).toHaveBeenCalledWith({ command: '/bin/helm', args: ['--kubeconfig', join(pinned.folder, 'kubeconfig-machine-machine-dev2'), ...args], input: undefined });
-    const stood = await door({ clusters: undefined, dataKey: undefined, chartSources: 'http://127.0.0.1:4100' });
-    await stood.access.helm(startedMachine('machine-dev2', ADMIN), args);
-    expect(stood.processes.run).toHaveBeenCalledWith({ command: '/bin/helm', args: ['--kubeconfig', join(stood.folder, 'kubeconfig-machine-machine-dev2'), 'upgrade', '--install', 'kps', 'kube-prometheus-stack', '--repo', 'http://127.0.0.1:4100/prometheus-community.github.io/helm-charts', '--version', '91.7.0'], input: undefined });
-  });
-
   it('reaches Koala\'s own cluster through its pod\'s account, and refuses in a process outside any pod', async () => {
     const inPod = await door({ serviceAccount: { host: '10.43.0.1', port: '443', caFile: '/sa/ca.crt', tokenFile: '/sa/token' } });
     await inPod.access.helm({ clusterId: 'machine-dev1', kind: 'koala' }, ['list', '-A']);
@@ -100,54 +90,9 @@ describe('ClusterAccess: running kubectl and helm with a reach, wherever it was 
     expect(processes.run).not.toHaveBeenCalled();
   });
 
-  it('applies a manifest once more only when it lost a race to create the same thing', async () => {
-    const { access, processes } = await door();
-    const reach = startedMachine('machine-dev2', ADMIN);
-    processes.run.mockResolvedValueOnce({ code: 1, stdout: '', stderr: 'Error from server (AlreadyExists): error when creating "STDIN": namespaces "shop" already exists' }).mockResolvedValueOnce(OK);
-    expect(await access.apply(reach, 'kind: Namespace')).toBe('ok');
-    expect(processes.run).toHaveBeenCalledTimes(2);
-    processes.run.mockResolvedValue({ code: 1, stdout: '', stderr: 'error: error validating "STDIN"' });
-    await expect(access.apply(reach, 'kind: Nonsense')).rejects.toThrow('error validating');
-  });
-
-  it('pipes a stream into kubectl and follows its output, each with the same kubeconfig', async () => {
-    const { access, streams, folder } = await door();
-    const reach = startedMachine('machine-dev2', ADMIN);
-    streams.pipe.mockResolvedValue({ code: 0, stdout: 'restored', stderr: '' });
-    const input = Readable.from(['dump']);
-    expect(await access.pipe(reach, ['exec', '-i', 'db', '--', 'psql'], input)).toBe('restored');
-    expect(streams.pipe).toHaveBeenCalledWith({ command: '/bin/kubectl', args: ['--kubeconfig', join(folder, 'kubeconfig-machine-machine-dev2'), 'exec', '-i', 'db', '--', 'psql'], input: undefined }, input);
-    streams.pipe.mockResolvedValue({ code: 1, stdout: '', stderr: 'pod db not found' });
-    await expect(access.pipe(reach, ['exec'], Readable.from(['x']))).rejects.toThrow('pod db not found');
-    const seen: string[] = [];
-    streams.follow.mockImplementation((_run, onOutput) => { onOutput('line'); return { pid: undefined, stop: () => {}, exited: Promise.resolve(OK), ended: Promise.resolve(OK) }; });
-    await access.follow(reach, ['logs', '-f', 'app'], (chunk) => seen.push(chunk));
-    expect(seen).toEqual(['line']);
-  });
-
-  it('passes on what kubectl said when a command fails, and nothing of the command line or where its kubeconfig is', async () => {
-    const { access, processes } = await door();
-    processes.run.mockResolvedValue({ code: 1, stdout: '', stderr: 'Error from server (NotFound): namespaces "shop" not found\n' });
-    const failed = access.kubectl(startedMachine('machine-dev2', ADMIN), ['get', 'ns', 'shop']);
-    await expect(failed).rejects.toMatchObject({ name: 'ClusterCommandFailed', clusterId: 'machine-dev2', message: 'Error from server (NotFound): namespaces "shop" not found' });
-    processes.run.mockResolvedValue({ code: 137, stdout: '', stderr: '' });
-    await expect(access.helm(startedMachine('machine-dev2', ADMIN), ['--namespace', 'shop', 'status', 'shop'])).rejects.toThrow('helm on machine-dev2 exited 137');
-  });
 });
 
 describe('ClusterAccess: the cluster a chart is applied to', () => {
-  it('runs helm and kubectl on the reach it was given, each with its kubeconfig', async () => {
-    const { access, processes, folder } = await door({ clusters: undefined, dataKey: undefined });
-    const cluster = access.chartCluster(startedMachine('machine-dev2', ADMIN));
-    const where = join(folder, 'kubeconfig-machine-machine-dev2');
-    expect(await cluster.helm(['status', 'luno', '-n', 'nowrinkles'])).toBe('ok');
-    expect(await cluster.kubectl(['get', 'jobs', '-n', 'nowrinkles'])).toBe('ok');
-    expect(processes.run.mock.calls.map(([run]) => run)).toEqual([
-      { command: '/bin/helm', args: ['--kubeconfig', where, 'status', 'luno', '-n', 'nowrinkles'], input: undefined },
-      { command: '/bin/kubectl', args: ['--kubeconfig', where, 'get', 'jobs', '-n', 'nowrinkles'], input: undefined },
-    ]);
-  });
-
   it('is a machine reached by the kubeconfig a program was handed, through the repository\'s own kubectl and helm', async () => {
     const { access, target } = clusterAccessOfKubeconfig(ADMIN, 'desk');
     expect(target).toEqual({ clusterId: 'desk', kind: 'machine', kubeconfig: ADMIN });
@@ -180,53 +125,10 @@ describe('ClusterAccess: what a workflow is handed', () => {
 });
 
 describe('ClusterAccess: a kubectl it starts and leaves running', () => {
-  it('starts kubectl with the reach\'s kubeconfig and hands back what it started, with what to feed it and where its output goes', async () => {
-    const { access, streams, folder } = await door({ clusters: undefined, dataKey: undefined });
-    const ended = Promise.resolve({ code: 3, stdout: '', stderr: 'no such pod' });
-    const started = { pid: undefined, stop: () => undefined, exited: ended, ended };
-    streams.start.mockReturnValue(started);
-    const output = new PassThrough();
-    const io = { input: 'hello', output };
-    expect(await access.start(startedMachine('machine-dev2', ADMIN), ['exec', '-i', 'pod', '--', 'cat'], io)).toBe(started);
-    expect(streams.start).toHaveBeenCalledWith({ command: '/bin/kubectl', args: ['--kubeconfig', join(folder, 'kubeconfig-machine-machine-dev2'), 'exec', '-i', 'pod', '--', 'cat'], input: undefined }, io);
-    expect((await started.ended).code).toBe(3);
-  });
-
   it('starts nothing for a cluster it cannot reach', async () => {
     const { access, streams } = await door({ serviceAccount: undefined });
     await expect(access.start('machine-dev1', ['logs', '-f', 'pod'])).rejects.toMatchObject({ name: 'ClusterUnreachable', why: 'no-account' });
     expect(streams.start).not.toHaveBeenCalled();
-  });
-});
-
-describe('ClusterAccess: packaging a chart, the one helm call that reaches no cluster', () => {
-  it('runs helm package on the chart into the folder it is given, with no kubeconfig', async () => {
-    const { access, processes } = await door();
-    await access.packageChart('/repo/charts/instance', '/out');
-    expect(processes.run).toHaveBeenCalledWith({ command: '/bin/helm', args: ['package', '/repo/charts/instance', '-d', '/out'] });
-  });
-
-  it('fails with what helm said when it cannot package the chart', async () => {
-    const { access, processes } = await door();
-    processes.run.mockResolvedValue({ code: 1, stdout: '', stderr: 'Error: Chart.yaml file is missing' });
-    await expect(access.packageChart('/repo/charts/instance', '/out')).rejects.toThrow('Error: Chart.yaml file is missing');
-  });
-});
-
-describe('ClusterAccess: rendering a chart, which reaches no cluster', () => {
-  it('runs helm template with what it is given, no kubeconfig, and hands back the manifests', async () => {
-    const { access, processes } = await door();
-    processes.run.mockResolvedValue({ code: 0, stdout: 'kind: Deployment\n', stderr: '' });
-    expect(await access.renderChart(['koala', '/repo/charts/instance', '--values', '/v.yaml'])).toBe('kind: Deployment\n');
-    expect(processes.run).toHaveBeenCalledWith({ command: '/bin/helm', args: ['template', 'koala', '/repo/charts/instance', '--values', '/v.yaml'] });
-  });
-
-  it('fails with what helm said, or names the chart when helm said nothing', async () => {
-    const { access, processes } = await door();
-    processes.run.mockResolvedValueOnce({ code: 1, stdout: '', stderr: 'Error: values don\'t meet the specifications of the schema\n' });
-    await expect(access.renderChart(['koala', '/repo/charts/instance'])).rejects.toThrow('Error: values don\'t meet the specifications of the schema');
-    processes.run.mockResolvedValueOnce({ code: 2, stdout: '', stderr: '' });
-    await expect(access.renderChart(['koala', '/repo/charts/instance'])).rejects.toThrow('helm template of /repo/charts/instance exited 2');
   });
 });
 
@@ -238,7 +140,7 @@ describe('clusterAccessFrom: a process\'s ClusterAccess from its role and settin
     expect(await access.kubeconfigOf({ clusterId: 'root', kind: 'root' })).toBe('/etc/koala/root-cluster.yaml');
     spawned.runs = [];
     await access.helm({ clusterId: 'root', kind: 'root' }, ['pull', 'x', '--repo', 'https://charts.example.org']);
-    expect(spawned.runs).toEqual([{ command: CLUSTER_TOOL_PATHS.helm, args: ['--kubeconfig', '/etc/koala/root-cluster.yaml', 'pull', 'x', '--repo', 'http://127.0.0.1:4100/charts.example.org'], input: undefined }]);
+    expect(spawned.runs).toEqual([{ command: KUBE_TOOLS.helm, args: ['--kubeconfig', '/etc/koala/root-cluster.yaml', 'pull', 'x', '--repo', 'http://127.0.0.1:4100/charts.example.org'], input: undefined }]);
   });
 
   it('never hands an instance root\'s kubeconfig, nor root one that was turned off', async () => {

@@ -3,6 +3,7 @@ import { syncBuiltinESMExports } from 'node:module';
 import { basename } from 'node:path';
 import net from 'node:net';
 import { afterAll } from 'vitest';
+import { beforeEachCall } from './keep-real-properties.js';
 
 export interface Target { path?: string; host: string; port?: number }
 
@@ -64,11 +65,9 @@ export function guardLayer(rules: Rules): void {
 
   for (const name of ['spawn', 'spawnSync', 'exec', 'execSync', 'execFile', 'execFileSync', 'fork'] as const) {
     const real = childProcess[name] as (...args: unknown[]) => unknown;
-    (childProcess as unknown as Record<string, unknown>)[name] = (command: unknown, ...rest: unknown[]) => {
+    (childProcess as unknown as Record<string, unknown>)[name] = beforeEachCall(real, (command, ...rest) => {
       if (rules.refusesProgram(programOf(command, rest[0]))) throw refusal(`started a process (${name} ${String(command)})`);
-      return real(command, ...rest);
-    };
+    });
   }
-
   syncBuiltinESMExports();
 }

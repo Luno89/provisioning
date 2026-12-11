@@ -14,7 +14,7 @@ import { bundled, freshNamespace, temporalTestEnvironment, type TestTemporal } f
 import { testPayloadBlobs } from '../../platform/lib/test-database.js';
 import { MachineTemporalGateway } from './MachineTemporalGateway.js';
 import { frame, TEMPORAL_FRONTEND_RECEIVES_AT_MOST_BYTES } from '../lib/temporal-gateway.js';
-import { temporalApiKey, temporalJwks } from '../../platform/lib/temporal-auth.js';
+import { temporalApiKey, temporalJwks } from '@koala/engine-core/temporal-auth';
 import { askMachine } from '../testing/MachineTemporalGateway.fixture-workflow.js';
 import { testWorker } from '../../workflows/testing/test-worker.js';
 

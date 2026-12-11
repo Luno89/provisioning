@@ -1,6 +1,6 @@
 import { execFileSync, spawnSync, type SpawnSyncOptionsWithStringEncoding, type SpawnSyncReturns } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { isAbsolute, join, relative, resolve } from 'node:path';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import type { RanRange } from './collect.js';
 
 const ROOT = resolve(import.meta.dirname, '..', '..');
@@ -51,6 +51,39 @@ function tracing(): Tracing | undefined {
 
 const startLine = (trace: Tracing, as?: string): string => `${as ? `COUPLING_SHELL_AS=${quoted(as)}; ` : ''}COUPLING_SHELL_TRACE=${quoted(trace.trace)}; . ${quoted(trace.prelude)}`;
 
+export interface Assembly { template: string; inserted: string; mark: string }
+
+interface Placed { assembled: string; template: string; inserted: string; at: number; count: number }
+
+const PLACED = 'assembled.jsonl';
+
+export function runAssembled(assembled: string, from: Assembly, args: readonly string[] = [], options: { posix?: boolean } = {}): ShellRun {
+  const trace = tracing();
+  if (trace) {
+    const at = readFileSync(from.template, 'utf8').split('\n').indexOf(from.mark) + 1;
+    if (at < 1) throw new Error(`${from.template} has no line ${from.mark}`);
+    const count = readFileSync(from.inserted, 'utf8').split('\n').length - 1;
+    const placed: Placed = { assembled: resolve(assembled), template: resolve(from.template), inserted: resolve(from.inserted), at, count };
+    appendFileSync(join(dirname(trace.trace), PLACED), `${JSON.stringify(placed)}\n`);
+  }
+  return runScript(assembled, args, options);
+}
+
+function placedAt(trace: string): Map<string, Placed> {
+  const file = join(dirname(trace), PLACED);
+  const placed = new Map<string, Placed>();
+  if (!existsSync(file)) return placed;
+  for (const line of readFileSync(file, 'utf8').split('\n')) if (line) { const one = JSON.parse(line) as Placed; placed.set(one.assembled, one); }
+  return placed;
+}
+
+function placeLine(one: Placed, line: number): { file: string; line: number } {
+  if (line < one.at) return { file: one.template, line };
+  if (line < one.at + one.count) return { file: one.inserted, line: line - one.at + 1 };
+  if (line === one.at + one.count) return { file: one.template, line: one.at };
+  return { file: one.template, line: line - one.count };
+}
+
 export interface ShellRun { command: 'sh' | 'bash'; args: string[]; env: Record<string, string> }
 
 export function runScript(file: string, args: readonly string[] = [], options: { posix?: boolean } = {}): ShellRun {
@@ -61,9 +94,9 @@ export function runScript(file: string, args: readonly string[] = [], options: {
   return { command, args: ['-c', `${startLine(trace)}; . "$0" "$@"`, path, ...args], env: { BASH_ENV: trace.prelude, COUPLING_SHELL_TRACE: trace.trace } };
 }
 
-export function spawnScript(file: string, args: readonly string[], options: SpawnSyncOptionsWithStringEncoding & { posix?: boolean }): SpawnSyncReturns<string> {
-  const { posix, ...spawnOptions } = options;
-  const shell = runScript(file, args, posix ? { posix } : {});
+export function spawnScript(file: string, args: readonly string[], options: SpawnSyncOptionsWithStringEncoding & { posix?: boolean; assembly?: Assembly }): SpawnSyncReturns<string> {
+  const { posix, assembly, ...spawnOptions } = options;
+  const shell = assembly ? runAssembled(file, assembly, args, posix ? { posix } : {}) : runScript(file, args, posix ? { posix } : {});
   return spawnSync(shell.command, shell.args, { ...spawnOptions, env: { ...(spawnOptions.env ?? process.env), ...shell.env } });
 }
 
@@ -109,15 +142,19 @@ function continued(lines: readonly string[]): number[] {
 export function shellRan(trace: string, root = ROOT): Record<string, RanRange[]> {
   if (!existsSync(trace)) return {};
   const counts = new Map<string, Map<number, number>>();
+  const placed = placedAt(trace);
   for (const line of readFileSync(trace, 'utf8').split('\n')) {
     const found = MARK.exec(line);
     if (!found) continue;
     const [, dir, source, at] = found;
     if (!source || source === 'bash' || source === 'sh') continue;
-    const file = relative(root, isAbsolute(source) ? source : join(dir!, source));
+    const absolute = isAbsolute(source) ? source : join(dir!, source);
+    const one = placed.get(absolute);
+    const where = one ? placeLine(one, Number(at)) : { file: absolute, line: Number(at) };
+    const file = relative(root, where.file);
     if (file.startsWith('..') || !file.endsWith('.sh') || !existsSync(join(root, file))) continue;
     const lines = counts.get(file) ?? new Map<number, number>();
-    lines.set(Number(at), (lines.get(Number(at)) ?? 0) + 1);
+    lines.set(where.line, (lines.get(where.line) ?? 0) + 1);
     counts.set(file, lines);
   }
   const ran: Record<string, RanRange[]> = {};

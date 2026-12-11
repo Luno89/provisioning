@@ -3,10 +3,11 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseAllDocuments } from 'yaml';
 import { afterAll, describe, expect, it } from 'vitest';
+import { KUBE_TOOLS } from '@koala/provision';
 import { nodeProcesses, nodeStreams } from '../../platform/index.js';
 import { koalaRightsIn, type PodAllowances } from '../../platform/testing/pod-rights.js';
 import { buildAppEnv } from '../lib/app-env.js';
-import { CLUSTER_TOOL_PATHS, ClusterAccess } from './ClusterAccess.js';
+import { ClusterAccess } from './ClusterAccess.js';
 
 interface Release { name: string; chart: string; repository?: string; version?: string; set?: { name: string; value: string }[]; values?: string[] }
 interface Synthed { resource: { helm_release?: Record<string, Release>; kubernetes_service_account?: Record<string, { metadata: { name: string }; automount_service_account_token?: boolean }> } }
@@ -16,7 +17,7 @@ const REPO = resolve(import.meta.dirname, '../../../../../');
 const CDKTF = join(REPO, 'packages', 'cdktf-infra');
 const folder = await mkdtemp(join(tmpdir(), 'koala-chart-pods-'));
 afterAll(() => rm(folder, { recursive: true, force: true }));
-const access = new ClusterAccess({ here: { root: false }, folder, processes: nodeProcesses, streams: nodeStreams, tools: CLUSTER_TOOL_PATHS });
+const access = new ClusterAccess({ here: { root: false }, folder, processes: nodeProcesses, streams: nodeStreams, tools: KUBE_TOOLS });
 
 const synthesized = async (appType: string): Promise<Synthed> => {
   const out = await mkdtemp(join(folder, `${appType}-`));

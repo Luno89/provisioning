@@ -1,9 +1,10 @@
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { KUBE_TOOLS } from '@koala/provision';
 import { nodeProcesses, nodeStreams, type Database, type Processes, type SecretKey, type Streams } from '../../platform/index.js';
 import type { ServiceAccount } from '../lib/cluster-places.js';
-import { CLUSTER_TOOL_PATHS, ClusterAccess } from '../services/ClusterAccess.js';
+import { ClusterAccess } from '../services/ClusterAccess.js';
 
 export interface TestClusterAccess {
   dataKey?: SecretKey | undefined;
@@ -32,7 +33,7 @@ export const testClusterAccess = (db: Pick<Database, 'infrastructure'>, options:
   folder: options.folder ?? mkdtempSync(join(tmpdir(), 'koala-test-clusters-')),
   processes: options.processes ?? (options.answers ? answering(options.answers) : nodeProcesses),
   streams: options.streams ?? nodeStreams,
-  tools: CLUSTER_TOOL_PATHS,
+  tools: KUBE_TOOLS,
   clusters: db.infrastructure,
   dataKey: options.dataKey,
   serviceAccount: options.serviceAccount,

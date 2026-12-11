@@ -1,0 +1,49 @@
+{
+  "name": "@koala/environments",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Environments built from provision's steps: the world a test run stands in, the steps it applied and recorded, the registry of dependency descriptions, and the sweep of what gone runs left.",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    },
+    "./caddy": {
+      "types": "./src/caddy/index.ts",
+      "default": "./src/caddy/index.ts"
+    },
+    "./mongo": {
+      "types": "./src/mongo/index.ts",
+      "default": "./src/mongo/index.ts"
+    },
+    "./temporal": {
+      "types": "./src/temporal/index.ts",
+      "default": "./src/temporal/index.ts"
+    },
+    "./testing": {
+      "types": "./testing/index.ts",
+      "default": "./testing/index.ts"
+    },
+    "./testing/temporal-setup": {
+      "types": "./testing/temporal-setup.ts",
+      "default": "./testing/temporal-setup.ts"
+    }
+  },
+  "dependencies": {
+    "@koala/engine-core": "*",
+    "@koala/provision": "*",
+    "@temporalio/client": "^1.23.0",
+    "@temporalio/proto": "^1.23.0",
+    "mongodb": "^6.10.0",
+    "mongodb-memory-server": "^11.3.0"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "test:unit": "vitest run --project unit",
+    "test:integration": "vitest run --project integration --maxWorkers=50%",
+    "lint": "eslint ."
+  }
+}

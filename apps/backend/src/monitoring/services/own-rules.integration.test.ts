@@ -7,7 +7,7 @@ import { encryptValue, K3S_TRAEFIK_CONFIG, nodeProcesses, nodeStreams, type Clus
 import { testDatabase } from '../../platform/lib/test-database.js';
 import { ClusterAccess, runnersByRecord } from '../../infrastructure/index.js';
 import { privateCluster, type PrivateCluster } from '../../infrastructure/testing/private-cluster.js';
-import { CLUSTER_TOOL_PATHS } from '../../infrastructure/index.js';
+import { KUBE_TOOLS } from '@koala/provision';
 import { chartFolder, chartSourcesStandIn, type ChartSourcesStandIn } from '../../infrastructure/testing/chart-sources-stand-in.js';
 import { PROMETHEUS_CHART, PROMETHEUS_CHART_REPO } from '../lib/monitoring-history.js';
 import { INSTANCE_ALERTS } from '../lib/root-alerts.js';
@@ -56,7 +56,7 @@ async function watched(id: string, given: { instanceAlerts?: boolean } = {}): Pr
   const db = await testDatabase();
   const home = { id, name: id, provider: 'machine', machineId: id, status: 'healthy', ownerId: 'bo', createdAt: 't', kubeconfigEnc: encryptValue(k3s.admin, KEY) } as ClusterMetadata;
   await db.infrastructure.saveCluster(home);
-  const access = new ClusterAccess({ clusters: db.infrastructure, here: { koalaMachineId: 'elsewhere', root: false }, folder: mkdtempSync(join(tmpdir(), 'koala-own-rules-watch-')), processes: nodeProcesses, streams: nodeStreams, tools: CLUSTER_TOOL_PATHS, dataKey: KEY, chartSources: sources.url });
+  const access = new ClusterAccess({ clusters: db.infrastructure, here: { koalaMachineId: 'elsewhere', root: false }, folder: mkdtempSync(join(tmpdir(), 'koala-own-rules-watch-')), processes: nodeProcesses, streams: nodeStreams, tools: KUBE_TOOLS, dataKey: KEY, chartSources: sources.url });
   const prom = await prometheusStandIn();
   prom.set('vector(1)', 1);
   const monitoring = new MonitoringService({
@@ -77,7 +77,7 @@ describe('the alerts a Koala sets on the cluster it runs in, applied to a real c
     const db = await testDatabase();
     const home = { id: 'machine-home', name: 'home', provider: 'machine', machineId: 'home', status: 'healthy', ownerId: 'bo', createdAt: 't', kubeconfigEnc: encryptValue(k3s.admin, KEY) } as ClusterMetadata;
     await db.infrastructure.saveCluster(home);
-    const access = new ClusterAccess({ clusters: db.infrastructure, here: { koalaMachineId: 'elsewhere', root: false }, folder: mkdtempSync(join(tmpdir(), 'koala-own-rules-')), processes: nodeProcesses, streams: nodeStreams, tools: CLUSTER_TOOL_PATHS, dataKey: KEY });
+    const access = new ClusterAccess({ clusters: db.infrastructure, here: { koalaMachineId: 'elsewhere', root: false }, folder: mkdtempSync(join(tmpdir(), 'koala-own-rules-')), processes: nodeProcesses, streams: nodeStreams, tools: KUBE_TOOLS, dataKey: KEY });
     await access.apply(home.id, RULE_TYPE);
     await establishedCrds(access.chartCluster(home.id), ['prometheusrules.monitoring.coreos.com']);
     await access.kubectl(home.id, ['create', 'namespace', 'monitoring', '--dry-run=client', '-o', 'yaml']).then((namespace) => access.apply(home.id, namespace));

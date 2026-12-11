@@ -22,13 +22,10 @@ sha256_of() {
   if have sha256sum; then sha256sum "$1" | cut -d' ' -f1; else shasum -a 256 "$1" | cut -d' ' -f1; fi
 }
 
+__FETCHED__
+
 have curl || die "curl is needed"
 have tar || die "tar is needed"
-
-# __FETCHED_SH__
-if ! command -v fetched >/dev/null 2>&1; then
-  . "$(dirname "$0")/../lib/fetched.sh"
-fi
 
 case "$(uname -s)-$(uname -m)" in
   Linux-x86_64|Linux-amd64) platform=linux-x64; sha="$NODE_SHA256_LINUX_X64" ;;

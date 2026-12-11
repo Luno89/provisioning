@@ -11,6 +11,10 @@
       "types": "./src/index.ts",
       "default": "./src/index.ts"
     },
+    "./chart-sources": {
+      "types": "./src/chart-sources.ts",
+      "default": "./src/chart-sources.ts"
+    },
     "./testing": {
       "types": "./testing/index.ts",
       "default": "./testing/index.ts"
@@ -18,6 +22,10 @@
     "./testing/containers": {
       "types": "./testing/containers.ts",
       "default": "./testing/containers.ts"
+    },
+    "./testing/ready-since": {
+      "types": "./testing/ready-since.ts",
+      "default": "./testing/ready-since.ts"
     }
   },
   "dependencies": {

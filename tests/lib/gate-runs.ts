@@ -2,7 +2,7 @@ import { execFileSync, spawn, spawnSync, type ChildProcess } from 'node:child_pr
 import { localCommands } from '@koala/provision';
 import { containersOn } from '@koala/provision/testing/containers';
 import { here } from './processes.js';
-import { closeSync, createWriteStream, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readlinkSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, closeSync, createWriteStream, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readlinkSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join, posix, resolve } from 'node:path';
 import { changedBesidesLedger, GATED_STEPS, LEDGER_FILES, nextInWorld, onlyLedger, RELEASE_SIGNERS, rerunBy, shortName, suiteFileOf, stepFailed, unmetNeeds, WORLD_A, WORLD_A_RECORDED, WORLD_A_VARIABLE, type GateRecord, type GateStep, type RoundEntry, type PushedGates, type StepPassed, productionVulnerabilities, type Vulnerability } from './gates.js';
@@ -12,6 +12,8 @@ import { DEV_OWNER_FILE, devKoalaCheckout, devOwnerSignIn, devRootApi } from './
 import { DEV_UP_STEP, devStackProblemOf, devStackState, devStepOf, provisioningFailed, type DevStackLooks } from './dev-stack-state.js';
 import { devFile } from './dev-temporal.js';
 import { keepTimings, slowerThanUsual, TIMINGS_FILE, trimTimings } from './timings.js';
+import { EVIDENCE_VARIABLE } from './failure-evidence.js';
+import { endedFooter, runs } from './running-logs.js';
 import { showGrowing } from './show-growing.js';
 import { refuseWithoutRoom } from '../tiers/room.js';
 import { watchQuiet } from './quiet-watch.js';
@@ -359,7 +361,11 @@ async function runLogged(repo: string, commit: string, step: GateStep, env: Reco
   const started = Date.now();
   const log = createWriteStream(logFile);
   const write = (chunk: string) => { for (const line of chunk.split('\n')) if (line) log.write(`${clock()} ${line}\n`); };
-  const ran = await here.run({ command: 'npm', args: ['run', step.script, '--silent'], cwd: repo, env: { ...env, ...timingEnv(repo, commit), KOALA_GATE_FAILURES: join(ledgerCheckout(repo), FAILURES_FILE) } }, { stdout: write, stderr: write }).finally(() => log.end());
+  const followed = here.start({ command: 'npm', args: ['run', step.script, '--silent'], cwd: repo, env: { ...env, ...timingEnv(repo, commit), KOALA_GATE_FAILURES: join(ledgerCheckout(repo), FAILURES_FILE) } }, { heard: { stdout: write, stderr: write } });
+  const untrack = runs.track(logFile, followed);
+  const ran = await followed.ended.finally(() => { untrack(); });
+  await new Promise<void>((done) => { log.end(done); });
+  if (ran.code !== 0) appendFileSync(logFile, endedFooter(logFile, ran.code, null));
   return { step, passed: ran.code === 0, minutes: minutesSince(started), seconds: (Date.now() - started) / 1000, log: logFile };
 }
 
@@ -375,8 +381,10 @@ async function runInWorld(repo: string, commit: string, entry: RoundEntry, env: 
   if (!holding) throw new Error(`no world ${world} is known to hold; the worlds are ${Object.keys(WORLD_HOLDERS).join(', ')}`);
   const holderLog = logOf(`world-${world}`);
   const out = openSync(holderLog, 'w');
-  const holder = spawn(process.execPath, [join(repo, TSX), join(repo, holding.file)], { cwd: join(repo, 'apps', 'backend'), stdio: ['pipe', out, out] });
+  const evidence = holderLog.replace(/\.log$/, '');
+  const holder = spawn(process.execPath, [join(repo, TSX), join(repo, holding.file)], { cwd: join(repo, 'apps', 'backend'), stdio: ['pipe', out, out], env: { ...process.env, [EVIDENCE_VARIABLE]: evidence } });
   closeSync(out);
+  const untrackHolder = runs.trackChild(holderLog, holder, evidence);
   const ended = new Promise<string>((done) => { holder.once('exit', (code, signal) => { done(`world ${world}'s holder ended (${signal ?? `exit ${code}`}); see ${holderLog}`); }); });
   console.log(`━━ world ${world} is built once for ${entry.steps.map((step) => shortName(step.script)).join(', ')} (${holderLog})`);
   const results: RoundResult[] = [];
@@ -400,6 +408,7 @@ async function runInWorld(repo: string, commit: string, entry: RoundEntry, env: 
   } finally {
     holder.stdin?.end();
     console.log(`━━ ${await ended}`);
+    untrackHolder();
   }
   return results;
 }
@@ -413,6 +422,7 @@ export async function runRounds(repo: string, commit: string, rounds: readonly R
   const logOf = (name: string): string => join(logs, `${name.replace(/[:/]/g, '-')}-${new Date().toISOString().replace(/[:.]/g, '-')}.log`);
   const results: RoundResult[] = [];
   for (const [index, round] of rounds.entries()) {
+    if (runs.stoppedBy()) break;
     console.log(`\n━━ round ${index + 1}/${rounds.length}: ${round.map((entry) => entry.steps.map((step) => step.name).join(' → ')).join(' · ')}`);
     const finished = (await Promise.all(round.map((entry) => (entry.world === undefined
       ? Promise.all(entry.steps.map((step) => runLogged(repo, commit, step, env, logOf(step.script))))

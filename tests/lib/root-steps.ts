@@ -4,6 +4,7 @@ import { appendFileSync, existsSync, readdirSync, readFileSync, rmSync, copyFile
 import { keptOnce } from './file-lock.js';
 import { join, resolve } from 'node:path';
 import { createDisposableVm, type DisposableVm } from './disposable-vm.js';
+import { until, waiting } from './until.js';
 
 const ROOT = resolve(import.meta.dirname, '..', '..');
 const CACHE = join(ROOT, 'tests', '.vm-cache');
@@ -108,10 +109,23 @@ export async function rootBase(): Promise<string> {
   return base;
 }
 
-export async function stepVm(name: string): Promise<DisposableVm> {
-  const vm = await createDisposableVm(name, { os: 'almalinux-10', memoryMB: 4096, cpus: 2, diskGB: 40, baseImage: await rootBase(), imageCaches: false });
+export async function stepVm(name: string, options: { reboots?: boolean } = {}): Promise<DisposableVm> {
+  const vm = await createDisposableVm(name, { os: 'almalinux-10', memoryMB: 4096, cpus: 2, diskGB: 40, baseImage: await rootBase(), imageCaches: false, ...(options.reboots ? { reboots: true } : {}) });
   await pushScripts(vm);
   return vm;
+}
+
+const BOOT_ID = 'cat /proc/sys/kernel/random/boot_id';
+
+export async function rebootStepVm(vm: DisposableVm): Promise<string> {
+  const before = await inStepVm(vm, BOOT_ID);
+  if (before.code !== 0) throw new Error(`${vm.state.name}'s boot could not be read before its reboot: ${before.out}`);
+  await inStepVm(vm, 'sudo systemctl reboot');
+  await until(`${vm.state.name} booting again`, async () => {
+    const now = await inStepVm(vm, BOOT_ID);
+    return now.code === 0 && now.out.trim() !== before.out.trim() ? true : waiting(now.code === 0 ? 'still on the boot before its reboot' : `not answering yet: ${now.out.trim()}`);
+  }, () => vm.gone());
+  return (await inStepVm(vm, 'systemctl is-system-running --wait')).out.trim();
 }
 
 export async function runStep(vm: DisposableVm, script: string, env: Record<string, string> = {}, args: readonly string[] = []): Promise<Ran> {

@@ -107,18 +107,18 @@ export function slowerThanUsual(history: readonly Timed[], commit: string): stri
   return slower.sort();
 }
 
-export type Layer = 'unit' | 'component' | 'contract' | 'container';
+export type Layer = 'unit' | 'component' | 'contract' | 'dependency' | 'container';
 
 export type Tier = Layer | 'integration';
 
-export const TEST_BUDGET: Record<Tier, number> = { unit: 1, component: 10, contract: 10, container: 60, integration: 30 };
+export const TEST_BUDGET: Record<Tier, number> = { unit: 1, component: 10, contract: 10, dependency: 60, container: 60, integration: 30 };
 
-export const LAYER_BUDGET: Record<Layer, number> = { unit: 120, component: 300, contract: 300, container: 900 };
+export const LAYER_BUDGET: Record<Layer, number> = { unit: 120, component: 300, contract: 300, dependency: 900, container: 900 };
 
-const HELD: ReadonlySet<Tier> = new Set<Tier>(['component', 'contract', 'container']);
+const HELD: ReadonlySet<Tier> = new Set<Tier>(['component', 'contract', 'dependency', 'container']);
 
 const TIER_NAME: Record<Tier, string> = {
-  unit: 'a unit test', component: 'a component test', contract: 'a contract test', container: 'a container test', integration: 'an integration test',
+  unit: 'a unit test', component: 'a component test', contract: 'a contract test', dependency: 'a dependency test', container: 'a container test', integration: 'an integration test',
 };
 
 const brief = (seconds: number): string => (seconds < 10 ? `${Number(seconds.toFixed(1))} s` : `${Math.round(seconds)} s`);

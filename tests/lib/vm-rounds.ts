@@ -6,6 +6,8 @@ import { fileURLToPath } from 'node:url';
 import { buildAppImage, changedNow, codeCommitOf, pushedGates, readRecord, runRounds, writeRecord } from './gate-runs.js';
 import { checkedThrough, RELEASE_STEPS, roundEntriesOf, roundsOf, roundsSaid, stillToRun, vmSuiteRefusal, type GateStep, type StepPassed } from './gates.js';
 import { here } from './processes.js';
+import { STOPS } from './run-live-signals.js';
+import { runs } from './running-logs.js';
 
 export interface VmSuite {
   script: string;
@@ -65,6 +67,7 @@ async function main(): Promise<void> {
   const rounds = roundsOf(roundEntriesOf(steps), available);
   console.log(`${available} MB available: ${rounds.length} round${rounds.length === 1 ? '' : 's'}: ${roundsSaid(rounds)}`);
 
+  for (const signal of STOPS) process.on(signal, () => { runs.stopAll(signal); });
   const results = await runRounds(REPO, commit, rounds, {});
   const passed = results.filter((result) => result.passed).map((result) => ({ name: result.step.name, script: result.step.script, minutes: result.minutes }));
   if (passed.length > 0) {
@@ -73,6 +76,8 @@ async function main(): Promise<void> {
     writeRecord(REPO, { ...record, checked: mergeChecked(record.checked ?? already, passed) });
   }
 
+  const stoppedBy = runs.stoppedBy();
+  if (stoppedBy) console.log(`\nstopped by ${stoppedBy}; what each run in flight had said is kept at the end of its log`);
   console.log('\n| Suite | Result | Minutes |\n|---|---|---|');
   for (const result of results) console.log(`| ${result.step.script} | ${result.passed ? 'passed' : result.notRun ?? 'failed'} | ${result.minutes} |`);
   const failed = results.filter((result) => !result.passed);

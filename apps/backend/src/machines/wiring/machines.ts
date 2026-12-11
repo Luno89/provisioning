@@ -15,7 +15,7 @@ import { MachineMetricsRelay, type MachineMetricsDeps } from '../services/Machin
 import type { MachineService } from '../services/MachineService.js';
 import type { ProjectRepoService } from '../../projects/index.js';
 import { localAgentsRouter } from '../routes/local-agents.js';
-import { machineScriptRouter } from '../routes/machine-script.js';
+import { machineScriptRoute } from '../routes/machine-script.js';
 import { machinesRouter } from '../routes/machines.js';
 import { myMachinesRouter, type KoalaWhere } from '../routes/my-machines.js';
 
@@ -111,6 +111,6 @@ export function wireMachines(deps: MachinesWiringDeps): void {
     if (!deps.servesTenants) {
       deps.app.use('/api/my-machines', myMachinesRouter({ accounts, koalaOf: koalaOfOwner(db) }));
     }
-    deps.app.use('/machine.sh', machineScriptRouter({ repoRoot: deps.repoRoot, publicUrl: deps.publicUrl }));
+    deps.app.use('/machine.sh', machineScriptRoute(bundle, deps.publicUrl));
   }
 }

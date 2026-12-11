@@ -7,7 +7,7 @@ import { startedMachine, type Reach } from '../lib/cluster-places.js';
 import { ClusterAccess } from '../services/ClusterAccess.js';
 import { chartFolder, chartSourcesStandIn, type ChartSourcesStandIn } from './chart-sources-stand-in.js';
 import { privateCluster } from './private-cluster.js';
-import { CLUSTER_TOOL_PATHS } from '../services/ClusterAccess.js';
+import { KUBE_TOOLS } from '@koala/provision';
 
 export interface WidgetCluster {
   access: ClusterAccess;
@@ -48,7 +48,7 @@ ${fields.map((field) => `                ${field}: { type: string }`).join('\n')
   const access = new ClusterAccess({
     here: { koalaMachineId: 'dev1', root: false },
     folder: mkdtempSync(join(tmpdir(), `koala-${machine}-`)),
-    processes: nodeProcesses, streams: nodeStreams, tools: CLUSTER_TOOL_PATHS, serviceAccount: k3s.account,
+    processes: nodeProcesses, streams: nodeStreams, tools: KUBE_TOOLS, serviceAccount: k3s.account,
     ...(helm.readsSources ? { chartSources: sources.url } : {}),
   });
   const reach = startedMachine(machine, k3s.admin);

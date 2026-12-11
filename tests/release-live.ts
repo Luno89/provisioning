@@ -1,3 +1,4 @@
+import { markFailing } from './lib/failure-evidence.js';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
@@ -990,6 +991,7 @@ for (const signal of ['SIGINT', 'SIGTERM'] as const) {
 main()
   .catch(async (err) => {
     console.error(err);
+    markFailing();
     process.exitCode = 1;
     if (root) {
       const seen = await inVm(root, 'cd /opt/nowrinkles && sudo docker compose -f docker-compose.temporal.yml ps -a; sudo docker compose -f docker-compose.temporal.yml logs --no-color --tail 120 temporal');

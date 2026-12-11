@@ -1,6 +1,8 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { DisposableVm } from '../lib/disposable-vm.js';
-import { inStepVm, runStep, stepVm, STEP_REPO } from '../lib/root-steps.js';
+import { inStepVm, rebootStepVm, runStep, stepVm, STEP_REPO } from '../lib/root-steps.js';
+import { answeringIn, nodePortsOf, probeCommand } from '../lib/node-ports.js';
+import { until, waiting } from '../lib/until.js';
 import { PROMTAIL_VALUES } from '../../packages/cdktf-infra/lib/logging-values.js';
 
 const DATA = '/var/lib/rancher/k3s-provisioning-lunorica';
@@ -8,7 +10,7 @@ const DATA = '/var/lib/rancher/k3s-provisioning-lunorica';
 describe('root\'s k3s on AlmaLinux', () => {
   let vm: DisposableVm;
   beforeAll(async () => {
-    vm = await stepVm('step-k3s');
+    vm = await stepVm('step-k3s', { reboots: true });
     const firewall = await runStep(vm, 'scripts/root-node/firewall.sh');
     if (firewall.code !== 0) throw new Error(`root's firewall, which the install sets up before k3s, did not apply:\n${firewall.out}`);
   });
@@ -56,6 +58,30 @@ describe('root\'s k3s on AlmaLinux', () => {
     ].join('\n')));
     expect(first.out).toMatch(/^positions:/m);
     expect(first.out).not.toMatch(/permission denied/);
+  });
+
+  it('answers on its node ports on root\'s loopback again after root reboots, its cluster started with root', async () => {
+    const kube = `sudo env KUBECONFIG=${DATA}/kubeconfig.yaml ${STEP_REPO}/bin/kubectl -n monitoring`;
+    const service = Buffer.from(JSON.stringify({
+      apiVersion: 'v1', kind: 'Service', metadata: { name: 'reboot-probe', namespace: 'monitoring' },
+      spec: { type: 'NodePort', selector: { 'app.kubernetes.io/name': 'promtail' }, ports: [{ port: 3101, targetPort: 3101 }] },
+    }));
+    const exposed = await inStepVm(vm, `${kube} apply -f -`, service);
+    expect(exposed.code, exposed.out).toBe(0);
+    const ports = nodePortsOf({ items: [JSON.parse((await inStepVm(vm, `${kube} get svc reboot-probe -o json`)).out)] }).map((entry) => entry.port);
+    expect(ports).toHaveLength(1);
+    const k3sDown = async () => {
+      const state = (await inStepVm(vm, 'systemctl is-active k3s-provisioning-lunorica')).out.trim();
+      return state === 'active' || state === 'activating' ? vm.gone() : `root's k3s is ${state}, so nothing will answer on its node ports`;
+    };
+    const answering = () => until('the probe\'s node port answering on root\'s loopback', async () => {
+      const open = answeringIn((await inStepVm(vm, probeCommand('127.0.0.1', ports))).out);
+      return open.length > 0 ? open : waiting(`root's pods: ${(await inStepVm(vm, `${kube} get pods --no-headers`)).out.trim()}`);
+    }, k3sDown);
+    expect(await answering()).toEqual(ports);
+    expect(await rebootStepVm(vm)).toMatch(/^(running|degraded)$/);
+    expect((await inStepVm(vm, 'systemctl is-active k3s-provisioning-lunorica')).out.trim(), 'root\'s k3s did not start again with root').toBe('active');
+    expect(await answering()).toEqual(ports);
   });
 
   it('says why and ends, never waiting on, when k3s cannot start', async () => {

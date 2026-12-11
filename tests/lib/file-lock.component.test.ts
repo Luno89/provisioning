@@ -21,6 +21,13 @@ describe('a cached file several test files need at once', () => {
     expect(readFileSync(target, 'utf8')).toBe('built');
   });
 
+  it('is built into a cache folder no run has made yet, as on a fresh checkout', async () => {
+    const target = join(folder(), 'not-made-yet', 'base.qcow2');
+    const built = await keptOnce(target, 'the base image', async (into) => { writeFileSync(into, 'built'); });
+    expect(built).toBe('built');
+    expect(readFileSync(target, 'utf8')).toBe('built');
+  });
+
   it('is found without building when it is already there', async () => {
     const target = join(folder(), 'base.qcow2');
     writeFileSync(target, 'kept');

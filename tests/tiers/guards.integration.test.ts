@@ -1,9 +1,10 @@
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { here } from '../lib/processes.js';
+import { RECORD_VARIABLE } from './own-dependencies.js';
 
 const run = (project: string, file: string) =>
-  here.run({ command: resolve(import.meta.dirname, '../../node_modules/.bin/vitest'), args: ['run', '--project', project, file], cwd: resolve(import.meta.dirname, 'fixture-guards'), env: { KOALA_GATE_FAILURES: '' } });
+  here.run({ command: resolve(import.meta.dirname, '../../node_modules/.bin/vitest'), args: ['run', '--project', project, file], cwd: resolve(import.meta.dirname, 'fixture-guards'), env: { KOALA_GATE_FAILURES: '', [RECORD_VARIABLE]: '' } });
 
 describe('the guard of each layer', () => {
   it('refuses a component test that starts kubectl, sending it to the container layer', async () => {
@@ -28,5 +29,35 @@ describe('the guard of each layer', () => {
     const ran = await run('container', 'spawns-temporal.container.fixture.ts');
     expect(ran.code).toBe(1);
     expect(ran.stdout + ran.stderr).toContain('only the layer\'s global setup starts k3s, k3d, docker or temporal');
+  });
+
+  it('refuses a test that starts a dependency itself, naming the file and sending it to the product\'s step', async () => {
+    const ran = await run('integration', 'starts-docker-itself.dependency.fixture.ts');
+    expect(ran.code).toBe(1);
+    expect(ran.stdout + ran.stderr).toContain('starts-docker-itself.dependency.fixture.ts starts docker run itself; a test starts a dependency only through the product\'s step for it (packages/provision)');
+  });
+
+  it('lets a test start a dependency through the product\'s own code', async () => {
+    const ran = await run('integration', 'starts-through-product.dependency.fixture.ts');
+    expect(ran.stdout + ran.stderr).not.toContain('starts a dependency only through');
+    expect(ran.code).toBe(0);
+  });
+
+  it('leaves util.promisify(execFile) answering { stdout, stderr } under the guard', async () => {
+    const ran = await run('integration', 'promisifies-exec-file.fixture.ts');
+    expect(ran.stdout + ran.stderr).toContain('1 passed');
+    expect(ran.code).toBe(0);
+  });
+
+  it('leaves util.promisify(execFile) answering { stdout, stderr } under a layer\'s guard', async () => {
+    const ran = await run('component', 'promisifies-exec-file.fixture.ts');
+    expect(ran.stdout + ran.stderr).toContain('1 passed');
+    expect(ran.code).toBe(0);
+  });
+
+  it.each(['refuses-promisified-exec-file', 'refuses-promisified-exec'])('refuses a test that starts a dependency itself through promisify: %s', async (name) => {
+    const ran = await run('integration', `${name}.dependency.fixture.ts`);
+    expect(ran.code).toBe(1);
+    expect(ran.stdout + ran.stderr).toContain(`${name}.dependency.fixture.ts starts docker run itself; a test starts a dependency only through the product's step for it (packages/provision)`);
   });
 });

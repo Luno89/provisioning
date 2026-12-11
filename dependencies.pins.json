@@ -907,10 +907,6 @@
           "pattern": "image: mongo:([0-9.]+)@sha256"
         },
         {
-          "file": "apps/backend/src/platform/testing/test-mongo.ts",
-          "pattern": "const MONGO_VERSION = '([0-9.]+)'"
-        },
-        {
           "file": "scripts/setup.sh",
           "pattern": "MONGOMS_VERSION=([0-9.]+)"
         },

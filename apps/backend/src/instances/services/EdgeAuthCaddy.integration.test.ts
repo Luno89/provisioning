@@ -11,7 +11,7 @@ import { parseAllDocuments } from 'yaml';
 import { portToHandOn } from '@koala/engine-core/testing/ports';
 import { localCommands, removeSteps, runSteps } from '@koala/provision';
 import { containerProvider, memoryReporter, throwawayLabel, type ContainerContext } from '@koala/provision/testing';
-import { caddyStep } from '../../platform/wiring/root-services.js';
+import { caddyStep } from '@koala/environments/caddy';
 import { EDGE_TEST_IMAGE } from '../../platform/testing/edge-caddy.js';
 import { generateKey, principalOf, type DeploymentMetadata } from '../../platform/index.js';
 import { memoryDatabase } from '../../platform/testing/memory-database.js';

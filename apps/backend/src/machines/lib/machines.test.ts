@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { joinReportingEnded, keyReplacedOf, meshAddress, machineAgentsFrom, machineChoiceProblem, manualAgentsOf, manualAgentsProblem, renderMachineScript } from './machines.js';
+import { joinReportingEnded, keyReplacedOf, meshAddress, machineAgentsFrom, machineChoiceProblem, manualAgentsOf, manualAgentsProblem } from './machines.js';
 
 describe('what a machine reports about its agents', () => {
   it('keeps well-formed agents, trims what is long, and drops the rest', () => {
@@ -68,15 +68,6 @@ describe('a machine\'s mesh address', () => {
   });
 });
 
-describe('serving machine.sh', () => {
-  it('inlines the shared fetched helper and fills the Koala URL', () => {
-    const rendered = renderMachineScript('KOALA_URL="__KOALA_URL__"\n# __FETCHED_SH__\nfetched "$KOALA_URL" out\n', 'fetched() { echo ok; }\n', 'https://app.nowrinkles.dev');
-    expect(rendered).toContain('KOALA_URL="https://app.nowrinkles.dev"');
-    expect(rendered).toContain('fetched() { echo ok; }');
-    expect(rendered).not.toContain('__KOALA_URL__');
-    expect(rendered).not.toContain('__FETCHED_SH__');
-  });
-});
 
 describe('what a machine answers when root offers it a new key', () => {
   it('takes replaced only when the machine says so, and otherwise keeps why, shortened, or says the machine did not say', () => {

@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { localCommands, roomStep, runSteps, StepFailed, terminalReporter } from '@koala/provision';
 import { RUN_NEEDS, VM_RUN_NEEDS } from '../../packages/provision/testing/footprint.js';
-import { DISK_TESTS } from '../../packages/provision/testing/world.js';
+import { DISK_TESTS } from '@koala/environments';
 
 const HERE = fileURLToPath(import.meta.url);
 

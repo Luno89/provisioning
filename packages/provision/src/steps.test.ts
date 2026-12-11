@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { memoryReporter } from '../testing/memory-reporter.js';
 import { stepFailureOf } from '../testing/step-failure.js';
-import { removeSteps, runSteps, TAIL_LINES, type Step, type StepState } from './steps.js';
+import { removeSteps, runSteps, TAIL_LINES, wipeSteps, type Step, type StepState, type WipeScope } from './steps.js';
 
 interface Host { installed: Set<string>; applied: string[] }
 
@@ -144,5 +144,56 @@ describe('removeSteps', () => {
     expect(failure.stepId).toBe('mongo');
     expect(failure.why).toBe('removing it failed: the port is still held');
     expect(failure.tail).toEqual(['mongod would not stop']);
+  });
+});
+
+const wipeable = (id: string, wiped: { id: string; scope: WipeScope }[], lines: string[] = []): Step<Host> => ({
+  ...install(id),
+  wipe: async (_ctx, progress, scope) => {
+    for (const line of lines) progress.line(line);
+    wiped.push({ id, scope });
+  },
+});
+
+describe('wipeSteps', () => {
+  it('wipes each step the last made first, each with the scope it was given, saying each started and finished', async () => {
+    const wiped: { id: string; scope: WipeScope }[] = [];
+    const reporter = memoryReporter();
+    const scope: WipeScope = { mark: 'run-7' };
+    await wipeSteps([wipeable('mongo', wiped), wipeable('temporal', wiped, ['namespace emptied']), wipeable('minio', wiped)], host(), reporter, scope);
+    expect(wiped).toEqual([{ id: 'minio', scope }, { id: 'temporal', scope }, { id: 'mongo', scope }]);
+    expect(reporter.reported).toEqual([
+      { kind: 'started', id: 'minio' },
+      { kind: 'done', id: 'minio' },
+      { kind: 'started', id: 'temporal' },
+      { kind: 'line', id: 'temporal', text: 'namespace emptied' },
+      { kind: 'done', id: 'temporal' },
+      { kind: 'started', id: 'mongo' },
+      { kind: 'done', id: 'mongo' },
+    ]);
+  });
+
+  it('hands a step everything it holds when no mark is given', async () => {
+    const wiped: { id: string; scope: WipeScope }[] = [];
+    await wipeSteps([wipeable('mongo', wiped)], host(), memoryReporter(), {});
+    expect(wiped).toEqual([{ id: 'mongo', scope: {} }]);
+  });
+
+  it('says a step without a wipe has nothing to wipe', async () => {
+    const wiped: { id: string; scope: WipeScope }[] = [];
+    const reporter = memoryReporter();
+    await wipeSteps([wipeable('mongo', wiped), install('folder')], host(), reporter, {});
+    expect(wiped.map((entry) => entry.id)).toEqual(['mongo']);
+    expect(reporter.reported.slice(0, 2)).toEqual([{ kind: 'started', id: 'folder' }, { kind: 'already-done', id: 'folder' }]);
+  });
+
+  it('wipes every step even when one fails, and then fails with where and why', async () => {
+    const wiped: { id: string; scope: WipeScope }[] = [];
+    const stuck: Step<Host> = { ...install('minio'), wipe: async (_ctx, progress) => { progress.line('bucket in use'); throw new Error('the bucket would not empty'); } };
+    const failure = await stepFailureOf(wipeSteps([wipeable('mongo', wiped), stuck], host(), memoryReporter(), {}));
+    expect(wiped.map((entry) => entry.id)).toEqual(['mongo']);
+    expect(failure.stepId).toBe('minio');
+    expect(failure.why).toBe('wiping it failed: the bucket would not empty');
+    expect(failure.tail).toEqual(['bucket in use']);
   });
 });

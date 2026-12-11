@@ -1,12 +1,14 @@
 import path from 'node:path';
-import { spawn } from 'node:child_process';
-import { forwardStops } from './run-live-signals.js';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { runKept } from './kept-run.js';
+import { STOPS } from './run-live-signals.js';
+import { EVIDENCE_VARIABLE, exitCodeOf, keepRunningVms, markFailing, outcomeOf, outcomeText, secretsOf } from './failure-evidence.js';
+import { DISK_TESTS, vmFolderOf } from '@koala/environments';
 import { fileURLToPath } from 'node:url';
 import { FAILURES_FILE, ledgerCheckout, withFailure, type Failures } from './audits.js';
 import { changedNow, git, pushedGates } from './gate-runs.js';
 import { vmSuiteRefusal } from './gates.js';
-import { startWorld } from '../../packages/provision/testing/world-setup.js';
+import { startWorld } from '@koala/environments/testing';
 
 type Record = { passed?: string; failed?: string };
 type Ledger = { [script: string]: Record };
@@ -70,18 +72,30 @@ async function main(script: string): Promise<void> {
   const kept = process.argv.includes('--keep');
   const removeWorld = await startWorld({ containers: true, sweep: !process.argv.includes('--from-candidate') });
   const file = fileURLToPath(new URL(`../${script}.ts`, import.meta.url));
-  const child = spawn(process.execPath, [TSX, file, ...process.argv.slice(3)], { stdio: 'inherit', env: process.env });
-  forwardStops(process, child);
-  child.on('exit', (code, signal) => {
-    const passed = code === 0;
-    record(script, passed);
-    if (!passed) recordFailure(`tests/${script}.ts`, signal ? `stopped by ${signal}` : `exited with code ${code}`);
-    const exitCode = code ?? (signal ? 1 : 0);
-    (kept ? Promise.resolve() : removeWorld()).then(() => process.exit(exitCode), (err: unknown) => {
-      console.error(`what this run made could not all be removed, so the next run removes it: ${err instanceof Error ? err.message : String(err)}`);
-      process.exit(exitCode || 1);
-    });
-  });
+  const folder = path.join(repo, 'tests', '.vm-logs', `${script}-${new Date().toISOString().replace(/[:.]/g, '-')}`);
+  mkdirSync(folder, { recursive: true });
+  const suiteEnv = { ...process.env, [EVIDENCE_VARIABLE]: folder };
+  for (const stop of STOPS) process.on(stop, () => { markFailing(suiteEnv); });
+  const ended = await runKept({ command: process.execPath, args: [TSX, file, ...process.argv.slice(3)], log: path.join(folder, 'run.log'), env: suiteEnv, wrapper: process, secrets: secretsOf(process.env) });
+  const outcome = outcomeOf(ended, ended.lastLines);
+  const passed = outcome.outcome === 'passed';
+  record(script, passed);
+  writeFileSync(path.join(folder, 'outcome.txt'), outcomeText(outcome));
+  if (passed) {
+    for (const entry of readdirSync(folder, { withFileTypes: true })) if (entry.isDirectory()) rmSync(path.join(folder, entry.name), { recursive: true, force: true });
+  } else {
+    await keepRunningVms(vmFolderOf(process.env, DISK_TESTS), folder, undefined, secretsOf(process.env)).catch((err: unknown) => { console.error(`what the VMs still running said could not all be kept: ${err instanceof Error ? err.message : String(err)}`); });
+    recordFailure(`tests/${script}.ts`, `${outcome.outcome}: ${outcome.why}; kept in ${folder}`);
+    console.error(`this run is ${outcome.outcome}; what it said and each VM's serial log, journal and pod events are kept in ${folder}`);
+  }
+  const exitCode = exitCodeOf(outcome, ended.code);
+  try {
+    if (!kept) await removeWorld();
+    process.exit(exitCode);
+  } catch (err) {
+    console.error(`what this run made could not all be removed, so the next run removes it: ${err instanceof Error ? err.message : String(err)}`);
+    process.exit(exitCode || 1);
+  }
 }
 
 if (script && process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

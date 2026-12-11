@@ -1,9 +1,11 @@
 import { randomUUID } from 'node:crypto';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { composeCommand, localCommands } from '@koala/provision';
 import { portToHandOn } from '@koala/engine-core/testing/ports';
+import { ROOT_CADDY_FOLDERS, ROOT_CADDY_MOUNTS, ROOT_CADDYFILE_INSIDE } from '@koala/environments/caddy';
+import { runCaddyFolder } from '@koala/environments/testing';
 import type { RootServicePlaces } from '../wiring/root-services.js';
 
 export const REPO = resolve(import.meta.dirname, '../../../../..');
@@ -25,6 +27,10 @@ export async function rootServicesWorld(): Promise<RootServicesWorld> {
     writeFileSync(file, yaml);
     return file;
   };
+  const caddyFolder = runCaddyFolder(`compose-${id}`);
+  for (const inner of ROOT_CADDY_FOLDERS) mkdirSync(join(caddyFolder, inner), { recursive: true });
+  copyFileSync(join(REPO, 'Caddyfile'), join(caddyFolder, 'Caddyfile'));
+  writeFileSync(join(caddyFolder, 'tls', 'koala.caddy'), 'tls internal\n');
   const tlsDir = join(folder, 'temporal-tls');
   const places: RootServicesWorld['places'] = {
     project: `koala-root-services-${id}`,
@@ -64,14 +70,32 @@ export async function rootServicesWorld(): Promise<RootServicesWorld> {
       ].join('\n'))],
       push: `127.0.0.1:${writer}`,
     },
-    caddy: { files: [join(REPO, 'docker-compose.caddy.yml')], admin: { socket: join(folder, 'caddy-admin.sock') } },
+    caddy: {
+      files: [join(REPO, 'docker-compose.caddy.yml'), override('caddy', [
+        'services:',
+        '  caddy:',
+        `    container_name: koala-caddy-${id}`,
+        '    network_mode: none',
+        '    env_file: !reset []',
+        '    volumes: !override',
+        `      - "${join(caddyFolder, 'Caddyfile')}:${ROOT_CADDYFILE_INSIDE}:ro,z"`,
+        ...ROOT_CADDY_MOUNTS.map((mount) => `      - "${join(caddyFolder, mount.folder)}:${mount.inside}:${mount.writable ? 'z' : 'ro,z'}"`),
+        '      - caddy-data:/data',
+        '      - caddy-config:/config',
+        '',
+      ].join('\n'))],
+      admin: { socket: join(caddyFolder, 'admin', 'admin.sock') },
+      caddyfile: join(caddyFolder, 'Caddyfile'),
+      routes: ['apps', 'instances', 'instance-sites'].map((inner) => join(caddyFolder, inner)),
+    },
   };
   const down = async (): Promise<void> => {
     const commands = localCommands(process.env);
-    for (const files of [places.temporal.files, places.mongo.files, places.headscale.files, places.registry.files]) {
+    for (const files of [places.temporal.files, places.mongo.files, places.headscale.files, places.registry.files, places.caddy.files]) {
       await commands.run(composeCommand({ program: [COMPOSE], files, project: places.project }, ['down', '-v', '--remove-orphans']), { line: () => undefined });
     }
     rmSync(folder, { recursive: true, force: true });
+    rmSync(caddyFolder, { recursive: true, force: true });
   };
   return { places, folder, override, down };
 }

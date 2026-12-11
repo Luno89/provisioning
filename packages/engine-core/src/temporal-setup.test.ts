@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Reopening } from './reopening.js';
-import { onceNamespaceKnown, readyNamespace, untilConnected, untilRegistered, untilServing, untilTemporalSetUp, type TemporalSetUpAsks } from './temporal-setup.js';
+import { onceNamespaceKnown, readyNamespace, setUpTemporal, untilConnected, untilRegistered, untilServing, untilTemporalSetUp, type TemporalSetUpAsks } from './temporal-setup.js';
 
 const grpc = (code: number, message: string): Error => Object.assign(new Error(message), { code, details: message, metadata: {} });
 
@@ -220,5 +220,53 @@ describe('readying Koala\'s namespace on a Temporal', () => {
     const temporal = temporalAsked(() => { throw Object.assign(new Error('6 ALREADY_EXISTS: Namespace already exists.'), { code: 6, details: 'Namespace already exists.', metadata: {} }); });
     await readyNamespace(temporal.connection, 'default', () => undefined);
     expect(temporal.asked.filter((line) => line.startsWith('attribute'))).toEqual(['attribute KoalaOwner on default', 'attribute KoalaProject on default']);
+  });
+});
+
+describe('setting Temporal up for Koala', () => {
+  const grantIn = (token: string): string => {
+    const { sub, permissions } = JSON.parse(Buffer.from(token.split('.')[1]!, 'base64url').toString()) as { sub: string; permissions: string[] };
+    return `${sub} as ${permissions.join(',')}`;
+  };
+
+  function temporalSettingUp() {
+    const asked: string[] = [];
+    const attributes: Record<string, number> = {};
+    let caller = 'no key';
+    const connection = {
+      healthService: { check: async () => ({ status: 1 }) },
+      workflowService: {
+        registerNamespace: async ({ namespace }: { namespace: string }) => { asked.push(`${caller} registers ${namespace}`); return {}; },
+        describeNamespace: async () => ({}),
+        listWorkflowExecutions: async () => ({ executions: [] }),
+      },
+      operatorService: {
+        addSearchAttributes: async ({ namespace, searchAttributes }: { namespace: string; searchAttributes: Record<string, number> }) => {
+          asked.push(`${caller} adds ${Object.keys(searchAttributes).join(',')} to ${namespace}`);
+          Object.assign(attributes, searchAttributes);
+          return {};
+        },
+        listSearchAttributes: async () => ({ customAttributes: attributes }),
+      },
+      withApiKey: async <T>(key: string, act: () => Promise<T>): Promise<T> => {
+        caller = grantIn(key);
+        try {
+          return await act();
+        } finally {
+          caller = 'no key';
+        }
+      },
+    };
+    return { connection: connection as unknown as Parameters<typeof setUpTemporal>[0], asked };
+  }
+
+  it('registers the namespace as an admin of Temporal\'s own, adds Koala\'s attributes as the namespace\'s admin, and ends once Temporal can use them', async () => {
+    const temporal = temporalSettingUp();
+    await setUpTemporal(temporal.connection, 'koala', 'k'.repeat(64), 'koala-setup', () => undefined);
+    expect(temporal.asked).toEqual([
+      'koala-setup as temporal-system:admin registers koala',
+      'koala-setup as koala:admin adds KoalaOwner to koala',
+      'koala-setup as koala:admin adds KoalaProject to koala',
+    ]);
   });
 });

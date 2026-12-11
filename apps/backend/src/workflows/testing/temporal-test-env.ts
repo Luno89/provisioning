@@ -1,11 +1,16 @@
 import { TimeSkippingWorkflowClient } from '@temporalio/testing';
 import { bundleWorkflowCode, type WorkflowBundle } from '@temporalio/worker';
-import { randomUUID } from 'node:crypto';
-import { Connection, type Client } from '@temporalio/client';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { dirname } from 'node:path';
+import type { Client } from '@temporalio/client';
+import { runSteps } from '@koala/provision';
+import { memoryReporter } from '@koala/provision/testing';
+import { TEMPORAL_PROCESS_NAMESPACE, temporalSetUpStep, temporalWipe, type TemporalAt } from '@koala/environments/temporal';
+import { testDatabaseStamp } from '../../platform/lib/test-database.js';
 import { afterAll, beforeAll, beforeEach, inject } from 'vitest';
 import type { TemporalPayloads } from '@koala/engine-core/temporal';
-import { localTemporal, temporalAt, testClient, testPayloads, timeSkippingClient, timeSkippingTemporal, type TestTemporal } from '@koala/engine-core/testing/temporal';
-import { readyNamespace, registerOwnerAttribute } from '@koala/engine-core/temporal-setup';
+import { temporalAt, testClient, testPayloads, timeSkippingClient, timeSkippingTemporal, type TestTemporal } from '@koala/engine-core/testing/temporal';
+import { registerOwnerAttribute } from '@koala/engine-core/temporal-setup';
 
 export type { TestTemporal } from '@koala/engine-core/testing/temporal';
 
@@ -14,23 +19,24 @@ export interface FreshNamespace {
   drop(): Promise<void>;
 }
 
-export async function freshNamespace(address: string = inject('temporalAddress')): Promise<FreshNamespace> {
-  const connection = await Connection.connect({ address });
-  const namespace = `koala-test-${randomUUID()}`;
-  await readyNamespace(connection, namespace, () => undefined);
-  return {
-    namespace,
-    drop: async () => {
-      await connection.operatorService.deleteNamespace({ namespace });
-      await connection.close();
-    },
-  };
+const LAYER_KEY = randomBytes(32).toString('hex');
+
+export const layerTemporal = (namespace: string): TemporalAt => ({ address: inject('temporalTlsAddress'), namespace, tlsDir: dirname(inject('temporalCa')), key: () => LAYER_KEY });
+
+const quiet = { line: () => undefined };
+
+export const wipeLayerTemporal = (mark: string): Promise<void> => temporalWipe(layerTemporal(TEMPORAL_PROCESS_NAMESPACE))({}, quiet, { mark });
+
+export async function freshNamespace(): Promise<FreshNamespace> {
+  const at = layerTemporal(`${testDatabaseStamp()}-${randomUUID().slice(0, 8)}`);
+  await runSteps([temporalSetUpStep(at)], {}, memoryReporter());
+  return { namespace: at.namespace, drop: () => wipeLayerTemporal(at.namespace) };
 }
 
 export async function realTemporalEnvironment(payloads: TemporalPayloads = testPayloads()): Promise<TestTemporal> {
   const address = inject('temporalAddress');
-  if (!address) return localTemporal(payloads);
-  const fresh = await freshNamespace(address);
+  if (!address) throw new Error('this layer has no Temporal of the run\'s: a real Temporal environment is taken only in a layer whose global setup starts the run\'s Temporal (packages/environments/testing/temporal-setup.ts)');
+  const fresh = await freshNamespace();
   const env = await temporalAt(address, { namespace: fresh.namespace, payloads });
   const teardown = env.teardown.bind(env);
   env.teardown = async () => {

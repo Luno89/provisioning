@@ -1,8 +1,7 @@
 import type { MongoClient } from 'mongodb';
-import { mongoClientFor } from './collection.js';
+import { mongoClientFor, untilMongoSetUp } from '@koala/environments/mongo';
 import type { DependencyReporter } from './dependencies.js';
 import { reportMongoReach } from './mongo-reach.js';
-import { untilMongoSetUp } from './replica-set.js';
 
 export interface MongoLease {
   readonly client: MongoClient;

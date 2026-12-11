@@ -8,8 +8,8 @@ import { Server } from 'socket.io';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { koalaInstallProgressPath, PLACE_KOALA, STOP_KOALA } from '@koala/engine-core/koala-install';
 import { deviceQueue } from './engine-worker.js';
-import { startTestTemporal, type TestTemporal, type TestTemporalServer } from '@koala/engine-core/testing/temporal';
-import { makeCertificates, type TestCertificates } from '@koala/engine-core/testing/temporal-tls';
+import { temporalAt, type TestTemporal } from '@koala/engine-core/testing/temporal';
+import { ownTemporal, testTemporalPlace, type OwnTemporal, type TemporalTrust } from '@koala/environments/testing';
 import { clientKeysFrom, newClientKey } from '@koala/engine-core/root-client';
 import { rootRegistration, type RootRegistration } from './testing/root-registration.js';
 
@@ -17,22 +17,23 @@ const MACHINE_KEY = newClientKey();
 const AGENT = path.join(import.meta.dirname, '..');
 const ENTRY = path.join(import.meta.dirname, 'index.ts');
 
-let server: TestTemporalServer;
+let server: OwnTemporal | undefined;
 let env: TestTemporal;
-let certificates: TestCertificates;
+let certificates: TemporalTrust;
 let front: { address: string };
 const servers: HttpServer[] = [];
 
 beforeAll(async () => {
-  certificates = makeCertificates();
-  server = await startTestTemporal(certificates);
-  env = server.env;
-  front = { address: server.tlsAddress };
+  server = await ownTemporal(await testTemporalPlace(path.join(await fs.mkdtemp(path.join(os.tmpdir(), 'koala-agent-program-')), 'temporal')));
+  certificates = server.trust;
+  env = await temporalAt(server.temporal.address());
+  front = { address: server.temporal.tlsAddress() };
 });
 
 afterAll(async () => {
   for (const server of servers) server.close();
-  await server.close();
+  if (env) await env.teardown();
+  await server?.remove();
 });
 
 const listening = async (handler?: RequestListener): Promise<{ io: Server; url: string }> => {

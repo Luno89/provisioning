@@ -3,6 +3,7 @@ import { createClient } from '@koala/engine-core/temporal';
 import { testPayloads } from '@koala/engine-core/testing/temporal';
 import { describe, expect, inject, it } from 'vitest';
 import { startedFor } from '../platform/lib/workflow-owner.js';
+import { testDatabaseStamp } from '../platform/lib/test-database.js';
 import { freshNamespace } from './testing/temporal-test-env.js';
 
 describe('a Temporal namespace for one test file', () => {
@@ -23,5 +24,11 @@ describe('a Temporal namespace for one test file', () => {
     const known = (await connection.workflowService.listNamespaces({})).namespaces.map((entry) => entry.namespaceInfo?.name);
     expect(known).not.toContain(first.namespace);
     await connection.close();
+  });
+
+  it('is named after the run\'s and the file\'s stamp, so the wipe at the file\'s end takes whatever the file left', async () => {
+    const fresh = await freshNamespace();
+    expect(fresh.namespace.startsWith(`${testDatabaseStamp()}-`)).toBe(true);
+    await fresh.drop();
   });
 });

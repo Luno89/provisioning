@@ -1,3 +1,4 @@
+import { markFailing } from './failure-evidence.js';
 import { mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -9,7 +10,7 @@ import { labSide, ownersKoala, sh, type KoalaPlaced } from './lab-root.js';
 import { asPerson, destroyEach, firstGone, headscaleOn, labWorld, letGoOf, ownerSignIn, type LabWorld, type Mailbox } from './lab-world.js';
 import { LAB_DOMAIN } from './release-lab.js';
 import { STOPS } from './run-live-signals.js';
-import { startWorld } from '../../packages/provision/testing/world-setup.js';
+import { startWorld } from '@koala/environments/testing';
 
 const REPO = resolve(import.meta.dirname, '..', '..');
 const KOALA_LAN = '10.77.0.2';
@@ -294,6 +295,7 @@ async function hold(): Promise<void> {
     await end(0);
   } catch (err) {
     console.error(err);
+    markFailing();
     await end(1);
   }
 }

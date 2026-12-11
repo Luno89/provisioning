@@ -1,10 +1,11 @@
-export { removeSteps, runSteps, StepFailed, TAIL_LINES, type Progress, type Reporter, type Step, type StepName, type StepState } from './steps.js';
+export { removeSteps, runSteps, StepFailed, TAIL_LINES, wipeSteps, type Progress, type Reporter, type Step, type StepName, type StepState, type WipeScope } from './steps.js';
 export { argvOf, CommandFailed, commandOutput, shown, type Command, type CommandOutput, type CommandRunner, type Ending, type Ran } from './commands.js';
 export { commandsOver, localCommands } from './local-commands.js';
 export { lineSplitter, type LineSplitter } from './lines.js';
 export { allReporters } from './reporters.js';
 export { keptSudo, SUDO_REFRESH_MS, type Every, type KeptSudo, type KeptSudoOptions } from './kept-sudo.js';
 export { downloadChecked, type Download } from './download.js';
+export { FETCHED_MARK, machineScript } from './machine-script.js';
 export { ROLLING_LINES, terminalReporter, type Terminal } from './terminal-reporter.js';
 export { bytes, freeAt, roomStep, type RoomContext, type RoomOptions } from './room.js';
 export { memoryBytes, podAsks, sideBySideNeeds, unclaimedMemory, type ManifestDoc, type NodeListed, type PodListed, type PodUsage } from './memory-room.js';
@@ -22,3 +23,4 @@ export { chartInputs, chartStep, followRelease, INPUTS_VALUE, releaseRevision, r
 export { assessWorkload, reconciledStatus, RECENT_RESTART_MS, type WorkloadHealth, type WorkloadStatus } from './workload-health.js';
 export { addressGiven, onlineWith, tailscaleAnswers, TAILSCALED_FAILED, type TailscaleState } from './tailscale-state.js';
 export { tailscaleNotices, unlessFailed, WATCH_IPN, type FollowTailscale } from './tailscale-notices.js';
+export { ClusterCommandFailed, kube, KUBE_TOOLS, kubectlAt, writtenKubeconfig, type Kube, type KubeAt, type KubeDeps, type KubeTools } from './kube.js';

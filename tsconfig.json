@@ -13,6 +13,7 @@
     { "path": "./packages/context-engine" },
     { "path": "./packages/engine-core" },
     { "path": "./packages/provision" },
+    { "path": "./packages/environments" },
     { "path": "./packages/coupling" },
     { "path": "./tests" }
   ],

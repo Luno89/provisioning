@@ -3,10 +3,10 @@ import { mkdirSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { waiting, untilFound } from '@koala/provision';
+import { waiting, untilFound, KUBE_TOOLS } from '@koala/provision';
 import { METRICS_CLIENT_SECRET, metricsClientManifest } from '@koala/engine-core/root-client';
 import { nodeProcesses, nodeStreams } from '../platform/index.js';
-import { CLUSTER_TOOL_PATHS, ClusterAccess, InfrastructureService, startedMachine, terraformPlacesFor, type Reach } from '../infrastructure/index.js';
+import { ClusterAccess, InfrastructureService, startedMachine, terraformPlacesFor, type Reach } from '../infrastructure/index.js';
 import { privateCluster, type PrivateCluster } from '../infrastructure/testing/private-cluster.js';
 import { testDataDir } from '../platform/testing/data-dir.js';
 import { koalaClusterMonitoring } from '../monitoring/index.js';
@@ -57,7 +57,7 @@ async function onFreshCluster(file: string, run: (cluster: { k3s: PrivateCluster
     const access = new ClusterAccess({
       here: { koalaMachineId: 'desk', root: false },
       folder: mkdtempSync(join(tmpdir(), 'koala-monitoring-')),
-      processes: nodeProcesses, streams: nodeStreams, tools: CLUSTER_TOOL_PATHS, serviceAccount: k3s.account,
+      processes: nodeProcesses, streams: nodeStreams, tools: KUBE_TOOLS, serviceAccount: k3s.account,
     });
     const dataDir = testDataDir();
     mkdirSync(dataDir, { recursive: true });

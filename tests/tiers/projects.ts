@@ -7,10 +7,13 @@ const here = (file: string): string => fileURLToPath(new URL(file, import.meta.u
 export const INTEGRATION = '**/*.integration.test.{ts,tsx,mjs}';
 export const COMPONENT = '**/*.component.test.{ts,tsx,mjs}';
 export const CONTRACT = '**/*.contract.test.{ts,tsx,mjs}';
+export const DEPENDENCY = '**/*.dependency.test.{ts,tsx,mjs}';
 export const CONTAINER = '**/*.container.test.{ts,tsx,mjs}';
 export const ONE_REAL = '**/*.real-*.test.{ts,tsx,mjs}';
 export const REPORTERS = ['default', here('./failure-reporter.ts'), here('./timing-reporter.ts'), here('./status-reporter.ts')];
 const UNIT_GUARD = here('./unit-guard.ts');
+const OWN_DEPENDENCIES = here('./own-dependencies.ts');
+const OWN_DEPENDENCIES_SETUP = here('./own-dependencies-setup.ts');
 const COMPONENT_GUARD = here('./component-guard.ts');
 const CONTRACT_GUARD = here('./contract-guard.ts');
 const CONTAINER_GUARD = here('./container-guard.ts');
@@ -18,11 +21,11 @@ export const STATUS_SETUP = here('./status-setup.ts');
 const OWN_HOME = here('./home.ts');
 export const OWN_PROCESSES = here('./own-processes.ts');
 const COUPLING = here('../coupling/vitest-setup.ts');
-const WORLD = here('../../packages/provision/testing/world-setup.ts');
-const UNIT_WORLD = here('../../packages/provision/testing/unit-world-setup.ts');
+const WORLD = here('../../packages/environments/testing/world-setup.ts');
+const UNIT_WORLD = here('../../packages/environments/testing/unit-world-setup.ts');
 
 export function projectOfTest(file: string): string {
-  const named = /\.(component|contract|container|integration|real-[^/.]+)\.test\.(ts|tsx|mjs)$/.exec(file)?.[1];
+  const named = /\.(component|contract|dependency|container|integration|real-[^/.]+)\.test\.(ts|tsx|mjs)$/.exec(file)?.[1];
   if (named === undefined) return 'unit';
   return named.startsWith('real-') ? 'integration' : named;
 }
@@ -48,6 +51,7 @@ export interface Tiers {
   unit?: { setupFiles?: string[] };
   component?: LayerOptions;
   contract?: LayerOptions;
+  dependency?: LayerOptions;
   container?: LayerOptions;
   integration?: LayerOptions;
 }
@@ -69,10 +73,10 @@ export function tiers(options: Tiers): TestProjectInlineConfiguration[] {
         include,
         exclude,
         expect: { requireAssertions: true },
-        globalSetup: [WORLD, ...(layerOptions?.globalSetup ?? []), ...optional.map((one) => one.globalSetup)],
+        globalSetup: [OWN_DEPENDENCIES_SETUP, WORLD, ...(layerOptions?.globalSetup ?? []), ...optional.map((one) => one.globalSetup)],
         ...(layerOptions?.env ? { env: layerOptions.env } : {}),
         ...(layerOptions?.environment ? { environment: layerOptions.environment } : {}),
-        setupFiles: [OWN_PROCESSES, OWN_HOME, STATUS_SETUP, ...(guard ? [guard] : []), ...setup, ...(layerOptions?.setupFiles ?? []), ...optional.flatMap((one) => one.setupFiles ?? []), COUPLING],
+        setupFiles: [OWN_PROCESSES, OWN_HOME, STATUS_SETUP, OWN_DEPENDENCIES, ...(guard ? [guard] : []), ...setup, ...(layerOptions?.setupFiles ?? []), ...optional.flatMap((one) => one.setupFiles ?? []), COUPLING],
       },
     };
   };
@@ -80,10 +84,11 @@ export function tiers(options: Tiers): TestProjectInlineConfiguration[] {
   return [
     {
       extends: true,
-      test: { name: 'unit', testTimeout: 0, hookTimeout: 0, globalSetup: [UNIT_WORLD], include: options.include, exclude: [...exclude, INTEGRATION, ONE_REAL, COMPONENT, CONTRACT, CONTAINER, ...integration, ...named(options.include, 'component'), ...named(options.include, 'contract'), ...named(options.include, 'container')], setupFiles: [OWN_HOME, STATUS_SETUP, UNIT_GUARD, ...setup, ...(options.unit?.setupFiles ?? []), COUPLING], expect: { requireAssertions: true } },
+      test: { name: 'unit', testTimeout: 0, hookTimeout: 0, globalSetup: [OWN_DEPENDENCIES_SETUP, UNIT_WORLD], include: options.include, exclude: [...exclude, INTEGRATION, ONE_REAL, COMPONENT, CONTRACT, DEPENDENCY, CONTAINER, ...integration, ...named(options.include, 'component'), ...named(options.include, 'contract'), ...named(options.include, 'dependency'), ...named(options.include, 'container')], setupFiles: [OWN_HOME, STATUS_SETUP, OWN_DEPENDENCIES, UNIT_GUARD, ...setup, ...(options.unit?.setupFiles ?? []), COUPLING], expect: { requireAssertions: true } },
     },
     layer('component', named(options.include, 'component'), options.component, COMPONENT_GUARD),
     layer('contract', named(options.include, 'contract'), options.contract ?? options.component, CONTRACT_GUARD),
+    layer('dependency', named(options.include, 'dependency'), options.dependency, undefined),
     layer('container', named(options.include, 'container'), options.container, CONTAINER_GUARD),
     layer('integration', integration, options.integration, undefined),
   ];

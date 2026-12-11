@@ -31,6 +31,7 @@
     "yaml": "2.9.0"
   },
   "devDependencies": {
+    "@koala/environments": "*",
     "@temporalio/testing": "^1.23.0",
     "@types/node": "^20.0.0",
     "esbuild": "^0.28.2",

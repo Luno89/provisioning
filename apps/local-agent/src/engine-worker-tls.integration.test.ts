@@ -6,34 +6,39 @@ import type { BlobReach } from '@koala/engine-core/payloads';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { deviceQueue, startDeviceWorker, type DeviceWorkerOptions } from './engine-worker.js';
 import { IdleGate } from './idle-gate.js';
-import { startTestTemporal, untilPolling, watchedRun, type TestTemporal, type TestTemporalServer } from '@koala/engine-core/testing/temporal';
-import { makeCertificates, type TestCertificates } from '@koala/engine-core/testing/temporal-tls';
-import { readyNamespace } from '@koala/engine-core/temporal-setup';
+import { temporalAt, untilPolling, watchedRun, type TestTemporal } from '@koala/engine-core/testing/temporal';
+import { makeCertificates } from '@koala/engine-core/testing/temporal-tls';
+import { runSteps } from '@koala/provision';
+import { memoryReporter } from '@koala/provision/testing';
+import { runStamp } from '@koala/environments';
+import { temporalSetUpStep, temporalWipe } from '@koala/environments/temporal';
+import { ownTemporal, testTemporalPlace, type OwnTemporal, type TemporalTrust } from '@koala/environments/testing';
 
-let server: TestTemporalServer;
+let server: OwnTemporal | undefined;
 let env: TestTemporal;
 let rootDir: string;
-let own: TestCertificates;
-let other: TestCertificates;
+let own: TemporalTrust;
+let other: TemporalTrust;
 let front: { address: string };
 
 const blobs: BlobReach = { async put() { return undefined; }, async get() { return new Map(); } };
 
 beforeAll(async () => {
-  own = makeCertificates();
   other = makeCertificates();
-  server = await startTestTemporal(own);
-  env = server.env;
-  front = { address: server.tlsAddress };
   rootDir = await fs.mkdtemp(path.join(os.tmpdir(), 'koala-device-tls-'));
+  server = await ownTemporal(await testTemporalPlace(path.join(rootDir, 'temporal')));
+  own = server.trust;
+  env = await temporalAt(server.temporal.address());
+  front = { address: server.temporal.tlsAddress() };
 });
 
 afterAll(async () => {
-  await server.close();
+  if (env) await env.teardown();
+  await server?.remove();
   await fs.rm(rootDir, { recursive: true, force: true });
 });
 
-const options = (deviceId: string, address: string, certificates: TestCertificates): DeviceWorkerOptions => ({
+const options = (deviceId: string, address: string, certificates: TemporalTrust): DeviceWorkerOptions => ({
   rootDir,
   deviceId,
   address,
@@ -54,7 +59,7 @@ describe('how the machine reaches Temporal', () => {
   });
 
   it('waits, saying so, until its namespace is there with the search attributes Koala uses, and then takes work', async () => {
-    const namespace = `device-wait-${randomUUID()}`;
+    const namespace = `${runStamp(process.env)}-device-wait-${randomUUID().slice(0, 8)}`;
     const said: string[] = [];
     let heard: () => void = () => undefined;
     const waiting = new Promise<string>((resolve) => { heard = () => resolve('waited'); });
@@ -62,13 +67,13 @@ describe('how the machine reaches Temporal', () => {
     const first = await Promise.race([waiting, starting.then(() => 'started before its namespace was there', (err: Error) => `failed: ${err.message}`)]);
     expect(first).toBe('waited');
     expect(said[0]).toBe(`waiting for Temporal's namespace ${namespace} to be set up: the namespace is not there yet`);
-    await readyNamespace(env.connection, namespace, () => undefined);
+    await runSteps([temporalSetUpStep({ ...server!.temporal.at, namespace })], {}, memoryReporter());
     const worker = await starting;
     const { running, ended } = watchedRun(worker);
     await untilPolling(env.client, { namespace, queue: deviceQueue('wait-desk'), ended });
     worker.shutdown();
     await running;
-    await env.connection.operatorService.deleteNamespace({ namespace });
+    await temporalWipe(server!.temporal.at)({}, { line: () => undefined }, { mark: namespace });
     expect(worker.getState()).toBe('STOPPED');
   });
 
