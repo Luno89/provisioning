@@ -10,7 +10,7 @@ import type { ImageNow } from '../../projects/lib/proposal-progress.js';
 
 const WORKSPACE: ServerRuns = { where: 'workspace', needs: ['playwright-mcp'], start: 'playwright-mcp', port: 8931 };
 
-const post = (url: string) => axios.post<{ status: string; reason?: string }>(url, {}, { validateStatus: () => true });
+const post = (url: string) => axios.post<{ status: string; reason?: string; error?: string; proposal?: { status: string; reason?: string } }>(url, {}, { validateStatus: () => true });
 
 const proposal = (over: Partial<ActionProposal>): ActionProposal => ({
   id: 'a1', ownerId: TEST_USER.id, kind: 'deploy_app', summary: 's', detail: [], params: {}, status: 'proposed',
@@ -65,7 +65,7 @@ describe('/api/actions', () => {
   it('records a failure with its reason and lets it be tried again', async () => {
     deployer.deployApp = vi.fn(async () => { throw new Error('not enough memory on k'); });
     await harness.db.engine.saveActionProposal(proposal({ params: { appType: 'qdrant', name: 'v', clusterId: 'k' } }));
-    expect((await post(harness.url('/api/actions/a1/apply'))).data).toMatchObject({ status: 'failed', reason: 'not enough memory on k' });
+    expect(await post(harness.url('/api/actions/a1/apply'))).toMatchObject({ status: 422, data: { error: 'not enough memory on k', proposal: { status: 'failed', reason: 'not enough memory on k' } } });
     deployer.deployApp = vi.fn(async () => ({ id: 'wf-3' }));
     expect((await post(harness.url('/api/actions/a1/apply'))).data.status).toBe('applied');
   });
@@ -169,7 +169,7 @@ describe('/api/actions adding an MCP server', () => {
     expect(added).toEqual([]);
 
     await harness.db.engine.saveActionProposal(proposal({ id: 'a2', kind: 'add_mcp_server', params: { spec: spec({ template: 'nothing' }) } }));
-    expect((await post(harness.url('/api/actions/a2/apply'))).data).toMatchObject({ status: 'failed', reason: 'there is no known server called "nothing"' });
+    expect(await post(harness.url('/api/actions/a2/apply'))).toMatchObject({ status: 422, data: { error: 'there is no known server called "nothing"', proposal: { status: 'failed', reason: 'there is no known server called "nothing"' } } });
     expect(granted.map(([slug]) => slug)).toEqual(['planner']);
     expect((await axios.get(harness.url('/api/actions/a2/progress'), { validateStatus: () => true })).status).toBe(404);
   });
@@ -218,7 +218,7 @@ describe('/api/actions: how builds are released', () => {
 
   it('fails a card whose release no longer fits, saying why', async () => {
     await harness.db.engine.saveActionProposal(proposal({ kind: 'set_release', params: { target: 'project', id: 'p1', agent: 'release' } }));
-    expect((await post(harness.url('/api/actions/a1/apply'))).data).toMatchObject({ status: 'failed', reason: 'release releases beside the live app, so it needs the app\'s adapter (odoo)' });
+    expect(await post(harness.url('/api/actions/a1/apply'))).toMatchObject({ status: 422, data: { error: 'release releases beside the live app, so it needs the app\'s adapter (odoo)', proposal: { status: 'failed', reason: 'release releases beside the live app, so it needs the app\'s adapter (odoo)' } } });
   });
 });
 
@@ -259,7 +259,7 @@ describe('a card choosing a tree\'s model', () => {
     expect((await harness.db.projects.getTrees()).find((tree) => tree.id === 't1')?.models).toBeUndefined();
 
     await harness.db.engine.saveActionProposal(proposal({ id: 'a3', kind: 'set_tree_model', params: { treeId: 't1', agent: 'executor', modelId: 'gone' } }));
-    expect((await post(harness.url('/api/actions/a3/apply'))).data).toMatchObject({ status: 'failed', reason: 'There is no model gone among yours' });
+    expect(await post(harness.url('/api/actions/a3/apply'))).toMatchObject({ status: 422, data: { error: 'There is no model gone among yours', proposal: { status: 'failed', reason: 'There is no model gone among yours' } } });
   });
 });
 
@@ -300,7 +300,7 @@ describe('a card setting an alert', () => {
     expect((await post(harness.url('/api/actions/a1/apply'))).data).toMatchObject({ status: 'applied', result: 'the alert is removed' });
     expect(removed).toEqual([`${TEST_USER.id} r1`]);
     await harness.db.engine.saveActionProposal(proposal({ id: 'a2', kind: 'set_alert', params: { deploymentId: 'books', kind: 'memory', threshold: '500', forMinutes: '5' } }));
-    expect((await post(harness.url('/api/actions/a2/apply'))).data).toMatchObject({ status: 'failed', reason: 'the threshold for "memory" is in % of its limit, between 10 and 100' });
+    expect(await post(harness.url('/api/actions/a2/apply'))).toMatchObject({ status: 422, data: { error: 'the threshold for "memory" is in % of its limit, between 10 and 100', proposal: { status: 'failed', reason: 'the threshold for "memory" is in % of its limit, between 10 and 100' } } });
   });
 });
 
@@ -321,7 +321,7 @@ describe('applying a deploy card checks its cluster again', () => {
     expect(getById).toHaveBeenCalledWith('c1', objectWith({ id: TEST_USER.id }), 'deploy-to');
     expect(deployApp).toHaveBeenCalledTimes(1);
     await harness.db.engine.saveActionProposal(proposal({ id: 'a2', params: { appType: 'odoo', name: 'shop', clusterId: 'c9' } }));
-    expect((await post(harness.url('/api/actions/a2/apply'))).data).toMatchObject({ status: 'failed', reason: 'that cluster is not one you can deploy to' });
+    expect(await post(harness.url('/api/actions/a2/apply'))).toMatchObject({ status: 422, data: { error: 'that cluster is not one you can deploy to', proposal: { status: 'failed', reason: 'that cluster is not one you can deploy to' } } });
     expect(deployApp).toHaveBeenCalledTimes(1);
   });
 });
