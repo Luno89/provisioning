@@ -1,5 +1,6 @@
 import { App, TerraformStack } from "cdktf";
 import { SpecApp } from "./constructs/spec-app.js";
+import { appStackPlan } from "./lib/app-stack-plan.js";
 import { jsonFrom, renderedAppFrom, settingsFrom } from "./lib/env-json.js";
 import { signInBundleFrom } from "./lib/sign-in.js";
 import { Construct } from "constructs";
@@ -146,20 +147,9 @@ class AppStack extends TerraformStack {
     super(scope, id);
     
     K8sProviderService.fromEnv(this);
-    const purpose = process.env.APP_STACK_PURPOSE?.trim() || 'deploy';
-    if (purpose !== 'deploy' && purpose !== 'destroy') throw new Error(`APP_STACK_PURPOSE is ${purpose}; an app's stack is synthesised to deploy or to destroy`);
-    if (purpose === 'destroy') return;
-
-    let strategy = process.env.DEPLOYMENT_STRATEGY || 'helm';
-    const appType = process.env.APP_TYPE?.trim();
-    if (!appType) throw new Error("an app's stack is told which app it deploys, in APP_TYPE, and it was not");
-    const NATIVE_ONLY_APPS = [
-      'odoo', 'vllm', 'tabbyapi', 'palworld', 'minio', 'verdaccio', 'homeassistant', 'searxng', 'crawl4ai', 'openwebui',
-      'hermes', 'jellyfin', 'plex', 'navidrome', 'kavita', 'immich', 'papra', 'gitapp',
-    ];
-    if (NATIVE_ONLY_APPS.includes(appType)) {
-      strategy = 'native';
-    }
+    const plan = appStackPlan(process.env);
+    if (plan.purpose === 'destroy') return;
+    const { appType, strategy } = plan;
     const deploymentName = process.env.DEPLOYMENT_NAME || 'app';
 
     const webRepo = process.env.WEB_IMAGE_REPO || process.env.ODOO_IMAGE_REPO;

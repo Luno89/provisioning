@@ -3,7 +3,7 @@ import { mock } from 'vitest-mock-extended';
 import { MACHINE_CLUSTER_ABSENT, MACHINE_CLUSTER_KEPT, MACHINE_OFF_MESH } from '@koala/engine-core';
 import { ProcessFailed } from '@koala/engine-core/processes';
 import { expectReadyOnlySinceStart } from '@koala/provision/testing';
-import { K3S_BINARY, K3S_KILLALL, K3S_KUBECONFIG, K3S_MARKER, K3S_UNINSTALL, METRICS_CLIENT_MISSING, clusterOnConnect, machineClusterOp, metricsClientInto, clusterState, kubeconfigOnMesh, machineChartCluster, readySince, runMachineCluster, startIfWanted, uninstallMachineCluster, type MachineHost } from './machine-cluster.js';
+import { K3S_BINARY, K3S_KILLALL, K3S_KUBECONFIG, K3S_MARKER, K3S_UNINSTALL, METRICS_CLIENT_MISSING, clusterOnConnect, machineClusterOp, metricsClientInto, stoppableHost, clusterState, kubeconfigOnMesh, machineChartCluster, readySince, runMachineCluster, startIfWanted, uninstallMachineCluster, type MachineHost } from './machine-cluster.js';
 
 const START = Date.parse('2026-11-05T10:00:00Z');
 const KUBECONFIG = 'apiVersion: v1\nclusters:\n- cluster:\n    server: https://127.0.0.1:6443\n';
@@ -190,6 +190,33 @@ describe('a machine\'s own cluster', () => {
   it('judges readiness only from a transition since the start, and points the kubeconfig at the mesh', () => {
     expectReadyOnlySinceStart(readySince);
     expect(kubeconfigOnMesh('server: https://localhost:6443', '100.64.0.2')).toBe('server: https://100.64.0.2:6443');
+  });
+});
+
+describe('a machine host that can be told to stop', () => {
+  it('passes work to the machine, and waits on its clock, until it is stopped', async () => {
+    const { machine } = host();
+    const stop = new AbortController();
+    const stoppable = stoppableHost(machine, stop.signal);
+    await stoppable.pause(30);
+    expect(machine.pause).toHaveBeenCalledWith(30);
+    await stoppable.run('uname', ['-a']);
+    expect(machine.run).toHaveBeenCalledWith('uname', ['-a']);
+  });
+
+  it('refuses new work and cuts a wait short the moment it is stopped', async () => {
+    const { machine } = host();
+    const stop = new AbortController();
+    const stoppable = stoppableHost(machine, stop.signal);
+    let release = (): void => undefined;
+    machine.pause.mockImplementationOnce(() => new Promise<void>((resolve) => { release = resolve; }));
+    const waiting = stoppable.pause(60_000);
+    const reason = new Error('the run was stopped');
+    stop.abort(reason);
+    await expect(waiting).rejects.toBe(reason);
+    release();
+    await expect(stoppable.pause(1)).rejects.toBe(reason);
+    await expect(stoppable.run('uname', [])).rejects.toBe(reason);
   });
 });
 

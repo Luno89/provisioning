@@ -1,11 +1,9 @@
-import fs from 'fs/promises';
 import fsSync from 'fs';
 import path from 'path';
 import type express from 'express';
 import { installView } from '../../instances/index.js';
-import { type Database, type SecretKey, asyncRoute, ringOf, temporalApiKey, type PayloadBlobs } from '../../platform/index.js';
+import { type Database, type SecretKey, ringOf, temporalApiKey, type PayloadBlobs } from '../../platform/index.js';
 import { gatewayServerName } from '../lib/gateway-name.js';
-import { renderMachineScript } from '../lib/machines.js';
 import { deviceByMachineToken, machineAdmission, metricsAdmission, type MachineTokens } from './machine-admission.js';
 import type { MachineAccounts } from '../services/MachineAccounts.js';
 import type { KoalaInstalls } from '../services/KoalaInstalls.js';
@@ -17,6 +15,7 @@ import { MachineMetricsRelay, type MachineMetricsDeps } from '../services/Machin
 import type { MachineService } from '../services/MachineService.js';
 import type { ProjectRepoService } from '../../projects/index.js';
 import { localAgentsRouter } from '../routes/local-agents.js';
+import { machineScriptRouter } from '../routes/machine-script.js';
 import { machinesRouter } from '../routes/machines.js';
 import { myMachinesRouter, type KoalaWhere } from '../routes/my-machines.js';
 
@@ -112,12 +111,6 @@ export function wireMachines(deps: MachinesWiringDeps): void {
     if (!deps.servesTenants) {
       deps.app.use('/api/my-machines', myMachinesRouter({ accounts, koalaOf: koalaOfOwner(db) }));
     }
-    deps.app.get('/machine.sh', asyncRoute(async (_req, res) => {
-      const [installer, fetched] = await Promise.all([
-        fs.readFile(path.join(deps.repoRoot, 'scripts/machine/machine.sh'), 'utf8'),
-        fs.readFile(path.join(deps.repoRoot, 'scripts/lib/fetched.sh'), 'utf8'),
-      ]);
-      res.type('text/x-shellscript').send(renderMachineScript(installer, fetched, deps.publicUrl));
-    }));
+    deps.app.use('/machine.sh', machineScriptRouter({ repoRoot: deps.repoRoot, publicUrl: deps.publicUrl }));
   }
 }
