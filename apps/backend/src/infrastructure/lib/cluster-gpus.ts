@@ -49,7 +49,7 @@ export function gpuDeployRefusal(cluster: Pick<ClusterMetadata, 'name' | 'provid
     const bare = (cluster.gpusWithoutDriver ?? []).filter((gpu) => !vendor || gpu.vendor === vendor);
     return bare.length ? `${bare.map((gpu) => `${gpu.count} × ${GPU_PLUGINS[gpu.vendor].label} ${gpu.device}`).join(', ')} whose driver is not installed` : undefined;
   };
-  if (cluster.provider !== 'machine') return { refused: `This app asks for ${asked}, and only a machine's own cluster runs apps on GPUs; ${cluster.name} is not one. Pick one of your machines that has them, or CPU only.` };
+  if (cluster.provider !== 'machine') return { refused: `This app asks for ${asked}, and only a machine's own cluster runs apps on GPUs; ${cluster.name} is not one. Pick one of your machines that has them.` };
   if (!cluster.gpus) return { refused: `This app asks for ${asked}, and ${cluster.name} has not said which GPUs it has: its agent is from before GPUs were reported, or it has not connected since. Once it connects with a current agent, it says.` };
   if (cluster.gpus.length === 0) {
     const bare = withoutDriver(ask.vendor);
@@ -66,7 +66,7 @@ export function gpuDeployRefusal(cluster: Pick<ClusterMetadata, 'name' | 'provid
     const bare = withoutDriver(vendor);
     if (bare) return { refused: `This app asks for ${asked}, and ${cluster.name} has ${bare}.` };
     const others = cluster.gpus.map((gpu) => `${gpu.count} × ${gpu.model}`).join(', ');
-    return { refused: `This app asks for ${asked}, and ${cluster.name} has no ${label} GPU (it has ${others}). Pick another machine, or CPU only.` };
+    return { refused: `This app asks for ${asked}, and ${cluster.name} has no ${label} GPU (it has ${others}). Pick another machine that has one.` };
   }
   const usable = gpuCountOf(cluster.gpus, vendor);
   const askedOf = plural(ask.count, label);

@@ -168,7 +168,7 @@ export const V1_FLOWS: Flow[] = [
       },
       {
         id: 'E2',
-        does: 'GPUs asked for but unusable: the deploy is refused with what to fix. CPU only when they pick 0 GPUs.',
+        does: 'GPUs asked for but unusable: the deploy is refused with what to fix. A model server asking for 0 GPUs is refused.',
         screen: { on: 'instance', component: `${UI}/infrastructure/components/AppDeployWizard/index.tsx#AppDeployWizard` },
         code: ['apps/frontend/src/features/infrastructure/api/deployments.ts#deployApp'],
         decisions: ['gpu-unusable', 'cluster-on-demand'],
