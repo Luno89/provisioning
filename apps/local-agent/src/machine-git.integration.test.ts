@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { execFileSync } from 'node:child_process';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -151,13 +153,31 @@ describe('a machine\'s checkout of a project\'s work', () => {
   it('asks for a token for its Koala each time it fetches or pushes, sends that one, and never shows it', async () => {
     root = await mkdtemp(path.join(tmpdir(), 'machine-git-'));
     let asked = 0;
-    const processes = recordingProcesses((run) => (run.args?.includes('fetch') ? { code: 128, stderr: `fatal: refused ${run.args.find((arg) => arg.includes('Bearer')) ?? ''}` } : { code: 0, stdout: '' }));
+    const header = (run: ProcessRun): string => Object.values(run.env ?? {}).find((value) => value?.includes('Bearer')) ?? '';
+    const processes = recordingProcesses((run) => (run.args?.includes('fetch') ? { code: 128, stderr: `fatal: refused ${header(run)}` } : { code: 0, stdout: '' }));
     const git = createMachineGit({ rootDir: path.join(root, 'home'), backendUrl: 'http://koala.test', token: async () => `koala-token-${++asked}`, processes });
     const first = await git({ kind: 'checkout', repo: 'tree-t1', branch: 'main', folder: 'tree-t1' });
     const second = await git({ kind: 'checkout', repo: 'tree-t1', branch: 'main', folder: 'tree-t1' });
-    const sent = processes.ran.flatMap((run) => run.args ?? []).filter((arg) => arg.includes('Bearer'));
-    expect(sent).toEqual(['http.extraHeader=Authorization: Bearer koala-token-1', 'http.extraHeader=Authorization: Bearer koala-token-2']);
-    expect([first.ok ? '' : first.error, second.ok ? '' : second.error]).toEqual(['could not fetch main: fatal: refused http.extraHeader=Authorization: Bearer ***', 'could not fetch main: fatal: refused http.extraHeader=Authorization: Bearer ***']);
+    const sent = processes.ran.map(header).filter(Boolean);
+    expect(sent).toEqual(['Authorization: Bearer koala-token-1', 'Authorization: Bearer koala-token-2']);
+    expect(processes.ran.flatMap((run) => run.args ?? []).filter((arg) => arg.includes('koala-token'))).toEqual([]);
+    expect([first.ok ? '' : first.error, second.ok ? '' : second.error]).toEqual(['could not fetch main: fatal: refused Authorization: Bearer ***', 'could not fetch main: fatal: refused Authorization: Bearer ***']);
+  });
+
+  it('reaches its Koala with the token in the request git really sends, and never on git\'s command line', async () => {
+    root = await mkdtemp(path.join(tmpdir(), 'machine-git-'));
+    const heard: Array<string | undefined> = [];
+    const server = createServer((request, response) => { heard.push(request.headers.authorization); response.statusCode = 404; response.end(); });
+    await new Promise<void>((listening) => { server.listen(0, '127.0.0.1', listening); });
+    try {
+      const git = createMachineGit({ rootDir: path.join(root, 'home'), backendUrl: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, token: 'real-token' });
+      const result = await git({ kind: 'checkout', repo: 'tree-t1', branch: 'main', folder: 'tree-t1' });
+      expect(result.ok).toBe(false);
+      expect(heard.length).toBeGreaterThan(0);
+      expect(heard.every((authorization) => authorization === 'Bearer real-token')).toBe(true);
+    } finally {
+      await new Promise((closed) => { server.close(closed); });
+    }
   });
 
   it('fails a checkout with what git said, and never shows the device token', async () => {
