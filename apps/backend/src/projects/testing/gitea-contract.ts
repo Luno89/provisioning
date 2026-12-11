@@ -111,6 +111,16 @@ export function giteaContract(start: () => Promise<ContractGitea>): void {
       expect(await api('GET', '/user', basic('ann', annPassword))).toMatchObject({ status: 200, body: { login: 'ann', is_admin: false } });
     });
 
+    it('makes an account with the password it is given, and says whether a password is the one Gitea holds', async () => {
+      const made = await service.createUserAccount('bea', 'bea@koala.local', 'the-password-koala-keeps');
+      expect(made.password).toBe('the-password-koala-keeps');
+      expect(await service.passwordWorks('bea', 'the-password-koala-keeps')).toBe(true);
+      expect(await service.passwordWorks('bea', 'not-the-password')).toBe(false);
+      await service.setUserPassword('bea', 'the-password-koala-keeps');
+      expect(await service.passwordWorks('bea', 'the-password-koala-keeps')).toBe(true);
+      expect(await service.passwordWorks('nobody', 'anything')).toBe(false);
+    });
+
     it('mints tokens by password, scoped to what they were made for, lists the bot\'s build tokens and revokes them', async () => {
       const push = await service.createPushToken('ann', annPassword);
       const read = await service.createReadToken('ann', annPassword);

@@ -352,25 +352,25 @@ export function projectsStoreContract(make: () => Promise<ProjectsStore>): void 
       expect(await store.getGiteaAccount('owner-1')).toEqual({ ...account, username: 'renamed', passwordEnc: 'new' });
     });
 
-    it('claims an account once, so a second claim gets the first one back', async () => {
+    it('keeps the first account written, so a second writer gets the first one back', async () => {
       const store = await make();
-      expect(await store.claimGiteaAccount(account)).toEqual(account);
+      expect(await store.keepFirstGiteaAccount(account)).toEqual(account);
       const second = { ...account, username: 'other', passwordEnc: 'other', createdAt: at(9) };
-      expect(await store.claimGiteaAccount(second)).toEqual(account);
+      expect(await store.keepFirstGiteaAccount(second)).toEqual(account);
       expect(await store.getGiteaAccount('owner-1')).toEqual(account);
     });
 
-    it('claims past an account that was saved first', async () => {
+    it('keeps an account that was saved first', async () => {
       const store = await make();
       await store.saveGiteaAccount(account);
-      expect(await store.claimGiteaAccount({ ...account, username: 'other' })).toEqual(account);
+      expect(await store.keepFirstGiteaAccount({ ...account, username: 'other' })).toEqual(account);
     });
 
-    it('hands the same account to two claims made at once', async () => {
+    it('hands the same account to two writers at once', async () => {
       const store = await make();
       const [first, second] = await Promise.all([
-        store.claimGiteaAccount({ ...account, username: 'first' }),
-        store.claimGiteaAccount({ ...account, username: 'second' }),
+        store.keepFirstGiteaAccount({ ...account, username: 'first' }),
+        store.keepFirstGiteaAccount({ ...account, username: 'second' }),
       ]);
       expect(first).toEqual(second);
       expect(await store.getGiteaAccount('owner-1')).toEqual(first);

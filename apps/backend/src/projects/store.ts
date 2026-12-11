@@ -34,7 +34,7 @@ export interface ProjectsStore extends AreaStore {
   deleteTreeType(id: string, ownerId: string): Promise<void>;
   getGiteaAccount(ownerId: string): Promise<GiteaAccount | null>;
   saveGiteaAccount(account: GiteaAccount): Promise<void>;
-  claimGiteaAccount(account: GiteaAccount): Promise<GiteaAccount>;
+  keepFirstGiteaAccount(account: GiteaAccount): Promise<GiteaAccount>;
   saveTokenToRevoke(token: TokenToRevoke): Promise<void>;
   getTokensToRevoke(): Promise<TokenToRevoke[]>;
   dropTokenToRevoke(token: Pick<TokenToRevoke, 'username' | 'name'>): Promise<void>;
@@ -257,10 +257,10 @@ export class MongoProjectsStore implements ProjectsStore {
     await this.giteaAccounts.replaceOne({ _id: ownerId }, rest, { upsert: true });
   }
 
-  async claimGiteaAccount(account: GiteaAccount): Promise<GiteaAccount> {
+  async keepFirstGiteaAccount(account: GiteaAccount): Promise<GiteaAccount> {
     const { ownerId, ...rest } = account;
     const doc = await this.giteaAccounts.findOneAndUpdate({ _id: ownerId }, { $setOnInsert: rest }, { upsert: true, returnDocument: 'after' });
-    if (!doc) throw new Error(`Mongo kept no Gitea account for ${ownerId} after claiming it`);
+    if (!doc) throw new Error(`Mongo kept no Gitea account for ${ownerId} after keeping it`);
     const { _id, ...stored } = doc;
     return { ...stored, ownerId: _id } as GiteaAccount;
   }

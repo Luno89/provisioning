@@ -790,11 +790,6 @@
       "count": 2
     }
   },
-  "src/projects/services/ProjectRepoService.ts": {
-    "polling/no-polling": {
-      "count": 1
-    }
-  },
   "src/projects/services/ProjectSecretSync.ts": {
     "polling/no-polling": {
       "count": 1

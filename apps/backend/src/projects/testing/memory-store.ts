@@ -186,7 +186,7 @@ export class MemoryProjectsStore implements ProjectsStore {
     this.giteaAccounts.set(account.ownerId, copied(asStored(account)));
   }
 
-  async claimGiteaAccount(account: GiteaAccount): Promise<GiteaAccount> {
+  async keepFirstGiteaAccount(account: GiteaAccount): Promise<GiteaAccount> {
     if (!this.giteaAccounts.has(account.ownerId)) this.giteaAccounts.set(account.ownerId, copied(asStored(account)));
     return copied(this.giteaAccounts.get(account.ownerId)!);
   }

@@ -1,7 +1,7 @@
 import crypto from 'crypto';
 import path from 'path';
 import fs from 'fs/promises';
-import { encryptValue, decryptValue, nodeProcesses, reportingFetch, unpromptedGit, type DependencyReporter, type Processes, type SecretKey } from '../../platform/index.js';
+import { encryptValue, decryptValue, nodeProcesses, reportingFetch, thrownFor, unpromptedGit, type DependencyReporter, type Processes, type SecretKey } from '../../platform/index.js';
 import { registryHosts, type RegistryHosts, type RegistryLogin } from '../../instances/index.js';
 import { privatePatches, type GiteaListedUser } from '../lib/gitea-visibility.js';
 import { blockedDropPath, dropPathQueries } from '../lib/drop-paths.js';
@@ -46,6 +46,7 @@ export class GiteaService {
   private readonly registryPullHost: string | undefined;
   private readonly dataDir: string;
   private readonly http: typeof fetch;
+  private readonly reportsTo: DependencyReporter | undefined;
 
   constructor(
     private readonly masterKey: SecretKey,
@@ -54,9 +55,14 @@ export class GiteaService {
   ) {
     const asked: typeof fetch = (input, init) => fetch(input, init);
     this.http = options.reportsTo ? reportingFetch(options.reportsTo, 'gitea', asked) : asked;
+    this.reportsTo = options.reportsTo;
     this.registryPullHost = options.registryPullHost;
     this.processes = options.processes ?? nodeProcesses;
     this.dataDir = options.dataDir;
+  }
+
+  private answered(message: string, status: number): unknown {
+    return thrownFor(this.reportsTo, 'gitea', Object.assign(new Error(message), { status }));
   }
 
   private dataFile(name: string): string {
@@ -107,7 +113,7 @@ export class GiteaService {
       body: JSON.stringify({ name: tokenName, scopes: TOKEN_SCOPES }),
     });
     if (!res.ok) {
-      throw new Error(`Failed to mint Gitea API token: HTTP ${res.status} ${await res.text()}`);
+      throw this.answered(`Failed to mint Gitea API token: HTTP ${res.status} ${await res.text()}`, res.status);
     }
     const body = await res.json() as { sha1: string };
     this.tokenCache = body.sha1;
@@ -150,7 +156,7 @@ export class GiteaService {
       body: JSON.stringify({ name, private: opts.private ?? true, description: opts.description, auto_init: true }),
     });
     if (!res.ok) {
-      throw new Error(`Failed to create Gitea repo "${name}": HTTP ${res.status} ${await res.text()}`);
+      throw this.answered(`Failed to create Gitea repo "${name}": HTTP ${res.status} ${await res.text()}`, res.status);
     }
     const body = await res.json() as { owner: { login: string }; name: string; clone_url: string };
     return { owner: body.owner.login, name: body.name, cloneUrl: body.clone_url };
@@ -160,7 +166,7 @@ export class GiteaService {
     const res = await this.apiFetch(`/api/v1/repos/${owner}/${name}/git/commits/${sha}`);
     if (res.status === 404) return null;
     if (!res.ok) {
-      throw new Error(`Failed to fetch commit "${sha}" from "${owner}/${name}": HTTP ${res.status}`);
+      throw this.answered(`Failed to fetch commit "${sha}" from "${owner}/${name}": HTTP ${res.status}`, res.status);
     }
     const body = await res.json() as { commit?: { message?: string; author?: { name?: string; date?: string } } };
     if (!body.commit?.message) return null;
@@ -182,7 +188,7 @@ export class GiteaService {
       }),
     });
     if (!res.ok) {
-      throw new Error(`Failed to create webhook on "${owner}/${name}": HTTP ${res.status} ${await res.text()}`);
+      throw this.answered(`Failed to create webhook on "${owner}/${name}": HTTP ${res.status} ${await res.text()}`, res.status);
     }
   }
 
@@ -194,12 +200,12 @@ export class GiteaService {
   async removeWebhook(owner: string, name: string, targetUrl: string): Promise<number> {
     const listed = await this.apiFetch(`/api/v1/repos/${owner}/${name}/hooks`);
     if (listed.status === 404) return 0;
-    if (!listed.ok) throw new Error(`Failed to list the webhooks of "${owner}/${name}": HTTP ${listed.status}`);
+    if (!listed.ok) throw this.answered(`Failed to list the webhooks of "${owner}/${name}": HTTP ${listed.status}`, listed.status);
     const hooks = await listed.json() as { id: number; config?: { url?: string } }[];
     const at = hooks.filter((entry) => sameHookPath(entry.config?.url, targetUrl));
     for (const hook of at) {
       const gone = await this.apiFetch(`/api/v1/repos/${owner}/${name}/hooks/${hook.id}`, { method: 'DELETE' });
-      if (!gone.ok && gone.status !== 404) throw new Error(`Failed to remove a webhook from "${owner}/${name}": HTTP ${gone.status}`);
+      if (!gone.ok && gone.status !== 404) throw this.answered(`Failed to remove a webhook from "${owner}/${name}": HTTP ${gone.status}`, gone.status);
     }
     return at.length;
   }
@@ -217,7 +223,7 @@ export class GiteaService {
       body: JSON.stringify({ name: tokenName, scopes: ['read:repository', 'write:package'] }),
     });
     if (!res.ok) {
-      throw new Error(`Failed to create deploy token: HTTP ${res.status} ${await res.text()}`);
+      throw this.answered(`Failed to create deploy token: HTTP ${res.status} ${await res.text()}`, res.status);
     }
     const body = await res.json() as { sha1: string };
     return { name: tokenName, token: body.sha1 };
@@ -231,7 +237,7 @@ export class GiteaService {
       const res = await this.http(`${baseUrl}/api/v1/users/${ADMIN_USERNAME}/tokens?limit=50&page=${page}`, {
         headers: { Authorization: `Basic ${Buffer.from(`${ADMIN_USERNAME}:${password}`).toString('base64')}` },
       });
-      if (!res.ok) throw new Error(`Gitea would not list the build tokens: HTTP ${res.status}`);
+      if (!res.ok) throw this.answered(`Gitea would not list the build tokens: HTTP ${res.status}`, res.status);
       const tokens = await res.json() as { name: string }[];
       names.push(...tokens.map((token) => token.name).filter((name) => name.startsWith('build-')));
       if (tokens.length < 50) return names;
@@ -245,17 +251,16 @@ export class GiteaService {
       method: 'DELETE',
       headers: { Authorization: `Basic ${Buffer.from(`${ADMIN_USERNAME}:${password}`).toString('base64')}` },
     });
-    if (!res.ok && res.status !== 404) throw new Error(`Gitea would not revoke the token ${tokenName}: HTTP ${res.status}`);
+    if (!res.ok && res.status !== 404) throw this.answered(`Gitea would not revoke the token ${tokenName}: HTTP ${res.status}`, res.status);
   }
 
   get internalBaseUrl(): string {
     return `http://gitea-http.${NAMESPACE}.svc.cluster.local:3000`;
   }
 
-  async createUserAccount(username: string, email: string): Promise<{ password: string }> {
+  async createUserAccount(username: string, email: string, password = crypto.randomBytes(24).toString('base64url')): Promise<{ password: string }> {
     const baseUrl = await this.resolveBaseUrl();
     const adminPassword = await this.readAdminPassword();
-    const password = crypto.randomBytes(24).toString('base64url');
 
     const res = await this.http(`${baseUrl}/api/v1/admin/users`, {
       method: 'POST',
@@ -265,7 +270,7 @@ export class GiteaService {
       },
       body: JSON.stringify({ username, email, password, must_change_password: false, visibility: 'private' }),
     });
-    if (!res.ok) throw new Error(`Failed to create Gitea account ${username}: HTTP ${res.status} ${(await res.text()).slice(0, 200)}`);
+    if (!res.ok) throw this.answered(`Failed to create Gitea account ${username}: HTTP ${res.status} ${(await res.text()).slice(0, 200)}`, res.status);
     return { password };
   }
 
@@ -316,7 +321,7 @@ export class GiteaService {
       headers: { 'Content-Type': 'application/json', Authorization: auth },
       body: JSON.stringify({ content: Buffer.from(content).toString('base64'), message }),
     });
-    if (!res.ok) throw new Error(`HTTP ${res.status} ${(await res.text()).slice(0, 160)}`);
+    if (!res.ok) throw this.answered(`HTTP ${res.status} ${(await res.text()).slice(0, 160)}`, res.status);
     return true;
   }
 
@@ -334,7 +339,7 @@ export class GiteaService {
     const url = `${baseUrl}/api/v1/repos/${encodeURIComponent(username)}/${encodeURIComponent(name)}/contents/${path}`;
 
     const existing = await this.http(`${url}?ref=${encodeURIComponent(branch)}`, { headers: { Authorization: auth } });
-    if (!existing.ok && existing.status !== 404) throw new Error(`HTTP ${existing.status} ${(await existing.text()).slice(0, 160)}`);
+    if (!existing.ok && existing.status !== 404) throw this.answered(`HTTP ${existing.status} ${(await existing.text()).slice(0, 160)}`, existing.status);
     const current = existing.ok ? await existing.json() as { sha: string; content?: string } : undefined;
     if (current?.content !== undefined && Buffer.from(current.content, 'base64').toString() === content) return { changed: false };
 
@@ -344,7 +349,7 @@ export class GiteaService {
       body: JSON.stringify({ content: Buffer.from(content).toString('base64'), message, branch, ...(current ? { sha: current.sha } : {}) }),
     });
     if (res.status === 409 || res.status === 422) throw new GiteaConflictError(`"${path}" changed on ${branch} while it was being written; read it again and retry.`);
-    if (!res.ok) throw new Error(`HTTP ${res.status} ${(await res.text()).slice(0, 160)}`);
+    if (!res.ok) throw this.answered(`HTTP ${res.status} ${(await res.text()).slice(0, 160)}`, res.status);
     const body = await res.json() as { commit?: { sha?: string } };
     return { changed: true, commit: body.commit?.sha };
   }
@@ -362,7 +367,7 @@ export class GiteaService {
 
     const branch = await this.http(`${repo}/branches/${encodeURIComponent(ref)}`, { headers: { Authorization: auth } });
     if (branch.status === 404) return { exists: false, found: [], missing: paths };
-    if (!branch.ok) throw new Error(`Gitea would not say whether ${username}/${name} has ${ref} (HTTP ${branch.status})`);
+    if (!branch.ok) throw this.answered(`Gitea would not say whether ${username}/${name} has ${ref} (HTTP ${branch.status})`, branch.status);
 
     const found: string[] = [];
     const missing: string[] = [];
@@ -372,7 +377,7 @@ export class GiteaService {
         { headers: { Authorization: auth } },
       );
       if (res.status === 404) { missing.push(path); continue; }
-      if (!res.ok) throw new Error(`Gitea would not say whether ${username}/${name} has ${path} on ${ref} (HTTP ${res.status})`);
+      if (!res.ok) throw this.answered(`Gitea would not say whether ${username}/${name} has ${path} on ${ref} (HTTP ${res.status})`, res.status);
       const body = await res.json() as { size?: number };
       if (typeof body.size === 'number' && body.size > 0) found.push(path);
       else missing.push(path);
@@ -397,7 +402,7 @@ export class GiteaService {
     for (const f of files) {
       const existing = await this.http(`${repo}/contents/${f.path}`, { headers: { Authorization: auth } });
       if (existing.status === 404) missing.push(f);
-      else if (!existing.ok) throw new Error(`Gitea would not say whether ${username}/${name} has ${f.path} (HTTP ${existing.status})`);
+      else if (!existing.ok) throw this.answered(`Gitea would not say whether ${username}/${name} has ${f.path} (HTTP ${existing.status})`, existing.status);
     }
     if (!missing.length) return [];
 
@@ -415,7 +420,7 @@ export class GiteaService {
     });
     if (!res.ok) {
       const said = (await res.text().catch((err: Error) => `its answer could not be read: ${err.message}`)).slice(0, 300);
-      throw Object.assign(new Error(`Gitea did not scaffold ${username}/${name} (HTTP ${res.status})${said ? `: ${said}` : ''}`), { status: res.status });
+      throw this.answered(`Gitea did not scaffold ${username}/${name} (HTTP ${res.status})${said ? `: ${said}` : ''}`, res.status);
     }
     return missing.map((f) => f.path);
   }
@@ -428,7 +433,7 @@ export class GiteaService {
     const repo = `${baseUrl}/api/v1/repos/${encodeURIComponent(username)}/${encodeURIComponent(name)}`;
     const operations = await Promise.all(files.map(async (file) => {
       const existing = await this.http(`${repo}/contents/${file.path}`, { headers: { Authorization: auth } });
-      if (!existing.ok && existing.status !== 404) throw new Error(`Gitea would not say whether ${username}/${name} has ${file.path} (HTTP ${existing.status})`);
+      if (!existing.ok && existing.status !== 404) throw this.answered(`Gitea would not say whether ${username}/${name} has ${file.path} (HTTP ${existing.status})`, existing.status);
       const sha = existing.ok ? ((await existing.json()) as { sha?: string }).sha : undefined;
       return { operation: sha ? 'update' : 'create', path: file.path, content: Buffer.from(file.content).toString('base64'), ...(sha ? { sha } : {}) };
     }));
@@ -446,17 +451,25 @@ export class GiteaService {
     return (await res.json() as { empty?: boolean }).empty === false;
   }
 
+  async passwordWorks(username: string, password: string): Promise<boolean> {
+    const baseUrl = await this.resolveBaseUrl();
+    const res = await this.http(`${baseUrl}/api/v1/user`, { headers: { Authorization: `Basic ${Buffer.from(`${username}:${password}`).toString('base64')}` } });
+    if (res.ok) return true;
+    if (res.status === 401) return false;
+    throw this.answered(`Gitea would not say whether ${username}'s password is the one Koala keeps (HTTP ${res.status}): ${(await detailOf(res)).slice(0, 200)}`, res.status);
+  }
+
   async userExists(username: string): Promise<boolean> {
     const res = await this.apiFetch(`/api/v1/users/${encodeURIComponent(username)}`);
     if (res.status === 404) return false;
-    if (!res.ok) throw new Error(`Could not look up the user ${username}: HTTP ${res.status}`);
+    if (!res.ok) throw this.answered(`Could not look up the user ${username}: HTTP ${res.status}`, res.status);
     return true;
   }
 
   async findRepo(owner: string, name: string): Promise<{ owner: string; name: string } | null> {
     const res = await this.apiFetch(`/api/v1/repos/${encodeURIComponent(owner)}/${encodeURIComponent(name)}`);
     if (res.status === 404) return null;
-    if (!res.ok) throw new Error(`Could not look up ${owner}/${name}: HTTP ${res.status}`);
+    if (!res.ok) throw this.answered(`Could not look up ${owner}/${name}: HTTP ${res.status}`, res.status);
     return { owner, name };
   }
 
@@ -482,7 +495,7 @@ export class GiteaService {
 
   async deleteRepo(owner: string, name: string): Promise<void> {
     const res = await this.apiFetch(`/api/v1/repos/${encodeURIComponent(owner)}/${encodeURIComponent(name)}`, { method: 'DELETE' });
-    if (!res.ok && res.status !== 404) throw new Error(`Could not delete ${owner}/${name}: HTTP ${res.status}`);
+    if (!res.ok && res.status !== 404) throw this.answered(`Could not delete ${owner}/${name}: HTTP ${res.status}`, res.status);
   }
 
   async pushBundle(auth: { username: string; token: string }, owner: string, name: string, bundle: string): Promise<string> {
@@ -524,7 +537,7 @@ export class GiteaService {
 
   async deleteBranch(owner: string, name: string, branch: string): Promise<void> {
     const res = await this.apiFetch(`/api/v1/repos/${encodeURIComponent(owner)}/${encodeURIComponent(name)}/branches/${branch.split('/').map(encodeURIComponent).join('/')}`, { method: 'DELETE' });
-    if (!res.ok && res.status !== 404) throw new Error(`Could not delete ${branch} of ${owner}/${name}: HTTP ${res.status}`);
+    if (!res.ok && res.status !== 404) throw this.answered(`Could not delete ${branch} of ${owner}/${name}: HTTP ${res.status}`, res.status);
   }
 
   async repoGitUrl(owner: string, name: string): Promise<string> {
@@ -552,7 +565,7 @@ export class GiteaService {
       },
       body: JSON.stringify({ name, private: opts.private ?? true, description: opts.description, auto_init: opts.empty !== true }),
     });
-    if (!res.ok) throw new Error(`Failed to create repo ${username}/${name}: HTTP ${res.status} ${(await res.text()).slice(0, 200)}`);
+    if (!res.ok) throw this.answered(`Failed to create repo ${username}/${name}: HTTP ${res.status} ${(await res.text()).slice(0, 200)}`, res.status);
     const body = await res.json() as { clone_url: string; full_name: string };
     if (opts.empty === true) return { fullName: body.full_name, cloneUrl: body.clone_url };
     await this.ensureGitignore(username, name).catch((err: unknown) =>
@@ -576,7 +589,7 @@ export class GiteaService {
       },
       body: JSON.stringify({ name: tokenName, scopes }),
     });
-    if (!res.ok) throw new Error(`Failed to mint token for ${username}: HTTP ${res.status} ${(await res.text()).slice(0, 200)}`);
+    if (!res.ok) throw this.answered(`Failed to mint token for ${username}: HTTP ${res.status} ${(await res.text()).slice(0, 200)}`, res.status);
     const body = await res.json() as { sha1: string };
     return { name: tokenName, token: body.sha1 };
   }
@@ -596,7 +609,7 @@ export class GiteaService {
       method: 'DELETE',
       headers: { Authorization: `Basic ${Buffer.from(`${username}:${password}`).toString('base64')}` },
     });
-    if (!res.ok && res.status !== 404) throw new Error(`Gitea would not revoke the token ${tokenName} of ${username} (HTTP ${res.status}): ${(await detailOf(res)).slice(0, 200)}`);
+    if (!res.ok && res.status !== 404) throw this.answered(`Gitea would not revoke the token ${tokenName} of ${username} (HTTP ${res.status}): ${(await detailOf(res)).slice(0, 200)}`, res.status);
   }
 
   get adminUsername(): string {
@@ -610,7 +623,7 @@ export class GiteaService {
   async listPaths(owner: string, name: string, ref: string): Promise<string[]> {
     const res = await this.apiFetch(`/api/v1/repos/${encodeURIComponent(owner)}/${encodeURIComponent(name)}/git/trees/${encodeURIComponent(ref)}?recursive=true&per_page=10000`);
     if (res.status === 404 || res.status === 400) return [];
-    if (!res.ok) throw new Error(`Failed to list the files of "${owner}/${name}" at ${ref}: HTTP ${res.status}`);
+    if (!res.ok) throw this.answered(`Failed to list the files of "${owner}/${name}" at ${ref}: HTTP ${res.status}`, res.status);
     const body = await res.json() as { tree?: { path: string; type: string }[]; truncated?: boolean };
     if (body.truncated) throw new Error(`"${owner}/${name}" at ${ref} has more files than one listing returns`);
     return (body.tree ?? []).filter((entry) => entry.type === 'blob').map((entry) => entry.path);
@@ -618,20 +631,22 @@ export class GiteaService {
 
   async fileHashes(owner: string, name: string, ref: string): Promise<Map<string, string>> {
     const res = await this.apiFetch(`/api/v1/repos/${encodeURIComponent(owner)}/${encodeURIComponent(name)}/git/trees/${encodeURIComponent(ref)}?recursive=true&per_page=10000`);
-    if (!res.ok) throw new Error(`Failed to list the files of "${owner}/${name}" at ${ref}: HTTP ${res.status}`);
+    if (!res.ok) throw this.answered(`Failed to list the files of "${owner}/${name}" at ${ref}: HTTP ${res.status}`, res.status);
     const body = await res.json() as { tree?: { path: string; type: string; sha: string }[]; truncated?: boolean };
     if (body.truncated) throw new Error(`"${owner}/${name}" at ${ref} has more files than one listing returns`);
     return new Map((body.tree ?? []).filter((entry) => entry.type === 'blob').map((entry) => [entry.path, entry.sha]));
   }
 
+  private fileAnswer(res: Response, owner: string, name: string, filePath: string): Response | null {
+    if (res.status === 404) return null;
+    if (!res.ok) throw this.answered(`Failed to fetch "${filePath}" from "${owner}/${name}": HTTP ${res.status}`, res.status);
+    return res;
+  }
+
   async getRawFile(owner: string, name: string, filePath: string, ref?: string): Promise<string | null> {
     const query = ref ? `?ref=${encodeURIComponent(ref)}` : '';
-    const res = await this.apiFetch(`/api/v1/repos/${owner}/${name}/raw/${filePath}${query}`);
-    if (res.status === 404) return null;
-    if (!res.ok) {
-      throw new Error(`Failed to fetch "${filePath}" from "${owner}/${name}": HTTP ${res.status}`);
-    }
-    return res.text();
+    const res = this.fileAnswer(await this.apiFetch(`/api/v1/repos/${owner}/${name}/raw/${filePath}${query}`), owner, name, filePath);
+    return res ? res.text() : null;
   }
 
   async listDirectory(
@@ -646,7 +661,7 @@ export class GiteaService {
     const res = await this.tokenFetch(token, `/api/v1/repos/${encodeURIComponent(owner)}/${encodeURIComponent(name)}${suffix}${query}`);
     if (res.status === 404) return [];
     if (!res.ok) {
-      throw new Error(`Failed to list "${dirPath || '.'}" in "${owner}/${name}": HTTP ${res.status}`);
+      throw this.answered(`Failed to list "${dirPath || '.'}" in "${owner}/${name}": HTTP ${res.status}`, res.status);
     }
     const body = await res.json() as unknown;
     const entries = Array.isArray(body) ? body : [body];
@@ -666,11 +681,8 @@ export class GiteaService {
     ref?: string,
   ): Promise<RepoFileContent | null> {
     const query = ref ? `?ref=${encodeURIComponent(ref)}` : '';
-    const res = await this.tokenFetch(token, `/api/v1/repos/${encodeURIComponent(owner)}/${encodeURIComponent(name)}/contents/${filePath}${query}`);
-    if (res.status === 404) return null;
-    if (!res.ok) {
-      throw new Error(`Failed to fetch "${filePath}" from "${owner}/${name}": HTTP ${res.status}`);
-    }
+    const res = this.fileAnswer(await this.tokenFetch(token, `/api/v1/repos/${encodeURIComponent(owner)}/${encodeURIComponent(name)}/contents/${filePath}${query}`), owner, name, filePath);
+    if (!res) return null;
     const body = await res.json() as { path: string; content: string; sha: string; encoding: string; type: string };
     if (body.type !== 'file') throw new Error(`"${filePath}" is a directory, not a file.`);
     const content = body.encoding === 'base64' ? Buffer.from(body.content, 'base64').toString('utf-8') : body.content;
@@ -697,7 +709,7 @@ export class GiteaService {
       throw new GiteaConflictError(`"${filePath}" changed since it was loaded — reload and try again.`);
     }
     if (!res.ok) {
-      throw new Error(`Failed to update "${filePath}" in "${owner}/${name}": HTTP ${res.status} ${(await res.text()).slice(0, 200)}`);
+      throw this.answered(`Failed to update "${filePath}" in "${owner}/${name}": HTTP ${res.status} ${(await res.text()).slice(0, 200)}`, res.status);
     }
     const body = await res.json() as { content: { sha: string } };
     return { sha: body.content.sha };
@@ -705,7 +717,7 @@ export class GiteaService {
 
   private async authorOf(username: string): Promise<{ name: string; email: string }> {
     const res = await this.apiFetch(`/api/v1/users/${encodeURIComponent(username)}`);
-    if (!res.ok) throw new Error(`Could not look up the user ${username}: HTTP ${res.status}`);
+    if (!res.ok) throw this.answered(`Could not look up the user ${username}: HTTP ${res.status}`, res.status);
     const user = await res.json() as { full_name?: string; email?: string };
     return { name: user.full_name || username, email: user.email || `${username}@noreply.localhost` };
   }
@@ -769,7 +781,7 @@ export class GiteaService {
       throw new GiteaConflictError(`"${filePath}" changed since it was loaded — reload and try again.`);
     }
     if (!res.ok) {
-      throw new Error(`Failed to delete "${filePath}" from "${owner}/${name}": HTTP ${res.status} ${(await res.text()).slice(0, 200)}`);
+      throw this.answered(`Failed to delete "${filePath}" from "${owner}/${name}": HTTP ${res.status} ${(await res.text()).slice(0, 200)}`, res.status);
     }
   }
 
@@ -837,19 +849,19 @@ export class GiteaService {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ login_name: username, source_id: 0, password, must_change_password: false }),
     });
-    if (!res.ok) throw new Error(`Gitea would not set the password of ${username} (HTTP ${res.status}): ${(await detailOf(res)).slice(0, 200)}`);
+    if (!res.ok) throw this.answered(`Gitea would not set the password of ${username} (HTTP ${res.status}): ${(await detailOf(res)).slice(0, 200)}`, res.status);
   }
 
   async deleteUser(username: string): Promise<boolean> {
     const res = await this.apiFetch(`/api/v1/admin/users/${encodeURIComponent(username)}?purge=true`, { method: 'DELETE' });
     if (res.status === 404) return false;
-    if (!res.ok) throw new Error(`Gitea would not delete the user ${username} (HTTP ${res.status}): ${(await detailOf(res)).slice(0, 200)}`);
+    if (!res.ok) throw this.answered(`Gitea would not delete the user ${username} (HTTP ${res.status}): ${(await detailOf(res)).slice(0, 200)}`, res.status);
     return true;
   }
 
   async pullRequests(owner: string, repo: string): Promise<GiteaPull[]> {
     const listed = await this.apiFetch(`/api/v1/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/pulls?state=all&limit=50`);
-    if (!listed.ok) throw new Error(`Gitea would not list the pull requests of ${owner}/${repo} (HTTP ${listed.status})`);
+    if (!listed.ok) throw this.answered(`Gitea would not list the pull requests of ${owner}/${repo} (HTTP ${listed.status})`, listed.status);
     return pullsFrom(await listed.json());
   }
 
@@ -890,7 +902,7 @@ export class GiteaService {
     const users: GiteaListedUser[] = [];
     for (let page = 1; ; page += 1) {
       const res = await this.apiFetch(`/api/v1/admin/users?page=${page}&limit=${USERS_PAGE}`);
-      if (!res.ok) throw new Error(`Gitea would not list its users (HTTP ${res.status}): ${(await detailOf(res)).slice(0, 200)}`);
+      if (!res.ok) throw this.answered(`Gitea would not list its users (HTTP ${res.status}): ${(await detailOf(res)).slice(0, 200)}`, res.status);
       const listed = (await res.json()) as GiteaListedUser[];
       users.push(...listed);
       if (listed.length < USERS_PAGE) break;
