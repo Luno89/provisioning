@@ -184,10 +184,16 @@ UNIT
 backup_timer koala-backup '*-*-* 03:30:00' backup
 backup_timer koala-backup-check 'Sun *-*-* 05:00:00' check
 systemctl daemon-reload
-if grep -qE '^BACKUP_REPOSITORY=.+' "${REPO_DIR}/apps/backend/.env" 2>/dev/null; then
+. "${REPO_DIR}/scripts/root-node/backup-settings.sh"
+said="$(backup_settings_apart "${REPO_DIR}/apps/backend/.env" 2>&1)" || die "$said"
+if [ -f "$BACKUP_ENV" ]; then
+  chown root:root "$BACKUP_ENV"
+  chmod 600 "$BACKUP_ENV"
+fi
+if backups_on; then
   systemctl enable --now koala-backup.timer koala-backup-check.timer >/dev/null 2>&1
   ok "backups run nightly at 03:30 and are checked every Sunday (koala-backup.timer, koala-backup-check.timer)"
 else
   systemctl disable --now koala-backup.timer koala-backup-check.timer >/dev/null 2>&1 || true
-  warn "backups are off: set BACKUP_REPOSITORY, BACKUP_PASSWORD, AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY in ${REPO_DIR}/apps/backend/.env, then run units.sh again"
+  warn "backups are off: set BACKUP_REPOSITORY, BACKUP_PASSWORD, AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY in ${BACKUP_ENV}, root's alone (install -m 600 /dev/null ${BACKUP_ENV}), then run units.sh again"
 fi

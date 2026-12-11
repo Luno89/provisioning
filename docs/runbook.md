@@ -82,7 +82,7 @@ whenever it changes. They live in `/opt/nowrinkles/apps/backend/.env` unless not
 | `EGRESS_KEY` | derives the egress proxy's passwords |
 | `TEMPORAL_KEY` | derives the key every process signs its Temporal token with |
 | `ROOT_IDENTITY_KEY` | root's Ed25519 identity; every instance trusts its public half |
-| `BACKUP_PASSWORD` | restic's encryption password; **without it no backup can be read** |
+| `BACKUP_PASSWORD` | restic's encryption password, in `/etc/koala/backup.env`; **without it no backup can be read** |
 | The release signing key | `~/.ssh/koala-release` on the dev box, not on root; root trusts only `/etc/koala/release-signers` |
 
 Putting one back: write the line into `apps/backend/.env` as it was, `systemctl restart nowrinkles nowrinkles-workers`.
@@ -102,7 +102,11 @@ Any server running AlmaLinux 10 with SELinux enforcing, from any provider, that 
 
 - **Backups**: `koala-backup.timer`, nightly at 03:30, runs `scripts/root-node/backup.sh` (restic, encrypted, to
   `BACKUP_REPOSITORY`). `koala-backup-check.timer` runs `backup.sh check` every Sunday. Both are on only once
-  `BACKUP_REPOSITORY` is set. See them: `systemctl list-timers 'koala-*'`, `journalctl -u koala-backup -n 50`.
+  `BACKUP_REPOSITORY` is set. The four backup settings (`BACKUP_REPOSITORY`, `BACKUP_PASSWORD`, `AWS_ACCESS_KEY_ID`,
+  `AWS_SECRET_ACCESS_KEY`) live in `/etc/koala/backup.env`, root's alone (`install -m 600 /dev/null
+  /etc/koala/backup.env`, then one `NAME=value` per line, then `bash scripts/root-node/units.sh`). That file is never
+  backed up, so the password is not inside what it encrypts; `backup.sh` and `units.sh` refuse to run while
+  `apps/backend/.env`, which every backup holds, still names any of the four. See them: `systemctl list-timers 'koala-*'`, `journalctl -u koala-backup -n 50`.
 - **Releases**: `koala-release-watch.timer`, hourly once started, runs `scripts/root-node/release-watch.sh`: it finds
   GitHub's newest published release and, when newer than root's, runs `update.sh` with it.
 - **Root's services**: `nowrinkles.service` (the backend) and `nowrinkles-workers.service` (the host worker, which runs root's work: removals at root, the dependency watch).
@@ -133,8 +137,9 @@ take Mongo, Temporal and Headscale back too.
 
 On a freshly bootstrapped root (bootstrap first, then restore):
 
-1. Put `BACKUP_REPOSITORY`, `BACKUP_PASSWORD`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` in `apps/backend/.env`,
-   and the platform keys and `ROOT_IDENTITY_KEY` from your offline copy.
+1. Put `BACKUP_REPOSITORY`, `BACKUP_PASSWORD`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` in `/etc/koala/backup.env`
+   (root's alone, as in section 2), and the platform keys and `ROOT_IDENTITY_KEY` from your offline copy in the backend's
+   env as section 1 says.
 2. `restic snapshots` to see what there is (with the same four values exported), then
    `bash scripts/root-node/restore.sh latest` (or a snapshot id).
 3. It restores Mongo, Temporal's databases, Headscale (with its noise key, so the mesh keeps every machine), Caddy's

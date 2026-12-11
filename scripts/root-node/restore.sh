@@ -27,14 +27,14 @@ restic() { "$RESTIC" "$@"; }
 [ -f "$ENV_FILE" ] && [ -f "$COMPOSE_ENV" ] || die "bootstrap.sh has not run here; a restore goes onto a freshly bootstrapped root"
 
 setting() { grep "^$1=" "$2" 2>/dev/null | tail -1 | cut -d= -f2- || true; }
-from_env() { local value="${!1:-}"; [ -n "$value" ] && echo "$value" || setting "$1" "$ENV_FILE"; }
 put() { local key="$1" value="$2" file="$3"; if grep -q "^${key}=" "$file"; then sed -i "s|^${key}=.*|${key}=${value}|" "$file"; else echo "${key}=${value}" >> "$file"; fi; }
+. "$(dirname "${BASH_SOURCE[0]}")/backup-settings.sh"
 
-RESTIC_REPOSITORY="$(from_env BACKUP_REPOSITORY)"
-[ -n "$RESTIC_REPOSITORY" ] || die "set BACKUP_REPOSITORY, BACKUP_PASSWORD, AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY (here or in ${ENV_FILE}) to the repository to restore from"
-RESTIC_PASSWORD="$(from_env BACKUP_PASSWORD)"
+RESTIC_REPOSITORY="$(backup_setting BACKUP_REPOSITORY)"
+[ -n "$RESTIC_REPOSITORY" ] || die "set BACKUP_REPOSITORY, BACKUP_PASSWORD, AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY (here or in ${BACKUP_ENV}) to the repository to restore from"
+RESTIC_PASSWORD="$(backup_setting BACKUP_PASSWORD)"
 [ -n "$RESTIC_PASSWORD" ] || die "BACKUP_PASSWORD is not set; without it the backup cannot be read"
-AWS_ACCESS_KEY_ID="$(from_env AWS_ACCESS_KEY_ID)"; AWS_SECRET_ACCESS_KEY="$(from_env AWS_SECRET_ACCESS_KEY)"
+AWS_ACCESS_KEY_ID="$(backup_setting AWS_ACCESS_KEY_ID)"; AWS_SECRET_ACCESS_KEY="$(backup_setting AWS_SECRET_ACCESS_KEY)"
 export RESTIC_REPOSITORY RESTIC_PASSWORD AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY
 
 container() { docker ps -a --filter "label=com.docker.compose.service=$1" --format '{{.Names}}' | head -1; }
@@ -57,9 +57,6 @@ FRESH_MONGO_PASSWORD="$(setting MONGO_ROOT_PASSWORD "$COMPOSE_ENV")"
 FRESH_MONGO_URI="$(setting MONGO_URI "$ENV_FILE")"
 FRESH_OTEL="$(setting OTEL_CLUSTER_COLLECTOR "$COMPOSE_ENV")"
 FRESH_MESH_IP="$(tailscale ip -4 2>/dev/null | head -n1 || true)"
-OURS=(BACKUP_REPOSITORY BACKUP_PASSWORD AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY)
-declare -A KEEP
-for key in "${OURS[@]}"; do KEEP[$key]="$(from_env "$key")"; done
 
 systemctl stop nowrinkles.service nowrinkles-workers.service 2>/dev/null || true
 ok "Koala stopped"
@@ -69,7 +66,7 @@ cp "$RESTORED$ENV_FILE" "$ENV_FILE"
 put MONGO_ROOT_PASSWORD "$FRESH_MONGO_PASSWORD" "$COMPOSE_ENV"
 put MONGO_URI "$FRESH_MONGO_URI" "$ENV_FILE"
 [ -n "$FRESH_OTEL" ] && put OTEL_CLUSTER_COLLECTOR "$FRESH_OTEL" "$COMPOSE_ENV"
-for key in "${OURS[@]}"; do [ -n "${KEEP[$key]}" ] && put "$key" "${KEEP[$key]}" "$ENV_FILE"; done
+strip_backup_settings "$ENV_FILE"
 find "$DATA_DIR" -mindepth 1 -maxdepth 1 ! -name logs -exec rm -rf {} +
 cp -a "$RESTORED$DATA_DIR/." "$DATA_DIR/"
 source "$REPO_DIR/scripts/root-node/remount.sh"

@@ -46,15 +46,15 @@ RESTIC=/usr/local/bin/restic
 restic() { "$RESTIC" "$@"; }
 [ -x "$RESTIC" ] || die "restic is not at $RESTIC; bootstrap.sh and update.sh install the pinned release there through harden-host.sh"
 
-setting() { [ -f "$ENV_FILE" ] && grep "^$1=" "$ENV_FILE" | tail -1 | cut -d= -f2- || true; }
-from_env() { local name="$1" value="${!1:-}"; [ -n "$value" ] && echo "$value" || setting "$name"; }
+. "$(dirname "${BASH_SOURCE[0]}")/backup-settings.sh"
+said="$(backup_settings_apart "$ENV_FILE" 2>&1)" || die "$said"
 
-BACKUP_REPOSITORY="$(from_env BACKUP_REPOSITORY)"
-[ -n "$BACKUP_REPOSITORY" ] || die "backups are off: set BACKUP_REPOSITORY (s3:https://<endpoint>/<bucket>), BACKUP_PASSWORD, AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY in ${ENV_FILE}"
-RESTIC_PASSWORD="$(from_env BACKUP_PASSWORD)"
+BACKUP_REPOSITORY="$(backup_setting BACKUP_REPOSITORY)"
+[ -n "$BACKUP_REPOSITORY" ] || die "backups are off: set BACKUP_REPOSITORY (s3:https://<endpoint>/<bucket>), BACKUP_PASSWORD, AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY in ${BACKUP_ENV}, root's alone"
+RESTIC_PASSWORD="$(backup_setting BACKUP_PASSWORD)"
 [ -n "$RESTIC_PASSWORD" ] || die "BACKUP_PASSWORD is not set; restic encrypts every backup with it, and without it nothing can be restored"
 export RESTIC_REPOSITORY="$BACKUP_REPOSITORY" RESTIC_PASSWORD
-AWS_ACCESS_KEY_ID="$(from_env AWS_ACCESS_KEY_ID)"; AWS_SECRET_ACCESS_KEY="$(from_env AWS_SECRET_ACCESS_KEY)"
+AWS_ACCESS_KEY_ID="$(backup_setting AWS_ACCESS_KEY_ID)"; AWS_SECRET_ACCESS_KEY="$(backup_setting AWS_SECRET_ACCESS_KEY)"
 export AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY
 
 if [ "${1:-backup}" = check ]; then
