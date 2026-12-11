@@ -53,10 +53,9 @@ import {
   InfrastructureService, StateLocks, ClusterService, clusterAccessFrom, ownClusterAnswers, AppService, RegistryService, GitModuleService, BuilderService,
   AppExposureService, VpsCatalogService, WorkerService, sharedClusterProxy, CredentialService, InfisicalService,
   HeadscaleService, BUILD_TOKENS_MIGRATION, cleanUpBuildTokens, MEMORY_INDEX_APPS_MIGRATION, removeMemoryIndexApps, pullSecretWriter, ovhSubsidiaryOf, terraformPlacesFor, koalaPlace, koalasClusterId, NO_CLUSTER_OF_ITS_OWN, SetUpPieces, setupCpuFor, vpsCatalogAdapters,
-  savedHuggingFaceTokenOf, reportHuggingFaceTo, namespaceOf,
+  savedHuggingFaceTokenOf, reportHuggingFaceTo,
 } from './infrastructure/index.js';
 import { ODOO_PROJECT_APP } from './releases/index.js';
-import { ApplyAppSignInActivity } from './activities/AppSignInActivities.js';
 import { TemporalBridge } from './infrastructure/services/TemporalBridge.js';
 import { Runtime } from '@temporalio/worker';
 import { GiteaService, pushToBuild } from './projects/index.js';
