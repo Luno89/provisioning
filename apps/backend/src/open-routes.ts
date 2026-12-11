@@ -18,6 +18,7 @@ const BY_ROLE: Record<PlatformRole, readonly OpenMount[]> = {
     { mount: '/identity', routes: IDENTITY_OPEN },
     { mount: '/instances/machines', routes: ACCOUNT_MACHINES_OPEN },
     { mount: '/instances', routes: INSTANCES_OPEN },
+    { mount: '/', routes: ['/ready', '/ready/detail'] },
   ],
   instance: [
     { mount: '/auth', routes: SIGN_IN_OPEN },

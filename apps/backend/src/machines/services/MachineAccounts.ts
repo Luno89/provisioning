@@ -2,7 +2,7 @@ import path from 'path';
 import { v4 as uuidv4 } from 'uuid';
 import { JOIN_PROGRESS, type MachineJoinView } from '@koala/engine-core/machine-join';
 import { progressOf } from '@koala/engine-core/machine-progress';
-import { allowed, asPerson, type LocalAgentDeviceMetadata, type MeshRefusal } from '../../platform/index.js';
+import { allowed, asPerson, type AskWaiting, type LocalAgentDeviceMetadata, type MeshRefusal } from '../../platform/index.js';
 import { failureOf } from '@koala/engine-core/failures';
 import { meshRechecked, meshReported, type MeshChange } from '../lib/mesh-trust.js';
 import { runResourceOf, type MachineCaller } from '../../instances/index.js';
@@ -144,12 +144,13 @@ export class MachineAccounts {
     return (await this.deps.store.getLocalAgentDevices()).filter((device) => device.ownerId === ownerId).map(accountMachineOf);
   }
 
-  async listOnline(ownerId: string): Promise<Array<AccountMachine & { online: boolean; koalaWanted: boolean; koalaRefused?: { reason: string; at: string }; keyReplacement?: { reason: string; failedAt: string; stopsAt: string } }>> {
+  async listOnline(ownerId: string): Promise<Array<AccountMachine & { online: boolean; koalaWanted: boolean; koalaWaiting?: AskWaiting; koalaRefused?: { reason: string; at: string }; keyReplacement?: { reason: string; failedAt: string; stopsAt: string } }>> {
     return (await this.deps.store.getLocalAgentDevices()).filter((device) => device.ownerId === ownerId)
       .map((device) => ({
         ...accountMachineOf(device),
         online: this.deps.toMachines.online?.(device.id) ?? false,
         koalaWanted: Boolean(device.koalaWanted),
+        ...(device.koalaWanted?.waiting ? { koalaWaiting: device.koalaWanted.waiting } : {}),
         ...(device.koalaRefused ? { koalaRefused: device.koalaRefused } : {}),
         ...(device.keyReplacement && device.signIn ? { keyReplacement: { ...device.keyReplacement, stopsAt: new Date(machineKeyEnds(device.signIn.since)).toISOString() } } : {}),
       }));
@@ -246,7 +247,7 @@ export class MachineAccounts {
       joinedAt: this.now().toISOString(),
       createdAt: replaced?.createdAt ?? this.now().toISOString(),
       ...(os ? { os } : {}),
-      ...(found.koalaName ? { koalaWanted: { name: found.koalaName } } : {}),
+      ...(found.koalaName ? { koalaWanted: { name: found.koalaName, at: this.now().toISOString() } } : {}),
     };
     await this.deps.store.saveLocalAgentDevice(device);
     await this.deps.store.updateMachineJoin(found.hash, { set: { deviceId: id }, unset: ['keptUntil'] });
@@ -298,13 +299,21 @@ export class MachineAccounts {
     const device = await this.byId(deviceId);
     if (!device || device.ownerId !== ownerId) return { ok: false, status: 404, error: 'no such machine on your account' };
     if (!this.deps.installs) return { ok: false, status: 503, error: 'this Koala does not put Koala on machines' };
-    await this.deps.store.updateLocalAgentDevice(device.id, { set: { koalaWanted: { name: name ?? device.koalaWanted?.name ?? '' } }, unset: ['koalaRefused'] });
+    await this.deps.store.updateLocalAgentDevice(device.id, { set: { koalaWanted: { name: name ?? device.koalaWanted?.name ?? '', at: this.now().toISOString() } }, unset: ['koalaRefused'] });
     return this.deliverKoala(device.id);
   }
 
+  async deliverWanted(): Promise<void> {
+    for (const device of await this.deps.store.getLocalAgentDevices()) {
+      if (device.koalaWanted) await this.deliverKoala(device.id);
+    }
+  }
+
   async deliverKoala(deviceId: string): Promise<Outcome<{ placing: boolean }>> {
-    const device = await this.byId(deviceId);
-    if (!device?.koalaWanted) return { ok: true, value: { placing: false } };
+    const found = await this.byId(deviceId);
+    if (!found?.koalaWanted) return { ok: true, value: { placing: false } };
+    const device = found.koalaWanted.at ? found : { ...found, koalaWanted: { ...found.koalaWanted, at: this.now().toISOString() } };
+    if (!found.koalaWanted.at) await this.deps.store.updateLocalAgentDevice(device.id, { set: { koalaWanted: device.koalaWanted } });
     if (!this.deps.installs) return { ok: false, status: 503, error: 'this Koala does not put Koala on machines' };
     if (!device.meshIp && device.meshRefusal) {
       const error = `${device.name} is not on your private network: ${device.meshRefusal.reason}`;
@@ -318,7 +327,11 @@ export class MachineAccounts {
         this.deps.toOwner.machinesChanged(device.ownerId);
       }
     };
-    const placed = await this.deps.installs.start(device.ownerId, device, device.koalaWanted.name || undefined, refused);
+    const placed = await this.deps.installs.start(device.ownerId, device, device.koalaWanted?.name || undefined, refused);
+    if (!placed.ok && placed.waiting && device.koalaWanted) {
+      await this.deps.store.updateLocalAgentDevice(device.id, { set: { koalaWanted: { ...device.koalaWanted, waiting: placed.waiting } } });
+      this.deps.toOwner.machinesChanged(device.ownerId);
+    }
     if (!placed.ok) return placed;
     await this.deps.store.updateLocalAgentDevice(device.id, { unset: ['koalaWanted', 'koalaRefused'] });
     return { ok: true, value: { placing: true } };

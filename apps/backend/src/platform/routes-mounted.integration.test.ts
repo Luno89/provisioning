@@ -1,6 +1,9 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { interactionAt } from '../accounts/testing/interaction-driver.js';
 import { signInWithPassword } from '../accounts/services/sign-in/password-at-root.js';
+import { untilFound } from '@koala/provision';
+import { fetchSide } from './testing/handoff.js';
+import { readyAt } from './testing/ready-at.js';
 import { startThreeRoles, type ThreeRoles } from './testing/three-roles.js';
 
 type Role = 'root' | 'instance';
@@ -112,6 +115,24 @@ describe('every router answers where it is mounted, and what is public answers b
       expect(keys.status, role).toBe(200);
       expect(Object.keys((keys.body as { keys: Record<string, unknown>[] }).keys[0] ?? {}).sort(), role).toEqual(['alg', 'crv', 'kid', 'kty', 'use', 'x', 'y']);
     }
+  });
+
+  it('root tells a stranger only whether it is ready, and its operator what it needs and that its cluster is off, with why', async () => {
+    const atRoot = fetchSide(urls.root);
+    await untilFound('root saying it is ready', readyAt(atRoot));
+    const stranger = await atRoot('/api/ready');
+    expect([stranger.status, JSON.parse(stranger.body)]).toEqual([200, { ready: true }]);
+    expect((await atRoot('/api/ready/detail')).status).toBe(401);
+    expect((await fetch(`${urls.root}/api/ready/detail`, { headers: { authorization: 'Bearer not-root-s-metrics-token' } })).status).toBe(401);
+    const invite = await call(`${roles.root.url}/api/admin/invites`, { method: 'POST', body: {}, cookie: roles.operator.cookie });
+    const person = await roles.signUp(`not-root-s-operator-${Date.now()}@routes.test`, (invite.body as { code: string }).code);
+    const { cookie } = await signInWithPassword(roles.root.url, { email: person.email, password: person.password });
+    expect((await atRoot('/api/ready/detail', { cookie })).status).toBe(403);
+    const operator = await atRoot('/api/ready/detail', { cookie: roles.operator.cookie });
+    expect([operator.status, JSON.parse(operator.body)]).toEqual([200, {
+      ready: true, waitingOn: [],
+      off: [{ dependency: 'cluster', name: 'this Koala\'s own cluster (Kubernetes)', reason: 'POOL_KUBECONFIG is not set, so root reaches no cluster of its own' }],
+    }]);
   });
 
   it('where accounts are held, the sign-in providers are listed signed out and an unknown provider is a 404', async () => {

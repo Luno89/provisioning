@@ -4,8 +4,18 @@
       "count": 2
     }
   },
+  "src/features/engine/components/Chat/chat-stream.ts": {
+    "polling/no-polling": {
+      "count": 1
+    }
+  },
   "src/features/engine/components/Studio/StepNode.tsx": {
     "no-restricted-syntax": {
+      "count": 1
+    }
+  },
+  "src/features/engine/hooks/useChatAttachments.ts": {
+    "polling/no-polling": {
       "count": 1
     }
   },
@@ -19,14 +29,29 @@
       "count": 2
     }
   },
+  "src/features/engine/lib/turn-follower.ts": {
+    "polling/no-polling": {
+      "count": 1
+    }
+  },
   "src/features/files/components/StoredFiles.tsx": {
     "no-restricted-syntax": {
+      "count": 1
+    }
+  },
+  "src/features/files/lib/file-drop.ts": {
+    "polling/no-polling": {
       "count": 1
     }
   },
   "src/features/models/components/FirstModel.tsx": {
     "no-restricted-syntax": {
       "count": 2
+    }
+  },
+  "src/features/projects/components/Board/StoryFeed.tsx": {
+    "polling/no-polling": {
+      "count": 1
     }
   },
   "src/features/projects/hooks/useChatPanel.ts": {
@@ -49,6 +74,11 @@
       "count": 1
     }
   },
+  "src/shared/components/AnsiText.tsx": {
+    "polling/no-polling": {
+      "count": 2
+    }
+  },
   "src/shared/lib/markdown-images.ts": {
     "no-restricted-syntax": {
       "count": 1
@@ -66,6 +96,11 @@
   },
   "src/test/backend/hooks.tsx": {
     "no-restricted-syntax": {
+      "count": 1
+    }
+  },
+  "src/test/backend/site.ts": {
+    "polling/no-polling": {
       "count": 1
     }
   }

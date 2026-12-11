@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { QUEUES, isOff, reachingMemoryIndex, saidFailures } from './platform/index.js';
+import { DependencyDownError, QUEUES, isOff, reachingMemoryIndex, saidFailures } from './platform/index.js';
 import { dependencyFetch } from '@koala/engine-core/http';
 import { machineChoiceProblem, accountDefaultOf } from './machines/index.js';
 import { catalogueOf, AutoModeService, mcpReachFrom, extensionServiceFor, RunGrantService, RunTokens, revokeRunSignal, WorkspaceBuildService, hostedMcpUrl } from './engine/index.js';
@@ -17,10 +17,11 @@ import { dirname, resolve } from 'path';
 import { fileURLToPath, pathToFileURL } from 'url';
 
 import { createPlanAdoption } from './engine-host/plan-adoption.js';
-import { InfisicalService, HeadscaleService, deployProjectBuild, sharedClusterProxy, InfrastructureService, terraformPlacesFor, ClusterService, clusterAccessFrom, ownClusterAnswers, visibleAppSpecs, resolveBindings, serveHealth, savedHuggingFaceTokenOf } from './infrastructure/index.js';
+import { InfisicalService, HeadscaleService, AppJobs, deployProjectBuild, sharedClusterProxy, InfrastructureService, terraformPlacesFor, ClusterService, clusterAccessFrom, ownClusterAnswers, visibleAppSpecs, resolveBindings, serveHealth, savedHuggingFaceTokenOf } from './infrastructure/index.js';
 import { createModelService } from './models/wiring/model-wiring.js';
 import { createAccountRemovalActivities, removalMeshFor, temporalAccountProjects } from './activities/RemoveAccountActivities.js';
 import { createProjectRemovalActivities, type AppTeardown } from './activities/RemoveProjectActivities.js';
+import { DESTROY_QUEUE } from './activities/app-destroy-started.js';
 import { createProjectDeletionActivities, deletionToldThrough, temporalProjectArchive, temporalProjectWork } from './activities/DeleteProjectActivities.js';
 import { createCheckReleases, createReleaseBrowserTestActivities, namespacedCluster } from './activities/ReleaseBrowserTestsActivity.js';
 import { createSlotCluster } from './extensions/releases/slot-cluster.js';
@@ -200,15 +201,11 @@ export async function buildActivities(settings: EngineWorkerSettings, dependenci
           const run = (await db.releases.getPipelineRuns()).find((entry) => entry.id === pipelineRunId);
           if (!project || !run) throw new Error(project ? `the build ${pipelineRunId} is gone` : `the project ${projectId} is gone`);
           const client = await getTemporalClient();
-          const started = await deployProjectBuild({
-            db,
-            client: () => client,
-            masterKey: keys.data,
-            clusterById: (id) => clusterService.getByIdUnscoped(id),
-            handOver: (id) => clusterService.access.handOver(id),
-            logDir: path.join(settings.dataDir, 'logs'),
-            toolCalling,
-          }, project, run);
+          const clusterById = (id: string) => clusterService.getByIdUnscoped(id);
+          const handOver = (id: string) => clusterService.access.handOver(id);
+          const jobs = new AppJobs({ db, client: () => client, handOver, clusterById, logDir: path.join(settings.dataDir, 'logs'), told: () => undefined });
+          const started = await deployProjectBuild({ db, jobs, masterKey: keys.data, clusterById, handOver, toolCalling }, project, run);
+          if (started.waiting) throw new DependencyDownError('temporal', started.waiting.since, started.waiting.reason);
           return { workflowId: started.workflowId };
         },
         settled: deploySettledOn(getTemporalClient),
@@ -429,7 +426,7 @@ export async function buildActivities(settings: EngineWorkerSettings, dependenci
     clusterById: (id) => clusterService.getByIdUnscoped(id),
     handOver: (id) => clusterService.access.handOver(id),
     logFile: () => path.join(settings.dataDir, 'logs', `${Date.now()}-${Math.random().toString(36).slice(2)}-D4.log`),
-    taskQueue: QUEUES.cluster,
+    taskQueue: DESTROY_QUEUE,
   };
   const projectRemoval = createProjectRemovalActivities({
     store: db,

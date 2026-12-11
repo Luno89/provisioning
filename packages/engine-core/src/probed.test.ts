@@ -80,6 +80,15 @@ describe('waiting on something that cannot tell, by looking at it', () => {
     expect([...paused].sort((a, b) => a - b)).toEqual(paused);
   });
 
+  it('lets the event loop run between looks even when its pause ends at once, so a test\'s time limit can stop a wait that never ends instead of it spinning until memory runs out', async () => {
+    let looks = 0;
+    let looksWhenATimerRan = -1;
+    setTimeout(() => { looksWhenATimerRan = looks; }, 0);
+    await expect(untilFound('the node', async () => { looks += 1; return waiting('not yet'); }, async () => (looks >= 1000 ? 'it will never come' : undefined), { pace: instant() })).rejects.toThrow('the node: it will never come');
+    expect(looksWhenATimerRan).toBeGreaterThanOrEqual(0);
+    expect(looksWhenATimerRan).toBeLessThan(1000);
+  });
+
   it('looks no more once it has ended', async () => {
     let looks = 0;
     await expect(untilFound('the app', async () => { looks += 1; return waiting('deploying'); }, async () => (looks >= 2 ? 'gone' : undefined), { pace: instant() })).rejects.toThrow('gone');

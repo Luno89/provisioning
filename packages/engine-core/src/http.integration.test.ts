@@ -1,8 +1,10 @@
+import { spawn, type ChildProcess } from 'node:child_process';
 import net from 'node:net';
 import http from 'node:http';
 import axios from 'axios';
 import { afterEach, describe, expect, it } from 'vitest';
-import { CONNECT_MS, connectLimitedAgents, dependencyDispatcher } from './http.js';
+import { CONNECT_MS, connectLimitedAgents, dependencyDispatcher, takesConnection } from './http.js';
+import { failureOf } from './failures.js';
 
 const servers: net.Server[] = [];
 const held: net.Socket[] = [];
@@ -26,6 +28,55 @@ function slowAnswer(ms: number): Promise<number> {
   server.on('connection', (socket) => held.push(socket));
   return listen(server);
 }
+
+const children: ChildProcess[] = [];
+
+afterEach(() => {
+  for (const child of children.splice(0)) child.stdin?.end();
+});
+
+const NEVER_ACCEPTS = [
+  'import socket, sys',
+  's = socket.socket()',
+  's.bind(("127.0.0.1", 0))',
+  's.listen(0)',
+  'print(s.getsockname()[1], flush=True)',
+  'sys.stdin.read()',
+].join('\n');
+
+function neverAccepting(): Promise<number> {
+  const child = spawn('python3', ['-c', NEVER_ACCEPTS], { stdio: ['pipe', 'pipe', 'inherit'] });
+  children.push(child);
+  return new Promise((done, failed) => {
+    child.stdout!.once('data', (chunk) => done(Number(String(chunk).trim())));
+    child.once('exit', (code) => failed(new Error(`the listener that never accepts ended with ${code} before it said its port`)));
+  });
+}
+
+describe('whether a port takes a connection', () => {
+  it('is so when something listens there, asking it nothing', async () => {
+    const port = await silent();
+    await expect(takesConnection('127.0.0.1', port)).resolves.toBeUndefined();
+  });
+
+  it('is not when nothing listens, a refusal taken as temporary', async () => {
+    const port = await silent();
+    await Promise.all(servers.splice(0).map((server) => new Promise((resolve) => server.close(resolve))));
+    const refused = await takesConnection('127.0.0.1', port).catch((err: unknown) => err);
+    expect((refused as { code?: string }).code).toBe('ECONNREFUSED');
+    expect(failureOf(refused).kind).toBe('temporary');
+  });
+
+  it('is not when the connection never opens within the connect limit, taken as temporary', async () => {
+    const port = await neverAccepting();
+    await takesConnection('127.0.0.1', port, 300);
+    const started = Date.now();
+    const unopened = await takesConnection('127.0.0.1', port, 300).catch((err: unknown) => err);
+    expect((unopened as { code?: string }).code).toBe('ETIMEDOUT');
+    expect(failureOf(unopened).kind).toBe('temporary');
+    expect(Date.now() - started).toBeLessThan(5_000);
+  });
+});
 
 describe('the connect limit', () => {
   it('is ten seconds', () => {

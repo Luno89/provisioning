@@ -1,73 +1,35 @@
-import { withWorkFor } from '@koala/engine-core/work-for'
-import path from 'path';
 import { randomUUID } from 'node:crypto';
-import type { Client } from '@temporalio/client';
-import { appStackOf, deploymentIdFor } from '../lib/deployment-id.js';
+import { deploymentIdFor } from '../lib/deployment-id.js';
+import { appJobId, jobUnderway } from '../lib/app-jobs.js';
+import { AppJobRefused, type AppJobOutcome, type AppJobs } from './AppJobs.js';
 import { newAppNamespace, sameOwner } from '../lib/app-namespace.js';
 import { savedHuggingFaceToken } from './hugging-face-token.js';
 import {
   type SecretKey, type Database, type ClusterMetadata, type DeploymentMetadata,
-  type PipelineRunMetadata, type ProjectMetadata, PLATFORM_OWNER, startedFor,
+  type PipelineRunMetadata, type ProjectMetadata, type AskWaiting,
 } from '../../platform/index.js';
 import { CapacityError, checkCapacity } from '../lib/cluster-capacity.js';
 import { gpuAskOf, gpuDeployRefusal } from '../lib/cluster-gpus.js';
-import { modelImageOf, type ModelApp } from '../lib/model-images.js';
 import type { HandOver } from '../lib/cluster-places.js';
-import { executeDeployAppWorkflow } from '../../workflows/AppDeployWorkflow.js';
 import { resolveVllmDefaults, resolveTabbyDefaults, resolveCrawl4aiDefaults, resolveSearxngDefaults,
   resolveHermesDefaults, resolveMinioDefaults, resolveNextcloudDefaults } from '../lib/app-env.js';
 import { resolveAppSettingsDefaults } from '../lib/app-schemas.js';
-import { appSettingsOf, definedFields, DeployRequestProblem, requestedSettingsOf, type DeployRequest } from '../lib/deploy-request.js';
-import { resolveTabbyCacheHostPath, resolveVllmCacheHostPath } from '../../models/index.js';
+import { definedFields, DeployRequestProblem, requestedSettingsOf, type DeployRequest } from '../lib/deploy-request.js';
 import type { ToolCallParsers } from '../../models/index.js';
-import { QUEUES } from '../../platform/index.js';
-
-export const CLUSTER_QUEUE = QUEUES.cluster;
 
 export interface AppDeployDeps {
   db: Database;
-  client: () => { workflow: Pick<Client['workflow'], 'start'> };
+  jobs: Pick<AppJobs, 'ask'>;
   masterKey: SecretKey;
   clusterById: (id: string) => Promise<ClusterMetadata | undefined>;
   handOver: (clusterId: string) => Promise<HandOver>;
-  logDir: string;
   toolCalling: Pick<ToolCallParsers, 'decide'>;
-}
-
-export function servingArgsOf(dep: Pick<DeploymentMetadata, 'appType' | 'tabbyCachePvc' | 'vllmCachePvc' | 'strategy'> & ModelApp): {
-  modelCacheHostPath?: string;
-  modelImage?: string;
-  strategy: string;
-} {
-  const modelImage = modelImageOf(dep);
-  return {
-    ...(dep.appType === 'tabbyapi' ? { modelCacheHostPath: resolveTabbyCacheHostPath(dep.tabbyCachePvc) } : {}),
-    ...(dep.appType === 'vllm' ? { modelCacheHostPath: resolveVllmCacheHostPath(dep.vllmCachePvc) } : {}),
-    ...(modelImage ? { modelImage } : {}),
-    strategy: dep.strategy || 'helm',
-  };
 }
 
 export interface StartedDeploy {
   workflowId: string;
   deployment: DeploymentMetadata;
-}
-
-export function resolveOpenaiApiBaseUrl(dep: DeploymentMetadata, allDeployments: DeploymentMetadata[]): string | undefined {
-  const targetId = dep.appType === 'hermes' ? dep.hermesTargetId : (dep.appType === 'openwebui' ? dep.openWebuiTargetId : undefined);
-  if (!targetId) return undefined;
-  const target = allDeployments.find((d) => d.id === targetId);
-  if (!target) return undefined;
-  if (target.clusterId !== dep.clusterId) {
-    console.warn(`[deploy] Open WebUI deployment "${dep.name}" targets "${target.name}" on a different cluster — skipping OPENAI_API_BASE_URL, it must be configured manually.`);
-    return undefined;
-  }
-  if (target.appType !== 'vllm' && target.appType !== 'tabbyapi') return undefined;
-  const sanitize = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '');
-  const targetNs = sanitize(target.name);
-  return target.appType === 'tabbyapi'
-    ? `http://${targetNs}-tabbyapi.${targetNs}.svc.cluster.local:5000/v1`
-    : `http://${targetNs}-vllm.${targetNs}.svc.cluster.local:8000/v1`;
+  waiting?: AskWaiting | undefined;
 }
 
 export async function startAppDeploy(deps: AppDeployDeps, config: DeployRequest, userId?: string): Promise<StartedDeploy> {
@@ -84,6 +46,8 @@ export async function startAppDeploy(deps: AppDeployDeps, config: DeployRequest,
       return false
     })
     const newApp = !dep
+    const joined = dep && joinedDeployOf(dep, config)
+    if (joined) return joined
     if (!dep) {
       if (!config.name || !config.clusterId) throw new DeployRequestProblem('a new app needs a name and a cluster to deploy to')
       if (!config.appType) throw new CapacityError('a new app needs its type: say which app to deploy')
@@ -142,8 +106,6 @@ export async function startAppDeploy(deps: AppDeployDeps, config: DeployRequest,
     }
     if (config.gitappEnv) dep.gitappEnv = config.gitappEnv
 
-    const openaiApiBaseUrl = resolveOpenaiApiBaseUrl(dep, unresolved);
-
     const servesModel = (type: string | undefined) => type === 'vllm' || type === 'tabbyapi'
     if (!dep.vllmHfToken && !dep.tabbyHfToken && userId && (servesModel(dep.appType) || servesModel(config.appType))) {
       const token = savedHuggingFaceToken((await deps.db.accounts.getUserById(userId))?.credentials, deps.masterKey)
@@ -167,53 +129,23 @@ export async function startAppDeploy(deps: AppDeployDeps, config: DeployRequest,
     Object.assign(dep, tools)
   }
   const handed = await deps.handOver(dep.clusterId)
-  const wfId = `app-deploy-${dep.name}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
-  const logFileName = `${Date.now()}-${Math.random().toString(36).slice(2)}-C3.log`
-  const absoluteLogPath = path.join(deps.logDir, logFileName)
-  const deploymentId = deploymentIdFor(dep.deploymentId, dep.id || dep.name);
-  dep.deploymentId = deploymentId;
-  const stack = appStackOf(dep, targetCluster);
+  dep.deploymentId = deploymentIdFor(dep.deploymentId, dep.id || dep.name)
+  const outcome = await deps.jobs.ask({ ...(dep as DeploymentMetadata), id: dep.id || dep.name }, 'app-deploy', { handed })
+  return startedDeployOf(outcome)
+}
 
-    const activityArgs = {
-      name: dep.name,
-      namespace: dep.namespace,
-      ...handed,
-      clusterName: stack.clusterName,
-      ...servingArgsOf(dep),
-      appType: dep.appType,
-      modules: dep.modules || [],
-      odooRepo: (dep.webRepo as string) || '',
-      odooTag: (dep.webTag as string) || '',
-      dbRepo: (dep.dbRepo as string) || '',
-      dbTag: (dep.dbTag as string) || '',
-      logFile: absoluteLogPath,
-      deploymentId,
-      deploymentRecordId: dep.id,
-      ...appSettingsOf(dep),
-      ...(openaiApiBaseUrl ? { openaiApiBaseUrl } : {}),
-    }
+function joinedDeployOf(dep: DeploymentMetadata, config: DeployRequest): StartedDeploy | undefined {
+  if (!config.gitappImageTag || dep.gitappImageTag !== config.gitappImageTag || dep.asked || !dep.temporalWorkflowId) return undefined
+  const deployed = dep.status === 'running' || dep.status === 'unhealthy'
+  return deployed || jobUnderway(dep) === 'app-deploy' ? { workflowId: dep.temporalWorkflowId, deployment: dep } : undefined
+}
 
-    await deps.db.infrastructure.saveDeploymentInfo({
-      ...dep,
-      id: dep.id || dep.name,
-      status: 'deploying',
-      healthReason: '',
-      deployNotes: [],
-      temporalWorkflowId: '',
-      lastLogPath: absoluteLogPath,
-    })
-
-    await withWorkFor({ project: dep.gitappProjectId }, () => deps.client().workflow.start(executeDeployAppWorkflow, {
-      workflowId: wfId,
-      taskQueue: CLUSTER_QUEUE,
-      args: [activityArgs],
-      ...startedFor(dep.ownerId ?? userId ?? PLATFORM_OWNER),
-    }))
-
-    await deps.db.infrastructure.saveDeploymentInfo({ id: dep.id || dep.name, temporalWorkflowId: wfId })
-
-
-  return { workflowId: wfId, deployment: dep as DeploymentMetadata };
+export function startedDeployOf(outcome: AppJobOutcome): StartedDeploy {
+  if ('failed' in outcome) throw new AppJobRefused(outcome.failed)
+  const workflowId = appJobId(outcome.deployment.id, outcome.deployment.asked?.generation ?? outcome.deployment.generation ?? 0)
+  return 'waiting' in outcome
+    ? { workflowId, deployment: outcome.deployment, waiting: outcome.waiting }
+    : { workflowId: outcome.started, deployment: outcome.deployment }
 }
 
 export async function deployProjectBuild(deps: AppDeployDeps, project: ProjectMetadata, run: PipelineRunMetadata, userId?: string): Promise<StartedDeploy> {

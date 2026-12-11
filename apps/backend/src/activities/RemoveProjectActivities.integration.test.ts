@@ -118,21 +118,23 @@ describe('the steps that delete a project', () => {
     await db.infrastructure.saveDeploymentInfo({ id: 'odoo-p2', name: 'shop-p2', clusterId: 'system', strategy: 'helm', appType: 'odoo-project', ownerId: 'bo', gitappProjectId: 'p2', status: 'running' });
     const steps = createProjectRemovalActivities(deps());
 
-    const planned = await steps.RemoveProjectAppsActivity({ projectId: 'p1' });
+    const planned = await steps.RemoveProjectAppsActivity({ projectId: 'p1', removalId: 'delete-project-p1' });
     expect(planned).toEqual([{
       deploymentId: 'odoo-p1',
-      workflowId: expect.stringMatching(/^app-destroy-shop-p1-/) as unknown,
+      workflowId: 'app-destroy-odoo-p1-delete-project-p1',
       taskQueue: 'cluster-ops-queue',
       args: { name: 'shop-p1', deploymentRecordId: 'odoo-p1', clusterId: 'system', clusterName: 'koala', strategy: 'helm', logFile: '/logs/destroy.log', appType: 'odoo-project', namespace: 'shop-p1-1a2b3c', reach: { clusterId: 'system', kind: 'koala' } },
     }]);
-    expect((await db.infrastructure.getDeployments()).find((deployment) => deployment.id === 'odoo-p1')?.status).toBe('destroying');
+    expect((await db.infrastructure.getDeployments()).find((deployment) => deployment.id === 'odoo-p1')?.status).toBe('running');
+    await steps.AppDestroyStartedActivity({ deploymentId: 'odoo-p1', workflowId: 'app-destroy-odoo-p1-delete-project-p1', logFile: '/logs/destroy.log' });
+    expect((await db.infrastructure.getDeployments()).find((deployment) => deployment.id === 'odoo-p1')).toMatchObject({ status: 'destroying', temporalWorkflowId: 'app-destroy-odoo-p1-delete-project-p1', lastLogPath: '/logs/destroy.log' });
 
     expect(await steps.RemoveProjectRecordsActivity({ projectId: 'p1' })).toMatchObject({ deployments: 1 });
     expect((await db.infrastructure.getDeployments()).map((deployment) => deployment.id)).toEqual(['odoo-p2']);
   });
 
   it('plans nothing for a project with no app', async () => {
-    expect(await createProjectRemovalActivities(deps()).RemoveProjectAppsActivity({ projectId: 'p1' })).toEqual([]);
+    expect(await createProjectRemovalActivities(deps()).RemoveProjectAppsActivity({ projectId: 'p1', removalId: 'r' })).toEqual([]);
   });
 
   it('finds nothing to do for a project already gone', async () => {

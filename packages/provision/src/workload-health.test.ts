@@ -72,6 +72,12 @@ describe('a workload that has settled into failing', () => {
       .toBe(`pod-0: ImagePullBackOff, its image ${image} could not be pulled: Back-off pulling image "${image}"`);
   });
 
+  it('waits on a pull the kubelet held back by its own pull limit, which it tries again, while its back-off says so', () => {
+    const image = 'docker.io/coredns/coredns:1.14.2';
+    expect(assessWorkload(pods([{ ready: false, restartCount: 0, image, state: { waiting: { reason: 'ErrImagePull', message: 'pull QPS exceeded' } } }]))).toEqual({ health: 'starting', reason: `pod-0: its image ${image} waits on the kubelet's own pull limit: pull QPS exceeded` });
+    expect(assessWorkload(pods([{ ready: false, restartCount: 0, image, state: { waiting: { reason: 'ImagePullBackOff', message: `Back-off pulling image "${image}": ErrImagePull: pull QPS exceeded` } } }])).health).toBe('starting');
+  });
+
   it('catches an init container that cannot pull its image or keeps crashing, which held its pod at Init forever', () => {
     const initWaiting = (reason: string) => ({ items: [{ metadata: { name: 'backend-new' }, status: {
       phase: 'Pending',

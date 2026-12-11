@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
 import { failureOf, ignore } from '@koala/engine-core/failures';
 import { ROLLOUT_KINDS, rolloutOf, type CrashTries, type WorkloadHealth } from '@koala/provision';
-import { namespaceOf, type Reach } from '../infrastructure/index.js';
+import { namespaceOf, SERVING_KINDS, servingOf, type Reach } from '../infrastructure/index.js';
 import type { ClusterSteps } from './cluster-steps.js';
 import { handedReach } from './handed-reach.js';
 
@@ -38,7 +38,18 @@ export async function CheckWorkloadActivity(args: CheckWorkloadArgs, steps: Pick
   }
   const tries: CrashTries = { ...args.tries };
   const rollout = rolloutOf(listed, tries);
-  if (rollout.state === 'done') return { health: 'healthy', reason: '' };
   if (rollout.state === 'hopeless') return { health: 'unhealthy', reason: rollout.reason };
-  return { ...(await waiting('starting', rollout.waiting)), tries };
+  if (rollout.state === 'rolling') return { ...(await waiting('starting', rollout.waiting)), tries };
+  let services: unknown;
+  try {
+    services = JSON.parse(await steps.access.kubectl(reach, ['get', SERVING_KINDS, '-n', namespaceOf(args), '-o', 'json']));
+  } catch (err) {
+    const failure = failureOf(err);
+    if (failure.kind === 'final') return { health: 'unhealthy', reason: `the app's services could not be read: ${failure.reason}` };
+    return waiting('unknown', `the app's services cannot be read yet: ${failure.reason}`);
+  }
+  const serving = servingOf(services, listed);
+  if (serving.state === 'serving') return { health: 'healthy', reason: '' };
+  if (serving.state === 'hopeless') return { health: 'unhealthy', reason: serving.reason };
+  return { ...(await waiting('starting', serving.on)), tries };
 }

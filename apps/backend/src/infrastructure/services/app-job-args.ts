@@ -1,0 +1,77 @@
+import type { AppJobAction, AppJobAsk, ClusterMetadata, DeploymentMetadata } from '../../platform/index.js';
+import { destroyAppArgs } from '../lib/app-destroy.js';
+import { resolveAppSettingsDefaults } from '../lib/app-schemas.js';
+import { resolveCrawl4aiDefaults, resolveHermesDefaults, resolveMinioDefaults, resolveNextcloudDefaults, resolveSearxngDefaults, resolveTabbyDefaults, resolveVllmDefaults } from '../lib/app-env.js';
+import type { HandOver } from '../lib/cluster-places.js';
+import { appSettingsOf } from '../lib/deploy-request.js';
+import { AppStackUnknown, appStackOf } from '../lib/deployment-id.js';
+import { modelImageOf, type ModelApp } from '../lib/model-images.js';
+import { resolveTabbyCacheHostPath, resolveVllmCacheHostPath } from '../../models/index.js';
+
+export function servingArgsOf(dep: Pick<DeploymentMetadata, 'appType' | 'tabbyCachePvc' | 'vllmCachePvc' | 'strategy'> & ModelApp): {
+  modelCacheHostPath?: string;
+  modelImage?: string;
+  strategy: string;
+} {
+  const modelImage = modelImageOf(dep);
+  return {
+    ...(dep.appType === 'tabbyapi' ? { modelCacheHostPath: resolveTabbyCacheHostPath(dep.tabbyCachePvc) } : {}),
+    ...(dep.appType === 'vllm' ? { modelCacheHostPath: resolveVllmCacheHostPath(dep.vllmCachePvc) } : {}),
+    ...(modelImage ? { modelImage } : {}),
+    strategy: dep.strategy || 'helm',
+  };
+}
+
+export function resolveOpenaiApiBaseUrl(dep: DeploymentMetadata, allDeployments: DeploymentMetadata[]): string | undefined {
+  const targetId = dep.appType === 'hermes' ? dep.hermesTargetId : (dep.appType === 'openwebui' ? dep.openWebuiTargetId : undefined);
+  if (!targetId) return undefined;
+  const target = allDeployments.find((d) => d.id === targetId);
+  if (!target) return undefined;
+  if (target.clusterId !== dep.clusterId) {
+    console.warn(`[deploy] Open WebUI deployment "${dep.name}" targets "${target.name}" on a different cluster — skipping OPENAI_API_BASE_URL, it must be configured manually.`);
+    return undefined;
+  }
+  if (target.appType !== 'vllm' && target.appType !== 'tabbyapi') return undefined;
+  const sanitize = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '');
+  const targetNs = sanitize(target.name);
+  return target.appType === 'tabbyapi'
+    ? `http://${targetNs}-tabbyapi.${targetNs}.svc.cluster.local:5000/v1`
+    : `http://${targetNs}-vllm.${targetNs}.svc.cluster.local:8000/v1`;
+}
+
+const appTypeOf = (dep: Pick<DeploymentMetadata, 'name' | 'appType'>): string => {
+  if (!dep.appType) throw new AppStackUnknown(`${dep.name} records no app type, so Koala cannot tell how to apply it again`);
+  return dep.appType;
+};
+
+export const withSettingDefaults = (dep: DeploymentMetadata): DeploymentMetadata =>
+  resolveAppSettingsDefaults(resolveHermesDefaults(resolveNextcloudDefaults(resolveMinioDefaults(resolveSearxngDefaults(resolveCrawl4aiDefaults(resolveTabbyDefaults(resolveVllmDefaults(dep))))))));
+
+export interface JobPlace {
+  handed: HandOver;
+  cluster: ClusterMetadata | undefined;
+  all: DeploymentMetadata[];
+}
+
+export function appJobArgs(given: DeploymentMetadata, ask: AppJobAsk, place: JobPlace): Record<string, unknown> {
+  const action: AppJobAction = ask.action;
+  if (action === 'app-destroy') return { ...destroyAppArgs(given, place.cluster, ask.logPath, place.handed) };
+  if (action === 'app-resize') {
+    return { name: given.name, namespace: given.namespace, ...place.handed, ...appStackOf(given, place.cluster), strategy: given.strategy || 'helm', appType: appTypeOf(given), storage: ask.newStorage ?? {}, logFile: ask.logPath };
+  }
+  const dep = action === 'app-sync-config' ? withSettingDefaults(given) : given;
+  const openaiApiBaseUrl = resolveOpenaiApiBaseUrl(dep, place.all);
+  if (action === 'app-sync-config') {
+    return {
+      name: dep.name, namespace: dep.namespace, ...place.handed, ...appStackOf(dep, place.cluster), ...servingArgsOf(dep), appType: appTypeOf(dep),
+      webRepo: dep.webRepo, webTag: dep.webTag, dbRepo: dep.dbRepo, dbTag: dep.dbTag, storage: dep.storage || {}, logFile: ask.logPath,
+      ...appSettingsOf(dep), deploymentRecordId: dep.id, ...(openaiApiBaseUrl ? { openaiApiBaseUrl } : {}),
+    };
+  }
+  const stack = appStackOf(dep, place.cluster);
+  return {
+    name: dep.name, namespace: dep.namespace, ...place.handed, clusterName: stack.clusterName, ...servingArgsOf(dep), appType: appTypeOf(dep),
+    modules: dep.modules || [], odooRepo: dep.webRepo || '', odooTag: dep.webTag || '', dbRepo: dep.dbRepo || '', dbTag: dep.dbTag || '',
+    logFile: ask.logPath, deploymentId: stack.deploymentId, deploymentRecordId: dep.id, ...appSettingsOf(dep), ...(openaiApiBaseUrl ? { openaiApiBaseUrl } : {}),
+  };
+}

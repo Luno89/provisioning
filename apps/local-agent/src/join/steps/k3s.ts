@@ -138,12 +138,12 @@ export function nopasswdCommandsIn(output: string): Set<string> {
     const lineAllowed = new Set<string>();
     for (const rawEntry of match[2]!.split(',')) {
       let rest = rawEntry.trim();
-      for (;;) {
-        const tag = /^([A-Z_]+):\s*/.exec(rest);
-        if (!tag) break;
+      let tag = /^([A-Z_]+):\s*/.exec(rest);
+      while (tag) {
         if (tag[1] === 'NOPASSWD') nopasswd = true;
         else if (tag[1] === 'PASSWD') nopasswd = false;
         rest = rest.slice(tag[0].length);
+        tag = /^([A-Z_]+):\s*/.exec(rest);
       }
       const normalized = rest.replace(/\s+/g, ' ').trim();
       if (!normalized) continue;

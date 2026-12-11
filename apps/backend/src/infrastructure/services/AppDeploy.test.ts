@@ -5,7 +5,8 @@ import { mock } from 'vitest-mock-extended';
 import { encryptValue, type ClusterMetadata, type DeploymentMetadata, type PipelineRunMetadata, type ProjectMetadata } from '../../platform/index.js';
 import { memoryDatabase } from '../../platform/testing/memory-database.js';
 import { CapacityError } from '../lib/cluster-capacity.js';
-import { deployProjectBuild, resolveOpenaiApiBaseUrl, startAppDeploy, type AppDeployDeps } from './AppDeploy.js';
+import { deployProjectBuild, startAppDeploy, type AppDeployDeps } from './AppDeploy.js';
+import { appDeployDepsFor } from '../testing/app-deploy-deps.js';
 import { ClusterUnreachable, type ClusterAccess } from './ClusterAccess.js';
 import { TABBYAPI_IMAGE, VLLM_IMAGE } from '../lib/model-images.js';
 import type { ToolCallParsers } from '../../models/index.js';
@@ -21,16 +22,11 @@ async function deps(cluster: ClusterMetadata = CLUSTER) {
   const toolCalling = mock<Pick<ToolCallParsers, 'decide'>>();
   toolCalling.decide.mockResolvedValue({ vllmToolCallingEnabled: true, vllmToolCallParser: 'hermes' });
   const started = () => workflow.start.mock.calls.map(([, options]) => ({ workflowId: options.workflowId, taskQueue: options.taskQueue, args: (options.args as [Record<string, unknown>])[0], memo: options.searchAttributes }));
-  const all: AppDeployDeps = {
-    db,
-    client: () => ({ workflow }),
-    masterKey: KEY,
-    clusterById: async (id) => (id === cluster.id ? cluster : undefined),
-    handOver: (clusterId) => access.handOver(clusterId),
-    logDir: '/tmp/logs',
-    toolCalling,
-  };
-  return { deps: all, db, workflow, started, access, toolCalling };
+  const clusterById = async (id: string) => (id === cluster.id ? cluster : undefined);
+  const handOver = (clusterId: string) => access.handOver(clusterId);
+  const all: AppDeployDeps = appDeployDepsFor({ db, client: () => ({ workflow }) as never, masterKey: KEY, clusterById, handOver, logDir: '/tmp/logs', toolCalling });
+  const settle = async (id: string) => { await db.infrastructure.saveDeploymentInfo({ id, status: 'running' }); };
+  return { deps: all, db, workflow, started, access, toolCalling, settle };
 }
 
 const dep = (over: Partial<DeploymentMetadata>): DeploymentMetadata => ({ id: 'd', name: 'app', clusterId: 'c1', strategy: 'helm', status: 'running', ...over });
@@ -52,8 +48,9 @@ describe('two people can each have an app called shop', () => {
   });
 
   it('deploying the same app again as its owner reuses the record, not another owner\'s', async () => {
-    const { deps: d, db } = await deps();
+    const { deps: d, db, settle } = await deps();
     const first = await startAppDeploy(d, { name: 'shop', clusterId: 'c1', appType: 'wordpress' }, 'ann');
+    await settle(first.deployment.id);
     await startAppDeploy(d, { name: 'shop', clusterId: 'c1', appType: 'wordpress' }, 'bob');
     const again = await startAppDeploy(d, { name: 'shop', clusterId: 'c1', appType: 'wordpress' }, 'ann');
     expect(again.deployment.id).toBe(first.deployment.id);
@@ -67,9 +64,10 @@ describe('starting a deploy', () => {
     const { deps: d, db, workflow, started } = await deps();
     const { workflowId, deployment } = await startAppDeploy(d, { name: 'shop', clusterId: 'c1', appType: 'wordpress', modules: ['seo'] }, 'ann');
     const [record] = await db.infrastructure.getDeployments();
-    expect(record).toMatchObject({ id: deployment.id, status: 'deploying', temporalWorkflowId: workflowId, ownerId: 'ann', appType: 'wordpress', modules: ['seo'] });
+    expect(record).toMatchObject({ id: deployment.id, status: 'deploying', temporalWorkflowId: workflowId, generation: 1, followedFor: { workflowId, action: 'app-deploy' }, ownerId: 'ann', appType: 'wordpress', modules: ['seo'] });
+    expect(record).not.toHaveProperty('asked');
     expect(record?.lastLogPath).toMatch(/^\/tmp\/logs\/\d+-[a-z0-9]+-C3\.log$/);
-    expect(workflowId).toMatch(/^app-deploy-shop-\d+-[a-z0-9]{6}$/);
+    expect(workflowId).toBe(`app-${deployment.id}-1`);
     expect(workflow.start).toHaveBeenCalledTimes(1);
     expect(started()[0]).toMatchObject({ taskQueue: 'cluster-ops-queue', args: { name: 'shop', clusterName: 'shared', appType: 'wordpress', modules: ['seo'], deploymentId: deployment.deploymentId } });
   });
@@ -151,10 +149,11 @@ describe('starting a deploy', () => {
   });
 
   it('takes a repository and tag given for the app, but never Odoo\'s placeholder image over another app\'s', async () => {
-    const { deps: d, db, started } = await deps();
+    const { deps: d, db, started, settle } = await deps();
     await startAppDeploy(d, { name: 'a', clusterId: 'c1', appType: 'wordpress', webRepo: 'bitnami/wordpress', webTag: '6' }, 'ann');
     await db.infrastructure.saveDeploymentInfo(dep({ id: 'b', name: 'b', appType: 'wordpress', ownerId: 'ann', webRepo: 'bitnami/wordpress', webTag: '6' }));
     await startAppDeploy(d, { name: 'b', clusterId: 'c1', appType: 'wordpress', odooRepo: 'library/odoo', odooTag: '17' }, 'ann');
+    await settle('b');
     await startAppDeploy(d, { name: 'b', clusterId: 'c1', appType: 'wordpress', webRepo: 'bitnami/wordpress', webTag: '7' }, 'ann');
     expect(started().map((run) => [run.args.odooRepo, run.args.odooTag])).toEqual([['bitnami/wordpress', '6'], ['bitnami/wordpress', '6'], ['bitnami/wordpress', '7']]);
   });
@@ -261,26 +260,30 @@ describe('a vLLM deploy\'s tool calling', () => {
   });
 });
 
-describe('resolveOpenaiApiBaseUrl', () => {
-  const vllm = dep({ id: 'v', name: 'My Model', appType: 'vllm' });
-  const tabby = dep({ id: 't', name: 'Tabby 1', appType: 'tabbyapi' });
-
-  it('points Open WebUI and Hermes at the model on the same cluster named, by its in-cluster address', () => {
-    expect(resolveOpenaiApiBaseUrl(dep({ appType: 'openwebui', openWebuiTargetId: 'v' }), [vllm])).toBe('http://my-model-vllm.my-model.svc.cluster.local:8000/v1');
-    expect(resolveOpenaiApiBaseUrl(dep({ appType: 'hermes', hermesTargetId: 't' }), [tabby])).toBe('http://tabby-1-tabbyapi.tabby-1.svc.cluster.local:5000/v1');
-  });
-
-  it('points at nothing when there is no target, it is gone, on another cluster, or not a model server', () => {
-    const warn = (resolve: () => string | undefined) => resolve();
-    expect(resolveOpenaiApiBaseUrl(dep({ appType: 'openwebui' }), [vllm])).toBeUndefined();
-    expect(resolveOpenaiApiBaseUrl(dep({ appType: 'wordpress', openWebuiTargetId: 'v' }), [vllm])).toBeUndefined();
-    expect(resolveOpenaiApiBaseUrl(dep({ appType: 'openwebui', openWebuiTargetId: 'missing' }), [vllm])).toBeUndefined();
-    expect(resolveOpenaiApiBaseUrl(dep({ appType: 'openwebui', openWebuiTargetId: 'x' }), [dep({ id: 'x', appType: 'wordpress' })])).toBeUndefined();
-    expect(warn(() => resolveOpenaiApiBaseUrl(dep({ appType: 'openwebui', openWebuiTargetId: 'v', clusterId: 'other' }), [vllm]))).toBeUndefined();
-  });
-});
-
 describe('deployProjectBuild', () => {
+  it('does not deploy a build again that its app already runs, as a promotion retried after its deploy ended would', async () => {
+    const promoted = { id: 'p1', name: 'books', ownerId: 'ann', targetClusterId: 'c1' } as unknown as ProjectMetadata;
+    const built = { id: 'run-1', projectId: 'p1', commitSha: 'abc', imageTag: 'registry.local:5000/acme/books:abc123', status: 'succeeded', startedAt: 'x' } as unknown as PipelineRunMetadata;
+    const { deps: d, db, workflow, settle } = await deps();
+    await db.releases.savePipelineRunInfo(built);
+    const first = await deployProjectBuild(d, promoted, built);
+    await settle(first.deployment.id);
+    const again = await deployProjectBuild(d, promoted, built);
+    expect(again.workflowId).toBe(first.workflowId);
+    expect(workflow.start).toHaveBeenCalledTimes(1);
+  });
+
+  it('joins the deploy of the same build already under way, as a retried promotion does, starting nothing more', async () => {
+    const promoted = { id: 'p1', name: 'books', ownerId: 'ann', targetClusterId: 'c1' } as unknown as ProjectMetadata;
+    const built = { id: 'run-1', projectId: 'p1', commitSha: 'abc', imageTag: 'registry.local:5000/acme/books:abc123', status: 'succeeded', startedAt: 'x' } as unknown as PipelineRunMetadata;
+    const { deps: d, db, workflow } = await deps();
+    await db.releases.savePipelineRunInfo(built);
+    const first = await deployProjectBuild(d, promoted, built);
+    const again = await deployProjectBuild(d, promoted, built);
+    expect(again.workflowId).toBe(first.workflowId);
+    expect(workflow.start).toHaveBeenCalledTimes(1);
+  });
+
   const project = { id: 'p1', name: 'books', ownerId: 'ann', targetClusterId: 'c1', deployEnv: 'MODE=prod' } as unknown as ProjectMetadata;
   const run = { id: 'run-1', projectId: 'p1', commitSha: 'abc', imageTag: 'registry.local:5000/acme/books:abc123', status: 'succeeded', startedAt: 'x' } as unknown as PipelineRunMetadata;
 

@@ -260,8 +260,9 @@ export const DECISIONS: Decision[] = [
     words: [
       { at: '2026-11-06T17:34', text: '8 - we probably don\'t want to expose any login errors to the user as thats a security thing but we should report that somewhere probably' },
       { at: '2026-11-06T17:34', text: '15 - that all sounds like coding errors, showing it to the user is meaningless, are you asking not to fix it?' },
+      { at: '2026-12-09T18:27', text: 'go with b, but we need to make sure that doesn\'t happen' },
     ],
-    reading: 'Failures are recorded on the server; the person is told in plain words and never shown internals. A swallowed error is a coding error to fix, not a question.',
+    reading: 'Failures are recorded on the server; the person is told in plain words and never shown internals. A swallowed error is a coding error to fix, not a question. An ask Temporal refuses for good leaves the app or build in its real state and shows the refusal on the ask, with why, to withdraw or ask again; and each cause of such a refusal (a workflow not served on its queue, a grant that does not cover it, arguments the converter refuses) is a check that fails before a person meets it (owner, 2026-12-09).',
   },
   {
     id: 'no-silent-fallbacks',
@@ -647,6 +648,7 @@ export const DECISIONS: Decision[] = [
       { at: '2026-11-19T18:37', text: 'I don\'t want anymore waits on stuff, there has to be a better way to implement the provisioning than waiting, so yeah I guess build that but I think we need to actualy look at how these are all implemented so that its a socket like implementation vs a wait' },
       { at: '2026-11-19T19:05', asked: 'Some things Koala depends on can\'t tell it anything: a server order at the provider, an SSH port opening, public DNS answering', text: 'One visible prober (Recommended)' },
       { at: '2026-11-19T19:05', asked: 'Stopping something is a different case from waiting for it to be ready.', text: 'Process kill grace only (Recommended)' },
+      { at: '2026-12-09T04:14', text: 'delete waitUntil, unless there\'s actually a reason to use it, or pass in an event, I don\'t understand' },
     ],
     reading: 'Every wait in Koala and its tests is told by an event: a Kubernetes watch, a Temporal result or signal, a Mongo change stream, a socket event, a child process exiting or saying a line, a file event, a push to the browser. Each kind has one implementation used the same way in production and tests, and every wait also ends, saying why, the moment what it waits for can never come. The only asking left is one prober for outside services that cannot push (a provider order, an SSH port, public DNS, a registry, a model endpoint, a dependency coming back), paced by the one backoff and shown live under Needs attention. The only clock left is a child process\'s grace between SIGTERM and SIGKILL; a workflow stop waits on the workflow closing.',
   },
@@ -668,8 +670,13 @@ export const DECISIONS: Decision[] = [
       { at: '2026-11-24T00:58', text: 'well if the e2e works I guess we can' },
       { at: '2026-11-25T01:18', text: 'if we didn\'t touch it, and it passed last time, its ok to let it through' },
       { at: '2026-11-25T02:52', text: 'The coupler is part of the test framework, we aren\'t shipping it yet, 1 sounds ok' },
+      { at: '2026-12-09T15:50', text: 'A is fine, I don\'t want terraform files' },
+      { at: '2026-12-09T17:06', text: 'yes judge budgets in plain runs, do the audit' },
+      { at: '2026-12-09T17:19', text: 'yes add the lock, go ahead' },
+      { at: '2026-12-09T17:21', text: 'yes judge unit in the plain run only' },
+      { at: '2026-12-09T19:15', text: 'Ok that sounds alright, but maybe we should losen them untill we have baselines' },
     ],
-    reading: 'Tests run in five layers (unit, component, contract, container, VM), each with its own command, cheapest first, each only once the one below passed. A fault is caught at the cheapest layer that can catch it. Real things are used once, with a simulated workload. Each dependency has one implementation, used by production and tests alike with only what lies under it injected, and extended rather than copied. A workflow\'s decisions are pure functions tested at unit, and its Temporal calls are proven on the real Temporal dev server in few, balanced scenarios. Coupling judges logic, composition and dependency calls each by its own proof; confidence adds up across layers, the daily VM run\'s coverage included, and a proven sibling\'s shared path counts; no code is completely untested. The pyramid is enforced, each check failing the gate: a file names its layer, and a guard refuses it the moment it reaches past that layer (unit: nothing outside its process; component: the run\'s own Mongo, git, child processes and sockets, no k3s, Temporal, Docker or helm; container: only the one shared k3s and Temporal the layer hands it). Each layer has a per-test and a whole-layer time budget that fails when passed, fixed by moving a test down or sharing its setup and only ever lowered without the owner (unit 1 s a test and 2 min in all, component 10 s and 5 min, container 60 s and 15 min). New logic run only above unit is refused by the coupler until a unit test runs it. Until the unit layer has a baseline (owner, 2026-11-23), a unit test or the unit layer over its budget is printed, never failed; the other layers stay held. For the first hosting (owner, 2026-11-24, answering whether to keep what the coupler found that day as a baseline), the pyramid rule judges what changes after the commit it is moved to that day, provided the live suites pass on the commit shipped; what it found then (430 changed logic units run only above unit, 659 changed units no test runs, 164 new untested) is the test work list in ~/.claude/plans/coupling-work-list.md, worked down area by area. Only the innermost function holding a changed line counts as changed, and a file new since as a whole. What puts a process together (an area\'s wiring folder, each process\'s entry) is composition, proven once any test runs it for real; logic in it is pulled out and unit tested.',
+    reading: 'Tests run in five layers (unit, component, contract, container, VM), each with its own command, cheapest first, each only once the one below passed. A fault is caught at the cheapest layer that can catch it. Real things are used once, with a simulated workload. Each dependency has one implementation, used by production and tests alike with only what lies under it injected, and extended rather than copied. A workflow\'s decisions are pure functions tested at unit, and its Temporal calls are proven on the real Temporal dev server in few, balanced scenarios. Coupling judges logic, composition and dependency calls each by its own proof; confidence adds up across layers, the daily VM run\'s coverage included, and a proven sibling\'s shared path counts; no code is completely untested. The pyramid is enforced, each check failing the gate: a file names its layer, and a guard refuses it the moment it reaches past that layer (unit: nothing outside its process; component: the run\'s own Mongo, git, child processes and sockets, no k3s, Temporal, Docker or helm; container: only the one shared k3s and Temporal the layer hands it). Each layer has a per-test and a whole-layer speed budget (unit 1 s a test and 2 min in all, component 10 s and 5 min, container 60 s and 15 min; a file\'s shared setup in the dependency and container layers 120 s, owner 2026-12-09, the CDKTF CLI staying and no Terraform files written), fixed by moving a test down or sharing its setup and only ever lowered without the owner. Until each layer has a baseline, speed budgets are reported, never failed (owner, 2026-12-09, after timing failures that came from coverage instrumentation and machine load); unit\'s are measured in its plain run, since under coverage tests of 5 ms plain took up to 760 ms (owner, 2026-12-09). What fails a test, a hook, a layer\'s setup or a layer is a hang limit, so a hang fails live, naming itself. A layer\'s time is measured only by a run holding the one machine-wide lock for timed runs; a run waiting for it says which run holds it (owner, 2026-12-09). New logic run only above unit is refused by the coupler until a unit test runs it. For the first hosting (owner, 2026-11-24, answering whether to keep what the coupler found that day as a baseline), the pyramid rule judges what changes after the commit it is moved to that day, provided the live suites pass on the commit shipped; what it found then (430 changed logic units run only above unit, 659 changed units no test runs, 164 new untested) is the test work list in ~/.claude/plans/coupling-work-list.md, worked down area by area. Only the innermost function holding a changed line counts as changed, and a file new since as a whole. What puts a process together (an area\'s wiring folder, each process\'s entry) is composition, proven once any test runs it for real; logic in it is pulled out and unit tested.',
   },
   {
     id: 'audit-fix-approach',
@@ -900,9 +907,6 @@ export const DECISIONS: Decision[] = [
       { at: '2026-12-06T22:32', text: 'go with 1, fix it after hosting, don\'t stop on these kinda questions, do the recomended and we can revist after the release' },
     ],
     reading: 'Until root is hosted, a question like whether a test that swings with the network goes on the known-slow list now and is fixed after hosting is not stopped on: Claude does what it recommends, records it, and it is revisited after the release. Root\'s log collector test, which fetches promtail\'s chart from the internet on every run and so swings from 26 to 62 s, goes on the known-slow list until it pulls through the run\'s local caches.',
-    grows: [
-      { path: 'tests/tiers/slow.json', rule: '*', from: 7, to: 8 },
-    ],
   },
   {
     id: 'upgrade-gap-until-hosted',
@@ -1055,5 +1059,33 @@ export const DECISIONS: Decision[] = [
       { at: '2026-12-11T05:25', text: '1 - ok we can go back' },
     ],
     reading: 'A machine that root no longer knows, removed or its key revoked while it could not hear, uninstalls what the join put there and stops its service, as when root removes it while connected.',
+  },
+  {
+    id: 'work-in-pieces-by-concept',
+    subject: 'how the work is cut into pieces for agents',
+    terms: ['by concept', 'pieces'],
+    words: [
+      { at: '2026-12-10T04:27', text: "Yeah I like those are ok, but we want to make sure that we're doing it by concept and not area" },
+    ],
+    reading: 'Work is cut into small pieces, each one concept (a kind of wait, a state that must finish, one judge), carried across every area that holds it, product and tests together, never one piece per area or folder. Each piece is red first, reviewed once and merged often; a full gather under the timed-run lock confirms each batch of merged pieces. npm run refs runs one at a time behind a lock, so more agents may work at once.',
+  },
+
+  {
+    id: 'no-polling-baseline',
+    subject: 'no polling: new waits by polling are refused, the sites that exist are held in a baseline that only shrinks',
+    terms: ['no polling everything', 'delete waitUntil'],
+    words: [
+      { at: '2026-12-09T04:14', text: "delete waitUntil, unless there's actually a reason to use it, or pass in an event, I don't understand" },
+      { at: '2026-12-09T04:15', text: 'no polling everything should be and event, states have to finish one way or another' },
+    ],
+    reading: 'A lint rule, polling/no-polling, refuses setTimeout, a sleep or a delay in a loop, setInterval, an endless loop around a check, the imports of waitUntil, untilPolling and the old until helpers, kubectl wait with a timeout and helm --wait, and points to until(event). The sites that exist when the rule comes in are held in each workspace\'s suppressions, a count that only shrinks as each wait is made an event; one path is left for the one visible prober.',
+    grows: [
+      { path: 'apps/backend/eslint-suppressions.json', rule: 'polling/no-polling', from: 0, to: 259 },
+      { path: 'apps/frontend/eslint-suppressions.json', rule: 'polling/no-polling', from: 0, to: 67 },
+      { path: 'apps/local-agent/eslint-suppressions.json', rule: 'polling/no-polling', from: 0, to: 26 },
+      { path: 'packages/agent-engine/eslint-suppressions.json', rule: 'polling/no-polling', from: 0, to: 10 },
+      { path: 'packages/cdktf-infra/eslint-suppressions.json', rule: 'polling/no-polling', from: 0, to: 2 },
+      { path: 'packages/engine-core/eslint-suppressions.json', rule: 'polling/no-polling', from: 0, to: 9 },
+    ],
   },
 ];

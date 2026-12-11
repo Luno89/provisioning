@@ -13,6 +13,8 @@ export interface ReleasesStore extends AreaStore {
   watchReleaseWork(on: () => void): Watching;
   watchOdooReleases(on: (release: OdooRelease) => void): Watching;
   savePipelineRun(run: PipelineRunMetadata): Promise<void>;
+  deletePipelineRun(id: string): Promise<void>;
+  addPipelineRun(run: PipelineRunMetadata): Promise<boolean>;
   savePipelineRunInfo(run: PartialInfo<PipelineRunMetadata>): Promise<PipelineRunMetadata>;
   getOdooReleases(ownerId: string, projectId?: string): Promise<OdooRelease[]>;
   saveOdooRelease(release: OdooRelease): Promise<void>;
@@ -63,6 +65,21 @@ export class MongoReleasesStore implements ReleasesStore {
 
   async savePipelineRun(run: PipelineRunMetadata): Promise<void> {
     await put(this.pipelineRuns, run);
+  }
+
+  async addPipelineRun(run: PipelineRunMetadata): Promise<boolean> {
+    const { _id, ...rest } = toDoc(run);
+    try {
+      await this.pipelineRuns.insertOne({ ...rest, _id: run.id });
+      return true;
+    } catch (err) {
+      if ((err as { code?: unknown }).code === 11000) return false;
+      throw err;
+    }
+  }
+
+  async deletePipelineRun(id: string): Promise<void> {
+    await this.pipelineRuns.deleteOne({ _id: id });
   }
 
   async savePipelineRunInfo(run: PartialInfo<PipelineRunMetadata>): Promise<PipelineRunMetadata> {

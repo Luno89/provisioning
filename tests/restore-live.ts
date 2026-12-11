@@ -9,10 +9,11 @@ import { k3sMirror, type K3sMirror } from './lib/k3s-mirror.js';
 import { findFreePort, type DisposableVm } from './lib/disposable-vm.js';
 import { LAB_CA, LAB_DOMAIN, ROOT_REPO, ROOT_URL, temporalCli } from './lib/release-lab.js';
 import { inVm, labSide, sh, sshArgs, standUpRoot, type StoodUp } from './lib/lab-root.js';
-import { answeringIn, answersThrough, nodePortsOf, probeCommand } from './lib/node-ports.js';
+import { answeringIn, answersThrough, connectCommand, nodePortsOf, probeCommand } from './lib/node-ports.js';
 import { restoreRunNames, restoreRunStamp } from './lib/restore-lab.js';
 import { mailCheckFrom } from '../apps/backend/src/platform/lib/mail-reputation.js';
 import { until, waiting } from './lib/until.js';
+import { readyAt } from '../apps/backend/src/platform/testing/ready-at.js';
 import { labFetch } from './lib/lab-fetch.js';
 import { type Hop } from './lib/handoff.js';
 import { browsing } from './lib/browsing.js';
@@ -167,12 +168,10 @@ async function main(): Promise<void> {
   assert.ok(nodePorts.length > 0, 'root\'s cluster has no node ports to probe');
   const meshIp = (await sh(first.vm, 'tailscale ip -4')).trim().split('\n')[0]!;
   const inside = async (address: string) => answeringIn(await sh(first.vm, probeCommand(address, nodePorts.map((entry) => entry.port))));
-  const onLoopback = await until('one of root\'s node ports answering on its own loopback, root having just booted', async () => {
-    const open = await inside('127.0.0.1');
-    if (open.length > 0) return open;
-    const pods = (await sh(first.vm, `${kubectl} get pods -A --no-headers -o custom-columns=NAME:.metadata.name,PHASE:.status.phase`)).trim().split('\n').join('; ');
-    return waiting(`none of ${nodePorts.map((entry) => `${entry.service}:${entry.port}`).join(', ')} answers yet; root's pods: ${pods}`);
-  }, () => first.vm.gone());
+  await until('the first root saying it is ready, its cluster\'s node ports among what it waits on', readyAt(labSide(first.tlsPort, firstCa), 'the first root'), () => first.vm.gone());
+  const taking = answeringIn(await sh(first.vm, connectCommand('127.0.0.1', nodePorts.map((entry) => entry.port))));
+  assert.deepEqual(taking, nodePorts.map((entry) => entry.port), 'root said it is ready while some of its node ports take no connection on its own loopback');
+  const onLoopback = await inside('127.0.0.1');
   assert.deepEqual(await inside(meshIp), onLoopback, 'root\'s node ports do not answer on its mesh address as they do on its loopback');
   const forwards = new Map<number, number>();
   for (const port of onLoopback) {
@@ -192,8 +191,8 @@ async function main(): Promise<void> {
   }, () => first.vm.gone());
   note(`without it, ${exposed.join(', ')} answered this computer through the VM's own address`);
   await sh(first.vm, `cd ${REPO_DIR} && sudo LAB=1 bash scripts/root-node/harden-host.sh`);
-  const settled = await sh(first.vm, `cd ${REPO_DIR} && sudo bash scripts/root-node/k3s.sh`);
-  assert.match(settled, /k3s restarted to take its new settings/, `k3s.sh did not write the node port setting back:\n${settled.slice(-1500)}`);
+  const settled = await sh(first.vm, `cd ${REPO_DIR} && sudo bash scripts/root-node/k3s.sh && sudo npx tsx apps/backend/src/scripts/root-k3s.ts`);
+  assert.match(settled, /k3s stopped to take its new settings/, `k3s.sh did not write the node port setting back:\n${settled.slice(-1500)}`);
   await until('root\'s node ports to close to the outside again', async () => {
     const open = await fromOutside();
     return open.length === 0 ? true : waiting(`node ports ${open.join(', ')} still answer from outside`);
@@ -202,7 +201,7 @@ async function main(): Promise<void> {
     const [loopback, mesh] = await Promise.all([inside('127.0.0.1'), inside(meshIp)]);
     return loopback.length === onLoopback.length && mesh.length === onLoopback.length ? true : waiting(`${loopback.length} of ${onLoopback.length} answer on loopback, ${mesh.length} on the mesh`);
   }, () => first.vm.gone());
-  note('k3s.sh wrote the setting back and restarted k3s: nothing answers from outside, everything answers on loopback and the mesh');
+  note('k3s.sh wrote the setting back and root\'s k3s step started k3s again: nothing answers from outside, everything answers on loopback and the mesh');
 
   const mailRun = await mailChecked;
   if ('error' in mailRun) throw mailRun.error;
@@ -257,10 +256,7 @@ async function main(): Promise<void> {
   note(`restore.sh took ${minutes(restored)}`);
   const secondCa = join(work, 'restore-second-restored-ca.crt');
   writeFileSync(secondCa, await sh(second.vm, `sudo cat ${LAB_CA}`));
-  await until('the restored root answering through its Caddy', async () => {
-    const status = (await https(second.tlsPort, secondCa, '/api/identity/keys')).status;
-    return status === 200 ? true : waiting(`HTTP ${status} through its Caddy`);
-  }, () => second.vm.gone());
+  await until('the restored root saying it is ready', readyAt(labSide(second.tlsPort, secondCa), 'the restored root'), () => second.vm.gone());
 
   step('the restored root is the first one: the same certificate authority, account, machine, mesh and history');
   const throughFirstCa = await https(second.tlsPort, firstCa, '/api/identity/keys');

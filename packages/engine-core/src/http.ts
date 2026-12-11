@@ -1,6 +1,6 @@
 import http from 'node:http';
 import https from 'node:https';
-import type { LookupFunction } from 'node:net';
+import { connect, type LookupFunction } from 'node:net';
 import type { Duplex } from 'node:stream';
 import { Agent, setGlobalDispatcher } from 'undici';
 
@@ -56,6 +56,14 @@ class ConnectLimitedHttps extends https.Agent {
   override createConnection(...args: Parameters<https.Agent['createConnection']>): Duplex {
     return limitConnect(super.createConnection(...args) as Duplex, this.connectMs, 'secureConnect');
   }
+}
+
+export function takesConnection(host: string, port: number, connectMs = CONNECT_MS): Promise<void> {
+  return new Promise((took, refused) => {
+    const socket = limitConnect(connect({ host, port }), connectMs, 'connect');
+    socket.once('connect', () => { socket.destroy(); took(); });
+    socket.once('error', refused);
+  });
 }
 
 export function connectLimitedAgents(connectMs = CONNECT_MS): { httpAgent: http.Agent; httpsAgent: https.Agent } {

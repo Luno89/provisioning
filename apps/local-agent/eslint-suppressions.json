@@ -1,4 +1,9 @@
 {
+  "src/acp-script-agent.ts": {
+    "polling/no-polling": {
+      "count": 2
+    }
+  },
   "src/acp-session.ts": {
     "no-restricted-syntax": {
       "count": 1
@@ -9,13 +14,44 @@
       "count": 3
     }
   },
+  "src/agent-program.integration.test.ts": {
+    "polling/no-polling": {
+      "count": 5
+    }
+  },
+  "src/agent-work.integration.test.ts": {
+    "polling/no-polling": {
+      "count": 3
+    }
+  },
+  "src/device-worker-follow.integration.test.ts": {
+    "polling/no-polling": {
+      "count": 1
+    }
+  },
+  "src/device-worker.integration.test.ts": {
+    "polling/no-polling": {
+      "count": 1
+    }
+  },
+  "src/engine-worker-tls.integration.test.ts": {
+    "polling/no-polling": {
+      "count": 1
+    }
+  },
   "src/engine-worker.ts": {
     "no-restricted-syntax": {
+      "count": 1
+    },
+    "polling/no-polling": {
       "count": 1
     }
   },
   "src/external-agents.ts": {
     "no-restricted-syntax": {
+      "count": 1
+    },
+    "polling/no-polling": {
       "count": 1
     }
   },
@@ -24,14 +60,37 @@
       "count": 1
     }
   },
+  "src/join/follow-install.ts": {
+    "polling/no-polling": {
+      "count": 1
+    }
+  },
   "src/join/join.ts": {
     "no-restricted-syntax": {
       "count": 2
     }
   },
+  "src/local-mcp.ts": {
+    "polling/no-polling": {
+      "count": 1
+    }
+  },
+  "src/machine-cluster.ts": {
+    "polling/no-polling": {
+      "count": 1
+    }
+  },
+  "src/machine-key.ts": {
+    "polling/no-polling": {
+      "count": 1
+    }
+  },
   "src/self-update.ts": {
     "no-restricted-syntax": {
       "count": 2
+    },
+    "polling/no-polling": {
+      "count": 1
     }
   },
   "src/terminal-ask.ts": {

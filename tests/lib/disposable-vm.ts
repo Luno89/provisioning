@@ -12,7 +12,7 @@
  * Requires `qemu-kvm`, `cloud-utils` (cloud-localds), and `genisoimage` to be installed, and
  * /dev/kvm to be accessible — fails fast with a clear message otherwise.
  */
-import { untilFileSays } from './watch-file.js';
+import { untilFileSays } from '@koala/environments/testing/watch-file';
 import { spawn } from 'child_process';
 import { succeeded, type Followed } from '@koala/engine-core/processes';
 import { here } from './processes.js';

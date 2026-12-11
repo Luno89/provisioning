@@ -7,7 +7,8 @@ import { KUBE_TOOLS } from '@koala/provision';
 import { encryptValue, type ClusterMetadata, type DependencyReporter, type Processes, type Streams } from '../../platform/index.js';
 import { startedMachine } from '../lib/cluster-places.js';
 import { MemoryInfrastructureStore } from '../testing/memory-store.js';
-import { ClusterAccess, clusterAccessFrom, clusterAccessOfKubeconfig, ownClusterAnswers, runnersByRecord, type ClusterAccessDeps } from './ClusterAccess.js';
+import { failureOf } from '@koala/engine-core/failures';
+import { ClusterAccess, clusterAccessFrom, clusterAccessOfKubeconfig, ownClusterAnswers, rootClusterAnswers, runnersByRecord, type ClusterAccessDeps } from './ClusterAccess.js';
 
 const spawned = vi.hoisted(() => ({ runs: [] as Array<{ command: string; args: readonly string[] }> }));
 
@@ -22,6 +23,17 @@ const OK = { code: 0, stdout: 'ok', stderr: '' };
 
 const cluster = (overrides: Partial<ClusterMetadata>): ClusterMetadata =>
   ({ id: 'machine-dev2', name: 'machine-dev2', provider: 'machine', machineId: 'dev2', status: 'healthy', ownerId: 'owner', createdAt: 't', ...overrides }) as ClusterMetadata;
+
+function hearing(): { heard: string[]; dependencies: DependencyReporter } {
+  const heard: string[] = [];
+  return {
+    heard,
+    dependencies: {
+      failed: (dependency, err) => { heard.push(`${dependency} failed: ${(err as Error).message}`); return err; },
+      answered: (dependency) => { heard.push(`${dependency} answered`); },
+    },
+  };
+}
 
 async function door(overrides: Partial<ClusterAccessDeps> = {}, records: ClusterMetadata[] = []) {
   const store = new MemoryInfrastructureStore();
@@ -181,11 +193,7 @@ describe('ClusterAccess: how this Koala\'s own cluster answers', () => {
   const REFUSED = 'The connection to the server 10.43.0.1:443 was refused - did you specify the right host or port?';
 
   it('tells its dependency states each time its own cluster answers or fails a command, and nothing of a machine\'s', async () => {
-    const heard: string[] = [];
-    const dependencies: DependencyReporter = {
-      failed: (dependency, err) => { heard.push(`${dependency} failed: ${(err as Error).message}`); return err; },
-      answered: (dependency) => { heard.push(`${dependency} answered`); },
-    };
+    const { heard, dependencies } = hearing();
     const { access, processes } = await door({ serviceAccount: account }, [cluster({ kubeconfigEnc: encryptValue(ADMIN, KEY) })]);
     access.reportTo(dependencies);
     await access.kubectl(access.own(), ['get', 'pods']);
@@ -203,6 +211,54 @@ describe('ClusterAccess: how this Koala\'s own cluster answers', () => {
     expect(processes.run.mock.calls.at(-1)?.[0].args.slice(2)).toEqual(['get', '--raw', '/readyz']);
     processes.run.mockResolvedValueOnce({ code: 1, stdout: '', stderr: REFUSED });
     await expect(ownClusterAnswers(access)()).rejects.toThrow(REFUSED);
+  });
+});
+
+describe('ClusterAccess: how root\'s own cluster answers', () => {
+  const SERVICES = JSON.stringify({ items: [
+    { metadata: { namespace: 'traefik', name: 'traefik' }, spec: { type: 'LoadBalancer', ports: [{ nodePort: 32029, protocol: 'TCP' }, { nodePort: 30565, protocol: 'TCP' }] } },
+    { metadata: { namespace: 'default', name: 'kubernetes' }, spec: { type: 'ClusterIP', ports: [{ protocol: 'TCP' }] } },
+  ] });
+  const NOT_READY = '[-]etcd failed: reason withheld\nreadyz check failed';
+  const refusedOn = (port: number) => Object.assign(new Error(`connect ECONNREFUSED 127.0.0.1:${port}`), { code: 'ECONNREFUSED' });
+
+  async function rootDoor() {
+    const opened = await door({ here: { root: true }, rootKubeconfig: '/var/lib/koala/root.kubeconfig' });
+    opened.processes.run.mockImplementation(async (run) => (run.args.includes('/readyz') ? OK : { code: 0, stdout: SERVICES, stderr: '' }));
+    return opened;
+  }
+
+  it('is checked by its API server saying it is ready and each of its node ports taking a connection on root\'s loopback', async () => {
+    const { access, processes } = await rootDoor();
+    const asked: string[] = [];
+    await rootClusterAnswers(access, async (host, port) => { asked.push(`${host}:${port}`); })();
+    expect(processes.run.mock.calls.map(([run]) => run.args.slice(2))).toEqual([['get', '--raw', '/readyz'], ['get', 'services', '--all-namespaces', '-o', 'json']]);
+    expect(asked).toEqual(['127.0.0.1:30565', '127.0.0.1:32029']);
+  });
+
+  it('is down while its API server is ready and a node port takes no connection, naming each such port, and the check is tried again', async () => {
+    const { access } = await rootDoor();
+    const failed = await rootClusterAnswers(access, async (_host, port) => { if (port === 32029) throw refusedOn(port); })().catch((err: unknown) => err);
+    expect((failed as Error).message).toBe('root\'s node ports take no connection on its loopback yet: traefik/traefik:32029 (connect ECONNREFUSED 127.0.0.1:32029)');
+    expect(failureOf(failed).kind).toBe('temporary');
+  });
+
+  it('is down when its API server is not ready, and asks none of its node ports', async () => {
+    const { access, processes } = await rootDoor();
+    processes.run.mockResolvedValueOnce({ code: 1, stdout: '', stderr: NOT_READY });
+    const asked: number[] = [];
+    await expect(rootClusterAnswers(access, async (_host, port) => { asked.push(port); })()).rejects.toThrow(NOT_READY);
+    expect(asked).toEqual([]);
+  });
+
+  it('tells its dependency states each time a command on root\'s cluster fails, and never that one answered, since no command shows its node ports', async () => {
+    const { heard, dependencies } = hearing();
+    const { access, processes } = await door({ here: { root: true }, rootKubeconfig: '/var/lib/koala/root.kubeconfig' });
+    access.reportTo(dependencies);
+    await access.kubectl(access.own(), ['get', 'pods']);
+    processes.run.mockResolvedValueOnce({ code: 1, stdout: '', stderr: 'The connection to the server 127.0.0.1:6443 was refused - did you specify the right host or port?' });
+    await expect(access.kubectl(access.own(), ['get', 'pods'])).rejects.toThrow('refused');
+    expect(heard).toEqual(['cluster failed: The connection to the server 127.0.0.1:6443 was refused - did you specify the right host or port?']);
   });
 });
 

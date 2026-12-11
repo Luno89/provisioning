@@ -23,7 +23,7 @@ export function wireMachineAccounts(deps: {
   io: Pick<SocketServer, 'of'>;
   db: Pick<Database, 'machines'>;
   clients: Pick<MachineClients, 'machineCaller' | 'keyReplacement'>;
-  accounts: () => Pick<MachineAccounts, 'seen' | 'joinFinished' | 'recordMeshIp' | 'koalaFor' | 'deliverKoala' | 'uninstalled' | 'wentOff' | 'keyReplaced'>;
+  accounts: () => Pick<MachineAccounts, 'seen' | 'joinFinished' | 'recordMeshIp' | 'koalaFor' | 'deliverKoala' | 'deliverWanted' | 'uninstalled' | 'wentOff' | 'keyReplaced'>;
   installs: () => Pick<KoalaInstalls, 'connected'>;
   dependencies: Pick<DependencyStates, 'whenAnswering'>;
   now?: (() => Date) | undefined;
@@ -130,6 +130,7 @@ export function wireMachineAccounts(deps: {
         console.warn(`[machines] ${deviceId}: it uninstalled, but root could not forget it: ${err.message}; root tries again once what failed answers`);
       });
   };
+  deps.dependencies.whenAnswering('temporal', () => deps.accounts().deliverWanted().catch((err: Error) => console.warn(`[machines] Koala asked for while Temporal was down is put on its machine at the machine's next report: ${err.message}`)));
   for (const dependency of ['mongo', 'temporal'] as const) {
     deps.dependencies.whenAnswering(dependency, () => {
       for (const [deviceId, { socket, problem }] of [...unforgotten]) forget(socket, deviceId, problem);

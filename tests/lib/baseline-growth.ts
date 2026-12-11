@@ -14,6 +14,8 @@ export const SUPPRESSION_FILES = [
   'packages/cdktf-infra',
   'packages/context-engine',
   'packages/engine-core',
+  'packages/environments',
+  'packages/provision',
 ].map((workspace) => `${workspace}/eslint-suppressions.json`);
 
 export function flattenSuppressions(suppressions: Suppressions): Baseline {
@@ -28,7 +30,6 @@ export const STAGED: ReadonlyArray<{ path: string; by: 'rule' | 'total'; flat?: 
   ...SUPPRESSION_FILES.map((path) => ({ path, by: 'rule' as const, flat: true as const })),
   { path: 'tests/copies/baseline.json', by: 'rule' },
   { path: 'tests/coupling/untested.json', by: 'total' },
-  { path: 'tests/tiers/slow.json', by: 'total' },
 ];
 
 const sum = (baseline: Baseline): number => Object.values(baseline).reduce((total, count) => total + count, 0);

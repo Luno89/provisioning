@@ -1,4 +1,5 @@
 import type { Router } from 'express';
+import type { DependencyId } from './dependencies.js';
 import type { GpuWithoutDriver, MachineGpu } from '@koala/engine-core';
 import type { ClientPublicJwk } from '@koala/engine-core/root-client';
 import { DNS_PROVIDER_NAMES, type DnsProviderName } from '../../infrastructure/lib/dns-providers.js';
@@ -89,6 +90,30 @@ export interface AppSettings extends RequestedAppSettings {
   verdaccioStorage?: string;
 }
 
+export type AppJobAction = 'app-deploy' | 'app-resize' | 'app-sync-config' | 'app-destroy';
+
+export interface AskWaiting {
+  dependency: DependencyId;
+  name: string;
+  since: string;
+  reason: string;
+}
+
+export interface AppJobAsk {
+  action: AppJobAction;
+  generation: number;
+  at: string;
+  logPath: string;
+  newStorage?: Record<string, string> | undefined;
+  waiting?: AskWaiting | undefined;
+  refused?: AskRefused | undefined;
+}
+
+export interface AskRefused {
+  why: string;
+  at: string;
+}
+
 export interface DeploymentMetadata extends AppSettings {
   id: string;
   failure?: string | undefined;
@@ -135,7 +160,9 @@ export interface DeploymentMetadata extends AppSettings {
   vpnConfig?: string;
   vpnDedicatedIp?: string;
   temporalWorkflowId?: string;
-  followedFor?: { workflowId: string; action: 'app-resize' | 'app-sync-config'; newStorage?: Record<string, string> | undefined } | undefined;
+  followedFor?: { workflowId: string; action: AppJobAction; newStorage?: Record<string, string> | undefined } | undefined;
+  generation?: number;
+  asked?: AppJobAsk | undefined;
   lastSyncedAt?: string;
   llmApi?: { port: number; serviceSuffix?: string; apiPath?: string; model?: string };
   openWebuiTargetId?: string;
@@ -233,7 +260,7 @@ export interface LocalAgentDeviceMetadata {
   manualAgents?: ManualMachineAgent[] | undefined;
   agentBundle?: string | undefined;
   agentUpdate?: AgentUpdateReport | undefined;
-  koalaWanted?: { name: string } | undefined;
+  koalaWanted?: { name: string; at?: string | undefined; waiting?: AskWaiting | undefined } | undefined;
   koalaRefused?: { reason: string; at: string } | undefined;
   removal?: { startedAt: string } | undefined;
   offSince?: string | undefined;
@@ -285,6 +312,9 @@ export interface PipelineRunMetadata {
   releaseRefused?: string;
   releaseSkipped?: string;
   releaseHeld?: string;
+  attempt?: number | undefined;
+  waiting?: AskWaiting | undefined;
+  refused?: AskRefused | undefined;
   [key: string]: unknown;
 }
 

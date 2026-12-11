@@ -51,8 +51,8 @@ export interface Actions {
   koala: 'set-up-again';
   account: 'remove' | 'see-sessions';
   cluster: 'see' | 'deploy-to' | 'see-everything' | 'change' | 'delete';
-  deployment: 'see' | 'change' | 'use';
-  project: 'see' | 'propose' | 'change' | 'see-secrets' | 'see-env';
+  deployment: 'see' | 'change' | 'use' | 'run';
+  project: 'see' | 'propose' | 'change' | 'build' | 'promote' | 'see-secrets' | 'see-env';
   record: 'see' | 'change';
   workflow: 'see' | 'cancel';
 }
@@ -112,11 +112,14 @@ export const PERMISSIONS: { readonly [K in ResourceKind]: { readonly [A in Actio
     see: OWN('Deployment not found'),
     change: OWN('Deployment not found'),
     use: OWN('Deployment not found'),
+    run: { who: ['owner'], hidden: false, said: 'Only the owner can deploy, resize, change or remove this app.' },
   },
   project: {
     see: OWN('Project not found'),
     propose: { who: ['owner'], hidden: false, said: 'Only the owner can propose changes to this project.' },
     change: { who: ['owner'], hidden: false, said: 'Only the owner can change this project.' },
+    build: { who: ['owner'], hidden: false, said: 'Only the owner can build this project.' },
+    promote: { who: ['owner'], hidden: false, said: 'Only the owner can put this project\'s builds live.' },
     'see-secrets': { who: ['owner'], hidden: false, said: 'Only the owner can see this project\'s secrets.' },
     'see-env': { who: ['owner'], hidden: false, said: 'Only the owner can see this project\'s environment.' },
   },

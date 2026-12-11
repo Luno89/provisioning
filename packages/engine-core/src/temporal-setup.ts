@@ -70,9 +70,13 @@ export async function onceNamespaceKnown(add: () => Promise<void>, namespace: st
     try {
       return await add();
     } catch (err) {
-      if (!notFound(err)) throw err;
+      if (notFound(err)) say(`waiting for Temporal's frontend to know the namespace ${namespace} it registered, to add the search attributes Koala uses`);
+      else {
+        const failure = failureOf(err);
+        if (failure.kind === 'final') throw err;
+        say(`waiting to add the search attributes Koala uses to Temporal's namespace ${namespace}: ${failure.reason}`);
+      }
     }
-    say(`waiting for Temporal's frontend to know the namespace ${namespace} it registered, to add the search attributes Koala uses`);
     await again.after();
   }
 }

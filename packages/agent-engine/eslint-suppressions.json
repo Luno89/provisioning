@@ -1,4 +1,19 @@
 {
+  "src/model/model-call.ts": {
+    "polling/no-polling": {
+      "count": 5
+    }
+  },
+  "src/model/model-rate-limiter.ts": {
+    "polling/no-polling": {
+      "count": 2
+    }
+  },
+  "src/procedure/groups.ts": {
+    "polling/no-polling": {
+      "count": 1
+    }
+  },
   "src/procedure/machine-choice.ts": {
     "no-restricted-syntax": {
       "count": 1

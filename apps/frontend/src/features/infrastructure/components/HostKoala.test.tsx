@@ -1,10 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
 import { useShellStore } from '../../platform'
 import * as ordersApi from '../api/server-orders'
 import * as vpsApi from '../api/vps-catalog'
+import { DEBOUNCE_MS } from '../../../shared/lib/use-debounce'
 import { HostKoala, OrderDetail, QuoteCard, SignInChoices, ZoneLine } from './HostKoala'
 
 vi.mock('../api/server-orders', async (importOriginal) => ({
@@ -20,6 +21,26 @@ vi.mock('../api/server-orders', async (importOriginal) => ({
   listRootSignInProviders: vi.fn(),
 }))
 vi.mock('../api/vps-catalog', async (importOriginal) => ({ ...(await importOriginal<typeof vpsApi>()), getVpsCatalog: vi.fn() }))
+
+const fillTheOrder = (): void => {
+  fireEvent.change(document.getElementById('host-koala-plan')!, { target: { value: 'ovh:vps-2027-model2' } })
+  fireEvent.change(document.getElementById('host-koala-datacenter')!, { target: { value: 'SYD' } })
+  fireEvent.change(document.getElementById('host-koala-domain')!, { target: { value: 'nowrinkles.dev' } })
+  fireEvent.change(document.getElementById('host-koala-ingress')!, { target: { value: 'nowrinkles.app' } })
+  fireEvent.change(document.getElementById('host-koala-email')!, { target: { value: 'me@example.com' } })
+}
+
+async function withTypingSettled(test: (typed: (typing: () => void) => Promise<void>) => Promise<void>): Promise<void> {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true })
+  try {
+    await test(async (typing) => {
+      typing()
+      await act(async () => { await vi.advanceTimersByTimeAsync(DEBOUNCE_MS) })
+    })
+  } finally {
+    vi.useRealTimers()
+  }
+}
 
 const order: ordersApi.ServerOrder = {
   id: 'o1', provider: 'ovh', purpose: 'root', subsidiary: 'AU', planCode: 'vps-2027-model2', planLabel: 'VPS-2 2027', datacenter: 'SYD',
@@ -119,54 +140,52 @@ describe('the page', () => {
     vi.mocked(ordersApi.quoteServer).mockResolvedValue(order)
     wrap(<HostKoala />)
     await screen.findByRole('option', { name: /VPS-2 2027/ })
-    fireEvent.change(document.getElementById('host-koala-plan')!, { target: { value: 'ovh:vps-2027-model2' } })
-    fireEvent.change(document.getElementById('host-koala-datacenter')!, { target: { value: 'SYD' } })
-    fireEvent.change(document.getElementById('host-koala-domain')!, { target: { value: 'nowrinkles.dev' } })
-    fireEvent.change(document.getElementById('host-koala-ingress')!, { target: { value: 'nowrinkles.app' } })
-    fireEvent.change(document.getElementById('host-koala-email')!, { target: { value: 'me@example.com' } })
+    fillTheOrder()
     fireEvent.click(screen.getByRole('button', { name: 'Price it' }))
     await waitFor(() => expect(ordersApi.quoteServer).toHaveBeenCalledWith({ planCode: 'vps-2027-model2', planLabel: 'VPS-2 2027', datacenter: 'SYD', domain: 'nowrinkles.dev', ingressDomain: 'nowrinkles.app', acmeEmail: 'me@example.com' }))
     expect(ordersApi.buyServer).not.toHaveBeenCalled()
   })
 
   it('asks who serves both domains\' DNS once the operator stops typing, and shows each zone\'s provider', async () => {
-    vi.mocked(ordersApi.listServerOrders).mockResolvedValue([])
-    vi.mocked(vpsApi.getVpsCatalog).mockResolvedValue({ offers: [], sources: [], fetchedAt: 'x' })
-    vi.mocked(ordersApi.checkZones).mockResolvedValue([
-      { zone: 'nowrinkles.dev', nameservers: ['a.ns.cloudflare.com'], provider: 'cloudflare', label: 'Cloudflare DNS', credentials: true },
-      { zone: 'nowrinkles.app', nameservers: ['a.ns.porkbun.com'], provider: 'porkbun', label: 'Porkbun DNS', credentials: false, setup: 'Turn on API Access.' },
-    ])
-    wrap(<HostKoala />)
-    fireEvent.change(document.getElementById('host-koala-domain')!, { target: { value: 'NoWrinkles.dev ' } })
-    fireEvent.change(document.getElementById('host-koala-ingress')!, { target: { value: 'nowrinkles.app' } })
-    expect((await screen.findByTestId('zone-nowrinkles.app', {}, { timeout: 3000 })).textContent).toContain('Porkbun DNS, no credentials stored. Turn on API Access.')
-    expect(screen.getByTestId('zone-nowrinkles.dev').textContent).toContain('Cloudflare DNS, credentials stored')
-    expect(ordersApi.checkZones).toHaveBeenCalledTimes(1)
-    expect(ordersApi.checkZones).toHaveBeenCalledWith(['nowrinkles.dev', 'nowrinkles.app'])
+    await withTypingSettled(async (typingSettled) => {
+      vi.mocked(ordersApi.listServerOrders).mockResolvedValue([])
+      vi.mocked(vpsApi.getVpsCatalog).mockResolvedValue({ offers: [], sources: [], fetchedAt: 'x' })
+      vi.mocked(ordersApi.checkZones).mockResolvedValue([
+        { zone: 'nowrinkles.dev', nameservers: ['a.ns.cloudflare.com'], provider: 'cloudflare', label: 'Cloudflare DNS', credentials: true },
+        { zone: 'nowrinkles.app', nameservers: ['a.ns.porkbun.com'], provider: 'porkbun', label: 'Porkbun DNS', credentials: false, setup: 'Turn on API Access.' },
+      ])
+      wrap(<HostKoala />)
+      await typingSettled(() => {
+        fireEvent.change(document.getElementById('host-koala-domain')!, { target: { value: 'NoWrinkles.dev ' } })
+        fireEvent.change(document.getElementById('host-koala-ingress')!, { target: { value: 'nowrinkles.app' } })
+      })
+      expect((await screen.findByTestId('zone-nowrinkles.app')).textContent).toContain('Porkbun DNS, no credentials stored. Turn on API Access.')
+      expect(screen.getByTestId('zone-nowrinkles.dev').textContent).toContain('Cloudflare DNS, credentials stored')
+      expect(ordersApi.checkZones).toHaveBeenCalledTimes(1)
+      expect(ordersApi.checkZones).toHaveBeenCalledWith(['nowrinkles.dev', 'nowrinkles.app'])
+    })
   })
 
   it('offers every sign-in provider the backend describes, with root\'s redirect URI, and sends those given with the quote', async () => {
-    vi.mocked(ordersApi.listServerOrders).mockResolvedValue([])
-    vi.mocked(vpsApi.getVpsCatalog).mockResolvedValue({
-      offers: [{ id: 'ovh:vps-2027-model2', provider: 'ovh', planId: 'vps-2027-model2', label: 'VPS-2 2027', vcpu: 4, cpuType: 'shared', arch: 'x86', ramGb: 8, diskGb: 75, priceMonthly: 14, currency: 'AUD', taxIncluded: false, hourlyBilling: false, locations: ['SYD'], pricePerGbRam: 1.75 }],
-      sources: [], fetchedAt: 'x',
+    await withTypingSettled(async (typingSettled) => {
+      vi.mocked(ordersApi.listServerOrders).mockResolvedValue([])
+      vi.mocked(vpsApi.getVpsCatalog).mockResolvedValue({
+        offers: [{ id: 'ovh:vps-2027-model2', provider: 'ovh', planId: 'vps-2027-model2', label: 'VPS-2 2027', vcpu: 4, cpuType: 'shared', arch: 'x86', ramGb: 8, diskGb: 75, priceMonthly: 14, currency: 'AUD', taxIncluded: false, hourlyBilling: false, locations: ['SYD'], pricePerGbRam: 1.75 }],
+        sources: [], fetchedAt: 'x',
+      })
+      vi.mocked(ordersApi.quoteServer).mockResolvedValue(order)
+      wrap(<HostKoala />)
+      await screen.findByRole('option', { name: /VPS-2 2027/ })
+      expect(await screen.findByTestId('sign-in-sso')).toBeTruthy()
+      expect(screen.getByText('A provider added later')).toBeTruthy()
+      await typingSettled(fillTheOrder)
+      expect((await screen.findByTestId('redirect-google')).textContent).toBe('https://app.nowrinkles.dev/api/auth/provider/google/callback')
+      fireEvent.change(document.getElementById('host-koala-sign-in-google-clientId')!, { target: { value: 'google-id' } })
+      fireEvent.change(document.getElementById('host-koala-sign-in-google-clientSecret')!, { target: { value: 'google-fake-secret' } })
+      expect((document.getElementById('host-koala-sign-in-google-clientSecret') as HTMLInputElement).type).toBe('password')
+      fireEvent.click(screen.getByRole('button', { name: 'Price it' }))
+      await waitFor(() => expect(ordersApi.quoteServer).toHaveBeenCalledWith(expect.objectContaining({ signIn: [{ id: 'google', values: { clientId: 'google-id', clientSecret: 'google-fake-secret' } }] })))
     })
-    vi.mocked(ordersApi.quoteServer).mockResolvedValue(order)
-    wrap(<HostKoala />)
-    await screen.findByRole('option', { name: /VPS-2 2027/ })
-    expect(await screen.findByTestId('sign-in-sso')).toBeTruthy()
-    expect(screen.getByText('A provider added later')).toBeTruthy()
-    fireEvent.change(document.getElementById('host-koala-plan')!, { target: { value: 'ovh:vps-2027-model2' } })
-    fireEvent.change(document.getElementById('host-koala-datacenter')!, { target: { value: 'SYD' } })
-    fireEvent.change(document.getElementById('host-koala-domain')!, { target: { value: 'nowrinkles.dev' } })
-    fireEvent.change(document.getElementById('host-koala-ingress')!, { target: { value: 'nowrinkles.app' } })
-    fireEvent.change(document.getElementById('host-koala-email')!, { target: { value: 'me@example.com' } })
-    expect((await screen.findByTestId('redirect-google', {}, { timeout: 3000 })).textContent).toBe('https://app.nowrinkles.dev/api/auth/provider/google/callback')
-    fireEvent.change(document.getElementById('host-koala-sign-in-google-clientId')!, { target: { value: 'google-id' } })
-    fireEvent.change(document.getElementById('host-koala-sign-in-google-clientSecret')!, { target: { value: 'google-fake-secret' } })
-    expect((document.getElementById('host-koala-sign-in-google-clientSecret') as HTMLInputElement).type).toBe('password')
-    fireEvent.click(screen.getByRole('button', { name: 'Price it' }))
-    await waitFor(() => expect(ordersApi.quoteServer).toHaveBeenCalledWith(expect.objectContaining({ signIn: [{ id: 'google', values: { clientId: 'google-id', clientSecret: 'google-fake-secret' } }] })))
   })
 })
 

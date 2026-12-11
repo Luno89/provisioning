@@ -57,6 +57,8 @@ export { clusterAccessRouter } from './routes/cluster-access.js';
 export { egressRouter } from './routes/egress.js';
 export { AccessService } from './services/AccessService.js';
 export { deployProjectBuild } from './services/AppDeploy.js';
+export { AppJobs } from './services/AppJobs.js';
+export { waitingOn, withoutAsk } from './lib/app-jobs.js';
 export { AppExposureService } from './services/AppExposureService.js';
 export type { InstanceEdge } from './services/AppExposureService.js';
 export { AppService } from './services/AppService.js';
@@ -70,7 +72,7 @@ export type { ProvisionAsksDeps, ProvisioningDeps, ProvisionRoot, ProvisionRuns,
 export { NO_CLUSTER_OF_ITS_OWN, SetUpPieces } from './services/SetUpPieces.js';
 export type { SetUpPiecesOf, WhenPieceUp } from './services/SetUpPieces.js';
 export type { PodLogTailsDeps, PodToTail } from './services/PodLogTails.js';
-export { ClusterAccess, ClusterUnreachable, clusterAccessFrom, clusterAccessOfKubeconfig, ownClusterAnswers, runnersByRecord } from './services/ClusterAccess.js';
+export { ClusterAccess, ClusterUnreachable, clusterAccessFrom, clusterAccessOfKubeconfig, ownClusterAnswers, rootClusterAnswers, runnersByRecord } from './services/ClusterAccess.js';
 export type { ClusterAccessDeps, ClusterAccessFrom, RecordRunners, Target } from './services/ClusterAccess.js';
 export { sharedClusterProxy } from './services/ClusterProxyService.js';
 export type { ClusterProxyService } from './services/ClusterProxyService.js';
@@ -110,3 +112,4 @@ export type {
   AdminBy, AfterReadyExecStep, AfterReadyStep, AppSignIn, Delivery, DeliveryFileFormat, DeliveryRegistry,
   LogoutConfig, OidcNeeds, PodContribution, SignInBundle, SignInDelivery, SignInSummary, SignInValueKey, SignInValues,
 } from './lib/sign-in-spec.js';
+export { SERVING_KINDS, servingOf, type Serving } from './lib/app-serving.js';

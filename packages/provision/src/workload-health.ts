@@ -22,7 +22,14 @@ const PULLING = new Set(['ImagePullBackOff', 'ErrImagePull']);
 
 const TOLD_WHY = new Set(['CreateContainerError']);
 
-interface ContainerLike {
+const KUBELET_PULL_LIMIT = /pull QPS exceeded/;
+
+export const heldByPullLimit = (container: ContainerLike): boolean => {
+  const waiting = container.state?.waiting;
+  return PULLING.has(waiting?.reason ?? '') && KUBELET_PULL_LIMIT.test(waiting?.message ?? '');
+};
+
+export interface ContainerLike {
   name?: string;
   image?: string;
   ready?: boolean;
@@ -58,6 +65,7 @@ const told = (waiting: string, container: ContainerLike): string => {
 function troubleOf(name: string, container: ContainerLike): Trouble | undefined {
   const waiting = container.state?.waiting?.reason;
   if (waiting === 'CrashLoopBackOff') return { kind: 'crashing', name, reason: `${name}: ${waiting}`, exitedAt: Date.parse(container.lastState?.terminated?.finishedAt ?? ''), restarts: container.restartCount ?? 0 };
+  if (heldByPullLimit(container)) return undefined;
   if (waiting && REFUSED.has(waiting)) return { kind: 'refused', reason: `${name}: ${waiting}${PULLING.has(waiting) ? pulled(container) : told(waiting, container)}` };
   return undefined;
 }
@@ -97,6 +105,7 @@ export function assessWorkload(podListJson: unknown, now: number = Date.now()): 
   if (items.length === 0) return { health: 'starting', reason: 'no pods yet' };
 
   let starting = false;
+  let held: string | undefined;
   let judged = false;
 
   for (const pod of items) {
@@ -106,12 +115,14 @@ export function assessWorkload(podListJson: unknown, now: number = Date.now()): 
     for (const { name, container } of containersOf(pod)) {
       const failing = stuck(name, container, now);
       if (failing) return failing;
+      if (held === undefined && heldByPullLimit(container)) held = `${name}: its image ${container.image ?? 'unnamed'} waits on the kubelet's own pull limit: pull QPS exceeded`;
     }
 
     const containers = pod.status?.containerStatuses ?? [];
     if (containers.length === 0 || containers.some((c) => !c.ready)) starting = true;
   }
 
+  if (held !== undefined) return { health: 'starting', reason: held };
   if (starting) return { health: 'starting', reason: 'containers not ready yet' };
   if (!judged) return { health: 'starting', reason: 'no running workload yet' };
   return { health: 'healthy', reason: '' };

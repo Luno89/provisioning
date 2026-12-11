@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { waitingSaid } from '../../infrastructure'
 import { render, screen, waitFor, fireEvent } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MACHINE_JOINS_CHANGED } from '@koala/engine-core/machine-join'
@@ -42,6 +43,13 @@ describe('a person\'s machines at root', () => {
     expect(await screen.findByText('Koala could not be put here: "bobby" is taken')).toBeDefined()
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
     await waitFor(() => expect(api.post).toHaveBeenCalledWith('/my-machines/desk/koala', { name: 'bobby' }))
+  })
+
+  it('says Koala waits to be put on a machine while Temporal does not answer, since when and why', async () => {
+    const waiting = { dependency: 'temporal', name: 'Temporal', since: '2026-12-09T10:00:00Z', reason: 'it refused the connection (ECONNREFUSED)' }
+    showing([], [machine({ koalaWanted: true, koalaWaiting: waiting })])
+    renderPanel(false)
+    expect(await screen.findByText(waitingSaid('Putting Koala here', waiting))).toBeDefined()
   })
 
   it('says a machine\'s key could not be replaced, why, and when it stops working unless it is', async () => {

@@ -83,15 +83,12 @@ export async function DeleteProjectWorkflow(args: DeleteProjectArgs): Promise<Pr
 
   const part = deletingPart(tell);
 
+  const removal = { ...args, removalId: workflowInfo().workflowId };
   const destroyApps = async (): Promise<number> => {
-    const apps = await steps.RemoveProjectAppsActivity(args);
+    const apps = await steps.RemoveProjectAppsActivity(removal);
     if (apps.length === 0) return 0;
     await tell((current) => partDeleting(current, 'apps', apps.length));
-    for (const app of apps) {
-      await destroyEach([app], steps);
-      await tell(appRemoved);
-    }
-    return apps.length;
+    return destroyEach(apps, steps, () => tell(appRemoved));
   };
 
   try {
@@ -109,7 +106,7 @@ export async function DeleteProjectWorkflow(args: DeleteProjectArgs): Promise<Pr
     let sweeps = 0;
     for (;;) {
       sweeps += 1;
-      const pass = await steps.SweepProjectActivity(args);
+      const pass = await steps.SweepProjectActivity(removal);
       await stop(pass.open);
       if (pass.apps > 0) apps += await destroyApps();
       if (pass.workspaces > 0) await tell((current) => partDeleted(current, 'workspaces', pass.workspaces));

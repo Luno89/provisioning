@@ -174,9 +174,10 @@ export function RootLayout() {
     pushNotification({ type: 'error', message: `${what}: ${errorMessage(err)}` });
 
   const deployApp = useMutation({ 
-    mutationFn: (newApp: unknown) => deployAppApi<{ id: string }>(newApp),
+    mutationFn: (newApp: unknown) => deployAppApi<{ id: string; message: string; state: 'running' | 'waiting' }>(newApp),
     onSuccess: (res) => { 
       void queryClient.invalidateQueries({ queryKey: ['deployments'] }); 
+      if (res.state === 'waiting') pushNotification({ type: 'info', message: res.message });
       setShowAppModal(false); 
       setShowLogModal({ type: 'app', id: res.id }); 
       setLogTab('provision'); 

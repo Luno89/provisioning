@@ -11,6 +11,10 @@
       "types": "./src/index.ts",
       "default": "./src/index.ts"
     },
+    "./run": {
+      "types": "./src/run.ts",
+      "default": "./src/run.ts"
+    },
     "./caddy": {
       "types": "./src/caddy/index.ts",
       "default": "./src/caddy/index.ts"
@@ -23,9 +27,21 @@
       "types": "./src/temporal/index.ts",
       "default": "./src/temporal/index.ts"
     },
+    "./k3s": {
+      "types": "./src/k3s/index.ts",
+      "default": "./src/k3s/index.ts"
+    },
+    "./k3s/root": {
+      "types": "./src/k3s/root.ts",
+      "default": "./src/k3s/root.ts"
+    },
     "./testing": {
       "types": "./testing/index.ts",
       "default": "./testing/index.ts"
+    },
+    "./testing/watch-file": {
+      "types": "./testing/watch-file.ts",
+      "default": "./testing/watch-file.ts"
     },
     "./testing/temporal-setup": {
       "types": "./testing/temporal-setup.ts",
@@ -41,8 +57,10 @@
     "mongodb-memory-server": "^11.3.0"
   },
   "scripts": {
-    "test": "vitest run",
+    "test": "npm run test:unit && npm run test:component && npm run test:dependency && npm run test:integration",
     "test:unit": "vitest run --project unit",
+    "test:component": "vitest run --project component",
+    "test:dependency": "vitest run --project dependency",
     "test:integration": "vitest run --project integration --maxWorkers=50%",
     "lint": "eslint ."
   }

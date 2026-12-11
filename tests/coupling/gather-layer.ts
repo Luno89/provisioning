@@ -1,0 +1,32 @@
+import { appendFileSync, closeSync, existsSync, openSync, readFileSync, rmSync } from 'node:fs';
+import { watchQuiet } from '../lib/quiet-watch.js';
+import { LAYER_BUDGET, tierOf } from '../lib/timings.js';
+import type { TestRun } from '@koala/environments';
+import { runLayerProcess } from '../tiers/layer-process.js';
+import type { Leftovers } from '../tiers/sweep.js';
+import { FAILED_NAMES, type LayerRun } from './artifacts.js';
+
+export interface GatherLayer { folder: string; script: string; log: string; env: NodeJS.ProcessEnv; parent: TestRun; leftovers: Leftovers; budget?: number }
+
+export async function gatherLayer(one: GatherLayer): Promise<LayerRun> {
+  const layer = tierOf(one.script.slice('test:'.length));
+  const failedNames = `${one.log}.failed`;
+  rmSync(failedNames, { force: true });
+  const started = Date.now();
+  const output = openSync(one.log, 'w');
+  const watch = watchQuiet({ progress: true });
+  let ended;
+  try {
+    ended = await runLayerProcess({ layer, budget: one.budget ?? LAYER_BUDGET[layer], command: 'npm', args: ['run', one.script], cwd: one.folder, env: { ...one.env, ...watch.env, [FAILED_NAMES]: failedNames }, stdio: ['ignore', output, output], parent: one.parent, leftovers: one.leftovers });
+  } finally {
+    watch.stop();
+    closeSync(output);
+    await watch.ended;
+  }
+  const seconds = Math.round((Date.now() - started) / 100) / 10;
+  if ('stopped' in ended) {
+    appendFileSync(one.log, `\n${ended.stopped}\n`);
+    return { seconds, passed: false, failed: `${ended.stopped}\n` };
+  }
+  return { seconds, passed: ended.code === 0, failed: existsSync(failedNames) ? readFileSync(failedNames, 'utf8') : '' };
+}

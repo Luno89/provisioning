@@ -1,0 +1,17 @@
+{
+  "src/chart.ts": {
+    "polling/no-polling": {
+      "count": 1
+    }
+  },
+  "src/kept-sudo.ts": {
+    "polling/no-polling": {
+      "count": 1
+    }
+  },
+  "testing/containers.integration.test.ts": {
+    "polling/no-polling": {
+      "count": 1
+    }
+  }
+}

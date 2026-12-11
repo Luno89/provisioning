@@ -11,6 +11,7 @@ import { holdsForNext, WORLD_A_WATCH_MINUTES, worldA, type WorldA } from './lib/
 import { LAB_DOMAIN, ROOT_REPO, ROOT_URL } from './lib/release-lab.js';
 import { until, Hopeless, waiting } from './lib/until.js';
 import { instanceServiceToken } from './lib/instance-token.js';
+import { readyAt } from '../apps/backend/src/platform/testing/ready-at.js';
 
 const REPO = resolve(new URL('.', import.meta.url).pathname, '..');
 const WATCH_MINUTES = WORLD_A_WATCH_MINUTES;
@@ -273,10 +274,7 @@ async function main(): Promise<void> {
   }, gone);
   console.log(`  root not answering since ${rootDown.since}`);
   await sh(root.vm, 'sudo systemctl start nowrinkles.service nowrinkles-workers.service');
-  await until('root answering again', async () => {
-    const answer = await Promise.resolve(atRoot('/api/identity/keys')).catch((err: unknown) => (err as Error).message);
-    return typeof answer !== 'string' && answer.status === 200 ? true : waiting(typeof answer === 'string' ? answer : `/api/identity/keys answered ${answer.status}`);
-  }, gone);
+  await until('root saying it is ready again', readyAt(atRoot), gone);
   await until('the instance to clear root down', async () => {
     const overview = json<{ dependencies?: { dependency: string }[] }>(await onInstance('/api/infrastructure'));
     return overview.dependencies && !overview.dependencies.some((dependency) => dependency.dependency === 'root') ? true : waiting(`down: ${overview.dependencies?.map((dependency) => dependency.dependency).join(', ') ?? 'not said'}`);

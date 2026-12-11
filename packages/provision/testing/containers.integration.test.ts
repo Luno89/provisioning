@@ -1,12 +1,12 @@
 import { execFile, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { afterAll, afterEach, describe, expect, it } from 'vitest';
 import { localCommands } from '../src/local-commands.js';
-import { containersOn, throwawayLabel } from './containers.js';
+import { containersOn, throwawayLabel, throwawayLabels } from './containers.js';
 
 const run = promisify(execFile);
 const containers = containersOn(localCommands(process.env));
@@ -85,6 +85,27 @@ describe('throwaway containers a test run leaves when it is killed', () => {
     await sweepThrowaways();
     expect(await alive(container)).toBe(false);
     expect(await containers.throwawayOrphanNetworks()).not.toContain(network);
+  });
+});
+
+describe('a compose project a test run leaves when it is killed', () => {
+  const COMPOSE = join(import.meta.dirname, '../../../bin/docker-compose');
+  const ofProject = async (project: string, kind: 'ps -a' | 'network ls' | 'volume ls') =>
+    (await run('docker', [...kind.split(' '), '-q', '--filter', `label=com.docker.compose.project=${project}`])).stdout.trim().split('\n').filter(Boolean);
+
+  it('is taken whole by the next run once the process that made it is gone: its containers, its network and its volumes', async () => {
+    const project = `koala-throwaway-project-${randomUUID().slice(0, 8)}`;
+    const folder = checkout();
+    const file = join(folder, 'compose.yml');
+    const labels = Object.entries(throwawayLabels(await deadPid())).map(([key, value]) => `      ${key}: "${value}"`);
+    writeFileSync(file, ['services:', '  one:', `    image: ${IMAGE}`, '    command: ["true"]', '    labels:', ...labels, '    volumes: ["data:/data"]', 'volumes:', '  data: {}', ''].join('\n'));
+    await run(COMPOSE, ['-p', project, '-f', file, 'create']);
+    expect(await ofProject(project, 'ps -a')).toHaveLength(1);
+    const removed = await sweepThrowaways();
+    expect(removed).toContain(project);
+    expect(await ofProject(project, 'ps -a')).toEqual([]);
+    expect(await ofProject(project, 'network ls')).toEqual([]);
+    expect(await ofProject(project, 'volume ls')).toEqual([]);
   });
 });
 

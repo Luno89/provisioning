@@ -12,6 +12,7 @@ import { temporalDial } from '@koala/engine-core/temporal-dial';
 import { setUpTemporal, TEMPORAL_SYSTEM_NAMESPACE, temporalSetUpState } from '@koala/engine-core/temporal-setup';
 import { processProvider, runSteps, serviceStep, type ComposeContext, type ProcessProvider, type Progress, type Provider, type Reporter, type ServiceContext, type Step, type StepState, type WipeScope } from '@koala/provision';
 import { argumentAfter, processNaming, stopHeld, type CommandLine, type PlacedProcess } from '../held.js';
+import { runOwnedEnv } from '../run.js';
 import { tlsInFrontOf, type TlsFront } from './tls-front.js';
 import { defineDependency } from '../dependency.js';
 import type { WorldContext } from '../registry.js';
@@ -129,16 +130,50 @@ function handshake(address: string, ca: Buffer): Promise<void> {
   });
 }
 
+const refusedHandshake = (refused: unknown): Error => {
+  const handshaking = failureOf(refused);
+  return handshaking.kind === 'final' ? new Error(`Temporal's certificate is refused: ${handshaking.reason}`) : stillDown(`it takes no connections yet: ${handshaking.reason}`);
+};
+
+const HTTP2_PREFACE = Buffer.concat([Buffer.from('PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n'), Buffer.from([0, 0, 0, 4, 0, 0, 0, 0, 0])]);
+const SETTINGS_FRAME = 4;
+const OPENING_LIMIT_MS = 10_000;
+const NO_GRPC_YET = 'its TLS handshake completes, but its gRPC connection did not open yet';
+
+function opensHttp2(address: string, ca: Buffer): Promise<void> {
+  const split = address.lastIndexOf(':');
+  return new Promise((resolve, reject) => {
+    let secured = false;
+    let heard = Buffer.alloc(0);
+    const socket = tlsConnect({ host: address.slice(0, split), port: Number(address.slice(split + 1)), ca, ALPNProtocols: ['h2'] }, () => {
+      secured = true;
+      socket.write(HTTP2_PREFACE);
+    });
+    socket.setTimeout(OPENING_LIMIT_MS, () => {
+      socket.destroy();
+      reject(stillDown(`${secured ? NO_GRPC_YET : 'it takes no connections yet'}: nothing came within the ${OPENING_LIMIT_MS / 1000} s a connection may take to open`));
+    });
+    socket.on('data', (chunk: Buffer) => {
+      heard = Buffer.concat([heard, chunk]);
+      if (heard.length < 9) return;
+      socket.destroy();
+      if (heard[3] === SETTINGS_FRAME) resolve();
+      else reject(stillDown(`${NO_GRPC_YET}: its first frame is not HTTP/2's settings`));
+    });
+    socket.once('error', (err) => reject(secured ? stillDown(`${NO_GRPC_YET}: ${err.message}`) : refusedHandshake(err)));
+    socket.once('close', () => reject(stillDown(`${NO_GRPC_YET}: it closed the connection after the handshake`)));
+  });
+}
+
 async function whyNotConnected(address: string, ca: Buffer, err: unknown): Promise<Error> {
   const connecting = failureOf(err);
   if (connecting.kind === 'final') return err instanceof Error ? err : new Error(String(err));
   try {
     await handshake(address, ca);
   } catch (refused) {
-    const handshaking = failureOf(refused);
-    return handshaking.kind === 'final' ? new Error(`Temporal's certificate is refused: ${handshaking.reason}`) : stillDown(`it takes no connections yet: ${handshaking.reason}`);
+    return refusedHandshake(refused);
   }
-  return stillDown(`its TLS handshake completes, but its gRPC connection did not open yet: ${connecting.reason}`);
+  return stillDown(`${NO_GRPC_YET}: ${connecting.reason}`);
 }
 
 export const TEMPORAL_SYSTEM_QUEUE = 'temporal-sys-tq-scanner-taskqueue-0';
@@ -150,6 +185,7 @@ const systemAdmin = (temporal: TemporalAt): string => temporalToken(temporal.key
 export function temporalAnswers(temporal: TemporalAt): () => Promise<StepState> {
   return async () => {
     const dial = dialOf(temporal, 'read');
+    await opensHttp2(temporal.address, Buffer.from(dial.tls.ca));
     let connection: Connection;
     try {
       connection = await connectTemporal(dial, 'client');
@@ -249,10 +285,10 @@ const namesPlace = (cmdline: CommandLine, place: TemporalProcessPlace): boolean 
 
 export const temporalHolderOf = (place: TemporalProcessPlace): Promise<number | undefined> => processNaming((cmdline) => namesPlace(cmdline, place));
 
-async function stopHolder(ctx: ServiceContext, place: TemporalProcessPlace, progress: Progress): Promise<boolean> {
+async function stopHolder(place: TemporalProcessPlace, progress: Progress): Promise<boolean> {
   const pid = await temporalHolderOf(place);
   if (pid === undefined) return false;
-  await stopHeld(ctx, pid, `Temporal ${pid}, which held ${place.folder}`, progress);
+  await stopHeld({ name: 'Temporal', pid, place: place.folder }, progress);
   return true;
 }
 
@@ -297,7 +333,7 @@ export function temporalProcess(place: TemporalProcessPlace): TemporalProcess {
     running: async (ctx) => (server && fronts.has(folder) ? server.running(ctx) : { done: false, why: 'the test Temporal is not started' }),
     async start(ctx, progress) {
       await mkdir(folder, { recursive: true });
-      server = processProvider({ name: 'temporal', command: binary, args: ['server', 'start-dev', '--ip', '127.0.0.1', '--port', port, '--headless', '--log-level', 'warn', '--db-filename', databaseOf(folder)] });
+      server = processProvider({ name: 'temporal', command: binary, args: ['server', 'start-dev', '--ip', '127.0.0.1', '--port', port, '--headless', '--log-level', 'warn', '--db-filename', databaseOf(folder)], env: runOwnedEnv() });
       server.onEnded((why) => { for (const listener of listeners) listener(`the test Temporal ended while the run needed it: ${why}`); });
       await server.start(ctx, progress);
       const tlsDir = tlsDirOf(folder);
@@ -312,12 +348,12 @@ export function temporalProcess(place: TemporalProcessPlace): TemporalProcess {
     },
     async stop(ctx, progress) {
       const ours = await halt(ctx, progress);
-      const left = ours ? false : await stopHolder(ctx, place, progress);
+      const left = ours ? false : await stopHolder(place, progress);
       progress.line(ours || left ? `stopped the test Temporal, its data kept in ${folder}` : `no test Temporal was running for ${folder}, its data kept`);
     },
     async remove(ctx, progress) {
       await halt(ctx, progress);
-      await stopHolder(ctx, place, progress);
+      await stopHolder(place, progress);
       await rm(folder, { recursive: true, force: true });
       progress.line(`stopped the test Temporal and removed ${folder}`);
     },

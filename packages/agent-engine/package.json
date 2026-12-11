@@ -24,8 +24,9 @@
     }
   },
   "scripts": {
-    "test": "npm run test:unit && npm run test:integration",
+    "test": "npm run test:unit && npm run test:component && npm run test:integration",
     "test:unit": "vitest run --project unit",
+    "test:component": "vitest run --project component",
     "test:integration": "vitest run --project integration --maxWorkers=50%",
     "typecheck": "tsc --noEmit",
     "gen:builder": "tsx scripts/gen-procedure-builder.ts",

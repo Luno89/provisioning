@@ -89,7 +89,7 @@ export { temporalTls, temporalTlsProblem } from '@koala/engine-core/temporal-tls
 export { failureReason } from './lib/temporal-failure.js';
 export { innermostMessage } from './lib/innermost-message.js';
 export { isCloudProvider } from './lib/types.js';
-export type { AppSettings, RequestedAppSettings, CloudCredentials, CloudProvider, ClusterMetadata, DeploymentMetadata, InviteMetadata, LocalAgentDeviceMetadata, MeshRefusal, Mounts, LocalEgressRule, ModelEndpointMetadata, PartialInfo, PendingApprovalMetadata, PipelineRunMetadata, PlatformGrant, ProjectMetadata, ProjectRemoval, ProjectDeletionAsked, ProjectDeletionMode, SignInLink, UserMetadata } from './lib/types.js';
+export type { AppJobAction, AppJobAsk, AskRefused, AskWaiting, AppSettings, RequestedAppSettings, CloudCredentials, CloudProvider, ClusterMetadata, DeploymentMetadata, InviteMetadata, LocalAgentDeviceMetadata, MeshRefusal, Mounts, LocalEgressRule, ModelEndpointMetadata, PartialInfo, PendingApprovalMetadata, PipelineRunMetadata, PlatformGrant, ProjectMetadata, ProjectRemoval, ProjectDeletionAsked, ProjectDeletionMode, SignInLink, UserMetadata } from './lib/types.js';
 export { HOST_ACTIVITIES, placesOf, queueOf, QUEUES, roleRuns, WORKFLOWS } from './lib/work-places.js';
 export type { Place } from './lib/work-places.js';
 export { createWorkerLogger } from './lib/worker-logger.js';
@@ -114,6 +114,7 @@ export { signSocketsIn, type SignedInSockets } from './middleware/socket-sign-in
 export type { SocketSignInDeps } from './middleware/socket-sign-in.js';
 export { inFlightLimit } from './middleware/in-flight.js';
 export { temporalKeysRouter } from './routes/temporal-keys.js';
+export { readinessRouter } from './routes/readiness.js';
 export { minioHealthUrl, type MinioPlace } from './lib/dependencies.js';
 export { httpAnswers, ROOT_SERVICE_NAMES, rootServicesAsked, rootServicesAt, rootServiceSteps, rootServicesIn } from './wiring/root-services.js';
 export { temporalJwksText, temporalTlsStep, writeTemporalJwks } from '@koala/environments/temporal';

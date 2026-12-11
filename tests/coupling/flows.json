@@ -387,6 +387,89 @@
     ]
   },
   {
+    "name": "account-removed",
+    "title": "An account is removed, by its owner or by an operator",
+    "entries": [
+      "apps/frontend/src/features/accounts/api.ts#removeMyAccount",
+      "apps/frontend/src/features/accounts/api.ts#removePerson"
+    ],
+    "concepts": [
+      "work",
+      "calls-out",
+      "config",
+      "kubeconfig",
+      "cluster-command",
+      "dependencies"
+    ],
+    "endings": [
+      {
+        "title": "The removal shows its progress, or why it stopped",
+        "entries": [
+          "apps/frontend/src/features/accounts/api.ts#getMyRemovalProgress"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "withdraw-app-ask",
+    "title": "Withdraw a job asked of an app that has not started",
+    "entries": [
+      "apps/frontend/src/features/infrastructure/api/deployments.ts#withdrawAsk"
+    ],
+    "concepts": [
+      "work",
+      "store",
+      "dependencies"
+    ],
+    "endings": [
+      {
+        "title": "Apps shows the app as it was, or gone if it never started",
+        "entries": [
+          "apps/frontend/src/features/infrastructure/api/deployments.ts#listDeployments"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "ask-app-again",
+    "title": "Ask again for a job Temporal refused for an app",
+    "entries": [
+      "apps/frontend/src/features/infrastructure/api/deployments.ts#askAgain"
+    ],
+    "concepts": [
+      "work",
+      "dependencies"
+    ],
+    "endings": [
+      {
+        "title": "Apps shows the job under way, waiting with why, or refused again with why",
+        "entries": [
+          "apps/frontend/src/features/infrastructure/api/deployments.ts#listDeployments"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "refused-build",
+    "title": "Ask again for, or withdraw, a build Temporal refused, or build a failed one again",
+    "entries": [
+      "apps/frontend/src/features/projects/api/projects.ts#askBuildAgain",
+      "apps/frontend/src/features/projects/api/projects.ts#withdrawBuild"
+    ],
+    "concepts": [
+      "work",
+      "dependencies"
+    ],
+    "endings": [
+      {
+        "title": "The builds list shows the build under way, refused again with why, or gone",
+        "entries": [
+          "apps/frontend/src/features/projects/api/projects.ts#listProjectRuns"
+        ]
+      }
+    ]
+  },
+  {
     "name": "expose-app",
     "title": "Expose an app on this computer or at its public address, or take that away",
     "entries": [

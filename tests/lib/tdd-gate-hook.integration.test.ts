@@ -154,6 +154,19 @@ describe('the red-green gate on a real repository', () => {
     expect(JSON.parse(answer).hookSpecificOutput.permissionDecision).toBe('deny');
   });
 
+  it('records red in the checkout the edited file belongs to when the session started in another worktree', async () => {
+    const { dir, git } = aRepo();
+    const other = `${dir}-second`;
+    worlds.push(other);
+    git('worktree', 'add', '-q', '-b', 'second', other);
+    const inOther = (path: string, text: string) => writeFileSync(join(other, path), text);
+    inOther('scripts/sum.test.ts', "import { expect, it } from 'vitest';\nimport { sum } from './sum.js';\nit('adds', () => { expect(sum(1, 2)).toBe(3); });\nit('adds three', () => { expect(sum(1, 2, 3)).toBe(6); });\n");
+    expect(await hookAnswer({ tool_name: 'Edit', tool_input: { file_path: join(other, 'scripts/sum.ts') }, cwd: dir })).toBeUndefined();
+    inOther('scripts/sum.ts', 'export const sum = (...all: number[]) => all.reduce((total, n) => total + n, 0);\n');
+    execFileSync('git', ['-C', other, 'add', '-A']);
+    expect(await hookAnswer({ tool_name: 'Bash', tool_input: { command: `git -C ${other} commit -m change` }, cwd: dir })).toBeUndefined();
+  });
+
   it('refuses a commit whose source changed through the shell with no test seen failing', async () => {
     const { dir, git, write } = aRepo();
     write('scripts/other.ts', 'export const other = 1;\n');

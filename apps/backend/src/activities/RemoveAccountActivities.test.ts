@@ -116,15 +116,15 @@ describe('the steps that remove an account', () => {
   it('plans the destroy of every app it still has, and only its own', async () => {
     await db.infrastructure.saveDeploymentInfo({ id: 'odoo-bo', name: 'shop', clusterId: 'system', strategy: 'helm', appType: 'odoo-project', namespace: 'shop-1a2b3c', ownerId: 'bo', status: 'running' });
     await db.infrastructure.saveDeploymentInfo({ id: 'odoo-ana', name: 'ana-shop', clusterId: 'system', strategy: 'helm', appType: 'odoo-project', ownerId: 'ana', status: 'running' });
-    const planned = await steps().RemoveAccountAppsActivity({ ownerId: 'bo' });
-    expect(planned.map((app) => [app.deploymentId, app.args.namespace, app.taskQueue])).toEqual([['odoo-bo', 'shop-1a2b3c', 'cluster-ops-queue']]);
-    expect((await db.infrastructure.getDeployments()).map((deployment) => [deployment.id, deployment.status, deployment.temporalWorkflowId ?? ''])).toEqual([['odoo-bo', 'destroying', ''], ['odoo-ana', 'running', '']]);
-    await steps().RemoveAccountAppStartedActivity({ deploymentId: 'odoo-bo', workflowId: planned[0]!.workflowId });
-    expect((await db.infrastructure.getDeployments()).find((deployment) => deployment.id === 'odoo-bo')?.temporalWorkflowId).toBe(planned[0]!.workflowId);
+    const planned = await steps().RemoveAccountAppsActivity({ ownerId: 'bo', removalId: 'delete-account-bo' });
+    expect(planned.map((app) => [app.deploymentId, app.workflowId, app.args.namespace, app.taskQueue])).toEqual([['odoo-bo', 'app-destroy-odoo-bo-delete-account-bo', 'shop-1a2b3c', 'cluster-ops-queue']]);
+    expect((await db.infrastructure.getDeployments()).map((deployment) => [deployment.id, deployment.status, deployment.temporalWorkflowId ?? ''])).toEqual([['odoo-bo', 'running', ''], ['odoo-ana', 'running', '']]);
+    await steps().AppDestroyStartedActivity({ deploymentId: 'odoo-bo', workflowId: planned[0]!.workflowId, logFile: planned[0]!.args.logFile });
+    expect((await db.infrastructure.getDeployments()).find((deployment) => deployment.id === 'odoo-bo')).toMatchObject({ status: 'destroying', temporalWorkflowId: planned[0]!.workflowId });
   });
 
   it('plans nothing for an account with no apps', async () => {
-    expect(await steps().RemoveAccountAppsActivity({ ownerId: 'bo' })).toEqual([]);
+    expect(await steps().RemoveAccountAppsActivity({ ownerId: 'bo', removalId: 'r' })).toEqual([]);
   });
 
   it('deletes its workspaces by their owner label, and takes "none left" as done', async () => {

@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '../../../api/client'
 import type { Deployment } from '../types/deployment'
 import type { ClusterPod } from '../types/cluster'
@@ -154,6 +154,28 @@ export const deployApp = <T,>(body: unknown): Promise<T> =>
 
 export const destroyResource = (id: string): Promise<void> =>
   api.delete(`/deployments/${id}`).then(() => undefined)
+
+export const withdrawAsk = (id: string): Promise<void> =>
+  api.delete(`/deployments/${id}/ask`).then(() => undefined)
+
+export const askAgain = (id: string): Promise<void> =>
+  api.post(`/deployments/${id}/ask`).then(() => undefined)
+
+export function useAskAgain() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (id: string) => askAgain(id),
+    onSettled: () => { void queryClient.invalidateQueries({ queryKey: deploymentKeys.all }) },
+  })
+}
+
+export function useWithdrawAsk() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (id: string) => withdrawAsk(id),
+    onSuccess: () => { void queryClient.invalidateQueries({ queryKey: deploymentKeys.all }) },
+  })
+}
 
 export type ExposureMode = 'public' | 'local'
 

@@ -53,5 +53,10 @@ fi
 export DOMAIN INGRESS_DOMAIN ACME_EMAIL CERTIFICATES=acme
 bash scripts/root-node/bootstrap.sh 2>&1 | tee /root/koala-bootstrap.log
 systemctl start nowrinkles
+if [ -f scripts/root-node/root-ready.sh ]; then
+  REPO_DIR="$REPO_DIR" bash scripts/root-node/root-ready.sh wait || { echo "Root did not say it is ready: journalctl -u nowrinkles -n 100 says why, and /api/ready/detail says what it waits on once you sign in."; exit 1; }
+else
+  echo "${RELEASE} predates /api/ready, so nothing here waits on root saying it is ready; release-watch.sh does, once it moves root onto a release that says so."
+fi
 bash scripts/root-node/release-watch.sh "$RELEASE"
 echo "KOALA-ROOT-READY"

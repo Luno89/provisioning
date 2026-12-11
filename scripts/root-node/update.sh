@@ -1,19 +1,4 @@
 #!/usr/bin/env bash
-# update.sh — Deploy a new version of the platform onto the root node.
-#
-# Usage (on the root node, as root):
-#   bash scripts/root-node/update.sh v2026.10.25        # a release tag signed by a key in /etc/koala/release-signers
-#   bash scripts/root-node/update.sh v2026.10.25 --force  # update despite work in flight
-#   (a lab, CERTIFICATES=internal on a DOMAIN under .internal, also takes any git ref, and origin/main when none is given)
-#
-# Rollback is git-based and automatic: if the health check fails, this returns to the commit that
-# was running before and restarts again.
-#
-# It is deliberately NOT snapshot-based. A Hetzner snapshot restores the whole disk, which on this
-# host means rolling Mongo, Temporal and Headscale back too — every cluster a tenant created since
-# the snapshot would vanish. Snapshots are disaster recovery for "the machine is broken", not
-# "that deploy was bad". This takes one anyway when a token is available, because it is cheap
-# insurance, but it never restores one automatically.
 
 set -euo pipefail
 
@@ -25,6 +10,7 @@ PUBLISHED_IMAGE="${PUBLISHED_IMAGE-ghcr.io/luno89/nowrinkles/app}"
 SIGNERS="${RELEASE_SIGNERS:-/etc/koala/release-signers}"
 LAB_SH="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lab.sh"
 ROOT_TLS_SH="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/root-tls.sh"
+ROOT_READY_SH="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/root-ready.sh"
 FORCE=0
 TARGET_REF=""
 
@@ -49,6 +35,10 @@ BACKEND_ENV="apps/backend/.env"
 env_value() { grep -E "^$1=" .env 2>/dev/null | tail -n1 | cut -d= -f2- || true; }
 [ -f "$LAB_SH" ] || LAB_SH="scripts/root-node/lab.sh"
 [ -f "$ROOT_TLS_SH" ] || ROOT_TLS_SH="scripts/root-node/root-tls.sh"
+[ -f "$ROOT_READY_SH" ] || ROOT_READY_SH="scripts/root-node/root-ready.sh"
+[ -f "$ROOT_READY_SH" ] || die "root-ready.sh is neither beside this update.sh nor in ${REPO_DIR}: it waits for root to say it is ready after a restart"
+[ -f "$(dirname "$ROOT_READY_SH")/ready-verdict.ts" ] || die "ready-verdict.ts is not beside ${ROOT_READY_SH}: it judges what root says while the wait runs"
+source "$ROOT_READY_SH"
 [ -f "$ROOT_TLS_SH" ] || die "root-tls.sh is neither beside this update.sh nor in ${REPO_DIR}: it turns an older root's ROOT_TLS into CERTIFICATES before anything reads them"
 RENAMED="$(bash "$ROOT_TLS_SH" .env 2>&1)" || die "$RENAMED"
 [ -n "$RENAMED" ] && ok "$RENAMED"
@@ -104,10 +94,6 @@ ensure_cdktf_bindings() {
   bash "$BINDINGS" "$REPO_DIR"
 }
 
-# ── 1. Don't interrupt a tenant ────────────────────────────────────────────────────────────────
-# A restart mid-provision is survivable — Temporal keeps workflow state, so the activity resumes on
-# the new process rather than losing the cluster. But it does burn one of ProvisionClusterActivity's
-# three attempts, and a tenant watching a VM come up deserves better than a random extra retry.
 step "Checking for work in flight"
 TEMPORAL="$(docker ps --filter label=com.docker.compose.service=temporal --format '{{.Names}}' | head -1)"
 if [ -z "$TEMPORAL" ]; then
@@ -150,7 +136,6 @@ else
   fi
 fi
 
-# ── 2. Remember where we were ──────────────────────────────────────────────────────────────────
 PREVIOUS_COMMIT="$(git rev-parse HEAD)"
 PREVIOUS_TAG="$(grep -E '^INSTANCE_IMAGE_TAG=' "$BACKEND_ENV" 2>/dev/null | cut -d= -f2- || true)"
 PREVIOUS_DIGEST="$(grep -E '^INSTANCE_IMAGE_DIGEST=' "$BACKEND_ENV" 2>/dev/null | cut -d= -f2- || true)"
@@ -188,20 +173,8 @@ publish_image() {
   ok "instances move to ${tag} (${digest}) the next time they check in (hourly), and refuse any other image under that name"
 }
 
-# A 401 counts as healthy: /api is session-gated, so anything other than a connection failure
-# proves the server is up and routing. Checking for 200 would fail on a perfectly good deploy.
 wait_for_backend() {
-  local restarts waited=0
-  restarts="$(systemctl show -p NRestarts --value "$SERVICE")"
-  while :; do
-    CODE="$(curl -s -o /dev/null -w '%{http_code}' -m 5 http://127.0.0.1:3001/api/clusters || echo 000)"
-    [ "$CODE" != "000" ] && return 0
-    systemctl is-active --quiet "$SERVICE" || return 1
-    [ "$(systemctl show -p NRestarts --value "$SERVICE")" = "$restarts" ] || return 1
-    waited=$((waited + 2))
-    [ $((waited % 30)) -eq 0 ] && echo "  still waiting for the backend (${waited}s)"
-    sleep 2
-  done
+  wait_for_root_running
 }
 
 restart_and_check() {
@@ -209,18 +182,15 @@ restart_and_check() {
   systemctl restart "$SERVICE"
   step "Waiting for it to come back"
   if wait_for_backend; then
-    ok "Backend responding"
+    ok "Root says it is ready, and its host worker that it runs"
     return 0
   fi
   return 1
 }
 
-# ── 3. Best-effort snapshot ────────────────────────────────────────────────────────────────────
-# Insurance against the machine itself breaking. NOT used for rollback — see the header.
 step "Taking a snapshot"
 HCLOUD_TOKEN="${HCLOUD_TOKEN:-$(grep -E '^HCLOUD_TOKEN=' "$REPO_DIR/apps/backend/.env" 2>/dev/null | cut -d= -f2- || true)}"
 if [ -n "$HCLOUD_TOKEN" ]; then
-  # Hetzner's metadata service is link-local and only answers from the instance itself.
   SERVER_ID="$(curl -s -m 5 http://169.254.169.254/hetzner/v1/metadata/instance-id || true)"
   if [ -n "$SERVER_ID" ]; then
     if curl -sf -m 30 -X POST "https://api.hetzner.cloud/v1/servers/${SERVER_ID}/actions/create_image" \
@@ -238,7 +208,6 @@ else
   ok "No snapshot step for this provider; its own backups (OVH's backup option) keep the disaster copy"
 fi
 
-# ── 4. Fetch and check out ─────────────────────────────────────────────────────────────────────
 step "Fetching"
 git fetch --all --tags --prune
 REF="${TARGET_REF:-origin/main}"
@@ -287,10 +256,6 @@ step "Keeping the host's settings"
 LAB="$LAB" bash scripts/root-node/harden-host.sh
 bash scripts/root-node/k3s.sh || die "root's k3s did not take this release's settings; the step that failed says why above"
 
-# ── 5. Build and verify BEFORE restarting ──────────────────────────────────────────────────────
-# The point of ordering it this way: a build or type error should leave the running service
-# untouched. Restarting first and discovering the problem afterwards means downtime for a fault we
-# could have caught while the old version was still happily serving.
 step "Building"
 build_and_check() {
   install_dependencies || return 1
@@ -318,16 +283,9 @@ if ! publish_image "$RELEASE_TAG"; then
   warn "could not build or push the instance image — instances stay on the version they run"
 fi
 
-# A release that adds a tool, persona or pack has to put it in the database, and nothing does that
-# at server start any more. Before the restart, so the new version never comes up against a
-# catalogue missing what it expects. Idempotent — writes nothing when the release changed none.
 step "Seeding catalogues"
 npx tsx apps/backend/src/scripts/seed-all.ts || warn "seed failed — the new version may be missing catalogue entries"
 
-# ── 6. Restart ─────────────────────────────────────────────────────────────────────────────────
-# Restarts the backend AND both workers together, which is the entire point of doing it through
-# the unit: the workers run plain `tsx` and do not hot-reload, so a deploy that only bounced the
-# backend would leave them executing the previous release with nothing to warn you.
 step "Installing this release's units"
 install_units
 
@@ -356,6 +314,10 @@ step "Updating Mongo"
 root_services mongo || die "Mongo did not come back with this release's settings; the step that failed says why above"
 ok "Mongo runs as a replica set, so Koala can follow its records as they change"
 
+step "Updating root's k3s"
+bash scripts/root-node/k3s.sh || die "root's k3s did not take this release's settings; the step that failed says why above"
+npx tsx apps/backend/src/scripts/root-k3s.ts || die "root's k3s is not ready to use with this release; the step that failed says why above"
+
 step "Measuring root: the cluster's monitoring, the exporters and the host collector"
 root_services registry || die "the registry did not come back with this release's settings. Nothing was restarted yet."
 REPO_DIR="$REPO_DIR" COMPOSE_ENV="$REPO_DIR/.env" BACKEND_ENV="$REPO_DIR/$BACKEND_ENV" bash scripts/root-node/root-telemetry.sh \
@@ -367,12 +329,11 @@ systemctl restart "$SERVICE"
 step "Updating the mail server"
 docker compose -f docker-compose.mail.yml up -d
 
-# ── 7. Health check ────────────────────────────────────────────────────────────────────────────
 step "Waiting for it to come back"
 if wait_for_backend; then
-  ok "Backend responding"
+  ok "Root says it is ready, and its host worker that it runs"
 else
-  warn "Backend did not come back — rolling back to ${PREVIOUS_COMMIT:0:12}"
+  warn "Root did not say it is ready — rolling back to ${PREVIOUS_COMMIT:0:12}"
   git clean -fdqX packages/cdktf-infra/.gen
   git checkout --detach "$PREVIOUS_COMMIT"
   ensure_cdktf_bindings
@@ -386,11 +347,6 @@ else
   die "Rolled back${PREVIOUS_TAG:+, instances stay on ${PREVIOUS_TAG}}. Check: journalctl -u ${SERVICE} -n 100"
 fi
 
-# The host worker must be up, not just the backend, or root's work never runs.
-sleep 3
-for w in worker-host; do
-  pgrep -f "$w" >/dev/null || warn "${w} is not running — check journalctl -u ${SERVICE}-workers -u ${SERVICE}"
-done
 
 echo
 echo -e "${GREEN}Updated${NC} ${PREVIOUS_COMMIT:0:12} → ${NEW_COMMIT:0:12}"

@@ -35,7 +35,7 @@ import { testInstanceClients } from '../../instances/testing/placed-koala.js';
 
 const closers = closedAfterEach();
 
-async function root(followBeatMs?: number) {
+async function root(followBeatMs?: number, start: (installId: string) => Promise<void> = async () => undefined) {
   const db: Database = await testDatabase();
   const heard: Array<[string, MachineProgress]> = [];
   const instances = new InstanceService(db, {
@@ -47,7 +47,7 @@ async function root(followBeatMs?: number) {
     devices: () => db.machines.getLocalAgentDevices(),
     callers: atRoot.provider,
     places: () => instances,
-    workflows: { start: async () => undefined, progress: async (installId, progress) => { heard.push([installId, progress]); }, setup: async () => undefined, reconnected: async () => undefined, cancel: async () => undefined },
+    workflows: { start: (installId) => start(installId), progress: async (installId, progress) => { heard.push([installId, progress]); }, setup: async () => undefined, reconnected: async () => undefined, cancel: async () => undefined },
     toMachines: { placeKoala: async () => false, stopKoala: () => false },
     toOwner: { installChanged: () => undefined },
     whereKoala: { tell: async () => undefined },
@@ -279,7 +279,8 @@ describe('the machine agent\'s own HTTP calls, against root\'s real routes in th
     const ctx = await joinContext(url, code);
     await runSteps([joinRootStep(url)], ctx, memoryReporter());
     await accounts.recordMeshIp((await accounts.list('bo'))[0]!.id, '100.64.0.7');
-    const started = await installs.start('bo', (await db.machines.getLocalAgentDevices())[0]!, 'bobby');
+    const device = (await db.machines.getLocalAgentDevices())[0]!;
+    const started = await installs.start('bo', { ...device, koalaWanted: { name: 'bobby', at: '2026-12-09T10:00:00.000Z' } }, 'bobby');
     if (!started.ok) throw new Error(started.error);
     const koala: Step<{ ready: boolean }> = { id: 'koala', title: 'Putting Koala on this machine', check: async (state) => (state.ready ? { done: true } : { done: false, why: 'not yet' }), apply: async (state, progress) => { progress.line('waiting for job/instance-seed-1 runs'); state.ready = true; } };
     const install = (installId: string, token: () => Promise<string> = keyTokenOf(ctx)) => rootReporter(rootProgress(rootUrlOf(url, koalaInstallProgressPath(installId)), token, fetch, { waiting: () => undefined, reopening: reopening(1) }), { lines: true, ending: { stage: 'koala', url: 'http://100.64.0.7:30320', revision: async () => 3 } });
@@ -291,6 +292,32 @@ describe('the machine agent\'s own HTTP calls, against root\'s real routes in th
       [started.value.installId, { stage: 'koala', title: 'Putting Koala on this machine', state: 'done', url: 'http://100.64.0.7:30320', revision: 3 }],
     ]);
     await expect(runSteps([koala], { ready: false }, install('another-install'))).rejects.toThrow('root did not take this machine\'s progress (404): no such install of Koala on this machine');
+  });
+
+  it('puts Koala on under one install, whose stages root takes, when root died after placing it and before its workflow started', async () => {
+    const starts: string[] = [];
+    let dies = true;
+    let reachedStart!: () => void;
+    const atStart = new Promise<void>((done) => { reachedStart = done; });
+    const { db, accounts, heard, url } = await root(undefined, async (installId) => {
+      starts.push(installId);
+      reachedStart();
+      if (dies) await new Promise<never>(() => undefined);
+    });
+    const { code } = await accounts.createJoinCode('bo');
+    const ctx = await joinContext(url, code);
+    await runSteps([joinRootStep(url)], ctx, memoryReporter());
+    const deviceId = ctx.joined!.deviceId;
+    await accounts.recordMeshIp(deviceId, '100.64.0.7');
+    void accounts.putKoalaOn('bo', deviceId, 'bobby');
+    await atStart;
+    dies = false;
+    expect(await accounts.deliverKoala(deviceId)).toEqual({ ok: true, value: { placing: true } });
+    const installId = (await db.instances.getInstances('bo'))[0]!.install!.id;
+    expect(starts).toEqual([installId, installId]);
+    const chart: Step<{ ready: boolean }> = { id: 'chart', title: 'Installing Koala\'s chart', check: async (state) => (state.ready ? { done: true } : { done: false, why: 'not yet' }), apply: async (state) => { state.ready = true; } };
+    await runSteps([chart], { ready: false }, rootReporter(rootProgress(rootUrlOf(url, koalaInstallProgressPath(installId)), keyTokenOf(ctx), fetch, { waiting: () => undefined, reopening: reopening(1) }), { lines: true }));
+    expect(heard.map(([id]) => id)).toContain(installId);
   });
 
   describe('the join following root putting Koala on the machine, over root\'s real follow route', () => {

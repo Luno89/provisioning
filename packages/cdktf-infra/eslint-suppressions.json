@@ -1,4 +1,9 @@
 {
+  "constructs/infisical-memory.integration.test.ts": {
+    "polling/no-polling": {
+      "count": 2
+    }
+  },
   "lib/platform-settings.ts": {
     "no-restricted-syntax": {
       "count": 1

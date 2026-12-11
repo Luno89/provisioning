@@ -2,6 +2,7 @@ import type { ObservableResult } from '@opentelemetry/api';
 import { koalaMetrics } from '@koala/engine-core/telemetry';
 import { reopening, type Reopening } from '@koala/engine-core/reopening';
 import { DEPENDENCIES, DependencyDownError, failureOf, type DependencyDown, type DependencyId, type DependencyRefusals, type DependencyReporter, type DependencyState, type DependencyStateRow } from '../lib/dependencies.js';
+import { readinessOf, type OffNeeds, type Readiness } from '../lib/readiness.js';
 import type { KoalaProcess } from '../lib/settings.js';
 
 export type DependencyCheck = () => Promise<void>;
@@ -28,6 +29,7 @@ export class DependencyStates implements DependencyReporter, DependencyRefusals 
   private readonly unwritten = new Map<DependencyId, DependencyStateRow>();
   private readonly written = new Set<DependencyId>();
   private readonly strays = new Set<string>();
+  private readonly seen = new Set<DependencyId>();
   private readonly listeners = new Map<DependencyId, (() => Promise<void> | void)[]>();
   private stopped = false;
   private readonly observe = (observed: ObservableResult): void => {
@@ -84,6 +86,7 @@ export class DependencyStates implements DependencyReporter, DependencyRefusals 
 
   wentDown(dependency: DependencyId, reason: string, since: string): void {
     if (!this.known(dependency)) return;
+    this.seen.add(dependency);
     if (this.stateOf(dependency).state !== 'answering') return;
     this.states.set(dependency, { state: 'down', since, reason });
     this.say(`${DEPENDENCIES[dependency].name} isn't answering: ${reason}`);
@@ -92,6 +95,7 @@ export class DependencyStates implements DependencyReporter, DependencyRefusals 
   }
 
   refused(dependency: DependencyId, reason: string): void {
+    this.seen.add(dependency);
     if (this.stateOf(dependency).state === 'refused') return;
     const timer = this.timers.get(dependency);
     if (timer) clearTimeout(timer);
@@ -104,6 +108,7 @@ export class DependencyStates implements DependencyReporter, DependencyRefusals 
   answered(dependency: DependencyId): void {
     if (!this.known(dependency)) return;
     if (dependency === 'mongo') this.flush();
+    this.seen.add(dependency);
     if (this.stateOf(dependency).state !== 'down') return;
     this.states.set(dependency, ANSWERING);
     const timer = this.timers.get(dependency);
@@ -117,6 +122,14 @@ export class DependencyStates implements DependencyReporter, DependencyRefusals 
 
   private tell(dependency: DependencyId): void {
     for (const heard of this.listeners.get(dependency) ?? []) void heard();
+  }
+
+  measured(dependency: DependencyId): boolean {
+    return this.seen.has(dependency);
+  }
+
+  readiness(off: OffNeeds = {}): Readiness {
+    return readinessOf(this, off);
   }
 
   stateOf(dependency: DependencyId): DependencyState {

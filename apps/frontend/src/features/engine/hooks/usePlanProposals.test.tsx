@@ -1,4 +1,4 @@
-import { renderHook, waitFor } from '@testing-library/react'
+import { act, renderHook } from '@testing-library/react'
 import { describe, it, expect, vi } from 'vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
@@ -19,11 +19,17 @@ describe('usePlanProposals', () => {
     const invalidated = vi.spyOn(client, 'invalidateQueries')
     vi.mocked(plansApi.listPlans).mockResolvedValueOnce([change('adopting')]).mockResolvedValue([change('adopted')])
     const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>
-    const { result } = renderHook(() => usePlanProposals('story-chat', false), { wrapper })
+    vi.useFakeTimers({ toFake: ['setInterval'] })
+    try {
+      const { result } = renderHook(() => usePlanProposals('story-chat', false), { wrapper })
 
-    await waitFor(() => expect(result.current.plans[0]?.status).toBe('adopting'))
-    expect(invalidated).not.toHaveBeenCalled()
-    await waitFor(() => expect(result.current.plans[0]?.status).toBe('adopted'), { timeout: 5000 })
-    await waitFor(() => expect(invalidated.mock.calls.map(([filter]) => filter?.queryKey)).toEqual([['leaves'], ['branches'], ['engine', 'tasks']]))
+      await vi.waitFor(() => expect(result.current.plans[0]?.status).toBe('adopting'))
+      expect(invalidated).not.toHaveBeenCalled()
+      await act(async () => { await vi.advanceTimersByTimeAsync(2_000) })
+      await vi.waitFor(() => expect(result.current.plans[0]?.status).toBe('adopted'))
+      await vi.waitFor(() => expect(invalidated.mock.calls.map(([filter]) => filter?.queryKey)).toEqual([['leaves'], ['branches'], ['engine', 'tasks']]))
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

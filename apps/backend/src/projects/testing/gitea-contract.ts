@@ -95,7 +95,7 @@ export function giteaContract(start: () => Promise<ContractGitea>): void {
     await rm(scratch, { recursive: true, force: true });
   });
 
-  describe('Gitea, as GiteaService drives it', { timeout: 0 }, () => {
+  describe('Gitea, as GiteaService drives it', () => {
     it('refuses anyone who does not sign in, over the API, the registry and git', async () => {
       expect(await api('GET', `/users/${ADMIN}`, undefined)).toMatchObject({ status: 403, body: { message: 'Only signed in user is allowed to call APIs.' } });
       expect((await api('GET', '/user', basic(ADMIN, 'not-the-password'))).status).toBe(401);

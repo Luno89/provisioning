@@ -263,3 +263,57 @@ describe('koala_dependency_up', () => {
     }
   });
 });
+
+describe('DependencyStates: whether this process is ready', () => {
+  const root = () => new DependencyStates({ process: 'backend', described: ['mongo', 'temporal', 'collector', 'cluster'], now: () => new Date(Date.now()), log: quiet });
+
+  it('is not ready before what it needs was checked, never taking what is unmeasured as answering', () => {
+    const made = root();
+    made.checkWith('mongo', async () => undefined);
+    expect(made.readiness()).toEqual({ ready: false, off: [], waitingOn: [
+      { dependency: 'mongo', name: 'the database', state: 'unchecked' },
+      { dependency: 'temporal', name: 'Temporal', state: 'unchecked' },
+      { dependency: 'cluster', name: 'this Koala\'s own cluster (Kubernetes)', state: 'unchecked' },
+    ] });
+    made.stop();
+  });
+
+  it('is ready once its database, Temporal and its own cluster each answered, whatever else is down', async () => {
+    const made = root();
+    let clusterAnswers = false;
+    made.checkWith('mongo', async () => undefined);
+    made.checkWith('temporal', async () => undefined);
+    made.checkWith('collector', async () => { throw refused(); });
+    made.checkWith('cluster', async () => { if (!clusterAnswers) throw refused(); });
+    await made.start();
+    expect(made.readiness()).toEqual({ ready: false, off: [], waitingOn: [{ dependency: 'cluster', name: 'this Koala\'s own cluster (Kubernetes)', state: 'down', since: NOW.toISOString() }] });
+    clusterAnswers = true;
+    await vi.advanceTimersByTimeAsync(REOPEN_FIRST_MS * 2);
+    expect(made.readiness()).toEqual({ ready: true, off: [], waitingOn: [] });
+    made.stop();
+  });
+
+  it('says a dependency it will not retry is refused', async () => {
+    const made = root();
+    made.checkWith('mongo', async () => undefined);
+    made.checkWith('temporal', async () => undefined);
+    made.checkWith('collector', async () => undefined);
+    made.checkWith('cluster', async () => undefined);
+    await made.start();
+    made.refused('cluster', 'pods is forbidden');
+    expect(made.readiness()).toEqual({ ready: false, off: [], waitingOn: [{ dependency: 'cluster', name: 'this Koala\'s own cluster (Kubernetes)', state: 'refused', since: NOW.toISOString() }] });
+    made.stop();
+  });
+
+  it('says a need that is off is off, with its reason, never leaving it out, and is ready on what it does use', async () => {
+    const made = new DependencyStates({ process: 'backend', described: ['mongo', 'temporal'], now: () => new Date(Date.now()), log: quiet });
+    made.checkWith('mongo', async () => undefined);
+    made.checkWith('temporal', async () => undefined);
+    await made.start();
+    expect(made.readiness({ cluster: 'POOL_KUBECONFIG is not set, so root reaches no cluster of its own' })).toEqual({
+      ready: true, waitingOn: [],
+      off: [{ dependency: 'cluster', name: 'this Koala\'s own cluster (Kubernetes)', reason: 'POOL_KUBECONFIG is not set, so root reaches no cluster of its own' }],
+    });
+    made.stop();
+  });
+});

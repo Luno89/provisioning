@@ -19,8 +19,13 @@ ensure_root_settings() {
   ensure_root_setting "$file" DATA_DIR "${repo}/apps/backend/data"
   ensure_root_setting "$file" TERRAFORM_STATE local
   ensure_root_setting "$file" HEADSCALE_URL http://127.0.0.1:8080
-  ensure_root_setting "$file" HEALTH_PORT 0
+  ensure_root_setting "$file" HEALTH_PORT 9466
+  if grep -qx 'HEALTH_PORT=0' "$file"; then
+    sed -i 's/^HEALTH_PORT=0$/HEALTH_PORT=9466/' "$file"
+    echo "  ✓ HEALTH_PORT set to 9466, where root's host worker answers /healthz, so update.sh can wait on it"
+  fi
   ensure_root_setting "$file" TEMPORAL_METRICS_PORT 9465
+  ensure_root_setting "$file" METRICS_TOKEN "$(od -An -N32 -tx1 /dev/urandom | tr -d " \n")"
   ensure_root_setting "$file" INSTANCE_IMAGE_TAG "$(git -C "$repo" rev-parse --short=12 HEAD)"
   if ! grep -qE '^ROOT_APP_SIGNING_KEY=.+$' "$file"; then
     ensure_root_setting "$file" ROOT_APP_SIGNING_KEY "$(openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 | base64 -w0)"

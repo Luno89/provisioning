@@ -1,0 +1,17 @@
+{
+  "src/k3s/k3s.test.ts": {
+    "polling/no-polling": {
+      "count": 3
+    }
+  },
+  "src/k3s/k3s.ts": {
+    "polling/no-polling": {
+      "count": 3
+    }
+  },
+  "src/mongo/mongo.ts": {
+    "polling/no-polling": {
+      "count": 1
+    }
+  }
+}

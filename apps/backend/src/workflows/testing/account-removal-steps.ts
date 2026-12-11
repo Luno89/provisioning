@@ -12,12 +12,28 @@ export const fakeRemovalSteps = (seen: string[], over: Partial<AccountRemovalAct
   DeleteAccountProjectActivity: async ({ projectId }) => { seen.push(`project ${projectId}`); },
   RemoveAccountKeepRunsActivity: async ({ keepRunsFor }) => { seen.push(`keep for ${keepRunsFor}`); return 3; },
   RemoveAccountAppsActivity: async () => { seen.push('apps'); return []; },
-  RemoveAccountAppStartedActivity: async () => undefined,
+  AppDestroyStartedActivity: async () => undefined,
   RemoveAccountWorkspacesActivity: async () => { seen.push('workspaces'); return 'deleted'; },
   RemoveAccountSecretsActivity: async () => { seen.push('secrets'); return 0; },
   RemoveAccountMeshActivity: async () => { seen.push('mesh'); return { devices: 1, user: true }; },
   RemoveAccountRepositoriesActivity: async () => { seen.push('repositories'); return true; },
   RemoveAccountRecordsActivity: async () => { seen.push('records'); return { conversations: 3, users: 1 }; },
+  ...over,
+});
+
+export const quietRemovalSteps = (over: Partial<AccountRemovalActivities> = {}): AccountRemovalActivities => ({
+  MarkAccountRemovingActivity: async () => undefined,
+  StopAccountWorkActivity: async () => [],
+  RemoveAccountProjectsActivity: async () => [],
+  DeleteAccountProjectActivity: async () => undefined,
+  RemoveAccountKeepRunsActivity: async () => 0,
+  RemoveAccountAppsActivity: async () => [],
+  AppDestroyStartedActivity: async () => undefined,
+  RemoveAccountWorkspacesActivity: async () => '',
+  RemoveAccountSecretsActivity: async () => 0,
+  RemoveAccountMeshActivity: async () => ({ devices: 0, user: false }),
+  RemoveAccountRepositoriesActivity: async () => false,
+  RemoveAccountRecordsActivity: async () => ({}),
   ...over,
 });
 

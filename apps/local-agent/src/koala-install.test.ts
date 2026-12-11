@@ -51,12 +51,14 @@ function machine(rounds: Snapshot[][] = [[rolledOut(false), rolledOut(true)]]) {
       release = { inputs: args.find((arg) => arg.startsWith(`${INPUTS_VALUE}=`))!.slice(INPUTS_VALUE.length + 1) };
       return '';
     }
-    if (file === K3S_BINARY && args.includes('jsonpath={.items[0].status.conditions[?(@.type=="Ready")].status} {.items[0].status.conditions[?(@.type=="Ready")].lastTransitionTime}')) return 'True 2026-11-05T10:00:05Z';
+    if (file === K3S_BINARY && args.some((arg) => arg.startsWith(READY_CONDITION))) return 'True 2026-11-05T10:00:05Z';
     if (file === K3S_BINARY && args.some((arg) => arg.startsWith('--raw='))) return rollout.kubectl(args.slice(args.indexOf('get')));
     return '';
   });
   return { host, ran, held: () => held };
 }
+
+const READY_CONDITION = 'jsonpath={.items[0].status.conditions[?(@.type=="Ready")].status} ';
 
 function root(chart = CHART, answer: (body: Record<string, unknown>) => Response | undefined = () => undefined) {
   const heard: Array<{ auth: string; body: Record<string, unknown> }> = [];

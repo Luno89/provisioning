@@ -1009,15 +1009,32 @@
     {
       "kind": "image",
       "name": "registry",
-      "version": "2",
-      "floating": true,
-      "source": "docker.io/library/registry:2",
+      "version": "2.8.3",
+      "sha256": "a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373",
+      "where": "root's image registry, and the pull-through image caches the test layers' k3s and the VM suites pull through",
+      "source": "docker.io/library/registry:2.8.3",
+      "github": "distribution/distribution",
       "uses": [
         {
           "file": "docker-compose.registry.yml",
-          "pattern": "image: registry:([0-9.]+)"
+          "pattern": "image: registry:([0-9.]+)@sha256"
+        },
+        {
+          "file": "packages/environments/src/k3s/image-caches.ts",
+          "pattern": "REGISTRY_IMAGE = 'registry:([0-9.]+)@sha256"
         }
-      ]
+      ],
+      "shaUses": [
+        {
+          "file": "docker-compose.registry.yml",
+          "pattern": "image: registry:[0-9.]+@sha256:([0-9a-f]{64})"
+        },
+        {
+          "file": "packages/environments/src/k3s/image-caches.ts",
+          "pattern": "REGISTRY_IMAGE = 'registry:[0-9.]+@sha256:([0-9a-f]{64})'"
+        }
+      ],
+      "released": "2023-10-02T17:48:45Z"
     },
     {
       "kind": "image",
@@ -2074,13 +2091,13 @@
       "github": "k3s-io/k3s",
       "uses": [
         {
-          "file": "apps/backend/src/infrastructure/testing/real-k3s.ts",
+          "file": "packages/environments/src/k3s/k3s.ts",
           "pattern": "rancher/k3s:(v[0-9a-z.+-]+)@sha256"
         }
       ],
       "shaUses": [
         {
-          "file": "apps/backend/src/infrastructure/testing/real-k3s.ts",
+          "file": "packages/environments/src/k3s/k3s.ts",
           "pattern": "rancher/k3s:v[0-9a-z.+-]+@sha256:([0-9a-f]{64})"
         }
       ],

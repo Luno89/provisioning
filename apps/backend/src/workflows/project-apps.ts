@@ -1,16 +1,13 @@
 import { startChild } from '@temporalio/workflow';
 import { executeDestroyAppWorkflow } from './DestroyAppWorkflow.js';
-import type { AppToDestroy } from '../activities/RemoveProjectActivities.js';
+import type { AppDestroyStarted, AppToDestroy } from '../activities/app-destroy-started.js';
 
-export interface AppStarted {
-  RemoveProjectAppStartedActivity(args: { deploymentId: string; workflowId: string }): Promise<void>;
-}
-
-export async function destroyEach(apps: readonly AppToDestroy[], steps: AppStarted): Promise<number> {
+export async function destroyEach(apps: readonly AppToDestroy[], steps: AppDestroyStarted, removed: () => Promise<void>): Promise<number> {
   for (const app of apps) {
     const destroy = await startChild(executeDestroyAppWorkflow, { workflowId: app.workflowId, taskQueue: app.taskQueue, args: [app.args] });
-    await steps.RemoveProjectAppStartedActivity({ deploymentId: app.deploymentId, workflowId: app.workflowId });
+    await steps.AppDestroyStartedActivity({ deploymentId: app.deploymentId, workflowId: app.workflowId, logFile: app.args.logFile });
     await destroy.result();
+    await removed();
   }
   return apps.length;
 }

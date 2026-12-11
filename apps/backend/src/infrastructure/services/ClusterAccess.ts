@@ -1,7 +1,8 @@
 import { kube, KUBE_TOOLS, writtenKubeconfig, type ChartCluster, type ClusterCommandFailed, type Kube, type KubeAt, type KubeTools, type Watch } from '@koala/provision';
 import { processScratch } from '@koala/engine-core/files';
-import { decryptValue, nodeProcesses, nodeStreams, type DependencyCheck, type DependencyReporter, type Followed, type Io, type PlatformRole, type Processes, type SecretKey, type Streams, type ClusterSettings } from '../../platform/index.js';
-import { koalasClusterId, machineToStart, ownReach, placeOf, serviceAccountKubeconfig, type HandOver, type Here, type Reach, type ServiceAccount, type WhyUnreachable } from '../lib/cluster-places.js';
+import { decryptValue, nodeProcesses, nodeStreams, stillDown, type DependencyCheck, type DependencyReporter, type Followed, type Io, type PlatformRole, type Processes, type SecretKey, type Streams, type ClusterSettings } from '../../platform/index.js';
+import { nodePortsOf } from '../lib/node-ports.js';
+import { machineToStart, ownReach, placeOf, serviceAccountKubeconfig, type HandOver, type Here, type Reach, type ServiceAccount, type WhyUnreachable } from '../lib/cluster-places.js';
 import type { InfrastructureStore } from '../store.js';
 
 export class ClusterUnreachable extends Error {
@@ -149,9 +150,10 @@ export class ClusterAccess {
   }
 
   private heard(clusterId: string, outcome: { ok: true } | { ok: false; error: ClusterCommandFailed }): void {
-    if (clusterId !== koalasClusterId(this.deps.here)) return;
-    if (outcome.ok) this.reporter?.answered('cluster');
-    else this.reporter?.failed('cluster', outcome.error);
+    if (clusterId !== this.ownId()) return;
+    if (outcome.ok) {
+      if (!this.deps.here.root) this.reporter?.answered('cluster');
+    } else this.reporter?.failed('cluster', outcome.error);
   }
 }
 
@@ -175,6 +177,18 @@ export interface ClusterAccessFrom {
 
 export const ownClusterAnswers = (access: Pick<ClusterAccess, 'kubectl' | 'own'>): DependencyCheck => async () => {
   await access.kubectl(access.own(), ['get', '--raw', '/readyz']);
+};
+
+export type TakesConnection = (host: string, port: number) => Promise<void>;
+
+export const rootClusterAnswers = (access: Pick<ClusterAccess, 'kubectl' | 'own'>, takes: TakesConnection): DependencyCheck => async () => {
+  await ownClusterAnswers(access)();
+  const ports = nodePortsOf(JSON.parse(await access.kubectl(access.own(), ['get', 'services', '--all-namespaces', '-o', 'json'])) as unknown);
+  const refused = (await Promise.all(ports.map(async ({ service, port }) => {
+    const failed = await takes('127.0.0.1', port).then(() => undefined, (err: unknown) => (err instanceof Error ? err.message : String(err)));
+    return failed === undefined ? undefined : `${service}:${port} (${failed})`;
+  }))).filter((line): line is string => line !== undefined);
+  if (refused.length) throw stillDown(`root's node ports take no connection on its loopback yet: ${refused.join(', ')}`);
 };
 
 export function clusterAccessOfKubeconfig(kubeconfig: string, clusterId: string): { access: ClusterAccess; target: Reach } {

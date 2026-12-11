@@ -18,11 +18,12 @@ import { authRouter, AuthService, devicesFor, interactionRouter, loadBreachedPas
 import helmet from 'helmet';
 import { CSP_REPORT_LIMIT, CSP_REPORT_PATH, cspHeader, violationLine, crossSiteRefusal, foreignOrigin, MetricsService, JSON_LIMITS, jsonLimitFor, RATE_LIMITS, ruleFor,
   getTemporalClient, resolveOwnersWith, refuseWorkWith, deletingMarksIn, PayloadStorageService, createAuth, inFlightLimit, keepTrying, stopsNamingWith, asyncRoute, errorResponder,
-  TEMPORAL_JWKS_PATH, temporalTls, temporalTlsProblem, temporalKeysRouter,
+  TEMPORAL_JWKS_PATH, temporalTls, temporalTlsProblem, temporalKeysRouter, readinessRouter,
   authorize, claimSettingsFrom, type Principal, createDatabase, sharedPayloadBlobs, type Database, migrateLegacyOwnership, operatorsFromAdmins, ownUnownedProjects, decryptValue,
   AccessRevocations, browserSessionsFor, SessionSockets, signsInThroughRoot, servesTenants, holdsAccounts, MailService, telemetrySettings, firstAdminSetup, inClusterSlices, runOnce, fenceRecordsDropped,
   backendSettingsFrom, connectTemporalAs, isOff, keepPayloadsIn, SettingsError, type BackendSettings } from './platform/index.js';
 import { startTelemetry } from '@koala/engine-core/telemetry-sdk';
+import { takesConnection } from '@koala/engine-core/http';
 import { checkServices, collectorAnswers, dependencyStatesFor, memoryIndexReachOf, reportCollectorTo } from './platform/wiring/dependencies.js';
 import { rateLimit } from 'express-rate-limit';
 import { wireReleases } from './releases/wiring/releases.js';
@@ -50,7 +51,7 @@ import { type AppOAuthClients, type AppSignIn, EdgeAuthService, edgeAuthRouter, 
 import { chatTemplatesOverHttp, modelsRouter, ModelService, servedWindowsOverHttp, ToolCallParsers, toolCallParsersRouter } from './models/index.js';
 
 import {
-  InfrastructureService, StateLocks, ClusterService, clusterAccessFrom, ownClusterAnswers, AppService, RegistryService, GitModuleService, BuilderService,
+  InfrastructureService, StateLocks, ClusterService, clusterAccessFrom, ownClusterAnswers, rootClusterAnswers, AppService, RegistryService, GitModuleService, BuilderService,
   AppExposureService, VpsCatalogService, WorkerService, sharedClusterProxy, CredentialService, InfisicalService,
   HeadscaleService, BUILD_TOKENS_MIGRATION, cleanUpBuildTokens, MEMORY_INDEX_APPS_MIGRATION, removeMemoryIndexApps, pullSecretWriter, ovhSubsidiaryOf, terraformPlacesFor, koalaPlace, koalasClusterId, NO_CLUSTER_OF_ITS_OWN, SetUpPieces, setupCpuFor, vpsCatalogAdapters,
   savedHuggingFaceTokenOf, reportHuggingFaceTo,
@@ -173,7 +174,7 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
   console.log(`🧭 Running as ${role.role}${role.instance ? ` (instance ${role.instance.id}, owned by ${role.instance.ownerId})` : ''}`);
   const clusterAccess = clusterAccessFrom(settings.clusters, { role: role.role, clusters: db.infrastructure, dataKey: keys.data });
   clusterAccess.reportTo(dependencies);
-  dependencies.checkWith('cluster', ownClusterAnswers(clusterAccess));
+  dependencies.checkWith('cluster', role.role === 'root' ? rootClusterAnswers(clusterAccess, takesConnection) : ownClusterAnswers(clusterAccess));
   const infraService = new InfrastructureService(terraformPlacesFor(settings.terraform, settings.dataDir, settings.clusters.chartSources), nodeRunner, new StateLocks({ access: clusterAccess, target: () => clusterAccess.own(), here: hostname() }));
   const builderService = new BuilderService(db, infraService);
   const koalasCluster = (): string => clusterAccess.own().clusterId;
@@ -245,9 +246,12 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
   const toolCallParsers = new ToolCallParsers({ store: db.models, templates: chatTemplatesOverHttp(settings.tests.huggingFaceUrl), savedToken: savedHuggingFaceTokenOf(db.accounts, keys.data) });
   const temporalBridge = new TemporalBridge(db, path.join(settings.dataDir, 'logs'), io, keys.data, clusterService, { dependencies, toolCalling: toolCallParsers, memoryIndex: memoryIndexReachOf(memoryIndexOf(tenantServices, role.role), dependencies), rootUrl: role.instance?.rootUrl });
   if (tenants) {
+    await temporalBridge.appJobs.endNeverStarted();
+    temporalBridge.startAskedWhenAnswering(dependencies);
     await keepTrying('⚠️ Temporal is not connected yet, so work that needs it is refused until it is', async () => {
       await temporalBridge.start();
       await temporalBridge.startActiveWorkflowRecovery();
+      await temporalBridge.startAsked();
     }, (message) => console.warn(message), (reason) => stopsNaming('Connecting to Temporal', reason));
   }
 
@@ -294,13 +298,12 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
       if ('ignored' in decided) return res.status(200).json({ status: 'ignored', reason: decided.ignored });
       const payload = decided.build;
 
-      res.status(202).json({ status: 'accepted' });
-      temporalBridge.runPipeline(project, payload.after, payload.ref).catch((err: Error) =>
-        console.error(`[webhook] Failed to start pipeline run for project ${project.id}: ${err.message}`)
-      );
       workspaceBuilds.pushed(project, payload.after, payload.commits).catch((err: Error) =>
         console.error(`[webhook] Failed to start the workspace build for project ${project.id}: ${err.message}`)
       );
+      const build = await temporalBridge.runPipeline(project, payload.after, payload.ref);
+      if ('failed' in build && build.failed) return res.status(502).json({ error: build.failed });
+      res.status(202).json({ status: 'accepted', ...('waiting' in build && build.waiting ? { waiting: build.waiting } : {}) });
     } catch (err) {
       console.error(`[webhook] Gitea webhook error: ${(err as Error).message}`);
       res.status(500).json({ error: 'Internal error processing webhook' });
@@ -349,6 +352,10 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
   const jsonParsers = { signedIn: express.json({ limit: JSON_LIMITS.signedIn }), signedOut: express.json({ limit: JSON_LIMITS.signedOut }) };
   app.use((req, res, next) => jsonParsers[jsonLimitFor(req.path, Boolean((req as { user?: unknown }).user))](req, res, next));
   refuseWorkOfDeletingProjects(tenant, db);
+  if (role.role === 'root') {
+    const offNeeds = isOff(settings.clusters.rootKubeconfig) ? { cluster: settings.clusters.rootKubeconfig.off } : {};
+    app.use('/api/ready', readinessRouter({ readiness: () => dependencies.readiness(offNeeds), askedBy: (req) => auth.askerOf(req, 'administer'), metrics }));
+  }
   app.get('/api/metrics', asyncRoute(async (req, res) => {
     if (!metrics.allowed(req.headers.authorization)) return res.status(401).json({ error: 'metrics are read with the METRICS_TOKEN' });
     res.type(metrics.contentType).send(await metrics.text());

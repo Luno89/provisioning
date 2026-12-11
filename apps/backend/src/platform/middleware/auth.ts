@@ -57,6 +57,8 @@ export function principalFrom(req: express.Request): Principal {
   return principal;
 }
 
+export type Asker = 'operator' | 'someone' | 'nobody';
+
 export interface Auth {
   getCookie: (req: express.Request, name: string) => string | undefined;
   userOf: (req: express.Request) => Promise<UserMetadata | undefined>;
@@ -65,6 +67,7 @@ export interface Auth {
   securedFor: (arrived: { headers: IncomingHttpHeaders; secure: boolean }) => boolean;
   requireAuth: express.RequestHandler;
   requireOperator: (action: Actions['install']) => express.RequestHandler;
+  askerOf: (req: express.Request, action: Actions['install']) => Promise<Asker>;
   principalFor: (user: Pick<UserMetadata, 'id' | 'roles'>) => Principal;
   keptSession: (req: express.Request) => KeptSession;
   clearSession: (res: express.Response) => void;
@@ -206,12 +209,21 @@ export function createAuth({ db, publicUrl, role, instanceOwnerId, setupCode, th
     next();
   });
 
+  const operates = (principal: Principal, action: Actions['install']) => authorize(principal, action, { kind: 'install' });
+
   const requireOperator = (action: Actions['install']): express.RequestHandler => (req, res, next) => {
     const principal = (req as { principal?: Principal }).principal;
-    const decision = principal ? authorize(principal, action, { kind: 'install' }) : undefined;
+    const decision = principal ? operates(principal, action) : undefined;
     if (!decision?.allowed) return res.status(403).json({ error: decision && !decision.allowed ? decision.error : 'Sign in first' });
     next();
   };
+
+  async function askerOf(req: express.Request, action: Actions['install']): Promise<Asker> {
+    await ran(sessions.handle, req, req.res!);
+    const held = await signedInBy(req as HeldRequest);
+    if (!held) return 'nobody';
+    return operates(principalOfPerson(held.person, held.user), action).allowed ? 'operator' : 'someone';
+  }
 
   const clearSession = (res: express.Response) => {
     res.clearCookie(cookieNamed(BROWSER_SESSION_COOKIE, true), { ...sessionCookieOptions, secure: true, path: '/' });
@@ -249,7 +261,7 @@ export function createAuth({ db, publicUrl, role, instanceOwnerId, setupCode, th
   }
 
   return {
-    getCookie, userOf, sessionOf, sessionHandle: sessions.handle, securedFor, requireAuth, requireOperator, principalFor,
+    getCookie, userOf, sessionOf, sessionHandle: sessions.handle, securedFor, requireAuth, requireOperator, askerOf, principalFor,
     keptSession, clearSession, endSession, sessionCookieOptions, checkAndConsumeInvite, inviteProblem, claimHeldInvite,
   };
 }

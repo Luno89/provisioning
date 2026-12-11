@@ -43,11 +43,10 @@ describe('checking a dependency over HTTP', () => {
       ['gitea', 'it answered 503, asking to be asked again after 7'],
       ['infisical', 'it answered 503, asking to be asked again after 7'],
     ]);
+    const answering = new Promise<void>((done) => { states.whenAnswering('gitea', done); });
     status = 200;
-    for (;;) {
-      if (!states.down().length) break;
-      await new Promise((done) => setTimeout(done, 50));
-    }
+    await answering;
+    expect(states.down()).toEqual([]);
     expect(states.stateOf('gitea')).toEqual({ state: 'answering' });
   });
 
@@ -78,11 +77,10 @@ describe('checking a dependency over HTTP', () => {
     await states.start();
     expect(asked).toEqual(['/oidc/.well-known/openid-configuration']);
     expect(states.down().map((down) => [down.dependency, down.reason])).toEqual([['root', 'it answered 502']]);
+    const answering = new Promise<void>((done) => { states.whenAnswering('root', done); });
     status = 200;
-    for (;;) {
-      if (!states.down().length) break;
-      await new Promise((done) => setTimeout(done, 50));
-    }
+    await answering;
+    expect(states.down()).toEqual([]);
     expect(states.stateOf('root')).toEqual({ state: 'answering' });
   });
 });

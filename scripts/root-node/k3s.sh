@@ -40,9 +40,8 @@ restorecon -R "${RESTORE_EXCLUDES[@]}" "$K3S_DATA_DIR"
 ok "k3s, its unit and ${K3S_DATA_DIR} carry k3s-selinux's labels"
 
 if [ "$CHANGED" = 1 ] && systemctl is-active --quiet "$K3S_UNIT"; then
-  systemctl restart "$K3S_UNIT"
-  ok "k3s restarted to take its new settings"
+  systemctl stop "$K3S_UNIT"
+  ok "k3s stopped to take its new settings; root's k3s step starts it again"
 fi
-bash "$REPO/scripts/cluster.sh" create provisioning-lunorica || die "the management cluster did not come up"
 systemctl enable --quiet "$K3S_UNIT"
-ok "k3s runs its pods confined by SELinux, starts again with root, and answers on its node ports only on 127.0.0.1 and the mesh, never on this host's public address"
+ok "k3s runs its pods confined by SELinux, starts again with root, and answers on its node ports only on 127.0.0.1 and the mesh, never on this host's public address, once root's k3s step starts it"

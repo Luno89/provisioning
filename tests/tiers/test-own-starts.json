@@ -1,8 +1,8 @@
 {
-  "apps/backend/src/instances/lib/temporal-schema.integration.test.ts": [
+  "apps/backend/src/instances/lib/temporal-schema.dependency.test.ts": [
     "docker run"
   ],
-  "apps/backend/src/platform/wiring/root-services.integration.test.ts": [
+  "apps/backend/src/platform/wiring/root-services.dependency.test.ts": [
     "docker compose up"
   ],
   "packages/cdktf-infra/constructs/infisical-memory.integration.test.ts": [

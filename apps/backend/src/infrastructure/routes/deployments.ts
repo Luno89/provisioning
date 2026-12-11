@@ -1,6 +1,6 @@
-import { Router, type Response } from 'express';
+import { Router, type Request, type Response } from 'express';
 import type { Server as SocketServer } from 'socket.io';
-import { asyncRoute, routeId, signedInUser, at, type Database, type DeploymentMetadata, listAt, principalFrom } from '../../platform/index.js';
+import { asyncRoute, at, authorize, routeId, signedInUser, type AskWaiting, type Database, type DeploymentMetadata, listAt, principalFrom } from '../../platform/index.js';
 import { APP_SETTINGS_SCHEMAS, NO_WEB_UI_APP_TYPES } from '../lib/app-schemas.js';
 import { appSsoOf } from '../lib/app-sso.js';
 import { deployRequestFrom } from '../lib/app-namespace.js';
@@ -14,7 +14,7 @@ import { gpuChangeRefusal } from '../lib/cluster-gpus.js';
 import type { AppService } from '../services/AppService.js';
 import type { ClusterService } from '../services/ClusterService.js';
 import type { AppExposureService } from '../services/AppExposureService.js';
-import type { TemporalBridge } from '../services/TemporalBridge.js';
+import type { TemporalBridge, WorkflowDeal } from '../services/TemporalBridge.js';
 import type { ToolCallParsers } from '../../models/index.js';
 import { AppOAuthClientError, type AppOAuthClients } from '../../instances/index.js';
 
@@ -43,7 +43,7 @@ export function deploymentsRouter(deps: DeploymentsRouterDeps): Router {
     next();
   });
 
-  router.get('/', asyncRoute(async (req, res) => res.json(await appService.getAll(signedInUser(req).id))));
+  router.get('/', asyncRoute(async (req, res) => res.json((await appService.getAll(signedInUser(req).id)).map((app) => ({ ...app, can: mayRun(req, app).allowed ? ['run'] : [] })))));
 
   // The one place both koala (list_infrastructure's deployable field) and the deploy wizard read
   // "what's deployable" from — see lib/app-spec.ts's visibleAppSpecs (built-ins + this user's own).
@@ -60,24 +60,51 @@ export function deploymentsRouter(deps: DeploymentsRouterDeps): Router {
     if (!targetCluster) return res.status(404).json({ error: 'Cluster not found' });
     const info = await temporalBridge.deployApp(asked.request, user?.id);
     res.status(202).json({
-      message: 'Deployment started',
+      message: info.waiting ? 'Deployment asked for; it starts when Temporal answers' : 'Deployment started',
       deploymentName: asked.request.name,
       id: info.resourceId,
       workflowId: info.id,
-      state: 'running',
+      ...stateOf(info),
     });
   }));
 
-  router.delete('/:id', asyncRoute(async (req, res) => {
+  const runnable = async (req: Request, res: Response): Promise<DeploymentMetadata | undefined> => {
     const dep = await appService.getById(routeId(req), signedInUser(req).id);
-    if (!dep) return res.status(404).json({ error: 'Deployment not found' });
+    if (!dep) {
+      res.status(404).json({ error: 'Deployment not found' });
+      return undefined;
+    }
+    const may = mayRun(req, dep);
+    if (may.allowed) return dep;
+    res.status(may.status).json({ error: may.error });
+    return undefined;
+  };
+
+  router.delete('/:id', asyncRoute(async (req, res) => {
+    const dep = await runnable(req, res);
+    if (!dep) return undefined;
     const info = await temporalBridge.destroyApp(routeId(req));
     return res.status(202).json({
-      message: 'Destroying app',
+      message: info.waiting ? 'Removal asked for; it starts when Temporal answers' : 'Destroying app',
       deploymentId: routeId(req),
       workflowId: info.id,
-      state: 'running',
+      ...stateOf(info),
     });
+  }));
+
+  router.post('/:id/ask', asyncRoute(async (req, res) => {
+    const dep = await runnable(req, res);
+    if (!dep) return undefined;
+    const info = await temporalBridge.askAgain(dep.id);
+    return res.status(202).json({ deploymentId: dep.id, workflowId: info.id, ...stateOf(info) });
+  }));
+
+  router.delete('/:id/ask', asyncRoute(async (req, res) => {
+    const dep = await runnable(req, res);
+    if (!dep) return undefined;
+    const withdrawn = await temporalBridge.withdrawAsk(dep.id);
+    if (withdrawn === 'nothing-asked') return res.status(409).json({ error: `${dep.name} has nothing asked that has not started` });
+    return res.json({ withdrawn: true });
   }));
 
   router.get('/:id/sign-in', asyncRoute(async (req, res) => {
@@ -93,8 +120,8 @@ export function deploymentsRouter(deps: DeploymentsRouterDeps): Router {
 
   router.post('/:id/expose', asyncRoute(async (req, res) => {
     try {
-      const dep = await appService.getById(routeId(req), signedInUser(req).id);
-      if (!dep) return res.status(404).json({ error: 'Deployment not found' });
+      const dep = await runnable(req, res);
+      if (!dep) return undefined;
       if (NO_WEB_UI_APP_TYPES.has(dep.appType ?? '')) {
         return res.status(400).json({
           error: `"${dep.appType}" has no HTTP interface to expose — players connect directly to the cluster node on its game port.`,
@@ -107,7 +134,7 @@ export function deploymentsRouter(deps: DeploymentsRouterDeps): Router {
   }));
   router.post('/:id/unexpose', asyncRoute(async (req, res) => {
     try {
-      if (!(await appService.getById(routeId(req), signedInUser(req).id))) return res.status(404).json({ error: 'Deployment not found' });
+      if (!(await runnable(req, res))) return undefined;
       const mode = at(req.body, 'mode') === 'local' ? 'local' : 'public';
       const result = mode === 'local' ? await appExposureService.unexposeLocal(routeId(req)) : await appExposureService.unexposePublic(routeId(req));
       res.json(result);
@@ -115,7 +142,7 @@ export function deploymentsRouter(deps: DeploymentsRouterDeps): Router {
   }));
   router.patch('/:id/exposure-path', asyncRoute(async (req, res) => {
     try {
-      if (!(await appService.getById(routeId(req), signedInUser(req).id))) return res.status(404).json({ error: 'Deployment not found' });
+      if (!(await runnable(req, res))) return undefined;
       const path = at(req.body, 'path');
       if (typeof path !== 'string') return res.status(400).json({ error: 'path must be text' });
       res.json(await appExposureService.updateExposurePath(routeId(req), path));
@@ -180,26 +207,23 @@ export function deploymentsRouter(deps: DeploymentsRouterDeps): Router {
   }));
 
   router.patch('/:id/modules', asyncRoute(async (req, res) => {
+    if (!(await runnable(req, res))) return undefined;
     const modules = at(req.body, 'modules');
     if (!Array.isArray(modules) || !modules.every((m) => typeof m === 'string')) return res.status(400).json({ error: 'modules must be a list of module names' });
     res.status(202).json(await appService.updateModules(routeId(req), listAt(modules).map(String), signedInUser(req).id, io));
   }));
 
   router.patch('/:id/storage', asyncRoute(async (req, res) => {
-    try {
-      if (!(await appService.getById(routeId(req), signedInUser(req).id))) return res.status(404).json({ error: 'Deployment not found' });
-      const storage = at(req.body, 'storage');
-      if (!isTexts(storage)) return res.status(400).json({ error: 'storage must be an object of sizes' });
-      const info = await temporalBridge.resizeDisk(routeId(req), storage);
-      res.status(202).json({
-        message: 'Resize started',
-        deploymentId: routeId(req),
-        workflowId: info.id,
-        state: 'running',
-      });
-    } catch (err) {
-      res.status(503).json({ error: `Temporal resize disk unavailable: ${(err as Error).message}` });
-    }
+    if (!(await runnable(req, res))) return undefined;
+    const storage = at(req.body, 'storage');
+    if (!isTexts(storage)) return res.status(400).json({ error: 'storage must be an object of sizes' });
+    const info = await temporalBridge.resizeDisk(routeId(req), storage);
+    return res.status(202).json({
+      message: info.waiting ? 'Resize asked for; it starts when Temporal answers' : 'Resize started',
+      deploymentId: routeId(req),
+      workflowId: info.id,
+      ...stateOf(info),
+    });
   }));
 
   router.get('/:id/resource-plan', asyncRoute(async (req, res) => {
@@ -212,8 +236,8 @@ export function deploymentsRouter(deps: DeploymentsRouterDeps): Router {
   }));
 
   router.patch('/:id/config', asyncRoute(async (req, res) => {
-    const current = await appService.getById(routeId(req), signedInUser(req).id);
-    if (!current) return res.status(404).json({ error: 'Deployment not found' });
+    const current = await runnable(req, res);
+    if (!current) return undefined;
     const read = deploymentConfigPatch(req.body);
     if ('problem' in read) return res.status(400).json({ error: read.problem });
     const pinned = pinnedBuildRefusal(current.appType, read.patch);
@@ -225,31 +249,32 @@ export function deploymentsRouter(deps: DeploymentsRouterDeps): Router {
     const tools = await toolCalling.change(current, patch, { ownerId: signedInUser(req).id });
     if (tools && 'problem' in tools) return res.status(400).json({ error: tools.problem });
     if (tools) Object.assign(patch, tools);
-    try {
-      if (read.appSettings !== undefined) {
-        const existing = await appService.getById(routeId(req), signedInUser(req).id);
-        const schema = APP_SETTINGS_SCHEMAS[existing?.appType ?? ''];
-        if (!schema) {
-          return res.status(400).json({ error: `App type "${existing?.appType}" has no settings schema` });
-        }
-        const { values, errors } = validateAppSettings(schema, read.appSettings);
-        if (errors.length > 0) {
-          return res.status(400).json({ error: 'Invalid settings', details: errors });
-        }
-        patch.appSettings = values;
+    if (read.appSettings !== undefined) {
+      const existing = await appService.getById(routeId(req), signedInUser(req).id);
+      const schema = APP_SETTINGS_SCHEMAS[existing?.appType ?? ''];
+      if (!schema) {
+        return res.status(400).json({ error: `App type "${existing?.appType}" has no settings schema` });
       }
-
-      const info = await temporalBridge.updateConfigAndSync(routeId(req), patch);
-      res.status(202).json({
-        message: 'Config updated, sync started',
-        deploymentId: routeId(req),
-        workflowId: info.id,
-        state: 'running',
-      });
-    } catch (err) {
-      res.status(503).json({ error: `Temporal config update unavailable: ${(err as Error).message}` });
+      const { values, errors } = validateAppSettings(schema, read.appSettings);
+      if (errors.length > 0) {
+        return res.status(400).json({ error: 'Invalid settings', details: errors });
+      }
+      patch.appSettings = values;
     }
+
+    const info = await temporalBridge.updateConfigAndSync(routeId(req), patch);
+    return res.status(202).json({
+      message: info.waiting ? 'Config updated; the sync starts when Temporal answers' : 'Config updated, sync started',
+      deploymentId: routeId(req),
+      workflowId: info.id,
+      ...stateOf(info),
+    });
   }));
 
   return router;
 }
+
+const stateOf = (info: WorkflowDeal): { state: 'running' } | { state: 'waiting'; waiting: AskWaiting } =>
+  info.waiting ? { state: 'waiting', waiting: info.waiting } : { state: 'running' };
+
+const mayRun = (req: Request, dep: Pick<DeploymentMetadata, 'ownerId'>) => authorize(principalFrom(req), 'run', { kind: 'deployment', ownerId: dep.ownerId });

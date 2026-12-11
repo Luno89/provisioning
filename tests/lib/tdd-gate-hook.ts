@@ -1,5 +1,5 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
-import { isAbsolute, join, relative, resolve } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { here } from './processes.js';
 import { commitVerdict, editVerdict, kindOf, runsFrom, siblingTests, vitestOf, type GateState, type TestRun, type Verdict } from './tdd-gate.js';
 
@@ -61,11 +61,17 @@ function answerOf(verdict: Verdict, root: string, head: string, file: string | u
   return undefined;
 }
 
+function existingDir(file: string): string {
+  let dir = dirname(file);
+  while (!existsSync(dir) && dirname(dir) !== dir) dir = dirname(dir);
+  return dir;
+}
+
 async function onEdit(input: HookInput): Promise<HookAnswer | undefined> {
   const target = input.tool_input.file_path;
   if (!target) return undefined;
   const absolute = isAbsolute(target) ? target : resolve(input.cwd, target);
-  const root = await git(input.cwd, 'rev-parse', '--show-toplevel');
+  const root = await git(existingDir(absolute), 'rev-parse', '--show-toplevel');
   if (!root) return undefined;
   const path = relative(root, absolute);
   if (path.startsWith('..') || kindOf(path) !== 'source') return undefined;

@@ -38,5 +38,5 @@ fi
 echo "moving root from ${current:-$(git -C "$REPO_DIR" rev-parse --short=12 HEAD)} to ${wanted}"
 copy="$(mktemp -d)"
 trap 'rm -rf "$copy"' EXIT
-cp "$REPO_DIR/scripts/root-node/update.sh" "$REPO_DIR/scripts/root-node/cdktf-bindings.sh" "$REPO_DIR/scripts/root-node/verify-release.sh" "$REPO_DIR/scripts/root-node/lab.sh" "$REPO_DIR/scripts/root-node/root-tls.sh" "$copy/"
+cp "$REPO_DIR/scripts/root-node/update.sh" "$REPO_DIR/scripts/root-node/cdktf-bindings.sh" "$REPO_DIR/scripts/root-node/verify-release.sh" "$REPO_DIR/scripts/root-node/lab.sh" "$REPO_DIR/scripts/root-node/root-tls.sh" "$REPO_DIR/scripts/root-node/root-ready.sh" "$REPO_DIR/scripts/root-node/ready-verdict.ts" "$copy/"
 bash "$copy/update.sh" "$wanted"

@@ -19,10 +19,10 @@ const koalasCluster: ClusterMetadata = { id: 'machine-koala', name: 'koala', pro
 
 const plain = ({ status, data }: RouteAnswer) => ({ status, body: data });
 
-async function setUp(withRemoval = true) {
+async function setUp(withRemoval = true, seesAll = false) {
   const db = memoryDatabase();
   const repos = mock<Pick<ProjectRepoService, 'createProject'>>();
-  const bridge = mock<Pick<TemporalBridge, 'promoteProjectBuild'>>();
+  const bridge = mock<Pick<TemporalBridge, 'promoteProjectBuild' | 'askBuildAgain' | 'withdrawBuild'>>();
   const gitea = mock<Pick<GiteaService, 'getCommit'>>();
   const clusters = mock<Pick<ClusterService, 'getById'>>();
   const channels = mock<Pick<ProjectChannelService, 'ensure'>>();
@@ -40,7 +40,7 @@ async function setUp(withRemoval = true) {
     db,
     getOwnedProject: async (id, principal) => {
       const found = (await db.projects.getProjects()).find((entry) => entry.id === id);
-      return found && allowed(principal, 'see', { kind: 'project', ownerId: found.ownerId }) ? found : undefined;
+      return found && (seesAll || allowed(principal, 'see', { kind: 'project', ownerId: found.ownerId })) ? found : undefined;
     },
     projectRepoService: repos,
     temporalBridge: bridge,
@@ -79,6 +79,17 @@ describe('listing projects', () => {
 });
 
 describe('a project\'s runs', () => {
+  it('says on each run what the person may do with it, as the routes that do it decide', async () => {
+    const mine = await setUp();
+    await mine.db.projects.saveProjectInfo(project);
+    await mine.db.releases.savePipelineRunInfo(run());
+    expect(((await mine.routes.get('/proj-1/runs')).data as { can?: string[] }[])[0]?.can).toEqual(['build', 'promote']);
+    const theirs = await setUp(true, true);
+    await theirs.db.projects.saveProjectInfo({ ...project, ownerId: 'someone-else' });
+    await theirs.db.releases.savePipelineRunInfo(run());
+    expect(((await theirs.routes.get('/proj-1/runs')).data as { can?: string[] }[])[0]?.can).toEqual([]);
+  });
+
   it('fetches the commit message from Gitea and keeps it for next time', async () => {
     const { db, gitea, routes } = await setUp();
     gitea.getCommit.calledWith('acme', 'demo', 'abc123').mockResolvedValue({ message: 'Fix the thing\n\nlonger body' });
@@ -246,6 +257,43 @@ describe('changing a project', () => {
     const { db, routes } = await setUp();
     await db.projects.saveProjectInfo({ ...project, giteaRepo: 'theirs', ownerId: 'someone-else' });
     expect(plain(await routes.patch('/proj-1', { executionTargetDeviceId: 'dev-1' }))).toEqual({ status: 404, body: { error: 'Project not found' } });
+  });
+});
+
+describe('a project someone may see but not act on', () => {
+  it('is neither changed nor has a build put live by them', async () => {
+    const { db, bridge, routes } = await setUp(true, true);
+    await db.projects.saveProjectInfo({ ...project, ownerId: 'someone-else' });
+    await db.releases.savePipelineRunInfo(run());
+    expect(plain(await routes.post('/proj-1/runs/run-1/promote'))).toEqual({ status: 403, body: { error: 'Only the owner can put this project\'s builds live.' } });
+    expect(plain(await routes.patch('/proj-1', { autoDeployOnBuild: true }))).toEqual({ status: 403, body: { error: 'Only the owner can change this project.' } });
+    expect(bridge.promoteProjectBuild).not.toHaveBeenCalled();
+    expect((await db.projects.getProjects())[0]?.autoDeployOnBuild).toBeUndefined();
+  });
+});
+
+describe('a build Temporal refused', () => {
+  it('is asked again or withdrawn only by whoever may build the project, even by someone who may see it', async () => {
+    const { db, bridge, routes } = await setUp(true, true);
+    await db.projects.saveProjectInfo({ ...project, ownerId: 'someone-else' });
+    await db.releases.savePipelineRunInfo(run());
+    expect(plain(await routes.post('/proj-1/runs/run-1/ask'))).toEqual({ status: 403, body: { error: 'Only the owner can build this project.' } });
+    expect(plain(await routes.delete('/proj-1/runs/run-1/ask'))).toEqual({ status: 403, body: { error: 'Only the owner can build this project.' } });
+    expect(bridge.askBuildAgain).not.toHaveBeenCalled();
+    expect(bridge.withdrawBuild).not.toHaveBeenCalled();
+  });
+
+  it('is asked again or withdrawn by the project\'s owner, and only for one of the project\'s own builds', async () => {
+    const { db, bridge, routes } = await setUp();
+    await db.projects.saveProjectInfo(project);
+    await db.releases.savePipelineRunInfo(run());
+    bridge.askBuildAgain.mockResolvedValue({ id: 'pipeline-run-proj-1-abc', resourceId: 'run-1', event: 'pipeline-run' });
+    expect(plain(await routes.post('/proj-1/runs/run-1/ask'))).toEqual({ status: 202, body: { workflowId: 'pipeline-run-proj-1-abc', state: 'running' } });
+    bridge.withdrawBuild.mockResolvedValue('withdrawn');
+    expect(plain(await routes.delete('/proj-1/runs/run-1/ask'))).toEqual({ status: 200, body: { withdrawn: true } });
+    bridge.withdrawBuild.mockResolvedValue('nothing-asked');
+    expect(plain(await routes.delete('/proj-1/runs/run-1/ask')).status).toBe(409);
+    expect(plain(await routes.post('/nope/runs/run-1/ask')).status).toBe(404);
   });
 });
 

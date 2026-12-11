@@ -239,7 +239,14 @@ describe('callModel', () => {
       if (url.endsWith('/models')) stop.abort('the run was stopped');
       throw lost('ECONNREFUSED');
     });
-    await expect(callModel({ endpoint: endpoint(), messages: [], maxTokens: 10, signal: stop.signal, fetchImpl: refused as unknown as typeof fetch })).rejects.toThrow('the run was stopped');
+    vi.useFakeTimers();
+    try {
+      const stopped = expect(callModel({ endpoint: endpoint(), messages: [], maxTokens: 10, signal: stop.signal, fetchImpl: refused as unknown as typeof fetch })).rejects.toThrow('the run was stopped');
+      await vi.advanceTimersByTimeAsync(5_000);
+      await stopped;
+    } finally {
+      vi.useRealTimers();
+    }
 
     expect(connectionLost(new ModelCallError('Model call failed (HTTP 502)', 502))).toBe(false);
     expect(connectionLost(Object.assign(new Error('aborted'), { name: 'AbortError' }))).toBe(false);

@@ -144,7 +144,7 @@ export class InstanceService {
       setup: undefined,
       setupAsked: undefined,
     });
-    const replaces = existing?.install && installUnfinished(existing.install) ? existing.install.id : undefined;
+    const replaces = existing?.install && installUnfinished(existing.install) && existing.install.id !== installId ? existing.install.id : undefined;
     return { ok: true, value: { instanceId, ...(replaces ? { replaces } : {}) } };
   }
 

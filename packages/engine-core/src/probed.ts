@@ -23,6 +23,8 @@ export const probing = (): Reopening => reopening(PROBE_FIRST_MS, PROBE_MOST_MS)
 
 export type Pace = Pick<Reopening, 'after'>;
 
+const turnOfTheEventLoop = (): Promise<void> => new Promise((resolve) => { setImmediate(resolve); });
+
 export function pacedBy(pause: (ms: number) => Promise<unknown>, pace: Reopening = probing()): Pace {
   return { after: async () => { await pause(pace.take()); } };
 }
@@ -84,7 +86,7 @@ export function probed<T extends Found>(what: string, look: () => Promise<T | Wa
         return;
       }
       listener.change({ waiting: last.slice(0, 200) });
-      void pace.after().then(() => { if (!closed) void once(); });
+      void pace.after().then(turnOfTheEventLoop).then(() => { if (!closed) void once(); });
     };
     void once();
     return {

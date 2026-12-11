@@ -44,12 +44,7 @@ if ! "$KUBECTL" config get-contexts -o name 2>/dev/null | grep -qx "$CLUSTER_CON
   fi
 fi
 
-if [ "$(uname -s)" = "Linux" ]; then
-  # cluster.sh create already no-ops cheaply (a single `systemctl is-active` check) when the
-  # native k3s instance is already running, so there's no need for a separate cached fast path
-  # here — it also only prompts for sudo when actually starting the service, once per boot.
-  "${ROOT}/scripts/cluster.sh" create provisioning-lunorica
-else
+if [ "$(uname -s)" != "Linux" ]; then
   # Check if the k3d cluster is already up using the resolved K3D binary
   if [ -f "$CLUSTER_FILE" ] && "$K3D" cluster list 2>/dev/null | grep -q "provisioning-lunorica"; then
     CLUSTER="$(cat "$CLUSTER_FILE")"

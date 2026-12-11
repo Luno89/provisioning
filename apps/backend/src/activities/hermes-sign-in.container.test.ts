@@ -77,7 +77,7 @@ afterAll(async () => {
   } finally {
     await k3s.stop();
   }
-}, 0);
+});
 
 const login = async (provider: string, secret: string): Promise<Response> => fetch(`${dashboard}/auth/password-login`, {
   method: 'POST',

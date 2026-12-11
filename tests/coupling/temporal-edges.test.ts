@@ -45,13 +45,14 @@ describe('Temporal edges', () => {
     expect(into('src/workflows/shared.ts').filter((edge) => edge.through === 'temporal')).toEqual([{ through: 'temporal', to: ['src/activities/ready-cluster.ts#Ready', 'src/activities/ready-host.ts#Ready'] }]);
   });
 
-  it('reach the workflow a client starts, named by a string, a constant, the function or a union of names', () => {
+  it('reach the workflow a client starts, named by a string, a constant, the function, a union of names or a table of functions indexed by a key', () => {
     const startedIn = (name: string) => graph.edges.filter((edge) => graph.units[edge.from]?.name === name && edge.through === 'temporal')
       .map((edge) => edge.to.map((id) => `${graph.units[id]!.file}#${graph.units[id]!.name}`).sort());
     expect(startedIn('byName')).toEqual([['src/workflows/DemoWorkflow.ts#DemoWorkflow']]);
     expect(startedIn('byConstant')).toEqual([['src/workflows/OtherWorkflow.ts#OtherWorkflow']]);
     expect(startedIn('byFunction')).toEqual([['src/workflows/DemoWorkflow.ts#DemoWorkflow']]);
     expect(startedIn('byUnion')).toEqual([['src/workflows/DemoWorkflow.ts#DemoWorkflow', 'src/workflows/OtherWorkflow.ts#OtherWorkflow']]);
+    expect(startedIn('byTable')).toEqual([['src/workflows/DemoWorkflow.ts#DemoWorkflow', 'src/workflows/OtherWorkflow.ts#OtherWorkflow']]);
   });
 
   it('keep a start whose workflow is named only at run time, reaching nothing, and take no other start method for one', () => {

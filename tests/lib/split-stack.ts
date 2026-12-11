@@ -17,6 +17,7 @@ import { DEV_TEMPORAL_ADDRESS, firstAdmin, readySuiteNamespace, temporalCli, wip
 import { portToHandOn } from '@koala/engine-core/testing/ports';
 import { databaseSettingsFrom } from '../../apps/backend/src/platform/lib/settings.js';
 import { until, waiting } from './until.js';
+import { readyAt } from '../../apps/backend/src/platform/testing/ready-at.js';
 import type { Waiting } from '@koala/provision';
 import { containerNotRunning, hostContainers } from './dead-states.js';
 
@@ -186,7 +187,7 @@ export async function startSplitStack(options: { engine?: boolean; rootEnv?: (ro
     const rootEnv = { ...draft({ id: 'pending', email: 'pending@split.test' }, 'root-is-given-no-registration-code').rootEnv, ...shared(ports.rootGateway), ROOT_APP_SIGNING_KEY: appSigningKey, ADMIN_SETUP_CODE: setupCode, ...(options.rootEnv ? await options.rootEnv(place.rootUrl) : {}) };
     await backend('root', rootEnv);
     await backend('root-host', { ...rootEnv, HEALTH_PORT: '0', TEMPORAL_METRICS_PORT: String(ports.metrics) }, 'worker-host');
-    await until('root answering', () => answers(`${place.rootUrl}/api/identity/keys`), () => containerNotRunning(names.containers['root']));
+    await until('root saying it is ready', readyAt(fetchSide(place.rootUrl)), () => containerNotRunning(names.containers['root']));
 
     const owner = await firstAdmin(place.rootUrl, { suite: 'split', database: names.databases.root, mongoUri: withDatabase(mongoUri, names.databases.root), setupCode, namespace: names.namespace, metricsPort: ports.metrics, env: [] });
     const rootDb = createDatabase(databaseSettingsFrom({ ...process.env, MONGO_URI: withDatabase(mongoUri, names.databases.root) }));

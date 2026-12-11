@@ -1,18 +1,8 @@
-import { type ESLint, Linter } from 'eslint';
-import tseslint from 'typescript-eslint';
 import { describe, expect, it } from 'vitest';
 import { ASYNC_HANDLER_IN_VARIABLE, FAILURES_PLUGIN, SWALLOWING } from '../../eslint.bug-backed.mjs';
+import { messagesOf } from './linter.js';
 
-const lint = (code: string, extra: unknown[] = []): string[] => {
-  const linter = new Linter({ configType: 'flat' });
-  const messages = linter.verify(code, [{
-    files: ['**/*.ts'],
-    languageOptions: { parser: tseslint.parser },
-    plugins: { failures: FAILURES_PLUGIN as ESLint.Plugin },
-    rules: { 'no-restricted-syntax': ['error', ...SWALLOWING, ...extra], 'failures/no-warn-and-carry-on': 'error' },
-  }], { filename: 'sample.ts' });
-  return messages.map((message) => message.message);
-};
+const lint = (code: string, extra: unknown[] = []): string[] => messagesOf(code, { failures: FAILURES_PLUGIN }, { 'no-restricted-syntax': ['error', ...SWALLOWING, ...extra], 'failures/no-warn-and-carry-on': 'error' });
 
 describe('a catch that answers with a made-up value', () => {
   it.each([

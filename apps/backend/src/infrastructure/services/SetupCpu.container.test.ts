@@ -5,11 +5,13 @@ import { afterAll, describe, expect, inject, it } from 'vitest';
 import { testNamespaces } from '../testing/test-namespaces.js';
 import { clusterAccessOfKubeconfig } from './ClusterAccess.js';
 import { SetupCpu } from './SetupCpu.js';
+import { untilRolledOut } from '../testing/rolled-out.js';
 
 const REPO = resolve(import.meta.dirname, '../../../../../');
 const chartValues = parse(readFileSync(join(REPO, 'charts', 'instance', 'values.yaml'), 'utf8')) as { resources: Record<string, unknown> };
-const { admin } = inject('k3s');
-const namespaces = testNamespaces(admin);
+const k3s = inject('k3s');
+const { admin } = k3s;
+const namespaces = testNamespaces(k3s);
 afterAll(() => namespaces.removeAll());
 
 const { access, target } = clusterAccessOfKubeconfig(admin, 'test-k3s');
@@ -36,7 +38,7 @@ const aWorker = async (): Promise<string> => {
       },
     },
   }));
-  await access.kubectl(target, ['rollout', 'status', 'deployment/koala-worker-cluster', '-n', namespace, '--timeout=720h']);
+  await untilRolledOut(access.chartCluster(target), namespace, 'deployment/koala-worker-cluster');
   return namespace;
 };
 

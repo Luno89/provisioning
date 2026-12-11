@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
-import { chmod, mkdir, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { localCommands, runSteps, type ServiceContext } from '@koala/provision';
 import { memoryReporter, stepFailureOf } from '@koala/provision/testing';
@@ -9,7 +9,9 @@ import { MongoClient } from 'mongodb';
 import { dependencyContract } from '../../testing/dependency-contract.js';
 import { scratch } from '../../testing/scratch.js';
 import { portToHandOn } from '@koala/engine-core/testing/ports';
+import { sharedTmp } from '@koala/engine-core/testing/shared';
 import { testMongoPlace } from '../../testing/mongo-place.js';
+import { RUN_VARIABLE, statOf } from '../run.js';
 import { mongoClientFor } from './client.js';
 import { mongo, MONGO_OWN_DATABASES, MONGO_PROCESS_CACHE_GB, mongodRuns, mongoHolderOf, mongoProcess, mongoProcessStep, type MongoPlace } from './mongo.js';
 
@@ -47,7 +49,7 @@ const uriOf = (place: MongoPlace): string => `mongodb://127.0.0.1:${place.port}/
 
 dependencyContract(mongo, {
   ctx: { commands: localCommands(process.env) },
-  place: async () => testMongoPlace(join(await folder(), 'mongo')),
+  place: async (lives) => testMongoPlace(join(await folder(lives), 'mongo')),
   own: MONGO_OWN_DATABASES,
   stamped: { mark: 'k0000aaaa', names: ['k0000aaaa_one', 'k0000aaaa_two', 'k1111bbbb_other', 'koala'] },
   emptyMarkRefused: 'a wipe scoped by an empty stamp would drop every database; name the stamp, or no scope to wipe everything',
@@ -162,6 +164,74 @@ describe('Mongo run as a process for a test layer, by the step root\'s Mongo is'
     expect(stopped).toBe(false);
     expect(existsSync(dbPath)).toBe(false);
     expect(lines[0]).toBe(`stopped mongod ${left.pid}, which held ${dbPath}`);
+  });
+
+  const holderFor = async (dbPath: string, run: string | undefined) => {
+    await mkdir(dbPath, { recursive: true });
+    const script = join(await folder(), 'holder-of-a-run');
+    await writeFile(script, '#!/bin/sh\nwhile :; do sleep 1; done\n');
+    await chmod(script, 0o755);
+    const place = { binary: script, dbPath, port: String(await portToHandOn()) };
+    const { [RUN_VARIABLE]: _own, ...outside } = process.env;
+    const held = spawn(script, ['--port', place.port, '--dbpath', dbPath, '--replSet', 'rs0'], { stdio: 'ignore', env: run === undefined ? outside : { ...outside, [RUN_VARIABLE]: run } });
+    held.once('error', () => undefined);
+    return { place, held };
+  };
+
+  const removedStopping = async ({ place, held }: Awaited<ReturnType<typeof holderFor>>) => {
+    const lines: string[] = [];
+    await mongo.step(place).remove({ commands: localCommands(process.env) }, { line: (text) => lines.push(text) });
+    const stopped = await mongodRuns(held.pid!);
+    if (!stopped) held.kill('SIGKILL');
+    expect(stopped).toBe(false);
+    expect(lines[0]).toBe(`stopped mongod ${held.pid}, which held ${place.dbPath}`);
+  };
+
+  it('never signals a mongod holding its folder for another test run that is live, and says whose it is', async () => {
+    const init = await statOf(1);
+    const { place, held } = await holderFor(join(await folder(), 'mongo'), `1:${init!.started}:/another/checkout`);
+    try {
+      await expect(mongo.step(place).remove({ commands: localCommands(process.env) }, { line: () => undefined })).rejects.toThrow(`mongod ${held.pid} holds ${place.dbPath} for test run 1, which is live, so it is not this run's to stop`);
+      expect(await mongodRuns(held.pid!)).toBe(true);
+    } finally {
+      held.kill('SIGKILL');
+    }
+  });
+
+  it('stops a mongod holding its folder for a test run that is gone', async () => {
+    await removedStopping(await holderFor(join(await folder(), 'mongo'), `${2 ** 22 + 1}:1:/another/checkout`));
+  });
+
+  it('stops a mongod that carries no run when the folder it holds is a gone run\'s', async () => {
+    const goneRun = join(await folder(), String(2 ** 22 + 3));
+    await mkdir(goneRun);
+    await writeFile(join(goneRun, '.run'), JSON.stringify({ pid: 2 ** 22 + 3, started: '1' }));
+    await removedStopping(await holderFor(join(goneRun, 'mongo'), undefined));
+  });
+
+  it('names a mongod that carries no run and holds a folder of no run, and how to stop it, signalling nothing', async () => {
+    const { place, held } = await holderFor(join(await mkdtemp(join(sharedTmp(), 'koala-no-run-')), 'mongo'), undefined);
+    try {
+      await expect(mongo.step(place).remove({ commands: localCommands(process.env) }, { line: () => undefined })).rejects.toThrow(`mongod ${held.pid} holds ${place.dbPath}, and whose it is cannot be told: it carries no test run and ${place.dbPath} is in no run's folder. Stop it with kill ${held.pid} if it is a test's; the next sweep then removes the rest`);
+      expect(await mongodRuns(held.pid!)).toBe(true);
+    } finally {
+      held.kill('SIGKILL');
+      await rm(dirname(place.dbPath), { recursive: true, force: true });
+    }
+  });
+
+  it('waits for a holder to end through util-linux waitpid, and refuses naming it when it is not installed', async () => {
+    const { place, held } = await holderFor(join(await folder(), 'mongo'), `${2 ** 22 + 5}:1:/another/checkout`);
+    const bin = join(await folder(), 'bin');
+    await mkdir(bin);
+    const path = process.env.PATH;
+    process.env.PATH = bin;
+    try {
+      await expect(mongo.step(place).remove({ commands: localCommands(process.env) }, { line: () => undefined })).rejects.toThrow(`waitpid is not installed (util-linux gives it), so the end of mongod ${held.pid}, which held ${place.dbPath}, cannot be waited for`);
+    } finally {
+      process.env.PATH = path;
+      held.kill('SIGKILL');
+    }
   });
 
   it('leaves a process alone that runs in another folder or on another port, though it is the same program', async () => {

@@ -5,6 +5,7 @@ import { fileURLToPath } from 'url';
 import { passed, scenario } from '../testing/check-scenarios.js';
 import type { CheckProgressArgs, CheckRunActivities } from '../../activities/CheckRunActivities.js';
 import type { AccountRemovalActivities } from '../../activities/RemoveAccountActivities.js';
+import { quietRemovalSteps } from '../../workflows/testing/account-removal-steps.js';
 import type { CheckRunInput } from '../../workflows/CheckRunWorkflow.js';
 import { bundled, temporalTestEnvironment } from '../../workflows/testing/temporal-test-env.js';
 import { ownerIn } from '../../platform/lib/workflow-owner.js';
@@ -34,20 +35,7 @@ async function working(runScenario: CheckRunActivities['CheckRunScenarioActivity
     CheckSpaceGoneActivity: async () => [],
     CheckNoticedActivity: async () => [],
   };
-  const removal: AccountRemovalActivities = {
-    MarkAccountRemovingActivity: async () => undefined,
-    StopAccountWorkActivity: async () => [],
-    RemoveAccountProjectsActivity: async () => [],
-    DeleteAccountProjectActivity: async () => undefined,
-    RemoveAccountKeepRunsActivity: async () => 0,
-    RemoveAccountAppsActivity: async () => [],
-    RemoveAccountAppStartedActivity: async () => undefined,
-    RemoveAccountWorkspacesActivity: async () => '',
-    RemoveAccountSecretsActivity: async () => 0,
-    RemoveAccountMeshActivity: async () => ({ devices: 0, user: false }),
-    RemoveAccountRepositoriesActivity: async () => false,
-    RemoveAccountRecordsActivity: async () => ({}),
-  };
+  const removal: AccountRemovalActivities = quietRemovalSteps();
   const worker = await testWorker(env, {
     namespace: env.namespace ?? 'default',
     taskQueue,
