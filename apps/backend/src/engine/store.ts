@@ -101,6 +101,7 @@ export interface EngineStore extends AreaStore {
   openRunReads(key: string, ownerId: string, runId: string, fpKey: string, at: string): Promise<RunReads>;
   addRunReads(key: string, part: ReadsPart, at: string): Promise<void>;
   getRunReadsOfRuns(runIds: readonly string[]): Promise<RunReads[]>;
+  dateRunReads(): Promise<number>;
   savePoisoningSignal(signal: PoisoningSignal): Promise<boolean>;
   getPoisoningSignals(ownerId: string, filter?: { state?: SignalState | undefined; runIds?: readonly string[] | undefined }): Promise<PoisoningSignal[]>;
   getPoisoningSignal(ownerId: string, id: string): Promise<PoisoningSignal | undefined>;
@@ -125,6 +126,9 @@ const keyedDoc = <T extends Identified>(entity: T): { _id: string; rest: Omit<T,
   const { id, ...rest } = entity;
   return { _id: id, rest };
 };
+
+const readsOf = ({ _id, lastReadAt, ...rest }: Record<string, unknown>): RunReads =>
+  ({ key: String(_id), ...rest, lastReadAt: (lastReadAt as Date).toISOString() }) as RunReads;
 
 const toolGrantKey = (ownerId: string, agent: string, tool: string, kind?: GrantKind | undefined): string => (kind === 'server' || kind === 'agent' ? `${ownerId}:${agent}:${kind}:${tool}` : `${ownerId}:${agent}:${tool}`);
 const kindFilter = (kind: GrantKind | undefined): Record<string, unknown> => (kind === 'tool' ? { kind: { $nin: ['server', 'agent'] } } : kind ? { kind } : {});
@@ -289,11 +293,10 @@ export class MongoEngineStore implements EngineStore {
   async openRunReads(key: string, ownerId: string, runId: string, fpKey: string, at: string): Promise<RunReads> {
     const doc = await this.runReads.findOneAndUpdate(
       { _id: key as never },
-      { $setOnInsert: { ownerId, fpKey, classes: [], private: [], outside: [], hosts: [] }, $addToSet: { runs: runId }, $set: { lastReadAt: at } },
+      { $setOnInsert: { ownerId, fpKey, classes: [], private: [], outside: [], hosts: [] }, $addToSet: { runs: runId }, $set: { lastReadAt: new Date(at) } },
       { upsert: true, returnDocument: 'after' },
     );
-    const { _id, ...rest } = doc as Record<string, unknown>;
-    return { key: String(_id), ...rest } as RunReads;
+    return readsOf(doc as Record<string, unknown>);
   }
 
   async addRunReads(key: string, part: ReadsPart, at: string): Promise<void> {
@@ -301,16 +304,18 @@ export class MongoEngineStore implements EngineStore {
     await this.runReads.updateOne({ _id: key as never }, {
       $addToSet: { classes: { $each: part.classes }, hosts: { $each: part.hosts }, readRuns: { $each: part.readRuns ?? [] } },
       $push: { private: { $each: part.private, $slice: -PRINTS_KEPT }, outside: { $each: part.outside, $slice: -PRINTS_KEPT } },
-      $set: { lastReadAt: at },
+      $set: { lastReadAt: new Date(at) },
     } as never);
   }
 
   async getRunReadsOfRuns(runIds: readonly string[]): Promise<RunReads[]> {
     if (!runIds.length) return [];
-    return (await this.runReads.find({ runs: { $in: [...runIds] } }).toArray()).map((doc) => {
-      const { _id, ...rest } = doc as Record<string, unknown>;
-      return { key: String(_id), ...rest } as RunReads;
-    });
+    return (await this.runReads.find({ runs: { $in: [...runIds] } }).toArray()).map((doc) => readsOf(doc as Record<string, unknown>));
+  }
+
+  async dateRunReads(): Promise<number> {
+    const dated = await this.runReads.updateMany({ lastReadAt: { $type: 'string' } } as never, [{ $set: { lastReadAt: { $toDate: '$lastReadAt' } } }]);
+    return dated.modifiedCount;
   }
 
   async savePoisoningSignal(signal: PoisoningSignal): Promise<boolean> {

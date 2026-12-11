@@ -249,6 +249,10 @@ export class MemoryEngineStore implements EngineStore {
     return this.runReads.keyed().filter(([, reads]) => reads.runs.some((run) => runIds.includes(run))).map(([key, reads]) => readsOut(key, reads));
   }
 
+  async dateRunReads(): Promise<number> {
+    return 0;
+  }
+
   private readonly signalWatchers = new Set<() => void>();
 
   async savePoisoningSignal(signal: PoisoningSignal): Promise<boolean> {
