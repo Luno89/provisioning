@@ -1,12 +1,11 @@
 import {
-  StorageAdapter, buildAppEnv, envSettingsOf, modelHfToken, pushOpenWebUiWebSearchConfig, type MachineOfCluster, type Reach, type SignInBundle,
+  StorageAdapter, buildAppEnv, envSettingsOf, modelHfToken, type MachineOfCluster, type Reach, type SignInBundle,
 } from '../infrastructure/index.js';
-import { applyWatched, finalWhenCannotRollOut, untilRolledOut } from './watched-apply.js';
+import { applyWatched } from './watched-apply.js';
 import type { ClusterSteps } from './cluster-steps.js';
 import { handedReach } from './handed-reach.js';
 import { appServiceType, appStackName, NO_STACK_ID, placedOnPool } from '../infrastructure/index.js';
 import { ApplicationFailure } from '@temporalio/common';
-import { Context } from '@temporalio/activity';
 import type { AppSettings } from '../platform/index.js';
 
 export interface SyncConfigArgs extends AppSettings {
@@ -36,6 +35,7 @@ export interface SyncConfigArgs extends AppSettings {
 export interface SyncConfigResult {
   status: string;
   msg: string;
+  namespace: string;
 }
 
 
@@ -78,15 +78,5 @@ export async function SyncConfigActivity(args: SyncConfigArgs, steps: ClusterSte
   await applyWatched(steps, appStackName(physicalName, deploymentId), { logFile, env }, { what: args.name, reach, namespaces: [namespace], signal });
   await kubectl(['rollout', 'restart', 'deployment', '-n', namespace]);
 
-  if (args.appType === 'openwebui') {
-    await untilRolledOut(steps, { what: 'deployment/open-webui', reach, namespaces: [namespace], workload: 'deployment/open-webui', beat: (detail) => { try { Context.current().heartbeat(detail); } catch { return; } } })
-      .catch(finalWhenCannotRollOut);
-    await pushOpenWebUiWebSearchConfig(kubectl, namespace, {
-      ...(args.webuiEnableWebSearch !== undefined ? { enableWebSearch: args.webuiEnableWebSearch } : {}),
-      ...(args.webuiWebSearchEngine !== undefined ? { webSearchEngine: args.webuiWebSearchEngine } : {}),
-      ...(args.webuiWebSearchApiKey !== undefined ? { webSearchApiKey: args.webuiWebSearchApiKey } : {}),
-    });
-  }
-
-  return { status: 'synced', msg: `Config synced and restart triggered for ${args.name}` };
+  return { status: 'synced', msg: `Config synced and restart triggered for ${args.name}`, namespace };
 }

@@ -4,7 +4,9 @@ import { join, resolve } from 'node:path';
 import { WorkflowFailedError } from '@temporalio/client';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { ClusterSteps } from '../activities/cluster-steps.js';
-import { ClusterAccess, startedMachine, type Reach } from '../infrastructure/index.js';
+import { ClusterAccess, MODEL_DOWNLOADS, modelJobName, startedMachine, type Reach } from '../infrastructure/index.js';
+import { untilListed } from '../infrastructure/testing/rolled-out.js';
+import { computeModelFolderName } from '../models/index.js';
 import { startHuggingFaceStandIn, STAND_IN_IMAGE, type HuggingFaceStandIn } from '../infrastructure/testing/hugging-face-stand-in.js';
 import { privateCluster } from '../infrastructure/testing/private-cluster.js';
 import { KUBE_TOOLS } from '@koala/provision';
@@ -34,11 +36,11 @@ afterAll(async () => {
   await k3s.stop();
 });
 
-const worker = async (taskQueue: string) => testWorker(env, {
+const worker = async (taskQueue: string, endpoint = standIn.endpoint) => testWorker(env, {
   namespace: env.namespace ?? 'default',
   taskQueue,
   workflowBundle: await bundled(resolve(import.meta.dirname, 'testing/model-ready.fixture-workflow.ts')),
-  activities: clusterActivities({ access } as unknown as ClusterSteps, NO_SETUP, standIn.endpoint),
+  activities: clusterActivities({ access } as unknown as ClusterSteps, NO_SETUP, endpoint),
 });
 
 describe('a model app\'s workflows with the cluster worker\'s own activities, on a real cluster', () => {
@@ -49,6 +51,27 @@ describe('a model app\'s workflows with the cluster worker\'s own activities, on
       args: [{ appType: 'vllm', clusterId: DESK.clusterId, reach: DESK, vllmModel: 'acme/tiny', modelImage: STAND_IN_IMAGE, modelCacheHostPath: `/var/lib/rancher/koala-test-ready-${taskQueue}` }],
     }));
     expect(ready).toBe(true);
+  });
+
+  it('ready a model once Hugging Face takes connections, asking again after it refused them', async () => {
+    const taskQueue = `model-late-${Math.random().toString(36).slice(2, 8)}`;
+    const late = `late-${taskQueue.slice(-6)}`;
+    await access.apply(DESK, JSON.stringify({ apiVersion: 'v1', kind: 'Service', metadata: { name: late, namespace: standIn.namespace }, spec: { selector: { app: 'nothing-yet' }, ports: [{ port: 8080 }] } }));
+    const address = (await access.kubectl(DESK, ['get', 'service', late, '-n', standIn.namespace, '-o', 'jsonpath={.spec.clusterIP}'])).trim();
+    const job = modelJobName(computeModelFolderName('acme/tiny', 'main'));
+    const running = await worker(taskQueue, `http://${address}:8080`);
+    const ready = running.runUntil(env.client.workflow.execute<typeof readiesModel>('readiesModel', {
+      taskQueue, workflowId: `readies-${taskQueue}`,
+      args: [{ appType: 'tabbyapi', clusterId: DESK.clusterId, reach: DESK, tabbyModel: 'acme/tiny', tabbyRevision: 'main', modelImage: STAND_IN_IMAGE, modelCacheHostPath: `/var/lib/rancher/koala-test-late-${taskQueue}` }],
+    }));
+    const refused = await untilListed(access.chartCluster(DESK), `${job} to fail on its refused connection`, [{ kind: 'Job', path: `/apis/batch/v1/namespaces/${MODEL_DOWNLOADS}/jobs` }], (listed) => {
+      const own = listed.items.find((item) => item.metadata?.name === job) as { status?: { failed?: number; succeeded?: number } } | undefined;
+      if (own?.status?.succeeded) return { hopeless: `${job} succeeded though nothing took its connection` };
+      return own?.status?.failed ? { done: true } : { waiting: `${job} has not failed yet` };
+    }, k3s.ending).then(() => access.kubectl(DESK, ['logs', `job/${job}`, '-n', MODEL_DOWNLOADS]));
+    expect(refused).toMatch(/koala-reach-failed .*"code": "ECONNREFUSED"/);
+    await access.kubectl(DESK, ['patch', 'service', late, '-n', standIn.namespace, '-p', JSON.stringify({ spec: { selector: { app: 'hf' } } })]);
+    expect(await ready).toBe(true);
   });
 
   it('stop a vLLM deploy at the GPU check on a machine without NVIDIA\'s CDI support, saying what to do', async () => {

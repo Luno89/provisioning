@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { modelDownloadJob, modelJobName, MODEL_DOWNLOADS } from './model-download-job.js';
+import { DOWNLOAD_SCRIPT, modelDownloadJob, modelJobName, MODEL_DOWNLOADS } from './model-download-job.js';
+import { pythonReach } from './python-reach.js';
 import { koalaRightsIn } from '../../platform/testing/pod-rights.js';
 
 const job = (extra: Partial<Parameters<typeof modelDownloadJob>[0]> = {}) => modelDownloadJob({
@@ -22,6 +23,7 @@ describe('the job that downloads a model on the machine that runs it', () => {
       { name: 'REPO', value: 'Qwen/Qwen2.5-0.5B-Instruct' },
       { name: 'REVISION', value: '' },
       { name: 'FOLDER', value: 'qwen-qwen2-5-0-5b-instruct' },
+      { name: 'CACHE', value: '/cache' },
     ]);
   });
 
@@ -38,5 +40,13 @@ describe('the job that downloads a model on the machine that runs it', () => {
   it('is named for the folder it fills, within Kubernetes\' name limit', () => {
     expect(modelJobName('a'.repeat(300))).toMatch(/^model-[0-9a-f]{16}$/);
     expect(modelJobName('one')).not.toBe(modelJobName('two'));
+  });
+});
+
+describe('the download\'s script, opening every connection the one way', () => {
+  it('asks Hugging Face through the connect-limited opener, never urlopen with or without a limit, and reports what failed', () => {
+    expect(DOWNLOAD_SCRIPT).toContain(pythonReach());
+    expect(DOWNLOAD_SCRIPT).not.toMatch(/urlopen|timeout=/);
+    expect(DOWNLOAD_SCRIPT).toContain('report(err, url)');
   });
 });

@@ -1,4 +1,4 @@
-import { memoryIndexOf, nodeRunner, QUEUES } from './platform/index.js';
+import { memoryIndexOf, nodeRunner, QUEUES, reportingFetch } from './platform/index.js';
 import { getModelRateLimiterSnapshot } from '@koala/agent-engine';
 import express from 'express';
 import cors from 'cors';
@@ -23,7 +23,7 @@ import { CSP_REPORT_LIMIT, CSP_REPORT_PATH, cspHeader, violationLine, crossSiteR
   AccessRevocations, browserSessionsFor, SessionSockets, signsInThroughRoot, servesTenants, holdsAccounts, MailService, telemetrySettings, firstAdminSetup, inClusterSlices, runOnce, fenceRecordsDropped,
   backendSettingsFrom, connectTemporalAs, isOff, keepPayloadsIn, SettingsError, type BackendSettings } from './platform/index.js';
 import { startTelemetry } from '@koala/engine-core/telemetry-sdk';
-import { takesConnection } from '@koala/engine-core/http';
+import { dependencyFetch, takesConnection } from '@koala/engine-core/http';
 import { checkServices, collectorAnswers, dependencyStatesFor, memoryIndexReachOf, reportCollectorTo } from './platform/wiring/dependencies.js';
 import { rateLimit } from 'express-rate-limit';
 import { wireReleases } from './releases/wiring/releases.js';
@@ -212,6 +212,7 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
   if (tenantServices) reportHuggingFaceTo(dependencies);
   checkServices(dependencies, {
     huggingFace: Boolean(tenantServices),
+    twilio: !isOff(settings.twilio),
     gitea: gitea?.url,
     infisical: tenantServices?.infisical.url,
     minio: tenantServices?.minio,
@@ -268,7 +269,7 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
   if (instanceFiles) keepStoredFilesSwept({ workflows: async () => (await getTemporalClient()).workflow, engineTaskQueue, stopsNaming });
   if (instanceFiles && !settings.underTest) archiveOldFilesOnce({ db, storedFiles: instanceFiles.storedFiles, clusters: clusterService, refusals: dependencies });
 
-  const authService = new AuthService(db, { codeKey: keys.data, mail, production, push, ...(isOff(settings.twilio) ? {} : { twilio: settings.twilio }) });
+  const authService = new AuthService(db, { codeKey: keys.data, mail, production, push, ...(isOff(settings.twilio) ? {} : { twilio: settings.twilio, fetch: reportingFetch(dependencies, 'twilio', dependencyFetch) }) });
   const passwords = new PasswordService({ db, codeKey: keys.data, auth: authService, breached: loadBreachedPasswords(), revocations });
   const sessionSockets = new SessionSockets();
   browserSessions.onEnd((sessionId) => sessionSockets.end({ kind: 'session', sessionId }));

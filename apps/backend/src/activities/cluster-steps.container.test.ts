@@ -4,6 +4,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { ApplicationFailure } from '@temporalio/common';
 import { nodeProcesses, nodeStreams } from '../platform/index.js';
 import { ClusterAccess, startedMachine, type Reach } from '../infrastructure/index.js';
 import { applyWatched, CannotRollOut } from './watched-apply.js';
@@ -159,6 +160,13 @@ describe('a model downloaded on the machine that runs it', () => {
     expect(await download('acme/tiny', log)).toEqual({ skipped: false, modelDir: `${cache}/acme-tiny` });
     expect(await download('acme/tiny', log)).toEqual({ skipped: true, modelDir: `${cache}/acme-tiny` });
     expect(await readFile(log, 'utf8')).toMatch(/acme\/tiny is on the machine\n[\s\S]*acme\/tiny was already on the machine\n/);
+  });
+
+  it('asks again, never failing for good, when Hugging Face refused the connection', async () => {
+    const refused = await DownloadModelActivity({ clusterId: DESK.clusterId, reach: DESK, image: STAND_IN_IMAGE, modelRepo: 'acme/tiny', cacheHostPath: `${cache}-refused` }, { access }, 'http://127.0.0.1:9').then(() => undefined, (err: unknown) => err as ApplicationFailure);
+    expect(refused).toBeInstanceOf(ApplicationFailure);
+    expect(refused!.nonRetryable).toBe(false);
+    expect(refused!.message).toMatch(/^acme\/tiny could not be downloaded from http:\/\/127\.0\.0\.1:9\/api\/models\/acme\/tiny\/revision\/main just now: it refused the connection \(ECONNREFUSED\); it is asked again$/);
   });
 
   it('fails with what to check: a model with no files, one Hugging Face does not have, one without config.json', async () => {

@@ -5,7 +5,7 @@ import { koalasClusterId, ownReach } from '../../infrastructure/lib/cluster-plac
 
 export type DependencyId =
   | 'mongo' | 'temporal' | 'cluster' | 'minio' | 'gitea' | 'infisical' | 'registry'
-  | 'huggingface' | 'searxng' | 'crawl4ai' | 'quickwit' | 'qdrant' | 'tei' | 'root' | 'collector';
+  | 'huggingface' | 'searxng' | 'crawl4ai' | 'quickwit' | 'qdrant' | 'tei' | 'root' | 'collector' | 'twilio';
 
 export interface DependencyDescription {
   name: string;
@@ -28,6 +28,7 @@ export const DEPENDENCIES: { readonly [D in DependencyId]: DependencyDescription
   tei: { name: 'the memory index\'s embeddings (TEI)', checkedBy: 'GET /health' },
   root: { name: 'Koala\'s root', checkedBy: 'whether this instance\'s connection to root is open, and for its cluster worker GET /oidc/.well-known/openid-configuration' },
   collector: { name: 'the telemetry collector', checkedBy: 'whether its OTLP receiver answers' },
+  twilio: { name: 'Twilio, which sends sign-in codes by SMS', checkedBy: 'GET https://api.twilio.com/2010-04-01, and every code it is asked to send' },
 };
 
 export const DEPENDENCY_IDS = Object.keys(DEPENDENCIES) as DependencyId[];
@@ -119,6 +120,13 @@ const webDependencies = (web: WebToolSettings): DependencyId[] =>
 
 export const HUGGING_FACE_CHECK = 'https://huggingface.co/api/models?limit=1';
 
+export const TWILIO_API = 'https://api.twilio.com';
+
+export const TWILIO_CHECK = `${TWILIO_API}/2010-04-01`;
+
+const sendsBySms = (settings: BackendSettings): DependencyId[] =>
+  settings.twilio !== undefined && !('off' in settings.twilio) ? ['twilio'] : [];
+
 export const MEMORY_INDEX_DEPENDENCIES = ['quickwit', 'qdrant', 'tei'] as const satisfies readonly DependencyId[];
 
 export interface Reaching {
@@ -148,8 +156,8 @@ export function dependenciesOf(settings: AnyProcessSettings): DependencyId[] {
   const ownCluster: DependencyId[] = koalasClusterId(settings.clusters.here) ? ['cluster'] : [];
   switch (settings.koalaProcess) {
     case 'backend': {
-      if (settings.tenant) return [...always, ...ownCluster, 'minio', 'gitea', 'infisical', 'registry', 'huggingface', ...webDependencies(settings.tenant.webTools), ...MEMORY_INDEX_DEPENDENCIES, 'root'];
-      return settings.clusters.here.root && typeof settings.clusters.rootKubeconfig === 'string' ? [...always, 'cluster'] : always;
+      if (settings.tenant) return [...always, ...ownCluster, 'minio', 'gitea', 'infisical', 'registry', 'huggingface', ...webDependencies(settings.tenant.webTools), ...MEMORY_INDEX_DEPENDENCIES, 'root', ...sendsBySms(settings)];
+      return [...always, ...(settings.clusters.here.root && typeof settings.clusters.rootKubeconfig === 'string' ? ['cluster' as const] : []), ...sendsBySms(settings)];
     }
     case 'worker-engine':
       return [...always, ...ownCluster, 'minio', 'gitea', 'infisical', 'registry', ...webDependencies(settings.tenant.webTools), ...MEMORY_INDEX_DEPENDENCIES];

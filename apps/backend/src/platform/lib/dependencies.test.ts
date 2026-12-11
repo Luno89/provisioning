@@ -141,6 +141,14 @@ describe('dependenciesOf', () => {
     expect(DEPENDENCIES.root.checkedBy).toBe('whether this instance\'s connection to root is open, and for its cluster worker GET /oidc/.well-known/openid-configuration');
   });
 
+  it('describes Twilio for a backend that sends sign-in codes by SMS, on root and on an instance, and for none that does not', () => {
+    const twilio = { accountSid: 'AC123', authToken: 'token', phoneNumber: '+15550199' };
+    expect(dependenciesOf({ koalaProcess: 'backend', telemetry, clusters: { here: { root: true } }, twilio } as unknown as BackendSettings)).toEqual(['mongo', 'temporal', 'collector', 'twilio']);
+    expect(dependenciesOf({ koalaProcess: 'backend', telemetry, clusters: noCluster, tenant: { webTools: {} }, twilio } as unknown as BackendSettings)).toContain('twilio');
+    expect(dependenciesOf({ koalaProcess: 'backend', telemetry, clusters: { here: { root: true } }, twilio: { off: 'Twilio is not set up' } } as unknown as BackendSettings)).not.toContain('twilio');
+    expect(DEPENDENCIES.twilio.name).toBe('Twilio, which sends sign-in codes by SMS');
+  });
+
   it('describes root\'s own and each worker\'s', () => {
     expect(dependenciesOf({ koalaProcess: 'backend', telemetry: { otlpEndpoint: 'http://127.0.0.1:4318' }, clusters: { here: { root: true } } } as unknown as BackendSettings)).toEqual(['mongo', 'temporal', 'collector']);
     expect(dependenciesOf({ koalaProcess: 'worker-engine', telemetry, clusters: noCluster, tenant: { webTools: { searxngUrl: 'http://searxng:8080' } } } as unknown as EngineWorkerSettings))

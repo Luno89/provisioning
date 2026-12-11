@@ -28,6 +28,7 @@ const CUT_OFF = new Set(['ECONNRESET', 'EPIPE', 'UND_ERR_SOCKET', 'UND_ERR_CLOSE
 const UNREACHABLE = new Set(['EHOSTUNREACH', 'ENETUNREACH']);
 const TOO_SLOW = new Set(['ETIMEDOUT', 'UND_ERR_CONNECT_TIMEOUT', 'UND_ERR_HEADERS_TIMEOUT', 'UND_ERR_BODY_TIMEOUT', 'ECONNABORTED']);
 const TEMPORARY_CODES: ReadonlySet<string> = new Set([...LOST_CONNECTION, ...TOO_SLOW, 'EAI_AGAIN']);
+const BUSY = new Set(['SQLITE_BUSY', 'SQLITE_LOCKED']);
 const S3_TEMPORARY = new Set(['SlowDown', 'ServiceUnavailable', 'InternalError', 'RequestTimeout', 'XMinioServerNotInitialized']);
 const MONGO_TEMPORARY = new Set(['MongoNetworkError', 'MongoNetworkTimeoutError', 'MongoServerSelectionError', 'MongoNotConnectedError', 'MongoTopologyClosedError']);
 const GRPC_UNAVAILABLE = 14;
@@ -115,6 +116,7 @@ function codeFailure(code: string): Failure | undefined {
   if (TEMPORARY_CODES.has(code)) return temporary(`the connection to it was lost (${code})`);
   if (NAME_NOT_FOUND.has(code)) return final(`its name does not resolve (${code})`);
   if (S3_TEMPORARY.has(code)) return temporary(`it answered ${code}`);
+  if (BUSY.has(code)) return temporary(`it is busy (${code})`);
   return undefined;
 }
 
@@ -181,5 +183,9 @@ export function clusterNotAnswered(error: unknown): string | undefined {
   }
   return undefined;
 }
+
+const CURL_MET: Readonly<Record<number, string>> = { 6: 'ENOTFOUND', 7: 'ECONNREFUSED', 28: 'ETIMEDOUT', 18: 'ECONNRESET', 35: 'ECONNRESET', 52: 'ECONNRESET', 55: 'ECONNRESET', 56: 'ECONNRESET', 92: 'ECONNRESET' };
+
+export const curlMet = (exitCode: number): string | undefined => CURL_MET[exitCode];
 
 export const WAITING_RETRY = { initialInterval: '5s', backoffCoefficient: 2, maximumInterval: '1m' } as const;

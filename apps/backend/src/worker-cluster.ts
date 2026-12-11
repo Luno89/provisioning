@@ -7,6 +7,7 @@ import { CheckWorkloadActivity, type CheckWorkloadArgs } from './activities/Chec
 import { DestroyAppActivity, type DestroyAppArgs } from './activities/DestroyAppActivity.js';
 import { ResizeDiskActivity, type ResizeDiskArgs } from './activities/ResizeDiskActivity.js';
 import { SyncConfigActivity, type SyncConfigArgs } from './activities/SyncConfigActivity.js';
+import { PushOpenWebUiSettingsActivity, type PushOpenWebUiSettingsArgs } from './activities/PushOpenWebUiSettingsActivity.js';
 import { DownloadModelActivity, type DownloadModelArgs } from './activities/DownloadModelActivity.js';
 import { VerifyGpuRuntimeActivity, type VerifyGpuRuntimeArgs } from './activities/VerifyGpuRuntimeActivity.js';
 import { RunPipelineActivity, type RunPipelineArgs } from './activities/RunPipelineActivity.js';
@@ -50,6 +51,7 @@ export const clusterActivities = (steps: ClusterSteps, setup: ClusterSetup, hugg
       DestroyAppActivity: (args: DestroyAppArgs) => DestroyAppActivity(args, steps),
       ResizeDiskActivity: (args: ResizeDiskArgs) => ResizeDiskActivity(args, steps, Context.current().cancellationSignal),
       SyncConfigActivity: (args: SyncConfigArgs) => SyncConfigActivity(args, steps, Context.current().cancellationSignal),
+      PushOpenWebUiSettingsActivity: (args: PushOpenWebUiSettingsArgs) => PushOpenWebUiSettingsActivity(args, steps),
       DownloadModelActivity: (args: DownloadModelArgs) => DownloadModelActivity(args, steps, huggingFace),
       VerifyGpuRuntimeActivity: (args: VerifyGpuRuntimeArgs) => VerifyGpuRuntimeActivity(args, steps),
       RunPipelineActivity: (args: RunPipelineArgs) => RunPipelineActivity(args, steps),

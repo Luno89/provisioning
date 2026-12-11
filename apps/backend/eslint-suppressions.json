@@ -95,11 +95,6 @@
       "count": 3
     }
   },
-  "src/activities/SyncConfigActivity.ts": {
-    "no-restricted-syntax": {
-      "count": 1
-    }
-  },
   "src/activities/cluster-jobs.ts": {
     "polling/no-polling": {
       "count": 3
@@ -440,11 +435,6 @@
   },
   "src/infrastructure/testing/hugging-face-stand-in.ts": {
     "polling/no-polling": {
-      "count": 1
-    }
-  },
-  "src/infrastructure/wiring/openwebui-admin.ts": {
-    "failures/no-warn-and-carry-on": {
       "count": 1
     }
   },
