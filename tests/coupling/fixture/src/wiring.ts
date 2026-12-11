@@ -1,6 +1,7 @@
 import { clockFrom } from './lib/clock.js';
 import type { VendorClock } from './lib/vendor.js';
 import { make } from './lib/made.js';
+import { Signer, tokenOf } from './lib/overloaded.js';
 import { quiet } from './lib/quiet.js';
 import { shout } from './lib/shout.js';
 import { finish } from './reader/hooks.js';
@@ -21,3 +22,5 @@ export const started = async (id: string): Promise<string> => (await make()).sta
 export const stamped = (vendor: VendorClock): number => clockFrom(vendor).now();
 
 export const finished = finish({ onDone: shout, onLoud: (id) => quiet(id) }, 'a');
+
+export const signedToken = (token: string): string => new Signer().sign(tokenOf({ token })());

@@ -114,6 +114,13 @@ const FUNCTION_KINDS = new Set([
   ts.SyntaxKind.Constructor, ts.SyntaxKind.GetAccessor, ts.SyntaxKind.SetAccessor,
 ]);
 
+const implementationOf = (node: ts.Node): ts.Node => {
+  if (!(ts.isFunctionDeclaration(node) || ts.isMethodDeclaration(node) || ts.isConstructorDeclaration(node)) || node.body) return node;
+  const siblings: readonly ts.Node[] = ts.isSourceFile(node.parent) || ts.isModuleBlock(node.parent) ? node.parent.statements : ts.isClassLike(node.parent) ? node.parent.members : [];
+  const name = node.name?.getText();
+  return siblings.find((sibling) => sibling.kind === node.kind && (sibling as ts.FunctionLikeDeclaration).body !== undefined && (sibling as ts.FunctionLikeDeclaration).name?.getText() === name) ?? node;
+};
+
 const isMember = (node: ts.Node): boolean => ts.isMethodSignature(node) || ts.isPropertySignature(node);
 
 const declaringMember = (node: ts.Declaration | undefined): ts.Declaration | undefined => {
@@ -232,7 +239,8 @@ export function buildParts(options: GraphOptions, reuse?: Reuse): { parts: Proje
     const outside: string[] = [];
     const lookups: Record<string, Lookup> = {};
 
-    const unitAt = (node: ts.Node): Unit => {
+    const unitAt = (declared: ts.Node): Unit => {
+      const node = implementationOf(declared);
       const source = node.getSourceFile();
       const file = at(source.fileName);
       const start = node.getStart(source);

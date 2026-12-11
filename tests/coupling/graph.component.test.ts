@@ -95,6 +95,12 @@ describe('the edge graph', () => {
     expect(into).not.toContain('src/store/store.ts#MemoryStore.read');
   });
 
+  it('takes an overloaded function or method as one unit, its implementation, and never a signature without a body', () => {
+    const overloaded = Object.values(graph.units).filter((unit) => unit.file === 'src/lib/overloaded.ts').map((unit) => `${unit.name}:${unit.line}`).sort();
+    expect(overloaded).toEqual(['Signer.sign:10', 'tokenOf:3']);
+    expect(named(graph, callsAt(graph, 'src/wiring.ts', '#tokenOf')!.to)).toEqual(['src/lib/overloaded.ts#tokenOf']);
+  });
+
   it('records plain calls across files and leaves calls inside one file out', () => {
     expect(callsAt(graph, 'src/wiring.ts', '#readOne')?.through).toBe('call');
     expect(graph.edges.every((edge) => edge.to.every((id) => graph.units[id]!.file !== graph.units[edge.from]!.file))).toBe(true);
