@@ -973,4 +973,22 @@ export const DECISIONS: Decision[] = [
     ],
     reading: 'App sign-in starts with Odoo and Koala-built Odoo projects only: their images pinned and one deploy path, the machinery root and the instance need, the auth_oidc plugin image, the exec adapter, a browser sign-in into Odoo in routing-live, and Odoo\'s trusted-header addon removed. Pinning and one deploy path for every other app, the env, file and http-setup adapters, the other plugins, the own-login apps\' page text and the remaining leftovers are to do after it.',
   },
+  {
+    id: 'odoo-20-target',
+    subject: 'which Odoo version Koala deploys and signs people into',
+    terms: ['target odoo 20', '20 for now', 'sso works'],
+    words: [
+      { at: '2026-12-11T05:25', text: 'Yeah we decided to target odoo 20 for now, we should for sure test that the sso works, 1 - ok we can go back, 2- 20 for now' },
+    ],
+    reading: 'Odoo 20 is the version Koala targets for now, the standalone app and Odoo projects alike, and an existing app on another version is not kept on it. Signing in to Odoo through root is proven by a test that signs in the way a person does.',
+  },
+  {
+    id: 'machine-unknown-to-root-uninstalls',
+    subject: 'what a machine does when root answers that it no longer knows it',
+    terms: ['we can go back', 'invalid_client', 'root no longer knows'],
+    words: [
+      { at: '2026-12-11T05:25', text: '1 - ok we can go back' },
+    ],
+    reading: 'A machine that root no longer knows, removed or its key revoked while it could not hear, uninstalls what the join put there and stops its service, as when root removes it while connected.',
+  },
 ];

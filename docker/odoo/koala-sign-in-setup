@@ -1,0 +1,128 @@
+#!/usr/bin/env python3
+import http.client
+import json
+import os
+import subprocess
+import sys
+import urllib.parse
+
+import psycopg2
+
+CONNECT_SECONDS = 10
+
+REQUIRED = [
+    'PGHOST', 'PGPORT', 'PGUSER', 'PGPASSWORD', 'PGDATABASE',
+    'KOALA_OIDC_DISCOVERY_URL', 'KOALA_OIDC_ISSUER', 'KOALA_OIDC_CLIENT_ID', 'KOALA_OIDC_SCOPES',
+    'KOALA_OWNER_SUB', 'KOALA_OWNER_EMAIL', 'KOALA_OWNER_NAME', 'KOALA_APP_URL',
+]
+missing = [name for name in REQUIRED if not os.environ.get(name)]
+if missing:
+    sys.exit('Koala cannot set up sign-in: this container has no ' + ', '.join(missing))
+
+db_name = os.environ['PGDATABASE']
+
+
+def fetch_json(url):
+    parts = urllib.parse.urlsplit(url)
+    connection_of = http.client.HTTPSConnection if parts.scheme == 'https' else http.client.HTTPConnection
+    connection = connection_of(parts.netloc, timeout=CONNECT_SECONDS)
+    connection.connect()
+    connection.sock.settimeout(None)
+    path = parts.path + ('?' + parts.query if parts.query else '')
+    connection.request('GET', path, headers={'Accept': 'application/json'})
+    response = connection.getresponse()
+    body = response.read()
+    connection.close()
+    if response.status != 200:
+        sys.exit('Koala cannot set up sign-in: %s answered %s' % (url, response.status))
+    return json.loads(body.decode('utf-8'))
+
+
+discovery = fetch_json(os.environ['KOALA_OIDC_DISCOVERY_URL'])
+endpoints = {}
+for key in ('authorization_endpoint', 'token_endpoint', 'jwks_uri', 'userinfo_endpoint'):
+    if not discovery.get(key):
+        sys.exit('Koala cannot set up sign-in: root\'s discovery document names no ' + key)
+    endpoints[key] = discovery[key]
+
+
+def addon_state():
+    connection = psycopg2.connect(dbname='postgres')
+    try:
+        connection.autocommit = True
+        with connection.cursor() as cursor:
+            cursor.execute('SELECT 1 FROM pg_database WHERE datname = %s', (db_name,))
+            if cursor.fetchone() is None:
+                return None
+    finally:
+        connection.close()
+    connection = psycopg2.connect()
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT to_regclass('public.ir_module_module')")
+            if cursor.fetchone()[0] is None:
+                return None
+            cursor.execute("SELECT state FROM ir_module_module WHERE name = 'koala_oidc'")
+            row = cursor.fetchone()
+            return row[0] if row else None
+    finally:
+        connection.close()
+
+
+if addon_state() != 'installed':
+    subprocess.run(
+        ['odoo', '-d', db_name, '-i', 'koala_oidc', '--without-demo', '--stop-after-init', '--no-http'],
+        check=True,
+    )
+
+shell_code = """
+import os
+provider_model = env['auth.oauth.provider'].sudo()
+existing = provider_model.search([('name', '=', 'Koala')], limit=1)
+vals = {
+    'name': 'Koala',
+    'client_id': os.environ['KOALA_OIDC_CLIENT_ID'],
+    'auth_endpoint': os.environ['KOALA_OIDC_AUTH_ENDPOINT'],
+    'validation_endpoint': os.environ['KOALA_OIDC_USERINFO_ENDPOINT'],
+    'token_endpoint': os.environ['KOALA_OIDC_TOKEN_ENDPOINT'],
+    'jwks_uri': os.environ['KOALA_OIDC_JWKS_URI'],
+    'issuer': os.environ['KOALA_OIDC_ISSUER'],
+    'scope': os.environ['KOALA_OIDC_SCOPES'],
+    'body': 'Sign in with Koala',
+    'enabled': True,
+    'oidc_flow': 'oidc_code',
+    'autologin': True,
+}
+if existing:
+    existing.write(vals)
+    provider = existing
+else:
+    provider = provider_model.create(vals)
+admin = env.ref('base.user_admin').sudo()
+admin.write({
+    'login': os.environ['KOALA_OWNER_EMAIL'],
+    'email': os.environ['KOALA_OWNER_EMAIL'],
+    'name': os.environ['KOALA_OWNER_NAME'],
+    'oauth_provider_id': provider.id,
+    'oauth_uid': os.environ['KOALA_OWNER_SUB'],
+    'active': True,
+})
+params = env['ir.config_parameter'].sudo()
+params.set_str('web.base.url', os.environ['KOALA_APP_URL'].rstrip('/'))
+params.set_bool('web.base.url.freeze', True)
+env.cr.commit()
+"""
+
+child_env = dict(os.environ)
+child_env['KOALA_OIDC_AUTH_ENDPOINT'] = endpoints['authorization_endpoint']
+child_env['KOALA_OIDC_TOKEN_ENDPOINT'] = endpoints['token_endpoint']
+child_env['KOALA_OIDC_JWKS_URI'] = endpoints['jwks_uri']
+child_env['KOALA_OIDC_USERINFO_ENDPOINT'] = endpoints['userinfo_endpoint']
+
+subprocess.run(
+    ['odoo', 'shell', '-d', db_name, '--no-http'],
+    input=shell_code,
+    text=True,
+    env=child_env,
+    check=True,
+)
