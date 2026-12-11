@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { Check, Copy, Globe, KeyRound, Loader2, Lock, Plus, ShieldCheck, Trash2 } from 'lucide-react'
+import { Check, Copy, Globe, KeyRound, Loader2, Lock, Plus, ShieldCheck, Trash2, X } from 'lucide-react'
+import { errorMessage } from '../../../../api/client'
+import { useCopy, type CopyState } from '../../../../shared/lib/use-copy'
 import {
   createAppOAuthClient,
   deploymentKeys,
@@ -12,6 +14,14 @@ import {
 } from '../../api/deployments'
 import type { Deployment } from '../../types/deployment'
 
+const COPY_TITLE: Record<CopyState, string> = { idle: 'Copy', copied: 'Copied', failed: 'Could not copy' }
+
+function CopyMark({ state }: { state: CopyState }) {
+  if (state === 'copied') return <Check size={12} className="text-emerald-400" />
+  if (state === 'failed') return <X size={12} className="text-rose-400" />
+  return <Copy size={12} />
+}
+
 interface AppAccessPanelProps {
   deployment: Deployment
 }
@@ -20,8 +30,9 @@ export function AppAccessPanel({ deployment }: AppAccessPanelProps) {
   const queryClient = useQueryClient()
   const [clientName, setClientName] = useState('')
   const [createdClient, setCreatedClient] = useState<CreatedAppOAuthClient | null>(null)
-  const [copiedField, setCopiedField] = useState<string | null>(null)
-  const [errorMessage, setErrorMessage] = useState<string | null>(null)
+  const idCopy = useCopy()
+  const secretCopy = useCopy()
+  const [problem, setProblem] = useState<string | null>(null)
 
   const access: PublicAccess = deployment.publicAccess === 'public' ? 'public' : 'private'
   const isExposed = Boolean(deployment.isExposedPublicly || deployment.isExposedLocally)
@@ -30,44 +41,38 @@ export function AppAccessPanel({ deployment }: AppAccessPanelProps) {
   const updateAccess = useMutation({
     mutationFn: (next: PublicAccess) => setPublicAccess(deployment.id, next),
     onSuccess: () => {
-      setErrorMessage(null)
+      setProblem(null)
       void queryClient.invalidateQueries({ queryKey: deploymentKeys.list() })
     },
-    onError: (err: Error) => {
-      setErrorMessage(err.message || 'Could not update app visibility.')
+    onError: (err: unknown) => {
+      setProblem(`Could not change who reaches this app: ${errorMessage(err)}`)
     },
   })
 
   const createClient = useMutation({
     mutationFn: (name: string) => createAppOAuthClient(deployment.id, name),
     onSuccess: (created) => {
-      setErrorMessage(null)
+      setProblem(null)
       setClientName('')
       setCreatedClient(created)
       void queryClient.invalidateQueries({ queryKey: deploymentKeys.oauthClients(deployment.id) })
     },
-    onError: (err: Error) => {
-      setErrorMessage(err.message || 'Could not create OAuth client.')
+    onError: (err: unknown) => {
+      setProblem(`Could not create the OAuth client: ${errorMessage(err)}`)
     },
   })
 
   const revokeClient = useMutation({
     mutationFn: (clientId: string) => revokeAppOAuthClient(deployment.id, clientId),
     onSuccess: (_res, clientId) => {
-      setErrorMessage(null)
+      setProblem(null)
       if (createdClient?.clientId === clientId) setCreatedClient(null)
       void queryClient.invalidateQueries({ queryKey: deploymentKeys.oauthClients(deployment.id) })
     },
-    onError: (err: Error) => {
-      setErrorMessage(err.message || 'Could not revoke OAuth client.')
+    onError: (err: unknown) => {
+      setProblem(`Could not revoke the OAuth client: ${errorMessage(err)}`)
     },
   })
-
-  const copyText = (key: string, value: string) => {
-    void navigator.clipboard?.writeText(value)
-    setCopiedField(key)
-    setTimeout(() => setCopiedField((current) => (current === key ? null : current)), 2000)
-  }
 
   if (!isExposed) return null
 
@@ -149,9 +154,9 @@ export function AppAccessPanel({ deployment }: AppAccessPanelProps) {
           </div>
         ) : null}
 
-        {errorMessage && (
+        {problem && (
           <p className="text-xs text-red-400 bg-red-500/10 border border-red-500/20 rounded-xl px-3 py-2">
-            {errorMessage}
+            {problem}
           </p>
         )}
       </div>
@@ -215,14 +220,14 @@ export function AppAccessPanel({ deployment }: AppAccessPanelProps) {
               <div className="grid grid-cols-1 gap-1.5 font-mono text-[11px]">
                 <div className="flex items-center justify-between gap-2 bg-slate-950/80 px-2.5 py-1.5 rounded-lg">
                   <span className="text-slate-400">client_id: <span className="text-slate-100">{createdClient.clientId}</span></span>
-                  <button type="button" onClick={() => copyText('id', createdClient.clientId)} className="text-slate-400 hover:text-white cursor-pointer" aria-label="Copy client ID">
-                    {copiedField === 'id' ? <Check size={12} className="text-emerald-400" /> : <Copy size={12} />}
+                  <button type="button" onClick={() => idCopy.copy(createdClient.clientId)} className="text-slate-400 hover:text-white cursor-pointer" aria-label="Copy client ID" title={COPY_TITLE[idCopy.state]}>
+                    <CopyMark state={idCopy.state} />
                   </button>
                 </div>
                 <div className="flex items-center justify-between gap-2 bg-slate-950/80 px-2.5 py-1.5 rounded-lg">
                   <span className="text-slate-400 break-all">client_secret: <span className="text-emerald-300">{createdClient.clientSecret}</span></span>
-                  <button type="button" onClick={() => copyText('secret', createdClient.clientSecret)} className="text-slate-400 hover:text-white cursor-pointer" aria-label="Copy client secret">
-                    {copiedField === 'secret' ? <Check size={12} className="text-emerald-400" /> : <Copy size={12} />}
+                  <button type="button" onClick={() => secretCopy.copy(createdClient.clientSecret)} className="text-slate-400 hover:text-white cursor-pointer" aria-label="Copy client secret" title={COPY_TITLE[secretCopy.state]}>
+                    <CopyMark state={secretCopy.state} />
                   </button>
                 </div>
                 <div className="bg-slate-950/80 px-2.5 py-1.5 rounded-lg text-slate-400 break-all">

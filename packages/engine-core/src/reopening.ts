@@ -38,9 +38,6 @@ export function waitOrAbort(wait: Reopening, signal: AbortSignal): Promise<void>
     void wait.after().then(() => {
       signal.removeEventListener('abort', onAbort);
       done();
-    }, (err: unknown) => {
-      signal.removeEventListener('abort', onAbort);
-      refused(err);
     });
   });
 }

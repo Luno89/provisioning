@@ -1,6 +1,6 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import AppDeployWizard from './index';
 import * as modelsApi from '../../../models/api';
@@ -357,5 +357,24 @@ describe('the image an app with a pinned build is offered', () => {
     const payload = onDeploy.mock.calls[0]![0] as Record<string, unknown>;
     expect(payload).toMatchObject({ appType: 'odoo', clusterId: 'c1', strategy: 'native' });
     for (const field of ['odooRepo', 'odooTag', 'pgRepo', 'pgTag']) expect(payload).not.toHaveProperty(field);
+  });
+});
+
+describe('the image an app without a pinned build is offered', () => {
+  const tagsOf = (tags: string[]) => ({ data: { ...modelsApiEmptyPage, tags, total: tags.length }, isLoading: false, isFetching: false }) as unknown as ReturnType<typeof modelsApi.useImageTags>;
+  beforeEach(() => { vi.mocked(modelsApi.useImageTags).mockImplementation((repo: string) => tagsOf(repo === 'bitnamilegacy/wordpress-nginx' ? ['6.5.3', '6.4.1'] : [])); });
+  afterEach(() => { vi.mocked(modelsApi.useImageTags).mockImplementation(() => tagsOf([])); });
+
+  it('deploys the repository typed and the tag picked from those it lists', async () => {
+    const { user, onDeploy } = setup();
+    await user.selectOptions(screen.getByLabelText(/target cluster/i), 'c1');
+    await user.selectOptions(screen.getByLabelText(/application type/i), 'wordpress');
+    while (!screen.queryByLabelText(/Docker Repository/)) await user.click(screen.getByRole('button', { name: /^Next/ }));
+    await user.clear(screen.getByLabelText(/Docker Repository/));
+    await user.type(screen.getByLabelText(/Docker Repository/), 'bitnamilegacy/wordpress-nginx');
+    await user.click(screen.getByRole('button', { name: '6.4.1' }));
+    while (!screen.queryByRole('button', { name: /Initiate Deployment/ })) await user.click(screen.getByRole('button', { name: /^Next/ }));
+    await user.click(screen.getByRole('button', { name: /Initiate Deployment/ }));
+    expect(onDeploy.mock.calls[0]![0]).toMatchObject({ appType: 'wordpress', odooRepo: 'bitnamilegacy/wordpress-nginx', odooTag: '6.4.1' });
   });
 });

@@ -41,12 +41,12 @@ export function mongoHeard(uri: string, reopen: Reopening = reopening()): Source
   };
 }
 
-export async function setupWaitsOn(settings: Pick<SetupWaitsSettings, 'step' | 'after' | 'podNamespace' | 'mongo'>, cluster: ClusterWatch, say: (line: string) => void): Promise<void> {
+export async function setupWaitsOn(settings: Pick<SetupWaitsSettings, 'step' | 'after' | 'podNamespace'>, cluster: ClusterWatch, mongo: Source<MongoHeard>, say: (line: string) => void): Promise<void> {
   say(`[setup] ${settings.step} waits for the instance's Mongo${settings.after.length ? ` and for ${settings.after.join(', ')}` : ''}`);
   await setupWaits(settings.step, settings.after, {
     cluster,
     namespace: settings.podNamespace,
-    mongo: mongoHeard(settings.mongo.uri),
+    mongo,
     say: (what, waiting) => say(`[setup] still waiting for ${what} (${waiting})`),
   });
   say(`[setup] ${settings.step} may run`);
@@ -55,7 +55,7 @@ export async function setupWaitsOn(settings: Pick<SetupWaitsSettings, 'step' | '
 export async function setupWaitsStep(env: Readonly<Record<string, string | undefined>>, say: (line: string) => void, serviceAccountDir?: string): Promise<void> {
   const settings = setupWaitsSettingsFrom(env, serviceAccountDir);
   const access = clusterAccessFrom(settings.clusters, { role: settings.role.role });
-  await setupWaitsOn(settings, access.chartCluster(access.own()), say);
+  await setupWaitsOn(settings, access.chartCluster(access.own()), mongoHeard(settings.mongo.uri), say);
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {

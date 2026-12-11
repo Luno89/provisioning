@@ -1,19 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import type { Source } from '@koala/engine-core/until';
 import { scriptedRollout, type Snapshot } from '@koala/provision/testing';
-import { setupWaits, type MongoHeard } from './setup-waits.js';
+import { mongoSays } from '../testing/mongo-says.js';
+import { setupWaits } from './setup-waits.js';
 
 const job = (name: string, status: Record<string, unknown>) => ({ kind: 'Job', metadata: { name, namespace: 'luno' }, status });
 const jobs = (...items: object[]): Snapshot => ({ items });
-
-function mongoSays(...heard: MongoHeard[]): Source<MongoHeard> & { closed: () => boolean } {
-  let closed = false;
-  const source = (listener: Parameters<Source<MongoHeard>>[0]) => {
-    queueMicrotask(() => { for (const one of heard) listener.change(one); });
-    return { close: () => { closed = true; } };
-  };
-  return Object.assign(source, { closed: () => closed });
-}
 
 const refused = { failed: { code: 18, message: 'Authentication failed.' } };
 const unreachable = { failed: { message: 'connect ECONNREFUSED 10.43.0.9:27017' } };

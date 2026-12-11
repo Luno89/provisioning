@@ -1,11 +1,10 @@
 import { AssertionError } from 'node:assert';
 import { describe, expect, expectTypeOf, it } from 'vitest';
-import { pacedBy, untilFound, Waiting, waiting } from './probed.js';
-import type { Reopening } from './reopening.js';
+import { pacedBy, untilFound, Waiting, waiting, type Pace } from './probed.js';
 import { Hopeless } from './until.js';
 
 const paused: number[] = [];
-const instant = (): Reopening => {
+const instant = (): Pace => {
   paused.length = 0;
   return pacedBy(async (ms) => { paused.push(ms); });
 };

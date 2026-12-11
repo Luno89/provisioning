@@ -2,7 +2,7 @@ import { EventEmitter } from 'node:events';
 import { describe, expect, it } from 'vitest';
 import { reopening, type Reopening } from '@koala/engine-core/reopening';
 import { SERVER_CLOSED } from '@koala/engine-core/socket-again';
-import { connectsAgainByItself } from './link-again.js';
+import { connectsAgainByItself, handedToken } from './link-again.js';
 
 function link(active = false) {
   const pauses = reopening();
@@ -39,5 +39,30 @@ describe('a machine connecting again by itself', () => {
     await machine.settled();
     expect(machine.connects()).toBe(0);
     expect(machine.said).toEqual([]);
+  });
+});
+
+describe('the token a machine\'s socket hands over each time it connects', () => {
+  const answered = (auth: (answer: (data: Record<string, unknown>) => void) => void) => new Promise<Record<string, unknown>>((done) => { auth(done); });
+
+  it('hands over a fresh token from root with what the socket always sends, and holds it', async () => {
+    const said: string[] = [];
+    const handed = handedToken(async () => 'token-1', { kind: 'agent' }, (reason) => said.push(reason));
+    expect(await answered(handed.auth)).toEqual({ kind: 'agent', token: 'token-1' });
+    expect(handed.held).toBe('token-1');
+    expect(handed.refused).toBeUndefined();
+    expect(said).toEqual([]);
+  });
+
+  it('says why root gave no token, connects without one so the refusal is heard, and forgets the refusal once root gives one', async () => {
+    const said: string[] = [];
+    const tokens = [Promise.reject(new Error('root refused this machine')), Promise.resolve('token-2')];
+    const handed = handedToken(() => tokens.shift()!, { kind: 'agent' }, (reason) => said.push(reason));
+    expect(await answered(handed.auth)).toEqual({ kind: 'agent' });
+    expect(said).toEqual(['root refused this machine']);
+    expect((handed.refused as Error).message).toBe('root refused this machine');
+    expect(handed.held).toBeUndefined();
+    expect(await answered(handed.auth)).toEqual({ kind: 'agent', token: 'token-2' });
+    expect(handed.refused).toBeUndefined();
   });
 });

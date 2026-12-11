@@ -7,7 +7,7 @@ import { PROGRESS_LIMITS, progressCredential, progressOf } from '@koala/engine-c
 import { machineProgressContract } from '@koala/engine-core/testing/machine-progress';
 import { reopening } from '@koala/engine-core/reopening';
 import { runSteps, StepFailed, type Step } from '@koala/provision';
-import { rootProgress, rootReporter, rootUrlOf } from './root-progress.js';
+import { joinRootReporter, rootProgress, rootReporter, rootUrlOf } from './root-progress.js';
 
 const ROOT = 'https://root.koala.test';
 const CODE = 'the-join-code';
@@ -29,7 +29,7 @@ beforeAll(() => server.listen({ onUnhandledFrame: 'error' }));
 afterEach(() => {
   server.resetHandlers();
   heard.length = 0;
-  told.length = 0;
+  said.length = 0;
   answers = [];
 });
 afterAll(() => server.close());
@@ -43,9 +43,9 @@ machineProgressContract('the stand-in for root in these tests', JOIN_PROGRESS, a
   })).status,
 }));
 
-const told: { why: string; seconds: number }[] = [];
-const asking = (signal?: AbortSignal) => ({ reopening: reopening(1), waiting: (why: string, seconds: number) => { told.push({ why, seconds }); }, ...(signal ? { signal } : {}) });
-const reporterFor = (code = CODE) => rootReporter(rootProgress(rootUrlOf(`${ROOT}/`, JOIN_PROGRESS_PATH), code, fetch, asking()));
+const asking = (signal?: AbortSignal) => ({ reopening: reopening(1), waiting: () => undefined, ...(signal ? { signal } : {}) });
+const said: string[] = [];
+const reporterFor = (code = CODE) => joinRootReporter(fetch, (line) => { said.push(line); }, reopening(1))(`${ROOT}/`, code);
 
 const steps: Step<{ made: Set<string> }>[] = [
   { id: 'mesh', title: 'Joining your private network', check: async (ctx) => (ctx.made.has('mesh') ? { done: true } : { done: false, why: 'not on it' }), apply: async (ctx) => { ctx.made.add('mesh'); } },
@@ -92,7 +92,7 @@ describe('telling root how a machine\'s join goes', () => {
     answers = [503, 502];
     await runSteps([steps[0]!], { made: new Set(['mesh']) }, reporterFor());
     expect(heard.map(({ body }) => (body as { state: string }).state)).toEqual(['started', 'started', 'started', 'already-done']);
-    expect(told.map(({ why }) => why)).toEqual(['it answered 503', 'it answered 502']);
+    expect(said).toEqual(['root cannot be reached yet (it answered 503); telling it again in 0 s', 'root cannot be reached yet (it answered 502); telling it again in 0 s']);
   });
 
   it('tells the person it is waiting and asks again when root cannot be reached at all, and goes on once it answers', async () => {
@@ -103,8 +103,8 @@ describe('telling root how a machine\'s join goes', () => {
     }));
     await runSteps([steps[0]!], { made: new Set(['mesh']) }, reporterFor());
     expect(tries).toBe(3);
-    expect(told).toHaveLength(1);
-    expect(told[0]!.why).toMatch(/connection to it failed/);
+    expect(said).toHaveLength(1);
+    expect(said[0]).toMatch(/^root cannot be reached yet \(.*connection to it failed.*\); telling it again in 0 s$/);
   });
 
   it('stops asking when the person stops the install while root is down', async () => {

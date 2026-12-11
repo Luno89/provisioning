@@ -1,5 +1,6 @@
 import { failureOf, statusFailure } from '@koala/engine-core/failures';
 import { boundedLine, boundedWhy, progressCredential, type MachineProgress, type ProgressState } from '@koala/engine-core/machine-progress';
+import { JOIN_PROGRESS_PATH } from '@koala/engine-core/machine-join';
 import { reopening, untilAnswered, type Reopening } from '@koala/engine-core/reopening';
 import { Hopeless, type Reporter, type StepName } from '@koala/provision';
 
@@ -83,3 +84,9 @@ export function rootReporter(sink: ProgressSink, reporting: RootReporting = {}):
     failed: (step, failure) => inTurn(() => tell(step, 'failed', { why: boundedWhy(failure.why) })),
   };
 }
+
+export const joinRootReporter = (fetcher: typeof fetch, say: (line: string) => void, again?: Reopening) => (rootUrl: string, code: string): Reporter =>
+  rootReporter(rootProgress(rootUrlOf(rootUrl, JOIN_PROGRESS_PATH), code, fetcher, {
+    waiting: (why, seconds) => { say(`root cannot be reached yet (${why}); telling it again in ${seconds} s`); },
+    ...(again ? { reopening: again } : {}),
+  }));

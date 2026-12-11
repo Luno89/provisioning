@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { KOALA_INSTALL_FOLLOW_BEAT_MS } from '@koala/engine-core/koala-install';
 import { reopening } from '@koala/engine-core/reopening';
 import { followInstall, type InstallFollow } from './follow-install.js';
 
@@ -14,7 +15,14 @@ const streamOf = (text: string, cut = false): Response => new Response(new Reada
   },
 }), { status: 200 });
 
-type Answer = Response | Error;
+const heldOpen = (text: string, signal: AbortSignal | undefined): Response => new Response(new ReadableStream<Uint8Array>({
+  start(controller) {
+    controller.enqueue(new TextEncoder().encode(text));
+    signal?.addEventListener('abort', () => { controller.error(signal.reason); }, { once: true });
+  },
+}), { status: 200 });
+
+type Answer = Response | Error | ((signal: AbortSignal | undefined) => Response);
 
 function following(answers: Answer[], more: Partial<InstallFollow> = {}) {
   const said: string[] = [];
@@ -24,7 +32,7 @@ function following(answers: Answer[], more: Partial<InstallFollow> = {}) {
     const next = answers.shift();
     if (!next) throw new Error('asked again after the last answer');
     if (next instanceof Error) throw next;
-    return next;
+    return typeof next === 'function' ? next(init?.signal ?? undefined) : next;
   }) as unknown as typeof fetch;
   const run = followInstall({
     rootUrl: 'https://root.koala.test', token: async () => 'token-1', fetch: fetchImpl, say: (line: string) => { said.push(line); }, section: () => undefined,
@@ -36,6 +44,8 @@ function following(answers: Answer[], more: Partial<InstallFollow> = {}) {
 const refused = (): Error => Object.assign(new TypeError('fetch failed'), { cause: Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' }) });
 
 describe('following how putting Koala on this machine goes', () => {
+  afterEach(() => { vi.useRealTimers(); });
+
   it('says root cannot be reached yet and asks again until it answers, then follows to ready', async () => {
     const world = following([refused(), new Response('root is restarting', { status: 503 }), streamOf(ready)]);
     expect(await world.run).toBe('ready');
@@ -76,5 +86,18 @@ describe('following how putting Koala on this machine goes', () => {
     const world = following([new Response('down', { status: 503 })], { interrupted: stop.signal, say: () => { stop.abort(new Error('the person stopped watching')); } });
     expect(await world.run).toBe('interrupted');
     expect(world.asked).toHaveLength(1);
+  });
+
+  it('says the connection dropped when root sends nothing for four of its beats, and follows again', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const chart = event({ install: install('installing', { stage: 'chart', title: 'Installing Koala\'s chart' }) });
+    const world = following([(signal) => heldOpen(chart, signal), streamOf(ready)]);
+    await vi.advanceTimersByTimeAsync(4 * KOALA_INSTALL_FOLLOW_BEAT_MS - 1);
+    expect(world.asked).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(world.said).toContain(`The connection to root dropped (root sent nothing for ${(4 * KOALA_INSTALL_FOLLOW_BEAT_MS) / 1000} s); following again`);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(world.asked).toHaveLength(2);
+    expect(await world.run).toBe('ready');
   });
 });

@@ -1,6 +1,7 @@
 import { reopening } from '@koala/engine-core/reopening';
 import { describe, expect, it } from 'vitest';
 import { memoryReporter, type MemoryReporter } from '@koala/provision/testing';
+import { TAILSCALED_FAILED } from '@koala/provision';
 import { K3S_BINARY, K3S_MARKER, K3S_RESET, K3S_UNINSTALL } from '../machine-cluster.js';
 import { AGENT_DIR, archive, HOME, joinWorld, NODE, type World, type WorldOptions } from '../testing/join-world.js';
 import { runJoin, type JoinDeps } from './join.js';
@@ -144,6 +145,22 @@ describe('joining a fresh Linux machine with --yes', () => {
     const ran = await join(world, ['--yes', '--no-cluster', 'the-code']);
     expect(ran.code).toBe(1);
     expect(ran.said).toContain('Tailscale is NeedsLogin after joining https://mesh.root.test, so the key was not taken');
+  });
+
+  it('stops, saying tailscaled failed to start, when Tailscale it just installed never answers', async () => {
+    const world = machine({ files: { '/etc/os-release': UBUNTU }, executables: ['/usr/bin/systemctl'], tailscale: { daemonFailed: true } });
+    const ran = await join(world, ['--yes', '--no-cluster', 'the-code']);
+    expect(ran.code).toBe(1);
+    expect(ran.said).toContain(TAILSCALED_FAILED);
+    expect(statesOf(ran.root)).toContain('tailscale failed');
+  });
+
+  it('stops, saying tailscaled failed to start, when Tailscale never answers after joining the private network', async () => {
+    const world = machine({ tailscale: { installed: true, daemonFailed: true }, executables: ['/usr/bin/systemctl'] });
+    const ran = await join(world, ['--yes', '--no-cluster', 'the-code']);
+    expect(ran.code).toBe(1);
+    expect(ran.said).toContain(TAILSCALED_FAILED);
+    expect(statesOf(ran.root)).toContain('mesh failed');
   });
 
   it('makes the person Tailscale\'s operator, the one thing of the mesh it asks sudo for, and joins the mesh as them', async () => {

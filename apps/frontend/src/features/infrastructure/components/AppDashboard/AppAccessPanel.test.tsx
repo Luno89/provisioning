@@ -1,15 +1,17 @@
-import { describe, expect, it, vi, beforeEach } from 'vitest'
+import { afterEach, describe, expect, it, vi, beforeEach } from 'vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { AppAccessPanel } from './AppAccessPanel'
 import type { Deployment } from '../../types/deployment'
+import { refused } from '../../../../test/refused'
 
 const getMock = vi.fn<(...args: unknown[]) => Promise<unknown>>()
 const postMock = vi.fn<(...args: unknown[]) => Promise<unknown>>()
 const putMock = vi.fn<(...args: unknown[]) => Promise<unknown>>()
 const deleteMock = vi.fn<(...args: unknown[]) => Promise<unknown>>()
 
-vi.mock('../../../../api/client', () => ({
+vi.mock('../../../../api/client', async (original) => ({
+  ...(await original<typeof import('../../../../api/client')>()),
   api: {
     get: (...args: unknown[]) => getMock(...args),
     post: (...args: unknown[]) => postMock(...args),
@@ -39,6 +41,8 @@ const baseDep: Deployment = {
 }
 
 describe('AppAccessPanel', () => {
+  afterEach(() => { vi.unstubAllGlobals() })
+
   beforeEach(() => {
     vi.clearAllMocks()
     getMock.mockResolvedValue({
@@ -131,5 +135,67 @@ describe('AppAccessPanel', () => {
   it('says sign-in waits, and why, when it cannot be set up yet', async () => {
     renderPanel({ ...baseDep, signInStatus: 'waiting', signInReason: 'sign-in through Koala is set up once the project has an address' })
     await waitFor(() => expect(screen.getByText('Sign-in waits: sign-in through Koala is set up once the project has an address')).toBeTruthy())
+  })
+
+  it('makes a public app private again', async () => {
+    renderPanel({ ...baseDep, publicAccess: 'public' })
+    fireEvent.click(screen.getByRole('button', { name: /Private/i }))
+    await waitFor(() => expect(putMock).toHaveBeenCalledWith('/deployments/dep-odoo/public-access', { access: 'private' }))
+  })
+
+  it('says why who reaches the app could not be changed, in the server\'s words', async () => {
+    putMock.mockRejectedValueOnce(refused(409, { error: 'the app is still being deployed' }))
+    renderPanel(baseDep)
+    fireEvent.click(screen.getByRole('button', { name: /Public/i }))
+    expect(await screen.findByText('Could not change who reaches this app: the app is still being deployed')).toBeTruthy()
+  })
+
+  it('says why an OAuth client could not be created, in the server\'s words', async () => {
+    postMock.mockRejectedValueOnce(refused(400, { error: 'a client of that name exists' }))
+    renderPanel(baseDep)
+    fireEvent.change(await screen.findByPlaceholderText(/Client name/i), { target: { value: 'CI Webhook' } })
+    fireEvent.click(screen.getByRole('button', { name: /Create Client/i }))
+    expect(await screen.findByText('Could not create the OAuth client: a client of that name exists')).toBeTruthy()
+    expect(screen.queryByText(/Save this client secret now/)).toBeNull()
+  })
+
+  it('says why an OAuth client could not be revoked, in the server\'s words, and keeps it listed', async () => {
+    deleteMock.mockRejectedValueOnce(refused(503, { error: 'root cannot be reached' }))
+    renderPanel(baseDep)
+    fireEvent.click(await screen.findByRole('button', { name: /Revoke/i }))
+    expect(await screen.findByText('Could not revoke the OAuth client: root cannot be reached')).toBeTruthy()
+    expect(screen.getByText('Existing Bot')).toBeTruthy()
+  })
+
+  const created = async () => {
+    renderPanel(baseDep)
+    fireEvent.change(await screen.findByPlaceholderText(/Client name/i), { target: { value: 'CI Webhook' } })
+    fireEvent.click(screen.getByRole('button', { name: /Create Client/i }))
+    await screen.findByText('super-one-time-secret')
+  }
+
+  it('copies the new client\'s ID and secret, saying so only once the clipboard took them', async () => {
+    const writeText = vi.fn(async () => undefined)
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } })
+    await created()
+    fireEvent.click(screen.getByRole('button', { name: 'Copy client secret' }))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Copy client secret' }).getAttribute('title')).toBe('Copied'))
+    expect(screen.getByRole('button', { name: 'Copy client ID' }).getAttribute('title')).toBe('Copy')
+    fireEvent.click(screen.getByRole('button', { name: 'Copy client ID' }))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Copy client ID' }).getAttribute('title')).toBe('Copied'))
+    expect(writeText.mock.calls).toEqual([['super-one-time-secret'], ['c-created']])
+  })
+
+  it('says the secret was not copied when the browser refuses the clipboard', async () => {
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText: async () => { throw new Error('Document is not focused') } } })
+    await created()
+    fireEvent.click(screen.getByRole('button', { name: 'Copy client secret' }))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Copy client secret' }).getAttribute('title')).toBe('Could not copy'))
+  })
+
+  it('hides the one-time secret once dismissed', async () => {
+    await created()
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }))
+    expect(screen.queryByText('super-one-time-secret')).toBeNull()
   })
 })

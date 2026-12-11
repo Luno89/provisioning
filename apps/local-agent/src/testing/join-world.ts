@@ -11,7 +11,7 @@ export interface WorldOptions {
   uid?: number;
   files?: Record<string, string>;
   executables?: string[];
-  tailscale?: { server?: string; ip?: string; installed?: boolean; noAddress?: boolean; online?: boolean; operator?: string; keyRefused?: boolean };
+  tailscale?: { server?: string; ip?: string; installed?: boolean; noAddress?: boolean; online?: boolean; operator?: string; keyRefused?: boolean; daemonFailed?: boolean };
   userSystemd?: boolean;
   refuse?: (command: Command) => Answer | undefined;
   root?: (body: Record<string, unknown>) => { status: number; body: unknown };
@@ -136,7 +136,10 @@ export function joinWorld(options: WorldOptions = {}): World {
       case 'systemctl': {
         const user = at(0) === '--user';
         const rest = user ? args.slice(1) : args;
-        if (!user) return rest[0] === 'is-failed' ? { code: 1, stdout: 'active\n' } : {};
+        if (!user) {
+          if (rest[0] !== 'is-failed') return {};
+          return options.tailscale?.daemonFailed && rest[1] === 'tailscaled' ? { code: 0, stdout: 'failed\n' } : { code: 1, stdout: 'active\n' };
+        }
         if (rest[0] === 'show-environment') return { code: options.userSystemd === false ? 1 : 0 };
         if (rest[0] === 'enable') service.enabled = true;
         if (rest[0] === 'restart') service.activeSince = clock;
@@ -211,6 +214,7 @@ export function joinWorld(options: WorldOptions = {}): World {
     },
     follow: async (file, args, heard) => {
       if (file !== 'tailscale' || args.slice(0, 2).join(' ') !== 'debug watch-ipn') throw new Error(`${file} ${args.join(' ')} is not followed in this world`);
+      if (options.tailscale?.daemonFailed) return { stop: () => undefined, ended: Promise.resolve({ code: 1, stderr: 'failed to connect to local tailscaled; it doesn\'t appear to be running' }) };
       const backend = mesh.server === undefined || options.tailscale?.keyRefused ? 'NeedsLogin' : 'Running';
       heard(`${JSON.stringify({ State: backend === 'Running' ? 6 : 2, InitialStatus: { BackendState: backend, Self: { TailscaleIPs: mesh.ip ? [mesh.ip] : null, Online: mesh.online } } }, null, '\t')}\n`);
       let stop = (): void => undefined;

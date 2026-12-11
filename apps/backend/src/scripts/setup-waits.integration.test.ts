@@ -29,7 +29,7 @@ describe('what a setup step waits for, with the instance\'s Mongo and the Jobs o
     const access = cluster();
     await access.kubectl(['create', 'namespace', namespace]);
     const said: string[] = [];
-    const waiting = setupWaitsOn({ step: 'seed', after: ['luno-move-mongo-1'], podNamespace: namespace, mongo: mongoTarget({ MONGO_URI: `${inject('mongoUri')}setup_waits` }) }, access, (line) => said.push(line));
+    const waiting = setupWaitsOn({ step: 'seed', after: ['luno-move-mongo-1'], podNamespace: namespace }, access, mongoHeard(mongoTarget({ MONGO_URI: `${inject('mongoUri')}setup_waits` }).uri), (line) => said.push(line));
     const apply = new ClusterAccess({ here: { root: false }, folder: mkdtempSync(join(tmpdir(), 'koala-setup-waits-apply-')), processes: nodeProcesses, streams: nodeStreams, tools: CLUSTER_TOOL_PATHS });
     await apply.apply({ clusterId: 'setup', kind: 'machine', kubeconfig: k3s.admin }, job('luno-move-mongo-1', namespace, 'echo set up'));
     await waiting;
@@ -49,7 +49,7 @@ describe('what a setup step waits for, with the instance\'s Mongo and the Jobs o
       said.push(line);
       if (!made && line.startsWith('[setup] still waiting for luno-later-1')) made = apply.apply({ clusterId: 'setup', kind: 'machine', kubeconfig: k3s.admin }, job('luno-later-1', namespace, 'echo later'));
     };
-    await setupWaitsOn({ step: 'seed', after: ['luno-later-1'], podNamespace: namespace, mongo: mongoTarget({ MONGO_URI: `${inject('mongoUri')}setup_waits` }) }, access, say);
+    await setupWaitsOn({ step: 'seed', after: ['luno-later-1'], podNamespace: namespace }, access, mongoHeard(mongoTarget({ MONGO_URI: `${inject('mongoUri')}setup_waits` }).uri), say);
     await made;
     const waited = said.filter((line) => line.startsWith('[setup] still waiting for'));
     expect(waited.length).toBeGreaterThan(0);
@@ -63,7 +63,7 @@ describe('what a setup step waits for, with the instance\'s Mongo and the Jobs o
     await access.kubectl(['create', 'namespace', namespace]);
     const apply = new ClusterAccess({ here: { root: false }, folder: mkdtempSync(join(tmpdir(), 'koala-setup-waits-apply-')), processes: nodeProcesses, streams: nodeStreams, tools: CLUSTER_TOOL_PATHS });
     await apply.apply({ clusterId: 'setup', kind: 'machine', kubeconfig: k3s.admin }, job('luno-move-data-1', namespace, 'exit 3'));
-    await expect(setupWaitsOn({ step: 'move-mongo', after: ['luno-move-data-1'], podNamespace: namespace, mongo: mongoTarget({ MONGO_URI: `${inject('mongoUri')}setup_waits` }) }, access, () => undefined))
+    await expect(setupWaitsOn({ step: 'move-mongo', after: ['luno-move-data-1'], podNamespace: namespace }, access, mongoHeard(mongoTarget({ MONGO_URI: `${inject('mongoUri')}setup_waits` }).uri), () => undefined))
       .rejects.toThrow('luno-move-data-1 failed, so move-mongo cannot run after it');
   });
 
@@ -75,7 +75,7 @@ describe('what a setup step waits for, with the instance\'s Mongo and the Jobs o
     refused.password = 'not-its-password';
     refused.searchParams.set('authSource', 'admin');
     const said: string[] = [];
-    await expect(setupWaitsOn({ step: 'seed', after: ['luno-never-1'], podNamespace: namespace, mongo: mongoTarget({ MONGO_URI: refused.toString() }) }, access, (line) => said.push(line)))
+    await expect(setupWaitsOn({ step: 'seed', after: ['luno-never-1'], podNamespace: namespace }, access, mongoHeard(mongoTarget({ MONGO_URI: refused.toString() }).uri), (line) => said.push(line)))
       .rejects.toThrow('the instance\'s Mongo to answer before seed: it refused its own password');
     expect(said.some((line) => line.includes('luno-never-1 to finish'))).toBe(false);
   });
