@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { keyReplacedOf, meshAddress, machineAgentsFrom, machineChoiceProblem, manualAgentsOf, manualAgentsProblem, renderMachineScript } from './machines.js';
+import { joinReportingEnded, keyReplacedOf, meshAddress, machineAgentsFrom, machineChoiceProblem, manualAgentsOf, manualAgentsProblem, renderMachineScript } from './machines.js';
 
 describe('what a machine reports about its agents', () => {
   it('keeps well-formed agents, trims what is long, and drops the rest', () => {
@@ -85,5 +85,20 @@ describe('what a machine answers when root offers it a new key', () => {
     expect(keyReplacedOf({ replaced: false, problem: 'x'.repeat(900) })).toEqual({ replaced: false, problem: 'x'.repeat(500) });
     expect(keyReplacedOf(undefined)).toEqual({ replaced: false, problem: 'the machine did not say whether it replaced its key' });
     expect(keyReplacedOf({ replaced: 'yes' })).toEqual({ replaced: false, problem: 'the machine did not say whether it replaced its key' });
+  });
+});
+
+describe('when a spent join code stops being heard', () => {
+  const stage = (state: string, stage = 'k3s') => ({ stage, title: stage, state }) as never;
+  it('is heard while its join is under way, and not once it failed or its last stage is done', () => {
+    const usedAt = '2026-12-10T10:00:00.000Z';
+    expect(joinReportingEnded({ usedAt, progress: stage('running') })).toBe(false);
+    expect(joinReportingEnded({ usedAt, progress: stage('failed') })).toBe(true);
+    expect(joinReportingEnded({ usedAt, progress: stage('done', 'service') })).toBe(true);
+    expect(joinReportingEnded({ usedAt, progress: stage('already-done', 'service') })).toBe(true);
+  });
+
+  it('leaves a code that was never spent to its own lapse, so a failed join can be run again', () => {
+    expect(joinReportingEnded({ progress: stage('failed') })).toBe(false);
   });
 });
