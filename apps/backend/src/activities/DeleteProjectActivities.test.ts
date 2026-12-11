@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DependencyDownError } from '../platform/index.js';
-import { tellingWhenDown, type DeletionTold } from './DeleteProjectActivities.js';
+import { createFrozenWorkActivities, tellingWhenDown, type DeletionTold, type ProjectWork } from './DeleteProjectActivities.js';
 import type { ServiceDown } from '../projects/index.js';
 
 const since = '2026-11-21T10:05:00.000Z';
@@ -41,5 +41,20 @@ describe('a step of a deletion waiting on a service that is down', () => {
     await steps.RemoveProjectSecretsActivity(args);
     await expect(steps.RemoveProjectRepositoriesActivity(args)).rejects.toThrow('Gitea refused: 403');
     expect(told).toEqual([]);
+  });
+});
+
+describe('a worker that froze on a project\'s work', () => {
+  it('is restarted by the identity the frozen work named, and the deletion hears whether that worker was here to restart', async () => {
+    const restarted: string[] = [];
+    const frozen = createFrozenWorkActivities({
+      work: {} as ProjectWork,
+      workers: { restart: async (identity) => { restarted.push(identity); return identity === 'host-worker@desk' ? 'restarted' : 'not-here'; } },
+      machines: async () => [],
+      machineGone: async () => 'stopped',
+    });
+    expect(await frozen.RestartWorkerActivity({ worker: 'host-worker@desk' })).toBe('restarted');
+    expect(await frozen.RestartWorkerActivity({ worker: 'host-worker@gone' })).toBe('not-here');
+    expect(restarted).toEqual(['host-worker@desk', 'host-worker@gone']);
   });
 });

@@ -1,6 +1,7 @@
 import { mkdtempSync, readFileSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { Readable } from 'node:stream';
 import { describe, expect, it, vi } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 import { KUBE_TOOLS } from '@koala/provision';
@@ -8,6 +9,7 @@ import { encryptValue, type ClusterMetadata, type DependencyReporter, type Proce
 import { startedMachine } from '../lib/cluster-places.js';
 import { MemoryInfrastructureStore } from '../testing/memory-store.js';
 import { failureOf } from '@koala/engine-core/failures';
+import { containing } from '../../platform/lib/test-matchers.js';
 import { ClusterAccess, clusterAccessFrom, clusterAccessOfKubeconfig, ownClusterAnswers, rootClusterAnswers, runnersByRecord, type ClusterAccessDeps } from './ClusterAccess.js';
 
 const spawned = vi.hoisted(() => ({ runs: [] as Array<{ command: string; args: readonly string[] }> }));
@@ -142,6 +144,53 @@ describe('ClusterAccess: a kubectl it starts and leaves running', () => {
     const { access, streams } = await door({ serviceAccount: undefined });
     await expect(access.start('machine-dev1', ['logs', '-f', 'pod'])).rejects.toMatchObject({ name: 'ClusterUnreachable', why: 'no-account' });
     expect(streams.start).not.toHaveBeenCalled();
+  });
+});
+
+describe('ClusterAccess: streams into and out of a cluster', () => {
+  const machine = startedMachine('machine-dev2', ADMIN);
+
+  it('pipes what it is given into kubectl on the machine\'s own kubeconfig, and fails naming the cluster when kubectl does', async () => {
+    const { access, streams, folder } = await door({ clusters: undefined, dataKey: undefined });
+    streams.pipe.mockResolvedValueOnce({ code: 0, stdout: 'copied', stderr: '' });
+    const input = Readable.from(['bytes']);
+    expect(await access.pipe(machine, ['cp', '-', 'pod:/data'], input)).toBe('copied');
+    expect(streams.pipe).toHaveBeenCalledWith({ command: tools.kubectl, args: ['--kubeconfig', join(folder, 'kubeconfig-machine-machine-dev2'), 'cp', '-', 'pod:/data'], input: undefined }, input);
+    streams.pipe.mockResolvedValueOnce({ code: 1, stdout: '', stderr: 'no such pod' });
+    await expect(access.pipe(machine, ['cp', '-', 'pod:/data'], Readable.from(['bytes']))).rejects.toMatchObject({ name: 'ClusterCommandFailed', message: containing('no such pod') });
+  });
+
+  it('follows a kubectl on the cluster and watches a path of its API, saying how the watch ended', async () => {
+    const { access, streams, folder } = await door({ clusters: undefined, dataKey: undefined });
+    const stop = vi.fn();
+    streams.follow.mockReturnValue({ pid: 7, stop, exited: Promise.resolve({ code: 1 }), ended: Promise.resolve({ code: 1, stdout: '', stderr: 'watch closed' }) });
+    const heard: string[] = [];
+    await access.follow(machine, ['logs', '-f', 'pod'], (chunk) => heard.push(chunk));
+    const watch = await access.watch(machine, '/api/v1/namespaces?watch=1', (chunk) => heard.push(chunk));
+    const where = join(folder, 'kubeconfig-machine-machine-dev2');
+    expect(streams.follow.mock.calls.map(([run]) => run.args)).toEqual([['--kubeconfig', where, 'logs', '-f', 'pod'], ['--kubeconfig', where, 'get', '--raw=/api/v1/namespaces?watch=1']]);
+    streams.follow.mock.calls[1]![1]('ADDED');
+    expect(heard).toEqual(['ADDED']);
+    expect(await watch.ended).toEqual({ code: 1, stderr: 'watch closed' });
+    watch.stop();
+    expect(stop).toHaveBeenCalled();
+  });
+
+  it('follows and watches nothing on a cluster it cannot reach', async () => {
+    const { access, streams } = await door({}, [cluster({ status: 'stopped' })]);
+    await expect(access.follow('machine-dev2', ['logs', '-f', 'pod'], () => undefined)).rejects.toMatchObject({ why: 'stopped' });
+    await expect(access.watch('machine-dev2', '/api', () => undefined)).rejects.toMatchObject({ why: 'stopped' });
+    expect(streams.follow).not.toHaveBeenCalled();
+  });
+
+  it('packages and renders a chart with the repository\'s own helm on no cluster, and says what helm said when it fails', async () => {
+    const { access, processes } = await door();
+    processes.run.mockResolvedValueOnce(OK).mockResolvedValueOnce({ code: 0, stdout: 'kind: Deployment', stderr: '' });
+    await access.packageChart('/charts/koala', '/out');
+    expect(await access.renderChart(['koala', '/charts/koala'])).toBe('kind: Deployment');
+    expect(processes.run.mock.calls.map(([run]) => [run.command, run.args])).toEqual([[tools.helm, ['package', '/charts/koala', '-d', '/out']], [tools.helm, ['template', 'koala', '/charts/koala']]]);
+    processes.run.mockResolvedValueOnce({ code: 1, stdout: '', stderr: 'Chart.yaml file is missing' });
+    await expect(access.renderChart(['koala', '/charts/none'])).rejects.toThrow('Chart.yaml file is missing');
   });
 });
 

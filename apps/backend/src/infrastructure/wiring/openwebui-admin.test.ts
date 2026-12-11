@@ -36,6 +36,12 @@ describe('pushing web search settings into a running Open WebUI', () => {
     expect(exec.at(-1)).not.toMatch(/urlopen|timeout=/);
   });
 
+  it('asks the newest of several Ready pods, so settings land in the one a rollout just brought up', async () => {
+    const { ran, push } = pushed(async () => 'OK: pushed web search config via Open WebUI admin API', [pod('open-webui-older', { born: '2026-12-09T08:00:00Z' }), pod('open-webui-newest', { born: '2026-12-09T11:00:00Z' }), pod('open-webui-middle', { born: '2026-12-09T09:30:00Z' })]);
+    await push();
+    expect(ran.at(-1)![3]).toBe('open-webui-newest');
+  });
+
   it('waits, as temporary, while Open WebUI has no Ready pod that is not shutting down', async () => {
     const { ran, push } = pushed(async () => 'OK', [pod('open-webui-old', { leaving: true }), pod('open-webui-new', { ready: false })]);
     expect(failureOf(await failed(push))).toEqual({ kind: 'temporary', reason: 'Open WebUI in webui-1a2b has no Ready pod that is not shutting down yet' });

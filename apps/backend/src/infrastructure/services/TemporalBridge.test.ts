@@ -2,7 +2,7 @@ import { WorkflowExecutionAlreadyStartedError } from '@temporalio/common';
 import { landingStarts } from '../testing/landing-starts.js';
 import { workFor } from '@koala/engine-core/work-for';
 import { WorkflowNotFoundError, type Client, type WorkflowClient, type WorkflowExecutionDescription, type WorkflowExecutionInfo, type WorkflowHandle } from '@temporalio/client';
-import { containing } from '../../platform/lib/test-matchers.js';
+import { containing, matching } from '../../platform/lib/test-matchers.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 import type { Server as SocketServer } from 'socket.io';
@@ -226,6 +226,28 @@ describe('a push to a project', () => {
     const [run] = await db.releases.getPipelineRuns();
     expect(run).toMatchObject({ attempt: 1, status: 'queued', temporalWorkflowId: `pipeline-run-proj-1-${SHA}-1` });
     expect(run).not.toHaveProperty('waiting');
+  });
+
+  it('fails a build that waited on Temporal once its project is gone, saying so, and tells the browsers', async () => {
+    const io = mock<SocketServer>();
+    const { ready, db, workflow } = bridge({ io });
+    await db.releases.savePipelineRun({ id: 'gone-run', projectId: 'gone', commitSha: SHA, ref: 'main', attempt: 1, status: 'queued', logFile: '/logs/gone.log', startedAt: 'then' });
+    await ready().startAsked();
+    expect((await db.releases.getPipelineRuns())[0]).toMatchObject({ status: 'failed', errorMessage: 'the build could not be started: its project is gone' });
+    expect(workflow.start).not.toHaveBeenCalled();
+    expect(io.emit).toHaveBeenCalledWith('pipeline-run-updated');
+  });
+
+  it('starts what waited each time Temporal, the database or a cluster answers again', async () => {
+    const { ready, db, workflow } = bridge();
+    workflow.start.mockRejectedValueOnce(new DependencyDownError('temporal', '2026-12-09T10:00:00.000Z', 'it refused the connection (ECONNREFUSED)'));
+    await ready().runPipeline(project, SHA, 'main');
+    await db.projects.saveProjectInfo(project);
+    const heard = new Map<string, () => Promise<void> | void>();
+    ready().startAskedWhenAnswering({ whenAnswering: (dependency, then) => { heard.set(dependency, then); } });
+    expect([...heard.keys()]).toEqual(['temporal', 'mongo', 'cluster']);
+    await heard.get('cluster')!();
+    expect((await db.releases.getPipelineRuns())[0]).toMatchObject({ status: 'queued', temporalWorkflowId: `pipeline-run-proj-1-${SHA}-1` });
   });
 
   it('stops a build withdrawn before its start landed, and names nothing for it', async () => {
@@ -714,6 +736,48 @@ describe('the work the bridge starts on an app\'s cluster is handed how to reach
     await db.infrastructure.saveDeploymentInfo(app);
     await expect(ready().destroyApp('shop')).rejects.toThrow('the removal could not be started: Temporal is not answering');
     expect((await db.infrastructure.getDeployments())[0]).toMatchObject({ status: 'running', asked: { action: 'app-destroy', refused: { why: 'the removal could not be started: Temporal is not answering' } } });
+  });
+
+  it('asks again for a removal Temporal refused, and starts it this time', async () => {
+    const { db, ready, workflow } = starting();
+    workflow.start.mockRejectedValueOnce(new Error('Temporal is not answering'));
+    await db.infrastructure.saveDeploymentInfo(app);
+    await expect(ready().destroyApp('shop')).rejects.toThrow('Temporal is not answering');
+    expect(await ready().askAgain('shop')).toMatchObject({ event: 'app-destroy', id: matching(/.+/) });
+    expect(startedWith(workflow)?.args[0]).toMatchObject({ deploymentId: 'shop1a2b', machine: { deviceId: 'desk', leaving: 'shop' } });
+    expect((await db.infrastructure.getDeployments())[0]).toMatchObject({ status: 'destroying' });
+  });
+
+  it('refuses to ask again for an app nothing was refused for, naming it, and starts nothing', async () => {
+    const { db, ready, workflow } = starting();
+    await db.infrastructure.saveDeploymentInfo(app);
+    await expect(ready().askAgain('shop')).rejects.toMatchObject({ status: 409, message: 'shop has nothing refused to ask again' });
+    await expect(ready().askAgain('gone')).rejects.toMatchObject({ status: 409, message: 'the app has nothing refused to ask again' });
+    expect(workflow.start).not.toHaveBeenCalled();
+  });
+
+  it('withdraws a removal that waits on Temporal, leaving the app as it was, and says when nothing was asked', async () => {
+    const { db, ready, workflow } = starting();
+    workflow.start.mockRejectedValue(Object.assign(new Error('connect ECONNREFUSED 127.0.0.1:7233'), { code: 'ECONNREFUSED' }));
+    await db.infrastructure.saveDeploymentInfo(app);
+    const cancel = vi.fn(async () => undefined);
+    workflow.getHandle.mockReturnValue({ cancel } as never);
+    await ready().destroyApp('shop');
+    expect(await ready().withdrawAsk('shop')).toBe('withdrawn');
+    expect(cancel).toHaveBeenCalled();
+    const [kept] = await db.infrastructure.getDeployments();
+    expect(kept).toMatchObject({ status: 'running' });
+    expect(kept).not.toHaveProperty('asked');
+    expect(await ready().withdrawAsk('gone')).toBe('nothing-asked');
+  });
+
+  it('deploys an app on a machine by handing its workflow the machine to start, as its owner', async () => {
+    const { ready, workflow, access, db } = starting();
+    const deal = await ready().deployApp({ name: 'blog', clusterId: 'machine-desk', appType: 'wordpress' }, 'u1');
+    expect(deal).toMatchObject({ event: 'app-deploy', id: matching(/.+/), resourceId: matching(/.+/) });
+    expect(access.handOver).toHaveBeenCalledWith('machine-desk');
+    expect(startedWith(workflow)).toMatchObject({ workflowId: deal.id, args: [{ clusterId: 'machine-desk', machine: { deviceId: 'desk' } }], typedSearchAttributes: startedFor('u1').typedSearchAttributes });
+    expect((await db.infrastructure.getDeployments()).find((one) => one.id === deal.resourceId)).toMatchObject({ name: 'blog', ownerId: 'u1', temporalWorkflowId: deal.id });
   });
 
   it('hands a disk resize and a settings sync the machine to start, as a deploy and a removal are, so a machine stopped until something runs on it is started for them', async () => {

@@ -1,33 +1,30 @@
 import express from 'express';
-import type { AddressInfo } from 'node:net';
-import { afterEach, describe, expect, it } from 'vitest';
+import { inject } from 'light-my-request';
+import { describe, expect, it } from 'vitest';
+import { keptThroughExpress } from '../testing/routes.js';
 import { DependencyStates } from '../services/DependencyStates.js';
 import { MetricsService } from '../services/MetricsService.js';
 import { readinessRouter } from './readiness.js';
-
-const servers: Array<{ close(done: () => void): void }> = [];
-
-afterEach(async () => {
-  await Promise.all(servers.splice(0).map((server) => new Promise<void>((done) => server.close(() => done()))));
-});
 
 const OPERATOR = 'operator-cookie';
 const METRICS_TOKEN = 'root-metrics-token';
 const metrics = new MetricsService({ token: METRICS_TOKEN, role: 'root' });
 const DOWN_SINCE = new Date('2026-12-08T12:00:00.000Z');
 
-async function served(states: DependencyStates, off = {}): Promise<string> {
-  const app = express();
+let app: express.Express | undefined;
+
+function served(states: DependencyStates, off = {}): string {
+  app = express();
   const askedBy = async (req: express.Request) => (req.headers.cookie === OPERATOR ? 'operator' as const : req.headers.cookie ? 'someone' as const : 'nobody' as const);
   app.use('/api/ready', readinessRouter({ readiness: () => states.readiness(off), askedBy, metrics }));
-  const server = await new Promise<ReturnType<typeof app.listen>>((done) => { const made = app.listen(0, '127.0.0.1', () => done(made)); });
-  servers.push(server);
-  return `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/ready`;
+  return '/api/ready';
 }
 
 const asked = async (url: string, cookie?: string, authorization?: string) => {
-  const answer = await fetch(url, { headers: { ...(cookie ? { cookie } : {}), ...(authorization ? { authorization } : {}) } });
-  return { status: answer.status, body: await answer.json() as unknown, cache: answer.headers.get('cache-control') };
+  const serving = app;
+  if (!serving) throw new Error('nothing serves the readiness routes yet');
+  const answer = await inject((req, res) => { keptThroughExpress(req); keptThroughExpress(res); serving(req, res); }, { method: 'GET', url, headers: { ...(cookie ? { cookie } : {}), ...(authorization ? { authorization } : {}) } });
+  return { status: answer.statusCode, body: answer.json<unknown>(), cache: answer.headers['cache-control'] };
 };
 
 describe('GET /api/ready on root', () => {
@@ -37,7 +34,7 @@ describe('GET /api/ready on root', () => {
     states.checkWith('mongo', async () => undefined);
     states.checkWith('temporal', async () => undefined);
     states.checkWith('cluster', () => new Promise<void>((done) => { answer = done; }));
-    const url = await served(states);
+    const url = served(states);
     const started = states.start();
     expect(await asked(url)).toEqual({ status: 503, body: { ready: false }, cache: 'no-store' });
     expect((await asked(`${url}/detail`, OPERATOR)).body).toEqual({ ready: false, off: [], waitingOn: [{ dependency: 'cluster', name: 'this Koala\'s own cluster (Kubernetes)', state: 'unchecked' }] });
@@ -52,7 +49,7 @@ describe('GET /api/ready on root', () => {
     states.checkWith('mongo', async () => undefined);
     states.checkWith('temporal', async () => { throw Object.assign(new Error('connect ECONNREFUSED 127.0.0.1:7233'), { code: 'ECONNREFUSED' }); });
     await states.start();
-    const url = await served(states, { cluster: 'POOL_KUBECONFIG is not set, so root reaches no cluster of its own' });
+    const url = served(states, { cluster: 'POOL_KUBECONFIG is not set, so root reaches no cluster of its own' });
     const stranger = await asked(url);
     expect(stranger).toEqual({ status: 503, body: { ready: false }, cache: 'no-store' });
     expect((await asked(`${url}/detail`)).status).toBe(401);
