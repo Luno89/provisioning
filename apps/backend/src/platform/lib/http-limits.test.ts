@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { afterFailure, attemptsKeptUntil, CONFIRM_CODES, confirmCodesSaid, fullUntil, attemptsKeyFor, jsonLimitFor, justLocked, lockedSaid, lockedUntil, LOCKOUT, ruleFor, TWO_FACTOR_LOCKOUT, twoFactorKeyFor, twoFactorLockedSaid } from './http-limits.js';
+import { afterFailure, countedAgainst, attemptsKeptUntil, CONFIRM_CODES, confirmCodesSaid, fullUntil, attemptsKeyFor, jsonLimitFor, justLocked, lockedSaid, lockedUntil, LOCKOUT, ruleFor, TWO_FACTOR_LOCKOUT, twoFactorKeyFor, twoFactorLockedSaid } from './http-limits.js';
 
 describe('which public paths are rate limited', () => {
   it('limits sign-in, joining and share links, and nothing signed-in', () => {
@@ -22,6 +22,16 @@ describe('which public paths are rate limited', () => {
     expect(ruleFor('/interaction/uid-1/login')?.countsOnlyFailures).toBe(true);
     expect(ruleFor('/machines/join')?.countsOnlyFailures).toBe(true);
     expect(ruleFor('/share/tok')?.countsOnlyFailures).toBe(false);
+  });
+
+  it('counts against an address only the metrics it sent with a token Koala refused, never what Prometheus refused of a machine it admitted', () => {
+    const rule = ruleFor('/machines/metrics')!;
+    expect(rule.name).toBe('machine-metrics');
+    expect(countedAgainst(rule, 401)).toBe(true);
+    expect([204, 400, 413, 500].map((status) => countedAgainst(rule, status))).toEqual([false, false, false, false]);
+    expect(countedAgainst(ruleFor('/machines/join')!, 400)).toBe(true);
+    expect(countedAgainst(ruleFor('/machines/join')!, 200)).toBe(false);
+    expect(countedAgainst(ruleFor('/share/tok')!, 200)).toBe(true);
   });
 
   it('counts every password reset asked for, since asking succeeds whether or not the account exists, and only failed resets', () => {

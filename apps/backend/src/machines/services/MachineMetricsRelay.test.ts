@@ -23,21 +23,23 @@ describe('the relay a machine sends its metrics through', () => {
   it('passes a batch on under the cluster of the machine root\'s token names', async () => {
     const { write, admit, relay } = relayWith();
     const body = Buffer.from(compress(series(label('__name__', 'up'))));
-    expect(await relay.write('from-root', body)).toEqual({ status: 204 });
+    const sender = await relay.admit('from-root');
+    expect(sender).toEqual({ cluster: 'machine-desk' });
+    expect(await relay.write(sender as { cluster: string }, body)).toEqual({ status: 204 });
     expect(admit).toHaveBeenCalledWith('from-root');
     expect(Buffer.from(uncompress(write.mock.calls[0]![0])).includes(Buffer.from('machine-desk'))).toBe(true);
   });
 
   it('refuses no token and one admission refuses, saying why, and a body that is not snappy, passing nothing on', async () => {
     const { write, relay } = relayWith();
-    expect(await relay.write(undefined, Buffer.alloc(0))).toMatchObject({ status: 401 });
-    expect(await relay.write('guess', Buffer.alloc(0))).toEqual({ status: 401, text: 'Unauthorized: the metrics token could not be checked: signature verification failed' });
-    expect(await relay.write('from-root', Buffer.from('nope'))).toMatchObject({ status: 400 });
+    expect(await relay.admit(undefined)).toMatchObject({ status: 401 });
+    expect(await relay.admit('guess')).toEqual({ status: 401, text: 'Unauthorized: the metrics token could not be checked: signature verification failed' });
+    expect(await relay.write({ cluster: 'machine-desk' }, Buffer.from('nope'))).toMatchObject({ status: 400 });
     expect(write).not.toHaveBeenCalled();
   });
 
   it('says what Prometheus refused', async () => {
     const { relay } = relayWith(400);
-    expect(await relay.write('from-root', Buffer.from(compress(series(label('__name__', 'up')))))).toEqual({ status: 400, text: 'out of bounds' });
+    expect(await relay.write({ cluster: 'machine-desk' }, Buffer.from(compress(series(label('__name__', 'up')))))).toEqual({ status: 400, text: 'out of bounds' });
   });
 });

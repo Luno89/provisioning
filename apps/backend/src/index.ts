@@ -16,7 +16,7 @@ import { Server as SocketServer } from 'socket.io';
 
 import { authRouter, AuthService, devicesFor, interactionRouter, loadBreachedPasswords, OwnerRemoval, passwordRouter, PasswordService, SignInProviders, temporalRemovalWorkflows, wireOwnerRemoval } from './accounts/index.js';
 import helmet from 'helmet';
-import { CSP_REPORT_LIMIT, CSP_REPORT_PATH, cspHeader, violationLine, crossSiteRefusal, foreignOrigin, MetricsService, JSON_LIMITS, jsonLimitFor, RATE_LIMITS, ruleFor,
+import { CSP_REPORT_LIMIT, CSP_REPORT_PATH, cspHeader, violationLine, crossSiteRefusal, foreignOrigin, MetricsService, JSON_LIMITS, jsonLimitFor, RATE_LIMITS, ruleFor, countedAgainst,
   getTemporalClient, resolveOwnersWith, refuseWorkWith, deletingMarksIn, PayloadStorageService, createAuth, inFlightLimit, keepTrying, stopsNamingWith, asyncRoute, errorResponder,
   TEMPORAL_JWKS_PATH, temporalTls, temporalTlsProblem, temporalKeysRouter,
   authorize, claimSettingsFrom, type Principal, createDatabase, sharedPayloadBlobs, type Database, migrateLegacyOwnership, operatorsFromAdmins, ownUnownedProjects, decryptValue,
@@ -324,6 +324,7 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
     legacyHeaders: false,
     message: { error: rule.said },
     skipSuccessfulRequests: rule.countsOnlyFailures,
+    requestWasSuccessful: (_req, res) => !countedAgainst(rule, res.statusCode),
     skip: (req) => req.path === '/edge/auth' || ruleFor(req.path)?.name !== rule.name,
   }));
   app.use('/api', ...limited);

@@ -1,6 +1,6 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { collectDefaultMetrics, Counter, Gauge, Histogram, Registry } from 'prom-client';
-import type { RequestHandler } from 'express';
+import type { Request, RequestHandler } from 'express';
 import { context, isValidTraceId, propagation, SpanKind, SpanStatusCode, trace } from '@opentelemetry/api';
 import { koalaMetrics, koalaTracer } from '@koala/engine-core/telemetry';
 
@@ -16,6 +16,34 @@ const routeOf = (path: string): string => path
   .replace(/\/[0-9a-f]{24}(?=\/|$)/gi, '/:id')
   .replace(/\/[A-Za-z0-9_-]{32,}(?=\/|$)/g, '/:token')
   .split('/').slice(0, 5).join('/');
+
+const UNMATCHED_ROUTE = 'unmatched';
+
+const mountPattern = (baseUrl: string, params: Record<string, string>): string => {
+  const named = Object.entries(params).filter(([, value]) => value !== '');
+  return baseUrl.split('/').map((segment) => {
+    const param = named.find(([, value]) => value === segment || encodeURIComponent(value) === segment);
+    return param ? `:${param[0]}` : segment;
+  }).join('/');
+};
+
+const patternOf = (req: Request, path: unknown): string =>
+  routeOf(`${mountPattern(req.baseUrl, (req.params ?? {}) as Record<string, string>)}${typeof path === 'string' ? path : String(path)}`);
+
+function routeMatchedOn(req: Request): () => string {
+  let route: { path?: unknown } | undefined;
+  let matched: string | undefined;
+  Object.defineProperty(req, 'route', {
+    configurable: true,
+    enumerable: true,
+    get: () => route,
+    set: (value: { path?: unknown } | undefined) => {
+      route = value;
+      if (value) matched = patternOf(req, value.path);
+    },
+  });
+  return () => matched ?? UNMATCHED_ROUTE;
+}
 
 export class MetricsService {
   readonly registry = new Registry();
@@ -44,6 +72,7 @@ export class MetricsService {
   middleware(): RequestHandler {
     return (req, res, next) => {
       const started = process.hrtime.bigint();
+      const matchedRoute = routeMatchedOn(req);
       const span = koalaTracer().startSpan('http.request', { kind: SpanKind.SERVER, attributes: { 'http.request.method': req.method } }, propagation.extract(context.active(), req.headers));
       const traceId = span.spanContext().traceId;
       if (isValidTraceId(traceId)) res.setHeader(TRACE_ID_HEADER, traceId);
@@ -52,7 +81,7 @@ export class MetricsService {
         if (ended) return;
         ended = true;
         const seconds = Number(process.hrtime.bigint() - started) / 1e9;
-        const route = routeOf(req.originalUrl.split('?')[0] ?? req.path);
+        const route = matchedRoute();
         const status = String(res.statusCode);
         this.requests.observe({ method: req.method, route, status }, seconds);
         koalaMetrics().httpRequestSeconds.record(seconds, { method: req.method, route, status });

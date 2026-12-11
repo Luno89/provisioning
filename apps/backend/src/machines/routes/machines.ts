@@ -5,7 +5,7 @@ import type { MachineAccounts } from '../services/MachineAccounts.js';
 import type { InstallFollower, KoalaInstalls } from '../services/KoalaInstalls.js';
 import type { InstallFollowing } from '../lib/koala-install-following.js';
 import { GIT_ROUTES, type GitRoute, type MachineGitService } from '../services/MachineGitService.js';
-import type { MachineMetricsRelay } from '../services/MachineMetricsRelay.js';
+import type { MachineMetricsRelay, RelayAnswer } from '../services/MachineMetricsRelay.js';
 import { METRICS_MAX_BYTES } from '../lib/machine-metrics.js';
 
 const bearer = (header: string | undefined): string | undefined => header?.match(/^Bearer\s+(.+)$/i)?.[1]?.trim();
@@ -21,6 +21,9 @@ async function bodyOf(req: Request, limit: number): Promise<Buffer | undefined> 
   return Buffer.concat(chunks);
 }
 
+const relayed = (res: Response, answer: RelayAnswer): Response =>
+  (answer.text === undefined ? res.status(answer.status).end() : res.status(answer.status).type('text/plain').send(answer.text));
+
 const heard = (res: Response, outcome: { ok: true } | { ok: false; status: number; error: string }): Response =>
   (outcome.ok ? res.status(204).end() : res.status(outcome.status).type('text/plain').send(outcome.error));
 
@@ -31,16 +34,16 @@ export interface AgentBundle {
 
 export const MACHINES_OPEN: readonly OpenRoute[] = ['/metrics', /^\/git\/([^/]+)\.git\/(info\/refs|git-upload-pack|git-receive-pack)$/,'/join-progress', KOALA_INSTALL_ROUTE, KOALA_INSTALL_FOLLOW_ROUTE, '/join', '/agent.tgz', '/agent.tgz.sha256'];
 
-export function machinesRouter(deps: { accounts?: Pick<MachineAccounts, 'join' | 'reportJoinProgress'> | undefined; installs?: Pick<KoalaInstalls, 'report' | 'follow'> | undefined; bundle: AgentBundle; git?: Pick<MachineGitService, 'serve'> | undefined; metrics?: Pick<MachineMetricsRelay, 'write'> | undefined; followBeatMs?: number | undefined }): Router {
+export function machinesRouter(deps: { accounts?: Pick<MachineAccounts, 'join' | 'reportJoinProgress'> | undefined; installs?: Pick<KoalaInstalls, 'report' | 'follow'> | undefined; bundle: AgentBundle; git?: Pick<MachineGitService, 'serve'> | undefined; metrics?: Pick<MachineMetricsRelay, 'admit' | 'write'> | undefined; followBeatMs?: number | undefined }): Router {
   const router = Router();
 
   router.post('/metrics', asyncRoute(async (req: Request, res: Response) => {
     if (!deps.metrics) return res.status(404).type('text/plain').send('this Koala takes no metrics from machines');
-    const body = await bodyOf(req, METRICS_MAX_BYTES);
+    const sender = await deps.metrics.admit(bearer(req.headers.authorization));
+    if (!('cluster' in sender)) return relayed(res, sender);
+    const body = Number(req.headers['content-length'] ?? 0) > METRICS_MAX_BYTES ? undefined : await bodyOf(req, METRICS_MAX_BYTES);
     if (!body) return res.status(413).type('text/plain').send('a machine sends its metrics in batches smaller than this');
-    const answer = await deps.metrics.write(bearer(req.headers.authorization), body);
-    if (answer.text === undefined) return res.status(answer.status).end();
-    return res.status(answer.status).type('text/plain').send(answer.text);
+    return relayed(res, await deps.metrics.write(sender, body));
   }));
 
   router.all(/^\/git\/([^/]+)\.git\/(info\/refs|git-upload-pack|git-receive-pack)$/, asyncRoute(async (req: Request, res: Response) => {

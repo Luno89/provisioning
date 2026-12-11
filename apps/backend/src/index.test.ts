@@ -28,6 +28,10 @@ describe('the order routes are mounted in bootstrap', () => {
     expect(bootstrap.match(/app\.use\(express\.json\(/g)).toBeNull();
   });
 
+  it('lets each rate rule say which answers count against an address', () => {
+    expect(bootstrap).toContain('requestWasSuccessful: (_req, res) => !countedAgainst(rule, res.statusCode),');
+  });
+
   it('puts the rate limits before the guard, and the guard before every API router', () => {
     const guard = at("app.use('/api', auth.requireAuth);");
     expect(at("app.use('/api', ...limited);")).toBeLessThan(guard);
