@@ -45,7 +45,7 @@ export const QUIET_REPOSITORY: Named = {
 
 function configured(env: Named, settings: Readonly<Record<string, string>>): Named {
   const count = Number(env['GIT_CONFIG_COUNT'] ?? '0');
-  const added = Object.entries(settings).flatMap(([key, value], at) => [[`GIT_CONFIG_KEY_${count + at}`, key], [`GIT_CONFIG_VALUE_${count + at}`, value]]);
+  const added = Object.entries(settings).flatMap(([key, value], at): Array<[string, string]> => [[`GIT_CONFIG_KEY_${count + at}`, key], [`GIT_CONFIG_VALUE_${count + at}`, value]]);
   return { ...env, ...Object.fromEntries(added), GIT_CONFIG_COUNT: String(count + Object.keys(settings).length) };
 }
 
