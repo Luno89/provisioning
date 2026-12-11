@@ -3,11 +3,11 @@ import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdir, readdir, readFile, readlink, rm, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { join, relative, sep } from 'node:path';
 import type { CommandRunner } from '../src/commands.js';
 import type { Progress, Step } from '../src/steps.js';
 import { waiting, untilFound } from '@koala/engine-core/probed';
-import { containersOn } from './containers.js';
+import { containersOn, type ComposeStack } from './containers.js';
 
 export const RUN_VARIABLE = TEST_RUN;
 export const TESTS_FOLDER = 'koala-tests';
@@ -119,6 +119,38 @@ async function leftFolders(run: TestRun, root: string): Promise<Leftover[]> {
   return found;
 }
 
+async function goneRunOf(run: TestRun, root: string, file: string): Promise<string | undefined> {
+  const [key, name, ...inside] = relative(root, file).split(sep);
+  if (!key || !name || inside.length === 0 || key === '..') return undefined;
+  const folder = join(root, key);
+  const owner = await runOfFolder(folder, name);
+  if (!owner || await alive(owner.pid, owner.started)) return undefined;
+  if (key === checkoutKey(run.checkout)) return `left by gone test run ${owner.pid}`;
+  const checkout = await readOr(() => readFile(join(folder, CHECKOUT_FILE), 'utf8'), gone);
+  if (checkout === undefined || existsSync(checkout)) return undefined;
+  return `left by test run ${owner.pid} of ${checkout}, a checkout that is gone`;
+}
+
+async function whyLeft(run: TestRun, roots: readonly string[], stack: ComposeStack): Promise<string | undefined> {
+  for (const root of roots) {
+    for (const file of stack.files) {
+      const reason = await goneRunOf(run, root, file);
+      if (reason) return reason;
+    }
+  }
+  return undefined;
+}
+
+async function leftStacks(run: TestRun, roots: readonly string[], commands: CommandRunner): Promise<Leftover[]> {
+  const containers = containersOn(commands);
+  const found: Leftover[] = [];
+  for (const stack of await containers.composeStacks()) {
+    const reason = await whyLeft(run, roots, stack);
+    if (reason) found.push({ said: `removed compose project ${stack.project}, ${reason}`, remove: () => containers.composeDown(stack.project) });
+  }
+  return found;
+}
+
 async function ancestors(): Promise<Set<number>> {
   const found = new Set<number>();
   for (let pid = process.pid; pid > 1 && !found.has(pid);) {
@@ -197,9 +229,11 @@ export interface LeftoversOptions {
 }
 
 async function leftovers(run: TestRun, options: LeftoversOptions, ctx: WorldContext): Promise<Leftover[]> {
+  const roots = [run.root, ...(options.alsoIn ?? [])];
   const folders: Leftover[] = [];
-  for (const root of [run.root, ...(options.alsoIn ?? [])]) folders.push(...await leftFolders(run, root));
-  return [...await leftProcesses(run), ...folders, ...(options.containers ? await leftContainers(run, ctx.commands) : [])];
+  for (const root of roots) folders.push(...await leftFolders(run, root));
+  const stacks = options.containers ? await leftStacks(run, roots, ctx.commands) : [];
+  return [...await leftProcesses(run), ...stacks, ...folders, ...(options.containers ? await leftContainers(run, ctx.commands) : [])];
 }
 
 export function leftoversStep(run: TestRun, options: LeftoversOptions = {}): Step<WorldContext> {

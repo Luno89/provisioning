@@ -1,11 +1,15 @@
 import { existsSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import type { CommandRunner } from '../src/commands.js';
+import { composeCommand } from '../src/compose.js';
 import type { Progress } from '../src/steps.js';
 
 const LABEL = 'koala.throwaway-of';
 const CHECKOUT_LABEL = 'koala.throwaway-checkout';
 export const THIS_CHECKOUT = resolve(import.meta.dirname, '../../..');
+export const COMPOSE = join(THIS_CHECKOUT, 'bin/docker-compose');
+const COMPOSE_PROJECT = 'com.docker.compose.project';
+const COMPOSE_FILES = 'com.docker.compose.project.config_files';
 
 const orphansIn = (listed: string, checkout: string, running: (pid: number) => boolean): string[] =>
   listed.split('\n').map((line) => line.trim().split(' ')).filter(([name, pid, madeIn]) => name && pid && madeIn && !running(Number(pid)) && (madeIn === checkout || !existsSync(madeIn))).map(([name]) => name!);
@@ -15,6 +19,11 @@ export const throwawayLabel = (pid: number = process.pid, checkout: string = THI
 export interface ContainerStatus {
   state: string;
   code: string;
+}
+
+export interface ComposeStack {
+  project: string;
+  files: string[];
 }
 
 export interface InsideOptions {
@@ -45,6 +54,8 @@ export interface Containers {
   throwawayOrphans(checkout?: string): Promise<string[]>;
   throwawayOrphanNetworks(checkout?: string): Promise<string[]>;
   sweepThrowaways(checkout?: string): Promise<string[]>;
+  composeStacks(): Promise<ComposeStack[]>;
+  composeDown(project: string): Promise<void>;
   imageThere(image: string): Promise<boolean>;
   build(image: string, context: string, args?: readonly string[]): Promise<void>;
   tag(image: string, as: string): Promise<void>;
@@ -141,6 +152,18 @@ export function containersOn(commands: CommandRunner, progress: Progress = quiet
       const networks = await containers.throwawayOrphanNetworks(checkout);
       for (const network of networks) await containers.removeNetwork(network);
       return [...orphans, ...networks];
+    },
+    async composeStacks() {
+      const listed = await said(['ps', '-a', '--filter', `label=${COMPOSE_PROJECT}`, '--format', `{{.Label "${COMPOSE_PROJECT}"}}\t{{.Label "${COMPOSE_FILES}"}}`]);
+      const stacks = new Map<string, string[]>();
+      for (const line of listed.split('\n').filter(Boolean)) {
+        const [project = '', files = ''] = line.split('\t');
+        stacks.set(project, [...new Set([...(stacks.get(project) ?? []), ...files.split(',').filter(Boolean)])]);
+      }
+      return [...stacks].map(([project, files]) => ({ project, files }));
+    },
+    async composeDown(project) {
+      await commands.run({ ...composeCommand({ program: [COMPOSE], files: [], project }, ['down', '--volumes', '--remove-orphans']), cwd: '/' }, quiet);
     },
     imageThere: async (image) => (await docker(['image', 'inspect', image], { accept: [0, 1], said: quiet })).code === 0,
     async build(image, context, args = []) { await docker(['build', '-q', ...args, '-t', image, context], { env: { DOCKER_BUILDKIT: '1' } }); },
