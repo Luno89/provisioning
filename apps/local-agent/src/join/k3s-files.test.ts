@@ -35,8 +35,8 @@ describe('k3s\'s settings on a machine', () => {
     expect(withMirror('configs: {}\n', '')).toBe('configs: {}\n');
   });
 
-  it('lets only the person start and stop k3s, start its cluster over, and remove what the join installed, without a password', () => {
-    expect(sudoRule('luno', '/usr/bin/systemctl')).toBe('luno ALL=(root) NOPASSWD: /usr/bin/systemctl start k3s, /usr/bin/systemctl stop k3s, /usr/local/bin/k3s-killall.sh, /usr/local/lib/koala/machine-uninstall.sh, /usr/local/lib/koala/machine-k3s-reset.sh\n');
+  it('lets only the person start and stop k3s, start its cluster over, remove what the join installed, and follow k3s\'s own journal, without a password', () => {
+    expect(sudoRule('luno', { systemctl: '/usr/bin/systemctl', journalctl: '/usr/bin/journalctl' })).toBe('luno ALL=(root) NOPASSWD: /usr/bin/systemctl start k3s, /usr/bin/systemctl stop k3s, /usr/local/bin/k3s-killall.sh, /usr/local/lib/koala/machine-uninstall.sh, /usr/local/lib/koala/machine-k3s-reset.sh, /usr/bin/journalctl --unit k3s --follow --lines 1 --output json --no-pager\n');
   });
 
   it('starts the cluster over by stopping k3s and removing all it kept, leaving k3s installed with its settings', () => {

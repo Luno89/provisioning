@@ -70,20 +70,18 @@ export function heardNotice(was: TailscaleState, notice: Notice): Heard {
   return state;
 }
 
-const unanswered = <R>(state: { why: string }, failed: boolean): Judged<R> => (failed ? { hopeless: TAILSCALED_FAILED } : { waiting: state.why });
-
-export function tailscaleAnswers(state: TailscaleState, failed: boolean): Judged<true> {
-  return state.answering ? { done: true } : unanswered(state, failed);
+export function tailscaleAnswers(state: TailscaleState): Judged<true> {
+  return state.answering ? { done: true } : { waiting: state.why };
 }
 
-export const onlineWith = (server: string) => (state: TailscaleState, failed: boolean): Judged<true> => {
-  if (!state.answering) return unanswered(state, failed);
+export const onlineWith = (server: string) => (state: TailscaleState): Judged<true> => {
+  if (!state.answering) return { waiting: state.why };
   if (KEY_NOT_TAKEN.has(state.backend)) return { hopeless: `Tailscale is ${state.backend} after joining ${server}, so the key was not taken` };
   return state.online ? { done: true } : { waiting: `Tailscale is ${state.backend}, not yet online with ${server}` };
 };
 
-export function addressGiven(state: TailscaleState, failed: boolean): Judged<string> {
-  if (!state.answering) return unanswered(state, failed);
+export function addressGiven(state: TailscaleState): Judged<string> {
+  if (!state.answering) return { waiting: state.why };
   if (WILL_NOT_JOIN.has(state.backend)) return { hopeless: `Tailscale is ${state.backend}, so it will not join by itself; run the command from My Machines again` };
   const address = state.addresses.find((one) => isIPv4(one));
   return address ? { done: address } : { waiting: 'Tailscale has given this machine no address yet' };

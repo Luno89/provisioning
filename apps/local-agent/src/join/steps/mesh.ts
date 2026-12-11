@@ -1,14 +1,16 @@
 import path from 'node:path';
 import { until } from '@koala/engine-core/until';
-import { onlineWith, tailscaleAnswers, tailscaleNotices, unlessFailed, type Progress, type Step } from '@koala/provision';
+import { onlineWith, TAILSCALE_SOCKET, TAILSCALED_FAILED, tailscaleAnswers, tailscaleNotices, type Progress, type Step, type TailscaledState } from '@koala/provision';
 import { archOf, daemonReload, joinedOf, SILENT, type JoinContext } from '../context.js';
 
 const TAILSCALE_DEFAULTS = '/etc/default/tailscaled';
 
-const tailscaleSays = (ctx: JoinContext) => tailscaleNotices((args, heard) => ctx.host.follow('tailscale', args, heard));
+async function tailscaledState(ctx: JoinContext): Promise<TailscaledState> {
+  const state = (await ctx.commands.run({ command: 'systemctl', args: ['is-failed', 'tailscaled'], accept: [0, 1] }, SILENT)).stdout.trim();
+  return state === 'failed' ? { gone: TAILSCALED_FAILED } : { active: state === 'active' };
+}
 
-const tailscaledFailed = async (ctx: JoinContext): Promise<boolean> =>
-  (await ctx.commands.run({ command: 'systemctl', args: ['is-failed', 'tailscaled'], accept: [0, 1] }, SILENT)).stdout.trim() === 'failed';
+const tailscaleSays = (ctx: JoinContext) => tailscaleNotices((args, heard) => ctx.host.follow('tailscale', args, heard), { socket: ctx.host.at(TAILSCALE_SOCKET), state: () => tailscaledState(ctx) });
 
 async function installTailscale(ctx: JoinContext, progress: Progress): Promise<void> {
   const { tailscale } = ctx.pins;
@@ -29,7 +31,7 @@ async function installTailscale(ctx: JoinContext, progress: Progress): Promise<v
   }
   await daemonReload(ctx, progress);
   await ctx.commands.run({ command: 'systemctl', args: ['enable', '--now', 'tailscaled'], sudo: true }, progress);
-  await until('Tailscale to answer', tailscaleSays(ctx), unlessFailed(tailscaleAnswers, () => tailscaledFailed(ctx)));
+  await until('Tailscale to answer', tailscaleSays(ctx), tailscaleAnswers);
   progress.line(`Tailscale ${tailscale.version} installed`);
 }
 
@@ -85,7 +87,7 @@ async function joinMesh(ctx: JoinContext, progress: Progress): Promise<void> {
     } finally {
       await scratch.remove();
     }
-    await until(`${joined.meshLoginServer} to have this machine online`, tailscaleSays(ctx), unlessFailed(onlineWith(joined.meshLoginServer), () => tailscaledFailed(ctx)));
+    await until(`${joined.meshLoginServer} to have this machine online`, tailscaleSays(ctx), onlineWith(joined.meshLoginServer));
   }
   const address = await meshAddress(ctx);
   if (address) progress.line(`on the private network as ${address}`);

@@ -1,7 +1,7 @@
 import { AssertionError } from 'node:assert';
 import { failureOf, statusFailure } from './failures.js';
 import { reopening, type Reopening } from './reopening.js';
-import { Hopeless, until, type Judged, type Source } from './until.js';
+import { anyOf, Hopeless, until, type Judged, type Source } from './until.js';
 
 export class Waiting {
   private declare readonly brand: 'waiting';
@@ -107,7 +107,54 @@ export interface Probing {
   say?: ((what: string, waiting: string) => void) | undefined;
 }
 
-export function untilFound<T extends Found>(what: string, look: () => Promise<T | Waiting>, ended?: Ended, probing: Probing = {}): Promise<T> {
+export function endedOn<T>(heard: Source<unknown>, ended: Ended): Source<Probe<T>> {
+  return (listener) => {
+    let closed = false;
+    let asking = false;
+    let again = false;
+    const ask = async (): Promise<void> => {
+      asking = true;
+      do {
+        again = false;
+        const reason = await ended().then((why) => ({ why }), (err: unknown) => ({ err }));
+        if (closed) return;
+        if ('err' in reason) {
+          if (stillComing(reason.err) !== undefined) continue;
+          listener.change({ error: reason.err });
+          return;
+        }
+        if (reason.why) {
+          listener.change({ ended: reason.why });
+          return;
+        }
+      } while (again && !closed);
+      asking = false;
+    };
+    const subscription = heard({
+      change: () => {
+        if (closed) return;
+        if (asking) {
+          again = true;
+          return;
+        }
+        void ask();
+      },
+      broke: (why) => {
+        if (!closed) listener.broke(why);
+      },
+    });
+    return {
+      close: () => {
+        closed = true;
+        subscription.close();
+      },
+    };
+  };
+}
+
+export function untilFound<T extends Found>(what: string, look: () => Promise<T | Waiting>, ended?: Ended, probing: Probing = {}, heard?: Source<unknown>): Promise<T> {
   const { say } = probing;
-  return until(what, probed(what, look, ended, probing.pace), judgeProbe, say ? (state) => { say(what, state); } : undefined);
+  if (heard && !ended) throw new TypeError(`${what}: what it hears can only end it through how it ends; pass ended`);
+  const looks = probed(what, look, ended, probing.pace);
+  return until(what, heard && ended ? anyOf([looks, endedOn<T>(heard, ended)]) : looks, judgeProbe, say ? (state) => { say(what, state); } : undefined);
 }

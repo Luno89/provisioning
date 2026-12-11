@@ -31,7 +31,13 @@ const rolledOut = (ready: boolean) => ({ items: [
 function machine(rounds: Snapshot[][] = [[rolledOut(false), rolledOut(true)]]) {
   const host = mock<MachineHost>();
   const rollout = scriptedRollout(rounds);
-  host.follow.mockImplementation(async (_file, args, heard) => rollout.watch(args.find((arg) => arg.startsWith('--raw='))!.slice('--raw='.length), heard));
+  host.follow.mockImplementation(async (_file, args, heard) => {
+    if (args.includes('journalctl')) {
+      let stop = (): void => undefined;
+      return { stop: () => stop(), ended: new Promise((resolve) => { stop = () => resolve({ code: 143, stderr: '' }); }) };
+    }
+    return rollout.watch(args.find((arg) => arg.startsWith('--raw='))!.slice('--raw='.length), heard);
+  });
   host.metricsClient.mockResolvedValue('/home/bo/.config/koala/metrics-client.json');
   const ran: string[][] = [];
   let state = 'inactive';

@@ -110,10 +110,11 @@ beforeAll(async () => {
   tool('ps', `cat '${state}/launchd-started'`);
   tool('visudo', 'grep -q "NOPASSWD" "$2"');
   tool('loginctl', 'exit 1');
+  tool('journalctl', 'exit 0');
   const fakeTailscale = [
     `S='${state}'`,
     'case "$1" in',
-    '  debug) [ -f "$S/tailscaled-up" ] || { touch "$S/tailscaled-up"; echo "failed to connect to local tailscaled; it doesn\'t appear to be running" >&2; exit 1; }',
+    '  debug) [ -f "$S/tailscaled-up" ] || { touch "$S/tailscaled-up"; mkdir -p "$KOALA_MACHINE_ROOT/var/run/tailscale"; touch "$KOALA_MACHINE_ROOT/var/run/tailscale/tailscaled.sock"; echo "failed to connect to local tailscaled; it doesn\'t appear to be running" >&2; exit 1; }',
     '    if [ "$2" = watch-ipn ]; then if [ -f "$S/mesh" ]; then printf \'{\\n\\t"State": 6,\\n\\t"InitialStatus": {"BackendState": "Running", "Self": {"Online": true, "TailscaleIPs": ["100.64.0.9"]}}\\n}\\n\'; else printf \'{\\n\\t"State": 2,\\n\\t"InitialStatus": {"BackendState": "NeedsLogin", "Self": {"Online": false}}\\n}\\n\'; fi; exec sleep infinity; fi',
     '    if [ -f "$S/mesh" ]; then printf \'{"ControlURL":"%s","LoggedOut":false,"WantRunning":true,"OperatorUser":"%s"}\' "$(cat "$S/mesh")" "$(cat "$S/operator" 2>/dev/null)"; else printf \'{"ControlURL":"https://controlplane.tailscale.com","LoggedOut":true,"WantRunning":false,"OperatorUser":"%s"}\' "$(cat "$S/operator" 2>/dev/null)"; fi ;;',
     '  status) if [ -f "$S/mesh" ]; then echo \'{"BackendState":"Running","Self":{"Online":true}}\'; else echo \'{"BackendState":"NeedsLogin","Self":{"Online":false}}\'; fi ;;',

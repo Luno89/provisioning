@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Hopeless, joined, until, type Judged, type Listener, type Source } from './until.js';
+import { anyOf, Hopeless, joined, until, type Judged, type Listener, type Source } from './until.js';
 
 interface Pushed<T> extends Source<T> {
   push(state: T): void;
@@ -131,5 +131,32 @@ describe('sources joined into one', () => {
     jobs.broke('jobs are refused');
     await expect(done).rejects.toThrow('both: jobs are refused');
     expect(pods.closed() && jobs.closed()).toBe(true);
+  });
+});
+
+describe('sources heard as one', () => {
+  it('says each change of any of them as it comes, and closes them all once it ends', async () => {
+    const pods = pushed<string>();
+    const journal = pushed<string>();
+    const seen: string[] = [];
+    const done = until('k3s', anyOf([pods, journal]), (state): Judged<string> => {
+      seen.push(state);
+      return state === 'ready' ? { done: state } : { waiting: state };
+    });
+    journal.push('started');
+    pods.push('starting');
+    pods.push('ready');
+    expect(await done).toBe('ready');
+    expect(seen).toEqual(['started', 'starting', 'ready']);
+    expect(pods.closed() && journal.closed()).toBe(true);
+  });
+
+  it('breaks when any one of them breaks, closing the rest', async () => {
+    const pods = pushed('a');
+    const journal = pushed<string>();
+    const done = until('k3s', anyOf([pods, journal]), (): Judged<true> => ({ waiting: 'on' }));
+    journal.broke('the journal of k3s ended');
+    await expect(done).rejects.toThrow('k3s: the journal of k3s ended');
+    expect(pods.closed() && journal.closed()).toBe(true);
   });
 });

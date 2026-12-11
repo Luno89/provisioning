@@ -4,7 +4,8 @@ import { join, resolve } from 'node:path';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createDeviceActivities } from '../../../local-agent/src/engine-worker.js';
 import { IdleGate } from '../../../local-agent/src/idle-gate.js';
-import { K3S_KUBECONFIG, K3S_MARKER, runMachineCluster, type ClusterHost } from '../../../local-agent/src/machine-cluster.js';
+import { K3S_JOURNAL, K3S_KUBECONFIG, K3S_MARKER, runMachineCluster, type ClusterHost } from '../../../local-agent/src/machine-cluster.js';
+import type { Watch } from '@koala/provision';
 import { bundled, temporalTestEnvironment, newWorld, type TestWorld } from './testing/temporal-test-env.js';
 import { emptiedEachTime } from '../platform/lib/test-database.js';
 import type { MongoDB } from '../platform/lib/mongo-db.js';
@@ -54,10 +55,15 @@ class DeskHost implements ClusterHost {
     if (line === 'sudo -n systemctl stop k3s') { this.active = false; return ''; }
     if (line.startsWith('sudo -n ') && line.endsWith('k3s-killall.sh')) return '';
     if (line === 'systemctl show k3s --property=ActiveState --value') return this.active ? 'active\n' : 'inactive\n';
+    if (line === 'systemctl show k3s --property=ActiveState,SubState --value') return this.active ? 'active\nrunning\n' : 'inactive\ndead\n';
     if (line.includes(' get nodes ') || line.includes(' get pod ')) return this.active ? `True ${new Date(this.startedAt + 5_000).toISOString()}` : '';
     throw new Error(`the desk was asked to run what a machine's cluster never runs: ${line}`);
   }
-  async follow(file: string, args: string[]): Promise<never> { throw new Error(`the desk was asked to follow what a machine's cluster never follows: ${[file, ...args].join(' ')}`); }
+  async follow(file: string, args: string[]): Promise<Watch> {
+    if ([file, ...args].join(' ') !== `sudo -n journalctl ${K3S_JOURNAL.join(' ')}`) throw new Error(`the desk was asked to follow what a machine's cluster never follows: ${[file, ...args].join(' ')}`);
+    let stop = (): void => undefined;
+    return { stop: () => stop(), ended: new Promise((resolve) => { stop = () => resolve({ code: 143, stderr: '' }); }) };
+  }
   async exists(path: string): Promise<boolean> { return path === K3S_MARKER; }
   async read(path: string): Promise<string> {
     if (path !== K3S_KUBECONFIG) throw new Error(`the desk has no ${path}`);

@@ -22,5 +22,6 @@ export { CRDS, crdsEstablished, establishedCrds, rolledOut, workloadResources } 
 export { chartInputs, chartStep, followRelease, INPUTS_VALUE, releaseRevision, runsInputs, type ChartCluster, type ChartContext, type ChartRelease } from './chart.js';
 export { assessWorkload, heldByPullLimit, reconciledStatus, RECENT_RESTART_MS, type WorkloadHealth, type WorkloadStatus } from './workload-health.js';
 export { addressGiven, onlineWith, tailscaleAnswers, TAILSCALED_FAILED, type TailscaleState } from './tailscale-state.js';
-export { tailscaleNotices, unlessFailed, WATCH_IPN, type FollowTailscale } from './tailscale-notices.js';
+export { TAILSCALE_SOCKET, tailscaleNotices, WATCH_IPN, type FollowTailscale, type Tailscaled, type TailscaledState } from './tailscale-notices.js';
+export { unitJournal, unitJournalArgs, type FollowProcess, type UnitJournal } from './unit-journal.js';
 export { ClusterCommandFailed, kube, KUBE_TOOLS, kubectlAt, writtenKubeconfig, type Kube, type KubeAt, type KubeDeps, type KubeTools } from './kube.js';

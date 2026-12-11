@@ -1,7 +1,7 @@
 import { AssertionError } from 'node:assert';
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import { pacedBy, untilFound, Waiting, waiting, type Pace } from './probed.js';
-import { Hopeless } from './until.js';
+import { Hopeless, type Listener, type Source } from './until.js';
 
 const paused: number[] = [];
 const instant = (): Pace => {
@@ -104,5 +104,73 @@ describe('waiting on something that cannot tell, by looking at it', () => {
     expectTypeOf<() => Promise<true | null>>().not.toExtend<Look>();
     expectTypeOf<() => Promise<true | Waiting>>().toExtend<Look>();
     expect(waiting('deploying')).toEqual(new Waiting('deploying'));
+  });
+});
+
+const told = (): Source<string> & { say(line: string): void; closed(): boolean } => {
+  let listener: Listener<string> | undefined;
+  let closed = false;
+  const source = ((heard: Listener<string>) => {
+    listener = heard;
+    return { close: () => { closed = true; } };
+  }) as Source<string> & { say(line: string): void; closed(): boolean };
+  source.say = (line) => listener?.change(line);
+  source.closed = () => closed;
+  return source;
+};
+
+const heldPace = (): Pace & { asked: Promise<void> } => {
+  let asked: () => void = () => undefined;
+  const pace = { asked: new Promise<void>((resolve) => { asked = resolve; }), after: () => { asked(); return new Promise<void>(() => undefined); } };
+  return pace;
+};
+
+describe('waiting on something that cannot tell, while hearing what it says about itself', () => {
+  it('asks whether it ended each time it says something, and ends the moment it did, without waiting for the next look', async () => {
+    const journal = told();
+    const pace = heldPace();
+    let ended: string | undefined;
+    const done = untilFound('k3s', async () => waiting('its node is not Ready'), async () => ended, { pace }, journal);
+    await pace.asked;
+    journal.say('k3s.service: Started.');
+    ended = 'k3s stopped: no space left';
+    journal.say('k3s.service: Failed with result \'exit-code\'.');
+    await expect(done).rejects.toThrow(new Hopeless('k3s: k3s stopped: no space left'));
+    expect(journal.closed()).toBe(true);
+  });
+
+  it('asks whether it ended once at a time, and at most once more after a burst of what it says', async () => {
+    const journal = told();
+    const pace = heldPace();
+    let asks = 0;
+    let answer: (why: string | undefined) => void = () => undefined;
+    let looked = 0;
+    const done = untilFound('k3s', async () => {
+      looked += 1;
+      return looked > 1 ? true : waiting('starting');
+    }, () => {
+      asks += 1;
+      return asks === 1 ? Promise.resolve(undefined) : new Promise((resolve) => { answer = resolve; });
+    }, { pace }, journal);
+    await pace.asked;
+    for (let line = 0; line < 50; line += 1) journal.say(`k3s.service: Consumed ${line} CPU time`);
+    expect(asks).toBe(2);
+    answer(undefined);
+    await new Promise((resolve) => { setImmediate(resolve); });
+    expect(asks).toBe(3);
+    answer('k3s stopped');
+    await expect(done).rejects.toThrow('k3s: k3s stopped');
+  });
+});
+
+describe('waiting on something that cannot tell, through a connection not open yet', () => {
+  it('reads a connection that is not open yet as not yet, even when fetch says so with a TypeError', async () => {
+    let looks = 0;
+    const refused = Object.assign(new TypeError('fetch failed'), { cause: Object.assign(new Error('connect ECONNREFUSED 127.0.0.1:1'), { code: 'ECONNREFUSED' }) });
+    expect(await untilFound('root', async () => {
+      looks += 1;
+      if (looks === 1) throw refused;
+      return 'up';
+    }, undefined, { pace: instant() })).toBe('up');
   });
 });

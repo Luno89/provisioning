@@ -5,7 +5,7 @@ import { access, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promise
 import os from 'node:os';
 import path from 'node:path';
 import { pacedBy } from '@koala/engine-core/probed';
-import { addressGiven, allReporters, k3sStep, runSteps, tailscaleNotices, unlessFailed, watchOf, type ChartCluster, type Provider, type ServiceContext, type Watch } from '@koala/provision';
+import { addressGiven, allReporters, k3sStep, runSteps, TAILSCALE_SOCKET, TAILSCALED_FAILED, tailscaleNotices, unitJournal, unitJournalArgs, watchOf, type ChartCluster, type Provider, type ServiceContext, type TailscaledState, type Watch } from '@koala/provision';
 import { until } from '@koala/engine-core/until';
 import { MACHINE_CLUSTER_ABSENT, MACHINE_CLUSTER_KEPT, MACHINE_OFF_MESH, type MachineClusterOp, type MachineClusterResult } from '@koala/engine-core';
 import type { GpuProbe } from './machine-gpus.js';
@@ -17,6 +17,7 @@ export const K3S_KILLALL = '/usr/local/bin/k3s-killall.sh';
 export const K3S_UNINSTALL = '/usr/local/lib/koala/machine-uninstall.sh';
 export const K3S_RESET = '/usr/local/lib/koala/machine-k3s-reset.sh';
 export const K3S_MARKER = '/etc/koala/machine-k3s';
+export const K3S_JOURNAL = unitJournalArgs('k3s');
 
 export interface ClusterHost extends GpuProbe {
   run(file: string, args: string[]): Promise<string>;
@@ -33,6 +34,7 @@ export interface ClusterHost extends GpuProbe {
 }
 
 export interface MachineHost extends ClusterHost {
+  tailscaleSocket: string;
   metricsClient(): Promise<string | undefined>;
 }
 
@@ -83,6 +85,7 @@ export const hostCluster = (meshIp: () => Promise<string | undefined>, { wantedA
   heldKoala: async () => (await present(koalaHere) ? koalaHeldOf(await readFile(koalaHere, 'utf8')) : undefined),
   letKoalaGo: () => rm(koalaHere, { force: true }),
   meshIp: () => meshIp(),
+  tailscaleSocket: at(TAILSCALE_SOCKET),
   metricsClient: async () => (await present(metricsClientAt) ? metricsClientAt : undefined),
   now: () => Date.now(),
   pause: async (ms) => {
@@ -140,6 +143,7 @@ export function stoppableHost(host: MachineHost, stop: AbortSignal): MachineHost
     heldKoala: () => host.heldKoala(),
     letKoalaGo: () => host.letKoalaGo(),
     meshIp: () => host.meshIp(),
+    tailscaleSocket: host.tailscaleSocket,
     metricsClient: () => host.metricsClient(),
     now: () => host.now(),
     pause: stoppedPause((ms) => host.pause(ms), stop),
@@ -151,22 +155,32 @@ export { readySince } from '@koala/provision';
 export const kubeconfigOnMesh = (kubeconfig: string, meshIp: string): string =>
   kubeconfig.replace(/server:\s*https:\/\/(127\.0\.0\.1|localhost|\[::1\]):6443/g, `server: https://${meshIp}:6443`);
 
-async function unitFailed(host: ClusterHost): Promise<string | undefined> {
-  const state = (await host.run('systemctl', ['show', 'k3s', '--property=ActiveState', '--value'])).trim();
-  if (state !== 'failed') return undefined;
+async function unitOf(host: ClusterHost): Promise<{ active: string; sub: string }> {
+  const [active = '', sub = ''] = (await host.run('systemctl', ['show', 'k3s', '--property=ActiveState,SubState', '--value'])).trim().split('\n').map((line) => line.trim());
+  return { active, sub };
+}
+
+async function unitEnded(host: ClusterHost): Promise<string | undefined> {
+  const { active } = await unitOf(host);
+  if (active !== 'failed' && active !== 'inactive') return undefined;
   return (await host.run('systemctl', ['status', 'k3s', '--no-pager', '--lines=30']).catch((err: Error) => (err instanceof ProcessFailed ? err.result.stdout : err.message))).trim();
 }
 
 function machineK3s(host: ClusterHost): Provider<ServiceContext> {
   return {
-    running: async () => (await clusterState(host) === 'running' ? { done: true } : { done: false, why: 'k3s is not running on this machine' }),
+    running: async () => {
+      if (await clusterState(host) !== 'running') return { done: false, why: 'k3s is not running on this machine' };
+      const { sub } = await unitOf(host);
+      return sub === 'auto-restart' ? { done: false, why: 'systemd is starting k3s again after it exited; whether it keeps exiting is judged with its workloads' } : { done: true };
+    },
     async start() {
       if (await clusterState(host) !== 'running') await host.run('sudo', ['-n', 'systemctl', 'start', 'k3s']);
     },
     async ended() {
-      const failed = await unitFailed(host);
-      return failed ? `k3s stopped while it started on this machine:\n${failed}` : undefined;
+      const ended = await unitEnded(host);
+      return ended ? `k3s stopped while it started on this machine:\n${ended}` : undefined;
     },
+    heard: (_ctx, progress) => unitJournal((file, args, heard) => host.follow(file, [...args], heard), 'k3s', { sudo: true, say: (line) => progress.line(line) }),
   };
 }
 
@@ -216,17 +230,15 @@ export async function metricsClientInto(host: MachineHost): Promise<void> {
   await kubectl(host, ['apply', '-f', await heldMetricsClient(host)]);
 }
 
-async function tailscaledFailed(host: MachineHost): Promise<boolean> {
-  try {
-    return (await host.run('systemctl', ['is-failed', 'tailscaled'])).trim() === 'failed';
-  } catch (err) {
-    if (err instanceof ProcessFailed && err.result.code === 1) return false;
-    throw err;
-  }
+async function tailscaledState(host: MachineHost): Promise<TailscaledState> {
+  const [active = '', enabled = ''] = (await host.run('systemctl', ['show', 'tailscaled', '--property=ActiveState,UnitFileState', '--value'])).trim().split('\n').map((line) => line.trim());
+  if (active === 'failed') return { gone: TAILSCALED_FAILED };
+  if (active === 'inactive' && enabled !== 'enabled') return { gone: `tailscaled is stopped and ${enabled || 'not installed'}, so nothing starts it again` };
+  return { active: active === 'active' };
 }
 
 async function backOnTheMesh(host: MachineHost): Promise<void> {
-  await until(MACHINE_OFF_MESH, tailscaleNotices((args, heard) => host.follow('tailscale', [...args], heard)), unlessFailed(addressGiven, () => tailscaledFailed(host)));
+  await until(MACHINE_OFF_MESH, tailscaleNotices((args, heard) => host.follow('tailscale', [...args], heard), { socket: host.tailscaleSocket, state: () => tailscaledState(host) }), addressGiven);
 }
 
 export async function startIfWanted(host: MachineHost, log: (line: string) => void): Promise<void> {

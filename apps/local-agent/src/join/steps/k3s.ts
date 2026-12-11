@@ -2,7 +2,7 @@ import path from 'node:path';
 import type { Progress, Step, StepState } from '@koala/provision';
 import { K3S_BINARY, K3S_KILLALL, K3S_MARKER, K3S_RESET, K3S_UNINSTALL } from '../../machine-cluster.js';
 import { archOf, daemonReload, joinedOf, putRootFile, SILENT, type JoinContext } from '../context.js';
-import { K3S_CONFIG, K3S_FIREWALL, K3S_FIREWALL_DROPIN, K3S_FIREWALL_SCRIPT, K3S_FIREWALL_UNIT, K3S_MEMORY_FILE, k3sMemoryReserved, K3S_NODE_PORTS, K3S_NODE_PORTS_FILE, K3S_REGISTRIES, K3S_SUDOERS, K3S_UNIT, k3sConfig, MACHINE_K3S_RESET_SCRIPT, MACHINE_UNINSTALL_SCRIPT, sudoCommands, sudoRule, withMirror } from '../k3s-files.js';
+import { K3S_CONFIG, K3S_FIREWALL, K3S_FIREWALL_DROPIN, K3S_FIREWALL_SCRIPT, K3S_FIREWALL_UNIT, K3S_MEMORY_FILE, k3sMemoryReserved, K3S_NODE_PORTS, K3S_NODE_PORTS_FILE, K3S_REGISTRIES, K3S_SUDOERS, K3S_UNIT, k3sConfig, MACHINE_K3S_RESET_SCRIPT, MACHINE_UNINSTALL_SCRIPT, sudoCommands, sudoRule, withMirror, type RuleTools } from '../k3s-files.js';
 import { meshAddress } from './mesh.js';
 
 interface Wanted { file: string; content: string; mode: string }
@@ -118,7 +118,15 @@ const systemctlOf = async (ctx: JoinContext): Promise<string> => {
   return systemctl;
 };
 
-const ruleWanted = async (ctx: JoinContext): Promise<string> => sudoRule(ctx.host.user, await systemctlOf(ctx));
+const journalctlOf = async (ctx: JoinContext): Promise<string> => {
+  const journalctl = await ctx.host.which('journalctl');
+  if (!journalctl) throw new Error('journalctl is not on this machine, and the machine agent hears k3s\'s unit end through it');
+  return journalctl;
+};
+
+const toolsOf = async (ctx: JoinContext): Promise<RuleTools> => ({ systemctl: await systemctlOf(ctx), journalctl: await journalctlOf(ctx) });
+
+const ruleWanted = async (ctx: JoinContext): Promise<string> => sudoRule(ctx.host.user, await toolsOf(ctx));
 
 const RUNAS_ROOT = new Set(['root', 'ALL']);
 
@@ -165,13 +173,13 @@ async function ruleState(ctx: JoinContext): Promise<StepState> {
   if (listed.code !== 0) return { done: false, why: 'sudo asks a password to list its rules' };
   const nopasswd = nopasswdCommandsIn(listed.stdout);
   if (nopasswd.has('ALL')) return DONE;
-  const missing = sudoCommands(await systemctlOf(ctx)).filter((command) => !nopasswd.has(command));
+  const missing = sudoCommands(await toolsOf(ctx)).filter((command) => !nopasswd.has(command));
   return missing.length === 0 ? DONE : { done: false, why: `sudo asks a password for ${missing[0]}` };
 }
 
 export const k3sSudoStep: Step<JoinContext> = {
   id: 'k3s-sudo',
-  title: 'Letting the machine agent start, stop and start over k3s without asking for your password',
+  title: 'Letting the machine agent start, stop and start over k3s, and read its journal, without asking for your password',
   check: ruleState,
   apply: async (ctx, progress) => {
     const rule = await ruleWanted(ctx);

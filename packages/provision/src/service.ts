@@ -1,6 +1,6 @@
 import { failureOf, stillDown } from '@koala/engine-core/failures';
 import { untilFound, type Probing } from '@koala/engine-core/probed';
-import { Hopeless } from '@koala/engine-core/until';
+import { Hopeless, type Source } from '@koala/engine-core/until';
 import type { Progress, Step, StepState } from './steps.js';
 
 export interface ServiceContext {
@@ -11,6 +11,7 @@ export interface Provider<Context> {
   running(ctx: Context): Promise<StepState>;
   start(ctx: Context, progress: Progress, unanswered?: string): Promise<void>;
   ended(ctx: Context, progress: Progress): Promise<string | undefined>;
+  heard?(ctx: Context, progress: Progress): Source<unknown>;
   ending?(ctx: Context): Promise<string>;
   remove?(ctx: Context, progress: Progress): Promise<void>;
 }
@@ -58,6 +59,7 @@ export function serviceStep<Context extends ServiceContext>(service: Service<Con
         },
         () => provider.ended(ctx, progress),
         ctx.probing,
+        provider.heard?.(ctx, progress),
       );
     },
   };

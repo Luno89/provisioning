@@ -1,4 +1,4 @@
-import { K3S_RESET, K3S_UNINSTALL } from '../machine-cluster.js';
+import { K3S_JOURNAL, K3S_RESET, K3S_UNINSTALL } from '../machine-cluster.js';
 
 export const K3S_CONFIG = '/etc/rancher/k3s/config.yaml';
 export const K3S_NODE_PORTS_FILE = '/etc/rancher/k3s/config.yaml.d/koala-node-ports.yaml';
@@ -37,11 +37,16 @@ export function withMirror(now: string | undefined, registry: string, endpoint =
   return `${before}mirrors:\n${mirrorEntry(registry, endpoint)}`;
 }
 
-export const sudoCommands = (systemctl: string): string[] =>
-  [`${systemctl} start k3s`, `${systemctl} stop k3s`, '/usr/local/bin/k3s-killall.sh', K3S_UNINSTALL, K3S_RESET];
+export interface RuleTools {
+  systemctl: string;
+  journalctl: string;
+}
 
-export const sudoRule = (user: string, systemctl: string): string =>
-  `${user} ALL=(root) NOPASSWD: ${sudoCommands(systemctl).join(', ')}\n`;
+export const sudoCommands = ({ systemctl, journalctl }: RuleTools): string[] =>
+  [`${systemctl} start k3s`, `${systemctl} stop k3s`, '/usr/local/bin/k3s-killall.sh', K3S_UNINSTALL, K3S_RESET, `${journalctl} ${K3S_JOURNAL.join(' ')}`];
+
+export const sudoRule = (user: string, tools: RuleTools): string =>
+  `${user} ALL=(root) NOPASSWD: ${sudoCommands(tools).join(', ')}\n`;
 
 export const K3S_FIREWALL_SCRIPT = `#!/bin/sh
 set -e

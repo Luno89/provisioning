@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, inject, it } from 'vitest';
 import { nodeStreams } from '@koala/engine-core/node-processes';
 import { Hopeless, until } from '@koala/engine-core/until';
-import { addressGiven, localCommands, onlineWith, processProvider, tailscaleAnswers, tailscaleNotices, unlessFailed, waiting, untilFound, watchOf, type ProcessProvider, type TailscaleState } from '@koala/provision';
+import { addressGiven, localCommands, onlineWith, processProvider, tailscaleAnswers, tailscaleNotices, waiting, untilFound, watchOf, type ProcessProvider, type TailscaledState, type TailscaleState } from '@koala/provision';
 import { testDataDir } from '../../platform/testing/data-dir.js';
 import type { MeshPlace } from '../testing/real-mesh.js';
 import { HeadscaleService } from './HeadscaleService.js';
@@ -188,39 +188,44 @@ describe('people\'s machines on Koala\'s mesh, joined to real Headscale under ro
 });
 
 describe('Tailscale\'s notices, from a real tailscaled joining real Headscale', () => {
-  it('opens before tailscaled answers and again until it does, then hears it need a login, be given an address and come online', async () => {
+  it('opens before tailscaled answers and again the moment it makes its socket, then hears it need a login, be given an address and come online', async () => {
     const place = mesh.rootPolicy;
     const run = randomUUID().slice(0, 8);
     const { socket, daemon } = tailscaled(`koala-notices-${run}-`, 'tailscaled');
-    const notices = () => tailscaleNotices((args, heard) => Promise.resolve(watchOf(nodeStreams.follow({ command: mesh.tailscale, args: [`--socket=${socket}`, ...args] }, heard))));
-    const daemonEnded = async (): Promise<boolean> => (await daemon.ended({}, quiet)) !== undefined;
+    let started = false;
+    const state = async (): Promise<TailscaledState> => {
+      const ended = await daemon.ended({}, quiet);
+      return ended ? { gone: ended } : { active: started };
+    };
+    const notices = () => tailscaleNotices((args, heard) => Promise.resolve(watchOf(nodeStreams.follow({ command: mesh.tailscale, args: [`--socket=${socket}`, ...args] }, heard))), { socket, state });
     const heard: TailscaleState[] = [];
     let unanswered = (): void => undefined;
     const silent = new Promise<void>((resolve) => { unanswered = resolve; });
-    const answering = until('tailscaled to answer', notices(), unlessFailed((state, failed) => {
-      heard.push(state);
-      if (!state.answering) unanswered();
-      return tailscaleAnswers(state, failed);
-    }, async () => false));
+    const answering = until('tailscaled to answer', notices(), (said) => {
+      heard.push(said);
+      if (!said.answering) unanswered();
+      return tailscaleAnswers(said);
+    });
     await silent;
+    started = true;
     await daemon.start({}, quiet);
     await answering;
     expect(heard[0]).toMatchObject({ answering: false });
     expect(heard.at(-1)).toMatchObject({ answering: true });
 
-    await expect(until('an address', notices(), unlessFailed(addressGiven, daemonEnded))).rejects.toThrow(new Hopeless('an address: Tailscale is NeedsLogin, so it will not join by itself; run the command from My Machines again'));
+    await expect(until('an address', notices(), addressGiven)).rejects.toThrow(new Hopeless('an address: Tailscale is NeedsLogin, so it will not join by itself; run the command from My Machines again'));
 
     const backends: string[] = [];
-    const given = until('an address after joining', notices(), unlessFailed((state, failed) => {
-      if (state.answering) backends.push(state.backend);
-      const judged = addressGiven(state, failed);
-      return 'hopeless' in judged && state.answering && state.backend === 'NeedsLogin' ? { waiting: 'not joined yet' } : judged;
-    }, daemonEnded));
+    const given = until('an address after joining', notices(), (said) => {
+      if (said.answering) backends.push(said.backend);
+      const judged = addressGiven(said);
+      return 'hopeless' in judged && said.answering && said.backend === 'NeedsLogin' ? { waiting: 'not joined yet' } : judged;
+    });
     const { key } = await new HeadscaleService('mesh-notices', { headscaleUrl: place.url, headscaleApiKey: place.apiKey }, testDataDir()).createPreAuthKey(`notices-${run}`, { reusable: false });
     await commands.run({ command: mesh.tailscale, args: [`--socket=${socket}`, 'up', `--authkey=${key}`, `--hostname=notices-${run}`, `--login-server=${place.url}`, '--accept-dns=false'] }, quiet);
     const address = await given;
     expect(backends[0]).toBe('NeedsLogin');
     expect(address).toBe((await commands.run({ command: mesh.tailscale, args: [`--socket=${socket}`, 'ip', '-4'] }, quiet)).stdout.trim());
-    await expect(until(`${place.url} to have this machine online`, notices(), unlessFailed(onlineWith(place.url), daemonEnded))).resolves.toBe(true);
+    await expect(until(`${place.url} to have this machine online`, notices(), onlineWith(place.url))).resolves.toBe(true);
   });
 });
