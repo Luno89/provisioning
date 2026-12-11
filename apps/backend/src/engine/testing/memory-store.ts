@@ -449,6 +449,10 @@ export class MemoryEngineStore implements EngineStore {
     this.actionProposals.put(proposal.id, proposal);
   }
 
+  async getActionProposalsInStatus(status: ActionStatus): Promise<ActionProposal[]> {
+    return sorted(this.actionProposals.all().filter((proposal) => proposal.status === status), [(proposal) => proposal.createdAt, 1]);
+  }
+
   async moveActionProposal(from: readonly ActionStatus[], next: ActionProposal): Promise<boolean> {
     const stored = this.actionProposals.get(next.id);
     if (!stored || stored.ownerId !== next.ownerId || !from.includes(stored.status)) return false;

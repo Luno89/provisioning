@@ -85,6 +85,27 @@ describe('cards the person decides on', () => {
     expect(deployer.deployApp).toHaveBeenCalledTimes(applied.ok ? 1 : 0);
   });
 
+  it('fails a card left applying when Koala stopped, saying why, carries nothing out on its own, and lets the person apply it again', async () => {
+    deployer.deployApp.mockResolvedValue({ id: 'wf-1' });
+    const params = { appType: 'qdrant', name: 'vectors', clusterId: 'k' };
+    await db.engine.saveActionProposal(proposal({ status: 'applying', params }));
+    await db.engine.saveActionProposal(proposal({ id: 'a2', ownerId: 'someone-else', status: 'applying' }));
+    await db.engine.saveActionProposal(proposal({ id: 'a3', status: 'applied', result: 'done' }));
+    await db.engine.saveActionProposal(proposal({ id: 'a4' }));
+    expect(await service().recover()).toBe(2);
+    const why = 'Koala stopped while this was being applied; check whether it took effect before applying again';
+    expect(await db.engine.getActionProposal(OWNER, 'a1')).toEqual(proposal({ status: 'failed', reason: why, params, updatedAt: 'now' }));
+    expect(await db.engine.getActionProposal('someone-else', 'a2')).toMatchObject({ status: 'failed', reason: why });
+    expect(await db.engine.getActionProposal(OWNER, 'a3')).toEqual(proposal({ id: 'a3', status: 'applied', result: 'done' }));
+    expect(await db.engine.getActionProposal(OWNER, 'a4')).toEqual(proposal({ id: 'a4' }));
+    expect(deployer.deployApp).not.toHaveBeenCalled();
+    expect(settled).toEqual([]);
+    const again = await service().apply(OWNER, 'a1');
+    expect(again).toMatchObject({ ok: true, proposal: { status: 'applied' } });
+    expect(again.ok && again.proposal.reason).toBeUndefined();
+    expect(deployer.deployApp).toHaveBeenCalledTimes(1);
+  });
+
   it('deploys natively when the card names no strategy', async () => {
     deployer.deployApp.mockResolvedValue({ id: 'wf-1' });
     await db.engine.saveActionProposal(proposal({ params: { appType: 'qdrant', name: 'vectors', clusterId: 'k' } }));

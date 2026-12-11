@@ -684,6 +684,19 @@ export function engineStoreContract(make: () => Promise<EngineStore>): void {
       expect(await store.getActionProposal('owner-1', 'a1')).toEqual(winner);
     });
 
+    it('finds every owner\'s action proposals in one status, oldest first', async () => {
+      const store = await make();
+      await store.saveActionProposal(proposal('a2', { createdAt: at(2), status: 'applying' }));
+      await store.saveActionProposal(proposal('a1', { createdAt: at(1), ownerId: 'owner-2', status: 'applying' }));
+      await store.saveActionProposal(proposal('a3', { createdAt: at(3), status: 'failed' }));
+      await store.saveActionProposal(proposal('a4', { createdAt: at(4) }));
+      expect(await store.getActionProposalsInStatus('applying')).toEqual([
+        proposal('a1', { createdAt: at(1), ownerId: 'owner-2', status: 'applying' }),
+        proposal('a2', { createdAt: at(2), status: 'applying' }),
+      ]);
+      expect(await store.getActionProposalsInStatus('rejected')).toEqual([]);
+    });
+
     it('moves an MCP request on only from a status named, for its owner only, so of two movers only one wins', async () => {
       const store = await make();
       await store.saveMcpRequest(mcpRequest('r1'));
