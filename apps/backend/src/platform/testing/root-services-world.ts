@@ -14,6 +14,7 @@ export const COMPOSE = join(REPO, 'bin/docker-compose');
 
 export interface RootServicesWorld {
   places: RootServicePlaces & { project: string };
+  program: readonly [string, ...string[]];
   folder: string;
   override: (name: string, yaml: string) => string;
   down: () => Promise<void>;
@@ -28,6 +29,9 @@ export async function rootServicesWorld(): Promise<RootServicesWorld> {
     writeFileSync(file, yaml);
     return file;
   };
+  const composeEnv = join(folder, 'compose.env');
+  writeFileSync(composeEnv, `MONGO_ROOT_PASSWORD=${randomUUID().replaceAll('-', '')}\n`, { mode: 0o600 });
+  const program = [COMPOSE, '--env-file', composeEnv] as const;
   const labelled = (name: string, services: readonly string[]): string => override(`${name}-labels`, ['services:', ...services.flatMap((service) => [`  ${service}:`, '    labels:', ...Object.entries(throwawayLabels()).map(([key, value]) => `      ${key}: "${value}"`)]), ''].join('\n'));
   const caddyFolder = runCaddyFolder(`compose-${id}`);
   for (const inner of ROOT_CADDY_FOLDERS) mkdirSync(join(caddyFolder, inner), { recursive: true });
@@ -94,10 +98,10 @@ export async function rootServicesWorld(): Promise<RootServicesWorld> {
   const down = async (): Promise<void> => {
     const commands = localCommands(process.env);
     for (const files of [places.temporal.files, places.mongo.files, places.headscale.files, places.registry.files, places.caddy.files]) {
-      await commands.run(composeCommand({ program: [COMPOSE], files, project: places.project }, ['down', '-v', '--remove-orphans']), { line: () => undefined });
+      await commands.run(composeCommand({ program, files, project: places.project }, ['down', '-v', '--remove-orphans']), { line: () => undefined });
     }
     rmSync(folder, { recursive: true, force: true });
     rmSync(caddyFolder, { recursive: true, force: true });
   };
-  return { places, folder, override, down };
+  return { places, program, folder, override, down };
 }

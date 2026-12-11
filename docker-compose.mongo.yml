@@ -17,7 +17,7 @@ services:
       - "${PLATFORM_BIND:-127.0.0.1}:27017:27017"
     environment:
       MONGO_INITDB_ROOT_USERNAME: admin
-      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD:-admin}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD:?root's compose .env names the Mongo admin's password; bootstrap.sh writes it on root and npm run dev writes dev's}
       MONGO_INITDB_DATABASE: provisioning
     ulimits:
       nofile:

@@ -28,9 +28,9 @@ afterEach(async () => {
 });
 
 async function world(): Promise<{ services: RootServices; override: (name: string, yaml: string) => string }> {
-  const { places, override, down } = await rootServicesWorld();
+  const { places, program, override, down } = await rootServicesWorld();
   made.push(down);
-  return { services: rootServicesAt(places, [COMPOSE], () => KEY), override };
+  return { services: rootServicesAt(places, program, () => KEY), override };
 }
 
 async function provisioned(services: RootServices, names: RootServiceName[]): Promise<string[]> {
@@ -103,6 +103,15 @@ describe('root\'s services from their pinned compose files, on this computer\'s 
       await client.close();
     }
     expect(await provisioned(services, ['mongo'])).toEqual(['mongo already-done']);
+  });
+
+  it('Mongo is never started without the admin password root\'s compose env names, and compose says which setting is missing', async () => {
+    const { services } = await world();
+    const { MONGO_ROOT_PASSWORD: _named, ...unset } = process.env;
+    const said: string[] = [];
+    const unnamed = await localCommands(unset).run({ ...composeCommand({ program: [COMPOSE, '--env-file', '/dev/null'], files: services.mongo.files, project: services.project! }, ['config', '--format', 'json']), accept: [0, 1, 14, 15] }, { line: (text) => { said.push(text); } });
+    expect(unnamed.code).not.toBe(0);
+    expect(said.join('\n')).toContain('MONGO_ROOT_PASSWORD');
   });
 
   it('Mongo is wiped as root\'s admin of one stamp\'s databases alone, then of every database but its own, and still answers', async () => {
