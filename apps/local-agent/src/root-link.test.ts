@@ -3,10 +3,11 @@ import type { Socket } from 'socket.io-client';
 import { describe, expect, it, vi } from 'vitest';
 import type { Reopening } from '@koala/engine-core/reopening';
 import { refusedForNow } from '@koala/engine-core/socket-again';
+import { MACHINE_CLIENT_TOKEN } from '@koala/engine-core/machine-join';
 import { linkToRoot } from './root-link.js';
 import { rootRemoval } from './machine-removal.js';
 
-function linked(freshToken: () => Promise<string> = async () => 'token') {
+function linked(freshToken: () => Promise<string> = async () => 'token', meshIp: () => Promise<string | undefined> = async () => undefined) {
   const socket = Object.assign(new EventEmitter(), { connected: true, io: { opts: { reconnection: true } }, connect: vi.fn(), close: vi.fn() });
   const said: string[] = [];
   let pauses = 0;
@@ -17,7 +18,7 @@ function linked(freshToken: () => Promise<string> = async () => 'token') {
   const link = linkToRoot({
     rootUrl: 'https://root.test',
     client: { token: async () => 'token', freshToken },
-    meshIp: async () => undefined,
+    meshIp,
     onKoala: () => undefined,
     onRemoved,
     onRemovedEnd,
@@ -50,6 +51,40 @@ describe('a machine\'s link to root asking root for a token as it connects', () 
     const machine = linked(async () => { throw new Error('root is restarting'); });
     expect(await answeredWith(machine)).toEqual({});
     expect(machine.said).toEqual(['this machine could not take a token from root (root is restarting)']);
+  });
+});
+
+describe('a machine\'s link to root as it connects', () => {
+  const sent = (machine: ReturnType<typeof linked>, events: string[]) => {
+    const heard: unknown[][] = [];
+    for (const event of events) machine.socket.on(event, (...args: unknown[]) => heard.push([event, ...args]));
+    return heard;
+  };
+
+  it('says it connected and tells root its address on the private network, after the token it holds', async () => {
+    const machine = linked(undefined, async () => '100.64.0.7');
+    const heard = sent(machine, [MACHINE_CLIENT_TOKEN, 'machine:mesh']);
+    machine.socket.emit('connect');
+    await machine.settled();
+    expect(machine.said).toContain('connected to root at https://root.test');
+    expect(heard).toEqual([[MACHINE_CLIENT_TOKEN, { token: 'token' }], ['machine:mesh', { ip: '100.64.0.7' }]]);
+  });
+
+  it('tells root no address while the machine has none on the private network', async () => {
+    const machine = linked();
+    const heard = sent(machine, [MACHINE_CLIENT_TOKEN, 'machine:mesh']);
+    machine.socket.emit('connect');
+    await machine.settled();
+    expect(heard).toEqual([]);
+  });
+
+  it('sends nothing once the link dropped before root gave the token for it', async () => {
+    const machine = linked(undefined, async () => '100.64.0.7');
+    const heard = sent(machine, [MACHINE_CLIENT_TOKEN, 'machine:mesh']);
+    machine.socket.emit('connect');
+    machine.socket.connected = false;
+    await machine.settled();
+    expect(heard).toEqual([]);
   });
 });
 

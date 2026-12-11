@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { describe, expect, it, vi } from 'vitest';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync, type FSWatcher } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Reopening } from '@koala/engine-core/reopening';
@@ -7,6 +7,25 @@ import { Hopeless, until } from '@koala/engine-core/until';
 import type { Watch } from './informer.js';
 import { tailscaleNotices, WATCH_IPN, type FollowTailscale, type Tailscaled, type TailscaledState } from './tailscale-notices.js';
 import { tailscaleAnswers, type TailscaleState } from './tailscale-state.js';
+
+const folderWatches = vi.hoisted(() => {
+  const waiting = new Map<string, (watcher: FSWatcher) => void>();
+  const made = new Map<string, FSWatcher>();
+  return {
+    made: (folder: string, watcher: FSWatcher): void => { made.set(folder, watcher); waiting.get(folder)?.(watcher); },
+    on: (folder: string): Promise<FSWatcher> => (made.has(folder) ? Promise.resolve(made.get(folder)!) : new Promise((resolve) => { waiting.set(folder, resolve); })),
+  };
+});
+
+vi.mock('node:fs', async (original) => {
+  const fs = await original<typeof import('node:fs')>();
+  const watch = ((folder: string, listener: (event: string, name: string | null) => void) => {
+    const watcher = fs.watch(folder, listener);
+    folderWatches.made(folder, watcher);
+    return watcher;
+  }) as typeof fs.watch;
+  return { ...fs, watch };
+});
 
 interface FakeWatch {
   args: readonly string[];
@@ -194,6 +213,34 @@ describe('Tailscale\'s notices as a source', () => {
     expect(await done).toMatchObject({ backend: 'Running' });
     expect(seen[0]).toEqual({ answering: false, why: `tailscaled does not take connections at ${socket} yet, so this waits for it to make its socket again (failed to connect to local tailscaled; it doesn't appear to be running)` });
     expect(reopen.held).toHaveLength(0);
+  });
+
+  it('follows tailscaled making its socket\'s folders one at a time, and follows the bus once the socket is made', async () => {
+    const at = folder();
+    const socket = join(at, 'run', 'tailscale', 'tailscaled.sock');
+    const tailscale = fakeTailscale();
+    const reopen = heldReopening();
+    const done = until('Tailscale running', tailscaleNotices(tailscale.follow, fakeTailscaled(socket, { active: false }), reopen), kept([]));
+    (await tailscale.opened(1)).end(1, 'failed to connect to local tailscaled; it doesn\'t appear to be running\n');
+    await folderWatches.on(at);
+    mkdirSync(join(at, 'run'));
+    await folderWatches.on(join(at, 'run'));
+    mkdirSync(join(at, 'run', 'tailscale'));
+    await folderWatches.on(join(at, 'run', 'tailscale'));
+    writeFileSync(socket, '');
+    (await tailscale.opened(2)).say(RUNNING);
+    expect(await done).toMatchObject({ backend: 'Running' });
+    expect(reopen.held).toHaveLength(0);
+  });
+
+  it('ends with why when the folder its socket is made in cannot be watched', async () => {
+    const at = folder();
+    const tailscale = fakeTailscale();
+    const ended = until('Tailscale to answer', tailscaleNotices(tailscale.follow, fakeTailscaled(join(at, 'tailscaled.sock'), { active: false }), heldReopening()), (state) => tailscaleAnswers(state));
+    (await tailscale.opened(1)).end(1, 'failed to connect to local tailscaled\n');
+    (await folderWatches.on(at)).emit('error', new Error('ENOSPC: System limit for number of file watchers reached'));
+    await expect(ended).rejects.toThrow(new Hopeless(`Tailscale to answer: ${at} could not be watched for tailscaled's socket: ENOSPC: System limit for number of file watchers reached`));
+    expect(tailscale.watched).toHaveLength(1);
   });
 
   it('hears tailscaled making its socket again while it is still asked whether tailscaled is gone, so a restart in that moment is followed once', async () => {

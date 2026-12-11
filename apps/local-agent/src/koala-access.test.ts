@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
+import { MACHINE_CLIENT_TOKEN } from '@koala/engine-core/machine-join';
 import { connectAgainIfRefused, keepTokenFresh, koalaSocket, whenRootNamesKoala, type KoalaAccess } from './koala-access.js';
 
-interface OpenedSocket { on(event: string, heard: (...args: unknown[]) => void): void; close(): void; heard: Map<string, (...args: unknown[]) => void>; closes: number; connects: number }
+interface OpenedSocket { on(event: string, heard: (...args: unknown[]) => void): void; close(): void; heard: Map<string, (...args: unknown[]) => void>; closes: number; connects: number; disconnects: number; emitted: unknown[][]; connected: boolean }
 const opened = vi.hoisted(() => ({ auth: [] as Array<(answer: (data: Record<string, unknown>) => void) => void>, sockets: [] as OpenedSocket[] }));
 vi.mock('socket.io-client', () => ({
   io: (_url: string, options: { auth: (answer: (data: Record<string, unknown>) => void) => void }) => {
@@ -10,10 +11,14 @@ vi.mock('socket.io-client', () => ({
       heard: new Map<string, (...args: unknown[]) => void>(),
       closes: 0,
       connects: 0,
-      emit: () => undefined,
+      disconnects: 0,
+      connected: true,
+      emitted: [] as unknown[][],
+      emit(...args: unknown[]) { socket.emitted.push(args); return socket; },
       on(event: string, heard: (...args: unknown[]) => void) { socket.heard.set(event, heard); },
       close() { socket.closes += 1; },
-      connect() { socket.connects += 1; },
+      connect() { socket.connects += 1; return socket; },
+      disconnect() { socket.disconnects += 1; return socket; },
     };
     opened.sockets.push(socket);
     return socket;
@@ -169,6 +174,36 @@ describe('a machine connecting to its Koala', () => {
     expect(opening.closes).toBe(1);
     expect(opening.connects).toBe(0);
     expect(said).toEqual([]);
+  });
+
+  it('hands its Koala the token it holds before the first thing it sends, and again only when root gave it another, each event after its token', async () => {
+    const tokens = ['first', 'first', 'second'];
+    const access: KoalaAccess = { token: async () => tokens.shift()!, freshToken: async () => 'first', renewsAt: () => undefined };
+    const socket = koalaSocket({ url: 'http://koala.test', resource: RESOURCE, access, auth: {}, say: () => undefined });
+    const opening = opened.sockets.at(-1)!;
+    socket.emit('machine:work', 1);
+    socket.emit('machine:work', 2);
+    socket.emit('machine:work', 3);
+    await new Promise((done) => { setImmediate(done); });
+    expect(opening.emitted).toEqual([
+      [MACHINE_CLIENT_TOKEN, { token: 'first' }],
+      ['machine:work', 1],
+      ['machine:work', 2],
+      [MACHINE_CLIENT_TOKEN, { token: 'second' }],
+      ['machine:work', 3],
+    ]);
+  });
+
+  it('sends nothing, says why and connects again, asking root again, when root cannot give it a token for what it sends', async () => {
+    const access: KoalaAccess = { token: async () => { throw new Error('root is restarting'); }, freshToken: async () => 'first', renewsAt: () => undefined };
+    const said: string[] = [];
+    const socket = koalaSocket({ url: 'http://koala.test', resource: RESOURCE, access, auth: {}, say: (line) => said.push(line) });
+    const opening = opened.sockets.at(-1)!;
+    socket.emit('machine:work', 1);
+    await new Promise((done) => { setImmediate(done); });
+    expect(opening.emitted).toEqual([]);
+    expect(said).toEqual(['its Koala was not sent machine:work: this machine could not take a token for it from root (root is restarting); it connects again, asking root again']);
+    expect({ disconnects: opening.disconnects, connects: opening.connects }).toEqual({ disconnects: 1, connects: 1 });
   });
 
   it('asks its Koala again only when its Koala refused it and it has stopped trying', () => {

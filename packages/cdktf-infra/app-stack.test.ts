@@ -35,4 +35,23 @@ describe("an app's stack", () => {
   it("refuses an app type it knows no chart for, naming it", () => {
     expect(() => stackFor({ APP_TYPE: "spreadsheet", DEPLOYMENT_STRATEGY: "helm" })).toThrow("the app stack knows no app type spreadsheet to deploy through a chart");
   });
+  it("gives vLLM the GPUs it is told, of the vendor it is told, on the image it is told", () => {
+    const vllm = JSON.stringify(stackFor({ APP_TYPE: "vllm", VLLM_MODEL: "org/model", VLLM_GPU_COUNT: "2", VLLM_GPU_VENDOR: "amd", MODEL_IMAGE: "vllm/vllm-openai@sha256:abc" }));
+    expect(vllm).toContain('"amd.com/gpu":"2"');
+    expect(vllm).not.toContain("nvidia.com/gpu");
+    expect(vllm).toContain("vllm/vllm-openai@sha256:abc");
+  });
+
+  it("refuses a model server whose GPU count is missing or not a whole number, naming the setting", () => {
+    expect(() => stackFor({ APP_TYPE: "vllm", VLLM_MODEL: "org/model", MODEL_IMAGE: "vllm/vllm-openai@sha256:abc" })).toThrow("VLLM_GPU_COUNT must say how many GPUs the app uses, 0 for CPU only; it is undefined");
+    expect(() => stackFor({ APP_TYPE: "tabbyapi", TABBYAPI_MODEL: "org/model", TABBYAPI_GPU_COUNT: "1.5", MODEL_IMAGE: "tabby@sha256:abc" })).toThrow('TABBYAPI_GPU_COUNT must say how many GPUs the app uses, 0 for CPU only; it is "1.5"');
+  });
+
+  it("refuses a GPU vendor it does not know, naming it", () => {
+    expect(() => stackFor({ APP_TYPE: "vllm", VLLM_MODEL: "org/model", VLLM_GPU_COUNT: "1", VLLM_GPU_VENDOR: "intel", MODEL_IMAGE: "vllm/vllm-openai@sha256:abc" })).toThrow('VLLM_GPU_VENDOR must be nvidia or amd; it is "intel"');
+  });
+
+  it("refuses a model server told no image to run", () => {
+    expect(() => stackFor({ APP_TYPE: "tabbyapi", TABBYAPI_MODEL: "org/model", TABBYAPI_GPU_COUNT: "1" })).toThrow("MODEL_IMAGE must name the image to run");
+  });
 });
