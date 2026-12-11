@@ -342,16 +342,20 @@ RELEASE_TAG="$(git rev-parse --short=12 HEAD)"
 ensure_cdktf_bindings || roll_back "Could not generate the CDKTF bindings ${REF} needs"
 if [ "$NEW_COMMIT" = "$PREVIOUS_COMMIT" ]; then
   ok "Already on ${NEW_COMMIT:0:12}"
-  if published "$RELEASE_TAG" && [ "$PREVIOUS_TAG" = "$RELEASE_TAG" ]; then
+  . scripts/root-node/headscale-key.sh
+  headscale_key_renew "$BACKEND_ENV" || die "Root's Headscale API key could not be renewed; see above"
+  if ! { published "$RELEASE_TAG" && [ "$PREVIOUS_TAG" = "$RELEASE_TAG" ]; }; then
+    publish_image "$RELEASE_TAG" || die "Could not build or push the instance image"
+  elif [ "$HEADSCALE_KEY_RENEWED" = 0 ]; then
     ok "and its image is published — nothing to do"
     exit 0
   fi
-  publish_image "$RELEASE_TAG" || die "Could not build or push the instance image"
   if systemctl is-active --quiet "$SERVICE"; then
     restart_and_check || die "The backend did not come back after restarting with INSTANCE_IMAGE_TAG=${RELEASE_TAG}. Check: journalctl -u ${SERVICE} -n 100"
   else
     ok "${SERVICE} is not running; it serves ${RELEASE_TAG} once started"
   fi
+  headscale_key_retire || die "Root runs on its new Headscale API key, but the one it used before still works until it expires; see above"
   exit 0
 fi
 ok "Now on ${NEW_COMMIT:0:12} ($(git log -1 --format=%s | cut -c1-60))"
@@ -416,6 +420,10 @@ update_telemetry || roll_back "The registry or root's measuring did not come bac
 listens_privately "$(grep -E '^REGISTRY_MESH_BIND=' .env | cut -d= -f2-)" || roll_back "Root answers beyond loopback and the mesh on a port only its own processes may use; see above"
 ok "Mongo, Temporal, Headscale and the registry listen on 127.0.0.1, machines read the registry on root's mesh address alone"
 
+step "Renewing root's Headscale API key"
+. scripts/root-node/headscale-key.sh
+headscale_key_renew "$BACKEND_ENV" || roll_back "Root's Headscale API key could not be renewed; see above"
+
 step "Restarting ${SERVICE}"
 reach restarted
 systemctl restart "$SERVICE" || roll_back "${SERVICE} did not restart"
@@ -427,6 +435,7 @@ docker compose -f docker-compose.mail.yml up -d || roll_back "The mail server di
 step "Waiting for it to come back"
 wait_for_backend || roll_back "Root did not say it is ready on ${NEW_COMMIT:0:12}"
 ok "Root says it is ready, and its host worker that it runs"
+headscale_key_retire || die "Root is updated and runs on its new Headscale API key, but the one it used before still works until it expires; see above"
 
 echo
 echo -e "${GREEN}Updated${NC} ${PREVIOUS_COMMIT:0:12} → ${NEW_COMMIT:0:12}"

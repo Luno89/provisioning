@@ -107,6 +107,12 @@ Any server running AlmaLinux 10 with SELinux enforcing, from any provider, that 
   /etc/koala/backup.env`, then one `NAME=value` per line, then `bash scripts/root-node/units.sh`). That file is never
   backed up, so the password is not inside what it encrypts; `backup.sh` and `units.sh` refuse to run while
   `apps/backend/.env`, which every backup holds, still names any of the four. See them: `systemctl list-timers 'koala-*'`, `journalctl -u koala-backup -n 50`.
+- **Root's Headscale API key** lives 90 days. Every `update.sh` renews it once fewer than 30 days are left (or when it
+  was made to live longer), restarts the backend onto the new one and then expires the old one; the backend reads the
+  key only at start, so the renewal rides on the restart an update makes anyway. Root updates with each release, so the
+  key is renewed long before it ends; if root has not updated in 60 days, run `bash scripts/root-node/update.sh <the tag
+  it runs>`, which renews the key and restarts even when there is nothing else to do. Run out, the backend's calls to
+  Headscale are refused until that command renews it.
 - **Releases**: `koala-release-watch.timer`, hourly once started, runs `scripts/root-node/release-watch.sh`: it finds
   GitHub's newest published release and, when newer than root's, runs `update.sh` with it.
 - **Root's services**: `nowrinkles.service` (the backend) and `nowrinkles-workers.service` (the host worker, which runs root's work: removals at root, the dependency watch).

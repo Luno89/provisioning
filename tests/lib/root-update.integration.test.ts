@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { spawnScript } from '../coupling/shell-trace.js';
@@ -33,6 +33,9 @@ const PATH_STUBS: Record<string, string[]> = {
     '  *docker-compose.caddy.yml*) ran caddy-up ;;',
     '  *docker-compose.mail.yml*) ran mail-up ;;',
     '  *"caddy reload"*) if fails caddy-reload; then echo "${STUB_CADDY_SAID:-Error: adapting config using caddyfile: unrecognized directive}" >&2; exit 1; fi; echo "docker:caddy-reload@$(which)" >> "$STUB_DIR/calls" ;;',
+    '  *"apikeys list"*) echo "${STUB_APIKEYS:-[]}" ;;',
+    '  *"apikeys create"*) ran apikey-create; echo "hskey-api-NEWNEWNEWNEW-newsecret" ;;',
+    '  *"apikeys expire"*) ran apikey-expire "$7" ;;',
     '  "tag "*) ran tag "$3" ;;',
     '  "push "*) ran push "${!#}" ;;',
     '  *) ran "docker $*" ;;',
@@ -86,6 +89,7 @@ function freshRoot(): Root {
   for (const [name, body] of Object.entries(REPO_STUBS)) executable(join(repo, 'scripts/root-node', name), stub(name, body));
   writeFileSync(join(repo, 'scripts/root-node/root-settings.sh'), 'ensure_root_settings() { return 0; }\n');
   copyFileSync(join(ROOT_NODE, 'listening.sh'), join(repo, 'scripts/root-node/listening.sh'));
+  copyFileSync(join(ROOT_NODE, 'headscale-key.sh'), join(repo, 'scripts/root-node/headscale-key.sh'));
   executable(join(repo, 'scripts/root-node/dns.ts'), '');
   writeFileSync(join(repo, 'scripts/fix-dnd-kit-hoisting.js'), '');
   writeFileSync(join(repo, '.gitignore'), '.env\napps/backend/.env\n');
@@ -145,6 +149,49 @@ describe('update.sh moving root onto a signed release', () => {
     const root = freshRoot();
     const ran = update(root, { STUB_LISTENING: '5000=127.0.0.1:5000 7233=127.0.0.1:7233 5001=100.64.0.1:5001' });
     expect(ran.status, ran.out).toBe(0);
+  });
+
+  const expiring = (days: number) => JSON.stringify([{ id: 7, prefix: 'hskey-api-OLDOLDOLDOLD-***', expiration: { seconds: Math.floor(Date.now() / 1000) + days * 86_400 } }]);
+  const withKey = (root: Root): void => writeFileSync(join(root.repo, 'apps/backend/.env'), `${readFileSync(join(root.repo, 'apps/backend/.env'), 'utf8')}HEADSCALE_API_KEY=hskey-api-OLDOLDOLDOLD-oldsecret\n`, { mode: 0o600 });
+
+  it('renews root\'s Headscale key before restarting onto the release when fewer than 30 of its days are left, and expires the old one only once root says it is ready', () => {
+    const root = freshRoot();
+    withKey(root);
+    const ran = update(root, { STUB_APIKEYS: expiring(10) });
+    expect(ran.status, ran.out).toBe(0);
+    const at = (call: string) => ran.calls.indexOf(call);
+    expect(at('docker:apikey-create@new')).toBeGreaterThan(-1);
+    expect(at('docker:apikey-create@new')).toBeLessThan(at('systemctl:restart-nowrinkles@new'));
+    expect(at('docker:apikey-expire 7@new')).toBeGreaterThan(at('ready:new'));
+    expect(ran.backendEnv).toContain('HEADSCALE_API_KEY=hskey-api-NEWNEWNEWNEW-newsecret');
+    expect(ran.out).not.toContain('newsecret');
+  });
+
+  it('keeps root\'s Headscale key while more than 30 of its 90 days are left', () => {
+    const root = freshRoot();
+    withKey(root);
+    const ran = update(root, { STUB_APIKEYS: expiring(60) });
+    expect(ran.status, ran.out).toBe(0);
+    expect(ran.calls.filter((call) => call.startsWith('docker:apikey'))).toEqual([]);
+    expect(ran.backendEnv).toContain('HEADSCALE_API_KEY=hskey-api-OLDOLDOLDOLD-oldsecret');
+  });
+
+  it('leaves the old Headscale key working when root does not come back ready and moves back', () => {
+    const root = freshRoot();
+    withKey(root);
+    const ran = update(root, { STUB_APIKEYS: expiring(10), STUB_FAIL_NEW: 'ready' });
+    expect(ran.status).toBe(1);
+    expect(ran.calls.filter((call) => call.startsWith('docker:apikey-expire'))).toEqual([]);
+  });
+
+  it('renews root\'s Headscale key, restarting for it, when root is already on the release named and has nothing else to do', () => {
+    const root = freshRoot();
+    expect(update(root, { STUB_APIKEYS: expiring(60) }).status).toBe(0);
+    rmSync(join(root.stubs, 'calls'));
+    withKey(root);
+    const ran = update(root, { STUB_APIKEYS: expiring(10), STUB_PUBLISHED: root.next.slice(0, 12) });
+    expect(ran.status, ran.out).toBe(0);
+    expect(ran.calls.filter((call) => /apikey|restart|ready/.test(call))).toEqual(['docker:apikey-create@new', 'systemctl:restart-nowrinkles@new', 'ready:new', 'docker:apikey-expire 7@new']);
   });
 
   it('refuses the release, and moves root back, when the image under its tag in root\'s registry carries no attestation', () => {

@@ -265,9 +265,12 @@ if ! tailscale ip -4 >/dev/null 2>&1; then
 fi
 ROOT_MESH_IP="$(tailscale ip -4 | head -n1)"
 [ -n "$ROOT_MESH_IP" ] || die "this node did not get a mesh address"
-if ! grep -qE '^HEADSCALE_API_KEY=.+$' "$ENV_FILE"; then
-  set_env HEADSCALE_API_KEY "$(docker exec provisioning-headscale headscale apikeys create --expiration 87600h)"
+. scripts/root-node/headscale-key.sh
+headscale_key_renew "$ENV_FILE" || die "root's Headscale API key could not be made; see above"
+if [ -n "$HEADSCALE_KEY_RETIRE" ] && systemctl is-active --quiet nowrinkles.service; then
+  systemctl restart nowrinkles.service || die "nowrinkles did not restart onto its new Headscale API key"
 fi
+headscale_key_retire || die "the Headscale API key root used before still works until it expires; see above"
 ok "the backend reaches Headscale with its own API key, never through Docker"
 ok "on the mesh as ${ROOT_MESH_IP} (tag:platform)"
 
