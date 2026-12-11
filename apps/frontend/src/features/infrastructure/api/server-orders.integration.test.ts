@@ -1,5 +1,5 @@
 import { describe, expect, expectTypeOf, it } from 'vitest'
-import { type RootSignInProvider, type ServerOrder, cancelServerOrder, checkZones, downloadRecoveryKit, getServerOrder, listRootSignInProviders, listServerOrders, quoteServer, revealSetupCode, revealSshKey } from './server-orders'
+import { type RootSignInProvider, type ServerOrder, cancelServerOrder, checkZones, downloadRecoveryKit, getServerOrder, listRootSignInProviders, listServerOrders, quoteServer, revealSetupCode, revealSshKey, sayKeyInstalled, takeOverServer } from './server-orders'
 import { getVpsCatalog, refreshVpsCatalog } from './vps-catalog'
 import { PASSWORD, startBackend } from '../../../test/backend/site'
 import { DATA_KEY } from '../../../test/backend/machines'
@@ -70,6 +70,7 @@ describe('Host Koala on a server, as its page asks for it', () => {
     await expect(cancelServerOrder('none')).rejects.toMatchObject(missing)
     await expect(revealSetupCode('none')).rejects.toMatchObject(missing)
     await expect(revealSshKey('none')).rejects.toMatchObject(missing)
+    await expect(sayKeyInstalled('none')).rejects.toMatchObject(missing)
   })
 
   it('gives root\'s recovery kit only with the password, then says it was downloaded', async () => {
@@ -88,6 +89,26 @@ describe('Host Koala on a server, as its page asks for it', () => {
     expect(file.fileName).toBe('koala-recovery-kit-koala-root.dev-2026-12-11.json')
     expect(JSON.parse(file.text)).toEqual(kit)
     expect((await getServerOrder('kit-order')).recoveryKit).toBe('downloaded')
+  })
+
+  it('refuses to take over a server not named by its public IPv4 address, saying what to fix', async () => {
+    const ask = { domain: ASK.domain, ingressDomain: ASK.ingressDomain, acmeEmail: ASK.acmeEmail }
+    await expect(takeOverServer({ ...ask, address: ' ' })).rejects.toMatchObject({ response: { status: 400, data: { error: 'Name the server\'s public IPv4 address.' } } })
+    await expect(takeOverServer({ ...ask, address: 'root.koala-root.dev' })).rejects.toMatchObject({ response: { status: 400, data: { error: containing('root.koala-root.dev is not an IPv4 address') } } })
+    await expect(takeOverServer({ ...ask, address: '10.1.2.3' })).rejects.toMatchObject({ response: { status: 400, data: { error: '10.1.2.3 is a private, loopback, mesh or reserved address' } } })
+    expect((await listServerOrders()).filter((order) => order.takeOver)).toEqual([])
+  })
+
+  it('refuses "I ran it" for an order that is not waiting for the command on the server', async () => {
+    const me = await backend.signIn()
+    const order: StoredOrder = {
+      id: 'running-order', ownerId: me.id, provider: 'ovh', purpose: 'root', domain: 'koala-root.dev', ingressDomain: 'koala-people.app', acmeEmail: 'ops@koala-root.dev',
+      dns: { domain: 'cloudflare', ingress: 'porkbun' }, takeOver: { address: '51.68.10.20', hostKey: 'ssh-ed25519 AAAAHOST' }, ip: '51.68.10.20', state: 'ready', workflowId: 'root-node-running-order',
+      createdAt: '2026-12-11T00:00:00.000Z', updatedAt: '2026-12-11T00:00:00.000Z',
+    }
+    await stored!.infrastructure.saveServerOrder(order)
+    await expect(sayKeyInstalled('running-order')).rejects.toMatchObject({ response: { status: 409, data: { error: containing('not waiting for the command on the server') } } })
+    expect((await getServerOrder('running-order')).state).toBe('ready')
   })
 
   it('refuses a zone check that names no zone, or too many', async () => {
