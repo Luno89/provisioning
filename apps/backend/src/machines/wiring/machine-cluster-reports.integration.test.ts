@@ -87,7 +87,7 @@ afterEach(async () => {
 describe('a machine telling Koala about its own cluster', () => {
   it('a machine whose k3s Koala installed shows its cluster, stopped, on its mesh address', async () => {
     await reports(machineWith(true));
-    expect(await until(desk)).toMatchObject({ provider: 'machine', status: 'stopped', machineId: 'desk', ownerId: 'owner-1', meshIp: '100.64.0.7' });
+    expect(await until(desk)).toMatchObject({ status: 'stopped', machineId: 'desk', ownerId: 'owner-1', meshIp: '100.64.0.7' });
   });
 
   it('a machine reporting its GPUs and its size again keeps them on its cluster, read by the agent\'s own readers', async () => {

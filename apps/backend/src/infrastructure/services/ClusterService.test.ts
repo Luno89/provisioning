@@ -10,7 +10,7 @@ import { testClusterAccess } from '../testing/cluster-access.js';
 
 const MASTER = 'cluster-service-test-key';
 const NODES = JSON.stringify({ items: [{ metadata: { labels: {} }, status: { allocatable: { cpu: '8', memory: '32Gi', 'nvidia.com/gpu': '1' } } }] });
-const machine = (id: string, extra: Partial<ClusterMetadata> = {}): ClusterMetadata => ({ id, name: id, provider: 'machine', machineId: id, status: 'stopped', ownerId: 'bo', ...extra });
+const machine = (id: string, extra: Partial<ClusterMetadata> = {}): ClusterMetadata => ({ id, name: id, machineId: id, status: 'stopped', ownerId: 'bo', ...extra });
 
 interface Places { koalaMachineId?: string | undefined; poolName?: string | undefined; root?: boolean | undefined; instanceOwnerId?: string | undefined }
 
@@ -26,15 +26,15 @@ function setup(places: Places = { koalaMachineId: 'desk', instanceOwnerId: 'bo' 
 describe('the cluster this Koala runs in, with the capacity its machine reported', () => {
   it('is its machine\'s record, running while Koala is on it, with the capacity the machine reported, never read from the cluster', async () => {
     const { service, kubectl, db } = setup();
-    await db.infrastructure.saveCluster({ id: 'machine-desk', name: 'desk', provider: 'machine', status: 'stopped', ownerId: 'bo', machineId: 'desk', capacity: { cpuCores: 16, ramGb: 64, gpuCount: 2, gpuVendor: 'nvidia' } });
+    await db.infrastructure.saveCluster({ id: 'machine-desk', name: 'desk', status: 'stopped', ownerId: 'bo', machineId: 'desk', capacity: { cpuCores: 16, ramGb: 64, gpuCount: 2, gpuVendor: 'nvidia' } });
     kubectl.mockResolvedValue(NODES);
-    expect(await service.ownCluster()).toMatchObject({ id: 'machine-desk', name: 'desk', provider: 'machine', status: 'healthy', ownerId: 'bo', capacity: { cpuCores: 16, ramGb: 64, gpuCount: 2, gpuVendor: 'nvidia' } });
+    expect(await service.ownCluster()).toMatchObject({ id: 'machine-desk', name: 'desk', machineId: 'desk', status: 'healthy', ownerId: 'bo', capacity: { cpuCores: 16, ramGb: 64, gpuCount: 2, gpuVendor: 'nvidia' } });
     expect(kubectl).not.toHaveBeenCalled();
   });
 
   it('has no capacity until its machine reports one, rather than one read from the cluster or the host Koala runs on', async () => {
     const { service, kubectl, db } = setup();
-    await db.infrastructure.saveCluster({ id: 'machine-desk', name: 'desk', provider: 'machine', status: 'stopped', ownerId: 'bo', machineId: 'desk' });
+    await db.infrastructure.saveCluster({ id: 'machine-desk', name: 'desk', status: 'stopped', ownerId: 'bo', machineId: 'desk' });
     kubectl.mockResolvedValue(NODES);
     expect((await service.ownCluster())?.capacity).toBeUndefined();
     expect(kubectl).not.toHaveBeenCalled();
@@ -42,18 +42,22 @@ describe('the cluster this Koala runs in, with the capacity its machine reported
 
   it('is its machine\'s cluster, the instance owner\'s, before the machine has reported it', async () => {
     const { service } = setup();
-    expect(await service.ownCluster()).toMatchObject({ id: 'machine-desk', name: 'machine-desk', provider: 'machine', machineId: 'desk', ownerId: 'bo', status: 'healthy' });
+    expect(await service.ownCluster()).toMatchObject({ id: 'machine-desk', name: 'machine-desk', machineId: 'desk', ownerId: 'bo', status: 'healthy' });
   });
 
   it('is its place on Koala\'s servers for a pool instance, the instance owner\'s', async () => {
     const { service } = setup({ poolName: 'bob', instanceOwnerId: 'bo' });
-    expect(await service.ownCluster()).toMatchObject({ id: 'pool-bob', name: 'pool-bob', provider: 'pool', ownerId: 'bo', status: 'healthy' });
+    expect(await service.ownCluster()).toMatchObject({ id: 'pool-bob', name: 'pool-bob', ownerId: 'bo', status: 'healthy' });
+    expect(await service.ownCluster()).not.toHaveProperty('provider');
+    expect(await service.ownCluster()).not.toHaveProperty('machineId');
     expect(service.isKoalasCluster('pool-bob')).toBe(true);
   });
 
   it('is root\'s own on root, nobody\'s', async () => {
     const own = await setup({ root: true }).service.ownCluster();
-    expect(own).toMatchObject({ id: 'root', name: 'root', provider: 'root', status: 'healthy' });
+    expect(own).toMatchObject({ id: 'root', name: 'root', status: 'healthy' });
+    expect(own).not.toHaveProperty('provider');
+    expect(own).not.toHaveProperty('machineId');
     expect(own).not.toHaveProperty('ownerId');
   });
 
@@ -68,8 +72,8 @@ describe('the cluster this Koala runs in, with the capacity its machine reported
 describe('the clusters a person owns', () => {
   it('are the cluster Koala runs in when they own this instance, then their own records, and never someone else\'s', async () => {
     const { service, db } = setup();
-    await db.infrastructure.saveCluster({ id: 'machine-nas', name: 'nas', provider: 'machine', status: 'stopped', ownerId: 'bo', machineId: 'nas' });
-    await db.infrastructure.saveCluster({ id: 'machine-other', name: 'other', provider: 'machine', status: 'stopped', ownerId: 'cy', machineId: 'other' });
+    await db.infrastructure.saveCluster({ id: 'machine-nas', name: 'nas', status: 'stopped', ownerId: 'bo', machineId: 'nas' });
+    await db.infrastructure.saveCluster({ id: 'machine-other', name: 'other', status: 'stopped', ownerId: 'cy', machineId: 'other' });
     expect((await service.clustersOwnedBy('bo')).map((cluster) => cluster.id)).toEqual(['machine-desk', 'machine-nas']);
     expect((await service.clustersOwnedBy('cy')).map((cluster) => cluster.id)).toEqual(['machine-other']);
   });
@@ -96,7 +100,7 @@ describe('getAll', () => {
 });
 
 describe('Koala\'s own cluster when Koala runs on one of the person\'s machines', () => {
-  const desk: ClusterMetadata = { id: 'machine-desk', name: 'desk', provider: 'machine', status: 'stopped', ownerId: 'bo', machineId: 'desk' };
+  const desk: ClusterMetadata = { id: 'machine-desk', name: 'desk', status: 'stopped', ownerId: 'bo', machineId: 'desk' };
 
   it('is that machine\'s cluster, the one record, running while Koala is on it and reached from Koala\'s own pods', async () => {
     const { db, kubectl, service, folder } = setup();
@@ -104,7 +108,7 @@ describe('Koala\'s own cluster when Koala runs on one of the person\'s machines'
     await db.infrastructure.saveCluster(desk);
     await db.infrastructure.saveCluster({ ...desk, id: 'machine-nas', name: 'nas', machineId: 'nas' });
     const own = await service.ownCluster();
-    expect(own).toMatchObject({ id: 'machine-desk', provider: 'machine', status: 'healthy', machineId: 'desk' });
+    expect(own).toMatchObject({ id: 'machine-desk', status: 'healthy', machineId: 'desk' });
     expect((await service.getAll(asPerson('bo'))).map((cluster) => cluster.id)).toEqual(['machine-desk', 'machine-nas']);
     expect((await service.getByIdUnscoped('machine-desk'))?.status).toBe('healthy');
     expect(await service.getByIdUnscoped('provisioning-lunorica')).toBeUndefined();

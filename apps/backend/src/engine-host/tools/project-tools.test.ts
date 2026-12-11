@@ -8,7 +8,7 @@ const RUNS = [
   { id: 'b2', projectId: 'p1', status: 'failed', startedAt: '2026-09-27T02:00:00Z', errorMessage: 'npm ci failed' },
   { id: 'b1', projectId: 'p1', status: 'succeeded', imageTag: 'reg/billing:abc', commitSha: 'abcdef123', startedAt: '2026-09-27T01:00:00Z' },
 ] as unknown as PipelineRunMetadata[];
-const CLUSTERS = [{ id: 'machine-koala', name: 'koala', provider: 'machine', machineId: 'koala', status: 'healthy', ownerId: 'u1' }] as ClusterMetadata[];
+const CLUSTERS = [{ id: 'machine-koala', name: 'koala', machineId: 'koala', status: 'healthy', ownerId: 'u1' }] as ClusterMetadata[];
 
 function tools() {
   const proposals: ActionProposal[] = [];

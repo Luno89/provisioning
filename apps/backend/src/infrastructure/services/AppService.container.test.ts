@@ -21,7 +21,7 @@ const WORLD = namespaces.name('world');
 const SHOP = namespaces.name('shop');
 
 const machine = (id: string, status: ClusterMetadata['status']): ClusterMetadata =>
-  ({ id, name: id, provider: 'machine', machineId: id, status, ownerId: 'bo', createdAt: 't', kubeconfigEnc: encryptValue(k3s.admin, KEY) }) as ClusterMetadata;
+  ({ id, name: id, machineId: id, status, ownerId: 'bo', createdAt: 't', kubeconfigEnc: encryptValue(k3s.admin, KEY) }) as ClusterMetadata;
 const accessOver = (db: Awaited<ReturnType<typeof testDatabase>>): ClusterAccess =>
   new ClusterAccess({ clusters: db.infrastructure, here: { koalaMachineId: 'dev1', root: false }, folder: mkdtempSync(join(tmpdir(), 'koala-apps-')), processes: nodeProcesses, streams: nodeStreams, tools: KUBE_TOOLS, dataKey: KEY });
 

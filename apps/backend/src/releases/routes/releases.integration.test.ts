@@ -137,7 +137,7 @@ function harness(state: keyof typeof worlds) {
     });
     const { db } = h;
     await db.projects.saveGiteaAccount(account);
-    await db.infrastructure.saveCluster({ id: 'c1', name: 'dev', provider: 'machine', machineId: 'dev', status: 'healthy', ownerId: TEST_USER.id } as ClusterMetadata);
+    await db.infrastructure.saveCluster({ id: 'c1', name: 'dev', machineId: 'dev', status: 'healthy', ownerId: TEST_USER.id } as ClusterMetadata);
     const project: ProjectMetadata = { id: 'p1', name: 'Shop', ownerId: TEST_USER.id, appType: 'gitapp', giteaOwner: owner, giteaRepo: 'shop', targetClusterId: 'c1', releaseName: 'shop-1a2b3c', requiredSecrets: [{ key: 'ODOO_ADMIN_PASSWORD', source: 'generated' }], createdAt: 'then' };
     const world = worlds[state]!();
     await db.projects.saveProject({ ...project, ...world.project });

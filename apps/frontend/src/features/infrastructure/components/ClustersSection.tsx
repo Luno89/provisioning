@@ -40,7 +40,7 @@ export function ClustersSection() {
                   {health?.own ? <Shield size={13} className="shrink-0 text-purple-300" /> : <Cloud size={13} className="shrink-0 text-blue-300" />}
                   {cluster.name}
                 </a>
-                <div className="text-[10px] uppercase tracking-wide text-slate-500">{cluster.provider}{health?.own ? ' · this Koala runs here' : ''}</div>
+                <div className="text-[10px] uppercase tracking-wide text-slate-500">{[cluster.machineId !== undefined ? 'machine' : undefined, health?.own ? 'this Koala runs here' : undefined].filter(Boolean).join(' · ')}</div>
               </div>
               {health ? <StateBadge state={health.state} /> : <span className="text-[11px] text-slate-400">{cluster.status}</span>}
             </div>

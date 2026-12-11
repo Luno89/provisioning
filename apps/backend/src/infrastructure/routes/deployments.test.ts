@@ -313,7 +313,7 @@ describe('changing a deployment', () => {
   it('decides a change to a model server\'s GPUs against what its machine reports, as a deploy is, and syncs only what it allows', async () => {
     const { appService, clusterService, temporalBridge, call } = setup();
     appService.getById.mockResolvedValue(deployment({ appType: 'vllm', vllmGpuCount: 1, clusterId: 'machine-desk' }));
-    clusterService.getById.mockResolvedValue({ id: 'machine-desk', name: 'desk', provider: 'machine', gpus: [{ vendor: 'nvidia', model: 'RTX 3090', memoryMiB: 24576, count: 2, runtime: true }] } as never);
+    clusterService.getById.mockResolvedValue({ id: 'machine-desk', name: 'desk', machineId: 'desk', gpus: [{ vendor: 'nvidia', model: 'RTX 3090', memoryMiB: 24576, count: 2, runtime: true }] } as never);
     temporalBridge.updateConfigAndSync.mockResolvedValue(deal('w5'));
     expect((await call('/d1/config', 'PATCH', { vllmGpuCount: 4 })).data).toEqual({ error: 'This app asks for 4 NVIDIA GPUs, and desk has 2 NVIDIA GPUs. Ask for 2 or fewer.' });
     expect((await call('/d1/config', 'PATCH', { vllmGpuCount: 0 })).data).toEqual({ error: 'Say how many GPUs vLLM uses: 1 or more. Koala runs no model on CPU.' });
@@ -427,7 +427,7 @@ describe('a TabbyAPI deployment\'s resource plan', () => {
 
   it('budgets against the memory the cluster\'s machine reported', async () => {
     const { clusterService, call } = tabby();
-    clusterService.getById.mockResolvedValue({ id: 'c1', name: 'desk', provider: 'machine', status: 'stopped', capacity: { cpuCores: 4, ramGb: 4 } });
+    clusterService.getById.mockResolvedValue({ id: 'c1', name: 'desk', machineId: 'desk', status: 'stopped', capacity: { cpuCores: 4, ramGb: 4 } });
     const answer = await call('/d1/resource-plan');
     expect(answer.data).toMatchObject({ applicable: true, cpuLimit: '10' });
     expect((answer.data as { refusal?: string }).refusal).toMatch(/allocatable/);
@@ -435,7 +435,7 @@ describe('a TabbyAPI deployment\'s resource plan', () => {
 
   it('says it did not check the plan against the machine when its machine has not said how much memory it has, and refuses nothing', async () => {
     const { clusterService, call } = tabby();
-    clusterService.getById.mockResolvedValue({ id: 'c1', name: 'desk', provider: 'machine', status: 'stopped' });
+    clusterService.getById.mockResolvedValue({ id: 'c1', name: 'desk', machineId: 'desk', status: 'stopped' });
     const answer = await call('/d1/resource-plan');
     expect(answer.data).toMatchObject({ applicable: true, unbudgeted: expect.stringMatching(/^desk has not said how much memory it has/) as unknown });
     expect((answer.data as { refusal?: string }).refusal).toBeUndefined();

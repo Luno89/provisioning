@@ -31,7 +31,7 @@ const deps = (): ProjectRemovalDeps => ({
   files: new FileService({ files: stored().files, shares: db.files }),
   memoryIndex: indexingFrom(standIn.reach),
   apps: {
-    clusterById: async (id) => (id === 'system' ? { id: 'system', name: 'koala', provider: 'machine', machineId: 'koala', status: 'running' } as never : undefined),
+    clusterById: async (id) => (id === 'system' ? { id: 'system', name: 'koala', machineId: 'koala', status: 'running' } as never : undefined),
     handOver: async (clusterId: string) => ({ clusterId, reach: { clusterId, kind: 'koala' as const } }),
     logFile: () => '/logs/destroy.log',
     taskQueue: 'cluster-ops-queue',

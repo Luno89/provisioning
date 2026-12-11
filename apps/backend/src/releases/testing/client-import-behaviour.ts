@@ -31,7 +31,7 @@ async function setUp(db: Database, over: World = {}) {
   const deps: ClientImportDeps = {
     projects: () => db.projects.getProjects(),
     saveProject: (patch) => db.projects.saveProjectInfo(patch),
-    clusterById: async () => ({ id: 'c1', name: 'system', provider: 'k3d' }) as never,
+    clusterById: async () => ({ id: 'c1', name: 'system' }) as never,
     adapterOf: async () => ({ id: 'odoo', ...(over.restore === false ? {} : { restore: async () => undefined }) }) as unknown as SlotAdapter,
     cluster,
     odooVersion: async () => '20.0',

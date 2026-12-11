@@ -22,7 +22,7 @@ const ADMIN = 'apiVersion: v1\nkind: Config\nclusters: []\n';
 const OK = { code: 0, stdout: 'ok', stderr: '' };
 
 const cluster = (overrides: Partial<ClusterMetadata>): ClusterMetadata =>
-  ({ id: 'machine-dev2', name: 'machine-dev2', provider: 'machine', machineId: 'dev2', status: 'healthy', ownerId: 'owner', createdAt: 't', ...overrides }) as ClusterMetadata;
+  ({ id: 'machine-dev2', name: 'machine-dev2', machineId: 'dev2', status: 'healthy', ownerId: 'owner', createdAt: 't', ...overrides }) as ClusterMetadata;
 
 function hearing(): { heard: string[]; dependencies: DependencyReporter } {
   const heard: string[] = [];
@@ -63,7 +63,7 @@ describe('ClusterAccess: how to reach a cluster, worked out where the records ar
   });
 
   it('refuses, saying why, a stopped machine, another kind of cluster, one it has no record of, and anything without the records or the key', async () => {
-    const { access } = await door({}, [cluster({ status: 'stopped' }), cluster({ id: 'old', name: 'old', provider: 'k3d' as never })]);
+    const { access } = await door({}, [cluster({ status: 'stopped' }), { id: 'old', name: 'old', status: 'healthy', ownerId: 'owner', createdAt: 't' }]);
     await expect(access.reach('machine-dev2')).rejects.toMatchObject({ name: 'ClusterUnreachable', why: 'stopped', message: 'machine-dev2 is stopped until something runs on it' });
     await expect(access.reach('old')).rejects.toMatchObject({ why: 'other-kind' });
     await expect(access.reach('nowhere')).rejects.toMatchObject({ why: 'unknown' });
@@ -130,7 +130,7 @@ describe('ClusterAccess: what a workflow is handed', () => {
   });
 
   it('hands over anything else as its reach, and refuses what cannot be reached with why', async () => {
-    const { access } = await door({ here: { root: true }, rootKubeconfig: '/etc/koala/root.yaml' }, [{ id: 'old', name: 'old', provider: 'k3d' as never, status: 'healthy', ownerId: 'owner', createdAt: 't' }]);
+    const { access } = await door({ here: { root: true }, rootKubeconfig: '/etc/koala/root.yaml' }, [{ id: 'old', name: 'old', status: 'healthy', ownerId: 'owner', createdAt: 't' }]);
     expect(await access.handOver('root')).toEqual({ clusterId: 'root', reach: { clusterId: 'root', kind: 'root' } });
     await expect(access.handOver('old')).rejects.toMatchObject({ name: 'ClusterUnreachable', why: 'other-kind' });
   });

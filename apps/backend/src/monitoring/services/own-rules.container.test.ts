@@ -56,7 +56,7 @@ interface Watched { access: ClusterAccess; home: ClusterMetadata; watch: AlertWa
 
 async function watched(id: string, given: { instanceAlerts?: boolean } = {}): Promise<Watched> {
   const db = await testDatabase();
-  const home = { id, name: id, provider: 'machine', machineId: id, status: 'healthy', ownerId: 'bo', createdAt: 't', kubeconfigEnc: encryptValue(k3s.admin, KEY) } as ClusterMetadata;
+  const home = { id, name: id, machineId: id, status: 'healthy', ownerId: 'bo', createdAt: 't', kubeconfigEnc: encryptValue(k3s.admin, KEY) } as ClusterMetadata;
   await db.infrastructure.saveCluster(home);
   const access = new ClusterAccess({ clusters: db.infrastructure, here: { koalaMachineId: 'elsewhere', root: false }, folder: mkdtempSync(join(tmpdir(), 'koala-own-rules-watch-')), processes: nodeProcesses, streams: nodeStreams, tools: KUBE_TOOLS, dataKey: KEY, chartSources: sources.url });
   const prom = await prometheusStandIn();
@@ -77,7 +77,7 @@ async function watched(id: string, given: { instanceAlerts?: boolean } = {}): Pr
 describe('the alerts a Koala sets on the cluster it runs in, applied to a real cluster', () => {
   it('on an instance, writes its workers\' rules into that cluster\'s monitoring namespace, rule by rule', async () => {
     const db = await testDatabase();
-    const home = { id: 'machine-home', name: 'home', provider: 'machine', machineId: 'home', status: 'healthy', ownerId: 'bo', createdAt: 't', kubeconfigEnc: encryptValue(k3s.admin, KEY) } as ClusterMetadata;
+    const home = { id: 'machine-home', name: 'home', machineId: 'home', status: 'healthy', ownerId: 'bo', createdAt: 't', kubeconfigEnc: encryptValue(k3s.admin, KEY) } as ClusterMetadata;
     await db.infrastructure.saveCluster(home);
     const access = new ClusterAccess({ clusters: db.infrastructure, here: { koalaMachineId: 'elsewhere', root: false }, folder: mkdtempSync(join(tmpdir(), 'koala-own-rules-')), processes: nodeProcesses, streams: nodeStreams, tools: KUBE_TOOLS, dataKey: KEY });
     await access.apply(home.id, RULE_TYPE);

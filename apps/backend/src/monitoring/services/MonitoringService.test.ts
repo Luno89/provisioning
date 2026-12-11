@@ -15,8 +15,8 @@ const NOW = new Date('2026-10-17T12:00:00Z');
 const ME = principalOf({ id: 'me' }, { role: 'instance', instanceOwnerId: 'me' });
 const SOMEONE = asPerson('someone');
 
-const koalas: ClusterMetadata = { id: 'machine-koala', name: 'koala', provider: 'machine', machineId: 'koala', status: 'healthy', ownerId: 'me' } as ClusterMetadata;
-const remote: ClusterMetadata = { id: 'c-remote', name: 'shop-box', provider: 'machine', machineId: 'shop-box', status: 'healthy', ownerId: 'me' } as ClusterMetadata;
+const koalas: ClusterMetadata = { id: 'machine-koala', name: 'koala', machineId: 'koala', status: 'healthy', ownerId: 'me' } as ClusterMetadata;
+const remote: ClusterMetadata = { id: 'c-remote', name: 'shop-box', machineId: 'shop-box', status: 'healthy', ownerId: 'me' } as ClusterMetadata;
 
 const dep = (fields: Partial<DeploymentMetadata> & { id: string; name: string }): DeploymentMetadata =>
   ({ clusterId: koalas.id, strategy: 'native', appType: 'audiobookshelf', ownerId: 'me', status: 'running', createdAt: 'then', ...fields }) as DeploymentMetadata;
@@ -113,7 +113,7 @@ beforeEach(() => {
 
 describe('the overview', () => {
   it('says an app waits for its machine while the machine is offline, and only then', async () => {
-    const desk = { id: 'machine-desk', name: 'desk', provider: 'machine', status: 'stopped', machineId: 'desk', ownerId: 'me' } as ClusterMetadata;
+    const desk = { id: 'machine-desk', name: 'desk', status: 'stopped', machineId: 'desk', ownerId: 'me' } as ClusterMetadata;
     await db.infrastructure.saveCluster(desk);
     await db.infrastructure.saveDeploymentInfo(dep({ id: 'notes', name: 'Notes', namespace: 'notes', clusterId: desk.id, status: 'deploying' }));
     let online = false;
@@ -126,7 +126,7 @@ describe('the overview', () => {
   });
 
   it('shows a machine\'s cluster at rest as stopped, reads it for no alerts, and leaves it out of what needs attention', async () => {
-    const resting = { id: 'machine-desk', name: 'desk', provider: 'machine', status: 'stopped', machineId: 'desk', ownerId: 'me' } as ClusterMetadata;
+    const resting = { id: 'machine-desk', name: 'desk', status: 'stopped', machineId: 'desk', ownerId: 'me' } as ClusterMetadata;
     await db.infrastructure.saveCluster(resting);
     const overview = await monitoring.overview(ME);
     expect(overview.clusters.find((row) => row.id === 'machine-desk')).toMatchObject({ state: 'stopped', reasons: ['its machine stops it while nothing runs on it'] });
@@ -366,7 +366,7 @@ describe('which clusters are read', () => {
   });
 
   it('shows root\'s own cluster, which nobody owns, to root\'s operators and to nobody else, on root alone', async () => {
-    const root = { id: 'root', name: 'root', provider: 'root', status: 'healthy' } as ClusterMetadata;
+    const root = { id: 'root', name: 'root', status: 'healthy' } as ClusterMetadata;
     monitoring = new MonitoringService({ ...deps(), ownCluster: async () => root, ownClusterId: () => root.id, rootAlerts: true });
     const operator = principalOf({ id: 'op', roles: ['operator'] }, { role: 'root' });
     expect((await monitoring.clustersOf(operator)).map((cluster) => cluster.id)).toEqual(['root']);
@@ -387,7 +387,7 @@ describe('which clusters are read', () => {
 });
 
 describe('a machine\'s cluster, which sends to the Prometheus of the cluster Koala runs in', () => {
-  const desk = { id: 'machine-desk', name: 'desk', provider: 'machine', status: 'healthy', machineId: 'desk', ownerId: 'me' } as ClusterMetadata;
+  const desk = { id: 'machine-desk', name: 'desk', status: 'healthy', machineId: 'desk', ownerId: 'me' } as ClusterMetadata;
   const onDesk = (query: string | undefined, value: number) => { if (query) prom.answers.set(inCluster(query, desk.id), [{ metric: {}, value }]); };
 
   beforeEach(async () => {
@@ -452,7 +452,7 @@ describe('the Prometheus of the cluster Koala runs in taking what machines send'
 
 describe('Koala\'s own cluster when Koala runs on a machine', () => {
   const onOwn = (query: string | undefined, value: number) => prom.set(query, value);
-  const own = { id: 'machine-home', name: 'home', provider: 'machine', status: 'healthy', machineId: 'home', ownerId: 'me' } as ClusterMetadata;
+  const own = { id: 'machine-home', name: 'home', status: 'healthy', machineId: 'home', ownerId: 'me' } as ClusterMetadata;
 
   it('keeps its own history and reads its own series, never sending itself to itself', async () => {
     monitoring = new MonitoringService({ ...deps(), ownCluster: async () => own, ownClusterId: () => own.id, prometheus: async () => prom.client });

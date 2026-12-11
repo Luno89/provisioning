@@ -11,7 +11,7 @@ describe('records nobody owned', () => {
     await db.accounts.saveUser(person('op', '2026-02-01', true));
     await db.projects.saveProjectInfo({ id: 'legacy', name: 'Legacy', createdAt: 't' } as never);
     await db.projects.saveProjectInfo({ id: 'mine', name: 'Mine', ownerId: 'old', createdAt: 't' } as never);
-    await db.infrastructure.saveCluster({ id: 'c', name: 'c', provider: 'k3d', status: 'healthy' } as never);
+    await db.infrastructure.saveCluster({ id: 'c', name: 'c', status: 'healthy' } as never);
 
     expect(await ownUnownedProjects(db, { role: 'root' })).toEqual({ owned: 1 });
     expect(await migrateLegacyOwnership(db, { role: 'root' }, '2026-11-17T00:00:00.000Z')).toEqual({ owned: 1 });
@@ -38,7 +38,7 @@ describe('records nobody owned', () => {
     await db.accounts.saveUser(person('young', '2026-03-01'));
     await db.accounts.saveUser(person('old', '2026-01-01'));
     await db.projects.saveProjectInfo({ id: 'legacy', name: 'Legacy', createdAt: 't' } as never);
-    await db.infrastructure.saveCluster({ id: 'c', name: 'c', provider: 'machine', status: 'stopped' } as never);
+    await db.infrastructure.saveCluster({ id: 'c', name: 'c', machineId: 'c', status: 'stopped' } as never);
     expect(await ownUnownedProjects(db, { role: 'root' })).toEqual({ owned: 0, left: 1 });
     expect(await migrateLegacyOwnership(db, { role: 'root' }, '2026-11-17T00:00:00.000Z')).toEqual({ owned: 0, left: 1 });
     expect((await db.accounts.getUserById('old'))?.roles).toBeUndefined();
@@ -51,9 +51,9 @@ describe('records nobody owned', () => {
   it('gives clusters and apps with no owner to the operator once, and a later start changes nothing', async () => {
     const db = await testDatabase();
     await db.accounts.saveUser(person('op', '2026-02-01', true));
-    await db.infrastructure.saveCluster({ id: 'c', name: 'c', provider: 'machine', status: 'stopped' } as never);
+    await db.infrastructure.saveCluster({ id: 'c', name: 'c', machineId: 'c', status: 'stopped' } as never);
     expect(await migrateLegacyOwnership(db, { role: 'root' }, '2026-11-17T00:00:00.000Z')).toEqual({ owned: 1 });
-    await db.infrastructure.saveCluster({ id: 'later', name: 'later', provider: 'machine', status: 'stopped' } as never);
+    await db.infrastructure.saveCluster({ id: 'later', name: 'later', machineId: 'later', status: 'stopped' } as never);
     expect(await migrateLegacyOwnership(db, { role: 'root' }, '2026-11-18T00:00:00.000Z')).toEqual({});
     expect((await db.infrastructure.getClusters()).find((cluster) => cluster.id === 'later')?.ownerId).toBeUndefined();
     await db.close();

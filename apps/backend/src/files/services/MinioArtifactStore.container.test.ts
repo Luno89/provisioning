@@ -20,7 +20,7 @@ describe('reaching a person\'s MinIO from Koala\'s own cluster', () => {
   it('finds it by its service name on Koala\'s own cluster, and at the mesh address and S3 node port on another machine, reading the real Service', async () => {
     const db = await testDatabase();
     const namespace = STORE;
-    await db.infrastructure.saveCluster({ id: 'machine-desk', name: 'desk', provider: 'machine', machineId: 'desk', status: 'healthy', ownerId: 'bo', createdAt: 't', meshIp: '100.64.0.7', kubeconfigEnc: encryptValue(k3s.admin, KEY) } as ClusterMetadata);
+    await db.infrastructure.saveCluster({ id: 'machine-desk', name: 'desk', machineId: 'desk', status: 'healthy', ownerId: 'bo', createdAt: 't', meshIp: '100.64.0.7', kubeconfigEnc: encryptValue(k3s.admin, KEY) } as ClusterMetadata);
     const access = new ClusterAccess({ clusters: db.infrastructure, here: { koalaMachineId: 'dev1', root: false }, folder: mkdtempSync(join(tmpdir(), 'koala-minio-')), processes: nodeProcesses, streams: nodeStreams, tools: KUBE_TOOLS, dataKey: KEY, serviceAccount: k3s.account });
     await access.kubectl('machine-desk', ['create', 'namespace', namespace]);
     await access.kubectl('machine-desk', ['create', 'service', 'nodeport', 'minio', '-n', namespace, '--tcp=9000:9000', '--tcp=9001:9001']);

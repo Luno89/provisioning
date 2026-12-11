@@ -9,7 +9,7 @@ const OWNER = 'owner-1';
 const KEY = 'build-token-key' as never;
 
 const cluster = (id: string, status: ClusterMetadata['status'] = 'healthy') =>
-  ({ id, name: id, provider: 'machine', machineId: id, status, ownerId: OWNER, kubeconfigEnc: encryptValue(`server: https://${id}.mesh:6443`, KEY) }) as ClusterMetadata;
+  ({ id, name: id, machineId: id, status, ownerId: OWNER, kubeconfigEnc: encryptValue(`server: https://${id}.mesh:6443`, KEY) }) as ClusterMetadata;
 const app = (name: string, appType: string, clusterId = 'system', extra: Partial<DeploymentMetadata> = {}) =>
   ({ id: name, name, appType, clusterId, strategy: 'helm', status: 'running', ownerId: OWNER, namespace: `${name}-abc123`, ...extra }) as DeploymentMetadata;
 

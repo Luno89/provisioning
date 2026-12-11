@@ -7,12 +7,9 @@ import type { AgentUpdateReport, MachineAgent, ManualMachineAgent } from '../../
 export type Mounts = { use(path: string, router: Router): unknown };
 export type PartialInfo<T> = { [K in keyof T]?: T[K] | undefined };
 
-export type ClusterProviderName = 'machine' | 'pool' | 'root';
-
 export interface ClusterMetadata {
   id: string;
   name: string;
-  provider: ClusterProviderName;
   status: 'healthy' | 'stopped' | 'offline';
   lastLogPath?: string;
   temporalWorkflowId?: string;

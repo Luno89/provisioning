@@ -22,8 +22,8 @@ let access: ClusterAccess;
 
 beforeAll(async () => {
   const db = await testDatabase();
-  await db.infrastructure.saveCluster({ id: CLUSTER, name: CLUSTER, provider: 'machine', machineId: 'logs', status: 'healthy', ownerId: 'bo', createdAt: 't', kubeconfigEnc: encryptValue(k3s.admin, KEY) } as ClusterMetadata);
-  await db.infrastructure.saveCluster({ id: 'machine-resting', name: 'machine-resting', provider: 'machine', machineId: 'resting', status: 'stopped', ownerId: 'bo', createdAt: 't' } as ClusterMetadata);
+  await db.infrastructure.saveCluster({ id: CLUSTER, name: CLUSTER, machineId: 'logs', status: 'healthy', ownerId: 'bo', createdAt: 't', kubeconfigEnc: encryptValue(k3s.admin, KEY) } as ClusterMetadata);
+  await db.infrastructure.saveCluster({ id: 'machine-resting', name: 'machine-resting', machineId: 'resting', status: 'stopped', ownerId: 'bo', createdAt: 't' } as ClusterMetadata);
   access = new ClusterAccess({ clusters: db.infrastructure, here: { koalaMachineId: 'elsewhere', root: false }, folder: mkdtempSync(join(tmpdir(), 'koala-pod-logs-')), processes: nodeProcesses, streams: nodeStreams, tools: KUBE_TOOLS, dataKey: KEY });
   await access.kubectl(CLUSTER, ['create', 'namespace', NAMESPACE]);
   await access.kubectl(CLUSTER, ['run', 'shop-0', '-n', NAMESPACE, '--image=busybox:1.37', '--restart=Never', '--command', '--', 'sh', '-c', 'echo first; while true; do echo tick; sleep 1; done']);

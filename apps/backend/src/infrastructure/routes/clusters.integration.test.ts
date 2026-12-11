@@ -88,8 +88,8 @@ interface MountOptions {
 
 const seedOwnCluster = async (db: Database) => {
   const sealed = encryptValue('apiVersion: v1\nkind: Config\n', KEY);
-  await db.infrastructure.saveCluster({ id: 'c1', name: 'dev', provider: 'machine', machineId: 'desk', status: 'healthy', ownerId: TEST_USER.id, kubeconfigEnc: sealed } as ClusterMetadata);
-  await db.infrastructure.saveCluster({ id: 'someone-elses', name: 'theirs', provider: 'machine', machineId: 'nas', status: 'healthy', ownerId: 'someone-else', kubeconfigEnc: sealed } as ClusterMetadata);
+  await db.infrastructure.saveCluster({ id: 'c1', name: 'dev', machineId: 'desk', status: 'healthy', ownerId: TEST_USER.id, kubeconfigEnc: sealed } as ClusterMetadata);
+  await db.infrastructure.saveCluster({ id: 'someone-elses', name: 'theirs', machineId: 'nas', status: 'healthy', ownerId: 'someone-else', kubeconfigEnc: sealed } as ClusterMetadata);
 };
 
 const mount = async (options: MountOptions = {}): Promise<Mounted> => {

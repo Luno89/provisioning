@@ -56,7 +56,7 @@ const setup = (d: Deployment = deployment(), initialTab: Parameters<typeof AppDa
         target={{ type: 'app', id: d.id }}
         deployment={d}
         deployments={[d]}
-        clusters={[{ id: 'c1', name: 'dev', provider: 'machine', status: 'healthy' }]}
+        clusters={[{ id: 'c1', name: 'dev', machineId: 'dev', status: 'healthy' }]}
         cluster={null}
         initialTab={initialTab}
         onClose={onClose}
@@ -182,7 +182,7 @@ describe('vLLM\'s tool calling in an app\'s settings', () => {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const shown = (d: Deployment) => (
       <QueryClientProvider client={qc}>
-        <AppDashboard target={{ type: 'app', id: d.id }} deployment={d} deployments={[first, second]} clusters={[{ id: 'c1', name: 'dev', provider: 'machine', status: 'healthy' }]} cluster={null} initialTab="storage" onClose={vi.fn()} />
+        <AppDashboard target={{ type: 'app', id: d.id }} deployment={d} deployments={[first, second]} clusters={[{ id: 'c1', name: 'dev', machineId: 'dev', status: 'healthy' }]} cluster={null} initialTab="storage" onClose={vi.fn()} />
       </QueryClientProvider>
     );
     const { rerender } = render(shown(first));

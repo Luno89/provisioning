@@ -10,7 +10,7 @@ import { metricsOf } from './MonitoringService.js';
 import { prometheusStandIn } from '../testing/prometheus-stand-in.js';
 
 const ME = principalOf({ id: 'me' }, { role: 'instance', instanceOwnerId: 'me' });
-const koalas = { id: 'machine-koala', name: 'koala', provider: 'machine', machineId: 'koala', status: 'healthy', ownerId: 'me' } as ClusterMetadata;
+const koalas = { id: 'machine-koala', name: 'koala', machineId: 'koala', status: 'healthy', ownerId: 'me' } as ClusterMetadata;
 const books = { id: 'books', name: 'Books', namespace: 'books', clusterId: koalas.id, strategy: 'native', appType: 'audiobookshelf', ownerId: 'me', status: 'running', createdAt: 'then' } as DeploymentMetadata;
 const down: PromAlert = { labels: { alertname: 'AppProbeDown', namespace: 'books' }, state: 'firing', activeAt: '2026-10-17T11:58:00Z' };
 

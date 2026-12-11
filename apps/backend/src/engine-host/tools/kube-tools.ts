@@ -104,7 +104,7 @@ export function createKubeTools(options: { access: KubeAccess; now?: (() => stri
       const lines = clusters.map((cluster) => {
         const capacity = cluster.capacity ? `, ${cluster.capacity.cpuCores} cores, ${cluster.capacity.ramGb} GB` : '';
         const gpu = cluster.capacity?.gpuCount ? `, ${cluster.capacity.gpuCount} ${cluster.capacity.gpuVendor ?? ''} GPU` : '';
-        const head = `- ${cluster.name} (${cluster.id === access.ownClusterId() ? 'the cluster this Koala runs in' : cluster.provider}, ${cluster.status}${capacity}${gpu})`;
+        const head = `- ${cluster.name} (${cluster.id === access.ownClusterId() ? 'the cluster this Koala runs in' : cluster.machineId ? 'machine' : 'no machine\'s'}, ${cluster.status}${capacity}${gpu})`;
         const onIt = deployments.filter((deployment) => deployment.clusterId === cluster.id || deployment.clusterId === cluster.name);
         const apps = onIt.map((deployment) => {
           const why = deployment.record.healthReason ? ` — ${deployment.record.healthReason}` : '';

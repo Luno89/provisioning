@@ -25,7 +25,7 @@ const adapter = fakeSlotAdapter(act);
 
 const input: ReleaseRunInput = {
   ownerId: 'bo', projectId: 'p1', adapter: 'fake',
-  target: { clusterId: 'machine-dev', clusterName: 'dev', provider: 'machine', namespace: 'shop', release: 'shop' },
+  target: { clusterId: 'machine-dev', clusterName: 'dev', namespace: 'shop', release: 'shop' },
   host: 'shop.apps.local', previewHost: 'shop-preview.apps.local',
   build: { releaseId: 'r2', image: 'reg/shop:two', source: { owner: 'bo', repo: 'shop', commit: 'two' } },
 };

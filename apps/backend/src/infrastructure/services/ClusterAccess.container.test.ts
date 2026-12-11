@@ -24,7 +24,7 @@ beforeAll(async () => {
 afterAll(async () => { await namespaces.removeAll(); });
 
 const machine = (overrides: Partial<ClusterMetadata>): ClusterMetadata =>
-  ({ name: overrides.id, provider: 'machine', status: 'healthy', ownerId: 'owner', createdAt: 't', ...overrides }) as ClusterMetadata;
+  ({ name: overrides.id, status: 'healthy', ownerId: 'owner', createdAt: 't', ...overrides }) as ClusterMetadata;
 
 async function door(records: ClusterMetadata[], overrides: Partial<ClusterAccessDeps> = {}): Promise<ClusterAccess> {
   const db = await testDatabase();

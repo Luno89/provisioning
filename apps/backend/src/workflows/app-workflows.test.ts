@@ -31,7 +31,7 @@ const { executeDestroyAppWorkflow } = await import('./DestroyAppWorkflow.js');
 
 const REACH = { clusterId: 'machine-desk', kind: 'koala' } as Reach;
 const BUNDLE: SignInBundle = { secretName: 'odoo-sign-in', secretData: { KOALA_OIDC_CLIENT_ID: 'app-sso-1' }, env: [], mounts: [], afterReady: [{ kind: 'exec', container: 'odoo', command: ['koala-sign-in-setup'] }] };
-const DEPLOY = { name: 'shop', namespace: 'shop-1a2b3c', deploymentRecordId: 'dep-1', clusterId: 'machine-desk', clusterName: 'desk', provider: 'machine', strategy: 'native', appType: 'odoo', odooRepo: '', odooTag: '', dbRepo: '', dbTag: '', logFile: '/logs/shop.log', reach: REACH } as unknown as DeployAppArgs;
+const DEPLOY = { name: 'shop', namespace: 'shop-1a2b3c', deploymentRecordId: 'dep-1', clusterId: 'machine-desk', clusterName: 'desk', strategy: 'native', appType: 'odoo', odooRepo: '', odooTag: '', dbRepo: '', dbTag: '', logFile: '/logs/shop.log', reach: REACH } as unknown as DeployAppArgs;
 
 const ran = (): string[] => temporal.called.map((call) => call.activity);
 const argsOf = (activity: string): Record<string, unknown> | undefined => temporal.called.find((call) => call.activity === activity)?.args;

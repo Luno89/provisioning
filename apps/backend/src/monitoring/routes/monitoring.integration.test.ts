@@ -7,7 +7,7 @@ import { monitoringRouter } from './monitoring.js';
 import { MonitoringService, prometheusAt } from '../services/MonitoringService.js';
 import type { ClusterMetadata } from '../../platform/lib/types.js';
 
-const koalas = { id: 'machine-koala', name: 'koala', provider: 'machine', machineId: 'koala', status: 'healthy', ownerId: TEST_USER.id } as ClusterMetadata;
+const koalas = { id: 'machine-koala', name: 'koala', machineId: 'koala', status: 'healthy', ownerId: TEST_USER.id } as ClusterMetadata;
 
 let harness: Harness;
 let ranges: string[] = [];

@@ -9,7 +9,7 @@ export type ClusterStatus =
 export interface Cluster {
   id: string
   name: string
-  provider: 'machine' | 'pool' | 'root'
+  machineId?: string
   status: ClusterStatus
   capacity?: { cpuCores: number; ramGb: number; gpuCount?: number; gpuVendor?: 'nvidia' | 'amd' }
   createdAt?: string

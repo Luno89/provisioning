@@ -26,7 +26,7 @@ afterAll(async () => {
 
 async function onK3s() {
   const db = await testDatabase();
-  await db.infrastructure.saveCluster({ id: CLUSTER, name: CLUSTER, provider: 'machine', machineId: 'namespaces', status: 'healthy', ownerId: 'bo', createdAt: 't', kubeconfigEnc: encryptValue(k3s.admin, KEY) } as ClusterMetadata);
+  await db.infrastructure.saveCluster({ id: CLUSTER, name: CLUSTER, machineId: 'namespaces', status: 'healthy', ownerId: 'bo', createdAt: 't', kubeconfigEnc: encryptValue(k3s.admin, KEY) } as ClusterMetadata);
   const access = new ClusterAccess({ clusters: db.infrastructure, here: { koalaMachineId: 'elsewhere', root: false }, folder: mkdtempSync(join(tmpdir(), 'koala-namespaces-')), processes: nodeProcesses, streams: nodeStreams, tools: KUBE_TOOLS, dataKey: KEY });
   return { access, kubectl: (...args: string[]) => access.kubectl(CLUSTER, args), remove: (namespace: string) => removeNamespace((args) => access.kubectl(CLUSTER, args), namespace) };
 }

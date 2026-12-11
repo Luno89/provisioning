@@ -5,7 +5,7 @@ const NO_DEPLOYMENT = { when: 'the deployment is not one of yours', says: 'the n
 export const KUBE_TOOLS: ToolDefinition[] = [
   {
     name: 'list_infrastructure',
-    summary: 'List the person\'s clusters — provider, state, size — and what is deployed on each, with its state',
+    summary: 'List the person\'s clusters — whose machine, state, size — and what is deployed on each, with its state',
     guidance: 'Use this to answer what exists and where, or to find the name of a deployment or cluster the other diagnostics need.',
     binding: 'platform',
     effect: 'read',

@@ -5,7 +5,7 @@ import { asPerson } from '../../platform/lib/permissions.js';
 import { metricsOf, type PrometheusClient, type Viewer } from '../../monitoring/services/MonitoringService.js';
 
 const NOW = new Date('2026-10-17T12:00:00Z');
-const koalas = { id: 'machine-koala', name: 'koala', provider: 'machine', machineId: 'koala', status: 'healthy', ownerId: 'admin' } as ClusterMetadata;
+const koalas = { id: 'machine-koala', name: 'koala', machineId: 'koala', status: 'healthy', ownerId: 'admin' } as ClusterMetadata;
 const mine = { id: 'c1', name: 'mine', status: 'healthy', ownerId: 'me' } as ClusterMetadata;
 
 const podsJson = JSON.stringify({ items: [

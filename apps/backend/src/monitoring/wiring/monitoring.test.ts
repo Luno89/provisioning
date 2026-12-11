@@ -15,8 +15,8 @@ import { http, HttpResponse, interceptHttp } from '../../platform/testing/http.j
 const server = interceptHttp();
 
 const KEY = 'monitoring-wiring-key' as never;
-const desk = { id: 'machine-desk', name: 'desk', provider: 'machine', machineId: 'desk', status: 'healthy', ownerId: 'bo' } as ClusterMetadata;
-const koalas = { id: 'machine-koala', name: 'koala', provider: 'machine', machineId: 'koala', status: 'healthy', ownerId: 'bo' } as ClusterMetadata;
+const desk = { id: 'machine-desk', name: 'desk', machineId: 'desk', status: 'healthy', ownerId: 'bo' } as ClusterMetadata;
+const koalas = { id: 'machine-koala', name: 'koala', machineId: 'koala', status: 'healthy', ownerId: 'bo' } as ClusterMetadata;
 
 function parts() {
   const access = mock<ClusterAccess>();

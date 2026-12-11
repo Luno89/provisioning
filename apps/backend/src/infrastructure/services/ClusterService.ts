@@ -30,9 +30,9 @@ export class ClusterService extends BaseService {
   private standIn(id: string): ClusterMetadata {
     const { here } = this.access;
     const owner = this.instanceOwnerId ? { ownerId: this.instanceOwnerId } : {};
-    if (here.root) return { id, name: 'root', provider: 'root', status: 'healthy' };
-    if (here.koalaMachineId) return { id, name: id, provider: 'machine', machineId: here.koalaMachineId, status: 'healthy', ...owner };
-    return { id, name: id, provider: 'pool', status: 'healthy', ...owner };
+    if (here.root) return { id, name: 'root', status: 'healthy' };
+    if (here.koalaMachineId) return { id, name: id, machineId: here.koalaMachineId, status: 'healthy', ...owner };
+    return { id, name: id, status: 'healthy', ...owner };
   }
 
   async clustersOwnedBy(ownerId: string): Promise<ClusterMetadata[]> {

@@ -34,7 +34,7 @@ beforeAll(async () => {
   env = await temporalTestEnvironment();
   db = await testDatabase();
   const infra = mock<InfrastructureService>();
-  for (const person of [ANN, BOB]) await db.infrastructure.saveCluster({ id: `machine-${person.id}`, name: person.id, provider: 'machine', machineId: person.id, status: 'stopped', ownerId: person.id });
+  for (const person of [ANN, BOB]) await db.infrastructure.saveCluster({ id: `machine-${person.id}`, name: person.id, machineId: person.id, status: 'stopped', ownerId: person.id });
   const clusters = new ClusterService(db, testClusterAccess(db, { dataKey: KEY }));
   const bridge = new TemporalBridge(db, testDataDir(), undefined, KEY, clusters);
   Object.assign(bridge, { client: env.client });

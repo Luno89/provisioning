@@ -42,7 +42,7 @@ async function seed(db: Database, world: World): Promise<void> {
   await db.files.saveFileShare({ id: `share-${owner}`, token: `token-${owner}`, ownerId: owner, projectId: project, path: 'a.txt', name: 'a.txt', createdAt: at, expiresAt: later.toISOString() });
   await db.files.beginStoredFile({ id: `file-${owner}`, objectId: `file-${owner}`, ownerId: owner, scope: { kind: 'run', id: run }, path: 'a.txt', kind: 'file', size: 0, contentType: 'text/plain', version: 0, madeAt: at, changedAt: at, state: 'uploading', touchedAt: at });
   await db.infrastructure.savePendingApproval({ id: `approval-${owner}`, ownerId: owner, projectId: project, createdAt: at } as never);
-  await db.infrastructure.saveCluster({ id: `cluster-${owner}`, ownerId: owner, name: `cluster-${owner}`, provider: 'machine', status: 'stopped' } as never);
+  await db.infrastructure.saveCluster({ id: `cluster-${owner}`, ownerId: owner, name: `cluster-${owner}`, status: 'stopped' } as never);
   await db.memory.saveMemory({ id: `memory-${owner}`, ownerId: owner, projectId: project, text: 'kept' } as never);
   await db.memory.saveKeeperSettings({ ownerId: owner } as never);
   await db.memory.saveKeepingState({ ownerId: owner, state: 'kept', at });

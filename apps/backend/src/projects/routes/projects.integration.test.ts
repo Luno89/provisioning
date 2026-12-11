@@ -29,7 +29,7 @@ function giteaServiceStub(commit: { message: string } | null) {
 
 const unused = (): never => { throw new Error('not used by this test'); };
 
-const koalasCluster: ClusterMetadata = { id: 'machine-koala', name: 'koala', provider: 'machine', machineId: 'koala', status: 'healthy', ownerId: TEST_USER.id };
+const koalasCluster: ClusterMetadata = { id: 'machine-koala', name: 'koala', machineId: 'koala', status: 'healthy', ownerId: TEST_USER.id };
 
 async function mountWithGitea(gitea: Pick<GiteaService, 'getCommit'>): Promise<Harness> {
   return mountRouter({
@@ -417,8 +417,8 @@ describe('POST / — where it deploys', () => {
 
   it('keeps the cluster the person picked, when it is theirs, and refuses someone else\'s', async () => {
     const harness = await mountForCreate();
-    await harness.db.infrastructure.saveCluster({ id: 'my-machine', name: 'my-machine', provider: 'machine', machineId: 'my-machine', status: 'healthy', ownerId: TEST_USER.id });
-    await harness.db.infrastructure.saveCluster({ id: 'their-machine', name: 'their-machine', provider: 'machine', machineId: 'their-machine', status: 'healthy', ownerId: 'someone-else' });
+    await harness.db.infrastructure.saveCluster({ id: 'my-machine', name: 'my-machine', machineId: 'my-machine', status: 'healthy', ownerId: TEST_USER.id });
+    await harness.db.infrastructure.saveCluster({ id: 'their-machine', name: 'their-machine', machineId: 'their-machine', status: 'healthy', ownerId: 'someone-else' });
     const res = await axios.post<ProjectMetadata>(harness.url('/api/projects'), { name: 'demo', giteaRepo: 'demo', targetClusterId: 'my-machine' });
     expect(res.data.targetClusterId).toBe('my-machine');
     const theirs = await axios.post<{ error?: string }>(harness.url('/api/projects'), { name: 'other', giteaRepo: 'other', targetClusterId: 'their-machine' }, { validateStatus: () => true });

@@ -26,8 +26,9 @@ export function machineClustersBehaviour(make: () => Promise<Database>): void {
     it('is recorded, stopped, the first time the machine says it has k3s, and only once', async () => {
       await clusters.reported(DESK, 'stopped');
       await clusters.reported(DESK, 'running');
-      expect(await stored()).toMatchObject({ id: 'machine-desk', name: 'desk', provider: 'machine', status: 'stopped', machineId: 'desk', ownerId: 'bo', meshIp: '100.64.0.7' });
-      expect((await db.infrastructure.getClusters()).filter((cluster) => cluster.provider === 'machine')).toHaveLength(1);
+      expect(await stored()).toMatchObject({ id: 'machine-desk', name: 'desk', status: 'stopped', machineId: 'desk', ownerId: 'bo', meshIp: '100.64.0.7' });
+      expect(await stored()).not.toHaveProperty('provider');
+      expect((await db.infrastructure.getClusters()).filter((cluster) => cluster.machineId === 'desk')).toHaveLength(1);
     });
 
     it('keeps the GPUs the machine reports and the problems it had reading them, made or already there, and leaves them when a report says nothing of GPUs', async () => {

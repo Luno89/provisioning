@@ -91,21 +91,19 @@ export function releasePlace(name: string, domain = 'apps.local'): { namespace: 
 export interface ReleasePlaceOnCluster {
   clusterId: string;
   clusterName: string;
-  provider: string;
   namespace: string;
   release: string;
   owner?: { ownerId: string; projectId: string } | undefined;
 }
 
 export function releaseTargetOf(
-  cluster: Pick<ClusterMetadata, 'id' | 'name' | 'provider'>,
+  cluster: Pick<ClusterMetadata, 'id' | 'name'>,
   project: Pick<ProjectMetadata, 'id' | 'name' | 'releaseName' | 'ownerId'>,
 ): ReleasePlaceOnCluster {
   const place = releasePlace(releaseNameOf(project));
   return {
     clusterId: cluster.id,
     clusterName: cluster.name,
-    provider: cluster.provider,
     namespace: place.namespace,
     release: place.release,
     ...(project.ownerId ? { owner: { ownerId: project.ownerId, projectId: project.id } } : {}),

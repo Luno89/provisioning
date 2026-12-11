@@ -52,8 +52,8 @@ const { default: InfrastructureView } = await import('./InfrastructureView')
 
 const shell = {
   clusters: [
-    { id: 'machine-koala', name: 'machine-koala', provider: 'machine', status: 'healthy' },
-    { id: 'c2', name: 'edge', provider: 'machine', status: 'healthy' },
+    { id: 'machine-koala', name: 'machine-koala', machineId: 'machine-koala', status: 'healthy' },
+    { id: 'c2', name: 'edge', machineId: 'edge', status: 'healthy' },
   ],
   deployments: [
     { id: 'books', name: 'Books', appType: 'audiobookshelf', clusterId: 'machine-koala', status: 'running', url: 'http://books.local', listing: { checked: true, onCluster: true } },
@@ -354,7 +354,7 @@ describe('the Infrastructure page', () => {
   it('says an app being deployed to a machine that is offline waits for that machine by name', async () => {
     show({
       ...shell,
-      clusters: [{ id: 'c2', name: 'edge', provider: 'machine', status: 'offline' }],
+      clusters: [{ id: 'c2', name: 'edge', machineId: 'edge', status: 'offline' }],
       deployments: [{ id: 'new', name: 'New', appType: 'vllm', clusterId: 'c2', status: 'deploying', waitsFor: { machine: 'edge' }, listing: { checked: false, why: 'edge is offline; what needs it waits for it to come online' } }],
     } as unknown as ShellContext)
     await waitFor(() => expect(screen.getAllByTestId('app-row')[0]).toHaveTextContent('New'))

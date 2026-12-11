@@ -81,7 +81,7 @@ describe('removing an account through Temporal', () => {
       workflows: 'DestroyAppWorkflow.ts',
       activities: { DestroyAppActivity: async (args: { name: string; namespace?: string }) => { destroyed.push(`${args.name} in ${args.namespace}`); seen.push('destroyed'); return { status: 'destroyed', msg: '' }; } },
     });
-    const app = { name: 'shop', clusterId: 'c', clusterName: 'system', provider: 'k3d', strategy: 'helm', logFile: '/tmp/x.log', appType: 'odoo-project', namespace: 'shop-1a2b3c', reach: { clusterId: 'c', kind: 'koala' as const } };
+    const app = { name: 'shop', clusterId: 'c', clusterName: 'system', strategy: 'helm', logFile: '/tmp/x.log', appType: 'odoo-project', namespace: 'shop-1a2b3c', reach: { clusterId: 'c', kind: 'koala' as const } };
     await clusterWorker.runUntil(removingAccounts(temporal.env, fakeRemovalSteps(seen, {
       RemoveAccountAppsActivity: async () => { seen.push('apps'); return [{ deploymentId: 'd1', workflowId: `app-destroy-shop-${clusterQueue}`, taskQueue: clusterQueue, args: app }]; },
       AppDestroyStartedActivity: real.AppDestroyStartedActivity,
@@ -101,7 +101,7 @@ describe('removing an account through Temporal', () => {
     const real = createAccountRemovalActivities({
       ...mock<AccountRemovalDeps>(),
       store: db,
-      apps: { clusterById: async () => ({ id: 'system', name: 'koala', provider: 'machine', status: 'healthy' }), handOver: async (clusterId) => ({ clusterId, reach: { clusterId, kind: 'koala' } }), logFile: () => '/logs/destroy.log', taskQueue: clusterQueue },
+      apps: { clusterById: async () => ({ id: 'system', name: 'koala', status: 'healthy' }), handOver: async (clusterId) => ({ clusterId, reach: { clusterId, kind: 'koala' } }), logFile: () => '/logs/destroy.log', taskQueue: clusterQueue },
     });
     const clusterWorker = await testWorker(temporal.env, {
       taskQueue: clusterQueue,

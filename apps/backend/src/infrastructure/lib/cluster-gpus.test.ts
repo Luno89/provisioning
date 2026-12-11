@@ -3,7 +3,7 @@ import type { GpuWithoutDriver, MachineGpu } from '@koala/engine-core';
 import { advertisedGpus, gpuAskOf, gpuChangeRefusal, gpuDeployRefusal, gpuPluginState, runtimeRefused } from './cluster-gpus.js';
 
 const RTX: MachineGpu = { vendor: 'nvidia', model: 'NVIDIA GeForce RTX 3090', memoryMiB: 24576, count: 2, runtime: true };
-const desk = (extra: Partial<{ gpus: MachineGpu[]; gpuProblems: string[]; gpusWithoutDriver: GpuWithoutDriver[]; provider: 'machine' | 'pool' | 'root' }> = {}) => ({ name: 'desk', provider: 'machine' as const, gpus: [RTX], gpuProblems: [], ...extra });
+const desk = (extra: Partial<{ gpus: MachineGpu[]; gpuProblems: string[]; gpusWithoutDriver: GpuWithoutDriver[] }> = {}) => ({ name: 'desk', machineId: 'desk', gpus: [RTX], gpuProblems: [], ...extra });
 
 describe('the GPUs an app asks for', () => {
   it('is the count the request names, 1 or more, and is refused when a GPU app names none or 0', () => {
@@ -47,13 +47,13 @@ describe('a deploy that asks for GPUs, against what the machine says it has', ()
   });
 
   it('is refused on a cluster that is not a machine\'s, and on a machine whose agent has not said which GPUs it has', () => {
-    expect(gpuDeployRefusal(desk({ provider: 'pool' }), { count: 1 })).toEqual({ refused: 'This app asks for 1 GPU, and only a machine\'s own cluster runs apps on GPUs; desk is not one. Pick one of your machines that has them.' });
-    expect(gpuDeployRefusal({ name: 'desk', provider: 'machine' }, { count: 1 })).toEqual({ refused: 'This app asks for 1 GPU, and desk has not said which GPUs it has: its agent is from before GPUs were reported, or it has not connected since. Once it connects with a current agent, it says.' });
+    expect(gpuDeployRefusal({ name: 'desk', gpus: [RTX], gpuProblems: [] }, { count: 1 })).toEqual({ refused: 'This app asks for 1 GPU, and only a machine\'s own cluster runs apps on GPUs; desk is not one. Pick one of your machines that has them.' });
+    expect(gpuDeployRefusal({ name: 'desk', machineId: 'desk' }, { count: 1 })).toEqual({ refused: 'This app asks for 1 GPU, and desk has not said which GPUs it has: its agent is from before GPUs were reported, or it has not connected since. Once it connects with a current agent, it says.' });
   });
 });
 
 describe('an app\'s settings that change the GPUs it runs on', () => {
-  const desk = { name: 'desk', provider: 'machine' as const, gpus: [{ vendor: 'nvidia' as const, model: 'RTX 3090', memoryMiB: 24576, count: 2, runtime: true }] };
+  const desk = { name: 'desk', machineId: 'desk', gpus: [{ vendor: 'nvidia' as const, model: 'RTX 3090', memoryMiB: 24576, count: 2, runtime: true }] };
 
   it('are decided as a deploy is, against what the machine reports, and leave other settings alone', () => {
     expect(gpuChangeRefusal({ appType: 'vllm', vllmGpuCount: 1 }, { vllmGpuCount: 2 }, desk)).toEqual({ vendor: 'nvidia' });

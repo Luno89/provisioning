@@ -33,7 +33,7 @@ import { portToHandOn } from '@koala/engine-core/testing/ports';
 import { testWorker } from '../../workflows/testing/test-worker.js';
 import type { TestTemporal } from '@koala/engine-core/testing/temporal';
 
-const koalas = { id: 'machine-koala', name: 'koala', provider: 'machine', machineId: 'koala', status: 'healthy', ownerId: TEST_USER.id } as ClusterMetadata;
+const koalas = { id: 'machine-koala', name: 'koala', machineId: 'koala', status: 'healthy', ownerId: TEST_USER.id } as ClusterMetadata;
 const shop = { id: 'd1', name: 'Shop', namespace: 'shop', clusterId: koalas.id, strategy: 'native', appType: 'audiobookshelf', ownerId: TEST_USER.id, status: 'running', createdAt: 'then' } as DeploymentMetadata;
 
 const crashing = (namespace: string, name: string) => ({

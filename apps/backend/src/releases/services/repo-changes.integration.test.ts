@@ -53,7 +53,7 @@ describe('what a push changed, read from the project\'s repository', () => {
     expect(await changed(project, first, testsOnly)).toEqual(['e2e/sees-the-field.spec.ts']);
 
     const db = await testDatabase();
-    await db.infrastructure.saveCluster({ id: 'c1', name: 'desk', provider: 'machine', status: 'healthy', ownerId: 'bo' });
+    await db.infrastructure.saveCluster({ id: 'c1', name: 'desk', status: 'healthy', ownerId: 'bo' });
     const answered: string[] = [];
     const runs = mock<ReleaseRuns>();
     runs.running.mockResolvedValue(true);

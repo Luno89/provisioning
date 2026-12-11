@@ -83,7 +83,6 @@ export function clusterCapacityOf(capacity: MachineCapacity, gpus: readonly Mach
 export const newMachineCluster = (device: Pick<LocalAgentDeviceMetadata, 'id' | 'ownerId' | 'name' | 'meshIp'>, at: string): ClusterMetadata => ({
   id: machineClusterId(device.id),
   name: device.name,
-  provider: 'machine',
   status: 'stopped',
   machineId: device.id,
   ownerId: device.ownerId,

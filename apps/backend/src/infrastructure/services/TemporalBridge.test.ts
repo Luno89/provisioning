@@ -347,7 +347,7 @@ describe('changing an app\'s config', () => {
     const clusterService = mock<ClusterService>();
     Object.assign(clusterService, { access });
     const { ready, db, workflow } = bridge({ clusterService });
-    await db.infrastructure.saveCluster({ id: 'c1', name: 'shared', provider: 'machine', machineId: 'shared', status: 'healthy' });
+    await db.infrastructure.saveCluster({ id: 'c1', name: 'shared', machineId: 'shared', status: 'healthy' });
     await db.infrastructure.saveDeploymentInfo(stored({ storage: { data: '10Gi', cache: '5Gi' }, appSettings: { a: '1', b: '2' }, tabbyMaxSeqLen: 4096 }));
     const deal = await ready().updateConfigAndSync('d1', { storage: { data: '20Gi' }, appSettings: { b: '3' }, tabbyMaxSeqLen: 8192 });
     expect(deal.event).toBe('config-sync');
@@ -572,7 +572,7 @@ describe('following work to its end', () => {
 });
 
 describe('checking each app on its cluster', () => {
-  const machine: ClusterMetadata = { id: 'machine-desk', name: 'machine-desk', provider: 'machine', machineId: 'desk', status: 'healthy', ownerId: 'u1' };
+  const machine: ClusterMetadata = { id: 'machine-desk', name: 'machine-desk', machineId: 'desk', status: 'healthy', ownerId: 'u1' };
   const running = (over: Partial<DeploymentMetadata> & Pick<DeploymentMetadata, 'id' | 'name'>): DeploymentMetadata =>
     ({ clusterId: 'machine-desk', strategy: 'helm', appType: 'wordpress', ownerId: 'u1', status: 'running', createdAt: 'then', ...over }) as DeploymentMetadata;
   const listOf = (items: unknown[]): string => JSON.stringify({ items });
@@ -669,7 +669,7 @@ describe('the work the bridge starts on an app\'s cluster is handed how to reach
     const clusterService = mock<ClusterService>();
     Object.assign(clusterService, { access });
     clusterService.isKoalasCluster.calledWith('machine-desk').mockReturnValue(true);
-    clusterService.ownCluster.mockResolvedValue({ id: 'machine-desk', name: 'desk', provider: 'machine', machineId: 'desk', status: 'healthy', ownerId: 'u1' } as never);
+    clusterService.ownCluster.mockResolvedValue({ id: 'machine-desk', name: 'desk', machineId: 'desk', status: 'healthy', ownerId: 'u1' } as never);
     const made = bridge({ clusterService });
     made.workflow.start.mockResolvedValue(mock<Awaited<ReturnType<WorkflowClient['start']>>>());
     return { ...made, access };

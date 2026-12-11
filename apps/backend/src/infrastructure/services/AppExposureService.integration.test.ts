@@ -86,7 +86,7 @@ afterAll(async () => {
   await k3s.stop();
 });
 
-const MACHINE = { id: 'machine-desk', name: 'desk', provider: 'machine', machineId: 'desk', status: 'healthy', ownerId: 'bo', createdAt: 't' } as ClusterMetadata;
+const MACHINE = { id: 'machine-desk', name: 'desk', machineId: 'desk', status: 'healthy', ownerId: 'bo', createdAt: 't' } as ClusterMetadata;
 let shopOnDesk: Promise<string> | undefined;
 
 async function deskWithShop(db: Awaited<ReturnType<typeof testDatabase>>): Promise<ClusterAccess> {

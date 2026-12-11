@@ -29,7 +29,7 @@ const owner = await backend.signIn()
 const now = new Date().toISOString()
 const at = (minutes: number) => new Date(Date.parse(now) + minutes * 60_000).toISOString()
 
-await backend.db.infrastructure.saveCluster({ id: 'machine-desk', name: 'desk', provider: 'machine', status: 'stopped', ownerId: owner.id, machineId: 'desk' })
+await backend.db.infrastructure.saveCluster({ id: 'machine-desk', name: 'desk', status: 'stopped', ownerId: owner.id, machineId: 'desk' })
 await backend.db.projects.saveProject({ id: 'shop', name: 'Shop', ownerId: owner.id, appType: 'gitapp', targetClusterId: 'machine-desk', releaseName: 'shop-abc123', createdAt: now })
 await backend.db.projects.saveTree({ id: 'tree-shop', ownerId: owner.id, name: 'Shop', type: 'odoo-addons', version: '20', projectIds: ['shop'], createdAt: now, updatedAt: now })
 await backend.db.projects.saveProject({ id: 'plain', name: 'Plain', ownerId: owner.id, appType: 'gitapp', createdAt: now })

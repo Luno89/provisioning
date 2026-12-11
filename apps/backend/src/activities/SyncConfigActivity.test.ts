@@ -22,7 +22,7 @@ const { SyncConfigActivity } = await import('./SyncConfigActivity.js');
 
 const KEY = 'sync-config-activity-test-key-of-32-chars';
 const DESK: Reach = { clusterId: 'machine-desk', kind: 'machine', kubeconfig: 'apiVersion: v1\nkind: Config\n' };
-const CLUSTER: ClusterMetadata = { id: 'machine-desk', name: 'desk', provider: 'machine', machineId: 'desk', status: 'healthy', ownerId: 'ann', capacity: { cpuCores: 16, ramGb: 64 } };
+const CLUSTER: ClusterMetadata = { id: 'machine-desk', name: 'desk', machineId: 'desk', status: 'healthy', ownerId: 'ann', capacity: { cpuCores: 16, ramGb: 64 } };
 const LOG = join(mkdtempSync(join(tmpdir(), 'sync-config-')), 'run.log');
 
 const EVERY_SETTING = {

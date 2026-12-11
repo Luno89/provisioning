@@ -125,7 +125,7 @@ describe('settling the work the bridge itself starts', () => {
     const { followings, settled } = followedThrough(bridge);
     const app = (id: string, extra: Partial<DeploymentMetadata> = {}): DeploymentMetadata => ({ id, name: id, clusterId: 'c1', strategy: 'helm', status: 'running', ownerId: 'u1', temporalWorkflowId: 'done', appType: 'wordpress', deploymentId: `${id}-stack`, ...extra });
 
-    await db.infrastructure.saveCluster({ id: 'c1', name: 'spare', provider: 'machine', machineId: 'spare', kubeconfigEnc: encryptValue('apiVersion: v1', KEY), status: 'healthy', ownerId: 'u1' });
+    await db.infrastructure.saveCluster({ id: 'c1', name: 'spare', machineId: 'spare', kubeconfigEnc: encryptValue('apiVersion: v1', KEY), status: 'healthy', ownerId: 'u1' });
     for (const id of ['gone', 'grown', 'synced']) await db.infrastructure.saveDeployment(app(id));
     await db.accounts.saveUser({ id: 'u1', email: 'u1@example.com', twoFactorEnabled: false, emailVerified: true, createdAt: 't', defaultModelId: 'gone' });
     await db.infrastructure.saveDeployment(app('model', { appType: 'vllm', vllmModel: 'acme/tiny', vllmGpuCount: 1, vllmCachePvc: 'shared-models' }));
@@ -170,7 +170,7 @@ describe('settling the work the bridge itself starts', () => {
     const bridge = new TemporalBridge(db, testDataDir(), undefined, KEY, new ClusterService(db, testClusterAccess(db, { dataKey: KEY })));
     bridge.client = createClient({ connection, namespace, payloads: file.env.payloads });
     const { followings, settled } = followedThrough(bridge);
-    await db.infrastructure.saveCluster({ id: 'c2', name: 'desk', provider: 'machine', machineId: 'desk', kubeconfigEnc: encryptValue('apiVersion: v1', KEY), status: 'healthy', ownerId: 'u1' });
+    await db.infrastructure.saveCluster({ id: 'c2', name: 'desk', machineId: 'desk', kubeconfigEnc: encryptValue('apiVersion: v1', KEY), status: 'healthy', ownerId: 'u1' });
     const deployQueue = `deploying-${Math.random().toString(36).slice(2, 8)}`;
     const workers = await Promise.all([
       testWorker(file.env, { namespace, taskQueue: deployQueue, workflowBundle: await bundled(resolve(__dirname, '../testing/follow.fixture-workflow.ts')) }),
@@ -201,7 +201,7 @@ describe('work asked for when the backend died before it started', () => {
     const connection = await Connection.connect({ address: inject('temporalAddress') });
     const KEY = 'bridge-died-key' as never;
     const clusters = new ClusterService(db, testClusterAccess(db, { dataKey: KEY }));
-    await db.infrastructure.saveCluster({ id: 'c1', name: 'spare', provider: 'machine', machineId: 'spare', kubeconfigEnc: encryptValue('apiVersion: v1', KEY), status: 'healthy', ownerId: 'u1' });
+    await db.infrastructure.saveCluster({ id: 'c1', name: 'spare', machineId: 'spare', kubeconfigEnc: encryptValue('apiVersion: v1', KEY), status: 'healthy', ownerId: 'u1' });
     const app = (id: string): DeploymentMetadata => ({ id, name: id, clusterId: 'c1', strategy: 'helm', status: 'running', ownerId: 'u1', temporalWorkflowId: 'done', appType: 'wordpress', deploymentId: `${id}-stack` });
     for (const id of ['grown', 'synced']) await db.infrastructure.saveDeployment(app(id));
     const project = { id: 'p1', name: 'Shop', ownerId: 'u1', giteaOwner: 'bo', giteaRepo: 'shop', createdAt: 't' } as ProjectMetadata;

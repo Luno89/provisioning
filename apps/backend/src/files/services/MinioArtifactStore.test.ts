@@ -6,7 +6,7 @@ import type { ClusterMetadata, DeploymentMetadata } from '../../platform/lib/typ
 const deployment = { id: 'm1', name: 'Team Store', appType: 'minio', status: 'running', clusterId: 'c1', ownerId: 'bo', minioRootUser: 'koala', minioRootPassword: 'pw' } as unknown as DeploymentMetadata;
 
 describe('reaching the MinIO of a cluster', () => {
-  const desk = { id: 'machine-desk', name: 'desk', provider: 'machine', meshIp: '100.64.0.7' } as ClusterMetadata;
+  const desk = { id: 'machine-desk', name: 'desk', meshIp: '100.64.0.7' } as ClusterMetadata;
   const SERVICE = '{"spec":{"ports":[{"name":"console","port":9001,"nodePort":30901},{"name":"s3","port":9000,"nodePort":30900}]}}';
 
   function reachOf(clusters: ClusterMetadata[] = [desk]) {

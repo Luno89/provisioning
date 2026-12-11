@@ -17,8 +17,8 @@ const KOALA = namespaces.name('koala');
 
 afterAll(async () => { await namespaces.removeAll(); });
 const KEY = 'contents-key' as never;
-const desk = { id: 'machine-desk', name: 'desk', provider: 'machine', machineId: 'desk', status: 'healthy', ownerId: 'bo', createdAt: 't', kubeconfigEnc: encryptValue(k3s.admin, KEY) } as ClusterMetadata;
-const resting = { id: 'machine-resting', name: 'resting', provider: 'machine', machineId: 'resting', status: 'healthy', ownerId: 'bo', createdAt: 't' } as ClusterMetadata;
+const desk = { id: 'machine-desk', name: 'desk', machineId: 'desk', status: 'healthy', ownerId: 'bo', createdAt: 't', kubeconfigEnc: encryptValue(k3s.admin, KEY) } as ClusterMetadata;
+const resting = { id: 'machine-resting', name: 'resting', machineId: 'resting', status: 'healthy', ownerId: 'bo', createdAt: 't' } as ClusterMetadata;
 
 describe('what is on a machine\'s cluster, read through ClusterAccess', () => {
   it('reads the app\'s workload, the nodes and the releases on the real cluster, and says why for a cluster it cannot reach', async () => {
