@@ -54,14 +54,19 @@ describe('the mail records', () => {
 });
 
 describe('the ports open from outside', () => {
-  it('allows only HTTP and HTTPS, and SSH only when it is public', () => {
+  it('allows only HTTPS and mail\'s port, as root-exposure decided, and SSH only when it is public', () => {
     expect(portProblems([...ALWAYS_OPEN], false)).toEqual([]);
-    expect(portProblems([22, 80, 443], true)).toEqual([]);
-    expect(portProblems([22, 80, 443, 27017], false)).toEqual(['port 22 answers from outside', 'port 27017 answers from outside']);
+    expect(portProblems([25, 443], false)).toEqual([]);
+    expect(portProblems([22, 443], true)).toEqual([]);
+    expect(portProblems([22, 443, 27017], false)).toEqual(['port 22 answers from outside', 'port 27017 answers from outside']);
   });
 
-  it('names HTTP or HTTPS not answering', () => {
-    expect(portProblems([443], false)).toEqual(['port 80 does not answer']);
+  it('names HTTP answering, since root serves nothing on port 80', () => {
+    expect(portProblems([80, 443], false)).toEqual(['port 80 answers from outside']);
+  });
+
+  it('names HTTPS not answering', () => {
+    expect(portProblems([], false)).toEqual(['port 443 does not answer']);
   });
 });
 
@@ -90,8 +95,8 @@ describe('the ports scanned', () => {
   });
 
   it('says how many node ports answered', () => {
-    expect(portSummary([80, 443], 2800, '203.0.113.7')).toBe('203.0.113.7: of 2800 ports (30000–32767, every port Kubernetes gives a NodePort, among them), 80, 443 answer');
-    expect(portSummary([80, 443, 31737], 2800, '203.0.113.7')).toMatch(/80, 443, 31737 answer, 1 of them node ports$/);
-    expect(portProblems([80, 443, 31737], false)).toEqual(['port 31737 answers from outside']);
+    expect(portSummary([25, 443], 2800, '203.0.113.7')).toBe('203.0.113.7: of 2800 ports (30000–32767, every port Kubernetes gives a NodePort, among them), 25, 443 answer');
+    expect(portSummary([443, 31737], 2800, '203.0.113.7')).toMatch(/443, 31737 answer, 1 of them node ports$/);
+    expect(portProblems([443, 31737], false)).toEqual(['port 31737 answers from outside']);
   });
 });

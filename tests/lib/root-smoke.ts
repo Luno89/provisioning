@@ -8,7 +8,9 @@ export const nodePortRange = (): number[] => Array.from({ length: NODE_PORTS.las
 
 export const portsToScan = (): number[] => [...new Set([...SCANNED_PORTS, ...nodePortRange()])].sort((a, b) => a - b);
 
-export const ALWAYS_OPEN: readonly number[] = [80, 443];
+export const ALWAYS_OPEN: readonly number[] = [443];
+
+export const MAIL_PORT = 25;
 
 export interface SmokeResult {
   check: string;
@@ -64,7 +66,7 @@ export function mailRecordProblems(seen: MailRecordsSeen): string[] {
 }
 
 export function portProblems(open: readonly number[], sshPublic: boolean): string[] {
-  const allowed = new Set([...ALWAYS_OPEN, ...(sshPublic ? [22] : [])]);
+  const allowed = new Set([...ALWAYS_OPEN, MAIL_PORT, ...(sshPublic ? [22] : [])]);
   const problems: string[] = [];
   for (const port of open) if (!allowed.has(port)) problems.push(`port ${port} answers from outside`);
   for (const port of ALWAYS_OPEN) if (!open.includes(port)) problems.push(`port ${port} does not answer`);

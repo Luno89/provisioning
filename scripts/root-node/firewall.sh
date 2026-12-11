@@ -27,10 +27,10 @@ if [ -f "$RECORD" ]; then
 else
   holds --zone=public --query-service=ssh || permanent --zone=public --add-service=ssh
 fi
-for service in http https; do
-  holds --zone=public --query-service="$service" || permanent --zone=public --add-service="$service"
+holds --zone=public --query-service=https || permanent --zone=public --add-service=https
+for service in http cockpit; do
+  if holds --zone=public --query-service="$service"; then permanent --zone=public --remove-service="$service"; fi
 done
-if holds --zone=public --query-service=cockpit; then permanent --zone=public --remove-service=cockpit; fi
 for port in 6443 9100 10250; do
   rule="rule family=\"ipv4\" source address=\"${PODS}\" port port=\"${port}\" protocol=\"tcp\" accept"
   holds --zone=public --query-rich-rule="$rule" || permanent --zone=public --add-rich-rule="$rule"
@@ -44,7 +44,7 @@ holds --policy=koala-mesh-pods --query-rich-rule="$rule" || permanent --policy=k
 
 firewall-cmd --reload >/dev/null
 if [ -f "$RECORD" ]; then
-  ok "firewalld: only 80 and 443 are reachable from outside, SSH only over the mesh; the mesh reaches this host on SSH and the image registry, and the management cluster's pods reach it only on the Kubernetes API, the kubelet and the node's metrics"
+  ok "firewalld: only 443 is reachable from outside, SSH only over the mesh; the mesh reaches this host on SSH and the image registry, and the management cluster's pods reach it only on the Kubernetes API, the kubelet and the node's metrics"
 else
-  ok "firewalld: only 22, 80 and 443 are reachable from outside; the mesh reaches this host on SSH and the image registry, and the management cluster's pods reach it only on the Kubernetes API, the kubelet and the node's metrics"
+  ok "firewalld: only 22 and 443 are reachable from outside; the mesh reaches this host on SSH and the image registry, and the management cluster's pods reach it only on the Kubernetes API, the kubelet and the node's metrics"
 fi
