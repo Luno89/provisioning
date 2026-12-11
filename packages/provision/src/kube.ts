@@ -48,7 +48,8 @@ export interface Kube {
   watch(at: KubeAt, path: string, heard: (chunk: string) => void): Promise<Watch>;
   chartCluster(at: KubeAt): ChartCluster;
   packageChart(chartDir: string, out: string): Promise<void>;
-  renderChart(args: readonly string[]): Promise<string>;
+  indexCharts(folder: string, url: string): Promise<void>;
+  renderChart(args: readonly string[], values?: string): Promise<string>;
 }
 
 export function kube(deps: KubeDeps): Kube {
@@ -67,8 +68,8 @@ export function kube(deps: KubeDeps): Kube {
 
   const ran = async (at: KubeAt, toRun: ProcessRun): Promise<string> => answered(at, toRun, await deps.processes.run(toRun));
 
-  const helmHere = async (args: readonly string[], what: string): Promise<string> => {
-    const result = await deps.processes.run({ command: deps.tools.helm, args: [...args] });
+  const helmHere = async (args: readonly string[], what: string, input?: string): Promise<string> => {
+    const result = await deps.processes.run({ command: deps.tools.helm, args: [...args], ...(input !== undefined ? { input } : {}) });
     if (result.code !== 0) throw new Error(result.stderr.trim() || result.stdout.trim() || `${what} exited ${result.code}`);
     return result.stdout;
   };
@@ -100,7 +101,10 @@ export function kube(deps: KubeDeps): Kube {
     async packageChart(chartDir, out) {
       await helmHere(['package', chartDir, '-d', out], `helm package of ${chartDir}`);
     },
-    renderChart: (args) => helmHere(['template', ...args], `helm template of ${args[1] ?? 'a chart'}`),
+    async indexCharts(folder, url) {
+      await helmHere(['repo', 'index', folder, '--url', url], `helm repo index of ${folder}`);
+    },
+    renderChart: (args, values) => helmHere(['template', ...args, ...(values !== undefined ? ['--values', '-'] : [])], `helm template of ${args[1] ?? 'a chart'}`, values),
   };
   return self;
 }

@@ -22,12 +22,11 @@
  * `requests:` block's `memory:` line is reliably shaped enough (Helm's own templates emit it
  * consistently) that a targeted regex is simpler than adding one just for this.
  */
-import { succeeded } from '@koala/engine-core/processes';
+import { kube, KUBE_TOOLS } from '@koala/provision';
 import { here } from './processes.js';
-import path from 'path';
 import { LOKI_VALUES, PROMTAIL_VALUES } from '../../packages/cdktf-infra/lib/logging-values.js';
 
-const HELM = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..', '..', 'bin', 'helm');
+const helm = kube({ processes: here, streams: here, tools: KUBE_TOOLS });
 
 // Every chart provisioning a cluster's cluster+observability stacks installs — repo/chart/values
 // must match packages/cdktf-infra/constructs/*.ts exactly, or this undercounts.
@@ -117,11 +116,7 @@ export async function calculateRequiredVmMemoryMB(): Promise<number> {
   let chartTotal = 0;
   for (const c of CHARTS) {
     try {
-      const rendered = await succeeded(here, {
-        command: HELM,
-        args: ['template', c.name, c.chart, '--repo', c.repo, '--values', '-'],
-        input: JSON.stringify(c.values),
-      });
+      const rendered = await helm.renderChart([c.name, c.chart, '--repo', c.repo], JSON.stringify(c.values));
       let mb = sumRequestedMemoryMB(rendered);
       let source = 'requested';
       const typical = TYPICAL_FOOTPRINT_MB[c.name];
