@@ -1,10 +1,3 @@
-import { ODOO_OIDC_ADDON_FILES, ODOO_OIDC_ADDON_NAME } from '../../platform/lib/odoo-oidc-addon.js';
-
-const indentBlock = (content: string, spaces: number): string => {
-  const pad = ' '.repeat(spaces);
-  return content.split('\n').map((line) => (line ? `${pad}${line}` : '')).join('\n');
-};
-
 export const ODOO_CHART_FILES: { path: string; content: string }[] = [
   {
     path: "deploy/chart/Chart.yaml",
@@ -25,6 +18,10 @@ export const ODOO_CHART_FILES: { path: string; content: string }[] = [
       "  pullPolicy: IfNotPresent",
       "host: \"\"",
       "previewHost: \"\"",
+      "",
+      "# Set by the platform: a checksum of the project's sign-in through Koala, so its pods restart when that changes.",
+      "signIn:",
+      "  checksum: \"\"",
       "",
       "# Which slot serves the project's host. The other slot is where a new version is prepared and previewed.",
       "live: a",
@@ -197,6 +194,8 @@ export const ODOO_CHART_FILES: { path: string; content: string }[] = [
       "        {{- include \"odoo-project.labels\" $root | nindent 8 }}",
       "        app.kubernetes.io/component: odoo",
       "        koala.dev/slot: {{ $slot }}",
+      "      annotations:",
+      "        koala.dev/sign-in: {{ $root.Values.signIn.checksum | quote }}",
       "    spec:",
       "      automountServiceAccountToken: false",
       "      securityContext:",
@@ -214,11 +213,13 @@ export const ODOO_CHART_FILES: { path: string; content: string }[] = [
       "            - --workers={{ $root.Values.odoo.workers }}",
       "            - --data-dir=/var/lib/odoo",
       "          env:",
-      "            - name: HOST",
+      "            - name: PGHOST",
       "              value: {{ $name }}-postgres",
-      "            - name: USER",
+      "            - name: PGPORT",
+      "              value: \"5432\"",
+      "            - name: PGUSER",
       "              value: odoo",
-      "            - name: PASSWORD",
+      "            - name: PGPASSWORD",
       "              valueFrom:",
       "                secretKeyRef: { name: {{ $name }}-vault, key: POSTGRES_PASSWORD }",
       "            - name: PGDATABASE",
@@ -237,16 +238,10 @@ export const ODOO_CHART_FILES: { path: string; content: string }[] = [
       "          volumeMounts:",
       "            - name: filestore",
       "              mountPath: /var/lib/odoo",
-      "            - name: oidc-addon",
-      `              mountPath: /mnt/extra-addons/${ODOO_OIDC_ADDON_NAME}`,
-      "              readOnly: true",
       "      volumes:",
       "        - name: filestore",
       "          persistentVolumeClaim:",
       "            claimName: {{ $name }}-filestore",
-      "        - name: oidc-addon",
-      "          configMap:",
-      "            name: {{ $name }}-oidc-addon",
       "{{- end }}",
       "{{- end }}",
     ].join('\n') + '\n',
@@ -301,18 +296,6 @@ export const ODOO_CHART_FILES: { path: string; content: string }[] = [
       "                port: { number: 8069 }",
       "    {{- end }}",
       "{{- end }}",
-    ].join('\n') + '\n',
-  },
-  {
-    path: "deploy/chart/templates/oidc-addon.yaml",
-    content: [
-      "apiVersion: v1",
-      "kind: ConfigMap",
-      "metadata:",
-      "  name: {{ include \"odoo-project.name\" . }}-oidc-addon",
-      "  labels: {{- include \"odoo-project.labels\" . | nindent 4 }}",
-      "data:",
-      ...Object.entries(ODOO_OIDC_ADDON_FILES).map(([name, body]) => `  ${name}: |\n${indentBlock(body.trimEnd(), 4)}`),
     ].join('\n') + '\n',
   },
 ];

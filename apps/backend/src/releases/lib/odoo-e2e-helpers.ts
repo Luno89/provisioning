@@ -65,7 +65,7 @@ export const ODOO_E2E_HELPERS = [
   "",
   "export async function signIn(page: Page, login = process.env.ODOO_LOGIN, password = process.env.ODOO_PASSWORD): Promise<void> {",
   "  if (!login || !password) throw new Error('ODOO_LOGIN and ODOO_PASSWORD are set by odoo-e2e; run the specs through it');",
-  "  await page.goto('/web/login');",
+  "  await page.goto('/web/login?no_autologin=1');",
   "  await page.fill('input[name=\"login\"]', login);",
   "  await page.fill('input[name=\"password\"]', password);",
   "  await page.click('button[type=\"submit\"]');",

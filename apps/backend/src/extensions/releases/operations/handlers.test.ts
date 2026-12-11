@@ -1,51 +1,27 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import type { NodeRequest } from '@koala/agent-engine/procedure';
-import { createReleaseOperations, type BrowserTestsRequest } from './handlers.js';
+import { createReleaseOperations, type BrowserTestsRequest, type ReleaseSignIn, type ReleaseSignInReady, type ReleaseSignInState } from './handlers.js';
+import { acting, fakeSlotAdapter, memorySlotCluster, recordedReleases } from '../testing/fake-slots.js';
 import type { SlotAdapter } from '../adapter.js';
-import type { SlotCluster } from '../slot-cluster.js';
-import type { OdooRelease, SlotState } from '../../../releases/lib/odoo-release.js';
+import type { OdooRelease } from '../../../releases/lib/odoo-release.js';
 import type { ReleaseE2E } from '../../../releases/lib/release-e2e.js';
-import type { ReleaseRunInput, RollBackRunInput } from '../../../releases/lib/release-run.js';
+import type { ReleaseRunInput, RollBackRunInput, SignInRunInput } from '../../../releases/lib/release-run.js';
 
-let actions: string[];
-let state: SlotState;
 let records: OdooRelease[];
 let breakOn: string | undefined;
+let signInReady: ReleaseSignInReady;
+let signInStates: ReleaseSignInState[];
 
-const act = async (what: string) => {
-  actions.push(what);
-  if (breakOn && what.startsWith(breakOn)) throw new Error(`${what} broke`);
-};
+const { actions, act } = acting(() => breakOn);
 
-const cluster: SlotCluster = {
-  state: async () => state,
-  files: async () => [],
-  file: async () => null,
-  apply: async (_target, source, sets) => { await act(`apply ${source.commit} ${sets.join(' ')}`); },
-  vault: async () => { await act('vault'); },
-  waitReady: async (_target, workload) => { await act(`wait ${workload}`); },
-  exec: async () => '{}',
-  job: async () => undefined,
-  scale: async (_target, workload, replicas) => { await act(`scale ${workload} ${replicas}`); },
-  put: async () => undefined,
-  remove: async (_target, kind, name) => { await act(`remove ${kind} ${name}`); },
-  running: async () => undefined,
-  pipe: async () => '',
-  pullAccess: async () => undefined,
-} as SlotCluster;
+const cluster = memorySlotCluster(act, {
+  exec: async (_target, pod, command) => {
+    if (command[0] === 'koala-sign-in-setup') await act(`sign in ${pod}`);
+    return '{}';
+  },
+});
 
-const adapter: SlotAdapter = {
-  id: 'fake',
-  title: 'Fake',
-  workload: (_target, slot) => `app-${slot}`,
-  dataStore: () => 'data',
-  sets: ({ state: slots, previewHost }) => [`live=${slots.live}`, `a=${slots.tags.a ?? '-'}`, `b=${slots.tags.b ?? '-'}`, ...(previewHost ? ['preview'] : [])],
-  init: async (_c, _t, slot) => { await act(`init ${slot}`); },
-  copy: async (_c, _t, from, to) => { await act(`copy ${from}->${to}`); },
-  quiet: async (_c, _t, slot) => { await act(`quiet ${slot}`); },
-  upgrade: async (_c, _t, slot) => { await act(`upgrade ${slot}`); },
-  database: (_t, slot) => ({ pod: 'db-0', user: 'app', database: `db_${slot}` }),
-};
+const adapter = fakeSlotAdapter(act);
 
 const input: ReleaseRunInput = {
   ownerId: 'bo', projectId: 'p1', adapter: 'fake',
@@ -56,14 +32,17 @@ const input: ReleaseRunInput = {
 
 const release = (id: string, extra: Partial<OdooRelease> = {}): OdooRelease => ({ id, ownerId: 'bo', projectId: 'p1', pipelineRunId: id, commit: id === 'r1' ? 'one' : 'two', image: `reg/shop:${id === 'r1' ? 'one' : 'two'}`, state: 'preparing', host: 'h', startedAt: id, updatedAt: id, ...extra });
 
+const signIn: ReleaseSignIn = {
+  ready: async () => signInReady,
+  record: async (_release, signInState) => { signInStates.push(signInState); },
+};
+
 let tested: BrowserTestsRequest[];
 const ops = (browser = true) => createReleaseOperations({
   cluster,
+  signIn,
   adapters: { fake: adapter },
-  releases: {
-    list: async () => records.map((entry) => ({ ...entry })),
-    save: async (saved) => { records = [...records.filter((entry) => entry.id !== saved.id), saved]; },
-  },
+  releases: recordedReleases({ get: () => records, set: (next) => { records = next; } }),
   ...(browser ? { browserTests: async (request: BrowserTestsRequest): Promise<ReleaseE2E> => { tested.push(request); return { state: 'passed', summary: '1 passed', startedAt: 't0', finishedAt: 't1' }; } } : {}),
   now: () => '2026-10-15T00:00:00Z',
 });
@@ -75,18 +54,20 @@ const request = (inputs: Record<string, unknown> = {}, settings: Record<string, 
 const stateOf = (id: string) => records.find((entry) => entry.id === id);
 
 beforeEach(() => {
-  actions = [];
-  state = { installed: true, live: 'a', tags: { a: 'one', b: undefined } };
+  actions.length = 0;
+  cluster.seed(input.target, { installed: true, live: 'a', tags: { a: 'one', b: undefined } });
   records = [release('r1', { state: 'live', slot: 'a' }), release('r2', { state: 'queued' })];
   breakOn = undefined;
   tested = [];
+  signInReady = { secret: { kind: 'Secret' }, checksum: 'c1', commands: [['koala-sign-in-setup']] };
+  signInStates = [];
 });
 
 describe('opening a release', () => {
   it('puts the first release into slot a, and every later one beside the live slot', async () => {
     expect(await ops()['releases.open']!(request())).toMatchObject({ exit: 'beside', outputs: { release: input } });
     expect(stateOf('r2')).toMatchObject({ state: 'preparing' });
-    state = { installed: false, live: 'a', tags: { a: undefined, b: undefined } };
+    cluster.seed(input.target, { installed: false, live: 'a', tags: { a: undefined, b: undefined } });
     expect(await ops()['releases.open']!(request())).toMatchObject({ exit: 'first' });
   });
 
@@ -99,15 +80,15 @@ describe('opening a release', () => {
 describe('installing the first release', () => {
   it('installs a fresh app into slot a', async () => {
     expect(await ops()['releases.install-first']!(request({ release: input }))).toMatchObject({ exit: 'done', outputs: { release: { slot: 'a' } } });
-    expect(actions).toEqual(['apply two live=a a=- b=-', 'wait data', 'init a', 'apply two live=a a=two b=-', 'wait app-a']);
+    expect(actions).toEqual(['put Secret', 'apply two live=a a=- b=- sign-in=c1', 'wait data', 'init a', 'apply two live=a a=two b=- sign-in=c1', 'wait app-a', 'sign in app-a']);
   });
 
   it('restores a client\'s database instead, brings the repository\'s modules in, then lets the upload go', async () => {
     const restoring: SlotAdapter = { ...adapter, restore: async (_c, _t, slot, _b, mode) => { await act(`restore ${slot} ${mode}`); } };
-    const withRestore = createReleaseOperations({ cluster, adapters: { fake: restoring }, releases: { list: async () => records, save: async () => undefined }, now: () => 'now' });
+    const withRestore = createReleaseOperations({ cluster, signIn, adapters: { fake: restoring }, releases: { list: async () => records, save: async () => undefined }, now: () => 'now' });
     const restored = { ...input, build: { ...input.build, restore: { mode: 'copy' as const } } };
     expect(await withRestore['releases.install-first']!(request({ release: restored }))).toMatchObject({ exit: 'done' });
-    expect(actions).toEqual(['apply two live=a a=- b=-', 'wait data', 'restore a copy', 'upgrade a', 'apply two live=a a=two b=-', 'wait app-a', 'remove pvc shop-import']);
+    expect(actions).toEqual(['put Secret', 'apply two live=a a=- b=- sign-in=c1', 'wait data', 'restore a copy', 'upgrade a', 'apply two live=a a=two b=- sign-in=c1', 'wait app-a', 'sign in app-a', 'remove pvc shop-import']);
     expect(await ops()['releases.install-first']!(request({ release: restored }))).toEqual({ exit: 'failed', outputs: { reason: 'Fake cannot start from a client\'s database' } });
   });
 });
@@ -115,7 +96,7 @@ describe('installing the first release', () => {
 describe('preparing beside the live slot', () => {
   it('clears the idle slot, copies the live data in, quiets and upgrades it, then starts it on the preview address', async () => {
     expect(await ops()['releases.prepare']!(request({ release: input }))).toMatchObject({ exit: 'ready', outputs: { release: { slot: 'b' } } });
-    expect(actions).toEqual(['apply two live=a a=one b=-', 'copy a->b', 'quiet b', 'upgrade b', 'apply two live=a a=one b=two preview', 'wait app-b']);
+    expect(actions).toEqual(['put Secret', 'apply two live=a a=one b=- sign-in=c1', 'copy a->b', 'quiet b', 'upgrade b', 'apply two live=a a=one b=two preview sign-in=c1', 'wait app-b', 'sign in app-b']);
     expect(stateOf('r2')).toMatchObject({ state: 'preparing', slot: 'b' });
   });
 
@@ -149,9 +130,9 @@ describe('the preview\'s browser tests', () => {
 
 describe('cutting over', () => {
   it('puts the live slot in maintenance, copies and upgrades again, switches live and stops the old slot', async () => {
-    state = { installed: true, live: 'a', tags: { a: 'one', b: 'two' } };
+    cluster.seed(input.target, { installed: true, live: 'a', tags: { a: 'one', b: 'two' } });
     expect(await ops()['releases.switch']!(request({ release: { ...input, slot: 'b' } }))).toMatchObject({ exit: 'done' });
-    expect(actions).toEqual(['scale app-a 0', 'apply two live=a a=one b=-', 'copy a->b', 'upgrade b', 'apply two live=b a=one b=two', 'scale app-a 0', 'wait app-b']);
+    expect(actions).toEqual(['put Secret', 'scale app-a 0', 'apply two live=a a=one b=- sign-in=c1', 'copy a->b', 'upgrade b', 'apply two live=b a=one b=two sign-in=c1', 'scale app-a 0', 'wait app-b', 'sign in app-b']);
   });
 
   it('starts the old slot again when the cut-over breaks before live switched', async () => {
@@ -178,9 +159,9 @@ describe('marking a release', () => {
 describe('a stopped release', () => {
   it('clears a waiting preview and sets it aside for the newer build', async () => {
     records = [release('r1', { state: 'live', slot: 'a' }), release('r2', { state: 'preview', slot: 'b' })];
-    state = { installed: true, live: 'a', tags: { a: 'one', b: 'two' } };
+    cluster.seed(input.target, { installed: true, live: 'a', tags: { a: 'one', b: 'two' } });
     await ops()['releases.stopped']!(request());
-    expect(actions).toEqual(['apply two live=a a=one b=-']);
+    expect(actions).toEqual(['put Secret', 'apply two live=a a=one b=- sign-in=c1']);
     expect(stateOf('r2')).toMatchObject({ state: 'superseded', reason: 'a newer build took its place' });
   });
 
@@ -189,7 +170,7 @@ describe('a stopped release', () => {
     await ops()['releases.stopped']!(request());
     expect(actions).toEqual(['scale app-a 1']);
     expect(stateOf('r2')).toMatchObject({ state: 'failed' });
-    actions = [];
+    actions.length = 0;
     await ops()['releases.stopped']!(request());
     expect(actions).toEqual([]);
   });
@@ -200,9 +181,9 @@ describe('rolling back', () => {
 
   it('starts the kept slot, makes it live, and records the earlier release live again and the later one rolled back', async () => {
     records = [release('r1', { state: 'superseded', slot: 'a', replacedBy: 'r2', reason: 'replaced' }), release('r2', { state: 'live', slot: 'b' })];
-    state = { installed: true, live: 'b', tags: { a: 'one', b: 'two' } };
+    cluster.seed(input.target, { installed: true, live: 'b', tags: { a: 'one', b: 'two' } });
     expect(await ops()['releases.roll-back']!(request({}, {}, back))).toEqual({ exit: 'done', outputs: {} });
-    expect(actions).toEqual(['scale app-a 1', 'wait app-a', 'apply one live=a a=one b=-', 'wait app-a']);
+    expect(actions).toEqual(['put Secret', 'scale app-a 1', 'wait app-a', 'apply one live=a a=one b=- sign-in=c1', 'wait app-a', 'sign in app-a']);
     expect(stateOf('r1')).toMatchObject({ state: 'live', slot: 'a', restoredAt: '2026-10-15T00:00:00Z' });
     expect(stateOf('r1')).not.toHaveProperty('replacedBy');
     expect(stateOf('r2')).toMatchObject({ state: 'rolled-back', reason: 'rolled back to the release of one' });
@@ -210,17 +191,93 @@ describe('rolling back', () => {
 
   it('stops the kept slot again when it never comes up, and keeps the current one live', async () => {
     records = [release('r1', { state: 'superseded', slot: 'a' }), release('r2', { state: 'live', slot: 'b' })];
-    state = { installed: true, live: 'b', tags: { a: 'one', b: 'two' } };
+    cluster.seed(input.target, { installed: true, live: 'b', tags: { a: 'one', b: 'two' } });
     breakOn = 'wait app-a';
     expect(await ops()['releases.roll-back']!(request({}, {}, back))).toEqual({ exit: 'failed', outputs: { reason: 'wait app-a broke' } });
-    expect(actions).toEqual(['scale app-a 1', 'wait app-a', 'scale app-a 0']);
+    expect(actions).toEqual(['put Secret', 'scale app-a 1', 'wait app-a', 'scale app-a 0']);
     expect(stateOf('r2')).toMatchObject({ state: 'live', reason: 'the rollback failed: wait app-a broke' });
   });
 
   it('refuses when the kept slot no longer holds that release, and keeps the current one live', async () => {
     records = [release('r1', { state: 'superseded', slot: 'a' }), release('r2', { state: 'live', slot: 'b' })];
-    state = { installed: true, live: 'b', tags: { a: 'three', b: 'two' } };
+    cluster.seed(input.target, { installed: true, live: 'b', tags: { a: 'three', b: 'two' } });
     expect(await ops()['releases.roll-back']!(request({}, {}, back))).toEqual({ exit: 'failed', outputs: { reason: 'slot a no longer holds the release of one' } });
     expect(stateOf('r2')).toMatchObject({ state: 'live', reason: 'the rollback failed: slot a no longer holds the release of one' });
+  });
+});
+
+describe('signing the person in to the slot a release brings up', () => {
+  it('writes the sign-in Secret before the chart, stamps the chart with it, and sets sign-in up in slot a once it serves', async () => {
+    expect(await ops()['releases.install-first']!(request({ release: input }))).toMatchObject({ exit: 'done' });
+    expect(actions).toEqual(['put Secret', 'apply two live=a a=- b=- sign-in=c1', 'wait data', 'init a', 'apply two live=a a=two b=- sign-in=c1', 'wait app-a', 'sign in app-a']);
+    expect(signInStates).toEqual([{ status: 'applied' }]);
+  });
+
+  it('sets sign-in up in the preview slot, whose database is its own', async () => {
+    expect(await ops()['releases.prepare']!(request({ release: input }))).toMatchObject({ exit: 'ready' });
+    expect(actions.slice(-2)).toEqual(['wait app-b', 'sign in app-b']);
+    expect(actions[0]).toBe('put Secret');
+  });
+
+  it('sets sign-in up in the slot that went live after a cut-over, and in the kept slot after a roll back', async () => {
+    cluster.seed(input.target, { installed: true, live: 'a', tags: { a: 'one', b: 'two' } });
+    expect(await ops()['releases.switch']!(request({ release: input }))).toMatchObject({ exit: 'done' });
+    expect(actions.slice(-2)).toEqual(['wait app-b', 'sign in app-b']);
+    actions.length = 0;
+    cluster.seed(input.target, { installed: true, live: 'b', tags: { a: 'one', b: 'two' } });
+    records = [release('r1', { state: 'rolled-back', slot: 'a' }), release('r2', { state: 'live', slot: 'b' })];
+    const back: RollBackRunInput = { ownerId: 'bo', projectId: 'p1', adapter: 'fake', target: input.target, host: input.host, previewHost: input.previewHost, from: 'r2', to: { releaseId: 'r1', image: 'reg/shop:one', source: { owner: 'bo', repo: 'shop', commit: 'one' } } };
+    expect(await ops()['releases.roll-back']!(request({}, {}, back))).toMatchObject({ exit: 'done' });
+    expect(actions.slice(-2)).toEqual(['wait app-a', 'sign in app-a']);
+  });
+
+  it('releases a project with no address yet without sign-in, and the person is told it waits for one', async () => {
+    signInReady = { waiting: 'sign-in is set up once the project has an address' };
+    expect(await ops()['releases.install-first']!(request({ release: input }))).toMatchObject({ exit: 'done' });
+    expect(actions).toEqual(['apply two live=a a=- b=- sign-in=-', 'wait data', 'init a', 'apply two live=a a=two b=- sign-in=-', 'wait app-a']);
+    expect(signInStates).toEqual([{ status: 'waiting', why: 'sign-in is set up once the project has an address' }]);
+  });
+
+  it('fails the step with why when sign-in cannot be set up, and records it failed', async () => {
+    breakOn = 'sign in';
+    expect(await ops()['releases.install-first']!(request({ release: input }))).toEqual({ exit: 'failed', outputs: { reason: 'signing in to slot a could not be set up: sign in app-a broke' } });
+    expect(signInStates).toEqual([{ status: 'failed', error: 'sign in app-a broke' }]);
+  });
+});
+
+describe('clearing a preview', () => {
+  it('waits for the live slot the chart rolled, and sets the current sign-in up in it again', async () => {
+    cluster.seed(input.target, { installed: true, live: 'a', tags: { a: 'one', b: 'two' } });
+    expect(await ops()['releases.clear']!(request({ release: input }))).toEqual({ exit: 'done', outputs: {} });
+    expect(actions).toEqual(['put Secret', 'apply two live=a a=one b=- sign-in=c1', 'wait app-a', 'sign in app-a']);
+  });
+});
+
+describe('signing the person in again when the project\'s address changes', () => {
+  const again: SignInRunInput = { ownerId: 'bo', projectId: 'p1', adapter: 'fake', target: input.target, host: input.host, previewHost: input.previewHost, live: { releaseId: 'r1', image: 'reg/shop:one', source: { owner: 'bo', repo: 'shop', commit: 'one' } } };
+
+  it('writes the new sign-in, rolls the live slot onto it, and sets sign-in up there once it serves', async () => {
+    expect(await ops()['releases.sign-in']!(request({}, {}, again))).toEqual({ exit: 'done', outputs: {} });
+    expect(actions).toEqual(['put Secret', 'apply one live=a a=one b=- sign-in=c1', 'wait app-a', 'sign in app-a']);
+    expect(signInStates).toEqual([{ status: 'applied' }]);
+  });
+
+  it('says it waits when the project has no address any more, and leaves the live slot without sign-in', async () => {
+    signInReady = { waiting: 'sign-in is set up once the project has an address' };
+    expect(await ops()['releases.sign-in']!(request({}, {}, again))).toEqual({ exit: 'done', outputs: {} });
+    expect(actions).toEqual(['apply one live=a a=one b=- sign-in=-', 'wait app-a']);
+    expect(signInStates).toEqual([{ status: 'waiting', why: 'sign-in is set up once the project has an address' }]);
+  });
+
+  it('fails with why when the live slot no longer runs the release it was started for', async () => {
+    cluster.seed(input.target, { installed: true, live: 'a', tags: { a: 'three', b: undefined } });
+    expect(await ops()['releases.sign-in']!(request({}, {}, again))).toEqual({ exit: 'failed', outputs: { reason: 'slot a no longer runs the release of one, so sign-in was not set up' } });
+    expect(actions).toEqual([]);
+  });
+
+  it('fails with why, and records it failed, when the setup in the slot breaks', async () => {
+    breakOn = 'sign in';
+    expect(await ops()['releases.sign-in']!(request({}, {}, again))).toEqual({ exit: 'failed', outputs: { reason: 'signing in to slot a could not be set up: sign in app-a broke' } });
+    expect(signInStates).toEqual([{ status: 'failed', error: 'sign in app-a broke' }]);
   });
 });

@@ -124,8 +124,8 @@ export interface DeploymentMetadata extends AppSettings {
   ssoMode?: 'oidc' | 'app-own' | 'edge-only';
   ssoClientId?: string;
   ssoClientSecret?: string;
-  signInStatus?: 'applied' | 'failed';
-  signInError?: string;
+  signInStatus?: 'applied' | 'failed' | 'waiting';
+  signInReason?: string;
   signInAppliedAt?: string;
   lastLogPath?: string;
   modules?: string[];

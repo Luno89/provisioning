@@ -8,6 +8,7 @@ import { testDatabase } from '../../platform/lib/test-database.js';
 import { ClusterAccess } from '../../infrastructure/index.js';
 import { CLUSTER_TOOL_PATHS } from '../../infrastructure/index.js';
 import { createSlotCluster } from './slot-cluster.js';
+import { slotClusterContract } from './testing/slot-cluster-contract.js';
 import { testNamespaces } from '../../infrastructure/testing/test-namespaces.js';
 
 const KEY = 'test-key' as never;
@@ -77,4 +78,13 @@ describe('a release slot on a real cluster, reading its build\'s files through G
     await cluster.remove(put, 'configmap', 'step', true);
     expect(await access.kubectl(put.clusterId, ['get', 'configmap', '-n', SECOND, '--field-selector', 'metadata.name=step', '-o', 'name'])).toBe('');
   });
+});
+
+describe('the slot cluster on a real cluster, held to the same contract as its in-memory fake', () => {
+  let made = 0;
+  slotClusterContract(async () => ({
+    cluster: createSlotCluster({ access, repo: async () => gitea.gitea(), registry, syncVault: async () => { throw new Error('the contract syncs no vault'); } }),
+    target: { ...target, namespace: namespaces.name('contract'), release: `shop-c${(made += 1)}` },
+    source: { owner: 'bo', repo: 'shop', commit: COMMIT },
+  }));
 });

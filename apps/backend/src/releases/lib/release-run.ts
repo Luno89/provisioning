@@ -47,7 +47,13 @@ export interface RollBackRunInput extends Omit<ReleaseRunInput, 'build'> {
   to: ReleaseBuildInput;
 }
 
+export interface SignInRunInput extends Omit<ReleaseRunInput, 'build'> {
+  live: ReleaseBuildInput;
+}
+
 export const RELEASE_PROCEDURE = 'slots';
+export const SIGN_IN_PROCEDURE = 'slots-sign-in';
+export const SIGN_IN_AGENT = 'release-sign-in';
 export const ROLL_BACK_PROCEDURE = 'slots-roll-back';
 export const RELEASE_AGENT = 'release';
 export const ROLL_BACK_AGENT = 'release-roll-back';

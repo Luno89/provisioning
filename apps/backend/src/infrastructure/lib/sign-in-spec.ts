@@ -1,5 +1,3 @@
-import { ODOO_OIDC_ADDON_FILES, ODOO_OIDC_ADDON_NAME, ODOO_SIGN_IN_SETUP_SCRIPT } from '../../platform/lib/odoo-oidc-addon.js';
-
 export type SignInValueKey =
   | 'KOALA_OIDC_ISSUER'
   | 'KOALA_OIDC_DISCOVERY_URL'
@@ -19,7 +17,7 @@ export type DeliveryFileFormat = 'json' | 'yaml' | 'xml' | 'text';
 export type Delivery =
   | { kind: 'env'; map: Readonly<Record<string, SignInValueKey | { value: string }>> }
   | { kind: 'file'; path: string; format: DeliveryFileFormat; template: string; mode: 'mount' | 'seed' }
-  | { kind: 'exec'; container: string; script: string };
+  | { kind: 'exec'; container: string; command: readonly string[] };
 
 export interface OidcNeeds {
   redirectPaths: readonly string[];
@@ -49,7 +47,7 @@ export type AppSignIn =
 export interface AfterReadyExecStep {
   kind: 'exec';
   container: string;
-  scriptSecretKey: string;
+  command: readonly string[];
 }
 
 export type AfterReadyStep = AfterReadyExecStep;
@@ -150,13 +148,13 @@ export const fileDeliveryAdapter: SignInDelivery<'file'> = {
 
 export const execDeliveryAdapter: SignInDelivery<'exec'> = {
   kind: 'exec',
-  render(step, _values, index) {
-    const key = safeSecretKey('exec', step.container, index);
+  render(step) {
+    if (step.command.length === 0) throw new Error(`the exec sign-in step for container "${step.container}" names no command`);
     return {
-      secretData: { [key]: step.script },
+      secretData: {},
       env: [],
       mounts: [],
-      afterReady: [{ kind: 'exec', container: step.container, scriptSecretKey: key }],
+      afterReady: [{ kind: 'exec', container: step.container, command: [...step.command] }],
     };
   },
 };
@@ -206,14 +204,6 @@ const ODOO_ENV_MAP: Readonly<Record<string, SignInValueKey>> = {
   KOALA_OWNER_NAME: 'KOALA_OWNER_NAME',
 };
 
-const ODOO_ADDON_FILE_DELIVERIES: readonly Delivery[] = Object.entries(ODOO_OIDC_ADDON_FILES).map(([rel, content]) => ({
-  kind: 'file',
-  path: `/mnt/extra-addons/${ODOO_OIDC_ADDON_NAME}/${rel}`,
-  format: 'text',
-  template: content,
-  mode: 'mount',
-}));
-
 const ODOO_SIGN_IN: AppSignIn = {
   method: 'oidc',
   oidc: {
@@ -224,8 +214,7 @@ const ODOO_SIGN_IN: AppSignIn = {
   },
   delivery: [
     { kind: 'env', map: ODOO_ENV_MAP },
-    ...ODOO_ADDON_FILE_DELIVERIES,
-    { kind: 'exec', container: 'odoo', script: ODOO_SIGN_IN_SETUP_SCRIPT },
+    { kind: 'exec', container: 'odoo', command: ['koala-sign-in-setup'] },
   ],
   admin: { setup: true },
   addressInConfig: true,

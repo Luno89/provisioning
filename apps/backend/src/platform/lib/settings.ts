@@ -214,7 +214,7 @@ export interface ClusterWorkerSettings extends CommonSettings, WorkerHealth {
   crawl4aiToken: string;
   qdrantApiKey: string;
   koala: { ownerId: string; revision: number };
-  client?: InstanceClient | undefined;
+  client: InstanceClient;
   publicUrl?: string | undefined;
 }
 
@@ -642,9 +642,9 @@ export function clusterWorkerSettingsFrom(env: Env): ClusterWorkerSettings {
   const instance = role?.instance;
   const ownerId = instance?.ownerId;
   if (role && !ownerId) read.problems.push('the cluster worker asks Koala to set up a cluster for its owner, and this process knows no instance owner (INSTANCE_OWNER_ID)');
-  const client = settingIn(read.env, 'INSTANCE_CLIENT_KEY') && settingIn(read.env, 'INSTANCE_REGISTRATION_TOKEN') ? instanceClient(read) : undefined;
+  const client = instanceClient(read);
   const publicUrl = settingIn(read.env, 'PUBLIC_URL');
-  if (!base || !health || !gitea || !infisical || !terraform || !registryPullHost || !podNamespace || !crawl4aiToken || !qdrantApiKey || revision === undefined || !instance || !ownerId) return finish<ClusterWorkerSettings>(read, 'the cluster worker');
+  if (!base || !health || !gitea || !infisical || !terraform || !registryPullHost || !podNamespace || !crawl4aiToken || !qdrantApiKey || revision === undefined || !instance || !ownerId || !client) return finish<ClusterWorkerSettings>(read, 'the cluster worker');
   return finish(read, 'the cluster worker', {
     ...base,
     ...health,
@@ -657,7 +657,7 @@ export function clusterWorkerSettingsFrom(env: Env): ClusterWorkerSettings {
     crawl4aiToken,
     qdrantApiKey,
     koala: { ownerId, revision },
-    ...(client ? { client } : {}),
+    client,
     ...(publicUrl ? { publicUrl } : {}),
     machineMetricsUrl: metricsUrl
       ? { url: read.take(() => wholeUrl('MACHINE_METRICS_URL', metricsUrl)) ?? metricsUrl, tokenUrl: rootTokenUrlOf(instance.rootUrl), resource: runResourceOf(instance.id) }

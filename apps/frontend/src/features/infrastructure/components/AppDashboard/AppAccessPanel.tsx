@@ -140,7 +140,10 @@ export function AppAccessPanel({ deployment }: AppAccessPanelProps) {
                 <div className="text-emerald-400 mt-1">Sign-in applied.</div>
               )}
               {deployment.signInStatus === 'failed' && (
-                <div className="text-red-400 mt-1">Sign-in setup failed: {deployment.signInError || 'unknown error'}</div>
+                <div className="text-red-400 mt-1">Sign-in setup failed: {deployment.signInReason}</div>
+              )}
+              {deployment.signInStatus === 'waiting' && (
+                <div className="text-amber-300 mt-1">Sign-in waits: {deployment.signInReason}</div>
               )}
             </div>
           </div>

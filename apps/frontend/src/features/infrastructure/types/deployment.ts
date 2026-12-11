@@ -21,8 +21,8 @@ export interface Deployment {
   exposurePath?: string
   isExposedLocally?: boolean
   localExposureUrl?: string
-  signInStatus?: 'applied' | 'failed'
-  signInError?: string
+  signInStatus?: 'applied' | 'failed' | 'waiting'
+  signInReason?: string
   signInAppliedAt?: string
   url?: string
 

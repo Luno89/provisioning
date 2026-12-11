@@ -33,6 +33,7 @@ describe('the activities the cluster worker serves', () => {
       place: { koalaNamespace: 'nowrinkles', pool: false, dataDir: '/data', crawl4aiToken: 'crawlToken40', qdrantApiKey: 'qdrantKey40' },
       lines: { heard: async (given, change) => { heard.push(`${given.piece} ${change.state}`); } },
       provisioner: mock(),
+      appSignIn: mock(),
     };
     const piece: ProvisionPieceRun = { ownerId: 'owner-1', recordId: 'provision-machine-desk~1', target: { kind: 'koala', clusterId: 'machine-desk' }, revision: 3, piece: 'gitea' };
     const activity = new MockActivityEnvironment({ attempt: 2 });

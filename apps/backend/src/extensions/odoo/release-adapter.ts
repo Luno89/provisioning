@@ -33,7 +33,7 @@ export const ODOO_RELEASE_ADAPTER: SlotAdapter = {
 
   dataStore: (target) => `statefulset/${target.release}-postgres`,
 
-  sets: ({ image, state, host, previewHost }) => helmSets({ repository: splitImage(image).repository, state, host, ...(previewHost ? { previewHost } : {}) }),
+  sets: ({ image, state, host, signIn, previewHost }) => helmSets({ repository: splitImage(image).repository, state, host, signIn, ...(previewHost ? { previewHost } : {}) }),
 
   async init(cluster, target, slot, build) {
     await cluster.job(target, `${target.release}-init-${slot}`, odooJob({
