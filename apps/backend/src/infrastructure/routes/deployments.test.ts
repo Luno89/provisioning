@@ -15,7 +15,8 @@ import type { AppService } from '../services/AppService.js';
 import type { ClusterService } from '../services/ClusterService.js';
 import type { TemporalBridge, WorkflowDeal } from '../services/TemporalBridge.js';
 import { ChatTemplateUnread, type ToolCallParsers } from '../../models/index.js';
-import { AppOAuthClientError, type AppOAuthClients } from '../../instances/index.js';
+import { AppOAuthClientError, AppOAuthClients } from '../../instances/index.js';
+import { DependencyStates } from '../../platform/services/DependencyStates.js';
 import { deploymentsRouter } from './deployments.js';
 import type { HarnessUser } from '../../platform/routes/test-harness.js';
 import { PERSON, routesInProcess, type RouteAnswer } from '../../platform/testing/routes.js';
@@ -25,19 +26,22 @@ const server = interceptHttp();
 const deployment = (over: Partial<DeploymentMetadata> = {}): DeploymentMetadata => ({ id: 'd1', name: 'odoo', appType: 'odoo', clusterId: 'c1', ownerId: PERSON.id, strategy: 'helm', status: 'running', ...over });
 const deal = (id: string): WorkflowDeal => ({ id, event: 'x' });
 
-function setup(withOAuth = false) {
+type OAuthClientsOfRoute = Pick<AppOAuthClients, 'info' | 'list' | 'create' | 'revoke'>;
+
+function setup(withOAuth: boolean | OAuthClientsOfRoute = false) {
   const appService = mock<AppService>();
   const clusterService = mock<Pick<ClusterService, 'getById'>>();
   const appExposureService = mock<AppExposureService>();
   const temporalBridge = mock<TemporalBridge>();
   const toolCalling = mock<Pick<ToolCallParsers, 'change'>>();
-  const appOAuthClients = withOAuth ? mock<Pick<AppOAuthClients, 'info' | 'list' | 'create' | 'revoke'>>() : undefined;
+  const mockedClients = withOAuth === true ? mock<OAuthClientsOfRoute>() : undefined;
+  const appOAuthClients = typeof withOAuth === 'object' ? withOAuth : mockedClients;
   const db = memoryDatabase();
   const router = deploymentsRouter({ appService, clusterService, appExposureService, temporalBridge, toolCalling, db, io: mock<SocketServer>(), appOAuthClients });
   appService.getById.calledWith('d1', PERSON.id).mockResolvedValue(deployment());
   const call = (path: string, method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' = 'GET', body?: unknown, user?: HarnessUser): Promise<RouteAnswer> =>
     routesInProcess({ prefix: '/api/deployments', router: () => router, user: PERSON }).then((routes) => routes.request(method, `/api/deployments${path}`, { ...(body !== undefined ? { body } : {}), ...(user ? { user } : {}) }));
-  return { appService, clusterService, appExposureService, temporalBridge, toolCalling, appOAuthClients, db, call };
+  return { appService, clusterService, appExposureService, temporalBridge, toolCalling, appOAuthClients: mockedClients, db, call };
 }
 
 describe('listing deployments', () => {
@@ -418,6 +422,32 @@ describe('public access toggle and OAuth API clients', () => {
     const revoked = await call('/d1/oauth-clients/c-api', 'DELETE');
     expect([revoked.status, revoked.data]).toEqual([401, { error: 'unknown instance or credential' }]);
     expect(appOAuthClients!.revoke).not.toHaveBeenCalled();
+  });
+
+  it('answers root not answering with its state, since when and why, for listing, creating and revoking OAuth clients', async () => {
+    const rootUrl = 'https://root.oauth-down.test';
+    server.use(http.all(`${rootUrl}/*`, () => HttpResponse.error()));
+    const states = new DependencyStates({ process: 'backend', described: ['root'], log: () => undefined });
+    const clients = new AppOAuthClients({ rootUrl, instanceId: 'inst-1', token: async () => 'instance-token', dependency: states }, { recordClientRevocation: async () => undefined });
+    const { call } = setup(clients);
+    for (const [path, method, body] of [['/d1/oauth-clients', 'GET', undefined], ['/d1/oauth-clients', 'POST', { name: 'Zapier' }], ['/d1/oauth-clients/c-api', 'DELETE', undefined]] as const) {
+      const answer = await call(path, method, body);
+      expect(answer.status).toBe(503);
+      expect(answer.data).toMatchObject({ dependency: 'root', reason: 'the connection to it failed (fetch failed)' });
+      expect((answer.data as { since: string }).since).toMatch(/^\d{4}-\d\d-\d\dT/);
+      expect((answer.data as { error: string }).error).toMatch(/^Koala's root isn't answering since \d\d:\d\d UTC: the connection to it failed/);
+    }
+  });
+
+  it('answers root failing for now with root\'s state, never as root\'s refusal', async () => {
+    const rootUrl = 'https://root.oauth-busy.test';
+    server.use(http.all(`${rootUrl}/*`, () => HttpResponse.json({ error: 'bad gateway' }, { status: 502 })));
+    const states = new DependencyStates({ process: 'backend', described: ['root'], log: () => undefined });
+    const clients = new AppOAuthClients({ rootUrl, instanceId: 'inst-1', token: async () => 'instance-token', dependency: states }, { recordClientRevocation: async () => undefined });
+    const { call } = setup(clients);
+    const answer = await call('/d1/oauth-clients', 'POST', { name: 'Zapier' });
+    expect(answer.status).toBe(503);
+    expect(answer.data).toMatchObject({ dependency: 'root', reason: 'it answered 502' });
   });
 
   it('lists, creates, and revokes deployment-scoped app-api OAuth clients and cleans them up on destroy', async () => {

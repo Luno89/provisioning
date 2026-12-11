@@ -116,7 +116,7 @@ describe('an instance\'s clients against root\'s own routes', () => {
 
   it('is refused by root, saying why, when the instance does not show its credential', async () => {
     const { instance } = await rootWithAnInstance();
-    const clients = new AppOAuthClients({ ...instance, token: async () => 'not-the-credential' });
+    const clients = new AppOAuthClients({ ...instance, token: async () => 'not-the-credential' }, { recordClientRevocation: async () => undefined });
     await expect(clients.list('dep-shop')).rejects.toMatchObject({ status: 401, message: 'unknown instance or credential' });
   });
 });

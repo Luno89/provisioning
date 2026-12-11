@@ -4,10 +4,11 @@ import {
   type AccessRevoked, type Claim, type ClaimSettings, type Database, type DeploymentMetadata, type Principal, type SecretKey, type UserMetadata,
 } from '../../platform/index.js';
 import {
-  cookieFromHeader, EDGE_APP_CALLBACK_PATH, EDGE_HANDOFF_TTL_SECONDS, EDGE_REVOCATION_TTL_SECONDS, EDGE_START_PATH,
+  cookieFromHeader, EDGE_APP_CALLBACK_PATH, EDGE_HANDOFF_TTL_SECONDS, EDGE_START_PATH,
   edgeCookieName, formatEdgeSetCookie, identityHeadersOf, isBrowserRequest, matchedDeploymentOrigin, matchesDeploymentHost, normalizeHost, safeAppPath,
   signEdgeCookie, verifyEdgeCookie,
 } from '../lib/edge-auth.js';
+import { EdgeRevocations } from './EdgeRevocations.js';
 import type { RootSignIn } from './RootSignIn.js';
 
 export interface EdgeAuthDeps {
@@ -53,9 +54,11 @@ const bearerFrom = (header: string | undefined): string | undefined => {
 
 export class EdgeAuthService {
   private readonly now: () => number;
+  private readonly revocations: EdgeRevocations;
 
   constructor(private readonly deps: EdgeAuthDeps) {
     this.now = deps.now ?? (() => Date.now());
+    this.revocations = new EdgeRevocations(deps.db, this.now);
   }
 
   private async deploymentAt(host: string): Promise<DeploymentMetadata | undefined> {
@@ -72,16 +75,6 @@ export class EdgeAuthService {
     });
   }
 
-  private async isClientRevoked(clientId: string): Promise<boolean> {
-    return (await this.deps.db.instances.oidcFind('EdgeRevokedClient', clientId)) !== undefined;
-  }
-
-  private async userRevokedAt(personId: string): Promise<number> {
-    const record = await this.deps.db.instances.oidcFind('EdgeRevokedUser', personId);
-    const at = typeof record?.at === 'number' ? record.at : 0;
-    return Number.isFinite(at) ? at : 0;
-  }
-
   private useDecision(
     deployment: DeploymentMetadata,
     person: { id: string; email: string; name?: string | undefined; claims: readonly Claim[] },
@@ -92,13 +85,12 @@ export class EdgeAuthService {
     return { kind: 'allow', headers: identityHeadersOf(person) };
   }
 
-  async recordUserRevocation(event: AccessRevoked): Promise<void> {
-    const at = Date.parse(event.at) || this.now();
-    await this.deps.db.instances.oidcUpsert('EdgeRevokedUser', event.personId, { at }, EDGE_REVOCATION_TTL_SECONDS);
+  recordUserRevocation(event: AccessRevoked): Promise<void> {
+    return this.revocations.recordUserRevocation(event);
   }
 
-  async recordClientRevocation(clientId: string): Promise<void> {
-    await this.deps.db.instances.oidcUpsert('EdgeRevokedClient', clientId, { at: this.now() }, EDGE_REVOCATION_TTL_SECONDS);
+  recordClientRevocation(clientId: string): Promise<void> {
+    return this.revocations.recordClientRevocation(clientId);
   }
 
   async checkForwardAuth(input: ForwardAuthInput): Promise<EdgeAuthDecision> {
@@ -113,8 +105,8 @@ export class EdgeAuthService {
       if (!this.deps.appTokens) return { kind: 'deny', status: 401, error: 'This instance does not accept OAuth bearer tokens.' };
       const checked = await this.deps.appTokens.checkAppToken(bearer, deployment.id);
       if (typeof checked === 'string') return { kind: 'deny', status: 401, error: checked };
-      if (await this.isClientRevoked(checked.clientId)) return { kind: 'deny', status: 401, error: 'This OAuth client was revoked.' };
-      const revokedAt = await this.userRevokedAt(checked.ownerId);
+      if (await this.revocations.isClientRevoked(checked.clientId)) return { kind: 'deny', status: 401, error: 'This OAuth client was revoked.' };
+      const revokedAt = await this.revocations.userRevokedAt(checked.ownerId);
       if (revokedAt > 0 && checked.issuedAtMs <= revokedAt) return { kind: 'deny', status: 401, error: 'This token was issued before your sessions were revoked.' };
       return this.useDecision(deployment, { id: checked.ownerId, email: checked.email, name: checked.name, claims: checked.claims });
     }
@@ -126,7 +118,7 @@ export class EdgeAuthService {
       const active = await this.getBrowserSession(parsed.sid);
       const person = active?.person;
       if (person && person.sub === parsed.sub && typeof person.email === 'string' && person.email) {
-        const revokedAt = await this.userRevokedAt(person.sub);
+        const revokedAt = await this.revocations.userRevokedAt(person.sub);
         if (revokedAt === 0 || (person.sessionAt ?? parsed.at) > revokedAt) {
           const claims: readonly Claim[] = person.claims ?? principalOf({ id: person.sub }, this.deps.claims).claims;
           return this.useDecision(deployment, { id: person.sub, email: person.email, claims });

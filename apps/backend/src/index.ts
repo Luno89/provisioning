@@ -32,7 +32,7 @@ import { wireMonitoring } from './monitoring/wiring/monitoring.js';
 import { wireInfrastructure } from './infrastructure/wiring/infrastructure.js';
 import { wireAccounts } from './accounts/wiring/accounts.js';
 import { InstanceSide, wireInstances } from './instances/wiring/instances.js';
-import { machineTokensCheckedBy, rootProviderFor, SignInFollowing, rootSignInFor, rootTokenOf, rootWebSignInFor, runBearersFor, toOwnProvider } from './instances/wiring/sign-in.js';
+import { instanceAppSignIn, machineTokensCheckedBy, rootProviderFor, SignInFollowing, rootSignInFor, rootTokenOf, rootWebSignInFor, runBearersFor, toOwnProvider } from './instances/wiring/sign-in.js';
 import { projectsCore, wireProjects } from './projects/wiring/projects.js';
 import { refuseWebhookOfDeletingProjects, refuseWorkOfDeletingProjects } from './projects/wiring/deleting-refusals.js';
 import { engineCore, wireEngine, startEngineStream } from './engine/wiring/engine.js';
@@ -46,7 +46,7 @@ import { onKoalasCluster } from './engine-host/sandboxes/kube.js';
 import { runClosedVia, runLifeVia } from './engine-host/temporal/run-cancellation.js';
 import { askDevice, dropDevice, localAgentStatus, tellDevice, machineTelemetry } from './machines/index.js';
 import { machineSides } from './machines/wiring/sides.js';
-import { AppOAuthClients, AppSignIn, EdgeAuthService, edgeAuthRouter, generateIdentityKey, identityKeysFrom, IdentityService, INTERACTION_PATH, InstanceReach, InstanceReporter, OIDC_PATH, OwnerApiClients, START_PATH } from './instances/index.js';
+import { type AppOAuthClients, type AppSignIn, EdgeAuthService, edgeAuthRouter, generateIdentityKey, identityKeysFrom, IdentityService, INTERACTION_PATH, InstanceReach, InstanceReporter, OIDC_PATH, OwnerApiClients, START_PATH } from './instances/index.js';
 import { chatTemplatesOverHttp, modelsRouter, ModelService, servedWindowsOverHttp, ToolCallParsers, toolCallParsersRouter } from './models/index.js';
 
 import {
@@ -395,15 +395,11 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
     revocations.listen((event) => edgeAuth.recordUserRevocation(event));
     app.use('/api/edge', edgeAuthRouter({ edgeAuth, auth, sessions: browserSessions }));
   }
-  appOAuthClients = role.instance && rootToken
-    ? new AppOAuthClients(
-      { rootUrl: role.instance.rootUrl, instanceId: role.instance.id, token: rootToken, dependency: dependencies },
-      edgeAuth,
-    )
+  const appSignInOfInstance = role.instance && rootToken
+    ? instanceAppSignIn({ rootUrl: role.instance.rootUrl, instanceId: role.instance.id, token: rootToken, db, dataKey: keys.data, dependency: dependencies })
     : undefined;
-  appSignIn = appOAuthClients && role.instance
-    ? new AppSignIn({ db, clients: appOAuthClients, rootUrl: role.instance.rootUrl, dataKey: keys.data })
-    : undefined;
+  appOAuthClients = appSignInOfInstance?.clients;
+  appSignIn = appSignInOfInstance?.signIn;
   late.instances = instancesWiring;
   const people = async () => (await db.accounts.getUsers()).filter((user) => !user.space).map((user) => auth.principalFor(user));
   const { monitoring } = wireMonitoring({ machineStatus: localAgentStatus, tenant, app, operatorOnly: requireOperator('administer'), db, role, io, clusters: clusterService, proxy: clusterProxyService, notices, notifications, push, mail, people });

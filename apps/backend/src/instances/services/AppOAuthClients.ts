@@ -1,7 +1,7 @@
-import { reportingFetch, type DependencyReporter } from '../../platform/index.js';
+import { answerFailure, reportingFetch, temporaryStatus, thrownFor, type DependencyReporter } from '../../platform/index.js';
 import { appResourceOf, OIDC_PATH, type AppOAuthClientView } from '../lib/oidc.js';
 import { rootAnswer } from '../lib/root-answer.js';
-import type { EdgeAuthService } from './EdgeAuthService.js';
+import type { EdgeRevocations } from './EdgeRevocations.js';
 
 export interface AppOAuthClientsSettings {
   rootUrl: string;
@@ -31,7 +31,7 @@ export class AppOAuthClients {
 
   constructor(
     private readonly settings: AppOAuthClientsSettings,
-    private readonly edge?: Pick<EdgeAuthService, 'recordClientRevocation'>,
+    private readonly edge: Pick<EdgeRevocations, 'recordClientRevocation'>,
     fetchImpl: typeof fetch = globalThis.fetch,
   ) {
     this.send = settings.dependency ? reportingFetch(settings.dependency, 'root', fetchImpl) : fetchImpl;
@@ -51,6 +51,7 @@ export class AppOAuthClients {
       headers: await this.headers(),
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
+    if (temporaryStatus(response.status)) throw thrownFor(this.settings.dependency, 'root', answerFailure(response.status, response.headers.get('retry-after')));
     const parsed = rootAnswer(response.ok, response.status, await response.text());
     if (!response.ok) throw new AppOAuthClientError(response.status, parsed.error ?? `root answered ${response.status}`);
     return parsed.body as T;
@@ -81,14 +82,12 @@ export class AppOAuthClients {
 
   async revoke(clientId: string): Promise<void> {
     await this.request<{ revoked: true }>('DELETE', `/api/instances/app-clients/${encodeURIComponent(clientId)}`);
-    if (this.edge) await this.edge.recordClientRevocation(clientId);
+    await this.edge.recordClientRevocation(clientId);
   }
 
   async revokeForDeployment(deploymentId: string): Promise<void> {
     const existing = await this.list(deploymentId);
     await this.request<{ deleted: number }>('DELETE', `/api/instances/app-clients/deployment/${encodeURIComponent(deploymentId)}`);
-    if (this.edge) {
-      for (const client of existing) await this.edge.recordClientRevocation(client.clientId);
-    }
+    for (const client of existing) await this.edge.recordClientRevocation(client.clientId);
   }
 }

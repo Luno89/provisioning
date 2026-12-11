@@ -29,8 +29,10 @@ export interface DeploymentsRouterDeps {
   appOAuthClients?: Pick<AppOAuthClients, 'info' | 'list' | 'create' | 'revoke'> | undefined;
 }
 
-const oauthClientFailure = (res: Response, err: unknown) =>
-  res.status(err instanceof AppOAuthClientError ? err.status : 502).json({ error: (err as Error).message });
+const oauthClientFailure = (res: Response, err: unknown) => {
+  if (err instanceof AppOAuthClientError) return res.status(err.status).json({ error: err.message });
+  throw err;
+};
 
 export function deploymentsRouter(deps: DeploymentsRouterDeps): Router {
   const { appService, clusterService, appExposureService, temporalBridge, toolCalling, db, io } = deps;

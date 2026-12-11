@@ -3,6 +3,7 @@ import type { AccessRevocations, Database, DependencyReporter, InstanceClient, L
 import { ODOO_PROJECT_APP } from '../../releases/index.js';
 import { AppOAuthClients } from '../services/AppOAuthClients.js';
 import { AppSignIn } from '../services/AppSignIn.js';
+import { EdgeRevocations } from '../services/EdgeRevocations.js';
 import { RootClient } from '../services/RootClient.js';
 import { rootIssuerOf } from '@koala/engine-core/root-client';
 import { publicJwkOf, ROOT_WEB_CLIENT } from '../lib/oidc.js';
@@ -105,8 +106,12 @@ export function workerAppSignIn(deps: { role: RoleConfig; client: InstanceClient
     keys: deps.client.keys,
     registrationCode: deps.client.registrationCode,
   });
-  const clients = new AppOAuthClients({ rootUrl: instance.rootUrl, instanceId: instance.id, token: rootTokenOf(rootClient), dependency: deps.dependency });
-  return new AppSignIn({ db: deps.db, clients, rootUrl: instance.rootUrl, dataKey: deps.dataKey });
+  return instanceAppSignIn({ rootUrl: instance.rootUrl, instanceId: instance.id, token: rootTokenOf(rootClient), db: deps.db, dataKey: deps.dataKey, dependency: deps.dependency }).signIn;
+}
+
+export function instanceAppSignIn(deps: { rootUrl: string; instanceId: string; token: () => Promise<string>; db: Database; dataKey: SecretKey; dependency: DependencyReporter }): { clients: AppOAuthClients; signIn: AppSignIn } {
+  const clients = new AppOAuthClients({ rootUrl: deps.rootUrl, instanceId: deps.instanceId, token: deps.token, dependency: deps.dependency }, new EdgeRevocations(deps.db));
+  return { clients, signIn: new AppSignIn({ db: deps.db, clients, rootUrl: deps.rootUrl, dataKey: deps.dataKey }) };
 }
 
 export interface SignInFollows {
