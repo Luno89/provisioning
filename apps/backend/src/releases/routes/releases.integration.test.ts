@@ -25,6 +25,7 @@ import { releaseRunsOnTemporal, type ReleaseRunsOnTemporal } from '../testing/re
 import { releasesRouter } from './releases.js';
 import { releaseDecider } from '../services/release-decider.js';
 import { changesIn } from '../services/repo-changes.js';
+import { DependencyStates } from '../../platform/services/DependencyStates.js';
 
 const KEY = 'releases-route-test-key' as never;
 const quiet = { validateStatus: () => true };
@@ -112,7 +113,7 @@ function harness(state: keyof typeof worlds) {
           },
           readToken: async () => { throw new Error('an Odoo release mints no read token'); },
         });
-        service = new OdooReleaseService({
+        service = new OdooReleaseService({ dependencies: new DependencyStates({ process: 'backend', described: ['mongo', 'temporal'] }),
           store: db,
           decide: releaseDecider({ trees: db.projects, changed: changesIn(giteaService) }),
           runs: temporal.runs,

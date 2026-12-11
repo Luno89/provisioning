@@ -24,3 +24,14 @@ export function followedAction(followed: FollowedRecord): FollowedAction | undef
   if (record.status !== 'deploying') return 'app-destroy';
   return record.followedFor && record.followedFor.workflowId === record.temporalWorkflowId ? record.followedFor.action : 'app-deploy';
 }
+
+const FOLLOWED_WHAT: Record<Exclude<FollowedAction, 'pipeline-run'>, string> = {
+  'app-deploy': 'the deploy',
+  'app-resize': 'the disk resize',
+  'app-sync-config': 'the settings change',
+  'app-destroy': 'the removal',
+};
+
+export function followedWhat(action: FollowedAction, name: string): string {
+  return action === 'pipeline-run' ? 'the build' : `${FOLLOWED_WHAT[action]} of ${name}`;
+}

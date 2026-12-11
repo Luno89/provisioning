@@ -6,7 +6,7 @@ import { containing } from '../../platform/lib/test-matchers.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 import type { Server as SocketServer } from 'socket.io';
-import { DependencyDownError, REOPEN_FIRST_MS, type ClusterMetadata, type DeploymentMetadata, type MemoryIndexReach, type Off, type ProjectMetadata } from '../../platform/index.js';
+import { DependencyDownError, DependencyStates, REOPEN_FIRST_MS, type ClusterMetadata, type DeploymentMetadata, type MemoryIndexReach, type Off, type ProjectMetadata } from '../../platform/index.js';
 import { unreportedReach } from '../../platform/testing/memory-index.js';
 import { http, HttpResponse } from 'msw';
 import { interceptHttp } from '../../platform/testing/http.js';
@@ -32,12 +32,12 @@ function ownerBrowsers() {
   return { io, told };
 }
 
-function bridge(options: { io?: SocketServer; clusterService?: ClusterService; memoryIndex?: MemoryIndexReach | Off } = {}) {
+function bridge(options: { io?: SocketServer; clusterService?: ClusterService; memoryIndex?: MemoryIndexReach | Off; dependencies?: DependencyStates } = {}) {
   const db = memoryDatabase();
   const workflow = mock<WorkflowClient>();
   const client = mock<Client>({ workflow });
   const connect = vi.fn<TemporalConnect>(async () => client);
-  const instance = new TemporalBridge(db, testDataDir(), options.io, KEY, options.clusterService, { connect, memoryIndex: options.memoryIndex });
+  const instance = new TemporalBridge(db, testDataDir(), options.io, KEY, options.clusterService, { connect, memoryIndex: options.memoryIndex, dependencies: options.dependencies });
   return { db, workflow, client, connect, instance, ready: () => { instance.client = client; return instance; } };
 }
 
@@ -438,44 +438,85 @@ describe('following work to its end', () => {
     expect(await statusOf(db, 'd1')).toBe('failed');
   });
 
-  it('follows a workflow again after losing Temporal, waiting longer each time, and records how it ended once Temporal answers', async () => {
-    const { db, workflow, ready } = bridge();
+  const temporalGone = (): Error => Object.assign(new Error('14 UNAVAILABLE: connection refused'), { code: 14 });
+  const mongoGone = (): Error => Object.assign(new Error('connection to 127.0.0.1:27017 closed'), { name: 'MongoNetworkError' });
+  const statesOf = () => new DependencyStates({ process: 'backend', described: ['mongo', 'temporal'], log: () => undefined });
+
+  it('follows a workflow again once Temporal answers again after losing it, and records how it ended', async () => {
+    const dependencies = statesOf();
+    const { db, workflow, ready } = bridge({ dependencies });
     const lost = vi.fn<() => Promise<unknown>>()
-      .mockRejectedValueOnce(new Error('14 UNAVAILABLE: connection refused'))
-      .mockRejectedValueOnce(new Error('14 UNAVAILABLE: connection refused'))
+      .mockRejectedValueOnce(temporalGone())
       .mockResolvedValue({});
     workflow.getHandle.mockReturnValue(closing(lost, 'FAILED') as never);
     await db.infrastructure.saveDeployment(deploying);
 
     const following = ready().follow('wf-1', 'app-deploy', 'd1', 'shop', deploying);
-    await vi.advanceTimersByTimeAsync(REOPEN_FIRST_MS);
-    expect(lost).toHaveBeenCalledTimes(2);
-    await vi.advanceTimersByTimeAsync(REOPEN_FIRST_MS);
-    expect(lost, 'the second wait is twice the first').toHaveBeenCalledTimes(2);
-    await vi.advanceTimersByTimeAsync(REOPEN_FIRST_MS);
+    await vi.advanceTimersByTimeAsync(REOPEN_FIRST_MS * 4);
+    expect(lost).toHaveBeenCalledTimes(1);
+    expect(dependencies.stateOf('temporal').state).toBe('down');
+    dependencies.answered('temporal');
     await following;
 
-    expect(lost).toHaveBeenCalledTimes(3);
+    expect(lost).toHaveBeenCalledTimes(2);
     expect(await statusOf(db, 'd1')).toBe('failed');
+    dependencies.stop();
   });
 
-  it('reads a finished deploy\'s verdict again while Temporal does not answer, never taking the app as running unread', async () => {
-    const { db, workflow, ready } = bridge();
+  it('reads a finished deploy\'s verdict again once Temporal answers, never taking the app as running unread', async () => {
+    const dependencies = statesOf();
+    const { db, workflow, ready } = bridge({ dependencies });
     const result = vi.fn<() => Promise<unknown>>()
       .mockResolvedValueOnce({})
-      .mockRejectedValueOnce(new Error('14 UNAVAILABLE: connection refused'))
+      .mockRejectedValueOnce(temporalGone())
       .mockResolvedValue({ workload: 'unhealthy', workloadReason: 'its pod cannot pull its image' });
     workflow.getHandle.mockReturnValue(closing(result, 'COMPLETED') as never);
     await db.infrastructure.saveDeployment(deploying);
 
     const following = ready().follow('wf-1', 'app-deploy', 'd1', 'shop', deploying);
-    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(REOPEN_FIRST_MS * 4);
     expect(await statusOf(db, 'd1')).toBe('deploying');
-    await vi.advanceTimersByTimeAsync(REOPEN_FIRST_MS);
+    dependencies.answered('temporal');
     await following;
 
-    expect(result).toHaveBeenCalledTimes(3);
     expect((await db.infrastructure.getDeployments())[0]).toMatchObject({ status: 'unhealthy', healthReason: 'its pod cannot pull its image' });
+    dependencies.stop();
+  });
+
+  it('keeps following an app whose end could not be written while the database was gone, and writes it once the database answers', async () => {
+    const dependencies = statesOf();
+    const { db, workflow, ready } = bridge({ dependencies });
+    workflow.getHandle.mockReturnValue(closing(async () => ({}), 'COMPLETED') as never);
+    await db.infrastructure.saveDeployment(deploying);
+    vi.spyOn(db.infrastructure, 'saveDeploymentInfo').mockRejectedValueOnce(mongoGone());
+
+    let settled = false;
+    const following = ready().follow('wf-1', 'app-deploy', 'd1', 'shop', deploying).then(() => { settled = true; });
+    await vi.advanceTimersByTimeAsync(REOPEN_FIRST_MS * 4);
+    expect(settled).toBe(false);
+    expect(await statusOf(db, 'd1')).toBe('deploying');
+    expect(dependencies.stateOf('mongo').state).toBe('down');
+
+    dependencies.answered('mongo');
+    await following;
+    expect(await statusOf(db, 'd1')).toBe('running');
+    dependencies.stop();
+  });
+
+  it('shows an app failed with why when how its work ended cannot be recorded, and a build the same', async () => {
+    const { db, workflow, ready } = bridge();
+    workflow.getHandle.mockReturnValue(closing(async () => ({}), 'COMPLETED') as never);
+    await db.infrastructure.saveDeployment(deploying);
+    await ready().follow('wf-1', 'app-deploy', 'd1', 'shop');
+    const app = (await db.infrastructure.getDeployments()).find((dep) => dep.id === 'd1');
+    expect(app).toMatchObject({ status: 'failed', failure: 'Koala could not record how the deploy of shop ended: app-deploy wf-1 of d1 is followed without its deployment' });
+
+    await db.releases.savePipelineRun({ id: 'r1', projectId: 'p1', commitSha: 'c'.repeat(40), status: 'queued', temporalWorkflowId: 'wf-2', createdAt: '2026-11-01T00:00:00Z' } as never);
+    workflow.getHandle.mockReturnValue(closing(async () => { throw new TypeError('the build said nothing'); }, 'COMPLETED') as never);
+    vi.spyOn(workflow, 'getHandle').mockImplementation(() => { throw new TypeError('the handle could not be made'); });
+    await ready().follow('wf-2', 'pipeline-run', 'r1', 'p1');
+    const [run] = await db.releases.getPipelineRuns();
+    expect(run).toMatchObject({ status: 'failed', errorMessage: 'Koala could not record how the build ended: the handle could not be made' });
   });
 
   it('follows an app another process starts deploying as soon as its record names the workflow', async () => {

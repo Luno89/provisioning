@@ -32,6 +32,7 @@ import { PROVISION_AGENT } from '../../extensions/provision/names.js';
 import { testWorker } from '../../workflows/testing/test-worker.js';
 import type { TestTemporal } from '@koala/engine-core/testing/temporal';
 import { nothingRunsHere } from '../testing/setup-cpu.js';
+import { DependencyStates } from '../../platform/services/DependencyStates.js';
 
 const OWNER = { id: 'owner-1', email: 'owner@example.com' };
 const WORKFLOWS = fileURLToPath(new URL('../testing/provision.fixture-workflow.ts', import.meta.url));
@@ -90,7 +91,7 @@ async function koalaAt(clusterId: string, root: ProvisionRoot = { setup: async (
   await new Promise<void>((resolve) => socket.once('connect', () => resolve()));
   const owner = hearing(socket);
   closing.push(async () => { socket.close(); await io.close(); });
-  const provisioning = wireProvisioning({
+  const provisioning = wireProvisioning({ dependencies: new DependencyStates({ process: 'backend', described: ['mongo', 'temporal'] }), 
     tenant: { use: (path, router) => app.use(path, router) },
     db,
     io,
@@ -123,7 +124,7 @@ async function recordWhen(db: Awaited<ReturnType<typeof testDatabase>>, read: ()
 }
 
 function provisioningOn(db: Awaited<ReturnType<typeof testDatabase>>, clusterId: string, provisionRuns: ProvisionRuns): Provisioning {
-  const provisioning = new Provisioning({
+  const provisioning = new Provisioning({ dependencies: new DependencyStates({ process: 'backend', described: ['mongo', 'temporal'] }), 
     store: db.infrastructure,
     runs: provisionRuns,
     root: { setup: async () => ({ ok: true }), setupAsked: async () => undefined },

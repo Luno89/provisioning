@@ -11,6 +11,7 @@ import { releaseDecider } from '../releases/services/release-decider.js';
 import { noRepositoryRead } from '../releases/testing/no-repository.js';
 import { testWorker } from '../workflows/testing/test-worker.js';
 import type { TestTemporal } from '@koala/engine-core/testing/temporal';
+import { DependencyStates } from '../platform/services/DependencyStates.js';
 
 let env: TestTemporal;
 beforeAll(async () => { env = await temporalTestEnvironment(); });
@@ -48,7 +49,7 @@ describe('following a project\'s release run in Temporal', () => {
       runs: { start: async (request) => { await env.client.workflow.start('releaseStandIn', { taskQueue, workflowId: releaseRunWorkflowId(String(request.bound?.projectId)), ...startedFor(request.ownerId) }); return { runId: request.runId ?? '' } as never; } },
       client: () => env.client.workflow,
     });
-    const svc = new OdooReleaseService({ store: db, decide: releaseDecider({ trees: db.projects, changed: noRepositoryRead }), runs, chartAt: async () => true, io: { to: () => ({ emit: () => true }) }, newId: () => 'r1' });
+    const svc = new OdooReleaseService({ dependencies: new DependencyStates({ process: 'backend', described: ['mongo', 'temporal'] }), store: db, decide: releaseDecider({ trees: db.projects, changed: noRepositoryRead }), runs, chartAt: async () => true, io: { to: () => ({ emit: () => true }) }, newId: () => 'r1' });
     const worker = await testWorker(env, { namespace: env.namespace ?? 'default', taskQueue, workflowBundle: await bundled(resolve(__dirname, 'testing/release.fixture-workflow.ts')) });
 
     await worker.runUntil(async () => {

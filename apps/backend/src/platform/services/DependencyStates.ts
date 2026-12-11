@@ -1,9 +1,15 @@
 import type { ObservableResult } from '@opentelemetry/api';
 import { koalaMetrics } from '@koala/engine-core/telemetry';
 import { reopening, type Reopening } from '@koala/engine-core/reopening';
+import { until, type Judged, type Listener, type Source } from '@koala/engine-core/until';
 import { DEPENDENCIES, DependencyDownError, failureOf, type DependencyDown, type DependencyId, type DependencyRefusals, type DependencyReporter, type DependencyState, type DependencyStateRow } from '../lib/dependencies.js';
 import { readinessOf, type OffNeeds, type Readiness } from '../lib/readiness.js';
 import type { KoalaProcess } from '../lib/settings.js';
+
+const messageOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
+
+const judgeAnswering = (state: DependencyState): Judged<void> =>
+  state.state === 'answering' ? { done: undefined } : state.state === 'refused' ? { hopeless: `refused, and will not be asked again: ${state.reason}` } : { waiting: state.reason };
 
 export type DependencyCheck = () => Promise<void>;
 
@@ -31,6 +37,7 @@ export class DependencyStates implements DependencyReporter, DependencyRefusals 
   private readonly strays = new Set<string>();
   private readonly seen = new Set<DependencyId>();
   private readonly listeners = new Map<DependencyId, (() => Promise<void> | void)[]>();
+  private readonly changes = new Map<DependencyId, Set<Listener<DependencyState>>>();
   private stopped = false;
   private readonly observe = (observed: ObservableResult): void => {
     for (const dependency of this.described) observed.observe(this.stateOf(dependency).state === 'answering' ? 1 : 0, { dependency });
@@ -56,6 +63,44 @@ export class DependencyStates implements DependencyReporter, DependencyRefusals 
     this.listeners.set(dependency, [...(this.listeners.get(dependency) ?? []), heard]);
   }
 
+  answering(dependency: DependencyId, signal?: AbortSignal): Promise<void> {
+    if (!this.described.has(dependency)) return Promise.resolve();
+    return until(`${DEPENDENCIES[dependency].name} to answer again`, this.changesOf(dependency, signal), judgeAnswering);
+  }
+
+  private changesOf(dependency: DependencyId, signal: AbortSignal | undefined): Source<DependencyState> {
+    return (listener) => {
+      const aborted = (): void => { listener.broke(messageOf(signal?.reason)); };
+      const close = (): void => {
+        this.changes.get(dependency)?.delete(listener);
+        signal?.removeEventListener('abort', aborted);
+      };
+      if (signal?.aborted) {
+        aborted();
+        return { close };
+      }
+      if (this.stopped) {
+        listener.broke(this.stoppedWhy());
+        return { close };
+      }
+      const heard = this.changes.get(dependency) ?? new Set();
+      this.changes.set(dependency, heard);
+      heard.add(listener);
+      signal?.addEventListener('abort', aborted, { once: true });
+      listener.change(this.stateOf(dependency));
+      return { close };
+    };
+  }
+
+  private changed(dependency: DependencyId): void {
+    const state = this.stateOf(dependency);
+    for (const listener of [...(this.changes.get(dependency) ?? [])]) listener.change(state);
+  }
+
+  private stoppedWhy(): string {
+    return `${this.deps.process} stopped, so it no longer hears whether its dependencies answer`;
+  }
+
   toldByConnection(dependency: DependencyId): void {
     if (!this.described.has(dependency)) return;
     this.told.add(dependency);
@@ -72,6 +117,7 @@ export class DependencyStates implements DependencyReporter, DependencyRefusals 
     this.stopped = true;
     for (const timer of this.timers.values()) clearTimeout(timer);
     this.timers.clear();
+    for (const heard of this.changes.values()) for (const listener of [...heard]) listener.broke(this.stoppedWhy());
     koalaMetrics().dependencyUp.removeCallback(this.observe);
   }
 
@@ -103,6 +149,7 @@ export class DependencyStates implements DependencyReporter, DependencyRefusals 
     this.states.set(dependency, { state: 'refused', since: this.now().toISOString(), reason });
     this.say(`${DEPENDENCIES[dependency].name} refused, will not retry: ${reason}`);
     this.write(dependency);
+    this.changed(dependency);
   }
 
   answered(dependency: DependencyId): void {
@@ -121,6 +168,7 @@ export class DependencyStates implements DependencyReporter, DependencyRefusals 
   }
 
   private tell(dependency: DependencyId): void {
+    this.changed(dependency);
     for (const heard of this.listeners.get(dependency) ?? []) void heard();
   }
 
