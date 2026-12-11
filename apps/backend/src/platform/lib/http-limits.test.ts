@@ -6,6 +6,7 @@ describe('which public paths are rate limited', () => {
     expect(ruleFor('/interaction/uid-1/login')?.name).toBe('sign-in');
     expect(ruleFor('/auth/handoff')?.name).toBe('sign-in');
     expect(ruleFor('/machines/join')?.name).toBe('joining');
+    expect(ruleFor('/machines/join-progress')?.name).toBe('joining');
     expect(ruleFor('/share/tok')?.name).toBe('share-links');
     expect(ruleFor('/Interaction/uid-1/Second-Factor/')?.name).toBe('sign-in');
     expect(ruleFor('/interaction//uid-1/login')?.name).toBe('sign-in');
