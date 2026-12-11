@@ -3,7 +3,7 @@ import { ApplicationFailure } from '@temporalio/common';
 import { describe, expect, it } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 import { readOverSsh, runScriptOverSsh, ServerOrderProblem, type BootstrapSsh, type ServerOrderService } from '../infrastructure/index.js';
-import { ServerOrderBackupsActivity, ServerOrderBootstrapActivity, ServerOrderRecoveryKitActivity } from './RootNodeActivities.js';
+import { ServerOrderBackupsActivity, ServerOrderBootstrapActivity, ServerOrderRecoveryKitActivity, ServerOrderTakeOverActivity } from './RootNodeActivities.js';
 
 const ordersGiving = (orders: ServerOrderService) => <T>(work: (given: ServerOrderService) => Promise<T>): Promise<T> => work(orders);
 
@@ -49,5 +49,19 @@ describe('backing up an ordered root and keeping its recovery kit', () => {
     const refused = mock<ServerOrderService>();
     refused.makeRecoveryKit.mockRejectedValue(new ServerOrderProblem(404, 'No such server order'));
     await expect(ServerOrderRecoveryKitActivity('order-1', ordersGiving(refused))).rejects.toMatchObject({ nonRetryable: true });
+  });
+});
+
+describe('checking a server the person is handing over', () => {
+  it('checks it over SSH and says whether it is taken over or waits on the person again', async () => {
+    const orders = mock<ServerOrderService>();
+    const handed: BootstrapSsh[] = [];
+    orders.checkTakeOver.mockImplementationOnce(async (_id, ssh) => { handed.push(ssh); return { done: false }; }).mockResolvedValue({ done: true });
+    expect(await ServerOrderTakeOverActivity('order-1', ordersGiving(orders))).toBe(false);
+    expect(await ServerOrderTakeOverActivity('order-1', ordersGiving(orders))).toBe(true);
+    expect(handed[0]).toMatchObject({ run: runScriptOverSsh, read: readOverSsh });
+    const refused = mock<ServerOrderService>();
+    refused.checkTakeOver.mockRejectedValue(new ServerOrderProblem(404, 'No such server order'));
+    await expect(ServerOrderTakeOverActivity('order-1', ordersGiving(refused))).rejects.toMatchObject({ nonRetryable: true });
   });
 });

@@ -7,19 +7,26 @@ export interface SshTarget {
   privateKey: string;
   user?: string;
   port?: number;
+  hostKey?: string | undefined;
 }
 
-const withKey = <T>(privateKey: string, work: (keyPath: string) => Promise<T>): Promise<T> => withScratch('koala-ssh', async (folder) => {
+interface SshFiles { keyPath: string; knownHosts?: string | undefined }
+
+const withKey = <T>(target: SshTarget, work: (files: SshFiles) => Promise<T>): Promise<T> => withScratch('koala-ssh', async (folder) => {
   const keyPath = join(folder, 'id_ed25519');
-  await writePrivate(keyPath, privateKey.endsWith('\n') ? privateKey : `${privateKey}\n`);
-  return work(keyPath);
+  await writePrivate(keyPath, target.privateKey.endsWith('\n') ? target.privateKey : `${target.privateKey}\n`);
+  if (!target.hostKey) return work({ keyPath });
+  const knownHosts = join(folder, 'known_hosts');
+  const named = target.port && target.port !== 22 ? `[${target.host}]:${target.port}` : target.host;
+  await writePrivate(knownHosts, `${named} ${target.hostKey.trim()}\n`);
+  return work({ keyPath, knownHosts });
 });
 
-const sshArgs = (target: SshTarget, keyPath: string): string[] => [
-  '-i', keyPath,
+const sshArgs = (target: SshTarget, files: SshFiles): string[] => [
+  '-i', files.keyPath,
   '-p', String(target.port ?? 22),
-  '-o', 'StrictHostKeyChecking=no',
-  '-o', 'UserKnownHostsFile=/dev/null',
+  '-o', `StrictHostKeyChecking=${files.knownHosts ? 'yes' : 'no'}`,
+  '-o', `UserKnownHostsFile=${files.knownHosts ?? '/dev/null'}`,
   '-o', 'BatchMode=yes',
   '-o', 'ConnectTimeout=15',
   '-o', 'ServerAliveInterval=30',
@@ -27,7 +34,7 @@ const sshArgs = (target: SshTarget, keyPath: string): string[] => [
 ];
 
 export function runScriptOverSsh(target: SshTarget, script: string, onLine: (line: string) => void, processes: Processes = nodeProcesses): Promise<number> {
-  return withKey(target.privateKey, async (keyPath) => {
+  return withKey(target, async (files) => {
     const lines = (): { push(chunk: string): void; end(): void } => {
       let pending = '';
       return {
@@ -45,7 +52,7 @@ export function runScriptOverSsh(target: SshTarget, script: string, onLine: (lin
     };
     const out = lines();
     const err = lines();
-    const ran = await processes.run({ command: 'ssh', args: [...sshArgs(target, keyPath), 'bash -s'], input: script }, { stdout: (chunk) => out.push(chunk), stderr: (chunk) => err.push(chunk) });
+    const ran = await processes.run({ command: 'ssh', args: [...sshArgs(target, files), 'bash -s'], input: script }, { stdout: (chunk) => out.push(chunk), stderr: (chunk) => err.push(chunk) });
     out.end();
     err.end();
     return ran.signal !== undefined ? 1 : ran.code;

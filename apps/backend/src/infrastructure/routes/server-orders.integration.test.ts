@@ -8,6 +8,7 @@ import { ServerOrderService } from '../services/ServerOrderService.js';
 import { DnsProviders } from '../services/dns/DnsProviders.js';
 import { fakeCloudflare } from '../services/dns/fake-dns.js';
 import { serverOrdersRouter } from './server-orders.js';
+import { generateSshKeypair } from '../lib/ssh-keypair.js';
 
 const operatorOnly: express.RequestHandler = (req, res, next) => {
   const decision = authorize((req as unknown as { principal: Principal }).principal, 'administer', { kind: 'install' });
@@ -25,6 +26,7 @@ async function mount() {
   const ovh = fakeOvh();
   const cf = fakeCloudflare(['nowrinkles.dev', 'nowrinkles.app']);
   const started: string[] = [];
+  const signalled: string[] = [];
   harness = await mountRouter({
     prefix: '/api/server-orders',
     user: { ...TEST_USER, roles: ['operator'] },
@@ -39,12 +41,14 @@ async function mount() {
           dnsCredentialsOf: async (_owner, provider) => (provider === 'cloudflare' ? cf.good : undefined),
         },
         startFollowing: async (order) => { started.push(order.id); return `root-node-${order.id}`; },
+        signalOrder: async (workflowId, signal) => { signalled.push(`${signal} ${workflowId}`); },
+        makeKeypair: (comment) => generateSshKeypair(comment),
         fetchImpl: ovh.fetch,
         dns: new DnsProviders(cf.fetch, async () => ['a.ns.cloudflare.com', 'b.ns.cloudflare.com']),
       }),
     }),
   });
-  return { ovh, started, h: harness };
+  return { ovh, started, signalled, h: harness };
 }
 
 describe('/api/server-orders', () => {
@@ -80,6 +84,27 @@ describe('/api/server-orders', () => {
     const listed = await axios.get(h.url('/api/server-orders'), send);
     expect(JSON.stringify(listed.data)).not.toMatch(/sshPrivateKey|setupCode"/);
     expect((await axios.get(h.url('/api/server-orders/nope'), send)).status).toBe(404);
+  });
+
+  it('takes over a named server with a key of the order\'s own, shows the one command that installs it and never the private key, and checks it when told the command ran', async () => {
+    const { h, ovh, started, signalled } = await mount();
+    const { domain, ingressDomain, acmeEmail } = ASK;
+    expect((await axios.post(h.url('/api/server-orders/take-over'), { address: '10.1.2.3', domain, ingressDomain, acmeEmail }, send)).status).toBe(400);
+    const taken = await axios.post<{ id: string; state: string; takeOver: { address: string; command: string } }>(h.url('/api/server-orders/take-over'), { address: '51.68.10.20', domain, ingressDomain, acmeEmail }, send);
+    expect(taken.status).toBe(201);
+    const { id } = taken.data;
+    expect(taken.data).toMatchObject({ state: 'waiting-key', takeOver: { address: '51.68.10.20' } });
+    expect(taken.data.takeOver.command).toMatch(new RegExp(`'ssh-ed25519 [A-Za-z0-9+/]+ koala-root-${id.slice(0, 8)}' >> /root/.ssh/authorized_keys`));
+    expect(started).toEqual([id]);
+    expect(ovh.state.calls).toEqual([]);
+    const shown = await axios.get(h.url(`/api/server-orders/${id}`), send);
+    expect(JSON.stringify(shown.data)).not.toMatch(/PRIVATE KEY|sshPrivateKey/);
+    const ran = await axios.post(h.url(`/api/server-orders/${id}/key-installed`), {}, send);
+    expect(ran.data).toMatchObject({ state: 'checking-server' });
+    expect(signalled).toEqual([`keyInstalled root-node-${id}`]);
+    expect((await axios.post(h.url(`/api/server-orders/${id}/key-installed`), {}, send)).status).toBe(409);
+    h.setUser(TEST_USER);
+    expect((await axios.post(h.url('/api/server-orders/take-over'), { address: '51.68.10.20', domain, ingressDomain, acmeEmail }, send)).status).toBe(403);
   });
 
   it('describes the sign-in providers root can be given, with root\'s redirect URI for each once the domain is a domain', async () => {

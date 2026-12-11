@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { forwardNotSeen, ipBlockFor, ptrValue, reverseDnsPath, reverseDnsSaid, samePtr } from './reverse-dns.js';
+import { forwardNotSeen, ipBlockFor, ptrRecordOf, ptrValue, reverseDnsPath, reverseDnsSaid, samePtr } from './reverse-dns.js';
 
 describe('reverse DNS through OVHcloud', () => {
   it('picks the block that holds the address', () => {
@@ -29,5 +29,10 @@ describe('reverse DNS through OVHcloud', () => {
   it('says what to do by hand when it is refused', () => {
     expect(reverseDnsSaid('refused', '203.0.113.7', 'mail.example.dev', 'no grant')).toMatch(/^the reverse DNS of 203\.0\.113\.7 is not set: no grant; set the reverse DNS \(PTR\) of 203\.0\.113\.7 to mail\.example\.dev in OVHcloud's control panel/);
     expect(reverseDnsSaid('set', '203.0.113.7', 'mail.example.dev')).toBe('OVHcloud set the reverse DNS of 203.0.113.7 to mail.example.dev');
+  });
+
+  it('gives the exact PTR record when the reverse DNS is the person\'s to ask for', () => {
+    expect(ptrRecordOf('51.68.10.20', 'mail.example.dev')).toBe('20.10.68.51.in-addr.arpa. PTR mail.example.dev.');
+    expect(reverseDnsSaid('yours', '51.68.10.20', 'mail.example.dev', 'no OVHcloud keys')).toBe('the reverse DNS of 51.68.10.20 is yours to set (no OVHcloud keys): ask whoever provides 51.68.10.20 (its control panel or support) for the record 20.10.68.51.in-addr.arpa. PTR mail.example.dev.; many mailbox providers refuse mail from an address without it');
   });
 });

@@ -3,6 +3,7 @@ import { HOST_ACTIVITIES } from './platform/index.js';
 import { checkHostServices, HOST_WORKER_ACTIVITIES, hostActivitiesFor } from './worker-host.js';
 import type { HostWorkerSettings } from './platform/index.js';
 import { dependenciesOf } from './platform/lib/dependencies.js';
+import * as rootNode from './activities/RootNodeActivities.js';
 import { DependencyStates } from './platform/index.js';
 
 describe('what the host worker serves in each role', () => {
@@ -10,6 +11,12 @@ describe('what the host worker serves in each role', () => {
     const listed = [...HOST_ACTIVITIES.root, ...HOST_ACTIVITIES.instance];
     expect(listed.filter((name, index) => listed.indexOf(name) !== index)).toEqual([]);
     expect([...listed].sort()).toEqual(Object.keys(HOST_WORKER_ACTIVITIES).sort());
+  });
+
+  it('serves an instance every step a server order\'s workflow can call', () => {
+    const steps = Object.keys(rootNode).filter((name) => name.endsWith('Activity')).sort();
+    expect(steps.length).toBeGreaterThan(0);
+    expect(steps.filter((name) => !(name in hostActivitiesFor('instance')))).toEqual([]);
   });
 
   it('serves root its own work and an instance its own', () => {

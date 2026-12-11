@@ -11,9 +11,9 @@ export function ServerOrderMail({ order }: { order: ServerOrder }) {
       {reverseDns && (
         <p className="flex items-start gap-1.5 text-[11px] text-slate-300" data-testid="server-order-reverse-dns">
           {reverseDns.state === 'waiting' ? <Loader2 size={12} className="mt-0.5 shrink-0 animate-spin text-blue-300" />
-            : reverseDns.state === 'refused' ? <TriangleAlert size={12} className="mt-0.5 shrink-0 text-amber-300" />
+            : reverseDns.state === 'refused' || reverseDns.state === 'yours' ? <TriangleAlert size={12} className="mt-0.5 shrink-0 text-amber-300" />
             : <CheckCircle2 size={12} className="mt-0.5 shrink-0 text-emerald-300" />}
-          <span>Reverse DNS: {reverseDns.said}</span>
+          <span>Reverse DNS{reverseDns.state === 'yours' ? ' (yours to set)' : ''}: {reverseDns.said}</span>
         </p>
       )}
       {mail && <MailReportLines report={mail} />}

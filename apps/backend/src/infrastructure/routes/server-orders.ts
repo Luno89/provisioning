@@ -16,6 +16,15 @@ const answer = (res: Response, error: unknown): void => {
 
 const text = (value: unknown): string => (typeof value === 'string' ? value : '');
 
+const rootAsk = (body: Record<string, unknown>) => ({
+  domain: text(body.domain),
+  ingressDomain: text(body.ingressDomain),
+  acmeEmail: text(body.acmeEmail),
+  domainDns: text(body.domainDns) || undefined,
+  ingressDns: text(body.ingressDns) || undefined,
+  signIn: body.signIn,
+});
+
 const sendOrder = (res: Response, body: unknown, status = 200): void => {
   res.status(status).json(withoutOrderSecrets(body));
 };
@@ -42,13 +51,17 @@ export function serverOrdersRouter(deps: { serverOrders: ServerOrderService; ope
         planCode: text(body.planCode),
         planLabel: text(body.planLabel),
         datacenter: text(body.datacenter),
-        domain: text(body.domain),
-        ingressDomain: text(body.ingressDomain),
-        acmeEmail: text(body.acmeEmail),
-        domainDns: text(body.domainDns) || undefined,
-        ingressDns: text(body.ingressDns) || undefined,
-        signIn: body.signIn,
+        ...rootAsk(body),
       }), 201);
+    } catch (error) {
+      answer(res, error);
+    }
+  }));
+
+  router.post('/take-over', asyncRoute(async (req, res) => {
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    try {
+      sendOrder(res, await serverOrders.takeOver(userOf(req).id, { address: text(body.address), ...rootAsk(body) }), 201);
     } catch (error) {
       answer(res, error);
     }
@@ -100,6 +113,14 @@ export function serverOrdersRouter(deps: { serverOrders: ServerOrderService; ope
     res.setHeader('Cache-Control', 'no-store');
     try {
       res.json(await serverOrders.sshKey(userOf(req).id, String(req.params.id)));
+    } catch (error) {
+      answer(res, error);
+    }
+  }));
+
+  router.post('/:id/key-installed', asyncRoute(async (req, res) => {
+    try {
+      sendOrder(res, await serverOrders.keyInstalled(userOf(req).id, String(req.params.id)));
     } catch (error) {
       answer(res, error);
     }

@@ -2,7 +2,7 @@ import type { Request, RequestHandler } from 'express';
 import { describe, expect, it } from 'vitest';
 import { matches, mock } from 'vitest-mock-extended';
 import type { ServerOrderView } from '../services/ServerOrderService.js';
-import { ServerOrderProblem, type QuoteAsk, type ServerOrderService } from '../services/ServerOrderService.js';
+import { ServerOrderProblem, type QuoteAsk, type ServerOrderService, type TakeOverAsk } from '../services/ServerOrderService.js';
 import { serverOrdersRouter } from './server-orders.js';
 import { DependencyDownError } from '../../platform/lib/dependencies.js';
 import { PERSON, routesInProcess } from '../../platform/testing/routes.js';
@@ -89,6 +89,27 @@ describe('/api/server-orders', () => {
     serverOrders.buy.calledWith(PERSON.id, 'o1', 1).mockRejectedValue(new ServerOrderProblem(409, 'You confirmed 1 AUD'));
     expect((await call(serverOrders, '/o1/buy', 'POST', { confirmedTotal: 15.4 })).data).toEqual({ id: 'o1', state: 'bought' });
     expect((await call(serverOrders, '/o1/buy', 'POST', { confirmedTotal: 1 })).status).toBe(409);
+  });
+
+  it('takes over a server the person names, answering 201 with the order and no secret', async () => {
+    const serverOrders = mock<ServerOrderService>();
+    serverOrders.takeOver.calledWith(PERSON.id, matches<TakeOverAsk>((ask) => ask.address === '51.68.10.20' && ask.domain === 'nowrinkles.dev' && ask.domainDns === undefined && ask.ingressDns === 'porkbun')).mockResolvedValue(order({ state: 'waiting-key' }));
+    serverOrders.takeOver.calledWith(PERSON.id, matches<TakeOverAsk>((ask) => ask.address === '10.0.0.5')).mockRejectedValue(new ServerOrderProblem(400, '10.0.0.5 is a private, loopback, mesh or reserved address'));
+    const { domain, ingressDomain, acmeEmail } = ASK;
+    const taken = await call(serverOrders, '/take-over', 'POST', { address: '51.68.10.20', domain, ingressDomain, acmeEmail, ingressDns: 'porkbun' });
+    expect(taken.status).toBe(201);
+    expect(taken.data).toEqual({ id: 'o1', state: 'waiting-key' });
+    const refused = await call(serverOrders, '/take-over', 'POST', { address: '10.0.0.5', domain, ingressDomain, acmeEmail });
+    expect(refused.status).toBe(400);
+    expect(refused.data).toEqual({ error: '10.0.0.5 is a private, loopback, mesh or reserved address' });
+  });
+
+  it('tells the order the person ran the command on the server, answering the order', async () => {
+    const serverOrders = mock<ServerOrderService>();
+    serverOrders.keyInstalled.calledWith(PERSON.id, 'o1').mockResolvedValue(order({ state: 'checking-server' }));
+    serverOrders.keyInstalled.calledWith(PERSON.id, 'o2').mockRejectedValue(new ServerOrderProblem(409, 'This order is not waiting for the command.'));
+    expect((await call(serverOrders, '/o1/key-installed', 'POST')).data).toEqual({ id: 'o1', state: 'checking-server' });
+    expect((await call(serverOrders, '/o2/key-installed', 'POST')).status).toBe(409);
   });
 
   it('cancels an order', async () => {

@@ -9,7 +9,7 @@ import type { Proof } from '../../accounts'
  */
 export type ServerOrderState =
   | 'quoted' | 'quote-cancelled' | 'bought' | 'paying' | 'waiting-check' | 'delivering' | 'installing-key'
-  | 'waiting-ssh' | 'dns' | 'waiting-release' | 'bootstrapping' | 'ready' | 'failed' | 'stopped'
+  | 'waiting-key' | 'checking-server' | 'waiting-ssh' | 'dns' | 'waiting-release' | 'bootstrapping' | 'ready' | 'failed' | 'stopped'
 
 export interface ServerQuote {
   currency: string
@@ -26,17 +26,18 @@ export interface ServerOrder {
   id: string
   provider: 'ovh'
   purpose: 'root'
-  subsidiary: string
-  planCode: string
-  planLabel: string
-  datacenter: string
+  takeOver?: ServerTakeOver
+  subsidiary?: string
+  planCode?: string
+  planLabel?: string
+  datacenter?: string
   domain: string
   ingressDomain: string
   acmeEmail: string
   dns: { domain: string; ingress: string }
   signIn: { id: string; label: string }[]
-  quote: ServerQuote
-  quotedAt: string
+  quote?: ServerQuote
+  quotedAt?: string
   orderId?: number
   boughtAt?: string
   serviceName?: string
@@ -68,6 +69,16 @@ export interface ServerBackups {
   at: string
   repository?: string
   firstSnapshot?: string
+}
+
+/**
+ * ── DUPLICATED, KNOWINGLY ── `TakeOverView` in `apps/backend/src/infrastructure/services/ServerOrderService.ts` is the authority.
+ */
+export interface ServerTakeOver {
+  address: string
+  hostKey?: string
+  checkedAt?: string
+  command?: string
 }
 
 export type RecoveryKitState = 'none' | 'refused' | 'not-downloaded' | 'downloaded'
@@ -106,6 +117,16 @@ export interface RootSignInProvider {
   redirectUri?: string
 }
 
+export interface TakeOverAsk {
+  address: string
+  domain: string
+  ingressDomain: string
+  acmeEmail: string
+  domainDns?: string
+  ingressDns?: string
+  signIn?: SignInAsk[]
+}
+
 export interface SignInAsk {
   id: string
   values: Record<string, string>
@@ -128,7 +149,7 @@ export const serverOrderKeys = {
   signIn: (domain: string) => ['server-orders', 'sign-in-providers', domain] as const,
 }
 
-export const FOLLOWED: readonly ServerOrderState[] = ['bought', 'paying', 'waiting-check', 'delivering', 'installing-key', 'waiting-ssh', 'dns', 'waiting-release', 'bootstrapping']
+export const FOLLOWED: readonly ServerOrderState[] = ['bought', 'paying', 'waiting-check', 'delivering', 'installing-key', 'waiting-key', 'checking-server', 'waiting-ssh', 'dns', 'waiting-release', 'bootstrapping']
 
 export const listServerOrders = (): Promise<ServerOrder[]> => api.get<ServerOrder[]>('/server-orders').then((r) => r.data)
 export const getServerOrder = (id: string): Promise<ServerOrder> => api.get<ServerOrder>(`/server-orders/${encodeURIComponent(id)}`).then((r) => r.data)
@@ -137,6 +158,9 @@ export const checkZones = (zones: readonly string[]): Promise<ZoneView[]> =>
 export const listRootSignInProviders = (domain: string): Promise<RootSignInProvider[]> =>
   api.get<RootSignInProvider[]>('/server-orders/sign-in-providers', { params: domain ? { domain } : {} }).then((r) => r.data)
 export const quoteServer = (ask: QuoteAsk): Promise<ServerOrder> => api.post<ServerOrder>('/server-orders/quote', ask).then((r) => r.data)
+export const takeOverServer = (ask: TakeOverAsk): Promise<ServerOrder> => api.post<ServerOrder>('/server-orders/take-over', ask).then((r) => r.data)
+export const sayKeyInstalled = (id: string): Promise<ServerOrder> =>
+  api.post<ServerOrder>(`/server-orders/${encodeURIComponent(id)}/key-installed`, {}).then((r) => r.data)
 export const buyServer = (id: string, confirmedTotal: number): Promise<ServerOrder> =>
   api.post<ServerOrder>(`/server-orders/${encodeURIComponent(id)}/buy`, { confirmedTotal }).then((r) => r.data)
 export const cancelServerOrder = (id: string): Promise<ServerOrder> => api.delete<ServerOrder>(`/server-orders/${encodeURIComponent(id)}`).then((r) => r.data)
@@ -159,7 +183,7 @@ export const revealSshKey = (id: string): Promise<{ privateKey: string; host?: s
 export interface ServerReverseDns {
   ip: string
   name: string
-  state: 'set' | 'already' | 'waiting' | 'refused'
+  state: 'set' | 'already' | 'waiting' | 'refused' | 'yours'
   said: string
   at: string
 }

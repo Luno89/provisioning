@@ -7,7 +7,7 @@ import { useCan } from '../../platform'
 import { Section } from '../../monitoring'
 import { getVpsCatalog, vpsKeys, type VpsOffer } from '../api/vps-catalog'
 import { FOLLOWED, revealSetupCode, revealSshKey, type RootSignInProvider, type ServerOrder } from '../api/server-orders'
-import { useBuyServer, useCancelServerOrder, useDnsProviders, useQuoteServer, useRootSignInProviders, useServerOrder, useServerOrders, useZoneChecks } from '../hooks/useServerOrders'
+import { useBuyServer, useCancelServerOrder, useDnsProviders, useKeyInstalled, useQuoteServer, useRootSignInProviders, useServerOrder, useServerOrders, useTakeOverServer, useZoneChecks } from '../hooks/useServerOrders'
 import { signInAsks, withValue, type SignInValues } from '../lib/root-sign-in'
 import { useDebounce } from '../../../shared/lib/use-debounce'
 import type { ZoneView } from '../api/server-orders'
@@ -18,11 +18,14 @@ import { RecoveryKit, ServerOrderBackups } from './RecoveryKit'
 const field = 'w-full rounded-md border border-[var(--bark-600)] bg-[var(--bark-900)] px-2.5 py-1.5 text-[12px] text-slate-100'
 const money = (amount: number, currency: string) => `${amount.toFixed(2)} ${currency}`
 
+const serverName = (order: ServerOrder): string => (order.takeOver ? `Your server at ${order.takeOver.address}` : order.planLabel ?? order.planCode ?? 'OVHcloud server')
+
 export function QuoteCard({ order, onBought }: { order: ServerOrder; onBought: (order: ServerOrder) => void }) {
   const [accepted, setAccepted] = useState(false)
   const buy = useBuyServer()
   const cancel = useCancelServerOrder()
   const { quote } = order
+  if (!quote) return null
   return (
     <div className="space-y-3 rounded-md border border-amber-700/60 bg-amber-950/20 p-4" data-testid="server-quote">
       <div className="text-[13px] font-semibold text-slate-100">{order.planLabel} in {order.datacenter}, from OVHcloud ({order.subsidiary})</div>
@@ -85,6 +88,29 @@ function Reveal({ label, load }: { label: string; load: () => Promise<string> })
   )
 }
 
+export function TakeOverStep({ order }: { order: ServerOrder }) {
+  const ranIt = useKeyInstalled()
+  if (order.state !== 'waiting-key' || !order.takeOver?.command) return null
+  return (
+    <div className="space-y-2 rounded-md border border-amber-700/60 bg-amber-950/20 p-3">
+      <div className="text-[12px] font-semibold text-amber-200">Run this on {order.takeOver.address} as root</div>
+      <p className="text-[11px] text-slate-400">It only adds this order's key to root's authorized_keys, so Koala can sign in. Koala then checks it signs in as root, that the server runs AlmaLinux 10 and holds {order.takeOver.address}, and installs root on it. Nothing on the server is wiped.</p>
+      <pre className="select-all overflow-auto whitespace-pre-wrap break-all rounded bg-[var(--bark-950)] p-2 text-[11px] text-emerald-200" data-testid="take-over-command">{order.takeOver.command}</pre>
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          disabled={ranIt.isPending}
+          onClick={() => ranIt.mutate(order.id)}
+          className="rounded-md bg-amber-600 px-3 py-1 text-[12px] font-semibold text-white hover:bg-amber-500 disabled:opacity-50"
+        >
+          I ran it
+        </button>
+        {ranIt.isError && <span role="alert" className="text-[11px] text-rose-300">{errorMessage(ranIt.error)}</span>}
+      </div>
+    </div>
+  )
+}
+
 export function OrderDetail({ id }: { id: string }) {
   const order = useServerOrder(id)
   const cancel = useCancelServerOrder()
@@ -96,11 +122,12 @@ export function OrderDetail({ id }: { id: string }) {
     <div className="space-y-3 rounded-md border border-[var(--bark-700)] bg-[var(--bark-900)]/40 p-4" data-testid="server-order">
       <div className="flex flex-wrap items-center gap-2 text-[13px]">
         {current.state === 'ready' ? <CheckCircle2 size={14} className="text-emerald-300" /> : current.state === 'failed' ? <XCircle size={14} className="text-rose-300" /> : following ? <Loader2 size={14} className="animate-spin text-blue-300" /> : <Server size={14} className="text-slate-400" />}
-        <span className="font-semibold text-slate-100">{current.planLabel} · {current.domain}</span>
+        <span className="font-semibold text-slate-100">{serverName(current)} · {current.domain}</span>
         {current.orderId !== undefined && <span className="text-[11px] text-slate-500">OVHcloud order {current.orderId}</span>}
         {current.ip && <span className="text-[11px] text-slate-500">{current.ip}</span>}
       </div>
       <p className="text-[12px] text-slate-300">{current.said}</p>
+      <TakeOverStep order={current} />
       <p className="text-[11px] text-slate-500">{current.signIn.length ? `Sign-in on root: ${current.signIn.map((provider) => provider.label).join(', ')} and passwords.` : 'Sign-in on root: passwords.'} Change providers later in root's .env (docs/runbook.md).</p>
       <div className="flex flex-wrap items-center gap-2">
         {current.state === 'ready' && (
@@ -193,6 +220,9 @@ export function HostKoala() {
   const orders = useServerOrders()
   const plans = useQuery({ queryKey: vpsKeys.catalog('provider=ovh&sort=price'), queryFn: () => getVpsCatalog('provider=ovh&sort=price') })
   const quote = useQuoteServer()
+  const takeOver = useTakeOverServer()
+  const [start, setStart] = useState<'buy' | 'take-over'>('buy')
+  const [address, setAddress] = useState('')
   const [planId, setPlanId] = useState('')
   const [datacenter, setDatacenter] = useState('')
   const [domain, setDomain] = useState('')
@@ -211,28 +241,48 @@ export function HostKoala() {
   const plan: VpsOffer | undefined = offers.find((offer) => offer.id === planId)
   const quoted = (orders.data ?? []).find((order) => order.state === 'quoted')
 
-  if (!can('administer')) return <p className="p-6 text-[12px] text-slate-400">Only the operator of this server can buy one for Koala's root.</p>
+  if (!can('administer')) return <p className="p-6 text-[12px] text-slate-400">Only the operator of this server can buy one for Koala's root or take one over.</p>
 
   return (
     <div className="h-full overflow-y-auto p-6" data-testid="host-koala">
       <div className="mx-auto max-w-4xl space-y-6">
         <h1 className="flex items-center gap-2 text-lg font-semibold text-slate-100"><Server size={17} className="text-[var(--leaf)]" /> Host Koala on a server</h1>
         <p className="text-[12px] text-slate-400">
-          Buy an OVHcloud VPS and make it Koala's root: the server people sign in through, with its own domain and the domain people's instances live under.
-          You need your OVHcloud keys under Cloud providers, credentials for the DNS provider of each domain (Koala finds which from their nameservers), and a payment method on your OVHcloud account.
-          Nothing is bought until you confirm the price OVHcloud gives.
+          Make a server Koala's root: the server people sign in through, with its own domain and the domain people's instances live under.
+          Buy an OVHcloud VPS, or take over a server you already have. You need credentials for the DNS provider of each domain (Koala finds which from their nameservers);
+          buying also needs your OVHcloud keys under Cloud providers and a payment method on your OVHcloud account, and nothing is bought until you confirm the price OVHcloud gives.
         </p>
 
         {quoted ? <QuoteCard order={quoted} onBought={(order) => setOpened(order.id)} /> : (
-          <Section title="Price a server">
+          <Section title={start === 'buy' ? 'Price a server' : 'Take over a server'}>
+            <div className="mb-3 flex flex-wrap gap-4 text-[12px] text-slate-200" role="radiogroup" aria-label="Where root runs">
+              <label className="flex items-center gap-1.5"><input type="radio" name="host-koala-start" checked={start === 'buy'} onChange={() => setStart('buy')} className="accent-blue-500" /> Buy a server from OVHcloud</label>
+              <label className="flex items-center gap-1.5"><input type="radio" name="host-koala-start" checked={start === 'take-over'} onChange={() => setStart('take-over')} className="accent-blue-500" /> Take over a server you have</label>
+            </div>
             <form
               className="grid gap-3 sm:grid-cols-2"
               onSubmit={(event) => {
                 event.preventDefault()
+                const shared = { domain, ingressDomain, acmeEmail, ...(domainDns ? { domainDns } : {}), ...(ingressDns ? { ingressDns } : {}), ...(chosenSignIn.length ? { signIn: chosenSignIn } : {}) }
+                if (start === 'take-over') {
+                  takeOver.mutate({ address: address.trim(), ...shared }, { onSuccess: (order) => setOpened(order.id) })
+                  return
+                }
                 if (!plan) return
-                quote.mutate({ planCode: plan.planId, planLabel: plan.label, datacenter, domain, ingressDomain, acmeEmail, ...(domainDns ? { domainDns } : {}), ...(ingressDns ? { ingressDns } : {}), ...(chosenSignIn.length ? { signIn: chosenSignIn } : {}) })
+                quote.mutate({ planCode: plan.planId, planLabel: plan.label, datacenter, ...shared })
               }}
             >
+              {start === 'take-over' ? (
+                <div className="space-y-1 sm:col-span-2">
+                  <label className="space-y-1 text-[11px] text-slate-400">The server's public IPv4 address
+                    <input id="host-koala-address" className={field} value={address} onChange={(event) => setAddress(event.target.value)} placeholder="51.68.10.20" />
+                  </label>
+                  <p className="text-[11px] text-slate-400">
+                    The server must run AlmaLinux 10 and hold this address itself. Koala gives you one command to run on it as root, which adds Koala's key; it then installs root there as on a bought server.
+                    Nothing on the server is wiped; to start from a clean system, reinstall it with AlmaLinux 10 at your provider first.
+                  </p>
+                </div>
+              ) : (<>
               <label className="space-y-1 text-[11px] text-slate-400">Plan
                 <select id="host-koala-plan" className={field} value={planId} onChange={(event) => { setPlanId(event.target.value); setDatacenter('') }}>
                   <option value="">{plans.isPending ? 'Reading OVHcloud\'s prices…' : 'Pick a plan'}</option>
@@ -245,6 +295,7 @@ export function HostKoala() {
                   {(plan?.locations ?? []).map((location) => <option key={location} value={location}>{location}</option>)}
                 </select>
               </label>
+              </>)}
               <label className="space-y-1 text-[11px] text-slate-400">Root's domain (app. and mesh. go under it)
                 <input id="host-koala-domain" className={field} value={domain} onChange={(event) => setDomain(event.target.value)} placeholder="nowrinkles.dev" />
               </label>
@@ -273,16 +324,23 @@ export function HostKoala() {
                   : <SignInChoices providers={signInProviders.data ?? []} values={signIn} onValue={(id, key, value) => setSignIn((values) => withValue(values, id, key, value))} />}
               </div>
               <div className="flex items-center gap-3 sm:col-span-2">
-                <button type="submit" disabled={!plan || !datacenter || !domain || !ingressDomain || !acmeEmail || quote.isPending} className="rounded-md bg-blue-600 px-3 py-1.5 text-[12px] font-semibold text-white hover:bg-blue-500 disabled:opacity-50">
-                  {quote.isPending ? 'Asking OVHcloud for the price…' : 'Price it'}
-                </button>
-                {quote.isError && <span className="text-[12px] text-rose-300">{errorMessage(quote.error)}</span>}
+                {start === 'take-over' ? (
+                  <button type="submit" disabled={!address.trim() || !domain || !ingressDomain || !acmeEmail || takeOver.isPending} className="rounded-md bg-blue-600 px-3 py-1.5 text-[12px] font-semibold text-white hover:bg-blue-500 disabled:opacity-50">
+                    {takeOver.isPending ? 'Making the order…' : 'Take it over'}
+                  </button>
+                ) : (
+                  <button type="submit" disabled={!plan || !datacenter || !domain || !ingressDomain || !acmeEmail || quote.isPending} className="rounded-md bg-blue-600 px-3 py-1.5 text-[12px] font-semibold text-white hover:bg-blue-500 disabled:opacity-50">
+                    {quote.isPending ? 'Asking OVHcloud for the price…' : 'Price it'}
+                  </button>
+                )}
+                {start === 'buy' && quote.isError && <span className="text-[12px] text-rose-300">{errorMessage(quote.error)}</span>}
+                {start === 'take-over' && takeOver.isError && <span className="text-[12px] text-rose-300">{errorMessage(takeOver.error)}</span>}
               </div>
             </form>
           </Section>
         )}
 
-        <Section title="Servers bought for root">
+        <Section title="Root's servers">
           {orders.isPending ? <p className="text-[12px] text-slate-400">Reading…</p>
             : orders.isError ? <p className="text-[12px] text-rose-300">{errorMessage(orders.error)}</p>
             : (orders.data ?? []).filter((order) => order.state !== 'quoted').length === 0 ? <p className="text-[12px] text-slate-500">None yet.</p>
@@ -291,7 +349,7 @@ export function HostKoala() {
                 {(orders.data ?? []).filter((order) => order.state !== 'quoted').map((order) => (
                   <li key={order.id}>
                     <button type="button" onClick={() => setOpened(order.id)} className={`w-full rounded-md border px-3 py-2 text-left text-[12px] ${opened === order.id ? 'border-blue-600' : 'border-[var(--bark-700)]'} bg-[var(--bark-900)]/40 hover:bg-[var(--bark-800)]`}>
-                      <span className="font-semibold text-slate-100">{order.planLabel} · {order.domain}</span> <span className="text-slate-400">{order.said}</span>
+                      <span className="font-semibold text-slate-100">{serverName(order)} · {order.domain}</span> <span className="text-slate-400">{order.said}</span>
                     </button>
                   </li>
                 ))}

@@ -29,6 +29,24 @@ describe('a script run on a server over ssh', () => {
     await expect(readOverSsh(target, 'cat /nope', recordingProcesses(() => ({ code: 1 })))).rejects.toThrow('cat on 203.0.113.7 ended with 1');
   });
 
+  it('trusts only the host key recorded for the server once there is one, and any key before', async () => {
+    const seen: { strict: string; known: string }[] = [];
+    const ssh = recordingProcesses((run) => {
+      const option = (name: string) => run.args.find((arg) => arg.startsWith(`${name}=`))!.slice(name.length + 1);
+      const knownFile = option('UserKnownHostsFile');
+      seen.push({ strict: option('StrictHostKeyChecking'), known: knownFile === '/dev/null' ? '' : readFileSync(knownFile, 'utf8') });
+      return {};
+    });
+    expect(await sshAnswers(target, ssh)).toBe(true);
+    expect(await sshAnswers({ ...target, hostKey: 'ssh-ed25519 AAAAC3HOST' }, ssh)).toBe(true);
+    expect(await sshAnswers({ ...target, port: 2222, hostKey: 'ssh-ed25519 AAAAC3HOST' }, ssh)).toBe(true);
+    expect(seen).toEqual([
+      { strict: 'no', known: '' },
+      { strict: 'yes', known: '203.0.113.7 ssh-ed25519 AAAAC3HOST\n' },
+      { strict: 'yes', known: '[203.0.113.7]:2222 ssh-ed25519 AAAAC3HOST\n' },
+    ]);
+  });
+
   it('fails when ssh is not there', async () => {
     await expect(sshAnswers(target, recordingProcesses(() => undefined))).rejects.toThrow('ssh could not start');
   });

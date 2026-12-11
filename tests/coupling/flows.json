@@ -594,5 +594,28 @@
         ]
       }
     ]
+  },
+  {
+    "name": "take-over-a-server",
+    "title": "Take over a server the person has and make it Koala's root",
+    "entries": [
+      "apps/frontend/src/features/infrastructure/api/server-orders.ts#takeOverServer",
+      "apps/frontend/src/features/infrastructure/api/server-orders.ts#sayKeyInstalled"
+    ],
+    "concepts": [
+      "work",
+      "calls-out",
+      "config",
+      "store",
+      "dependencies"
+    ],
+    "endings": [
+      {
+        "title": "The order shows the command to run and waits for \"I ran it\"; then each refusal with what to do, or each step as a bought order shows it until root runs",
+        "entries": [
+          "apps/frontend/src/features/infrastructure/api/server-orders.ts#getServerOrder"
+        ]
+      }
+    ]
   }
 ]

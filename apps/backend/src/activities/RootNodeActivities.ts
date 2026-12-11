@@ -55,7 +55,7 @@ export async function ServerOrderSshActivity(orderId: string): Promise<boolean> 
   return withOrders(async (orders) => {
     const order = await orders.order(orderId);
     if (!order.ip) throw new Error('the server has no address yet');
-    return sshAnswers({ host: order.ip, privateKey: orders.privateKeyOf(order) });
+    return sshAnswers(orders.targetOf(order));
   }).catch(final);
 }
 
@@ -75,6 +75,11 @@ export async function ServerOrderBootstrapActivity(orderId: string, release: str
 }
 
 const overSsh = async (): Promise<BootstrapSsh> => ({ installer: await readFile(INSTALLER, 'utf8'), run: runScriptOverSsh, read: readOverSsh });
+
+export async function ServerOrderTakeOverActivity(orderId: string, ordersAt: OrdersAt = withOrders): Promise<boolean> {
+  const ssh = await overSsh();
+  return ordersAt(async (orders) => (await orders.checkTakeOver(orderId, ssh)).done).catch(final);
+}
 
 export async function ServerOrderBackupsActivity(orderId: string, ordersAt: OrdersAt = withOrders): Promise<boolean> {
   const ssh = await overSsh();
@@ -97,7 +102,7 @@ export async function ServerOrderMailCheckActivity(orderId: string): Promise<voi
     const lines: string[] = [];
     const quoted = (value: string) => `'${value.replace(/'/g, `'\\''`)}'`;
     const script = `[ -f /opt/nowrinkles/scripts/root-node/mail-check.ts ] || exit 3\ncd /opt/nowrinkles && npx tsx scripts/root-node/mail-check.ts ${quoted(order.domain)} --ip ${quoted(order.ip)} --json`;
-    const code = await runScriptOverSsh({ host: order.ip, privateKey: orders.privateKeyOf(order) }, script, (line) => lines.push(line));
+    const code = await runScriptOverSsh(orders.targetOf(order), script, (line) => lines.push(line));
     await orders.recordMailCheck(orderId, code === 3 ? undefined : lines.join('\n'));
   }).catch(final);
 }

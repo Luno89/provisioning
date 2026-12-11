@@ -4,7 +4,7 @@ import { zonePlan } from './dns-plan.js';
 import { ovhErrorMessage, ovhHeaders, ovhSignature } from './ovh-api.js';
 import {
   bootstrapScript, configurationFor, mandatoryOptions, matchingRootOs, newestRelease, orderStateOf, priceChangeProblem, quoteFromCheckout, ROOT_OS,
-  redacted, rootDnsRecords, rootDomainProblem, setupCodeFrom, withoutOrderSecrets,
+  redacted, rootDnsRecords, rootDomainProblem, setupCodeFrom, withoutOrderSecrets, keyInstallCommand, orderStartOf, takeOverCheckOf, takeOverCheckScript, takeOverStoppedSaid,
 } from './server-orders.js';
 
 const matching = (pattern: RegExp): unknown => expect.stringMatching(pattern);
@@ -202,5 +202,49 @@ describe('installing root over SSH', () => {
     expect(setupCodeFrom('PORT=3001\nADMIN_SETUP_CODE=abc123def456\n')).toBe('abc123def456');
     expect(setupCodeFrom('PORT=3001\n')).toBeUndefined();
     expect(redacted('code abc123def456 and token secret-token', ['abc123def456', 'secret-token', 'x'])).toBe('code •••• and token ••••');
+  });
+});
+
+describe('taking over a server the person has', () => {
+  const KEY = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKoala koala-root-0a1b2c3d';
+  const seen = (uid = '0', os = 'almalinux 10.1 AlmaLinux 10.1 (Heliotrope Lion)', addresses = ['51.68.10.20/32'], hostKey = 'ssh-ed25519 AAAAC3HOSTKEY'): string[] => [
+    `KOALA-TAKE-OVER uid ${uid}`, `KOALA-TAKE-OVER os ${os}`, ...addresses.map((address) => `KOALA-TAKE-OVER address ${address}`), `KOALA-TAKE-OVER hostkey ${hostKey}`,
+  ];
+
+  it('is a take-over when the order names a server to take over, and a purchase otherwise', () => {
+    expect(orderStartOf({ takeOver: { address: '51.68.10.20' } })).toBe('take-over');
+    expect(orderStartOf({})).toBe('buy');
+  });
+
+  it('gives one command that only adds the order\'s key to root\'s authorized keys, once however often it runs', () => {
+    const command = keyInstallCommand(`${KEY}\n`);
+    expect(command).toBe(`install -d -m 700 /root/.ssh && touch /root/.ssh/authorized_keys && chmod 600 /root/.ssh/authorized_keys && { grep -qxF '${KEY}' /root/.ssh/authorized_keys || echo '${KEY}' >> /root/.ssh/authorized_keys; } && { ! command -v restorecon >/dev/null || restorecon -R /root/.ssh; }`);
+    expect(() => keyInstallCommand("ssh-ed25519 AAAA koala'; reboot")).toThrow('not one ed25519 key line');
+  });
+
+  it('reads who Koala signed in as, the system, the server\'s own addresses and its host key from one script', () => {
+    expect(takeOverCheckScript).toContain('id -u');
+    expect(takeOverCheckScript).toContain('/etc/os-release');
+    expect(takeOverCheckScript).toContain('ip -o -4 addr show');
+    expect(takeOverCheckScript).toContain('/etc/ssh/ssh_host_ed25519_key.pub');
+    expect(takeOverCheckOf(seen(), 0, '51.68.10.20')).toEqual({ hostKey: 'ssh-ed25519 AAAAC3HOSTKEY' });
+  });
+
+  it('refuses with what to do: no way in, not root, another system, an address the server does not hold, no host key', () => {
+    const problem = (lines: string[], code = 0): string => {
+      const checked = takeOverCheckOf(lines, code, '51.68.10.20');
+      return 'problem' in checked ? checked.problem : '';
+    };
+    expect(problem(['Connection timed out during banner exchange'], 255)).toMatch(/could not sign in to 51\.68\.10\.20 as root with its key \(ssh said: Connection timed out during banner exchange\)/);
+    expect(problem([], 255)).toMatch(/\(ssh ended with 255\)/);
+    expect(problem(seen('1000'))).toMatch(/not as root \(user id 1000\)/);
+    expect(problem(seen('0', 'almalinux 9.5 AlmaLinux 9.5 (Teal Serval)'))).toMatch(/runs AlmaLinux 9\.5 \(Teal Serval\), and root runs on AlmaLinux 10\. Koala wipes nothing/);
+    expect(problem(seen('0', 'rocky 10.0 Rocky Linux 10.0'))).toMatch(/runs Rocky Linux 10\.0/);
+    expect(problem(seen('0', undefined, ['10.0.0.5/24', '127.0.0.1/8']))).toMatch(/does not hold 51\.68\.10\.20 itself \(its addresses: 10\.0\.0\.5, 127\.0\.0\.1\)/);
+    expect(problem(seen('0', undefined, undefined, ''))).toMatch(/no ed25519 host key/);
+  });
+
+  it('says where Koala\'s key stays once the order is no longer followed', () => {
+    expect(takeOverStoppedSaid('51.68.10.20', KEY)).toBe('Koala\'s key stays in /root/.ssh/authorized_keys on 51.68.10.20 (the line ending koala-root-0a1b2c3d); delete that line to take it out.');
   });
 });

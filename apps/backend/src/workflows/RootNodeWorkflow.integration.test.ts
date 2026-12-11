@@ -15,9 +15,10 @@ interface Script {
   reverseTries?: number;
   rebuildDown?: number;
   backupTries?: number;
+  takeOverRefusals?: number;
 }
 
-function activities(script: Script, done: string[], askAgain: () => Promise<void> = async () => undefined) {
+function activities(script: Script, done: string[], askAgain: () => Promise<void> = async () => undefined, ranIt: () => Promise<void> = async () => undefined) {
   let follows = 0;
   let sshes = 0;
   let dns = 0;
@@ -25,7 +26,15 @@ function activities(script: Script, done: string[], askAgain: () => Promise<void
   let reverses = 0;
   let rebuilds = 0;
   let backups = 0;
+  let checks = 0;
   return {
+    ServerOrderTakeOverActivity: async () => {
+      checks += 1;
+      done.push('check server');
+      if (checks > (script.takeOverRefusals ?? 0)) return true;
+      await ranIt();
+      return false;
+    },
     ServerOrderFollowActivity: async () => { follows += 1; done.push('follow'); return { delivered: follows > (script.undelivered ?? 0) }; },
     ServerOrderRebuildActivity: async () => {
       rebuilds += 1;
@@ -55,13 +64,18 @@ function activities(script: Script, done: string[], askAgain: () => Promise<void
   };
 }
 
-async function run(script: Script): Promise<string[]> {
+async function run(script: Script, start: 'buy' | 'take-over' = 'buy'): Promise<string[]> {
   const done: string[] = [];
   const taskQueue = uniqueName('root-node');
   const workflowId = `root-node-${taskQueue}`;
-  const askAgain = async (): Promise<void> => { await temporal.env.client.workflow.getHandle(workflowId).signal('backupsAgain'); };
-  const worker = await testWorker(temporal.env, { taskQueue, workflows: 'RootNodeWorkflow.ts', activities: activities(script, done, askAgain) });
-  await worker.runUntil(temporal.env.client.workflow.execute('RootNodeWorkflow', { workflowId, taskQueue, args: ['order-1'], ...startedFor('op') }));
+  const signal = (name: string) => async (): Promise<void> => { await temporal.env.client.workflow.getHandle(workflowId).signal(name); };
+  const ranIt = async (): Promise<void> => { done.push('signal keyInstalled'); await signal('keyInstalled')(); };
+  const worker = await testWorker(temporal.env, { taskQueue, workflows: 'RootNodeWorkflow.ts', activities: activities(script, done, signal('backupsAgain'), ranIt) });
+  await worker.runUntil(async () => {
+    const handle = await temporal.env.client.workflow.start('RootNodeWorkflow', { workflowId, taskQueue, args: start === 'buy' ? ['order-1'] : ['order-1', start], ...startedFor('op') });
+    if (start === 'take-over') await ranIt();
+    await handle.result();
+  });
   return done;
 }
 
@@ -78,6 +92,23 @@ describe('following a bought server until root runs on it', () => {
       'backups', 'backups', 'backups',
       'recovery kit',
       'reverse dns', 'reverse dns', 'reverse dns',
+      'mail check',
+    ]);
+  });
+
+  it('takes over a named server only once the person says they ran the command, checks it again each time they say so after a refusal, then installs root as on a bought one', async () => {
+    const done = await run({ takeOverRefusals: 2 }, 'take-over');
+    expect(done).toEqual([
+      'signal keyInstalled',
+      'check server', 'signal keyInstalled',
+      'check server', 'signal keyInstalled',
+      'check server',
+      'dns',
+      'release',
+      'bootstrap v2026.10.29',
+      'backups',
+      'recovery kit',
+      'reverse dns',
       'mail check',
     ]);
   });

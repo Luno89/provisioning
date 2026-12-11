@@ -443,7 +443,7 @@ export function infrastructureStoreContract(make: () => Promise<InfrastructureSt
       await store.saveServerOrder(order('a', { log: ['one'] }));
       const read = await store.getServerOrder('a');
       read!.log!.push('two');
-      read!.quote.lines.push({ description: 'extra', amount: 1 });
+      read!.quote!.lines.push({ description: 'extra', amount: 1 });
       expect(await store.getServerOrder('a')).toEqual(order('a', { log: ['one'] }));
     });
 

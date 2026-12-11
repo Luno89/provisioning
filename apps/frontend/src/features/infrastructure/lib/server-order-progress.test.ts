@@ -12,4 +12,9 @@ describe('when the order page keeps reading the order', () => {
     expect(stillWorking({ state: 'ready', recoveryKit: 'none' })).toBe(false)
     expect(stillWorking({ state: 'failed', recoveryKit: 'none', backups: { state: 'making' } })).toBe(false)
   })
+
+  it('stops reading while a taken-over server waits for the person to run the command, and reads while Koala checks it', () => {
+    expect(stillWorking({ state: 'waiting-key', recoveryKit: 'none' })).toBe(false)
+    expect(stillWorking({ state: 'checking-server', recoveryKit: 'none' })).toBe(true)
+  })
 })
