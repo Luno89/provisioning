@@ -78,12 +78,11 @@ export interface AppOAuthClientView {
   createdAt: string;
 }
 
-export function generateRsaSigningJwk(): RsaPrivateJwk {
-  const { privateKey, publicKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
-  const exported = privateKey.export({ format: 'jwk' }) as Record<string, string>;
+export function rsaPrivateJwkOf(pair: IdentityKeyPair): RsaPrivateJwk {
+  const exported = pair.privateKey.export({ format: 'jwk' }) as Record<string, string>;
   return {
     kty: 'RSA',
-    kid: kidOf(publicKey),
+    kid: pair.kid,
     n: exported.n!,
     e: exported.e!,
     d: exported.d!,
@@ -93,11 +92,6 @@ export function generateRsaSigningJwk(): RsaPrivateJwk {
     dq: exported.dq!,
     qi: exported.qi!,
   };
-}
-
-export function rsaSigningJwkShaped(value: unknown): value is RsaPrivateJwk {
-  const jwk = value as Partial<RsaPrivateJwk> | undefined;
-  return jwk?.kty === 'RSA' && typeof jwk.kid === 'string' && typeof jwk.n === 'string' && typeof jwk.e === 'string' && typeof jwk.d === 'string';
 }
 
 export interface RegisteringClient {

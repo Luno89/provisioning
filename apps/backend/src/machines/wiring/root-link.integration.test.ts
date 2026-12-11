@@ -71,7 +71,7 @@ function removedLink(world: { url: string; db: Database }, onRemoved: () => Prom
   const link = linkToRoot({
     rootUrl: world.url, client: keyOf(world.db),
     meshIp: async () => undefined, onKoala: () => undefined, say: () => undefined,
-    onRemoved, onRemovedEnd: () => { ended = true; },
+    onRemoved, onNotKnown: () => undefined, removeCommand: 'koala-agent remove', onRemovedEnd: () => { ended = true; },
   });
   closers.push(() => link.close());
   return { ended: () => ended };
@@ -86,7 +86,7 @@ describe('a machine agent\'s link to root, against root\'s real socket', () => {
     });
     await machine(world.db, ISSUED);
     const immediately = { get seconds() { return 0; }, take: () => 0, later: () => { throw new Error('asked again through after()'); }, after: async () => undefined, reset: () => undefined };
-    const link = linkToRoot({ rootUrl: world.url, client: keyOf(world.db), meshIp: async () => undefined, onKoala: () => undefined, onRemoved: () => undefined, say: () => undefined, again: immediately });
+    const link = linkToRoot({ rootUrl: world.url, client: keyOf(world.db), meshIp: async () => undefined, onKoala: () => undefined, onRemoved: () => undefined, onNotKnown: () => undefined, removeCommand: 'koala-agent remove', say: () => undefined, again: immediately });
     closers.push(() => link.close());
     const refused = await new Promise<unknown>((heard) => link.socket.once('connect_error', heard));
     expect(tryAgainAfterRefusal(refused)).toBe(true);
@@ -106,7 +106,7 @@ describe('a machine agent\'s link to root, against root\'s real socket', () => {
     const toldTwice = new Promise<void>((done) => { secondKoala = done; });
     const link: RootLink = linkToRoot({
       rootUrl: url, client: keyOf(db),
-      meshIp: async () => undefined, onRemoved: () => undefined, say: () => undefined,
+      meshIp: async () => undefined, onRemoved: () => undefined, onNotKnown: () => undefined, removeCommand: 'koala-agent remove', say: () => undefined,
       onKoala: () => { koalas += 1; if (koalas === 1) firstKoala(); if (koalas === 2) secondKoala(); },
       onReplaceKey: async (offer) => { offers.push(offer); throw new Error('the disk was full'); },
     });
@@ -149,7 +149,7 @@ describe('a machine agent\'s link to root, against root\'s real socket', () => {
     ]);
     const link: RootLink = linkToRoot({
       rootUrl: url, client: held,
-      meshIp: async () => undefined, onRemoved: () => undefined, say: () => undefined,
+      meshIp: async () => undefined, onRemoved: () => undefined, onNotKnown: () => undefined, removeCommand: 'koala-agent remove', say: () => undefined,
       onKoala: (koala) => {
         koalas.push(koala);
         for (const wait of waiting) if (koalas.length >= wait.count) wait.done();
@@ -184,7 +184,7 @@ describe('a machine agent\'s link to root, against root\'s real socket', () => {
     const koalas: Koala[] = [];
     const link: RootLink = linkToRoot({
       rootUrl: url, client: keyOf(db),
-      meshIp: async () => '100.64.0.42', onKoala: (koala) => koalas.push(koala), onRemoved: () => undefined, say: () => undefined,
+      meshIp: async () => '100.64.0.42', onKoala: (koala) => koalas.push(koala), onRemoved: () => undefined, onNotKnown: () => undefined, removeCommand: 'koala-agent remove', say: () => undefined,
     });
     closers.push(() => link.close());
     await until(() => (koalas.length >= 1 ? true : undefined));
@@ -211,7 +211,7 @@ describe('a machine agent\'s link to root, against root\'s real socket', () => {
     let removed = false;
     const link = linkToRoot({
       rootUrl: url, client: keyOf(db),
-      meshIp: async () => undefined, onKoala: () => undefined, onRemoved: () => { removed = true; }, say: (line) => said.push(line),
+      meshIp: async () => undefined, onKoala: () => undefined, onRemoved: () => { removed = true; }, onNotKnown: () => undefined, removeCommand: 'koala-agent remove', say: (line) => said.push(line),
     });
     closers.push(() => link.close());
     await until(() => (said.some((line) => line.includes('names no Koala')) ? true : undefined));
@@ -269,7 +269,7 @@ describe('a machine agent\'s link to root, against root\'s real socket', () => {
     const { db, sockets, url } = await root(() => issued, null);
     await machine(db,issued);
     await db.machines.updateLocalAgentDevice('desk', { set: { offSince: '2026-10-31T00:00:00.000Z' } });
-    const link = linkToRoot({ rootUrl: url, client: keyOf(db), meshIp: async () => undefined, onKoala: () => undefined, onRemoved: () => undefined, say: () => undefined });
+    const link = linkToRoot({ rootUrl: url, client: keyOf(db), meshIp: async () => undefined, onKoala: () => undefined, onRemoved: () => undefined, onNotKnown: () => undefined, removeCommand: 'koala-agent remove', say: () => undefined });
     closers.push(() => link.close());
     await until(() => (sockets.online('desk') ? true : undefined));
     expect(await until(async () => ((await db.machines.getLocalAgentDevices())[0]?.offSince === undefined ? true : undefined))).toBe(true);
@@ -295,7 +295,7 @@ describe('a machine agent\'s link to root, against root\'s real socket', () => {
     const stops: unknown[] = [];
     const link = linkToRoot({
       rootUrl: url, client: keyOf(db),
-      meshIp: async () => undefined, onKoala: () => undefined, onRemoved: () => undefined, onStopKoala: (raw) => stops.push(raw), say: () => undefined,
+      meshIp: async () => undefined, onKoala: () => undefined, onRemoved: () => undefined, onNotKnown: () => undefined, removeCommand: 'koala-agent remove', onStopKoala: (raw) => stops.push(raw), say: () => undefined,
     });
     closers.push(() => link.close());
     await until(() => (sockets.online('desk') ? true : undefined));

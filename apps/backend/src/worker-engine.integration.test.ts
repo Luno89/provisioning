@@ -2,7 +2,7 @@ import { interceptorsOf, pollersOf, REFUSING_DELETING_WORK, untilPolling, watche
 import { afterAll, describe, expect, it } from 'vitest';
 import { startCorpusStandIn } from './engine/testing/corpus-stand-in.js';
 import { engineWorkerSettingsFrom, getTemporalClient, QUEUES, type DependencyStates, type EngineWorkerSettings } from './platform/index.js';
-import { testIdentityKey } from './platform/testing/keys.js';
+import { testAppSigningKey, testIdentityKey } from './platform/testing/keys.js';
 import { workerWorld } from './platform/testing/worker-world.js';
 import { MockActivityEnvironment } from '@temporalio/testing';
 import { testMinioEnv } from './files/testing/real-minio.js';
@@ -38,7 +38,7 @@ const placeFor = (role: 'root' | 'instance'): Record<string, string> => ({
   ...placed(`engine-${role}`, role),
   HEALTH_PORT: '0', TEMPORAL_ENGINE_METRICS_PORT: '0', PUBLIC_URL: away, TERRAFORM_STATE: 'local',
   ...(role === 'root'
-    ? { ROOT_IDENTITY_KEY: testIdentityKey() }
+    ? { ROOT_IDENTITY_KEY: testIdentityKey() , ROOT_APP_SIGNING_KEY: testAppSigningKey()}
     : {
       INSTANCE_ID: 'inst-1', INSTANCE_OWNER_ID: 'owner-1', ROOT_URL: away, ROOT_PUBLIC_KEYS: rootKey, INSTANCE_CLIENT_KEY: testIdentityKey(), INSTANCE_REGISTRATION_TOKEN: 'code', POD_NAME: 'luno-worker-engine-7d9f-abcde',
       GITEA_URL: away, GITEA_REACHES_KOALA_AT: away, INFISICAL_URL: away, ...testMinioEnv(),

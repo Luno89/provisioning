@@ -26,6 +26,7 @@ describe('npm run keys -- --write-env', () => {
     expect(written.MONGO_URI).toBe('mongodb://127.0.0.1:1/koala');
     for (const name of Object.values(KEY_NAMES)) expect(written[name]?.length).toBeGreaterThanOrEqual(32);
     expect(written.ROOT_IDENTITY_KEY).toBeTruthy();
+    expect(written.ROOT_APP_SIGNING_KEY).toBeTruthy();
     expect((await stat(envFile)).mode & 0o777).toBe(0o600);
     expect(said).toHaveLength(1);
     await writeMissingKeys(envFile, (line) => said.push(line));
@@ -36,7 +37,7 @@ describe('npm run keys -- --write-env', () => {
   it('runs from the command line with --write-env, writing a file that was not there', async () => {
     const at = await box();
     await rotateKeys(['--write-env'], { ...at, env: {}, log: () => undefined, reseal: async () => { throw new Error('nothing is re-sealed while writing keys'); } });
-    expect(Object.keys(readEnvFile(await readFile(at.envFile, 'utf8')))).toEqual(expect.arrayContaining([...Object.values(KEY_NAMES), 'ROOT_IDENTITY_KEY']));
+    expect(Object.keys(readEnvFile(await readFile(at.envFile, 'utf8')))).toEqual(expect.arrayContaining([...Object.values(KEY_NAMES), 'ROOT_IDENTITY_KEY', 'ROOT_APP_SIGNING_KEY']));
   });
 });
 

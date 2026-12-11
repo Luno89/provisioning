@@ -216,7 +216,7 @@ on this computer's GPUs. `tests/LAST-PASSED.md` shows when each last passed.
   reader, setting it in every writer, and extending the writer tests.
 - **`ROLE` is root or instance**, each exactly one thing. A process started without it stops.
 - **Where work runs is no setting** (owner, 2026-11-10): every queue and the roles that run it are named once in code.
-- Five platform keys, one per purpose; no process starts without them. Nothing is derived from an old secret any more.
+- Five platform keys, one per purpose, plus root's `ROOT_IDENTITY_KEY` (Ed25519) and `ROOT_APP_SIGNING_KEY` (RSA-3072 for app `id_token`s, with optional `ROOT_APP_SIGNING_PREVIOUS` for rotation); no process starts without them. Nothing is derived from an old secret any more.
 
 ## Clusters
 

@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { decodeJwt, decodeProtectedHeader, SignJWT } from 'jose';
-import { APP_SCOPE, appResourceOf, generateRsaSigningJwk, KOALA_CLAIMS, ROOT_WEB_CLIENT, RSA_SIGNING_ALG, SIGNING_ALG } from '../lib/oidc.js';
+import { APP_SCOPE, appResourceOf, KOALA_CLAIMS, ROOT_WEB_CLIENT, RSA_SIGNING_ALG, SIGNING_ALG } from '../lib/oidc.js';
 import { MemoryInstancesStore } from '../testing/memory-store.js';
-import { generateIdentityKey, identityKeysFrom } from '../lib/identity-token.js';
+import { appSigningKeysFrom, generateAppSigningKey, generateIdentityKey, identityKeysFrom } from '../lib/identity-token.js';
 import { injectedFetch } from '../../platform/testing/injected-fetch.js';
 import { rootWebFor } from '../testing/root-web.js';
 import { InstanceReach } from './InstanceReach.js';
@@ -55,7 +55,8 @@ describe('a client root refuses at its token endpoint', () => {
 describe('app OAuth clients and RS256 discovery on root', () => {
   it('publishes both Ed25519 and RS256 keys, exposes userinfo, and issues scoped app-api JWTs with claims only for its own app', async () => {
     const instances = new MemoryInstancesStore();
-    const rsaSigning = generateRsaSigningJwk();
+    const appSigning = appSigningKeysFrom(generateAppSigningKey());
+    const appSigningPrevious = appSigningKeysFrom(generateAppSigningKey());
     const store = {
       instances,
       machines: { getLocalAgentDevices: async () => [] },
@@ -64,7 +65,8 @@ describe('app OAuth clients and RS256 discovery on root', () => {
     const rp = new RootProvider({
       issuer: url,
       signing: identityKeysFrom(generateIdentityKey()),
-      rsaSigning,
+      appSigning,
+      appSigningPrevious: [appSigningPrevious],
       cookieKey: 'app-client-test-cookie-key',
       proxied: false,
       reach: new InstanceReach({ open: true }),
@@ -77,8 +79,10 @@ describe('app OAuth clients and RS256 discovery on root', () => {
     const discovery = await (await call(`${url}/.well-known/openid-configuration`, { headers: { 'x-forwarded-proto': 'https' } })).json() as Record<string, unknown>;
     expect(discovery.userinfo_endpoint).toBe(`${url}/me`);
     expect(discovery.id_token_signing_alg_values_supported).toEqual([SIGNING_ALG, RSA_SIGNING_ALG]);
-    const jwks = await (await call(`${url}/jwks`)).json() as { keys: Array<{ kty: string; alg: string }> };
-    expect(jwks.keys.map((k) => k.alg)).toEqual([SIGNING_ALG, RSA_SIGNING_ALG]);
+    const jwks = await (await call(`${url}/jwks`)).json() as { keys: Array<{ kty: string; alg: string; kid: string }> };
+    expect(jwks.keys.map((k) => k.alg)).toEqual([SIGNING_ALG, RSA_SIGNING_ALG, RSA_SIGNING_ALG]);
+    expect(jwks.keys.map((k) => k.kid)).toContain(appSigning.kid);
+    expect(jwks.keys.map((k) => k.kid)).toContain(appSigningPrevious.kid);
 
     const created = await rp.createAppClient({ instanceId: 'inst-1', ownerId: 'owner-1', deploymentId: 'dep-1', kind: 'app-api', name: 'CLI client' });
     const resource = appResourceOf('inst-1', 'dep-1');

@@ -77,13 +77,19 @@ export interface KeyLines {
   written: string[];
 }
 
-export function missingKeyLines(present: string, make: { key: () => string; identity: () => string }, jwtSecret: string | undefined): KeyLines {
+export function missingKeyLines(present: string, make: { key: () => string; identity: () => string; appSigning: () => string }, jwtSecret: string | undefined): KeyLines {
   const written: string[] = Object.values(KEY_NAMES).filter((name) => !new RegExp(`^${name}=.{32,}$`, 'm').test(present));
   const lines = written.map((name) => `${name}=${make.key()}`);
-  if (!/^ROOT_IDENTITY_KEY=.+$/m.test(present) && !/^ROLE=instance$/m.test(present)) {
-    const legacy = jwtSecret?.trim();
-    lines.push(`ROOT_IDENTITY_KEY=${Buffer.from(legacy ? identityKeyOf(legacy) : make.identity()).toString('base64')}`);
-    written.push(legacy ? 'ROOT_IDENTITY_KEY (the one root signed with from JWT_SECRET, so whatever trusts root keeps trusting it)' : 'ROOT_IDENTITY_KEY');
+  if (!/^ROLE=instance$/m.test(present)) {
+    if (!/^ROOT_IDENTITY_KEY=.+$/m.test(present)) {
+      const legacy = jwtSecret?.trim();
+      lines.push(`ROOT_IDENTITY_KEY=${Buffer.from(legacy ? identityKeyOf(legacy) : make.identity()).toString('base64')}`);
+      written.push(legacy ? 'ROOT_IDENTITY_KEY (the one root signed with from JWT_SECRET, so whatever trusts root keeps trusting it)' : 'ROOT_IDENTITY_KEY');
+    }
+    if (!/^ROOT_APP_SIGNING_KEY=.+$/m.test(present)) {
+      lines.push(`ROOT_APP_SIGNING_KEY=${Buffer.from(make.appSigning()).toString('base64')}`);
+      written.push('ROOT_APP_SIGNING_KEY');
+    }
   }
   return { lines, written };
 }

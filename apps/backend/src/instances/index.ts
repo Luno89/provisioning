@@ -3,7 +3,7 @@ export { DEV_SPLIT, devSplitOwner, devSplitPlace, devSplitPlan, envFileText, rea
 export type { SplitPlace } from './lib/dev-split.js';
 export { addressScope, appLabel, edgeSite, flatHost, freeLabel, inScope, labelOfFlat, labelOfLocal, localHost, nestedHost, offersNested } from './lib/edge-addresses.js';
 export type { AddressScope } from './lib/edge-addresses.js';
-export { generateIdentityKey, identityKeysFrom, publicKeyPem } from './lib/identity-token.js';
+export { appSigningKeysFrom, generateAppSigningKey, generateIdentityKey, identityKeysFrom, publicKeyPem } from './lib/identity-token.js';
 export type { IdentityKeyPair } from './lib/identity-token.js';
 export { nameProblem } from './lib/instance-names.js';
 export { dataHolds } from './lib/instance-updates.js';

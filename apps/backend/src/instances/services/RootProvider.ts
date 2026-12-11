@@ -6,8 +6,8 @@ import { decodeProtectedHeader, SignJWT } from 'jose';
 import { decryptValue, encryptValue, formActionAlso, reopening, type AccessRevoked, type Database, type Reopening, type SecretKey, type Watching } from '../../platform/index.js';
 import type { IdentityKeyPair } from '../lib/identity-token.js';
 import {
-  ACCESS_TOKEN_TYPE, APP_SCOPE, APP_SSO_SCOPES, APP_TOKEN_SECONDS, appApiClientMetadata, appResourceOf, appSsoClientMetadata, basicSecretOf, CLAIMS_SECONDS, clientAt, clientMetadata, claimsFor, generateRsaSigningJwk, instanceClient, INTERACTION_PATH, KOALA_CLAIMS, KOALA_SCOPE, LOGOUT_TYP, MACHINE_TOKEN_SECONDS, OWNER_TOKEN_TYPE, PROFILE_SCOPE, RSA_SIGNING_ALG, rsaSigningJwkShaped, RUN_SCOPE, RUN_TOKEN_SECONDS, runResourceOf, TOKEN_EXCHANGE,
-  logoutClaims, logoutPage, privateJwkOf, registeredKeyOf, REGISTRATION_POLICY, rootWebMetadata, type AppOAuthClient, type AppOAuthClientView, type PublicJwk, type RsaPrivateJwk, SERVICE_SCOPE, SERVICE_TOKEN_SECONDS, SESSION_SECONDS, SIGN_IN_SCOPES, SIGNING_ALG, signInRefusal,
+  ACCESS_TOKEN_TYPE, APP_SCOPE, APP_SSO_SCOPES, APP_TOKEN_SECONDS, appApiClientMetadata, appResourceOf, appSsoClientMetadata, basicSecretOf, CLAIMS_SECONDS, clientAt, clientMetadata, claimsFor, instanceClient, INTERACTION_PATH, KOALA_CLAIMS, KOALA_SCOPE, LOGOUT_TYP, MACHINE_TOKEN_SECONDS, OWNER_TOKEN_TYPE, PROFILE_SCOPE, RSA_SIGNING_ALG, rsaPrivateJwkOf, RUN_SCOPE, RUN_TOKEN_SECONDS, runResourceOf, TOKEN_EXCHANGE,
+  logoutClaims, logoutPage, privateJwkOf, registeredKeyOf, REGISTRATION_POLICY, rootWebMetadata, type AppOAuthClient, type AppOAuthClientView, type PublicJwk, SERVICE_SCOPE, SERVICE_TOKEN_SECONDS, SESSION_SECONDS, SIGN_IN_SCOPES, SIGNING_ALG, signInRefusal,
   machineClientMetadata, metricsClientMetadata, refusedClientOf, tokenRefusalLine, type TokenRefusal, type ClientAt, type ClientKind, type ClientRegistration, type RegisteringClient, type SignInKey,
 } from '../lib/oidc.js';
 import type { InstancesStore } from '../store.js';
@@ -21,24 +21,14 @@ type Store = Pick<Database, 'instances' | 'accounts' | 'machines'>;
 export interface RootProviderSettings {
   issuer: string;
   signing: IdentityKeyPair;
-  rsaSigning?: RsaPrivateJwk | undefined;
+  appSigning?: IdentityKeyPair | undefined;
+  appSigningPrevious?: readonly IdentityKeyPair[] | undefined;
   cookieKey: string;
   proxied: boolean;
   reach: InstanceReach;
   web: { publicUrl: string; key: PublicJwk };
   dataKey: SecretKey;
   machineTokens: MachineTokens;
-}
-
-export async function ensureRsaSigningKey(store: Pick<InstancesStore, 'oidcFind' | 'oidcUpsert'>, dataKey: SecretKey): Promise<RsaPrivateJwk> {
-  const held = await store.oidcFind('RootSigningKey', 'rs256');
-  if (typeof held?.encrypted === 'string') {
-    const parsed = JSON.parse(decryptValue(held.encrypted, dataKey)) as unknown;
-    if (rsaSigningJwkShaped(parsed)) return parsed;
-  }
-  const created = generateRsaSigningJwk();
-  await store.oidcUpsert('RootSigningKey', 'rs256', { encrypted: encryptValue(JSON.stringify(created), dataKey) });
-  return created;
 }
 
 export interface MachineTokens {
@@ -331,7 +321,7 @@ export class RootProvider {
             secret,
             redirectUris: appClient.redirectUris ?? [],
             authMethod: appClient.authMethod,
-            signingAlg: this.settings.rsaSigning ? RSA_SIGNING_ALG : SIGNING_ALG,
+            signingAlg: this.settings.appSigning ? RSA_SIGNING_ALG : SIGNING_ALG,
           }) as AdapterPayload;
         },
         findByUserCode: async () => undefined,
@@ -355,9 +345,12 @@ export class RootProvider {
   private configuration(): Configuration {
     const signInScope = SIGN_IN_SCOPES.filter((scope) => scope !== 'offline_access').join(' ');
     const appSsoScope = APP_SSO_SCOPES.filter((scope) => scope !== 'offline_access').join(' ');
-    const hasRsa = Boolean(this.settings.rsaSigning);
+    const hasRsa = Boolean(this.settings.appSigning);
     const signingKeys: Record<string, unknown>[] = [{ ...privateJwkOf(this.settings.signing), alg: SIGNING_ALG, use: 'sig' }];
-    if (this.settings.rsaSigning) signingKeys.push({ ...this.settings.rsaSigning, alg: RSA_SIGNING_ALG, use: 'sig' });
+    if (this.settings.appSigning) signingKeys.push({ ...rsaPrivateJwkOf(this.settings.appSigning), alg: RSA_SIGNING_ALG, use: 'sig' });
+    for (const previous of this.settings.appSigningPrevious ?? []) {
+      signingKeys.push({ ...rsaPrivateJwkOf(previous), alg: RSA_SIGNING_ALG, use: 'sig' });
+    }
     return {
       adapter: (name: string) => this.adapterFor(name),
       fetch: (url, options) => this.providerFetch(url, options),
@@ -395,8 +388,8 @@ export class RootProvider {
       jwks: { keys: signingKeys as never },
       enabledJWA: {
         idTokenSigningAlgValues: hasRsa ? [SIGNING_ALG, RSA_SIGNING_ALG] : [SIGNING_ALG],
-        clientAuthSigningAlgValues: hasRsa ? [SIGNING_ALG, RSA_SIGNING_ALG] : [SIGNING_ALG],
-        userinfoSigningAlgValues: hasRsa ? [RSA_SIGNING_ALG, SIGNING_ALG] : [SIGNING_ALG],
+        clientAuthSigningAlgValues: [SIGNING_ALG],
+        userinfoSigningAlgValues: hasRsa ? [SIGNING_ALG, RSA_SIGNING_ALG] : [SIGNING_ALG],
       } as never,
       cookies: { keys: [this.settings.cookieKey], long: { httpOnly: true, sameSite: 'lax' }, short: { httpOnly: true, sameSite: 'lax' } },
       features: {

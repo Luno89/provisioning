@@ -163,6 +163,12 @@ else
   echo "ROOT_IDENTITY_KEY=$(openssl genpkey -algorithm ed25519 | base64 -w0)" >> "$ENV_FILE"
   ok "ROOT_IDENTITY_KEY generated"
 fi
+if grep -qE '^ROOT_APP_SIGNING_KEY=.+$' "$ENV_FILE"; then
+  ok "ROOT_APP_SIGNING_KEY kept"
+else
+  echo "ROOT_APP_SIGNING_KEY=$(openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 | base64 -w0)" >> "$ENV_FILE"
+  ok "ROOT_APP_SIGNING_KEY generated"
+fi
 grep -q '^ROLE=' "$ENV_FILE" || echo "ROLE=root" >> "$ENV_FILE"
 grep -qE '^ADMIN_SETUP_CODE=.+$' "$ENV_FILE" || echo "ADMIN_SETUP_CODE=$(openssl rand -hex 16)" >> "$ENV_FILE"
 

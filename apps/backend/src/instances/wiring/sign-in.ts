@@ -1,9 +1,9 @@
 import crypto from 'crypto';
 import type { AccessRevocations, Database, InstanceClient, LocalAgentDeviceMetadata, PlatformKeys, RoleConfig } from '../../platform/index.js';
 import { rootIssuerOf } from '@koala/engine-core/root-client';
-import { publicJwkOf, ROOT_WEB_CLIENT, type RsaPrivateJwk } from '../lib/oidc.js';
+import { publicJwkOf, ROOT_WEB_CLIENT } from '../lib/oidc.js';
 import type { IdentityKeyPair } from '../lib/identity-token.js';
-import { ensureRsaSigningKey, RootProvider, type MachineTokens } from '../services/RootProvider.js';
+import { RootProvider, type MachineTokens } from '../services/RootProvider.js';
 import type { InstanceReach } from '../services/InstanceReach.js';
 import { RootSignIn, type RootSignInDeps } from '../services/RootSignIn.js';
 import { RunBearers } from '../services/RunBearers.js';
@@ -11,14 +11,13 @@ import type { BearerSignIn, ClaimSettings } from '../../platform/index.js';
 
 const currentOf = (key: PlatformKeys['session']): string => (typeof key === 'string' ? key : key.current);
 
-export { ensureRsaSigningKey };
-
-export function rootProviderFor(deps: { role: RoleConfig; publicUrl: string; keys: Pick<PlatformKeys, 'session' | 'data'>; db: Database; proxied: boolean; reach: InstanceReach; webKeys: IdentityKeyPair; machineTokens: MachineTokens; rsaSigning?: RsaPrivateJwk | undefined }): RootProvider | undefined {
+export function rootProviderFor(deps: { role: RoleConfig; publicUrl: string; keys: Pick<PlatformKeys, 'session' | 'data'>; db: Database; proxied: boolean; reach: InstanceReach; webKeys: IdentityKeyPair; machineTokens: MachineTokens }): RootProvider | undefined {
   if (deps.role.role !== 'root' || !deps.role.signing) return undefined;
   return new RootProvider({
     issuer: rootIssuerOf(deps.publicUrl),
     signing: deps.role.signing,
-    rsaSigning: deps.rsaSigning,
+    appSigning: deps.role.appSigning,
+    appSigningPrevious: deps.role.appSigningPrevious,
     cookieKey: Buffer.from(crypto.hkdfSync('sha256', currentOf(deps.keys.session), 'koala-sign-in-provider', 'cookies', 32)).toString('hex'),
     proxied: deps.proxied,
     reach: deps.reach,

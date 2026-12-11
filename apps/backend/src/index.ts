@@ -32,7 +32,7 @@ import { wireMonitoring } from './monitoring/wiring/monitoring.js';
 import { wireInfrastructure } from './infrastructure/wiring/infrastructure.js';
 import { wireAccounts } from './accounts/wiring/accounts.js';
 import { InstanceSide, wireInstances } from './instances/wiring/instances.js';
-import { ensureRsaSigningKey, machineTokensCheckedBy, rootProviderFor, rootSignInFor, rootTokenOf, rootWebSignInFor, runBearersFor, toOwnProvider } from './instances/wiring/sign-in.js';
+import { machineTokensCheckedBy, rootProviderFor, rootSignInFor, rootTokenOf, rootWebSignInFor, runBearersFor, toOwnProvider } from './instances/wiring/sign-in.js';
 import { projectsCore, wireProjects } from './projects/wiring/projects.js';
 import { refuseWebhookOfDeletingProjects, refuseWorkOfDeletingProjects } from './projects/wiring/deleting-refusals.js';
 import { engineCore, wireEngine, startEngineStream } from './engine/wiring/engine.js';
@@ -129,8 +129,13 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
   const instanceReach = new InstanceReach(settings.reach);
   const webKeys = identityKeysFrom(generateIdentityKey());
   const machineTokens = machineTokensCheckedBy(() => machineAccounts);
-  const rsaSigning = role.role === 'root' && role.signing ? await ensureRsaSigningKey(db.instances, keys.data) : undefined;
-  const rootProvider = rootProviderFor({ role, publicUrl: PUBLIC_URL, keys, db, proxied: production, reach: instanceReach, webKeys, machineTokens, rsaSigning });
+  await runOnce(db.platform, 'drop-mongo-root-rsa-key', new Date().toISOString(), async () => {
+    const held = await db.instances.oidcFind('RootSigningKey', 'rs256');
+    if (!held) return { removed: 0 };
+    await db.instances.oidcDestroy('RootSigningKey', 'rs256');
+    return { removed: 1 };
+  });
+  const rootProvider = rootProviderFor({ role, publicUrl: PUBLIC_URL, keys, db, proxied: production, reach: instanceReach, webKeys, machineTokens });
   if (rootProvider) revocations.listen((revoked) => rootProvider.revoke(revoked));
   const browserSessions = browserSessionsFor(role.role, PUBLIC_URL, { store: db.platform, secret: keys.session });
   const servedAt = (): string => {

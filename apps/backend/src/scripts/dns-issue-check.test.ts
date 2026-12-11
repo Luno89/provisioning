@@ -1,4 +1,4 @@
-import { testIdentityKey, testKeyEnv } from '../platform/testing/keys.js';
+import { testAppSigningKey, testIdentityKey, testKeyEnv } from '../platform/testing/keys.js';
 import { describe, expect, it } from 'vitest';
 import { challengeNameIn, checkWildcardIn, CredentialService, DnsProviders } from '../infrastructure/index.js';
 import { fakePorkbun } from '../infrastructure/services/dns/fake-dns.js';
@@ -7,7 +7,7 @@ import { memoryDatabase } from '../platform/testing/memory-database.js';
 import type { UserMetadata } from '../platform/lib/types.js';
 import { dnsIssueCheck, type DnsIssueCheckDeps } from './dns-issue-check.js';
 
-const env = { ROLE: 'root', ...testKeyEnv('dns-issue-check'), ROOT_IDENTITY_KEY: testIdentityKey() };
+const env = { ROLE: 'root', ...testKeyEnv('dns-issue-check'), ROOT_IDENTITY_KEY: testIdentityKey() , ROOT_APP_SIGNING_KEY: testAppSigningKey()};
 const ZONE = 'koala.test';
 const PINNED_CADDY = `ghcr.io/luno89/nowrinkles/caddy:2.10.2-0123456789ab@sha256:${'c'.repeat(64)}`;
 

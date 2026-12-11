@@ -1,4 +1,4 @@
-import { testIdentityKey, testKeyEnv } from '../../platform/testing/keys.js';
+import { testAppSigningKey, testIdentityKey, testKeyEnv } from '../../platform/testing/keys.js';
 import { describe, expect, it } from 'vitest';
 import { DEV, devKoalaValues, devRootPlan } from './dev-root.js';
 import { backendSettingsFrom, hostWorkerSettingsFrom } from '../../platform/lib/settings.js';
@@ -32,7 +32,7 @@ describe('dev, run as production runs on this computer', () => {
 
   it('gives root and its host worker every setting their readers require, and each reader takes them', () => {
     const plan = devRootPlan(input);
-    const keys = { ...testKeyEnv('dev-root'), ROOT_IDENTITY_KEY: testIdentityKey() };
+    const keys = { ...testKeyEnv('dev-root'), ROOT_IDENTITY_KEY: testIdentityKey() , ROOT_APP_SIGNING_KEY: testAppSigningKey()};
     const root = backendSettingsFrom({ ...keys, ...plan.rootEnv });
     expect(root).toMatchObject({ port: 3002, publicUrl: 'http://koala.localhost:5175', trustProxy: 'loopback', temporal: { address: '127.0.0.1:7233', namespace: 'default', caPath: '/repo/apps/backend/data/temporal-tls/ca.crt' }, terraform: { kind: 'local' }, mesh: { loginServer: 'http://127.0.0.1:8080', headscaleUrl: 'http://127.0.0.1:8080' } });
     expect(root.root).toMatchObject({ imageTag: 'dev', registry: '127.0.0.1:5001', routing: { off: saying('INGRESS_DOMAIN') } });

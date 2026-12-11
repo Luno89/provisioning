@@ -27,6 +27,16 @@ export function identityKeysFromSeed(seed: Buffer): IdentityKeyPair {
 
 export const generateIdentityKey = (): string => newClientKey();
 
+export const generateAppSigningKey = (): string =>
+  crypto.generateKeyPairSync('rsa', { modulusLength: 3072 }).privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
+
+export function appSigningKeysFrom(privateKeyPem: string): IdentityKeyPair {
+  const privateKey = crypto.createPrivateKey(privateKeyPem);
+  if (privateKey.asymmetricKeyType !== 'rsa') throw new Error('the app signing key has to be an RSA private key');
+  const publicKey = crypto.createPublicKey(privateKey);
+  return { kid: kidOf(publicKey), privateKey, publicKey };
+}
+
 export function trustedKeys(publicKeyPems: readonly string[]): Map<string, crypto.KeyObject> {
   return new Map(publicKeyPems.map((pem) => {
     const key = crypto.createPublicKey(pem);

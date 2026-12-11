@@ -8,7 +8,7 @@ import { pageSocketsOf, type PageSockets } from '../../../test/backend/sockets'
 import { temporalOnPaper } from '../../../test/backend/projects'
 import { asItOpens, openPage } from '../../../test/backend/hooks'
 import { roleFromEnv } from '../../../../../backend/src/platform/lib/platform-role'
-import { testIdentityKey } from '../../../../../backend/src/platform/testing/keys'
+import { testAppSigningKey, testIdentityKey } from '../../../../../backend/src/platform/testing/keys'
 import { createAgentRegistry } from '../../../../../backend/src/engine-host/registries/registry'
 import { createRunStarter } from '../../../../../backend/src/engine-host/registries/run-starter'
 import { Provisioning } from '../../../../../backend/src/infrastructure/services/Provisioning'
@@ -28,7 +28,7 @@ const mounted = Router()
 const backend = await startBackend((given) => {
   site = given
   given.api.use(mounted)
-  sockets = pageSocketsOf(given, roleFromEnv({ ROLE: 'root', ROOT_IDENTITY_KEY: testIdentityKey() }))
+  sockets = pageSocketsOf(given, roleFromEnv({ ROLE: 'root', ROOT_IDENTITY_KEY: testIdentityKey() , ROOT_APP_SIGNING_KEY: testAppSigningKey()}))
 })
 const person = await backend.signIn()
 await sockets!.open()

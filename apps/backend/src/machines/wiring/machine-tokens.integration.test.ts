@@ -17,7 +17,7 @@ import { tryAgainAfterRefusal } from '@koala/engine-core/socket-again';
 import { emptiedEachTime } from '../../platform/lib/test-database.js';
 import type { MongoDB } from '../../platform/lib/mongo-db.js';
 import type { Watching } from '../../platform/lib/change-streams.js';
-import { generateIdentityKey, identityKeysFrom } from '../../instances/lib/identity-token.js';
+import { generateAppSigningKey, generateIdentityKey, identityKeysFrom } from '../../instances/lib/identity-token.js';
 import { machineAccessAt, machineAccessCheckedAt, machineAccessCheckedByServedRoot, machineClientsAt, rootPublicKeys, machineSignInKey, machineTokenAt } from '../../instances/testing/registration-code.js';
 import { runResourceOf, START_PATH } from '../../instances/lib/oidc.js';
 import { temporal as proto } from '@temporalio/proto';
@@ -557,7 +557,7 @@ describe('a machine\'s mesh address, checked each time root gives the machine a 
     headscale.joinNode('platform-owner-1', ['100.64.0.7']);
     await tokenChecked();
     expect(await routedTo()).not.toContain('100.64.0.9');
-    const identity = new IdentityService(roleFromEnv({ ROLE: 'root', ROOT_IDENTITY_KEY: generateIdentityKey() }), db);
+    const identity = new IdentityService(roleFromEnv({ ROLE: 'root', ROOT_IDENTITY_KEY: generateIdentityKey() , ROOT_APP_SIGNING_KEY: generateAppSigningKey()}), db);
     expect(await identity.goUrl({ id: 'owner-1', email: 'owner@koala.test' })).toEqual({
       waiting: 'your Koala\'s machine desk is not on your private network: Koala\'s private network no longer gives 100.64.0.9 to one of your machines, so Koala stopped trusting it as this machine\'s address',
     });
@@ -577,7 +577,7 @@ describe('a machine\'s mesh address, checked each time root gives the machine a 
     socket.emit('machine:mesh', { ip: '100.64.0.7' });
     await taken;
     expect(await routedTo()).toContain('100.64.0.7');
-    const identity = new IdentityService(roleFromEnv({ ROLE: 'root', ROOT_IDENTITY_KEY: generateIdentityKey() }), db);
+    const identity = new IdentityService(roleFromEnv({ ROLE: 'root', ROOT_IDENTITY_KEY: generateIdentityKey() , ROOT_APP_SIGNING_KEY: generateAppSigningKey()}), db);
     expect(await identity.goUrl({ id: 'owner-1', email: 'owner@koala.test' })).toEqual({ url: `https://luno.koala.dev${START_PATH}` });
   });
 

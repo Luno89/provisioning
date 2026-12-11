@@ -35,7 +35,7 @@ import { testClusterAccess } from '../../../backend/src/infrastructure/testing/c
 import { testDataDir } from '../../../backend/src/platform/testing/data-dir'
 import { encryptValue } from '../../../backend/src/platform/lib/crypto'
 import { roleFromEnv } from '../../../backend/src/platform/lib/platform-role'
-import { generateIdentityKey } from '../../../backend/src/instances/lib/identity-token'
+import { generateAppSigningKey, generateIdentityKey } from '../../../backend/src/instances/lib/identity-token'
 import type { DeploymentMetadata } from '../../../backend/src/platform/lib/types'
 
 const temporal = temporalOnPaper()
@@ -84,7 +84,7 @@ const backend = await startBackend(async (site) => {
     db,
     io,
   }))
-  sockets = pageSocketsOf(site, roleFromEnv({ ROLE: 'root', ROOT_IDENTITY_KEY: generateIdentityKey() }))
+  sockets = pageSocketsOf(site, roleFromEnv({ ROLE: 'root', ROOT_IDENTITY_KEY: generateIdentityKey() , ROOT_APP_SIGNING_KEY: generateAppSigningKey()}))
 })
 
 const owner = await backend.signIn()

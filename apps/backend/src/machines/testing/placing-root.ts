@@ -7,7 +7,7 @@ import { io as connect, type Socket as ClientSocket } from 'socket.io-client';
 import { KOALA_INSTALL_CHANGED } from '@koala/engine-core/koala-install';
 import type { MongoDB } from '../../platform/lib/mongo-db.js';
 import { roleFromEnv } from '../../platform/lib/platform-role.js';
-import { generateIdentityKey } from '../../instances/lib/identity-token.js';
+import { generateAppSigningKey, generateIdentityKey } from '../../instances/lib/identity-token.js';
 import { InstanceService } from '../../instances/services/InstanceService.js';
 import { rootInstanceSettings } from '../../instances/testing/root-installs.js';
 import { machineClientsAt } from '../../instances/testing/registration-code.js';
@@ -93,7 +93,7 @@ export async function placingRoot(options: PlacingRootOptions): Promise<PlacingR
     ...(options.rootUrlIsServed ? { rootUrl: url } : {}),
   }, () => new Date(), () => undefined);
   sides = machineSides({
-    role: roleFromEnv({ ROLE: 'root', ROOT_IDENTITY_KEY: generateIdentityKey() }),
+    role: roleFromEnv({ ROLE: 'root', ROOT_IDENTITY_KEY: generateIdentityKey() , ROOT_APP_SIGNING_KEY: generateAppSigningKey()}),
     db, io, dataKey: 'koala-placement-key', publicUrl: 'http://root.test', meshLoginServer: 'https://mesh.test',
     mesh: new HeadscaleService('koala-placement-key', { headscaleUrl: headscale.url, headscaleApiKey: headscale.apiKey }, testDataDir()),
     clients: machineClientsAt(db),

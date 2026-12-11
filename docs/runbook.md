@@ -82,6 +82,7 @@ whenever it changes. They live in `/opt/nowrinkles/apps/backend/.env` unless not
 | `EGRESS_KEY` | derives the egress proxy's passwords |
 | `TEMPORAL_KEY` | derives the key every process signs its Temporal token with |
 | `ROOT_IDENTITY_KEY` | root's Ed25519 identity; every instance trusts its public half |
+| `ROOT_APP_SIGNING_KEY` | root's RSA-3072 key for app OIDC `id_token`s (optional `ROOT_APP_SIGNING_PREVIOUS` keeps old keys in JWKS while rotating) |
 | `BACKUP_PASSWORD` | restic's encryption password; **without it no backup can be read** |
 | The release signing key | `~/.ssh/koala-release` on the dev box, not on root; root trusts only `/etc/koala/release-signers` |
 
@@ -138,7 +139,7 @@ take Mongo, Temporal and Headscale back too.
 On a freshly bootstrapped root (bootstrap first, then restore):
 
 1. Put `BACKUP_REPOSITORY`, `BACKUP_PASSWORD`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` in `apps/backend/.env`,
-   and the platform keys and `ROOT_IDENTITY_KEY` from your offline copy.
+   and the platform keys, `ROOT_IDENTITY_KEY` and `ROOT_APP_SIGNING_KEY` from your offline copy.
 2. `restic snapshots` to see what there is (with the same four values exported), then
    `bash scripts/root-node/restore.sh latest` (or a snapshot id).
 3. It restores Mongo, Temporal's databases, Headscale (with its noise key, so the mesh keeps every machine), Caddy's

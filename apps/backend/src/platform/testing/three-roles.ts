@@ -7,7 +7,7 @@ import { ignore } from '@koala/engine-core/failures';
 import { expect, inject } from 'vitest';
 import { waiting, waitUntil, type Found, type Waiting } from '@koala/provision';
 import { roleFromEnv } from '../lib/platform-role.js';
-import { testIdentityKey, testKeyEnv } from './keys.js';
+import { testAppSigningKey, testIdentityKey, testKeyEnv } from './keys.js';
 import { createDatabase } from '../lib/db-interface.js';
 import { databaseSettingsFrom } from '../lib/settings.js';
 import { devSplitPlan, type SplitPlace } from '../../instances/lib/dev-split.js';
@@ -131,7 +131,7 @@ export async function startThreeRoles(label: string, options: ThreeRolesOptions 
     rootDatabase: databases.root, instanceDatabase: databases.instance,
   };
   const identityKey = testIdentityKey();
-  const signing = roleFromEnv({ ROOT_IDENTITY_KEY: identityKey, ROLE: 'root' }).signing!;
+  const signing = roleFromEnv({ ROOT_IDENTITY_KEY: identityKey, ROOT_APP_SIGNING_KEY: testAppSigningKey(), ROLE: 'root' }).signing!;
   const rootPublicKeys = publicKeyPem(signing.publicKey);
   const draft = (person: { id: string; email: string }, registrationCode: string) => devSplitPlan({
     name: label.replace(/[^a-z0-9]/g, '').slice(0, 12) || 'three', owner: { id: person.id, email: person.email, twoFactorEnabled: false, emailVerified: true, createdAt: new Date().toISOString() },
@@ -142,7 +142,7 @@ export async function startThreeRoles(label: string, options: ThreeRolesOptions 
   });
   const shared = {
     ...testKeyEnv(secret),
-    ROOT_IDENTITY_KEY: identityKey,
+    ROOT_IDENTITY_KEY: identityKey, ROOT_APP_SIGNING_KEY: testAppSigningKey(),
     TEMPORAL_CONNECTION_ADDRESS: inject('temporalTlsAddress'),
     TEMPORAL_NAMESPACE: temporalNamespace.namespace,
     MAIL_SMTP_URL: mail.url,

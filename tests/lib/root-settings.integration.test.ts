@@ -63,6 +63,7 @@ describe('the settings root keeps in its env file', () => {
     expect(ran.status, ran.stderr).toBe(0);
     const env: Record<string, string> = { ...readEnvFile(file), ...UNIT };
     expect(env.PORT).toBe('4000');
+    expect(env.ROOT_APP_SIGNING_KEY).toBeTruthy();
     expect(env).toMatchObject({ APP_URL: 'https://app.koala.dev', INSTANCE_IMAGE_TAG: commit, TEMPORAL_TLS_CA: `${repo}/apps/backend/data/temporal-tls/ca.crt`, MAIL_RELAYHOST: '[smtp.relay.example]:587' });
 
     const backend = backendSettingsFrom(env);

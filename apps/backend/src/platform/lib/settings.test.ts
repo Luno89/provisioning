@@ -1,4 +1,4 @@
-import { testIdentityKey, testKeyEnv } from '../testing/keys.js';
+import { testAppSigningKey, testIdentityKey, testKeyEnv } from '../testing/keys.js';
 import { generateKeyPairSync } from 'node:crypto';
 import { identityKeysFrom } from '../../instances/lib/identity-token.js';
 import { pemOf } from './platform-role.js';
@@ -18,7 +18,7 @@ const rootKey = Buffer.from(String(generateKeyPairSync('ed25519').publicKey.expo
 
 const CONNECTION = {
   ...testKeyEnv('settings'),
-  ROOT_IDENTITY_KEY: testIdentityKey(),
+  ROOT_IDENTITY_KEY: testIdentityKey(), ROOT_APP_SIGNING_KEY: testAppSigningKey(),
   MONGO_URI: 'mongodb://admin:admin@127.0.0.1:27017/provisioning?authSource=admin',
   TEMPORAL_CONNECTION_ADDRESS: '127.0.0.1:7233',
   TEMPORAL_NAMESPACE: 'default',
@@ -75,7 +75,7 @@ describe('the settings a backend reads once, at start', () => {
   });
 
   it('stops naming every setting root lacks or holds malformed, all at once', () => {
-    const problems = problemsOf(() => backendSettingsFrom({ ROLE: 'root', ...testKeyEnv('settings'), ROOT_IDENTITY_KEY: CONNECTION.ROOT_IDENTITY_KEY, PORT: 'eighty', TEMPORAL_CONNECTION_ADDRESS: 'http://localhost:7233' }));
+    const problems = problemsOf(() => backendSettingsFrom({ ROLE: 'root', ...testKeyEnv('settings'), ROOT_IDENTITY_KEY: CONNECTION.ROOT_IDENTITY_KEY, ROOT_APP_SIGNING_KEY: testAppSigningKey(), PORT: 'eighty', TEMPORAL_CONNECTION_ADDRESS: 'http://localhost:7233' }));
     for (const name of ['MONGO_URI', 'TEMPORAL_NAMESPACE', 'TEMPORAL_TLS_CA', 'DATA_DIR', 'PUBLIC_URL', 'APP_URL', 'TERRAFORM_STATE', 'INSTANCE_IMAGE_TAG', 'INSTANCE_REGISTRY']) {
       expect(problems.some((problem) => problem.includes(name)), name).toBe(true);
     }

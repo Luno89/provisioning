@@ -1,4 +1,4 @@
-import { testIdentityKey, testKeyEnv } from './platform/testing/keys.js';
+import { testAppSigningKey, testIdentityKey, testKeyEnv } from './platform/testing/keys.js';
 import { spawn } from 'node:child_process';
 import { generateKeyPairSync } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -20,7 +20,7 @@ const rootKey = Buffer.from(String(generateKeyPairSync('ed25519').publicKey.expo
 const CONNECTION = {
   NODE_ENV: 'development',
   ...testKeyEnv('settings-boot'),
-  ROOT_IDENTITY_KEY: testIdentityKey(),
+  ROOT_IDENTITY_KEY: testIdentityKey(), ROOT_APP_SIGNING_KEY: testAppSigningKey(),
   MONGO_URI: 'mongodb://admin:admin@127.0.0.1:1/provisioning?authSource=admin',
   TEMPORAL_CONNECTION_ADDRESS: '127.0.0.1:1',
   TEMPORAL_NAMESPACE: 'default',

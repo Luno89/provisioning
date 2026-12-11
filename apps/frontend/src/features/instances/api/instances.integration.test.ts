@@ -1,4 +1,4 @@
-import { testIdentityKey } from '../../../../../backend/src/platform/testing/keys'
+import { testAppSigningKey, testIdentityKey } from '../../../../../backend/src/platform/testing/keys'
 import { describe, expect, expectTypeOf, it } from 'vitest'
 import { type MySetup, type NameCheck, checkName, getMySetup } from './instances'
 import { getMyInstance } from './identity'
@@ -22,7 +22,7 @@ import { testInstanceClients } from '../../../../../backend/src/instances/testin
 const DOMAIN = 'people.koala.test'
 
 const backend = await startBackend(({ api, db, auth, origin }) => {
-  const role = roleFromEnv({ ROLE: 'root', ROOT_IDENTITY_KEY: testIdentityKey() })
+  const role = roleFromEnv({ ROLE: 'root', ROOT_IDENTITY_KEY: testIdentityKey() , ROOT_APP_SIGNING_KEY: testAppSigningKey()})
   const identity = new IdentityService(role, db)
   const instances = new InstanceService(db, {
     rootUrl: origin,

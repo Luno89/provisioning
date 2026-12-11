@@ -15,7 +15,7 @@ import { leaseMongo } from '../lib/mongo-lease.js';
 import { mongoClientFor } from '../lib/collection.js';
 import { ensureReplicaSet } from '../lib/replica-set.js';
 import { MongoPlatformStore } from '../store.js';
-import { testIdentityKey, testKeyEnv } from '../testing/keys.js';
+import { testAppSigningKey, testIdentityKey, testKeyEnv } from '../testing/keys.js';
 import { testDataDir } from '../testing/data-dir.js';
 import { until, waiting } from '../testing/three-roles.js';
 import { startMinio, testBucket, type RealMinio } from '../../files/testing/real-minio.js';
@@ -135,7 +135,7 @@ describe('the database stopping and starting again', () => {
     uri.searchParams.set('heartbeatFrequencyMS', '500');
     uri.searchParams.set('serverSelectionTimeoutMS', '500');
     const settings = hostWorkerSettingsFrom({
-      NODE_ENV: 'development', ...testKeyEnv('worker-dependencies'), ROLE: 'root', ROOT_IDENTITY_KEY: testIdentityKey(), MONGO_URI: uri.toString(),
+      NODE_ENV: 'development', ...testKeyEnv('worker-dependencies'), ROLE: 'root', ROOT_IDENTITY_KEY: testIdentityKey(), ROOT_APP_SIGNING_KEY: testAppSigningKey(), MONGO_URI: uri.toString(),
       TEMPORAL_CONNECTION_ADDRESS: inject('temporalTlsAddress'), TEMPORAL_NAMESPACE: 'default', TEMPORAL_TLS_CA: inject('temporalCa'), DATA_DIR: testDataDir(),
       HEALTH_PORT: '0', TEMPORAL_METRICS_PORT: '0', PUBLIC_URL: 'http://127.0.0.1:1', INSTANCE_IMAGE_TAG: 'test',
     });
