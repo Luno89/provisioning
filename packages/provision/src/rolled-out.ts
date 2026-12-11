@@ -18,7 +18,7 @@ export function rolledOut<R>(cluster: ClusterWatch, what: string, resources: rea
   return until(what, informers(cluster, resources), judge, say);
 }
 
-const CRDS: Resource = { kind: 'CustomResourceDefinition', path: '/apis/apiextensions.k8s.io/v1/customresourcedefinitions' };
+export const CRDS: Resource = { kind: 'CustomResourceDefinition', path: '/apis/apiextensions.k8s.io/v1/customresourcedefinitions' };
 
 interface CrdState { status?: { conditions?: Array<{ type?: string; status?: string; reason?: string; message?: string }> } }
 

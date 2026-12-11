@@ -66,18 +66,7 @@ export async function untilMadeAndRolledOut(cluster: ClusterWatch, namespace: st
 export const untilListed = <R>(cluster: ClusterWatch, what: string, resources: readonly Resource[], judge: Judge<Listed, R>, ending: Ending = sharedK3sEnding()): Promise<R> =>
   until(what, endedBy(informers(cluster, resources), [ending]), judge);
 
-interface Crd { status?: { conditions?: { type?: string; status?: string }[] } }
-
-export function crdsEstablished(names: readonly string[]): Judge<Listed, true> {
-  return (listed) => {
-    const absent = names.filter((name) => !listed.items.some((item) => item.metadata?.name === name));
-    if (absent.length > 0) return { hopeless: `${absent.join(', ')} not there, and what applies them has returned, so they never will be` };
-    const unsettled = names.filter((name) => !(listed.items.find((item) => item.metadata?.name === name) as Crd).status?.conditions?.some((condition) => condition.type === 'Established' && condition.status === 'True'));
-    return unsettled.length === 0 ? { done: true } : { waiting: `${unsettled.join(', ')} not established yet` };
-  };
-}
-
-export const CRDS: Resource = { kind: 'CustomResourceDefinition', path: '/apis/apiextensions.k8s.io/v1/customresourcedefinitions' };
+export { CRDS, crdsEstablished } from '@koala/provision';
 
 export function knocked(name: string, namespace: string, logs: () => Promise<string>): Judge<Listed, true> {
   return async (listed) => {

@@ -1,14 +1,14 @@
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
-import { informer, untilFound, type ClusterWatch, KUBE_TOOLS } from '@koala/provision';
+import { CRDS, crdsEstablished, informer, untilFound, type ClusterWatch, KUBE_TOOLS } from '@koala/provision';
 import { until } from '@koala/engine-core/until';
 import { inject } from 'vitest';
 import { installVcluster, vclusterSecret } from '../../activities/vcluster.js';
 import { nodeProcesses, nodeStreams } from '../../platform/index.js';
 import { startedMachine, type ServiceAccount } from '../lib/cluster-places.js';
 import { ClusterAccess } from '../services/ClusterAccess.js';
-import { CRDS, crdsEstablished, endedBy, untilListed, untilMadeAndRolledOut, untilRolledOut, type Ending } from './rolled-out.js';
+import { endedBy, untilListed, untilMadeAndRolledOut, untilRolledOut, type Ending } from './rolled-out.js';
 import { k3sEnding } from './k3s-ending.js';
 import { testNamespaces, wipedOn, type SharedK3sOf } from './test-namespaces.js';
 
