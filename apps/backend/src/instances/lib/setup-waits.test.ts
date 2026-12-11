@@ -1,61 +1,64 @@
 import { describe, expect, it } from 'vitest';
-import { setupWaits } from './setup-waits.js';
+import type { Source } from '@koala/engine-core/until';
+import { scriptedRollout, type Snapshot } from '@koala/provision/testing';
+import { setupWaits, type MongoHeard } from './setup-waits.js';
 
-const noPause = { pause: async () => undefined };
-const job = (status: Record<string, unknown>) => ({ kind: 'Job', status });
+const job = (name: string, status: Record<string, unknown>) => ({ kind: 'Job', metadata: { name, namespace: 'luno' }, status });
+const jobs = (...items: object[]): Snapshot => ({ items });
 
-function world(jobs: Record<string, unknown[]>, mongoDownFor = 0) {
-  const asked: string[] = [];
-  let mongoAsked = 0;
-  return {
-    asked,
-    deps: {
-      job: async (name: string) => {
-        asked.push(name);
-        const states = jobs[name];
-        if (!states || states.length === 0) throw new Error(`Error from server (NotFound): jobs.batch "${name}" not found`);
-        return states.length > 1 ? states.shift() : states[0];
-      },
-      mongo: async () => {
-        mongoAsked += 1;
-        if (mongoAsked <= mongoDownFor) throw new Error('connect ECONNREFUSED 10.43.0.9:27017');
-      },
-      wait: noPause,
-    },
-    mongoAsked: () => mongoAsked,
+function mongoSays(...heard: MongoHeard[]): Source<MongoHeard> & { closed: () => boolean } {
+  let closed = false;
+  const source = (listener: Parameters<Source<MongoHeard>>[0]) => {
+    queueMicrotask(() => { for (const one of heard) listener.change(one); });
+    return { close: () => { closed = true; } };
   };
+  return Object.assign(source, { closed: () => closed });
 }
 
+const refused = { failed: { code: 18, message: 'Authentication failed.' } };
+const unreachable = { failed: { message: 'connect ECONNREFUSED 10.43.0.9:27017' } };
+
 describe('what a setup step waits for before it runs', () => {
-  it('waits for the instance\'s Mongo to answer, then for each step before it to finish, in order', async () => {
-    const seen = world({
-      'luno-move-data-3': [job({ active: 1 }), job({ succeeded: 1 })],
-      'luno-move-mongo-3': [job({ active: 1 }), job({ active: 1 }), job({ succeeded: 1 })],
-    }, 2);
-    await setupWaits('seed', ['luno-move-data-3', 'luno-move-mongo-3'], seen.deps);
-    expect(seen.mongoAsked()).toBe(3);
-    expect(seen.asked).toEqual(['luno-move-data-3', 'luno-move-data-3', 'luno-move-mongo-3', 'luno-move-mongo-3', 'luno-move-mongo-3']);
+  it('waits for the instance\'s Mongo to answer, then for each step before it to finish, in order, saying what it still waits for', async () => {
+    const cluster = scriptedRollout([
+      [jobs(job('luno-move-data-3', { active: 1 })), jobs(job('luno-move-data-3', { succeeded: 1 }))],
+      [jobs(job('luno-move-data-3', { succeeded: 1 }), job('luno-move-mongo-3', { active: 1 })), jobs(job('luno-move-data-3', { succeeded: 1 }), job('luno-move-mongo-3', { succeeded: 1 }))],
+    ]);
+    const mongo = mongoSays(unreachable, { answered: true });
+    const said: string[] = [];
+    await setupWaits('seed', ['luno-move-data-3', 'luno-move-mongo-3'], { cluster, namespace: 'luno', mongo, say: (what, waiting) => said.push(`${what} (${waiting})`) });
+    expect(said).toEqual([
+      'the instance\'s Mongo to answer before seed (connect ECONNREFUSED 10.43.0.9:27017)',
+      'luno-move-data-3 to finish before seed (luno-move-data-3: running, not succeeded yet)',
+      'luno-move-mongo-3 to finish before seed (luno-move-mongo-3: running, not succeeded yet)',
+    ]);
+    expect(cluster.listed).toEqual(['/apis/batch/v1/namespaces/luno/jobs?', '/apis/batch/v1/namespaces/luno/jobs?']);
+    expect(mongo.closed()).toBe(true);
   });
 
   it('waits through a step before it that helm has not made yet', async () => {
-    const jobs: Record<string, unknown[]> = { 'luno-move-mongo-3': [] };
-    const seen = world(jobs);
-    let asked = 0;
-    const deps = { ...seen.deps, job: async (name: string) => { asked += 1; if (asked === 3) jobs[name] = [job({ succeeded: 1 })]; return seen.deps.job(name); } };
-    await setupWaits('seed', ['luno-move-mongo-3'], deps);
-    expect(asked).toBe(3);
+    const cluster = scriptedRollout([[jobs(), jobs(job('luno-move-mongo-3', { succeeded: 1 }))]]);
+    const said: string[] = [];
+    await setupWaits('seed', ['luno-move-mongo-3'], { cluster, namespace: 'luno', mongo: mongoSays({ answered: true }), say: (what, waiting) => said.push(`${what} (${waiting})`) });
+    expect(said).toEqual(['luno-move-mongo-3 to finish before seed (luno-move-mongo-3: not found yet, helm has not made it)']);
   });
 
   it('runs at once when it is the first step', async () => {
-    const seen = world({});
-    await setupWaits('move-data', [], seen.deps);
-    expect(seen.asked).toEqual([]);
-    expect(seen.mongoAsked()).toBe(1);
+    const cluster = scriptedRollout([[jobs()]]);
+    await setupWaits('move-data', [], { cluster, namespace: 'luno', mongo: mongoSays({ answered: true }) });
+    expect(cluster.listed).toEqual([]);
   });
 
   it('stops, saying which step before it failed and why, since it can never run after it', async () => {
-    const seen = world({ 'luno-move-mongo-3': [job({ failed: 1, conditions: [{ type: 'Failed', status: 'True', message: 'Job has reached the specified backoff limit' }] })] });
-    await expect(setupWaits('seed', ['luno-move-mongo-3'], seen.deps))
+    const cluster = scriptedRollout([[jobs(job('luno-move-mongo-3', { failed: 1, conditions: [{ type: 'Failed', status: 'True', message: 'Job has reached the specified backoff limit' }] }))]]);
+    await expect(setupWaits('seed', ['luno-move-mongo-3'], { cluster, namespace: 'luno', mongo: mongoSays({ answered: true }) }))
       .rejects.toThrow('luno-move-mongo-3 to finish before seed: luno-move-mongo-3 failed, so seed cannot run after it: Job has reached the specified backoff limit');
+  });
+
+  it('stops when the instance\'s Mongo refuses its own password, which no wait mends, and looks at no Job', async () => {
+    const cluster = scriptedRollout([[jobs()]]);
+    await expect(setupWaits('seed', ['luno-move-mongo-3'], { cluster, namespace: 'luno', mongo: mongoSays(unreachable, refused) }))
+      .rejects.toThrow('the instance\'s Mongo to answer before seed: it refused its own password: Authentication failed.');
+    expect(cluster.listed).toEqual([]);
   });
 });

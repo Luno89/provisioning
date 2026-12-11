@@ -18,8 +18,8 @@ export function clientOptionsFor(uri: string): MongoClientOptions {
   return connectsDirectly(uri) ? { ...CLIENT_OPTIONS, directConnection: true } : { ...CLIENT_OPTIONS };
 }
 
-export function mongoClientFor(uri: string): MongoClient {
-  return new MongoClient(uri, clientOptionsFor(uri));
+export function mongoClientFor(uri: string, options: MongoClientOptions = {}): MongoClient {
+  return new MongoClient(uri, { ...clientOptionsFor(uri), ...options });
 }
 
 export function fromDoc<T extends Identified>(doc: Document | null | undefined): T {
