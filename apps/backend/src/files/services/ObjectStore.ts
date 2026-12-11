@@ -33,8 +33,9 @@ const missing = (err: unknown): boolean => {
 
 const unreported: DependencyReporter = { failed: () => undefined, answered: () => undefined };
 
-export const minioClient = (settings: Omit<MinioSettings, 'bucket'>): Client => new Client({
+export const minioClient = (settings: Omit<MinioSettings, 'bucket'> & { region?: string | undefined }): Client => new Client({
   endPoint: settings.endPoint, port: settings.port, useSSL: settings.useSSL, accessKey: settings.accessKey, secretKey: settings.secretKey,
+  ...(settings.region ? { region: settings.region } : {}),
 });
 
 export function minioObjectStore(settings: MinioSettings, raw: MinioClient = minioClient(settings), reportsTo: DependencyReporter = unreported): ObjectStore {

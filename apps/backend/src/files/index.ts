@@ -12,6 +12,7 @@ export { FILE_TYPE_HEADER, SHARE_OPEN } from './routes/files.js';
 export type { ArtifactService } from './services/ArtifactService.js';
 export type { AttachableFile, FileService, FilesOutcome } from './services/FileService.js';
 export { minioReachFrom } from './services/MinioArtifactStore.js';
+export { checkBucketKeys } from './services/bucket-keys.js';
 export type { StoredFiles } from './services/StoredFiles.js';
 export type { FilesStore } from './store.js';
 export { bindChatWithItsFiles } from './services/chat-binding.js';

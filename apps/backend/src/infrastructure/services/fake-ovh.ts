@@ -1,7 +1,20 @@
 import { ovhSignature } from '../lib/ovh-api.js';
 import type { FetchLike } from './OvhClient.js';
 
+export interface FakeOvhService { name: string; status: string; endpoint: string }
+
+export interface FakeOvhCloud {
+  projects: string[];
+  regions: Record<string, FakeOvhService[]>;
+  users: { id: number; description: string; role: string }[];
+  credentials: { user: number; access: string; secret: string }[];
+  buckets: { region: string; name: string; ownerId: number }[];
+  policies: { bucket: string; user: string; roleName: string; objectKey: string }[];
+  bucketRefusal?: { status: number; message: string } | undefined;
+}
+
 export interface FakeOvhState {
+  cloud: FakeOvhCloud;
   status: string;
   withTax: number;
   checkedOut: number;
@@ -18,7 +31,20 @@ export const FAKE_OVH_KEYS = { applicationKey: 'AK-test', applicationSecret: 'AS
 const json = (body: unknown, status = 200): Response => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 
 export function fakeOvh(overrides: Partial<FakeOvhState> = {}): { fetch: FetchLike; state: FakeOvhState } {
+  let made = 0;
   const state: FakeOvhState = {
+    cloud: {
+      projects: ['project-b', 'project-a'],
+      regions: {
+        SYD: [{ name: 'instance', status: 'UP', endpoint: 'https://compute.syd.cloud.ovh.net' }],
+        WAW: [{ name: 'storage-s3-standard', status: 'UP', endpoint: 'https://s3.waw.io.cloud.ovh.net/' }],
+        GRA: [{ name: 'storage-s3-standard', status: 'UP', endpoint: 'https://s3.gra.io.cloud.ovh.net/' }],
+      },
+      users: [],
+      credentials: [],
+      buckets: [],
+      policies: [],
+    },
     status: 'delivered',
     withTax: 15.4,
     checkedOut: 0,
@@ -28,6 +54,56 @@ export function fakeOvh(overrides: Partial<FakeOvhState> = {}): { fetch: FetchLi
     reverses: {},
     me: { nichandle: 'ab12345-ovh', ovhSubsidiary: 'AU', currency: { code: 'AUD' } },
     ...overrides,
+  };
+  const cloud = (method: string, path: string, sent: Record<string, unknown>): Response => {
+    const { cloud: at } = state;
+    let match: RegExpExecArray | null;
+    if (method === 'GET' && path === '/cloud/project') return json(at.projects);
+    if (!(match = /^\/cloud\/project\/([^/]+)(\/.*)?$/.exec(path)) || !at.projects.includes(match[1]!)) return json({ message: `This service does not exist: ${path}` }, 404);
+    const rest = match[2] ?? '';
+    if (method === 'GET' && rest === '/region') return json(Object.keys(at.regions));
+    if (method === 'GET' && (match = /^\/region\/([^/]+)$/.exec(rest))) {
+      const services = at.regions[match[1]!];
+      return services ? json({ name: match[1], status: 'UP', type: 'region', services }) : json({ message: `region ${match[1]} does not exist` }, 404);
+    }
+    if (method === 'POST' && rest === '/user') {
+      made += 1;
+      const user = { id: made, description: String(sent.description ?? ''), role: String(sent.role ?? '') };
+      at.users.push(user);
+      return json({ ...user, username: `user-${user.id}`, status: 'creating', roles: [] });
+    }
+    if ((match = /^\/user\/(\d+)(\/s3Credentials)?$/.exec(rest))) {
+      const id = Number(match[1]);
+      if (!at.users.some((user) => user.id === id)) return json({ message: `user ${id} does not exist` }, 404);
+      if (method === 'POST' && match[2]) {
+        const keys = { user: id, access: `access-${id}`, secret: `secret-${id}` };
+        at.credentials.push(keys);
+        return json({ access: keys.access, secret: keys.secret, userId: String(id), tenantId: 'tenant' });
+      }
+      if (method === 'DELETE' && !match[2]) {
+        at.users = at.users.filter((user) => user.id !== id);
+        at.credentials = at.credentials.filter((keys) => keys.user !== id);
+        return json(null);
+      }
+    }
+    if (method === 'POST' && (match = /^\/region\/([^/]+)\/storage$/.exec(rest))) {
+      if (at.bucketRefusal) return json({ message: at.bucketRefusal.message }, at.bucketRefusal.status);
+      const bucket = { region: match[1]!, name: String(sent.name), ownerId: Number(sent.ownerId) };
+      at.buckets.push(bucket);
+      return json({ name: bucket.name, region: bucket.region, ownerId: bucket.ownerId, objects: [] });
+    }
+    if (method === 'POST' && (match = /^\/region\/([^/]+)\/storage\/([^/]+)\/policy\/([^/]+)$/.exec(rest))) {
+      if (!at.buckets.some((bucket) => bucket.name === match![2])) return json({ message: `container ${match[2]} does not exist` }, 404);
+      at.policies.push({ bucket: match[2]!, user: match[3]!, roleName: String(sent.roleName), objectKey: String(sent.objectKey) });
+      return json(null);
+    }
+    if (method === 'DELETE' && (match = /^\/region\/([^/]+)\/storage\/([^/]+)$/.exec(rest))) {
+      if (!at.buckets.some((bucket) => bucket.region === match![1] && bucket.name === match![2])) return json({ message: `container ${match[2]} does not exist` }, 404);
+      at.buckets = at.buckets.filter((bucket) => bucket.name !== match![2]);
+      at.policies = at.policies.filter((policy) => policy.bucket !== match![2]);
+      return json(null);
+    }
+    return json({ message: `fake OVHcloud has no ${method} ${path}` }, 404);
   };
   const fetchImpl: FetchLike = async (input, init = {}) => {
     const url = new URL(input);
@@ -44,6 +120,7 @@ export function fakeOvh(overrides: Partial<FakeOvhState> = {}): { fetch: FetchLi
     const sent = body ? JSON.parse(body) as Record<string, unknown> : {};
     let match: RegExpExecArray | null;
     if (method === 'GET' && path === '/me') return json(state.me);
+    if (path.startsWith('/cloud/project')) return cloud(method, path, sent);
     if (method === 'POST' && path === '/order/cart') return json({ cartId: 'cart-1', expire: '2026-11-01T00:00:00Z', items: [] });
     if (method === 'POST' && /^\/order\/cart\/[^/]+\/assign$/.test(path)) return json(null);
     if (method === 'POST' && /^\/order\/cart\/[^/]+\/vps$/.test(path)) return json({ itemId: 7, productId: 'vps', settings: { planCode: sent.planCode } });
