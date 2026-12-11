@@ -1,10 +1,7 @@
-import { execFile, spawn } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { tmpdir } from 'node:os';
-import path from 'node:path';
 import { promisify } from 'node:util';
 import express from 'express';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -12,6 +9,7 @@ import { portToHandOn } from '@koala/engine-core/testing/ports';
 import { localCommands, waiting, untilFound } from '@koala/provision';
 import { containerProvider, throwawayLabel, type ContainerContext, type ContainerProvider } from '@koala/provision/testing';
 import { generateKey, type DeploymentMetadata } from '../../platform/index.js';
+import { ODOO_20_VARS } from '../../projects/lib/project-templates.js';
 import { memoryDatabase } from '../../platform/testing/memory-database.js';
 import { appSigningKeysFrom, generateAppSigningKey, generateIdentityKey, identityKeysFrom } from '../lib/identity-token.js';
 import { INTERACTION_PATH, OIDC_PATH } from '../lib/oidc.js';
@@ -23,7 +21,7 @@ import { RootProvider } from './RootProvider.js';
 
 const execFileAsync = promisify(execFile);
 
-const ODOO_IMAGE = 'docker.io/library/odoo:20.0@sha256:d6055b1c76fab523e9e441c8ce89d8392c634a18f28f604ad4b4d89c9dcff11b';
+const ODOO_IMAGE = ODOO_20_VARS.odooImage;
 const POSTGRES_IMAGE = 'docker.io/library/postgres:16.4@sha256:e62fbf9d3e2b49816a32c400ed2dba83e3b361e6833e624024309c35d334b412';
 
 const OWNER = {
@@ -44,26 +42,8 @@ let pgContainer: ContainerProvider | undefined;
 let odooContainer: ContainerProvider | undefined;
 let pgContainerName = '';
 let odooContainerName = '';
-let tempDir = '';
-let setupScript = '';
+let setupCommand: readonly string[] = [];
 let clientSecret = '';
-
-function dockerExecStdin(container: string, args: string[], input: string): Promise<{ stdout: string; stderr: string }> {
-  return new Promise((resolve, reject) => {
-    const child = spawn('docker', ['exec', '-i', container, ...args], { stdio: ['pipe', 'pipe', 'pipe'] });
-    let stdout = '';
-    let stderr = '';
-    child.stdout.on('data', (chunk: Buffer) => { stdout += chunk.toString('utf8'); });
-    child.stderr.on('data', (chunk: Buffer) => { stderr += chunk.toString('utf8'); });
-    child.on('error', reject);
-    child.on('close', (code) => {
-      if (code === 0) resolve({ stdout, stderr });
-      else reject(new Error(`docker exec ${container} exited ${code}\nSTDOUT:\n${stdout}\nSTDERR:\n${stderr}`));
-    });
-    child.stdin.write(input);
-    child.stdin.end();
-  });
-}
 
 function cookieJar() {
   const cookies = new Map<string, string>();
@@ -170,21 +150,11 @@ beforeAll(async () => {
   });
 
   const ensured = await appSignIn.ensure(dep.id);
-  expect(ensured).toBeDefined();
-  const bundle = ensured!.bundle;
+  if (!ensured || 'waiting' in ensured) throw new Error(`the exposed Odoo got no sign-in: ${JSON.stringify(ensured)}`);
+  const bundle = ensured.bundle;
   clientSecret = bundle.secretData.KOALA_OIDC_CLIENT_SECRET!;
-  setupScript = bundle.secretData[bundle.afterReady[0]!.scriptSecretKey]!;
-
-  tempDir = mkdtempSync(path.join(tmpdir(), 'koala-odoo-oidc-'));
-  const addonDir = path.join(tempDir, 'koala_oidc');
-  mkdirSync(addonDir, { recursive: true });
-  chmodSync(tempDir, 0o755);
-  chmodSync(addonDir, 0o755);
-  for (const mount of bundle.mounts) {
-    const filename = path.posix.basename(mount.path);
-    const full = path.join(addonDir, filename);
-    writeFileSync(full, bundle.secretData[mount.secretKey]!, { mode: 0o644 });
-  }
+  expect(bundle.mounts).toEqual([]);
+  setupCommand = bundle.afterReady[0]!.command;
 
   pgContainer = containerOf(
     pgContainerName,
@@ -209,10 +179,11 @@ beforeAll(async () => {
   }, () => pgContainer!.ended(ctx, quiet));
 
   const envArgs: string[] = [
-    '-e', 'HOST=127.0.0.1',
-    '-e', `PORT=${pgPort}`,
-    '-e', 'USER=odoo',
-    '-e', 'PASSWORD=odoo_proof_pass',
+    '-e', 'PGHOST=127.0.0.1',
+    '-e', `PGPORT=${pgPort}`,
+    '-e', 'PGUSER=odoo',
+    '-e', 'PGPASSWORD=odoo_proof_pass',
+    '-e', 'PGDATABASE=odoo',
   ];
   for (const entry of bundle.env) {
     const value = entry.secretKey ? bundle.secretData[entry.secretKey]! : (entry.value ?? '');
@@ -224,7 +195,6 @@ beforeAll(async () => {
     ODOO_IMAGE,
     [
       '--network', 'host',
-      '-v', `${addonDir}:/mnt/extra-addons/koala_oidc:ro`,
       ...envArgs,
     ],
     [
@@ -234,10 +204,6 @@ beforeAll(async () => {
       '--proxy-mode',
       '--http-interface=127.0.0.1',
       `--http-port=${odooPort}`,
-      '--db_host=127.0.0.1',
-      `--db_port=${pgPort}`,
-      '--db_user=odoo',
-      '--db_password=odoo_proof_pass',
     ],
   );
   await odooContainer.start(ctx, quiet);
@@ -251,15 +217,14 @@ beforeAll(async () => {
     }
   }, () => odooContainer!.ended(ctx, quiet));
 
-  await dockerExecStdin(odooContainerName, ['sh', '-s'], setupScript);
-  await dockerExecStdin(odooContainerName, ['sh', '-s'], setupScript);
+  await execFileAsync('docker', ['exec', odooContainerName, ...setupCommand]);
+  await execFileAsync('docker', ['exec', odooContainerName, ...setupCommand]);
 }, 240_000);
 
 afterAll(async () => {
   if (odooContainer?.remove) await odooContainer.remove(ctx, quiet);
   if (pgContainer?.remove) await pgContainer.remove(ctx, quiet);
   if (rootServer) await new Promise<void>((done) => rootServer!.close(() => done()));
-  if (tempDir) rmSync(tempDir, { recursive: true, force: true });
 }, 60_000);
 
 describe('real Odoo 20 container signing in through real RootProvider (PKCE S256 + RS256)', () => {

@@ -16,11 +16,12 @@ describe('the two slots of an Odoo project', () => {
   });
 
   it('sets every value the platform owns, as strings, so a tag that looks like a number stays a tag', () => {
-    expect(helmSets({ repository: 'reg/o/shop', state: { installed: true, live: 'b', tags: { a: '1234', b: undefined } }, host: 'shop.apps.local' })).toEqual([
+    expect(helmSets({ repository: 'reg/o/shop', state: { installed: true, live: 'b', tags: { a: '1234', b: undefined } }, host: 'shop.apps.local', signIn: 'c1' })).toEqual([
       '--set-string', 'image.repository=reg/o/shop',
       '--set-string', 'live=b',
       '--set-string', 'host=shop.apps.local',
       '--set-string', 'previewHost=',
+      '--set-string', 'signIn.checksum=c1',
       '--set-string', 'slots.a.tag=1234',
       '--set-string', 'slots.b.tag=',
     ]);

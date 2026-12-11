@@ -251,22 +251,11 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
   onSignInChanged = async (deploymentId) => {
     const dep = (await db.infrastructure.getDeployments()).find((entry) => entry.id === deploymentId);
     if (!dep) return;
-    if (dep.appType === ODOO_PROJECT_APP && appSignIn) {
-      const ensured = await appSignIn.ensure(deploymentId);
-      if (!ensured) return;
-      const namespace = namespaceOf(dep);
-      const reach = await clusterService.access.reach(dep.clusterId);
-      const manifest = JSON.stringify({
-        apiVersion: 'v1',
-        kind: 'Secret',
-        metadata: { name: ensured.bundle.secretName, namespace },
-        type: 'Opaque',
-        stringData: ensured.bundle.secretData,
-      });
-      await clusterService.access.apply(reach, manifest);
-      await clusterService.access.kubectl(reach, ['rollout', 'restart', 'deployment', '-n', namespace]);
-      await clusterService.access.kubectl(reach, ['rollout', 'status', 'deployment', '-n', namespace, '--timeout=180s']);
-      await ApplyAppSignInActivity({ deploymentRecordId: dep.id, namespace, clusterId: dep.clusterId, reach, bundle: ensured.bundle }, { access: clusterService.access }, appSignIn);
+    if (dep.appType === ODOO_PROJECT_APP) {
+      if (!dep.gitappProjectId || !dep.ownerId) throw new Error(`${dep.name} is a project's app with no project or owner recorded, so sign-in cannot follow its address`);
+      if (!appSignIn) throw new Error('this Koala holds no client of root, so it cannot sign anyone in to an app');
+      const outcome = await odooReleases.signInAgain(dep.ownerId, dep.gitappProjectId);
+      if ('waiting' in outcome) await appSignIn.recordApplied(dep.id, { status: 'waiting', why: outcome.waiting });
       return;
     }
     await temporalBridge.syncConfig(deploymentId);

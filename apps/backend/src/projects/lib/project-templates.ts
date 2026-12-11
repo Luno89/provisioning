@@ -781,7 +781,7 @@ export const ODOO_18_VARS = {
 };
 
 export const ODOO_20_VARS = {
-  odooImage: 'odoo:20.0@sha256:d6055b1c76fab523e9e441c8ce89d8392c634a18f28f604ad4b4d89c9dcff11b',
+  odooImage: 'ghcr.io/luno89/nowrinkles/odoo:20.0-a78d86b7a5be@sha256:4ffafc655d1ad098315083a9efd0bf36fc333c32017a6dcc07e4a8078b4086e0',
   accessFile: 'security/ir.access.csv',
   versionNotes: [
     'Odoo 20 changed things that Odoo 18 and older did differently; write it the Odoo 20 way:',

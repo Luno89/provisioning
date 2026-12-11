@@ -8,8 +8,8 @@ import { HELD_FOR_CLIENT, awaits, missingFrom, missingSentence, restorable, wron
 import { vaultSecretName } from '../lib/infisical-sync.js';
 import type { TreeTypeSecret } from '../../projects/index.js';
 import {
-  CUT_OVER, CUT_OVER_LOSING, DECISION_NODE, DEFAULT_RELEASE_APP, DISCARD, LOSING_DECISION_NODE, RELEASE_AGENT, RETEST, ROLL_BACK_AGENT, UNSETTLED_STATES,
-  type ReleaseBuildInput, type ReleaseHow, type ReleaseRunInput, type RollBackRunInput,
+  CUT_OVER, CUT_OVER_LOSING, DECISION_NODE, DEFAULT_RELEASE_APP, DISCARD, LOSING_DECISION_NODE, RELEASE_AGENT, RETEST, ROLL_BACK_AGENT, SIGN_IN_AGENT, UNSETTLED_STATES,
+  type ReleaseBuildInput, type ReleaseHow, type ReleaseRunInput, type RollBackRunInput, type SignInRunInput,
 } from '../lib/release-run.js';
 import { reopening, type Watching } from '../../platform/index.js';
 import { tellDeploymentChanged } from '../../infrastructure/index.js';
@@ -37,7 +37,7 @@ export interface OdooReleaseStore {
 }
 
 export interface ReleaseRuns {
-  start(request: { projectId: string; ownerId: string; agent: string; inputs: ReleaseRunInput | RollBackRunInput }): Promise<void>;
+  start(request: { projectId: string; ownerId: string; agent: string; inputs: ReleaseRunInput | RollBackRunInput | SignInRunInput }): Promise<void>;
   running(projectId: string): Promise<boolean>;
   closed(projectId: string): Promise<void>;
   answer(projectId: string, choice: string, nodeId?: string): Promise<void>;
@@ -350,6 +350,25 @@ export class OdooReleaseService {
     });
     void this.follow(ownerId, project.id);
     return live;
+  }
+
+  async signInAgain(ownerId: string, projectId: string): Promise<{ started: true } | { waiting: string }> {
+    const project = (await this.deps.store.projects.getProjects()).find((entry) => entry.id === projectId && entry.ownerId === ownerId);
+    if (!project) throw new Error(`project ${projectId} is not ${ownerId}'s, so no one is signed in to it again`);
+    const live = (await this.deps.store.releases.getOdooReleases(ownerId, projectId)).find((entry) => entry.state === 'live');
+    if (await this.deps.runs.running(projectId)) return { waiting: 'a release is running, and it sets sign-in up for the new address as it brings a slot up' };
+    if (!live) return { waiting: 'sign-in is set up when the project\'s first release is installed' };
+    const cluster = await this.clusterOf(project);
+    if (!cluster) throw new Error('the project\'s cluster is gone, so sign-in cannot follow its address');
+    if (!project.giteaOwner || !project.giteaRepo) throw new Error('the project has no repository, so sign-in cannot follow its address');
+    await this.deps.runs.start({
+      projectId,
+      ownerId,
+      agent: SIGN_IN_AGENT,
+      inputs: { ...this.inputFor(project, cluster, ownerId, (await this.howOf(project)).app), live: this.buildOf(project, live) },
+    });
+    void this.follow(ownerId, projectId);
+    return { started: true };
   }
 
   private async deploymentFor(project: ProjectMetadata, ownerId: string, cluster: ClusterMetadata, run: PipelineRunMetadata): Promise<void> {

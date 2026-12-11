@@ -44,7 +44,7 @@ export { EDGE_AUTH_OPEN, edgeAuthRouter } from './routes/edge-auth.js';
 export { ROOT_CLIENT_OPEN, SIGN_IN_OPEN } from './routes/sign-in.js';
 export { EdgeAuthService } from './services/EdgeAuthService.js';
 export { AppOAuthClients, AppOAuthClientError, type CreateAppOAuthClientInput, type CreatedAppOAuthClient } from './services/AppOAuthClients.js';
-export { AppSignIn, deploymentSignInHosts, type AppliedSignInState, type AppSignInDeps, type EnsuredAppSignIn, type SyncedAppSignIn } from './services/AppSignIn.js';
+export { AppSignIn, deploymentSignInHosts, NO_ADDRESS_YET, signInChecksumOf, signInSecretOf, type ProjectSignInReady, type AppliedSignInState, type AppSignInDeps, type EnsuredAppSignIn, type SyncedAppSignIn } from './services/AppSignIn.js';
 export {
   EDGE_APP_CALLBACK_PATH, EDGE_AUTH_PATH, EDGE_CALLBACK_PATH, EDGE_COOKIE_NAME, EDGE_IDENTITY_HEADERS, EDGE_START_PATH, EDGE_STRIPPED_HEADERS,
   deploymentLocalHosts, deploymentPublicHosts, edgeCookieName, formatEdgeSetCookie, identityHeadersOf, matchedDeploymentOrigin, matchesDeploymentHost, normalizeHost, safeAppPath, signEdgeCookie, verifyEdgeCookie,

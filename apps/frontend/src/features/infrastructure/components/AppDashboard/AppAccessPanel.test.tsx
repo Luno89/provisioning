@@ -124,7 +124,12 @@ describe('AppAccessPanel', () => {
   it('shows sign-in applied or failed status on exposed apps', async () => {
     renderPanel({ ...baseDep, signInStatus: 'applied' })
     await waitFor(() => expect(screen.getByText('Sign-in applied.')).toBeTruthy())
-    renderPanel({ ...baseDep, isExposedPublicly: false, isExposedLocally: true, localExposureUrl: 'http://erp.localhost:8080', signInStatus: 'failed', signInError: 'pod not ready' })
+    renderPanel({ ...baseDep, isExposedPublicly: false, isExposedLocally: true, localExposureUrl: 'http://erp.localhost:8080', signInStatus: 'failed', signInReason: 'pod not ready' })
     await waitFor(() => expect(screen.getByText(/Sign-in setup failed: pod not ready/)).toBeTruthy())
+  })
+
+  it('says sign-in waits, and why, when it cannot be set up yet', async () => {
+    renderPanel({ ...baseDep, signInStatus: 'waiting', signInReason: 'sign-in through Koala is set up once the project has an address' })
+    await waitFor(() => expect(screen.getByText('Sign-in waits: sign-in through Koala is set up once the project has an address')).toBeTruthy())
   })
 })

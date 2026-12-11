@@ -10,7 +10,7 @@ export interface OdooNativeConfig extends VpnConfig {
   readonly signIn?: SignInBundle;
 }
 
-export const ODOO_IMAGE = "library/odoo:20.0@sha256:d6055b1c76fab523e9e441c8ce89d8392c634a18f28f604ad4b4d89c9dcff11b";
+export const ODOO_IMAGE = "ghcr.io/luno89/nowrinkles/odoo:20.0-a78d86b7a5be@sha256:4ffafc655d1ad098315083a9efd0bf36fc333c32017a6dcc07e4a8078b4086e0";
 export const ODOO_DB_IMAGE = "library/postgres:16.4@sha256:e62fbf9d3e2b49816a32c400ed2dba83e3b361e6833e624024309c35d334b412";
 
 export class OdooNativeApp extends Construct {
@@ -133,10 +133,12 @@ export class OdooNativeApp extends Construct {
           resources: { requests: { memory: "512Mi", cpu: "100m" } },
           imagePullPolicy: "IfNotPresent",
           env: [
-            { name: "HOST", value: "db" },
-            { name: "USER", value: "odoo" },
+            { name: "PGHOST", value: "db" },
+            { name: "PGPORT", value: "5432" },
+            { name: "PGUSER", value: "odoo" },
+            { name: "PGDATABASE", value: "odoo" },
             {
-              name: "PASSWORD",
+              name: "PGPASSWORD",
               valueFrom: {
                 secretKeyRef: {
                   name: pgSecret.metadata.name,

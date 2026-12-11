@@ -110,4 +110,3 @@ export type {
   AdminBy, AfterReadyExecStep, AfterReadyStep, AppSignIn, Delivery, DeliveryFileFormat, DeliveryRegistry,
   LogoutConfig, OidcNeeds, PodContribution, SignInBundle, SignInDelivery, SignInSummary, SignInValueKey, SignInValues,
 } from './lib/sign-in-spec.js';
-export { ODOO_OIDC_ADDON_FILES, ODOO_OIDC_ADDON_NAME, ODOO_SIGN_IN_SETUP_SCRIPT } from '../platform/index.js';

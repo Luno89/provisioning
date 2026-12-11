@@ -39,7 +39,7 @@ describe('built-in app sign-in descriptions', () => {
     const bad: AppSignIn = {
       method: 'oidc',
       oidc: { redirectPaths: ['/cb'], pkce: { unsupported: 'no' }, tokenAuth: 'client_secret_post', scopes: ['openid'] },
-      delivery: [{ kind: 'exec', container: 'app', script: 'echo hi' }],
+      delivery: [{ kind: 'exec', container: 'app', command: ['setup'] }],
       admin: { claims: { email: 'forged@example.com', sub: 'root' } },
       addressInConfig: false,
     };
@@ -60,10 +60,9 @@ describe('sign-in delivery adapters and bundle rendering', () => {
     const secretEnv = bundle.env.find((entry) => entry.name === 'KOALA_OIDC_CLIENT_SECRET');
     expect(secretEnv).toEqual({ name: 'KOALA_OIDC_CLIENT_SECRET', secretKey: 'KOALA_OIDC_CLIENT_SECRET' });
     expect(secretEnv?.value).toBeUndefined();
-    expect(bundle.mounts.some((m) => m.path === '/mnt/extra-addons/koala_oidc/__manifest__.py')).toBe(true);
-    expect(bundle.afterReady).toHaveLength(1);
-    expect(bundle.afterReady[0]).toMatchObject({ kind: 'exec', container: 'odoo' });
-    expect(bundle.secretData[bundle.afterReady[0]!.scriptSecretKey]).not.toContain(VALUES.KOALA_OIDC_CLIENT_SECRET);
+    expect(bundle.mounts).toEqual([]);
+    expect(bundle.afterReady).toEqual([{ kind: 'exec', container: 'odoo', command: ['koala-sign-in-setup'] }]);
+    expect(JSON.stringify(bundle.afterReady)).not.toContain(VALUES.KOALA_OIDC_CLIENT_SECRET);
   });
 
   it('escapes interpolated secrets safely for json, yaml and xml file formats', () => {

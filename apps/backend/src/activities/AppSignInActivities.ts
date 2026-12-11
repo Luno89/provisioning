@@ -20,6 +20,7 @@ export interface ApplyAppSignInArgs {
   reach?: Reach | undefined;
   kubeconfig?: string | undefined;
   bundle?: SignInBundle | undefined;
+  notUp?: string | undefined;
 }
 
 export interface RevokeAppClientsArgs {
@@ -43,26 +44,35 @@ function runningPodForContainer(rawJson: string, container: string): string | un
 
 export async function EnsureAppSignInActivity(
   args: EnsureAppSignInArgs,
-  signIn: AppSignInService | undefined,
+  signIn: AppSignInService,
 ): Promise<EnsureAppSignInResult> {
-  if (!args.deploymentRecordId || !signIn) return {};
+  if (!args.deploymentRecordId) return {};
   const ensured = await signIn.ensure(args.deploymentRecordId);
-  return ensured ? { bundle: ensured.bundle } : {};
+  if (!ensured) return {};
+  if ('waiting' in ensured) {
+    await signIn.recordApplied(args.deploymentRecordId, { status: 'waiting', why: ensured.waiting });
+    return {};
+  }
+  return { bundle: ensured.bundle };
 }
 
 export async function ApplyAppSignInActivity(
   args: ApplyAppSignInArgs,
   steps: Pick<ClusterSteps, 'access'>,
-  signIn: AppSignInService | undefined,
+  signIn: AppSignInService,
 ): Promise<void> {
-  if (!args.bundle || args.bundle.afterReady.length === 0 || !signIn) return;
+  if (!args.bundle || args.bundle.afterReady.length === 0) return;
+  if (args.notUp !== undefined) {
+    if (args.deploymentRecordId) await signIn.recordApplied(args.deploymentRecordId, { status: 'failed', error: `the app did not come up, so sign-in was not set up in it: ${args.notUp}` });
+    return;
+  }
   const reach = handedReach(args);
   try {
-    await signIn.applyAfterReady(args.bundle, async (container, script) => {
+    await signIn.applyAfterReady(args.bundle, async (container, command) => {
       const raw = await steps.access.kubectl(reach, ['get', 'pods', '-n', args.namespace, '-o', 'json']);
       const pod = runningPodForContainer(raw, container);
       if (!pod) throw new Error(`no running pod with container "${container}" found in namespace "${args.namespace}"`);
-      await steps.access.kubectl(reach, ['exec', '-i', '-n', args.namespace, pod, '-c', container, '--', 'sh', '-s'], script);
+      await steps.access.kubectl(reach, ['exec', '-n', args.namespace, pod, '-c', container, '--', ...command]);
     });
     if (args.deploymentRecordId) await signIn.recordApplied(args.deploymentRecordId, { status: 'applied' });
   } catch (err) {
@@ -75,8 +85,8 @@ export async function ApplyAppSignInActivity(
 
 export async function RevokeAppClientsActivity(
   args: RevokeAppClientsArgs,
-  signIn: AppSignInService | undefined,
+  signIn: AppSignInService,
 ): Promise<void> {
-  if (!args.deploymentRecordId || !signIn) return;
+  if (!args.deploymentRecordId) return;
   await signIn.revoke(args.deploymentRecordId);
 }

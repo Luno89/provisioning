@@ -9,10 +9,10 @@ const reach: Reach = { clusterId: 'c1', kind: 'koala' };
 
 const bundle: SignInBundle = {
   secretName: 'odoo-sign-in',
-  secretData: { 'exec-0-odoo': 'echo setup-ok' },
+  secretData: {},
   env: [],
   mounts: [],
-  afterReady: [{ kind: 'exec', container: 'odoo', scriptSecretKey: 'exec-0-odoo' }],
+  afterReady: [{ kind: 'exec', container: 'odoo', command: ['koala-sign-in-setup'] }],
 };
 
 describe('AppSignInActivities', () => {
@@ -23,7 +23,23 @@ describe('AppSignInActivities', () => {
     expect(await EnsureAppSignInActivity({}, signIn)).toEqual({});
   });
 
-  it('execs afterReady scripts over stdin without putting script text in argv and records applied state', async () => {
+  it('records that an app with no address waits for one, and hands no bundle on', async () => {
+    const signIn = mock<AppSignInService>();
+    signIn.ensure.mockResolvedValue({ waiting: 'sign-in through Koala is set up once the app has an address' });
+    expect(await EnsureAppSignInActivity({ deploymentRecordId: 'dep-1' }, signIn)).toEqual({});
+    expect(signIn.recordApplied).toHaveBeenCalledWith('dep-1', { status: 'waiting', why: 'sign-in through Koala is set up once the app has an address' });
+  });
+
+  it('runs nothing in an app that did not come up, and records why sign-in was not set up', async () => {
+    const access = mock<ClusterAccess>();
+    const signIn = mock<AppSignInService>();
+    await ApplyAppSignInActivity({ deploymentRecordId: 'dep-1', namespace: 'shop', clusterId: 'c1', reach, bundle, notUp: 'CrashLoopBackOff' }, { access }, signIn);
+    expect(access.kubectl).not.toHaveBeenCalled();
+    expect(signIn.applyAfterReady).not.toHaveBeenCalled();
+    expect(signIn.recordApplied).toHaveBeenCalledWith('dep-1', { status: 'failed', error: 'the app did not come up, so sign-in was not set up in it: CrashLoopBackOff' });
+  });
+
+  it('runs each afterReady command in the running pod of its container and records applied state', async () => {
     const access = mock<ClusterAccess>();
     access.kubectl.mockImplementation(async (_target, args) => {
       if (args[0] === 'get') {
@@ -39,10 +55,10 @@ describe('AppSignInActivities', () => {
     });
     const signIn = mock<AppSignInService>();
     signIn.applyAfterReady.mockImplementation(async (b, exec) => {
-      await exec('odoo', b.secretData['exec-0-odoo']!);
+      await exec('odoo', b.afterReady[0]!.command);
     });
     await ApplyAppSignInActivity({ deploymentRecordId: 'dep-1', namespace: 'shop', clusterId: 'c1', reach, bundle }, { access }, signIn);
-    expect(access.kubectl).toHaveBeenCalledWith(reach, ['exec', '-i', '-n', 'shop', 'shop-odoo-7f8a', '-c', 'odoo', '--', 'sh', '-s'], 'echo setup-ok');
+    expect(access.kubectl).toHaveBeenCalledWith(reach, ['exec', '-n', 'shop', 'shop-odoo-7f8a', '-c', 'odoo', '--', 'koala-sign-in-setup']);
     expect(signIn.recordApplied).toHaveBeenCalledWith('dep-1', { status: 'applied' });
   });
 
@@ -50,7 +66,7 @@ describe('AppSignInActivities', () => {
     const access = mock<ClusterAccess>();
     access.kubectl.mockResolvedValue(JSON.stringify({ items: [] }));
     const signIn = mock<AppSignInService>();
-    signIn.applyAfterReady.mockImplementation(async (_b, exec) => { await exec('odoo', 'script'); });
+    signIn.applyAfterReady.mockImplementation(async (_b, exec) => { await exec('odoo', ['koala-sign-in-setup']); });
     await expect(
       ApplyAppSignInActivity({ deploymentRecordId: 'dep-1', namespace: 'shop', clusterId: 'c1', reach, bundle }, { access }, signIn),
     ).rejects.toThrow(/no running pod with container "odoo"/);

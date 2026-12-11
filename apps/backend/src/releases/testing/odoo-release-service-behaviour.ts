@@ -6,7 +6,7 @@ import { OdooReleaseService, type ReleaseRuns } from '../services/OdooReleaseSer
 import { releaseDecider } from '../services/release-decider.js';
 import { noRepositoryRead } from './no-repository.js';
 import { newReleaseName } from '../lib/odoo-release.js';
-import { marked, type ReleaseMark, type ReleaseRunInput, type RollBackRunInput } from '../lib/release-run.js';
+import { marked, type ReleaseMark, type ReleaseRunInput, type RollBackRunInput, type SignInRunInput } from '../lib/release-run.js';
 import type { ClusterMetadata, PipelineRunMetadata, ProjectMetadata } from '../../platform/lib/types.js';
 
 export function odooReleaseServiceBehaviour(make: () => Promise<Database>): void {
@@ -22,7 +22,7 @@ export function odooReleaseServiceBehaviour(make: () => Promise<Database>): void
 
   let db: Database;
   let running: boolean;
-  let started: { projectId: string; ownerId: string; agent: string; inputs: ReleaseRunInput | RollBackRunInput }[];
+  let started: { projectId: string; ownerId: string; agent: string; inputs: ReleaseRunInput | RollBackRunInput | SignInRunInput }[];
   let answered: string[];
   let stopped: string[];
 
@@ -528,6 +528,25 @@ export function odooReleaseServiceBehaviour(make: () => Promise<Database>): void
       await svc.release(project, run('b3', 'cccccccccc'));
       await engineMarks('r3', { state: 'preview', slot: 'a' });
       expect(await svc.rollBack('bo', project, 'r2')).toEqual({ status: 409, error: 'the build of cccccccc has taken the slot the earlier release was kept in' });
+    });
+  });
+
+  describe('signing the person in again when the project\'s address changes', () => {
+    it('starts the sign-in agent on the live release', async () => {
+      const svc = service();
+      await svc.release(project, run('b1', 'aaaaaaaaaa'));
+      await engineMarks('r1', { state: 'live', slot: 'a' });
+      await runEnds(svc);
+      expect(await svc.signInAgain('bo', 'p1')).toEqual({ started: true });
+      expect(started.at(-1)).toMatchObject({ agent: 'release-sign-in', inputs: { ownerId: 'bo', projectId: 'p1', adapter: 'odoo', live: { releaseId: 'r1', image: 'reg/bo/shop:aaaaaaaaaa', source: { owner: 'bo', repo: 'shop', commit: 'aaaaaaaaaa' } } } });
+    });
+
+    it('says it waits while nothing is live yet, and while a release runs, whose next step sets it up', async () => {
+      const svc = service();
+      expect(await svc.signInAgain('bo', 'p1')).toEqual({ waiting: 'sign-in is set up when the project\'s first release is installed' });
+      await svc.release(project, run('b1', 'aaaaaaaaaa'));
+      expect(await svc.signInAgain('bo', 'p1')).toEqual({ waiting: 'a release is running, and it sets sign-in up for the new address as it brings a slot up' });
+      expect(started).toHaveLength(1);
     });
   });
 

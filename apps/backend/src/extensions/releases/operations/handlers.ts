@@ -2,7 +2,7 @@ import { importClaim } from '../../../releases/lib/client-import.js';
 import { ApplicationFailure } from '@temporalio/common';
 import type { NodeRequest, StepResult } from '@koala/agent-engine/procedure';
 import { idleOf, splitImage, type OdooRelease, type ReleaseState, type Slot, type SlotState } from '../../../releases/lib/odoo-release.js';
-import { marked, type ReleaseMark, type ReleaseRunInput, type ReplaceRunInput, type RollBackRunInput } from '../../../releases/lib/release-run.js';
+import { marked, type ReleaseMark, type ReleaseRunInput, type ReplaceRunInput, type RollBackRunInput, type SignInRunInput } from '../../../releases/lib/release-run.js';
 import type { ReleaseE2E } from '../../../releases/index.js';
 import { innermostMessage } from '../../../platform/index.js';
 import type { HostOperationRun } from '../../types.js';
@@ -21,8 +21,20 @@ export interface BrowserTestsRequest {
   image: string;
 }
 
+export type ReleaseSignInReady =
+  | { secret: Record<string, unknown>; checksum: string; commands: readonly (readonly string[])[] }
+  | { waiting: string };
+
+export type ReleaseSignInState = { status: 'applied' } | { status: 'failed'; error: string } | { status: 'waiting'; why: string };
+
+export interface ReleaseSignIn {
+  ready(release: Pick<ReleaseRunInput, 'ownerId' | 'projectId'>): Promise<ReleaseSignInReady>;
+  record(release: Pick<ReleaseRunInput, 'ownerId' | 'projectId'>, state: ReleaseSignInState): Promise<void>;
+}
+
 export interface ReleaseOperationDeps {
   cluster: SlotCluster;
+  signIn: ReleaseSignIn;
   adapters: SlotAdapters;
   releases: {
     list(ownerId: string, projectId: string): Promise<OdooRelease[]>;
@@ -85,8 +97,30 @@ export function createReleaseOperations(deps: ReleaseOperationDeps): Record<stri
   const recordOf = async (release: Pick<ReleaseRunInput, 'ownerId' | 'projectId'>, releaseId: string): Promise<OdooRelease | undefined> =>
     (await deps.releases.list(release.ownerId, release.projectId)).find((entry) => entry.id === releaseId);
 
-  const apply = (adapter: SlotAdapter, release: ReleaseRunInput, state: SlotState, preview = false, build: ReleaseRunInput['build'] = release.build) =>
-    cluster.apply(release.target, build.source, adapter.sets({ image: build.image, state, host: release.host, ...(preview ? { previewHost: release.previewHost } : {}) }));
+  const signInReady = async (release: ReleaseRunInput): Promise<ReleaseSignInReady> => {
+    const ready = await deps.signIn.ready(release);
+    if ('secret' in ready) await cluster.put(release.target, ready.secret);
+    return ready;
+  };
+
+  const signInTo = async (adapter: SlotAdapter, release: ReleaseRunInput, slot: Slot, ready: ReleaseSignInReady): Promise<void> => {
+    if ('waiting' in ready) {
+      await deps.signIn.record(release, { status: 'waiting', why: ready.waiting });
+      return;
+    }
+    try {
+      for (const command of ready.commands) await cluster.exec(release.target, adapter.workload(release.target, slot), [...command]);
+    } catch (err) {
+      await deps.signIn.record(release, { status: 'failed', error: reasonOf(err) });
+      throw new Error(`signing in to slot ${slot} could not be set up: ${reasonOf(err)}`);
+    }
+    await deps.signIn.record(release, { status: 'applied' });
+  };
+
+  const checksumOf = (ready: ReleaseSignInReady): string => ('checksum' in ready ? ready.checksum : '');
+
+  const apply = (adapter: SlotAdapter, release: ReleaseRunInput, state: SlotState, ready: ReleaseSignInReady, preview = false, build: ReleaseRunInput['build'] = release.build) =>
+    cluster.apply(release.target, build.source, adapter.sets({ image: build.image, state, host: release.host, signIn: checksumOf(ready), ...(preview ? { previewHost: release.previewHost } : {}) }));
 
   const vault = async (release: ReleaseRunInput) => {
     if (release.build.vault) await cluster.vault(release.target, release.build.vault);
@@ -111,8 +145,9 @@ export function createReleaseOperations(deps: ReleaseOperationDeps): Record<stri
       try {
         await mark(release, release.build.releaseId, { state: 'preparing', slot: 'a' });
         await vault(release);
+        const signIn = await signInReady(release);
         const empty: SlotState = { installed: true, live: 'a', tags: { a: undefined, b: undefined } };
-        await apply(adapter, release, empty);
+        await apply(adapter, release, empty, signIn);
         await cluster.waitReady(release.target, adapter.dataStore(release.target));
         const restore = release.build.restore;
         if (restore) {
@@ -122,8 +157,9 @@ export function createReleaseOperations(deps: ReleaseOperationDeps): Record<stri
         } else {
           await adapter.init(cluster, release.target, 'a', buildOf(release));
         }
-        await apply(adapter, release, { ...empty, tags: { a: splitImage(release.build.image).tag, b: undefined } });
+        await apply(adapter, release, { ...empty, tags: { a: splitImage(release.build.image).tag, b: undefined } }, signIn);
         await cluster.waitReady(release.target, adapter.workload(release.target, 'a'));
+        await signInTo(adapter, release, 'a', signIn);
         if (restore) await cluster.remove(release.target, 'pvc', importClaim(release.target.release));
         return { exit: 'done', outputs: { release: { ...release, slot: 'a' } } };
       } catch (err) {
@@ -139,12 +175,14 @@ export function createReleaseOperations(deps: ReleaseOperationDeps): Record<stri
         const idle = idleOf(current.live);
         await mark(release, release.build.releaseId, { state: 'preparing', slot: idle });
         await vault(release);
-        await apply(adapter, release, cleared(current, idle));
+        const signIn = await signInReady(release);
+        await apply(adapter, release, cleared(current, idle), signIn);
         await adapter.copy(cluster, release.target, current.live, idle, buildOf(release));
         await adapter.quiet(cluster, release.target, idle);
         await adapter.upgrade(cluster, release.target, idle, buildOf(release));
-        await apply(adapter, release, { ...current, tags: { ...current.tags, [idle]: splitImage(release.build.image).tag } }, true);
+        await apply(adapter, release, { ...current, tags: { ...current.tags, [idle]: splitImage(release.build.image).tag } }, signIn, true);
         await cluster.waitReady(release.target, adapter.workload(release.target, idle));
+        await signInTo(adapter, release, idle, signIn);
         return { exit: 'ready', outputs: { release: { ...release, slot: idle } } };
       } catch (err) {
         return failed(err);
@@ -192,17 +230,19 @@ export function createReleaseOperations(deps: ReleaseOperationDeps): Record<stri
         const idle = idleOf(current.live);
         const ready: SlotState = { ...current, tags: { ...current.tags, [idle]: splitImage(release.build.image).tag } };
         maintenance = current.live;
+        const signIn = await signInReady(release);
         await cluster.scale(release.target, adapter.workload(release.target, current.live), 0);
-        await apply(adapter, release, cleared(current, idle));
+        await apply(adapter, release, cleared(current, idle), signIn);
         await adapter.copy(cluster, release.target, current.live, idle, buildOf(release));
         await adapter.upgrade(cluster, release.target, idle, buildOf(release));
         const shown = (await recordOf(release, release.build.releaseId))?.changes;
         const appeared = newLosses(shown, await compareSlots(cluster, adapter, release.target, current.live, idle, now()));
         if (appeared.length) throw new Error(`the cut-over was stopped, because the final copy would also lose what the preview did not show: ${appeared.join('; ')}. Push again to prepare a new preview`);
-        await apply(adapter, release, { ...ready, live: idle });
+        await apply(adapter, release, { ...ready, live: idle }, signIn);
         maintenance = undefined;
         await cluster.scale(release.target, adapter.workload(release.target, current.live), 0);
         await cluster.waitReady(release.target, adapter.workload(release.target, idle));
+        await signInTo(adapter, release, idle, signIn);
         return { exit: 'done', outputs: { release: { ...release, slot: idle } } };
       } catch (err) {
         if (!maintenance) return failed(err);
@@ -218,7 +258,10 @@ export function createReleaseOperations(deps: ReleaseOperationDeps): Record<stri
       const adapter = adapterOf(deps.adapters, release.adapter);
       try {
         const current = await cluster.state(release.target);
-        await apply(adapter, release, cleared(current, idleOf(current.live)));
+        const signIn = await signInReady(release);
+        await apply(adapter, release, cleared(current, idleOf(current.live)), signIn);
+        await cluster.waitReady(release.target, adapter.workload(release.target, current.live));
+        await signInTo(adapter, release, current.live, signIn);
         return { exit: 'done', outputs: {} };
       } catch (err) {
         return failed(err);
@@ -241,7 +284,7 @@ export function createReleaseOperations(deps: ReleaseOperationDeps): Record<stri
       const adapter = adapterOf(deps.adapters, release.adapter);
       if (record.state === 'preview') {
         const current = await cluster.state(release.target);
-        const notCleared = await apply(adapter, release, cleared(current, idleOf(current.live))).then(() => undefined, (problem: unknown) => reasonOf(problem));
+        const notCleared = await signInReady(release).then((signIn) => apply(adapter, release, cleared(current, idleOf(current.live)), signIn)).then(() => undefined, (problem: unknown) => reasonOf(problem));
         await mark(release, record.id, { state: 'superseded', reason: notCleared ? `a newer build took its place, but its preview could not be cleared: ${notCleared}` : 'a newer build took its place' });
       } else if (record.state === 'preparing' || record.state === 'queued') {
         await mark(release, record.id, { state: 'failed', reason: 'the release was stopped before it was ready' });
@@ -267,6 +310,24 @@ export function createReleaseOperations(deps: ReleaseOperationDeps): Record<stri
       }
     },
 
+    async 'releases.sign-in'(request) {
+      const input = request.run.inputs as Partial<SignInRunInput>;
+      if (!input.ownerId || !input.projectId || !isRecord(input.live) || !input.adapter || !isRecord(input.target)) throw new Error('this run was not started to sign a person in to a project');
+      const asRun: ReleaseRunInput = { ...(input as SignInRunInput), build: (input as SignInRunInput).live };
+      const adapter = adapterOf(deps.adapters, asRun.adapter);
+      try {
+        const current = await cluster.state(asRun.target);
+        if (current.tags[current.live] !== splitImage(asRun.build.image).tag) throw new Error(`slot ${current.live} no longer runs the release of ${asRun.build.source.commit.slice(0, 8)}, so sign-in was not set up`);
+        const signIn = await signInReady(asRun);
+        await apply(adapter, asRun, current, signIn);
+        await cluster.waitReady(asRun.target, adapter.workload(asRun.target, current.live));
+        await signInTo(adapter, asRun, current.live, signIn);
+        return { exit: 'done', outputs: {} };
+      } catch (err) {
+        return failed(err);
+      }
+    },
+
     async 'releases.roll-back'(request) {
       const input = request.run.inputs as Partial<RollBackRunInput>;
       if (!input.ownerId || !input.projectId || !input.from || !isRecord(input.to) || !input.adapter || !isRecord(input.target)) throw new Error('this run was not started for a roll back');
@@ -280,11 +341,13 @@ export function createReleaseOperations(deps: ReleaseOperationDeps): Record<stri
         const kept = idleOf(current.live);
         if (current.tags[kept] !== splitImage(release.to.image).tag) throw new Error(`slot ${kept} no longer holds the release of ${release.to.source.commit.slice(0, 8)}`);
         started = kept;
+        const signIn = await signInReady(asRun);
         await cluster.scale(release.target, adapter.workload(release.target, kept), 1);
         await cluster.waitReady(release.target, adapter.workload(release.target, kept));
-        await apply(adapter, asRun, { ...current, live: kept, tags: { ...current.tags, [current.live]: undefined } });
+        await apply(adapter, asRun, { ...current, live: kept, tags: { ...current.tags, [current.live]: undefined } }, signIn);
         started = undefined;
         await cluster.waitReady(release.target, adapter.workload(release.target, kept));
+        await signInTo(adapter, asRun, kept, signIn);
         await mark(release, release.to.releaseId, { state: 'live', slot: kept, restoredAt: now() });
         await mark(release, release.from, { state: 'rolled-back', reason: `rolled back to the release of ${release.to.source.commit.slice(0, 8)}` });
         return { exit: 'done', outputs: {} };

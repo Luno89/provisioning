@@ -1,5 +1,5 @@
 import type { PersonaRecord } from '@koala/agent-engine';
-import { RELEASE_AGENT, RELEASE_PROCEDURE, REPLACE_AGENT, REPLACE_PROCEDURE, ROLL_BACK_AGENT, ROLL_BACK_PROCEDURE } from '../../releases/lib/release-run.js';
+import { RELEASE_AGENT, RELEASE_PROCEDURE, REPLACE_AGENT, REPLACE_PROCEDURE, ROLL_BACK_AGENT, ROLL_BACK_PROCEDURE, SIGN_IN_AGENT, SIGN_IN_PROCEDURE } from '../../releases/lib/release-run.js';
 
 const RELEASE_PLACE = {
   ownerId: { type: 'string', description: 'Whose project it is.' },
@@ -22,6 +22,12 @@ const ROLL_BACK_INPUTS = {
   type: 'object',
   properties: { ...RELEASE_PLACE, from: { type: 'string', description: 'The live release to go back from.' }, to: BUILD },
   required: ['ownerId', 'projectId', 'adapter', 'target', 'host', 'previewHost', 'from', 'to'],
+} as const;
+
+const SIGN_IN_INPUTS = {
+  type: 'object',
+  properties: { ...RELEASE_PLACE, live: BUILD },
+  required: ['ownerId', 'projectId', 'adapter', 'target', 'host', 'previewHost', 'live'],
 } as const;
 
 export const RELEASE_PERSONAS: PersonaRecord[] = [
@@ -80,5 +86,19 @@ export const RELEASE_PERSONAS: PersonaRecord[] = [
     environment: {},
     interface: { inputs: ROLL_BACK_INPUTS, outputs: ['result'] },
     prompt: 'You are the structure of a roll back, not a thinker in it. The procedure decides every step.',
+  },
+  {
+    slug: SIGN_IN_AGENT,
+    name: 'Release sign in',
+    description: 'Puts sign-in through Koala on a project\'s live slot in step with the project\'s address',
+    version: '1',
+    guidance: 'Started by the platform when a released project\'s address changes. It runs no model.',
+    returns: 'Whether sign-in follows the new address, or why not.',
+    failures: [{ when: 'the live slot no longer runs the release it was started for, or sign-in cannot be set up in it', says: 'which; the live release keeps serving' }],
+    procedure: SIGN_IN_PROCEDURE,
+    maxEffect: 'write',
+    environment: {},
+    interface: { inputs: SIGN_IN_INPUTS, outputs: ['result'] },
+    prompt: 'You are the structure of a sign-in change, not a thinker in it. The procedure decides every step.',
   },
 ];

@@ -16,12 +16,12 @@ import {
 } from './activities/AppSignInActivities.js';
 import type { ClusterSteps } from './activities/cluster-steps.js';
 import { ProvisionPieceActivity, recordedLines, type ProvisionLines, type ProvisionPieceRun, type ProvisionPlace } from './activities/ProvisionPieceActivity.js';
-import { type ClusterWorkerSettings, createWorkerLogger, clusterWorkerSettingsFrom, telemetrySettings } from './platform/index.js';
+import { type ClusterWorkerSettings, createWorkerLogger, clusterWorkerSettingsFrom, isOff, telemetrySettings } from './platform/index.js';
 import { hostname } from 'node:os';
 import { clusterAccessFrom, InfisicalService, InfrastructureService, koalasClusterId, NO_CLUSTER_OF_ITS_OWN, ownClusterAnswers, ProvisionAsks, SetUpPieces, StateLocks, terraformPlacesFor, type Provisioner } from './infrastructure/index.js';
 import { nodeRunner } from './platform/index.js';
 import { GiteaService, ProjectRepoService } from './projects/index.js';
-import { AppOAuthClients, AppSignIn, RootClient } from './instances/index.js';
+import { workerAppSignIn } from './instances/wiring/sign-in.js';
 import { startTelemetry } from '@koala/engine-core/telemetry-sdk';
 import { Context } from '@temporalio/activity';
 import { checkServices } from './platform/wiring/dependencies.js';
@@ -41,7 +41,7 @@ export interface ClusterSetup {
   place: ProvisionPlace;
   lines: ProvisionLines;
   provisioner: Provisioner;
-  appSignIn?: AppSignInService | undefined;
+  appSignIn: AppSignInService;
 }
 
 export const clusterActivities = (steps: ClusterSteps, setup: ClusterSetup, huggingFace: string = HUGGING_FACE) => ({
@@ -89,27 +89,8 @@ export async function startClusterWorker(settings: ClusterWorkerSettings) {
   const { address } = settings.temporal;
   logger.info(`[ClusterWorker] Starting — taskQueue=${queue}, address=${address}`);
 
-  const appSignIn = settings.role.instance && settings.client
-    ? (() => {
-      const instance = settings.role.instance;
-      const rootClient = new RootClient({
-        kind: 'instance',
-        clientId: instance.id,
-        rootUrl: instance.rootUrl,
-        publicUrl: settings.publicUrl || instance.rootUrl,
-        owner: instance.ownerId,
-        keys: settings.client.keys,
-        registrationCode: settings.client.registrationCode,
-      });
-      const clients = new AppOAuthClients({
-        rootUrl: instance.rootUrl,
-        instanceId: instance.id,
-        token: () => rootClient.serviceToken(),
-        dependency: dependencies,
-      });
-      return new AppSignIn({ db, clients, rootUrl: instance.rootUrl, dataKey });
-    })()
-    : undefined;
+  const appSignIn = workerAppSignIn({ role: settings.role, client: settings.client, publicUrl: settings.publicUrl, db, dataKey, dependency: dependencies });
+  if (isOff(appSignIn)) throw new Error(`the cluster worker cannot start: ${appSignIn.off}`);
 
   const worker = await backendWorkerOnceTemporalAnswers(settings, { tag: '[ClusterWorker]', logger, dependencies }, {
     subject: 'koala-worker-cluster',

@@ -1,5 +1,8 @@
 import crypto from 'crypto';
-import type { AccessRevocations, Database, InstanceClient, LocalAgentDeviceMetadata, PlatformKeys, RoleConfig } from '../../platform/index.js';
+import type { AccessRevocations, Database, DependencyReporter, InstanceClient, LocalAgentDeviceMetadata, Off, PlatformKeys, RoleConfig, SecretKey } from '../../platform/index.js';
+import { AppOAuthClients } from '../services/AppOAuthClients.js';
+import { AppSignIn } from '../services/AppSignIn.js';
+import { RootClient } from '../services/RootClient.js';
 import { rootIssuerOf } from '@koala/engine-core/root-client';
 import { publicJwkOf, ROOT_WEB_CLIENT } from '../lib/oidc.js';
 import type { IdentityKeyPair } from '../lib/identity-token.js';
@@ -84,4 +87,21 @@ export function runBearersFor(signIn: RootSignIn | undefined, db: Database, clai
 
 export function rootTokenOf(signIn: Pick<RootSignIn, 'serviceToken'> | undefined): (() => Promise<string>) | undefined {
   return signIn ? () => signIn.serviceToken() : undefined;
+}
+
+export function workerAppSignIn(deps: { role: RoleConfig; client: InstanceClient | undefined; publicUrl: string | undefined; db: Database; dataKey: SecretKey; dependency: DependencyReporter }): AppSignIn | Off {
+  const instance = deps.role.instance;
+  if (!instance) return { off: 'root deploys no apps, so it signs no one in to one' };
+  if (!deps.client) return { off: 'this process holds no client of root, so it cannot register an app\'s sign-in there' };
+  const rootClient = new RootClient({
+    kind: 'instance',
+    clientId: instance.id,
+    rootUrl: instance.rootUrl,
+    publicUrl: deps.publicUrl || instance.rootUrl,
+    owner: instance.ownerId,
+    keys: deps.client.keys,
+    registrationCode: deps.client.registrationCode,
+  });
+  const clients = new AppOAuthClients({ rootUrl: instance.rootUrl, instanceId: instance.id, token: () => rootClient.serviceToken(), dependency: deps.dependency });
+  return new AppSignIn({ db: deps.db, clients, rootUrl: instance.rootUrl, dataKey: deps.dataKey });
 }

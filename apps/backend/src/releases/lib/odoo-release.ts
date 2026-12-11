@@ -133,12 +133,13 @@ export function slotStateFrom(values: unknown): SlotState {
   };
 }
 
-export function helmSets(input: { repository: string; state: SlotState; host: string; previewHost?: string | undefined }): string[] {
+export function helmSets(input: { repository: string; state: SlotState; host: string; signIn: string; previewHost?: string | undefined }): string[] {
   const pairs: [string, string][] = [
     ['image.repository', input.repository],
     ['live', input.state.live],
     ['host', input.host],
     ['previewHost', input.previewHost ?? ''],
+    ['signIn.checksum', input.signIn],
     ...SLOTS.map((slot): [string, string] => [`slots.${slot}.tag`, input.state.tags[slot] ?? '']),
   ];
   return pairs.flatMap(([key, value]) => ['--set-string', `${key}=${value}`]);

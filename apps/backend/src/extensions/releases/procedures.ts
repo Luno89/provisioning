@@ -1,5 +1,5 @@
 import { BUILT_IN_GROUPS, builtInCatalogue, defineProcedure, type Procedure } from '@koala/agent-engine/procedure';
-import { CUT_OVER, CUT_OVER_LOSING, DECISION_NODE, DISCARD, LOSING_DECISION_NODE, RELEASE_PROCEDURE, REPLACE_PROCEDURE, RETEST, ROLL_BACK_PROCEDURE } from '../../releases/lib/release-run.js';
+import { CUT_OVER, CUT_OVER_LOSING, DECISION_NODE, DISCARD, LOSING_DECISION_NODE, RELEASE_PROCEDURE, REPLACE_PROCEDURE, RETEST, ROLL_BACK_PROCEDURE, SIGN_IN_PROCEDURE } from '../../releases/lib/release-run.js';
 import { RELEASE_OPERATIONS } from './operations/declarations.js';
 
 function out<T extends { readonly [socket: string]: unknown }>(node: T, socket: string): NonNullable<T[string]> {
@@ -137,6 +137,22 @@ export const SLOTS_ROLL_BACK: Procedure = defineProcedure(BUILT_IN_GROUPS, {
   rollBack.on('done', done);
   rollBack.on('failed', broke);
   p.layout({ rollBack: [0, 0], done: [260, -80], broke: [260, 80] });
+}, CATALOGUE);
+
+export const SLOTS_SIGN_IN: Procedure = defineProcedure(BUILT_IN_GROUPS, {
+  id: SIGN_IN_PROCEDURE,
+  name: 'Sign in again on the live slot',
+  describe: 'When the project\'s address changes, its sign-in through Koala changes with it: the sign-in for the new address is written, the live slot is rolled onto it, and once it answers sign-in is set up in it. The release that is live stays live.',
+  version: '1',
+  budget: {},
+}, (p) => {
+  const signIn = p.hostOp('signIn', {}, op('releases.sign-in'));
+  const done = p.finish('done', {}, { outcome: 'ok', reason: 'sign-in follows the project\'s address' });
+  const broke = p.finish('broke', { reason: out(signIn, 'reason') }, { outcome: 'failed' });
+  p.start(signIn);
+  signIn.on('done', done);
+  signIn.on('failed', broke);
+  p.layout({ signIn: [0, 0], done: [260, -80], broke: [260, 80] });
 }, CATALOGUE);
 
 export const REPLACE: Procedure = defineProcedure(BUILT_IN_GROUPS, {
