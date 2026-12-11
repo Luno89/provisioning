@@ -19,7 +19,9 @@ const sendOrder = (res: Response, body: unknown, status = 200): void => {
   res.status(status).json(withoutOrderSecrets(body));
 };
 
-export function serverOrdersRouter(deps: { serverOrders: ServerOrderService; operatorOnly: RequestHandler }): Router {
+export type ProofAsked = (req: Request) => Promise<{ status: number; error: string } | undefined>;
+
+export function serverOrdersRouter(deps: { serverOrders: ServerOrderService; operatorOnly: RequestHandler; confirmed: ProofAsked }): Router {
   const { serverOrders } = deps;
   const router = Router();
   router.use(deps.operatorOnly);
@@ -97,6 +99,30 @@ export function serverOrdersRouter(deps: { serverOrders: ServerOrderService; ope
     res.setHeader('Cache-Control', 'no-store');
     try {
       res.json(await serverOrders.sshKey(userOf(req).id, String(req.params.id)));
+    } catch (error) {
+      answer(res, error);
+    }
+  }));
+
+  router.post('/:id/backups-again', asyncRoute(async (req, res) => {
+    try {
+      sendOrder(res, await serverOrders.backupsAgain(userOf(req).id, String(req.params.id)));
+    } catch (error) {
+      answer(res, error);
+    }
+  }));
+
+  router.post('/:id/recovery-kit', asyncRoute(async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const refused = await deps.confirmed(req);
+    if (refused) {
+      res.status(refused.status).json({ error: refused.error });
+      return;
+    }
+    try {
+      const kit = await serverOrders.recoveryKit(userOf(req).id, String(req.params.id));
+      res.setHeader('Content-Disposition', `attachment; filename="${kit.fileName}"`);
+      res.type('application/json').send(kit.text);
     } catch (error) {
       answer(res, error);
     }

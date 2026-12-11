@@ -1,9 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  buyServer, cancelServerOrder, checkZones, FOLLOWED, getServerOrder, listRootSignInProviders, listServerOrders, quoteServer, serverOrderKeys,
+  askBackupsAgain, buyServer, cancelServerOrder, checkZones, downloadRecoveryKit, getServerOrder, listRootSignInProviders, listServerOrders, quoteServer, serverOrderKeys,
   type QuoteAsk, type ServerOrder,
 } from '../api/server-orders'
 import { credentialKeys, listDnsProviders } from '../api/credentials'
+import { saveTextFile, stillWorking } from '../lib/server-order-progress'
+import type { Proof } from '../../accounts'
 
 export const SERVER_ORDER_POLL_MS = 3_000
 
@@ -16,7 +18,7 @@ export function useServerOrder(id: string | undefined) {
     queryKey: serverOrderKeys.one(id ?? ''),
     queryFn: () => getServerOrder(id!),
     enabled: Boolean(id),
-    refetchInterval: (query) => (query.state.data && FOLLOWED.includes(query.state.data.state) ? SERVER_ORDER_POLL_MS : false),
+    refetchInterval: (query) => (query.state.data && stillWorking(query.state.data) ? SERVER_ORDER_POLL_MS : false),
   })
 }
 
@@ -47,4 +49,26 @@ export function useDnsProviders() {
 export function useRootSignInProviders(domain: string) {
   const named = domain.trim().toLowerCase()
   return useQuery({ queryKey: serverOrderKeys.signIn(named), queryFn: () => listRootSignInProviders(named), placeholderData: (previous) => previous, staleTime: Infinity })
+}
+
+export function useDownloadRecoveryKit(id: string) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (proof: Proof) => downloadRecoveryKit(id, proof),
+    onSuccess: (kit) => {
+      saveTextFile(kit.fileName, kit.text)
+      void client.invalidateQueries({ queryKey: serverOrderKeys.one(id) })
+    },
+  })
+}
+
+export function useAskBackupsAgain(id: string) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: () => askBackupsAgain(id),
+    onSuccess: (order) => {
+      client.setQueryData(serverOrderKeys.one(id), order)
+      void client.invalidateQueries({ queryKey: serverOrderKeys.one(id) })
+    },
+  })
 }

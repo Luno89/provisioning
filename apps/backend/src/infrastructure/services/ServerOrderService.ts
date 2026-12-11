@@ -1,11 +1,14 @@
 import { ignore } from '@koala/engine-core/failures';
-import { randomUUID } from 'node:crypto';
-import { decryptValue, encryptValue, mailCheckFrom, mailHostOf, mailReport, type SecretKey } from '../../platform/index.js';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { decryptValue, encryptValue, IRREPLACEABLE_ROOT_SETTINGS, mailCheckFrom, mailHostOf, mailReport, type SecretKey } from '../../platform/index.js';
 import type { InfrastructureStore } from '../store.js';
 import {
-  bootstrapScript, configurationFor, FOLLOWING, mandatoryOptions, matchingRootOs, newestRelease, orderStateOf, priceChangeProblem, quoteFromCheckout,
-  READY_MARK, redacted, ROOT_OS, rootDomainProblem, setupCodeFrom, STATE_SAID, withoutOrderSecrets, type ServerOrder, type ServerOrderState, type ServerQuote,
+  backupInstallScript, bootstrapScript, configurationFor, envValuesOf, firstSnapshotOf, FOLLOWING, irreplaceableReadCommand, RECOVERY_KIT_FORMAT, RECOVERY_KIT_VERSION, recoveryKitFileName, mandatoryOptions, matchingRootOs, newestRelease, orderStateOf, priceChangeProblem, quoteFromCheckout,
+  READY_MARK, redacted, ROOT_OS, rootDomainProblem, setupCodeFrom, STATE_SAID, withoutOrderSecrets, type RecoveryKit, type ServerBackups, type ServerOrder,
+  type ServerOrderState, type ServerQuote,
 } from '../lib/server-orders.js';
+import { backupEnvOf, BackupTargetRefusal, resticRepositoryOf, type MadeBackup } from '../lib/backup-targets.js';
+import type { BackupTargets } from './backup/BackupTargets.js';
 import { missingFromEnvFile, rootSignInEnv, rootSignInProviders, signInSecretsOf, type RootSignInProvider } from '../lib/root-sign-in.js';
 import { credentialEnvOf, dnsProviderNamed, DnsProviderRefusal, type DnsCredentials } from '../lib/dns-providers.js';
 import { DnsProviders } from './dns/DnsProviders.js';
@@ -27,6 +30,8 @@ export interface ServerOrderDeps {
   startFollowing?: (order: ServerOrder) => Promise<string>;
   stopFollowing?: (workflowId: string) => Promise<void>;
   lsRemote?: () => Promise<string>;
+  backupTargets?: Pick<BackupTargets, 'named'>;
+  askBackupsAgain?: (workflowId: string) => Promise<void>;
   fetchImpl?: FetchLike;
   now?: () => Date;
 }
@@ -62,20 +67,31 @@ export interface ZoneView {
   setup?: string | undefined;
 }
 
-export interface ServerOrderView extends Omit<ServerOrder, 'sshPrivateKey' | 'setupCode' | 'signInEnv' | 'log' | 'signIn'> {
+export type RecoveryKitState = 'none' | 'refused' | 'not-downloaded' | 'downloaded';
+
+export interface ServerOrderView extends Omit<ServerOrder, 'sshPrivateKey' | 'setupCode' | 'signInEnv' | 'log' | 'signIn' | 'backupSecrets' | 'sealedRecoveryKit' | 'recoveryKitProblem'> {
   signIn: NonNullable<ServerOrder['signIn']>;
   said: string;
+  recoveryKit: RecoveryKitState;
+  recoveryKitSaid?: string | undefined;
   hasSetupCode: boolean;
   hasSshKey: boolean;
   log?: string[] | undefined;
 }
 
+const recoveryKitStateOf = (order: ServerOrder): RecoveryKitState => {
+  if (order.sealedRecoveryKit) return order.recoveryKitDownloadedAt ? 'downloaded' : 'not-downloaded';
+  return order.recoveryKitProblem ? 'refused' : 'none';
+};
+
 export function viewOf(order: ServerOrder, withLog = false): ServerOrderView {
-  const { log, ...rest } = order;
+  const { log, recoveryKitProblem, ...rest } = order;
   return {
-    ...(withoutOrderSecrets(rest) as Omit<ServerOrder, 'sshPrivateKey' | 'setupCode' | 'signInEnv' | 'log'>),
+    ...(withoutOrderSecrets(rest) as Omit<ServerOrder, 'sshPrivateKey' | 'setupCode' | 'signInEnv' | 'log' | 'backupSecrets' | 'sealedRecoveryKit' | 'recoveryKitProblem'>),
     signIn: order.signIn ?? [],
     said: order.detail ?? STATE_SAID[order.state],
+    recoveryKit: recoveryKitStateOf(order),
+    ...(recoveryKitProblem ? { recoveryKitSaid: recoveryKitProblem } : {}),
     hasSetupCode: Boolean(order.setupCode) && !order.setupCodeShownAt,
     hasSshKey: Boolean(order.sshPrivateKey),
     ...(withLog ? { log: log ?? [] } : {}),
@@ -403,7 +419,96 @@ export class ServerOrderService {
     await this.mark(id, 'ready', `Root is running at https://app.${(await this.order(id)).domain}, on ${release}.`, {
       release,
       ...(setupCode ? { setupCode: encryptValue(setupCode, this.deps.dataKey) } : {}),
+      backups: { state: 'making', said: 'Setting up root\'s backups next', at: this.now().toISOString() },
     });
+  }
+
+  private async noteBackups(id: string, backups: Omit<ServerBackups, 'at'>): Promise<void> {
+    await this.deps.store.patchServerOrder(id, { backups: { ...backups, at: this.now().toISOString() } });
+    await this.log(id, [`backups: ${backups.said}`]);
+  }
+
+  private keptBackup(order: ServerOrder): { made: MadeBackup; password: string } | undefined {
+    return order.backupSecrets ? JSON.parse(decryptValue(order.backupSecrets, this.deps.dataKey)) as { made: MadeBackup; password: string } : undefined;
+  }
+
+  async provisionBackups(id: string, ssh: BootstrapSsh): Promise<{ done: boolean }> {
+    const order = await this.order(id);
+    if (!order.ip) throw new Error('the server has no address yet');
+    if (order.backups?.state === 'on' || order.backups?.state === 'refused') return { done: true };
+    if (!this.deps.backupTargets) throw new Error('this process was not given the backup targets');
+    const target = this.deps.backupTargets.named(order.provider);
+    let kept = this.keptBackup(order);
+    try {
+      if (!kept) {
+        const made = await target.create(order.ownerId, `root-${order.id}`);
+        kept = { made, password: randomBytes(32).toString('hex') };
+        await this.deps.store.patchServerOrder(id, { backupSecrets: encryptValue(JSON.stringify(kept), this.deps.dataKey) });
+        await this.log(id, [`backups: made bucket ${made.place.bucket} in ${target.label} (${made.place.region})`]);
+      }
+      await target.check(kept.made);
+    } catch (error) {
+      if (!(error instanceof BackupTargetRefusal)) throw error;
+      await this.noteBackups(id, { state: error.waits ? 'waiting' : 'refused', said: error.message });
+      return { done: !error.waits };
+    }
+    const settings = backupEnvOf(kept.made, kept.password);
+    const secrets = [settings.BACKUP_PASSWORD, settings.AWS_SECRET_ACCESS_KEY];
+    const lines: string[] = [];
+    const code = await ssh.run({ host: order.ip, privateKey: this.privateKeyOf(order) }, backupInstallScript(settings), (line) => lines.push(redacted(line, secrets)));
+    if (code === 255) throw new Error(`the SSH connection to ${order.ip} was lost while setting up backups`);
+    await this.log(id, lines.map((line) => `backups: ${line.trim()}`));
+    const repository = resticRepositoryOf(kept.made.place);
+    const snapshot = firstSnapshotOf(lines);
+    if (code !== 0 || !snapshot) {
+      await this.noteBackups(id, { state: 'refused', repository, said: `The first backup on root ended with ${code}${code === 0 ? ' but named no snapshot' : ''}; the log above says why. Fix it on the server and run scripts/root-node/backup.sh there.` });
+      return { done: true };
+    }
+    await this.noteBackups(id, { state: 'on', repository, firstSnapshot: snapshot, said: `Backups are on: every night at 03:30 to ${repository}, checked every Sunday. The first is snapshot ${snapshot}.` });
+    return { done: true };
+  }
+
+  async backupsAgain(ownerId: string, id: string): Promise<ServerOrderView> {
+    const order = await this.owned(ownerId, id);
+    if (order.backups?.state !== 'waiting' || !order.workflowId) throw new ServerOrderProblem(409, 'Root\'s backups are not waiting on you, so there is nothing to try again.');
+    if (!this.deps.askBackupsAgain) throw new Error('this process cannot reach the order\'s workflow');
+    await this.deps.askBackupsAgain(order.workflowId);
+    await this.noteBackups(id, { state: 'making', said: 'Trying root\'s backups again, as you asked' });
+    return viewOf((await this.deps.store.getServerOrder(id))!, true);
+  }
+
+  async makeRecoveryKit(id: string, ssh: BootstrapSsh): Promise<void> {
+    const order = await this.order(id);
+    if (order.sealedRecoveryKit) return;
+    if (!order.ip) throw new Error('the server has no address yet');
+    const read = envValuesOf(await ssh.read({ host: order.ip, privateKey: this.privateKeyOf(order) }, irreplaceableReadCommand(IRREPLACEABLE_ROOT_SETTINGS)), IRREPLACEABLE_ROOT_SETTINGS);
+    if ('missing' in read) {
+      const said = `Root's .env holds no ${read.missing.join(', ')}, so Koala made no recovery kit; ${order.release ?? 'this release'} did not install root as it should.`;
+      await this.deps.store.patchServerOrder(id, { recoveryKitProblem: said });
+      await this.log(id, [`recovery kit: ${said}`]);
+      return;
+    }
+    const kept = order.backups?.state === 'on' ? this.keptBackup(order) : undefined;
+    const madeAt = this.now().toISOString();
+    const kit: RecoveryKit = {
+      format: RECOVERY_KIT_FORMAT,
+      version: RECOVERY_KIT_VERSION,
+      domain: order.domain,
+      release: order.release ?? '',
+      madeAt,
+      settings: read.values,
+      ...(kept ? { backup: backupEnvOf(kept.made, kept.password) } : {}),
+    };
+    await this.deps.store.patchServerOrder(id, { sealedRecoveryKit: encryptValue(JSON.stringify(kit), this.deps.dataKey), recoveryKitMadeAt: madeAt, recoveryKitProblem: undefined });
+    await this.log(id, [`recovery kit: made with ${IRREPLACEABLE_ROOT_SETTINGS.join(', ')}${kept ? ' and the backup settings' : '; it holds no backup settings, since backups are not on'}. Download it from this order and keep it apart from the server.`]);
+  }
+
+  async recoveryKit(ownerId: string, id: string): Promise<{ fileName: string; text: string }> {
+    const order = await this.owned(ownerId, id);
+    if (!order.sealedRecoveryKit) throw new ServerOrderProblem(404, order.recoveryKitProblem ?? 'Root\'s recovery kit is not made yet; it is made once root\'s backups are set up.');
+    if (!order.recoveryKitDownloadedAt) await this.deps.store.patchServerOrder(id, { recoveryKitDownloadedAt: this.now().toISOString() });
+    const text = decryptValue(order.sealedRecoveryKit, this.deps.dataKey);
+    return { fileName: recoveryKitFileName(order.domain, order.recoveryKitMadeAt ?? (JSON.parse(text) as RecoveryKit).madeAt), text: `${JSON.stringify(JSON.parse(text), null, 2)}\n` };
   }
 
   async stopped(id: string): Promise<void> {

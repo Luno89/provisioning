@@ -2,8 +2,9 @@ import { readFile } from 'node:fs/promises';
 import { ApplicationFailure } from '@temporalio/common';
 import { claimSettingsFrom, createDatabase, nodeProcesses, succeeded, unpromptedGit, type Database } from '../platform/index.js';
 import { hostSettings } from './host-settings.js';
+import { checkBucketKeys } from '../files/index.js';
 import {
-  CredentialService, generateSshKeypair, KOALA_REPOSITORY, readOverSsh, runScriptOverSsh, ServerOrderProblem, ServerOrderService, sshAnswers,
+  BackupTargets, CredentialService, generateSshKeypair, KOALA_REPOSITORY, readOverSsh, runScriptOverSsh, ServerOrderProblem, ServerOrderService, sshAnswers, type BootstrapSsh,
 } from '../infrastructure/index.js';
 
 export type OrdersAt = <T>(work: (orders: ServerOrderService) => Promise<T>) => Promise<T>;
@@ -19,6 +20,7 @@ async function withOrders<T>(work: (orders: ServerOrderService) => Promise<T>): 
       store: db.infrastructure,
       dataKey: keys.data,
       credentials,
+      backupTargets: new BackupTargets({ credentials, checkBucketKeys }),
       lsRemote: () => succeeded(nodeProcesses, { command: 'git', args: ['ls-remote', '--tags', KOALA_REPOSITORY], env: unpromptedGit({}) }),
     });
     return await work(orders);
@@ -67,6 +69,18 @@ const INSTALLER = new URL('../../../../scripts/root-node/install-root.sh', impor
 export async function ServerOrderBootstrapActivity(orderId: string, release: string, ordersAt: OrdersAt = withOrders): Promise<void> {
   const installer = await readFile(INSTALLER, 'utf8');
   return ordersAt((orders) => orders.bootstrap(orderId, release, { installer, run: runScriptOverSsh, read: readOverSsh })).catch(final);
+}
+
+const overSsh = async (): Promise<BootstrapSsh> => ({ installer: await readFile(INSTALLER, 'utf8'), run: runScriptOverSsh, read: readOverSsh });
+
+export async function ServerOrderBackupsActivity(orderId: string, ordersAt: OrdersAt = withOrders): Promise<boolean> {
+  const ssh = await overSsh();
+  return ordersAt(async (orders) => (await orders.provisionBackups(orderId, ssh)).done).catch(final);
+}
+
+export async function ServerOrderRecoveryKitActivity(orderId: string, ordersAt: OrdersAt = withOrders): Promise<void> {
+  const ssh = await overSsh();
+  return ordersAt((orders) => orders.makeRecoveryKit(orderId, ssh)).catch(final);
 }
 
 export async function ServerOrderReverseDnsActivity(orderId: string): Promise<boolean> {

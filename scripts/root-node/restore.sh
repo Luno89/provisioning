@@ -18,8 +18,15 @@ ok()   { echo -e "  ${GREEN}✅${NC} $1"; }
 warn() { echo -e "  ${YELLOW}⚠${NC}  $1"; }
 die()  { echo -e "  ${RED}❌${NC} $1" >&2; exit 1; }
 
+USAGE="usage: restore.sh <snapshot id | latest> [--kit <recovery kit file>]  (list snapshots with: restic snapshots)"
 SNAPSHOT="${1:-}"
-[ -n "$SNAPSHOT" ] || die "usage: restore.sh <snapshot id | latest>  (list them with: restic snapshots)"
+[ -n "$SNAPSHOT" ] || die "$USAGE"
+KIT=""
+if [ $# -gt 1 ]; then
+  [ "${2:-}" = --kit ] && [ -n "${3:-}" ] && [ $# -eq 3 ] || die "$USAGE"
+  KIT="$3"
+  [ -f "$KIT" ] || die "there is no recovery kit at ${KIT}"
+fi
 [ "$(id -u)" -eq 0 ] || die "Run as root: this replaces every store root keeps."
 RESTIC=/usr/local/bin/restic
 restic() { "$RESTIC" "$@"; }
@@ -29,6 +36,11 @@ restic() { "$RESTIC" "$@"; }
 setting() { grep "^$1=" "$2" 2>/dev/null | tail -1 | cut -d= -f2- || true; }
 put() { local key="$1" value="$2" file="$3"; if grep -q "^${key}=" "$file"; then sed -i "s|^${key}=.*|${key}=${value}|" "$file"; else echo "${key}=${value}" >> "$file"; fi; }
 . "$(dirname "${BASH_SOURCE[0]}")/backup-settings.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/recovery-kit.sh"
+if [ -n "$KIT" ]; then
+  said="$(kit_backup_env "$KIT" "$BACKUP_ENV" 2>&1)" || die "$said"
+  ok "the recovery kit's backup settings written to ${BACKUP_ENV}, root's alone"
+fi
 
 RESTIC_REPOSITORY="$(backup_setting BACKUP_REPOSITORY)"
 [ -n "$RESTIC_REPOSITORY" ] || die "set BACKUP_REPOSITORY, BACKUP_PASSWORD, AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY (here or in ${BACKUP_ENV}) to the repository to restore from"
@@ -52,6 +64,12 @@ for piece in mongo.archive.gz temporal.pgdump temporal_visibility.pgdump headsca
 done
 [ -f "$RESTORED$ENV_FILE" ] && [ -f "$RESTORED$COMPOSE_ENV" ] || die "the backup has no env files; nothing was changed"
 ok "snapshot ${SNAPSHOT} read from ${RESTIC_REPOSITORY}"
+if [ -n "$KIT" ]; then
+  KIT_DOMAIN="$(kit_domain "$KIT")" || die "the recovery kit cannot be read; nothing was changed"
+  [ "$KIT_DOMAIN" = "$(setting DOMAIN "$RESTORED$COMPOSE_ENV")" ] || die "the recovery kit is for ${KIT_DOMAIN}, not the root this snapshot holds; nothing was changed"
+  DIFFER="$(kit_differs "$KIT" "$RESTORED$ENV_FILE")" || die "the snapshot does not hold ${DIFFER} as the recovery kit has them, so the kit is not this root's or a key changed after it was made; nothing was changed"
+  ok "the snapshot holds the keys the recovery kit has"
+fi
 
 FRESH_MONGO_PASSWORD="$(setting MONGO_ROOT_PASSWORD "$COMPOSE_ENV")"
 FRESH_MONGO_URI="$(setting MONGO_URI "$ENV_FILE")"

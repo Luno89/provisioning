@@ -3,6 +3,7 @@ import { decryptValue, encryptValue } from '../../platform/index.js';
 import type { Database } from '../../platform/lib/db-interface.js';
 import { memoryDatabase } from '../../platform/testing/memory-database.js';
 import type { ServerOrder } from '../lib/server-orders.js';
+import { deliveredOrder } from '../testing/server-order-fixture.js';
 import { fakeCloudflare, fakePorkbun } from './dns/fake-dns.js';
 import { ServerOrderProblem, ServerOrderService, type BootstrapSsh } from './ServerOrderService.js';
 
@@ -16,13 +17,7 @@ describe('installing root over ssh', () => {
   const cf = fakeCloudflare(['nowrinkles.dev']);
   const pb = fakePorkbun(['nowrinkles.app']);
 
-  const order = (extra: Partial<ServerOrder> = {}): ServerOrder => ({
-    id: 'order-1', ownerId: 'op', provider: 'ovh', purpose: 'root', subsidiary: 'AU', planCode: 'vps', planLabel: 'VPS', datacenter: 'SYD',
-    domain: 'nowrinkles.dev', ingressDomain: 'nowrinkles.app', acmeEmail: 'me@example.com', dns: { domain: 'cloudflare', ingress: 'porkbun' },
-    quote: { currency: 'AUD', withTax: 1, monthly: 1, setupFee: 0, contracts: [] } as unknown as ServerOrder['quote'], quotedAt: '2026-01-01T00:00:00.000Z',
-    ip: '203.0.113.7', state: 'waiting-release', sshPrivateKey: encryptValue('k', KEY), createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
-    ...extra,
-  });
+  const order = (extra: Partial<ServerOrder> = {}): ServerOrder => deliveredOrder(KEY, { ...extra });
 
   const ssh = (lines: string[], code: number, env: string): { ssh: BootstrapSsh; scripts: string[]; commands: string[] } => {
     const scripts: string[] = [];
