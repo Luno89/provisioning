@@ -11,8 +11,8 @@ let cluster: WidgetCluster;
 
 beforeAll(async () => {
   cluster = await widgetCluster(import.meta.filename, 'machine-desk', { readsSources: true });
-  cluster.publish(MONITORING_CHARTS.stack.chart, OLDER, ['size'], MONITORING_CHARTS.repo);
-  cluster.publish(MONITORING_CHARTS.stack.chart, MONITORING_CHARTS.stack.version, ['size', 'colour'], MONITORING_CHARTS.repo);
+  await cluster.publish(MONITORING_CHARTS.stack.chart, OLDER, ['size'], MONITORING_CHARTS.repo);
+  await cluster.publish(MONITORING_CHARTS.stack.chart, MONITORING_CHARTS.stack.version, ['size', 'colour'], MONITORING_CHARTS.repo);
 });
 
 afterAll(async () => {

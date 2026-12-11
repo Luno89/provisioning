@@ -145,7 +145,7 @@ describe('Koala put on a machine by root\'s install workflow, the machine doing 
       const notes = installNotesAt(path.join(dir, 'koala-installing'));
       const neverAnswers = new Promise<string>(() => undefined);
       const machine: MachineHost = { ...hostCluster(async () => '100.64.0.7', { koalaHere: path.join(dir, 'koala-here'), wantedAt: path.join(dir, 'cluster-wanted') }), run: () => neverAnswers };
-      const placementsOf = (): KoalaPlacements => koalaPlacements({ cluster: machine, gate: new IdleGate(), helm: path.join(dir, 'helm'), fetch, token: keyToken(), say: () => undefined, notes, reopening: reopening(1) });
+      const placementsOf = (): KoalaPlacements => koalaPlacements({ cluster: machine, gate: new IdleGate(), helm: path.join(dir, 'agents-helm'), fetch, token: keyToken(), say: () => undefined, notes, reopening: reopening(1) });
       const dying = placementsOf();
       const first = agent((raw) => dying.place(raw));
       await until(async () => ((await db.instances.getInstances('bo'))[0]?.install?.stage === 'cluster' ? true : undefined));

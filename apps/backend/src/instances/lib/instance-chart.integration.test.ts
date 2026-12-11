@@ -1,5 +1,4 @@
 import { describe, it, expect } from 'vitest';
-import { execFileSync } from 'node:child_process';
 import { generateKeyPairSync } from 'node:crypto';
 import { resolve } from 'node:path';
 import { parseAllDocuments } from 'yaml';
@@ -9,9 +8,9 @@ import { podPlaceFrom } from '../../platform/lib/drain.js';
 import { loadKey } from '../../platform/lib/keys.js';
 import { backendSettingsFrom, clusterWorkerSettingsFrom, databaseSettingsFrom, engineWorkerSettingsFrom, hostWorkerSettingsFrom, selfUpgradeSettingsFrom, setupWaitsSettingsFrom } from '../../platform/lib/settings.js';
 import { identityKeysFrom } from './identity-token.js';
+import { localKube } from '../../infrastructure/testing/cluster-access.js';
 
 const REPO = resolve(__dirname, '../../../../..');
-const HELM = resolve(REPO, 'bin/helm');
 const CHART = resolve(REPO, 'charts/instance');
 
 const required = ['instance.id=inst-u1', 'instance.ownerId=u1', 'instance.rootUrl=https://app.example.com', 'instance.rootPublicKeys=PEM', 'instance.registrationCode=c', 'publicUrl=https://luno.example.com', 'storage.total=100Gi'];
@@ -313,7 +312,7 @@ describe('the instance chart', () => {
     expect(podOf(find(render(['dev.source=/home/me/koala-src']), 'Job', 'luno-seed-1')).volumes).toContainEqual({ name: 'source', hostPath: { path: '/home/me/koala-src', type: 'Directory' } });
   });
 
-  it('measures what Koala\'s own processes run only when dev asks it to, into the host\'s folder at its own path and under the host\'s pids, and refuses it for anything but a dev checkout', () => {
+  it('measures what Koala\'s own processes run only when dev asks it to, into the host\'s folder at its own path and under the host\'s pids, and refuses it for anything but a dev checkout', async () => {
     const coverage = '/home/me/koala-src/tests/.coupling/live';
     const measured = render(['dev.source=/home/me/koala-src', `dev.coverage=${coverage}`]);
     for (const process of ['backend', 'worker-engine', 'worker-cluster', 'worker-host']) {
@@ -333,9 +332,9 @@ describe('the instance chart', () => {
     const others = measured.filter((doc) => ['Deployment', 'StatefulSet', 'Job', 'CronJob'].includes(doc.kind) && !/^luno-(backend|worker-(engine|cluster|host))$/.test(doc.metadata.name));
     expect(others.length).toBeGreaterThan(0);
     for (const doc of others) expect(JSON.stringify(podOf(doc)), `${doc.kind} ${doc.metadata.name}`).not.toMatch(/hostPID|COUPLING_LIVE_DIR|NODE_V8_COVERAGE/);
-    const refused = (values: string[]) => () => execFileSync(HELM, ['template', 'luno', CHART, ...[...required, ...values].flatMap((value) => ['--set', value])], { encoding: 'utf8', stdio: 'pipe' });
-    expect(refused([`dev.coverage=${coverage}`])).toThrow(/dev.coverage measures a dev instance's own checkout: it needs dev.source/);
-    expect(refused(['dev.source=/home/me/koala-src', 'dev.coverage=tests/.coupling/live'])).toThrow(/dev.coverage is a folder on the host, named from \//);
+    const refused = (values: string[]) => localKube.renderChart(['luno', CHART, ...[...required, ...values].flatMap((value) => ['--set', value])]);
+    await expect(refused([`dev.coverage=${coverage}`])).rejects.toThrow(/dev.coverage measures a dev instance's own checkout: it needs dev.source/);
+    await expect(refused(['dev.source=/home/me/koala-src', 'dev.coverage=tests/.coupling/live'])).rejects.toThrow(/dev.coverage is a folder on the host, named from \//);
   });
 
   it('gives no process the machine\'s Docker, names the machine it is on, and exposes the backend on a node port only when given one', () => {
@@ -403,13 +402,13 @@ describe('the instance chart', () => {
     expect(podOf(find(docs, 'Deployment', 'luno-worker-engine')).terminationGracePeriodSeconds).toBeUndefined();
   });
 
-  it('refuses to render without knowing whose instance it is', () => {
-    expect(() => execFileSync(HELM, ['template', 'x', CHART, '--set', 'storage.total=1Gi'], { encoding: 'utf8', stdio: 'pipe' })).toThrow(/instance.id is required/);
+  it('refuses to render without knowing whose instance it is', async () => {
+    await expect(localKube.renderChart(['x', CHART, '--set', 'storage.total=1Gi'])).rejects.toThrow(/instance.id is required/);
   });
 
-  it('refuses to render without the size of the volume its stores share', () => {
-    const args = ['template', 'x', CHART, ...required.filter((value) => !value.startsWith('storage.')).flatMap((value) => ['--set', value])];
-    expect(() => execFileSync(HELM, args, { encoding: 'utf8', stdio: 'pipe' })).toThrow(/storage.total is the size of the volume/);
+  it('refuses to render without the size of the volume its stores share', async () => {
+    const args = ['x', CHART, ...required.filter((value) => !value.startsWith('storage.')).flatMap((value) => ['--set', value])];
+    await expect(localKube.renderChart(args)).rejects.toThrow(/storage.total is the size of the volume/);
   });
 
   it('keeps its data folder, Mongo, Temporal\'s database and MinIO on one volume of the size it is given, each in a folder of its own', () => {

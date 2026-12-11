@@ -14,7 +14,7 @@ export interface WidgetCluster {
   reach: Reach;
   sources: ChartSourcesStandIn;
   crd: string;
-  publish(chart: string, version: string, fields: readonly string[], repository?: string): void;
+  publish(chart: string, version: string, fields: readonly string[], repository?: string): Promise<void>;
   fields(): Promise<string[]>;
   stop(): Promise<void>;
 }
