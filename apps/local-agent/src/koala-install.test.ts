@@ -73,8 +73,7 @@ function root(chart = CHART, answer: (body: Record<string, unknown>) => Response
   return { fetchImpl, heard };
 }
 
-const noPause = { pause: async () => undefined };
-const deps = (host: MachineHost, fetchImpl: typeof fetch, more: Record<string, unknown> = {}) => ({ cluster: host, helm: HELM, fetch: fetchImpl, token: async () => 'key-token', say: () => undefined, wait: noPause, reopening: reopening(1), ...more });
+const deps = (host: MachineHost, fetchImpl: typeof fetch, more: Record<string, unknown> = {}) => ({ cluster: host, helm: HELM, fetch: fetchImpl, token: async () => 'key-token', say: () => undefined, reopening: reopening(1), ...more });
 const said = (heard: Array<{ body: Record<string, unknown> }>) => heard.map(({ body }) => [body.stage, body.state, body.line ?? body.why ?? body.url].filter((part) => part !== undefined).join(' '));
 
 describe('putting Koala on this machine', () => {

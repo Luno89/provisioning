@@ -6,8 +6,8 @@ import { parse } from 'yaml';
 import { withScratch, writePrivate } from '@koala/engine-core/files';
 import { KOALA_INSTALL_LAST_STAGE, koalaInstallProgressPath, koalaStopOf, type PlacedKoala } from '@koala/engine-core/koala-install';
 import type { Reopening } from '@koala/engine-core/reopening';
-import { allReporters, chartInputs, chartStep, releaseRevision, runSteps, StepFailed, type ChartRelease, type ChartContext, type Reporter, type StepName, type Step, type WaitOptions } from '@koala/provision';
-import { clusterState, machineChartCluster, machineClusterOp, stoppableHost, stoppedPause, type ClusterHost, type MachineHost } from './machine-cluster.js';
+import { allReporters, chartInputs, chartStep, releaseRevision, runSteps, StepFailed, type ChartRelease, type ChartContext, type Reporter, type StepName, type Step } from '@koala/provision';
+import { clusterState, machineChartCluster, machineClusterOp, stoppableHost, type ClusterHost, type MachineHost } from './machine-cluster.js';
 import { rootProgress, rootReporter, rootUrlOf } from './root-progress.js';
 
 export type { PlacedKoala };
@@ -68,7 +68,6 @@ export interface InstallContext {
   work: string;
   own?: { file: string; yaml: string } | undefined;
   chart?: Buffer | undefined;
-  wait?: WaitOptions | undefined;
 }
 
 const chartFile = (ctx: InstallContext): string => path.join(ctx.work, 'instance-chart.tgz');
@@ -135,7 +134,6 @@ export interface KoalaInstallDeps {
   token: () => Promise<string>;
   say: (line: string) => void;
   ownValues?: string | undefined;
-  wait?: WaitOptions | undefined;
   reopening?: Reopening | undefined;
 }
 
@@ -183,7 +181,6 @@ export async function installKoala(placed: PlacedKoala, deps: KoalaInstallDeps, 
   const url = (own ? ownPublicUrl(own.yaml) : undefined) ?? koalaUrlOf(placed);
   const host = stoppableHost(deps.cluster, stop);
   const fetcher = stoppableFetch(deps.fetch, stop);
-  const wait: WaitOptions = { ...deps.wait, pause: stoppedPause(deps.wait?.pause ?? ((ms) => deps.cluster.pause(ms)), stop) };
   const root = rootReporter(
     rootProgress(rootUrlOf(placed.rootUrl, koalaInstallProgressPath(placed.installId)), deps.token, fetcher, { waiting: (why, seconds) => { deps.say(`root cannot be reached yet (${why}); telling it again in ${seconds} s`); }, signal: stop, ...(deps.reopening ? { reopening: deps.reopening } : {}) }),
     { lines: true, ending: { stage: KOALA_INSTALL_LAST_STAGE, url, revision: () => releaseRevision({ cluster: machineChartCluster(host, deps.helm) }, { release: KOALA_RELEASE, namespace: KOALA_NAMESPACE }) } },
@@ -192,7 +189,7 @@ export async function installKoala(placed: PlacedKoala, deps: KoalaInstallDeps, 
     await withScratch('koala-install', async (work) => {
       if ((await deps.cluster.heldKoala())?.installId !== placed.installId) await deps.cluster.holdKoala(placed.instanceId, placed.installId);
       if (own) deps.say(`Koala takes this machine's own values from ${own.file}`);
-      await runSteps(KOALA_INSTALL_STEPS, { placed, host, helm: deps.helm, fetch: fetcher, work, own, wait }, quietOnceStopped(allReporters(saying(deps.say), notesReady(deps.cluster, placed), root), stop));
+      await runSteps(KOALA_INSTALL_STEPS, { placed, host, helm: deps.helm, fetch: fetcher, work, own }, quietOnceStopped(allReporters(saying(deps.say), notesReady(deps.cluster, placed), root), stop));
     });
     deps.say(`Koala runs on this machine at ${url}`);
   } catch (err) {
