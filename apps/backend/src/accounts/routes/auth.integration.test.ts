@@ -15,6 +15,7 @@ import { AuthService } from '../services/AuthService.js';
 import { inviteCodeHash } from '../../platform/lib/invite-codes.js';
 import { hashPassword } from '../../platform/lib/auth.js';
 import { INTERACTION_PATH, START_PATH } from '../../instances/lib/oidc.js';
+import { OwnerApiClients } from '../../instances/index.js';
 import type { CookieJar } from '../services/sign-in/password-at-root.js';
 import { interactionAt } from '../testing/interaction-driver.js';
 import { openRoutesOf } from '../../open-routes.js';
@@ -54,6 +55,7 @@ async function serve(db: Database, options: { mail?: CodeMail; production?: bool
     interactionPath: INTERACTION_PATH,
     revocations,
     passwords,
+    apiClients: new OwnerApiClients(db.instances),
   }));
   app.use('/api/auth/password', passwordRouter({ passwords, devices }));
   return { server, authService, revoked, at, url: (p: string) => `${at}${p}` };

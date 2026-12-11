@@ -10,6 +10,7 @@ vi.mock('../api', async (importOriginal) => ({
   ...(await importOriginal<typeof accountApi>()),
   getRemovalPreview: vi.fn(),
   removeMyAccount: vi.fn(),
+  getApiClientsRevoked: vi.fn(async () => ({ revokedApiClients: 2 })),
 }))
 
 vi.mock('../../platform/api', async (importOriginal) => ({
@@ -23,6 +24,14 @@ const renderSection = () => {
 }
 
 describe('deleting your own account', () => {
+  it('says how many API clients removing it revokes', async () => {
+    useShellStore.getState().setUser({ id: 'bo', email: 'bo@example.com', confirmWith: 'password', permissions: { 'manage-own-account': true } } as never)
+    vi.mocked(accountApi.getRemovalPreview).mockResolvedValue({ email: 'bo@example.com', blockers: [] })
+    renderSection()
+    fireEvent.click(screen.getByRole('button', { name: 'Delete account…' }))
+    expect(await screen.findByText('This revokes 2 API clients.')).toBeInTheDocument()
+  })
+
   beforeEach(() => {
     vi.clearAllMocks()
     useShellStore.getState().setUser({ id: 'bo', email: 'bo@example.com', confirmWith: 'password', permissions: { 'manage-own-account': true } } as never)

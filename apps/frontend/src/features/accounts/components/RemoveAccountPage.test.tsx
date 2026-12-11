@@ -10,6 +10,7 @@ vi.mock('../api', async (importOriginal) => ({
   getRemovalPreview: vi.fn(),
   removeMyAccount: vi.fn(),
   getMyRemovalProgress: vi.fn(),
+  getApiClientsRevoked: vi.fn(async () => ({ revokedApiClients: 2 })),
 }))
 
 const STARTED = { state: { state: 'running' as const, done: [] }, progress: 'progress-of-bo' }

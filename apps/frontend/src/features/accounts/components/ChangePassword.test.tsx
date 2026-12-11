@@ -8,6 +8,7 @@ import { ChangePassword } from './ChangePassword'
 vi.mock('../api', async (importOriginal) => ({
   ...(await importOriginal<typeof accountApi>()),
   changePassword: vi.fn(),
+  getApiClientsRevoked: vi.fn(async () => ({ revokedApiClients: 2 })),
   sendConfirmCode: vi.fn(),
 }))
 
@@ -18,6 +19,13 @@ const signedIn = (extra: Record<string, unknown>) =>
 
 describe('changing a password in Settings', () => {
   beforeEach(() => vi.clearAllMocks())
+
+  it('says how many API clients changing it revokes', async () => {
+    signedIn({ twoFactorEnabled: false })
+    show()
+    fireEvent.click(screen.getByRole('button', { name: 'Change password' }))
+    expect(await screen.findByText('This revokes 2 API clients.')).toBeInTheDocument()
+  })
 
   it('asks for the current password and the new one twice', async () => {
     signedIn({ twoFactorEnabled: false })
