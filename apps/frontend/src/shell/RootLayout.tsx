@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { MACHINE_CLUSTER_CHANGED } from '@koala/engine-core/machine-join';
 import { Outlet, useLocation, useNavigate } from '@tanstack/react-router';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, BellRing, Loader2, X } from 'lucide-react';
@@ -168,6 +169,12 @@ export function RootLayout() {
 
   useSocketEvent('deployment-updated', () => {
     void heardChange(queryClient, { queryKey: ['deployments'] });
+  });
+
+  useSocketEvent(MACHINE_CLUSTER_CHANGED, () => {
+    void heardChange(queryClient, { queryKey: ['deployments'] });
+    void heardChange(queryClient, { queryKey: ['clusters'] });
+    void heardChange(queryClient, { queryKey: ['infrastructure'] });
   });
 
   const reportFailure = (what: string) => (err: unknown) =>

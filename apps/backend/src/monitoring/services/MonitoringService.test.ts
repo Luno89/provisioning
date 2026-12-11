@@ -342,10 +342,10 @@ describe('Koala itself', () => {
 });
 
 describe('which clusters are read', () => {
-  it('reads the cluster Koala runs in and every healthy one, and not one being made or destroyed', async () => {
+  it('reads the cluster Koala runs in and every healthy one, and not one stopped or offline', async () => {
     await db.infrastructure.saveCluster(remote);
-    await db.infrastructure.saveCluster({ ...remote, id: 'c-making', name: 'making', status: 'provisioning' });
-    await db.infrastructure.saveCluster({ ...remote, id: 'c-gone', name: 'gone', status: 'destroying' });
+    await db.infrastructure.saveCluster({ ...remote, id: 'c-stopped', name: 'stopped', status: 'stopped' });
+    await db.infrastructure.saveCluster({ ...remote, id: 'c-off', name: 'off', status: 'offline' });
     expect((await monitoring.allClusters()).map((cluster) => cluster.id)).toEqual([koalas.id, remote.id]);
   });
 
@@ -356,11 +356,11 @@ describe('which clusters are read', () => {
     expect((await monitoring.clustersOf(ME)).map((cluster) => cluster.id)).toEqual([remote.id]);
   });
 
-  it('shows a person the cluster Koala runs in when it is theirs, and their own, and not one being destroyed', async () => {
+  it('shows a person the cluster Koala runs in when it is theirs, and their own, offline ones too', async () => {
     await db.infrastructure.saveCluster(remote);
-    await db.infrastructure.saveCluster({ ...remote, id: 'c-gone', name: 'gone', status: 'destroying' });
+    await db.infrastructure.saveCluster({ ...remote, id: 'c-off', name: 'off', status: 'offline' });
     await db.infrastructure.saveCluster({ ...remote, id: 'c-theirs', name: 'theirs', ownerId: 'someone' });
-    expect((await monitoring.clustersOf(ME)).map((cluster) => cluster.id)).toEqual([koalas.id, remote.id]);
+    expect((await monitoring.clustersOf(ME)).map((cluster) => cluster.id)).toEqual([koalas.id, remote.id, 'c-off']);
     expect(monitoring.ownsCluster(ME, koalas)).toBe(true);
     expect(monitoring.ownsCluster(SOMEONE, koalas)).toBe(false);
   });

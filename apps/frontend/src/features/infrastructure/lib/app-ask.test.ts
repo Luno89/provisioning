@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { askSaid, waitingSaid } from './app-ask'
+import { askSaid, machineWaitSaid, waitingSaid } from './app-ask'
 import { shownTime } from './dependency-lines'
 
 describe('what an app shows of a job asked for that has not started', () => {
@@ -26,5 +26,12 @@ describe('what an app shows of a job asked for that has not started', () => {
     const since = '2026-12-09T10:00:00.000Z'
     expect(waitingSaid('The disk resize', { dependency: 'cluster', name: 'the cluster', since, reason: 'it refused the connection (ECONNREFUSED)' }))
       .toBe(`The disk resize waits for the cluster, which isn't answering since ${shownTime(since)}: it refused the connection (ECONNREFUSED). It starts when the cluster answers.`)
+  })
+})
+
+describe('what an app shows while its machine is offline', () => {
+  it('says the deploy or the removal waits for the machine by name, and goes on when it connects', () => {
+    expect(machineWaitSaid('deploying', { machine: 'desk' })).toBe('The deploy waits for desk to come online. It goes on when desk connects.')
+    expect(machineWaitSaid('destroying', { machine: 'desk' })).toBe('The removal waits for desk to come online. It goes on when desk connects.')
   })
 })

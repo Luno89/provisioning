@@ -65,6 +65,21 @@ describe('listing apps', () => {
   });
 });
 
+describe('an app on a machine that is offline', () => {
+  it('says the deploy or removal waits for that machine by name, and says nothing of one that is already running', async () => {
+    const { db, apps, access } = setup([]);
+    access.kubectl.mockRejectedValue(new Error('desk is offline; what needs it waits for it to come online'));
+    await db.infrastructure.saveCluster({ ...cluster, id: 'machine-desk', status: 'offline' });
+    await db.infrastructure.saveDeploymentInfo(app({ id: 'tabby', name: 'Tabby', clusterId: 'machine-desk', status: 'deploying' }));
+    await db.infrastructure.saveDeploymentInfo(app({ id: 'old', name: 'Old', clusterId: 'machine-desk', status: 'destroying' }));
+    await db.infrastructure.saveDeploymentInfo(app({ id: 'wp', name: 'WordPress', clusterId: 'machine-desk', status: 'running' }));
+
+    const listed = await apps.getAll('bo');
+
+    expect(listed.map((entry) => [entry.id, entry.waitsFor])).toEqual([['tabby', { machine: 'desk' }], ['old', { machine: 'desk' }], ['wp', undefined]]);
+  });
+});
+
 describe('reading an app on its cluster', () => {
   it('reads its pods, Helm status and diagnostics through the cluster\'s one door, by the app\'s cluster', async () => {
     const { db, access, apps } = setup();

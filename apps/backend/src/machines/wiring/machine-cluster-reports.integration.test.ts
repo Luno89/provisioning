@@ -3,6 +3,7 @@ import { io as connect, type Socket as ClientSocket } from 'socket.io-client';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { mock, type MockProxy } from 'vitest-mock-extended';
 import { LSPCI_QUERY } from '@koala/engine-core';
+import { MACHINE_CLUSTER_CHANGED } from '@koala/engine-core/machine-join';
 import { clusterOnConnect, K3S_MARKER, type MachineHost } from '../../../../local-agent/src/machine-cluster.js';
 import { machineCapacity } from '../../../../local-agent/src/machine-capacity.js';
 import { machineGpus, NVIDIA_CDI_HOOK, NVIDIA_RUNTIME } from '../../../../local-agent/src/machine-gpus.js';
@@ -30,18 +31,22 @@ const machineWith = (installed: boolean): MockProxy<MachineHost> => {
   return host;
 };
 
-async function reports(host: MachineHost, withGpus = false): Promise<void> {
+async function reports(host: MachineHost, withGpus = false): Promise<ClientSocket> {
   const socket = connect(`${url}/agent`, { auth: { token: await access.token('desk') }, transports: ['websocket'], reconnection: false, forceNew: true });
   clients.push(socket);
   await new Promise<void>((resolve, reject) => { socket.once('connect', () => resolve()); socket.once('connect_error', reject); });
   const state = await clusterOnConnect(host, () => undefined);
   if (!withGpus) {
     socket.emit('machine:cluster', { state });
-    return;
+    return socket;
   }
   const gpus = await machineGpus(host);
   socket.emit('machine:cluster', { state, ...gpus, capacity: machineCapacity({ cpus: () => 16, totalMemory: () => 64 * 1024 ** 3 }) });
+  return socket;
 }
+
+let toldOwner: (heard: string) => void = () => undefined;
+const ownerHears = (): Promise<string> => new Promise((done) => { toldOwner = done; });
 
 const NOUVEAU_3090 = 'Slot:\t01:00.0\nClass:\tVGA compatible controller [0300]\nVendor:\tNVIDIA Corporation [10de]\nDevice:\tGA102 [GeForce RTX 3090] [2204]\nDriver:\tnouveau\n';
 
@@ -66,7 +71,7 @@ const desk = async () => (await db.infrastructure.getClusters()).find((cluster) 
 
 beforeEach(async () => {
   db = await fresh();
-  const machineClusters = new MachineClusters({ store: db.infrastructure, accounts: db.accounts, dataKey: keys.data, io: { to: () => ({ emit: () => true }) } });
+  const machineClusters = new MachineClusters({ store: db.infrastructure, accounts: db.accounts, dataKey: keys.data, io: { to: (room) => ({ emit: (event) => { toldOwner(`${room} ${event}`); return true; } }) } });
   machines = onlineMachines(db.machines, { clusters: machineClusters });
   await db.machines.saveLocalAgentDevice({ id: 'desk', ownerId: 'owner-1', name: 'desk', rootDir: '/home/person/koala', meshIp: '100.64.0.7', createdAt: new Date().toISOString(), signIn: machineSignInKey() });
   access = await agentAccess(db);
@@ -106,5 +111,18 @@ describe('a machine telling Koala about its own cluster', () => {
     await reports(machineWith(false));
     await until(async () => ((await desk()) ? undefined : true));
     expect(await desk()).toBeUndefined();
+  });
+
+  it('a machine that goes off shows its cluster offline, telling its owner, and it is back once the machine connects and reports again', async () => {
+    const first = await reports(machineWith(true));
+    await until(desk);
+    const away = ownerHears();
+    first.close();
+    expect(await away).toBe(`user:owner-1 ${MACHINE_CLUSTER_CHANGED}`);
+    expect((await desk())?.status).toBe('offline');
+    const back = ownerHears();
+    await reports(machineWith(true));
+    expect(await back).toBe(`user:owner-1 ${MACHINE_CLUSTER_CHANGED}`);
+    expect((await desk())?.status).toBe('stopped');
   });
 });

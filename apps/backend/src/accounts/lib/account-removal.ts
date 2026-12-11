@@ -58,15 +58,13 @@ export type RemovalRefusal =
   | { status: 429; error: string }
   | { status: 409; error: string; blockers: string[] };
 
-const GONE: ClusterMetadata['status'][] = ['destroyed'];
-
 export function removalBlockers(ownerId: string, world: RemovalWorld): string[] {
   const target = world.users.find((user) => user.id === ownerId);
   const blockers: string[] = [];
   if (target?.operator && !world.users.some((user) => user.id !== ownerId && user.operator)) {
     blockers.push('this is the only admin account; make someone else an admin first');
   }
-  for (const cluster of world.clusters.filter((entry) => entry.ownerId === ownerId && !GONE.includes(entry.status))) {
+  for (const cluster of world.clusters.filter((entry) => entry.ownerId === ownerId)) {
     blockers.push(`the cluster "${cluster.name}" is still ${cluster.status}; destroy it first`);
   }
   for (const deployment of world.deployments.filter((entry) => entry.ownerId === ownerId)) {

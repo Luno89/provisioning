@@ -19,6 +19,7 @@ export interface DestroyAppArgs {
 }
 
 export interface MachineOfCluster {
+  name?: string | undefined;
   deviceId: string;
   leaving?: string | undefined;
 }

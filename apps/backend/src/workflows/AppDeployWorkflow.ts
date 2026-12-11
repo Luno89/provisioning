@@ -3,7 +3,7 @@ import { handedOver } from './handed-over.js';
 import type { DeployAppArgs, DeployAppResult } from '../activities/DeployAppActivity.js';
 import type { VerifyGpuRuntimeArgs } from '../activities/VerifyGpuRuntimeActivity.js';
 import { runWorkloadWithSignIn } from './app-sign-in.js';
-import { startMachineCluster } from './machine-cluster.js';
+import { onItsMachine, startMachineCluster } from './machine-cluster.js';
 import { readyModel } from './ready-model.js';
 import { LIVE_ACTIVITY } from '../platform/lib/activity-liveness.js';
 import { ACTIVITY_RETRY } from '../platform/lib/activity-retry.js';
@@ -14,7 +14,11 @@ const { VerifyGpuRuntimeActivity } = proxyActivities<{ VerifyGpuRuntimeActivity:
 export const GPUS_READIED_PATCH = 'gpus-readied';
 export const APP_SIGN_IN_PATCH = 'app-sign-in';
 
-export async function executeDeployAppWorkflow(given: DeployAppArgs) {
+export function executeDeployAppWorkflow(given: DeployAppArgs) {
+  return onItsMachine(given, () => deployed(given));
+}
+
+async function deployed(given: DeployAppArgs) {
   const args = await handedOver(given, startMachineCluster);
   if (patched(GPUS_READIED_PATCH)) {
     const gpuApp = args.appType === 'tabbyapi' || args.appType === 'vllm';

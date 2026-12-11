@@ -22,7 +22,8 @@ describe('/api/infrastructure/provisioning', () => {
   it('shows the person the latest setup of each place that is theirs, as the card shows it, without the run\'s ids', async () => {
     const provisioning = mock<Provisioning>();
     const mine = record(OWNER.id, 'machine-desk', 'a');
-    provisioning.latest.mockResolvedValue([mine, record('someone-else', 'machine-other', 'b')]);
+    const theirs = record('someone-else', 'machine-other', 'b');
+    provisioning.shown.mockImplementation(async (sees) => [mine, theirs].filter((one) => sees(one.ownerId)).map((one) => provisioningView(one)));
     const answer = await (await on(provisioningRouter({ provisioning }))).get('/api/infrastructure/provisioning');
     expect(answer.status).toBe(200);
     expect(answer.data).toEqual({ setups: [provisioningView(mine)], can: ['set-up-again'] });
@@ -30,7 +31,7 @@ describe('/api/infrastructure/provisioning', () => {
 
   it('says to anyone else that they cannot set it up again', async () => {
     const provisioning = mock<Provisioning>();
-    provisioning.latest.mockResolvedValue([]);
+    provisioning.shown.mockResolvedValue([]);
     expect((await (await on(provisioningRouter({ provisioning }), STRANGER)).get('/api/infrastructure/provisioning')).data).toEqual({ setups: [], can: [] });
   });
 

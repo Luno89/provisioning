@@ -10,6 +10,7 @@ import {
 import type { SetupShare } from '../lib/setup-share.js';
 import type { InfrastructureStore } from '../store.js';
 
+import { machinesOffline, setupWaitsFor } from '../lib/machine-waits.js';
 export interface ProvisionRuns {
   start(input: ProvisionRunInput): Promise<string>;
   ended(workflowId: string, signal: AbortSignal): Promise<string>;
@@ -30,7 +31,7 @@ export interface SetupCpuControl {
 }
 
 export interface ProvisioningDeps {
-  store: Pick<InfrastructureStore, 'getProvisioning' | 'getProvisioningRun' | 'openProvisioning' | 'patchProvisioning' | 'watchProvisioning'>;
+  store: Pick<InfrastructureStore, 'getClusters' | 'getProvisioning' | 'getProvisioningRun' | 'openProvisioning' | 'patchProvisioning' | 'watchProvisioning'>;
   runs: ProvisionRuns;
   dependencies: DependencyWaits;
   root: ProvisionRoot;
@@ -167,6 +168,11 @@ export class Provisioning implements Provisioner {
     const run = await this.startRun(records.at(-1)?.target ?? this.koalaTarget, 'asked', { asked });
     if (run.asked === asked) return run;
     return (await this.deps.store.patchProvisioning(run.id, { asked }, true)) ?? run;
+  }
+
+  async shown(sees: (ownerId: string) => boolean): Promise<ProvisioningView[]> {
+    const offline = machinesOffline(await this.deps.store.getClusters());
+    return (await this.latest()).filter((record) => sees(record.ownerId)).map((record) => provisioningView(record, setupWaitsFor(record, offline)));
   }
 
   async latest(): Promise<ProvisioningRecord[]> {

@@ -122,6 +122,7 @@ export function machineSides(deps: MachineSidesDeps): MachineSides {
     mesh: deps.mesh,
   }) : undefined;
   const clusters = tenants ? new MachineClusters({ store: db.infrastructure, accounts: db.accounts, dataKey: deps.dataKey, io: deps.io, koalaMachineId: deps.koalaMachineId }) : undefined;
+  void clusters?.noneConnected((deviceId) => deps.devices.status(deviceId).online).catch((err: Error) => console.warn(`[machines] which machines' clusters are offline since Koala started could not be recorded: ${err.message}; until each machine connects and reports, its cluster shows what was recorded before Koala started`));
   const tokenForRoot = (): (() => Promise<string>) => {
     if (!deps.rootToken) throw new Error('an instance reaches its owner\'s machines through root with a token for root, and this instance was given none');
     return deps.rootToken;
