@@ -43,7 +43,7 @@ describe('checking a dependency over HTTP', () => {
       ['gitea', 'it answered 503, asking to be asked again after 7'],
       ['infisical', 'it answered 503, asking to be asked again after 7'],
     ]);
-    const answering = new Promise<void>((done) => { states.whenAnswering('gitea', done); });
+    const answering = Promise.all((['gitea', 'infisical'] as const).map((name) => new Promise<void>((done) => { states.whenAnswering(name, done); })));
     status = 200;
     await answering;
     expect(states.down()).toEqual([]);

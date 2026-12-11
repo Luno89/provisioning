@@ -185,7 +185,8 @@ describe('an instance upgrading itself to what root released', () => {
     const { root, record } = await rootServing('0'.repeat(64));
     const kube = cluster([]);
     expect(await selfUpgrade({ root, release: { name: 'luno', namespace: 'nowrinkles', current: 'old111', dataVersion: 0, pod: 'luno-self-upgrade-a-x7k2p' }, cluster: kube.cluster, ...quiet })).toBe(false);
-    expect(kube.ran).toEqual(['kubectl get pod luno-self-upgrade-a-x7k2p -n nowrinkles -o json', 'kubectl get jobs -n nowrinkles -o json']);
+    expect(helmRan(kube.ran), 'nothing is installed from a chart root did not release').toEqual([]);
+    expect(kube.ran.at(-1), 'the check-in takes its upgrading mark off again').toBe('kubectl annotate job luno-self-upgrade-a -n nowrinkles koala.app/upgrading-');
     expect(await record()).toMatchObject({ status: 'failed', detail: UPGRADE_WORDS.wrongChart('new222') });
   });
 });

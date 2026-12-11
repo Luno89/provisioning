@@ -125,6 +125,11 @@ export function temporalOnPaper(): PaperTemporal {
       return handle(options.workflowId)
     },
     getHandle: (workflowId: string) => handle(workflowId),
+    withAbortSignal: <R>(signal: AbortSignal, fn: () => Promise<R>): Promise<R> => new Promise<R>((resolve, reject) => {
+      if (signal.aborted) { reject(signal.reason); return }
+      signal.addEventListener('abort', () => { reject(signal.reason) }, { once: true })
+      fn().then(resolve, reject)
+    }),
   }
   const starter: WorkflowStarter = {
     start: async (workflowType, options) => {
