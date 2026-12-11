@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import express, { type Request, type Response } from 'express';
+import express from 'express';
 import { parseCookie, createAuth } from './auth.js';
 import { testDatabase } from '../lib/test-database.js';
 import type { Database } from '../lib/db-interface.js';
@@ -12,6 +12,7 @@ import { openRoutesOf } from '../../open-routes.js';
 import { injectedFetch } from '../testing/injected-fetch.js';
 import { signedInWithPassword } from '../../accounts/testing/password-sign-in.js';
 import { guardedBy } from '../testing/guarded.js';
+import { fakeCall } from '../testing/fake-call.js';
 
 describe('parseCookie', () => {
   it('finds a cookie among others regardless of spacing', () => {
@@ -34,22 +35,6 @@ describe('parseCookie', () => {
     expect(parseCookie('koala_sid=s%3Aabc.def', 'koala_sid')).toBe('s:abc.def');
   });
 });
-
-function fakeCall(headers: Record<string, string> = {}) {
-  let statusCode = 0;
-  let body: unknown;
-  let nexted = false;
-  const req = { headers, path: '/anything', user: undefined } as unknown as Request;
-  const res = {
-    status(code: number) { statusCode = code; return this; },
-    json(payload: unknown) { body = payload; return this; },
-  } as unknown as Response;
-  return {
-    req, res,
-    next: () => { nexted = true; },
-    result: () => ({ statusCode, body, nexted, user: (req as unknown as { user: unknown }).user }),
-  };
-}
 
 function rootServed(db: Database, publicUrl = 'http://localhost:3001') {
   const world = rootAuthOver(db, { publicUrl, open: openRoutesOf('root') });
@@ -148,30 +133,6 @@ describe('requireAuth on root', () => {
     expect((await root.ask('GET', '/api/me', one)).status).toBe(401);
     expect((await root.ask('GET', '/api/me', two)).status).toBe(401);
     expect((await root.ask('GET', '/api/me', theirs)).body).toEqual({ id: 'u2' });
-  });
-});
-
-describe('requireAdmin', () => {
-  const { auth } = rootAuthOver(memoryDatabase(), { open: openRoutesOf('root') });
-
-  it('refuses a signed-in non-admin with 403, not 401', async () => {
-    const c = fakeCall();
-    (c.req as unknown as { principal: unknown }).principal = auth.principalFor({ id: 'u1' });
-    auth.requireOperator('administer')(c.req, c.res, c.next);
-    expect(c.result().statusCode).toBe(403);
-  });
-
-  it('refuses when there is no user at all', async () => {
-    const c = fakeCall();
-    auth.requireOperator('administer')(c.req, c.res, c.next);
-    expect(c.result().statusCode).toBe(403);
-  });
-
-  it('admits an admin', async () => {
-    const c = fakeCall();
-    (c.req as unknown as { principal: unknown }).principal = auth.principalFor({ id: 'u1', roles: ['operator' as const] });
-    auth.requireOperator('administer')(c.req, c.res, c.next);
-    expect(c.result().nexted).toBe(true);
   });
 });
 
