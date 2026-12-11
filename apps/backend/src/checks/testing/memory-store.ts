@@ -86,6 +86,15 @@ export class MemoryChecksStore implements ChecksStore {
     this.records(collection).set(evalRecordKey(record.ownerId, record.id), copied(record));
   }
 
+  async moveEvalRecord<T extends EvalRecord & { status: string }>(collection: EvalCollection, from: readonly string[], next: T): Promise<boolean> {
+    const records = this.records(collection);
+    const key = evalRecordKey(next.ownerId, next.id);
+    const stored = records.get(key) as { status?: unknown } | undefined;
+    if (!stored || typeof stored.status !== 'string' || !from.includes(stored.status)) return false;
+    records.set(key, copied(next));
+    return true;
+  }
+
   async deleteEvalRecord(collection: EvalCollection, ownerId: string, id: string): Promise<void> {
     this.records(collection).delete(evalRecordKey(ownerId, id));
   }

@@ -7,7 +7,7 @@ export interface McpStore {
   saveConversation(conversation: Conversation): Promise<void>;
   getMcpRequests(ownerId: string, conversationId?: string): Promise<McpRequest[]>;
   getMcpRequest(ownerId: string, id: string): Promise<McpRequest | undefined>;
-  saveMcpRequest(request: McpRequest): Promise<void>;
+  moveMcpRequest(from: readonly McpRequest['status'][], next: McpRequest): Promise<boolean>;
 }
 
 export interface McpServerSummary {
@@ -95,10 +95,11 @@ export class McpService {
     }
 
     const stamp = this.now();
+    const enabled: McpRequest = { ...request, status: 'enabled', updatedAt: stamp };
+    const refused = await this.decide(ownerId, enabled);
+    if (refused) return refused;
     const saved: Conversation = { ...conversation, mcpServers: [...new Set([...(conversation.mcpServers ?? []), request.server])], updatedAt: stamp };
     await this.deps.store.saveConversation(saved);
-    const enabled: McpRequest = { ...request, status: 'enabled', updatedAt: stamp };
-    await this.deps.store.saveMcpRequest(enabled);
     return { ok: true, request: enabled, conversation: saved };
   }
 
@@ -106,7 +107,14 @@ export class McpService {
     const found = await this.open(ownerId, id);
     if (!('opened' in found)) return found;
     const dismissed: McpRequest = { ...found.opened, status: 'dismissed', updatedAt: this.now() };
-    await this.deps.store.saveMcpRequest(dismissed);
+    const refused = await this.decide(ownerId, dismissed);
+    if (refused) return refused;
     return { ok: true, request: dismissed };
+  }
+
+  private async decide(ownerId: string, next: McpRequest): Promise<McpDecision | undefined> {
+    if (await this.deps.store.moveMcpRequest(['requested'], next)) return undefined;
+    const now = await this.open(ownerId, next.id);
+    return 'opened' in now ? { ok: false, status: 409, error: 'This request was decided at the same moment; look again.' } : now;
   }
 }

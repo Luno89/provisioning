@@ -56,6 +56,27 @@ export function agentChangeServiceBehaviour(make: () => Promise<Database>): void
     });
   });
 
+  describe('a change decided twice at once', () => {
+    it.each([
+      { what: 'a prompt change accepted', change: prompt, decide: () => changes().accept('u1', 'c1'), done: () => savedPrompts },
+      { what: 'a procedure request handed over', change: request, decide: () => changes().handOver('u1', 'r1'), done: () => handed },
+    ])('carries out $what twice at once only once, refusing the second', async ({ change, decide, done }) => {
+      await db.checks.saveEvalRecord('evalAgentChanges', change());
+      const outcomes = await Promise.all([decide(), decide()]);
+      expect(done()).toHaveLength(1);
+      expect(outcomes.filter((outcome) => outcome.accepted)).toHaveLength(1);
+      expect(outcomes.find((outcome) => !outcome.accepted)).toMatchObject({ accepted: false, status: 409 });
+    });
+
+    it('does not hand over a request dismissed at the same moment', async () => {
+      await db.checks.saveEvalRecord('evalAgentChanges', request());
+      const [outcome, dismissed] = await Promise.all([changes().handOver('u1', 'r1'), changes().dismiss('u1', 'r1')]);
+      expect([outcome.accepted, dismissed].filter(Boolean)).toHaveLength(1);
+      expect(handed).toHaveLength(outcome.accepted ? 1 : 0);
+      expect((await db.checks.getEvalRecord<AgentChange>('evalAgentChanges', 'u1', 'r1'))?.status).toBe(outcome.accepted ? 'handed-over' : 'dismissed');
+    });
+  });
+
   describe('a procedure change request', () => {
     it('is handed to the agent builder with what should change and why, and remembers which conversation took it', async () => {
       await db.checks.saveEvalRecord('evalAgentChanges', request());

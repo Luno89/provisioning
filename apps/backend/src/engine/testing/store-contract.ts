@@ -668,6 +668,35 @@ export function engineStoreContract(make: () => Promise<EngineStore>): void {
       expect(await store.getActionProposal('owner-1', 'a1')).toEqual(proposal('a1', { createdAt: at(1), conversationId: 'chat-1', status: 'applied' }));
       expect(await store.getActionProposal('owner-2', 'a1')).toBeUndefined();
     });
+
+    it('moves an action proposal on only from a status named, for its owner only, so of two movers only one wins', async () => {
+      const store = await make();
+      await store.saveActionProposal(proposal('a1'));
+      const applying = proposal('a1', { status: 'applying', updatedAt: at(2) });
+      const moves = await Promise.all([store.moveActionProposal(['proposed', 'failed'], applying), store.moveActionProposal(['proposed', 'failed'], proposal('a1', { status: 'rejected' }))]);
+      expect(moves.filter(Boolean)).toHaveLength(1);
+      const winner = moves[0] ? applying : proposal('a1', { status: 'rejected' });
+      expect(await store.getActionProposal('owner-1', 'a1')).toEqual(winner);
+      expect(await store.moveActionProposal(['proposed'], proposal('a1', { status: 'applied' }))).toBe(false);
+      expect(await store.moveActionProposal([winner.status], proposal('a1', { ownerId: 'owner-2', status: 'applied' }))).toBe(false);
+      expect(await store.moveActionProposal(['proposed'], proposal('never'))).toBe(false);
+      expect(await store.getActionProposal('owner-1', 'never')).toBeUndefined();
+      expect(await store.getActionProposal('owner-1', 'a1')).toEqual(winner);
+    });
+
+    it('moves an MCP request on only from a status named, for its owner only, so of two movers only one wins', async () => {
+      const store = await make();
+      await store.saveMcpRequest(mcpRequest('r1'));
+      const enabled = mcpRequest('r1', { status: 'enabled', updatedAt: at(2) });
+      const dismissed = mcpRequest('r1', { status: 'dismissed', updatedAt: at(2) });
+      const moves = await Promise.all([store.moveMcpRequest(['requested'], enabled), store.moveMcpRequest(['requested'], dismissed)]);
+      expect(moves.filter(Boolean)).toHaveLength(1);
+      expect(await store.getMcpRequest('owner-1', 'r1')).toEqual(moves[0] ? enabled : dismissed);
+      await store.saveMcpRequest(mcpRequest('r2'));
+      expect(await store.moveMcpRequest(['requested'], mcpRequest('r2', { ownerId: 'owner-2', status: 'enabled' }))).toBe(false);
+      expect(await store.moveMcpRequest(['requested'], mcpRequest('never', { status: 'enabled' }))).toBe(false);
+      expect(await store.getMcpRequest('owner-1', 'r2')).toEqual(mcpRequest('r2'));
+    });
   });
 
   describe('published workspaces, MCP servers and workspace dependencies', () => {

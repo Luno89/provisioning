@@ -1,5 +1,5 @@
 import { sessionOf, type Tx } from '../platform/lib/transaction.js';
-import type { ActionProposal, McpRequest } from '@koala/harness-types';
+import type { ActionProposal, ActionStatus, McpRequest, McpRequestStatus } from '@koala/harness-types';
 import { type AreaStore, type Identified, fieldChanges, fromDoc } from '../platform/lib/collection.js';
 import { watchNudges, type Watching } from '../platform/lib/change-streams.js';
 import type { AuthoredExtension } from './lib/authored-extensions.js';
@@ -39,11 +39,13 @@ export interface EngineStore extends AreaStore {
   getMcpRequests(ownerId: string, conversationId?: string): Promise<McpRequest[]>;
   getMcpRequest(ownerId: string, id: string): Promise<McpRequest | undefined>;
   saveMcpRequest(request: McpRequest): Promise<void>;
+  moveMcpRequest(from: readonly McpRequestStatus[], next: McpRequest): Promise<boolean>;
   getMcpToolHints(ownerId: string): Promise<McpToolHint[]>;
   deleteMcpToolHint(ownerId: string, server: string, tool: string): Promise<void>;
   getActionProposals(ownerId: string, filter?: { conversationId?: string | undefined; treeId?: string | undefined }): Promise<ActionProposal[]>;
   getActionProposal(ownerId: string, id: string): Promise<ActionProposal | undefined>;
   saveActionProposal(proposal: ActionProposal): Promise<void>;
+  moveActionProposal(from: readonly ActionStatus[], next: ActionProposal): Promise<boolean>;
   getExtensionSettings(ownerId: string): Promise<ExtensionSettings | undefined>;
   getAuthoredExtensions(ownerId: string): Promise<AuthoredExtension[]>;
   saveAuthoredExtension(extension: AuthoredExtension): Promise<void>;
@@ -536,6 +538,12 @@ export class MongoEngineStore implements EngineStore {
     await this.actionProposals.replaceOne({ _id: id }, rest, { upsert: true });
   }
 
+  async moveActionProposal(from: readonly ActionStatus[], next: ActionProposal): Promise<boolean> {
+    const { _id: id, rest } = keyedDoc(next);
+    const moved = await this.actionProposals.replaceOne({ _id: id, ownerId: next.ownerId, status: { $in: [...from] } }, rest);
+    return moved.matchedCount === 1;
+  }
+
   async getExtensionSettings(ownerId: string): Promise<ExtensionSettings | undefined> {
     const doc = await this.extensionSettings.findOne({ _id: ownerId as never });
     if (!doc) return undefined;
@@ -579,6 +587,12 @@ export class MongoEngineStore implements EngineStore {
   async saveMcpRequest(request: McpRequest): Promise<void> {
     const { _id: id, rest } = keyedDoc(request);
     await this.mcpRequests.replaceOne({ _id: id }, rest, { upsert: true });
+  }
+
+  async moveMcpRequest(from: readonly McpRequestStatus[], next: McpRequest): Promise<boolean> {
+    const { _id: id, rest } = keyedDoc(next);
+    const moved = await this.mcpRequests.replaceOne({ _id: id, ownerId: next.ownerId, status: { $in: [...from] } }, rest);
+    return moved.matchedCount === 1;
   }
 
   async getProcedure(ownerId: string, id: string): Promise<ProcedureSource | undefined> {

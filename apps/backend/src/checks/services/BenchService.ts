@@ -8,16 +8,12 @@ import {
 } from '../lib/bench.js';
 import type { BenchIdleOutcome, LifecycleEvent } from '../../engine-host/temporal/contracts.js';
 import type { Level2Run } from './Level2Service.js';
+import type { ChecksStore } from '../store.js';
 import type { MemoryItem, PracticeTrial } from '../../memory/index.js';
 import { compareWithEarlier, type PromptChange, type PromptComparison, checksForNote, noteSubject } from '../../engine/index.js';
 
 export interface BenchStore {
-  checks: {
-    getBenchSettings(ownerId: string): Promise<BenchSettings | undefined>;
-    saveBenchSettings(ownerId: string, settings: BenchSettings): Promise<void>;
-    getBenchState(ownerId: string): Promise<BenchState | undefined>;
-    saveBenchState(state: BenchState): Promise<void>;
-  };
+  checks: Pick<ChecksStore, 'getBenchSettings' | 'saveBenchSettings' | 'getBenchState' | 'saveBenchState'>;
   accounts: {
     getUserById(id: string): Promise<{ space?: unknown; removal?: unknown } | undefined>;
   };

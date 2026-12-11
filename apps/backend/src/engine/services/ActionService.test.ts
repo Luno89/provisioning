@@ -64,6 +64,27 @@ describe('cards the person decides on', () => {
     expect(settled).toEqual([[OWNER, 'c1']]);
   });
 
+  it('carries out a card applied twice at once only once, refusing the second', async () => {
+    deployer.deployApp.mockResolvedValue({ id: 'wf-1' });
+    await db.engine.saveActionProposal(proposal({ params: { appType: 'qdrant', name: 'vectors', clusterId: 'k' } }));
+    const answers = await Promise.all([service().apply(OWNER, 'a1'), service().apply(OWNER, 'a1')]);
+    expect(deployer.deployApp).toHaveBeenCalledTimes(1);
+    expect(answers.filter((answer) => answer.ok)).toHaveLength(1);
+    const refused = answers.find((answer) => !answer.ok);
+    expect(refused).toMatchObject({ ok: false, status: 409 });
+    expect(refused && !refused.ok && refused.error).toMatch(/^This proposal is already (applying|applied)\.$/);
+  });
+
+  it('lets only one of an apply and a reject made at once decide the card', async () => {
+    deployer.deployApp.mockResolvedValue({ id: 'wf-1' });
+    await db.engine.saveActionProposal(proposal({ params: { appType: 'qdrant', name: 'vectors', clusterId: 'k' } }));
+    const [applied, rejected] = await Promise.all([service().apply(OWNER, 'a1'), service().reject(OWNER, 'a1')]);
+    expect([applied.ok, rejected.ok].filter(Boolean)).toHaveLength(1);
+    const stored = await db.engine.getActionProposal(OWNER, 'a1');
+    expect(stored?.status).toBe(applied.ok ? 'applied' : 'rejected');
+    expect(deployer.deployApp).toHaveBeenCalledTimes(applied.ok ? 1 : 0);
+  });
+
   it('deploys natively when the card names no strategy', async () => {
     deployer.deployApp.mockResolvedValue({ id: 'wf-1' });
     await db.engine.saveActionProposal(proposal({ params: { appType: 'qdrant', name: 'vectors', clusterId: 'k' } }));
