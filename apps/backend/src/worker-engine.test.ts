@@ -1,12 +1,13 @@
 import { generateKeyPairSync } from 'node:crypto';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { ProjectMetadata, PipelineRunMetadata } from './platform/index.js';
 import { DependencyStates, engineWorkerSettingsFrom } from './platform/index.js';
 import { clusterAccessFrom } from './infrastructure/index.js';
 import { dependencyStatesFor } from './platform/wiring/dependencies.js';
 import { memoryDatabase } from './platform/testing/memory-database.js';
 import { testDataDir } from './platform/testing/data-dir.js';
-import { testIdentityKey, testKeyEnv } from './platform/testing/keys.js';
-import { buildActivities, engineWorkerSetup } from './worker-engine.js';
+import { testIdentityKey, testKeyEnv, testKeys } from './platform/testing/keys.js';
+import { buildActivities, deployBuiltImage, engineWorkerSetup } from './worker-engine.js';
 
 const away = 'http://127.0.0.1:1';
 const rootKey = Buffer.from(String(generateKeyPairSync('ed25519').publicKey.export({ type: 'spki', format: 'pem' }))).toString('base64');
@@ -50,5 +51,51 @@ describe('building the engine worker\'s activities', () => {
     const states = dependencyStatesFor(settings);
     made.push(states);
     await expect(buildActivities(settings, states, memoryDatabase())).rejects.toThrow('the engine worker makes Gitea tokens, which carry the pod that made them: this worker runs as a process');
+  });
+});
+
+describe('deploying a release\'s built image, as the engine worker does', () => {
+  const project = { id: 'proj-1', name: 'notes', ownerId: 'u1', appType: 'gitapp', targetClusterId: 'machine-desk', createdAt: 'then' } as ProjectMetadata;
+  const run = { id: 'run-1', projectId: 'proj-1', commitSha: 'abc', ref: 'main', attempt: 1, status: 'succeeded', logFile: '/logs/run-1.log', startedAt: 'then', imageTag: 'registry.local/notes:abc' } as PipelineRunMetadata;
+
+  const world = async (start: () => Promise<unknown> = async () => ({})) => {
+    const db = memoryDatabase();
+    await db.projects.saveProject(project);
+    await db.releases.savePipelineRun(run);
+    const started: Array<{ workflowId: string; args: unknown[] }> = [];
+    const handedOver: string[] = [];
+    const deploy = deployBuiltImage({
+      db,
+      client: async () => ({ workflow: { start: vi.fn(async (_workflow: unknown, options: { workflowId: string; args: unknown[] }) => { await start(); started.push(options); }) } }) as never,
+      clusterById: async (id) => (id === 'machine-desk' ? { id, name: 'desk', status: 'healthy', machineId: 'desk', createdAt: 'then' } as never : undefined),
+      handOver: async (id) => { handedOver.push(id); return { clusterId: id, machine: { deviceId: 'desk' } } as never; },
+      logDir: testDataDir(),
+      masterKey: testKeys('image-deploy').data,
+      toolCalling: { decide: async () => ({}) } as never,
+    });
+    return { db, deploy, started, handedOver };
+  };
+
+  it('refuses, naming what is gone, when the project or its build no longer exists', async () => {
+    const { deploy, started } = await world();
+    await expect(deploy('proj-gone', 'run-1')).rejects.toThrow('the project proj-gone is gone');
+    await expect(deploy('proj-1', 'run-gone')).rejects.toThrow('the build run-gone is gone');
+    expect(started).toEqual([]);
+  });
+
+  it('starts the build\'s image on the project\'s cluster, handing that cluster over, and marks the build promoted to that deployment', async () => {
+    const { db, deploy, started, handedOver } = await world();
+    const { workflowId } = await deploy('proj-1', 'run-1');
+    expect(handedOver).toEqual(['machine-desk']);
+    expect(started.map((one) => one.workflowId)).toEqual([workflowId]);
+    expect(started[0]!.args[0]).toMatchObject({ clusterId: 'machine-desk', machine: { deviceId: 'desk' } });
+    const [deployment] = await db.infrastructure.getDeployments();
+    expect(deployment).toMatchObject({ name: 'notes', ownerId: 'u1', gitappProjectId: 'proj-1', webRepo: 'registry.local/notes', webTag: 'abc', temporalWorkflowId: workflowId });
+    expect((await db.releases.getPipelineRuns()).find((one) => one.id === 'run-1')?.deploymentId).toBe(deployment!.id);
+  });
+
+  it('answers with Temporal\'s state when Temporal cannot take the start yet, rather than saying it deployed', async () => {
+    const { deploy } = await world(async () => { throw Object.assign(new Error('connect ECONNREFUSED 10.43.0.9:7233'), { code: 'ECONNREFUSED' }); });
+    await expect(deploy('proj-1', 'run-1')).rejects.toMatchObject({ status: 503, dependency: 'temporal' });
   });
 });

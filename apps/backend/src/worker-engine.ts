@@ -31,6 +31,8 @@ import { releaseHowOf, projectChoicesPatch, type ClientImport } from './releases
 import { ODOO_RELEASE_ADAPTER } from './extensions/odoo/release-adapter.js';
 import { syncVaultFromProject } from './extensions/releases/vault-sync.js';
 import { deploySettledOn } from './extensions/releases/deploy-ending.js';
+import type { ImageDeploys } from './extensions/releases/operations/handlers.js';
+import type { Client } from '@temporalio/client';
 import { provisionPiecesOn } from './extensions/provision/pieces.js';
 import { Context as ActivityContext } from '@temporalio/activity';
 import { createCheckProgressActivity, createCheckRunActivities } from './activities/CheckRunActivities.js';
@@ -69,6 +71,26 @@ import type { WorkflowStarter } from './engine-host/registries/run-starter.js';
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
 const logger = createWorkerLogger('engine-worker');
+
+type BuildDeploy = Parameters<typeof deployProjectBuild>[0];
+
+export interface BuiltImageDeps extends Omit<BuildDeploy, 'jobs'> {
+  client: () => Promise<Pick<Client, 'workflow'>>;
+  logDir: string;
+}
+
+export function deployBuiltImage(deps: BuiltImageDeps): ImageDeploys['deploy'] {
+  return async (projectId, pipelineRunId) => {
+    const project = (await deps.db.projects.getProjects()).find((entry) => entry.id === projectId);
+    const run = (await deps.db.releases.getPipelineRuns()).find((entry) => entry.id === pipelineRunId);
+    if (!project || !run) throw new Error(project ? `the build ${pipelineRunId} is gone` : `the project ${projectId} is gone`);
+    const client = await deps.client();
+    const jobs = new AppJobs({ db: deps.db, client: () => client, handOver: deps.handOver, clusterById: deps.clusterById, logDir: deps.logDir, told: () => undefined });
+    const started = await deployProjectBuild({ db: deps.db, jobs, masterKey: deps.masterKey, clusterById: deps.clusterById, handOver: deps.handOver, toolCalling: deps.toolCalling }, project, run);
+    if (started.waiting) throw new DependencyDownError('temporal', started.waiting.since, started.waiting.reason);
+    return { workflowId: started.workflowId };
+  };
+}
 
 export async function buildActivities(settings: EngineWorkerSettings, dependencies: DependencyStates, db: Database = createDatabase({ mongo: settings.mongo, dataKey: settings.keys.data })) {
   const { keys, tenant } = settings;
@@ -196,18 +218,10 @@ export async function buildActivities(settings: EngineWorkerSettings, dependenci
       releases: { list: (ownerId, projectId) => db.releases.getOdooReleases(ownerId, projectId), save: (release) => db.releases.saveOdooRelease(release) },
       browserTests: (request) => releaseBrowser.ReleaseBrowserTestsActivity(request),
       images: {
-        deploy: async (projectId, pipelineRunId) => {
-          const project = (await db.projects.getProjects()).find((entry) => entry.id === projectId);
-          const run = (await db.releases.getPipelineRuns()).find((entry) => entry.id === pipelineRunId);
-          if (!project || !run) throw new Error(project ? `the build ${pipelineRunId} is gone` : `the project ${projectId} is gone`);
-          const client = await getTemporalClient();
-          const clusterById = (id: string) => clusterService.getByIdUnscoped(id);
-          const handOver = (id: string) => clusterService.access.handOver(id);
-          const jobs = new AppJobs({ db, client: () => client, handOver, clusterById, logDir: path.join(settings.dataDir, 'logs'), told: () => undefined });
-          const started = await deployProjectBuild({ db, jobs, masterKey: keys.data, clusterById, handOver, toolCalling }, project, run);
-          if (started.waiting) throw new DependencyDownError('temporal', started.waiting.since, started.waiting.reason);
-          return { workflowId: started.workflowId };
-        },
+        deploy: deployBuiltImage({
+          db, client: getTemporalClient, masterKey: keys.data, toolCalling, logDir: path.join(settings.dataDir, 'logs'),
+          clusterById: (id) => clusterService.getByIdUnscoped(id), handOver: (id) => clusterService.access.handOver(id),
+        }),
         settled: deploySettledOn(getTemporalClient),
       },
     },
