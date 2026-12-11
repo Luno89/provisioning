@@ -32,8 +32,9 @@ import { vpsCatalogRouter } from '../routes/vps-catalog.js';
 import { workerRouter } from '../routes/worker.js';
 import { serverOrdersRouter, type ProofAsked } from '../routes/server-orders.js';
 import { ServerOrderService } from '../services/ServerOrderService.js';
-import { rootNodeWorkflowId } from '../lib/server-orders.js';
-import { backupsAgainSignal, RootNodeWorkflow } from '../../workflows/RootNodeWorkflow.js';
+import { orderStartOf, rootNodeWorkflowId } from '../lib/server-orders.js';
+import { generateSshKeypair } from '../lib/ssh-keypair.js';
+import { backupsAgainSignal, keyInstalledSignal, RootNodeWorkflow } from '../../workflows/RootNodeWorkflow.js';
 import type { Mounts } from '../../platform/index.js';
 import { QUEUES } from '../../platform/index.js';
 
@@ -94,7 +95,7 @@ export function wireInfrastructure(deps: InfrastructureWiringDeps): void {
       await (await getTemporalClient()).workflow.start(RootNodeWorkflow, {
         workflowId,
         taskQueue: QUEUES.host,
-        args: [order.id],
+        args: [order.id, orderStartOf(order)],
         ...startedFor(order.ownerId),
       });
       return workflowId;
@@ -102,9 +103,10 @@ export function wireInfrastructure(deps: InfrastructureWiringDeps): void {
     stopFollowing: async (workflowId) => {
       await (await getTemporalClient()).workflow.getHandle(workflowId).cancel();
     },
-    askBackupsAgain: async (workflowId) => {
-      await (await getTemporalClient()).workflow.getHandle(workflowId).signal(backupsAgainSignal);
+    signalOrder: async (workflowId, signal) => {
+      await (await getTemporalClient()).workflow.getHandle(workflowId).signal(signal === 'keyInstalled' ? keyInstalledSignal : backupsAgainSignal);
     },
+    makeKeypair: (comment) => generateSshKeypair(comment),
   });
   tenant.use('/api/server-orders', serverOrdersRouter({ serverOrders, operatorOnly: deps.operatorOnly, confirmed: deps.confirmed }));
   tenant.use('/api/temporal', temporalRouter({ temporalBridge: deps.temporalBridge }));

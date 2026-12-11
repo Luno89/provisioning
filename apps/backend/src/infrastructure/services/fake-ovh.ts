@@ -22,6 +22,7 @@ export interface FakeOvhState {
   rebuilt: { serviceName: string; body: Record<string, unknown> }[];
   calls: string[];
   reverses: Record<string, string>;
+  addresses: string[];
   reverseRefusal?: { status: number; message: string } | undefined;
   me: { nichandle: string; ovhSubsidiary: string; currency: { code: string } };
 }
@@ -52,6 +53,7 @@ export function fakeOvh(overrides: Partial<FakeOvhState> = {}): { fetch: FetchLi
     rebuilt: [],
     calls: [],
     reverses: {},
+    addresses: ['203.0.113.7'],
     me: { nichandle: 'ab12345-ovh', ovhSubsidiary: 'AU', currency: { code: 'AUD' } },
     ...overrides,
   };
@@ -169,11 +171,11 @@ export function fakeOvh(overrides: Partial<FakeOvhState> = {}): { fetch: FetchLi
     if (method === 'GET' && /^\/vps\/[^/]+\/ips$/.test(path)) return json(['2001:db8::1', '203.0.113.7']);
     if (method === 'GET' && path === '/ip') {
       const asked = url.searchParams.get('ip');
-      return json(asked === '203.0.113.7' ? ['203.0.113.7/32'] : asked === '2001:db8::1' ? ['2001:db8::/64'] : []);
+      return json(asked && state.addresses.includes(asked) ? [`${asked}/32`] : asked === '2001:db8::1' ? ['2001:db8::/64'] : []);
     }
     if ((match = /^\/ip\/([^/]+)\/reverse(?:\/([^/]+))?$/.exec(path))) {
       const block = decodeURIComponent(match[1]!);
-      if (block !== '203.0.113.7/32' && block !== '2001:db8::/64') return json({ message: `The requested object (ip = ${block}) does not exist` }, 404);
+      if (!state.addresses.some((address) => block === `${address}/32`) && block !== '2001:db8::/64') return json({ message: `The requested object (ip = ${block}) does not exist` }, 404);
       const address = match[2] ? decodeURIComponent(match[2]) : undefined;
       if (method === 'GET' && address) {
         const reverse = state.reverses[address];

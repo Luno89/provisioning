@@ -39,4 +39,9 @@ describe('root\'s mail on its order', () => {
     render(<ServerOrderMail order={order({ reverseDns: { ip: '203.0.113.7', name: 'mail.nowrinkles.dev', state: 'refused', said: 'the reverse DNS of 203.0.113.7 is not set: OVHcloud answered 403; set the reverse DNS (PTR) of 203.0.113.7 to mail.nowrinkles.dev in OVHcloud\'s control panel', at: 'x' } })} />)
     expect(screen.getByTestId('server-order-reverse-dns')).toHaveTextContent(/set the reverse DNS \(PTR\) of 203\.0\.113\.7 to mail\.nowrinkles\.dev in OVHcloud's control panel/)
   })
+
+  it('says when the reverse DNS is the person\'s to ask for, with the exact record', () => {
+    render(<ServerOrderMail order={order({ reverseDns: { ip: '51.68.10.20', name: 'mail.nowrinkles.dev', state: 'yours', said: 'the reverse DNS of 51.68.10.20 is yours to set: ask whoever provides 51.68.10.20 (its control panel or support) for the record 20.10.68.51.in-addr.arpa. PTR mail.nowrinkles.dev.', at: 'x' } })} />)
+    expect(screen.getByTestId('server-order-reverse-dns')).toHaveTextContent('Reverse DNS (yours to set): the reverse DNS of 51.68.10.20 is yours to set: ask whoever provides 51.68.10.20 (its control panel or support) for the record 20.10.68.51.in-addr.arpa. PTR mail.nowrinkles.dev.')
+  })
 })

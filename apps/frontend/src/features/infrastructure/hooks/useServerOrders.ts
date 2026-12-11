@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  askBackupsAgain, buyServer, cancelServerOrder, checkZones, downloadRecoveryKit, getServerOrder, listRootSignInProviders, listServerOrders, quoteServer, serverOrderKeys,
-  type QuoteAsk, type ServerOrder,
+  askBackupsAgain, buyServer, sayKeyInstalled, takeOverServer, cancelServerOrder, checkZones, downloadRecoveryKit, getServerOrder, listRootSignInProviders, listServerOrders, quoteServer, serverOrderKeys,
+  type QuoteAsk, type ServerOrder, type TakeOverAsk,
 } from '../api/server-orders'
 import { credentialKeys, listDnsProviders } from '../api/credentials'
 import { saveTextFile, stillWorking } from '../lib/server-order-progress'
@@ -35,6 +35,8 @@ function useOrderChange<A>(run: (arg: A) => Promise<ServerOrder>) {
 
 export const useQuoteServer = () => useOrderChange((ask: QuoteAsk) => quoteServer(ask))
 export const useBuyServer = () => useOrderChange(({ id, total }: { id: string; total: number }) => buyServer(id, total))
+export const useTakeOverServer = () => useOrderChange((ask: TakeOverAsk) => takeOverServer(ask))
+export const useKeyInstalled = () => useOrderChange((id: string) => sayKeyInstalled(id))
 export const useCancelServerOrder = () => useOrderChange((id: string) => cancelServerOrder(id))
 
 export function useZoneChecks(zones: readonly string[]) {

@@ -44,7 +44,7 @@ export { heardPatch, openedRecord, pieceHeard, pieceResultOf, pieceProgress, pie
 export type { HeardPatch, PieceChange, Provisioned, Provisioner, ProvisioningRecord, ProvisioningRecords, ProvisionPieceInput, ProvisionPieceResult, ProvisionRunInput, Recorded, StartDecision } from './lib/provisioning.js';
 export { serviceNameFor, usableServiceName } from './lib/service-name.js';
 export { bootstrapScript, KOALA_REPOSITORY, READY_MARK, redacted, setupCodeFrom } from './lib/server-orders.js';
-export type { ServerOrder, ServerOrderState } from './lib/server-orders.js';
+export type { OrderStart, ServerOrder, ServerOrderState } from './lib/server-orders.js';
 export { generateSshKeypair } from './lib/ssh-keypair.js';
 export { ovhSubsidiaryOf, vpsCatalogAdapters } from './lib/vps-catalog/adapters.js';
 export { serveHealth } from './lib/worker-health.js';

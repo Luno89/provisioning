@@ -131,12 +131,12 @@ describe('setting up root\'s backups as part of its order', () => {
 
   it('tries again on the person\'s ask only while backups wait on them, and says it is trying', async () => {
     const asked: string[] = [];
-    const asking = new ServerOrderService({ store: db.infrastructure, dataKey: KEY, credentials: { ovhAccountOf: async () => undefined, dnsCredentialsOf: async () => undefined }, askBackupsAgain: async (workflowId) => { asked.push(workflowId); } });
+    const asking = new ServerOrderService({ store: db.infrastructure, dataKey: KEY, credentials: { ovhAccountOf: async () => undefined, dnsCredentialsOf: async () => undefined }, signalOrder: async (workflowId, signal) => { asked.push(`${signal} ${workflowId}`); } });
     await expect(asking.backupsAgain('op', 'order-1')).rejects.toMatchObject({ status: 409 });
     await db.infrastructure.patchServerOrder('order-1', { workflowId: 'root-node-order-1', backups: { state: 'waiting', said: 'no Public Cloud project', at: 'x' } });
     await expect(asking.backupsAgain('someone-else', 'order-1')).rejects.toMatchObject({ status: 404 });
     expect((await asking.backupsAgain('op', 'order-1')).backups).toMatchObject({ state: 'making', said: containing('again') });
-    expect(asked).toEqual(['root-node-order-1']);
+    expect(asked).toEqual(['backupsAgain root-node-order-1']);
   });
 });
 

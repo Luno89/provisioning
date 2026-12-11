@@ -12,6 +12,8 @@ export type ServerOrderState =
   | 'waiting-check'
   | 'delivering'
   | 'installing-key'
+  | 'waiting-key'
+  | 'checking-server'
   | 'waiting-ssh'
   | 'dns'
   | 'waiting-release'
@@ -36,15 +38,24 @@ export interface ServerQuote {
   contracts: { name: string; url: string }[];
 }
 
+export type OrderStart = 'buy' | 'take-over';
+
+export interface ServerTakeOver {
+  address: string;
+  hostKey?: string | undefined;
+  checkedAt?: string | undefined;
+}
+
 export interface ServerOrder {
   id: string;
   ownerId: string;
   provider: 'ovh';
   purpose: 'root';
-  subsidiary: string;
-  planCode: string;
-  planLabel: string;
-  datacenter: string;
+  takeOver?: ServerTakeOver | undefined;
+  subsidiary?: string | undefined;
+  planCode?: string | undefined;
+  planLabel?: string | undefined;
+  datacenter?: string | undefined;
   domain: string;
   ingressDomain: string;
   acmeEmail: string;
@@ -52,8 +63,8 @@ export interface ServerOrder {
   signIn?: RootSignInChoice[] | undefined;
   signInEnv?: string | undefined;
   cartId?: string | undefined;
-  quote: ServerQuote;
-  quotedAt: string;
+  quote?: ServerQuote | undefined;
+  quotedAt?: string | undefined;
   orderId?: number | undefined;
   boughtAt?: string | undefined;
   serviceName?: string | undefined;
@@ -93,7 +104,7 @@ export function withoutOrderSecrets(value: unknown): unknown {
 
 export const rootNodeWorkflowId = (orderId: string): string => `root-node-${orderId}`;
 
-export const FOLLOWING: readonly ServerOrderState[] = ['bought', 'paying', 'waiting-check', 'delivering', 'installing-key', 'waiting-ssh', 'dns', 'waiting-release', 'bootstrapping'];
+export const FOLLOWING: readonly ServerOrderState[] = ['bought', 'paying', 'waiting-check', 'delivering', 'installing-key', 'waiting-key', 'checking-server', 'waiting-ssh', 'dns', 'waiting-release', 'bootstrapping'];
 
 export const STATE_SAID: Record<ServerOrderState, string> = {
   quoted: 'Priced, waiting for you to buy or cancel',
@@ -103,6 +114,8 @@ export const STATE_SAID: Record<ServerOrderState, string> = {
   'waiting-check': 'Waiting for OVHcloud to check the order (a first order can take 24–48 hours, and OVHcloud may email you for documents)',
   delivering: 'OVHcloud is delivering the server',
   'installing-key': 'Reinstalling the server with AlmaLinux 10 and Koala\'s SSH key',
+  'waiting-key': 'Waiting for you to run the command below on the server as root, then press "I ran it"',
+  'checking-server': 'Signing in to the server with Koala\'s key and checking it',
   'waiting-ssh': 'Waiting for the server to answer on SSH',
   dns: 'Pointing the domains at the server',
   'waiting-release': 'Waiting for a signed Koala release to install',
@@ -370,3 +383,56 @@ export const ROOT_BACKEND_ENV = `${ROOT_REPO_DIR}/apps/backend/.env`;
 export const irreplaceableReadCommand = (names: readonly string[]): string => `grep -E '^(${names.join('|')})=' ${shellQuote(ROOT_BACKEND_ENV)}`;
 
 export const recoveryKitFileName =(domain: string, madeAt: string): string => `koala-recovery-kit-${domain}-${madeAt.slice(0, 10)}.json`;
+
+export const orderStartOf = (order: Pick<ServerOrder, 'takeOver'>): OrderStart => (order.takeOver ? 'take-over' : 'buy');
+
+const authorizedKeyLine = (publicKey: string): string => {
+  const line = publicKey.trim();
+  if (!/^ssh-ed25519 [A-Za-z0-9+/=]+ [A-Za-z0-9._-]+$/.test(line)) throw new Error('the order\'s public key is not one ed25519 key line');
+  return line;
+};
+
+export function keyInstallCommand(publicKey: string): string {
+  const line = shellQuote(authorizedKeyLine(publicKey));
+  return `install -d -m 700 /root/.ssh && touch /root/.ssh/authorized_keys && chmod 600 /root/.ssh/authorized_keys && { grep -qxF ${line} /root/.ssh/authorized_keys || echo ${line} >> /root/.ssh/authorized_keys; } && { ! command -v restorecon >/dev/null || restorecon -R /root/.ssh; }`;
+}
+
+export const TAKE_OVER_MARK = 'KOALA-TAKE-OVER';
+
+export const takeOverCheckScript = [
+  `echo "${TAKE_OVER_MARK} uid $(id -u)"`,
+  `. /etc/os-release && echo "${TAKE_OVER_MARK} os $ID $VERSION_ID $PRETTY_NAME"`,
+  `ip -o -4 addr show | awk '{print "${TAKE_OVER_MARK} address " $4}'`,
+  `echo "${TAKE_OVER_MARK} hostkey $(cut -d' ' -f1,2 /etc/ssh/ssh_host_ed25519_key.pub)"`,
+].join('\n');
+
+export type TakeOverCheck = { hostKey: string } | { problem: string };
+
+const ranItAgain = 'then press "I ran it" again';
+
+export function takeOverCheckOf(lines: readonly string[], code: number, address: string): TakeOverCheck {
+  const marked = (kind: string): string[] => lines.flatMap((line) => {
+    const found = new RegExp(`^${TAKE_OVER_MARK} ${kind} (.*)$`).exec(line.trim());
+    return found ? [found[1]!.trim()] : [];
+  });
+  const uid = marked('uid')[0];
+  if (uid === undefined) {
+    const said = lines.map((line) => line.trim()).filter(Boolean).at(-1);
+    return { problem: `Koala could not sign in to ${address} as root with its key${said ? ` (ssh said: ${said})` : ` (ssh ended with ${code})`}. Run the command below on the server as root, make sure its SSH server lets root sign in with a key and answers on port 22 from the internet, ${ranItAgain}.` };
+  }
+  if (uid !== '0') return { problem: `Koala signed in to ${address} but not as root (user id ${uid}). Run the command as root (sudo -i first), ${ranItAgain}.` };
+  const [id = '', version = '', ...pretty] = (marked('os')[0] ?? '').split(' ');
+  if (id !== 'almalinux' || !/^10(\.|$)/.test(version)) {
+    return { problem: `${address} runs ${pretty.join(' ') || 'an operating system Koala could not read'}, and root runs on ${ROOT_OS}. Koala wipes nothing: reinstall the server with ${ROOT_OS} yourself (your provider's control panel offers it), run the command again, ${ranItAgain}.` };
+  }
+  const addresses = marked('address').map((cidr) => cidr.split('/')[0]!);
+  if (!addresses.includes(address)) {
+    return { problem: `Koala reached a server at ${address}, but that server does not hold ${address} itself (its addresses: ${addresses.join(', ') || 'none'}). Koala takes over only the server whose public address is its own; name that server's own address, or one whose provider puts the public address on it.` };
+  }
+  const hostKey = marked('hostkey')[0];
+  if (!hostKey || !/^ssh-ed25519 [A-Za-z0-9+/=]+$/.test(hostKey)) return { problem: `${address} has no ed25519 host key in /etc/ssh/ssh_host_ed25519_key.pub; run ssh-keygen -A on it as root, ${ranItAgain}.` };
+  return { hostKey };
+}
+
+export const takeOverStoppedSaid = (address: string, publicKey: string | undefined): string =>
+  `Koala's key stays in /root/.ssh/authorized_keys on ${address}${publicKey ? ` (the line ending ${publicKey.trim().split(' ').at(-1)})` : ''}; delete that line to take it out.`;

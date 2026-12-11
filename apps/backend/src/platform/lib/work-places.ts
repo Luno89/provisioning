@@ -28,7 +28,7 @@ export const HOST_ACTIVITIES: Record<'root' | 'instance', readonly string[]> = {
   ],
   instance: [
     'ServerOrderFollowActivity', 'ServerOrderRebuildActivity', 'ServerOrderSshActivity', 'ServerOrderDnsActivity', 'ServerOrderReleaseActivity',
-    'ServerOrderBootstrapActivity', 'ServerOrderBackupsActivity', 'ServerOrderRecoveryKitActivity', 'ServerOrderReverseDnsActivity', 'ServerOrderMailCheckActivity', 'ServerOrderStoppedActivity', 'ServerOrderFailedActivity',
+    'ServerOrderTakeOverActivity', 'ServerOrderBootstrapActivity', 'ServerOrderBackupsActivity', 'ServerOrderRecoveryKitActivity', 'ServerOrderReverseDnsActivity', 'ServerOrderMailCheckActivity', 'ServerOrderStoppedActivity', 'ServerOrderFailedActivity',
   ],
 };
 

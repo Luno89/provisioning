@@ -1,4 +1,4 @@
-export type ReverseDnsState = 'set' | 'already' | 'waiting' | 'refused';
+export type ReverseDnsState = 'set' | 'already' | 'waiting' | 'refused' | 'yours';
 
 export interface ServerReverseDns {
   ip: string;
@@ -27,11 +27,16 @@ export const forwardNotSeen = (ovhMessage: string): boolean => /resolv|does not 
 export const reverseDnsByHand = (ip: string, name: string): string =>
   `set the reverse DNS (PTR) of ${ip} to ${name} in OVHcloud's control panel (the address's "Modify the reverse path"); many mailbox providers refuse mail from an address without it`;
 
+export function ptrRecordOf(ip: string, name: string): string {
+  return `${ip.split('.').reverse().join('.')}.in-addr.arpa. PTR ${ptrValue(name)}`;
+}
+
 export function reverseDnsSaid(state: ReverseDnsState, ip: string, name: string, why?: string): string {
   switch (state) {
     case 'set': return `OVHcloud set the reverse DNS of ${ip} to ${name}`;
     case 'already': return `the reverse DNS of ${ip} is already ${name}`;
     case 'waiting': return `waiting for OVHcloud to see ${name} point at ${ip} before it sets the reverse DNS${why ? ` (${why})` : ''}`;
     case 'refused': return `the reverse DNS of ${ip} is not set${why ? `: ${why}` : ''}; ${reverseDnsByHand(ip, name)}`;
+    case 'yours': return `the reverse DNS of ${ip} is yours to set${why ? ` (${why})` : ''}: ask whoever provides ${ip} (its control panel or support) for the record ${ptrRecordOf(ip, name)}; many mailbox providers refuse mail from an address without it`;
   }
 }

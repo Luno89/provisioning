@@ -3,6 +3,7 @@ import { FOLLOWED, type ServerOrder } from '../api/server-orders'
 type Progress = Pick<ServerOrder, 'state' | 'recoveryKit'> & { backups?: Pick<NonNullable<ServerOrder['backups']>, 'state'> }
 
 export function stillWorking(order: Progress): boolean {
+  if (order.state === 'waiting-key') return false
   if (FOLLOWED.includes(order.state)) return true
   if (order.state !== 'ready' || !order.backups) return false
   if (order.backups.state === 'making') return true

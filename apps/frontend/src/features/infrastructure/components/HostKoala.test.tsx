@@ -19,6 +19,8 @@ vi.mock('../api/server-orders', async (importOriginal) => ({
   revealSshKey: vi.fn(),
   downloadRecoveryKit: vi.fn(),
   askBackupsAgain: vi.fn(),
+  takeOverServer: vi.fn(),
+  sayKeyInstalled: vi.fn(),
   checkZones: vi.fn(),
   listRootSignInProviders: vi.fn(),
 }))
@@ -124,6 +126,48 @@ describe('a bought server', () => {
   })
 })
 
+describe('a server taken over', () => {
+  const COMMAND = "install -d -m 700 /root/.ssh && touch /root/.ssh/authorized_keys && echo 'ssh-ed25519 AAAAC3Nza koala-root-o1' >> /root/.ssh/authorized_keys"
+  const { planCode: _plan, planLabel: _label, datacenter: _datacenter, subsidiary: _subsidiary, quote: _quote, quotedAt: _quotedAt, ...unbought } = order
+  const waiting: ordersApi.ServerOrder = {
+    ...unbought,
+    state: 'waiting-key', said: 'Waiting for you to run the command below on the server as root, then press "I ran it"', ip: '51.68.10.20', hasSshKey: true,
+    takeOver: { address: '51.68.10.20', command: COMMAND },
+  }
+
+  it('shows the one command to run on the server as root, and checks the server when the person says they ran it', async () => {
+    const checking = { ...waiting, state: 'checking-server' as const, said: 'Signing in to the server with Koala\'s key and checking it' }
+    vi.mocked(ordersApi.getServerOrder).mockResolvedValueOnce(waiting).mockResolvedValue(checking)
+    vi.mocked(ordersApi.sayKeyInstalled).mockResolvedValue(checking)
+    wrap(<OrderDetail id="o1" />)
+    expect((await screen.findByTestId('take-over-command')).textContent).toBe(COMMAND)
+    expect(screen.getByTestId('server-order').textContent).toContain('51.68.10.20')
+    fireEvent.click(screen.getByRole('button', { name: 'I ran it' }))
+    await waitFor(() => expect(ordersApi.sayKeyInstalled).toHaveBeenCalledWith('o1'))
+    expect(await screen.findByText(/Signing in to the server with Koala's key/)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'I ran it' })).toBeNull()
+    expect(screen.queryByTestId('take-over-command')).toBeNull()
+  })
+
+  it('says why the server was refused and lets the person say they ran it again', async () => {
+    vi.mocked(ordersApi.getServerOrder).mockResolvedValue({ ...waiting, said: '51.68.10.20 runs Ubuntu 24.04.1 LTS, and root runs on AlmaLinux 10. Koala wipes nothing: reinstall the server with AlmaLinux 10 yourself, run the command again, then press "I ran it" again.' })
+    vi.mocked(ordersApi.sayKeyInstalled).mockRejectedValue(Object.assign(new Error('refused'), { response: { status: 409, data: { error: 'This order is signing in to the server, not waiting for the command on the server.' } } }))
+    wrap(<OrderDetail id="o1" />)
+    expect(await screen.findByText(/runs Ubuntu 24\.04\.1 LTS/)).toBeTruthy()
+    expect(screen.getByTestId('take-over-command').textContent).toBe(COMMAND)
+    fireEvent.click(screen.getByRole('button', { name: 'I ran it' }))
+    expect(await screen.findByText('This order is signing in to the server, not waiting for the command on the server.')).toBeTruthy()
+  })
+
+  it('names a taken-over server by its address, with no OVHcloud order', async () => {
+    vi.mocked(ordersApi.getServerOrder).mockResolvedValue({ ...waiting, state: 'dns', said: 'Pointing the domains at the server', takeOver: { address: '51.68.10.20', hostKey: 'ssh-ed25519 AAAAC3HOST' } })
+    wrap(<OrderDetail id="o1" />)
+    expect(await screen.findByText('Your server at 51.68.10.20 · nowrinkles.dev')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'I ran it' })).toBeNull()
+    expect(screen.queryByText(/OVHcloud order/)).toBeNull()
+  })
+})
+
 describe('root\'s backups and recovery kit', () => {
   const ready: ordersApi.ServerOrder = {
     ...order, state: 'ready', said: 'Root is running at https://app.nowrinkles.dev, on v2026.12.10.', ip: '203.0.113.7',
@@ -205,6 +249,33 @@ describe('the page', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Price it' }))
     await waitFor(() => expect(ordersApi.quoteServer).toHaveBeenCalledWith({ planCode: 'vps-2027-model2', planLabel: 'VPS-2 2027', datacenter: 'SYD', domain: 'nowrinkles.dev', ingressDomain: 'nowrinkles.app', acmeEmail: 'me@example.com' }))
     expect(ordersApi.buyServer).not.toHaveBeenCalled()
+  })
+
+  it('takes over a server the person names instead of buying one, with the same domains, email and sign-in', async () => {
+    await withTypingSettled(async (typingSettled) => {
+      vi.mocked(ordersApi.listServerOrders).mockResolvedValue([])
+      vi.mocked(vpsApi.getVpsCatalog).mockResolvedValue({ offers: [], sources: [], fetchedAt: 'x' })
+      const taken: ordersApi.ServerOrder = { ...order, state: 'waiting-key', said: 'Waiting', takeOver: { address: '51.68.10.20', command: 'install' } }
+      vi.mocked(ordersApi.takeOverServer).mockResolvedValue(taken)
+      vi.mocked(ordersApi.getServerOrder).mockResolvedValue(taken)
+      wrap(<HostKoala />)
+      fireEvent.click(screen.getByRole('radio', { name: /Take over a server you have/ }))
+      expect(document.getElementById('host-koala-plan')).toBeNull()
+      expect(screen.queryByRole('button', { name: 'Price it' })).toBeNull()
+      const takeOver = screen.getByRole('button', { name: 'Take it over' }) as HTMLButtonElement
+      expect(takeOver.disabled).toBe(true)
+      await typingSettled(() => {
+        fireEvent.change(document.getElementById('host-koala-address')!, { target: { value: '51.68.10.20' } })
+        fireEvent.change(document.getElementById('host-koala-domain')!, { target: { value: 'nowrinkles.dev' } })
+        fireEvent.change(document.getElementById('host-koala-ingress')!, { target: { value: 'nowrinkles.app' } })
+        fireEvent.change(document.getElementById('host-koala-email')!, { target: { value: 'me@example.com' } })
+      })
+      expect(screen.getByText(/Nothing on the server is wiped/)).toBeTruthy()
+      fireEvent.click(takeOver)
+      await waitFor(() => expect(ordersApi.takeOverServer).toHaveBeenCalledWith({ address: '51.68.10.20', domain: 'nowrinkles.dev', ingressDomain: 'nowrinkles.app', acmeEmail: 'me@example.com' }))
+      expect(ordersApi.quoteServer).not.toHaveBeenCalled()
+      expect(await screen.findByTestId('server-order')).toBeTruthy()
+    })
   })
 
   it('asks who serves both domains\' DNS once the operator stops typing, and shows each zone\'s provider', async () => {

@@ -60,7 +60,7 @@ export function serverOrderBehaviour(database: () => Promise<Database>): void {
     it('prices a cart with the plan, the datacenter, AlmaLinux 10 and every mandatory option, and buys nothing', async () => {
       const order = await service.quote('op', ASK);
       expect(order).toMatchObject({ state: 'quoted', subsidiary: 'AU', quote: { currency: 'AUD', withTax: 15.4, monthly: 14, setupFee: 0 }, hasSetupCode: false, hasSshKey: false });
-      expect(order.quote.contracts).toEqual([{ name: 'General Terms of Service', url: 'https://example.ovh/terms.pdf' }]);
+      expect(order.quote?.contracts).toEqual([{ name: 'General Terms of Service', url: 'https://example.ovh/terms.pdf' }]);
       expect(ovh.state.calls).toEqual(arrayWith([
         'POST /order/cart', 'POST /order/cart/cart-1/assign', 'POST /order/cart/cart-1/vps',
         'POST /order/cart/cart-1/item/7/configuration', 'GET /order/cart/cart-1/vps/options?planCode=vps-2027-model2',
