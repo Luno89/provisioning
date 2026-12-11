@@ -10,7 +10,7 @@ export interface PoisoningServiceDeps {
   store: Pick<EngineStore, 'getPoisoningSignals' | 'getPoisoningSignal' | 'setPoisoningSignalState' | 'getUntoldPoisoningSignals' | 'markPoisoningSignalTold' | 'watchPoisoningSignals' | 'getRunReadsOfRuns'>;
   memories: MemoryWriterStore;
   unseal(sealed: string): string;
-  push?: ((ownerId: string, message: { title: string; body: string; path: string; tag: string }) => Promise<unknown>) | undefined;
+  push?: ((ownerId: string, message: { title: string; body: string; path: string; tag: string }) => Promise<number>) | undefined;
   mail?: ((ownerId: string, message: { subject: string; text: string }) => Promise<unknown>) | undefined;
   now?: (() => string) | undefined;
   log?: ((message: string) => void) | undefined;
@@ -122,15 +122,28 @@ export class PoisoningService {
     let told = 0;
     for (const signal of await this.deps.store.getUntoldPoisoningSignals()) {
       if (serious(signal.severity)) {
-        const telling = tellingOf(signal);
-        await this.deps.push?.(signal.ownerId, { title: telling.subject, body: signal.said, path: telling.path, tag: `poisoning-${signal.id}` })
-          .catch((error: Error) => (this.deps.log ?? console.warn)(`[poisoning] could not push ${signal.id}: ${error.message}`));
-        await this.deps.mail?.(signal.ownerId, { subject: telling.subject, text: telling.text })
-          .catch((error: Error) => (this.deps.log ?? console.warn)(`[poisoning] could not email ${signal.id}: ${error.message}`));
+        const missed = await this.tell(signal);
+        if (missed.length > 0) {
+          (this.deps.log ?? console.warn)(`[poisoning] nobody was told of ${signal.id} (${missed.join('; ')}); it is told when the next finding comes or the backend starts`);
+          continue;
+        }
         told += 1;
       }
       await this.deps.store.markPoisoningSignalTold(signal.id, this.now());
     }
     return told;
+  }
+
+  private async tell(signal: PoisoningSignal): Promise<string[]> {
+    const telling = tellingOf(signal);
+    const pushed = this.deps.push
+      ? await this.deps.push(signal.ownerId, { title: telling.subject, body: signal.said, path: telling.path, tag: `poisoning-${signal.id}` })
+        .then((sent) => (sent > 0 ? undefined : 'no device of theirs is set to be notified'), (error: Error) => `the push failed: ${error.message}`)
+      : 'push is not set up on this Koala';
+    const mailed = this.deps.mail
+      ? await this.deps.mail(signal.ownerId, { subject: telling.subject, text: telling.text })
+        .then(() => undefined, (error: Error) => `the email failed: ${error.message}`)
+      : 'mail is not set up on this Koala';
+    return pushed && mailed ? [pushed, mailed] : [];
   }
 }
