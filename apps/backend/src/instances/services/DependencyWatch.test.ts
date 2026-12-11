@@ -1,7 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { http, HttpResponse } from 'msw';
 import { memoryDatabase } from '../../platform/testing/memory-database.js';
-import { interceptHttp } from '../../platform/testing/http.js';
+import { http, HttpResponse, interceptHttp } from '@koala/engine-core/testing/http';
 import type { Database } from '../../platform/lib/db-interface.js';
 import { DependencyWatch } from './DependencyWatch.js';
 import { findingKey } from '../lib/dependency-findings.js';

@@ -1,7 +1,6 @@
 vi.mock('@koala/engine-core/telemetry', async (actual) => ({ ...(await actual<object>()), currentTraceId: () => 'trace-1', currentSpanId: () => 'span-1' }));
 import { MockActivityEnvironment } from '@temporalio/testing';
 import axios from 'axios';
-import { http, HttpResponse } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 import { toolsOf } from '@koala/agent-engine';
@@ -12,7 +11,7 @@ import { WORKSPACE_IMAGE_SEEDS } from '../engine/lib/workspace-image-seeds.js';
 import type { Scenario, ScenarioExpectations } from '../eval/level2/scenario.js';
 import { seededAgents, seededGrants } from '../extensions/seeds.js';
 import { memoryDatabase } from '../platform/testing/memory-database.js';
-import { interceptHttp } from '../platform/testing/http.js';
+import { http, HttpResponse, interceptHttp } from '@koala/engine-core/testing/http';
 import type { Database } from '../platform/lib/db-interface.js';
 import {
   createCheckProgressActivity, createCheckRunActivities, failedResult, observedCalls, observedHandOffs, pendingCalls,

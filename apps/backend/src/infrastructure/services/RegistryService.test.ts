@@ -1,7 +1,6 @@
 import { matching } from '../../platform/lib/test-matchers.js';
 import { describe, expect, it } from 'vitest';
-import { http, HttpResponse } from 'msw';
-import { interceptHttp } from '../../platform/testing/http.js';
+import { http, HttpResponse, interceptHttp } from '@koala/engine-core/testing/http';
 import { memoryDatabase } from '../../platform/testing/memory-database.js';
 import { recordingProcesses, type Script } from '@koala/engine-core/testing/processes';
 import { RegistryService } from './RegistryService.js';

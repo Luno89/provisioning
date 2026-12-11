@@ -1,6 +1,5 @@
 import { records } from './testing/recorded-database.js';
 import { mkdtempSync } from 'node:fs';
-import { http, HttpResponse } from 'msw';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -9,7 +8,7 @@ import { MockActivityEnvironment } from '@temporalio/testing';
 import { readFileSync } from 'node:fs';
 import { ClusterUnreachable, type ClusterAccess, type InfrastructureService, type Provisioner, type ProvisioningRecord, type Reach } from '../infrastructure/index.js';
 import { memoryDatabase } from '../platform/testing/memory-database.js';
-import { interceptHttp } from '../platform/testing/http.js';
+import { http, HttpResponse, interceptHttp } from '@koala/engine-core/testing/http';
 import type { DeployAppArgs } from './DeployAppActivity.js';
 import { answerAsACluster, stepsOn } from './testing/answering-cluster.js';
 

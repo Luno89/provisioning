@@ -1,6 +1,5 @@
-import { http, HttpResponse } from 'msw';
 import { describe, expect, it, vi } from 'vitest';
-import { interceptHttp } from '../../platform/testing/http.js';
+import { http, HttpResponse, interceptHttp } from '@koala/engine-core/testing/http';
 import { InstanceUpdates, UpdatesRefused } from './InstanceUpdates.js';
 
 const view = (over: Record<string, unknown> = {}) => ({ auto: true, running: 'a1', current: 'b2', target: 'b2', releases: [], ...over });

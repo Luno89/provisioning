@@ -1,7 +1,6 @@
 import { createHash } from 'node:crypto';
-import { http, HttpResponse } from 'msw';
 import { describe, expect, it } from 'vitest';
-import { interceptHttp } from '../../../platform/testing/http.js';
+import { http, HttpResponse, interceptHttp } from '@koala/engine-core/testing/http';
 import { SignInRefusal, type SignInChecks, type SignInProvider } from '../../lib/sign-in-providers.js';
 import { githubSignIn } from './github.js';
 

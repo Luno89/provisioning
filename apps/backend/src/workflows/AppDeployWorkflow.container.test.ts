@@ -6,8 +6,7 @@ import { CheckWorkloadActivity, type CheckWorkloadArgs } from '../activities/Che
 import type { ClusterSteps } from '../activities/cluster-steps.js';
 import type { DeployAppArgs } from '../activities/DeployAppActivity.js';
 import { clusterActivities } from '../worker-cluster.js';
-import { http, HttpResponse } from 'msw';
-import { interceptHttp } from '../platform/testing/http.js';
+import { http, HttpResponse, interceptHttp } from '@koala/engine-core/testing/http';
 import { DestroyAppActivity, type DestroyAppArgs } from '../activities/DestroyAppActivity.js';
 import { handedReach } from '../activities/handed-reach.js';
 import { untilListed } from '../infrastructure/testing/rolled-out.js';

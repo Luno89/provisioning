@@ -1,6 +1,5 @@
-import { http, HttpResponse } from 'msw';
 import { describe, expect, it } from 'vitest';
-import { interceptHttp } from '../../platform/testing/http.js';
+import { http, HttpResponse, interceptHttp } from '@koala/engine-core/testing/http';
 import { RootMachines } from './RootMachines.js';
 
 interface Seen { method: string; path: string; instance: string | null; auth: string | null }

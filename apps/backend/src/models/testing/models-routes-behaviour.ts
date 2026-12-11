@@ -1,10 +1,9 @@
-import { http, HttpResponse } from 'msw';
 import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { matches, mock, type MockProxy } from 'vitest-mock-extended';
 import type { MachineChoice } from '@koala/agent-engine/procedure';
 import type { Database } from '../../platform/lib/db-interface.js';
 import type { UserMetadata } from '../../platform/lib/types.js';
-import { interceptHttp } from '../../platform/testing/http.js';
+import { http, HttpResponse, interceptHttp } from '@koala/engine-core/testing/http';
 import { PERSON, routesInProcess } from '../../platform/testing/routes.js';
 import type { CredentialService } from '../../infrastructure/index.js';
 import type { MachineService } from '../../machines/index.js';

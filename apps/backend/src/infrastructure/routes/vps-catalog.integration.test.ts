@@ -1,8 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import axios from 'axios';
 import type { RequestHandler } from 'express';
-import { http, HttpResponse, passthrough } from 'msw';
-import { interceptHttp } from '../../platform/testing/http.js';
+import { http, HttpResponse, interceptHttp, passthrough } from '@koala/engine-core/testing/http';
 import { anyOf, objectWith } from '../../platform/lib/test-matchers.js';
 import { vultrAdapter } from '../lib/vps-catalog/adapters.js';
 import { VpsCatalogService } from '../services/VpsCatalogService.js';

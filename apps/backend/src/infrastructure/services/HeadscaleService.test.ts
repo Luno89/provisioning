@@ -1,8 +1,7 @@
 import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { http, HttpResponse } from 'msw';
-import { interceptHttp } from '../../platform/testing/http.js';
+import { http, HttpResponse, interceptHttp } from '@koala/engine-core/testing/http';
 import { HeadscaleService } from './HeadscaleService.js';
 import { testDataDir } from '../../platform/testing/data-dir.js';
 import { recordingProcesses } from '@koala/engine-core/testing/processes';

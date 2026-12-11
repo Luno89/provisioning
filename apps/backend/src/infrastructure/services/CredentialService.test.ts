@@ -1,10 +1,9 @@
 import { containing, matching } from '../../platform/lib/test-matchers.js';
 import { describe, it, expect, beforeEach } from 'vitest';
-import { http, HttpResponse } from 'msw';
 import { CredentialService, UnreadableCredential } from './CredentialService.js';
 import { decryptValue } from '../../platform/lib/crypto.js';
 import { memoryDatabase } from '../../platform/testing/memory-database.js';
-import { interceptHttp } from '../../platform/testing/http.js';
+import { http, HttpResponse, interceptHttp } from '@koala/engine-core/testing/http';
 import type { Database } from '../../platform/lib/db-interface.js';
 import type { UserMetadata } from '../../platform/lib/types.js';
 import { FAKE_OVH_KEYS, fakeOvh } from './fake-ovh.js';

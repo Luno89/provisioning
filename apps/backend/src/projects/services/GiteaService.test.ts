@@ -1,4 +1,3 @@
-import { http, HttpResponse } from 'msw';
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -6,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 import { decryptValue, encryptValue } from '../../platform/lib/crypto.js';
 import { containing } from '../../platform/lib/test-matchers.js';
-import { interceptHttp } from '../../platform/testing/http.js';
+import { http, HttpResponse, interceptHttp } from '@koala/engine-core/testing/http';
 import { GiteaConflictError, GiteaService } from './GiteaService.js';
 import { DependencyDownError, failureOf } from '../../platform/lib/dependencies.js';
 import { DependencyStates } from '../../platform/services/DependencyStates.js';

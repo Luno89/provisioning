@@ -1,8 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import axios from 'axios';
-import { http, HttpResponse, passthrough } from 'msw';
 import { mountRouter, TEST_USER, type Harness } from '../../platform/routes/test-harness.js';
-import { interceptHttp } from '../../platform/testing/http.js';
+import { http, HttpResponse, interceptHttp, passthrough } from '@koala/engine-core/testing/http';
 import { rootAuthOver } from '../../platform/testing/root-auth.js';
 import type { Database } from '../../platform/lib/db-interface.js';
 import { vultrAdapter } from '../lib/vps-catalog/adapters.js';

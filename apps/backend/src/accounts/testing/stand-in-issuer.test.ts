@@ -2,9 +2,8 @@ import { createHash } from 'node:crypto';
 import type { Server } from 'node:http';
 import { duplexPair } from 'node:stream';
 import { createLocalJWKSet, decodeJwt, jwtVerify } from 'jose';
-import { http } from 'msw';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { interceptHttp } from '../../platform/testing/http.js';
+import { http, interceptHttp } from '@koala/engine-core/testing/http';
 import { startStandInIssuer, type StandInIssuer } from './stand-in-issuer.js';
 
 const served = vi.hoisted(() => ({ server: undefined as Server | undefined, port: 40123 }));

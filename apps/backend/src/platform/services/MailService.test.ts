@@ -1,7 +1,6 @@
-import { http, HttpResponse } from 'msw';
 import { describe, expect, it } from 'vitest';
 import { mock } from 'vitest-mock-extended';
-import { interceptHttp } from '../testing/http.js';
+import { http, HttpResponse, interceptHttp } from '@koala/engine-core/testing/http';
 import { MailError, MailService, type EmailWay } from './MailService.js';
 
 const smtp: EmailWay = { kind: 'smtp', url: 'smtp://127.0.0.1:2525', from: 'alerts@example.dev' };

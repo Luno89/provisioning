@@ -1,7 +1,6 @@
 import dns from 'node:dns';
-import { http, HttpResponse } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { interceptHttp } from '../testing/http.js';
+import { http, HttpResponse, interceptHttp } from '@koala/engine-core/testing/http';
 import { NotPublicError, publicAddressProblem, publicFetch } from './public-fetch.js';
 
 type Lookup = (hostname: string, options: { all?: boolean }, callback: (err: Error | null, address: unknown, family?: number) => void) => void;

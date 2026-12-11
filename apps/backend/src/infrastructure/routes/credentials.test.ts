@@ -1,8 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { http, HttpResponse } from 'msw';
 import { mock } from 'vitest-mock-extended';
 import { CLOUD_PROVIDERS } from '../../platform/lib/types.js';
-import { interceptHttp } from '../../platform/testing/http.js';
+import { http, HttpResponse, interceptHttp } from '@koala/engine-core/testing/http';
 import type { CredentialService } from '../services/CredentialService.js';
 import { credentialsRouter } from './credentials.js';
 import type { HarnessUser } from '../../platform/routes/test-harness.js';

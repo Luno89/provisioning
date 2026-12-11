@@ -1,8 +1,7 @@
-import { http, HttpResponse } from 'msw';
-import { setupServer } from 'msw/node';
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { JOIN_PROGRESS, JOIN_PROGRESS_PATH } from '@koala/engine-core/machine-join';
 import { KOALA_INSTALL_PROGRESS, koalaInstallProgressPath } from '@koala/engine-core/koala-install';
+import { http, HttpResponse, interceptHttp } from '@koala/engine-core/testing/http';
 import { PROGRESS_LIMITS, progressCredential, progressOf } from '@koala/engine-core/machine-progress';
 import { machineProgressContract } from '@koala/engine-core/testing/machine-progress';
 import { reopening } from '@koala/engine-core/reopening';
@@ -24,15 +23,12 @@ const rootHearing = http.post(`${ROOT}${JOIN_PROGRESS_PATH}`, async ({ request }
   return read.ok ? new HttpResponse(null, { status: 204 }) : new HttpResponse(read.problem, { status: 400 });
 });
 
-const server = setupServer(rootHearing);
-beforeAll(() => server.listen({ onUnhandledFrame: 'error' }));
+const server = interceptHttp(rootHearing);
 afterEach(() => {
-  server.resetHandlers();
   heard.length = 0;
   said.length = 0;
   answers = [];
 });
-afterAll(() => server.close());
 
 machineProgressContract('the stand-in for root in these tests', JOIN_PROGRESS, async () => ({
   credential: async () => CODE,
