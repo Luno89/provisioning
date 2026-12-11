@@ -4,7 +4,6 @@ import { jsonFrom, renderedAppFrom, settingsFrom } from "./lib/env-json.js";
 import { Construct } from "constructs";
 import { OperatorCrdsStack } from "./constructs/operator-crds.js";
 import { AgentMonitoringStack, type MetricsSending } from "./constructs/monitoring-agent.js";
-import { OdooApp } from "./constructs/odoo.js";
 import { OdooNativeApp } from "./constructs/odoo-native.js";
 import { WordPressApp } from "./constructs/wordpress.js";
 import { WordPressNativeApp } from "./constructs/wordpress-native.js";
@@ -146,9 +145,13 @@ class AppStack extends TerraformStack {
     super(scope, id);
     
     K8sProviderService.fromEnv(this);
+    const purpose = process.env.APP_STACK_PURPOSE?.trim() || 'deploy';
+    if (purpose !== 'deploy' && purpose !== 'destroy') throw new Error(`APP_STACK_PURPOSE is ${purpose}; an app's stack is synthesised to deploy or to destroy`);
+    if (purpose === 'destroy') return;
 
     let strategy = process.env.DEPLOYMENT_STRATEGY || 'helm';
-    const appType = process.env.APP_TYPE || 'odoo';
+    const appType = process.env.APP_TYPE?.trim();
+    if (!appType) throw new Error("an app's stack is told which app it deploys, in APP_TYPE, and it was not");
     const NATIVE_ONLY_APPS = [
       'odoo', 'vllm', 'tabbyapi', 'palworld', 'minio', 'verdaccio', 'homeassistant', 'searxng', 'crawl4ai', 'openwebui',
       'hermes', 'jellyfin', 'plex', 'navidrome', 'kavita', 'immich', 'papra', 'gitapp',
@@ -433,7 +436,7 @@ class AppStack extends TerraformStack {
           ...(storageConfig ? { configStorage: storageConfig } : {}),
           ...vpnProps,
         });
-      } else {
+      } else if (appType === 'odoo') {
         new OdooNativeApp(this, "odoo-native", {
           namespace: deploymentName,
           ...(process.env.ENABLED_MODULES ? { enabledModules: process.env.ENABLED_MODULES } : {}),
@@ -442,6 +445,8 @@ class AppStack extends TerraformStack {
           ...(edgeAuthSecret ? { edgeAuthSecret } : {}),
           ...vpnProps,
         });
+      } else {
+        throw new Error(`the app stack knows no app type ${appType} to deploy natively`);
       }
     } else {
       if (appType === 'wordpress') {
@@ -497,15 +502,7 @@ class AppStack extends TerraformStack {
           ...(webTag ? { webTag } : {}),
         });
       } else {
-        new OdooApp(this, "odoo-app", {
-          namespace: deploymentName,
-          ...(webRepo ? { odooRepo: webRepo } : {}),
-          ...(webTag ? { odooTag: webTag } : {}),
-          ...(dbRepo ? { pgRepo: dbRepo } : {}),
-          ...(dbTag ? { pgTag: dbTag } : {}),
-          ...(storageDb ? { dbStorage: storageDb } : {}),
-          ...(storageWeb ? { webStorage: storageWeb } : {}),
-        });
+        throw new Error(`the app stack knows no app type ${appType} to deploy through a chart`);
       }
     }
   }
