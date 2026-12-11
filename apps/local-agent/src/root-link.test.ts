@@ -13,7 +13,6 @@ function linked(freshToken: () => Promise<string> = async () => 'token') {
   let auth!: (answer: (data: { token?: string }) => void) => void;
   const onRemoved = vi.fn(async () => undefined);
   const onRemovedEnd = vi.fn();
-  const onNotKnown = vi.fn();
   const again: Reopening = { get seconds() { return 5; }, take: () => 5000, later: () => { throw new Error('asked again through after()'); }, after: async () => { pauses += 1; }, reset: () => undefined };
   const link = linkToRoot({
     rootUrl: 'https://root.test',
@@ -22,8 +21,6 @@ function linked(freshToken: () => Promise<string> = async () => 'token') {
     onKoala: () => undefined,
     onRemoved,
     onRemovedEnd,
-    onNotKnown,
-    removeCommand: 'koala-agent remove',
     say: (line) => said.push(line),
     connect: (_url, options) => {
       auth = (options as { auth: typeof auth }).auth;
@@ -37,7 +34,7 @@ function linked(freshToken: () => Promise<string> = async () => 'token') {
     socket.emit('connect_error', new Error('Unauthorized: send a token of this machine\'s key'));
     await settled();
   };
-  return { socket, said, link, pauses: () => pauses, settled, refusedAfterAsking, onRemoved, onRemovedEnd, onNotKnown };
+  return { socket, said, link, pauses: () => pauses, settled, refusedAfterAsking, onRemoved, onRemovedEnd };
 }
 
 describe('a machine\'s link to root after root ends it', () => {
@@ -72,15 +69,14 @@ describe('a machine\'s link to root after root ends it', () => {
     expect(machine.onRemoved).not.toHaveBeenCalled();
   });
 
-  it('connects again no more, says why naming how to uninstall, and stops its service, uninstalling nothing, when root no longer knows this machine\'s key', async () => {
+  it('connects again no more, says why, uninstalls what the join put there and stops, when root no longer knows this machine\'s key', async () => {
     const machine = linked(async () => { throw Object.assign(new Error('server responded with an error in the response body'), { name: 'ResponseBodyError', status: 401, error: 'invalid_client' }); });
     await machine.refusedAfterAsking();
     expect(machine.socket.connect).not.toHaveBeenCalled();
     expect(machine.pauses()).toBe(0);
-    expect(machine.said).toContain('root no longer knows this machine (it refused: server responded with an error in the response body): it was removed at root, or its key was revoked, while the agent could not hear it. It connects to root again no more and stops its own service; it uninstalls nothing. To uninstall what the join put here, run: koala-agent remove');
-    expect(machine.onRemoved).not.toHaveBeenCalled();
-    expect(machine.onRemovedEnd).not.toHaveBeenCalled();
-    expect(machine.onNotKnown).toHaveBeenCalledTimes(1);
+    expect(machine.said).toContain('root no longer knows this machine (it refused: server responded with an error in the response body): it was removed at root, or its key was revoked, while the agent could not hear it; it uninstalls what the join put here and stops');
+    expect(machine.onRemoved).toHaveBeenCalledTimes(1);
+    expect(machine.onRemovedEnd).toHaveBeenCalledTimes(1);
     expect(machine.socket.io.opts.reconnection).toBe(false);
   });
 
@@ -127,7 +123,6 @@ describe('a machine root removes, answering before it stops', () => {
       meshIp: async () => undefined,
       onKoala: () => undefined,
       ...removal,
-      removeCommand: 'koala-agent remove',
       say: () => undefined,
       connect: () => socket as unknown as Socket,
       again: { get seconds() { return 5; }, take: () => 5000, later: () => undefined, after: async () => undefined, reset: () => undefined } as unknown as Reopening,

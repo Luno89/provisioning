@@ -72,7 +72,6 @@ async function main() {
     meshIp,
     say,
     ...removal,
-    removeCommand: `${process.execPath} ${process.argv[1] ?? ''} remove`,
     onPlaceKoala: (raw) => placements.place(raw),
     onStopKoala: (raw) => { void placements.stop(raw); },
     onReplaceKey: async (offer) => {
