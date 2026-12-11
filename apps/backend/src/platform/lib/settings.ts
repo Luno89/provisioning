@@ -45,6 +45,23 @@ export class SettingsError extends Error {
   }
 }
 
+export type RootSecretKept = { kept: 'irreplaceable'; lost: string } | { kept: 're-creatable'; remade: string };
+
+export const ROOT_SECRETS = {
+  DATA_KEY: { kept: 'irreplaceable', lost: 'every credential, key and sign-in Koala stores is sealed with it, and none of them opens without it' },
+  PAYLOAD_KEY: { kept: 'irreplaceable', lost: 'Temporal\'s history and the work it holds are sealed with it, so no workflow could carry on or be read' },
+  ROOT_IDENTITY_KEY: { kept: 'irreplaceable', lost: 'every machine and instance trusts root by it, so each would have to be joined again' },
+  ROOT_APP_SIGNING_KEY: { kept: 'irreplaceable', lost: 'every app that signs people in through root trusts it, so each would refuse root\'s sign-ins until it read root\'s new key' },
+  SESSION_KEY: { kept: 're-creatable', remade: 'a new one signs everyone out, and they sign in again' },
+  EGRESS_KEY: { kept: 're-creatable', remade: 'a new one is used for the egress tokens Koala gives out from then on' },
+  TEMPORAL_KEY: { kept: 're-creatable', remade: 'root\'s processes sign their Temporal tokens with the new one, and Temporal reads its keys again from root' },
+  ADMIN_SETUP_CODE: { kept: 're-creatable', remade: 'it only lets the first account in, and bootstrap.sh makes a new one' },
+  METRICS_TOKEN: { kept: 're-creatable', remade: 'root-settings.sh makes a new one, and root\'s own scraper reads it from the same file' },
+  MONGO_ROOT_PASSWORD: { kept: 're-creatable', remade: 'a fresh root makes its own, and restore.sh keeps that one' },
+} as const satisfies Record<string, RootSecretKept>;
+
+export const IRREPLACEABLE_ROOT_SETTINGS: readonly string[] = Object.entries(ROOT_SECRETS).filter(([, kept]) => kept.kept === 'irreplaceable').map(([name]) => name);
+
 const SERVICE_ACCOUNT_DIR = '/var/run/secrets/kubernetes.io/serviceaccount';
 const LOOPBACK = '127.0.0.1';
 
