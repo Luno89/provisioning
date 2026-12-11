@@ -59,7 +59,7 @@ const backend = await startBackend(async (site) => {
 })
 
 const owner = await backend.signIn()
-await backend.db.infrastructure.saveCluster({ id: 'machine-desk', name: 'desk', provider: 'machine', status: 'stopped', ownerId: owner.id, machineId: 'desk' })
+await backend.db.infrastructure.saveCluster({ id: 'machine-desk', name: 'desk', status: 'stopped', ownerId: owner.id, machineId: 'desk' })
 await backend.db.infrastructure.addWorkFailure({ id: 'failure-1', ownerId: owner.id, workflowId: 'run-1', kind: 'chat', title: 'A chat turn', opens: { kind: 'chat', id: 'chat-1' }, reason: 'the model went away', failedAt: new Date().toISOString() })
 await backend.db.infrastructure.addWorkFailure({ id: 'failure-2', ownerId: owner.id, workflowId: 'run-2', kind: 'chat', title: 'Another chat turn', opens: { kind: 'chat', id: 'chat-1' }, reason: 'the model went away', failedAt: new Date().toISOString() })
 

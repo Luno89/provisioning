@@ -46,7 +46,7 @@ const deploy = (over: Partial<DeployAppArgs> = {}): DeployAppArgs => ({
 
 beforeEach(async () => {
   records.db = memoryDatabase();
-  await records.db.infrastructure.saveCluster({ id: 'machine-desk', name: 'desk', provider: 'machine', machineId: 'desk', status: 'healthy' } as never);
+  await records.db.infrastructure.saveCluster({ id: 'machine-desk', name: 'desk', machineId: 'desk', status: 'healthy' } as never);
   access = mock<ClusterAccess>();
   infra = mock<InfrastructureService>();
   reached = [];

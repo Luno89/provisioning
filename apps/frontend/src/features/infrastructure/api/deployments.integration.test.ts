@@ -49,7 +49,7 @@ const backend = await startBackend(async (site) => {
 })
 
 const owner = await backend.signIn()
-const GPU_MACHINE = { id: 'machine-gpu-desk', name: 'gpu-desk', provider: 'machine' as const, status: 'stopped' as const, ownerId: owner.id, machineId: 'gpu-desk', capacity: { cpuCores: 16, ramGb: 64 }, gpus: [{ vendor: 'nvidia' as const, model: 'NVIDIA GeForce RTX 3090', memoryMiB: 24576, count: 2, runtime: true }], gpuProblems: [] }
+const GPU_MACHINE = { id: 'machine-gpu-desk', name: 'gpu-desk', status: 'stopped' as const, ownerId: owner.id, machineId: 'gpu-desk', capacity: { cpuCores: 16, ramGb: 64 }, gpus: [{ vendor: 'nvidia' as const, model: 'NVIDIA GeForce RTX 3090', memoryMiB: 24576, count: 2, runtime: true }], gpuProblems: [] }
 await backend.db.infrastructure.saveCluster(GPU_MACHINE)
 await backend.db.infrastructure.saveCluster({ ...GPU_MACHINE, id: 'machine-laptop', name: 'laptop', machineId: 'laptop', capacity: { cpuCores: 8, ramGb: 32 }, gpus: [], gpuProblems: [] })
 await backend.db.infrastructure.saveCluster({ ...GPU_MACHINE, id: 'machine-not-mine', name: 'not-mine', machineId: 'not-mine', ownerId: 'someone-else' })

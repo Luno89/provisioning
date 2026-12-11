@@ -43,13 +43,13 @@ const plural = (count: number, label?: string) => `${count} ${label ? `${label} 
 
 export type GpuDecision = { vendor: GpuVendor } | { refused: string };
 
-export function gpuDeployRefusal(cluster: Pick<ClusterMetadata, 'name' | 'provider' | 'gpus' | 'gpuProblems' | 'gpusWithoutDriver'>, ask: GpuAsk): GpuDecision {
+export function gpuDeployRefusal(cluster: Pick<ClusterMetadata, 'name' | 'machineId' | 'gpus' | 'gpuProblems' | 'gpusWithoutDriver'>, ask: GpuAsk): GpuDecision {
   const asked = plural(ask.count, ask.vendor ? GPU_PLUGINS[ask.vendor].label : undefined);
   const withoutDriver = (vendor: GpuVendor | undefined): string | undefined => {
     const bare = (cluster.gpusWithoutDriver ?? []).filter((gpu) => !vendor || gpu.vendor === vendor);
     return bare.length ? `${bare.map((gpu) => `${gpu.count} × ${GPU_PLUGINS[gpu.vendor].label} ${gpu.device}`).join(', ')} whose driver is not installed` : undefined;
   };
-  if (cluster.provider !== 'machine') return { refused: `This app asks for ${asked}, and only a machine's own cluster runs apps on GPUs; ${cluster.name} is not one. Pick one of your machines that has them.` };
+  if (!cluster.machineId) return { refused: `This app asks for ${asked}, and only a machine's own cluster runs apps on GPUs; ${cluster.name} is not one. Pick one of your machines that has them.` };
   if (!cluster.gpus) return { refused: `This app asks for ${asked}, and ${cluster.name} has not said which GPUs it has: its agent is from before GPUs were reported, or it has not connected since. Once it connects with a current agent, it says.` };
   if (cluster.gpus.length === 0) {
     const bare = withoutDriver(ask.vendor);
@@ -78,7 +78,7 @@ export function gpuDeployRefusal(cluster: Pick<ClusterMetadata, 'name' | 'provid
   return { vendor };
 }
 
-export function gpuChangeRefusal(existing: Record<string, unknown>, patch: Record<string, unknown>, cluster: Pick<ClusterMetadata, 'name' | 'provider' | 'gpus' | 'gpuProblems' | 'gpusWithoutDriver'> | undefined): GpuDecision | undefined {
+export function gpuChangeRefusal(existing: Record<string, unknown>, patch: Record<string, unknown>, cluster: Pick<ClusterMetadata, 'name' | 'machineId' | 'gpus' | 'gpuProblems' | 'gpusWithoutDriver'> | undefined): GpuDecision | undefined {
   const app = GPU_APPS[String(existing.appType ?? '')];
   if (!app || ![app.countField, app.vendorField].some((field) => field !== undefined && field in patch)) return undefined;
   const ask = gpuAskOf(String(existing.appType), { ...existing, ...patch });

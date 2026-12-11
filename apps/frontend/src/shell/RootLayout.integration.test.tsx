@@ -92,9 +92,9 @@ const owner = await backend.signIn()
 await sockets!.open()
 const { db } = backend
 const app = (id: string, fields: Partial<DeploymentMetadata> = {}): DeploymentMetadata => ({ id, name: id, namespace: `${id}-abcdef`, clusterId: 'machine-desk', strategy: 'native', status: 'running', modules: [], storage: {}, ownerId: owner.id, deploymentId: `${id}-stack`, appType: 'hermes', ...fields })
-await db.infrastructure.saveCluster({ id: 'machine-desk', name: 'desk', provider: 'machine', status: 'stopped', ownerId: owner.id, machineId: 'desk', capacity: { cpuCores: 16, ramGb: 64 }, gpus: [{ vendor: 'nvidia', model: 'NVIDIA GeForce RTX 3090', memoryMiB: 24576, count: 2, runtime: true }], gpuProblems: [] })
-await db.infrastructure.saveCluster({ id: 'machine-rack', name: 'rack', provider: 'machine', status: 'healthy', ownerId: owner.id, machineId: 'rack', kubeconfigEnc: encryptValue('apiVersion: v1', DATA_KEY) })
-await db.infrastructure.saveCluster({ id: 'machine-laptop', name: 'laptop', provider: 'machine', status: 'stopped', ownerId: owner.id, machineId: 'laptop' })
+await db.infrastructure.saveCluster({ id: 'machine-desk', name: 'desk', status: 'stopped', ownerId: owner.id, machineId: 'desk', capacity: { cpuCores: 16, ramGb: 64 }, gpus: [{ vendor: 'nvidia', model: 'NVIDIA GeForce RTX 3090', memoryMiB: 24576, count: 2, runtime: true }], gpuProblems: [] })
+await db.infrastructure.saveCluster({ id: 'machine-rack', name: 'rack', status: 'healthy', ownerId: owner.id, machineId: 'rack', kubeconfigEnc: encryptValue('apiVersion: v1', DATA_KEY) })
+await db.infrastructure.saveCluster({ id: 'machine-laptop', name: 'laptop', status: 'stopped', ownerId: owner.id, machineId: 'laptop' })
 for (const seeded of [
   app('hermes'), app('books'), app('old'), app('side'), app('erp', { appType: 'odoo', webRepo: 'odoo', webTag: '18', dbRepo: 'postgres', dbTag: '16' }),
   app('shop', { clusterId: 'machine-rack' }), app('travels', { clusterId: 'machine-laptop' }),

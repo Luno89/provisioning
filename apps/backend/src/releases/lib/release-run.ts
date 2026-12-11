@@ -6,7 +6,6 @@ import type { ReleaseChanges } from './release-compare.js';
 export interface ReleaseTarget {
   clusterId: string;
   clusterName: string;
-  provider: string;
   namespace: string;
   release: string;
   owner?: { ownerId: string; projectId: string } | undefined;

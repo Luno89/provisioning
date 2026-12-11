@@ -12,7 +12,7 @@ import { executeDeployAppWorkflow } from '../../workflows/AppDeployWorkflow.js';
 import { executePipelineRunWorkflow } from '../../workflows/PipelineRunWorkflow.js';
 
 const file = environmentForFile(realTemporalEnvironment);
-const CLUSTER: ClusterMetadata = { id: 'c1', name: 'desk', provider: 'machine', machineId: 'desk', status: 'healthy' };
+const CLUSTER: ClusterMetadata = { id: 'c1', name: 'desk', machineId: 'desk', status: 'healthy' };
 const secrets = (count: number): string => Array.from({ length: count }, (_, at) => `SECRET_${at}=${randomBytes(48).toString('hex')}`).join('\n');
 
 const LARGEST: DeploymentMetadata = {

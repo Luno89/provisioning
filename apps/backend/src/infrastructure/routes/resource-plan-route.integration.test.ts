@@ -44,14 +44,14 @@ afterAll(async () => { await h?.close(); });
 
 describe('a TabbyAPI app\'s memory plan, read through the route with the cluster as its machine reported it', () => {
   it('refuses a model that does not fit in the memory the person\'s machine reported', async () => {
-    await db.infrastructure.saveCluster({ id: 'machine-desk', name: 'desk', provider: 'machine', machineId: 'desk', status: 'stopped', ownerId: ANN.id, capacity: { cpuCores: 8, ramGb: 16 } });
+    await db.infrastructure.saveCluster({ id: 'machine-desk', name: 'desk', machineId: 'desk', status: 'stopped', ownerId: ANN.id, capacity: { cpuCores: 8, ramGb: 16 } });
     const plan = (await axios.get<Record<string, unknown>>(h.url('/api/deployments/d1/resource-plan'))).data;
     expect(plan).toMatchObject({ applicable: true, refusal: expect.stringMatching(/allocatable/) as unknown });
     expect(plan).not.toHaveProperty('unbudgeted');
   });
 
   it('says the plan was not checked there when the machine has not said how much memory it has', async () => {
-    await db.infrastructure.saveCluster({ id: 'machine-desk', name: 'desk', provider: 'machine', machineId: 'desk', status: 'stopped', ownerId: ANN.id });
+    await db.infrastructure.saveCluster({ id: 'machine-desk', name: 'desk', machineId: 'desk', status: 'stopped', ownerId: ANN.id });
     const plan = (await axios.get<Record<string, unknown>>(h.url('/api/deployments/d1/resource-plan'))).data;
     expect(plan).toMatchObject({ applicable: true, unbudgeted: expect.stringMatching(/^desk has not said how much memory it has/) as unknown });
   });

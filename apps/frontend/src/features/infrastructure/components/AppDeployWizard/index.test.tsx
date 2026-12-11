@@ -87,8 +87,8 @@ vi.mock('../../../models/api', async (importOriginal) => ({
 }));
 
 const clusters: Cluster[] = [
-  { id: 'c1', name: 'dev', provider: 'machine', status: 'healthy' },
-  { id: 'gpu1', name: 'rig', provider: 'machine', status: 'healthy', gpus: [{ vendor: 'nvidia', model: 'RTX 3090', memoryMiB: 24576, count: 1, runtime: true }] },
+  { id: 'c1', name: 'dev', machineId: 'dev', status: 'healthy' },
+  { id: 'gpu1', name: 'rig', machineId: 'rig', status: 'healthy', gpus: [{ vendor: 'nvidia', model: 'RTX 3090', memoryMiB: 24576, count: 1, runtime: true }] },
 ];
 
 const setup = (given: Cluster[] = clusters) => {
@@ -203,7 +203,7 @@ describe('the cluster step for an app that needs a GPU', () => {
   });
 
   it('says none of the machines reports a GPU, with the problem a machine had reading its GPUs', async () => {
-    const { user } = setup([{ id: 'c1', name: 'dev', provider: 'machine', status: 'healthy', gpus: [], gpuProblems: ['nvidia-smi is installed but does not answer'] }]);
+    const { user } = setup([{ id: 'c1', name: 'dev', machineId: 'dev', status: 'healthy', gpus: [], gpuProblems: ['nvidia-smi is installed but does not answer'] }]);
     await user.selectOptions(screen.getByLabelText(/application type/i), 'vllm');
     expect(offered()).toEqual([]);
     expect(screen.getByText(/None of your machines reports a GPU/)).toBeInTheDocument();
@@ -240,7 +240,7 @@ describe('the GPUs a model server is offered', () => {
   }
 
   it('offers vLLM the vendors and counts the chosen machine reports, never CPU only, and sends what was chosen', async () => {
-    const { user, onDeploy } = setup([{ id: 'rig', name: 'rig', provider: 'machine', status: 'healthy', gpus: [{ vendor: 'nvidia', model: 'RTX 3090', memoryMiB: 24576, count: 2, runtime: true }] }]);
+    const { user, onDeploy } = setup([{ id: 'rig', name: 'rig', machineId: 'rig', status: 'healthy', gpus: [{ vendor: 'nvidia', model: 'RTX 3090', memoryMiB: 24576, count: 2, runtime: true }] }]);
     await walkToGpus(user, 'vllm');
     expect(options(/^GPU Vendor/)).toEqual(['nvidia']);
     expect(options(/^GPU Count/)).toEqual(['1', '2']);
@@ -254,7 +254,7 @@ describe('the GPUs a model server is offered', () => {
   });
 
   it('offers no count and goes no further, saying why, when the machine cannot pass its GPUs to a pod', async () => {
-    const { user } = setup([{ id: 'rig', name: 'rig', provider: 'machine', status: 'healthy', gpus: [{ vendor: 'nvidia', model: 'RTX 3090', memoryMiB: 24576, count: 2, runtime: false }] }]);
+    const { user } = setup([{ id: 'rig', name: 'rig', machineId: 'rig', status: 'healthy', gpus: [{ vendor: 'nvidia', model: 'RTX 3090', memoryMiB: 24576, count: 2, runtime: false }] }]);
     await walkToGpus(user, 'vllm');
     expect(options(/^GPU Count/)).toEqual([]);
     expect(screen.getByRole('button', { name: /^Next/ })).toBeDisabled();
@@ -262,7 +262,7 @@ describe('the GPUs a model server is offered', () => {
   });
 
   it('offers TabbyAPI the NVIDIA GPUs the machine reports, and no CPU only, which it has not', async () => {
-    const { user } = setup([{ id: 'rig', name: 'rig', provider: 'machine', status: 'healthy', gpus: [{ vendor: 'nvidia', model: 'RTX 3090', memoryMiB: 24576, count: 1, runtime: true }] }]);
+    const { user } = setup([{ id: 'rig', name: 'rig', machineId: 'rig', status: 'healthy', gpus: [{ vendor: 'nvidia', model: 'RTX 3090', memoryMiB: 24576, count: 1, runtime: true }] }]);
     await walkToGpus(user, 'tabbyapi');
     expect(options(/^GPU Count/)).toEqual(['1']);
     expect((screen.getByLabelText(/^GPU Count/) as HTMLSelectElement).value).toBe('1');
@@ -270,7 +270,7 @@ describe('the GPUs a model server is offered', () => {
 });
 
 describe('vLLM\'s tool calling, which every Koala chat uses', () => {
-  const rig: Cluster[] = [{ id: 'rig', name: 'rig', provider: 'machine', status: 'healthy', gpus: [{ vendor: 'nvidia', model: 'RTX 3090', memoryMiB: 24576, count: 1, runtime: true }] }];
+  const rig: Cluster[] = [{ id: 'rig', name: 'rig', machineId: 'rig', status: 'healthy', gpus: [{ vendor: 'nvidia', model: 'RTX 3090', memoryMiB: 24576, count: 1, runtime: true }] }];
 
   async function walkToModel(user: ReturnType<typeof userEvent.setup>, model: string) {
     await user.selectOptions(screen.getByLabelText(/application type/i), 'vllm');
@@ -317,7 +317,7 @@ describe('vLLM\'s tool calling, which every Koala chat uses', () => {
 
 describe('vLLM\'s tool calling while Koala reads the model\'s chat template', () => {
   it('goes no further until it is read, and says why when it cannot be', async () => {
-    const rig: Cluster[] = [{ id: 'rig', name: 'rig', provider: 'machine', status: 'healthy', gpus: [{ vendor: 'nvidia', model: 'RTX 3090', memoryMiB: 24576, count: 1, runtime: true }] }];
+    const rig: Cluster[] = [{ id: 'rig', name: 'rig', machineId: 'rig', status: 'healthy', gpus: [{ vendor: 'nvidia', model: 'RTX 3090', memoryMiB: 24576, count: 1, runtime: true }] }];
     vi.mocked(modelsApi.useToolCallParserPick).mockImplementation((model: string) => ({ data: undefined, isFetching: model === 'a/reading', error: model === 'a/down' ? new Error('Hugging Face did not answer for a/down\'s chat template: it answered 503') : null }) as unknown as ReturnType<typeof modelsApi.useToolCallParserPick>);
     const { user } = setup(rig);
     await user.selectOptions(screen.getByLabelText(/application type/i), 'vllm');
@@ -345,7 +345,7 @@ describe('a model whose size cannot be read', () => {
 
 describe('the image an app with a pinned build is offered', () => {
   it('says Odoo runs the build Koala pins, offers no image to pick, and sends none', async () => {
-    const { user, onDeploy } = setup([{ id: 'c1', name: 'dev', provider: 'machine', status: 'healthy' }]);
+    const { user, onDeploy } = setup([{ id: 'c1', name: 'dev', machineId: 'dev', status: 'healthy' }]);
     await user.selectOptions(screen.getByLabelText(/application type/i), 'odoo');
     await user.selectOptions(screen.getByRole('combobox', { name: /cluster/i }), 'c1');
     for (let step = 0; step < 2; step++) await user.click(screen.getByRole('button', { name: /^Next/ }));

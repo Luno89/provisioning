@@ -92,12 +92,12 @@ afterAll(async () => {
 
 const deploy = (args: Partial<DeployAppArgs>) => env.client.workflow.execute<typeof executeDeployAppWorkflow>('executeDeployAppWorkflow', {
   taskQueue: QUEUE, workflowId: `deploy-${Math.random().toString(36).slice(2, 8)}`, ...startedFor('bo'),
-  args: [{ name: 'shop', namespace: SHOP, deploymentId: 'shop', clusterId: KOALA.clusterId, clusterName: 'own', provider: 'machine', strategy: 'native', appType: 'wordpress', odooRepo: '', odooTag: '', dbRepo: '', dbTag: '', logFile: LOG, ...args } as DeployAppArgs],
+  args: [{ name: 'shop', namespace: SHOP, deploymentId: 'shop', clusterId: KOALA.clusterId, clusterName: 'own', strategy: 'native', appType: 'wordpress', odooRepo: '', odooTag: '', dbRepo: '', dbTag: '', logFile: LOG, ...args } as DeployAppArgs],
 });
 
 const destroy = (args: Partial<DestroyAppArgs>) => env.client.workflow.execute<typeof executeDestroyAppWorkflow>('executeDestroyAppWorkflow', {
   taskQueue: QUEUE, workflowId: `destroy-${Math.random().toString(36).slice(2, 8)}`, ...startedFor('bo'),
-  args: [{ name: 'shop', namespace: SHOP, deploymentId: 'shop', clusterId: KOALA.clusterId, clusterName: 'own', provider: 'machine', strategy: 'native', appType: ODOO_PROJECT_APP, logFile: LOG, ...args } as DestroyAppArgs],
+  args: [{ name: 'shop', namespace: SHOP, deploymentId: 'shop', clusterId: KOALA.clusterId, clusterName: 'own', strategy: 'native', appType: ODOO_PROJECT_APP, logFile: LOG, ...args } as DestroyAppArgs],
 });
 
 describe('deploying and removing an app through Temporal on a real k3s, with the reach its starter handed over', () => {

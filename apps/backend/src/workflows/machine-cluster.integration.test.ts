@@ -143,12 +143,12 @@ const ONE_MESH = 'clusters:\n- cluster:\n    server: https://100.64.0.7:6443\n';
 
 const deploy = (name: string) => world.client.workflow.execute<typeof executeDeployAppWorkflow>('executeDeployAppWorkflow', {
   taskQueue: QUEUE, workflowId: `deploy-${name}-${Math.random().toString(36).slice(2, 8)}`, ...startedFor('bo'),
-  args: [{ name, clusterId: 'machine-desk', clusterName: 'desk', provider: 'machine', strategy: 'native', appType: 'nginx', machine: { deviceId: DESK.id, name: DESK.name } } as unknown as DeployAppArgs],
+  args: [{ name, clusterId: 'machine-desk', clusterName: 'desk', strategy: 'native', appType: 'nginx', machine: { deviceId: DESK.id, name: DESK.name } } as unknown as DeployAppArgs],
 });
 
 const destroy = (name: string) => world.client.workflow.execute<typeof executeDestroyAppWorkflow>('executeDestroyAppWorkflow', {
   taskQueue: QUEUE, workflowId: `destroy-${name}-${Math.random().toString(36).slice(2, 8)}`, ...startedFor('bo'),
-  args: [{ name, deploymentId: name, clusterId: 'machine-desk', clusterName: 'desk', provider: 'machine', strategy: 'native', appType: 'nginx', logFile: join(rootDir, 'destroy.log'), machine: { deviceId: DESK.id, leaving: name } } as unknown as DestroyAppArgs],
+  args: [{ name, deploymentId: name, clusterId: 'machine-desk', clusterName: 'desk', strategy: 'native', appType: 'nginx', logFile: join(rootDir, 'destroy.log'), machine: { deviceId: DESK.id, leaving: name } } as unknown as DestroyAppArgs],
 });
 
 describe('a machine\'s own cluster under the deploy and destroy workflows', () => {

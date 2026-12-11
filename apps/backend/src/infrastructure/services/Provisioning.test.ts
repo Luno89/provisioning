@@ -396,7 +396,7 @@ describe('setting Koala up after its chart', () => {
 
   it('shows each latest run as the card does, only those the viewer may see, a running one for an offline machine waiting for it by name', async () => {
     const { provisioning, store } = setUp();
-    await store.saveCluster({ id: 'machine-lab', name: 'lab', provider: 'machine', machineId: 'device-lab', status: 'offline', ownerId: 'owner-1' });
+    await store.saveCluster({ id: 'machine-lab', name: 'lab', machineId: 'device-lab', status: 'offline', ownerId: 'owner-1' });
     await store.openProvisioning(earlier(LAB, 4, 'b'));
     await store.openProvisioning(earlier(KOALA, 4, 'a'));
     await store.patchProvisioning('provision-machine-desk~a', { state: 'up', endedAt: '2026-11-17T09:30:00.000Z' });

@@ -263,11 +263,11 @@ async function main(): Promise<void> {
   assert.match(installed, /k3s v[0-9.]+\+k3s[0-9]+ installed, stopped until Koala has work here/);
   assert.match(await login(machineVm, 'systemctl is-active k3s || true'), /inactive|unknown/);
   const clusterId = `machine-${machine.id}`;
-  const clusterOf = async () => json<Array<{ id: string; status: string; provider: string }>>(await onKoala('/api/clusters')).find((entry) => entry.id === clusterId);
+  const clusterOf = async () => json<Array<{ id: string; status: string; machineId?: string }>>(await onKoala('/api/clusters')).find((entry) => entry.id === clusterId);
   assert.deepEqual(await until('the Koala recording the machine\'s cluster', async () => {
     const found = await clusterOf();
-    return found ? { provider: found.provider, status: found.status } : waiting(`no ${clusterId} yet`);
-  }, gone), { provider: 'machine', status: 'stopped' });
+    return found ? { machineId: found.machineId, status: found.status } : waiting(`no ${clusterId} yet`);
+  }, gone), { machineId: machine.id, status: 'stopped' });
   const kubectlOnMachine = (args: string) => login(machineVm, `k3s kubectl --kubeconfig /etc/rancher/k3s/k3s.yaml ${args}`);
 
   step('an app deployed to the machine\'s cluster starts its k3s, runs there, and its ingress answers over the mesh where the Koala\'s edge reaches it');

@@ -8,7 +8,7 @@ import { AppJobs, type AppJobsDeps } from './AppJobs.js';
 import { landingStarts } from '../testing/landing-starts.js';
 import { containing, matching } from '../../platform/lib/test-matchers.js';
 
-const CLUSTER: ClusterMetadata = { id: 'c1', name: 'desk', provider: 'machine', machineId: 'desk', status: 'healthy' };
+const CLUSTER: ClusterMetadata = { id: 'c1', name: 'desk', machineId: 'desk', status: 'healthy' };
 const SHOP: DeploymentMetadata = { id: 'shop1', name: 'shop', clusterId: 'c1', strategy: 'helm', status: 'running', ownerId: 'ann', appType: 'wordpress', deploymentId: 'shop1-stack', generation: 2 };
 const DOWN = () => new DependencyDownError('temporal', '2026-12-09T10:00:00.000Z', 'it refused the connection (ECONNREFUSED)');
 

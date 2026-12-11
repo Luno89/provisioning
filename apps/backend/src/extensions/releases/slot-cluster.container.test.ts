@@ -30,7 +30,7 @@ let access: ClusterAccess;
 beforeAll(async () => {
   gitea = await giteaStandIn({ owner: 'bo', name: 'shop', commit: COMMIT, files: FILES });
   const db = await testDatabase();
-  await db.infrastructure.saveCluster({ id: 'machine-slots', name: 'slots', provider: 'machine', machineId: 'slots', status: 'healthy', ownerId: 'bo', createdAt: 't', kubeconfigEnc: encryptValue(k3s.admin, KEY) } as ClusterMetadata);
+  await db.infrastructure.saveCluster({ id: 'machine-slots', name: 'slots', machineId: 'slots', status: 'healthy', ownerId: 'bo', createdAt: 't', kubeconfigEnc: encryptValue(k3s.admin, KEY) } as ClusterMetadata);
   access = new ClusterAccess({
     clusters: db.infrastructure,
     here: { root: false },
@@ -43,7 +43,7 @@ beforeAll(async () => {
 });
 afterAll(async () => { await gitea.close(); });
 
-const target = { clusterId: 'machine-slots', clusterName: 'slots', provider: 'machine', namespace: FIRST, release: 'shop-1', owner: { ownerId: 'bo', projectId: 'p1' } };
+const target = { clusterId: 'machine-slots', clusterName: 'slots', namespace: FIRST, release: 'shop-1', owner: { ownerId: 'bo', projectId: 'p1' } };
 const registry = async () => ({ hosts: { push: 'r', pull: 'r' }, username: 'u', password: 'p' });
 
 describe('a release slot on a real cluster, reading its build\'s files through Gitea', () => {

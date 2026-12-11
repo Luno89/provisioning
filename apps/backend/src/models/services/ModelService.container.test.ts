@@ -179,7 +179,7 @@ describe('a model deployed as an app on the person\'s machine', () => {
   it('is reached at its service on that machine\'s cluster, so a run talks to the model the person deployed', async () => {
     const KEY = 'model-reach-key' as never;
     const db = await testDatabase();
-    const cluster = { id: 'machine-gpu', name: 'gpu', provider: 'machine', machineId: 'gpu', status: 'healthy', ownerId: 'u1', createdAt: 't', kubeconfigEnc: encryptValue(k3s.admin, KEY) } as ClusterMetadata;
+    const cluster = { id: 'machine-gpu', name: 'gpu', machineId: 'gpu', status: 'healthy', ownerId: 'u1', createdAt: 't', kubeconfigEnc: encryptValue(k3s.admin, KEY) } as ClusterMetadata;
     await db.infrastructure.saveCluster(cluster);
     await db.accounts.saveUser({ id: 'u1', email: 'u@example.com', emailVerified: true, createdAt: new Date().toISOString() } as UserMetadata);
     const access = new ClusterAccess({ clusters: db.infrastructure, here: { root: false }, folder: mkdtempSync(join(tmpdir(), 'koala-model-reach-')), processes: nodeProcesses, streams: nodeStreams, tools: KUBE_TOOLS, dataKey: KEY });

@@ -51,7 +51,7 @@ describe('browser tests on a release whose database password the cluster will no
     const limited = k3s.admin.replace(/users:[\s\S]*$/, `users:\n- name: default\n  user:\n    token: ${token}\n`);
 
     const db = await testDatabase();
-    const cluster = { id: 'machine-limited', name: 'limited', provider: 'machine', machineId: 'limited', status: 'healthy', ownerId: 'bo', createdAt: 't', kubeconfigEnc: encryptValue(limited, KEY) } as ClusterMetadata;
+    const cluster = { id: 'machine-limited', name: 'limited', machineId: 'limited', status: 'healthy', ownerId: 'bo', createdAt: 't', kubeconfigEnc: encryptValue(limited, KEY) } as ClusterMetadata;
     await db.infrastructure.saveCluster(cluster);
     const access = new ClusterAccess({ clusters: db.infrastructure, here: { koalaMachineId: 'dev1', root: false }, folder: mkdtempSync(join(tmpdir(), 'koala-vault-access-')), processes: nodeProcesses, streams: nodeStreams, tools: KUBE_TOOLS, dataKey: KEY });
     const tests = createReleaseBrowserTestActivities({
@@ -60,7 +60,7 @@ describe('browser tests on a release whose database password the cluster will no
     });
 
     const result = await tests.runBrowserTests({
-      target: { clusterId: cluster.id, clusterName: cluster.name, provider: 'machine', namespace: NAMESPACE, release: 'shop' },
+      target: { clusterId: cluster.id, clusterName: cluster.name, namespace: NAMESPACE, release: 'shop' },
       ownerId: 'bo', keepUnder: 'r1', slot: 'b', image: 'reg/shop:abc', files: [{ path: 'e2e/sale.spec.ts', content: "test('sells', async () => {});\n" }],
     });
     expect(result.state).toBe('unavailable');

@@ -5,9 +5,9 @@ import type { AccessRequest } from '@koala/harness-types';
 import { principalOf } from '../../platform/lib/permissions.js';
 
 const CLUSTERS: ClusterMetadata[] = [
-  { id: 'machine-koala', name: 'koala', provider: 'machine', machineId: 'koala', status: 'healthy', ownerId: 'u1', capacity: { cpuCores: 16, ramGb: 64 } },
-  { id: 'c2', name: 'dev-1', provider: 'machine', machineId: 'dev-1', status: 'healthy', ownerId: 'u1' },
-  { id: 'machine-box', name: 'box', provider: 'machine', machineId: 'box', status: 'healthy', ownerId: 'u2' },
+  { id: 'machine-koala', name: 'koala', machineId: 'koala', status: 'healthy', ownerId: 'u1', capacity: { cpuCores: 16, ramGb: 64 } },
+  { id: 'c2', name: 'dev-1', machineId: 'dev-1', status: 'healthy', ownerId: 'u1' },
+  { id: 'machine-box', name: 'box', machineId: 'box', status: 'healthy', ownerId: 'u2' },
 ];
 const DEPLOYMENTS = [
   { id: 'Billing', name: 'Billing', clusterId: 'machine-koala', ownerId: 'u1', appType: 'gitapp', status: 'unhealthy', healthReason: 'CrashLoopBackOff' },

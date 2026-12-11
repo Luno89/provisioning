@@ -17,7 +17,7 @@ const backend = await startBackend(async (site) => {
 })
 await backend.signIn()
 
-const rig: Cluster[] = [{ id: 'rig', name: 'rig', provider: 'machine', status: 'healthy', gpus: [{ vendor: 'nvidia', model: 'RTX 3090', memoryMiB: 24576, count: 1, runtime: true }] }]
+const rig: Cluster[] = [{ id: 'rig', name: 'rig', machineId: 'rig', status: 'healthy', gpus: [{ vendor: 'nvidia', model: 'RTX 3090', memoryMiB: 24576, count: 1, runtime: true }] }]
 
 describe('the deploy wizard\'s tool calling, against the real catalogue and tool call parser routes', () => {
   it('chooses the parser from the chat template of the model typed, and offers every parser Koala knows to pick another', async () => {

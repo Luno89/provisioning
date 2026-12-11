@@ -232,7 +232,7 @@ describe('seed-all', () => {
   it('drops the cluster providers Koala kept before it stopped making clusters, once, keeping everything else', async () => {
     await onItsOwnDatabase(async (db, raw) => {
       await raw.collection('clusterProviders').insertMany([{ _id: 'k3d' as never }, { _id: 'hetzner' as never }, { _id: 'digitalocean' as never }]);
-      await raw.collection('clusters').insertOne({ _id: 'machine-desk' as never, name: 'desk', provider: 'machine', status: 'stopped' });
+      await raw.collection('clusters').insertOne({ _id: 'machine-desk' as never, name: 'desk', status: 'stopped' });
 
       expect(await seedAll(db)).toMatchObject({ clusterProvidersDropped: 3 });
       expect(await raw.listCollections({ name: 'clusterProviders' }).toArray()).toEqual([]);

@@ -20,7 +20,7 @@ afterAll(async () => { await namespaces.removeAll(); });
 describe('checking each app on a real cluster', () => {
   it('marks an app whose namespace is not on its machine unhealthy with why, keeping its record, and leaves one whose namespace is there', async () => {
     const db = await testDatabase();
-    const machine = { id: 'machine-apps', name: 'machine-apps', provider: 'machine', machineId: 'apps', status: 'healthy', ownerId: 'u1', createdAt: 't', kubeconfigEnc: encryptValue(k3s.admin, KEY) } as ClusterMetadata;
+    const machine = { id: 'machine-apps', name: 'machine-apps', machineId: 'apps', status: 'healthy', ownerId: 'u1', createdAt: 't', kubeconfigEnc: encryptValue(k3s.admin, KEY) } as ClusterMetadata;
     await db.infrastructure.saveCluster(machine);
     const access = new ClusterAccess({ clusters: db.infrastructure, here: { koalaMachineId: 'dev1', root: false }, folder: mkdtempSync(join(tmpdir(), 'koala-apps-')), processes: nodeProcesses, streams: nodeStreams, tools: KUBE_TOOLS, dataKey: KEY });
     await access.kubectl('machine-apps', ['create', 'namespace', HERE]);

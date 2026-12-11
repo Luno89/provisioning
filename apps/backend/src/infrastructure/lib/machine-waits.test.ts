@@ -3,9 +3,9 @@ import type { ProvisioningRecord } from './provisioning.js';
 import { appWaitsFor, machinesOffline, setupWaitsFor } from './machine-waits.js';
 
 const offline = machinesOffline([
-  { id: 'machine-desk', name: 'desk', provider: 'machine', status: 'offline' },
-  { id: 'machine-nas', name: 'nas', provider: 'machine', status: 'healthy' },
-  { id: 'machine-lab', name: 'lab', provider: 'machine', status: 'stopped' },
+  { id: 'machine-desk', name: 'desk', status: 'offline' },
+  { id: 'machine-nas', name: 'nas', status: 'healthy' },
+  { id: 'machine-lab', name: 'lab', status: 'stopped' },
 ]);
 
 describe('what waits for a machine to come online', () => {

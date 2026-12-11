@@ -25,7 +25,7 @@ beforeEach(async () => {
 
 describe('the memory a TabbyAPI app is planned to need, from Hugging Face and what its machine reported', () => {
   it('is sized from what Hugging Face says the model weighs, against the memory its machine reported', async () => {
-    await db.infrastructure.saveCluster({ id: 'machine-desk', name: 'desk', provider: 'machine', status: 'stopped', ownerId: 'bo', machineId: 'desk', capacity: { cpuCores: 16, ramGb: 64 } });
+    await db.infrastructure.saveCluster({ id: 'machine-desk', name: 'desk', status: 'stopped', ownerId: 'bo', machineId: 'desk', capacity: { cpuCores: 16, ramGb: 64 } });
     huggingFace.use(http.get(MODEL_TREE, () => HttpResponse.json([{ type: 'file', path: 'model.safetensors', size: 4e9 }])));
     const plan = await resourcePlanOf(tabby, deps);
     expect(plan).toMatchObject({ applicable: true, cpuLimit: '10', basis: expect.stringMatching(/^3\.7 GiB of weights/) as unknown });
@@ -33,7 +33,7 @@ describe('the memory a TabbyAPI app is planned to need, from Hugging Face and wh
   });
 
   it('says it did not check the plan against the machine when the machine has not said how much memory it has', async () => {
-    await db.infrastructure.saveCluster({ id: 'machine-desk', name: 'desk', provider: 'machine', status: 'stopped', ownerId: 'bo', machineId: 'desk' });
+    await db.infrastructure.saveCluster({ id: 'machine-desk', name: 'desk', status: 'stopped', ownerId: 'bo', machineId: 'desk' });
     huggingFace.use(http.get(MODEL_TREE, () => HttpResponse.json([{ type: 'file', path: 'model.safetensors', size: 4e9 }])));
     expect(await resourcePlanOf(tabby, deps)).toMatchObject({ applicable: true, unbudgeted: expect.stringMatching(/^desk has not said how much memory it has/) as unknown });
   });

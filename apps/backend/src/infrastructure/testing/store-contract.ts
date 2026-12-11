@@ -8,7 +8,7 @@ import type { WorkFailure } from '../lib/work-failures.js';
 import type { InfrastructureStore } from '../store.js';
 import { openedRecord, pieceHeard, runEnded, type ProvisioningRecord } from '../lib/provisioning.js';
 
-const cluster = (id: string, extra: Partial<ClusterMetadata> = {}): ClusterMetadata => ({ id, name: `cluster-${id}`, provider: 'machine', status: 'healthy', ownerId: 'owner-1', ...extra });
+const cluster = (id: string, extra: Partial<ClusterMetadata> = {}): ClusterMetadata => ({ id, name: `cluster-${id}`, status: 'healthy', ownerId: 'owner-1', ...extra });
 
 const deployment = (id: string, extra: Partial<DeploymentMetadata> = {}): DeploymentMetadata => ({
   id, name: `app-${id}`, clusterId: 'c1', strategy: 'helm', status: 'running', ownerId: 'owner-1', ...extra,

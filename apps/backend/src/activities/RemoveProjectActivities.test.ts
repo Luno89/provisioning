@@ -27,7 +27,7 @@ const steps = (over: Partial<ProjectRemovalDeps> = {}): ProjectRemovalActivities
   files,
   memoryIndex: { unindex: async () => undefined },
   apps: {
-    clusterById: async (id) => (id === 'system' ? { id: 'system', name: 'koala', provider: 'machine', machineId: 'koala', status: 'running' } as never : undefined),
+    clusterById: async (id) => (id === 'system' ? { id: 'system', name: 'koala', machineId: 'koala', status: 'running' } as never : undefined),
     handOver: async (clusterId: string) => ({ clusterId, reach: { clusterId, kind: 'koala' as const } }), 
     logFile: () => '/logs/destroy.log',
     taskQueue: 'cluster-ops-queue',
@@ -184,7 +184,7 @@ describe('planning the destroy of apps', () => {
   it('hands a machine\'s app over as the machine to start, naming the app that leaves it, and no reach', async () => {
     const deployments = [{ id: 'books', name: 'books', clusterId: 'machine-desk', strategy: 'native', appType: 'nginx', status: 'running', deploymentId: 'books1' }] as never[];
     const planned = await planAppDestroys(deployments, ['books'], {
-      clusterById: async () => ({ id: 'machine-desk', name: 'desk', provider: 'machine', machineId: 'desk', status: 'stopped' }) as never,
+      clusterById: async () => ({ id: 'machine-desk', name: 'desk', machineId: 'desk', status: 'stopped' }) as never,
       handOver: async (clusterId) => ({ clusterId, machine: { deviceId: 'desk' } }),
       logFile: () => '/l',
       taskQueue: 'q',

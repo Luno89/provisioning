@@ -11,7 +11,7 @@ interface GpuWithoutDriver { vendor: string; device: string; count: number }
 
 export interface GpuReport {
   name: string
-  provider: string
+  machineId?: string | undefined
   gpus?: readonly ReportedGpu[] | undefined
   gpuProblems?: readonly string[] | undefined
   gpusWithoutDriver?: readonly GpuWithoutDriver[] | undefined
@@ -35,7 +35,7 @@ export interface ServerNeeds { runsOn?: readonly GpuVendor[] }
 export function gpuChoicesOf(cluster: GpuReport, { runsOn = ['nvidia', 'amd'] }: ServerNeeds = {}): GpuChoices {
   const until = ' It cannot run there until then.'
   const refused = (why: string): GpuChoices => ({ vendors: [], problem: `${why}${until}` })
-  if (cluster.provider !== 'machine') return refused(`Only a machine's own cluster runs apps on GPUs, and ${cluster.name} is not one.`)
+  if (cluster.machineId === undefined) return refused(`Only a machine's own cluster runs apps on GPUs, and ${cluster.name} is not one.`)
   if (!cluster.gpus) return refused(`${cluster.name} has not said which GPUs it has: its agent is from before GPUs were reported, or it has not connected since. Once it connects with a current agent, it says.`)
   const { gpus } = cluster
   const offered = VENDORS.filter((entry) => runsOn.includes(entry.vendor))

@@ -23,7 +23,7 @@ describe('the namespace a release is installed in', () => {
 });
 
 const login = { hosts: { push: '10.0.0.130:31737', pull: '10.0.0.130:31737' }, username: 'provisioning-bot', password: 'tok' };
-const target = { clusterId: 'machine-own', clusterName: 'own', provider: 'machine', namespace: 'shop-1a2b3c', release: 'shop-1a2b3c', owner: { ownerId: 'BO_1', projectId: 'project-p1' } };
+const target = { clusterId: 'machine-own', clusterName: 'own', namespace: 'shop-1a2b3c', release: 'shop-1a2b3c', owner: { ownerId: 'BO_1', projectId: 'project-p1' } };
 const old = { clusterName: 'own', provider: 'hetzner', namespace: 'shop-1a2b3c', release: 'shop-1a2b3c' } as never;
 const source = { owner: 'bo', repo: 'shop', commit: 'c0ffee' };
 

@@ -31,7 +31,7 @@ export interface Here {
   root: boolean;
 }
 
-export type KnownCluster = Pick<ClusterMetadata, 'id' | 'name' | 'provider' | 'machineId' | 'status' | 'kubeconfigEnc'>;
+export type KnownCluster = Pick<ClusterMetadata, 'id' | 'name' | 'machineId' | 'status' | 'kubeconfigEnc'>;
 
 const unreachable = (clusterId: string, why: WhyUnreachable, reason: string): Unreachable => ({ kind: 'unreachable', clusterId, why, reason });
 
@@ -58,7 +58,7 @@ export function hereFrom(env: Readonly<Record<string, string | undefined>>, root
 }
 
 export function machineToStart(clusterId: string, cluster: KnownCluster | undefined, here: Here): MachineOfCluster | undefined {
-  if (cluster?.provider === 'machine' && cluster.machineId) return { deviceId: cluster.machineId, name: cluster.name };
+  if (cluster?.machineId) return { deviceId: cluster.machineId, name: cluster.name };
   if (here.koalaMachineId && clusterId === machineClusterId(here.koalaMachineId)) return { deviceId: here.koalaMachineId };
   return undefined;
 }
@@ -69,7 +69,7 @@ export function placeOf(clusterId: string, cluster: KnownCluster | undefined, he
   }
   if (clusterId === koalasClusterId(here)) return { kind: 'koala', clusterId };
   if (!cluster) return unreachable(clusterId, 'unknown', `there is no cluster ${clusterId}`);
-  if (cluster.provider !== 'machine') return unreachable(clusterId, 'other-kind', `${cluster.name} is a ${cluster.provider} cluster, and every cluster Koala reaches is a machine's`);
+  if (!cluster.machineId) return unreachable(clusterId, 'other-kind', `${cluster.name} is no machine's cluster, and every cluster Koala reaches is a machine's`);
   if (here.koalaMachineId && cluster.machineId === here.koalaMachineId) return { kind: 'koala', clusterId };
   if (cluster.status === 'offline') return unreachable(clusterId, 'offline', `${cluster.name} is offline; what needs it waits for it to come online`);
   if (cluster.status === 'stopped') return unreachable(clusterId, 'stopped', `${cluster.name} is stopped until something runs on it`);

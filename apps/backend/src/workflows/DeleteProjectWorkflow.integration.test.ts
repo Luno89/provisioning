@@ -64,7 +64,7 @@ describe('deleting a project for good through Temporal', () => {
       RemoveProjectAppsActivity: async () => {
         seen.push('apps');
         appsAsked += 1;
-        return appsAsked > 1 ? [] : [{ deploymentId: 'd1', workflowId: `app-destroy-shop-${appsQueue}`, taskQueue: appsQueue, args: { name: 'shop', clusterId: 'c', clusterName: 'system', provider: 'k3d', strategy: 'helm', logFile: '/tmp/x.log', appType: 'odoo-project', namespace: 'shop-1a2b3c', reach: { clusterId: 'c', kind: 'koala' as const } } }];
+        return appsAsked > 1 ? [] : [{ deploymentId: 'd1', workflowId: `app-destroy-shop-${appsQueue}`, taskQueue: appsQueue, args: { name: 'shop', clusterId: 'c', clusterName: 'system', strategy: 'helm', logFile: '/tmp/x.log', appType: 'odoo-project', namespace: 'shop-1a2b3c', reach: { clusterId: 'c', kind: 'koala' as const } } }];
       },
       AppDestroyStartedActivity: real.AppDestroyStartedActivity,
       RemoveProjectWebhookActivity: async () => { seen.push('webhook'); return 1; },
@@ -129,7 +129,7 @@ describe('deleting a project for good through Temporal', () => {
     const real = createProjectRemovalActivities({
       ...mock<ProjectRemovalDeps>(),
       store: db,
-      apps: { clusterById: async () => ({ id: 'system', name: 'koala', provider: 'machine', status: 'healthy' }), handOver: async (clusterId) => ({ clusterId, reach: { clusterId, kind: 'koala' } }), logFile: () => '/logs/destroy.log', taskQueue: appsQueue },
+      apps: { clusterById: async () => ({ id: 'system', name: 'koala', status: 'healthy' }), handOver: async (clusterId) => ({ clusterId, reach: { clusterId, kind: 'koala' } }), logFile: () => '/logs/destroy.log', taskQueue: appsQueue },
     });
     const activities = quietDeletion({ RemoveProjectAppsActivity: real.RemoveProjectAppsActivity, AppDestroyStartedActivity: real.AppDestroyStartedActivity });
     const deletions = await appsWorker.runUntil(deleting(activities, 'p6', 'permanent', async (ended) => {

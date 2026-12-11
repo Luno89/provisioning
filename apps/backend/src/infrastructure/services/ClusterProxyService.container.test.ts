@@ -21,8 +21,8 @@ const opens = (port: number): Promise<boolean> => new Promise((resolve) => {
 describe('forwarding to a service in a cluster through ClusterAccess', () => {
   it('starts kubectl port-forward through ClusterAccess on the machine\'s own kubeconfig, answers on this computer, and stops it', async () => {
     const db = await testDatabase();
-    await db.infrastructure.saveCluster({ id: 'machine-desk', name: 'desk', provider: 'machine', machineId: 'desk', status: 'healthy', ownerId: 'bo', createdAt: 't', kubeconfigEnc: encryptValue(k3s.admin, KEY) } as ClusterMetadata);
-    await db.infrastructure.saveCluster({ id: 'machine-nas', name: 'nas', provider: 'machine', machineId: 'nas', status: 'stopped', ownerId: 'bo', createdAt: 't' } as ClusterMetadata);
+    await db.infrastructure.saveCluster({ id: 'machine-desk', name: 'desk', machineId: 'desk', status: 'healthy', ownerId: 'bo', createdAt: 't', kubeconfigEnc: encryptValue(k3s.admin, KEY) } as ClusterMetadata);
+    await db.infrastructure.saveCluster({ id: 'machine-nas', name: 'nas', machineId: 'nas', status: 'stopped', ownerId: 'bo', createdAt: 't' } as ClusterMetadata);
     const access = new ClusterAccess({ clusters: db.infrastructure, here: { root: false }, folder: mkdtempSync(join(tmpdir(), 'koala-proxy-')), processes: nodeProcesses, streams: nodeStreams, tools: KUBE_TOOLS, dataKey: KEY });
     await access.kubectl('machine-desk', ['-n', 'kube-system', 'rollout', 'status', 'deployment/coredns']);
     const proxy = new ClusterProxyService(access, async () => false);

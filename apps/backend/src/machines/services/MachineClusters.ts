@@ -45,7 +45,7 @@ export class MachineClusters {
   }
 
   async noneConnected(connected: (deviceId: string) => boolean): Promise<void> {
-    const away = (await this.deps.store.getClusters()).filter((cluster) => cluster.provider === 'machine' && cluster.machineId && cluster.status !== 'offline' && !connected(cluster.machineId));
+    const away = (await this.deps.store.getClusters()).filter((cluster) => cluster.machineId && cluster.status !== 'offline' && !connected(cluster.machineId));
     await Promise.all(away.map((cluster) => this.offline(cluster.machineId!, () => connected(cluster.machineId!))));
   }
 

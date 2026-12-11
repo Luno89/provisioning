@@ -15,7 +15,7 @@ import { projectsRouter } from './projects.js';
 
 const project: ProjectMetadata = { id: 'proj-1', name: 'demo', giteaOwner: 'acme', giteaRepo: 'demo', ownerId: TEST_USER.id, appType: 'gitapp', createdAt: '2026-01-01T00:00:00Z' };
 const device = { id: 'dev-1', ownerId: TEST_USER.id, name: 'My Laptop', rootDir: '/x', tokenHash: 'irrelevant', createdAt: '2026-01-01T00:00:00Z' };
-const koalasCluster: ClusterMetadata = { id: 'machine-koala', name: 'koala', provider: 'machine', machineId: 'koala', status: 'healthy', ownerId: TEST_USER.id };
+const koalasCluster: ClusterMetadata = { id: 'machine-koala', name: 'koala', machineId: 'koala', status: 'healthy', ownerId: TEST_USER.id };
 
 const plain = ({ status, data }: RouteAnswer) => ({ status, body: data });
 
@@ -168,8 +168,8 @@ describe('making a project', () => {
 
   it('keeps a cluster that is the person\'s, and refuses one that is not', async () => {
     const { db, repos, routes } = await setUp();
-    await db.infrastructure.saveCluster({ id: 'my-machine', name: 'my-machine', provider: 'machine', machineId: 'my-machine', status: 'healthy', ownerId: TEST_USER.id });
-    await db.infrastructure.saveCluster({ id: 'their-machine', name: 'their-machine', provider: 'machine', machineId: 'their-machine', status: 'healthy', ownerId: 'someone-else' });
+    await db.infrastructure.saveCluster({ id: 'my-machine', name: 'my-machine', machineId: 'my-machine', status: 'healthy', ownerId: TEST_USER.id });
+    await db.infrastructure.saveCluster({ id: 'their-machine', name: 'their-machine', machineId: 'their-machine', status: 'healthy', ownerId: 'someone-else' });
     expect((await routes.post('/', { name: 'demo', giteaRepo: 'demo', targetClusterId: 'my-machine' })).data).toMatchObject({ targetClusterId: 'my-machine' });
     expect(plain(await routes.post('/', { name: 'other', giteaRepo: 'other', targetClusterId: 'their-machine' }))).toEqual({ status: 400, body: { error: 'Deploy to one of your own clusters.' } });
     expect(repos.createProject).toHaveBeenCalledTimes(1);

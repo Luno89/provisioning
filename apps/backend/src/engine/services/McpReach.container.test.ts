@@ -20,8 +20,8 @@ describe('reaching a person\'s MCP server through ClusterAccess', () => {
   it('finds it by its service name on Koala\'s own cluster, and at the mesh address and node port on another machine, reading the real Service', async () => {
     const db = await testDatabase();
     const namespace = MCP;
-    await db.infrastructure.saveCluster({ id: 'machine-desk', name: 'desk', provider: 'machine', machineId: 'desk', status: 'healthy', ownerId: 'bo', createdAt: 't', meshIp: '100.64.0.7', kubeconfigEnc: encryptValue(k3s.admin, KEY) } as ClusterMetadata);
-    await db.infrastructure.saveCluster({ id: 'machine-nas', name: 'nas', provider: 'machine', machineId: 'nas', status: 'stopped', ownerId: 'bo', createdAt: 't' } as ClusterMetadata);
+    await db.infrastructure.saveCluster({ id: 'machine-desk', name: 'desk', machineId: 'desk', status: 'healthy', ownerId: 'bo', createdAt: 't', meshIp: '100.64.0.7', kubeconfigEnc: encryptValue(k3s.admin, KEY) } as ClusterMetadata);
+    await db.infrastructure.saveCluster({ id: 'machine-nas', name: 'nas', machineId: 'nas', status: 'stopped', ownerId: 'bo', createdAt: 't' } as ClusterMetadata);
     const access = new ClusterAccess({ clusters: db.infrastructure, here: { koalaMachineId: 'dev1', root: false }, folder: mkdtempSync(join(tmpdir(), 'koala-mcp-')), processes: nodeProcesses, streams: nodeStreams, tools: KUBE_TOOLS, dataKey: KEY, serviceAccount: k3s.account });
     await access.kubectl('machine-desk', ['create', 'namespace', namespace]);
     await access.kubectl('machine-desk', ['create', 'service', 'nodeport', 'gitapp', '-n', namespace, '--tcp=8080:8080']);

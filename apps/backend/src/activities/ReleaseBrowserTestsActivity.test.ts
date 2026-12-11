@@ -10,7 +10,7 @@ const PASSING = JSON.stringify({ suites: [{ title: 'a.spec.ts', file: 'a.spec.ts
 const SHOT = Buffer.alloc(50_000, 7);
 
 const input: ReleaseBrowserTestsInput = {
-  target: { clusterId: 'machine-dev', clusterName: 'dev', provider: 'machine', namespace: 'shop', release: 'shop' },
+  target: { clusterId: 'machine-dev', clusterName: 'dev', namespace: 'shop', release: 'shop' },
   source: { owner: 'bo', repo: 'shop', commit: 'abcdef1234' },
   ownerId: 'bo',
   releaseId: 'r2',
@@ -150,7 +150,7 @@ describe('running a release\'s browser tests against its preview', () => {
 });
 
 describe('reaching the release\'s namespace', () => {
-  const target = { clusterId: 'machine-box', clusterName: 'box', provider: 'machine', namespace: 'shop', release: 'shop' };
+  const target = { clusterId: 'machine-box', clusterName: 'box', namespace: 'shop', release: 'shop' };
   const login = { hosts: { push: 'gitea:3000', pull: 'gitea:3000' }, username: 'provisioning-bot', password: 'tok' };
 
   it('lets the namespace pull Koala-built images once, then puts everything it applies into the release\'s namespace on the target\'s cluster, whatever the manifest says', async () => {
@@ -187,7 +187,7 @@ describe('reaching the release\'s namespace', () => {
 
   it('refuses a release started before its target named its cluster, reaching nothing', async () => {
     const access = mock<ClusterAccess>();
-    const old = { clusterName: 'box', provider: 'k3d', namespace: 'shop', release: 'shop' } as never;
+    const old = { clusterName: 'box', namespace: 'shop', release: 'shop' } as never;
     await expect(namespacedCluster(access, async () => login)(old).kubectl(['get', 'pods'])).rejects.toThrow(/started before releases named their cluster by id/);
     expect(access.kubectl).not.toHaveBeenCalled();
   });
@@ -205,7 +205,7 @@ describe('a check browsing its project\'s release', () => {
       },
       cluster: () => ({ ...io.io, kubectl: async (args) => (args[0] === 'get' && args[1] === 'namespace' ? '' : io.io.kubectl(args)) }),
       project: async (id) => (id === 'p1' ? project : undefined),
-      clusterById: async () => ({ id: 'c1', name: 'koala', provider: 'k3d' }) as never,
+      clusterById: async () => ({ id: 'c1', name: 'koala' }) as never,
     });
     return { releases, runs };
   };
@@ -215,7 +215,7 @@ describe('a check browsing its project\'s release', () => {
     const { releases, runs } = made({});
     await releases.browse({ ownerId: 'space-1', projectId: 'p1', release, specs: { 'e2e/live.spec.ts': 'test()' }, keepUnder: 'run-1' });
     expect(runs).toEqual([expect.objectContaining({
-      target: { clusterId: 'c1', clusterName: 'koala', provider: 'k3d', namespace: 'shop', release: 'shop', owner: { ownerId: 'space-1', projectId: 'p1' } },
+      target: { clusterId: 'c1', clusterName: 'koala', namespace: 'shop', release: 'shop', owner: { ownerId: 'space-1', projectId: 'p1' } },
       ownerId: 'space-1', keepUnder: 'run-1', slot: 'a', image: 'reg/shop:2',
       files: [expect.objectContaining({ path: 'playwright.config.ts' }), { path: 'e2e/live.spec.ts', content: 'test()' }],
     })]);
@@ -240,7 +240,7 @@ describe('a check browsing its project\'s release', () => {
       browser: { readSpecs: async () => ({ files: [] }), runBrowserTests: async () => ({ state: 'passed', startedAt: 't' }) },
       cluster: (target) => ({ kubectl: async (args) => { asked.push({ namespace: target.namespace, args }); return 'namespace/shop-1a2b3c'; }, apply: async () => undefined }),
       project: async () => undefined,
-      clusterById: async () => ({ id: 'c1', name: 'koala', provider: 'k3d' }) as never,
+      clusterById: async () => ({ id: 'c1', name: 'koala' }) as never,
     });
     expect(await releases.namespaceExists({ ownerId: 'space-1', projectId: 'gone', at: { clusterId: 'c1', namespace: 'shop-1a2b3c' } })).toBe(true);
     expect(asked).toEqual([{ namespace: 'shop-1a2b3c', args: ['get', 'namespace', 'shop-1a2b3c', '-o', 'name', '--ignore-not-found'] }]);

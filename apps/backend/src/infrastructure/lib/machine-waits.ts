@@ -4,8 +4,8 @@ import type { ProvisioningRecord } from './provisioning.js';
 
 export type { MachineWait };
 
-export const machinesOffline = (clusters: readonly Pick<ClusterMetadata, 'id' | 'name' | 'provider' | 'status'>[]): ReadonlyMap<string, string> =>
-  new Map(clusters.filter((cluster) => cluster.provider === 'machine' && cluster.status === 'offline').map((cluster) => [cluster.id, cluster.name]));
+export const machinesOffline = (clusters: readonly Pick<ClusterMetadata, 'id' | 'name' | 'status'>[]): ReadonlyMap<string, string> =>
+  new Map(clusters.filter((cluster) => cluster.status === 'offline').map((cluster) => [cluster.id, cluster.name]));
 
 const UNDER_WAY: readonly DeploymentMetadata['status'][] = ['deploying', 'destroying'];
 

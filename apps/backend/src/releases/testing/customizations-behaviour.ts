@@ -33,7 +33,7 @@ export async function customizationsOver(db: Database, over: CustomizationsWorld
   for (const branch of over.branches ?? []) await db.projects.saveBranch(branch as never);
   const service = new CustomizationsService({
     projects: () => db.projects.getProjects(),
-    clusterById: async () => ({ id: 'c1', name: 'system', provider: 'k3d' }) as never,
+    clusterById: async () => ({ id: 'c1', name: 'system' }) as never,
     how: async () => ({ agent: 'release', app: 'odoo' }),
     cluster,
     adapters: { odoo: adapter },
