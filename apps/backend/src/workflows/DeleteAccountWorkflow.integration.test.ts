@@ -79,7 +79,7 @@ describe('removing an account through Temporal', () => {
     const clusterWorker = await testWorker(temporal.env, {
       taskQueue: clusterQueue,
       workflows: 'DestroyAppWorkflow.ts',
-      activities: { DestroyAppActivity: async (args: { name: string; namespace?: string }) => { destroyed.push(`${args.name} in ${args.namespace}`); seen.push('destroyed'); return { status: 'destroyed', msg: '' }; } },
+      activities: { RevokeAppClientsActivity: async (args: { deploymentRecordId: string }) => { seen.push(`revoked ${args.deploymentRecordId}`); }, DestroyAppActivity: async (args: { name: string; namespace?: string }) => { destroyed.push(`${args.name} in ${args.namespace}`); seen.push('destroyed'); return { status: 'destroyed', msg: '' }; } },
     });
     const app = { name: 'shop', clusterId: 'c', clusterName: 'system', strategy: 'helm', logFile: '/tmp/x.log', appType: 'odoo-project', namespace: 'shop-1a2b3c', reach: { clusterId: 'c', kind: 'koala' as const } };
     await clusterWorker.runUntil(removingAccounts(temporal.env, fakeRemovalSteps(seen, {
@@ -106,7 +106,7 @@ describe('removing an account through Temporal', () => {
     const clusterWorker = await testWorker(temporal.env, {
       taskQueue: clusterQueue,
       workflows: 'DestroyAppWorkflow.ts',
-      activities: { DestroyAppActivity: async (args: { name: string }) => { if (args.name === 'first') throw ApplicationFailure.nonRetryable('the cluster refused to delete first'); return { status: 'destroyed', msg: '' }; } },
+      activities: { RevokeAppClientsActivity: async () => undefined, DestroyAppActivity: async (args: { name: string }) => { if (args.name === 'first') throw ApplicationFailure.nonRetryable('the cluster refused to delete first'); return { status: 'destroyed', msg: '' }; } },
     });
     await clusterWorker.runUntil(removingAccounts(temporal.env, fakeRemovalSteps([], {
       RemoveAccountAppsActivity: real.RemoveAccountAppsActivity,

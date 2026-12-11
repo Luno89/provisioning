@@ -53,7 +53,7 @@ describe('deleting a project for good through Temporal', () => {
     const appsWorker = await testWorker(temporal.env, {
       taskQueue: appsQueue,
       workflows: 'DestroyAppWorkflow.ts',
-      activities: { DestroyAppActivity: async (args: { name: string; namespace?: string }) => { seen.push(`destroy ${args.name} in ${args.namespace}`); return { status: 'destroyed', msg: '' }; } },
+      activities: { RevokeAppClientsActivity: async (args: { deploymentRecordId: string }) => { seen.push(`revoke ${args.deploymentRecordId}`); }, DestroyAppActivity: async (args: { name: string; namespace?: string }) => { seen.push(`destroy ${args.name} in ${args.namespace}`); return { status: 'destroyed', msg: '' }; } },
     });
     const db = await testDatabase();
     await db.infrastructure.saveDeployment({ id: 'd1', name: 'shop', clusterId: 'c', strategy: 'helm', status: 'running', ownerId: 'bo' } as DeploymentMetadata);
@@ -121,7 +121,7 @@ describe('deleting a project for good through Temporal', () => {
     const appsWorker = await testWorker(temporal.env, {
       taskQueue: appsQueue,
       workflows: 'DestroyAppWorkflow.ts',
-      activities: { DestroyAppActivity: async (args: { name: string }) => { if (args.name === 'first') throw ApplicationFailure.nonRetryable('the cluster refused to delete first'); return { status: 'destroyed', msg: '' }; } },
+      activities: { RevokeAppClientsActivity: async () => undefined, DestroyAppActivity: async (args: { name: string }) => { if (args.name === 'first') throw ApplicationFailure.nonRetryable('the cluster refused to delete first'); return { status: 'destroyed', msg: '' }; } },
     });
     const db = await testDatabase();
     await db.projects.saveProject({ id: 'p6', name: 'shop', ownerId: 'bo', appType: 'gitapp', createdAt: 'then' });
