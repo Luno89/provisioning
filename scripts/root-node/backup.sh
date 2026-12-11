@@ -63,7 +63,19 @@ if [ "${1:-backup}" = check ]; then
   exit 0
 fi
 
-restic cat config >/dev/null 2>&1 || { restic init >/dev/null; ok "made the backup repository at ${BACKUP_REPOSITORY}"; }
+open_repository() {
+  local said code=0
+  said="$(restic cat config 2>&1 >/dev/null)" || code=$?
+  case "$code" in
+    0) return 0 ;;
+    10)
+      said="$(restic init 2>&1 >/dev/null)" || die "restic could not make the backup repository at ${BACKUP_REPOSITORY}: ${said}"
+      ok "made the backup repository at ${BACKUP_REPOSITORY}, where restic found none"
+      ;;
+    *) die "restic could not open the backup repository at ${BACKUP_REPOSITORY} (exit ${code}): ${said}; nothing is made in its place" ;;
+  esac
+}
+open_repository
 
 container() { docker ps -a --filter "label=com.docker.compose.service=$1" --format '{{.Names}}' | head -1; }
 MONGO="$(container mongodb)"; [ -n "$MONGO" ] || die "Mongo's container is not here"
