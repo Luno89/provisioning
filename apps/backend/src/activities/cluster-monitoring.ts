@@ -5,7 +5,7 @@ import { METRICS_SECRET_MISSING, MONITORING_CHARTS, monitoringNamespaces, monito
 import { applyChartCrds } from './chart-crds.js';
 import { ignore } from '@koala/engine-core/failures';
 import type { ClusterSteps } from './cluster-steps.js';
-import { applyWatched, untilRolledOut, type Pause } from './watched-apply.js';
+import { applyWatched, untilRolledOut } from './watched-apply.js';
 
 export interface MonitoredCluster {
   physicalName: string;
@@ -46,7 +46,7 @@ export async function monitoringMissing(steps: Pick<ClusterSteps, 'access'>, clu
   return (await monitoringPlanOn(steps, cluster)).stacks.length > 0;
 }
 
-export async function installClusterMonitoring(steps: Pick<ClusterSteps, 'access' | 'infra'>, cluster: MonitoredCluster, said: MonitoringSaid = {}, wait?: Pause): Promise<void> {
+export async function installClusterMonitoring(steps: Pick<ClusterSteps, 'access' | 'infra'>, cluster: MonitoredCluster, said: MonitoringSaid = {}): Promise<void> {
   const { logFile, report, signal } = said;
   const plan = await monitoringPlanOn(steps, cluster);
   if (plan.stacks.length === 0) return;
@@ -65,7 +65,7 @@ export async function installClusterMonitoring(steps: Pick<ClusterSteps, 'access
   log(`${cluster.physicalName} ${cluster.pool ? 'is watched by Koala\'s servers; installing what its apps need' : cluster.machine ? 'sends its metrics to this Koala; installing what collects them' : `has no monitoring yet; installing ${plan.stacks.join(' and ')}`}`);
   for (const part of plan.stacks) {
     const watched = { what: `the monitoring of ${cluster.physicalName}`, reach: cluster.reach, namespaces: monitoringNamespaces(part, plan.keepIngress), log, signal };
-    await applyWatched(steps, monitoringStackName(cluster.physicalName, part), { env, ...(logFile ? { logFile } : {}) }, watched, wait);
-    await untilRolledOut(steps, watched, wait);
+    await applyWatched(steps, monitoringStackName(cluster.physicalName, part), { env, ...(logFile ? { logFile } : {}) }, watched);
+    await untilRolledOut(steps, watched);
   }
 }

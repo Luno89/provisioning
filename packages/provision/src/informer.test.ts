@@ -97,6 +97,16 @@ describe('a Kubernetes informer', () => {
     expect(kinds).toEqual(['Pod']);
   });
 
+  it('lists and watches only what a field selector names, beside its label selector', async () => {
+    const cluster = fakeCluster({ [PODS]: [list('5', pod('a', '5'))] });
+    const done = until('pod a', informer(cluster, { ...RESOURCE, fieldSelector: 'metadata.name=a' }, at()), reaching('a:Running'));
+    const watch = await cluster.opened(1);
+    expect(cluster.listed).toEqual([`${PODS}?labelSelector=app.kubernetes.io%2Finstance%3Dkoala&fieldSelector=metadata.name%3Da`]);
+    expect(watch.path).toBe(`${PODS}?labelSelector=app.kubernetes.io%2Finstance%3Dkoala&fieldSelector=metadata.name%3Da&watch=1&allowWatchBookmarks=true&resourceVersion=5`);
+    watch.heard(event('MODIFIED', pod('a', '6', 'Running')));
+    expect(await done).toBe('a:Running');
+  });
+
   it('watches again from the last bookmark when the API server closes the watch, without listing again or saying anything', async () => {
     const cluster = fakeCluster({ [PODS]: [list('10')] });
     const seen: string[] = [];

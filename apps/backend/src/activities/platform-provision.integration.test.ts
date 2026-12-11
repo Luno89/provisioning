@@ -6,7 +6,7 @@ import { INGRESS_WEBHOOK } from '../infrastructure/lib/platform-provision.js';
 import type { PrivateCluster } from '../infrastructure/testing/private-cluster.js';
 import { CannotRollOut } from './watched-apply.js';
 import { provisionPlatformService, type PlatformPlace } from './platform-provision.js';
-import { platformCluster, platformPlan as service, quickly } from './testing/platform-cluster.js';
+import { platformCluster, platformPlan as service } from './testing/platform-cluster.js';
 
 const PROXY_MANIFEST = resolve(import.meta.dirname, '../../../../k8s/koala-egress/egress-proxy.yaml');
 
@@ -29,14 +29,14 @@ describe('Koala\'s platform services applied as stacks on a real cluster', () =>
     await access.apply(own, readFileSync(PROXY_MANIFEST, 'utf8'));
     const told: string[] = [];
 
-    await provisionPlatformService({ access, infra }, place, service('egress'), (line) => told.push(line), quickly);
+    await provisionPlatformService({ access, infra }, place, service('egress'), (line) => told.push(line));
 
     expect(told.at(-1)).toBe('the egress proxy: ready');
     expect(await access.kubectl(own, ['get', 'configmap', 'egress-grants', '-n', 'koala-egress', '-o', 'jsonpath={.data.acls\\.conf}'])).toBe('# granted by Koala');
     expect(await access.kubectl(own, ['get', 'deployment', 'egress-proxy', '-n', 'koala-egress', '-o', 'jsonpath={.status.availableReplicas}'])).toBe('1');
     expect(await access.kubectl(own, ['get', 'deployment', 'egress-proxy', '-n', 'koala-egress', '-o', 'jsonpath={.spec.template.metadata.annotations.koala\\.dev/egress-config}'])).toMatch(/^[0-9a-f]{16}$/);
 
-    await provisionPlatformService({ access, infra }, place, service('egress'), () => undefined, quickly);
+    await provisionPlatformService({ access, infra }, place, service('egress'), () => undefined);
     expect(await access.kubectl(own, ['get', 'configmap', 'egress-grants', '-n', 'koala-egress', '-o', 'jsonpath={.data.acls\\.conf}'])).toBe('# granted by Koala');
   }, 0);
 
@@ -44,7 +44,7 @@ describe('Koala\'s platform services applied as stacks on a real cluster', () =>
     await access.kubectl(own, ['create', 'namespace', 'searxng']);
     await access.kubectl(own, ['create', 'quota', 'none', '-n', 'searxng', '--hard=pods=0']);
 
-    const failed = await provisionPlatformService({ access, infra }, place, service('searxng'), () => undefined, quickly).then(() => undefined, (err: unknown) => err);
+    const failed = await provisionPlatformService({ access, infra }, place, service('searxng'), () => undefined).then(() => undefined, (err: unknown) => err);
 
     expect(failed, `the apply ended otherwise: ${String((failed as Error | undefined)?.message ?? failed)}`).toBeInstanceOf(CannotRollOut);
     expect((failed as CannotRollOut).what).toBe('SearXNG');
@@ -62,7 +62,7 @@ describe('Koala\'s platform services applied as stacks on a real cluster', () =>
       }],
     }));
 
-    const failed = await provisionPlatformService({ access, infra }, place, service('infisical'), () => undefined, quickly).then(() => undefined, (err: unknown) => err);
+    const failed = await provisionPlatformService({ access, infra }, place, service('infisical'), () => undefined).then(() => undefined, (err: unknown) => err);
 
     expect((failed as Error | undefined)?.message).toBe(`Infisical cannot be applied: the webhook ${INGRESS_WEBHOOK} has no certificate authority, so every Ingress on the cluster is refused and no app can deploy; remove it with: kubectl delete validatingwebhookconfiguration ${INGRESS_WEBHOOK}`);
     expect(await access.kubectl(own, ['get', 'namespaces', '-o', 'name'])).not.toContain('namespace/infisical');

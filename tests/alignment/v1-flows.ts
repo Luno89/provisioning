@@ -164,14 +164,14 @@ export const V1_FLOWS: Flow[] = [
         does: 'Infrastructure\'s sections are clearly divided, and with no app yet, deploying one is the obvious thing on the page. Deploy opens the catalogue; they pick TabbyAPI or vLLM, the machine, the model and how many GPUs, the GPUs offered from the machine\'s own report.',
         screen: { on: 'instance', route: '/infrastructure', component: `${UI}/infrastructure/components/AppsSection.tsx#AppsSection` },
         code: ['apps/frontend/src/features/infrastructure/api/deployments.ts#listAppCatalogue', 'apps/frontend/src/features/infrastructure/api/deployments.ts#deployApp'],
-        decisions: ['deploy-from-a-catalogue', 'gpu-is-core'],
+        decisions: ['deploy-from-a-catalogue', 'gpu-is-core', 'cluster-on-demand'],
       },
       {
         id: 'E2',
         does: 'GPUs asked for but unusable: the deploy is refused with what to fix. CPU only when they pick 0 GPUs.',
         screen: { on: 'instance', component: `${UI}/infrastructure/components/AppDeployWizard/index.tsx#AppDeployWizard` },
         code: ['apps/frontend/src/features/infrastructure/api/deployments.ts#deployApp'],
-        decisions: ['gpu-unusable'],
+        decisions: ['gpu-unusable', 'cluster-on-demand'],
       },
       {
         id: 'E3',
@@ -192,13 +192,13 @@ export const V1_FLOWS: Flow[] = [
         id: 'E5',
         does: 'The model downloads on that machine, into its own cache, and the app\'s page shows the download.',
         screen: { on: 'instance', component: `${UI}/infrastructure/components/AppDashboard/index.tsx#AppDashboard` },
-        decisions: ['gpu-is-core', 'download-shown'],
+        decisions: ['gpu-is-core', 'download-shown', 'cluster-on-demand'],
       },
       {
         id: 'E6',
         does: 'The app runs and answers; its page shows its health and address.',
         screen: { on: 'instance', component: `${UI}/infrastructure/components/AppDashboard/index.tsx#AppDashboard` },
-        decisions: ['monitoring-per-person', 'exposing-apps'],
+        decisions: ['monitoring-per-person', 'exposing-apps', 'cluster-on-demand'],
       },
       {
         id: 'E7',

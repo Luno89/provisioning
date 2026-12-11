@@ -110,7 +110,7 @@ describe('cluster steps against a real k3s, through ClusterAccess', () => {
   it('stops Terraform the moment what it applies can never roll out, saying why, rather than waiting on it', async () => {
     const env = { CLUSTER_NAME: 'desk', DEPLOYMENT_ID: 'd9', DEPLOYMENT_NAME: 'stuck-9a8b7c', KUBECONFIG: await access.kubeconfigOf(DESK), STUCK_IMAGE: 'registry.invalid/koala/none:1' };
     const told: string[] = [];
-    const failed = await applyWatched(steps, 'app-desk-d9', { env, logFile: path.join(root, 'stuck.log') }, { what: 'stuck', reach: DESK, namespaces: ['stuck-9a8b7c'], log: (line) => told.push(line) }, (ms) => new Promise((done) => { setTimeout(done, Math.min(ms, 300)); }))
+    const failed = await applyWatched(steps, 'app-desk-d9', { env, logFile: path.join(root, 'stuck.log') }, { what: 'stuck', reach: DESK, namespaces: ['stuck-9a8b7c'], log: (line) => told.push(line) })
       .then(() => undefined, (err: unknown) => err);
     expect(failed, `the apply ended otherwise: ${String((failed as Error | undefined)?.message ?? failed)}`).toBeInstanceOf(CannotRollOut);
     expect((failed as CannotRollOut).why).toMatch(/pull|image/i);
@@ -119,7 +119,7 @@ describe('cluster steps against a real k3s, through ClusterAccess', () => {
 
   it('applies the NVIDIA device plugin on a machine without NVIDIA\'s CDI support, and fails with what to do rather than wait', async () => {
     try {
-      await expect(VerifyGpuRuntimeActivity({ clusterId: DESK.clusterId, reach: DESK, vendor: 'nvidia', count: 1, machine: 'desk' }, steps, (ms) => new Promise((done) => { setTimeout(done, Math.min(ms, 500)); })))
+      await expect(VerifyGpuRuntimeActivity({ clusterId: DESK.clusterId, reach: DESK, vendor: 'nvidia', count: 1, machine: 'desk' }, steps))
         .rejects.toThrow(/the NVIDIA device plugin cannot run on desk: .*install NVIDIA's CDI support/s);
     } finally {
       await access.kubectl(DESK, ['delete', 'daemonset', 'nvidia-device-plugin-daemonset', '-n', 'kube-system', '--ignore-not-found', '--wait=false']);

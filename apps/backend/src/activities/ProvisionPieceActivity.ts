@@ -9,7 +9,6 @@ import { koalaClusterMonitoring } from '../monitoring/index.js';
 import type { ClusterSteps } from './cluster-steps.js';
 import { installClusterMonitoring, machineMonitoringOf } from './cluster-monitoring.js';
 import { provisionPlatformService, type PlatformPlace } from './platform-provision.js';
-import type { Pause } from './watched-apply.js';
 
 export interface ProvisionLines {
   heard(input: ProvisionPieceInput, change: PieceChange): Promise<void>;
@@ -41,19 +40,19 @@ export const recordedLines = (records: ProvisioningRecords, now: () => string = 
 
 const titleOf = (piece: ProvisionPieceInput['piece']): string => PROVISION_PIECES.find((entry) => entry.key === piece)?.title ?? piece;
 
-function workFor(run: ProvisionPieceRun, { steps, place, signal }: ProvisionPieceDeps, wait: Pause | undefined): (report: Report) => Promise<void> {
+function workFor(run: ProvisionPieceRun, { steps, place, signal }: ProvisionPieceDeps): (report: Report) => Promise<void> {
   const { target, piece } = run;
   if (target.kind === 'machine') {
     if (piece !== 'monitoring') throw ApplicationFailure.nonRetryable(`${target.machine} gets only its collector set up, not ${titleOf(piece)}`, 'NotAMachinePiece');
     if (!run.kubeconfig) throw ApplicationFailure.nonRetryable(`the collector of ${target.machine} was handed no way to reach ${target.clusterId}, so start its setup again`, 'NoReachHanded');
     const cluster = { physicalName: target.clusterId, reach: startedMachine(target.clusterId, run.kubeconfig), pool: false, machine: machineMonitoringOf(steps) };
-    return (report) => installClusterMonitoring(steps, cluster, { report, signal }, wait);
+    return (report) => installClusterMonitoring(steps, cluster, { report, signal });
   }
   const reach = steps.access.own();
-  if (piece === 'monitoring') return (report) => installClusterMonitoring(steps, koalaClusterMonitoring(place.pool, reach), { report, signal }, wait);
+  if (piece === 'monitoring') return (report) => installClusterMonitoring(steps, koalaClusterMonitoring(place.pool, reach), { report, signal });
   const service = PLATFORM_PLAN.find((entry) => entry.key === piece);
   if (!service) throw ApplicationFailure.nonRetryable(`Koala has no platform service ${piece} to set up`, 'UnknownPiece');
-  return (report) => provisionPlatformService(steps, { ...place, reach }, service, report, wait, signal);
+  return (report) => provisionPlatformService(steps, { ...place, reach }, service, report, signal);
 }
 
 function inOrder(run: ProvisionPieceRun, lines: ProvisionLines): { say(change: PieceChange): void; said(): Promise<void> } {
@@ -81,6 +80,6 @@ export async function pieceAttempt(run: ProvisionPieceInput, said: { lines: Prov
   if (failure) throw failure.error;
 }
 
-export async function ProvisionPieceActivity(run: ProvisionPieceRun, deps: ProvisionPieceDeps, wait?: Pause): Promise<void> {
-  await pieceAttempt(run, { lines: deps.lines, attempt: deps.attempt ?? 1 }, workFor(run, deps, wait));
+export async function ProvisionPieceActivity(run: ProvisionPieceRun, deps: ProvisionPieceDeps): Promise<void> {
+  await pieceAttempt(run, { lines: deps.lines, attempt: deps.attempt ?? 1 }, workFor(run, deps));
 }

@@ -23,6 +23,7 @@ export interface Resource {
   kind: string;
   path: string;
   labelSelector?: string;
+  fieldSelector?: string;
 }
 
 export interface Item {
@@ -57,7 +58,11 @@ export function kubectlFailure(said: string): Failure & { status?: number } {
 }
 
 const pathOf = (resource: Resource, query: Record<string, string>): string => {
-  const params = new URLSearchParams({ ...(resource.labelSelector ? { labelSelector: resource.labelSelector } : {}), ...query });
+  const params = new URLSearchParams({
+    ...(resource.labelSelector ? { labelSelector: resource.labelSelector } : {}),
+    ...(resource.fieldSelector ? { fieldSelector: resource.fieldSelector } : {}),
+    ...query,
+  });
   return `${resource.path}?${params.toString()}`;
 };
 

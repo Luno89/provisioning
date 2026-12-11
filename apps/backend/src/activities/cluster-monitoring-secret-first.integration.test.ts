@@ -11,7 +11,6 @@ import { privateCluster, type PrivateCluster } from '../infrastructure/testing/p
 import { testDataDir } from '../platform/testing/data-dir.js';
 import { koalaClusterMonitoring } from '../monitoring/index.js';
 import { installClusterMonitoring } from './cluster-monitoring.js';
-import { quickly } from './testing/platform-cluster.js';
 
 const STAND_IN = 'root-stand-in';
 const RESOURCE = 'urn:koala:instance:inst-1';
@@ -100,7 +99,7 @@ describe('monitoring set up on a cluster where the machine\'s agent put its Secr
       await agentPutsItsSecret(access, reach, client);
       const at = `http://root.${STAND_IN}.svc.cluster.local:8080`;
 
-      await installClusterMonitoring({ access, infra }, { physicalName: 'machine-desk', reach, pool: false, machine: { url: `${at}/write`, tokenUrl: `${at}/token`, resource: RESOURCE } }, {}, quickly);
+      await installClusterMonitoring({ access, infra }, { physicalName: 'machine-desk', reach, pool: false, machine: { url: `${at}/write`, tokenUrl: `${at}/token`, resource: RESOURCE } });
 
       const written = await untilFound('the machine\'s Prometheus to remote-write to its Koala', async () => {
         const seen = await seenBy(access, reach);
@@ -129,7 +128,7 @@ describe('monitoring set up on a cluster where the machine\'s agent put its Secr
         return applies(stack, options);
       };
 
-      await expect(installClusterMonitoring({ access, infra }, koalaClusterMonitoring(false, reach), {}, quickly)).rejects.toBe(observability);
+      await expect(installClusterMonitoring({ access, infra }, koalaClusterMonitoring(false, reach))).rejects.toBe(observability);
 
       expect(await access.kubectl(reach, ['get', 'secret', METRICS_CLIENT_SECRET.name, '-n', METRICS_CLIENT_SECRET.namespace, '-o', 'jsonpath={.metadata.uid}'])).toBe(kept);
       expect(await access.kubectl(reach, ['get', 'statefulsets', '-n', 'monitoring', '-l', 'app.kubernetes.io/name=prometheus', '-o', 'jsonpath={.items[0].status.readyReplicas}'])).toBe('1');

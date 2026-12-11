@@ -21,7 +21,6 @@ export const platformPlan = (key: string): PlatformServicePlan => {
   return found;
 };
 
-export const quickly = (ms: number): Promise<void> => new Promise((done) => { setTimeout(done, Math.min(ms, 500)); });
 
 export async function platformCluster(file: string): Promise<PlatformCluster> {
   const k3s = await privateCluster(file);

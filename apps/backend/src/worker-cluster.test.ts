@@ -38,7 +38,7 @@ describe('the activities the cluster worker serves', () => {
     const piece: ProvisionPieceRun = { ownerId: 'owner-1', recordId: 'provision-machine-desk~1', target: { kind: 'koala', clusterId: 'machine-desk' }, revision: 3, piece: 'gitea' };
     const activity = new MockActivityEnvironment({ attempt: 2 });
     let handed: AbortSignal | undefined;
-    vi.mocked(provisionPlatformService).mockImplementation(async (_steps, _place, _service, _report, _wait, signal) => {
+    vi.mocked(provisionPlatformService).mockImplementation(async (_steps, _place, _service, _report, signal) => {
       handed = signal;
       activity.cancel();
     });

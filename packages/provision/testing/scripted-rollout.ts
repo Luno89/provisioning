@@ -1,6 +1,6 @@
 import type { ClusterWatch, Watch } from '../src/informer.js';
 
-interface Scripted { kind?: string; metadata?: { name?: string } }
+interface Scripted { kind?: string; metadata?: { name?: string; namespace?: string } }
 export interface Snapshot { items: readonly unknown[] }
 
 export interface ScriptedRollout extends ClusterWatch {
@@ -8,20 +8,24 @@ export interface ScriptedRollout extends ClusterWatch {
 }
 
 const KIND_OF_PLURAL: Readonly<Record<string, string>> = {
-  deployments: 'Deployment', statefulsets: 'StatefulSet', daemonsets: 'DaemonSet', replicasets: 'ReplicaSet', jobs: 'Job', pods: 'Pod',
+  deployments: 'Deployment', statefulsets: 'StatefulSet', daemonsets: 'DaemonSet', replicasets: 'ReplicaSet', jobs: 'Job', pods: 'Pod', nodes: 'Node', events: 'Event',
 };
 
-const kindOf = (path: string): string => {
-  const plural = path.split('?')[0]!.split('/').at(-1) ?? '';
-  const kind = KIND_OF_PLURAL[plural];
-  if (!kind) throw new Error(`the scripted rollout answers only workload kinds, not ${path}`);
-  return kind;
+interface Asked { at: string; kind: string; namespace?: string }
+
+const askedOf = (path: string): Asked => {
+  const at = path.split('?')[0]!;
+  const kind = KIND_OF_PLURAL[at.split('/').at(-1) ?? ''];
+  if (!kind) throw new Error(`the scripted rollout answers only workload kinds, nodes and events, not ${path}`);
+  const namespace = /\/namespaces\/([^/]+)\//.exec(at)?.[1];
+  return namespace === undefined ? { at, kind } : { at, kind, namespace: decodeURIComponent(namespace) };
 };
 
-const keyOf = (item: Scripted): string => `${item.kind}/${item.metadata?.name}`;
-const ofKind = (snapshot: Snapshot, kind: string): Scripted[] => (snapshot.items as Scripted[]).filter((item) => item.kind === kind);
+const keyOf = (item: Scripted): string => `${item.kind}/${item.metadata?.namespace ?? ''}/${item.metadata?.name}`;
+const ofKind = (snapshot: Snapshot, asked: Asked): Scripted[] => (snapshot.items as Scripted[]).filter((item) => item.kind === asked.kind
+  && (asked.namespace === undefined || item.metadata?.namespace === undefined || item.metadata.namespace === asked.namespace));
 
-interface Open { kind: string; heard: (chunk: string) => void; stopped: boolean }
+interface Open { asked: Asked; heard: (chunk: string) => void; stopped: boolean }
 
 export function scriptedRollout(rounds: readonly (readonly Snapshot[])[]): ScriptedRollout {
   if (rounds.length === 0 || rounds.some((round) => round.length === 0)) throw new Error('each round of a scripted rollout starts with what is listed');
@@ -29,9 +33,9 @@ export function scriptedRollout(rounds: readonly (readonly Snapshot[])[]): Scrip
   const listedIn = new Map<number, Set<string>>();
   const openIn = new Map<number, Open[]>();
   const roundOf = (at: number): readonly Snapshot[] => rounds[at] ?? [rounds.at(-1)!.at(-1)!];
-  const count = (counts: Map<string, number>, kind: string): number => {
-    const at = counts.get(kind) ?? 0;
-    counts.set(kind, at + 1);
+  const count = (counts: Map<string, number>, path: string): number => {
+    const at = counts.get(path) ?? 0;
+    counts.set(path, at + 1);
     return at;
   };
   const push = (at: number): void => {
@@ -42,14 +46,14 @@ export function scriptedRollout(rounds: readonly (readonly Snapshot[])[]): Scrip
       const after = round[step]!;
       for (const watch of open) {
         if (watch.stopped) continue;
-        const was = new Map(ofKind(before, watch.kind).map((item) => [keyOf(item), JSON.stringify(item)]));
-        const now = ofKind(after, watch.kind);
+        const was = new Map(ofKind(before, watch.asked).map((item) => [keyOf(item), JSON.stringify(item)]));
+        const now = ofKind(after, watch.asked);
         for (const item of now) {
           const seen = was.get(keyOf(item));
           if (seen !== JSON.stringify(item)) watch.heard(`${JSON.stringify({ type: seen === undefined ? 'ADDED' : 'MODIFIED', object: item })}\n`);
         }
         const kept = new Set(now.map(keyOf));
-        for (const item of ofKind(before, watch.kind)) if (!kept.has(keyOf(item))) watch.heard(`${JSON.stringify({ type: 'DELETED', object: item })}\n`);
+        for (const item of ofKind(before, watch.asked)) if (!kept.has(keyOf(item))) watch.heard(`${JSON.stringify({ type: 'DELETED', object: item })}\n`);
       }
     }
   };
@@ -60,15 +64,15 @@ export function scriptedRollout(rounds: readonly (readonly Snapshot[])[]): Scrip
       const path = args[0] === 'get' && args[1]?.startsWith('--raw=') ? args[1].slice('--raw='.length) : undefined;
       if (!path) throw new Error(`the scripted rollout answers only raw lists, not kubectl ${args.join(' ')}`);
       listed.push(path);
-      const kind = kindOf(path);
-      const at = count(lists, kind);
-      listedIn.set(at, (listedIn.get(at) ?? new Set()).add(kind));
-      return JSON.stringify({ metadata: { resourceVersion: '1' }, items: ofKind(roundOf(at)[0]!, kind) });
+      const asked = askedOf(path);
+      const at = count(lists, asked.at);
+      listedIn.set(at, (listedIn.get(at) ?? new Set()).add(asked.at));
+      return JSON.stringify({ metadata: { resourceVersion: '1' }, items: ofKind(roundOf(at)[0]!, asked) });
     },
     watch: async (path, heard): Promise<Watch> => {
-      const kind = kindOf(path);
-      const at = (lists.get(kind) ?? 0) - 1;
-      const open: Open = { kind, heard, stopped: false };
+      const asked = askedOf(path);
+      const at = (lists.get(asked.at) ?? 0) - 1;
+      const open: Open = { asked, heard, stopped: false };
       const all = [...(openIn.get(at) ?? []), open];
       openIn.set(at, all);
       let ended: (end: { code: number; stderr: string }) => void = () => undefined;

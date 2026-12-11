@@ -1,8 +1,7 @@
 import {
   StorageAdapter, buildAppEnv, envSettingsOf, modelHfToken, pushOpenWebUiWebSearchConfig, type MachineOfCluster, type Reach, type SignInBundle,
 } from '../infrastructure/index.js';
-import { namespacedOn, waitUntilRolledOut } from './cluster-jobs.js';
-import { applyWatched } from './watched-apply.js';
+import { applyWatched, finalWhenCannotRollOut, untilRolledOut } from './watched-apply.js';
 import type { ClusterSteps } from './cluster-steps.js';
 import { handedReach } from './handed-reach.js';
 import { appServiceType, appStackName, NO_STACK_ID, placedOnPool } from '../infrastructure/index.js';
@@ -80,7 +79,8 @@ export async function SyncConfigActivity(args: SyncConfigArgs, steps: ClusterSte
   await kubectl(['rollout', 'restart', 'deployment', '-n', namespace]);
 
   if (args.appType === 'openwebui') {
-    await waitUntilRolledOut(namespacedOn(steps.access, reach, namespace), 'deployment/open-webui', { beat: () => { try { Context.current().heartbeat(); } catch { return; } } });
+    await untilRolledOut(steps, { what: 'deployment/open-webui', reach, namespaces: [namespace], workload: 'deployment/open-webui', beat: (detail) => { try { Context.current().heartbeat(detail); } catch { return; } } })
+      .catch(finalWhenCannotRollOut);
     await pushOpenWebUiWebSearchConfig(kubectl, namespace, {
       ...(args.webuiEnableWebSearch !== undefined ? { enableWebSearch: args.webuiEnableWebSearch } : {}),
       ...(args.webuiWebSearchEngine !== undefined ? { webSearchEngine: args.webuiWebSearchEngine } : {}),
