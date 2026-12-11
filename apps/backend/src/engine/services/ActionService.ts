@@ -46,6 +46,8 @@ export type ActionDecision =
   | { ok: false; status: 404 | 409; error: string }
   | { ok: false; status: 422; error: string; proposal: ActionProposal };
 
+const LEFT_APPLYING = 'Koala stopped while this was being applied; check whether it took effect before applying again';
+
 export class ActionService {
   constructor(private readonly deps: {
     store: ActionStore;
@@ -103,6 +105,15 @@ export class ActionService {
       await this.deps.store.engine.saveActionProposal(failed);
       return { ok: false, status: 422, error: reason, proposal: failed };
     }
+  }
+
+  async recover(): Promise<number> {
+    let failed = 0;
+    for (const proposal of await this.deps.store.engine.getActionProposalsInStatus('applying')) {
+      const left: ActionProposal = { ...proposal, status: 'failed', reason: LEFT_APPLYING, updatedAt: this.now() };
+      if (await this.deps.store.engine.moveActionProposal(['applying'], left)) failed += 1;
+    }
+    return failed;
   }
 
   async reject(ownerId: string, id: string): Promise<ActionDecision> {

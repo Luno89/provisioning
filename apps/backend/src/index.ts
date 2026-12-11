@@ -494,7 +494,7 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
     temporalBridge, models: modelService, machines: machineService, registry: engineRegistry, runs: engineRuns, extensions, evalHost,
     workspaceBuilds, workspaceConclusions, workspaceRepos, concluded, getOwnedProject,
   });
-  const { egress } = wireActions({
+  const { egress } = await wireActions({
     tenant, db, role, egressKey: keys.egress, temporalBridge, monitoring, releaseSettings,
     treeModels, mcpCatalogue, workspaceDependencies, agentDirectory, agentsHolder, concluded, access: clusterAccess, infisical: infisicalService, clusters: clusterService,
   });

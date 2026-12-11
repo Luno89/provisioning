@@ -21,6 +21,7 @@ describe('/api/actions', () => {
   let harness: Harness;
   let deployer: ActionDeployer;
   let settled: [string, string | undefined][];
+  let actions: ActionService;
 
   beforeEach(async () => {
     deployer = {
@@ -28,7 +29,10 @@ describe('/api/actions', () => {
       promoteProjectBuild: vi.fn(async () => ({ id: 'wf-2' })),
     };
     settled = [];
-    harness = await mountRouter({ prefix: '/api/actions', router: (db) => actionsRouter({ actions: new ActionService({ store: db, deployer, onSettled: (ownerId, conversationId) => { settled.push([ownerId, conversationId]); } }) }) });
+    harness = await mountRouter({ prefix: '/api/actions', router: (db) => {
+      actions = new ActionService({ store: db, deployer, onSettled: (ownerId, conversationId) => { settled.push([ownerId, conversationId]); } });
+      return actionsRouter({ actions });
+    } });
     await harness.db.projects.saveProject({ id: 'p1', name: 'billing', ownerId: TEST_USER.id, appType: 'gitapp', deployEnv: 'A=1', createdAt: 'x' });
   });
 
@@ -68,6 +72,18 @@ describe('/api/actions', () => {
     expect(await post(harness.url('/api/actions/a1/apply'))).toMatchObject({ status: 422, data: { error: 'not enough memory on k', proposal: { status: 'failed', reason: 'not enough memory on k' } } });
     deployer.deployApp = vi.fn(async () => ({ id: 'wf-3' }));
     expect((await post(harness.url('/api/actions/a1/apply'))).data.status).toBe('applied');
+  });
+
+  it('shows a card left applying when Koala stopped as failed with why once the backend starts, and applies it again only when asked', async () => {
+    await harness.db.engine.saveActionProposal(proposal({ status: 'applying', params: { appType: 'qdrant', name: 'v', clusterId: 'k' } }));
+    expect((await post(harness.url('/api/actions/a1/apply'))).status).toBe(409);
+    expect(await actions.recover()).toBe(1);
+    expect(deployer.deployApp).not.toHaveBeenCalled();
+    expect((await axios.get(harness.url('/api/actions?conversationId=c1'))).data).toEqual([objectWith({
+      id: 'a1', status: 'failed', reason: 'Koala stopped while this was being applied; check whether it took effect before applying again',
+    })]);
+    expect((await post(harness.url('/api/actions/a1/apply'))).data.status).toBe('applied');
+    expect(deployer.deployApp).toHaveBeenCalledTimes(1);
   });
 
   it('rejects without doing anything, and hides someone else\'s', async () => {

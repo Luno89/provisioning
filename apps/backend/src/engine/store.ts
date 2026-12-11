@@ -45,6 +45,7 @@ export interface EngineStore extends AreaStore {
   getActionProposals(ownerId: string, filter?: { conversationId?: string | undefined; treeId?: string | undefined }): Promise<ActionProposal[]>;
   getActionProposal(ownerId: string, id: string): Promise<ActionProposal | undefined>;
   saveActionProposal(proposal: ActionProposal): Promise<void>;
+  getActionProposalsInStatus(status: ActionStatus): Promise<ActionProposal[]>;
   moveActionProposal(from: readonly ActionStatus[], next: ActionProposal): Promise<boolean>;
   getExtensionSettings(ownerId: string): Promise<ExtensionSettings | undefined>;
   getAuthoredExtensions(ownerId: string): Promise<AuthoredExtension[]>;
@@ -541,6 +542,11 @@ export class MongoEngineStore implements EngineStore {
   async saveActionProposal(proposal: ActionProposal): Promise<void> {
     const { _id: id, rest } = keyedDoc(proposal);
     await this.actionProposals.replaceOne({ _id: id }, rest, { upsert: true });
+  }
+
+  async getActionProposalsInStatus(status: ActionStatus): Promise<ActionProposal[]> {
+    const docs = await this.actionProposals.find({ status }).sort({ createdAt: 1 }).toArray();
+    return docs.map((d: Record<string, unknown>) => fromDoc<ActionProposal>(d));
   }
 
   async moveActionProposal(from: readonly ActionStatus[], next: ActionProposal): Promise<boolean> {

@@ -1,4 +1,4 @@
-import { claimSettingsFrom, principalOf, type Database, type Principal, type RoleConfig } from '../../platform/index.js';
+import { claimSettingsFrom, principalOf, servesTenants, type Database, type Principal, type RoleConfig } from '../../platform/index.js';
 import { ActionService } from '../services/ActionService.js';
 import {
   EgressService, EgressProxyService, AccessService, type TemporalBridge, type ClusterAccess,
@@ -34,11 +34,11 @@ export interface ActionsWiringDeps {
   clusters: { getById(id: string, principal: Principal, action: 'deploy-to'): Promise<unknown> };
 }
 
-export function wireActions(deps: ActionsWiringDeps): { egress: EgressService } {
+export async function wireActions(deps: ActionsWiringDeps): Promise<{ egress: EgressService }> {
   const { tenant, db, role, agentsHolder } = deps;
   const viewerOf = async (ownerId: string) => principalOf((await db.accounts.getUserById(ownerId)) ?? { id: ownerId }, claimSettingsFrom(role));
   tenant.use('/api/secret-requests', secretRequestsRouter({ secrets: new SecretRequestService({ store: db.projects, vault: deps.infisical }) }));
-  tenant.use('/api/actions', actionsRouter({ actions: new ActionService({
+  const actions = new ActionService({
     store: db,
     deployer: deps.temporalBridge,
     clusters: deps.clusters,
@@ -59,7 +59,12 @@ export function wireActions(deps: ActionsWiringDeps): { egress: EgressService } 
       image: async (ownerId, slug) => agentsHolder.service?.image(ownerId, slug),
     },
     onSettled: deps.concluded,
-  }) }));
+  });
+  if (servesTenants(role)) {
+    const failed = await actions.recover();
+    if (failed > 0) console.warn(`[actions] ${failed} ${failed === 1 ? 'card was' : 'cards were'} being applied when Koala stopped; each is failed with why, for its person to apply again`);
+  }
+  tenant.use('/api/actions', actionsRouter({ actions }));
   const egressService = new EgressService({
     store: db.infrastructure,
     proxy: new EgressProxyService({ kube: deps.access, secret: deps.egressKey }),
