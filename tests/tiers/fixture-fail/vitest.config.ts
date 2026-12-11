@@ -1,6 +1,6 @@
 import { defineConfig } from 'vitest/config';
-import { REPORTERS } from '../projects.js';
+import { REPORTERS, timeLimits } from '../projects.js';
 
 export default defineConfig({
-  test: { name: 'unit', include: ['*.fails.ts'], reporters: REPORTERS },
+  test: { name: 'unit', ...timeLimits('unit'), include: ['*.fails.ts'], reporters: REPORTERS },
 });
