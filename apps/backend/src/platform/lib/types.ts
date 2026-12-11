@@ -121,7 +121,6 @@ export interface DeploymentMetadata extends AppSettings {
   previewLocalUrl?: string;
   previewPublicUrl?: string;
   publicHostname?: string;
-  edgeAuthSecret?: string;
   ssoMode?: 'oidc' | 'app-own' | 'edge-only';
   ssoClientId?: string;
   ssoClientSecret?: string;

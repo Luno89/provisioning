@@ -26,7 +26,7 @@ describe('the addresses an instance gives its apps', () => {
     expect(site).toContain('request_header -X-Koala-*');
     expect(site).toContain('forward_auth 127.0.0.1:3001');
     expect(site).toContain('uri /api/edge/auth');
-    expect(site).toContain('copy_headers X-Koala-User X-Koala-Email X-Koala-Name X-Koala-Roles X-Koala-Edge-Token');
+    expect(site).toContain('copy_headers X-Koala-User X-Koala-Email X-Koala-Name X-Koala-Roles');
     expect(site).toContain('reverse_proxy 100.64.0.9:31080');
     expect(site).toContain('header_up Host shop.apps.local');
     expect(site).toContain('header_up X-Forwarded-Proto https');

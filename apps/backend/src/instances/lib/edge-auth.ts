@@ -17,7 +17,6 @@ export const EDGE_IDENTITY_HEADERS = [
   'X-Koala-Email',
   'X-Koala-Name',
   'X-Koala-Roles',
-  'X-Koala-Edge-Token',
 ] as const;
 
 export const EDGE_STRIPPED_HEADERS = [
@@ -190,7 +189,7 @@ export function matchedDeploymentOrigin(
   return `${publicScheme}://${lower}`;
 }
 
-export function identityHeadersOf(user: { id: string; email: string; name?: string | undefined; claims: readonly Claim[] }, edgeToken?: string): Record<string, string> {
+export function identityHeadersOf(user: { id: string; email: string; name?: string | undefined; claims: readonly Claim[] }): Record<string, string> {
   const name = user.name?.trim() || user.email.split('@')[0] || user.email;
   const roles = [...new Set(user.claims.map((claim) => claim.role))].join(',');
   return {
@@ -198,6 +197,5 @@ export function identityHeadersOf(user: { id: string; email: string; name?: stri
     'X-Koala-Email': user.email,
     'X-Koala-Name': name,
     'X-Koala-Roles': roles,
-    ...(edgeToken ? { 'X-Koala-Edge-Token': edgeToken } : {}),
   };
 }

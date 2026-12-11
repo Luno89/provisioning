@@ -23,7 +23,6 @@ const privateApp: DeploymentMetadata = {
   publicAccess: 'private',
   publicHostname: 'erp.koala.example.com',
   publicExposureUrl: 'https://erp.koala.example.com',
-  edgeAuthSecret: 'edge-token-secret',
 };
 
 const jsonRpcHeaders = {
@@ -37,7 +36,7 @@ const jsonRpcHeaders = {
 const expectAllowedAsOwner = (allowed: { status: number; headers: Record<string, unknown> }) => {
   expect(allowed.status).toBe(200);
   expect(allowed.headers['x-koala-email']).toBe('alice@example.com');
-  expect(allowed.headers['x-koala-edge-token']).toBe('edge-token-secret');
+  expect(allowed.headers['x-koala-edge-token']).toBeUndefined();
 };
 
 const makeRig = async (signedInUser?: { user: UserMetadata; sid: string }) => {

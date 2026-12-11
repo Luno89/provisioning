@@ -1,6 +1,5 @@
-import { ConfigMap } from "../.gen/providers/kubernetes/config-map/index.js";
 import { Construct, Namespace, AppDeployment, appDeployment, type DeploymentSpecTemplateSpec, Service, Secret, PersistentVolumeClaim, type VpnConfig, defaultServiceType, exposeApp } from "../lib/native-app.js";
-import { KOALA_EDGE_AUTH_FILES, KOALA_EDGE_AUTH_SECRET_NAME, KOALA_EDGE_AUTH_TOKEN_KEY } from "../lib/koala-edge-auth.js";
+import { SignIn, type SignInBundle } from "../lib/sign-in.js";
 
 export interface OdooNativeConfig extends VpnConfig {
   readonly namespace?: string;
@@ -8,7 +7,7 @@ export interface OdooNativeConfig extends VpnConfig {
   readonly enabledModules?: string;
   readonly gitRepoPath?: string;
   readonly serviceType?: string;
-  readonly edgeAuthSecret?: string;
+  readonly signIn?: SignInBundle;
 }
 
 export const ODOO_IMAGE = "library/odoo:20.0@sha256:d6055b1c76fab523e9e441c8ce89d8392c634a18f28f604ad4b4d89c9dcff11b";
@@ -125,33 +124,12 @@ export class OdooNativeApp extends Construct {
       },
     });
 
-    const edgeAuthAddon = new ConfigMap(this, "edge-auth-addon", {
-      metadata: {
-        name: "odoo-edge-auth-addon",
-        namespace: ns.metadata.name,
-      },
-      data: KOALA_EDGE_AUTH_FILES,
-    });
-
-    if (config.edgeAuthSecret) {
-      new Secret(this, "edge-auth-secret", {
-        metadata: {
-          name: KOALA_EDGE_AUTH_SECRET_NAME,
-          namespace: ns.metadata.name,
-        },
-        data: {
-          [KOALA_EDGE_AUTH_TOKEN_KEY]: config.edgeAuthSecret,
-        },
-        type: "Opaque",
-      });
-    }
-
     const podSpec: DeploymentSpecTemplateSpec = {
       container: [
         {
           name: "odoo",
           image: ODOO_IMAGE,
-          args: ["--proxy-mode", "--load=base,web,koala_edge_auth"],
+          args: ["--database=odoo", "--db-filter=^odoo$", "--no-database-list", "--proxy-mode", "--http-interface=0.0.0.0"],
           resources: { requests: { memory: "512Mi", cpu: "100m" } },
           imagePullPolicy: "IfNotPresent",
           env: [
@@ -166,37 +144,13 @@ export class OdooNativeApp extends Construct {
                 },
               },
             },
-            {
-              name: KOALA_EDGE_AUTH_TOKEN_KEY,
-              valueFrom: {
-                secretKeyRef: {
-                  name: KOALA_EDGE_AUTH_SECRET_NAME,
-                  key: KOALA_EDGE_AUTH_TOKEN_KEY,
-                  optional: true,
-                },
-              },
-            },
           ],
           port: [{ containerPort: 8069 }],
-          volumeMount: [
-            {
-              name: "edge-auth-addon",
-              mountPath: "/mnt/extra-addons/koala_edge_auth",
-              readOnly: true,
-            },
-          ],
-        },
-      ],
-      volume: [
-        {
-          name: "edge-auth-addon",
-          configMap: {
-            name: edgeAuthAddon.metadata.name,
-          },
         },
       ],
     };
 
+    SignIn.apply(this, ns.metadata.name, podSpec, config.signIn, "odoo");
     appDeployment(this, "odoo-deployment", { name: "odoo", namespace: ns.metadata.name, label: `odoo-${id}`, pod: podSpec, vpn: config });
 
     new Service(this, "odoo-service", {

@@ -95,7 +95,6 @@ beforeAll(async () => {
     publicAccess: 'private',
     publicHostname: 'erp-luno.koala.dev',
     publicExposureUrl: 'https://erp-luno.koala.dev',
-    edgeAuthSecret: 'edge-shared-token-123',
   };
   const publicDep: DeploymentMetadata = {
     id: 'dep-site',
@@ -110,7 +109,6 @@ beforeAll(async () => {
     publicAccess: 'public',
     publicHostname: 'site-luno.koala.dev',
     publicExposureUrl: 'https://site-luno.koala.dev',
-    edgeAuthSecret: 'unused-public-secret',
   };
   const localDep: DeploymentMetadata = {
     id: 'dep-chat',
@@ -263,7 +261,7 @@ describe('real instance edge Caddy enforcing Edge Identity', () => {
     expect(authedBrowser.status).toBe(200);
     const seenBrowser = JSON.parse(authedBrowser.body) as { headers: Record<string, string> };
     expect(seenBrowser.headers['x-koala-email']).toBe('alice@example.com');
-    expect(seenBrowser.headers['x-koala-edge-token']).toBe('edge-shared-token-123');
+    expect(seenBrowser.headers['x-koala-edge-token']).toBeUndefined();
     expect(seenBrowser.headers.host).toBe('erp.apps.local');
 
     const authedBearer = await askEdge('erp-luno.koala.dev', '/jsonrpc', {
@@ -274,7 +272,7 @@ describe('real instance edge Caddy enforcing Edge Identity', () => {
     expect(authedBearer.status).toBe(200);
     const seenBearer = JSON.parse(authedBearer.body) as { headers: Record<string, string> };
     expect(seenBearer.headers['x-koala-email']).toBe('alice@example.com');
-    expect(seenBearer.headers['x-koala-edge-token']).toBe('edge-shared-token-123');
+    expect(seenBearer.headers['x-koala-edge-token']).toBeUndefined();
   });
 
   it('allows unauthenticated visitors on public opt-in apps while stripping spoofed identity headers', async () => {

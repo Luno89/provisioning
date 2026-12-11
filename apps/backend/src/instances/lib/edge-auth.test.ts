@@ -55,13 +55,12 @@ describe('edge identity helpers', () => {
     expect(normalizeHost('bad host')).toBeUndefined();
   });
 
-  it('builds verified identity headers with optional edge token', () => {
-    expect(identityHeadersOf({ id: 'u1', email: 'alice@example.com', claims: [{ role: 'person' }, { role: 'instance-owner' }] }, 'tok-1')).toEqual({
+  it('builds verified identity headers with no shared edge token', () => {
+    expect(identityHeadersOf({ id: 'u1', email: 'alice@example.com', claims: [{ role: 'person' }, { role: 'instance-owner' }] })).toEqual({
       'X-Koala-User': 'u1',
       'X-Koala-Email': 'alice@example.com',
       'X-Koala-Name': 'alice',
       'X-Koala-Roles': 'person,instance-owner',
-      'X-Koala-Edge-Token': 'tok-1',
     });
   });
 });

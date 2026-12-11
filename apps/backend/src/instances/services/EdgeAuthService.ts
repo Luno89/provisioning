@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import {
-  arrivedOverHttps, authorize, decryptValue, looksEncrypted, principalOf,
+  arrivedOverHttps, authorize, principalOf,
   type AccessRevoked, type Claim, type ClaimSettings, type Database, type DeploymentMetadata, type Principal, type SecretKey, type UserMetadata,
 } from '../../platform/index.js';
 import {
@@ -63,12 +63,6 @@ export class EdgeAuthService {
     return deployments.find((dep) => matchesDeploymentHost(dep, host));
   }
 
-  private edgeTokenOf(deployment: DeploymentMetadata): string | undefined {
-    const raw = deployment.edgeAuthSecret;
-    if (typeof raw !== 'string' || !raw) return undefined;
-    return looksEncrypted(raw) ? decryptValue(raw, this.deps.dataKey) : raw;
-  }
-
   private getBrowserSession(sid: string): Promise<{ person?: { sub?: string; email?: string; claims?: readonly Claim[]; sessionAt?: number } } | undefined> {
     return new Promise((resolve) => {
       this.deps.db.platform.browserSessions().get(sid, (err, found) => {
@@ -95,7 +89,7 @@ export class EdgeAuthService {
     const principal: Principal = { kind: 'person', id: person.id, claims: person.claims };
     const decision = authorize(principal, 'use', { kind: 'deployment', ownerId: deployment.ownerId });
     if (!decision.allowed) return { kind: 'deny', status: 403, error: decision.error };
-    return { kind: 'allow', headers: identityHeadersOf(person, this.edgeTokenOf(deployment)) };
+    return { kind: 'allow', headers: identityHeadersOf(person) };
   }
 
   async recordUserRevocation(event: AccessRevoked): Promise<void> {

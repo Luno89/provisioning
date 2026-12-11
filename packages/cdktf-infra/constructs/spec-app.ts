@@ -6,6 +6,7 @@ import { Secret } from "../.gen/providers/kubernetes/secret/index.js";
 import { ConfigMap } from "../.gen/providers/kubernetes/config-map/index.js";
 import { PersistentVolumeClaim } from "../.gen/providers/kubernetes/persistent-volume-claim/index.js";
 import { type VpnConfig, VpnService } from "../lib/vpn-service.js";
+import { SignIn, type SignInBundle } from "../lib/sign-in.js";
 import { createAppIngress } from "../lib/app-ingress.js";
 import { createAppProbe } from "../lib/app-probe.js";
 import type { RenderedAppConfig } from "../lib/env-json.js";
@@ -42,6 +43,7 @@ export type { RenderedAppConfig };
 
 export interface SpecAppConfig extends VpnConfig {
   readonly rendered: RenderedAppConfig;
+  readonly signIn?: SignInBundle;
 }
 
 export class SpecApp extends Construct {
@@ -88,6 +90,7 @@ export class SpecApp extends Construct {
      * scope — and because the renderer is pure, which is what makes it testable.
      */
     const podSpec = rendered.deployment.spec.template.spec;
+    SignIn.apply(this, ns.metadata.name, podSpec, config.signIn);
     VpnService.apply(this, ns.metadata.name, podSpec, config);
 
     new AppDeployment(this, "deployment", {

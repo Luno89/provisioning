@@ -14,16 +14,36 @@ const synth = (build: (stack: TerraformStack) => void): string => {
 };
 
 describe("per-app SSO synthesis", () => {
-  it("mounts koala_edge_auth addon and optional KOALA_EDGE_TOKEN secret into OdooNativeApp", () => {
+  it("applies the OIDC SignInBundle into OdooNativeApp with no trusted-header addon", () => {
     const out = synth((stack) => {
-      new OdooNativeApp(stack, "odoo", { namespace: "erp", serviceType: "ClusterIP", edgeAuthSecret: "tok-123" });
+      new OdooNativeApp(stack, "odoo", {
+        namespace: "erp",
+        serviceType: "ClusterIP",
+        signIn: {
+          secretName: "odoo-sign-in",
+          secretData: {
+            KOALA_OIDC_CLIENT_ID: "app-sso-1",
+            KOALA_OIDC_CLIENT_SECRET: "sec-123",
+            "file-0-manifest": "{'name': 'Koala OIDC'}",
+          },
+          env: [
+            { name: "KOALA_OIDC_CLIENT_ID", secretKey: "KOALA_OIDC_CLIENT_ID" },
+            { name: "KOALA_OIDC_CLIENT_SECRET", secretKey: "KOALA_OIDC_CLIENT_SECRET" },
+          ],
+          mounts: [
+            { secretKey: "file-0-manifest", path: "/mnt/extra-addons/koala_oidc/__manifest__.py", mode: "mount" },
+          ],
+        },
+      });
     });
-    expect(out).toContain("--load=base,web,koala_edge_auth");
     expect(out).toContain("--proxy-mode");
-    expect(out).toContain("/mnt/extra-addons/koala_edge_auth");
-    expect(out).toContain("koala-edge-auth");
-    expect(out).toContain("KOALA_EDGE_TOKEN");
-    expect(out).toContain("install_edge_auth_hook");
+    expect(out).toContain("--http-interface=0.0.0.0");
+    expect(out).toContain("odoo-sign-in");
+    expect(out).toContain("KOALA_OIDC_CLIENT_SECRET");
+    expect(out).toContain("/mnt/extra-addons/koala_oidc");
+    expect(out).not.toContain("koala_edge_auth");
+    expect(out).not.toContain("KOALA_EDGE_TOKEN");
+    expect(out).not.toContain("install_edge_auth_hook");
   });
 
   it("leaves sign-in to Open WebUI, Navidrome and Grafana themselves, with no trusted header whatever the stack is given", () => {

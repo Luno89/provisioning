@@ -1,6 +1,7 @@
 import { App, TerraformStack } from "cdktf";
 import { SpecApp } from "./constructs/spec-app.js";
 import { jsonFrom, renderedAppFrom, settingsFrom } from "./lib/env-json.js";
+import { signInBundleFrom } from "./lib/sign-in.js";
 import { Construct } from "constructs";
 import { OperatorCrdsStack } from "./constructs/operator-crds.js";
 import { AgentMonitoringStack, type MetricsSending } from "./constructs/monitoring-agent.js";
@@ -188,15 +189,7 @@ class AppStack extends TerraformStack {
     const vpnConfig = process.env.VPN_CONFIG;
     const vpnDedicatedIp = process.env.VPN_DEDICATED_IP;
     const vpnProps: VpnConfig = vpnEnabled ? { vpnEnabled, vpnProtocol: vpnProtocol || 'wireguard', vpnConfig, vpnDedicatedIp } : {};
-    const edgeAuthSecret = process.env.KOALA_EDGE_TOKEN || undefined;
-    const minioOidc = process.env.SSO_OIDC_CONFIG_URL && process.env.SSO_OIDC_CLIENT_ID && process.env.SSO_OIDC_CLIENT_SECRET && process.env.SSO_OIDC_REDIRECT_URI
-      ? {
-        configUrl: process.env.SSO_OIDC_CONFIG_URL,
-        clientId: process.env.SSO_OIDC_CLIENT_ID,
-        clientSecret: process.env.SSO_OIDC_CLIENT_SECRET,
-        redirectUri: process.env.SSO_OIDC_REDIRECT_URI,
-      }
-      : undefined;
+    const signIn = process.env.APP_SIGN_IN_JSON ? signInBundleFrom(jsonFrom("APP_SIGN_IN_JSON", process.env.APP_SIGN_IN_JSON)) : undefined;
 
     /**
      * A spec deploys before any construct is consulted.
@@ -208,7 +201,7 @@ class AppStack extends TerraformStack {
      */
     if (process.env.APP_SPEC_JSON) {
       const rendered = renderedAppFrom(jsonFrom("APP_SPEC_JSON", process.env.APP_SPEC_JSON));
-      new SpecApp(this, "spec-app", { rendered, ...vpnProps });
+      new SpecApp(this, "spec-app", { rendered, ...(signIn ? { signIn } : {}), ...vpnProps });
       return;
     }
 
@@ -416,7 +409,6 @@ class AppStack extends TerraformStack {
           ...(process.env.MINIO_ROOT_USER ? { rootUser: process.env.MINIO_ROOT_USER } : {}),
           ...(process.env.MINIO_ROOT_PASSWORD ? { rootPassword: process.env.MINIO_ROOT_PASSWORD } : {}),
           ...(process.env.MINIO_STORAGE ? { storage: process.env.MINIO_STORAGE } : {}),
-          ...(minioOidc ? { oidc: minioOidc } : {}),
           ...vpnProps,
         });
       } else if (appType === 'verdaccio') {
@@ -442,7 +434,7 @@ class AppStack extends TerraformStack {
           ...(process.env.ENABLED_MODULES ? { enabledModules: process.env.ENABLED_MODULES } : {}),
           ...(process.env.GIT_REPO_PATH ? { gitRepoPath: process.env.GIT_REPO_PATH } : {}),
           ...(storageDb ? { dbStorage: storageDb } : {}),
-          ...(edgeAuthSecret ? { edgeAuthSecret } : {}),
+          ...(signIn ? { signIn } : {}),
           ...vpnProps,
         });
       } else {

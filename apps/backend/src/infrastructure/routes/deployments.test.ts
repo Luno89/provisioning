@@ -398,7 +398,7 @@ describe('a TabbyAPI deployment\'s resource plan', () => {
 describe('public access toggle and OAuth API clients', () => {
   it('switches an exposed deployment between private and public and rejects invalid values', async () => {
     const { appExposureService, call } = setup();
-    appExposureService.setPublicAccess.calledWith('d1', 'public').mockResolvedValue(deployment({ publicAccess: 'public', edgeAuthSecret: 'secret-never-shown' }));
+    appExposureService.setPublicAccess.calledWith('d1', 'public').mockResolvedValue(deployment({ publicAccess: 'public', ssoClientSecret: 'secret-never-shown' }));
     const bad = await call('/d1/public-access', 'PUT', { access: 'everyone' });
     expect(bad.status).toBe(400);
     const ok = await call('/d1/public-access', 'PUT', { access: 'public' });

@@ -134,3 +134,4 @@ export { nodeProcesses, nodeRunner, nodeStreams } from '@koala/engine-core/node-
 export { NotPublicError, publicAddressProblem, publicFetch } from './services/public-fetch.js';
 export type { Tx } from './lib/transaction.js';
 export type { PlatformStore } from './store.js';
+export { ODOO_OIDC_ADDON_FILES, ODOO_OIDC_ADDON_NAME, ODOO_SIGN_IN_SETUP_SCRIPT } from './lib/odoo-oidc-addon.js';

@@ -16,26 +16,7 @@ export const ODOO_OIDC_ADDON_FILES: Readonly<Record<string, string>> = {
   '__init__.py': `from . import models
 from . import controllers
 `,
-  'models/__init__.py': `from . import auth_oauth
-from . import res_users
-`,
-  'models/auth_oauth.py': `from odoo import fields, models
-
-
-class AuthOauthProvider(models.Model):
-    _inherit = 'auth.oauth.provider'
-
-    oidc_flow = fields.Selection(
-        [('oauth2', 'OAuth2 Token'), ('oidc_code', 'OIDC Authorization Code (PKCE)')],
-        default='oauth2',
-        required=True,
-    )
-    token_endpoint = fields.Char()
-    jwks_uri = fields.Char()
-    issuer = fields.Char()
-    autologin = fields.Boolean(default=False)
-`,
-  'models/res_users.py': `import base64
+  'models.py': `import base64
 import json
 import logging
 import os
@@ -45,7 +26,7 @@ import requests
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
 
-from odoo import api, models
+from odoo import api, fields, models
 from odoo.exceptions import AccessDenied
 
 _logger = logging.getLogger(__name__)
@@ -107,6 +88,20 @@ def _verify_rs256_jwt(token, jwks_uri, expected_issuer, expected_aud, expected_n
     if not payload.get('sub'):
         raise AccessDenied('OIDC id_token missing subject')
     return payload
+
+
+class AuthOauthProvider(models.Model):
+    _inherit = 'auth.oauth.provider'
+
+    oidc_flow = fields.Selection(
+        [('oauth2', 'OAuth2 Token'), ('oidc_code', 'OIDC Authorization Code (PKCE)')],
+        default='oauth2',
+        required=True,
+    )
+    token_endpoint = fields.Char()
+    jwks_uri = fields.Char()
+    issuer = fields.Char()
+    autologin = fields.Boolean(default=False)
 
 
 class ResUsers(models.Model):
@@ -173,9 +168,7 @@ class ResUsers(models.Model):
             raise AccessDenied('OIDC user not linked')
         return (self.env.cr.dbname, login, access_token)
 `,
-  'controllers/__init__.py': `from . import main
-`,
-  'controllers/main.py': `import base64
+  'controllers.py': `import base64
 import hashlib
 import hmac
 import json
@@ -315,22 +308,20 @@ class KoalaOidcController(OAuthController):
 `,
 };
 
-export const ODOO_SIGN_IN_SETUP_SCRIPT = `import json
+export const ODOO_SIGN_IN_SETUP_SCRIPT = `python3 - <<'KOALA_ODOO_SETUP_PY'
+import json
 import os
 import subprocess
-import sys
 import urllib.request
+import psycopg2
 
-db_name = os.environ.get('KOALA_ODOO_DB') or 'odoo'
+db_name = os.environ.get('KOALA_ODOO_DB') or os.environ.get('PGDATABASE') or 'odoo'
+db_host = os.environ.get('HOST') or os.environ.get('PGHOST') or 'db'
+db_port = os.environ.get('PORT') or os.environ.get('PGPORT') or '5432'
+db_user = os.environ.get('USER') or os.environ.get('PGUSER') or 'odoo'
+db_password = os.environ.get('PASSWORD') or os.environ.get('PGPASSWORD') or ''
+
 discovery_url = os.environ['KOALA_OIDC_DISCOVERY_URL']
-issuer = os.environ['KOALA_OIDC_ISSUER']
-client_id = os.environ['KOALA_OIDC_CLIENT_ID']
-scopes = os.environ.get('KOALA_OIDC_SCOPES') or 'openid profile email'
-owner_sub = os.environ['KOALA_OWNER_SUB']
-owner_email = os.environ['KOALA_OWNER_EMAIL']
-owner_name = os.environ.get('KOALA_OWNER_NAME') or owner_email
-app_url = os.environ.get('KOALA_APP_URL') or ''
-
 with urllib.request.urlopen(discovery_url, timeout=15) as resp:
     disc = json.loads(resp.read().decode('utf-8'))
 
@@ -339,10 +330,37 @@ token_endpoint = disc['token_endpoint']
 jwks_uri = disc['jwks_uri']
 userinfo_endpoint = disc.get('userinfo_endpoint') or token_endpoint
 
-subprocess.run(
-    ['odoo', '-d', db_name, '-i', 'base,web,auth_oauth,koala_oidc', '--without-demo=all', '--stop-after-init', '--no-http'],
-    check=True,
-)
+db_flags = ['--db_host', db_host, '--db_port', db_port, '--db_user', db_user]
+if db_password:
+    db_flags += ['--db_password', db_password]
+
+def module_state():
+    try:
+        conn = psycopg2.connect(host=db_host, port=int(db_port), user=db_user, password=db_password, dbname=db_name)
+    except psycopg2.OperationalError:
+        return 'no-db'
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT to_regclass('public.ir_module_module')")
+            if cur.fetchone()[0] is None:
+                return 'uninitialized'
+            cur.execute("SELECT state FROM ir_module_module WHERE name = 'koala_oidc'")
+            row = cur.fetchone()
+            return row[0] if row else 'missing'
+    finally:
+        conn.close()
+
+state = module_state()
+if state in ('no-db', 'uninitialized'):
+    subprocess.run(
+        ['odoo', '-d', db_name, *db_flags, '-i', 'base,web,auth_oauth,koala_oidc', '--without-demo=all', '--stop-after-init', '--no-http'],
+        check=True,
+    )
+elif state != 'installed':
+    subprocess.run(
+        ['odoo', '-d', db_name, *db_flags, '-i', 'auth_oauth,koala_oidc', '--stop-after-init', '--no-http'],
+        check=True,
+    )
 
 shell_code = """
 import os
@@ -394,10 +412,11 @@ child_env['KOALA_OIDC_JWKS_URI'] = jwks_uri
 child_env['KOALA_OIDC_USERINFO_ENDPOINT'] = userinfo_endpoint
 
 subprocess.run(
-    ['odoo', 'shell', '-d', db_name, '--no-http'],
+    ['odoo', 'shell', '-d', db_name, *db_flags, '--no-http'],
     input=shell_code,
     text=True,
     env=child_env,
     check=True,
 )
+KOALA_ODOO_SETUP_PY
 `;

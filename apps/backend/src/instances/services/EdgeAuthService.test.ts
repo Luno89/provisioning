@@ -21,7 +21,6 @@ function dep(over: Partial<DeploymentMetadata> = {}): DeploymentMetadata {
     isExposedPublicly: true,
     publicHostname: 'odoo-desk.nowrinkles.app',
     publicExposureUrl: 'https://odoo-desk.nowrinkles.app',
-    edgeAuthSecret: 'shared-edge-token',
     ...over,
   };
 }
@@ -107,7 +106,6 @@ describe('instance edge auth service', () => {
         'X-Koala-Email': OWNER.email,
         'X-Koala-Name': 'alice',
         'X-Koala-Roles': 'person,operator,instance-owner',
-        'X-Koala-Edge-Token': 'shared-edge-token',
       },
     });
 
@@ -159,7 +157,7 @@ describe('instance edge auth service', () => {
       method: 'POST',
       authorization: 'Bearer good-jwt',
     });
-    expect(ok).toMatchObject({ kind: 'allow', headers: { 'X-Koala-Email': OWNER.email, 'X-Koala-Edge-Token': 'shared-edge-token' } });
+    expect(ok).toMatchObject({ kind: 'allow', headers: { 'X-Koala-Email': OWNER.email } });
 
     await service.recordClientRevocation('app-api-1');
     expect(await service.checkForwardAuth({

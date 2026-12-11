@@ -1,6 +1,6 @@
 export { destroyAppArgs, destroyAppWorkflowId } from './lib/app-destroy.js';
 export type { DestroyAppArgs, MachineOfCluster } from './lib/app-destroy.js';
-export { appSsoOf, KOALA_EDGE_AUTH_FILES, KOALA_EDGE_AUTH_SECRET_NAME, KOALA_EDGE_AUTH_TOKEN_KEY, koalaEdgeAuthSecretManifest } from './lib/app-sso.js';
+export { appSsoOf } from './lib/app-sso.js';
 export type { AppSsoDescriptor, AppSsoMode } from './lib/app-sso.js';
 export { buildAppEnv, envSettingsOf, modelHfToken, TABBYAPI_DEFAULT_MAX_SEQ_LEN } from './lib/app-env.js';
 export { IMAGE_CACHES, imageMirrorsOnThisComputer } from './lib/image-caches.js';
@@ -110,4 +110,4 @@ export type {
   AdminBy, AfterReadyExecStep, AfterReadyStep, AppSignIn, Delivery, DeliveryFileFormat, DeliveryRegistry,
   LogoutConfig, OidcNeeds, PodContribution, SignInBundle, SignInDelivery, SignInSummary, SignInValueKey, SignInValues,
 } from './lib/sign-in-spec.js';
-export { ODOO_OIDC_ADDON_FILES, ODOO_OIDC_ADDON_NAME, ODOO_SIGN_IN_SETUP_SCRIPT } from './lib/odoo-oidc-addon.js';
+export { ODOO_OIDC_ADDON_FILES, ODOO_OIDC_ADDON_NAME, ODOO_SIGN_IN_SETUP_SCRIPT } from '../platform/index.js';

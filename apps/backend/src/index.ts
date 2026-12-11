@@ -53,8 +53,10 @@ import {
   InfrastructureService, StateLocks, ClusterService, clusterAccessFrom, ownClusterAnswers, AppService, RegistryService, GitModuleService, BuilderService,
   AppExposureService, VpsCatalogService, WorkerService, sharedClusterProxy, CredentialService, InfisicalService,
   HeadscaleService, BUILD_TOKENS_MIGRATION, cleanUpBuildTokens, MEMORY_INDEX_APPS_MIGRATION, removeMemoryIndexApps, pullSecretWriter, ovhSubsidiaryOf, terraformPlacesFor, koalaPlace, koalasClusterId, NO_CLUSTER_OF_ITS_OWN, SetUpPieces, setupCpuFor, vpsCatalogAdapters,
-  savedHuggingFaceTokenOf, reportHuggingFaceTo,
+  savedHuggingFaceTokenOf, reportHuggingFaceTo, namespaceOf,
 } from './infrastructure/index.js';
+import { ODOO_PROJECT_APP } from './releases/index.js';
+import { ApplyAppSignInActivity } from './activities/AppSignInActivities.js';
 import { TemporalBridge } from './infrastructure/services/TemporalBridge.js';
 import { Runtime } from '@temporalio/worker';
 import { GiteaService, pushToBuild } from './projects/index.js';
@@ -247,6 +249,26 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
   const toolCallParsers = new ToolCallParsers({ store: db.models, templates: chatTemplatesOverHttp(settings.tests.huggingFaceUrl), savedToken: savedHuggingFaceTokenOf(db.accounts, keys.data) });
   const temporalBridge = new TemporalBridge(db, path.join(settings.dataDir, 'logs'), io, keys.data, clusterService, { dependencies, toolCalling: toolCallParsers, memoryIndex: memoryIndexReachOf(memoryIndexOf(tenantServices, role.role), dependencies), rootUrl: role.instance?.rootUrl });
   onSignInChanged = async (deploymentId) => {
+    const dep = (await db.infrastructure.getDeployments()).find((entry) => entry.id === deploymentId);
+    if (!dep) return;
+    if (dep.appType === ODOO_PROJECT_APP && appSignIn) {
+      const ensured = await appSignIn.ensure(deploymentId);
+      if (!ensured) return;
+      const namespace = namespaceOf(dep);
+      const reach = await clusterService.access.reach(dep.clusterId);
+      const manifest = JSON.stringify({
+        apiVersion: 'v1',
+        kind: 'Secret',
+        metadata: { name: ensured.bundle.secretName, namespace },
+        type: 'Opaque',
+        stringData: ensured.bundle.secretData,
+      });
+      await clusterService.access.apply(reach, manifest);
+      await clusterService.access.kubectl(reach, ['rollout', 'restart', 'deployment', '-n', namespace]);
+      await clusterService.access.kubectl(reach, ['rollout', 'status', 'deployment', '-n', namespace, '--timeout=180s']);
+      await ApplyAppSignInActivity({ deploymentRecordId: dep.id, namespace, clusterId: dep.clusterId, reach, bundle: ensured.bundle }, { access: clusterService.access }, appSignIn);
+      return;
+    }
     await temporalBridge.syncConfig(deploymentId);
   };
   if (tenants) {
