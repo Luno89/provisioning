@@ -18,6 +18,16 @@ const set = async (user: typeof PERSON | null = PERSON) => {
   return { removal, clearSession, confirmed, routes };
 };
 
+const onClock = async (use: (at: (time: string) => void) => Promise<void>): Promise<void> => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  try {
+    vi.setSystemTime(new Date('2026-12-11T10:00:00Z'));
+    await use((time) => vi.setSystemTime(new Date(time)));
+  } finally {
+    vi.useRealTimers();
+  }
+};
+
 describe('the person\'s own page while their account is removed', () => {
   const removal = { startedAt: 'then', requestedBy: PERSON.id, state: { state: 'running' as const, done: [] } };
 
@@ -35,6 +45,36 @@ describe('the person\'s own page while their account is removed', () => {
     expect(await routes.get('/api/account/removal/progress', { headers: progress })).toMatchObject({ status: 200, data: { removal } });
     service.removalProgress.calledWith('bob').mockResolvedValue({ removed: true });
     expect(await routes.get('/api/account/removal/progress', { headers: progress })).toMatchObject({ status: 200, data: { removed: true } });
+  });
+
+  it('renews what reads the progress each time it shows a removal still running, and gives none once the account is removed', async () => {
+    const { removal: service, routes } = await set(null);
+    service.removalProgress.calledWith('bob').mockResolvedValue({ removal });
+    await onClock(async (at) => {
+      let held = removalProgressToken('bob', KEY);
+      for (const later of ['2026-12-11T10:50:00Z', '2026-12-11T11:40:00Z', '2026-12-11T12:30:00Z']) {
+        at(later);
+        const answer = await routes.get<{ removal: unknown; progress: string }>('/api/account/removal/progress', { headers: { authorization: `Bearer ${held}` } });
+        expect(answer).toMatchObject({ status: 200, data: { removal } });
+        expect(removalProgressOf(answer.data.progress, KEY)).toBe('bob');
+        held = answer.data.progress;
+      }
+      service.removalProgress.calledWith('bob').mockResolvedValue({ removed: true });
+      const done = await routes.get('/api/account/removal/progress', { headers: { authorization: `Bearer ${held}` } });
+      expect(done).toMatchObject({ status: 200, data: { removed: true } });
+      expect(done.data).not.toHaveProperty('progress');
+    });
+  });
+
+  it('shows nothing to what reads the progress once it has gone unrenewed for as long as a removal page is followed', async () => {
+    const { removal: service, routes } = await set(null);
+    service.removalProgress.calledWith('bob').mockResolvedValue({ removal });
+    await onClock(async (at) => {
+      const held = removalProgressToken('bob', KEY);
+      at('2026-12-11T11:00:01Z');
+      expect(await routes.get('/api/account/removal/progress', { headers: { authorization: `Bearer ${held}` } })).toMatchObject({ status: 401, data: { error: 'This does not show a removal' } });
+      expect(service.removalProgress).not.toHaveBeenCalled();
+    });
   });
 
   it('shows nothing without it, with one signed for something else or with another key, or once the account is not being removed', async () => {
@@ -70,7 +110,8 @@ describe('/api/account', () => {
     ).mockResolvedValue({ ok: true, state: { state: 'running', done: [] } });
     const answer = await routes.delete('/api/account', { body: { confirm: PERSON.email } });
     expect(answer.status).toBe(202);
-    expect(answer.data).toEqual({ state: { state: 'running', done: [] }, progress: removalProgressToken(PERSON.id, KEY) });
+    expect(answer.data).toEqual({ state: { state: 'running', done: [] }, progress: expect.any(String) as string });
+    expect(removalProgressOf((answer.data as { progress: string }).progress, KEY)).toBe(PERSON.id);
     expect(clearSession).toHaveBeenCalledTimes(1);
     expect(confirmed).not.toHaveBeenCalled();
   });

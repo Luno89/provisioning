@@ -40,7 +40,7 @@ describe('deleting your own account', () => {
   it('removes the account only once the email and the password are typed, shows how it goes, then signs out', async () => {
     vi.mocked(accountApi.getRemovalPreview).mockResolvedValue({ email: 'bo@example.com', blockers: [] })
     vi.mocked(accountApi.removeMyAccount).mockResolvedValue({ state: { state: 'running', done: [] }, progress: 'progress-of-bo' })
-    const progress = vi.spyOn(accountApi, 'getMyRemovalProgress').mockResolvedValue({ removal: { startedAt: 'then', requestedBy: 'bo', state: { state: 'running', done: [] }, steps: ['instance', 'koala'] } })
+    const progress = vi.spyOn(accountApi, 'getMyRemovalProgress').mockResolvedValue({ removal: { startedAt: 'then', requestedBy: 'bo', state: { state: 'running', done: [] }, steps: ['instance', 'koala'] }, progress: 'renewed' })
     renderSection()
 
     fireEvent.click(screen.getByRole('button', { name: 'Delete account…' }))

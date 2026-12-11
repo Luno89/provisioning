@@ -95,7 +95,7 @@ describe('removing your own account', () => {
     expect((await harness.db.accounts.getUserById(PERSON.id))?.removal).toEqual({ startedAt: 'now', requestedBy: PERSON.id });
 
     const progress = () => axios.get<Record<string, unknown>>(harness.url('/api/account/removal/progress'), { headers: { authorization: `Bearer ${String(removed.data.progress)}` }, validateStatus: () => true });
-    expect((await progress()).data).toEqual({ removal: { startedAt: 'now', requestedBy: PERSON.id, state: { state: 'running', done: [] } } });
+    expect((await progress()).data).toEqual({ removal: { startedAt: 'now', requestedBy: PERSON.id, state: { state: 'running', done: [] } }, progress: anyOf(String) });
     await harness.db.accounts.deleteUser(PERSON.id);
     expect((await progress()).data).toEqual({ removed: true });
   });

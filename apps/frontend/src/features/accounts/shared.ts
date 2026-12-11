@@ -1,5 +1,6 @@
 import { addPushDevice, getNotifications, getPush, notificationKeys, pushKeys, removePushDevice, sendTestEmail, sendTestPush, setEmailChoice, type EmailChoice, type NotificationView } from '../monitoring'
 import { abilitiesOf, pushSupport, subscribeThisDevice, thisDeviceEndpoint, unsubscribeThisDevice } from './lib/this-device'
+import { useRef } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { accountKeys, changePassword, endOtherSessions, getApiClientsRevoked, listSessions, forgotPassword, getMyRemovalProgress, getPersonRemoval, getProjectInviteLimits, getRemovalPreview, listInvites, listPeople, mintInvite, removeMyAccount, removePerson, resendPasswordReset, resetPassword, saveTwoFactor, sendConfirmCode, setOwnInviteAccounts, setProjectInviteLimits } from './api'
 import type { Proof, RemovalStarted, TwoFactorChange, TwoFactorSaved } from './types'
@@ -25,10 +26,16 @@ export function useRemoveMyAccount(onRemoved: (started: RemovalStarted) => void)
 }
 
 export function useMyRemovalProgress(progress: string) {
+  const renewed = useRef(progress)
   return useQuery({
     queryKey: accountKeys.myRemovalProgress(progress),
-    queryFn: () => getMyRemovalProgress(progress),
+    queryFn: async () => {
+      const answer = await getMyRemovalProgress(renewed.current)
+      if ('progress' in answer) renewed.current = answer.progress
+      return answer
+    },
     refetchInterval: (query) => (query.state.data && 'removed' in query.state.data ? false : 3_000),
+    refetchIntervalInBackground: true,
   })
 }
 
