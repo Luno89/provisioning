@@ -1,4 +1,3 @@
-import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient, useSuspenseQuery, keepPreviousData } from '@tanstack/react-query'
 import type { GroupDefinition, NodeCategory, Procedure } from '@koala/agent-engine/procedure'
 import {
@@ -40,6 +39,7 @@ import {
 } from '../../api/engineTools'
 
 import { errorMessage } from '../../../../api/client'
+import { useDebounce } from '../../../../shared/lib/use-debounce'
 
 export { errorMessage }
 
@@ -282,17 +282,8 @@ export function useDeleteProcedure() {
   })
 }
 
-function useSettled<T>(value: T, delayMs: number): T {
-  const [settled, setSettled] = useState(value)
-  useEffect(() => {
-    const timer = setTimeout(() => setSettled(value), delayMs)
-    return () => clearTimeout(timer)
-  }, [value, delayMs])
-  return settled
-}
-
 export function useServerProblems(procedure: Procedure) {
-  const settled = useSettled(procedure, 700)
+  const settled = useDebounce(procedure, 700)
   const source = JSON.stringify(settled)
   const query = useQuery({
     queryKey: [...procedureKeys.all(), 'check', source],
