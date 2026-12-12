@@ -22,4 +22,4 @@ Written by `tests/lib/run-live.ts`, which every `npm run test:*-live` and `test:
 | `restore-live` | 2026-12-10 15:42 | 2026-12-08 07:34 |
 | `root-metrics-live` | 2026-12-10 14:30 | 2026-12-05 15:59 |
 | `routing-live` | 2026-12-10 14:26 | 2026-12-05 21:15 |
-| `v1-live` | 2026-12-10 09:04 | 2026-12-08 02:40 |
+| `v1-live` | 2026-12-10 09:04 | 2026-12-12 08:44 |
