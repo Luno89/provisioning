@@ -102,3 +102,24 @@ Each watched failing first.
   ship hands it its 24 mechanics checks. Run without a model, the seven model checks failed with "No models available". Ship's own
   step, `npm run gate -- test:checks-live`, is the way to run ship's checks by hand.
 
+
+# Audit: checks-live.ts (2026-12-02 02:56 and 2026-12-12 22:03 UTC)
+
+## What failed
+- 2026-12-02 02:56, in ship: the mechanics check of the turn log failed: a turn killed mid-reply kept writing to its turn log after
+  its run was gone.
+- 2026-12-12 22:03, in ship on 9f835fbee: 23 of 24 mechanics checks passed; `mechanics-odoo-module` failed at "approving the plan":
+  the tree's Dockerfile on main did not say `FROM odoo:20`. It said `FROM ghcr.io/luno89/nowrinkles/odoo:20.0-…@sha256:…`.
+
+## Why
+- 12-02, the code's: since run 10 an engine node or tool whose attempt was over handed itself back without stopping its work, so a
+  turn's stream outlived its run.
+- 12-12, the check's: on 2026-12-10 Odoo projects moved to images pinned by digest in the pins file (f43ad1fce), and the Odoo 20
+  template has since written Koala's pinned image. The check kept its own literal of the old image, so it held the product to what
+  it no longer does. Nothing tied the check's expectation to the template, and checks-live had not run since that change.
+
+## Fix
+- 12-02: an engine node or tool whose attempt is over ends its own work with the attempt; whether an attempt is over is one rule in
+  engine-core (27a0703d3). checks-live passed on it at 2026-12-02 03:26 (3f84379b0).
+- 12-12: the check reads the image from the Odoo 20 template (`ODOO_20_VARS.odooImage`) and expects `FROM` that image exactly, so a
+  change of pin moves the check with it (1fdba5e34). A unit test holds the check to the template's image, seen failing first.
