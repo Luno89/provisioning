@@ -4,7 +4,7 @@
     "title": "Add a machine at root",
     "entries": [
       "apps/frontend/src/features/machines/api.ts#createMyJoinCode",
-      "scripts/machine/machine.sh#(script)",
+      "scripts/machine/machine.sh#install_agent",
       "apps/local-agent/src/join/join.ts#runJoin"
     ],
     "concepts": [

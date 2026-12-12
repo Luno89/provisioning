@@ -2,7 +2,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { site, unit } from './code-fixture.js';
 import { buildGraph, type Graph, type Unit } from './graph.js';
-import { ranLine, testsToRerun, type Change } from './impact.js';
+import { ranLine, testsReaching, testsToRerun, type Change } from './impact.js';
 
 const MODULE = { start: { line: 1, column: 1 }, end: { line: 1, column: 1 }, count: 1, fn: '' };
 const fn = (name: string, from: number, to: number, count: number) => ({ start: { line: from, column: 1 }, end: { line: to, column: 2 }, count, fn: name });
@@ -90,6 +90,20 @@ describe('a change in real code, traced by its references', () => {
   it('runs the test that calls the changed function through its caller, and not the one that never reaches it', () => {
     expect(testsToRerun(fixture, lines('src/price.ts', [2, 2]), own)).toEqual({ full: false, tests: ['src/order.test.ts'], unheld: [] });
     expect(testsToRerun(fixture, lines('src/count.ts', [2, 2]), own)).toEqual({ full: false, tests: ['src/stock.test.ts'], unheld: [] });
+  });
+
+  it('finds the tests that reach one named function, from that function alone', () => {
+    const named = (file: string) => Object.values(fixture.units).filter((one) => one.file === file && one.name !== '(module)').map((one) => one.id);
+    expect(testsReaching(fixture, named('src/price.ts'), own)).toEqual(['src/order.test.ts']);
+    expect(testsReaching(fixture, named('src/count.ts'), own)).toEqual(['src/stock.test.ts']);
+  });
+});
+
+describe('which tests reach a function', () => {
+  it('walks from the function to every caller up to the test files, never from the functions around it', () => {
+    expect(testsReaching(graph, ['lib'], tests)).toEqual([CALLS]);
+    expect(testsReaching(graph, ['unused'], tests)).toEqual([LOADS]);
+    expect(testsReaching(graph, ['inner'], tests)).toEqual([]);
   });
 });
 

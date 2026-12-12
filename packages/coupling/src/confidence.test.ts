@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { EVEN_SHARING, heldTo, judge, learnedWeights, reportOf, untestedList, type Codebase, type Weights } from './confidence.js';
+import { EVEN_SHARING, functionReportOf, heldTo, judge, learnedWeights, reportOf, untestedList, type Codebase, type Weights } from './confidence.js';
 
 const WEIGHTS: Weights = { unit: 0.5, component: 0.6, contract: 0.7, container: 0.8, vm: 0.9 };
 
@@ -186,7 +186,7 @@ describe('code no test runs', () => {
   it('says why each changed unit is refused', () => {
     const judged = judge(codebase({ runs: [{ test: 'u', layer: 'unit', units: ['save'], links: [] }], changed: ['store'] }), WEIGHTS);
 
-    expect(judged.blocking).toEqual([{ id: 'store', file: 'b.ts', name: 'store', line: 1, reason: 'no test runs it' }]);
+    expect(judged.blocking).toEqual([{ id: 'store', file: 'b.ts', name: 'store', line: 1, reason: 'no test runs it', clears: 'a unit test that runs it, what it calls faked in the same process' }]);
   });
 });
 
@@ -194,7 +194,7 @@ describe('logic only a test above unit runs', () => {
   it('blocks changed logic that only a component run runs, saying it needs a unit test', () => {
     const judged = judge(codebase({ runs: [{ test: 'c', layer: 'component', units: ['save'], links: [] }], changed: ['save'] }), WEIGHTS);
 
-    expect(judged.blocking).toEqual([{ id: 'save', file: 'a.ts', name: 'save', line: 1, reason: 'runs only at component; its logic needs a unit test' }]);
+    expect(judged.blocking).toEqual([{ id: 'save', file: 'a.ts', name: 'save', line: 1, reason: 'runs only at component; its logic needs a unit test', clears: 'a unit test that runs it, what it calls faked in the same process' }]);
   });
 
   it('names every layer above unit that runs it', () => {
@@ -207,7 +207,7 @@ describe('logic only a test above unit runs', () => {
     const wiring = codebase({ units: [{ id: 'wire', file: 'w.ts', name: 'wire', line: 1, assembles: true }, { id: 'save', file: 'a.ts', name: 'save', line: 1 }] });
 
     expect(judge({ ...wiring, runs: [{ test: 'c', layer: 'component', units: ['wire'], links: [] }], changed: ['wire'] }, WEIGHTS).blocking).toEqual([]);
-    expect(judge({ ...wiring, changed: ['wire'] }, WEIGHTS).blocking).toEqual([{ id: 'wire', file: 'w.ts', name: 'wire', line: 1, assembles: true, reason: 'no test runs it' }]);
+    expect(judge({ ...wiring, changed: ['wire'] }, WEIGHTS).blocking).toEqual([{ id: 'wire', file: 'w.ts', name: 'wire', line: 1, assembles: true, reason: 'no test runs it', clears: 'a test at any layer that runs it, the pieces it puts together real' }]);
   });
 
   it('lets changed logic through once a unit run runs it as well', () => {
@@ -348,6 +348,81 @@ describe('the report', () => {
       '  1.00  b.ts:1 store, run nowhere',
       'changed code the coupler refuses (blocks):',
       '  b.ts:1 store: no test runs it',
+    ]);
+  });
+});
+
+describe('what would clear a refusal', () => {
+  it('asks logic for a unit test, and wiring or an adapter of an outside service for any test that runs it', () => {
+    const units = [
+      { id: 'save', file: 'a.ts', name: 'save', line: 1 },
+      { id: 'wire', file: 'w.ts', name: 'wire', line: 1, assembles: true },
+      { id: 'store', file: 'b.ts', name: 'store', line: 1 },
+    ];
+    const links = [{ id: 'b.ts:2', from: 'store', to: ['pkg:mongodb#insertOne'], kind: 'dependency' as const, path: ['mongodb', 'users', 'insertOne'] }];
+    const judged = judge(codebase({ units, links, runs: [{ test: 'c', layer: 'component', units: ['save'], links: [] }], changed: ['save', 'wire', 'store'] }), WEIGHTS);
+
+    expect(judged.blocking.map((unit) => [unit.id, unit.clears])).toEqual([
+      ['save', 'a unit test that runs it, what it calls faked in the same process'],
+      ['store', 'a test at any layer that runs it; one where mongodb is real also proves its calls into it'],
+      ['wire', 'a test at any layer that runs it, the pieces it puts together real'],
+    ]);
+  });
+});
+
+describe('the report of one function', () => {
+  const units = [
+    { id: 'save', file: 'a.ts', name: 'save', line: 1 },
+    { id: 'store', file: 'b.ts', name: 'store', line: 1 },
+    { id: 'orphan', file: 'c.ts', name: 'orphan', line: 4 },
+  ];
+  const links = [
+    { id: 'a.ts:2', from: 'save', to: ['store'], kind: 'composition' as const },
+    { id: 'a.ts:3', from: 'save', to: ['pkg:mongodb#insertOne'], kind: 'dependency' as const, path: ['mongodb', 'users', 'insertOne'], realFrom: 'component' as const },
+    { id: 'a.ts:4', from: 'save', to: ['pkg:mongodb#findOne'], kind: 'dependency' as const, path: ['mongodb', 'users', 'findOne'], realFrom: 'component' as const },
+    { id: 'a.ts:4!fails', from: 'save', to: ['pkg:mongodb#findOne'], kind: 'dependency' as const, path: ['mongodb!fails', 'users', 'findOne'], realFrom: 'component' as const },
+    { id: 'c.ts:5', from: 'orphan', to: ['save'], kind: 'logic' as const },
+  ];
+  const runs = [
+    { test: 'save.component.test.ts', layer: 'component' as const, units: ['save', 'store'], links: ['a.ts:2', 'a.ts:4'] },
+    { test: 'save.test.ts', layer: 'unit' as const, units: ['save'], links: ['a.ts:2'] },
+  ];
+
+  it('lists each call the function makes, of what kind, proven by which test at which layer or lent by a sibling, and passes it', () => {
+    const judged = judge(codebase({ units, links, runs, changed: ['save'] }), WEIGHTS);
+
+    expect(functionReportOf(judged, runs, 'save').split('\n')).toEqual([
+      'a.ts:1 save',
+      '  run by save.component.test.ts (component), save.test.ts (unit); confidence 0.80',
+      '  calls:',
+      '    a.ts:2 composition to b.ts#store: proven by save.component.test.ts (component), save.test.ts (unit)',
+      '    a.ts:3 dependency on mongodb users insertOne: lent proof by a.ts:4; proven by a test at component or above with mongodb real',
+      '    a.ts:4 dependency on mongodb users findOne: proven by save.component.test.ts (component)',
+      '    a.ts:4!fails dependency on mongodb!fails users findOne: proven nowhere; proven by a test at component or above with mongodb real and failing, entering its handler',
+      '  passes',
+    ]);
+  });
+
+  it('says why a function is refused and what kind of test would clear it, and what would prove each call no test proves', () => {
+    const judged = judge(codebase({ units, links, runs, changed: ['orphan'] }), WEIGHTS);
+
+    expect(functionReportOf(judged, runs, 'orphan').split('\n')).toEqual([
+      'c.ts:4 orphan',
+      '  run by no test; confidence 0.00',
+      '  calls:',
+      '    c.ts:5 logic to a.ts#save: proven nowhere; proven by any test that runs this call',
+      '  refused: no test runs it; cleared by a unit test that runs it, what it calls faked in the same process',
+    ]);
+  });
+
+  it('says when a function makes no calls the graph holds', () => {
+    const judged = judge(codebase({ units, links, runs, changed: ['store'] }), WEIGHTS);
+
+    expect(functionReportOf(judged, runs, 'store').split('\n')).toEqual([
+      'b.ts:1 store',
+      '  run by save.component.test.ts (component); confidence 0.60',
+      '  calls: none',
+      '  refused: runs only at component; its logic needs a unit test; cleared by a unit test that runs it, what it calls faked in the same process',
     ]);
   });
 });

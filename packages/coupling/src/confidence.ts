@@ -37,7 +37,7 @@ export interface JudgedUnit extends CodeUnit { runAt: Layer[]; confidence: numbe
 
 const SCORE_STRENGTH = 10;
 
-export interface Blocked extends CodeUnit { reason: string }
+export interface Blocked extends CodeUnit { reason: string; clears: string }
 
 export interface Judgement { units: CodeUnit[]; functions: JudgedUnit[]; links: JudgedLink[]; untested: CodeUnit[]; blocking: Blocked[]; unchecked: Array<CodeUnit & Unchecked> }
 
@@ -52,15 +52,43 @@ const sameVersion = (link: Link, run: Run, versions: Record<string, string> | un
   return today === undefined || run.versions?.[service] === today;
 };
 
-const stillTrue = (link: Link, run: Run): boolean => {
-  const expired = new Set(run.expired ?? []);
-  return !expired.has(link.from) && !link.to.some((id) => expired.has(id));
+const stillTrue = (link: Link, expired: ReadonlySet<string>): boolean => !expired.has(link.from) && !link.to.some((id) => expired.has(id));
+
+const provesHeld = (link: Link, run: Run, expired: ReadonlySet<string>, versions: Record<string, string> | undefined): boolean =>
+  stillTrue(link, expired)
+  && (link.kind !== 'dependency' || (atOrAbove(run.layer, link.realFrom ?? REAL_FROM) && sameVersion(link, run, versions)));
+
+function provingRuns(codebase: Codebase): (link: Link) => Run[] {
+  const including = new Map<string, Run[]>();
+  const expiredOf = new Map<Run, ReadonlySet<string>>();
+  for (const run of codebase.runs) {
+    expiredOf.set(run, new Set(run.expired ?? []));
+    for (const id of new Set(run.links)) {
+      const runs = including.get(id);
+      if (runs) runs.push(run);
+      else including.set(id, [run]);
+    }
+  }
+  return (link) => (including.get(link.id) ?? []).filter((run) => provesHeld(link, run, expiredOf.get(run)!, codebase.versions));
+}
+
+const siblingKey = (link: Link): string | undefined => {
+  if (link.kind === 'dependency') return link.path ? `dependency ${link.path[0] ?? ''}` : undefined;
+  if (link.kind === 'composition') return link.to.length > 0 ? `composition ${JSON.stringify([...link.to].sort())}` : undefined;
+  return undefined;
 };
 
-const proves = (link: Link, run: Run, versions: Record<string, string> | undefined): boolean =>
-  run.links.includes(link.id)
-  && stillTrue(link, run)
-  && (link.kind !== 'dependency' || (atOrAbove(run.layer, link.realFrom ?? REAL_FROM) && sameVersion(link, run, versions)));
+function siblingsBy(proven: readonly JudgedLink[]): (link: Link) => readonly JudgedLink[] {
+  const byKey = new Map<string, JudgedLink[]>();
+  for (const link of proven) {
+    const key = siblingKey(link);
+    if (key === undefined) continue;
+    const group = byKey.get(key);
+    if (group) group.push(link);
+    else byKey.set(key, [link]);
+  }
+  return (link) => { const key = siblingKey(link); return key === undefined ? [] : byKey.get(key) ?? []; };
+}
 
 const confidenceOf = (layers: readonly Layer[], weights: Weights): number =>
   1 - layers.reduce((left, layer) => left * (1 - weights[layer]), 1);
@@ -92,19 +120,30 @@ function lent(link: Link, proven: readonly JudgedLink[], sharing: SharingByKind)
   return best;
 }
 
-function adaptersOf(units: readonly CodeUnit[], links: readonly Link[], calling: ReadonlySet<string>): Set<string> {
+function adaptersOf(units: readonly CodeUnit[], links: readonly Link[]): Map<string, Set<string>> {
   const fileOf = new Map(units.map((unit) => [unit.id, unit.file]));
   const callers = new Map<string, string[]>();
   for (const link of links) {
     if (link.kind !== 'logic') continue;
     for (const to of link.to) if (to !== link.from && fileOf.get(to) === fileOf.get(link.from)) callers.set(to, [...(callers.get(to) ?? []), link.from]);
   }
-  const reaching = new Set(calling);
-  const waiting = [...calling];
-  for (let next = waiting.pop(); next !== undefined; next = waiting.pop()) {
-    for (const caller of callers.get(next) ?? []) if (!reaching.has(caller)) { reaching.add(caller); waiting.push(caller); }
+  const callingBy = new Map<string, Set<string>>();
+  for (const link of links) {
+    if (link.kind !== 'dependency' || (link.realFrom ?? REAL_FROM) === 'unit') continue;
+    const service = (link.path?.[0] ?? link.to[0] ?? '').replace(/!fails$/, '');
+    callingBy.set(service, (callingBy.get(service) ?? new Set<string>()).add(link.from));
   }
-  for (const unit of units) if (unit.within !== undefined && calling.has(unit.within)) reaching.add(unit.id);
+  const reaching = new Map<string, Set<string>>();
+  const reach = (unit: string, service: string): void => { reaching.set(unit, (reaching.get(unit) ?? new Set<string>()).add(service)); };
+  for (const [service, calling] of callingBy) {
+    const seen = new Set(calling);
+    const waiting = [...calling];
+    for (let next = waiting.pop(); next !== undefined; next = waiting.pop()) {
+      for (const caller of callers.get(next) ?? []) if (!seen.has(caller)) { seen.add(caller); waiting.push(caller); }
+    }
+    for (const unit of units) if (unit.within !== undefined && calling.has(unit.within)) seen.add(unit.id);
+    for (const unit of seen) reach(unit, service);
+  }
   return reaching;
 }
 
@@ -117,14 +156,15 @@ export function judge(codebase: Codebase, weights: Weights, sharing: SharingByKi
   const faults = codebase.history?.faults ?? {};
   const fileOf = new Map(codebase.units.map((unit) => [unit.id, unit.file]));
   const weight = (unit: string): number => (1 + Math.log2(1 + (changes[unit] ?? 0))) * (1 + (failures[unit] ?? 0)) * (1 + (faults[fileOf.get(unit) ?? ''] ?? 0));
+  const provingOf = provingRuns(codebase);
   const direct: JudgedLink[] = codebase.links.map((link) => {
-    const proving = codebase.runs.filter((run) => proves(link, run, codebase.versions));
+    const proving = provingOf(link);
     const provenAt = LAYERS.filter((layer) => proving.some((run) => run.layer === layer));
     return { ...link, provenAt, provenBy: [...new Set(proving.map((run) => run.test))].sort(), confidence: confidenceOf(provenAt, weights), risk: 0 };
   });
-  const proven = direct.filter((link) => link.confidence > 0);
+  const siblingsOf = siblingsBy(direct.filter((link) => link.confidence > 0));
   const links = direct.map((link): JudgedLink => {
-    const borrowed = link.confidence === 0 ? lent(link, proven, sharing) : undefined;
+    const borrowed = link.confidence === 0 ? lent(link, siblingsOf(link), sharing) : undefined;
     const confidence = borrowed?.confidence ?? link.confidence;
     return { ...link, confidence, risk: (1 - confidence) * weight(link.from), ...(borrowed ? { sharedFrom: borrowed.from } : {}) };
   });
@@ -141,7 +181,7 @@ export function judge(codebase: Codebase, weights: Weights, sharing: SharingByKi
     const weakest = calls.reduce((low, call) => (call.confidence < low.confidence ? call : low));
     return { confidence: weakest.confidence, from: weakest.sharedFrom! };
   };
-  const reaching = adaptersOf(codebase.units, links, new Set(links.filter((link) => link.kind === 'dependency' && (link.realFrom ?? REAL_FROM) !== 'unit').map((link) => link.from)));
+  const reaching = adaptersOf(codebase.units, links);
   const functions = codebase.units.map((unit): JudgedUnit => {
     const runAt = LAYERS.filter((layer) => ranAt.get(unit.id)?.has(layer));
     const borrowed = runAt.length === 0 ? borrowedBy(unit.id) : undefined;
@@ -158,8 +198,14 @@ export function judge(codebase: Codebase, weights: Weights, sharing: SharingByKi
     if (layers.has('unit') || reaching.has(unit.id) || unit.assembles) return undefined;
     return `runs only at ${LAYERS.filter((layer) => layers.has(layer)).join(', ')}; its logic needs a unit test`;
   };
+  const clearsOf = (unit: CodeUnit): string => {
+    if (unit.assembles) return 'a test at any layer that runs it, the pieces it puts together real';
+    const services = reaching.get(unit.id);
+    if (services) return `a test at any layer that runs it; one where ${[...services].sort().join(', ')} is real also proves its calls into it`;
+    return 'a unit test that runs it, what it calls faked in the same process';
+  };
   const blocking = codebase.units.filter((unit) => changed.has(unit.id)).sort((a, b) => a.id.localeCompare(b.id))
-    .flatMap((unit): Blocked[] => { const reason = reasonOf(unit); return reason === undefined ? [] : [{ ...unit, reason }]; });
+    .flatMap((unit): Blocked[] => { const reason = reasonOf(unit); return reason === undefined ? [] : [{ ...unit, reason, clears: clearsOf(unit) }]; });
   return {
     units: codebase.units,
     functions: riskiestFirst(functions),
@@ -198,6 +244,36 @@ export function reportOf(judged: Judgement, riskiest: number): string {
       for (const example of unit.examples) lines.push(`       ${example}`);
     }
   }
+  return lines.join('\n');
+}
+
+function provesLink(link: JudgedLink, named: (id: string) => string): string {
+  if (link.kind === 'logic') return 'any test that runs this call';
+  if (link.kind === 'composition') return `a test that runs it and ${link.to.map(named).join(', ')} as Koala's real code`;
+  const service = (link.path?.[0] ?? '').replace(/!fails$/, '');
+  const failing = link.id.endsWith('!fails') ? ' and failing, entering its handler' : '';
+  return `a test at ${link.realFrom ?? REAL_FROM} or above with ${service} real${failing}`;
+}
+
+export function functionReportOf(judged: Judgement, runs: readonly Run[], id: string): string {
+  const unit = judged.functions.find((one) => one.id === id);
+  if (!unit) throw new Error(`${id} is not a function the coupler judges`);
+  const byId = new Map(judged.units.map((one) => [one.id, one]));
+  const named = (target: string): string => { const found = byId.get(target); return found ? `${found.file}#${found.name}` : target; };
+  const layerOf = new Map(runs.map((run) => [run.test, run.layer]));
+  const byTests = (tests: readonly string[]): string => tests.map((test) => `${test} (${layerOf.get(test) ?? 'unknown layer'})`).join(', ');
+  const ranBy = runs.filter((run) => run.units.includes(id) && !(run.expired ?? []).includes(id)).map((run) => run.test);
+  const ran = ranBy.length > 0 ? `run by ${byTests([...new Set(ranBy)].sort())}` : unit.lentBy ? `run by no test, lent proof by ${unit.lentBy}` : 'run by no test';
+  const lines = [`${unit.file}:${unit.line} ${unit.name}`, `  ${ran}; confidence ${unit.confidence.toFixed(2)}`];
+  const calls = judged.links.filter((link) => link.from === id).sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true }));
+  lines.push(calls.length > 0 ? '  calls:' : '  calls: none');
+  for (const link of calls) {
+    const what = link.kind === 'dependency' ? `dependency on ${(link.path ?? link.to).join(' ')}` : `${link.kind} to ${link.to.map(named).join(', ') || 'nothing the coupler judges'}`;
+    const proof = link.provenBy.length > 0 ? `proven by ${byTests(link.provenBy)}` : `${link.sharedFrom ? `lent proof by ${link.sharedFrom}` : 'proven nowhere'}; proven by ${provesLink(link, named)}`;
+    lines.push(`    ${link.id} ${what}: ${proof}`);
+  }
+  const blocked = judged.blocking.find((one) => one.id === id);
+  lines.push(blocked ? `  refused: ${blocked.reason}; cleared by ${blocked.clears}` : '  passes');
   return lines.join('\n');
 }
 

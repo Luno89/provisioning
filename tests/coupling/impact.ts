@@ -48,13 +48,20 @@ export function testsToRerun(graph: Graph, change: Change, tests: readonly strin
   const byFile = new Map<string, Unit[]>();
   for (const unit of Object.values(graph.units)) byFile.set(unit.file, [...(byFile.get(unit.file) ?? []), unit]);
   const runnable = new Set(tests);
-  const picked = new Set<string>(files.filter((file) => runnable.has(file)));
   const outsideGraph = files.find((file) => CODE.test(file) && !runnable.has(file) && !byFile.has(file));
   if (outsideGraph) return { full: true, because: `${outsideGraph}, code the graph does not hold` };
+  const reached = testsReaching(graph, files.flatMap((file) => changedUnitsIn(byFile.get(file) ?? [], file, change).map((unit) => unit.id)), tests);
+  const picked = new Set([...files.filter((file) => runnable.has(file)), ...reached]);
+  return { full: false, tests: [...picked].sort(), unheld: tests.filter((test) => !byFile.has(test)).sort() };
+}
+
+export function testsReaching(graph: Graph, from: readonly string[], tests: readonly string[]): string[] {
+  const runnable = new Set(tests);
   const callers = new Map<string, string[]>();
   for (const edge of graph.edges) for (const to of edge.to) callers.set(to, [...(callers.get(to) ?? []), edge.from]);
+  const picked = new Set<string>();
   const seen = new Set<string>();
-  const waiting = files.flatMap((file) => changedUnitsIn(byFile.get(file) ?? [], file, change).map((unit) => unit.id));
+  const waiting = [...from];
   for (let next = waiting.pop(); next !== undefined; next = waiting.pop()) {
     if (seen.has(next)) continue;
     seen.add(next);
@@ -62,7 +69,7 @@ export function testsToRerun(graph: Graph, change: Change, tests: readonly strin
     if (file !== undefined && runnable.has(file)) picked.add(file);
     waiting.push(...(callers.get(next) ?? []));
   }
-  return { full: false, tests: [...picked].sort(), unheld: tests.filter((test) => !byFile.has(test)).sort() };
+  return [...picked].sort();
 }
 
 const git = (root: string, args: readonly string[], input?: string): string => execFileSync('git', args, { cwd: root, encoding: 'utf8', maxBuffer: 512 * 1024 * 1024, ...(input === undefined ? {} : { input }) });

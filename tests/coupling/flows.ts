@@ -1,6 +1,7 @@
 import { basename } from 'node:path';
 import type { Concept } from './concepts.js';
 import type { Edge, Graph, Unit } from './graph.js';
+import { functionsNamed } from './fn.js';
 import { UNNAMED } from './record-access.js';
 import { areaOf } from './workspaces.js';
 
@@ -121,6 +122,17 @@ export function enclosingUnits(graph: Graph): Map<string, string> {
     }
   }
   return parents;
+}
+
+export function goneEntriesOf(graph: Graph, flows: readonly Flow[]): string[] {
+  const said = (where: string, entries: readonly string[]): string[] => {
+    const named = functionsNamed(graph, entries);
+    return [
+      ...named.missing.map((gone) => `flows.json's flow ${where} names ${gone.asked}, which the code no longer holds: ${gone.why}${gone.near.length > 0 ? `; nearest: ${gone.near.join(', ')}` : ''}`),
+      ...named.found.map((found) => `flows.json's flow ${where} names ${found.asked}, which is no function of Koala's own code by that exact name: name it as ${[...new Set(found.units.map((unit) => `${unit.file}#${unit.name}`))].join(', ')}${found.units.some((unit) => unit.inTest) ? ', test code, which no flow starts from' : ''}`),
+    ];
+  };
+  return flows.flatMap((flow) => [...said(flow.name, flow.missing), ...flow.endings.flatMap((ending) => said(`${flow.name}, ending "${ending.title}",`, ending.missing))]);
 }
 
 export function unitsNamed(graph: Graph, entry: string): string[] {
