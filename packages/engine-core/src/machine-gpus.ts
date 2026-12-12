@@ -26,6 +26,7 @@ export interface KfdNode {
   banks: readonly string[];
   device?: readonly string[];
   ids?: { device: string; revision: string };
+  metrics?: string;
 }
 
 export const AMD_PCI_VENDOR = 4098;
@@ -89,6 +90,17 @@ const lspciNameOf = (lspci: string | undefined, slot: string | undefined): strin
   return named && named !== 'Device' ? marketingName(named) : undefined;
 };
 
+const DISCRETE_METRICS = new Set([1]);
+const INTEGRATED_METRICS = new Set([2, 3]);
+
+const boardOf = (node: KfdNode): 'discrete' | 'integrated' | 'unstated' => {
+  if (node.device?.includes('board_info')) return 'discrete';
+  const format = node.metrics && node.metrics.length >= 4 ? node.metrics.charCodeAt(2) : undefined;
+  if (format !== undefined && DISCRETE_METRICS.has(format)) return 'discrete';
+  if (format !== undefined && INTEGRATED_METRICS.has(format)) return 'integrated';
+  return 'unstated';
+};
+
 export function amdDiscreteCards(nodes: readonly KfdNode[], lspci: string | undefined): { cards: GpuCard[]; problems: string[] } {
   const cards: GpuCard[] = [];
   const problems: string[] = [];
@@ -100,7 +112,12 @@ export function amdDiscreteCards(nodes: readonly KfdNode[], lspci: string | unde
       problems.push(`the AMD GPU ${name} has no DRM device Koala can read at ${amdDrmDevice(node.properties) ?? 'any render minor'}, so Koala cannot tell whether it is a card of its own or the processor's integrated GPU`);
       continue;
     }
-    if (!node.device.includes('board_info')) continue;
+    const board = boardOf(node);
+    if (board === 'integrated') continue;
+    if (board === 'unstated') {
+      problems.push(`Koala cannot tell whether the AMD GPU ${name} is integrated: its driver states neither a board of its own (board_info) nor a gpu_metrics table Koala can read, so it is not offered to apps`);
+      continue;
+    }
     const bytes = frameBufferBytes(node.banks);
     if (bytes <= 0) {
       problems.push(`the AMD GPU ${name} states no memory of its own, so Koala cannot say how much it has`);

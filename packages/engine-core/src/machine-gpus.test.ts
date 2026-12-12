@@ -80,11 +80,28 @@ describe('the GPUs a machine reads for itself', () => {
     ]);
   });
 
-  it('takes the discrete AMD card, named as lspci names the card at its PCI address, with the memory its frame-buffer bank states and its product\'s resource, and leaves out the integrated GPU, which the driver gives no board of its own', () => {
+  it('takes the discrete AMD card, named as lspci names the card at its PCI address, with the memory its frame-buffer bank states and its product\'s resource, and leaves out the integrated GPU, which the driver gives no board of its own and an integrated GPU\'s gpu_metrics', () => {
     expect(amdDiscreteCards(Object.values(R9700_WITH_RAPHAEL), R9700_WITH_RAPHAEL_LSPCI)).toEqual({ cards: [{ vendor: 'amd', model: 'AMD Radeon AI PRO R9700', memoryMiB: 32624, resource: 'amd.com/gpu-ai-pro-r9700' }], problems: [] });
     expect(amdDiscreteCards([RAPHAEL_CPU, RAPHAEL_IGPU], R9700_WITH_RAPHAEL_LSPCI)).toEqual({ cards: [], problems: [] });
     expect(amdDiscreteCards([RAPHAEL_CPU, NAVI31], '')).toEqual({ cards: [{ vendor: 'amd', model: 'AMD gfx1100', memoryMiB: 24560, resource: 'amd.com/gpu-rx-7900-xtx' }], problems: [] });
     expect(amdDiscreteCards([{ properties: 'cpu_cores_count 4\nsimd_count 8\nvendor_id 4098\ndrm_render_minor 128\n', banks: ['heap_type 1\nsize_in_bytes 1073741824\n'], device: ['board_info'] }], '')).toEqual({ cards: [], problems: [] });
+  });
+
+  it('takes a discrete AMD card whose kernel shows no board_info by the format of its gpu_metrics table, which is a discrete card\'s, and still leaves out the integrated GPU by its own', () => {
+    const boardless = (node: KfdNode): KfdNode => ({ ...node, device: node.device!.filter((entry) => entry !== 'board_info') });
+    expect(amdDiscreteCards([RAPHAEL_CPU, boardless(R9700), boardless(RAPHAEL_IGPU)], R9700_WITH_RAPHAEL_LSPCI))
+      .toEqual({ cards: [{ vendor: 'amd', model: 'AMD Radeon AI PRO R9700', memoryMiB: 32624, resource: 'amd.com/gpu-ai-pro-r9700' }], problems: [] });
+  });
+
+  it('says it cannot tell whether an AMD GPU is integrated when its driver states neither board_info nor a gpu_metrics table it can read, rather than leaving it out', () => {
+    const { metrics: _metrics, ...unstated } = RAPHAEL_IGPU;
+    expect(amdDiscreteCards([unstated], R9700_WITH_RAPHAEL_LSPCI)).toEqual({
+      cards: [],
+      problems: ['Koala cannot tell whether the AMD GPU gfx1036 is integrated: its driver states neither a board of its own (board_info) nor a gpu_metrics table Koala can read, so it is not offered to apps'],
+    });
+    expect(amdDiscreteCards([{ ...RAPHAEL_IGPU, metrics: String.fromCharCode(120, 0, 9, 1) }], '').problems).toEqual([
+      'Koala cannot tell whether the AMD GPU gfx1036 is integrated: its driver states neither a board of its own (board_info) nor a gpu_metrics table Koala can read, so it is not offered to apps',
+    ]);
   });
 
   it('names an AMD card by its gfx target when lspci could not be read', () => {

@@ -25,6 +25,7 @@ function sysfs(kfd: Record<string, KfdNode>): { files: Map<string, string>; dirs
       files.set(`${device}/device`, node.ids.device);
       files.set(`${device}/revision`, node.ids.revision);
     }
+    if (device && node.metrics !== undefined) files.set(`${device}/gpu_metrics`, node.metrics);
   }
   return { files, dirs };
 }
@@ -100,6 +101,25 @@ describe('what a machine says about its GPUs', () => {
 
   it('counts the discrete AMD card, which needs no runtime of its own, named as lspci names it, with its memory from its bank and the resource AMD\'s device plugin offers its product under, and leaves the processor\'s integrated GPU out', async () => {
     expect(await machineGpus(probe({ kfd: R9700_WITH_RAPHAEL, lspci: R9700_WITH_RAPHAEL_LSPCI }))).toEqual({ gpus: [THIS_R9700], problems: [], withoutDriver: [] });
+  });
+
+  it('tells the discrete AMD card from the integrated GPU by their gpu_metrics tables on a kernel that shows no board_info', async () => {
+    const boardless = (node: KfdNode): KfdNode => ({ ...node, device: node.device!.filter((entry) => entry !== 'board_info') });
+    expect(await machineGpus(probe({ kfd: { 0: RAPHAEL_CPU, 1: boardless(R9700), 2: boardless(RAPHAEL_IGPU) }, lspci: R9700_WITH_RAPHAEL_LSPCI }))).toEqual({ gpus: [THIS_R9700], problems: [], withoutDriver: [] });
+  });
+
+  it('says it cannot tell whether an AMD GPU with no board_info is integrated when its gpu_metrics table cannot be read', async () => {
+    const machine = probe({ kfd: R9700_WITH_RAPHAEL, lspci: R9700_WITH_RAPHAEL_LSPCI });
+    const read = machine.read.getMockImplementation()!;
+    machine.read.mockImplementation(async (path) => {
+      if (path === '/sys/class/drm/renderD129/device/gpu_metrics') throw new Error(`EACCES: permission denied, open '${path}'`);
+      return read(path);
+    });
+    expect(await machineGpus(machine)).toEqual({
+      gpus: [THIS_R9700],
+      problems: ['Koala cannot tell whether the AMD GPU gfx1036 is integrated: its driver states neither a board of its own (board_info) nor a gpu_metrics table Koala can read, so it is not offered to apps'],
+      withoutDriver: [],
+    });
   });
 
   it('says it cannot say which resource a discrete AMD card is offered under when its PCI ids cannot be read', async () => {

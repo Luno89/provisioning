@@ -59,7 +59,10 @@ async function kfdNode(probe: GpuProbe, node: string): Promise<KfdNode | { probl
   const drm = amdDrmDevice(properties);
   const device = drm ? await probe.list(drm).catch(ignore('amdDiscreteCards names a GPU whose DRM device cannot be listed as one Koala cannot tell apart')) : undefined;
   const ids = drm && device ? await pciIdsOf(probe, drm) : undefined;
-  return { properties, banks, ...(device ? { device } : {}), ...(ids ? { ids } : {}) };
+  const metrics = drm && device && !device.includes('board_info') && device.includes('gpu_metrics')
+    ? await probe.read(path.join(drm, 'gpu_metrics')).catch(ignore('amdDiscreteCards names a GPU with no board_info and no gpu_metrics it can read as one Koala cannot tell is integrated'))
+    : undefined;
+  return { properties, banks, ...(device ? { device } : {}), ...(ids ? { ids } : {}), ...(metrics !== undefined ? { metrics } : {}) };
 }
 
 const pciIdsOf = (probe: GpuProbe, drm: string): Promise<{ device: string; revision: string } | undefined> =>

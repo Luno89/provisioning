@@ -36,7 +36,7 @@ async function machine(nvidiaSmi: string | undefined, cdi: boolean, runtime = tr
   };
   mkdirSync(path.join(sys, 'kfd'));
   mkdirSync(path.join(sys, 'drm'));
-  for (const [node, { properties, banks, device, ids }] of Object.entries(kfd)) {
+  for (const [node, { properties, banks, device, ids, metrics }] of Object.entries(kfd)) {
     write(`kfd/kfd/topology/nodes/${node}/properties`, properties);
     for (const [at, bank] of banks.entries()) write(`kfd/kfd/topology/nodes/${node}/mem_banks/${at}/properties`, bank);
     const drm = amdDrmDevice(properties);
@@ -47,6 +47,7 @@ async function machine(nvidiaSmi: string | undefined, cdi: boolean, runtime = tr
       write(`${at}/device`, ids.device);
       write(`${at}/revision`, ids.revision);
     }
+    if (metrics !== undefined) write(`${at}/gpu_metrics`, metrics);
   }
   await containers.run(name, [
     ...throwawayLabel(), '--user', `${process.getuid!()}:${process.getgid!()}`, '-v', `${REPO}:${REPO}:ro`,
