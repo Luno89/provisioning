@@ -791,16 +791,6 @@ export function operatorCredentialsFrom(env: Env): OperatorCredentials {
   return finish(read, 'this program', operatorCredentials(read));
 }
 
-export function clusterSettingsFrom(env: Env): PodStepSettings {
-  const read = new Reading(env);
-  const { named, config: role } = roleOf(read);
-  const root = named === 'root';
-  const rootKubeconfig = root ? settingIn(read.env, 'POOL_KUBECONFIG') : undefined;
-  return finish(read, 'this program', role
-    ? { role, clusters: { here: hereFrom(env, root), serviceAccount: serviceAccountFrom(env, SERVICE_ACCOUNT_DIR), rootKubeconfig: rootKubeconfig ?? { off: root ? 'POOL_KUBECONFIG is not set, so root reaches no cluster of its own' : 'only root reaches root\'s own cluster' }, chartSources: chartSourcesFrom(read) } }
-    : undefined);
-}
-
 export function databaseSettingsFrom(env: Env): { mongo: MongoTarget; dataKey: PlatformKeys['data'] } {
   const read = new Reading(env);
   const dataKey = read.take(() => loadKey(env, 'data'));
