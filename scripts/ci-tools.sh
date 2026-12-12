@@ -24,10 +24,12 @@ IFS='|' read -r version sha url kind <<<"$entry"
 
 case "$kind" in
   tree:*) path="${TOOLS}/${name}-${version}/${kind#tree:}" ;;
+  library:*) path="${TOOLS}/${name}-${version}/${kind#library:}" ;;
   *) path="${TOOLS}/${name}" ;;
 esac
 marker="${TOOLS}/.${name}-${version}"
-if [ -x "$path" ] && [ -f "$marker" ]; then
+usable() { if [[ "$kind" == library:* ]]; then [ -f "$path" ]; else [ -x "$path" ]; fi; }
+if usable && [ -f "$marker" ]; then
   echo "$path"
   exit 0
 fi
@@ -35,7 +37,7 @@ fi
 mkdir -p "$TOOLS"
 exec 9>"${TOOLS}/.${name}.lock"
 flock 9
-if [ -x "$path" ] && [ -f "$marker" ]; then
+if usable && [ -f "$marker" ]; then
   echo "$path"
   exit 0
 fi
@@ -51,8 +53,8 @@ case "$kind" in
   binary) install -m 755 "$download" "$path" ;;
   member:*) tar -xzf "$download" -C "$TOOLS" "${kind#member:}"; [ "${kind#member:}" = "$name" ] || mv "${TOOLS}/${kind#member:}" "$path"; chmod 755 "$path" ;;
   zip:*) unzip -p "$download" "${kind#zip:}" > "$path"; chmod 755 "$path" ;;
-  tree:*) mkdir -p "${TOOLS}/${name}-${version}"; tar -xzf "$download" -C "${TOOLS}/${name}-${version}" ;;
+  tree:*|library:*) mkdir -p "${TOOLS}/${name}-${version}"; tar -xzf "$download" -C "${TOOLS}/${name}-${version}" ;;
 esac
-[ -x "$path" ] || { echo "${name} ${version} has no ${path#"${TOOLS}"/} after unpacking" >&2; exit 1; }
+usable || { echo "${name} ${version} has no ${path#"${TOOLS}"/} after unpacking" >&2; exit 1; }
 touch "$marker"
 echo "$path"
