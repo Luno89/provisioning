@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-set -euo pipefail
 
 SIGNERS="${RELEASE_SIGNERS:-/etc/koala/release-signers}"
 COSIGN="${COSIGN:-cosign}"
@@ -90,11 +89,16 @@ image() {
   echo "$digest"
 }
 
-case "${1:-}" in
-  tag) [ $# -eq 3 ] || usage; tag "$2" "$3" ;;
-  adopt) [ $# -eq 3 ] || usage; adopt "$2" "$3" ;;
-  after) [ $# -eq 3 ] || usage; after "$2" "$3" ;;
-  fingerprints) [ $# -eq 2 ] || usage; fingerprints "$2" ;;
-  image) [ $# -eq 3 ] || usage; image "$2" "$3" ;;
-  *) usage ;;
-esac
+main() {
+  set -euo pipefail
+  case "${1:-}" in
+    tag) [ $# -eq 3 ] || usage; tag "$2" "$3" ;;
+    adopt) [ $# -eq 3 ] || usage; adopt "$2" "$3" ;;
+    after) [ $# -eq 3 ] || usage; after "$2" "$3" ;;
+    fingerprints) [ $# -eq 2 ] || usage; fingerprints "$2" ;;
+    image) [ $# -eq 3 ] || usage; image "$2" "$3" ;;
+    *) usage ;;
+  esac
+}
+
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then main "$@"; fi
