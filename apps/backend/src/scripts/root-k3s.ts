@@ -27,9 +27,16 @@ export async function rootK3s(env: Readonly<Record<string, string | undefined>>,
   await runSteps([rootK3sStep(rootK3sIn(REPO))], { commands: localCommands(env) }, terminalReporter(terminal));
 }
 
+export async function exitOf(check: Promise<void>, errors: Terminal): Promise<number> {
+  try {
+    await check;
+    return 0;
+  } catch (err) {
+    if (!(err instanceof StepFailed)) errors.write(`root's k3s could not be checked: ${err instanceof Error ? err.message : String(err)}\n`);
+    return 1;
+  }
+}
+
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
-  rootK3s(process.env, process.stdout).catch((err: unknown) => {
-    if (!(err instanceof StepFailed)) console.error(`root's k3s could not be checked: ${err instanceof Error ? err.message : String(err)}`);
-    process.exitCode = 1;
-  });
+  process.exitCode = await exitOf(rootK3s(process.env, process.stdout), process.stderr);
 }
