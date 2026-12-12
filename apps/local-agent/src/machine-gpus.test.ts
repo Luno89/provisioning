@@ -1,13 +1,28 @@
 import { describe, expect, it } from 'vitest';
 import { mock } from 'vitest-mock-extended';
-import { LSPCI_QUERY } from '@koala/engine-core';
+import { amdDrmDevice, LSPCI_QUERY, type KfdNode } from '@koala/engine-core';
+import { R9700, R9700_WITH_RAPHAEL, RAPHAEL_CPU, RAPHAEL_IGPU } from '@koala/engine-core/testing/amd-sysfs';
 import { KFD_NODES, machineGpus, NVIDIA_CDI_HOOK, NVIDIA_RUNTIME, type GpuProbe } from './machine-gpus.js';
 
 const missing = () => Object.assign(new Error('spawn nvidia-smi ENOENT'), { code: 'ENOENT' });
 
 const NO_DRIVER_3090 = 'Slot:\t01:00.0\nClass:\tVGA compatible controller [0300]\nVendor:\tNVIDIA Corporation [10de]\nDevice:\tGA102 [GeForce RTX 3090] [2204]\nModule:\tnouveau\n';
 
-function probe(opts: { smi?: string | Error; kfd?: Record<string, string>; kfdUnreadable?: boolean; cdi?: boolean; runtime?: boolean; lspci?: string | Error; platform?: NodeJS.Platform }) {
+function sysfs(kfd: Record<string, KfdNode>): { files: Map<string, string>; dirs: Map<string, string[]> } {
+  const files = new Map<string, string>();
+  const dirs = new Map<string, string[]>([[KFD_NODES, Object.keys(kfd)]]);
+  for (const [name, node] of Object.entries(kfd)) {
+    files.set(`${KFD_NODES}/${name}/properties`, node.properties);
+    dirs.set(`${KFD_NODES}/${name}/mem_banks`, node.banks.map((_, bank) => String(bank)));
+    node.banks.forEach((bank, at) => files.set(`${KFD_NODES}/${name}/mem_banks/${at}/properties`, bank));
+    const device = amdDrmDevice(node.properties);
+    if (device && node.device) dirs.set(device, [...node.device]);
+  }
+  return { files, dirs };
+}
+
+function probe(opts: { smi?: string | Error; kfd?: Record<string, KfdNode>; kfdUnreadable?: boolean; cdi?: boolean; runtime?: boolean; lspci?: string | Error; platform?: NodeJS.Platform }) {
+  const tree = sysfs(opts.kfd ?? {});
   const machine = mock<GpuProbe>({ platform: opts.platform ?? 'linux' });
   machine.run.mockImplementation(async (file, args) => {
     if (file === 'lspci' && args.join(' ') === LSPCI_QUERY.join(' ')) {
@@ -19,14 +34,16 @@ function probe(opts: { smi?: string | Error; kfd?: Record<string, string>; kfdUn
     return opts.smi;
   });
   machine.exists.mockImplementation(async (path) => (path === KFD_NODES && Boolean(opts.kfd || opts.kfdUnreadable)) || (Boolean(opts.cdi) && path === NVIDIA_CDI_HOOK) || (Boolean(opts.runtime) && path === NVIDIA_RUNTIME));
-  machine.list.mockImplementation(async () => {
+  machine.list.mockImplementation(async (dir) => {
     if (opts.kfdUnreadable) throw new Error('EACCES: permission denied');
-    return Object.keys(opts.kfd ?? {});
+    const entries = tree.dirs.get(dir);
+    if (!entries) throw Object.assign(new Error(`ENOENT: no such file or directory, scandir '${dir}'`), { code: 'ENOENT' });
+    return entries;
   });
   machine.read.mockImplementation(async (path) => {
-    const node = Object.entries(opts.kfd ?? {}).find(([name]) => path === `${KFD_NODES}/${name}/properties`);
-    if (!node) throw new Error(path);
-    return node[1];
+    const file = tree.files.get(path);
+    if (file === undefined) throw new Error(path);
+    return file;
   });
   return machine;
 }
@@ -46,7 +63,7 @@ describe('what a machine says about its GPUs', () => {
   });
 
   it('leaves the integrated AMD GPU out and keeps the NVIDIA cards, usable once NVIDIA\'s CDI hook and its container runtime are installed', async () => {
-    const kfd = { 0: 'cpu_cores_count 8\nsimd_count 0\nvendor_id 0\n', 1: 'cpu_cores_count 0\nsimd_count 4\nlocal_mem_size 0\nvendor_id 4098\n' };
+    const kfd = { 0: RAPHAEL_CPU, 1: RAPHAEL_IGPU };
     const report = await machineGpus(probe({ smi: 'NVIDIA GeForce RTX 3090, 24576\nNVIDIA GeForce RTX 3090, 24576\n', kfd, cdi: true, runtime: true }));
     expect(report).toEqual({ gpus: [{ vendor: 'nvidia', model: 'NVIDIA GeForce RTX 3090', memoryMiB: 24576, count: 2, runtime: true }], problems: [], withoutDriver: [] });
   });
@@ -57,9 +74,30 @@ describe('what a machine says about its GPUs', () => {
     expect((await machineGpus(probe({ smi: 'NVIDIA GeForce RTX 3090, 24576\n', cdi: true }))).gpus).toEqual(one);
   });
 
-  it('counts a discrete AMD card, which needs no runtime of its own', async () => {
-    const kfd = { 1: 'cpu_cores_count 0\nsimd_count 192\nlocal_mem_size 25753026560\ngfx_target_version 110000\nvendor_id 4098\n' };
-    expect((await machineGpus(probe({ kfd }))).gpus).toEqual([{ vendor: 'amd', model: 'AMD gfx1100', memoryMiB: 24560, count: 1, runtime: true }]);
+  it('counts the discrete AMD card, which needs no runtime of its own, with its memory from its bank, and leaves the processor\'s integrated GPU out', async () => {
+    expect(await machineGpus(probe({ kfd: R9700_WITH_RAPHAEL }))).toEqual({ gpus: [{ vendor: 'amd', model: 'AMD gfx1201', memoryMiB: 32624, count: 1, runtime: true }], problems: [], withoutDriver: [] });
+  });
+
+  it('says which part of the AMD kernel driver\'s GPU list cannot be read, and still counts the cards it can read', async () => {
+    const machine = probe({ kfd: R9700_WITH_RAPHAEL });
+    const read = machine.read.getMockImplementation()!;
+    machine.read.mockImplementation(async (path) => {
+      if (path === `${KFD_NODES}/2/properties` || path === `${KFD_NODES}/0/mem_banks/0/properties`) throw new Error(`EACCES: permission denied, open '${path}'`);
+      return read(path);
+    });
+    expect(await machineGpus(machine)).toEqual({
+      gpus: [{ vendor: 'amd', model: 'AMD gfx1201', memoryMiB: 32624, count: 1, runtime: true }],
+      problems: [
+        `the AMD kernel driver lists node 0 but it cannot be read: EACCES: permission denied, open '${KFD_NODES}/0/mem_banks/0/properties'`,
+        `the AMD kernel driver lists node 2 but it cannot be read: EACCES: permission denied, open '${KFD_NODES}/2/properties'`,
+      ],
+      withoutDriver: [],
+    });
+  });
+
+  it('says it cannot tell whether an AMD GPU is a card of its own when its DRM device cannot be read', async () => {
+    const report = await machineGpus(probe({ kfd: { 0: RAPHAEL_CPU, 1: { properties: R9700.properties, banks: R9700.banks } } }));
+    expect(report).toEqual({ gpus: [], problems: ['the AMD GPU gfx1201 has no DRM device Koala can read at /sys/class/drm/renderD128/device, so Koala cannot tell whether it is a card of its own or the processor\'s integrated GPU'], withoutDriver: [] });
   });
 
   it('says an NVIDIA card is there without its driver when lspci sees it and nvidia-smi is not installed', async () => {

@@ -17,6 +17,8 @@ export interface MachineGpu extends GpuCard {
 
 export interface KfdNode {
   properties: string;
+  banks: readonly string[];
+  device?: readonly string[];
 }
 
 export const AMD_PCI_VENDOR = 4098;
@@ -45,18 +47,40 @@ const property = (properties: string, name: string): number | undefined => {
 export const gfxName = (target: number): string =>
   `gfx${Math.floor(target / 10000)}${Math.floor(target / 100) % 100}${(target % 100).toString(16)}`;
 
-export function amdDiscreteCards(nodes: readonly KfdNode[]): GpuCard[] {
+const amdGpuNode = (properties: string): boolean =>
+  property(properties, 'vendor_id') === AMD_PCI_VENDOR && (property(properties, 'simd_count') ?? 0) > 0 && (property(properties, 'cpu_cores_count') ?? 0) === 0;
+
+export function amdDrmDevice(properties: string): string | undefined {
+  if (!amdGpuNode(properties)) return undefined;
+  const minor = property(properties, 'drm_render_minor');
+  return minor === undefined ? undefined : `/sys/class/drm/renderD${minor}/device`;
+}
+
+const FRAME_BUFFER_HEAPS = new Set([1, 2]);
+
+const frameBufferBytes = (banks: readonly string[]): number =>
+  banks.filter((bank) => FRAME_BUFFER_HEAPS.has(property(bank, 'heap_type') ?? -1)).reduce((sum, bank) => sum + (property(bank, 'size_in_bytes') ?? 0), 0);
+
+export function amdDiscreteCards(nodes: readonly KfdNode[]): { cards: GpuCard[]; problems: string[] } {
   const cards: GpuCard[] = [];
+  const problems: string[] = [];
   for (const node of nodes) {
-    if (property(node.properties, 'vendor_id') !== AMD_PCI_VENDOR) continue;
-    if ((property(node.properties, 'simd_count') ?? 0) <= 0) continue;
-    if ((property(node.properties, 'cpu_cores_count') ?? 0) > 0) continue;
-    const bytes = property(node.properties, 'local_mem_size') ?? 0;
-    if (bytes <= 0) continue;
+    if (!amdGpuNode(node.properties)) continue;
     const target = property(node.properties, 'gfx_target_version');
-    cards.push({ vendor: 'amd', model: target ? `AMD ${gfxName(target)}` : 'AMD GPU', memoryMiB: Math.round(bytes / 1024 / 1024) });
+    const name = target ? gfxName(target) : 'without a gfx target';
+    if (!node.device) {
+      problems.push(`the AMD GPU ${name} has no DRM device Koala can read at ${amdDrmDevice(node.properties) ?? 'any render minor'}, so Koala cannot tell whether it is a card of its own or the processor's integrated GPU`);
+      continue;
+    }
+    if (!node.device.includes('board_info')) continue;
+    const bytes = frameBufferBytes(node.banks);
+    if (bytes <= 0) {
+      problems.push(`the AMD GPU ${name} states no memory of its own, so Koala cannot say how much it has`);
+      continue;
+    }
+    cards.push({ vendor: 'amd', model: target ? `AMD ${name}` : 'AMD GPU', memoryMiB: Math.round(bytes / 1024 / 1024) });
   }
-  return cards;
+  return { cards, problems };
 }
 
 export function groupedGpus(cards: readonly GpuCard[], runtime: (vendor: GpuVendor) => boolean): MachineGpu[] {

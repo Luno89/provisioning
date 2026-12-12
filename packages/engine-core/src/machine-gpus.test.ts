@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { amdDiscreteCards, gfxName, gpuCountOf, gpusWithoutDriver, groupedGpus, nvidiaCards, usableVendors } from './machine-gpus.js';
+import { amdDiscreteCards, amdDrmDevice, gfxName, gpuCountOf, gpusWithoutDriver, groupedGpus, nvidiaCards, usableVendors, type KfdNode } from './machine-gpus.js';
+import { R9700, R9700_WITH_RAPHAEL, RAPHAEL_CPU, RAPHAEL_IGPU } from '../testing/amd-sysfs.js';
 
 const pci = (slot: string, klass: string, vendor: string, device: string, driver?: string): string =>
   [`Slot:\t${slot}`, `Class:\t${klass}`, `Vendor:\t${vendor}`, `Device:\t${device}`, 'Rev:\ta1', ...(driver ? [`Driver:\t${driver}`] : []), 'Module:\tnouveau', 'IOMMUGroup:\t13'].join('\n');
@@ -30,9 +31,11 @@ describe('the GPUs a machine has whose driver is not installed, from lspci', () 
   });
 });
 
-const RAPHAEL = 'cpu_cores_count 0\nsimd_count 4\nlocal_mem_size 0\ngfx_target_version 100306\nvendor_id 4098\ndevice_id 5710\n';
-const NAVI31 = 'cpu_cores_count 0\nsimd_count 192\nlocal_mem_size 25753026560\ngfx_target_version 110000\nvendor_id 4098\n';
-const CPU = 'cpu_cores_count 8\nsimd_count 0\nvendor_id 0\n';
+const NAVI31: KfdNode = {
+  properties: 'cpu_cores_count 0\nsimd_count 192\nlocal_mem_size 0\ngfx_target_version 110000\nvendor_id 4098\ndrm_render_minor 130\n',
+  banks: ['heap_type 1\nsize_in_bytes 25753026560\nflags 0\n'],
+  device: ['board_info', 'mem_info_vram_total'],
+};
 
 describe('the GPUs a machine reads for itself', () => {
   it('takes each NVIDIA card nvidia-smi names, with its memory, and nothing it cannot read', () => {
@@ -42,10 +45,27 @@ describe('the GPUs a machine reads for itself', () => {
     ]);
   });
 
-  it('takes an AMD card only when it is discrete: an integrated one has no memory of its own', () => {
-    expect(amdDiscreteCards([{ properties: CPU }, { properties: RAPHAEL }])).toEqual([]);
-    expect(amdDiscreteCards([{ properties: CPU }, { properties: NAVI31 }])).toEqual([{ vendor: 'amd', model: 'AMD gfx1100', memoryMiB: 24560 }]);
-    expect(amdDiscreteCards([{ properties: 'cpu_cores_count 4\nsimd_count 8\nlocal_mem_size 1073741824\nvendor_id 4098\n' }])).toEqual([]);
+  it('takes the discrete AMD card with the memory its frame-buffer bank states, and leaves out the integrated GPU, which the driver gives no board of its own', () => {
+    expect(amdDiscreteCards(Object.values(R9700_WITH_RAPHAEL))).toEqual({ cards: [{ vendor: 'amd', model: 'AMD gfx1201', memoryMiB: 32624 }], problems: [] });
+    expect(amdDiscreteCards([RAPHAEL_CPU, RAPHAEL_IGPU])).toEqual({ cards: [], problems: [] });
+    expect(amdDiscreteCards([RAPHAEL_CPU, NAVI31])).toEqual({ cards: [{ vendor: 'amd', model: 'AMD gfx1100', memoryMiB: 24560 }], problems: [] });
+    expect(amdDiscreteCards([{ properties: 'cpu_cores_count 4\nsimd_count 8\nvendor_id 4098\ndrm_render_minor 128\n', banks: ['heap_type 1\nsize_in_bytes 1073741824\n'], device: ['board_info'] }])).toEqual({ cards: [], problems: [] });
+  });
+
+  it('says it cannot tell whether an AMD GPU is discrete when its DRM device cannot be read, rather than leaving it out', () => {
+    expect(amdDiscreteCards([{ properties: R9700.properties, banks: R9700.banks }])).toEqual({
+      cards: [],
+      problems: ['the AMD GPU gfx1201 has no DRM device Koala can read at /sys/class/drm/renderD128/device, so Koala cannot tell whether it is a card of its own or the processor\'s integrated GPU'],
+    });
+  });
+
+  it('says it cannot tell how much memory a discrete AMD card has when it states no frame-buffer bank, rather than guessing', () => {
+    expect(amdDiscreteCards([{ ...R9700, banks: [] }])).toEqual({ cards: [], problems: ['the AMD GPU gfx1201 states no memory of its own, so Koala cannot say how much it has'] });
+  });
+
+  it('finds the DRM device of an AMD GPU from its render minor, and none for the processor', () => {
+    expect(amdDrmDevice(R9700.properties)).toBe('/sys/class/drm/renderD128/device');
+    expect(amdDrmDevice(RAPHAEL_CPU.properties)).toBeUndefined();
   });
 
   it('names an AMD target as ROCm does', () => {
@@ -54,7 +74,7 @@ describe('the GPUs a machine reads for itself', () => {
   });
 
   it('groups like cards and counts only those whose runtime is there', () => {
-    const cards = [...nvidiaCards('RTX 3090, 24576\nRTX 3090, 24576\nRTX 4090, 24564'), ...amdDiscreteCards([{ properties: NAVI31 }])];
+    const cards = [...nvidiaCards('RTX 3090, 24576\nRTX 3090, 24576\nRTX 4090, 24564'), ...amdDiscreteCards([NAVI31]).cards];
     const gpus = groupedGpus(cards, (vendor) => vendor === 'amd');
     expect(gpus).toEqual([
       { vendor: 'nvidia', model: 'RTX 3090', memoryMiB: 24576, count: 2, runtime: false },

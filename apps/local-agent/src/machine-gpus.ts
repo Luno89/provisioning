@@ -1,5 +1,6 @@
 import path from 'node:path';
-import { amdDiscreteCards, groupedGpus, gpusWithoutDriver, LSPCI_QUERY, NVIDIA_SMI_QUERY, nvidiaCards, type GpuCard, type GpuReport, type GpuVendor, type GpuWithoutDriver } from '@koala/engine-core';
+import { ignore } from '@koala/engine-core/failures';
+import { amdDiscreteCards, amdDrmDevice, groupedGpus, gpusWithoutDriver, LSPCI_QUERY, NVIDIA_SMI_QUERY, nvidiaCards, type GpuCard, type GpuReport, type GpuVendor, type GpuWithoutDriver, type KfdNode } from '@koala/engine-core';
 
 export interface GpuProbe {
   platform: NodeJS.Platform;
@@ -14,27 +15,47 @@ export const KFD_NODES = '/sys/class/kfd/kfd/topology/nodes';
 export const NVIDIA_CDI_HOOK = '/usr/bin/nvidia-cdi-hook';
 export const NVIDIA_RUNTIME = '/usr/bin/nvidia-container-runtime';
 
-type Read = { cards: GpuCard[] } | { problem: string };
+interface Read {
+  cards: GpuCard[];
+  problems: string[];
+}
 
 async function nvidiaOf(probe: GpuProbe): Promise<Read> {
   try {
-    return { cards: nvidiaCards(await probe.run('nvidia-smi', NVIDIA_SMI_QUERY)) };
+    return { cards: nvidiaCards(await probe.run('nvidia-smi', NVIDIA_SMI_QUERY)), problems: [] };
   } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return { cards: [] };
-    return { problem: `nvidia-smi is installed but does not answer, so the NVIDIA driver needs fixing: ${(err as Error).message.split('\n')[0]}` };
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return { cards: [], problems: [] };
+    return { cards: [], problems: [`nvidia-smi is installed but does not answer, so the NVIDIA driver needs fixing: ${(err as Error).message.split('\n')[0]}`] };
   }
 }
 
 async function amdOf(probe: GpuProbe): Promise<Read> {
-  if (!await probe.exists(KFD_NODES)) return { cards: [] };
+  if (!await probe.exists(KFD_NODES)) return { cards: [], problems: [] };
   let nodes: string[];
   try {
     nodes = await probe.list(KFD_NODES);
   } catch (err) {
-    return { problem: `the AMD kernel driver is loaded but its GPU list cannot be read: ${(err as Error).message}` };
+    return { cards: [], problems: [`the AMD kernel driver is loaded but its GPU list cannot be read: ${(err as Error).message}`] };
   }
-  const read = await Promise.all(nodes.map((node) => probe.read(path.join(KFD_NODES, node, 'properties')).then((properties) => ({ properties }), () => ({ properties: '' }))));
-  return { cards: amdDiscreteCards(read) };
+  const read = await Promise.all(nodes.map((node) => kfdNode(probe, node)));
+  const found = amdDiscreteCards(read.flatMap((node) => ('problem' in node ? [] : [node])));
+  return { cards: found.cards, problems: [...read.flatMap((node) => ('problem' in node ? [node.problem] : [])), ...found.problems] };
+}
+
+async function kfdNode(probe: GpuProbe, node: string): Promise<KfdNode | { problem: string }> {
+  const dir = path.join(KFD_NODES, node);
+  let properties: string;
+  let banks: string[];
+  try {
+    properties = await probe.read(path.join(dir, 'properties'));
+    const names = await probe.list(path.join(dir, 'mem_banks'));
+    banks = await Promise.all(names.map((bank) => probe.read(path.join(dir, 'mem_banks', bank, 'properties'))));
+  } catch (err) {
+    return { problem: `the AMD kernel driver lists node ${node} but it cannot be read: ${(err as Error).message}` };
+  }
+  const drm = amdDrmDevice(properties);
+  const device = drm ? await probe.list(drm).catch(ignore('amdDiscreteCards names a GPU whose DRM device cannot be listed as one Koala cannot tell apart')) : undefined;
+  return device ? { properties, banks, device } : { properties, banks };
 }
 
 const CANNOT_TELL = 'so Koala cannot tell whether a GPU here is missing its driver';
@@ -52,9 +73,9 @@ export async function driverlessOf(probe: Pick<GpuProbe, 'platform' | 'run'>): P
 export async function machineGpus(probe: GpuProbe): Promise<GpuReport> {
   const reads = [await nvidiaOf(probe), await amdOf(probe)];
   const driverless = await driverlessOf(probe);
-  const problems = [...reads, driverless].flatMap((read) => ('problem' in read ? [read.problem] : []));
+  const problems = [...reads.flatMap((read) => read.problems), ...('problem' in driverless ? [driverless.problem] : [])];
   const withoutDriver = 'withoutDriver' in driverless ? driverless.withoutDriver : [];
-  const cards = reads.flatMap((read) => ('cards' in read ? read.cards : []));
+  const cards = reads.flatMap((read) => read.cards);
   if (!cards.length) return { gpus: [], problems, withoutDriver };
   const [hook, runtime] = await Promise.all([probe.exists(NVIDIA_CDI_HOOK), probe.exists(NVIDIA_RUNTIME)]);
   const cdi = cards.some((card) => card.vendor === 'nvidia') && hook && runtime;

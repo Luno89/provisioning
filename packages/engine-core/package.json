@@ -55,6 +55,10 @@
       "types": "./testing/ports.ts",
       "default": "./testing/ports.ts"
     },
+    "./testing/amd-sysfs": {
+      "types": "./testing/amd-sysfs.ts",
+      "default": "./testing/amd-sysfs.ts"
+    },
     "./testing/machine-progress": {
       "types": "./testing/machine-progress.ts",
       "default": "./testing/machine-progress.ts"
