@@ -141,7 +141,7 @@ export function judge(codebase: Codebase, weights: Weights, sharing: SharingByKi
     const weakest = calls.reduce((low, call) => (call.confidence < low.confidence ? call : low));
     return { confidence: weakest.confidence, from: weakest.sharedFrom! };
   };
-  const reaching = adaptersOf(codebase.units, links, new Set(outward.keys()));
+  const reaching = adaptersOf(codebase.units, links, new Set(links.filter((link) => link.kind === 'dependency' && (link.realFrom ?? REAL_FROM) !== 'unit').map((link) => link.from)));
   const functions = codebase.units.map((unit): JudgedUnit => {
     const runAt = LAYERS.filter((layer) => ranAt.get(unit.id)?.has(layer));
     const borrowed = runAt.length === 0 ? borrowedBy(unit.id) : undefined;

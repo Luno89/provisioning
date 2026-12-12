@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Ran, RanRange } from './collect.js';
 import type { Graph, Unit } from './graph.js';
-import { changedBase, changedLinesIn, codebaseOf, DEPENDENCIES, JUDGED_FROM, layerOf, layerOfRun, SHARING, versionsIn } from './v2.js';
+import { changedBase, changedLinesIn, codebaseOf, JUDGED_FROM, layerOf, layerOfRun, SHARING, realFromOf, versionsIn } from './v2.js';
 import { STARTUP } from './live.js';
 
 const unit = (id: string, file: string, name: string, extra: Partial<Unit> = {}): Unit => ({ id, file, name, line: 1, column: 1, start: 0, end: 0, inTest: false, ...extra });
@@ -214,11 +214,11 @@ describe('Koala\'s code as the coupler sees it', () => {
     expect(codebase.runs.map((run) => run.links)).toEqual([[`${STORE}:5`], [`${STORE}:5`, `${STORE}:5!fails`]]);
   });
 
-  it('names the outside services Koala depends on and the lowest layer each is real at, and leaves pure libraries out', () => {
-    expect(DEPENDENCIES.mongodb).toBe('component');
-    expect(DEPENDENCIES['@temporalio/client']).toBe('component');
-    expect(DEPENDENCIES.minio).toBe('container');
-    expect(DEPENDENCIES.yaml).toBeUndefined();
+  it('names the lowest layer each package Koala did not write is real at: a service where it runs, every @temporalio package as one family, any other library at unit', () => {
+    expect(realFromOf('mongodb')).toBe('component');
+    expect(['@temporalio/client', '@temporalio/proto', '@temporalio/workflow'].map(realFromOf)).toEqual(['component', 'component', 'component']);
+    expect(realFromOf('minio')).toBe('container');
+    expect(['yaml', 'jose', 're2js', 'protobufjs'].map(realFromOf)).toEqual(['unit', 'unit', 'unit', 'unit']);
   });
 });
 

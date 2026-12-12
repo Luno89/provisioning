@@ -292,6 +292,26 @@ describe('logic only a test above unit runs', () => {
     expect(judged.blocking.map((unit) => unit.id)).toEqual(['service']);
   });
 
+  it('holds a unit whose only outside call is into a library real at unit, and a helper of its file reaching it, to a unit test', () => {
+    const judged = judge(codebase({
+      units: [
+        { id: 'read', file: 'settings.ts', name: 'readSettings', line: 1 },
+        { id: 'parse', file: 'settings.ts', name: 'parseSettings', line: 5 },
+      ],
+      links: [
+        { id: 'settings.ts:2', from: 'read', to: ['parse'], kind: 'logic' },
+        { id: 'settings.ts:6', from: 'parse', to: ['pkg:yaml#parse'], kind: 'dependency', path: ['yaml', 'parse'], realFrom: 'unit' },
+      ],
+      runs: [{ test: 'c', layer: 'component', units: ['read', 'parse'], links: ['settings.ts:6'] }],
+      changed: ['read', 'parse'],
+    }), WEIGHTS);
+
+    expect(judged.blocking.map((unit) => [unit.id, unit.reason])).toEqual([
+      ['parse', 'runs only at component; its logic needs a unit test'],
+      ['read', 'runs only at component; its logic needs a unit test'],
+    ]);
+  });
+
   it('holds a unit whose only calls are into Koala\'s own pieces to a unit test', () => {
     const judged = judge(codebase({
       links: [{ id: 'a.ts:2', from: 'save', to: ['store'], kind: 'composition' }, { id: 'b.ts:2', from: 'store', to: ['pkg:mongodb#insertOne'], kind: 'dependency', path: ['mongodb', 'users', 'insertOne'] }],

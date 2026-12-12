@@ -67,7 +67,7 @@ export interface GraphOptions {
   extraEnds?: readonly ExtraEnd[];
   withinFiles?: boolean;
   handOffs?: boolean;
-  dependencies?: (module: string) => boolean;
+  dependencies?: boolean;
 }
 
 const TEST_FOLDER = /(^|\/)(tests?|testing|__tests__)\//;
@@ -85,6 +85,7 @@ export function moduleOf(file: string): string | undefined {
   const at = file.lastIndexOf('/node_modules/');
   if (at < 0) return undefined;
   const parts = file.slice(at + '/node_modules/'.length).split('/');
+  if (parts[0] === 'typescript' && parts[1] === 'lib' && /^lib\..*\.d\.ts$/.test(parts[2] ?? '')) return undefined;
   if (parts[0] === '@types' && parts[1] === 'node' && parts[2] === 'web-globals' && parts[3] === 'fetch.d.ts') return 'fetch';
   if (parts[0] === '@types' && parts[1] === 'node') return `node:${parts.slice(2).join('/').replace(/\.d\.ts$/, '').replace(/\/index$/, '')}`;
   if (parts[0] === '@types') return parts[1];
@@ -548,7 +549,7 @@ export function buildParts(options: GraphOptions, reuse?: Reuse): { parts: Proje
               if (type.flags & ts.TypeFlags.Any) unresolved.push({ from: from.id, site, text: node.expression.getText().slice(0, 80), why: 'called through any' });
             } else if (declaration && options.dependencies && !ownCode(declaration.getSourceFile().fileName)) {
               const module = moduleOf(declaration.getSourceFile().fileName);
-              if (module !== undefined && options.dependencies(module)) {
+              if (module !== undefined) {
                 const member = memberOf(declaration);
                 const collections = [...new Set(touchedHere.map((touched) => touched.collection))];
                 const handler = handlerOf(node);
