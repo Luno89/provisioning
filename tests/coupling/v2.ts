@@ -12,16 +12,17 @@ export const crossesProcess = (edge: Edge): boolean => CROSS_PROCESS.has(edge.th
 export const SERVICES: Readonly<Record<string, Layer>> = {
   mongodb: 'component',
   'connect-mongo': 'component',
+  '@temporalio/client': 'component',
+  '@temporalio/worker': 'component',
+  '@temporalio/activity': 'component',
+  '@temporalio/proto': 'component',
   'node:child_process': 'component',
   'node:net': 'component',
   'node:tls': 'component',
   'node:http': 'component',
   'node:http2': 'component',
   fetch: 'component',
-  axios: 'component',
   undici: 'component',
-  'socket.io': 'component',
-  'socket.io-client': 'component',
   '@agentclientprotocol/sdk': 'component',
   minio: 'container',
   nodemailer: 'container',
@@ -32,7 +33,6 @@ export const SERVICES: Readonly<Record<string, Layer>> = {
 };
 
 export const SERVICE_FAMILIES: ReadonlyArray<readonly [prefix: string, layer: Layer]> = [
-  ['@temporalio/', 'component'],
   ['@opentelemetry/exporter-', 'component'],
 ];
 

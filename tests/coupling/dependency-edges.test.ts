@@ -49,7 +49,7 @@ describe('calls into an outside dependency', () => {
 });
 
 describe('every library Koala did not write', () => {
-    const ranWhole = (file: string): RanRange[] => Object.values(graph.units).filter((unit) => unit.file === file && unit.ends !== undefined)
+  const ranWhole = (file: string): RanRange[] => Object.values(graph.units).filter((unit) => unit.file === file && unit.ends !== undefined)
     .map((unit) => ({ start: { line: unit.line, column: unit.column }, end: unit.ends!, count: 1, fn: unit.name }));
   const named = (name: string) => Object.values(graph.units).find((unit) => unit.name === name)!;
 
@@ -63,6 +63,23 @@ describe('every library Koala did not write', () => {
     expect(into).toEqual([['yaml', 'parse']]);
     expect(codebase.links.filter((link) => link.from === named('settingsOf').id).map((link) => link.realFrom)).toEqual(['unit']);
     expect(judged.blocking.map((unit) => [unit.name, unit.reason])).toEqual([['settingsOf', 'runs only at component; its logic needs a unit test']]);
+  });
+
+  it('holds a frontend API function calling axios and a workflow calling proxyActivities to a unit test: their calls reach Koala\'s own pieces or stay in-process, so neither library is a service', () => {
+    const run: Ran = { testFile: 'src/api.integration.test.ts', files: { 'src/api.ts': ranWhole('src/api.ts'), 'src/workflow.ts': ranWhole('src/workflow.ts') } };
+
+    const codebase = codebaseOf(graph, [run], { changed: ['src/api.ts', 'src/workflow.ts'] });
+    const judged = judge(codebase, { unit: 0.5, component: 0.6, contract: 0.7, container: 0.8, vm: 0.9 });
+
+    expect(['axios', 'socket.io', 'socket.io-client', '@temporalio/workflow', '@temporalio/common'].map(realFromOf)).toEqual(['unit', 'unit', 'unit', 'unit', 'unit']);
+    expect(judged.blocking.map((unit) => [unit.name, unit.reason])).toEqual([
+      ['projectsOf', 'runs only at component; its logic needs a unit test'],
+      ['saving', 'runs only at component; its logic needs a unit test'],
+    ]);
+  });
+
+  it('names the Temporal packages that reach the Temporal service, each real from component', () => {
+    expect(['@temporalio/client', '@temporalio/worker', '@temporalio/activity', '@temporalio/proto'].map(realFromOf)).toEqual(['component', 'component', 'component', 'component']);
   });
 
   it('takes a call into a method @temporalio/proto declares as a call into Temporal, real from component', () => {

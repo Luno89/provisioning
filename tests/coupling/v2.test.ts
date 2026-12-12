@@ -214,9 +214,10 @@ describe('Koala\'s code as the coupler sees it', () => {
     expect(codebase.runs.map((run) => run.links)).toEqual([[`${STORE}:5`], [`${STORE}:5`, `${STORE}:5!fails`]]);
   });
 
-  it('names the lowest layer each package Koala did not write is real at: a service where it runs, every @temporalio package as one family, any other library at unit', () => {
+  it('names the lowest layer each package Koala did not write is real at: a service where a call reaches something outside Koala, any other library at unit', () => {
     expect(realFromOf('mongodb')).toBe('component');
-    expect(['@temporalio/client', '@temporalio/proto', '@temporalio/workflow'].map(realFromOf)).toEqual(['component', 'component', 'component']);
+    expect(['@temporalio/client', '@temporalio/proto', '@temporalio/workflow', 'axios'].map(realFromOf)).toEqual(['component', 'component', 'unit', 'unit']);
+    expect(realFromOf('@opentelemetry/exporter-trace-otlp-http')).toBe('component');
     expect(realFromOf('minio')).toBe('container');
     expect(['yaml', 'jose', 're2js', 'protobufjs'].map(realFromOf)).toEqual(['unit', 'unit', 'unit', 'unit']);
   });
