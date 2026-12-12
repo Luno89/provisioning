@@ -117,8 +117,14 @@ const pciCode = (value: string): string | undefined => /\[([0-9a-f]{4})\]$/i.exe
 
 const pciName = (value: string): string => value.trim().replace(/\s*\[[0-9a-f]{4}\]$/i, '').trim();
 
-export function gpusWithoutDriver(lspci: string): GpuWithoutDriver[] {
-  const found: GpuWithoutDriver[] = [];
+interface PciGpu {
+  fields: Map<string, string>;
+  vendorId: string;
+  known: { vendor: GpuVendor; driver: string };
+}
+
+function pciGpus(lspci: string): PciGpu[] {
+  const found: PciGpu[] = [];
   for (const record of lspci.split(/\n\s*\n/)) {
     const fields = new Map<string, string>();
     for (const line of record.split('\n')) {
@@ -128,7 +134,20 @@ export function gpusWithoutDriver(lspci: string): GpuWithoutDriver[] {
     if (!pciCode(fields.get('Class') ?? '')?.startsWith('03')) continue;
     const vendorId = pciCode(fields.get('Vendor') ?? '');
     const known = vendorId ? PCI_VENDORS[vendorId] : undefined;
-    if (!known || fields.get('Driver') === known.driver) continue;
+    if (vendorId && known) found.push({ fields, vendorId, known });
+  }
+  return found;
+}
+
+export const gpuVendorsOnBus = (lspci: string): GpuVendor[] => {
+  const vendors = new Set(pciGpus(lspci).map((gpu) => gpu.known.vendor));
+  return GPU_VENDORS.filter((vendor) => vendors.has(vendor));
+};
+
+export function gpusWithoutDriver(lspci: string): GpuWithoutDriver[] {
+  const found: GpuWithoutDriver[] = [];
+  for (const { fields, vendorId, known } of pciGpus(lspci)) {
+    if (fields.get('Driver') === known.driver) continue;
     const named = pciName(fields.get('Device') ?? '');
     const device = named && named !== 'Device' ? named : `device ${vendorId}:${pciCode(fields.get('Device') ?? '') ?? 'unknown'}`;
     const same = found.find((entry) => entry.vendor === known.vendor && entry.device === device);

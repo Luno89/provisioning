@@ -1,9 +1,12 @@
 import { randomUUID } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { localCommands } from '@koala/provision';
 import { containersOn, throwawayLabel } from '@koala/provision/testing';
+import { amdDrmDevice, type KfdNode } from '@koala/engine-core';
+import { R9700_WITH_RAPHAEL, R9700_WITH_RAPHAEL_LSPCI } from '@koala/engine-core/testing/amd-sysfs';
 
 const containers = containersOn(localCommands(process.env));
 const REPO = path.resolve(import.meta.dirname, '../../..');
@@ -16,15 +19,32 @@ const card = (slot: string, driver: string): string => `Slot:\t${slot}\nClass:\t
 const TWO_CARDS_ON_PCI = `${card('01:00.0', 'nvidia')}\n${card('06:00.0', 'nvidia')}`;
 
 const started: string[] = [];
+const made: string[] = [];
 afterEach(async () => {
   for (const name of started.splice(0)) await containers.remove(name);
+  for (const dir of made.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
-async function machine(nvidiaSmi: string | undefined, cdi: boolean, runtime = true, lspci = TWO_CARDS_ON_PCI): Promise<unknown> {
+async function machine(nvidiaSmi: string | undefined, cdi: boolean, runtime = true, lspci = TWO_CARDS_ON_PCI, kfd: Record<string, KfdNode> = {}): Promise<unknown> {
   const name = `koala-gpu-read-${randomUUID().slice(0, 8)}`;
   const coverage = process.env.NODE_V8_COVERAGE;
+  const sys = mkdtempSync(path.join(tmpdir(), 'koala-gpu-sys-'));
+  made.push(sys);
+  const write = (file: string, content: string) => {
+    mkdirSync(path.dirname(path.join(sys, file)), { recursive: true });
+    writeFileSync(path.join(sys, file), content);
+  };
+  mkdirSync(path.join(sys, 'kfd'));
+  mkdirSync(path.join(sys, 'drm'));
+  for (const [node, { properties, banks, device }] of Object.entries(kfd)) {
+    write(`kfd/kfd/topology/nodes/${node}/properties`, properties);
+    for (const [at, bank] of banks.entries()) write(`kfd/kfd/topology/nodes/${node}/mem_banks/${at}/properties`, bank);
+    const drm = amdDrmDevice(properties);
+    for (const entry of drm ? device ?? [] : []) write(`${path.relative('/sys/class', drm!)}/${entry}`, '');
+  }
   await containers.run(name, [
     ...throwawayLabel(), '--user', `${process.getuid!()}:${process.getgid!()}`, '-v', `${REPO}:${REPO}:ro`,
+    '-v', `${path.join(sys, 'kfd')}:/sys/class/kfd:ro`, '-v', `${path.join(sys, 'drm')}:/sys/class/drm:ro`,
     ...(coverage ? ['-v', `${coverage}:${coverage}`, '-e', `NODE_V8_COVERAGE=${coverage}`] : []),
     NODE_IMAGE, 'sleep', 'infinity',
   ]);
@@ -50,6 +70,11 @@ describe('the GPUs a machine reports, read by the agent on a machine of its own'
     expect(report.gpus).toEqual([]);
     expect(report.problems).toHaveLength(1);
     expect(report.problems[0]).toMatch(/^nvidia-smi is installed but does not answer, so the NVIDIA driver needs fixing: /);
+  });
+
+  it('reports this computer\'s discrete AMD card alone, and nothing wrong, with nvidia-smi left installed and not answering and no NVIDIA card on its bus', async () => {
+    const report = await machine('echo "NVIDIA-SMI has failed because it could not communicate with the NVIDIA driver" >&2; exit 9', false, false, R9700_WITH_RAPHAEL_LSPCI, R9700_WITH_RAPHAEL);
+    expect(report).toEqual({ gpus: [{ vendor: 'amd', model: 'AMD gfx1201', memoryMiB: 32624, count: 1, runtime: true }], problems: [], withoutDriver: [] });
   });
 
   it('reports an NVIDIA card whose driver is not installed, as lspci sees it bound to nouveau, with no nvidia-smi', async () => {

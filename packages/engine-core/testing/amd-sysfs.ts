@@ -18,3 +18,9 @@ export const RAPHAEL_IGPU: KfdNode = {
 };
 
 export const R9700_WITH_RAPHAEL: Record<string, KfdNode> = { 0: RAPHAEL_CPU, 1: R9700, 2: RAPHAEL_IGPU };
+
+export const R9700_WITH_RAPHAEL_LSPCI = [
+  'Slot:\t00:00.0\nClass:\tHost bridge [0600]\nVendor:\tAdvanced Micro Devices, Inc. [AMD] [1022]\nDevice:\tRaphael/Granite Ridge Root Complex [14d8]\nSVendor:\tMicro-Star International Co., Ltd. [MSI] [1462]\nSDevice:\tDevice [7e59]\nProgIf:\t00\n',
+  'Slot:\t03:00.0\nClass:\tVGA compatible controller [0300]\nVendor:\tAdvanced Micro Devices, Inc. [AMD/ATI] [1002]\nDevice:\tNavi 48 [Radeon AI PRO R9700] [7551]\nSVendor:\tASUSTeK Computer Inc. [1043]\nSDevice:\tDevice [0626]\nRev:\tc0\nProgIf:\t00\nDriver:\tamdgpu\nModule:\tamdgpu\nIOMMUGroup:\t15\n',
+  'Slot:\t7b:00.0\nClass:\tVGA compatible controller [0300]\nVendor:\tAdvanced Micro Devices, Inc. [AMD/ATI] [1002]\nDevice:\tRaphael [164e]\nSVendor:\tMicro-Star International Co., Ltd. [MSI] [1462]\nSDevice:\tDevice [7e59]\nRev:\tc9\nProgIf:\t00\nDriver:\tamdgpu\nModule:\tamdgpu\nIOMMUGroup:\t31\n',
+].join('\n');

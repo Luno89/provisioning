@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { ignore } from '@koala/engine-core/failures';
-import { amdDiscreteCards, amdDrmDevice, groupedGpus, gpusWithoutDriver, LSPCI_QUERY, NVIDIA_SMI_QUERY, nvidiaCards, type GpuCard, type GpuReport, type GpuVendor, type GpuWithoutDriver, type KfdNode } from '@koala/engine-core';
+import { amdDiscreteCards, amdDrmDevice, groupedGpus, gpusWithoutDriver, gpuVendorsOnBus,LSPCI_QUERY, NVIDIA_SMI_QUERY, nvidiaCards, type GpuCard, type GpuReport, type GpuVendor, type GpuWithoutDriver, type KfdNode } from '@koala/engine-core';
 
 export interface GpuProbe {
   platform: NodeJS.Platform;
@@ -20,11 +20,14 @@ interface Read {
   problems: string[];
 }
 
-async function nvidiaOf(probe: GpuProbe): Promise<Read> {
+type Pci = { lspci: string } | { problem: string };
+
+async function nvidiaOf(probe: GpuProbe, pci: Pci | undefined): Promise<Read> {
   try {
     return { cards: nvidiaCards(await probe.run('nvidia-smi', NVIDIA_SMI_QUERY)), problems: [] };
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === 'ENOENT') return { cards: [], problems: [] };
+    if (pci && 'lspci' in pci &&!gpuVendorsOnBus(pci.lspci).includes('nvidia')) return { cards: [], problems: [] };
     return { cards: [], problems: [`nvidia-smi is installed but does not answer, so the NVIDIA driver needs fixing: ${(err as Error).message.split('\n')[0]}`] };
   }
 }
@@ -62,17 +65,25 @@ const CANNOT_TELL = 'so Koala cannot tell whether a GPU here is missing its driv
 
 export async function driverlessOf(probe: Pick<GpuProbe, 'platform' | 'run'>): Promise<{ withoutDriver: GpuWithoutDriver[] } | { problem: string }> {
   if (probe.platform !== 'linux') return { withoutDriver: [] };
+  return driverlessFrom(await pciOf(probe));
+}
+
+async function pciOf(probe: Pick<GpuProbe, 'run'>): Promise<Pci> {
   try {
-    return { withoutDriver: gpusWithoutDriver(await probe.run('lspci', LSPCI_QUERY)) };
+    return { lspci: await probe.run('lspci', LSPCI_QUERY) };
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === 'ENOENT') return { problem: `lspci is not installed here, ${CANNOT_TELL}` };
     return { problem: `lspci does not answer, ${CANNOT_TELL}: ${(err as Error).message.split('\n')[0]}` };
   }
 }
 
+const driverlessFrom = (pci: Pci): { withoutDriver: GpuWithoutDriver[] } | { problem: string } =>
+  'lspci' in pci ? { withoutDriver: gpusWithoutDriver(pci.lspci) } : pci;
+
 export async function machineGpus(probe: GpuProbe): Promise<GpuReport> {
-  const reads = [await nvidiaOf(probe), await amdOf(probe)];
-  const driverless = await driverlessOf(probe);
+  const pci = probe.platform === 'linux' ? await pciOf(probe) : undefined;
+  const reads = [await nvidiaOf(probe, pci), await amdOf(probe)];
+  const driverless = pci ? driverlessFrom(pci) : { withoutDriver: [] };
   const problems = [...reads.flatMap((read) => read.problems), ...('problem' in driverless ? [driverless.problem] : [])];
   const withoutDriver = 'withoutDriver' in driverless ? driverless.withoutDriver : [];
   const cards = reads.flatMap((read) => read.cards);

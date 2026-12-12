@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { amdDiscreteCards, amdDrmDevice, gfxName, gpuCountOf, gpusWithoutDriver, groupedGpus, nvidiaCards, usableVendors, type KfdNode } from './machine-gpus.js';
-import { R9700, R9700_WITH_RAPHAEL, RAPHAEL_CPU, RAPHAEL_IGPU } from '../testing/amd-sysfs.js';
+import { amdDiscreteCards, amdDrmDevice, gfxName, gpuCountOf, gpusWithoutDriver, gpuVendorsOnBus, groupedGpus, nvidiaCards, usableVendors, type KfdNode } from './machine-gpus.js';
+import { R9700, R9700_WITH_RAPHAEL, R9700_WITH_RAPHAEL_LSPCI, RAPHAEL_CPU, RAPHAEL_IGPU } from '../testing/amd-sysfs.js';
 
 const pci = (slot: string, klass: string, vendor: string, device: string, driver?: string): string =>
   [`Slot:\t${slot}`, `Class:\t${klass}`, `Vendor:\t${vendor}`, `Device:\t${device}`, 'Rev:\ta1', ...(driver ? [`Driver:\t${driver}`] : []), 'Module:\tnouveau', 'IOMMUGroup:\t13'].join('\n');
@@ -28,6 +28,19 @@ describe('the GPUs a machine has whose driver is not installed, from lspci', () 
 
   it('has none on a machine with no display controller', () => {
     expect(gpusWithoutDriver('')).toEqual([]);
+  });
+});
+
+describe('the vendors whose GPUs are on a machine\'s PCI bus, from lspci', () => {
+  it('names AMD alone for this computer\'s R9700 and Raphael, whatever driver is installed for another vendor', () => {
+    expect(gpuVendorsOnBus(R9700_WITH_RAPHAEL_LSPCI)).toEqual(['amd']);
+  });
+
+  it('names NVIDIA for an NVIDIA card bound to any driver or none, and not for an NVIDIA device that is no display controller', () => {
+    expect(gpuVendorsOnBus(pci('01:00.0', '3D controller [0302]', 'NVIDIA Corporation [10de]', 'AD102 [GeForce RTX 4090] [2684]', 'nvidia'))).toEqual(['nvidia']);
+    expect(gpuVendorsOnBus(pci('01:00.0', 'VGA compatible controller [0300]', 'NVIDIA Corporation [10de]', 'GA102 [GeForce RTX 3090] [2204]'))).toEqual(['nvidia']);
+    expect(gpuVendorsOnBus(pci('02:00.0', 'Audio device [0403]', 'NVIDIA Corporation [10de]', 'GA102 High Definition Audio Controller [1aef]'))).toEqual([]);
+    expect(gpuVendorsOnBus('')).toEqual([]);
   });
 });
 

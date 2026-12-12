@@ -1,12 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 import { amdDrmDevice, LSPCI_QUERY, type KfdNode } from '@koala/engine-core';
-import { R9700, R9700_WITH_RAPHAEL, RAPHAEL_CPU, RAPHAEL_IGPU } from '@koala/engine-core/testing/amd-sysfs';
+import { R9700, R9700_WITH_RAPHAEL, R9700_WITH_RAPHAEL_LSPCI, RAPHAEL_CPU, RAPHAEL_IGPU } from '@koala/engine-core/testing/amd-sysfs';
 import { KFD_NODES, machineGpus, NVIDIA_CDI_HOOK, NVIDIA_RUNTIME, type GpuProbe } from './machine-gpus.js';
 
 const missing = () => Object.assign(new Error('spawn nvidia-smi ENOENT'), { code: 'ENOENT' });
 
-const NO_DRIVER_3090 = 'Slot:\t01:00.0\nClass:\tVGA compatible controller [0300]\nVendor:\tNVIDIA Corporation [10de]\nDevice:\tGA102 [GeForce RTX 3090] [2204]\nModule:\tnouveau\n';
+const SMI_SAYS = 'nvidia-smi --query-gpu=name,memory.total --format=csv,noheader,nounits exited 9: NVIDIA-SMI has failed because it couldn\'t communicate with the NVIDIA driver. Make sure that the latest NVIDIA driver is installed and running.';
+const SMI_FAILED = new Error(`${SMI_SAYS}\n`);
+const BOUND_3090 = 'Slot:\t01:00.0\nClass:\tVGA compatible controller [0300]\nVendor:\tNVIDIA Corporation [10de]\nDevice:\tGA102 [GeForce RTX 3090] [2204]\nDriver:\tnvidia\nModule:\tnvidia\n';
+
+const NO_DRIVER_3090 ='Slot:\t01:00.0\nClass:\tVGA compatible controller [0300]\nVendor:\tNVIDIA Corporation [10de]\nDevice:\tGA102 [GeForce RTX 3090] [2204]\nModule:\tnouveau\n';
 
 function sysfs(kfd: Record<string, KfdNode>): { files: Map<string, string>; dirs: Map<string, string[]> } {
   const files = new Map<string, string>();
@@ -53,9 +57,22 @@ describe('what a machine says about its GPUs', () => {
     expect(await machineGpus(probe({}))).toEqual({ gpus: [], problems: [], withoutDriver: [] });
   });
 
-  it('says the NVIDIA driver needs fixing when nvidia-smi is there but does not answer, rather than calling it no GPU', async () => {
-    const report = await machineGpus(probe({ smi: new Error('NVIDIA-SMI has failed because it couldn\'t communicate with the NVIDIA driver\nmore') }));
-    expect(report).toEqual({ gpus: [], problems: ['nvidia-smi is installed but does not answer, so the NVIDIA driver needs fixing: NVIDIA-SMI has failed because it couldn\'t communicate with the NVIDIA driver'], withoutDriver: [] });
+  it('says the NVIDIA driver needs fixing when an NVIDIA card is on the bus and nvidia-smi is there but does not answer, rather than calling it no GPU', async () => {
+    const report = await machineGpus(probe({ smi: SMI_FAILED, lspci: BOUND_3090 }));
+    expect(report).toEqual({ gpus: [], problems: [`nvidia-smi is installed but does not answer, so the NVIDIA driver needs fixing: ${SMI_SAYS}`], withoutDriver: [] });
+  });
+
+  it('says nothing is wrong when nvidia-smi is left installed and does not answer on a machine with no NVIDIA card, as here after its NVIDIA cards were swapped for an AMD one', async () => {
+    expect(await machineGpus(probe({ smi: SMI_FAILED, lspci: R9700_WITH_RAPHAEL_LSPCI, kfd: R9700_WITH_RAPHAEL }))).toEqual({
+      gpus: [{ vendor: 'amd', model: 'AMD gfx1201', memoryMiB: 32624, count: 1, runtime: true }],
+      problems: [],
+      withoutDriver: [],
+    });
+  });
+
+  it('still says the NVIDIA driver needs fixing when nvidia-smi does not answer and lspci cannot say whether an NVIDIA card is there', async () => {
+    const report = await machineGpus(probe({ smi: SMI_FAILED, lspci: Object.assign(new Error('spawn lspci ENOENT'), { code: 'ENOENT' }) }));
+    expect(report.problems).toEqual([`nvidia-smi is installed but does not answer, so the NVIDIA driver needs fixing: ${SMI_SAYS}`, 'lspci is not installed here, so Koala cannot tell whether a GPU here is missing its driver']);
   });
 
   it('says the AMD cards cannot be read when the kernel driver is there but its topology is not readable', async () => {
