@@ -202,6 +202,10 @@
   {
    "at": "2026-12-02T02:56:48.689Z",
    "why": "exited with code 1"
+  },
+  {
+   "at": "2026-12-12T22:03:04.352Z",
+   "why": "failed: exited with code 1; kept in /home/luno/Code/provisioning/tests/.vm-logs/checks-live-2026-12-12T21-45-14-617Z"
   }
  ],
  "tests/alignment/trace.integration.test.ts": [
