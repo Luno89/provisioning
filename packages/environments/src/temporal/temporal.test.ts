@@ -3,8 +3,9 @@ import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { ConnectionOptions } from 'node:tls';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import protos from '@temporalio/proto';
+import type { TemporalDial } from '@koala/engine-core/temporal';
 import { recordingProcesses } from '@koala/engine-core/testing/processes';
 import { runSteps, StepFailed, type Command, type Step } from '@koala/provision';
 import { fakeCommands, memoryReporter } from '@koala/provision/testing';
@@ -13,6 +14,20 @@ import { scratch } from '../../testing/scratch.js';
 import { grpcError, scriptedTemporal, type ScriptedTemporal } from '../../testing/scripted-temporal.js';
 import type { WorldContext } from '../registry.js';
 import { dialOf, opensHttp2, registeredOn, stepsAsOne, systemAdmin, temporal, temporalHolderOf, temporalJwksStep, temporalPlaceOf, temporalProcess, temporalProcessStep, temporalSetUpStep, temporalTlsStep, temporalWipe, whyNotConnected, type TemporalProcessPlace, type TlsDial, type TlsOpening } from './temporal.js';
+
+const dialled = vi.hoisted(() => [] as Array<{ dial: TemporalDial; side: string }>);
+
+vi.mock('@koala/engine-core/temporal', async (importOriginal) => {
+  const { scriptedTemporal: scripted } = await import('../../testing/scripted-temporal.js');
+  const served = scripted();
+  return {
+    ...await importOriginal<typeof import('@koala/engine-core/temporal')>(),
+    connectTemporal: async (dial: TemporalDial, side: string) => {
+      dialled.push({ dial, side });
+      return served.connect({ address: dial.address, namespace: '', tlsDir: '', key: () => '' });
+    },
+  };
+});
 
 const KEY = 'k'.repeat(64);
 const { folder } = scratch('koala-temporal-', {});
@@ -146,6 +161,15 @@ describe('how Koala\'s root services sign in to a Temporal', () => {
 
   it('wipes as the admin of Temporal\'s own system namespace', async () => {
     expect(claimsOf(systemAdmin(await at()))).toMatchObject({ sub: 'koala-root-services', permissions: ['temporal-system:admin'] });
+  });
+
+  it('looks at Koala\'s namespace over a client connection to its address, trusting its CA, writing as the root services', async () => {
+    dialled.length = 0;
+    expect(await temporalSetUpStep(await at()).check({}, unheard)).toEqual({ done: false, why: 'the namespace is not there yet' });
+    expect(dialled.map(({ dial, side }) => {
+      const claims = 'apiKey' in dial.auth ? claimsOf(dial.auth.apiKey()) : undefined;
+      return { side, address: dial.address, ca: Buffer.from(dial.tls.ca).toString(), as: claims?.sub, may: claims?.permissions };
+    })).toEqual([{ side: 'client', address: '127.0.0.1:7298', ca: 'its CA\n', as: 'koala-root-services', may: ['koala:write'] }]);
   });
 });
 
@@ -487,6 +511,22 @@ describe('wiping a Temporal', () => {
     expect(lines).toEqual(['deleted the namespaces stamped k0000aaaa: k0000aaaa-one, k0000aaaa-two']);
     expect(await registered(temporal)).toEqual(['default', 'k1111bbbb-other', 'koala', 'temporal-system']);
     expect(temporal.asked.filter((ask) => ask.operation === 'registerNamespace' && ask.key !== undefined)).toEqual([]);
+  });
+
+  it('says what it waits for while Temporal does not serve yet as Koala\'s own namespace is set up again', async () => {
+    const temporal = await holding(['koala']);
+    temporal.refuseNext('check', grpcError(14, 'No connection established'));
+    const lines: string[] = [];
+    vi.useFakeTimers({ toFake: ['setTimeout'] });
+    try {
+      const wiping = temporalWipe(KOALA_AT, temporal.connect)({}, { line: (text) => lines.push(text) }, {});
+      await vi.runAllTimersAsync();
+      await wiping;
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(lines).toEqual(['deleted every namespace but Temporal\'s own: default, koala', 'waiting for Temporal\'s frontend to serve: it is unavailable: 14 UNAVAILABLE: No connection established']);
+    expect(await registered(temporal)).toEqual(['koala', 'temporal-system']);
   });
 
   it('says there was none to delete when nothing carries the mark, closing its connection', async () => {
