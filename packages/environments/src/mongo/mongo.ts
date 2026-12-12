@@ -46,12 +46,12 @@ export function mongoAnswers<Context>(address: () => string, signIn?: MongoSignI
   });
 }
 
-export function mongoWipe<Context>(address: () => string, signIn?: MongoSignIn<Context>): (ctx: Context, progress: Progress, scope: WipeScope) => Promise<void> {
-  return (ctx, progress, scope) => signedIn(ctx, address, signIn, mongoClientFor, async (client) => {
+export function mongoWipe<Context>(address: () => string, signIn?: MongoSignIn<Context>, clientFor: MongoClientMaker<Pick<ReplicaSetClient, 'db'>> = mongoClientFor): (ctx: Context, progress: Progress, scope: WipeScope) => Promise<void> {
+  return (ctx, progress, scope) => signedIn(ctx, address, signIn, clientFor, async (client) => {
     const stamped = wipeScoped(scope, 'drop every database', MONGO_OWN_DATABASES);
-    const { databases } = await client.db('admin').admin().listDatabases({ nameOnly: true });
+    const { databases } = await client.db('admin').command({ listDatabases: 1, nameOnly: true }) as { databases: Array<{ name: string }> };
     const dropped = stamped(databases.map((one) => one.name));
-    for (const name of dropped) await client.db(name).dropDatabase();
+    for (const name of dropped) await client.db(name).command({ dropDatabase: 1 });
     const which = scope.mark === undefined ? 'every database but Mongo\'s own' : `the databases stamped ${scope.mark}`;
     progress.line(dropped.length > 0 ? `dropped ${which}: ${dropped.join(', ')}` : `${which}: none to drop`);
   });

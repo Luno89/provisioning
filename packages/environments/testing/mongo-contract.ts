@@ -83,4 +83,18 @@ export function mongoContract(name: string, start: MongodStarting): void {
       expect(refused).toMatchObject({ code: 76, codeName: 'NoReplicationEnabled' });
     });
   });
+
+  describe(`${name} as Koala wipes it`, () => {
+    const listed = async (client: ReplicaSetClient): Promise<string[]> =>
+      ((await admin(client).command({ listDatabases: 1, nameOnly: true })).databases as Array<{ name: string }>).map((one) => one.name);
+
+    it('lists by name a database made on it, with its own admin and local ones, and no longer once it is dropped', async () => {
+      const client = clientOf(await start({}));
+      expect(await client.db('k1a-shop').command({ create: 'things' })).toMatchObject({ ok: 1 });
+      expect(await listed(client)).toEqual(expect.arrayContaining(['admin', 'local', 'k1a-shop']));
+      expect(await client.db('k1a-shop').command({ dropDatabase: 1 })).toMatchObject({ ok: 1 });
+      expect(await listed(client)).not.toContain('k1a-shop');
+      expect(await listed(client)).toEqual(expect.arrayContaining(['admin', 'local']));
+    });
+  });
 }

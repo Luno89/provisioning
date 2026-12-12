@@ -61,12 +61,23 @@ export function scriptedMongod(options: { port: number; replSet?: string }): Scr
     return { ok: 1 };
   };
 
-  const answer = (command: Document): Document => {
+  const databases = new Set<string>(['admin', 'config', 'local']);
+
+  const answer = (database: string, command: Document): Document => {
     const name = Object.keys(command)[0] ?? '';
     asked.push(name);
     if (name === 'hello') return hello();
     if (name === 'getCmdLineOpts') return commandLine();
     if (name === 'replSetInitiate') return initiate(command.replSetInitiate as Document);
+    if (name === 'create') {
+      databases.add(database);
+      return { ok: 1 };
+    }
+    if (name === 'listDatabases') return { databases: [...databases].map((one) => ({ name: one })), ok: 1 };
+    if (name === 'dropDatabase') {
+      databases.delete(database);
+      return { dropped: database, ok: 1 };
+    }
     throw refused(59, 'CommandNotFound', `no such command: '${name}'`);
   };
 
@@ -77,14 +88,14 @@ export function scriptedMongod(options: { port: number; replSet?: string }): Scr
       const events = new EventEmitter();
       let connected = false;
       return {
-        db: () => ({
+        db: (database: string) => ({
           command: async (command: Document) => {
             if (!connected) {
               connected = true;
               listening.add(events);
               events.emit('serverDescriptionChanged', { newDescription: { type: TYPE_OF[phase] } } satisfies ServerBecame);
             }
-            return answer(command);
+            return answer(database, command);
           },
         }),
         on(event, listener) { events.on(event, listener); },

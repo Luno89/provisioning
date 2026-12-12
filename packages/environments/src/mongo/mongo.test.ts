@@ -7,7 +7,7 @@ import { fakeCommands } from '@koala/provision/testing';
 import { scratch } from '../../testing/scratch.js';
 import { scriptedMongod } from '../../testing/scripted-mongo.js';
 import type { WorldContext } from '../registry.js';
-import { mongo, mongoAnswers, mongoHolderOf, mongoPlaceOf, mongoProcess, type MongoPlace } from './mongo.js';
+import { composedMongoAdmin, mongo, mongoAnswers, mongoHolderOf, mongoPlaceOf, mongoProcess, mongoWipe, type MongoPlace } from './mongo.js';
 import { REPLICA_SET_NEEDED } from './replica-set.js';
 
 const quiet = { line: () => undefined };
@@ -149,5 +149,59 @@ describe('whether a Mongo answers as the replica set Koala follows changes on', 
     const mongod = scriptedMongod({ port: 27999, replSet: 'rs0' });
     await mongoAnswers(at, async (ctx: { as: string }) => `${ctx.as}:secret@`, mongod.clientFor)({ as: 'root' });
     expect(mongod.uris).toEqual(['mongodb://root:secret@127.0.0.1:27999/?authSource=admin']);
+  });
+});
+
+describe('signing in to root\'s Mongo as the admin its compose gives it', () => {
+  const compose = { program: ['docker', 'compose'] as const, files: ['docker-compose.mongo.yml'], project: 'koala-root' };
+  const composing = (environment: Record<string, string>) => fakeCommands((command) => (command.args?.includes('config') ? { stdout: JSON.stringify({ services: { mongodb: { environment } } }) } : undefined));
+
+  it('signs in as that admin, written so a Mongo address carries it whatever its password holds', async () => {
+    const commands = composing({ MONGO_INITDB_ROOT_USERNAME: 'root', MONGO_INITDB_ROOT_PASSWORD: 'p@ss/word:1' });
+    expect(await composedMongoAdmin(compose)({ commands })).toBe('root:p%40ss%2Fword%3A1@');
+  });
+
+  it('is refused, naming what compose lacks and where, when it gives no admin', async () => {
+    await expect(composedMongoAdmin(compose)({ commands: composing({ MONGO_INITDB_ROOT_USERNAME: 'root' }) })).rejects.toThrow('compose gives root\'s Mongo no admin to sign in as (MONGO_INITDB_ROOT_USERNAME and MONGO_INITDB_ROOT_PASSWORD in docker-compose.mongo.yml)');
+  });
+});
+
+describe('wiping a Mongo', () => {
+  const at = () => '127.0.0.1:27999';
+
+  async function holding(names: readonly string[]) {
+    const mongod = scriptedMongod({ port: 27999 });
+    const client = mongod.clientFor(`mongodb://${at()}/`);
+    for (const name of names) await client.db(name).command({ create: 'things' });
+    const listed = async (): Promise<string[]> => ((await client.db('admin').command({ listDatabases: 1, nameOnly: true })).databases as Array<{ name: string }>).map((one) => one.name).sort();
+    return { mongod, listed };
+  }
+
+  const heard = () => { const said: string[] = []; return { said, progress: { line: (text: string) => { said.push(text); } } }; };
+
+  it('drops only the databases the stamp begins, naming them, and closes the client it opened', async () => {
+    const { mongod, listed } = await holding(['k1a-shop', 'k1a-blog', 'k2b-other']);
+    const { said, progress } = heard();
+    await mongoWipe(at, undefined, mongod.clientFor)({}, progress, { mark: 'k1a' });
+    expect(said).toEqual(['dropped the databases stamped k1a: k1a-blog, k1a-shop']);
+    expect(await listed()).toEqual(['admin', 'config', 'k2b-other', 'local']);
+    expect(mongod.clients()).toEqual({ opened: 2, closed: 1 });
+  });
+
+  it('drops every database but Mongo\'s own when no stamp scopes it', async () => {
+    const { mongod, listed } = await holding(['k1a-shop', 'koala']);
+    const { said, progress } = heard();
+    await mongoWipe(at, undefined, mongod.clientFor)({}, progress, {});
+    expect(said).toEqual(['dropped every database but Mongo\'s own: k1a-shop, koala']);
+    expect(await listed()).toEqual(['admin', 'config', 'local']);
+  });
+
+  it('says there was none to drop when the stamp begins none, signed in as the admin it is given', async () => {
+    const { mongod, listed } = await holding(['k2b-other']);
+    const { said, progress } = heard();
+    await mongoWipe(at, async (ctx: { as: string }) => `${ctx.as}:secret@`, mongod.clientFor)({ as: 'root' }, progress, { mark: 'k9z' });
+    expect(said).toEqual(['the databases stamped k9z: none to drop']);
+    expect(await listed()).toEqual(['admin', 'config', 'k2b-other', 'local']);
+    expect(mongod.uris.at(-1)).toBe('mongodb://root:secret@127.0.0.1:27999/?authSource=admin');
   });
 });
