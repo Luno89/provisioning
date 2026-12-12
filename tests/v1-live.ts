@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import axios, { type AxiosInstance } from 'axios';
 import { chromium, expect, type BrowserContext, type Page } from '@playwright/test';
 import { workflowOfRun } from '../apps/backend/src/engine-host/temporal/contracts.js';
-import { TABBYAPI_IMAGE, VLLM_IMAGE } from '../apps/backend/src/infrastructure/lib/model-images.js';
+import { GPU_PLUGINS, gpuVendorsOf } from '../apps/backend/src/infrastructure/lib/cluster-gpus.js';
+import { modelImageOf } from '../apps/backend/src/infrastructure/lib/model-images.js';
+import { gpuCountOf, usableVendors, type GpuVendor, type MachineGpu } from '@koala/engine-core/machine-gpus';
 import { DEV_NAMESPACE, devKoalaApi, devKoalaDatabase, devKoalaEnv, devKoalaPage, devKoalaTemporal, devKubectl, devKubectlCluster, devOwner, devOwnerSignIn, devPortForward, devRootPage, type DevPortForward } from './lib/dev-stack.js';
 import { forgetWhatRunsLeft } from './lib/forget-test-runs.js';
 import { madeHere } from './lib/made-here.js';
@@ -18,8 +20,7 @@ const step = (message: string) => console.log(`\n▶ ${message}`);
 const literally = (text: string): string => text.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
 
 interface Deployment { id: string; name: string; clusterId: string; namespace?: string; status: string; failure?: string }
-interface Gpu { vendor: string; model: string; count: number; runtime: boolean }
-interface Cluster { id: string; name: string; gpus?: Gpu[]; gpuProblems?: string[] }
+interface Cluster { id: string; name: string; gpus?: MachineGpu[]; gpuProblems?: string[] }
 interface Device { id: string; name: string; online: boolean }
 interface TurnEvent { type: string; runId: string; outcome?: string; reason?: string }
 
@@ -33,20 +34,20 @@ async function vllmTokens(port: number): Promise<number> {
 
 interface Served {
   app: 'vLLM' | 'TabbyAPI';
+  appType: 'vllm' | 'tabbyapi';
   name: string;
   model: string;
-  image: string;
-  wizard: (page: Page, name: string, clusterId: string) => Promise<void>;
+  wizard: (page: Page, name: string, clusterId: string, vendor: GpuVendor) => Promise<void>;
   generated: (namespace: string) => Promise<{ tokens: () => Promise<number>; stop: () => void }>;
   window?: () => Promise<number | undefined>;
 }
 
 const VLLM: Served = {
   app: 'vLLM',
+  appType: 'vllm',
   name: `v1-${STAMP}`,
   model: 'Qwen/Qwen2.5-0.5B-Instruct',
-  image: VLLM_IMAGE,
-  wizard: async (page, name, clusterId) => {
+  wizard: async (page, name, clusterId, vendor) => {
     await page.getByLabel('Application Type').selectOption('vllm');
     await page.getByLabel('Instance Name').fill(name);
     await page.getByLabel('Target Cluster').selectOption(clusterId);
@@ -58,7 +59,7 @@ const VLLM: Served = {
     await page.getByRole('button', { name: /^Next/ }).click();
     await expect(page.getByLabel('HuggingFace Model ID')).toHaveValue(VLLM.model);
     await page.getByLabel('GPU Count').selectOption('1');
-    await page.getByLabel('GPU Vendor').selectOption('nvidia');
+    await page.getByLabel('GPU Vendor').selectOption(vendor);
     await expect(page.getByLabel('Serve tool calling')).toBeChecked();
     await expect(page.getByLabel('Tool Call Parser').locator('option:checked')).toHaveText('Chosen from its chat template: hermes');
     await page.getByRole('button', { name: /Advanced vLLM Arguments/ }).click();
@@ -77,9 +78,9 @@ const VLLM: Served = {
 
 const TABBY: Served = {
   app: 'TabbyAPI',
+  appType: 'tabbyapi',
   name: `v1t-${STAMP}`,
   model: 'turboderp/Qwen3.5-9B-exl3',
-  image: TABBYAPI_IMAGE,
   wizard: async (page, name, clusterId) => {
     await page.getByLabel('Application Type').selectOption('tabbyapi');
     await page.getByLabel('Instance Name').fill(name);
@@ -120,14 +121,17 @@ async function main(): Promise<void> {
   const browser = await chromium.launch();
   let watching: Watched | undefined;
 
-  const serves = async (served: Served): Promise<void> => {
+  const serves = async (served: Served, vendor: GpuVendor): Promise<void> => {
     const NAME = served.name;
     const seen = watching!;
     const page = seen.page;
+    const { label, resource } = GPU_PLUGINS[vendor];
+    const image = modelImageOf({ appType: served.appType, vllmGpuVendor: vendor });
+    assert.ok(image, `Koala pins no build of ${served.app}`);
     current = NAME;
-    step(`Deploy an app: ${served.app} serving ${served.model} on this machine, one NVIDIA GPU, through the wizard`);
+    step(`Deploy an app: ${served.app} serving ${served.model} on this machine, one ${label} GPU, through the wizard`);
     await page.getByRole('button', { name: 'Deploy an app' }).click();
-    await served.wizard(page, NAME, clusterId);
+    await served.wizard(page, NAME, clusterId, vendor);
     await page.getByRole('button', { name: /^Next/ }).click();
     await expect(page.getByText('Ready to Launch')).toBeVisible();
     const deployed = page.waitForResponse((response) => new URL(response.url()).pathname === '/api/deployments' && response.request().method() === 'POST');
@@ -153,11 +157,11 @@ async function main(): Promise<void> {
     await close.click();
     console.log(`  ${NAME} is running in ${running.namespace ?? NAME}, shown on Infrastructure and its page`);
     const images = (await devKubectl(running.namespace ?? NAME, 'get', 'pods', '-o', 'jsonpath={.items[*].spec.containers[*].image}')).split(/\s+/);
-    assert.ok(images.includes(served.image), `${served.app} runs ${images.join(', ')}, not the build Koala pins, ${served.image}`);
-    console.log(`  it runs the build Koala pins: ${served.image}`);
+    assert.ok(images.includes(image), `${served.app} runs ${images.join(', ')}, not the build Koala pins for ${label}, ${image}`);
+    console.log(`  it runs the build Koala pins for ${label}: ${image}`);
     const pods = JSON.parse(await devKubectl(running.namespace ?? NAME, 'get', 'pods', '-o', 'json')) as { items: { spec: { containers: { resources?: { limits?: Record<string, string> } }[] } }[] };
-    assert.deepEqual(pods.items.flatMap((pod) => pod.spec.containers.map((container) => container.resources?.limits?.['nvidia.com/gpu'])).filter(Boolean), ['1'], `${served.app}'s pod does not hold exactly the one GPU asked for`);
-    console.log('  its pod holds one GPU');
+    assert.deepEqual(pods.items.flatMap((pod) => pod.spec.containers.map((container) => container.resources?.limits?.[resource])).filter(Boolean), ['1'], `${served.app}'s pod does not hold exactly the one ${label} GPU asked for`);
+    console.log(`  its pod holds one ${label} GPU`);
     nothingWentWrong(seen, 'deploying');
 
     const generation = await served.generated(running.namespace ?? NAME);
@@ -256,21 +260,28 @@ async function main(): Promise<void> {
     await expect(firstModel).toHaveCount(0);
     console.log('  asked for a first model, which the owner puts off until their own is deployed');
 
-    step('My Machines shows this computer online with its two NVIDIA GPUs, usable, as does its cluster card (the join itself is mesh-live\'s, on a VM)');
+    step('My Machines shows this computer online with the GPUs it reports, usable, as does its cluster card (the join itself is mesh-live\'s, on a VM)');
     const device = ((await api.get('/api/mesh/local-agents')).data as Device[]).find((entry) => entry.id === machineId);
     assert.ok(device, `this computer, ${machineId}, is not among the owner's machines`);
+    const cluster = ((await api.get('/api/clusters')).data as Cluster[]).find((entry) => entry.id === clusterId);
+    assert.ok(cluster, `${clusterId} is not among the owner's clusters`);
+    assert.deepEqual(cluster.gpuProblems ?? [], [], `this computer reports problems reading its GPUs: ${(cluster.gpuProblems ?? []).join('; ')}`);
+    const reported = cluster.gpus ?? [];
+    const vendor = usableVendors(reported)[0];
+    assert.ok(vendor, `this computer reports no GPU a pod can be given (${JSON.stringify(reported)}), and v1 deploys a model on one`);
+    const shown = reported.map((gpu) => new RegExp(`^GPUs: ${gpu.count} × ${literally(gpu.model)}, ${Math.round(gpu.memoryMiB / 1024)} GiB each$`));
     await page.goto(`${devKoalaPage}/#/mesh`);
     const row = page.locator('div.rounded-2xl', { hasText: device.name }).first();
     await expect(row).toBeVisible();
     await expect(row.getByText('online', { exact: true })).toBeVisible();
-    await expect(row.getByText(/^GPUs: 2 × .+ GiB each$/)).toBeVisible();
+    for (const line of shown) await expect(row.getByText(line)).toBeVisible();
+    await expect(row.getByText(/^GPUs:/)).toHaveCount(shown.length);
     await expect(row.getByText(/not usable yet|could not be read/)).toHaveCount(0);
-    const gpusOnMyMachines = await row.getByText(/^GPUs:/).innerText();
-    const cluster = ((await api.get('/api/clusters')).data as Cluster[]).find((entry) => entry.id === clusterId);
-    assert.ok(cluster, `${clusterId} is not among the owner's clusters`);
+    const gpusOnMyMachines = (await row.getByText(/^GPUs:/).allInnerTexts()).join('; ');
     await page.goto(`${devKoalaPage}/#/infrastructure`);
     const card = page.getByTestId('cluster-card').filter({ hasText: cluster.name });
-    await expect(card.getByText(/^GPUs: 2 × .+ GiB each$/)).toBeVisible({ timeout: 60_000 });
+    for (const line of shown) await expect(card.getByText(line)).toBeVisible({ timeout: 60_000 });
+    await expect(card.getByText(/^GPUs:/)).toHaveCount(shown.length);
     await expect(card.getByText(/not usable yet|could not be read/)).toHaveCount(0);
     const contents = (await api.get(`/api/infrastructure/clusters/${clusterId}`)).data as { workloads: Array<{ namespace: string; name: string; group: string }>; services?: Array<{ id: string; state: string }> };
     const koalasOwn = contents.workloads.filter((workload) => workload.namespace === DEV_NAMESPACE);
@@ -283,14 +294,21 @@ async function main(): Promise<void> {
     await noAppHoldsAGpu(api, clusterId);
     console.log('  none does');
 
-    await serves(VLLM);
+    const servers = [VLLM, TABBY].filter((served) => gpuVendorsOf(served.appType).includes(vendor));
+    console.log(`  the model servers that run on ${GPU_PLUGINS[vendor].label} GPUs: ${servers.map((served) => served.app).join(', ')}`);
+    const [first, ...rest] = servers;
+    assert.ok(first, `no model server Koala offers runs on ${GPU_PLUGINS[vendor].label} GPUs`);
 
-    step('the machine\'s node advertises both GPUs to the scheduler, readied by Koala for the first app that asked for one');
-    const advertised = (JSON.parse(await devKubectlCluster('get', 'nodes', '-o', 'json')) as { items: { status: { allocatable: Record<string, string> } }[] }).items.reduce((sum, node) => sum + Number(node.status.allocatable['nvidia.com/gpu'] ?? 0), 0);
-    assert.equal(advertised, 2, `the machine's node advertises ${advertised} NVIDIA GPUs to the scheduler, not the two it reports`);
-    console.log(`  the node advertises ${advertised} NVIDIA GPUs`);
+    await serves(first, vendor);
 
-    await serves(TABBY);
+    const { label, resource } = GPU_PLUGINS[vendor];
+    const usable = gpuCountOf(reported, vendor);
+    step(`the machine's node advertises the ${usable} ${label} GPU${usable === 1 ? '' : 's'} it reports to the scheduler, readied by Koala for the first app that asked for one`);
+    const advertised = (JSON.parse(await devKubectlCluster('get', 'nodes', '-o', 'json')) as { items: { status: { allocatable: Record<string, string> } }[] }).items.reduce((sum, node) => sum + Number(node.status.allocatable[resource] ?? 0), 0);
+    assert.equal(advertised, usable, `the machine's node advertises ${advertised} ${label} GPUs to the scheduler, not the ${usable} it reports`);
+    console.log(`  the node advertises ${advertised} ${label} GPU${advertised === 1 ? '' : 's'}`);
+
+    for (const served of rest) await serves(served, vendor);
 
     step('Infrastructure shows every section and what needs attention, asking nothing that fails, and none of the mesh only root has');
     await page.goto(`${devKoalaPage}/#/chat`);

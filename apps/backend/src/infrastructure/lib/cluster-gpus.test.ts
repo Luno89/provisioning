@@ -1,9 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import type { GpuWithoutDriver, MachineGpu } from '@koala/engine-core';
-import { advertisedGpus, gpuAskOf, gpuChangeRefusal, gpuDeployRefusal, gpuPluginState, runtimeRefused } from './cluster-gpus.js';
+import { advertisedGpus, gpuAskOf, gpuChangeRefusal, gpuDeployRefusal, gpuPluginState, gpuVendorsOf, runtimeRefused } from './cluster-gpus.js';
 
 const RTX: MachineGpu = { vendor: 'nvidia', model: 'NVIDIA GeForce RTX 3090', memoryMiB: 24576, count: 2, runtime: true };
 const desk = (extra: Partial<{ gpus: MachineGpu[]; gpuProblems: string[]; gpusWithoutDriver: GpuWithoutDriver[] }> = {}) => ({ name: 'desk', machineId: 'desk', gpus: [RTX], gpuProblems: [], ...extra });
+
+describe('the GPU vendors a model server runs on', () => {
+  it('is NVIDIA and AMD for vLLM, NVIDIA alone for TabbyAPI, and none for an app that runs on no GPU', () => {
+    expect(gpuVendorsOf('vllm')).toEqual(['nvidia', 'amd']);
+    expect(gpuVendorsOf('tabbyapi')).toEqual(['nvidia']);
+    expect(gpuVendorsOf('odoo')).toEqual([]);
+  });
+});
 
 describe('the GPUs an app asks for', () => {
   it('is the count the request names, 1 or more, and is refused when a GPU app names none or 0', () => {

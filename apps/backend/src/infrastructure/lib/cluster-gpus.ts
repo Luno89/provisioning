@@ -21,6 +21,12 @@ const GPU_APPS: Record<string, { countField: string; vendorField?: string; vendo
   tabbyapi: { countField: 'tabbyGpuCount', vendor: 'nvidia', label: 'TabbyAPI' },
 };
 
+export function gpuVendorsOf(appType: string): GpuVendor[] {
+  const app = GPU_APPS[appType];
+  if (!app) return [];
+  return app.vendor ? [app.vendor] : [...GPU_VENDORS];
+}
+
 export interface GpuAsk {
   count: number;
   vendor?: GpuVendor | undefined;
