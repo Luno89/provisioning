@@ -26,7 +26,7 @@ function commandsOf(text: string): Command[] {
 
 interface Span { name: string; from: number; to: number }
 
-const functionsOf = (lines: readonly string[]): Span[] => {
+export const functionsOf = (lines: readonly string[]): Span[] => {
   const spans: Span[] = [];
   for (let at = 0; at < lines.length; at += 1) {
     const found = FUNCTION.exec(lines[at]!);

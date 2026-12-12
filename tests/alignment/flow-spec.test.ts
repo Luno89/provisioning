@@ -71,4 +71,9 @@ describe('what a file exports, as TypeScript reads it', () => {
   it('takes export default of an expression as the default export', () => {
     expect(exportsIn('const page = 1\nexport default page', 'x.ts')).toEqual(new Set(['default']));
   });
+
+  it('takes a shell script\'s functions as what a step can name in it, as the map names its units', () => {
+    const script = ['#!/bin/sh', 'say() { printf "%s\\n" "$1"; }', 'install_agent() {', '  fetched "$URL/api/machines/agent.tgz" "$bundle"', '}', '', 'main() {', '  install_agent', '}', '', 'if [ "${BASH_SOURCE:-$0}" = "$0" ]; then main "$@"; fi', ''].join('\n');
+    expect(exportsIn(script, 'scripts/machine/machine.sh')).toEqual(new Set(['install_agent', 'main']));
+  });
 });

@@ -41,7 +41,7 @@ export const V1_FLOWS: Flow[] = [
         id: 'B2',
         does: 'They run it as themselves. It brings its own pinned Node, asks which folder Koala may work in, joins the mesh and installs the machine agent as a user service.',
         screen: { on: 'terminal' },
-        code: ['scripts/machine/machine.sh#(script)', 'apps/local-agent/src/join/join.ts#runJoin'],
+        code: ['scripts/machine/machine.sh#install_agent', 'apps/local-agent/src/join/join.ts#runJoin'],
         decisions: ['agents-on-the-host', 'pins', 'side-with-the-user'],
       },
       {

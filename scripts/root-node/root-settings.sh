@@ -2,7 +2,8 @@
 
 ensure_root_setting() {
   local file="$1" name="$2" value="$3"
-  grep -q "^${name}=" "$file" && return 0
+  grep -qE "^${name}=.+$" "$file" && return 0
+  sed -i "/^${name}=$/d" "$file"
   echo "${name}=${value}" >> "$file"
   echo "  ✓ ${name} set"
 }
