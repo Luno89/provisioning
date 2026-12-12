@@ -40,7 +40,7 @@ async function serve(db: Database, options: { mail?: CodeMail; production?: bool
   revocations.listen(async (event: AccessRevoked) => { revoked.push(event); });
   const authService = new AuthService(db, { ...options, codeKey: CODE_KEY });
   const passwords = new PasswordService({ db, codeKey: CODE_KEY, auth: authService, breached: breachedFrom('password1234\n'), revocations });
-  const devices = devicesFor({ auth, store: db.accounts, authService, revocations });
+  const devices = devicesFor({ auth, store: db.accounts, authService, revocations, place: { holdsAccounts: true } });
   app.use(express.json());
   app.use('/api', auth.requireAuth);
   root.mount(app, { authService, devices, codeKey: CODE_KEY, appUrl: 'http://localhost:5173' });

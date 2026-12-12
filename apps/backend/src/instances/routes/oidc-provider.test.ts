@@ -12,7 +12,9 @@ const provider = {
   continueInteraction: async () => undefined,
 } as unknown as Pick<RootProvider, 'provider' | 'continueInteraction' | 'issuer' | 'proxied'>;
 
-const signedOut = { userOf: async () => undefined, endSession: async () => undefined, clearSession: () => undefined };
+const noSession = { sessionHandle: (_req: unknown, _res: unknown, next: (err?: unknown) => void) => next(), sessionOf: async () => undefined };
+
+const signedOut = { ...noSession, endSession: async () => undefined, clearSession: () => undefined };
 
 describe('root\'s provider routes', () => {
   it('serve the script that submits the logout page, as root\'s own script, so a browser runs it under root\'s policy', async () => {
@@ -29,7 +31,7 @@ describe('confirming a logout at root', () => {
   it('ends root\'s own sign-in in this browser before the provider ends its session, so nothing signs the browser back in', async () => {
     const ended: string[] = [];
     const auth = {
-      userOf: async () => undefined,
+      ...noSession,
       endSession: async (req: express.Request) => { ended.push(`ended ${req.path}`); return undefined; },
       clearSession: (res: express.Response) => { ended.push(`cleared${res.headersSent ? ' after answering' : ''}`); },
     };

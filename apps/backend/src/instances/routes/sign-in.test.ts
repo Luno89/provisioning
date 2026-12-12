@@ -4,7 +4,7 @@ import type { Router } from 'express';
 import { BrowserSessions } from '../../platform/index.js';
 import { memoryDatabase } from '../../platform/testing/memory-database.js';
 import { PERSON, routesInProcess } from '../../platform/testing/routes.js';
-import { signInRouter } from './sign-in.js';
+import { signInRouter, type RootClientRouterDeps } from './sign-in.js';
 import type { RootSignIn } from '../services/RootSignIn.js';
 import type { IdentityService } from '../services/IdentityService.js';
 
@@ -16,13 +16,13 @@ const on = (router: Router) => routesInProcess({ prefix, router: () => router, u
 const started = { verifier: 'v', state: 's', nonce: 'n' };
 const person = { sub: 'u1', email: 'u1@example.com', claims: [{ role: 'person' as const }], sessionAt: 1, accessExp: 2, tokens: { access: 'a', refresh: 'r', id: 'i' } };
 
-function rig(over: { removalUrl?: string | undefined } = {}) {
+function rig(over: { removalUrl?: string | undefined; confirmations?: RootClientRouterDeps['confirmations'] } = {}) {
   const signIn = mock<SignIn>();
   const identity = mock<Pick<IdentityService, 'removalUrl'>>();
   identity.removalUrl.mockReturnValue(over.removalUrl);
   const db = memoryDatabase();
   const sessions = new BrowserSessions({ store: db.platform, secret: 'sign-in-routes-key', securedFor: () => false });
-  const router = signInRouter({ signIn, sessions, identity, publicUrl: 'https://instance.example.com', landing: '/chat' });
+  const router = signInRouter({ signIn, sessions, identity, publicUrl: 'https://instance.example.com', landing: '/chat', confirmations: over.confirmations });
   return { signIn, identity, router, db };
 }
 
@@ -59,8 +59,40 @@ describe('signing in on an instance through root', () => {
     const begun = cookieOf(await routes.get(`${prefix}/oidc/start`));
     const answer = await routes.get(`${prefix}/oidc/callback?code=c&state=s`, { headers: { cookie: begun } });
     expect([answer.status, answer.headers.location]).toEqual([302, '/#/projects']);
-    expect(signIn.callback).toHaveBeenCalledWith(new URL('https://instance.example.com/api/auth/oidc/callback?code=c&state=s'), started);
+    expect(signIn.callback).toHaveBeenCalledWith(new URL('https://instance.example.com/api/auth/oidc/callback?code=c&state=s'), started, undefined);
     expect(cookieOf(answer)).not.toBe(begun);
+  });
+
+  it('starts a sign-in again to confirm only where it can take one, and only for a browser signed in here', async () => {
+    const plain = rig();
+    expect((await (await on(plain.router)).get(`${prefix}/oidc/start?confirm=1`)).status).toBe(404);
+    expect(plain.signIn.start).not.toHaveBeenCalled();
+    const { signIn, router } = rig({ confirmations: { rootSignInProof: async () => ({ proof: 'p', until: 1 }) } });
+    const nobody = await (await on(router)).get(`${prefix}/oidc/start?confirm=1`);
+    expect([nobody.status, nobody.data]).toEqual([401, { error: 'Sign in first; a fresh sign-in confirms only for the person signed in here' }]);
+    expect(signIn.start).not.toHaveBeenCalled();
+  });
+
+  it('takes a sign-in again as a proof held in the same session, for the person signed in, and lands where the person was', async () => {
+    const minted: string[] = [];
+    const { signIn, router, db } = rig({ confirmations: { rootSignInProof: async (personId) => { minted.push(personId); return { proof: 'the-proof', until: 9 }; } } });
+    signIn.start.mockImplementation(async (_next, confirming) => ({ url: 'https://app.example.com/oidc/auth', started: confirming ? { ...started, confirming: 5 } : started }));
+    signIn.callback.mockResolvedValueOnce({ ok: true, person }).mockResolvedValueOnce({ ok: true, person, confirming: true, next: '/infrastructure' });
+    const routes = await on(router);
+    const begun = cookieOf(await routes.get(`${prefix}/oidc/start`));
+    const held = cookieOf(await routes.get(`${prefix}/oidc/callback?code=c&state=s`, { headers: { cookie: begun } }));
+    expect((await routes.get(`${prefix}/oidc/start?confirm=1&next=%2Finfrastructure`, { headers: { cookie: held } })).status).toBe(302);
+    expect(signIn.start).toHaveBeenLastCalledWith('/infrastructure', true);
+    const back = await routes.get(`${prefix}/oidc/callback?code=d&state=s`, { headers: { cookie: held } });
+    expect([back.status, back.headers.location]).toEqual([302, '/#/infrastructure']);
+    expect(signIn.callback).toHaveBeenLastCalledWith(expect.any(URL), { ...started, confirming: 5 }, expect.objectContaining({ sub: 'u1' }));
+    expect(minted).toEqual(['u1']);
+    const sid = /^koala_sid=s%3A([^.]+)\./.exec(held)![1]!;
+    const session = await new Promise<{ confirmation?: unknown; signingIn?: unknown } | undefined>((resolve, reject) => {
+      db.platform.browserSessions().get(sid, (err, found) => (err ? reject(err as Error) : resolve(found ?? undefined)));
+    });
+    expect(session?.confirmation).toEqual({ proof: 'the-proof', until: 9 });
+    expect(session?.signingIn).toBeUndefined();
   });
 
   it('lands on the instance\'s landing page when the person named none', async () => {

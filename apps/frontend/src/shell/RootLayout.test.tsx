@@ -154,6 +154,20 @@ describe('signing out of a Koala', () => {
     expect(authApi.signInPlace).not.toHaveBeenCalled();
   });
 
+  it('asks a signed-in person to sign in again when root wants a fresh sign-in, and goes nowhere by itself', async () => {
+    window.history.replaceState({}, '', `/?resume=${encodeURIComponent('/oidc/interaction/u1')}&again=1`);
+    show();
+    expect(await screen.findByRole('button', { name: /^sign in$/i })).toBeInTheDocument();
+    expect(assign).not.toHaveBeenCalled();
+  });
+
+  it('goes back into root\'s sign-in at once for a signed-in person when root does not ask again', async () => {
+    window.history.replaceState({}, '', `/?resume=${encodeURIComponent('/oidc/interaction/u1')}`);
+    show();
+    await waitFor(() => expect(assign).toHaveBeenCalledWith('/oidc/interaction/u1'));
+    expect(screen.queryByRole('button', { name: /^sign in$/i })).toBeNull();
+  });
+
   it('goes to sign in when the person was signed out elsewhere', async () => {
     const refuse = refusedConnection();
     show();

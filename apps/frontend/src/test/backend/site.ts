@@ -127,7 +127,7 @@ export async function startBackend(mount: (site: Site) => void | Promise<void>, 
   const mailbox: Mail[] = []
   const authService = new AuthService(db, { codeKey: CODE_KEY, mail: { available: () => ({ ok: true }), toAddress: async (to, message) => { mailbox.push({ to, ...message }) } } })
   const passwords = new PasswordService({ db, codeKey: CODE_KEY, auth: authService, breached: loadBreachedPasswords(), revocations })
-  const devices = devicesFor({ auth, store: db.accounts, authService, ...(asInstance ? {} : { revocations }) })
+  const devices = devicesFor({ auth, store: db.accounts, authService, place: { holdsAccounts: !asInstance }, ...(asInstance ? {} : { revocations }) })
 
   if (!throughRoot) app.use('/api', auth.requireAuth)
   app.use(express.json({ limit: JSON_LIMITS.signedIn }))

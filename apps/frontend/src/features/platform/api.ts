@@ -1,13 +1,14 @@
 import { api, site, SITE_BASE } from '../../api/client'
 import type { SessionPermissions } from './lib/permissions'
 
-export type ConfirmWith = 'two-factor' | 'password' | 'email-code'
+export type ConfirmWith = 'two-factor' | 'password' | 'email-code' | 'root-sign-in'
 
 export interface SessionUser {
   id: string
   email: string
   permissions?: SessionPermissions
   confirmWith?: ConfirmWith
+  confirmedUntil?: number
   hasPassword?: boolean
   twoFactorEnabled?: boolean
   twoFactorPhone?: string
@@ -87,6 +88,9 @@ export const signInPlace = (): Promise<SignInPlace> =>
 export const providerSignInUrl = (resume: InteractionPath, id: string, invite?: string): string =>
   `${SITE_BASE}${resume}/provider/${encodeURIComponent(id)}${invite ? `?invite=${encodeURIComponent(invite)}` : ''}`
 
-export const accountRemovalPlace = (): Promise<string | null> =>
+export const confirmAgainUrl = (next: string): string =>
+  `${SITE_BASE}/api/auth/oidc/start?${new URLSearchParams({ confirm: '1', next }).toString()}`
+
+export const accountRemovalPlace =(): Promise<string | null> =>
   api.get<{ url: string | null }>('/auth/account-removal').then((r) => r.data.url)
 

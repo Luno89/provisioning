@@ -1,11 +1,11 @@
 import { Router, type Request, type Response } from 'express';
 import { asyncRoute, type Auth } from '../../platform/index.js';
-import { asIssuerRequest, LOGOUT_SCRIPT, LOGOUT_SCRIPT_FILE } from '../lib/oidc.js';
+import { asIssuerRequest, LOGOUT_SCRIPT, LOGOUT_SCRIPT_FILE, resumeAt } from '../lib/oidc.js';
 import type { RootProvider } from '../services/RootProvider.js';
 
 export function oidcProviderRouter(deps: {
   provider: Pick<RootProvider, 'provider' | 'continueInteraction' | 'issuer' | 'proxied'>;
-  auth: Pick<Auth, 'userOf' | 'endSession' | 'clearSession'>;
+  auth: Pick<Auth, 'sessionHandle' | 'sessionOf' | 'endSession' | 'clearSession'>;
   interactions: Router;
 }): Router {
   const router = Router();
@@ -27,8 +27,10 @@ export function oidcProviderRouter(deps: {
 
   router.get('/interaction/:uid', asyncRoute(async (req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'no-store');
-    const waiting = await deps.provider.continueInteraction(req, res, (await deps.auth.userOf(req))?.id);
-    if (waiting) res.redirect(302, `/?resume=${encodeURIComponent(waiting.resume)}`);
+    await new Promise<void>((resolve, reject) => { deps.auth.sessionHandle(req, res, (err) => (err ? reject(err instanceof Error ? err : new Error(String(err))) : resolve())); });
+    const held = await deps.auth.sessionOf(req);
+    const waiting = await deps.provider.continueInteraction(req, res, held ? { accountId: held.user.id, sessionAt: held.sessionAt } : undefined);
+    if (waiting) res.redirect(302, resumeAt(waiting.resume, waiting.again));
   }));
 
   router.use('/interaction/:uid', deps.interactions);

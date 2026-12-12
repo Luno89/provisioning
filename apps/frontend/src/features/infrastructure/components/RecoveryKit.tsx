@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Download, HardDrive, RotateCw } from 'lucide-react'
 import { errorMessage } from '../../../api/client'
-import { useShellStore } from '../../platform'
+import { getMe, useShellStore } from '../../platform'
 import { ProofField, proofReady, proofSent, type Proof } from '../../accounts'
 import type { ServerOrder } from '../api/server-orders'
 import { useAskBackupsAgain, useDownloadRecoveryKit } from '../hooks/useServerOrders'
@@ -40,7 +40,10 @@ export function ServerOrderBackups({ order }: { order: ServerOrder }) {
 
 export function RecoveryKit({ order }: { order: ServerOrder }) {
   const confirmWith = useShellStore((s) => s.user?.confirmWith)
+  const confirmedUntil = useShellStore((s) => s.user?.confirmedUntil)
+  const setUser = useShellStore((s) => s.setUser)
   const [proof, setProof] = useState<Proof>({})
+  const askedAgain = () => { void getMe().then((me) => { if (me) setUser(me) }) }
   const download = useDownloadRecoveryKit(order.id)
   if (order.recoveryKit === 'none') return null
   if (order.recoveryKit === 'refused') {
@@ -60,8 +63,8 @@ export function RecoveryKit({ order }: { order: ServerOrder }) {
       <div className="flex flex-wrap items-center gap-2">
         <button
           type="button"
-          disabled={!proofReady(confirmWith, proof) || download.isPending}
-          onClick={() => download.mutate(proofSent(confirmWith, proof), { onSuccess: () => setProof({}) })}
+          disabled={!proofReady(confirmWith, proof, confirmedUntil !== undefined) || download.isPending}
+          onClick={() => download.mutate(proofSent(confirmWith, proof), { onSuccess: () => setProof({}), ...(confirmWith === 'root-sign-in' ? { onSettled: askedAgain } : {}) })}
           className="inline-flex items-center gap-1 rounded-md bg-amber-600 px-3 py-1 text-[12px] font-semibold text-white hover:bg-amber-500 disabled:opacity-50"
         >
           <Download size={11} /> Download the recovery kit

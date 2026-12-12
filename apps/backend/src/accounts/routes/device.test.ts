@@ -12,12 +12,12 @@ const ANN = { id: 'ann', email: 'ann@example.com' };
 const BO = { id: 'bo', email: 'bo@example.com' };
 const KEPT = { session: 'the-session-the-change-was-made-in', rootSid: 'its-session-at-root' };
 
-function devices(authService = mock<AuthService>()) {
+function devices(authService = mock<AuthService>(), holdsAccounts = true) {
   const db = memoryDatabase();
   const revocations = new AccessRevocations();
   const { auth } = rootAuthOver(db, { open: openRoutesOf('root') });
   const signedIn = { getCookie: auth.getCookie, sessionCookieOptions: auth.sessionCookieOptions, keptSession: () => KEPT };
-  return { devices: devicesFor({ auth: signedIn, store: db.accounts, authService, revocations }), authService, revocations, store: db.accounts };
+  return { devices: devicesFor({ auth: signedIn, store: db.accounts, authService, revocations, place: { holdsAccounts } }), authService, revocations, store: db.accounts };
 }
 
 const requestWith = (cookie?: string, body?: unknown) => ({ headers: cookie ? { cookie } : {}, body, ip: '198.51.100.4' }) as unknown as Request;
@@ -89,13 +89,33 @@ describe('the browsers an account has signed in on', () => {
     expect(await set.known(requestWith(again.cookie))).toBeDefined();
   });
 
-  it('asks the auth service whether a risky change is proven, with the proof in the body, the browser and the address', async () => {
+  it('asks the auth service whether a risky change by the person signed in is proven, with the proof in the body, the browser and the address', async () => {
     const { devices: set, authService } = devices();
-    const user = { id: 'ann', email: 'ann@example.com' } as Parameters<typeof set.confirmed>[1];
+    const user = { id: 'ann', email: 'ann@example.com', twoFactorEnabled: false, passwordHash: 'h' };
     authService.confirmProblem.mockResolvedValue({ status: 403, error: 'Enter your password to do this' });
     const { cookie } = await rememberedFor(set, ANN);
     const browser = await set.known(requestWith(cookie));
-    expect(await set.confirmed(requestWith(cookie, { password: 'the-password', code: ' 123456 ' }), user)).toEqual({ status: 403, error: 'Enter your password to do this' });
+    const req = Object.assign(requestWith(cookie, { password: 'the-password', code: ' 123456 ' }), { user, session: { confirmation: { proof: 'a-fresh-sign-in', until: 1 } } });
+    expect(await set.confirmed(req)).toEqual({ status: 403, error: 'Enter your password to do this' });
     expect(authService.confirmProblem).toHaveBeenCalledWith(user, { password: 'the-password', code: '123456' }, browser, '198.51.100.4');
+    expect(authService.rootSignInProblem).not.toHaveBeenCalled();
+  });
+
+  it('where accounts are not held, takes the fresh sign-in this browser session holds as the proof, once, and never what the body says', async () => {
+    const { devices: set, authService } = devices(mock<AuthService>(), false);
+    const user = { id: 'ann', email: 'ann@example.com', twoFactorEnabled: false };
+    authService.rootSignInProblem.mockResolvedValue(undefined);
+    const saved: unknown[] = [];
+    const session = { confirmation: { proof: 'a-fresh-sign-in', until: 1 }, save(done: (err?: unknown) => void) { saved.push({ ...this }); done(); } };
+    const req = Object.assign(requestWith(undefined, { code: '123456' }), { user, session });
+    expect(await set.confirmed(req)).toBeUndefined();
+    expect(authService.rootSignInProblem).toHaveBeenLastCalledWith(user, 'a-fresh-sign-in');
+    expect(session.confirmation).toBeUndefined();
+    expect(saved).toHaveLength(1);
+    expect(saved[0]).not.toHaveProperty('confirmation');
+    authService.rootSignInProblem.mockResolvedValue({ status: 403, error: 'Sign in again through root to do this; that sign-in counts once, for five minutes' });
+    expect(await set.confirmed(req)).toEqual({ status: 403, error: 'Sign in again through root to do this; that sign-in counts once, for five minutes' });
+    expect(authService.rootSignInProblem).toHaveBeenLastCalledWith(user, undefined);
+    expect(authService.confirmProblem).not.toHaveBeenCalled();
   });
 });

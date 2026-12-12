@@ -28,7 +28,7 @@ import { hearAlso, PRESENCE_NAMESPACE, PRESENCE_RENEW, PRESENCE_TOKEN, presenceA
 import type { EdgeSettings } from '../lib/edge-settings.js';
 import type { ClusterAccess, InstanceEdge } from '../../infrastructure/index.js';
 import { identityRouter } from '../routes/identity.js';
-import { rootClientRouter, signInRouter } from '../routes/sign-in.js';
+import { rootClientRouter, signInRouter, type RootClientRouterDeps } from '../routes/sign-in.js';
 import type { Router } from 'express';
 import { oidcProviderRouter } from '../routes/oidc-provider.js';
 import type { RootProvider } from '../services/RootProvider.js';
@@ -110,7 +110,8 @@ export interface InstancesWiringDeps {
   db: Database;
   mail: MailService;
   identity: IdentityService;
-  auth: Pick<ReturnType<typeof createAuth>, 'requireOperator' | 'userOf' | 'endSession' | 'clearSession'>;
+  auth: Pick<ReturnType<typeof createAuth>, 'requireOperator' | 'userOf' | 'sessionHandle' | 'sessionOf' | 'endSession' | 'clearSession'>;
+  confirmations: NonNullable<RootClientRouterDeps['confirmations']>;
   sessionKey: SecretKey;
   publicUrl: string;
   repoRoot: string;
@@ -154,7 +155,7 @@ export async function wireInstances(deps: InstancesWiringDeps): Promise<Instance
     provider.keepDelivering();
   }
   if (signsInThroughRoot(role.role) && deps.signIn && deps.browserSessions) {
-    app.use('/api/auth', signInRouter({ signIn: deps.signIn, sessions: deps.browserSessions, identity, publicUrl, landing: '/chat' }));
+    app.use('/api/auth', signInRouter({ signIn: deps.signIn, sessions: deps.browserSessions, identity, publicUrl, landing: '/chat', confirmations: deps.confirmations }));
   }
 
   tenant.use('/api/instance-addresses', instanceAddressesRouter({ addresses: () => deps.side.current() }));

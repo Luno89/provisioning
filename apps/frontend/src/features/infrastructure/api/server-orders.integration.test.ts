@@ -14,7 +14,6 @@ import type { RootSignInProvider as BackendRootSignInProvider } from '../../../.
 import { arrayWith, containing, objectWith } from '../../../../../backend/src/platform/lib/test-matchers'
 import { encryptValue } from '../../../../../backend/src/platform/lib/crypto'
 import type { Database } from '../../../../../backend/src/platform/lib/db-interface'
-import type { UserMetadata } from '../../../../../backend/src/platform/lib/types'
 import type { ServerOrder as StoredOrder } from '../../../../../backend/src/infrastructure/lib/server-orders'
 
 let stored: Database | undefined
@@ -24,7 +23,7 @@ const backend = await startBackend(({ api, db, auth, devices }) => {
   const operatorOnly = auth.requireOperator('administer')
   api.use('/server-orders', serverOrdersRouter({
     operatorOnly,
-    confirmed: (req) => devices.confirmed(req, (req as unknown as { user: UserMetadata }).user),
+    confirmed: devices.confirmed,
     serverOrders: new ServerOrderService({
       store: db.infrastructure,
       dataKey: DATA_KEY,

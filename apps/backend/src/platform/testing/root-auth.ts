@@ -58,7 +58,7 @@ export function rootAuthOver(db: Database, deps: Pick<AuthDeps, 'open'> & Partia
     const authService = accounts.authService ?? new AuthService(db, { codeKey: ROOT_DATA });
     const interactions = interactionRouter({
       db, auth, codeKey: ROOT_DATA, appUrl: publicUrl,
-      devices: accounts.devices ?? devicesFor({ auth, store: db.accounts, authService: authService as AuthService, revocations }),
+      devices: accounts.devices ?? devicesFor({ auth, store: db.accounts, authService: authService as AuthService, revocations, place: { holdsAccounts: true } }),
       ...accounts,
       authService,
       interactions: provider,

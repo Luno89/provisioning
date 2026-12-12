@@ -15,6 +15,7 @@ export interface SignInStarted {
   state: string;
   nonce: string;
   next?: string | undefined;
+  confirming?: number | undefined;
 }
 
 export interface PersonThroughRoot {
@@ -65,10 +66,16 @@ export const sessionsListed = (sessions: ReadonlyArray<{ id: string; held: HeldS
 export const heldBy = (id: string, held: HeldSession, of: BrowserSessionsOf): boolean =>
   'sub' in of ? held.person?.sub === of.sub && id !== of.except : held.person !== undefined && held.person.rootSid === of.rootSid;
 
+export interface HeldConfirmation {
+  proof: string;
+  until: number;
+}
+
 declare module 'express-session' {
   interface SessionData {
     person: BrowserPerson;
     signingIn: SignInStarted;
     signedInFrom: SignedInFrom;
+    confirmation: HeldConfirmation;
   }
 }

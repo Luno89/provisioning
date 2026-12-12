@@ -83,7 +83,7 @@ async function serve(db: Database, { server, url }: { server: http.Server; url: 
   const { auth } = root;
   const authService = new AuthService(db, { codeKey: CODE_KEY });
   const signInProviders = new SignInProviders({ providers, publicUrl: url, returnUrl, accounts: authService });
-  const devices = devicesFor({ auth, store: db.accounts, authService, revocations: root.revocations });
+  const devices = devicesFor({ auth, store: db.accounts, authService, revocations: root.revocations, place: { holdsAccounts: true } });
   const app = express();
   app.use(express.json());
   app.use('/api', auth.requireAuth);

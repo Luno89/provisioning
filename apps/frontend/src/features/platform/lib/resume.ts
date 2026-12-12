@@ -8,3 +8,6 @@ export const resumePathFrom = (search: string): InteractionPath | undefined => {
   const resume = new URLSearchParams(search).get('resume')
   return resume && isInteraction(resume) ? resume : undefined
 }
+
+export const againAsked = (search: string): boolean =>
+  resumePathFrom(search) !== undefined && new URLSearchParams(search).get('again') === '1'

@@ -8,7 +8,7 @@ import type { IdentityKeyPair } from '../lib/identity-token.js';
 import {
   ACCESS_TOKEN_TYPE, APP_SCOPE, APP_SSO_SCOPES, APP_TOKEN_SECONDS, appApiClientMetadata, appResourceOf, appSsoClientMetadata, basicSecretOf, CLAIMS_SECONDS, clientAt, clientMetadata, claimsFor, instanceClient, INTERACTION_PATH, KOALA_CLAIMS, KOALA_SCOPE, LOGOUT_TYP, MACHINE_TOKEN_SECONDS, OWNER_TOKEN_TYPE, PROFILE_SCOPE, RSA_SIGNING_ALG, rsaPrivateJwkOf, RUN_SCOPE, RUN_TOKEN_SECONDS, runResourceOf, TOKEN_EXCHANGE,
   logoutClaims, logoutPage, privateJwkOf, registeredKeyOf, REGISTRATION_POLICY, rootWebMetadata, type AppOAuthClient, type AppOAuthClientView, type PublicJwk, SERVICE_SCOPE, SERVICE_TOKEN_SECONDS, SESSION_SECONDS, SIGN_IN_SCOPES, SIGNING_ALG, signInRefusal,
-  machineClientMetadata, metricsClientMetadata, refusedClientOf, tokenRefusalLine, type TokenRefusal, type ClientAt, type ClientKind, type ClientRegistration, type RegisteringClient, type SignInKey,
+  machineClientMetadata, metricsClientMetadata, refusedClientOf, tokenRefusalLine, webSessionVouches, type TokenRefusal, type ClientAt, type ClientKind, type ClientRegistration, type RegisteringClient, type SignInKey,
 } from '../lib/oidc.js';
 import { MACHINE_SCOPE, machineKeyEnds, machineOfMetricsClient, METRICS_CLIENT_FIELDS, METRICS_SCOPE, metricsClientIdOf, type KeyReplacement } from '@koala/engine-core/root-client';
 import type { LocalAgentDeviceMetadata } from '../../platform/index.js';
@@ -489,11 +489,11 @@ export class RootProvider {
     };
   }
 
-  private async resultFor(details: Awaited<ReturnType<Provider['interactionDetails']>>, accountId: string): Promise<{ result: InteractionResults; merge: boolean }> {
+  private async resultFor(details: Awaited<ReturnType<Provider['interactionDetails']>>, accountId: string, signedInAt?: number | undefined): Promise<{ result: InteractionResults; merge: boolean }> {
     const client = await this.provider.Client.find(String(details.params.client_id ?? ''));
     const refusal = client ? signInRefusal(kindOf(client), accountId) : 'root does not know what is asking you to sign in';
     if (refusal) return { result: { error: 'access_denied', error_description: refusal }, merge: false };
-    if (details.prompt.name === 'login') return { result: { login: { accountId } }, merge: false };
+    if (details.prompt.name === 'login') return { result: { login: { accountId, ...(signedInAt === undefined ? {} : { ts: signedInAt }) } }, merge: false };
     const grant = (details.grantId ? await this.provider.Grant.find(details.grantId) : undefined) ?? new this.provider.Grant({ clientId: client!.clientId, accountId });
     const kind = kindOf(client!);
     grant.addOIDCScope((kind.kind === 'app-sso' ? APP_SSO_SCOPES : SIGN_IN_SCOPES).filter((scope) => scope !== 'offline_access').join(' '));
@@ -501,10 +501,13 @@ export class RootProvider {
     return { result: { consent: { grantId: await grant.save() } }, merge: true };
   }
 
-  async continueInteraction(req: IncomingMessage, res: ServerResponse, accountId: string | undefined): Promise<{ resume: string } | undefined> {
+  async continueInteraction(req: IncomingMessage, res: ServerResponse, signedIn: { accountId: string; sessionAt: number } | undefined): Promise<{ resume: string; again: boolean } | undefined> {
     const details = await this.provider.interactionDetails(req, res);
-    if (!accountId) return { resume: `${INTERACTION_PATH}/${details.uid}` };
-    const { result, merge } = await this.resultFor(details, accountId);
+    const resume = `${INTERACTION_PATH}/${details.uid}`;
+    if (!signedIn) return { resume, again: false };
+    const maxAge = details.params.max_age;
+    if (!webSessionVouches(maxAge === undefined ? undefined : Number(maxAge), signedIn.sessionAt, this.now())) return { resume, again: true };
+    const { result, merge } = await this.resultFor(details, signedIn.accountId, Math.floor(signedIn.sessionAt / 1000));
     await this.provider.interactionFinished(req, res, result, { mergeWithLastSubmission: merge });
     return undefined;
   }

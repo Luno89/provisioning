@@ -2,7 +2,7 @@ import { Router, type Request } from 'express';
 import { randomUUID } from 'node:crypto';
 import { hashPassword, type Auth,
   asyncRoute, cookieNamed, generateOTP, inviteCodeHash, signInRefusedPage,
-  type AccessRevocations, type Database, type SecretKey, principalFrom, sessionView, type Principal, type UserMetadata, type OpenRoute, } from '../../platform/index.js';
+  type AccessRevocations, type Database, type HeldConfirmation, type SecretKey, principalFrom, sessionView, type Principal, type UserMetadata, type OpenRoute, } from '../../platform/index.js';
 import { v4 as uuidv4 } from 'uuid';
 import type { AuthService } from '../services/AuthService.js';
 import type { OwnerApiClients } from '../../instances/index.js';
@@ -12,7 +12,7 @@ import { emailProblem, normalEmail, signUpExpiry, signUpLive } from '../lib/sign
 import { codeHash } from '../lib/codes.js';
 import { takenAddressMail } from '../lib/password-reset.js';
 import type { OfferedProvider } from '../lib/sign-in-providers.js';
-import { confirmWith, twoFactorChangeFrom } from '../lib/second-factor.js';
+import { confirmHere, confirmWith, twoFactorChangeFrom } from '../lib/second-factor.js';
 import type { Devices } from './device.js';
 import { INTERACTION_GONE, PROVIDER_INTERACTION_COOKIE } from './interaction.js';
 
@@ -48,10 +48,12 @@ export function authRouter(deps: AuthRouterDeps): Router {
   const userOf = (req: Request): UserMetadata | undefined => (req as { user?: UserMetadata }).user;
   const bodyOf = (req: Request): Record<string, unknown> => (req.body ?? {}) as Record<string, unknown>;
   const place = { holdsAccounts: deps.accounts !== false };
-  const signedIn = (user: { id: string; email: string; twoFactorEnabled?: boolean | undefined; passwordHash?: string | undefined }, principal: Principal) => ({
+  const signedIn = (user: { id: string; email: string; twoFactorEnabled?: boolean | undefined; passwordHash?: string | undefined }, principal: Principal, held?: HeldConfirmation | undefined) => ({
     ...sessionView(user, principal, place),
     twoFactorEnabled: user.twoFactorEnabled === true,
-    ...(place.holdsAccounts ? { confirmWith: confirmWith(user), hasPassword: Boolean(user.passwordHash) } : {}),
+    confirmWith: confirmHere(user, place),
+    ...(place.holdsAccounts ? { hasPassword: Boolean(user.passwordHash) } : {}),
+    ...(!place.holdsAccounts && held && held.until > Date.now() ? { confirmedUntil: held.until } : {}),
   });
   const APP_URL = appUrl;
   const signUpMail = (email: string, taken: boolean | undefined, sentCode: string) => taken
@@ -141,7 +143,7 @@ export function authRouter(deps: AuthRouterDeps): Router {
       return res.status(401).json({ error: 'Not authenticated' });
     }
     res.json({
-      ...signedIn(user, principalFrom(req)),
+      ...signedIn(user, principalFrom(req), req.session?.confirmation),
       twoFactorPhone: user.twoFactorPhone,
       twoFactorPreferredMethod: user.twoFactorPreferredMethod,
       emailVerified: user.emailVerified,
@@ -184,7 +186,7 @@ export function authRouter(deps: AuthRouterDeps): Router {
     const method = preferredMethod ?? user.twoFactorPreferredMethod ?? 'email';
     const cannot = enabled ? authService.sendingProblem(method) : undefined;
     if (cannot) return res.status(400).json({ error: `Two-factor sign-in stays off: ${cannot}.` });
-    const refused = await devices.confirmed(req, user);
+    const refused = await devices.confirmed(req);
     if (refused) return res.status(refused.status).json({ error: refused.error });
 
     user.twoFactorEnabled = enabled;

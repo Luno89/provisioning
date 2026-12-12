@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { confirmWith, passwordChangeNeeds, proofFrom, twoFactorCodeId, twoFactorExpiry, twoFactorLive } from './second-factor.js';
+import { confirmHere, confirmWith, PROOF_ASKED, passwordChangeNeeds, proofFrom, twoFactorCodeId, twoFactorExpiry, twoFactorLive } from './second-factor.js';
 import { codeHash, sameCode } from './codes.js';
 
 const KEY = 'the-data-key-two-factor-codes-are-kept-with';
@@ -28,6 +28,14 @@ describe('what a risky change asks for', () => {
     expect(confirmWith({ twoFactorEnabled: true, passwordHash: 'h' })).toBe('two-factor');
     expect(confirmWith({ twoFactorEnabled: false, passwordHash: 'h' })).toBe('password');
     expect(confirmWith({ twoFactorEnabled: false })).toBe('email-code');
+  });
+
+  it('asks a fresh sign-in through root where accounts are not held, whatever the account, and says so', () => {
+    expect(confirmHere({ twoFactorEnabled: true, passwordHash: 'h' }, { holdsAccounts: false })).toBe('root-sign-in');
+    expect(confirmHere({ twoFactorEnabled: false }, { holdsAccounts: false })).toBe('root-sign-in');
+    expect(confirmHere({ twoFactorEnabled: false, passwordHash: 'h' }, { holdsAccounts: true })).toBe('password');
+    expect(confirmHere({ twoFactorEnabled: false }, { holdsAccounts: true })).toBe('email-code');
+    expect(PROOF_ASKED['root-sign-in']).toBe('Sign in again through root to do this; that sign-in counts once, for five minutes');
   });
 
   it('asks the current password to change it, and a code too with two-factor on or no password to give', () => {
