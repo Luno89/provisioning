@@ -12,7 +12,9 @@ import { blobHash } from './staged.js';
 
 export interface Position { line: number; column: number }
 export interface RanRange { start: Position; end: Position; count: number; fn?: string }
-export interface Ran { testFile: string; files: Record<string, RanRange[]>; hashes?: Record<string, string>; lock?: string; tags?: string[] }
+export interface Reached { programs: string[]; connected: boolean; listened: boolean }
+
+export interface Ran { testFile: string; files: Record<string, RanRange[]>; hashes?: Record<string, string>; lock?: string; tags?: string[]; reached?: Reached }
 
 interface V8Script { scriptId: string; url: string; functions: V8Function[] }
 interface MappedScript { own: string; map: TraceMap; starts: number[]; bundle: boolean }
@@ -52,15 +54,15 @@ export interface Collector {
   sample(label: string, out: string): Promise<void>;
 }
 
-export interface Collecting { dir: string; root: string; keep: (file: string) => boolean; shellTrace?: string; shellUnits?: string; chartTrace?: string; children?: string; lock?: string; tags?: string[] }
+export interface Collecting { dir: string; root: string; keep: (file: string) => boolean; shellTrace?: string; shellUnits?: string; chartTrace?: string; children?: string; lock?: string; tags?: string[]; reached?: () => Reached }
 
-function measured(root: string, label: string, files: Record<string, RanRange[]>, options: Pick<Collecting, 'lock' | 'tags'>): Ran {
+function measured(root: string, label: string, files: Record<string, RanRange[]>, options: Pick<Collecting, 'lock' | 'tags'>, reached?: Reached): Ran {
   const hashes: Record<string, string> = {};
   for (const file of [...Object.keys(files), label]) {
     const at = join(root, file);
     if (existsSync(at) && statSync(at).isFile()) hashes[file] = blobHash(readFileSync(at));
   }
-  return { testFile: label, files, hashes, ...(options.lock ? { lock: options.lock } : {}), ...(options.tags ? { tags: options.tags } : {}) };
+  return { testFile: label, files, hashes, ...(options.lock ? { lock: options.lock } : {}), ...(options.tags ? { tags: options.tags } : {}), ...(reached ? { reached } : {}) };
 }
 
 export async function startCollecting(options: Collecting): Promise<Collector> {
@@ -141,7 +143,7 @@ export async function startCollecting(options: Collecting): Promise<Collector> {
       for (const [file, ranges] of Object.entries(chartRan(options.chartTrace))) (files[file] ??= []).push(...ranges);
       rmSync(options.chartTrace, { force: true });
     }
-    writeRan(join(options.dir, out), measured(options.root, label, files, options));
+    writeRan(join(options.dir, out), measured(options.root, label, files, options, options.reached?.()));
     files = {};
     childrenRan(label, out);
     if (options.shellUnits) {

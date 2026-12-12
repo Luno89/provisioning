@@ -1,7 +1,7 @@
 import type { Layer, Run } from '@koala/coupling';
 import type { Ran } from './collect.js';
 import type { Graph } from './graph.js';
-import { layerOfRun, linkPaths, runsOf } from './v2.js';
+import { layerOfRun, linkPaths, pathTaken, runsOf } from './v2.js';
 
 export { blobHash } from './staged.js';
 
@@ -44,7 +44,7 @@ export function foldRuns(graph: Graph, staged: readonly StagedRun[], now: Hashes
       test: run.test,
       at: run.at,
       passed: run.passed,
-      layer: proven?.layer ?? layerOfRun({ testFile: run.test, files: {} }),
+      layer: proven?.layer ?? layerOfRun(pathTaken(run.test, run.parts)),
       ...(testHash ? { testHash } : {}),
       files,
       versions: Object.fromEntries(Object.entries(run.versions).filter(([module]) => modules.has(module))),

@@ -37,7 +37,7 @@ export function programOf(command: unknown, args: unknown): string {
   return args.includes('-c') && typeof script === 'string' ? programOf(script, undefined) : name;
 }
 
-const answeredByMsw = (socket: object): boolean => Object.getOwnPropertySymbols(socket).some((symbol) => symbol.description === 'kPatched');
+export const answeredByMsw = (socket: object): boolean => Object.getOwnPropertySymbols(socket).some((symbol) => symbol.description === 'kPatched');
 
 export function guardLayer(rules: Rules): void {
   const refused: string[] = [];

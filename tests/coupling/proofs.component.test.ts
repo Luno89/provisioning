@@ -43,7 +43,7 @@ describe('proofs from a real run of test files, one of them failing', () => {
     const proven = (file: string): string[] | undefined => judged.links.find((link) => link.id.startsWith(`${file}:`))?.provenAt;
 
     expect(failed).toEqual(['src/stock.test.ts']);
-    expect(kept.map((proof) => [proof.test, proof.passed, proof.layer])).toEqual([['src/order.test.ts', true, 'unit'], ['src/stock.test.ts', false, 'unit']]);
+    expect(kept.map((proof) => [proof.test, proof.passed, proof.layer])).toEqual([['src/order.test.ts', true, 'unit'], ['src/spawns.test.ts', true, 'component'], ['src/stock.test.ts', false, 'unit']]);
     expect(proven('src/order.ts')).toEqual(['unit']);
     expect(proven('src/stock.ts')).toEqual([]);
   });

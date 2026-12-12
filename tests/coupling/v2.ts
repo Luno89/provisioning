@@ -1,8 +1,7 @@
-import type { Codebase, Kind, Layer, Link, Run, Sharing } from '@koala/coupling';
+import { LAYERS, type Codebase, type Kind, type Layer, type Link, type Run, type Sharing } from '@koala/coupling';
 import type { Ran, RanRange } from './collect.js';
 import type { Edge, Graph, Unit } from './graph.js';
 import { judge, siteRan, unitsRanBy } from './join.js';
-import { STARTUP } from './live.js';
 import { areaOf } from './workspaces.js';
 
 const CROSS_PROCESS: ReadonlySet<Edge['through']> = new Set(['temporal', 'socket', 'http', 'env']);
@@ -55,8 +54,6 @@ export interface Context {
   failures?: Record<string, number>;
 }
 
-const NAMED = /\.(component|contract|dependency|container)\.test\.[a-z]+$/;
-const INTEGRATION = /\.integration\.test\.[a-z]+$/;
 
 export const ASSEMBLES = /^apps\/backend\/src\/[a-z-]+\/wiring\/[^/]+\.ts$|^apps\/(backend|local-agent)\/src\/index\.ts$|^apps\/local-agent\/src\/agent-work\.ts$/;
 
@@ -64,23 +61,23 @@ export const JUDGED_FROM = '8e1d039ee8a9291bcc868f26f385db2752918496';
 
 export const changedBase = (at: { shipped: string; startShipped: boolean }): string => (at.startShipped ? at.shipped : JUDGED_FROM);
 
-export const layerOf = (testFile: string): Layer => {
-  if (/-live\.ts$/.test(testFile) || testFile === STARTUP) return 'vm';
-  const named = NAMED.exec(testFile)?.[1];
-  if (named === 'dependency') return 'container';
-  if (named === 'component' || named === 'contract' || named === 'container') return named;
-  return INTEGRATION.test(testFile) ? 'component' : 'unit';
-};
-
 const REAL_THINGS = /(^|\/)testing\/(real-[^/]+|private-cluster|cluster-wide|root-services-world|containers?|temporal-test-env)\.ts$/;
 const CONTRACTS = /(^|\/)testing\/[^/]*contract\.ts$/;
 
+const REAL_PROGRAMS = /^(k3s|k3d|docker|kubectl|helm|terraform|temporal.*)$/;
+const isModuleRange = (range: RanRange): boolean => range.fn === '' && range.start.line === 1 && range.start.column === 1;
+
 const ranAny = (run: Ran, matching: RegExp): boolean =>
-  Object.entries(run.files).some(([file, ranges]) => matching.test(file) && ranges.some((range) => range.count > 0));
+  Object.entries(run.files).some(([file, ranges]) => matching.test(file) && ranges.some((range) => range.count > 0 && !isModuleRange(range)));
+
+const isLayer = (tag: string): tag is Layer => (LAYERS as readonly string[]).includes(tag);
 
 export function layerOfRun(run: Ran): Layer {
-  if (!INTEGRATION.test(run.testFile)) return layerOf(run.testFile);
-  if (ranAny(run, REAL_THINGS)) return 'container';
+  const named = run.tags?.find(isLayer);
+  if (named) return named;
+  const reached = run.reached;
+  if (ranAny(run, REAL_THINGS) || reached?.programs.some((program) => REAL_PROGRAMS.test(program))) return 'container';
+  if (!reached || (!reached.connected && !reached.listened && reached.programs.length === 0)) return 'unit';
   return ranAny(run, CONTRACTS) ? 'contract' : 'component';
 }
 
@@ -172,11 +169,13 @@ export function provenIn(graph: Graph, ran: readonly Ran[]): Map<string, Proven>
   return new Map([...links.keys()].map((test) => [test, { links: [...links.get(test)!], units: [...units.get(test)!].sort() }]));
 }
 
-function pathTaken(test: string, parts: readonly Ran[]): Ran {
+export function pathTaken(test: string, parts: readonly Ran[]): Ran {
   const files: Record<string, RanRange[]> = {};
   for (const part of parts) for (const [file, ranges] of Object.entries(part.files)) files[file] = [...(files[file] ?? []), ...ranges];
   const tags = [...new Set(parts.flatMap((part) => part.tags ?? []))];
-  return { testFile: test, files, ...(tags.length > 0 ? { tags } : {}) };
+  const reached = parts.flatMap((part) => (part.reached ? [part.reached] : []));
+  const together = reached.length === 0 ? {} : { reached: { programs: [...new Set(reached.flatMap((each) => each.programs))].sort(), connected: reached.some((each) => each.connected), listened: reached.some((each) => each.listened) } };
+  return { testFile: test, files, ...(tags.length > 0 ? { tags } : {}), ...together };
 }
 
 export function runsOf(graph: Graph, ran: readonly Ran[], taken: readonly Ran[] = ran): Run[] {

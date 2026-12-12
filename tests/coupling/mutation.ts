@@ -19,9 +19,12 @@ export const AREAS: Record<string, { workspace: string; report: string }> = {
 
 const JUDGED = new Set(['Killed', 'Survived', 'Timeout']);
 
-export function evidenceOf(report: MutationReport, layerOf: (testFile: string) => Layer): Evidence[] {
+export function evidenceOf(report: MutationReport, layerOf: (testFile: string) => Layer | undefined): Evidence[] {
   const layerOfTest = new Map<string, Layer>();
-  for (const [file, { tests }] of Object.entries(report.testFiles ?? {})) for (const test of tests) layerOfTest.set(test.id, layerOf(file));
+  for (const [file, { tests }] of Object.entries(report.testFiles ?? {})) {
+    const layer = layerOf(file);
+    if (layer) for (const test of tests) layerOfTest.set(test.id, layer);
+  }
   const evidence: Evidence[] = [];
   for (const { mutants } of Object.values(report.files)) {
     for (const mutant of mutants) {

@@ -23,7 +23,7 @@ const saveRun = (passed: boolean, hashes: Record<string, string> = NOW): StagedR
 });
 const storeRun = (passed: boolean): StagedRun => ({
   test: STORE_TEST, at: '2026-12-11T10:00:00.000Z', passed, versions: { mongodb: '6.12.0', yaml: '2.9.0' },
-  parts: [{ testFile: STORE_TEST, files: { [STORE]: [ran(1, 'store')] }, hashes: { [STORE]: 'c1', [STORE_TEST]: 'e1' } }],
+  parts: [{ testFile: STORE_TEST, files: { [STORE]: [ran(1, 'store')] }, hashes: { [STORE]: 'c1', [STORE_TEST]: 'e1' }, reached: { programs: [], connected: true, listened: false } }],
 });
 
 const proof = (over: Partial<KeptProof>): KeptProof => ({ test: SAVE_TEST, at: '2026-12-11T10:00:00.000Z', passed: true, layer: 'unit', testHash: 'd1', files: { [SAVE]: 'a1', [HELP]: 'b1' }, versions: {}, links: [`${SAVE}:2`], units: ['help', 'save'], ...over });

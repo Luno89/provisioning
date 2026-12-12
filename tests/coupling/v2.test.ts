@@ -1,9 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import type { Ran, RanRange } from './collect.js';
+import type { Ran, RanRange, Reached } from './collect.js';
 import type { Graph, Unit } from './graph.js';
 import { FAKE, HELP, ran, SAVE, SAVE_CALLS_HELP, site, STORE, STORE_INSERTS, unit } from './code-fixture.js';
-import { changedBase, changedLinesIn, codebaseOf, JUDGED_FROM, layerOf, layerOfRun, runsOf, SHARING, realFromOf, versionsIn } from './v2.js';
-import { STARTUP } from './live.js';
+import { changedBase, changedLinesIn, codebaseOf, JUDGED_FROM, layerOfRun, runsOf, SHARING, realFromOf, versionsIn } from './v2.js';
 
 const graph: Graph = {
   units: {
@@ -24,46 +23,47 @@ const graph: Graph = {
 };
 
 describe('Koala\'s code as the coupler sees it', () => {
-  it('names each test file\'s layer: unit, the test run\'s own real neighbours, and the live suites on the whole of Koala', () => {
-    expect(layerOf('apps/backend/src/projects/lib/help.test.ts')).toBe('unit');
-    expect(layerOf('apps/backend/src/projects/services/save.integration.test.ts')).toBe('component');
-    expect(layerOf('tests/v1-live.ts')).toBe('vm');
-    expect(layerOf(STARTUP)).toBe('vm');
+  const IT = 'apps/backend/src/x/y.integration.test.ts';
+  const UNIT = 'apps/backend/src/x/y.test.ts';
+  const NOTHING: Reached = { programs: [], connected: false, listened: false };
+  const run = (testFile: string, reached: Reached, ...helpers: string[]): Ran => ({ testFile, files: Object.fromEntries(helpers.map((file) => [file, [ran(1, 'helper')]])), reached });
+
+  it('places a test by the path it took, never by its file\'s name: one that reached nothing outside its process is unit, renamed or not', () => {
+    expect(layerOfRun(run(IT, NOTHING, 'apps/backend/src/platform/lib/settings.ts'))).toBe('unit');
+    expect(layerOfRun(run(UNIT, NOTHING, 'apps/backend/src/platform/lib/settings.ts'))).toBe('unit');
+    expect(layerOfRun(run('apps/backend/src/x/y.container.test.ts', NOTHING))).toBe('unit');
+    expect(layerOfRun(run('tests/v1-live.ts', NOTHING))).toBe('unit');
   });
 
-  it('names the layer a test file\'s own suffix says: component, contract or container', () => {
-    expect(layerOf('apps/backend/src/projects/services/save.component.test.ts')).toBe('component');
-    expect(layerOf('apps/backend/src/files/services/store.contract.test.ts')).toBe('contract');
-    expect(layerOf('apps/backend/src/clusters/services/access.container.test.ts')).toBe('container');
-    expect(layerOf('apps/frontend/src/features/x/Thing.component.test.tsx')).toBe('component');
+  it('places a test that started a program, opened a connection or listened as component, the run\'s own real neighbours', () => {
+    expect(layerOfRun(run(UNIT, { ...NOTHING, connected: true }))).toBe('component');
+    expect(layerOfRun(run(UNIT, { ...NOTHING, listened: true }))).toBe('component');
+    expect(layerOfRun(run(UNIT, { ...NOTHING, programs: ['git'] }))).toBe('component');
+    expect(layerOfRun(run(IT, { ...NOTHING, programs: ['git'] }))).toBe(layerOfRun(run(UNIT, { ...NOTHING, programs: ['git'] })));
   });
 
-  it('keeps a component, contract or container test at the layer its suffix names, whatever real things it ran', () => {
-    const run = (testFile: string, ...helpers: string[]): Ran => ({ testFile, files: Object.fromEntries(helpers.map((file) => [file, [ran(1, 'helper')]])) });
-
-    expect(layerOfRun(run('apps/backend/src/x/y.component.test.ts', 'apps/backend/src/infrastructure/testing/real-k3s.ts'))).toBe('component');
-    expect(layerOfRun(run('apps/backend/src/x/y.component.test.ts', 'apps/backend/src/files/testing/object-store-contract.ts'))).toBe('component');
-    expect(layerOfRun(run('apps/backend/src/x/y.contract.test.ts', 'apps/backend/src/infrastructure/testing/real-k3s.ts'))).toBe('contract');
-    expect(layerOfRun(run('apps/backend/src/x/y.container.test.ts', 'apps/backend/src/platform/lib/settings.ts'))).toBe('container');
+  it('places a test as container when it started real k3s, Docker, Terraform or Temporal, or ran a function of a real thing\'s helper', () => {
+    for (const program of ['k3s', 'docker', 'kubectl', 'helm', 'terraform', 'temporal']) expect(layerOfRun(run(UNIT, { ...NOTHING, programs: ['git', program] }))).toBe('container');
+    expect(layerOfRun(run(IT, { ...NOTHING, connected: true }, 'apps/backend/src/infrastructure/testing/real-k3s.ts'))).toBe('container');
+    expect(layerOfRun(run(IT, { ...NOTHING, connected: true }, 'apps/backend/src/platform/testing/root-services-world.ts'))).toBe('container');
+    expect(layerOfRun(run(IT, { ...NOTHING, connected: true }, 'packages/engine-core/testing/temporal-test-env.ts'))).toBe('container');
+    expect(layerOfRun({ testFile: IT, files: { 'apps/backend/src/infrastructure/testing/real-k3s.ts': [ran(0, 'helper'), { ...ran(1, ''), start: { line: 1, column: 1 }, end: { line: 1, column: 1 } }] }, reached: { ...NOTHING, connected: true } })).toBe('component');
   });
 
-  it('places an integration test by the real things it ran: a container when it started real k3s, MinIO, Gitea, compose or Temporal, a contract when it ran a shared contract suite, else component', () => {
-    const run = (testFile: string, ...helpers: string[]): Ran => ({ testFile, files: Object.fromEntries(helpers.map((file) => [file, [ran(1, 'helper')]])) });
-    const IT = 'apps/backend/src/x/y.integration.test.ts';
+  it('places a test as contract when it ran a shared contract suite against real pieces, and as unit when the suite held a fake in its own process', () => {
+    expect(layerOfRun(run(IT, { ...NOTHING, connected: true }, 'apps/backend/src/files/testing/object-store-contract.ts'))).toBe('contract');
+    expect(layerOfRun(run(UNIT, NOTHING, 'apps/backend/src/files/testing/object-store-contract.ts'))).toBe('unit');
+  });
 
-    expect(layerOfRun(run(IT, 'apps/backend/src/infrastructure/testing/real-k3s.ts'))).toBe('container');
-    expect(layerOfRun(run(IT, 'apps/backend/src/platform/testing/root-services-world.ts'))).toBe('container');
-    expect(layerOfRun(run(IT, 'packages/engine-core/testing/temporal-test-env.ts'))).toBe('container');
-    expect(layerOfRun(run(IT, 'apps/backend/src/files/testing/object-store-contract.ts'))).toBe('contract');
-    expect(layerOfRun(run(IT, 'apps/backend/src/platform/lib/settings.ts'))).toBe('component');
-    expect(layerOfRun(run('apps/backend/src/x/y.test.ts', 'apps/backend/src/files/testing/object-store-contract.ts'))).toBe('unit');
-    expect(layerOfRun({ testFile: IT, files: { 'apps/backend/src/infrastructure/testing/real-k3s.ts': [ran(0, 'helper')] } })).toBe('component');
+  it('takes the layer a run names itself, as the daily run names vm and a shell unit test names unit', () => {
+    expect(layerOfRun({ ...run('startup', { ...NOTHING, connected: true }), tags: ['vm'] })).toBe('vm');
+    expect(layerOfRun({ ...run('scripts/root-ready.bats', { ...NOTHING, programs: ['bash'] }), tags: ['unit'] })).toBe('unit');
   });
 
   it('keeps only code with behaviour, sorts each call into logic or composition, and says which test proved which call for real', () => {
     const runs: Ran[] = [
       { testFile: 'apps/backend/src/projects/services/save.test.ts', files: { [SAVE]: [ran(1, 'save')], [HELP]: [ran(1, 'help')], [FAKE]: [ran(1, 'fake')], [STORE]: [ran(0, 'store')] } },
-      { testFile: 'apps/backend/src/projects/services/save.integration.test.ts', files: { [SAVE]: [ran(1, 'save')], [STORE]: [ran(1, 'store')] } },
+      { testFile: 'apps/backend/src/projects/services/save.integration.test.ts', files: { [SAVE]: [ran(1, 'save')], [STORE]: [ran(1, 'store')] }, reached: { programs: [], connected: true, listened: false } },
     ];
 
     const codebase = codebaseOf(graph, runsOf(graph, runs), { changed: [HELP] });

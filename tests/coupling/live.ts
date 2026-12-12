@@ -172,7 +172,7 @@ export function convert(dir = LIVE, root = ROOT): number {
         files[path] = [...(files[path] ?? []), ...ranges];
       }
     }
-    const ran: Ran = { testFile: label, files };
+    const ran: Ran = { testFile: label, files, tags: ['vm'] };
     writeRan(join(runs, `${name}.json`), ran);
     written += 1;
   }
