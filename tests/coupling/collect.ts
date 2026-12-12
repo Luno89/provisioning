@@ -6,7 +6,7 @@ import { TraceMap, type SourceMapInput } from '@jridgewell/trace-mapping';
 import { mappedFunctions, type MappedRange, type V8Function } from './mapped.js';
 import { ranIn, type RawCoverage } from './live.js';
 import { chartRan } from './chart-trace.js';
-import { shellRan } from './shell-trace.js';
+import { shellRan, shellUnitRuns } from './shell-trace.js';
 import { writeRan } from './ran-record.js';
 
 export interface Position { line: number; column: number }
@@ -51,7 +51,7 @@ export interface Collector {
   sample(label: string, out: string): Promise<void>;
 }
 
-export async function startCollecting(options: { dir: string; root: string; keep: (file: string) => boolean; shellTrace?: string; chartTrace?: string; children?: string }): Promise<Collector> {
+export async function startCollecting(options: { dir: string; root: string; keep: (file: string) => boolean; shellTrace?: string; shellUnits?: string; chartTrace?: string; children?: string }): Promise<Collector> {
   const session = new Session();
   session.connect();
   await session.post('Profiler.enable');
@@ -132,6 +132,10 @@ export async function startCollecting(options: { dir: string; root: string; keep
     writeRan(join(options.dir, out), { testFile: label, files });
     files = {};
     childrenRan(label, out);
+    if (options.shellUnits) {
+      for (const unit of shellUnitRuns(options.shellUnits, options.root)) writeRan(join(options.dir, `${unit.testFile.replace(/[^A-Za-z0-9.-]+/g, '_')}.${process.pid}.json`), unit);
+      rmSync(options.shellUnits, { recursive: true, force: true });
+    }
   };
   return {
     childEnv,

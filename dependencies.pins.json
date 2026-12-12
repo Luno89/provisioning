@@ -83,6 +83,54 @@
     },
     {
       "kind": "binary",
+      "name": "bats-core",
+      "version": "1.14.0",
+      "sha256": "bb537b70b15b732f6d8827dd6578e3d8ce166636ce1f18ea9a074184fcce9177",
+      "source": "https://github.com/bats-core/bats-core/archive/refs/tags/v1.14.0.tar.gz",
+      "fetch": "tree:bats-core-1.14.0/bin/bats",
+      "ciTool": true,
+      "usedIn": [
+        "scripts/ci-tools.sh",
+        "tests/lib/shell-units.ts"
+      ],
+      "github": "bats-core/bats-core",
+      "released": "2026-07-21T19:55:47Z",
+      "where": "the unit layer's runner of the scripts' *.bats tests"
+    },
+    {
+      "kind": "binary",
+      "name": "bats-support",
+      "version": "0.3.0",
+      "sha256": "7815237aafeb42ddcc1b8c698fc5808026d33317d8701d5ec2396e9634e2918f",
+      "source": "https://github.com/bats-core/bats-support/archive/refs/tags/v0.3.0.tar.gz",
+      "fetch": "library:bats-support-0.3.0/load.bash",
+      "ciTool": true,
+      "usedIn": [
+        "scripts/ci-tools.sh",
+        "tests/lib/shell-units.ts"
+      ],
+      "github": "bats-core/bats-support",
+      "released": "2022-03-04T06:37:48Z",
+      "where": "bats-assert's output helpers, loaded by every *.bats test"
+    },
+    {
+      "kind": "binary",
+      "name": "bats-assert",
+      "version": "2.2.4",
+      "sha256": "e305df20c4c36cba4570e10f1cd824efb1ae71d88b5ef474550781ebee04192f",
+      "source": "https://github.com/bats-core/bats-assert/archive/refs/tags/v2.2.4.tar.gz",
+      "fetch": "library:bats-assert-2.2.4/load.bash",
+      "ciTool": true,
+      "usedIn": [
+        "scripts/ci-tools.sh",
+        "tests/lib/shell-units.ts"
+      ],
+      "github": "bats-core/bats-assert",
+      "released": "2025-10-14T09:04:51Z",
+      "where": "the assertions every *.bats test makes"
+    },
+    {
+      "kind": "binary",
       "name": "opengrep",
       "version": "1.30.2",
       "sha256": "a66aa3278457f02b287b985a45b6762aebcaba5000f2689245fd1ed86d1456c7",

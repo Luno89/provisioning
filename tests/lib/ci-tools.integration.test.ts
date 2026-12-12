@@ -1,6 +1,7 @@
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { copyFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer, type Server, type ServerResponse } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -17,15 +18,14 @@ afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 });
 
-async function aRepoPinning(url: string): Promise<string> {
+async function aRepoPinning(url: string, pinned: { sha256: string; fetch: string } = { sha256: createHash('sha256').update(TOOL).digest('hex'), fetch: 'binary' }): Promise<string> {
   const repo = await mkdtemp(join(tmpdir(), 'ci-tools-'));
   cleanups.push(() => rm(repo, { recursive: true, force: true }));
   await mkdir(join(repo, 'scripts', 'lib'), { recursive: true });
   await copyFile(join(SCRIPTS, 'ci-tools.sh'), join(repo, 'scripts', 'ci-tools.sh'));
   await copyFile(join(SCRIPTS, 'lib', 'fetched.sh'), join(repo, 'scripts', 'lib', 'fetched.sh'));
   await copyFile(join(SCRIPTS, 'pin.mjs'), join(repo, 'scripts', 'pin.mjs'));
-  const sha256 = createHash('sha256').update(TOOL).digest('hex');
-  await writeFile(join(repo, 'dependencies.pins.json'), JSON.stringify({ components: [{ name: 'the-tool', version: '1.0.0', sha256, source: url, fetch: 'binary', ciTool: true }] }));
+  await writeFile(join(repo, 'dependencies.pins.json'), JSON.stringify({ components: [{ name: 'the-tool', version: '1.0.0', sha256: pinned.sha256, source: url, fetch: pinned.fetch, ciTool: true }] }));
   await run('git', ['init', '-q', repo]);
   return repo;
 }
@@ -71,7 +71,40 @@ function aCaller(repo: string): { child: ChildProcess; ended: Promise<{ code: nu
   return { child, ended: new Promise((done) => child.on('exit', (code) => done({ code, out: out.trim(), err }))) };
 }
 
+async function aServerOf(body: Buffer): Promise<string> {
+  const server: Server = createServer((_request, response) => { response.end(body); });
+  cleanups.push(() => new Promise((done) => { server.closeAllConnections(); server.close(() => done()); }));
+  return new Promise((done) => server.listen(0, '127.0.0.1', () => done(`http://127.0.0.1:${(server.address() as { port: number }).port}/the-library.tar.gz`)));
+}
+
+async function aLibraryTarball(): Promise<Buffer> {
+  const folder = await mkdtemp(join(tmpdir(), 'ci-tools-library-'));
+  cleanups.push(() => rm(folder, { recursive: true, force: true }));
+  await mkdir(join(folder, 'the-library-1.0.0'));
+  await writeFile(join(folder, 'the-library-1.0.0', 'load.bash'), 'the_library_loaded=1\n');
+  await run('tar', ['-czf', join(folder, 'the-library.tar.gz'), '-C', folder, 'the-library-1.0.0']);
+  return readFile(join(folder, 'the-library.tar.gz'));
+}
+
 describe('fetching a pinned test tool', () => {
+  it('unpacks a pinned library, which is a file to load rather than a program, and prints where its file is', async () => {
+    const tarball = await aLibraryTarball();
+    const repo = await aRepoPinning(await aServerOf(tarball), { sha256: createHash('sha256').update(tarball).digest('hex'), fetch: 'library:the-library-1.0.0/load.bash' });
+    const result = await aCaller(repo).ended;
+    const path = join(repo, '.ci-tools', 'the-tool-1.0.0', 'the-library-1.0.0', 'load.bash');
+    expect(result, result.err).toMatchObject({ code: 0, out: path });
+    expect(await readFile(path, 'utf8')).toBe('the_library_loaded=1\n');
+  });
+
+  it('refuses a library whose download is not the one pinned, unpacking nothing', async () => {
+    const tarball = await aLibraryTarball();
+    const repo = await aRepoPinning(await aServerOf(tarball), { sha256: '0'.repeat(64), fetch: 'library:the-library-1.0.0/load.bash' });
+    const result = await aCaller(repo).ended;
+    expect(result.code).toBe(1);
+    expect(result.err).toContain('the-tool 1.0.0 does not match its pinned checksum');
+    expect(existsSync(join(repo, '.ci-tools', 'the-tool-1.0.0'))).toBe(false);
+  });
+
   it('downloads it once when several test files ask for it at the same time, and every one of them gets a tool that runs', async () => {
     const server = await aServerHoldingTheFirstDownload();
     const repo = await aRepoPinning(server.url);

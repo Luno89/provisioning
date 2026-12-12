@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { commitVerdict, editVerdict, kindOf, runsFrom, siblingTests, vitestOf, type CommitFacts, type GateState } from './tdd-gate.js';
+import { commitVerdict, editVerdict, kindOf, runnable, runsFrom, siblingTests, vitestOf, type CommitFacts, type GateState } from './tdd-gate.js';
 
 const HEAD = 'abc123';
 
@@ -11,7 +11,7 @@ describe('what counts as source, a test, or neither', () => {
   });
 
   it('knows a test file and the helpers tests are built from', () => {
-    for (const path of ['apps/backend/src/machines/services/KoalaInstalls.test.ts', 'apps/backend/src/machines/wiring/sides.integration.test.ts', 'apps/backend/src/workflows/StoredFilesWorkflow.real-temporal.test.ts', 'apps/frontend/src/features/machines/components/MyMachines.test.tsx', 'apps/backend/src/machines/testing/wiring-world.ts', 'apps/frontend/src/test/backend/machines.ts', 'tests/coupling/fixture-temporal/workflows.ts', 'tests/restore-live.ts']) {
+    for (const path of ['apps/backend/src/machines/services/KoalaInstalls.test.ts', 'apps/backend/src/machines/wiring/sides.integration.test.ts', 'apps/backend/src/workflows/StoredFilesWorkflow.real-temporal.test.ts', 'apps/frontend/src/features/machines/components/MyMachines.test.tsx', 'apps/backend/src/machines/testing/wiring-world.ts', 'apps/frontend/src/test/backend/machines.ts', 'tests/coupling/fixture-temporal/workflows.ts', 'tests/restore-live.ts', 'scripts/root-node/tests/root-ready.bats', 'scripts/machine/tests/machine.bats']) {
       expect(kindOf(path), path).toBe('test');
     }
   });
@@ -134,5 +134,14 @@ describe('where a test is run from', () => {
     expect(runsFrom('apps/local-agent/src/join/steps/service.test.ts')).toEqual({ workspace: 'apps/local-agent', file: 'src/join/steps/service.test.ts' });
     expect(runsFrom('packages/engine-core/src/run.test.ts')).toEqual({ workspace: 'packages/engine-core', file: 'src/run.test.ts' });
     expect(runsFrom('scripts/sum.test.ts')).toEqual({ workspace: '.', file: 'scripts/sum.test.ts' });
+  });
+
+  it('runs vitest files and the scripts\' bats files, and nothing else', () => {
+    for (const path of ['tests/lib/x.test.ts', 'apps/backend/src/a.integration.test.ts', 'apps/backend/src/b.real-temporal.test.ts', 'apps/frontend/src/C.test.tsx', 'scripts/root-node/tests/root-ready.bats']) expect(runnable(path), path).toBe(true);
+    for (const path of ['tests/lib/x.ts', 'scripts/root-node/root-ready.sh', 'scripts/testing/unit.bash', 'tests/coupling/fixture-shell/scripts/tests/decide.bats']) expect(runnable(path), path).toBe(false);
+  });
+
+  it('runs a script\'s bats tests through the unit layer\'s runner of them, from the backend', () => {
+    expect(runsFrom('scripts/root-node/tests/root-ready.bats')).toEqual({ workspace: 'apps/backend', file: '../../tests/lib/scripts-bats.test.ts' });
   });
 });

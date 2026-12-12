@@ -8,6 +8,7 @@ export default defineConfig({
   test: {
     reporters: REPORTERS,
     projects: [
+      { extends: true, test: { name: 'unit', ...timeLimits('unit'), include: ['*.unit.fixture.ts'], setupFiles: [guard('unit')] } },
       { extends: true, test: { name: 'component', ...timeLimits('component'), include: ['*.component.fixture.ts', 'promisifies-exec-file.fixture.ts'], setupFiles: [guard('component')] } },
       { extends: true, test: { name: 'container', ...timeLimits('container'), include: ['*.container.fixture.ts'], setupFiles: [guard('container')] } },
       { extends: true, test: { name: 'integration', ...timeLimits('integration'), include: ['*.dependency.fixture.ts', 'promisifies-exec-file.fixture.ts'], setupFiles: [fileURLToPath(new URL('../own-dependencies.ts', import.meta.url))] } },
