@@ -52,15 +52,43 @@ const sameVersion = (link: Link, run: Run, versions: Record<string, string> | un
   return today === undefined || run.versions?.[service] === today;
 };
 
-const stillTrue = (link: Link, run: Run): boolean => {
-  const expired = new Set(run.expired ?? []);
-  return !expired.has(link.from) && !link.to.some((id) => expired.has(id));
+const stillTrue = (link: Link, expired: ReadonlySet<string>): boolean => !expired.has(link.from) && !link.to.some((id) => expired.has(id));
+
+const provesHeld = (link: Link, run: Run, expired: ReadonlySet<string>, versions: Record<string, string> | undefined): boolean =>
+  stillTrue(link, expired)
+  && (link.kind !== 'dependency' || (atOrAbove(run.layer, link.realFrom ?? REAL_FROM) && sameVersion(link, run, versions)));
+
+function provingRuns(codebase: Codebase): (link: Link) => Run[] {
+  const including = new Map<string, Run[]>();
+  const expiredOf = new Map<Run, ReadonlySet<string>>();
+  for (const run of codebase.runs) {
+    expiredOf.set(run, new Set(run.expired ?? []));
+    for (const id of new Set(run.links)) {
+      const runs = including.get(id);
+      if (runs) runs.push(run);
+      else including.set(id, [run]);
+    }
+  }
+  return (link) => (including.get(link.id) ?? []).filter((run) => provesHeld(link, run, expiredOf.get(run)!, codebase.versions));
+}
+
+const siblingKey = (link: Link): string | undefined => {
+  if (link.kind === 'dependency') return link.path ? `dependency ${link.path[0] ?? ''}` : undefined;
+  if (link.kind === 'composition') return link.to.length > 0 ? `composition ${JSON.stringify([...link.to].sort())}` : undefined;
+  return undefined;
 };
 
-const proves = (link: Link, run: Run, versions: Record<string, string> | undefined): boolean =>
-  run.links.includes(link.id)
-  && stillTrue(link, run)
-  && (link.kind !== 'dependency' || (atOrAbove(run.layer, link.realFrom ?? REAL_FROM) && sameVersion(link, run, versions)));
+function siblingsBy(proven: readonly JudgedLink[]): (link: Link) => readonly JudgedLink[] {
+  const byKey = new Map<string, JudgedLink[]>();
+  for (const link of proven) {
+    const key = siblingKey(link);
+    if (key === undefined) continue;
+    const group = byKey.get(key);
+    if (group) group.push(link);
+    else byKey.set(key, [link]);
+  }
+  return (link) => { const key = siblingKey(link); return key === undefined ? [] : byKey.get(key) ?? []; };
+}
 
 const confidenceOf = (layers: readonly Layer[], weights: Weights): number =>
   1 - layers.reduce((left, layer) => left * (1 - weights[layer]), 1);
@@ -128,14 +156,15 @@ export function judge(codebase: Codebase, weights: Weights, sharing: SharingByKi
   const faults = codebase.history?.faults ?? {};
   const fileOf = new Map(codebase.units.map((unit) => [unit.id, unit.file]));
   const weight = (unit: string): number => (1 + Math.log2(1 + (changes[unit] ?? 0))) * (1 + (failures[unit] ?? 0)) * (1 + (faults[fileOf.get(unit) ?? ''] ?? 0));
+  const provingOf = provingRuns(codebase);
   const direct: JudgedLink[] = codebase.links.map((link) => {
-    const proving = codebase.runs.filter((run) => proves(link, run, codebase.versions));
+    const proving = provingOf(link);
     const provenAt = LAYERS.filter((layer) => proving.some((run) => run.layer === layer));
     return { ...link, provenAt, provenBy: [...new Set(proving.map((run) => run.test))].sort(), confidence: confidenceOf(provenAt, weights), risk: 0 };
   });
-  const proven = direct.filter((link) => link.confidence > 0);
+  const siblingsOf = siblingsBy(direct.filter((link) => link.confidence > 0));
   const links = direct.map((link): JudgedLink => {
-    const borrowed = link.confidence === 0 ? lent(link, proven, sharing) : undefined;
+    const borrowed = link.confidence === 0 ? lent(link, siblingsOf(link), sharing) : undefined;
     const confidence = borrowed?.confidence ?? link.confidence;
     return { ...link, confidence, risk: (1 - confidence) * weight(link.from), ...(borrowed ? { sharedFrom: borrowed.from } : {}) };
   });

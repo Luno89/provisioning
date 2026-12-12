@@ -2,7 +2,7 @@ import { FAILURES_FILE, ledgerCheckout } from '../lib/audits.js';
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { judge, learnedWeights, type Codebase, type Judgement, type Learned, type Run, type Weights } from '@koala/coupling';
+import { judge, learnedWeights, type Codebase, type Judgement, type Learned, type Run, type Score, type Weights } from '@koala/coupling';
 import { HASHED_PATHS, proofStore } from './artifacts.js';
 import { fileHashes } from './impact.js';
 import { keepProofs, proofsIn, stagedIn } from './proof-store.js';
@@ -33,13 +33,48 @@ export interface Judging {
   tested: ReturnType<typeof backtest>;
 }
 
-export function judgeRepo(root: string, changed: () => Changed, say: (line: string) => void): Judging {
+export interface Evidence {
+  runs: Run[];
+  churn: Record<string, number>;
+  failures: Record<string, number>;
+  unchecked: Record<string, Unchecked>;
+  scores: Record<string, Score>;
+  versions: Record<string, string>;
+  faults: KnownFault[];
+  mutationRuns: KeptRun[];
+}
+
+export const NO_EVIDENCE: Evidence = { runs: [], churn: {}, failures: {}, unchecked: {}, scores: {}, versions: {}, faults: [], mutationRuns: [] };
+
+export function judgeWith(graph: Graph, evidence: Evidence, asked: Changed): Judging {
+  const dependencyCalls = graph.edges.filter((edge) => edge.through === 'dependency');
+  const modules = new Set(dependencyCalls.flatMap((edge) => edge.path?.slice(0, 1) ?? []));
+  const codebase: Codebase = { ...codebaseOf(graph, evidence.runs, {
+    ...('lines' in asked ? asked.lines : { changed: [] }),
+    versions: Object.fromEntries(Object.entries(evidence.versions).filter(([module]) => modules.has(module))),
+    churn: evidence.churn,
+    failures: evidence.failures,
+  }), unchecked: evidence.unchecked, scores: evidence.scores };
+  if ('units' in asked) codebase.changed = [...asked.units].sort();
+  const faultsByFile: Record<string, number> = {};
+  for (const fault of evidence.faults) faultsByFile[fault.file] = (faultsByFile[fault.file] ?? 0) + 1;
+  codebase.history = { ...codebase.history, faults: faultsByFile };
+  const faultsFound = backtest(judge(codebase, STARTING, SHARED), evidence.faults);
+  const learned = learnedWeights(STARTING, [...evidenceFrom(evidence.mutationRuns, Date.now()), ...faultEvidence(faultsFound)], { strength: 10, halfLife: 30 });
+  const judged = judge(codebase, learned.weights, SHARED);
+  return { graph, dependencyCalls, codebase, judged, weights: learned.weights, learned, mutationRuns: evidence.mutationRuns.length, tested: backtest(judged, evidence.faults) };
+}
+
+export const judgingGraph = (root: string): Graph => builtGraph(root, WORKSPACES, { withinFiles: true }).graph;
+
+export function judgeRepo(root: string, changed: () => Changed, say: (line: string) => void, graph: Graph = judgingGraph(root)): Judging {
+  return judgeWith(graph, evidenceIn(root, graph, say), changed());
+}
+
+export function evidenceIn(root: string, graph: Graph, say: (line: string) => void): Evidence {
   const git = (args: readonly string[]): string => execFileSync('git', args, { cwd: root, encoding: 'utf8', maxBuffer: 512 * 1024 * 1024 });
   const evidence = join(root, 'tests', 'coupling', 'evidence.json');
   const mutationRuns = existsSync(evidence) ? JSON.parse(readFileSync(evidence, 'utf8')) as KeptRun[] : [];
-  const graph = builtGraph(root, WORKSPACES, { withinFiles: true }).graph;
-  const dependencyCalls = graph.edges.filter((edge) => edge.through === 'dependency');
-  const modules = [...new Set(dependencyCalls.flatMap((edge) => edge.path?.slice(0, 1) ?? []))].sort();
 
   const now = fileHashes(root, HASHED_PATHS);
   const staging = stagedIn(STAGED);
@@ -61,7 +96,7 @@ export function judgeRepo(root: string, changed: () => Changed, say: (line: stri
   const failures = Object.fromEntries(Object.entries(failedAt).map(([test, times]) => [test, times.length]));
 
   const unchecked: Record<string, Unchecked> = {};
-  const scores: Record<string, { caught: number; missed: number }> = {};
+  const scores: Record<string, Score> = {};
   for (const { workspace, report } of Object.values(AREAS)) {
     const at = join(root, report);
     if (!existsSync(at)) continue;
@@ -69,20 +104,14 @@ export function judgeRepo(root: string, changed: () => Changed, say: (line: stri
     Object.assign(unchecked, survivorsIn(run, workspace, Object.values(graph.units)));
     Object.assign(scores, scoresIn(run, workspace, Object.values(graph.units)));
   }
-  const asked = changed();
-  const codebase: Codebase = { ...codebaseOf(graph, runs, {
-    ...('lines' in asked ? asked.lines : { changed: [] }),
-    versions: Object.fromEntries(Object.entries(versionsOf(readFileSync(join(root, 'package-lock.json'), 'utf8'), readFileSync(join(root, 'dependencies.pins.json'), 'utf8'))).filter(([module]) => modules.includes(module))),
+  return {
+    runs,
     churn,
     failures,
-  }), unchecked, scores };
-  if ('units' in asked) codebase.changed = [...asked.units].sort();
-  const faults = JSON.parse(readFileSync(join(root, 'tests', 'coupling', 'faults.json'), 'utf8')) as KnownFault[];
-  const faultsByFile: Record<string, number> = {};
-  for (const fault of faults) faultsByFile[fault.file] = (faultsByFile[fault.file] ?? 0) + 1;
-  codebase.history = { ...codebase.history, faults: faultsByFile };
-  const faultsFound = backtest(judge(codebase, STARTING, SHARED), faults);
-  const learned = learnedWeights(STARTING, [...evidenceFrom(mutationRuns, Date.now()), ...faultEvidence(faultsFound)], { strength: 10, halfLife: 30 });
-  const judged = judge(codebase, learned.weights, SHARED);
-  return { graph, dependencyCalls, codebase, judged, weights: learned.weights, learned, mutationRuns: mutationRuns.length, tested: backtest(judged, faults) };
+    unchecked,
+    scores,
+    versions: versionsOf(readFileSync(join(root, 'package-lock.json'), 'utf8'), readFileSync(join(root, 'dependencies.pins.json'), 'utf8')),
+    faults: JSON.parse(readFileSync(join(root, 'tests', 'coupling', 'faults.json'), 'utf8')) as KnownFault[],
+    mutationRuns,
+  };
 }

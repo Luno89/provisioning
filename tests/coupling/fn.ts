@@ -1,5 +1,55 @@
 import { basename } from 'node:path';
+import { functionReportOf } from '@koala/coupling';
 import type { Graph, Unit } from './graph.js';
+import { testsReaching } from './impact.js';
+import type { Judging } from './judging.js';
+
+export const USAGE = 'npm run coupling:fn -- <file>#<function> [more…] [--no-run]';
+
+export interface ScanWorld {
+  graph: (withTests: boolean) => Graph;
+  tests: () => string[];
+  run: (tests: readonly string[]) => Promise<boolean>;
+  judge: (units: string[]) => Pick<Judging, 'judged' | 'codebase'>;
+  say: (line: string) => void;
+}
+
+export async function scan(args: readonly string[], world: ScanWorld): Promise<number> {
+  const noRun = args.includes('--no-run');
+  const unknown = args.filter((arg) => arg.startsWith('--') && arg !== '--no-run');
+  const asked = args.filter((arg) => !arg.startsWith('--'));
+  if (unknown.length > 0 || asked.length === 0) {
+    world.say(unknown.length > 0 ? `${unknown.join(', ')}: not an option of ${USAGE}` : USAGE);
+    return 1;
+  }
+  const graph = world.graph(!noRun);
+  const named = functionsNamed(graph, asked);
+  for (const missing of named.missing) {
+    world.say(`${missing.asked}: ${missing.why}`);
+    if (missing.near.length > 0) world.say(`  nearest: ${missing.near.join(', ')}`);
+  }
+  if (named.missing.length > 0) return 1;
+  const ids = named.found.flatMap((found) => found.units.map((unit) => unit.id));
+  let passed = true;
+  if (noRun) world.say('--no-run: judged from the proofs kept from earlier runs only');
+  else {
+    const tests = testsReaching(graph, ids, world.tests());
+    world.say(tests.length > 0 ? `references reach ${tests.length} test files, which run: ${tests.join(', ')}` : 'references reach no test file, so nothing runs');
+    if (tests.length > 0) passed = await world.run(tests);
+  }
+  const { judged, codebase } = world.judge(ids);
+  const judgedIds = new Set(judged.functions.map((unit) => unit.id));
+  let refused = false;
+  for (const unit of named.found.flatMap((found) => found.units)) {
+    if (!judgedIds.has(unit.id)) {
+      world.say(`${unit.file}:${unit.line} ${unit.name}\n  not judged: the coupler judges only code with behaviour outside tests`);
+      continue;
+    }
+    world.say(functionReportOf(judged, codebase.runs, unit.id));
+    refused ||= judged.blocking.some((blocked) => blocked.id === unit.id);
+  }
+  return refused || !passed ? 1 : 0;
+}
 
 export interface Found { asked: string; units: Unit[] }
 

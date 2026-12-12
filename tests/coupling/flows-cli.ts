@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { commitOf, OUT, ROOT } from './artifacts.js';
 import { CONCEPTS } from './concepts.js';
-import { conceptIndex, flowDiff, flowFrom, mermaidOf, snapshotOf, touchesIn, type FlowSpec, type Snapshot } from './flows.js';
+import { conceptIndex, flowDiff, flowFrom, goneEntriesOf, mermaidOf, snapshotOf, touchesIn, type FlowSpec, type Snapshot } from './flows.js';
 import { changesText, flowsPage } from './flows-page.js';
 import { repoGraph } from './repo-graph.js';
 import { WORKSPACES } from './workspaces.js';
@@ -40,5 +40,7 @@ for (const flow of flows) {
 for (const [concept, implementations] of Object.entries(snapshot.concepts)) console.log(`${concept}: ${implementations.length} functions`);
 if (changes) console.log(`\n${changesText(changes)}`);
 console.log(`\nwritten to ${out}`);
+const gone = goneEntriesOf(graph, flows);
+if (gone.length > 0) console.log(`\n${gone.join('\n')}\npoint each at the function that now holds its part of the flow`);
 const missing = flows.filter((flow) => flow.missing.length > 0 || flow.endings.some((ending) => ending.missing.length > 0 || ending.meets.length === 0));
 if (missing.length > 0) process.exitCode = 1;

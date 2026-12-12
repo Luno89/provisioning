@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { existsSync, readFileSync } from 'node:fs';
 import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
@@ -11,7 +12,8 @@ import { scratch } from '../../testing/scratch.js';
 import { portToHandOn } from '@koala/engine-core/testing/ports';
 import { sharedTmp } from '@koala/engine-core/testing/shared';
 import { testMongoPlace } from '../../testing/mongo-place.js';
-import { RUN_VARIABLE, statOf } from '../run.js';
+import { RUN_VARIABLE, runOfEnv, statOf } from '../run.js';
+import { strayActions } from '../../testing/leftovers.js';
 import { mongoClientFor } from './client.js';
 import { mongo, MONGO_OWN_DATABASES, MONGO_PROCESS_CACHE_GB, mongodRuns, mongoHolderOf, mongoProcess, mongoProcessStep, type MongoPlace } from './mongo.js';
 
@@ -63,6 +65,8 @@ dependencyContract(mongo, {
   ports: (place) => [Number(place.port)],
   left: (place) => existsSync(place.dbPath),
 });
+
+const ANOTHER_CHECKOUT = sharedTmp();
 
 describe('Mongo run as a process for a test layer, by the step root\'s Mongo is', () => {
   it('keeps its cache to a quarter of a gigabyte, so many test runs fit on one computer beside each other', async () => {
@@ -189,7 +193,7 @@ describe('Mongo run as a process for a test layer, by the step root\'s Mongo is'
 
   it('never signals a mongod holding its folder for another test run that is live, and says whose it is', async () => {
     const init = await statOf(1);
-    const { place, held } = await holderFor(join(await folder(), 'mongo'), `1:${init!.started}:/another/checkout`);
+    const { place, held } = await holderFor(join(await folder(), 'mongo'), `1:${init!.started}:${ANOTHER_CHECKOUT}`);
     try {
       await expect(mongo.step(place).remove({ commands: localCommands(process.env) }, { line: () => undefined })).rejects.toThrow(`mongod ${held.pid} holds ${place.dbPath} for test run 1, which is live, so it is not this run's to stop`);
       expect(await mongodRuns(held.pid!)).toBe(true);
@@ -198,8 +202,22 @@ describe('Mongo run as a process for a test layer, by the step root\'s Mongo is'
     }
   });
 
+  it('holds its folders for another checkout that exists, so another run\'s sweep never takes its holders for a gone checkout\'s', async () => {
+    const init = await statOf(1);
+    for (const run of [`1:${init!.started}:${ANOTHER_CHECKOUT}`, `${2 ** 22 + 1}:1:${ANOTHER_CHECKOUT}`]) {
+      const { held } = await holderFor(join(await folder(), 'mongo'), run);
+      try {
+        await once(held, 'spawn');
+        const strays = await strayActions(runOfEnv(process.env, sharedTmp()), {}, { commands: localCommands(process.env) });
+        expect(strays.map((stray) => stray.id)).not.toContain(`stray-process-${held.pid}`);
+      } finally {
+        held.kill('SIGKILL');
+      }
+    }
+  });
+
   it('stops a mongod holding its folder for a test run that is gone', async () => {
-    await removedStopping(await holderFor(join(await folder(), 'mongo'), `${2 ** 22 + 1}:1:/another/checkout`));
+    await removedStopping(await holderFor(join(await folder(), 'mongo'), `${2 ** 22 + 1}:1:${ANOTHER_CHECKOUT}`));
   });
 
   it('stops a mongod that carries no run when the folder it holds is a gone run\'s', async () => {
@@ -221,7 +239,7 @@ describe('Mongo run as a process for a test layer, by the step root\'s Mongo is'
   });
 
   it('waits for a holder to end through util-linux waitpid, and refuses naming it when it is not installed', async () => {
-    const { place, held } = await holderFor(join(await folder(), 'mongo'), `${2 ** 22 + 5}:1:/another/checkout`);
+    const { place, held } = await holderFor(join(await folder(), 'mongo'), `${2 ** 22 + 5}:1:${ANOTHER_CHECKOUT}`);
     const bin = join(await folder(), 'bin');
     await mkdir(bin);
     const path = process.env.PATH;

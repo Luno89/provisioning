@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Concept } from './concepts.js';
 import type { Edge, Graph, Unit } from './graph.js';
-import { byFile, conceptIndex, enclosingUnits, flowDiff, flowFrom, mermaidOf, snapshotOf, touchesIn, type FlowSpec, type Snapshot } from './flows.js';
+import { byFile, conceptIndex, enclosingUnits, flowDiff, flowFrom, goneEntriesOf, mermaidOf, snapshotOf, touchesIn, type FlowSpec, type Snapshot } from './flows.js';
 import { UNNAMED } from './record-access.js';
 
 const SOURCES: Record<string, string> = {
@@ -109,6 +109,15 @@ describe('a flow from where the browser starts it', () => {
 
   it('says which entries it could not find', () => {
     expect(flowFrom(GRAPH, { ...SPEC, entries: ['apps/frontend/src/features/x/api.ts#gone'] }, touches)).toMatchObject({ missing: ['apps/frontend/src/features/x/api.ts#gone'], units: [] });
+  });
+
+  it('names each entry the code no longer holds, by flow and ending, with the functions nearest it', () => {
+    const gone = flowFrom(GRAPH, { ...SPEC, entries: ['apps/backend/src/x/services/Start.ts#stat'], endings: [{ title: 'saved', entries: ['apps/backend/src/x/gone.ts#save'] }] }, touches);
+    expect(goneEntriesOf(GRAPH, [gone])).toEqual([
+      `flows.json's flow ${SPEC.name} names apps/backend/src/x/services/Start.ts#stat, which the code no longer holds: apps/backend/src/x/services/Start.ts holds no function stat; nearest: apps/backend/src/x/services/Start.ts#start, apps/backend/src/x/services/Start.ts#helper`,
+      `flows.json's flow ${SPEC.name}, ending "saved", names apps/backend/src/x/gone.ts#save, which the code no longer holds: the code graph holds no file apps/backend/src/x/gone.ts; nearest: apps/backend/src/x/store.ts#save`,
+    ]);
+    expect(goneEntriesOf(GRAPH, [flow])).toEqual([]);
   });
 
   it('folds into files, with the concepts each touches, where it starts and where it stops', () => {
