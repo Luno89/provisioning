@@ -41,20 +41,25 @@ setup() {
   assert_output "Tailscale cannot join https://mesh.root.example: fetch control key: x509: certificate signed by unknown authority"
 }
 
+up_held_then_waited() {
+  HELD="$BATS_TEST_TMPDIR/held-up"
+  mkfifo "$HELD"
+  ( read -r _ < "$HELD"; exit "$1" ) &
+  UP=$!
+  tailscale_errors() { if [ -p "$HELD" ]; then echo > "$HELD"; rm -f "$HELD"; fi; }
+  wait_on_mesh
+}
+
 @test "a tailscale up that failed ends the wait with the last thing it said" {
   printf 'starting\nbackend error: invalid key\n' > "$OUT"
-  ( exit 1 ) &
-  UP=$!
-  run wait_on_mesh
+  run up_held_then_waited 1
   assert_failure
   assert_output "tailscale up failed: backend error: invalid key"
 }
 
 @test "a tailscale up that finished well keeps the wait going until the address comes" {
-  ( exit 0 ) &
-  UP=$!
   on_mesh() { [ -z "$UP" ]; }
-  run wait_on_mesh
+  run up_held_then_waited 0
   assert_success
 }
 
