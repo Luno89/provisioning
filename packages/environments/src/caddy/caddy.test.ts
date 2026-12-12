@@ -1,14 +1,32 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { failureOf } from '@koala/engine-core/failures';
 import { http, HttpResponse, interceptHttp } from '@koala/engine-core/testing/http';
-import { fakeCommands } from '@koala/provision/testing';
+import { fakeCommands, type ContainerContext, type ContainerSpec } from '@koala/provision/testing';
 import { runCaddyFolder, testCaddyPlace } from '../../testing/caddy-place.js';
 import { scratch } from '../../testing/scratch.js';
 import { checkoutKey, runFolder } from '../run.js';
 import { adminFailureOf, caddy, caddyAnswers, caddyContainer, caddyPlaceOf, caddyStep, caddyWipe, ROOT_CADDY_FOLDERS } from './caddy.js';
+
+const containers = vi.hoisted(() => ({ made: [] as ContainerSpec[], started: [] as Array<{ name: string; unanswered: string | undefined }>, removed: [] as string[], label: ['--label', 'koala.throwaway-of=this-run'] }));
+
+vi.mock('@koala/provision/testing', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@koala/provision/testing')>(),
+  throwawayLabel: () => containers.label,
+  containerProvider: (spec: ContainerSpec) => {
+    containers.made.push(spec);
+    return {
+      name: spec.name,
+      published: () => 0,
+      running: async () => ({ done: true }),
+      start: async (_ctx: ContainerContext, _progress: unknown, unanswered?: string) => { containers.started.push({ name: spec.name, unanswered }); },
+      ended: async () => undefined,
+    };
+  },
+  containersOn: () => ({ remove: async (name: string) => { containers.removed.push(name); } }),
+}));
 
 const longSocket = join('/tmp', 'x'.repeat(100), 'admin', 'admin.sock');
 
@@ -16,6 +34,11 @@ describe('where root\'s Caddy is placed', () => {
   it('is taken by its keys alone', () => {
     const place = testCaddyPlace('/tmp/short');
     expect(caddyPlaceOf(place)).toEqual(place);
+  });
+
+  it('is refused when a key is missing, naming every key a place needs and the ones it lacks', () => {
+    const { tls: _tls, args: _args, ...partial } = testCaddyPlace('/tmp/short');
+    expect(() => caddyPlaceOf(partial)).toThrow(/^a Caddy container is placed by its image, name, folder, caddyfile, tls, env, args; .+ lacks tls, args$/);
   });
 
   it('is refused, by whoever builds the container, when its admin socket could not be dialled from here, saying how long the path is and what to do', () => {
@@ -69,10 +92,7 @@ describe('what Caddy\'s admin answers ask of a wait', () => {
 const { folder } = scratch('koala-caddy-', {});
 const quiet = { line: () => undefined };
 
-const dockerWith = (state?: string) => fakeCommands((command) => {
-  if (command.args?.[0] !== 'inspect') return {};
-  return state === undefined ? { code: 1, stderr: 'No such object' } : { stdout: `${state} 0\n` };
-});
+const ctx: ContainerContext = { commands: fakeCommands(() => undefined) };
 
 async function placed() {
   const at = await folder();
@@ -84,35 +104,42 @@ async function placed() {
 describe('root\'s Caddy in a container of a test run\'s own', () => {
   it('is started with its config and certificate laid out in its folder and every folder mounted where Caddy reads it', async () => {
     const place = await placed();
-    const commands = dockerWith();
-    await caddyContainer(place).start({ commands }, quiet);
+    await caddyContainer(place).start(ctx, quiet);
     for (const inner of ROOT_CADDY_FOLDERS) expect(existsSync(join(place.folder, inner))).toBe(true);
     expect(readFileSync(join(place.folder, 'Caddyfile'), 'utf8')).toBe(readFileSync(place.caddyfile, 'utf8'));
     expect(readFileSync(join(place.folder, 'tls', 'koala.caddy'), 'utf8')).toBe('tls internal\n');
-    const run = commands.ran.find((command) => command.args?.[0] === 'run')?.args ?? [];
-    expect(run).toEqual(expect.arrayContaining(['--name', place.name, '-e', 'INGRESS_DOMAIN=people.test', '--network', 'none']));
-    expect(run).toEqual(expect.arrayContaining([
+    const spec = containers.made.find((made) => made.name === place.name);
+    expect(spec?.image).toBe(place.image);
+    expect(spec?.run.slice(0, 2)).toEqual(containers.label);
+    expect(spec?.run).toEqual(expect.arrayContaining(['-e', 'INGRESS_DOMAIN=people.test', '--network', 'none']));
+    expect(spec?.run).toEqual(expect.arrayContaining([
       '-v', `${join(place.folder, 'Caddyfile')}:/etc/caddy/Caddyfile:ro,z`,
       '-v', `${join(place.folder, 'tls')}:/etc/caddy/tls:ro,z`,
       '-v', `${join(place.folder, 'admin')}:/run/caddy-admin:z`,
       '-v', `${join(place.folder, 'log')}:/var/log/caddy:z`,
     ]));
-    expect(run.slice(-7)).toEqual([place.image, 'caddy', 'run', '--adapter', 'caddyfile', '--config', '/etc/caddy/Caddyfile']);
+    expect(spec?.command).toEqual(['caddy', 'run', '--adapter', 'caddyfile', '--config', '/etc/caddy/Caddyfile']);
+    expect(containers.started.filter((one) => one.name === place.name)).toEqual([{ name: place.name, unanswered: undefined }]);
   });
 
-  it('is refused when its environment is not a JSON object of strings, saying so', async () => {
-    const place = { ...await placed(), env: '{"INGRESS_DOMAIN":1}' };
-    expect(() => caddyContainer(place)).toThrow('a Caddy container\'s env is a JSON object of strings; {"INGRESS_DOMAIN":1} is not');
+  it('is made again, its folder laid out afresh, when it runs but does not answer', async () => {
+    const place = await placed();
+    await caddyContainer(place).start(ctx, quiet, 'it answered 503');
+    expect(readFileSync(join(place.folder, 'Caddyfile'), 'utf8')).toBe(readFileSync(place.caddyfile, 'utf8'));
+    expect(containers.started.filter((one) => one.name === place.name)).toEqual([{ name: place.name, unanswered: 'it answered 503' }]);
+  });
+
+  it.each(['{"INGRESS_DOMAIN":1}', '["INGRESS_DOMAIN"]', 'null'])('is refused when its environment, %s, is not a JSON object of strings, saying so', async (env) => {
+    const place = { ...await placed(), env };
+    expect(() => caddyContainer(place)).toThrow(`a Caddy container's env is a JSON object of strings; ${env} is not`);
   });
 
   it('is removed, through the step its recorded place describes, with its container and its folder', async () => {
     const place = await placed();
-    await caddyContainer(place).start({ commands: dockerWith() }, quiet);
-    const commands = dockerWith('running');
+    await caddyContainer(place).start(ctx, quiet);
     const said: string[] = [];
-    await caddy.step(place).remove({ commands }, { line: (text) => { said.push(text); } });
-    expect(commands.ran.map((command) => command.args?.slice(0, 1)[0])).toEqual(['inspect', 'stop', 'rm']);
-    expect(commands.ran.at(-1)?.args).toEqual(['rm', '--volumes', place.name]);
+    await caddy.step(place).remove(ctx, { line: (text) => { said.push(text); } });
+    expect(containers.removed).toContain(place.name);
     expect(existsSync(place.folder)).toBe(false);
     expect(said).toEqual([`removed the container ${place.name} and ${place.folder}`]);
   });
