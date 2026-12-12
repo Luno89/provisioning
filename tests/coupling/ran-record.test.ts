@@ -30,6 +30,15 @@ describe('what one test file ran, kept on disk', () => {
     expect(lines.map((line) => JSON.parse(line) as unknown)).toEqual([{ testFile: 't.test.ts' }, ['a.ts', ran.files['a.ts']], ['b.ts', ran.files['b.ts']], ['c.ts', []]]);
   });
 
+  it('keeps what the run was measured against: each file\'s content as it ran, the lockfile it ran with and what the run says of itself', () => {
+    const ran: Ran = { testFile: 'a.test.ts', files: { 'a.ts': [range(1, 1, 'a')] }, hashes: { 'a.ts': '1f', 'a.test.ts': '2e' }, lock: '3d', tags: ['unit'] };
+    const path = join(dir, 'measured.json');
+
+    writeRan(path, ran);
+
+    expect(readRan(path)).toEqual(ran);
+  });
+
   it('reads a run that ran no source file', () => {
     const path = join(dir, 'empty.json');
 

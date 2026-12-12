@@ -6,7 +6,8 @@ const NEWLINE = 10;
 export function writeRan(path: string, ran: Ran): void {
   const fd = openSync(path, 'w');
   try {
-    writeSync(fd, `${JSON.stringify({ testFile: ran.testFile })}\n`);
+    const { files: _files, ...head } = ran;
+    writeSync(fd, `${JSON.stringify(head)}\n`);
     for (const [file, ranges] of Object.entries(ran.files)) writeSync(fd, `${JSON.stringify([file, ranges])}\n`);
   } finally {
     closeSync(fd);
@@ -26,11 +27,11 @@ export function readRan(path: string): Ran {
   const lines = linesOf(readFileSync(path));
   const head = lines.next();
   if (head.done) throw new Error(`${path} holds no record of a test file's run`);
-  const { testFile } = JSON.parse(head.value) as { testFile: string };
+  const header = JSON.parse(head.value) as Omit<Ran, 'files'>;
   const files: Record<string, RanRange[]> = {};
   for (const line of lines) {
     const [file, ranges] = JSON.parse(line) as [string, RanRange[]];
     files[file] = ranges;
   }
-  return { testFile, files };
+  return { ...header, files };
 }

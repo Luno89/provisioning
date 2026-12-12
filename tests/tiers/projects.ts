@@ -3,6 +3,7 @@ import type { TestProjectInlineConfiguration } from 'vitest/config';
 import type { PluginOption } from 'vite';
 import { hangLimitOf, type Tier } from '../lib/timings.js';
 import { ownRunUnlessGiven } from './own-run.js';
+import { collectUnlessGiven } from '../coupling/staged.js';
 
 const here = (file: string): string => fileURLToPath(new URL(file, import.meta.url));
 
@@ -12,7 +13,7 @@ export const CONTRACT = '**/*.contract.test.{ts,tsx,mjs}';
 export const DEPENDENCY = '**/*.dependency.test.{ts,tsx,mjs}';
 export const CONTAINER = '**/*.container.test.{ts,tsx,mjs}';
 export const ONE_REAL = '**/*.real-*.test.{ts,tsx,mjs}';
-export const REPORTERS = ['default', here('./failure-reporter.ts'), here('./timing-reporter.ts'), here('./status-reporter.ts')];
+export const REPORTERS = ['default', here('./failure-reporter.ts'), here('./timing-reporter.ts'), here('./status-reporter.ts'), here('../coupling/proof-reporter.ts')];
 const UNIT_GUARD = here('./unit-guard.ts');
 const OWN_DEPENDENCIES = here('./own-dependencies.ts');
 const OWN_DEPENDENCIES_SETUP = here('./own-dependencies-setup.ts');
@@ -66,6 +67,7 @@ const named = (include: string[], kind: string): string[] => include.map((patter
 
 export function tiers(options: Tiers): TestProjectInlineConfiguration[] {
   ownRunUnlessGiven(process.env);
+  collectUnlessGiven(process.env);
   const exclude = ['**/node_modules/**', ...(options.exclude ?? [])];
   const setup = options.setupFiles ?? [];
   const layer = (name: Tier, include: string[], layerOptions: LayerOptions | undefined, guard: string | undefined): TestProjectInlineConfiguration => {

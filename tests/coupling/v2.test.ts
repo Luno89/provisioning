@@ -1,17 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { Ran, RanRange } from './collect.js';
 import type { Graph, Unit } from './graph.js';
-import { changedBase, changedLinesIn, codebaseOf, JUDGED_FROM, layerOf, layerOfRun, SHARING, realFromOf, versionsIn } from './v2.js';
+import { FAKE, HELP, ran, SAVE, SAVE_CALLS_HELP, site, STORE, STORE_INSERTS, unit } from './code-fixture.js';
+import { changedBase, changedLinesIn, codebaseOf, JUDGED_FROM, layerOf, layerOfRun, runsOf, SHARING, realFromOf, versionsIn } from './v2.js';
 import { STARTUP } from './live.js';
-
-const unit = (id: string, file: string, name: string, extra: Partial<Unit> = {}): Unit => ({ id, file, name, line: 1, column: 1, start: 0, end: 0, inTest: false, ...extra });
-const site = (file: string, line: number) => ({ file, line, column: 5, start: 0, end: 0 });
-const ran = (count: number, fn: string): RanRange => ({ start: { line: 1, column: 1 }, end: { line: 10, column: 80 }, count, fn });
-
-const SAVE = 'apps/backend/src/projects/services/save.ts';
-const HELP = 'apps/backend/src/projects/lib/help.ts';
-const STORE = 'apps/backend/src/platform/lib/store.ts';
-const FAKE = 'apps/backend/src/platform/testing/fake-store.ts';
 
 const graph: Graph = {
   units: {
@@ -23,10 +15,10 @@ const graph: Graph = {
     module: unit('module', HELP, '(module)'),
   },
   edges: [
-    { from: 'save', site: site(SAVE, 2), to: ['help'], through: 'call' },
+    SAVE_CALLS_HELP,
     { from: 'save', site: site(SAVE, 3), to: ['store', 'fake'], through: 'interface' },
     { from: 'save', site: site(SAVE, 4), to: ['help'], through: 'temporal' },
-    { from: 'store', site: site(STORE, 5), to: ['pkg:mongodb#Collection.insertOne'], through: 'dependency', path: ['mongodb', 'users', 'Collection.insertOne'] },
+    STORE_INSERTS,
   ],
   unresolved: [], unmatched: [], records: [],
 };
@@ -74,7 +66,7 @@ describe('Koala\'s code as the coupler sees it', () => {
       { testFile: 'apps/backend/src/projects/services/save.integration.test.ts', files: { [SAVE]: [ran(1, 'save')], [STORE]: [ran(1, 'store')] } },
     ];
 
-    const codebase = codebaseOf(graph, runs, { changed: [HELP] });
+    const codebase = codebaseOf(graph, runsOf(graph, runs), { changed: [HELP] });
 
     expect(codebase.units.map((one) => one.id).sort()).toEqual(['help', 'save', 'store']);
     expect(codebase.links.map((link) => [link.id, link.kind])).toEqual([
@@ -149,13 +141,13 @@ describe('Koala\'s code as the coupler sees it', () => {
     expect(changedLinesIn(diff)).toEqual({ whole: ['apps/new.ts'], lines: { 'apps/x.ts': [[3, 3], [10, 13]] }, removedAfter: { 'apps/x.ts': [21] } });
   });
 
-  it('carries what has happened since each run: proofs of code changed since go stale, each run keeps the versions it ran, and history weighs the risk', () => {
+  it('carries what each run says of itself, its stale functions and the versions it ran, and weighs the risk by history', () => {
     const SAVE_TEST = 'apps/backend/src/projects/services/save.test.ts';
     const runs: Ran[] = [{ testFile: SAVE_TEST, files: { [SAVE]: [ran(1, 'save')], [HELP]: [ran(1, 'help')], [STORE]: [ran(1, 'store')] } }];
+    const [run] = runsOf(graph, runs);
 
-    const codebase = codebaseOf(graph, runs, {
+    const codebase = codebaseOf(graph, [{ ...run!, expired: ['store'], versions: { mongodb: '6.10.0' } }], {
       changed: [],
-      since: () => ({ files: [STORE], versions: { mongodb: '6.10.0' } }),
       versions: { mongodb: '6.12.0' },
       churn: { [SAVE]: 4 },
       failures: { [SAVE_TEST]: 2 },
@@ -205,7 +197,7 @@ describe('Koala\'s code as the coupler sees it', () => {
       { testFile: 'apps/backend/src/platform/lib/store-down.integration.test.ts', files: { [STORE]: ranges(2) } },
     ];
 
-    const codebase = codebaseOf(handled, runs, { changed: [] });
+    const codebase = codebaseOf(handled, runsOf(handled, runs), { changed: [] });
 
     expect(codebase.links.map((link) => [link.id, link.kind, link.path])).toEqual([
       [`${STORE}:5`, 'dependency', ['mongodb', 'users', 'Collection.insertOne']],

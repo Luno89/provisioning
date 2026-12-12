@@ -1,6 +1,7 @@
 import { mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { commitOf, gatherEnv, gatherSummary, gatherWorkspace, HASHED_PATHS, layerLine, layerScripts, OUT, record, ROOT, runsOf, sourceOf, type LayerRun, type Timing, type WorkspaceGather } from './artifacts.js';
+import { commitOf, gatherEnv, gatherSummary, gatherWorkspace, HASHED_PATHS, layerLine, layerScripts, OUT, record, ROOT, sourceOf, type LayerRun, type Timing, type WorkspaceGather } from './artifacts.js';
+import { STAGED } from './staged.js';
 import { gatherLayer } from './gather-layer.js';
 import { fileHashes } from './impact.js';
 import { WORKSPACES, type Workspace } from './workspaces.js';
@@ -27,19 +28,18 @@ const layersOf = new Map(options.only.map((workspace) => [workspace, scriptsOf(w
 await holdTimedLock({ folder: timedLockFolder(process.env), worktree: ROOT, command: `gather ${process.argv.slice(2).join(' ')}`.trim(), env: process.env, say: (line) => console.log(line) });
 const gatherRun = await thisRun(process.env);
 const folder = join(options.out, 'in-process');
-const runs = runsOf(options.out, 'in-process');
 const source = sourceOf();
 const files = fileHashes(ROOT, HASHED_PATHS);
 const at = new Date().toISOString();
 rmSync(folder, { recursive: true, force: true });
-mkdirSync(runs, { recursive: true });
+mkdirSync(folder, { recursive: true });
 
 const timings: Record<string, Timing> = {};
 const gathered: (WorkspaceGather & { workspace: string })[] = [];
 for (const workspace of options.only) {
   const run = async (script: string, covered: boolean): Promise<LayerRun> => {
     const layer = script.slice('test:'.length);
-    const ran = await gatherLayer({ folder: join(ROOT, workspace.folder), script, log: join(folder, `${workspace.name}.${layer}${covered ? '' : '-plain'}.log`), env: gatherEnv(process.env, covered ? runs : undefined, gatherRun), parent: gatherRun, leftovers: MACHINE_LEFTOVERS });
+    const ran = await gatherLayer({ folder: join(ROOT, workspace.folder), script, log: join(folder, `${workspace.name}.${layer}${covered ? '' : '-plain'}.log`), env: gatherEnv(process.env, covered ? STAGED : undefined, gatherRun), parent: gatherRun, leftovers: MACHINE_LEFTOVERS });
     if (!process.stdout.isTTY) console.log(layerLine(workspace.name, `${layer}${covered ? '' : ' without coverage'}`, ran));
     return ran;
   };
