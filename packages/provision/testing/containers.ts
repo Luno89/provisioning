@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import type { CommandRunner } from '../src/commands.js';
 import type { Progress } from '../src/steps.js';
+import { noteContainerEndpoint } from './container-endpoints.js';
 
 const LABEL = 'koala.throwaway-of';
 const CHECKOUT_LABEL = 'koala.throwaway-checkout';
@@ -96,10 +97,15 @@ export function containersOn(commands: CommandRunner, progress: Progress = quiet
       const [state = '', code = ''] = found.stdout.trim().split(' ');
       return { state, code };
     },
-    addressOf: (name) => said(['inspect', '-f', '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}', name]),
+    async addressOf(name) {
+      const address = await said(['inspect', '-f', '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}', name]);
+      if (address) noteContainerEndpoint(process.env, { host: address });
+      return address;
+    },
     async addressOn(name, network) {
       const address = await said(['inspect', '-f', `{{with index .NetworkSettings.Networks "${network}"}}{{.IPAddress}}{{end}}`, name]);
       if (!address) throw new Error(`${name} has no address on the network ${network}`);
+      noteContainerEndpoint(process.env, { host: address });
       return address;
     },
     idOf: (name) => said(['inspect', '-f', '{{.Id}}', name]),
@@ -131,6 +137,7 @@ export function containersOn(commands: CommandRunner, progress: Progress = quiet
       const first = (await said(['port', name, String(inner)])).split('\n')[0] ?? '';
       const port = Number(first.split(':').pop()?.trim());
       if (!Number.isInteger(port) || port <= 0) throw new Error(`${name} publishes no port for ${inner}: docker said ${first || 'nothing'}`);
+      noteContainerEndpoint(process.env, { host: 'localhost', port });
       return port;
     },
     async memoryInUse(name) {

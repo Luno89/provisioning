@@ -25,7 +25,7 @@ const graph: Graph = {
 describe('Koala\'s code as the coupler sees it', () => {
   const IT = 'apps/backend/src/x/y.integration.test.ts';
   const UNIT = 'apps/backend/src/x/y.test.ts';
-  const NOTHING: Reached = { programs: [], connected: false, listened: false };
+  const NOTHING: Reached = { programs: [], connected: false, listened: false, container: false };
   const run = (testFile: string, reached: Reached, ...helpers: string[]): Ran => ({ testFile, files: Object.fromEntries(helpers.map((file) => [file, [ran(1, 'helper')]])), reached });
 
   it('places a test by the path it took, never by its file\'s name: one that reached nothing outside its process is unit, renamed or not', () => {
@@ -42,12 +42,17 @@ describe('Koala\'s code as the coupler sees it', () => {
     expect(layerOfRun(run(IT, { ...NOTHING, programs: ['git'] }))).toBe(layerOfRun(run(UNIT, { ...NOTHING, programs: ['git'] })));
   });
 
-  it('places a test as container when it started real k3s, Docker, Terraform or Temporal, or ran a function of a real thing\'s helper', () => {
-    for (const program of ['k3s', 'docker', 'kubectl', 'helm', 'terraform', 'temporal']) expect(layerOfRun(run(UNIT, { ...NOTHING, programs: ['git', program] }))).toBe('container');
+  it('places a test as container when it started real k3s, Docker, Terraform, Temporal or a QEMU virtual machine, or ran a function of a real thing\'s helper', () => {
+    for (const program of ['k3s', 'docker', 'kubectl', 'helm', 'terraform', 'temporal', 'qemu-system-x86_64']) expect(layerOfRun(run(UNIT, { ...NOTHING, programs: ['git', program] }))).toBe('container');
     expect(layerOfRun(run(IT, { ...NOTHING, connected: true }, 'apps/backend/src/infrastructure/testing/real-k3s.ts'))).toBe('container');
     expect(layerOfRun(run(IT, { ...NOTHING, connected: true }, 'apps/backend/src/platform/testing/root-services-world.ts'))).toBe('container');
     expect(layerOfRun(run(IT, { ...NOTHING, connected: true }, 'packages/engine-core/testing/temporal-test-env.ts'))).toBe('container');
     expect(layerOfRun({ testFile: IT, files: { 'apps/backend/src/infrastructure/testing/real-k3s.ts': [ran(0, 'helper'), { ...ran(1, ''), start: { line: 1, column: 1 }, end: { line: 1, column: 1 } }] }, reached: { ...NOTHING, connected: true } })).toBe('component');
+  });
+
+  it('places a test as container when it connected to a container a setup started, however the container was reached', () => {
+    expect(layerOfRun(run(IT, { ...NOTHING, connected: true, container: true }))).toBe('container');
+    expect(layerOfRun(run(IT, { ...NOTHING, connected: true, container: false }))).toBe('component');
   });
 
   it('places a test as contract when it ran a shared contract suite against real pieces, and as unit when the suite held a fake in its own process', () => {
@@ -63,7 +68,7 @@ describe('Koala\'s code as the coupler sees it', () => {
   it('keeps only code with behaviour, sorts each call into logic or composition, and says which test proved which call for real', () => {
     const runs: Ran[] = [
       { testFile: 'apps/backend/src/projects/services/save.test.ts', files: { [SAVE]: [ran(1, 'save')], [HELP]: [ran(1, 'help')], [FAKE]: [ran(1, 'fake')], [STORE]: [ran(0, 'store')] } },
-      { testFile: 'apps/backend/src/projects/services/save.integration.test.ts', files: { [SAVE]: [ran(1, 'save')], [STORE]: [ran(1, 'store')] }, reached: { programs: [], connected: true, listened: false } },
+      { testFile: 'apps/backend/src/projects/services/save.integration.test.ts', files: { [SAVE]: [ran(1, 'save')], [STORE]: [ran(1, 'store')] }, reached: { programs: [], connected: true, listened: false, container: false } },
     ];
 
     const codebase = codebaseOf(graph, runsOf(graph, runs), { changed: [HELP] });

@@ -1,7 +1,8 @@
 import childProcess from 'node:child_process';
 import { syncBuiltinESMExports } from 'node:module';
 import net from 'node:net';
-import { answeredByMsw, programOf } from '../tiers/guard.js';
+import { isContainerEndpoint } from '@koala/provision/testing';
+import { answeredByMsw, programOf, targetOf } from '../tiers/guard.js';
 import { beforeEachCall } from '../tiers/keep-real-properties.js';
 import type { Reached } from './collect.js';
 
@@ -14,10 +15,15 @@ function startWatching(): ReachWatch {
   const programs = new Set<string>();
   let connected = false;
   let listened = false;
+  let container = false;
   const realConnect = net.Socket.prototype.connect;
   net.Socket.prototype.connect = function connect(this: net.Socket, ...args: unknown[]): net.Socket {
     const socket = Reflect.apply(realConnect, this, args) as net.Socket;
-    if (!answeredByMsw(this)) connected = true;
+    if (!answeredByMsw(this)) {
+      connected = true;
+      const target = targetOf(args);
+      if (target.path === undefined && isContainerEndpoint(process.env, target)) container = true;
+    }
     return socket;
   } as never;
   const realListen = net.Server.prototype.listen;
@@ -33,10 +39,11 @@ function startWatching(): ReachWatch {
   syncBuiltinESMExports();
   return {
     taken() {
-      const reached = { programs: [...programs].sort(), connected, listened };
+      const reached = { programs: [...programs].sort(), connected, listened, container };
       programs.clear();
       connected = false;
       listened = false;
+      container = false;
       return reached;
     },
   };

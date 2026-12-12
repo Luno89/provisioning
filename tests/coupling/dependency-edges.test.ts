@@ -55,7 +55,7 @@ describe('every library Koala did not write', () => {
 
   it('holds a function whose only outside call is into an in-process library to a unit test, the library real at unit and the language\'s own built-ins no library, while one calling a service is proven where the service is real', () => {
     const into = graph.edges.filter((edge) => edge.through === 'dependency' && edge.site.file === 'src/settings.ts').map((edge) => edge.path);
-    const run: Ran = { testFile: 'src/settings.integration.test.ts', files: { 'src/settings.ts': ranWhole('src/settings.ts'), 'src/talks.ts': ranWhole('src/talks.ts') }, reached: { programs: [], connected: true, listened: false } };
+    const run: Ran = { testFile: 'src/settings.integration.test.ts', files: { 'src/settings.ts': ranWhole('src/settings.ts'), 'src/talks.ts': ranWhole('src/talks.ts') }, reached: { programs: [], connected: true, listened: false, container: false } };
 
     const codebase = codebaseOf(graph, runsOf(graph, [run]), { changed: ['src/settings.ts', 'src/talks.ts'] });
     const judged = judge(codebase, { unit: 0.5, component: 0.6, contract: 0.7, container: 0.8, vm: 0.9 });
@@ -66,7 +66,7 @@ describe('every library Koala did not write', () => {
   });
 
   it('holds a frontend API function calling axios and a workflow calling proxyActivities to a unit test: their calls reach Koala\'s own pieces or stay in-process, so neither library is a service', () => {
-    const run: Ran = { testFile: 'src/api.integration.test.ts', files: { 'src/api.ts': ranWhole('src/api.ts'), 'src/workflow.ts': ranWhole('src/workflow.ts') }, reached: { programs: [], connected: true, listened: false } };
+    const run: Ran = { testFile: 'src/api.integration.test.ts', files: { 'src/api.ts': ranWhole('src/api.ts'), 'src/workflow.ts': ranWhole('src/workflow.ts') }, reached: { programs: [], connected: true, listened: false, container: false } };
 
     const codebase = codebaseOf(graph, runsOf(graph, [run]), { changed: ['src/api.ts', 'src/workflow.ts'] });
     const judged = judge(codebase, { unit: 0.5, component: 0.6, contract: 0.7, container: 0.8, vm: 0.9 });
@@ -79,7 +79,7 @@ describe('every library Koala did not write', () => {
   });
 
   it('holds a construct calling cdktf to a unit test, since cdktf only builds and synthesizes in-process and Terraform is the service', () => {
-    const run: Ran = { testFile: 'src/stack.container.test.ts', files: { 'src/stack.ts': ranWhole('src/stack.ts') }, reached: { programs: ['terraform'], connected: false, listened: false } };
+    const run: Ran = { testFile: 'src/stack.container.test.ts', files: { 'src/stack.ts': ranWhole('src/stack.ts') }, reached: { programs: ['terraform'], connected: false, listened: false, container: false } };
 
     const codebase = codebaseOf(graph, runsOf(graph, [run]), { changed: ['src/stack.ts'] });
     const judged = judge(codebase, { unit: 0.5, component: 0.6, contract: 0.7, container: 0.8, vm: 0.9 });

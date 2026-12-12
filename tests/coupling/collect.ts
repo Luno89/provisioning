@@ -12,7 +12,7 @@ import { measuredRun } from './staged.js';
 
 export interface Position { line: number; column: number }
 export interface RanRange { start: Position; end: Position; count: number; fn?: string }
-export interface Reached { programs: string[]; connected: boolean; listened: boolean }
+export interface Reached { programs: string[]; connected: boolean; listened: boolean; container: boolean }
 
 export interface Ran { testFile: string; files: Record<string, RanRange[]>; hashes?: Record<string, string>; lock?: string; tags?: string[]; reached?: Reached; ranBy?: string }
 
