@@ -10,8 +10,9 @@ import { runSteps, StepFailed, type Command, type Step } from '@koala/provision'
 import { fakeCommands, memoryReporter } from '@koala/provision/testing';
 import { temporalJwks } from '@koala/engine-core/temporal-auth';
 import { scratch } from '../../testing/scratch.js';
+import { grpcError, scriptedTemporal, type ScriptedTemporal } from '../../testing/scripted-temporal.js';
 import type { WorldContext } from '../registry.js';
-import { dialOf, opensHttp2, registeredOn, stepsAsOne, systemAdmin, temporal, temporalHolderOf, temporalJwksStep, temporalPlaceOf, temporalProcess, temporalProcessStep, temporalTlsStep, whyNotConnected, type TemporalProcessPlace, type TlsDial, type TlsOpening } from './temporal.js';
+import { dialOf, opensHttp2, registeredOn, stepsAsOne, systemAdmin, temporal, temporalHolderOf, temporalJwksStep, temporalPlaceOf, temporalProcess, temporalProcessStep, temporalSetUpStep, temporalTlsStep, temporalWipe, whyNotConnected, type TemporalProcessPlace, type TlsDial, type TlsOpening } from './temporal.js';
 
 const KEY = 'k'.repeat(64);
 const { folder } = scratch('koala-temporal-', {});
@@ -393,5 +394,106 @@ describe('a test Temporal process before it is started', () => {
     await temporal.step(place).remove(ctx, progress);
     expect(existsSync(place.folder)).toBe(false);
     expect(said).toEqual([`stopped the test Temporal and removed ${place.folder}`]);
+  });
+});
+
+const KOALA_AT = { address: '127.0.0.1:7298', namespace: 'koala', tlsDir: '/nowhere', key: () => KEY };
+const unheard = { line: () => undefined };
+const DAY = protos.google.protobuf.Duration.fromObject({ seconds: 86_400 });
+const grantOf = (key: string | undefined): string => {
+  if (key === undefined) return 'no key';
+  const { sub, permissions } = claimsOf(key);
+  return `${sub} as ${permissions.join(',')}`;
+};
+
+describe('Temporal\'s namespace and the search attributes Koala uses, set up as a step', () => {
+  it('is not done while the namespace is not there, and each look closes the connection it opened', async () => {
+    const temporal = scriptedTemporal();
+    expect(await temporalSetUpStep(KOALA_AT, temporal.connect).check({}, unheard)).toEqual({ done: false, why: 'the namespace is not there yet' });
+    expect(temporal.connections()).toEqual({ opened: 1, closed: 1 });
+  });
+
+  it('registers the namespace as an admin of Temporal\'s own, adds each attribute as the namespace\'s admin, and is then done', async () => {
+    const temporal = scriptedTemporal();
+    const step = temporalSetUpStep(KOALA_AT, temporal.connect);
+    await step.apply({}, unheard);
+    expect(temporal.asked.filter((ask) => ask.operation === 'registerNamespace' || ask.operation === 'addSearchAttributes').map((ask) => `${grantOf(ask.key)} ${ask.operation} ${ask.namespace}`)).toEqual([
+      'koala-root-services as temporal-system:admin registerNamespace koala',
+      'koala-root-services as koala:admin addSearchAttributes koala',
+      'koala-root-services as koala:admin addSearchAttributes koala',
+    ]);
+    expect(await step.check({}, unheard)).toEqual({ done: true });
+    expect(temporal.connections()).toEqual({ opened: 2, closed: 2 });
+  });
+
+  it('names the attribute not registered yet while only one of Koala\'s is', async () => {
+    const temporal = scriptedTemporal();
+    const connection = await temporal.connect(KOALA_AT);
+    await connection.workflowService.registerNamespace({ namespace: 'koala', workflowExecutionRetentionPeriod: DAY });
+    await connection.operatorService.addSearchAttributes({ namespace: 'koala', searchAttributes: { KoalaOwner: protos.temporal.api.enums.v1.IndexedValueType.INDEXED_VALUE_TYPE_KEYWORD } });
+    await connection.close();
+    expect(await temporalSetUpStep(KOALA_AT, temporal.connect).check({}, unheard)).toEqual({ done: false, why: 'KoalaProject is not registered yet' });
+  });
+
+  it('is applied again over a namespace already set up, and stays done', async () => {
+    const temporal = scriptedTemporal();
+    const step = temporalSetUpStep(KOALA_AT, temporal.connect);
+    await step.apply({}, unheard);
+    await step.apply({}, unheard);
+    expect(await step.check({}, unheard)).toEqual({ done: true });
+  });
+
+  it('fails with the reason when Temporal refuses the namespace for good, still closing its connection', async () => {
+    const temporal = scriptedTemporal();
+    temporal.refuseNext('registerNamespace', grpcError(7, 'Request unauthorized.'));
+    await expect(temporalSetUpStep(KOALA_AT, temporal.connect).apply({}, unheard)).rejects.toThrow('Temporal\'s namespace koala cannot be registered: 7 PERMISSION_DENIED: Request unauthorized.');
+    expect(temporal.connections()).toEqual({ opened: 1, closed: 1 });
+  });
+});
+
+describe('wiping a Temporal', () => {
+  async function holding(names: readonly string[]): Promise<ScriptedTemporal> {
+    const temporal = scriptedTemporal();
+    const connection = await temporal.connect(KOALA_AT);
+    for (const namespace of names) await connection.workflowService.registerNamespace({ namespace, workflowExecutionRetentionPeriod: DAY });
+    await connection.close();
+    return temporal;
+  }
+
+  async function registered(temporal: ScriptedTemporal): Promise<string[]> {
+    const connection = await temporal.connect(KOALA_AT);
+    const { names } = registeredOn(await connection.workflowService.listNamespaces({ pageSize: 1000 }));
+    await connection.close();
+    return names.sort();
+  }
+
+  it('deletes every namespace but Temporal\'s own, over every page Temporal lists, as Temporal\'s own admin, and sets Koala\'s own up again', async () => {
+    const many = Array.from({ length: 150 }, (_, at) => `run-${String(at).padStart(3, '0')}`);
+    const temporal = await holding(['koala', ...many]);
+    const lines: string[] = [];
+    await temporalWipe(KOALA_AT, temporal.connect)({}, { line: (text) => lines.push(text) }, {});
+    const wiping = temporal.asked.filter((ask) => ask.operation === 'listNamespaces' || ask.operation === 'deleteNamespace');
+    expect(lines[0]).toBe(`deleted every namespace but Temporal's own: ${['default', 'koala', ...many].sort().join(', ')}`);
+    expect(await registered(temporal)).toEqual(['koala', 'temporal-system']);
+    expect(await temporalSetUpStep(KOALA_AT, temporal.connect).check({}, unheard)).toEqual({ done: true });
+    expect(wiping.filter((ask) => ask.operation === 'listNamespaces')).toHaveLength(2);
+    expect(new Set(wiping.map((ask) => grantOf(ask.key)))).toEqual(new Set(['koala-root-services as temporal-system:admin']));
+  });
+
+  it('deletes only the namespaces stamped with the scope\'s mark, leaving Koala\'s own as it is', async () => {
+    const temporal = await holding(['koala', 'k0000aaaa-one', 'k0000aaaa-two', 'k1111bbbb-other']);
+    const lines: string[] = [];
+    await temporalWipe(KOALA_AT, temporal.connect)({}, { line: (text) => lines.push(text) }, { mark: 'k0000aaaa' });
+    expect(lines).toEqual(['deleted the namespaces stamped k0000aaaa: k0000aaaa-one, k0000aaaa-two']);
+    expect(await registered(temporal)).toEqual(['default', 'k1111bbbb-other', 'koala', 'temporal-system']);
+    expect(temporal.asked.filter((ask) => ask.operation === 'registerNamespace' && ask.key !== undefined)).toEqual([]);
+  });
+
+  it('says there was none to delete when nothing carries the mark, closing its connection', async () => {
+    const temporal = await holding([]);
+    const lines: string[] = [];
+    await temporalWipe(KOALA_AT, temporal.connect)({}, { line: (text) => lines.push(text) }, { mark: 'k2222cccc' });
+    expect(lines).toEqual(['the namespaces stamped k2222cccc: none to delete']);
+    expect(temporal.connections()).toEqual({ opened: 2, closed: 2 });
   });
 });

@@ -5,8 +5,10 @@ import { describe, expect, it } from 'vitest';
 import { recordingProcesses } from '@koala/engine-core/testing/processes';
 import { fakeCommands } from '@koala/provision/testing';
 import { scratch } from '../../testing/scratch.js';
+import { scriptedMongod } from '../../testing/scripted-mongo.js';
 import type { WorldContext } from '../registry.js';
-import { mongo, mongoHolderOf, mongoPlaceOf, mongoProcess, type MongoPlace } from './mongo.js';
+import { mongo, mongoAnswers, mongoHolderOf, mongoPlaceOf, mongoProcess, type MongoPlace } from './mongo.js';
+import { REPLICA_SET_NEEDED } from './replica-set.js';
 
 const quiet = { line: () => undefined };
 
@@ -108,5 +110,44 @@ describe('a test Mongo process before it is started', () => {
     } finally {
       await chmod(locked, 0o700);
     }
+  });
+});
+
+describe('whether a Mongo answers as the replica set Koala follows changes on', () => {
+  const at = () => '127.0.0.1:27999';
+
+  it('makes a mongod started for a set but not yet one the set its command line names, and answers once it is the primary', async () => {
+    const mongod = scriptedMongod({ port: 27999, replSet: 'koala' });
+    expect(await mongoAnswers(at, undefined, mongod.clientFor)({})).toEqual({ done: true });
+    expect(mongod.initiated).toEqual([{ _id: 'koala', members: [{ _id: 0, host: '127.0.0.1:27999' }] }]);
+    expect(mongod.clients()).toEqual({ opened: 1, closed: 1 });
+  });
+
+  it('answers a set that has a primary as it is, initiating nothing', async () => {
+    const mongod = scriptedMongod({ port: 27999, replSet: 'rs0' });
+    await mongoAnswers(at, undefined, mongod.clientFor)({});
+    expect(await mongoAnswers(at, undefined, mongod.clientFor)({})).toEqual({ done: true });
+    expect(mongod.initiated).toHaveLength(1);
+  });
+
+  it('answers when two ask at once, one of them finding the set already initiated', async () => {
+    const mongod = scriptedMongod({ port: 27999, replSet: 'rs0' });
+    const answers = mongoAnswers(at, undefined, mongod.clientFor);
+    expect(await Promise.all([answers({}), answers({})])).toEqual([{ done: true }, { done: true }]);
+    expect(mongod.refusedInitiating).toEqual([23]);
+    expect(mongod.clients()).toEqual({ opened: 2, closed: 2 });
+  });
+
+  it('is not answering, saying how to start it, when mongod runs on its own, and initiates nothing', async () => {
+    const mongod = scriptedMongod({ port: 27999 });
+    expect(await mongoAnswers(at, undefined, mongod.clientFor)({})).toEqual({ done: false, why: REPLICA_SET_NEEDED });
+    expect(mongod.asked).toEqual(['hello']);
+    expect(mongod.clients()).toEqual({ opened: 1, closed: 1 });
+  });
+
+  it('signs in as the admin it is given, against the admin database', async () => {
+    const mongod = scriptedMongod({ port: 27999, replSet: 'rs0' });
+    await mongoAnswers(at, async (ctx: { as: string }) => `${ctx.as}:secret@`, mongod.clientFor)({ as: 'root' });
+    expect(mongod.uris).toEqual(['mongodb://root:secret@127.0.0.1:27999/?authSource=admin']);
   });
 });

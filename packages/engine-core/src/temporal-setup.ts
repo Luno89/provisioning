@@ -26,13 +26,13 @@ export type TemporalSetUp = { done: true } | { done: false; missing: string };
 
 const GRPC_NOT_FOUND = 5;
 
-const notFound = (err: unknown): boolean => (err as { code?: unknown } | undefined)?.code === GRPC_NOT_FOUND;
+export const notFound = (err: unknown): boolean => (err as { code?: unknown } | undefined)?.code === GRPC_NOT_FOUND;
 
 const GRPC_INVALID_ARGUMENT = 3;
 
 const NOT_YET_MAPPED = ['has no mapping defined for search attribute', 'invalid search attribute'] as const;
 
-const notYetMapped = (err: unknown): boolean => {
+export const notYetMapped = (err: unknown): boolean => {
   const failed = err as { code?: unknown; details?: unknown } | undefined;
   const details = failed?.details;
   return failed?.code === GRPC_INVALID_ARGUMENT && typeof details === 'string' && NOT_YET_MAPPED.some((said) => details.includes(said));
@@ -132,7 +132,7 @@ export async function untilTemporalSetUp(asks: TemporalSetUpAsks, namespace: str
 
 const GRPC_ALREADY_EXISTS = 6;
 
-const alreadyThere = (err: unknown): boolean => isGrpcServiceError(err) && err.code === GRPC_ALREADY_EXISTS;
+export const alreadyThere = (err: unknown): boolean => isGrpcServiceError(err) && err.code === GRPC_ALREADY_EXISTS;
 
 async function madeOrThere(make: () => Promise<unknown>): Promise<void> {
   try {
@@ -142,7 +142,14 @@ async function madeOrThere(make: () => Promise<unknown>): Promise<void> {
   }
 }
 
-export async function registerOwnerAttribute(connection: Connection, namespace: string, adminKey?: string): Promise<void> {
+export interface TemporalSetUpConnection extends TemporalSetUpAsks {
+  healthService: TemporalHealth;
+  workflowService: TemporalSetUpAsks['workflowService'] & { registerNamespace(request: protos.temporal.api.workflowservice.v1.IRegisterNamespaceRequest): Promise<unknown> };
+  operatorService: TemporalSetUpAsks['operatorService'] & { addSearchAttributes(request: protos.temporal.api.operatorservice.v1.IAddSearchAttributesRequest): Promise<unknown> };
+  withApiKey: Connection['withApiKey'];
+}
+
+export async function registerOwnerAttribute(connection: Pick<TemporalSetUpConnection, 'operatorService' | 'withApiKey'>, namespace: string, adminKey?: string): Promise<void> {
   for (const attribute of KOALA_SEARCH_ATTRIBUTES) {
     const add = () => connection.operatorService.addSearchAttributes({
       namespace,
@@ -159,7 +166,7 @@ export interface NamespaceKeys {
   namespace: string;
 }
 
-export async function readyNamespace(connection: Connection, namespace: string, say: (line: string) => void, keys?: NamespaceKeys): Promise<void> {
+export async function readyNamespace(connection: TemporalSetUpConnection, namespace: string, say: (line: string) => void, keys?: NamespaceKeys): Promise<void> {
   const register = () => connection.workflowService.registerNamespace({
     namespace,
     workflowExecutionRetentionPeriod: { seconds: Long.fromNumber(NAMESPACE_RETENTION_SECONDS) },
@@ -169,7 +176,7 @@ export async function readyNamespace(connection: Connection, namespace: string, 
   await onceNamespaceKnown(() => registerOwnerAttribute(connection, namespace, keys?.namespace), namespace, say);
 }
 
-export async function setUpTemporal(connection: Connection, namespace: string, key: string, subject: string, say: (line: string) => void): Promise<void> {
+export async function setUpTemporal(connection: TemporalSetUpConnection, namespace: string, key: string, subject: string, say: (line: string) => void): Promise<void> {
   await readyNamespace(connection, namespace, say, {
     system: temporalToken(key, { subject, namespace: TEMPORAL_SYSTEM_NAMESPACE, role: 'admin' }),
     namespace: temporalToken(key, { subject, namespace, role: 'admin' }),

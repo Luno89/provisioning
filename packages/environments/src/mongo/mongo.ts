@@ -4,7 +4,7 @@ import { bytes, composedEnvironment, freeAt, processProvider, serviceStep, type 
 import { nodeStreams } from '@koala/engine-core/node-processes';
 import type { Streams } from '@koala/engine-core/processes';
 import { mongoClientFor } from './client.js';
-import { ensureReplicaSet, replicaSetProblem } from './replica-set.js';
+import { ensureReplicaSet, replicaSetProblem, type ReplicaSetClient } from './replica-set.js';
 import { argumentAfter, commandLineOf, processNaming, stopHeld, type CommandLine, type PlacedProcess } from '../held.js';
 import { alive, gone, readOr, runOwnedEnv } from '../run.js';
 import { defineDependency } from '../dependency.js';
@@ -25,9 +25,11 @@ export const composedMongoAdmin = (compose: ComposeProject): MongoSignIn<Compose
   return `${encodeURIComponent(user)}:${encodeURIComponent(password)}@`;
 };
 
-async function signedIn<Context, T>(ctx: Context, address: () => string, signIn: MongoSignIn<Context> | undefined, ask: (client: ReturnType<typeof mongoClientFor>) => Promise<T>): Promise<T> {
+export type MongoClientMaker<Client> = (uri: string) => Client & { close(): Promise<void> };
+
+async function signedIn<Context, Client, T>(ctx: Context, address: () => string, signIn: MongoSignIn<Context> | undefined, clientFor: MongoClientMaker<Client>, ask: (client: Client) => Promise<T>): Promise<T> {
   const as = signIn ? await signIn(ctx) : '';
-  const client = mongoClientFor(`mongodb://${as}${address()}/${as ? '?authSource=admin' : ''}`);
+  const client = clientFor(`mongodb://${as}${address()}/${as ? '?authSource=admin' : ''}`);
   try {
     return await ask(client);
   } finally {
@@ -35,8 +37,8 @@ async function signedIn<Context, T>(ctx: Context, address: () => string, signIn:
   }
 }
 
-export function mongoAnswers<Context>(address: () => string, signIn?: MongoSignIn<Context>): (ctx: Context) => Promise<StepState> {
-  return (ctx) => signedIn(ctx, address, signIn, async (client) => {
+export function mongoAnswers<Context>(address: () => string, signIn?: MongoSignIn<Context>, clientFor: MongoClientMaker<ReplicaSetClient> = mongoClientFor): (ctx: Context) => Promise<StepState> {
+  return (ctx) => signedIn(ctx, address, signIn, clientFor, async (client) => {
     const problem = await replicaSetProblem(client);
     if (problem) return { done: false, why: problem };
     await ensureReplicaSet(client);
@@ -45,7 +47,7 @@ export function mongoAnswers<Context>(address: () => string, signIn?: MongoSignI
 }
 
 export function mongoWipe<Context>(address: () => string, signIn?: MongoSignIn<Context>): (ctx: Context, progress: Progress, scope: WipeScope) => Promise<void> {
-  return (ctx, progress, scope) => signedIn(ctx, address, signIn, async (client) => {
+  return (ctx, progress, scope) => signedIn(ctx, address, signIn, mongoClientFor, async (client) => {
     const stamped = wipeScoped(scope, 'drop every database', MONGO_OWN_DATABASES);
     const { databases } = await client.db('admin').admin().listDatabases({ nameOnly: true });
     const dropped = stamped(databases.map((one) => one.name));

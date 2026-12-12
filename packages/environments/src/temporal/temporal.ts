@@ -11,7 +11,7 @@ import { withScratch } from '@koala/engine-core/files';
 import { connectTemporal } from '@koala/engine-core/temporal';
 import { temporalJwks, temporalToken } from '@koala/engine-core/temporal-auth';
 import { temporalDial } from '@koala/engine-core/temporal-dial';
-import { setUpTemporal, TEMPORAL_SYSTEM_NAMESPACE, temporalSetUpState } from '@koala/engine-core/temporal-setup';
+import { setUpTemporal, TEMPORAL_SYSTEM_NAMESPACE, temporalSetUpState, type TemporalSetUpConnection } from '@koala/engine-core/temporal-setup';
 import { processProvider, runSteps, serviceStep, type ComposeContext, type ProcessProvider, type Progress, type Provider, type Reporter, type ServiceContext, type Step, type StepState, type WipeScope } from '@koala/provision';
 import { argumentAfter, processNaming, stopHeld, type CommandLine, type PlacedProcess } from '../held.js';
 import { runOwnedEnv } from '../run.js';
@@ -214,8 +214,18 @@ export function temporalAnswers(temporal: TemporalAt): () => Promise<StepState> 
   };
 }
 
-async function onTemporal<T>(temporal: TemporalAt, ask: (connection: Connection) => Promise<T>): Promise<T> {
-  const connection = await connectTemporal(dialOf(temporal), 'client');
+export interface TemporalNamespaces extends TemporalSetUpConnection {
+  workflowService: TemporalSetUpConnection['workflowService'] & { listNamespaces(request: protos.temporal.api.workflowservice.v1.IListNamespacesRequest): Promise<NamespacesPage> };
+  operatorService: TemporalSetUpConnection['operatorService'] & { deleteNamespace(request: protos.temporal.api.operatorservice.v1.IDeleteNamespaceRequest): Promise<unknown> };
+  close(): Promise<void>;
+}
+
+export type TemporalConnect = (temporal: TemporalAt) => Promise<TemporalNamespaces>;
+
+export const connectedTo: TemporalConnect = (temporal) => connectTemporal(dialOf(temporal), 'client');
+
+async function onTemporal<T>(temporal: TemporalAt, connect: TemporalConnect, ask: (connection: TemporalNamespaces) => Promise<T>): Promise<T> {
+  const connection = await connect(temporal);
   try {
     return await ask(connection);
   } finally {
@@ -223,15 +233,15 @@ async function onTemporal<T>(temporal: TemporalAt, ask: (connection: Connection)
   }
 }
 
-export function temporalSetUpStep<Context>(temporal: TemporalAt): Step<Context> {
+export function temporalSetUpStep<Context>(temporal: TemporalAt, connect: TemporalConnect = connectedTo): Step<Context> {
   return {
     id: 'temporal-setup',
     title: `Temporal's namespace ${temporal.namespace} and the search attributes Koala uses`,
-    check: () => onTemporal(temporal, async (connection) => {
+    check: () => onTemporal(temporal, connect, async (connection) => {
       const state = await temporalSetUpState(connection, temporal.namespace);
       return state.done ? { done: true } : { done: false, why: state.missing };
     }),
-    apply: (_ctx, progress) => onTemporal(temporal, (connection) => setUpTemporal(connection, temporal.namespace, temporal.key(), TEMPORAL_SUBJECT, (line) => progress.line(line))),
+    apply: (_ctx, progress) => onTemporal(temporal, connect, (connection) => setUpTemporal(connection, temporal.namespace, temporal.key(), TEMPORAL_SUBJECT, (line) => progress.line(line))),
   };
 }
 
@@ -247,7 +257,7 @@ export function registeredOn(page: NamespacesPage): { names: string[]; next?: Ui
   return page.nextPageToken.length > 0 ? { names, next: page.nextPageToken } : { names };
 }
 
-async function namespacesOf(connection: Connection): Promise<string[]> {
+async function namespacesOf(connection: TemporalNamespaces): Promise<string[]> {
   const names: string[] = [];
   let next: Uint8Array | undefined;
   do {
@@ -258,10 +268,10 @@ async function namespacesOf(connection: Connection): Promise<string[]> {
   return names;
 }
 
-export function temporalWipe<Context>(temporal: TemporalAt): (ctx: Context, progress: Progress, scope: WipeScope) => Promise<void> {
+export function temporalWipe<Context>(temporal: TemporalAt, connect: TemporalConnect = connectedTo): (ctx: Context, progress: Progress, scope: WipeScope) => Promise<void> {
   return async (_ctx, progress, scope) => {
     const stamped = wipeScoped(scope, 'delete every namespace', [TEMPORAL_SYSTEM_NAMESPACE]);
-    await onTemporal(temporal, async (connection) => {
+    await onTemporal(temporal, connect, async (connection) => {
       const system = systemAdmin(temporal);
       const deleted = stamped(await connection.withApiKey(system, () => namespacesOf(connection)));
       for (const namespace of deleted) await connection.withApiKey(system, () => connection.operatorService.deleteNamespace({ namespace }));
