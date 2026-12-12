@@ -9,7 +9,7 @@ import { acceptedUntested } from './accepted.js';
 import { ARTIFACTS, gatheredIn, judgedGather, OUT, ROOT, runsIn, runsOf } from './artifacts.js';
 import { builtGraph } from './repo-graph.js';
 import { WORKSPACES } from './workspaces.js';
-import { changedBase, changedLinesIn, codebaseOf, DEPENDENCIES, JUDGED_FROM, SHARING, versionsIn, type Since } from './v2.js';
+import { changedBase, changedLinesIn, codebaseOf, isService, JUDGED_FROM, SHARING, versionsIn, type Since } from './v2.js';
 import { AREAS, evidenceFrom, scoresIn, survivorsIn, type KeptRun, type MutationReport, type Unchecked } from './mutation.js';
 import { backtest, faultEvidence, type KnownFault } from './faults.js';
 
@@ -22,11 +22,14 @@ const git = (args: readonly string[]): string => execFileSync('git', args, { cwd
 const lines = (text: string): string[] => text.split('\n').filter(Boolean);
 const untracked = lines(git(['ls-files', '--others', '--exclude-standard']));
 const changedSince = (commit: string): string[] => [...new Set([...lines(git(['diff', '--name-only', commit])), ...untracked])];
-const modules = Object.keys(DEPENDENCIES);
 const shipped = git(['merge-base', 'HEAD', 'origin/main']).trim();
 const ancestry = spawnSync('git', ['merge-base', '--is-ancestor', JUDGED_FROM, shipped], { cwd: ROOT, encoding: 'utf8' });
 if (ancestry.status !== 0 && ancestry.status !== 1) throw new Error(`git could not say whether ${JUDGED_FROM} is shipped: ${ancestry.stderr.trim()}`);
 const startShipped = ancestry.status === 0;
+
+const graph = builtGraph(ROOT, WORKSPACES, { withinFiles: true }).graph;
+const dependencyCalls = graph.edges.filter((edge) => edge.through === 'dependency');
+const modules = [...new Set(dependencyCalls.flatMap((edge) => edge.path?.slice(0, 1) ?? []))].sort();
 
 const sinceByTest = new Map<string, Since>();
 const gathered = gatheredIn(OUT);
@@ -47,7 +50,6 @@ for (const file of lines(git(['log', `--since=${CHURN_SINCE}`, '--name-only', '-
 const failedAt = JSON.parse(readFileSync(join(ledgerCheckout(ROOT), FAILURES_FILE), 'utf8')) as Record<string, string[]>;
 const failures = Object.fromEntries(Object.entries(failedAt).map(([test, times]) => [test, times.length]));
 
-const graph = builtGraph(ROOT, WORKSPACES, { withinFiles: true }).graph;
 const unchecked: Record<string, Unchecked> = {};
 const scores: Record<string, { caught: number; missed: number }> = {};
 for (const { workspace, report } of Object.values(AREAS)) {
@@ -81,8 +83,11 @@ const args = process.argv.slice(2);
 const shown = Number(args.find((arg) => /^\d+$/.test(arg)) ?? 25);
 console.log(`layer weights, from ${kept.length} mutation runs: ${Object.entries(WEIGHTS).map(([layer, weight]) => `${layer} ${weight.toFixed(2)} (${learned.evidence[layer as keyof Weights].caught} caught, ${learned.evidence[layer as keyof Weights].missed} missed)`).join(', ')}`);
 const failureLinks = judged.links.filter((link) => link.id.endsWith('!fails'));
-const dependencyCalls = graph.edges.filter((edge) => edge.through === 'dependency');
-console.log(`dependency failures: ${dependencyCalls.length} calls into a service, ${failureLinks.length} handle their failure where they are made, ${failureLinks.filter((link) => link.provenAt.length > 0).length} of those proven by a run that entered the handler at a layer where the service is real`);
+for (const [what, service] of [['a service', true], ['an in-process library', false]] as const) {
+  const calls = dependencyCalls.filter((edge) => isService(edge.path?.[0] ?? '') === service);
+  const handled = failureLinks.filter((link) => isService(link.path?.[0]?.replace(/!fails$/, '') ?? '') === service);
+  console.log(`dependency failures: ${calls.length} calls into ${what}, ${handled.length} handle their failure where they are made, ${handled.filter((link) => link.provenAt.length > 0).length} of those proven by a run that entered the handler at a layer where it is real`);
+}
 console.log(reportOf(judged, shown));
 console.log(`known faults, against the risk given their code: ${tested.inRiskierHalf} of ${tested.judged} in the riskier half`);
 for (const entry of tested.faults) console.log(entry.found ? `  ${String(entry.percentile).padStart(3)}%  ${entry.fault.file}#${entry.fault.name} (rank ${entry.rank} of ${entry.ofAll}, run at ${entry.runAt.join(', ') || 'no layer'}): ${entry.fault.what}` : `    -   ${entry.fault.file}#${entry.fault.name}: not in the graph`);

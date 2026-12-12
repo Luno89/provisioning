@@ -9,17 +9,21 @@ const CROSS_PROCESS: ReadonlySet<Edge['through']> = new Set(['temporal', 'socket
 
 export const crossesProcess = (edge: Edge): boolean => CROSS_PROCESS.has(edge.through);
 
-export const DEPENDENCIES: Readonly<Record<string, Layer>> = {
+export const SERVICES: Readonly<Record<string, Layer>> = {
   mongodb: 'component',
+  'connect-mongo': 'component',
   '@temporalio/client': 'component',
   '@temporalio/worker': 'component',
   '@temporalio/activity': 'component',
+  '@temporalio/proto': 'component',
   'node:child_process': 'component',
   'node:net': 'component',
   'node:tls': 'component',
   'node:http': 'component',
   'node:http2': 'component',
   fetch: 'component',
+  undici: 'component',
+  '@agentclientprotocol/sdk': 'component',
   minio: 'container',
   nodemailer: 'container',
   'web-push': 'container',
@@ -27,7 +31,16 @@ export const DEPENDENCIES: Readonly<Record<string, Layer>> = {
   'oidc-provider': 'container',
 };
 
-export const isDependency = (module: string): boolean => module in DEPENDENCIES;
+export const SERVICE_FAMILIES: ReadonlyArray<readonly [prefix: string, layer: Layer]> = [
+  ['@opentelemetry/exporter-', 'component'],
+];
+
+export const IN_PROCESS: Layer = 'unit';
+
+export const realFromOf = (module: string): Layer =>
+  SERVICES[module] ?? SERVICE_FAMILIES.find(([prefix]) => module.startsWith(prefix))?.[1] ?? IN_PROCESS;
+
+export const isService = (module: string): boolean => realFromOf(module) !== IN_PROCESS;
 
 export const SHARING: Sharing = { service: 0.6, resource: 0.2, operation: 0.2 };
 
@@ -121,15 +134,13 @@ export function codebaseOf(graph: Graph, ran: readonly Ran[], context: Context):
   const ids = linkIds(graph.edges);
   const links: Link[] = graph.edges.map((edge, index): Link => {
     if (edge.through !== 'dependency') return { id: ids[index]!, from: edge.from, to: edge.to.filter((id) => kept.has(id)), kind: kindOf(edge, graph) };
-    const realFrom = DEPENDENCIES[edge.path?.[0] ?? ''];
-    return { id: ids[index]!, from: edge.from, to: edge.to, kind: 'dependency', ...(edge.path ? { path: edge.path } : {}), ...(realFrom ? { realFrom } : {}) };
+    return { id: ids[index]!, from: edge.from, to: edge.to, kind: 'dependency', ...(edge.path ? { path: edge.path, realFrom: realFromOf(edge.path[0] ?? '') } : {}) };
   });
   const outward = graph.edges.map((edge, index) => ({ edge, id: ids[index]! })).filter(({ edge }) => edge.through === 'dependency');
   const failing = outward.filter(({ edge }) => edge.handler !== undefined);
   for (const { edge, id } of failing) {
-    const realFrom = DEPENDENCIES[edge.path?.[0] ?? ''];
     const [service = '', ...rest] = edge.path ?? [];
-    links.push({ id: `${id}!fails`, from: edge.from, to: edge.to, kind: 'dependency', path: [`${service}!fails`, ...rest], ...(realFrom ? { realFrom } : {}) });
+    links.push({ id: `${id}!fails`, from: edge.from, to: edge.to, kind: 'dependency', path: [`${service}!fails`, ...rest], ...(edge.path ? { realFrom: realFromOf(service) } : {}) });
   }
   const provedBy = new Map<string, string[]>();
   judge(graph, ran, () => 'unit').forEach((entry, index) => {
