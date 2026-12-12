@@ -23,7 +23,8 @@ quietly sh "${ROOT}/scripts/terraform-providers.sh" "${ROOT}/bin/terraform-provi
 echo "  ready"
 
 say "Root's services: Temporal, Mongo, Headscale, the registry"
-grep -qs '^MONGO_ROOT_PASSWORD=' "${ROOT}/.env" || ( umask 077; echo "MONGO_ROOT_PASSWORD=admin" >> "${ROOT}/.env" )
+. "${ROOT}/scripts/dev-compose.sh"
+dev_compose_env "${ROOT}"
 npx tsx "${ROOT}/apps/backend/src/scripts/root-services.ts" --compose "${ROOT}/bin/docker-compose" temporal mongo headscale registry
 
 if [ -x /usr/local/bin/k3s-provisioning-lunorica-uninstall.sh ]; then

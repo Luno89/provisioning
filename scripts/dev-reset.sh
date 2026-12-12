@@ -26,8 +26,10 @@ fi
 rm -rf "${DATA_HOME}/machine" "${DATA_HOME}/cluster-wanted" "${DATA_HOME}/koala-here" "${CONFIG_HOME}/koala-values.yaml"
 
 say "Dropping root's dev database (koala_dev_root)"
+. "${ROOT}/scripts/dev-compose.sh"
+MONGO_PASSWORD="$(dev_mongo_password "${ROOT}")"
 "${COMPOSE}" -f "${ROOT}/docker-compose.mongo.yml" exec -T mongodb \
-  mongosh --quiet -u admin -p admin --authenticationDatabase admin \
+  mongosh --quiet -u admin -p "${MONGO_PASSWORD}" --authenticationDatabase admin \
   --eval 'db.getSiblingDB("koala_dev_root").dropDatabase()'
 
 say "Emptying root's Temporal and Headscale"
