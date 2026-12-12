@@ -126,6 +126,8 @@ describe('a script\'s unit tests, run by bats', () => {
     const unit = runsIn(dir).find((one) => one.testFile === BATS);
     expect(Object.keys(unit?.files ?? {})).toEqual([DECIDE]);
     expect(layerOfRun(unit!)).toBe('unit');
+    expect(unit).toMatchObject({ tags: ['unit'], ranBy: 'tests/coupling/shell-trace.integration.test.ts' });
+    expect(Object.keys(unit?.hashes ?? {})).toEqual([DECIDE, BATS]);
     const graph = assemble({ projects: [], root: ROOT, calledFrom: () => true, extraEnds: shellEnds(ROOT, DECIDE) }, []);
     const by = unitsRanBy(graph, [unit!]);
     expect(Object.values(graph.units).map((one) => `${one.name} ${by.has(one.id) ? 'ran' : 'not run'}`)).toEqual(['refused_over ran', 'never_run not run']);

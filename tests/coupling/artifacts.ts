@@ -10,23 +10,9 @@ import { join, resolve } from 'node:path';
 export const ROOT = resolve(import.meta.dirname, '..', '..');
 export const OUT = join(ROOT, 'tests', '.coupling');
 
-export type Artifact = 'in-process' | 'live';
-export const ARTIFACTS: readonly Artifact[] = ['in-process', 'live'];
-
 export interface LayerTiming { seconds: number; plainSeconds?: number; passed: boolean }
 
 export interface Timing extends LayerTiming { layers?: Record<string, LayerTiming> }
-
-export interface Gathered {
-  artifact: Artifact;
-  source: string;
-  commit: string;
-  at: string;
-  workspaces: string[];
-  complete: boolean;
-  timings: Record<string, Timing>;
-  files?: Record<string, string> | undefined;
-}
 
 const SOURCE_PATHS = ['apps', 'packages', 'scripts', 'charts'];
 
@@ -55,7 +41,6 @@ export function sourceOf(root = ROOT, scope: SourceScope = 'all', within: readon
   return hash.digest('hex').slice(0, 16);
 }
 
-export const runsOf = (out: string, artifact: Artifact): string => join(out, artifact, 'runs');
 
 export function gatherEnv(base: NodeJS.ProcessEnv, coverage: string | undefined, run: TestRun): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...base, ...childScopeEnv(run) };
@@ -121,13 +106,6 @@ export function gatherSummary(gathered: readonly (WorkspaceGather & { workspace:
     ...Object.entries(plainFailed).map(([layer, named]) => failedReport(`${workspace} ${layer} without coverage`, named)),
   ]);
   return [...results, ...overs, ...failures].join('\n');
-}
-
-const gatheredFile = (out: string, artifact: Artifact): string => join(out, artifact, 'gathered.json');
-
-export function record(out: string, gathered: Gathered): void {
-  mkdirSync(join(out, gathered.artifact), { recursive: true });
-  writeFileSync(gatheredFile(out, gathered.artifact), `${JSON.stringify(gathered, null, 1)}\n`);
 }
 
 export function runsIn(dir: string): Ran[] {

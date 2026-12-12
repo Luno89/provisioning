@@ -91,7 +91,8 @@ export function stagedIn(dir: string): Staging {
     }
     const tests = [...new Set([...parts.keys(), ...Object.keys(ended.results)])].sort();
     for (const test of tests) {
-      const state = ended.results[test];
+      const ranBy = parts.get(test)?.find((part) => part.ranBy !== undefined)?.ranBy;
+      const state = ended.results[test] ?? (ranBy === undefined ? undefined : ended.results[ranBy]);
       if (state === 'skipped') continue;
       const ran = parts.get(test) ?? [];
       found.runs.push({ test, at: ended.at, passed: state === 'passed', parts: ran, versions: versionsOf(dir, test, ran), ...(state === undefined ? { unfinished: true as const } : {}) });

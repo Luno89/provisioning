@@ -1,9 +1,8 @@
 import { mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { commitOf, gatherEnv, gatherSummary, gatherWorkspace, HASHED_PATHS, layerLine, layerScripts, OUT, record, ROOT, sourceOf, type LayerRun, type Timing, type WorkspaceGather } from './artifacts.js';
+import { gatherEnv, gatherSummary, gatherWorkspace, layerLine, layerScripts, OUT, ROOT, sourceOf, type LayerRun, type Timing, type WorkspaceGather } from './artifacts.js';
 import { STAGED } from './staged.js';
 import { gatherLayer } from './gather-layer.js';
-import { fileHashes } from './impact.js';
 import { WORKSPACES, type Workspace } from './workspaces.js';
 import { refuseWithoutRoom } from '../tiers/room.js';
 import { thisRun } from '../tiers/run-stamp.js';
@@ -29,8 +28,6 @@ await holdTimedLock({ folder: timedLockFolder(process.env), worktree: ROOT, comm
 const gatherRun = await thisRun(process.env);
 const folder = join(options.out, 'in-process');
 const source = sourceOf();
-const files = fileHashes(ROOT, HASHED_PATHS);
-const at = new Date().toISOString();
 rmSync(folder, { recursive: true, force: true });
 mkdirSync(folder, { recursive: true });
 
@@ -50,14 +47,4 @@ for (const workspace of options.only) {
 console.log(gatherSummary(gathered));
 
 if (sourceOf() !== source) throw new Error('the code changed while it was gathered, so what was gathered is not kept: gather again');
-record(options.out, {
-  artifact: 'in-process',
-  source,
-  commit: commitOf(),
-  at,
-  workspaces: options.only.map((workspace) => workspace.name),
-  complete: options.only.length === WORKSPACES.length,
-  timings,
-  files,
-});
 if (Object.values(timings).some((timing) => !timing.passed)) process.exitCode = 1;

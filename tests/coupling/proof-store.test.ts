@@ -85,6 +85,21 @@ describe('the runs waiting to be judged', () => {
     expect(found.runs).toMatchObject([{ test: 'a.test.ts', passed: false, unfinished: true }]);
   });
 
+  it('takes a run another test file carried out, as the scripts\' bats runner carries out each bats file, as passed or failed by that file', () => {
+    const place = staged();
+    mkdirSync(join(place, 'r4'));
+    writeRan(join(place, 'r4', 'decide.json'), { testFile: 'scripts/tests/decide.bats', ranBy: 'tests/lib/scripts-bats.test.ts', tags: ['unit'], files: { 'scripts/decide.sh': [] }, hashes: { 'scripts/decide.sh': '5' }, lock: 'l1' });
+    writeRan(join(place, 'r4', 'ready.json'), { testFile: 'scripts/tests/ready.bats', ranBy: 'tests/lib/other-bats.test.ts', tags: ['unit'], files: {}, hashes: {}, lock: 'l1' });
+    writeFileSync(join(place, 'r4', RUN_ENDED), JSON.stringify({ at: '2026-12-11T10:00:00.000Z', results: { 'tests/lib/scripts-bats.test.ts': 'passed', 'tests/lib/other-bats.test.ts': 'failed' } }));
+
+    expect(stagedIn(place).runs.map(({ test, passed }) => ({ test, passed }))).toEqual([
+      { test: 'scripts/tests/decide.bats', passed: true },
+      { test: 'scripts/tests/ready.bats', passed: false },
+      { test: 'tests/lib/other-bats.test.ts', passed: false },
+      { test: 'tests/lib/scripts-bats.test.ts', passed: true },
+    ]);
+  });
+
   it('refuses a run whose lockfile was not kept, naming it', () => {
     const place = staged();
     mkdirSync(join(place, 'r3'));
