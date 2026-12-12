@@ -19,6 +19,12 @@ describe('a spec that is fine', () => {
   });
 });
 
+describe('something that is not a spec at all', () => {
+  it.each([null, [ok()], 'mongo:7', 7])('is refused once, as not an object, for %j', (raw) => {
+    expect(validateSpec(raw)).toEqual([{ field: '', problem: 'A spec must be an object.' }]);
+  });
+});
+
 describe('the escapes it must refuse', () => {
   it('refuses a host mount or privileged container, at any depth', () => {
     for (const bad of [

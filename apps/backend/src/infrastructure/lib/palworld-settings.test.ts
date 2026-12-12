@@ -44,6 +44,12 @@ describe('validateAppSettings', () => {
     expect(values.EXP_RATE).toBe('2.5');
   });
 
+  it('keeps what was typed without the spaces around it, and reads a number given as one', () => {
+    const { values, errors } = validateAppSettings(PALWORLD_SCHEMA, { EXP_RATE: ' 2.5 ', PLAYERS: 16 });
+    expect(errors).toEqual([]);
+    expect(values).toEqual({ EXP_RATE: '2.5', PLAYERS: '16' });
+  });
+
   it('rejects an unknown key', () => {
     const { values, errors } = validateAppSettings(PALWORLD_SCHEMA, { LD_PRELOAD: '/tmp/evil.so' });
     expect(errors).toHaveLength(1);

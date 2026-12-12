@@ -38,6 +38,33 @@ describe('a kubeconfig read from someone\'s own machine', () => {
     expect(read(cleaned).users[0]?.user).toEqual({ token: 'abc' });
   });
 
+  it('takes the cluster and sign-in its current context names, and the first context when it names none', () => {
+    const two = (current: string) => `apiVersion: v1
+clusters:
+- name: first
+  cluster: { certificate-authority-data: Rk9P, server: https://a:6443 }
+- name: second
+  cluster: { certificate-authority-data: QkFS, server: https://b:6443 }
+contexts:
+- name: one
+  context: { cluster: first, user: first }
+- name: two
+  context: { cluster: second, user: second }
+current-context: ${current}
+users:
+- name: first
+  user: { token: first-token }
+- name: second
+  user: { token: second-token }
+`;
+    const second = read(cleanKubeconfig(two('two'), 'https://100.64.0.9:6443'));
+    expect(second.clusters).toEqual([{ name: 'koala', cluster: { server: 'https://100.64.0.9:6443', 'certificate-authority-data': 'QkFS' } }]);
+    expect(second.users[0]?.user).toEqual({ token: 'second-token' });
+    const first = read(cleanKubeconfig(two('gone'), 'https://100.64.0.9:6443'));
+    expect(first.clusters).toEqual([{ name: 'koala', cluster: { server: 'https://100.64.0.9:6443', 'certificate-authority-data': 'Rk9P' } }]);
+    expect(first.users[0]?.user).toEqual({ token: 'first-token' });
+  });
+
   it('refuses one that trusts nothing or signs in some other way', () => {
     expect(() => cleanKubeconfig(k3s('    exec:\n      command: /bin/sh'), 'https://h:6443')).toThrow(/neither with a client certificate nor a token/);
     expect(() => cleanKubeconfig('apiVersion: v1\nclusters: []\n', 'https://h:6443')).toThrow(/no certificate authority/);
