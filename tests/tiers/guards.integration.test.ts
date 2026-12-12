@@ -8,6 +8,18 @@ const run = (project: string, file: string) =>
   here.run({ command: resolve(import.meta.dirname, '../../node_modules/.bin/vitest'), args: ['run', '--project', project, file], cwd: resolve(import.meta.dirname, 'fixture-guards'), env: innerRunEnv({ KOALA_GATE_FAILURES: '', [RECORD_VARIABLE]: '' }) });
 
 describe('the guard of each layer', () => {
+  it('lets a unit test start bash running the pinned bats, which is how a script\'s unit tests run', async () => {
+    const ran = await run('unit', 'runs-bats.unit.fixture.ts');
+    expect(ran.stdout + ran.stderr).not.toContain('started a process');
+    expect(ran.code).toBe(0);
+  });
+
+  it('still refuses a unit test that starts bash running anything but the pinned bats', async () => {
+    const ran = await run('unit', 'runs-a-script.unit.fixture.ts');
+    expect(ran.code).toBe(1);
+    expect(ran.stdout + ran.stderr).toContain('a unit test started a process (spawnSync bash)');
+  });
+
   it('refuses a component test that starts kubectl, sending it to the container layer', async () => {
     const ran = await run('component', 'spawns-kubectl.component.fixture.ts');
     expect(ran.code).toBe(1);

@@ -5,13 +5,18 @@ export interface TestRun { passed: boolean; output: string }
 export type Verdict = { allow: true; red?: { tests: string[] } } | { allow: false; why: string };
 
 const CODE = /\.(ts|tsx|js|mjs|cjs|sh)$/;
+const SCRIPT_UNITS = /^scripts\/(.+\/)?tests\/[^/]+\.bats$/;
+const RUNNABLE = /\.(test|integration\.test|real-[a-z-]+\.test)\.(ts|tsx)$/;
 const TEST_FILE = /\.(test|integration\.test|real-[a-z-]+\.test)\.(ts|tsx)$|^tests\/[^/]+-live\.ts$/;
+const SCRIPT_UNITS_RUNNER = 'tests/lib/scripts-bats.test.ts';
+
+export const runnable = (path: string): boolean => RUNNABLE.test(path) || SCRIPT_UNITS.test(path);
 const TEST_HELPER = /(^|\/)(testing|test|fixture[^/]*)\//;
 const SOURCE_ROOTS = /^(apps\/[^/]+\/src|packages\/[^/]+|scripts|tests)\//;
 const NOT_HELD = new Set(['tests/alignment/decisions.ts', 'tests/alignment/answers.ts', 'tests/alignment/v1-flows.ts']);
 
 export function kindOf(path: string): Kind {
-  if (TEST_FILE.test(path) || (CODE.test(path) && TEST_HELPER.test(path))) return 'test';
+  if (TEST_FILE.test(path) || SCRIPT_UNITS.test(path) || (CODE.test(path) && TEST_HELPER.test(path))) return 'test';
   if (NOT_HELD.has(path)) return 'other';
   if (/^charts\/.*\.(ya?ml|tpl)$/.test(path)) return 'source';
   if (CODE.test(path) && SOURCE_ROOTS.test(path)) return 'source';
@@ -24,6 +29,7 @@ export function vitestOf(checkout: string, gate: string, exists: (path: string) 
 }
 
 export function runsFrom(path: string): { workspace: string; file: string } {
+  if (SCRIPT_UNITS.test(path)) return runsFrom(SCRIPT_UNITS_RUNNER);
   if (path.startsWith('tests/')) return { workspace: 'apps/backend', file: `../../${path}` };
   const workspace = /^(apps|packages)\/[^/]+\//.exec(path)?.[0].slice(0, -1);
   return workspace ? { workspace, file: path.slice(workspace.length + 1) } : { workspace: '.', file: path };

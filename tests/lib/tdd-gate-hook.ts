@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { here } from './processes.js';
-import { commitVerdict, editVerdict, kindOf, runsFrom, siblingTests, vitestOf, type GateState, type TestRun, type Verdict } from './tdd-gate.js';
+import { commitVerdict, editVerdict, kindOf, runnable, runsFrom, siblingTests, vitestOf, type GateState, type TestRun, type Verdict } from './tdd-gate.js';
 
 export interface HookInput { tool_name: string; tool_input: { file_path?: string; command?: string }; cwd: string }
 export interface HookAnswer { hookSpecificOutput: { hookEventName: 'PreToolUse'; permissionDecision: 'deny'; permissionDecisionReason: string } }
@@ -9,7 +9,6 @@ export interface HookAnswer { hookSpecificOutput: { hookEventName: 'PreToolUse';
 const GATE = resolve(import.meta.dirname, '..', '..');
 const EDITS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
 const COMMIT = /(^|[;&|]\s*|\s)git\s+(-C\s+\S+\s+)?commit(\s|$)/;
-const RUNNABLE = /\.(test|integration\.test|real-[a-z-]+\.test)\.(ts|tsx)$/;
 
 async function git(dir: string, ...args: string[]): Promise<string | undefined> {
   const run = await here.run({ command: 'git', args: ['-C', dir, ...args] });
@@ -23,14 +22,14 @@ async function changedTests(root: string): Promise<string[]> {
   return (status.code === 0 ? status.stdout : '').split('\n').filter((line) => line.length > 3)
     .filter((line) => line[0] !== 'D' && line[1] !== 'D')
     .map((line) => line.slice(3).replace(/^.* -> /, ''))
-    .filter((path) => RUNNABLE.test(path) && existsSync(join(root, path)));
+    .filter((path) => runnable(path) && existsSync(join(root, path)));
 }
 
 async function runTests(root: string, tests: string[]): Promise<TestRun> {
   const byWorkspace = new Map<string, string[]>();
   for (const test of tests) {
     const { workspace, file } = runsFrom(test);
-    byWorkspace.set(workspace, [...(byWorkspace.get(workspace) ?? []), file]);
+    byWorkspace.set(workspace, [...new Set([...(byWorkspace.get(workspace) ?? []), file])]);
   }
   let passed = true;
   let output = '';

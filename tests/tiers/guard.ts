@@ -10,7 +10,7 @@ export interface Target { path?: string; host: string; port?: number }
 export interface Rules {
   layer: string;
   advice: string;
-  refusesProgram: (program: string) => boolean;
+  refusesProgram: (program: string, args: readonly unknown[]) => boolean;
   refusesConnection: (target: Target) => boolean;
   refusesListening: boolean;
 }
@@ -66,7 +66,7 @@ export function guardLayer(rules: Rules): void {
   for (const name of ['spawn', 'spawnSync', 'exec', 'execSync', 'execFile', 'execFileSync', 'fork'] as const) {
     const real = childProcess[name] as (...args: unknown[]) => unknown;
     (childProcess as unknown as Record<string, unknown>)[name] = beforeEachCall(real, (command, ...rest) => {
-      if (rules.refusesProgram(programOf(command, rest[0]))) throw refusal(`started a process (${name} ${String(command)})`);
+      if (rules.refusesProgram(programOf(command, rest[0]), Array.isArray(rest[0]) ? rest[0] : [])) throw refusal(`started a process (${name} ${String(command)})`);
     });
   }
   syncBuiltinESMExports();

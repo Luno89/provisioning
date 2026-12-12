@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-set -euo pipefail
 
 REPO_DIR="${REPO_DIR:-/opt/nowrinkles}"
 SERVICE="${SERVICE:-nowrinkles}"
@@ -108,4 +107,9 @@ wait_for_root_running() {
   wait_for_root && wait_for_host_worker
 }
 
-if [ "${1:-}" = wait ]; then wait_for_root_running; fi
+main() {
+  set -euo pipefail
+  if [ "${1:-}" = wait ]; then wait_for_root_running; fi
+}
+
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then main "$@"; fi
