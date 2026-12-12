@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { commitVerdict, editVerdict, kindOf, runnable, runsFrom, siblingTests, vitestOf, type CommitFacts, type GateState } from './tdd-gate.js';
+import { commitVerdict, editVerdict, importsOf, kindOf, runnable, runnersOf, runsFrom, siblingTests, vitestOf, type CommitFacts, type GateState } from './tdd-gate.js';
 
 const HEAD = 'abc123';
 
@@ -122,6 +122,31 @@ describe('the tests that sit next to a file', () => {
     expect(siblingTests('apps/backend/src/a/b.ts', (path) => exists.has(path))).toEqual(['apps/backend/src/a/b.test.ts', 'apps/backend/src/a/b.integration.test.ts']);
     expect(siblingTests('apps/backend/src/c/d.ts', (path) => ['apps/backend/src/c/d.component.test.ts', 'apps/backend/src/c/d.container.test.ts'].includes(path))).toEqual(['apps/backend/src/c/d.component.test.ts', 'apps/backend/src/c/d.container.test.ts']);
     expect(siblingTests('apps/frontend/src/X.tsx', () => false)).toEqual([]);
+  });
+});
+
+describe('the test files that run a changed test', () => {
+  it('reads the files a file imports by relative path, as the paths they may be in this checkout', () => {
+    const text = "import { a } from './a.js';\nimport type { B } from '../b/b.js';\nimport { c } from '@koala/c';\nexport { d } from './d';\nawait import('./e.ts');\n";
+    expect(importsOf('apps/backend/src/x/y.test.ts', text)).toEqual([
+      ['apps/backend/src/x/a.ts', 'apps/backend/src/x/a.tsx'],
+      ['apps/backend/src/b/b.ts', 'apps/backend/src/b/b.tsx'],
+      ['apps/backend/src/x/d.ts', 'apps/backend/src/x/d.tsx', 'apps/backend/src/x/d/index.ts', 'apps/backend/src/x/d/index.tsx'],
+      ['apps/backend/src/x/e.ts'],
+    ]);
+  });
+
+  it('counts a changed test file as itself, and a changed shared suite or helper through every test file that imports it, through other helpers too', () => {
+    const imports = new Map<string, string[][]>([
+      ['apps/backend/src/r/S.test.ts', [['apps/backend/src/r/testing/behaviour.ts']]],
+      ['apps/backend/src/r/S.integration.test.ts', [['apps/backend/src/r/testing/behaviour.ts']]],
+      ['apps/backend/src/r/testing/behaviour.ts', [['apps/backend/src/r/testing/world.ts', 'apps/backend/src/r/testing/world.tsx']]],
+      ['apps/backend/src/q/Q.test.ts', [['apps/backend/src/r/testing/world.ts']]],
+      ['apps/backend/src/q/Other.test.ts', [['apps/backend/src/q/Q.ts']]],
+    ]);
+    expect(runnersOf(['apps/backend/src/r/testing/behaviour.ts', 'apps/backend/src/q/Other.test.ts'], imports)).toEqual(['apps/backend/src/r/S.test.ts', 'apps/backend/src/r/S.integration.test.ts', 'apps/backend/src/q/Other.test.ts']);
+    expect(runnersOf(['apps/backend/src/r/testing/world.ts'], imports)).toEqual(['apps/backend/src/q/Q.test.ts', 'apps/backend/src/r/S.test.ts', 'apps/backend/src/r/S.integration.test.ts']);
+    expect(runnersOf(['apps/backend/src/r/testing/unused.ts'], imports)).toEqual([]);
   });
 });
 

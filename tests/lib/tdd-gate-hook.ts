@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { here } from './processes.js';
-import { commitVerdict, editVerdict, kindOf, runnable, runsFrom, siblingTests, vitestOf, type GateState, type TestRun, type Verdict } from './tdd-gate.js';
+import { commitVerdict, editVerdict, importsOf, kindOf, runnable, runnersOf, runsFrom, siblingTests, vitestOf, type GateState, type TestRun, type Verdict } from './tdd-gate.js';
 
 export interface HookInput { tool_name: string; tool_input: { file_path?: string; command?: string }; cwd: string }
 export interface HookAnswer { hookSpecificOutput: { hookEventName: 'PreToolUse'; permissionDecision: 'deny'; permissionDecisionReason: string } }
@@ -19,10 +19,15 @@ const lines = (text: string | undefined) => (text ?? '').split('\n').map((line) 
 
 async function changedTests(root: string): Promise<string[]> {
   const status = await here.run({ command: 'git', args: ['-C', root, 'status', '--porcelain=v1', '-uall'] });
-  return (status.code === 0 ? status.stdout : '').split('\n').filter((line) => line.length > 3)
+  const changed = (status.code === 0 ? status.stdout : '').split('\n').filter((line) => line.length > 3)
     .filter((line) => line[0] !== 'D' && line[1] !== 'D')
     .map((line) => line.slice(3).replace(/^.* -> /, ''))
-    .filter((path) => runnable(path) && existsSync(join(root, path)));
+    .filter((path) => (runnable(path) || kindOf(path) === 'test') && existsSync(join(root, path)));
+  if (changed.every(runnable)) return changed;
+  const listed = [...lines(await git(root, 'ls-files', '--cached', '--others', '--exclude-standard')), ...changed];
+  const candidates = [...new Set(listed)].filter((path) => kindOf(path) === 'test' && /\.(ts|tsx)$/.test(path) && existsSync(join(root, path)));
+  const imports = new Map(candidates.map((path) => [path, importsOf(path, readFileSync(join(root, path), 'utf8'))]));
+  return runnersOf(changed, imports).filter((path) => existsSync(join(root, path)));
 }
 
 async function runTests(root: string, tests: string[]): Promise<TestRun> {

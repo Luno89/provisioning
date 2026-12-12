@@ -93,6 +93,20 @@ describe('the red-green gate on a real repository', () => {
     expect(denied(await commit(dir))).toMatch(/no test/);
   });
 
+  it('counts a changed shared suite through the test files that import it, letting the edit through once one of them fails and refusing while they pass', async () => {
+    const { dir, git, write } = aRepo();
+    write('scripts/testing/sum-behaviour.ts', "import { expect, it } from 'vitest';\nimport { sum } from '../sum.js';\nexport const sumBehaviour = () => { it('adds', () => { expect(sum(1, 2)).toBe(3); }); };\n");
+    write('scripts/sum.test.ts', "import { sumBehaviour } from './testing/sum-behaviour.js';\nsumBehaviour();\n");
+    git('add', '-A');
+    git('commit', '-q', '-m', 'a shared suite');
+
+    write('scripts/testing/sum-behaviour.ts', "import { expect, it } from 'vitest';\nimport { sum } from '../sum.js';\nexport const sumBehaviour = () => { it('adds', () => { expect(sum(1, 2)).toBe(3); }); it('adds again', () => { expect(sum(2, 2)).toBe(4); }); };\n");
+    expect(denied(await edit(dir, 'scripts/sum.ts'))).toMatch(/make it fail first: the new or changed tests \(scripts\/sum\.test\.ts\) already pass/);
+
+    write('scripts/testing/sum-behaviour.ts', "import { expect, it } from 'vitest';\nimport { sum } from '../sum.js';\nexport const sumBehaviour = () => { it('adds', () => { expect(sum(1, 2)).toBe(3); }); it('adds three', () => { expect((sum as (...all: number[]) => number)(1, 2, 3)).toBe(6); }); };\n");
+    expect(await edit(dir, 'scripts/sum.ts')).toBeUndefined();
+  });
+
   it('refuses a new test that already passes, since it shows nothing missing', async () => {
     const { dir, write } = aRepo();
     write('scripts/sum.test.ts', "import { expect, it } from 'vitest';\nimport { sum } from './sum.js';\nit('adds', () => { expect(sum(1, 2)).toBe(3); });\nit('adds again', () => { expect(sum(2, 2)).toBe(4); });\n");
