@@ -29,6 +29,7 @@ export function gpuVendorsOf(appType: string): GpuVendor[] {
 export interface GpuAsk {
   count: number;
   vendor?: GpuVendor | undefined;
+  appType?: string | undefined;
 }
 
 export function gpuAskOf(appType: string, config: Record<string, unknown>): GpuAsk | { problem: string } | undefined {
@@ -39,8 +40,19 @@ export function gpuAskOf(appType: string, config: Record<string, unknown>): GpuA
   if (!Number.isInteger(count) || count < 1) return { problem: `Say how many GPUs ${app.label} uses: 1 or more. Koala runs no model on CPU.` };
   const named = app.vendorField ? config[app.vendorField] : undefined;
   const vendor = app.vendor ?? (GPU_VENDORS.includes(named as GpuVendor) ? named as GpuVendor : undefined);
-  return vendor ? { count, vendor } : { count };
+  return vendor ? { count, vendor, appType } : { count, appType };
 }
+
+const insteadOf = (appType: string | undefined, gpus: Parameters<typeof gpuCountOf>[0]): string | undefined => {
+  if (!appType) return undefined;
+  const sentences = Object.entries(GPU_APPS).filter(([type]) => type !== appType).flatMap(([type, app]) => {
+    const on = gpuVendorsOf(type).filter((vendor) => gpuCountOf(gpus, vendor) > 0);
+    if (!on.length) return [];
+    const usable = on.reduce((sum, vendor) => sum + gpuCountOf(gpus, vendor), 0);
+    return [`${app.label} runs on its ${on.map((vendor) => GPU_PLUGINS[vendor].label).join(' and ')} GPU${usable === 1 ? '' : 's'}: deploy it instead`];
+  });
+  return sentences.length ? sentences.join('; ') : undefined;
+};
 
 export const GPU_CDI_HINT = 'Run the command from My Machines again on it, which offers to install it (the NVIDIA Container Toolkit).';
 
@@ -73,6 +85,8 @@ export function gpuDeployRefusal(cluster: Pick<ClusterMetadata, 'name' | 'machin
     const bare = withoutDriver(vendor);
     if (bare) return { refused: `This app asks for ${asked}, and ${cluster.name} has ${bare}.` };
     const others = cluster.gpus.map((gpu) => `${gpu.count} × ${gpu.model}`).join(', ');
+    const instead = insteadOf(ask.appType, cluster.gpus);
+    if (instead) return { refused: `This app asks for ${asked}, and ${cluster.name} has no ${label} GPU (it has ${others}). ${instead}, or pick another machine that has an ${label} GPU.` };
     return { refused: `This app asks for ${asked}, and ${cluster.name} has no ${label} GPU (it has ${others}). Pick another machine that has one.` };
   }
   const usable = gpuCountOf(cluster.gpus, vendor);

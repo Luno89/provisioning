@@ -30,9 +30,19 @@ const plural = (count: number, label: string): string => `${count} ${label} GPU$
 const countOf = (gpus: readonly ReportedGpu[], vendor: GpuVendor, usable: boolean): number =>
   gpus.filter((gpu) => gpu.vendor === vendor && (!usable || gpu.runtime)).reduce((sum, gpu) => sum + gpu.count, 0)
 
-export interface ServerNeeds { runsOn?: readonly GpuVendor[] }
+export interface ServerNeeds { runsOn?: readonly GpuVendor[]; instead?: readonly { label: string; runsOn: readonly GpuVendor[] }[] }
 
-export function gpuChoicesOf(cluster: GpuReport, { runsOn = ['nvidia', 'amd'] }: ServerNeeds = {}): GpuChoices {
+const insteadOf = (gpus: readonly ReportedGpu[], instead: ServerNeeds['instead']): string | undefined => {
+  const sentences = (instead ?? []).flatMap((server) => {
+    const on = VENDORS.filter(({ vendor }) => server.runsOn.includes(vendor) && countOf(gpus, vendor, true) > 0)
+    if (!on.length) return []
+    const usable = on.reduce((sum, { vendor }) => sum + countOf(gpus, vendor, true), 0)
+    return [`${server.label} runs on its ${on.map((entry) => entry.label).join(' and ')} GPU${usable === 1 ? '' : 's'}: deploy it instead`]
+  })
+  return sentences.length ? sentences.join('; ') : undefined
+}
+
+export function gpuChoicesOf(cluster: GpuReport, { runsOn = ['nvidia', 'amd'], instead }: ServerNeeds = {}): GpuChoices {
   const until = ' It cannot run there until then.'
   const refused = (why: string): GpuChoices => ({ vendors: [], problem: `${why}${until}` })
   if (cluster.machineId === undefined) return refused(`Only a machine's own cluster runs apps on GPUs, and ${cluster.name} is not one.`)
@@ -54,7 +64,10 @@ export function gpuChoicesOf(cluster: GpuReport, { runsOn = ['nvidia', 'amd'] }:
   const present = offered.find(({ vendor }) => countOf(gpus, vendor, false) > 0)
   if (!present && withoutDriver) return refused(withoutDriver)
   if (present) return refused(`${cluster.name} has ${plural(countOf(gpus, present.vendor, false), present.label)}, and pods there cannot be given them yet: NVIDIA's CDI support is not installed. ${CDI_HINT}`)
-  return refused(`${cluster.name} has no ${offered.map((entry) => entry.label).join(' or ')} GPU (it has ${gpus.map((gpu) => `${gpu.count} × ${gpu.model}`).join(', ')}).`)
+  const missing = `${cluster.name} has no ${offered.map((entry) => entry.label).join(' or ')} GPU (it has ${gpus.map((gpu) => `${gpu.count} × ${gpu.model}`).join(', ')}).`
+  const elsewhere = insteadOf(gpus, instead)
+  if (elsewhere) return { vendors: [], problem: `${missing} ${elsewhere}, or pick another machine that has an ${offered.map((entry) => entry.label).join(' or ')} GPU.` }
+  return refused(missing)
 }
 
 export function chosenGpus(choices: GpuChoices, asked: { vendor: GpuVendor; count: string }): { vendor: GpuVendor; count: string } {

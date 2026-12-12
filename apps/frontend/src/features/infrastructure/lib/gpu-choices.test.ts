@@ -28,6 +28,12 @@ describe('the GPUs a model server can be given on a machine', () => {
     const amd = { ...rig, gpus: [{ vendor: 'amd', model: 'RX 7900 XTX', memoryMiB: 24576, count: 1, runtime: true }] }
     expect(gpuChoicesOf(amd, { runsOn: ['nvidia'] })).toEqual({ vendors: [], problem: 'rig has no NVIDIA GPU (it has 1 × RX 7900 XTX). It cannot run there until then.' })
   })
+
+  it('names the model server that runs on the GPUs the machine has, when the app runs on none of them', () => {
+    const amd = { ...rig, gpus: [{ vendor: 'amd', model: 'AMD Radeon AI PRO R9700', memoryMiB: 32624, count: 1, runtime: true }] }
+    expect(gpuChoicesOf(amd, { runsOn: ['nvidia'], instead: [{ label: 'vLLM', runsOn: ['nvidia', 'amd'] }] }))
+      .toEqual({ vendors: [], problem: 'rig has no NVIDIA GPU (it has 1 × AMD Radeon AI PRO R9700). vLLM runs on its AMD GPU: deploy it instead, or pick another machine that has an NVIDIA GPU.' })
+  })
 })
 
 describe('what is chosen when the machine changes under a choice', () => {

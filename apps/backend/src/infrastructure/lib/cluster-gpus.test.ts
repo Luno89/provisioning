@@ -17,9 +17,9 @@ describe('the GPU vendors a model server runs on', () => {
 
 describe('the GPUs an app asks for', () => {
   it('is the count the request names, 1 or more, and is refused when a GPU app names none or 0', () => {
-    expect(gpuAskOf('vllm', { vllmGpuCount: 2, vllmGpuVendor: 'nvidia' })).toEqual({ count: 2, vendor: 'nvidia' });
-    expect(gpuAskOf('vllm', { vllmGpuCount: '1' })).toEqual({ count: 1 });
-    expect(gpuAskOf('tabbyapi', { tabbyGpuCount: 2 })).toEqual({ count: 2, vendor: 'nvidia' });
+    expect(gpuAskOf('vllm', { vllmGpuCount: 2, vllmGpuVendor: 'nvidia' })).toEqual({ count: 2, vendor: 'nvidia', appType: 'vllm' });
+    expect(gpuAskOf('vllm', { vllmGpuCount: '1' })).toEqual({ count: 1, appType: 'vllm' });
+    expect(gpuAskOf('tabbyapi', { tabbyGpuCount: 2 })).toEqual({ count: 2, vendor: 'nvidia', appType: 'tabbyapi' });
     expect(gpuAskOf('vllm', { vllmGpuCount: 0 })).toEqual({ problem: 'Say how many GPUs vLLM uses: 1 or more. Koala runs no model on CPU.' });
     expect(gpuAskOf('tabbyapi', { tabbyGpuCount: 0 })).toEqual({ problem: 'Say how many GPUs TabbyAPI uses: 1 or more. Koala runs no model on CPU.' });
     expect(gpuAskOf('odoo', {})).toBeUndefined();
@@ -39,6 +39,13 @@ describe('a deploy that asks for GPUs, against what the machine says it has', ()
     expect(gpuDeployRefusal(desk({ gpus: [R9700, XTX] }), { count: 2, vendor: 'amd' })).toEqual({ vendor: 'amd', resource: 'amd.com/gpu-rx-7900-xtx' });
     expect(gpuDeployRefusal(desk({ gpus: [R9700, XTX] }), { count: 3, vendor: 'amd' }))
       .toEqual({ refused: 'This app asks for 3 AMD GPUs, and desk\'s AMD GPUs are of different products, 1 × AMD Radeon AI PRO R9700 and 2 × AMD Radeon RX 7900 XTX, and one app is given cards of one product. Ask for 2 or fewer.' });
+  });
+
+  it('is refused on a machine with none of the GPUs the app runs on, naming the model server that runs on the GPUs it has', () => {
+    const ask = gpuAskOf('tabbyapi', { tabbyGpuCount: 1 });
+    expect(ask).toEqual({ count: 1, vendor: 'nvidia', appType: 'tabbyapi' });
+    expect(gpuDeployRefusal(desk({ gpus: [R9700] }), ask as { count: number; vendor: 'nvidia'; appType: string }))
+      .toEqual({ refused: 'This app asks for 1 NVIDIA GPU, and desk has no NVIDIA GPU (it has 1 × AMD Radeon AI PRO R9700). vLLM runs on its AMD GPU: deploy it instead, or pick another machine that has an NVIDIA GPU.' });
   });
 
   it('is refused until a machine whose agent is from before GPUs carried their resource says it', () => {
