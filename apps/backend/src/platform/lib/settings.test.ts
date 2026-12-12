@@ -201,6 +201,17 @@ describe('the settings each worker reads once, at start', () => {
     expect(hostWorkerSettingsFrom({ ...ROOT, ...WORKER }).pod).toEqual({ off: saying('root\'s workers run as processes') });
   });
 
+  it('judges a root whose keys are missing as root, naming the key and nothing only an instance needs', () => {
+    const { ROOT_APP_SIGNING_KEY: _key, TRUST_PROXY: _trust, ...keyless } = ROOT;
+    const worker = problemsOf(() => hostWorkerSettingsFrom({ ...keyless, ...WORKER }));
+    const backend = problemsOf(() => backendSettingsFrom(keyless));
+    for (const problems of [worker, backend]) {
+      expect(problems).toContainEqual(saying('ROOT_APP_SIGNING_KEY is not set'));
+      expect(problems).not.toContainEqual(saying('POD_NAME'));
+      expect(problems).not.toContainEqual(saying('TRUST_PROXY'));
+    }
+  });
+
   it('asks an instance\'s host worker for nothing of root\'s, nor for the web tools or the memory index', () => {
     expect(hostWorkerSettingsFrom({ ...CONNECTION, ...WORKER, ROLE: 'instance', INSTANCE_ID: 'inst-1', INSTANCE_OWNER_ID: 'owner-1', ROOT_URL: 'https://app.koala.dev', ROOT_PUBLIC_KEYS: rootKey, POD_NAME: INSTANCE.POD_NAME })).toMatchObject({ root: undefined, publicUrl: undefined, mesh: { off: ANY_TEXT } });
   });

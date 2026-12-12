@@ -1,6 +1,6 @@
 import { roleRuns } from './work-places.js';
 import type { TelemetryPlace } from './telemetry.js';
-import { pemOf, roleFromEnv, type RoleConfig } from './platform-role.js';
+import { pemOf, roleFromEnv, roleNamed, type PlatformRole, type RoleConfig } from './platform-role.js';
 import { identityKeysFrom, type IdentityKeyPair } from '../../instances/lib/identity-token.js';
 import { runResourceOf } from '../../instances/lib/oidc.js';
 import { rootTokenUrlOf } from '@koala/engine-core/root-client';
@@ -260,6 +260,16 @@ class Reading {
 
 const settingIn = (env: Env, name: string): string | undefined => env[name]?.trim() || undefined;
 
+interface RoleReading {
+  named: PlatformRole | undefined;
+  config: RoleConfig | undefined;
+}
+
+function roleOf(read: Reading): RoleReading {
+  const named = read.take(() => roleNamed(read.env));
+  return { named, config: named ? read.take(() => roleFromEnv(read.env)) : undefined };
+}
+
 function required(read: Reading, name: string, why: string): string | undefined {
   const value = settingIn(read.env, name);
   if (value === undefined) read.problems.push(`${name} is not set: ${why}`);
@@ -389,7 +399,7 @@ function temporalSettingsOf(read: Reading): TemporalSettings | undefined {
   return address && namespace && caPath ? { address, namespace, caPath } : undefined;
 }
 
-function common(read: Reading, koalaProcess: KoalaProcess, role: RoleConfig | undefined): CommonSettings | undefined {
+function common(read: Reading, koalaProcess: KoalaProcess, { named, config: role }: RoleReading): CommonSettings | undefined {
   const { env } = read;
   const production = env.NODE_ENV === 'production';
   const keys = read.take(() => loadKeys(env));
@@ -398,9 +408,9 @@ function common(read: Reading, koalaProcess: KoalaProcess, role: RoleConfig | un
   const dataDir = dataDirFrom(read);
   const pool = env.POOL?.trim();
   if (pool !== undefined && pool !== '' && pool !== 'true') read.problems.push(`POOL is "${pool}"; it is "true" on a trial instance on Koala's servers and unset anywhere else`);
-  const here = hereFrom(env, role?.role === 'root');
-  if (role?.role === 'instance' && pool === 'true' && !here.poolName) read.problems.push('INSTANCE_NAME is not set: a trial instance on Koala\'s servers is named by it');
-  const rootKubeconfig = role?.role === 'root' ? settingIn(read.env, 'POOL_KUBECONFIG') : undefined;
+  const here = hereFrom(env, named === 'root');
+  if (named === 'instance' && pool === 'true' && !here.poolName) read.problems.push('INSTANCE_NAME is not set: a trial instance on Koala\'s servers is named by it');
+  const rootKubeconfig = named === 'root' ? settingIn(read.env, 'POOL_KUBECONFIG') : undefined;
   if (!role || !keys || !mongo || !temporal || !dataDir) return undefined;
   return {
     koalaProcess,
@@ -538,19 +548,20 @@ function instanceSettings(read: Reading): InstanceSettings | undefined {
 
 export function backendSettingsFrom(env: Env): BackendSettings {
   const read = new Reading(env);
-  const role = read.take(() => roleFromEnv(env));
+  const role = roleOf(read);
+  const { named, config } = role;
   const base = common(read, 'backend', role);
   const port = portSetting(read, 'PORT', 'it is the port the backend listens on (0 for any free port)', true);
   const publicUrl = urlSetting(read, 'PUBLIC_URL', 'it is the address people and other Koalas reach this backend at');
   const appUrl = urlSetting(read, 'APP_URL', 'it is the address the browser loads Koala\'s pages from (PUBLIC_URL where the backend serves them)');
-  const trustProxy = role?.role === 'root' ? { trust: ROOT_TRUST_PROXY } : trustProxyFrom(env.TRUST_PROXY);
+  const trustProxy = named === 'root' ? { trust: ROOT_TRUST_PROXY } : trustProxyFrom(env.TRUST_PROXY);
   if ('problem' in trustProxy) read.problems.push(trustProxy.problem);
   const terraform = terraformFrom(read);
-  const tenant = role?.role === 'instance' ? tenantServices(read) : undefined;
-  const instance = role?.role === 'instance' ? instanceSettings(read) : undefined;
-  const root = role?.role === 'root' ? rootSettings(read) : undefined;
-  const mail = role ? read.take(() => emailWayFrom(env, role)) : undefined;
-  const mesh = role?.role === 'root' ? meshFrom(read) : NO_MESH_HERE(role?.role ?? 'this process');
+  const tenant = named === 'instance' ? tenantServices(read) : undefined;
+  const instance = named === 'instance' ? instanceSettings(read) : undefined;
+  const root = named === 'root' ? rootSettings(read) : undefined;
+  const mail = config ? read.take(() => emailWayFrom(env, config)) : undefined;
+  const mesh = named === 'root' ? meshFrom(read) : NO_MESH_HERE(named ?? 'this process');
   const ingressDomain = settingIn(read.env, 'INGRESS_DOMAIN');
   const metricsToken = settingIn(read.env, 'METRICS_TOKEN');
   const twilio = ['TWILIO_ACCOUNT_SID', 'TWILIO_AUTH_TOKEN', 'TWILIO_PHONE_NUMBER'].map((name) => settingIn(read.env, name));
@@ -558,8 +569,8 @@ export function backendSettingsFrom(env: Env): BackendSettings {
   const operator = operatorCredentials(read);
   const scriptedBase = tenant ? scriptedModelBase(tenant.checksApi) : undefined;
   if (!base || !('trust' in trustProxy) || port === undefined || !publicUrl || !appUrl || !mail || terraform === undefined
-    || (role?.role === 'instance' && (!tenant || !instance))
-    || (role?.role === 'root' && !root)) return finish<BackendSettings>(read, 'the backend');
+    || (named === 'instance' && (!tenant || !instance))
+    || (named === 'root' && !root)) return finish<BackendSettings>(read, 'the backend');
   return finish(read, 'the backend', {
     ...base,
     koalaProcess: 'backend',
@@ -589,10 +600,10 @@ export function backendSettingsFrom(env: Env): BackendSettings {
 
 const ROOT_WORKERS_ARE_PROCESSES: Off = { off: 'root\'s workers run as processes on its computer, not pods, so Temporal knows them by their process and nothing restarts them' };
 
-function workerHealth(read: Reading, metricsName: string, role: RoleConfig | undefined): WorkerHealth | undefined {
+function workerHealth(read: Reading, metricsName: string, named: PlatformRole | undefined): WorkerHealth | undefined {
   const healthPort = portSetting(read, 'HEALTH_PORT', 'it is the port this worker answers /healthz on (0 for none)', true);
   const temporalMetricsPort = portSetting(read, metricsName, 'it is the port Temporal\'s runtime serves this worker\'s metrics on (0 for any free port)', true);
-  const pod = role?.role === 'root'
+  const pod = named === 'root'
     ? ROOT_WORKERS_ARE_PROCESSES
     : required(read, 'POD_NAME', 'it is the name of this worker\'s own pod, which Temporal knows it by, so a deletion can restart it when it stops answering; the instance chart sets it');
   return healthPort === undefined || temporalMetricsPort === undefined || pod === undefined ? undefined : { healthPort, temporalMetricsPort, pod };
@@ -600,16 +611,17 @@ function workerHealth(read: Reading, metricsName: string, role: RoleConfig | und
 
 export function hostWorkerSettingsFrom(env: Env): HostWorkerSettings {
   const read = new Reading(env);
-  const role = read.take(() => roleFromEnv(env));
+  const role = roleOf(read);
+  const { named, config } = role;
   const base = common(read, 'worker-host', role);
-  if (role && !roleRuns(role.role, 'host')) read.problems.push(`the host worker runs only on root and in an instance, and ROLE is ${role.role}`);
-  const health = workerHealth(read, 'TEMPORAL_METRICS_PORT', role);
-  const onRoot = role?.role === 'root';
+  if (named && !roleRuns(named, 'host')) read.problems.push(`the host worker runs only on root and in an instance, and ROLE is ${named}`);
+  const health = workerHealth(read, 'TEMPORAL_METRICS_PORT', named);
+  const onRoot = named === 'root';
   const publicUrl = onRoot ? urlSetting(read, 'PUBLIC_URL', 'it is root\'s own address, which its dependency watch hands on') : undefined;
   const imageTag = onRoot ? required(read, 'INSTANCE_IMAGE_TAG', 'it is the release root runs') : undefined;
   const ingressDomain = settingIn(read.env, 'INGRESS_DOMAIN');
-  const mail = role ? read.take(() => emailWayFrom(env, role)) : undefined;
-  const mesh = onRoot ? meshFrom(read) : NO_MESH_HERE(role?.role ?? 'this process');
+  const mail = config ? read.take(() => emailWayFrom(env, config)) : undefined;
+  const mesh = onRoot ? meshFrom(read) : NO_MESH_HERE(named ?? 'this process');
   const operator = operatorCredentials(read);
   if (!base || !health || !mail || (onRoot && (!publicUrl || !imageTag))) return finish<HostWorkerSettings>(read, 'the host worker');
   return finish(read, 'the host worker', {
@@ -643,10 +655,11 @@ function qdrantApiKeyFrom(read: Reading): string | undefined {
 
 export function clusterWorkerSettingsFrom(env: Env): ClusterWorkerSettings {
   const read = new Reading(env);
-  const role = read.take(() => roleFromEnv(env));
+  const role = roleOf(read);
+  const { named, config } = role;
   const base = common(read, 'worker-cluster', role);
-  if (role && !roleRuns(role.role, 'cluster')) read.problems.push(`the cluster worker runs only in an instance, whose apps it deploys, and ROLE is ${role.role}`);
-  const health = workerHealth(read, 'TEMPORAL_METRICS_PORT', role);
+  if (named && !roleRuns(named, 'cluster')) read.problems.push(`the cluster worker runs only in an instance, whose apps it deploys, and ROLE is ${named}`);
+  const health = workerHealth(read, 'TEMPORAL_METRICS_PORT', named);
   const gitea = read.take(() => giteaSettingsFrom(env));
   const infisical = read.take(() => infisicalSettingsFrom(env));
   const terraform = terraformFrom(read);
@@ -656,9 +669,9 @@ export function clusterWorkerSettingsFrom(env: Env): ClusterWorkerSettings {
   const crawl4aiToken = crawl4aiTokenFrom(read);
   const qdrantApiKey = qdrantApiKeyFrom(read);
   const revision = revisionSetting(read, 'KOALA_RELEASE_REVISION', 'it is the chart revision this instance runs, which a setup the cluster worker asks for is recorded against; the instance chart sets it');
-  const instance = role?.instance;
+  const instance = config?.instance;
   const ownerId = instance?.ownerId;
-  if (role && !ownerId) read.problems.push('the cluster worker asks Koala to set up a cluster for its owner, and this process knows no instance owner (INSTANCE_OWNER_ID)');
+  if (config && !ownerId) read.problems.push('the cluster worker asks Koala to set up a cluster for its owner, and this process knows no instance owner (INSTANCE_OWNER_ID)');
   const client = instanceClient(read);
   const publicUrl = settingIn(read.env, 'PUBLIC_URL');
   if (!base || !health || !gitea || !infisical || !terraform || !registryPullHost || !podNamespace || !crawl4aiToken || !qdrantApiKey || revision === undefined || !instance || !ownerId || !client) return finish<ClusterWorkerSettings>(read, 'the cluster worker');
@@ -684,13 +697,14 @@ export function clusterWorkerSettingsFrom(env: Env): ClusterWorkerSettings {
 
 export function engineWorkerSettingsFrom(env: Env): EngineWorkerSettings {
   const read = new Reading(env);
-  const role = read.take(() => roleFromEnv(env));
+  const role = roleOf(read);
+  const { named } = role;
   const base = common(read, 'worker-engine', role);
-  const health = workerHealth(read, 'TEMPORAL_ENGINE_METRICS_PORT', role);
+  const health = workerHealth(read, 'TEMPORAL_ENGINE_METRICS_PORT', named);
   const publicUrl = urlSetting(read, 'PUBLIC_URL', 'it is the instance\'s own address, which its sign-in through root names');
   const client = instanceClient(read);
   const tenant = tenantServices(read);
-  if (role && !roleRuns(role.role, 'engine')) read.problems.push(`the engine worker runs only in an instance, and ROLE is ${role.role}`);
+  if (named && !roleRuns(named, 'engine')) read.problems.push(`the engine worker runs only in an instance, and ROLE is ${named}`);
   if (!base || !health || !publicUrl || !client || !tenant) return finish<EngineWorkerSettings>(read, 'the engine worker');
   return finish(read, 'the engine worker', {
     ...base,
@@ -709,8 +723,8 @@ export interface PodStepSettings {
 }
 
 function podStep(read: Reading, serviceAccountDir = SERVICE_ACCOUNT_DIR): PodStepSettings | undefined {
-  const role = read.take(() => roleFromEnv(read.env));
-  if (role && role.role !== 'instance') read.problems.push(`this step runs only in an instance's pod, and ROLE is ${role.role}`);
+  const { named, config: role } = roleOf(read);
+  if (named && named !== 'instance') read.problems.push(`this step runs only in an instance's pod, and ROLE is ${named}`);
   const here = hereFrom(read.env, false);
   if (!here.koalaMachineId && !here.poolName) read.problems.push('neither INSTANCE_MACHINE_ID nor POOL with INSTANCE_NAME is set, so this step does not know the cluster it runs in');
   return role ? { role, clusters: { here, serviceAccount: serviceAccountFrom(read.env, serviceAccountDir), rootKubeconfig: { off: 'only root reaches root\'s own cluster' }, chartSources: chartSourcesFrom(read) } } : undefined;
@@ -779,8 +793,8 @@ export function operatorCredentialsFrom(env: Env): OperatorCredentials {
 
 export function clusterSettingsFrom(env: Env): PodStepSettings {
   const read = new Reading(env);
-  const role = read.take(() => roleFromEnv(env));
-  const root = role?.role === 'root';
+  const { named, config: role } = roleOf(read);
+  const root = named === 'root';
   const rootKubeconfig = root ? settingIn(read.env, 'POOL_KUBECONFIG') : undefined;
   return finish(read, 'this program', role
     ? { role, clusters: { here: hereFrom(env, root), serviceAccount: serviceAccountFrom(env, SERVICE_ACCOUNT_DIR), rootKubeconfig: rootKubeconfig ?? { off: root ? 'POOL_KUBECONFIG is not set, so root reaches no cluster of its own' : 'only root reaches root\'s own cluster' }, chartSources: chartSourcesFrom(read) } }
