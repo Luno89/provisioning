@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { budgetAsked, filesListed, noFilesIn, testedWorkspaces, workspacesWithFiles } from './layers.js';
+import { budgetAsked, filesListed, layerRunArgs, noFilesIn, testedWorkspaces, workspacesWithFiles } from './layers.js';
 import { WORKSPACES } from '../coupling/workspaces.js';
 
 describe('the workspaces that have files of a layer', () => {
@@ -47,5 +47,11 @@ describe('the budget a layer runs under', () => {
     expect(budgetAsked('unit', '121')).toEqual({ refused: '--budget 121 is above the 120 s the unit layer may take; a budget only comes down' });
     expect(budgetAsked('unit', 'soon')).toEqual({ refused: '--budget soon is no number of seconds above zero' });
     expect(budgetAsked('unit', '0')).toEqual({ refused: '--budget 0 is no number of seconds above zero' });
+  });
+});
+
+describe('how vitest runs a layer', () => {
+  it('runs every layer\'s project on as many workers as vitest takes for this machine, none held back', () => {
+    for (const layer of ['unit', 'component', 'contract', 'dependency', 'container', 'integration'] as const) expect(layerRunArgs(layer), layer).toEqual(['run', '--project', layer]);
   });
 });

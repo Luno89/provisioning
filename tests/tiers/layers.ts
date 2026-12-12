@@ -22,6 +22,8 @@ export function testedWorkspaces(globs: readonly string[], dirsIn: (dir: string)
   });
 }
 
+export const layerRunArgs = (layer: Tier): string[] => ['run', '--project', layer];
+
 export function budgetAsked(layer: Tier, asked: string | undefined): { seconds: number } | { refused: string } {
   if (asked === undefined) return { seconds: LAYER_BUDGET[layer] };
   const seconds = Number(asked);

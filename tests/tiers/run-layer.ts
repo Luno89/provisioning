@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { LAYER_BUDGET, layerOverBudget, type Tier } from '../lib/timings.js';
-import { budgetAsked, filesListed, noFilesIn, testedWorkspaces, workspacesWithFiles } from './layers.js';
+import { budgetAsked, filesListed, layerRunArgs, noFilesIn, testedWorkspaces, workspacesWithFiles } from './layers.js';
 import { runLayerProcess } from './layer-process.js';
 import { MACHINE_LEFTOVERS } from './sweep.js';
 import { thisRun } from './run-stamp.js';
@@ -11,7 +11,6 @@ import { tierEnv } from '../coupling/staged.js';
 
 const CHECKOUT = resolve(import.meta.dirname, '..', '..');
 const VITEST = join(CHECKOUT, 'node_modules', '.bin', 'vitest');
-const RUN_ARGS: Partial<Record<Tier, string[]>> = { integration: ['--maxWorkers=50%'] };
 
 const args = process.argv.slice(2);
 const option = (flag: string): string | undefined => {
@@ -63,7 +62,7 @@ async function runAll(): Promise<number> {
   const started = Date.now();
   const ran: string[] = [];
   for (const workspace of ones) {
-    const ended = await runLayerProcess({ layer, budget, command: VITEST, args: ['run', '--project', layer, ...(RUN_ARGS[layer] ?? [])], cwd: join(ROOT, workspace.folder), env: tierEnv(process.env), stdio: 'inherit', parent, leftovers: MACHINE_LEFTOVERS, spent: Date.now() - started, ran });
+    const ended = await runLayerProcess({ layer, budget, command: VITEST, args: layerRunArgs(layer), cwd: join(ROOT, workspace.folder), env: tierEnv(process.env), stdio: 'inherit', parent, leftovers: MACHINE_LEFTOVERS, spent: Date.now() - started, ran });
     if ('stopped' in ended) {
       console.error(ended.stopped);
       process.exit(1);
