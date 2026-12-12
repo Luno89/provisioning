@@ -44,6 +44,8 @@ export function odooReleaseServiceBehaviour(make: () => Promise<Database>): void
 
   let closing: (() => void)[] = [];
   let starting: { count: number; done: () => void }[] = [];
+  let waitingOnRun: (() => void)[] = [];
+  const followWaitsOnRun = () => new Promise<void>((done) => { waitingOnRun.push(done); });
   const endRun = () => {
     running = false;
     for (const done of closing.splice(0)) done();
@@ -66,7 +68,12 @@ export function odooReleaseServiceBehaviour(make: () => Promise<Database>): void
         starting = starting.filter((entry) => started.length < entry.count);
       },
       running: async () => current() && running,
-      closed: () => (current() && running ? new Promise<void>((done) => closing.push(done)) : Promise.resolve()),
+      closed: () => {
+        if (!(current() && running)) return Promise.resolve();
+        const ends = new Promise<void>((done) => closing.push(done));
+        for (const done of waitingOnRun.splice(0)) done();
+        return ends;
+      },
       answer: async (projectId, choice, nodeId) => { if (current()) answered.push(`${projectId}: ${choice}${nodeId && nodeId !== 'decide' ? ` (${nodeId})` : ''}`); },
       stop: async (projectId) => { if (current()) stopped.push(projectId); },
     };
@@ -107,6 +114,7 @@ export function odooReleaseServiceBehaviour(make: () => Promise<Database>): void
     running = false;
     closing = [];
     starting = [];
+    waitingOnRun = [];
     started = [];
     answered = [];
     stopped = [];
@@ -529,7 +537,9 @@ export function odooReleaseServiceBehaviour(make: () => Promise<Database>): void
       const toldOnce = new Promise<void>((done) => { told = done; });
       const svc = new Stopped({ store, runs, chartAt: async () => true, now, newId: () => `r${(ids += 1)}`, notify: (_owner, release) => { seen.push(`${release.id} ${release.state} ${release.e2e?.state}`); told(); } });
       await svc.start();
+      const followed = followWaitsOnRun();
       await svc.release(project, run('b1', 'aaa'));
+      await followed;
       await engineMarks('r1', { state: 'preview', slot: 'b', e2e: { state: 'running', startedAt: 't0' } });
       await toldOnce;
       expect(seen).toEqual(['r1 preview passed']);
