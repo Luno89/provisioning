@@ -78,7 +78,7 @@ describe('a model app\'s workflows with the cluster worker\'s own activities, on
     const taskQueue = `model-gpu-${Math.random().toString(36).slice(2, 8)}`;
     const failed = await (await worker(taskQueue)).runUntil(env.client.workflow.execute('executeDeployAppWorkflow', {
       taskQueue, workflowId: `deploys-${taskQueue}`,
-      args: [{ name: 'llm', clusterId: DESK.clusterId, reach: DESK, clusterName: 'desk', appType: 'vllm', vllmGpuCount: 1, vllmGpuVendor: 'nvidia', strategy: 'native', modules: [], logFile: join(tmpdir(), `${taskQueue}.log`) }],
+      args: [{ name: 'llm', clusterId: DESK.clusterId, reach: DESK, clusterName: 'desk', appType: 'vllm', vllmGpuCount: 1, vllmGpuVendor: 'nvidia', gpuResource: 'nvidia.com/gpu', strategy: 'native', modules: [], logFile: join(tmpdir(), `${taskQueue}.log`) }],
     })).then(() => undefined, (err: unknown) => err);
     try {
       expect(failed).toBeInstanceOf(WorkflowFailedError);
