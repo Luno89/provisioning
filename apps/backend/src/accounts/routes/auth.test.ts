@@ -6,6 +6,7 @@ import { browserIdOf, rememberedUntil } from '../lib/remembered-browsers.js';
 import { inviteCodeHash } from '../../platform/lib/invite-codes.js';
 import { principalOf } from '../../platform/lib/permissions.js';
 import type { AccessRevoked } from '../../platform/lib/revocations.js';
+import type { HeldConfirmation } from '../../platform/lib/browser-session.js';
 import type { UserMetadata } from '../../platform/lib/types.js';
 import { memoryDatabase } from '../../platform/testing/memory-database.js';
 import { errorResponder, UNEXPECTED_FAILURE } from '../../platform/middleware/async-route.js';
@@ -41,6 +42,7 @@ interface Answer {
 
 interface Asked {
   user?: HarnessUser;
+  confirmation?: HeldConfirmation;
   cookie?: string;
   headers?: Record<string, string>;
 }
@@ -62,6 +64,7 @@ function set(options: { accounts?: boolean; withProviders?: boolean } = {}) {
   const revoked: AccessRevoked[] = [];
   root.revocations.listen(async (event) => { revoked.push(event); });
   const as = new Map<string, HarnessUser>();
+  const held = new Map<string, HeldConfirmation>();
   const app = express();
   app.use(express.json());
   app.use('/api', (req, res, next) => {
@@ -71,9 +74,11 @@ function set(options: { accounts?: boolean; withProviders?: boolean } = {}) {
     if (!user) return root.auth.requireAuth(req, res, next);
     (req as unknown as { user: HarnessUser }).user = user;
     (req as unknown as { principal: ReturnType<typeof principalOf> }).principal = principalOf(user, { role: 'root' });
+    const confirmation = held.get(named!);
+    if (confirmation) (req as unknown as { session: { confirmation: HeldConfirmation } }).session = { confirmation };
     return next();
   });
-  const devices = devicesFor({ auth: root.auth, store: db.accounts, authService, revocations: root.revocations });
+  const devices = devicesFor({ auth: root.auth, store: db.accounts, authService, revocations: root.revocations, place: { holdsAccounts: options.accounts !== false } });
   root.mount(app, {
     authService, appUrl: APP, codeKey: CODE_KEY, devices,
     providers: options.withProviders === false ? undefined : providers,
@@ -88,7 +93,12 @@ function set(options: { accounts?: boolean; withProviders?: boolean } = {}) {
   app.use(errorResponder);
   const send = injectedFetch(app);
   const call = async (method: 'GET' | 'POST', path: string, body: unknown, asked: Asked): Promise<Answer> => {
-    const who = asked.user ? (() => { const named = randomUUID(); as.set(named, asked.user); return { 'x-test-as': named }; })() : asked.cookie ? { cookie: asked.cookie } : { 'x-test-as': NOBODY };
+    const who = asked.user ? (() => {
+      const named = randomUUID();
+      as.set(named, asked.user);
+      if (asked.confirmation) held.set(named, asked.confirmation);
+      return { 'x-test-as': named };
+    })() : asked.cookie ? { cookie: asked.cookie } : { 'x-test-as': NOBODY };
     return answerOf(await send(new URL(path, root.publicUrl), {
       method, redirect: 'manual',
       headers: { ...(body === undefined ? {} : { 'content-type': 'application/json' }), ...who, ...asked.headers },
@@ -634,10 +644,15 @@ describe('who is signed in', () => {
     expect(answer.data).toMatchObject({ claims: [{ role: 'person' }, { role: 'operator' }], permissions: { administer: true, 'manage-accounts': true } });
   });
 
-  it('holds no accounts where accounts are root\'s: no confirmation or password in what it shows, and no sign-up or sign-in routes', async () => {
+  it('holds no accounts where accounts are root\'s: it confirms with a fresh sign-in through root, shows no password, and has no sign-up or sign-in routes', async () => {
     const s = set({ accounts: false });
     const me = (await s.get('/me', { user: member({ passwordHash: 'h' }) })).data as Record<string, unknown>;
-    expect('confirmWith' in me || 'hasPassword' in me).toBe(false);
+    expect(me.confirmWith).toBe('root-sign-in');
+    expect('hasPassword' in me || 'confirmedUntil' in me).toBe(false);
+    const until = Date.now() + 60_000;
+    expect((await s.get('/me', { user: member(), confirmation: { proof: 'p', until } })).data).toMatchObject({ confirmWith: 'root-sign-in', confirmedUntil: until });
+    expect('confirmedUntil' in ((await s.get('/me', { user: member(), confirmation: { proof: 'p', until: Date.now() - 1 } })).data as object)).toBe(false);
+    expect('confirmedUntil' in ((await set().get('/me', { user: member({ passwordHash: 'h' }), confirmation: { proof: 'p', until } })).data as object)).toBe(false);
     expect((await s.post('/register', { email: 'a@example.com', password: 'hunter2hunter2' })).status).toBe(404);
     expect((await s.post('/login', { email: 'a@example.com', password: 'p' })).status).toBe(404);
     expect((await s.get('/sign-in')).status).toBe(404);

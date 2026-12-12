@@ -1,4 +1,4 @@
-import { memoryIndexOf, nodeRunner, QUEUES, reportingFetch, type UserMetadata } from './platform/index.js';
+import { memoryIndexOf, nodeRunner, QUEUES, reportingFetch } from './platform/index.js';
 import { getModelRateLimiterSnapshot } from '@koala/agent-engine';
 import express from 'express';
 import cors from 'cors';
@@ -349,7 +349,7 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
   const setup = settings.root ? firstAdminSetup({ setupCode: settings.root.setupCode, production }, (await db.accounts.getUsers()).length === 0) : undefined;
   if (setup?.say) console.log(`🔑 ${setup.say}`);
   const auth = createAuth({ db, publicUrl: PUBLIC_URL, role: role.role, open: openRoutesOf(role.role), instanceOwnerId: claimSettings.instanceOwnerId, setupCode: setup?.code, throughRoot: { sessions: browserSessions, signIn: rootSignIn }, ...(signsInThroughRoot(role.role) ? {} : { revocations }), bearer: signsInThroughRoot(role.role) ? runBearersFor(rootSignIn, db, claimSettings) : undefined });
-  const devices = devicesFor({ auth, store: db.accounts, authService, ...(holdsAccounts(role) ? { revocations } : {}) });
+  const devices = devicesFor({ auth, store: db.accounts, authService, place: { holdsAccounts: holdsAccounts(role) }, ...(holdsAccounts(role) ? { revocations } : {}) });
   const { requireOperator } = auth;
 
   app.use('/api', auth.requireAuth);
@@ -388,7 +388,7 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
   const instancesWiring = await wireInstances({
     role, settings, app, tenant, db, mail, identity, auth, sessionKey: keys.session, publicUrl: PUBLIC_URL,
     repoRoot: path.join(__dirname, '../../..'), dataDir: settings.dataDir, access: clusterService.access,
-    side: instanceSide, syncExposedApps: () => appExposureService.syncExposedApps(), provider: rootProvider, interactions, signIn: rootSignIn, browserSessions, rootToken, io,
+    side: instanceSide, syncExposedApps: () => appExposureService.syncExposedApps(), provider: rootProvider, interactions, signIn: rootSignIn, browserSessions, rootToken, io, confirmations: authService,
     instanceArrived, installs: koalaInstalls, stopsNaming,
     ownerRemoval: { removing: (ownerId) => accountRemoval().ownerRemoving(ownerId), told: (ownerId, progress) => accountRemoval().koalaTold(ownerId, progress) },
   });
@@ -416,7 +416,7 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
   const { monitoring } = wireMonitoring({ machineStatus: localAgentStatus, tenant, app, operatorOnly: requireOperator('administer'), db, role, io, clusters: clusterService, proxy: clusterProxyService, notices, notifications, push, mail, people });
   const workerService = new WorkerService();
   wireInfrastructure({
-    tenant, operatorOnly: requireOperator('administer'), confirmed: (req) => devices.confirmed(req, (req as unknown as { user: UserMetadata }).user), reporter: dependencies, db, io, dataKey: keys.data, sessionKey: keys.session, publicUrl: PUBLIC_URL, appUrl: APP_URL, openRouterUrl: settings.tests.openRouterUrl, googleDrive: settings.operator.googleDrive, repoRoot: path.join(__dirname, '../../..'),
+    tenant, operatorOnly: requireOperator('administer'), confirmed: devices.confirmed, reporter: dependencies, db, io, dataKey: keys.data, sessionKey: keys.session, publicUrl: PUBLIC_URL, appUrl: APP_URL, openRouterUrl: settings.tests.openRouterUrl, googleDrive: settings.operator.googleDrive, repoRoot: path.join(__dirname, '../../..'),
     credentials: credentialService, clusters: clusterService, apps: appService, proxy: clusterProxyService,
     temporalBridge, toolCalling: toolCallParsers, gitea: giteaService, infisical: infisicalService, exposure: appExposureService,
     vpsCatalog: vpsCatalogService, worker: workerService, registry: registryService, gitModules: gitModuleService, appOAuthClients,

@@ -14,7 +14,7 @@ import { errorMessage } from '../api/client';
 import { releaseKeys, type OdooRelease } from '../features/releases';
 import { useCan, useShellStore, startHistorySync } from '../features/platform';
 import { askedWhoIsSignedIn, disconnectShared, heardChange, onReconnected, onRefused, pauseShared, reconnectSocket, signOut, useSocketEvent } from '../features/platform';
-import { getMe, logout, resumePathFrom, signInKeys, signInPlace } from '../features/platform';
+import { againAsked, getMe, logout, resumePathFrom, signInKeys, signInPlace } from '../features/platform';
 import { getMyInstance, identityKeys, INSTANCE_GO_URL } from '../features/instances';
 import { NoInstance } from '../features/instances';
 import { RootAdmin } from '../features/instances';
@@ -101,10 +101,11 @@ export function RootLayout() {
     }
   };
 
-  const signInUrl = useQuery({ queryKey: signInKeys.place(), queryFn: signInPlace, enabled: !authLoading && !user && !leaving, staleTime: Infinity, select: (place) => place.url });
+  const again = againAsked(window.location.search);
+  const signInUrl = useQuery({ queryKey: signInKeys.place(), queryFn: signInPlace, enabled: !authLoading && (!user || again) && !leaving, staleTime: Infinity, select: (place) => place.url });
   const placement = useQuery({ queryKey: identityKeys.mine(), queryFn: getMyInstance, enabled: Boolean(user), staleTime: Infinity });
   useEffect(() => {
-    const resume = user ? resumePathFrom(window.location.search) : undefined;
+    const resume = user && !againAsked(window.location.search) ? resumePathFrom(window.location.search) : undefined;
     if (resume) window.location.assign(resume);
   }, [user]);
   const resume = resumePathFrom(window.location.search);
@@ -217,7 +218,7 @@ export function RootLayout() {
     );
   }
 
-  if (authLoading || (!user && signInUrl.isPending) || (!user && !resume && signInUrl.data) || (user && placement.isPending)) {
+  if (authLoading || ((!user || again) && signInUrl.isPending) || (!user && !resume && signInUrl.data) || (user && placement.isPending)) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-[#0d0f14] text-slate-100 font-sans">
         <Loader2 className="w-8 h-8 text-blue-500 animate-spin" />
@@ -225,7 +226,7 @@ export function RootLayout() {
     );
   }
 
-  if (!user && resume && signInUrl.data) {
+  if ((!user || again) && resume && signInUrl.data) {
     return <Login resume={resume} start={signInUrl.data} />;
   }
 

@@ -181,6 +181,28 @@ describe('AuthService', () => {
       expect(await quiet.confirmProblem(withPassword, { password: 'the-real-password-1' }, undefined)).toMatchObject({ status: 429 });
     });
 
+    it('takes a fresh sign-in through root once, for five minutes, as the proof where accounts are not held', async () => {
+      let clock = Date.parse('2026-12-12T10:00:00.000Z');
+      const db = memoryDatabase();
+      const authService = new AuthService(db, { now: () => clock });
+      const person = someone('user-30', { twoFactorEnabled: false });
+      const asked = { status: 403, error: 'Sign in again through root to do this; that sign-in counts once, for five minutes' };
+      expect(await authService.rootSignInProblem(person, undefined)).toEqual(asked);
+      const fresh = await authService.rootSignInProof(person.id);
+      expect(fresh.until).toBe(clock + 5 * 60_000);
+      expect(JSON.stringify(await db.accounts.getTwoFactorCode('confirm:user-30'))).not.toContain(fresh.proof);
+      expect(await authService.rootSignInProblem(someone('user-31', { twoFactorEnabled: false }), fresh.proof)).toEqual(asked);
+      expect(await authService.rootSignInProblem(person, fresh.proof)).toBeUndefined();
+      expect(await authService.rootSignInProblem(person, fresh.proof)).toEqual(asked);
+      const stale = await authService.rootSignInProof(person.id);
+      clock += 5 * 60_000;
+      expect(await authService.rootSignInProblem(person, stale.proof)).toEqual(asked);
+      const superseded = await authService.rootSignInProof(person.id);
+      const latest = await authService.rootSignInProof(person.id);
+      expect(await authService.rootSignInProblem(person, superseded.proof)).toEqual(asked);
+      expect(await authService.rootSignInProblem(person, latest.proof)).toBeUndefined();
+    });
+
     it('answers 429 when a code is tried while codes are locked', async () => {
       const { mail } = codeMail();
       const authService = new AuthService(memoryDatabase(), { mail });

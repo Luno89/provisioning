@@ -16,10 +16,17 @@ export const twoFactorExpiry = (now: number): Date => new Date(now + TWO_FACTOR_
 export const twoFactorLive = (held: Pick<TwoFactorCode, 'expiresAt'> | undefined, now: number): held is TwoFactorCode =>
   held !== undefined && held.expiresAt.getTime() > now;
 
-export type ConfirmWith = 'two-factor' | 'password' | 'email-code';
+export type AccountConfirms = 'two-factor' | 'password' | 'email-code';
 
-export const confirmWith = (user: { twoFactorEnabled?: boolean | undefined; passwordHash?: string | undefined }): ConfirmWith =>
+export type ConfirmWith = AccountConfirms | 'root-sign-in';
+
+type Confirming = { twoFactorEnabled?: boolean | undefined; passwordHash?: string | undefined };
+
+export const confirmWith = (user: Confirming): AccountConfirms =>
   user.twoFactorEnabled ? 'two-factor' : user.passwordHash ? 'password' : 'email-code';
+
+export const confirmHere = (user: Confirming, place: { holdsAccounts: boolean }): ConfirmWith =>
+  place.holdsAccounts ? confirmWith(user) : 'root-sign-in';
 
 export interface Proof {
   password?: string | undefined;
@@ -55,6 +62,7 @@ export const PROOF_ASKED: Readonly<Record<ConfirmWith, string>> = {
   'two-factor': 'Enter a current code from your two-factor sign-in to do this',
   password: 'Enter your password to do this',
   'email-code': 'Enter the code we email you to do this',
+  'root-sign-in': 'Sign in again through root to do this; that sign-in counts once, for five minutes',
 };
 
 export interface PasswordChangeNeeds {

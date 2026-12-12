@@ -1,6 +1,10 @@
 import { leaseMongo } from '../platform/lib/mongo-lease.js';
 import { afterAll, beforeAll, describe, expect, it, onTestFailed } from 'vitest';
-import { fetchSide, followSignIn, handOff, sessionFrom, signedInLanding, type Side } from '../platform/testing/handoff.js';
+import { fetchSide, followSignIn, handOff, sessionFrom, signedInLanding, type Hop, type Side } from '../platform/testing/handoff.js';
+import { createDatabase } from '../platform/lib/db-interface.js';
+import { databaseSettingsFrom } from '../platform/lib/settings.js';
+import { encryptValue } from '../platform/lib/crypto.js';
+import { loadKeys } from '../platform/lib/keys.js';
 import { startThreeRoles, until, waiting, type ThreeRoles } from '../platform/testing/three-roles.js';
 import { providerCallbackUrl } from '../accounts/lib/sign-in-providers.js';
 import { startStandInIssuer, type StandInIssuer } from '../accounts/testing/stand-in-issuer.js';
@@ -145,6 +149,84 @@ describe('signing in across root and an instance, each its own process', () => {
     const atTheDoor = await followSignIn(fetchSide(root.url, strangerCookie), fetchSide(instance.url), new URL(`${instance.url}/api/auth/oidc/start`)).catch((err: Error) => err);
     if (atTheDoor instanceof Error) expect(atTheDoor.message).toMatch(/root stopped the sign-in/);
     else expect(sessionFrom(atTheDoor.exchange.setCookies)).toBeUndefined();
+  });
+
+  it('the instance takes a fresh sign-in through root as the proof for the recovery kit, once, and root asks for it even with its own session live', async () => {
+    const kit = { format: 'koala-recovery-kit', version: 1, domain: 'koala-root.dev', release: 'v2026.12.10', madeAt: '2026-12-11T10:05:00.000Z', settings: { DATA_KEY: 'k' } };
+    const instanceDb = createDatabase(databaseSettingsFrom({ ...roles.keys, MONGO_URI: `${mongoUri}${databases.instance}` }));
+    await instanceDb.init();
+    try {
+      await instanceDb.infrastructure.saveServerOrder({
+        id: 'kit-order', ownerId: owner.id, provider: 'ovh', purpose: 'root', domain: 'koala-root.dev', ingressDomain: 'koala-people.app', acmeEmail: 'ops@koala-root.dev',
+        dns: { domain: 'cloudflare', ingress: 'porkbun' }, state: 'ready', sealedRecoveryKit: encryptValue(JSON.stringify(kit), loadKeys(roles.keys).data), recoveryKitMadeAt: kit.madeAt,
+        createdAt: '2026-12-11T00:00:00.000Z', updatedAt: '2026-12-11T00:00:00.000Z',
+      });
+    } finally {
+      await instanceDb.close?.();
+    }
+    const download = () => call(`${instance.url}/api/server-orders/kit-order/recovery-kit`, { method: 'POST', body: {}, cookie: session });
+    const me = async () => (await call(`${instance.url}/api/auth/me`, { cookie: session })).body as { confirmWith?: string; confirmedUntil?: number };
+
+    const unproven = await download();
+    expect(unproven.status, JSON.stringify(unproven.body)).toBe(403);
+    expect(unproven.body).toEqual({ error: 'Sign in again through root to do this; that sign-in counts once, for five minutes' });
+    expect(await me()).toMatchObject({ confirmWith: 'root-sign-in' });
+    expect((await me()).confirmedUntil).toBeUndefined();
+
+    const plain = await followSignIn(fetchSide(root.url, owner.cookie), fetchSide(instance.url), new URL(`${instance.url}/api/auth/oidc/start`));
+    const plainSession = sessionFrom(plain.exchange.setCookies);
+    expect(plainSession).toBeTruthy();
+    expect((await call(`${instance.url}/api/server-orders/kit-order/recovery-kit`, { method: 'POST', body: {}, cookie: plainSession })).status).toBe(403);
+
+    const rootJar = new Map<string, string>([owner.cookie.split('=') as [string, string]]);
+    const kept = (answer: Hop) => {
+      for (const line of answer.setCookies) {
+        const pair = line.split(';')[0]!;
+        const at = pair.indexOf('=');
+        if (!pair.slice(at + 1) || /expires=Thu, 01 Jan 1970/i.test(line)) rootJar.delete(pair.slice(0, at));
+        else rootJar.set(pair.slice(0, at), pair.slice(at + 1));
+      }
+      return answer;
+    };
+    const atRoot = async (path: string, body?: unknown) => kept(await fetchSide(root.url)(path, { cookie: [...rootJar].map(([name, value]) => `${name}=${value}`).join('; '), ...(body === undefined ? {} : { method: 'POST', body }) }));
+    const onwardAtRoot = async (from: URL): Promise<URL> => {
+      let next = from;
+      while (next.origin === new URL(root.url).origin && !next.searchParams.has('resume')) {
+        const hop = await atRoot(`${next.pathname}${next.search}`);
+        expect([302, 303], `root stopped at ${next.pathname} with ${hop.status}: ${hop.body.slice(0, 300)}`).toContain(hop.status);
+        next = new URL(hop.location, next);
+      }
+      return next;
+    };
+
+    const started = await call(`${instance.url}/api/auth/oidc/start?confirm=1&next=${encodeURIComponent('/infrastructure')}`, { cookie: session });
+    expect(started.status).toBe(302);
+    const authorize = new URL(started.location);
+    expect(authorize.searchParams.get('max_age')).toBe('1');
+    expect(authorize.searchParams.get('prompt')).toBe('login');
+    const asked = await onwardAtRoot(authorize);
+    expect(asked.origin, 'root went back to the instance without asking the person again').toBe(new URL(root.url).origin);
+    expect(asked.searchParams.get('again')).toBe('1');
+    const resume = asked.searchParams.get('resume')!;
+    const wrong = await atRoot(`${resume}/login`, { email: owner.email, password: 'not the password at all' });
+    expect(wrong.status).toBe(401);
+    const proved = await atRoot(`${resume}/login`, { email: owner.email, password: owner.password });
+    expect(proved.status, proved.body).toBe(200);
+    const callback = await onwardAtRoot(new URL((JSON.parse(proved.body) as { next: string }).next, root.url));
+    expect(callback.origin).toBe(new URL(instance.url).origin);
+    const back = await call(`${instance.url}${callback.pathname}${callback.search}`, { cookie: session });
+    expect(back.status, JSON.stringify(back.body)).toBe(302);
+    expect(back.location).toBe('/#/infrastructure');
+    expect((await me()).confirmedUntil).toBeGreaterThan(Date.now());
+
+    const allowed = await call(`${instance.url}/api/server-orders/kit-order/recovery-kit`, { method: 'POST', body: {}, cookie: session });
+    expect(allowed.status, JSON.stringify(allowed.body)).toBe(200);
+    expect(allowed.body).toEqual(kit);
+    expect((await me()).confirmedUntil).toBeUndefined();
+    const reused = await download();
+    expect(reused.status).toBe(403);
+    expect(reused.body).toEqual({ error: 'Sign in again through root to do this; that sign-in counts once, for five minutes' });
+    expect((await call(`${instance.url}${callback.pathname}${callback.search}`, { cookie: session })).status).toBe(400);
   });
 
   it('the instance has root send its mail with a service token, and root refuses a wrong credential', async () => {

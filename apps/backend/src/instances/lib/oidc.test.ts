@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { generateIdentityKey, identityKeysFrom } from './identity-token.js';
 import {
-  asIssuerRequest, BACKCHANNEL_PATH, CALLBACK_PATH, claimsFor, clientAt, claimsShaped, clientMetadata, instanceClient,
-  logoutClaims, LOGOUT_EVENT, logoutPage, LOGOUT_SCRIPT, LOGOUT_SCRIPT_PATH, publicJwkOf, publicJwkShaped, refusedClientOf, ROOT_WEB_CLIENT, rootWebMetadata, safeNextPath, signInRefusal, signInWaitingFor, tokenRefusalLine,
+  asIssuerRequest, BACKCHANNEL_PATH, CALLBACK_PATH, claimsFor, clientAt, claimsShaped, clientMetadata, confirmationProblem, instanceClient,
+  logoutClaims, LOGOUT_EVENT, logoutPage, LOGOUT_SCRIPT, LOGOUT_SCRIPT_PATH, publicJwkOf, publicJwkShaped, refusedClientOf, resumeAt, ROOT_WEB_CLIENT, rootWebMetadata, safeNextPath, signInRefusal, signInWaitingFor, tokenRefusalLine,
+  webSessionVouches,
 } from './oidc.js';
 
 const keys = identityKeysFrom(generateIdentityKey());
@@ -159,5 +160,34 @@ describe('root\'s page for a browser logging out', () => {
   it('submits through a script root serves itself, since root\'s policy runs no inline script', () => {
     expect(LOGOUT_SCRIPT).toBe("document.forms['op.logoutForm'].submit();\n");
     expect(LOGOUT_SCRIPT_PATH).toBe('/oidc/logout.js');
+  });
+});
+
+describe('a sign-in again that confirms a risky action', () => {
+  const started = Date.parse('2026-12-12T10:00:00.400Z');
+  const at = (iso: string) => Date.parse(iso) / 1000;
+
+  it('counts only a sign-in root made after the confirmation started, for the person signed in here', () => {
+    expect(confirmationProblem(started, at('2026-12-12T10:00:00Z'), 'u1', 'u1')).toBeUndefined();
+    expect(confirmationProblem(started, at('2026-12-12T10:00:30Z'), 'u1', 'u1')).toBeUndefined();
+    expect(confirmationProblem(started, at('2026-12-12T09:59:59Z'), 'u1', 'u1')).toEqual({ status: 401, error: 'that sign-in was made before this confirmation started; sign in again' });
+    expect(confirmationProblem(started, undefined, 'u1', 'u1')).toEqual({ status: 401, error: 'root did not say when you signed in; sign in again' });
+    expect(confirmationProblem(started, at('2026-12-12T10:00:30Z'), 'u1', undefined)).toEqual({ status: 403, error: 'this confirmation is for the person signed in here; sign in here first' });
+    expect(confirmationProblem(started, at('2026-12-12T10:00:30Z'), 'u2', 'u1')).toEqual({ status: 403, error: 'this confirmation is for the person signed in here; sign in here first' });
+  });
+});
+
+describe('root\'s own browser session vouching for a sign-in an app asked of it', () => {
+  it('vouches when no age was asked, and otherwise only for a session signed in within it', () => {
+    const now = Date.parse('2026-12-12T10:00:00Z');
+    expect(webSessionVouches(undefined, now - 86_400_000, now)).toBe(true);
+    expect(webSessionVouches(0, now - 1, now)).toBe(false);
+    expect(webSessionVouches(60, now - 60_000, now)).toBe(true);
+    expect(webSessionVouches(60, now - 60_001, now)).toBe(false);
+  });
+
+  it('asks the person again with a mark the web app reads, and keeps an ordinary resume as it was', () => {
+    expect(resumeAt('/oidc/interaction/u1', false)).toBe('/?resume=%2Foidc%2Finteraction%2Fu1');
+    expect(resumeAt('/oidc/interaction/u1', true)).toBe('/?resume=%2Foidc%2Finteraction%2Fu1&again=1');
   });
 });

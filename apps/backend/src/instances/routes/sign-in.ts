@@ -1,5 +1,5 @@
 import express, { Router, type Request, type Response } from 'express';
-import { asyncRoute, authorize, principalFrom, signInRefusedPage, type BrowserSessions, type OpenRoute } from '../../platform/index.js';
+import { asyncRoute, authorize, principalFrom, signInRefusedPage, type BrowserSessions, type HeldConfirmation, type OpenRoute } from '../../platform/index.js';
 import type { IdentityService } from '../services/IdentityService.js';
 import type { RootSignIn } from '../services/RootSignIn.js';
 import { EDGE_START_PATH } from '../lib/edge-auth.js';
@@ -15,9 +15,10 @@ export const SIGN_IN_OPEN: readonly OpenRoute[] = ['/sign-in', ...ROOT_CLIENT_OP
 
 export interface RootClientRouterDeps {
   signIn: Pick<RootSignIn, 'start' | 'callback'>;
-  sessions: Pick<BrowserSessions, 'handle' | 'hold' | 'end' | 'of'>;
+  sessions: Pick<BrowserSessions, 'handle' | 'hold' | 'keep' | 'end' | 'of'>;
   publicUrl: string;
   landing: string;
+  confirmations?: { rootSignInProof(personId: string): Promise<HeldConfirmation> } | undefined;
 }
 
 export function rootClientRouter(deps: RootClientRouterDeps): Router {
@@ -25,18 +26,28 @@ export function rootClientRouter(deps: RootClientRouterDeps): Router {
 
   router.get('/oidc/start', deps.sessions.handle, asyncRoute(async (req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'no-store');
-    const started = await deps.signIn.start(req.query.next);
+    const confirming = req.query.confirm === '1';
+    if (confirming && !deps.confirmations) return res.status(404).json({ error: 'This place confirms with your password or a code, not by signing in again' });
+    if (confirming && !req.session.person) return res.status(401).json({ error: 'Sign in first; a fresh sign-in confirms only for the person signed in here' });
+    const started = await deps.signIn.start(req.query.next, confirming);
     req.session.signingIn = started.started;
     res.redirect(302, started.url);
   }));
 
   router.get('/oidc/callback', deps.sessions.handle, asyncRoute(async (req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'no-store');
-    const signedIn = await deps.signIn.callback(new URL(req.originalUrl, deps.publicUrl), req.session.signingIn);
+    const signedIn = await deps.signIn.callback(new URL(req.originalUrl, deps.publicUrl), req.session.signingIn, req.session.person);
     if (!signedIn.ok) {
       if (req.session.person) delete req.session.signingIn;
       else await deps.sessions.end(req);
       return res.status(signedIn.status).type('html').send(signInRefusedPage(signedIn.error, START_PATH));
+    }
+    if (signedIn.confirming) {
+      if (!deps.confirmations) throw new Error('a sign-in again to confirm came back where none can start');
+      delete req.session.signingIn;
+      req.session.confirmation = await deps.confirmations.rootSignInProof(signedIn.person.sub);
+      await deps.sessions.keep(req, signedIn.person);
+      return res.redirect(302, `/#${signedIn.next ?? deps.landing}`);
     }
     await deps.sessions.hold(req, signedIn.person);
     if (signedIn.next?.startsWith(`${EDGE_START_PATH}?`)) return res.redirect(302, signedIn.next);

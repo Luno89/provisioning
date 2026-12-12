@@ -1,10 +1,11 @@
 import {
   ACCOUNT_KEY, answerFailure, TWILIO_API, attemptsKeyFor, BaseService, CONFIRM_CODES, confirmCodesKeyFor, confirmCodesSaid, generateOTP, LOCKOUT, lockedSaid, passwordMatches, SignInAttemptLog, TWO_FACTOR_LOCKOUT, twoFactorKeyFor, twoFactorLockedSaid,
-  type Database, type MailMessage, type SecretKey, type UserMetadata,
+  type Database, type HeldConfirmation, type MailMessage, type SecretKey, type UserMetadata,
 } from '../../platform/index.js';
 import { codeHash, sameCode } from '../lib/codes.js';
 import { dependencyFetch } from '@koala/engine-core/http';
 import { v4 as uuidv4 } from 'uuid';
+import { randomBytes } from 'node:crypto';
 import { linkedTo, providerMatch, type ProviderPerson } from '../lib/provider-sign-in.js';
 import { signUpCodeMail } from '../lib/sign-up.js';
 import { lockNotice } from '../lib/lock-notice.js';
@@ -124,6 +125,22 @@ export class AuthService extends BaseService {
 
   async confirmProblem(user: UserMetadata, proof: Proof, device: SignedInDevice, from?: string | undefined): Promise<Refusal | undefined> {
     return this.proven(user, proof, device, confirmWith(user) === 'password' ? 'password' : 'code', from);
+  }
+
+  async rootSignInProof(userId: string): Promise<HeldConfirmation> {
+    const proof = randomBytes(32).toString('base64url');
+    const id = twoFactorCodeId(userId, 'confirm');
+    const expiresAt = twoFactorExpiry(this.now());
+    await this.db.accounts.saveTwoFactorCode({ id, ownerId: userId, codeHash: codeHash(this.options.codeKey, id, proof), expiresAt });
+    return { proof, until: expiresAt.getTime() };
+  }
+
+  async rootSignInProblem(user: UserMetadata, proof: string | undefined): Promise<Refusal | undefined> {
+    const asked: Refusal = { status: 403, error: PROOF_ASKED['root-sign-in'] };
+    if (!proof) return asked;
+    const checked = await this.checkCode(user.id, 'confirm', proof);
+    if (checked.kind === 'locked') return { status: 429, error: checked.said };
+    return checked.kind === 'ok' ? undefined : asked;
   }
 
   async passwordChangeProblem(user: UserMetadata, proof: Proof & { current?: string | undefined }, device: SignedInDevice, from?: string | undefined): Promise<Refusal | undefined> {

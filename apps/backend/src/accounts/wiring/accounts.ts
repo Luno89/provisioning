@@ -43,7 +43,7 @@ export function wireAccounts(deps: AccountsWiringDeps): AccountRemovalService | 
     machines: () => db.machines.getLocalAgentDevices(),
     koalas: temporalKoalaRemovals(deps.temporal, (instanceId) => deps.tellInstance(instanceId, OWNER_REMOVING)),
   });
-  app.use('/api/account', accountRouter({ removal, clearSession: deps.clearSession, progressKey: deps.sessionKey, confirmed: (req) => deps.devices.confirmed(req, (req as unknown as { user: UserMetadata }).user) }));
+  app.use('/api/account', accountRouter({ removal, clearSession: deps.clearSession, progressKey: deps.sessionKey, confirmed: deps.devices.confirmed }));
   app.use('/api/admin', adminRouter({ db, operatorOnly: deps.operatorOnly, inviteLimits: new ProjectInviteLimitsService({ store: db.accounts, principalFor }), removal }));
   return removal;
 }

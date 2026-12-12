@@ -387,6 +387,21 @@ export const logoutClaims = (issuer: string, clientId: string, revoked: { subjec
 export const safeNextPath = (next: unknown): string | undefined =>
   typeof next === 'string' && /^\/[^/\\]/.test(next) && !/[\r\n]/.test(next) ? next : undefined;
 
+export function confirmationProblem(startedAt: number, authTime: unknown, sub: string, heldSub: string | undefined): { status: 401 | 403; error: string } | undefined {
+  if (heldSub === undefined || heldSub !== sub) return { status: 403, error: 'this confirmation is for the person signed in here; sign in here first' };
+  if (typeof authTime !== 'number') return { status: 401, error: 'root did not say when you signed in; sign in again' };
+  if (authTime < Math.floor(startedAt / 1000)) return { status: 401, error: 'that sign-in was made before this confirmation started; sign in again' };
+  return undefined;
+}
+
+export const CONFIRMING_MAX_AGE = 1;
+
+export const webSessionVouches =(maxAge: number | undefined, sessionAt: number, now: number): boolean =>
+  maxAge === undefined || now - sessionAt <= maxAge * 1000;
+
+export const resumeAt = (interaction: string, again: boolean): string =>
+  `/?${new URLSearchParams({ resume: interaction, ...(again ? { again: '1' } : {}) }).toString()}`;
+
 type RequestHeaders = Readonly<Record<string, string | string[] | undefined>>;
 
 export function asIssuerRequest(issuer: string, headers: RequestHeaders, proxied: boolean, remoteAddress: string | undefined): Record<string, string | string[]> {

@@ -3,6 +3,7 @@ import type { Database } from '../../platform/index.js';
 import { createAuth, type Auth } from '../../platform/middleware/auth.js';
 import { browserSessionsFor, type BrowserSessions } from '../../platform/services/BrowserSessions.js';
 import { signedInWithPassword } from '../../accounts/testing/password-sign-in.js';
+import { AuthService } from '../../accounts/services/AuthService.js';
 import type { DependencyId } from '../../platform/lib/dependencies.js';
 import type { AccessRevocations } from '../../platform/services/AccessRevocations.js';
 import { rootAuthOver } from '../../platform/testing/root-auth.js';
@@ -97,7 +98,8 @@ export async function servedThroughRoot(options: ThroughRootOptions): Promise<Th
   const instanceAuth = createAuth({ db: instanceDb, publicUrl: instance.url, role: 'instance', open: openRoutesOf('instance'), instanceOwnerId: ownerId, throughRoot: { sessions, signIn }, bearer: (token) => bearers.signIn(token) });
   const identity = new IdentityService({ role: 'instance', trusted: trustedKeys([publicKeyPem(rootSigning.publicKey)]), instance: { id: instanceId, ownerId, rootUrl: root.url } }, instanceDb);
   instance.app.use('/api', instanceAuth.requireAuth);
-  instance.app.use('/api/auth', signInRouter({ signIn, sessions, identity, publicUrl: instance.url, landing: '/chat' }));
+  const confirmations = new AuthService(instanceDb, { codeKey: DATA_KEY, ...(options.now ? { now: options.now } : {}) });
+  instance.app.use('/api/auth', signInRouter({ signIn, sessions, identity, publicUrl: instance.url, landing: '/chat', confirmations }));
 
   return { provider, rootService, sessions, signIn, instanceAuth, clientKeys, registrationCode, rootAuth, rootRevocations, signInAtRoot };
 }

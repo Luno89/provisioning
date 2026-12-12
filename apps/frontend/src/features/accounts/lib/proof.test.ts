@@ -24,6 +24,16 @@ describe('the proof a risky change asks for', () => {
   })
 })
 
+describe('the proof where accounts are root\'s', () => {
+  it('is a sign-in again through root, ready only once root\'s sign-in is held here, and sends nothing of its own', () => {
+    expect(proofReady('root-sign-in', {}, true)).toBe(true)
+    expect(proofReady('root-sign-in', { password: 'pw', code: '123456' }, false)).toBe(false)
+    expect(proofSent('root-sign-in', { password: 'pw', code: '123456' })).toEqual({})
+    expect(sendsCode('root-sign-in')).toBe(false)
+    expect(proofAsked('root-sign-in')).toBe('Sign in again through root to confirm this; it counts once, for five minutes')
+  })
+})
+
 describe('a new password typed twice', () => {
   it('is twelve characters or more and the same both times', () => {
     expect(newPasswordProblem('short', 'short')).toBe('Use at least 12 characters')

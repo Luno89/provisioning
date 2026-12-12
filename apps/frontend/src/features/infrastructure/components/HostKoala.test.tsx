@@ -5,6 +5,8 @@ import type { ReactNode } from 'react'
 import { useShellStore } from '../../platform'
 import * as ordersApi from '../api/server-orders'
 import * as vpsApi from '../api/vps-catalog'
+import * as platformApi from '../../platform/api'
+import { SITE_BASE } from '../../../api/client'
 import { DEBOUNCE_MS } from '../../../shared/lib/use-debounce'
 import { HostKoala, OrderDetail, QuoteCard, SignInChoices, ZoneLine } from './HostKoala'
 
@@ -25,6 +27,7 @@ vi.mock('../api/server-orders', async (importOriginal) => ({
   listRootSignInProviders: vi.fn(),
 }))
 vi.mock('../api/vps-catalog', async (importOriginal) => ({ ...(await importOriginal<typeof vpsApi>()), getVpsCatalog: vi.fn() }))
+vi.mock('../../platform/api', async (importOriginal) => ({ ...(await importOriginal<typeof platformApi>()), getMe: vi.fn() }))
 
 const fillTheOrder = (): void => {
   fireEvent.change(document.getElementById('host-koala-plan')!, { target: { value: 'ovh:vps-2027-model2' } })
@@ -216,6 +219,40 @@ describe('root\'s backups and recovery kit', () => {
       expect(await screen.findByText(/Recovery kit downloaded/)).toBeTruthy()
     } finally {
       clicks.mockRestore()
+    }
+  })
+
+  it('on an instance, asks the person to sign in again through root and back to this page, then downloads with that sign-in and asks again after', async () => {
+    window.location.hash = '#/host-koala/o1'
+    const until = Date.now() + 5 * 60_000
+    useShellStore.setState({ user: { id: 'op', email: 'op@example.com', permissions: { administer: true }, confirmWith: 'root-sign-in' } as never })
+    vi.mocked(ordersApi.getServerOrder).mockResolvedValue(ready)
+    vi.mocked(ordersApi.downloadRecoveryKit).mockResolvedValue({ fileName: 'koala-recovery-kit-nowrinkles.dev-2026-12-11.json', text: '{"format":"koala-recovery-kit"}\n' })
+    vi.mocked(platformApi.getMe).mockResolvedValue({ id: 'op', email: 'op@example.com', permissions: { administer: true } as never, confirmWith: 'root-sign-in' })
+    Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:kit'), revokeObjectURL: vi.fn() })
+    const clicks = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined)
+    try {
+      const { unmount } = wrap(<OrderDetail id="o1" />)
+      await screen.findByTestId('recovery-kit')
+      expect(screen.queryByLabelText('Your password')).toBeNull()
+      expect(screen.getByText('Sign in again through root to confirm this; it counts once, for five minutes')).toBeTruthy()
+      expect(screen.getByRole('link', { name: 'Sign in again to confirm' }).getAttribute('href')).toBe(`${SITE_BASE}/api/auth/oidc/start?confirm=1&next=%2Fhost-koala%2Fo1`)
+      expect((screen.getByRole('button', { name: 'Download the recovery kit' }) as HTMLButtonElement).disabled).toBe(true)
+      unmount()
+
+      useShellStore.setState({ user: { id: 'op', email: 'op@example.com', permissions: { administer: true }, confirmWith: 'root-sign-in', confirmedUntil: until } as never })
+      wrap(<OrderDetail id="o1" />)
+      expect(await screen.findByText(/You signed in again through root/)).toBeTruthy()
+      expect(screen.queryByRole('link', { name: 'Sign in again to confirm' })).toBeNull()
+      const download = screen.getByRole('button', { name: 'Download the recovery kit' }) as HTMLButtonElement
+      expect(download.disabled).toBe(false)
+      fireEvent.click(download)
+      await waitFor(() => expect(ordersApi.downloadRecoveryKit).toHaveBeenLastCalledWith('o1', {}))
+      await waitFor(() => expect(useShellStore.getState().user?.confirmedUntil).toBeUndefined())
+      expect(await screen.findByRole('link', { name: 'Sign in again to confirm' })).toBeTruthy()
+    } finally {
+      clicks.mockRestore()
+      window.location.hash = ''
     }
   })
 

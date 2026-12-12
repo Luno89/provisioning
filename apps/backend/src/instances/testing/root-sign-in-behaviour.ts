@@ -1,12 +1,14 @@
 import { beforeEach, expect, it } from 'vitest';
+import type { SessionData } from 'express-session';
 import { asyncRoute, type Database } from '../../platform/index.js';
 import type { Auth } from '../../platform/middleware/auth.js';
-import type { BrowserPerson } from '../../platform/lib/browser-session.js';
+import type { BrowserPerson, HeldConfirmation } from '../../platform/lib/browser-session.js';
+import { SIGN_IN_PASSWORD } from '../../accounts/testing/password-sign-in.js';
 import type { DependencyId } from '../../platform/lib/dependencies.js';
 import type { AccessRevoked } from '../../platform/lib/revocations.js';
 import { sessionView, type Principal } from '../../platform/lib/permissions.js';
 import { AccessRevocations } from '../../platform/services/AccessRevocations.js';
-import { APP_SCOPE, appResourceOf, claimsFor, clientMetadata, publicJwkOf, RUN_TOKEN_SECONDS, runResourceOf, SERVICE_TOKEN_SECONDS } from '../lib/oidc.js';
+import { APP_SCOPE, appResourceOf, claimsFor, clientMetadata, CONFIRMING_MAX_AGE, publicJwkOf, RUN_TOKEN_SECONDS, runResourceOf, SERVICE_TOKEN_SECONDS } from '../lib/oidc.js';
 import { generateIdentityKey, identityKeysFrom, type IdentityKeyPair } from '../lib/identity-token.js';
 import { createRemoteJWKSet, jwtVerify, SignJWT } from 'jose';
 import { clientKeysFrom, clientPublicJwkOf, KEY_REPLACEMENT_REFUSED, MACHINE_KEY_DAYS, MACHINE_REGISTRATION_REFUSED, MACHINE_SCOPE, machineClientOf, metricsClientFrom, METRICS_SCOPE, newClientKey, rootTokenUrlOf, type MachineClient, type MetricsClient } from '@koala/engine-core/root-client';
@@ -60,6 +62,8 @@ export interface SignInWorld<S extends Served> {
   readonly heard: readonly AccessRevoked[];
   readonly rootDown: ReadonlyArray<{ dependency: DependencyId; reason: string }>;
   heldPerson(jar: Jar): Promise<BrowserPerson | undefined>;
+  heldConfirmation(jar: Jar): Promise<HeldConfirmation | undefined>;
+  signedInAtRootAgo(rootJar: Jar, ms: number): Promise<void>;
   signOut(jar: Jar): Promise<Response>;
   breakRevocations(why: string | undefined): void;
   readonly alias: string;
@@ -137,6 +141,26 @@ export function rootSignInWorld<S extends Served>(options: SignInWorldOptions<S>
     });
   };
 
+  const heldConfirmation = async (jar: Jar): Promise<HeldConfirmation | undefined> => {
+    const sid = sessionIdOf(jar);
+    if (!sid) return undefined;
+    return new Promise((resolve, reject) => {
+      instanceDb.platform.browserSessions().get(sid, (err, held) => (err ? reject(err as Error) : resolve(held?.confirmation)));
+    });
+  };
+
+  const signedInAtRootAgo = async (rootJar: Jar, ms: number): Promise<void> => {
+    const sid = sessionIdOf(rootJar);
+    if (!sid) throw new Error('that browser holds no session at root');
+    const store = rootDb.platform.browserSessions();
+    const held = await new Promise<SessionData>((resolve, reject) => {
+      store.get(sid, (err, found) => (err || !found?.person ? reject((err as Error | undefined) ?? new Error('root holds no one for that browser')) : resolve(found)));
+    });
+    await new Promise<void>((resolve, reject) => {
+      store.set(sid, { ...held, person: { ...held.person, sessionAt: held.person.sessionAt - ms } }, (err) => (err ? reject(err as Error) : resolve()));
+    });
+  };
+
   const signOut = async (jar: Jar): Promise<Response> => {
     const answer = await fetch(`${instance.url}/api/sign-out`, { method: 'POST', headers: { cookie: cookieOf(jar) } });
     remember(jar, answer);
@@ -160,6 +184,8 @@ export function rootSignInWorld<S extends Served>(options: SignInWorldOptions<S>
     heard,
     rootDown,
     heldPerson,
+    heldConfirmation,
+    signedInAtRootAgo,
     signOut,
     breakRevocations: (why) => { broken = why; },
     signInAs,
@@ -373,6 +399,75 @@ export function sessionsThroughRoot<S extends Served>(world: SignInWorld<S>): vo
     await world.signIn.register();
     expect((await world.whoami(new Map())).status).toBe(401);
     expect((await world.whoami(new Map([[SESSION_ID_COOKIE, 's%3Anever-made.signature']]))).status).toBe(401);
+  });
+
+  const signedInAgainAt = async (instanceJar: Jar, rootJar: Jar, password: string): Promise<{ asked: URL; back: Response }> => {
+    const started = await fetch(`${world.instance.url}/api/auth/oidc/start?confirm=1&next=${encodeURIComponent('/infrastructure')}`, { redirect: 'manual', headers: { cookie: cookieOf(instanceJar) } });
+    remember(instanceJar, started);
+    expect(started.status, await started.clone().text()).toBe(302);
+    const atRoot = async (url: URL, body?: unknown): Promise<Response> => {
+      const answer = await fetch(url, {
+        method: body === undefined ? 'GET' : 'POST', redirect: 'manual',
+        headers: { cookie: cookieOf(rootJar), ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      });
+      remember(rootJar, answer);
+      return answer;
+    };
+    const onward = async (from: URL): Promise<URL> => {
+      let next = from;
+      while (next.origin === new URL(world.root.url).origin && !next.searchParams.has('resume')) {
+        const hop = await atRoot(next);
+        expect([302, 303], `root stopped at ${next.pathname} with ${hop.status}: ${(await hop.clone().text()).slice(0, 300)}`).toContain(hop.status);
+        next = new URL(hop.headers.get('location')!, next);
+      }
+      return next;
+    };
+    const asked = await onward(new URL(started.headers.get('location')!));
+    if (asked.origin !== new URL(world.root.url).origin) return { asked, back: await fetch(asked, { redirect: 'manual', headers: { cookie: cookieOf(instanceJar) } }) };
+    const proved = await atRoot(new URL(`${asked.searchParams.get('resume')}/login`, world.root.url), { email: 'u1@example.com', password });
+    expect(proved.status, await proved.clone().text()).toBe(200);
+    const callback = await onward(new URL(((await proved.json()) as { next: string }).next, world.root.url));
+    const back = await fetch(callback, { redirect: 'manual', headers: { cookie: cookieOf(instanceJar) } });
+    remember(instanceJar, back);
+    return { asked, back };
+  };
+
+  it('signs its owner in again to confirm a risky action: root asks even with its own session live, and the session holds a proof that counts five minutes', async () => {
+    await world.signIn.register();
+    const { instanceJar, rootJar } = await world.signInAs('u1');
+    await world.signedInAtRootAgo(rootJar, 60_000);
+    const id = sessionIdOf(instanceJar);
+    expect(await world.heldConfirmation(instanceJar)).toBeUndefined();
+    const started = await fetch(`${world.instance.url}/api/auth/oidc/start?confirm=1`, { redirect: 'manual', headers: { cookie: cookieOf(instanceJar) } });
+    const authorize = new URL(started.headers.get('location')!);
+    expect(authorize.searchParams.get('max_age')).toBe(String(CONFIRMING_MAX_AGE));
+    expect(authorize.searchParams.get('prompt')).toBe('login');
+    const { asked, back } = await signedInAgainAt(instanceJar, rootJar, SIGN_IN_PASSWORD);
+    expect(asked.origin).toBe(new URL(world.root.url).origin);
+    expect(asked.searchParams.get('again')).toBe('1');
+    expect([back.status, back.headers.get('location')]).toEqual([302, '/#/infrastructure']);
+    expect(sessionIdOf(instanceJar)).toBe(id);
+    const held = await world.heldConfirmation(instanceJar);
+    expect(held?.until).toBeGreaterThan(Date.now() + 4 * 60_000);
+    expect(held?.until).toBeLessThanOrEqual(Date.now() + 5 * 60_000);
+    expect((await world.whoami(instanceJar)).status).toBe(200);
+  });
+
+  it('holds no proof from a plain sign-in, nor from one made before the confirmation started, and starts none for a browser not signed in', async () => {
+    await world.signIn.register();
+    const { instanceJar, rootJar } = await world.signInAs('u1');
+    expect(await world.heldConfirmation(instanceJar)).toBeUndefined();
+    const nobody = await fetch(`${world.instance.url}/api/auth/oidc/start?confirm=1`, { redirect: 'manual' });
+    expect(nobody.status).toBe(401);
+    expect(await nobody.json()).toEqual({ error: 'Sign in first; a fresh sign-in confirms only for the person signed in here' });
+    world.offset = 60_000;
+    const { back } = await signedInAgainAt(instanceJar, rootJar, SIGN_IN_PASSWORD);
+    expect(back.status).toBe(401);
+    expect(await back.text()).toMatch(/that sign-in was made before this confirmation started; sign in again/);
+    expect(await world.heldConfirmation(instanceJar)).toBeUndefined();
+    world.offset = 0;
+    expect((await world.whoami(instanceJar)).status).toBe(200);
   });
 
   it('makes each sign-in a session of its own, kept under the same id through every renewal', async () => {

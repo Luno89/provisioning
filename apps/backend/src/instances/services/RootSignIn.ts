@@ -7,7 +7,7 @@ import {
 import type { IdentityKeyPair } from '../lib/identity-token.js';
 import type { RunToken, RunTokenRoot } from '../../engine/index.js';
 import {
-  ACCESS_JWT_TYP, APP_SCOPE, appResourceOf, claimsShaped, KOALA_CLAIMS, LOGOUT_EVENT, LOGOUT_TYP, OWNER_TOKEN_TYPE, ROOT_WEB_ID_TOKEN_CLAIMS, runResourceOf, safeNextPath, TOKEN_EXCHANGE,
+  ACCESS_JWT_TYP, APP_SCOPE, appResourceOf, claimsShaped, confirmationProblem, CONFIRMING_MAX_AGE, KOALA_CLAIMS, LOGOUT_EVENT, LOGOUT_TYP, OWNER_TOKEN_TYPE, ROOT_WEB_ID_TOKEN_CLAIMS, runResourceOf, safeNextPath, TOKEN_EXCHANGE,
   SIGN_IN_SCOPES, SIGNING_ALG, type ClientKind,
 } from '../lib/oidc.js';
 import { RootClient } from './RootClient.js';
@@ -40,7 +40,7 @@ export interface Started {
 }
 
 export type SignedIn =
-  | { ok: true; person: BrowserPerson; next?: string | undefined }
+  | { ok: true; person: BrowserPerson; next?: string | undefined; confirming?: true | undefined }
   | { ok: false; status: 400 | 401 | 403; error: string };
 
 export type Freshened = BrowserPerson | 'kept' | 'ended';
@@ -114,7 +114,7 @@ export class RootSignIn implements RunTokenRoot, PersonThroughRoot {
     this.client.keepRegistering(log, again);
   }
 
-  async start(next: unknown): Promise<Started> {
+  async start(next: unknown, confirming = false): Promise<Started> {
     const verifier = client.randomPKCECodeVerifier();
     const state = client.randomState();
     const nonce = client.randomNonce();
@@ -126,9 +126,10 @@ export class RootSignIn implements RunTokenRoot, PersonThroughRoot {
       state,
       nonce,
       ...(this.settings.kind === 'root-web' ? { claims: ROOT_WEB_ID_TOKEN_CLAIMS } : { prompt: 'login' }),
+      ...(confirming ? { prompt: 'login', max_age: String(CONFIRMING_MAX_AGE) } : {}),
     });
     const going = safeNextPath(next);
-    return { url: url.href, started: { verifier, state, nonce, ...(going ? { next: going } : {}) } };
+    return { url: url.href, started: { verifier, state, nonce, ...(going ? { next: going } : {}), ...(confirming ? { confirming: this.now() } : {}) } };
   }
 
   private personOf(tokens: GrantedTokens, sessionAt: number, kept?: BrowserPerson): BrowserPerson | string {
@@ -153,18 +154,27 @@ export class RootSignIn implements RunTokenRoot, PersonThroughRoot {
     };
   }
 
-  async callback(currentUrl: URL, started: SignInStarted | undefined): Promise<SignedIn> {
+  async callback(currentUrl: URL, started: SignInStarted | undefined, held?: Pick<BrowserPerson, 'sub'> | undefined): Promise<SignedIn> {
     if (typeof started?.verifier !== 'string' || typeof started.state !== 'string' || typeof started.nonce !== 'string') {
       return { ok: false, status: 400, error: 'this sign-in did not start in this browser — sign in again from here' };
     }
+    const confirming = started.confirming;
     let tokens: GrantedTokens;
     try {
-      tokens = await client.authorizationCodeGrant(await this.config(), currentUrl, { pkceCodeVerifier: started.verifier, expectedState: started.state, expectedNonce: started.nonce, idTokenExpected: true });
+      tokens = await client.authorizationCodeGrant(await this.config(), currentUrl, {
+        pkceCodeVerifier: started.verifier, expectedState: started.state, expectedNonce: started.nonce, idTokenExpected: true, ...(confirming === undefined ? {} : { maxAge: CONFIRMING_MAX_AGE }),
+      });
     } catch (err) {
       return { ok: false, status: reasonOf(err).includes('someone else') ? 403 : 401, error: reasonOf(err) };
     }
     const person = this.personOf(tokens, this.now());
     if (typeof person === 'string') return { ok: false, status: person.includes('someone else') ? 403 : 401, error: person };
+    if (confirming !== undefined) {
+      const refused = confirmationProblem(confirming, tokens.claims()?.auth_time, person.sub, held?.sub);
+      if (refused) return { ok: false, status: refused.status, error: refused.error };
+      const next = safeNextPath(started.next);
+      return { ok: true, person, confirming: true, ...(next ? { next } : {}) };
+    }
     if (this.settings.kind === 'instance') {
       const existing = await this.store.accounts.getUserById(person.sub);
       await this.store.accounts.saveUser({
