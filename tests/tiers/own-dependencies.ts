@@ -21,6 +21,16 @@ function commandOf(command: unknown, rest: unknown[]): { program: string; args: 
   return { program, args };
 }
 
+function wholeStack(): string {
+  const limit = Error.stackTraceLimit;
+  Error.stackTraceLimit = Infinity;
+  try {
+    return new Error().stack ?? '';
+  } finally {
+    Error.stackTraceLimit = limit;
+  }
+}
+
 export function guardDependencyStarts(allowed: TestOwnStarts = JSON.parse(readFileSync(TEST_OWN_STARTS, 'utf8')) as TestOwnStarts): void {
   const holder = globalThis as Record<symbol, unknown>;
   if (holder[INSTALLED]) return;
@@ -32,7 +42,7 @@ export function guardDependencyStarts(allowed: TestOwnStarts = JSON.parse(readFi
       const { program, args } = commandOf(command, rest);
       const started = dependencyStarted(program, args);
       if (started === undefined) return;
-      const from = startedFrom(new Error().stack ?? '', REPO);
+      const from = startedFrom(wholeStack(), REPO);
       const refused = startVerdict(started, from, allowed);
       if (refused === undefined) return;
       if (!recordTo) throw new Error(refused);
