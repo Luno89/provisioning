@@ -1,13 +1,14 @@
-import { mkdtemp, readFile, stat } from 'node:fs/promises';
+import { mkdtemp, readFile, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { readEnvFile } from '../instances/index.js';
+import { testIdentityKey } from '../platform/testing/keys.js';
 import { randomSetupCode, writeDevRootSettings } from './dev-root.js';
 
 async function places() {
   const dataDir = await mkdtemp(join(tmpdir(), 'koala-dev-root-'));
-  return { dataDir, out: join(dataDir, 'dev') };
+  return { dataDir, out: join(dataDir, 'dev'), backendEnv: join(dataDir, '.env'), say: () => undefined };
 }
 
 describe('npm run dev writing root\'s settings', () => {
@@ -25,6 +26,21 @@ describe('npm run dev writing root\'s settings', () => {
     await writeDevRootSettings(at, () => 'first-code');
     await writeDevRootSettings(at, () => 'second-code');
     expect(readEnvFile(await readFile(join(at.out, 'root.env'), 'utf8')).ADMIN_SETUP_CODE).toBe('first-code');
+  });
+
+  it('writes the keys the backend\'s .env lacks there, as npm run keys does, keeping each one already there, and none into root\'s settings', async () => {
+    const at = await places();
+    const identity = testIdentityKey();
+    await writeFile(at.backendEnv, `MONGO_URI=mongodb://127.0.0.1:1/koala\nROOT_IDENTITY_KEY=${identity}\n`);
+    await writeDevRootSettings(at, () => 'code');
+    const backend = readEnvFile(await readFile(at.backendEnv, 'utf8'));
+    expect(backend).toMatchObject({ MONGO_URI: 'mongodb://127.0.0.1:1/koala', ROOT_IDENTITY_KEY: identity });
+    expect(backend.ROOT_APP_SIGNING_KEY).toBeTruthy();
+    const root = readEnvFile(await readFile(join(at.out, 'root.env'), 'utf8'));
+    expect(Object.keys(root).filter((name) => name in backend && name !== 'MONGO_URI')).toEqual([]);
+    const written = await readFile(at.backendEnv, 'utf8');
+    await writeDevRootSettings(at, () => 'code');
+    expect(await readFile(at.backendEnv, 'utf8')).toBe(written);
   });
 });
 

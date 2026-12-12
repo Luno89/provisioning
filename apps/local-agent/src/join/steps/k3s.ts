@@ -135,10 +135,23 @@ function runasAllowsRoot(spec: string): boolean {
   return users.split(',').some((user) => RUNAS_ROOT.has(user.trim()));
 }
 
+const RULE_LINE = /^\s*\([^)]+\)\s/;
+
+function unwrappedRules(lines: readonly string[]): string[] {
+  const rules: string[] = [];
+  for (const line of lines) {
+    const last = rules.length - 1;
+    const wrapped = /^\s+\S/.test(line) && !RULE_LINE.test(line) && last >= 0 && RULE_LINE.test(rules[last]!);
+    if (wrapped) rules[last] = `${rules[last]!} ${line.trim()}`;
+    else rules.push(line);
+  }
+  return rules;
+}
+
 export function nopasswdCommandsIn(output: string): Set<string> {
   const allowed = new Set<string>();
   const joined = output.replace(/\\\r?\n/g, ' ');
-  for (const line of joined.split(/\r?\n/)) {
+  for (const line of unwrappedRules(joined.split(/\r?\n/))) {
     const match = /^\s*\(([^)]+)\)\s+(.+)$/.exec(line);
     if (!match || !runasAllowsRoot(match[1]!)) continue;
     let nopasswd = false;

@@ -15,6 +15,26 @@ describe('parsing NOPASSWD rules from sudo -l', () => {
     ]));
   });
 
+  it('reads a rule sudo wrapped at its width without a backslash, a command split across the wrap included', () => {
+    const out = [
+      'User ada may run the following commands on desk:',
+      '    (ALL) ALL',
+      '    (root) NOPASSWD: /usr/bin/systemctl start k3s, /usr/bin/systemctl stop k3s,',
+      '        /usr/local/bin/k3s-killall.sh,',
+      '        /usr/local/lib/koala/machine-uninstall.sh,',
+      '        /usr/local/lib/koala/machine-k3s-reset.sh, /usr/bin/journalctl --unit',
+      '        k3s --follow --lines 1 --output json --no-pager',
+    ].join('\n');
+    expect(nopasswdCommandsIn(out)).toEqual(new Set([
+      '/usr/bin/systemctl start k3s',
+      '/usr/bin/systemctl stop k3s',
+      '/usr/local/bin/k3s-killall.sh',
+      '/usr/local/lib/koala/machine-uninstall.sh',
+      '/usr/local/lib/koala/machine-k3s-reset.sh',
+      '/usr/bin/journalctl --unit k3s --follow --lines 1 --output json --no-pager',
+    ]));
+  });
+
   it('accepts unconditional NOPASSWD ALL for root or ALL', () => {
     const out = [
       'User ada may run the following commands on desk:',

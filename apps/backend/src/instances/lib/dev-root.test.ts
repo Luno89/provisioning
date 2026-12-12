@@ -1,7 +1,10 @@
-import { testAppSigningKey, testIdentityKey, testKeyEnv } from '../../platform/testing/keys.js';
 import { describe, expect, it } from 'vitest';
 import { DEV, devKoalaValues, devRootPlan } from './dev-root.js';
+import { generateAppSigningKey, generateIdentityKey } from './identity-token.js';
+import { readEnvFile } from './dev-split.js';
 import { backendSettingsFrom, hostWorkerSettingsFrom } from '../../platform/lib/settings.js';
+import { missingKeyLines } from '../../platform/lib/key-rotation.js';
+import { generateKey } from '../../platform/lib/keys.js';
 
 const saying = (text: string): unknown => expect.stringContaining(text);
 
@@ -30,9 +33,10 @@ describe('dev, run as production runs on this computer', () => {
     expect(values).toContain('  pullPolicy: Always');
   });
 
-  it('gives root and its host worker every setting their readers require, and each reader takes them', () => {
+  it('gives root and its host worker, beside the keys npm run keys writes into the backend\'s .env, every setting their readers require, and each reader takes them', () => {
     const plan = devRootPlan(input);
-    const keys = { ...testKeyEnv('dev-root'), ROOT_IDENTITY_KEY: testIdentityKey() , ROOT_APP_SIGNING_KEY: testAppSigningKey()};
+    const keys = readEnvFile(missingKeyLines('', { key: generateKey, identity: generateIdentityKey, appSigning: generateAppSigningKey }, undefined).lines.join('\n'));
+    expect(Object.keys(plan.rootEnv).filter((name) => name in keys)).toEqual([]);
     const root = backendSettingsFrom({ ...keys, ...plan.rootEnv });
     expect(root).toMatchObject({ port: 3002, publicUrl: 'http://koala.localhost:5175', trustProxy: 'loopback', temporal: { address: '127.0.0.1:7233', namespace: 'default', caPath: '/repo/apps/backend/data/temporal-tls/ca.crt' }, terraform: { kind: 'local' }, mesh: { loginServer: 'http://127.0.0.1:8080', headscaleUrl: 'http://127.0.0.1:8080' } });
     expect(root.root).toMatchObject({ imageTag: 'dev', registry: '127.0.0.1:5001', routing: { off: saying('INGRESS_DOMAIN') } });
