@@ -8,6 +8,14 @@ import { memoryDatabase } from './platform/testing/memory-database.js';
 import { testDataDir } from './platform/testing/data-dir.js';
 import { testIdentityKey, testKeyEnv, testKeys } from './platform/testing/keys.js';
 import { buildActivities, deployBuiltImage, engineWorkerSetup } from './worker-engine.js';
+import { seedTwoProjects } from './projects/testing/project-world.js';
+import { MockActivityEnvironment } from '@temporalio/testing';
+import type { AppToDestroy } from './activities/RemoveProjectActivities.js';
+
+vi.mock('./platform/index.js', async (actual) => ({
+  ...(await actual<typeof import('./platform/index.js')>()),
+  getTemporalClient: async () => ({ workflow: {} }),
+}));
 
 const away = 'http://127.0.0.1:1';
 const rootKey = Buffer.from(String(generateKeyPairSync('ed25519').publicKey.export({ type: 'spki', format: 'pem' }))).toString('base64');
@@ -51,6 +59,24 @@ describe('building the engine worker\'s activities', () => {
     const states = dependencyStatesFor(settings);
     made.push(states);
     await expect(buildActivities(settings, states, memoryDatabase())).rejects.toThrow('the engine worker makes Gitea tokens, which carry the pod that made them: this worker runs as a process');
+  });
+});
+
+describe('taking a deleted project\'s apps down, as the engine worker plans it', () => {
+  it('hands over the machine each app runs on, so the destroy starts that machine\'s cluster', async () => {
+    const settings = onAnInstance();
+    const states = dependencyStatesFor(settings);
+    made.push(states);
+    const db = memoryDatabase();
+    await seedTwoProjects(db, 'then');
+    await db.infrastructure.saveCluster({ id: 'machine-studio', name: 'studio', machineId: 'studio', status: 'stopped', createdAt: 'then' } as never);
+    await db.infrastructure.saveDeploymentInfo({ id: 'shop-p1-app', name: 'shop-p1', clusterId: 'machine-studio', strategy: 'native', appType: 'gitapp', deploymentId: 'shop-p1-1a2b3c', namespace: 'shop-p1-1a2b3c', ownerId: 'bo', gitappProjectId: 'p1', status: 'running' });
+
+    const activities = await buildActivities(settings, states, db) as unknown as { RemoveProjectAppsActivity(args: { projectId: string; removalId: string }): Promise<AppToDestroy[]> };
+    const planned: AppToDestroy[] = await new MockActivityEnvironment().run(activities.RemoveProjectAppsActivity, { projectId: 'p1', removalId: 'delete-project-p1' });
+
+    expect(planned.map((app) => app.deploymentId)).toEqual(['shop-p1-app']);
+    expect(planned[0]!.args).toMatchObject({ clusterId: 'machine-studio', machine: { deviceId: 'studio', name: 'studio', leaving: 'shop-p1-app' } });
   });
 });
 

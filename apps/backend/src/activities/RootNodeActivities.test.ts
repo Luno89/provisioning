@@ -1,10 +1,30 @@
 import { readFile } from 'node:fs/promises';
 import { ApplicationFailure } from '@temporalio/common';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 import { readOverSsh, runScriptOverSsh, ServerOrderProblem, type BootstrapSsh, type ServerOrderService } from '../infrastructure/index.js';
 import { deliveredOrder } from '../infrastructure/testing/server-order-fixture.js';
-import { ServerOrderBackupsActivity, ServerOrderBootstrapActivity, ServerOrderMailCheckActivity, ServerOrderRecoveryKitActivity, ServerOrderSshActivity, ServerOrderTakeOverActivity } from './RootNodeActivities.js';
+import { hostWorkerSettingsFrom, type Database } from '../platform/index.js';
+import { testAppSigningKey, testIdentityKey, testKeyEnv } from '../platform/testing/keys.js';
+import { testDataDir } from '../platform/testing/data-dir.js';
+import { dependencyStatesFor } from '../platform/wiring/dependencies.js';
+import { giveHostActivities, hostClusterAccess } from './host-settings.js';
+import { ServerOrderBackupsActivity, ServerOrderBootstrapActivity, ServerOrderFailedActivity, ServerOrderMailCheckActivity, ServerOrderRecoveryKitActivity, ServerOrderSshActivity, ServerOrderStoppedActivity, ServerOrderTakeOverActivity } from './RootNodeActivities.js';
+
+const opened = vi.hoisted(() => ({ databases: [] as Array<{ mongo: unknown; closed: boolean }>, roots: undefined as Database | undefined }));
+
+vi.mock('../platform/index.js', async (actual) => {
+  const { memoryDatabase: inMemory } = await import('../platform/testing/memory-database.js');
+  opened.roots = inMemory();
+  return {
+    ...(await actual<typeof import('../platform/index.js')>()),
+    createDatabase: ({ mongo }: { mongo: unknown }) => {
+      const record = { mongo, closed: false };
+      opened.databases.push(record);
+      return { ...opened.roots!, close: async () => { record.closed = true; } };
+    },
+  };
+});
 
 const ordersGiving = (orders: ServerOrderService) => <T>(work: (given: ServerOrderService) => Promise<T>): Promise<T> => work(orders);
 
@@ -126,5 +146,26 @@ describe('checking an installed root\'s mail', () => {
     unaddressed.order.mockResolvedValue(deliveredOrder('root-node-activities-key', { ip: undefined }));
     await expect(ServerOrderMailCheckActivity('order-1', ordersGiving(unaddressed), ranOn(0, []).run)).rejects.toThrow('the server has no address yet');
     expect(unaddressed.recordMailCheck).not.toHaveBeenCalled();
+  });
+});
+
+describe('ending an ordered server\'s follow, on the Mongo the host worker was given', () => {
+  it('opens the host worker\'s own database for each step, marks the order stopped or failed there, and closes it again', async () => {
+    const settings = hostWorkerSettingsFrom({
+      NODE_ENV: 'development', ...testKeyEnv('root-node-unit'), ROLE: 'root', ROOT_IDENTITY_KEY: testIdentityKey(), ROOT_APP_SIGNING_KEY: testAppSigningKey(),
+      MONGO_URI: 'mongodb://127.0.0.1:1/root', TEMPORAL_CONNECTION_ADDRESS: '127.0.0.1:1', TEMPORAL_NAMESPACE: 'default', TEMPORAL_TLS_CA: `${testDataDir()}/no-ca.pem`,
+      DATA_DIR: testDataDir(), HEALTH_PORT: '0', TEMPORAL_METRICS_PORT: '0', PUBLIC_URL: 'https://app.root.test', INSTANCE_IMAGE_TAG: 'v1',
+    });
+    giveHostActivities(settings, hostClusterAccess(settings), dependencyStatesFor(settings));
+    const roots = opened.roots!;
+    await roots.infrastructure.saveServerOrder(deliveredOrder('root-node-unit', { id: 'order-stopped', orderId: 4521 }));
+    await roots.infrastructure.saveServerOrder(deliveredOrder('root-node-unit', { id: 'order-failed' }));
+
+    await ServerOrderStoppedActivity('order-stopped');
+    await ServerOrderFailedActivity('order-failed', 'the installer exited with 3');
+
+    expect(await roots.infrastructure.getServerOrder('order-stopped')).toMatchObject({ state: 'stopped', detail: expect.stringContaining('OVHcloud order 4521') as unknown });
+    expect(await roots.infrastructure.getServerOrder('order-failed')).toMatchObject({ state: 'failed', detail: 'the installer exited with 3' });
+    expect(opened.databases).toEqual([{ mongo: settings.mongo, closed: true }, { mongo: settings.mongo, closed: true }]);
   });
 });
