@@ -129,6 +129,7 @@ export async function buildActivities(settings: EngineWorkerSettings, dependenci
   });
   const clusterService = new ClusterService(db, clusterAccess, { instanceOwnerId: settings.role.instance?.ownerId });
   const handOver = (id: string) => clusterService.access.handOver(id);
+  const clusterById = (id: string) => clusterService.getByIdUnscoped(id);
   const onKoala = onKoalasCluster(clusterAccess, () => clusterAccess.own().clusterId);
   const sandboxKube = createKubeRunner(onKoala);
   const instanceFiles = storedFilesFor({ db, holdOpen: (tx, projectId) => db.projects.holdOpenIn(tx, projectId), minio: tenant.minio, workflows: async () => (await getTemporalClient()).workflow, engineTaskQueue: DEFAULT_ENGINE_TASK_QUEUE, dataDir: settings.dataDir, dependencies });
@@ -158,7 +159,7 @@ export async function buildActivities(settings: EngineWorkerSettings, dependenci
   });
   const customizations = new CustomizationsService({
     projects: () => db.projects.getProjects(),
-    clusterById: (id) => clusterService.getByIdUnscoped(id),
+    clusterById,
     how: async (project) => releaseHowOf(project, await treeTypeOfProject(db.projects, project), true),
     cluster: createSlotCluster({ access: clusterService.access, repo: async () => gitea, registry: () => gitea.registryLogin(), syncVault: syncVaultFromProject(infisical, { mongo: settings.mongo, dataKey: keys.data }) }),
     adapters: { [ODOO_RELEASE_ADAPTER.id]: ODOO_RELEASE_ADAPTER },
@@ -220,7 +221,7 @@ export async function buildActivities(settings: EngineWorkerSettings, dependenci
       images: {
         deploy: deployBuiltImage({
           db, client: getTemporalClient, masterKey: keys.data, toolCalling, logDir: path.join(settings.dataDir, 'logs'),
-          clusterById: (id) => clusterService.getByIdUnscoped(id), handOver,
+          clusterById, handOver,
         }),
         settled: deploySettledOn(getTemporalClient),
       },
@@ -285,7 +286,7 @@ export async function buildActivities(settings: EngineWorkerSettings, dependenci
         save: (request) => db.infrastructure.saveAccessRequest(request),
       },
     },
-    mcpHostedUrl: hostedMcpUrl({ deployments: () => db.infrastructure.getDeployments(), probeUrl: mcpReachFrom({ access: clusterAccess, clusterById: (id) => clusterService.getByIdUnscoped(id) }).url, urlProblem: publicAddressProblem }),
+    mcpHostedUrl: hostedMcpUrl({ deployments: () => db.infrastructure.getDeployments(), probeUrl: mcpReachFrom({ access: clusterAccess, clusterById }).url, urlProblem: publicAddressProblem }),
     ...(web ? { web } : {}),
     cluster: onKoala,
     registry: imageRegistry,
@@ -437,7 +438,7 @@ export async function buildActivities(settings: EngineWorkerSettings, dependenci
   workflowStarter = temporalWorkflowStarter(temporal.workflow);
   const projectWork = temporalProjectWork(async () => temporal);
   const appTeardown: AppTeardown = {
-    clusterById: (id) => clusterService.getByIdUnscoped(id),
+    clusterById,
     handOver,
     logFile: () => path.join(settings.dataDir, 'logs', `${Date.now()}-${Math.random().toString(36).slice(2)}-D4.log`),
     taskQueue: DESTROY_QUEUE,
@@ -484,7 +485,7 @@ export async function buildActivities(settings: EngineWorkerSettings, dependenci
         browser: releaseBrowser,
         cluster: namespacedCluster(clusterService.access, () => gitea.registryLogin()),
         project: async (id) => (await db.projects.getProjects()).find((project) => project.id === id),
-        clusterById: (id) => clusterService.getByIdUnscoped(id),
+        clusterById,
       }),
       signOutEverywhere: async (spaceId) => {
         await runGrants.revokeGrantsOf({ personId: spaceId, because: 'signed-out-everywhere' });

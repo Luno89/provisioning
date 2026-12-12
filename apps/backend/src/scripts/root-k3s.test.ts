@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
 import { pacedBy, runSteps, StepFailed, type Command, type CommandRunner } from '@koala/provision';
 import { fakeCommands, memoryReporter } from '@koala/provision/testing';
-import { exitOf, kubectlThroughClusterAccess, rootK3s, rootK3sIn, rootK3sStep } from './root-k3s.js';
+import { endOf, kubectlThroughClusterAccess, rootK3s, rootK3sIn, rootK3sStep } from './root-k3s.js';
 
 const spawned = vi.hoisted(() => ({ runs: [] as Array<{ command: string; args: readonly string[]; kubeconfig: string }> }));
 const local = vi.hoisted(() => ({ given: [] as Array<Readonly<Record<string, string | undefined>>>, commands: undefined as CommandRunner | undefined }));
@@ -77,23 +77,30 @@ describe('checking root\'s k3s, as an operator runs it on root', () => {
 });
 
 describe('how the check of root\'s k3s ends for the operator\'s shell', () => {
-  const errors = () => { let said = ''; return { terminal: { write: (text: string) => { said += text; } }, said: () => said }; };
+  const ending = () => {
+    let said = '';
+    const program: { exitCode?: string | number | null | undefined } = {};
+    return { terminal: { write: (text: string) => { said += text; } }, exit: program, said: () => said, exits: () => program.exitCode };
+  };
 
-  it('exits 0 once root\'s k3s answers', async () => {
-    const out = errors();
-    expect(await exitOf(Promise.resolve(), out.terminal)).toBe(0);
+  it('leaves the exit code alone once root\'s k3s answers', async () => {
+    const out = ending();
+    await endOf(Promise.resolve(), out.terminal, out.exit);
+    expect(out.exits()).toBeUndefined();
     expect(out.said()).toBe('');
   });
 
   it('exits non-zero on a failed step, which its report already named, adding nothing', async () => {
-    const out = errors();
-    expect(await exitOf(Promise.reject(new StepFailed('k3s', 'root\'s k3s', 'k3s is not installed', [])), out.terminal)).toBe(1);
+    const out = ending();
+    await endOf(Promise.reject(new StepFailed('k3s', 'root\'s k3s', 'k3s is not installed', [])), out.terminal, out.exit);
+    expect(out.exits()).toBe(1);
     expect(out.said()).toBe('');
   });
 
   it('exits non-zero on anything else, saying why the check could not be made', async () => {
-    const out = errors();
-    expect(await exitOf(Promise.reject(new Error('the checkout has no cluster.sh')), out.terminal)).toBe(1);
+    const out = ending();
+    await endOf(Promise.reject(new Error('the checkout has no cluster.sh')), out.terminal, out.exit);
+    expect(out.exits()).toBe(1);
     expect(out.said()).toBe('root\'s k3s could not be checked: the checkout has no cluster.sh\n');
   });
 });
