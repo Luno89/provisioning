@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Command } from '../src/commands.js';
+import { CONTAINER_ENDPOINTS, isContainerEndpoint } from './container-endpoints.js';
 import { containersOn, throwawayLabel, THIS_CHECKOUT } from './containers.js';
 import { fakeCommands, type Answer } from './fake-commands.js';
 
@@ -53,6 +54,26 @@ describe('the containers a test world runs', () => {
       'docker rm --volumes web',
       'docker inspect -f {{.State.Status}} {{.State.ExitCode}} gone',
     ]);
+  });
+
+  it('name each address and published port they learn as a container\'s, so a test that reaches one is known to reach a real thing', async () => {
+    const before = process.env[CONTAINER_ENDPOINTS];
+    try {
+      delete process.env[CONTAINER_ENDPOINTS];
+      const containers = containersOn(dockerAnswering({
+        'docker inspect -f {{with index .NetworkSettings.Networks "net"}}{{.IPAddress}}{{end}} pit': { stdout: '172.18.0.5\n' },
+        'docker inspect -f {{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}} store': { stdout: '172.19.0.2\n' },
+        'docker port store 9000': { stdout: '0.0.0.0:49153\n[::]:49153\n' },
+      }));
+      await containers.addressOn('pit', 'net');
+      await containers.addressOf('store');
+      await containers.published('store', 9000);
+      expect([['172.18.0.5', 25], ['172.19.0.2', 9000], ['127.0.0.1', 49153], ['localhost', 49153], ['::1', 49153]].map(([host, port]) => isContainerEndpoint(process.env, { host: String(host), port: Number(port) }))).toEqual([true, true, true, true, true]);
+      expect(isContainerEndpoint(process.env, { host: '127.0.0.1', port: 27017 })).toBe(false);
+      expect(isContainerEndpoint(process.env, { host: '172.18.0.6', port: 25 })).toBe(false);
+    } finally {
+      if (before === undefined) delete process.env[CONTAINER_ENDPOINTS]; else process.env[CONTAINER_ENDPOINTS] = before;
+    }
   });
 
   it('give their last lines, what they wrote to stderr included', async () => {

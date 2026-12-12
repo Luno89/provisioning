@@ -33,6 +33,7 @@ describe('the key a repository graph is kept under', () => {
     expect(key()).not.toBe(builder);
 
     expect(graphKey(root, WORKSPACES, { withinFiles: true, handOffs: true })).not.toBe(key());
+    expect(graphKey(root, WORKSPACES, { withinFiles: true, fromTests: true })).not.toBe(key());
     expect(graphKey(root, WORKSPACES.slice(0, 1), { withinFiles: true })).not.toBe(key());
   });
 });

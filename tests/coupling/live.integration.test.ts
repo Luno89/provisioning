@@ -3,8 +3,9 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { gatheredIn, runsIn, runsOf } from './artifacts.js';
+import { stagedIn } from './proof-store.js';
 import { afterMeasuredSuite, liveProcesses, sample } from './live.js';
+import { blobHash } from './staged.js';
 
 const HOOK = resolve(import.meta.dirname, 'live-hook.mjs');
 const TSX = resolve(import.meta.dirname, '..', '..', 'node_modules', '.bin', 'tsx');
@@ -73,11 +74,15 @@ describe('the hook in a process run as Koala\'s pods run theirs, under tsx watch
     await sample(undefined, live);
     const before = await until(() => (existsSync(ticks) ? readFileSync(ticks, 'utf8') : undefined));
     await until(() => (readFileSync(ticks, 'utf8') !== before ? true : undefined));
-    const at = { source: 'source-1', commit: 'commit-1', at: '2026-12-11T00:00:00.000Z' };
-    await afterMeasuredSuite('tests/fixture-live.ts', true, { dir: live, root: place, at });
-    expect(gatheredIn(place).live?.workspaces).toEqual(['startup', 'tests/fixture-live.ts']);
-    const suite = runsIn(runsOf(place, 'live')).find((run) => run.testFile === 'tests/fixture-live.ts');
-    const ticked = (suite?.files['apps/backend/src/index.ts'] ?? []).filter((range) => range.fn === 'tick');
+    writeFileSync(join(place, 'package-lock.json'), JSON.stringify({ packages: {} }));
+    writeFileSync(join(place, 'dependencies.pins.json'), JSON.stringify({ components: [] }));
+    const staged = join(place, 'staged');
+    await afterMeasuredSuite('tests/fixture-live.ts', true, { dir: live, root: place, staged });
+    const { runs } = stagedIn(staged);
+    expect(runs.map((run) => [run.test, run.passed])).toEqual([['startup', true], ['tests/fixture-live.ts', true]]);
+    const suite = runs.find((run) => run.test === 'tests/fixture-live.ts');
+    expect(suite?.parts.map((part) => part.hashes?.['apps/backend/src/index.ts'])).toEqual([blobHash(readFileSync(join(app, 'src', 'index.ts')))]);
+    const ticked = (suite?.parts[0]?.files['apps/backend/src/index.ts'] ?? []).filter((range) => range.fn === 'tick');
     expect(ticked.reduce((sum, range) => sum + range.count, 0)).toBeGreaterThan(0);
   });
 });

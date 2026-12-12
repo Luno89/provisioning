@@ -1,9 +1,12 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, readlinkSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { TraceMap, type SourceMapInput } from '@jridgewell/trace-mapping';
-import { commitOf, OUT, record, ROOT, runsOf, sourceOf, type Gathered } from './artifacts.js';
-import type { Position, Ran, RanRange } from './collect.js';
+import { randomUUID } from 'node:crypto';
+import { OUT, ROOT } from './artifacts.js';
+import type { Position, RanRange } from './collect.js';
+import { stageLock, writeRunEnded } from './proof-store.js';
+import { measuredRun, STAGED } from './staged.js';
 import { mappedFunctions, type V8Function } from './mapped.js';
 import { writeRan } from './ran-record.js';
 
@@ -157,40 +160,14 @@ export function ranIn(coverage: RawCoverage, root: string): Record<string, RanRa
   return files;
 }
 
-export function convert(dir = LIVE, root = ROOT): number {
-  const runs = runsOf(dirname(dir), 'live');
-  rmSync(runs, { recursive: true, force: true });
-  mkdirSync(runs, { recursive: true });
-  let written = 0;
-  for (const name of existsSync(raw(dir)) ? readdirSync(raw(dir)) : []) {
-    const folder = join(raw(dir), name);
-    if (!statSync(folder).isDirectory()) continue;
-    const label = readFileSync(join(folder, 'label'), 'utf8');
-    const files: Record<string, RanRange[]> = {};
-    for (const file of readdirSync(folder).filter((entry) => entry.endsWith('.json'))) {
-      for (const [path, ranges] of Object.entries(ranIn(JSON.parse(readFileSync(join(folder, file), 'utf8')) as RawCoverage, root))) {
-        files[path] = [...(files[path] ?? []), ...ranges];
-      }
+function ranInFolder(folder: string, root: string): Record<string, RanRange[]> {
+  const files: Record<string, RanRange[]> = {};
+  for (const file of readdirSync(folder).filter((entry) => entry.endsWith('.json'))) {
+    for (const [path, ranges] of Object.entries(ranIn(JSON.parse(readFileSync(join(folder, file), 'utf8')) as RawCoverage, root))) {
+      files[path] = [...(files[path] ?? []), ...ranges];
     }
-    const ran: Ran = { testFile: label, files };
-    writeRan(join(runs, `${name}.json`), ran);
-    written += 1;
   }
-  return written;
-}
-
-export type RecordedAt = Pick<Gathered, 'source' | 'commit' | 'at'>;
-
-const recordedNow = (): RecordedAt => ({ source: sourceOf(ROOT, 'production'), commit: commitOf(), at: new Date().toISOString() });
-
-export function recordLive(dir = LIVE, at: RecordedAt = recordedNow()): Gathered {
-  const runs = runsOf(dirname(dir), 'live');
-  const converted = existsSync(runs) ? readdirSync(runs).filter((name) => name.endsWith('.json')).map((name) => name.slice(0, -'.json'.length)) : [];
-  if (converted.length === 0) throw new Error(`no live suite is converted under ${runs}: sample a suite against COUPLING_LIVE=1 npm run dev, then live.ts convert`);
-  const suites = converted.map((name) => readFileSync(join(raw(dir), name, 'label'), 'utf8')).sort();
-  const gathered: Gathered = { artifact: 'live', ...at, workspaces: suites, complete: true, timings: {} };
-  record(dirname(dir), gathered);
-  return gathered;
+  return files;
 }
 
 export async function beforeMeasuredSuite(dir = LIVE, read: CmdlineOf = cmdlineOf): Promise<void> {
@@ -199,26 +176,32 @@ export async function beforeMeasuredSuite(dir = LIVE, read: CmdlineOf = cmdlineO
   await sample(undefined, dir, read);
 }
 
-export interface MeasuredSuite { dir?: string; root?: string; read?: CmdlineOf; at?: RecordedAt }
+export interface MeasuredSuite { dir?: string; root?: string; read?: CmdlineOf; staged?: string; lock?: string; pins?: string; at?: string }
 
 export async function afterMeasuredSuite(label: string, passed: boolean, measured: MeasuredSuite = {}): Promise<string> {
-  const { dir = LIVE, root = ROOT, read = cmdlineOf } = measured;
+  const { dir = LIVE, root = ROOT, read = cmdlineOf, staged = STAGED, at = new Date().toISOString() } = measured;
+  const folder = join(staged, randomUUID());
+  mkdirSync(folder, { recursive: true });
   if (!passed) {
     await sample(undefined, dir, read);
-    return `${label} did not pass, so what the dev stack ran during it is not recorded`;
+    writeRunEnded(folder, { at, results: { [label]: 'failed' } });
+    return `${label} failed, so its kept proofs are failed and what the dev stack ran during it is not kept`;
   }
   await sample(label, dir, read);
-  convert(dir, root);
-  const gathered = recordLive(dir, measured.at ?? recordedNow());
-  return `what the dev stack ran is recorded for the coupler as the live runs of ${gathered.workspaces.join(', ')} at ${gathered.commit}`;
+  const lock = stageLock(staged, measured.lock ?? readFileSync(join(root, 'package-lock.json'), 'utf8'), measured.pins ?? readFileSync(join(root, 'dependencies.pins.json'), 'utf8'));
+  const suite = join(raw(dir), labelFile(label));
+  for (const [name, from] of [[STARTUP, join(raw(dir), STARTUP)], [label, suite]] as const) {
+    writeRan(join(folder, `${labelFile(name)}.json`), measuredRun(root, name, ranInFolder(from, root), { lock, tags: ['vm'] }));
+  }
+  rmSync(suite, { recursive: true, force: true });
+  writeRunEnded(folder, { at, results: { [STARTUP]: 'passed', [label]: 'passed' } });
+  return `what the dev stack ran during ${label} is kept for the coupler at the vm layer; npm run test:coupling judges it`;
 }
 
 async function main(command: string | undefined, label: string | undefined): Promise<void> {
   if (command === 'discard') await sample(undefined);
   else if (command === 'sample' && label) await sample(label);
-  else if (command === 'convert') console.log(`${convert()} live suites converted`);
-  else if (command === 'record') console.log(`the live runs of ${recordLive().workspaces.join(', ')} are recorded`);
-  else throw new Error('usage: live.ts discard | sample <label> | convert | record');
+  else throw new Error('usage: live.ts discard | sample <label>');
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {

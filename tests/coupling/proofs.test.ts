@@ -1,0 +1,103 @@
+import { describe, expect, it } from 'vitest';
+import { judge } from '@koala/coupling';
+import { HELP, ran, SAVE, SAVE_CALLS_HELP, STORE, STORE_INSERTS, unit } from './code-fixture.js';
+import type { Graph } from './graph.js';
+import { blobHash, chosenProofs, foldRuns, runsFromProofs, type KeptProof, type StagedRun } from './proofs.js';
+import { codebaseOf } from './v2.js';
+
+const SAVE_TEST = 'apps/backend/src/projects/services/save.test.ts';
+const STORE_TEST = 'apps/backend/src/platform/lib/store.integration.test.ts';
+
+const graph: Graph = {
+  units: { save: unit('save', SAVE, 'save'), help: unit('help', HELP, 'help'), store: unit('store', STORE, 'store') },
+  edges: [SAVE_CALLS_HELP, STORE_INSERTS],
+  unresolved: [], unmatched: [], records: [],
+};
+
+const NOW = { [SAVE]: 'a1', [HELP]: 'b1', [STORE]: 'c1', [SAVE_TEST]: 'd1', [STORE_TEST]: 'e1' };
+const WEIGHTS = { unit: 0.5, component: 0.6, contract: 0.7, container: 0.8, vm: 0.9 };
+
+const saveRun = (passed: boolean, hashes: Record<string, string> = NOW): StagedRun => ({
+  test: SAVE_TEST, at: '2026-12-11T10:00:00.000Z', passed, versions: {},
+  parts: [{ testFile: SAVE_TEST, files: { [SAVE]: [ran(1, 'save')], [HELP]: [ran(1, 'help')] }, hashes: { [SAVE]: hashes[SAVE]!, [HELP]: hashes[HELP]!, [SAVE_TEST]: hashes[SAVE_TEST]! } }],
+});
+const storeRun = (passed: boolean): StagedRun => ({
+  test: STORE_TEST, at: '2026-12-11T10:00:00.000Z', passed, versions: { mongodb: '6.12.0', yaml: '2.9.0' },
+  parts: [{ testFile: STORE_TEST, files: { [STORE]: [ran(1, 'store')] }, hashes: { [STORE]: 'c1', [STORE_TEST]: 'e1' }, reached: { programs: [], connected: true, listened: false, container: false } }],
+});
+
+const proof = (over: Partial<KeptProof>): KeptProof => ({ test: SAVE_TEST, at: '2026-12-11T10:00:00.000Z', passed: true, layer: 'unit', testHash: 'd1', files: { [SAVE]: 'a1', [HELP]: 'b1' }, versions: {}, links: [`${SAVE}:2`], units: ['help', 'save'], ...over });
+
+describe('a proof kept per edge, from any run of a test file', () => {
+  it('names a file\'s content the way git does, so a run in any checkout is held to the same content', () => {
+    expect(blobHash('hello\n')).toBe('ce013625030ba8dba906f756967f9e9ca394464a');
+  });
+
+  it('keeps for each run the edges and functions it proved, the content of the files on both sides, the versions its dependency calls ran and the layer, passed or not', () => {
+    const [save, store] = foldRuns(graph, [saveRun(true), storeRun(true)], NOW);
+
+    expect(save).toEqual({ test: SAVE_TEST, at: '2026-12-11T10:00:00.000Z', passed: true, layer: 'unit', testHash: 'd1', files: { [SAVE]: 'a1', [HELP]: 'b1' }, versions: {}, links: [`${SAVE}:2`], units: ['help', 'save'] });
+    expect(store).toMatchObject({ test: STORE_TEST, passed: true, layer: 'component', files: { [STORE]: 'c1' }, versions: { mongodb: '6.12.0' }, links: [`${STORE}:5`], units: ['store'] });
+  });
+
+  it('leaves only a failed file\'s own edges unproven: every other file\'s proof still judges', () => {
+    const kept = foldRuns(graph, [saveRun(true), storeRun(false)], NOW);
+    const { runs, failed } = runsFromProofs(chosenProofs(kept, NOW), graph, NOW);
+    const judged = judge(codebaseOf(graph, runs, { changed: [] }), WEIGHTS);
+
+    expect(failed).toEqual([STORE_TEST]);
+    expect(Object.fromEntries(judged.links.map((link) => [link.id, link.provenAt]))).toEqual({ [`${SAVE}:2`]: ['unit'], [`${STORE}:5`]: [] });
+  });
+
+  it('credits nothing in a file whose content changed between the run and the judging, as its lines are no longer the ones that ran', () => {
+    const [save] = foldRuns(graph, [saveRun(true, { ...NOW, [HELP]: 'b0' })], NOW);
+
+    expect(save).toMatchObject({ files: { [SAVE]: 'a1' }, links: [], units: ['save'] });
+  });
+
+  it('lets an edge\'s proof go stale only when a file on one of its sides changes, keeping the rest of the run', () => {
+    const now = { ...NOW, [HELP]: 'b2' };
+    const { runs } = runsFromProofs(chosenProofs([proof({})], now), graph, now);
+
+    expect(runs).toEqual([{ test: SAVE_TEST, layer: 'unit', units: ['help', 'save'], links: [`${SAVE}:2`], versions: {}, expired: ['help'] }]);
+    const judged = judge(codebaseOf(graph, runs, { changed: [] }), WEIGHTS);
+    expect(judged.links.find((link) => link.id === `${SAVE}:2`)?.provenAt).toEqual([]);
+    expect(judged.functions.find((one) => one.id === 'save')?.runAt).toEqual(['unit']);
+  });
+
+  it('keeps a proof when only the test file itself changed', () => {
+    const now = { ...NOW, [SAVE_TEST]: 'd2' };
+
+    expect(runsFromProofs(chosenProofs([proof({})], now), graph, now).runs[0]?.links).toEqual([`${SAVE}:2`]);
+  });
+
+  it('judges a test by its newest run of the code as it is now, before a newer run of other code, and a failure there proves nothing', () => {
+    const current = proof({ at: '2026-12-11T09:00:00.000Z' });
+    const elsewhere = proof({ at: '2026-12-11T11:00:00.000Z', files: { [SAVE]: 'a9', [HELP]: 'b1' }, links: [] });
+    const failedNow = proof({ at: '2026-12-11T10:00:00.000Z', passed: false });
+
+    expect(chosenProofs([current, elsewhere], NOW)).toEqual([current]);
+    expect(chosenProofs([current, failedNow, elsewhere], NOW)).toEqual([failedNow]);
+    expect(runsFromProofs([failedNow], graph, NOW)).toEqual({ runs: [], failed: [SAVE_TEST] });
+  });
+
+  it('counts the test file itself as part of the code as it is now, so a failed run of an edited test does not outlive the edit', () => {
+    const current = proof({ at: '2026-12-11T09:00:00.000Z' });
+    const edited = proof({ at: '2026-12-11T10:00:00.000Z', passed: false, testHash: 'd9' });
+
+    expect(chosenProofs([current, edited], NOW)).toEqual([current]);
+  });
+
+  it('judges a test with no run of the code as it is now by its newest run, its changed sides gone stale', () => {
+    const older = proof({ at: '2026-12-11T09:00:00.000Z', files: { [SAVE]: 'a8', [HELP]: 'b1' } });
+    const newer = proof({ at: '2026-12-11T11:00:00.000Z', files: { [SAVE]: 'a9', [HELP]: 'b1' } });
+
+    expect(chosenProofs([older, newer], NOW)).toEqual([newer]);
+  });
+
+  it('drops the proofs of a test file that is gone', () => {
+    const { [SAVE_TEST]: _gone, ...now } = NOW;
+
+    expect(chosenProofs([proof({})], now)).toEqual([]);
+  });
+});

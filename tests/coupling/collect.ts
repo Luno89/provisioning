@@ -8,10 +8,13 @@ import { ranIn, type RawCoverage } from './live.js';
 import { chartRan } from './chart-trace.js';
 import { shellRan, shellUnitRuns } from './shell-trace.js';
 import { writeRan } from './ran-record.js';
+import { measuredRun } from './staged.js';
 
 export interface Position { line: number; column: number }
 export interface RanRange { start: Position; end: Position; count: number; fn?: string }
-export interface Ran { testFile: string; files: Record<string, RanRange[]> }
+export interface Reached { programs: string[]; connected: boolean; listened: boolean; container: boolean }
+
+export interface Ran { testFile: string; files: Record<string, RanRange[]>; hashes?: Record<string, string>; lock?: string; tags?: string[]; reached?: Reached; ranBy?: string }
 
 interface V8Script { scriptId: string; url: string; functions: V8Function[] }
 interface MappedScript { own: string; map: TraceMap; starts: number[]; bundle: boolean }
@@ -51,7 +54,9 @@ export interface Collector {
   sample(label: string, out: string): Promise<void>;
 }
 
-export async function startCollecting(options: { dir: string; root: string; keep: (file: string) => boolean; shellTrace?: string; shellUnits?: string; chartTrace?: string; children?: string }): Promise<Collector> {
+export interface Collecting { dir: string; root: string; keep: (file: string) => boolean; shellTrace?: string; shellUnits?: string; chartTrace?: string; children?: string; lock?: string; tags?: string[]; reached?: () => Reached }
+
+export async function startCollecting(options: Collecting): Promise<Collector> {
   const session = new Session();
   session.connect();
   await session.post('Profiler.enable');
@@ -98,7 +103,7 @@ export async function startCollecting(options: { dir: string; root: string; keep
         const bundle = bundles.get(script.url);
         if (bundle) intoFiles(files, { scriptId: '', ...script }, bundle);
       }
-      if (Object.keys(files).length > 0) writeRan(join(options.dir, out.replace(/\.json$/, `.child-${index}.json`)), { testFile: label, files });
+      if (Object.keys(files).length > 0) writeRan(join(options.dir, out.replace(/\.json$/, `.child-${index}.json`)), measuredRun(options.root, label, files, options));
       rmSync(path, { force: true });
     });
   };
@@ -129,11 +134,11 @@ export async function startCollecting(options: { dir: string; root: string; keep
       for (const [file, ranges] of Object.entries(chartRan(options.chartTrace))) (files[file] ??= []).push(...ranges);
       rmSync(options.chartTrace, { force: true });
     }
-    writeRan(join(options.dir, out), { testFile: label, files });
+    writeRan(join(options.dir, out), measuredRun(options.root, label, files, options, options.reached?.()));
     files = {};
     childrenRan(label, out);
     if (options.shellUnits) {
-      for (const unit of shellUnitRuns(options.shellUnits, options.root)) writeRan(join(options.dir, `${unit.testFile.replace(/[^A-Za-z0-9.-]+/g, '_')}.${process.pid}.json`), unit);
+      for (const unit of shellUnitRuns(options.shellUnits, options.root)) writeRan(join(options.dir, `${unit.testFile.replace(/[^A-Za-z0-9.-]+/g, '_')}.${process.pid}.json`), { ...measuredRun(options.root, unit.testFile, unit.files, { ...options, tags: ['unit'] }), ranBy: label });
       rmSync(options.shellUnits, { recursive: true, force: true });
     }
   };

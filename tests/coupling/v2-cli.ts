@@ -1,49 +1,47 @@
 import { FAILURES_FILE, ledgerCheckout } from '../lib/audits.js';
-import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { heldTo, judge, learnedWeights, reportOf, untestedList, type UntestedList, type Weights } from '@koala/coupling';
 import { DECISIONS } from '../alignment/decisions.js';
 import { grants } from '../lib/baseline-growth.js';
 import { acceptedUntested } from './accepted.js';
-import { ARTIFACTS, gatheredIn, judgedGather, OUT, ROOT, runsIn, runsOf } from './artifacts.js';
+import { HASHED_PATHS, proofStore, ROOT } from './artifacts.js';
+import { changeInCheckout, fileHashes } from './impact.js';
+import { keepProofs, proofsIn, stagedIn } from './proof-store.js';
+import { chosenProofs, foldRuns, runsFromProofs } from './proofs.js';
+import { STAGED } from './staged.js';
 import { builtGraph } from './repo-graph.js';
 import { WORKSPACES } from './workspaces.js';
-import { changedBase, changedLinesIn, codebaseOf, isService, JUDGED_FROM, SHARING, versionsIn, type Since } from './v2.js';
+import { codebaseOf, isService, SHARING } from './v2.js';
+import { versionsOf } from './versions.js';
 import { AREAS, evidenceFrom, scoresIn, survivorsIn, type KeptRun, type MutationReport, type Unchecked } from './mutation.js';
 import { backtest, faultEvidence, type KnownFault } from './faults.js';
 
 const STARTING: Weights = { unit: 0.5, component: 0.6, contract: 0.7, container: 0.8, vm: 0.9 };
 const EVIDENCE = join(ROOT, 'tests', 'coupling', 'evidence.json');
-const kept = existsSync(EVIDENCE) ? JSON.parse(readFileSync(EVIDENCE, 'utf8')) as KeptRun[] : [];
+const mutationRuns = existsSync(EVIDENCE) ? JSON.parse(readFileSync(EVIDENCE, 'utf8')) as KeptRun[] : [];
 const CHURN_SINCE = '90 days ago';
 
 const git = (args: readonly string[]): string => execFileSync('git', args, { cwd: ROOT, encoding: 'utf8', maxBuffer: 512 * 1024 * 1024 });
 const lines = (text: string): string[] => text.split('\n').filter(Boolean);
-const untracked = lines(git(['ls-files', '--others', '--exclude-standard']));
-const changedSince = (commit: string): string[] => [...new Set([...lines(git(['diff', '--name-only', commit])), ...untracked])];
-const shipped = git(['merge-base', 'HEAD', 'origin/main']).trim();
-const ancestry = spawnSync('git', ['merge-base', '--is-ancestor', JUDGED_FROM, shipped], { cwd: ROOT, encoding: 'utf8' });
-if (ancestry.status !== 0 && ancestry.status !== 1) throw new Error(`git could not say whether ${JUDGED_FROM} is shipped: ${ancestry.stderr.trim()}`);
-const startShipped = ancestry.status === 0;
-
 const graph = builtGraph(ROOT, WORKSPACES, { withinFiles: true }).graph;
 const dependencyCalls = graph.edges.filter((edge) => edge.through === 'dependency');
 const modules = [...new Set(dependencyCalls.flatMap((edge) => edge.path?.slice(0, 1) ?? []))].sort();
 
-const sinceByTest = new Map<string, Since>();
-const gathered = gatheredIn(OUT);
-const runs = ARTIFACTS.flatMap((artifact) => {
-  const dir = runsOf(OUT, artifact);
-  const record = judgedGather(artifact, { runs: existsSync(dir), gathered: gathered[artifact] });
-  if (!record) return [];
-  const { commit } = record;
-  const since: Since = { files: changedSince(commit), versions: versionsIn(git(['show', `${commit}:package-lock.json`]), modules) };
-  const found = runsIn(dir);
-  for (const run of found) sinceByTest.set(run.testFile, since);
-  return found;
-});
-if (runs.length === 0) throw new Error(`no coverage records under ${OUT}: run npm run test:integration:coupled first`);
+const now = fileHashes(ROOT, HASHED_PATHS);
+const staging = stagedIn(STAGED);
+const store = proofStore(ROOT);
+keepProofs(store, foldRuns(graph, staging.runs, now));
+for (const folder of staging.ended) rmSync(folder, { recursive: true, force: true });
+const unfinished = staging.runs.filter((run) => run.unfinished).map((run) => run.test);
+if (staging.going.length > 0) console.log(`${staging.going.length} runs still going, judged once they end: ${staging.going.join(', ')}`);
+if (unfinished.length > 0) console.log(`${unfinished.length} test files their run never said passed or failed (the run was stopped), kept as not passed: ${unfinished.join(', ')}`);
+const kept = proofsIn(store);
+if (kept.length === 0) throw new Error(`no proofs kept in ${store}: every vitest run through the tiers keeps what its tests prove, so run the tests the change affects (npm run coverage:gaps) or the tiers`);
+const { runs, failed } = runsFromProofs(chosenProofs(kept, now), graph, now);
+console.log(`judged from ${runs.length + failed.length} test files' kept proofs, ${staging.runs.length} of them new from ${staging.ended.length} runs`);
+if (failed.length > 0) console.log(`${failed.length} test files failed their last run of this code, so their edges are unproven: ${failed.join(', ')}`);
 
 const churn: Record<string, number> = {};
 for (const file of lines(git(['log', `--since=${CHURN_SINCE}`, '--name-only', '--format=']))) churn[file] = (churn[file] ?? 0) + 1;
@@ -59,13 +57,12 @@ for (const { workspace, report } of Object.values(AREAS)) {
   Object.assign(unchecked, survivorsIn(run, workspace, Object.values(graph.units)));
   Object.assign(scores, scoresIn(run, workspace, Object.values(graph.units)));
 }
-const changedNow = changedLinesIn(git(['diff', '-U0', '--no-color', '--no-ext-diff', changedBase({ shipped, startShipped })]));
+const changedNow = changeInCheckout(ROOT);
 const codebase = { ...codebaseOf(graph, runs, {
-  changed: [...new Set([...changedNow.whole, ...untracked])],
+  changed: [...changedNow.whole],
   changedLines: changedNow.lines,
   removedAfter: changedNow.removedAfter,
-  since: (test) => sinceByTest.get(test),
-  versions: versionsIn(readFileSync(join(ROOT, 'package-lock.json'), 'utf8'), modules),
+  versions: Object.fromEntries(Object.entries(versionsOf(readFileSync(join(ROOT, 'package-lock.json'), 'utf8'), readFileSync(join(ROOT, 'dependencies.pins.json'), 'utf8'))).filter(([module]) => modules.includes(module))),
   churn,
   failures,
 }), unchecked, scores };
@@ -75,13 +72,13 @@ const faultsByFile: Record<string, number> = {};
 for (const fault of FAULTS) faultsByFile[fault.file] = (faultsByFile[fault.file] ?? 0) + 1;
 codebase.history = { ...codebase.history, faults: faultsByFile };
 const faultsFound = backtest(judge(codebase, STARTING, SHARED), FAULTS);
-const learned = learnedWeights(STARTING, [...evidenceFrom(kept, Date.now()), ...faultEvidence(faultsFound)], { strength: 10, halfLife: 30 });
+const learned = learnedWeights(STARTING, [...evidenceFrom(mutationRuns, Date.now()), ...faultEvidence(faultsFound)], { strength: 10, halfLife: 30 });
 const WEIGHTS = learned.weights;
 const judged = judge(codebase, WEIGHTS, SHARED);
 const tested = backtest(judged, FAULTS);
 const args = process.argv.slice(2);
 const shown = Number(args.find((arg) => /^\d+$/.test(arg)) ?? 25);
-console.log(`layer weights, from ${kept.length} mutation runs: ${Object.entries(WEIGHTS).map(([layer, weight]) => `${layer} ${weight.toFixed(2)} (${learned.evidence[layer as keyof Weights].caught} caught, ${learned.evidence[layer as keyof Weights].missed} missed)`).join(', ')}`);
+console.log(`layer weights, from ${mutationRuns.length} mutation runs: ${Object.entries(WEIGHTS).map(([layer, weight]) => `${layer} ${weight.toFixed(2)} (${learned.evidence[layer as keyof Weights].caught} caught, ${learned.evidence[layer as keyof Weights].missed} missed)`).join(', ')}`);
 const failureLinks = judged.links.filter((link) => link.id.endsWith('!fails'));
 for (const [what, service] of [['a service', true], ['an in-process library', false]] as const) {
   const calls = dependencyCalls.filter((edge) => isService(edge.path?.[0] ?? '') === service);

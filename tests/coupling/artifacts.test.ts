@@ -1,23 +1,6 @@
 import { RUN_PARENT_VARIABLE, RUN_VARIABLE, runEnv, runStamp, type TestRun } from '@koala/environments';
 import { describe, expect, it } from 'vitest';
-import { failedReport, gatherEnv, gatherSummary, gatherWorkspace, judgedGather, layerScripts, type Gathered, type LayerRun } from './artifacts.js';
-
-const gathered: Gathered = { artifact: 'in-process', source: 'abc', commit: '698bc7368c21', at: '2026-11-23T12:31:00.000Z', workspaces: ['backend'], complete: true, timings: {} };
-
-describe('which gathered runs the coupler judges', () => {
-  it('refuses runs whose gather left no record, so a gather that stopped part way never leaves Koala judged as untested', () => {
-    expect(() => judgedGather('in-process', { runs: true, gathered: undefined })).toThrow(/in-process.*no record of their gather/);
-  });
-
-  it('refuses a record of a gather whose runs are gone', () => {
-    expect(() => judgedGather('live', { runs: false, gathered: { ...gathered, artifact: 'live' } })).toThrow(/live.*no runs/);
-  });
-
-  it('judges the runs of a recorded gather, and nothing for an artifact never gathered', () => {
-    expect(judgedGather('in-process', { runs: true, gathered })).toBe(gathered);
-    expect(judgedGather('live', { runs: false, gathered: undefined })).toBeUndefined();
-  });
-});
+import { failedReport, gatherEnv, gatherSummary, gatherWorkspace, layerScripts, type LayerRun } from './artifacts.js';
 
 describe('the environment the gather runs tests in', () => {
   const run: TestRun = { root: '/tests', checkout: '/checkout', pid: 4242, started: '99' };
@@ -26,8 +9,12 @@ describe('the environment the gather runs tests in', () => {
     expect(gatherEnv({ PATH: '/bin', TEMPORAL_DEBUG: '1' }, '/runs', run)).toEqual({ PATH: '/bin', COUPLING_COVERAGE: '/runs', [RUN_PARENT_VARIABLE]: runEnv(run)[RUN_VARIABLE] });
   });
 
-  it('gathers nothing when the run is not covered, whatever the shell carried', () => {
-    expect(gatherEnv({ PATH: '/bin', COUPLING_COVERAGE: '/old', TEMPORAL_DEBUG: '1' }, undefined, run)).toEqual({ PATH: '/bin', [RUN_PARENT_VARIABLE]: runEnv(run)[RUN_VARIABLE] });
+  it('gathers nothing when the run is not covered, whatever the shell carried, saying so to the tests\' own config so it collects nothing either', () => {
+    expect(gatherEnv({ PATH: '/bin', COUPLING_COVERAGE: '/old', TEMPORAL_DEBUG: '1' }, undefined, run)).toEqual({ PATH: '/bin', COUPLING_COVERAGE: 'off', [RUN_PARENT_VARIABLE]: runEnv(run)[RUN_VARIABLE] });
+  });
+
+  it('leaves each layer\'s vitest to name its own run of proofs, never one the shell carried', () => {
+    expect(gatherEnv({ PATH: '/bin', COUPLING_RUN: 'an outer run' }, '/runs', run).COUPLING_RUN).toBeUndefined();
   });
 
   it('gives each layer it starts a run of its own, a child of the gather\'s, so a layer that dies leaves its pieces under a run that is gone', () => {

@@ -39,6 +39,14 @@ describe('evidence from a mutation run', () => {
     const only = evidenceOf({ files: { 'src/b.ts': { mutants: [{ id: '9', status: 'Timeout', coveredBy: ['t1'] }, { id: '8', status: 'NoCoverage' }, { id: '7', status: 'RuntimeError', coveredBy: ['t1'] }] } }, testFiles: report.testFiles }, layerOf);
     expect(only).toEqual([{ layer: 'unit', caught: true }]);
   });
+
+  it('leaves out the tests of a file whose layer no kept run says, rather than guessing one', () => {
+    const known = (file: string) => (file === 'src/a.test.ts' ? 'unit' as const : undefined);
+    expect(evidenceOf(report, known)).toEqual([
+      { layer: 'unit', caught: true },
+      { layer: 'unit', caught: false },
+    ]);
+  });
 });
 
 describe('mutants in code that runs as a module loads', () => {
