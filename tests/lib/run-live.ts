@@ -10,6 +10,7 @@ import { changedNow, git, pushedGates } from './gate-runs.js';
 import { vmSuiteRefusal } from './gates.js';
 import { startWorld } from '@koala/environments/testing';
 import { afterMeasuredSuite, beforeMeasuredSuite } from '../coupling/live.js';
+import { holdLiveRun } from '../tiers/live-hold.js';
 
 type Record = { passed?: string; failed?: string };
 type Ledger = { [script: string]: Record };
@@ -70,6 +71,7 @@ async function main(script: string): Promise<void> {
     console.error(refused);
     process.exit(1);
   }
+  const letMainMove = await holdLiveRun(process.env);
   const kept = process.argv.includes('--keep');
   const measured = process.env.COUPLING_LIVE === '1';
   if (measured) await beforeMeasuredSuite();
@@ -95,9 +97,11 @@ async function main(script: string): Promise<void> {
   const exitCode = exitCodeOf(outcome, ended.code);
   try {
     if (!kept) await removeWorld();
+    await letMainMove();
     process.exit(exitCode);
   } catch (err) {
     console.error(`what this run made could not all be removed, so the next run removes it: ${err instanceof Error ? err.message : String(err)}`);
+    await letMainMove();
     process.exit(exitCode || 1);
   }
 }

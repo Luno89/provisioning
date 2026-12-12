@@ -160,3 +160,29 @@ root answers.
 
 ## What is left
 While Hugging Face is down the page still shows that, and v1-live fails on it, as it should: the suite deploys models from Hugging Face.
+
+# Audit: v1-live.ts (2026-12-12 08:44 and 11:57 UTC)
+
+## What failed
+- 08:44: My Machines said "GPUs could not be read: nvidia-smi is installed but does not answer", and no GPU deploy could be offered.
+- 11:57: every step through the GPU deploy, the chat and the destroy ran; while destroying, the page saw `502` on `/api/infrastructure`,
+  `/api/clusters`, `/api/running`, `/socket.io/` and others, and the suite failed on the page's problems.
+
+## Why
+- 08:44, the product's: the owner had swapped this computer's NVIDIA cards for an AMD Radeon AI PRO R9700 ("koala shouldn't only support
+  nvidia, it never was"). The machine's report read GPUs only through nvidia-smi, the device plugin, the deploy decision and vLLM's image
+  were NVIDIA's alone, so a machine with an AMD card had no GPU Koala could use.
+- 11:57, the run's world: main was fast-forwarded during the run. The dev stack runs main's checkout under watchers, so the instance's
+  backend reloaded mid-destroy and the instance's web answered 502 until it was back. CLAUDE.md said to wait for a live run to finish
+  before saving into main, and nothing held anyone to it: a live suite took no lock, and git had no hook on main. Not a product fault:
+  the dev watcher's restart is no upgrade, and upgrades drain as before.
+
+## Fix
+- 08:44: AMD GPUs end to end (18e48b920, 33ee4dd86, 69e67cd6a, 05d9dc58e, merged in 2ad32ca95): the report reads each AMD card and the
+  resource the device plugin offers it under, the pinned AMD device plugin names resources per product, the deploy decision and the pod
+  ask for that resource, vLLM runs its ROCm image, and TabbyAPI on an AMD-only machine is refused naming vLLM. Proven by the 12:03 run on
+  the same code: "1 × AMD Radeon AI PRO R9700, 32 GiB each", vLLM on `amd.com/gpu-ai-pro-r9700`, a chat answered.
+- 11:57: a live run holds main for as long as it runs. `run-live` takes a shared lock (`tests/tiers/live-hold.ts`), so suites still run
+  side by side, and the `reference-transaction` hook in `.githooks` refuses any move of main while it is held, saying why. The kernel
+  drops the lock when the run's process ends, so a crashed run holds nothing. Its component test was seen failing first: main refused
+  with the reason while a run holds it, other branches moving, main moving again once every run has ended.

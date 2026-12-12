@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+set -u
+if [ "${1:-}" != prepared ]; then
+  cat >/dev/null
+  exit 0
+fi
+if ! grep -E ' refs/heads/main$' >/dev/null; then
+  exit 0
+fi
+lock="${KOALA_TIMED_LOCKS:-$HOME/.cache/koala-tests}/live-run/live-run.lock"
+[ -e "$lock" ] || exit 0
+flock -n -x "$lock" true && exit 0
+echo "main does not move while a live suite runs against the dev stack: the dev stack runs main's checkout and reloads under the suite, failing it. Wait for the suite to end (npm run test:status), or move another branch." >&2
+exit 1
