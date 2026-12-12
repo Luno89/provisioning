@@ -125,15 +125,6 @@ export function gatherSummary(gathered: readonly (WorkspaceGather & { workspace:
 
 const gatheredFile = (out: string, artifact: Artifact): string => join(out, artifact, 'gathered.json');
 
-export function gatheredIn(out: string): Partial<Record<Artifact, Gathered>> {
-  const found: Partial<Record<Artifact, Gathered>> = {};
-  for (const artifact of ARTIFACTS) {
-    const file = gatheredFile(out, artifact);
-    if (existsSync(file)) found[artifact] = JSON.parse(readFileSync(file, 'utf8')) as Gathered;
-  }
-  return found;
-}
-
 export function record(out: string, gathered: Gathered): void {
   mkdirSync(join(out, gathered.artifact), { recursive: true });
   writeFileSync(gatheredFile(out, gathered.artifact), `${JSON.stringify(gathered, null, 1)}\n`);

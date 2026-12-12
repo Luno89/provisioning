@@ -5,11 +5,11 @@ import { sourceOf } from './artifacts.js';
 import { assemble, buildParts, hashText, isTest, type Graph, type GraphOptions, type ProjectPart } from './graph.js';
 import { MATCHES, outsideEnds, projectsOf, WORKSPACES, workspaceOf, type Workspace } from './workspaces.js';
 
-type Detail = { withinFiles?: boolean; handOffs?: boolean };
+type Detail = { withinFiles?: boolean; handOffs?: boolean; fromTests?: boolean };
 
 export const graphKey = (root: string, workspaces: readonly Workspace[], detail: Detail): string => createHash('sha256')
   .update(sourceOf(root, 'all', ['apps', 'packages', 'scripts', 'charts', 'tests']))
-  .update(JSON.stringify({ workspaces: workspaces.map((workspace) => workspace.name), withinFiles: detail.withinFiles ?? false, handOffs: detail.handOffs ?? false }))
+  .update(JSON.stringify({ workspaces: workspaces.map((workspace) => workspace.name), withinFiles: detail.withinFiles ?? false, handOffs: detail.handOffs ?? false, ...(detail.fromTests ? { fromTests: true } : {}) }))
   .digest('hex')
   .slice(0, 24);
 
@@ -23,7 +23,7 @@ export const partsKey = (root: string, workspaces: readonly Workspace[], detail:
   for (const file of readdirSync(TOOL).filter((name) => name.endsWith('.ts') && !name.endsWith('.test.ts')).sort()) hash.update(file).update(readFileSync(join(TOOL, file)));
   hash.update(readFileSync(join(root, 'package-lock.json')));
   for (const workspace of workspaces) hash.update(readFileSync(join(root, workspace.folder, workspace.tsconfig)));
-  hash.update(JSON.stringify({ workspaces: workspaces.map((workspace) => workspace.name), withinFiles: detail.withinFiles ?? false, handOffs: detail.handOffs ?? false }));
+  hash.update(JSON.stringify({ workspaces: workspaces.map((workspace) => workspace.name), withinFiles: detail.withinFiles ?? false, handOffs: detail.handOffs ?? false, ...(detail.fromTests ? { fromTests: true } : {}) }));
   return hash.digest('hex').slice(0, 24);
 };
 
@@ -45,7 +45,8 @@ export const builtGraph = (root: string, workspaces: readonly Workspace[] = WORK
   const kept = join(folder, `${graphKey(root, workspaces, detail)}.json`);
   if (existsSync(kept)) return { graph: JSON.parse(readFileSync(kept, 'utf8')) as Graph };
   mkdirSync(folder, { recursive: true });
-  const options: GraphOptions = { projects: projectsOf(root, workspaces), root, matches: MATCHES, extraEnds: outsideEnds(root), calledFrom: (file) => !isTest(file) && workspaceOf(file) !== undefined, dependencies: true, ...detail };
+  const { fromTests, ...within } = detail;
+  const options: GraphOptions = { projects: projectsOf(root, workspaces), root, matches: MATCHES, extraEnds: outsideEnds(root), calledFrom: (file) => (fromTests === true || !isTest(file)) && workspaceOf(file) !== undefined, dependencies: true, ...within };
   const partsFile = join(folder, `parts-${partsKey(root, workspaces, detail)}.json`);
   const cached = existsSync(partsFile) ? JSON.parse(readFileSync(partsFile, 'utf8')) as ProjectPart[] : undefined;
   const hashes = new Map<string, string | undefined>();

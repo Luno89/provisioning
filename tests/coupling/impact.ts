@@ -1,24 +1,15 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import type { Ran, RanRange } from './collect.js';
+import type { RanRange } from './collect.js';
+import type { Graph, Unit } from './graph.js';
+import { changedBase, changedLinesIn, JUDGED_FROM, type LineSpan } from './v2.js';
 
 const CODE = /\.(ts|tsx|mts|mjs|js|cjs)$/;
 const UNREAD = /\.md$/;
-const SEEN_BY_EVERY_TEST = [/(^|\/)vitest\.[^/]*\.ts$/, /(^|\/)vitest\.config\.ts$/, /^tests\/tiers\/(?!.*\.test\.ts$)/, /^tests\/coupling\/(vitest-setup|collect|shell-trace|live)\.ts$/, /(^|\/)package\.json$/, /(^|\/)tsconfig[^/]*\.json$/];
+const SEEN_BY_EVERY_TEST = [/(^|\/)vitest\.[^/]*\.ts$/, /(^|\/)vitest\.config\.ts$/, /^tests\/tiers\/(?!.*\.test\.ts$)/, /^tests\/coupling\/(vitest-setup|collect|shell-trace|live|staged|proof-reporter|proof-store|ran-record)\.ts$/, /(^|\/)package\.json$/, /(^|\/)tsconfig[^/]*\.json$/];
 
-export type Rerun = { full: true; because: string } | { full: false; tests: string[] };
-
-export interface Lines { changed: ReadonlySet<number>; insertedAfter: readonly number[] }
-
-export type ChangedLines = ReadonlyMap<string, Lines | 'whole'>;
-
-export function changedBetween(before: Readonly<Record<string, string>>, now: Readonly<Record<string, string>>): Set<string> {
-  const changed = new Set<string>();
-  for (const [file, hash] of Object.entries(now)) if (before[file] !== hash) changed.add(file);
-  for (const file of Object.keys(before)) if (!(file in now)) changed.add(file);
-  return changed;
-}
+export type Rerun = { full: true; because: string } | { full: false; tests: string[]; unheld: string[] };
 
 const isModule = (range: RanRange): boolean => range.fn === '' && range.start.line === 1 && range.start.column === 1;
 
@@ -32,21 +23,46 @@ export function ranLine(ranges: readonly RanRange[], line: number): boolean {
   return inner ? inner.count > 0 : true;
 }
 
-const ranAny = (ranges: readonly RanRange[], lines: Lines | 'whole'): boolean =>
-  lines === 'whole'
-  || [...lines.changed].some((line) => ranLine(ranges, line))
-  || lines.insertedAfter.some((line) => ranLine(ranges, line) && ranLine(ranges, line + 1));
+export interface Change { whole: readonly string[]; lines: Readonly<Record<string, readonly LineSpan[]>>; removedAfter: Readonly<Record<string, readonly number[]>> }
 
-export function testsToRerun(runs: readonly Ran[], changed: ChangedLines, tests: readonly string[]): Rerun {
-  const unseen = [...changed.keys()].find((file) => !UNREAD.test(file) && (!CODE.test(file) || SEEN_BY_EVERY_TEST.some((pattern) => pattern.test(file))));
+const holds = (unit: Unit, line: number): boolean => unit.ends !== undefined && unit.line <= line && unit.ends.line >= line;
+
+function changedUnitsIn(inFile: readonly Unit[], file: string, change: Change): Unit[] {
+  if (change.whole.includes(file)) return [...inFile];
+  const functions = inFile.filter((unit) => unit.name !== '(module)');
+  const found = new Set<Unit>();
+  let outside = false;
+  const take = (holding: readonly Unit[]): void => {
+    if (holding.length === 0) outside = true;
+    for (const unit of holding) found.add(unit);
+  };
+  for (const [from, to] of change.lines[file] ?? []) for (let line = from; line <= to; line += 1) take(functions.filter((unit) => holds(unit, line)));
+  for (const line of change.removedAfter[file] ?? []) take(functions.filter((unit) => holds(unit, line) && holds(unit, line + 1)));
+  return outside ? [...inFile] : [...found];
+}
+
+export function testsToRerun(graph: Graph, change: Change, tests: readonly string[]): Rerun {
+  const files = [...new Set([...change.whole, ...Object.keys(change.lines), ...Object.keys(change.removedAfter)])];
+  const unseen = files.find((file) => !UNREAD.test(file) && (!CODE.test(file) || SEEN_BY_EVERY_TEST.some((pattern) => pattern.test(file))));
   if (unseen) return { full: true, because: unseen };
-  const recorded = new Set(runs.map((run) => run.testFile));
-  const picked = new Set<string>();
-  for (const run of runs) {
-    if (Object.entries(run.files).some(([file, ranges]) => { const lines = changed.get(file); return lines !== undefined && ranAny(ranges, lines); })) picked.add(run.testFile);
+  const byFile = new Map<string, Unit[]>();
+  for (const unit of Object.values(graph.units)) byFile.set(unit.file, [...(byFile.get(unit.file) ?? []), unit]);
+  const runnable = new Set(tests);
+  const picked = new Set<string>(files.filter((file) => runnable.has(file)));
+  const outsideGraph = files.find((file) => CODE.test(file) && !runnable.has(file) && !byFile.has(file));
+  if (outsideGraph) return { full: true, because: `${outsideGraph}, code the graph does not hold` };
+  const callers = new Map<string, string[]>();
+  for (const edge of graph.edges) for (const to of edge.to) callers.set(to, [...(callers.get(to) ?? []), edge.from]);
+  const seen = new Set<string>();
+  const waiting = files.flatMap((file) => changedUnitsIn(byFile.get(file) ?? [], file, change).map((unit) => unit.id));
+  for (let next = waiting.pop(); next !== undefined; next = waiting.pop()) {
+    if (seen.has(next)) continue;
+    seen.add(next);
+    const file = graph.units[next]?.file;
+    if (file !== undefined && runnable.has(file)) picked.add(file);
+    waiting.push(...(callers.get(next) ?? []));
   }
-  for (const test of tests) if (changed.has(test) || !recorded.has(test)) picked.add(test);
-  return { full: false, tests: [...picked].filter((test) => tests.includes(test)).sort() };
+  return { full: false, tests: [...picked].sort(), unheld: tests.filter((test) => !byFile.has(test)).sort() };
 }
 
 const git = (root: string, args: readonly string[], input?: string): string => execFileSync('git', args, { cwd: root, encoding: 'utf8', maxBuffer: 512 * 1024 * 1024, ...(input === undefined ? {} : { input }) });
@@ -70,30 +86,13 @@ export function fileHashes(root: string, paths: readonly string[]): Record<strin
   return hashes;
 }
 
-export function hunkLines(diff: string): Lines {
-  const changed = new Set<number>();
-  const insertedAfter: number[] = [];
-  for (const match of diff.matchAll(/^@@ -(\d+)(?:,(\d+))? \+\d+(?:,\d+)? @@/gm)) {
-    const start = Number(match[1]);
-    const count = match[2] === undefined ? 1 : Number(match[2]);
-    if (count === 0) insertedAfter.push(start);
-    else for (let line = start; line < start + count; line += 1) changed.add(line);
-  }
-  return { changed, insertedAfter };
-}
 
-const blobKnown = (root: string, blob: string): boolean => spawnSync('git', ['cat-file', '-e', `${blob}^{blob}`], { cwd: root }).status === 0;
-
-export function changedLines(root: string, before: Readonly<Record<string, string>>, now: Readonly<Record<string, string>>, changed: ReadonlySet<string>): Map<string, Lines | 'whole'> {
-  const lines = new Map<string, Lines | 'whole'>();
-  for (const file of changed) {
-    const was = before[file];
-    const is = now[file];
-    if (!was || !is || !CODE.test(file) || !blobKnown(root, was) || !blobKnown(root, is)) {
-      lines.set(file, 'whole');
-      continue;
-    }
-    lines.set(file, hunkLines(git(root, ['diff', '-U0', '--no-color', '--no-ext-diff', was, is])));
-  }
-  return lines;
+export function changeInCheckout(root: string): Change {
+  const lines = (text: string): string[] => text.split('\n').filter(Boolean);
+  const shipped = git(root, ['merge-base', 'HEAD', 'origin/main']).trim();
+  const ancestry = spawnSync('git', ['merge-base', '--is-ancestor', JUDGED_FROM, shipped], { cwd: root, encoding: 'utf8' });
+  if (ancestry.status !== 0 && ancestry.status !== 1) throw new Error(`git could not say whether ${JUDGED_FROM} is shipped: ${ancestry.stderr.trim()}`);
+  const diff = changedLinesIn(git(root, ['diff', '-U0', '--no-color', '--no-ext-diff', changedBase({ shipped, startShipped: ancestry.status === 0 })]));
+  const untracked = lines(git(root, ['ls-files', '--others', '--exclude-standard']));
+  return { whole: [...new Set([...diff.whole, ...untracked])], lines: diff.lines, removedAfter: diff.removedAfter };
 }

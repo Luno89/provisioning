@@ -1,5 +1,5 @@
 import { FAILURES_FILE, ledgerCheckout } from '../lib/audits.js';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { heldTo, judge, learnedWeights, reportOf, untestedList, type UntestedList, type Weights } from '@koala/coupling';
@@ -7,13 +7,13 @@ import { DECISIONS } from '../alignment/decisions.js';
 import { grants } from '../lib/baseline-growth.js';
 import { acceptedUntested } from './accepted.js';
 import { HASHED_PATHS, proofStore, ROOT } from './artifacts.js';
-import { fileHashes } from './impact.js';
+import { changeInCheckout, fileHashes } from './impact.js';
 import { keepProofs, proofsIn, stagedIn } from './proof-store.js';
 import { chosenProofs, foldRuns, runsFromProofs } from './proofs.js';
 import { STAGED } from './staged.js';
 import { builtGraph } from './repo-graph.js';
 import { WORKSPACES } from './workspaces.js';
-import { changedBase, changedLinesIn, codebaseOf, isService, JUDGED_FROM, SHARING, versionsIn } from './v2.js';
+import { codebaseOf, isService, SHARING, versionsIn } from './v2.js';
 import { AREAS, evidenceFrom, scoresIn, survivorsIn, type KeptRun, type MutationReport, type Unchecked } from './mutation.js';
 import { backtest, faultEvidence, type KnownFault } from './faults.js';
 
@@ -24,12 +24,6 @@ const CHURN_SINCE = '90 days ago';
 
 const git = (args: readonly string[]): string => execFileSync('git', args, { cwd: ROOT, encoding: 'utf8', maxBuffer: 512 * 1024 * 1024 });
 const lines = (text: string): string[] => text.split('\n').filter(Boolean);
-const untracked = lines(git(['ls-files', '--others', '--exclude-standard']));
-const shipped = git(['merge-base', 'HEAD', 'origin/main']).trim();
-const ancestry = spawnSync('git', ['merge-base', '--is-ancestor', JUDGED_FROM, shipped], { cwd: ROOT, encoding: 'utf8' });
-if (ancestry.status !== 0 && ancestry.status !== 1) throw new Error(`git could not say whether ${JUDGED_FROM} is shipped: ${ancestry.stderr.trim()}`);
-const startShipped = ancestry.status === 0;
-
 const graph = builtGraph(ROOT, WORKSPACES, { withinFiles: true }).graph;
 const dependencyCalls = graph.edges.filter((edge) => edge.through === 'dependency');
 const modules = [...new Set(dependencyCalls.flatMap((edge) => edge.path?.slice(0, 1) ?? []))].sort();
@@ -62,9 +56,9 @@ for (const { workspace, report } of Object.values(AREAS)) {
   Object.assign(unchecked, survivorsIn(run, workspace, Object.values(graph.units)));
   Object.assign(scores, scoresIn(run, workspace, Object.values(graph.units)));
 }
-const changedNow = changedLinesIn(git(['diff', '-U0', '--no-color', '--no-ext-diff', changedBase({ shipped, startShipped })]));
+const changedNow = changeInCheckout(ROOT);
 const codebase = { ...codebaseOf(graph, runs, {
-  changed: [...new Set([...changedNow.whole, ...untracked])],
+  changed: [...changedNow.whole],
   changedLines: changedNow.lines,
   removedAfter: changedNow.removedAfter,
   versions: versionsIn(readFileSync(join(ROOT, 'package-lock.json'), 'utf8'), modules),
