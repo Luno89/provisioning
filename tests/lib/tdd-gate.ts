@@ -42,7 +42,55 @@ export function siblingTests(path: string, exists: (path: string) => boolean): s
   return ['', '.component', '.contract', '.container', '.integration'].flatMap((layer) => [`${stem}${layer}.test.ts`, `${stem}${layer}.test.tsx`]).filter(exists);
 }
 
-const WRITE_FIRST = 'write the failing test first: this change has no new or changed test since the last commit, so there is nothing that shows the change is missing (red, then green, then refactor)';
+const RELATIVE_IMPORT = /(?:\bfrom\s+|\bimport\s*\(\s*|^\s*import\s+)['"](\.{1,2}\/[^'"]+)['"]/gm;
+
+const joined = (from: string, specifier: string): string => {
+  const parts = from.split('/').slice(0, -1);
+  for (const part of specifier.split('/')) {
+    if (part === '..') parts.pop();
+    else if (part !== '.') parts.push(part);
+  }
+  return parts.join('/');
+};
+
+export function importsOf(from: string, text: string): string[][] {
+  return [...text.matchAll(RELATIVE_IMPORT)].map((match) => {
+    const path = joined(from, match[1]!);
+    if (/\.jsx?$/.test(path)) {
+      const stem = path.replace(/\.jsx?$/, '');
+      return [`${stem}.ts`, `${stem}.tsx`];
+    }
+    if (/\.(ts|tsx|mjs|cjs)$/.test(path)) return [path];
+    return [`${path}.ts`, `${path}.tsx`, `${path}/index.ts`, `${path}/index.tsx`];
+  });
+}
+
+export function runnersOf(changed: readonly string[], imports: ReadonlyMap<string, readonly (readonly string[])[]>): string[] {
+  const importers = new Map<string, string[]>();
+  for (const [file, specifiers] of imports) {
+    for (const target of specifiers.flat()) importers.set(target, [...(importers.get(target) ?? []), file]);
+  }
+  const found: string[] = [];
+  for (const path of changed) {
+    if (runnable(path)) {
+      found.push(path);
+      continue;
+    }
+    const seen = new Set([path]);
+    const waiting = [path];
+    for (let next = waiting.shift(); next !== undefined; next = waiting.shift()) {
+      for (const importer of importers.get(next) ?? []) {
+        if (seen.has(importer)) continue;
+        seen.add(importer);
+        if (runnable(importer)) found.push(importer);
+        else waiting.push(importer);
+      }
+    }
+  }
+  return [...new Set(found)];
+}
+
+const WRITE_FIRST ='write the failing test first: this change has no new or changed test since the last commit, so there is nothing that shows the change is missing (red, then green, then refactor)';
 const FAIL_FIRST = (tests: string[]) => `make it fail first: the new or changed tests (${tests.join(', ')}) already pass, so they cannot show the change is missing`;
 
 export function editVerdict(state: GateState | undefined, head: string, changedTests: string[], run: TestRun | undefined): Verdict {
