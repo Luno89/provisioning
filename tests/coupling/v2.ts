@@ -29,7 +29,6 @@ export const SERVICES: Readonly<Record<string, Layer>> = {
   'web-push': 'container',
   'openid-client': 'container',
   'oidc-provider': 'container',
-  cdktf: 'container',
 };
 
 export const SERVICE_FAMILIES: ReadonlyArray<readonly [prefix: string, layer: Layer]> = [

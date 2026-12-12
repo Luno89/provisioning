@@ -78,6 +78,16 @@ describe('every library Koala did not write', () => {
     ]);
   });
 
+  it('holds a construct calling cdktf to a unit test, since cdktf only builds and synthesizes in-process and Terraform is the service', () => {
+    const run: Ran = { testFile: 'src/stack.container.test.ts', files: { 'src/stack.ts': ranWhole('src/stack.ts') } };
+
+    const codebase = codebaseOf(graph, [run], { changed: ['src/stack.ts'] });
+    const judged = judge(codebase, { unit: 0.5, component: 0.6, contract: 0.7, container: 0.8, vm: 0.9 });
+
+    expect(graph.edges.filter((edge) => edge.through === 'dependency' && edge.site.file === 'src/stack.ts').map((edge) => edge.path?.[0])).toEqual(['cdktf']);
+    expect(judged.blocking.map((unit) => [unit.name, unit.reason])).toEqual([['outputOf', 'runs only at container; its logic needs a unit test']]);
+  });
+
   it('names the Temporal packages that reach the Temporal service, each real from component', () => {
     expect(['@temporalio/client', '@temporalio/worker', '@temporalio/activity', '@temporalio/proto'].map(realFromOf)).toEqual(['component', 'component', 'component', 'component']);
   });
