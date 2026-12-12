@@ -44,8 +44,6 @@ export function odooReleaseServiceBehaviour(make: () => Promise<Database>): void
 
   let closing: (() => void)[] = [];
   let starting: { count: number; done: () => void }[] = [];
-  let waitingOnRun: (() => void)[] = [];
-  const followWaitsOnRun = () => new Promise<void>((done) => { waitingOnRun.push(done); });
   const endRun = () => {
     running = false;
     for (const done of closing.splice(0)) done();
@@ -68,12 +66,7 @@ export function odooReleaseServiceBehaviour(make: () => Promise<Database>): void
         starting = starting.filter((entry) => started.length < entry.count);
       },
       running: async () => current() && running,
-      closed: () => {
-        if (!(current() && running)) return Promise.resolve();
-        const ends = new Promise<void>((done) => closing.push(done));
-        for (const done of waitingOnRun.splice(0)) done();
-        return ends;
-      },
+      closed: () => (current() && running ? new Promise<void>((done) => closing.push(done)) : Promise.resolve()),
       answer: async (projectId, choice, nodeId) => { if (current()) answered.push(`${projectId}: ${choice}${nodeId && nodeId !== 'decide' ? ` (${nodeId})` : ''}`); },
       stop: async (projectId) => { if (current()) stopped.push(projectId); },
     };
@@ -114,7 +107,6 @@ export function odooReleaseServiceBehaviour(make: () => Promise<Database>): void
     running = false;
     closing = [];
     starting = [];
-    waitingOnRun = [];
     started = [];
     answered = [];
     stopped = [];
@@ -427,6 +419,22 @@ export function odooReleaseServiceBehaviour(make: () => Promise<Database>): void
       expect(await importOf()).toMatchObject({ state: 'imported', releaseId: 'r1' });
     });
 
+    it('tells the live release once the database answers again when it was gone as the release was told, and records the import', async () => {
+      const dependencies = statesOf();
+      const seen: string[] = [];
+      const svc = new Stopped({ store: db, runs, chartAt: async () => true, now, newId: () => `r${(ids += 1)}`, dependencies, notify: (_owner, release) => seen.push(`${release.id} ${release.state}`) });
+      await svc.release({ ...project, clientImport: uploaded } as ProjectMetadata, run('b1', 'abc'));
+      vi.spyOn(db.projects, 'getProjects').mockRejectedValueOnce(mongoAway());
+      const waiting = waitingOn(dependencies, 'mongo');
+      await engineMarks('r1', { state: 'live', slot: 'a' } as ReleaseMark);
+      const following = runEnds(svc);
+      expect(await Promise.race([waiting.then(() => 'waiting'), following.then(() => 'ended while the database was gone', (err: unknown) => `broke while the database was gone: ${String(err)}`)])).toBe('waiting');
+      dependencies.answered('mongo');
+      await following;
+      expect(seen).toEqual(['r1 live']);
+      expect(await importOf()).toMatchObject({ state: 'imported', releaseId: 'r1' });
+    });
+
     it('records it refused with the modules the restore found missing, and restores it again with the next build', async () => {
       const svc = service();
       await svc.release({ ...project, clientImport: uploaded } as ProjectMetadata, run('b1', 'abc'));
@@ -534,15 +542,13 @@ export function odooReleaseServiceBehaviour(make: () => Promise<Database>): void
       });
       const store = new Proxy(db, { get: (target, key) => key === 'releases' ? releases : bound(target, key) });
       let told!: () => void;
-      const toldOnce = new Promise<void>((done) => { told = done; });
-      const svc = new Stopped({ store, runs, chartAt: async () => true, now, newId: () => `r${(ids += 1)}`, notify: (_owner, release) => { seen.push(`${release.id} ${release.state} ${release.e2e?.state}`); told(); } });
+      const toldTwice = new Promise<void>((done) => { told = done; });
+      const svc = new Stopped({ store, runs, chartAt: async () => true, now, newId: () => `r${(ids += 1)}`, notify: (_owner, release) => { seen.push(`${release.id} ${release.state} ${release.e2e?.state}`); if (seen.length === 2) told(); } });
       await svc.start();
-      const followed = followWaitsOnRun();
       await svc.release(project, run('b1', 'aaa'));
-      await followed;
       await engineMarks('r1', { state: 'preview', slot: 'b', e2e: { state: 'running', startedAt: 't0' } });
-      await toldOnce;
-      expect(seen).toEqual(['r1 preview passed']);
+      await toldTwice;
+      expect(seen).toEqual(['r1 preview running', 'r1 preview passed']);
       expect((await stateOf('r1'))?.e2e?.state).toBe('passed');
       await runEnds(svc);
       await svc.stop();

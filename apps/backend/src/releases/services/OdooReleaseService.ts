@@ -11,6 +11,7 @@ import {
   CUT_OVER, CUT_OVER_LOSING, DECISION_NODE, DEFAULT_RELEASE_APP, DISCARD, LOSING_DECISION_NODE, RELEASE_AGENT, RETEST, ROLL_BACK_AGENT, SIGN_IN_AGENT, UNSETTLED_STATES,
   type ReleaseBuildInput, type ReleaseHow, type ReleaseRunInput, type RollBackRunInput, type SignInRunInput,
 } from '../lib/release-run.js';
+import { ignore } from '@koala/engine-core/failures';
 import { followThrough, thrownFor, type DependencyWaits, type Watching } from '../../platform/index.js';
 import { tellDeploymentChanged } from '../../infrastructure/index.js';
 import type { SocketLike } from '../../engine-host/temporal/stream-worker.js';
@@ -94,6 +95,7 @@ const ESTABLISHED: readonly ReleaseState[] = ['live', 'superseded', 'rolled-back
 
 export class OdooReleaseService {
   private readonly following = new Map<string, Promise<void>>();
+  private readonly telling = new Map<string, Promise<void>>();
   private readonly ending = new AbortController();
   private readonly ended = new Promise<void>((done) => this.ending.signal.addEventListener('abort', () => done(), { once: true }));
   private watching: Watching | undefined;
@@ -482,18 +484,26 @@ export class OdooReleaseService {
     return followed;
   }
 
-  private async save(release: OdooRelease): Promise<void> {
-    await this.tell({ ...release, toldAt: release.updatedAt });
-  }
-
-  private async tell(release: OdooRelease): Promise<void> {
-    await this.deps.store.releases.saveOdooRelease(release);
-    await this.told(release);
+  private save(release: OdooRelease): Promise<void> {
+    return this.inTurn(release.ownerId, release.projectId, async () => {
+      await this.deps.store.releases.saveOdooRelease(release);
+      await this.told({ ...release, toldAt: release.updatedAt });
+      await this.deps.store.releases.markOdooReleaseTold(release.id, release.updatedAt);
+    });
   }
 
   private async told(release: OdooRelease): Promise<void> {
     await this.settleImport(release);
     this.deps.notify?.(release.ownerId, release);
+  }
+
+  private inTurn<T>(ownerId: string, projectId: string, work: () => Promise<T>): Promise<T> {
+    const key = `${ownerId}:${projectId}`;
+    const turn = (this.telling.get(key) ?? Promise.resolve()).then(work);
+    const over = turn.then(() => undefined, ignore('the turn\'s own caller is handed its failure; the next turn only waits for it to end'));
+    this.telling.set(key, over);
+    void over.then(() => { if (this.telling.get(key) === over) this.telling.delete(key); });
+    return turn;
   }
 
   async start(): Promise<void> {
@@ -515,16 +525,18 @@ export class OdooReleaseService {
     console.warn(`[releases] ${line}`);
   }
 
-  private async tellUntold(ownerId: string, projectId: string): Promise<OdooRelease[]> {
-    const releases = await this.deps.store.releases.getOdooReleases(ownerId, projectId);
-    for (const release of releases) {
-      if (!untold(release)) continue;
-      if (!(await this.deps.store.releases.markOdooReleaseTold(release.id, release.updatedAt))) continue;
-      await this.told({ ...release, toldAt: release.updatedAt });
-      if (release.state === 'live') await this.deploymentState(projectId, 'running', release.image);
-      if (release.state === 'failed' && !releases.some((other) => other.state === 'live' || other.state === 'superseded')) await this.deploymentState(projectId, 'failed');
-    }
-    return releases;
+  private tellUntold(ownerId: string, projectId: string): Promise<OdooRelease[]> {
+    return this.inTurn(ownerId, projectId, async () => {
+      const releases = await this.deps.store.releases.getOdooReleases(ownerId, projectId);
+      for (const release of releases) {
+        if (!untold(release)) continue;
+        await this.told({ ...release, toldAt: release.updatedAt });
+        if (release.state === 'live') await this.deploymentState(projectId, 'running', release.image);
+        if (release.state === 'failed' && !releases.some((other) => other.state === 'live' || other.state === 'superseded')) await this.deploymentState(projectId, 'failed');
+        await this.deps.store.releases.markOdooReleaseTold(release.id, release.updatedAt);
+      }
+      return releases;
+    });
   }
 
   private async temporal<T>(asking: () => Promise<T>): Promise<T> {
