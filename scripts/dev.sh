@@ -60,7 +60,7 @@ if [ "${COUPLING_LIVE:-}" = 1 ]; then
   export COUPLING_LIVE_DIR="${ROOT}/tests/.coupling/live"
   KOALA_COVERAGE="${COUPLING_LIVE_DIR}"
   mkdir -p "${COUPLING_LIVE_DIR}"
-  find "${COUPLING_LIVE_DIR}" -mindepth 1 -delete
+  rm -rf "${COUPLING_LIVE_DIR}/raw" "${COUPLING_LIVE_DIR}/pids" "${COUPLING_LIVE_DIR}/request"
   mkdir -p "${COUPLING_LIVE_DIR}/raw"
   export NODE_V8_COVERAGE="${COUPLING_LIVE_DIR}/raw"
   export NODE_OPTIONS="--enable-source-maps --import ${ROOT}/tests/coupling/live-hook.mjs ${NODE_OPTIONS:-}"

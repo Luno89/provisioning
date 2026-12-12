@@ -1,12 +1,19 @@
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { checkoutPathOf, cmdlineOf, entriesOf, liveProcesses, measuringProblem, ranIn, resolvedArgs, sample, type CmdlineOf, type RawCoverage } from './live.js';
+import { gatheredIn, judgedGather, runsIn, runsOf } from './artifacts.js';
+import { afterMeasuredSuite, beforeMeasuredSuite, checkoutPathOf, cmdlineOf, entriesOf, liveProcesses, measuringProblem, ranIn, recordLive, resolvedArgs, sample, type CmdlineOf, type RawCoverage } from './live.js';
+import { layerOfRun } from './v2.js';
 
 const ENTRY = '/home/me/provisioning/apps/backend/src/worker-cluster.ts';
 let dir = '';
-afterEach(() => { if (dir) rmSync(dir, { recursive: true, force: true }); });
+let out = '';
+afterEach(() => {
+  if (dir) rmSync(dir, { recursive: true, force: true });
+  if (out) rmSync(out, { recursive: true, force: true });
+  out = '';
+});
 
 function liveDir(): string {
   dir = mkdtempSync(join(tmpdir(), 'coupling-live-'));
@@ -102,5 +109,92 @@ describe('what Koala\'s pods ran, counted as the checkout\'s own files', () => {
     expect(Object.keys(ran)).toEqual(['apps/backend/src/index.ts']);
     const range = { start: { line: 1, column: 1 }, end: { line: 1, column: 1 }, count: 1, fn: 'serve' };
     expect(ran['apps/backend/src/index.ts']).toEqual([range, range]);
+  });
+});
+
+describe('a live suite run against a measuring dev stack, recorded for the coupler', () => {
+  const CHECKOUT = '/home/me/provisioning';
+  const POD_ENTRY = '/app/apps/backend/src/index.ts';
+  const AT = { source: 'source-1', commit: 'commit-1', at: '2026-12-11T00:00:00.000Z' };
+  const running: CmdlineOf = (pid) => (pid === 101 ? `node ${ENTRY}` : pid === 202 ? `node --import tsx ${POD_ENTRY}` : undefined);
+
+  function measuredDir(): void {
+    out = mkdtempSync(join(tmpdir(), 'coupling-out-'));
+    dir = join(out, 'live');
+    mkdirSync(join(dir, 'pids'), { recursive: true });
+    mkdirSync(join(dir, 'raw'), { recursive: true });
+    listed(101);
+    listed(202, POD_ENTRY);
+  }
+
+  const covered = (count: number): RawCoverage => {
+    const url = `file://${CHECKOUT}/apps/backend/src/index.ts`;
+    return {
+      result: [{ url, functions: [{ functionName: 'serve', ranges: [{ startOffset: 0, endOffset: 10, count }] }] }],
+      'source-map-cache': { [url]: { lineLengths: [20], data: { version: 3, sources: ['index.ts'], names: [], mappings: 'AAAA' } } },
+    };
+  };
+
+  function answering(pid: number, counts: number[]): () => void {
+    let answered = '';
+    let stopped = false;
+    const look = (): void => {
+      if (stopped) return;
+      const asked = existsSync(join(dir, 'request')) ? readFileSync(join(dir, 'request'), 'utf8') : '';
+      if (asked && asked !== answered) {
+        if (!answered) writeFileSync(join(dir, 'pids', `${pid}.first`), asked);
+        writeFileSync(join(dir, 'raw', `coverage-${pid}-${counts.length}.json`), JSON.stringify(covered(counts.shift() ?? 0)));
+        answered = asked;
+        writeFileSync(join(dir, 'pids', `${pid}.taken`), asked);
+      }
+      setTimeout(look, 10);
+    };
+    look();
+    return () => { stopped = true; };
+  }
+
+  const serveCounts = (ran: ReturnType<typeof runsIn>[number] | undefined): number[] =>
+    (ran?.files['apps/backend/src/index.ts'] ?? []).filter((range) => range.fn === 'serve').map((range) => range.count);
+
+  it('refuses to measure a suite while the dev stack measures nothing it runs', async () => {
+    out = mkdtempSync(join(tmpdir(), 'coupling-out-'));
+    dir = join(out, 'live');
+    await expect(beforeMeasuredSuite(dir, () => undefined)).rejects.toThrow(/COUPLING_LIVE=1 npm run dev/);
+  });
+
+  async function measuredSuite(passed: boolean): Promise<string> {
+    measuredDir();
+    const stops = [answering(101, [1, 2]), answering(202, [1, 2])];
+    try {
+      await beforeMeasuredSuite(dir, running);
+      return await afterMeasuredSuite('tests/v1-live.ts', passed, { dir, root: CHECKOUT, read: running, at: AT });
+    } finally {
+      stops.forEach((stop) => stop());
+    }
+  }
+
+  it('records what the stack ran during a suite that passed as that suite\'s run, apart from what it ran before, for the coupler to read as the vm layer', async () => {
+    expect(await measuredSuite(true)).toContain('tests/v1-live.ts');
+    const gathered = gatheredIn(dirname(dir)).live;
+    expect(gathered).toEqual({ artifact: 'live', ...AT, workspaces: ['startup', 'tests/v1-live.ts'], complete: true, timings: {} });
+    expect(judgedGather('live', { runs: existsSync(runsOf(dirname(dir), 'live')), gathered })).toEqual(gathered);
+    const runs = runsIn(runsOf(dirname(dir), 'live'));
+    const suite = runs.find((run) => run.testFile === 'tests/v1-live.ts');
+    const startup = runs.find((run) => run.testFile === 'startup');
+    expect(serveCounts(suite)).toEqual([2, 2]);
+    expect(serveCounts(startup)).toEqual([1, 1]);
+    expect(runs.map(layerOfRun)).toEqual(['vm', 'vm']);
+  });
+
+  it('records nothing for a suite that failed, and keeps none of what the stack ran during it', async () => {
+    expect(await measuredSuite(false)).toMatch(/not recorded/);
+    expect(gatheredIn(dirname(dir)).live).toBeUndefined();
+    expect(readdirSync(join(dir, 'raw')).filter((name) => !name.endsWith('.json'))).toEqual(['startup']);
+  });
+
+  it('refuses to record when no suite was converted', () => {
+    measuredDir();
+    expect(() => recordLive(dir, AT)).toThrow(/no live suite/);
+    expect(gatheredIn(dirname(dir)).live).toBeUndefined();
   });
 });

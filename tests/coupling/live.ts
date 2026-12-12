@@ -1,8 +1,8 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, readlinkSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { isAbsolute, join, relative, resolve } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { TraceMap, type SourceMapInput } from '@jridgewell/trace-mapping';
-import { commitOf, OUT, record, ROOT, runsOf, sourceOf } from './artifacts.js';
+import { commitOf, OUT, record, ROOT, runsOf, sourceOf, type Gathered } from './artifacts.js';
 import type { Position, Ran, RanRange } from './collect.js';
 import { mappedFunctions, type V8Function } from './mapped.js';
 import { writeRan } from './ran-record.js';
@@ -158,7 +158,7 @@ export function ranIn(coverage: RawCoverage, root: string): Record<string, RanRa
 }
 
 export function convert(dir = LIVE, root = ROOT): number {
-  const runs = runsOf(OUT, 'live');
+  const runs = runsOf(dirname(dir), 'live');
   rmSync(runs, { recursive: true, force: true });
   mkdirSync(runs, { recursive: true });
   let written = 0;
@@ -179,15 +179,46 @@ export function convert(dir = LIVE, root = ROOT): number {
   return written;
 }
 
-export function recordLive(suites: readonly string[]): void {
-  record(OUT, { artifact: 'live', source: sourceOf(ROOT, 'production'), commit: commitOf(), at: new Date().toISOString(), workspaces: [...suites], complete: true, timings: {} });
+export type RecordedAt = Pick<Gathered, 'source' | 'commit' | 'at'>;
+
+const recordedNow = (): RecordedAt => ({ source: sourceOf(ROOT, 'production'), commit: commitOf(), at: new Date().toISOString() });
+
+export function recordLive(dir = LIVE, at: RecordedAt = recordedNow()): Gathered {
+  const runs = runsOf(dirname(dir), 'live');
+  const converted = existsSync(runs) ? readdirSync(runs).filter((name) => name.endsWith('.json')).map((name) => name.slice(0, -'.json'.length)) : [];
+  if (converted.length === 0) throw new Error(`no live suite is converted under ${runs}: sample a suite against COUPLING_LIVE=1 npm run dev, then live.ts convert`);
+  const suites = converted.map((name) => readFileSync(join(raw(dir), name, 'label'), 'utf8')).sort();
+  const gathered: Gathered = { artifact: 'live', ...at, workspaces: suites, complete: true, timings: {} };
+  record(dirname(dir), gathered);
+  return gathered;
+}
+
+export async function beforeMeasuredSuite(dir = LIVE, read: CmdlineOf = cmdlineOf): Promise<void> {
+  const problem = measuringProblem(entriesOf(dir, read));
+  if (problem) throw new Error(problem);
+  await sample(undefined, dir, read);
+}
+
+export interface MeasuredSuite { dir?: string; root?: string; read?: CmdlineOf; at?: RecordedAt }
+
+export async function afterMeasuredSuite(label: string, passed: boolean, measured: MeasuredSuite = {}): Promise<string> {
+  const { dir = LIVE, root = ROOT, read = cmdlineOf } = measured;
+  if (!passed) {
+    await sample(undefined, dir, read);
+    return `${label} did not pass, so what the dev stack ran during it is not recorded`;
+  }
+  await sample(label, dir, read);
+  convert(dir, root);
+  const gathered = recordLive(dir, measured.at ?? recordedNow());
+  return `what the dev stack ran is recorded for the coupler as the live runs of ${gathered.workspaces.join(', ')} at ${gathered.commit}`;
 }
 
 async function main(command: string | undefined, label: string | undefined): Promise<void> {
   if (command === 'discard') await sample(undefined);
   else if (command === 'sample' && label) await sample(label);
   else if (command === 'convert') console.log(`${convert()} live suites converted`);
-  else throw new Error('usage: live.ts discard | sample <label> | convert');
+  else if (command === 'record') console.log(`the live runs of ${recordLive().workspaces.join(', ')} are recorded`);
+  else throw new Error('usage: live.ts discard | sample <label> | convert | record');
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {

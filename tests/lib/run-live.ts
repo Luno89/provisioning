@@ -9,6 +9,7 @@ import { FAILURES_FILE, ledgerCheckout, withFailure, type Failures } from './aud
 import { changedNow, git, pushedGates } from './gate-runs.js';
 import { vmSuiteRefusal } from './gates.js';
 import { startWorld } from '@koala/environments/testing';
+import { afterMeasuredSuite, beforeMeasuredSuite } from '../coupling/live.js';
 
 type Record = { passed?: string; failed?: string };
 type Ledger = { [script: string]: Record };
@@ -70,6 +71,8 @@ async function main(script: string): Promise<void> {
     process.exit(1);
   }
   const kept = process.argv.includes('--keep');
+  const measured = process.env.COUPLING_LIVE === '1';
+  if (measured) await beforeMeasuredSuite();
   const removeWorld = await startWorld({ containers: true, sweep: !process.argv.includes('--from-candidate') });
   const file = fileURLToPath(new URL(`../${script}.ts`, import.meta.url));
   const folder = path.join(repo, 'tests', '.vm-logs', `${script}-${new Date().toISOString().replace(/[:.]/g, '-')}`);
@@ -80,6 +83,7 @@ async function main(script: string): Promise<void> {
   const outcome = outcomeOf(ended, ended.lastLines);
   const passed = outcome.outcome === 'passed';
   record(script, passed);
+  if (measured) console.log(await afterMeasuredSuite(`tests/${script}.ts`, passed));
   writeFileSync(path.join(folder, 'outcome.txt'), outcomeText(outcome));
   if (passed) {
     for (const entry of readdirSync(folder, { withFileTypes: true })) if (entry.isDirectory()) rmSync(path.join(folder, entry.name), { recursive: true, force: true });

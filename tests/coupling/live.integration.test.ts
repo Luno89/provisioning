@@ -1,9 +1,10 @@
 import { spawn, type ChildProcess } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { liveProcesses, sample } from './live.js';
+import { gatheredIn, runsIn, runsOf } from './artifacts.js';
+import { afterMeasuredSuite, liveProcesses, sample } from './live.js';
 
 const HOOK = resolve(import.meta.dirname, 'live-hook.mjs');
 const TSX = resolve(import.meta.dirname, '..', '..', 'node_modules', '.bin', 'tsx');
@@ -52,5 +53,31 @@ describe('the hook in a process run as Koala\'s pods run theirs, under tsx watch
     expect(readdirSync(join(live, 'raw', 'startup')).filter((name) => name.endsWith('.json')).map((name) => name.split('-')[1])).toEqual([String(second)]);
     expect(readdirSync(join(live, 'raw', 'three')).some((name) => name.startsWith(`coverage-${second}-`))).toBe(true);
     expect(existsSync(join(live, 'pids', String(first)))).toBe(true);
+  });
+
+  it('records what the process ran during a suite that passed as the suite\'s run, by the function in the source that ran it', async () => {
+    place = mkdtempSync(join(tmpdir(), 'coupling-live-hook-'));
+    const app = join(place, 'apps', 'backend');
+    mkdirSync(join(app, 'src'), { recursive: true });
+    const ticks = join(place, 'ticks');
+    writeFileSync(join(app, 'src', 'index.ts'), `import { writeFileSync } from 'node:fs';\nlet count = 0;\nfunction tick(): void {\n  count += 1;\n  writeFileSync(${JSON.stringify(ticks)}, String(count));\n}\nsetInterval(tick, 20);\n`);
+    const live = join(place, 'live');
+    mkdirSync(join(live, 'raw'), { recursive: true });
+    watcher = spawn(TSX, ['src/index.ts'], {
+      cwd: app,
+      detached: true,
+      stdio: 'ignore',
+      env: { ...process.env, COUPLING_LIVE_DIR: live, NODE_V8_COVERAGE: join(live, 'raw'), NODE_OPTIONS: `--enable-source-maps --import ${HOOK}` },
+    });
+    await until(() => liveProcesses(live)[0]);
+    await sample(undefined, live);
+    const before = await until(() => (existsSync(ticks) ? readFileSync(ticks, 'utf8') : undefined));
+    await until(() => (readFileSync(ticks, 'utf8') !== before ? true : undefined));
+    const at = { source: 'source-1', commit: 'commit-1', at: '2026-12-11T00:00:00.000Z' };
+    await afterMeasuredSuite('tests/fixture-live.ts', true, { dir: live, root: place, at });
+    expect(gatheredIn(place).live?.workspaces).toEqual(['startup', 'tests/fixture-live.ts']);
+    const suite = runsIn(runsOf(place, 'live')).find((run) => run.testFile === 'tests/fixture-live.ts');
+    const ticked = (suite?.files['apps/backend/src/index.ts'] ?? []).filter((range) => range.fn === 'tick');
+    expect(ticked.reduce((sum, range) => sum + range.count, 0)).toBeGreaterThan(0);
   });
 });
