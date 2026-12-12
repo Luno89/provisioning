@@ -286,7 +286,7 @@ export async function buildActivities(settings: EngineWorkerSettings, dependenci
         save: (request) => db.infrastructure.saveAccessRequest(request),
       },
     },
-    mcpHostedUrl: hostedMcpUrl({ deployments: () => db.infrastructure.getDeployments(), probeUrl: mcpReachFrom({ access: clusterAccess, clusterById }).url, urlProblem: publicAddressProblem }),
+    mcpHostedUrl: hostedMcpUrl({ deployments: () => db.infrastructure.getDeployments(), probeUrl: mcpReachFrom({ access: clusterAccess, clusterById: (id) => clusterService.getByIdUnscoped(id) }).url, urlProblem: publicAddressProblem }),
     ...(web ? { web } : {}),
     cluster: onKoala,
     registry: imageRegistry,
