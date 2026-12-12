@@ -176,7 +176,7 @@ export async function beforeMeasuredSuite(dir = LIVE, read: CmdlineOf = cmdlineO
   await sample(undefined, dir, read);
 }
 
-export interface MeasuredSuite { dir?: string; root?: string; read?: CmdlineOf; staged?: string; lock?: string; at?: string }
+export interface MeasuredSuite { dir?: string; root?: string; read?: CmdlineOf; staged?: string; lock?: string; pins?: string; at?: string }
 
 export async function afterMeasuredSuite(label: string, passed: boolean, measured: MeasuredSuite = {}): Promise<string> {
   const { dir = LIVE, root = ROOT, read = cmdlineOf, staged = STAGED, at = new Date().toISOString() } = measured;
@@ -188,7 +188,7 @@ export async function afterMeasuredSuite(label: string, passed: boolean, measure
     return `${label} failed, so its kept proofs are failed and what the dev stack ran during it is not kept`;
   }
   await sample(label, dir, read);
-  const lock = stageLock(staged, measured.lock ?? readFileSync(join(root, 'package-lock.json'), 'utf8'));
+  const lock = stageLock(staged, measured.lock ?? readFileSync(join(root, 'package-lock.json'), 'utf8'), measured.pins ?? readFileSync(join(root, 'dependencies.pins.json'), 'utf8'));
   const suite = join(raw(dir), labelFile(label));
   for (const [name, from] of [[STARTUP, join(raw(dir), STARTUP)], [label, suite]] as const) {
     writeRan(join(folder, `${labelFile(name)}.json`), measuredRun(root, name, ranInFolder(from, root), { lock, tags: ['vm'] }));

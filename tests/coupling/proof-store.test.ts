@@ -3,7 +3,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import type { KeptProof } from './proofs.js';
-import { keepProofs, lockVersions, proofsIn, stagedIn } from './proof-store.js';
+import { keepProofs, proofsIn, stagedIn } from './proof-store.js';
+import { versionsOf } from './versions.js';
 import { RUN_ENDED } from './staged.js';
 import { writeRan } from './ran-record.js';
 
@@ -38,16 +39,13 @@ describe('the proofs kept across checkouts', () => {
     expect(proofsIn(store).map((one) => `${one.test} ${one.files['a.ts'] ?? one.files['b.ts']}`).sort()).toEqual(['a.test.ts 3', 'a.test.ts 4', 'b.test.ts 1']);
   });
 
-  it('reads the version of each package installed at the top of the lockfile', () => {
-    expect(lockVersions(LOCK)).toEqual({ mongodb: '6.12.0' });
-  });
 });
 
 describe('the runs waiting to be judged', () => {
   const staged = (): string => {
     const place = aPlace();
     mkdirSync(join(place, 'locks'));
-    writeFileSync(join(place, 'locks', 'l1.json'), JSON.stringify(lockVersions(LOCK)));
+    writeFileSync(join(place, 'locks', 'l1.json'), JSON.stringify(versionsOf(LOCK, JSON.stringify({ components: [] }))));
     return place;
   };
 

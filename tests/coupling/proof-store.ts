@@ -5,6 +5,7 @@ import type { Ran } from './collect.js';
 import type { KeptProof, StagedRun } from './proofs.js';
 import { readRan } from './ran-record.js';
 import { LOCKS, RUN_ENDED, type RunEnded } from './staged.js';
+import { versionsOf } from './versions.js';
 
 export const KEPT_PER_TEST = 8;
 
@@ -15,24 +16,13 @@ const digestOf = (proof: KeptProof): string => createHash('sha256')
   .digest('hex')
   .slice(0, 16);
 
-export function lockVersions(lock: string): Record<string, string> {
-  const packages = (JSON.parse(lock) as { packages?: Record<string, { version?: string }> }).packages ?? {};
-  const found: Record<string, string> = {};
-  for (const [key, entry] of Object.entries(packages)) {
-    const name = key.startsWith('node_modules/') ? key.slice('node_modules/'.length) : undefined;
-    if (name === undefined || name.includes('node_modules/') || entry.version === undefined) continue;
-    found[name] = entry.version;
-  }
-  return found;
-}
-
-export function stageLock(dir: string, lock: string): string {
-  const hash = createHash('sha256').update(lock).digest('hex').slice(0, 16);
+export function stageLock(dir: string, lock: string, pins: string): string {
+  const hash = createHash('sha256').update(lock).update(pins).digest('hex').slice(0, 16);
   const file = join(dir, LOCKS, `${hash}.json`);
   if (!existsSync(file)) {
     mkdirSync(join(dir, LOCKS), { recursive: true });
     const writing = `${file}.${process.pid}`;
-    writeFileSync(writing, JSON.stringify(lockVersions(lock)));
+    writeFileSync(writing, JSON.stringify(versionsOf(lock, pins)));
     renameSync(writing, file);
   }
   return hash;
@@ -65,7 +55,7 @@ export function keepProofs(store: string, proofs: readonly KeptProof[], keep = K
 
 export interface Staging { runs: StagedRun[]; ended: string[]; going: string[] }
 
-function versionsOf(dir: string, test: string, parts: readonly Ran[]): Record<string, string> {
+function versionsRan(dir: string, test: string, parts: readonly Ran[]): Record<string, string> {
   const lock = parts.map((part) => part.lock).find((one) => one !== undefined);
   if (lock === undefined) return {};
   const file = join(dir, LOCKS, `${lock}.json`);
@@ -95,7 +85,7 @@ export function stagedIn(dir: string): Staging {
       const state = ended.results[test] ?? (ranBy === undefined ? undefined : ended.results[ranBy]);
       if (state === 'skipped') continue;
       const ran = parts.get(test) ?? [];
-      found.runs.push({ test, at: ended.at, passed: state === 'passed', parts: ran, versions: versionsOf(dir, test, ran), ...(state === undefined ? { unfinished: true as const } : {}) });
+      found.runs.push({ test, at: ended.at, passed: state === 'passed', parts: ran, versions: versionsRan(dir, test, ran), ...(state === undefined ? { unfinished: true as const } : {}) });
     }
     found.ended.push(folder);
   }

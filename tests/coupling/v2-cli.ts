@@ -13,7 +13,8 @@ import { chosenProofs, foldRuns, runsFromProofs } from './proofs.js';
 import { STAGED } from './staged.js';
 import { builtGraph } from './repo-graph.js';
 import { WORKSPACES } from './workspaces.js';
-import { codebaseOf, isService, SHARING, versionsIn } from './v2.js';
+import { codebaseOf, isService, SHARING } from './v2.js';
+import { versionsOf } from './versions.js';
 import { AREAS, evidenceFrom, scoresIn, survivorsIn, type KeptRun, type MutationReport, type Unchecked } from './mutation.js';
 import { backtest, faultEvidence, type KnownFault } from './faults.js';
 
@@ -61,7 +62,7 @@ const codebase = { ...codebaseOf(graph, runs, {
   changed: [...changedNow.whole],
   changedLines: changedNow.lines,
   removedAfter: changedNow.removedAfter,
-  versions: versionsIn(readFileSync(join(ROOT, 'package-lock.json'), 'utf8'), modules),
+  versions: Object.fromEntries(Object.entries(versionsOf(readFileSync(join(ROOT, 'package-lock.json'), 'utf8'), readFileSync(join(ROOT, 'dependencies.pins.json'), 'utf8'))).filter(([module]) => modules.includes(module))),
   churn,
   failures,
 }), unchecked, scores };

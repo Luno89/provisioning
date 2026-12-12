@@ -118,6 +118,7 @@ describe('a live suite run against a measuring dev stack, recorded for the coupl
   const POD_ENTRY = '/app/apps/backend/src/index.ts';
   const AT = '2026-12-11T00:00:00.000Z';
   const LOCK = JSON.stringify({ packages: { 'node_modules/mongodb': { version: '6.21.0' } } });
+  const PINS = JSON.stringify({ components: [{ kind: 'image', name: 'mongo', version: '8.0.38' }] });
   const running: CmdlineOf = (pid) => (pid === 101 ? `node ${ENTRY}` : pid === 202 ? `node --import tsx ${POD_ENTRY}` : undefined);
 
   function measuredDir(): void {
@@ -169,7 +170,7 @@ describe('a live suite run against a measuring dev stack, recorded for the coupl
     const stops = [answering(101, [1, 2]), answering(202, [1, 2])];
     try {
       await beforeMeasuredSuite(dir, running);
-      return await afterMeasuredSuite('tests/v1-live.ts', passed, { dir, root: CHECKOUT, read: running, staged: join(out, 'staged'), lock: LOCK, at: AT });
+      return await afterMeasuredSuite('tests/v1-live.ts', passed, { dir, root: CHECKOUT, read: running, staged: join(out, 'staged'), lock: LOCK, pins: PINS, at: AT });
     } finally {
       stops.forEach((stop) => stop());
     }
@@ -180,8 +181,8 @@ describe('a live suite run against a measuring dev stack, recorded for the coupl
     const { runs, going } = stagedIn(join(out, 'staged'));
     expect(going).toEqual([]);
     expect(runs.map(({ test, at, passed, versions }) => ({ test, at, passed, versions }))).toEqual([
-      { test: 'startup', at: AT, passed: true, versions: { mongodb: '6.21.0' } },
-      { test: 'tests/v1-live.ts', at: AT, passed: true, versions: { mongodb: '6.21.0' } },
+      { test: 'startup', at: AT, passed: true, versions: { mongodb: '6.21.0 mongo@8.0.38' } },
+      { test: 'tests/v1-live.ts', at: AT, passed: true, versions: { mongodb: '6.21.0 mongo@8.0.38' } },
     ]);
     const [startup, suite] = runs;
     expect(serveCounts(suite?.parts)).toEqual([2, 2]);

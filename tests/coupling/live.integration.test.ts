@@ -75,6 +75,7 @@ describe('the hook in a process run as Koala\'s pods run theirs, under tsx watch
     const before = await until(() => (existsSync(ticks) ? readFileSync(ticks, 'utf8') : undefined));
     await until(() => (readFileSync(ticks, 'utf8') !== before ? true : undefined));
     writeFileSync(join(place, 'package-lock.json'), JSON.stringify({ packages: {} }));
+    writeFileSync(join(place, 'dependencies.pins.json'), JSON.stringify({ components: [] }));
     const staged = join(place, 'staged');
     await afterMeasuredSuite('tests/fixture-live.ts', true, { dir: live, root: place, staged });
     const { runs } = stagedIn(staged);

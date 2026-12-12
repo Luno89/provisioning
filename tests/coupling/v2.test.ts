@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Ran, RanRange, Reached } from './collect.js';
 import type { Graph, Unit } from './graph.js';
 import { FAKE, HELP, ran, SAVE, SAVE_CALLS_HELP, site, STORE, STORE_INSERTS, unit } from './code-fixture.js';
-import { changedBase, changedLinesIn, codebaseOf, JUDGED_FROM, layerOfRun, runsOf, SHARING, realFromOf, versionsIn } from './v2.js';
+import { changedBase, changedLinesIn, codebaseOf, JUDGED_FROM, layerOfRun, runsOf, SHARING, realFromOf } from './v2.js';
 
 const graph: Graph = {
   units: {
@@ -160,12 +160,6 @@ describe('Koala\'s code as the coupler sees it', () => {
 
   it('weighs a sibling\'s proof mostly by sharing its client and connection, as one working call shows the rest can work at the same version', () => {
     expect(SHARING.service).toBeGreaterThan(SHARING.resource + SHARING.operation);
-  });
-
-  it('reads each dependency\'s installed version from the lockfile, leaving out Node\'s own modules and what is not installed', () => {
-    const lock = JSON.stringify({ packages: { 'node_modules/mongodb': { version: '6.12.0' }, 'node_modules/@temporalio/client': { version: '1.13.1' }, 'node_modules/yaml': { version: '2.9.0' } } });
-
-    expect(versionsIn(lock, ['mongodb', '@temporalio/client', 'node:child_process', 'minio'])).toEqual({ mongodb: '6.12.0', '@temporalio/client': '1.13.1' });
   });
 
   it('says which function each function is written inside, the nearest one and never the module', () => {

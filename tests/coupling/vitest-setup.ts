@@ -17,7 +17,7 @@ if (staged) {
   reach.taken();
   const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
   const dir = join(staged, tag);
-  const lock = stageLock(staged, readFileSync(join(root, 'package-lock.json'), 'utf8'));
+  const lock = stageLock(staged, readFileSync(join(root, 'package-lock.json'), 'utf8'), readFileSync(join(root, 'dependencies.pins.json'), 'utf8'));
   const shellTrace = join(dir, `shell-${process.pid}-${randomUUID()}.trace`);
   process.env.COUPLING_SHELL_TRACE = shellTrace;
   process.env.COUPLING_SHELL_PRELUDE = writePrelude(dir);

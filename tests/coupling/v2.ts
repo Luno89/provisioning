@@ -255,12 +255,3 @@ export function changedLinesIn(diff: string): { whole: string[]; lines: Record<s
   return { whole, lines, removedAfter };
 }
 
-export function versionsIn(lock: string, modules: readonly string[]): Record<string, string> {
-  const packages = (JSON.parse(lock) as { packages?: Record<string, { version?: string }> }).packages ?? {};
-  const found: Record<string, string> = {};
-  for (const module of modules) {
-    const version = packages[`node_modules/${module}`]?.version;
-    if (version !== undefined) found[module] = version;
-  }
-  return found;
-}
