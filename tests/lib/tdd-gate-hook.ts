@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { here } from './processes.js';
-import { commitVerdict, editVerdict, importsOf, kindOf, runnable, runnersOf, runsFrom, siblingTests, vitestOf, type GateState, type TestRun, type Verdict } from './tdd-gate.js';
+import { commitVerdict, editVerdict, importersOf, importsOf, kindOf, reExportsOnly, runnable, runnersOf, runsFrom, siblingTests, vitestOf, type GateState, type TestRun, type Verdict } from './tdd-gate.js';
 
 export interface HookInput { tool_name: string; tool_input: { file_path?: string; command?: string }; cwd: string }
 export interface HookAnswer { hookSpecificOutput: { hookEventName: 'PreToolUse'; permissionDecision: 'deny'; permissionDecisionReason: string } }
@@ -136,9 +136,17 @@ export async function startRefactor(cwd: string, files: string[]): Promise<Refac
   const paths = files.map((path) => relative(root, resolve(cwd, path)));
   const notSource = paths.filter((path) => kindOf(path) !== 'source');
   if (notSource.length > 0) return { ok: false, why: `${notSource.join(', ')} is not source the gate holds, so it needs no refactor step` };
-  const siblings = [...new Set(paths.flatMap((path) => siblingTests(path, (candidate) => existsSync(join(root, candidate)))))];
-  const untested = paths.filter((path) => siblingTests(path, (candidate) => existsSync(join(root, candidate))).length === 0);
-  if (untested.length > 0) return { ok: false, why: `${untested.join(', ')} has no test next to it, so a refactor could not show it kept its behaviour: write its test first` };
+  const exists = (candidate: string) => existsSync(join(root, candidate));
+  const testsOf = new Map(paths.map((path) => [path, siblingTests(path, exists)]));
+  const reExports = paths.filter((path) => testsOf.get(path)!.length === 0 && exists(path) && reExportsOnly(readFileSync(join(root, path), 'utf8')));
+  if (reExports.length > 0) {
+    const sources = lines(await git(root, 'ls-files', '--cached', '--others', '--exclude-standard')).filter((path) => kindOf(path) === 'source' && /\.(ts|tsx)$/.test(path) && exists(path));
+    const imports = new Map(sources.map((path) => [path, importsOf(path, readFileSync(join(root, path), 'utf8'))]));
+    for (const path of reExports) testsOf.set(path, [...new Set(importersOf(path, imports).flatMap((importer) => siblingTests(importer, exists)))]);
+  }
+  const siblings = [...new Set([...testsOf.values()].flat())];
+  const untested = paths.filter((path) => testsOf.get(path)!.length === 0);
+  if (untested.length > 0) return { ok: false, why: `${untested.join(', ')} has no test next to it, and if it only re-exports others no file that imports it has one either, so a refactor could not show it kept its behaviour: write its test first` };
   const run = await runTests(root, siblings);
   if (!run.passed) return { ok: false, why: `make the touched code's tests green first; a refactor starts and ends green:\n${run.output.split('\n').filter((line) => line.trim()).slice(-15).join('\n')}` };
   const file = await stateFile(root);

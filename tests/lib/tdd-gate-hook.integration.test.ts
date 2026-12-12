@@ -137,6 +137,28 @@ describe('the red-green gate on a real repository', () => {
     expect(!refused.ok && refused.why).toMatch(/green first/);
   });
 
+  it('lets a file that only re-exports others be refactored once the tests of the files that import it are green, and refuses it while they are red or while nothing that imports it is tested', async () => {
+    const { dir, git, write } = aRepo();
+    write('scripts/barrel.ts', "export { sum } from './sum.js';\n");
+    write('scripts/total.ts', "import { sum } from './barrel.js';\nexport const total = (all: number[]) => all.reduce(sum, 0);\n");
+    write('scripts/total.test.ts', "import { expect, it } from 'vitest';\nimport { total } from './total.js';\nit('totals', () => { expect(total([1, 2, 3])).toBe(6); });\n");
+    write('scripts/loose.ts', "export { sum as add } from './sum.js';\n");
+    git('add', '-A');
+    git('commit', '-q', '--no-verify', '-m', 'a barrel');
+
+    const untested = await startRefactor(dir, ['scripts/loose.ts']);
+    expect(!untested.ok && untested.why).toMatch(/no test next to it/);
+
+    expect(await startRefactor(dir, ['scripts/barrel.ts'])).toEqual({ ok: true });
+    expect(await edit(dir, 'scripts/barrel.ts')).toBeUndefined();
+
+    write('scripts/total.test.ts', "import { expect, it } from 'vitest';\nimport { total } from './total.js';\nit('totals', () => { expect(total([1, 2, 3])).toBe(7); });\n");
+    git('add', '-A');
+    git('commit', '-q', '--no-verify', '-m', 'a red test, for the case');
+    const red = await startRefactor(dir, ['scripts/barrel.ts']);
+    expect(!red.ok && red.why).toMatch(/green first/);
+  });
+
   it('judges the checkout a command moves into before it commits, not the one the session started in', async () => {
     const { dir, write, git } = aRepo();
     write('scripts/other.ts', 'export const other = 1;\n');

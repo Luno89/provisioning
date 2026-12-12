@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { commitVerdict, editVerdict, importsOf, kindOf, runnable, runnersOf, runsFrom, siblingTests, vitestOf, type CommitFacts, type GateState } from './tdd-gate.js';
+import { commitVerdict, editVerdict, importersOf, importsOf, kindOf, reExportsOnly, runnable, runnersOf, runsFrom, siblingTests, vitestOf, type CommitFacts, type GateState } from './tdd-gate.js';
 
 const HEAD = 'abc123';
 
@@ -147,6 +147,29 @@ describe('the test files that run a changed test', () => {
     expect(runnersOf(['apps/backend/src/r/testing/behaviour.ts', 'apps/backend/src/q/Other.test.ts'], imports)).toEqual(['apps/backend/src/r/S.test.ts', 'apps/backend/src/r/S.integration.test.ts', 'apps/backend/src/q/Other.test.ts']);
     expect(runnersOf(['apps/backend/src/r/testing/world.ts'], imports)).toEqual(['apps/backend/src/q/Q.test.ts', 'apps/backend/src/r/S.test.ts', 'apps/backend/src/r/S.integration.test.ts']);
     expect(runnersOf(['apps/backend/src/r/testing/unused.ts'], imports)).toEqual([]);
+  });
+});
+
+describe('a file that only passes on what others export', () => {
+  it('knows a file whose every statement re-exports another file, types and stars included', () => {
+    expect(reExportsOnly("export { a, b } from './a.js';\nexport type { C } from './c.js';\nexport * from './d.js';\nexport * as e from './e.js';\nexport {\n  f,\n  g,\n} from './f.js';\n")).toBe(true);
+  });
+
+  it('does not count a file that declares, imports or runs anything of its own, nor an empty one', () => {
+    expect(reExportsOnly("export { a } from './a.js';\nexport const b = 1;\n")).toBe(false);
+    expect(reExportsOnly("import { a } from './a.js';\nexport { a };\n")).toBe(false);
+    expect(reExportsOnly("export { a } from './a.js';\nstart();\n")).toBe(false);
+    expect(reExportsOnly('')).toBe(false);
+  });
+
+  it('finds the files that import a file directly, never itself or a test', () => {
+    const imports = new Map<string, string[][]>([
+      ['apps/backend/src/x/one.ts', [['apps/backend/src/p/index.ts', 'apps/backend/src/p/index.tsx']]],
+      ['apps/backend/src/x/two.ts', [['apps/backend/src/x/one.ts'], ['apps/backend/src/p.ts', 'apps/backend/src/p/index.ts']]],
+      ['apps/backend/src/x/three.ts', [['apps/backend/src/x/one.ts']]],
+      ['apps/backend/src/x/one.test.ts', [['apps/backend/src/p/index.ts']]],
+    ]);
+    expect(importersOf('apps/backend/src/p/index.ts', imports)).toEqual(['apps/backend/src/x/one.ts', 'apps/backend/src/x/two.ts']);
   });
 });
 

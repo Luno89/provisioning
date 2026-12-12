@@ -65,6 +65,17 @@ export function importsOf(from: string, text: string): string[][] {
   });
 }
 
+const RE_EXPORT = /export\s+(type\s+)?(\*(\s+as\s+[\w$]+)?|\{[^}]*\})\s+from\s+['"][^'"]+['"]\s*;?/g;
+
+export function reExportsOnly(text: string): boolean {
+  const found = text.match(RE_EXPORT) ?? [];
+  return found.length > 0 && text.replace(RE_EXPORT, '').trim() === '';
+}
+
+export function importersOf(path: string, imports: ReadonlyMap<string, readonly (readonly string[])[]>): string[] {
+  return [...imports].filter(([file, specifiers]) => file !== path && kindOf(file) === 'source' && specifiers.some((candidates) => candidates.includes(path))).map(([file]) => file);
+}
+
 export function runnersOf(changed: readonly string[], imports: ReadonlyMap<string, readonly (readonly string[])[]>): string[] {
   const importers = new Map<string, string[]>();
   for (const [file, specifiers] of imports) {
