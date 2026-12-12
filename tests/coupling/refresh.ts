@@ -18,7 +18,7 @@ const BACKEND = WORKSPACES.find((workspace) => workspace.name === 'backend')!;
 
 const run = (command: string, args: string[], cwd = ROOT, env: NodeJS.ProcessEnv = process.env): boolean =>
   spawnSync(command, args, { cwd, env, stdio: 'inherit' }).status === 0;
-const audit = (): void => { process.exitCode = run('npx', ['tsx', 'tests/coupling/audit.ts', '--require', 'in-process']) ? 0 : 1; };
+const judge = (): boolean => run('npx', ['tsx', 'tests/coupling/v2-cli.ts']);
 const readIn = (file: string): string | undefined => { try { return readFileSync(join(ROOT, file), 'utf8'); } catch { return undefined; } };
 
 async function providersOf(workspace: Workspace): Promise<Map<string, string>> {
@@ -42,7 +42,7 @@ const change = changeInCheckout(ROOT);
 const plan = testsToRerun(builtGraph(ROOT, WORKSPACES, { withinFiles: true, fromTests: true }).graph, change, tests);
 if (plan.full) {
   console.log(`${plan.because} changed, which every test may read, so everything is gathered`);
-  if (run('npx', ['tsx', 'tests/coupling/gather.ts'])) audit(); else process.exitCode = 1;
+  if (!run('npx', ['tsx', 'tests/coupling/gather.ts']) || !judge()) process.exitCode = 1;
 } else {
   const changed = new Set([...change.whole, ...Object.keys(change.lines), ...Object.keys(change.removedAfter)]);
   console.log(`${changed.size} files changed since the last shipped commit; references reach ${plan.tests.length} test files, which run again`);
@@ -59,6 +59,5 @@ if (plan.full) {
     const ok = run('npx', ['vitest', 'run', ...projects.flatMap((project) => ['--project', project]), ...mine.map((test) => relative(cwd, join(ROOT, test)))], cwd, { ...gatherEnv(process.env, STAGED, await thisRun(process.env)), KOALA_SETUPS: setups.join(',') });
     passed &&= ok;
   }
-  if (!passed) process.exitCode = 1;
-  audit();
+  if (!judge() || !passed) process.exitCode = 1;
 }
