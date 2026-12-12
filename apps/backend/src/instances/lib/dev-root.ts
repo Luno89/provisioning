@@ -28,6 +28,7 @@ export const devGiteaOnThisComputer = `http://127.0.0.1:${DEV.giteaNodePort}`;
 export interface DevRootInput {
   mongoUri: string;
   setupCode: string;
+  appSigningKey: string;
   temporalCa: string;
   dataDir: string;
 }
@@ -57,6 +58,7 @@ export function devRootPlan(input: DevRootInput): DevRootPlan {
       PUBLIC_URL: rootUrl,
       APP_URL: rootUrl,
       ADMIN_SETUP_CODE: input.setupCode,
+      ROOT_APP_SIGNING_KEY: input.appSigningKey,
       MESH_LOGIN_SERVER: DEV.meshLoginServer,
       INSTANCE_REGISTRY: DEV.registry,
       INSTANCE_IMAGE_TAG: DEV.imageTag,
