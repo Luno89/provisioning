@@ -21,7 +21,7 @@ beforeAll(async () => {
 });
 afterAll(async () => { await hf.close(); });
 
-const CLUSTER: ClusterMetadata = { id: 'c1', name: 'shared', machineId: 'dev2', status: 'healthy', capacity: { cpuCores: 16, ramGb: 64 }, gpus: [{ vendor: 'nvidia', model: 'RTX 3090', memoryMiB: 24576, count: 2, runtime: true }] } as ClusterMetadata;
+const CLUSTER: ClusterMetadata = { id: 'c1', name: 'shared', machineId: 'dev2', status: 'healthy', capacity: { cpuCores: 16, ramGb: 64 }, gpus: [{ vendor: 'nvidia', model: 'RTX 3090', memoryMiB: 24576, resource: 'nvidia.com/gpu', count: 2, runtime: true }] } as ClusterMetadata;
 
 async function deps(known: ClusterMetadata[] = [CLUSTER]): Promise<{ deps: AppDeployDeps; started: { workflowId: string; args: Record<string, unknown> }[] }> {
   const db = await testDatabase();
@@ -121,7 +121,7 @@ describe('a vLLM deploy\'s tool calling, as the database keeps it', () => {
 });
 
 describe('a deploy asking for GPUs, decided by what the machine reported', () => {
-  const DESK: ClusterMetadata = { id: 'machine-desk', name: 'desk', machineId: 'desk', status: 'stopped', capacity: { cpuCores: 16, ramGb: 64, gpuCount: 2, gpuVendor: 'nvidia' }, gpus: [{ vendor: 'nvidia', model: 'RTX 3090', memoryMiB: 24576, count: 2, runtime: true }] } as ClusterMetadata;
+  const DESK: ClusterMetadata = { id: 'machine-desk', name: 'desk', machineId: 'desk', status: 'stopped', capacity: { cpuCores: 16, ramGb: 64, gpuCount: 2, gpuVendor: 'nvidia' }, gpus: [{ vendor: 'nvidia', model: 'RTX 3090', memoryMiB: 24576, resource: 'nvidia.com/gpu', count: 2, runtime: true }] } as ClusterMetadata;
   const onDesk = async () => {
     const made = await deps([DESK]);
     await made.deps.db.infrastructure.saveCluster(DESK);
@@ -139,7 +139,7 @@ describe('a deploy asking for GPUs, decided by what the machine reported', () =>
   it('takes one GPU on the machine, recording the vendor it reported', async () => {
     const { deps: d, started } = await onDesk();
     await startAppDeploy(d, { name: 'small', clusterId: DESK.id, appType: 'vllm', vllmGpuCount: 1 }, 'ann');
-    expect(started.map((run) => [run.args.vllmGpuCount, run.args.vllmGpuVendor])).toEqual([[1, 'nvidia']]);
+    expect(started.map((run) => [run.args.vllmGpuCount, run.args.vllmGpuVendor, run.args.gpuResource])).toEqual([[1, 'nvidia', 'nvidia.com/gpu']]);
   });
 
   it('refuses a GPU app on a cluster not known here, and an app recorded with no type deployed again, recording and starting nothing new', async () => {

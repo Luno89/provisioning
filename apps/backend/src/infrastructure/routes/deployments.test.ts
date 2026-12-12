@@ -312,18 +312,18 @@ describe('changing a deployment', () => {
   it('decides a change to a model server\'s GPUs against what its machine reports, as a deploy is, and syncs only what it allows', async () => {
     const { appService, clusterService, temporalBridge, call } = setup();
     appService.getById.mockResolvedValue(deployment({ appType: 'vllm', vllmGpuCount: 1, clusterId: 'machine-desk' }));
-    clusterService.getById.mockResolvedValue({ id: 'machine-desk', name: 'desk', machineId: 'desk', gpus: [{ vendor: 'nvidia', model: 'RTX 3090', memoryMiB: 24576, count: 2, runtime: true }] } as never);
+    clusterService.getById.mockResolvedValue({ id: 'machine-desk', name: 'desk', machineId: 'desk', gpus: [{ vendor: 'nvidia', model: 'RTX 3090', memoryMiB: 24576, resource: 'nvidia.com/gpu', count: 2, runtime: true }] } as never);
     temporalBridge.updateConfigAndSync.mockResolvedValue(deal('w5'));
     expect((await call('/d1/config', 'PATCH', { vllmGpuCount: 4 })).data).toEqual({ error: 'This app asks for 4 NVIDIA GPUs, and desk has 2 NVIDIA GPUs. Ask for 2 or fewer.' });
     expect((await call('/d1/config', 'PATCH', { vllmGpuCount: 0 })).data).toEqual({ error: 'Say how many GPUs vLLM uses: 1 or more. Koala runs no model on CPU.' });
     expect(temporalBridge.updateConfigAndSync).not.toHaveBeenCalled();
     expect((await call('/d1/config', 'PATCH', { vllmGpuCount: 2 })).status).toBe(202);
-    expect(temporalBridge.updateConfigAndSync).toHaveBeenCalledWith('d1', { vllmGpuCount: 2, vllmGpuVendor: 'nvidia' });
+    expect(temporalBridge.updateConfigAndSync).toHaveBeenCalledWith('d1', { vllmGpuCount: 2, vllmGpuVendor: 'nvidia', gpuResource: 'nvidia.com/gpu' });
   });
 
   it('decides a change to vLLM\'s tool calling by the rules a deploy follows, as the app\'s owner, refusing with why', async () => {
     const { appService, temporalBridge, toolCalling, call } = setup();
-    const app = deployment({ appType: 'vllm', vllmGpuCount: 1, vllmModel: 'Qwen/Qwen3-8B' });
+    const app = deployment({ appType: 'vllm', vllmGpuCount: 1, vllmModel: 'Qwen/Qwen3-8B', gpuResource: 'nvidia.com/gpu' });
     appService.getById.mockResolvedValue(app);
     temporalBridge.updateConfigAndSync.mockResolvedValue(deal('w6'));
     toolCalling.change.calledWith(app, matches((patch: Record<string, unknown>) => patch.vllmToolCallParser === 'made-up'), matches((asking: { ownerId?: string }) => asking.ownerId === PERSON.id)).mockResolvedValue({ problem: 'made-up is not a tool call parser Koala knows' });
@@ -341,7 +341,7 @@ describe('changing a deployment', () => {
 
   it('answers 502 with why when the model\'s chat template cannot be read, never as Temporal being down', async () => {
     const { appService, temporalBridge, toolCalling, call } = setup();
-    appService.getById.mockResolvedValue(deployment({ appType: 'vllm', vllmGpuCount: 1, vllmModel: 'Qwen/Qwen3-8B' }));
+    appService.getById.mockResolvedValue(deployment({ appType: 'vllm', vllmGpuCount: 1, vllmModel: 'Qwen/Qwen3-8B', gpuResource: 'nvidia.com/gpu' }));
     toolCalling.change.mockRejectedValue(new ChatTemplateUnread('Hugging Face did not answer for Qwen/Qwen3-8B\'s chat template: it answered 503'));
     expect(await call('/d1/config', 'PATCH', { vllmModel: 'Qwen/Qwen3-8B' })).toMatchObject({ status: 502, data: { error: 'Hugging Face did not answer for Qwen/Qwen3-8B\'s chat template: it answered 503' } });
     expect(temporalBridge.updateConfigAndSync).not.toHaveBeenCalled();

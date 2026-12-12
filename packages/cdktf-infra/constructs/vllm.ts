@@ -14,6 +14,7 @@ export interface VllmConfig {
   readonly model?: string;
   readonly gpuCount?: number;
   readonly gpuVendor?: 'nvidia' | 'amd';
+  readonly gpuResource?: string | undefined;
   readonly hfToken?: string;
   readonly cachePvc?: string;
   readonly serviceType?: string;
@@ -43,6 +44,8 @@ export class VllmApp extends Construct {
     const gpuCount = config.gpuCount;
     if (!config.gpuVendor) throw new Error(`vLLM on ${gpuCount} GPU${gpuCount === 1 ? '' : 's'} needs to be told their vendor`);
     const gpuVendor = config.gpuVendor;
+    if (!config.gpuResource) throw new Error(`vLLM on ${gpuCount} GPU${gpuCount === 1 ? '' : 's'} needs to be told the resource its device plugin offers them under`);
+    const gpuResource = config.gpuResource;
     const hfToken = config.hfToken || "";
     const cacheHostPath = config.cachePvc
       ? (config.cachePvc.startsWith('/') ? config.cachePvc : `/var/lib/rancher/${config.cachePvc}`)
@@ -60,8 +63,7 @@ export class VllmApp extends Construct {
 
     const imageName = config.image;
 
-    const gpuResourceKey = gpuVendor === 'amd' ? 'amd.com/gpu' : 'nvidia.com/gpu';
-    const gpuResources = { [gpuResourceKey]: String(gpuCount) };
+    const gpuResources = { [gpuResource]: String(gpuCount) };
 
     if (config.toolCallingEnabled && !config.toolCallParser) throw new Error(`vLLM with tool calling on needs a tool call parser for ${modelName}: pick one, or turn tool calling off`);
 

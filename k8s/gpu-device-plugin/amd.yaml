@@ -22,6 +22,7 @@ spec:
       containers:
         - image: rocm/k8s-device-plugin:1.31.0.12@sha256:6437c74f6566e5d11c20c42369fca7194315943aea91f7bd6c98de1b19caf117
           name: amdgpu-dp-cntr
+          command: ["/root/k8s-device-plugin", "-logtostderr=true", "-stderrthreshold=INFO", "--resource_naming_strategy=product"]
           securityContext:
             privileged: true
             capabilities:

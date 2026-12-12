@@ -109,7 +109,7 @@ describe('patching config', () => {
 
   it('turns vLLM\'s tool calling on with the parser its model\'s chat template needs, and refuses it over HTTP for a template with no format Koala knows', async () => {
     const { h, svc } = await mount();
-    svc.appService.getById.mockResolvedValue(deployment({ appType: 'vllm', vllmGpuCount: 1, vllmModel: 'meta-llama/Llama-3.2-3B-Instruct' }) as never);
+    svc.appService.getById.mockResolvedValue(deployment({ appType: 'vllm', vllmGpuCount: 1, vllmModel: 'meta-llama/Llama-3.2-3B-Instruct', gpuResource: 'nvidia.com/gpu' }) as never);
     const on = await axios.patch<unknown>(h.url('/api/deployments/d1/config'), { vllmToolCallingEnabled: true }, ANY_STATUS);
     expect(on.status).toBe(202);
     expect(svc.temporalBridge.updateConfigAndSync).toHaveBeenCalledWith('d1', { vllmToolCallingEnabled: true, vllmToolCallParser: 'llama3_json' });

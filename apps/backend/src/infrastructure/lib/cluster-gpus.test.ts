@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import type { GpuWithoutDriver, MachineGpu } from '@koala/engine-core';
 import { advertisedGpus, gpuAskOf, gpuChangeRefusal, gpuDeployRefusal, gpuPluginState, gpuVendorsOf, runtimeRefused } from './cluster-gpus.js';
 
-const RTX: MachineGpu = { vendor: 'nvidia', model: 'NVIDIA GeForce RTX 3090', memoryMiB: 24576, count: 2, runtime: true };
+const RTX: MachineGpu = { vendor: 'nvidia', model: 'NVIDIA GeForce RTX 3090', memoryMiB: 24576, resource: 'nvidia.com/gpu', count: 2, runtime: true };
+const R9700: MachineGpu = { vendor: 'amd', model: 'AMD Radeon AI PRO R9700', memoryMiB: 32624, resource: 'amd.com/gpu-ai-pro-r9700', count: 1, runtime: true };
+const XTX: MachineGpu = { vendor: 'amd', model: 'AMD Radeon RX 7900 XTX', memoryMiB: 24560, resource: 'amd.com/gpu-rx-7900-xtx', count: 2, runtime: true };
 const desk = (extra: Partial<{ gpus: MachineGpu[]; gpuProblems: string[]; gpusWithoutDriver: GpuWithoutDriver[] }> = {}) => ({ name: 'desk', machineId: 'desk', gpus: [RTX], gpuProblems: [], ...extra });
 
 describe('the GPU vendors a model server runs on', () => {
@@ -28,8 +30,21 @@ describe('the GPUs an app asks for', () => {
 
 describe('a deploy that asks for GPUs, against what the machine says it has', () => {
   it('goes ahead on the vendor the machine has when the request names none, or the one it names', () => {
-    expect(gpuDeployRefusal(desk(), { count: 2 })).toEqual({ vendor: 'nvidia' });
-    expect(gpuDeployRefusal(desk(), { count: 1, vendor: 'nvidia' })).toEqual({ vendor: 'nvidia' });
+    expect(gpuDeployRefusal(desk(), { count: 2 })).toEqual({ vendor: 'nvidia', resource: 'nvidia.com/gpu' });
+    expect(gpuDeployRefusal(desk(), { count: 1, vendor: 'nvidia' })).toEqual({ vendor: 'nvidia', resource: 'nvidia.com/gpu' });
+  });
+
+  it('asks for the resource the device plugin offers the machine\'s cards under, the product\'s own for AMD, so the processor\'s integrated GPU is never what a pod is given', () => {
+    expect(gpuDeployRefusal(desk({ gpus: [R9700] }), { count: 1, vendor: 'amd' })).toEqual({ vendor: 'amd', resource: 'amd.com/gpu-ai-pro-r9700' });
+    expect(gpuDeployRefusal(desk({ gpus: [R9700, XTX] }), { count: 2, vendor: 'amd' })).toEqual({ vendor: 'amd', resource: 'amd.com/gpu-rx-7900-xtx' });
+    expect(gpuDeployRefusal(desk({ gpus: [R9700, XTX] }), { count: 3, vendor: 'amd' }))
+      .toEqual({ refused: 'This app asks for 3 AMD GPUs, and desk\'s AMD GPUs are of different products, 1 × AMD Radeon AI PRO R9700 and 2 × AMD Radeon RX 7900 XTX, and one app is given cards of one product. Ask for 2 or fewer.' });
+  });
+
+  it('is refused until a machine whose agent is from before GPUs carried their resource says it', () => {
+    const { resource: _resource, ...old } = R9700;
+    expect(gpuDeployRefusal(desk({ gpus: [old] }), { count: 1, vendor: 'amd' }))
+      .toEqual({ refused: 'This app asks for 1 AMD GPU, and desk\'s agent is from before a machine said which resource its GPUs are offered to pods under. It updates itself while the machine is idle; deploy again once it has.' });
   });
 
   it('is refused with what to do: a machine that sees no GPU, its driver broken, no toolkit, too few, the wrong vendor, two vendors and none named', () => {
@@ -51,7 +66,7 @@ describe('a deploy that asks for GPUs, against what the machine says it has', ()
     const amd: MachineGpu = { vendor: 'amd', model: 'AMD gfx1100', memoryMiB: 24560, count: 1, runtime: true };
     expect(gpuDeployRefusal(desk({ gpus: [amd], gpusWithoutDriver: [bare] }), { count: 1, vendor: 'nvidia' })).toEqual({ refused: 'This app asks for 1 NVIDIA GPU, and desk has 1 × NVIDIA GA102 [GeForce RTX 3090] whose driver is not installed.' });
     expect(gpuDeployRefusal(desk({ gpusWithoutDriver: [bare] }), { count: 3 })).toEqual({ refused: 'This app asks for 3 NVIDIA GPUs, and desk has 2 NVIDIA GPUs, and 1 × NVIDIA GA102 [GeForce RTX 3090] whose driver is not installed. Ask for 2 or fewer.' });
-    expect(gpuDeployRefusal(desk({ gpusWithoutDriver: [bare] }), { count: 2 })).toEqual({ vendor: 'nvidia' });
+    expect(gpuDeployRefusal(desk({ gpusWithoutDriver: [bare] }), { count: 2 })).toEqual({ vendor: 'nvidia', resource: 'nvidia.com/gpu' });
   });
 
   it('is refused on a cluster that is not a machine\'s, and on a machine whose agent has not said which GPUs it has', () => {
@@ -61,14 +76,18 @@ describe('a deploy that asks for GPUs, against what the machine says it has', ()
 });
 
 describe('an app\'s settings that change the GPUs it runs on', () => {
-  const desk = { name: 'desk', machineId: 'desk', gpus: [{ vendor: 'nvidia' as const, model: 'RTX 3090', memoryMiB: 24576, count: 2, runtime: true }] };
+  const desk = { name: 'desk', machineId: 'desk', gpus: [{ vendor: 'nvidia' as const, model: 'RTX 3090', memoryMiB: 24576, resource: 'nvidia.com/gpu', count: 2, runtime: true }] };
 
   it('are decided as a deploy is, against what the machine reports, and leave other settings alone', () => {
-    expect(gpuChangeRefusal({ appType: 'vllm', vllmGpuCount: 1 }, { vllmGpuCount: 2 }, desk)).toEqual({ vendor: 'nvidia' });
+    expect(gpuChangeRefusal({ appType: 'vllm', vllmGpuCount: 1 }, { vllmGpuCount: 2 }, desk)).toEqual({ vendor: 'nvidia', resource: 'nvidia.com/gpu' });
     expect(gpuChangeRefusal({ appType: 'vllm', vllmGpuCount: 1 }, { vllmGpuCount: 4 }, desk)).toEqual({ refused: 'This app asks for 4 NVIDIA GPUs, and desk has 2 NVIDIA GPUs. Ask for 2 or fewer.' });
     expect(gpuChangeRefusal({ appType: 'tabbyapi', tabbyGpuCount: 1 }, { tabbyGpuCount: 0 }, desk)).toEqual({ refused: 'Say how many GPUs TabbyAPI uses: 1 or more. Koala runs no model on CPU.' });
-    expect(gpuChangeRefusal({ appType: 'vllm', vllmGpuCount: 1 }, { vllmModel: 'Qwen/Qwen3-8B' }, desk)).toBeUndefined();
+    expect(gpuChangeRefusal({ appType: 'vllm', vllmGpuCount: 1, gpuResource: 'nvidia.com/gpu' }, { vllmModel: 'Qwen/Qwen3-8B' }, desk)).toBeUndefined();
     expect(gpuChangeRefusal({ appType: 'vllm', vllmGpuCount: 1 }, { vllmGpuCount: 2 }, undefined)).toEqual({ refused: 'This app asks for GPUs, and its cluster is not known here.' });
+  });
+
+  it('decide the resource of an app deployed before deploys recorded one, whatever else changes, so its stack is applied again asking for it', () => {
+    expect(gpuChangeRefusal({ appType: 'vllm', vllmGpuCount: 1 }, { vllmModel: 'Qwen/Qwen3-8B' }, desk)).toEqual({ vendor: 'nvidia', resource: 'nvidia.com/gpu' });
   });
 });
 
@@ -82,11 +101,11 @@ describe('a machine\'s GPUs, readied', () => {
   });
 
   it('is ready only once the plugin runs its new spec and the node advertises what the app asks, and fails with what to do when it cannot run', () => {
-    expect(gpuPluginState({ vendor: 'nvidia', count: 2 }, 2, { state: 'done' }, 'desk')).toEqual({ state: 'ready' });
-    expect(gpuPluginState({ vendor: 'nvidia', count: 2 }, 2, { state: 'rolling', waiting: 'daemonset/nvidia-device-plugin-daemonset has 0 of 1 updated' }, 'desk'))
+    expect(gpuPluginState({ vendor: 'nvidia', resource: 'nvidia.com/gpu', count: 2 }, 2, { state: 'done' }, 'desk')).toEqual({ state: 'ready' });
+    expect(gpuPluginState({ vendor: 'nvidia', resource: 'nvidia.com/gpu', count: 2 }, 2, { state: 'rolling', waiting: 'daemonset/nvidia-device-plugin-daemonset has 0 of 1 updated' }, 'desk'))
       .toEqual({ state: 'waiting', reason: 'the NVIDIA device plugin is not running its new spec yet: daemonset/nvidia-device-plugin-daemonset has 0 of 1 updated' });
-    expect(gpuPluginState({ vendor: 'nvidia', count: 2 }, 0, { state: 'done' }, 'desk')).toEqual({ state: 'waiting', reason: 'the node advertises 0 of the 2 NVIDIA GPUs asked for so far' });
-    expect(gpuPluginState({ vendor: 'nvidia', count: 2 }, 2, { state: 'hopeless', reason: 'its container keeps crashing' }, 'desk'))
+    expect(gpuPluginState({ vendor: 'nvidia', resource: 'nvidia.com/gpu', count: 2 }, 0, { state: 'done' }, 'desk')).toEqual({ state: 'waiting', reason: 'the node advertises 0 of the 2 NVIDIA GPUs asked for so far, as nvidia.com/gpu' });
+    expect(gpuPluginState({ vendor: 'nvidia', resource: 'nvidia.com/gpu', count: 2 }, 2, { state: 'hopeless', reason: 'its container keeps crashing' }, 'desk'))
       .toEqual({ state: 'failed', reason: 'the NVIDIA device plugin cannot run on desk: its container keeps crashing. Run the command from My Machines again on it, which offers to install NVIDIA\'s CDI support (the NVIDIA Container Toolkit), restart k3s there once it is installed, then deploy again.' });
   });
 

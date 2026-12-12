@@ -13,6 +13,7 @@ export interface VerifyGpuRuntimeArgs {
   clusterId: string;
   reach?: Reach | undefined;
   vendor?: GpuVendor | undefined;
+  resource?: string | undefined;
   count?: number | undefined;
   machine?: string | undefined;
   logFile?: string | undefined;
@@ -30,6 +31,8 @@ const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../.
 export async function VerifyGpuRuntimeActivity(args: VerifyGpuRuntimeArgs, steps: Pick<ClusterSteps, 'access'>): Promise<void> {
   if (!args.count || args.count < 1) throw new GpusCannotRun('the deploy did not say how many GPUs it uses: deploy it again, saying 1 or more. Koala runs no model on CPU.');
   if (!args.vendor) throw new GpusCannotRun('the deploy did not say which GPUs it uses: deploy it again, and Koala takes them from what the machine reports');
+  if (!args.resource) throw new GpusCannotRun('the deploy did not say which resource its GPUs are offered to pods under: deploy it again, and Koala takes it from what the machine reports');
+  const resource = args.resource;
   const reach = handedReach(args);
   const machine = args.machine ?? args.clusterId;
   const plugin = GPU_PLUGINS[args.vendor];
@@ -40,7 +43,7 @@ export async function VerifyGpuRuntimeActivity(args: VerifyGpuRuntimeArgs, steps
   };
 
   await steps.access.apply(reach, await readFile(path.join(REPO, plugin.manifest), 'utf8'));
-  const want = { vendor: args.vendor, count: args.count };
+  const want = { vendor: args.vendor, resource, count: args.count };
   const tries: CrashTries = {};
   const namespace = encodeURIComponent(plugin.namespace);
   const resources: Resource[] = [
@@ -54,7 +57,7 @@ export async function VerifyGpuRuntimeActivity(args: VerifyGpuRuntimeArgs, steps
     const of = (kind: string) => listed.items.filter((item) => item.kind === kind);
     const refused = runtimeRefused({ items: of('Event') });
     const rollout: Rollout = refused ? { state: 'hopeless', reason: refused } : rolloutOfOne({ items: [...of('DaemonSet'), ...of('Pod')] }, `daemonset/${plugin.daemonSet}`, tries);
-    const advertised = advertisedGpus({ items: of('Node') }, plugin.resource);
+    const advertised = advertisedGpus({ items: of('Node') }, resource);
     const state = gpuPluginState(want, advertised, rollout, machine);
     if (state.state === 'ready') return { done: advertised };
     if (state.state === 'failed') {
@@ -71,5 +74,5 @@ export async function VerifyGpuRuntimeActivity(args: VerifyGpuRuntimeArgs, steps
     await noted;
     throw new GpusCannotRun(failed ?? err.message);
   }
-  await note(`${machine} advertises ${advertised} ${plugin.label} GPU${advertised === 1 ? '' : 's'} to the scheduler`);
+  await note(`${machine} advertises ${advertised} ${plugin.label} GPU${advertised === 1 ? '' : 's'} to the scheduler, as ${resource}`);
 }

@@ -246,6 +246,7 @@ export function deploymentsRouter(deps: DeploymentsRouterDeps): Router {
     const gpus = gpuChangeRefusal(current as Record<string, unknown>, patch as Record<string, unknown>, await clusterService.getById(current.clusterId, principalFrom(req)));
     if (gpus && 'refused' in gpus) return res.status(400).json({ error: gpus.refused });
     if (gpus && current.appType === 'vllm') patch.vllmGpuVendor = gpus.vendor;
+    if (gpus) patch.gpuResource = gpus.resource;
     const tools = await toolCalling.change(current, patch, { ownerId: signedInUser(req).id });
     if (tools && 'problem' in tools) return res.status(400).json({ error: tools.problem });
     if (tools) Object.assign(patch, tools);

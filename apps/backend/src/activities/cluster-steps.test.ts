@@ -197,16 +197,16 @@ describe('readying a machine\'s GPUs', () => {
   it('is not ready while the plugin it applied has not rolled out, even though the plugin from before still advertises the GPUs', async () => {
     machine([node(2), plugin(2, 1, 0), running], [node(2), plugin(2, 2, 1), running]);
     const log = logFile();
-    await VerifyGpuRuntimeActivity({ clusterId: 'machine-desk', reach: DESK, vendor: 'nvidia', count: 2, machine: 'desk', logFile: log }, { access });
+    await VerifyGpuRuntimeActivity({ clusterId: 'machine-desk', reach: DESK, vendor: 'nvidia', resource: 'nvidia.com/gpu', count:2, machine: 'desk', logFile: log }, { access });
     expect(readFileSync(log, 'utf8').split('\n').filter(Boolean)).toEqual([
       '[gpus] the NVIDIA device plugin is not running its new spec yet: daemonset/nvidia-device-plugin-daemonset has not seen its new spec',
-      '[gpus] desk advertises 2 NVIDIA GPUs to the scheduler',
+      '[gpus] desk advertises 2 NVIDIA GPUs to the scheduler, as nvidia.com/gpu',
     ]);
   });
 
   it('fails with what to do when k3s there has no NVIDIA runtime for the plugin', async () => {
     machine([node(0), plugin(1, 1, 0), pluginPod({ phase: 'Pending' })], [node(0), plugin(1, 1, 0), pluginPod({ phase: 'Pending' }), { kind: 'Event', metadata: { name: 'x.1', namespace: 'kube-system' }, reason: 'FailedCreatePodSandBox', message: 'failed to get sandbox runtime: no runtime for "nvidia" is configured' }]);
-    await expect(VerifyGpuRuntimeActivity({ clusterId: 'machine-desk', reach: DESK, vendor: 'nvidia', count: 1, machine: 'desk' }, { access }))
+    await expect(VerifyGpuRuntimeActivity({ clusterId: 'machine-desk', reach: DESK, vendor: 'nvidia', resource: 'nvidia.com/gpu', count:1, machine: 'desk' }, { access }))
       .rejects.toThrow(/^the NVIDIA device plugin cannot run on desk: failed to get sandbox runtime: no runtime for "nvidia" is configured\. Run the command from My Machines again on it, .*restart k3s there once it is installed, then deploy again\.$/);
   });
 
@@ -215,8 +215,8 @@ describe('readying a machine\'s GPUs', () => {
     access.apply.mockImplementation(async (target, manifest) => { said.push({ reach: target as Reach, args: ['apply'] }); applied.push(manifest); return ''; });
     machine([node(0), plugin(1, 1, 1), running], [node(1), plugin(1, 1, 1), running], [node(2), plugin(1, 1, 1), running]);
     const log = logFile();
-    await VerifyGpuRuntimeActivity({ clusterId: 'machine-desk', reach: DESK, vendor: 'nvidia', count: 2, machine: 'desk', logFile: log }, { access });
-    expect(readFileSync(log, 'utf8')).toContain('[gpus] desk advertises 2 NVIDIA GPUs to the scheduler');
+    await VerifyGpuRuntimeActivity({ clusterId: 'machine-desk', reach: DESK, vendor: 'nvidia', resource: 'nvidia.com/gpu', count:2, machine: 'desk', logFile: log }, { access });
+    expect(readFileSync(log, 'utf8')).toContain('[gpus] desk advertises 2 NVIDIA GPUs to the scheduler, as nvidia.com/gpu');
     expect(applied[0]).toContain('nvidia-device-plugin-daemonset');
     expect(said.map((call) => call.args[0])).toEqual(['apply', 'watch']);
     expect(said.every((call) => call.reach === DESK)).toBe(true);
@@ -224,7 +224,7 @@ describe('readying a machine\'s GPUs', () => {
 
   it('fails with what to do once the plugin\'s pod has crashed on three tries, and watches only the nodes, the plugin, its pods and their events', async () => {
     const cluster = machine([node(0), plugin(1, 1, 0), crashing(6)], [node(0), plugin(1, 1, 0), crashing(7)], [node(0), plugin(1, 1, 0), crashing(8)], [node(0), plugin(1, 1, 0), crashing(9)]);
-    await expect(VerifyGpuRuntimeActivity({ clusterId: 'machine-desk', reach: DESK, vendor: 'nvidia', count: 1, machine: 'desk' }, { access }))
+    await expect(VerifyGpuRuntimeActivity({ clusterId: 'machine-desk', reach: DESK, vendor: 'nvidia', resource: 'nvidia.com/gpu', count:1, machine: 'desk' }, { access }))
       .rejects.toThrow(/^the NVIDIA device plugin cannot run on desk: .*CrashLoopBackOff.*on 3 tries.*\. Run the command from My Machines again on it, which offers to install NVIDIA's CDI support \(the NVIDIA Container Toolkit\), restart k3s there once it is installed, then deploy again\.$/);
     expect(cluster.listed.sort()).toEqual([
       '/api/v1/namespaces/kube-system/events?fieldSelector=involvedObject.kind%3DPod',
@@ -236,8 +236,29 @@ describe('readying a machine\'s GPUs', () => {
 
   it('fails, saying why, when the cluster refuses to show the GPUs\' state', async () => {
     access.chartCluster.mockReturnValue({ helm: async () => '', kubectl: async () => { throw new Error('Error from server (Forbidden): nodes is forbidden'); }, watch: async () => { throw new Error('a refused list opens no watch'); } });
-    await expect(VerifyGpuRuntimeActivity({ clusterId: 'machine-desk', reach: DESK, vendor: 'nvidia', count: 1, machine: 'desk' }, { access }))
+    await expect(VerifyGpuRuntimeActivity({ clusterId: 'machine-desk', reach: DESK, vendor: 'nvidia', resource: 'nvidia.com/gpu', count:1, machine: 'desk' }, { access }))
       .rejects.toThrow('the NVIDIA GPUs of desk could not be watched: Error from server (Forbidden): nodes is forbidden');
+  });
+
+  it('on AMD applies the plugin naming each product\'s own resource and counts only the resource the deploy asked for, never the integrated GPU\'s', async () => {
+    const applied: string[] = [];
+    access.apply.mockImplementation(async (target, manifest) => { said.push({ reach: target as Reach, args: ['apply'] }); applied.push(manifest); return ''; });
+    const amdNode = (product: number) => ({ kind: 'Node', metadata: { name: 'desk' }, status: { allocatable: { cpu: '32', 'amd.com/gpu': '1', ...(product ? { 'amd.com/gpu-ai-pro-r9700': String(product) } : {}) } } });
+    const amdPlugin = { kind: 'DaemonSet', metadata: { name: 'amdgpu-device-plugin-daemonset', namespace: 'kube-system', generation: 1 }, status: { observedGeneration: 1, desiredNumberScheduled: 1, updatedNumberScheduled: 1, numberAvailable: 1 } };
+    const amdPod = { kind: 'Pod', metadata: { name: 'amdgpu-device-plugin-daemonset-x', namespace: 'kube-system', ownerReferences: [{ kind: 'DaemonSet', name: 'amdgpu-device-plugin-daemonset' }] }, status: { phase: 'Running', containerStatuses: [{ ready: true, restartCount: 0, state: { running: {} } }] } };
+    machine([amdNode(0), amdPlugin, amdPod], [amdNode(1), amdPlugin, amdPod]);
+    const log = logFile();
+    await VerifyGpuRuntimeActivity({ clusterId: 'machine-desk', reach: DESK, vendor: 'amd', resource: 'amd.com/gpu-ai-pro-r9700', count: 1, machine: 'desk', logFile: log }, { access });
+    expect(applied[0]).toContain('--resource_naming_strategy=product');
+    expect(readFileSync(log, 'utf8').split('\n').filter(Boolean)).toEqual([
+      '[gpus] the node advertises 0 of the 1 AMD GPU asked for so far, as amd.com/gpu-ai-pro-r9700',
+      '[gpus] desk advertises 1 AMD GPU to the scheduler, as amd.com/gpu-ai-pro-r9700',
+    ]);
+  });
+
+  it('refuses a deploy that did not say which resource its GPUs are offered under, touching nothing', async () => {
+    await expect(VerifyGpuRuntimeActivity({ clusterId: 'machine-desk', reach: DESK, vendor: 'amd', count: 1 }, { access })).rejects.toThrow('the deploy did not say which resource its GPUs are offered to pods under: deploy it again, and Koala takes it from what the machine reports');
+    expect(access.apply).not.toHaveBeenCalled();
   });
 
   it('refuses a deploy that did not say how many GPUs it uses, touching nothing', async () => {

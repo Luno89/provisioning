@@ -8,9 +8,10 @@ import { AppStackUnknown, appStackOf } from '../lib/deployment-id.js';
 import { modelImageOf, type ModelApp } from '../lib/model-images.js';
 import { resolveTabbyCacheHostPath, resolveVllmCacheHostPath } from '../../models/index.js';
 
-export function servingArgsOf(dep: Pick<DeploymentMetadata, 'appType' | 'tabbyCachePvc' | 'vllmCachePvc' | 'strategy'> & ModelApp): {
+export function servingArgsOf(dep: Pick<DeploymentMetadata, 'appType' | 'tabbyCachePvc' | 'vllmCachePvc' | 'strategy' | 'gpuResource'> & ModelApp): {
   modelCacheHostPath?: string;
   modelImage?: string;
+  gpuResource?: string;
   strategy: string;
 } {
   const modelImage = modelImageOf(dep);
@@ -18,6 +19,7 @@ export function servingArgsOf(dep: Pick<DeploymentMetadata, 'appType' | 'tabbyCa
     ...(dep.appType === 'tabbyapi' ? { modelCacheHostPath: resolveTabbyCacheHostPath(dep.tabbyCachePvc) } : {}),
     ...(dep.appType === 'vllm' ? { modelCacheHostPath: resolveVllmCacheHostPath(dep.vllmCachePvc) } : {}),
     ...(modelImage ? { modelImage } : {}),
+    ...(dep.gpuResource ? { gpuResource: dep.gpuResource } : {}),
     strategy: dep.strategy || 'helm',
   };
 }

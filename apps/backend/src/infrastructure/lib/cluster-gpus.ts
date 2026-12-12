@@ -7,13 +7,12 @@ export interface GpuPlugin {
   daemonSet: string;
   namespace: string;
   selector: string;
-  resource: string;
   label: string;
 }
 
 export const GPU_PLUGINS: Record<GpuVendor, GpuPlugin> = {
-  nvidia: { manifest: 'k8s/gpu-device-plugin/nvidia.yaml', daemonSet: 'nvidia-device-plugin-daemonset', namespace: 'kube-system', selector: 'name=nvidia-device-plugin-ds', resource: 'nvidia.com/gpu', label: GPU_VENDOR_LABELS.nvidia },
-  amd: { manifest: 'k8s/gpu-device-plugin/amd.yaml', daemonSet: 'amdgpu-device-plugin-daemonset', namespace: 'kube-system', selector: 'name=amdgpu-dp-ds', resource: 'amd.com/gpu', label: GPU_VENDOR_LABELS.amd },
+  nvidia: { manifest: 'k8s/gpu-device-plugin/nvidia.yaml', daemonSet: 'nvidia-device-plugin-daemonset', namespace: 'kube-system', selector: 'name=nvidia-device-plugin-ds', label: GPU_VENDOR_LABELS.nvidia },
+  amd: { manifest: 'k8s/gpu-device-plugin/amd.yaml', daemonSet: 'amdgpu-device-plugin-daemonset', namespace: 'kube-system', selector: 'name=amdgpu-dp-ds', label: GPU_VENDOR_LABELS.amd },
 };
 
 const GPU_APPS: Record<string, { countField: string; vendorField?: string; vendor?: GpuVendor; label: string }> = {
@@ -47,7 +46,9 @@ export const GPU_CDI_HINT = 'Run the command from My Machines again on it, which
 
 const plural = (count: number, label?: string) => `${count} ${label ? `${label} ` : ''}GPU${count === 1 ? '' : 's'}`;
 
-export type GpuDecision = { vendor: GpuVendor } | { refused: string };
+export type GpuDecision = { vendor: GpuVendor; resource: string } | { refused: string };
+
+const listed = (items: string[]): string => (items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]!}`);
 
 export function gpuDeployRefusal(cluster: Pick<ClusterMetadata, 'name' | 'machineId' | 'gpus' | 'gpuProblems' | 'gpusWithoutDriver'>, ask: GpuAsk): GpuDecision {
   const asked = plural(ask.count, ask.vendor ? GPU_PLUGINS[ask.vendor].label : undefined);
@@ -81,12 +82,21 @@ export function gpuDeployRefusal(cluster: Pick<ClusterMetadata, 'name' | 'machin
     const bare = withoutDriver(vendor);
     return { refused: `This app asks for ${askedOf}, and ${cluster.name} has ${plural(usable, label)}${bare ? `, and ${bare}` : ''}. Ask for ${usable} or fewer.` };
   }
-  return { vendor };
+  const cards = cluster.gpus.filter((gpu) => gpu.vendor === vendor && gpu.runtime);
+  if (cards.some((gpu) => !gpu.resource)) return { refused: `This app asks for ${askedOf}, and ${cluster.name}'s agent is from before a machine said which resource its GPUs are offered to pods under. It updates itself while the machine is idle; deploy again once it has.` };
+  const products = new Map<string, number>();
+  for (const gpu of cards) products.set(gpu.resource!, (products.get(gpu.resource!) ?? 0) + gpu.count);
+  const [resource, most] = [...products].reduce((best, next) => (next[1] > best[1] ? next : best));
+  if (ask.count > most) {
+    return { refused: `This app asks for ${askedOf}, and ${cluster.name}'s ${label} GPUs are of different products, ${listed(cards.map((gpu) => `${gpu.count} × ${gpu.model}`))}, and one app is given cards of one product. Ask for ${most} or fewer.` };
+  }
+  return { vendor, resource };
 }
 
 export function gpuChangeRefusal(existing: Record<string, unknown>, patch: Record<string, unknown>, cluster: Pick<ClusterMetadata, 'name' | 'machineId' | 'gpus' | 'gpuProblems' | 'gpusWithoutDriver'> | undefined): GpuDecision | undefined {
   const app = GPU_APPS[String(existing.appType ?? '')];
-  if (!app || ![app.countField, app.vendorField].some((field) => field !== undefined && field in patch)) return undefined;
+  if (!app) return undefined;
+  if (existing.gpuResource && ![app.countField, app.vendorField].some((field) => field !== undefined && field in patch)) return undefined;
   const ask = gpuAskOf(String(existing.appType), { ...existing, ...patch });
   if (!ask) return undefined;
   if ('problem' in ask) return { refused: ask.problem };
@@ -107,7 +117,7 @@ export function advertisedGpus(nodes: unknown, resource: string): number {
 
 export type GpuPluginState = { state: 'ready' } | { state: 'waiting'; reason: string } | { state: 'failed'; reason: string };
 
-export function gpuPluginState(want: { vendor: GpuVendor; count: number }, advertised: number, plugin: Rollout, machine: string): GpuPluginState {
+export function gpuPluginState(want: { vendor: GpuVendor; resource: string; count: number }, advertised: number, plugin: Rollout, machine: string): GpuPluginState {
   const label = GPU_PLUGINS[want.vendor].label;
   if (plugin.state === 'hopeless') {
     const fix = want.vendor === 'nvidia' ? ` Run the command from My Machines again on it, which offers to install NVIDIA's CDI support (the NVIDIA Container Toolkit), restart k3s there once it is installed, then deploy again.` : ` Restart k3s on it once the AMD kernel driver is loaded.`;
@@ -115,7 +125,7 @@ export function gpuPluginState(want: { vendor: GpuVendor; count: number }, adver
   }
   if (plugin.state === 'rolling') return { state: 'waiting', reason: `the ${label} device plugin is not running its new spec yet: ${plugin.waiting}` };
   if (advertised >= want.count) return { state: 'ready' };
-  return { state: 'waiting', reason: `the node advertises ${advertised} of the ${plural(want.count, label)} asked for so far` };
+  return { state: 'waiting', reason: `the node advertises ${advertised} of the ${plural(want.count, label)} asked for so far, as ${want.resource}` };
 }
 
 export function runtimeRefused(events: unknown): string | undefined {

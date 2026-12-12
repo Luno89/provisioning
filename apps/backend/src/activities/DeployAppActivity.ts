@@ -68,6 +68,7 @@ export interface DeployAppArgs extends AppSettings {
   deploymentRecordId?: string | undefined;
   modelCacheHostPath?: string | undefined;
   modelImage?: string | undefined;
+  gpuResource?: string | undefined;
   modelPreDownloaded?: boolean | undefined;
   openaiApiBaseUrl?: string | undefined;
   signInBundle?: SignInBundle | undefined;
@@ -298,6 +299,7 @@ export async function DeployAppActivity(args: DeployAppArgs, steps: DeploySteps,
     hfToken: modelHfToken(args),
     modelPreDownloaded: args.modelPreDownloaded === true,
     modelImage: args.modelImage,
+    gpuResource: args.gpuResource,
     serviceType: appServiceType(onPool),
     ...(renderedSpec ? { renderedSpec } : {}),
     ...(bindingsJson ? { bindingsJson } : {}),

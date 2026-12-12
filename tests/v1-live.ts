@@ -121,11 +121,11 @@ async function main(): Promise<void> {
   const browser = await chromium.launch();
   let watching: Watched | undefined;
 
-  const serves = async (served: Served, vendor: GpuVendor): Promise<void> => {
+  const serves = async (served: Served, vendor: GpuVendor, resource: string): Promise<void> => {
     const NAME = served.name;
     const seen = watching!;
     const page = seen.page;
-    const { label, resource } = GPU_PLUGINS[vendor];
+    const { label } = GPU_PLUGINS[vendor];
     const image = modelImageOf({ appType: served.appType, vllmGpuVendor: vendor });
     assert.ok(image, `Koala pins no build of ${served.app}`);
     current = NAME;
@@ -160,8 +160,9 @@ async function main(): Promise<void> {
     assert.ok(images.includes(image), `${served.app} runs ${images.join(', ')}, not the build Koala pins for ${label}, ${image}`);
     console.log(`  it runs the build Koala pins for ${label}: ${image}`);
     const pods = JSON.parse(await devKubectl(running.namespace ?? NAME, 'get', 'pods', '-o', 'json')) as { items: { spec: { containers: { resources?: { limits?: Record<string, string> } }[] } }[] };
-    assert.deepEqual(pods.items.flatMap((pod) => pod.spec.containers.map((container) => container.resources?.limits?.[resource])).filter(Boolean), ['1'], `${served.app}'s pod does not hold exactly the one ${label} GPU asked for`);
-    console.log(`  its pod holds one ${label} GPU`);
+    const held = pods.items.flatMap((pod) => pod.spec.containers.flatMap((container) => Object.entries(container.resources?.limits ?? {}).filter(([name]) => /^(nvidia|amd)\.com\//.test(name))));
+    assert.deepEqual(held, [[resource, '1']], `${served.app}'s pod does not hold exactly the one ${label} GPU asked for, as ${resource}: it holds ${JSON.stringify(held)}`);
+    console.log(`  its pod holds one ${label} GPU, as ${resource}`);
     nothingWentWrong(seen, 'deploying');
 
     const generation = await served.generated(running.namespace ?? NAME);
@@ -299,16 +300,26 @@ async function main(): Promise<void> {
     const [first, ...rest] = servers;
     assert.ok(first, `no model server Koala offers runs on ${GPU_PLUGINS[vendor].label} GPUs`);
 
-    await serves(first, vendor);
+    const cards = reported.filter((gpu) => gpu.vendor === vendor && gpu.runtime);
+    const products = new Map<string, number>();
+    for (const gpu of cards) {
+      assert.ok(gpu.resource, `this computer reports its ${gpu.model} without the resource its device plugin offers it under`);
+      products.set(gpu.resource, (products.get(gpu.resource) ?? 0) + gpu.count);
+    }
+    const [resource] = [...products].reduce((best, next) => (next[1] > best[1] ? next : best));
+    await serves(first, vendor, resource);
 
-    const { label, resource } = GPU_PLUGINS[vendor];
+    const { label } = GPU_PLUGINS[vendor];
     const usable = gpuCountOf(reported, vendor);
-    step(`the machine's node advertises the ${usable} ${label} GPU${usable === 1 ? '' : 's'} it reports to the scheduler, readied by Koala for the first app that asked for one`);
-    const advertised = (JSON.parse(await devKubectlCluster('get', 'nodes', '-o', 'json')) as { items: { status: { allocatable: Record<string, string> } }[] }).items.reduce((sum, node) => sum + Number(node.status.allocatable[resource] ?? 0), 0);
-    assert.equal(advertised, usable, `the machine's node advertises ${advertised} ${label} GPUs to the scheduler, not the ${usable} it reports`);
-    console.log(`  the node advertises ${advertised} ${label} GPU${advertised === 1 ? '' : 's'}`);
+    step(`the machine's node advertises the ${usable} ${label} GPU${usable === 1 ? '' : 's'} it reports to the scheduler, each under the resource it reports, readied by Koala for the first app that asked for one`);
+    const allocatable = (JSON.parse(await devKubectlCluster('get', 'nodes', '-o', 'json')) as { items: { status: { allocatable: Record<string, string> } }[] }).items.map((node) => node.status.allocatable);
+    for (const [product, count] of products) {
+      const advertised = allocatable.reduce((sum, node) => sum + Number(node[product] ?? 0), 0);
+      assert.equal(advertised, count, `the machine's node advertises ${advertised} ${label} GPUs as ${product} to the scheduler, not the ${count} it reports`);
+      console.log(`  the node advertises ${advertised} ${label} GPU${advertised === 1 ? '' : 's'} as ${product}`);
+    }
 
-    for (const served of rest) await serves(served, vendor);
+    for (const served of rest) await serves(served, vendor, resource);
 
     step('Infrastructure shows every section and what needs attention, asking nothing that fails, and none of the mesh only root has');
     await page.goto(`${devKoalaPage}/#/chat`);

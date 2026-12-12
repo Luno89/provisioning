@@ -12,7 +12,7 @@ import { TABBYAPI_IMAGE, VLLM_IMAGE } from '../lib/model-images.js';
 import type { ToolCallParsers } from '../../models/index.js';
 
 const KEY = 'test-key-that-is-at-least-32-characters-long';
-const CLUSTER: ClusterMetadata = { id: 'c1', name: 'shared', machineId: 'shared', status: 'healthy', capacity: { cpuCores: 16, ramGb: 64 }, gpus: [{ vendor: 'nvidia', model: 'NVIDIA GeForce RTX 3090', memoryMiB: 24576, count: 2, runtime: true }], gpuProblems: [] };
+const CLUSTER: ClusterMetadata = { id: 'c1', name: 'shared', machineId: 'shared', status: 'healthy', capacity: { cpuCores: 16, ramGb: 64 }, gpus: [{ vendor: 'nvidia', model: 'NVIDIA GeForce RTX 3090', memoryMiB: 24576, resource: 'nvidia.com/gpu', count: 2, runtime: true }], gpuProblems: [] };
 async function deps(cluster: ClusterMetadata = CLUSTER) {
   const db = memoryDatabase();
   await db.infrastructure.saveCluster(cluster);
@@ -204,13 +204,20 @@ describe('starting a deploy', () => {
 });
 
 describe('a deploy that asks for GPUs', () => {
-  const RTX = { vendor: 'nvidia' as const, model: 'NVIDIA GeForce RTX 3090', memoryMiB: 24576, count: 2, runtime: true };
+  const RTX = { vendor: 'nvidia' as const, model: 'NVIDIA GeForce RTX 3090', memoryMiB: 24576, resource: 'nvidia.com/gpu', count: 2, runtime: true };
   const desk: ClusterMetadata = { ...CLUSTER, gpus: [RTX], gpuProblems: [] };
 
-  it('goes ahead on the machine\'s GPUs, handing the workflow the vendor the machine reports and the count asked', async () => {
+  it('goes ahead on the machine\'s GPUs, handing the workflow the vendor the machine reports, the resource its cards are offered under and the count asked', async () => {
     const { deps: d, started } = await deps(desk);
     await startAppDeploy(d, { name: 'llm', clusterId: 'c1', appType: 'vllm', vllmGpuCount: 2 }, 'ann');
-    expect(started()[0]?.args).toMatchObject({ vllmGpuCount: 2, vllmGpuVendor: 'nvidia' });
+    expect(started()[0]?.args).toMatchObject({ vllmGpuCount: 2, vllmGpuVendor: 'nvidia', gpuResource: 'nvidia.com/gpu' });
+  });
+
+  it('on an AMD machine asks for the card\'s own product resource, never the integrated GPU\'s', async () => {
+    const r9700 = { vendor: 'amd' as const, model: 'AMD Radeon AI PRO R9700', memoryMiB: 32624, resource: 'amd.com/gpu-ai-pro-r9700', count: 1, runtime: true };
+    const { deps: d, started } = await deps({ ...CLUSTER, gpus: [r9700], gpuProblems: [] });
+    await startAppDeploy(d, { name: 'llm', clusterId: 'c1', appType: 'vllm', vllmGpuCount: 1 }, 'ann');
+    expect(started()[0]?.args).toMatchObject({ vllmGpuCount: 1, vllmGpuVendor: 'amd', gpuResource: 'amd.com/gpu-ai-pro-r9700' });
   });
 
   it('is refused with the fix before anything is recorded or started: more GPUs than the machine has, or none said', async () => {

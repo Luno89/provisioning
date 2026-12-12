@@ -29,6 +29,7 @@ export interface AppEnvArgs extends EnvSettings {
   dbTag?: string | undefined;
   modelPreDownloaded?: boolean | undefined;
   modelImage?: string | undefined;
+  gpuResource?: string | undefined;
   hfToken?: string | undefined;
   tabbyModelSizeBytes?: number | undefined;
   openaiApiBaseUrl?: string | undefined;
@@ -133,6 +134,7 @@ export function buildAppEnv(a: AppEnvArgs): Record<string, string> {
     VLLM_MODEL: a.vllmModel || '',
     ...(a.vllmGpuCount !== undefined ? { VLLM_GPU_COUNT: String(a.vllmGpuCount) } : {}),
     VLLM_GPU_VENDOR: a.vllmGpuVendor ?? '',
+    VLLM_GPU_RESOURCE: a.gpuResource ?? '',
     VLLM_CACHE_PVC: a.vllmCachePvc || '',
     VLLM_MODEL_PREDOWNLOADED: a.modelPreDownloaded ? 'true' : 'false',
     MODEL_IMAGE: a.modelImage ?? '',

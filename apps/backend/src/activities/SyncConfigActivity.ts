@@ -25,6 +25,7 @@ export interface SyncConfigArgs extends AppSettings {
   logFile: string;
   modelCacheHostPath?: string | undefined;
   modelImage?: string | undefined;
+  gpuResource?: string | undefined;
   modelPreDownloaded?: boolean | undefined;
   deploymentId?: string | undefined;
   deploymentRecordId?: string | undefined;
@@ -58,6 +59,7 @@ export async function SyncConfigActivity(args: SyncConfigArgs, steps: ClusterSte
     ...envSettingsOf(args),
     modelPreDownloaded: args.modelPreDownloaded === true,
     modelImage: args.modelImage,
+    gpuResource: args.gpuResource,
     hfToken: modelHfToken(args),
     physicalName,
     strategy: args.strategy,

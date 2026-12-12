@@ -24,7 +24,7 @@ async function deployed(given: DeployAppArgs) {
     const gpuApp = args.appType === 'tabbyapi' || args.appType === 'vllm';
     const count = args.appType === 'tabbyapi' ? args.tabbyGpuCount : args.vllmGpuCount;
     if (gpuApp && count !== 0) {
-      await VerifyGpuRuntimeActivity({ clusterId: args.clusterId, reach: args.reach, vendor: args.appType === 'tabbyapi' ? 'nvidia' : args.vllmGpuVendor, count, machine: args.clusterName, logFile: args.logFile });
+      await VerifyGpuRuntimeActivity({ clusterId: args.clusterId, reach: args.reach, vendor: args.appType === 'tabbyapi' ? 'nvidia' : args.vllmGpuVendor, resource: args.gpuResource, count, machine: args.clusterName, logFile: args.logFile });
     }
   } else if (args.appType === 'tabbyapi' && (args.tabbyGpuCount === undefined || args.tabbyGpuCount > 0)) {
     await VerifyGpuRuntimeActivity({ clusterId: args.clusterId, reach: args.reach, vendor: 'nvidia' });

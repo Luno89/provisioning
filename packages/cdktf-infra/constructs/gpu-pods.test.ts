@@ -8,7 +8,7 @@ interface Pod {
   host_ipc?: boolean;
   host_network?: boolean;
   runtime_class_name?: string;
-  container: { args?: string[]; resources: { limits: Record<string, string> }; security_context?: { run_as_group?: string }; liveness_probe?: { tcp_socket?: { port: string }[] }; volume_mount: { name: string; mount_path: string }[] }[];
+  container: { args?: string[]; resources: { limits: Record<string, string>; requests?: Record<string, string> }; security_context?: { run_as_group?: string }; liveness_probe?: { tcp_socket?: { port: string }[] }; volume_mount: { name: string; mount_path: string }[] }[];
   volume: { name: string; empty_dir?: { medium?: string } }[];
 }
 
@@ -37,26 +37,32 @@ describe("TabbyAPI's memory", () => {
 
 describe("a GPU model server's pod", () => {
   it("on AMD keeps its own network and IPC, sharing memory between its workers through its own memory-backed /dev/shm, and may trace", () => {
-    const pod = podOf((scope) => new VllmApp(scope, "app", { image: "vllm/vllm-openai-rocm:v0.32.0", gpuVendor: "amd", gpuCount: 1 }));
+    const pod = podOf((scope) => new VllmApp(scope, "app", { image: "vllm/vllm-openai-rocm:v0.32.0", gpuVendor: "amd", gpuResource: "amd.com/gpu-ai-pro-r9700", gpuCount: 1 }));
     expect(pod.host_network).toBeUndefined();
     expect(pod.host_ipc).toBeUndefined();
     const shm = pod.container[0]?.volume_mount.find((mount) => mount.mount_path === "/dev/shm");
     expect(pod.volume.find((volume) => volume.name === shm?.name)?.empty_dir?.medium).toBe("Memory");
     expect(pod.runtime_class_name).toBeUndefined();
     expect(pod.container[0]?.security_context?.run_as_group).toBe("44");
-    expect(pod.container[0]?.resources.limits["amd.com/gpu"]).toBe("1");
+    expect(pod.container[0]?.resources.limits).toMatchObject({ "amd.com/gpu-ai-pro-r9700": "1" });
+    expect(pod.container[0]?.resources.requests).toMatchObject({ "amd.com/gpu-ai-pro-r9700": "1" });
+    expect(Object.keys(pod.container[0]?.resources.limits ?? {})).not.toContain("amd.com/gpu");
+  });
+
+  it("asks for the GPU resource it is told, the one the device plugin offers the machine's cards under, and is told one", () => {
+    expect(() => podOf((scope) => new VllmApp(scope, "app", { image: "vllm/vllm-openai-rocm:v0.32.0", gpuVendor: "amd", gpuCount: 1 }))).toThrow("vLLM on 1 GPU needs to be told the resource its device plugin offers them under");
   });
 
   it("is given its NVIDIA GPUs through CDI, with no runtime class, and keeps its own network", () => {
-    const pod = podOf((scope) => new VllmApp(scope, "app", { image: "vllm/vllm-openai:v0.32.0", gpuVendor: "nvidia", gpuCount: 2 }));
+    const pod = podOf((scope) => new VllmApp(scope, "app", { image: "vllm/vllm-openai:v0.32.0", gpuVendor: "nvidia", gpuResource: "nvidia.com/gpu", gpuCount: 2 }));
     expect(pod.runtime_class_name).toBeUndefined();
     expect(pod.host_network).toBeUndefined();
     expect(pod.container[0]?.resources.limits["nvidia.com/gpu"]).toBe("2");
   });
 
   it("serves vLLM with only the options its pinned version takes: the device comes from the image, never --device", () => {
-    for (const [vendor, image] of [["nvidia", "vllm/vllm-openai:v0.32.0"], ["amd", "vllm/vllm-openai-rocm:v0.32.0"]] as const) {
-      const serve = podOf((scope) => new VllmApp(scope, "app", { image, gpuVendor: vendor, gpuCount: 2, maxModelLen: 4096, gpuMemUtil: 0.5 })).container[0]?.args?.[0] ?? "";
+    for (const [vendor, image, gpuResource] of [["nvidia", "vllm/vllm-openai:v0.32.0", "nvidia.com/gpu"], ["amd", "vllm/vllm-openai-rocm:v0.32.0", "amd.com/gpu-rx-7900-xtx"]] as const) {
+      const serve = podOf((scope) => new VllmApp(scope, "app", { image, gpuVendor: vendor, gpuResource, gpuCount: 2, maxModelLen: 4096, gpuMemUtil: 0.5 })).container[0]?.args?.[0] ?? "";
       expect(serve).toMatch(/^vllm serve /);
       expect(serve).not.toMatch(/--device\b(?!-)/);
       expect(serve).toContain("--tensor-parallel-size 2");

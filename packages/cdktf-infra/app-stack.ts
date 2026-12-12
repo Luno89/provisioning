@@ -147,6 +147,7 @@ export class AppStack extends TerraformStack {
           model: process.env.VLLM_MODEL,
           gpuCount: gpuCountFrom('VLLM_GPU_COUNT'),
           gpuVendor: gpuVendorFrom('VLLM_GPU_VENDOR'),
+          gpuResource: process.env.VLLM_GPU_RESOURCE || undefined,
           hfToken: process.env.HF_TOKEN || undefined,
           cachePvc: process.env.VLLM_CACHE_PVC,
           image: requiredEnv('MODEL_IMAGE'),

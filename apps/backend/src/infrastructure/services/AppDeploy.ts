@@ -122,6 +122,7 @@ export async function startAppDeploy(deps: AppDeployDeps, config: DeployRequest,
     const decided = gpuDeployRefusal(targetCluster, gpus)
     if ('refused' in decided) throw new CapacityError(decided.refused)
     if (dep.appType === 'vllm') dep.vllmGpuVendor = decided.vendor
+    dep.gpuResource = decided.resource
   }
   if (dep.appType === 'vllm') {
     const tools = await deps.toolCalling.decide(dep, { newApp, ownerId: userId ?? dep.ownerId })

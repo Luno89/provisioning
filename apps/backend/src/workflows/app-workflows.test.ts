@@ -63,6 +63,15 @@ describe('deploying an app that signs its owner in through Koala', () => {
   });
 });
 
+describe('deploying a model server', () => {
+  it('readies the machine\'s GPUs under the resource the deploy decided, so only the cards it was decided on are counted', async () => {
+    temporal.answers.VerifyGpuRuntimeActivity = () => undefined;
+    temporal.answers.DownloadModelActivity = () => ({ status: 'downloaded' });
+    await executeDeployAppWorkflow({ ...DEPLOY, appType: 'vllm', vllmModel: 'org/model', vllmGpuCount: 1, vllmGpuVendor: 'amd', gpuResource: 'amd.com/gpu-ai-pro-r9700' } as DeployAppArgs);
+    expect(argsOf('VerifyGpuRuntimeActivity')).toEqual({ clusterId: 'machine-desk', reach: REACH, vendor: 'amd', resource: 'amd.com/gpu-ai-pro-r9700', count: 1, machine: 'desk', logFile: '/logs/shop.log' });
+  });
+});
+
 describe('syncing an app\'s config', () => {
   it('makes its sign-in again and sets it up in the namespace named from the app when none was recorded', async () => {
     const sync = { name: 'My  Shop!', deploymentRecordId: 'dep-1', clusterId: 'machine-desk', clusterName: 'desk', strategy: 'native', appType: 'odoo', reach: REACH } as unknown as SyncConfigArgs;

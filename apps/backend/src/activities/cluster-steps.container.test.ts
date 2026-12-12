@@ -130,7 +130,7 @@ describe('cluster steps against a real k3s, through ClusterAccess', () => {
 
   it('applies the NVIDIA device plugin on a machine without NVIDIA\'s CDI support, and fails with what to do rather than wait', async () => {
     try {
-      await expect(VerifyGpuRuntimeActivity({ clusterId: DESK.clusterId, reach: DESK, vendor: 'nvidia', count: 1, machine: 'desk' }, steps))
+      await expect(VerifyGpuRuntimeActivity({ clusterId: DESK.clusterId, reach: DESK, vendor: 'nvidia', resource: 'nvidia.com/gpu', count: 1, machine: 'desk' }, steps))
         .rejects.toThrow(/the NVIDIA device plugin cannot run on desk: .*install NVIDIA's CDI support/s);
     } finally {
       await access.kubectl(DESK, ['delete', 'daemonset', 'nvidia-device-plugin-daemonset', '-n', 'kube-system', '--ignore-not-found', '--wait=false']);

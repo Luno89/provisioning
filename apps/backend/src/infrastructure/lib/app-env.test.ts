@@ -65,9 +65,9 @@ describe('the environment a deploy hands its stack', () => {
   });
 
   it('hands over every vLLM setting a deploy asked for, as the stack reads it', () => {
-    const env = buildAppEnv({ ...base, appType: 'vllm', vllmModel: 'org/model', vllmGpuCount: 2, vllmGpuVendor: 'nvidia', vllmCachePvc: 'models', modelPreDownloaded: true, modelImage: 'vllm/vllm-openai:v1', hfToken: 'hf-token', vllmMaxModelLen: 8192, vllmGpuMemUtil: 0.85, vllmExtraArgs: '--seed 1', vllmToolCallingEnabled: true, vllmToolCallParser: 'hermes', vllmServedModelName: 'mine', vllmMaxNumSeqs: 16, vllmDtype: 'bfloat16', vllmEnablePrefixCaching: true });
+    const env = buildAppEnv({ ...base, appType: 'vllm', vllmModel: 'org/model', vllmGpuCount: 2, vllmGpuVendor: 'nvidia', gpuResource: 'nvidia.com/gpu', vllmCachePvc: 'models', modelPreDownloaded: true, modelImage: 'vllm/vllm-openai:v1', hfToken: 'hf-token', vllmMaxModelLen: 8192, vllmGpuMemUtil: 0.85, vllmExtraArgs: '--seed 1', vllmToolCallingEnabled: true, vllmToolCallParser: 'hermes', vllmServedModelName: 'mine', vllmMaxNumSeqs: 16, vllmDtype: 'bfloat16', vllmEnablePrefixCaching: true });
     expect(env).toMatchObject({
-      VLLM_MODEL: 'org/model', VLLM_GPU_COUNT: '2', VLLM_GPU_VENDOR: 'nvidia', VLLM_CACHE_PVC: 'models', VLLM_MODEL_PREDOWNLOADED: 'true', MODEL_IMAGE: 'vllm/vllm-openai:v1', HF_TOKEN: 'hf-token',
+      VLLM_MODEL: 'org/model', VLLM_GPU_COUNT: '2', VLLM_GPU_VENDOR: 'nvidia', VLLM_GPU_RESOURCE: 'nvidia.com/gpu', VLLM_CACHE_PVC: 'models', VLLM_MODEL_PREDOWNLOADED: 'true', MODEL_IMAGE: 'vllm/vllm-openai:v1', HF_TOKEN: 'hf-token',
       VLLM_MAX_MODEL_LEN: '8192', VLLM_GPU_MEM_UTIL: '0.85', VLLM_EXTRA_ARGS: '--seed 1', VLLM_TOOL_CALLING_ENABLED: 'true', VLLM_TOOL_CALL_PARSER: 'hermes', VLLM_SERVED_MODEL_NAME: 'mine',
       VLLM_MAX_NUM_SEQS: '16', VLLM_DTYPE: 'bfloat16', VLLM_ENABLE_PREFIX_CACHING: 'true',
     });
@@ -86,7 +86,7 @@ describe('the environment a deploy hands its stack', () => {
     const env = buildAppEnv(base);
     expect(env).toMatchObject({
       WEB_IMAGE_REPO: '', WEB_IMAGE_TAG: '', DB_IMAGE_REPO: '', DB_IMAGE_TAG: '', VPN_ENABLED: 'false', VPN_PROTOCOL: 'wireguard', VPN_CONFIG: '', VPN_DEDICATED_IP: '',
-      VLLM_MODEL: '', VLLM_GPU_VENDOR: '', VLLM_MODEL_PREDOWNLOADED: 'false', HF_TOKEN: '', VLLM_MAX_MODEL_LEN: '', VLLM_GPU_MEM_UTIL: '', VLLM_TOOL_CALLING_ENABLED: 'false', VLLM_ENABLE_PREFIX_CACHING: 'false',
+      VLLM_MODEL: '', VLLM_GPU_VENDOR: '', VLLM_GPU_RESOURCE: '', VLLM_MODEL_PREDOWNLOADED: 'false', HF_TOKEN: '', VLLM_MAX_MODEL_LEN: '', VLLM_GPU_MEM_UTIL: '', VLLM_TOOL_CALLING_ENABLED: 'false', VLLM_ENABLE_PREFIX_CACHING: 'false',
       TABBYAPI_REASONING: 'false', TABBYAPI_INLINE_MODEL_LOADING: 'false', TABBYAPI_DISABLE_AUTH: 'true', WEBUI_ENABLE_WEB_SEARCH: '', APP_SETTINGS_JSON: '{}', APP_SPEC_JSON: '',
     });
     expect(env).not.toHaveProperty('VLLM_GPU_COUNT');
@@ -123,7 +123,7 @@ describe('the defaults a deploy fills in, held to their exact values', () => {
       'SEARXNG_ENGINES', 'SEARXNG_SECRET_KEY',
       'TABBYAPI_CACHE_MODE', 'TABBYAPI_CACHE_PVC', 'TABBYAPI_CPU_LIMIT', 'TABBYAPI_EXTRA_ENV', 'TABBYAPI_MAX_BATCH_SIZE',
       'TABBYAPI_MAX_SEQ_LEN', 'TABBYAPI_MEMORY_LIMIT', 'TABBYAPI_MODEL', 'TABBYAPI_MODEL_SIZE_BYTES', 'TABBYAPI_REVISION', 'TABBYAPI_SHM_SIZE', 'TABBYAPI_TOOL_FORMAT',
-      'VERDACCIO_STORAGE', 'VERDACCIO_UPSTREAM', 'VLLM_CACHE_PVC', 'VLLM_DTYPE', 'VLLM_EXTRA_ARGS', 'VLLM_GPU_MEM_UTIL', 'VLLM_GPU_VENDOR', 'VLLM_MAX_MODEL_LEN',
+      'VERDACCIO_STORAGE', 'VERDACCIO_UPSTREAM', 'VLLM_CACHE_PVC', 'VLLM_DTYPE', 'VLLM_EXTRA_ARGS', 'VLLM_GPU_MEM_UTIL', 'VLLM_GPU_RESOURCE', 'VLLM_GPU_VENDOR', 'VLLM_MAX_MODEL_LEN',
       'VLLM_MAX_NUM_SEQS', 'VLLM_MODEL', 'VLLM_SERVED_MODEL_NAME', 'VLLM_TOOL_CALL_PARSER', 'VPN_CONFIG', 'VPN_DEDICATED_IP', 'WEBUI_ENABLE_WEB_SEARCH',
       'WEBUI_WEB_SEARCH_API_KEY', 'WEBUI_WEB_SEARCH_ENGINE', 'WEB_IMAGE_REPO', 'WEB_IMAGE_TAG',
     ]);

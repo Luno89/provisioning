@@ -122,6 +122,7 @@ export interface DeploymentMetadata extends AppSettings {
   appType?: string;
   gitappProjectId?: string;
   gitappImageTag?: string;
+  gpuResource?: string;
   namespace?: string;
   status: 'deploying' | 'running' | 'failed' | 'unhealthy' | 'destroying' | 'discovered';
   goneFromCluster?: string;

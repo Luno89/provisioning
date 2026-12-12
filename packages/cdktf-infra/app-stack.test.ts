@@ -35,9 +35,10 @@ describe("an app's stack", () => {
   it("refuses an app type it knows no chart for, naming it", () => {
     expect(() => stackFor({ APP_TYPE: "spreadsheet", DEPLOYMENT_STRATEGY: "helm" })).toThrow("the app stack knows no app type spreadsheet to deploy through a chart");
   });
-  it("gives vLLM the GPUs it is told, of the vendor it is told, on the image it is told", () => {
-    const vllm = JSON.stringify(stackFor({ APP_TYPE: "vllm", VLLM_MODEL: "org/model", VLLM_GPU_COUNT: "2", VLLM_GPU_VENDOR: "amd", MODEL_IMAGE: "vllm/vllm-openai@sha256:abc" }));
-    expect(vllm).toContain('"amd.com/gpu":"2"');
+  it("gives vLLM the GPUs it is told, of the vendor and under the resource it is told, on the image it is told", () => {
+    const vllm = JSON.stringify(stackFor({ APP_TYPE: "vllm", VLLM_MODEL: "org/model", VLLM_GPU_COUNT: "2", VLLM_GPU_VENDOR: "amd", VLLM_GPU_RESOURCE: "amd.com/gpu-rx-7900-xtx", MODEL_IMAGE: "vllm/vllm-openai@sha256:abc" }));
+    expect(vllm).toContain('"amd.com/gpu-rx-7900-xtx":"2"');
+    expect(vllm).not.toContain('"amd.com/gpu":');
     expect(vllm).not.toContain("nvidia.com/gpu");
     expect(vllm).toContain("vllm/vllm-openai@sha256:abc");
   });

@@ -125,8 +125,8 @@ describe("an app's pods run as nothing of Koala's", () => {
   }
 
   it("a model server: no Koala account, no token, nothing privileged, and of the host only the model cache", () => {
-    expect(rightsProblems((scope) => new VllmApp(scope, "app", { image: "vllm/vllm-openai:v0.32.0", gpuVendor: "nvidia", gpuCount: 1, cachePvc: MODEL_CACHE }), MODEL_CACHE)).toEqual([]);
-    expect(rightsProblems((scope) => new VllmApp(scope, "app", { image: "vllm/vllm-openai-rocm:v0.32.0", gpuVendor: "amd", gpuCount: 1, cachePvc: MODEL_CACHE }), MODEL_CACHE)).toEqual([]);
+    expect(rightsProblems((scope) => new VllmApp(scope, "app", { image: "vllm/vllm-openai:v0.32.0", gpuVendor: "nvidia", gpuResource: "nvidia.com/gpu", gpuCount: 1, cachePvc: MODEL_CACHE }), MODEL_CACHE)).toEqual([]);
+    expect(rightsProblems((scope) => new VllmApp(scope, "app", { image: "vllm/vllm-openai-rocm:v0.32.0", gpuVendor: "amd", gpuResource: "amd.com/gpu-ai-pro-r9700", gpuCount: 1, cachePvc: MODEL_CACHE }), MODEL_CACHE)).toEqual([]);
     expect(rightsProblems((scope) => new TabbyApiApp(scope, "app", { image: "ghcr.io/theroyallab/tabbyapi:latest", gpuCount: 1, modelSizeBytes: 20e9, cachePvc: MODEL_CACHE }), MODEL_CACHE)).toEqual([]);
   });
 });
@@ -163,7 +163,7 @@ describe("an app's pods say how much memory and CPU they need, so its machine pl
   }
 
   it("a model server: every container says its memory and CPU", () => {
-    expect(undeclaredMemory((scope) => new VllmApp(scope, "app", { image: "vllm/vllm-openai:v0.32.0", gpuVendor: "nvidia", gpuCount: 1, cachePvc: MODEL_CACHE }))).toEqual([]);
+    expect(undeclaredMemory((scope) => new VllmApp(scope, "app", { image: "vllm/vllm-openai:v0.32.0", gpuVendor: "nvidia", gpuResource: "nvidia.com/gpu", gpuCount: 1, cachePvc: MODEL_CACHE }))).toEqual([]);
     expect(undeclaredMemory((scope) => new TabbyApiApp(scope, "app", { image: "ghcr.io/theroyallab/tabbyapi:latest", gpuCount: 1, modelSizeBytes: 20e9, cachePvc: MODEL_CACHE }))).toEqual([]);
   });
 });
