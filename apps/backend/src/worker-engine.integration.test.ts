@@ -28,6 +28,8 @@ import { mountRouter } from './platform/routes/test-harness.js';
 import { engineRouter } from './engine/routes/engine.js';
 import { ApprovalService } from './engine/services/ApprovalService.js';
 import axios from 'axios';
+import { seedTwoProjects } from './projects/testing/project-world.js';
+import type { AppToDestroy } from './activities/RemoveProjectActivities.js';
 
 const { env, rootKey, placed, db } = await workerWorld();
 const away = 'http://127.0.0.1:1';
@@ -192,6 +194,21 @@ describe('the engine worker, started the way its entry starts it', () => {
     expect(posted.data, 'the person is told the file is not theirs').toEqual({ error: `${theirs.value.id} is not a file you keep` });
     expect((await db.engine.getConversation('owner-1', 'chat-mine'))?.messages, 'no run started in the chat').toEqual([]);
     await stop();
+  });
+
+  it('on an instance plans a deleted project\'s app to be taken down on the machine it runs on, handing that machine over so its cluster starts', async () => {
+    const { worker, activities, running } = await runningOnAnInstance();
+    await seedTwoProjects(db, 'then');
+    await db.infrastructure.saveCluster({ id: 'machine-studio', name: 'studio', machineId: 'studio', status: 'stopped', createdAt: 'then' } as never);
+    await db.infrastructure.saveDeploymentInfo({ id: 'shop-p1-app', name: 'shop-p1', clusterId: 'machine-studio', strategy: 'native', appType: 'gitapp', deploymentId: 'shop-p1-1a2b3c', namespace: 'shop-p1-1a2b3c', ownerId: 'bo', gitappProjectId: 'p1', status: 'running' });
+    const removal = activities as unknown as { RemoveProjectAppsActivity(args: { projectId: string; removalId: string }): Promise<AppToDestroy[]> };
+
+    const planned: AppToDestroy[] = await new MockActivityEnvironment().run(removal.RemoveProjectAppsActivity, { projectId: 'p1', removalId: 'delete-project-p1' });
+
+    expect(planned.map((app) => app.deploymentId)).toEqual(['shop-p1-app']);
+    expect(planned[0]!.args).toMatchObject({ clusterId: 'machine-studio', clusterName: 'studio', deploymentId: 'shop-p1-1a2b3c', machine: { deviceId: 'studio', name: 'studio', leaving: 'shop-p1-app' } });
+    worker.shutdown();
+    await running;
   });
 
   it('is refused by its settings on root, which runs no engine worker', () => {

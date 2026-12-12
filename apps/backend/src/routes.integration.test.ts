@@ -4,7 +4,7 @@ import { testMinioEnv } from './files/testing/real-minio.js';
 import { NO_SERVICE_HOST, TEST_RELEASE, unreachedPlatformServices } from './platform/testing/platform-services.js';
 import axios from 'axios';
 import type { Server as SocketServer } from 'socket.io';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { portToHandOn } from '@koala/engine-core/testing/ports';
@@ -129,6 +129,20 @@ describe('Auth Endpoints & Route Protection Integration', () => {
     for (const path of ['/api/instances/join-tokens', '/api/instances/join', '/api/instances/join?format=env']) {
       expect((await axios.post(getUrl(path), { name: 'luno', token: 'a-join-token' }, { headers: { Cookie: session }, validateStatus: () => true })).status, path).toBe(404);
     }
+  });
+
+  it('hands an instance the chart of a release root keeps, and tells it when root keeps none', async () => {
+    const chart = Buffer.from('the chart of v2026.12.1');
+    await mkdir(join(home, 'data', 'instance-charts'), { recursive: true });
+    await writeFile(join(home, 'data', 'instance-charts', 'v2026.12.1.tgz'), chart);
+
+    const kept = await axios.get<ArrayBuffer>(getUrl('/api/instances/chart/v2026.12.1.tgz'), { responseType: 'arraybuffer', validateStatus: () => true });
+    expect(kept.status).toBe(200);
+    expect(Buffer.from(kept.data)).toEqual(chart);
+
+    const none = await axios.get<{ error: string }>(getUrl('/api/instances/chart/v2026.11.9.tgz'), { validateStatus: () => true });
+    expect(none.status).toBe(404);
+    expect(none.data).toEqual({ error: 'root keeps no chart for that release' });
   });
 
   it('offers exactly the sign-in providers this server is configured for, and no pretend one', async () => {

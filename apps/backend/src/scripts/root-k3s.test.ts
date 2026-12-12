@@ -1,12 +1,19 @@
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
-import { pacedBy, runSteps, type Command } from '@koala/provision';
+import { pacedBy, runSteps, StepFailed, type Command, type CommandRunner } from '@koala/provision';
 import { fakeCommands, memoryReporter } from '@koala/provision/testing';
-import { kubectlThroughClusterAccess, rootK3sIn, rootK3sStep } from './root-k3s.js';
+import { kubectlThroughClusterAccess, rootK3s, rootK3sIn, rootK3sStep } from './root-k3s.js';
 
 const spawned = vi.hoisted(() => ({ runs: [] as Array<{ command: string; args: readonly string[]; kubeconfig: string }> }));
+const local = vi.hoisted(() => ({ given: [] as Array<Readonly<Record<string, string | undefined>>>, commands: undefined as CommandRunner | undefined }));
+
+vi.mock('@koala/provision', async (actual) => ({
+  ...(await actual<typeof import('@koala/provision')>()),
+  localCommands: (env: Readonly<Record<string, string | undefined>>) => { local.given.push(env); return local.commands!; },
+}));
 
 vi.mock('../platform/index.js', async (actual) => ({
   ...(await actual<typeof import('../platform/index.js')>()),
@@ -45,6 +52,27 @@ describe('root\'s k3s, as a step', () => {
     await runSteps([rootK3sStep(rootK3sIn('/opt/nowrinkles'), () => ready)], { commands, probing: { pace: pacedBy(async () => undefined) } }, reporter);
     expect(commands.ran.filter((command) => command.command === 'bash').map((command) => command.args)).toEqual([['/opt/nowrinkles/scripts/cluster.sh', 'create', 'provisioning-lunorica']]);
     expect(reporter.reported.at(-1)).toEqual({ kind: 'done', id: 'k3s' });
+  });
+});
+
+describe('checking root\'s k3s, as an operator runs it on root', () => {
+  it('starts the unit through this checkout\'s cluster.sh with the operator\'s environment, and tells them in their terminal when it fails and why', async () => {
+    const commands = fakeCommands((command: Command) => {
+      if (command.command === 'systemctl' && command.args?.[0] === 'is-active') return { code: 3, stdout: 'inactive\n' };
+      if (command.command === 'bash') return { code: 1, stderr: 'k3s is not installed on this server\n' };
+      return undefined;
+    });
+    local.commands = commands;
+    const env = { PATH: '/usr/bin', HOME: '/root' };
+    let said = '';
+
+    const failure = await rootK3s(env, { write: (text: string) => { said += text; } }).catch((error: unknown) => error);
+
+    expect(failure).toBeInstanceOf(StepFailed);
+    expect(local.given).toEqual([env]);
+    expect(commands.ran.filter((command) => command.command === 'bash').map((command) => command.args)).toEqual([[fileURLToPath(new URL('../../../../scripts/cluster.sh', import.meta.url)), 'create', 'provisioning-lunorica']]);
+    expect(said).toMatch(/\[1\] .*k3s/i);
+    expect(said).toContain('failed:');
   });
 });
 
