@@ -2227,8 +2227,9 @@
     {
       "kind": "image",
       "name": "amd-device-plugin",
-      "version": "1.31.0.10",
-      "source": "docker.io/rocm/k8s-device-plugin:1.31.0.10",
+      "version": "1.31.0.12",
+      "sha256": "6437c74f6566e5d11c20c42369fca7194315943aea91f7bd6c98de1b19caf117",
+      "source": "docker.io/rocm/k8s-device-plugin:1.31.0.12",
       "github": "ROCm/k8s-device-plugin",
       "uses": [
         {
@@ -2236,7 +2237,33 @@
           "pattern": "image: rocm/k8s-device-plugin:([0-9.]+)@"
         }
       ],
-      "released": "2026-04-06T20:25:08Z"
+      "shaUses": [
+        {
+          "file": "k8s/gpu-device-plugin/amd.yaml",
+          "pattern": "image: rocm/k8s-device-plugin:[0-9.]+@sha256:([0-9a-f]{64})"
+        }
+      ],
+      "released": "2026-11-06T18:00:25Z"
+    },
+    {
+      "kind": "data",
+      "name": "amd-device-plugin-amdgpu-ids",
+      "version": "1.31.0.12",
+      "sha256": "382ef0d5282fd8f5c17872c9f3641518d08a93e8c8e12b190e37005d48f3b1fa",
+      "where": "the product table AMD's device plugin names its resources from, /usr/share/libdrm/amdgpu.ids in its pinned image; scripts/amdgpu-ids.mjs copies it into engine-core",
+      "source": "docker.io/rocm/k8s-device-plugin:1.31.0.12",
+      "uses": [
+        {
+          "file": "packages/engine-core/src/amdgpu-ids.ts",
+          "pattern": "AMDGPU_IDS_OF = 'rocm/k8s-device-plugin:([0-9.]+)'"
+        }
+      ],
+      "shaUses": [
+        {
+          "file": "packages/engine-core/src/amdgpu-ids.ts",
+          "pattern": "AMDGPU_IDS_SHA256 = '([0-9a-f]{64})'"
+        }
+      ]
     },
     {
       "kind": "image",

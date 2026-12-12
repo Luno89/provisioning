@@ -1,6 +1,8 @@
+import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { amdDiscreteCards, amdDrmDevice, gfxName, gpuCountOf, gpusWithoutDriver, gpuVendorsOnBus, groupedGpus, nvidiaCards, usableVendors, type KfdNode } from './machine-gpus.js';
-import { R9700, R9700_WITH_RAPHAEL, R9700_WITH_RAPHAEL_LSPCI, RAPHAEL_CPU, RAPHAEL_IGPU } from '../testing/amd-sysfs.js';
+import { AMDGPU_IDS, AMDGPU_IDS_SHA256 } from './amdgpu-ids.js';
+import { amdDiscreteCards, amdDrmDevice, amdPluginResource, amdPluginResources, gfxName, gpuCountOf, gpusWithoutDriver, gpuVendorsOnBus, groupedGpus, nvidiaCards, usableVendors, type KfdNode } from './machine-gpus.js';
+import { PLUGIN_SAYS, PLUGIN_SAYS_FOR_EVERY_PRODUCT_SHA256, R9700, R9700_WITH_RAPHAEL, R9700_WITH_RAPHAEL_LSPCI, RAPHAEL_CPU, RAPHAEL_IGPU } from '../testing/amd-sysfs.js';
 
 const pci = (slot: string, klass: string, vendor: string, device: string, driver?: string): string =>
   [`Slot:\t${slot}`, `Class:\t${klass}`, `Vendor:\t${vendor}`, `Device:\t${device}`, 'Rev:\ta1', ...(driver ? [`Driver:\t${driver}`] : []), 'Module:\tnouveau', 'IOMMUGroup:\t13'].join('\n');
@@ -31,6 +33,25 @@ describe('the GPUs a machine has whose driver is not installed, from lspci', () 
   });
 });
 
+describe('the resource AMD\'s device plugin advertises a card under, named by product as the plugin does from the amdgpu.ids in its pinned image', () => {
+  it('is the table the pins file names, byte for byte', () => {
+    expect(createHash('sha256').update(AMDGPU_IDS).digest('hex')).toBe(AMDGPU_IDS_SHA256);
+  });
+
+  it('names each product as the plugin\'s own naming does, the plugin\'s own answers for its table included', () => {
+    const resources = amdPluginResources(AMDGPU_IDS);
+    expect(resources.size).toBe(744);
+    expect(Object.fromEntries(PLUGIN_SAYS.map(([id]) => [id, resources.get(id)]))).toEqual(Object.fromEntries(PLUGIN_SAYS));
+    const whole = JSON.stringify([...resources].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
+    expect(createHash('sha256').update(whole).digest('hex')).toBe(PLUGIN_SAYS_FOR_EVERY_PRODUCT_SHA256);
+  });
+
+  it('is the product\'s resource for a listed card, and the plugin\'s bare gpu for one its table does not list, such as this computer\'s Raphael', () => {
+    expect(amdPluginResource('0x7551', '0xc0')).toBe('amd.com/gpu-ai-pro-r9700');
+    expect(amdPluginResource('0x164e', '0xc9')).toBe('amd.com/gpu');
+  });
+});
+
 describe('the vendors whose GPUs are on a machine\'s PCI bus, from lspci', () => {
   it('names AMD alone for this computer\'s R9700 and Raphael, whatever driver is installed for another vendor', () => {
     expect(gpuVendorsOnBus(R9700_WITH_RAPHAEL_LSPCI)).toEqual(['amd']);
@@ -48,32 +69,42 @@ const NAVI31: KfdNode = {
   properties: 'cpu_cores_count 0\nsimd_count 192\nlocal_mem_size 0\ngfx_target_version 110000\nvendor_id 4098\ndrm_render_minor 130\n',
   banks: ['heap_type 1\nsize_in_bytes 25753026560\nflags 0\n'],
   device: ['board_info', 'mem_info_vram_total'],
+  ids: { device: '0x744c', revision: '0xc8' },
 };
 
 describe('the GPUs a machine reads for itself', () => {
-  it('takes each NVIDIA card nvidia-smi names, with its memory, and nothing it cannot read', () => {
+  it('takes each NVIDIA card nvidia-smi names, with its memory and the one resource NVIDIA\'s device plugin advertises, and nothing it cannot read', () => {
     expect(nvidiaCards('NVIDIA GeForce RTX 3090, 24576\nNVIDIA GeForce RTX 3090, 24576\n\nbroken line\nNVIDIA A, not a number\n')).toEqual([
-      { vendor: 'nvidia', model: 'NVIDIA GeForce RTX 3090', memoryMiB: 24576 },
-      { vendor: 'nvidia', model: 'NVIDIA GeForce RTX 3090', memoryMiB: 24576 },
+      { vendor: 'nvidia', model: 'NVIDIA GeForce RTX 3090', memoryMiB: 24576, resource: 'nvidia.com/gpu' },
+      { vendor: 'nvidia', model: 'NVIDIA GeForce RTX 3090', memoryMiB: 24576, resource: 'nvidia.com/gpu' },
     ]);
   });
 
-  it('takes the discrete AMD card with the memory its frame-buffer bank states, and leaves out the integrated GPU, which the driver gives no board of its own', () => {
-    expect(amdDiscreteCards(Object.values(R9700_WITH_RAPHAEL))).toEqual({ cards: [{ vendor: 'amd', model: 'AMD gfx1201', memoryMiB: 32624 }], problems: [] });
-    expect(amdDiscreteCards([RAPHAEL_CPU, RAPHAEL_IGPU])).toEqual({ cards: [], problems: [] });
-    expect(amdDiscreteCards([RAPHAEL_CPU, NAVI31])).toEqual({ cards: [{ vendor: 'amd', model: 'AMD gfx1100', memoryMiB: 24560 }], problems: [] });
-    expect(amdDiscreteCards([{ properties: 'cpu_cores_count 4\nsimd_count 8\nvendor_id 4098\ndrm_render_minor 128\n', banks: ['heap_type 1\nsize_in_bytes 1073741824\n'], device: ['board_info'] }])).toEqual({ cards: [], problems: [] });
+  it('takes the discrete AMD card, named as lspci names the card at its PCI address, with the memory its frame-buffer bank states and its product\'s resource, and leaves out the integrated GPU, which the driver gives no board of its own', () => {
+    expect(amdDiscreteCards(Object.values(R9700_WITH_RAPHAEL), R9700_WITH_RAPHAEL_LSPCI)).toEqual({ cards: [{ vendor: 'amd', model: 'AMD Radeon AI PRO R9700', memoryMiB: 32624, resource: 'amd.com/gpu-ai-pro-r9700' }], problems: [] });
+    expect(amdDiscreteCards([RAPHAEL_CPU, RAPHAEL_IGPU], R9700_WITH_RAPHAEL_LSPCI)).toEqual({ cards: [], problems: [] });
+    expect(amdDiscreteCards([RAPHAEL_CPU, NAVI31], '')).toEqual({ cards: [{ vendor: 'amd', model: 'AMD gfx1100', memoryMiB: 24560, resource: 'amd.com/gpu-rx-7900-xtx' }], problems: [] });
+    expect(amdDiscreteCards([{ properties: 'cpu_cores_count 4\nsimd_count 8\nvendor_id 4098\ndrm_render_minor 128\n', banks: ['heap_type 1\nsize_in_bytes 1073741824\n'], device: ['board_info'] }], '')).toEqual({ cards: [], problems: [] });
+  });
+
+  it('names an AMD card by its gfx target when lspci could not be read', () => {
+    expect(amdDiscreteCards(Object.values(R9700_WITH_RAPHAEL), undefined).cards.map((card) => card.model)).toEqual(['AMD gfx1201']);
+  });
+
+  it('says it cannot tell which resource the device plugin advertises a discrete AMD card under when the card\'s PCI ids cannot be read', () => {
+    const { ids: _ids, ...unnamed } = R9700;
+    expect(amdDiscreteCards([unnamed], R9700_WITH_RAPHAEL_LSPCI)).toEqual({ cards: [], problems: ['the AMD GPU gfx1201 states no PCI device and revision Koala can read, so Koala cannot say which resource AMD\'s device plugin offers it to pods under'] });
   });
 
   it('says it cannot tell whether an AMD GPU is discrete when its DRM device cannot be read, rather than leaving it out', () => {
-    expect(amdDiscreteCards([{ properties: R9700.properties, banks: R9700.banks }])).toEqual({
+    expect(amdDiscreteCards([{ properties: R9700.properties, banks: R9700.banks }], R9700_WITH_RAPHAEL_LSPCI)).toEqual({
       cards: [],
       problems: ['the AMD GPU gfx1201 has no DRM device Koala can read at /sys/class/drm/renderD128/device, so Koala cannot tell whether it is a card of its own or the processor\'s integrated GPU'],
     });
   });
 
   it('says it cannot tell how much memory a discrete AMD card has when it states no frame-buffer bank, rather than guessing', () => {
-    expect(amdDiscreteCards([{ ...R9700, banks: [] }])).toEqual({ cards: [], problems: ['the AMD GPU gfx1201 states no memory of its own, so Koala cannot say how much it has'] });
+    expect(amdDiscreteCards([{ ...R9700, banks: [] }], R9700_WITH_RAPHAEL_LSPCI)).toEqual({ cards: [], problems: ['the AMD GPU gfx1201 states no memory of its own, so Koala cannot say how much it has'] });
   });
 
   it('finds the DRM device of an AMD GPU from its render minor, and none for the processor', () => {
@@ -87,12 +118,12 @@ describe('the GPUs a machine reads for itself', () => {
   });
 
   it('groups like cards and counts only those whose runtime is there', () => {
-    const cards = [...nvidiaCards('RTX 3090, 24576\nRTX 3090, 24576\nRTX 4090, 24564'), ...amdDiscreteCards([NAVI31]).cards];
+    const cards = [...nvidiaCards('RTX 3090, 24576\nRTX 3090, 24576\nRTX 4090, 24564'), ...amdDiscreteCards([NAVI31], '').cards];
     const gpus = groupedGpus(cards, (vendor) => vendor === 'amd');
     expect(gpus).toEqual([
-      { vendor: 'nvidia', model: 'RTX 3090', memoryMiB: 24576, count: 2, runtime: false },
-      { vendor: 'nvidia', model: 'RTX 4090', memoryMiB: 24564, count: 1, runtime: false },
-      { vendor: 'amd', model: 'AMD gfx1100', memoryMiB: 24560, count: 1, runtime: true },
+      { vendor: 'nvidia', model: 'RTX 3090', memoryMiB: 24576, resource: 'nvidia.com/gpu', count: 2, runtime: false },
+      { vendor: 'nvidia', model: 'RTX 4090', memoryMiB: 24564, resource: 'nvidia.com/gpu', count: 1, runtime: false },
+      { vendor: 'amd', model: 'AMD gfx1100', memoryMiB: 24560, resource: 'amd.com/gpu-rx-7900-xtx', count: 1, runtime: true },
     ]);
     expect(gpuCountOf(gpus, 'nvidia')).toBe(0);
     expect(gpuCountOf(gpus, 'nvidia', false)).toBe(3);

@@ -9,5 +9,6 @@ export * from './external-agent.js';
 export * from './liveness.js';
 export * from './machine-cluster.js';
 export * from './machine-gpus.js';
+export { AMDGPU_IDS, AMDGPU_IDS_OF } from './amdgpu-ids.js';
 export * from './classified-failures.js';
 export { killOnCancel, stopWorkOf } from './stops-with.js';

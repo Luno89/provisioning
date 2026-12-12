@@ -21,9 +21,16 @@ function sysfs(kfd: Record<string, KfdNode>): { files: Map<string, string>; dirs
     node.banks.forEach((bank, at) => files.set(`${KFD_NODES}/${name}/mem_banks/${at}/properties`, bank));
     const device = amdDrmDevice(node.properties);
     if (device && node.device) dirs.set(device, [...node.device]);
+    if (device && node.ids) {
+      files.set(`${device}/device`, node.ids.device);
+      files.set(`${device}/revision`, node.ids.revision);
+    }
   }
   return { files, dirs };
 }
+
+const THIS_R9700 = { vendor: 'amd', model: 'AMD Radeon AI PRO R9700', memoryMiB: 32624, resource: 'amd.com/gpu-ai-pro-r9700', count: 1, runtime: true };
+const RTX_3090 = { vendor: 'nvidia', model: 'NVIDIA GeForce RTX 3090', memoryMiB: 24576, resource: 'nvidia.com/gpu' };
 
 function probe(opts: { smi?: string | Error; kfd?: Record<string, KfdNode>; kfdUnreadable?: boolean; cdi?: boolean; runtime?: boolean; lspci?: string | Error; platform?: NodeJS.Platform }) {
   const tree = sysfs(opts.kfd ?? {});
@@ -64,7 +71,7 @@ describe('what a machine says about its GPUs', () => {
 
   it('says nothing is wrong when nvidia-smi is left installed and does not answer on a machine with no NVIDIA card, as here after its NVIDIA cards were swapped for an AMD one', async () => {
     expect(await machineGpus(probe({ smi: SMI_FAILED, lspci: R9700_WITH_RAPHAEL_LSPCI, kfd: R9700_WITH_RAPHAEL }))).toEqual({
-      gpus: [{ vendor: 'amd', model: 'AMD gfx1201', memoryMiB: 32624, count: 1, runtime: true }],
+      gpus: [THIS_R9700],
       problems: [],
       withoutDriver: [],
     });
@@ -82,28 +89,38 @@ describe('what a machine says about its GPUs', () => {
   it('leaves the integrated AMD GPU out and keeps the NVIDIA cards, usable once NVIDIA\'s CDI hook and its container runtime are installed', async () => {
     const kfd = { 0: RAPHAEL_CPU, 1: RAPHAEL_IGPU };
     const report = await machineGpus(probe({ smi: 'NVIDIA GeForce RTX 3090, 24576\nNVIDIA GeForce RTX 3090, 24576\n', kfd, cdi: true, runtime: true }));
-    expect(report).toEqual({ gpus: [{ vendor: 'nvidia', model: 'NVIDIA GeForce RTX 3090', memoryMiB: 24576, count: 2, runtime: true }], problems: [], withoutDriver: [] });
+    expect(report).toEqual({ gpus: [{ ...RTX_3090, count: 2, runtime: true }], problems: [], withoutDriver: [] });
   });
 
   it('takes neither NVIDIA\'s CDI hook nor its container runtime alone as a way to give pods the GPUs: pods get them through CDI, and the device plugin runs under the runtime', async () => {
-    const one = [{ vendor: 'nvidia', model: 'NVIDIA GeForce RTX 3090', memoryMiB: 24576, count: 1, runtime: false }];
+    const one = [{ ...RTX_3090, count: 1, runtime: false }];
     expect((await machineGpus(probe({ smi: 'NVIDIA GeForce RTX 3090, 24576\n', runtime: true }))).gpus).toEqual(one);
     expect((await machineGpus(probe({ smi: 'NVIDIA GeForce RTX 3090, 24576\n', cdi: true }))).gpus).toEqual(one);
   });
 
-  it('counts the discrete AMD card, which needs no runtime of its own, with its memory from its bank, and leaves the processor\'s integrated GPU out', async () => {
-    expect(await machineGpus(probe({ kfd: R9700_WITH_RAPHAEL }))).toEqual({ gpus: [{ vendor: 'amd', model: 'AMD gfx1201', memoryMiB: 32624, count: 1, runtime: true }], problems: [], withoutDriver: [] });
+  it('counts the discrete AMD card, which needs no runtime of its own, named as lspci names it, with its memory from its bank and the resource AMD\'s device plugin offers its product under, and leaves the processor\'s integrated GPU out', async () => {
+    expect(await machineGpus(probe({ kfd: R9700_WITH_RAPHAEL, lspci: R9700_WITH_RAPHAEL_LSPCI }))).toEqual({ gpus: [THIS_R9700], problems: [], withoutDriver: [] });
+  });
+
+  it('says it cannot say which resource a discrete AMD card is offered under when its PCI ids cannot be read', async () => {
+    const machine = probe({ kfd: R9700_WITH_RAPHAEL, lspci: R9700_WITH_RAPHAEL_LSPCI });
+    const read = machine.read.getMockImplementation()!;
+    machine.read.mockImplementation(async (path) => {
+      if (path === '/sys/class/drm/renderD128/device/revision') throw new Error(`EACCES: permission denied, open '${path}'`);
+      return read(path);
+    });
+    expect(await machineGpus(machine)).toEqual({ gpus: [], problems: ['the AMD GPU gfx1201 states no PCI device and revision Koala can read, so Koala cannot say which resource AMD\'s device plugin offers it to pods under'], withoutDriver: [] });
   });
 
   it('says which part of the AMD kernel driver\'s GPU list cannot be read, and still counts the cards it can read', async () => {
-    const machine = probe({ kfd: R9700_WITH_RAPHAEL });
+    const machine = probe({ kfd: R9700_WITH_RAPHAEL, lspci: R9700_WITH_RAPHAEL_LSPCI });
     const read = machine.read.getMockImplementation()!;
     machine.read.mockImplementation(async (path) => {
       if (path === `${KFD_NODES}/2/properties` || path === `${KFD_NODES}/0/mem_banks/0/properties`) throw new Error(`EACCES: permission denied, open '${path}'`);
       return read(path);
     });
     expect(await machineGpus(machine)).toEqual({
-      gpus: [{ vendor: 'amd', model: 'AMD gfx1201', memoryMiB: 32624, count: 1, runtime: true }],
+      gpus: [THIS_R9700],
       problems: [
         `the AMD kernel driver lists node 0 but it cannot be read: EACCES: permission denied, open '${KFD_NODES}/0/mem_banks/0/properties'`,
         `the AMD kernel driver lists node 2 but it cannot be read: EACCES: permission denied, open '${KFD_NODES}/2/properties'`,

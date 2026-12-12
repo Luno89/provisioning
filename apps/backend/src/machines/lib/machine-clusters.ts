@@ -15,6 +15,11 @@ export const MOST_GPUS_OF_A_KIND = 64;
 const MOST_PROBLEMS = 8;
 const LONGEST_PROBLEM = 500;
 
+const RESOURCE_OF: Record<GpuVendor, RegExp> = {
+  nvidia: /^nvidia\.com\/[a-z0-9](?:[a-z0-9._-]{0,61}[a-z0-9])?$/,
+  amd: /^amd\.com\/[a-z0-9](?:[a-z0-9._-]{0,61}[a-z0-9])?$/,
+};
+
 const keptGpu = (raw: unknown): MachineGpu | undefined => {
   const gpu = raw as Partial<Record<keyof MachineGpu, unknown>> | undefined;
   if (!gpu || !GPU_VENDORS.includes(gpu.vendor as GpuVendor)) return undefined;
@@ -23,7 +28,9 @@ const keptGpu = (raw: unknown): MachineGpu | undefined => {
   if (!model || typeof memoryMiB !== 'number' || !Number.isInteger(memoryMiB) || memoryMiB <= 0) return undefined;
   if (typeof count !== 'number' || !Number.isInteger(count) || count <= 0 || count > MOST_GPUS_OF_A_KIND) return undefined;
   if (typeof gpu.runtime !== 'boolean') return undefined;
-  return { vendor: gpu.vendor as GpuVendor, model, memoryMiB, count, runtime: gpu.runtime };
+  const vendor = gpu.vendor as GpuVendor;
+  const resource = typeof gpu.resource === 'string' && RESOURCE_OF[vendor].test(gpu.resource) ? gpu.resource : undefined;
+  return { vendor, model, memoryMiB, ...(resource ? { resource } : {}), count, runtime: gpu.runtime };
 };
 
 export const reportedGpus = (raw: unknown): MachineGpu[] | undefined =>

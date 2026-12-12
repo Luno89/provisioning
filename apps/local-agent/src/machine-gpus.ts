@@ -32,7 +32,7 @@ async function nvidiaOf(probe: GpuProbe, pci: Pci | undefined): Promise<Read> {
   }
 }
 
-async function amdOf(probe: GpuProbe): Promise<Read> {
+async function amdOf(probe: GpuProbe, pci: Pci | undefined): Promise<Read> {
   if (!await probe.exists(KFD_NODES)) return { cards: [], problems: [] };
   let nodes: string[];
   try {
@@ -41,7 +41,7 @@ async function amdOf(probe: GpuProbe): Promise<Read> {
     return { cards: [], problems: [`the AMD kernel driver is loaded but its GPU list cannot be read: ${(err as Error).message}`] };
   }
   const read = await Promise.all(nodes.map((node) => kfdNode(probe, node)));
-  const found = amdDiscreteCards(read.flatMap((node) => ('problem' in node ? [] : [node])));
+  const found = amdDiscreteCards(read.flatMap((node) => ('problem' in node ? [] : [node])), pci && 'lspci' in pci ? pci.lspci : undefined);
   return { cards: found.cards, problems: [...read.flatMap((node) => ('problem' in node ? [node.problem] : [])), ...found.problems] };
 }
 
@@ -58,8 +58,14 @@ async function kfdNode(probe: GpuProbe, node: string): Promise<KfdNode | { probl
   }
   const drm = amdDrmDevice(properties);
   const device = drm ? await probe.list(drm).catch(ignore('amdDiscreteCards names a GPU whose DRM device cannot be listed as one Koala cannot tell apart')) : undefined;
-  return device ? { properties, banks, device } : { properties, banks };
+  const ids = drm && device ? await pciIdsOf(probe, drm) : undefined;
+  return { properties, banks, ...(device ? { device } : {}), ...(ids ? { ids } : {}) };
 }
+
+const pciIdsOf = (probe: GpuProbe, drm: string): Promise<{ device: string; revision: string } | undefined> =>
+  Promise.all([probe.read(path.join(drm, 'device')), probe.read(path.join(drm, 'revision'))])
+    .then(([device, revision]) => ({ device, revision }))
+    .catch(ignore('amdDiscreteCards names a card whose PCI ids cannot be read as one whose resource Koala cannot say'));
 
 const CANNOT_TELL = 'so Koala cannot tell whether a GPU here is missing its driver';
 
@@ -82,7 +88,7 @@ const driverlessFrom = (pci: Pci): { withoutDriver: GpuWithoutDriver[] } | { pro
 
 export async function machineGpus(probe: GpuProbe): Promise<GpuReport> {
   const pci = probe.platform === 'linux' ? await pciOf(probe) : undefined;
-  const reads = [await nvidiaOf(probe, pci), await amdOf(probe)];
+  const reads = [await nvidiaOf(probe, pci), await amdOf(probe, pci)];
   const driverless = pci ? driverlessFrom(pci) : { withoutDriver: [] };
   const problems = [...reads.flatMap((read) => read.problems), ...('problem' in driverless ? [driverless.problem] : [])];
   const withoutDriver = 'withoutDriver' in driverless ? driverless.withoutDriver : [];

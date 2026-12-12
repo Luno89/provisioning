@@ -29,6 +29,18 @@ describe('what a machine reports about its cluster', () => {
     ])).toEqual([RTX, { ...RTX, vendor: 'amd', model: 'x'.repeat(120) }]);
   });
 
+  it('keeps the resource a card\'s device plugin offers it under only when it is a resource of its vendor\'s, and keeps a card from an agent from before resources were reported without one', () => {
+    const R9700 = { vendor: 'amd', model: 'AMD Radeon AI PRO R9700', memoryMiB: 32624, count: 1, runtime: true };
+    expect(reportedGpus([
+      { ...RTX, resource: 'nvidia.com/gpu' },
+      { ...R9700, resource: 'amd.com/gpu-ai-pro-r9700' },
+      { ...R9700, resource: 'nvidia.com/gpu' },
+      { ...R9700, resource: 'amd.com/Not A Name' },
+      { ...R9700, resource: `amd.com/${'x'.repeat(64)}` },
+      R9700,
+    ])).toEqual([{ ...RTX, resource: 'nvidia.com/gpu' }, { ...R9700, resource: 'amd.com/gpu-ai-pro-r9700' }, R9700, R9700, R9700, R9700]);
+  });
+
   it('carries how many cores and how much memory the machine has, kept only when both are whole numbers above nothing', () => {
     expect(reportedCluster({ state: 'running', gpus: [RTX], problems: [], capacity: { cpuCores: 16, memoryMiB: 64215 } })).toEqual({ state: 'running', gpus: { gpus: [RTX], problems: [], withoutDriver: [] }, capacity: { cpuCores: 16, memoryMiB: 64215 } });
     expect(reportedCluster({ state: 'stopped', capacity: { cpuCores: 8, memoryMiB: 32000 } })).toEqual({ state: 'stopped', capacity: { cpuCores: 8, memoryMiB: 32000 } });
