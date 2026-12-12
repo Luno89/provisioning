@@ -1,7 +1,7 @@
 import { execFileSync, spawnSync, type SpawnSyncOptionsWithStringEncoding, type SpawnSyncReturns } from 'node:child_process';
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
-import type { RanRange } from './collect.js';
+import type { Ran, RanRange } from './collect.js';
 
 const ROOT = resolve(import.meta.dirname, '..', '..');
 const MARK = /^\++@@([^@]*)@@([^@]*)@@(\d+)@@ /;
@@ -137,6 +137,24 @@ function continued(lines: readonly string[]): number[] {
     if (!line.endsWith('\\')) start = at + 2;
   });
   return startOf;
+}
+
+const UNIT_HEADER = /^#@@([^@]+)@@([^@]+)$/;
+
+export function shellUnitRuns(dir: string, root = ROOT): Ran[] {
+  if (!existsSync(dir)) return [];
+  const runs = new Map<string, Record<string, RanRange[]>>();
+  for (const name of readdirSync(dir).filter((entry) => entry.endsWith('.trace')).sort()) {
+    const trace = join(dir, name);
+    const header = UNIT_HEADER.exec(readFileSync(trace, 'utf8').split('\n', 1)[0] ?? '');
+    if (!header) throw new Error(`${trace} does not start by naming its bats file and the script under test`);
+    const testFile = relative(root, header[1]!);
+    const script = relative(root, header[2]!);
+    const files = runs.get(testFile) ?? {};
+    for (const range of shellRan(trace, root)[script] ?? []) (files[script] ??= []).push(range);
+    runs.set(testFile, files);
+  }
+  return [...runs].map(([testFile, files]) => ({ testFile, files }));
 }
 
 export function shellRan(trace: string, root = ROOT): Record<string, RanRange[]> {

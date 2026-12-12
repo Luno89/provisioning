@@ -1,14 +1,17 @@
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { machineScript } from '@koala/provision';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import type { Ran } from './collect.js';
+import { repoBatsTools, runBats } from '../lib/shell-units.js';
+import { startCollecting, type Ran } from './collect.js';
 import { assemble, type Graph } from './graph.js';
 import { judge, unitsRanBy } from './join.js';
+import { readRan } from './ran-record.js';
 import { shellEnds } from './shell-edges.js';
 import { runAssembled, runScript, scriptExcerpt, shellRan, traceInto, type ShellRun } from './shell-trace.js';
+import { layerOfRun } from './v2.js';
 
 const ROOT = join(import.meta.dirname, '..', '..');
 const SCRIPT = 'tests/coupling/fixture-shell/scripts/report.sh';
@@ -103,6 +106,30 @@ describe('scripts run under tests, traced line by line', () => {
     expect(units(SCRIPT, () => runScript(join(ROOT, SCRIPT), [], { posix: true }))).toEqual(['post 6-10 ran', 'never 11-13 not run']);
     expect(units(TOP, () => ({ command: 'sh', args: ['-c', scriptExcerpt(join(ROOT, TOP), ['fetch'], 'set -eu\nfetch')], env: {} }))).toEqual(['fetch 3-5 ran', '(script) 1-7 not run']);
     expect(units(TOP, () => runScript(join(ROOT, TOP), [], { posix: true }))).toEqual(['fetch 3-5 ran', '(script) 1-7 ran']);
+  });
+});
+
+describe('a script\'s unit tests, run by bats', () => {
+  const BATS = 'tests/coupling/fixture-shell/scripts/tests/decide.bats';
+  const DECIDE = 'tests/coupling/fixture-shell/scripts/decide.sh';
+  const runsIn = (dir: string): Ran[] => readdirSync(dir).filter((name) => name.endsWith('.json')).map((name) => readRan(join(dir, name)));
+
+  it('are each a unit run of their bats file, holding only the lines of the script under test that ran', async () => {
+    const tools = repoBatsTools();
+    if ('missing' in tools) expect.fail(tools.missing);
+    const dir = mkdtempSync(join(tmpdir(), 'shell-units-'));
+    const units = join(dir, 'units');
+    const ran = runBats(tools, join(ROOT, BATS), { ...process.env, COUPLING_SHELL_UNITS: units });
+    expect(ran.results.map((result) => `${result.ok ? 'ok' : 'not ok'} ${result.name}`), ran.stderr).toEqual(['ok a count over the limit is refused, saying so', 'ok a count within the limit is sent']);
+    const collector = await startCollecting({ dir, root: ROOT, keep: () => false, shellUnits: units });
+    await collector.take(join(ROOT, 'tests/coupling/shell-trace.integration.test.ts'));
+    const unit = runsIn(dir).find((one) => one.testFile === BATS);
+    expect(Object.keys(unit?.files ?? {})).toEqual([DECIDE]);
+    expect(layerOfRun(unit!)).toBe('unit');
+    const graph = assemble({ projects: [], root: ROOT, calledFrom: () => true, extraEnds: shellEnds(ROOT, DECIDE) }, []);
+    const by = unitsRanBy(graph, [unit!]);
+    expect(Object.values(graph.units).map((one) => `${one.name} ${by.has(one.id) ? 'ran' : 'not run'}`)).toEqual(['refused_over ran', 'never_run not run']);
+    expect(existsSync(units)).toBe(false);
   });
 });
 
