@@ -128,6 +128,7 @@ export async function buildActivities(settings: EngineWorkerSettings, dependenci
     }).ensure(project),
   });
   const clusterService = new ClusterService(db, clusterAccess, { instanceOwnerId: settings.role.instance?.ownerId });
+  const handOver = (id: string) => clusterService.access.handOver(id);
   const onKoala = onKoalasCluster(clusterAccess, () => clusterAccess.own().clusterId);
   const sandboxKube = createKubeRunner(onKoala);
   const instanceFiles = storedFilesFor({ db, holdOpen: (tx, projectId) => db.projects.holdOpenIn(tx, projectId), minio: tenant.minio, workflows: async () => (await getTemporalClient()).workflow, engineTaskQueue: DEFAULT_ENGINE_TASK_QUEUE, dataDir: settings.dataDir, dependencies });
@@ -219,7 +220,7 @@ export async function buildActivities(settings: EngineWorkerSettings, dependenci
       images: {
         deploy: deployBuiltImage({
           db, client: getTemporalClient, masterKey: keys.data, toolCalling, logDir: path.join(settings.dataDir, 'logs'),
-          clusterById: (id) => clusterService.getByIdUnscoped(id), handOver: (id) => clusterService.access.handOver(id),
+          clusterById: (id) => clusterService.getByIdUnscoped(id), handOver,
         }),
         settled: deploySettledOn(getTemporalClient),
       },
@@ -437,7 +438,7 @@ export async function buildActivities(settings: EngineWorkerSettings, dependenci
   const projectWork = temporalProjectWork(async () => temporal);
   const appTeardown: AppTeardown = {
     clusterById: (id) => clusterService.getByIdUnscoped(id),
-    handOver: (id) => clusterService.access.handOver(id),
+    handOver,
     logFile: () => path.join(settings.dataDir, 'logs', `${Date.now()}-${Math.random().toString(36).slice(2)}-D4.log`),
     taskQueue: DESTROY_QUEUE,
   };
