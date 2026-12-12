@@ -232,7 +232,7 @@ export interface ClusterWorkerSettings extends CommonSettings, WorkerHealth {
   qdrantApiKey: string;
   koala: { ownerId: string; revision: number };
   client: InstanceClient;
-  publicUrl?: string | undefined;
+  publicUrl: string;
 }
 
 export interface EngineWorkerSettings extends CommonSettings, WorkerHealth {
@@ -673,8 +673,8 @@ export function clusterWorkerSettingsFrom(env: Env): ClusterWorkerSettings {
   const ownerId = instance?.ownerId;
   if (config && !ownerId) read.problems.push('the cluster worker asks Koala to set up a cluster for its owner, and this process knows no instance owner (INSTANCE_OWNER_ID)');
   const client = instanceClient(read);
-  const publicUrl = settingIn(read.env, 'PUBLIC_URL');
-  if (!base || !health || !gitea || !infisical || !terraform || !registryPullHost || !podNamespace || !crawl4aiToken || !qdrantApiKey || revision === undefined || !instance || !ownerId || !client) return finish<ClusterWorkerSettings>(read, 'the cluster worker');
+  const publicUrl = urlSetting(read, 'PUBLIC_URL', 'it is the instance\'s own address, which the cluster worker\'s client of root names');
+  if (!base || !health || !gitea || !infisical || !terraform || !registryPullHost || !podNamespace || !crawl4aiToken || !qdrantApiKey || revision === undefined || !instance || !ownerId || !client || !publicUrl) return finish<ClusterWorkerSettings>(read, 'the cluster worker');
   return finish(read, 'the cluster worker', {
     ...base,
     ...health,
@@ -688,7 +688,7 @@ export function clusterWorkerSettingsFrom(env: Env): ClusterWorkerSettings {
     qdrantApiKey,
     koala: { ownerId, revision },
     client,
-    ...(publicUrl ? { publicUrl } : {}),
+    publicUrl,
     machineMetricsUrl: metricsUrl
       ? { url: read.take(() => wholeUrl('MACHINE_METRICS_URL', metricsUrl)) ?? metricsUrl, tokenUrl: rootTokenUrlOf(instance.rootUrl), resource: runResourceOf(instance.id) }
       : { off: 'MACHINE_METRICS_URL is not set (the instance chart sets it from mesh.address and backend.nodePort), so an app on another machine gets no monitoring and is not deployed' },

@@ -174,7 +174,6 @@ export async function buildActivities(settings: EngineWorkerSettings, dependenci
     sessions: new BrowserSessions({ store: db.platform, secret: keys.session, securedFor: () => true }),
     dependency: saidFailures('the engine worker', (line) => logger.warn(`[sign-in] ${line}`)),
   });
-  rootSignIn?.keepRegistering((message) => console.warn(`[sign-in] ${message}`));
   const monitoring = monitoringServiceFor({ db, clusters: clusterService, proxy: sharedClusterProxy(clusterAccess) });
   const runTokens = new RunTokens({ store: db.engine, root: rootSignIn ?? { none: `${engineRole.role} runs no runs of a person, so it holds no run tokens` }, dataKey: keys.data, log: (message) => logger.warn(`[run-tokens] ${message}`), refusals: dependencies });
   const runGrants = new RunGrantService({ store: db.engine, tokens: runTokens, signalRevoked: revokeRunSignal(() => temporal.workflow) });
@@ -212,7 +211,7 @@ export async function buildActivities(settings: EngineWorkerSettings, dependenci
       problem: (ownerId, treeId, agent, modelId) => treeModels.problem(ownerId, treeId, agent, modelId),
     },
     releases: {
-      signIn: releaseSignInOf(workerAppSignIn({ role: settings.role, client: settings.client, publicUrl: settings.publicUrl, db, dataKey: keys.data, dependency: dependencies })),
+      signIn: releaseSignInOf(workerAppSignIn({ role: settings.role, root: rootSignIn, db, dataKey: keys.data, dependency: dependencies })),
       cluster: createSlotCluster({ access: clusterService.access, repo: async () => gitea, registry: () => gitea.registryLogin(), syncVault: syncVaultFromProject(infisical, { mongo: settings.mongo, dataKey: keys.data }), beat: activityBeat }),
       adapters: { [ODOO_RELEASE_ADAPTER.id]: ODOO_RELEASE_ADAPTER },
       releases: { list: (ownerId, projectId) => db.releases.getOdooReleases(ownerId, projectId), save: (release) => db.releases.saveOdooRelease(release) },

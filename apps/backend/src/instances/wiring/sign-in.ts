@@ -16,6 +16,8 @@ import type { BearerSignIn, ClaimSettings } from '../../platform/index.js';
 
 const currentOf = (key: PlatformKeys['session']): string => (typeof key === 'string' ? key : key.current);
 
+const saidOnSignIn = (message: string): void => { console.warn(`[sign-in] ${message}`); };
+
 export function rootProviderFor(deps: { role: RoleConfig; publicUrl: string; keys: Pick<PlatformKeys, 'session' | 'data'>; db: Database; proxied: boolean; reach: InstanceReach; webKeys: IdentityKeyPair; machineTokens: MachineTokens }): RootProvider | undefined {
   if (deps.role.role !== 'root' || !deps.role.signing) return undefined;
   return new RootProvider({
@@ -69,7 +71,7 @@ export function rootWebSignInFor(deps: { publicUrl: string; webKeys: IdentityKey
 export function rootSignInFor(deps: { role: RoleConfig; client: InstanceClient | undefined; keys: Pick<PlatformKeys, 'data'>; db: Database; revocations: AccessRevocations; publicUrl: string } & Pick<RootSignInDeps, 'sessions' | 'dependency'>): RootSignIn | undefined {
   const { role } = deps;
   if (role.role !== 'instance' || !role.instance || !deps.client) return undefined;
-  return new RootSignIn({
+  const signIn = new RootSignIn({
     kind: 'instance',
     clientId: role.instance.id,
     rootUrl: role.instance.rootUrl,
@@ -79,6 +81,8 @@ export function rootSignInFor(deps: { role: RoleConfig; client: InstanceClient |
     registrationCode: deps.client.registrationCode,
     dataKey: deps.keys.data,
   }, { store: deps.db, sessions: deps.sessions, revocations: deps.revocations, dependency: deps.dependency });
+  signIn.keepRegistering(saidOnSignIn);
+  return signIn;
 }
 
 export function runBearersFor(signIn: RootSignIn | undefined, db: Database, claims: ClaimSettings): ((token: string) => Promise<BearerSignIn>) | undefined {
@@ -93,20 +97,27 @@ export function rootTokenOf(signIn: Pick<RootSignIn, 'serviceToken'> | undefined
   return signIn ? () => signIn.serviceToken() : undefined;
 }
 
-export function workerAppSignIn(deps: { role: RoleConfig; client: InstanceClient | undefined; publicUrl: string | undefined; db: Database; dataKey: SecretKey; dependency: DependencyReporter }): AppSignIn | Off {
+export function instanceRootClientFor(deps: { role: RoleConfig; client: InstanceClient | undefined; publicUrl: string }): RootClient | undefined {
   const instance = deps.role.instance;
-  if (!instance) return { off: 'root deploys no apps, so it signs no one in to one' };
-  if (!deps.client) return { off: 'this process holds no client of root, so it cannot register an app\'s sign-in there' };
+  if (deps.role.role !== 'instance' || !instance || !deps.client) return undefined;
   const rootClient = new RootClient({
     kind: 'instance',
     clientId: instance.id,
     rootUrl: instance.rootUrl,
-    publicUrl: deps.publicUrl || instance.rootUrl,
+    publicUrl: deps.publicUrl,
     owner: instance.ownerId,
     keys: deps.client.keys,
     registrationCode: deps.client.registrationCode,
   });
-  return instanceAppSignIn({ rootUrl: instance.rootUrl, instanceId: instance.id, token: rootTokenOf(rootClient), db: deps.db, dataKey: deps.dataKey, dependency: deps.dependency }).signIn;
+  rootClient.keepRegistering(saidOnSignIn);
+  return rootClient;
+}
+
+export function workerAppSignIn(deps: { role: RoleConfig; root: Pick<RootClient, 'serviceToken'> | undefined; db: Database; dataKey: SecretKey; dependency: DependencyReporter }): AppSignIn | Off {
+  const instance = deps.role.instance;
+  if (!instance) return { off: 'root deploys no apps, so it signs no one in to one' };
+  if (!deps.root) return { off: 'this process holds no client of root, so it cannot register an app\'s sign-in there' };
+  return instanceAppSignIn({ rootUrl: instance.rootUrl, instanceId: instance.id, token: rootTokenOf(deps.root), db: deps.db, dataKey: deps.dataKey, dependency: deps.dependency }).signIn;
 }
 
 export function instanceAppSignIn(deps: { rootUrl: string; instanceId: string; token: () => Promise<string>; db: Database; dataKey: SecretKey; dependency: DependencyReporter }): { clients: AppOAuthClients; signIn: AppSignIn } {

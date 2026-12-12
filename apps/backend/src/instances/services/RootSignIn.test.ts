@@ -160,6 +160,13 @@ describe('what an instance does when the sign-in does not go through', () => {
     await expect(world.signIn.register()).rejects.toThrow('root refused this instance\'s registration code (it was used, or a newer one replaced it), and does not know its key: put Koala on your machine again');
   });
 
+  it('asked for a service token while nothing registers it, says so at once rather than waiting on a registration that can never come', async () => {
+    let heard = 'still waiting on a registration nothing makes';
+    void world.signIn.serviceToken().then(() => { heard = 'a token'; }, (err: Error) => { heard = err.message; });
+    await new Promise((done) => setImmediate(done));
+    expect(heard).toBe('nothing registers this instance with root, so it would wait for a service token forever');
+  });
+
   it('stops registering once root refuses it for good, and everything waiting on it hears root\'s refusal', async () => {
     await world.rootDb.instances.oidcTakeRegistration(world.registrationCode);
     const said: string[] = [];

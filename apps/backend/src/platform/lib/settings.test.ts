@@ -235,6 +235,7 @@ describe('the settings each worker reads once, at start', () => {
       url: 'http://100.64.0.7:30320/api/machines/metrics', tokenUrl: 'https://app.koala.dev/oidc/token', resource: 'urn:koala:instance:inst-1',
     });
     expect(problemsOf(() => clusterWorkerSettingsFrom({ ...env, TERRAFORM_STATE: '' }))).toContain('TERRAFORM_STATE is not set: it says where Terraform keeps each stack\'s state, local (in the data folder) or kubernetes (in this pod\'s namespace)');
+    expect(problemsOf(() => clusterWorkerSettingsFrom({ ...env, PUBLIC_URL: '' }))).toContain('PUBLIC_URL is not set: it is the instance\'s own address, which the cluster worker\'s client of root names');
   });
 
   it('gives the cluster worker what Koala\'s own setup applies with: its namespace and Crawl4AI\'s token, and refuses a token the chart never makes', () => {

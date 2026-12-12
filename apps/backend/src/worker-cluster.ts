@@ -22,7 +22,7 @@ import { hostname } from 'node:os';
 import { clusterAccessFrom, InfisicalService, InfrastructureService, koalasClusterId, NO_CLUSTER_OF_ITS_OWN, ownClusterAnswers, ProvisionAsks, SetUpPieces, StateLocks, terraformPlacesFor, type Provisioner } from './infrastructure/index.js';
 import { nodeRunner } from './platform/index.js';
 import { GiteaService, ProjectRepoService } from './projects/index.js';
-import { workerAppSignIn } from './instances/wiring/sign-in.js';
+import { instanceRootClientFor, workerAppSignIn } from './instances/wiring/sign-in.js';
 import { startTelemetry } from '@koala/engine-core/telemetry-sdk';
 import { Context } from '@temporalio/activity';
 import { checkServices } from './platform/wiring/dependencies.js';
@@ -91,7 +91,8 @@ export async function startClusterWorker(settings: ClusterWorkerSettings) {
   const { address } = settings.temporal;
   logger.info(`[ClusterWorker] Starting — taskQueue=${queue}, address=${address}`);
 
-  const appSignIn = workerAppSignIn({ role: settings.role, client: settings.client, publicUrl: settings.publicUrl, db, dataKey, dependency: dependencies });
+  const root = instanceRootClientFor({ role: settings.role, client: settings.client, publicUrl: settings.publicUrl });
+  const appSignIn = workerAppSignIn({ role: settings.role, root, db, dataKey, dependency: dependencies });
   if (isOff(appSignIn)) throw new Error(`the cluster worker cannot start: ${appSignIn.off}`);
 
   const worker = await backendWorkerOnceTemporalAnswers(settings, { tag: '[ClusterWorker]', logger, dependencies }, {

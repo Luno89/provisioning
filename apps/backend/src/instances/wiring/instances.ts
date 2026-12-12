@@ -154,7 +154,6 @@ export async function wireInstances(deps: InstancesWiringDeps): Promise<Instance
     provider.keepDelivering();
   }
   if (signsInThroughRoot(role.role) && deps.signIn && deps.browserSessions) {
-    deps.signIn.keepRegistering((message) => console.warn(`[sign-in] ${message}`));
     app.use('/api/auth', signInRouter({ signIn: deps.signIn, sessions: deps.browserSessions, identity, publicUrl, landing: '/chat' }));
   }
 

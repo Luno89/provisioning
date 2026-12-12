@@ -32,11 +32,20 @@ export class RootClient extends OidcClient {
     }, now);
   }
 
+  private registering = false;
+
+  override register(): Promise<Record<string, unknown> | undefined> {
+    this.registering = true;
+    return super.register();
+  }
+
   keepRegistering(log: (message: string) => void, again: Reopening = reopening()): void {
+    this.registering = true;
     void keepTrying(`root has not registered this ${this.settings.kind} yet`, async () => { await this.register(); }, log, (reason) => this.registrationRefused(reason), again);
   }
 
   async serviceToken(): Promise<string> {
+    if (!this.registering) throw new Error(`nothing registers this ${this.settings.kind} with root, so it would wait for a service token forever`);
     await this.registered;
     return this.token();
   }
