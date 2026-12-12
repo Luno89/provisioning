@@ -36,8 +36,10 @@ say "Emptying root's Temporal and Headscale"
 "${COMPOSE}" -f "${ROOT}/docker-compose.temporal.yml" down -v
 "${COMPOSE}" -f "${ROOT}/docker-compose.headscale.yml" down -v
 
-say "Forgetting what dev wrote for root"
+say "Forgetting what dev wrote for root, and dev's logs"
 rm -rf "${ROOT}/apps/backend/data/dev"
+. "${ROOT}/scripts/dev-logs.sh"
+dev_logs_clear "${ROOT}"
 
 echo ""
 echo "Dev is reset. npm run dev starts it fresh: root, a new owner, this computer joined as their machine, Koala on it."
