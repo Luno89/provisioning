@@ -1,7 +1,7 @@
 import childProcess from 'node:child_process';
 import { syncBuiltinESMExports } from 'node:module';
 import net from 'node:net';
-import { isContainerEndpoint } from '@koala/provision/testing';
+import { isContainerEndpoint } from '@koala/provision/testing/container-endpoints';
 import { answeredByMsw, programOf, targetOf } from '../tiers/guard.js';
 import { beforeEachCall } from '../tiers/keep-real-properties.js';
 import type { Reached } from './collect.js';

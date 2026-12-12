@@ -23,6 +23,10 @@
       "types": "./testing/containers.ts",
       "default": "./testing/containers.ts"
     },
+    "./testing/container-endpoints": {
+      "types": "./testing/container-endpoints.ts",
+      "default": "./testing/container-endpoints.ts"
+    },
     "./testing/ready-since": {
       "types": "./testing/ready-since.ts",
       "default": "./testing/ready-since.ts"
