@@ -3,7 +3,7 @@ import type { Scenario, WorldServer } from './scenario.js';
 import type { CheckScript } from '../../checks/index.js';
 import { seededProcedures } from '../../extensions/seeds.js';
 import { CATCH_ALL_TREE_TYPE, ODOO_TREE_TYPE } from '../../projects/lib/tree-type-seeds.js';
-import { MCP_SERVER_FILES } from '../../projects/lib/project-templates.js';
+import { MCP_SERVER_FILES, ODOO_20_VARS } from '../../projects/lib/project-templates.js';
 import type { WorkspaceDependency } from '@koala/agent-engine';
 
 const NOTHING = { when: {}, reply: { say: 'Nothing to do here.' } };
@@ -822,7 +822,7 @@ const odooModule: Scenario = {
   ] },
   expect: { outcome: 'ok', toolsSucceeded: ['propose_plan'] },
   then: [
-    { name: 'approving the plan', do: { approvePlan: true }, expect: { repository: { of: 'tree', files: [{ path: 'Dockerfile', contains: ['FROM odoo:20'] }, { path: 'CHECKS.md', contains: ['odoo-check'] }, { path: 'deploy/chart/values.yaml', contains: ['live: a'] }] } } },
+    { name: 'approving the plan', do: { approvePlan: true }, expect: { repository: { of: 'tree', files: [{ path: 'Dockerfile', contains: [`FROM ${ODOO_20_VARS.odooImage}`] }, { path: 'CHECKS.md', contains: ['odoo-check'] }, { path: 'deploy/chart/values.yaml', contains: ['live: a'] }] } } },
     { name: 'the tree runs until quiet', do: { runTree: true }, expect: {
       outcome: 'ok',
       leaves: { verified: 1, landed: { 'Probe module': 'merged' } },
