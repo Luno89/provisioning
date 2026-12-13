@@ -475,3 +475,15 @@ Pulling the new image before the upgrade starts and finding the disk stall, then
 
 ## What is left
 Nothing from these two; the rehearsal runs again in the release check on the commit carrying both fixes.
+
+# Audit: release-live.ts again (2026-12-13 04:36 and 04:51 UTC)
+
+## What failed
+- 04:36: stopped by its runner (SIGTERM) a minute in: I had started it beside restore-live, and the two need 56 GB where 36 GB was free; the release packs them into separate rounds for that reason. Not a fault of the code.
+- 04:51: the owner's machine VM, its first look at root, `curl -fsS http://app.koala.internal:3001/api/ready`, answered 401.
+
+## Why
+85a04da72 (2026-12-08) turned the lab machine step's first look at root (`labMachineVm`) from `/api/identity/keys` into `/api/ready`. That step runs against whatever release root runs, and in the rehearsal root runs the release before the candidate (here the stand-in 056505c6a, older than root's ready route), which answers an unknown route with 401. The rehearsal's own waits on that root already ask `/api/identity/keys` for this reason; the shared step did not. It is the third fault from 85a04da72 the VM suites met (root's backend account, the CA read when the rehearsal starts, this).
+
+## Fix
+The step asks `ROOT_REACHED_AT`, `/api/identity/keys`, and a unit test (`tests/lib/lab-root.test.ts`) holds it to a route open to anyone on today's root and on the last release's, read from its tag, so a later change cannot make the step ask what an older root does not answer. Root's readiness is still waited on where it matters (`standUpRoot`, and the rehearsal's own waits on the candidate).

@@ -96,6 +96,8 @@ export async function standUpRoot(label: string, stand: StandUp): Promise<StoodU
   return { ...root, ca, setupCode };
 }
 
+export const ROOT_REACHED_AT = '/api/identity/keys';
+
 export interface LabMachineOptions { memoryMB: number; diskGB: number; address: string; reboots?: boolean; keep: (vm: DisposableVm) => void }
 
 export async function labMachineVm(label: string, root: RootReach, options: LabMachineOptions): Promise<DisposableVm> {
@@ -105,7 +107,7 @@ export async function labMachineVm(label: string, root: RootReach, options: LabM
     `echo '${labHostsLine(LAB_DOMAIN, ROOT_LAN)}' | sudo tee -a /etc/hosts >/dev/null`,
     `printf '%s' '${await sh(root.vm, `sudo cat ${LAB_CA}`)}' | sudo tee /usr/local/share/ca-certificates/koala-lab.crt >/dev/null`,
     'sudo update-ca-certificates >/dev/null',
-    `curl -fsS -o /dev/null ${ROOT_URL}/api/ready`,
+    `curl -fsS -o /dev/null ${ROOT_URL}${ROOT_REACHED_AT}`,
     `curl -fsS -o /dev/null https://mesh.${LAB_DOMAIN}/health`,
   ].join(' && '));
   return vm;
