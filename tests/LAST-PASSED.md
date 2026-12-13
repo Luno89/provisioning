@@ -5,8 +5,8 @@ Written by `tests/lib/run-live.ts`, which every `npm run test:*-live` and `test:
 | Script | Last passed | Last failed |
 |---|---|---|
 | `app-sign-in-live` | 2026-12-03 05:14 | 2026-11-09 16:12 |
-| `browser-live` | 2026-12-12 21:44 | 2026-11-24 18:09 |
-| `checks-live` | 2026-12-10 08:54 | 2026-12-12 22:03 |
+| `browser-live` | 2026-12-12 23:29 | 2026-11-24 18:09 |
+| `checks-live` | 2026-12-12 23:48 | 2026-12-12 22:03 |
 | `files-live` | 2026-11-08 21:59 | 2026-12-03 12:37 |
 | `gpu-live` | 2026-12-03 05:18 | 2026-11-14 02:44 |
 | `hardening-live` | 2026-12-10 13:49 | 2026-12-03 13:04 |
@@ -17,9 +17,9 @@ Written by `tests/lib/run-live.ts`, which every `npm run test:*-live` and `test:
 | `mesh-live` | 2026-12-10 14:20 | 2026-12-08 06:15 |
 | `model-live` | 2026-12-08 04:40 | — |
 | `odoo-customizations-live` | 2026-11-02 06:53 | 2026-12-03 12:00 |
-| `odoo-release-live` | 2026-12-12 22:27 | 2026-12-05 05:57 |
+| `odoo-release-live` | 2026-12-13 00:12 | 2026-12-05 05:57 |
 | `release-live` | 2026-12-08 07:29 | 2026-12-10 15:13 |
 | `restore-live` | 2026-12-10 15:42 | 2026-12-08 07:34 |
 | `root-metrics-live` | 2026-12-10 14:30 | 2026-12-05 15:59 |
 | `routing-live` | 2026-12-10 14:26 | 2026-12-05 21:15 |
-| `v1-live` | 2026-12-12 22:11 | 2026-12-12 11:57 |
+| `v1-live` | 2026-12-12 23:56 | 2026-12-12 11:57 |
