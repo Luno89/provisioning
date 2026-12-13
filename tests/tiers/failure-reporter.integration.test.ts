@@ -8,6 +8,7 @@ import { innerRunEnv } from './inner-run.js';
 
 const CHECKOUT = resolve(import.meta.dirname, '..', '..');
 const FIXTURE = join(import.meta.dirname, 'fixture-fail');
+const UNHANDLED = join(import.meta.dirname, 'fixture-unhandled');
 const aPlace = freshPlaces('failure-reporter-');
 
 describe('the failures a tier records', () => {
@@ -16,6 +17,16 @@ describe('the failures a tier records', () => {
     const ran = await here.run({ command: join(CHECKOUT, 'node_modules', '.bin', 'vitest'), args: ['run'], cwd: FIXTURE, env: innerRunEnv({ KOALA_FAILED_NAMES: file }) });
     expect(ran.code).toBe(1);
     expect(readFileSync(file, 'utf8')).toBe('tests/tiers/fixture-fail/two.fails.ts > a run that fails > fails on what it expected: expected 2 to be 3 // Object.is equality\n');
+  });
+
+  it('name an error no test handled, which fails the run though every test passed, with where it came from', async () => {
+    const names = join(aPlace(), 'failed-names.txt');
+    const failuresFile = join(aPlace(), 'failures.json');
+    const ran = await here.run({ command: join(CHECKOUT, 'node_modules', '.bin', 'vitest'), args: ['run'], cwd: UNHANDLED, env: innerRunEnv({ KOALA_FAILED_NAMES: names, KOALA_GATE_FAILURES: failuresFile }) });
+    expect(ran.code).toBe(1);
+    expect(readFileSync(names, 'utf8')).toBe('an error no test handled, from tests/tiers/fixture-unhandled/passes.leaks.ts: System limit for number of file watchers reached\n');
+    const failures = JSON.parse(readFileSync(failuresFile, 'utf8')) as Failures;
+    expect(failures['tests/tiers/fixture-unhandled/passes.leaks.ts']?.[0]?.why).toBe('an error no test handled, from tests/tiers/fixture-unhandled/passes.leaks.ts: System limit for number of file watchers reached');
   });
 
   it('keep, for each file that failed, when and what each of its failing tests failed on', async () => {
