@@ -1120,4 +1120,14 @@ export const DECISIONS: Decision[] = [
     ],
     reading: 'Ship, the release and npm run gate run every step after one fails, live and VM suites included, and end with one list of every failure (the step, its tests, why) and a non-zero exit; the commit ships or releases only once every step passed. A run stops early only where a failure leaves every later step meaningless (the pinned binaries not fetched, no dev stack for the live suites), and says so.',
   },
+  {
+    id: 'live-suites-continue-on-failure',
+    subject: 'Whether a live suite stops at its first failure',
+    terms: ['continue on failure', 'full list of failures'],
+    words: [
+      { at: '2026-12-13T19:38', text: 'the tests should continue on fialure so that you can gather all the failures and fix them all once' },
+      { at: '2026-12-13T19:39', text: 'are you going to audit all the tests to make sure we get a full list of failures when a suite is run?' },
+    ],
+    reading: 'Every live suite\'s step is independent, a check whose failure leaves the world as the steps after it need, or dependent, one whose failure leaves nothing for them. An independent step that fails is recorded and the suite goes on; a dependent one ends it, naming every step it did not run. The suite ends with every failure in one list and a non-zero exit, and the ledger of failures holds each failed step under a name of its own beside the suite\'s. tests/audits/live-suites-continue.md says which each step is and why.',
+  },
 ];

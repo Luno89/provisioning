@@ -1,17 +1,15 @@
 import assert from 'node:assert/strict';
-import { chromium } from '@playwright/test';
+import { chromium, type Browser } from '@playwright/test';
 import { startModelStandIn, type ModelStandIn } from '../apps/backend/src/models/testing/model-stand-in.js';
 import { nothingWentWrong, reached, seen, watched, type Ended, type Watched } from './lib/watched-page.js';
 import { containerNotRunning } from './lib/dead-states.js';
 import { startSplitStack, type SplitStack } from './lib/split-stack.js';
-
-const step = (message: string) => console.log(`\n▶ ${message}`);
+import { liveSteps } from './lib/live-steps.js';
 
 const stackDown = (stack: SplitStack): Ended => async () =>
   (await containerNotRunning(stack.names.containers.root)) || (await containerNotRunning(stack.names.containers.instance)) || undefined;
 
 async function signsIn(stack: SplitStack, watching: Watched): Promise<void> {
-  step('the owner signs in on root\'s page with their password and lands on their instance, signed in');
   const { page } = watching;
   const down = stackDown(stack);
   const refused: Ended = async () => (await down()) ?? ((await page.getByText(/^Koala could not sign you in/).first().isVisible()) ? (await page.getByText(/^Koala could not sign you in/).first().innerText()) : undefined);
@@ -28,7 +26,6 @@ async function signsIn(stack: SplitStack, watching: Watched): Promise<void> {
 const ANSWER = 'The stand-in heard you and answers through the engine.';
 
 async function chats(stack: SplitStack, watching: Watched, model: ModelStandIn): Promise<void> {
-  step('the owner gives Koala a model through Studio → Models, makes it the default, and Koala answers in a chat');
   const { page } = watching;
   const down = stackDown(stack);
   await (await seen(watching, 'the way to paste a key', page.getByRole('link', { name: 'Or paste a key for any OpenAI-compatible provider' }), down)).click();
@@ -52,7 +49,6 @@ async function chats(stack: SplitStack, watching: Watched, model: ModelStandIn):
 }
 
 async function seesInfrastructure(stack: SplitStack, watching: Watched): Promise<void> {
-  step('Infrastructure shows every section and what needs attention, asking nothing that fails');
   const { page } = watching;
   const down = stackDown(stack);
   await (await seen(watching, 'Infrastructure in the sidebar', page.getByRole('button', { name: 'Infrastructure' }), down)).click();
@@ -67,7 +63,6 @@ async function seesInfrastructure(stack: SplitStack, watching: Watched): Promise
 }
 
 async function settingsThenSignsOut(stack: SplitStack, watching: Watched): Promise<void> {
-  step('Settings shows the account and the instance\'s own settings, and logging out ends the session');
   const { page } = watching;
   const down = stackDown(stack);
   const instance = new URL(stack.instanceUrl).origin;
@@ -93,32 +88,42 @@ async function settingsThenSignsOut(stack: SplitStack, watching: Watched): Promi
 }
 
 async function main(): Promise<void> {
-  step('a root and an instance with its engine worker start in containers from this commit\'s image');
-  const stack = await startSplitStack({ engine: true });
-  console.log(`  root ${stack.rootUrl}, instance ${stack.instanceUrl}`);
-  const model = await startModelStandIn(ANSWER);
-  const browser = await chromium.launch();
+  let stack: SplitStack | undefined;
+  let model: ModelStandIn | undefined;
+  let browser: Browser | undefined;
   let watching: Watched | undefined;
+  const started = () => {
+    if (!stack || !model || !watching) throw new Error('the stack, the model stand-in and the browser were not started');
+    return { stack, model, watching };
+  };
+  const steps = liveSteps('browser-live', {
+    whenFailed: async () => {
+      if (watching) {
+        const shot = `${process.env.BROWSER_LIVE_SHOTS ?? '/tmp'}/browser-live-${Date.now()}.png`;
+        await watching.page.screenshot({ path: shot, fullPage: true }).catch(() => undefined);
+        console.error(`\n── the page at ${watching.page.url()} (screenshot ${shot}) ──\n${(await watching.page.locator('body').innerText().catch(() => '')).slice(0, 2000)}`);
+        console.error(`── what the page reported ──\n${watching.problems.join('\n')}`);
+      }
+      if (stack) for (const side of ['root', 'instance'] as const) console.error(`\n── ${side}'s last lines ──\n${await stack.logs(side, 40)}`);
+    },
+  });
+  steps.dependent('stack-starts', 'a root and an instance with its engine worker start in containers from this commit\'s image', async () => {
+    stack = await startSplitStack({ engine: true });
+    console.log(`  root ${stack.rootUrl}, instance ${stack.instanceUrl}`);
+    model = await startModelStandIn(ANSWER);
+    browser = await chromium.launch();
+    watching = await watched(await browser.newContext());
+  });
+  steps.dependent('signs-in', 'the owner signs in on root\'s page with their password and lands on their instance, signed in', async () => { const s = started(); await signsIn(s.stack, s.watching); });
+  steps.dependent('chats', 'the owner gives Koala a model through Studio → Models, makes it the default, and Koala answers in a chat', async () => { const s = started(); await chats(s.stack, s.watching, s.model); });
+  steps.independent('infrastructure', 'Infrastructure shows every section and what needs attention, asking nothing that fails', async () => { const s = started(); await seesInfrastructure(s.stack, s.watching); });
+  steps.independent('settings-signs-out', 'Settings shows the account and the instance\'s own settings, and logging out ends the session', async () => { const s = started(); await settingsThenSignsOut(s.stack, s.watching); });
   try {
-    const context = await browser.newContext();
-    watching = await watched(context);
-    await signsIn(stack, watching);
-    await chats(stack, watching, model);
-    await seesInfrastructure(stack, watching);
-    await settingsThenSignsOut(stack, watching);
-  } catch (err) {
-    if (watching) {
-      const shot = `${process.env.BROWSER_LIVE_SHOTS ?? '/tmp'}/browser-live-${Date.now()}.png`;
-      await watching.page.screenshot({ path: shot, fullPage: true }).catch(() => undefined);
-      console.error(`\n── the page at ${watching.page.url()} (screenshot ${shot}) ──\n${(await watching.page.locator('body').innerText().catch(() => '')).slice(0, 2000)}`);
-      console.error(`── what the page reported ──\n${watching.problems.join('\n')}`);
-    }
-    for (const side of ['root', 'instance'] as const) console.error(`\n── ${side}'s last lines ──\n${await stack.logs(side, 40)}`);
-    throw err;
+    await steps.run();
   } finally {
-    await browser.close();
-    await model.close();
-    await stack.stop();
+    await browser?.close();
+    await model?.close();
+    await stack?.stop();
   }
   console.log('\nbrowser live — PASS');
 }

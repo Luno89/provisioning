@@ -11,6 +11,7 @@ import { lowerFailures, vmSuiteRefusal } from './gates.js';
 import { startWorld } from '@koala/environments/testing';
 import { afterMeasuredSuite, beforeMeasuredSuite } from '../coupling/live.js';
 import { holdLiveRun } from '../tiers/live-hold.js';
+import { failedRunEntries, stepFailuresIn } from './live-steps.js';
 
 type Record = { passed?: string; failed?: string };
 type Ledger = { [script: string]: Record };
@@ -94,7 +95,7 @@ async function main(script: string): Promise<void> {
     for (const entry of readdirSync(folder, { withFileTypes: true })) if (entry.isDirectory()) rmSync(path.join(folder, entry.name), { recursive: true, force: true });
   } else {
     await keepRunningVms(vmFolderOf(process.env, DISK_TESTS), folder, undefined, secretsOf(process.env)).catch((err: unknown) => { console.error(`what the VMs still running said could not all be kept: ${err instanceof Error ? err.message : String(err)}`); });
-    recordFailure(`tests/${script}.ts`, `${outcome.outcome}: ${outcome.why}; kept in ${folder}`);
+    for (const entry of failedRunEntries(script, folder, outcome, stepFailuresIn(folder))) recordFailure(entry.name, entry.why);
     console.error(`this run is ${outcome.outcome}; what it said and each VM's serial log, journal and pod events are kept in ${folder}`);
   }
   const exitCode = exitCodeOf(outcome, ended.code);

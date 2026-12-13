@@ -5,6 +5,7 @@ import { devKoalaApi, devKoalaDatabase, devOwner } from './lib/dev-stack.js';
 import { madeHere } from './lib/made-here.js';
 import { whereItFailed } from './lib/where-it-failed.js';
 import { keepTimings, type Timed } from './lib/timings.js';
+import { liveSteps } from './lib/live-steps.js';
 
 const BASE = process.env.CHECKS_LIVE_URL ?? `${devKoalaApi}/api`;
 const ONLY = (process.env.CHECKS_LIVE_SCENARIOS ?? 'executor-reads-what-is-there,executor-does-one-task,builder-reads-before-changing,research-writes-its-findings,koala-fans-research-out,judge-checks-then-records-its-verdict,delivery-plans-and-delivers').split(',');
@@ -28,8 +29,14 @@ async function main(): Promise<void> {
   ];
   for (const kind of owners) await kind.before();
 
+  let results: Result[] | undefined;
+  const ran = (): Result[] => {
+    if (!results) throw new Error('the scenarios never ran to their end, so there are no results to check');
+    return results;
+  };
+  const steps = liveSteps('checks-live');
   try {
-    console.log(`[1] ${ONLY.length} scenarios run on the check runner, each a run of its own${TOGETHER > 1 ? `, ${TOGETHER} at a time, the next starting as one ends` : ''}`);
+    steps.dependent('scenarios-run', `[1] ${ONLY.length} scenarios run on the check runner, each a run of its own${TOGETHER > 1 ? `, ${TOGETHER} at a time, the next starting as one ends` : ''}`, async () => {
     type Run = { state: string; running?: string; finished: number; results: Result[]; error?: string };
     const waiting = [...ONLY];
     const live = new Map<string, { scenario: string; at: number }>();
@@ -66,6 +73,7 @@ async function main(): Promise<void> {
       keepTimings(timingsFile, timed.filter((row) => passedIds.has(row.name)));
     }
     const run = { results: [...runs.values()].flatMap((entry) => entry.results) };
+    results = run.results;
     for (const result of run.results) {
       console.log(`\n    ${result.passed ? 'PASS' : 'FAIL'} ${result.scenarioId} (${result.outcome}${result.reason ? `: ${result.reason.slice(0, 160)}` : ''}) run ${result.runId}`);
       for (const check of result.checks) console.log(`      ${check.passed ? '✓' : '✗'} ${check.what} — ${check.detail.slice(0, 200)}`);
@@ -84,11 +92,16 @@ async function main(): Promise<void> {
       }
       writeFileSync(keptIn, `${JSON.stringify(opened)}\n`);
     }
+    });
+    steps.independent('every-check-passes', 'every scenario has a real run, and every check passes', async () => {
+    const run = { results: ran() };
     assert.deepEqual(run.results.map((result) => result.scenarioId).sort(), [...ONLY].sort(), 'not every scenario has a result');
     assert.deepEqual(run.results.filter((result) => !result.runId).map((result) => `${result.scenarioId}: ${result.error}`), [], 'a scenario never got a real run');
     assert.deepEqual(run.results.filter((result) => !result.passed).map((result) => result.scenarioId), [], 'every check has to pass');
+    });
 
-    console.log('\n[3] the person can still open every run, and no space is left behind');
+    steps.independent('runs-open-no-space-left', '[3] the person can still open every run, and no space is left behind', async () => {
+    const run = { results: ran() };
     for (const result of run.results) {
       for (const runId of result.attempts ? result.attempts.map((attempt) => attempt.runId) : [result.runId]) {
         const traces = (await http.get(`/engine/runs/${runId}/traces`)).data.traces as unknown[];
@@ -100,7 +113,9 @@ async function main(): Promise<void> {
     assert.equal(spacesAfter.length, spacesBefore, `spaces were left behind: ${spacesAfter.map((entry) => entry.id).join(', ')}`);
     for (const kind of owners) await kind.untouched();
     console.log('    every account, conversation, project and app of the owner\'s from before is still there');
-    console.log(`checks live — PASS (${run.results.filter((result) => result.passed).length} of ${run.results.length} scenarios passed on the model)`);
+    });
+    await steps.run();
+    console.log(`checks live — PASS (${ran().filter((result) => result.passed).length} of ${ran().length} scenarios passed on the model)`);
   } finally {
     await db.close();
   }

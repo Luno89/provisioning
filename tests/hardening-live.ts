@@ -26,6 +26,7 @@ import { caddyContainer, caddyContainerStep } from '@koala/environments/caddy';
 import { testCaddyPlace } from '@koala/environments/testing';
 import { localCommands, removeSteps, runSteps } from '@koala/provision';
 import { memoryReporter } from '@koala/provision/testing';
+import { liveSteps, type LiveSteps } from './lib/live-steps.js';
 
 const REPO = fileURLToPath(new URL('..', import.meta.url));
 const STAMP = Date.now().toString(36);
@@ -35,7 +36,6 @@ const DOMAIN = 'people.localhost';
 const NAMES = { network: `nw-hardening-${STAMP}`, echo: `nw-hardening-echo-${STAMP}`, caddy: `nw-hardening-caddy-${STAMP}`, visitor: `nw-hardening-visitor-${STAMP}`, root: `nw-hardening-root-${STAMP}`, refused: `nw-hardening-refused-${STAMP}` };
 const VISITOR_IP = `${SUBNET}.9`;
 
-const step = (message: string) => console.log(`\n▶ ${message}`);
 const docker = (args: string[]): string => execFileSync('docker', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 const quietly = (args: string[]): void => { spawnSync('docker', args, { stdio: 'ignore' }); };
 const anyDown = async (...names: string[]): Promise<string | undefined> => {
@@ -81,7 +81,6 @@ function startedWith(container: string): Started {
 }
 
 async function clientAddresses(image: string): Promise<void> {
-  step('root\'s Caddy and an instance backend run on a network of mesh-shaped addresses, each as Koala configures it');
   const work = mkdtempSync(join(tmpdir(), 'hardening-live-'));
   let removeCaddy = async (): Promise<void> => undefined;
   try {
@@ -129,13 +128,13 @@ async function refusesToStart(image: string, what: string, beside: Started, env:
   quietly(['rm', '-f', name]);
 }
 
-async function plaintextRefusals(stack: SplitStack, image: string): Promise<void> {
-  step('production refuses to talk to Temporal in plaintext: the backend and a worker stop without the CA, each otherwise set up as the suite\'s own root runs');
+async function temporalPlaintextRefused(stack: SplitStack, image: string): Promise<void> {
   const root = startedWith(stack.names.containers.root);
   await refusesToStart(image, 'the backend without Temporal\'s CA', root, { TEMPORAL_TLS_CA: '/nowhere/ca.crt', PORT: String(await portToHandOn()) }, 'backend', /Temporal's certificate authority is not at \/nowhere\/ca\.crt \(TEMPORAL_TLS_CA\)\. Koala never talks to Temporal in plaintext/);
   await refusesToStart(image, 'the host worker without Temporal\'s CA', startedWith(stack.names.containers['root-host']), { TEMPORAL_TLS_CA: '/nowhere/ca.crt', HEALTH_PORT: '0', TEMPORAL_METRICS_PORT: String(await portToHandOn()) }, 'worker-host', /Koala never talks to Temporal in plaintext/);
+}
 
-  step('an instance in production, not a lab, refuses to sign in through root over plain http to the open internet');
+async function plainHttpRootRefused(stack: SplitStack, image: string): Promise<void> {
   const instance = startedWith(stack.names.containers.instance);
   const database = `koala_hardening_${STAMP}_plain`;
   databases.push(database);
@@ -145,7 +144,6 @@ async function plaintextRefusals(stack: SplitStack, image: string): Promise<void
 }
 
 async function noStubClouds(stack: SplitStack): Promise<void> {
-  step('an instance in production makes no cluster of its own and offers no cloud to make one on');
   const session = await ownerOnInstance(stack);
   const offered = await call(`${stack.instanceUrl}/api/cluster-providers`, { cookie: session });
   assert.equal(offered.status, 404, `the instance still answers for cluster providers: ${JSON.stringify(offered.body)}`);
@@ -163,66 +161,86 @@ async function noStubClouds(stack: SplitStack): Promise<void> {
   console.log('  no cluster providers, no cloud credentials for clusters, and asking for a cluster of any provider finds no route; nothing recorded');
 }
 
-async function rootNeverCallsMadeUpAddresses(stack: SplitStack, image: string): Promise<void> {
-  step('a root that is not a lab starts in production on a database of its own');
-  const port = await portToHandOn();
-  const rootUrl = `http://localhost:${port}`;
-  const database = `koala_hardening_${STAMP}_root`;
-  databases.push(database);
-  const beside = startedWith(stack.names.containers.root);
-  mongoUri = beside.env.MONGO_URI!;
-  const ownMongo = withDatabase(mongoUri, database);
-  const setupCode = randomBytes(12).toString('base64url');
-  run(NAMES.root, ['--network', 'host', ...beside.mounts, ...envArgs({
-    ...beside.env, CERTIFICATES: '', PORT: String(port), PUBLIC_URL: rootUrl, MONGO_URI: ownMongo, ADMIN_SETUP_CODE: setupCode,
-    MACHINE_GATEWAY_PORT: String(await portToHandOn()),
-  }), image, 'backend']);
-  await until('the root saying it is ready', readyAt(fetchSide(rootUrl)), () => containerNotRunning(NAMES.root));
-  const owner = await firstAdmin(rootUrl, { suite: 'hardening', database, mongoUri: ownMongo, setupCode, namespace: stack.names.namespace, metricsPort: 0, env: [] });
+interface MadeUpRoot { rootUrl: string; owner: Awaited<ReturnType<typeof firstAdmin>>; db: ReturnType<typeof createDatabase>; instanceClient: RootClient; madeUp: string; heard: () => number }
 
-  let heard = 0;
-  const listener = http.createServer((_req, res) => { heard += 1; res.end('{}'); });
-  await new Promise<void>((resolveListen) => listener.listen(0, '127.0.0.1', resolveListen));
-  const madeUp = `http://127.0.0.1:${(listener.address() as AddressInfo).port}`;
-  try {
+function rootNeverCallsMadeUpAddresses(steps: LiveSteps, started: () => { stack: SplitStack; image: string }): () => Promise<void> {
+  let made: MadeUpRoot | undefined;
+  let listener: http.Server | undefined;
+  let db: ReturnType<typeof createDatabase> | undefined;
+  const madeRoot = (): MadeUpRoot => {
+    if (!made) throw new Error('the root that is not a lab never started');
+    return made;
+  };
+
+  steps.dependent('root-in-production', 'a root that is not a lab starts in production on a database of its own', async () => {
+    const { stack, image } = started();
+    const port = await portToHandOn();
+    const rootUrl = `http://localhost:${port}`;
+    const database = `koala_hardening_${STAMP}_root`;
+    databases.push(database);
+    const beside = startedWith(stack.names.containers.root);
+    mongoUri = beside.env.MONGO_URI!;
+    const ownMongo = withDatabase(mongoUri, database);
+    const setupCode = randomBytes(12).toString('base64url');
+    run(NAMES.root, ['--network', 'host', ...beside.mounts, ...envArgs({
+      ...beside.env, CERTIFICATES: '', PORT: String(port), PUBLIC_URL: rootUrl, MONGO_URI: ownMongo, ADMIN_SETUP_CODE: setupCode,
+      MACHINE_GATEWAY_PORT: String(await portToHandOn()),
+    }), image, 'backend']);
+    await until('the root saying it is ready', readyAt(fetchSide(rootUrl)), () => containerNotRunning(NAMES.root));
+    const owner = await firstAdmin(rootUrl, { suite: 'hardening', database, mongoUri: ownMongo, setupCode, namespace: stack.names.namespace, metricsPort: 0, env: [] });
+
+    let heard = 0;
+    const listening = http.createServer((_req, res) => { heard += 1; res.end('{}'); });
+    listener = listening;
+    await new Promise<void>((resolveListen) => listening.listen(0, '127.0.0.1', resolveListen));
+    const madeUp = `http://127.0.0.1:${(listening.address() as AddressInfo).port}`;
     const clientKey = generateIdentityKey();
-    const db = createDatabase(databaseSettingsFrom({ ...beside.env, MONGO_URI: ownMongo }));
-    await db.init();
-    try {
-      await db.instances.saveInstance({ id: 'inst-hardening', ownerId: owner.id, name: 'hardbox', url: `https://hardbox.${DOMAIN}`, status: 'ready', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() });
-      const instanceClient = new RootClient({ kind: 'instance', clientId: 'inst-hardening', rootUrl, publicUrl: `https://hardbox.${DOMAIN}`, owner: owner.id, keys: identityKeysFrom(clientKey), registrationCode: await registrationCodeAt({ db, url: rootUrl, signing: identityKeysFrom(generateIdentityKey()) }, { id: 'inst-hardening', ownerId: owner.id }) });
-      await instanceClient.register();
+    const opened = createDatabase(databaseSettingsFrom({ ...beside.env, MONGO_URI: ownMongo }));
+    db = opened;
+    await opened.init();
+    await opened.instances.saveInstance({ id: 'inst-hardening', ownerId: owner.id, name: 'hardbox', url: `https://hardbox.${DOMAIN}`, status: 'ready', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() });
+    const instanceClient = new RootClient({ kind: 'instance', clientId: 'inst-hardening', rootUrl, publicUrl: `https://hardbox.${DOMAIN}`, owner: owner.id, keys: identityKeysFrom(clientKey), registrationCode: await registrationCodeAt({ db: opened, url: rootUrl, signing: identityKeysFrom(generateIdentityKey()) }, { id: 'inst-hardening', ownerId: owner.id }) });
+    await instanceClient.register();
+    made = { rootUrl, owner, db: opened, instanceClient, madeUp, heard: () => heard };
+  });
 
-      step('root refuses an address an instance reports on this machine, a private network or the cloud\'s metadata service');
-      for (const url of [madeUp, 'http://10.0.0.5:3001', 'http://169.254.169.254']) {
-        const reported = await call(`${rootUrl}/api/instances/status`, { method: 'POST', headers: { 'X-Instance-Id': 'inst-hardening', Authorization: `Bearer ${await instanceClient.serviceToken()}` }, body: JSON.stringify({ status: 'ready', url }) });
-        assert.equal(reported.status, 400, `${url}: ${JSON.stringify(reported.body)}`);
-        assert.match((reported.body as { error: string }).error, new RegExp(`^root does not call ${url.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}: `));
-      }
-      assert.equal((await db.instances.getInstances(owner.id))[0]?.url, `https://hardbox.${DOMAIN}`, 'root kept a refused address');
-      console.log(`  each refused with its reason; root kept https://hardbox.${DOMAIN}`);
-
-      step('an address stored before is never called: not to ask how the instance signs in, not to tell it someone signed out');
-      await db.instances.saveInstance({ ...(await db.instances.getInstances(owner.id))[0]!, url: madeUp });
-      await db.instances.saveSignInKey('inst-hardening', { jwk: { kty: 'OKP', crv: 'Ed25519', x: 'x', kid: 'k' }, since: new Date().toISOString() });
-      const go = await call(`${rootUrl}/api/identity/go`, { cookie: owner.cookie });
-      assert.equal(go.location, `${madeUp}/api/auth/oidc/start`, `root sent the owner to ${go.location}`);
-      const ended = await call(`${rootUrl}/api/auth/sessions/end-others`, { method: 'POST', cookie: owner.cookie, body: '{}' });
-      assert.equal(ended.status, 200, JSON.stringify(ended.body));
-      const delivery = await until('root trying to tell the instance', async () => {
-        const [pending] = await db.instances.pendingLogouts();
-        return pending?.lastError ? pending : waiting(pending ? 'a logout is pending with no error yet' : 'no logout is pending'); 
-      }, () => containerNotRunning(NAMES.root));
-      assert.match(delivery.lastError!, /Koala does not reach that from here: 127\.0\.0\.1 is a private, loopback, mesh or reserved address/);
-      assert.equal(heard, 0, 'root called the made-up address');
-      console.log(`  root sent the owner to OpenID sign-in without asking, and its logout stayed undelivered: ${delivery.lastError}`);
-    } finally {
-      await db.close?.();
+  steps.independent('refuses-private-addresses', 'root refuses an address an instance reports on this machine, a private network or the cloud\'s metadata service', async () => {
+    const { rootUrl, owner, db, instanceClient, madeUp } = madeRoot();
+    for (const url of [madeUp, 'http://10.0.0.5:3001', 'http://169.254.169.254']) {
+      const reported = await call(`${rootUrl}/api/instances/status`, { method: 'POST', headers: { 'X-Instance-Id': 'inst-hardening', Authorization: `Bearer ${await instanceClient.serviceToken()}` }, body: JSON.stringify({ status: 'ready', url }) });
+      assert.equal(reported.status, 400, `${url}: ${JSON.stringify(reported.body)}`);
+      assert.match((reported.body as { error: string }).error, new RegExp(`^root does not call ${url.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}: `));
     }
-  } finally {
-    await new Promise((resolveClose) => listener.close(resolveClose));
-    quietly(['rm', '-f', NAMES.root]);
-  }
+    assert.equal((await db.instances.getInstances(owner.id))[0]?.url, `https://hardbox.${DOMAIN}`, 'root kept a refused address');
+    console.log(`  each refused with its reason; root kept https://hardbox.${DOMAIN}`);
+  });
+
+  steps.independent('stored-address-never-called', 'an address stored before is never called: not to ask how the instance signs in, not to tell it someone signed out', async () => {
+    const { rootUrl, owner, db, madeUp, heard } = madeRoot();
+    await db.instances.saveInstance({ ...(await db.instances.getInstances(owner.id))[0]!, url: madeUp });
+    await db.instances.saveSignInKey('inst-hardening', { jwk: { kty: 'OKP', crv: 'Ed25519', x: 'x', kid: 'k' }, since: new Date().toISOString() });
+    const go = await call(`${rootUrl}/api/identity/go`, { cookie: owner.cookie });
+    assert.equal(go.location, `${madeUp}/api/auth/oidc/start`, `root sent the owner to ${go.location}`);
+    const ended = await call(`${rootUrl}/api/auth/sessions/end-others`, { method: 'POST', cookie: owner.cookie, body: '{}' });
+    assert.equal(ended.status, 200, JSON.stringify(ended.body));
+    const delivery = await until('root trying to tell the instance', async () => {
+      const [pending] = await db.instances.pendingLogouts();
+      return pending?.lastError ? pending : waiting(pending ? 'a logout is pending with no error yet' : 'no logout is pending');
+    }, () => containerNotRunning(NAMES.root));
+    assert.match(delivery.lastError!, /Koala does not reach that from here: 127\.0\.0\.1 is a private, loopback, mesh or reserved address/);
+    assert.equal(heard(), 0, 'root called the made-up address');
+    console.log(`  root sent the owner to OpenID sign-in without asking, and its logout stayed undelivered: ${delivery.lastError}`);
+  });
+
+  return async () => {
+    try {
+      await db?.close?.();
+    } finally {
+      const closing = listener;
+      if (closing) await new Promise((resolveClose) => closing.close(resolveClose));
+      quietly(['rm', '-f', NAMES.root]);
+    }
+  };
 }
 
 let mongoUri: string | undefined;
@@ -239,19 +257,31 @@ async function dropDatabases(): Promise<void> {
 
 async function main(): Promise<void> {
   const image = await buildAppImage(REPO, execFileSync('git', ['-C', REPO, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(), (line) => console.log(`  ${line}`));
+  let stack: SplitStack | undefined;
+  const started = (): { stack: SplitStack; image: string } => {
+    if (!stack) throw new Error('the root and instance of the suite\'s own never started');
+    return { stack, image };
+  };
+  const steps = liveSteps('hardening-live', {
+    whenFailed: async () => {
+      if (stack) for (const side of ['root', 'instance'] as const) console.error(`\n── ${side}'s last lines ──\n${await stack.logs(side, 40)}`);
+    },
+  });
+  steps.independent('client-addresses', 'root\'s Caddy and an instance backend run on a network of mesh-shaped addresses, each as Koala configures it', () => clientAddresses(image));
+  steps.dependent('stack-starts', 'a root and an instance of their own start in production containers from this commit\'s image', async () => { stack = await startSplitStack(); });
+  steps.independent('temporal-plaintext-refused', 'production refuses to talk to Temporal in plaintext: the backend and a worker stop without the CA, each otherwise set up as the suite\'s own root runs', () => temporalPlaintextRefused(started().stack, image));
+  steps.independent('plain-http-root-refused', 'an instance in production, not a lab, refuses to sign in through root over plain http to the open internet', () => plainHttpRootRefused(started().stack, image));
+  steps.independent('no-stub-clouds', 'an instance in production makes no cluster of its own and offers no cloud to make one on', () => noStubClouds(started().stack));
+  const closeRoot = rootNeverCallsMadeUpAddresses(steps, started);
   try {
-    await clientAddresses(image);
-    step('a root and an instance of their own start in production containers from this commit\'s image');
-    const stack = await startSplitStack();
     try {
-      await plaintextRefusals(stack, image);
-      await noStubClouds(stack);
-      await rootNeverCallsMadeUpAddresses(stack, image);
-    } catch (err) {
-      for (const side of ['root', 'instance'] as const) console.error(`\n── ${side}'s last lines ──\n${await stack.logs(side, 40)}`);
-      throw err;
+      await steps.run();
     } finally {
-      await stack.stop();
+      try {
+        await closeRoot();
+      } finally {
+        await stack?.stop();
+      }
     }
   } finally {
     for (const name of containers) quietly(['rm', '-f', name]);

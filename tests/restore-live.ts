@@ -18,6 +18,7 @@ import { labFetch } from './lib/lab-fetch.js';
 import { type Hop } from './lib/handoff.js';
 import { browsing } from './lib/browsing.js';
 import { signInWithPassword } from '../apps/backend/src/accounts/services/sign-in/password-at-root.js';
+import { liveSteps } from './lib/live-steps.js';
 
 const REPO = resolve(new URL('.', import.meta.url).pathname, '..');
 const DOMAIN = LAB_DOMAIN;
@@ -37,7 +38,6 @@ const BACKUP = {
 };
 
 const run = (cmd: string, args: string[]) => execFileSync(cmd, args, { cwd: REPO, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 });
-const step = (message: string) => console.log(`\n▶ ${message}`);
 const note = (message: string) => console.log(`  ${message}`);
 const minutes = (since: number) => `${((Date.now() - since) / 60_000).toFixed(1)} min`;
 
@@ -135,34 +135,68 @@ async function main(): Promise<void> {
   const repository = `s3:http://10.0.2.2:${minioPort}/koala-backup`;
   const backupEnv = `BACKUP_REPOSITORY=${repository} BACKUP_PASSWORD=${BACKUP.password} AWS_ACCESS_KEY_ID=${BACKUP.user} AWS_SECRET_ACCESS_KEY=${BACKUP.secret}`;
 
-  step('an S3 store on this computer stands in for the provider\'s object storage');
-  run('docker', ['run', '-d', '--name', MINIO, '-p', `127.0.0.1:${minioPort}:9000`, '-e', `MINIO_ROOT_USER=${BACKUP.user}`, '-e', `MINIO_ROOT_PASSWORD=${BACKUP.secret}`, MINIO_IMAGE, 'server', '/data']);
-  note(`MinIO at 127.0.0.1:${minioPort}, which the VMs reach at 10.0.2.2`);
-
-  step('a stand-in OpenID issuer in a process of its own on this computer, which each root reaches on its own loopback through an SSH tunnel');
-  issuer = await startIssuer(CALLBACK);
-  const issuerPort = Number(new URL(issuer.issuer).port);
-  const signInEnv = { OIDC_ISSUER: issuer.issuer, OIDC_CLIENT_ID: issuer.clientId, OIDC_CLIENT_SECRET: issuer.clientSecret, OIDC_LABEL: SIGN_IN_LABEL };
-  note(`issuer ${issuer.issuer}, client ${issuer.clientId}`);
-
-  step('two fresh roots, each bootstrapped by the real bootstrap.sh in lab mode, side by side; the first given the issuer\'s settings on stdin, as a bought root is');
-  const [first, second] = await Promise.all([standUp(NAMES.firstRoot, commit, signInEnv), standUp(NAMES.secondRoot, commit)]);
+  const steps = liveSteps('restore-live', {
+    whenFailed: () => whatWasThere().catch((reason: Error) => console.error(`  what the roots said could not be read: ${reason.message}`)),
+  });
+  let signInEnv: Record<string, string> | undefined;
+  let roots: { first: Root; second: Root } | undefined;
+  const stoodUp = (): { first: Root; second: Root } => {
+    if (!roots) throw new Error('the two roots were never stood up');
+    return roots;
+  };
+  const standIn = (): Issuer => {
+    if (!issuer) throw new Error('the stand-in issuer never started');
+    return issuer;
+  };
   const firstCa = join(work, `${NAMES.firstRoot}-ca.crt`);
   const secondFreshCa = join(work, `${NAMES.secondRoot}-ca.crt`);
-  for (const root of [first, second]) reachIssuer(root.vm, issuerPort);
+  let mailChecked: Promise<{ out: string } | { error: Error }> | undefined;
+  interface NodePortsSeen { forwards: Map<number, number>; onLoopback: number[]; meshIp: string; inside: (address: string) => Promise<number[]>; fromOutside: () => Promise<number[]> }
+  let portsSeen: NodePortsSeen | undefined;
+  interface Held { signedIn: { cookie: string }; deviceId: string; firstMeshIp: string }
+  let held: Held | undefined;
+  const holding = (): Held => {
+    if (!held) throw new Error('the first root never came to hold an account, a machine, a mesh node and a workflow');
+    return held;
+  };
 
-  step('the first root offers sign-in with the issuer it was given and starts one with it; the second, given none, offers passwords only');
+  steps.dependent('object-store', 'an S3 store on this computer stands in for the provider\'s object storage', async () => {
+  run('docker', ['run', '-d', '--name', MINIO, '-p', `127.0.0.1:${minioPort}:9000`, '-e', `MINIO_ROOT_USER=${BACKUP.user}`, '-e', `MINIO_ROOT_PASSWORD=${BACKUP.secret}`, MINIO_IMAGE, 'server', '/data']);
+  note(`MinIO at 127.0.0.1:${minioPort}, which the VMs reach at 10.0.2.2`);
+  });
+
+  steps.dependent('issuer', 'a stand-in OpenID issuer in a process of its own on this computer, which each root reaches on its own loopback through an SSH tunnel', async () => {
+  issuer = await startIssuer(CALLBACK);
+  signInEnv = { OIDC_ISSUER: issuer.issuer, OIDC_CLIENT_ID: issuer.clientId, OIDC_CLIENT_SECRET: issuer.clientSecret, OIDC_LABEL: SIGN_IN_LABEL };
+  note(`issuer ${issuer.issuer}, client ${issuer.clientId}`);
+  });
+
+  steps.dependent('two-roots', 'two fresh roots, each bootstrapped by the real bootstrap.sh in lab mode, side by side; the first given the issuer\'s settings on stdin, as a bought root is', async () => {
+  const issuerPort = Number(new URL(standIn().issuer).port);
+  const [first, second] = await Promise.all([standUp(NAMES.firstRoot, commit, signInEnv!), standUp(NAMES.secondRoot, commit)]);
+  roots = { first, second };
+  for (const root of [first, second]) reachIssuer(root.vm, issuerPort);
+  });
+
+  steps.independent('sign-in-offered', 'the first root offers sign-in with the issuer it was given and starts one with it; the second, given none, offers passwords only', async () => {
+  const { first, second } = stoodUp();
+  const issuer = standIn();
   assert.equal((await sh(first.vm, `sudo stat -c %a ${REPO_DIR}/apps/backend/.env`)).trim(), '600');
   assert.equal((await sh(first.vm, `sudo grep -c '^OIDC_CLIENT_SECRET=' ${REPO_DIR}/apps/backend/.env`)).trim(), '1');
   assert.equal((await inVm(first.vm, `sudo grep -c -F ${quoted(issuer.clientSecret)} /tmp/bootstrap.log`)).out.trim(), '0', 'bootstrap.sh printed the client secret');
   await signsInWithStandIn(first, firstCa, 'the first root');
   assert.deepEqual(await offeredBy(second, secondFreshCa), [], 'the second root offers a sign-in provider it was never given');
-  note(`the first root reads ${Object.keys(signInEnv).join(', ')} from its .env (mode 600), offers "${SIGN_IN_LABEL}", and sends a sign-in to the issuer as ${issuer.clientId} with ${CALLBACK}`);
+  note(`the first root reads ${Object.keys(signInEnv!).join(', ')} from its .env (mode 600), offers "${SIGN_IN_LABEL}", and sends a sign-in to the issuer as ${issuer.clientId} with ${CALLBACK}`);
+  });
 
-  step('root checks its own mail: the blocklists\' own test address is listed through root\'s resolver, and its name, reverse DNS and port 25 are read');
-  const mailChecked = sh(first.vm, `cd ${REPO_DIR} && sudo npx tsx scripts/root-node/mail-check.ts ${DOMAIN} --ip 127.0.0.2 --json`).then((out) => ({ out }), (error: Error) => ({ error }));
+  steps.independent('mail-check-starts', 'root checks its own mail: the blocklists\' own test address is listed through root\'s resolver, and its name, reverse DNS and port 25 are read', async () => {
+  const { first } = stoodUp();
+  mailChecked = sh(first.vm, `cd ${REPO_DIR} && sudo npx tsx scripts/root-node/mail-check.ts ${DOMAIN} --ip 127.0.0.2 --json`).then((out) => ({ out }), (error: Error) => ({ error }));
+  note('it runs beside the node port steps, and what it found is read once they end');
+  });
 
-  step('root\'s node ports answer on its loopback and its mesh, where Koala reaches them, and say nothing on its network address, where kube-proxy would answer before ufw');
+  steps.independent('node-ports-closed', 'root\'s node ports answer on its loopback and its mesh, where Koala reaches them, and say nothing on its network address, where kube-proxy would answer before ufw', async () => {
+  const { first } = stoodUp();
   const kubectl = `sudo ${REPO_DIR}/bin/kubectl --kubeconfig /var/lib/rancher/k3s-provisioning-lunorica/kubeconfig.yaml`;
   const nodePorts = nodePortsOf(JSON.parse(await sh(first.vm, `${kubectl} get svc -A -o json`)));
   assert.ok(nodePorts.length > 0, 'root\'s cluster has no node ports to probe');
@@ -180,10 +214,15 @@ async function main(): Promise<void> {
     forwards.set(port, hostPort);
   }
   const fromOutside = async () => (await Promise.all([...forwards].map(async ([port, hostPort]) => ((await answersThrough(hostPort)) ? port : undefined)))).filter((port): port is number => port !== undefined);
+  portsSeen = { forwards, onLoopback, meshIp, inside, fromOutside };
   assert.deepEqual(await fromOutside(), [], 'a node port of root answers on its network address');
   note(`${onLoopback.length} node ports (${nodePorts.filter((entry) => onLoopback.includes(entry.port)).map((entry) => `${entry.service}:${entry.port}`).join(', ')}) answer on 127.0.0.1 and ${meshIp}; from this computer, through the VM's own address, none says anything`);
+  });
 
-  step('taken away, as on a root from before the setting, the same node ports answer from outside; harden-host.sh and k3s.sh, as update.sh runs them, close them again');
+  steps.dependent('node-ports-reapplied', 'taken away, as on a root from before the setting, the same node ports answer from outside; harden-host.sh and k3s.sh, as update.sh runs them, close them again', async () => {
+  const { first } = stoodUp();
+  if (!portsSeen) throw new Error('the node ports were never found answering on root\'s loopback and mesh, so there is nothing to take away and close again');
+  const { forwards, onLoopback, meshIp, inside, fromOutside } = portsSeen;
   await sh(first.vm, 'sudo rm /etc/rancher/k3s/config.yaml.d/koala-node-ports.yaml && sudo systemctl restart k3s-provisioning-lunorica');
   const exposed = await until('a node port of root answering from outside', async () => {
     const open = await fromOutside();
@@ -202,7 +241,10 @@ async function main(): Promise<void> {
     return loopback.length === onLoopback.length && mesh.length === onLoopback.length ? true : waiting(`${loopback.length} of ${onLoopback.length} answer on loopback, ${mesh.length} on the mesh`);
   }, () => first.vm.gone());
   note('k3s.sh wrote the setting back and root\'s k3s step started k3s again: nothing answers from outside, everything answers on loopback and the mesh');
+  });
 
+  steps.independent('mail-check-found', 'what root\'s own mail check found: the blocklists\' own test address listed through root\'s resolver, its name, reverse DNS and port 25 read', async () => {
+  if (!mailChecked) throw new Error('root\'s own mail check never started');
   const mailRun = await mailChecked;
   if ('error' in mailRun) throw mailRun.error;
   const mail = mailCheckFrom(mailRun.out);
@@ -211,8 +253,10 @@ async function main(): Promise<void> {
   assert.ok(listedOn.length > 0, `no blocklist named its own test address through root's resolver: ${JSON.stringify(mail.blocklists)}`);
   assert.ok(mail.blocklists.every((list) => list.state !== 'clear'), `a blocklist read its own test address as clear: ${JSON.stringify(mail.blocklists)}`);
   note(`127.0.0.2, every list's test address, is on ${listedOn.join(', ')} through root's resolver${mail.blocklists.some((list) => list.state === 'unknown') ? `; ${mail.blocklists.filter((list) => list.state === 'unknown').map((list) => list.said).join('; ')}` : ''}; reverse DNS: ${mail.reverseDns?.said}; ${mail.port25.said}`);
+  });
 
-  step('the first root holds an account, a machine joined through its real join, that machine on its mesh, and Temporal\'s history');
+  steps.dependent('first-root-holds', 'the first root holds an account, a machine joined through its real join, that machine on its mesh, and Temporal\'s history', async () => {
+  const { first } = stoodUp();
   const setupCode = first.setupCode;
   assert.equal((await https(first.tlsPort, firstCa, '/api/auth/register', { method: 'POST', body: { email: EMAIL, password: PASSWORD, inviteCode: setupCode } })).status, 200);
   const signedIn = await signInWithPassword(`https://app.${DOMAIN}:${first.tlsPort}`, { email: EMAIL, password: PASSWORD }, labFetch(firstCa));
@@ -238,9 +282,12 @@ async function main(): Promise<void> {
   }, () => first.vm.gone());
   const firstMeshIp = (await sh(first.vm, 'tailscale ip -4')).trim().split('\n')[0]!;
   await temporal(first, `workflow start --type RestoreLiveProbe --task-queue restore-live --workflow-id ${WORKFLOW} --search-attribute 'KoalaOwner="platform"'`);
+  held = { signedIn, deviceId, firstMeshIp };
   note(`${EMAIL} is its admin, ${MACHINE_NAME} (${deviceId}) joined as their machine, ${PROBE} is on its mesh with that machine's key beside root at ${firstMeshIp}, and Temporal holds workflow ${WORKFLOW}`);
+  });
 
-  step('the first root backs up: units.sh turns the nightly timer on once a repository is set, and backup.sh sends one encrypted snapshot');
+  steps.dependent('backs-up', 'the first root backs up: units.sh turns the nightly timer on once a repository is set, and backup.sh sends one encrypted snapshot', async () => {
+  const { first } = stoodUp();
   await sh(first.vm, `sudo bash -c 'install -m 600 /dev/null /etc/koala/backup.env && for pair in ${backupEnv}; do echo "$pair" >> /etc/koala/backup.env; done'`);
   await sh(first.vm, `sudo REPO_DIR=${REPO_DIR} bash ${REPO_DIR}/scripts/root-node/units.sh`);
   assert.equal((await sh(first.vm, 'systemctl is-enabled koala-backup.timer koala-backup-check.timer')).trim(), 'enabled\nenabled');
@@ -249,16 +296,21 @@ async function main(): Promise<void> {
   const checked = await sh(first.vm, `sudo REPO_DIR=${REPO_DIR} bash ${REPO_DIR}/scripts/root-node/backup.sh check`, true);
   assert.match(checked, /no errors were found/, 'restic found the repository damaged');
   note('restic read the snapshot back from the object store and found it whole');
+  });
 
-  step('the second root, bootstrapped fresh, restores that snapshot with restore.sh');
+  const secondCa = join(work, 'restore-second-restored-ca.crt');
+  steps.dependent('restores', 'the second root, bootstrapped fresh, restores that snapshot with restore.sh', async () => {
+  const { second } = stoodUp();
   const restored = Date.now();
   await sh(second.vm, `sudo env ${backupEnv} REPO_DIR=${REPO_DIR} bash ${REPO_DIR}/scripts/root-node/restore.sh latest`, true);
   note(`restore.sh took ${minutes(restored)}`);
-  const secondCa = join(work, 'restore-second-restored-ca.crt');
   writeFileSync(secondCa, await sh(second.vm, `sudo cat ${LAB_CA}`));
   await until('the restored root saying it is ready', readyAt(labSide(second.tlsPort, secondCa), 'the restored root'), () => second.vm.gone());
+  });
 
-  step('the restored root is the first one: the same certificate authority, account, machine, mesh and history');
+  steps.independent('restored-is-first', 'the restored root is the first one: the same certificate authority, account, machine, mesh and history', async () => {
+  const { second } = stoodUp();
+  const { signedIn, deviceId, firstMeshIp } = holding();
   const throughFirstCa = await https(second.tlsPort, firstCa, '/api/identity/keys');
   assert.equal(throughFirstCa.status, 200, `the restored root, reached with the first root's certificate authority, answered ${throughFirstCa.status}: ${throughFirstCa.body.slice(0, 300)}`);
   const again = await signInWithPassword(`https://app.${DOMAIN}:${second.tlsPort}`, { email: EMAIL, password: PASSWORD }, labFetch(firstCa)).catch((err: Error) => assert.fail(`the owner could not sign in on the restored root: ${err.message}`));
@@ -274,7 +326,9 @@ async function main(): Promise<void> {
   assert.equal((await sh(second.vm, 'systemctl is-active nowrinkles.service')).trim(), 'active');
   await signsInWithStandIn(second, firstCa, 'the restored root');
   note(`signed in with the old password and the old session, ${MACHINE_NAME} listed, ${PROBE} on the mesh, root at ${secondMeshIp} again, ${WORKFLOW} in Temporal, sign-in with "${SIGN_IN_LABEL}" back`);
+  });
 
+  await steps.run();
   console.log('\nrestore live — PASS');
 }
 
@@ -295,7 +349,6 @@ async function whatWasThere(): Promise<void> {
 main().then(async () => { await teardown(); process.exit(0); }, async (err) => {
   console.error(err);
   markFailing();
-  await whatWasThere().catch((reason: Error) => console.error(`  what the roots said could not be read: ${reason.message}`));
   await teardown();
   process.exit(1);
 });

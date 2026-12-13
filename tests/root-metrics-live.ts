@@ -7,6 +7,7 @@ import { inVm, sh } from './lib/lab-root.js';
 import { holdsForNext, worldA, type WorldA } from './lib/world-a.js';
 import { ROOT_REPO } from './lib/release-lab.js';
 import { until, waiting } from './lib/until.js';
+import { liveSteps, StepsFailed } from './lib/live-steps.js';
 
 const REPO = resolve(new URL('.', import.meta.url).pathname, '..');
 const TELEMETRY = readFileSync(join(REPO, 'scripts/root-node/root-telemetry.sh'), 'utf8');
@@ -57,8 +58,9 @@ async function main(): Promise<void> {
     return wanted === undefined || value === wanted ? value : waiting(`the series is ${value}, wanted ${wanted}`);
   }, collectorsDown);
   const bootstrapLog = await sh(vm, 'sudo cat /tmp/bootstrap.log');
+  const steps = liveSteps('root-metrics-live', { whenFailed: whatWasThereSaid });
 
-  step('root-telemetry.sh, run by bootstrap.sh, made Mongo\'s and Postgres\'s monitoring accounts, their passwords kept in the compose env and printed nowhere');
+  steps.independent('monitoring-accounts', 'root-telemetry.sh, run by bootstrap.sh, made Mongo\'s and Postgres\'s monitoring accounts, their passwords kept in the compose env and printed nowhere', async () => {
   assert.match(bootstrapLog, new RegExp(`Mongo is read by ${MONGO_USER}, which may only watch it`));
   assert.match(bootstrapLog, new RegExp(`Temporal's Postgres is read by ${POSTGRES_ROLE}, which may only watch it`));
   assert.equal((await sh(vm, `sudo stat -c %a ${COMPOSE_ENV}`)).trim(), '600');
@@ -67,8 +69,9 @@ async function main(): Promise<void> {
     const printed = await asRoot(`p="${secretOf(key)}"; echo "bootstrap.log=$(grep -cF "$p" /tmp/bootstrap.log || true) journal=$(journalctl --no-pager -q | grep -cF "$p" || true)"`);
     assert.equal(printed.trim(), 'bootstrap.log=0 journal=0', `${key} was printed: ${printed.trim()}`);
   }
+  });
 
-  step('the monitoring accounts may watch and nothing more');
+  steps.independent('only-watch', 'the monitoring accounts may watch and nothing more', async () => {
   const mongoWrite = await asRoot([
     `p="${secretOf('MONGO_EXPORTER_PASSWORD')}"`,
     `printf '%s\\n' "db.getSiblingDB('admin').auth('${MONGO_USER}', '$p'); print(db.getSiblingDB('admin').serverStatus().ok); db.getSiblingDB('provisioning').things.insertOne({ a: 1 });" \\`,
@@ -83,8 +86,9 @@ async function main(): Promise<void> {
   assert.equal((await asMonitor('SELECT count(*) > 0 FROM pg_stat_activity;')).trim(), 't');
   assert.match(await asMonitor('SELECT * FROM executions;'), /permission denied for table executions/);
   assert.match(await asMonitor('CREATE ROLE intruder;'), /permission denied to create role/);
+  });
 
-  step('the exporters run from docker-compose.exporters.yml, on loopback only');
+  steps.independent('exporters-loopback', 'the exporters run from docker-compose.exporters.yml, on loopback only', async () => {
   for (const service of ['mongodb-exporter', 'postgres-exporter']) {
     const from = await sh(vm, `sudo docker ps --filter label=com.docker.compose.service=${service} --format '{{.Label "com.docker.compose.project.config_files"}}'`);
     assert.match(from, /docker-compose\.exporters\.yml/, `${service} is not running from docker-compose.exporters.yml: ${from.trim() || 'not running'}`);
@@ -93,8 +97,9 @@ async function main(): Promise<void> {
     const addresses = (await sh(vm, `ss -ltnH '( sport = :${port} )'`)).split('\n').map((line) => line.split(/\s+/)[3]).filter(Boolean);
     assert.ok(addresses.length > 0 && addresses.every((address) => address!.startsWith('127.0.0.1:')), `port ${port} listens on ${addresses.join(' ') || 'nothing'}`);
   }
+  });
 
-  step('the cluster\'s collector runs in root\'s own cluster, and root\'s host collector, with its real config, sends to it');
+  steps.independent('collectors', 'the cluster\'s collector runs in root\'s own cluster, and root\'s host collector, with its real config, sends to it', async () => {
   const clusterIp = (await sh(vm, `${KUBECTL} -n monitoring get svc otel-collector -o 'jsonpath={.spec.clusterIP}'`)).trim();
   assert.match(clusterIp, /^\d+\.\d+\.\d+\.\d+$/, `the cluster's collector has no cluster address: ${clusterIp}`);
   const host = JSON.parse(await sh(vm, `sudo docker inspect ${HOST_COLLECTOR} --format '{{json .}}'`)) as { State: { Running: boolean }; Config: { Env: string[] }; Mounts: Array<{ Source: string; Destination: string }> };
@@ -103,8 +108,9 @@ async function main(): Promise<void> {
   assert.ok(host.Mounts.some((mount) => mount.Source === `${ROOT_REPO}/docker/otel/config.yaml` && mount.Destination === '/etc/otelcol/config.yaml'), `${HOST_COLLECTOR} does not run docker/otel/config.yaml`);
   assert.ok(host.Mounts.some((mount) => mount.Source === METRICS_DIR && mount.Destination === '/koala-backup'), `${HOST_COLLECTOR} does not read ${METRICS_DIR}`);
   note(`the host collector sends to ${clusterIp}:4317; its series are read from the collector's prometheus exporter through root's cluster API`);
+  });
 
-  step('every service on root has its up series in the cluster\'s collector, labelled with its service name');
+  steps.independent('up-series', 'every service on root has its up series in the cluster\'s collector, labelled with its service name', async () => {
   for (const service of SERVICES) note(`up{service="${service}"} = ${await seen('up', { service })}`);
   await seen('up', { service: 'mongo', job: 'koala-mongo' }, 1);
   await seen('up', { service: 'postgres', job: 'koala-postgres' }, 1);
@@ -112,15 +118,17 @@ async function main(): Promise<void> {
   await seen('mongodb_up', { service: 'mongo' }, 1);
   await seen('pg_up', { service: 'postgres' }, 1);
   note('Mongo and Postgres answer their exporters, which read them as their monitoring accounts; the registry serves its own');
+  });
 
-  step('mail is up while root\'s mail server answers, down once it stops, and up again once it starts');
+  steps.dependent('mail-up-down', 'mail is up while root\'s mail server answers, down once it stops, and up again once it starts', async () => {
   await seen('up', { service: 'mail', job: 'koala-mail' }, 1);
   await sh(vm, `sudo docker stop ${MAIL} >/dev/null`);
   await seen('up', { service: 'mail', job: 'koala-mail' }, 0);
   await sh(vm, `sudo docker start ${MAIL} >/dev/null`);
   await seen('up', { service: 'mail', job: 'koala-mail' }, 1);
+  });
 
-  step('backup.sh backs root up to a restic repository of its own and records its success, which arrives as koala_root_backup_last_success_seconds and stays');
+  steps.independent('backup-success', 'backup.sh backs root up to a restic repository of its own and records its success, which arrives as koala_root_backup_last_success_seconds and stays', async () => {
   const before = Number((await sh(vm, 'date +%s')).trim());
   const backedUp = await asRoot(`BACKUP_REPOSITORY=/var/lib/koala-backup/root-metrics-live BACKUP_PASSWORD="$(openssl rand -hex 24)" REPO_DIR=${ROOT_REPO} bash ${ROOT_REPO}/scripts/root-node/backup.sh 2>&1`);
   assert.match(backedUp, /backed up to .* snapshot [0-9a-f]{8}/);
@@ -131,12 +139,14 @@ async function main(): Promise<void> {
   await sleep(70_000);
   assert.equal(valueOf(await series(), 'koala_root_backup_last_success_seconds', { job: 'koala-backup' }), at, 'the backup\'s last success expired from the cluster\'s collector');
   note('still there past the cluster collector\'s one-minute expiry, read again on every poll');
+  });
 
-  step('a stopped Mongo shows as down through its exporter');
+  steps.independent('mongo-down', 'a stopped Mongo shows as down through its exporter', async () => {
   await asRoot(`docker stop ${containerOf('mongodb')} >/dev/null`);
   await seen('mongodb_up', { service: 'mongo' }, 0);
+  });
 
-  step('root-metrics puts back what it changed: root\'s Mongo started again and up through its exporter, backup test files removed, and world A as the next suite expects');
+  steps.dependent('put-back', 'root-metrics puts back what it changed: root\'s Mongo started again and up through its exporter, backup test files removed, and world A as the next suite expects', async () => {
   await asRoot(`rm -rf /var/lib/koala-backup/root-metrics-live ${METRICS_DIR}/backup.json`);
   await asRoot(`docker start ${containerOf('mongodb')} >/dev/null`);
   await seen('mongodb_up', { service: 'mongo' }, 1);
@@ -144,8 +154,10 @@ async function main(): Promise<void> {
     const me = await asOwner('/api/auth/me');
     return me.status === 200 ? true : waiting(`/api/auth/me answered ${me.status}`);
   }, gone);
-  await holdsForNext(world, 'root-metrics-live');
+  await holdsForNext(world!, 'root-metrics-live');
+  });
 
+  await steps.run();
   console.log('\nroot metrics live — PASS');
 }
 
@@ -166,6 +178,10 @@ async function whatWasThere(): Promise<void> {
   }
 }
 
+async function whatWasThereSaid(): Promise<void> {
+  await whatWasThere().catch((reason: Error) => console.error(`  what root said could not be read: ${reason.message}`));
+}
+
 async function teardown(): Promise<void> {
   await world?.teardown();
 }
@@ -182,7 +198,7 @@ main()
   .catch(async (err) => {
     console.error(err);
     markFailing();
-    await whatWasThere().catch((reason: Error) => console.error(`  what root said could not be read: ${reason.message}`));
+    if (!(err instanceof StepsFailed)) await whatWasThereSaid();
     if (process.argv.includes('--keep')) {
       for (const vm of vms()) console.error(`kept: ssh -i ${vm.privateKeyPath} -p ${vm.port} ${vm.username}@${vm.host}`);
       return;
