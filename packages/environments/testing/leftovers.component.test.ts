@@ -1,0 +1,112 @@
+import { existsSync } from 'node:fs';
+import { chmod, mkdir, rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { localCommands, runSteps } from '@koala/provision';
+import { memoryReporter } from '@koala/provision/testing';
+import { checkoutFolder, runFolder, runOf } from '../src/run.js';
+import { leftoversStep } from './leftovers.js';
+import { scratch } from './scratch.js';
+import { ended, makerGone, stillRunning, testRuns } from './test-runs.js';
+
+const ctx = { commands: localCommands(process.env) };
+const { folder } = scratch('koala-leftovers-', ctx);
+const { runningIn } = testRuns(ctx);
+
+const sweep = async (root: string, checkout: string): Promise<string[]> => {
+  const reporter = memoryReporter();
+  await runSteps([leftoversStep(await runOf(process.pid, root, checkout))], ctx, reporter);
+  return reporter.linesOf('leftovers');
+};
+
+describe('the sweep of what gone test runs left on this machine', () => {
+  it('takes every checkout\'s gone runs, their folders and their processes, each said with whose it was, and leaves every live run whatever its checkout', async () => {
+    const root = await folder();
+    const [ours, other] = [await folder(), await folder()];
+    const goneOurs = await makerGone(await runningIn(root, ours));
+    const liveOurs = await runningIn(root, ours);
+    const goneOther = await makerGone(await runningIn(root, other));
+    const liveOther = await runningIn(root, other);
+    const said = await sweep(root, ours);
+    await ended(goneOurs.worker);
+    await ended(goneOther.worker);
+    expect(existsSync(runFolder(goneOurs.run))).toBe(false);
+    expect(existsSync(runFolder(goneOther.run))).toBe(false);
+    expect([goneOurs.worker.signalCode, goneOther.worker.signalCode]).toEqual(['SIGKILL', 'SIGKILL']);
+    for (const live of [liveOurs, liveOther]) {
+      expect(existsSync(join(runFolder(live.run), 'mongo-data'))).toBe(true);
+      expect(stillRunning(live.worker)).toBe(true);
+    }
+    expect(said).toEqual(expect.arrayContaining([
+      `removed the folder of gone test run ${goneOurs.run.pid}: ${runFolder(goneOurs.run)}`,
+      `stopped process ${goneOurs.worker.pid} (sleep infinity), left by gone test run ${goneOurs.run.pid}`,
+      `removed the folder of gone test run ${goneOther.run.pid} of ${other}: ${runFolder(goneOther.run)}`,
+      `stopped process ${goneOther.worker.pid} (sleep infinity), left by gone test run ${goneOther.run.pid} of ${other}`,
+    ]));
+  });
+
+  it('takes everything made for a checkout that is gone, its folder last, and leaves a gone checkout\'s run that is still going', async () => {
+    const root = await folder();
+    const ours = await folder();
+    const [deleted, deletedStillRunning] = [await folder(), await folder()];
+    const left = await makerGone(await runningIn(root, deleted));
+    const going = await runningIn(root, deletedStillRunning);
+    for (const checkout of [deleted, deletedStillRunning]) await rm(checkout, { recursive: true });
+    const said = await sweep(root, ours);
+    await ended(left.worker);
+    expect(existsSync(checkoutFolder(root, deleted))).toBe(false);
+    expect(left.worker.signalCode).toBe('SIGKILL');
+    expect(existsSync(join(runFolder(going.run), 'mongo-data'))).toBe(true);
+    expect(stillRunning(going.worker)).toBe(true);
+    expect(said.slice(-1)).toEqual([`removed the folder of checkout ${deleted}, which is gone: ${checkoutFolder(root, deleted)}`]);
+    expect(said).toEqual(expect.arrayContaining([
+      `removed the folder of test run ${left.run.pid} of ${deleted}, a checkout that is gone: ${runFolder(left.run)}`,
+      `stopped process ${left.worker.pid} (sleep infinity), left by test run ${left.run.pid} of ${deleted}, a checkout that is gone`,
+    ]));
+  });
+
+  it('takes a gone run whose checkout folder names no checkout, saying so', async () => {
+    const root = await folder();
+    const ours = await folder();
+    const unnamed = join(root, 'a1b2c3d4e5f6', '4194305');
+    await mkdir(unnamed, { recursive: true });
+    const said = await sweep(root, ours);
+    expect(existsSync(unnamed)).toBe(false);
+    expect(said).toContain(`removed the folder of gone test run 4194305 of a checkout its folder does not name: ${unnamed}`);
+  });
+
+  it('names a checkout\'s folder by the checkout another root\'s folder of it names, when its own names none', async () => {
+    const [root, disk] = [await folder(), await folder()];
+    const [ours, other] = [await folder(), await folder()];
+    const left = await makerGone(await runningIn(disk, other));
+    const unnamed = join(checkoutFolder(root, other), String(left.run.pid));
+    await mkdir(unnamed, { recursive: true });
+    const reporter = memoryReporter();
+    await runSteps([leftoversStep(await runOf(process.pid, root, ours), { alsoIn: [disk] })], ctx, reporter);
+    expect(reporter.linesOf('leftovers')).toContain(`removed the folder of gone test run ${left.run.pid} of ${other}: ${unnamed}`);
+  });
+
+  it('refuses a gone run\'s folder this user may not remove, naming it and how to remove it', async () => {
+    const root = await folder();
+    const ours = await folder();
+    const other = await folder();
+    const left = await makerGone(await runningIn(root, other));
+    const locked = join(runFolder(left.run), 'made-by-another-user');
+    await mkdir(join(locked, 'inside'), { recursive: true });
+    await chmod(locked, 0o555);
+    try {
+      await expect(sweep(root, ours)).rejects.toThrow(`the folder of gone test run ${left.run.pid} of ${other} holds what this user may not remove: remove it with sudo rm -rf ${runFolder(left.run)}`);
+    } finally {
+      await chmod(locked, 0o755);
+    }
+  });
+
+  it('leaves the processes of another checkout\'s gone run whose runs are kept where it does not sweep, as another test\'s private world', async () => {
+    const [root, elsewhere] = [await folder(), await folder()];
+    const [ours, other] = [await folder(), await folder()];
+    const theirs = await makerGone(await runningIn(elsewhere, other));
+    await sweep(root, ours);
+    expect(stillRunning(theirs.worker)).toBe(true);
+    expect(existsSync(runFolder(theirs.run))).toBe(true);
+  });
+});

@@ -22,6 +22,18 @@ export interface TestRun {
 export const checkoutKey = (checkout: string): string => createHash('sha256').update(checkout).digest('hex').slice(0, 12);
 export const checkoutFolder = (root: string, checkout: string): string => join(root, checkoutKey(checkout));
 export const runFolder = (run: TestRun): string => join(checkoutFolder(run.root, run.checkout), String(run.pid));
+export interface MadeIn { own: string; checkout: string | undefined; there: boolean }
+
+export function whoseGoneRun(pid: number, made: MadeIn): string {
+  if (made.checkout === undefined) return `gone test run ${pid} of a checkout its folder does not name`;
+  if (made.checkout === made.own) return `gone test run ${pid}`;
+  return made.there ? `gone test run ${pid} of ${made.checkout}` : `test run ${pid} of ${made.checkout}, a checkout that is gone`;
+}
+
+export interface FoundMadeIn { own: string; checkout: string; there: boolean; kept: boolean }
+
+export const sweeps = (made: FoundMadeIn): boolean => made.checkout === made.own || !made.there || made.kept;
+
 const runValue = (run: TestRun): string => `${run.pid}:${run.started}:${run.checkout}`;
 
 export const runEnv = (run: TestRun): Record<string, string> => ({ [RUN_VARIABLE]: runValue(run), ...(run.parent === undefined ? {} : { [RUN_PARENT_VARIABLE]: run.parent }) });

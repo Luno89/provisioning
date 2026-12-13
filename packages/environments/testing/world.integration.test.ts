@@ -1,4 +1,4 @@
-import { spawn, type ChildProcess } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -13,44 +13,27 @@ import { failingRecord, fileRecord, gatedRecord } from './world-test-steps.js';
 import { applyWorld, startWorld } from './world-setup.js';
 import { testMongoPlace } from './mongo-place.js';
 import { goneRunsOf, leftoversStep, type LeftoversOptions } from './leftovers.js';
+import { ended, makerGone, testRuns } from './test-runs.js';
 import { APPLIED, appliedText, RECORD } from '../src/applied.js';
 import { checkoutFolder } from '../src/run.js';
 import { mongo as mongoDependency, mongodRuns, mongoProcess, mongoProcessStep } from '../src/mongo/index.js';
 import { appliedOf, appliedStep, descriptionOf, DISK_TESTS, recordOf, registerDescription, RUN_VARIABLE, runEnv, runFolder, runFolderStep, runOf, runStamp, sameRecord, stepOf, TESTS_FOLDER, vmFolderOf, type Recorded, type StepRecord, type TestRun, type WorldContext } from '../src/index.js';
 
-const children: ChildProcess[] = [];
 const folders: string[] = [];
 const stacks: string[] = [];
 afterEach(async () => {
   for (const project of stacks.splice(0)) await containersOn(ctx.commands).removeProject(project);
-  for (const child of children.splice(0)) if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
   for (const folder of folders.splice(0)) await rm(folder, { recursive: true, force: true });
 });
 
 const ctx = { commands: localCommands(process.env) };
 const quiet = { line: () => undefined };
+const { runningIn, sleeper, track } = testRuns(ctx);
 
 async function made(prefix: string): Promise<string> {
   const folder = await mkdtemp(join(tmpdir(), prefix));
   folders.push(folder);
   return folder;
-}
-
-function sleeper(env: Record<string, string> = {}, cwd?: string, argv0?: string): ChildProcess {
-  const { [RUN_VARIABLE]: _outer, ...outside } = process.env;
-  const child = spawn('sleep', ['infinity'], { env: { ...outside, ...env }, stdio: 'ignore', ...(cwd ? { cwd } : {}), ...(argv0 ? { argv0 } : {}) });
-  children.push(child);
-  return child;
-}
-
-const ended = (child: ChildProcess): Promise<void> => (child.exitCode !== null || child.signalCode !== null ? Promise.resolve() : new Promise((done) => child.once('exit', () => done())));
-
-async function runningIn(root: string, checkout: string): Promise<{ run: TestRun; maker: ChildProcess; worker: ChildProcess }> {
-  const maker = sleeper();
-  const run = await runOf(maker.pid!, root, checkout);
-  await runSteps([runFolderStep(run)], ctx, memoryReporter());
-  await writeFile(join(runFolder(run), 'mongo-data'), 'written by the run');
-  return { run, maker, worker: sleeper(runEnv(run)) };
 }
 
 async function world(): Promise<{ root: string; checkout: string; ours: TestRun }> {
@@ -131,23 +114,6 @@ describe('the leftovers of this checkout\'s gone runs', () => {
     await runSteps([runFolderStep(run)], ctx, memoryReporter());
     await sweep(ours);
     expect(existsSync(runFolder(run))).toBe(false);
-  });
-
-  it('leave another checkout\'s gone run to that checkout, and remove the runs of a checkout that is gone', async () => {
-    const { root, checkout, ours } = await world();
-    const other = await made('koala-checkout-other-');
-    const deleted = await made('koala-checkout-deleted-');
-    const theirs = await runningIn(root, other);
-    const orphaned = await runningIn(root, deleted);
-    for (const gone of [theirs, orphaned]) { gone.maker.kill('SIGKILL'); await ended(gone.maker); }
-    await rm(deleted, { recursive: true });
-    await sweep(ours);
-    await ended(orphaned.worker);
-    expect(existsSync(runFolder(theirs.run))).toBe(true);
-    expect(theirs.worker.exitCode === null && theirs.worker.signalCode === null).toBe(true);
-    expect(existsSync(runFolder(orphaned.run))).toBe(false);
-    expect(orphaned.worker.signalCode).toBe('SIGKILL');
-    expect(checkout).not.toBe(other);
   });
 
   it('stop a test process whose worktree was deleted under it', async () => {
@@ -302,8 +268,7 @@ describe('what a run applied', () => {
     const refuse = join(files, 'refuse');
     await writeFile(refuse, 'not yet');
     const { [RUN_VARIABLE]: _outer, ...outside } = process.env;
-    const child = spawn(process.execPath, ['--import', import.meta.resolve('tsx'), join(import.meta.dirname, 'world.fixture-program.ts'), root, checkout, files], { env: outside, stdio: 'ignore' });
-    children.push(child);
+    const child = track(spawn(process.execPath, ['--import', import.meta.resolve('tsx'), join(import.meta.dirname, 'world.fixture-program.ts'), root, checkout, files], { env: outside, stdio: 'ignore' }));
     const folder = runFolder({ ...ours, pid: child.pid! });
     const first = fileRecord(files, 'first');
     const second = gatedRecord(files, 'second');
@@ -394,7 +359,7 @@ describe('the plan a world says', () => {
     await remove();
   });
 
-  it('plans a gone run\'s folder exactly when the sweep removes it: this checkout\'s, a gone checkout\'s, and not a live checkout\'s', async () => {
+  it('plans a gone run\'s folder exactly when the sweep removes it: this checkout\'s, a gone checkout\'s and another live checkout\'s alike', async () => {
     const root = await made('koala-same-roots-');
     const checkout = await made('koala-same-checkout-');
     const live = await made('koala-same-live-');
@@ -413,8 +378,7 @@ describe('the plan a world says', () => {
     await sweep(ours);
     const removed = Object.values(paths).filter((path) => !existsSync(path)).sort();
     expect(planned).toEqual(removed);
-    expect(planned).toEqual([paths.goneCheckout, paths.sameCheckout].sort());
-    expect(existsSync(paths.liveCheckout)).toBe(true);
+    expect(planned).toEqual(Object.values(paths).sort());
   });
 
   it('leaves a gone run out of what a world without the sweep plans, and does not refuse on its unregistered record', async () => {
@@ -436,7 +400,7 @@ describe('the plan a world says', () => {
     const title = (await stepOf(record)).title;
     expect(lines.filter((line) => line === `- remove ${title}: left by gone test run ${DEAD_PID}`)).toHaveLength(1);
     expect(lines.filter((line) => line === `- remove the folder of gone test run ${DEAD_PID}: ${path} is left behind`)).toHaveLength(1);
-    expect(lines.some((line) => line.includes("What this checkout's gone test runs left"))).toBe(false);
+    expect(lines.some((line) => line.includes('What gone test runs on this machine left'))).toBe(false);
     expect(existsSync(record.place.path ?? '')).toBe(false);
   });
 
@@ -553,8 +517,7 @@ describe('a run started under a run whose world is up', () => {
     const outerMongo = mongoProcess(place);
     const removeMongo = await applyWorld([{ record: recordOf(mongoDependency, place), step: mongoProcessStep<WorldContext>(outerMongo) }], env, disk, () => undefined);
     try {
-      const inner = spawn(process.execPath, ['--import', import.meta.resolve('tsx'), join(import.meta.dirname, 'world.inner-run.fixture-program.ts'), disk], { env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
-      children.push(inner);
+      const inner = track(spawn(process.execPath, ['--import', import.meta.resolve('tsx'), join(import.meta.dirname, 'world.inner-run.fixture-program.ts'), disk], { env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'pipe'] }));
       let said = '';
       inner.stdout!.on('data', (chunk: Buffer) => { said += chunk.toString(); });
       inner.stderr!.on('data', (chunk: Buffer) => { said += chunk.toString(); });
@@ -655,23 +618,25 @@ describe('the compose stacks of gone runs', () => {
     const said = await sweep(ours, { containers: true });
     expect(await leftOf(leaked)).toEqual({ containers: [], networks: [], volumes: [] });
     expect((await leftOf(kept)).containers).toHaveLength(1);
-    expect(said).toContain(`removed compose project ${leaked}, whose test run is gone, its containers, networks and volumes`);
+    expect(said).toContain(`removed compose project ${leaked} of gone test run ${killed.run.pid}, its containers, networks and volumes`);
   });
 
-  it('leave another checkout\'s gone run to that checkout, and take down those of a checkout that is gone', async () => {
+  it('take down another checkout\'s gone run\'s and a gone checkout\'s, each said with whose it was', async () => {
     const { root, ours } = await world();
     const other = await made('koala-checkout-other-');
     const deleted = await made('koala-checkout-deleted-');
-    const theirs = await runningIn(root, other);
-    const orphaned = await runningIn(root, deleted);
+    const theirs = await makerGone(await runningIn(root, other));
+    const orphaned = await makerGone(await runningIn(root, deleted));
     const theirStack = await stackIn(theirs.run);
     const orphanedStack = await stackIn(orphaned.run);
-    for (const gone of [theirs, orphaned]) { gone.maker.kill('SIGKILL'); await ended(gone.maker); }
     await rm(deleted, { recursive: true });
     const said = await sweep(ours, { containers: true });
-    expect((await leftOf(theirStack)).containers).toHaveLength(1);
+    expect(await leftOf(theirStack)).toEqual({ containers: [], networks: [], volumes: [] });
     expect(await leftOf(orphanedStack)).toEqual({ containers: [], networks: [], volumes: [] });
-    expect(said).toContain(`removed compose project ${orphanedStack}, whose test run is gone, its containers, networks and volumes`);
+    expect(said).toEqual(expect.arrayContaining([
+      `removed compose project ${theirStack} of gone test run ${theirs.run.pid} of ${other}, its containers, networks and volumes`,
+      `removed compose project ${orphanedStack} of test run ${orphaned.run.pid} of ${deleted}, a checkout that is gone, its containers, networks and volumes`,
+    ]));
   });
 });
 

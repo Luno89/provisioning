@@ -1,4 +1,3 @@
-import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import type { CommandRunner } from '../src/commands.js';
 import type { Progress } from '../src/steps.js';
@@ -10,19 +9,23 @@ const PROJECT_LABEL = 'com.docker.compose.project';
 export const THIS_CHECKOUT = resolve(import.meta.dirname, '../../..');
 export const COMPOSE = join(THIS_CHECKOUT, 'bin/docker-compose');
 
-const orphansIn = (listed: string, checkout: string, running: (pid: number) => boolean): string[] =>
-  listed.split('\n').map((line) => line.trim().split(' ')).filter(([name, pid, madeIn]) => name && pid && madeIn && !running(Number(pid)) && (madeIn === checkout || !existsSync(madeIn))).map(([name]) => name!);
+export interface ThrowawayOrphan { name: string; pid: number; checkout: string }
 
-export interface OrphanProject { project: string; containers: string[] }
+const orphansIn = (listed: string, running: (pid: number) => boolean): ThrowawayOrphan[] =>
+  listed.split('\n').map((line) => line.trim().split(' ')).flatMap(([name, pid, checkout]) => (name && pid && checkout && !running(Number(pid)) ? [{ name, pid: Number(pid), checkout }] : []));
 
-const projectsIn = (listed: string, checkout: string, alive: (pid: number) => boolean): OrphanProject[] => {
-  const of = new Map<string, string[]>();
+export interface OrphanProject { project: string; containers: string[]; pid: number; checkout: string }
+
+const projectsIn = (listed: string, alive: (pid: number) => boolean): OrphanProject[] => {
+  const of = new Map<string, OrphanProject>();
   for (const line of listed.split('\n')) {
-    const [name, project, pid, madeIn] = line.trim().split(' ');
-    if (!name || !project || !pid || !madeIn || alive(Number(pid)) || (madeIn !== checkout && existsSync(madeIn))) continue;
-    of.set(project, [...(of.get(project) ?? []), name]);
+    const [name, project, pid, checkout] = line.trim().split(' ');
+    if (!name || !project || !pid || !checkout || alive(Number(pid))) continue;
+    const found = of.get(project) ?? { project, containers: [], pid: Number(pid), checkout };
+    found.containers.push(name);
+    of.set(project, found);
   }
-  return [...of].map(([project, containers]) => ({ project, containers }));
+  return [...of.values()];
 };
 
 export const throwawayLabels = (pid: number = process.pid, checkout: string = THIS_CHECKOUT): Record<string, string> => ({ [LABEL]: String(pid), [CHECKOUT_LABEL]: checkout });
@@ -59,11 +62,11 @@ export interface Containers {
   named(filter: string): Promise<string[]>;
   makeNetwork(name: string): Promise<string>;
   removeNetwork(name: string): Promise<void>;
-  throwawayOrphans(checkout?: string): Promise<string[]>;
-  throwawayOrphanNetworks(checkout?: string): Promise<string[]>;
-  throwawayOrphanProjects(checkout?: string): Promise<OrphanProject[]>;
+  throwawayOrphans(): Promise<ThrowawayOrphan[]>;
+  throwawayOrphanNetworks(): Promise<ThrowawayOrphan[]>;
+  throwawayOrphanProjects(): Promise<OrphanProject[]>;
   removeProject(project: string): Promise<void>;
-  sweepThrowaways(checkout?: string): Promise<string[]>;
+  sweepThrowaways(sweeps: (checkout: string) => boolean): Promise<string[]>;
   imageThere(image: string): Promise<boolean>;
   build(image: string, context: string, args?: readonly string[]): Promise<void>;
   tag(image: string, as: string): Promise<void>;
@@ -89,6 +92,13 @@ export function containersOn(commands: CommandRunner, progress: Progress = quiet
   const docker = async (args: readonly string[], options: { accept?: number[]; stdin?: string; env?: Readonly<Record<string, string>>; said?: Progress } = {}) =>
     commands.run({ command: 'docker', args: [...args], ...(options.accept ? { accept: options.accept } : {}), ...(options.stdin !== undefined ? { stdin: options.stdin } : {}), ...(options.env ? { env: options.env } : {}) }, options.said ?? progress);
   const said = async (args: readonly string[]): Promise<string> => (await docker(args)).stdout.trim();
+  const goneAfter = async (args: readonly string[], name: string, stillThere: () => Promise<boolean>): Promise<boolean> => {
+    const told: string[] = [];
+    const ran = await docker(args, { accept: [0, 1], said: { line: (line) => { told.push(line); } } });
+    if (ran.code === 0) return true;
+    if (await stillThere()) throw new Error(`docker ${args.join(' ')} failed and ${name} is still there: ${told.join('\n').trim()}`);
+    return false;
+  };
 
   const containers: Containers = {
     async status(name) {
@@ -116,8 +126,9 @@ export function containersOn(commands: CommandRunner, progress: Progress = quiet
     async restart(name) { await docker(['restart', name]); },
     async remove(name) {
       if (!await containers.status(name)) return;
-      await docker(['stop', '--signal', 'KILL', '--timeout', '-1', name], { said: quiet });
-      await docker(['rm', '--volumes', name], { said: quiet });
+      const stillThere = async () => (await containers.status(name)) !== undefined;
+      if (!await goneAfter(['stop', '--signal', 'KILL', '--timeout', '-1', name], name, stillThere)) return;
+      await goneAfter(['rm', '--volumes', name], name, stillThere);
     },
     exec: async (name, command, options = {}) => (await docker([
       'exec',
@@ -154,27 +165,28 @@ export function containersOn(commands: CommandRunner, progress: Progress = quiet
       return gateway;
     },
     async removeNetwork(name) {
-      if ((await docker(['network', 'inspect', '-f', '{{.Name}}', name], { accept: [0, 1], said: quiet })).code !== 0) return;
-      await docker(['network', 'rm', name], { said: quiet });
+      const there = async () => (await docker(['network', 'inspect', '-f', '{{.Name}}', name], { accept: [0, 1], said: quiet })).code === 0;
+      if (!await there()) return;
+      await goneAfter(['network', 'rm', name], name, there);
     },
     named: async (filter) => (await said(['ps', '--filter', filter, '--format', '{{.Names}}'])).split('\n').filter(Boolean),
-    throwawayOrphans: async (checkout = THIS_CHECKOUT) => orphansIn(await said(['ps', '-a', '--filter', `label=${CHECKOUT_LABEL}`, '--format', `{{.Names}} {{.Label "${LABEL}"}} {{.Label "${CHECKOUT_LABEL}"}}`]), checkout, running),
-    throwawayOrphanNetworks: async (checkout = THIS_CHECKOUT) => orphansIn(await said(['network', 'ls', '--filter', `label=${CHECKOUT_LABEL}`, '--format', `{{.Name}} {{.Label "${LABEL}"}} {{.Label "${CHECKOUT_LABEL}"}}`]), checkout, running),
-    throwawayOrphanProjects: async (checkout = THIS_CHECKOUT) => projectsIn(await said(['ps', '-a', '--filter', `label=${CHECKOUT_LABEL}`, '--filter', `label=${PROJECT_LABEL}`, '--format', `{{.Names}} {{.Label "${PROJECT_LABEL}"}} {{.Label "${LABEL}"}} {{.Label "${CHECKOUT_LABEL}"}}`]), checkout, running),
+    throwawayOrphans: async () => orphansIn(await said(['ps', '-a', '--filter', `label=${CHECKOUT_LABEL}`, '--format', `{{.Names}} {{.Label "${LABEL}"}} {{.Label "${CHECKOUT_LABEL}"}}`]), running),
+    throwawayOrphanNetworks: async () => orphansIn(await said(['network', 'ls', '--filter', `label=${CHECKOUT_LABEL}`, '--format', `{{.Name}} {{.Label "${LABEL}"}} {{.Label "${CHECKOUT_LABEL}"}}`]), running),
+    throwawayOrphanProjects: async () => projectsIn(await said(['ps', '-a', '--filter', `label=${CHECKOUT_LABEL}`, '--filter', `label=${PROJECT_LABEL}`, '--format', `{{.Names}} {{.Label "${PROJECT_LABEL}"}} {{.Label "${LABEL}"}} {{.Label "${CHECKOUT_LABEL}"}}`]), running),
     async removeProject(project) {
       const of = async (kind: readonly string[]): Promise<string[]> => (await said([...kind, '--filter', `label=${PROJECT_LABEL}=${project}`, '--format', '{{.Name}}'])).split('\n').filter(Boolean);
       for (const name of (await said(['ps', '-a', '--filter', `label=${PROJECT_LABEL}=${project}`, '--format', '{{.Names}}'])).split('\n').filter(Boolean)) await containers.remove(name);
       for (const network of await of(['network', 'ls'])) await containers.removeNetwork(network);
-      for (const volume of await of(['volume', 'ls'])) await docker(['volume', 'rm', volume], { said: quiet });
+      for (const volume of await of(['volume', 'ls'])) await goneAfter(['volume', 'rm', volume], volume, async () => (await docker(['volume', 'inspect', '-f', '{{.Name}}', volume], { accept: [0, 1], said: quiet })).code === 0);
     },
-    async sweepThrowaways(checkout = THIS_CHECKOUT) {
-      const projects = await containers.throwawayOrphanProjects(checkout);
+    async sweepThrowaways(sweeps) {
+      const projects = (await containers.throwawayOrphanProjects()).filter((one) => sweeps(one.checkout));
       for (const { project } of projects) await containers.removeProject(project);
-      const orphans = await containers.throwawayOrphans(checkout);
-      for (const orphan of orphans) await containers.remove(orphan);
-      const networks = await containers.throwawayOrphanNetworks(checkout);
-      for (const network of networks) await containers.removeNetwork(network);
-      return [...projects.map(({ project }) => project), ...orphans, ...networks];
+      const orphans = (await containers.throwawayOrphans()).filter((one) => sweeps(one.checkout));
+      for (const orphan of orphans) await containers.remove(orphan.name);
+      const networks = (await containers.throwawayOrphanNetworks()).filter((one) => sweeps(one.checkout));
+      for (const network of networks) await containers.removeNetwork(network.name);
+      return [...projects.map(({ project }) => project), ...orphans.map((one) => one.name), ...networks.map((one) => one.name)];
     },
     imageThere: async (image) => (await docker(['image', 'inspect', image], { accept: [0, 1], said: quiet })).code === 0,
     async build(image, context, args = []) { await docker(['build', '-q', ...args, '-t', image, context], { env: { DOCKER_BUILDKIT: '1' } }); },

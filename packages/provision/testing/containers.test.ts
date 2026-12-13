@@ -92,14 +92,18 @@ describe('the containers a test world runs', () => {
     expect(await containersOn(commands).runToEnd(['--network', 'container:temporal', 'tools', 'temporal', 'operator', 'namespace', 'list'])).toBe('default');
   });
 
-  it('left by a test run that is gone are found by the checkout they were made from, or whose checkout is gone, and those whose maker still runs are kept', async () => {
+  it('left by a test run that is gone are found whichever checkout made them, each with its maker and checkout, and those whose maker still runs are kept', async () => {
     const gone = NEVER_A_PROCESS;
     const commands = dockerAnswering({
       [`docker ps -a --filter label=koala.throwaway-checkout --format {{.Names}} {{.Label "koala.throwaway-of"}} {{.Label "koala.throwaway-checkout"}}`]: {
-        stdout: `orphan ${gone} ${THIS_CHECKOUT}\nkept ${process.pid} ${THIS_CHECKOUT}\nworktree-gone ${gone} /nowhere/worktree\nother-checkout ${gone} ${process.cwd()}\n`,
+        stdout: `orphan ${gone} ${THIS_CHECKOUT}\nkept ${process.pid} ${THIS_CHECKOUT}\nworktree-gone ${gone} /nowhere/worktree\nother-checkout ${gone} ${process.cwd()}\nother-kept ${process.pid} ${process.cwd()}\n`,
       },
     });
-    expect(await containersOn(commands).throwawayOrphans()).toEqual(['orphan', 'worktree-gone']);
+    expect(await containersOn(commands).throwawayOrphans()).toEqual([
+      { name: 'orphan', pid: gone, checkout: THIS_CHECKOUT },
+      { name: 'worktree-gone', pid: gone, checkout: '/nowhere/worktree' },
+      { name: 'other-checkout', pid: gone, checkout: process.cwd() },
+    ]);
     expect(throwawayLabel(gone)).toEqual(['--label', `koala.throwaway-of=${gone}`, '--label', `koala.throwaway-checkout=${THIS_CHECKOUT}`]);
   });
 
@@ -107,10 +111,67 @@ describe('the containers a test world runs', () => {
     const gone = NEVER_A_PROCESS;
     const commands = dockerAnswering({
       [`docker network ls --filter label=koala.throwaway-checkout --format {{.Name}} {{.Label "koala.throwaway-of"}} {{.Label "koala.throwaway-checkout"}}`]: {
-        stdout: `mail-1a2b ${gone} ${THIS_CHECKOUT}\nmail-kept ${process.pid} ${THIS_CHECKOUT}\nmail-worktree-gone ${gone} /nowhere/worktree\n`,
+        stdout: `mail-1a2b ${gone} ${THIS_CHECKOUT}\nmail-kept ${process.pid} ${THIS_CHECKOUT}\nmail-worktree-gone ${gone} /nowhere/worktree\nmail-other ${gone} ${process.cwd()}\n`,
       },
     });
-    expect(await containersOn(commands).throwawayOrphanNetworks()).toEqual(['mail-1a2b', 'mail-worktree-gone']);
+    expect((await containersOn(commands).throwawayOrphanNetworks()).map((one) => one.name)).toEqual(['mail-1a2b', 'mail-worktree-gone', 'mail-other']);
+  });
+
+  it('compose projects left by a test run that is gone are found whichever checkout made them, each with its maker and checkout', async () => {
+    const gone = NEVER_A_PROCESS;
+    const commands = dockerAnswering({
+      [`docker ps -a --filter label=koala.throwaway-checkout --filter label=com.docker.compose.project --format {{.Names}} {{.Label "com.docker.compose.project"}} {{.Label "koala.throwaway-of"}} {{.Label "koala.throwaway-checkout"}}`]: {
+        stdout: `k3s-1 stack-a ${gone} ${process.cwd()}\nk3s-2 stack-a ${gone} ${process.cwd()}\nlive-1 stack-b ${process.pid} ${process.cwd()}\n`,
+      },
+    });
+    expect(await containersOn(commands).throwawayOrphanProjects()).toEqual([{ project: 'stack-a', containers: ['k3s-1', 'k3s-2'], pid: gone, checkout: process.cwd() }]);
+  });
+
+  it('are taken away by two sweeps at once: the one Docker says has no such container any more is gone, and the sweep goes on', async () => {
+    let asked = 0;
+    let inspected = 0;
+    const commands = fakeCommands((command) => {
+      const said = argv(command);
+      if (said === 'docker inspect -f {{.State.Status}} {{.State.ExitCode}} web') return asked++ === 0 ? { stdout: 'running 0\n' } : { code: 1, stderr: 'Error: No such object: web\n' };
+      if (said === 'docker stop --signal KILL --timeout -1 web') return { code: 1, stderr: 'Error response from daemon: No such container: web\n' };
+      if (said === 'docker network inspect -f {{.Name}} mail') return inspected++ === 0 ? { stdout: 'mail\n' } : { code: 1, stderr: 'Error: network mail not found\n' };
+      if (said === 'docker network rm mail') return { code: 1, stderr: 'Error response from daemon: network mail not found\n' };
+      return undefined;
+    });
+    const containers = containersOn(commands);
+    await containers.remove('web');
+    await containers.removeNetwork('mail');
+    expect(commands.ran.map(argv)).toEqual([
+      'docker inspect -f {{.State.Status}} {{.State.ExitCode}} web',
+      'docker stop --signal KILL --timeout -1 web',
+      'docker inspect -f {{.State.Status}} {{.State.ExitCode}} web',
+      'docker network inspect -f {{.Name}} mail',
+      'docker network rm mail',
+      'docker network inspect -f {{.Name}} mail',
+    ]);
+  });
+
+  it('take a compose project\'s volume away that another sweep took away at the same moment, as gone', async () => {
+    let inspected = 0;
+    const commands = fakeCommands((command) => {
+      const said = argv(command);
+      if (said === 'docker ps -a --filter label=com.docker.compose.project=stack --format {{.Names}}') return { stdout: '' };
+      if (said === 'docker network ls --filter label=com.docker.compose.project=stack --format {{.Name}}') return { stdout: '' };
+      if (said === 'docker volume ls --filter label=com.docker.compose.project=stack --format {{.Name}}') return { stdout: 'stack_data\n' };
+      if (said === 'docker volume rm stack_data') return { code: 1, stderr: 'Error response from daemon: get stack_data: no such volume\n' };
+      if (said === 'docker volume inspect -f {{.Name}} stack_data') return inspected++ === 0 ? { code: 1, stderr: 'Error: No such volume: stack_data\n' } : undefined;
+      return undefined;
+    });
+    await containersOn(commands).removeProject('stack');
+    expect(commands.ran.map(argv).slice(-2)).toEqual(['docker volume rm stack_data', 'docker volume inspect -f {{.Name}} stack_data']);
+  });
+
+  it('refuse a removal Docker failed while the container is still there, saying what Docker said', async () => {
+    const commands = dockerAnswering({
+      'docker inspect -f {{.State.Status}} {{.State.ExitCode}} web': { stdout: 'running 0\n' },
+      'docker stop --signal KILL --timeout -1 web': { code: 1, stderr: 'Error response from daemon: cannot kill container: web: permission denied\n' },
+    });
+    await expect(containersOn(commands).remove('web')).rejects.toThrow('docker stop --signal KILL --timeout -1 web failed and web is still there: Error response from daemon: cannot kill container: web: permission denied');
   });
 
   it('make a network of their own, marked as the test run\'s, and name the address the host reaches it from', async () => {

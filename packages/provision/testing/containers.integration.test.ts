@@ -6,12 +6,12 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { afterAll, afterEach, describe, expect, it } from 'vitest';
 import { localCommands } from '../src/local-commands.js';
-import { containersOn, throwawayLabel, throwawayLabels } from './containers.js';
+import { containersOn, THIS_CHECKOUT, throwawayLabel, throwawayLabels } from './containers.js';
 
 const run = promisify(execFile);
 const containers = containersOn(localCommands(process.env));
 const removeThrowaway = (name: string): Promise<void> => containers.remove(name);
-const sweepThrowaways = (checkout?: string): Promise<string[]> => containers.sweepThrowaways(checkout);
+const sweepThrowaways = (): Promise<string[]> => containers.sweepThrowaways((made) => made === THIS_CHECKOUT || checkouts.includes(made));
 const IMAGE = 'alpine:3.20';
 const made: string[] = [];
 afterEach(async () => { for (const name of made.splice(0).reverse()) if (await alive(name)) await removeThrowaway(name); });
@@ -57,7 +57,7 @@ describe('throwaway containers a test run leaves when it is killed', () => {
     expect(await alive(kept)).toBe(true);
   });
 
-  it('are swept by two checkouts side by side, each removing only the orphans its own runs made', async () => {
+  it('are swept by two sweeps side by side, each taking only the orphans of the checkouts it sweeps, neither waiting on the other', async () => {
     const first = checkout();
     const second = checkout();
     const ofFirst = named('of-first');
@@ -65,8 +65,8 @@ describe('throwaway containers a test run leaves when it is killed', () => {
     await run('docker', ['run', '-d', '--name', ofFirst, ...throwawayLabel(await deadPid(), first), IMAGE, 'sleep', 'infinity']);
     await run('docker', ['create', '--name', ofSecond, ...throwawayLabel(await deadPid(), second), IMAGE, 'true']);
     const release = await slowToTearDown(ofFirst);
-    const firstSweep = settled(sweepThrowaways(first));
-    const secondSweep = await settled(sweepThrowaways(second));
+    const firstSweep = settled(containers.sweepThrowaways((made) => made === first));
+    const secondSweep = await settled(containers.sweepThrowaways((made) => made === second));
     await release();
     expect([await firstSweep, secondSweep]).toEqual([{ removed: [ofFirst] }, { removed: [ofSecond] }]);
     expect(await alive(ofFirst)).toBe(false);
@@ -80,11 +80,11 @@ describe('throwaway containers a test run leaves when it is killed', () => {
     await run('docker', ['create', '--name', container, ...throwawayLabel(await deadPid(), removed), IMAGE, 'true']);
     await run('docker', ['network', 'create', ...throwawayLabel(await deadPid(), removed), network]);
     rmSync(removed, { recursive: true, force: true });
-    expect(await containers.throwawayOrphans()).toContain(container);
-    expect(await containers.throwawayOrphanNetworks()).toContain(network);
+    expect((await containers.throwawayOrphans()).map((one) => one.name)).toContain(container);
+    expect((await containers.throwawayOrphanNetworks()).map((one) => one.name)).toContain(network);
     await sweepThrowaways();
     expect(await alive(container)).toBe(false);
-    expect(await containers.throwawayOrphanNetworks()).not.toContain(network);
+    expect((await containers.throwawayOrphanNetworks()).map((one) => one.name)).not.toContain(network);
   });
 });
 

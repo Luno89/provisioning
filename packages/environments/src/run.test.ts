@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { notOurs, RUN_VARIABLE, runFolder, runOwnedEnv, vmFolderOf } from './run.js';
+import { notOurs, RUN_VARIABLE, runFolder, runOwnedEnv, sweeps, vmFolderOf, whoseGoneRun } from './run.js';
 
 const errorCoded = (code: string): NodeJS.ErrnoException => Object.assign(new Error(code), { code });
 
@@ -12,6 +12,42 @@ describe('what a program a test run starts carries of the run', () => {
   it('carries no stamp when it is started outside a run', () => {
     expect(runOwnedEnv({ HOME: '/home/someone' })).toEqual({});
     expect(runOwnedEnv({ [RUN_VARIABLE]: '' })).toEqual({});
+  });
+});
+
+describe('whose a gone test run was, as the sweep names it', () => {
+  it('is this checkout\'s by its pid alone', () => {
+    expect(whoseGoneRun(42, { own: '/a/checkout', checkout: '/a/checkout', there: true })).toBe('gone test run 42');
+  });
+
+  it('is another checkout\'s by its pid and that checkout', () => {
+    expect(whoseGoneRun(42, { own: '/a/checkout', checkout: '/a/worktree', there: true })).toBe('gone test run 42 of /a/worktree');
+  });
+
+  it('is a gone checkout\'s, said to be gone', () => {
+    expect(whoseGoneRun(42, { own: '/a/checkout', checkout: '/a/deleted', there: false })).toBe('test run 42 of /a/deleted, a checkout that is gone');
+  });
+
+  it('is of a checkout its folder does not name when no checkout is known', () => {
+    expect(whoseGoneRun(42, { own: '/a/checkout', checkout: undefined, there: false })).toBe('gone test run 42 of a checkout its folder does not name');
+  });
+});
+
+describe('what a sweep takes of a gone run found outside its folders, a process or a container', () => {
+  it('takes this checkout\'s, wherever its runs are kept', () => {
+    expect(sweeps({ own: '/a/checkout', checkout: '/a/checkout', there: true, kept: false })).toBe(true);
+  });
+
+  it('takes another checkout\'s whose runs are kept where it sweeps', () => {
+    expect(sweeps({ own: '/a/checkout', checkout: '/a/worktree', there: true, kept: true })).toBe(true);
+  });
+
+  it('takes a gone checkout\'s, wherever its runs were kept', () => {
+    expect(sweeps({ own: '/a/checkout', checkout: '/a/deleted', there: false, kept: false })).toBe(true);
+  });
+
+  it('leaves another checkout\'s whose runs are kept somewhere it does not sweep, as a test\'s private world is', () => {
+    expect(sweeps({ own: '/a/checkout', checkout: '/a/worktree', there: true, kept: false })).toBe(false);
   });
 });
 
