@@ -196,7 +196,7 @@ async function main(): Promise<void> {
   const rootHead = async () => (await sh(root!, `sudo git -C ${REPO_DIR} rev-parse HEAD`)).trim();
   const rootReleaseTag = async () => (await sh(root!, `sudo grep '^INSTANCE_IMAGE_TAG=' ${REPO_DIR}/apps/backend/.env | cut -d= -f2-`)).trim();
   const previousRootAnswers = async () => { const answer = await https(`app.${DOMAIN}`, '/api/identity/keys'); return answer.status === 200 ? true as const : waiting(`app.${DOMAIN} answered ${answer.status}: ${answer.body.slice(0, 200)}`); };
-  const rootReady = readyAt(httpsSide(`app.${DOMAIN}`));
+  const rootReady = () => readyAt(httpsSide(`app.${DOMAIN}`))();
   const signInAtRoot = async (): Promise<string> =>
     (await signInWithPassword(`https://app.${DOMAIN}:${TLS_PORT}`, { email: EMAIL, password: PASSWORD }, labFetch(join(work, 'ca.crt')))).cookie;
   const keepRootSession = async (on: string) => {

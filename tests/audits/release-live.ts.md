@@ -457,3 +457,21 @@ Owner's call (register `upgrade-gap-until-hosted`): the release goes out with th
 
 ## What is left
 Pulling the new image before the upgrade starts and finding the disk stall, then the allowance back to zero: first on the go-live watchlist.
+
+# Audit: release-live.ts again (2026-12-10 15:13 and 2026-12-13 03:28 UTC)
+
+## What failed
+- 2026-12-10: "the instance is not offered broken-mxhnzpbd: undefined", with automatic updates off and root serving a broken release.
+- 2026-12-13: at its very start, `ENOENT … release-live-PUXDRC/ca.crt`, before any VM was made.
+
+## Why
+- 2026-12-10: the rehearsal's own step (27a745128) copied the candidate's chart in as root under the broken tag's name, a file root's backend, running as koala, could not overwrite when it recorded the release, so root never offered it.
+- 2026-12-13: 85a04da72 (2026-12-08) made the rehearsal wait on root's readiness through `readyAt(httpsSide(...))`, built when the run starts; `httpsSide` builds a lab fetch, which reads the lab's CA, and the CA is written only once root's VM exists. The run on 2026-12-10 predates the merge that brought it in (d38313a1e, 2026-12-11).
+- The 2026-12-13 run also read as passed to the release check: since 9f835fbee every live suite exited 0 whatever its outcome (the live-hold release left nothing holding Node's event loop open). The ledger recorded the failure.
+
+## Fix
+- 2026-12-10: 847f2feea took the copying step out, and a28f69056 keeps root's backend journal when the rehearsal fails.
+- 2026-12-13: root's readiness side is built when root is first asked, after the CA is written. The exit code: 565d90994, tested by pausing flock's child so the race cannot hide the fault.
+
+## What is left
+Nothing from these two; the rehearsal runs again in the release check on the commit carrying both fixes.
