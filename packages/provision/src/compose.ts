@@ -33,6 +33,7 @@ interface Container {
 type Restarts = Map<string, number>;
 
 const LOG_LINES = 40;
+const LAST_SAID_LINES = 5;
 const ENDED_FOR_GOOD = new Set(['exited', 'dead']);
 const ONE_SHOT = 'koala.one-shot';
 const completed = (container: Container): boolean => container.oneShot && container.state === 'exited' && container.exitCode === '0';
@@ -96,18 +97,19 @@ async function restartsOf(ctx: ComposeContext, found: readonly Container[]): Pro
 async function endedForGood(ctx: ComposeContext, compose: ComposeProject, progress: Progress, before: Restarts): Promise<string | undefined> {
   const [wanted, found] = await Promise.all([configured(ctx, compose), containers(ctx, compose)]);
   const restarts = await restartsOf(ctx, found);
-  const logs = (service: string) => ctx.commands.run(composeCommand(compose, ['logs', '--no-color', '--tail', String(LOG_LINES), service]), progress);
+  const lastSaid = async (service: string): Promise<string> => {
+    const { stdout } = await ctx.commands.run(composeCommand(compose, ['logs', '--no-color', '--tail', String(LOG_LINES), service]), progress);
+    return `last said: ${stdout.split('\n').map((line) => line.trim()).filter((line) => line !== '').slice(-LAST_SAID_LINES).join(' | ') || 'nothing'}`;
+  };
   for (const service of wanted.keys()) {
     const own = found.filter((container) => container.service === service);
     if (own.length === 0) return `${service} has no container after it was started`;
     const ended = own.find((container) => ENDED_FOR_GOOD.has(container.state) && !completed(container));
     if (ended) {
-      await logs(service);
-      return `${service} exited with ${ended.exitCode}`;
+      return `${service} exited with ${ended.exitCode} (${await lastSaid(service)})`;
     }
     if (own.some((container) => (restarts.get(container.id) ?? 0) > (before.get(container.id) ?? 0))) {
-      await logs(service);
-      return `${service} keeps exiting as it starts`;
+      return `${service} keeps exiting as it starts (${await lastSaid(service)})`;
     }
   }
   return undefined;

@@ -150,6 +150,28 @@ describe('a service started through its compose file', () => {
     expect(verbs(commands.ran)).toContain('logs --no-color --tail 40 temporal');
   });
 
+  it('names the last lines its container said in the reason it exited, so the failure says why without its log', async () => {
+    const host: Host = {
+      configured: { mongodb: 'm' },
+      containers: {},
+      logs: ['mongodb-1  | MongoDB init process complete; ready for start up.', 'mongodb-1  | ', ...Array.from({ length: 5 }, (_, n) => `mongodb-1  | line ${n}`), 'mongodb-1  | Error setting up listener: 0.0.0.0:27017 :: caused by :: setup bind :: caused by :: Address already in use', ''].join('\n'),
+      afterUp: (h) => { h.containers['mongodb'] = { state: 'exited', exitCode: 48, hash: 'm' }; },
+    };
+    const failure = await stepFailureOf(runSteps([composeStep({ id: 'mongo', title: 'Mongo', compose: PROJECT, answers: answering([]) })], { commands: docker(host), probing: instant }, memoryReporter()));
+    expect(failure.why).toContain('mongodb exited with 48 (last said: mongodb-1  | line 1 | mongodb-1  | line 2 | mongodb-1  | line 3 | mongodb-1  | line 4 | mongodb-1  | Error setting up listener: 0.0.0.0:27017 :: caused by :: setup bind :: caused by :: Address already in use)');
+  });
+
+  it('names the last lines its container said when it keeps exiting as it starts', async () => {
+    const host: Host = {
+      configured: { mongodb: 'm' },
+      containers: { mongodb: { state: 'running', hash: 'old', id: 'c1', restarts: 0 } },
+      logs: 'mongodb-1  | Error setting up listener: Address already in use\n',
+      afterUp: (h) => { h.containers['mongodb'] = { state: 'restarting', hash: 'm', id: 'c1', restarts: 1 }; },
+    };
+    const failure = await stepFailureOf(runSteps([composeStep({ id: 'mongo', title: 'Mongo', compose: PROJECT, answers: answering([]) })], { commands: docker(host), probing: instant }, memoryReporter()));
+    expect(failure.why).toContain('mongodb keeps exiting as it starts (last said: mongodb-1  | Error setting up listener: Address already in use)');
+  });
+
   it('counts a service its compose file marks one-shot as done once it ran to completion, while the services that waited on it run', async () => {
     const host: Host = {
       configured: { postgresql: 'p', 'temporal-schema': 's', temporal: 't' },
