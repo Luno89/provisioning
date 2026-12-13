@@ -85,7 +85,8 @@ function freshRoot(): Root {
   writeFileSync(join(beside, 'ready-verdict.ts'), '');
   git(repo, 'init', '-q');
   mkdirSync(join(repo, 'scripts/root-node'), { recursive: true });
-  mkdirSync(join(repo, 'apps/backend'), { recursive: true });
+  mkdirSync(join(repo, 'apps/backend/src/scripts'), { recursive: true });
+  writeFileSync(join(repo, 'apps/backend/src/scripts/root-k3s.ts'), '');
   for (const [name, body] of Object.entries(REPO_STUBS)) executable(join(repo, 'scripts/root-node', name), stub(name, body));
   writeFileSync(join(repo, 'scripts/root-node/root-settings.sh'), 'ensure_root_settings() { return 0; }\n');
   copyFileSync(join(ROOT_NODE, 'listening.sh'), join(beside, 'listening.sh'));
