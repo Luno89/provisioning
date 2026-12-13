@@ -1,7 +1,8 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { hostContainers } from './lib/dead-states.js';
 import { resolve } from 'node:path';
-import { checkedThrough, HOTFIX, HOTFIX_STEPS, nextVersion, RELEASE_STEPS, roundEntriesOf, roundsOf, roundsSaid, shippedThrough, signingKeyProblem, stillToRun, tagMessage, type StepPassed } from './lib/gates.js';
+import { checkedThrough, HOTFIX, HOTFIX_STEPS, nextVersion, passedUnchanged, RELEASE_STEPS, roundEntriesOf, roundsOf, roundsSaid, scopeSaid, scopesOf, shippedThrough, shortName, signingKeyProblem, stillToRun, tagMessage, type StepPassed } from './lib/gates.js';
+import { releasePlanSince } from './lib/gate-since.js';
 import { availableMemoryMB } from './lib/vm-rounds.js';
 import { buildAppImage, changedNow, commitLedger, git, githubSlug, minutesSince, reportSlower, pushedGates, readIfThere, readRecord, releaseKey, runRounds, runSteps, signersAt, signTag, tagSignatureProblem, updateRoot, verifyPublished, waitForRelease, writeRecord } from './lib/gate-runs.js';
 
@@ -27,9 +28,20 @@ async function main(): Promise<void> {
   };
 
   const runChecks = async (): Promise<{ checked: StepPassed[]; failed: string[] }> => {
-    const already = checkedThrough(gates);
+    const passedOnCommit = checkedThrough(gates);
+    const now = new Date();
+    const since = releasePlanSince(REPO, commit, now);
+    const scopes = scopesOf(since, RELEASE_STEPS);
+    if ('none' in since) console.log(`  ${since.none}: every release step runs in full`);
+    else {
+      console.log(`  since ${since.base.commit.slice(0, 12)}, which passed every release step by ${since.base.at}`);
+      for (const step of RELEASE_STEPS) if (!passedOnCommit.some((passed) => passed.script === step.script)) console.log(`    ${shortName(step.script)}: ${scopeSaid(scopes[step.script]!)}`);
+    }
+    const unchanged = passedUnchanged(RELEASE_STEPS, scopes, passedOnCommit, now.toISOString());
+    const already = [...passedOnCommit, ...unchanged];
+    if (unchanged.length) writeRecord(REPO, { ...record, checked: already });
     const left = stillToRun(RELEASE_STEPS, already);
-    if (already.length) console.log(`  already passed for ${commit.slice(0, 12)}: ${already.map((step) => step.script.replace(/^test:/, '')).join(', ')}`);
+    if (passedOnCommit.length) console.log(`  already passed for ${commit.slice(0, 12)}: ${passedOnCommit.map((step) => shortName(step.script)).join(', ')}`);
     if (left.length === 0) return { checked: already, failed: [] };
     const image = await buildAppImage(REPO, commit, (line) => console.log(`  ${line}`));
     await hostContainers.tag(image, 'nowrinkles/app:dev');
@@ -38,13 +50,14 @@ async function main(): Promise<void> {
     const rounds = roundsOf(roundEntriesOf(left), available);
     console.log(`  ${available} MB free: ${rounds.length} round${rounds.length === 1 ? '' : 's'}: ${roundsSaid(rounds)}`);
     const results = await runRounds(REPO, commit, rounds, env);
-    const passed = results.filter((result) => result.passed).map((result) => ({ name: result.step.name, script: result.step.script, minutes: result.minutes }));
+    const passed = results.filter((result) => result.passed).map((result) => ({ name: result.step.name, script: result.step.script, minutes: result.minutes, at: new Date().toISOString(), scope: scopes[result.step.script] }));
     const checked = [...already, ...passed];
     writeRecord(REPO, { ...record, checked });
     console.log('\n| Step | Result | Minutes |\n|---|---|---|');
     for (const step of RELEASE_STEPS) {
       const result = results.find((one) => one.step.script === step.script);
-      console.log(`| ${step.name} | ${result ? (result.passed ? 'passed' : result.notRun === undefined ? 'failed' : `not run: ${result.notRun}`) : 'passed before'} | ${result?.minutes ?? '—'} |`);
+      const kept = unchanged.find((one) => one.script === step.script)?.scope;
+      console.log(`| ${step.name} | ${result ? (result.passed ? 'passed' : result.notRun === undefined ? 'failed' : `not run: ${result.notRun}`) : kept ? scopeSaid(kept) : 'passed before'} | ${result?.minutes ?? '—'} |`);
     }
     reportSlower(REPO, commit);
     return { checked, failed: results.filter((result) => !result.passed).map((result) => `${result.step.name} (${result.log})`) };

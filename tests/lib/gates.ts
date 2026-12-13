@@ -50,9 +50,14 @@ export const HOTFIX_STEPS: GateStep[] = [
 
 export const HOTFIX = '--hotfix';
 
-export interface StepPassed { name: string; script: string; minutes: number }
+export type StepScope =
+  | { ran: 'full'; because: string }
+  | { ran: 'reaching'; since: string; files: number; of: number }
+  | { ran: 'nothing'; since: string; passedAt: string };
 
-export interface Passed { at: string; steps: StepPassed[]; hotfix?: true | undefined }
+export interface StepPassed { name: string; script: string; minutes: number; at?: string | undefined; scope?: StepScope | undefined }
+
+export interface Passed { at: string; steps: StepPassed[]; hotfix?: true | undefined; since?: string | undefined }
 
 export interface GateRecord {
   commit: string;
@@ -65,12 +70,118 @@ export interface GateRecord {
 export interface PushedGates {
   record?: GateRecord | undefined;
   parent?: GateRecord | undefined;
+  base?: GateRecord | undefined;
   onlyLedgerSinceParent: boolean;
-  carried?: StepPassed[] | undefined;
 }
 
-export const shippedThrough = (gates: PushedGates): Passed | undefined =>
-  gates.record?.shipped ?? (gates.onlyLedgerSinceParent ? gates.parent?.shipped : undefined);
+export const fullShipOf = (record: GateRecord | undefined): Passed | undefined =>
+  record?.shipped && !record.shipped.hotfix && record.shipped.since === undefined ? record.shipped : undefined;
+
+export const shippedThrough = (gates: PushedGates): Passed | undefined => {
+  const shipped = gates.record?.shipped ?? (gates.onlyLedgerSinceParent ? gates.parent?.shipped : undefined);
+  if (shipped?.since === undefined) return shipped;
+  return gates.base?.commit === shipped.since && fullShipOf(gates.base) ? shipped : undefined;
+};
+
+export const A_DAY_MS = 24 * 60 * 60 * 1000;
+
+export interface Base { commit: string; at: string; passedAt: Readonly<Record<string, string>> }
+
+export type BaseFound = { base: Base } | { none: string };
+
+export interface Ancestor { commit: string; record?: GateRecord | undefined }
+
+const ranInFull = (step: StepPassed): boolean => step.scope === undefined || step.scope.ran === 'full';
+
+function nearestFull(ancestors: readonly Ancestor[], now: Date, fullOf: (record: GateRecord | undefined) => Omit<Base, 'commit'> | undefined, what: string, none: string): BaseFound {
+  for (const ancestor of ancestors) {
+    const full = fullOf(ancestor.record);
+    if (!full) continue;
+    if (now.getTime() - Date.parse(full.at) > A_DAY_MS) return { none: `the last ${what}, on ${ancestor.commit.slice(0, 12)} at ${full.at}, is more than a day old` };
+    return { base: { commit: ancestor.commit, ...full } };
+  }
+  return { none };
+}
+
+export const shipBase = (ancestors: readonly Ancestor[], now: Date): BaseFound =>
+  nearestFull(ancestors, now, (record) => {
+    const shipped = fullShipOf(record);
+    return shipped ? { at: shipped.at, passedAt: Object.fromEntries(SHIP_STEPS.map((step) => [step.script, shipped.at])) } : undefined;
+  }, 'full ship', 'no ancestor of this commit passed a full ship');
+
+export const releaseBase = (ancestors: readonly Ancestor[], now: Date): BaseFound =>
+  nearestFull(ancestors, now, (record) => {
+    const passed = RELEASE_STEPS.map((step) => record?.checked?.find((one) => one.script === step.script));
+    if (passed.some((one) => one === undefined || one.at === undefined || !ranInFull(one))) return undefined;
+    const times = passed.map((one) => one!.at!);
+    return { at: [...times].sort()[0]!, passedAt: Object.fromEntries(passed.map((one) => [one!.script, one!.at!])) };
+  }, 'full release check', 'no ancestor of this commit passed every release step');
+
+export interface SuitePlacing { imports: readonly string[]; proof: { ran: readonly string[] } | { none: string } }
+
+export interface Placing {
+  base: Base;
+  changed: readonly string[];
+  tiers?: { full: true; because: string } | { full: false; files: number; of: number };
+  suites: Readonly<Record<string, SuitePlacing>>;
+}
+
+const CODE_FILE = /\.(ts|tsx|mts|mjs|js|cjs)$/;
+const WORKSPACE_FOLDER = /^(apps|packages)\/[^/]+\//;
+const TIER_TEST_FILE = /\.test\.(ts|tsx|mjs)$|\.bats$/;
+
+function suiteReachedBy(path: string, suite: SuitePlacing, since: string): string | undefined {
+  if (suite.imports.includes(path)) return `${path}, which it runs, changed`;
+  if (RUNNERS.includes(path)) return `${path}, which runs every suite, changed`;
+  if (path.startsWith('tests/') || TIER_TEST_FILE.test(path)) return undefined;
+  if ('none' in suite.proof) return `${path} changed, and ${suite.proof.none}`;
+  if (suite.proof.ran.includes(path)) return `${path}, which it ran on ${since.slice(0, 12)}, changed`;
+  const folder = WORKSPACE_FOLDER.exec(path)?.[0];
+  if (CODE_FILE.test(path) && folder && suite.proof.ran.some((ran) => ran.startsWith(folder))) return undefined;
+  return `${path} is not code its kept proof measured`;
+}
+
+const WHOLE_STEPS: readonly string[] = [...UNIT_STEPS, ...LAYER_STEPS].map((step) => step.script);
+
+export function scopesSince(steps: readonly GateStep[], placing: Placing): Record<string, StepScope> {
+  const since = placing.base.commit;
+  const nothing = (script: string): StepScope => ({ ran: 'nothing', since, passedAt: placing.base.passedAt[script] ?? placing.base.at });
+  const placed = placing.changed.filter((path) => !LEDGER_FILES.includes(path) && !path.endsWith('.md'));
+  const scopes: Record<string, StepScope> = {};
+  for (const step of steps) {
+    if (WHOLE_STEPS.includes(step.script)) {
+      scopes[step.script] = { ran: 'full', because: `${shortName(step.script)} takes the whole checkout every time` };
+    } else if (GATHERING.includes(step.script)) {
+      const tiers = placing.tiers;
+      scopes[step.script] = tiers === undefined ? { ran: 'full', because: 'the coupler made no plan of the tier test files the change reaches' } : tiers.full ? { ran: 'full', because: tiers.because } : tiers.files === 0 ? nothing(step.script) : { ran: 'reaching', since, files: tiers.files, of: tiers.of };
+    } else {
+      const suite = placing.suites[step.script];
+      const because = suite ? placed.map((path) => suiteReachedBy(path, suite, since)).find((reason) => reason !== undefined) : `nothing is known of what ${shortName(step.script)} runs`;
+      scopes[step.script] = because === undefined ? nothing(step.script) : { ran: 'full', because };
+    }
+  }
+  return scopes;
+}
+
+export const scopesOf = (plan: { none: string } | { scopes: Record<string, StepScope> }, steps: readonly GateStep[]): Record<string, StepScope> =>
+  'none' in plan ? Object.fromEntries(steps.map((step) => [step.script, { ran: 'full', because: plan.none }])) : plan.scopes;
+
+export const passedUnchanged = (steps: readonly GateStep[], scopes: Readonly<Record<string, StepScope>>, checked: readonly StepPassed[], at: string): StepPassed[] =>
+  steps
+    .filter((step) => scopes[step.script]?.ran === 'nothing' && !checked.some((passed) => passed.script === step.script))
+    .map((step) => ({ name: step.name, script: step.script, minutes: 0, at, scope: scopes[step.script] }));
+
+export const argsOfStep =(step: GateStep, scope: StepScope | undefined): string[] | undefined =>
+  GATHERING.includes(step.script) && scope?.ran === 'reaching' ? ['run', 'coverage:gaps', '--silent', '--', '--since', scope.since] : undefined;
+
+export const scopeSaid = (scope: StepScope): string => {
+  if (scope.ran === 'full') return `ran in full: ${scope.because}`;
+  if (scope.ran === 'reaching') return `ran ${scope.files} of ${scope.of} files reaching the change since ${scope.since.slice(0, 12)}`;
+  return `nothing it covers changed since ${scope.since.slice(0, 12)}, passed there at ${scope.passedAt}`;
+};
+
+export const shipPassed = (steps: StepPassed[], at: string, since: string | undefined): Passed =>
+  since !== undefined && steps.some((step) => !ranInFull(step)) ? { at, steps, since } : { at, steps };
 
 export function pushRefusal(ref: string, gates: PushedGates): string | undefined {
   if (ref === 'refs/heads/main') {
@@ -187,7 +298,7 @@ export function changedBesidesLedger(porcelain: string): string[] {
 
 export const checkedThrough = (gates: PushedGates): StepPassed[] => {
   const found: StepPassed[] = [];
-  for (const step of [...(gates.record?.checked ?? []), ...(gates.onlyLedgerSinceParent ? gates.parent?.checked ?? [] : []), ...(gates.carried ?? [])]) {
+  for (const step of [...(gates.record?.checked ?? []), ...(gates.onlyLedgerSinceParent ? gates.parent?.checked ?? [] : [])]) {
     if (!found.some((passed) => passed.script === step.script)) found.push(step);
   }
   return found;
@@ -195,8 +306,6 @@ export const checkedThrough = (gates: PushedGates): StepPassed[] => {
 
 export const GATED_STEPS: readonly GateStep[] = [...SHIP_STEPS, ...RELEASE_STEPS];
 
-const TIER_SCRIPTS = ['lint', 'test:unit', 'test:integration:coupled', 'test:coupling'];
-const CODE_SCRIPTS = ['lint', 'test:unit'];
 const RUNNERS = [
   'tests/lib/run-live.ts',
   'tests/lib/run-live-signals.ts',
@@ -206,27 +315,7 @@ const RUNNERS = [
   'tests/ship.ts',
   'tests/release.ts',
 ];
-const TIER_TEST = /(\.(test|integration\.test|component\.test|contract\.test|container\.test)\.tsx?$)|(\/testing\/)/;
-
 export const suiteFileOf = (script: string): string | undefined => (/^test:.+-live$/.test(script) ? `tests/${shortName(script)}.ts` : undefined);
-
-export function rerunBy(changed: readonly string[], steps: readonly GateStep[], reaches: (script: string, path: string) => boolean): Set<string> {
-  const rerun = new Set<string>();
-  const all = steps.map((step) => step.script);
-  for (const path of changed) {
-    if (LEDGER_FILES.includes(path) || path.endsWith('.md')) continue;
-    const suite = steps.find((step) => suiteFileOf(step.script) === path);
-    if (suite) { for (const script of [...CODE_SCRIPTS, suite.script]) rerun.add(script); continue; }
-    if (TIER_TEST.test(path)) { for (const script of TIER_SCRIPTS) rerun.add(script); continue; }
-    if (path.startsWith('tests/') && !RUNNERS.includes(path)) {
-      for (const script of TIER_SCRIPTS) rerun.add(script);
-      for (const step of steps) if (suiteFileOf(step.script) && reaches(step.script, path)) rerun.add(step.script);
-      continue;
-    }
-    for (const script of all) rerun.add(script);
-  }
-  return rerun;
-}
 
 export const LOWER_STEPS: readonly GateStep[] = [...UNIT_STEPS, ...INTEGRATION_STEPS, ...LAYER_STEPS];
 

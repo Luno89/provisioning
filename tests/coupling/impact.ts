@@ -55,6 +55,11 @@ export function testsToRerun(graph: Graph, change: Change, tests: readonly strin
   return { full: false, tests: [...picked].sort(), unheld: tests.filter((test) => !byFile.has(test)).sort() };
 }
 
+export type FilesToRerun = { full: true; because: string } | { full: false; files: string[]; of: number };
+
+export const filesToRerun = (plan: Rerun, of: number): FilesToRerun =>
+  plan.full ? { full: true, because: `the coupler's plan runs every tier test file for ${plan.because}` } : { full: false, files: [...new Set([...plan.tests, ...plan.unheld])].sort(), of };
+
 export function testsReaching(graph: Graph, from: readonly string[], tests: readonly string[]): string[] {
   const runnable = new Set(tests);
   const callers = new Map<string, string[]>();
@@ -93,6 +98,8 @@ export function fileHashes(root: string, paths: readonly string[]): Record<strin
   return hashes;
 }
 
+export const changeBetween = (root: string, base: string, head: string): Change =>
+  changedLinesIn(git(root, ['diff', '-U0', '--no-color', '--no-ext-diff', base, head]));
 
 export function changeInCheckout(root: string): Change {
   const lines = (text: string): string[] => text.split('\n').filter(Boolean);

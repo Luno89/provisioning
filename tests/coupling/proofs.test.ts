@@ -36,7 +36,7 @@ describe('a proof kept per edge, from any run of a test file', () => {
   it('keeps for each run the edges and functions it proved, the content of the files on both sides, the versions its dependency calls ran and the layer, passed or not', () => {
     const [save, store] = foldRuns(graph, [saveRun(true), storeRun(true)], NOW);
 
-    expect(save).toEqual({ test: SAVE_TEST, at: '2026-12-11T10:00:00.000Z', passed: true, layer: 'unit', testHash: 'd1', files: { [SAVE]: 'a1', [HELP]: 'b1' }, versions: {}, links: [`${SAVE}:2`], units: ['help', 'save'] });
+    expect(save).toEqual({ test: SAVE_TEST, at: '2026-12-11T10:00:00.000Z', passed: true, layer: 'unit', testHash: 'd1', files: { [SAVE]: 'a1', [HELP]: 'b1' }, ran: { [SAVE]: 'a1', [HELP]: 'b1' }, versions: {}, links: [`${SAVE}:2`], units: ['help', 'save'] });
     expect(store).toMatchObject({ test: STORE_TEST, passed: true, layer: 'component', files: { [STORE]: 'c1' }, versions: { mongodb: '6.12.0' }, links: [`${STORE}:5`], units: ['store'] });
   });
 
@@ -53,6 +53,12 @@ describe('a proof kept per edge, from any run of a test file', () => {
     const [save] = foldRuns(graph, [saveRun(true, { ...NOW, [HELP]: 'b0' })], NOW);
 
     expect(save).toMatchObject({ files: { [SAVE]: 'a1' }, links: [], units: ['save'] });
+  });
+
+  it('still names every file the run ran, with the content it ran, when one changed before the judging, so a gate can tell the change reaches it', () => {
+    const [save] = foldRuns(graph, [saveRun(true, { ...NOW, [HELP]: 'b0' })], NOW);
+
+    expect(save?.ran).toEqual({ [SAVE]: 'a1', [HELP]: 'b0' });
   });
 
   it('lets an edge\'s proof go stale only when a file on one of its sides changes, keeping the rest of the run', () => {

@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { rerunBy, GATED_STEPS, vmSuiteRefusal, checksToRun, E2E_STEPS, unmetNeeds, shipPlan, shipRun, stepFailed, changedBesidesLedger, HOTFIX_STEPS, productionVulnerabilities, takeNowLines, judgeVulnerabilities, compareVersions, fixOf, waitingLines, ignoredRefusal, leaksRefusal, NO_COMMIT, nextVersion, pushedRange, onlyLedger, pushRefusal, RELEASE_SIGNERS, RELEASE_STEPS, SHIP_STEPS, checkedThrough, stillToRun, roundsOf, roundEntriesOf, roundsSaid, nextInWorld, WORLD_A, installerSigners, signerFingerprints, signingKeyProblem, TAG_SIGNATURE, tagMessage, unsignedTagRefusal } from './gates.js';
+import { A_DAY_MS, argsOfStep, passedUnchanged, scopesOf, releaseBase, scopeSaid, scopesSince, shipBase, shippedThrough, shipPassed, shortName, type GateRecord, type Placing, type StepScope, GATED_STEPS, vmSuiteRefusal, checksToRun, E2E_STEPS, unmetNeeds, shipPlan, shipRun, stepFailed, changedBesidesLedger, HOTFIX_STEPS, productionVulnerabilities, takeNowLines, judgeVulnerabilities, compareVersions, fixOf, waitingLines, ignoredRefusal, leaksRefusal, NO_COMMIT, nextVersion, pushedRange, onlyLedger, pushRefusal, RELEASE_SIGNERS, RELEASE_STEPS, SHIP_STEPS, checkedThrough, stillToRun, roundsOf, roundEntriesOf, roundsSaid, nextInWorld, WORLD_A, installerSigners, signerFingerprints, signingKeyProblem, TAG_SIGNATURE, tagMessage, unsignedTagRefusal } from './gates.js';
 import { mergeChecked, VM_SUITES, vmStepsToRun } from './vm-rounds.js';
 import { KOALA_MACHINE_MB } from './lab-root.js';
 
@@ -462,34 +462,169 @@ describe('a VM suite, the top layer, starting only once every layer below it pas
   });
 });
 
-describe('which steps the changes of a commit make run again', () => {
-  const reaches = (script: string, path: string) => script === 'test:release-live' && path === 'tests/lib/release-lab.ts';
-  const rerun = (...changed: string[]) => [...rerunBy(changed, GATED_STEPS, reaches)].sort();
-  const every = GATED_STEPS.map((step) => step.script).sort();
+describe('the full ship a commit stands on', () => {
+  const NOW = new Date('2026-12-13T02:00:00.000Z');
+  const full = (commit: string, at: string, over: Partial<GateRecord['shipped'] & object> = {}) => ({ commit, record: { commit, shipped: { at, steps: [], ...over } } });
 
-  it('reruns nothing for the ledgers and notes', () => {
-    expect(rerun('tests/last-passed.json', 'tests/audits/restore-live.ts.md', 'CLAUDE.md')).toEqual([]);
+  it('is the nearest ancestor that passed a full ship within a day, the window of shipping once a day', () => {
+    expect(A_DAY_MS).toBe(24 * 60 * 60 * 1000);
+    expect(shipBase([{ commit: 'c1' }, full('c2', '2026-12-12T20:00:00.000Z'), full('c3', '2026-12-12T21:00:00.000Z')], NOW)).toEqual({ base: { commit: 'c2', at: '2026-12-12T20:00:00.000Z', passedAt: Object.fromEntries(SHIP_STEPS.map((step) => [step.script, '2026-12-12T20:00:00.000Z'])) } });
+    expect(shipBase([full('c1', '2026-12-12T02:00:00.000Z')], NOW)).toMatchObject({ base: { commit: 'c1' } });
   });
 
-  it('reruns a suite whose own file changed, with lint and typecheck, and no other suite', () => {
-    expect(rerun('tests/restore-live.ts')).toEqual(['lint', 'test:restore-live', 'test:unit']);
+  it('passes over a hotfix and a ship that itself stood on another, which are not a full ship', () => {
+    expect(shipBase([full('c1', '2026-12-12T23:00:00.000Z', { hotfix: true }), full('c2', '2026-12-12T22:00:00.000Z', { since: 'c3' }), full('c3', '2026-12-12T21:00:00.000Z')], NOW)).toMatchObject({ base: { commit: 'c3' } });
   });
 
-  it('reruns the tiers for a tier test, and no live or VM suite', () => {
-    expect(rerun('apps/backend/src/platform/store.integration.test.ts')).toEqual(['lint', 'test:coupling', 'test:integration:coupled', 'test:unit']);
+  it('is none when no ancestor passed a full ship, or the nearest one did so more than a day ago, saying which', () => {
+    expect(shipBase([{ commit: 'c1' }], NOW)).toEqual({ none: 'no ancestor of this commit passed a full ship' });
+    expect(shipBase([full('a'.repeat(40), '2026-12-12T01:59:59.000Z')], NOW)).toEqual({ none: `the last full ship, on ${'a'.repeat(12)} at 2026-12-12T01:59:59.000Z, is more than a day old` });
+  });
+});
+
+describe('the full release check a commit stands on', () => {
+  const NOW = new Date('2026-12-13T02:00:00.000Z');
+  const step = (script: string, at?: string, scope?: StepScope) => ({ name: script, script, minutes: 1, ...(at ? { at } : {}), ...(scope ? { scope } : {}) });
+  const all = (at: (index: number) => string | undefined) => RELEASE_STEPS.map((one, index) => step(one.script, at(index)));
+
+  it('is the nearest ancestor where every release step passed in full within a day, each passed at its own time', () => {
+    const checked = all((index) => `2026-12-12T1${index}:00:00.000Z`);
+    expect(releaseBase([{ commit: 'c1', record: { commit: 'c1', checked } }], NOW)).toEqual({ base: { commit: 'c1', at: '2026-12-12T10:00:00.000Z', passedAt: Object.fromEntries(checked.map((one) => [one.script, one.at])) } });
   });
 
-  it('reruns the tiers and the suites that import a helper the helper changed in', () => {
-    expect(rerun('tests/lib/release-lab.ts')).toEqual(['lint', 'test:coupling', 'test:integration:coupled', 'test:release-live', 'test:unit']);
+  it('passes over an ancestor where a release step is missing, has no time, or did not run in full', () => {
+    const fine = all(() => '2026-12-12T20:00:00.000Z');
+    const missing = { commit: 'm', record: { commit: 'm', checked: fine.slice(1) } };
+    const untimed = { commit: 'u', record: { commit: 'u', checked: all((index) => (index === 0 ? undefined : '2026-12-12T20:00:00.000Z')) } };
+    const unchanged = { commit: 'n', record: { commit: 'n', checked: [step(RELEASE_STEPS[0]!.script, '2026-12-12T20:00:00.000Z', { ran: 'nothing', since: 'x', passedAt: '2026-12-12T19:00:00.000Z' }), ...fine.slice(1)] } };
+    expect(releaseBase([missing, untimed, unchanged, { commit: 'f', record: { commit: 'f', checked: fine } }], NOW)).toMatchObject({ base: { commit: 'f' } });
   });
 
-  it('reruns every step for source, and for the gate and suite runners', () => {
-    expect(rerun('apps/backend/src/platform/store.ts')).toEqual(every);
-    expect(rerun('tests/lib/run-live.ts')).toEqual(every);
-    expect(rerun('tests/lib/gates.ts')).toEqual(every);
-    expect(rerun('tests/lib/gate-runs.ts')).toEqual(every);
-    expect(rerun('tests/ship.ts')).toEqual(every);
-    expect(rerun('tests/release.ts')).toEqual(every);
+  it('is none when the oldest pass of the nearest full release check is more than a day old', () => {
+    expect(releaseBase([{ commit: 'c'.repeat(40), record: { commit: 'c'.repeat(40), checked: all((index) => (index === 2 ? '2026-12-11T20:00:00.000Z' : '2026-12-12T20:00:00.000Z')) } }], NOW)).toEqual({ none: `the last full release check, on ${'c'.repeat(12)} at 2026-12-11T20:00:00.000Z, is more than a day old` });
+    expect(releaseBase([], NOW)).toEqual({ none: 'no ancestor of this commit passed every release step' });
+  });
+});
+
+describe('what each step runs on a commit that stands on a full ship', () => {
+  const BASE = 'b'.repeat(40);
+  const AT = '2026-12-12T20:00:00.000Z';
+  const base = { commit: BASE, at: AT, passedAt: Object.fromEntries(GATED_STEPS.map((step) => [step.script, AT])) };
+  const measured = { imports: ['tests/v1-live.ts', 'tests/lib/v1-helper.ts'], proof: { ran: ['apps/backend/src/platform/store.ts', 'packages/engine-core/src/liveness.ts'] } };
+  const unmeasured = { imports: ['tests/browser-live.ts'], proof: { none: 'it keeps no proof of what it runs' } };
+  const placing = (changed: string[], tiers: Placing['tiers'] = { full: false, files: 3, of: 1848 }): Placing => ({
+    base, changed, tiers,
+    suites: Object.fromEntries([...E2E_STEPS, ...RELEASE_STEPS].map((step) => [step.script, step.script === 'test:v1-live' ? measured : { ...unmeasured, imports: [`tests/${shortName(step.script)}.ts`] }])),
+  });
+  const scopes = (changed: string[], tiers?: Placing['tiers']) => scopesSince(GATED_STEPS, placing(changed, tiers));
+  const nothing: StepScope = { ran: 'nothing', since: BASE, passedAt: AT };
+
+  it('runs the cheap tier and the coupling rules in full whatever changed, as each takes the whole checkout', () => {
+    const found = scopes(['tests/last-passed.json']);
+    for (const script of ['setup:binaries', 'test:unit', 'lint', 'test:coupling']) expect(found[script]).toEqual({ ran: 'full', because: `${shortName(script)} takes the whole checkout every time` });
+  });
+
+  it('runs the gather over only the test files the coupler\'s plan reaches, out of every tier test file, and records nothing to run when it reaches none', () => {
+    expect(scopes(['apps/backend/src/platform/store.ts'])['test:integration:coupled']).toEqual({ ran: 'reaching', since: BASE, files: 3, of: 1848 });
+    expect(scopes(['docs/notes.md'], { full: false, files: 0, of: 1848 })['test:integration:coupled']).toEqual(nothing);
+  });
+
+  it('runs the whole gather when the coupler\'s plan cannot place the change, naming the file', () => {
+    expect(scopes(['charts/koala/values.yaml'], { full: true, because: 'charts/koala/values.yaml, which every test may read' })['test:integration:coupled']).toEqual({ ran: 'full', because: 'charts/koala/values.yaml, which every test may read' });
+    const { tiers: _tiers, ...unplanned } = placing(['apps/backend/src/platform/store.ts']);
+    expect(scopesSince(GATED_STEPS, unplanned)['test:integration:coupled']).toEqual({ ran: 'full', because: 'the coupler made no plan of the tier test files the change reaches' });
+  });
+
+  it('places nothing for the ledgers and notes', () => {
+    const found = scopes(['tests/last-passed.json', 'tests/audits/restore-live.ts.md', 'CLAUDE.md']);
+    for (const step of [...E2E_STEPS, ...RELEASE_STEPS]) expect(found[step.script]).toEqual(nothing);
+  });
+
+  it('runs a suite in full when a file it ran on the full ship changed, naming the file', () => {
+    expect(scopes(['packages/engine-core/src/liveness.ts'])['test:v1-live']).toEqual({ ran: 'full', because: `packages/engine-core/src/liveness.ts, which it ran on ${BASE.slice(0, 12)}, changed` });
+  });
+
+  it('leaves a suite unchanged since the full ship when the code that changed is in a process its proof measured but it never ran', () => {
+    expect(scopes(['apps/backend/src/files/upload.ts', 'packages/engine-core/src/clock.ts', 'apps/backend/src/files/upload.test.ts'])['test:v1-live']).toEqual(nothing);
+  });
+
+  it('runs a suite in full for what its proof cannot place: code of a process it never measured, a chart, a script, the pins, a manifest', () => {
+    for (const path of ['apps/frontend/src/App.tsx', 'apps/local-agent/src/agent.ts', 'charts/koala/templates/backend.yaml', 'scripts/dev.sh', 'dependencies.pins.json', 'k8s/root-backend/account.yaml', 'package-lock.json']) {
+      expect(scopes([path])['test:v1-live']).toEqual({ ran: 'full', because: `${path} is not code its kept proof measured` });
+    }
+  });
+
+  it('runs a suite with no proof in full for any change outside the tests, saying it keeps none', () => {
+    expect(scopes(['apps/backend/src/files/upload.ts'])['test:browser-live']).toEqual({ ran: 'full', because: 'apps/backend/src/files/upload.ts changed, and it keeps no proof of what it runs' });
+    expect(scopes(['apps/backend/src/files/upload.ts'])['test:mesh-live']).toEqual({ ran: 'full', because: 'apps/backend/src/files/upload.ts changed, and it keeps no proof of what it runs' });
+  });
+
+  it('runs a suite whose own file or an import of it changed, or a runner every suite goes through, and no other suite for test code', () => {
+    expect(scopes(['tests/lib/v1-helper.ts'])['test:v1-live']).toEqual({ ran: 'full', because: 'tests/lib/v1-helper.ts, which it runs, changed' });
+    expect(scopes(['tests/lib/v1-helper.ts'])['test:browser-live']).toEqual(nothing);
+    expect(scopes(['tests/restore-live.ts'])['test:restore-live']).toEqual({ ran: 'full', because: 'tests/restore-live.ts, which it runs, changed' });
+    expect(scopes(['apps/backend/src/platform/store.integration.test.ts'])['test:browser-live']).toEqual(nothing);
+    expect(scopes(['scripts/root-node/tests/k3s.bats'])['test:browser-live']).toEqual(nothing);
+    for (const runner of ['tests/lib/run-live.ts', 'tests/lib/gates.ts', 'tests/lib/gate-runs.ts', 'tests/ship.ts', 'tests/release.ts']) {
+      expect(scopes([runner])['test:browser-live']).toEqual({ ran: 'full', because: `${runner}, which runs every suite, changed` });
+    }
+  });
+
+  it('runs the gather over the files reaching the change through the coupler\'s own rerun, and every other step by its own script', () => {
+    const gather = GATED_STEPS.find((step) => step.script === 'test:integration:coupled')!;
+    expect(argsOfStep(gather, { ran: 'reaching', since: BASE, files: 3, of: 1848 })).toEqual(['run', 'coverage:gaps', '--silent', '--', '--since', BASE]);
+    expect(argsOfStep(gather, { ran: 'full', because: 'x' })).toBeUndefined();
+    expect(argsOfStep(gather, undefined)).toBeUndefined();
+  });
+
+  it('records each step nothing reaches as passed now, unless it passed on this commit already, and every step in full when there is no full ship to stand on', () => {
+    const found = scopes(['apps/backend/src/files/upload.ts']);
+    const checked = [{ name: 'browser', script: 'test:browser-live', minutes: 3 }];
+    expect(passedUnchanged(GATED_STEPS, found, checked, '2026-12-13T01:00:00.000Z').map((step) => [step.script, step.minutes, step.at, step.scope])).toEqual([
+      ['test:v1-live', 0, '2026-12-13T01:00:00.000Z', nothing],
+    ]);
+    expect(scopesOf({ scopes: found }, GATED_STEPS)).toBe(found);
+    expect(scopesOf({ none: 'no ancestor of this commit passed a full ship' }, SHIP_STEPS.slice(0, 1))).toEqual({ 'setup:binaries': { ran: 'full', because: 'no ancestor of this commit passed a full ship' } });
+  });
+
+  it('says each decision in one line', () => {
+    expect(scopeSaid({ ran: 'full', because: 'lint takes the whole checkout every time' })).toBe('ran in full: lint takes the whole checkout every time');
+    expect(scopeSaid({ ran: 'reaching', since: BASE, files: 3, of: 1848 })).toBe(`ran 3 of 1848 files reaching the change since ${BASE.slice(0, 12)}`);
+    expect(scopeSaid(nothing)).toBe(`nothing it covers changed since ${BASE.slice(0, 12)}, passed there at ${AT}`);
+  });
+
+  it('records a ship as standing on its full ship only when some step did not run in full', () => {
+    const step = (script: string, scope?: StepScope) => ({ name: script, script, minutes: 1, ...(scope ? { scope } : {}) });
+    expect(shipPassed([step('lint'), step('test:v1-live', nothing)], AT, BASE)).toEqual({ at: AT, steps: [step('lint'), step('test:v1-live', nothing)], since: BASE });
+    expect(shipPassed([step('lint', { ran: 'full', because: 'x' })], AT, BASE)).toEqual({ at: AT, steps: [step('lint', { ran: 'full', because: 'x' })] });
+    expect(shipPassed([step('lint')], AT, undefined)).toEqual({ at: AT, steps: [step('lint')] });
+  });
+});
+
+describe('a commit shipped on the full ship it stands on', () => {
+  const standing = { at: '2026-12-13T01:00:00.000Z', steps: [], since: 'b' };
+
+  it('lets main take it while the full ship it names is still recorded', () => {
+    expect(shippedThrough({ record: { commit: 'c', shipped: standing }, base: { commit: 'b', shipped }, onlyLedgerSinceParent: false })).toEqual(standing);
+    expect(pushRefusal('refs/heads/main', { record: { commit: 'c', shipped: standing }, base: { commit: 'b', shipped }, onlyLedgerSinceParent: false })).toBeUndefined();
+  });
+
+  it('refuses it when nothing vouches for the ship it names: no record of it, or one that is not a full ship', () => {
+    expect(pushRefusal('refs/heads/main', { record: { commit: 'c', shipped: standing }, onlyLedgerSinceParent: false })).toMatch(/npm run ship/);
+    expect(pushRefusal('refs/heads/main', { record: { commit: 'c', shipped: standing }, base: { commit: 'b', shipped: { ...shipped, hotfix: true } }, onlyLedgerSinceParent: false })).toMatch(/npm run ship/);
+    expect(pushRefusal('refs/heads/main', { record: { commit: 'c', shipped: standing }, base: { commit: 'b' }, onlyLedgerSinceParent: false })).toMatch(/npm run ship/);
+  });
+
+  it('starts a VM suite on the lower steps ship recorded for it, whichever way each was decided', () => {
+    const lower = [
+      { name: 'b', script: 'setup:binaries', minutes: 1, scope: { ran: 'full', because: 'x' } as StepScope },
+      { name: 'u', script: 'test:unit', minutes: 1 },
+      { name: 'l', script: 'lint', minutes: 1 },
+      { name: 'i', script: 'test:integration:coupled', minutes: 1, scope: { ran: 'reaching', since: 'b', files: 2, of: 9 } as StepScope },
+      { name: 'c', script: 'test:coupling', minutes: 0, scope: { ran: 'nothing', since: 'b', passedAt: 'x' } as StepScope },
+    ];
+    expect(vmSuiteRefusal('test:mesh-live', 'c', { record: { commit: 'c', checked: lower }, onlyLedgerSinceParent: false }, [])).toBeUndefined();
+    expect(vmSuiteRefusal('test:mesh-live', 'c', { record: { commit: 'c', checked: lower.slice(1) }, onlyLedgerSinceParent: false }, [])).toMatch(/setup:binaries/);
   });
 });
 

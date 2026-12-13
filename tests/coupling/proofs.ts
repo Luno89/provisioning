@@ -14,6 +14,7 @@ export interface KeptProof {
   layer: Layer;
   testHash?: string;
   files: Record<string, string>;
+  ran?: Record<string, string>;
   versions: Record<string, string>;
   links: string[];
   units: string[];
@@ -38,6 +39,8 @@ export function foldRuns(graph: Graph, staged: readonly StagedRun[], now: Hashes
     const links = proven?.links ?? [];
     const files: Record<string, string> = {};
     for (const part of run.parts) for (const file of Object.keys(unchangedSince(part, now).files)) files[file] = part.hashes![file]!;
+    const ran: Record<string, string> = {};
+    for (const part of run.parts) for (const file of Object.keys(part.files)) if (part.hashes?.[file] !== undefined) ran[file] = part.hashes[file];
     const modules = new Set(links.map((link) => (paths.get(link)?.[0] ?? '').replace(/!fails$/, '')).filter(Boolean));
     const testHash = run.parts.map((part) => part.hashes?.[run.test]).find((hash) => hash !== undefined);
     return {
@@ -47,6 +50,7 @@ export function foldRuns(graph: Graph, staged: readonly StagedRun[], now: Hashes
       layer: proven?.layer ?? layerOfRun(pathTaken(run.test, run.parts)),
       ...(testHash ? { testHash } : {}),
       files,
+      ran,
       versions: Object.fromEntries(Object.entries(run.versions).filter(([module]) => modules.has(module))),
       links,
       units: proven?.units ?? [],

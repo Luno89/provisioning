@@ -4,8 +4,8 @@ import { containersOn } from '@koala/provision/testing/containers';
 import { here } from './processes.js';
 import { appendFileSync, closeSync, createWriteStream, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readlinkSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { join, posix, resolve } from 'node:path';
-import { changedBesidesLedger, GATED_STEPS, LEDGER_FILES, nextInWorld, onlyLedger, RELEASE_SIGNERS, rerunBy, shortName, suiteFileOf, stepFailed, unmetNeeds, WORLD_A, WORLD_A_RECORDED, WORLD_A_VARIABLE, type GateRecord, type GateStep, type RoundEntry, type PushedGates, type StepPassed, productionVulnerabilities, type Vulnerability } from './gates.js';
+import { join, resolve } from 'node:path';
+import { changedBesidesLedger, LEDGER_FILES, nextInWorld, onlyLedger, RELEASE_SIGNERS, shortName, stepFailed, unmetNeeds, WORLD_A, WORLD_A_RECORDED, WORLD_A_VARIABLE, type GateRecord, type GateStep, type RoundEntry, type PushedGates, type StepPassed, productionVulnerabilities, type Vulnerability } from './gates.js';
 import { imageTagOf, rehearsedRootFrom, type RehearsedRoot } from './release-lab.js';
 import { auditFileOf, auditRefusal, FAILURES_FILE, ledgerCheckout, owedAudits, type Failures } from './audits.js';
 import { DEV_OWNER_FILE, devKoalaCheckout, devOwnerSignIn, devRootApi } from './dev-stack.js';
@@ -73,68 +73,17 @@ export function codeCommitOf(repo: string, commit: string): string {
   }
 }
 
-const RELATIVE_IMPORT = /(?:from|import)\s*\(?\s*['"](\.{1,2}\/[^'"]+)['"]/g;
-
-export function importCandidates(fromFile: string, specifier: string): string[] {
-  const base = posix.normalize(posix.join(posix.dirname(fromFile), specifier));
-  if (base.endsWith('.js')) return [base.replace(/\.js$/, '.ts'), base.replace(/\.js$/, '.tsx'), base.replace(/\.js$/, '.mjs'), base];
-  if (/\.(?:ts|tsx|mjs|cjs|json)$/.test(base)) return [base];
-  return [`${base}.ts`, `${base}.tsx`, `${base}.mjs`, `${base}.js`, `${base}.json`, `${base}/index.ts`, `${base}/index.tsx`, `${base}/index.js`];
-}
-
-function reachedFrom(repo: string, commit: string, entry: string): Set<string> {
-  const reached = new Set<string>();
-  const waiting = [entry];
-  const readAt = (file: string): string | undefined => {
-    try { return gitOut(repo, ['show', `${commit}:${file}`]); } catch { return undefined; }
-  };
-  while (waiting.length) {
-    const file = waiting.pop()!;
-    if (reached.has(file)) continue;
-    const text = readAt(file);
-    if (text === undefined) continue;
-    reached.add(file);
-    for (const found of text.matchAll(RELATIVE_IMPORT)) {
-      const resolved = importCandidates(file, found[1]!).find((candidate) => reached.has(candidate) || readAt(candidate) !== undefined);
-      if (resolved && !reached.has(resolved)) waiting.push(resolved);
-    }
-  }
-  return reached;
-}
-
-function carriedTo(repo: string, commit: string): StepPassed[] {
-  let since: string | undefined;
-  try { since = git(repo, ['describe', '--tags', '--abbrev=0', '--match', 'v*', commit]); } catch { since = undefined; }
-  const ancestors = gitOut(repo, ['rev-list', since ? `${since}..${commit}` : commit]).split('\n').filter((line) => line && line !== commit);
-  const reachedBy = new Map<string, Set<string>>();
-  const reaches = (script: string, path: string): boolean => {
-    const entry = suiteFileOf(script);
-    if (!entry) return false;
-    if (!reachedBy.has(script)) reachedBy.set(script, reachedFrom(repo, commit, entry));
-    return reachedBy.get(script)!.has(path);
-  };
-  const decided = new Set<string>();
-  const carried: StepPassed[] = [];
-  for (const ancestor of ancestors) {
-    const passed = readRecord(repo, ancestor)?.checked ?? [];
-    const open = passed.filter((step) => !decided.has(step.script));
-    if (open.length === 0) continue;
-    const rerun = rerunBy(git(repo, ['diff', '--name-only', ancestor, commit]).split('\n').filter(Boolean), GATED_STEPS, reaches);
-    for (const step of open) {
-      decided.add(step.script);
-      if (!rerun.has(step.script)) carried.push(step);
-    }
-  }
-  return carried;
-}
+const withBase = (repo: string, gates: PushedGates): PushedGates => {
+  const since = (gates.record?.shipped ?? (gates.onlyLedgerSinceParent ? gates.parent?.shipped : undefined))?.since;
+  return since === undefined ? gates : { ...gates, base: readRecord(repo, since) };
+};
 
 export function pushedGates(repo: string, commit: string): PushedGates {
   const code = codeCommitOf(repo, commit);
-  const carried = carriedTo(repo, commit);
-  if (code !== commit) return { record: readRecord(repo, commit), parent: readRecord(repo, code), onlyLedgerSinceParent: true, carried };
+  if (code !== commit) return withBase(repo, { record: readRecord(repo, commit), parent: readRecord(repo, code), onlyLedgerSinceParent: true });
   let parent: string | undefined;
   try { parent = git(repo, ['rev-parse', '--verify', '--quiet', `${commit}^`]); } catch { parent = undefined; }
-  return { record: readRecord(repo, commit), parent: parent ? readRecord(repo, parent) : undefined, onlyLedgerSinceParent: false, carried };
+  return withBase(repo, { record: readRecord(repo, commit), parent: parent ? readRecord(repo, parent) : undefined, onlyLedgerSinceParent: false });
 }
 
 export function ignoredIn(repo: string, commit: string): string[] {
@@ -319,6 +268,7 @@ export function auditsOwed(repo: string): string | undefined {
 export interface StepHooks {
   onPass?: (passed: StepPassed) => void;
   envFor?: (step: GateStep) => Record<string, string>;
+  argsFor?: (step: GateStep) => string[] | undefined;
   onEnd?: (step: GateStep) => void;
 }
 
@@ -330,12 +280,13 @@ export function runSteps(repo: string, commit: string, steps: GateStep[], env: R
   refuseWithoutRoom(repo);
   const passed: StepPassed[] = [];
   steps.forEach((step, index) => {
-    console.log(`\n━━ ${index + 1}/${steps.length} ${step.name} (npm run ${step.script})`);
+    const args = hooks.argsFor?.(step) ?? ['run', step.script, '--silent'];
+    console.log(`\n━━ ${index + 1}/${steps.length} ${step.name} (npm ${args.filter((arg) => arg !== '--silent').join(' ')})`);
     const started = Date.now();
     const watch = watchQuiet();
     let result;
     try {
-      result = spawnSync('npm', ['run', step.script, '--silent'], { cwd: repo, stdio: 'inherit', env: { ...process.env, ...env, ...(hooks.envFor?.(step) ?? {}), ...timingEnv(repo, commit), KOALA_GATE_FAILURES: join(ledgerCheckout(repo), FAILURES_FILE), ...watch.env } });
+      result = spawnSync('npm', args, { cwd: repo, stdio: 'inherit', env: { ...process.env, ...env, ...(hooks.envFor?.(step) ?? {}), ...timingEnv(repo, commit), KOALA_GATE_FAILURES: join(ledgerCheckout(repo), FAILURES_FILE), ...watch.env } });
     } finally {
       watch.stop();
     }
@@ -346,7 +297,7 @@ export function runSteps(repo: string, commit: string, steps: GateStep[], env: R
     if (moved) throw new Error(`${moved} while ${step.name} ran, so what it tested is not this commit; run it again once the checkout is back`);
     console.log(`━━ ✓ ${step.name} in ${minutes} min`);
     keepTimings(timingsFileOf(repo), [{ at: new Date().toISOString(), commit, kind: 'step', name: step.script, seconds: (Date.now() - started) / 1000 }]);
-    const kept = { name: step.name, script: step.script, minutes };
+    const kept = { name: step.name, script: step.script, minutes, at: new Date().toISOString() };
     passed.push(kept);
     hooks.onPass?.(kept);
   });

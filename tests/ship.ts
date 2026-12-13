@@ -1,6 +1,9 @@
 import { spawnSync } from 'node:child_process';
 import { resolve } from 'node:path';
-import { CHECKS_STEP, HOTFIX, HOTFIX_STEPS, SHIP_STEPS, checkedThrough, checksToRun, shipPlan, shipRun, type GateStep, type StepPassed, shortName, stillToRun, ignoredRefusal, judgeVulnerabilities, leaksRefusal, shippedThrough, takeNowLines, waitingLines } from './lib/gates.js';
+import { argsOfStep, CHECKS_STEP, HOTFIX, HOTFIX_STEPS, SHIP_STEPS, checkedThrough, checksToRun, passedUnchanged, scopeSaid, scopesOf, shipPassed, shipPlan, shipRun, type GateStep, type StepPassed, shortName, stillToRun, ignoredRefusal, judgeVulnerabilities, leaksRefusal, shippedThrough, takeNowLines, waitingLines } from './lib/gates.js';
+import { shipPlanSince } from './lib/gate-since.js';
+import { changeBetween } from './coupling/impact.js';
+import { plannedRerun } from './coupling/rerun.js';
 import { e2eEnv, shipChecks } from './lib/e2e-env.js';
 import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
@@ -49,16 +52,31 @@ async function main(): Promise<void> {
     writeRecord(REPO, { ...record, shipped: { at: new Date().toISOString(), steps, hotfix: true } });
     console.log(`\n✓ ${commit.slice(0, 12)} shipped as a hotfix in ${minutesSince(started)} min`);
   } else {
-    const checked = checkedThrough(gates);
+    const passedOnCommit = checkedThrough(gates);
+    const now = new Date();
+    const since = ONLY ? undefined : shipPlanSince(REPO, commit, now, (base) => {
+      const planned = plannedRerun(changeBetween(REPO, base, commit));
+      return planned.full ? planned : { full: false, files: planned.files.length, of: planned.of };
+    });
+    const scopes = since ? scopesOf(since, SHIP_STEPS) : {};
+    const base = since && 'base' in since ? since.base : undefined;
+    if (since && 'none' in since) console.log(`━━ ${since.none}: every step runs in full`);
+    if (base) {
+      console.log(`━━ since ${base.commit.slice(0, 12)}, which passed a full ship at ${base.at}`);
+      for (const step of SHIP_STEPS) if (!passedOnCommit.some((passed) => passed.script === step.script)) console.log(`  ${shortName(step.script)}: ${scopeSaid(scopes[step.script]!)}`);
+    }
+    const unchanged = passedUnchanged(SHIP_STEPS, scopes, passedOnCommit, now.toISOString());
+    const checked = [...passedOnCommit, ...unchanged];
     const run = shipRun(SHIP_STEPS, checked, ONLY);
     if ('refused' in run) throw new Error(run.refused);
     const passedBefore = SHIP_STEPS.filter((step) => !run.steps.includes(step)).map((step) => checked.find((passed) => passed.script === step.script)).filter((passed) => passed !== undefined);
-    for (const passed of passedBefore) console.log(`already passed on this commit: ${passed.name}`);
+    for (const passed of passedBefore) if (!unchanged.includes(passed)) console.log(`already passed on this commit: ${passed.name}`);
     console.log(`${ONLY ? 'run' : 'ship'} ${commit.slice(0, 12)}: ${run.steps.length} of ${SHIP_STEPS.length} steps, the tiers first, then the live suites against the dev stack running this checkout. Leave the checkout as it is until this ends; work elsewhere.`);
     const started = Date.now();
     const code = codeCommitOf(REPO, commit);
     const codeRecord = readRecord(REPO, code) ?? { commit: code };
     let kept = [...passedBefore.filter((passed) => !run.steps.some((step) => step.script === passed.script))];
+    if (unchanged.length > 0) writeRecord(REPO, { ...codeRecord, checked: kept });
     const checksFile = join(REPO, 'tests', '.gate-checks.json');
     const checksBefore = codeRecord.checks ?? [];
     let checksKept = [...checksBefore];
@@ -84,9 +102,12 @@ async function main(): Promise<void> {
     };
     const hooks = {
       envFor: (step: GateStep) => step.script === CHECKS_STEP ? { CHECKS_LIVE_SCENARIOS: checksNow.checks.join(','), KOALA_GATE_CHECKS: checksFile } : {},
+      argsFor: (step: GateStep) => argsOfStep(step, scopes[step.script]),
       onEnd: (step: GateStep) => { if (step.script === CHECKS_STEP) keepChecks(); },
-      onPass: (passed: StepPassed) => {
-        if (passed.script === CHECKS_STEP && shipChecks().some((check) => !checksKept.includes(check))) return;
+      onPass: (ran: StepPassed) => {
+        if (ran.script === CHECKS_STEP && shipChecks().some((check) => !checksKept.includes(check))) return;
+        const scope = scopes[ran.script];
+        const passed = scope ? { ...ran, scope } : ran;
         kept = [...kept.filter((step) => step.script !== passed.script), passed];
         writeRecord(REPO, { ...codeRecord, checked: kept, checks: checksKept });
       },
@@ -111,8 +132,10 @@ async function main(): Promise<void> {
       return;
     }
     const steps = SHIP_STEPS.map((step) => kept.find((passed) => passed.script === step.script)!);
-    writeRecord(REPO, { ...codeRecord, checked: kept, checks: checksKept, shipped: { at: new Date().toISOString(), steps } });
-    console.log(`\n✓ ${commit.slice(0, 12)} shipped: ${steps.length} steps, ${run.steps.length} run now, in ${minutesSince(started)} min`);
+    const shipped = shipPassed(steps, new Date().toISOString(), base?.commit);
+    writeRecord(REPO, { ...codeRecord, checked: kept, checks: checksKept, shipped });
+    console.log(`\n✓ ${commit.slice(0, 12)} shipped${shipped.since ? ` on the full ship of ${shipped.since.slice(0, 12)}` : ''}: ${steps.length} steps, ${run.steps.length} run now, in ${minutesSince(started)} min`);
+    for (const step of steps) console.log(`  ${shortName(step.script)}: ${step.scope ? scopeSaid(step.scope) : 'ran in full'}`);
   }
 
   if (commitLedger(REPO, `The live ledger records ${commit.slice(0, 12)} passing ship`)) console.log('the live ledger is committed on top');
