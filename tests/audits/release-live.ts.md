@@ -509,3 +509,14 @@ The keepAsking on anonymous requests to the app through the upgrade: "books", de
 
 ## Fix
 Apps deployed before private-by-default keep the access they had (decided 2026-12-13 by Claude, for the owner's review; on the go-live watchlist). A startup migration run once by name, `apps-before-private-stay-public`, makes every app stored with no access public, and the deploy path now writes `private` on every new app, so no record made today is left without one for the migration to read as old. `scripts/seed-all.app-access.integration.test.ts` holds it on the test run's Mongo: an app saved with no access answers an anonymous request after the migration, an app deployed through today's path stays private. The suite's keepAsking is unchanged and is the live proof.
+
+# 2026-12-13 18:10 (f65450264): stopped, waiting for an app that keeps its access to refuse anyone
+
+## What happened
+With the app-access migration in (1e24ebfd8), the upgrade dropped no request and every step through the machine agent's update passed. Then `appAnswers('edge')` waited for the app made on the release before to refuse an anonymous request with 401, which it never will now: an app made before private-by-default keeps answering anyone after an upgrade. The wait could never end, so the run was stopped by hand.
+
+## Cause
+The suite's own model: written beside 847f2feea, it took for granted that an app from before became private on upgrade, the very behaviour 1e24ebfd8 decided against. It would have failed later too: the rollback steps keep asking the app anonymously, which a private app answers 401.
+
+## Fix
+After the upgrade a step checks the app made on the release before still answers anyone (the migration, live), then its owner makes it private through `PUT /api/deployments/:id/public-access` and the edge sign-in is proven as before. Once the suite has the app's edge cookie, the requests it keeps asking through the rollbacks carry it.

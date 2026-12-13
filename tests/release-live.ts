@@ -253,6 +253,7 @@ async function main(): Promise<void> {
         return answer.status === 401 ? true : waiting(`${answer.status}: ${answer.body.slice(0, 120)}`);
       }, gone);
       const edgeCookie = await edgeSignIn(appHost);
+      appEdgeCookie = edgeCookie;
       await until(`the app at https://${appHost} with edge cookie`, async () => {
         const answer = await https(appHost, '/', { cookie: edgeCookie, headers: { accept: 'text/html' } });
         return answer.status < 400 ? true : waiting(`${answer.status}: ${answer.body.slice(0, 200)}`);
@@ -318,6 +319,7 @@ async function main(): Promise<void> {
       return notReady.length === 0 ? true : waiting(`not ready: ${notReady.join(', ')}`);
     }, gone);
   };
+  let appEdgeCookie = '';
   const keepAsking = (during: string, allowedGapMs: number) => {
     const misses: Miss[] = [];
     const pending = new Set<Promise<void>>();
@@ -327,7 +329,7 @@ async function main(): Promise<void> {
         asked += 1;
         const when = new Date();
         const at = when.toISOString();
-        const answered: Promise<void> = https(host, path).then(
+        const answered: Promise<void> = https(host, path, host === appHost && appEdgeCookie ? { cookie: appEdgeCookie } : {}).then(
           (answer) => { if (answer.status >= 400) misses.push({ at: when, status: answer.status, what: `${at} https://${host}${path} answered ${answer.status}: ${answer.body.slice(0, 120)}` }); },
           (err: Error) => { misses.push({ at: when, what: `${at} https://${host}${path} failed: ${err.message}` }); },
         ).finally(() => { pending.delete(answered); });
@@ -839,6 +841,11 @@ async function main(): Promise<void> {
     note(`the agent went from ${previousAgent.slice(0, 12)} to ${candidateTag}'s ${served.slice(0, 12)} (${candidateAgentVersion}) as pid ${after.pid}, and kept ${previousAgent.slice(0, 12)} in ${AGENT_DIR}.previous`);
   }
 
+  step(`the app made on ${previousTag}, before apps were private by default, still answers anyone on ${candidateTag}; once its owner makes it private, the edge asks for sign-in`);
+  const keptPublic = await https(appHost, '/', { headers: { accept: 'application/json' } });
+  assert.ok(keptPublic.status < 400, `the app made on ${previousTag} stopped answering anyone after the upgrade: ${keptPublic.status} ${keptPublic.body.slice(0, 200)}`);
+  const madePrivate = await onInstance(`/api/deployments/${c.deploymentId}/public-access`, { method: 'PUT', body: { access: 'private' } });
+  assert.equal(madePrivate.status, 200, `the owner could not make the app private: ${madePrivate.status} ${madePrivate.body}`);
   await appAnswers('edge');
   (await repositoryWorks(`upgraded to ${candidateTag}`));
   await sandboxedRun('release-live-upgraded');
