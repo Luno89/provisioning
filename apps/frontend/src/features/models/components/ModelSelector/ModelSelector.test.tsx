@@ -56,6 +56,12 @@ describe('ModelSelector popover', () => {
     })
   })
 
+  it('puts the cursor in the search box the moment the popover opens, so typing searches at once', () => {
+    renderSelector()
+    fireEvent.click(screen.getByRole('button'))
+    expect(screen.getByRole('listbox').ownerDocument.activeElement?.tagName).toBe('INPUT')
+  })
+
   it('opens popover when clicked and shows categories', async () => {
     renderSelector()
     const trigger = screen.getByRole('button')

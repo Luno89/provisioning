@@ -51,9 +51,7 @@ export default function ModelSelector({
   }
 
   useEffect(() => {
-    if (!open) return
-    const focusTimer = setTimeout(() => searchInputRef.current?.focus(), 50)
-    return () => clearTimeout(focusTimer)
+    if (open) searchInputRef.current?.focus()
   }, [open])
 
   useEffect(() => {
