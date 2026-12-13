@@ -177,6 +177,23 @@ describe('the settings a backend reads once, at start', () => {
   });
 });
 
+describe('measuring what a process runs, a test parameter', () => {
+  const MEASURED = { COUPLING_LIVE_DIR: '/opt/nowrinkles/tests/.coupling/live' };
+  const REFUSED = 'COUPLING_LIVE_DIR measures what this process runs for the coupler, a test parameter only a lab (CERTIFICATES=internal under a lab name) or the dev stack (DEV_STACK=true, which npm run dev writes) may set';
+
+  it('stops a process asked to measure itself anywhere but a lab or the dev stack', () => {
+    expect(problemsOf(() => backendSettingsFrom({ ...ROOT, ...MEASURED }))).toContain(REFUSED);
+    expect(problemsOf(() => hostWorkerSettingsFrom({ ...ROOT, ...WORKER, ...MEASURED }))).toContain(REFUSED);
+    expect(problemsOf(() => backendSettingsFrom({ ...INSTANCE, ...MEASURED, DEV_STACK: 'yes' }))).toContain(REFUSED);
+  });
+
+  it('measures root in a lab, and root and the instance on the dev stack', () => {
+    expect(backendSettingsFrom({ ...ROOT, ...MEASURED, CERTIFICATES: 'internal', DOMAIN: 'koala.internal' }).lab).toBe(true);
+    expect(hostWorkerSettingsFrom({ ...ROOT, ...WORKER, ...MEASURED, DEV_STACK: 'true' }).koalaProcess).toBe('worker-host');
+    expect(backendSettingsFrom({ ...INSTANCE, ...MEASURED, DEV_STACK: 'true' }).koalaProcess).toBe('backend');
+  });
+});
+
 describe('the settings each worker reads once, at start', () => {
   it('asks every worker for its health and metrics ports, 0 meaning none', () => {
     expect(hostWorkerSettingsFrom({ ...ROOT, HEALTH_PORT: '0', TEMPORAL_METRICS_PORT: '9465' })).toMatchObject({ healthPort: 0, temporalMetricsPort: 9465, publicUrl: 'https://luno.koala.app', root: { imageTag: 'a1b2c3d4e5f6' } });

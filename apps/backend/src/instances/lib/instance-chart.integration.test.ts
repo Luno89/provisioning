@@ -307,7 +307,9 @@ describe('the instance chart', () => {
       expect(pod.volumes).toContainEqual({ name: 'source', hostPath: { path: '/home/me/koala-src', type: 'Directory' } });
       expect(pod.containers[0]!.volumeMounts?.slice(0, 2)).toEqual([{ name: 'source', mountPath: '/app', readOnly: true }, { name: 'data', mountPath: '/app/apps/backend/data' }]);
       expect(pod.containers[0]!.env).toContainEqual({ name: 'DEV_WATCH', value: 'true' });
+      expect(pod.containers[0]!.env).toContainEqual({ name: 'DEV_STACK', value: 'true' });
       expect(JSON.stringify(podOf(find(render(), 'Deployment', `luno-${process}`)))).not.toContain('DEV_WATCH');
+      expect(JSON.stringify(podOf(find(render(), 'Deployment', `luno-${process}`)))).not.toContain('DEV_STACK');
     }
     const aliased = render(['hostAliases[0].ip=10.42.0.1', 'hostAliases[0].hostnames[0]=koala.localhost', 'instance.registrationCode=code-from-root']);
     const koalas = ['luno-backend', 'luno-worker-engine', 'luno-worker-cluster', 'luno-worker-host'];

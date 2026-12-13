@@ -586,6 +586,12 @@ describe('what each step runs, from the commit its own pass is measured from', (
     for (const script of ['setup:binaries', 'test:unit', 'lint', 'test:coupling']) expect(found[script]).toEqual({ ran: 'full', because: `${shortName(script)} takes the whole checkout every time` });
   });
 
+  it('runs the release rehearsal in full on every commit, even one whose change touches nothing, since it updates root from the release before', () => {
+    const found = scopes(['docs/notes.md'], { full: false, files: 0, of: 1848 });
+    expect(found['test:release-live']).toEqual({ ran: 'full', because: 'release-live rehearses the update from the release before onto this commit, so a pass on an earlier commit says nothing of this one' });
+    expect(found['test:routing-live']).toEqual(nothing);
+  });
+
   it('runs a step in full when no ancestor passed it, saying so', () => {
     const v1 = GATED_STEPS.find((step) => step.script === 'test:v1-live')!;
     expect(scopeOfStep(v1, { none: 'no ancestor of this commit passed v1-live' })).toEqual({ ran: 'full', because: 'no ancestor of this commit passed v1-live' });
@@ -605,7 +611,8 @@ describe('what each step runs, from the commit its own pass is measured from', (
 
   it('places nothing for the ledgers and notes', () => {
     const found = scopes(['tests/last-passed.json', 'tests/audits/restore-live.ts.md', 'CLAUDE.md']);
-    for (const step of [...E2E_STEPS, ...RELEASE_STEPS]) expect(found[step.script]).toEqual(nothing);
+    for (const step of [...E2E_STEPS, ...RELEASE_STEPS].filter((one) => one.script !== 'test:release-live')) expect(found[step.script]).toEqual(nothing);
+    expect(found['test:release-live']).toMatchObject({ ran: 'full' });
   });
 
   it('runs a suite in full when a file it ran on the full ship changed, naming the file', () => {

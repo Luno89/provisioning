@@ -6,7 +6,7 @@ export { COOLING_OFF_DAYS, compareVersions, devOnly, fixOf, judgeVulnerabilities
 
 export const LEDGER_FILES = ['tests/last-passed.json', 'tests/LAST-PASSED.md', 'tests/coupling/untested.json', 'tests/copies/baseline.json', 'tests/test-failures.json'];
 
-export interface GateStep { name: string; script: string; ownKoala?: true; memoryMB?: number; alone?: true; world?: string; destroysWorld?: true; provides?: readonly string[]; needs?: readonly string[]; stopsRun?: string }
+export interface GateStep { name: string; script: string; ownKoala?: true; neverCarried?: string; memoryMB?: number; alone?: true; world?: string; destroysWorld?: true; provides?: readonly string[]; needs?: readonly string[]; stopsRun?: string }
 
 export const WORLD_A = 'A';
 
@@ -42,7 +42,7 @@ export const RELEASE_STEPS: GateStep[] = [
   { name: 'an instance on a machine VM signs in through root', script: 'test:instance-live', memoryMB: 40960, world: WORLD_A, destroysWorld: true },
   { name: 'production refuses what only a dev box allows, and sees each visitor', script: 'test:hardening-live', memoryMB: 2048 },
   { name: 'a root restored from its backup on a fresh host', script: 'test:restore-live', memoryMB: 24576 },
-  { name: 'the release rehearsal', script: 'test:release-live', memoryMB: 32768 },
+  { name: 'the release rehearsal', script: 'test:release-live', memoryMB: 32768, neverCarried: 'rehearses the update from the release before onto this commit, so a pass on an earlier commit says nothing of this one' },
 ];
 
 export type SuiteMeasuring = { devStack: true } | { off: true } | { unmeasured: string };
@@ -143,6 +143,7 @@ export const isWhole = (step: GateStep): boolean => WHOLE_STEPS.includes(step.sc
 
 export function scopeOfStep(step: GateStep, placing: StepPlacing | { none: string }): StepScope {
   if (isWhole(step)) return { ran: 'full', because: `${shortName(step.script)} takes the whole checkout every time` };
+  if (step.neverCarried) return { ran: 'full', because: `${shortName(step.script)} ${step.neverCarried}` };
   if ('none' in placing) return { ran: 'full', because: placing.none };
   const since = placing.base.commit;
   const nothing: StepScope = { ran: 'nothing', since, passedAt: placing.base.passedAt };
