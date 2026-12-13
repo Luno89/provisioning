@@ -11,6 +11,7 @@ import { temporalProbeProblems, temporalProbeScript, type TemporalProbeResult } 
 import { LAB_DOMAIN, ROOT_REPO, ROOT_URL } from './lib/release-lab.js';
 import { Hopeless, until, waiting } from './lib/until.js';
 import { runEndedBadlyOver } from './lib/dead-states.js';
+import { liveSteps, StepsFailed } from './lib/live-steps.js';
 
 const REPO = resolve(new URL('.', import.meta.url).pathname, '..');
 const LEAVING_LAN = '10.77.0.3';
@@ -31,25 +32,34 @@ async function main(): Promise<void> {
   const send = labFetch(root.ca);
   const koalaBase = `https://${NAME}.${LAB_DOMAIN}:${root.tlsPort}`;
 
-  step('the owner\'s Koala, put on a machine of theirs at root: root\'s join installed k3s and helm there, registered the instance and gave it a credential, its agent installed the chart, and the chart\'s setup jobs installed the services it uses');
   const instanceVm = placed.vm;
+  const kubectl = (args: string, input?: string) => sh(instanceVm, `sudo k3s kubectl ${args}`, false, input);
+  let instanceSession: string | undefined;
+  const http = (path: string, init: RequestInit = {}) => {
+    if (!instanceSession) throw new Error('the owner was never signed in to their instance, so it cannot be asked anything');
+    return send(`${koalaBase}${path}`, { ...init, headers: { 'content-type': 'application/json', Cookie: instanceSession, ...(init.headers ?? {}) } });
+  };
+  const steps = liveSteps('instance-live', { whenFailed: whatWasThereSaid });
+
+  steps.independent('koala-on-machine', 'the owner\'s Koala, put on a machine of theirs at root: root\'s join installed k3s and helm there, registered the instance and gave it a credential, its agent installed the chart, and the chart\'s setup jobs installed the services it uses', async () => {
   const hostname = (await sh(instanceVm, 'hostname')).trim();
   const listed = json<{ machines: Array<{ id: string; name: string; holdsKoala: boolean }> }>(await asOwner('/api/my-machines'));
   assert.ok(listed.machines.some((machine) => machine.name === hostname && machine.holdsKoala), `My Machines does not list ${hostname} holding the owner's Koala: ${JSON.stringify(listed)}`);
-  const kubectl = (args: string, input?: string) => sh(instanceVm, `sudo k3s kubectl ${args}`, false, input);
+  });
 
-  step('the owner signs in at root and is handed to their instance');
+  steps.dependent('sign-in', 'the owner signs in at root and is handed to their instance', async () => {
   const { exchange, location, callback, startCookie } = await handOff(asOwner, atKoala, '/api/identity/go');
   assert.equal(location, `${KOALA_URL}/api/auth/oidc/start`, `root sent the owner to ${location}`);
   assert.ok(startCookie, 'the instance started a sign-in bound to no browser');
   assert.ok(signedInLanding(exchange), `the instance did not sign its owner in: ${exchange.status} ${exchange.body.slice(0, 300)}`);
-  const instanceSession = sessionFrom(exchange.setCookies) ?? '';
-  assert.ok(instanceSession, 'the instance set no session');
+  const session = sessionFrom(exchange.setCookies) ?? '';
+  assert.ok(session, 'the instance set no session');
   assert.equal((await atKoala(callback!, { cookie: startCookie })).status, 400, 'the instance took the same sign-in twice');
   assert.equal((await atKoala(callback!)).status, 400, 'the instance took a sign-in in a browser that did not start it');
-  const http = (path: string, init: RequestInit = {}) => send(`${koalaBase}${path}`, { ...init, headers: { 'content-type': 'application/json', Cookie: instanceSession, ...(init.headers ?? {}) } });
+  instanceSession = session;
+  });
 
-  step('an agent runs code in a sandbox inside the instance\'s cluster');
+  steps.independent('sandbox-run', 'an agent runs code in a sandbox inside the instance\'s cluster', async () => {
   const body = "return { host: (await import('node:os')).hostname() }";
   const procedure = { schema: 2, id: 'instance-live', version: '1', name: 'Instance live', describe: 'runs code in a sandbox', budget: {}, start: 'provision', cleanup: 'release',
     nodes: [
@@ -79,8 +89,9 @@ async function main(): Promise<void> {
   assert.equal(traces.find((trace) => trace.node === 'stamp')?.exit, 'ok', 'the code did not run');
   assert.equal(traces.find((trace) => trace.node === 'done')?.finish?.outcome, 'ok', 'the run did not finish ok');
   assert.equal(traces.find((trace) => trace.node === 'stamp')?.outputs?.host, 'workspace', 'the code did not run in a sandbox pod');
+  });
 
-  step('only the instance\'s own pods reach its Temporal, Temporal\'s database and Mongo, and only its namespace reaches its SearXNG and Crawl4AI');
+  steps.independent('network-policies', 'only the instance\'s own pods reach its Temporal, Temporal\'s database and Mongo, and only its namespace reaches its SearXNG and Crawl4AI', async () => {
   for (const service of ['searxng', 'crawl4ai']) await kubectl(`-n ${service} rollout status deployment/${service} --timeout=720h`);
   const targets = [
     ['instance.nowrinkles.svc', 80], ['searxng.searxng.svc', 8080], ['crawl4ai.crawl4ai.svc', 11235],
@@ -124,23 +135,26 @@ Promise.all(${JSON.stringify(only)}.map(at)).then((found) => console.log('KNOCKE
     assert.equal((await kubectl(`-n ${service} get service ${service} -o jsonpath="{.spec.type}"`)).trim(), 'ClusterIP', `${service} is published on the machine's interfaces`);
   }
   for (const namespace of ['default', 'nowrinkles']) await kubectl(`-n ${namespace} delete pod knocker --wait=false`);
+  });
 
-  step('the instance\'s own pods reach its Temporal only over TLS, with a token signed by the instance\'s key, and never its internal frontend');
+  steps.independent('temporal-tls', 'the instance\'s own pods reach its Temporal only over TLS, with a token signed by the instance\'s key, and never its internal frontend', async () => {
   const temporalPod = (await kubectl('-n nowrinkles get pod -l app.kubernetes.io/component=temporal -o jsonpath="{.items[0].status.podIP}"')).trim();
   const probe = temporalProbeScript('instance-live', temporalPod);
   const said = await kubectl(`-n nowrinkles exec -i deploy/instance-backend -- sh -c 'cd /app/apps/backend && cat > temporal-probe.mts && npx tsx temporal-probe.mts; status=$?; rm -f temporal-probe.mts; exit $status'`, probe);
   const temporalAnswers = JSON.parse(said.split('TEMPORAL ')[1]!.split('\n')[0]!) as TemporalProbeResult;
   console.log(`  from the instance's backend pod: ${Object.entries(temporalAnswers).map(([what, answer]) => `${what} ${answer}`).join(' · ')}`);
   assert.deepEqual(temporalProbeProblems(temporalAnswers), []);
+  });
 
-  step('deleting an account is root\'s: the instance removes none and points there');
+  steps.independent('removal-at-root', 'deleting an account is root\'s: the instance removes none and points there', async () => {
   const place = await (await http('/api/auth/account-removal')).json() as { url: string | null };
   assert.equal(place.url, `${ROOT_URL}/#/remove-account`, 'the instance does not send people to root to delete their account');
   assert.equal((await http('/api/account', { method: 'DELETE', body: JSON.stringify({ confirm: 'live' }) })).status, 404, 'the instance still removes accounts itself');
   const held = JSON.parse((await kubectl(`-n nowrinkles exec statefulset/instance-mongo-stores -- sh -c 'mongosh -u admin -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin provisioning --quiet --eval "EJSON.stringify(db.users.find({}, { _id: 1, email: 1, createdAt: 1, space: 1 }).toArray())"'`)).trim()) as Array<{ _id: unknown; email?: string; createdAt?: unknown; space?: { person?: string } }>;
   assert.equal(held.length, 1, `the instance holds someone other than its owner: ${JSON.stringify(held)}`);
+  });
 
-  step('a person who put their own Koala on their machine removes their account at root: their Koala removes them and tells root, their machine uninstalls what the join put there, and root removes the account last');
+  steps.dependent('account-removed', 'a person who put their own Koala on their machine removes their account at root: their Koala removes them and tells root, their machine uninstalls what the join put there, and root removes the account last', async () => {
   await letGo(instanceVm);
   console.log('  the owner\'s machine is stopped, its part done, to make room for the leaving person\'s');
   const { email, password, as: asLeaving } = await invitedPerson(lab, 'instance-live');
@@ -178,6 +192,9 @@ Promise.all(${JSON.stringify(only)}.map(at)).then((found) => console.log('KNOCKE
   const joinLeft = (await sh(theirKoala.vm, 'for f in /usr/local/bin/k3s /etc/sudoers.d/koala-k3s /etc/koala/machine-k3s /etc/systemd/system/k3s.service.d/koala-firewall.conf ~/.config/koala/machine.json ~/.config/systemd/user/koala-machine.service; do sudo test -e $f && echo $f; done; true')).trim();
   assert.equal(joinLeft, '', `their machine kept ${joinLeft}`);
   console.log('  root removed the account last, after their Koala removed them and their machine uninstalled what the join put there');
+  });
+
+  await steps.run();
   console.log('\ninstance live — PASS');
 }
 
@@ -199,6 +216,10 @@ async function whatWasThere(): Promise<void> {
   }
 }
 
+async function whatWasThereSaid(): Promise<void> {
+  await whatWasThere().catch((reason: Error) => console.error(`  what the VMs said could not be read: ${reason.message}`));
+}
+
 async function teardown(): Promise<void> {
   await world?.teardown();
 }
@@ -215,7 +236,7 @@ main()
   .catch(async (err) => {
     console.error(err);
     markFailing();
-    await whatWasThere().catch((reason: Error) => console.error(`  what the VMs said could not be read: ${reason.message}`));
+    if (!(err instanceof StepsFailed)) await whatWasThereSaid();
     if (process.argv.includes('--keep')) {
       for (const vm of vms()) console.error(`kept: ssh -i ${vm.privateKeyPath} -p ${vm.port} ${vm.username}@${vm.host}`);
       return;

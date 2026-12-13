@@ -17,6 +17,7 @@ import { itemRef } from '../apps/backend/src/releases/lib/app-drift.js';
 import { SCRIPTED_MODEL } from '../apps/backend/src/checks/index.js';
 import { groveRunWorkflowId, type AgentRunOutcome } from '../apps/backend/src/engine-host/temporal/contracts.js';
 import { until, waiting } from './lib/until.js';
+import { liveSteps, made as got } from './lib/live-steps.js';
 
 const BASE = process.env.ODOO_RELEASE_LIVE_URL ?? `${devKoalaApi}/api`;
 const NAME = `odoo-release-check-${Date.now().toString(36)}`;
@@ -157,8 +158,28 @@ async function main(): Promise<void> {
   const releaseIds: string[] = [];
   const projects = madeHere<{ id: string }>({ name: 'projects', list: async () => (await http.get('/projects')).data as { id: string }[], idOf: (project) => project.id, stampOf: () => undefined });
   await projects.before();
+  const releases = async (): Promise<Release[]> => (await http.get(`/projects/${projectId}/releases`)).data.releases;
+  let lastSeen = '';
+  const waitFor = (what: string, ok: (all: Release[]) => Release | undefined): Promise<Release> => until<Release>(what, async () => {
+    const all = await releases();
+    const now = all.map((release) => `${release.state}${release.slot ? `/${release.slot}` : ''}`).join(', ');
+    if (now !== lastSeen) { console.log(`    ${new Date().toISOString().slice(11, 19)} ${now || 'no release yet'}`); lastSeen = now; }
+    return ok(all) ?? waiting(`${all.length} releases: ${now || 'none yet'}`);
+  }, async () => {
+    const failed = (await releases()).find((release) => release.state === 'failed');
+    return failed ? `a release failed: ${failed.reason}` : undefined;
+  });
+  const vaultData = () => kubectl('get', 'secret', `${place.release}-vault`, '-o', 'jsonpath={.data}');
+  let madeProject: { id: string; name: string; giteaOwner: string; giteaRepo: string } | undefined;
+  let firstRelease: Release | undefined;
+  let vaultBefore: { given: string; readerBefore: string } | undefined;
+  let previewRelease: Release | undefined;
+  let changedSince: ReleaseFiles | undefined;
+  let failingRelease: Release | undefined;
+  let candidateRelease: Release | undefined;
+  const steps = liveSteps('odoo-release-live');
   try {
-    console.log(`[1] a project with no cluster picked, so on Koala's own cluster: ${NAME}`);
+    steps.dependent('project-made', `[1] a project with no cluster picked, so on Koala's own cluster: ${NAME}`, async () => {
     const clusters = (await http.get('/infrastructure')).data.monitoring.clusters as { id: string; own: boolean }[];
     const koalas = clusters.find((cluster) => cluster.own);
     assert.ok(koalas, `Koala lists no cluster it runs in: ${JSON.stringify(clusters.map((cluster) => cluster.id))}`);
@@ -168,37 +189,30 @@ async function main(): Promise<void> {
     projectId = project.id;
     projects.made(project.id);
     place = releasePlace(newReleaseName(project));
+    madeProject = project;
     assert.equal(made.data.targetClusterId, koalas.id, 'a project with no cluster picked deploys to Koala\'s own cluster');
-
-    const releases = async (): Promise<Release[]> => (await http.get(`/projects/${projectId}/releases`)).data.releases;
-    let lastSeen = '';
-    const waitFor = (what: string, ok: (all: Release[]) => Release | undefined): Promise<Release> => until<Release>(what, async () => {
-      const all = await releases();
-      const now = all.map((release) => `${release.state}${release.slot ? `/${release.slot}` : ''}`).join(', ');
-      if (now !== lastSeen) { console.log(`    ${new Date().toISOString().slice(11, 19)} ${now || 'no release yet'}`); lastSeen = now; }
-      return ok(all) ?? waiting(`${all.length} releases: ${now || 'none yet'}`);
-    }, async () => {
-      const failed = (await releases()).find((release) => release.state === 'failed');
-      return failed ? `a release failed: ${failed.reason}` : undefined;
     });
 
-    console.log('[2] the Odoo starter and a module, dropped on the repository, land on main in one commit: it builds and releases into slot a');
+    steps.dependent('first-release', '[2] the Odoo starter and a module, dropped on the repository, land on main in one commit: it builds and releases into slot a', async () => {
+    const project = got(madeProject, 'the project');
     const registryHost = (await devKoalaEnv()).REGISTRY_PULL_HOST;
     assert.ok(registryHost, 'your Koala names no REGISTRY_PULL_HOST for its images');
     await commit(http, project.id, [...renderStarterFiles(ODOO_ADDONS_FILES, { projectName: NAME, registryHost, ...ODOO_VERSION }), ...PROBE], 'Scaffold the Odoo project with the probe module');
     const first = await waitFor('first release', (all) => all.find((release) => release.state === 'live'));
+    firstRelease = first;
     assert.equal(first.slot, 'a');
     assert.equal((await db.projects.getProjects()).find((entry) => entry.id === projectId)?.releaseName, place.release, 'the project does not keep the name its release was given');
     const labels = JSON.parse(await devKubectlCluster('get', 'namespace', place.namespace, '-o', 'jsonpath={.metadata.labels}')) as Record<string, string>;
-    assert.equal(labels['koala.dev/project'], labelValue(projectId), `the release namespace does not say whose project it is: ${JSON.stringify(labels)}`);
+    assert.equal(labels['koala.dev/project'], labelValue(project.id), `the release namespace does not say whose project it is: ${JSON.stringify(labels)}`);
     assert.ok(labels['koala.dev/owner'], 'the release namespace does not say whose it is');
     console.log(`    released as ${place.release}, a name of its own, in a namespace labelled with its owner and project`);
     assert.equal(await health(`${place.release}-live`), '200', 'the live slot does not answer');
     assert.match(await psql('odoo_a', `select state from ir_module_module where name = '${MODULE}'`), /installed/);
     assert.doesNotMatch(await columns('odoo_a'), /colour/);
     console.log('    live on slot a: Odoo answers, koala_probe is installed');
+    });
 
-    console.log('[2a] someone works in the live app: a field made in the app, the probe form edited in the app, and probes with notes');
+    steps.dependent('app-edited', '[2a] someone works in the live app: a field made in the app, the probe form edited in the app, and probes with notes', async () => {
     const signIn = ((await http.get(`/projects/${projectId}/sign-in`)).data as { signIns: { login: string; password: string }[] }).signIns[0];
     assert.ok(signIn, 'the project has no sign-in for its app');
     const forward = await devPortForward(place.namespace, `svc/${place.release}-live`, `${APP_PORT}:8069`);
@@ -226,22 +240,27 @@ async function main(): Promise<void> {
     assert.equal(await psql('odoo_a', "select count(*) from koala_probe where note is not null"), '2');
     assert.equal(await psql('odoo_a', "select arch_updated from ir_ui_view where id = (select res_id from ir_model_data where module = 'koala_probe' and name = 'probe_form')"), 't', 'the edit did not mark the view edited in the app');
     console.log('    made through Odoo\'s own API, signed in with the project\'s sign-in');
+    });
 
-    console.log('[2b] the vault loses the project\'s workspace and its reader, as when Infisical is wiped: the app keeps what it was given, and the next release carries it back');
-    const vaultData = () => kubectl('get', 'secret', `${place.release}-vault`, '-o', 'jsonpath={.data}');
+    steps.dependent('vault-wiped', '[2b] the vault loses the project\'s workspace and its reader, as when Infisical is wiped: the app keeps what it was given, and the next release carries it back', async () => {
     const given = fingerprint(await vaultData());
     const readerBefore = (await db.projects.getProjects()).find((entry) => entry.id === projectId)?.infisicalReaderEnc;
     assert.ok(readerBefore, 'the project has no reader for its vault');
+    vaultBefore = { given, readerBefore };
     const emptied = await vaultOf(projectId!, ['POSTGRES_PASSWORD'], true);
     assert.deepEqual({ workspace: emptied.workspace, readers: emptied.readers }, { workspace: true, readers: 1 });
     assert.equal(emptied.held.POSTGRES_PASSWORD, null, 'the vault still holds the database password');
     await sleep(75_000);
     assert.equal(fingerprint(await vaultData()), given, 'the operator changed what the app was given once the vault refused its reader');
     console.log('    the vault is empty and refuses the project\'s reader; a resync later the app still has what it was given');
+    });
 
-    console.log('[3] a new module adds a field and the probe loses its note: the next build is prepared in slot b, compared with live, and waits in preview');
+    steps.dependent('preview', '[3] a new module adds a field and the probe loses its note: the next build is prepared in slot b, compared with live, and waits in preview', async () => {
+    const project = got(madeProject, 'the project');
+    const { given, readerBefore } = got(vaultBefore, 'what the app was given before the vault was wiped');
     await commit(http, project.id, [...COLOUR, ...PROBE_WITHOUT_NOTE, ...SAVES], 'Add the colour module and a browser test that saves a contact, and the probe no longer keeps a note');
     const preview = await waitFor('preview', (all) => all.find((release) => release.state === 'preview'));
+    previewRelease = preview;
     assert.equal(preview.slot, 'b');
     assert.match(await columns('odoo_b'), /colour/, 'slot b\'s copy has no colour column');
     assert.doesNotMatch(await columns('odoo_a'), /colour/, 'the live database changed before the cutover');
@@ -257,9 +276,10 @@ async function main(): Promise<void> {
     }
     assert.notEqual((await db.projects.getProjects()).find((entry) => entry.id === projectId)?.infisicalReaderEnc, readerBefore, 'the release kept the reader the vault refuses');
     console.log('    the vault holds the passwords the app had, the release synced them through a new reader, and the preview runs on them');
+    });
 
-
-    console.log('[3e] the preview says what cutting over would lose, and keeps what was made in the app');
+    steps.independent('preview-says-loss', '[3e] the preview says what cutting over would lose, and keeps what was made in the app', async () => {
+    const preview = got(previewRelease, 'the preview');
     const compared = (await releases()).find((release) => release.id === preview.id)!;
     assert.ok(compared.changes, 'the preview was not compared with live');
     console.log(`    ${JSON.stringify({ lost: compared.changes.lost, items: compared.changes.items.map((item) => `${item.kind}: ${item.state}`) })}`);
@@ -271,8 +291,10 @@ async function main(): Promise<void> {
     assert.equal(compared.changes.items.filter((item) => item.state !== 'kept' && item.kind !== 'edited-view').length, 0, `something else was flagged: ${JSON.stringify(compared.changes.items)}`);
     assert.match(await columns('odoo_a'), /\bnote\b/, 'the live slot lost its note column before any cut-over');
     assert.doesNotMatch(await columns('odoo_b'), /\bnote\b/, 'the preview still has the note column the release drops');
+    });
 
-    console.log('[3a] the preview is quiet, and passes the project\'s browser tests signed in as its own test user');
+    steps.independent('preview-tests-pass', '[3a] the preview is quiet, and passes the project\'s browser tests signed in as its own test user', async () => {
+    const preview = got(previewRelease, 'the preview');
     assert.equal(await psql('odoo_b', 'select count(*) from ir_cron where active'), '0', 'the preview still runs scheduled jobs');
     assert.equal(await psql('odoo_b', 'select count(*) from ir_mail_server where active'), '0', 'the preview can still send mail');
     assert.notEqual(await psql('odoo_a', 'select count(*) from ir_cron where active'), '0', 'the live database lost its scheduled jobs');
@@ -289,9 +311,13 @@ async function main(): Promise<void> {
     assert.equal(await psql('odoo_a', "select count(*) from res_users where login = 'koala-e2e'"), '0', 'the test user reached the live database');
     assert.equal(await kubectl('get', 'jobs', '-l', 'app.kubernetes.io/component=e2e', '-o', 'name').then((out) => out.split('\n').filter((line) => line.includes('/' + place.release + '-e2e')).filter((line) => !line.includes('login')).length), 0, 'the browser job was left behind');
     console.log(`    ${tested.e2e!.summary}: signed in as koala-e2e, a contact saved, the test user's ${avatars.length} avatar files in the preview's filestore; slot a has no such user`);
+    });
 
-    console.log('[3g] the preview lists the files it changes since what is live, each with its diff');
+    steps.independent('preview-lists-files', '[3g] the preview lists the files it changes since what is live, each with its diff', async () => {
+    const preview = got(previewRelease, 'the preview');
+    const first = got(firstRelease, 'the first release');
     const changedFiles = (await http.get(`/projects/${projectId}/releases/${preview.id}/files`)).data as ReleaseFiles;
+    changedSince = changedFiles;
     assert.deepEqual(changedFiles.against, { releaseId: first.id, commit: first.commit, state: 'live' }, JSON.stringify(changedFiles));
     assert.deepEqual(changedFiles.files.map((file) => [file.path, file.status]), [
       [`addons/${EXTRA}/__init__.py`, 'added'], [`addons/${EXTRA}/__manifest__.py`, 'added'], [`addons/${EXTRA}/models/__init__.py`, 'added'], [`addons/${EXTRA}/models/probe.py`, 'added'],
@@ -301,11 +327,15 @@ async function main(): Promise<void> {
     assert.deepEqual([probeChange.added, probeChange.removed], [0, 1]);
     assert.match(probeChange.patch, /^-\s+note = fields\.Char\(\)$/m);
     console.log(`    ${changedFiles.files.length} files since ${first.commit.slice(0, 8)}: the probe's diff drops its note line`);
+    });
 
-    console.log('[3c] a spec that cannot pass, pushed alone: the waiting preview runs it, with no new build released, and shows the failure and what the browser saw');
+    steps.dependent('failing-spec', '[3c] a spec that cannot pass, pushed alone: the waiting preview runs it, with no new build released, and shows the failure and what the browser saw', async () => {
+    const project = got(madeProject, 'the project');
+    const preview = got(previewRelease, 'the preview');
     const pushedAt = new Date().toISOString();
     const testsCommit = await commit(http, project.id, FAILING, 'Add a browser test that cannot pass');
     const failing = await waitFor('the waiting preview\'s browser tests from the pushed commit', (all) => all.find((release) => release.id === preview.id && release.testsFrom === testsCommit && release.e2e && release.e2e.startedAt > pushedAt && release.e2e.state !== 'running'));
+    failingRelease = failing;
     const after = await releases();
     assert.deepEqual(after.filter((release) => release.commit === testsCommit), [], 'a release was made for a push that changed only the browser tests');
     assert.equal(failing.state, 'preview', 'the waiting preview was set aside for a push that changed only its tests');
@@ -323,21 +353,29 @@ async function main(): Promise<void> {
     assert.equal(Buffer.from(image.data).subarray(1, 4).toString(), 'PNG', 'the screenshot is not a PNG');
     assert.ok(failing.e2e!.artifacts!.some((artifact) => artifact.name.endsWith('trace.zip')), 'no trace kept');
     console.log(`    ${failing.e2e!.summary}: "${failed!.title}" failed; ${failing.e2e!.artifacts!.length} files kept, the screenshot opens (${Buffer.from(image.data).length} bytes)`);
+    });
 
-    console.log('[3d] running the tests again from the card');
+    steps.independent('tests-run-again', '[3d] running the tests again from the card', async () => {
+    const failing = got(failingRelease, 'the waiting preview\'s failing run');
     const again = await http.post(`/projects/${projectId}/releases/${failing.id}/retest`, {});
     assert.equal(again.status, 202, JSON.stringify(again.data));
     await waitFor('the second run to start', (all) => all.find((release) => release.id === failing.id && release.e2e?.state === 'running'));
     const rerun = await waitFor('the second run to finish', (all) => all.find((release) => release.id === failing.id && release.e2e && release.e2e.state !== 'running'));
     assert.equal(rerun.e2e!.state, 'failed');
     console.log(`    ran again: ${rerun.e2e!.summary}`);
+    });
 
-    console.log('[3f] the first preview\'s build released again: the waiting preview is set aside, and the same image is prepared afresh and tested');
+    steps.dependent('released-again', '[3f] the first preview\'s build released again: the waiting preview is set aside, and the same image is prepared afresh and tested', async () => {
+    const preview = got(previewRelease, 'the preview');
+    const failing = got(failingRelease, 'the waiting preview\'s failing run');
+    const first = got(firstRelease, 'the first release');
+    const changedFiles = got(changedSince, 'the preview\'s list of changed files');
     const releasedAgain = await http.post(`/projects/${projectId}/releases/${preview.id}/again`, {});
     assert.equal(releasedAgain.status, 202, JSON.stringify(releasedAgain.data));
     const repeat = (releasedAgain.data as { release: Release }).release;
     assert.deepEqual([repeat.again, repeat.image, repeat.commit], [preview.id, preview.image, preview.commit]);
     const candidate = await waitFor('the build released again to be tested', (all) => all.find((release) => release.id === repeat.id && release.state === 'preview' && release.e2e && release.e2e.state !== 'running'));
+    candidateRelease = candidate;
     assert.equal((await releases()).find((release) => release.id === failing.id)?.state, 'superseded', 'the waiting preview was not set aside');
     assert.equal(candidate.slot, 'b');
     assert.equal(candidate.e2e!.summary, '2 passed, 0 failed', JSON.stringify(candidate.e2e));
@@ -348,8 +386,9 @@ async function main(): Promise<void> {
     const refusedAgain = await http.post(`/projects/${projectId}/releases/${first.id}/again`, {});
     assert.deepEqual([refusedAgain.status, refusedAgain.data.error], [409, 'the release is live, so its build cannot be released again']);
     console.log(`    ${candidate.e2e!.summary} on slot b, the same image as ${preview.commit.slice(0, 8)}; the live release cannot be released again`);
+    });
 
-    console.log('[3b] the live app and its preview each answer on their own host through the cluster\'s Traefik, which an app address on this Koala forwards to');
+    steps.independent('through-traefik', '[3b] the live app and its preview each answer on their own host through the cluster\'s Traefik, which an app address on this Koala forwards to', async () => {
     const traefik = JSON.parse(await devKubectl('traefik', 'get', 'service', 'traefik', '-o', 'json')) as { spec: { clusterIP: string; ports: { name?: string; port: number }[] } };
     const web = traefik.spec.ports.find((port) => port.name === 'web') ?? traefik.spec.ports[0]!;
     const through = (host: string, expected: RegExp): Promise<string> => until(`${host} reaching an Odoo`, async () => {
@@ -364,8 +403,12 @@ async function main(): Promise<void> {
     assert.match(await through(place.host, LOGIN), LOGIN, 'the live host does not reach an Odoo');
     assert.match(await through(place.previewHost, LOGIN), LOGIN, 'the preview host does not reach an Odoo');
     console.log(`    ${place.host} and ${place.previewHost} both reach an Odoo through Traefik: the live one, and the preview the Ingress sends to slot b`);
+    });
 
-    console.log('[4] cutting over waits for the loss to be confirmed, then moves the project to slot b');
+    steps.dependent('cut-over', '[4] cutting over waits for the loss to be confirmed, then moves the project to slot b', async () => {
+    const preview = got(previewRelease, 'the preview');
+    const failing = got(failingRelease, 'the waiting preview\'s failing run');
+    const candidate = got(candidateRelease, 'the build released again');
     const refused = await http.post(`/projects/${projectId}/releases/${candidate.id}/cut-over`, {});
     assert.equal(refused.status, 409, JSON.stringify(refused.data));
     assert.ok((refused.data as { losing?: string[] }).losing?.includes('the column koala_probe.note is dropped; 2 rows held a value in it'), JSON.stringify(refused.data));
@@ -384,8 +427,11 @@ async function main(): Promise<void> {
     assert.equal(await kubectl('get', 'deployment', `${place.release}-odoo-a`, '-o', 'jsonpath={.spec.replicas}'), '0', 'the old slot kept running, so its snapshot drifts');
     assert.match(await psql('odoo_a', `select state from ir_module_module where name = '${MODULE}'`), /installed/, 'the old slot\'s database was not kept');
     console.log('    live on slot b with its scheduled jobs and no test user; slot a is stopped with its database kept as the way back');
+    });
 
-    console.log('[4a] rolling back returns the app to slot a exactly as it was at the cutover');
+    steps.dependent('roll-back', '[4a] rolling back returns the app to slot a exactly as it was at the cutover', async () => {
+    const candidate = got(candidateRelease, 'the build released again');
+    const first = got(firstRelease, 'the first release');
     await psql('odoo_b', "insert into koala_probe (name, create_date, write_date) values ('entered after the cutover', now(), now())");
     const offer = await until('the rollback offer', async () => {
       const answer = (await http.get(`/projects/${projectId}/releases`)).data as { rollBack?: { from: string; to: string; commit: string; liveSince?: string }; releases: { state: string }[] };
@@ -406,9 +452,10 @@ async function main(): Promise<void> {
     assert.doesNotMatch(await kubectl('get', 'deployment', '-o', 'name'), /odoo-b/, 'the newer slot is still running');
     assert.equal((await http.get(`/projects/${projectId}/releases`)).data.rollBack, undefined, 'a second rollback is still offered');
     console.log('    live on slot a again, without the colour field or what was entered since the cutover; slot b is stopped and nothing more is offered');
+    });
 
-    {
-      console.log('[4b] what was made in the live app is listed, brought into git by a story a scripted model plays, and kept by the next release');
+    steps.independent('adopted-into-git', '[4b] what was made in the live app is listed, brought into git by a story a scripted model plays, and kept by the next release', async () => {
+      const project = got(madeProject, 'the project');
       const drift = (await http.get(`/projects/${projectId}/customizations`)).data as { module: string; items: { kind: string; key: string; name: string }[] };
       assert.deepEqual(drift.items.map((item) => item.kind).sort(), ['edited-view', 'field'], JSON.stringify(drift));
       console.log(`    the live app holds ${drift.items.length} things outside git, for ${drift.module}`);
@@ -493,9 +540,9 @@ async function main(): Promise<void> {
       assert.equal(await psql(liveSlot, `select count(*) from ir_model_data where model = 'ir.model.fields' and module = '${drift.module}' and res_id = (select id from ir_model_fields where model = 'koala.probe' and name = 'x_koala_note')`), '1', 'the field is not owned by the customizations module');
       assert.deepEqual((await http.get(`/projects/${projectId}/customizations`)).data.items, [], 'something brought into git still shows as made in the app');
       console.log(`    live with the field made in the app now owned by ${drift.module}, once, and no longer outside git`);
-    }
+    });
 
-    console.log('[5] deleting the project while its app is live takes the app with it');
+    steps.dependent('project-deleted', '[5] deleting the project while its app is live takes the app with it', async () => {
     const removal = (await http.get(`/projects/${projectId}/removal`)).data as { apps: string[] };
     assert.deepEqual(removal.apps, [NAME], `the deletion does not say the app goes with it: ${JSON.stringify(removal)}`);
     const removing = await http.delete(`/projects/${projectId}`, { data: { confirm: NAME, mode: 'permanent' } });
@@ -504,7 +551,7 @@ async function main(): Promise<void> {
       const status = (await http.get(`/projects/${projectId}/removal`)).status;
       return status === 404 ? true : waiting(`removal answers HTTP ${status}`);
     }, () => removalFailed(http, projectId!));
-    const gone = projectId;
+    const gone = got(projectId, 'the project');
     projectId = undefined;
     assert.equal(await namespaceThere(), false, 'the app\'s namespace outlived the project');
     assert.equal((await db.infrastructure.getDeployments()).some((entry) => entry.gitappProjectId === gone), false, 'the app\'s record outlived the project');
@@ -522,6 +569,9 @@ async function main(): Promise<void> {
     }
     await projects.untouched();
     console.log('    every project of the owner\'s from before is still there');
+    });
+
+    await steps.run();
     console.log('odoo release live — PASS');
   } finally {
     if (projectId && process.env.ODOO_RELEASE_LIVE_KEEP === '1') {
