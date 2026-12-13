@@ -71,7 +71,7 @@ const NO_DIRECTORY = 3;
 const NO_HISTORY = 4;
 
 const trusting = (variable: string): string =>
-  `export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0="${variable}"`;
+  `export GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0="${variable}" GIT_CONFIG_KEY_1=gc.autoDetach GIT_CONFIG_VALUE_1=false`;
 
 export const prepareScript = (commit: boolean): string => [
   `cd "$1" 2>/dev/null || exit ${NO_DIRECTORY}`,

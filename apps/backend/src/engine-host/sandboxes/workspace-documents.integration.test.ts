@@ -1,6 +1,6 @@
 import { containing } from '../../platform/lib/test-matchers.js';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { execFile, spawn } from 'child_process';
+import { execFile, spawn, type ChildProcessWithoutNullStreams } from 'child_process';
 import { createReadStream, createWriteStream } from 'fs';
 import { copyFile, mkdtemp, mkdir, readFile, rm, writeFile, access } from 'fs/promises';
 import os from 'os';
@@ -19,6 +19,7 @@ let calls: string[][];
 let pushed: { repo: string; describe: string; files: Record<string, string>; bundle: string }[];
 let pushFails: string | undefined;
 let guardMain: boolean;
+let podEnv: NodeJS.ProcessEnv;
 
 const local = (args: string[]): string[] => {
   const command = args.slice(args.indexOf('--') + 1);
@@ -27,46 +28,41 @@ const local = (args: string[]): string[] => {
     .map((part) => (part.startsWith('/work') ? path.join(root, part) : part));
 };
 
+const inPod = (args: string[]): ChildProcessWithoutNullStreams => {
+  const [binary, ...rest] = local(args);
+  return spawn(binary!, rest, { cwd: root, env: podEnv });
+};
+
+const answered = (child: ChildProcessWithoutNullStreams): Promise<{ stdout: string; stderr: string; exitCode: number }> => new Promise((resolve) => {
+  let stdout = '';
+  let stderr = '';
+  child.stdout.on('data', (chunk: Buffer) => { stdout += chunk.toString(); });
+  child.stderr.on('data', (chunk: Buffer) => { stderr += chunk.toString(); });
+  child.on('close', (code) => resolve({ stdout, stderr, exitCode: code ?? -1 }));
+});
+
 const kube: KubeRunner = async (args) => {
   calls.push(args);
   if (args[0] === 'get') return { stdout: podRunning ? 'Running' : '', stderr: '', exitCode: podRunning ? 0 : 1 };
   if (args[0] !== 'exec') return { stdout: '', stderr: '', exitCode: 0 };
-  const [binary, ...rest] = local(args);
-  return new Promise((resolve) => {
-    const child = spawn(binary!, rest, { cwd: root });
-    let stdout = '';
-    let stderr = '';
-    child.stdout.on('data', (chunk: Buffer) => { stdout += chunk.toString(); });
-    child.stderr.on('data', (chunk: Buffer) => { stderr += chunk.toString(); });
-    child.on('close', (code) => resolve({ stdout, stderr, exitCode: code ?? -1 }));
-  });
+  return answered(inPod(args));
 };
 
 const stream: KubeStreamer = {
   toFile: async (args, destination) => {
     calls.push(args);
-    const [binary, ...rest] = local(args);
-    return new Promise((resolve) => {
-      const child = spawn(binary!, rest, { cwd: root });
-      const out = createWriteStream(destination);
-      let stderr = '';
-      child.stdout.pipe(out);
-      child.stderr.on('data', (chunk: Buffer) => { stderr += chunk.toString(); });
-      child.on('close', (code) => out.end(() => resolve({ exitCode: code ?? -1, stderr })));
-    });
+    const child = inPod(args);
+    const out = createWriteStream(destination);
+    child.stdout.pipe(out);
+    const { exitCode, stderr } = await answered(child);
+    await new Promise<void>((ended) => out.end(ended));
+    return { exitCode, stderr };
   },
   fromFile: async (args, source) => {
     calls.push(args);
-    const [binary, ...rest] = local(args);
-    return new Promise((resolve) => {
-      const child = spawn(binary!, rest, { cwd: root });
-      let stdout = '';
-      let stderr = '';
-      child.stdout.on('data', (chunk: Buffer) => { stdout += chunk.toString(); });
-      child.stderr.on('data', (chunk: Buffer) => { stderr += chunk.toString(); });
-      child.on('close', (code) => resolve({ exitCode: code ?? -1, stdout, stderr }));
-      createReadStream(source).pipe(child.stdin);
-    });
+    const child = inPod(args);
+    createReadStream(source).pipe(child.stdin);
+    return answered(child);
   },
 };
 
@@ -120,6 +116,7 @@ beforeEach(async () => {
   pushed = [];
   pushFails = undefined;
   guardMain = false;
+  podEnv = process.env;
 });
 
 afterEach(async () => {
@@ -427,6 +424,14 @@ describe('a workspace folder going to a machine and coming back', () => {
     branches.set(request.branch, bundle);
   };
 
+  const sentAndLabelled = async () => {
+    const documents = createWorkspaceDocuments({ kube, stream, repos: machineRepos() });
+    await documents.sendBranch({ ...request, message: 'Work so far' });
+    await machineCommits({ 'label.txt': 'Axial Concepts\n' });
+    await writeFile(path.join(folder(), 'label.txt'), 'built by a check\n');
+    return documents;
+  };
+
   beforeEach(async () => {
     branches.clear();
     await mkdir(folder(), { recursive: true });
@@ -449,10 +454,7 @@ describe('a workspace folder going to a machine and coming back', () => {
   });
 
   it('lays the machine\'s commits over the folder, setting aside anything uncommitted in the way, merges them in when the folder moved on, and names the files when it cannot', async () => {
-    const documents = createWorkspaceDocuments({ kube, stream, repos: machineRepos() });
-    await documents.sendBranch({ ...request, message: 'Work so far' });
-    await machineCommits({ 'label.txt': 'Axial Concepts\n' });
-    await writeFile(path.join(folder(), 'label.txt'), 'built by a check\n');
+    const documents = await sentAndLabelled();
 
     const taken = await documents.takeBranch(request);
 
@@ -489,6 +491,24 @@ describe('a workspace folder going to a machine and coming back', () => {
     expect(kept).toMatchObject({ kept: true });
     expect(await inFolder('show', `${request.branch}:label.txt`)).toBe('the machine\'s label');
     expect(await inFolder('rev-parse', '--abbrev-ref', 'HEAD')).toBe('leaf/l1');
+  });
+
+  it('finishes git\'s own repacking of the folder before it sets anything aside, so the take never writes into object folders a repack is removing', async () => {
+    const documents = await sentAndLabelled();
+    await inFolder('config', 'maintenance.geometric-repack.auto', '-1');
+    const realGit = path.join((await git('git', ['--exec-path'])).stdout.trim(), 'git');
+    const watched = path.join(root, 'git-core');
+    const seen = path.join(root, 'sessions.txt');
+    await mkdir(watched);
+    await writeFile(path.join(watched, 'git'), `#!/bin/sh\ncase "$1" in maintenance|repack) echo "$1 $(cut -d' ' -f6 /proc/$$/stat)" >> "${seen}";; esac\nexec "${realGit}" "$@"\n`, { mode: 0o755 });
+    podEnv = { ...process.env, GIT_EXEC_PATH: watched };
+
+    const taken = await documents.takeBranch(request);
+
+    expect(taken).toMatchObject({ brought: true });
+    const sessions = (await readFile(seen, 'utf8')).trim().split('\n');
+    const take = sessions.find((line) => line.startsWith('maintenance '))!.slice('maintenance '.length);
+    expect([...new Set(sessions.filter((line) => line.startsWith('repack ')))]).toEqual([`repack ${take}`]);
   });
 
   it('starts the history of a folder that has none, so a conversation with nothing saved yet can still send its work', async () => {
