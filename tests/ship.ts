@@ -1,9 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { resolve } from 'node:path';
-import { argsOfStep, CHECKS_STEP, HOTFIX, HOTFIX_STEPS, SHIP_STEPS, checkedThrough, checksToRun, failuresSaid, passedUnchanged, scopeSaid, shipPlan, shipRun, type GateStep, type StepFailed, type StepPassed, shortName, stillToRun, ignoredRefusal, judgeVulnerabilities, leaksRefusal, shippedThrough, takeNowLines, waitingLines } from './lib/gates.js';
-import { shipPlanSince } from './lib/gate-since.js';
-import { changeBetween } from './coupling/impact.js';
-import { plannedRerun } from './coupling/rerun.js';
+import { argsOfStep, bookingHooks, failedThrough, CHECKS_STEP, HOTFIX, HOTFIX_STEPS, SHIP_STEPS, checkedThrough, checksToRun, failuresSaid, passedUnchanged, scopeSaid, shipPlan, shipRun, type GateStep, type StepBook, type StepFailed, type StepPassed, shortName, stillToRun, ignoredRefusal, judgeVulnerabilities, leaksRefusal, shippedThrough, takeNowLines, waitingLines } from './lib/gates.js';
+import { shipPlanSince, tierPlannerOf } from './lib/gate-since.js';
 import { foldStagedIn } from './coupling/judging.js';
 import { e2eEnv, shipChecks } from './lib/e2e-env.js';
 import { existsSync, readFileSync, rmSync } from 'node:fs';
@@ -61,17 +59,14 @@ async function main(): Promise<void> {
       const folded = foldStagedIn(REPO);
       console.log(`  ${folded.runs} runs kept from ${folded.ended} folders`);
     }
-    const scopes = ONLY ? {} : shipPlanSince(REPO, commit, (base) => {
-      const planned = plannedRerun(changeBetween(REPO, base, commit));
-      return planned.full ? planned : { full: false, files: planned.files.length, of: planned.of };
-    });
+    const scopes = ONLY ? {} : shipPlanSince(REPO, commit, tierPlannerOf(REPO, commit));
     if (!ONLY) {
       console.log('━━ what each step runs, from the nearest commit it passed on; a failure is never carried');
       for (const step of SHIP_STEPS) if (!passedOnCommit.some((passed) => passed.script === step.script)) console.log(`  ${shortName(step.script)}: ${scopeSaid(scopes[step.script]!)}`);
     }
     const unchanged = passedUnchanged(SHIP_STEPS, scopes, passedOnCommit, new Date().toISOString());
     const checked = [...passedOnCommit, ...unchanged];
-    const run = shipRun(SHIP_STEPS, checked, ONLY);
+    const run = shipRun(SHIP_STEPS, checked, ONLY, failedThrough(gates));
     if ('refused' in run) throw new Error(run.refused);
     const passedBefore = SHIP_STEPS.filter((step) => !run.steps.includes(step)).map((step) => checked.find((passed) => passed.script === step.script)).filter((passed) => passed !== undefined);
     for (const passed of passedBefore) if (!unchanged.includes(passed)) console.log(`already passed on this commit: ${passed.name}`);
@@ -104,24 +99,22 @@ async function main(): Promise<void> {
       writeRecord(REPO, { ...codeRecord, checked: kept, checks: checksKept });
       console.log(`mechanics checks passed on this commit: ${checksKept.length} of ${shipChecks().length}`);
     };
-    let failures: StepFailed[] = (codeRecord.failed ?? []).filter((failed) => !run.steps.some((step) => step.script === failed.script));
-    const keepRecord = (): void => writeRecord(REPO, { ...codeRecord, checked: kept, checks: checksKept, ...(failures.length > 0 ? { failed: failures } : {}) });
+    const book: StepBook = { kept, failed: (codeRecord.failed ?? []).filter((failed) => !run.steps.some((step) => step.script === failed.script)) };
+    const booking = bookingHooks(book, scopes, (now) => {
+      kept = now.kept;
+      failures = now.failed;
+      writeRecord(REPO, { ...codeRecord, checked: kept, checks: checksKept, ...(failures.length > 0 ? { failed: failures } : {}) });
+    });
+    let failures: StepFailed[] = book.failed;
     const hooks = {
       envFor: (step: GateStep) => step.script === CHECKS_STEP ? { CHECKS_LIVE_SCENARIOS: checksNow.checks.join(','), KOALA_GATE_CHECKS: checksFile } : {},
       argsFor: (step: GateStep) => argsOfStep(step, scopes[step.script]),
       onEnd: (step: GateStep) => { if (step.script === CHECKS_STEP) keepChecks(); },
       onPass: (ran: StepPassed) => {
         if (ran.script === CHECKS_STEP && shipChecks().some((check) => !checksKept.includes(check))) return;
-        const scope = scopes[ran.script];
-        const passed = scope ? { ...ran, scope } : ran;
-        kept = [...kept.filter((step) => step.script !== passed.script), passed];
-        failures = failures.filter((failed) => failed.script !== passed.script);
-        keepRecord();
+        booking.onPass(ran);
       },
-      onFail: (failed: StepFailed) => {
-        failures = [...failures.filter((one) => one.script !== failed.script), failed];
-        keepRecord();
-      },
+      onFail: booking.onFail,
     };
     const plan = shipPlan(run.steps, ONLY);
     let stopped: string | undefined;

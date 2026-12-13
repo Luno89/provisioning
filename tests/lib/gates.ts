@@ -126,6 +126,26 @@ const CODE_FILE = /\.(ts|tsx|mts|mjs|js|cjs)$/;
 const WORKSPACE_FOLDER = /^(apps|packages)\/[^/]+\//;
 const TIER_TEST_FILE = /\.test\.(ts|tsx|mjs)$|\.bats$/;
 
+const GATHER_SCRIPT = 'test:integration:coupled';
+
+const REPO_CONFIG: readonly { path: RegExp; readBy: readonly string[] }[] = [
+  { path: /^\.gitleaksignore$/, readBy: [] },
+  { path: /(^|\/)\.gitignore$/, readBy: [] },
+  { path: /^\.graphifyignore$/, readBy: [] },
+  { path: /^\.notes\.txt$/, readBy: [] },
+  { path: /^\.(vscode|agents|hermes|opencode)\//, readBy: [] },
+  { path: /^\.claude\//, readBy: ['test:unit', GATHER_SCRIPT] },
+  { path: /^\.githooks\//, readBy: [GATHER_SCRIPT] },
+  { path: /^\.github\//, readBy: ['test:unit', GATHER_SCRIPT] },
+  { path: /(^|\/)eslint\.config\.[a-z]+$/, readBy: ['lint'] },
+];
+
+export const readersOf = (path: string): readonly string[] | undefined => REPO_CONFIG.find((config) => config.path.test(path))?.readBy;
+
+const readBy = (script: string, path: string): boolean => readersOf(path)?.includes(script) ?? true;
+
+export const readByGather = (paths: readonly string[]): string[] => paths.filter((path) => readBy(GATHER_SCRIPT, path));
+
 function suiteReachedBy(path: string, suite: SuitePlacing, since: string): string | undefined {
   if (suite.imports.includes(path)) return `${path}, which it runs, changed`;
   if (RUNNERS.includes(path)) return `${path}, which runs every suite, changed`;
@@ -155,7 +175,7 @@ export function scopeOfStep(step: GateStep, placing: StepPlacing | { none: strin
   }
   const suite = placing.suite;
   if (!suite) return { ran: 'full', because: `nothing is known of what ${shortName(step.script)} runs` };
-  const placed = placing.changed.filter((path) => !LEDGER_FILES.includes(path) && !path.endsWith('.md'));
+  const placed = placing.changed.filter((path) => !LEDGER_FILES.includes(path) && !path.endsWith('.md') && readBy(step.script, path));
   const because = placed.map((path) => suiteReachedBy(path, suite, since)).find((reason) => reason !== undefined);
   return because === undefined ? nothing : { ran: 'full', because };
 }
@@ -392,14 +412,14 @@ const withWhatTheyNeed = (steps: readonly GateStep[], toRun: readonly GateStep[]
   return steps.filter((step) => toRun.includes(step) || (step.provides ?? []).some((provided) => needed.has(provided)));
 };
 
-export const shipRun = (steps: readonly GateStep[], checked: readonly StepPassed[], only: string | undefined): { steps: GateStep[] } | { refused: string } => {
+export const shipRun = (steps: readonly GateStep[], checked: readonly StepPassed[], only: string | undefined, failed: readonly StepFailed[]): { steps: GateStep[] } | { refused: string } => {
   if (only === undefined) return { steps: withWhatTheyNeed(steps, stillToRun(steps, checked)) };
   const at = steps.findIndex((step) => step.script === only || shortName(step.script) === only);
   if (at < 0) return { refused: `ship has no step ${only}; its steps are ${steps.map((step) => shortName(step.script)).join(', ')}` };
   const step = steps[at]!;
   if (LAYER_STEPS.some((layer) => layer.script === step.script)) {
-    const missing = stillToRun(steps.slice(0, at).filter((before) => GATHERING.includes(before.script)), checked);
-    if (missing.length > 0) return { refused: `the coupling rules judge what the unit and integration tiers gathered on this commit, and ${missing.map((left) => shortName(left.script)).join(', ')} ${missing.length === 1 ? 'has' : 'have'} not passed on it yet` };
+    const missing = stillToRun(steps.slice(0, at).filter((before) => GATHERING.includes(before.script) && !failed.some((one) => one.script === before.script)), checked);
+    if (missing.length > 0) return { refused: `the coupling rules judge what the unit and integration tiers gathered on this commit, and ${missing.map((left) => shortName(left.script)).join(', ')} ${missing.length === 1 ? 'has' : 'have'} not run on it yet` };
   }
   return { steps: [step] };
 };
@@ -417,6 +437,27 @@ export const stepFailed = (step: GateStep, minutes: number): string =>
 
 export const stillToRun = (steps: readonly GateStep[], checked: readonly StepPassed[]): GateStep[] =>
   steps.filter((step) => !checked.some((passed) => passed.script === step.script));
+
+export const releaseRun = (checked: readonly StepPassed[]): { lower: GateStep[]; vm: GateStep[] } =>
+  ({ lower: stillToRun(LOWER_STEPS, checked), vm: stillToRun(RELEASE_STEPS, checked) });
+
+export interface StepBook { kept: StepPassed[]; failed: StepFailed[] }
+
+export function bookingHooks(book: StepBook, scopes: Readonly<Record<string, StepScope>>, write: (book: StepBook) => void): { onPass: (ran: StepPassed) => void; onFail: (failed: StepFailed) => void } {
+  return {
+    onPass: (ran) => {
+      const scope = scopes[ran.script];
+      const passed = scope ? { ...ran, scope } : ran;
+      book.kept = [...book.kept.filter((step) => step.script !== passed.script), passed];
+      book.failed = book.failed.filter((failed) => failed.script !== passed.script);
+      write(book);
+    },
+    onFail: (failed) => {
+      book.failed = [...book.failed.filter((one) => one.script !== failed.script), failed];
+      write(book);
+    },
+  };
+}
 
 export function roundsOf<T extends { memoryMB?: number | undefined; alone?: true | undefined }>(items: readonly T[], availableMB: number): T[][] {
   const rounds: T[][] = items.filter((item) => item.alone).map((item) => [item]);

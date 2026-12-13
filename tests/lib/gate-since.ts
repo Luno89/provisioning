@@ -4,6 +4,8 @@ import ts from 'typescript';
 import { proofStore } from '../coupling/artifacts.js';
 import { proofsIn } from '../coupling/proof-store.js';
 import type { KeptProof } from '../coupling/proofs.js';
+import { changeBetween } from '../coupling/impact.js';
+import { plannedRerun } from '../coupling/rerun.js';
 import { codeCommitOf, git, readRecord } from './gate-runs.js';
 import { isWhole, RELEASE_STEPS, scopeOfStep, SHIP_STEPS, stepBases, suiteFileOf, type Ancestor, type GateStep, type StepPlacing, type StepScope, type SuitePlacing } from './gates.js';
 
@@ -96,6 +98,14 @@ function planned(repo: string, commit: string, steps: readonly GateStep[], tierP
 
 export const shipPlanSince = (repo: string, commit: string, tierPlan: TierPlanner): Record<string, StepScope> =>
   planned(repo, commit, SHIP_STEPS, tierPlan);
+
+export const planSince = (repo: string, commit: string, steps: readonly GateStep[], tierPlan: TierPlanner): Record<string, StepScope> =>
+  planned(repo, commit, steps, tierPlan);
+
+export const tierPlannerOf = (repo: string, commit: string): TierPlanner => (base) => {
+  const plan = plannedRerun(changeBetween(repo, base, commit));
+  return plan.full ? plan : { full: false, files: plan.files.length, of: plan.of };
+};
 
 export const releasePlanSince = (repo: string, commit: string): Record<string, StepScope> =>
   planned(repo, commit, RELEASE_STEPS, undefined);

@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import type { RanRange } from './collect.js';
 import type { Graph, Unit } from './graph.js';
+import { readByGather } from '../lib/gates.js';
 import { changedBase, changedLinesIn, JUDGED_FROM, type LineSpan } from './v2.js';
 
 const CODE = /\.(ts|tsx|mts|mjs|js|cjs)$/;
@@ -41,8 +42,20 @@ function changedUnitsIn(inFile: readonly Unit[], file: string, change: Change): 
   return outside ? [...inFile] : [...found];
 }
 
+const pathsOf = (change: Change): string[] => [...new Set([...change.whole, ...Object.keys(change.lines), ...Object.keys(change.removedAfter)])];
+
+export function gatherChange(change: Change): Change {
+  const read = new Set(readByGather(pathsOf(change)));
+  return {
+    whole: change.whole.filter((path) => read.has(path)),
+    lines: Object.fromEntries(Object.entries(change.lines).filter(([path]) => read.has(path))),
+    removedAfter: Object.fromEntries(Object.entries(change.removedAfter).filter(([path]) => read.has(path))),
+  };
+}
+
 export function testsToRerun(graph: Graph, change: Change, tests: readonly string[]): Rerun {
-  const files = [...new Set([...change.whole, ...Object.keys(change.lines), ...Object.keys(change.removedAfter)])];
+  const files = pathsOf(change);
+  if (files.length === 0) return { full: false, tests: [], unheld: [] };
   const unseen = files.find((file) => !UNREAD.test(file) && (!CODE.test(file) || SEEN_BY_EVERY_TEST.some((pattern) => pattern.test(file))));
   if (unseen) return { full: true, because: unseen };
   const byFile = new Map<string, Unit[]>();
