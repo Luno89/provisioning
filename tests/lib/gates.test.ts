@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { argsOfStep, suiteMeasuring, failedDuring, failedThrough, ranInOrder, failuresSaid, lowerFailures, passedUnchanged, scopeOfStep, scopeSaid, shortName, stepBases, stoppedBy, type GateStep, type StepPassed, type StepPlacing, type StepScope, type SuitePlacing, GATED_STEPS, vmSuiteRefusal, checksToRun, E2E_STEPS, unmetNeeds, shipPlan, shipRun, stepFailed, changedBesidesLedger, HOTFIX_STEPS, productionVulnerabilities, takeNowLines, judgeVulnerabilities, compareVersions, fixOf, waitingLines, ignoredRefusal, leaksRefusal, NO_COMMIT, nextVersion, pushedRange, onlyLedger, pushRefusal, RELEASE_SIGNERS, RELEASE_STEPS, SHIP_STEPS, checkedThrough, stillToRun, roundsOf, roundEntriesOf, roundsSaid, nextInWorld, WORLD_A, installerSigners, signerFingerprints, signingKeyProblem, TAG_SIGNATURE, tagMessage, unsignedTagRefusal } from './gates.js';
+import { argsOfStep, bookingHooks, releaseRun, readByGather, readersOf, suiteMeasuring, failedDuring, failedThrough, ranInOrder, failuresSaid, lowerFailures, passedUnchanged, scopeOfStep, scopeSaid, shortName, stepBases, stoppedBy, type GateStep, type StepPassed, type StepPlacing, type StepScope, type SuitePlacing, GATED_STEPS, vmSuiteRefusal, checksToRun, E2E_STEPS, unmetNeeds, shipPlan, shipRun, stepFailed, changedBesidesLedger, HOTFIX_STEPS, productionVulnerabilities, takeNowLines, judgeVulnerabilities, compareVersions, fixOf, waitingLines, ignoredRefusal, leaksRefusal, NO_COMMIT, nextVersion, pushedRange, onlyLedger, pushRefusal, RELEASE_SIGNERS, RELEASE_STEPS, SHIP_STEPS, checkedThrough, stillToRun, roundsOf, roundEntriesOf, roundsSaid, nextInWorld, WORLD_A, installerSigners, signerFingerprints, signingKeyProblem, TAG_SIGNATURE, tagMessage, unsignedTagRefusal } from './gates.js';
 import { mergeChecked, VM_SUITES, vmStepsToRun } from './vm-rounds.js';
 import { KOALA_MACHINE_MB } from './lab-root.js';
 
@@ -275,6 +275,32 @@ describe('checking a release before tagging it', () => {
     expect(checkedThrough({ parent: { commit: 'a', checked: [passed('test:restore-live')] }, onlyLedgerSinceParent: false })).toEqual([]);
   });
 
+  it('runs the layers below the VM suites itself first, the steps ship runs before its live suites, so one command gives every failure', () => {
+    const lowerScripts = ['setup:binaries', 'test:unit', 'lint', 'test:integration:coupled', 'test:coupling'];
+    expect(releaseRun([]).lower.map((step) => step.script)).toEqual(lowerScripts);
+    expect(releaseRun([]).vm.map((step) => step.script)).toEqual(RELEASE_STEPS.map((step) => step.script));
+    const run = releaseRun([passed('lint'), passed('test:unit'), passed('test:mesh-live')]);
+    expect(run.lower.map((step) => step.script)).toEqual(['setup:binaries', 'test:integration:coupled', 'test:coupling']);
+    expect(run.vm.map((step) => step.script)).not.toContain('test:mesh-live');
+    expect(SHIP_STEPS.filter((step) => lowerScripts.includes(step.script))).toEqual(releaseRun([]).lower);
+  });
+
+  it('keeps each step\'s pass with what it ran, and its failure until it passes, for ship and the release alike', () => {
+    const written: { kept: string[]; failed: string[] }[] = [];
+    const book = { kept: [passed('lint')], failed: [{ name: 'unit', script: 'test:unit', at: 'x', why: ['broke'] }] };
+    const scope: StepScope = { ran: 'reaching', since: 'b'.repeat(40), files: 2, of: 9 };
+    const hooks = bookingHooks(book, { 'test:integration:coupled': scope }, (now) => { written.push({ kept: now.kept.map((step) => step.script), failed: now.failed.map((step) => step.script) }); });
+    hooks.onPass(passed('test:integration:coupled'));
+    hooks.onFail({ name: 'coupling', script: 'test:coupling', at: 'x', why: [] });
+    hooks.onPass(passed('test:unit'));
+    expect(book.kept.find((step) => step.script === 'test:integration:coupled')).toEqual({ ...passed('test:integration:coupled'), scope });
+    expect(written).toEqual([
+      { kept: ['lint', 'test:integration:coupled'], failed: ['test:unit'] },
+      { kept: ['lint', 'test:integration:coupled'], failed: ['test:unit', 'test:coupling'] },
+      { kept: ['lint', 'test:integration:coupled', 'test:unit'], failed: ['test:coupling'] },
+    ]);
+  });
+
   it('runs only the steps not yet passed', () => {
     const left = stillToRun(RELEASE_STEPS, [passed('test:root-metrics-live'), passed('test:restore-live')]).map((step) => step.script);
     expect(left).not.toContain('test:root-metrics-live');
@@ -373,28 +399,33 @@ describe('which ship steps a run takes', () => {
   const passed = (script: string) => ({ name: script, script, minutes: 1 });
 
   it('takes every step not passed yet for this commit, in order', () => {
-    expect(shipRun(steps, [passed('test:unit')], undefined)).toEqual({ steps: [steps[1], steps[2], steps[3]] });
-    expect(shipRun(steps, steps.map((step) => passed(step.script)), undefined)).toEqual({ steps: [] });
+    expect(shipRun(steps, [passed('test:unit')], undefined, [])).toEqual({ steps: [steps[1], steps[2], steps[3]] });
+    expect(shipRun(steps, steps.map((step) => passed(step.script)), undefined, [])).toEqual({ steps: [] });
   });
 
   it('runs one step named by its script with or without test:, again if it passed already', () => {
-    expect(shipRun(steps, [passed('test:checks-live')], 'checks-live')).toEqual({ steps: [steps[3]] });
-    expect(shipRun(steps, [], 'test:unit')).toEqual({ steps: [steps[0]] });
+    expect(shipRun(steps, [passed('test:checks-live')], 'checks-live', [])).toEqual({ steps: [steps[3]] });
+    expect(shipRun(steps, [], 'test:unit', [])).toEqual({ steps: [steps[0]] });
   });
 
   it('runs again what provides a dependency on the fresh stack whenever a step that needs it runs, even when the provider passed already', () => {
     const live = [{ name: 'model', script: 'test:model-live', provides: ['model'] }, { name: 'odoo', script: 'test:odoo-release-live', needs: ['model'] }, { name: 'checks', script: 'test:checks-live' }];
-    expect(shipRun(live, [passed('test:model-live'), passed('test:checks-live')], undefined)).toEqual({ steps: [live[0], live[1]] });
-    expect(shipRun(live, [passed('test:model-live'), passed('test:odoo-release-live')], undefined)).toEqual({ steps: [live[2]] });
+    expect(shipRun(live, [passed('test:model-live'), passed('test:checks-live')], undefined, [])).toEqual({ steps: [live[0], live[1]] });
+    expect(shipRun(live, [passed('test:model-live'), passed('test:odoo-release-live')], undefined, [])).toEqual({ steps: [live[2]] });
   });
 
   it('refuses a step it does not know, naming the ones it does', () => {
-    expect(shipRun(steps, [], 'nope')).toEqual({ refused: 'ship has no step nope; its steps are unit, integration:coupled, coupling, checks-live' });
+    expect(shipRun(steps, [], 'nope', [])).toEqual({ refused: 'ship has no step nope; its steps are unit, integration:coupled, coupling, checks-live' });
   });
 
-  it('runs the coupling rules alone only once the steps that gather what they judge passed on this commit, the live suites not among them', () => {
-    expect(shipRun(steps, [passed('test:unit')], 'coupling')).toEqual({ refused: 'the coupling rules judge what the unit and integration tiers gathered on this commit, and integration:coupled has not passed on it yet' });
-    expect(shipRun(steps, [passed('test:unit'), passed('test:integration:coupled')], 'coupling')).toEqual({ steps: [steps[2]] });
+  it('runs the coupling rules alone only once the steps that gather what they judge ran on this commit, the live suites not among them', () => {
+    expect(shipRun(steps, [passed('test:unit')], 'coupling', [])).toEqual({ refused: 'the coupling rules judge what the unit and integration tiers gathered on this commit, and integration:coupled has not run on it yet' });
+    expect(shipRun(steps, [passed('test:unit'), passed('test:integration:coupled')], 'coupling', [])).toEqual({ steps: [steps[2]] });
+  });
+
+  it('runs the coupling rules over what a failed gather did gather, so their refusals join the one list of failures', () => {
+    const gatherFailed = [{ name: 'gather', script: 'test:integration:coupled', at: 'x', why: ['apps/backend/src/a.integration.test.ts: failed'] }];
+    expect(shipRun(steps, [passed('test:unit')], 'coupling', gatherFailed)).toEqual({ steps: [steps[2]] });
   });
 });
 
@@ -613,6 +644,26 @@ describe('what each step runs, from the commit its own pass is measured from', (
     const found = scopes(['tests/last-passed.json', 'tests/audits/restore-live.ts.md', 'CLAUDE.md']);
     for (const step of [...E2E_STEPS, ...RELEASE_STEPS].filter((one) => one.script !== 'test:release-live')) expect(found[step.script]).toEqual(nothing);
     expect(found['test:release-live']).toMatchObject({ ran: 'full' });
+  });
+
+  it('places the repository\'s own configuration only on the steps that read it', () => {
+    const suitesOnly = [...E2E_STEPS, ...RELEASE_STEPS].filter((one) => one.script !== 'test:release-live');
+    for (const path of ['.gitleaksignore', '.gitignore', 'apps/frontend/.gitignore', '.graphifyignore', '.vscode/settings.json', '.notes.txt', '.agents/AGENTS.md', '.hermes/plans/a.md', '.opencode/plans/a.txt', '.claude/settings.json', '.githooks/pre-push', '.github/workflows/release.yml', 'apps/backend/eslint.config.js', 'packages/cdktf-infra/eslint.config.mjs']) {
+      const found = scopes([path], { full: false, files: 0, of: 1848 });
+      for (const step of suitesOnly) expect(found[step.script], `${path} for ${step.script}`).toEqual(nothing);
+    }
+    expect(readersOf('.gitleaksignore')).toEqual([]);
+    expect(readersOf('apps/backend/eslint.config.js')).toEqual(['lint']);
+    expect(readersOf('.githooks/reference-transaction')).toEqual(['test:integration:coupled']);
+    expect(readersOf('.claude/hooks/tdd-gate.sh')).toEqual(['test:unit', 'test:integration:coupled']);
+    expect(readersOf('.github/workflows/release.yml')).toEqual(['test:unit', 'test:integration:coupled']);
+    expect(readersOf('.dockerignore')).toBeUndefined();
+    expect(readersOf('apps/backend/src/platform/store.ts')).toBeUndefined();
+    expect(scopes(['.dockerignore'])['test:mesh-live']).toEqual({ ran: 'full', because: '.dockerignore changed, and it keeps no proof of what it runs' });
+  });
+
+  it('hands the coupler\'s plan for the gather only the changed paths the gather reads', () => {
+    expect(readByGather(['.gitleaksignore', 'apps/backend/eslint.config.js', '.githooks/pre-push', 'apps/backend/src/platform/store.ts', '.vscode/settings.json'])).toEqual(['.githooks/pre-push', 'apps/backend/src/platform/store.ts']);
   });
 
   it('runs a suite in full when a file it ran on the full ship changed, naming the file', () => {

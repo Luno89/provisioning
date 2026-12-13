@@ -2,7 +2,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { site, unit } from './code-fixture.js';
 import { buildGraph, type Graph, type Unit } from './graph.js';
-import { filesToRerun, ranLine, testsReaching, testsToRerun, type Change } from './impact.js';
+import { filesToRerun, gatherChange, ranLine, testsReaching, testsToRerun, type Change } from './impact.js';
 
 const MODULE = { start: { line: 1, column: 1 }, end: { line: 1, column: 1 }, count: 1, fn: '' };
 const fn = (name: string, from: number, to: number, count: number) => ({ start: { line: from, column: 1 }, end: { line: to, column: 2 }, count, fn: name });
@@ -59,6 +59,13 @@ describe('which tests a change can affect, found by references in the code', () 
 
   it('leaves out what no test can read', () => {
     expect(testsToRerun(graph, { ...none, whole: ['docs/runbook.md'] }, tests)).toEqual({ full: false, tests: [], unheld: [UNHELD] });
+  });
+
+  it('hands the plan only what the gather reads, so a change to configuration only another step reads reaches no test file', () => {
+    const config = { whole: ['.gitleaksignore'], lines: { 'apps/backend/eslint.config.js': [[1, 1] as const], [LIB]: [[2, 2] as const] }, removedAfter: { '.vscode/settings.json': [3] } };
+    expect(gatherChange(config)).toEqual({ whole: [], lines: { [LIB]: [[2, 2]] }, removedAfter: {} });
+    expect(testsToRerun(graph, gatherChange({ ...none, whole: ['.gitleaksignore', '.github/workflows/release.yml'] }), tests)).toEqual({ full: true, because: '.github/workflows/release.yml' });
+    expect(testsToRerun(graph, gatherChange({ ...none, whole: ['.gitleaksignore'] }), tests)).toEqual({ full: false, tests: [], unheld: [] });
   });
 
   it('runs again the test files a change reaches and every one the graph does not hold, out of all of them, or all of them naming what forced it', () => {

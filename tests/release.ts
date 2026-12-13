@@ -1,8 +1,8 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { hostContainers } from './lib/dead-states.js';
 import { resolve } from 'node:path';
-import { checkedThrough, failuresSaid, HOTFIX, HOTFIX_STEPS, nextVersion, passedUnchanged, RELEASE_STEPS, roundEntriesOf, roundsOf, roundsSaid, scopeSaid, shippedThrough, shortName, signingKeyProblem, stillToRun, tagMessage, type StepFailed, type StepPassed } from './lib/gates.js';
-import { releasePlanSince } from './lib/gate-since.js';
+import { argsOfStep, bookingHooks, checkedThrough, failuresSaid, HOTFIX, HOTFIX_STEPS, nextVersion, passedUnchanged, RELEASE_STEPS, releaseRun, roundEntriesOf, roundsOf, roundsSaid, scopeSaid, shippedThrough, shortName, signingKeyProblem, stillToRun, tagMessage, type StepBook, type StepFailed, type StepPassed } from './lib/gates.js';
+import { planSince, releasePlanSince, tierPlannerOf } from './lib/gate-since.js';
 import { availableMemoryMB } from './lib/vm-rounds.js';
 import { buildAppImage, changedNow, commitLedger, git, githubSlug, minutesSince, reportSlower, pushedGates, readIfThere, readRecord, releaseKey, runRounds, runSteps, signersAt, signTag, tagSignatureProblem, updateRoot, verifyPublished, waitForRelease, writeRecord } from './lib/gate-runs.js';
 
@@ -29,15 +29,27 @@ async function main(): Promise<void> {
 
   const runChecks = async (): Promise<{ checked: StepPassed[]; failed: StepFailed[] }> => {
     const passedOnCommit = checkedThrough(gates);
-    const scopes = releasePlanSince(REPO, commit);
-    console.log('  what each release step runs, from the nearest commit it passed on; a failure is never carried');
-    for (const step of RELEASE_STEPS) if (!passedOnCommit.some((passed) => passed.script === step.script)) console.log(`    ${shortName(step.script)}: ${scopeSaid(scopes[step.script]!)}`);
-    const unchanged = passedUnchanged(RELEASE_STEPS, scopes, passedOnCommit, new Date().toISOString());
-    const already = [...passedOnCommit, ...unchanged];
-    if (unchanged.length) writeRecord(REPO, { ...record, checked: already });
-    const left = stillToRun(RELEASE_STEPS, already);
+    const { lower, vm } = releaseRun(passedOnCommit);
+    const scopes = { ...(lower.length > 0 ? planSince(REPO, commit, lower, tierPlannerOf(REPO, commit)) : {}), ...releasePlanSince(REPO, commit) };
+    console.log('  what each step runs, the layers below the VM suites first, from the nearest commit it passed on; a failure is never carried');
+    for (const step of [...lower, ...vm]) console.log(`    ${shortName(step.script)}: ${scopeSaid(scopes[step.script]!)}`);
+    const unchanged = passedUnchanged([...lower, ...vm], scopes, passedOnCommit, new Date().toISOString());
     if (passedOnCommit.length) console.log(`  already passed for ${commit.slice(0, 12)}: ${passedOnCommit.map((step) => shortName(step.script)).join(', ')}`);
-    if (left.length === 0) return { checked: already, failed: [] };
+    const book: StepBook = { kept: [...passedOnCommit, ...unchanged], failed: (record.failed ?? []).filter((one) => ![...lower, ...vm].some((step) => step.script === one.script)) };
+    const keep = (now: StepBook): void => writeRecord(REPO, { ...(readRecord(REPO, commit) ?? record), checked: now.kept, failed: now.failed.length > 0 ? now.failed : undefined });
+    keep(book);
+    const booking = bookingHooks(book, scopes, keep);
+    const lowerLeft = stillToRun(lower, book.kept);
+    if (lowerLeft.length > 0) {
+      console.log('\n━━ the layers below the VM suites, the steps ship runs before its live suites');
+      const ran = runSteps(REPO, commit, lowerLeft, {}, { ...booking, argsFor: (step) => argsOfStep(step, scopes[step.script]) });
+      if (ran.stopped) {
+        console.log(`\n${ran.stopped}; the VM suites did not run`);
+        return { checked: book.kept, failed: book.failed };
+      }
+    }
+    const left = stillToRun(vm, book.kept);
+    if (left.length === 0) return { checked: book.kept, failed: book.failed };
     const image = await buildAppImage(REPO, commit, (line) => console.log(`  ${line}`));
     await hostContainers.tag(image, 'nowrinkles/app:dev');
     console.log(`  ${image} is nowrinkles/app:dev for the VM suites`);
@@ -45,11 +57,10 @@ async function main(): Promise<void> {
     const rounds = roundsOf(roundEntriesOf(left), available);
     console.log(`  ${available} MB free: ${rounds.length} round${rounds.length === 1 ? '' : 's'}: ${roundsSaid(rounds)}`);
     const results = await runRounds(REPO, commit, rounds, env);
-    const passed = results.filter((result) => result.passed).map((result) => ({ name: result.step.name, script: result.step.script, minutes: result.minutes, at: new Date().toISOString(), scope: scopes[result.step.script] }));
-    const checked = [...already, ...passed];
-    const failed: StepFailed[] = results.filter((result) => !result.passed).map((result) => ({ name: result.step.name, script: result.step.script, at: new Date().toISOString(), why: [result.notRun === undefined ? `failed; its run is kept in ${result.log}` : `not run: ${result.notRun}`] }));
-    const failedBefore = (readRecord(REPO, commit)?.failed ?? []).filter((one) => !results.some((result) => result.step.script === one.script));
-    writeRecord(REPO, { ...record, checked, ...(failed.length + failedBefore.length > 0 ? { failed: [...failedBefore, ...failed] } : {}) });
+    for (const result of results) {
+      if (result.passed) booking.onPass({ name: result.step.name, script: result.step.script, minutes: result.minutes, at: new Date().toISOString() });
+      else booking.onFail({ name: result.step.name, script: result.step.script, at: new Date().toISOString(), why: [result.notRun === undefined ? `failed; its run is kept in ${result.log}` : `not run: ${result.notRun}`] });
+    }
     console.log('\n| Step | Result | Minutes |\n|---|---|---|');
     for (const step of RELEASE_STEPS) {
       const result = results.find((one) => one.step.script === step.script);
@@ -57,11 +68,11 @@ async function main(): Promise<void> {
       console.log(`| ${step.name} | ${result ? (result.passed ? 'passed' : result.notRun === undefined ? 'failed' : `not run: ${result.notRun}`) : kept ? scopeSaid(kept) : 'passed before'} | ${result?.minutes ?? '—'} |`);
     }
     reportSlower(REPO, commit);
-    return { checked, failed };
+    return { checked: book.kept, failed: book.failed };
   };
 
   if (CHECKING) {
-    console.log(`check ${commit.slice(0, 12)} against every release step, in rounds by free memory, carrying on past a failure; nothing is tagged.`);
+    console.log(`check ${commit.slice(0, 12)}: the layers below the VM suites, then every release step in rounds by free memory, carrying on past a failure; nothing is tagged.`);
     const started = Date.now();
     const { failed } = await runChecks();
     if (failed.length) throw new Error(`${commit.slice(0, 12)} does not release:\n${failuresSaid(failed)}`);
