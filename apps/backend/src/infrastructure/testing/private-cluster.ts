@@ -88,6 +88,7 @@ export const PRIVATE_CLUSTERS: Readonly<Record<string, readonly string[]>> = {
   'own-rules': ['own-rules'],
   'model-ready': ['model-ready'],
   'hermes-sign-in': ['hermes-sign-in'],
+  'root-backend-account': ['root-backend-account'],
 };
 
 export const privateClustersOf = (files: readonly string[]): string[] => files.flatMap((file) => PRIVATE_CLUSTERS[slugOf(file)] ?? []);
