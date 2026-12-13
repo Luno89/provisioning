@@ -20,6 +20,23 @@ const sweep = async (root: string, checkout: string): Promise<string[]> => {
 };
 
 describe('the sweep of what gone test runs left on this machine', () => {
+  it('looks only at folders named as a checkout\'s key, so what else shares its root, even what this user may not read, is left alone', async () => {
+    const root = await folder();
+    const ours = await folder();
+    const someoneElses = join(root, 'systemd-private-0123-ModemManager.service-abc');
+    await mkdir(someoneElses);
+    await chmod(someoneElses, 0o000);
+    try {
+      const gone = await makerGone(await runningIn(root, ours));
+      const said = await sweep(root, ours);
+      await ended(gone.worker);
+      expect(said).toContain(`removed the folder of gone test run ${gone.run.pid}: ${runFolder(gone.run)}`);
+      expect(existsSync(someoneElses)).toBe(true);
+    } finally {
+      await chmod(someoneElses, 0o700);
+    }
+  });
+
   it('takes every checkout\'s gone runs, their folders and their processes, each said with whose it was, and leaves every live run whatever its checkout', async () => {
     const root = await folder();
     const [ours, other] = [await folder(), await folder()];

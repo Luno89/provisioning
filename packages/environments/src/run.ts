@@ -20,6 +20,8 @@ export interface TestRun {
 }
 
 export const checkoutKey = (checkout: string): string => createHash('sha256').update(checkout).digest('hex').slice(0, 12);
+
+export const isCheckoutKey = (name: string): boolean => /^[0-9a-f]{12}$/.test(name);
 export const checkoutFolder = (root: string, checkout: string): string => join(root, checkoutKey(checkout));
 export const runFolder = (run: TestRun): string => join(checkoutFolder(run.root, run.checkout), String(run.pid));
 export interface MadeIn { own: string; checkout: string | undefined; there: boolean }

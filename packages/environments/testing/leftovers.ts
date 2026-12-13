@@ -8,7 +8,7 @@ import type { GoneRun, PlannedAction } from '../src/plan.js';
 import type { RemovableWhenAbsent, WorldContext } from '../src/registry.js';
 import { processEnded } from '../src/held.js';
 import { duringSetupStep, namingSteps } from './setup-step.js';
-import { alive, checkoutFolder, checkoutKey, gone, notOurs, ranBy, readOr, statOf, sweeps, whoseGoneRun, type TestRun } from '../src/run.js';
+import { alive, checkoutFolder, checkoutKey, gone, isCheckoutKey, notOurs, ranBy, readOr, statOf, sweeps, whoseGoneRun, type TestRun } from '../src/run.js';
 
 const notARunFolder = (err: unknown): boolean => gone(err) || (err as NodeJS.ErrnoException).code === 'ENOTDIR';
 
@@ -86,7 +86,7 @@ async function checkoutFolders(run: TestRun, root: string, roots: readonly strin
   const own = checkoutKey(run.checkout);
   const found: CheckoutFolder[] = [];
   for (const entry of await readOr(() => readdir(root, { withFileTypes: true }), gone) ?? []) {
-    if (!entry.isDirectory()) continue;
+    if (!entry.isDirectory() || !isCheckoutKey(entry.name)) continue;
     found.push({ path: join(root, entry.name), checkout: entry.name === own ? run.checkout : await checkoutNamed(entry.name, [root, ...roots]) });
   }
   return found;
