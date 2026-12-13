@@ -105,10 +105,9 @@ Any server running AlmaLinux 10 with SELinux enforcing, from any provider, that 
 ## 2. What runs on its own
 
 - **Backups**: `koala-backup.timer`, nightly at 03:30, runs `scripts/root-node/backup.sh` (restic, encrypted, to
-  `BACKUP_REPOSITORY`). The first backup makes the repository, and the bucket too when it does not exist yet; any other
-  failure to open the repository stops the backup with restic's reason and makes nothing. A store that names a missing
-  bucket as MinIO does takes restic's own fifteen minutes of retries before the bucket is made.
-  `koala-backup-check.timer` runs `backup.sh check` every Sunday. Both are on only once
+  `BACKUP_REPOSITORY`). The first backup makes the repository, and the bucket too when it does not exist yet; restic
+  never makes one where one already is. A repository it cannot open stops the backup with restic's reasons and makes
+  nothing. `koala-backup-check.timer` runs `backup.sh check` every Sunday. Both are on only once
   `BACKUP_REPOSITORY` is set. The four backup settings (`BACKUP_REPOSITORY`, `BACKUP_PASSWORD`, `AWS_ACCESS_KEY_ID`,
   `AWS_SECRET_ACCESS_KEY`) live in `/etc/koala/backup.env`, root's alone (`install -m 600 /dev/null
   /etc/koala/backup.env`, then one `NAME=value` per line, then `bash scripts/root-node/units.sh`). That file is never

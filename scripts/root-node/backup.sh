@@ -54,17 +54,13 @@ repository_settings() {
 }
 
 open_repository() {
-  local said code=0
+  local made said code=0
+  if made="$(restic init 2>&1 >/dev/null)"; then
+    ok "made the backup repository at ${BACKUP_REPOSITORY}, where restic found none"
+    return 0
+  fi
   said="$(restic cat config 2>&1 >/dev/null)" || code=$?
-  if [ "$code" = 1 ] && grep -qxE 'Fatal: unable to open config file: Stat: The specified bucket does not exist\.?' <<<"$said"; then code=10; fi
-  case "$code" in
-    0) return 0 ;;
-    10)
-      said="$(restic init 2>&1 >/dev/null)" || die "restic could not make the backup repository at ${BACKUP_REPOSITORY}: ${said}"
-      ok "made the backup repository at ${BACKUP_REPOSITORY}, where restic found none"
-      ;;
-    *) die "restic could not open the backup repository at ${BACKUP_REPOSITORY} (exit ${code}): ${said}; nothing is made in its place" ;;
-  esac
+  [ "$code" = 0 ] || die "restic could not open the backup repository at ${BACKUP_REPOSITORY} (exit ${code}): ${said}; restic init, which makes one only where there is none, said: ${made}; nothing is made in its place"
 }
 
 container() { docker ps -a --filter "label=com.docker.compose.service=$1" --format '{{.Names}}' | head -1; }

@@ -24,67 +24,55 @@ setup() {
   assert_equal "$RESTIC_REPOSITORY $RESTIC_PASSWORD $AWS_ACCESS_KEY_ID $AWS_SECRET_ACCESS_KEY" "s3:one p k s"
 }
 
-@test "an open repository is used, a missing one made, and one that cannot be opened is never replaced" {
-  BACKUP_REPOSITORY=s3:one
-  restic() { echo "restic $*" >> "$CALLS"; }
-  run open_repository
-  assert_success
-  restic() { echo "restic $*" >> "$CALLS"; [ "$1" = init ]; }
-  run open_repository
-  assert_failure
-  restic() { case "$1" in cat) return 10 ;; init) echo "restic init" >> "$CALLS" ;; esac; }
-  : > "$CALLS"
-  run open_repository
-  assert_success
-  assert_output --partial "made the backup repository at s3:one, where restic found none"
-  restic() { case "$1" in cat) echo "Fatal: wrong password" >&2; return 12 ;; init) echo "restic init" >> "$CALLS" ;; esac; }
-  : > "$CALLS"
-  run open_repository
-  assert_failure
-  assert_output --partial "restic could not open the backup repository at s3:one (exit 12): Fatal: wrong password; nothing is made in its place"
-  run cat "$CALLS"
-  assert_output ''
-}
-
-@test "a bucket that does not exist yet is no repository, so restic makes it; any other failure to open is refused" {
-  BACKUP_REPOSITORY=s3:http://minio:9000/koala-backup
+answering() {
+  INIT_CODE="$1" INIT_SAID="$2" CAT_CODE="$3" CAT_SAID="$4"
   restic() {
+    echo "restic $1" >> "$CALLS"
     case "$1" in
-      cat) printf 'Stat(<config/>) returned error, retrying after 625ms: Stat: The specified bucket does not exist\nFatal: unable to open config file: Stat: The specified bucket does not exist\nIs there a repository at the following location?\ns3:http://minio:9000/koala-backup\n' >&2; return 1 ;;
-      init) echo "restic init" >> "$CALLS" ;;
+      init) [ -z "$INIT_SAID" ] || echo "$INIT_SAID" >&2; return "$INIT_CODE" ;;
+      cat) [ -z "$CAT_SAID" ] || echo "$CAT_SAID" >&2; return "$CAT_CODE" ;;
     esac
   }
   : > "$CALLS"
+}
+
+@test "restic makes the repository where there is none, the bucket included, and nothing else is asked of it" {
+  BACKUP_REPOSITORY=s3:http://minio:9000/koala-backup
+  answering 0 '' 0 ''
   run open_repository
   assert_success
   assert_output --partial "made the backup repository at s3:http://minio:9000/koala-backup, where restic found none"
   run cat "$CALLS"
   assert_output 'restic init'
-  restic() {
-    case "$1" in
-      cat) printf 'Fatal: unable to open config file: Stat: The specified bucket does not exist.\n' >&2; return 1 ;;
-      init) echo "restic init" >> "$CALLS" ;;
-    esac
-  }
-  : > "$CALLS"
+}
+
+@test "a repository already there is opened, never made again" {
+  BACKUP_REPOSITORY=s3:one
+  answering 1 'Fatal: create key in repository at s3:one failed: repository master key and config already initialized' 0 ''
   run open_repository
   assert_success
+  refute_output --partial "made the backup repository"
   run cat "$CALLS"
-  assert_output 'restic init'
-  for answer in 'Fatal: unable to open config file: Stat: Access Denied.' 'Fatal: unable to open config file: Stat: dial tcp 10.0.2.2:9000: connect: connection refused' 'Fatal: unable to open config file: Stat: The specified bucket does not exist; then something else'; do
-    restic() {
-      case "$1" in
-        cat) echo "$answer" >&2; return 1 ;;
-        init) echo "restic init" >> "$CALLS" ;;
-      esac
-    }
-    : > "$CALLS"
-    run open_repository
-    assert_failure
-    assert_output --partial "restic could not open the backup repository at s3:http://minio:9000/koala-backup (exit 1): ${answer}; nothing is made in its place"
-    run cat "$CALLS"
-    assert_output ''
-  done
+  assert_output $'restic init\nrestic cat'
+}
+
+@test "a repository that neither restic init makes nor restic opens stops the backup with both reasons and nothing made" {
+  BACKUP_REPOSITORY=s3:one
+  answering 1 'Fatal: create key in repository at s3:one failed: repository master key and config already initialized' 12 'Fatal: wrong password or no key found'
+  run open_repository
+  assert_failure
+  assert_output --partial "restic could not open the backup repository at s3:one (exit 12): Fatal: wrong password or no key found; restic init, which makes one only where there is none, said: Fatal: create key in repository at s3:one failed: repository master key and config already initialized; nothing is made in its place"
+  refute_output --partial "made the backup repository"
+  answering 1 'Fatal: create repository at s3:one failed: client.BucketExists: The Access Key Id you provided does not exist in our records.' 1 'Fatal: unable to open config file: Stat: The Access Key Id you provided does not exist in our records.'
+  run open_repository
+  assert_failure
+  assert_output --partial "(exit 1): Fatal: unable to open config file: Stat: The Access Key Id you provided does not exist in our records.; restic init, which makes one only where there is none, said: Fatal: create repository at s3:one failed: client.BucketExists: The Access Key Id you provided does not exist in our records.; nothing is made in its place"
+  answering 1 'Fatal: create repository at s3:one failed: client.BucketExists: dial tcp 10.0.2.2:9000: connect: connection refused' 1 'Fatal: unable to open config file: Stat: dial tcp 10.0.2.2:9000: connect: connection refused'
+  run open_repository
+  assert_failure
+  assert_output --partial "(exit 1): Fatal: unable to open config file: Stat: dial tcp 10.0.2.2:9000: connect: connection refused; restic init, which makes one only where there is none, said: Fatal: create repository at s3:one failed: client.BucketExists: dial tcp 10.0.2.2:9000: connect: connection refused; nothing is made in its place"
+  run cat "$CALLS"
+  assert_output $'restic init\nrestic cat'
 }
 
 @test "every store must be here before anything is backed up" {
