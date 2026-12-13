@@ -799,6 +799,10 @@
   {
    "at": "2026-12-13T04:48:24.875Z",
    "why": "failed: exited with code 1; kept in /home/luno/Code/provisioning/tests/.vm-logs/release-live-2026-12-13T04-38-20-144Z"
+  },
+  {
+   "at": "2026-12-13T12:21:02.677Z",
+   "why": "failed: exited with code 1; kept in /home/luno/Code/provisioning/tests/.vm-logs/release-live-2026-12-13T11-57-47-980Z"
   }
  ],
  "tests/root-steps/packages.container.test.ts": [
@@ -903,6 +907,10 @@
   {
    "at": "2026-12-13T03:44:21.062Z",
    "why": "failed: exited with code 1; kept in /home/luno/Code/provisioning/tests/.vm-logs/restore-live-2026-12-13T03-30-10-343Z"
+  },
+  {
+   "at": "2026-12-13T12:50:53.105Z",
+   "why": "failed: exited with code 1; kept in /home/luno/Code/provisioning/tests/.vm-logs/restore-live-2026-12-13T12-23-24-075Z"
   }
  ],
  "tests/instance-live.ts": [
