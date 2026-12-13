@@ -791,6 +791,14 @@
   {
    "at": "2026-12-13T03:28:13.126Z",
    "why": "failed: exited with code 1; kept in /home/luno/Code/provisioning/tests/.vm-logs/release-live-2026-12-13T03-28-11-562Z"
+  },
+  {
+   "at": "2026-12-13T04:36:48.930Z",
+   "why": "stopped: stopped by SIGTERM; kept in /home/luno/Code/provisioning/tests/.vm-logs/release-live-2026-12-13T04-36-39-824Z"
+  },
+  {
+   "at": "2026-12-13T04:48:24.875Z",
+   "why": "failed: exited with code 1; kept in /home/luno/Code/provisioning/tests/.vm-logs/release-live-2026-12-13T04-38-20-144Z"
   }
  ],
  "tests/root-steps/packages.container.test.ts": [
