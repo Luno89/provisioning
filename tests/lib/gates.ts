@@ -41,7 +41,6 @@ export const RELEASE_STEPS: GateStep[] = [
   { name: 'an instance on a machine VM signs in through root', script: 'test:instance-live', memoryMB: 40960, world: WORLD_A, destroysWorld: true },
   { name: 'production refuses what only a dev box allows, and sees each visitor', script: 'test:hardening-live', memoryMB: 2048 },
   { name: 'a root restored from its backup on a fresh host', script: 'test:restore-live', memoryMB: 24576 },
-  { name: 'OVHcloud\'s real Public Cloud, root\'s backup target, held to the contract its fake is held to', script: 'test:ovh-live', memoryMB: 512 },
   { name: 'the release rehearsal', script: 'test:release-live', memoryMB: 32768 },
 ];
 

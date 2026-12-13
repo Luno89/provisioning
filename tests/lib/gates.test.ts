@@ -111,9 +111,8 @@ describe('the gates', () => {
     expect(existsSync(new URL('../../apps/backend/src/platform/services/MailService.container.test.ts', import.meta.url))).toBe(true);
   });
 
-  it('hold OVHcloud\'s real Public Cloud to its fake\'s contract in the release alone, never in ship or the dependency layer', () => {
-    expect(RELEASE_STEPS.map((step) => step.script)).toContain('test:ovh-live');
-    expect(SHIP_STEPS.map((step) => step.script)).not.toContain('test:ovh-live');
+  it('hold OVHcloud\'s real Public Cloud to its fake\'s contract by hand alone, never in ship, the release or the dependency layer', () => {
+    expect([...SHIP_STEPS, ...RELEASE_STEPS].map((step) => step.script)).not.toContain('test:ovh-live');
     expect(existsSync(new URL('../ovh-live.ts', import.meta.url))).toBe(true);
     expect(existsSync(new URL('../../apps/backend/src/infrastructure/services/backup/OvhObjectStorage.dependency.test.ts', import.meta.url))).toBe(false);
   });
@@ -297,13 +296,13 @@ describe('checking a release before tagging it', () => {
     expect(shared).toHaveLength(1);
     expect(shared[0]!.steps.map((step) => step.script)).toEqual(['test:mesh-live', 'test:routing-live', 'test:root-metrics-live', 'test:instance-live']);
     expect(shared[0]!.memoryMB).toBe(Math.max(...RELEASE_STEPS.filter((step) => step.world === WORLD_A).map((step) => step.memoryMB ?? 0)));
-    expect(entries.filter((entry) => entry.world === undefined).map((entry) => entry.steps.map((step) => step.script))).toEqual([['test:hardening-live'], ['test:restore-live'], ['test:ovh-live'], ['test:release-live']]);
+    expect(entries.filter((entry) => entry.world === undefined).map((entry) => entry.steps.map((step) => step.script))).toEqual([['test:hardening-live'], ['test:restore-live'], ['test:release-live']]);
   });
 
   it('builds world A once for only those of its suites still to run, kept in the world\'s order', () => {
     const left = stillToRun(RELEASE_STEPS, [passed('test:mesh-live'), passed('test:root-metrics-live'), passed('test:restore-live')]);
     const entries = roundEntriesOf(left);
-    expect(entries.map((entry) => entry.steps.map((step) => step.script))).toEqual([['test:routing-live', 'test:instance-live'], ['test:hardening-live'], ['test:ovh-live'], ['test:release-live']]);
+    expect(entries.map((entry) => entry.steps.map((step) => step.script))).toEqual([['test:routing-live', 'test:instance-live'], ['test:hardening-live'], ['test:release-live']]);
     expect(entries[0]!.world).toBe(WORLD_A);
   });
 
@@ -324,7 +323,7 @@ describe('checking a release before tagging it', () => {
   });
 
   it('says each round, a world\'s suites named in their order under the world', () => {
-    expect(roundsSaid(roundsOf(roundEntriesOf(RELEASE_STEPS), 40960 + 2048))).toBe('world A (mesh-live, routing-live, root-metrics-live, instance-live) + hardening-live → release-live + ovh-live → restore-live');
+    expect(roundsSaid(roundsOf(roundEntriesOf(RELEASE_STEPS), 40960 + 2048))).toBe('world A (mesh-live, routing-live, root-metrics-live, instance-live) + hardening-live → release-live → restore-live');
   });
 
   it('packs world A\'s entry by memory beside the steps that fit with it', () => {

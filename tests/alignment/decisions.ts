@@ -1090,4 +1090,14 @@ export const DECISIONS: Decision[] = [
       { path: 'packages/engine-core/eslint-suppressions.json', rule: 'polling/no-polling', from: 0, to: 9 },
     ],
   },
+  {
+    id: 'ovh-live-by-hand',
+    subject: 'Whether OVHcloud\'s real Public Cloud is a release gate',
+    terms: ['ovh-live', 'hand-run'],
+    words: [
+      { at: '2026-12-13T13:32', text: 'I don\'t want ovh-live to be a gate, what do you need the keys for?' },
+      { at: '2026-12-13T13:33', text: 'make it hand-run' },
+    ],
+    reading: 'ovh-live, which holds the fake OVHcloud to the real Public Cloud for an instance\'s backups into the person\'s own OVHcloud, is on neither ship\'s nor the release\'s gate list: it is run by hand when that code changes, with its keys in the environment of whoever runs it, and LAST-PASSED shows when it last passed. It is the one live suite outside the gate lists.',
+  },
 ];
