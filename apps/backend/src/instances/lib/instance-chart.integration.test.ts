@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { generateKeyPairSync } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { parseAllDocuments } from 'yaml';
 import { renderChart } from '../../../../../tests/coupling/chart-trace.js';
@@ -18,6 +19,7 @@ const required = ['instance.id=inst-u1', 'instance.ownerId=u1', 'instance.rootUr
 interface Container {
   name: string;
   image: string;
+  command?: string[];
   args?: string[];
   env?: Array<{ name: string; value?: string; valueFrom?: unknown }>;
   envFrom?: unknown[];
@@ -32,7 +34,7 @@ interface Container {
 interface PodSpec {
   containers: Container[];
   initContainers?: Container[];
-  volumes?: Array<{ name: string; secret?: { items: Array<{ key: string; path?: string }> }; hostPath?: { path: string; type?: string } }>;
+  volumes?: Array<{ name: string; secret?: { items: Array<{ key: string; path?: string }> }; hostPath?: { path: string; type?: string }; configMap?: { name: string } }>;
   hostAliases?: Array<{ ip: string; hostnames: string[] }>;
   hostNetwork?: boolean;
   hostPID?: boolean;
@@ -151,7 +153,10 @@ describe('the instance chart', () => {
   it('runs its own Mongo and Temporal, and points the app at them', () => {
     const docs = render();
     const mongo = podOf(find(docs, 'StatefulSet', 'luno-mongo-stores')).containers[0]!;
-    expect(mongo.args?.join('\n')).toMatch(/exec docker-entrypoint\.sh mongod --replSet rs0 --keyFile \/tmp\/mongo-keyfile --bind_ip_all/);
+    expect(mongo.command).toEqual(['sh', '/mongo-start/mongo-start.sh']);
+    expect(mongo.volumeMounts).toContainEqual({ name: 'mongo-start', mountPath: '/mongo-start', readOnly: true });
+    const started = podOf(find(docs, 'StatefulSet', 'luno-mongo-stores')).volumes?.find((volume) => volume.name === 'mongo-start');
+    expect(find(docs, 'ConfigMap', started!.configMap!.name).data?.['mongo-start.sh']).toBe(readFileSync(resolve(CHART, 'files/mongo-start.sh'), 'utf8'));
     find(docs, 'StatefulSet', 'luno-temporal-db-stores');
     find(docs, 'Deployment', 'luno-temporal');
     const env = podOf(find(docs, 'Deployment', 'luno-backend')).containers[0]!.env;
@@ -418,13 +423,14 @@ describe('the instance chart', () => {
     expect(volume.metadata.annotations?.['helm.sh/resource-policy']).toBe('keep');
     expect(docs.filter((doc) => doc.kind === 'PersistentVolumeClaim').map((doc) => doc.metadata.name)).toEqual(['luno-data']);
     const mounts = (name: string) => podOf(find(docs, 'StatefulSet', name)).containers[0]!.volumeMounts;
-    expect(mounts('luno-mongo-stores')).toEqual([{ name: 'stores', mountPath: '/data/db', subPath: 'stores/mongo' }]);
+    expect(mounts('luno-mongo-stores')).toEqual([{ name: 'stores', mountPath: '/data/db', subPath: 'stores/mongo' }, { name: 'mongo-start', mountPath: '/mongo-start', readOnly: true }]);
     expect(mounts('luno-temporal-db-stores')).toEqual([{ name: 'stores', mountPath: '/var/lib/postgresql/data', subPath: 'stores/temporal-db' }]);
     expect(mounts('luno-minio')).toEqual([{ name: 'stores', mountPath: '/data', subPath: 'stores/minio' }]);
-    for (const name of ['luno-mongo-stores', 'luno-temporal-db-stores', 'luno-minio']) {
+    const stores = { name: 'stores', persistentVolumeClaim: { claimName: 'luno-data' } };
+    for (const [name, volumes] of [['luno-mongo-stores', [stores, { name: 'mongo-start', configMap: { name: 'luno-mongo-start' } }]], ['luno-temporal-db-stores', [stores]], ['luno-minio', [stores]]] as const) {
       const doc = find(docs, 'StatefulSet', name) as Doc & { spec: { volumeClaimTemplates?: unknown } };
       expect(doc.spec.volumeClaimTemplates).toBeUndefined();
-      expect(podOf(doc).volumes).toEqual([{ name: 'stores', persistentVolumeClaim: { claimName: 'luno-data' } }]);
+      expect(podOf(doc).volumes).toEqual(volumes);
     }
   });
 
