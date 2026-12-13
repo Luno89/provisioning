@@ -803,6 +803,10 @@
   {
    "at": "2026-12-13T12:21:02.677Z",
    "why": "failed: exited with code 1; kept in /home/luno/Code/provisioning/tests/.vm-logs/release-live-2026-12-13T11-57-47-980Z"
+  },
+  {
+   "at": "2026-12-13T15:16:43.551Z",
+   "why": "failed: exited with code 1; kept in /home/luno/Code/provisioning/tests/.vm-logs/release-live-2026-12-13T14-42-02-999Z"
   }
  ],
  "tests/root-steps/packages.container.test.ts": [
