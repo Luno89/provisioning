@@ -241,7 +241,7 @@ async function main(): Promise<void> {
   note(`${EMAIL} is its admin, ${MACHINE_NAME} (${deviceId}) joined as their machine, ${PROBE} is on its mesh with that machine's key beside root at ${firstMeshIp}, and Temporal holds workflow ${WORKFLOW}`);
 
   step('the first root backs up: units.sh turns the nightly timer on once a repository is set, and backup.sh sends one encrypted snapshot');
-  await sh(first.vm, `sudo bash -c 'for pair in ${backupEnv}; do echo "$pair" >> ${REPO_DIR}/apps/backend/.env; done'`);
+  await sh(first.vm, `sudo bash -c 'install -m 600 /dev/null /etc/koala/backup.env && for pair in ${backupEnv}; do echo "$pair" >> /etc/koala/backup.env; done'`);
   await sh(first.vm, `sudo REPO_DIR=${REPO_DIR} bash ${REPO_DIR}/scripts/root-node/units.sh`);
   assert.equal((await sh(first.vm, 'systemctl is-enabled koala-backup.timer koala-backup-check.timer')).trim(), 'enabled\nenabled');
   const backedUp = await sh(first.vm, `sudo REPO_DIR=${REPO_DIR} bash ${REPO_DIR}/scripts/root-node/backup.sh`, true);
