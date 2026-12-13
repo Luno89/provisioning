@@ -46,6 +46,47 @@ setup() {
   assert_output ''
 }
 
+@test "a bucket that does not exist yet is no repository, so restic makes it; any other failure to open is refused" {
+  BACKUP_REPOSITORY=s3:http://minio:9000/koala-backup
+  restic() {
+    case "$1" in
+      cat) printf 'Stat(<config/>) returned error, retrying after 625ms: Stat: The specified bucket does not exist\nFatal: unable to open config file: Stat: The specified bucket does not exist\nIs there a repository at the following location?\ns3:http://minio:9000/koala-backup\n' >&2; return 1 ;;
+      init) echo "restic init" >> "$CALLS" ;;
+    esac
+  }
+  : > "$CALLS"
+  run open_repository
+  assert_success
+  assert_output --partial "made the backup repository at s3:http://minio:9000/koala-backup, where restic found none"
+  run cat "$CALLS"
+  assert_output 'restic init'
+  restic() {
+    case "$1" in
+      cat) printf 'Fatal: unable to open config file: Stat: The specified bucket does not exist.\n' >&2; return 1 ;;
+      init) echo "restic init" >> "$CALLS" ;;
+    esac
+  }
+  : > "$CALLS"
+  run open_repository
+  assert_success
+  run cat "$CALLS"
+  assert_output 'restic init'
+  for answer in 'Fatal: unable to open config file: Stat: Access Denied.' 'Fatal: unable to open config file: Stat: dial tcp 10.0.2.2:9000: connect: connection refused' 'Fatal: unable to open config file: Stat: The specified bucket does not exist; then something else'; do
+    restic() {
+      case "$1" in
+        cat) echo "$answer" >&2; return 1 ;;
+        init) echo "restic init" >> "$CALLS" ;;
+      esac
+    }
+    : > "$CALLS"
+    run open_repository
+    assert_failure
+    assert_output --partial "restic could not open the backup repository at s3:http://minio:9000/koala-backup (exit 1): ${answer}; nothing is made in its place"
+    run cat "$CALLS"
+    assert_output ''
+  done
+}
+
 @test "every store must be here before anything is backed up" {
   docker() { case "$1" in ps) [ "$4" = label=com.docker.compose.service=mongodb ] && echo mongo ;; inspect) return 0 ;; esac; return 0; }
   run stores_here

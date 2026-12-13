@@ -56,6 +56,7 @@ repository_settings() {
 open_repository() {
   local said code=0
   said="$(restic cat config 2>&1 >/dev/null)" || code=$?
+  if [ "$code" = 1 ] && grep -qxE 'Fatal: unable to open config file: Stat: The specified bucket does not exist\.?' <<<"$said"; then code=10; fi
   case "$code" in
     0) return 0 ;;
     10)
