@@ -1088,5 +1088,11 @@
    "at": "2026-12-13T06:19:02.753Z",
    "why": "a workspace folder going to a machine and coming back > lays the machine's commits over the folder, setting aside anything uncommitted in the way, merges them in when the folder moved on, and names the files when it cannot: expected { brought: false, …(1) } to deeply equal { brought: false, …(2) }"
   }
+ ],
+ "packages/environments/src/mongo/mongo.dependency.test.ts": [
+  {
+   "at": "2026-12-13T07:41:47.616Z",
+   "why": "Mongo run as a process for a test layer, by the step root's Mongo is > holds its folders for another checkout that exists, so another run's sweep never takes its holders for a gone checkout's: EACCES: permission denied, open '/tmp/systemd-private-71addbd0894941638df3c0aa4942e38c-ModemManager.service-dRUJ8s/checkout'"
+  }
  ]
 }
