@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { notOurs, RUN_VARIABLE, runFolder, runOwnedEnv, sweeps, vmFolderOf, whoseGoneRun } from './run.js';
+import { checkoutKey, isCheckoutKey, notOurs, RUN_VARIABLE, runFolder, runOwnedEnv, sweeps, vmFolderOf, whoseGoneRun } from './run.js';
 
 const errorCoded = (code: string): NodeJS.ErrnoException => Object.assign(new Error(code), { code });
 
@@ -12,6 +12,13 @@ describe('what a program a test run starts carries of the run', () => {
   it('carries no stamp when it is started outside a run', () => {
     expect(runOwnedEnv({ HOME: '/home/someone' })).toEqual({});
     expect(runOwnedEnv({ [RUN_VARIABLE]: '' })).toEqual({});
+  });
+});
+
+describe('which folders of a run root a sweep reads as a checkout\'s', () => {
+  it('reads a checkout\'s key, and nothing else that shares the root', () => {
+    expect(isCheckoutKey(checkoutKey('/home/someone/a/checkout'))).toBe(true);
+    for (const other of ['systemd-private-0123-ModemManager.service-abc', 'koala-tests', checkoutKey('/a').toUpperCase(), `${checkoutKey('/a')}0`, checkoutKey('/a').slice(1), `x${checkoutKey('/a').slice(1)}`]) expect(isCheckoutKey(other)).toBe(false);
   });
 });
 
