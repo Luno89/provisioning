@@ -358,6 +358,16 @@ async function main(): Promise<void> {
     next: await onMachine(`test -e ${AGENT_DIR}.next && echo left || echo clean`),
   });
   const inBackend = (script: string) => kubectl(`exec deploy/instance-backend -c backend -- sh -c "echo ${base64(script)} | base64 -d | sh"`);
+  const temporalHeldToTheInstance = async () => {
+    step(`on ${candidateTag}, the instance's own pods reach its Temporal only over TLS with a token signed by the instance's key, and none reaches its internal frontend`);
+    const temporalIp = (await kubectl("get pod -l app.kubernetes.io/component=temporal -o jsonpath='{.items[0].status.podIP}'")).trim();
+    const probeFile = '/app/apps/backend/data/release-live-temporal-probe.mts';
+    const probed = await inVm(instance!, `sudo kubectl -n ${NAMESPACE} exec -i deploy/instance-backend -c backend -- sh -c 'cat > ${probeFile} && cd /app/apps/backend && node --import tsx ${probeFile}; status=$?; rm -f ${probeFile}; exit $status'`, false, Readable.from([temporalProbeScript('release-live', temporalIp)]));
+    assert.ok(probed.code === 0 && probed.out.includes('TEMPORAL '), `the Temporal probe did not run in the instance's backend pod: ${probed.out.slice(-1500)}`);
+    const temporalSaid = JSON.parse(probed.out.split('TEMPORAL ')[1]!.split('\n')[0]!) as TemporalProbeResult;
+    note(`from the instance's backend pod: ${Object.entries(temporalSaid).map(([what, answer]) => `${what} ${answer}`).join(' · ')}`);
+    assert.deepEqual(temporalProbeProblems(temporalSaid), []);
+  };
 
   step(`the image is built at ${PREVIOUS_LABEL} (${imageTagOf(previous)}) and at the candidate (${candidateTag})`);
   previousTag = resumed?.previousTag ?? await buildImage(previous, PREVIOUS_LABEL);
@@ -632,15 +642,6 @@ async function main(): Promise<void> {
     }
     note('SearXNG, Crawl4AI and Infisical are ClusterIP only');
 
-    step("the instance's own pods reach its Temporal only over TLS with a token signed by the instance's key, and none reaches its internal frontend");
-    const temporalIp = (await kubectl("get pod -l app.kubernetes.io/component=temporal -o jsonpath='{.items[0].status.podIP}'")).trim();
-    const probeFile = '/app/apps/backend/data/release-live-temporal-probe.mts';
-    const probed = await inVm(instance, `sudo kubectl -n ${NAMESPACE} exec -i deploy/instance-backend -c backend -- sh -c 'cat > ${probeFile} && cd /app/apps/backend && node --import tsx ${probeFile}; status=$?; rm -f ${probeFile}; exit $status'`, false, Readable.from([temporalProbeScript('release-live', temporalIp)]));
-    assert.ok(probed.code === 0 && probed.out.includes('TEMPORAL '), `the Temporal probe did not run in the instance's backend pod: ${probed.out.slice(-1500)}`);
-    const temporalSaid = JSON.parse(probed.out.split('TEMPORAL ')[1]!.split('\n')[0]!) as TemporalProbeResult;
-    note(`from the instance's backend pod: ${Object.entries(temporalSaid).map(([what, answer]) => `${what} ${answer}`).join(' · ')}`);
-    assert.deepEqual(temporalProbeProblems(temporalSaid), []);
-
     step("on the machine, the instance's Temporal answers neither on the mesh nor on the machine's network, the machine gateway answers on the mesh, and its NodePorts answer on loopback and the mesh, never its network");
     const meshAddress = (await sh(instance, 'sudo tailscale ip -4 | head -n1')).trim();
     assert.match(meshAddress, /^100\.\d+\.\d+\.\d+$/, `the machine has no mesh address: ${meshAddress}`);
@@ -808,6 +809,8 @@ async function main(): Promise<void> {
   await allOn(candidateTag);
   await askedThroughUpgrade();
   c.cookie = await handoff();
+
+  await temporalHeldToTheInstance();
 
   step(`the instance on ${candidateTag} offers its machine the agent it serves, and the agent takes it under its service, keeping the one before`);
   const named = await until(`the instance on ${candidateTag} naming its machine's agent`, async () => {

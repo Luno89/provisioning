@@ -487,3 +487,14 @@ Nothing from these two; the rehearsal runs again in the release check on the com
 
 ## Fix
 The step asks `ROOT_REACHED_AT`, `/api/identity/keys`, and a unit test (`tests/lib/lab-root.test.ts`) holds it to a route open to anyone on today's root and on the last release's, read from its tag, so a later change cannot make the step ask what an older root does not answer. Root's readiness is still waited on where it matters (`standUpRoot`, and the rehearsal's own waits on the candidate).
+
+# 2026-12-13 12:57 (f37889508): the Temporal probe ran against an image that predates it
+
+## What failed
+"the instance's own pods reach its Temporal only over TLS…": the probe the suite writes into the instance's backend pod imports `temporalToken` from `/app/packages/engine-core/src/temporal-auth.ts`, which came in with 3e97243cc (2026-12-11). At that step the instance still runs the stand-in for the last release, 056505c6a16c, whose tree has no such file, so node answered ERR_MODULE_NOT_FOUND and the step failed before probing anything.
+
+## Cause
+The step checked a property of the candidate (Temporal answers only TLS with a token the instance's key signed) on the release before it, with a probe built from today's tree. Every earlier run of the suite stopped before this step (ca.crt on 12-13 03:28, the stand-in root's 401 at 04:51), so this was its first reach.
+
+## Fix
+The step runs once the instance has upgraded itself to the candidate, the release the property is asked of, where the probe's import is the candidate's own code. It runs in a resumed `--from-candidate` run too, which never ran it before.
