@@ -64,7 +64,7 @@ describe('starting a deploy', () => {
     const { deps: d, db, workflow, started } = await deps();
     const { workflowId, deployment } = await startAppDeploy(d, { name: 'shop', clusterId: 'c1', appType: 'wordpress', modules: ['seo'] }, 'ann');
     const [record] = await db.infrastructure.getDeployments();
-    expect(record).toMatchObject({ id: deployment.id, status: 'deploying', temporalWorkflowId: workflowId, generation: 1, followedFor: { workflowId, action: 'app-deploy' }, ownerId: 'ann', appType: 'wordpress', modules: ['seo'] });
+    expect(record).toMatchObject({ id: deployment.id, status: 'deploying', temporalWorkflowId: workflowId, generation: 1, followedFor: { workflowId, action: 'app-deploy' }, ownerId: 'ann', appType: 'wordpress', modules: ['seo'], publicAccess: 'private' });
     expect(record).not.toHaveProperty('asked');
     expect(record?.lastLogPath).toMatch(/^\/tmp\/logs\/\d+-[a-z0-9]+-C3\.log$/);
     expect(workflowId).toBe(`app-${deployment.id}-1`);

@@ -225,6 +225,16 @@ export function infrastructureStoreContract(make: () => Promise<InfrastructureSt
       expect(Object.fromEntries((await store.getDeployments()).map((stored) => [stored.id, stored.webTag]))).toEqual({ a: 'v0.32.0', b: 'v0.8.0', c: 'latest' });
     });
 
+    it('makes public every app stored without an access, and leaves an app whose access was chosen as it was', async () => {
+      const store = await make();
+      await store.saveDeployment(deployment('a'));
+      await store.saveDeployment(deployment('b', { publicAccess: 'private' }));
+      await store.saveDeployment(deployment('c', { publicAccess: 'public' }));
+      expect(await store.keepOlderAppsPublic()).toBe(1);
+      expect(await store.keepOlderAppsPublic()).toBe(0);
+      expect(Object.fromEntries((await store.getDeployments()).map((stored) => [stored.id, stored.publicAccess]))).toEqual({ a: 'public', b: 'private', c: 'public' });
+    });
+
     it('has nothing left to seal when everything was saved through it', async () => {
       const store = await make();
       await store.saveDeployment(deployment('a', { minioRootPassword: 'pw' }));

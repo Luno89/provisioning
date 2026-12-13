@@ -27,6 +27,7 @@ export async function seedAll(db: Database) {
   counts.releasesMarkedTold = (await runOnce(ledger, 'release-told-at', now, async () => ({ marked: await db.releases.markOdooReleasesTold() }))).marked ?? 0;
   counts.deploymentSecretsSealed = (await runOnce(ledger, 'deployment-secrets-sealed', now, async () => ({ sealed: await db.infrastructure.sealDeploymentSecrets() }))).sealed ?? 0;
   counts.vllmLatestPinned = (await runOnce(ledger, 'vllm-latest-pinned', now, async () => ({ pinned: await db.infrastructure.pinVllmLatest(VLLM_VERSION) }))).pinned ?? 0;
+  counts.appsKeptPublic = (await runOnce(ledger, 'apps-before-private-stay-public', now, async () => ({ kept: await db.infrastructure.keepOlderAppsPublic() }))).kept ?? 0;
   counts.shareTokensSealed = (await runOnce(ledger, 'share-tokens-sealed', now, async () => ({ sealed: await db.files.sealShareTokens() }))).sealed ?? 0;
   counts.inviteCodesHashed = (await runOnce(ledger, 'invite-codes-hashed', now, async () => ({ hashed: await db.accounts.hashInviteCodes(inviteExpiry(new Date(now))) }))).hashed ?? 0;
   counts.unkeptAttachmentsDropped = (await runOnce(ledger, 'unkept-attachments-dropped', now, async () => ({ conversations: await db.engine.dropUnkeptAttachments() }))).conversations ?? 0;

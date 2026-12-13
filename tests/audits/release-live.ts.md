@@ -498,3 +498,14 @@ The step checked a property of the candidate (Temporal answers only TLS with a t
 
 ## Fix
 The step runs once the instance has upgraded itself to the candidate, the release the property is asked of, where the probe's import is the candidate's own code. It runs in a resumed `--from-candidate` run too, which never ran it before.
+
+# 2026-12-13 15:16 (6f176334b): a public app turned private when its Koala updated
+
+## What failed
+The keepAsking on anonymous requests to the app through the upgrade: "books", deployed and exposed on the release before (056505c6a16c), answered anonymous requests through root's Caddy until the instance moved to 6f176334b; from the moment the new backend took the edge, every anonymous request got 401 "Sign in through Koala or pass an OAuth Bearer token."
+
+## Cause
+847f2feea (2026-12-10) made apps private by default: the edge lets a request through unsigned only when the app's record says `publicAccess: 'public'`, and reads a record with no access as private. Every app deployed before 847f2feea carries no access, so a person's public app silently began refusing its visitors when their Koala updated. A fault in the code the suite exists to catch, not in the suite.
+
+## Fix
+Apps deployed before private-by-default keep the access they had (decided 2026-12-13 by Claude, for the owner's review; on the go-live watchlist). A startup migration run once by name, `apps-before-private-stay-public`, makes every app stored with no access public, and the deploy path now writes `private` on every new app, so no record made today is left without one for the migration to read as old. `scripts/seed-all.app-access.integration.test.ts` holds it on the test run's Mongo: an app saved with no access answers an anonymous request after the migration, an app deployed through today's path stays private. The suite's keepAsking is unchanged and is the live proof.

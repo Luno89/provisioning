@@ -63,6 +63,7 @@ export async function startAppDeploy(deps: AppDeployDeps, config: DeployRequest,
         appType: config.appType,
         modules: config.modules || [],
         storage: config.storage || {},
+        publicAccess: 'private',
         ...definedFields({
           webRepo: config.webRepo || config.odooRepo,
           webTag: config.webTag || config.odooTag,

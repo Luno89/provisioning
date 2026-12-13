@@ -38,6 +38,7 @@ export interface InfrastructureStore extends AreaStore {
   sealDeploymentSecrets(): Promise<number>;
   dropClusterProviders(): Promise<number>;
   pinVllmLatest(version: string): Promise<number>;
+  keepOlderAppsPublic(): Promise<number>;
   getAppSpecs(): Promise<StoredAppSpec[]>;
   saveAppSpec(spec: StoredAppSpec): Promise<void>;
   deleteAppSpec(id: string): Promise<void>;
@@ -195,6 +196,10 @@ export class MongoInfrastructureStore implements InfrastructureStore {
 
   async pinVllmLatest(version: string): Promise<number> {
     return (await this.deployments.updateMany({ appType: 'vllm', webTag: 'latest' }, { $set: { webTag: version } })).modifiedCount;
+  }
+
+  async keepOlderAppsPublic(): Promise<number> {
+    return (await this.deployments.updateMany({ publicAccess: { $exists: false } }, { $set: { publicAccess: 'public' } })).modifiedCount;
   }
 
   async sealDeploymentSecrets(): Promise<number> {

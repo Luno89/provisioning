@@ -153,6 +153,12 @@ export class MemoryInfrastructureStore implements InfrastructureStore {
     return latest.length;
   }
 
+  async keepOlderAppsPublic(): Promise<number> {
+    const older = this.deployments.all().filter((deployment) => deployment.publicAccess === undefined);
+    for (const deployment of older) await this.saveDeployment({ ...deployment, publicAccess: 'public' });
+    return older.length;
+  }
+
   async sealDeploymentSecrets(): Promise<number> {
     const plain = this.deployments.all().filter((deployment) => hasPlainSecret(deployment));
     for (const deployment of plain) await this.saveDeployment(deployment);
