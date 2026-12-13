@@ -1094,5 +1094,11 @@
    "at": "2026-12-13T07:41:47.616Z",
    "why": "Mongo run as a process for a test layer, by the step root's Mongo is > holds its folders for another checkout that exists, so another run's sweep never takes its holders for a gone checkout's: EACCES: permission denied, open '/tmp/systemd-private-71addbd0894941638df3c0aa4942e38c-ModemManager.service-dRUJ8s/checkout'"
   }
+ ],
+ "tests/tiers/live-hold.component.test.ts": [
+  {
+   "at": "2026-12-13T08:06:43.932Z",
+   "why": "main while a live suite runs against the dev stack > lets a live suite that let main move end with its own outcome, so a failed run is never read as passed: expected 'node:internal/process/per_thread:263\\…' to be '' // Object.is equality"
+  }
  ]
 }
