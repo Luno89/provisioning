@@ -63,33 +63,39 @@ function versionsRan(dir: string, test: string, parts: readonly Ran[]): Record<s
   return JSON.parse(readFileSync(file, 'utf8')) as Record<string, string>;
 }
 
-export function stagedIn(dir: string): Staging {
-  const found: Staging = { runs: [], ended: [], going: [] };
+export type StagedFolders = Omit<Staging, 'runs'>;
+
+export function stagedFolders(dir: string): StagedFolders {
+  const found: StagedFolders = { ended: [], going: [] };
   if (!existsSync(dir)) return found;
   for (const tag of readdirSync(dir, { withFileTypes: true }).filter((entry) => entry.isDirectory() && entry.name !== LOCKS).map((entry) => entry.name).sort()) {
     const folder = join(dir, tag);
-    const endedFile = join(folder, RUN_ENDED);
-    if (!existsSync(endedFile)) {
-      found.going.push(folder);
-      continue;
-    }
-    const ended = JSON.parse(readFileSync(endedFile, 'utf8')) as RunEnded;
-    const parts = new Map<string, Ran[]>();
-    for (const name of readdirSync(folder).filter((one) => one.endsWith('.json')).sort()) {
-      const part = readRan(join(folder, name));
-      parts.set(part.testFile, [...(parts.get(part.testFile) ?? []), part]);
-    }
-    const tests = [...new Set([...parts.keys(), ...Object.keys(ended.results)])].sort();
-    for (const test of tests) {
-      const ranBy = parts.get(test)?.find((part) => part.ranBy !== undefined)?.ranBy;
-      const state = ended.results[test] ?? (ranBy === undefined ? undefined : ended.results[ranBy]);
-      if (state === 'skipped') continue;
-      const ran = parts.get(test) ?? [];
-      found.runs.push({ test, at: ended.at, passed: state === 'passed', parts: ran, versions: versionsRan(dir, test, ran), ...(state === undefined ? { unfinished: true as const } : {}) });
-    }
-    found.ended.push(folder);
+    (existsSync(join(folder, RUN_ENDED)) ? found.ended : found.going).push(folder);
   }
   return found;
+}
+
+export function runsEnded(dir: string, folder: string): StagedRun[] {
+  const ended = JSON.parse(readFileSync(join(folder, RUN_ENDED), 'utf8')) as RunEnded;
+  const parts = new Map<string, Ran[]>();
+  for (const name of readdirSync(folder).filter((one) => one.endsWith('.json')).sort()) {
+    const part = readRan(join(folder, name));
+    parts.set(part.testFile, [...(parts.get(part.testFile) ?? []), part]);
+  }
+  const runs: StagedRun[] = [];
+  for (const test of [...new Set([...parts.keys(), ...Object.keys(ended.results)])].sort()) {
+    const ranBy = parts.get(test)?.find((part) => part.ranBy !== undefined)?.ranBy;
+    const state = ended.results[test] ?? (ranBy === undefined ? undefined : ended.results[ranBy]);
+    if (state === 'skipped') continue;
+    const ran = parts.get(test) ?? [];
+    runs.push({ test, at: ended.at, passed: state === 'passed', parts: ran, versions: versionsRan(dir, test, ran), ...(state === undefined ? { unfinished: true as const } : {}) });
+  }
+  return runs;
+}
+
+export function stagedIn(dir: string): Staging {
+  const { ended, going } = stagedFolders(dir);
+  return { runs: ended.flatMap((folder) => runsEnded(dir, folder)), ended, going };
 }
 
 export function writeRunEnded(dir: string, ended: RunEnded): void {

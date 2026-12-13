@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { judge, learnedWeights, type Codebase, type Judgement, type Learned, type Run, type Score, type Weights } from '@koala/coupling';
 import { HASHED_PATHS, proofStore } from './artifacts.js';
 import { fileHashes } from './impact.js';
-import { keepProofs, proofsIn, stagedIn } from './proof-store.js';
+import { keepProofs, proofsIn, runsEnded, stagedFolders } from './proof-store.js';
 import { chosenProofs, foldRuns, runsFromProofs } from './proofs.js';
 import { STAGED } from './staged.js';
 import { builtGraph } from './repo-graph.js';
@@ -71,23 +71,36 @@ export function judgeRepo(root: string, changed: () => Changed, say: (line: stri
   return judgeWith(graph, evidenceIn(root, graph, say), changed());
 }
 
+export interface Folded { runs: number; ended: number; unfinished: string[]; going: string[] }
+
+export function foldStaged(staged: string, store: string, graph: Graph, now: Readonly<Record<string, string>>): Folded {
+  const { ended, going } = stagedFolders(staged);
+  const folded: Folded = { runs: 0, ended: 0, unfinished: [], going };
+  for (const folder of ended) {
+    const runs = runsEnded(staged, folder);
+    keepProofs(store, foldRuns(graph, runs, now));
+    rmSync(folder, { recursive: true, force: true });
+    folded.runs += runs.length;
+    folded.ended += 1;
+    folded.unfinished.push(...runs.filter((run) => run.unfinished).map((run) => run.test));
+  }
+  return folded;
+}
+
 export function evidenceIn(root: string, graph: Graph, say: (line: string) => void): Evidence {
   const git = (args: readonly string[]): string => execFileSync('git', args, { cwd: root, encoding: 'utf8', maxBuffer: 512 * 1024 * 1024 });
   const evidence = join(root, 'tests', 'coupling', 'evidence.json');
   const mutationRuns = existsSync(evidence) ? JSON.parse(readFileSync(evidence, 'utf8')) as KeptRun[] : [];
 
   const now = fileHashes(root, HASHED_PATHS);
-  const staging = stagedIn(STAGED);
   const store = proofStore(root);
-  keepProofs(store, foldRuns(graph, staging.runs, now));
-  for (const folder of staging.ended) rmSync(folder, { recursive: true, force: true });
-  const unfinished = staging.runs.filter((run) => run.unfinished).map((run) => run.test);
-  if (staging.going.length > 0) say(`${staging.going.length} runs still going, judged once they end: ${staging.going.join(', ')}`);
-  if (unfinished.length > 0) say(`${unfinished.length} test files their run never said passed or failed (the run was stopped), kept as not passed: ${unfinished.join(', ')}`);
+  const folded = foldStaged(STAGED, store, graph, now);
+  if (folded.going.length > 0) say(`${folded.going.length} runs still going, judged once they end: ${folded.going.join(', ')}`);
+  if (folded.unfinished.length > 0) say(`${folded.unfinished.length} test files their run never said passed or failed (the run was stopped), kept as not passed: ${folded.unfinished.join(', ')}`);
   const kept = proofsIn(store);
   if (kept.length === 0) throw new Error(`no proofs kept in ${store}: every vitest run through the tiers keeps what its tests prove, so run the tests the change affects (npm run coverage:gaps) or the tiers`);
   const { runs, failed }: { runs: Run[]; failed: string[] } = runsFromProofs(chosenProofs(kept, now), graph, now);
-  say(`judged from ${runs.length + failed.length} test files' kept proofs, ${staging.runs.length} of them new from ${staging.ended.length} runs`);
+  say(`judged from ${runs.length + failed.length} test files' kept proofs, ${folded.runs} of them new from ${folded.ended} runs`);
   if (failed.length > 0) say(`${failed.length} test files failed their last run of this code, so their edges are unproven: ${failed.join(', ')}`);
 
   const churn: Record<string, number> = {};
