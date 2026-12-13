@@ -223,7 +223,12 @@ update_caddy() {
 }
 
 update_k3s() {
-  bash scripts/root-node/k3s.sh && npx tsx apps/backend/src/scripts/root-k3s.ts
+  bash scripts/root-node/k3s.sh || return 1
+  if [ ! -f apps/backend/src/scripts/root-k3s.ts ]; then
+    ok "this release predates the check of root's k3s, so its k3s is set up by k3s.sh alone, as that release does"
+    return 0
+  fi
+  npx tsx apps/backend/src/scripts/root-k3s.ts
 }
 
 update_telemetry() {

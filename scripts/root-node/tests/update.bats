@@ -171,3 +171,28 @@ next_turn() {
   assert_failure
   assert_output --partial "Run as root — this restarts a systemd unit."
 }
+
+@test "moving root onto a release from before the check of root's k3s sets k3s up as that release does, and says so" {
+  cd "$BATS_TEST_TMPDIR"
+  mkdir -p scripts/root-node
+  bash() { echo "bash $*" >> "$CALLS"; }
+  npx() { echo "npx $*" >> "$CALLS"; }
+  run update_k3s
+  assert_success
+  assert_output --partial "this release predates the check of root's k3s, so its k3s is set up by k3s.sh alone, as that release does"
+  run cat "$CALLS"
+  assert_output "bash scripts/root-node/k3s.sh"
+}
+
+@test "a release that carries the check of root's k3s runs it after k3s.sh" {
+  cd "$BATS_TEST_TMPDIR"
+  mkdir -p apps/backend/src/scripts
+  : > apps/backend/src/scripts/root-k3s.ts
+  bash() { echo "bash $*" >> "$CALLS"; }
+  npx() { echo "npx $*" >> "$CALLS"; }
+  run update_k3s
+  assert_success
+  run cat "$CALLS"
+  assert_output "bash scripts/root-node/k3s.sh
+npx tsx apps/backend/src/scripts/root-k3s.ts"
+}
