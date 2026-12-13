@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { argsOfStep, failedDuring, failedThrough, ranInOrder, failuresSaid, lowerFailures, passedUnchanged, scopeOfStep, scopeSaid, shortName, stepBases, stoppedBy, type GateStep, type StepPassed, type StepPlacing, type StepScope, type SuitePlacing, GATED_STEPS, vmSuiteRefusal, checksToRun, E2E_STEPS, unmetNeeds, shipPlan, shipRun, stepFailed, changedBesidesLedger, HOTFIX_STEPS, productionVulnerabilities, takeNowLines, judgeVulnerabilities, compareVersions, fixOf, waitingLines, ignoredRefusal, leaksRefusal, NO_COMMIT, nextVersion, pushedRange, onlyLedger, pushRefusal, RELEASE_SIGNERS, RELEASE_STEPS, SHIP_STEPS, checkedThrough, stillToRun, roundsOf, roundEntriesOf, roundsSaid, nextInWorld, WORLD_A, installerSigners, signerFingerprints, signingKeyProblem, TAG_SIGNATURE, tagMessage, unsignedTagRefusal } from './gates.js';
+import { argsOfStep, suiteMeasuring, failedDuring, failedThrough, ranInOrder, failuresSaid, lowerFailures, passedUnchanged, scopeOfStep, scopeSaid, shortName, stepBases, stoppedBy, type GateStep, type StepPassed, type StepPlacing, type StepScope, type SuitePlacing, GATED_STEPS, vmSuiteRefusal, checksToRun, E2E_STEPS, unmetNeeds, shipPlan, shipRun, stepFailed, changedBesidesLedger, HOTFIX_STEPS, productionVulnerabilities, takeNowLines, judgeVulnerabilities, compareVersions, fixOf, waitingLines, ignoredRefusal, leaksRefusal, NO_COMMIT, nextVersion, pushedRange, onlyLedger, pushRefusal, RELEASE_SIGNERS, RELEASE_STEPS, SHIP_STEPS, checkedThrough, stillToRun, roundsOf, roundEntriesOf, roundsSaid, nextInWorld, WORLD_A, installerSigners, signerFingerprints, signingKeyProblem, TAG_SIGNATURE, tagMessage, unsignedTagRefusal } from './gates.js';
 import { mergeChecked, VM_SUITES, vmStepsToRun } from './vm-rounds.js';
 import { KOALA_MACHINE_MB } from './lab-root.js';
 
@@ -44,6 +44,19 @@ describe('what a push may carry', () => {
 
   it('leaves any other branch to the typecheck', () => {
     expect(pushRefusal('refs/heads/email', { onlyLedgerSinceParent: false })).toBeUndefined();
+  });
+});
+
+describe('what a measured live suite measures', () => {
+  it('measures the dev stack and its pages for the suites that run against it, and nothing when the run is not measured', () => {
+    for (const script of ['test:checks-live', 'test:v1-live', 'test:odoo-release-live']) expect(suiteMeasuring(script, { COUPLING_LIVE: '1' })).toEqual({ devStack: true });
+    expect(suiteMeasuring('test:v1-live', {})).toEqual({ off: true });
+  });
+
+  it('runs a suite with Koala of its own, in VMs or containers, unmeasured, saying so, rather than refusing it for a dev stack it never uses', () => {
+    for (const step of [...RELEASE_STEPS, ...E2E_STEPS.filter((one) => one.script === 'test:browser-live')]) {
+      expect(suiteMeasuring(step.script, { COUPLING_LIVE: '1' })).toEqual({ unmeasured: `${step.script.slice('test:'.length)} runs Koala in VMs or containers of its own, whose processes are not measured, so it keeps no proof of what it runs` });
+    }
   });
 });
 

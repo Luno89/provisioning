@@ -1,11 +1,12 @@
 import { createHash } from 'node:crypto';
 import { COOLING_OFF_DAYS, devOnly, type JudgedVulnerability, type Vulnerability } from '../../apps/backend/src/platform/lib/dependency-rule.js';
+import { measuring } from '../coupling/live.js';
 
 export { COOLING_OFF_DAYS, compareVersions, devOnly, fixOf, judgeVulnerabilities, type JudgedVulnerability, type Vulnerability } from '../../apps/backend/src/platform/lib/dependency-rule.js';
 
 export const LEDGER_FILES = ['tests/last-passed.json', 'tests/LAST-PASSED.md', 'tests/coupling/untested.json', 'tests/copies/baseline.json', 'tests/test-failures.json'];
 
-export interface GateStep { name: string; script: string; memoryMB?: number; alone?: true; world?: string; destroysWorld?: true; provides?: readonly string[]; needs?: readonly string[]; stopsRun?: string }
+export interface GateStep { name: string; script: string; ownKoala?: true; memoryMB?: number; alone?: true; world?: string; destroysWorld?: true; provides?: readonly string[]; needs?: readonly string[]; stopsRun?: string }
 
 export const WORLD_A = 'A';
 
@@ -20,7 +21,7 @@ export const INTEGRATION_STEPS: GateStep[] = [
 ];
 
 export const E2E_STEPS: GateStep[] = [
-  { name: 'a person in a browser: sign-in, a first model and a chat, Infrastructure, Settings, sign-out', script: 'test:browser-live' },
+  { name: 'a person in a browser: sign-in, a first model and a chat, Infrastructure, Settings, sign-out', script: 'test:browser-live', ownKoala: true },
   { name: 'the mechanics checks', script: 'test:checks-live' },
   { name: 'v1 in a browser: signed in through root, this machine and its GPUs, vLLM and TabbyAPI deployed through the wizard and chatted with', script: 'test:v1-live' },
   { name: 'an Odoo release cut over and rolled back, its story played by a scripted model', script: 'test:odoo-release-live' },
@@ -43,6 +44,14 @@ export const RELEASE_STEPS: GateStep[] = [
   { name: 'a root restored from its backup on a fresh host', script: 'test:restore-live', memoryMB: 24576 },
   { name: 'the release rehearsal', script: 'test:release-live', memoryMB: 32768 },
 ];
+
+export type SuiteMeasuring = { devStack: true } | { off: true } | { unmeasured: string };
+
+export function suiteMeasuring(script: string, env: NodeJS.ProcessEnv): SuiteMeasuring {
+  if (!measuring(env)) return { off: true };
+  if (E2E_STEPS.some((step) => step.script === script && !step.ownKoala)) return { devStack: true };
+  return { unmeasured: `${shortName(script)} runs Koala in VMs or containers of its own, whose processes are not measured, so it keeps no proof of what it runs` };
+}
 
 export const HOTFIX_STEPS: GateStep[] = [
   { name: 'typecheck', script: 'typecheck' },

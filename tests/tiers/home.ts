@@ -6,6 +6,7 @@ import { afterAll } from 'vitest';
 const home = mkdtempSync(join(tmpdir(), 'koala-test-home-'));
 process.env.MONGOMS_DOWNLOAD_DIR ??= join(homedir(), '.cache', 'mongodb-binaries');
 process.env.MONGOMS_RUNTIME_DOWNLOAD = 'false';
+process.env.PLAYWRIGHT_BROWSERS_PATH ??= join(homedir(), '.cache', 'ms-playwright');
 process.env.MONGOMS_VERSION = '8.0.38';
 process.env.HOME = home;
 process.env.USERPROFILE = home;

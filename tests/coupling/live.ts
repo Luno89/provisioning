@@ -22,9 +22,12 @@ export const runsInPod = (entry: string): boolean => entry.startsWith(`${POD_SOU
 
 interface V8Script { url: string; functions: V8Function[] }
 interface CachedMap { lineLengths: number[]; data: SourceMapInput }
-export interface RawCoverage { result: V8Script[]; 'source-map-cache'?: Record<string, CachedMap> }
+export interface RawCoverage { result: V8Script[]; 'source-map-cache'?: Record<string, CachedMap>; unmapped?: string[] }
 
 const raw = (dir: string): string => join(dir, 'raw');
+export const measuring = (env: NodeJS.ProcessEnv): boolean => env.COUPLING_LIVE === '1';
+export const browserFolder =(dir: string): string => join(raw(dir), 'browser');
+export const FRONTEND = 'apps/frontend';
 const pids = (dir: string): string => join(dir, 'pids');
 
 export type CmdlineOf = (pid: number, recordedCwd?: string) => string | undefined;
@@ -140,16 +143,27 @@ function generatedAt(lineLengths: readonly number[], offset: number): Position {
   return { line: lineLengths.length, column: 0 };
 }
 
-const kept = (file: string): boolean => !file.startsWith('..') && !file.includes('node_modules') && !/\.test\.tsx?$/.test(file) && !file.startsWith('tests/');
+export const kept = (file: string): boolean => !file.startsWith('..') && !file.includes('node_modules') && !/\.test\.tsx?$/.test(file) && !file.startsWith('tests/');
+
+export function fileOfScript(url: string, root: string): string | undefined {
+  if (url.startsWith('file://')) return relative(root, checkoutPathOf(fileURLToPath(url), root));
+  if (!url.startsWith('http://') && !url.startsWith('https://')) return undefined;
+  const path = decodeURIComponent(new URL(url).pathname);
+  if (path.startsWith('/@fs/')) return relative(root, checkoutPathOf(path.slice('/@fs'.length), root));
+  if (path.startsWith('/@')) return undefined;
+  return join(FRONTEND, path);
+}
 
 export function ranIn(coverage: RawCoverage, root: string): Record<string, RanRange[]> {
   const files: Record<string, RanRange[]> = {};
   for (const script of coverage.result) {
-    if (!script.url.startsWith('file://')) continue;
-    const file = relative(root, checkoutPathOf(fileURLToPath(script.url), root));
-    if (!kept(file)) continue;
+    const file = fileOfScript(script.url, root);
+    if (file === undefined || !kept(file)) continue;
     const cached = coverage['source-map-cache']?.[script.url];
-    if (!cached) continue;
+    if (!cached) {
+      if (existsSync(join(root, file))) files[file] ??= [];
+      continue;
+    }
     const map = new TraceMap(cached.data);
     const ranges = files[file] ?? [];
     for (const mapped of mappedFunctions(script.functions, map, (offset) => generatedAt(cached.lineLengths, offset))) {
@@ -174,6 +188,17 @@ export async function beforeMeasuredSuite(dir = LIVE, read: CmdlineOf = cmdlineO
   const problem = measuringProblem(entriesOf(dir, read));
   if (problem) throw new Error(problem);
   await sample(undefined, dir, read);
+  rmSync(browserFolder(dir), { recursive: true, force: true });
+}
+
+const unmappedIn = (folder: string): string[] =>
+  readdirSync(folder).filter((entry) => entry.endsWith('.json')).flatMap((file) => (JSON.parse(readFileSync(join(folder, file), 'utf8')) as RawCoverage).unmapped ?? []);
+
+function pagesInto(dir: string, suite: string): void {
+  const pages = browserFolder(dir);
+  if (!existsSync(pages)) return;
+  for (const name of readdirSync(pages).filter((entry) => entry.endsWith('.json'))) renameSync(join(pages, name), join(suite, `page-${name}`));
+  rmSync(pages, { recursive: true, force: true });
 }
 
 export interface MeasuredSuite { dir?: string; root?: string; read?: CmdlineOf; staged?: string; lock?: string; pins?: string; at?: string }
@@ -181,15 +206,22 @@ export interface MeasuredSuite { dir?: string; root?: string; read?: CmdlineOf; 
 export async function afterMeasuredSuite(label: string, passed: boolean, measured: MeasuredSuite = {}): Promise<string> {
   const { dir = LIVE, root = ROOT, read = cmdlineOf, staged = STAGED, at = new Date().toISOString() } = measured;
   const folder = join(staged, randomUUID());
-  mkdirSync(folder, { recursive: true });
   if (!passed) {
     await sample(undefined, dir, read);
+    rmSync(browserFolder(dir), { recursive: true, force: true });
     writeRunEnded(folder, { at, results: { [label]: 'failed' } });
     return `${label} failed, so its kept proofs are failed and what the dev stack ran during it is not kept`;
   }
   await sample(label, dir, read);
-  const lock = stageLock(staged, measured.lock ?? readFileSync(join(root, 'package-lock.json'), 'utf8'), measured.pins ?? readFileSync(join(root, 'dependencies.pins.json'), 'utf8'));
   const suite = join(raw(dir), labelFile(label));
+  pagesInto(dir, suite);
+  const unmapped = unmappedIn(suite);
+  if (unmapped.length > 0) {
+    rmSync(suite, { recursive: true, force: true });
+    return `what ${label} ran is not kept, since its pages ran what no source map names: ${unmapped.join('; ')}`;
+  }
+  mkdirSync(folder, { recursive: true });
+  const lock = stageLock(staged, measured.lock ?? readFileSync(join(root, 'package-lock.json'), 'utf8'), measured.pins ?? readFileSync(join(root, 'dependencies.pins.json'), 'utf8'));
   for (const [name, from] of [[STARTUP, join(raw(dir), STARTUP)], [label, suite]] as const) {
     writeRan(join(folder, `${labelFile(name)}.json`), measuredRun(root, name, ranInFolder(from, root), { lock, tags: ['vm'] }));
   }

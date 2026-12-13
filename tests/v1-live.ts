@@ -8,7 +8,7 @@ import { gpuCountOf, usableVendors, type GpuVendor, type MachineGpu } from '@koa
 import { DEV_NAMESPACE, devKoalaApi, devKoalaDatabase, devKoalaEnv, devKoalaPage, devKoalaTemporal, devKubectl, devKubectlCluster, devOwner, devOwnerSignIn, devPortForward, devRootPage, type DevPortForward } from './lib/dev-stack.js';
 import { forgetWhatRunsLeft } from './lib/forget-test-runs.js';
 import { madeHere } from './lib/made-here.js';
-import { nothingWentWrong, seen, watched, type Ended, type Watched } from './lib/watched-page.js';
+import { nothingWentWrong, seen, watched, watchingEnded, type Ended, type Watched } from './lib/watched-page.js';
 import { noAppHoldsAGpu } from './lib/gpus-free.js';
 import { tabbyTokens } from './lib/tabby-tokens.js';
 import { until, Hopeless, waiting } from './lib/until.js';
@@ -362,6 +362,7 @@ async function main(): Promise<void> {
     throw err;
   } finally {
     stopWatching();
+    await watchingEnded(watching);
     await browser.close();
     if (deploymentId) {
       const gone = await api.delete(`/api/deployments/${deploymentId}`);
