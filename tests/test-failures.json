@@ -811,6 +811,10 @@
   {
    "at": "2026-12-13T18:40:52.154Z",
    "why": "stopped: stopped by SIGTERM; kept in /home/luno/Code/provisioning/tests/.vm-logs/release-live-2026-12-13T17-31-04-411Z"
+  },
+  {
+   "at": "2026-12-13T21:32:48.708Z",
+   "why": "failed: exited with code 1; kept in /home/luno/Code/provisioning/tests/.vm-logs/release-live-2026-12-13T20-35-23-316Z"
   }
  ],
  "tests/root-steps/packages.container.test.ts": [
