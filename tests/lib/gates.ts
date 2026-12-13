@@ -5,12 +5,12 @@ export { COOLING_OFF_DAYS, compareVersions, devOnly, fixOf, judgeVulnerabilities
 
 export const LEDGER_FILES = ['tests/last-passed.json', 'tests/LAST-PASSED.md', 'tests/coupling/untested.json', 'tests/copies/baseline.json', 'tests/test-failures.json'];
 
-export interface GateStep { name: string; script: string; memoryMB?: number; alone?: true; world?: string; destroysWorld?: true; provides?: readonly string[]; needs?: readonly string[] }
+export interface GateStep { name: string; script: string; memoryMB?: number; alone?: true; world?: string; destroysWorld?: true; provides?: readonly string[]; needs?: readonly string[]; stopsRun?: string }
 
 export const WORLD_A = 'A';
 
 export const UNIT_STEPS: GateStep[] = [
-  { name: 'the pinned binaries, fetched and checked', script: 'setup:binaries' },
+  { name: 'the pinned binaries, fetched and checked', script: 'setup:binaries', stopsRun: 'every later step runs the pinned binaries it fetches' },
   { name: 'typecheck and the unit tier', script: 'test:unit' },
   { name: 'lint', script: 'lint' },
 ];
@@ -50,13 +50,21 @@ export const HOTFIX_STEPS: GateStep[] = [
 
 export const HOTFIX = '--hotfix';
 
-export interface StepPassed { name: string; script: string; minutes: number }
+export type StepScope =
+  | { ran: 'full'; because: string }
+  | { ran: 'reaching'; since: string; files: number; of: number }
+  | { ran: 'nothing'; since: string; passedAt?: string | undefined };
+
+export interface StepPassed { name: string; script: string; minutes: number; at?: string | undefined; scope?: StepScope | undefined }
+
+export interface StepFailed { name: string; script: string; at: string; why: string[] }
 
 export interface Passed { at: string; steps: StepPassed[]; hotfix?: true | undefined }
 
 export interface GateRecord {
   commit: string;
   checked?: StepPassed[] | undefined;
+  failed?: StepFailed[] | undefined;
   checks?: string[] | undefined;
   shipped?: Passed | undefined;
   released?: (Passed & { version: string; previous: string }) | undefined;
@@ -66,11 +74,135 @@ export interface PushedGates {
   record?: GateRecord | undefined;
   parent?: GateRecord | undefined;
   onlyLedgerSinceParent: boolean;
-  carried?: StepPassed[] | undefined;
 }
 
 export const shippedThrough = (gates: PushedGates): Passed | undefined =>
   gates.record?.shipped ?? (gates.onlyLedgerSinceParent ? gates.parent?.shipped : undefined);
+
+export interface Ancestor { commit: string; record?: GateRecord | undefined }
+
+export interface StepBase { commit: string; passedAt: string | undefined }
+
+export type StepBaseFound = { base: StepBase } | { none: string };
+
+export function stepBases(steps: readonly GateStep[], ancestors: readonly Ancestor[]): Record<string, StepBaseFound> {
+  const bases: Record<string, StepBaseFound> = {};
+  for (const step of steps) {
+    bases[step.script] = { none: `no ancestor of this commit passed ${shortName(step.script)}` };
+    for (const { commit, record } of ancestors) {
+      const passed = record?.checked?.find((one) => one.script === step.script) ?? record?.shipped?.steps.find((one) => one.script === step.script);
+      if (passed) {
+        bases[step.script] = { base: { commit, passedAt: passed.at ?? record?.shipped?.at } };
+        break;
+      }
+      if (record?.failed?.some((one) => one.script === step.script)) {
+        bases[step.script] = { none: `${shortName(step.script)} failed on ${commit.slice(0, 12)}, its last run, and a failure is never carried` };
+        break;
+      }
+    }
+  }
+  return bases;
+}
+
+export interface SuitePlacing { imports: readonly string[]; proof: { ran: readonly string[] } | { none: string } }
+
+export interface StepPlacing {
+  base: StepBase;
+  changed: readonly string[];
+  tiers?: { full: true; because: string } | { full: false; files: number; of: number };
+  suite?: SuitePlacing;
+}
+
+const CODE_FILE = /\.(ts|tsx|mts|mjs|js|cjs)$/;
+const WORKSPACE_FOLDER = /^(apps|packages)\/[^/]+\//;
+const TIER_TEST_FILE = /\.test\.(ts|tsx|mjs)$|\.bats$/;
+
+function suiteReachedBy(path: string, suite: SuitePlacing, since: string): string | undefined {
+  if (suite.imports.includes(path)) return `${path}, which it runs, changed`;
+  if (RUNNERS.includes(path)) return `${path}, which runs every suite, changed`;
+  if (path.startsWith('tests/') || TIER_TEST_FILE.test(path)) return undefined;
+  if ('none' in suite.proof) return `${path} changed, and ${suite.proof.none}`;
+  if (suite.proof.ran.includes(path)) return `${path}, which it ran on ${since.slice(0, 12)}, changed`;
+  const folder = WORKSPACE_FOLDER.exec(path)?.[0];
+  if (CODE_FILE.test(path) && folder && suite.proof.ran.some((ran) => ran.startsWith(folder))) return undefined;
+  return `${path} is not code its kept proof measured`;
+}
+
+const WHOLE_STEPS: readonly string[] = [...UNIT_STEPS, ...LAYER_STEPS].map((step) => step.script);
+
+export const isWhole = (step: GateStep): boolean => WHOLE_STEPS.includes(step.script);
+
+export function scopeOfStep(step: GateStep, placing: StepPlacing | { none: string }): StepScope {
+  if (isWhole(step)) return { ran: 'full', because: `${shortName(step.script)} takes the whole checkout every time` };
+  if ('none' in placing) return { ran: 'full', because: placing.none };
+  const since = placing.base.commit;
+  const nothing: StepScope = { ran: 'nothing', since, passedAt: placing.base.passedAt };
+  if (GATHERING.includes(step.script)) {
+    const tiers = placing.tiers;
+    if (tiers === undefined) return { ran: 'full', because: 'the coupler made no plan of the tier test files the change reaches' };
+    if (tiers.full) return { ran: 'full', because: tiers.because };
+    return tiers.files === 0 ? nothing : { ran: 'reaching', since, files: tiers.files, of: tiers.of };
+  }
+  const suite = placing.suite;
+  if (!suite) return { ran: 'full', because: `nothing is known of what ${shortName(step.script)} runs` };
+  const placed = placing.changed.filter((path) => !LEDGER_FILES.includes(path) && !path.endsWith('.md'));
+  const because = placed.map((path) => suiteReachedBy(path, suite, since)).find((reason) => reason !== undefined);
+  return because === undefined ? nothing : { ran: 'full', because };
+}
+
+export const passedUnchanged = (steps: readonly GateStep[], scopes: Readonly<Record<string, StepScope>>, checked: readonly StepPassed[], at: string): StepPassed[] =>
+  steps
+    .filter((step) => scopes[step.script]?.ran === 'nothing' && !checked.some((passed) => passed.script === step.script))
+    .map((step) => ({ name: step.name, script: step.script, minutes: 0, at, scope: scopes[step.script] }));
+
+export const argsOfStep =(step: GateStep, scope: StepScope | undefined): string[] | undefined =>
+  GATHERING.includes(step.script) && scope?.ran === 'reaching' ? ['run', 'coverage:gaps', '--silent', '--', '--since', scope.since] : undefined;
+
+export const scopeSaid = (scope: StepScope): string => {
+  if (scope.ran === 'full') return `ran in full: ${scope.because}`;
+  if (scope.ran === 'reaching') return `ran ${scope.files} of ${scope.of} files reaching the change since ${scope.since.slice(0, 12)}`;
+  return `nothing it covers changed since ${scope.since.slice(0, 12)}, ${scope.passedAt ? `passed there at ${scope.passedAt}` : 'where it passed'}`;
+};
+
+export const failedThrough = (gates: PushedGates): StepFailed[] => {
+  const passed = checkedThrough(gates).map((step) => step.script);
+  const failed = [...(gates.record?.failed ?? []), ...(gates.onlyLedgerSinceParent ? gates.parent?.failed ?? [] : [])];
+  return failed.filter((step, index) => !passed.includes(step.script) && failed.findIndex((one) => one.script === step.script) === index);
+};
+
+export const failuresSaid = (failed: readonly StepFailed[]): string => [
+  `${failed.length} step${failed.length === 1 ? '' : 's'} failed; each is still to pass before this commit ships:`,
+  ...failed.flatMap((step) => (step.why.length === 0
+    ? [`  ✗ ${step.name} (npm run ${step.script}): see its output above`]
+    : [`  ✗ ${step.name} (npm run ${step.script}):`, ...step.why.map((line) => `      ${line}`)])),
+].join('\n');
+
+type FailuresByTest = Readonly<Partial<Record<string, readonly { at: string; why?: string | undefined }[]>>>;
+
+export const failedDuring = (before: FailuresByTest, after: FailuresByTest): string[] =>
+  Object.entries(after).flatMap(([test, failures = []]) => failures.slice(before[test]?.length ?? 0).map((failure) => `${test}: ${failure.why ?? 'failed'}`));
+
+export type StepOutcome ={ passed: StepPassed } | { failed: StepFailed };
+
+export interface InOrder { passed: StepPassed[]; failed: StepFailed[]; stopped?: string }
+
+export function ranInOrder(steps: readonly GateStep[], runOne: (step: GateStep, index: number) => StepOutcome): InOrder {
+  const done: InOrder = { passed: [], failed: [] };
+  for (const [index, step] of steps.entries()) {
+    const outcome = runOne(step, index);
+    if ('passed' in outcome) {
+      done.passed.push(outcome.passed);
+      continue;
+    }
+    done.failed.push(outcome.failed);
+    const stopped = stoppedBy(step);
+    if (stopped) return { ...done, stopped };
+  }
+  return done;
+}
+
+export const stoppedBy = (step: GateStep): string | undefined =>
+  step.stopsRun === undefined ? undefined : `${step.name} failed, and ${step.stopsRun}, so the run stops here`;
 
 export function pushRefusal(ref: string, gates: PushedGates): string | undefined {
   if (ref === 'refs/heads/main') {
@@ -187,7 +319,7 @@ export function changedBesidesLedger(porcelain: string): string[] {
 
 export const checkedThrough = (gates: PushedGates): StepPassed[] => {
   const found: StepPassed[] = [];
-  for (const step of [...(gates.record?.checked ?? []), ...(gates.onlyLedgerSinceParent ? gates.parent?.checked ?? [] : []), ...(gates.carried ?? [])]) {
+  for (const step of [...(gates.record?.checked ?? []), ...(gates.onlyLedgerSinceParent ? gates.parent?.checked ?? [] : [])]) {
     if (!found.some((passed) => passed.script === step.script)) found.push(step);
   }
   return found;
@@ -195,8 +327,6 @@ export const checkedThrough = (gates: PushedGates): StepPassed[] => {
 
 export const GATED_STEPS: readonly GateStep[] = [...SHIP_STEPS, ...RELEASE_STEPS];
 
-const TIER_SCRIPTS = ['lint', 'test:unit', 'test:integration:coupled', 'test:coupling'];
-const CODE_SCRIPTS = ['lint', 'test:unit'];
 const RUNNERS = [
   'tests/lib/run-live.ts',
   'tests/lib/run-live-signals.ts',
@@ -206,27 +336,7 @@ const RUNNERS = [
   'tests/ship.ts',
   'tests/release.ts',
 ];
-const TIER_TEST = /(\.(test|integration\.test|component\.test|contract\.test|container\.test)\.tsx?$)|(\/testing\/)/;
-
 export const suiteFileOf = (script: string): string | undefined => (/^test:.+-live$/.test(script) ? `tests/${shortName(script)}.ts` : undefined);
-
-export function rerunBy(changed: readonly string[], steps: readonly GateStep[], reaches: (script: string, path: string) => boolean): Set<string> {
-  const rerun = new Set<string>();
-  const all = steps.map((step) => step.script);
-  for (const path of changed) {
-    if (LEDGER_FILES.includes(path) || path.endsWith('.md')) continue;
-    const suite = steps.find((step) => suiteFileOf(step.script) === path);
-    if (suite) { for (const script of [...CODE_SCRIPTS, suite.script]) rerun.add(script); continue; }
-    if (TIER_TEST.test(path)) { for (const script of TIER_SCRIPTS) rerun.add(script); continue; }
-    if (path.startsWith('tests/') && !RUNNERS.includes(path)) {
-      for (const script of TIER_SCRIPTS) rerun.add(script);
-      for (const step of steps) if (suiteFileOf(step.script) && reaches(step.script, path)) rerun.add(step.script);
-      continue;
-    }
-    for (const script of all) rerun.add(script);
-  }
-  return rerun;
-}
 
 export const LOWER_STEPS: readonly GateStep[] = [...UNIT_STEPS, ...INTEGRATION_STEPS, ...LAYER_STEPS];
 
@@ -234,10 +344,16 @@ export function vmSuiteRefusal(script: string, commit: string, gates: PushedGate
   if (!RELEASE_STEPS.some((step) => step.script === script)) return undefined;
   const suite = shortName(script);
   if (uncommitted.length > 0) return `${suite} is a VM suite and runs on a commit, and this checkout carries what is not committed: ${uncommitted.join(', ')}`;
-  const passed = checkedThrough(gates).map((step) => step.script);
-  const missing = LOWER_STEPS.filter((step) => !passed.includes(step.script));
+  const ran = [...checkedThrough(gates), ...failedThrough(gates)].map((step) => step.script);
+  const missing = LOWER_STEPS.filter((step) => !ran.includes(step.script));
   if (missing.length === 0) return undefined;
   return `${suite} is a VM suite, the top layer, and runs only once every layer below it passed on ${commit.slice(0, 12)}: ${missing.map((step) => step.name).join('; ')} have not. On main at this commit, run ${missing.map((step) => `npm run gate -- ${shortName(step.script)}`).join(', then ')}`;
+}
+
+export function lowerFailures(script: string, commit: string, gates: PushedGates): string | undefined {
+  const failed = failedThrough(gates).filter((step) => LOWER_STEPS.some((lower) => lower.script === step.script));
+  if (failed.length === 0) return undefined;
+  return `${shortName(script)} runs though ${failed.map((step) => step.script).join(', ')} failed on ${commit.slice(0, 12)}, so every failure is gathered in one run; the commit cannot ship or release until ${failed.length === 1 ? 'it passes' : 'they pass'}`;
 }
 
 export const CHECKS_STEP = 'test:checks-live';

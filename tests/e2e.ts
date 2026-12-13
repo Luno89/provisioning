@@ -1,5 +1,5 @@
 import { resolve } from 'node:path';
-import { E2E_STEPS } from './lib/gates.js';
+import { E2E_STEPS, failuresSaid } from './lib/gates.js';
 import { devStackProblem, git, minutesSince, runSteps } from './lib/gate-runs.js';
 import { e2eEnv } from './lib/e2e-env.js';
 
@@ -10,8 +10,9 @@ async function main(): Promise<void> {
   if (stack) throw new Error(stack);
   const commit = git(REPO, ['rev-parse', 'HEAD']);
   const started = Date.now();
-  const steps = runSteps(REPO, commit, E2E_STEPS, e2eEnv());
-  console.log(`\n✓ the e2e tier: ${steps.length} suites in ${minutesSince(started)} min against the dev stack`);
+  const ran = runSteps(REPO, commit, E2E_STEPS, e2eEnv());
+  if (ran.failed.length > 0) throw new Error(failuresSaid(ran.failed));
+  console.log(`\n✓ the e2e tier: ${ran.passed.length} suites in ${minutesSince(started)} min against the dev stack`);
 }
 
 main().catch((err: Error) => {

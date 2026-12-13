@@ -1,7 +1,8 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { hostContainers } from './lib/dead-states.js';
 import { resolve } from 'node:path';
-import { checkedThrough, HOTFIX, HOTFIX_STEPS, nextVersion, RELEASE_STEPS, roundEntriesOf, roundsOf, roundsSaid, shippedThrough, signingKeyProblem, stillToRun, tagMessage, type StepPassed } from './lib/gates.js';
+import { checkedThrough, failuresSaid, HOTFIX, HOTFIX_STEPS, nextVersion, passedUnchanged, RELEASE_STEPS, roundEntriesOf, roundsOf, roundsSaid, scopeSaid, shippedThrough, shortName, signingKeyProblem, stillToRun, tagMessage, type StepFailed, type StepPassed } from './lib/gates.js';
+import { releasePlanSince } from './lib/gate-since.js';
 import { availableMemoryMB } from './lib/vm-rounds.js';
 import { buildAppImage, changedNow, commitLedger, git, githubSlug, minutesSince, reportSlower, pushedGates, readIfThere, readRecord, releaseKey, runRounds, runSteps, signersAt, signTag, tagSignatureProblem, updateRoot, verifyPublished, waitForRelease, writeRecord } from './lib/gate-runs.js';
 
@@ -26,10 +27,16 @@ async function main(): Promise<void> {
     RELEASE_LIVE_PREVIOUS: previous,
   };
 
-  const runChecks = async (): Promise<{ checked: StepPassed[]; failed: string[] }> => {
-    const already = checkedThrough(gates);
+  const runChecks = async (): Promise<{ checked: StepPassed[]; failed: StepFailed[] }> => {
+    const passedOnCommit = checkedThrough(gates);
+    const scopes = releasePlanSince(REPO, commit);
+    console.log('  what each release step runs, from the nearest commit it passed on; a failure is never carried');
+    for (const step of RELEASE_STEPS) if (!passedOnCommit.some((passed) => passed.script === step.script)) console.log(`    ${shortName(step.script)}: ${scopeSaid(scopes[step.script]!)}`);
+    const unchanged = passedUnchanged(RELEASE_STEPS, scopes, passedOnCommit, new Date().toISOString());
+    const already = [...passedOnCommit, ...unchanged];
+    if (unchanged.length) writeRecord(REPO, { ...record, checked: already });
     const left = stillToRun(RELEASE_STEPS, already);
-    if (already.length) console.log(`  already passed for ${commit.slice(0, 12)}: ${already.map((step) => step.script.replace(/^test:/, '')).join(', ')}`);
+    if (passedOnCommit.length) console.log(`  already passed for ${commit.slice(0, 12)}: ${passedOnCommit.map((step) => shortName(step.script)).join(', ')}`);
     if (left.length === 0) return { checked: already, failed: [] };
     const image = await buildAppImage(REPO, commit, (line) => console.log(`  ${line}`));
     await hostContainers.tag(image, 'nowrinkles/app:dev');
@@ -38,23 +45,26 @@ async function main(): Promise<void> {
     const rounds = roundsOf(roundEntriesOf(left), available);
     console.log(`  ${available} MB free: ${rounds.length} round${rounds.length === 1 ? '' : 's'}: ${roundsSaid(rounds)}`);
     const results = await runRounds(REPO, commit, rounds, env);
-    const passed = results.filter((result) => result.passed).map((result) => ({ name: result.step.name, script: result.step.script, minutes: result.minutes }));
+    const passed = results.filter((result) => result.passed).map((result) => ({ name: result.step.name, script: result.step.script, minutes: result.minutes, at: new Date().toISOString(), scope: scopes[result.step.script] }));
     const checked = [...already, ...passed];
-    writeRecord(REPO, { ...record, checked });
+    const failed: StepFailed[] = results.filter((result) => !result.passed).map((result) => ({ name: result.step.name, script: result.step.script, at: new Date().toISOString(), why: [result.notRun === undefined ? `failed; its run is kept in ${result.log}` : `not run: ${result.notRun}`] }));
+    const failedBefore = (readRecord(REPO, commit)?.failed ?? []).filter((one) => !results.some((result) => result.step.script === one.script));
+    writeRecord(REPO, { ...record, checked, ...(failed.length + failedBefore.length > 0 ? { failed: [...failedBefore, ...failed] } : {}) });
     console.log('\n| Step | Result | Minutes |\n|---|---|---|');
     for (const step of RELEASE_STEPS) {
       const result = results.find((one) => one.step.script === step.script);
-      console.log(`| ${step.name} | ${result ? (result.passed ? 'passed' : result.notRun === undefined ? 'failed' : `not run: ${result.notRun}`) : 'passed before'} | ${result?.minutes ?? '—'} |`);
+      const kept = unchanged.find((one) => one.script === step.script)?.scope;
+      console.log(`| ${step.name} | ${result ? (result.passed ? 'passed' : result.notRun === undefined ? 'failed' : `not run: ${result.notRun}`) : kept ? scopeSaid(kept) : 'passed before'} | ${result?.minutes ?? '—'} |`);
     }
     reportSlower(REPO, commit);
-    return { checked, failed: results.filter((result) => !result.passed).map((result) => `${result.step.name} (${result.log})`) };
+    return { checked, failed };
   };
 
   if (CHECKING) {
     console.log(`check ${commit.slice(0, 12)} against every release step, in rounds by free memory, carrying on past a failure; nothing is tagged.`);
     const started = Date.now();
     const { failed } = await runChecks();
-    if (failed.length) throw new Error(`${failed.length} release step${failed.length === 1 ? '' : 's'} failed:\n  ${failed.join('\n  ')}`);
+    if (failed.length) throw new Error(`${commit.slice(0, 12)} does not release:\n${failuresSaid(failed)}`);
     console.log(`\n✓ every release step passed for ${commit.slice(0, 12)} in ${minutesSince(started)} min; \`npm run release\` on it (or a ledger commit on top) goes straight to signing`);
     return;
   }
@@ -80,10 +90,12 @@ async function main(): Promise<void> {
   let steps: StepPassed[];
   if (HOTFIXING) {
     await buildAppImage(REPO, commit, (line) => console.log(`  ${line}`));
-    steps = runSteps(REPO, commit, HOTFIX_STEPS, {});
+    const ran = runSteps(REPO, commit, HOTFIX_STEPS, {});
+    if (ran.failed.length > 0) throw new Error(`nothing is tagged:\n${failuresSaid(ran.failed)}`);
+    steps = ran.passed;
   } else {
     const { checked, failed } = await runChecks();
-    if (failed.length) throw new Error(`${failed.length} release step${failed.length === 1 ? '' : 's'} failed, so nothing is tagged; the ones that passed are kept for this commit:\n  ${failed.join('\n  ')}`);
+    if (failed.length) throw new Error(`nothing is tagged; the steps that passed are kept for this commit, and the next run reruns what failed and what the fixes reach:\n${failuresSaid(failed)}`);
     await buildAppImage(REPO, commit, (line) => console.log(`  ${line}`));
     steps = RELEASE_STEPS.map((step) => checked.find((passed) => passed.script === step.script)!);
   }

@@ -87,6 +87,9 @@ export function foldStaged(staged: string, store: string, graph: Graph, now: Rea
   return folded;
 }
 
+export const foldStagedIn = (root: string, graph: Graph = judgingGraph(root), now: Readonly<Record<string, string>> = fileHashes(root, HASHED_PATHS)): Folded =>
+  foldStaged(STAGED, proofStore(root), graph, now);
+
 export function evidenceIn(root: string, graph: Graph, say: (line: string) => void): Evidence {
   const git = (args: readonly string[]): string => execFileSync('git', args, { cwd: root, encoding: 'utf8', maxBuffer: 512 * 1024 * 1024 });
   const evidence = join(root, 'tests', 'coupling', 'evidence.json');
@@ -94,7 +97,7 @@ export function evidenceIn(root: string, graph: Graph, say: (line: string) => vo
 
   const now = fileHashes(root, HASHED_PATHS);
   const store = proofStore(root);
-  const folded = foldStaged(STAGED, store, graph, now);
+  const folded = foldStagedIn(root, graph, now);
   if (folded.going.length > 0) say(`${folded.going.length} runs still going, judged once they end: ${folded.going.join(', ')}`);
   if (folded.unfinished.length > 0) say(`${folded.unfinished.length} test files their run never said passed or failed (the run was stopped), kept as not passed: ${folded.unfinished.join(', ')}`);
   const kept = proofsIn(store);

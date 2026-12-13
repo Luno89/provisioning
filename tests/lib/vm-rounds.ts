@@ -69,7 +69,7 @@ async function main(): Promise<void> {
 
   for (const signal of STOPS) process.on(signal, () => { runs.stopAll(signal); });
   const results = await runRounds(REPO, commit, rounds, {});
-  const passed = results.filter((result) => result.passed).map((result) => ({ name: result.step.name, script: result.step.script, minutes: result.minutes }));
+  const passed = results.filter((result) => result.passed).map((result) => ({ name: result.step.name, script: result.step.script, minutes: result.minutes, at: new Date().toISOString() }));
   if (passed.length > 0) {
     const code = codeCommitOf(REPO, commit);
     const record = readRecord(REPO, code) ?? { commit: code };

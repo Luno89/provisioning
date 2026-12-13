@@ -4,7 +4,9 @@ import { join, relative } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { thisRun } from '../tiers/run-stamp.js';
 import { projectOfTest, type Setup } from '../tiers/projects.js';
-import { gatherEnv, ROOT } from './artifacts.js';
+import { gatherEnv, HASHED_PATHS, ROOT } from './artifacts.js';
+import { fileHashes, filesToRerun, testsToRerun, type Change, type FilesToRerun } from './impact.js';
+import { builtGraph } from './repo-graph.js';
 import { STAGED } from './staged.js';
 import { providedIn, setupsFor } from './setups.js';
 import { workspaceOf, WORKSPACES, type Workspace } from './workspaces.js';
@@ -33,6 +35,11 @@ const workspaceOfTest = (test: string): Workspace | undefined => (REPO_TESTS.tes
 
 export const testFilesIn = (hashes: Readonly<Record<string, string>>): string[] =>
   Object.keys(hashes).filter((file) => TEST_FILE.test(file) && workspaceOfTest(file) !== undefined);
+
+export function plannedRerun(change: Change): FilesToRerun {
+  const tests = testFilesIn(fileHashes(ROOT, HASHED_PATHS));
+  return filesToRerun(testsToRerun(builtGraph(ROOT, WORKSPACES, { withinFiles: true, fromTests: true }).graph, change, tests), tests.length);
+}
 
 export async function runKeepingProofs(tests: readonly string[], changed: ReadonlySet<string>): Promise<boolean> {
   let passed = true;

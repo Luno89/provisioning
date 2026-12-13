@@ -6,9 +6,12 @@ export const NOT_ON_AN_INSTANCE: Readonly<Record<string, string>> = {
 
 export const shipChecks = (): string[] => MECHANICS_CHECKS().map((scenario) => scenario.id).filter((id) => !(id in NOT_ON_AN_INSTANCE));
 
+export const MEASURED_STACK: Readonly<Record<string, string>> = { COUPLING_LIVE: '1' };
+
 export function e2eEnv(): Record<string, string> {
   return {
     CHECKS_LIVE_SCENARIOS: shipChecks().join(','),
     CHECKS_LIVE_TOGETHER: '3',
+    ...MEASURED_STACK,
   };
 }

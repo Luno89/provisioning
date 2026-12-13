@@ -1100,4 +1100,24 @@ export const DECISIONS: Decision[] = [
     ],
     reading: 'ovh-live, which holds the fake OVHcloud to the real Public Cloud for an instance\'s backups into the person\'s own OVHcloud, is on neither ship\'s nor the release\'s gate list: it is run by hand when that code changes, with its keys in the environment of whoever runs it, and LAST-PASSED shows when it last passed. It is the one live suite outside the gate lists.',
   },
+  {
+    id: 'gates-run-what-a-change-reaches',
+    subject: 'What ship and the release run on a commit',
+    terms: ['run the tests that afect it', 'whatever suite was covering the code'],
+    words: [
+      { at: '2026-12-13T02:16', text: "in general I think if the full ship passed already that day, we don't need to run the whole thing again when trying to release, if we can just run whatever suite was covering the code that changes we should do that, same with release if we can" },
+      { at: '2026-12-13T19:37', text: 'we need to get rid of the commit rules runs a whole 45 min suite, it just needs to run the tests that afect it' },
+      { at: '2026-12-13T19:40', text: 'and that you fix them all once and then run only the affected suites?' },
+    ],
+    reading: 'Each ship and release step is measured from the nearest ancestor on which that step passed, in full or by what reached it; a step whose last run failed, or that no ancestor passed, runs in full and says why. The cheap tier and the coupling rules take the whole checkout every time; the gather runs the tier test files the coupler\'s plan reaches; a live or VM suite runs when its own files changed or its kept proof ran the changed code, and in full while it keeps no proof. Ship\'s live suites run on a dev stack started measuring (COUPLING_LIVE=1), so each pass keeps a proof of what it ran (decided by Claude 2026-12-13 for the owner\'s review); the VM suites keep none yet and run in full. A commit ships on its own ship record.',
+  },
+  {
+    id: 'gates-carry-on-past-failure',
+    subject: 'Whether a gate run stops at its first failure',
+    terms: ['batch fixes', 'continue on fialure'],
+    words: [
+      { at: '2026-12-13T19:38', text: 'an yes for gods sake batch fixes, and the tests should continue on fialure so that you can gather all the failures and fix them all once' },
+    ],
+    reading: 'Ship, the release and npm run gate run every step after one fails, live and VM suites included, and end with one list of every failure (the step, its tests, why) and a non-zero exit; the commit ships or releases only once every step passed. A run stops early only where a failure leaves every later step meaningless (the pinned binaries not fetched, no dev stack for the live suites), and says so.',
+  },
 ];
