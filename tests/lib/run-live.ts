@@ -7,7 +7,7 @@ import { DISK_TESTS, vmFolderOf } from '@koala/environments';
 import { fileURLToPath } from 'node:url';
 import { FAILURES_FILE, ledgerCheckout, withFailure, type Failures } from './audits.js';
 import { changedNow, git, pushedGates } from './gate-runs.js';
-import { vmSuiteRefusal } from './gates.js';
+import { lowerFailures, vmSuiteRefusal } from './gates.js';
 import { startWorld } from '@koala/environments/testing';
 import { afterMeasuredSuite, beforeMeasuredSuite } from '../coupling/live.js';
 import { holdLiveRun } from '../tiers/live-hold.js';
@@ -66,11 +66,14 @@ const TSX = fileURLToPath(new URL('../../node_modules/tsx/dist/cli.mjs', import.
 async function main(script: string): Promise<void> {
   const repo = fileURLToPath(new URL('../..', import.meta.url));
   const commit = git(repo, ['rev-parse', 'HEAD']);
-  const refused = vmSuiteRefusal(`test:${script}`, commit, pushedGates(repo, commit), changedNow(repo));
+  const gates = pushedGates(repo, commit);
+  const refused = vmSuiteRefusal(`test:${script}`, commit, gates, changedNow(repo));
   if (refused) {
     console.error(refused);
     process.exit(1);
   }
+  const lowerFailed = lowerFailures(`test:${script}`, commit, gates);
+  if (lowerFailed) console.log(lowerFailed);
   const letMainMove = await holdLiveRun(process.env);
   const kept = process.argv.includes('--keep');
   const measured = process.env.COUPLING_LIVE === '1';

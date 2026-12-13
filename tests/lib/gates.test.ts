@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { A_DAY_MS, argsOfStep, passedUnchanged, scopesOf, releaseBase, scopeSaid, scopesSince, shipBase, shippedThrough, shipPassed, shortName, type GateRecord, type Placing, type StepScope, GATED_STEPS, vmSuiteRefusal, checksToRun, E2E_STEPS, unmetNeeds, shipPlan, shipRun, stepFailed, changedBesidesLedger, HOTFIX_STEPS, productionVulnerabilities, takeNowLines, judgeVulnerabilities, compareVersions, fixOf, waitingLines, ignoredRefusal, leaksRefusal, NO_COMMIT, nextVersion, pushedRange, onlyLedger, pushRefusal, RELEASE_SIGNERS, RELEASE_STEPS, SHIP_STEPS, checkedThrough, stillToRun, roundsOf, roundEntriesOf, roundsSaid, nextInWorld, WORLD_A, installerSigners, signerFingerprints, signingKeyProblem, TAG_SIGNATURE, tagMessage, unsignedTagRefusal } from './gates.js';
+import { argsOfStep, failedDuring, failedThrough, ranInOrder, failuresSaid, lowerFailures, passedUnchanged, scopeOfStep, scopeSaid, shortName, stepBases, stoppedBy, type GateStep, type StepPassed, type StepPlacing, type StepScope, type SuitePlacing, GATED_STEPS, vmSuiteRefusal, checksToRun, E2E_STEPS, unmetNeeds, shipPlan, shipRun, stepFailed, changedBesidesLedger, HOTFIX_STEPS, productionVulnerabilities, takeNowLines, judgeVulnerabilities, compareVersions, fixOf, waitingLines, ignoredRefusal, leaksRefusal, NO_COMMIT, nextVersion, pushedRange, onlyLedger, pushRefusal, RELEASE_SIGNERS, RELEASE_STEPS, SHIP_STEPS, checkedThrough, stillToRun, roundsOf, roundEntriesOf, roundsSaid, nextInWorld, WORLD_A, installerSigners, signerFingerprints, signingKeyProblem, TAG_SIGNATURE, tagMessage, unsignedTagRefusal } from './gates.js';
 import { mergeChecked, VM_SUITES, vmStepsToRun } from './vm-rounds.js';
 import { KOALA_MACHINE_MB } from './lab-root.js';
 
@@ -407,6 +407,53 @@ describe('the order ship runs its steps in', () => {
     expect(stepFailed({ name: 'lint', script: 'lint' }, 2.5)).toBe('this commit failed its test step lint after 2.5 min (npm run lint); the dev stack is not what failed');
   });
 
+  it('carries on past a failed step and ends with one list of every failure, each step with the tests and why it failed', () => {
+    const failed = [
+      { name: 'lint', script: 'lint', at: 'x', why: [] },
+      { name: 'v1 in a browser', script: 'test:v1-live', at: 'x', why: ['tests/v1-live.ts: the wizard never offered vLLM', 'its run is kept in tests/.vm-logs/v1'] },
+    ];
+    expect(failuresSaid(failed)).toBe([
+      '2 steps failed; each is still to pass before this commit ships:',
+      '  ✗ lint (npm run lint): see its output above',
+      '  ✗ v1 in a browser (npm run test:v1-live):',
+      '      tests/v1-live.ts: the wizard never offered vLLM',
+      '      its run is kept in tests/.vm-logs/v1',
+    ].join('\n'));
+  });
+
+  it('runs every step after one fails, and none after one whose failure leaves the rest meaningless', () => {
+    const steps = SHIP_STEPS.slice(0, 3);
+    const ran: string[] = [];
+    const outcome = (failing: string) => (step: GateStep) => {
+      ran.push(step.script);
+      return step.script === failing ? { failed: { name: step.name, script: step.script, at: 'x', why: ['broke'] } } : { passed: { name: step.name, script: step.script, minutes: 1 } };
+    };
+    const carried = ranInOrder(steps, outcome('test:unit'));
+    expect(ran).toEqual(['setup:binaries', 'test:unit', 'lint']);
+    expect(carried).toEqual({ passed: [steps[0], steps[2]].map((step) => ({ name: step!.name, script: step!.script, minutes: 1 })), failed: [{ name: steps[1]!.name, script: 'test:unit', at: 'x', why: ['broke'] }] });
+    ran.length = 0;
+    const stopped = ranInOrder(steps, outcome('setup:binaries'));
+    expect(ran).toEqual(['setup:binaries']);
+    expect(stopped.stopped).toBe(stoppedBy(steps[0]!));
+  });
+
+  it('names a failed step\'s tests by the failures the step recorded while it ran, each with why', () => {
+    const before = { 'tests/v1-live.ts': [{ at: '2026-12-12T01:00:00.000Z', why: 'an old one' }] };
+    const after = {
+      'tests/v1-live.ts': [...before['tests/v1-live.ts'], { at: '2026-12-13T01:00:00.000Z', why: 'failed: the wizard never offered vLLM' }],
+      'apps/backend/src/a.integration.test.ts': [{ at: '2026-12-13T01:00:00.000Z' }],
+    };
+    expect(failedDuring(before, after)).toEqual(['tests/v1-live.ts: failed: the wizard never offered vLLM', 'apps/backend/src/a.integration.test.ts: failed']);
+    expect(failedDuring(after, after)).toEqual([]);
+  });
+
+  it('stops a run early only when a failed step leaves every later one meaningless, saying so', () => {
+    const binaries = SHIP_STEPS.find((step) => step.script === 'setup:binaries')!;
+    expect(binaries.stopsRun).toBe('every later step runs the pinned binaries it fetches');
+    expect(SHIP_STEPS.filter((step) => step.stopsRun).map((step) => step.script)).toEqual(['setup:binaries']);
+    expect(stoppedBy(binaries)).toBe('the pinned binaries, fetched and checked failed, and every later step runs the pinned binaries it fetches, so the run stops here');
+  });
+
   it('counts every ship step either a tier or a live suite, the live suites last', () => {
     const plan = shipPlan(SHIP_STEPS, undefined);
     expect([...plan.tiers, ...plan.live]).toEqual(SHIP_STEPS);
@@ -457,71 +504,79 @@ describe('a VM suite, the top layer, starting only once every layer below it pas
       'root-metrics-live is a VM suite and runs on a commit, and this checkout carries what is not committed: tests/lib/lab-root.ts');
   });
 
+  it('runs once every lower step has run on the commit, saying which failed, so one run gathers every failure; only a lower step never run refuses it', () => {
+    const failed = [{ name: lower[3]!.script, script: lower[3]!.script, at: '2026-12-13T01:00:00.000Z', why: ['apps/backend/src/a.integration.test.ts > saves: expected 1 to be 2'] }];
+    const ran = { record: { commit: C, checked: [...lower.slice(0, 3), lower[4]!], failed }, onlyLedgerSinceParent: false };
+    expect(vmSuiteRefusal('test:mesh-live', C, ran, [])).toBeUndefined();
+    expect(lowerFailures('test:mesh-live', C, ran)).toBe('mesh-live runs though test:integration:coupled failed on 4f1c2a9e0b7d, so every failure is gathered in one run; the commit cannot ship or release until it passes');
+    expect(lowerFailures('test:mesh-live', C, gates(lower))).toBeUndefined();
+    expect(vmSuiteRefusal('test:mesh-live', C, { record: { commit: C, checked: lower.slice(0, 3), failed }, onlyLedgerSinceParent: false }, [])).toMatch(/the coupling rules, over the unit and integration tiers have not/);
+  });
+
+  it('forgets a lower step\'s failure once it passed on the commit', () => {
+    const failed = [{ name: 'lint', script: 'lint', at: '2026-12-13T01:00:00.000Z', why: [] }];
+    expect(failedThrough({ record: { commit: C, checked: lower, failed }, onlyLedgerSinceParent: false })).toEqual([]);
+    expect(failedThrough({ parent: { commit: 'p', failed }, onlyLedgerSinceParent: true })).toEqual(failed);
+  });
+
   it('holds every VM suite of the release to it', () => {
     for (const suite of VM_SUITES) expect(vmSuiteRefusal(`test:${suite.script}`, C, gates([]), [])).toBeDefined();
   });
 });
 
-describe('the full ship a commit stands on', () => {
-  const NOW = new Date('2026-12-13T02:00:00.000Z');
-  const full = (commit: string, at: string, over: Partial<GateRecord['shipped'] & object> = {}) => ({ commit, record: { commit, shipped: { at, steps: [], ...over } } });
+describe('the commit each step\'s pass is measured from', () => {
+  const step = (script: string, over: Partial<StepPassed> = {}): StepPassed => ({ name: script, script, minutes: 1, ...over });
+  const steps = SHIP_STEPS.filter((one) => ['test:integration:coupled', 'test:v1-live', 'test:browser-live'].includes(one.script));
 
-  it('is the nearest ancestor that passed a full ship within a day, the window of shipping once a day', () => {
-    expect(A_DAY_MS).toBe(24 * 60 * 60 * 1000);
-    expect(shipBase([{ commit: 'c1' }, full('c2', '2026-12-12T20:00:00.000Z'), full('c3', '2026-12-12T21:00:00.000Z')], NOW)).toEqual({ base: { commit: 'c2', at: '2026-12-12T20:00:00.000Z', passedAt: Object.fromEntries(SHIP_STEPS.map((step) => [step.script, '2026-12-12T20:00:00.000Z'])) } });
-    expect(shipBase([full('c1', '2026-12-12T02:00:00.000Z')], NOW)).toMatchObject({ base: { commit: 'c1' } });
+  it('is, for each step on its own, the nearest ancestor on which that step passed, in full or by what reached it', () => {
+    const ancestors = [
+      { commit: 'c1' },
+      { commit: 'c2', record: { commit: 'c2', checked: [step('test:integration:coupled', { at: '2026-12-13T01:00:00.000Z', scope: { ran: 'reaching', since: 'c4', files: 2, of: 9 } })] } },
+      { commit: 'c3', record: { commit: 'c3', checked: [step('test:v1-live', { at: '2026-12-12T20:00:00.000Z' }), step('test:integration:coupled', { at: '2026-12-12T19:00:00.000Z' })] } },
+    ];
+    expect(stepBases(steps, ancestors)).toEqual({
+      'test:integration:coupled': { base: { commit: 'c2', passedAt: '2026-12-13T01:00:00.000Z' } },
+      'test:v1-live': { base: { commit: 'c3', passedAt: '2026-12-12T20:00:00.000Z' } },
+      'test:browser-live': { none: 'no ancestor of this commit passed browser-live' },
+    });
   });
 
-  it('passes over a hotfix and a ship that itself stood on another, which are not a full ship', () => {
-    expect(shipBase([full('c1', '2026-12-12T23:00:00.000Z', { hotfix: true }), full('c2', '2026-12-12T22:00:00.000Z', { since: 'c3' }), full('c3', '2026-12-12T21:00:00.000Z')], NOW)).toMatchObject({ base: { commit: 'c3' } });
+  it('never carries a failure: a step whose nearest run failed runs in full, even when an older ancestor passed it', () => {
+    const failedOn = 'f'.repeat(40);
+    const ancestors = [
+      { commit: failedOn, record: { commit: failedOn, failed: [{ name: 'v1', script: 'test:v1-live', at: '2026-12-13T01:00:00.000Z', why: [] }] } },
+      { commit: 'c3', record: { commit: 'c3', checked: [step('test:v1-live', { at: '2026-12-12T20:00:00.000Z' })] } },
+    ];
+    expect(stepBases(steps, ancestors)['test:v1-live']).toEqual({ none: `v1-live failed on ${failedOn.slice(0, 12)}, its last run, and a failure is never carried` });
   });
 
-  it('is none when no ancestor passed a full ship, or the nearest one did so more than a day ago, saying which', () => {
-    expect(shipBase([{ commit: 'c1' }], NOW)).toEqual({ none: 'no ancestor of this commit passed a full ship' });
-    expect(shipBase([full('a'.repeat(40), '2026-12-12T01:59:59.000Z')], NOW)).toEqual({ none: `the last full ship, on ${'a'.repeat(12)} at 2026-12-12T01:59:59.000Z, is more than a day old` });
-  });
-});
-
-describe('the full release check a commit stands on', () => {
-  const NOW = new Date('2026-12-13T02:00:00.000Z');
-  const step = (script: string, at?: string, scope?: StepScope) => ({ name: script, script, minutes: 1, ...(at ? { at } : {}), ...(scope ? { scope } : {}) });
-  const all = (at: (index: number) => string | undefined) => RELEASE_STEPS.map((one, index) => step(one.script, at(index)));
-
-  it('is the nearest ancestor where every release step passed in full within a day, each passed at its own time', () => {
-    const checked = all((index) => `2026-12-12T1${index}:00:00.000Z`);
-    expect(releaseBase([{ commit: 'c1', record: { commit: 'c1', checked } }], NOW)).toEqual({ base: { commit: 'c1', at: '2026-12-12T10:00:00.000Z', passedAt: Object.fromEntries(checked.map((one) => [one.script, one.at])) } });
-  });
-
-  it('passes over an ancestor where a release step is missing, has no time, or did not run in full', () => {
-    const fine = all(() => '2026-12-12T20:00:00.000Z');
-    const missing = { commit: 'm', record: { commit: 'm', checked: fine.slice(1) } };
-    const untimed = { commit: 'u', record: { commit: 'u', checked: all((index) => (index === 0 ? undefined : '2026-12-12T20:00:00.000Z')) } };
-    const unchanged = { commit: 'n', record: { commit: 'n', checked: [step(RELEASE_STEPS[0]!.script, '2026-12-12T20:00:00.000Z', { ran: 'nothing', since: 'x', passedAt: '2026-12-12T19:00:00.000Z' }), ...fine.slice(1)] } };
-    expect(releaseBase([missing, untimed, unchanged, { commit: 'f', record: { commit: 'f', checked: fine } }], NOW)).toMatchObject({ base: { commit: 'f' } });
-  });
-
-  it('is none when the oldest pass of the nearest full release check is more than a day old', () => {
-    expect(releaseBase([{ commit: 'c'.repeat(40), record: { commit: 'c'.repeat(40), checked: all((index) => (index === 2 ? '2026-12-11T20:00:00.000Z' : '2026-12-12T20:00:00.000Z')) } }], NOW)).toEqual({ none: `the last full release check, on ${'c'.repeat(12)} at 2026-12-11T20:00:00.000Z, is more than a day old` });
-    expect(releaseBase([], NOW)).toEqual({ none: 'no ancestor of this commit passed every release step' });
+  it('takes a step a ship recorded without its own time as passed when that ship was', () => {
+    const ancestors = [{ commit: 'c1', record: { commit: 'c1', shipped: { at: '2026-12-12T22:00:00.000Z', steps: [step('test:browser-live')] } } }];
+    expect(stepBases(steps, ancestors)['test:browser-live']).toEqual({ base: { commit: 'c1', passedAt: '2026-12-12T22:00:00.000Z' } });
+    expect(stepBases(steps, [{ commit: 'c1', record: { commit: 'c1', checked: [step('test:browser-live')] } }])['test:browser-live']).toEqual({ base: { commit: 'c1', passedAt: undefined } });
   });
 });
 
-describe('what each step runs on a commit that stands on a full ship', () => {
+describe('what each step runs, from the commit its own pass is measured from', () => {
   const BASE = 'b'.repeat(40);
   const AT = '2026-12-12T20:00:00.000Z';
-  const base = { commit: BASE, at: AT, passedAt: Object.fromEntries(GATED_STEPS.map((step) => [step.script, AT])) };
+  const base = { commit: BASE, passedAt: AT };
   const measured = { imports: ['tests/v1-live.ts', 'tests/lib/v1-helper.ts'], proof: { ran: ['apps/backend/src/platform/store.ts', 'packages/engine-core/src/liveness.ts'] } };
   const unmeasured = { imports: ['tests/browser-live.ts'], proof: { none: 'it keeps no proof of what it runs' } };
-  const placing = (changed: string[], tiers: Placing['tiers'] = { full: false, files: 3, of: 1848 }): Placing => ({
-    base, changed, tiers,
-    suites: Object.fromEntries([...E2E_STEPS, ...RELEASE_STEPS].map((step) => [step.script, step.script === 'test:v1-live' ? measured : { ...unmeasured, imports: [`tests/${shortName(step.script)}.ts`] }])),
-  });
-  const scopes = (changed: string[], tiers?: Placing['tiers']) => scopesSince(GATED_STEPS, placing(changed, tiers));
+  const suites: Record<string, SuitePlacing> = Object.fromEntries([...E2E_STEPS, ...RELEASE_STEPS].map((step) => [step.script, step.script === 'test:v1-live' ? measured : { ...unmeasured, imports: [`tests/${shortName(step.script)}.ts`] }]));
+  const placing = (step: GateStep, changed: string[], tiers: StepPlacing['tiers']): StepPlacing => ({ base, changed, ...(tiers ? { tiers } : {}), ...(suites[step.script] ? { suite: suites[step.script] } : {}) });
+  const scopes = (changed: string[], tiers: StepPlacing['tiers'] = { full: false, files: 3, of: 1848 }) => Object.fromEntries(GATED_STEPS.map((step) => [step.script, scopeOfStep(step, placing(step, changed, tiers))]));
   const nothing: StepScope = { ran: 'nothing', since: BASE, passedAt: AT };
 
   it('runs the cheap tier and the coupling rules in full whatever changed, as each takes the whole checkout', () => {
     const found = scopes(['tests/last-passed.json']);
     for (const script of ['setup:binaries', 'test:unit', 'lint', 'test:coupling']) expect(found[script]).toEqual({ ran: 'full', because: `${shortName(script)} takes the whole checkout every time` });
+  });
+
+  it('runs a step in full when no ancestor passed it, saying so', () => {
+    const v1 = GATED_STEPS.find((step) => step.script === 'test:v1-live')!;
+    expect(scopeOfStep(v1, { none: 'no ancestor of this commit passed v1-live' })).toEqual({ ran: 'full', because: 'no ancestor of this commit passed v1-live' });
+    expect(scopeOfStep(GATED_STEPS.find((step) => step.script === 'lint')!, { none: 'no ancestor of this commit passed lint' })).toEqual({ ran: 'full', because: 'lint takes the whole checkout every time' });
   });
 
   it('runs the gather over only the test files the coupler\'s plan reaches, out of every tier test file, and records nothing to run when it reaches none', () => {
@@ -531,8 +586,8 @@ describe('what each step runs on a commit that stands on a full ship', () => {
 
   it('runs the whole gather when the coupler\'s plan cannot place the change, naming the file', () => {
     expect(scopes(['charts/koala/values.yaml'], { full: true, because: 'charts/koala/values.yaml, which every test may read' })['test:integration:coupled']).toEqual({ ran: 'full', because: 'charts/koala/values.yaml, which every test may read' });
-    const { tiers: _tiers, ...unplanned } = placing(['apps/backend/src/platform/store.ts']);
-    expect(scopesSince(GATED_STEPS, unplanned)['test:integration:coupled']).toEqual({ ran: 'full', because: 'the coupler made no plan of the tier test files the change reaches' });
+    const gather = GATED_STEPS.find((step) => step.script === 'test:integration:coupled')!;
+    expect(scopeOfStep(gather, placing(gather, ['apps/backend/src/platform/store.ts'], undefined))).toEqual({ ran: 'full', because: 'the coupler made no plan of the tier test files the change reaches' });
   });
 
   it('places nothing for the ledgers and notes', () => {
@@ -577,42 +632,28 @@ describe('what each step runs on a commit that stands on a full ship', () => {
     expect(argsOfStep(gather, undefined)).toBeUndefined();
   });
 
-  it('records each step nothing reaches as passed now, unless it passed on this commit already, and every step in full when there is no full ship to stand on', () => {
+  it('records each step nothing reaches as passed now, unless it passed on this commit already', () => {
     const found = scopes(['apps/backend/src/files/upload.ts']);
     const checked = [{ name: 'browser', script: 'test:browser-live', minutes: 3 }];
     expect(passedUnchanged(GATED_STEPS, found, checked, '2026-12-13T01:00:00.000Z').map((step) => [step.script, step.minutes, step.at, step.scope])).toEqual([
       ['test:v1-live', 0, '2026-12-13T01:00:00.000Z', nothing],
     ]);
-    expect(scopesOf({ scopes: found }, GATED_STEPS)).toBe(found);
-    expect(scopesOf({ none: 'no ancestor of this commit passed a full ship' }, SHIP_STEPS.slice(0, 1))).toEqual({ 'setup:binaries': { ran: 'full', because: 'no ancestor of this commit passed a full ship' } });
   });
 
   it('says each decision in one line', () => {
     expect(scopeSaid({ ran: 'full', because: 'lint takes the whole checkout every time' })).toBe('ran in full: lint takes the whole checkout every time');
     expect(scopeSaid({ ran: 'reaching', since: BASE, files: 3, of: 1848 })).toBe(`ran 3 of 1848 files reaching the change since ${BASE.slice(0, 12)}`);
     expect(scopeSaid(nothing)).toBe(`nothing it covers changed since ${BASE.slice(0, 12)}, passed there at ${AT}`);
-  });
-
-  it('records a ship as standing on its full ship only when some step did not run in full', () => {
-    const step = (script: string, scope?: StepScope) => ({ name: script, script, minutes: 1, ...(scope ? { scope } : {}) });
-    expect(shipPassed([step('lint'), step('test:v1-live', nothing)], AT, BASE)).toEqual({ at: AT, steps: [step('lint'), step('test:v1-live', nothing)], since: BASE });
-    expect(shipPassed([step('lint', { ran: 'full', because: 'x' })], AT, BASE)).toEqual({ at: AT, steps: [step('lint', { ran: 'full', because: 'x' })] });
-    expect(shipPassed([step('lint')], AT, undefined)).toEqual({ at: AT, steps: [step('lint')] });
+    expect(scopeSaid({ ran: 'nothing', since: BASE })).toBe(`nothing it covers changed since ${BASE.slice(0, 12)}, where it passed`);
   });
 });
 
-describe('a commit shipped on the full ship it stands on', () => {
-  const standing = { at: '2026-12-13T01:00:00.000Z', steps: [], since: 'b' };
+describe('a commit shipped by what reached each step', () => {
+  const incremental = { at: '2026-12-13T01:00:00.000Z', steps: [{ name: 'v1', script: 'test:v1-live', minutes: 0, scope: { ran: 'nothing', since: 'b', passedAt: 'x' } as StepScope }] };
 
-  it('lets main take it while the full ship it names is still recorded', () => {
-    expect(shippedThrough({ record: { commit: 'c', shipped: standing }, base: { commit: 'b', shipped }, onlyLedgerSinceParent: false })).toEqual(standing);
-    expect(pushRefusal('refs/heads/main', { record: { commit: 'c', shipped: standing }, base: { commit: 'b', shipped }, onlyLedgerSinceParent: false })).toBeUndefined();
-  });
-
-  it('refuses it when nothing vouches for the ship it names: no record of it, or one that is not a full ship', () => {
-    expect(pushRefusal('refs/heads/main', { record: { commit: 'c', shipped: standing }, onlyLedgerSinceParent: false })).toMatch(/npm run ship/);
-    expect(pushRefusal('refs/heads/main', { record: { commit: 'c', shipped: standing }, base: { commit: 'b', shipped: { ...shipped, hotfix: true } }, onlyLedgerSinceParent: false })).toMatch(/npm run ship/);
-    expect(pushRefusal('refs/heads/main', { record: { commit: 'c', shipped: standing }, base: { commit: 'b' }, onlyLedgerSinceParent: false })).toMatch(/npm run ship/);
+  it('lets main take it on its own ship record, as a ship that ran every step', () => {
+    expect(pushRefusal('refs/heads/main', { record: { commit: 'c', shipped: incremental }, onlyLedgerSinceParent: false })).toBeUndefined();
+    expect(pushRefusal('refs/heads/main', { record: { commit: 'c', checked: incremental.steps }, onlyLedgerSinceParent: false })).toMatch(/npm run ship/);
   });
 
   it('starts a VM suite on the lower steps ship recorded for it, whichever way each was decided', () => {

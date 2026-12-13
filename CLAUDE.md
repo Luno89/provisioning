@@ -328,6 +328,11 @@ Owner, 2026-10-23: "all those checks need to run before it gets to main". Plan: 
 - **Ship** is how `main` is pushed: typecheck, the unit tier, lint, the integration tier, the coupling rules, then the live suites,
   from a fresh dev stack, on a clean checkout of `main`. The mechanics checks fail whenever a check fails (owner, 2026-11-06). Claude runs it (`npx tsx tests/ship.ts --no-push`) whenever it has not passed in a day and pushes only on the owner's say (owner, 2026-12-01: "if we haven't run it in a day we need to"). Known vulnerabilities are
   listed, never a block (owner, 2026-11-09: "thats a guideline it shouldn't block anything").
+- **Each step runs only what a change reaches** since the nearest commit that step passed on (owner, 2026-12-13: "it just needs to
+  run the tests that afect it"); a step whose last run failed, or that no ancestor passed, runs in full, and a suite runs in full
+  until it keeps a proof of what it ran.
+- **A gate run carries on past a failure** and ends with every failure in one list (owner, 2026-12-13: "the tests should continue on
+  fialure so that you can gather all the failures and fix them all once"); it stops early only where the rest would mean nothing.
 - **A release** runs the VM suites and the release rehearsal on a shipped commit, then signs the tag. GitHub builds, attests and
   publishes the image; nothing from GitHub runs on root, and no CI repeats ship (owner, 2026-10-24).
 - The pre-push hook refuses `main` without a ship record and a tag Koala did not sign.

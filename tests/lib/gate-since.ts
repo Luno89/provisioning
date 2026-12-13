@@ -5,11 +5,9 @@ import { proofStore } from '../coupling/artifacts.js';
 import { proofsIn } from '../coupling/proof-store.js';
 import type { KeptProof } from '../coupling/proofs.js';
 import { codeCommitOf, git, readRecord } from './gate-runs.js';
-import { RELEASE_STEPS, releaseBase, scopesSince, SHIP_STEPS, shipBase, suiteFileOf, type Ancestor, type Base, type BaseFound, type GateStep, type Placing, type StepScope, type SuitePlacing } from './gates.js';
+import { isWhole, RELEASE_STEPS, scopeOfStep, SHIP_STEPS, stepBases, suiteFileOf, type Ancestor, type GateStep, type StepPlacing, type StepScope, type SuitePlacing } from './gates.js';
 
-export type TierPlanner = (base: string) => NonNullable<Placing['tiers']>;
-
-export type PlanSince = { none: string } | { base: Base; scopes: Record<string, StepScope> };
+export type TierPlanner = (base: string) => NonNullable<StepPlacing['tiers']>;
 
 const TESTS_CONFIG = 'tests/tsconfig.json';
 
@@ -67,28 +65,37 @@ function proofAt(suite: string, proofs: readonly KeptProof[], blobs: ReadonlyMap
 
 const GATHERING_SCRIPT = 'test:integration:coupled';
 
-function planned(repo: string, commit: string, steps: readonly GateStep[], found: BaseFound, tierPlan: TierPlanner | undefined): PlanSince {
-  if ('none' in found) return found;
-  const base = found.base;
-  const changed = git(repo, ['diff', '--name-only', '--no-renames', base.commit, commit]).split('\n').filter(Boolean);
+function planned(repo: string, commit: string, steps: readonly GateStep[], tierPlan: TierPlanner | undefined): Record<string, StepScope> {
+  const bases = stepBases(steps, ancestorsOf(repo, codeCommitOf(repo, commit)));
   const proofs = proofsIn(proofStore(repo));
-  const blobs = blobsAt(repo, base.commit);
-  const suites: Record<string, SuitePlacing> = {};
+  const changedSince = new Map<string, string[]>();
+  const blobsSince = new Map<string, Map<string, string>>();
+  const changed = (base: string): string[] => {
+    if (!changedSince.has(base)) changedSince.set(base, git(repo, ['diff', '--name-only', '--no-renames', base, commit]).split('\n').filter(Boolean));
+    return changedSince.get(base)!;
+  };
+  const blobs = (base: string): Map<string, string> => {
+    if (!blobsSince.has(base)) blobsSince.set(base, blobsAt(repo, base));
+    return blobsSince.get(base)!;
+  };
+  const scopes: Record<string, StepScope> = {};
   for (const step of steps) {
+    const found = bases[step.script]!;
+    if (isWhole(step) || 'none' in found) {
+      scopes[step.script] = scopeOfStep(step, 'none' in found ? found : { base: found.base, changed: [] });
+      continue;
+    }
+    const base = found.base;
     const file = suiteFileOf(step.script);
-    if (file === undefined) continue;
-    suites[step.script] = { imports: importsOf(repo, file), proof: proofAt(file, proofs, blobs, base.commit) };
+    const suite: SuitePlacing | undefined = file === undefined ? undefined : { imports: importsOf(repo, file), proof: proofAt(file, proofs, blobs(base.commit), base.commit) };
+    const tiers = tierPlan && step.script === GATHERING_SCRIPT ? tierPlan(base.commit) : undefined;
+    scopes[step.script] = scopeOfStep(step, { base, changed: changed(base.commit), ...(tiers ? { tiers } : {}), ...(suite ? { suite } : {}) });
   }
-  const tiers = tierPlan && steps.some((step) => step.script === GATHERING_SCRIPT) ? tierPlan(base.commit) : undefined;
-  return { base, scopes: scopesSince(steps, { base, changed, suites, ...(tiers ? { tiers } : {}) }) };
+  return scopes;
 }
 
-export function shipPlanSince(repo: string, commit: string, now: Date, tierPlan: TierPlanner): PlanSince {
-  const code = codeCommitOf(repo, commit);
-  return planned(repo, commit, SHIP_STEPS, shipBase(ancestorsOf(repo, code), now), tierPlan);
-}
+export const shipPlanSince = (repo: string, commit: string, tierPlan: TierPlanner): Record<string, StepScope> =>
+  planned(repo, commit, SHIP_STEPS, tierPlan);
 
-export function releasePlanSince(repo: string, commit: string, now: Date): PlanSince {
-  const code = codeCommitOf(repo, commit);
-  return planned(repo, commit, RELEASE_STEPS, releaseBase(ancestorsOf(repo, code), now), undefined);
-}
+export const releasePlanSince = (repo: string, commit: string): Record<string, StepScope> =>
+  planned(repo, commit, RELEASE_STEPS, undefined);

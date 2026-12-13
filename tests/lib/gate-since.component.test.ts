@@ -9,12 +9,12 @@ import type { KeptProof } from '../coupling/proofs.js';
 import { freshPlaces } from './fresh-places.js';
 import { pushedGates, writeRecord } from './gate-runs.js';
 import { importsOf, releasePlanSince, shipPlanSince } from './gate-since.js';
-import { GATED_STEPS, pushRefusal, RELEASE_STEPS, shipPassed, suiteFileOf, type Placing, type StepPassed } from './gates.js';
+import { GATED_STEPS, pushRefusal, suiteFileOf, type StepPassed, type StepPlacing } from './gates.js';
 
 const aPlace = freshPlaces('gate-since-');
 const NOW = new Date('2026-12-13T02:00:00.000Z');
 const SHIPPED_AT = '2026-12-12T23:00:00.000Z';
-const TIERS: Placing['tiers'] = { full: false, files: 2, of: 5 };
+const TIERS: NonNullable<StepPlacing['tiers']> = { full: false, files: 2, of: 5 };
 
 function aRepo() {
   const repo = aPlace();
@@ -45,56 +45,71 @@ function aRepo() {
     'apps/frontend/src/App.tsx': 'export const App = () => null;\n',
     'charts/koala/values.yaml': 'a: 1\n',
   }, 'base');
-  writeRecord(repo, { commit: base, shipped: { at: SHIPPED_AT, steps: [] } });
+  writeRecord(repo, { commit: base, checked: GATED_STEPS.map((step) => ({ name: step.name, script: step.script, minutes: 1, at: SHIPPED_AT })) });
   const blob = (at: string, path: string) => git('rev-parse', `${at}:${path}`);
   const proof = (over: Partial<KeptProof>): KeptProof => ({ test: 'tests/v1-live.ts', at: SHIPPED_AT, passed: true, layer: 'vm', files: {}, ran: { 'apps/backend/src/ran.ts': blob(base, 'apps/backend/src/ran.ts') }, versions: {}, links: [], units: [], ...over });
   return { repo, git, commit, base, blob, proof };
 }
 
-const plan = (repo: string, commit: string, planned: string[] = []) => shipPlanSince(repo, commit, NOW, (base) => { planned.push(base); return TIERS; });
+const plan = (repo: string, commit: string, planned: string[] = []) => shipPlanSince(repo, commit, (base) => { planned.push(base); return TIERS; });
 
-describe('what ship runs on a commit standing on a full ship of the same day', () => {
-  it('runs the gather over what the coupler\'s plan reaches since the full ship, a suite whose kept proof ran the changed code, and leaves one that never ran it as it passed there', () => {
+describe('what ship runs on a commit, each step from the nearest commit it passed on', () => {
+  it('runs the gather over what the coupler\'s plan reaches since the gather last passed, a suite whose kept proof ran the changed code, and leaves one that never ran it as it passed there', () => {
     const { repo, commit, base, proof } = aRepo();
     keepProofs(proofStore(repo), [proof({})]);
-    const head = commit({ 'apps/backend/src/never.ts': 'export const never = () => 2;\n' }, 'code the suite never ran');
+    const middle = commit({ 'apps/backend/src/never.ts': 'export const never = () => 2;\n' }, 'code the suite never ran');
+    writeRecord(repo, { commit: middle, checked: [{ name: 'gather', script: 'test:integration:coupled', minutes: 1, at: NOW.toISOString(), scope: { ran: 'reaching', since: base, files: 2, of: 5 } }] });
+    const head = commit({ 'apps/frontend/src/App.tsx': 'export const App = () => 1;\n' }, 'a page');
     const planned: string[] = [];
     const found = plan(repo, head, planned);
 
-    expect(planned).toEqual([base]);
-    expect(found).toMatchObject({ base: { commit: base, at: SHIPPED_AT } });
-    if (!('scopes' in found)) throw new Error(found.none);
-    expect(found.scopes['test:integration:coupled']).toEqual({ ran: 'reaching', since: base, files: 2, of: 5 });
-    expect(found.scopes['test:v1-live']).toEqual({ ran: 'nothing', since: base, passedAt: SHIPPED_AT });
-    expect(found.scopes['test:browser-live']).toEqual({ ran: 'full', because: 'apps/backend/src/never.ts changed, and it keeps no proof of what it runs' });
-    expect(found.scopes['lint']).toEqual({ ran: 'full', because: 'lint takes the whole checkout every time' });
+    expect(planned).toEqual([middle]);
+    expect(found['test:integration:coupled']).toEqual({ ran: 'reaching', since: middle, files: 2, of: 5 });
+    expect(found['test:v1-live']).toEqual({ ran: 'full', because: 'apps/frontend/src/App.tsx is not code its kept proof measured' });
+    expect(found['test:browser-live']).toEqual({ ran: 'full', because: 'apps/backend/src/never.ts changed, and it keeps no proof of what it runs' });
+    expect(found['lint']).toEqual({ ran: 'full', because: 'lint takes the whole checkout every time' });
 
-    const again = commit({ 'apps/backend/src/ran.ts': 'export const ran = () => 2;\n' }, 'code the suite ran');
-    expect(plan(repo, again)).toMatchObject({ scopes: { 'test:v1-live': { ran: 'full', because: `apps/backend/src/ran.ts, which it ran on ${base.slice(0, 12)}, changed` } } });
+    const backend = aRepo();
+    keepProofs(proofStore(backend.repo), [backend.proof({})]);
+    const never = backend.commit({ 'apps/backend/src/never.ts': 'export const never = () => 2;\n' }, 'code the suite never ran');
+    expect(plan(backend.repo, never)['test:v1-live']).toEqual({ ran: 'nothing', since: backend.base, passedAt: SHIPPED_AT });
+    const again = backend.commit({ 'apps/backend/src/ran.ts': 'export const ran = () => 2;\n' }, 'code the suite ran');
+    expect(plan(backend.repo, again)['test:v1-live']).toEqual({ ran: 'full', because: `apps/backend/src/ran.ts, which it ran on ${backend.base.slice(0, 12)}, changed` });
   });
 
-  it('runs a suite in full when its kept proof is of other code than the full ship, or predates naming every file it ran', () => {
-    const { repo, commit, proof } = aRepo();
+  it('reruns in full a step whose last run failed, and one no ancestor passed, saying which', () => {
+    const { repo, commit } = aRepo();
+    const failed = commit({ 'apps/backend/src/never.ts': 'export const never = () => 2;\n' }, 'code');
+    writeRecord(repo, { commit: failed, failed: [{ name: 'v1', script: 'test:v1-live', at: NOW.toISOString(), why: ['the wizard never offered vLLM'] }] });
+    const fixed = commit({ 'tests/lib/other.ts': 'export const other = () => 2;\n' }, 'the fix');
+    expect(plan(repo, fixed)['test:v1-live']).toEqual({ ran: 'full', because: `v1-live failed on ${failed.slice(0, 12)}, its last run, and a failure is never carried` });
+
+    const fresh = aRepo();
+    writeRecord(fresh.repo, { commit: fresh.base });
+    const head = fresh.commit({ 'tests/lib/other.ts': 'export const other = () => 2;\n' }, 'tests');
+    expect(plan(fresh.repo, head)['test:browser-live']).toEqual({ ran: 'full', because: 'no ancestor of this commit passed browser-live' });
+  });
+
+  it('runs a suite in full when its kept proof is of other code than its last pass, or predates naming every file it ran', () => {
+    const { repo, commit, base, proof } = aRepo();
     keepProofs(proofStore(repo), [proof({ ran: { 'apps/backend/src/ran.ts': '0'.repeat(40) } })]);
     const head = commit({ 'apps/backend/src/never.ts': 'export const never = () => 2;\n' }, 'code');
-    const stale = plan(repo, head);
-    if (!('scopes' in stale)) throw new Error(stale.none);
-    expect(stale.scopes['test:v1-live']).toEqual({ ran: 'full', because: `apps/backend/src/never.ts changed, and its kept proofs are of other code than ${stale.base.commit.slice(0, 12)}` });
+    expect(plan(repo, head)['test:v1-live']).toEqual({ ran: 'full', because: `apps/backend/src/never.ts changed, and its kept proofs are of other code than ${base.slice(0, 12)}` });
 
     const older = aRepo();
     const { ran: _ran, ...withoutRan } = older.proof({});
     keepProofs(proofStore(older.repo), [withoutRan]);
     const changed = older.commit({ 'apps/backend/src/never.ts': 'export const never = () => 2;\n' }, 'code');
-    expect(plan(older.repo, changed)).toMatchObject({ scopes: { 'test:v1-live': { ran: 'full', because: 'apps/backend/src/never.ts changed, and its kept proofs predate naming every file a run ran' } } });
+    expect(plan(older.repo, changed)['test:v1-live']).toEqual({ ran: 'full', because: 'apps/backend/src/never.ts changed, and its kept proofs predate naming every file a run ran' });
   });
 
   it('runs a suite whose helpers changed, followed through relative and package imports, and no suite that does not import them', () => {
     const { repo, commit, proof } = aRepo();
     keepProofs(proofStore(repo), [proof({})]);
     const helper = commit({ 'tests/lib/v1-helper.ts': 'export const helper = () => 2;\n' }, 'helper');
-    expect(plan(repo, helper)).toMatchObject({ scopes: { 'test:v1-live': { ran: 'full', because: 'tests/lib/v1-helper.ts, which it runs, changed' }, 'test:browser-live': { ran: 'nothing' } } });
+    expect(plan(repo, helper)).toMatchObject({ 'test:v1-live': { ran: 'full', because: 'tests/lib/v1-helper.ts, which it runs, changed' }, 'test:browser-live': { ran: 'nothing' } });
     const kit = commit({ 'packages/kit/testing/stand.ts': 'export const stand = () => 2;\n' }, 'kit');
-    expect(plan(repo, kit)).toMatchObject({ scopes: { 'test:v1-live': { ran: 'full', because: 'packages/kit/testing/stand.ts, which it runs, changed' } } });
+    expect(plan(repo, kit)['test:v1-live']).toEqual({ ran: 'full', because: 'packages/kit/testing/stand.ts, which it runs, changed' });
     expect(importsOf(repo, 'tests/v1-live.ts')).toEqual(['packages/kit/testing/stand.ts', 'tests/lib/v1-helper.ts', 'tests/v1-live.ts']);
   });
 
@@ -108,37 +123,29 @@ describe('what ship runs on a commit standing on a full ship of the same day', (
     expect(importsOf(repo, 'tests/release-live.ts')).toEqual(['tests/lib/dir/index.ts', 'tests/lib/dir/leaf.tsx', 'tests/release-live.ts']);
   });
 
-  it('runs every step in full when the full ship it would stand on is more than a day old, saying when it was', () => {
-    const { repo, commit, base } = aRepo();
-    writeRecord(repo, { commit: base, shipped: { at: '2026-12-12T01:00:00.000Z', steps: [] } });
-    const head = commit({ 'apps/backend/src/never.ts': 'export const never = () => 2;\n' }, 'code');
-    expect(plan(repo, head)).toEqual({ none: `the last full ship, on ${base.slice(0, 12)} at 2026-12-12T01:00:00.000Z, is more than a day old` });
-  });
-
-  it('names each changed line since the full ship for the coupler\'s plan', () => {
+  it('names each changed line since a step\'s last pass for the coupler\'s plan', () => {
     const { repo, commit, base } = aRepo();
     const head = commit({ 'apps/backend/src/never.ts': 'export const never = () => 1;\nexport const more = () => 3;\n', 'charts/koala/values.yaml': 'a: 2\n' }, 'code');
     expect(changeBetween(repo, base, head)).toEqual({ whole: [], lines: { 'apps/backend/src/never.ts': [[2, 2]], 'charts/koala/values.yaml': [[1, 1]] }, removedAfter: {} });
   });
 
-  it('lets main take a commit shipped on its full ship, and refuses it once that full ship is no longer recorded', () => {
+  it('lets main take a commit on its own ship record, whatever reached each step, and refuses one with passes but no ship record', () => {
     const { repo, commit, base } = aRepo();
     const head = commit({ 'apps/backend/src/never.ts': 'export const never = () => 2;\n' }, 'code');
     const steps: StepPassed[] = [{ name: 'lint', script: 'lint', minutes: 1 }, { name: 'v1', script: 'test:v1-live', minutes: 0, scope: { ran: 'nothing', since: base, passedAt: SHIPPED_AT } }];
-    writeRecord(repo, { commit: head, shipped: shipPassed(steps, NOW.toISOString(), base) });
-    expect(pushRefusal('refs/heads/main', pushedGates(repo, head))).toBeUndefined();
-    writeRecord(repo, { commit: base });
+    writeRecord(repo, { commit: head, checked: steps });
     expect(pushRefusal('refs/heads/main', pushedGates(repo, head))).toMatch(/npm run ship/);
+    writeRecord(repo, { commit: head, checked: steps, shipped: { at: NOW.toISOString(), steps } });
+    expect(pushRefusal('refs/heads/main', pushedGates(repo, head))).toBeUndefined();
   });
 });
 
-describe('what the release runs on a commit standing on a full release check of the same day', () => {
+describe('what the release runs on a commit, each VM suite from the nearest commit it passed on', () => {
   it('runs a VM suite with no kept proof in full for a code change, and records one untouched by a test-only change as it passed there', () => {
     const { repo, commit, base } = aRepo();
-    writeRecord(repo, { commit: base, checked: RELEASE_STEPS.map((step) => ({ name: step.name, script: step.script, minutes: 1, at: SHIPPED_AT })) });
     const helper = commit({ 'tests/lib/other.ts': 'export const other = () => 2;\n' }, 'a helper no suite imports');
-    expect(releasePlanSince(repo, helper, NOW)).toMatchObject({ base: { commit: base }, scopes: { 'test:mesh-live': { ran: 'nothing', since: base, passedAt: SHIPPED_AT } } });
+    expect(releasePlanSince(repo, helper)['test:mesh-live']).toEqual({ ran: 'nothing', since: base, passedAt: SHIPPED_AT });
     const code = commit({ 'apps/backend/src/never.ts': 'export const never = () => 2;\n' }, 'code');
-    expect(releasePlanSince(repo, code, NOW)).toMatchObject({ scopes: { 'test:mesh-live': { ran: 'full', because: 'apps/backend/src/never.ts changed, and it keeps no proof of what it runs' } } });
+    expect(releasePlanSince(repo, code)['test:mesh-live']).toEqual({ ran: 'full', because: 'apps/backend/src/never.ts changed, and it keeps no proof of what it runs' });
   });
 });

@@ -5,7 +5,7 @@ import { here } from './processes.js';
 import { appendFileSync, closeSync, createWriteStream, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readlinkSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { changedBesidesLedger, LEDGER_FILES, nextInWorld, onlyLedger, RELEASE_SIGNERS, shortName, stepFailed, unmetNeeds, WORLD_A, WORLD_A_RECORDED, WORLD_A_VARIABLE, type GateRecord, type GateStep, type RoundEntry, type PushedGates, type StepPassed, productionVulnerabilities, type Vulnerability } from './gates.js';
+import { changedBesidesLedger, failedDuring, LEDGER_FILES, nextInWorld, onlyLedger, ranInOrder, RELEASE_SIGNERS, shortName, stepFailed, unmetNeeds, type InOrder, type StepFailed, WORLD_A, WORLD_A_RECORDED, WORLD_A_VARIABLE, type GateRecord, type GateStep, type RoundEntry, type PushedGates, type StepPassed, productionVulnerabilities, type Vulnerability } from './gates.js';
 import { imageTagOf, rehearsedRootFrom, type RehearsedRoot } from './release-lab.js';
 import { auditFileOf, auditRefusal, FAILURES_FILE, ledgerCheckout, owedAudits, type Failures } from './audits.js';
 import { DEV_OWNER_FILE, devKoalaCheckout, devOwnerSignIn, devRootApi } from './dev-stack.js';
@@ -15,6 +15,7 @@ import { keepTimings, slowerThanUsual, TIMINGS_FILE, trimTimings } from './timin
 import { EVIDENCE_VARIABLE } from './failure-evidence.js';
 import { endedFooter, runs } from './running-logs.js';
 import { showGrowing } from './show-growing.js';
+import { MEASURED_STACK } from './e2e-env.js';
 import { refuseWithoutRoom } from '../tiers/room.js';
 import { watchQuiet } from './quiet-watch.js';
 import { untilFileSays } from '@koala/environments/testing/watch-file';
@@ -73,17 +74,12 @@ export function codeCommitOf(repo: string, commit: string): string {
   }
 }
 
-const withBase = (repo: string, gates: PushedGates): PushedGates => {
-  const since = (gates.record?.shipped ?? (gates.onlyLedgerSinceParent ? gates.parent?.shipped : undefined))?.since;
-  return since === undefined ? gates : { ...gates, base: readRecord(repo, since) };
-};
-
 export function pushedGates(repo: string, commit: string): PushedGates {
   const code = codeCommitOf(repo, commit);
-  if (code !== commit) return withBase(repo, { record: readRecord(repo, commit), parent: readRecord(repo, code), onlyLedgerSinceParent: true });
+  if (code !== commit) return { record: readRecord(repo, commit), parent: readRecord(repo, code), onlyLedgerSinceParent: true };
   let parent: string | undefined;
   try { parent = git(repo, ['rev-parse', '--verify', '--quiet', `${commit}^`]); } catch { parent = undefined; }
-  return withBase(repo, { record: readRecord(repo, commit), parent: parent ? readRecord(repo, parent) : undefined, onlyLedgerSinceParent: false });
+  return { record: readRecord(repo, commit), parent: parent ? readRecord(repo, parent) : undefined, onlyLedgerSinceParent: false };
 }
 
 export function ignoredIn(repo: string, commit: string): string[] {
@@ -204,8 +200,8 @@ export async function devStackProblem(repo: string): Promise<string | undefined>
 
 export const DEV_STACK_LOG = 'tests/.dev-stack.log';
 
-export function startInShipsSession(command: string, args: readonly string[], cwd: string, out: number): ChildProcess {
-  return spawn(command, args, { cwd, stdio: ['ignore', out, out] });
+export function startInShipsSession(command: string, args: readonly string[], cwd: string, out: number, env: Readonly<Record<string, string>>): ChildProcess {
+  return spawn(command, args, { cwd, stdio: ['ignore', out, out], env: { ...process.env, ...env } });
 }
 
 const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
@@ -217,10 +213,10 @@ export async function freshDevStack(repo: string): Promise<void> {
     const done = spawnSync('npm', ['run', script], { cwd: repo, stdio: 'inherit' });
     if (done.status !== 0) throw new Error(provisioningFailed(`npm run ${script} failed (${done.status ?? done.signal})`, {}));
   }
-  console.log('\n━━ provisioning the dev stack: npm run dev, until root reports your Koala ready');
+  console.log('\n━━ provisioning the dev stack: COUPLING_LIVE=1 npm run dev, measuring what the live suites run, until root reports your Koala ready');
   const log = join(repo, DEV_STACK_LOG);
   const out = openSync(log, 'w');
-  const dev = startInShipsSession('npm', ['run', 'dev'], repo, out);
+  const dev = startInShipsSession('npm', ['run', 'dev'], repo, out, MEASURED_STACK);
   let stopped: string | undefined;
   dev.on('exit', (code, signal) => { stopped = `npm run dev stopped (${signal ?? code})`; });
   dev.unref();
@@ -270,38 +266,45 @@ export interface StepHooks {
   envFor?: (step: GateStep) => Record<string, string>;
   argsFor?: (step: GateStep) => string[] | undefined;
   onEnd?: (step: GateStep) => void;
+  onFail?: (failed: StepFailed) => void;
 }
 
-export function runSteps(repo: string, commit: string, steps: GateStep[], env: Record<string, string>, hooks: StepHooks = {}): StepPassed[] {
+export function runSteps(repo: string, commit: string, steps: GateStep[], env: Record<string, string>, hooks: StepHooks = {}): InOrder {
   const owed = auditsOwed(repo);
   if (owed) throw new Error(owed);
   const unmet = unmetNeeds(steps);
   if (unmet) throw new Error(unmet);
   refuseWithoutRoom(repo);
-  const passed: StepPassed[] = [];
-  steps.forEach((step, index) => {
+  const failuresFile = join(ledgerCheckout(repo), FAILURES_FILE);
+  const failuresNow = (): Failures => (existsSync(failuresFile) ? JSON.parse(readFileSync(failuresFile, 'utf8')) as Failures : {});
+  return ranInOrder(steps, (step, index) => {
     const args = hooks.argsFor?.(step) ?? ['run', step.script, '--silent'];
     console.log(`\n━━ ${index + 1}/${steps.length} ${step.name} (npm ${args.filter((arg) => arg !== '--silent').join(' ')})`);
     const started = Date.now();
     const watch = watchQuiet();
+    const before = failuresNow();
     let result;
     try {
-      result = spawnSync('npm', args, { cwd: repo, stdio: 'inherit', env: { ...process.env, ...env, ...(hooks.envFor?.(step) ?? {}), ...timingEnv(repo, commit), KOALA_GATE_FAILURES: join(ledgerCheckout(repo), FAILURES_FILE), ...watch.env } });
+      result = spawnSync('npm', args, { cwd: repo, stdio: 'inherit', env: { ...process.env, ...env, ...(hooks.envFor?.(step) ?? {}), ...timingEnv(repo, commit), KOALA_GATE_FAILURES: failuresFile, ...watch.env } });
     } finally {
       watch.stop();
     }
     hooks.onEnd?.(step);
     const minutes = minutesSince(started);
-    if (result.status !== 0) throw new Error(stepFailed(step, minutes));
     const moved = checkoutProblem(repo, commit);
     if (moved) throw new Error(`${moved} while ${step.name} ran, so what it tested is not this commit; run it again once the checkout is back`);
+    if (result.status !== 0) {
+      const failed = { name: step.name, script: step.script, at: new Date().toISOString(), why: failedDuring(before, failuresNow()) };
+      console.log(`━━ ✗ ${stepFailed(step, minutes)}; the run carries on`);
+      hooks.onFail?.(failed);
+      return { failed };
+    }
     console.log(`━━ ✓ ${step.name} in ${minutes} min`);
     keepTimings(timingsFileOf(repo), [{ at: new Date().toISOString(), commit, kind: 'step', name: step.script, seconds: (Date.now() - started) / 1000 }]);
     const kept = { name: step.name, script: step.script, minutes, at: new Date().toISOString() };
-    passed.push(kept);
     hooks.onPass?.(kept);
+    return { passed: kept };
   });
-  return passed;
 }
 
 export interface RoundResult { step: GateStep; passed: boolean; minutes: number; seconds: number; log: string; notRun?: string }

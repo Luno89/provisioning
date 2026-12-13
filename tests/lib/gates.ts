@@ -5,12 +5,12 @@ export { COOLING_OFF_DAYS, compareVersions, devOnly, fixOf, judgeVulnerabilities
 
 export const LEDGER_FILES = ['tests/last-passed.json', 'tests/LAST-PASSED.md', 'tests/coupling/untested.json', 'tests/copies/baseline.json', 'tests/test-failures.json'];
 
-export interface GateStep { name: string; script: string; memoryMB?: number; alone?: true; world?: string; destroysWorld?: true; provides?: readonly string[]; needs?: readonly string[] }
+export interface GateStep { name: string; script: string; memoryMB?: number; alone?: true; world?: string; destroysWorld?: true; provides?: readonly string[]; needs?: readonly string[]; stopsRun?: string }
 
 export const WORLD_A = 'A';
 
 export const UNIT_STEPS: GateStep[] = [
-  { name: 'the pinned binaries, fetched and checked', script: 'setup:binaries' },
+  { name: 'the pinned binaries, fetched and checked', script: 'setup:binaries', stopsRun: 'every later step runs the pinned binaries it fetches' },
   { name: 'typecheck and the unit tier', script: 'test:unit' },
   { name: 'lint', script: 'lint' },
 ];
@@ -53,15 +53,18 @@ export const HOTFIX = '--hotfix';
 export type StepScope =
   | { ran: 'full'; because: string }
   | { ran: 'reaching'; since: string; files: number; of: number }
-  | { ran: 'nothing'; since: string; passedAt: string };
+  | { ran: 'nothing'; since: string; passedAt?: string | undefined };
 
 export interface StepPassed { name: string; script: string; minutes: number; at?: string | undefined; scope?: StepScope | undefined }
 
-export interface Passed { at: string; steps: StepPassed[]; hotfix?: true | undefined; since?: string | undefined }
+export interface StepFailed { name: string; script: string; at: string; why: string[] }
+
+export interface Passed { at: string; steps: StepPassed[]; hotfix?: true | undefined }
 
 export interface GateRecord {
   commit: string;
   checked?: StepPassed[] | undefined;
+  failed?: StepFailed[] | undefined;
   checks?: string[] | undefined;
   shipped?: Passed | undefined;
   released?: (Passed & { version: string; previous: string }) | undefined;
@@ -70,60 +73,44 @@ export interface GateRecord {
 export interface PushedGates {
   record?: GateRecord | undefined;
   parent?: GateRecord | undefined;
-  base?: GateRecord | undefined;
   onlyLedgerSinceParent: boolean;
 }
 
-export const fullShipOf = (record: GateRecord | undefined): Passed | undefined =>
-  record?.shipped && !record.shipped.hotfix && record.shipped.since === undefined ? record.shipped : undefined;
-
-export const shippedThrough = (gates: PushedGates): Passed | undefined => {
-  const shipped = gates.record?.shipped ?? (gates.onlyLedgerSinceParent ? gates.parent?.shipped : undefined);
-  if (shipped?.since === undefined) return shipped;
-  return gates.base?.commit === shipped.since && fullShipOf(gates.base) ? shipped : undefined;
-};
-
-export const A_DAY_MS = 24 * 60 * 60 * 1000;
-
-export interface Base { commit: string; at: string; passedAt: Readonly<Record<string, string>> }
-
-export type BaseFound = { base: Base } | { none: string };
+export const shippedThrough = (gates: PushedGates): Passed | undefined =>
+  gates.record?.shipped ?? (gates.onlyLedgerSinceParent ? gates.parent?.shipped : undefined);
 
 export interface Ancestor { commit: string; record?: GateRecord | undefined }
 
-const ranInFull = (step: StepPassed): boolean => step.scope === undefined || step.scope.ran === 'full';
+export interface StepBase { commit: string; passedAt: string | undefined }
 
-function nearestFull(ancestors: readonly Ancestor[], now: Date, fullOf: (record: GateRecord | undefined) => Omit<Base, 'commit'> | undefined, what: string, none: string): BaseFound {
-  for (const ancestor of ancestors) {
-    const full = fullOf(ancestor.record);
-    if (!full) continue;
-    if (now.getTime() - Date.parse(full.at) > A_DAY_MS) return { none: `the last ${what}, on ${ancestor.commit.slice(0, 12)} at ${full.at}, is more than a day old` };
-    return { base: { commit: ancestor.commit, ...full } };
+export type StepBaseFound = { base: StepBase } | { none: string };
+
+export function stepBases(steps: readonly GateStep[], ancestors: readonly Ancestor[]): Record<string, StepBaseFound> {
+  const bases: Record<string, StepBaseFound> = {};
+  for (const step of steps) {
+    bases[step.script] = { none: `no ancestor of this commit passed ${shortName(step.script)}` };
+    for (const { commit, record } of ancestors) {
+      const passed = record?.checked?.find((one) => one.script === step.script) ?? record?.shipped?.steps.find((one) => one.script === step.script);
+      if (passed) {
+        bases[step.script] = { base: { commit, passedAt: passed.at ?? record?.shipped?.at } };
+        break;
+      }
+      if (record?.failed?.some((one) => one.script === step.script)) {
+        bases[step.script] = { none: `${shortName(step.script)} failed on ${commit.slice(0, 12)}, its last run, and a failure is never carried` };
+        break;
+      }
+    }
   }
-  return { none };
+  return bases;
 }
-
-export const shipBase = (ancestors: readonly Ancestor[], now: Date): BaseFound =>
-  nearestFull(ancestors, now, (record) => {
-    const shipped = fullShipOf(record);
-    return shipped ? { at: shipped.at, passedAt: Object.fromEntries(SHIP_STEPS.map((step) => [step.script, shipped.at])) } : undefined;
-  }, 'full ship', 'no ancestor of this commit passed a full ship');
-
-export const releaseBase = (ancestors: readonly Ancestor[], now: Date): BaseFound =>
-  nearestFull(ancestors, now, (record) => {
-    const passed = RELEASE_STEPS.map((step) => record?.checked?.find((one) => one.script === step.script));
-    if (passed.some((one) => one === undefined || one.at === undefined || !ranInFull(one))) return undefined;
-    const times = passed.map((one) => one!.at!);
-    return { at: [...times].sort()[0]!, passedAt: Object.fromEntries(passed.map((one) => [one!.script, one!.at!])) };
-  }, 'full release check', 'no ancestor of this commit passed every release step');
 
 export interface SuitePlacing { imports: readonly string[]; proof: { ran: readonly string[] } | { none: string } }
 
-export interface Placing {
-  base: Base;
+export interface StepPlacing {
+  base: StepBase;
   changed: readonly string[];
   tiers?: { full: true; because: string } | { full: false; files: number; of: number };
-  suites: Readonly<Record<string, SuitePlacing>>;
+  suite?: SuitePlacing;
 }
 
 const CODE_FILE = /\.(ts|tsx|mts|mjs|js|cjs)$/;
@@ -143,28 +130,25 @@ function suiteReachedBy(path: string, suite: SuitePlacing, since: string): strin
 
 const WHOLE_STEPS: readonly string[] = [...UNIT_STEPS, ...LAYER_STEPS].map((step) => step.script);
 
-export function scopesSince(steps: readonly GateStep[], placing: Placing): Record<string, StepScope> {
-  const since = placing.base.commit;
-  const nothing = (script: string): StepScope => ({ ran: 'nothing', since, passedAt: placing.base.passedAt[script] ?? placing.base.at });
-  const placed = placing.changed.filter((path) => !LEDGER_FILES.includes(path) && !path.endsWith('.md'));
-  const scopes: Record<string, StepScope> = {};
-  for (const step of steps) {
-    if (WHOLE_STEPS.includes(step.script)) {
-      scopes[step.script] = { ran: 'full', because: `${shortName(step.script)} takes the whole checkout every time` };
-    } else if (GATHERING.includes(step.script)) {
-      const tiers = placing.tiers;
-      scopes[step.script] = tiers === undefined ? { ran: 'full', because: 'the coupler made no plan of the tier test files the change reaches' } : tiers.full ? { ran: 'full', because: tiers.because } : tiers.files === 0 ? nothing(step.script) : { ran: 'reaching', since, files: tiers.files, of: tiers.of };
-    } else {
-      const suite = placing.suites[step.script];
-      const because = suite ? placed.map((path) => suiteReachedBy(path, suite, since)).find((reason) => reason !== undefined) : `nothing is known of what ${shortName(step.script)} runs`;
-      scopes[step.script] = because === undefined ? nothing(step.script) : { ran: 'full', because };
-    }
-  }
-  return scopes;
-}
+export const isWhole = (step: GateStep): boolean => WHOLE_STEPS.includes(step.script);
 
-export const scopesOf = (plan: { none: string } | { scopes: Record<string, StepScope> }, steps: readonly GateStep[]): Record<string, StepScope> =>
-  'none' in plan ? Object.fromEntries(steps.map((step) => [step.script, { ran: 'full', because: plan.none }])) : plan.scopes;
+export function scopeOfStep(step: GateStep, placing: StepPlacing | { none: string }): StepScope {
+  if (isWhole(step)) return { ran: 'full', because: `${shortName(step.script)} takes the whole checkout every time` };
+  if ('none' in placing) return { ran: 'full', because: placing.none };
+  const since = placing.base.commit;
+  const nothing: StepScope = { ran: 'nothing', since, passedAt: placing.base.passedAt };
+  if (GATHERING.includes(step.script)) {
+    const tiers = placing.tiers;
+    if (tiers === undefined) return { ran: 'full', because: 'the coupler made no plan of the tier test files the change reaches' };
+    if (tiers.full) return { ran: 'full', because: tiers.because };
+    return tiers.files === 0 ? nothing : { ran: 'reaching', since, files: tiers.files, of: tiers.of };
+  }
+  const suite = placing.suite;
+  if (!suite) return { ran: 'full', because: `nothing is known of what ${shortName(step.script)} runs` };
+  const placed = placing.changed.filter((path) => !LEDGER_FILES.includes(path) && !path.endsWith('.md'));
+  const because = placed.map((path) => suiteReachedBy(path, suite, since)).find((reason) => reason !== undefined);
+  return because === undefined ? nothing : { ran: 'full', because };
+}
 
 export const passedUnchanged = (steps: readonly GateStep[], scopes: Readonly<Record<string, StepScope>>, checked: readonly StepPassed[], at: string): StepPassed[] =>
   steps
@@ -177,11 +161,48 @@ export const argsOfStep =(step: GateStep, scope: StepScope | undefined): string[
 export const scopeSaid = (scope: StepScope): string => {
   if (scope.ran === 'full') return `ran in full: ${scope.because}`;
   if (scope.ran === 'reaching') return `ran ${scope.files} of ${scope.of} files reaching the change since ${scope.since.slice(0, 12)}`;
-  return `nothing it covers changed since ${scope.since.slice(0, 12)}, passed there at ${scope.passedAt}`;
+  return `nothing it covers changed since ${scope.since.slice(0, 12)}, ${scope.passedAt ? `passed there at ${scope.passedAt}` : 'where it passed'}`;
 };
 
-export const shipPassed = (steps: StepPassed[], at: string, since: string | undefined): Passed =>
-  since !== undefined && steps.some((step) => !ranInFull(step)) ? { at, steps, since } : { at, steps };
+export const failedThrough = (gates: PushedGates): StepFailed[] => {
+  const passed = checkedThrough(gates).map((step) => step.script);
+  const failed = [...(gates.record?.failed ?? []), ...(gates.onlyLedgerSinceParent ? gates.parent?.failed ?? [] : [])];
+  return failed.filter((step, index) => !passed.includes(step.script) && failed.findIndex((one) => one.script === step.script) === index);
+};
+
+export const failuresSaid = (failed: readonly StepFailed[]): string => [
+  `${failed.length} step${failed.length === 1 ? '' : 's'} failed; each is still to pass before this commit ships:`,
+  ...failed.flatMap((step) => (step.why.length === 0
+    ? [`  ✗ ${step.name} (npm run ${step.script}): see its output above`]
+    : [`  ✗ ${step.name} (npm run ${step.script}):`, ...step.why.map((line) => `      ${line}`)])),
+].join('\n');
+
+type FailuresByTest = Readonly<Partial<Record<string, readonly { at: string; why?: string | undefined }[]>>>;
+
+export const failedDuring = (before: FailuresByTest, after: FailuresByTest): string[] =>
+  Object.entries(after).flatMap(([test, failures = []]) => failures.slice(before[test]?.length ?? 0).map((failure) => `${test}: ${failure.why ?? 'failed'}`));
+
+export type StepOutcome ={ passed: StepPassed } | { failed: StepFailed };
+
+export interface InOrder { passed: StepPassed[]; failed: StepFailed[]; stopped?: string }
+
+export function ranInOrder(steps: readonly GateStep[], runOne: (step: GateStep, index: number) => StepOutcome): InOrder {
+  const done: InOrder = { passed: [], failed: [] };
+  for (const [index, step] of steps.entries()) {
+    const outcome = runOne(step, index);
+    if ('passed' in outcome) {
+      done.passed.push(outcome.passed);
+      continue;
+    }
+    done.failed.push(outcome.failed);
+    const stopped = stoppedBy(step);
+    if (stopped) return { ...done, stopped };
+  }
+  return done;
+}
+
+export const stoppedBy = (step: GateStep): string | undefined =>
+  step.stopsRun === undefined ? undefined : `${step.name} failed, and ${step.stopsRun}, so the run stops here`;
 
 export function pushRefusal(ref: string, gates: PushedGates): string | undefined {
   if (ref === 'refs/heads/main') {
@@ -323,10 +344,16 @@ export function vmSuiteRefusal(script: string, commit: string, gates: PushedGate
   if (!RELEASE_STEPS.some((step) => step.script === script)) return undefined;
   const suite = shortName(script);
   if (uncommitted.length > 0) return `${suite} is a VM suite and runs on a commit, and this checkout carries what is not committed: ${uncommitted.join(', ')}`;
-  const passed = checkedThrough(gates).map((step) => step.script);
-  const missing = LOWER_STEPS.filter((step) => !passed.includes(step.script));
+  const ran = [...checkedThrough(gates), ...failedThrough(gates)].map((step) => step.script);
+  const missing = LOWER_STEPS.filter((step) => !ran.includes(step.script));
   if (missing.length === 0) return undefined;
   return `${suite} is a VM suite, the top layer, and runs only once every layer below it passed on ${commit.slice(0, 12)}: ${missing.map((step) => step.name).join('; ')} have not. On main at this commit, run ${missing.map((step) => `npm run gate -- ${shortName(step.script)}`).join(', then ')}`;
+}
+
+export function lowerFailures(script: string, commit: string, gates: PushedGates): string | undefined {
+  const failed = failedThrough(gates).filter((step) => LOWER_STEPS.some((lower) => lower.script === step.script));
+  if (failed.length === 0) return undefined;
+  return `${shortName(script)} runs though ${failed.map((step) => step.script).join(', ')} failed on ${commit.slice(0, 12)}, so every failure is gathered in one run; the commit cannot ship or release until ${failed.length === 1 ? 'it passes' : 'they pass'}`;
 }
 
 export const CHECKS_STEP = 'test:checks-live';
