@@ -1,6 +1,8 @@
 import { createServer, type Server } from 'node:http';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { CommandFailed, composeCommand, localCommands } from '@koala/provision';
 import { temporalJwks } from '@koala/engine-core/temporal-auth';
 import { testKeyEnv } from '../platform/testing/keys.js';
 import { COMPOSE, REPO, rootServicesWorld } from '../platform/testing/root-services-world.js';
@@ -8,6 +10,8 @@ import { rootServices, rootServicesHere } from './root-services.js';
 
 const env = { ...process.env, ...testKeyEnv('root-services-entry') };
 const made: Array<() => Promise<void>> = [];
+const commands = localCommands(process.env);
+const quiet = { line: () => undefined };
 
 afterEach(async () => {
   for (const down of made.splice(0)) await down();
@@ -52,6 +56,20 @@ describe('npm run root-services, the entry dev and the host start root\'s servic
     } finally {
       await new Promise((done) => taken.close(done));
     }
+  });
+
+  it('leaves nothing only root could remove once a run\'s folder is gone, as /tmp is after a reboot: docker never brings a test\'s Headscale back by itself, and starting it again makes no folder', async () => {
+    const { places, program, folder, down } = await rootServicesWorld({ headscalePolicy: '{ "acls": [{ "action": "accept", "src": ["*"], "dst": ["*:*"] }] }\n' });
+    made.push(down);
+    expect(await rootServices(['--compose', COMPOSE, 'headscale'], { places, env, terminal: terminal() })).toBe(true);
+    const container = (await commands.run(composeCommand({ program, files: places.headscale.files, project: places.project }, ['ps', '-q', 'headscale']), quiet)).stdout.trim();
+    await commands.run({ command: 'docker', args: ['stop', container] }, quiet);
+    const config = join(folder, 'headscale-config');
+    rmSync(config, { recursive: true });
+
+    await expect(commands.run({ command: 'docker', args: ['start', container] }, quiet)).rejects.toThrow(CommandFailed);
+    expect(existsSync(config)).toBe(false);
+    expect((await commands.run({ command: 'docker', args: ['inspect', '-f', '{{.HostConfig.RestartPolicy.Name}}', container] }, quiet)).stdout.trim()).toBe('no');
   });
 
   it('refuses to start anything without a compose program, saying what it takes', async () => {

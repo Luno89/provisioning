@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { composeCommand, localCommands } from '@koala/provision';
@@ -48,15 +48,8 @@ export async function startMesh(): Promise<RealMesh> {
   };
 
   const headscaleWith = async (policy?: string): Promise<MeshPlace> => {
-    const world = await rootServicesWorld();
+    const world = await rootServicesWorld(policy === undefined ? {} : { headscalePolicy: policy });
     worlds.push(world);
-    if (policy !== undefined) {
-      const config = join(world.folder, 'headscale-config');
-      mkdirSync(config);
-      copyFileSync(join(REPO, 'headscale/config/config.yaml'), join(config, 'config.yaml'));
-      writeFileSync(join(config, 'acl.hujson'), policy);
-      world.places.headscale.files.push(world.override('headscale-policy', `services:\n  headscale:\n    volumes: !override ["${config}:/etc/headscale:ro,z", "headscale-data:/var/lib/headscale"]\n`));
-    }
     let shown = '';
     const started = await rootServices(['--compose', COMPOSE, 'headscale'], { places: world.places, env, terminal: { write: (text) => { shown += text; } } });
     if (!started) throw new Error(`root's Headscale did not start: ${shown}`);

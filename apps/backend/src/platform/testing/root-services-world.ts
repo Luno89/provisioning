@@ -20,7 +20,11 @@ export interface RootServicesWorld {
   down: () => Promise<void>;
 }
 
-export async function rootServicesWorld(): Promise<RootServicesWorld> {
+export interface RootServicesOptions {
+  headscalePolicy?: string;
+}
+
+export async function rootServicesWorld(options: RootServicesOptions = {}): Promise<RootServicesWorld> {
   const folder = mkdtempSync(join(tmpdir(), 'koala-root-services-'));
   const [temporal, mongo, headscale, writer, reader] = await Promise.all(Array.from({ length: 5 }, () => portToHandOn())) as [number, number, number, number, number];
   const id = randomUUID().slice(0, 8);
@@ -32,7 +36,9 @@ export async function rootServicesWorld(): Promise<RootServicesWorld> {
   const composeEnv = join(folder, 'compose.env');
   writeFileSync(composeEnv, `MONGO_ROOT_PASSWORD=${randomUUID().replaceAll('-', '')}\nKOALA_GID=${process.getgid!()}\n`, { mode: 0o600 });
   const program = [COMPOSE, '--env-file', composeEnv] as const;
-  const labelled = (name: string, services: readonly string[]): string => override(`${name}-labels`, ['services:', ...services.flatMap((service) => [`  ${service}:`, '    labels:', ...Object.entries(throwawayLabels()).map(([key, value]) => `      ${key}: "${value}"`)]), ''].join('\n'));
+  const labelled = (name: string, services: readonly string[]): string => override(`${name}-labels`, ['services:', ...services.flatMap((service) => [`  ${service}:`, '    restart: "no"', '    labels:', ...Object.entries(throwawayLabels()).map(([key, value]) => `      ${key}: "${value}"`)]), ''].join('\n'));
+  const held = (source: string, inside: string, mount: { writable?: boolean; relabel?: boolean } = {}): string =>
+    `{ type: bind, source: "${source}", target: "${inside}", read_only: ${mount.writable !== true}, bind: { create_host_path: false${mount.relabel === true ? ', selinux: z' : ''} } }`;
   const caddyFolder = runCaddyFolder(`compose-${id}`);
   for (const inner of ROOT_CADDY_FOLDERS) mkdirSync(join(caddyFolder, inner), { recursive: true });
   copyFileSync(join(REPO, 'Caddyfile'), join(caddyFolder, 'Caddyfile'));
@@ -44,10 +50,10 @@ export async function rootServicesWorld(): Promise<RootServicesWorld> {
       files: [join(REPO, 'docker-compose.temporal.yml'), override('temporal', [
         'services:',
         '  temporal-keys:',
-        `    volumes: !override ["${join(folder, 'temporal-keys')}:/srv/.well-known:ro"]`,
+        `    volumes: !override [${held(join(folder, 'temporal-keys'), '/srv/.well-known')}]`,
         '  temporal:',
         `    ports: !override ["127.0.0.1:${temporal}:7233"]`,
-        `    volumes: !override ["tf-data:/home/temporal/temporal", "${join(REPO, 'charts/instance/files/temporal-dynamic-config.yaml')}:/etc/temporal/config/dynamicconfig/docker.yaml:ro", "${tlsDir}:/etc/temporal/tls:ro"]`,
+        `    volumes: !override ["tf-data:/home/temporal/temporal", ${held(join(REPO, 'charts/instance/files/temporal-dynamic-config.yaml'), '/etc/temporal/config/dynamicconfig/docker.yaml')}, ${held(tlsDir, '/etc/temporal/tls')}]`,
         '',
       ].join('\n')), labelled('temporal', ['postgresql', 'temporal-keys', 'temporal-schema', 'temporal'])],
       address: `127.0.0.1:${temporal}`,
@@ -84,8 +90,8 @@ export async function rootServicesWorld(): Promise<RootServicesWorld> {
         '    network_mode: none',
         '    env_file: !reset []',
         '    volumes: !override',
-        `      - "${join(caddyFolder, 'Caddyfile')}:${ROOT_CADDYFILE_INSIDE}:ro,z"`,
-        ...ROOT_CADDY_MOUNTS.map((mount) => `      - "${join(caddyFolder, mount.folder)}:${mount.inside}:${mount.writable ? 'z' : 'ro,z'}"`),
+        `      - ${held(join(caddyFolder, 'Caddyfile'), ROOT_CADDYFILE_INSIDE, { relabel: true })}`,
+        ...ROOT_CADDY_MOUNTS.map((mount) => `      - ${held(join(caddyFolder, mount.folder), mount.inside, { writable: mount.writable, relabel: true })}`),
         '      - caddy-data:/data',
         '      - caddy-config:/config',
         '',
@@ -95,6 +101,13 @@ export async function rootServicesWorld(): Promise<RootServicesWorld> {
       routes: ['apps', 'instances', 'instance-sites'].map((inner) => join(caddyFolder, inner)),
     },
   };
+  if (options.headscalePolicy !== undefined) {
+    const config = join(folder, 'headscale-config');
+    mkdirSync(config);
+    copyFileSync(join(REPO, 'headscale/config/config.yaml'), join(config, 'config.yaml'));
+    writeFileSync(join(config, 'acl.hujson'), options.headscalePolicy);
+    places.headscale.files.push(override('headscale-policy', `services:\n  headscale:\n    volumes: !override [${held(config, '/etc/headscale', { relabel: true })}, "headscale-data:/var/lib/headscale"]\n`));
+  }
   const down = async (): Promise<void> => {
     const commands = localCommands(process.env);
     for (const files of [places.temporal.files, places.mongo.files, places.headscale.files, places.registry.files, places.caddy.files]) {
