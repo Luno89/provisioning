@@ -15,7 +15,7 @@ export async function holdLiveRun(env: NodeJS.ProcessEnv): Promise<() => Promise
   const child = spawn('sh', ['-c', SHARE, 'sh', lock], { stdio: ['pipe', 'pipe', 'pipe'] });
   let said = '';
   child.stderr.on('data', (chunk: Buffer) => { said += chunk.toString(); });
-  const closed = new Promise<void>((done) => { child.once('close', () => done()); });
+  const exited = new Promise<void>((done) => { child.once('exit', () => done()); });
   await new Promise<void>((done, failed) => {
     const lines = createInterface({ input: child.stdout });
     const ended = (code: number | null) => failed(new Error(`the live run's hold on main could not be taken in ${lock}: flock ended (${code})${said.trim() ? `: ${said.trim()}` : ''}`));
@@ -33,7 +33,8 @@ export async function holdLiveRun(env: NodeJS.ProcessEnv): Promise<() => Promise
   (child.stdout as unknown as { unref(): void }).unref();
   (child.stderr as unknown as { unref(): void }).unref();
   return async () => {
+    child.ref();
     child.stdin.end();
-    await closed;
+    await exited;
   };
 }

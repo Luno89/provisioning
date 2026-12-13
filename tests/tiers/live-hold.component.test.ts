@@ -1,6 +1,7 @@
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { createInterface } from 'node:readline';
 import { describe, expect, it } from 'vitest';
 import { freshPlaces } from '../lib/fresh-places.js';
 import { holdLiveRun } from './live-hold.js';
@@ -66,5 +67,37 @@ describe('main while a live suite runs against the dev stack', () => {
     await second();
     git('reset', '-q', '--hard');
     expect(commit('main', 'two\n').status).toBe(0);
+  });
+
+  it('lets a live suite that let main move end with its own outcome, so a failed run is never read as passed', async () => {
+    const locks = aPlace();
+    const program = join(aPlace(), 'suite.mts');
+    writeFileSync(program, [
+      "import { readFileSync } from 'node:fs';",
+      `import { holdLiveRun } from ${JSON.stringify(join(CHECKOUT, 'tests', 'tiers', 'live-hold.ts'))};`,
+      `const letMainMove = await holdLiveRun({ ${JSON.stringify(TIMED_LOCKS)}: ${JSON.stringify(locks)} });`,
+      'const children = readFileSync(`/proc/self/task/${process.pid}/children`, "utf8").trim().split(/\\s+/).map(Number);',
+      'const hold = children.find((pid) => readFileSync(`/proc/${pid}/comm`, "utf8").trim() === "cat");',
+      'process.kill(hold, "SIGSTOP");',
+      'console.log(`releasing ${hold}`);',
+      'await letMainMove();',
+      'process.exit(7);',
+      '',
+    ].join('\n'));
+    const suite = spawn(join(CHECKOUT, 'node_modules', '.bin', 'tsx'), [program], { cwd: CHECKOUT, stdio: ['ignore', 'pipe', 'pipe'] });
+    let said = '';
+    suite.stderr.on('data', (chunk: Buffer) => { said += chunk.toString(); });
+    const ended = new Promise<number | null>((done) => { suite.once('exit', (code) => done(code)); });
+    let hold: number | undefined;
+    createInterface({ input: suite.stdout }).on('line', (line) => {
+      const releasing = /^releasing (\d+)$/.exec(line);
+      if (!releasing) return;
+      hold = Number(releasing[1]);
+      process.kill(hold, 'SIGCONT');
+    });
+    const code = await ended;
+    if (code !== 7 && hold !== undefined) spawnSync('kill', ['-KILL', String(hold)]);
+    expect(said).toBe('');
+    expect(code).toBe(7);
   });
 });
