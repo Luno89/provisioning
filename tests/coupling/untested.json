@@ -847,7 +847,7 @@
  "apps/frontend/src/features/models/components/ModelConfigDrawer.tsx#(anonymous)": 1,
  "apps/frontend/src/features/models/components/ModelConfigDrawer.tsx#onManage": 1,
  "apps/frontend/src/features/models/components/ModelPicker.tsx#(anonymous)": 1,
- "apps/frontend/src/features/models/components/ModelSelector/ModelSelector.tsx#(anonymous)": 3,
+ "apps/frontend/src/features/models/components/ModelSelector/ModelSelector.tsx#(anonymous)": 2,
  "apps/frontend/src/features/models/components/ModelSelector/ModelSelector.tsx#handleClickOutside": 1,
  "apps/frontend/src/features/models/components/ModelSelector/ModelSelector.tsx#handleKeyDown": 1,
  "apps/frontend/src/features/models/components/ModelsView.tsx#(anonymous)": 3,
