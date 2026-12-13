@@ -1100,4 +1100,14 @@ export const DECISIONS: Decision[] = [
     ],
     reading: 'ovh-live, which holds the fake OVHcloud to the real Public Cloud for an instance\'s backups into the person\'s own OVHcloud, is on neither ship\'s nor the release\'s gate list: it is run by hand when that code changes, with its keys in the environment of whoever runs it, and LAST-PASSED shows when it last passed. It is the one live suite outside the gate lists.',
   },
+  {
+    id: 'live-suites-continue-on-failure',
+    subject: 'Whether a live suite stops at its first failure',
+    terms: ['continue on failure', 'full list of failures'],
+    words: [
+      { at: '2026-12-13T19:38', text: 'the tests should continue on fialure so that you can gather all the failures and fix them all once' },
+      { at: '2026-12-13T19:39', text: 'are you going to audit all the tests to make sure we get a full list of failures when a suite is run?' },
+    ],
+    reading: 'Every live suite\'s step is independent, a check whose failure leaves the world as the steps after it need, or dependent, one whose failure leaves nothing for them. An independent step that fails is recorded and the suite goes on; a dependent one ends it, naming every step it did not run. The suite ends with every failure in one list and a non-zero exit, and the ledger of failures holds each failed step under a name of its own beside the suite\'s. tests/audits/live-suites-continue.md says which each step is and why.',
+  },
 ];
