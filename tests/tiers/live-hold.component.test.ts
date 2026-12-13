@@ -77,7 +77,7 @@ describe('main while a live suite runs against the dev stack', () => {
       `import { holdLiveRun } from ${JSON.stringify(join(CHECKOUT, 'tests', 'tiers', 'live-hold.ts'))};`,
       `const letMainMove = await holdLiveRun({ ${JSON.stringify(TIMED_LOCKS)}: ${JSON.stringify(locks)} });`,
       'const children = readFileSync(`/proc/self/task/${process.pid}/children`, "utf8").trim().split(/\\s+/).map(Number);',
-      'const hold = children.find((pid) => readFileSync(`/proc/${pid}/comm`, "utf8").trim() === "cat");',
+      'const hold = children.find((pid) => ["sh", "cat"].includes(readFileSync(`/proc/${pid}/comm`, "utf8").trim()));',
       'process.kill(hold, "SIGSTOP");',
       'console.log(`releasing ${hold}`);',
       'await letMainMove();',
