@@ -410,6 +410,9 @@ function common(read: Reading, koalaProcess: KoalaProcess, { named, config: role
   if (pool !== undefined && pool !== '' && pool !== 'true') read.problems.push(`POOL is "${pool}"; it is "true" on a trial instance on Koala's servers and unset anywhere else`);
   const here = hereFrom(env, named === 'root');
   if (named === 'instance' && pool === 'true' && !here.poolName) read.problems.push('INSTANCE_NAME is not set: a trial instance on Koala\'s servers is named by it');
+  if (settingIn(env, 'COUPLING_LIVE_DIR') !== undefined && !labFrom(env) && env.DEV_STACK !== 'true') {
+    read.problems.push('COUPLING_LIVE_DIR measures what this process runs for the coupler, a test parameter only a lab (CERTIFICATES=internal under a lab name) or the dev stack (DEV_STACK=true, which npm run dev writes) may set');
+  }
   const rootKubeconfig = named === 'root' ? settingIn(read.env, 'POOL_KUBECONFIG') : undefined;
   if (!role || !keys || !mongo || !temporal || !dataDir) return undefined;
   return {

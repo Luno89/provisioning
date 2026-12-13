@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Ran } from './collect.js';
 import { stagedIn } from './proof-store.js';
-import { afterMeasuredSuite, beforeMeasuredSuite, checkoutPathOf, cmdlineOf, entriesOf, liveProcesses, measuringProblem, ranIn, resolvedArgs, sample, type CmdlineOf, type RawCoverage } from './live.js';
+import { afterMeasuredSuite, beforeMeasuredSuite, browserFolder, checkoutPathOf, cmdlineOf, entriesOf, liveProcesses, measuringProblem, ranIn, resolvedArgs, sample, type CmdlineOf, type RawCoverage } from './live.js';
 import { layerOfRun, pathTaken } from './v2.js';
 
 const ENTRY = '/home/me/provisioning/apps/backend/src/worker-cluster.ts';
@@ -189,6 +189,22 @@ describe('a live suite run against a measuring dev stack, recorded for the coupl
     expect(serveCounts(startup?.parts)).toEqual([1, 1]);
     expect(runs.map((run) => layerOfRun(pathTaken(run.test, run.parts)))).toEqual(['vm', 'vm']);
     expect(readdirSync(join(dir, 'raw')).filter((name) => !name.endsWith('.json'))).toEqual(['startup']);
+  });
+
+  it('keeps nothing of a suite whose pages ran a script no source map names, since what it ran cannot all be named', async () => {
+    measuredDir();
+    const stops = [answering(101, [1, 2]), answering(202, [1, 2])];
+    try {
+      await beforeMeasuredSuite(dir, running);
+      mkdirSync(browserFolder(dir), { recursive: true });
+      writeFileSync(join(browserFolder(dir), 'page.json'), JSON.stringify({ result: [], unmapped: ['http://127.0.0.1:4000/assets/index-3f9a.js has no source map'] }));
+      const said = await afterMeasuredSuite('tests/browser-live.ts', true, { dir, root: CHECKOUT, read: running, staged: join(out, 'staged'), lock: LOCK, pins: PINS, at: AT });
+      expect(said).toBe('what tests/browser-live.ts ran is not kept, since its pages ran what no source map names: http://127.0.0.1:4000/assets/index-3f9a.js has no source map');
+    } finally {
+      stops.forEach((stop) => stop());
+    }
+    expect(stagedIn(join(out, 'staged')).runs).toEqual([]);
+    expect(existsSync(browserFolder(dir))).toBe(false);
   });
 
   it('keeps a suite that failed as failed, so the edges it last proved are unproven, and keeps none of what the stack ran during it', async () => {

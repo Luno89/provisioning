@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { chromium, type Browser } from '@playwright/test';
 import { startModelStandIn, type ModelStandIn } from '../apps/backend/src/models/testing/model-stand-in.js';
-import { nothingWentWrong, reached, seen, watched, type Ended, type Watched } from './lib/watched-page.js';
+import { nothingWentWrong, reached, seen, watched, watchingEnded, type Ended, type Watched } from './lib/watched-page.js';
 import { containerNotRunning } from './lib/dead-states.js';
 import { startSplitStack, type SplitStack } from './lib/split-stack.js';
 import { liveSteps } from './lib/live-steps.js';
@@ -121,6 +121,7 @@ async function main(): Promise<void> {
   try {
     await steps.run();
   } finally {
+    if (watching) await watchingEnded(watching);
     await browser?.close();
     await model?.close();
     await stack?.stop();

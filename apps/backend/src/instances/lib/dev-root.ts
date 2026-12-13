@@ -62,6 +62,7 @@ export function devRootPlan(input: DevRootInput): DevRootPlan {
       INSTANCE_IMAGE_TAG: DEV.imageTag,
       SIGN_IN_RETURN_URL: `http://localhost:${DEV.rootWebPort}`,
       KOALA_TELEMETRY_CLUSTER: 'root',
+      DEV_STACK: 'true',
       ...devTemporal(input),
       TERRAFORM_STATE: 'local',
       HEADSCALE_URL: DEV.headscale,

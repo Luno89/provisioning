@@ -1,11 +1,12 @@
 import { createHash } from 'node:crypto';
 import { COOLING_OFF_DAYS, devOnly, type JudgedVulnerability, type Vulnerability } from '../../apps/backend/src/platform/lib/dependency-rule.js';
+import { measuring } from '../coupling/live.js';
 
 export { COOLING_OFF_DAYS, compareVersions, devOnly, fixOf, judgeVulnerabilities, type JudgedVulnerability, type Vulnerability } from '../../apps/backend/src/platform/lib/dependency-rule.js';
 
 export const LEDGER_FILES = ['tests/last-passed.json', 'tests/LAST-PASSED.md', 'tests/coupling/untested.json', 'tests/copies/baseline.json', 'tests/test-failures.json'];
 
-export interface GateStep { name: string; script: string; memoryMB?: number; alone?: true; world?: string; destroysWorld?: true; provides?: readonly string[]; needs?: readonly string[]; stopsRun?: string }
+export interface GateStep { name: string; script: string; ownKoala?: true; neverCarried?: string; memoryMB?: number; alone?: true; world?: string; destroysWorld?: true; provides?: readonly string[]; needs?: readonly string[]; stopsRun?: string }
 
 export const WORLD_A = 'A';
 
@@ -20,7 +21,7 @@ export const INTEGRATION_STEPS: GateStep[] = [
 ];
 
 export const E2E_STEPS: GateStep[] = [
-  { name: 'a person in a browser: sign-in, a first model and a chat, Infrastructure, Settings, sign-out', script: 'test:browser-live' },
+  { name: 'a person in a browser: sign-in, a first model and a chat, Infrastructure, Settings, sign-out', script: 'test:browser-live', ownKoala: true },
   { name: 'the mechanics checks', script: 'test:checks-live' },
   { name: 'v1 in a browser: signed in through root, this machine and its GPUs, vLLM and TabbyAPI deployed through the wizard and chatted with', script: 'test:v1-live' },
   { name: 'an Odoo release cut over and rolled back, its story played by a scripted model', script: 'test:odoo-release-live' },
@@ -41,8 +42,16 @@ export const RELEASE_STEPS: GateStep[] = [
   { name: 'an instance on a machine VM signs in through root', script: 'test:instance-live', memoryMB: 40960, world: WORLD_A, destroysWorld: true },
   { name: 'production refuses what only a dev box allows, and sees each visitor', script: 'test:hardening-live', memoryMB: 2048 },
   { name: 'a root restored from its backup on a fresh host', script: 'test:restore-live', memoryMB: 24576 },
-  { name: 'the release rehearsal', script: 'test:release-live', memoryMB: 32768 },
+  { name: 'the release rehearsal', script: 'test:release-live', memoryMB: 32768, neverCarried: 'rehearses the update from the release before onto this commit, so a pass on an earlier commit says nothing of this one' },
 ];
+
+export type SuiteMeasuring = { devStack: true } | { off: true } | { unmeasured: string };
+
+export function suiteMeasuring(script: string, env: NodeJS.ProcessEnv): SuiteMeasuring {
+  if (!measuring(env)) return { off: true };
+  if (E2E_STEPS.some((step) => step.script === script && !step.ownKoala)) return { devStack: true };
+  return { unmeasured: `${shortName(script)} runs Koala in VMs or containers of its own, whose processes are not measured, so it keeps no proof of what it runs` };
+}
 
 export const HOTFIX_STEPS: GateStep[] = [
   { name: 'typecheck', script: 'typecheck' },
@@ -134,6 +143,7 @@ export const isWhole = (step: GateStep): boolean => WHOLE_STEPS.includes(step.sc
 
 export function scopeOfStep(step: GateStep, placing: StepPlacing | { none: string }): StepScope {
   if (isWhole(step)) return { ran: 'full', because: `${shortName(step.script)} takes the whole checkout every time` };
+  if (step.neverCarried) return { ran: 'full', because: `${shortName(step.script)} ${step.neverCarried}` };
   if ('none' in placing) return { ran: 'full', because: placing.none };
   const since = placing.base.commit;
   const nothing: StepScope = { ran: 'nothing', since, passedAt: placing.base.passedAt };

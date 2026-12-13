@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import type { BrowserContext, Locator, Page } from '@playwright/test';
+import { measurePage, type PageMeasure } from '../coupling/browser-measure.js';
+import { measuring } from '../coupling/live.js';
 import { until, waiting } from './until.js';
 
-export interface Watched { page: Page; problems: string[]; navigations?: number }
+export interface Watched { page: Page; problems: string[]; navigations?: number; measured?: PageMeasure }
 
 const EXPECTED = [/^401 GET \/api\/auth\/me$/];
 
@@ -20,9 +22,13 @@ export async function watched(context: BrowserContext): Promise<Watched> {
     const said = `${response.status()} ${response.request().method()} ${new URL(response.url()).pathname}`;
     if (!EXPECTED.some((expected) => expected.test(said))) problems.push(said);
   });
-  const watching: Watched = { page, problems, navigations: 0 };
+  const watching: Watched = { page, problems, navigations: 0, ...(measuring(process.env) ? { measured: await measurePage(context, page) } : {}) };
   page.on('framenavigated', (frame) => { if (frame === page.mainFrame()) watching.navigations = (watching.navigations ?? 0) + 1; });
   return watching;
+}
+
+export async function watchingEnded(watching: Watched | undefined): Promise<void> {
+  await watching?.measured?.end();
 }
 
 export function nothingWentWrong(watching: Watched, during: string): void {

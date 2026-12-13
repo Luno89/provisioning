@@ -65,6 +65,8 @@ spec:
             {{- if $.Values.dev.source }}
             - name: DEV_WATCH
               value: "true"
+            - name: DEV_STACK
+              value: "true"
             {{- end }}
             {{- with $.Values.dev.coverage }}
             - name: COUPLING_LIVE_DIR
