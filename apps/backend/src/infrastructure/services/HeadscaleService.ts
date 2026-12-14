@@ -163,7 +163,7 @@ export class HeadscaleService {
     const nodesRes = await this.apiFetch(`/api/v1/node?user=${encodeURIComponent(name)}`);
     if (!nodesRes.ok) throw new Error(`Failed to list Headscale nodes: HTTP ${nodesRes.status}`);
     const nodes = ((await nodesRes.json()) as { nodes?: Array<{ id: string }> }).nodes ?? [];
-    for (const node of nodes) await this.revokeDevice(node.id);
+    for (const node of nodes) await this.removeNodeIfThere(node.id);
 
     const deleted = await this.apiFetch(`/api/v1/user/${user.id}`, { method: 'DELETE' });
     if (!deleted.ok && deleted.status !== 404) throw new Error(`Failed to delete Headscale user "${name}": HTTP ${deleted.status} ${await deleted.text()}`);
@@ -172,14 +172,12 @@ export class HeadscaleService {
 
   async removeNode(platformUserId: string, meshIp: string): Promise<void> {
     const node = (await this.listUserDevices(platformUserId)).find((device) => device.ipAddresses.includes(meshIp));
-    if (node) await this.revokeDevice(node.id);
+    if (node) await this.removeNodeIfThere(node.id);
   }
 
-  async revokeDevice(nodeId: string): Promise<void> {
+  private async removeNodeIfThere(nodeId: string): Promise<void> {
     const res = await this.apiFetch(`/api/v1/node/${nodeId}`, { method: 'DELETE' });
-    if (!res.ok) {
-      throw new Error(`Failed to revoke Headscale node ${nodeId}: HTTP ${res.status} ${await res.text()}`);
-    }
+    if (!res.ok && res.status !== 404) throw new Error(`Failed to revoke Headscale node ${nodeId}: HTTP ${res.status} ${await res.text()}`);
   }
 
   async taggedAddresses(tag: string): Promise<string[]> {

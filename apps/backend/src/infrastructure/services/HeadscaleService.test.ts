@@ -122,15 +122,6 @@ describe('HeadscaleService', () => {
     await expect(service().createPreAuthKey('u1')).rejects.toThrow('Failed to create Headscale pre-auth key: HTTP 403 denied');
   });
 
-  it('revokes a machine, and says why it could not', async () => {
-    let removed = '';
-    server.use(http.delete(`${BASE}/api/v1/node/:id`, ({ params }) => { removed = String(params.id); return HttpResponse.json({}); }));
-    await service().revokeDevice('12');
-    expect(removed).toBe('12');
-    server.use(http.delete(`${BASE}/api/v1/node/:id`, () => new HttpResponse('gone', { status: 404 })));
-    await expect(service().revokeDevice('13')).rejects.toThrow('Failed to revoke Headscale node 13: HTTP 404 gone');
-  });
-
   it('takes a machine off the mesh by its address, and leaves the others', async () => {
     const removed: string[] = [];
     server.use(knowsUser('platform-u1'), http.get(`${BASE}/api/v1/node`, () => HttpResponse.json({ nodes: [{ id: '1', name: 'a', ipAddresses: ['100.64.0.2'] }, { id: '2', name: 'b', ipAddresses: ['100.64.0.3'] }] })), http.delete(`${BASE}/api/v1/node/:id`, ({ params }) => { removed.push(String(params.id)); return HttpResponse.json({}); }));
@@ -157,6 +148,22 @@ describe('HeadscaleService', () => {
     expect(await service().removeUser('u1')).toEqual({ devices: 0, user: true });
     server.use(http.delete(`${BASE}/api/v1/user/:id`, () => new HttpResponse('busy', { status: 500 })));
     await expect(service().removeUser('u1')).rejects.toThrow('Failed to delete Headscale user "platform-u1": HTTP 500 busy');
+  });
+
+  it('treats a machine its own uninstall already took off the mesh as removed, while removing the person or the machine, but fails on any other refusal', async () => {
+    const removed: string[] = [];
+    server.use(
+      knowsUser('platform-u1', '7'),
+      http.get(`${BASE}/api/v1/node`, () => HttpResponse.json({ nodes: [{ id: '5', ipAddresses: ['100.64.0.5'] }, { id: '6', ipAddresses: ['100.64.0.6'] }] })),
+      http.delete(`${BASE}/api/v1/node/:id`, ({ params }) => { if (params.id === '5') return HttpResponse.json({ code: 5, message: 'node not found' }, { status: 404 }); removed.push(`node ${String(params.id)}`); return HttpResponse.json({}); }),
+      http.delete(`${BASE}/api/v1/user/:id`, ({ params }) => { removed.push(`user ${String(params.id)}`); return HttpResponse.json({}); }),
+    );
+    expect(await service().removeUser('u1')).toEqual({ devices: 2, user: true });
+    expect(removed).toEqual(['node 6', 'user 7']);
+    await service().removeNode('u1', '100.64.0.5');
+    server.use(http.delete(`${BASE}/api/v1/node/:id`, () => new HttpResponse('busy', { status: 500 })));
+    await expect(service().removeUser('u1')).rejects.toThrow('Failed to revoke Headscale node 5: HTTP 500 busy');
+    await expect(service().removeNode('u1', '100.64.0.6')).rejects.toThrow('Failed to revoke Headscale node 6: HTTP 500 busy');
   });
 
   it('lists the addresses of every machine carrying a tag', async () => {
