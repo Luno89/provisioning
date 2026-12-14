@@ -2,6 +2,7 @@ import { execFileSync, spawnSync, type SpawnSyncOptionsWithStringEncoding, type 
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import type { Ran, RanRange } from './collect.js';
+import ts from 'typescript';
 
 const ROOT = resolve(import.meta.dirname, '..', '..');
 const MARK = /^\++@@([^@]*)@@([^@]*)@@(\d+)@@ /;
@@ -192,4 +193,21 @@ export function shellRan(trace: string, root = ROOT): Record<string, RanRange[]>
     });
   }
   return ran;
+}
+
+const SHELL_STARTERS = new Set(['spawn', 'spawnSync', 'execFile', 'execFileSync']);
+
+export function startsAShell(file: string, text: string): boolean {
+  const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, file.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
+  let starts = false;
+  const visit = (node: ts.Node): void => {
+    if (starts) return;
+    if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && SHELL_STARTERS.has(node.expression.text)) {
+      const first = node.arguments[0];
+      if (first && ts.isStringLiteralLike(first) && (first.text === 'sh' || first.text === 'bash')) { starts = true; return; }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  return starts;
 }

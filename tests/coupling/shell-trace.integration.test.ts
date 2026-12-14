@@ -10,7 +10,7 @@ import { assemble, type Graph } from './graph.js';
 import { judge, unitsRanBy } from './join.js';
 import { readRan } from './ran-record.js';
 import { shellEnds } from './shell-edges.js';
-import { runAssembled, runScript, scriptExcerpt, shellRan, traceInto, type ShellRun } from './shell-trace.js';
+import { runAssembled, runScript, scriptExcerpt, shellRan, startsAShell, traceInto, type ShellRun } from './shell-trace.js';
 import { layerOfRun } from './v2.js';
 
 const ROOT = join(import.meta.dirname, '..', '..');
@@ -136,14 +136,20 @@ describe('a script\'s unit tests, run by bats', () => {
 });
 
 describe('every test that runs one of Koala\'s scripts', () => {
-  const RUNS_A_SHELL = /\b(spawn|spawnSync|execFile|execFileSync)\(\s*'(sh|bash)'/;
   const NAMES_A_SCRIPT = /scripts\/[\w./-]*\.sh\b|ROOT_NODE\b/;
   const files = execFileSync('git', ['ls-files', '*.test.ts', '*.test.tsx'], { cwd: ROOT, encoding: 'utf8' }).split('\n').filter((file) => file && !file.startsWith('tests/coupling/'));
+
+  it('counts a test as starting a shell only by a call in its code, never by one written inside a fixture\'s text', () => {
+    expect(startsAShell('a.test.ts', "it('runs', () => { spawnSync('bash', [join(ROOT, 'scripts/x.sh')]); });")).toBe(true);
+    expect(startsAShell('a.test.ts', "it('runs', () => { execFileSync(\"sh\", ['-c', 'true']); });")).toBe(true);
+    expect(startsAShell('a.test.ts', "const fixture = \"spawnSync('bash', ['scripts/x.sh'])\";\nit('places', () => { expect(place(fixture)).toBe(true); });")).toBe(false);
+    expect(startsAShell('a.test.ts', "it('runs', () => { spawnSync(process.execPath, ['x.js']); });")).toBe(false);
+  });
 
   it('runs it through shell-trace, so its lines count as covered', () => {
     const raw = files.filter((file) => {
       const text = readFileSync(join(ROOT, file), 'utf8');
-      return RUNS_A_SHELL.test(text) && NAMES_A_SCRIPT.test(text) && !/from '[./]*(tests\/)?coupling\/shell-trace\.js'/.test(text);
+      return startsAShell(file, text) && NAMES_A_SCRIPT.test(text) && !/from '[./]*(tests\/)?coupling\/shell-trace\.js'/.test(text);
     });
     expect(raw).toEqual([]);
   });
