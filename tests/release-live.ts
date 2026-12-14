@@ -63,7 +63,7 @@ const MACHINE_WHEN_FAILED: readonly (readonly [string, string])[] = [
   ['the node, its conditions and events', 'sudo kubectl describe nodes'],
   ['every pod', 'sudo kubectl get pods -A -o wide'],
   ['the last 200 events', 'sudo kubectl get events -A --sort-by=.lastTimestamp | tail -200'],
-  ['the self-upgrade jobs\' logs', `for job in $(sudo kubectl -n ${NAMESPACE} get jobs -o name | grep -i upgrade); do echo "== $job"; sudo kubectl -n ${NAMESPACE} logs "$job" --tail 150 --all-containers; done`],
+  ['the self-upgrade and check-in jobs\' logs', `for job in $(sudo kubectl -n ${NAMESPACE} get jobs -o name | grep -iE 'upgrade|check-in'); do echo "== $job"; sudo kubectl -n ${NAMESPACE} logs "$job" --tail 150 --all-containers; done`],
   ['the kernel\'s kills for memory', "sudo journalctl -k --no-pager | grep -i -E 'out of memory|oom|killed process' | tail -40"],
   ["k3s's journal", 'sudo journalctl -u k3s --no-pager -n 300'],
   ["the agent's journal", `${USER_UNITS} status koala-machine --no-pager --lines=0; XDG_RUNTIME_DIR=/run/user/$(id -u) journalctl --user -u koala-machine --no-pager -n 200`],
@@ -288,13 +288,18 @@ async function main(): Promise<void> {
     return async () => { clearInterval(timer); trail = noted(trail, await mine()); return trail; };
   };
   const jobEnds = (name: string) => until(`the self-upgrade job ${name} ending`, async () => {
-    if ((await kubectl(`get job ${name} --ignore-not-found -o name`)).trim() === '') throw new Hopeless(`the self-upgrade job ${name} is gone before the suite read how it ended`);
+    if ((await kubectl(`get job ${name} --ignore-not-found -o name`)).trim() === '') {
+      const reasons = (await kubectl(`get events --field-selector involvedObject.kind=Job,involvedObject.name=${name} -o jsonpath='{range .items[*]}{.reason}{"\\n"}{end}'`)).trim().split('\n');
+      if (reasons.includes('Completed')) return 'Complete';
+      if (reasons.some((reason) => reason === 'BackoffLimitExceeded' || reason === 'DeadlineExceeded')) return 'Failed';
+      throw new Hopeless(`the self-upgrade job ${name} is gone, removed by its CronJob once it ended, and the cluster kept no event saying how it ended: ${reasons.join(', ') || 'none'}`);
+    }
     const conditions = (await kubectl(`get job ${name} -o jsonpath='{.status.conditions[*].type}'`)).trim();
     return conditions.includes('Complete') || conditions.includes('Failed') ? conditions : waiting(`its conditions: ${conditions || 'none yet'}`);
   }, gone);
   const checkIn = async (name: string) => {
     const stop = await watchReports();
-    await kubectl(`create job --from=cronjob/instance-self-upgrade ${name} --dry-run=client -o json | python3 -c 'import json, sys; job = json.load(sys.stdin); job["metadata"].pop("ownerReferences", None); print(json.dumps(job))' | sudo kubectl -n ${NAMESPACE} create -f -`);
+    await kubectl(`create job --from=cronjob/instance-self-upgrade ${name}`);
     const ended = await jobEnds(name);
     await until(`root showing the instance settled after ${name}`, async () => {
       const seen = await mine();
