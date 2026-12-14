@@ -39,12 +39,12 @@ export interface Setup { globalSetup: string; setupFiles?: string[] }
 
 export const SETUPS_WANTED = 'KOALA_SETUPS';
 
-export function wantedSetups(optional: Readonly<Record<string, Setup>>, wanted: string | undefined): Setup[] {
+export function wantedSetups(optional: Readonly<Record<string, Setup>>, wanted: string | undefined, workspace: readonly string[] = Object.keys(optional)): Setup[] {
   if (wanted === undefined) return Object.values(optional);
   const names = wanted.split(',').filter(Boolean);
-  const unknown = names.filter((name) => !(name in optional));
-  if (unknown.length > 0) throw new Error(`${SETUPS_WANTED} names ${unknown.join(', ')}, which this workspace does not set up; it sets up ${Object.keys(optional).join(', ') || 'nothing optional'}`);
-  return names.map((name) => optional[name]!);
+  const unknown = names.filter((name) => !workspace.includes(name));
+  if (unknown.length > 0) throw new Error(`${SETUPS_WANTED} names ${unknown.join(', ')}, which this workspace does not set up; it sets up ${workspace.join(', ') || 'nothing optional'}`);
+  return names.filter((name) => name in optional).map((name) => optional[name]!);
 }
 
 export interface LayerOptions { setupFiles?: string[]; globalSetup?: string[]; optional?: Record<string, Setup>; env?: Record<string, string>; environment?: string; plugins?: PluginOption[] }
@@ -70,8 +70,9 @@ export function tiers(options: Tiers): TestProjectInlineConfiguration[] {
   collectUnlessGiven(process.env);
   const exclude = ['**/node_modules/**', ...(options.exclude ?? [])];
   const setup = options.setupFiles ?? [];
+  const workspaceSetups = [...new Set([options.component, options.contract, options.dependency, options.container, options.integration].flatMap((one) => Object.keys(one?.optional ?? {})))];
   const layer = (name: Tier, include: string[], layerOptions: LayerOptions | undefined, guard: string | undefined): TestProjectInlineConfiguration => {
-    const optional = layerOptions?.optional ? wantedSetups(layerOptions.optional, process.env[SETUPS_WANTED]) : [];
+    const optional = layerOptions?.optional ? wantedSetups(layerOptions.optional, process.env[SETUPS_WANTED], workspaceSetups) : [];
     return {
       extends: true,
       ...(layerOptions?.plugins ? { plugins: layerOptions.plugins } : {}),
