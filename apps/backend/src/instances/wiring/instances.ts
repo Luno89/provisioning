@@ -195,7 +195,7 @@ export async function wireInstances(deps: InstancesWiringDeps): Promise<Instance
   const routingDomain = routing?.domain;
   const reach = new InstanceReach(settings.reach);
   const instanceRoutes = routing
-    ? new InstanceRoutes(db.instances, routing.domain, path.join(deps.dataDir, 'caddy'), socketCaddy(routing.caddy.adminSocket, routing.caddy.config, routing.caddy.log, routing.caddy.tlsAddress), (instance) => reach.answersAt(instance), (message) => console.error(message))
+    ? new InstanceRoutes(db.instances, routing.domain, path.join(deps.dataDir, 'caddy'), socketCaddy(routing.caddy.adminSocket, routing.caddy.config, routing.caddy.log, routing.caddy.tlsAddress), reach, (message) => console.error(message))
     : undefined;
   const siteNames = routing
     ? routing.siteDomains.filter((site) => site.endsWith(`.${routing.domain}`)).map((site) => site.slice(0, -(routing.domain.length + 1)))

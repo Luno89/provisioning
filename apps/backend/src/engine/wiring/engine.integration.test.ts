@@ -1,11 +1,38 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { PROCEDURE_SCHEMA, type Procedure } from '@koala/agent-engine/procedure';
+import { untilFound, waiting } from '@koala/provision';
 import { call, startThreeRoles, type ThreeRoles } from '../../platform/testing/three-roles.js';
 
 let roles: ThreeRoles;
 let session = '';
 
+const place = (id: string, kind: string, settings: Record<string, unknown>) => ({ id, kind, settings, position: { x: 0, y: 0 } });
+
+const ASKS_A_PERSON: Procedure = {
+  schema: PROCEDURE_SCHEMA,
+  id: 'asks-a-person',
+  version: '1',
+  name: 'Asks a person',
+  describe: 'Asks the person which database to use, and ends with their answer.',
+  budget: { maxRounds: 2 },
+  start: 'ask',
+  nodes: [
+    place('ask', 'wait-for-person', { prompt: 'Which database?' }),
+    place('done', 'finish', { outcome: 'ok' }),
+    place('gaveUp', 'finish', { outcome: 'failed' }),
+  ],
+  wires: [
+    { from: { node: 'ask', socket: 'answer' }, to: { node: 'done', socket: 'result' } },
+    { from: { node: 'ask', socket: 'reason' }, to: { node: 'gaveUp', socket: 'reason' } },
+  ],
+  flow: [{ from: 'ask', exit: 'answered', to: 'done' }, { from: 'ask', exit: 'unanswered', to: 'gaveUp' }],
+  groups: [],
+};
+
+interface Running { items: { workflowId: string; kind: string; waitsFor?: string[] }[] }
+
 beforeAll(async () => {
-  roles = await startThreeRoles('engine-wiring');
+  roles = await startThreeRoles('engine-wiring', { instanceWorkers: ['engine'] });
   session = await roles.ownerOnInstance();
 });
 
@@ -37,5 +64,45 @@ describe('the engine as an instance wires it, for its owner', () => {
     expect(refused.body.problems.join(' ')).toContain('ghost_tool');
     expect(saved.status, JSON.stringify(saved.body)).toBe(200);
     expect(saved.body.agent).toMatchObject({ slug: 'scout', mine: true });
+  });
+
+  it('a run waiting for the owner\'s answer shows on Running as waiting for it, and leaves once they answer', async () => {
+    const at = roles.instance.url;
+    const procedure = await call(`${at}/api/procedures/${ASKS_A_PERSON.id}`, { method: 'PUT', cookie: session, body: ASKS_A_PERSON });
+    expect(procedure.status, JSON.stringify(procedure.body)).toBe(200);
+    const asker = { slug: 'asker', name: 'Asker', description: 'Asks which database', version: '1', prompt: 'You ask.', guidance: '', returns: '', failures: [], procedure: ASKS_A_PERSON.id, tools: [], environment: {} };
+    const agent = await call(`${at}/api/agents/asker`, { method: 'PUT', cookie: session, body: asker });
+    expect(agent.status, JSON.stringify(agent.body)).toBe(200);
+
+    const started = await call<{ runId: string }>(`${at}/api/engine/runs`, { method: 'POST', cookie: session, body: { agent: 'asker', message: 'Set up the shop.' } });
+    expect(started.status, JSON.stringify(started.body)).toBe(201);
+    const { runId } = started.body;
+    const ended = async (): Promise<string | undefined> => {
+      const endings = await call<{ endings: unknown[] }>(`${at}/api/engine/runs/endings?ids=${runId}`, { cookie: session });
+      return endings.body.endings.length ? `the run ended: ${JSON.stringify(endings.body.endings)}` : undefined;
+    };
+    const onRunning = async () => (await call<Running>(`${at}/api/running`, { cookie: session })).body.items.find((item) => item.workflowId === runId);
+
+    const listed = await untilFound('the run to show on Running as waiting for the owner', async () => {
+      const run = await onRunning();
+      return run?.waitsFor ? run : waiting(run ? 'it shows, waiting for nothing yet' : 'it does not show yet');
+    }, ended);
+    expect(listed).toMatchObject({ kind: 'run', waitsFor: ['ask'] });
+
+    const answered = await call(`${at}/api/engine/runs/${runId}/answer`, { method: 'POST', cookie: session, body: { nodeId: 'ask', value: 'Postgres' } });
+    expect(answered.status, JSON.stringify(answered.body)).toBe(200);
+    expect(await untilFound('the answered run to leave Running', async () => ((await onRunning()) ? waiting(`it still shows: ${(await ended()) ?? 'it has not ended yet'}`) : true))).toBe(true);
+  });
+
+  it('a conversation whose workspace cannot be saved is kept when the owner deletes it, and they are told why: this instance runs on no machine', async () => {
+    const at = roles.instance.url;
+    const made = await call<{ id: string }>(`${at}/api/conversations`, { method: 'POST', cookie: session, body: { title: 'A chat to throw away' } });
+    expect(made.status, JSON.stringify(made.body)).toBeLessThan(300);
+
+    const deleted = await call<{ error: string }>(`${at}/api/conversations/${made.body.id}`, { method: 'DELETE', cookie: session });
+
+    expect(deleted.status, JSON.stringify(deleted.body)).toBe(409);
+    expect(deleted.body.error).toMatch(/^the conversation's workspace could not be saved, so nothing was deleted: this process runs in no cluster of its own/);
+    expect((await call(`${at}/api/conversations/${made.body.id}`, { cookie: session })).status).toBe(200);
   });
 });

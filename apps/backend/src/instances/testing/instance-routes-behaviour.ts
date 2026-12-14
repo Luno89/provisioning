@@ -10,7 +10,7 @@ export const matching = (pattern: RegExp): unknown => expect.stringMatching(patt
 
 export const record = (patch: Partial<InstanceRecord>): InstanceRecord => ({ id: 'inst-1', ownerId: 'u1', url: '', createdAt: 'x', updatedAt: 'x', name: 'luno', meshIp: '100.64.0.7', status: 'ready', ...patch });
 
-export const unasked: AnswersAt = async () => { throw new Error('no Koala here waits to be reached'); };
+export const unasked: AnswersAt = { answersAt: async () => { throw new Error('no Koala here waits to be reached'); } };
 
 export interface InstanceRoutesWorld {
   readonly db: Pick<Database, 'instances'>;
@@ -81,9 +81,11 @@ export function instanceRoutesBehaviour(database: () => Promise<Pick<Database, '
       await db.instances.saveInstance(record({ url: 'https://luno.koala.dev', install, route: {} }));
       const tries: { url: string; meshIp: string | undefined; reloadsBefore: number }[] = [];
       let answer: string | undefined = 'it answered 404';
-      const proving = new InstanceRoutes(db.instances, 'koala.dev', dir, { reload: async () => { reloads += 1; }, certificateFor: async () => undefined, recentLog: async () => '' }, async (instance) => {
-        tries.push({ url: instance.url, meshIp: instance.meshIp, reloadsBefore: reloads });
-        return answer;
+      const proving = new InstanceRoutes(db.instances, 'koala.dev', dir, { reload: async () => { reloads += 1; }, certificateFor: async () => undefined, recentLog: async () => '' }, {
+        answersAt: async (instance) => {
+          tries.push({ url: instance.url, meshIp: instance.meshIp, reloadsBefore: reloads });
+          return answer;
+        },
       });
       const pass = async () => {
         await proving.sync();

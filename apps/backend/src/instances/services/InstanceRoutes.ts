@@ -85,7 +85,9 @@ export function socketCaddy(socket: string, caddyfile: string, logFile: string, 
 
 type Store = Pick<InstancesStore, 'getInstances' | 'saveInstance' | 'updateInstall'>;
 
-export type AnswersAt = (instance: InstanceRecord) => Promise<string | undefined>;
+export interface AnswersAt {
+  answersAt(instance: InstanceRecord): Promise<string | undefined>;
+}
 
 export class InstanceRoutes {
   private timer: NodeJS.Timeout | undefined;
@@ -99,7 +101,7 @@ export class InstanceRoutes {
     private readonly domain: string,
     private readonly dir: string,
     private readonly caddy: CaddyControl,
-    private readonly answersAt: AnswersAt,
+    private readonly reachable: AnswersAt,
     private readonly log: (message: string) => void = () => {},
   ) {}
 
@@ -135,7 +137,7 @@ export class InstanceRoutes {
   private reach(record: InstanceRecord & { install: NonNullable<InstanceRecord['install']> }): void {
     if (this.reaching.has(record.id)) return;
     const reached = (async () => {
-      const why = await this.answersAt(record);
+      const why = await this.reachable.answersAt(record);
       if (why && record.route?.meshIp === record.meshIp && record.route?.why === why) return;
       const route = why ? { meshIp: record.meshIp, why } : { meshIp: record.meshIp, answeredAt: new Date().toISOString() };
       await this.store.updateInstall(record.id, record.install.id, { route, updatedAt: new Date().toISOString() });
