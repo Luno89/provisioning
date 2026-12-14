@@ -116,6 +116,16 @@ describe('a machine\'s GPUs, readied', () => {
       .toEqual({ state: 'failed', reason: 'the NVIDIA device plugin cannot run on desk: its container keeps crashing. Run the command from My Machines again on it, which offers to install NVIDIA\'s CDI support (the NVIDIA Container Toolkit), restart k3s there once it is installed, then deploy again.' });
   });
 
+  it('says under its waiting or failing line why the plugin\'s pod is not available', () => {
+    const why = 'p waits in CrashLoopBackOff; it last ended with exit code 128 (StartError): no /dev/kfd';
+    expect(gpuPluginState({ vendor: 'amd', resource: 'amd.com/gpu', count: 1 }, 0, { state: 'rolling', waiting: 'daemonset/amdgpu-device-plugin-daemonset has 0 of 1 available' }, 'desk', why))
+      .toEqual({ state: 'waiting', reason: `the AMD device plugin is not running its new spec yet: daemonset/amdgpu-device-plugin-daemonset has 0 of 1 available\n${why}` });
+    expect(gpuPluginState({ vendor: 'amd', resource: 'amd.com/gpu', count: 1 }, 0, { state: 'hopeless', reason: 'p: CrashLoopBackOff, on 3 tries' }, 'desk', why))
+      .toEqual({ state: 'failed', reason: `the AMD device plugin cannot run on desk: p: CrashLoopBackOff, on 3 tries. Restart k3s on it once the AMD kernel driver is loaded.\n${why}` });
+    expect(gpuPluginState({ vendor: 'amd', resource: 'amd.com/gpu', count: 1 }, 0, { state: 'done' }, 'desk', ''))
+      .toEqual({ state: 'waiting', reason: 'the node advertises 0 of the 1 AMD GPU asked for so far, as amd.com/gpu' });
+  });
+
   it('reads a pod sandbox the runtime refused for want of the NVIDIA runtime, and nothing else', () => {
     const event = (reason: string, message: string) => ({ items: [{ reason, message }] });
     expect(runtimeRefused(event('FailedCreatePodSandBox', 'failed to get sandbox runtime: no runtime for "nvidia" is configured'))).toBe('failed to get sandbox runtime: no runtime for "nvidia" is configured');

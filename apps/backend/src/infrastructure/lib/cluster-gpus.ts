@@ -131,13 +131,14 @@ export function advertisedGpus(nodes: unknown, resource: string): number {
 
 export type GpuPluginState = { state: 'ready' } | { state: 'waiting'; reason: string } | { state: 'failed'; reason: string };
 
-export function gpuPluginState(want: { vendor: GpuVendor; resource: string; count: number }, advertised: number, plugin: Rollout, machine: string): GpuPluginState {
+export function gpuPluginState(want: { vendor: GpuVendor; resource: string; count: number }, advertised: number, plugin: Rollout, machine: string, why = ''): GpuPluginState {
   const label = GPU_PLUGINS[want.vendor].label;
+  const under = why ? `\n${why}` : '';
   if (plugin.state === 'hopeless') {
     const fix = want.vendor === 'nvidia' ? ` Run the command from My Machines again on it, which offers to install NVIDIA's CDI support (the NVIDIA Container Toolkit), restart k3s there once it is installed, then deploy again.` : ` Restart k3s on it once the AMD kernel driver is loaded.`;
-    return { state: 'failed', reason: `the ${label} device plugin cannot run on ${machine}: ${plugin.reason}.${fix}` };
+    return { state: 'failed', reason: `the ${label} device plugin cannot run on ${machine}: ${plugin.reason}.${fix}${under}` };
   }
-  if (plugin.state === 'rolling') return { state: 'waiting', reason: `the ${label} device plugin is not running its new spec yet: ${plugin.waiting}` };
+  if (plugin.state === 'rolling') return { state: 'waiting', reason: `the ${label} device plugin is not running its new spec yet: ${plugin.waiting}${under}` };
   if (advertised >= want.count) return { state: 'ready' };
   return { state: 'waiting', reason: `the node advertises ${advertised} of the ${plural(want.count, label)} asked for so far, as ${want.resource}` };
 }

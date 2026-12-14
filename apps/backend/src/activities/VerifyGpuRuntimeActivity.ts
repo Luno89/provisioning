@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { ignore } from '@koala/engine-core/failures';
 import type { GpuVendor } from '@koala/engine-core';
 import { Hopeless, type Judged } from '@koala/engine-core/until';
-import { rolledOut, rolloutOfOne, type CrashTries, type Listed, type Resource, type Rollout } from '@koala/provision';
+import { logTail, rolledOut, rolloutOfOne, whyPodsWait, type ChartCluster, type CrashTries, type Listed, type PodWhy, type Resource, type Rollout } from '@koala/provision';
 import { advertisedGpus, GPU_PLUGINS, gpuPluginState, runtimeRefused, type Reach } from '../infrastructure/index.js';
 import type { ClusterSteps } from './cluster-steps.js';
 import { handedReach } from './handed-reach.js';
@@ -28,6 +28,16 @@ export class GpusCannotRun extends Error {
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
 
+export function previousLogs(cluster: Pick<ChartCluster, 'kubectl'>, namespace: string): (previous: NonNullable<PodWhy['previous']>) => Promise<string> {
+  const logs = new Map<string, Promise<string>>();
+  return ({ pod, container, restarts }) => {
+    const key = `${pod}/${container}/${restarts}`;
+    const read = logs.get(key) ?? logTail(cluster, ['logs', pod, '-n', namespace, '-c', container, '--previous'], ' before it last ended');
+    logs.set(key, read);
+    return read;
+  };
+}
+
 export async function VerifyGpuRuntimeActivity(args: VerifyGpuRuntimeArgs, steps: Pick<ClusterSteps, 'access'>): Promise<void> {
   if (!args.count || args.count < 1) throw new GpusCannotRun('the deploy did not say how many GPUs it uses: deploy it again, saying 1 or more. Koala runs no model on CPU.');
   if (!args.vendor) throw new GpusCannotRun('the deploy did not say which GPUs it uses: deploy it again, and Koala takes them from what the machine reports');
@@ -38,7 +48,7 @@ export async function VerifyGpuRuntimeActivity(args: VerifyGpuRuntimeArgs, steps
   const plugin = GPU_PLUGINS[args.vendor];
   let noted: Promise<void> = Promise.resolve();
   const note = (line: string): Promise<void> => {
-    noted = noted.then(() => (args.logFile ? appendFile(args.logFile, `[gpus] ${line}\n`).catch(ignore('the log only shows progress, and the readying goes on without it')) : undefined));
+    noted = noted.then(() => (args.logFile ? appendFile(args.logFile, line.split('\n').map((one) => `[gpus] ${one}\n`).join('')).catch(ignore('the log only shows progress, and the readying goes on without it')) : undefined));
     return noted;
   };
 
@@ -52,23 +62,30 @@ export async function VerifyGpuRuntimeActivity(args: VerifyGpuRuntimeArgs, steps
     { kind: 'Pod', path: `/api/v1/namespaces/${namespace}/pods`, labelSelector: plugin.selector },
     { kind: 'Event', path: `/api/v1/namespaces/${namespace}/events`, fieldSelector: 'involvedObject.kind=Pod' },
   ];
+  const cluster = steps.access.chartCluster(reach);
+  const previousLog = previousLogs(cluster, plugin.namespace);
   let failed: string | undefined;
-  const judge = (listed: Listed): Judged<number> => {
+  const judge = (listed: Listed): Judged<number> | Promise<Judged<number>> => {
     const of = (kind: string) => listed.items.filter((item) => item.kind === kind);
     const refused = runtimeRefused({ items: of('Event') });
     const rollout: Rollout = refused ? { state: 'hopeless', reason: refused } : rolloutOfOne({ items: [...of('DaemonSet'), ...of('Pod')] }, `daemonset/${plugin.daemonSet}`, tries);
     const advertised = advertisedGpus({ items: of('Node') }, resource);
-    const state = gpuPluginState(want, advertised, rollout, machine);
-    if (state.state === 'ready') return { done: advertised };
-    if (state.state === 'failed') {
-      failed = state.reason;
-      return { hopeless: state.reason };
-    }
-    return { waiting: state.reason };
+    const whys = rollout.state === 'done' ? [] : whyPodsWait(of('Pod'), of('Event'), rollout.state === 'hopeless' ? rollout.reason : rollout.waiting);
+    const decide = (lines: readonly string[]): Judged<number> => {
+      const state = gpuPluginState(want, advertised, rollout, machine, lines.join('\n'));
+      if (state.state === 'ready') return { done: advertised };
+      if (state.state === 'failed') {
+        failed = state.reason;
+        return { hopeless: state.reason };
+      }
+      return { waiting: state.reason };
+    };
+    if (!whys.some((one) => one.previous)) return decide(whys.map((one) => one.line));
+    return Promise.all(whys.map(async (one) => `${one.line}${one.previous ? await previousLog(one.previous) : ''}`)).then(decide);
   };
   let advertised: number;
   try {
-    advertised = await rolledOut(steps.access.chartCluster(reach), `the ${plugin.label} GPUs of ${machine} could not be watched`, resources, judge, (line) => void note(line));
+    advertised = await rolledOut(cluster, `the ${plugin.label} GPUs of ${machine} could not be watched`, resources, judge, (line) => void note(line));
   } catch (err) {
     if (!(err instanceof Hopeless)) throw err;
     await noted;

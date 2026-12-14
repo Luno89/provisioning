@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { assessWorkload, podTroubles, reconciledStatus } from './workload-health.js';
+import { assessWorkload, podTroubles, reconciledStatus, whyPodsWait } from './workload-health.js';
 
 const pods = (...containers: object[][]) => ({
   items: containers.map((cs, i) => ({
@@ -180,5 +180,64 @@ describe('what the record should say', () => {
   it('does not rewrite a status that already agrees', () => {
     expect(reconciledStatus('running', 'healthy')).toBeUndefined();
     expect(reconciledStatus('unhealthy', 'unhealthy')).toBeUndefined();
+  });
+});
+
+describe('why a pod that is not available waits', () => {
+  const pod = (name: string, ready: boolean, containers: object[], init: object[] = []) => ({ metadata: { name }, status: { phase: 'Running', conditions: [{ type: 'Ready', status: ready ? 'True' : 'False' }], containerStatuses: containers, initContainerStatuses: init } });
+  const warning = (about: string, reason: string, message: string, at: string, type = 'Warning') => ({ type, reason, message, involvedObject: { kind: 'Pod', name: about }, lastTimestamp: at });
+
+  it('says nothing of a pod that is ready', () => {
+    expect(whyPodsWait([pod('fine', true, [{ name: 'c', ready: true, state: { running: {} } }])], [warning('fine', 'BackOff', 'old trouble', '2026-12-14T10:00:00Z')], '')).toEqual([]);
+  });
+
+  it('names each unready container\'s waiting reason and message and how it last ended, its whitespace folded', () => {
+    expect(whyPodsWait([pod('p', false, [
+      { name: 'main', ready: false, restartCount: 4, state: { waiting: { reason: 'CrashLoopBackOff', message: 'back-off 40s' } }, lastState: { terminated: { exitCode: 137, reason: 'OOMKilled', message: 'out of\n  memory' } } },
+      { name: 'side', ready: true, state: { running: {} } },
+    ])], [], '')).toEqual([
+      { line: 'p/main waits in CrashLoopBackOff: back-off 40s; it last ended with exit code 137 (OOMKilled): out of memory', previous: { pod: 'p', container: 'main', restarts: 4 } },
+    ]);
+  });
+
+  it('asks for no previous log of a container that never started, or one that has not ended yet', () => {
+    expect(whyPodsWait([pod('p', false, [{ name: 'c', ready: false, restartCount: 1, state: { waiting: { reason: 'RunContainerError' } }, lastState: { terminated: { exitCode: 128, reason: 'StartError', message: 'no /dev/kfd' } } }])], [], ''))
+      .toEqual([{ line: 'p waits in RunContainerError; it last ended with exit code 128 (StartError): no /dev/kfd' }]);
+    expect(whyPodsWait([pod('p', false, [{ name: 'c', ready: false, restartCount: 0, state: { waiting: { reason: 'ContainerCreating' } } }])], [], ''))
+      .toEqual([{ line: 'p waits in ContainerCreating' }]);
+  });
+
+  it('names an init container as one, and says how a container that has ended now ended', () => {
+    expect(whyPodsWait([pod('p', false, [], [{ name: 'setup', ready: false, restartCount: 0, state: { terminated: { exitCode: 3, reason: 'Error' } } }])], [], ''))
+      .toEqual([{ line: 'p (init container setup) ended with exit code 3 (Error)' }]);
+  });
+
+  it('gives the pod\'s newest warnings, three at most, each once, and none already said or about another pod', () => {
+    const events = [
+      warning('p', 'BackOff', 'Back-off restarting failed container', '2026-12-14T10:00:05Z'),
+      warning('p', 'BackOff', 'Back-off   restarting failed container', '2026-12-14T10:00:04Z'),
+      warning('p', 'Failed', 'Error: no /dev/kfd', '2026-12-14T10:00:03Z'),
+      warning('p', 'FailedMount', 'hostPath /dev/kfd is not a character device', '2026-12-14T10:00:02Z'),
+      warning('p', 'Unhealthy', 'Readiness probe failed', '2026-12-14T10:00:06Z'),
+      warning('p', 'FailedScheduling', 'oldest of all', '2026-12-14T09:00:00Z'),
+      warning('p', 'Pulled', 'Container image already present', '2026-12-14T10:00:07Z', 'Normal'),
+      warning('q', 'BackOff', 'another pod', '2026-12-14T10:00:08Z'),
+      warning('p', 'Sandbox', 'told by the rollout already', '2026-12-14T10:00:09Z'),
+    ];
+    expect(whyPodsWait([pod('p', false, [{ name: 'c', ready: false, restartCount: 1, state: { waiting: { reason: 'CrashLoopBackOff' } }, lastState: { terminated: { exitCode: 128, reason: 'StartError', message: 'no /dev/kfd' } } }])], events, 'the plugin: told by the rollout already'))
+      .toEqual([
+        { line: 'p waits in CrashLoopBackOff; it last ended with exit code 128 (StartError): no /dev/kfd' },
+        { line: 'p was warned: Unhealthy: Readiness probe failed; BackOff: Back-off restarting failed container; FailedMount: hostPath /dev/kfd is not a character device' },
+      ]);
+  });
+
+  it('leaves out a waiting message the rollout already said, and says the warnings of a pod that has no container yet', () => {
+    const pending = { metadata: { name: 'p' }, status: { phase: 'Pending', conditions: [{ type: 'PodScheduled', status: 'True' }] } };
+    expect(whyPodsWait([pending], [warning('p', 'FailedMount', 'no such volume', '2026-12-14T10:00:00Z')], '')).toEqual([{ line: 'p was warned: FailedMount: no such volume' }]);
+    expect(whyPodsWait([pod('p', false, [{ name: 'c', ready: false, state: { waiting: { reason: 'ImagePullBackOff', message: 'Back-off pulling image "x"' } } }])], [], 'p: ImagePullBackOff, its image x could not be pulled: Back-off pulling image "x"')).toEqual([]);
+  });
+
+  it('reads nothing it cannot make sense of, nor a pod on its way out', () => {
+    expect(whyPodsWait([null, 'nonsense', { metadata: { name: 'p', deletionTimestamp: '2026-12-14T10:00:00Z' }, status: {} }], [null, 'x'], '')).toEqual([]);
   });
 });

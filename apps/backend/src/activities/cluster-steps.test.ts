@@ -16,7 +16,7 @@ import { ResizeDiskActivity } from './ResizeDiskActivity.js';
 import { SyncConfigActivity } from './SyncConfigActivity.js';
 import { PushOpenWebUiSettingsActivity } from './PushOpenWebUiSettingsActivity.js';
 import { failureOf } from '@koala/engine-core/failures';
-import { VerifyGpuRuntimeActivity } from './VerifyGpuRuntimeActivity.js';
+import { previousLogs, VerifyGpuRuntimeActivity } from './VerifyGpuRuntimeActivity.js';
 import { handedReach } from './handed-reach.js';
 import { clusterActivities, type ClusterSetup } from '../worker-cluster.js';
 
@@ -225,13 +225,115 @@ describe('readying a machine\'s GPUs', () => {
   it('fails with what to do once the plugin\'s pod has crashed on three tries, and watches only the nodes, the plugin, its pods and their events', async () => {
     const cluster = machine([node(0), plugin(1, 1, 0), crashing(6)], [node(0), plugin(1, 1, 0), crashing(7)], [node(0), plugin(1, 1, 0), crashing(8)], [node(0), plugin(1, 1, 0), crashing(9)]);
     await expect(VerifyGpuRuntimeActivity({ clusterId: 'machine-desk', reach: DESK, vendor: 'nvidia', resource: 'nvidia.com/gpu', count:1, machine: 'desk' }, { access }))
-      .rejects.toThrow(/^the NVIDIA device plugin cannot run on desk: .*CrashLoopBackOff.*on 3 tries.*\. Run the command from My Machines again on it, which offers to install NVIDIA's CDI support \(the NVIDIA Container Toolkit\), restart k3s there once it is installed, then deploy again\.$/);
+      .rejects.toThrow(/^the NVIDIA device plugin cannot run on desk: .*CrashLoopBackOff.*on 3 tries.*\. Run the command from My Machines again on it, which offers to install NVIDIA's CDI support \(the NVIDIA Container Toolkit\), restart k3s there once it is installed, then deploy again\.\nnvidia-device-plugin-daemonset-x waits in CrashLoopBackOff: back-off restarting failed container$/);
     expect(cluster.listed.sort()).toEqual([
       '/api/v1/namespaces/kube-system/events?fieldSelector=involvedObject.kind%3DPod',
       '/api/v1/namespaces/kube-system/pods?labelSelector=name%3Dnvidia-device-plugin-ds',
       '/api/v1/nodes?',
       '/apis/apps/v1/namespaces/kube-system/daemonsets?fieldSelector=metadata.name%3Dnvidia-device-plugin-daemonset',
     ]);
+  });
+
+  describe('saying why the plugin\'s pod is not available', () => {
+    const POD = 'amdgpu-device-plugin-daemonset-zvxlw';
+    const amdNode = (product: number) => ({ kind: 'Node', metadata: { name: 'desk' }, status: { allocatable: { 'amd.com/gpu-ai-pro-r9700': String(product) } } });
+    const amdPlugin = (available: number) => ({ kind: 'DaemonSet', metadata: { name: 'amdgpu-device-plugin-daemonset', namespace: 'kube-system', generation: 1 }, status: { observedGeneration: 1, desiredNumberScheduled: 1, updatedNumberScheduled: 1, numberAvailable: available } });
+    const amdPod = (ready: boolean, container: Record<string, unknown>) => ({ kind: 'Pod', metadata: { name: POD, namespace: 'kube-system', ownerReferences: [{ kind: 'DaemonSet', name: 'amdgpu-device-plugin-daemonset' }] }, status: { phase: 'Running', conditions: [{ type: 'Ready', status: ready ? 'True' : 'False' }], containerStatuses: [{ name: 'amdgpu-dp-cntr', image: 'docker.io/rocm/k8s-device-plugin:1.31.0.6', ready, ...container }] } });
+    const amdRunning = amdPod(true, { restartCount: 2, state: { running: {} } });
+    const backOff = (restarts: number) => ({ restartCount: restarts, state: { waiting: { reason: 'CrashLoopBackOff', message: `back-off ${10 * restarts}s restarting failed container=amdgpu-dp-cntr pod=${POD}_kube-system(1)` } } });
+    const ended = (terminated: Record<string, unknown>) => ({ lastState: { terminated: { finishedAt: '2026-12-14T10:00:00Z', ...terminated } } });
+    const warned = (id: string, reason: string, message: string, at: string, about = POD) => ({ kind: 'Event', metadata: { name: `${about}.${id}`, namespace: 'kube-system', creationTimestamp: at }, type: 'Warning', reason, message, involvedObject: { kind: 'Pod', name: about }, lastTimestamp: at });
+    const normal = { kind: 'Event', metadata: { name: `${POD}.pulled`, namespace: 'kube-system' }, type: 'Normal', reason: 'Pulled', message: 'Container image already present on machine', involvedObject: { kind: 'Pod', name: POD }, lastTimestamp: '2026-12-14T10:00:05Z' };
+    const NO_KFD = 'failed to create containerd task: failed to create shim task: OCI runtime create failed: error mounting "/dev/kfd": no such file or directory';
+    const lines = (log: string) => readFileSync(log, 'utf8').split('\n').filter(Boolean);
+    const withLogs = (rounds: object[][], logs: (args: readonly string[]) => Promise<string>) => {
+      const cluster = scriptedRollout([rounds.map((items) => ({ items }))]);
+      const read: string[][] = [];
+      access.chartCluster.mockImplementation(() => ({ ...cluster, helm: async () => '', kubectl: async (args) => (args[0] === 'logs' ? (read.push([...args]), logs(args)) : cluster.kubectl(args)) }));
+      return read;
+    };
+
+    it('names the container\'s waiting reason, how it last ended and the pod\'s newest warnings, once each, and reads no log of a container that never started', async () => {
+      const read = withLogs([
+        [amdNode(0), amdPlugin(0), amdPod(false, { ...backOff(1), ...ended({ exitCode: 128, reason: 'StartError', message: NO_KFD }) }),
+          warned('a', 'Failed', `Error: ${NO_KFD}`, '2026-12-14T10:00:01Z'),
+          warned('b', 'BackOff', `Back-off restarting failed container amdgpu-dp-cntr in pod ${POD}_kube-system(1)`, '2026-12-14T10:00:03Z'),
+          warned('c', 'BackOff', `Back-off restarting failed container amdgpu-dp-cntr in pod ${POD}_kube-system(1)`, '2026-12-14T10:00:02Z'),
+          warned('d', 'FailedMount', 'MountVolume.SetUp failed for volume "kfd" : hostPath type check failed: /dev/kfd is not a character device', '2026-12-14T09:59:00Z'),
+          warned('e', 'BackOff', 'Back-off restarting failed container other', '2026-12-14T10:00:04Z', 'another-pod'),
+          normal],
+        [amdNode(0), amdPlugin(0), amdRunning],
+        [amdNode(1), amdPlugin(1), amdRunning],
+      ], async () => 'never asked');
+      const log = logFile();
+      await VerifyGpuRuntimeActivity({ clusterId: 'machine-desk', reach: DESK, vendor: 'amd', resource: 'amd.com/gpu-ai-pro-r9700', count: 1, machine: 'desk', logFile: log }, { access });
+      expect(lines(log)).toEqual([
+        `[gpus] the AMD device plugin is not running its new spec yet: daemonset/amdgpu-device-plugin-daemonset has 0 of 1 available; ${POD} crashed 1 of 3 tries`,
+        `[gpus] ${POD} waits in CrashLoopBackOff: back-off 10s restarting failed container=amdgpu-dp-cntr pod=${POD}_kube-system(1); it last ended with exit code 128 (StartError): ${NO_KFD}`,
+        `[gpus] ${POD} was warned: BackOff: Back-off restarting failed container amdgpu-dp-cntr in pod ${POD}_kube-system(1); FailedMount: MountVolume.SetUp failed for volume "kfd" : hostPath type check failed: /dev/kfd is not a character device`,
+        '[gpus] the AMD device plugin is not running its new spec yet: daemonset/amdgpu-device-plugin-daemonset has 0 of 1 available',
+        '[gpus] desk advertises 1 AMD GPU to the scheduler, as amd.com/gpu-ai-pro-r9700',
+      ]);
+      expect(read).toEqual([]);
+    });
+
+    it('reads the log a container wrote before it last ended once for each time it ended, however often its pod changes in between', async () => {
+      const asked: string[][] = [];
+      const logOf = previousLogs({ kubectl: async (args) => { asked.push([...args]); return `try ${asked.length}`; } }, 'kube-system');
+      expect(await logOf({ pod: POD, container: 'amdgpu-dp-cntr', restarts: 1 })).toBe('\nthe end of its log before it last ended:\ntry 1');
+      expect(await logOf({ pod: POD, container: 'amdgpu-dp-cntr', restarts: 1 })).toBe('\nthe end of its log before it last ended:\ntry 1');
+      expect(await logOf({ pod: POD, container: 'amdgpu-dp-cntr', restarts: 2 })).toBe('\nthe end of its log before it last ended:\ntry 2');
+      expect(asked).toEqual([1, 2].map(() => ['logs', POD, '-n', 'kube-system', '-c', 'amdgpu-dp-cntr', '--previous', '--tail', '20']));
+    });
+
+    it('shows the end of the log a crashed container wrote before it last ended, and fails with it on the third try', async () => {
+      const crashed = (restarts: number) => amdPod(false, { ...backOff(restarts), ...ended({ exitCode: 1, reason: 'Error' }) });
+      const read = withLogs([
+        [amdNode(0), amdPlugin(0), crashed(1)],
+        [amdNode(0), amdPlugin(0), crashed(1), warned('b', 'BackOff', 'Back-off restarting failed container', '2026-12-14T10:00:03Z')],
+        [amdNode(0), amdPlugin(0), crashed(2), warned('b', 'BackOff', 'Back-off restarting failed container', '2026-12-14T10:00:03Z')],
+        [amdNode(0), amdPlugin(0), crashed(3), warned('b', 'BackOff', 'Back-off restarting failed container', '2026-12-14T10:00:03Z')],
+      ], async () => 'I1214 starting the AMD GPU device plugin\nF1214 no AMD GPU found: /sys/class/kfd/kfd/topology/nodes is empty\n');
+      const log = logFile();
+      const failed = await VerifyGpuRuntimeActivity({ clusterId: 'machine-desk', reach: DESK, vendor: 'amd', resource: 'amd.com/gpu-ai-pro-r9700', count: 1, machine: 'desk', logFile: log }, { access }).then(() => undefined, (err: unknown) => err);
+      expect((failed as Error).message).toBe([
+        `the AMD device plugin cannot run on desk: ${POD}: CrashLoopBackOff, on 3 tries. Restart k3s on it once the AMD kernel driver is loaded.`,
+        `${POD} waits in CrashLoopBackOff: back-off 30s restarting failed container=amdgpu-dp-cntr pod=${POD}_kube-system(1); it last ended with exit code 1 (Error)`,
+        'the end of its log before it last ended:',
+        'I1214 starting the AMD GPU device plugin',
+        'F1214 no AMD GPU found: /sys/class/kfd/kfd/topology/nodes is empty',
+        `${POD} was warned: BackOff: Back-off restarting failed container`,
+      ].join('\n'));
+      expect(read.at(-1)).toEqual(['logs', POD, '-n', 'kube-system', '-c', 'amdgpu-dp-cntr', '--previous', '--tail', '20']);
+      expect(lines(log)).toContain('[gpus] the end of its log before it last ended:');
+      expect(lines(log)).toContain('[gpus] F1214 no AMD GPU found: /sys/class/kfd/kfd/topology/nodes is empty');
+    });
+
+    it('says the log a crashed container wrote could not be read, and why, rather than leave it out', async () => {
+      withLogs([
+        [amdNode(0), amdPlugin(0), amdPod(false, { ...backOff(1), ...ended({ exitCode: 2, reason: 'Error', message: 'plugin exited' }) })],
+        [amdNode(1), amdPlugin(1), amdRunning],
+      ], async () => { throw new Error('unable to retrieve container logs for containerd://4f2a'); });
+      const log = logFile();
+      await VerifyGpuRuntimeActivity({ clusterId: 'machine-desk', reach: DESK, vendor: 'amd', resource: 'amd.com/gpu-ai-pro-r9700', count: 1, machine: 'desk', logFile: log }, { access });
+      expect(lines(log).slice(1, 3)).toEqual([
+        `[gpus] ${POD} waits in CrashLoopBackOff: back-off 10s restarting failed container=amdgpu-dp-cntr pod=${POD}_kube-system(1); it last ended with exit code 2 (Error): plugin exited`,
+        '[gpus] its log before it last ended could not be read: unable to retrieve container logs for containerd://4f2a',
+      ]);
+    });
+
+    it('fails at once when the plugin\'s image cannot be pulled, with the warning that says why', async () => {
+      withLogs([
+        [amdNode(0), amdPlugin(0), amdPod(false, { restartCount: 0, state: { waiting: { reason: 'ImagePullBackOff', message: 'Back-off pulling image "docker.io/rocm/k8s-device-plugin:1.31.0.6"' } } }),
+          warned('a', 'Failed', 'Failed to pull image "docker.io/rocm/k8s-device-plugin:1.31.0.6": rpc error: code = NotFound desc = failed to pull and unpack image "docker.io/rocm/k8s-device-plugin:1.31.0.6": not found', '2026-12-14T10:00:01Z'),
+          warned('b', 'Failed', 'Error: ImagePullBackOff', '2026-12-14T10:00:02Z')],
+      ], async () => 'never asked');
+      const failed = await VerifyGpuRuntimeActivity({ clusterId: 'machine-desk', reach: DESK, vendor: 'amd', resource: 'amd.com/gpu-ai-pro-r9700', count: 1, machine: 'desk' }, { access }).then(() => undefined, (err: unknown) => err);
+      expect((failed as Error).message).toBe([
+        `the AMD device plugin cannot run on desk: ${POD}: ImagePullBackOff, its image docker.io/rocm/k8s-device-plugin:1.31.0.6 could not be pulled: Back-off pulling image "docker.io/rocm/k8s-device-plugin:1.31.0.6". Restart k3s on it once the AMD kernel driver is loaded.`,
+        `${POD} was warned: Failed: Error: ImagePullBackOff; Failed: Failed to pull image "docker.io/rocm/k8s-device-plugin:1.31.0.6": rpc error: code = NotFound desc = failed to pull and unpack image "docker.io/rocm/k8s-device-plugin:1.31.0.6": not found`,
+      ].join('\n'));
+    });
   });
 
   it('fails, saying why, when the cluster refuses to show the GPUs\' state', async () => {

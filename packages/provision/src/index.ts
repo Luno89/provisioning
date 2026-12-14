@@ -19,8 +19,8 @@ export { composeCommand, composedEnvironment, composeEndedSince, composeProvider
 export { releaseRollout, ROLLOUT_KINDS, rolloutAcross, rolloutOf, rolloutOfOne, SETUP_LABEL, stuckHook, TRIES_BEFORE_FINAL, type CrashTries, type ReleaseRollout, type Rollout, type RolloutOptions } from './rollout.js';
 export { informer, informers, kubectlFailure, watchOf, type ClusterWatch, type Item, type Listed, type Resource, type Watch } from './informer.js';
 export { CRDS, crdsEstablished, establishedCrds, rolledOut, workloadResources } from './rolled-out.js';
-export { chartInputs, chartStep, followRelease, INPUTS_VALUE, releaseRevision, runsInputs, type ChartCluster, type ChartContext, type ChartRelease } from './chart.js';
-export { assessWorkload, heldByPullLimit, reconciledStatus, RECENT_RESTART_MS, type WorkloadHealth, type WorkloadStatus } from './workload-health.js';
+export { chartInputs, chartStep, followRelease, INPUTS_VALUE, logTail, releaseRevision, runsInputs, type ChartCluster, type ChartContext, type ChartRelease } from './chart.js';
+export { assessWorkload, heldByPullLimit, reconciledStatus, RECENT_RESTART_MS, whyPodsWait, type PodWhy, type WorkloadHealth, type WorkloadStatus } from './workload-health.js';
 export { addressGiven, onlineWith, tailscaleAnswers, TAILSCALED_FAILED, type TailscaleState } from './tailscale-state.js';
 export { TAILSCALE_SOCKET, tailscaleNotices, WATCH_IPN, type FollowTailscale, type Tailscaled, type TailscaledState } from './tailscale-notices.js';
 export { unitJournal, unitJournalArgs, type FollowProcess, type UnitJournal } from './unit-journal.js';

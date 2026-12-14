@@ -84,12 +84,12 @@ async function stateOf(ctx: ChartContext, release: ChartRelease, what: string, p
   return followRelease(ctx, release, what, progress).then((): StepState => ({ done: true }), (err: Error): StepState => ({ done: false, why: err.message }));
 }
 
-async function logTail(ctx: ChartContext, release: Pick<ChartRelease, 'namespace'>, job: string): Promise<string> {
+export async function logTail(cluster: Pick<ChartCluster, 'kubectl'>, args: readonly string[], since = ''): Promise<string> {
   try {
-    const log = (await ctx.cluster.kubectl(['logs', `job/${job}`, '-n', release.namespace, '--all-containers', '--tail', String(LOG_TAIL_LINES)])).trimEnd();
-    return log ? `\nthe end of its log:\n${log}` : '\nit wrote no log';
+    const log = (await cluster.kubectl([...args, '--tail', String(LOG_TAIL_LINES)])).trimEnd();
+    return log ? `\nthe end of its log${since}:\n${log}` : `\nit wrote no log${since}`;
   } catch (err) {
-    return `\nits log could not be read: ${err instanceof Error ? err.message : String(err)}`;
+    return `\nits log${since} could not be read: ${err instanceof Error ? err.message : String(err)}`;
   }
 }
 
@@ -116,6 +116,6 @@ export async function followRelease(ctx: ChartContext, release: Pick<ChartReleas
     if (rollout.state === 'done') return { done: true };
     if (rollout.state === 'rolling') return { waiting: `waiting for ${rollout.waiting.join('; ')}` };
     const { reason, job } = rollout;
-    return job ? logTail(ctx, release, job).then((log) => ({ hopeless: `${reason}${log}` })) : { hopeless: reason };
+    return job ? logTail(ctx.cluster, ['logs', `job/${job}`, '-n', release.namespace, '--all-containers']).then((log) => ({ hopeless: `${reason}${log}` })) : { hopeless: reason };
   }, (line) => progress.line(line));
 }
