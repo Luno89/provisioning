@@ -58,7 +58,7 @@ export function mailboxOf(mailpitCompose: string, mailCompose: string): MailboxP
 
 export interface Mailbox { api: string }
 
-export type LabRoot = Omit<StoodUp, 'vm'> & { vm: DisposableVm };
+export type LabRoot = Omit<StoodUp, 'vm' | 'commit'> & { vm: DisposableVm };
 
 export interface LabWorld {
   stamp: string;
@@ -121,9 +121,6 @@ export async function labWorld(suite: string, repo: string, say: (line: string) 
   try {
     k3s = await k3sMirror();
     const candidate = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repo, encoding: 'utf8' }).trim();
-    const tag = imageTagOf(candidate);
-    say(`the image is built at ${tag}`);
-    await buildAppImage(repo, candidate, (line) => console.log(`  ${line}`));
     const atCandidate = (file: string) => execFileSync('git', ['show', `${candidate}:${file}`], { cwd: repo, encoding: 'utf8' });
     const mail = options.mailbox ? mailboxOf(atCandidate('docker-compose.mailpit.yml'), atCandidate('docker-compose.mail.yml')) : undefined;
     say('root: a disposable AlmaLinux 10 VM bootstrapped by the real bootstrap.sh in lab mode, its registry given the image and its API opened to the lab');
@@ -141,6 +138,9 @@ export async function labWorld(suite: string, repo: string, say: (line: string) 
       }, async () => opened.gone() ?? (await root.vm.gone()));
       mailbox = { api };
     }
+    const tag = imageTagOf(root.commit);
+    say(root.commit === candidate ? `the image is built at ${tag}` : `the image is built at ${tag}, the commit root's snapshot runs, which ${imageTagOf(candidate)} matches in every file root and the image read`);
+    await buildAppImage(repo, root.commit, (line) => console.log(`  ${line}`));
     await imageOnRoot(root.vm, IMAGE_REPO, tag);
     await openRootToLan(root.vm);
     const atRoot = labSide(root.tlsPort, root.ca);

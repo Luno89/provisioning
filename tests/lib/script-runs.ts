@@ -2,7 +2,8 @@ import ts from 'typescript';
 
 const LEADERS = new Set(['if', 'then', 'do', 'else', 'elif', 'while', 'until', '!', 'time', '{']);
 const DECLARERS = new Set(['local', 'export', 'readonly', 'declare', 'typeset']);
-const RUNNERS = new Set(['bash', 'sh', 'source', '.', 'exec', 'sudo', 'env', 'nohup', 'command', 'under_test', 'load', 'run']);
+const RUNNERS = new Set(['bash', 'sh', 'source', '.', 'exec', 'sudo', 'env', 'nohup', 'command', 'under_test', 'load', 'run', 'npx', 'tsx', 'node']);
+const COMPOSE_FILE_FLAGS = new Set(['-f', '--file']);
 const COPIERS = new Set(['cp', 'install']);
 const ASSIGNMENT = /^([A-Za-z_][A-Za-z0-9_]*)=(.*)$/s;
 const SEPARATORS = new Set(['\n', ';', '&', '|', '(', ')', '`']);
@@ -13,12 +14,14 @@ function commandsOf(text: string): string[][] {
   let word = '';
   let inWord = false;
   let quote: string | null = null;
+  const resumes: (string | null)[] = [];
   const endWord = () => { if (inWord) words.push(word); word = ''; inWord = false; };
   const endCommand = () => { endWord(); if (words.length > 0) commands.push(words); words = []; };
   for (let at = 0; at < text.length; at += 1) {
     const char = text[at]!;
     if (quote !== null) {
       if (char === quote) quote = null;
+      else if (quote === '"' && char === '$' && text[at + 1] === '(') { endCommand(); resumes.push(quote); quote = null; at += 1; }
       else if (char === '\\' && quote === '"' && at + 1 < text.length) word += text[++at];
       else word += char;
       continue;
@@ -26,7 +29,14 @@ function commandsOf(text: string): string[][] {
     if (char === '\\') { if (text[at + 1] !== '\n') { word += text[at + 1] ?? ''; inWord = true; } at += 1; continue; }
     if (char === '"' || char === "'") { quote = char; inWord = true; continue; }
     if (char === '#' && !inWord) { while (at < text.length && text[at] !== '\n') at += 1; endCommand(); continue; }
-    if (char === '$' && text[at + 1] === '(') { endCommand(); at += 1; continue; }
+    if (char === '$' && text[at + 1] === '(') { endCommand(); resumes.push(null); at += 1; continue; }
+    if (char === '(') { endCommand(); resumes.push(null); continue; }
+    if (char === ')') {
+      endCommand();
+      const resumed = resumes.pop() ?? null;
+      if (resumed !== null) { quote = resumed; inWord = true; }
+      continue;
+    }
     if (SEPARATORS.has(char)) { endCommand(); continue; }
     if (char === ' ' || char === '\t') { endWord(); continue; }
     word += char;
@@ -72,6 +82,7 @@ function commandRuns(words: readonly string[], name: string, variables: Readonly
   const args = words.slice(at + 1);
   const runner = commandName(command);
   if (COPIERS.has(runner)) return args.some((word) => namesScript(word, name, variables));
+  if (runner === 'docker' && args[0] === 'compose') return args.some((word, at) => at > 0 && COMPOSE_FILE_FLAGS.has(args[at - 1]!) && namesScript(word, name, variables));
   if (runner === 'ssh') return args.some((_, from) => textRuns(args.slice(from).join(' '), name, variables, true));
   if (!RUNNERS.has(runner)) return false;
   const shellText = args.indexOf('-c');

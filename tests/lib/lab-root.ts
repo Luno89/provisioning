@@ -10,6 +10,7 @@ import { Hopeless, until, waiting } from './until.js';
 import type { Waiting } from '@koala/provision';
 import { readyAt } from '../../apps/backend/src/platform/testing/ready-at.js';
 import { rootSnapshot } from './root-snapshot.js';
+import { bootstrapInputsOf } from './bootstrap-inputs.js';
 
 const VM_CACHE = resolve(import.meta.dirname, '..', '.vm-cache');
 
@@ -90,7 +91,7 @@ export async function untilRootReady(what: string, look: () => Promise<true | Wa
   }
 }
 
-export interface StoodUp extends LabRootVm { ca: string; setupCode: string }
+export interface StoodUp extends LabRootVm { ca: string; setupCode: string; commit: string }
 
 export interface StandUp { repo: string; commit: string; work: string; k3sUrl: string; env?: Record<string, string>; composeEnv?: Record<string, string>; backendEnv?: Record<string, string>; keep: (vm: DisposableVm) => void }
 
@@ -112,8 +113,8 @@ async function bootstrappedDisk(label: string, into: string, { repo, commit, k3s
 }
 
 export async function standUpRoot(label: string, stand: StandUp): Promise<StoodUp> {
-  const { commit, env = {}, composeEnv = {}, backendEnv = {}, work, keep } = stand;
-  const snapshot = await rootSnapshot(VM_CACHE, commit, { env, composeEnv, backendEnv }, (line) => console.log(`  ${line}`), (into) => bootstrappedDisk(`${label}-bootstrap`, into, stand));
+  const { repo, commit, env = {}, composeEnv = {}, backendEnv = {}, work, keep } = stand;
+  const snapshot = await rootSnapshot(VM_CACHE, commit, bootstrapInputsOf(repo, commit), { env, composeEnv, backendEnv }, (line) => console.log(`  ${line}`), (into) => bootstrappedDisk(`${label}-bootstrap`, into, stand));
   const root = await labRootVm(label, await findFreePort(), 12288, 60, keep, { disk: snapshot.disk, identity: snapshot.record.identity });
   const { vm } = root;
   const setupCode = snapshot.record.setupCode;
@@ -121,7 +122,7 @@ export async function standUpRoot(label: string, stand: StandUp): Promise<StoodU
   const ca = join(work, `${label}-ca.crt`);
   writeFileSync(ca, await sh(vm, `sudo cat ${LAB_CA}`));
   await untilRootReady(`${label} saying it is ready`, readyAt(labSide(root.tlsPort, ca), label), vm);
-  return { ...root, ca, setupCode };
+  return { ...root, ca, setupCode, commit: snapshot.record.commit };
 }
 
 export const ROOT_REACHED_AT = '/api/identity/keys';
