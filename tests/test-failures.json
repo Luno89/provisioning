@@ -1186,5 +1186,11 @@
    "at": "2026-12-14T21:04:18.110Z",
    "why": "the guard every Bash and file tool call passes through, holding the owner's rules a tool can check > refuses starting the soak or any live or VM suite by hand, which run on the soak's schedule, pointing to the merge lane: npm run test:v1-live: expected false to be true // Object.is equality"
   }
+ ],
+ "packages/environments/src/temporal/temporal.dependency.test.ts": [
+  {
+   "at": "2026-12-14T22:40:44.106Z",
+   "why": "Temporal, answering over TLS, with its namespace, as every dependency is, set up once for the cases that use it running > refuses a wipe scoped by an empty stamp, which would take everything, and takes nothing: 9 FAILED_PRECONDITION: Namespace has invalid state: Deleted. Must be Registered or Deprecated."
+  }
  ]
 }
