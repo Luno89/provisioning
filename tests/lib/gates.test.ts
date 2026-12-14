@@ -683,14 +683,31 @@ describe('what each step runs, from the commit its own pass is measured from', (
     expect(readByGather(['.gitleaksignore', 'apps/backend/eslint.config.js', '.githooks/pre-push', 'apps/backend/src/platform/store.ts', '.vscode/settings.json'])).toEqual(['.githooks/pre-push', 'apps/backend/src/platform/store.ts']);
   });
 
-  it('follows a changed shell script to every file that runs it, through the scripts that run it, leaving out notes, the register and the ledgers, which only name it', () => {
+  it('follows a changed shell script to every file that runs it, through the scripts that run it, leaving out files that only name it: notes, the register, the ledgers, the pins, compose files, and messages', () => {
     const named: Record<string, string[]> = {
-      'root-ready.sh': ['scripts/root-node/root-ready.sh', 'scripts/root-node/update.sh', 'scripts/root-node/tests/root-ready.bats', 'docs/runbook.md', 'tests/alignment/decisions.ts', 'tests/alignment/answers.ts', 'tests/alignment/v1-flows.ts', 'tests/test-failures.json', 'tests/last-passed.json', 'tests/LAST-PASSED.md'],
-      'update.sh': ['scripts/root-node/update.sh', 'tests/lib/lab-root.ts', 'apps/backend/src/root/update.ts', 'scripts/root-node/root-ready.sh'],
+      'root-ready.sh': [
+        'scripts/root-node/root-ready.sh', 'scripts/root-node/update.sh', 'scripts/root-node/packages.sh', 'scripts/root-node/tests/root-ready.bats', 'docs/runbook.md',
+        'tests/alignment/decisions.ts', 'tests/alignment/answers.ts', 'tests/alignment/v1-flows.ts', 'tests/test-failures.json', 'tests/last-passed.json', 'tests/LAST-PASSED.md',
+        'dependencies.pins.json', 'docker-compose.mongo.yml', 'tests/lib/lab-root.ts', 'tests/lib/release-lab.ts', 'apps/backend/src/root/ready.integration.test.ts', 'charts/koala/values.yaml',
+      ],
+      'update.sh': ['scripts/root-node/update.sh', 'scripts/root-node/release-watch.sh', 'apps/backend/src/root/update.ts', 'scripts/root-node/root-ready.sh'],
     };
-    expect(scriptReaders('scripts/root-node/root-ready.sh', (literal) => named[literal] ?? [])).toEqual({
-      scripts: ['scripts/root-node/root-ready.sh', 'scripts/root-node/update.sh'],
-      readers: ['apps/backend/src/root/update.ts', 'scripts/root-node/tests/root-ready.bats', 'tests/lib/lab-root.ts'],
+    const texts: Record<string, string> = {
+      'scripts/root-node/root-ready.sh': 'die "update.sh waits on this"\n',
+      'scripts/root-node/update.sh': 'ROOT_READY_SH="${HERE}/root-ready.sh"\nsource "$ROOT_READY_SH"\n',
+      'scripts/root-node/packages.sh': 'die "run dnf upgrade, then bootstrap.sh and root-ready.sh again"\n',
+      'scripts/root-node/release-watch.sh': 'bash "$copy/update.sh" "$wanted"\n',
+      'scripts/root-node/tests/root-ready.bats': 'setup() {\n  under_test "$BATS_TEST_DIRNAME/../root-ready.sh"\n}\n',
+      'tests/lib/lab-root.ts': 'spawn(\'ssh\', [`sudo bash ${R}/scripts/root-node/root-ready.sh wait`]);\n',
+      'tests/lib/release-lab.ts': "throw new Error('root-ready.sh said root is not ready');\n",
+      'apps/backend/src/root/ready.integration.test.ts': "it('waits as root-ready.sh does', () => {});\n",
+      'apps/backend/src/root/update.ts': "spawnSync('bash', [join(ROOT, 'scripts/root-node/update.sh')]);\n",
+      'charts/koala/values.yaml': 'command: [bash, /scripts/root-ready.sh]\n',
+    };
+    const read = (file: string): string => { const text = texts[file]; if (text === undefined) throw new Error(`${file} was read`); return text; };
+    expect(scriptReaders('scripts/root-node/root-ready.sh', (literal) => named[literal] ?? [], read)).toEqual({
+      scripts: ['scripts/root-node/release-watch.sh', 'scripts/root-node/root-ready.sh', 'scripts/root-node/update.sh'],
+      readers: ['apps/backend/src/root/ready.integration.test.ts', 'apps/backend/src/root/update.ts', 'charts/koala/values.yaml', 'scripts/root-node/tests/root-ready.bats', 'tests/lib/lab-root.ts'],
     });
   });
 

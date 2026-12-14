@@ -58,7 +58,8 @@ describe('which tests a change can affect, found by references in the code', () 
       'root-ready.sh': [SCRIPT, UPDATE, 'scripts/root-node/tests/root-ready.bats', OTHER, 'docs/runbook.md'],
       'update.sh': [UPDATE, LIB, TEST_HELPER, 'scripts/root-node/tests/update.bats'],
     };
-    const shell = { referencing: (literal: string) => named[literal] ?? [], importers: (helpers: readonly string[]) => (helpers.includes(TEST_HELPER) ? [LOADS] : []) };
+    const read = (file: string): string => (file === UPDATE ? 'source "$HERE/root-ready.sh"\n' : "spawnSync('bash', ['scripts/root-node/update.sh']);\n");
+    const shell = { referencing: (literal: string) => named[literal] ?? [], read, importers:(helpers: readonly string[]) => (helpers.includes(TEST_HELPER) ? [LOADS] : []) };
     expect(rerunWithScripts(graph, { ...none, whole: [SCRIPT] }, tests, shell)).toEqual({ full: false, tests: [CALLS, LOADS, OTHER].sort(), unheld: [] });
     expect(rerunWithScripts(graph, { ...none, whole: [SCRIPT, LIB] }, tests, shell)).toEqual({ full: false, tests: [CALLS, LOADS, OTHER].sort(), unheld: [UNHELD] });
     expect(rerunWithScripts(graph, { ...none, whole: ['scripts/root-node/bats-only.sh'] }, tests, { ...shell, referencing: (literal) => (literal === 'bats-only.sh' ? ['scripts/root-node/tests/bats-only.bats'] : []) })).toEqual({ full: false, tests: [], unheld: [] });

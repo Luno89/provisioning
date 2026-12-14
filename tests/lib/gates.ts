@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { COOLING_OFF_DAYS, devOnly, type JudgedVulnerability, type Vulnerability } from '../../apps/backend/src/platform/lib/dependency-rule.js';
 import { measuring } from '../coupling/live.js';
+import { codeRuns, shellRuns } from './script-runs.js';
 
 export { COOLING_OFF_DAYS, compareVersions, devOnly, fixOf, judgeVulnerabilities, type JudgedVulnerability, type Vulnerability } from '../../apps/backend/src/platform/lib/dependency-rule.js';
 
@@ -160,15 +161,25 @@ export const readByGather = (paths: readonly string[]): string[] => paths.filter
 export const SHELL_SCRIPT = /^scripts\/.*\.sh$/;
 
 const REGISTER_FILES = ['tests/alignment/decisions.ts', 'tests/alignment/answers.ts', 'tests/alignment/v1-flows.ts'];
-const NAMES_ONLY = new Set([...LEDGER_FILES, ...REGISTER_FILES]);
+const NAMES_ONLY = new Set([...LEDGER_FILES, ...REGISTER_FILES, 'dependencies.pins.json']);
+const ONLY_NAMES = (file: string): boolean => file.endsWith('.md') || NAMES_ONLY.has(file) || /^docker-compose\.[^/]*\.ya?ml$/.test(file);
+const JUDGED_CODE = /\.(ts|tsx|mts|cts|js|mjs|cjs)$/;
 const basenameOf =(path: string): string => path.slice(path.lastIndexOf('/') + 1);
 
-export function scriptReaders(script: string, referencing: (literal: string) => readonly string[]): { scripts: string[]; readers: string[] } {
+function runsIt(file: string, name: string, read: (file: string) => string): boolean {
+  if (TIER_TEST_FILE.test(file)) return true;
+  if (file.endsWith('.sh')) return shellRuns(read(file), name);
+  if (JUDGED_CODE.test(file)) return codeRuns(file, read(file), name);
+  return true;
+}
+
+export function scriptReaders(script: string, referencing: (literal: string) => readonly string[], read: (file: string) => string): { scripts: string[]; readers: string[] } {
   const scripts = [script];
   const readers = new Set<string>();
   for (let at = 0; at < scripts.length; at += 1) {
-    for (const file of referencing(basenameOf(scripts[at]!))) {
-      if (file.endsWith('.md') || NAMES_ONLY.has(file)) continue;
+    const name = basenameOf(scripts[at]!);
+    for (const file of referencing(name)) {
+      if (scripts.includes(file) || ONLY_NAMES(file) || !runsIt(file, name, read)) continue;
       if (SHELL_SCRIPT.test(file)) {
         if (!scripts.includes(file)) scripts.push(file);
       } else {

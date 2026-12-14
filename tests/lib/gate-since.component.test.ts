@@ -152,12 +152,25 @@ describe('what ship runs on a commit, each step from the nearest commit it passe
   it('runs a suite for a changed shell script when a helper it imports runs the script or a script that runs it, and leaves the others', () => {
     const { repo, commit, proof } = aRepo();
     keepProofs(proofStore(repo), [proof({})]);
-    const scripts = commit({ 'scripts/root-node/root-ready.sh': 'echo ready\n', 'scripts/root-node/update.sh': 'bash "$(dirname "$0")/root-ready.sh"\n', 'tests/lib/v1-helper.ts': "export const helper = () => 'scripts/root-node/update.sh';\n" }, 'scripts');
+    const scripts = commit({
+      'scripts/root-node/root-ready.sh': 'echo ready\n',
+      'scripts/root-node/update.sh': 'bash "$(dirname "$0")/root-ready.sh"\n',
+      'scripts/root-node/packages.sh': 'die "run bootstrap.sh and root-ready.sh again"\n',
+      'scripts/root-node/tests/root-ready.bats': 'setup() {\n  under_test "$BATS_TEST_DIRNAME/../root-ready.sh"\n}\n',
+      'tests/lib/v1-helper.ts': "import { spawnSync } from 'node:child_process';\nexport const helper = () => spawnSync('bash', ['scripts/root-node/update.sh']);\n",
+      'tests/lib/other.ts': "export const other = () => { throw new Error('packages.sh refused'); };\n",
+      'tests/browser-live.ts': "import { other } from './lib/other.js';\nother();\n",
+      'dependencies.pins.json': '{"files":[{"file":"scripts/root-node/packages.sh"}]}\n',
+    }, 'scripts');
     writeRecord(repo, { commit: scripts, checked: GATED_STEPS.map((step) => ({ name: step.name, script: step.script, minutes: 1, at: SHIPPED_AT })) });
     const changed = commit({ 'scripts/root-node/root-ready.sh': 'echo ready now\n' }, 'the script');
     const found = plan(repo, changed);
     expect(found['test:v1-live']).toEqual({ ran: 'full', because: 'scripts/root-node/root-ready.sh, which tests/lib/v1-helper.ts runs, changed' });
     expect(found['test:browser-live']).toEqual({ ran: 'nothing', since: scripts, passedAt: SHIPPED_AT });
+    const named = commit({ 'tests/lib/v1-helper.ts': "export const helper = () => { throw new Error('update.sh failed'); };\n" }, 'named only');
+    writeRecord(repo, { commit: named, checked: GATED_STEPS.map((step) => ({ name: step.name, script: step.script, minutes: 1, at: SHIPPED_AT })) });
+    const again = commit({ 'scripts/root-node/root-ready.sh': 'echo ready again\n' }, 'the script again');
+    expect(plan(repo, again)['test:v1-live']).toEqual({ ran: 'nothing', since: named, passedAt: SHIPPED_AT });
   });
 
   it('names each changed line since a step\'s last pass for the coupler\'s plan', () => {

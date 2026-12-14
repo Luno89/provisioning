@@ -1,5 +1,5 @@
 import { proofStore } from '../coupling/artifacts.js';
-import { importsOf, referencingIn } from './imports.js';
+import { importsOf, readIn, referencingIn } from './imports.js';
 import { proofsIn } from '../coupling/proof-store.js';
 import type { KeptProof } from '../coupling/proofs.js';
 import { changeBetween } from '../coupling/impact.js';
@@ -49,8 +49,9 @@ function planned(repo: string, commit: string, steps: readonly GateStep[], tierP
     return blobsSince.get(base)!;
   };
   const referencing = referencingIn(repo);
+  const read = readIn(repo);
   const readersOfScripts = (paths: readonly string[]): Record<string, readonly string[]> =>
-    Object.fromEntries(paths.filter((path) => SHELL_SCRIPT.test(path)).map((path) => [path, scriptReaders(path, referencing).readers]));
+    Object.fromEntries(paths.filter((path) => SHELL_SCRIPT.test(path)).map((path) => [path, scriptReaders(path, referencing, read).readers]));
   const scopes: Record<string, StepScope> = {};
   for (const step of steps) {
     const found = bases[step.script]!;

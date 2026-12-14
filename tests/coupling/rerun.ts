@@ -6,7 +6,7 @@ import { thisRun } from '../tiers/run-stamp.js';
 import { projectOfTest, type Setup } from '../tiers/projects.js';
 import { gatherEnv, HASHED_PATHS, ROOT } from './artifacts.js';
 import { fileHashes, filesToRerun, gatherChange, rerunWithScripts, type Change, type FilesToRerun } from './impact.js';
-import { importersAmong, referencingIn } from '../lib/imports.js';
+import { importersAmong, readIn as textIn, referencingIn } from '../lib/imports.js';
 import { builtGraph } from './repo-graph.js';
 import { STAGED } from './staged.js';
 import { providedIn, setupsFor } from './setups.js';
@@ -41,7 +41,7 @@ export function plannedRerun(change: Change, failed: readonly string[]): FilesTo
   const tests = testFilesIn(fileHashes(ROOT, HASHED_PATHS));
   const gone = failed.filter((file) => !tests.includes(file));
   if (gone.length > 0) return { full: true, because: `${gone.join(', ')}, which failed where the gather last ran, is no tier test file now` };
-  const shell = { referencing: referencingIn(ROOT), importers: (helpers: readonly string[]) => importersAmong(ROOT, tests, helpers) };
+  const shell = { referencing: referencingIn(ROOT), read: textIn(ROOT), importers: (helpers: readonly string[]) => importersAmong(ROOT, tests, helpers) };
   return filesToRerun(rerunWithScripts(builtGraph(ROOT, WORKSPACES, { withinFiles: true, fromTests: true }).graph, gatherChange(change), tests, shell), tests.length, failed);
 }
 

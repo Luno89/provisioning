@@ -60,6 +60,8 @@ export function referencingIn(repo: string): (literal: string) => string[] {
   };
 }
 
+export const readIn = (repo: string) => (file: string): string => readFileSync(join(repo, file), 'utf8');
+
 export function importersAmong(repo: string, files: readonly string[], targets: readonly string[]): string[] {
   if (targets.length === 0) return [];
   const direct = directImports(repo);

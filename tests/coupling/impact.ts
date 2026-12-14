@@ -68,12 +68,12 @@ export function testsToRerun(graph: Graph, change: Change, tests: readonly strin
   return { full: false, tests: [...picked].sort(), unheld: tests.filter((test) => !byFile.has(test)).sort() };
 }
 
-export interface ShellReaders { referencing: (literal: string) => readonly string[]; importers: (helpers: readonly string[]) => readonly string[] }
+export interface ShellReaders { referencing: (literal: string) => readonly string[]; read: (file: string) => string; importers: (helpers: readonly string[]) => readonly string[] }
 
 const BATS = /\.bats$/;
 
 function scriptTests(script: string, graph: Graph, tests: readonly string[], byFile: ReadonlyMap<string, Unit[]>, shell: ShellReaders): { tests: string[] } | { because: string } {
-  const { readers } = scriptReaders(script, shell.referencing);
+  const { readers } = scriptReaders(script, shell.referencing, shell.read);
   if (readers.length === 0) return { because: `${script}, which no test runs` };
   const reached = new Set<string>();
   const helpers: string[] = [];
