@@ -383,20 +383,22 @@ describe('NVIDIA\'s CDI support on a machine with an NVIDIA GPU', () => {
     expect(world.sudo().some((line) => line.startsWith('apt-get install -y nvidia-container-toolkit=1.20.1-1'))).toBe(true);
   });
 
-  it('asks nothing of NVIDIA on a machine whose only GPUs are AMD, though nvidia-smi is installed', async () => {
-    const world = machine({ executables: ['/usr/bin/systemctl', '/usr/bin/journalctl', '/usr/bin/nvidia-smi'], files: { '/etc/os-release': UBUNTU }, pci: AMD_CARD });
+  const joinedWithNvidiaSmi = async (pci: string | false) => {
+    const world = machine({ executables: ['/usr/bin/systemctl', '/usr/bin/journalctl', '/usr/bin/nvidia-smi'], files: { '/etc/os-release': UBUNTU }, pci });
     const ran = await join(world, ['the-code'], { 'Tailscale': true, 'Koala runs apps': true });
-    expect(ran.code, ran.said).toBe(0);
     expect(ran.asked.some((question) => question.includes('NVIDIA'))).toBe(false);
     expect(world.sudo().some((line) => line.includes('nvidia'))).toBe(false);
+    return ran;
+  };
+
+  it('asks nothing of NVIDIA on a machine whose only GPUs are AMD, though nvidia-smi is installed', async () => {
+    const ran = await joinedWithNvidiaSmi(AMD_CARD);
+    expect(ran.code, ran.said).toBe(0);
   });
 
   it('says it cannot tell whether there is an NVIDIA GPU when lspci is not installed, and installs nothing of NVIDIA', async () => {
-    const world = machine({ executables: ['/usr/bin/systemctl', '/usr/bin/journalctl', '/usr/bin/nvidia-smi'], files: { '/etc/os-release': UBUNTU }, pci: false });
-    const ran = await join(world, ['the-code'], { 'Tailscale': true, 'Koala runs apps': true });
+    const ran = await joinedWithNvidiaSmi(false);
     expect(ran.said).toContain('lspci is not installed here, so Koala cannot tell whether this machine has an NVIDIA GPU for its apps; install pciutils and run this command again');
-    expect(ran.asked.some((question) => question.includes('NVIDIA'))).toBe(false);
-    expect(world.sudo().some((line) => line.includes('nvidia'))).toBe(false);
   });
 
   it('installs nothing when the person declines, saying the GPU goes unused', async () => {
