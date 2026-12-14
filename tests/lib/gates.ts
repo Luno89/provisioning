@@ -156,7 +156,7 @@ export const readersOf = (path: string): readonly string[] | undefined => REPO_C
 
 const readBy = (script: string, path: string): boolean => readersOf(path)?.includes(script) ?? true;
 
-export const readByGather = (paths: readonly string[]): string[] => paths.filter((path) => readBy(GATHER_SCRIPT, path));
+export const readByGather = (paths: readonly string[]): string[] => paths.filter((path) => !LEDGER_FILES.includes(path) && readBy(GATHER_SCRIPT, path));
 
 export const SHELL_SCRIPT = /^scripts\/.*\.sh$/;
 

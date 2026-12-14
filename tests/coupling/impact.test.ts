@@ -86,6 +86,12 @@ describe('which tests a change can affect, found by references in the code', () 
     expect(testsToRerun(graph, gatherChange({ ...none, whole: ['.gitleaksignore'] }), tests)).toEqual({ full: false, tests: [], unheld: [] });
   });
 
+  it('hands the plan no ledger file, which a gate writes after its run and no test file reads', () => {
+    const ledgers = { ...none, whole: ['tests/last-passed.json', 'tests/test-failures.json', 'tests/coupling/untested.json', 'tests/copies/baseline.json'], lines: { 'tests/LAST-PASSED.md': [[1, 1] as const] } };
+    expect(gatherChange(ledgers)).toEqual(none);
+    expect(testsToRerun(graph, gatherChange(ledgers), tests)).toEqual({ full: false, tests: [], unheld: [] });
+  });
+
   it('runs again the test files a change reaches and every one the graph does not hold, out of all of them, or all of them naming what forced it', () => {
     expect(filesToRerun(testsToRerun(graph, { ...none, whole: [LIB, OTHER] }, tests), tests.length, [])).toEqual({ full: false, files: [CALLS, OTHER, UNHELD].sort(), of: 4 });
     expect(filesToRerun(testsToRerun(graph, { ...none, whole: ['docs/runbook.md'] }, tests), tests.length, [])).toEqual({ full: false, files: [UNHELD], of: 4 });
