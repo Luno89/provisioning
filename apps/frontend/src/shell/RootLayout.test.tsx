@@ -10,6 +10,8 @@ import * as credentialsApi from '../features/infrastructure/api/credentials';
 import * as authApi from '../features/platform/api';
 import * as identityApi from '../features/instances/api/identity';
 import * as instancesApi from '../features/instances/api/instances';
+import { KOALA_INSTALL_CHANGED } from '@koala/engine-core/koala-install';
+import { INSTANCE_GO_URL } from '../features/instances';
 import { replacedLocation } from '../test/location';
 import { signedInShell } from '../test/signed-in';
 
@@ -63,6 +65,35 @@ describe('where a signed-in person lands', () => {
     expect(screen.getByText(/Cannot GET \/api\/identity\/instance/)).toBeInTheDocument();
     expect(screen.queryByText('Infrastructure')).toBeNull();
     expect(clustersApi.listClusters).not.toHaveBeenCalled();
+  });
+});
+
+describe('an owner held back from their Koala', () => {
+  const stood = replacedLocation();
+  const { assign } = stood;
+
+  beforeEach(() => {
+    signedInShell();
+    stood.install();
+  });
+
+  afterEach(() => {
+    stood.restore();
+  });
+
+  it('says why root does not send them on yet, and sends them on as soon as root says their Koala changed and answers', async () => {
+    const listeners = new Map<string, Array<() => void>>();
+    const socket = { connected: true, connect: vi.fn(), on: vi.fn((event: string, listener: () => void) => { listeners.set(event, [...(listeners.get(event) ?? []), listener]); }), off: vi.fn(), emit: vi.fn(), disconnect: vi.fn(), io: { on: vi.fn(), off: vi.fn() } };
+    disconnectShared();
+    vi.mocked(io).mockReturnValueOnce(socket as never);
+    const notYet = 'root has not reached your Koala at https://luno.people.example yet; it sends you on once your Koala answers there';
+    vi.mocked(identityApi.getMyInstance).mockResolvedValue({ instance: { id: 'inst-1', url: 'https://luno.people.example', signInWaiting: notYet }, servesTenants: false });
+    show();
+    expect(await screen.findByText(`Root can't send you on: ${notYet}.`)).toBeInTheDocument();
+    expect(assign).not.toHaveBeenCalled();
+    vi.mocked(identityApi.getMyInstance).mockResolvedValue({ instance: { id: 'inst-1', url: 'https://luno.people.example' }, servesTenants: false });
+    for (const listener of listeners.get(KOALA_INSTALL_CHANGED) ?? []) listener();
+    await waitFor(() => expect(assign).toHaveBeenCalledWith(INSTANCE_GO_URL));
   });
 });
 

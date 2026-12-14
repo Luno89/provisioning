@@ -3,6 +3,7 @@ import path from 'path';
 import http from 'http';
 import tls from 'tls';
 import { certificateCovers, issuingProblem, nestedSiteOf, wantedRoutes } from '../lib/instance-routes.js';
+import { routeUnproven, type InstanceRecord } from '../lib/instances.js';
 import type { InstancesStore } from '../store.js';
 
 export interface CaddyControl {
@@ -82,19 +83,23 @@ export function socketCaddy(socket: string, caddyfile: string, logFile: string, 
   };
 }
 
-type Store = Pick<InstancesStore, 'getInstances' | 'saveInstance'>;
+type Store = Pick<InstancesStore, 'getInstances' | 'saveInstance' | 'updateInstall'>;
+
+export type AnswersAt = (instance: InstanceRecord) => Promise<string | undefined>;
 
 export class InstanceRoutes {
   private timer: NodeJS.Timeout | undefined;
   private running: Promise<void> | undefined;
   private again = false;
   private reloadOwed = true;
+  private readonly reaching = new Map<string, Promise<void>>();
 
   constructor(
     private readonly store: Store,
     private readonly domain: string,
     private readonly dir: string,
     private readonly caddy: CaddyControl,
+    private readonly answersAt: AnswersAt,
     private readonly log: (message: string) => void = () => {},
   ) {}
 
@@ -124,7 +129,20 @@ export class InstanceRoutes {
   }
 
   async settled(): Promise<void> {
-    while (this.running) await this.running;
+    while (this.running || this.reaching.size > 0) await Promise.all([this.running, ...this.reaching.values()]);
+  }
+
+  private reach(record: InstanceRecord & { install: NonNullable<InstanceRecord['install']> }): void {
+    if (this.reaching.has(record.id)) return;
+    const reached = (async () => {
+      const why = await this.answersAt(record);
+      if (why && record.route?.meshIp === record.meshIp && record.route?.why === why) return;
+      const route = why ? { meshIp: record.meshIp, why } : { meshIp: record.meshIp, answeredAt: new Date().toISOString() };
+      await this.store.updateInstall(record.id, record.install.id, { route, updatedAt: new Date().toISOString() });
+    })()
+      .catch((err: Error) => this.log(`instance routes: whether ${record.url} answers could not be recorded: ${err.message}`))
+      .finally(() => this.reaching.delete(record.id));
+    this.reaching.set(record.id, reached);
   }
 
   private async write(folder: string, wanted: Map<string, string>): Promise<boolean> {
@@ -158,6 +176,9 @@ export class InstanceRoutes {
     if (this.reloadOwed) {
       await this.caddy.reload();
       this.reloadOwed = false;
+    }
+    for (const record of records) {
+      if (record.install && record.url && wanted.handles.has(`${record.name}.caddy`) && routeUnproven(record)) this.reach({ ...record, install: record.install });
     }
 
     const issuing = records.filter((record) => record.name && record.addresses?.nested && record.addresses.state === 'issuing' && wanted.sites.has(`${record.name}.caddy`));

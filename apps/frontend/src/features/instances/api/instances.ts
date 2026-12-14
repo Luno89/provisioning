@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { KOALA_INSTALL_CHANGED } from '@koala/engine-core/koala-install'
 import { api } from '../../../api/client'
 import { heardChange, useSocketEvent, type Permitted } from '../../platform'
-import { identityKeys } from './identity'
+import { getMyInstance, identityKeys } from './identity'
 import type { WatchView } from './instance-watch'
 
 export type InstanceStatus = 'waiting' | 'joined' | 'installing' | 'ready' | 'failed'
@@ -53,6 +53,12 @@ export function useMySetup(watchingReach: boolean) {
     refetchInterval: watchingReach ? 3000 : false,
     refetchIntervalInBackground: true,
   })
+}
+
+export function useMyInstance(enabled: boolean) {
+  const client = useQueryClient()
+  useSocketEvent(KOALA_INSTALL_CHANGED, () => { void heardChange(client, { queryKey: identityKeys.mine() }) })
+  return useQuery({ queryKey: identityKeys.mine(), queryFn: getMyInstance, enabled, staleTime: Infinity })
 }
 
 export function useSetMyKoalaUpAgain() {

@@ -374,6 +374,23 @@ export function instanceServiceBehaviour(make: () => Promise<Database>, start: (
       expect(await service.placeOn('u2', { id: 'nas', name: 'nas' }, 'nasbox', 'install-4')).toMatchObject({ ok: false, status: 409, error: 'nas is not on your private network yet; Koala is put on it once it is' });
     });
 
+    it('holds the owner back from a Koala root routes until root has reached it at its address, each time it is put on a machine, and never where root routes nothing', async () => {
+      await service.placeOn('u1', desk, 'luno', 'install-1');
+      expect((await db.instances.getInstances('u1'))[0]!.route).toEqual({});
+      const placed = (await db.instances.getInstances('u1'))[0]!;
+      await db.instances.saveInstance({ ...placed, route: { meshIp: '100.64.0.7', answeredAt: now.toISOString() } });
+      await service.placeOn('u1', desk, undefined, 'install-2');
+      expect((await db.instances.getInstances('u1'))[0]!.route).toEqual({});
+      await new InstanceService(db, { ...settings, domain: undefined }, () => now).placeOn('u2', { id: 'nas', name: 'nas', meshIp: '100.64.0.8' }, 'nasbox', 'install-3');
+      expect((await db.instances.getInstances('u2'))[0]!.route).toBeUndefined();
+    });
+
+    it('has root route anew whenever an install of Koala is recorded', () => {
+      const before = routeChanges;
+      service.installRecorded();
+      expect(routeChanges).toBe(before + 1);
+    });
+
     it('places the same install once however often it is asked, replacing nothing of its own', async () => {
       await service.placeOn('u1', desk, 'luno', 'install-1');
       expect(await service.placeOn('u1', desk, 'luno', 'install-1')).toEqual({ ok: true, value: { instanceId: instanceIdFor('u1') } });

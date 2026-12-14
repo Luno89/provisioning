@@ -19,6 +19,7 @@ export interface InstallPlaces {
   installsOn(machineId: string): Promise<InstanceRecord[]>;
   installNotStarted(instanceId: string, installId: string, why: string): Promise<void>;
   machineAddress(machine: MachineAddress): Promise<void>;
+  installRecorded(): void;
 }
 
 export interface InstallWorkflows {
@@ -233,6 +234,7 @@ export class KoalaInstalls {
 
   async relay(instance: InstanceRecord): Promise<void> {
     this.changed(instance.ownerId);
+    this.deps.places()?.installRecorded();
     const install = instance.install;
     const stop = installToStop(instance);
     if (install && stop && !this.toldToStop.has(stop.installId)) {

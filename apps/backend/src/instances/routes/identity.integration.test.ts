@@ -45,6 +45,34 @@ describe('root\'s identity routes', () => {
   });
 });
 
+describe('root sending its owner on to a Koala it routes', () => {
+  it('waits until root has reached the Koala at its own address, says why while it has not, and sends the owner on once it has', async () => {
+    const h = await mountRouter({
+      prefix: '/api/identity',
+      router: (db) => identityRouter({ servesTenants: false, accounts: { identity: new IdentityService({ role: 'root', signing }, db), signedIn: async () => TEST_USER } }),
+    });
+    const placed = { id: 'inst-test', ownerId: TEST_USER.id, url: 'https://luno.people.example', createdAt: 'x', updatedAt: 'x', status: 'ready' as const, name: 'luno', meshIp: '100.64.0.7', signIn: { jwk: { kty: 'OKP' as const, crv: 'Ed25519' as const, x: 'x', kid: 'k' }, since: '2026-10-29T00:00:00.000Z' } };
+    const shown = async () => (await axios.get<{ instance: { signInWaiting?: string } | null }>(h.url('/api/identity/instance'))).data.instance;
+    await h.db.instances.saveInstance({ ...placed, route: {} });
+    const notYet = 'root has not reached your Koala at https://luno.people.example yet; it sends you on once your Koala answers there';
+    expect(await shown()).toEqual({ id: 'inst-test', url: 'https://luno.people.example', signInWaiting: notYet });
+    const held = await axios.get(h.url('/api/identity/go'), quiet);
+    expect([held.status, held.data, held.headers.location]).toEqual([409, { error: notYet }, undefined]);
+
+    await h.db.instances.saveInstance({ ...placed, route: { meshIp: '100.64.0.7', why: 'it answered 404' } });
+    expect((await shown())?.signInWaiting).toBe(`${notYet} (the last try: it answered 404)`);
+
+    await h.db.instances.saveInstance({ ...placed, route: { meshIp: '100.64.0.7', answeredAt: '2026-12-14T10:00:00.000Z' } });
+    expect(await shown()).toEqual({ id: 'inst-test', url: 'https://luno.people.example' });
+    const go = await axios.get(h.url('/api/identity/go'), quiet);
+    expect([go.status, go.headers.location]).toEqual([302, 'https://luno.people.example/api/auth/oidc/start']);
+
+    await h.db.instances.saveInstance({ ...placed, meshIp: '100.64.0.9', route: { meshIp: '100.64.0.7', answeredAt: '2026-12-14T10:00:00.000Z' } });
+    expect((await shown())?.signInWaiting).toBe(notYet);
+    await h.close();
+  });
+});
+
 describe('an instance\'s identity route', () => {
   it('answers where a signed-in person is: here, serving tenants', async () => {
     const h = await mountRouter({ prefix: '/api/identity', router: () => identityRouter({ servesTenants: true }) });

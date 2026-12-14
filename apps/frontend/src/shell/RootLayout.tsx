@@ -15,7 +15,7 @@ import { releaseKeys, type OdooRelease } from '../features/releases';
 import { useCan, useShellStore, startHistorySync } from '../features/platform';
 import { askedWhoIsSignedIn, disconnectShared, heardChange, onReconnected, onRefused, pauseShared, reconnectSocket, signOut, useSocketEvent } from '../features/platform';
 import { againAsked, getMe, logout, resumePathFrom, signInKeys, signInPlace } from '../features/platform';
-import { getMyInstance, identityKeys, INSTANCE_GO_URL } from '../features/instances';
+import { INSTANCE_GO_URL, useMyInstance } from '../features/instances';
 import { NoInstance } from '../features/instances';
 import { RootAdmin } from '../features/instances';
 import { RemoveAccountPage } from '../features/accounts';
@@ -103,7 +103,7 @@ export function RootLayout() {
 
   const again = againAsked(window.location.search);
   const signInUrl = useQuery({ queryKey: signInKeys.place(), queryFn: signInPlace, enabled: !authLoading && (!user || again) && !leaving, staleTime: Infinity, select: (place) => place.url });
-  const placement = useQuery({ queryKey: identityKeys.mine(), queryFn: getMyInstance, enabled: Boolean(user), staleTime: Infinity });
+  const placement = useMyInstance(Boolean(user));
   useEffect(() => {
     const resume = user && !againAsked(window.location.search) ? resumePathFrom(window.location.search) : undefined;
     if (resume) window.location.assign(resume);
