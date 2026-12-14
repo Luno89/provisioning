@@ -5,7 +5,7 @@ import { driverlessOf, vendorsOnBus, type GpuProbe } from '../machine-gpus.js';
 import { SILENT, type JoinContext } from './context.js';
 import { helmStep } from './steps/helm.js';
 import { joinRootStep } from './steps/join-root.js';
-import { k3sConfigStep, k3sFirewallStep, k3sStep, k3sSudoStep, k3sUninstallStep } from './steps/k3s.js';
+import { k3sConfigStep, k3sFirewallStep, k3sInotifyStep, k3sStep, k3sSudoStep, k3sUninstallStep } from './steps/k3s.js';
 import { meshStep, tailscaleStep } from './steps/mesh.js';
 import { cdiState, manualCdi, nvidiaCdiStep, packageFamily } from './steps/nvidia.js';
 import { launchdServiceStep, systemdServiceStep } from './steps/service.js';
@@ -95,7 +95,7 @@ export async function planJoin(ctx: JoinContext, ask: Asking, say: (line: string
   steps.push(meshStep);
   const k3s = linux && ctx.args.cluster && await k3sChosen(ctx, ask, say);
   if (k3s) {
-    steps.push(k3sConfigStep, k3sFirewallStep, k3sUninstallStep, k3sStep(ctx.pins.k3s.version), k3sSudoStep);
+    steps.push(k3sConfigStep, k3sFirewallStep, k3sUninstallStep, k3sInotifyStep, k3sStep(ctx.pins.k3s.version), k3sSudoStep);
     if (await cdiChosen(ctx, ask, say)) steps.push(nvidiaCdiStep(ctx.pins.nvidia.version));
   }
   if (linux && (k3s || await ctx.host.read(K3S_MARKER) !== undefined)) steps.push(helmStep(ctx.pins.helm.version));

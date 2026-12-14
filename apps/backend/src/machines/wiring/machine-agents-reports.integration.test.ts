@@ -80,7 +80,7 @@ const settingsEnv = (home: string) => ({ HOME: home, XDG_CONFIG_HOME: path.join(
 async function joined(rootUrl: string, code: string, home: string): Promise<JoinContext> {
   const args = joinArgsOf([code, '--url', rootUrl, '--yes', '--folder', path.join(home, 'koala')]);
   const host = localJoinHost({ env: settingsEnv(home), machineRoot: path.join(home, 'machine'), user: { uid: 1000, name: 'bo', group: 'bo', home }, hostname: 'desk' });
-  const ctx: JoinContext = { args, host, commands: { run: async () => { throw new Error('the join step runs no command'); } }, pins: joinPins(undefined), folder: path.join(home, 'koala'), agentDir: path.join(home, 'agent'), node: process.execPath };
+  const ctx: JoinContext = { args, host, commands: { run: async () => { throw new Error('the join step runs no command'); } }, pins: joinPins(undefined), folder: path.join(home, 'koala'), agentDir: path.join(home, 'agent'), node: process.execPath, agentPath: '' };
   await runSteps([joinRootStep(rootUrl)], ctx, memoryReporter());
   return ctx;
 }

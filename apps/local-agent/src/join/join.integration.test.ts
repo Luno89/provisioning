@@ -18,7 +18,7 @@ import { makeCertificates } from '@koala/engine-core/testing/temporal-tls';
 import { followInstall } from './follow-install.js';
 import { localJoinHost, stopsOnCtrlC } from './host.js';
 import { runJoin } from './join.js';
-import { K3S_CONFIG, K3S_SUDOERS, NVIDIA_CDI_MARKER } from './k3s-files.js';
+import { K3S_CONFIG, K3S_INOTIFY, K3S_SUDOERS, NVIDIA_CDI_MARKER } from './k3s-files.js';
 import { LAUNCHD_LABEL } from '../self-update.js';
 import { joinPins, type JoinPins } from './pins.js';
 import { OIDC_PATH } from '@koala/engine-core/root-client';
@@ -111,6 +111,21 @@ beforeAll(async () => {
   tool('visudo', 'grep -q "NOPASSWD" "$2"');
   tool('loginctl', 'exit 1');
   tool('journalctl', 'exit 0');
+  mkdirSync(onMachine('/proc/sys/fs/inotify'), { recursive: true });
+  writeFileSync(onMachine('/proc/sys/fs/inotify/max_user_instances'), '128\n');
+  writeFileSync(onMachine('/proc/sys/fs/inotify/max_user_watches'), '8192\n');
+  tool('sysctl', [
+    '[ "$1" = -p ] || { echo "sysctl: only -p is known here" >&2; exit 255; }',
+    'while IFS= read -r line; do',
+    '  case "${line%% = *}" in',
+    '    fs.inotify.max_user_instances) at=fs/inotify/max_user_instances ;;',
+    '    fs.inotify.max_user_watches) at=fs/inotify/max_user_watches ;;',
+    '    *) echo "sysctl: cannot stat /proc/sys/${line%% = *}: No such file or directory" >&2; exit 255 ;;',
+    '  esac',
+    '  echo "${line#* = }" > "$KOALA_MACHINE_ROOT/proc/sys/$at"',
+    '  echo "$line"',
+    'done < "$2"',
+  ].join('\n'));
   const fakeTailscale = [
     `S='${state}'`,
     'case "$1" in',
@@ -287,10 +302,13 @@ describe('a machine\'s join through real commands, files and HTTP, on a throwawa
     expect(first.said).toMatch(/\[1\] Joining http:\/\/127\.0\.0\.1:\d+\n {4}this machine is desk on your account\n.*\n {2}done\n/);
     expect(first.said).toContain('[2] Installing Tailscale 1.104.1, which Koala reaches this machine through, privately\n    Tailscale 1.104.1 installed\n  done\n');
     expect(first.said).toContain('[3] Joining your private network\n    Success.\n    on the private network as 100.64.0.9\n  done\n');
-    expect(first.said).toContain('[7] Installing k3s v1.36.4+k3s1, started only while there is work\n    [INFO]  Skipping k3s download and verify\n');
+    expect(first.said).toContain('[8] Installing k3s v1.36.4+k3s1, started only while there is work\n    [INFO]  Skipping k3s download and verify\n');
     expect(first.said).toContain('It runs while you are logged in. To keep it running after a restart without logging in: sudo loginctl enable-linger ada');
     expect(heard.every((entry) => entry.auth === 'Bearer first-code')).toBe(true);
-    expect(heard.filter((entry) => entry.progress.state === 'done').map((entry) => entry.progress.stage)).toEqual(['join', 'tailscale', 'mesh', 'k3s-config', 'k3s-firewall', 'k3s-uninstall', 'k3s', 'k3s-sudo', 'helm', 'service']);
+    expect(heard.filter((entry) => entry.progress.state === 'done').map((entry) => entry.progress.stage)).toEqual(['join', 'tailscale', 'mesh', 'k3s-config', 'k3s-firewall', 'k3s-uninstall', 'k3s-inotify', 'k3s', 'k3s-sudo', 'helm', 'service']);
+    expect(readFileSync(onMachine(K3S_INOTIFY), 'utf8')).toBe('fs.inotify.max_user_instances = 512\nfs.inotify.max_user_watches = 524288\n');
+    expect(readFileSync(onMachine('/proc/sys/fs/inotify/max_user_instances'), 'utf8')).toBe('512\n');
+    expect(readFileSync(onMachine('/proc/sys/fs/inotify/max_user_watches'), 'utf8')).toBe('524288\n');
     expect(readFileSync(onMachine(K3S_CONFIG), 'utf8')).toContain('tls-san:\n  - 100.64.0.9\n');
     expect(readFileSync(onMachine(K3S_BINARY), 'utf8')).toBe('k3s binary');
     expect(readFileSync(onMachine(K3S_MARKER), 'utf8')).toBe('v1.36.4+k3s1\n');
@@ -308,9 +326,9 @@ describe('a machine\'s join through real commands, files and HTTP, on a throwawa
     expect(again.code, again.said).toBe(0);
     expect(joins.map((body) => body.replaces)).toEqual(['', 'token-for-device-1']);
     expect(heard.filter((entry) => entry.progress.state !== 'started').map((entry) => `${entry.progress.stage} ${entry.progress.state}`)).toEqual([
-      'join done', 'mesh already-done', 'k3s-config already-done', 'k3s-firewall already-done', 'k3s-uninstall already-done', 'k3s already-done', 'k3s-sudo already-done', 'helm already-done', 'service done',
+      'join done', 'mesh already-done', 'k3s-config already-done', 'k3s-firewall already-done', 'k3s-uninstall already-done', 'k3s-inotify already-done', 'k3s already-done', 'k3s-sudo already-done', 'helm already-done', 'service done',
     ]);
-    expect(again.said.match(/already done/g)).toHaveLength(7);
+    expect(again.said.match(/already done/g)).toHaveLength(8);
   });
 
   it('puts back what was changed by hand, and only that', async () => {

@@ -73,7 +73,7 @@ async function joinContext(url: string, code: string): Promise<JoinContext> {
   closers.push(() => rm(home, { recursive: true, force: true }));
   const args = joinArgsOf([code, '--url', url, '--yes', '--folder', path.join(home, 'koala')]);
   const host = localJoinHost({ env: { HOME: home, XDG_CONFIG_HOME: path.join(home, '.config') }, machineRoot: path.join(home, 'machine'), user: { uid: 1000, name: 'bo', group: 'bo', home }, hostname: 'desk' });
-  return { args, host, commands: { run: async () => { throw new Error('the join step runs no command'); } }, pins: joinPins(undefined), folder: path.join(home, 'koala'), agentDir: path.join(home, 'agent'), node: process.execPath };
+  return { args, host, commands: { run: async () => { throw new Error('the join step runs no command'); } }, pins: joinPins(undefined), folder: path.join(home, 'koala'), agentDir: path.join(home, 'agent'), node: process.execPath, agentPath: '' };
 }
 
 type Root = Awaited<ReturnType<typeof root>>;

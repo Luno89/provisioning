@@ -22,7 +22,7 @@ function mac(started = 'Fri Dec  4 11:00:00 2026') {
       return {};
     },
   });
-  const ctx = { host: world.host, commands: world.commands, agentDir: AGENT_DIR, node: NODE, folder: `${HOME}/koala` } as unknown as JoinContext;
+  const ctx = { host: world.host, commands: world.commands, agentDir: AGENT_DIR, node: NODE, folder: `${HOME}/koala`, agentPath: `/usr/bin:${HOME}/.local/bin` } as unknown as JoinContext;
   const lines: string[] = [];
   const progress = { line: (line: string) => { lines.push(line); } };
   const launchctl = () => world.ran().filter((ran) => ran.startsWith('launchctl ') && !ran.startsWith('launchctl print'));
@@ -92,10 +92,15 @@ describe('when the machine\'s service last started, as systemctl says it', () =>
 });
 
 describe('how the machine\'s service runs its agent', () => {
-  const ctx = { node: '/k/node', agentDir: '/k/machine', folder: '/home/bo/koala', host: { home: '/home/bo', env: { PATH: '/usr/bin' } } } as unknown as JoinContext;
+  const ctx = { node: '/k/node', agentDir: '/k/machine', folder: '/home/bo/koala', agentPath: '/usr/bin:/home/bo/.local/bin', host: { home: '/home/bo', env: { PATH: '/usr/bin' } } } as unknown as JoinContext;
 
   it('runs Node trusting the authorities the machine trusts, so a Koala whose certificate the machine was told to trust is reached', () => {
     expect(unitText(ctx)).toContain('ExecStart=/k/node --use-system-ca /k/machine/agent.mjs');
     expect(plistText(ctx)).toContain('<string>/k/node</string><string>--use-system-ca</string><string>/k/machine/agent.mjs</string>');
+  });
+
+  it('runs it on the folders the join found coding agents in, not only the join shell\'s, under systemd and launchd alike', () => {
+    expect(unitText(ctx)).toContain('Environment=PATH=/usr/bin:/home/bo/.local/bin\n');
+    expect(plistText(ctx)).toContain('<key>PATH</key><string>/usr/bin:/home/bo/.local/bin</string>');
   });
 });

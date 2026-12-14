@@ -95,7 +95,7 @@ describe('My Machines at root follows what happens to a person\'s machines while
     await writeFile(settings, 'not what Koala writes')
     const args = joinArgsOf([code, '--url', backend.origin, '--yes', '--folder', path.join(home, 'koala')])
     const host = localJoinHost({ env: { HOME: home, XDG_CONFIG_HOME: path.join(home, '.config') }, machineRoot: path.join(home, 'machine'), user: { uid: 1000, name: 'bo', group: 'bo', home }, hostname: 'stray' })
-    const ctx = { args, host, commands: { run: async () => { throw new Error('the join step runs no command') } }, pins: joinPins(undefined), folder: path.join(home, 'koala'), agentDir: path.join(home, 'agent'), node: process.execPath }
+    const ctx = { args, host, commands: { run: async () => { throw new Error('the join step runs no command') } }, pins: joinPins(undefined), folder: path.join(home, 'koala'), agentDir: path.join(home, 'agent'), node: process.execPath, agentPath: '' }
     const reporter = rootReporter({
       tell: async (progress) => {
         const heard = await accounts.reportJoinProgress(code, progress)

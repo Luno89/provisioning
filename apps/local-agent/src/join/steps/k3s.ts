@@ -2,7 +2,7 @@ import path from 'node:path';
 import type { Progress, Step, StepState } from '@koala/provision';
 import { K3S_BINARY, K3S_KILLALL, K3S_MARKER, K3S_RESET, K3S_UNINSTALL } from '../../machine-cluster.js';
 import { archOf, daemonReload, joinedOf, putRootFile, SILENT, type JoinContext } from '../context.js';
-import { K3S_CONFIG, K3S_FIREWALL, K3S_FIREWALL_DROPIN, K3S_FIREWALL_SCRIPT, K3S_FIREWALL_UNIT, K3S_MEMORY_FILE, k3sMemoryReserved, K3S_NODE_PORTS, K3S_NODE_PORTS_FILE, K3S_REGISTRIES, K3S_SUDOERS, K3S_UNIT, k3sConfig, MACHINE_K3S_RESET_SCRIPT, MACHINE_UNINSTALL_SCRIPT, sudoCommands, sudoRule, withMirror, type RuleTools } from '../k3s-files.js';
+import { INOTIFY_LEAST, inotifyConf, inotifyProcFile, K3S_INOTIFY, type InotifyKey, K3S_CONFIG, K3S_FIREWALL, K3S_FIREWALL_DROPIN, K3S_FIREWALL_SCRIPT, K3S_FIREWALL_UNIT, K3S_MEMORY_FILE, k3sMemoryReserved, K3S_NODE_PORTS, K3S_NODE_PORTS_FILE, K3S_REGISTRIES, K3S_SUDOERS, K3S_UNIT, k3sConfig, MACHINE_K3S_RESET_SCRIPT, MACHINE_UNINSTALL_SCRIPT, sudoCommands, sudoRule, withMirror, type RuleTools } from '../k3s-files.js';
 import { meshAddress } from './mesh.js';
 
 interface Wanted { file: string; content: string; mode: string }
@@ -71,6 +71,42 @@ export const k3sUninstallStep: Step<JoinContext> = {
   title: 'Writing how removing this machine uninstalls what the join installs, and how its cluster starts over',
   check: (ctx) => filesState(ctx, UNINSTALL),
   apply: (ctx, progress) => putAll(ctx, UNINSTALL, progress),
+};
+
+interface InotifyLimit { key: InotifyKey; now: number; least: number }
+
+async function inotifyLimits(ctx: JoinContext): Promise<InotifyLimit[]> {
+  const limits: InotifyLimit[] = [];
+  for (const [key, least] of Object.entries(INOTIFY_LEAST) as [InotifyKey, number][]) {
+    const file = inotifyProcFile(key);
+    const text = await ctx.host.read(file);
+    const now = text === undefined ? Number.NaN : Number(text.trim());
+    if (!Number.isInteger(now)) throw new Error(`${file} could not be read${text === undefined ? '' : ` as a number (it says ${text.trim()})`}, so Koala cannot tell how many files k3s's pods may watch here`);
+    limits.push({ key, now, least });
+  }
+  return limits;
+}
+
+async function inotifyState(ctx: JoinContext, progress?: Progress): Promise<StepState> {
+  const limits = await inotifyLimits(ctx);
+  const low = limits.filter((limit) => limit.now < limit.least);
+  if (low.length > 0) return { done: false, why: low.map((limit) => `${limit.key} is ${limit.now}, below the ${limit.least} k3s's pods and GPU device plugins need`).join('; ') };
+  if (await ctx.host.read(K3S_INOTIFY) === undefined) progress?.line(`this machine already lets k3s's pods watch enough files (${limits.map((limit) => `${limit.key} ${limit.now}`).join(', ')}); Koala leaves them as they are`);
+  return DONE;
+}
+
+async function raiseInotify(ctx: JoinContext, progress: Progress): Promise<void> {
+  const limits = await inotifyLimits(ctx);
+  const raised = Object.fromEntries(limits.map((limit) => [limit.key, Math.max(limit.now, limit.least)])) as Record<InotifyKey, number>;
+  await putRootFile(ctx, K3S_INOTIFY, inotifyConf(raised), '644', progress);
+  await ctx.commands.run({ command: 'sysctl', args: ['-p', ctx.host.at(K3S_INOTIFY)], sudo: true }, progress);
+}
+
+export const k3sInotifyStep: Step<JoinContext> = {
+  id: 'k3s-inotify',
+  title: 'Raising how many files k3s\'s pods may watch, which GPU device plugins fail to start without',
+  check: inotifyState,
+  apply: raiseInotify,
 };
 
 async function k3sState(ctx: JoinContext): Promise<StepState> {

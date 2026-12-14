@@ -23,6 +23,7 @@ export interface JoinContext {
   folder: string;
   agentDir: string;
   node: string;
+  agentPath: string;
   joined?: Joined;
 }
 

@@ -5,10 +5,10 @@ import { argvOf, CommandFailed, type CommandRunner } from '@koala/provision';
 import { memoryReporter, type MemoryReporter } from '@koala/provision/testing';
 import { TAILSCALED_FAILED } from '@koala/provision';
 import { K3S_BINARY, K3S_MARKER, K3S_RESET, K3S_UNINSTALL } from '../machine-cluster.js';
-import { AGENT_DIR, archive, HOME, joinWorld, NODE, type World, type WorldOptions } from '../testing/join-world.js';
+import { AGENT_DIR, archive, HOME, INOTIFY_PROC, joinWorld, NODE, type World, type WorldOptions } from '../testing/join-world.js';
 import { runJoin, type JoinDeps } from './join.js';
 import { KEYLESS_JOINS_ANEW } from './steps/join-root.js';
-import { K3S_CONFIG, K3S_FIREWALL, K3S_MEMORY_FILE, K3S_NODE_PORTS_FILE, K3S_REGISTRIES, K3S_SUDOERS, MACHINE_K3S_RESET_SCRIPT, MACHINE_UNINSTALL_SCRIPT } from './k3s-files.js';
+import { K3S_CONFIG, K3S_FIREWALL, K3S_INOTIFY, K3S_MEMORY_FILE, K3S_NODE_PORTS_FILE, K3S_REGISTRIES, K3S_SUDOERS, MACHINE_K3S_RESET_SCRIPT, MACHINE_UNINSTALL_SCRIPT } from './k3s-files.js';
 import { joinPins } from './pins.js';
 import { clientKeysFrom, clientPublicJwkOf, MACHINE_REGISTRATION_REFUSED } from '@koala/engine-core/root-client';
 
@@ -23,7 +23,7 @@ const DOWNLOADS: Record<string, string> = {
 
 const UBUNTU = 'NAME="Ubuntu"\nID=ubuntu\nID_LIKE=debian\n';
 
-interface Ran { code: number; said: string; root: MemoryReporter; asked: string[]; agents: string[] }
+interface Ran { code: number; said: string; root: MemoryReporter; asked: string[]; agents: string[]; searched: string[] }
 
 const machine = (options: WorldOptions = {}): World => joinWorld({
   downloads: DOWNLOADS,
@@ -36,6 +36,7 @@ async function join(world: World, argv: string[], answers: Record<string, boolea
   const root = memoryReporter();
   const asked: string[] = [];
   const agents: string[] = [];
+  const searched: string[] = [];
   world.tick();
   const code = await runJoin(['--url', 'https://root.test', ...argv], {
     host: world.host,
@@ -53,8 +54,9 @@ async function join(world: World, argv: string[], answers: Record<string, boolea
     },
     agentDir: AGENT_DIR,
     node: NODE,
-    setUpAgents: async (choice, folder) => {
+    setUpAgents: async (choice, folder, agentPath) => {
       agents.push(`${choice} in ${folder}`);
+      searched.push(agentPath);
       await setUpAgents?.();
     },
     rootReporter: () => root,
@@ -64,7 +66,7 @@ async function join(world: World, argv: string[], answers: Record<string, boolea
     ...more,
   });
   world.tick();
-  return { code, said, root, asked, agents };
+  return { code, said, root, asked, agents, searched };
 }
 
 const statesOf = (root: MemoryReporter): string[] => root.reported.filter((entry) => entry.kind !== 'line').map((entry) => `${entry.id} ${entry.kind}`);
@@ -82,6 +84,7 @@ describe('joining a fresh Linux machine with --yes', () => {
       'k3s-config started', 'k3s-config done',
       'k3s-firewall started', 'k3s-firewall done',
       'k3s-uninstall started', 'k3s-uninstall done',
+      'k3s-inotify started', 'k3s-inotify done',
       'k3s started', 'k3s done',
       'k3s-sudo started', 'k3s-sudo done',
       'helm started', 'helm done',
@@ -194,7 +197,7 @@ describe('running the command again', () => {
     expect(world.joins.map((body) => body.replaces)).toEqual(['', 'token-for-device-1']);
     expect(statesOf(again.root).filter((state) => !state.endsWith('started'))).toEqual([
       'join done', 'mesh already-done', 'k3s-config already-done', 'k3s-firewall already-done', 'k3s-uninstall already-done',
-      'k3s already-done', 'k3s-sudo already-done', 'helm already-done', 'service done',
+      'k3s-inotify already-done', 'k3s already-done', 'k3s-sudo already-done', 'helm already-done', 'service done',
     ]);
   });
 
@@ -265,6 +268,95 @@ describe('running the command again', () => {
 
 const NVIDIA_CARD = 'Slot:\t01:00.0\nClass:\tVGA compatible controller [0300]\nVendor:\tNVIDIA Corporation [10de]\nDevice:\tGA102 [GeForce RTX 3090] [2204]\nDriver:\tnvidia\n';
 const AMD_CARD = 'Slot:\t03:00.0\nClass:\tVGA compatible controller [0300]\nVendor:\tAdvanced Micro Devices, Inc. [AMD/ATI] [1002]\nDevice:\tNavi 48 [Radeon AI PRO R9700] [7551]\nDriver:\tamdgpu\n';
+
+describe('how many files k3s\'s pods may watch', () => {
+  const fresh = (inotify?: { instances: number; watches: number }) => machine({ files: { '/etc/os-release': UBUNTU }, executables: ['/usr/bin/systemctl', '/usr/bin/journalctl'], ...(inotify ? { inotify } : {}) });
+
+  it('raises the kernel\'s inotify limits that Fedora leaves at 128 watchers, which a GPU device plugin crashes on, in a file of Koala\'s own applied at once under the same sudo', async () => {
+    const world = fresh({ instances: 128, watches: 8192 });
+    const ran = await join(world, ['--yes', 'the-code']);
+    expect(ran.code, ran.said).toBe(0);
+    expect(world.files.get(K3S_INOTIFY)).toBe('fs.inotify.max_user_instances = 512\nfs.inotify.max_user_watches = 524288\n');
+    expect(world.modes.get(K3S_INOTIFY)).toBe(0o644);
+    expect(world.sudo()).toContain(`sysctl -p ${K3S_INOTIFY}`);
+    expect(world.files.get(INOTIFY_PROC.instances)).toBe('512\n');
+    expect(world.files.get(INOTIFY_PROC.watches)).toBe('524288\n');
+    expect(world.ran().filter((line) => line.startsWith('sudo -v'))).toHaveLength(1);
+  });
+
+  it('never lowers a limit the machine already has higher, raising only the other', async () => {
+    const world = fresh({ instances: 128, watches: 1048576 });
+    const ran = await join(world, ['--yes', 'the-code']);
+    expect(ran.code, ran.said).toBe(0);
+    expect(world.files.get(K3S_INOTIFY)).toBe('fs.inotify.max_user_instances = 512\nfs.inotify.max_user_watches = 1048576\n');
+    expect(world.files.get(INOTIFY_PROC.watches)).toBe('1048576\n');
+  });
+
+  it('leaves a machine whose limits are already high enough as it is, and says so', async () => {
+    const world = fresh({ instances: 8192, watches: 1048576 });
+    const ran = await join(world, ['--yes', 'the-code']);
+    expect(ran.code, ran.said).toBe(0);
+    expect(statesOf(ran.root)).toContain('k3s-inotify already-done');
+    expect(world.files.has(K3S_INOTIFY)).toBe(false);
+    expect(world.ran().some((line) => line.includes('sysctl'))).toBe(false);
+    expect(ran.said).toContain('this machine already lets k3s\'s pods watch enough files (fs.inotify.max_user_instances 8192, fs.inotify.max_user_watches 1048576); Koala leaves them as they are');
+  });
+
+  it('is removed with the rest of what the join installed', () => {
+    expect(MACHINE_UNINSTALL_SCRIPT).toContain(K3S_INOTIFY);
+  });
+
+  it('stops, saying why, when the kernel does not say its limits', async () => {
+    const world = fresh();
+    world.files.delete(INOTIFY_PROC.instances);
+    const ran = await join(world, ['--yes', 'the-code']);
+    expect(ran.code).toBe(1);
+    expect(ran.said).toContain(`${INOTIFY_PROC.instances} could not be read`);
+    expect(world.files.has(K3S_MARKER)).toBe(false);
+  });
+});
+
+describe('where the machine agent looks for coding agents', () => {
+  const pathOfUnit = (world: World): string => /^Environment=PATH=(.*)$/m.exec(world.files.get(`${HOME}/.config/systemd/user/koala-machine.service`) ?? '')?.[1] ?? '';
+
+  it('finds Claude Code in ~/.local/bin, where its own installer puts it, though the shell the join ran in did not have that folder', async () => {
+    const world = machine({ tailscale: { installed: true }, executables: ['/usr/bin/systemctl', '/usr/bin/journalctl', `${HOME}/.local/bin/claude`] });
+    const ran = await join(world, ['--yes', '--no-cluster', 'the-code']);
+    expect(ran.code, ran.said).toBe(0);
+    expect(world.host.env.PATH).not.toContain('.local/bin');
+    expect(world.onPath('claude', pathOfUnit(world))).toBe(`${HOME}/.local/bin/claude`);
+    expect(world.onPath('claude', ran.searched[0]!)).toBe(`${HOME}/.local/bin/claude`);
+  });
+
+  it('keeps the join shell\'s folders first, in their order, adding the person\'s own bin folders once', async () => {
+    const world = machine({ tailscale: { installed: true }, path: `${HOME}/bin:/usr/local/bin:/usr/bin:/usr/sbin:/bin`, executables: ['/usr/bin/systemctl', '/usr/bin/journalctl'] });
+    const ran = await join(world, ['--yes', '--no-cluster', 'the-code']);
+    expect(ran.code, ran.said).toBe(0);
+    expect(pathOfUnit(world)).toBe(`${HOME}/bin:/usr/local/bin:/usr/bin:/usr/sbin:/bin:${HOME}/.local/bin`);
+  });
+
+  it('finds what npm installed globally under nvm\'s default Node.js, though the join\'s shell never loaded nvm', async () => {
+    const world = machine({ tailscale: { installed: true }, nvmDefault: 'v22.11.0', files: { [`${HOME}/.nvm/nvm.sh`]: 'nvm' }, executables: ['/usr/bin/systemctl', '/usr/bin/journalctl', `${HOME}/.nvm/versions/node/v22.11.0/bin/codex`] });
+    const ran = await join(world, ['--yes', '--no-cluster', 'the-code']);
+    expect(ran.code, ran.said).toBe(0);
+    expect(world.onPath('codex', pathOfUnit(world))).toBe(`${HOME}/.nvm/versions/node/v22.11.0/bin/codex`);
+  });
+
+  it('says so, and joins, when nvm is there but names no default Node.js', async () => {
+    const world = machine({ tailscale: { installed: true }, nvmDefault: false, files: { [`${HOME}/.nvm/nvm.sh`]: 'nvm' }, executables: ['/usr/bin/systemctl', '/usr/bin/journalctl'] });
+    const ran = await join(world, ['--yes', '--no-cluster', 'the-code']);
+    expect(ran.code, ran.said).toBe(0);
+    expect(ran.said).toContain('nvm names no default Node.js installed here (N/A: version "default" is not yet installed.)');
+    expect(ran.said).toContain('nvm alias default');
+  });
+
+  it('finds what npm installed globally into the person\'s own npm prefix', async () => {
+    const world = machine({ tailscale: { installed: true }, npmPrefix: `${HOME}/.npm-global`, executables: ['/usr/bin/systemctl', '/usr/bin/journalctl', '/usr/bin/npm', `${HOME}/.npm-global/bin/codex`] });
+    const ran = await join(world, ['--yes', '--no-cluster', 'the-code']);
+    expect(ran.code, ran.said).toBe(0);
+    expect(world.onPath('codex', pathOfUnit(world))).toBe(`${HOME}/.npm-global/bin/codex`);
+  });
+});
 
 describe('a machine with k3s of the person\'s own', () => {
   it('leaves it alone: no question, nothing of k3s installed or changed, no helm', async () => {
@@ -383,20 +475,22 @@ describe('NVIDIA\'s CDI support on a machine with an NVIDIA GPU', () => {
     expect(world.sudo().some((line) => line.startsWith('apt-get install -y nvidia-container-toolkit=1.20.1-1'))).toBe(true);
   });
 
-  it('asks nothing of NVIDIA on a machine whose only GPUs are AMD, though nvidia-smi is installed', async () => {
-    const world = machine({ executables: ['/usr/bin/systemctl', '/usr/bin/journalctl', '/usr/bin/nvidia-smi'], files: { '/etc/os-release': UBUNTU }, pci: AMD_CARD });
+  const nothingOfNvidia = async (pci: string | false): Promise<Ran> => {
+    const world = machine({ executables: ['/usr/bin/systemctl', '/usr/bin/journalctl', '/usr/bin/nvidia-smi'], files: { '/etc/os-release': UBUNTU }, pci });
     const ran = await join(world, ['the-code'], { 'Tailscale': true, 'Koala runs apps': true });
-    expect(ran.code, ran.said).toBe(0);
     expect(ran.asked.some((question) => question.includes('NVIDIA'))).toBe(false);
     expect(world.sudo().some((line) => line.includes('nvidia'))).toBe(false);
+    return ran;
+  };
+
+  it('asks nothing of NVIDIA on a machine whose only GPUs are AMD, though nvidia-smi is installed', async () => {
+    const ran = await nothingOfNvidia(AMD_CARD);
+    expect(ran.code, ran.said).toBe(0);
   });
 
   it('says it cannot tell whether there is an NVIDIA GPU when lspci is not installed, and installs nothing of NVIDIA', async () => {
-    const world = machine({ executables: ['/usr/bin/systemctl', '/usr/bin/journalctl', '/usr/bin/nvidia-smi'], files: { '/etc/os-release': UBUNTU }, pci: false });
-    const ran = await join(world, ['the-code'], { 'Tailscale': true, 'Koala runs apps': true });
+    const ran = await nothingOfNvidia(false);
     expect(ran.said).toContain('lspci is not installed here, so Koala cannot tell whether this machine has an NVIDIA GPU for its apps; install pciutils and run this command again');
-    expect(ran.asked.some((question) => question.includes('NVIDIA'))).toBe(false);
-    expect(world.sudo().some((line) => line.includes('nvidia'))).toBe(false);
   });
 
   it('installs nothing when the person declines, saying the GPU goes unused', async () => {
