@@ -1150,4 +1150,13 @@ export const DECISIONS: Decision[] = [
     ],
     reading: 'A change runs only the tests that reach it, at every layer: a compiled graph of what each test read or ran, verified on every run, decides it, and each pass is kept under the hash of its inputs. Each VM test declares the world it needs, and a builder starts it from the newest kept stage of root and its machine whose inputs did not change, built and checked by the product\'s own steps. The plan is ~/.claude/plans/affected-flows.md.',
   },
+  {
+    id: 'first-release-d7c941b9f',
+    subject: 'Which commit the first hosted root runs',
+    terms: ['tag that commit'],
+    words: [
+      { at: '2026-12-14T15:08', text: 'lets tag that commit for release then, sounds like it works' },
+    ],
+    reading: 'The first release is d7c941b9f, tagged with --hotfix: every step of the merge lane and every VM suite passed on it, and its ship mark is written from its own record, but the four live suites never ran on it, as the dev stack failed under them on Temporal\'s Postgres first boot, so it never soaked. It carries that first-boot race, which bootstrap.sh run again gets past, and the account-removal fault; both fixes reach root as its first update.',
+  },
 ];
