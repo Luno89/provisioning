@@ -263,6 +263,9 @@ describe('running the command again', () => {
   });
 });
 
+const NVIDIA_CARD = 'Slot:\t01:00.0\nClass:\tVGA compatible controller [0300]\nVendor:\tNVIDIA Corporation [10de]\nDevice:\tGA102 [GeForce RTX 3090] [2204]\nDriver:\tnvidia\n';
+const AMD_CARD = 'Slot:\t03:00.0\nClass:\tVGA compatible controller [0300]\nVendor:\tAdvanced Micro Devices, Inc. [AMD/ATI] [1002]\nDevice:\tNavi 48 [Radeon AI PRO R9700] [7551]\nDriver:\tamdgpu\n';
+
 describe('a machine with k3s of the person\'s own', () => {
   it('leaves it alone: no question, nothing of k3s installed or changed, no helm', async () => {
     const world = machine({ executables: [K3S_BINARY, '/usr/bin/systemctl', '/usr/bin/journalctl', '/usr/bin/nvidia-smi'], files: { '/etc/os-release': UBUNTU } });
@@ -279,7 +282,7 @@ describe('a machine with k3s of the person\'s own', () => {
 
 describe('asking the person', () => {
   it('asks y/N for each install, and the folder, unless --yes', async () => {
-    const world = machine({ executables: ['/usr/bin/systemctl', '/usr/bin/journalctl', '/usr/bin/nvidia-smi'], files: { '/etc/os-release': UBUNTU } });
+    const world = machine({ executables: ['/usr/bin/systemctl', '/usr/bin/journalctl', '/usr/bin/nvidia-smi'], files: { '/etc/os-release': UBUNTU }, pci: NVIDIA_CARD });
     const ran = await join(world, ['the-code'], { 'Tailscale': true, 'Koala runs apps': true, 'This machine has an NVIDIA GPU': true });
     expect(ran.asked).toEqual([
       'Which folder may Koala work in?',
@@ -321,7 +324,7 @@ describe('asking the person', () => {
 });
 
 describe('NVIDIA\'s CDI support on a machine with an NVIDIA GPU', () => {
-  const gpu = (osRelease: string, extra: Partial<WorldOptions> = {}) => machine({ executables: ['/usr/bin/systemctl', '/usr/bin/journalctl', '/usr/bin/nvidia-smi', ...(extra.executables ?? [])], files: { '/etc/os-release': osRelease }, ...(extra.refuse ? { refuse: extra.refuse } : {}), ...(extra.downloads ? { downloads: extra.downloads } : {}) });
+  const gpu = (osRelease: string, extra: Partial<WorldOptions> = {}) => machine({ executables: ['/usr/bin/systemctl', '/usr/bin/journalctl', '/usr/bin/nvidia-smi', ...(extra.executables ?? [])], files: { '/etc/os-release': osRelease }, pci: NVIDIA_CARD, ...(extra.refuse ? { refuse: extra.refuse } : {}), ...(extra.downloads ? { downloads: extra.downloads } : {}) });
 
   it('on Debian or Ubuntu, adds NVIDIA\'s own repository under the pinned key and installs the pinned packages, then keeps its CDI spec fresh', async () => {
     const world = gpu(UBUNTU);
@@ -380,10 +383,26 @@ describe('NVIDIA\'s CDI support on a machine with an NVIDIA GPU', () => {
     expect(world.sudo().some((line) => line.startsWith('apt-get install -y nvidia-container-toolkit=1.20.1-1'))).toBe(true);
   });
 
+  it('asks nothing of NVIDIA on a machine whose only GPUs are AMD, though nvidia-smi is installed', async () => {
+    const world = machine({ executables: ['/usr/bin/systemctl', '/usr/bin/journalctl', '/usr/bin/nvidia-smi'], files: { '/etc/os-release': UBUNTU }, pci: AMD_CARD });
+    const ran = await join(world, ['the-code'], { 'Tailscale': true, 'Koala runs apps': true });
+    expect(ran.code, ran.said).toBe(0);
+    expect(ran.asked.some((question) => question.includes('NVIDIA'))).toBe(false);
+    expect(world.sudo().some((line) => line.includes('nvidia'))).toBe(false);
+  });
+
+  it('says it cannot tell whether there is an NVIDIA GPU when lspci is not installed, and installs nothing of NVIDIA', async () => {
+    const world = machine({ executables: ['/usr/bin/systemctl', '/usr/bin/journalctl', '/usr/bin/nvidia-smi'], files: { '/etc/os-release': UBUNTU }, pci: false });
+    const ran = await join(world, ['the-code'], { 'Tailscale': true, 'Koala runs apps': true });
+    expect(ran.said).toContain('lspci is not installed here, so Koala cannot tell whether this machine has an NVIDIA GPU for its apps; install pciutils and run this command again');
+    expect(ran.asked.some((question) => question.includes('NVIDIA'))).toBe(false);
+    expect(world.sudo().some((line) => line.includes('nvidia'))).toBe(false);
+  });
+
   it('installs nothing when the person declines, saying the GPU goes unused', async () => {
     const world = gpu(UBUNTU);
     const ran = await join(world, ['the-code'], { 'Tailscale': true, 'Koala runs apps': true });
-    expect(ran.said).toContain('without it Koala runs apps here on CPU only; run this command again to add it');
+    expect(ran.said).toContain('without it apps here cannot use the NVIDIA GPU; run this command again to add it');
     expect(world.sudo().some((line) => line.includes('nvidia'))).toBe(false);
   });
 });

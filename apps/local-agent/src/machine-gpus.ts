@@ -77,6 +77,12 @@ export async function driverlessOf(probe: Pick<GpuProbe, 'platform' | 'run'>): P
   return driverlessFrom(await pciOf(probe));
 }
 
+export async function vendorsOnBus(probe: Pick<GpuProbe, 'platform' | 'run'>): Promise<{ vendors: string[] } | { problem: string }> {
+  if (probe.platform !== 'linux') return { vendors: [] };
+  const pci = await pciOf(probe);
+  return 'lspci' in pci ? { vendors: gpuVendorsOnBus(pci.lspci) } : pci;
+}
+
 async function pciOf(probe: Pick<GpuProbe, 'run'>): Promise<Pci> {
   try {
     return { lspci: await probe.run('lspci', LSPCI_QUERY) };

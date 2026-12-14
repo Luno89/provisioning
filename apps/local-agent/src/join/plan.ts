@@ -1,7 +1,7 @@
 import { GPU_VENDOR_LABELS } from '@koala/engine-core';
 import type { Step } from '@koala/provision';
 import { K3S_BINARY, K3S_MARKER } from '../machine-cluster.js';
-import { driverlessOf } from '../machine-gpus.js';
+import { driverlessOf, vendorsOnBus, type GpuProbe } from '../machine-gpus.js';
 import { SILENT, type JoinContext } from './context.js';
 import { helmStep } from './steps/helm.js';
 import { joinRootStep } from './steps/join-root.js';
@@ -35,24 +35,36 @@ async function k3sChosen(ctx: JoinContext, ask: Asking, say: (line: string) => v
 
 async function cdiChosen(ctx: JoinContext, ask: Asking, say: (line: string) => void): Promise<boolean> {
   if (!await ctx.host.which('nvidia-smi')) return false;
+  if (!await ctx.host.which('lspci')) {
+    say('lspci is not installed here, so Koala cannot tell whether this machine has an NVIDIA GPU for its apps; install pciutils and run this command again');
+    return false;
+  }
+  const bus = await vendorsOnBus(busProbe(ctx));
+  if ('problem' in bus) {
+    say(bus.problem);
+    return false;
+  }
+  if (!bus.vendors.includes('nvidia')) return false;
   if ((await cdiState(ctx)).done) return true;
   if (await packageFamily(ctx) === 'none') {
     say(manualCdi(ctx.pins.nvidia.version));
     return false;
   }
   if (await ask.yesNo(`This machine has an NVIDIA GPU. Install NVIDIA's CDI support (nvidia-container-toolkit ${ctx.pins.nvidia.version}, from NVIDIA's own repository) so apps here can use it?`)) return true;
-  say('without it Koala runs apps here on CPU only; run this command again to add it');
+  say('without it apps here cannot use the NVIDIA GPU; run this command again to add it');
   return false;
 }
 
+const busProbe = (ctx: JoinContext): Pick<GpuProbe, 'platform' | 'run'> => ({
+  platform: ctx.host.platform,
+  run: async (file, args) => {
+    if (!await ctx.host.which(file)) throw Object.assign(new Error(`${file} is not installed`), { code: 'ENOENT' });
+    return (await ctx.commands.run({ command: file, args }, SILENT)).stdout;
+  },
+});
+
 async function driversSaid(ctx: JoinContext, say: (line: string) => void): Promise<void> {
-  const read = await driverlessOf({
-    platform: ctx.host.platform,
-    run: async (file, args) => {
-      if (!await ctx.host.which(file)) throw Object.assign(new Error(`${file} is not installed`), { code: 'ENOENT' });
-      return (await ctx.commands.run({ command: file, args }, SILENT)).stdout;
-    },
-  });
+  const read = await driverlessOf(busProbe(ctx));
   if ('problem' in read) {
     say(read.problem);
     return;
