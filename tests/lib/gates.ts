@@ -98,6 +98,14 @@ export function shippedByRecord(checked: readonly StepPassed[], failed: readonly
   return { shipped: { at, steps: SHIP_STEPS.map((step) => checked.find((passed) => passed.script === step.script)!) } };
 }
 
+export function hotfixFromRecord(checked: readonly StepPassed[]): { steps: StepPassed[] } | { refused: string } {
+  const typecheck = checked.find((passed) => passed.script === 'typecheck');
+  if (typecheck) return { steps: [typecheck] };
+  const unit = checked.find((passed) => passed.script === 'test:unit');
+  if (unit) return { steps: [{ name: 'typecheck', script: 'typecheck', minutes: 0, at: unit.at }] };
+  return { refused: 'it has not passed the typecheck on that commit, and a step is never run against another commit\'s files' };
+}
+
 export const soakedThrough = (gates: PushedGates): Passed | undefined =>
   gates.record?.soaked ?? (gates.onlyLedgerSinceParent ? gates.parent?.soaked : undefined);
 

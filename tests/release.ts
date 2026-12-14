@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { resolve } from 'node:path';
-import { failuresSaid, HOTFIX, HOTFIX_STEPS, newestReleasable, nextVersion, releaseRefusal, shippedThrough, signingKeyProblem, soakedThrough, tagMessage, type StepPassed } from './lib/gates.js';
+import { checkedThrough, failuresSaid, HOTFIX, HOTFIX_STEPS, hotfixFromRecord, newestReleasable, nextVersion, releaseRefusal, shippedThrough, signingKeyProblem, soakedThrough, tagMessage, type StepPassed } from './lib/gates.js';
 import { buildAppImage, minutesSince } from './lib/app-image.js';
 import { auditsOwed, changedNow, commitLedger, git, githubSlug, pushedGates, readIfThere, readRecord, releaseKey, runSteps, signersAt, signTag, tagSignatureProblem, updateRoot, verifyPublished, waitForRelease, writeRecord } from './lib/gate-runs.js';
 
@@ -54,9 +54,16 @@ async function main(): Promise<void> {
   let steps: StepPassed[];
   if (HOTFIXING) {
     await buildAppImage(REPO, commit, (line) => console.log(`  ${line}`));
-    const ran = runSteps(REPO, commit, HOTFIX_STEPS, {});
-    if (ran.failed.length > 0) throw new Error(`nothing is tagged:\n${failuresSaid(ran.failed, 'this commit is released')}`);
-    steps = ran.passed;
+    if (commit === git(REPO, ['rev-parse', 'HEAD'])) {
+      const ran = runSteps(REPO, commit, HOTFIX_STEPS, {});
+      if (ran.failed.length > 0) throw new Error(`nothing is tagged:\n${failuresSaid(ran.failed, 'this commit is released')}`);
+      steps = ran.passed;
+    } else {
+      const fromRecord = hotfixFromRecord(checkedThrough(gates));
+      if ('refused' in fromRecord) throw new Error(`nothing is tagged: ${commit.slice(0, 12)} ${fromRecord.refused}`);
+      console.log(`  the typecheck passed on ${commit.slice(0, 12)} at ${fromRecord.steps[0]!.at ?? 'an unrecorded time'}, in its own record; the checkout is main's head, so nothing runs against it`);
+      steps = fromRecord.steps;
+    }
   } else {
     await buildAppImage(REPO, commit, (line) => console.log(`  ${line}`));
     steps = soakedThrough(gates)!.steps;

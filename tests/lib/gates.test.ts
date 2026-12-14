@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { newestReleasable, releaseRefusal, RUNNERS, shippedByRecord, SOAK_STEPS, soakedThrough, soakRun } from './gates.js';
+import { hotfixFromRecord, newestReleasable, releaseRefusal, RUNNERS, shippedByRecord, SOAK_STEPS, soakedThrough, soakRun } from './gates.js';
 import { argsOfStep, failedFilesDuring, scriptReaders, bookingHooks, readByGather, readersOf, suiteMeasuring, failedDuring, failedThrough, ranInOrder, failuresSaid, lowerFailures, passedUnchanged, scopeOfStep, scopeSaid, shortName, stepBases, stoppedBy, type GateStep, type StepPassed, type StepPlacing, type StepScope, type SuitePlacing, GATED_STEPS, vmSuiteRefusal, checksToRun, E2E_STEPS, unmetNeeds, shipRun, stepFailed, changedBesidesLedger, HOTFIX_STEPS, productionVulnerabilities, takeNowLines, judgeVulnerabilities, compareVersions, fixOf, waitingLines, ignoredRefusal, leaksRefusal, NO_COMMIT, nextVersion, pushedRange, onlyLedger, pushRefusal, RELEASE_SIGNERS, RELEASE_STEPS, SHIP_STEPS, checkedThrough, stillToRun, roundsOf, roundEntriesOf, roundsSaid, nextInWorld, WORLD_A, installerSigners, signerFingerprints, signingKeyProblem, TAG_SIGNATURE, tagMessage, unsignedTagRefusal } from './gates.js';
 import { mergeChecked, VM_SUITES, vmStepsToRun } from './vm-rounds.js';
 import { KOALA_MACHINE_MB } from './lab-root.js';
@@ -866,5 +866,15 @@ describe('marking an earlier commit on main shipped from its own record', () => 
     const without = all.filter((step) => step.script !== missing.script);
     expect(shippedByRecord(without, [], '2026-12-14T15:00:00.000Z')).toEqual({ refused: `it has not passed ${shortName(missing.script)} on this commit; ship it from main's head, which runs what it lacks` });
     expect(shippedByRecord(all, [{ name: missing.name, script: missing.script, at: '2026-12-14T06:00:00.000Z', why: ['red'] }], '2026-12-14T15:00:00.000Z')).toEqual({ refused: `it has not passed ${shortName(missing.script)} on this commit; ship it from main's head, which runs what it lacks` });
+  });
+});
+
+describe('a hotfix of an earlier commit on main', () => {
+  it('takes its typecheck from that commit\'s own record, as the unit step starts with it, and refuses when neither passed there', () => {
+    const unit = { name: 'unit', script: 'test:unit', minutes: 4, at: '2026-12-14T05:56:43.026Z' };
+    expect(hotfixFromRecord([unit])).toEqual({ steps: [{ name: 'typecheck', script: 'typecheck', minutes: 0, at: '2026-12-14T05:56:43.026Z' }] });
+    const typecheck = { name: 'typecheck', script: 'typecheck', minutes: 1, at: '2026-12-14T06:00:00.000Z' };
+    expect(hotfixFromRecord([typecheck])).toEqual({ steps: [typecheck] });
+    expect(hotfixFromRecord([])).toEqual({ refused: 'it has not passed the typecheck on that commit, and a step is never run against another commit\'s files' });
   });
 });
