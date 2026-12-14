@@ -595,7 +595,10 @@ async function main(): Promise<void> {
     assert.equal(exposed.status, 200, exposed.body);
     assert.equal(json<{ publicExposureUrl: string }>(exposed).publicExposureUrl, `https://${appHost}`);
     await appAnswers();
-    note(`https://${appHost} answers through root's Caddy and the instance's edge`);
+    const madePublic = await onInstance(`/api/deployments/${c.deploymentId}/public-access`, { method: 'PUT', body: { access: 'public' } });
+    assert.equal(madePublic.status, 200, `the owner could not open the app to anyone on ${previousTag}: ${madePublic.status} ${madePublic.body}`);
+    await until(`the app at https://${appHost} answering anyone`, async () => { const answer = await https(appHost, '/', { headers: { accept: 'application/json' } }); return answer.status < 400 ? true : waiting(`${answer.status}: ${answer.body.slice(0, 200)}`); }, gone);
+    note(`https://${appHost} answers through root's Caddy and the instance's edge, signed in while private and to anyone once its owner opened it`);
     const nobody = await https(`books-nobody${NAME}.${DOMAIN}`, '/');
     assert.equal(nobody.status, 404, `an address under a name that is not the owner's answered ${nobody.status}: ${nobody.body.slice(0, 200)}`);
     note(`https://books-nobody${NAME}.${DOMAIN}, under a name that is not the owner's, gets 404 from root's Caddy`);
@@ -647,7 +650,7 @@ async function main(): Promise<void> {
       const found = json<Array<{ id: string; publicExposureUrl?: string }>>(await onInstance('/api/deployments')).find((entry) => entry.id === c.deploymentId);
       return found?.publicExposureUrl === `https://${nestedHost}` ? true : waiting(`it shows ${found?.publicExposureUrl ?? 'no address'}`);
     }, gone);
-    await until(`the app at https://${nestedHost}`, async () => { const answer = await https(nestedHost, '/'); return answer.status < 400 ? true : waiting(`${answer.status}: ${answer.body.slice(0, 200)}`); }, gone);
+    await until(`the app at https://${nestedHost}`, async () => { const answer = await https(nestedHost, '/'); if (answer.status === 401) throw new Hopeless(`the app its owner opened to anyone asks for sign-in at its nested address: ${answer.body.slice(0, 200)}`); return answer.status < 400 ? true : waiting(`${answer.status}: ${answer.body.slice(0, 200)}`); }, gone);
     const flatAgain = await https(appHost, '/');
     assert.ok(flatAgain.status < 400, `the flat address stopped answering once addresses were nested: ${flatAgain.status} ${flatAgain.body.slice(0, 200)}`);
     note(`the app shows https://${nestedHost}, which answers, and https://${appHost} still answers`);
@@ -912,9 +915,9 @@ async function main(): Promise<void> {
   }
   });
 
-  steps.dependent('app-made-private', `the app made on the release before, before apps were private by default, still answers anyone on ${candidateTag}; once its owner makes it private, the edge asks for sign-in`, async () => {
+  steps.dependent('app-made-private', `the app its owner opened to anyone on the release before still answers anyone on ${candidateTag}; once its owner makes it private, the edge asks for sign-in`, async () => {
   const keptPublic = await https(appHost, '/', { headers: { accept: 'application/json' } });
-  assert.ok(keptPublic.status < 400, `the app made on ${previousTag} stopped answering anyone after the upgrade: ${keptPublic.status} ${keptPublic.body.slice(0, 200)}`);
+  assert.ok(keptPublic.status < 400, `the app opened to anyone on ${previousTag} stopped answering anyone after the upgrade: ${keptPublic.status} ${keptPublic.body.slice(0, 200)}`);
   const madePrivate = await onInstance(`/api/deployments/${c.deploymentId}/public-access`, { method: 'PUT', body: { access: 'private' } });
   assert.equal(madePrivate.status, 200, `the owner could not make the app private: ${madePrivate.status} ${madePrivate.body}`);
   await appAnswers('edge');

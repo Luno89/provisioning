@@ -528,3 +528,14 @@ The suite starts each check-in as `kubectl create job --from=cronjob/instance-se
 The product is not affected: InstanceUpdates shows a check-in only while its job is active and learns how it ended from the instance's reports to root, never from the finished job.
 
 Fix (second, 2026-12-14 05:45, after 1bba2ccf1): the first fix made the suite's job ownerless, and the check-in refused to run, since it tells whether another check-in started first by its job being the CronJob's (`self-upgrade.ts`: "is not a job of the self-upgrade's CronJob"), so join-again failed in 7 s. The job stays the CronJob's own. The CronJob removes only jobs that ended, so a job that is gone has ended, and the suite reads how from the job's own events, which the cluster keeps after the job: `Completed`, or `BackoffLimitExceeded`/`DeadlineExceeded`. With neither, the wait ends saying so. The suite's evidence now keeps the check-in jobs' logs too, which it missed here.
+
+## 2026-12-14 12:47 (2c6ac4165): hung 46 min at nested addresses on a private app
+
+The rehearsal now updates from the last candidate it passed, d7c941b9f, which already makes every app private by default. The suite still treated its app as one made before that, which answers anyone. The nested-address step asked the app's nested address without signing in and waited on its 401 forever. The app-made-private step would have failed next, on its claim that the app was still public after the upgrade.
+
+Nothing here is flaky: the suite's world no longer matched the release it updates from, and its wait had no end for a refusal that could never change.
+
+Fix:
+- The owner opens the app to anyone on the release before, through the same public-access setting a person uses, once it answers them signed in.
+- The app-made-private step now claims what holds for any release it updates from: an app its owner opened to anyone still answers anyone after the upgrade, and once made private, the edge asks for sign-in. Apps made before private-by-default kept public can no longer be rehearsed, since no release the rehearsal can start from predates it; that is recorded for the owner.
+- The nested-address wait ends the moment the app asks for sign-in there, saying so.
