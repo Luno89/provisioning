@@ -3,7 +3,8 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import type { RanRange } from './collect.js';
 import type { Graph, Unit } from './graph.js';
-import { readByGather, scriptReaders, SHELL_SCRIPT } from '../lib/gates.js';
+import { LIVE_SUITE, ONLY_NAMES, readByGather, scriptReaders, SHELL_SCRIPT } from '../lib/gates.js';
+import { npmRuns } from '../lib/script-runs.js';
 import { changedBase, changedLinesIn, JUDGED_FROM, type LineSpan } from './v2.js';
 
 const CODE = /\.(ts|tsx|mts|mjs|js|cjs)$/;
@@ -71,37 +72,93 @@ export function testsToRerun(graph: Graph, change: Change, tests: readonly strin
 export interface ShellReaders { referencing: (literal: string) => readonly string[]; read: (file: string) => string; importers: (helpers: readonly string[]) => readonly string[] }
 
 const BATS = /\.bats$/;
+const NPM_SCRIPTS = /(^|\/)package\.json$/;
+const EVERY_LIVE_SUITE = "'-live.ts'";
 
-function scriptTests(script: string, graph: Graph, tests: readonly string[], byFile: ReadonlyMap<string, Unit[]>, shell: ShellReaders): { tests: string[] } | { because: string } {
-  const { readers } = scriptReaders(script, shell.referencing, shell.read);
-  if (readers.length === 0) return { because: `${script}, which no test runs` };
+type Reached = { tests: string[] } | { because: string };
+
+interface Reading { graph: Graph; tests: readonly string[]; byFile: ReadonlyMap<string, Unit[]>; shell: ShellReaders; seen: Set<string> }
+
+const basenameOf = (path: string): string => path.slice(path.lastIndexOf('/') + 1);
+
+const seenByEveryTest = (path: string): boolean => SEEN_BY_EVERY_TEST.some((pattern) => pattern.test(path));
+
+function foldersOf(path: string): string[] {
+  const parts = path.split('/');
+  return Array.from({ length: Math.max(0, parts.length - 2) }, (_, at) => parts.slice(0, at + 2).join('/'));
+}
+
+function npmRunners(packageFile: string, names: readonly string[], at: Reading): string[] {
+  const scripts = (JSON.parse(at.shell.read(packageFile)) as { scripts?: Record<string, string> }).scripts ?? {};
+  const keys = Object.entries(scripts).filter(([, command]) => names.some((name) => command.includes(name))).map(([key]) => key);
+  const runs = (file: string, key: string): boolean =>
+    at.tests.includes(file) || !(SHELL_SCRIPT.test(file) || BATS.test(file) || CODE.test(file)) || npmRuns(file, at.shell.read(file), key);
+  const runners = keys.flatMap((key) => [...new Set([...at.shell.referencing(`npm run ${key}`), ...at.shell.referencing(`'run', '${key}'`)])].filter((file) => runs(file, key)));
+  return [...new Set(runners)].filter((file) => !NPM_SCRIPTS.test(file) && !ONLY_NAMES(file));
+}
+
+function readersReach(target: string, names: readonly string[], readers: readonly string[], at: Reading): Reached {
   const reached = new Set<string>();
   const helpers: string[] = [];
   for (const reader of readers) {
     if (BATS.test(reader)) continue;
-    if (tests.includes(reader)) reached.add(reader);
-    else if (CODE.test(reader) && byFile.has(reader)) for (const test of testsReaching(graph, byFile.get(reader)!.map((unit) => unit.id), tests)) reached.add(test);
-    else if (CODE.test(reader)) helpers.push(reader);
-    else return { because: `${script}, which ${reader} runs, a file the coupler's plan cannot follow` };
+    if (at.tests.includes(reader)) {
+      reached.add(reader);
+      continue;
+    }
+    if (CODE.test(reader) && !seenByEveryTest(reader) && !at.byFile.has(reader)) {
+      helpers.push(reader);
+      continue;
+    }
+    let placed: Reached;
+    if (SHELL_SCRIPT.test(reader)) placed = reachOf(reader, at, false);
+    else if (NPM_SCRIPTS.test(reader)) placed = readersReach(target, names, npmRunners(reader, names, at), at);
+    else if (seenByEveryTest(reader)) return { because: `${target}, which ${reader} runs, a file the coupler's plan cannot follow` };
+    else if (at.byFile.has(reader)) placed = { tests: testsReaching(at.graph, at.byFile.get(reader)!.map((unit) => unit.id), at.tests) };
+    else placed = reachOf(reader, at, false);
+    if ('because' in placed) return placed;
+    for (const test of placed.tests) reached.add(test);
   }
-  for (const test of shell.importers(helpers)) reached.add(test);
+  for (const test of at.shell.importers(helpers)) reached.add(test);
   return { tests: [...reached] };
 }
 
-export function rerunWithScripts(graph: Graph, change: Change, tests: readonly string[], shell: ShellReaders): Rerun {
-  const scripts = pathsOf(change).filter((path) => SHELL_SCRIPT.test(path));
+function reachOf(path: string, at: Reading, changed: boolean): Reached {
+  if (at.seen.has(path)) return { tests: [] };
+  at.seen.add(path);
+  if (SHELL_SCRIPT.test(path)) {
+    const { readers } = scriptReaders(path, at.shell.referencing, at.shell.read);
+    if (readers.length === 0) return changed ? { because: `${path}, which no test runs` } : { tests: [] };
+    return readersReach(path, [basenameOf(path)], readers, at);
+  }
+  if (LIVE_SUITE.test(path)) return { tests: at.shell.referencing(EVERY_LIVE_SUITE).filter((file) => at.tests.includes(file)) };
+  const code = CODE.test(path);
+  const names = code ? [path, basenameOf(path)] : [basenameOf(path), path, ...foldersOf(path)];
+  const named = [...new Set([...names.flatMap((name) => at.shell.referencing(name)), ...(code ? at.shell.importers([path]) : [])])];
+  return readersReach(path, names, named.filter((file) => file !== path && !ONLY_NAMES(file)), at);
+}
+
+function unitsByFile(graph: Graph): Map<string, Unit[]> {
+  const byFile = new Map<string, Unit[]>();
+  for (const unit of Object.values(graph.units)) byFile.set(unit.file, [...(byFile.get(unit.file) ?? []), unit]);
+  return byFile;
+}
+
+export function rerunWithReaders(graph: Graph, change: Change, tests: readonly string[], shell: ShellReaders): Rerun {
+  const byFile = unitsByFile(graph);
+  const runnable = new Set(tests);
+  const followed = pathsOf(change).filter((path) => SHELL_SCRIPT.test(path) || (!UNREAD.test(path) && !runnable.has(path) && !seenByEveryTest(path) && (!CODE.test(path) || !byFile.has(path))));
   const rest: Change = {
-    whole: change.whole.filter((path) => !scripts.includes(path)),
-    lines: Object.fromEntries(Object.entries(change.lines).filter(([path]) => !scripts.includes(path))),
-    removedAfter: Object.fromEntries(Object.entries(change.removedAfter).filter(([path]) => !scripts.includes(path))),
+    whole: change.whole.filter((path) => !followed.includes(path)),
+    lines: Object.fromEntries(Object.entries(change.lines).filter(([path]) => !followed.includes(path))),
+    removedAfter: Object.fromEntries(Object.entries(change.removedAfter).filter(([path]) => !followed.includes(path))),
   };
   const plan = testsToRerun(graph, rest, tests);
   if (plan.full) return plan;
-  const byFile = new Map<string, Unit[]>();
-  for (const unit of Object.values(graph.units)) byFile.set(unit.file, [...(byFile.get(unit.file) ?? []), unit]);
+  const at: Reading = { graph, tests, byFile, shell, seen: new Set() };
   const reached = new Set(plan.tests);
-  for (const script of scripts) {
-    const placed = scriptTests(script, graph, tests, byFile, shell);
+  for (const path of followed) {
+    const placed = reachOf(path, at, true);
     if ('because' in placed) return { full: true, because: placed.because };
     for (const test of placed.tests) reached.add(test);
   }

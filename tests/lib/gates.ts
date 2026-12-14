@@ -32,7 +32,7 @@ export const LAYER_STEPS: GateStep[] = [
   { name: 'the coupling rules, over the unit and integration tiers', script: 'test:coupling' },
 ];
 
-export const SHIP_STEPS: GateStep[] = [...UNIT_STEPS, ...INTEGRATION_STEPS, ...LAYER_STEPS, ...E2E_STEPS];
+export const SHIP_STEPS: GateStep[] = [...UNIT_STEPS, ...INTEGRATION_STEPS, ...LAYER_STEPS];
 
 const GATHERING: readonly string[] = INTEGRATION_STEPS.map((step) => step.script);
 
@@ -45,6 +45,8 @@ export const RELEASE_STEPS: GateStep[] = [
   { name: 'a root restored from its backup on a fresh host', script: 'test:restore-live', memoryMB: 24576 },
   { name: 'the release rehearsal', script: 'test:release-live', memoryMB: 32768, neverCarried: 'rehearses the update from the release before onto this commit, so a pass on an earlier commit says nothing of this one' },
 ];
+
+export const SOAK_STEPS: GateStep[] = [...E2E_STEPS, ...RELEASE_STEPS];
 
 export type SuiteMeasuring = { devStack: true } | { off: true } | { unmeasured: string };
 
@@ -77,6 +79,7 @@ export interface GateRecord {
   failed?: StepFailed[] | undefined;
   checks?: string[] | undefined;
   shipped?: Passed | undefined;
+  soaked?: Passed | undefined;
   released?: (Passed & { version: string; previous: string }) | undefined;
 }
 
@@ -89,7 +92,22 @@ export interface PushedGates {
 export const shippedThrough = (gates: PushedGates): Passed | undefined =>
   gates.record?.shipped ?? (gates.onlyLedgerSinceParent ? gates.parent?.shipped : undefined);
 
+export const soakedThrough = (gates: PushedGates): Passed | undefined =>
+  gates.record?.soaked ?? (gates.onlyLedgerSinceParent ? gates.parent?.soaked : undefined);
+
 export interface Ancestor { commit: string; record?: GateRecord | undefined }
+
+export const newestReleasable = (newestFirst: readonly Ancestor[]): string | undefined =>
+  newestFirst.find(({ record }) => record?.shipped !== undefined && record.soaked !== undefined)?.commit;
+
+export function releaseRefusal(commit: string, gates: PushedGates, newest: string | undefined): string | undefined {
+  const missing = [shippedThrough(gates) ? undefined : 'shipped', soakedThrough(gates) ? undefined : 'soaked'].filter((word) => word !== undefined);
+  if (missing.length === 0) return undefined;
+  const why = `${commit.slice(0, 12)} has not ${missing.join(' or ')}, and a release is cut only from a commit that passed ship and the soak.`;
+  return newest === undefined
+    ? `${why} No commit on main has done both yet; the soak runs each night on the head of main`
+    : `${why} The newest commit on main that did both is ${newest.slice(0, 12)}: npm run release -- --commit ${newest}`;
+}
 
 export interface StepBase { commit: string; passedAt: string | undefined; failedFiles?: string[] }
 
@@ -160,9 +178,11 @@ export const readByGather = (paths: readonly string[]): string[] => paths.filter
 
 export const SHELL_SCRIPT = /^scripts\/.*\.sh$/;
 
+export const LIVE_SUITE = /^tests\/[^/]+-live\.ts$/;
+
 const REGISTER_FILES = ['tests/alignment/decisions.ts', 'tests/alignment/answers.ts', 'tests/alignment/v1-flows.ts'];
 const NAMES_ONLY = new Set([...LEDGER_FILES, ...REGISTER_FILES, 'dependencies.pins.json']);
-const ONLY_NAMES = (file: string): boolean => file.endsWith('.md') || NAMES_ONLY.has(file) || /^docker-compose\.[^/]*\.ya?ml$/.test(file);
+export const ONLY_NAMES = (file: string): boolean => file.endsWith('.md') || NAMES_ONLY.has(file) || /^docker-compose\.[^/]*\.ya?ml$/.test(file);
 const JUDGED_CODE = /\.(ts|tsx|mts|cts|js|mjs|cjs)$/;
 const basenameOf =(path: string): string => path.slice(path.lastIndexOf('/') + 1);
 
@@ -263,8 +283,8 @@ export const failedThrough = (gates: PushedGates): StepFailed[] => {
   return failed.filter((step, index) => !passed.includes(step.script) && failed.findIndex((one) => one.script === step.script) === index);
 };
 
-export const failuresSaid = (failed: readonly StepFailed[]): string => [
-  `${failed.length} step${failed.length === 1 ? '' : 's'} failed; each is still to pass before this commit ships:`,
+export const failuresSaid = (failed: readonly StepFailed[], before: string): string => [
+  `${failed.length} step${failed.length === 1 ? '' : 's'} failed; each is still to pass before ${before}:`,
   ...failed.flatMap((step) => (step.why.length === 0
     ? [`  ✗ ${step.name} (npm run ${step.script}): see its output above`]
     : [`  ✗ ${step.name} (npm run ${step.script}):`, ...step.why.map((line) => `      ${line}`)])),
@@ -308,7 +328,7 @@ export function pushRefusal(ref: string, gates: PushedGates): string | undefined
   const tag = /^refs\/tags\/(v.+)$/.exec(ref)?.[1];
   if (tag) {
     if (gates.record?.released?.version === tag) return undefined;
-    return `the tag ${tag} names a commit that never passed \`npm run release\`, which runs the VM suites and the release rehearsal and makes the tag itself.`;
+    return `the tag ${tag} names a commit that never passed \`npm run release\`, which signs only a commit that passed ship and the soak, and makes the tag itself.`;
   }
   return undefined;
 }
@@ -421,7 +441,7 @@ export const checkedThrough = (gates: PushedGates): StepPassed[] => {
   return found;
 };
 
-export const GATED_STEPS: readonly GateStep[] = [...SHIP_STEPS, ...RELEASE_STEPS];
+export const GATED_STEPS: readonly GateStep[] = [...SHIP_STEPS, ...SOAK_STEPS];
 
 export const RUNNERS = [
   'tests/lib/run-live.ts',
@@ -430,6 +450,7 @@ export const RUNNERS = [
   'tests/lib/gates.ts',
   'tests/lib/gate-runs.ts',
   'tests/ship.ts',
+  'tests/soak.ts',
   'tests/release.ts',
 ];
 export const suiteFileOf = (script: string): string | undefined => (/^test:.+-live$/.test(script) ? `tests/${shortName(script)}.ts` : undefined);
@@ -456,7 +477,7 @@ export const CHECKS_STEP = 'test:checks-live';
 
 export const checksToRun = (all: readonly string[], passed: readonly string[], named: readonly string[]): { checks: string[] } | { refused: string } => {
   const unknown = named.filter((check) => !all.includes(check));
-  if (unknown.length > 0) return { refused: `ship runs no check ${unknown.join(', ')}; its checks are ${all.join(', ')}` };
+  if (unknown.length > 0) return { refused: `the soak runs no check ${unknown.join(', ')}; its checks are ${all.join(', ')}` };
   return { checks: named.length > 0 ? all.filter((check) => named.includes(check)) : all.filter((check) => !passed.includes(check)) };
 };
 
@@ -490,22 +511,14 @@ export const shipRun = (steps: readonly GateStep[], checked: readonly StepPassed
   return { steps: [step] };
 };
 
-export interface ShipPlan { tiers: GateStep[]; live: GateStep[]; freshStack: boolean }
-
-export const shipPlan = (steps: readonly GateStep[], only: string | undefined): ShipPlan => {
-  const isLive = (step: GateStep): boolean => E2E_STEPS.some((suite) => suite.script === step.script);
-  const live = steps.filter(isLive);
-  return { tiers: steps.filter((step) => !isLive(step)), live, freshStack: only === undefined && live.length > 0 };
-};
-
 export const stepFailed = (step: GateStep, minutes: number): string =>
   `this commit failed its test step ${step.name} after ${minutes} min (npm run ${step.script}); the dev stack is not what failed`;
 
 export const stillToRun = (steps: readonly GateStep[], checked: readonly StepPassed[]): GateStep[] =>
   steps.filter((step) => !checked.some((passed) => passed.script === step.script));
 
-export const releaseRun = (checked: readonly StepPassed[]): { lower: GateStep[]; vm: GateStep[] } =>
-  ({ lower: stillToRun(LOWER_STEPS, checked), vm: stillToRun(RELEASE_STEPS, checked) });
+export const soakRun = (checked: readonly StepPassed[]): { lower: GateStep[]; live: GateStep[]; vm: GateStep[] } =>
+  ({ lower: stillToRun(LOWER_STEPS, checked), live: stillToRun(E2E_STEPS, checked), vm: stillToRun(RELEASE_STEPS, checked) });
 
 export interface StepBook { kept: StepPassed[]; failed: StepFailed[] }
 

@@ -6,7 +6,7 @@ import { join, resolve } from 'node:path';
 import { changedBesidesLedger, failedDuring, failedFilesDuring, LEDGER_FILES, nextInWorld, onlyLedger, ranInOrder, RELEASE_SIGNERS, shortName, stepFailed, unmetNeeds, type InOrder, type StepFailed, WORLD_A, WORLD_A_RECORDED, type GateRecord, type GateStep, type RoundEntry, type PushedGates, type StepPassed, productionVulnerabilities, type Vulnerability } from './gates.js';
 import { minutesSince } from './app-image.js';
 import { gatesDir, WORLD_A_VARIABLE } from './suite-contract.js';
-import { auditFileOf, auditRefusal, FAILURES_FILE, ledgerCheckout, owedAudits, type Failures } from './audits.js';
+import { auditFileOf, auditHolds, FAILURES_FILE, ledgerCheckout, owedAudits, type Failures } from './audits.js';
 import { DEV_OWNER_FILE, devKoalaCheckout, devOwnerSignIn, devRootApi } from './dev-stack.js';
 import { DEV_UP_STEP, devStackProblemOf, devStackState, devStepOf, provisioningFailed, type DevStackLooks } from './dev-stack-state.js';
 import { devFile } from './dev-temporal.js';
@@ -242,8 +242,8 @@ function failuresIn(repo: string): Failures {
   return existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) as Failures : {};
 }
 
-export function auditsOwed(repo: string): string | undefined {
-  return auditRefusal(owedAudits(failuresIn(repo), (name) => git(repo, ['log', '-1', '--format=%cI', '--', auditFileOf(name)]).trim() || undefined));
+export function auditsOwed(repo: string, lane: 'ship' | 'soak' | 'release'): string | undefined {
+  return auditHolds(lane, owedAudits(failuresIn(repo), (name) => git(repo, ['log', '-1', '--format=%cI', '--', auditFileOf(name)]).trim() || undefined));
 }
 
 export interface StepHooks {
@@ -255,8 +255,6 @@ export interface StepHooks {
 }
 
 export function runSteps(repo: string, commit: string, steps: GateStep[], env: Record<string, string>, hooks: StepHooks = {}): InOrder {
-  const owed = auditsOwed(repo);
-  if (owed) throw new Error(owed);
   const unmet = unmetNeeds(steps);
   if (unmet) throw new Error(unmet);
   refuseWithoutRoom(repo);
@@ -354,8 +352,6 @@ async function runInWorld(repo: string, commit: string, entry: RoundEntry, env: 
 }
 
 export async function runRounds(repo: string, commit: string, rounds: readonly RoundEntry[][], env: Record<string, string>): Promise<RoundResult[]> {
-  const owed = auditsOwed(repo);
-  if (owed) throw new Error(owed);
   refuseWithoutRoom(repo, Math.max(1, ...rounds.map((round) => round.length)), true);
   const logs = join(repo, 'tests/.vm-logs');
   mkdirSync(logs, { recursive: true });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { auditFileOf, auditOwed, auditRefusal, ledgerCheckoutOf, owedAudits, withFailure } from './audits.js';
+import { auditFileOf, auditHolds, auditOwed, auditRefusal, ledgerCheckoutOf, owedAudits, withFailure } from './audits.js';
 
 const at = (...times: string[]) => times.map((time) => ({ at: time }));
 
@@ -36,6 +36,14 @@ describe('a test that fails twice', () => {
     expect(auditFileOf('apps/backend/src/extensions/grove/grove-run.integration.test.ts')).toBe('tests/audits/apps_backend_src_extensions_grove_grove-run.integration.test.ts.md');
     expect(auditRefusal([])).toBeUndefined();
     expect(auditRefusal(['routes-live'])).toContain('commit what you found as tests/audits/routes-live.md');
+  });
+
+  it('holds back a release and a commit\'s soaked mark until the audit is committed, never a merge', () => {
+    expect(auditHolds('ship', ['routes-live'])).toBeUndefined();
+    expect(auditHolds('release', [])).toBeUndefined();
+    expect(auditHolds('soak', [])).toBeUndefined();
+    expect(auditHolds('release', ['routes-live'])).toMatch(/^nothing is released: this has failed 2 times since its last audit.*tests\/audits\/routes-live\.md/s);
+    expect(auditHolds('soak', ['routes-live'])).toMatch(/^the commit is not marked soaked, so no release is cut from it: this has failed 2 times.*tests\/audits\/routes-live\.md/s);
   });
 });
 

@@ -8,8 +8,8 @@ import { keepProofs } from '../coupling/proof-store.js';
 import type { KeptProof } from '../coupling/proofs.js';
 import { freshPlaces } from './fresh-places.js';
 import { pushedGates, writeRecord } from './gate-runs.js';
-import { releasePlanSince, shipPlanSince } from './gate-since.js';
-import { importersAmong, importsOf } from './imports.js';
+import { shipPlanSince, soakPlanSince } from './gate-since.js';
+import { importersAmong, importsOf, referencingIn } from './imports.js';
 import { GATED_STEPS, pushRefusal, suiteFileOf, type StepPassed, type StepPlacing } from './gates.js';
 
 const aPlace = freshPlaces('gate-since-');
@@ -52,9 +52,15 @@ function aRepo() {
   return { repo, git, commit, base, blob, proof };
 }
 
-const plan = (repo: string, commit: string, planned: string[] = []) => shipPlanSince(repo, commit, (base) => { planned.push(base); return TIERS; });
+const plan = (repo: string, commit: string, planned: string[] = []) => soakPlanSince(repo, commit, (base) => { planned.push(base); return TIERS; });
 
 describe('what ship runs on a commit, each step from the nearest commit it passed on', () => {
+  it('plans the merge lane alone, no live or VM suite', () => {
+    const { repo, commit } = aRepo();
+    const head = commit({ 'apps/backend/src/never.ts': 'export const never = () => 2;\n' }, 'code');
+    expect(Object.keys(shipPlanSince(repo, head, () => TIERS))).toEqual(['setup:binaries', 'test:unit', 'lint', 'test:integration:coupled', 'test:coupling']);
+  });
+
   it('runs the gather over what the coupler\'s plan reaches since the gather last passed, a suite whose kept proof ran the changed code, and leaves one that never ran it as it passed there', () => {
     const { repo, commit, base, proof } = aRepo();
     keepProofs(proofStore(repo), [proof({})]);
@@ -149,6 +155,12 @@ describe('what ship runs on a commit, each step from the nearest commit it passe
     expect(importersAmong(repo, ['tests/lib/apart.test.ts'], [])).toEqual([]);
   });
 
+  it('finds the files that name a path among the text files alone, never a binary that happens to hold its bytes', () => {
+    const { repo, commit } = aRepo();
+    commit({ 'bin/tool': '\u007fELF\u0000\u0000charts/instance\u0000', 'tests/lib/names.ts': "export const chart = 'charts/instance';\n" }, 'a binary and a reader');
+    expect(referencingIn(repo)('charts/instance')).toEqual(['tests/lib/names.ts']);
+  });
+
   it('runs a suite for a changed shell script when a helper it imports runs the script or a script that runs it, and leaves the others', () => {
     const { repo, commit, proof } = aRepo();
     keepProofs(proofStore(repo), [proof({})]);
@@ -190,12 +202,12 @@ describe('what ship runs on a commit, each step from the nearest commit it passe
   });
 });
 
-describe('what the release runs on a commit, each VM suite from the nearest commit it passed on', () => {
+describe('what the soak runs on a commit, each VM suite from the nearest commit it passed on', () => {
   it('runs a VM suite with no kept proof in full for a code change, and records one untouched by a test-only change as it passed there', () => {
     const { repo, commit, base } = aRepo();
     const helper = commit({ 'tests/lib/other.ts': 'export const other = () => 2;\n' }, 'a helper no suite imports');
-    expect(releasePlanSince(repo, helper)['test:mesh-live']).toEqual({ ran: 'nothing', since: base, passedAt: SHIPPED_AT });
+    expect(plan(repo, helper)['test:mesh-live']).toEqual({ ran: 'nothing', since: base, passedAt: SHIPPED_AT });
     const code = commit({ 'apps/backend/src/never.ts': 'export const never = () => 2;\n' }, 'code');
-    expect(releasePlanSince(repo, code)['test:mesh-live']).toEqual({ ran: 'full', because: 'apps/backend/src/never.ts changed, and it keeps no proof of what it runs' });
+    expect(plan(repo, code)['test:mesh-live']).toEqual({ ran: 'full', because: 'apps/backend/src/never.ts changed, and it keeps no proof of what it runs' });
   });
 });

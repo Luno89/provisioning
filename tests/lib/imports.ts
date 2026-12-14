@@ -52,7 +52,7 @@ export function referencingIn(repo: string): (literal: string) => string[] {
   return (literal) => {
     const kept = known.get(literal);
     if (kept) return kept;
-    const found = spawnSync('git', ['-C', repo, 'grep', '-l', '-F', '-e', literal], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+    const found = spawnSync('git', ['-C', repo, 'grep', '-l', '-I', '-F', '-e', literal], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
     if (found.status !== 0 && found.status !== 1) throw new Error(`git grep for ${literal} failed: ${found.stderr.trim()}`);
     const files = found.stdout.split('\n').filter(Boolean);
     known.set(literal, files);

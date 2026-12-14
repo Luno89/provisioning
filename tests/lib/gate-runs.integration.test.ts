@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { codeCommitOf, ignoredIn, leaksIn, pushedGates, writeRecord } from './gate-runs.js';
+import { auditsOwed, codeCommitOf, ignoredIn, leaksIn, pushedGates, writeRecord } from './gate-runs.js';
 import { readRehearsedRoot, recordRehearsedRoot } from './rehearsed-root.js';
 import { checkedThrough } from './gates.js';
 
@@ -69,6 +69,19 @@ describe('what Gitleaks finds in the commits a push adds', () => {
     expect(found).toMatch(/src\/config\.ts/);
     expect(found).not.toContain(value);
     expect(leaksIn(repo, `${before}~0..${before}`)).toBeUndefined();
+  });
+});
+
+describe('a test that failed twice since its last audit', () => {
+  it('holds back the release and the soaked mark until its audit is committed, and never ship', () => {
+    const repo = repoWith({ 'src/a.ts': 'one' }, '');
+    const twice = { 'routes-live': [{ at: '2026-12-13T01:00:00.000Z' }, { at: '2026-12-14T01:00:00.000Z' }] };
+    commit(repo, 'tests/test-failures.json', JSON.stringify(twice), 'failed twice');
+    expect(auditsOwed(repo, 'ship')).toBeUndefined();
+    expect(auditsOwed(repo, 'release')).toMatch(/^nothing is released: .*tests\/audits\/routes-live\.md/s);
+    expect(auditsOwed(repo, 'soak')).toMatch(/^the commit is not marked soaked/);
+    commit(repo, 'tests/audits/routes-live.md', 'the audit', 'the audit and its fix');
+    expect(auditsOwed(repo, 'release')).toBeUndefined();
   });
 });
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { codeRuns, shellRuns } from './script-runs.js';
+import { codeRuns, npmRuns, shellRuns } from './script-runs.js';
 
 describe('whether a shell file runs a script, by the lines that execute it', () => {
   it('does not take a script named in a message, an echoed command or a comment as run', () => {
@@ -61,5 +61,21 @@ describe('whether code runs a script, by the calls that execute or copy it', () 
   it('takes a script as run when a command in a string runs it, sent over ssh or kept to run later', () => {
     expect(codeRuns('a.ts', 'const child = spawn(\'ssh\', [...sshArgs(vm), `sudo REPO_DIR=${R} bash ${R}/scripts/root-node/root-ready.sh wait`]);\n', 'root-ready.sh')).toBe(true);
     expect(codeRuns('a.ts', 'export const steps = (r: string) => [`bash ${r}/scripts/root-node/bootstrap.sh > /tmp/b.log 2>&1 || { tail -60 /tmp/b.log; exit 1; }`];\n', 'bootstrap.sh')).toBe(true);
+  });
+});
+
+describe('whether a file runs an npm script, by the commands and calls that run it', () => {
+  it('takes npm run of that script in a shell command as run, never one named in a message or another script sharing its start', () => {
+    expect(npmRuns('scripts/a.sh', 'cd "$TOP" && npm run dev\n', 'dev')).toBe(true);
+    expect(npmRuns('scripts/a.sh', 'sudo -E npm run --silent dev -- --fresh\n', 'dev')).toBe(true);
+    expect(npmRuns('scripts/a.sh', 'echo "start it with npm run dev"\n', 'dev')).toBe(false);
+    expect(npmRuns('scripts/a.sh', 'npm run dev:reset\n', 'dev')).toBe(false);
+  });
+
+  it('takes npm run of that script as run in code only when a running call is handed it', () => {
+    expect(npmRuns('tests/lib/a.ts', "spawnSync('npm', ['run', 'dev'], { cwd });\n", 'dev')).toBe(true);
+    expect(npmRuns('tests/lib/a.ts', "execSync('npm run dev');\n", 'dev')).toBe(true);
+    expect(npmRuns('tests/lib/a.ts', "throw new Error('start it with COUPLING_LIVE=1 npm run dev');\n", 'dev')).toBe(false);
+    expect(npmRuns('tests/lib/a.ts', "spawnSync('npm', ['run', 'dev:reset']);\n", 'dev')).toBe(false);
   });
 });

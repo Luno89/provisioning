@@ -1,86 +1,38 @@
-import { execFileSync, spawnSync } from 'node:child_process';
-import { hostContainers } from './lib/dead-states.js';
+import { spawnSync } from 'node:child_process';
 import { resolve } from 'node:path';
-import { argsOfStep, bookingHooks, checkedThrough, failuresSaid, HOTFIX, HOTFIX_STEPS, nextVersion, passedUnchanged, RELEASE_STEPS, releaseRun, roundEntriesOf, roundsOf, roundsSaid, scopeSaid, shippedThrough, shortName, signingKeyProblem, stillToRun, tagMessage, type StepBook, type StepFailed, type StepPassed } from './lib/gates.js';
-import { planSince, releasePlanSince, tierPlannerOf } from './lib/gate-since.js';
-import { availableMemoryMB } from './lib/vm-rounds.js';
+import { failuresSaid, HOTFIX, HOTFIX_STEPS, newestReleasable, nextVersion, releaseRefusal, shippedThrough, signingKeyProblem, soakedThrough, tagMessage, type StepPassed } from './lib/gates.js';
 import { buildAppImage, minutesSince } from './lib/app-image.js';
-import { changedNow, commitLedger, git, githubSlug, reportSlower, pushedGates, readIfThere, readRecord, releaseKey, runRounds, runSteps, signersAt, signTag, tagSignatureProblem, updateRoot, verifyPublished, waitForRelease, writeRecord } from './lib/gate-runs.js';
+import { auditsOwed, changedNow, commitLedger, git, githubSlug, pushedGates, readIfThere, readRecord, releaseKey, runSteps, signersAt, signTag, tagSignatureProblem, updateRoot, verifyPublished, waitForRelease, writeRecord } from './lib/gate-runs.js';
 
 const REPO = resolve(new URL('.', import.meta.url).pathname, '..');
 const PUSH = !process.argv.includes('--no-push');
 const HOTFIXING = process.argv.includes(HOTFIX);
-const CHECKING = process.argv.includes('--check');
-const named = process.argv.slice(2).find((arg) => !arg.startsWith('--'));
+const ARGS = process.argv.slice(2);
+const commitAt = ARGS.indexOf('--commit');
+const NAMED_COMMIT = commitAt >= 0 ? ARGS[commitAt + 1] : undefined;
+const named = ARGS.find((arg, at) => !arg.startsWith('--') && ARGS[at - 1] !== '--commit');
 
 async function main(): Promise<void> {
   const branch = git(REPO, ['rev-parse', '--abbrev-ref', 'HEAD']);
   if (branch !== 'main') throw new Error(`release runs on main, and this checkout is on ${branch}`);
   const changed = changedNow(REPO);
   if (changed.length > 0) throw new Error(`commit or set aside what is not committed first: ${changed.join(', ')}`);
+  if (commitAt >= 0 && !NAMED_COMMIT) throw new Error('name the commit to release after --commit');
 
-  const commit = git(REPO, ['rev-parse', 'HEAD']);
+  const commit = git(REPO, ['rev-parse', `${NAMED_COMMIT ?? 'HEAD'}^{commit}`]);
+  try { git(REPO, ['merge-base', '--is-ancestor', commit, 'main']); } catch { throw new Error(`${commit.slice(0, 12)} is not on main`); }
   const gates = pushedGates(REPO, commit);
   const record = readRecord(REPO, commit) ?? { commit };
   if (record.released) throw new Error(`${commit.slice(0, 12)} was already released as ${record.released.version}`);
   const previous = git(REPO, ['describe', '--tags', '--abbrev=0', '--match', 'v*', commit]);
-  const env = {
-    RELEASE_LIVE_PREVIOUS: previous,
-  };
 
-  const runChecks = async (): Promise<{ checked: StepPassed[]; failed: StepFailed[] }> => {
-    const passedOnCommit = checkedThrough(gates);
-    const { lower, vm } = releaseRun(passedOnCommit);
-    const scopes = { ...(lower.length > 0 ? planSince(REPO, commit, lower, tierPlannerOf(REPO, commit)) : {}), ...releasePlanSince(REPO, commit) };
-    console.log('  what each step runs, the layers below the VM suites first, from the nearest commit it passed on; a failure is never carried');
-    for (const step of [...lower, ...vm]) console.log(`    ${shortName(step.script)}: ${scopeSaid(scopes[step.script]!)}`);
-    const unchanged = passedUnchanged([...lower, ...vm], scopes, passedOnCommit, new Date().toISOString());
-    if (passedOnCommit.length) console.log(`  already passed for ${commit.slice(0, 12)}: ${passedOnCommit.map((step) => shortName(step.script)).join(', ')}`);
-    const book: StepBook = { kept: [...passedOnCommit, ...unchanged], failed: (record.failed ?? []).filter((one) => ![...lower, ...vm].some((step) => step.script === one.script)) };
-    const keep = (now: StepBook): void => writeRecord(REPO, { ...(readRecord(REPO, commit) ?? record), checked: now.kept, failed: now.failed.length > 0 ? now.failed : undefined });
-    keep(book);
-    const booking = bookingHooks(book, scopes, keep);
-    const lowerLeft = stillToRun(lower, book.kept);
-    if (lowerLeft.length > 0) {
-      console.log('\n━━ the layers below the VM suites, the steps ship runs before its live suites');
-      const ran = runSteps(REPO, commit, lowerLeft, {}, { ...booking, argsFor: (step) => argsOfStep(step, scopes[step.script]) });
-      if (ran.stopped) {
-        console.log(`\n${ran.stopped}; the VM suites did not run`);
-        return { checked: book.kept, failed: book.failed };
-      }
-    }
-    const left = stillToRun(vm, book.kept);
-    if (left.length === 0) return { checked: book.kept, failed: book.failed };
-    const image = await buildAppImage(REPO, commit, (line) => console.log(`  ${line}`));
-    await hostContainers.tag(image, 'nowrinkles/app:dev');
-    console.log(`  ${image} is nowrinkles/app:dev for the VM suites`);
-    const available = availableMemoryMB();
-    const rounds = roundsOf(roundEntriesOf(left), available);
-    console.log(`  ${available} MB free: ${rounds.length} round${rounds.length === 1 ? '' : 's'}: ${roundsSaid(rounds)}`);
-    const results = await runRounds(REPO, commit, rounds, env);
-    for (const result of results) {
-      if (result.passed) booking.onPass({ name: result.step.name, script: result.step.script, minutes: result.minutes, at: new Date().toISOString() });
-      else booking.onFail({ name: result.step.name, script: result.step.script, at: new Date().toISOString(), why: [result.notRun === undefined ? `failed; its run is kept in ${result.log}` : `not run: ${result.notRun}`] });
-    }
-    console.log('\n| Step | Result | Minutes |\n|---|---|---|');
-    for (const step of RELEASE_STEPS) {
-      const result = results.find((one) => one.step.script === step.script);
-      const kept = unchanged.find((one) => one.script === step.script)?.scope;
-      console.log(`| ${step.name} | ${result ? (result.passed ? 'passed' : result.notRun === undefined ? 'failed' : `not run: ${result.notRun}`) : kept ? scopeSaid(kept) : 'passed before'} | ${result?.minutes ?? '—'} |`);
-    }
-    reportSlower(REPO, commit);
-    return { checked: book.kept, failed: book.failed };
-  };
-
-  if (CHECKING) {
-    console.log(`check ${commit.slice(0, 12)}: the layers below the VM suites, then every release step in rounds by free memory, carrying on past a failure; nothing is tagged.`);
-    const started = Date.now();
-    const { failed } = await runChecks();
-    if (failed.length) throw new Error(`${commit.slice(0, 12)} does not release:\n${failuresSaid(failed)}`);
-    console.log(`\n✓ every release step passed for ${commit.slice(0, 12)} in ${minutesSince(started)} min; \`npm run release\` on it (or a ledger commit on top) goes straight to signing`);
-    return;
+  const owed = auditsOwed(REPO, 'release');
+  if (owed) throw new Error(owed);
+  if (!HOTFIXING) {
+    const onMain = git(REPO, ['rev-list', 'main']).split('\n').filter(Boolean).map((ancestor) => ({ commit: ancestor, record: readRecord(REPO, ancestor) }));
+    const refused = releaseRefusal(commit, gates, newestReleasable(onMain));
+    if (refused) throw new Error(refused);
   }
-
   const shipped = shippedThrough(gates);
   if (!shipped) throw new Error(`${commit.slice(0, 12)} has not shipped; run \`npm run ship\` first`);
   git(REPO, ['fetch', '-q', 'origin', 'main']);
@@ -97,19 +49,17 @@ async function main(): Promise<void> {
 
   console.log(HOTFIXING
     ? `hotfix ${version} from ${commit.slice(0, 12)}, after ${previous}: the image build and the typecheck only, no suites.`
-    : `release ${version} from ${commit.slice(0, 12)}, after ${previous}: every release step not yet passed for this commit, in rounds by free memory. Leave this checkout as it is until it ends; work elsewhere.`);
+    : `release ${version} from ${commit.slice(0, 12)}, after ${previous}: it shipped and soaked, so it is built, tagged and signed.`);
   const started = Date.now();
   let steps: StepPassed[];
   if (HOTFIXING) {
     await buildAppImage(REPO, commit, (line) => console.log(`  ${line}`));
     const ran = runSteps(REPO, commit, HOTFIX_STEPS, {});
-    if (ran.failed.length > 0) throw new Error(`nothing is tagged:\n${failuresSaid(ran.failed)}`);
+    if (ran.failed.length > 0) throw new Error(`nothing is tagged:\n${failuresSaid(ran.failed, 'this commit is released')}`);
     steps = ran.passed;
   } else {
-    const { checked, failed } = await runChecks();
-    if (failed.length) throw new Error(`nothing is tagged; the steps that passed are kept for this commit, and the next run reruns what failed and what the fixes reach:\n${failuresSaid(failed)}`);
     await buildAppImage(REPO, commit, (line) => console.log(`  ${line}`));
-    steps = RELEASE_STEPS.map((step) => checked.find((passed) => passed.script === step.script)!);
+    steps = soakedThrough(gates)!.steps;
   }
   writeRecord(REPO, { ...(readRecord(REPO, commit) ?? record), shipped, released: { at: new Date().toISOString(), steps, version, previous, ...(HOTFIXING ? { hotfix: true as const } : {}) } });
   console.log(`\nsigning ${version} with ${key}`);
