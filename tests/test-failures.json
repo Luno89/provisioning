@@ -350,6 +350,10 @@
   {
    "at": "2026-12-12T11:57:46.905Z",
    "why": "failed: exited with code 1; kept in /home/luno/Code/provisioning/tests/.vm-logs/v1-live-2026-12-12T10-58-40-113Z"
+  },
+  {
+   "at": "2026-12-14T14:31:41.746Z",
+   "why": "failed: exited with code 130; kept in /home/luno/Code/provisioning/tests/.vm-logs/v1-live-2026-12-14T14-17-56-645Z"
   }
  ],
  "apps/backend/src/engine-host/release-runs.integration.test.ts": [
