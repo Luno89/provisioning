@@ -24,3 +24,4 @@ Written by `tests/lib/run-live.ts`, which every `npm run test:*-live` and `test:
 | `root-metrics-live` | 2026-12-14 11:26 | 2026-12-05 15:59 |
 | `routing-live` | 2026-12-14 11:24 | 2026-12-05 21:15 |
 | `v1-live` | 2026-12-14 10:31 | 2026-12-14 14:31 |
+| `world-builder-live` | — | 2026-12-14 18:27 |

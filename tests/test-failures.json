@@ -1174,5 +1174,17 @@
    "at": "2026-12-14T12:47:39.101Z",
    "why": "from the network, root answers only on SSH, HTTP, HTTPS and the two ports the lab opens itself: AssertionError [ERR_ASSERTION]: of the 38 ports root listens on or its cluster serves (22, 53, 443, 2019, 2525, 3001, 4317, 4318, 5000, 5001, 5005, 5006, 6443, 6444, 7233, 8080, 8891, 9090, 9100, 9187, 9216, 9233, 9465, 9466, 10010, 10248, 10249, 10250, 10256, 10257, 10258, 10259, 27017, 31408, 32097, 50443, 58436, 59780), root answers the instance on 22, 53, 443, 3001; its logs are in /home/luno/Code/provisioning/tests/.vm-logs/release-live-2026-12-14T11-37-32-441Z/run.log"
   }
+ ],
+ "tests/world-builder-live.ts": [
+  {
+   "at": "2026-12-14T18:27:05.172Z",
+   "why": "failed: exited with code 130; kept in /home/luno/Code/provisioning/.claude/worktrees/world-builder/tests/.vm-logs/world-builder-live-2026-12-14T17-51-19-727Z"
+  }
+ ],
+ "tests/lib/command-guard.integration.test.ts": [
+  {
+   "at": "2026-12-14T21:04:18.110Z",
+   "why": "the guard every Bash and file tool call passes through, holding the owner's rules a tool can check > refuses starting the soak or any live or VM suite by hand, which run on the soak's schedule, pointing to the merge lane: npm run test:v1-live: expected false to be true // Object.is equality"
+  }
  ]
 }
