@@ -2,12 +2,13 @@ import { WorkflowExecutionAlreadyStartedError, type SearchAttributePair } from '
 import { failureOf } from '@koala/engine-core/failures';
 import { PLATFORM_OWNER, startedFor } from './workflow-owner.js';
 import { reopening, type Reopening } from '@koala/engine-core/reopening';
+import type { StandingWorkflowId } from './standing-workflows.js';
 
 export type StopsNaming = (what: string, reason: string) => void;
 
 export interface PlatformWorkflowStart {
   start: (options: { workflowId: string; taskQueue: string; args: []; typedSearchAttributes: SearchAttributePair[] }) => Promise<unknown>;
-  workflowId: string;
+  workflowId: StandingWorkflowId;
   taskQueue: string;
   waiting: string;
   refused: string;

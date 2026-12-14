@@ -144,6 +144,72 @@ next_turn() {
   assert_output --partial "1 workflow(s) running — continuing anyway (--force)"
 }
 
+@test "a standing workflow the running release names holds no update back while it is busy, and work a person waits on still does" {
+  REPO_DIR="$BATS_TEST_TMPDIR"
+  printf 'services:\n  temporal-schema:\n    image: temporalio/admin-tools:1.32.2\n' > "$REPO_DIR/docker-compose.temporal.yml"
+  mkdir -p "$REPO_DIR/apps/backend/src/scripts"
+  : > "$REPO_DIR/apps/backend/src/scripts/standing-workflows.ts"
+  LISTED='Running  dependency-watch\nRunning  wf-busy\n'
+  docker() {
+    case "$1 $*" in
+      "ps "*) echo nowrinkles-temporal-1 ;;
+      *"workflow list"*) printf "$LISTED" ;;
+      *"--workflow-id dependency-watch"*) echo '{"pendingActivities":[{}]}' ;;
+      *"--workflow-id wf-busy"*) echo '{"pendingActivities":[{}]}' ;;
+    esac
+  }
+  npx() {
+    [ "$PWD" = "$REPO_DIR" ] && [ "$*" = "tsx apps/backend/src/scripts/standing-workflows.ts" ] || { echo "unexpected npx $* in $PWD" >&2; return 1; }
+    echo 'npm notice New major version of npm available! wf-busy' >&2
+    printf 'dependency-watch\nstored-files-sweep\n'
+  }
+  FORCE=0
+  run work_in_flight
+  assert_failure
+  assert_output --partial "dependency-watch stands and is busy now; root starts it again as it comes back, so it holds no update back"
+  assert_output --partial "Working now: wf-busy"
+  assert_output --partial "1 workflow(s) are running. Wait, or re-run with --force"
+  LISTED='Running  dependency-watch\n'
+  run work_in_flight
+  assert_success
+  assert_output --partial "Nothing in flight"
+}
+
+@test "a running release that names no standing workflows has every busy one hold the update back, and says so" {
+  REPO_DIR="$BATS_TEST_TMPDIR"
+  printf 'services:\n  temporal-schema:\n    image: temporalio/admin-tools:1.32.2\n' > "$REPO_DIR/docker-compose.temporal.yml"
+  docker() {
+    case "$1 $*" in
+      "ps "*) echo nowrinkles-temporal-1 ;;
+      *"workflow list"*) printf 'Running  dependency-watch\n' ;;
+      *"--workflow-id dependency-watch"*) echo '{"pendingActivities":[{}]}' ;;
+    esac
+  }
+  FORCE=0
+  run work_in_flight
+  assert_failure
+  assert_output --partial "The release root runs names no standing workflows (it has no apps/backend/src/scripts/standing-workflows.ts), so every busy workflow holds the update back"
+  assert_output --partial "1 workflow(s) are running."
+}
+
+@test "a standing workflow list the running release cannot say stops the update, saying why" {
+  REPO_DIR="$BATS_TEST_TMPDIR"
+  printf 'services:\n  temporal-schema:\n    image: temporalio/admin-tools:1.32.2\n' > "$REPO_DIR/docker-compose.temporal.yml"
+  mkdir -p "$REPO_DIR/apps/backend/src/scripts"
+  : > "$REPO_DIR/apps/backend/src/scripts/standing-workflows.ts"
+  docker() {
+    case "$1 $*" in
+      "ps "*) echo nowrinkles-temporal-1 ;;
+      *"workflow list"*) printf 'Running  dependency-watch\n' ;;
+    esac
+  }
+  npx() { echo "Cannot find module" >&2; return 1; }
+  FORCE=0
+  run work_in_flight
+  assert_failure
+  assert_output --partial "Could not read which workflows the release root runs keeps standing: Cannot find module. Nothing was changed."
+}
+
 @test "people's addresses Caddy serves come from the backend's settings when root's compose settings lack them" {
   cd "$BATS_TEST_TMPDIR"
   : > .env

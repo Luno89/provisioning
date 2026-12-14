@@ -58,15 +58,15 @@ describe('keeping a platform workflow running', () => {
     let tries = 0;
     const stopped: string[] = [];
     keepPlatformWorkflowRunning({
-      start: async (options) => { asked.push(options); tries += 1; if (tries === 1) throw notUpYet(); throw new WorkflowExecutionAlreadyStartedError('running', 'sweep', 'Sweep'); },
-      workflowId: 'sweep', taskQueue: 'engine', waiting: '[files] the sweep has not started yet', refused: 'Starting the sweep',
+      start: async (options) => { asked.push(options); tries += 1; if (tries === 1) throw notUpYet(); throw new WorkflowExecutionAlreadyStartedError('running', 'stored-files-sweep', 'Sweep'); },
+      workflowId: 'stored-files-sweep', taskQueue: 'engine', waiting: '[files] the sweep has not started yet', refused: 'Starting the sweep',
       stopsNaming: (what, reason) => stopped.push(`${what}: ${reason}`), log: () => undefined,
     });
     await vi.advanceTimersByTimeAsync(5_000);
     expect(tries).toBe(2);
     await vi.advanceTimersByTimeAsync(10 * 60_000);
     expect(tries).toBe(2);
-    expect(asked[0]).toEqual({ workflowId: 'sweep', taskQueue: 'engine', args: [], typedSearchAttributes: [{ key: OWNER_ATTRIBUTE, value: 'platform' }] });
+    expect(asked[0]).toEqual({ workflowId: 'stored-files-sweep', taskQueue: 'engine', args: [], typedSearchAttributes: [{ key: OWNER_ATTRIBUTE, value: 'platform' }] });
     expect(stopped).toEqual([]);
   });
 
@@ -74,7 +74,7 @@ describe('keeping a platform workflow running', () => {
     const stopped: string[] = [];
     keepPlatformWorkflowRunning({
       start: async () => { throw refusedForGood(); },
-      workflowId: 'sweep', taskQueue: 'engine', waiting: '[files] the sweep has not started yet', refused: 'Starting the sweep',
+      workflowId: 'stored-files-sweep', taskQueue: 'engine', waiting: '[files] the sweep has not started yet', refused: 'Starting the sweep',
       stopsNaming: (what, reason) => stopped.push(`${what}: ${reason}`), log: () => undefined,
     });
     await vi.waitFor(() => expect(stopped).toEqual(['Starting the sweep: 7 PERMISSION_DENIED: the namespace refuses this client']));

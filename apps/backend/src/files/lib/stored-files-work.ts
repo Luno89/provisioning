@@ -1,8 +1,9 @@
 import type { CommitPlan, StoredFileCommit } from './stored-files.js';
+import { STANDING_WORKFLOWS } from '../../platform/lib/standing-workflows.js';
 
 export const STORED_FILES_WORKFLOW = 'StoredFilesWorkflow';
 export const STORED_FILES_SWEEP_WORKFLOW = 'StoredFilesSweepWorkflow';
-export const STORED_FILES_SWEEP_ID = 'stored-files-sweep';
+export const STORED_FILES_SWEEP_ID = STANDING_WORKFLOWS.storedFilesSweep;
 export const SWEEP_BATCH = 500;
 
 export const storedFilesWorkflowId = (ownerId: string, id: string): string => `stored-files-${ownerId}-${id}`;
