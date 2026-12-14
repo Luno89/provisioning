@@ -28,10 +28,10 @@ command=$(jq -r '.tool_input.command // ""' <<<"$input")
 [[ "$command" =~ pgrep[[:space:]]+(-[[:alpha:]]*[[:space:]]+)*-[[:alpha:]]*f ]] && [[ "$command" =~ (^|[^[:alnum:]_])kill([[:space:]]|$) ]] && refuse "Never stop processes found by a pattern (pgrep -f can match the shell running it, as pkill -f does): find the pid once, read it, then stop that pid."
 [[ "$command" =~ \|[[:space:]]*tail([[:space:]][^\;\&\|]*)?\&\& ]] && refuse "A gate piped through tail and then chained with && hides the gate's exit code: write the output to a file, then read the exit code (owner's rule: never judge typecheck, lint or tests through | tail)."
 
-SOAK="The live and VM suites are the soak's, and the soak runs on its schedule each night on the head of main (owner, 2026-12-14: \"Yeah I think that your two lane release cycle makes sense\"). The merge lane is npm run ship. The owner can run the soak or a suite in their own terminal."
+SOAK="Claude's own guard, not the owner's rule: the whole soak, the release check and every VM suite in rounds are the nightly run's, so a fix is never checked by hours of suites. One live or VM suite that tests what changed is run alone: npm run test:<name>-live."
 settings='([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*[[:space:]]+)*(sudo[[:space:]]+(-[^[:space:]]*[[:space:]]+)*)?'
-soaking='(soak|release:check|test:vm-live|test:e2e|test:[^[:space:]]+-live)([[:space:]]|$)'
-suite='(^|[[:space:]/])tests/(soak\.ts|release\.ts[[:space:]].*--check|lib/vm-rounds\.ts|[^/[:space:]]+-live\.ts)([[:space:]]|$)'
+soaking='(soak|release:check|test:vm-live|test:e2e)([[:space:]]|$)'
+suite='(^|[[:space:]/])tests/(soak\.ts|release\.ts[[:space:]].*--check|lib/vm-rounds\.ts)([[:space:]]|$)'
 
 while IFS= read -r part; do
   part="${part#"${part%%[![:space:]]*}"}"

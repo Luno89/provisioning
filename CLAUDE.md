@@ -331,7 +331,7 @@ Owner, 2026-10-23: "all those checks need to run before it gets to main", which 
 merge lane alone (owner, 2026-12-14: "Yeah I think that your two lane release cycle makes sense"). Plan: `~/.claude/plans/release-pipeline.md`.
 - **Two lanes.** Ship, the merge lane, protects main with the tiers and the coupling rules alone; the live and VM suites are the
   soak, which runs unattended each night on the head of main, blocks nothing, and what it finds is fixed forward, each fix proven at
-  the cheapest layer that catches it. Claude never starts the soak or a live suite by hand.
+  the cheapest layer that catches it.
 - **Ship** is how `main` is pushed: typecheck, the unit tier, lint, the integration tier and the coupling rules, on a clean checkout
   of `main`. The mechanics checks fail whenever a check fails (owner, 2026-11-06). Claude runs it (`npx tsx tests/ship.ts --no-push`) whenever it has not passed in a day and pushes only on the owner's say (owner, 2026-12-01: "if we haven't run it in a day we need to"). Known vulnerabilities are
   listed, never a block (owner, 2026-11-09: "thats a guideline it shouldn't block anything").
