@@ -481,13 +481,19 @@ describe('functions whose tests let planted faults through', () => {
 });
 
 describe('the untested list, which only shrinks', () => {
-  const unit = (file: string, name: string) => ({ id: `${file}:${name}`, file, name, line: 1 });
+  const unit = (file: string, name: string, line = 1) => ({ id: `${file}:${name}:${line}`, file, name, line });
 
   it('names a function no test runs that the list does not hold as new, and one it held that is now run as fixed', () => {
-    const held = heldTo([unit('a.ts', 'save'), unit('b.ts', 'load'), unit('b.ts', 'load')], { 'a.ts#save': 1, 'b.ts#load': 1, 'c.ts#gone': 1 });
+    const held = heldTo([unit('a.ts', 'save'), unit('b.ts', 'load', 3), unit('b.ts', 'load', 9)], { 'a.ts#save': 1, 'b.ts#load': 1, 'c.ts#gone': 1 });
 
-    expect(held.added).toEqual(['b.ts#load']);
+    expect(held.added).toEqual([{ key: 'b.ts#load', was: 1, now: 2, lines: [3, 9] }]);
     expect(held.fixed).toEqual([{ key: 'c.ts#gone', was: 1, now: 0 }]);
+  });
+
+  it('says on which lines the untested functions of a new entry are, so an anonymous one is found among the file\'s others', () => {
+    const held = heldTo([unit('hooks.ts', '(anonymous)', 74)], {});
+
+    expect(held.added).toEqual([{ key: 'hooks.ts#(anonymous)', was: 0, now: 1, lines: [74] }]);
   });
 
   it('holds nothing against a list that matches', () => {

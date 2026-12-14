@@ -287,11 +287,12 @@ export function untestedList(untested: readonly CodeUnit[]): UntestedList {
   return Object.fromEntries(Object.entries(list).sort(([a], [b]) => a.localeCompare(b)));
 }
 
-export interface Held { added: string[]; fixed: Array<{ key: string; was: number; now: number }> }
+export interface Held { added: Array<{ key: string; was: number; now: number; lines: number[] }>; fixed: Array<{ key: string; was: number; now: number }> }
 
 export function heldTo(untested: readonly CodeUnit[], list: UntestedList): Held {
   const now = untestedList(untested);
-  const added = Object.entries(now).filter(([key, count]) => count > (list[key] ?? 0)).map(([key]) => key);
+  const linesOf = (key: string): number[] => untested.filter((unit) => keyOf(unit) === key).map((unit) => unit.line).sort((a, b) => a - b);
+  const added = Object.entries(now).filter(([key, count]) => count > (list[key] ?? 0)).map(([key, count]) => ({ key, was: list[key] ?? 0, now: count, lines: linesOf(key) }));
   const fixed = Object.entries(list).filter(([key, was]) => (now[key] ?? 0) < was).map(([key, was]) => ({ key, was, now: now[key] ?? 0 }));
   return { added, fixed };
 }

@@ -45,7 +45,7 @@ if (!existsSync(LIST)) {
     process.exit(0);
   }
   const held = heldTo(judged.untested, list);
-  for (const key of held.added) console.log(`new untested function: ${key}`);
+  for (const added of held.added) console.log(`new untested function: ${added.key} (${added.was} -> ${added.now}), no test runs line${added.lines.length === 1 ? '' : 's'} ${added.lines.join(', ')}`);
   for (const fixed of held.fixed) console.log(`now tested or gone, prune it: ${fixed.key} (${fixed.was} -> ${fixed.now})`);
   if (args.includes('--prune') && held.added.length === 0) writeList(Object.fromEntries(Object.entries(list).flatMap(([key, was]) => { const now = held.fixed.find((fixed) => fixed.key === key)?.now ?? was; return now > 0 ? [[key, now]] : []; })));
   else if (held.added.length > 0 || held.fixed.length > 0) process.exitCode = 1;
