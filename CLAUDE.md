@@ -393,8 +393,9 @@ Plan: `~/.claude/plans/i-had-qwen-max-steady-whistle.md` (2026-11-20), carrying 
 - Every test asserts something, and no layer passes on no files.
 - A test never re-declares the logic it tests, and tests what people notice, never a log line.
 - **A test that fails twice** (owner, 2026-11-02: "if we have flaky tests we have flaky code"): failures are recorded for gates and
-  live suites always (owner, 2026-11-06: "Gates always, live suites always"), and twice since its last audit blocks ship and release
-  until the audit and its code fix are committed. Never a rerun, a longer limit or fewer workers.
+  live suites always (owner, 2026-11-06: "Gates always, live suites always"), and twice since its last audit blocks a release and a
+  commit's soaked mark, never a merge, until the audit and its code fix are committed (owner, 2026-12-14: "Yeah I think that your
+  two lane release cycle makes sense"). Never a rerun, a longer limit or fewer workers.
 - **Coupling** judges three kinds of call, each by its own proof (owner, 2026-11-20), and maps only the implementation, never test
   code (owner, 2026-11-09) nor the provider bindings CDKTF generates (owner, 2026-12-04: "I don't think those should count"):
   - *logic* inside a piece: run at unit;

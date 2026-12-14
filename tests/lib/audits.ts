@@ -49,3 +49,14 @@ export function auditRefusal(owed: readonly string[]): string | undefined {
   if (owed.length === 0) return undefined;
   return `${owed.length === 1 ? 'this has' : 'these have'} failed ${AUDIT_AFTER} times since ${owed.length === 1 ? 'its' : 'their'} last audit, and a test that fails twice means the code under it is unreliable: ${owed.join(', ')}. Audit the code (races, polling, timers, shared state, unawaited work), research how it should be built, fix it, and commit what you found as ${owed.map(auditFileOf).join(', ')} with the fix.`;
 }
+
+const HELD: Readonly<Record<'release' | 'soak', string>> = {
+  release: 'nothing is released',
+  soak: 'the commit is not marked soaked, so no release is cut from it',
+};
+
+export function auditHolds(lane: 'ship' | 'soak' | 'release', owed: readonly string[]): string | undefined {
+  const refused = auditRefusal(owed);
+  if (lane === 'ship' || refused === undefined) return undefined;
+  return `${HELD[lane]}: ${refused}`;
+}

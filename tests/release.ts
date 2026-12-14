@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { resolve } from 'node:path';
 import { failuresSaid, HOTFIX, HOTFIX_STEPS, newestReleasable, nextVersion, releaseRefusal, shippedThrough, signingKeyProblem, soakedThrough, tagMessage, type StepPassed } from './lib/gates.js';
 import { buildAppImage, minutesSince } from './lib/app-image.js';
-import { changedNow, commitLedger, git, githubSlug, pushedGates, readIfThere, readRecord, releaseKey, runSteps, signersAt, signTag, tagSignatureProblem, updateRoot, verifyPublished, waitForRelease, writeRecord } from './lib/gate-runs.js';
+import { auditsOwed, changedNow, commitLedger, git, githubSlug, pushedGates, readIfThere, readRecord, releaseKey, runSteps, signersAt, signTag, tagSignatureProblem, updateRoot, verifyPublished, waitForRelease, writeRecord } from './lib/gate-runs.js';
 
 const REPO = resolve(new URL('.', import.meta.url).pathname, '..');
 const PUSH = !process.argv.includes('--no-push');
@@ -26,6 +26,8 @@ async function main(): Promise<void> {
   if (record.released) throw new Error(`${commit.slice(0, 12)} was already released as ${record.released.version}`);
   const previous = git(REPO, ['describe', '--tags', '--abbrev=0', '--match', 'v*', commit]);
 
+  const owed = auditsOwed(REPO, 'release');
+  if (owed) throw new Error(owed);
   if (!HOTFIXING) {
     const onMain = git(REPO, ['rev-list', 'main']).split('\n').filter(Boolean).map((ancestor) => ({ commit: ancestor, record: readRecord(REPO, ancestor) }));
     const refused = releaseRefusal(commit, gates, newestReleasable(onMain));

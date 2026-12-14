@@ -7,7 +7,7 @@ import { availableMemoryMB } from './lib/vm-rounds.js';
 import { buildAppImage, minutesSince } from './lib/app-image.js';
 import { foldStagedIn } from './coupling/judging.js';
 import { e2eEnv, shipChecks } from './lib/e2e-env.js';
-import { changedNow, codeCommitOf, devStackProblem, freshDevStack, git, pushedGates, readRecord, reportSlower, runRounds, runSteps, writeRecord } from './lib/gate-runs.js';
+import { auditsOwed, changedNow, codeCommitOf, devStackProblem, freshDevStack, git, pushedGates, readRecord, reportSlower, runRounds, runSteps, writeRecord } from './lib/gate-runs.js';
 
 const REPO = resolve(new URL('.', import.meta.url).pathname, '..');
 
@@ -110,7 +110,9 @@ async function main(): Promise<void> {
   reportSlower(REPO, commit);
 
   const unsoaked = stillToRun(SOAK_STEPS, book.kept).filter((step) => !book.failed.some((failed) => failed.script === step.script));
-  if (book.failed.length > 0 || stopped || unsoaked.length > 0) {
+  const owed = auditsOwed(REPO, 'soak');
+  if (book.failed.length > 0 || stopped || unsoaked.length > 0 || owed) {
+    if (owed) console.log(`\n${owed}`);
     if (book.failed.length > 0) console.log(`\n${failuresSaid(book.failed, 'this commit soaks')}`);
     if (stopped) console.log(`\n${stopped}; the live and VM suites did not run`);
     if (unsoaked.length > 0) console.log(`\nnot passed on this commit: ${unsoaked.map((step) => shortName(step.script)).join(', ')}`);
