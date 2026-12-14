@@ -2,7 +2,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { site, unit } from './code-fixture.js';
 import { buildGraph, type Graph, type Unit } from './graph.js';
-import { filesToRerun, gatherChange, ranLine, rerunWithScripts, testsReaching, testsToRerun, type Change } from './impact.js';
+import { filesToRerun, gatherChange, ranLine, rerunWithReaders, testsReaching, testsToRerun, type Change } from './impact.js';
 
 const MODULE = { start: { line: 1, column: 1 }, end: { line: 1, column: 1 }, count: 1, fn: '' };
 const fn = (name: string, from: number, to: number, count: number) => ({ start: { line: from, column: 1 }, end: { line: to, column: 2 }, count, fn: name });
@@ -60,12 +60,43 @@ describe('which tests a change can affect, found by references in the code', () 
     };
     const read = (file: string): string => (file === UPDATE ? 'source "$HERE/root-ready.sh"\n' : "spawnSync('bash', ['scripts/root-node/update.sh']);\n");
     const shell = { referencing: (literal: string) => named[literal] ?? [], read, importers:(helpers: readonly string[]) => (helpers.includes(TEST_HELPER) ? [LOADS] : []) };
-    expect(rerunWithScripts(graph, { ...none, whole: [SCRIPT] }, tests, shell)).toEqual({ full: false, tests: [CALLS, LOADS, OTHER].sort(), unheld: [] });
-    expect(rerunWithScripts(graph, { ...none, whole: [SCRIPT, LIB] }, tests, shell)).toEqual({ full: false, tests: [CALLS, LOADS, OTHER].sort(), unheld: [UNHELD] });
-    expect(rerunWithScripts(graph, { ...none, whole: ['scripts/root-node/bats-only.sh'] }, tests, { ...shell, referencing: (literal) => (literal === 'bats-only.sh' ? ['scripts/root-node/tests/bats-only.bats'] : []) })).toEqual({ full: false, tests: [], unheld: [] });
-    expect(rerunWithScripts(graph, { ...none, whole: ['scripts/lonely.sh'] }, tests, shell)).toEqual({ full: true, because: 'scripts/lonely.sh, which no test runs' });
-    expect(rerunWithScripts(graph, { ...none, whole: ['scripts/setup.sh'] }, tests, { ...shell, referencing: (literal) => (literal === 'setup.sh' ? ['package.json', 'scripts/tests/setup.bats'] : []) })).toEqual({ full: true, because: 'scripts/setup.sh, which package.json runs, a file the coupler\'s plan cannot follow' });
-    expect(rerunWithScripts(graph, { ...none, whole: ['charts/instance/values.yaml', SCRIPT] }, tests, shell)).toEqual({ full: true, because: 'charts/instance/values.yaml' });
+    expect(rerunWithReaders(graph, { ...none, whole: [SCRIPT] }, tests, shell)).toEqual({ full: false, tests: [CALLS, LOADS, OTHER].sort(), unheld: [] });
+    expect(rerunWithReaders(graph, { ...none, whole: [SCRIPT, LIB] }, tests, shell)).toEqual({ full: false, tests: [CALLS, LOADS, OTHER].sort(), unheld: [UNHELD] });
+    expect(rerunWithReaders(graph, { ...none, whole: ['scripts/root-node/bats-only.sh'] }, tests, { ...shell, referencing: (literal) => (literal === 'bats-only.sh' ? ['scripts/root-node/tests/bats-only.bats'] : []) })).toEqual({ full: false, tests: [], unheld: [] });
+    expect(rerunWithReaders(graph, { ...none, whole: ['scripts/lonely.sh'] }, tests, shell)).toEqual({ full: true, because: 'scripts/lonely.sh, which no test runs' });
+    expect(rerunWithReaders(graph, { ...none, whole: ['scripts/setup.sh'] }, tests, { ...shell, read: () => "spawnSync('bash', ['scripts/setup.sh']);\n", referencing: (literal) => (literal === 'setup.sh' ? ['apps/backend/vitest.config.ts', 'scripts/tests/setup.bats'] : []) })).toEqual({ full: true, because: 'scripts/setup.sh, which apps/backend/vitest.config.ts runs, a file the coupler\'s plan cannot follow' });
+    const npmRun: Record<string, string[]> = { 'setup.sh': ['package.json', 'scripts/tests/setup.bats'], 'npm run setup': [OTHER, 'docs/runbook.md'] };
+    const packageJson = (file: string): string => (file === 'package.json' ? JSON.stringify({ scripts: { setup: 'bash scripts/setup.sh', lint: 'eslint .' } }) : read(file));
+    expect(rerunWithReaders(graph, { ...none, whole: ['scripts/setup.sh'] }, tests, { ...shell, referencing: (literal) => npmRun[literal] ?? [], read: packageJson })).toEqual({ full: false, tests: [OTHER], unheld: [] });
+    expect(rerunWithReaders(graph, { ...none, whole: ['charts/instance/values.yaml', SCRIPT] }, tests, shell)).toEqual({ full: false, tests: [CALLS, LOADS, OTHER].sort(), unheld: [] });
+  });
+
+  it('runs again, for a changed file the code graph does not hold, only the tier test files that read it, by its path, its name or a folder of it, through what runs them', () => {
+    const TEMPLATE = 'charts/instance/templates/temporal.yaml';
+    const named: Record<string, string[]> = {
+      'charts/instance': [LIB, 'scripts/dev.sh', 'scripts/by-hand.sh', 'docs/runbook.md', 'tests/coupling/untested.json', 'tests/release-live.ts', '.github/workflows/release.yml'],
+      'dev.sh': ['package.json'],
+      'npm run dev': [OTHER, 'CLAUDE.md', 'tests/coupling/live.ts', 'tests/lib/starts-dev.ts'],
+      'release.yml': [UNHELD],
+      'tests/lib/helpers.ts': ['tests/lib/runs-helpers.ts'],
+    };
+    const texts: Record<string, string> = {
+      'package.json': JSON.stringify({ scripts: { dev: 'bash scripts/dev.sh' } }),
+      'tests/coupling/live.ts': "throw new Error('start it with COUPLING_LIVE=1 npm run dev');\n",
+      'tests/lib/starts-dev.ts': "spawnSync('npm', ['run', 'dev']);\n",
+    };
+    const read = (file: string): string => texts[file] ?? '';
+    const shell = { referencing: (literal: string) => named[literal] ?? [], read, importers: (helpers: readonly string[]) => [...(helpers.includes('tests/lib/helpers.ts') ? [LOADS] : []), ...(helpers.includes('tests/lib/starts-dev.ts') ? [UNHELD] : [])] };
+    expect(rerunWithReaders(graph, { ...none, whole: [TEMPLATE] }, tests, shell)).toEqual({ full: false, tests: [CALLS, OTHER, UNHELD].sort(), unheld: [] });
+    expect(rerunWithReaders(graph, { ...none, whole: [TEMPLATE] }, tests, { ...shell, referencing: (literal: string) => (literal === 'release.yml' ? [] : named[literal] ?? []) })).toEqual({ full: false, tests: [CALLS, OTHER, UNHELD].sort(), unheld: [] });
+    expect(rerunWithReaders(graph, lines('tests/lib/helpers.ts', [1, 1]), tests, shell)).toEqual({ full: false, tests: [LOADS], unheld: [] });
+    expect(rerunWithReaders(graph, { ...none, whole: ['charts/instance/nobody-reads.yaml'] }, tests, { ...shell, referencing: () => [] })).toEqual({ full: false, tests: [], unheld: [] });
+  });
+
+  it('runs again, for a changed live suite, only the tier test files that read every live suite, never the rest', () => {
+    const named: Record<string, string[]> = { "'-live.ts'": [LOADS, 'tests/lib/gates.ts'], 'release-live.ts': [OTHER, 'package.json'], 'tests/release-live.ts': [OTHER, 'package.json'] };
+    const shell = { referencing: (literal: string) => named[literal] ?? [], read: () => '', importers: () => [CALLS] };
+    expect(rerunWithReaders(graph, lines('tests/release-live.ts', [3, 3]), tests, shell)).toEqual({ full: false, tests: [LOADS], unheld: [] });
   });
 
   it('runs everything when something references cannot see changed, saying what', () => {

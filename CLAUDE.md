@@ -93,10 +93,11 @@ npm run setup        # from a clean clone: binaries, packages, CDKTF bindings, t
 npm run dev:reset    # starts dev over: this computer's cluster emptied (k3s stays installed), off the mesh (Tailscale keeps you as its operator, so the next join asks no password), dev's databases, Temporal and Headscale; -- --all removes k3s too
 npm run dev          # root and its worker on this computer; this computer joins as a machine (sudo only when something the join installs is missing) and Koala installs on its k3s
 
-npm run ship         # a fresh dev stack, then every ship step on this commit, then push main; Claude runs it with --no-push at least once a day and pushes on the owner's say
-npm run gate -- <step>  # one ship step alone against the running stack, its pass kept for this commit
-npm run release      # the release gates on a shipped commit, then a signed tag; GitHub builds and publishes the image
-npm run release:check   # the release gates on any commit, without tagging
+npm run ship         # the merge lane on this commit, then push main; Claude runs it with --no-push at least once a day and pushes on the owner's say
+npm run gate -- <step>  # one ship step alone, its pass kept for this commit
+npm run soak         # the live and VM suites on this commit, on its schedule each night; the owner's alone by hand (release:check is the same)
+npm run soak:schedule  # installs the soak's nightly timer, run by the owner
+npm run release      # a signed tag on a commit that shipped and soaked (-- --commit <sha> names an older one); GitHub builds and publishes the image
 
 npm run test         # the three tiers in order, each only once the one below passes
 npm run test:unit    # typecheck and every workspace's unit tier (*.test.ts)
@@ -104,7 +105,7 @@ npm run test:integration  # every workspace's integration tier (*.integration.te
 npm run test:integration:coupled  # the same, gathering what each test file runs for the coupling rules
 npm run test:coupling   # coupler v2 over what the tiers gathered, against the list of untested functions, which only shrinks
 npm run coupling:fn -- <file>#<function> [--no-run]  # runs only the tests that reach those functions, then judges each call of theirs and what would clear a refusal
-npm run test:e2e     # the live suites ship runs, against the running dev stack
+npm run test:e2e     # the soak's live suites, against the running dev stack
 npm run test:<name>-live  # one live suite (tests/<name>-live.ts); every run records its pass or failure
 npm run test:vm-live [suite…]  # the VM suites, packed into rounds by free memory
 npm run lint
@@ -121,8 +122,8 @@ npm run deps:update -- <package>  # take a vulnerability fix that is due
 
 Single test file: `npx vitest run <path>` from its workspace. Per-workspace scripts: `npm run <script> -w <workspace>`.
 
-**The live suites.** Which ones ship runs and which the release runs are the gate lists in `tests/lib/gates.ts`. Every live suite is on
-one of them but `ovh-live`, run by hand (owner, 2026-12-13: "make it hand-run"): the other hand-run suites were archived (owner, 2026-11-20), and `docs/archive-ledger.md` says where each scenario lives now. Ship runs `v1-live` (v1 end to end in Chromium, the GPUs included)
+**The live suites.** Which ones the soak runs is its gate list in `tests/lib/gates.ts`. Every live suite is on
+it but `ovh-live`, run by hand (owner, 2026-12-13: "make it hand-run"): the other hand-run suites were archived (owner, 2026-11-20), and `docs/archive-ledger.md` says where each scenario lives now. The soak runs `v1-live` (v1 end to end in Chromium, the GPUs included)
 on this computer's GPUs. `tests/LAST-PASSED.md` shows when each last passed.
 
 ## The dev stack
@@ -326,17 +327,21 @@ Nothing has a deadline: work ends when it finishes, fails for good, or is stoppe
 
 ## Releases: every gate before what it protects
 
-Owner, 2026-10-23: "all those checks need to run before it gets to main". Plan: `~/.claude/plans/release-pipeline.md`.
-- **Ship** is how `main` is pushed: typecheck, the unit tier, lint, the integration tier, the coupling rules, then the live suites,
-  from a fresh dev stack, on a clean checkout of `main`. The mechanics checks fail whenever a check fails (owner, 2026-11-06). Claude runs it (`npx tsx tests/ship.ts --no-push`) whenever it has not passed in a day and pushes only on the owner's say (owner, 2026-12-01: "if we haven't run it in a day we need to"). Known vulnerabilities are
+Owner, 2026-10-23: "all those checks need to run before it gets to main", which now holds for a release, while main is held by the
+merge lane alone (owner, 2026-12-14: "Yeah I think that your two lane release cycle makes sense"). Plan: `~/.claude/plans/release-pipeline.md`.
+- **Two lanes.** Ship, the merge lane, protects main with the tiers and the coupling rules alone; the live and VM suites are the
+  soak, which runs unattended each night on the head of main, blocks nothing, and what it finds is fixed forward, each fix proven at
+  the cheapest layer that catches it. Claude never starts the soak or a live suite by hand.
+- **Ship** is how `main` is pushed: typecheck, the unit tier, lint, the integration tier and the coupling rules, on a clean checkout
+  of `main`. The mechanics checks fail whenever a check fails (owner, 2026-11-06). Claude runs it (`npx tsx tests/ship.ts --no-push`) whenever it has not passed in a day and pushes only on the owner's say (owner, 2026-12-01: "if we haven't run it in a day we need to"). Known vulnerabilities are
   listed, never a block (owner, 2026-11-09: "thats a guideline it shouldn't block anything").
 - **Each step runs only what a change reaches** since the nearest commit that step passed on (owner, 2026-12-13: "it just needs to
   run the tests that afect it"); a step whose last run failed, or that no ancestor passed, runs in full, and a suite runs in full
   until it keeps a proof of what it ran. A change to the repository's own configuration places only the steps that read it.
 - **A gate run carries on past a failure** and ends with every failure in one list (owner, 2026-12-13: "the tests should continue on
   fialure so that you can gather all the failures and fix them all once"); it stops early only where the rest would mean nothing.
-  The release runs the layers below the VM suites itself first, through ship's own step runner.
-- **A release** runs the VM suites and the release rehearsal on a shipped commit, then signs the tag. GitHub builds, attests and
+  The soak runs the merge lane's steps a commit has not passed itself first, through ship's own step runner.
+- **A release** is cut only from a commit that shipped and soaked completely, so what people run has passed every gate. GitHub builds, attests and
   publishes the image; nothing from GitHub runs on root, and no CI repeats ship (owner, 2026-10-24).
 - The pre-push hook refuses `main` without a ship record and a tag Koala did not sign.
 - **The rehearsal updates root from a root known to run** (owner, 2026-12-04: "I suppose that makes sense, in the same way that

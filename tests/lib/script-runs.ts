@@ -89,6 +89,27 @@ function textRuns(text: string, name: string, outer: ReadonlySet<string>, bare: 
 
 export const shellRuns = (text: string, name: string): boolean => textRuns(text, name, new Set(), true);
 
+const WRAPPERS = new Set(['sudo', 'env', 'nohup', 'exec', 'command']);
+const NPM_RUN = new Set(['run', 'run-script']);
+
+function npmCommandRuns(words: readonly string[], key: string): boolean {
+  let at = 0;
+  const skipFlags = (): void => { while (words[at]?.startsWith('-')) at += 1; };
+  while (at < words.length && (LEADERS.has(words[at]!) || ASSIGNMENT.test(words[at]!))) at += 1;
+  while (at < words.length && WRAPPERS.has(commandName(words[at]!))) {
+    at += 1;
+    skipFlags();
+  }
+  if (commandName(words[at] ?? '') !== 'npm' || !NPM_RUN.has(words[at + 1] ?? '')) return false;
+  at += 2;
+  skipFlags();
+  return words[at] === key;
+}
+
+const npmTextRuns = (text: string, key: string): boolean => commandsOf(text).some((words) => npmCommandRuns(words, key));
+
+const SHELL_FILE = /\.(sh|bats)$/;
+
 const RUNNING_CALL = /^(spawn|exec|fork|run|copy|cp|read)([A-Z]\w*)?$/;
 const CARRIERS = new Set([
   ts.SyntaxKind.TemplateSpan, ts.SyntaxKind.TemplateExpression, ts.SyntaxKind.ArrayLiteralExpression, ts.SyntaxKind.SpreadElement,
@@ -130,6 +151,25 @@ function usesRun(source: ts.SourceFile, identifier: string, seen: Set<string>): 
   const visit = (node: ts.Node): void => {
     if (runs) return;
     if (ts.isIdentifier(node) && node.text === identifier && !(ts.isVariableDeclaration(node.parent) && node.parent.name === node)) runs = reachesRun(source, node, seen);
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  return runs;
+}
+
+export function npmRuns(file: string, text: string, key: string): boolean {
+  if (SHELL_FILE.test(file)) return npmTextRuns(text, key);
+  const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
+  let runs = false;
+  const visit = (node: ts.Node): void => {
+    if (runs) return;
+    const literal = literalText(node);
+    if (literal !== undefined) {
+      const parent = node.parent;
+      const before = ts.isArrayLiteralExpression(parent) ? parent.elements[parent.elements.indexOf(node as ts.Expression) - 1] : undefined;
+      const handed = literal === key && before !== undefined && NPM_RUN.has(literalText(before) ?? '');
+      if ((handed || npmTextRuns(literal, key)) && reachesRun(source, node, new Set())) runs = true;
+    }
     ts.forEachChild(node, visit);
   };
   visit(source);

@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { argsOfStep, failedFilesDuring, scriptReaders, bookingHooks, releaseRun, readByGather, readersOf, suiteMeasuring, failedDuring, failedThrough, ranInOrder, failuresSaid, lowerFailures, passedUnchanged, scopeOfStep, scopeSaid, shortName, stepBases, stoppedBy, type GateStep, type StepPassed, type StepPlacing, type StepScope, type SuitePlacing, GATED_STEPS, vmSuiteRefusal, checksToRun, E2E_STEPS, unmetNeeds, shipPlan, shipRun, stepFailed, changedBesidesLedger, HOTFIX_STEPS, productionVulnerabilities, takeNowLines, judgeVulnerabilities, compareVersions, fixOf, waitingLines, ignoredRefusal, leaksRefusal, NO_COMMIT, nextVersion, pushedRange, onlyLedger, pushRefusal, RELEASE_SIGNERS, RELEASE_STEPS, SHIP_STEPS, checkedThrough, stillToRun, roundsOf, roundEntriesOf, roundsSaid, nextInWorld, WORLD_A, installerSigners, signerFingerprints, signingKeyProblem, TAG_SIGNATURE, tagMessage, unsignedTagRefusal } from './gates.js';
+import { newestReleasable, releaseRefusal, RUNNERS, SOAK_STEPS, soakedThrough, soakRun } from './gates.js';
+import { argsOfStep, failedFilesDuring, scriptReaders, bookingHooks, readByGather, readersOf, suiteMeasuring, failedDuring, failedThrough, ranInOrder, failuresSaid, lowerFailures, passedUnchanged, scopeOfStep, scopeSaid, shortName, stepBases, stoppedBy, type GateStep, type StepPassed, type StepPlacing, type StepScope, type SuitePlacing, GATED_STEPS, vmSuiteRefusal, checksToRun, E2E_STEPS, unmetNeeds, shipRun, stepFailed, changedBesidesLedger, HOTFIX_STEPS, productionVulnerabilities, takeNowLines, judgeVulnerabilities, compareVersions, fixOf, waitingLines, ignoredRefusal, leaksRefusal, NO_COMMIT, nextVersion, pushedRange, onlyLedger, pushRefusal, RELEASE_SIGNERS, RELEASE_STEPS, SHIP_STEPS, checkedThrough, stillToRun, roundsOf, roundEntriesOf, roundsSaid, nextInWorld, WORLD_A, installerSigners, signerFingerprints, signingKeyProblem, TAG_SIGNATURE, tagMessage, unsignedTagRefusal } from './gates.js';
 import { mergeChecked, VM_SUITES, vmStepsToRun } from './vm-rounds.js';
 import { KOALA_MACHINE_MB } from './lab-root.js';
 
@@ -83,7 +84,7 @@ describe('a checkout that has moved', () => {
 
 describe('the gates', () => {
   it('run every step through an npm script once, the rehearsal last', () => {
-    const scripts = [...SHIP_STEPS, ...RELEASE_STEPS].map((step) => step.script);
+    const scripts = GATED_STEPS.map((step) => step.script);
     expect(new Set(scripts).size).toBe(scripts.length);
     scripts.push(...HOTFIX_STEPS.map((step) => step.script));
     expect(RELEASE_STEPS.at(-1)?.script).toBe('test:release-live');
@@ -91,7 +92,7 @@ describe('the gates', () => {
     expect(scripts.filter((script) => !defined.includes(script))).toEqual([]);
   });
 
-  it('run the suites that prove the dev stack itself in ship, which starts that stack fresh, and keep the release for suites that build a world of their own', () => {
+  it('run the suites that prove the dev stack itself first in the soak, which starts that stack fresh, apart from the VM suites that build a world of their own', () => {
     const shipped = E2E_STEPS.map((step) => step.script);
     const released = RELEASE_STEPS.map((step) => step.script);
     for (const devSuite of ['test:odoo-release-live']) {
@@ -101,31 +102,31 @@ describe('the gates', () => {
   });
 
   it('prove a chat reading its attachment through the engine worker at the integration layer, rather than in a live suite of its own', () => {
-    expect([...SHIP_STEPS, ...RELEASE_STEPS].map((step) => step.script)).not.toContain('test:files-live');
+    expect(GATED_STEPS.map((step) => step.script)).not.toContain('test:files-live');
   });
 
   it('prove the GPUs once, in v1-live, which deploys on them through the browser, rather than again in a suite of their own', () => {
-    expect(SHIP_STEPS.map((step) => step.script)).toContain('test:v1-live');
-    expect([...SHIP_STEPS, ...RELEASE_STEPS].map((step) => step.script)).not.toContain('test:gpu-live');
+    expect(SOAK_STEPS.map((step) => step.script)).toContain('test:v1-live');
+    expect(GATED_STEPS.map((step) => step.script)).not.toContain('test:gpu-live');
   });
 
   it('run the Odoo release flow once, with what was made in the live app brought into git, rather than the whole flow twice', () => {
-    const scripts = [...SHIP_STEPS, ...RELEASE_STEPS].map((step) => step.script);
+    const scripts = GATED_STEPS.map((step) => step.script);
     expect(scripts.filter((script) => script.startsWith('test:odoo-'))).toEqual(['test:odoo-release-live']);
   });
 
   it('prove an app\'s generated sign-in against the real app at the container layer, rather than in a live suite of its own', () => {
-    expect([...SHIP_STEPS, ...RELEASE_STEPS].map((step) => step.script)).not.toContain('test:app-sign-in-live');
+    expect(GATED_STEPS.map((step) => step.script)).not.toContain('test:app-sign-in-live');
     expect(existsSync(new URL('../../apps/backend/src/activities/hermes-sign-in.container.test.ts', import.meta.url))).toBe(true);
   });
 
   it('prove root\'s mail server signs what it sends and refuses to relay at the container layer, rather than in a live suite of its own', () => {
-    expect([...SHIP_STEPS, ...RELEASE_STEPS].map((step) => step.script)).not.toContain('test:mail-live');
+    expect(GATED_STEPS.map((step) => step.script)).not.toContain('test:mail-live');
     expect(existsSync(new URL('../../apps/backend/src/platform/services/MailService.container.test.ts', import.meta.url))).toBe(true);
   });
 
-  it('hold OVHcloud\'s real Public Cloud to its fake\'s contract by hand alone, never in ship, the release or the dependency layer', () => {
-    expect([...SHIP_STEPS, ...RELEASE_STEPS].map((step) => step.script)).not.toContain('test:ovh-live');
+  it('hold OVHcloud\'s real Public Cloud to its fake\'s contract by hand alone, never in ship, the soak or the dependency layer', () => {
+    expect(GATED_STEPS.map((step) => step.script)).not.toContain('test:ovh-live');
     expect(existsSync(new URL('../ovh-live.ts', import.meta.url))).toBe(true);
     expect(existsSync(new URL('../../apps/backend/src/infrastructure/services/backup/OvhObjectStorage.dependency.test.ts', import.meta.url))).toBe(false);
   });
@@ -147,15 +148,16 @@ describe('the gates', () => {
     expect(readFileSync(new URL('../../scripts/setup.sh', import.meta.url), 'utf8')).toContain('bash scripts/setup-binaries.sh');
   });
 
-  it('prove v1 end to end before main', () => {
-    expect(SHIP_STEPS.map((step) => step.script)).toContain('test:v1-live');
+  it('prove v1 end to end in the soak, before a release is cut, and not before main', () => {
+    expect(SOAK_STEPS.map((step) => step.script)).toContain('test:v1-live');
+    expect(SHIP_STEPS.map((step) => step.script)).not.toContain('test:v1-live');
   });
 
-  it('leave no shared model occupying a GPU while no ship suite declares needing one, and run the Odoo story on a scripted model', () => {
-    expect(unmetNeeds(SHIP_STEPS)).toBeUndefined();
-    expect(SHIP_STEPS.filter((step) => step.needs?.includes('model'))).toEqual([]);
-    expect(SHIP_STEPS.filter((step) => step.provides?.includes('model'))).toEqual([]);
-    expect(SHIP_STEPS.find((step) => step.script === 'test:odoo-release-live')?.needs).toBeUndefined();
+  it('leave no shared model occupying a GPU while no soak suite declares needing one, and run the Odoo story on a scripted model', () => {
+    expect(unmetNeeds(SOAK_STEPS)).toBeUndefined();
+    expect(SOAK_STEPS.filter((step) => step.needs?.includes('model'))).toEqual([]);
+    expect(SOAK_STEPS.filter((step) => step.provides?.includes('model'))).toEqual([]);
+    expect(SOAK_STEPS.find((step) => step.script === 'test:odoo-release-live')?.needs).toBeUndefined();
   });
 
   it('refuse a run in which a step comes before what provides what it needs, naming both', () => {
@@ -275,14 +277,24 @@ describe('checking a release before tagging it', () => {
     expect(checkedThrough({ parent: { commit: 'a', checked: [passed('test:restore-live')] }, onlyLedgerSinceParent: false })).toEqual([]);
   });
 
-  it('runs the layers below the VM suites itself first, the steps ship runs before its live suites, so one command gives every failure', () => {
+  it('soaks a commit by first running the merge lane\'s steps it has not passed, then the live suites, then the VM suites, so one command gives every failure', () => {
     const lowerScripts = ['setup:binaries', 'test:unit', 'lint', 'test:integration:coupled', 'test:coupling'];
-    expect(releaseRun([]).lower.map((step) => step.script)).toEqual(lowerScripts);
-    expect(releaseRun([]).vm.map((step) => step.script)).toEqual(RELEASE_STEPS.map((step) => step.script));
-    const run = releaseRun([passed('lint'), passed('test:unit'), passed('test:mesh-live')]);
+    expect(soakRun([]).lower.map((step) => step.script)).toEqual(lowerScripts);
+    expect(soakRun([]).live).toEqual(E2E_STEPS);
+    expect(soakRun([]).vm).toEqual(RELEASE_STEPS);
+    const run = soakRun([passed('lint'), passed('test:unit'), passed('test:mesh-live'), passed('test:v1-live')]);
     expect(run.lower.map((step) => step.script)).toEqual(['setup:binaries', 'test:integration:coupled', 'test:coupling']);
+    expect(run.live.map((step) => step.script)).not.toContain('test:v1-live');
     expect(run.vm.map((step) => step.script)).not.toContain('test:mesh-live');
-    expect(SHIP_STEPS.filter((step) => lowerScripts.includes(step.script))).toEqual(releaseRun([]).lower);
+    expect(soakRun([]).lower).toEqual(SHIP_STEPS);
+  });
+
+  it('counts a soak for this commit, or for its parent when only the ledger moved', () => {
+    const soaked = { at: '2026-12-15T01:00:00.000Z', steps: [] };
+    expect(soakedThrough({ record: { commit: 'b', soaked }, onlyLedgerSinceParent: false })).toEqual(soaked);
+    expect(soakedThrough({ parent: { commit: 'a', soaked }, onlyLedgerSinceParent: true })).toEqual(soaked);
+    expect(soakedThrough({ parent: { commit: 'a', soaked }, onlyLedgerSinceParent: false })).toBeUndefined();
+    expect(soakedThrough({ record: { commit: 'b', shipped }, onlyLedgerSinceParent: false })).toBeUndefined();
   });
 
   it('keeps each step\'s pass with what it ran, and its failure until it passes, for ship and the release alike', () => {
@@ -430,21 +442,10 @@ describe('which ship steps a run takes', () => {
 });
 
 describe('the order ship runs its steps in', () => {
-  const tier = (script: string) => ({ name: script, script });
-  const live = E2E_STEPS.slice(0, 2);
-
-  it('runs the tiers, which need no dev stack, before it builds a fresh one for the live suites', () => {
-    const steps = [live[0]!, tier('test:unit'), live[1]!, tier('test:coupling')];
-    expect(shipPlan(steps, undefined)).toEqual({ tiers: [steps[1], steps[3]], live, freshStack: true });
-  });
-
-  it('builds no dev stack when every live suite passed on this commit already', () => {
-    expect(shipPlan([tier('test:unit')], undefined)).toEqual({ tiers: [tier('test:unit')], live: [], freshStack: false });
-  });
-
-  it('runs one step named alone against the dev stack that is running, without building a fresh one', () => {
-    expect(shipPlan([live[0]!], live[0]!.script)).toEqual({ tiers: [], live: [live[0]], freshStack: false });
-    expect(shipPlan([tier('test:unit')], 'unit')).toEqual({ tiers: [tier('test:unit')], live: [], freshStack: false });
+  it('leaves the soak no live suite to run, and so no dev stack to build, once every live suite passed on this commit', () => {
+    const passed = E2E_STEPS.map((step) => ({ name: step.name, script: step.script, minutes: 1 }));
+    expect(soakRun(passed).live).toEqual([]);
+    expect(soakRun(passed.slice(1)).live).toEqual([E2E_STEPS[0]]);
   });
 
   it('says a step that fails is this commit\'s test step, apart from provisioning the dev stack', () => {
@@ -456,13 +457,14 @@ describe('the order ship runs its steps in', () => {
       { name: 'lint', script: 'lint', at: 'x', why: [] },
       { name: 'v1 in a browser', script: 'test:v1-live', at: 'x', why: ['tests/v1-live.ts: the wizard never offered vLLM', 'its run is kept in tests/.vm-logs/v1'] },
     ];
-    expect(failuresSaid(failed)).toBe([
+    expect(failuresSaid(failed, 'this commit ships')).toBe([
       '2 steps failed; each is still to pass before this commit ships:',
       '  ✗ lint (npm run lint): see its output above',
       '  ✗ v1 in a browser (npm run test:v1-live):',
       '      tests/v1-live.ts: the wizard never offered vLLM',
       '      its run is kept in tests/.vm-logs/v1',
     ].join('\n'));
+    expect(failuresSaid(failed.slice(1), 'this commit soaks')).toMatch(/^1 step failed; each is still to pass before this commit soaks:\n/);
   });
 
   it('runs every step after one fails, and none after one whose failure leaves the rest meaningless', () => {
@@ -498,10 +500,48 @@ describe('the order ship runs its steps in', () => {
     expect(stoppedBy(binaries)).toBe('the pinned binaries, fetched and checked failed, and every later step runs the pinned binaries it fetches, so the run stops here');
   });
 
-  it('counts every ship step either a tier or a live suite, the live suites last', () => {
-    const plan = shipPlan(SHIP_STEPS, undefined);
-    expect([...plan.tiers, ...plan.live]).toEqual(SHIP_STEPS);
-    expect(plan.live).toEqual(E2E_STEPS);
+  it('run the soak through one runner, which the release check names too', () => {
+    const scripts = (JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')) as { scripts: Record<string, string> }).scripts;
+    expect(scripts.soak).toBe('tsx tests/soak.ts');
+    expect(scripts['release:check']).toBe('npm run soak');
+    expect(scripts['soak:schedule']).toBe('bash scripts/soak-schedule.sh install');
+    expect(RUNNERS).toEqual(expect.arrayContaining(['tests/ship.ts', 'tests/soak.ts', 'tests/release.ts']));
+  });
+
+  it('keeps main to the merge lane, the tiers and the coupling rules alone, and puts every live and VM suite in the soak, the live suites first', () => {
+    expect(SHIP_STEPS.map((step) => step.script)).toEqual(['setup:binaries', 'test:unit', 'lint', 'test:integration:coupled', 'test:coupling']);
+    expect(SOAK_STEPS).toEqual([...E2E_STEPS, ...RELEASE_STEPS]);
+    expect(SOAK_STEPS.every((step) => /^test:.+-live$/.test(step.script))).toBe(true);
+    expect(GATED_STEPS).toEqual([...SHIP_STEPS, ...SOAK_STEPS]);
+  });
+});
+
+describe('what a release is cut from', () => {
+  const soaked = { at: '2026-12-15T01:00:00.000Z', steps: [] };
+  const commit = 'c'.repeat(40);
+  const newest = 'e'.repeat(40);
+
+  it('signs a commit that shipped and soaked, or a ledger-only commit on top of one', () => {
+    expect(releaseRefusal(commit, { record: { commit, shipped, soaked }, onlyLedgerSinceParent: false }, undefined)).toBeUndefined();
+    expect(releaseRefusal(commit, { parent: { commit: 'a', shipped, soaked }, onlyLedgerSinceParent: true }, undefined)).toBeUndefined();
+  });
+
+  it('refuses a commit that has not shipped or has not soaked, naming the newest commit on main that did both and how to release it', () => {
+    expect(releaseRefusal(commit, { record: { commit, shipped }, onlyLedgerSinceParent: false }, newest))
+      .toBe(`${commit.slice(0, 12)} has not soaked, and a release is cut only from a commit that passed ship and the soak. The newest commit on main that did both is ${newest.slice(0, 12)}: npm run release -- --commit ${newest}`);
+    expect(releaseRefusal(commit, { record: { commit, soaked }, onlyLedgerSinceParent: false }, newest)).toMatch(/^c{12} has not shipped, and a release/);
+    expect(releaseRefusal(commit, { onlyLedgerSinceParent: false }, undefined))
+      .toBe(`${commit.slice(0, 12)} has not shipped or soaked, and a release is cut only from a commit that passed ship and the soak. No commit on main has done both yet; the soak runs each night on the head of main`);
+  });
+
+  it('is the newest of main\'s commits, newest first, whose own record shipped and soaked', () => {
+    expect(newestReleasable([
+      { commit: 'x', record: { commit: 'x', shipped } },
+      { commit: 'y' },
+      { commit: 'z', record: { commit: 'z', shipped, soaked } },
+      { commit: 'w', record: { commit: 'w', shipped, soaked } },
+    ])).toBe('z');
+    expect(newestReleasable([{ commit: 'x', record: { commit: 'x', soaked } }])).toBeUndefined();
   });
 });
 
@@ -518,7 +558,7 @@ describe('which mechanics checks a run takes', () => {
   });
 
   it('refuses a check ship does not run, naming the ones it does', () => {
-    expect(checksToRun(all, [], ['d'])).toEqual({ refused: 'ship runs no check d; its checks are a, b, c' });
+    expect(checksToRun(all, [], ['d'])).toEqual({ refused: 'the soak runs no check d; its checks are a, b, c' });
   });
 });
 
@@ -570,7 +610,7 @@ describe('a VM suite, the top layer, starting only once every layer below it pas
 
 describe('the commit each step\'s pass is measured from', () => {
   const step = (script: string, over: Partial<StepPassed> = {}): StepPassed => ({ name: script, script, minutes: 1, ...over });
-  const steps = SHIP_STEPS.filter((one) => ['test:integration:coupled', 'test:v1-live', 'test:browser-live'].includes(one.script));
+  const steps = GATED_STEPS.filter((one) => ['test:integration:coupled', 'test:v1-live', 'test:browser-live'].includes(one.script));
 
   it('is, for each step on its own, the nearest ancestor on which that step passed, in full or by what reached it', () => {
     const ancestors = [

@@ -47,6 +47,30 @@ describe('the guard every Bash and file tool call passes through, holding the ow
     expect(bash('npm run lint | tail -5 && git commit -m x').why).toMatch(/exit code/);
   });
 
+  it('refuses starting the soak or any live or VM suite by hand, which run on the soak\'s schedule, pointing to the merge lane', () => {
+    for (const command of [
+      'npm run soak',
+      'cd /home/luno/Code/koala-soak && npm run soak > soak.log 2>&1',
+      'npm run release:check',
+      'npm run test:vm-live mesh routing',
+      'npm run test:v1-live',
+      'COUPLING_LIVE=1 npm run --silent test:browser-live -- --keep',
+      'npm run test:e2e',
+      'npx tsx tests/release.ts --check',
+      'npx tsx tests/soak.ts',
+      'npx tsx tests/mesh-live.ts',
+    ]) {
+      expect(bash(command).refused, command).toBe(true);
+    }
+    expect(bash('npm run soak').why).toMatch(/schedule.*npm run ship.*own terminal/s);
+  });
+
+  it('lets the merge lane, the release, the soak\'s installer and the live suites\' own tier tests through', () => {
+    for (const command of ['npm run ship -- --no-push', 'npm run gate -- unit', 'npm run release -- --no-push', 'npm run soak:schedule', 'npx vitest run ../../tests/lib/gates.test.ts', 'grep -n "npm run soak" CLAUDE.md']) {
+      expect(bash(command).refused, command).toBe(false);
+    }
+  });
+
   it('lets everyday commands and file reads through untouched', () => {
     for (const command of ['npm run lint', 'git status --short', 'kill 1234', 'grep -n timeout tests/plan.md', 'npm run lint > lint.log 2>&1; echo "lint $?"', 'tail -5 log.txt', 'cat apps/backend/package.json', 'git log --oneline -3']) {
       expect(bash(command).refused, command).toBe(false);

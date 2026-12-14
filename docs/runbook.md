@@ -128,8 +128,10 @@ Any server running AlmaLinux 10 with SELinux enforcing, from any provider, that 
 
 ## 3. Releasing and moving root onto a release
 
-On the dev box: `npm run release:check` (every release step, in rounds), then `npm run ship`, push `main`, then
-`npm run release`. It signs the tag, pushes it, waits for GitHub's Release workflow and checks the published image.
+On the dev box: `npm run ship`, push `main`; the soak (`npm run soak`, installed to run each night at 01:00 by
+`npm run soak:schedule`) runs every live and VM suite on the head of main. `npm run release` cuts a release only from a commit
+that shipped and soaked, naming the newest one when the head has not (`npm run release -- --commit <sha>`). It signs the tag,
+pushes it, waits for GitHub's Release workflow and checks the published image.
 The OVHcloud contract (`npm run test:ovh-live`) is no release step: run it by hand when an instance's backups into OVHcloud
 change. It reads `OVH_CONTRACT_APPLICATION_KEY`, `OVH_CONTRACT_APPLICATION_SECRET`, `OVH_CONTRACT_CONSUMER_KEY` and
 `OVH_CONTRACT_SUBSIDIARY` from the environment it runs in, and refuses naming those missing.

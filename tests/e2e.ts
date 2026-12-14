@@ -12,7 +12,7 @@ async function main(): Promise<void> {
   const commit = git(REPO, ['rev-parse', 'HEAD']);
   const started = Date.now();
   const ran = runSteps(REPO, commit, E2E_STEPS, e2eEnv());
-  if (ran.failed.length > 0) throw new Error(failuresSaid(ran.failed));
+  if (ran.failed.length > 0) throw new Error(failuresSaid(ran.failed, 'this commit soaks'));
   console.log(`\n✓ the e2e tier: ${ran.passed.length} suites in ${minutesSince(started)} min against the dev stack`);
 }
 
