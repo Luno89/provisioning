@@ -1055,6 +1055,10 @@
   {
    "at": "2026-12-04T18:04:33.726Z",
    "why": "every test that runs one of Koala's scripts > runs it through shell-trace, so its lines count as covered: expected [ Array(1) ] to deeply equal []"
+  },
+  {
+   "at": "2026-12-14T08:53:38.771Z",
+   "why": "every test that runs one of Koala's scripts > runs it through shell-trace, so its lines count as covered: expected [ …(3) ] to deeply equal []"
   }
  ],
  "tests/lib/pins.integration.test.ts": [
