@@ -16,7 +16,7 @@ import { ResizeDiskActivity } from './ResizeDiskActivity.js';
 import { SyncConfigActivity } from './SyncConfigActivity.js';
 import { PushOpenWebUiSettingsActivity } from './PushOpenWebUiSettingsActivity.js';
 import { failureOf } from '@koala/engine-core/failures';
-import { previousLogs, VerifyGpuRuntimeActivity } from './VerifyGpuRuntimeActivity.js';
+import { VerifyGpuRuntimeActivity } from './VerifyGpuRuntimeActivity.js';
 import { handedReach } from './handed-reach.js';
 import { clusterActivities, type ClusterSetup } from '../worker-cluster.js';
 
@@ -47,7 +47,7 @@ beforeEach(() => {
   access.kubeconfigOf.mockImplementation(async (target) => `/clusters/kubeconfig-${(target as Reach).kind}`);
   access.kubectl.mockImplementation(async (target, args) => {
     said.push({ reach: target as Reach, args });
-    if (args.includes('deployments,statefulsets,daemonsets,replicasets,jobs,pods')) return JSON.stringify({ items: [{ kind: 'Deployment', metadata: { name: 'open-webui', generation: 1 }, spec: { replicas: 0 }, status: { observedGeneration: 1 } }] });
+    if (args.includes('deployments,statefulsets,daemonsets,replicasets,jobs,pods,events')) return JSON.stringify({ items: [{ kind: 'Deployment', metadata: { name: 'open-webui', generation: 1 }, spec: { replicas: 0 }, status: { observedGeneration: 1 } }] });
     return args.includes('services,endpointslices.discovery.k8s.io') ? JSON.stringify({ items: [] }) : '';
   });
   access.helm.mockResolvedValue('');
@@ -89,7 +89,7 @@ describe('checking a workload', () => {
     access.kubectl.mockResolvedValueOnce(listed([service('shop', { app: 'shop' }), slice('shop', true), service('outside'), service('metrics', { app: 'shop' }), slice('metrics', undefined)]));
     const read = await CheckWorkloadActivity({ name: 'shop', namespace: 'shop-1a2b3c', clusterId: 'machine-desk', reach: DESK }, { access });
     expect(read.health).toBe('healthy');
-    expect(access.kubectl).toHaveBeenCalledWith(DESK, ['get', 'deployments,statefulsets,daemonsets,replicasets,jobs,pods', '-n', 'shop-1a2b3c', '-o', 'json']);
+    expect(access.kubectl).toHaveBeenCalledWith(DESK, ['get', 'deployments,statefulsets,daemonsets,replicasets,jobs,pods,events', '-n', 'shop-1a2b3c', '-o', 'json']);
     expect(access.kubectl).toHaveBeenCalledWith(DESK, ['get', 'services,endpointslices.discovery.k8s.io', '-n', 'shop-1a2b3c', '-o', 'json']);
   });
 
@@ -130,10 +130,29 @@ describe('checking a workload', () => {
       return CheckWorkloadActivity({ name: 'shop', clusterId: 'machine-desk', reach: DESK, tries }, { access });
     };
     const first = await check(4);
-    expect(first).toMatchObject({ health: 'starting', reason: 'deployment/shop has 0 of 1 available; shop-2-a crashed 1 of 3 tries' });
+    expect(first).toMatchObject({ health: 'starting', reason: 'deployment/shop has 0 of 1 available; shop-2-a crashed 1 of 3 tries\nshop-2-a waits in CrashLoopBackOff; it last ended with exit code 1' });
     const second = await check(5, first.tries);
     expect(second.health).toBe('starting');
-    expect(await check(6, second.tries)).toEqual({ health: 'unhealthy', reason: 'shop-2-a: CrashLoopBackOff, on 3 tries' });
+    expect(await check(6, second.tries)).toEqual({ health: 'unhealthy', reason: 'shop-2-a: CrashLoopBackOff, on 3 tries\nshop-2-a last ended with exit code 1' });
+  });
+
+  it('says under what the app waits on why its pod is not available, with its newest warnings and the end of the log it wrote before it last ended, each line in the deploy log', async () => {
+    const log = join(mkdtempSync(join(tmpdir(), 'why-')), 'deploy.log');
+    const down = { ...shop, status: { ...shop.status, availableReplicas: 0 } };
+    const crashed = { kind: 'Pod', metadata: { name: 'shop-2-a', namespace: 'shop-1a2b3c', ownerReferences: [{ kind: 'ReplicaSet', name: 'shop-2' }] }, status: { phase: 'Running', containerStatuses: [{ name: 'odoo', ready: false, restartCount: 1, state: { waiting: { reason: 'CrashLoopBackOff', message: 'back-off 10s restarting failed container=odoo' } }, lastState: { terminated: { exitCode: 1, reason: 'Error', finishedAt: '2026-12-05T12:00:00Z' } } }] } };
+    const warned = { kind: 'Event', metadata: { name: 'shop-2-a.1', namespace: 'shop-1a2b3c' }, type: 'Warning', reason: 'BackOff', message: 'Back-off restarting failed container odoo', involvedObject: { kind: 'Pod', name: 'shop-2-a' }, lastTimestamp: '2026-12-05T12:00:01Z' };
+    access.kubectl.mockImplementation(async (_target, args) => (args[0] === 'logs' ? 'psycopg2.OperationalError: could not connect to server\n' : listed([down, set('shop-2', '2'), crashed, warned])));
+    const read = await CheckWorkloadActivity({ name: 'shop', namespace: 'shop-1a2b3c', clusterId: 'machine-desk', reach: DESK, logFile: log }, { access });
+    const why = [
+      'deployment/shop has 0 of 1 available; shop-2-a crashed 1 of 3 tries',
+      'shop-2-a waits in CrashLoopBackOff: back-off 10s restarting failed container=odoo; it last ended with exit code 1 (Error)',
+      'the end of its log before it last ended:',
+      'psycopg2.OperationalError: could not connect to server',
+      'shop-2-a was warned: BackOff: Back-off restarting failed container odoo',
+    ];
+    expect(read).toMatchObject({ health: 'starting', reason: why.join('\n') });
+    expect(access.kubectl).toHaveBeenCalledWith(DESK, ['logs', 'shop-2-a', '-n', 'shop-1a2b3c', '-c', 'odoo', '--previous', '--tail', '20']);
+    expect(readFileSync(log, 'utf8')).toBe(`[deploy] waiting: ${why[0]}\n${why.slice(1).map((line) => `[deploy] ${line}\n`).join('')}`);
   });
 
   it('writes what the app waits on to its deploy log when it changes, and not again while it stays the same', async () => {
@@ -225,7 +244,7 @@ describe('readying a machine\'s GPUs', () => {
   it('fails with what to do once the plugin\'s pod has crashed on three tries, and watches only the nodes, the plugin, its pods and their events', async () => {
     const cluster = machine([node(0), plugin(1, 1, 0), crashing(6)], [node(0), plugin(1, 1, 0), crashing(7)], [node(0), plugin(1, 1, 0), crashing(8)], [node(0), plugin(1, 1, 0), crashing(9)]);
     await expect(VerifyGpuRuntimeActivity({ clusterId: 'machine-desk', reach: DESK, vendor: 'nvidia', resource: 'nvidia.com/gpu', count:1, machine: 'desk' }, { access }))
-      .rejects.toThrow(/^the NVIDIA device plugin cannot run on desk: .*CrashLoopBackOff.*on 3 tries.*\. Run the command from My Machines again on it, which offers to install NVIDIA's CDI support \(the NVIDIA Container Toolkit\), restart k3s there once it is installed, then deploy again\.\nnvidia-device-plugin-daemonset-x waits in CrashLoopBackOff: back-off restarting failed container$/);
+      .rejects.toThrow(/^the NVIDIA device plugin cannot run on desk: .*CrashLoopBackOff.*on 3 tries.*\. What Koala could read of it is below\.\nnvidia-device-plugin-daemonset-x waits in CrashLoopBackOff: back-off restarting failed container$/);
     expect(cluster.listed.sort()).toEqual([
       '/api/v1/namespaces/kube-system/events?fieldSelector=involvedObject.kind%3DPod',
       '/api/v1/namespaces/kube-system/pods?labelSelector=name%3Dnvidia-device-plugin-ds',
@@ -277,13 +296,19 @@ describe('readying a machine\'s GPUs', () => {
       expect(read).toEqual([]);
     });
 
-    it('reads the log a container wrote before it last ended once for each time it ended, however often its pod changes in between', async () => {
-      const asked: string[][] = [];
-      const logOf = previousLogs({ kubectl: async (args) => { asked.push([...args]); return `try ${asked.length}`; } }, 'kube-system');
-      expect(await logOf({ pod: POD, container: 'amdgpu-dp-cntr', restarts: 1 })).toBe('\nthe end of its log before it last ended:\ntry 1');
-      expect(await logOf({ pod: POD, container: 'amdgpu-dp-cntr', restarts: 1 })).toBe('\nthe end of its log before it last ended:\ntry 1');
-      expect(await logOf({ pod: POD, container: 'amdgpu-dp-cntr', restarts: 2 })).toBe('\nthe end of its log before it last ended:\ntry 2');
-      expect(asked).toEqual([1, 2].map(() => ['logs', POD, '-n', 'kube-system', '-c', 'amdgpu-dp-cntr', '--previous', '--tail', '20']));
+    it('says the plugin itself crashed, with its log, when it panics at start as it did on the owner\'s machine, never blaming the driver', async () => {
+      const crashed = (restarts: number) => amdPod(false, { ...backOff(restarts), ...ended({ exitCode: 2, reason: 'Error' }) });
+      withLogs([[amdNode(0), amdPlugin(0), crashed(1)], [amdNode(0), amdPlugin(0), crashed(3)]], async () => [
+        'panic: runtime error: invalid memory address or nil pointer dereference',
+        '[signal SIGSEGV: segmentation violation code=0x1 addr=0x0 pc=0x5b6d2e]',
+        'goroutine 1 [running]:',
+        'github.com/fsnotify/fsnotify.(*Watcher).Close(0x0)',
+        '\t/go/pkg/mod/github.com/fsnotify/fsnotify@v1.4.9/inotify.go:94 +0x2e',
+      ].join('\n'));
+      const failed = await VerifyGpuRuntimeActivity({ clusterId: 'machine-desk', reach: DESK, vendor: 'amd', resource: 'amd.com/gpu-ai-pro-r9700', count: 1, machine: 'desk' }, { access }).then(() => undefined, (err: unknown) => err);
+      const told = (failed as Error).message.split('\n');
+      expect(told[0]).toBe(`the AMD device plugin cannot run on desk: ${POD}: CrashLoopBackOff, on 3 tries. The AMD device plugin itself crashed: its log, below, ends in a Go panic, a fault of the plugin and not of the driver. The panic names inotify: desk may have used up its inotify instances, and raising fs.inotify.max_user_instances there (sysctl) then deploying again may let it start.`);
+      expect(told.slice(2)).toEqual(['the end of its log before it last ended:', 'panic: runtime error: invalid memory address or nil pointer dereference', '[signal SIGSEGV: segmentation violation code=0x1 addr=0x0 pc=0x5b6d2e]', 'goroutine 1 [running]:', 'github.com/fsnotify/fsnotify.(*Watcher).Close(0x0)', '\t/go/pkg/mod/github.com/fsnotify/fsnotify@v1.4.9/inotify.go:94 +0x2e']);
     });
 
     it('shows the end of the log a crashed container wrote before it last ended, and fails with it on the third try', async () => {
@@ -330,7 +355,7 @@ describe('readying a machine\'s GPUs', () => {
       ], async () => 'never asked');
       const failed = await VerifyGpuRuntimeActivity({ clusterId: 'machine-desk', reach: DESK, vendor: 'amd', resource: 'amd.com/gpu-ai-pro-r9700', count: 1, machine: 'desk' }, { access }).then(() => undefined, (err: unknown) => err);
       expect((failed as Error).message).toBe([
-        `the AMD device plugin cannot run on desk: ${POD}: ImagePullBackOff, its image docker.io/rocm/k8s-device-plugin:1.31.0.6 could not be pulled: Back-off pulling image "docker.io/rocm/k8s-device-plugin:1.31.0.6". Restart k3s on it once the AMD kernel driver is loaded.`,
+        `the AMD device plugin cannot run on desk: ${POD}: ImagePullBackOff, its image docker.io/rocm/k8s-device-plugin:1.31.0.6 could not be pulled: Back-off pulling image "docker.io/rocm/k8s-device-plugin:1.31.0.6". Koala could not pull the plugin's pinned image docker.io/rocm/k8s-device-plugin:1.31.0.6 from docker.io: check that desk reaches docker.io, then deploy again.`,
         `${POD} was warned: Failed: Error: ImagePullBackOff; Failed: Failed to pull image "docker.io/rocm/k8s-device-plugin:1.31.0.6": rpc error: code = NotFound desc = failed to pull and unpack image "docker.io/rocm/k8s-device-plugin:1.31.0.6": not found`,
       ].join('\n'));
     });

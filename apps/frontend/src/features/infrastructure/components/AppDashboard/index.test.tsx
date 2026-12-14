@@ -128,6 +128,27 @@ describe('a failed deployment', () => {
     setup(deployment({ status: 'running' }), 'general');
     expect(useInitialLogs).toHaveBeenCalledWith(expect.anything(), false);
   });
+
+  it('shows why it failed in full, the reasons Koala read from its pods and the end of their log included, above the end of the deploy log', () => {
+    const failure = [
+      'the AMD device plugin cannot run on desk: amdgpu-x: CrashLoopBackOff, on 3 tries. The AMD device plugin itself crashed: its log, below, ends in a Go panic, a fault of the plugin and not of the driver.',
+      'amdgpu-x last ended with exit code 2 (Error)',
+      'the end of its log before it last ended:',
+      'panic: runtime error: invalid memory address or nil pointer dereference',
+    ].join('\n');
+    useInitialLogs.mockReturnValue({ data: { content: '[gpus] the AMD device plugin is not running its new spec yet' } } as never);
+    setup(deployment({ status: 'failed', failure }), 'general');
+    expect(screen.getByTestId('deploy-failure').textContent).toBe(failure);
+  });
+});
+
+describe('a deployed app that is not running', () => {
+  it('shows why as Koala read it from its pods, and sends nobody to kubectl for it', () => {
+    const healthReason = 'odoo-1-a: CrashLoopBackOff, on 3 tries\nodoo-1-a last ended with exit code 1 (Error)\nthe end of its log before it last ended:\npsycopg2.OperationalError: could not connect to server';
+    setup(deployment({ status: 'unhealthy', healthReason }), 'general');
+    expect(document.body.textContent).toContain('psycopg2.OperationalError: could not connect to server');
+    expect(document.body.textContent).not.toContain('kubectl');
+  });
 });
 
 describe('an app\'s sign-in', () => {

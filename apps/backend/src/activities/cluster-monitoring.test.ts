@@ -129,7 +129,7 @@ describe('waiting for the monitoring to run', () => {
     await installClusterMonitoring(steps, { physicalName: 'shop-box', reach: DESK }, { report: (line) => told.push(line) });
     const watched = steps.rollout.listed.map((path) => path.split('/namespaces/')[1]?.split('/')[0]);
     expect(new Set(watched)).toEqual(new Set(['monitoring', 'traefik']));
-    expect(told).toContain('the monitoring of shop-box waits: deployment/blackbox-exporter has 0 of 1 available');
+    expect(told).toContain('the monitoring of shop-box waits: deployment/blackbox-exporter has 0 of 1 available\nblackbox-exporter-1-a waits in ContainerCreating');
     expect(steps.infra.deploy.mock.calls.map(([name]) => name)).toEqual(['shop-box', 'shop-box-observability']);
   });
 

@@ -1,6 +1,6 @@
 import { ApplicationFailure } from '@temporalio/common';
 import { Hopeless, until, type Judged, type Source } from '@koala/engine-core/until';
-import { informers, rolledOut, rolloutAcross, rolloutOfOne, stuckHook, workloadResources, type CrashTries, type Item, type Listed, type Rollout } from '@koala/provision';
+import { informers, podsWhy, previousLogs, rolledOut, rolloutAcross, rolloutOfOne, stuckHook, withWhy, workloadResources, type CrashTries, type Item, type Listed, type Resource, type Rollout } from '@koala/provision';
 import type { ClusterAccess, ExecuteOptions, Target } from '../infrastructure/index.js';
 import type { ClusterSteps } from './cluster-steps.js';
 
@@ -27,7 +27,13 @@ export interface RolloutWatched extends Watched {
 
 const UNWATCHED = 'what it made could not be watched';
 
-const resourcesOf = (namespaces: readonly string[]) => namespaces.flatMap((namespace) => workloadResources(namespace, ''));
+const resourcesOf = (namespaces: readonly string[]): Resource[] => namespaces.flatMap((namespace) => [
+  ...workloadResources(namespace, ''),
+  { kind: 'Event', path: `/api/v1/namespaces/${encodeURIComponent(namespace)}/events`, fieldSelector: 'involvedObject.kind=Pod' },
+]);
+
+const explained = <T>(line: string, why: string | Promise<string>, then: (told: string) => T): T | Promise<T> =>
+  (typeof why === 'string' ? then(withWhy(line, why)) : why.then((more) => then(withWhy(line, more))));
 
 function byNamespace(listed: Listed): Listed[] {
   const lists = new Map<string, Item[]>();
@@ -74,17 +80,22 @@ export async function applyWatched(
   const applying: Promise<Applied> = steps.infra.deploy(stack, { ...options, signal: stop.signal })
     .then(() => ({ done: true as const }), (failed: unknown) => ({ failed }));
   const cluster = steps.access.chartCluster(watched.reach);
+  const logOf = previousLogs(cluster);
   let stuck: string | undefined;
-  const judge = (seen: Applying): Judged<true> => {
+  const judge = (seen: Applying): Judged<true> | Promise<Judged<true>> => {
     if (seen.applied && 'failed' in seen.applied) throw seen.applied.failed;
     if (seen.applied) return { done: true };
     if (seen.unwatched) return { waiting: `what ${watched.what} made could not be watched while it applies: ${seen.unwatched}` };
     if (!seen.listed) return { waiting: '' };
     const lists = byNamespace(seen.listed);
     const rollout = rolloutAcross(lists, tries);
-    stuck = lists.map((listed) => stuckHook(listed, since, tries)).find((reason) => reason !== undefined)
+    const found = lists.map((listed) => stuckHook(listed, since, tries)).find((reason) => reason !== undefined)
       ?? (rollout.state === 'hopeless' ? rollout.reason : undefined);
-    return stuck ? { hopeless: stuck } : { waiting: '' };
+    if (!found) return { waiting: '' };
+    return explained(found, podsWhy(seen.listed.items, found, logOf), (told): Judged<true> => {
+      stuck = told;
+      return { hopeless: told };
+    });
   };
   try {
     await until(`what ${watched.what} made`, whileApplying(informers(cluster, resourcesOf(watched.namespaces)), applying), judge, (line) => {
@@ -103,18 +114,22 @@ export async function applyWatched(
 export async function untilRolledOut(steps: Watching, watched: RolloutWatched): Promise<void> {
   const tries: CrashTries = {};
   let refused: string | undefined;
-  const judge = (listed: Listed): Judged<true> => {
+  const cluster = steps.access.chartCluster(watched.reach);
+  const logOf = previousLogs(cluster);
+  const judge = (listed: Listed): Judged<true> | Promise<Judged<true>> => {
     watched.beat?.(watched.workload ?? watched.what);
     const rollout: Rollout = watched.workload ? rolloutOfOne(listed, watched.workload, tries) : rolloutAcross(byNamespace(listed), tries, { none: 'done' });
     if (rollout.state === 'done') return { done: true };
     if (rollout.state === 'hopeless') {
-      refused = rollout.reason;
-      return { hopeless: rollout.reason };
+      return explained(rollout.reason, podsWhy(listed.items, rollout.reason, logOf, watched.workload), (told): Judged<true> => {
+        refused = told;
+        return { hopeless: told };
+      });
     }
-    return { waiting: `${watched.what} waits: ${rollout.waiting}` };
+    return explained(`${watched.what} waits: ${rollout.waiting}`, podsWhy(listed.items, rollout.waiting, logOf, watched.workload), (told): Judged<true> => ({ waiting: told }));
   };
   try {
-    await rolledOut(steps.access.chartCluster(watched.reach), UNWATCHED, resourcesOf(watched.namespaces), judge, (line) => watched.log?.(line));
+    await rolledOut(cluster, UNWATCHED, resourcesOf(watched.namespaces), judge, (line) => watched.log?.(line));
   } catch (err) {
     if (!(err instanceof Hopeless)) throw err;
     throw new CannotRollOut(watched.what, refused ?? err.message);

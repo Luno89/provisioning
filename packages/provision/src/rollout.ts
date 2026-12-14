@@ -200,6 +200,12 @@ export function rolloutOfOne(listed: unknown, workload: string, tries: CrashTrie
   return decided([look(itemsOf(listed), options, (item) => item.kind?.toLowerCase() === kind?.toLowerCase() && item.metadata?.name === name)], tries);
 }
 
+export function podsOfWorkload(listed: readonly unknown[], workload: string): unknown[] {
+  const items = itemsOf({ items: listed });
+  const [kind, name] = workload.split('/');
+  return currentPods(items, items.filter((item) => WORKLOADS.has(item.kind ?? '') && item.kind?.toLowerCase() === kind?.toLowerCase() && item.metadata?.name === name));
+}
+
 export function rolloutAcross(lists: readonly unknown[], tries: CrashTries, options: RolloutOptions = {}): Rollout {
   return decided(lists.map((listed) => look(itemsOf(listed), options)), tries);
 }

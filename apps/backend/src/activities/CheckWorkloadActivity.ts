@@ -1,6 +1,6 @@
 import fs from 'node:fs/promises';
 import { failureOf, ignore } from '@koala/engine-core/failures';
-import { ROLLOUT_KINDS, rolloutOf, type CrashTries, type WorkloadHealth } from '@koala/provision';
+import { podsWhy, previousLogs, ROLLOUT_KINDS, rolloutOf, withWhy, type CrashTries, type WorkloadHealth } from '@koala/provision';
 import { namespaceOf, SERVING_KINDS, servingOf, type Reach } from '../infrastructure/index.js';
 import type { ClusterSteps } from './cluster-steps.js';
 import { handedReach } from './handed-reach.js';
@@ -25,12 +25,12 @@ export interface CheckWorkloadResult {
 export async function CheckWorkloadActivity(args: CheckWorkloadArgs, steps: Pick<ClusterSteps, 'access'>): Promise<CheckWorkloadResult> {
   const reach = handedReach(args);
   const waiting = async (health: 'starting' | 'unknown', reason: string): Promise<CheckWorkloadResult> => {
-    if (args.logFile && reason !== args.told) await fs.appendFile(args.logFile, `[deploy] waiting: ${reason}\n`).catch(ignore('the log only shows progress, and the wait goes on without it'));
+    if (args.logFile && reason !== args.told) await fs.appendFile(args.logFile, `waiting: ${reason}`.split('\n').map((line) => `[deploy] ${line}\n`).join('')).catch(ignore('the log only shows progress, and the wait goes on without it'));
     return { health, reason };
   };
   let listed: unknown;
   try {
-    listed = JSON.parse(await steps.access.kubectl(reach, ['get', ROLLOUT_KINDS, '-n', namespaceOf(args), '-o', 'json']));
+    listed = JSON.parse(await steps.access.kubectl(reach, ['get', `${ROLLOUT_KINDS},events`, '-n', namespaceOf(args), '-o', 'json']));
   } catch (err) {
     const failure = failureOf(err);
     if (failure.kind === 'final') return { health: 'unhealthy', reason: `the workload could not be read: ${failure.reason}` };
@@ -38,8 +38,13 @@ export async function CheckWorkloadActivity(args: CheckWorkloadArgs, steps: Pick
   }
   const tries: CrashTries = { ...args.tries };
   const rollout = rolloutOf(listed, tries);
-  if (rollout.state === 'hopeless') return { health: 'unhealthy', reason: rollout.reason };
-  if (rollout.state === 'rolling') return { ...(await waiting('starting', rollout.waiting)), tries };
+  if (rollout.state !== 'done') {
+    const told = rollout.state === 'hopeless' ? rollout.reason : rollout.waiting;
+    const items = (listed as { items?: unknown[] } | null)?.items ?? [];
+    const why = withWhy(told, await podsWhy(items, told, previousLogs({ kubectl: (more) => steps.access.kubectl(reach, more) })));
+    if (rollout.state === 'hopeless') return { health: 'unhealthy', reason: why };
+    return { ...(await waiting('starting', why)), tries };
+  }
   let services: unknown;
   try {
     services = JSON.parse(await steps.access.kubectl(reach, ['get', SERVING_KINDS, '-n', namespaceOf(args), '-o', 'json']));

@@ -112,8 +112,49 @@ describe('a machine\'s GPUs, readied', () => {
     expect(gpuPluginState({ vendor: 'nvidia', resource: 'nvidia.com/gpu', count: 2 }, 2, { state: 'rolling', waiting: 'daemonset/nvidia-device-plugin-daemonset has 0 of 1 updated' }, 'desk'))
       .toEqual({ state: 'waiting', reason: 'the NVIDIA device plugin is not running its new spec yet: daemonset/nvidia-device-plugin-daemonset has 0 of 1 updated' });
     expect(gpuPluginState({ vendor: 'nvidia', resource: 'nvidia.com/gpu', count: 2 }, 0, { state: 'done' }, 'desk')).toEqual({ state: 'waiting', reason: 'the node advertises 0 of the 2 NVIDIA GPUs asked for so far, as nvidia.com/gpu' });
-    expect(gpuPluginState({ vendor: 'nvidia', resource: 'nvidia.com/gpu', count: 2 }, 2, { state: 'hopeless', reason: 'its container keeps crashing' }, 'desk'))
-      .toEqual({ state: 'failed', reason: 'the NVIDIA device plugin cannot run on desk: its container keeps crashing. Run the command from My Machines again on it, which offers to install NVIDIA\'s CDI support (the NVIDIA Container Toolkit), restart k3s there once it is installed, then deploy again.' });
+    expect(gpuPluginState({ vendor: 'nvidia', resource: 'nvidia.com/gpu', count: 2 }, 2, { state: 'hopeless', reason: 'failed to get sandbox runtime: no runtime for "nvidia" is configured' }, 'desk'))
+      .toEqual({ state: 'failed', reason: 'the NVIDIA device plugin cannot run on desk: failed to get sandbox runtime: no runtime for "nvidia" is configured. Run the command from My Machines again on it, which offers to install NVIDIA\'s CDI support (the NVIDIA Container Toolkit), restart k3s there once it is installed, then deploy again.' });
+  });
+
+  describe('what it says to do when the plugin cannot run, which follows what stopped it', () => {
+    const amd = { vendor: 'amd' as const, resource: 'amd.com/gpu', count: 1 };
+    const nvidia = { vendor: 'nvidia' as const, resource: 'nvidia.com/gpu', count: 1 };
+    const crashed = (reason = 'p: CrashLoopBackOff, on 3 tries') => ({ state: 'hopeless' as const, reason });
+    const failing = (want: typeof amd | typeof nvidia, why: string, pods: unknown[] = [], reason?: string) => {
+      const state = gpuPluginState(want, 0, crashed(reason), 'desk', why, pods);
+      return state.state === 'failed' ? state.reason.split('\n')[0] : state.state;
+    };
+    const pulling = (image: string) => [{ metadata: { name: 'p' }, status: { containerStatuses: [{ name: 'plugin', image, state: { waiting: { reason: 'ImagePullBackOff', message: 'Back-off pulling image' } } }] } }];
+    const LOG = 'p waits in CrashLoopBackOff; it last ended with exit code 2 (Error)\nthe end of its log before it last ended:\n';
+
+    it('says the pinned image could not be pulled, and from where', () => {
+      expect(failing(amd, '', pulling('docker.io/rocm/k8s-device-plugin:1.31.0.6'), 'p: ImagePullBackOff'))
+        .toBe('the AMD device plugin cannot run on desk: p: ImagePullBackOff. Koala could not pull the plugin\'s pinned image docker.io/rocm/k8s-device-plugin:1.31.0.6 from docker.io: check that desk reaches docker.io, then deploy again.');
+      expect(failing(nvidia, '', pulling('nvcr.io/nvidia/k8s-device-plugin:v0.17.0'), 'p: ErrImagePull')).toMatch(/pinned image nvcr\.io\/nvidia\/k8s-device-plugin:v0\.17\.0 from nvcr\.io: check that desk reaches nvcr\.io/);
+      expect(failing(amd, '', pulling('rocm/k8s-device-plugin:1.31.0.6'), 'p: ErrImagePull')).toMatch(/pinned image rocm\/k8s-device-plugin:1\.31\.0\.6 from docker\.io:/);
+    });
+
+    it('gives the driver\'s advice only when a device of the driver\'s is missing', () => {
+      expect(failing(amd, 'p waits in CrashLoopBackOff; it last ended with exit code 128 (StartError): error mounting "/dev/kfd": no such file or directory'))
+        .toBe('the AMD device plugin cannot run on desk: p: CrashLoopBackOff, on 3 tries. Restart k3s on it once the AMD kernel driver is loaded.');
+      expect(failing(amd, 'p was warned: FailedMount: hostPath /dev/dri is not a directory')).toMatch(/AMD kernel driver is loaded\.$/);
+      expect(failing(nvidia, `${LOG}E1214 failed to initialize NVML: ERROR_LIBRARY_NOT_FOUND`)).toMatch(/install NVIDIA's CDI support .* then deploy again\.$/);
+    });
+
+    it('says the plugin itself crashed when its log ends in a Go panic, naming inotify when the panic does, and never gives the driver\'s advice', () => {
+      const panic = `${LOG}panic: runtime error: invalid memory address or nil pointer dereference\n[signal SIGSEGV: segmentation violation code=0x1 addr=0x0 pc=0x4f2a]\ngoroutine 1 [running]:\ngithub.com/fsnotify/fsnotify.(*Watcher).Close(0x0)\n\t/go/pkg/mod/github.com/fsnotify/fsnotify@v1.4.9/inotify.go:94 +0x1c\nmain.main()\n\t/go/src/k8s-device-plugin/cmd/main.go:71 +0x3a0 /dev/kfd`;
+      expect(failing(amd, panic)).toBe('the AMD device plugin cannot run on desk: p: CrashLoopBackOff, on 3 tries. The AMD device plugin itself crashed: its log, below, ends in a Go panic, a fault of the plugin and not of the driver. The panic names inotify: desk may have used up its inotify instances, and raising fs.inotify.max_user_instances there (sysctl) then deploying again may let it start.');
+      expect(failing(nvidia, `${LOG}panic: assignment to entry in nil map\ngoroutine 7 [running]:`)).toBe('the NVIDIA device plugin cannot run on desk: p: CrashLoopBackOff, on 3 tries. The NVIDIA device plugin itself crashed: its log, below, ends in a Go panic, a fault of the plugin and not of the driver.');
+    });
+
+    it('points at the log a crash left when nothing else says why', () => {
+      expect(failing(amd, `${LOG}F1214 flag provided but not defined: -pulse`)).toBe('the AMD device plugin cannot run on desk: p: CrashLoopBackOff, on 3 tries. The AMD device plugin itself crashed: the end of its log, below, says why.');
+    });
+
+    it('gives no advice it has no ground for, saying only what it could read', () => {
+      expect(failing(nvidia, 'p waits in CrashLoopBackOff: back-off restarting failed container')).toBe('the NVIDIA device plugin cannot run on desk: p: CrashLoopBackOff, on 3 tries. What Koala could read of it is below.');
+      expect(failing(nvidia, '')).toBe('the NVIDIA device plugin cannot run on desk: p: CrashLoopBackOff, on 3 tries.');
+    });
   });
 
   it('says under its waiting or failing line why the plugin\'s pod is not available', () => {
