@@ -44,7 +44,7 @@ spec:
               value: /var/lib/postgresql/data/pgdata
           readinessProbe:
             exec:
-              command: [pg_isready, -U, temporal]
+              command: [pg_isready, -h, 127.0.0.1, -U, temporal]
             periodSeconds: 10
             timeoutSeconds: 10
           volumeMounts:

@@ -1,5 +1,5 @@
 import { createServer, type Server } from 'node:http';
-import { existsSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { CommandFailed, composeCommand, localCommands } from '@koala/provision';
@@ -83,6 +83,18 @@ describe('npm run root-services, the entry dev and the host start root\'s servic
 
     const again = terminal();
     expect(await rootServices(['--compose', COMPOSE, 'mongo'], { places, env: withMongo, terminal: again }), again.shown()).toBe(true);
+  });
+
+  it('starts Temporal\'s schema only once its Postgres answers over the network, never while Postgres\'s first boot sets up on its socket alone', async () => {
+    const { places, folder, down } = await rootServicesWorld();
+    made.push(down);
+    const slowSetup = join(folder, 'slow-setup.sh');
+    writeFileSync(slowSetup, 'sleep 25\n');
+    const slow = join(folder, 'postgres-slow-setup.yml');
+    writeFileSync(slow, `services:\n  postgresql:\n    volumes:\n      - ${slowSetup}:/docker-entrypoint-initdb.d/slow-setup.sh:ro,z\n`);
+
+    const shown = terminal();
+    expect(await rootServices(['--compose', COMPOSE, 'temporal'], { places: { ...places, temporal: { ...places.temporal, files: [...places.temporal.files, slow] } }, env, terminal: shown }), shown.shown()).toBe(true);
   });
 
   it('refuses to start anything without a compose program, saying what it takes', async () => {
