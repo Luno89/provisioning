@@ -23,6 +23,25 @@ describe('whether a shell file runs a script, by the lines that execute it', () 
     expect(shellRuns('for step in packages.sh units.sh; do\n  bash "$HERE/$step"\ndone\n', 'units.sh')).toBe(true);
   });
 
+  it('takes a script as run inside a command substitution within quotes, as an assignment\'s value', () => {
+    expect(shellRuns('  SYSTEM="$(bash "${HERE}/almalinux.sh" /etc/os-release 2>&1)" || die "$SYSTEM"\n', 'almalinux.sh')).toBe(true);
+    expect(shellRuns('  renamed="$(bash "$ROOT_TLS_SH" .env 2>&1)" || die "$renamed"\n', 'almalinux.sh')).toBe(false);
+    expect(shellRuns('  echo "the system is $(uname -r), see almalinux.sh"\n', 'almalinux.sh')).toBe(false);
+  });
+
+  it('takes a TypeScript or JavaScript file as run by npx tsx, tsx or node, past their flags', () => {
+    expect(shellRuns('  COMPOSE_ENV="$COMPOSE_ENV" npx tsx scripts/root-node/dns.ts setup || die "no DNS"\n', 'dns.ts')).toBe(true);
+    expect(shellRuns('npm ci --ignore-scripts && node scripts/fix-dnd-kit-hoisting.js\n', 'fix-dnd-kit-hoisting.js')).toBe(true);
+    expect(shellRuns('node --import tsx src/index.ts\n', 'src/index.ts')).toBe(true);
+    expect(shellRuns('  node -e \'console.log(1)\' dns.ts\n', 'seed-all.ts')).toBe(false);
+  });
+
+  it('takes a compose file as run when docker compose is given it', () => {
+    expect(shellRuns('  docker compose -f docker-compose.mail.yml up -d\n', 'docker-compose.mail.yml')).toBe(true);
+    expect(shellRuns('  docker compose --file "$HERE/docker-compose.caddy.yml" up -d\n', 'docker-compose.caddy.yml')).toBe(true);
+    expect(shellRuns('  docker compose -f docker-compose.mail.yml up -d\n', 'docker-compose.caddy.yml')).toBe(false);
+  });
+
   it('does not take a script whose name only ends the same as another\'s as run', () => {
     expect(shellRuns('bash "$HERE/self-update.sh"\n', 'update.sh')).toBe(false);
   });
