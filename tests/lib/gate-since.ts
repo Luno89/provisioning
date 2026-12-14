@@ -1,46 +1,14 @@
-import { existsSync, readFileSync, realpathSync } from 'node:fs';
-import { join, relative } from 'node:path';
-import ts from 'typescript';
 import { proofStore } from '../coupling/artifacts.js';
+import { importsOf, referencingIn } from './imports.js';
 import { proofsIn } from '../coupling/proof-store.js';
 import type { KeptProof } from '../coupling/proofs.js';
 import { changeBetween } from '../coupling/impact.js';
 import { plannedRerun } from '../coupling/rerun.js';
 import { codeCommitOf, git, readRecord } from './gate-runs.js';
-import { isWhole, RELEASE_STEPS, scopeOfStep, SHIP_STEPS, stepBases, suiteFileOf, type Ancestor, type GateStep, type StepPlacing, type StepScope, type SuitePlacing } from './gates.js';
+import { isWhole, RELEASE_STEPS, scopeOfStep, scriptReaders, SHELL_SCRIPT, SHIP_STEPS, stepBases, suiteFileOf, type Ancestor, type GateStep, type StepPlacing, type StepScope, type SuitePlacing } from './gates.js';
 
 export type TierPlanner = (base: string, failed: readonly string[]) => NonNullable<StepPlacing['tiers']>;
 
-const TESTS_CONFIG = 'tests/tsconfig.json';
-
-function compilerOptionsOf(repo: string): ts.CompilerOptions {
-  const file = join(repo, TESTS_CONFIG);
-  if (!existsSync(file)) throw new Error(`${TESTS_CONFIG} is not in ${repo}, so what a suite imports cannot be resolved`);
-  const parsed = ts.getParsedCommandLineOfConfigFile(file, {}, { ...ts.sys, onUnRecoverableConfigFileDiagnostic: (diagnostic) => { throw new Error(ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n')); } });
-  if (!parsed) throw new Error(`${TESTS_CONFIG} could not be read`);
-  return parsed.options;
-}
-
-export function importsOf(repo: string, entry: string): string[] {
-  const options = compilerOptionsOf(repo);
-  const root = realpathSync(repo);
-  const reached = new Set<string>();
-  const waiting = [entry];
-  for (let file = waiting.pop(); file !== undefined; file = waiting.pop()) {
-    if (reached.has(file)) continue;
-    reached.add(file);
-    const at = join(root, file);
-    const found = ts.preProcessFile(readFileSync(at, 'utf8'), true, true);
-    for (const imported of found.importedFiles) {
-      const resolved = ts.resolveModuleName(imported.fileName, at, options, ts.sys).resolvedModule?.resolvedFileName;
-      if (resolved === undefined || resolved.endsWith('.d.ts')) continue;
-      const path = relative(root, realpathSync(resolved));
-      if (path.startsWith('..') || path.includes('node_modules/')) continue;
-      if (!reached.has(path)) waiting.push(path);
-    }
-  }
-  return [...reached].sort();
-}
 
 function ancestorsOf(repo: string, commit: string): Ancestor[] {
   return git(repo, ['rev-list', commit]).split('\n').filter((line) => line && line !== commit).map((ancestor) => ({ commit: ancestor, record: readRecord(repo, ancestor) }));
@@ -80,6 +48,9 @@ function planned(repo: string, commit: string, steps: readonly GateStep[], tierP
     if (!blobsSince.has(base)) blobsSince.set(base, blobsAt(repo, base));
     return blobsSince.get(base)!;
   };
+  const referencing = referencingIn(repo);
+  const readersOfScripts = (paths: readonly string[]): Record<string, readonly string[]> =>
+    Object.fromEntries(paths.filter((path) => SHELL_SCRIPT.test(path)).map((path) => [path, scriptReaders(path, referencing).readers]));
   const scopes: Record<string, StepScope> = {};
   for (const step of steps) {
     const found = bases[step.script]!;
@@ -91,7 +62,8 @@ function planned(repo: string, commit: string, steps: readonly GateStep[], tierP
     const file = suiteFileOf(step.script);
     const suite: SuitePlacing | undefined = file === undefined ? undefined : { imports: importsOf(repo, file), proof: proofAt(file, proofs, blobs(base.commit), base.commit) };
     const tiers = tierPlan && step.script === GATHERING_SCRIPT ? tierPlan(base.commit, base.failedFiles ?? []) : undefined;
-    scopes[step.script] = scopeOfStep(step, { base, changed: changed(base.commit), ...(tiers ? { tiers } : {}), ...(suite ? { suite } : {}) });
+    const paths = changed(base.commit);
+    scopes[step.script] = scopeOfStep(step, { base, changed: paths, shellReaders: readersOfScripts(paths), ...(tiers ? { tiers } : {}), ...(suite ? { suite } : {}) });
   }
   return scopes;
 }

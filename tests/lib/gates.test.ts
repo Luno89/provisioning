@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { argsOfStep, failedFilesDuring,bookingHooks, releaseRun, readByGather, readersOf, suiteMeasuring, failedDuring, failedThrough, ranInOrder, failuresSaid, lowerFailures, passedUnchanged, scopeOfStep, scopeSaid, shortName, stepBases, stoppedBy, type GateStep, type StepPassed, type StepPlacing, type StepScope, type SuitePlacing, GATED_STEPS, vmSuiteRefusal, checksToRun, E2E_STEPS, unmetNeeds, shipPlan, shipRun, stepFailed, changedBesidesLedger, HOTFIX_STEPS, productionVulnerabilities, takeNowLines, judgeVulnerabilities, compareVersions, fixOf, waitingLines, ignoredRefusal, leaksRefusal, NO_COMMIT, nextVersion, pushedRange, onlyLedger, pushRefusal, RELEASE_SIGNERS, RELEASE_STEPS, SHIP_STEPS, checkedThrough, stillToRun, roundsOf, roundEntriesOf, roundsSaid, nextInWorld, WORLD_A, installerSigners, signerFingerprints, signingKeyProblem, TAG_SIGNATURE, tagMessage, unsignedTagRefusal } from './gates.js';
+import { argsOfStep, failedFilesDuring, scriptReaders, bookingHooks, releaseRun, readByGather, readersOf, suiteMeasuring, failedDuring, failedThrough, ranInOrder, failuresSaid, lowerFailures, passedUnchanged, scopeOfStep, scopeSaid, shortName, stepBases, stoppedBy, type GateStep, type StepPassed, type StepPlacing, type StepScope, type SuitePlacing, GATED_STEPS, vmSuiteRefusal, checksToRun, E2E_STEPS, unmetNeeds, shipPlan, shipRun, stepFailed, changedBesidesLedger, HOTFIX_STEPS, productionVulnerabilities, takeNowLines, judgeVulnerabilities, compareVersions, fixOf, waitingLines, ignoredRefusal, leaksRefusal, NO_COMMIT, nextVersion, pushedRange, onlyLedger, pushRefusal, RELEASE_SIGNERS, RELEASE_STEPS, SHIP_STEPS, checkedThrough, stillToRun, roundsOf, roundEntriesOf, roundsSaid, nextInWorld, WORLD_A, installerSigners, signerFingerprints, signingKeyProblem, TAG_SIGNATURE, tagMessage, unsignedTagRefusal } from './gates.js';
 import { mergeChecked, VM_SUITES, vmStepsToRun } from './vm-rounds.js';
 import { KOALA_MACHINE_MB } from './lab-root.js';
 
@@ -681,6 +681,32 @@ describe('what each step runs, from the commit its own pass is measured from', (
 
   it('hands the coupler\'s plan for the gather only the changed paths the gather reads', () => {
     expect(readByGather(['.gitleaksignore', 'apps/backend/eslint.config.js', '.githooks/pre-push', 'apps/backend/src/platform/store.ts', '.vscode/settings.json'])).toEqual(['.githooks/pre-push', 'apps/backend/src/platform/store.ts']);
+  });
+
+  it('follows a changed shell script to every file that runs it, through the scripts that run it, leaving out notes', () => {
+    const named: Record<string, string[]> = {
+      'root-ready.sh': ['scripts/root-node/root-ready.sh', 'scripts/root-node/update.sh', 'scripts/root-node/tests/root-ready.bats', 'docs/runbook.md'],
+      'update.sh': ['scripts/root-node/update.sh', 'tests/lib/lab-root.ts', 'apps/backend/src/root/update.ts', 'scripts/root-node/root-ready.sh'],
+    };
+    expect(scriptReaders('scripts/root-node/root-ready.sh', (literal) => named[literal] ?? [])).toEqual({
+      scripts: ['scripts/root-node/root-ready.sh', 'scripts/root-node/update.sh'],
+      readers: ['apps/backend/src/root/update.ts', 'scripts/root-node/tests/root-ready.bats', 'tests/lib/lab-root.ts'],
+    });
+  });
+
+  it('runs a suite for a changed shell script only when a file it imports, or code its proof ran, or a file no proof can place runs the script', () => {
+    const SCRIPT = 'scripts/root-node/root-ready.sh';
+    const withReaders = (readers: string[]) => (step: GateStep) => scopeOfStep(step, { ...placing(step, [SCRIPT], undefined), shellReaders: { [SCRIPT]: readers } });
+    const v1 = GATED_STEPS.find((step) => step.script === 'test:v1-live')!;
+    const browser = GATED_STEPS.find((step) => step.script === 'test:browser-live')!;
+    expect(withReaders(['scripts/root-node/tests/root-ready.bats', 'tests/lib/lab-root.ts', 'apps/backend/src/a.integration.test.ts'])(v1)).toEqual(nothing);
+    expect(withReaders(['scripts/root-node/tests/root-ready.bats', 'tests/lib/lab-root.ts'])(browser)).toEqual(nothing);
+    expect(withReaders(['tests/lib/v1-helper.ts'])(v1)).toEqual({ ran: 'full', because: `${SCRIPT}, which tests/lib/v1-helper.ts runs, changed` });
+    expect(withReaders(['apps/backend/src/platform/store.ts'])(v1)).toEqual({ ran: 'full', because: `${SCRIPT}, which apps/backend/src/platform/store.ts runs, changed` });
+    expect(withReaders(['apps/backend/src/files/upload.ts'])(v1)).toEqual(nothing);
+    expect(withReaders(['apps/backend/src/files/upload.ts'])(browser)).toEqual({ ran: 'full', because: `${SCRIPT}, which apps/backend/src/files/upload.ts runs, changed, and it keeps no proof of what it runs` });
+    expect(withReaders(['charts/koala/templates/job.yaml'])(v1)).toEqual({ ran: 'full', because: `${SCRIPT}, which charts/koala/templates/job.yaml runs, changed, a file no proof places` });
+    expect(withReaders([])(v1)).toEqual({ ran: 'full', because: `${SCRIPT}, which no file runs, changed` });
   });
 
   it('runs a suite in full when a file it ran on the full ship changed, naming the file', () => {

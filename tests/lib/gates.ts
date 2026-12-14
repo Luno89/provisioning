@@ -130,6 +130,7 @@ export interface StepPlacing {
   changed: readonly string[];
   tiers?: { full: true; because: string } | { full: false; files: number; of: number };
   suite?: SuitePlacing;
+  shellReaders?: Readonly<Record<string, readonly string[]>>;
 }
 
 const CODE_FILE = /\.(ts|tsx|mts|mjs|js|cjs)$/;
@@ -156,9 +157,45 @@ const readBy = (script: string, path: string): boolean => readersOf(path)?.inclu
 
 export const readByGather = (paths: readonly string[]): string[] => paths.filter((path) => readBy(GATHER_SCRIPT, path));
 
-function suiteReachedBy(path: string, suite: SuitePlacing, since: string): string | undefined {
+export const SHELL_SCRIPT = /^scripts\/.*\.sh$/;
+
+const basenameOf = (path: string): string => path.slice(path.lastIndexOf('/') + 1);
+
+export function scriptReaders(script: string, referencing: (literal: string) => readonly string[]): { scripts: string[]; readers: string[] } {
+  const scripts = [script];
+  const readers = new Set<string>();
+  for (let at = 0; at < scripts.length; at += 1) {
+    for (const file of referencing(basenameOf(scripts[at]!))) {
+      if (file.endsWith('.md')) continue;
+      if (SHELL_SCRIPT.test(file)) {
+        if (!scripts.includes(file)) scripts.push(file);
+      } else {
+        readers.add(file);
+      }
+    }
+  }
+  return { scripts: [...scripts].sort(), readers: [...readers].sort() };
+}
+
+function shellReachedBy(path: string, readers: readonly string[], suite: SuitePlacing): string | undefined {
+  if (readers.length === 0) return `${path}, which no file runs, changed`;
+  for (const reader of readers) {
+    if (suite.imports.includes(reader)) return `${path}, which ${reader} runs, changed`;
+    if (reader.startsWith('tests/') || TIER_TEST_FILE.test(reader)) continue;
+    const folder = WORKSPACE_FOLDER.exec(reader)?.[0];
+    if (!CODE_FILE.test(reader) || !folder) return `${path}, which ${reader} runs, changed, a file no proof places`;
+    if ('none' in suite.proof) return `${path}, which ${reader} runs, changed, and ${suite.proof.none}`;
+    if (suite.proof.ran.includes(reader)) return `${path}, which ${reader} runs, changed`;
+    if (!suite.proof.ran.some((ran) => ran.startsWith(folder))) return `${path}, which ${reader} runs, changed, a file no proof places`;
+  }
+  return undefined;
+}
+
+function suiteReachedBy(path: string, suite: SuitePlacing, since: string, shellReaders: Readonly<Record<string, readonly string[]>> | undefined): string | undefined {
   if (suite.imports.includes(path)) return `${path}, which it runs, changed`;
   if (RUNNERS.includes(path)) return `${path}, which runs every suite, changed`;
+  const readers = shellReaders?.[path];
+  if (SHELL_SCRIPT.test(path) && readers) return shellReachedBy(path, readers, suite);
   if (path.startsWith('tests/') || TIER_TEST_FILE.test(path)) return undefined;
   if ('none' in suite.proof) return `${path} changed, and ${suite.proof.none}`;
   if (suite.proof.ran.includes(path)) return `${path}, which it ran on ${since.slice(0, 12)}, changed`;
@@ -188,7 +225,7 @@ export function scopeOfStep(step: GateStep, placing: StepPlacing | { none: strin
   const suite = placing.suite;
   if (!suite) return { ran: 'full', because: `nothing is known of what ${shortName(step.script)} runs` };
   const placed = placing.changed.filter((path) => !LEDGER_FILES.includes(path) && !path.endsWith('.md') && readBy(step.script, path));
-  const because = placed.map((path) => suiteReachedBy(path, suite, since)).find((reason) => reason !== undefined);
+  const because = placed.map((path) => suiteReachedBy(path, suite, since, placing.shellReaders)).find((reason) => reason !== undefined);
   return because === undefined ? nothing : { ran: 'full', because };
 }
 

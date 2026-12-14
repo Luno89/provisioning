@@ -2,7 +2,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { site, unit } from './code-fixture.js';
 import { buildGraph, type Graph, type Unit } from './graph.js';
-import { filesToRerun, gatherChange, ranLine, testsReaching, testsToRerun, type Change } from './impact.js';
+import { filesToRerun, gatherChange, ranLine, rerunWithScripts, testsReaching, testsToRerun, type Change } from './impact.js';
 
 const MODULE = { start: { line: 1, column: 1 }, end: { line: 1, column: 1 }, count: 1, fn: '' };
 const fn = (name: string, from: number, to: number, count: number) => ({ start: { line: from, column: 1 }, end: { line: to, column: 2 }, count, fn: name });
@@ -48,6 +48,23 @@ describe('which tests a change can affect, found by references in the code', () 
 
   it('names the test files the code graph does not hold, which references cannot say a change reaches', () => {
     expect(testsToRerun(graph, lines(LIB, [2, 2]), tests)).toMatchObject({ unheld: [UNHELD] });
+  });
+
+  it('runs again, for a changed shell script, the tier test files that run it or a script that runs it, through code and helpers between, and the rest as before', () => {
+    const SCRIPT = 'scripts/root-node/root-ready.sh';
+    const UPDATE = 'scripts/root-node/update.sh';
+    const TEST_HELPER = 'tests/lib/lab-root.ts';
+    const named: Record<string, string[]> = {
+      'root-ready.sh': [SCRIPT, UPDATE, 'scripts/root-node/tests/root-ready.bats', OTHER, 'docs/runbook.md'],
+      'update.sh': [UPDATE, LIB, TEST_HELPER, 'scripts/root-node/tests/update.bats'],
+    };
+    const shell = { referencing: (literal: string) => named[literal] ?? [], importers: (helpers: readonly string[]) => (helpers.includes(TEST_HELPER) ? [LOADS] : []) };
+    expect(rerunWithScripts(graph, { ...none, whole: [SCRIPT] }, tests, shell)).toEqual({ full: false, tests: [CALLS, LOADS, OTHER].sort(), unheld: [] });
+    expect(rerunWithScripts(graph, { ...none, whole: [SCRIPT, LIB] }, tests, shell)).toEqual({ full: false, tests: [CALLS, LOADS, OTHER].sort(), unheld: [UNHELD] });
+    expect(rerunWithScripts(graph, { ...none, whole: ['scripts/root-node/bats-only.sh'] }, tests, { ...shell, referencing: (literal) => (literal === 'bats-only.sh' ? ['scripts/root-node/tests/bats-only.bats'] : []) })).toEqual({ full: false, tests: [], unheld: [] });
+    expect(rerunWithScripts(graph, { ...none, whole: ['scripts/lonely.sh'] }, tests, shell)).toEqual({ full: true, because: 'scripts/lonely.sh, which no test runs' });
+    expect(rerunWithScripts(graph, { ...none, whole: ['scripts/setup.sh'] }, tests, { ...shell, referencing: (literal) => (literal === 'setup.sh' ? ['package.json', 'scripts/tests/setup.bats'] : []) })).toEqual({ full: true, because: 'scripts/setup.sh, which package.json runs, a file the coupler\'s plan cannot follow' });
+    expect(rerunWithScripts(graph, { ...none, whole: ['charts/instance/values.yaml', SCRIPT] }, tests, shell)).toEqual({ full: true, because: 'charts/instance/values.yaml' });
   });
 
   it('runs everything when something references cannot see changed, saying what', () => {

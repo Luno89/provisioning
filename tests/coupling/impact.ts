@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import type { RanRange } from './collect.js';
 import type { Graph, Unit } from './graph.js';
-import { readByGather } from '../lib/gates.js';
+import { readByGather, scriptReaders, SHELL_SCRIPT } from '../lib/gates.js';
 import { changedBase, changedLinesIn, JUDGED_FROM, type LineSpan } from './v2.js';
 
 const CODE = /\.(ts|tsx|mts|mjs|js|cjs)$/;
@@ -68,7 +68,47 @@ export function testsToRerun(graph: Graph, change: Change, tests: readonly strin
   return { full: false, tests: [...picked].sort(), unheld: tests.filter((test) => !byFile.has(test)).sort() };
 }
 
-export type FilesToRerun = { full: true; because: string } | { full: false; files: string[]; of: number };
+export interface ShellReaders { referencing: (literal: string) => readonly string[]; importers: (helpers: readonly string[]) => readonly string[] }
+
+const BATS = /\.bats$/;
+
+function scriptTests(script: string, graph: Graph, tests: readonly string[], byFile: ReadonlyMap<string, Unit[]>, shell: ShellReaders): { tests: string[] } | { because: string } {
+  const { readers } = scriptReaders(script, shell.referencing);
+  if (readers.length === 0) return { because: `${script}, which no test runs` };
+  const reached = new Set<string>();
+  const helpers: string[] = [];
+  for (const reader of readers) {
+    if (BATS.test(reader)) continue;
+    if (tests.includes(reader)) reached.add(reader);
+    else if (CODE.test(reader) && byFile.has(reader)) for (const test of testsReaching(graph, byFile.get(reader)!.map((unit) => unit.id), tests)) reached.add(test);
+    else if (CODE.test(reader)) helpers.push(reader);
+    else return { because: `${script}, which ${reader} runs, a file the coupler's plan cannot follow` };
+  }
+  for (const test of shell.importers(helpers)) reached.add(test);
+  return { tests: [...reached] };
+}
+
+export function rerunWithScripts(graph: Graph, change: Change, tests: readonly string[], shell: ShellReaders): Rerun {
+  const scripts = pathsOf(change).filter((path) => SHELL_SCRIPT.test(path));
+  const rest: Change = {
+    whole: change.whole.filter((path) => !scripts.includes(path)),
+    lines: Object.fromEntries(Object.entries(change.lines).filter(([path]) => !scripts.includes(path))),
+    removedAfter: Object.fromEntries(Object.entries(change.removedAfter).filter(([path]) => !scripts.includes(path))),
+  };
+  const plan = testsToRerun(graph, rest, tests);
+  if (plan.full) return plan;
+  const byFile = new Map<string, Unit[]>();
+  for (const unit of Object.values(graph.units)) byFile.set(unit.file, [...(byFile.get(unit.file) ?? []), unit]);
+  const reached = new Set(plan.tests);
+  for (const script of scripts) {
+    const placed = scriptTests(script, graph, tests, byFile, shell);
+    if ('because' in placed) return { full: true, because: placed.because };
+    for (const test of placed.tests) reached.add(test);
+  }
+  return { ...plan, tests: [...reached].sort() };
+}
+
+export type FilesToRerun ={ full: true; because: string } | { full: false; files: string[]; of: number };
 
 export const filesToRerun = (plan: Rerun, of: number, failed: readonly string[]): FilesToRerun =>
   plan.full ? { full: true, because: `the coupler's plan runs every tier test file for ${plan.because}` } : { full: false, files: [...new Set([...plan.tests, ...plan.unheld, ...failed])].sort(), of };
