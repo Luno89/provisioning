@@ -92,6 +92,12 @@ export interface PushedGates {
 export const shippedThrough = (gates: PushedGates): Passed | undefined =>
   gates.record?.shipped ?? (gates.onlyLedgerSinceParent ? gates.parent?.shipped : undefined);
 
+export function shippedByRecord(checked: readonly StepPassed[], failed: readonly StepFailed[], at: string): { shipped: Passed } | { refused: string } {
+  const lacking = SHIP_STEPS.filter((step) => !checked.some((passed) => passed.script === step.script) || failed.some((one) => one.script === step.script));
+  if (lacking.length > 0) return { refused: `it has not passed ${lacking.map((step) => shortName(step.script)).join(', ')} on this commit; ship it from main's head, which runs what it lacks` };
+  return { shipped: { at, steps: SHIP_STEPS.map((step) => checked.find((passed) => passed.script === step.script)!) } };
+}
+
 export const soakedThrough = (gates: PushedGates): Passed | undefined =>
   gates.record?.soaked ?? (gates.onlyLedgerSinceParent ? gates.parent?.soaked : undefined);
 

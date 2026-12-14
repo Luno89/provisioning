@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { resolve } from 'node:path';
-import { argsOfStep, bookingHooks, failedThrough, HOTFIX, HOTFIX_STEPS, SHIP_STEPS, checkedThrough, failuresSaid, passedUnchanged, scopeSaid, shipRun, type GateStep, type StepBook, type StepFailed, shortName, stillToRun, ignoredRefusal, judgeVulnerabilities, leaksRefusal, shippedThrough, takeNowLines, waitingLines } from './lib/gates.js';
+import { argsOfStep, bookingHooks, shippedByRecord, failedThrough, HOTFIX, HOTFIX_STEPS, SHIP_STEPS, checkedThrough, failuresSaid, passedUnchanged, scopeSaid, shipRun, type GateStep, type StepBook, type StepFailed, shortName, stillToRun, ignoredRefusal, judgeVulnerabilities, leaksRefusal, shippedThrough, takeNowLines, waitingLines } from './lib/gates.js';
 import { shipPlanSince, tierPlannerOf } from './lib/gate-since.js';
 import { ANSWERS } from './alignment/answers.js';
 import { currentDrift } from './alignment/drift-run.js';
@@ -13,6 +13,8 @@ const PUSH = !process.argv.includes('--no-push');
 const HOTFIXING = process.argv.includes(HOTFIX);
 const stepAt = process.argv.indexOf('--step');
 const ONLY = stepAt >= 0 ? process.argv[stepAt + 1] : undefined;
+const commitAt = process.argv.indexOf('--commit');
+const NAMED = commitAt >= 0 ? process.argv[commitAt + 1] : undefined;
 
 async function main(): Promise<void> {
   if (stepAt >= 0 && (!ONLY || HOTFIXING)) throw new Error(`name one step to run: ${SHIP_STEPS.map((step) => shortName(step.script)).join(', ')}`);
@@ -20,6 +22,24 @@ async function main(): Promise<void> {
   if (branch !== 'main') throw new Error(`ship runs on main, and this checkout is on ${branch}`);
   const changed = changedNow(REPO);
   if (changed.length > 0) throw new Error(`commit or set aside what is not committed first: ${changed.join(', ')}`);
+  if (commitAt >= 0) {
+    if (!NAMED || ONLY || HOTFIXING || PUSH) throw new Error('--commit <sha> marks an earlier commit on main shipped from its own record: name the commit, with --no-push and nothing else');
+    const named = git(REPO, ['rev-parse', `${NAMED}^{commit}`]);
+    try { git(REPO, ['merge-base', '--is-ancestor', named, 'main']); } catch { throw new Error(`${named.slice(0, 12)} is not on main`); }
+    const ignoredThere = ignoredRefusal(ignoredIn(REPO, named));
+    if (ignoredThere) throw new Error(`${named.slice(0, 12)} ${ignoredThere}`);
+    const leaksThere = leaksRefusal(leaksIn(REPO, `origin/main..${named}`));
+    if (leaksThere) throw new Error(`${named.slice(0, 12)}: ${leaksThere}`);
+    const namedGates = pushedGates(REPO, named);
+    const namedRecord = readRecord(REPO, named) ?? { commit: named };
+    const had = shippedThrough(namedGates);
+    if (had) { console.log(`${named.slice(0, 12)} already shipped at ${had.at}`); return; }
+    const judged = shippedByRecord(checkedThrough(namedGates), failedThrough(namedGates), new Date().toISOString());
+    if ('refused' in judged) throw new Error(`${named.slice(0, 12)} is not shipped: ${judged.refused}`);
+    writeRecord(REPO, { ...namedRecord, shipped: judged.shipped });
+    console.log(`✓ ${named.slice(0, 12)} shipped from its own record: every step of the merge lane passed on it (${judged.shipped.steps.map((step) => `${shortName(step.script)} at ${step.at ?? 'unknown'}`).join(', ')}); nothing ran now`);
+    return;
+  }
   console.log('━━ what main carries that .gitignore lists, and Gitleaks over the commits it adds');
   const ignored = ignoredRefusal(ignoredIn(REPO, 'HEAD'));
   if (ignored) throw new Error(`main ${ignored}`);
