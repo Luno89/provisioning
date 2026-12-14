@@ -823,6 +823,10 @@
   {
    "at": "2026-12-14T05:20:15.050Z",
    "why": "failed: exited with code 1; kept in /home/luno/Code/provisioning/tests/.vm-logs/release-live-2026-12-14T04-55-29-096Z"
+  },
+  {
+   "at": "2026-12-14T12:47:39.100Z",
+   "why": "failed: exited with code 130; kept in /home/luno/Code/provisioning/tests/.vm-logs/release-live-2026-12-14T11-37-32-441Z"
   }
  ],
  "tests/root-steps/packages.container.test.ts": [
@@ -985,6 +989,10 @@
   {
    "at": "2026-12-08T14:39:24.129Z",
    "why": "exited with code 1"
+  },
+  {
+   "at": "2026-12-14T11:37:27.387Z",
+   "why": "failed: exited with code 1; kept in /home/luno/Code/provisioning/tests/.vm-logs/instance-live-2026-12-14T11-26-59-167Z"
   }
  ],
  "tests/odoo-customizations-live.ts": [
@@ -1149,6 +1157,18 @@
   {
    "at": "2026-12-14T05:20:15.051Z",
    "why": "running the join command again on the machine replaces it rather than adding another, keeping its id, and Koala stays on it: AssertionError [ERR_ASSERTION]: the first check-in did not complete: FailureTarget Failed; its logs are in /home/luno/Code/provisioning/tests/.vm-logs/release-live-2026-12-14T04-55-29-096Z/run.log"
+  }
+ ],
+ "tests/instance-live.ts#account-removed": [
+  {
+   "at": "2026-12-14T11:37:27.388Z",
+   "why": "a person who put their own Koala on their machine removes their account at root: their Koala removes them and tells root, their machine uninstalls what the join put there, and root removes the account last: Error: root's removal of the account failed: Failed to revoke Headscale node 5: HTTP 404 {\"code\":5, \"message\":\"node not found\", \"details\":[]}; its logs are in /home/luno/Code/provisioning/tests/.vm-logs/instance-live-2026-12-14T11-26-59-167Z/run.log"
+  }
+ ],
+ "tests/release-live.ts#root-ports": [
+  {
+   "at": "2026-12-14T12:47:39.101Z",
+   "why": "from the network, root answers only on SSH, HTTP, HTTPS and the two ports the lab opens itself: AssertionError [ERR_ASSERTION]: of the 38 ports root listens on or its cluster serves (22, 53, 443, 2019, 2525, 3001, 4317, 4318, 5000, 5001, 5005, 5006, 6443, 6444, 7233, 8080, 8891, 9090, 9100, 9187, 9216, 9233, 9465, 9466, 10010, 10248, 10249, 10250, 10256, 10257, 10258, 10259, 27017, 31408, 32097, 50443, 58436, 59780), root answers the instance on 22, 53, 443, 3001; its logs are in /home/luno/Code/provisioning/tests/.vm-logs/release-live-2026-12-14T11-37-32-441Z/run.log"
   }
  ]
 }
