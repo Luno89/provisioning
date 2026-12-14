@@ -1130,4 +1130,24 @@ export const DECISIONS: Decision[] = [
     ],
     reading: 'Every live suite\'s step is independent, a check whose failure leaves the world as the steps after it need, or dependent, one whose failure leaves nothing for them. An independent step that fails is recorded and the suite goes on; a dependent one ends it, naming every step it did not run. The suite ends with every failure in one list and a non-zero exit, and the ledger of failures holds each failed step under a name of its own beside the suite\'s. tests/audits/live-suites-continue.md says which each step is and why.',
   },
+  {
+    id: 'two-lanes',
+    subject: 'What protects main, and what a release is cut from',
+    terms: ['two lane', 'this cycle'],
+    words: [
+      { at: '2026-12-14T13:42', text: "we can change anything, we can't keep doing this cycle tho, we haven't added a single feature in months" },
+      { at: '2026-12-14T13:47', text: 'Yeah I think that your two lane release cycle makes sense' },
+    ],
+    reading: 'Main is protected by the merge lane alone: typecheck, the unit tier, lint and the integration tests a change reaches, in minutes. The live and VM suites are the soak lane: they run unattended on the latest main and block nothing, and what they find is fixed forward as bugs, each fix proven by a test at the cheapest layer and its own suite alone. A release is cut only from a commit on which the soak passed completely, so what people run has passed every gate. Twice-failed audits and coupling ranks are recorded and block a release, not a merge; new code no test runs is still refused at merge. This replaces "all those checks need to run before it gets to main" (2026-10-23) for main, and keeps it for releases.',
+  },
+  {
+    id: 'affected-flow-only',
+    subject: 'What a change runs, VM suites included',
+    terms: ['vm suite builder', 'affected flow'],
+    words: [
+      { at: '2026-12-14T14:03', text: 'I think we might need a vm suite builder type functionality, were each vm test knows what needs provisioned for it to run, if we\'re trying to run a small tests' },
+      { at: '2026-12-14T14:13', text: 'I think it makes sense to figure out how to do vm suite building and test graph mapping so that we only have to run the affected flow' },
+    ],
+    reading: 'A change runs only the tests that reach it, at every layer: a compiled graph of what each test read or ran, verified on every run, decides it, and each pass is kept under the hash of its inputs. Each VM test declares the world it needs, and a builder starts it from the newest kept stage of root and its machine whose inputs did not change, built and checked by the product\'s own steps. The plan is ~/.claude/plans/affected-flows.md.',
+  },
 ];
