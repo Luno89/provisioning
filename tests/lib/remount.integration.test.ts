@@ -10,7 +10,7 @@ const BUSYBOX = 'busybox:1.37';
 const made: { containers: string[]; dirs: string[] } = { containers: [], dirs: [] };
 
 afterEach(() => {
-  for (const name of made.containers.splice(0)) execFileSync('docker', ['rm', '-f', name], { stdio: 'ignore' });
+  for (const name of made.containers.splice(0)) execFileSync('docker', ['rm', '-f', '-v', name], { stdio: 'ignore' });
   for (const dir of made.dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 

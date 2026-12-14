@@ -108,7 +108,7 @@ async function clientAddresses(image: string): Promise<void> {
     assert.equal(visitor, VISITOR_IP, `the instance saw ${visitor}, not the visitor at ${VISITOR_IP}`);
     console.log(`  an instance on its owner's machine sees the visitor (${visitor}), not root's Caddy (${SUBNET}.2) nor the made-up 6.6.6.6`);
   } finally {
-    for (const name of [NAMES.visitor, NAMES.echo]) quietly(['rm', '-f', name]);
+    for (const name of [NAMES.visitor, NAMES.echo]) quietly(['rm', '-f', '-v', name]);
     await removeCaddy();
     quietly(['network', 'rm', NAMES.network]);
     rmSync(work, { recursive: true, force: true });
@@ -125,7 +125,7 @@ async function refusesToStart(image: string, what: string, beside: Started, env:
   assert.notEqual(exit, '0', `${what} ended well: ${text.slice(-400)}`);
   assert.match(text, expected, `${what} did not say why: ${text.slice(-800)}`);
   console.log(`  ${what} stopped (exit ${exit}): ${(expected.exec(text)?.[0] ?? '').slice(0, 160)}`);
-  quietly(['rm', '-f', name]);
+  quietly(['rm', '-f', '-v', name]);
 }
 
 async function temporalPlaintextRefused(stack: SplitStack, image: string): Promise<void> {
@@ -238,7 +238,7 @@ function rootNeverCallsMadeUpAddresses(steps: LiveSteps, started: () => { stack:
     } finally {
       const closing = listener;
       if (closing) await new Promise((resolveClose) => closing.close(resolveClose));
-      quietly(['rm', '-f', NAMES.root]);
+      quietly(['rm', '-f', '-v', NAMES.root]);
     }
   };
 }
@@ -284,7 +284,7 @@ async function main(): Promise<void> {
       }
     }
   } finally {
-    for (const name of containers) quietly(['rm', '-f', name]);
+    for (const name of containers) quietly(['rm', '-f', '-v', name]);
     await dropDatabases().catch((err: Error) => console.error(`  could not drop ${databases.join(', ')}: ${err.message}`));
   }
   console.log('\nhardening live — PASS');

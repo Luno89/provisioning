@@ -39,7 +39,7 @@ const exitCode = (...args: string[]): Promise<number> => new Promise((done) => {
 });
 
 afterAll(async () => {
-  await exitCode("rm", "-f", `${label}-app`, `${label}-pg`, `${label}-redis`);
+  await exitCode("rm", "-f", "-v", `${label}-app`, `${label}-pg`, `${label}-redis`);
   await exitCode("network", "rm", label);
 });
 

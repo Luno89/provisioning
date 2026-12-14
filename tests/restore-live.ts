@@ -123,7 +123,7 @@ async function teardown(): Promise<void> {
   issuerProcess?.kill('SIGTERM');
   for (const vm of rootVms) await vm.destroy().catch(() => undefined);
   if (mirror) await (await mirror).close();
-  try { run('docker', ['rm', '-f', MINIO]); } catch { /* gone */ }
+  try { run('docker', ['rm', '-f', '-v', MINIO]); } catch { /* gone */ }
   if (work) rmSync(work, { recursive: true, force: true });
 }
 
