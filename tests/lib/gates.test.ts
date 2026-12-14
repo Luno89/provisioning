@@ -683,9 +683,9 @@ describe('what each step runs, from the commit its own pass is measured from', (
     expect(readByGather(['.gitleaksignore', 'apps/backend/eslint.config.js', '.githooks/pre-push', 'apps/backend/src/platform/store.ts', '.vscode/settings.json'])).toEqual(['.githooks/pre-push', 'apps/backend/src/platform/store.ts']);
   });
 
-  it('follows a changed shell script to every file that runs it, through the scripts that run it, leaving out notes', () => {
+  it('follows a changed shell script to every file that runs it, through the scripts that run it, leaving out notes, the register and the ledgers, which only name it', () => {
     const named: Record<string, string[]> = {
-      'root-ready.sh': ['scripts/root-node/root-ready.sh', 'scripts/root-node/update.sh', 'scripts/root-node/tests/root-ready.bats', 'docs/runbook.md'],
+      'root-ready.sh': ['scripts/root-node/root-ready.sh', 'scripts/root-node/update.sh', 'scripts/root-node/tests/root-ready.bats', 'docs/runbook.md', 'tests/alignment/decisions.ts', 'tests/alignment/answers.ts', 'tests/alignment/v1-flows.ts', 'tests/test-failures.json', 'tests/last-passed.json', 'tests/LAST-PASSED.md'],
       'update.sh': ['scripts/root-node/update.sh', 'tests/lib/lab-root.ts', 'apps/backend/src/root/update.ts', 'scripts/root-node/root-ready.sh'],
     };
     expect(scriptReaders('scripts/root-node/root-ready.sh', (literal) => named[literal] ?? [])).toEqual({

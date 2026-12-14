@@ -159,14 +159,16 @@ export const readByGather = (paths: readonly string[]): string[] => paths.filter
 
 export const SHELL_SCRIPT = /^scripts\/.*\.sh$/;
 
-const basenameOf = (path: string): string => path.slice(path.lastIndexOf('/') + 1);
+const REGISTER_FILES = ['tests/alignment/decisions.ts', 'tests/alignment/answers.ts', 'tests/alignment/v1-flows.ts'];
+const NAMES_ONLY = new Set([...LEDGER_FILES, ...REGISTER_FILES]);
+const basenameOf =(path: string): string => path.slice(path.lastIndexOf('/') + 1);
 
 export function scriptReaders(script: string, referencing: (literal: string) => readonly string[]): { scripts: string[]; readers: string[] } {
   const scripts = [script];
   const readers = new Set<string>();
   for (let at = 0; at < scripts.length; at += 1) {
     for (const file of referencing(basenameOf(scripts[at]!))) {
-      if (file.endsWith('.md')) continue;
+      if (file.endsWith('.md') || NAMES_ONLY.has(file)) continue;
       if (SHELL_SCRIPT.test(file)) {
         if (!scripts.includes(file)) scripts.push(file);
       } else {
