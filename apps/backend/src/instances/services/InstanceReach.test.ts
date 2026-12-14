@@ -66,6 +66,25 @@ describe('root calling one of its people\'s instances', () => {
   });
 });
 
+describe('whether a Koala answers at its own address', () => {
+  it('asks its sign-in through root\'s own Caddy, and takes only a Koala\'s answer as one', async () => {
+    const answers: Array<() => Promise<Response>> = [
+      async () => Response.json({ url: '/api/auth/oidc/start' }),
+      async () => new Response('', { status: 404 }),
+      async () => Response.json({ hello: 'there' }),
+      async () => { throw new TypeError('fetch failed', { cause: new Error('connect ECONNREFUSED 127.0.0.1:8443') }); },
+    ];
+    const asked: unknown[][] = [];
+    const reach = new InstanceReach(production, { ...fetchers(), viaCaddy: (url, init, to) => { asked.push([url, init, to]); return answers.shift()!(); } });
+    const luno = { name: 'luno', meshIp: '100.64.0.7', url: 'https://luno.people.example' };
+    expect(await reach.answersAt(luno)).toBeUndefined();
+    expect(asked[0]).toEqual([new URL('https://luno.people.example/api/auth/sign-in'), { redirect: 'manual' }, { host: '127.0.0.1', port: 8443, servername: 'luno.people.example' }]);
+    expect(await reach.answersAt(luno)).toBe('https://luno.people.example/api/auth/sign-in answered 404');
+    expect(await reach.answersAt(luno)).toBe('https://luno.people.example/api/auth/sign-in answered, but not as a Koala\'s sign-in');
+    expect(await reach.answersAt(luno)).toBe('https://luno.people.example/api/auth/sign-in could not be reached: fetch failed: connect ECONNREFUSED 127.0.0.1:8443');
+  });
+});
+
 describe('the address an instance reports for itself', () => {
   it('takes its own mesh address or the address root gave it without asking anyone', async () => {
     const fakes = fetchers();

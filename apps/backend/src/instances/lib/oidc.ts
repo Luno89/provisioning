@@ -4,13 +4,14 @@ import { ignore } from '@koala/engine-core/failures';
 import { claimsOf, type ClaimedUser } from '../../platform/lib/permissions.js';
 import type { Claim, RevokedBecause } from '../../platform/index.js';
 import { kidOf, type IdentityKeyPair } from './identity-token.js';
-import type { InstanceRecord } from './instances.js';
+import { routeUnproven, type InstanceRecord } from './instances.js';
 import { installUnfinished } from './koala-installs.js';
 import { clientPrivateJwkOf, clientPublicJwkOf, machineRegistration, METRICS_SCOPE, metricsClientIdOf, OIDC_PATH, type ClientPublicJwk } from '@koala/engine-core/root-client';
 
 export { OIDC_PATH };
 export const INTERACTION_PATH = `${OIDC_PATH}/interaction`;
 export const START_PATH = '/api/auth/oidc/start';
+export const SIGN_IN_PATH = '/api/auth/sign-in';
 export const CALLBACK_PATH = '/api/auth/oidc/callback';
 export const BACKCHANNEL_PATH = '/api/auth/oidc/backchannel-logout';
 export const KOALA_SCOPE = 'koala';
@@ -332,10 +333,15 @@ export const registrationMetadata = (client: Omit<ClientRegistration, 'clientId'
   return metadata;
 };
 
-export const signInWaitingFor = (instance: Pick<InstanceRecord, 'signIn' | 'url' | 'machine' | 'meshRefusal'>): string | undefined => {
+export const notAnsweringYet = (url: string, why: string | undefined): string =>
+  `root has not reached your Koala at ${url} yet; it sends you on once your Koala answers there${why ? ` (the last try: ${why})` : ''}`;
+
+export const signInWaitingFor = (instance: Pick<InstanceRecord, 'signIn' | 'url' | 'machine' | 'meshRefusal' | 'meshIp' | 'route'>): string | undefined => {
   if (instance.meshRefusal) return `your Koala's machine${instance.machine ? ` ${instance.machine}` : ''} is not on your private network: ${instance.meshRefusal.reason}`;
   if (!instance.signIn) return SIGN_IN_KEY_NOT_NAMED.instance;
-  return instance.url ? undefined : ADDRESS_NOT_HEARD.instance;
+  if (!instance.url) return ADDRESS_NOT_HEARD.instance;
+  if (!routeUnproven(instance)) return undefined;
+  return notAnsweringYet(instance.url, instance.route?.meshIp === instance.meshIp ? instance.route?.why : undefined);
 };
 
 export type ClientAt = { client: ClientRegistration } | { waiting: string } | undefined;

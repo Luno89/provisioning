@@ -193,8 +193,9 @@ export async function wireInstances(deps: InstancesWiringDeps): Promise<Instance
     .catch((err: Error) => console.error(`[releases] could not record the release root runs: ${err.message}`));
   const routing = isOff(root.routing) ? undefined : root.routing;
   const routingDomain = routing?.domain;
+  const reach = new InstanceReach(settings.reach);
   const instanceRoutes = routing
-    ? new InstanceRoutes(db.instances, routing.domain, path.join(deps.dataDir, 'caddy'), socketCaddy(routing.caddy.adminSocket, routing.caddy.config, routing.caddy.log, routing.caddy.tlsAddress), (message) => console.error(message))
+    ? new InstanceRoutes(db.instances, routing.domain, path.join(deps.dataDir, 'caddy'), socketCaddy(routing.caddy.adminSocket, routing.caddy.config, routing.caddy.log, routing.caddy.tlsAddress), (instance) => reach.answersAt(instance), (message) => console.error(message))
     : undefined;
   const siteNames = routing
     ? routing.siteDomains.filter((site) => site.endsWith(`.${routing.domain}`)).map((site) => site.slice(0, -(routing.domain.length + 1)))
@@ -246,7 +247,7 @@ export async function wireInstances(deps: InstancesWiringDeps): Promise<Instance
     siteNames,
     serviceCaller: (token) => provider.serviceCaller(token),
     registrationCode: (instance) => provider.registrationCode(instance),
-    reach: new InstanceReach(settings.reach),
+    reach,
     installs: deps.installs,
     tell: (instanceId, event) => tellInstance?.(instanceId, event),
   }, undefined, instanceRoutes?.changed.bind(instanceRoutes));

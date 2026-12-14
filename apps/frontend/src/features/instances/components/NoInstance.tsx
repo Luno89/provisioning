@@ -73,7 +73,6 @@ export default function NoInstance({ hasInstance, unreachableSince, signInWaitin
   const [ownMachine, setOwnMachine] = useState(false)
   const [placing, setPlacing] = useState(false)
   const setup = useMySetup(false)
-  const ready = useInstanceReady()
   const status = setup.data?.status
   const following = placing || Boolean(status && status !== 'waiting')
   const fixedName = setup.data?.name
@@ -82,10 +81,6 @@ export default function NoInstance({ hasInstance, unreachableSince, signInWaitin
   const name = fixedName ?? typed ?? suggestion.data?.suggestion ?? ''
   const check = useNameCheck(name)
   const nameOk = Boolean(name) && (check.data?.ok ?? false)
-
-  useEffect(() => {
-    if (status === 'ready') ready()
-  }, [status, ready])
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-[var(--bark-900)] p-6 text-slate-100">

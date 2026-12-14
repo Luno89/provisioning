@@ -33,6 +33,7 @@ export { ensureReplicaSet } from '@koala/environments/mongo';
 export { fieldsOf, trimmedText } from './lib/request-fields.js';
 export type { Fields } from './lib/request-fields.js';
 export { keepPlatformWorkflowRunning, keepTrying, stopsNamingWith, type StopsNaming } from './lib/keep-trying.js';
+export { STANDING_WORKFLOWS, type StandingWorkflowId } from './lib/standing-workflows.js';
 export { identityKeyOf, missingKeyLines, reencrypt, sealedBeforeKeys } from './lib/key-rotation.js';
 export { generateKey, KEY_NAMES, loadKey, loadKeys } from './lib/keys.js';
 export type { PlatformKeys } from './lib/keys.js';

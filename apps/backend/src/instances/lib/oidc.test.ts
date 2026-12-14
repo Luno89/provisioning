@@ -75,6 +75,16 @@ describe('an instance as root\'s client', () => {
     expect(signInWaitingFor({ url: 'https://u1.example.com', signIn: { jwk, since: 'x' } })).toBeUndefined();
   });
 
+  it('holds a Koala root routes until root has reached it at its address from the machine it is on now, and one it does not route not at all', () => {
+    const heard = { url: 'https://luno.people.example', signIn: { jwk, since: 'x' }, meshIp: '100.64.0.7' };
+    const notYet = 'root has not reached your Koala at https://luno.people.example yet; it sends you on once your Koala answers there';
+    expect(signInWaitingFor({ ...heard, route: {} })).toBe(notYet);
+    expect(signInWaitingFor({ ...heard, route: { meshIp: '100.64.0.7', why: 'it answered 404' } })).toBe(`${notYet} (the last try: it answered 404)`);
+    expect(signInWaitingFor({ ...heard, route: { meshIp: '100.64.0.7', answeredAt: 'x' } })).toBeUndefined();
+    expect(signInWaitingFor({ ...heard, meshIp: '100.64.0.9', route: { meshIp: '100.64.0.7', answeredAt: 'x' } })).toBe(notYet);
+    expect(signInWaitingFor(heard)).toBeUndefined();
+  });
+
   it('says why root sends no one to a Koala whose machine\'s address root no longer trusts, before anything else', () => {
     const meshRefusal = { reason: 'Koala\'s private network no longer gives 100.64.0.9 to one of your machines', at: 'x' };
     expect(signInWaitingFor({ url: 'https://u1.example.com', signIn: { jwk, since: 'x' }, machine: 'desk', meshRefusal })).toBe('your Koala\'s machine desk is not on your private network: Koala\'s private network no longer gives 100.64.0.9 to one of your machines');

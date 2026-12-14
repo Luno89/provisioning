@@ -38,6 +38,7 @@ export function rootClientRouter(deps: RootClientRouterDeps): Router {
     res.setHeader('Cache-Control', 'no-store');
     const signedIn = await deps.signIn.callback(new URL(req.originalUrl, deps.publicUrl), req.session.signingIn, req.session.person);
     if (!signedIn.ok) {
+      console.warn(`[sign-in] root's answer to a sign-in was refused (${signedIn.status}): ${signedIn.error}`);
       if (req.session.person) delete req.session.signingIn;
       else await deps.sessions.end(req);
       return res.status(signedIn.status).type('html').send(signInRefusedPage(signedIn.error, START_PATH));

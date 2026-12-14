@@ -1,6 +1,8 @@
 import { CONNECT_MS } from '@koala/engine-core/http';
+import { ignore } from '@koala/engine-core/failures';
 import { Agent, buildConnector, fetch as undiciFetch, type RequestInit as UndiciInit } from 'undici';
 import { publicAddressProblem, publicFetch } from '../../platform/index.js';
+import { SIGN_IN_PATH, START_PATH } from '../lib/oidc.js';
 import { instanceOrigin, notReachable, reachOf, throughOwnCaddy, type ReachedInstance, type ReachSettings, type ThroughCaddy } from '../lib/instance-reach.js';
 
 export interface ReachFetchers {
@@ -48,6 +50,20 @@ export class InstanceReach {
     if (reachOf(origin, instance, this.settings) !== 'public') return { ok: true, url: origin.origin };
     const problem = await this.fetchers.publicProblem(origin.origin);
     return problem ? { ok: false, error: notReachable(origin.origin, problem) } : { ok: true, url: origin.origin };
+  }
+
+  async answersAt(instance: ReachedInstance & { url: string }): Promise<string | undefined> {
+    const asked = new URL(SIGN_IN_PATH, instance.url);
+    let answered: Response;
+    try {
+      answered = await this.fetchFor(instance)(asked);
+    } catch (err) {
+      const cause = (err as { cause?: unknown }).cause;
+      return `${asked.href} could not be reached: ${(err as Error).message}${cause instanceof Error ? `: ${cause.message}` : ''}`;
+    }
+    if (!answered.ok) return `${asked.href} answered ${answered.status}`;
+    const said = await answered.json().catch(ignore('an answer that is not JSON is no Koala\'s sign-in, which the answer below says')) as { url?: unknown } | undefined;
+    return said?.url === START_PATH ? undefined : `${asked.href} answered, but not as a Koala's sign-in`;
   }
 
   fetchFor(instance: ReachedInstance): typeof fetch {

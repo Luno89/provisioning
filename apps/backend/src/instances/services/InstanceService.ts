@@ -143,6 +143,7 @@ export class InstanceService {
       install: askedInstall(installId, machine.id, now),
       setup: undefined,
       setupAsked: undefined,
+      route: this.settings.domain ? {} : undefined,
     });
     const replaces = existing?.install && installUnfinished(existing.install) && existing.install.id !== installId ? existing.install.id : undefined;
     return { ok: true, value: { instanceId, ...(replaces ? { replaces } : {}) } };
@@ -224,6 +225,10 @@ export class InstanceService {
 
   private async machineHolds(instance: InstanceRecord, meshIp: string): Promise<boolean> {
     return (await this.store.machines.getLocalAgentDevices()).some((machine) => machine.id === instance.machineId && machine.ownerId === instance.ownerId && machine.meshIp === meshIp);
+  }
+
+  installRecorded(): void {
+    this.routesChanged();
   }
 
   async machineAddress(machine: MachineAddress): Promise<void> {

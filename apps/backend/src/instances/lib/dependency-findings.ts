@@ -1,9 +1,10 @@
 import type { GoneImage } from './pinned-images.js';
 import type { TrackedBuild } from './tracked-builds.js';
 import { compareVersions, COOLING_OFF_DAYS, DAY_MS, fixOf } from '../../platform/lib/dependency-rule.js';
+import { STANDING_WORKFLOWS } from '../../platform/lib/standing-workflows.js';
 import type { ComponentKind, InventoryComponent, Severity } from '../../platform/index.js';
 
-export const DEPENDENCY_WATCH_ID = 'dependency-watch';
+export const DEPENDENCY_WATCH_ID = STANDING_WORKFLOWS.dependencyWatch;
 
 export type FindingState = 'waiting' | 'due' | 'no-fix';
 

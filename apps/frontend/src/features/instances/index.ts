@@ -1,4 +1,5 @@
 export { INSTANCE_GO_URL, getMyInstance, identityKeys } from './api/identity'
+export { useMyInstance } from './api/instances'
 export { getInstanceAddresses, instanceAddressKeys, setNestedAddresses } from './api/instance-addresses'
 export { InstanceUpdates } from './components/InstanceUpdates'
 export { InstanceWatch } from './components/InstanceWatch'

@@ -540,7 +540,7 @@ describe('a machine\'s mesh address, checked each time root gives the machine a 
     told = [];
     followed = [];
     routesDir = await fs.mkdtemp(path.join(os.tmpdir(), 'mesh-routes-'));
-    routes = new InstanceRoutes(db.instances, 'koala.dev', routesDir, { reload: async () => undefined, certificateFor: async () => undefined, recentLog: async () => '' });
+    routes = new InstanceRoutes(db.instances, 'koala.dev', routesDir, { reload: async () => undefined, certificateFor: async () => undefined, recentLog: async () => '' }, async () => { throw new Error('whether a Koala answers is not asked here'); });
     instances = new InstanceService(db, { rootUrl: ROOT_URL, rootPublicKeys: () => [], registry: '', imageTag: 'dev', domain: 'koala.dev', ...testInstanceClients }, () => clock, () => routes.changed());
   });
 

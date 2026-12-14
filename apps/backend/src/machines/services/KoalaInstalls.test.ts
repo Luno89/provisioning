@@ -221,6 +221,13 @@ describe('root putting Koala on a machine, its pieces stood in for', () => {
     expect(toldWhere).toEqual(['bo', 'bo']);
   });
 
+  it('has root route to the Koala anew each time root records its install, so its address answers as soon as it ends ready', async () => {
+    places.placedKoala.mockResolvedValue({ ok: true, value: placed });
+    await installs.relay(installOf('installing', { askedAt: 'first' }));
+    await installs.relay(installOf('ready', { askedAt: 'first', revision: 1 }));
+    expect(places.installRecorded).toHaveBeenCalledTimes(2);
+  });
+
   it('tells the machine once to stop an install that ended failed', async () => {
     await installs.relay(installOf('failed'));
     await installs.relay(installOf('failed'));

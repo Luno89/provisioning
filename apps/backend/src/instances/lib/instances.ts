@@ -63,7 +63,17 @@ export interface InstanceRecord {
   install?: KoalaInstallRecord | undefined;
   setup?: InstanceSetup | undefined;
   setupAsked?: SetupAsked | undefined;
+  route?: RouteProof | undefined;
 }
+
+export interface RouteProof {
+  meshIp?: string | undefined;
+  answeredAt?: string | undefined;
+  why?: string | undefined;
+}
+
+export const routeUnproven = (instance: { meshIp?: string | undefined; route?: RouteProof | undefined }): boolean =>
+  instance.route !== undefined && (!instance.route.answeredAt || instance.route.meshIp !== instance.meshIp);
 
 export interface InstanceGroup {
   projectId: string;

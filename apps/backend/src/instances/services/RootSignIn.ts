@@ -53,11 +53,17 @@ export interface CheckedRunToken {
 }
 
 
+const causesOf = (err: unknown): string[] => {
+  const said: string[] = [];
+  for (let cause = (err as { cause?: unknown }).cause; cause instanceof Error; cause = cause.cause) said.push(cause.message);
+  return said;
+};
+
 const reasonOf = (err: unknown): string => {
   const known = err as { error?: unknown; error_description?: unknown; message?: unknown };
   if (typeof known.error_description === 'string' && known.error_description) return known.error_description;
   if (typeof known.error === 'string' && known.error) return known.error;
-  return String(known.message ?? err);
+  return [String(known.message ?? err), ...causesOf(err)].join(': ');
 };
 
 type GrantedTokens = Awaited<ReturnType<typeof client.authorizationCodeGrant>>;

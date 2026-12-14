@@ -119,14 +119,33 @@ ensure_cdktf_bindings() {
 
 temporal_cli() { docker run --rm --network "container:${TEMPORAL}" --entrypoint temporal "${TEMPORAL_CLI}" "$@"; }
 
+STANDING_WORKFLOWS_TS="apps/backend/src/scripts/standing-workflows.ts"
+
+standing_workflows() {
+  local said complaint
+  if [ ! -f "${REPO_DIR}/${STANDING_WORKFLOWS_TS}" ]; then
+    warn "The release root runs names no standing workflows (it has no ${STANDING_WORKFLOWS_TS}), so every busy workflow holds the update back"
+    return 0
+  fi
+  complaint="$(mktemp)"
+  if ! said="$(cd "$REPO_DIR" && npx tsx "$STANDING_WORKFLOWS_TS" 2>"$complaint")"; then
+    said="$(cat "$complaint")"
+    rm -f "$complaint"
+    die "Could not read which workflows the release root runs keeps standing: ${said}. Nothing was changed."
+  fi
+  rm -f "$complaint"
+  STANDING=" $(printf '%s' "$said" | tr '\n' ' ') "
+}
+
 work_in_flight() {
-  local temporal_compose address listed="" temporal_at="" working="" waiting=0 id described running
+  local temporal_compose address listed="" temporal_at="" working="" waiting=0 id described running STANDING=" "
   step "Checking for work in flight"
   TEMPORAL="$(docker ps --filter label=com.docker.compose.service=temporal --format '{{.Names}}' | head -1)"
   if [ -z "$TEMPORAL" ]; then
     warn "No Temporal container is running, so nothing can be in flight"
     return 0
   fi
+  standing_workflows
   temporal_compose="${REPO_DIR}/docker-compose.temporal.yml"
   [ -f "$temporal_compose" ] || die "Temporal runs, but ${temporal_compose}, which names the admin tools image whose temporal CLI lists the workflows in flight, is not there. Nothing was changed."
   TEMPORAL_CLI="$(awk '/image:[[:space:]]*temporalio\/admin-tools:/ { print $2; exit }' "$temporal_compose")"
@@ -140,10 +159,12 @@ work_in_flight() {
   [ -n "$temporal_at" ] || die "Could not list the workflows in flight: ${listed}"
   for id in $(printf '%s\n' "$listed" | awk '$1 == "Running" { print $2 }'); do
     described="$(temporal_cli workflow describe --address "$temporal_at" --workflow-id "$id" -o json 2>&1)" || die "Could not describe ${id}: ${described}"
-    if printf '%s\n' "$described" | grep -E '"pending(Activities|WorkflowTask)"' >/dev/null; then
-      working="${working}${working:+ }${id}"
-    else
+    if ! printf '%s\n' "$described" | grep -E '"pending(Activities|WorkflowTask)"' >/dev/null; then
       waiting=$((waiting + 1))
+    elif [[ "$STANDING" == *" ${id} "* ]]; then
+      ok "${id} stands and is busy now; root starts it again as it comes back, so it holds no update back"
+    else
+      working="${working}${working:+ }${id}"
     fi
   done
   running="$(printf '%s' "$working" | wc -w)"
