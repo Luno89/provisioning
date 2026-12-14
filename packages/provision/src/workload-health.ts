@@ -41,7 +41,7 @@ export interface ContainerLike {
 interface Terminated { reason?: string; exitCode?: number; message?: string }
 
 interface PodLike {
-  metadata?: { name?: string; deletionTimestamp?: string };
+  metadata?: { name?: string; namespace?: string; deletionTimestamp?: string };
   status?: {
     phase?: string;
     conditions?: { type?: string; status?: string }[];
@@ -93,8 +93,10 @@ export function podTroubles(pods: readonly unknown[]): Trouble[] {
 
 export interface PodWhy {
   line: string;
-  previous?: { pod: string; container: string; restarts: number };
+  previous?: Previous;
 }
+
+export interface Previous { pod: string; namespace: string; container: string; restarts: number }
 
 interface EventLike {
   type?: string;
@@ -112,7 +114,12 @@ const NEVER_STARTED = new Set(['StartError', 'ContainerCannotRun']);
 
 const folded = (text: string | undefined): string => (text ?? '').replace(/\s+/g, ' ').trim();
 const objects = <T>(list: readonly unknown[]): T[] => list.filter((item): item is T => item !== null && typeof item === 'object');
-const isReady = (pod: PodLike): boolean => (pod.status?.conditions ?? []).some((condition) => condition.type === 'Ready' && condition.status === 'True');
+const isReady = (pod: PodLike): boolean => {
+  const ready = (pod.status?.conditions ?? []).find((condition) => condition.type === 'Ready');
+  if (ready) return ready.status === 'True';
+  const containers = pod.status?.containerStatuses ?? [];
+  return containers.length > 0 && containers.every((container) => container.ready === true);
+};
 const eventAt = (event: EventLike): number => Date.parse(event.lastTimestamp ?? event.eventTime ?? event.metadata?.creationTimestamp ?? '') || 0;
 
 function endedWith(terminated: Terminated, said: string[]): string {
@@ -121,11 +128,11 @@ function endedWith(terminated: Terminated, said: string[]): string {
   return `exit code ${terminated.exitCode ?? 'unknown'}${terminated.reason ? ` (${terminated.reason})` : ''}${message ? `: ${message}` : ''}`;
 }
 
-function containerWhy(pod: string, name: string, container: ContainerLike, said: string[], told: string): PodWhy | undefined {
+function containerWhy(pod: { name: string; namespace?: string | undefined }, name: string, container: ContainerLike, said: string[], told: string): PodWhy | undefined {
   const parts: string[] = [];
   const waiting = container.state?.waiting;
   const waitingMessage = folded(waiting?.message);
-  if (waiting?.reason && !(waitingMessage && told.includes(waitingMessage))) {
+  if (waiting?.reason && !told.includes(waitingMessage || `${name}: ${waiting.reason}`)) {
     if (waitingMessage) said.push(waitingMessage);
     parts.push(`waits in ${waiting.reason}${waitingMessage ? `: ${waitingMessage}` : ''}`);
   }
@@ -135,8 +142,8 @@ function containerWhy(pod: string, name: string, container: ContainerLike, said:
   else if (last) parts.push(`last ended with ${endedWith(last, said)}`);
   if (parts.length === 0) return undefined;
   const line = `${name} ${parts.map((part, at) => (at === 0 ? part : `it ${part}`)).join('; ')}`;
-  const ran = !now && last && !NEVER_STARTED.has(last.reason ?? '') && container.name;
-  return ran ? { line, previous: { pod, container: container.name!, restarts: container.restartCount ?? 0 } } : { line };
+  const ran = !now && last && !NEVER_STARTED.has(last.reason ?? '') && container.name && pod.namespace;
+  return ran ? { line, previous: { pod: pod.name, namespace: pod.namespace!, container: container.name!, restarts: container.restartCount ?? 0 } } : { line };
 }
 
 function warningsOf(pod: string, events: readonly EventLike[], said: readonly string[]): string | undefined {
@@ -153,11 +160,11 @@ function warningsOf(pod: string, events: readonly EventLike[], said: readonly st
 
 export function whyPodsWait(pods: readonly unknown[], events: readonly unknown[], told: string): PodWhy[] {
   const warnings = objects<EventLike>(events);
-  return objects<PodLike>(pods).filter((pod) => !pod.metadata?.deletionTimestamp && !isReady(pod)).flatMap((pod) => {
+  return objects<PodLike>(pods).filter((pod) => !pod.metadata?.deletionTimestamp && pod.status?.phase !== 'Succeeded' && !isReady(pod)).flatMap((pod) => {
     const name = pod.metadata?.name ?? 'pod';
     const said: string[] = [folded(told)].filter(Boolean);
     const containers = containersOf(pod).filter(({ container }) => container.ready !== true)
-      .map(({ name: subject, container }) => containerWhy(name, subject, container, said, told))
+      .map(({ name: subject, container }) => containerWhy({ name, namespace: pod.metadata?.namespace }, subject, container, said, told))
       .filter((why): why is PodWhy => why !== undefined);
     const warned = warningsOf(name, warnings, said);
     return warned ? [...containers, { line: warned }] : containers;

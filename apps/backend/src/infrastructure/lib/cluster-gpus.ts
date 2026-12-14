@@ -131,12 +131,49 @@ export function advertisedGpus(nodes: unknown, resource: string): number {
 
 export type GpuPluginState = { state: 'ready' } | { state: 'waiting'; reason: string } | { state: 'failed'; reason: string };
 
-export function gpuPluginState(want: { vendor: GpuVendor; resource: string; count: number }, advertised: number, plugin: Rollout, machine: string, why = ''): GpuPluginState {
+const DRIVER_ADVICE: Record<GpuVendor, { missing: RegExp; advice: string }> = {
+  nvidia: { missing: /no runtime for "nvidia"|\/dev\/nvidia|NVML|libnvidia/, advice: `Run the command from My Machines again on it, which offers to install NVIDIA's CDI support (the NVIDIA Container Toolkit), restart k3s there once it is installed, then deploy again.` },
+  amd: { missing: /\/dev\/kfd|\/dev\/dri|\/sys\/class\/kfd/, advice: 'Restart k3s on it once the AMD kernel driver is loaded.' },
+};
+
+const PULL_REASONS = new Set(['ErrImagePull', 'ImagePullBackOff', 'InvalidImageName']);
+const GO_PANIC = /^panic: /m;
+const INOTIFY = /fsnotify|inotify/i;
+const LOG_SHOWN = 'the end of its log before it last ended:';
+
+const registryOf = (image: string): string => {
+  const first = image.split('/')[0]!;
+  return image.includes('/') && (first.includes('.') || first.includes(':') || first === 'localhost') ? first : 'docker.io';
+};
+
+function unpulledImage(pods: readonly unknown[]): string | undefined {
+  for (const pod of pods as { status?: { containerStatuses?: { image?: string; state?: { waiting?: { reason?: string } } }[] } }[]) {
+    const stuck = (pod?.status?.containerStatuses ?? []).find((container) => PULL_REASONS.has(container.state?.waiting?.reason ?? '') && container.image);
+    if (stuck) return stuck.image;
+  }
+  return undefined;
+}
+
+export function gpuPluginAdvice(vendor: GpuVendor, machine: string, told: string, why: string, pods: readonly unknown[]): string {
+  const label = GPU_PLUGINS[vendor].label;
+  const image = unpulledImage(pods);
+  if (image) return `Koala could not pull the plugin's pinned image ${image} from ${registryOf(image)}: check that ${machine} reaches ${registryOf(image)}, then deploy again.`;
+  const log = why.includes(LOG_SHOWN) ? why.slice(why.indexOf(LOG_SHOWN)) : '';
+  if (GO_PANIC.test(log)) {
+    const inotify = INOTIFY.test(log) ? ` The panic names inotify: ${machine} may have used up its inotify instances, and raising fs.inotify.max_user_instances there (sysctl) then deploying again may let it start.` : '';
+    return `The ${label} device plugin itself crashed: its log, below, ends in a Go panic, a fault of the plugin and not of the driver.${inotify}`;
+  }
+  if (DRIVER_ADVICE[vendor].missing.test(`${told}\n${why}`)) return DRIVER_ADVICE[vendor].advice;
+  if (log) return `The ${label} device plugin itself crashed: the end of its log, below, says why.`;
+  return why ? 'What Koala could read of it is below.' : '';
+}
+
+export function gpuPluginState(want: { vendor: GpuVendor; resource: string; count: number }, advertised: number, plugin: Rollout, machine: string, why = '', pods: readonly unknown[] = []): GpuPluginState {
   const label = GPU_PLUGINS[want.vendor].label;
   const under = why ? `\n${why}` : '';
   if (plugin.state === 'hopeless') {
-    const fix = want.vendor === 'nvidia' ? ` Run the command from My Machines again on it, which offers to install NVIDIA's CDI support (the NVIDIA Container Toolkit), restart k3s there once it is installed, then deploy again.` : ` Restart k3s on it once the AMD kernel driver is loaded.`;
-    return { state: 'failed', reason: `the ${label} device plugin cannot run on ${machine}: ${plugin.reason}.${fix}${under}` };
+    const advice = gpuPluginAdvice(want.vendor, machine, plugin.reason, why, pods);
+    return { state: 'failed', reason: `the ${label} device plugin cannot run on ${machine}: ${plugin.reason}.${advice ? ` ${advice}` : ''}${under}` };
   }
   if (plugin.state === 'rolling') return { state: 'waiting', reason: `the ${label} device plugin is not running its new spec yet: ${plugin.waiting}${under}` };
   if (advertised >= want.count) return { state: 'ready' };

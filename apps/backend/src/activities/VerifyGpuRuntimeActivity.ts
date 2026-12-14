@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { ignore } from '@koala/engine-core/failures';
 import type { GpuVendor } from '@koala/engine-core';
 import { Hopeless, type Judged } from '@koala/engine-core/until';
-import { logTail, rolledOut, rolloutOfOne, whyPodsWait, type ChartCluster, type CrashTries, type Listed, type PodWhy, type Resource, type Rollout } from '@koala/provision';
+import { podsOfWorkload, podsWhy, previousLogs, rolledOut, rolloutOfOne, type CrashTries, type Listed, type Resource, type Rollout } from '@koala/provision';
 import { advertisedGpus, GPU_PLUGINS, gpuPluginState, runtimeRefused, type Reach } from '../infrastructure/index.js';
 import type { ClusterSteps } from './cluster-steps.js';
 import { handedReach } from './handed-reach.js';
@@ -27,16 +27,6 @@ export class GpusCannotRun extends Error {
 }
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
-
-export function previousLogs(cluster: Pick<ChartCluster, 'kubectl'>, namespace: string): (previous: NonNullable<PodWhy['previous']>) => Promise<string> {
-  const logs = new Map<string, Promise<string>>();
-  return ({ pod, container, restarts }) => {
-    const key = `${pod}/${container}/${restarts}`;
-    const read = logs.get(key) ?? logTail(cluster, ['logs', pod, '-n', namespace, '-c', container, '--previous'], ' before it last ended');
-    logs.set(key, read);
-    return read;
-  };
-}
 
 export async function VerifyGpuRuntimeActivity(args: VerifyGpuRuntimeArgs, steps: Pick<ClusterSteps, 'access'>): Promise<void> {
   if (!args.count || args.count < 1) throw new GpusCannotRun('the deploy did not say how many GPUs it uses: deploy it again, saying 1 or more. Koala runs no model on CPU.');
@@ -63,16 +53,16 @@ export async function VerifyGpuRuntimeActivity(args: VerifyGpuRuntimeArgs, steps
     { kind: 'Event', path: `/api/v1/namespaces/${namespace}/events`, fieldSelector: 'involvedObject.kind=Pod' },
   ];
   const cluster = steps.access.chartCluster(reach);
-  const previousLog = previousLogs(cluster, plugin.namespace);
+  const previousLog = previousLogs(cluster);
+  const workload = `daemonset/${plugin.daemonSet}`;
   let failed: string | undefined;
   const judge = (listed: Listed): Judged<number> | Promise<Judged<number>> => {
     const of = (kind: string) => listed.items.filter((item) => item.kind === kind);
     const refused = runtimeRefused({ items: of('Event') });
-    const rollout: Rollout = refused ? { state: 'hopeless', reason: refused } : rolloutOfOne({ items: [...of('DaemonSet'), ...of('Pod')] }, `daemonset/${plugin.daemonSet}`, tries);
+    const rollout: Rollout = refused ? { state: 'hopeless', reason: refused } : rolloutOfOne({ items: [...of('DaemonSet'), ...of('Pod')] }, workload, tries);
     const advertised = advertisedGpus({ items: of('Node') }, resource);
-    const whys = rollout.state === 'done' ? [] : whyPodsWait(of('Pod'), of('Event'), rollout.state === 'hopeless' ? rollout.reason : rollout.waiting);
-    const decide = (lines: readonly string[]): Judged<number> => {
-      const state = gpuPluginState(want, advertised, rollout, machine, lines.join('\n'));
+    const decide = (why: string): Judged<number> => {
+      const state = gpuPluginState(want, advertised, rollout, machine, why, podsOfWorkload(listed.items, workload));
       if (state.state === 'ready') return { done: advertised };
       if (state.state === 'failed') {
         failed = state.reason;
@@ -80,8 +70,9 @@ export async function VerifyGpuRuntimeActivity(args: VerifyGpuRuntimeArgs, steps
       }
       return { waiting: state.reason };
     };
-    if (!whys.some((one) => one.previous)) return decide(whys.map((one) => one.line));
-    return Promise.all(whys.map(async (one) => `${one.line}${one.previous ? await previousLog(one.previous) : ''}`)).then(decide);
+    if (rollout.state === 'done') return decide('');
+    const why = podsWhy(listed.items, rollout.state === 'hopeless' ? rollout.reason : rollout.waiting, previousLog, workload);
+    return typeof why === 'string' ? decide(why) : why.then(decide);
   };
   let advertised: number;
   try {

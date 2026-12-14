@@ -686,21 +686,16 @@ export default function AppDashboard({
                     </div>
                     <p className="text-slate-300 text-sm">
                       The deploy finished and the Kubernetes objects were created correctly — the
-                      container inside them isn't staying up. The pod is left in place so its logs
-                      and events survive; destroy this deployment when you're done looking.
+                      container inside them isn't staying up. Below is why, as Koala read it from
+                      its pod: the container's state, how it last ended, the pod's warnings and the
+                      end of the log it wrote before it last ended. The pod is left in place; destroy
+                      this deployment when you're done looking.
                     </p>
                     {currentDeployment.healthReason && (
                       <div className="bg-slate-950 rounded-xl p-4 font-mono text-[11px] whitespace-pre-wrap border border-amber-500/20 text-amber-200/90 leading-relaxed shadow-inner">
                         {currentDeployment.healthReason}
                       </div>
                     )}
-                    <p className="text-[11px] text-slate-500 leading-relaxed">
-                      The deployment log won't explain this one — it ends in success. Use{' '}
-                      <code className="text-amber-300/90">
-                        kubectl logs -n {(currentDeployment.name || '').toLowerCase().replace(/[^a-z0-9-]/g, '-')} --previous -l app
-                      </code>{' '}
-                      to see why the container exited.
-                    </p>
                   </div>
                 )}
                 {currentDeployment.status === 'failed' && (
@@ -709,8 +704,11 @@ export default function AppDashboard({
                       <AlertTriangle size={24} />
                       <h4 className="font-bold text-lg">Deployment Failed</h4>
                     </div>
+                    {currentDeployment.failure && (
+                      <div data-testid="deploy-failure" className="bg-slate-950 rounded-xl p-4 font-mono text-[11px] overflow-y-auto whitespace-pre-wrap border border-red-500/20 text-red-200/90 leading-relaxed max-h-96 shadow-inner">{currentDeployment.failure}</div>
+                    )}
                     <p className="text-slate-300 text-sm">
-                      An error occurred during the provisioning process. Below is the end of the deployment logs:
+                      Below is the end of the deployment logs:
                     </p>
                     <div className="bg-slate-950 rounded-xl p-4 font-mono text-[11px] overflow-y-auto whitespace-pre-wrap border border-red-500/20 text-red-200/90 leading-relaxed max-h-60 shadow-inner">
                       {initialLogs?.content ? initialLogs.content.trim().split('\n').slice(-15).join('\n') : 'No provisioning logs found.'}

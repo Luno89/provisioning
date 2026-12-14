@@ -184,7 +184,7 @@ describe('what the record should say', () => {
 });
 
 describe('why a pod that is not available waits', () => {
-  const pod = (name: string, ready: boolean, containers: object[], init: object[] = []) => ({ metadata: { name }, status: { phase: 'Running', conditions: [{ type: 'Ready', status: ready ? 'True' : 'False' }], containerStatuses: containers, initContainerStatuses: init } });
+  const pod = (name: string, ready: boolean, containers: object[], init: object[] = []) => ({ metadata: { name, namespace: 'shop' }, status: { phase: 'Running', conditions: [{ type: 'Ready', status: ready ? 'True' : 'False' }], containerStatuses: containers, initContainerStatuses: init } });
   const warning = (about: string, reason: string, message: string, at: string, type = 'Warning') => ({ type, reason, message, involvedObject: { kind: 'Pod', name: about }, lastTimestamp: at });
 
   it('says nothing of a pod that is ready', () => {
@@ -196,8 +196,12 @@ describe('why a pod that is not available waits', () => {
       { name: 'main', ready: false, restartCount: 4, state: { waiting: { reason: 'CrashLoopBackOff', message: 'back-off 40s' } }, lastState: { terminated: { exitCode: 137, reason: 'OOMKilled', message: 'out of\n  memory' } } },
       { name: 'side', ready: true, state: { running: {} } },
     ])], [], '')).toEqual([
-      { line: 'p/main waits in CrashLoopBackOff: back-off 40s; it last ended with exit code 137 (OOMKilled): out of memory', previous: { pod: 'p', container: 'main', restarts: 4 } },
+      { line: 'p/main waits in CrashLoopBackOff: back-off 40s; it last ended with exit code 137 (OOMKilled): out of memory', previous: { pod: 'p', namespace: 'shop', container: 'main', restarts: 4 } },
     ]);
+  });
+
+  it('counts a pod whose every container is ready as available, though it names no condition', () => {
+    expect(whyPodsWait([{ metadata: { name: 'p', namespace: 'shop' }, status: { phase: 'Running', containerStatuses: [{ name: 'c', ready: true, state: { running: {} } }] } }], [warning('p', 'BackOff', 'old trouble', '2026-12-14T10:00:00Z')], '')).toEqual([]);
   });
 
   it('asks for no previous log of a container that never started, or one that has not ended yet', () => {
@@ -235,6 +239,11 @@ describe('why a pod that is not available waits', () => {
     const pending = { metadata: { name: 'p' }, status: { phase: 'Pending', conditions: [{ type: 'PodScheduled', status: 'True' }] } };
     expect(whyPodsWait([pending], [warning('p', 'FailedMount', 'no such volume', '2026-12-14T10:00:00Z')], '')).toEqual([{ line: 'p was warned: FailedMount: no such volume' }]);
     expect(whyPodsWait([pod('p', false, [{ name: 'c', ready: false, state: { waiting: { reason: 'ImagePullBackOff', message: 'Back-off pulling image "x"' } } }])], [], 'p: ImagePullBackOff, its image x could not be pulled: Back-off pulling image "x"')).toEqual([]);
+    expect(whyPodsWait([pod('p', false, [{ name: 'c', ready: false, state: { waiting: { reason: 'ImagePullBackOff' } } }])], [], 'p: ImagePullBackOff')).toEqual([]);
+  });
+
+  it('says nothing of a pod whose work finished', () => {
+    expect(whyPodsWait([{ metadata: { name: 'job-1', namespace: 'shop' }, status: { phase: 'Succeeded', containerStatuses: [{ name: 'c', ready: false, state: { terminated: { exitCode: 0, reason: 'Completed' } } }] } }], [], '')).toEqual([]);
   });
 
   it('reads nothing it cannot make sense of, nor a pod on its way out', () => {

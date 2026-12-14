@@ -16,17 +16,20 @@ const pulling = (namespace: string) => [exporter(namespace, 0), set(namespace), 
 const other = { kind: 'Deployment', metadata: { name: 'pipelines', namespace: 'webui', generation: 1 }, spec: { replicas: 1 }, status: { observedGeneration: 1, updatedReplicas: 0, availableReplicas: 0 } };
 const items = (...all: object[]): Snapshot => ({ items: all });
 
-function on(cluster: ClusterWatch, deploy?: InfrastructureService['deploy']) {
+function on(cluster: ClusterWatch, deploy?: InfrastructureService['deploy'], logs: (args: readonly string[]) => Promise<string> = async () => '') {
   const access = mock<ClusterAccess>();
   const reached: unknown[] = [];
+  const logsRead: string[][] = [];
   access.chartCluster.mockImplementation((target) => {
     reached.push(target);
-    return { ...cluster, helm: async () => '' };
+    return { ...cluster, helm: async () => '', kubectl: async (args) => (args[0] === 'logs' ? (logsRead.push([...args]), logs(args)) : cluster.kubectl(args)) };
   });
   const infra = mock<InfrastructureService>();
   infra.deploy.mockImplementation(deploy ?? (async () => ({ stdout: '', logFile: '' })));
-  return { access, infra, reached };
+  return { access, infra, reached, logsRead };
 }
+
+const warning = (namespace: string, reason: string, message: string) => ({ kind: 'Event', metadata: { name: `exporter-1-a.${reason}`, namespace }, type: 'Warning', reason, message, involvedObject: { kind: 'Pod', name: 'exporter-1-a' }, lastTimestamp: '2026-12-14T10:00:00Z' });
 
 const refusing = (said: string): ClusterWatch => ({
   kubectl: async () => { throw new Error(`Error from server (Forbidden): ${said}`); },
@@ -41,15 +44,42 @@ describe('waiting until what an apply made has rolled out', () => {
     await untilRolledOut(steps, { what: 'the monitoring of desk', reach: DESK, namespaces: ['monitoring', 'traefik'], log: (line) => told.push(line) });
     expect(steps.reached).toEqual([DESK]);
     expect(new Set(cluster.listed.map((path) => path.split('/namespaces/')[1]?.split('/')[0]))).toEqual(new Set(['monitoring', 'traefik']));
-    expect(told).toEqual(['the monitoring of desk waits: deployment/exporter has 0 of 1 available']);
+    expect(told).toEqual(['the monitoring of desk waits: deployment/exporter has 0 of 1 available\nexporter-1-a waits in ContainerCreating']);
   });
 
-  it('ends at once on namespaces that hold nothing', async () => {
+  it('says under what it waits for why each pod is not available yet: its container\'s state, how it last ended and its newest warnings', async () => {
+    const crashing = pod('shop', { ready: false, restartCount: 1, state: { waiting: { reason: 'CrashLoopBackOff', message: 'back-off 10s restarting failed container=c' } }, lastState: { terminated: { exitCode: 128, reason: 'StartError', message: 'exec: "odoo": executable file not found in $PATH' } } });
+    const cluster = scriptedRollout([[items(exporter('shop', 0), set('shop'), crashing, warning('shop', 'FailedMount', 'secret "shop-db" not found')), items(...running('shop'))]]);
+    const told: string[] = [];
+    await untilRolledOut(on(cluster), { what: 'shop', reach: DESK, namespaces: ['shop'], log: (line) => told.push(line) });
+    expect(told[0]).toBe([
+      'shop waits: deployment/exporter has 0 of 1 available; exporter-1-a crashed 1 of 3 tries',
+      'exporter-1-a waits in CrashLoopBackOff: back-off 10s restarting failed container=c; it last ended with exit code 128 (StartError): exec: "odoo": executable file not found in $PATH',
+      'exporter-1-a was warned: FailedMount: secret "shop-db" not found',
+    ].join('\n'));
+  });
+
+  it('ends at once on namespaces that hold nothing, watching their workloads and their pods\' events', async () => {
     const cluster = scriptedRollout([[items()]]);
     const told: string[] = [];
     await untilRolledOut(on(cluster), { what: 'SearXNG', reach: DESK, namespaces: ['searxng'], log: (line) => told.push(line) });
-    expect(cluster.listed).toHaveLength(6);
+    expect(cluster.listed).toHaveLength(7);
+    expect(cluster.listed).toContain('/api/v1/namespaces/searxng/events?fieldSelector=involvedObject.kind%3DPod');
     expect(told).toEqual([]);
+  });
+
+  it('fails with the end of the log a container wrote before it last ended, once it has crashed on three tries', async () => {
+    const crashed = (restarts: number) => pod('shop', { ready: false, restartCount: restarts, state: { waiting: { reason: 'CrashLoopBackOff' } }, lastState: { terminated: { exitCode: 1, reason: 'Error', finishedAt: '2026-12-14T10:00:00Z' } } });
+    const cluster = scriptedRollout([[items(exporter('shop', 0), set('shop'), crashed(1)), items(exporter('shop', 0), set('shop'), crashed(3))]]);
+    const steps = on(cluster, undefined, async () => 'Error: could not connect to the database');
+    const failed = await untilRolledOut(steps, { what: 'shop', reach: DESK, namespaces: ['shop'] }).then(() => undefined, (err: unknown) => err);
+    expect((failed as CannotRollOut).message).toBe([
+      'shop cannot finish: exporter-1-a: CrashLoopBackOff, on 3 tries',
+      'exporter-1-a last ended with exit code 1 (Error)',
+      'the end of its log before it last ended:',
+      'Error: could not connect to the database',
+    ].join('\n'));
+    expect(steps.logsRead).toContainEqual(['logs', 'exporter-1-a', '-n', 'shop', '-c', 'c', '--previous', '--tail', '20']);
   });
 
   it('fails, saying why, once something it made can never run', async () => {
@@ -108,6 +138,15 @@ describe('applying a stack while watching what it makes', () => {
     expect(failed).toBeInstanceOf(CannotRollOut);
     expect((failed as CannotRollOut).message).toBe('shop cannot finish: exporter-1-a: ImagePullBackOff');
     expect(signal?.aborted).toBe(true);
+  });
+
+  it('fails with the warning that says why what it made can never run, under the reason', async () => {
+    const pullFailed = warning('shop', 'Failed', 'Failed to pull image "registry.invalid/shop:1": dial tcp: lookup registry.invalid: no such host');
+    const steps = on(scriptedRollout([[items(...starting('shop'), pullFailed), items(...pulling('shop'), pullFailed)]]), (_stack, options) => new Promise((_done, failed) => {
+      options?.signal?.addEventListener('abort', () => failed(new Error('stopped')));
+    }));
+    const failed = await applyWatched(steps, 'shop', { env: {} }, { what: 'shop', reach: DESK, namespaces: ['shop'] }).then(() => undefined, (err: unknown) => err);
+    expect((failed as CannotRollOut).message).toBe('shop cannot finish: exporter-1-a: ImagePullBackOff\nexporter-1-a was warned: Failed: Failed to pull image "registry.invalid/shop:1": dial tcp: lookup registry.invalid: no such host');
   });
 
   it('fails with the apply\'s own failure', async () => {
