@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { parse } from 'yaml';
 import { k3sMirror, type K3sMirror } from './k3s-mirror.js';
 import type { DisposableVm } from './disposable-vm.js';
-import { buildAppImage } from './gate-runs.js';
+import { buildAppImage } from './app-image.js';
 import type { Side } from './handoff.js';
 import { firstAccount, imageOnRoot, labSide, openRootToLan, sh, standUpRoot, tunnelTo, type StoodUp, type Tunnel } from './lab-root.js';
 import { LAB_DOMAIN, ROOT_REPO, imageTagOf } from './release-lab.js';

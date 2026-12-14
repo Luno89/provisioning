@@ -3,10 +3,11 @@ import { hostContainers } from './dead-states.js';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { buildAppImage, changedNow, codeCommitOf, pushedGates, readRecord, runRounds, writeRecord } from './gate-runs.js';
+import { buildAppImage } from './app-image.js';
+import { changedNow, codeCommitOf, pushedGates, readRecord, runRounds, writeRecord } from './gate-runs.js';
 import { checkedThrough, RELEASE_STEPS, roundEntriesOf, roundsOf, roundsSaid, stillToRun, vmSuiteRefusal, type GateStep, type StepPassed } from './gates.js';
 import { here } from './processes.js';
-import { STOPS } from './run-live-signals.js';
+import { STOPS } from './suite-contract.js';
 import { runs } from './running-logs.js';
 
 export interface VmSuite {

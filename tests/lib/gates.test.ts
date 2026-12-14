@@ -745,15 +745,21 @@ describe('what each step runs, from the commit its own pass is measured from', (
     expect(scopes(['apps/backend/src/files/upload.ts'])['test:mesh-live']).toEqual({ ran: 'full', because: 'apps/backend/src/files/upload.ts changed, and it keeps no proof of what it runs' });
   });
 
-  it('runs a suite whose own file or an import of it changed, or a runner every suite goes through, and no other suite for test code', () => {
+  it('runs, for a changed runner, only the canary of each gate list, browser-live for ship and hardening-live for the release', () => {
+    for (const runner of ['tests/lib/run-live.ts', 'tests/lib/run-live-signals.ts', 'tests/lib/vm-rounds.ts', 'tests/lib/gates.ts', 'tests/lib/gate-runs.ts', 'tests/ship.ts', 'tests/release.ts']) {
+      const found = scopes([runner]);
+      expect(found['test:browser-live']).toEqual({ ran: 'full', because: `${runner} changed; runs as the runner's canary` });
+      expect(found['test:hardening-live']).toEqual({ ran: 'full', because: `${runner} changed; runs as the runner's canary` });
+      for (const other of ['test:v1-live', 'test:checks-live', 'test:odoo-release-live', 'test:mesh-live', 'test:routing-live', 'test:root-metrics-live', 'test:instance-live', 'test:restore-live']) expect(found[other], `${other} for ${runner}`).toEqual(nothing);
+    }
+  });
+
+  it('runs a suite whose own file or an import of it changed, and no other suite for test code', () => {
     expect(scopes(['tests/lib/v1-helper.ts'])['test:v1-live']).toEqual({ ran: 'full', because: 'tests/lib/v1-helper.ts, which it runs, changed' });
     expect(scopes(['tests/lib/v1-helper.ts'])['test:browser-live']).toEqual(nothing);
     expect(scopes(['tests/restore-live.ts'])['test:restore-live']).toEqual({ ran: 'full', because: 'tests/restore-live.ts, which it runs, changed' });
     expect(scopes(['apps/backend/src/platform/store.integration.test.ts'])['test:browser-live']).toEqual(nothing);
     expect(scopes(['scripts/root-node/tests/k3s.bats'])['test:browser-live']).toEqual(nothing);
-    for (const runner of ['tests/lib/run-live.ts', 'tests/lib/gates.ts', 'tests/lib/gate-runs.ts', 'tests/ship.ts', 'tests/release.ts']) {
-      expect(scopes([runner])['test:browser-live']).toEqual({ ran: 'full', because: `${runner}, which runs every suite, changed` });
-    }
   });
 
   it('runs the gather over the files reaching the change through the coupler\'s own rerun, and every other step by its own script', () => {

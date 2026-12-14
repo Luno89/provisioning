@@ -4,7 +4,8 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { codeCommitOf, ignoredIn, leaksIn, pushedGates, readRehearsedRoot, recordRehearsedRoot, writeRecord } from './gate-runs.js';
+import { codeCommitOf, ignoredIn, leaksIn, pushedGates, writeRecord } from './gate-runs.js';
+import { readRehearsedRoot, recordRehearsedRoot } from './rehearsed-root.js';
 import { checkedThrough } from './gates.js';
 
 const repos: string[] = [];

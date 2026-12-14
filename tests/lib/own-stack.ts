@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import dotenv from 'dotenv';
-import { buildAppImage } from './gate-runs.js';
+import { buildAppImage } from './app-image.js';
 import { devFile, devGatewayTls, devTemporalCa } from './dev-temporal.js';
 import { answers, envArgs, minioReady, minioRun, temporalCli } from './split-stack.js';
 import { DEV_TEMPORAL_ADDRESS, dropSuiteDatabase, firstAdmin, readySuiteNamespace, suiteRoot, wipeSuiteNamespace, type FirstAdmin, type SuiteRoot } from './suite-root.js';

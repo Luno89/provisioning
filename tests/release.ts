@@ -4,7 +4,8 @@ import { resolve } from 'node:path';
 import { argsOfStep, bookingHooks, checkedThrough, failuresSaid, HOTFIX, HOTFIX_STEPS, nextVersion, passedUnchanged, RELEASE_STEPS, releaseRun, roundEntriesOf, roundsOf, roundsSaid, scopeSaid, shippedThrough, shortName, signingKeyProblem, stillToRun, tagMessage, type StepBook, type StepFailed, type StepPassed } from './lib/gates.js';
 import { planSince, releasePlanSince, tierPlannerOf } from './lib/gate-since.js';
 import { availableMemoryMB } from './lib/vm-rounds.js';
-import { buildAppImage, changedNow, commitLedger, git, githubSlug, minutesSince, reportSlower, pushedGates, readIfThere, readRecord, releaseKey, runRounds, runSteps, signersAt, signTag, tagSignatureProblem, updateRoot, verifyPublished, waitForRelease, writeRecord } from './lib/gate-runs.js';
+import { buildAppImage, minutesSince } from './lib/app-image.js';
+import { changedNow, commitLedger, git, githubSlug, reportSlower, pushedGates, readIfThere, readRecord, releaseKey, runRounds, runSteps, signersAt, signTag, tagSignatureProblem, updateRoot, verifyPublished, waitForRelease, writeRecord } from './lib/gate-runs.js';
 
 const REPO = resolve(new URL('.', import.meta.url).pathname, '..');
 const PUSH = !process.argv.includes('--no-push');

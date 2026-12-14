@@ -8,7 +8,7 @@ import { parse } from 'yaml';
 import { createDatabase, roleFromEnv } from '../../apps/backend/src/platform/index.js';
 import { DEV, devSplitPlan, generateAppSigningKey, generateIdentityKey, instanceIdFor, publicKeyPem, type SplitPlace } from '../../apps/backend/src/instances/index.js';
 import { registrationCodeAt } from '../../apps/backend/src/instances/testing/registration-code.js';
-import { buildAppImage } from './gate-runs.js';
+import { buildAppImage } from './app-image.js';
 import { fetchSide, handOff, sessionFrom, signedInLanding } from './handoff.js';
 import { devFile, devTemporalCa } from './dev-temporal.js';
 import { unreachedPlatformServices } from '../../apps/backend/src/platform/testing/platform-services.js';

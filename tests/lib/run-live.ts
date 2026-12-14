@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { runKept } from './kept-run.js';
-import { STOPS } from './run-live-signals.js';
+import { STOPS } from './suite-contract.js';
 import { EVIDENCE_VARIABLE, exitCodeOf, keepRunningVms, markFailing, outcomeOf, outcomeText, secretsOf } from './failure-evidence.js';
 import { DISK_TESTS, vmFolderOf } from '@koala/environments';
 import { fileURLToPath } from 'node:url';

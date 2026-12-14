@@ -7,7 +7,7 @@ export { COOLING_OFF_DAYS, compareVersions, devOnly, fixOf, judgeVulnerabilities
 
 export const LEDGER_FILES = ['tests/last-passed.json', 'tests/LAST-PASSED.md', 'tests/coupling/untested.json', 'tests/copies/baseline.json', 'tests/test-failures.json'];
 
-export interface GateStep { name: string; script: string; ownKoala?: true; neverCarried?: string; memoryMB?: number; alone?: true; world?: string; destroysWorld?: true; provides?: readonly string[]; needs?: readonly string[]; stopsRun?: string }
+export interface GateStep { name: string; script: string; ownKoala?: true; runnersCanary?: true; neverCarried?: string; memoryMB?: number; alone?: true; world?: string; destroysWorld?: true; provides?: readonly string[]; needs?: readonly string[]; stopsRun?: string }
 
 export const WORLD_A = 'A';
 
@@ -22,7 +22,7 @@ export const INTEGRATION_STEPS: GateStep[] = [
 ];
 
 export const E2E_STEPS: GateStep[] = [
-  { name: 'a person in a browser: sign-in, a first model and a chat, Infrastructure, Settings, sign-out', script: 'test:browser-live', ownKoala: true },
+  { name: 'a person in a browser: sign-in, a first model and a chat, Infrastructure, Settings, sign-out', script: 'test:browser-live', ownKoala: true, runnersCanary: true },
   { name: 'the mechanics checks', script: 'test:checks-live' },
   { name: 'v1 in a browser: signed in through root, this machine and its GPUs, vLLM and TabbyAPI deployed through the wizard and chatted with', script: 'test:v1-live' },
   { name: 'an Odoo release cut over and rolled back, its story played by a scripted model', script: 'test:odoo-release-live' },
@@ -41,7 +41,7 @@ export const RELEASE_STEPS: GateStep[] = [
   { name: 'addresses through root\'s Caddy', script: 'test:routing-live', memoryMB: 32768, world: WORLD_A },
   { name: 'every service on root measured on loopback and relayed with its service name', script: 'test:root-metrics-live', memoryMB: 32768, world: WORLD_A },
   { name: 'an instance on a machine VM signs in through root', script: 'test:instance-live', memoryMB: 40960, world: WORLD_A, destroysWorld: true },
-  { name: 'production refuses what only a dev box allows, and sees each visitor', script: 'test:hardening-live', memoryMB: 2048 },
+  { name: 'production refuses what only a dev box allows, and sees each visitor', script: 'test:hardening-live', memoryMB: 2048, runnersCanary: true },
   { name: 'a root restored from its backup on a fresh host', script: 'test:restore-live', memoryMB: 24576 },
   { name: 'the release rehearsal', script: 'test:release-live', memoryMB: 32768, neverCarried: 'rehearses the update from the release before onto this commit, so a pass on an earlier commit says nothing of this one' },
 ];
@@ -204,9 +204,9 @@ function shellReachedBy(path: string, readers: readonly string[], suite: SuitePl
   return undefined;
 }
 
-function suiteReachedBy(path: string, suite: SuitePlacing, since: string, shellReaders: Readonly<Record<string, readonly string[]>> | undefined): string | undefined {
+function suiteReachedBy(path: string, suite: SuitePlacing, since: string, shellReaders: Readonly<Record<string, readonly string[]>> | undefined, canary: boolean): string | undefined {
+  if (RUNNERS.includes(path)) return canary ? `${path} changed; runs as the runner's canary` : undefined;
   if (suite.imports.includes(path)) return `${path}, which it runs, changed`;
-  if (RUNNERS.includes(path)) return `${path}, which runs every suite, changed`;
   const readers = shellReaders?.[path];
   if (SHELL_SCRIPT.test(path) && readers) return shellReachedBy(path, readers, suite);
   if (path.startsWith('tests/') || TIER_TEST_FILE.test(path)) return undefined;
@@ -238,7 +238,7 @@ export function scopeOfStep(step: GateStep, placing: StepPlacing | { none: strin
   const suite = placing.suite;
   if (!suite) return { ran: 'full', because: `nothing is known of what ${shortName(step.script)} runs` };
   const placed = placing.changed.filter((path) => !LEDGER_FILES.includes(path) && !path.endsWith('.md') && readBy(step.script, path));
-  const because = placed.map((path) => suiteReachedBy(path, suite, since, placing.shellReaders)).find((reason) => reason !== undefined);
+  const because = placed.map((path) => suiteReachedBy(path, suite, since, placing.shellReaders, step.runnersCanary === true)).find((reason) => reason !== undefined);
   return because === undefined ? nothing : { ran: 'full', because };
 }
 
@@ -423,7 +423,7 @@ export const checkedThrough = (gates: PushedGates): StepPassed[] => {
 
 export const GATED_STEPS: readonly GateStep[] = [...SHIP_STEPS, ...RELEASE_STEPS];
 
-const RUNNERS = [
+export const RUNNERS = [
   'tests/lib/run-live.ts',
   'tests/lib/run-live-signals.ts',
   'tests/lib/vm-rounds.ts',
@@ -571,7 +571,6 @@ export const roundsSaid = (rounds: readonly (readonly RoundEntry[])[]): string =
     return entry.world === undefined ? suites.join(' + ') : `world ${entry.world} (${suites.join(', ')})`;
   }).join(' + ')).join(' → ');
 
-export const WORLD_A_VARIABLE = 'KOALA_WORLD_A';
 export const WORLD_A_RECORDED = /^world A is recorded at (\S+)$/;
 
 export function nextInWorld(entry: RoundEntry, done: readonly { step: GateStep; passed: boolean }[], unbuilt?: string): { step: GateStep; notRun?: string } | undefined {

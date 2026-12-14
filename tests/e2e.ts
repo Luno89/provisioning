@@ -1,6 +1,7 @@
 import { resolve } from 'node:path';
 import { E2E_STEPS, failuresSaid } from './lib/gates.js';
-import { devStackProblem, git, minutesSince, runSteps } from './lib/gate-runs.js';
+import { minutesSince } from './lib/app-image.js';
+import { devStackProblem, git, runSteps } from './lib/gate-runs.js';
 import { e2eEnv } from './lib/e2e-env.js';
 
 const REPO = resolve(new URL('.', import.meta.url).pathname, '..');

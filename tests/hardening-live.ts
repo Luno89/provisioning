@@ -13,7 +13,7 @@ import { instanceRouteFiles } from '../apps/backend/src/instances/lib/instance-r
 import { generateIdentityKey, RootClient } from '../apps/backend/src/instances/index.js';
 import { identityKeysFrom } from '../apps/backend/src/instances/lib/identity-token.js';
 import { registrationCodeAt } from '../apps/backend/src/instances/testing/registration-code.js';
-import { buildAppImage } from './lib/gate-runs.js';
+import { buildAppImage } from './lib/app-image.js';
 import { call, envArgs, ownerOnInstance, startSplitStack, type SplitStack } from './lib/split-stack.js';
 import { firstAdmin, withDatabase } from './lib/suite-root.js';
 import { portToHandOn } from '@koala/engine-core/testing/ports';
