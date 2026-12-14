@@ -18,7 +18,13 @@ export interface WorldOptions {
   downloads?: Record<string, string>;
   following?: (followed: number, signal: AbortSignal | undefined) => Response;
   pci?: string | false;
+  path?: string;
+  inotify?: { instances: number; watches: number };
+  nvmDefault?: string | false;
+  npmPrefix?: string;
 }
+
+export const INOTIFY_PROC = { instances: '/proc/sys/fs/inotify/max_user_instances', watches: '/proc/sys/fs/inotify/max_user_watches' } as const;
 
 export const HOME = '/home/ada';
 export const AGENT_DIR = `${HOME}/.local/share/koala/machine`;
@@ -40,6 +46,7 @@ export interface World {
   mesh: { server: string | undefined; ip: string | undefined; online: boolean; operator: string | undefined };
   tick(): void;
   registration: RootRegistration;
+  onPath(name: string, searched: string): string | undefined;
 }
 
 const argvOf = (command: Command): string => [command.command, ...(command.args ?? [])].join(' ');
@@ -59,6 +66,9 @@ export function joinWorld(options: WorldOptions = {}): World {
     modified.set(file, clock * 1000);
     if (executable) executables.add(file);
   };
+  const inotify = options.inotify ?? { instances: 128, watches: 8192 };
+  if (!files.has(INOTIFY_PROC.instances)) files.set(INOTIFY_PROC.instances, `${inotify.instances}\n`);
+  if (!files.has(INOTIFY_PROC.watches)) files.set(INOTIFY_PROC.watches, `${inotify.watches}\n`);
   for (const file of files.keys()) modified.set(file, clock * 1000);
   const mesh = { server: options.tailscale?.server, ip: options.tailscale?.ip, online: options.tailscale?.online ?? options.tailscale?.server !== undefined, operator: options.tailscale?.operator };
   if (options.tailscale?.installed === true) executables.add('/usr/bin/tailscale');
@@ -102,7 +112,20 @@ export function joinWorld(options: WorldOptions = {}): World {
         for (const [name, content] of Object.entries((JSON.parse(archive) as { files: Record<string, string> }).files)) put(path.join(at(3), name), content, true);
         return {};
       }
+      case 'sysctl': {
+        if (at(0) !== '-p' || !files.has(at(1))) return { code: 255, stderr: `sysctl: cannot open "${at(1)}": No such file or directory` };
+        for (const line of files.get(at(1))!.split('\n')) {
+          const set = /^(\S+) = (\d+)$/.exec(line);
+          if (set) put(`/proc/sys/${set[1]!.replaceAll('.', '/')}`, `${set[2]}\n`);
+        }
+        return { stdout: files.get(at(1))! };
+      }
       case 'sh':
+        if (at(0) === '-c') {
+          if (!files.has(`${at(3)}/nvm.sh`)) return { code: 2, stderr: `sh: 1: .: cannot open ${at(3)}/nvm.sh: No such file` };
+          if (!options.nvmDefault) return { code: 1, stderr: 'N/A: version "default" is not yet installed.\n' };
+          return { stdout: `${at(3)}/versions/node/${options.nvmDefault}/bin/node\n` };
+        }
         put('/usr/local/bin/k3s-killall.sh', '#!/bin/sh\n', true);
         put('/usr/local/bin/k3s-uninstall.sh', '#!/bin/sh\n', true);
         put('/etc/systemd/system/k3s.service', `[Unit]\nDescription=k3s ${command.env?.INSTALL_K3S_VERSION ?? ''}\n`);
@@ -154,11 +177,13 @@ export function joinWorld(options: WorldOptions = {}): World {
         return {};
       }
       default:
+        if (command.command.endsWith('/npm') && executables.has(command.command) && args.join(' ') === 'prefix -g') return options.npmPrefix ? { stdout: `${options.npmPrefix}\n` } : { code: 1, stderr: 'npm ERR! no prefix' };
         if (command.command.endsWith('/helm')) return files.has(command.command) ? { stdout: files.get(command.command)! } : undefined;
         return undefined;
     }
   };
   const commands = fakeCommands(answer);
+  const onPath = (name: string, searched: string): string | undefined => searched.split(':').filter(Boolean).map((dir) => path.join(dir, name)).find((file) => executables.has(file));
 
   const registration = rootRegistration();
   const fetcher = (async (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
@@ -188,13 +213,13 @@ export function joinWorld(options: WorldOptions = {}): World {
     hostname: 'desk',
     memoryKiB: 12243968,
     os: 'Linux x86_64',
-    env: { PATH: PATHS.join(':'), HOME },
+    env: { PATH: options.path ?? PATHS.join(':'), HOME },
     at: (file) => file,
     read: async (file) => files.get(file),
     executable: async (file) => executables.has(file),
     readOwn: async (file) => files.get(file),
     ownExecutable: async (file) => executables.has(file),
-    which: async (name) => PATHS.map((dir) => path.join(dir, name)).find((file) => executables.has(file)),
+    which: async (name) => onPath(name, options.path ?? PATHS.join(':')),
     modified: async (file) => modified.get(file),
     writeOwn: async (file, content, mode) => {
       put(file, content);
@@ -239,6 +264,7 @@ export function joinWorld(options: WorldOptions = {}): World {
     mesh,
     tick,
     registration,
+    onPath,
   };
 }
 

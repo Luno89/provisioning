@@ -9,6 +9,16 @@ export const K3S_FIREWALL_DROPIN = '/etc/systemd/system/k3s.service.d/koala-fire
 export const K3S_SUDOERS = '/etc/sudoers.d/koala-k3s';
 export const K3S_UNIT = '/etc/systemd/system/k3s.service';
 export const NVIDIA_CDI_MARKER = '/etc/koala/nvidia-cdi';
+export const K3S_INOTIFY = '/etc/sysctl.d/90-koala-inotify.conf';
+
+export const INOTIFY_LEAST = { 'fs.inotify.max_user_instances': 512, 'fs.inotify.max_user_watches': 524288 } as const;
+
+export type InotifyKey = keyof typeof INOTIFY_LEAST;
+
+export const inotifyProcFile = (key: InotifyKey): string => `/proc/sys/${key.replaceAll('.', '/')}`;
+
+export const inotifyConf = (limits: Readonly<Record<InotifyKey, number>>): string =>
+  (Object.keys(INOTIFY_LEAST) as InotifyKey[]).map((key) => `${key} = ${limits[key]}\n`).join('');
 
 export const K3S_NODE_PORTS = 'kube-proxy-arg+:\n  - nodeport-addresses=127.0.0.1/32,100.64.0.0/10\n';
 
@@ -70,7 +80,7 @@ for tables in iptables ip6tables; do
   while "$tables" -D INPUT -p tcp -m multiport --dports 6443,10250 -j KOALA-MACHINE 2>/dev/null; do :; done
   "$tables" -F KOALA-MACHINE 2>/dev/null && "$tables" -X KOALA-MACHINE 2>/dev/null
 done
-rm -rf ${K3S_FIREWALL_DROPIN} /etc/koala/machine-k3s ${K3S_FIREWALL} ${K3S_SUDOERS}
+rm -rf ${K3S_FIREWALL_DROPIN} /etc/koala/machine-k3s ${K3S_FIREWALL} ${K3S_SUDOERS} ${K3S_INOTIFY}
 if [ -f ${NVIDIA_CDI_MARKER} ]; then
   systemctl disable --now nvidia-cdi-refresh.path
   case "$(cat ${NVIDIA_CDI_MARKER})" in

@@ -17,7 +17,7 @@ After=network-online.target
 [Service]
 ExecStart=${ctx.node} --use-system-ca ${agentFile(ctx)}
 WorkingDirectory=${ctx.folder}
-Environment=PATH=${ctx.host.env.PATH ?? ''}
+Environment=PATH=${ctx.agentPath}
 Restart=always
 RestartSec=5
 
@@ -36,7 +36,7 @@ export const plistText = (ctx: JoinContext): string => `<?xml version="1.0" enco
   <key>Label</key><string>${LAUNCHD_LABEL}</string>
   <key>ProgramArguments</key><array><string>${ctx.node}</string><string>--use-system-ca</string><string>${agentFile(ctx)}</string></array>
   <key>WorkingDirectory</key><string>${ctx.folder}</string>
-  <key>EnvironmentVariables</key><dict><key>PATH</key><string>${ctx.host.env.PATH ?? ''}</string></dict>
+  <key>EnvironmentVariables</key><dict><key>PATH</key><string>${ctx.agentPath}</string></dict>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
   <key>StandardOutPath</key><string>${LOG(ctx)}</string>

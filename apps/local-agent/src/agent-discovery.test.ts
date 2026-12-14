@@ -1,5 +1,20 @@
 import { describe, expect, it } from 'vitest';
-import { manualAnswerOf, reportAgents, type AgentsReport, type DiscoveryDeps } from './agent-discovery.js';
+import path from 'node:path';
+import { manualAnswerOf, reportAgents, systemDeps, type AgentsReport, type DiscoveryDeps } from './agent-discovery.js';
+
+describe('where a machine looks for its coding agents', () => {
+  it('looks only in the folders it is given, not the PATH it runs with, and asks each agent in its folder', async () => {
+    const probed: string[] = [];
+    const deps = systemDeps('/home/bo/koala', async (launch, cwd) => {
+      probed.push(`${launch.command} in ${cwd}`);
+      return { identity: { name: 'node' }, signIn: [] };
+    }, `/koala-test-nowhere:${path.dirname(process.execPath)}`);
+    expect(await deps.which('sh')).toBeUndefined();
+    expect(await deps.which(path.basename(process.execPath))).toBe(process.execPath);
+    await deps.probe({ command: process.execPath, args: [] });
+    expect(probed).toEqual([`${process.execPath} in /home/bo/koala`]);
+  });
+});
 
 describe('what Koala answers when asked for the agents added by hand', () => {
   it('takes the agents it names, and fails with Koala\'s reason when it could not read them', () => {

@@ -3,6 +3,7 @@ import type { Reopening } from '@koala/engine-core/reopening';
 import { stopsWith } from '@koala/engine-core/stops-with';
 import { allReporters, keptSudo, runSteps, StepFailed, terminalReporter, type CommandRunner, type Every, type Reporter, type StepName, type Terminal } from '@koala/provision';
 import type { AdapterChoice } from '../agent-setup.js';
+import { agentSearchPath } from './agent-path.js';
 import { followInstall, type FollowEnd } from './follow-install.js';
 import { folderProblem } from '../machine-config.js';
 import { joinArgsOf, JoinUsage, type JoinArgs } from './args.js';
@@ -27,7 +28,7 @@ export interface JoinDeps {
   ask: JoinAsking;
   agentDir: string;
   node: string;
-  setUpAgents(choice: AdapterChoice, folder: string): Promise<void>;
+  setUpAgents(choice: AdapterChoice, folder: string, agentPath: string): Promise<void>;
   rootReporter?: (url: string, code: string) => Reporter;
   pins?: (args: JoinArgs) => JoinPins;
   every?: Every;
@@ -147,7 +148,8 @@ export async function runJoin(argv: readonly string[], deps: JoinDeps): Promise<
     goOn();
     section('Checking this machine');
     const folder = await unlessStopped(folderOf(args, deps, say));
-    const ctx: JoinContext = { args, host: deps.host, commands, pins: (deps.pins ?? ((given) => joinPins(given.k3sMirror)))(args), folder, agentDir: deps.agentDir, node: deps.node };
+    const agentPath = await unlessStopped(agentSearchPath(deps.host, commands, say));
+    const ctx: JoinContext = { args, host: deps.host, commands, pins: (deps.pins ?? ((given) => joinPins(given.k3sMirror)))(args), folder, agentDir: deps.agentDir, node: deps.node, agentPath };
     const plan = await unlessStopped(planJoin(ctx, ask, say));
     goOn();
     tracking = trackedStage((deps.rootReporter ?? joinRootReporter(deps.host.fetch, say, deps.rootReopening))(args.url, args.code), () => stoppedBy);
@@ -157,7 +159,7 @@ export async function runJoin(argv: readonly string[], deps: JoinDeps): Promise<
     await stepping(() => runSteps(plan.steps, ctx, reporter));
     goOn();
     section('Coding agents on this machine');
-    const notSetUp = await stepping(() => deps.setUpAgents(args.adapters, folder).then(() => undefined, (err: Error) => err.message));
+    const notSetUp = await stepping(() => deps.setUpAgents(args.adapters, folder, ctx.agentPath).then(() => undefined, (err: Error) => err.message));
     goOn();
     if (notSetUp) {
       await keepAgentsNotSetUp(ctx, notSetUp);

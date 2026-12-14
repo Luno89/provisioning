@@ -129,8 +129,8 @@ export async function onPath(command: string, envPath: string | undefined = proc
   return undefined;
 }
 
-export const systemDeps = (cwd: string, probe: (launch: AcpLaunch, cwd: string) => Promise<AcpProbe>): DiscoveryDeps => ({
-  which: (command) => onPath(command),
+export const systemDeps = (cwd: string, probe: (launch: AcpLaunch, cwd: string) => Promise<AcpProbe>, searched: string | undefined): DiscoveryDeps => ({
+  which: (command) => onPath(command, searched),
   exists: (place) => present(expandHome(place)),
   probe: (launch) => probe(launch, cwd),
 });
