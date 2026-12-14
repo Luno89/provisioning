@@ -288,12 +288,13 @@ async function main(): Promise<void> {
     return async () => { clearInterval(timer); trail = noted(trail, await mine()); return trail; };
   };
   const jobEnds = (name: string) => until(`the self-upgrade job ${name} ending`, async () => {
+    if ((await kubectl(`get job ${name} --ignore-not-found -o name`)).trim() === '') throw new Hopeless(`the self-upgrade job ${name} is gone before the suite read how it ended`);
     const conditions = (await kubectl(`get job ${name} -o jsonpath='{.status.conditions[*].type}'`)).trim();
     return conditions.includes('Complete') || conditions.includes('Failed') ? conditions : waiting(`its conditions: ${conditions || 'none yet'}`);
   }, gone);
   const checkIn = async (name: string) => {
     const stop = await watchReports();
-    await kubectl(`create job --from=cronjob/instance-self-upgrade ${name}`);
+    await kubectl(`create job --from=cronjob/instance-self-upgrade ${name} --dry-run=client -o json | python3 -c 'import json, sys; job = json.load(sys.stdin); job["metadata"].pop("ownerReferences", None); print(json.dumps(job))' | sudo kubectl -n ${NAMESPACE} create -f -`);
     const ended = await jobEnds(name);
     await until(`root showing the instance settled after ${name}`, async () => {
       const seen = await mine();

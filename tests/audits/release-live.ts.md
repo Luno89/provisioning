@@ -520,3 +520,11 @@ The suite's own model: written beside 847f2feea, it took for granted that an app
 
 ## Fix
 After the upgrade a step checks the app made on the release before still answers anyone (the migration, live), then its owner makes it private through `PUT /api/deployments/:id/public-access` and the edge sign-in is proven as before. Once the suite has the app's edge cookie, the requests it keeps asking through the rollbacks carry it.
+
+## 2026-12-14 03:06 (63113c52a): hung 49 min waiting for its check-in job, which the CronJob had deleted
+
+The suite starts each check-in as `kubectl create job --from=cronjob/instance-self-upgrade <name>`, which makes the job the CronJob's own. The CronJob's hourly run fired at :17, a minute before the suite's job finished, and with `successfulJobsHistoryLimit: 1` the CronJob deleted the suite's finished job ("Saw a job that the controller did not create or forgot: upgrade-to-candidate" → "Deleted job upgrade-to-candidate"). The suite then read the job by name forever: NotFound was read as still waiting.
+
+The product is not affected: InstanceUpdates shows a check-in only while its job is active and learns how it ended from the instance's reports to root, never from the finished job.
+
+Fix: the suite's check-in job is created without the CronJob as its owner (dry-run, `ownerReferences` removed, then created), so no history limit removes it, and the wait ends the moment the job is gone, saying so, instead of waiting on what can never come.
