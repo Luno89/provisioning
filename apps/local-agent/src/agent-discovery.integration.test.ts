@@ -91,6 +91,18 @@ describe('finding the agents on a machine', () => {
     expect(found.launches).toEqual({});
   });
 
+  it('says Antigravity needs Google\'s ACP server when only its agy command is installed', async () => {
+    await executable('agy', 'exit 0');
+    const found = await discoverAgents(deps(), []);
+    expect(found.agents[0]).toEqual({ id: 'antigravity', title: 'Antigravity', state: 'needs-adapter', source: 'found', adapter: "Google's Antigravity ACP server", reason: "Antigravity is installed, but it speaks ACP through Google's Antigravity ACP server, which is not installed" });
+  });
+
+  it('says Antigravity needs Google\'s ACP server when agy\'s own folder is all that is set up', async () => {
+    await mkdir(path.join(dir, 'home', '.gemini', 'antigravity'), { recursive: true });
+    const found = await discoverAgents(deps(), []);
+    expect(found.agents[0]).toMatchObject({ id: 'antigravity', state: 'needs-adapter', reason: "Antigravity is set up here, but Koala reaches it through Google's Antigravity ACP server, which is not installed" });
+  });
+
   it('runs Antigravity from where Install adapter put Google\'s server', async () => {
     const home = path.join(dir, 'home', '.local', 'share', 'koala', 'agents', 'antigravity-acp');
     await mkdir(home, { recursive: true });
