@@ -88,6 +88,17 @@ describe('what an instance does when the sign-in does not go through', () => {
     expect(partial).toMatchObject({ ok: false, status: 400 });
   });
 
+  it('says which part of root\'s answer did not match, never what was in it', async () => {
+    await world.signIn.register();
+    const started = await world.signIn.start(undefined);
+    const code = 'secret-authorization-code-1234567890';
+    const elsewhere = await world.signIn.callback(new URL(`${world.instance.url}/api/auth/oidc/callback?code=${code}&state=${started.started.state}&iss=${encodeURIComponent('https://elsewhere.example')}`), started.started);
+    expect(elsewhere).toEqual({ ok: false, status: 401, error: 'invalid response encountered: unexpected "iss" (issuer) response parameter value' });
+    const forged = await world.signIn.callback(new URL(`${world.instance.url}/api/auth/oidc/callback?code=${code}&state=another`), started.started);
+    expect(forged).toEqual({ ok: false, status: 401, error: 'invalid response encountered: response parameter "iss" (issuer) missing' });
+    expect(JSON.stringify([elsewhere, forged])).not.toContain(code);
+  });
+
   it('starts a sign-in that keeps only a path of its own to go back to, with an address back to itself', async () => {
     await world.signIn.register();
     expect(world.signIn.redirectUri).toBe(`${world.instance.url}/api/auth/oidc/callback`);
