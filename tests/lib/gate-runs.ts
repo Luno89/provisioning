@@ -1,12 +1,11 @@
 import { execFileSync, spawn, spawnSync, type ChildProcess } from 'node:child_process';
-import { localCommands } from '@koala/provision';
-import { containersOn } from '@koala/provision/testing/containers';
 import { here } from './processes.js';
-import { appendFileSync, closeSync, createWriteStream, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readlinkSync, rmSync, writeFileSync } from 'node:fs';
-import { homedir, tmpdir } from 'node:os';
+import { appendFileSync, closeSync, createWriteStream, existsSync, mkdirSync, openSync, readFileSync, readlinkSync, rmSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { changedBesidesLedger, failedDuring, failedFilesDuring, LEDGER_FILES, nextInWorld, onlyLedger, ranInOrder, RELEASE_SIGNERS, shortName, stepFailed, unmetNeeds, type InOrder, type StepFailed, WORLD_A, WORLD_A_RECORDED, WORLD_A_VARIABLE, type GateRecord, type GateStep, type RoundEntry, type PushedGates, type StepPassed, productionVulnerabilities, type Vulnerability } from './gates.js';
-import { imageTagOf, rehearsedRootFrom, type RehearsedRoot } from './release-lab.js';
+import { changedBesidesLedger, failedDuring, failedFilesDuring, LEDGER_FILES, nextInWorld, onlyLedger, ranInOrder, RELEASE_SIGNERS, shortName, stepFailed, unmetNeeds, type InOrder, type StepFailed, WORLD_A, WORLD_A_RECORDED, type GateRecord, type GateStep, type RoundEntry, type PushedGates, type StepPassed, productionVulnerabilities, type Vulnerability } from './gates.js';
+import { minutesSince } from './app-image.js';
+import { gatesDir, WORLD_A_VARIABLE } from './suite-contract.js';
 import { auditFileOf, auditRefusal, FAILURES_FILE, ledgerCheckout, owedAudits, type Failures } from './audits.js';
 import { DEV_OWNER_FILE, devKoalaCheckout, devOwnerSignIn, devRootApi } from './dev-stack.js';
 import { DEV_UP_STEP, devStackProblemOf, devStackState, devStepOf, provisioningFailed, type DevStackLooks } from './dev-stack-state.js';
@@ -25,7 +24,6 @@ const gitOut = (repo: string, args: string[]): string =>
 
 export const git = (repo: string, args: string[]): string => gitOut(repo, args).trim();
 
-const gatesDir = (repo: string): string => join(resolve(repo, git(repo, ['rev-parse', '--git-common-dir'])), 'koala-gates');
 
 export function timingsFileOf(repo: string): string {
   mkdirSync(gatesDir(repo), { recursive: true });
@@ -44,18 +42,6 @@ export function reportSlower(repo: string, commit: string): void {
 export function readRecord(repo: string, commit: string): GateRecord | undefined {
   const file = join(gatesDir(repo), `${commit}.json`);
   return existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')) as GateRecord) : undefined;
-}
-
-const REHEARSED_ROOT = 'rehearsed-root.json';
-
-export function readRehearsedRoot(repo: string): RehearsedRoot | undefined {
-  const file = join(gatesDir(repo), REHEARSED_ROOT);
-  return rehearsedRootFrom(existsSync(file) ? readFileSync(file, 'utf8') : undefined);
-}
-
-export function recordRehearsedRoot(repo: string, commit: string, at: Date): void {
-  mkdirSync(gatesDir(repo), { recursive: true });
-  writeFileSync(join(gatesDir(repo), REHEARSED_ROOT), `${JSON.stringify({ commit, at: at.toISOString() } satisfies RehearsedRoot, null, 2)}\n`);
 }
 
 export function writeRecord(repo: string, record: GateRecord): void {
@@ -249,7 +235,6 @@ export function checkoutProblem(repo: string, commit: string): string | undefine
   return undefined;
 }
 
-export const minutesSince = (started: number): number => Math.round((Date.now() - started) / 6000) / 10;
 
 const LIVE_SCRIPT = resolve(import.meta.dirname, '..', 'coupling', 'live.ts');
 function failuresIn(repo: string): Failures {
@@ -398,29 +383,6 @@ export function commitLedger(repo: string, message: string): boolean {
   git(repo, ['add', '--', ...LEDGER_FILES]);
   git(repo, ['commit', '-q', '-m', message, '--', ...LEDGER_FILES]);
   return true;
-}
-
-export async function buildAppImage(repo: string, commit: string, log: (line: string) => void): Promise<string> {
-  const image = `nowrinkles/app:${imageTagOf(commit)}`;
-  const containers = containersOn(localCommands(process.env), { line: log });
-  if (await containers.imageThere(image)) {
-    log(`${image} is already built`);
-    return image;
-  }
-  const started = Date.now();
-  const context = mkdtempSync(join(tmpdir(), `app-image-${imageTagOf(commit)}-`));
-  try {
-    execFileSync('sh', ['-c', `git -C "${repo}" archive "${commit}" | tar -x -C "${context}"`], { stdio: ['ignore', 'ignore', 'pipe'] });
-    execFileSync('bash', [join(repo, 'scripts/root-node/cdktf-bindings.sh'), context], {
-      stdio: ['ignore', 'inherit', 'inherit'],
-      env: { ...process.env, TERRAFORM: join(repo, 'bin/terraform'), CDKTF: join(repo, 'node_modules/.bin/cdktf') },
-    });
-    await containers.build(image, context, ['--build-arg', 'BUILDKIT_INLINE_CACHE=1']);
-  } finally {
-    rmSync(context, { recursive: true, force: true });
-  }
-  log(`built ${image} in ${minutesSince(started)} min`);
-  return image;
 }
 
 export function publishedImageOf(repo: string): string {

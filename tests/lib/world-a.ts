@@ -4,12 +4,11 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { attachDisposableVm, type DisposableVm, type VmState } from './disposable-vm.js';
-import { WORLD_A_VARIABLE } from './gates.js';
+import { STOPS, WORLD_A_VARIABLE } from './suite-contract.js';
 import { handOff, sessionFrom, signedInLanding, type Side } from './handoff.js';
 import { labSide, ownersKoala, sh, type KoalaPlaced } from './lab-root.js';
 import { asPerson, destroyEach, firstGone, headscaleOn, labWorld, letGoOf, ownerSignIn, type LabWorld, type Mailbox } from './lab-world.js';
 import { LAB_DOMAIN } from './release-lab.js';
-import { STOPS } from './run-live-signals.js';
 import { startWorld } from '@koala/environments/testing';
 import { readinessVerdict, type ReadinessVerdict } from '../../apps/backend/src/platform/lib/readiness.js';
 

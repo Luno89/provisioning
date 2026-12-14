@@ -9,7 +9,8 @@ import { join } from 'node:path';
 import { ANSWERS } from './alignment/answers.js';
 import { currentDrift } from './alignment/drift-run.js';
 import { gateOf, gateRefusal } from './alignment/gate.js';
-import { changedNow, codeCommitOf, commitLedger, devStackProblem, freshDevStack, git, ignoredIn, leaksIn, minutesSince, reportSlower, npmPublishTimes, pushedGates, readRecord, runSteps, vulnerabilitiesIn, writeRecord } from './lib/gate-runs.js';
+import { minutesSince } from './lib/app-image.js';
+import { changedNow, codeCommitOf, commitLedger, devStackProblem, freshDevStack, git, ignoredIn, leaksIn, reportSlower, npmPublishTimes, pushedGates, readRecord, runSteps, vulnerabilitiesIn, writeRecord } from './lib/gate-runs.js';
 
 const REPO = resolve(new URL('.', import.meta.url).pathname, '..');
 const PUSH = !process.argv.includes('--no-push');

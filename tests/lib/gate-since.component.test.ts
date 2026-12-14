@@ -8,7 +8,8 @@ import { keepProofs } from '../coupling/proof-store.js';
 import type { KeptProof } from '../coupling/proofs.js';
 import { freshPlaces } from './fresh-places.js';
 import { pushedGates, writeRecord } from './gate-runs.js';
-import { importsOf, releasePlanSince, shipPlanSince } from './gate-since.js';
+import { releasePlanSince, shipPlanSince } from './gate-since.js';
+import { importersAmong, importsOf } from './imports.js';
 import { GATED_STEPS, pushRefusal, suiteFileOf, type StepPassed, type StepPlacing } from './gates.js';
 
 const aPlace = freshPlaces('gate-since-');
@@ -133,6 +134,43 @@ describe('what ship runs on a commit, each step from the nearest commit it passe
       'tests/release-live.ts': "import { leaf } from './lib/dir';\nleaf;\n",
     }, 'rehearsal');
     expect(importsOf(repo, 'tests/release-live.ts')).toEqual(['tests/lib/dir/index.ts', 'tests/lib/dir/leaf.tsx', 'tests/release-live.ts']);
+  });
+
+  it('finds the test files that reach a helper through the helpers between, and none that do not', () => {
+    const { repo, commit } = aRepo();
+    commit({
+      'tests/lib/runs-script.ts': "export const runs = () => 'scripts/root-node/root-ready.sh';\n",
+      'tests/lib/between.ts': "import { runs } from './runs-script.js';\nexport const between = runs;\n",
+      'tests/lib/far.test.ts': "import { between } from './between.js';\nbetween();\n",
+      'tests/lib/near.test.ts': "import { runs } from './runs-script.js';\nruns();\n",
+      'tests/lib/apart.test.ts': "import { other } from './other.js';\nother();\n",
+    }, 'helpers');
+    expect(importersAmong(repo, ['tests/lib/apart.test.ts', 'tests/lib/far.test.ts', 'tests/lib/near.test.ts'], ['tests/lib/runs-script.ts'])).toEqual(['tests/lib/far.test.ts', 'tests/lib/near.test.ts']);
+    expect(importersAmong(repo, ['tests/lib/apart.test.ts'], [])).toEqual([]);
+  });
+
+  it('runs a suite for a changed shell script when a helper it imports runs the script or a script that runs it, and leaves the others', () => {
+    const { repo, commit, proof } = aRepo();
+    keepProofs(proofStore(repo), [proof({})]);
+    const scripts = commit({
+      'scripts/root-node/root-ready.sh': 'echo ready\n',
+      'scripts/root-node/update.sh': 'bash "$(dirname "$0")/root-ready.sh"\n',
+      'scripts/root-node/packages.sh': 'die "run bootstrap.sh and root-ready.sh again"\n',
+      'scripts/root-node/tests/root-ready.bats': 'setup() {\n  under_test "$BATS_TEST_DIRNAME/../root-ready.sh"\n}\n',
+      'tests/lib/v1-helper.ts': "import { spawnSync } from 'node:child_process';\nexport const helper = () => spawnSync('bash', ['scripts/root-node/update.sh']);\n",
+      'tests/lib/other.ts': "export const other = () => { throw new Error('packages.sh refused'); };\n",
+      'tests/browser-live.ts': "import { other } from './lib/other.js';\nother();\n",
+      'dependencies.pins.json': '{"files":[{"file":"scripts/root-node/packages.sh"}]}\n',
+    }, 'scripts');
+    writeRecord(repo, { commit: scripts, checked: GATED_STEPS.map((step) => ({ name: step.name, script: step.script, minutes: 1, at: SHIPPED_AT })) });
+    const changed = commit({ 'scripts/root-node/root-ready.sh': 'echo ready now\n' }, 'the script');
+    const found = plan(repo, changed);
+    expect(found['test:v1-live']).toEqual({ ran: 'full', because: 'scripts/root-node/root-ready.sh, which tests/lib/v1-helper.ts runs, changed' });
+    expect(found['test:browser-live']).toEqual({ ran: 'nothing', since: scripts, passedAt: SHIPPED_AT });
+    const named = commit({ 'tests/lib/v1-helper.ts': "export const helper = () => { throw new Error('update.sh failed'); };\n" }, 'named only');
+    writeRecord(repo, { commit: named, checked: GATED_STEPS.map((step) => ({ name: step.name, script: step.script, minutes: 1, at: SHIPPED_AT })) });
+    const again = commit({ 'scripts/root-node/root-ready.sh': 'echo ready again\n' }, 'the script again');
+    expect(plan(repo, again)['test:v1-live']).toEqual({ ran: 'nothing', since: named, passedAt: SHIPPED_AT });
   });
 
   it('names each changed line since a step\'s last pass for the coupler\'s plan', () => {

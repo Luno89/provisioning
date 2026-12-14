@@ -1,4 +1,4 @@
-export const STOPS = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const;
+import { STOPS } from './suite-contract.js';
 
 export function forwardStops(wrapper: { on(event: string, listener: () => void): unknown }, suite: { kill(signal: NodeJS.Signals): boolean }): () => NodeJS.Signals | undefined {
   let heard: NodeJS.Signals | undefined;

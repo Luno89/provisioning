@@ -33,8 +33,11 @@ const writeWhole = (file: string, value: unknown): void => {
   renameSync(writing, file);
 };
 
-const keepNewest = (folder: string, matching: RegExp, count: number): void => {
-  const found = readdirSync(folder).filter((name) => matching.test(name)).map((name) => ({ name, at: statSync(join(folder, name)).mtimeMs })).sort((a, b) => b.at - a.at);
+export const keepNewest = (folder: string, matching: RegExp, count: number, listed: (folder: string) => string[] = readdirSync): void => {
+  const found = listed(folder).filter((name) => matching.test(name)).flatMap((name) => {
+    const stat = statSync(join(folder, name), { throwIfNoEntry: false });
+    return stat ? [{ name, at: stat.mtimeMs }] : [];
+  }).sort((a, b) => b.at - a.at);
   for (const old of found.slice(count)) rmSync(join(folder, old.name), { force: true });
 };
 
