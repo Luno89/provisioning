@@ -815,6 +815,10 @@
   {
    "at": "2026-12-13T21:32:48.708Z",
    "why": "failed: exited with code 1; kept in /home/luno/Code/provisioning/tests/.vm-logs/release-live-2026-12-13T20-35-23-316Z"
+  },
+  {
+   "at": "2026-12-14T03:06:35.247Z",
+   "why": "failed: exited with code 130; kept in /home/luno/Code/provisioning/tests/.vm-logs/release-live-2026-12-14T01-42-28-409Z"
   }
  ],
  "tests/root-steps/packages.container.test.ts": [
