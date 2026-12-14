@@ -9,7 +9,7 @@ import { plannedRerun } from '../coupling/rerun.js';
 import { codeCommitOf, git, readRecord } from './gate-runs.js';
 import { isWhole, RELEASE_STEPS, scopeOfStep, SHIP_STEPS, stepBases, suiteFileOf, type Ancestor, type GateStep, type StepPlacing, type StepScope, type SuitePlacing } from './gates.js';
 
-export type TierPlanner = (base: string) => NonNullable<StepPlacing['tiers']>;
+export type TierPlanner = (base: string, failed: readonly string[]) => NonNullable<StepPlacing['tiers']>;
 
 const TESTS_CONFIG = 'tests/tsconfig.json';
 
@@ -90,7 +90,7 @@ function planned(repo: string, commit: string, steps: readonly GateStep[], tierP
     const base = found.base;
     const file = suiteFileOf(step.script);
     const suite: SuitePlacing | undefined = file === undefined ? undefined : { imports: importsOf(repo, file), proof: proofAt(file, proofs, blobs(base.commit), base.commit) };
-    const tiers = tierPlan && step.script === GATHERING_SCRIPT ? tierPlan(base.commit) : undefined;
+    const tiers = tierPlan && step.script === GATHERING_SCRIPT ? tierPlan(base.commit, base.failedFiles ?? []) : undefined;
     scopes[step.script] = scopeOfStep(step, { base, changed: changed(base.commit), ...(tiers ? { tiers } : {}), ...(suite ? { suite } : {}) });
   }
   return scopes;
@@ -102,8 +102,8 @@ export const shipPlanSince = (repo: string, commit: string, tierPlan: TierPlanne
 export const planSince = (repo: string, commit: string, steps: readonly GateStep[], tierPlan: TierPlanner): Record<string, StepScope> =>
   planned(repo, commit, steps, tierPlan);
 
-export const tierPlannerOf = (repo: string, commit: string): TierPlanner => (base) => {
-  const plan = plannedRerun(changeBetween(repo, base, commit));
+export const tierPlannerOf = (repo: string, commit: string): TierPlanner => (base, failed) => {
+  const plan = plannedRerun(changeBetween(repo, base, commit), failed);
   return plan.full ? plan : { full: false, files: plan.files.length, of: plan.of };
 };
 

@@ -69,9 +69,11 @@ describe('which tests a change can affect, found by references in the code', () 
   });
 
   it('runs again the test files a change reaches and every one the graph does not hold, out of all of them, or all of them naming what forced it', () => {
-    expect(filesToRerun(testsToRerun(graph, { ...none, whole: [LIB, OTHER] }, tests), tests.length)).toEqual({ full: false, files: [CALLS, OTHER, UNHELD].sort(), of: 4 });
-    expect(filesToRerun(testsToRerun(graph, { ...none, whole: ['docs/runbook.md'] }, tests), tests.length)).toEqual({ full: false, files: [UNHELD], of: 4 });
-    expect(filesToRerun({ full: true, because: 'charts/instance/values.yaml' }, tests.length)).toEqual({ full: true, because: 'the coupler\'s plan runs every tier test file for charts/instance/values.yaml' });
+    expect(filesToRerun(testsToRerun(graph, { ...none, whole: [LIB, OTHER] }, tests), tests.length, [])).toEqual({ full: false, files: [CALLS, OTHER, UNHELD].sort(), of: 4 });
+    expect(filesToRerun(testsToRerun(graph, { ...none, whole: ['docs/runbook.md'] }, tests), tests.length, [])).toEqual({ full: false, files: [UNHELD], of: 4 });
+    expect(filesToRerun(testsToRerun(graph, { ...none, whole: [] }, tests), tests.length, [OTHER])).toEqual({ full: false, files: [OTHER], of: 4 });
+    expect(filesToRerun(testsToRerun(graph, { ...none, whole: [LIB] }, tests), tests.length, [OTHER])).toEqual({ full: false, files: [CALLS, OTHER, UNHELD].sort(), of: 4 });
+    expect(filesToRerun({ full: true, because: 'charts/instance/values.yaml' }, tests.length, [])).toEqual({ full: true, because: 'the coupler\'s plan runs every tier test file for charts/instance/values.yaml' });
   });
 });
 

@@ -61,12 +61,12 @@ export const HOTFIX = '--hotfix';
 
 export type StepScope =
   | { ran: 'full'; because: string }
-  | { ran: 'reaching'; since: string; files: number; of: number }
+  | { ran: 'reaching'; since: string; files: number; of: number; failed?: string[] | undefined }
   | { ran: 'nothing'; since: string; passedAt?: string | undefined };
 
 export interface StepPassed { name: string; script: string; minutes: number; at?: string | undefined; scope?: StepScope | undefined }
 
-export interface StepFailed { name: string; script: string; at: string; why: string[] }
+export interface StepFailed { name: string; script: string; at: string; why: string[]; files?: string[] | undefined }
 
 export interface Passed { at: string; steps: StepPassed[]; hotfix?: true | undefined }
 
@@ -90,9 +90,18 @@ export const shippedThrough = (gates: PushedGates): Passed | undefined =>
 
 export interface Ancestor { commit: string; record?: GateRecord | undefined }
 
-export interface StepBase { commit: string; passedAt: string | undefined }
+export interface StepBase { commit: string; passedAt: string | undefined; failedFiles?: string[] }
 
 export type StepBaseFound = { base: StepBase } | { none: string };
+
+const TEST_FILE = /\.(test\.(ts|tsx|mjs)|bats)$/;
+
+function failedBase(step: GateStep, commit: string, failed: StepFailed): StepBaseFound {
+  if (!GATHERING.includes(step.script)) return { none: `${shortName(step.script)} failed on ${commit.slice(0, 12)}, its last run, and a failure is never carried` };
+  const files = failed.files ?? [];
+  if (files.length === 0 || !files.every((file) => TEST_FILE.test(file))) return { none: `${shortName(step.script)} failed on ${commit.slice(0, 12)} naming no test file that failed, and a failure is never carried` };
+  return { base: { commit, passedAt: undefined, failedFiles: files } };
+}
 
 export function stepBases(steps: readonly GateStep[], ancestors: readonly Ancestor[]): Record<string, StepBaseFound> {
   const bases: Record<string, StepBaseFound> = {};
@@ -104,8 +113,9 @@ export function stepBases(steps: readonly GateStep[], ancestors: readonly Ancest
         bases[step.script] = { base: { commit, passedAt: passed.at ?? record?.shipped?.at } };
         break;
       }
-      if (record?.failed?.some((one) => one.script === step.script)) {
-        bases[step.script] = { none: `${shortName(step.script)} failed on ${commit.slice(0, 12)}, its last run, and a failure is never carried` };
+      const failed = record?.failed?.find((one) => one.script === step.script);
+      if (failed) {
+        bases[step.script] = failedBase(step, commit, failed);
         break;
       }
     }
@@ -171,6 +181,8 @@ export function scopeOfStep(step: GateStep, placing: StepPlacing | { none: strin
     const tiers = placing.tiers;
     if (tiers === undefined) return { ran: 'full', because: 'the coupler made no plan of the tier test files the change reaches' };
     if (tiers.full) return { ran: 'full', because: tiers.because };
+    const failed = placing.base.failedFiles;
+    if (failed) return { ran: 'reaching', since, files: tiers.files, of: tiers.of, failed };
     return tiers.files === 0 ? nothing : { ran: 'reaching', since, files: tiers.files, of: tiers.of };
   }
   const suite = placing.suite;
@@ -186,10 +198,11 @@ export const passedUnchanged = (steps: readonly GateStep[], scopes: Readonly<Rec
     .map((step) => ({ name: step.name, script: step.script, minutes: 0, at, scope: scopes[step.script] }));
 
 export const argsOfStep =(step: GateStep, scope: StepScope | undefined): string[] | undefined =>
-  GATHERING.includes(step.script) && scope?.ran === 'reaching' ? ['run', 'coverage:gaps', '--silent', '--', '--since', scope.since] : undefined;
+  GATHERING.includes(step.script) && scope?.ran === 'reaching' ? ['run', 'coverage:gaps', '--silent', '--', '--since', scope.since, ...(scope.failed ? ['--also', scope.failed.join(',')] : [])] : undefined;
 
 export const scopeSaid = (scope: StepScope): string => {
   if (scope.ran === 'full') return `ran in full: ${scope.because}`;
+  if (scope.ran === 'reaching' && scope.failed) return `ran ${scope.files} of ${scope.of} files: the ${scope.failed.length} that failed on ${scope.since.slice(0, 12)} and those the change since reaches`;
   if (scope.ran === 'reaching') return `ran ${scope.files} of ${scope.of} files reaching the change since ${scope.since.slice(0, 12)}`;
   return `nothing it covers changed since ${scope.since.slice(0, 12)}, ${scope.passedAt ? `passed there at ${scope.passedAt}` : 'where it passed'}`;
 };
@@ -209,7 +222,10 @@ export const failuresSaid = (failed: readonly StepFailed[]): string => [
 
 type FailuresByTest = Readonly<Partial<Record<string, readonly { at: string; why?: string | undefined }[]>>>;
 
-export const failedDuring = (before: FailuresByTest, after: FailuresByTest): string[] =>
+export const failedFilesDuring = (before: FailuresByTest, after: FailuresByTest): string[] =>
+  Object.entries(after).filter(([test, failures = []]) => failures.length > (before[test]?.length ?? 0)).map(([test]) => test).sort();
+
+export const failedDuring =(before: FailuresByTest, after: FailuresByTest): string[] =>
   Object.entries(after).flatMap(([test, failures = []]) => failures.slice(before[test]?.length ?? 0).map((failure) => `${test}: ${failure.why ?? 'failed'}`));
 
 export type StepOutcome ={ passed: StepPassed } | { failed: StepFailed };
