@@ -72,6 +72,19 @@ describe('npm run root-services, the entry dev and the host start root\'s servic
     expect((await commands.run({ command: 'docker', args: ['inspect', '-f', '{{.HostConfig.RestartPolicy.Name}}', container] }, quiet)).stdout.trim()).toBe('no');
   });
 
+  it('brings Mongo back when its container starts again, as it does when root reboots, where its keyfile from the first start refused to be written again', async () => {
+    const { places, program, down } = await rootServicesWorld();
+    made.push(down);
+    const withMongo = { ...env, MONGO_ROOT_PASSWORD: 'root-services-mongo' };
+    const first = terminal();
+    expect(await rootServices(['--compose', COMPOSE, 'mongo'], { places, env: withMongo, terminal: first }), first.shown()).toBe(true);
+    const container = (await commands.run(composeCommand({ program, files: places.mongo.files, project: places.project }, ['ps', '-q', 'mongodb']), quiet)).stdout.trim();
+    await commands.run({ command: 'docker', args: ['restart', container] }, quiet);
+
+    const again = terminal();
+    expect(await rootServices(['--compose', COMPOSE, 'mongo'], { places, env: withMongo, terminal: again }), again.shown()).toBe(true);
+  });
+
   it('refuses to start anything without a compose program, saying what it takes', async () => {
     const { places, down } = await rootServicesWorld();
     made.push(down);

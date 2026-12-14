@@ -1,5 +1,6 @@
 set -eu
 umask 077
+rm -f /tmp/mongo-keyfile
 printf '%s' "$MONGO_INITDB_ROOT_PASSWORD" | sha256sum | cut -c1-64 > /tmp/mongo-keyfile
 chown mongodb:mongodb /tmp/mongo-keyfile
 mkdir -p /tmp/koala-bin
