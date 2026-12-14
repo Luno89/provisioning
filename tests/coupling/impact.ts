@@ -70,8 +70,8 @@ export function testsToRerun(graph: Graph, change: Change, tests: readonly strin
 
 export type FilesToRerun = { full: true; because: string } | { full: false; files: string[]; of: number };
 
-export const filesToRerun = (plan: Rerun, of: number): FilesToRerun =>
-  plan.full ? { full: true, because: `the coupler's plan runs every tier test file for ${plan.because}` } : { full: false, files: [...new Set([...plan.tests, ...plan.unheld])].sort(), of };
+export const filesToRerun = (plan: Rerun, of: number, failed: readonly string[]): FilesToRerun =>
+  plan.full ? { full: true, because: `the coupler's plan runs every tier test file for ${plan.because}` } : { full: false, files: [...new Set([...plan.tests, ...plan.unheld, ...failed])].sort(), of };
 
 export function testsReaching(graph: Graph, from: readonly string[], tests: readonly string[]): string[] {
   const runnable = new Set(tests);

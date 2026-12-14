@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { argsOfStep, bookingHooks, releaseRun, readByGather, readersOf, suiteMeasuring, failedDuring, failedThrough, ranInOrder, failuresSaid, lowerFailures, passedUnchanged, scopeOfStep, scopeSaid, shortName, stepBases, stoppedBy, type GateStep, type StepPassed, type StepPlacing, type StepScope, type SuitePlacing, GATED_STEPS, vmSuiteRefusal, checksToRun, E2E_STEPS, unmetNeeds, shipPlan, shipRun, stepFailed, changedBesidesLedger, HOTFIX_STEPS, productionVulnerabilities, takeNowLines, judgeVulnerabilities, compareVersions, fixOf, waitingLines, ignoredRefusal, leaksRefusal, NO_COMMIT, nextVersion, pushedRange, onlyLedger, pushRefusal, RELEASE_SIGNERS, RELEASE_STEPS, SHIP_STEPS, checkedThrough, stillToRun, roundsOf, roundEntriesOf, roundsSaid, nextInWorld, WORLD_A, installerSigners, signerFingerprints, signingKeyProblem, TAG_SIGNATURE, tagMessage, unsignedTagRefusal } from './gates.js';
+import { argsOfStep, failedFilesDuring,bookingHooks, releaseRun, readByGather, readersOf, suiteMeasuring, failedDuring, failedThrough, ranInOrder, failuresSaid, lowerFailures, passedUnchanged, scopeOfStep, scopeSaid, shortName, stepBases, stoppedBy, type GateStep, type StepPassed, type StepPlacing, type StepScope, type SuitePlacing, GATED_STEPS, vmSuiteRefusal, checksToRun, E2E_STEPS, unmetNeeds, shipPlan, shipRun, stepFailed, changedBesidesLedger, HOTFIX_STEPS, productionVulnerabilities, takeNowLines, judgeVulnerabilities, compareVersions, fixOf, waitingLines, ignoredRefusal, leaksRefusal, NO_COMMIT, nextVersion, pushedRange, onlyLedger, pushRefusal, RELEASE_SIGNERS, RELEASE_STEPS, SHIP_STEPS, checkedThrough, stillToRun, roundsOf, roundEntriesOf, roundsSaid, nextInWorld, WORLD_A, installerSigners, signerFingerprints, signingKeyProblem, TAG_SIGNATURE, tagMessage, unsignedTagRefusal } from './gates.js';
 import { mergeChecked, VM_SUITES, vmStepsToRun } from './vm-rounds.js';
 import { KOALA_MACHINE_MB } from './lab-root.js';
 
@@ -594,6 +594,23 @@ describe('the commit each step\'s pass is measured from', () => {
     expect(stepBases(steps, ancestors)['test:v1-live']).toEqual({ none: `v1-live failed on ${failedOn.slice(0, 12)}, its last run, and a failure is never carried` });
   });
 
+  it('measures the gather from the run that failed, carrying the files that passed there and rerunning the ones that failed, when that run named every file that failed', () => {
+    const failedOn = 'f'.repeat(40);
+    const gather = (failed: { files?: string[] }) => [
+      { commit: failedOn, record: { commit: failedOn, failed: [{ name: 'gather', script: 'test:integration:coupled', at: '2026-12-13T01:00:00.000Z', why: ['apps/backend/src/a.integration.test.ts: broke'], ...failed }] } },
+      { commit: 'c3', record: { commit: 'c3', checked: [step('test:integration:coupled', { at: '2026-12-12T20:00:00.000Z' })] } },
+    ];
+    const files = ['apps/backend/src/a.integration.test.ts', 'packages/engine-core/src/b.test.ts'];
+    expect(stepBases(steps, gather({ files }))['test:integration:coupled']).toEqual({ base: { commit: failedOn, passedAt: undefined, failedFiles: files } });
+    expect(stepBases(steps, gather({}))['test:integration:coupled']).toEqual({ none: `integration:coupled failed on ${failedOn.slice(0, 12)} naming no test file that failed, and a failure is never carried` });
+    expect(stepBases(steps, gather({ files: ['a run with no test to name'] }))['test:integration:coupled']).toEqual({ none: `integration:coupled failed on ${failedOn.slice(0, 12)} naming no test file that failed, and a failure is never carried` });
+  });
+
+  it('names the test files a failed step recorded failures for while it ran', () => {
+    const before = { 'b.test.ts': [{ at: '1' }] };
+    expect(failedFilesDuring(before, { 'b.test.ts': [{ at: '1' }, { at: '2' }], 'a.test.ts': [{ at: '2' }], 'c.test.ts': [] })).toEqual(['a.test.ts', 'b.test.ts']);
+  });
+
   it('takes a step a ship recorded without its own time as passed when that ship was', () => {
     const ancestors = [{ commit: 'c1', record: { commit: 'c1', shipped: { at: '2026-12-12T22:00:00.000Z', steps: [step('test:browser-live')] } } }];
     expect(stepBases(steps, ancestors)['test:browser-live']).toEqual({ base: { commit: 'c1', passedAt: '2026-12-12T22:00:00.000Z' } });
@@ -709,6 +726,16 @@ describe('what each step runs, from the commit its own pass is measured from', (
     expect(passedUnchanged(GATED_STEPS, found, checked, '2026-12-13T01:00:00.000Z').map((step) => [step.script, step.minutes, step.at, step.scope])).toEqual([
       ['test:v1-live', 0, '2026-12-13T01:00:00.000Z', nothing],
     ]);
+  });
+
+  it('reruns the files that failed where the gather last ran, beside what the change since reaches, and hands them to the run', () => {
+    const gather = GATED_STEPS.find((step) => step.script === 'test:integration:coupled')!;
+    const failedFiles = ['apps/backend/src/a.integration.test.ts'];
+    const scope = scopeOfStep(gather, { base: { commit: BASE, passedAt: undefined, failedFiles }, changed: ['apps/backend/src/a.ts'], tiers: { full: false, files: 4, of: 1848 } });
+    expect(scope).toEqual({ ran: 'reaching', since: BASE, files: 4, of: 1848, failed: failedFiles });
+    expect(argsOfStep(gather, scope)).toEqual(['run', 'coverage:gaps', '--silent', '--', '--since', BASE, '--also', failedFiles.join(',')]);
+    expect(scopeSaid(scope)).toBe(`ran 4 of 1848 files: the 1 that failed on ${BASE.slice(0, 12)} and those the change since reaches`);
+    expect(scopeOfStep(gather, { base: { commit: BASE, passedAt: undefined, failedFiles }, changed: [], tiers: { full: true, because: 'charts/koala/values.yaml' } })).toEqual({ ran: 'full', because: 'charts/koala/values.yaml' });
   });
 
   it('says each decision in one line', () => {

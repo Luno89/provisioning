@@ -77,6 +77,18 @@ describe('what ship runs on a commit, each step from the nearest commit it passe
     expect(plan(backend.repo, again)['test:v1-live']).toEqual({ ran: 'full', because: `apps/backend/src/ran.ts, which it ran on ${backend.base.slice(0, 12)}, changed` });
   });
 
+  it('reruns the files that failed where the gather last ran and what the fix since reaches, carrying the files that passed there', () => {
+    const { repo, commit } = aRepo();
+    const failed = commit({ 'apps/backend/src/never.ts': 'export const never = () => 2;\n' }, 'code');
+    const files = ['apps/backend/src/never.integration.test.ts'];
+    writeRecord(repo, { commit: failed, failed: [{ name: 'gather', script: 'test:integration:coupled', at: NOW.toISOString(), why: [`${files[0]}: broke`], files }] });
+    const fixed = commit({ 'apps/backend/src/never.ts': 'export const never = () => 3;\n' }, 'the fix');
+    const asked: [string, readonly string[]][] = [];
+    const found = shipPlanSince(repo, fixed, (base, also) => { asked.push([base, also]); return { full: false, files: 3, of: 5 }; });
+    expect(asked).toEqual([[failed, files]]);
+    expect(found['test:integration:coupled']).toEqual({ ran: 'reaching', since: failed, files: 3, of: 5, failed: files });
+  });
+
   it('reruns in full a step whose last run failed, and one no ancestor passed, saying which', () => {
     const { repo, commit } = aRepo();
     const failed = commit({ 'apps/backend/src/never.ts': 'export const never = () => 2;\n' }, 'code');

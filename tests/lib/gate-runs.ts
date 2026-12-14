@@ -5,7 +5,7 @@ import { here } from './processes.js';
 import { appendFileSync, closeSync, createWriteStream, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readlinkSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { changedBesidesLedger, failedDuring, LEDGER_FILES, nextInWorld, onlyLedger, ranInOrder, RELEASE_SIGNERS, shortName, stepFailed, unmetNeeds, type InOrder, type StepFailed, WORLD_A, WORLD_A_RECORDED, WORLD_A_VARIABLE, type GateRecord, type GateStep, type RoundEntry, type PushedGates, type StepPassed, productionVulnerabilities, type Vulnerability } from './gates.js';
+import { changedBesidesLedger, failedDuring, failedFilesDuring, LEDGER_FILES, nextInWorld, onlyLedger, ranInOrder, RELEASE_SIGNERS, shortName, stepFailed, unmetNeeds, type InOrder, type StepFailed, WORLD_A, WORLD_A_RECORDED, WORLD_A_VARIABLE, type GateRecord, type GateStep, type RoundEntry, type PushedGates, type StepPassed, productionVulnerabilities, type Vulnerability } from './gates.js';
 import { imageTagOf, rehearsedRootFrom, type RehearsedRoot } from './release-lab.js';
 import { auditFileOf, auditRefusal, FAILURES_FILE, ledgerCheckout, owedAudits, type Failures } from './audits.js';
 import { DEV_OWNER_FILE, devKoalaCheckout, devOwnerSignIn, devRootApi } from './dev-stack.js';
@@ -294,7 +294,8 @@ export function runSteps(repo: string, commit: string, steps: GateStep[], env: R
     const moved = checkoutProblem(repo, commit);
     if (moved) throw new Error(`${moved} while ${step.name} ran, so what it tested is not this commit; run it again once the checkout is back`);
     if (result.status !== 0) {
-      const failed = { name: step.name, script: step.script, at: new Date().toISOString(), why: failedDuring(before, failuresNow()) };
+      const after = failuresNow();
+      const failed = { name: step.name, script: step.script, at: new Date().toISOString(), why: failedDuring(before, after), files: failedFilesDuring(before, after) };
       console.log(`━━ ✗ ${stepFailed(step, minutes)}; the run carries on`);
       hooks.onFail?.(failed);
       return { failed };

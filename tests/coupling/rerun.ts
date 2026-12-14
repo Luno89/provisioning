@@ -36,9 +36,11 @@ const workspaceOfTest = (test: string): Workspace | undefined => (REPO_TESTS.tes
 export const testFilesIn = (hashes: Readonly<Record<string, string>>): string[] =>
   Object.keys(hashes).filter((file) => TEST_FILE.test(file) && workspaceOfTest(file) !== undefined);
 
-export function plannedRerun(change: Change): FilesToRerun {
+export function plannedRerun(change: Change, failed: readonly string[]): FilesToRerun {
   const tests = testFilesIn(fileHashes(ROOT, HASHED_PATHS));
-  return filesToRerun(testsToRerun(builtGraph(ROOT, WORKSPACES, { withinFiles: true, fromTests: true }).graph, gatherChange(change), tests), tests.length);
+  const gone = failed.filter((file) => !tests.includes(file));
+  if (gone.length > 0) return { full: true, because: `${gone.join(', ')}, which failed where the gather last ran, is no tier test file now` };
+  return filesToRerun(testsToRerun(builtGraph(ROOT, WORKSPACES, { withinFiles: true, fromTests: true }).graph, gatherChange(change), tests), tests.length, failed);
 }
 
 export async function runKeepingProofs(tests: readonly string[], changed: ReadonlySet<string>): Promise<boolean> {
