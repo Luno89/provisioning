@@ -6,9 +6,23 @@ WORKERS="${SERVICE}-workers"
 ROOT_API="${ROOT_API:-http://127.0.0.1:3001}"
 ROOT_SETTINGS="${REPO_DIR}/apps/backend/.env"
 ROOT_READY_VERDICT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/ready-verdict.ts"
+ROOT_SERVICES_ENDED="apps/backend/src/scripts/root-services-ended.ts"
 
 serves_readiness() {
   git -C "$REPO_DIR" cat-file -e "HEAD:apps/backend/src/platform/routes/readiness.ts" 2>/dev/null
+}
+
+reads_services_ended() {
+  git -C "$REPO_DIR" cat-file -e "HEAD:${ROOT_SERVICES_ENDED}" 2>/dev/null
+}
+
+services_said() {
+  (cd "$REPO_DIR" && "${REPO_DIR}/node_modules/.bin/tsx" "${REPO_DIR}/${ROOT_SERVICES_ENDED}" "$@")
+}
+
+root_said() {
+  echo "  what ${SERVICE} last said:"
+  journalctl -u "$SERVICE" -n 20 --no-pager -o cat 2>&1 | sed 's/^/    /' || true
 }
 
 restarts_of() {
@@ -33,13 +47,18 @@ verdict_of() {
 }
 
 wait_for_root_ready() {
-  local restarts token said code verdict waited=0
+  local restarts token said code verdict services="" ended waited=0
   token="$(root_setting METRICS_TOKEN)"
   if [ -z "$token" ]; then
     echo "  METRICS_TOKEN is not in root's settings (${ROOT_SETTINGS}), so what root waits on cannot be read; root-settings.sh writes it"
     return 1
   fi
   restarts="$(restarts_of "$SERVICE")" || { echo "  systemd does not say how often ${SERVICE} restarted, so a restart could not end the wait"; return 1; }
+  if reads_services_ended; then
+    services="$(services_said restarts)" || { echo "  how often root's services restarted could not be read: ${REPO_DIR}/${ROOT_SERVICES_ENDED} did not run with ${REPO_DIR}'s tsx"; return 1; }
+  else
+    echo "  this release predates reading whether root's services ended, so only ${SERVICE} stopping or restarting ends the wait"
+  fi
   while :; do
     said="$(readiness_said "$token")"
     code="${said##*$'\n'}"
@@ -50,8 +69,17 @@ wait_for_root_ready() {
       waiting*) ;;
       *) echo "  root's answer (${code}) could not be judged: ${ROOT_READY_VERDICT} said '${verdict}'"; return 1 ;;
     esac
+    if [ -n "$services" ]; then
+      ended="$(services_said since "$services")" || { echo "  whether root's services ended could not be read: ${REPO_DIR}/${ROOT_SERVICES_ENDED} did not run with ${REPO_DIR}'s tsx"; return 1; }
+      if [ -n "$ended" ]; then
+        echo "  root will never be ready: ${ended}"
+        root_said
+        return 1
+      fi
+    fi
     if gave_up "$SERVICE" "$restarts"; then
       echo "  root restarted or stopped before it said it is ready (${verdict#waiting })"
+      root_said
       return 1
     fi
     waited=$((waited + 2))

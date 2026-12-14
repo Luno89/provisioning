@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import { composeProvider, composeStep, type ComposeContext, type ComposeProject, type Step, type StepState } from '@koala/provision';
+import { composeEndedSince, composeProvider, composeRestarts, composeStep, type ComposeContext, type ComposeProject, type Progress, type Restarts, type Step, type StepState } from '@koala/provision';
 import { answersHttp } from './dependencies.js';
 import { rootCaddyStep, type CaddyAdmin } from '@koala/environments/caddy';
 import { composedMongoAdmin, MONGO_TITLE, mongoStep } from '@koala/environments/mongo';
@@ -77,6 +77,25 @@ function stepsOf(services: RootServices, name: RootServiceName): Step<ComposeCon
     case 'registry':
       return [composeStep({ id: 'registry', title: 'The image registry for instances', compose: project(services, services.registry.files), answers: httpAnswers(`http://${services.registry.push}/v2/`) })];
   }
+}
+
+const COMPOSED = ['temporal', 'mongo', 'headscale', 'registry', 'caddy'] as const satisfies readonly RootServiceName[];
+
+export function rootComposeProjects(places: RootServicePlaces, program: ComposeProject['program']): ComposeProject[] {
+  return COMPOSED.map((name) => ({ program, files: places[name].files }));
+}
+
+export async function rootServicesRestarts(ctx: ComposeContext, projects: readonly ComposeProject[]): Promise<Restarts> {
+  const read = await Promise.all(projects.map((compose) => composeRestarts(ctx, compose)));
+  return new Map(read.flatMap((restarts) => [...restarts]));
+}
+
+export async function rootServiceEnded(ctx: ComposeContext, projects: readonly ComposeProject[], before: Restarts, progress: Progress): Promise<string | undefined> {
+  for (const compose of projects) {
+    const ended = await composeEndedSince(ctx, compose, before, progress);
+    if (ended !== undefined) return ended;
+  }
+  return undefined;
 }
 
 export function rootServiceSteps(services: RootServices, names: readonly RootServiceName[]): Step<ComposeContext>[] {

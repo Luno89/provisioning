@@ -117,7 +117,7 @@ export { inFlightLimit } from './middleware/in-flight.js';
 export { temporalKeysRouter } from './routes/temporal-keys.js';
 export { readinessRouter } from './routes/readiness.js';
 export { minioHealthUrl, type MinioPlace } from './lib/dependencies.js';
-export { httpAnswers, ROOT_SERVICE_NAMES, rootServicesAsked, rootServicesAt, rootServiceSteps, rootServicesIn } from './wiring/root-services.js';
+export { httpAnswers, ROOT_SERVICE_NAMES, rootComposeProjects, rootServiceEnded, rootServicesAsked, rootServicesAt, rootServiceSteps, rootServicesIn, rootServicesRestarts } from './wiring/root-services.js';
 export { temporalJwksText, temporalTlsStep, writeTemporalJwks } from '@koala/environments/temporal';
 export type { FilesOwner, RootServiceName, RootServicePlaces, RootServices } from './wiring/root-services.js';
 export { AccessRevocations } from './services/AccessRevocations.js';

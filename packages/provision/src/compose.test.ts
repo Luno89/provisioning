@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { fakeCommands, type Answer } from '../testing/fake-commands.js';
 import { memoryReporter } from '../testing/memory-reporter.js';
 import type { Command } from './commands.js';
-import { composedEnvironment, composeStep, type ComposeProject } from './compose.js';
+import { composedEnvironment, composeEndedSince, composeRestarts, composeStep, type ComposeProject } from './compose.js';
 import { runSteps, type StepState } from './steps.js';
 import { stepFailureOf } from '../testing/step-failure.js';
 import { pacedBy, type Probing } from '@koala/engine-core/probed';
@@ -277,6 +277,33 @@ describe('a service started through its compose file', () => {
     });
     await runSteps([composeStep({ id: 'headscale', title: 'Headscale', compose: { program: ['/repo/bin/docker-compose'], files: ['/repo/docker-compose.headscale.yml'] }, answers: answering([]) })], { commands, probing: instant }, memoryReporter());
     expect(commands.ran[0]).toMatchObject({ command: '/repo/bin/docker-compose', args: ['-f', '/repo/docker-compose.headscale.yml', 'config', '--hash', '*'] });
+  });
+});
+
+describe('whether a project\'s services ended for good since their restarts were read', () => {
+  const quietly = { line: () => undefined };
+
+  it('reads how often each container restarted, by its id', async () => {
+    const commands = docker({ configured: { mongodb: 'm', temporal: 't' }, containers: { mongodb: { state: 'running', hash: 'm', id: 'c1', restarts: 3 }, temporal: { state: 'running', hash: 't', id: 'c2', restarts: 0 } } });
+    expect(await composeRestarts({ commands }, PROJECT)).toEqual(new Map([['c1', 3], ['c2', 0]]));
+  });
+
+  it('finds nothing ended while every service runs as often restarted as when read', async () => {
+    const host: Host = { configured: { mongodb: 'm' }, containers: { mongodb: { state: 'running', hash: 'm', id: 'c1', restarts: 3 } } };
+    const before = await composeRestarts({ commands: docker(host) }, PROJECT);
+    expect(await composeEndedSince({ commands: docker(host) }, PROJECT, before, quietly)).toBeUndefined();
+  });
+
+  it('names a service restarted since, with its last lines', async () => {
+    const host: Host = { configured: { mongodb: 'm' }, containers: { mongodb: { state: 'restarting', hash: 'm', id: 'c1', restarts: 3 } }, logs: 'mongodb-1  | cannot create /tmp/mongo-keyfile: Permission denied\n' };
+    const before = await composeRestarts({ commands: docker(host) }, PROJECT);
+    host.containers['mongodb'] = { state: 'restarting', hash: 'm', id: 'c1', restarts: 4 };
+    expect(await composeEndedSince({ commands: docker(host) }, PROJECT, before, quietly)).toBe('mongodb keeps exiting as it starts (last said: mongodb-1  | cannot create /tmp/mongo-keyfile: Permission denied)');
+  });
+
+  it('names a service that exited and is not started again, with its exit and last lines', async () => {
+    const host: Host = { configured: { mongodb: 'm' }, containers: { mongodb: { state: 'exited', exitCode: 2, hash: 'm', id: 'c1', restarts: 0 } }, logs: 'mongodb-1  | Permission denied\n' };
+    expect(await composeEndedSince({ commands: docker(host) }, PROJECT, new Map([['c1', 0]]), quietly)).toBe('mongodb exited with 2 (last said: mongodb-1  | Permission denied)');
   });
 });
 

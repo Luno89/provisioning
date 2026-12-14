@@ -7,6 +7,7 @@ import { LAB_CA, LAB_DOMAIN, ROOT_LAN, ROOT_ORIGIN, ROOT_REPO, ROOT_URL, LAB_LAN
 import { fetchSide, type Hop, type Side } from './handoff.js';
 import { labFetch } from './lab-fetch.js';
 import { Hopeless, until, waiting } from './until.js';
+import type { Waiting } from '@koala/provision';
 import { readyAt } from '../../apps/backend/src/platform/testing/ready-at.js';
 import { rootSnapshot } from './root-snapshot.js';
 
@@ -62,6 +63,33 @@ export async function labRootVm(label: string, tlsPort: number, memoryMB: number
 export const labSide = (tlsPort: number, ca: string, host = `app.${LAB_DOMAIN}`) => async (path: string, init: { method?: string; body?: unknown; cookie?: string } = {}): Promise<Hop> =>
   fetchSide(`https://${host}:${tlsPort}`, undefined, labFetch(ca))(path, init);
 
+export interface RootWatch { ended: () => Promise<string | undefined>; stop: () => void }
+
+export function rootsOwnWait(vm: DisposableVm): RootWatch {
+  const child = spawn('ssh', [...sshArgs(vm), `sudo REPO_DIR=${ROOT_REPO} bash ${ROOT_REPO}/scripts/root-node/root-ready.sh wait`], { stdio: ['ignore', 'pipe', 'pipe'] });
+  let out = '';
+  let stopped = false;
+  let said: string | undefined;
+  child.stdout!.on('data', (chunk) => { out += chunk; });
+  child.stderr!.on('data', (chunk) => { out += chunk; });
+  child.on('close', (code, signal) => {
+    if (!stopped && code !== 0) said = `root's own wait (root-ready.sh wait) ended ${signal ?? `with ${code}`}, so root will not say it is ready:\n${out.trimEnd()}`;
+  });
+  return {
+    ended: async () => (await vm.gone()) ?? said,
+    stop: () => { stopped = true; child.kill(); },
+  };
+}
+
+export async function untilRootReady(what: string, look: () => Promise<true | Waiting>, vm: DisposableVm, gone: () => Promise<string | undefined> = () => vm.gone()): Promise<void> {
+  const watch = rootsOwnWait(vm);
+  try {
+    await until(what, look, async () => (await gone()) ?? (await watch.ended()));
+  } finally {
+    watch.stop();
+  }
+}
+
 export interface StoodUp extends LabRootVm { ca: string; setupCode: string }
 
 export interface StandUp { repo: string; commit: string; work: string; k3sUrl: string; env?: Record<string, string>; composeEnv?: Record<string, string>; backendEnv?: Record<string, string>; keep: (vm: DisposableVm) => void }
@@ -92,7 +120,7 @@ export async function standUpRoot(label: string, stand: StandUp): Promise<StoodU
   await sh(vm, 'sudo systemctl start nowrinkles.service nowrinkles-workers.service');
   const ca = join(work, `${label}-ca.crt`);
   writeFileSync(ca, await sh(vm, `sudo cat ${LAB_CA}`));
-  await until(`${label} saying it is ready`, readyAt(labSide(root.tlsPort, ca), label), () => vm.gone());
+  await untilRootReady(`${label} saying it is ready`, readyAt(labSide(root.tlsPort, ca), label), vm);
   return { ...root, ca, setupCode };
 }
 

@@ -30,7 +30,7 @@ interface Container {
   id: string;
 }
 
-type Restarts = Map<string, number>;
+export type Restarts = ReadonlyMap<string, number>;
 
 const LOG_LINES = 40;
 const LAST_SAID_LINES = 5;
@@ -94,7 +94,11 @@ async function restartsOf(ctx: ComposeContext, found: readonly Container[]): Pro
   }));
 }
 
-async function endedForGood(ctx: ComposeContext, compose: ComposeProject, progress: Progress, before: Restarts): Promise<string | undefined> {
+export async function composeRestarts(ctx: ComposeContext, compose: ComposeProject): Promise<Restarts> {
+  return restartsOf(ctx, await containers(ctx, compose));
+}
+
+export async function composeEndedSince(ctx: ComposeContext, compose: ComposeProject, before: Restarts, progress: Progress): Promise<string | undefined> {
   const [wanted, found] = await Promise.all([configured(ctx, compose), containers(ctx, compose)]);
   const restarts = await restartsOf(ctx, found);
   const lastSaid = async (service: string): Promise<string> => {
@@ -120,11 +124,11 @@ export function composeProvider(title: string, compose: ComposeProject): Provide
   return {
     running: (ctx) => containersState(ctx, compose),
     async start(ctx, progress, unanswered) {
-      before = await restartsOf(ctx, await containers(ctx, compose));
+      before = await composeRestarts(ctx, compose);
       if (unanswered !== undefined) progress.line(`${title} runs with the compose file's settings but does not answer (${unanswered}), so its containers are made again`);
       await ctx.commands.run(composeCommand(compose, ['up', '-d', ...(unanswered !== undefined ? ['--force-recreate'] : [])]), progress);
     },
-    ended: (ctx, progress) => endedForGood(ctx, compose, progress, before),
+    ended: (ctx, progress) => composeEndedSince(ctx, compose, before, progress),
   };
 }
 

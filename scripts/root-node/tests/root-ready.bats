@@ -7,7 +7,16 @@ setup() {
   printf 'METRICS_TOKEN=the-token\nHEALTH_PORT=4555\n' > "$ROOT_SETTINGS"
   ACTIVE=yes
   restarts 0
+  ended ''
   sleep() { :; }
+  git() { return 0; }
+  services_said() {
+    case "$1" in
+      restarts) echo '{"c1":0}' ;;
+      since) [ "$2" = '{"c1":0}' ] && next_of ended ;;
+    esac
+  }
+  journalctl() { printf '%s\n' "journalctl $*" 'MongoServerSelectionError: connect ECONNREFUSED 127.0.0.1:27017'; }
   systemctl() {
     case "$1" in
       show) next_of restarts ;;
@@ -30,6 +39,8 @@ next_of() {
 }
 
 restarts() { in_turn restarts "$@"; }
+
+ended() { in_turn ended "$@"; }
 
 answers() {
   in_turn answers "$@"
@@ -138,7 +149,86 @@ verdicts() {
   restarts 0 1
   run wait_for_root_ready
   assert_failure
-  assert_output "  root restarted or stopped before it said it is ready (on the cluster)"
+  assert_output "  root restarted or stopped before it said it is ready (on the cluster)
+  what nowrinkles last said:
+    journalctl -u nowrinkles -n 20 --no-pager -o cat
+    MongoServerSelectionError: connect ECONNREFUSED 127.0.0.1:27017"
+}
+
+@test "the wait ends the moment one of root's services ended for good since it began, saying which with its last lines and root's own" {
+  answers '{}\n000' '{}\n000'
+  verdicts 'waiting nothing answers yet' 'waiting nothing answers yet'
+  ended '' 'mongodb keeps exiting as it starts (last said: cannot create /tmp/mongo-keyfile: Permission denied)'
+  restarts 0 0 0 0 1
+  run wait_for_root_ready
+  assert_failure
+  assert_output "  root will never be ready: mongodb keeps exiting as it starts (last said: cannot create /tmp/mongo-keyfile: Permission denied)
+  what nowrinkles last said:
+    journalctl -u nowrinkles -n 20 --no-pager -o cat
+    MongoServerSelectionError: connect ECONNREFUSED 127.0.0.1:27017"
+}
+
+@test "a service that ended is named before root's own restart, since it is why root restarts" {
+  answers '{}\n000'
+  verdicts 'waiting nothing answers yet'
+  ended 'mongodb exited with 2 (last said: Permission denied)'
+  restarts 0 1
+  run wait_for_root_ready
+  assert_failure
+  assert_line "  root will never be ready: mongodb exited with 2 (last said: Permission denied)"
+  refute_line --partial "restarted or stopped"
+}
+
+@test "the wait refuses when how often root's services restarted cannot be read, since then their ending could not end it" {
+  services_said() { return 1; }
+  answers '{}\n503'
+  verdicts 'waiting on the cluster'
+  restarts 0 1
+  run wait_for_root_ready
+  assert_failure
+  assert_output "  how often root's services restarted could not be read: ${REPO_DIR}/apps/backend/src/scripts/root-services-ended.ts did not run with ${REPO_DIR}'s tsx"
+}
+
+@test "the wait refuses when whether root's services ended cannot be read" {
+  answers '{}\n503'
+  verdicts 'waiting on the cluster'
+  services_said() { [ "$1" = restarts ] && echo '{}'; [ "$1" = restarts ]; }
+  restarts 0 0 1
+  run wait_for_root_ready
+  assert_failure
+  assert_output "  whether root's services ended could not be read: ${REPO_DIR}/apps/backend/src/scripts/root-services-ended.ts did not run with ${REPO_DIR}'s tsx"
+}
+
+@test "a release that predates reading its services' ends says so, and only root's own restart ends its wait" {
+  git() { return 1; }
+  services_said() { echo "asked $*" >&2; return 1; }
+  answers '{}\n503'
+  verdicts 'waiting on the cluster'
+  restarts 0 1
+  run wait_for_root_ready
+  assert_failure
+  assert_line "  this release predates reading whether root's services ended, so only nowrinkles stopping or restarting ends the wait"
+  assert_line "  root restarted or stopped before it said it is ready (on the cluster)"
+  refute_line --partial asked
+}
+
+@test "root's services are read by the checkout's own script, with the checkout's own tsx" {
+  unset -f services_said
+  source "$BATS_TEST_DIRNAME/../root-ready.sh"
+  printf '#!/usr/bin/env bash\necho "ran $* in $PWD"\n' > "$REPO_DIR/node_modules/.bin/tsx"
+  chmod +x "$REPO_DIR/node_modules/.bin/tsx"
+  run services_said since '{"c1":0}'
+  assert_success
+  assert_output "ran ${REPO_DIR}/apps/backend/src/scripts/root-services-ended.ts since {\"c1\":0} in ${REPO_DIR}"
+}
+
+@test "whether a release reads its services' ends is whether its commit holds the script that reads them" {
+  git() { [ "$*" = "-C ${REPO_DIR} cat-file -e HEAD:apps/backend/src/scripts/root-services-ended.ts" ]; }
+  run reads_services_ended
+  assert_success
+  git() { return 1; }
+  run reads_services_ended
+  assert_failure
 }
 
 @test "a release older than readiness is waited on until it answers at all" {

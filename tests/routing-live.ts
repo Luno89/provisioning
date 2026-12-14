@@ -4,7 +4,7 @@ import { stillDown } from '@koala/engine-core/failures';
 import { resolve } from 'node:path';
 import { type DisposableVm } from './lib/disposable-vm.js';
 import { handOff, sessionFrom, signedInLanding, type Hop, type Side } from './lib/handoff.js';
-import { inVm, labSide, sh } from './lib/lab-root.js';
+import { inVm, labSide, sh, untilRootReady } from './lib/lab-root.js';
 import { labFetch } from './lib/lab-fetch.js';
 import { invitedPerson } from './lib/lab-world.js';
 import { holdsForNext, WORLD_A_WATCH_MINUTES, worldA, type WorldA } from './lib/world-a.js';
@@ -311,7 +311,7 @@ async function main(): Promise<void> {
   }, gone);
   console.log(`  root not answering since ${rootDown.since}`);
   await sh(root.vm, 'sudo systemctl start nowrinkles.service nowrinkles-workers.service');
-  await until('root saying it is ready again', readyAt(atRoot), gone);
+  await untilRootReady('root saying it is ready again', readyAt(atRoot), root.vm, gone);
   await until('the instance to clear root down', async () => {
     const overview = json<{ dependencies?: { dependency: string }[] }>(await onInstance('/api/infrastructure'));
     return overview.dependencies && !overview.dependencies.some((dependency) => dependency.dependency === 'root') ? true : waiting(`down: ${overview.dependencies?.map((dependency) => dependency.dependency).join(', ') ?? 'not said'}`);

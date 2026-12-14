@@ -11,7 +11,7 @@ import { inspect } from 'node:util';
 import { k3sMirror, type K3sMirror } from './lib/k3s-mirror.js';
 import { attachDisposableVm, type DisposableVm } from './lib/disposable-vm.js';
 import { buildAppImage, readRehearsedRoot, recordRehearsedRoot } from './lib/gate-runs.js';
-import { firstAccount, gitSshTo, imageOnRoot, inVm, labRootVm, openRootToLan, originOf, ownersKoala, sh } from './lib/lab-root.js';
+import { firstAccount, gitSshTo, imageOnRoot, inVm, labRootVm, openRootToLan, originOf, ownersKoala, sh, untilRootReady } from './lib/lab-root.js';
 import { UPGRADE_WORDS } from '../apps/backend/src/instances/lib/self-upgrade.js';
 import { dataVersionOf } from '../apps/backend/src/instances/lib/instance-updates.js';
 import { LAB_CA, LAB_DOMAIN, ROOT_API_PORT, ROOT_LAN, ROOT_ORIGIN, ROOT_REPO, ROOT_URL, UPDATE_COPIES, endsWith, failedUpgradeReports, imageTagOf, inFlightRefusal, unsignedRefusal, noted, platformLogsNamed, revisionRunning, selinuxDenials, STAND_IN_REF, setupCodeFrom, standIn, temporalCli, unhostable, upgradedToReady, carriedFrom, type Carried, type Report } from './lib/release-lab.js';
@@ -812,7 +812,7 @@ async function main(): Promise<void> {
   assert.equal(await rootHead(), candidate, 'root is not on the candidate');
   assert.equal(await rootReleaseTag(), candidateTag, 'root does not offer instances the candidate image');
   assert.equal((await sh(root, 'systemctl is-active nowrinkles')).trim(), 'active');
-  await until('root saying it is ready on the candidate', rootReady, gone);
+  await untilRootReady('root saying it is ready on the candidate', rootReady, root, gone);
   await keepRootSession(candidateTag);
   const tags = JSON.parse(await sh(root, `curl -fsS http://127.0.0.1:5000/v2/${IMAGE_REPO}/tags/list`)) as { tags: string[] };
   assert.ok(tags.tags.includes(candidateTag), `root's registry holds ${tags.tags.join(', ')}, not ${candidateTag}`);
@@ -927,7 +927,7 @@ async function main(): Promise<void> {
   const PULL_FAILED = /ErrImagePull|ImagePullBackOff/;
   const serve = async (tag: string, digest: string) => {
     await sh(root!, `sudo sed -i -e 's|^INSTANCE_IMAGE_TAG=.*|INSTANCE_IMAGE_TAG=${tag}|' -e 's|^INSTANCE_IMAGE_DIGEST=.*|INSTANCE_IMAGE_DIGEST=${digest}|' ${REPO_DIR}/apps/backend/.env && sudo systemctl restart nowrinkles`);
-    await until(`root saying it is ready with ${tag}`, rootReady, gone);
+    await untilRootReady(`root saying it is ready with ${tag}`, rootReady, root!, gone);
   };
   const offeredOnly = async (tag: string) => {
     const offered = (await updatesNow()).releases.find((row) => row.imageTag === tag);
