@@ -29,7 +29,7 @@ export async function gatherLayer(one: GatherLayer): Promise<LayerRun> {
   const over = existsSync(overNames) ? readFileSync(overNames, 'utf8') : '';
   if ('stopped' in ended) {
     appendFileSync(one.log, `\n${ended.stopped}\n`);
-    return { seconds, passed: false, failed: `${ended.stopped}\n`, over };
+    return { seconds, passed: false, failed: `${ended.stopped}\n`, over, log: one.log };
   }
-  return { seconds, passed: ended.code === 0, failed: existsSync(failedNames) ? readFileSync(failedNames, 'utf8') : '', over };
+  return { seconds, passed: ended.code === 0, failed: existsSync(failedNames) ? readFileSync(failedNames, 'utf8') : '', over, log: one.log };
 }

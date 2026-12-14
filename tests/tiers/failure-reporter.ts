@@ -4,29 +4,49 @@ import type { Reporter, TestModule } from 'vitest/node';
 import { withFailure, type Failures } from '../lib/audits.js';
 
 const ROOT = resolve(import.meta.dirname, '..', '..');
+const FRAME = /^at (?:(.+?) \()?(?:file:\/\/)?(\/[^()]+?):(\d+):(\d+)\)?$/;
+const UNDER = '    ';
+
+interface Thrown { message?: string; stack?: string }
+
+export function failedAt(stack: string | undefined): string[] {
+  for (const line of (stack ?? '').split('\n')) {
+    const frame = FRAME.exec(line.trim());
+    if (!frame) continue;
+    const file = relative(ROOT, frame[2]!);
+    if (file.startsWith('..') || file.split('/').includes('node_modules') || !existsSync(frame[2]!)) continue;
+    const at = `${file}:${frame[3]}:${frame[4]}`;
+    const source = readFileSync(frame[2]!, 'utf8').split('\n')[Number(frame[3]) - 1]?.trim() ?? '';
+    return [`at ${frame[1] ? `${frame[1]} (${at})` : at}`, `${frame[3]}| ${source}`];
+  }
+  return [];
+}
+
+export function told(error: Thrown): string {
+  const [first = '', ...rest] = (error.message ?? '').trimEnd().split('\n');
+  return [first, ...[...rest, ...failedAt(error.stack)].map((line) => `${UNDER}${line}`)].join('\n');
+}
 
 export function whyFailed(module: TestModule): string {
-  const ofFile = module.errors().map((error) => error.message);
-  const ofTests = [...module.children.allTests('failed')].flatMap((test) => (test.result().errors ?? []).map((error) => `${test.fullName}: ${error.message}`));
+  const ofFile = module.errors().map((error) => told(error));
+  const ofTests = [...module.children.allTests('failed')].flatMap((test) => (test.result().errors ?? []).map((error) => `${test.fullName}: ${told(error)}`));
   return [...ofFile, ...ofTests].join('\n');
 }
 
-const firstLine = (message: string): string => message.split('\n')[0] ?? '';
-
 export function namedFailures(module: TestModule): string[] {
   const file = relative(ROOT, module.moduleId);
-  const ofFile = module.errors().map((error) => `${file}: ${firstLine(error.message)}`);
-  const ofTests = [...module.children.allTests('failed')].flatMap((test) => (test.result().errors ?? []).map((error) => `${file} > ${test.fullName}: ${firstLine(error.message)}`));
+  const ofFile = module.errors().map((error) => `${file}: ${told(error)}`);
+  const ofTests = [...module.children.allTests('failed')].flatMap((test) => (test.result().errors ?? []).map((error) => `${file} > ${test.fullName}: ${told(error)}`));
   return [...ofFile, ...ofTests];
 }
 
 interface Unhandled { file: string | undefined; why: string }
 
-export function unhandledOf(errors: ReadonlyArray<{ message?: string; VITEST_TEST_PATH?: string; VITEST_TEST_NAME?: string }>): Unhandled[] {
+export function unhandledOf(errors: ReadonlyArray<Thrown & { VITEST_TEST_PATH?: string; VITEST_TEST_NAME?: string }>): Unhandled[] {
   return errors.map((error) => {
     const file = error.VITEST_TEST_PATH === undefined ? undefined : relative(ROOT, error.VITEST_TEST_PATH);
     const from = [file ?? 'a file vitest did not name', ...(error.VITEST_TEST_NAME === undefined ? [] : [error.VITEST_TEST_NAME])].join(' > ');
-    return { file, why: `an error no test handled, from ${from}: ${firstLine(error.message ?? '')}` };
+    return { file, why: `an error no test handled, from ${from}: ${told(error)}` };
   });
 }
 export default class FailureReporter implements Reporter {

@@ -50,9 +50,13 @@ export function gatherEnv(base: NodeJS.ProcessEnv, coverage: string | undefined,
 }
 export const FAILED_NAMES = 'KOALA_FAILED_NAMES';
 
-export function failedReport(workspace: string, named: string): string {
-  const lines = named.split('\n').filter(Boolean);
-  return lines.length === 0 ? `${workspace} failed with no failing test or file recorded: read its log` : `${workspace} failed in:\n${lines.map((line) => `  ${line}`).join('\n')}`;
+export interface LayerFailed { named: string; log: string }
+
+export function failedReport(workspace: string, failed: LayerFailed): string {
+  const lines = failed.named.split('\n').filter(Boolean);
+  return lines.length === 0
+    ? `${workspace} failed with no failing test or file recorded: read its log, ${failed.log}`
+    : `${workspace} failed in:\n${[...lines, `its whole output: ${failed.log}`].map((line) => `  ${line}`).join('\n')}`;
 }
 
 export function overReport(workspace: string, named: string): string {
@@ -69,25 +73,25 @@ export function layerScripts(workspace: string, test: string | undefined): strin
   return scripts as string[];
 }
 
-export interface LayerRun { seconds: number; passed: boolean; failed: string; over: string }
+export interface LayerRun { seconds: number; passed: boolean; failed: string; over: string; log: string }
 
-export interface WorkspaceGather { timing: Timing; failed: Record<string, string>; plainFailed: Record<string, string>; over: Record<string, string> }
+export interface WorkspaceGather { timing: Timing; failed: Record<string, LayerFailed>; plainFailed: Record<string, LayerFailed>; over: Record<string, string> }
 
 const tenths = (seconds: number): number => Math.round(seconds * 10) / 10;
 
 export async function gatherWorkspace(scripts: readonly string[], run: (script: string, covered: boolean) => Promise<LayerRun>, cost: boolean): Promise<WorkspaceGather> {
   const layers: Record<string, LayerTiming> = {};
-  const failed: Record<string, string> = {};
-  const plainFailed: Record<string, string> = {};
+  const failed: Record<string, LayerFailed> = {};
+  const plainFailed: Record<string, LayerFailed> = {};
   const over: Record<string, string> = {};
   for (const script of scripts) {
     const layer = script.slice('test:'.length);
     const covered = await run(script, true);
     const plain = cost ? await run(script, false) : undefined;
     layers[layer] = { seconds: covered.seconds, ...(plain ? { plainSeconds: plain.seconds } : {}), passed: covered.passed };
-    if (!covered.passed) failed[layer] = covered.failed;
+    if (!covered.passed) failed[layer] = { named: covered.failed, log: covered.log };
     if (covered.over) over[layer] = covered.over;
-    if (plain && !plain.passed) plainFailed[layer] = plain.failed;
+    if (plain && !plain.passed) plainFailed[layer] = { named: plain.failed, log: plain.log };
   }
   const all = Object.values(layers);
   const seconds = tenths(all.reduce((sum, one) => sum + one.seconds, 0));
@@ -102,8 +106,8 @@ export function gatherSummary(gathered: readonly (WorkspaceGather & { workspace:
   const results = gathered.flatMap(({ workspace, timing }) => Object.entries(timing.layers ?? {}).map(([layer, one]) => layerLine(workspace, layer, one)));
   const overs = gathered.flatMap(({ workspace, over }) => Object.entries(over).map(([layer, named]) => overReport(`${workspace} ${layer}`, named)));
   const failures = gathered.flatMap(({ workspace, failed, plainFailed }) => [
-    ...Object.entries(failed).map(([layer, named]) => failedReport(`${workspace} ${layer}`, named)),
-    ...Object.entries(plainFailed).map(([layer, named]) => failedReport(`${workspace} ${layer} without coverage`, named)),
+    ...Object.entries(failed).map(([layer, one]) => failedReport(`${workspace} ${layer}`, one)),
+    ...Object.entries(plainFailed).map(([layer, one]) => failedReport(`${workspace} ${layer} without coverage`, one)),
   ]);
   return [...results, ...overs, ...failures].join('\n');
 }

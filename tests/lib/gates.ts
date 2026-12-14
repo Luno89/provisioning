@@ -301,7 +301,7 @@ export const failuresSaid = (failed: readonly StepFailed[], before: string): str
   `${failed.length} step${failed.length === 1 ? '' : 's'} failed; each is still to pass before ${before}:`,
   ...failed.flatMap((step) => (step.why.length === 0
     ? [`  ✗ ${step.name} (npm run ${step.script}): see its output above`]
-    : [`  ✗ ${step.name} (npm run ${step.script}):`, ...step.why.map((line) => `      ${line}`)])),
+    : [`  ✗ ${step.name} (npm run ${step.script}):`, ...step.why.flatMap((said) => said.split('\n')).map((line) => `      ${line}`)])),
 ].join('\n');
 
 type FailuresByTest = Readonly<Partial<Record<string, readonly { at: string; why?: string | undefined }[]>>>;

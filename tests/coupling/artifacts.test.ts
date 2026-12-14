@@ -30,9 +30,17 @@ describe('the environment the gather runs tests in', () => {
 });
 
 describe('what a failed workspace gather says', () => {
-  it('names each failing file and test under the workspace, and says so when the run recorded none', () => {
-    expect(failedReport('backend', 'a.test.ts > one: boom\nb.test.ts: setup broke\n')).toBe('backend failed in:\n  a.test.ts > one: boom\n  b.test.ts: setup broke');
-    expect(failedReport('backend', '')).toBe('backend failed with no failing test or file recorded: read its log');
+  it('names each failing file and test under the workspace with its error and the line it failed on, then where its whole output is, and says so when the run recorded none', () => {
+    const named = 'a.test.ts > one: boom\n    at src/a.ts:3:9\n    3| throw new Error(\'boom\')\nb.test.ts: setup broke\n';
+    expect(failedReport('backend', { named, log: '/r/tests/.coupling/in-process/backend.unit.log' })).toBe([
+      'backend failed in:',
+      '  a.test.ts > one: boom',
+      '      at src/a.ts:3:9',
+      '      3| throw new Error(\'boom\')',
+      '  b.test.ts: setup broke',
+      '  its whole output: /r/tests/.coupling/in-process/backend.unit.log',
+    ].join('\n'));
+    expect(failedReport('backend', { named: '', log: '/r/backend.unit.log' })).toBe('backend failed with no failing test or file recorded: read its log, /r/backend.unit.log');
   });
 });
 
@@ -50,20 +58,20 @@ describe('the layers a workspace gather runs', () => {
     const ran: string[] = [];
     const run = async (script: string, covered: boolean): Promise<LayerRun> => {
       ran.push(`${script}${covered ? '' : ' plain'}`);
-      return script === 'test:unit' ? { seconds: 2, passed: false, failed: 'a.test.ts > one: boom\n', over: '' } : { seconds: 3, passed: true, failed: '', over: '' };
+      return script === 'test:unit' ? { seconds: 2, passed: false, failed: 'a.test.ts > one: boom\n', over: '', log: 'unit.log' } : { seconds: 3, passed: true, failed: '', over: '', log: 'other.log' };
     };
     const gathered = await gatherWorkspace(['test:unit', 'test:component', 'test:container'], run, false);
     expect(ran).toEqual(['test:unit', 'test:component', 'test:container']);
     expect(gathered.timing).toEqual({ seconds: 8, passed: false, layers: { unit: { seconds: 2, passed: false }, component: { seconds: 3, passed: true }, container: { seconds: 3, passed: true } } });
-    expect(gathered.failed).toEqual({ unit: 'a.test.ts > one: boom\n' });
+    expect(gathered.failed).toEqual({ unit: { named: 'a.test.ts > one: boom\n', log: 'unit.log' } });
   });
 
   it('runs each layer again without coverage when its cost is asked, and keeps both times', async () => {
-    const run = async (script: string, covered: boolean): Promise<LayerRun> => ({ seconds: covered ? 4 : 1, passed: covered || script !== 'test:unit', failed: covered ? '' : 'b.test.ts: slow\n', over: '' });
+    const run = async (script: string, covered: boolean): Promise<LayerRun> => ({ seconds: covered ? 4 : 1, passed: covered || script !== 'test:unit', failed: covered ? '' : 'b.test.ts: slow\n', over: '', log: `${script}${covered ? '' : '-plain'}.log` });
     const gathered = await gatherWorkspace(['test:unit', 'test:integration'], run, true);
     expect(gathered.timing).toEqual({ seconds: 8, plainSeconds: 2, passed: true, layers: { unit: { seconds: 4, plainSeconds: 1, passed: true }, integration: { seconds: 4, plainSeconds: 1, passed: true } } });
     expect(gathered.failed).toEqual({});
-    expect(gathered.plainFailed).toEqual({ unit: 'b.test.ts: slow\n' });
+    expect(gathered.plainFailed).toEqual({ unit: { named: 'b.test.ts: slow\n', log: 'test:unit-plain.log' } });
   });
 });
 
@@ -81,15 +89,15 @@ describe('what the gather says when it ends', () => {
 
   it('gives every layer of every workspace its result, then each failed layer\'s failures', () => {
     const summary = gatherSummary([
-      { workspace: 'backend', timing: { seconds: 8, passed: false, layers: { unit: { seconds: 2, passed: false }, component: { seconds: 6, plainSeconds: 4, passed: true } } }, failed: { unit: 'a.test.ts > one: boom\n' }, plainFailed: {}, over: {} },
-      { workspace: 'frontend', timing: { seconds: 1, passed: true, layers: { unit: { seconds: 1, passed: true } } }, failed: {}, plainFailed: { unit: '' }, over: {} },
+      { workspace: 'backend', timing: { seconds: 8, passed: false, layers: { unit: { seconds: 2, passed: false }, component: { seconds: 6, plainSeconds: 4, passed: true } } }, failed: { unit: { named: 'a.test.ts > one: boom\n', log: 'backend.unit.log' } }, plainFailed: {}, over: {} },
+      { workspace: 'frontend', timing: { seconds: 1, passed: true, layers: { unit: { seconds: 1, passed: true } } }, failed: {}, plainFailed: { unit: { named: '', log: 'frontend.unit-plain.log' } }, over: {} },
     ]);
     expect(summary).toBe([
       'backend unit: FAILED in 2s with coverage',
       'backend component: passed in 6s with coverage, 4s without',
       'frontend unit: passed in 1s with coverage',
-      'backend unit failed in:\n  a.test.ts > one: boom',
-      'frontend unit without coverage failed with no failing test or file recorded: read its log',
+      'backend unit failed in:\n  a.test.ts > one: boom\n  its whole output: backend.unit.log',
+      'frontend unit without coverage failed with no failing test or file recorded: read its log, frontend.unit-plain.log',
     ].join('\n'));
   });
 });

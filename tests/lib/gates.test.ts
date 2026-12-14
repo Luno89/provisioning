@@ -467,6 +467,16 @@ describe('the order ship runs its steps in', () => {
     expect(failuresSaid(failed.slice(1), 'this commit soaks')).toMatch(/^1 step failed; each is still to pass before this commit soaks:\n/);
   });
 
+  it('keeps a failure\'s error and where it was thrown under the test it failed', () => {
+    const thrown = 'packages/environments/src/temporal/temporal.dependency.test.ts: Temporal > refuses a wipe scoped by an empty stamp: 9 FAILED_PRECONDITION: Namespace has invalid state: Deleted.\n    at add (packages/engine-core/src/temporal-setup.ts:154:50)';
+    expect(failuresSaid([{ name: 'the integration tier', script: 'test:integration:coupled', at: 'x', why: [thrown] }], 'this commit ships')).toBe([
+      '1 step failed; each is still to pass before this commit ships:',
+      '  ✗ the integration tier (npm run test:integration:coupled):',
+      '      packages/environments/src/temporal/temporal.dependency.test.ts: Temporal > refuses a wipe scoped by an empty stamp: 9 FAILED_PRECONDITION: Namespace has invalid state: Deleted.',
+      '          at add (packages/engine-core/src/temporal-setup.ts:154:50)',
+    ].join('\n'));
+  });
+
   it('runs every step after one fails, and none after one whose failure leaves the rest meaningless', () => {
     const steps = SHIP_STEPS.slice(0, 3);
     const ran: string[] = [];
