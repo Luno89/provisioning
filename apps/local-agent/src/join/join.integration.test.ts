@@ -391,6 +391,7 @@ describe('a machine\'s join through real commands, files and HTTP, on a throwawa
 
   it('installs NVIDIA\'s CDI support from NVIDIA\'s own repository when the machine has an NVIDIA GPU', async () => {
     tool('nvidia-smi', 'echo "GPU 0: NVIDIA GeForce RTX 4090"');
+    tool('lspci', '[ "$1" = -vmmnnk ] && printf "Slot:\\t01:00.0\\nClass:\\tVGA compatible controller [0300]\\nVendor:\\tNVIDIA Corporation [10de]\\nDevice:\\tAD102 [GeForce RTX 4090] [2684]\\nDriver:\\tnvidia\\n"');
     writeFileSync(onMachine('/etc/os-release'), 'NAME="Ubuntu"\nID=ubuntu\nID_LIKE=debian\n');
     heard.length = 0;
     const gpu = await join('gpu-code');
