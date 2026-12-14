@@ -49,6 +49,35 @@ export async function searchHfModels(
   return listAt(res.data).map((m) => modelFound(m, listAt(m, 'tags').map(String)));
 }
 
+export const VLLM_PIPELINES = ['text-generation', 'image-text-to-text'] as const;
+
+const FULL_NAME = /^[\w.-]+\/[\w.-]+$/;
+
+export function vllmSearchResults(byPipeline: readonly HfModelSearchResult[][], exact: HfModelSearchResult | undefined, limit: number): HfModelSearchResult[] {
+  const seen = new Set<string>(exact ? [exact.id] : []);
+  const found = byPipeline.flat().filter((model) => !seen.has(model.id) && seen.add(model.id)).sort((a, b) => b.downloads - a.downloads);
+  return [...(exact ? [exact] : []), ...found].slice(0, limit);
+}
+
+async function modelNamed(repo: string): Promise<HfModelSearchResult | undefined> {
+  try {
+    const res = await fromHuggingFace<unknown>(`https://huggingface.co/api/models/${repo}`);
+    return modelFound(res.data, listAt(res.data, 'tags').map(String));
+  } catch (err) {
+    if (recordAt(recordAt(err).response).status === 404) return undefined;
+    throw err;
+  }
+}
+
+export async function searchVllmModels(query: string, limit = 20): Promise<HfModelSearchResult[]> {
+  const typed = query.trim();
+  const [exact, ...byPipeline] = await Promise.all([
+    FULL_NAME.test(typed) ? modelNamed(typed) : Promise.resolve(undefined),
+    ...VLLM_PIPELINES.map((pipelineTag) => searchHfModels(typed, { pipelineTag, limit })),
+  ]);
+  return vllmSearchResults(byPipeline as HfModelSearchResult[][], exact as HfModelSearchResult | undefined, limit);
+}
+
 export async function getExl3ModelCollection(query?: string): Promise<HfModelSearchResult[]> {
   const res = await fromHuggingFace<unknown>('https://huggingface.co/api/collections/turboderp/exl3-models');
   const items = listAt(res.data, 'items').filter((i) => recordAt(i).repoType === 'model').map((i) => modelFound(i, []));

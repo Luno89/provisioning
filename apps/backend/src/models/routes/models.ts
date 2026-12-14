@@ -6,7 +6,7 @@ import type { CredentialService } from '../../infrastructure/index.js';
 import type { MachineService } from '../../machines/index.js';
 import {
   getHfModelSize, getHfModelConfig, estimateKvCacheBytes, searchHfModels,
-  getExl3ModelCollection, getHfModelBranches,
+  getExl3ModelCollection, getHfModelBranches, searchVllmModels,
 } from '../../infrastructure/lib/huggingface.js';
 import { cannotChat, type ModelProvider } from '../lib/model-registry.js';
 
@@ -162,7 +162,7 @@ export function modelsRouter(deps: ModelsRouterDeps): Router {
       const appType = queryText(req, 'appType');
       const results = appType === 'tabbyapi'
         ? await getExl3ModelCollection(q)
-        : await searchHfModels(q, { ...(appType === "vllm" ? { pipelineTag: "text-generation" } : {}), limit: 20 });
+        : appType === "vllm" ? await searchVllmModels(q) : await searchHfModels(q, { limit: 20 });
       res.json(results);
     } catch (err) {
       res.status(failedWith(err)).json({ error: messageOf(err) });

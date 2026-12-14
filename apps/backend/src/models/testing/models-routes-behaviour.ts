@@ -206,7 +206,7 @@ export function modelsRoutesBehaviour(make: () => Promise<Database>): void {
       expect((answer.data as { error: string }).error).toMatch(/^Hugging Face isn't answering since \d\d:\d\d UTC: it answered 500$/);
     });
 
-    it('searches text-generation models for vLLM, any for the rest, and the EXL3 collection for TabbyAPI', async () => {
+    it('searches text models and models that read images for vLLM, any for the rest, and the EXL3 collection for TabbyAPI', async () => {
       const seen: string[] = [];
       hf.use(
         http.get('https://huggingface.co/api/models', ({ request }) => {
@@ -221,7 +221,11 @@ export function modelsRoutesBehaviour(make: () => Promise<Database>): void {
       );
       expect((await call('/search?q=qwen&appType=vllm')).data).toEqual([{ id: 'org/a', downloads: 5, likes: 1, tags: ['t'] }]);
       await call('/search?q=qwen');
-      expect(seen).toEqual(['?search=qwen&sort=downloads&direction=-1&limit=20&filter=text-generation', '?search=qwen&sort=downloads&direction=-1&limit=20']);
+      expect([...seen].sort()).toEqual(['?search=qwen&sort=downloads&direction=-1&limit=20', '?search=qwen&sort=downloads&direction=-1&limit=20&filter=image-text-to-text', '?search=qwen&sort=downloads&direction=-1&limit=20&filter=text-generation']);
+      hf.use(http.get('https://huggingface.co/api/models/RedHatAI/Qwen3.8-27B-MXFP4', () => HttpResponse.json({ id: 'RedHatAI/Qwen3.8-27B-MXFP4', downloads: 3, likes: 0, tags: ['image-text-to-text'] })));
+      expect((await call('/search?q=RedHatAI/Qwen3.8-27B-MXFP4&appType=vllm')).data).toEqual([{ id: 'RedHatAI/Qwen3.8-27B-MXFP4', downloads: 3, likes: 0, tags: ['image-text-to-text'] }, { id: 'org/a', downloads: 5, likes: 1, tags: ['t'] }]);
+      hf.use(http.get('https://huggingface.co/api/models/nobody/nothing', () => HttpResponse.json({ error: 'Repository not found' }, { status: 404 })));
+      expect((await call('/search?q=nobody/nothing&appType=vllm')).data).toEqual([{ id: 'org/a', downloads: 5, likes: 1, tags: ['t'] }]);
       expect((await call('/search?appType=tabbyapi')).data).toEqual([
         { id: 'turboderp/big', downloads: 9, likes: 0, tags: [] },
         { id: 'turboderp/small', downloads: 1, likes: 0, tags: [] },
