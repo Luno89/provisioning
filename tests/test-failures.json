@@ -819,6 +819,10 @@
   {
    "at": "2026-12-14T03:06:35.247Z",
    "why": "failed: exited with code 130; kept in /home/luno/Code/provisioning/tests/.vm-logs/release-live-2026-12-14T01-42-28-409Z"
+  },
+  {
+   "at": "2026-12-14T05:20:15.050Z",
+   "why": "failed: exited with code 1; kept in /home/luno/Code/provisioning/tests/.vm-logs/release-live-2026-12-14T04-55-29-096Z"
   }
  ],
  "tests/root-steps/packages.container.test.ts": [
@@ -1135,6 +1139,12 @@
   {
    "at": "2026-12-13T22:47:06.822Z",
    "why": "update.sh rolling root back > puts back, from the previous release, every piece the update changed, restarts on it, and says it rolled back when root did not come back ready: expected [ …(17) ] to deeply equal [ …(18) ]"
+  }
+ ],
+ "tests/release-live.ts#join-again": [
+  {
+   "at": "2026-12-14T05:20:15.051Z",
+   "why": "running the join command again on the machine replaces it rather than adding another, keeping its id, and Koala stays on it: AssertionError [ERR_ASSERTION]: the first check-in did not complete: FailureTarget Failed; its logs are in /home/luno/Code/provisioning/tests/.vm-logs/release-live-2026-12-14T04-55-29-096Z/run.log"
   }
  ]
 }
