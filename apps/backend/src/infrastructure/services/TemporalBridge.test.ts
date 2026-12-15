@@ -666,6 +666,33 @@ describe('checking each app on its cluster', () => {
     expect(failed).toEqual({ tools: ['running', ''], blog: ['running', ''] });
   });
 
+  it('checks every app again each half minute once it follows the work, so an app whose namespace went since is shown unhealthy', async () => {
+    const namespaces = ['shop-1a2b3c'];
+    const { db, instance, access, told } = checking(namespaces);
+    await db.infrastructure.saveCluster(machine);
+    await db.infrastructure.saveDeploymentInfo(running({ id: 'shop', name: 'Shop', namespace: 'shop-1a2b3c' }));
+    const podsRead = new Promise<void>((done) => {
+      const list = access.kubectl.getMockImplementation()!;
+      access.kubectl.mockImplementation(async (reach, args, input) => {
+        const said = await list(reach, args, input);
+        if (args[1] === 'pods') done();
+        return said;
+      });
+    });
+    const toldChanged = new Promise<void>((done) => { told.emit.mockImplementation(() => { done(); return true; }); });
+    await instance.startActiveWorkflowRecovery();
+    await podsRead;
+    expect((await db.infrastructure.getDeployments())[0]?.status).toBe('running');
+
+    namespaces.splice(0);
+    const passes = vi.spyOn(db.infrastructure, 'getDeployments');
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(passes, 'no second pass started once the half minute passed').toHaveBeenCalledTimes(1);
+    await toldChanged;
+    expect((await db.infrastructure.getDeployments())[0]).toMatchObject({ status: 'unhealthy', healthReason: 'its namespace shop-1a2b3c is not on its cluster, so nothing of it runs there; destroy the app or deploy it again' });
+    await instance.stop();
+  });
+
   it('never makes again an app deleted while the pass read its cluster', async () => {
     const { db, instance, access } = checking([]);
     await db.infrastructure.saveDeploymentInfo(running({ id: 'gone', name: 'Gone', namespace: 'gone-4d5e6f' }));

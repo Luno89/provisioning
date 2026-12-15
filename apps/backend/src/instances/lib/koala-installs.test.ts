@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { PROVISION_DONE_STAGE, PROVISION_DONE_TITLE } from '@koala/engine-core/koala-install';
-import { askedAgain, askedInstall, installFields, installSetupHeard, installUnfinished, installView, stageHeard } from './koala-installs.js';
+import { askedAgain, askedInstall, installFields, installSetupHeard, installStopped, installUnfinished, installView, stageHeard } from './koala-installs.js';
 
 const asked = askedInstall('install-1', 'desk', '2026-11-18T10:00:00.000Z');
 const AT = '2026-11-18T10:01:00.000Z';
@@ -69,6 +69,18 @@ describe('what root keeps of Koala being put on a machine', () => {
     expect(failed).toMatchObject({ install: { state: 'failed', stage: 'koala', why: 'job/instance-seed-2 failed: boom' }, status: 'failed', detail: 'Putting Koala on desk stopped at Putting Koala on this machine: job/instance-seed-2 failed: boom' });
     expect(installUnfinished(failed.install)).toBe(false);
     expect(installUnfinished(asked)).toBe(true);
+  });
+
+  it('fails when stopped before it finished, saying so, keeping the stage it had reached and dropping its waiting line', () => {
+    const waiting = stageHeard({ install: asked }, { stage: 'koala', title: 'Putting Koala on this machine', state: 'started', line: 'waiting for job/instance-seed-1 runs' }, 'desk', AT).install;
+    const stopped = installStopped(waiting, 'desk', '2026-11-18T10:02:00.000Z');
+    expect(stopped).toEqual({
+      install: { ...waiting, state: 'failed', line: undefined, why: 'it was stopped before it finished', at: '2026-11-18T10:02:00.000Z' },
+      status: 'failed',
+      detail: 'Putting Koala on desk stopped: it was stopped before it finished',
+    });
+    expect(installView(stopped.install)).toMatchObject({ state: 'failed', stage: 'koala', title: 'Putting Koala on this machine', why: 'it was stopped before it finished' });
+    expect(installUnfinished(stopped.install)).toBe(false);
   });
 
   it('is written as the fields it changes, so nothing else on the instance is touched, and records what runs once ready', () => {
