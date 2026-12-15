@@ -51,7 +51,7 @@ const REQUESTED_SETTINGS: { [K in keyof Required<RequestedAppSettings>]: Kind } 
 export const APP_SETTINGS: { [K in keyof Required<AppSettings>]: Kind } = {
   ...REQUESTED_SETTINGS,
   minioRootUser: 'text', minioRootPassword: 'text', minioStorage: 'text',
-  nextcloudAdminPassword: 'text', nextcloudDbPassword: 'text', nextcloudDbRootPassword: 'text', hermesDashboardPassword: 'text',
+  nextcloudAdminPassword: 'text', nextcloudDbPassword: 'text', nextcloudDbRootPassword: 'text', odooDbPassword: 'text', odooAdminPassword: 'text', hermesDashboardPassword: 'text',
   verdaccioUpstream: 'text', verdaccioStorage: 'text',
 };
 

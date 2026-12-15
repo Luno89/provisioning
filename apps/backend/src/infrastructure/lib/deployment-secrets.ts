@@ -10,6 +10,8 @@ export const DEPLOYMENT_SECRET_FIELDS = [
   'nextcloudAdminPassword',
   'nextcloudDbPassword',
   'nextcloudDbRootPassword',
+  'odooDbPassword',
+  'odooAdminPassword',
   'hermesDashboardPassword',
   'webuiWebSearchApiKey',
   'ssoClientSecret',

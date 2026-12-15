@@ -46,6 +46,12 @@ function requiredEnv(name: string): string {
   return value;
 }
 
+function generatedSecret(name: string): string {
+  const value = process.env[name];
+  if (!value) throw new Error(`${name} must carry the password this deploy generated`);
+  return value;
+}
+
 function gpuVendorFrom(name: string): 'nvidia' | 'amd' | undefined {
   const vendor = process.env[name];
   if (vendor === undefined || vendor === '') return undefined;
@@ -333,6 +339,8 @@ export class AppStack extends TerraformStack {
       } else if (appType === 'odoo') {
         new OdooNativeApp(this, "odoo-native", {
           namespace: deploymentName,
+          dbPassword: generatedSecret("ODOO_DB_PASSWORD"),
+          adminPassword: generatedSecret("ODOO_ADMIN_PASSWORD"),
           ...(process.env.ENABLED_MODULES ? { enabledModules: process.env.ENABLED_MODULES } : {}),
           ...(process.env.GIT_REPO_PATH ? { gitRepoPath: process.env.GIT_REPO_PATH } : {}),
           ...(storageDb ? { dbStorage: storageDb } : {}),

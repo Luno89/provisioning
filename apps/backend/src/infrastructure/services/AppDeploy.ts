@@ -11,9 +11,7 @@ import {
 import { CapacityError, checkCapacity } from '../lib/cluster-capacity.js';
 import { gpuAskOf, gpuDeployRefusal } from '../lib/cluster-gpus.js';
 import type { HandOver } from '../lib/cluster-places.js';
-import { resolveVllmDefaults, resolveTabbyDefaults, resolveCrawl4aiDefaults, resolveSearxngDefaults,
-  resolveHermesDefaults, resolveMinioDefaults, resolveNextcloudDefaults } from '../lib/app-env.js';
-import { resolveAppSettingsDefaults } from '../lib/app-schemas.js';
+import { withSettingDefaults } from './app-job-args.js';
 import { definedFields, DeployRequestProblem, requestedSettingsOf, type DeployRequest } from '../lib/deploy-request.js';
 import type { ToolCallParsers } from '../../models/index.js';
 
@@ -78,13 +76,7 @@ export async function startAppDeploy(deps: AppDeployDeps, config: DeployRequest,
         }),
         ...(userId !== undefined ? { ownerId: userId } : {}),
       }
-      dep = resolveVllmDefaults(dep as DeploymentMetadata)
-      dep = resolveTabbyDefaults(dep as DeploymentMetadata)
-      dep = resolveCrawl4aiDefaults(dep as DeploymentMetadata)
-      dep = resolveSearxngDefaults(dep as DeploymentMetadata)
-      dep = resolveNextcloudDefaults(resolveMinioDefaults(dep as DeploymentMetadata))
-      dep = resolveHermesDefaults(dep as DeploymentMetadata)
-      dep = resolveAppSettingsDefaults(dep as DeploymentMetadata)
+      dep = withSettingDefaults(dep as DeploymentMetadata)
     }
 
     if (config.gitappProjectId) dep.gitappProjectId = config.gitappProjectId

@@ -46,6 +46,16 @@ describe('asking for a job on an app', () => {
     expect(await record()).not.toHaveProperty('asked');
   });
 
+  it('keeps the passwords a sync generates for an app that had none, so the next sync hands its stack the same ones', async () => {
+    const { db, service, workflow, record } = jobs();
+    const shop: DeploymentMetadata = { ...SHOP, appType: 'odoo' };
+    await db.infrastructure.saveDeployment(shop);
+    await service.ask(shop, 'app-sync-config');
+    const kept = await record();
+    expect(kept?.odooDbPassword).toMatch(/^[0-9a-f]{48}$/);
+    expect(workflow.start.mock.calls[0]?.[1]).toMatchObject({ args: [{ odooDbPassword: kept?.odooDbPassword, odooAdminPassword: kept?.odooAdminPassword }] });
+  });
+
   it('keeps the ask with Temporal\'s state when Temporal does not answer, and leaves the app as it was', async () => {
     const { db, service, workflow, record, told } = jobs();
     await db.infrastructure.saveDeployment(SHOP);

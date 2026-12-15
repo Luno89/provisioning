@@ -7,7 +7,7 @@ export interface AppSignIn {
 }
 
 export const PALWORLD_SECRET = 'palworld-secrets';
-export const SIGN_IN_APPS = ['hermes', 'nextcloud', 'minio', 'palworld'] as const;
+export const SIGN_IN_APPS = ['hermes', 'nextcloud', 'minio', 'palworld', 'odoo'] as const;
 
 export const signsIn = (appType: string | undefined): boolean => (SIGN_IN_APPS as readonly string[]).includes(appType ?? '');
 
@@ -19,6 +19,7 @@ export function appSignIns(dep: DeploymentMetadata, palworld: Readonly<Record<st
     case 'hermes': return one('The Hermes dashboard', dep.hermesDashboardPassword, 'admin');
     case 'nextcloud': return one('Nextcloud\'s admin', dep.nextcloudAdminPassword, 'admin');
     case 'minio': return one('MinIO\'s console, as its root user', dep.minioRootPassword, dep.minioRootUser || 'koala');
+    case 'odoo': return one('Odoo\'s own administrator password: log in as admin, or as your email once Koala\'s sign-in is set up', dep.odooAdminPassword);
     case 'palworld': return [
       ...one('The in-game admin password (/AdminPassword)', palworld.ADMIN_PASSWORD),
       ...one('The password players join with', palworld.SERVER_PASSWORD),

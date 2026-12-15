@@ -1,6 +1,6 @@
 import { Construct, Namespace, AppDeployment, appDeployment, type DeploymentSpecTemplateSpec, Service, Secret, PersistentVolumeClaim, type VpnConfig, defaultServiceType, exposeApp } from "../lib/native-app.js";
 import { SignIn, type SignInBundle } from "../lib/sign-in.js";
-import { ODOO_DATABASE_SETUP, ODOO_FILESTORE } from "../lib/odoo-database.js";
+import { ODOO_ADMIN_PASSWORD_ENV, ODOO_DATABASE_SETUP, ODOO_FILESTORE } from "../lib/odoo-database.js";
 
 export interface OdooNativeConfig extends VpnConfig {
   readonly namespace?: string;
@@ -9,13 +9,15 @@ export interface OdooNativeConfig extends VpnConfig {
   readonly gitRepoPath?: string;
   readonly serviceType?: string;
   readonly signIn?: SignInBundle;
+  readonly dbPassword: string;
+  readonly adminPassword: string;
 }
 
 export const ODOO_IMAGE = "ghcr.io/luno89/nowrinkles/odoo:20.0-a78d86b7a5be@sha256:4ffafc655d1ad098315083a9efd0bf36fc333c32017a6dcc07e4a8078b4086e0";
 export const ODOO_DB_IMAGE = "library/postgres:16.4@sha256:e62fbf9d3e2b49816a32c400ed2dba83e3b361e6833e624024309c35d334b412";
 
 export class OdooNativeApp extends Construct {
-  constructor(scope: Construct, id: string, config: OdooNativeConfig = {}) {
+  constructor(scope: Construct, id: string, config: OdooNativeConfig) {
     super(scope, id);
 
     const namespaceName = config.namespace || "odoo-native";
@@ -29,13 +31,16 @@ export class OdooNativeApp extends Construct {
       },
     });
 
+    if (!config.dbPassword) throw new Error("Odoo needs the Postgres password its deploy generated");
+    if (!config.adminPassword) throw new Error("Odoo needs the administrator password its deploy generated");
     const pgSecret = new Secret(this, "pg-secret", {
       metadata: {
-        name: "odoo-pg-credentials",
+        name: "odoo-credentials",
         namespace: ns.metadata.name,
       },
       data: {
-        "postgres-password": Buffer.from("odoo_secure_password").toString("base64"),
+        "postgres-password": config.dbPassword,
+        "admin-password": config.adminPassword,
       },
     });
 
@@ -167,7 +172,18 @@ export class OdooNativeApp extends Construct {
           imagePullPolicy: "IfNotPresent",
           command: [...ODOO_DATABASE_SETUP],
           resources: { requests: { memory: "512Mi", cpu: "100m" } },
-          env: databaseEnv,
+          env: [
+            ...databaseEnv,
+            {
+              name: ODOO_ADMIN_PASSWORD_ENV,
+              valueFrom: {
+                secretKeyRef: {
+                  name: pgSecret.metadata.name,
+                  key: "admin-password",
+                },
+              },
+            },
+          ],
           volumeMount: filestoreMount,
         },
       ],
