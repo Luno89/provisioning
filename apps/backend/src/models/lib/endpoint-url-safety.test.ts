@@ -58,9 +58,7 @@ describe('loopback and the platform control plane', () => {
 
 describe('the mesh range is allowed — it is the whole point', () => {
   it('accepts a mesh address', () => {
-    const r = checkEndpointUrl('http://100.64.0.7:11434/v1');
-    expect(r.ok).toBe(true);
-    expect(r.literalIp).toBe('100.64.0.7');
+    expect(checkEndpointUrl('http://100.64.0.7:11434/v1')).toEqual({ ok: true, literalIp: '100.64.0.7', hostname: '100.64.0.7' });
   });
 
   it('recognises the boundaries of 100.64.0.0/10', () => {
@@ -73,9 +71,7 @@ describe('the mesh range is allowed — it is the whole point', () => {
 
 describe('public endpoints', () => {
   it('accepts a normal https host', () => {
-    const r = checkEndpointUrl('https://api.example.com/v1');
-    expect(r.ok).toBe(true);
-    expect(r.hostname).toBe('api.example.com');
+    expect(checkEndpointUrl('https://api.example.com/v1')).toEqual({ ok: true, hostname: 'api.example.com' });
   });
 
   it('accepts a public IP literal', () => {

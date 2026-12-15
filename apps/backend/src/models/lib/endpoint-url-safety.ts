@@ -50,12 +50,9 @@ export function isAllowedIp(host: string): boolean {
   return !BLOCKED_V4.some((cidr) => inRange(ip, cidr));
 }
 
-export interface UrlCheck {
-  ok: boolean;
-  reason?: string;
-  literalIp?: string;
-  hostname?: string;
-}
+export type UrlCheck =
+  | { ok: true; hostname: string; literalIp?: string }
+  | { ok: false; reason: string };
 
 const OPERATION_SUFFIX = /\/(?:chat\/)?completions\/?$/;
 

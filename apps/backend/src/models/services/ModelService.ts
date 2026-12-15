@@ -1,8 +1,8 @@
-import dns from 'node:dns/promises';
-import { addressProblem, asPerson, BaseService, type Database, decryptValue, type DeploymentMetadata, type SecretKey } from '../../platform/index.js';
+import { asPerson, BaseService, type Database, decryptValue, type DeploymentMetadata, type SecretKey } from '../../platform/index.js';
 import type { ClusterService, ClusterProxyService } from '../../infrastructure/index.js';
 import { cannotChat, listProviders, routeProvider, type ModelProvider, type EndpointSource } from '../lib/model-registry.js';
-import { checkEndpointUrl, isMeshAddress, type EndpointRules } from '../lib/endpoint-url-safety.js';
+import type { EndpointRules } from '../lib/endpoint-url-safety.js';
+import { checkEndpointAddress } from './endpoint-address.js';
 import { modelOwner } from '../../checks/lib/check-space.js';
 import { MACHINE_DEFAULT_NEEDS_MODEL } from '../../machines/index.js';
 import { machineChoice } from '@koala/agent-engine/procedure';
@@ -43,13 +43,6 @@ export class ModelService extends BaseService {
 
   async missing(userId: string): Promise<string | undefined> {
     return (await this.list(userId)).length === 0 ? NO_MODELS : undefined;
-  }
-
-  private async assertOwnsMeshAddress(userId: string, host: string): Promise<void> {
-    const owned = (await this.db.machines.getLocalAgentDevices()).some((machine) => machine.ownerId === userId && machine.meshIp === host);
-    if (!owned) {
-      throw new Error(`${host} is not one of your machines. Join it under My Machines first.`);
-    }
   }
 
   async resolveExtractor(userId: string): Promise<{ provider: ModelProvider; baseUrl: string; apiKey?: string } | undefined> {
@@ -135,21 +128,10 @@ export class ModelService extends BaseService {
     const baseUrl = provider.baseUrl ?? '';
     const owner = await this.db.accounts.getUserById(userId);
     const scripted = owner?.space?.models === 'scripted' && this.endpointRules.scriptedBase !== undefined && baseUrl === `${this.endpointRules.scriptedBase}/${userId}/v1`;
-    const check = scripted ? { ok: true as const } : checkEndpointUrl(baseUrl, this.endpointRules);
-    if (!check.ok) throw new Error(`Endpoint "${provider.name}" is no longer allowed: ${check.reason}`);
-
-    if (check.literalIp && isMeshAddress(check.literalIp)) {
-      await this.assertOwnsMeshAddress(userId, check.literalIp);
-    }
-    if (!scripted && !this.endpointRules.lab && !check.literalIp && check.hostname) {
-      const addresses = await dns.lookup(check.hostname, { all: true }).catch((err: Error) => {
-        throw new Error(`Endpoint "${provider.name}" cannot be checked: ${check.hostname} does not resolve (${err.message})`);
-      });
-      for (const { address } of addresses) {
-        if (isMeshAddress(address)) await this.assertOwnsMeshAddress(userId, address);
-        else if (addressProblem(address)) throw new Error(`Endpoint "${provider.name}" is no longer allowed: ${check.hostname} resolves to ${addressProblem(address)}`);
-      }
-    }
+    const refusal = scripted ? undefined : (await checkEndpointAddress(this.db, userId, baseUrl, this.endpointRules)).refusal;
+    if (refusal?.kind === 'refused') throw new Error(`Endpoint "${provider.name}" is no longer allowed: ${refusal.reason}`);
+    if (refusal?.kind === 'unresolved') throw new Error(`Endpoint "${provider.name}" cannot be checked: ${refusal.reason}`);
+    if (refusal?.kind === 'not-yours') throw new Error(refusal.reason);
 
     const endpoints = await this.db.models.getModelEndpoints();
     const record = endpoints.find((e) => e.id === provider.id && e.ownerId === userId);

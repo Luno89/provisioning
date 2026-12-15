@@ -188,6 +188,18 @@ describe('gateways that are not set up', () => {
     expect(screen.getAllByText('OpenRouter')).toHaveLength(1);
   });
 
+  it('says what each one needs to be set up, as the catalogue says it', async () => {
+    listLlmProviders.mockResolvedValue([
+      { provider: 'groq', label: 'Groq', modelCount: 0, hasKey: false, needs: 'an API key' },
+      { provider: 'radiance', label: 'Radiance', modelCount: 0, hasKey: false, needs: 'its address and its key' },
+      { provider: 'custom', label: 'Custom Endpoint', modelCount: 0, hasKey: false, needs: 'an endpoint address and a model name' },
+    ] as never);
+    setup({ onConfigure: vi.fn() });
+    expect((await screen.findByText('Groq')).closest('button')).toHaveAttribute('title', 'Set up Groq: it needs an API key');
+    expect(screen.getByText('Radiance').closest('button')).toHaveAttribute('title', 'Set up Radiance: it needs its address and its key');
+    expect(screen.getByText('Custom Endpoint').closest('button')).toHaveAttribute('title', 'Set up Custom Endpoint: it needs an endpoint address and a model name');
+  });
+
   it('sends you somewhere to add a key', async () => {
     const onConfigure = vi.fn();
     setup({ onConfigure });

@@ -7,6 +7,7 @@ export interface ModelStandIn {
   asked: string[];
   waiting(): number;
   release(): void;
+  list(models: string[]): void;
   close(): Promise<void>;
 }
 
@@ -19,8 +20,9 @@ interface Message { role: string; content: unknown }
 
 const text = (content: unknown): string => (typeof content === 'string' ? content : JSON.stringify(content ?? ''));
 
-export async function startModelStandIn(answer: string, options: { holding?: boolean; model?: string; host?: string; toolFirst?: ToolFirst } = {}): Promise<ModelStandIn> {
+export async function startModelStandIn(answer: string, options: { holding?: boolean; model?: string; host?: string; toolFirst?: ToolFirst; apiKey?: string; listed?: string[] } = {}): Promise<ModelStandIn> {
   const model = options.model ?? 'stand-in';
+  let listed = options.listed ?? [model];
   const asked: string[] = [];
   const held: (() => void)[] = [];
   let holding = options.holding ?? false;
@@ -61,9 +63,15 @@ export async function startModelStandIn(answer: string, options: { holding?: boo
     request.on('data', (part: Buffer) => body.push(part));
     request.on('end', () => {
       const path = new URL(request.url ?? '/', 'http://stand-in').pathname;
+      if (options.apiKey !== undefined && request.headers.authorization !== `Bearer ${options.apiKey}`) {
+        response.statusCode = 401;
+        response.setHeader('content-type', 'application/json');
+        response.end(JSON.stringify({ error: { message: 'invalid api key', type: 'authentication_error' } }));
+        return;
+      }
       if (request.method === 'GET' && path.endsWith('/models')) {
         response.setHeader('content-type', 'application/json');
-        response.end(JSON.stringify({ object: 'list', data: [{ id: model, object: 'model' }] }));
+        response.end(JSON.stringify({ object: 'list', data: listed.map((id) => ({ id, object: 'model' })) }));
         return;
       }
       if (request.method === 'POST' && path.endsWith('/chat/completions')) {
@@ -90,6 +98,7 @@ export async function startModelStandIn(answer: string, options: { holding?: boo
       holding = false;
       for (const answering of held.splice(0)) answering();
     },
+    list: (models) => { listed = models; },
     close: () => new Promise((done) => {
       for (const socket of sockets) socket.destroy();
       server.close(() => done());

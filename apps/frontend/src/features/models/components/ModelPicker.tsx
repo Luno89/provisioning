@@ -250,7 +250,7 @@ export function ModelPicker({
                 type="button"
                 onClick={onConfigure ? () => onConfigure(g.provider) : undefined}
                 disabled={!onConfigure}
-                title={onConfigure ? `Add an API key for ${g.label}` : `${g.label} is available but not configured`}
+                title={onConfigure ? `Set up ${g.label}: it needs ${g.needs}` : `${g.label} is available but not configured`}
                 className={`w-full flex items-center gap-2 px-3 py-1.5 text-left text-[11px] text-slate-500 ${
                   onConfigure ? 'hover:bg-[var(--bark-900,#111814)] hover:text-slate-300 cursor-pointer' : ''
                 }`}

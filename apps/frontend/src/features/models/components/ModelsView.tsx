@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle, CheckCircle2, ExternalLink, Loader2, Trash2, X } from 'lucide-react'
-import { deleteLlmCredentials, listLlmProviders, openRouterConnectUrl, saveLlmCredentials, type LlmProviderStatus } from '../../infrastructure'
+import { deleteLlmCredentials, listLlmProviders, openRouterConnectUrl, saveLlmCredentials, type LlmProviderField, type LlmProviderStatus } from '../../infrastructure'
+import { useLocalAgentDevices } from '../../machines'
 import { errorMessage } from '../../../api/client'
-import { LLM_PROVIDERS } from '../../infrastructure'
 import { openRouterNoticeFrom, withoutOpenRouterNotice } from '../lib/openrouter-notice'
+import { connectRequest, shownFields, type ProviderForm } from '../lib/provider-form'
 import { DefaultModelPicker } from './DefaultModelPicker'
 import { providerKeys } from '../api'
 import { safeHref } from '../../../shared/lib/safe-href'
@@ -15,22 +16,44 @@ const input = 'w-full rounded-md border border-[var(--bark-700)] bg-[var(--bark-
 const primary = 'rounded-md bg-[var(--leaf-stem)] px-2.5 py-1 text-[11px] font-medium text-white hover:opacity-90'
 const quiet = 'rounded-md border border-[var(--bark-600)] px-2.5 py-1 text-[11px] text-slate-300 hover:bg-[var(--bark-700)] disabled:opacity-50'
 
-function ProviderCard({ provider, status }: { provider: (typeof LLM_PROVIDERS)[number]; status: LlmProviderStatus | undefined }) {
+function ProviderInput({ field, value, onChange }: { field: LlmProviderField; value: string; onChange: (value: string) => void }) {
+  const machines = useLocalAgentDevices(field.kind === 'machine')
+  if (field.kind === 'machine') {
+    return (
+      <select value={value} onChange={(event) => onChange(event.target.value)} className={input}>
+        <option value="">{field.placeholder}</option>
+        {(machines.data ?? []).map((machine) => <option key={machine.id} value={machine.id}>{machine.name}</option>)}
+      </select>
+    )
+  }
+  return (
+    <input
+      type={field.kind === 'secret' ? 'password' : 'text'}
+      inputMode={field.kind === 'port' ? 'numeric' : 'text'}
+      placeholder={field.placeholder}
+      value={value}
+      onChange={(event) => onChange(event.target.value)}
+      className={input}
+    />
+  )
+}
+
+function ProviderCard({ provider }: { provider: LlmProviderStatus }) {
   const qc = useQueryClient()
   const [editing, setEditing] = useState(false)
   const [confirming, setConfirming] = useState(false)
-  const [form, setForm] = useState<Record<string, string>>({})
+  const [form, setForm] = useState<ProviderForm>({})
   const refresh = () => Promise.all([qc.invalidateQueries({ queryKey: LLM_KEYS }), qc.invalidateQueries({ queryKey: providerKeys.list() })])
   const save = useMutation({
-    mutationFn: () => saveLlmCredentials({ provider: provider.key, ...form }),
+    mutationFn: () => saveLlmCredentials(connectRequest(provider.key, provider.fields, form)),
     onSuccess: () => { void refresh(); setEditing(false); setForm({}) },
   })
   const remove = useMutation({
     mutationFn: () => deleteLlmCredentials(provider.key),
     onSuccess: () => { void refresh(); setConfirming(false) },
   })
-  const models = status?.modelCount ?? 0
-  const connected = models > 0 || Boolean(status?.hasKey)
+  const models = provider.modelCount
+  const connected = models > 0 || provider.hasKey
   const failed = save.error ?? remove.error
 
   return (
@@ -62,16 +85,10 @@ function ProviderCard({ provider, status }: { provider: (typeof LLM_PROVIDERS)[n
           className="space-y-2"
           onSubmit={(event) => { event.preventDefault(); save.mutate() }}
         >
-          {provider.fields.map((field) => (
+          {shownFields(provider.fields, form).map((field) => (
             <label key={field.key} className="block space-y-1">
               <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">{field.label}</span>
-              <input
-                type={field.sensitive ? 'password' : 'text'}
-                placeholder={field.placeholder}
-                value={form[field.key] ?? ''}
-                onChange={(event) => setForm({ ...form, [field.key]: event.target.value })}
-                className={input}
-              />
+              <ProviderInput field={field} value={form[field.key] ?? ''} onChange={(value) => setForm({ ...form, [field.key]: value })} />
             </label>
           ))}
           <div className="flex justify-end gap-1.5">
@@ -127,7 +144,7 @@ export default function ModelsView() {
         {providers.isError && <p className="text-[12px] text-rose-300">{errorMessage(providers.error)}</p>}
         {providers.data && (
           <ul className="grid gap-2 md:grid-cols-2">
-            {LLM_PROVIDERS.map((provider) => <ProviderCard key={provider.key} provider={provider} status={providers.data.find((status) => status.provider === provider.key)} />)}
+            {providers.data.map((provider) => <ProviderCard key={provider.key} provider={provider} />)}
           </ul>
         )}
       </section>

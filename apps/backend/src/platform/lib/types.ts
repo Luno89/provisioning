@@ -190,6 +190,7 @@ export interface ModelEndpointMetadata {
   ownerId: string;
   name: string;
   baseUrl: string;
+  provider?: string;
   model?: string;
   apiKeyEnc?: string;
   isMesh?: boolean;

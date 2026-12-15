@@ -48,15 +48,30 @@ export const listLlmProviders = (): Promise<LlmProviderStatus[]> =>
   api.get<{ providers: LlmProviderStatus[] }>('/credentials/llm').then((r) => r.data.providers)
 
 export const saveLlmCredentials = (data: {
-  provider: string; apiKey?: string; baseUrl?: string; model?: string
-}): Promise<{ endpoints: unknown[] }> =>
+  provider: string } & Partial<Record<LlmProviderFieldKey, string>>): Promise<{ endpoints: unknown[] }> =>
   api.post<{ endpoints: unknown[] }>('/credentials/llm', data).then((r) => r.data)
 
 export const deleteLlmCredentials = (provider: string): Promise<{ removed: number }> =>
   api.delete<{ removed: number }>(`/credentials/llm/${provider}`).then((r) => r.data)
 
-export interface LlmProviderStatus {
-  provider: string; label: string; baseUrl: string; docsUrl: string
-  modelListAuth: boolean; icon: string; color: string
+/**
+ * ── DUPLICATED, KNOWINGLY ──
+ * Authority: `EndpointProvider` and `ProviderField` in apps/backend/src/models/lib/endpoint-providers.ts,
+ * `ProviderStatus` in apps/backend/src/models/services/EndpointProviders.ts.
+ */
+export type LlmProviderFieldKey = 'apiKey' | 'baseUrl' | 'model' | 'machineId' | 'port'
+
+export interface LlmProviderField {
+  key: LlmProviderFieldKey; label: string; kind: 'secret' | 'text' | 'machine' | 'port'; placeholder: string; optional: boolean
+}
+
+interface LlmProviderDescription {
+  provider: string; key: string; label: string; icon: string; color: string; docsUrl: string
+  connectsWithAccount: boolean; fields: LlmProviderField[]; needs: string
   modelCount: number; hasKey: boolean
 }
+
+export type LlmProviderStatus =
+  | LlmProviderDescription & { kind: 'hosted'; baseUrl: string; modelListAuth: boolean }
+  | LlmProviderDescription & { kind: 'self-hosted'; defaultPort: number; keyName: string }
+  | LlmProviderDescription & { kind: 'custom' }
