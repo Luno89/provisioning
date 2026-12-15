@@ -24,6 +24,7 @@ export type ScriptStep =
   | { read: { path: string } }
   | { wait: number }
   | { exit: number }
+  | { fail: string }
   | { tellModel: true }
   | { record: string };
 
@@ -147,6 +148,7 @@ export function scriptedAgent(script: AgentScript, connection: AgentSideConnecti
           for (const text of said) await send({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } });
         }
         else if ('exit' in step) process.exit(step.exit);
+        else if ('fail' in step) throw new Error(step.fail);
         else if ('record' in step) {
           const listed = await Promise.all((session.servers ?? []).map(async (server) => {
             const response = await fetch(server.url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }) });

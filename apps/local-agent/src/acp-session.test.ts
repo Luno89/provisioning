@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { recordingProcesses } from '@koala/engine-core/testing/processes';
-import { openAcpSession, probeAcp } from './acp-session.js';
+import { RequestError } from '@agentclientprotocol/sdk';
+import { openAcpSession, probeAcp, requestErrorSaid } from './acp-session.js';
 
 const launch = { command: 'claude-code-acp', args: ['--stdio'], env: { CLAUDE_CONFIG_DIR: '/home/person/.claude' } };
 
@@ -19,5 +20,15 @@ describe('a coding agent that is not on the machine', () => {
   it('is said to have exited when it ends before answering', async () => {
     const streams = recordingProcesses(() => ({ stderr: 'not signed in\n', code: 2 }));
     await expect(probeAcp(launch, '/work', streams)).rejects.toThrow('claude-code-acp exited (2) without answering as an ACP agent\nnot signed in');
+  });
+});
+
+describe('what an agent said when it refused a request', () => {
+  it('is the agent\'s own reason in place of "Internal error", and the protocol\'s words beside the reason otherwise', () => {
+    expect(requestErrorSaid(RequestError.internalError({ details: 'Not logged in' }))).toBe('Not logged in');
+    expect(requestErrorSaid(RequestError.internalError({ message: 'quota used up' }))).toBe('quota used up');
+    expect(requestErrorSaid(RequestError.internalError({ status: 529 }))).toBe('{"status":529}');
+    expect(requestErrorSaid(RequestError.authRequired('sign in with /login'))).toBe('Authentication required: sign in with /login');
+    expect(requestErrorSaid(RequestError.internalError({}))).toBe('Internal error');
   });
 });

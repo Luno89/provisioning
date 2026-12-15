@@ -148,6 +148,11 @@ describe('external agents on a machine', () => {
     expect(failure(await machineSessions.step({ key: 'c', agent: 'scripted', op: { kind: 'open', brief: 'go' } }))).toMatch(/exited \(2\) during the turn/);
   });
 
+  it('says why the agent failed its turn in the agent\'s own words, not as the protocol\'s "Internal error"', async () => {
+    const machineSessions = await machine({ name: 'scripted', version: '1', turns: [{ steps: [{ fail: 'Not logged in. Run /login to sign in to Claude.' }] }] });
+    expect(failure(await machineSessions.step({ key: 'a', agent: 'scripted', op: { kind: 'open', brief: 'go' } }))).toBe('scripted could not take the turn: Not logged in. Run /login to sign in to Claude.');
+  });
+
   it('tells the agent its folder and what it was given once, at the start, and only the task after that', async () => {
     const machineSessions = await machine({ name: 'scripted', version: '1', turns: [{ steps: [{ echo: true }] }] });
     const result = await machineSessions.step({ key: 'k', agent: 'scripted', op: { kind: 'open', brief: 'Build the labels.', context: 'You build Odoo modules.', path: 'shop' } });

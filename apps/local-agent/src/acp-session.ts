@@ -94,7 +94,20 @@ export class AcpSessionError extends Error {
   }
 }
 
-export const insideRoot = (root: string, target: string): string | undefined => {
+const INTERNAL_ERROR = -32603;
+
+export function requestErrorSaid(err: RequestError): string {
+  const data: unknown = err.data;
+  const record = typeof data === 'object' && data !== null ? data as Record<string, unknown> : undefined;
+  const details = typeof data === 'string' && data ? data
+    : typeof record?.details === 'string' && record.details ? record.details
+      : typeof record?.message === 'string' && record.message ? record.message
+        : record && Object.keys(record).length > 0 ? JSON.stringify(record) : undefined;
+  if (!details) return err.message;
+  return err.code === INTERNAL_ERROR ? details : `${err.message}: ${details}`;
+}
+
+export const insideRoot =(root: string, target: string): string | undefined => {
   const resolved = path.resolve(root, target);
   const base = path.resolve(root);
   return resolved === base || resolved.startsWith(`${base}${path.sep}`) ? resolved : undefined;
@@ -257,6 +270,7 @@ export async function openAcpSession(options: AcpSessionOptions): Promise<AcpSes
       } catch (err) {
         const ended = await Promise.race([exited, new Promise<undefined>((resolve) => setTimeout(resolve, EXIT_WAIT_MS, undefined))]);
         if (ended) throw new AcpSessionError(`${options.launch.command} exited (${ended.signal ?? ended.code}) during the turn`, stderr.join('\n'));
+        if (err instanceof RequestError) throw new Error(`${info?.name ?? options.launch.command} could not take the turn: ${requestErrorSaid(err)}`);
         throw err;
       }
     },
