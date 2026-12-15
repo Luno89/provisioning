@@ -510,6 +510,44 @@ export const DECISIONS: Decision[] = [
     reading: 'A failure counts against a test file only when the file\'s own code failed. What a layer\'s setup or wipe throws (its global setups, the setup files that wipe its Mongo, Temporal or k3s, a graph the layer did not build) is marked as the setup\'s where it is thrown, and a program of the layer\'s own dependency left running in a file\'s run is the setup\'s, told by the place the layer made for it. The ledger keeps these under the setup\'s own name (setup: <workspace> <layer>), once a run; a setup that fails twice owes its own audit and holds a release like any test. The ledger\'s history was moved by the same rule once, from the recorded text of the three setup faults of 2026-12-15.',
   },
   {
+    id: 'own-provisioning-engine',
+    subject: 'One provisioning engine, our own, after the Pulumi spike',
+    terms: ['pulumi', 'engine', 'provisioning', 'kstatus'],
+    words: [
+      { at: '2026-12-15T05:34', text: "yeah looks like CDKTF is depricated.. I'm cool with pulumi itself" },
+      { at: '2026-12-15T16:41', text: 'your recomendations sound alright' },
+    ],
+    reading: 'Every place that provisions anything goes through one engine of our own, the step library grown with what Pulumi does well: typed outputs that make the dependency graph, components, and stacks that point one program at dev, test VMs or production. Pulumi itself was tried first (plans/pulumi-spike.md) and is not used: a worker killed mid-deploy left its stack locked and objects leaked, and an app that can never run waited out a deadline. Ready, never recovering and gone are judged by one kstatus-based judge for Kubernetes objects, and by each piece of our own beside it. CDKTF, deprecated, is replaced by steps.',
+  },
+  {
+    id: 'root-runs-the-attested-image',
+    subject: 'Root runs the image GitHub attested, as instances do',
+    terms: ['root', 'image', 'update', 'release'],
+    words: [
+      { at: '2026-12-15T16:41', text: 'your recomendations sound alright' },
+    ],
+    reading: 'Root stops running from a git checkout it builds on the server. An update verifies the release image GitHub attested, pulls it and swaps to it; nothing is built, installed or typechecked on root, and a rollback is the previous image by digest.',
+  },
+  {
+    id: 'starting-temporal-is-not-final',
+    subject: 'A Temporal still starting is waited on, never final',
+    terms: ['temporal', 'starting', 'final', 'ready'],
+    words: [
+      { at: '2026-12-15T16:41', text: 'your recomendations sound alright' },
+    ],
+    reading: 'A refusal from a Temporal that is still starting is a state that is still coming, not an end: root and an instance wait on it, and stop only when Temporal itself has ended for good.',
+  },
+  {
+    id: 'snapshots-only-of-what-does-not-move',
+    subject: 'Snapshots only of what does not move',
+    terms: ['snapshot', 'world', 'vm'],
+    words: [
+      { at: '2026-12-15T05:23', text: "no yeah snapshots doesn't make sence on a moving target" },
+      { at: '2026-12-15T05:51', text: "I don't know that we need to drop shapshots as a concept just in the way that they were being used didn't make sense" },
+    ],
+    reading: 'A test world keeps snapshots only of what does not change with the code under test: the VM base image keyed by the pins and the OS image, a released world for update tests, and within one run the shared world restored for a test that tears it down. Anything built from the code under test is built fresh every run.',
+  },
+  {
     id: 'references-not-questions',
     subject: 'What I settle myself',
     terms: ['references', 'types', 'grep'],
