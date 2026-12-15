@@ -193,12 +193,12 @@ export function AppAccessPanel({ deployment }: AppAccessPanelProps) {
         )}
       </div>
 
-      {access === 'private' && supported && !automatic && (
+      {access === 'private' && supported && (
         <div className="pt-4 border-t border-slate-800/80 flex flex-col gap-3">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-1.5 text-[10px] font-black text-slate-500 uppercase tracking-widest">
               <KeyRound size={12} className="text-blue-400" />
-              API OAuth Clients
+              <span className="normal-case tracking-normal">API access for scripts</span>
             </div>
             {oauthQuery.data?.resource && (
               <span className="text-[10px] font-mono text-slate-500 truncate max-w-xs" title={oauthQuery.data.resource}>
@@ -207,7 +207,7 @@ export function AppAccessPanel({ deployment }: AppAccessPanelProps) {
             )}
           </div>
           <p className="text-xs text-slate-400 leading-relaxed">
-            For apps Koala does not sign you in to itself: create an OAuth client to obtain short-lived Bearer JWTs scoped strictly to this app for scripts, webhooks, or API callers.
+            An OAuth client gives scripts, webhooks and other API callers short-lived Bearer tokens scoped to this app. They do not sign people in.
           </p>
 
           <form

@@ -83,8 +83,8 @@ describe('AppAccessPanel', () => {
 
   beforeEach(() => {
     vi.clearAllMocks()
-    getMock.mockResolvedValue(oauthAnswer(EDGE_SSO))
-    putMock.mockResolvedValue({ data: { ...edgeDep, publicAccess: 'public' } })
+    getMock.mockResolvedValue(oauthAnswer(OIDC_SSO))
+    putMock.mockResolvedValue({ data: { ...odooDep, publicAccess: 'public' } })
     postMock.mockResolvedValue({
       data: {
         clientId: 'c-created',
@@ -102,8 +102,6 @@ describe('AppAccessPanel', () => {
   })
 
   describe('an app Koala signs you in to itself', () => {
-    beforeEach(() => { getMock.mockResolvedValue(oauthAnswer(OIDC_SSO)) })
-
     it('shows private-by-default access, its sign-in, and toggles to public', async () => {
       renderPanel(odooDep)
       expect(screen.getByText(/Private — Koala sign-in required/i)).toBeTruthy()
@@ -114,12 +112,12 @@ describe('AppAccessPanel', () => {
       })
     })
 
-    it('offers no OAuth client of its own beside the sign-in Koala sets up', async () => {
+    it('offers API access for scripts apart from its sign-in, saying it signs no one in', async () => {
       renderPanel({ ...odooDep, signInStatus: 'applied' })
       await waitFor(() => expect(screen.getByText('Sign-in is set up.')).toBeTruthy())
-      expect(screen.queryByText(/OAuth Clients/i)).toBeNull()
-      expect(screen.queryByPlaceholderText(/Client name/i)).toBeNull()
-      expect(screen.queryByText('Existing Bot')).toBeNull()
+      expect(await screen.findByText('API access for scripts')).toBeTruthy()
+      expect(screen.getByText(/They do not sign people in/)).toBeTruthy()
+      expect(screen.getByText('Existing Bot')).toBeTruthy()
     })
 
     it('says while Koala is setting sign-in up', async () => {
@@ -150,15 +148,16 @@ describe('AppAccessPanel', () => {
     })
   })
 
-  it('offers OAuth clients on an app Koala does not sign you in to itself, saying that is what they are for', async () => {
-    renderPanel(edgeDep)
+  it('offers the same API access on an app Koala does not sign you in to itself, with no sign-in to set up again', async () => {
+    getMock.mockResolvedValue(oauthAnswer(EDGE_SSO))
+    renderPanel({ ...edgeDep, signInStatus: 'failed', signInReason: 'never set up' })
     await waitFor(() => expect(screen.getByText('Protected by Koala at the edge')).toBeTruthy())
-    expect(screen.getByText(/For apps Koala does not sign you in to itself/)).toBeTruthy()
+    expect(await screen.findByText('API access for scripts')).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Set it up again' })).toBeNull()
   })
 
   it('creates an API OAuth client showing the one-time secret and revokes existing clients', async () => {
-    renderPanel(edgeDep)
+    renderPanel(odooDep)
 
     await waitFor(() => expect(screen.getByText('Existing Bot')).toBeTruthy())
 
@@ -179,27 +178,27 @@ describe('AppAccessPanel', () => {
   })
 
   it('shows warning banner and hides API OAuth client manager when public', async () => {
-    renderPanel({ ...edgeDep, publicAccess: 'public' })
+    renderPanel({ ...odooDep, publicAccess: 'public' })
     expect(screen.getByText(/Anyone on the internet can reach this URL/i)).toBeTruthy()
-    expect(screen.queryByText(/API OAuth Clients/i)).toBeNull()
+    expect(screen.queryByText('API access for scripts')).toBeNull()
   })
 
   it('makes a public app private again', async () => {
-    renderPanel({ ...edgeDep, publicAccess: 'public' })
+    renderPanel({ ...odooDep, publicAccess: 'public' })
     fireEvent.click(screen.getByRole('button', { name: /Private/i }))
     await waitFor(() => expect(putMock).toHaveBeenCalledWith('/deployments/dep-1/public-access', { access: 'private' }))
   })
 
   it('says why who reaches the app could not be changed, in the server\'s words', async () => {
     putMock.mockRejectedValueOnce(refused(409, { error: 'the app is still being deployed' }))
-    renderPanel(edgeDep)
+    renderPanel(odooDep)
     fireEvent.click(screen.getByRole('button', { name: /Public/i }))
     expect(await screen.findByText('Could not change who reaches this app: the app is still being deployed')).toBeTruthy()
   })
 
   it('says why an OAuth client could not be created, in the server\'s words', async () => {
     postMock.mockRejectedValueOnce(refused(400, { error: 'a client of that name exists' }))
-    renderPanel(edgeDep)
+    renderPanel(odooDep)
     fireEvent.change(await screen.findByPlaceholderText(/Client name/i), { target: { value: 'CI Webhook' } })
     fireEvent.click(screen.getByRole('button', { name: /Create Client/i }))
     expect(await screen.findByText('Could not create the OAuth client: a client of that name exists')).toBeTruthy()
@@ -208,14 +207,14 @@ describe('AppAccessPanel', () => {
 
   it('says why an OAuth client could not be revoked, in the server\'s words, and keeps it listed', async () => {
     deleteMock.mockRejectedValueOnce(refused(503, { error: 'root cannot be reached' }))
-    renderPanel(edgeDep)
+    renderPanel(odooDep)
     fireEvent.click(await screen.findByRole('button', { name: /Revoke/i }))
     expect(await screen.findByText('Could not revoke the OAuth client: root cannot be reached')).toBeTruthy()
     expect(screen.getByText('Existing Bot')).toBeTruthy()
   })
 
   const created = async () => {
-    renderPanel(edgeDep)
+    renderPanel(odooDep)
     fireEvent.change(await screen.findByPlaceholderText(/Client name/i), { target: { value: 'CI Webhook' } })
     fireEvent.click(screen.getByRole('button', { name: /Create Client/i }))
     await screen.findByText('super-one-time-secret')
