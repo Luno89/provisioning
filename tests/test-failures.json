@@ -1399,6 +1399,10 @@
   {
    "at": "2026-12-14T18:27:05.172Z",
    "why": "failed: exited with code 130; kept in /home/luno/Code/provisioning/.claude/worktrees/world-builder/tests/.vm-logs/world-builder-live-2026-12-14T17-51-19-727Z"
+  },
+  {
+   "at": "2026-12-15T04:51:14.324Z",
+   "why": "stopped: stopped by SIGINT; kept in /home/luno/Code/provisioning/.claude/worktrees/world-builder/tests/.vm-logs/world-builder-live-2026-12-15T04-15-23-640Z"
   }
  ],
  "tests/lib/command-guard.integration.test.ts": [
