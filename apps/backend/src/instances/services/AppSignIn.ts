@@ -46,6 +46,7 @@ export interface SyncedAppSignIn {
 }
 
 export type AppliedSignInState =
+  | { status: 'running' }
   | { status: 'applied' }
   | { status: 'failed'; error: string }
   | { status: 'waiting'; why: string };

@@ -72,6 +72,52 @@ let domain: string | undefined;
 beforeEach(() => { domain = undefined; });
 afterEach(() => { domain = undefined; });
 
+describe('setting an app\'s own sign-in up again', () => {
+  it('says at once that sign-in is being set up, then makes the client and runs the same setup as a deploy, even when the address did not change', async () => {
+    const told: string[] = [];
+    const synced: string[] = [];
+    const configSynced: string[] = [];
+    const { service, stored } = await setUp([app({ appType: 'odoo', ownerId: 'bo', signInStatus: 'failed', signInReason: 'Name or service not known' })], {
+      told,
+      signIn: { syncHosts: async (id) => { synced.push(id); return { synced: true, needsConfigSync: false }; } },
+      onSignInChanged: async (id) => { configSynced.push(id); },
+    });
+    expect(await service.signInAgain('d1abcdef')).toMatchObject({ id: 'd1abcdef', signInStatus: 'running', signInReason: '' });
+    expect(await stored()).toMatchObject({ signInStatus: 'running', signInReason: '' });
+    expect(told).toEqual(['user:bo deployment-updated']);
+    expect(synced).toEqual(['d1abcdef']);
+    expect(configSynced).toEqual(['d1abcdef']);
+  });
+
+  it('leaves the setup alone while the app has no address yet, saying so as the sign-in sync recorded it', async () => {
+    const configSynced: string[] = [];
+    const { service } = await setUp([app({ appType: 'odoo', ownerId: 'bo' })], {
+      signIn: { syncHosts: async () => ({ synced: false, needsConfigSync: false }) },
+      onSignInChanged: async (id) => { configSynced.push(id); },
+    });
+    await service.signInAgain('d1abcdef');
+    expect(configSynced).toEqual([]);
+  });
+
+  it('says on the app why the setup could not be started', async () => {
+    const { service, stored } = await setUp([app({ appType: 'odoo', ownerId: 'bo' })], {
+      signIn: { syncHosts: async () => ({ synced: true, needsConfigSync: false }) },
+      onSignInChanged: async () => { throw new Error('Temporal refused the connection'); },
+    });
+    await expect(service.signInAgain('d1abcdef')).rejects.toThrow('Temporal refused the connection');
+    expect(await stored()).toMatchObject({ signInStatus: 'failed', signInReason: 'Temporal refused the connection' });
+  });
+
+  it('refuses an app Koala does not sign anyone in to itself, and a Koala that holds no client of root, changing nothing', async () => {
+    const own = await setUp([app({ appType: 'wordpress', ownerId: 'bo' })], { signIn: { syncHosts: async () => ({ synced: true, needsConfigSync: true }) }, onSignInChanged: async () => undefined });
+    await expect(own.service.signInAgain('d1abcdef')).rejects.toMatchObject({ status: 409, message: 'Koala does not set sign-in up inside wordpress itself, so there is nothing to set up again' });
+    expect((await own.stored()).signInStatus).toBeUndefined();
+    const none = await setUp([app({ appType: 'odoo', ownerId: 'bo' })]);
+    await expect(none.service.signInAgain('d1abcdef')).rejects.toMatchObject({ status: 503, message: 'this Koala holds no client of root, so it cannot sign anyone in to an app' });
+    expect((await none.stored()).signInStatus).toBeUndefined();
+  });
+});
+
 describe('exposing an app on this computer, through the instance\'s edge', () => {
   it('serves it at <app>.localhost on the edge\'s local port, through Traefik on Koala\'s own cluster by its service name, and reloads the edge', async () => {
     const { service, edge, site, files } = await setUp([app()]);

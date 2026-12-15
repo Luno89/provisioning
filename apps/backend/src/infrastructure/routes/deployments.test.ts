@@ -90,11 +90,12 @@ describe('deploying', () => {
     expect(answer.data).toEqual({ message: 'Deployment started', deploymentName: 'shop', id: 'd9', workflowId: 'w1', state: 'running' });
   });
 
-  it('refuses a request that names a project\'s app or a namespace it should not', async () => {
-    const { call, temporalBridge } = setup();
+  it('refuses a request that names a project\'s app, in the words of the one deploy every asker goes through', async () => {
+    const { clusterService, call, temporalBridge } = setup();
+    clusterService.getById.mockResolvedValue({ id: 'c1' } as ClusterMetadata);
+    temporalBridge.deployApp.calledWith(matches<Record<string, unknown>>((request) => request.appType === 'gitapp'), PERSON.id).mockRejectedValue(new DeployRequestProblem('a gitapp app is made by Koala from its project, never deployed by hand'));
     const answer = await call('', 'POST', { ...asked, appType: 'gitapp' });
-    expect(answer.status).toBe(400);
-    expect(temporalBridge.deployApp).not.toHaveBeenCalled();
+    expect(answer).toMatchObject({ status: 400, data: { error: 'a gitapp app is made by Koala from its project, never deployed by hand' } });
   });
 
   it('says the cluster is not found when the person may not deploy to it', async () => {
@@ -398,6 +399,19 @@ describe('changing a deployment', () => {
     temporalBridge.askAgain.mockRejectedValue(new AppJobRefused('the deploy could not be started: namespace gone'));
     expect((await call('/d1/ask', 'POST')).status).toBe(502);
     expect((await call('/elsewhere/ask', 'POST')).status).toBe(404);
+  });
+
+  it('sets an app\'s own sign-in up again for whoever may run it, saying why when it cannot', async () => {
+    const { appService, appExposureService, call } = setup();
+    appExposureService.signInAgain.mockResolvedValue(deployment({ signInStatus: 'running', signInReason: '' }));
+    expect(await call('/d1/sign-in/again', 'POST')).toMatchObject({ status: 202, data: { signInStatus: 'running' } });
+    expect(appExposureService.signInAgain).toHaveBeenCalledWith('d1');
+    appExposureService.signInAgain.mockRejectedValue(Object.assign(new Error('Koala does not sign anyone in to WordPress itself'), { status: 409 }));
+    expect(await call('/d1/sign-in/again', 'POST')).toMatchObject({ status: 409, data: { error: 'Koala does not sign anyone in to WordPress itself' } });
+    appService.getById.calledWith('d2', PERSON.id).mockResolvedValue(deployment({ id: 'd2', ownerId: 'someone-else' }));
+    expect(await call('/d2/sign-in/again', 'POST')).toMatchObject({ status: 403, data: { error: 'Only the owner can deploy, resize, change or remove this app.' } });
+    expect((await call('/elsewhere/sign-in/again', 'POST')).status).toBe(404);
+    expect(appExposureService.signInAgain).toHaveBeenCalledTimes(2);
   });
 
   it('withdraws an ask that has not started, and says when there is none', async () => {

@@ -50,7 +50,7 @@ export interface Deployment {
   exposurePath?: string
   isExposedLocally?: boolean
   localExposureUrl?: string
-  signInStatus?: 'applied' | 'failed' | 'waiting'
+  signInStatus?: 'running' | 'applied' | 'failed' | 'waiting'
   signInReason?: string
   signInAppliedAt?: string
   url?: string

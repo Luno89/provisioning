@@ -10,7 +10,7 @@ import {
   looksLikeMcp, cachedProbes, mcpReachFrom, type McpProbe, type WaitingAsk,
 } from '../../engine/index.js'
 import type { DeploymentHealth } from '../store.js'
-import { missingNamespaceReason, namespacesByName, namespaceOf, removalHoldOf } from '../lib/app-namespace.js'
+import { deployRequestFrom, missingNamespaceReason, namespacesByName, namespaceOf, removalHoldOf } from '../lib/app-namespace.js'
 import { healthFromProbe } from '../lib/service-health.js'
 import { FOLLOWED_DEPLOYMENT_STATUSES, FOLLOWED_RUN_STATUSES, followedAction, followedWhat, namesWorkflow, type FollowedAction, type FollowedRecord } from '../lib/followed-work.js'
 import { tellDeploymentChanged } from './deployment-told.js'
@@ -20,7 +20,7 @@ import { isGrpcServiceError, WorkflowNotFoundError, type Client, type WorkflowEx
 import type { temporal } from '@temporalio/proto'
 import { ignore } from '@koala/engine-core/failures'
 import { at, isOff, listAt, textAt, type MemoryIndexReach, type Off } from '../../platform/index.js'
-import { deployRequestOf } from '../lib/deploy-request.js'
+import { DeployRequestProblem, deployRequestOf } from '../lib/deploy-request.js'
 import { AdoptPlanWorkflow } from '../../workflows/AdoptPlanWorkflow.js'
 
 const __filename = fileURLToPath(import.meta.url);
@@ -634,7 +634,9 @@ export class TemporalBridge {
   }
 
   async deployApp(config: Record<string, unknown>, userId?: string): Promise<ResourceDeal> {
-    const { workflowId, deployment, waiting } = await startAppDeploy(this.appDeployDeps(), deployRequestOf(config), userId)
+    const asked = deployRequestFrom(config)
+    if ('problem' in asked) throw new DeployRequestProblem(asked.problem)
+    const { workflowId, deployment, waiting } = await startAppDeploy(this.appDeployDeps(), deployRequestOf(asked.request), userId)
     return { id: workflowId, resourceId: deployment.id, event: 'app-deploy', ...(waiting ? { waiting } : {}) }
   }
 

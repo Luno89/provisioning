@@ -264,6 +264,28 @@ export class AppExposureService extends BaseService<AppExposureDb> {
     }
   }
 
+  async signInAgain(id: string): Promise<DeploymentMetadata> {
+    const dep = await this.deployment(id);
+    if (builtInSignInOf(dep.appType)?.method !== 'oidc') {
+      throw Object.assign(new Error(`Koala does not set sign-in up inside ${dep.appType ?? dep.name} itself, so there is nothing to set up again`), { status: 409 });
+    }
+    const signIn = this.signIn();
+    if (!signIn) throw Object.assign(new Error(NO_SIGN_IN_HERE), { status: 503 });
+    const following = this.onSignInChanged;
+    if (!following) throw new Error('this Koala cannot start an app\'s sign-in setup before it has finished starting');
+    await this.db.infrastructure.saveDeployment({ ...dep, signInStatus: 'running', signInReason: '' });
+    tellDeploymentChanged(this.io, dep.ownerId);
+    try {
+      const result = await signIn.syncHosts(dep.id);
+      if (result.synced) await following(dep.id);
+    } catch (err) {
+      await this.db.infrastructure.saveDeployment({ ...(await this.deployment(id)), signInStatus: 'failed', signInReason: (err as Error).message });
+      tellDeploymentChanged(this.io, dep.ownerId);
+      throw err;
+    }
+    return this.deployment(id);
+  }
+
   private async saved(dep: DeploymentMetadata): Promise<DeploymentMetadata> {
     this.syncDerivedFields(dep);
     await this.db.infrastructure.saveDeployment(dep);

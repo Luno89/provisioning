@@ -241,5 +241,8 @@ export function useAppOAuthClients(id: string | undefined, enabled: boolean) {
 export const createAppOAuthClient = (id: string, name: string): Promise<CreatedAppOAuthClient> =>
   api.post<CreatedAppOAuthClient>(`/deployments/${id}/oauth-clients`, { name }).then((r) => r.data)
 
+export const setSignInUpAgain = (id: string): Promise<Deployment> =>
+  api.post<Deployment>(`/deployments/${id}/sign-in/again`).then((r) => r.data)
+
 export const revokeAppOAuthClient = (id: string, clientId: string): Promise<void> =>
   api.delete(`/deployments/${id}/oauth-clients/${encodeURIComponent(clientId)}`).then(() => undefined)

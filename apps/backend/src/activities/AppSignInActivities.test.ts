@@ -59,7 +59,8 @@ describe('AppSignInActivities', () => {
     });
     await ApplyAppSignInActivity({ deploymentRecordId: 'dep-1', namespace: 'shop', clusterId: 'c1', reach, bundle }, { access }, signIn);
     expect(access.kubectl).toHaveBeenCalledWith(reach, ['exec', '-n', 'shop', 'shop-odoo-7f8a', '-c', 'odoo', '--', 'koala-sign-in-setup']);
-    expect(signIn.recordApplied).toHaveBeenCalledWith('dep-1', { status: 'applied' });
+    expect(signIn.recordApplied.mock.calls).toEqual([['dep-1', { status: 'running' }], ['dep-1', { status: 'applied' }]]);
+    expect(signIn.recordApplied.mock.invocationCallOrder[0]).toBeLessThan(access.kubectl.mock.invocationCallOrder[0]!);
   });
 
   it('records failed state and rethrows when an afterReady exec fails', async () => {
