@@ -19,6 +19,7 @@ interface ProviderDescription {
   docsUrl: string;
   connectsWithAccount: boolean;
   fields: ProviderField[];
+  needs: string;
 }
 
 export interface HostedProvider extends ProviderDescription {
@@ -53,6 +54,7 @@ export const ENDPOINT_PROVIDERS: readonly EndpointProvider[] = [
     color: '#FF6600',
     connectsWithAccount: true,
     fields: [apiKey('sk-or-v1-...')],
+    needs: 'an API key',
   },
   {
     kind: 'hosted',
@@ -65,6 +67,7 @@ export const ENDPOINT_PROVIDERS: readonly EndpointProvider[] = [
     color: '#F55036',
     connectsWithAccount: false,
     fields: [apiKey('gsk_...')],
+    needs: 'an API key',
   },
   {
     kind: 'hosted',
@@ -77,6 +80,7 @@ export const ENDPOINT_PROVIDERS: readonly EndpointProvider[] = [
     color: '#FF6B6B',
     connectsWithAccount: false,
     fields: [apiKey('xxxxxxxx')],
+    needs: 'an API key',
   },
   {
     kind: 'hosted',
@@ -89,6 +93,7 @@ export const ENDPOINT_PROVIDERS: readonly EndpointProvider[] = [
     color: '#FF9900',
     connectsWithAccount: false,
     fields: [apiKey('xxxxxxxx')],
+    needs: 'an API key',
   },
   {
     kind: 'self-hosted',
@@ -106,6 +111,7 @@ export const ENDPOINT_PROVIDERS: readonly EndpointProvider[] = [
       { key: 'baseUrl', label: 'Address', kind: 'text', placeholder: 'http://100.64.0.7:8000', optional: true },
       { key: 'apiKey', label: 'API Key (RADIANCE_API_KEY)', kind: 'secret', placeholder: 'the key Radiance was started with', optional: true },
     ],
+    needs: 'its address and its key',
   },
   {
     kind: 'custom',
@@ -120,6 +126,7 @@ export const ENDPOINT_PROVIDERS: readonly EndpointProvider[] = [
       { key: 'apiKey', label: 'API Key (optional)', kind: 'secret', placeholder: 'sk-...', optional: true },
       { key: 'model', label: 'Model Name', kind: 'text', placeholder: 'gpt-4o-mini', optional: false },
     ],
+    needs: 'an endpoint address and a model name',
   },
 ];
 

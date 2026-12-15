@@ -11,6 +11,17 @@ describe('the provider catalogue', () => {
     expect(endpointProviderOf('acme')).toBeUndefined();
   });
 
+  it('says what each provider needs to be set up', () => {
+    expect(Object.fromEntries(ENDPOINT_PROVIDERS.map((provider) => [provider.key, provider.needs]))).toEqual({
+      openrouter: 'an API key',
+      groq: 'an API key',
+      together: 'an API key',
+      mistral: 'an API key',
+      radiance: 'its address and its key',
+      custom: 'an endpoint address and a model name',
+    });
+  });
+
   it('tells whose a stored endpoint is: its own provider, else the hosted one at its address, else custom', () => {
     expect(providerOfEndpoint({ provider: 'radiance', baseUrl: 'http://100.64.0.7:8000/v1' })).toBe('radiance');
     expect(providerOfEndpoint({ baseUrl: 'https://api.groq.com/openai/v1' })).toBe('groq');

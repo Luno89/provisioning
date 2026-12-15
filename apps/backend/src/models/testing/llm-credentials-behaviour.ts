@@ -210,10 +210,12 @@ export function llmCredentialsBehaviour(make: () => Promise<Database>): void {
       openRouterListed();
     });
 
-    it('updates the window and prices on the rows already stored, keeping their ids and keys, and counts what no longer matches', async () => {
+    it('updates the window and prices on the rows already stored, keeping their ids and keys, adds what it lists anew with the same key, and counts what no longer matches', async () => {
       const answer = await call('/llm/openrouter/refresh', { method: 'POST' });
-      expect(answer.data).toEqual({ updated: 1, unmatched: 1, total: 2, scored: 0, scoresAvailable: 0, scoresNotRead: 'no Artificial Analysis key is saved' });
+      expect(answer.data).toEqual({ updated: 1, added: 1, unmatched: 1, total: 2, scored: 0, scoresAvailable: 0, scoresNotRead: 'no Artificial Analysis key is saved' });
       expect((await mine()).find((row) => row.id === 'llama')).toMatchObject({ contextTokens: 131072, pricing: { promptPerMTok: 0, completionPerMTok: 0 }, apiKeyEnc: 'sealed' });
+      expect((await mine()).find((row) => row.model === 'anthropic/claude-sonnet-4')).toMatchObject({ name: 'OpenRouter · anthropic/claude-sonnet-4', baseUrl: 'https://openrouter.ai/api/v1', apiKeyEnc: 'sealed', pricing: { promptPerMTok: 3, completionPerMTok: 15 } });
+      expect(modelsArrived).toEqual([PERSON.id]);
     });
 
     it('adds intelligence scores when the person has a key for Artificial Analysis', async () => {
@@ -231,6 +233,7 @@ export function llmCredentialsBehaviour(make: () => Promise<Database>): void {
     });
 
     it('refreshes the rest and says why the scores were not read', async () => {
+      network.use(http.get(OPENROUTER_MODELS, () => HttpResponse.json({ data: openRouterModels.slice(0, 1) })));
       credentials.resolveCredentials.mockResolvedValue({ mode: 'user', env: { ARTIFICIALANALYSIS_API_KEY: 'aa' } } as never);
       network.use(http.get(AA_MODELS, () => new HttpResponse(null, { status: 500 })));
       expect((await call('/llm/openrouter/refresh', { method: 'POST' })).data).toMatchObject({ updated: 1, scoresAvailable: 0, scoresNotRead: 'Artificial Analysis answered 500' });
@@ -243,6 +246,7 @@ export function llmCredentialsBehaviour(make: () => Promise<Database>): void {
 
     it('refuses a gateway the person has not set up, an unknown one, and a list that cannot be read', async () => {
       expect(await call('/llm/groq/refresh', { method: 'POST' })).toMatchObject({ status: 404, data: { error: 'Groq is not set up on this account' } });
+      expect(await call('/llm/radiance/refresh', { method: 'POST' })).toMatchObject({ status: 404, data: { error: 'Radiance is not set up on this account' } });
       expect(await call('/llm/acme/refresh', { method: 'POST' })).toMatchObject({ status: 400, data: { error: 'Unknown provider: acme' } });
       network.use(http.get(OPENROUTER_MODELS, () => new HttpResponse('down', { status: 502 })));
       expect(await call('/llm/openrouter/refresh', { method: 'POST' })).toMatchObject({ status: 400, data: { error: 'Provider returned 502: down' } });

@@ -1,10 +1,10 @@
 import { v4 as uuidv4 } from 'uuid';
 import { ignore } from '@koala/engine-core/failures';
-import { type Database, encryptValue, failureOf, isRecord, listAt, type ModelEndpointMetadata, type SecretKey } from '../../platform/index.js';
+import { type Database, decryptValue, encryptValue, failureOf, isRecord, listAt, type ModelEndpointMetadata, type SecretKey } from '../../platform/index.js';
 import type { CredentialService } from '../../infrastructure/index.js';
 import {
   ENDPOINT_PROVIDERS, endpointProviderOf, providerOfEndpoint, selfHostedBaseUrl, selfHostedRefusal,
-  type EndpointProvider, type HostedProvider, type ModelListFailure, type SelfHostedAddress, type SelfHostedProvider,
+  type EndpointProvider, type HostedProvider, type SelfHostedAddress, type SelfHostedProvider,
 } from '../lib/endpoint-providers.js';
 import type { EndpointRules } from '../lib/endpoint-url-safety.js';
 import { buildIntelligenceIndex, intelligenceFor } from '../lib/intelligence-index.js';
@@ -30,6 +30,7 @@ export type Refusal = { error: string; status: 400 | 404 };
 
 export interface RefreshAnswer {
   updated: number;
+  added: number;
   unmatched: number;
   total: number;
   scored: number;
@@ -57,6 +58,14 @@ async function listModels(baseUrl: string, apiKey: string | undefined): Promise<
     return { status: res.status, text };
   }
   return { models: listedModels(await res.json()) };
+}
+
+function listingRefusal(provider: EndpointProvider, baseUrl: string, listing: Exclude<Listing, { models: ListedModel[] }>): Refusal {
+  if (provider.kind === 'self-hosted') {
+    return { status: 400, error: selfHostedRefusal(provider, baseUrl, 'unreachable' in listing ? { kind: 'unreachable', reason: listing.unreachable } : { kind: 'refused', status: listing.status, text: listing.text }) };
+  }
+  if ('unreachable' in listing) return { status: 400, error: listing.unreachable };
+  return { status: 400, error: `Provider returned ${listing.status}: ${listing.text.slice(0, 200)}` };
 }
 
 export class EndpointProviders {
@@ -120,8 +129,7 @@ export class EndpointProviders {
   private async connectHosted(userId: string, provider: HostedProvider, apiKey: string | undefined): Promise<{ endpoints: ModelEndpointMetadata[] } | Refusal> {
     if (provider.modelListAuth && !apiKey) return { status: 400, error: 'API key is required for this provider' };
     const listing = await listModels(provider.baseUrl, provider.modelListAuth ? apiKey : undefined);
-    if ('unreachable' in listing) return { status: 400, error: listing.unreachable };
-    if ('status' in listing) return { status: 400, error: `Provider returned ${listing.status}: ${listing.text.slice(0, 200)}` };
+    if (!('models' in listing)) return listingRefusal(provider, provider.baseUrl, listing);
     if (listing.models.length === 0) return { status: 400, error: 'No models returned from provider' };
     return this.replaceModels(userId, provider, provider.baseUrl, listing.models, apiKey, false);
   }
@@ -146,10 +154,8 @@ export class EndpointProviders {
     const checked = await checkEndpointAddress(this.db, userId, baseUrl, this.rules);
     if (checked.refusal) return { status: 400, error: `${provider.label} at ${baseUrl} cannot be used: ${checked.refusal.reason}` };
     const listing = await listModels(baseUrl, request.apiKey);
-    const refused = (failure: ModelListFailure): Refusal => ({ status: 400, error: selfHostedRefusal(provider, baseUrl, failure) });
-    if ('unreachable' in listing) return refused({ kind: 'unreachable', reason: listing.unreachable });
-    if ('status' in listing) return refused({ kind: 'refused', status: listing.status, text: listing.text });
-    if (listing.models.length === 0) return refused({ kind: 'empty' });
+    if (!('models' in listing)) return listingRefusal(provider, baseUrl, listing);
+    if (listing.models.length === 0) return { status: 400, error: selfHostedRefusal(provider, baseUrl, { kind: 'empty' }) };
     return this.replaceModels(userId, provider, baseUrl, listing.models, request.apiKey, checked.mesh);
   }
 
@@ -199,32 +205,64 @@ export class EndpointProviders {
   async refresh(userId: string, providerKey: string): Promise<RefreshAnswer | Refusal> {
     const provider = endpointProviderOf(providerKey);
     if (!provider) return unknown(providerKey);
-    if (provider.kind !== 'hosted') return { status: 400, error: `${provider.label} is refreshed by connecting it again` };
-    const rows = (await this.mine(userId)).filter((e) => e.baseUrl === provider.baseUrl);
+    const rows = (await this.mine(userId)).filter((e) => providerOfEndpoint(e) === provider.key);
     if (rows.length === 0) return { status: 404, error: `${provider.label} is not set up on this account` };
 
-    const listing = await listModels(provider.baseUrl, undefined);
-    if ('unreachable' in listing) return { status: 400, error: listing.unreachable };
-    if ('status' in listing) return { status: 400, error: `Provider returned ${listing.status}: ${listing.text.slice(0, 200)}` };
+    const servers = [...new Set(rows.map((row) => row.baseUrl))].map((baseUrl) => ({ baseUrl, rows: rows.filter((row) => row.baseUrl === baseUrl) }));
+    const read: { baseUrl: string; rows: ModelEndpointMetadata[]; models: ListedModel[]; apiKeyEnc: string | undefined; mesh: boolean }[] = [];
+    for (const server of servers) {
+      const apiKeyEnc = server.rows.find((row) => row.apiKeyEnc)?.apiKeyEnc;
+      const checked = provider.kind === 'hosted' ? { mesh: false } : await checkEndpointAddress(this.db, userId, server.baseUrl, this.rules);
+      if (checked.refusal) return { status: 400, error: `${provider.label} at ${server.baseUrl} cannot be used: ${checked.refusal.reason}` };
+      const sendsKey = provider.kind !== 'hosted' || provider.modelListAuth;
+      const listing = await listModels(server.baseUrl, sendsKey && apiKeyEnc ? decryptValue(apiKeyEnc, this.dataKey) : undefined);
+      if (!('models' in listing)) return listingRefusal(provider, server.baseUrl, listing);
+      read.push({ ...server, models: listing.models, apiKeyEnc, mesh: checked.mesh });
+    }
 
-    const fresh = new Map(listing.models.map((m) => [m.id, m]));
     const { scores, notRead } = await this.intelligenceIndex(userId);
     let updated = 0;
+    let added = 0;
     let scored = 0;
-    for (const row of rows) {
-      const match = row.model ? fresh.get(row.model) : undefined;
-      if (!match) continue;
-      const intelligence = row.model ? intelligenceFor(row.model, scores) : undefined;
-      if (intelligence !== undefined) scored++;
-      await this.db.models.saveModelEndpoint({
-        ...row,
-        ...(match.contextTokens ? { contextTokens: match.contextTokens } : {}),
-        ...(match.pricing ? { pricing: match.pricing } : {}),
-        ...(intelligence !== undefined ? { intelligence } : {}),
-      });
-      updated++;
+    for (const server of read) {
+      const fresh = new Map(server.models.map((m) => [m.id, m]));
+      for (const row of server.rows) {
+        const match = row.model ? fresh.get(row.model) : undefined;
+        if (!match) continue;
+        const intelligence = row.model ? intelligenceFor(row.model, scores) : undefined;
+        if (intelligence !== undefined) scored++;
+        await this.db.models.saveModelEndpoint({
+          ...row,
+          ...(match.contextTokens ? { contextTokens: match.contextTokens } : {}),
+          ...(match.pricing ? { pricing: match.pricing } : {}),
+          ...(intelligence !== undefined ? { intelligence } : {}),
+        });
+        updated++;
+      }
+      if (provider.kind === 'custom') continue;
+      const stored = new Set(server.rows.map((row) => row.model));
+      for (const m of server.models.filter((listed) => !stored.has(listed.id))) {
+        const intelligence = intelligenceFor(m.id, scores);
+        if (intelligence !== undefined) scored++;
+        await this.db.models.saveModelEndpoint({
+          id: uuidv4(),
+          ownerId: userId,
+          name: `${provider.label} · ${m.id}`,
+          baseUrl: server.baseUrl,
+          ...(provider.kind === 'self-hosted' ? { provider: provider.key } : {}),
+          model: m.id,
+          ...(server.apiKeyEnc ? { apiKeyEnc: server.apiKeyEnc } : {}),
+          ...(server.mesh ? { isMesh: true } : {}),
+          ...(m.contextTokens ? { contextTokens: m.contextTokens } : {}),
+          ...(m.pricing ? { pricing: m.pricing } : {}),
+          ...(intelligence !== undefined ? { intelligence } : {}),
+          createdAt: new Date().toISOString(),
+        });
+        added++;
+      }
     }
-    return { updated, unmatched: rows.length - updated, total: rows.length, scored, scoresAvailable: scores.size, ...(notRead ? { scoresNotRead: notRead } : {}) };
+    if (added > 0) this.modelsChanged(userId);
+    return { updated, added, unmatched: rows.length - updated, total: rows.length, scored, scoresAvailable: scores.size, ...(notRead ? { scoresNotRead: notRead } : {}) };
   }
 
   async remove(userId: string, providerKey: string): Promise<{ removed: number } | Refusal> {

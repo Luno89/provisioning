@@ -57,6 +57,28 @@ describe('connecting a Radiance server', () => {
     expect((await harness.db.models.getModelEndpoints()).filter((row) => row.provider === 'radiance').map((row) => row.baseUrl)).toContain(radiance.baseUrl);
   });
 
+  it('re-reads its models on refresh with the address and key it was connected with, adding the ones it has loaded since', async () => {
+    const loading = await startModelStandIn('loaded ', { apiKey: RADIANCE_KEY, model: 'first', listed: ['first'] });
+    expect((await connect({ baseUrl: loading.baseUrl, apiKey: RADIANCE_KEY })).status).toBe(200);
+    const kept = (await harness.db.models.getModelEndpoints()).find((row) => row.baseUrl === loading.baseUrl)!;
+
+    loading.list(['first', 'second']);
+    const refreshed = await fetch(harness.url('/api/credentials/llm/radiance/refresh'), { method: 'POST' });
+
+    expect(refreshed.status).toBe(200);
+    expect(await refreshed.json()).toMatchObject({ added: 1, unmatched: 0 });
+    const rows = (await harness.db.models.getModelEndpoints()).filter((row) => row.baseUrl === loading.baseUrl);
+    expect(rows.map((row) => row.name).sort()).toEqual(['Radiance · first', 'Radiance · second']);
+    expect(rows.find((row) => row.model === 'first')?.id).toBe(kept.id);
+    expect(rows.every((row) => row.provider === 'radiance' && decryptValue(row.apiKeyEnc!, DATA_KEY) === RADIANCE_KEY)).toBe(true);
+    expect((await models().list(TEST_USER.id)).map((model) => model.name)).toContain('Radiance · second');
+
+    await loading.close();
+    const down = await fetch(harness.url('/api/credentials/llm/radiance/refresh'), { method: 'POST' });
+    expect(down.status).toBe(400);
+    expect((await down.json() as { error: string }).error).toMatch(new RegExp(`^Radiance at ${loading.baseUrl.replace(/\./g, '\\.')} could not be reached: .+\\. Check that it is running and listens on port ${portOf(loading.baseUrl)}\\.$`));
+  });
+
   it('says what to do when the key is refused, nothing answers, or it serves no models', async () => {
     const refused = await connect({ baseUrl: radiance.baseUrl, apiKey: 'wrong' });
     expect(refused).toEqual({ status: 400, body: { error: `Radiance at ${radiance.baseUrl} refused the key. Give the RADIANCE_API_KEY it was started with.` } });

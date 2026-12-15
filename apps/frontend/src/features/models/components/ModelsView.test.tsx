@@ -20,10 +20,10 @@ vi.mock('./DefaultModelPicker', () => ({ DefaultModelPicker: () => <div data-tes
 
 const key = (placeholder: string): LlmProviderField => ({ key: 'apiKey', label: 'API Key', kind: 'secret', placeholder, optional: false })
 const catalogue = (openRouterModels = 0): LlmProviderStatus[] => [
-  { kind: 'hosted', provider: 'openrouter', key: 'openrouter', label: 'OpenRouter', baseUrl: 'https://openrouter.ai/api/v1', modelListAuth: false, docsUrl: '', icon: '◇', color: '#f60', connectsWithAccount: true, fields: [key('sk-or-v1-...')], modelCount: openRouterModels, hasKey: openRouterModels > 0 },
-  { kind: 'hosted', provider: 'groq', key: 'groq', label: 'Groq', baseUrl: 'https://api.groq.com/openai/v1', modelListAuth: false, docsUrl: '', icon: '⚡', color: '#f55', connectsWithAccount: false, fields: [key('gsk_...')], modelCount: 0, hasKey: false },
+  { kind: 'hosted', provider: 'openrouter', key: 'openrouter', label: 'OpenRouter', baseUrl: 'https://openrouter.ai/api/v1', modelListAuth: false, docsUrl: '', icon: '◇', color: '#f60', connectsWithAccount: true, fields: [key('sk-or-v1-...')], needs: 'an API key', modelCount: openRouterModels, hasKey: openRouterModels > 0 },
+  { kind: 'hosted', provider: 'groq', key: 'groq', label: 'Groq', baseUrl: 'https://api.groq.com/openai/v1', modelListAuth: false, docsUrl: '', icon: '⚡', color: '#f55', connectsWithAccount: false, fields: [key('gsk_...')], needs: 'an API key', modelCount: 0, hasKey: false },
   {
-    kind: 'self-hosted', provider: 'radiance', key: 'radiance', label: 'Radiance', defaultPort: 8000, keyName: 'RADIANCE_API_KEY', docsUrl: '', icon: '✺', color: '#e85', connectsWithAccount: false, modelCount: 0, hasKey: false,
+    kind: 'self-hosted', provider: 'radiance', key: 'radiance', label: 'Radiance', defaultPort: 8000, keyName: 'RADIANCE_API_KEY', docsUrl: '', icon: '✺', color: '#e85', connectsWithAccount: false, modelCount: 0, hasKey: false, needs: 'its address and its key',
     fields: [
       { key: 'machineId', label: 'Machine', kind: 'machine', placeholder: 'Type an address instead', optional: true },
       { key: 'port', label: 'Port', kind: 'port', placeholder: '8000', optional: true },
@@ -32,7 +32,7 @@ const catalogue = (openRouterModels = 0): LlmProviderStatus[] => [
     ],
   },
   {
-    kind: 'custom', provider: 'custom', key: 'custom', label: 'Custom Endpoint', docsUrl: '', icon: '🔌', color: '#66f', connectsWithAccount: false, modelCount: 0, hasKey: false,
+    kind: 'custom', provider: 'custom', key: 'custom', label: 'Custom Endpoint', docsUrl: '', icon: '🔌', color: '#66f', connectsWithAccount: false, modelCount: 0, hasKey: false, needs: 'an endpoint address and a model name',
     fields: [
       { key: 'baseUrl', label: 'Base URL', kind: 'text', placeholder: 'https://your-api.com/v1', optional: false },
       { key: 'apiKey', label: 'API Key (optional)', kind: 'secret', placeholder: 'sk-...', optional: true },

@@ -7,6 +7,7 @@ export interface ModelStandIn {
   asked: string[];
   waiting(): number;
   release(): void;
+  list(models: string[]): void;
   close(): Promise<void>;
 }
 
@@ -21,7 +22,7 @@ const text = (content: unknown): string => (typeof content === 'string' ? conten
 
 export async function startModelStandIn(answer: string, options: { holding?: boolean; model?: string; host?: string; toolFirst?: ToolFirst; apiKey?: string; listed?: string[] } = {}): Promise<ModelStandIn> {
   const model = options.model ?? 'stand-in';
-  const listed = options.listed ?? [model];
+  let listed = options.listed ?? [model];
   const asked: string[] = [];
   const held: (() => void)[] = [];
   let holding = options.holding ?? false;
@@ -97,6 +98,7 @@ export async function startModelStandIn(answer: string, options: { holding?: boo
       holding = false;
       for (const answering of held.splice(0)) answering();
     },
+    list: (models) => { listed = models; },
     close: () => new Promise((done) => {
       for (const socket of sockets) socket.destroy();
       server.close(() => done());

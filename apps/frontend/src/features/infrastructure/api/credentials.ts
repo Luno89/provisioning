@@ -67,7 +67,7 @@ export interface LlmProviderField {
 
 interface LlmProviderDescription {
   provider: string; key: string; label: string; icon: string; color: string; docsUrl: string
-  connectsWithAccount: boolean; fields: LlmProviderField[]
+  connectsWithAccount: boolean; fields: LlmProviderField[]; needs: string
   modelCount: number; hasKey: boolean
 }
 
