@@ -9,7 +9,7 @@ import { fileHashes, filesToRerun, gatherChange, rerunWithReaders, type Change, 
 import { importersAmong, readIn as textIn, referencingIn } from '../lib/imports.js';
 import { builtGraph } from './repo-graph.js';
 import { STAGED } from './staged.js';
-import { providedIn, setupsFor } from './setups.js';
+import { providersIn, setupsFor } from './setups.js';
 import { workspaceOf, WORKSPACES, type Workspace } from './workspaces.js';
 
 const TEST_FILE = /\.test\.(ts|tsx|mjs)$/;
@@ -23,13 +23,9 @@ const readIn = (file: string): string | undefined => { try { return readFileSync
 
 async function providersOf(workspace: Workspace): Promise<Map<string, string>> {
   const table = join(ROOT, workspace.folder, 'vitest.setups.ts');
-  const providers = new Map<string, string>();
-  if (!existsSync(table)) return providers;
-  const { OPTIONAL_SETUPS } = await import(pathToFileURL(table).href) as { OPTIONAL_SETUPS: Record<string, Setup> };
-  for (const [name, setup] of Object.entries(OPTIONAL_SETUPS)) {
-    for (const key of providedIn(readFileSync(join(ROOT, workspace.folder, setup.globalSetup), 'utf8'))) providers.set(key, name);
-  }
-  return providers;
+  if (!existsSync(table)) return new Map();
+  const tables = await import(pathToFileURL(table).href) as Record<string, Record<string, Setup>>;
+  return providersIn(tables, workspace.folder, readIn);
 }
 
 const workspaceOfTest = (test: string): Workspace | undefined => (REPO_TESTS.test(test) ? BACKEND : workspaceOf(test));

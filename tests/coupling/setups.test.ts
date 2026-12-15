@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Ran } from './collect.js';
-import { importedFrom, injectionsIn, providedIn, setupsFor, type SetupWorld } from './setups.js';
+import { importedFrom, injectionsIn, providedIn, providersIn, setupsFor, type SetupWorld } from './setups.js';
 
 const files: Record<string, string> = {
   'apps/backend/src/x/k3s.integration.test.ts': "import { helper } from '../testing/helper.js';\nconst k3s = inject('k3s');\n",
@@ -36,5 +36,18 @@ describe('which optional setups a test needs', () => {
   it('follows the imports of a test with no record, or one that changed, to every value it could inject', () => {
     expect(setupsFor(['apps/backend/src/x/new.integration.test.ts'], [], new Set(), world)).toEqual(['minio']);
     expect(setupsFor(['apps/backend/src/x/plain.integration.test.ts'], [ran('apps/backend/src/x/plain.integration.test.ts', 0)], new Set(['apps/backend/src/x/plain.integration.test.ts']), world)).toEqual(['minio']);
+  });
+
+  it("finds a setup in every table a workspace names, the component layer's included, so a rerun of a file that needs the repo graphs starts them", () => {
+    const tables = {
+      OPTIONAL_SETUPS: { minio: { globalSetup: './vitest.minio-setup.ts' } },
+      COMPONENT_SETUPS: { 'repo-graphs': { globalSetup: '../../tests/coupling/graph-setup.ts' } },
+    };
+    const provides: Record<string, string> = {
+      'apps/backend/vitest.minio-setup.ts': "project.provide('minio', bucket);",
+      'tests/coupling/graph-setup.ts': "project.provide('repoGraphs', names);",
+    };
+    const providers = providersIn(tables, 'apps/backend', (file) => provides[file]);
+    expect([...providers]).toEqual([['minio', 'minio'], ['repoGraphs', 'repo-graphs']]);
   });
 });

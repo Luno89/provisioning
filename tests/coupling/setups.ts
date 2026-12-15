@@ -14,6 +14,16 @@ export function injectionsIn(text: string): Injection[] {
 
 export const providedIn = (text: string): string[] => [...text.matchAll(/\.provide\(\s*'([A-Za-z0-9_]+)'/g)].map((match) => match[1]!);
 
+export function providersIn(tables: Readonly<Record<string, Readonly<Record<string, { globalSetup: string }>>>>, folder: string, read: (file: string) => string | undefined): Map<string, string> {
+  const providers = new Map<string, string>();
+  for (const table of Object.values(tables)) {
+    for (const [name, setup] of Object.entries(table)) {
+      for (const key of providedIn(read(normalize(join(folder, setup.globalSetup))) ?? '')) providers.set(key, name);
+    }
+  }
+  return providers;
+}
+
 const IMPORTED = /(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)'(\.{1,2}\/[^']+)'/g;
 const CANDIDATES = (path: string): string[] => {
   const bare = path.replace(/\.(js|mjs|cjs)$/, '');
