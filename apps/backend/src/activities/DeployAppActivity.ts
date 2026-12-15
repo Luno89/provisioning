@@ -5,7 +5,7 @@ import {
   renderApp, specSecrets, minioStorageFor, specStorageFor, visibleAppSpecs, resolveBindings, bindingFiles, bindingProjection, bindingSecretName,
   type ProjectedBinding, StorageAdapter, buildAppEnv, envSettingsOf, modelHfToken, TABBYAPI_DEFAULT_MAX_SEQ_LEN, planHostMemory,
   parseQuantity, type HostMemoryPlan, appStackName, NO_STACK_ID, gitappPullSecretArgs, type MachineOfCluster, type Provisioner, type Reach, type SignInBundle, unsizedModel } from '../infrastructure/index.js';
-import type { ProvisionTarget } from '@koala/engine-core/koala-install';
+import { setupTarget } from './setup-target.js';
 import { readBindingCredentials, sanitiseNamespaceName, syncProjectSecrets } from '../projects/index.js';
 import { createDatabase, failureOf, type AppSettings } from '../platform/index.js';
 
@@ -24,12 +24,6 @@ async function nodeAllocatableBytes(kubectl: (args: string[]) => Promise<string>
     .filter((n): n is number => n !== undefined);
   if (sizes.length === 0) throw new Error(`the machine's nodes report no memory Koala can read (${JSON.stringify(memories.trim())})`);
   return Math.min(...sizes);
-}
-
-function setupTarget(args: DeployAppArgs, reach: Reach): ProvisionTarget {
-  if (reach.kind === 'koala') return { kind: 'koala', clusterId: reach.clusterId };
-  if (reach.kind === 'machine' && args.machine) return { kind: 'machine', clusterId: args.clusterId, machine: args.clusterName, deviceId: args.machine.deviceId };
-  throw ApplicationFailure.nonRetryable(`${args.name} goes on ${args.clusterName}, which Koala sets up no monitoring for, and no app goes on a cluster without it`, 'NoMonitoringSetup');
 }
 
 export interface DeploySteps extends ClusterSteps {

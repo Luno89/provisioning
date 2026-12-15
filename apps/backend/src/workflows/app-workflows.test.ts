@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { activityFailed, argsOf, ran, resetTemporal, temporal } from './testing/workflow-api.js';
+import { activityFailed, argsOf, ran, resetTemporal, temporal, untilCancelled } from './testing/workflow-api.js';
 import type { DeployAppArgs } from '../activities/DeployAppActivity.js';
 import type { DestroyAppArgs } from '../activities/DestroyAppActivity.js';
 import type { SyncConfigArgs } from '../activities/SyncConfigActivity.js';
@@ -64,11 +64,15 @@ describe('deploying an app that signs its owner in through Koala', () => {
 });
 
 describe('deploying a model server', () => {
-  it('readies the machine\'s GPUs under the resource the deploy decided, so only the cards it was decided on are counted', async () => {
+  it('checks the machine\'s GPUs under the resource the deploy decided, naming the app and the machine Koala would set up if they are not readied', async () => {
     temporal.answers.VerifyGpuRuntimeActivity = () => undefined;
     temporal.answers.DownloadModelActivity = () => ({ status: 'downloaded' });
-    await executeDeployAppWorkflow({ ...DEPLOY, appType: 'vllm', vllmModel: 'org/model', vllmGpuCount: 1, vllmGpuVendor: 'amd', gpuResource: 'amd.com/gpu-ai-pro-r9700' } as DeployAppArgs);
-    expect(argsOf('VerifyGpuRuntimeActivity')).toEqual({ clusterId: 'machine-desk', reach: REACH, vendor: 'amd', resource: 'amd.com/gpu-ai-pro-r9700', count: 1, machine: 'desk', logFile: '/logs/shop.log' });
+    temporal.answers.AwaitMachineRemovedActivity = () => untilCancelled();
+    temporal.answers.MachineClusterActivity = (op: { kind: string }) => (op.kind === 'start' ? { state: 'running', kubeconfig: 'apiVersion: v1' } : { state: 'stopped' });
+    temporal.answers.EngineMachineClusterStartedActivity = () => undefined;
+    const device = { deviceId: 'device-desk', name: 'desk' };
+    await executeDeployAppWorkflow({ ...DEPLOY, reach: undefined, machine: device, appType: 'vllm', vllmModel: 'org/model', vllmGpuCount: 1, vllmGpuVendor: 'amd', gpuResource: 'amd.com/gpu-ai-pro-r9700' } as DeployAppArgs);
+    expect(argsOf('VerifyGpuRuntimeActivity')).toEqual({ clusterId: 'machine-desk', reach: { clusterId: 'machine-desk', kind: 'machine', kubeconfig: 'apiVersion: v1' }, vendor: 'amd', resource: 'amd.com/gpu-ai-pro-r9700', count: 1, machine: 'desk', app: 'shop', device, logFile: '/logs/shop.log' });
   });
 });
 

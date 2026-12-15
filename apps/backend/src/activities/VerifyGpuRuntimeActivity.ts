@@ -1,13 +1,10 @@
-import { appendFile, readFile } from 'node:fs/promises';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { appendFile } from 'node:fs/promises';
 import { ignore } from '@koala/engine-core/failures';
 import type { GpuVendor } from '@koala/engine-core';
-import { Hopeless, type Judged } from '@koala/engine-core/until';
-import { podsOfWorkload, podsWhy, previousLogs, rolledOut, rolloutOfOne, type CrashTries, type Listed, type Resource, type Rollout } from '@koala/provision';
-import { advertisedGpus, GPU_PLUGINS, gpuPluginState, runtimeRefused, type Reach } from '../infrastructure/index.js';
-import type { ClusterSteps } from './cluster-steps.js';
+import { GPU_PLUGINS, type ClusterAccess, type MachineOfCluster, type Provisioner, type Reach } from '../infrastructure/index.js';
 import { handedReach } from './handed-reach.js';
+import { GpusCannotRun, untilGpusAdvertised } from './machine-gpus.js';
+import { setupTarget } from './setup-target.js';
 
 export interface VerifyGpuRuntimeArgs {
   clusterId: string;
@@ -16,71 +13,42 @@ export interface VerifyGpuRuntimeArgs {
   resource?: string | undefined;
   count?: number | undefined;
   machine?: string | undefined;
+  app?: string | undefined;
+  device?: MachineOfCluster | undefined;
   logFile?: string | undefined;
 }
 
-export class GpusCannotRun extends Error {
-  constructor(readonly why: string) {
-    super(why);
-    this.name = 'GpusCannotRun';
-  }
+export interface GpuCheckSteps {
+  access: Pick<ClusterAccess, 'kubectl' | 'chartCluster'>;
+  provisioner: Provisioner;
 }
 
-const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
-
-export async function VerifyGpuRuntimeActivity(args: VerifyGpuRuntimeArgs, steps: Pick<ClusterSteps, 'access'>): Promise<void> {
+export async function VerifyGpuRuntimeActivity(args: VerifyGpuRuntimeArgs, steps: GpuCheckSteps): Promise<void> {
   if (!args.count || args.count < 1) throw new GpusCannotRun('the deploy did not say how many GPUs it uses: deploy it again, saying 1 or more. Koala runs no model on CPU.');
   if (!args.vendor) throw new GpusCannotRun('the deploy did not say which GPUs it uses: deploy it again, and Koala takes them from what the machine reports');
   if (!args.resource) throw new GpusCannotRun('the deploy did not say which resource its GPUs are offered to pods under: deploy it again, and Koala takes it from what the machine reports');
-  const resource = args.resource;
   const reach = handedReach(args);
   const machine = args.machine ?? args.clusterId;
+  const app = args.app ?? 'this app';
   const plugin = GPU_PLUGINS[args.vendor];
   let noted: Promise<void> = Promise.resolve();
-  const note = (line: string): Promise<void> => {
-    noted = noted.then(() => (args.logFile ? appendFile(args.logFile, line.split('\n').map((one) => `[gpus] ${one}\n`).join('')).catch(ignore('the log only shows progress, and the readying goes on without it')) : undefined));
-    return noted;
+  const note = (line: string): void => {
+    noted = noted.then(() => (args.logFile ? appendFile(args.logFile, line.split('\n').map((one) => `[gpus] ${one}\n`).join('')).catch(ignore('the log only shows progress, and the check goes on without it')) : undefined));
   };
+  const pluginThere = async () => (await steps.access.kubectl(reach, ['get', 'daemonset', plugin.daemonSet, '-n', plugin.namespace, '--ignore-not-found', '-o', 'name'])).trim() !== '';
 
-  await steps.access.apply(reach, await readFile(path.join(REPO, plugin.manifest), 'utf8'));
-  const want = { vendor: args.vendor, resource, count: args.count };
-  const tries: CrashTries = {};
-  const namespace = encodeURIComponent(plugin.namespace);
-  const resources: Resource[] = [
-    { kind: 'Node', path: '/api/v1/nodes' },
-    { kind: 'DaemonSet', path: `/apis/apps/v1/namespaces/${namespace}/daemonsets`, fieldSelector: `metadata.name=${plugin.daemonSet}` },
-    { kind: 'Pod', path: `/api/v1/namespaces/${namespace}/pods`, labelSelector: plugin.selector },
-    { kind: 'Event', path: `/api/v1/namespaces/${namespace}/events`, fieldSelector: 'involvedObject.kind=Pod' },
-  ];
-  const cluster = steps.access.chartCluster(reach);
-  const previousLog = previousLogs(cluster);
-  const workload = `daemonset/${plugin.daemonSet}`;
-  let failed: string | undefined;
-  const judge = (listed: Listed): Judged<number> | Promise<Judged<number>> => {
-    const of = (kind: string) => listed.items.filter((item) => item.kind === kind);
-    const refused = runtimeRefused({ items: of('Event') });
-    const rollout: Rollout = refused ? { state: 'hopeless', reason: refused } : rolloutOfOne({ items: [...of('DaemonSet'), ...of('Pod')] }, workload, tries);
-    const advertised = advertisedGpus({ items: of('Node') }, resource);
-    const decide = (why: string): Judged<number> => {
-      const state = gpuPluginState(want, advertised, rollout, machine, why, podsOfWorkload(listed.items, workload));
-      if (state.state === 'ready') return { done: advertised };
-      if (state.state === 'failed') {
-        failed = state.reason;
-        return { hopeless: state.reason };
-      }
-      return { waiting: state.reason };
-    };
-    if (rollout.state === 'done') return decide('');
-    const why = podsWhy(listed.items, rollout.state === 'hopeless' ? rollout.reason : rollout.waiting, previousLog, workload);
-    return typeof why === 'string' ? decide(why) : why.then(decide);
-  };
-  let advertised: number;
   try {
-    advertised = await rolledOut(cluster, `the ${plugin.label} GPUs of ${machine} could not be watched`, resources, judge, (line) => void note(line));
-  } catch (err) {
-    if (!(err instanceof Hopeless)) throw err;
+    if (!(await pluginThere())) {
+      note(`the ${plugin.label} device plugin is not on ${machine} yet: waiting for Koala to set ${machine} up, which readies its GPUs`);
+      const run = await steps.provisioner.ensure(setupTarget({ name: app, clusterId: args.clusterId, clusterName: machine, machine: args.device }, reach), 'missing');
+      const settled = await steps.provisioner.settled(run.id);
+      if (settled.state === 'failed') throw new GpusCannotRun(`Koala could not ready the GPUs of ${machine}, which ${app} needs: ${settled.why}`);
+      if (!(await pluginThere())) {
+        throw new GpusCannotRun(`the ${plugin.label} device plugin is not on ${machine} though Koala has set ${machine} up: ${machine} does not report the ${plugin.label} GPUs this deploy asks for. Check what My Machines shows of ${machine}, then deploy again.`);
+      }
+    }
+    await untilGpusAdvertised({ access: steps.access, reach, machine, note, again: 'deploy again' }, { vendor: args.vendor, resource: args.resource, count: args.count });
+  } finally {
     await noted;
-    throw new GpusCannotRun(failed ?? err.message);
   }
-  await note(`${machine} advertises ${advertised} ${plugin.label} GPU${advertised === 1 ? '' : 's'} to the scheduler, as ${resource}`);
 }

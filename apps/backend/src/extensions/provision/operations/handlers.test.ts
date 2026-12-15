@@ -71,11 +71,11 @@ describe('opening a setup', () => {
     expect(records.has(input.recordId)).toBe(false);
   });
 
-  it('keeps the record the run was started with, and opens another machine\'s setup with its collector alone', async () => {
+  it('keeps the record the run was started with, and opens another machine\'s setup with its collector and its GPUs alone', async () => {
     records.set(collector.recordId, opened(collector));
     const result = await ops()['provision.open']!(request(collector));
     expect(result).toEqual({ exit: 'done', outputs: { kind: 'machine' } });
-    expect(records.get(collector.recordId)!.pieces).toEqual([{ key: 'monitoring', title: "desk-2's collector", state: 'waiting' }]);
+    expect(records.get(collector.recordId)!.pieces).toEqual([{ key: 'monitoring', title: "desk-2's collector", state: 'waiting' }, { key: 'gpus', title: "desk-2's GPUs", state: 'waiting' }]);
   });
 
   it('fails with why when the record is someone else\'s, is for another cluster or revision, or has already ended', async () => {
@@ -180,7 +180,7 @@ describe('marking a setup', () => {
   beforeEach(() => { records.set(input.recordId, opened(input)); });
 
   it('marks it up once every piece is, and refuses with why while one is not', async () => {
-    expect(await ops()['provision.mark']!(request(input, { state: 'up' }))).toEqual({ exit: 'failed', outputs: { reason: 'the setup of machine-desk cannot be up while egress, searxng, crawl4ai, quickwit, qdrant, tei, gitea, verdaccio, infisical, monitoring are not' } });
+    expect(await ops()['provision.mark']!(request(input, { state: 'up' }))).toEqual({ exit: 'failed', outputs: { reason: 'the setup of machine-desk cannot be up while egress, searxng, crawl4ai, quickwit, qdrant, tei, gitea, verdaccio, infisical, monitoring, gpus are not' } });
     expect(records.get(input.recordId)!.state).toBe('running');
     const record = records.get(input.recordId)!;
     records.set(input.recordId, { ...record, pieces: record.pieces.map((piece) => ({ ...piece, state: 'up' as const })) });

@@ -20,12 +20,13 @@ const opened = (over: Partial<Parameters<typeof openedRecord>[0]> = {}): Provisi
 describe('what a Koala sets up, and for which cluster', () => {
   it('sets up every piece on its own cluster, in order, its platform services named as their stacks are', () => {
     expect(piecesFor(KOALA).map((piece) => piece.key)).toEqual(PROVISION_PIECES.map((piece) => piece.key));
-    expect(piecesFor(KOALA).filter((piece) => piece.key !== 'monitoring').map((piece) => piece.key)).toEqual(PLATFORM_PLAN.map((service) => service.key));
+    expect(piecesFor(KOALA).filter((piece) => piece.key !== 'monitoring' && piece.key !== 'gpus').map((piece) => piece.key)).toEqual(PLATFORM_PLAN.map((service) => service.key));
+    expect(piecesFor(KOALA).find((piece) => piece.key === 'gpus')).toEqual({ key: 'gpus', title: 'Your GPUs', state: 'waiting' });
     expect(piecesFor(KOALA).every((piece) => piece.state === 'waiting')).toBe(true);
   });
 
-  it('sets up only the collector on another of the person\'s machines, named for that machine', () => {
-    expect(piecesFor(OTHER)).toEqual([{ key: 'monitoring', title: 'desk-2\'s collector', state: 'waiting' }]);
+  it('sets up only the collector and the GPUs on another of the person\'s machines, named for that machine', () => {
+    expect(piecesFor(OTHER)).toEqual([{ key: 'monitoring', title: 'desk-2\'s collector', state: 'waiting' }, { key: 'gpus', title: 'desk-2\'s GPUs', state: 'waiting' }]);
   });
 
   it('runs one setup at a time per cluster, each run and each piece of it under a name of its own', () => {
@@ -115,7 +116,7 @@ describe('a setup\'s record, as each piece reports', () => {
 
   it('is up only once every piece is, on the setup\'s own last stage', () => {
     let record = opened();
-    expect(() => pieceHeard(record, setUpProgress(), LATER)).toThrow('the setup of machine-desk cannot be up while egress, searxng, crawl4ai, quickwit, qdrant, tei, gitea, verdaccio, infisical, monitoring are not');
+    expect(() => pieceHeard(record, setUpProgress(), LATER)).toThrow('the setup of machine-desk cannot be up while egress, searxng, crawl4ai, quickwit, qdrant, tei, gitea, verdaccio, infisical, monitoring, gpus are not');
     for (const piece of PROVISION_PIECES) record = pieceHeard(record, pieceProgress(record, piece.key, { state: 'done' }), AT);
     expect(pieceHeard(record, setUpProgress(), LATER)).toMatchObject({ state: 'up', endedAt: LATER });
   });

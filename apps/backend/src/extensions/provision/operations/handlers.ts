@@ -107,6 +107,10 @@ export function createProvisionOperations(deps: ProvisionOperationDeps): Record<
       return piece(request, 'monitoring');
     },
 
+    async 'provision.gpus'(request) {
+      return piece(request, 'gpus');
+    },
+
     async 'provision.mark'(request) {
       const run = runInput(request);
       const state = PROVISION_STATES_MARKED.find((known) => known === request.node.settings.state);

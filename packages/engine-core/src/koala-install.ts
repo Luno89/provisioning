@@ -128,9 +128,12 @@ export const PROVISION_PIECES = [
   { key: 'verdaccio', title: 'The npm registry mirror' },
   { key: 'infisical', title: 'Infisical, your secrets' },
   { key: 'monitoring', title: 'Monitoring' },
+  { key: 'gpus', title: 'Your GPUs' },
 ] as const;
 
 export type ProvisionPieceKey = (typeof PROVISION_PIECES)[number]['key'];
+
+export const MACHINE_PIECES: readonly ProvisionPieceKey[] = ['monitoring', 'gpus'];
 
 export const KOALA_PLATFORM_NAMESPACES = {
   egress: ['koala-egress'],
@@ -142,7 +145,7 @@ export const KOALA_PLATFORM_NAMESPACES = {
   gitea: ['gitea', 'pipeline-builds'],
   verdaccio: ['koala-registry'],
   infisical: ['infisical'],
-} as const satisfies Record<Exclude<ProvisionPieceKey, 'monitoring'>, readonly string[]>;
+} as const satisfies Record<Exclude<ProvisionPieceKey, 'monitoring' | 'gpus'>, readonly string[]>;
 
 export const PROVISION_DONE_STAGE = 'set-up';
 

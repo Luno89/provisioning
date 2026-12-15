@@ -1,4 +1,4 @@
-import { GPU_VENDOR_LABELS, GPU_VENDORS, gpuCountOf, type GpuVendor } from '@koala/engine-core';
+import { GPU_VENDOR_LABELS, GPU_VENDORS, gpuCountOf, type GpuVendor, type MachineGpu } from '@koala/engine-core';
 import type { ClusterMetadata } from '../../platform/index.js';
 import type { Rollout } from '@koala/provision';
 
@@ -131,9 +131,9 @@ export function advertisedGpus(nodes: unknown, resource: string): number {
 
 export type GpuPluginState = { state: 'ready' } | { state: 'waiting'; reason: string } | { state: 'failed'; reason: string };
 
-const DRIVER_ADVICE: Record<GpuVendor, { missing: RegExp; advice: string }> = {
-  nvidia: { missing: /no runtime for "nvidia"|\/dev\/nvidia|NVML|libnvidia/, advice: `Run the command from My Machines again on it, which offers to install NVIDIA's CDI support (the NVIDIA Container Toolkit), restart k3s there once it is installed, then deploy again.` },
-  amd: { missing: /\/dev\/kfd|\/dev\/dri|\/sys\/class\/kfd/, advice: 'Restart k3s on it once the AMD kernel driver is loaded.' },
+const DRIVER_ADVICE: Record<GpuVendor, { missing: RegExp; advice: (again: string) => string }> = {
+  nvidia: { missing: /no runtime for "nvidia"|\/dev\/nvidia|NVML|libnvidia/, advice: (again) => `Run the command from My Machines again on it, which offers to install NVIDIA's CDI support (the NVIDIA Container Toolkit), restart k3s there once it is installed, then ${again}.` },
+  amd: { missing: /\/dev\/kfd|\/dev\/dri|\/sys\/class\/kfd/, advice: () => 'Restart k3s on it once the AMD kernel driver is loaded.' },
 };
 
 const PULL_REASONS = new Set(['ErrImagePull', 'ImagePullBackOff', 'InvalidImageName']);
@@ -154,25 +154,49 @@ function unpulledImage(pods: readonly unknown[]): string | undefined {
   return undefined;
 }
 
-export function gpuPluginAdvice(vendor: GpuVendor, machine: string, told: string, why: string, pods: readonly unknown[]): string {
+export interface GpuPlace {
+  machine: string;
+  again: string;
+}
+
+export interface GpuWant {
+  vendor: GpuVendor;
+  resource: string;
+  count: number;
+}
+
+export function gpuWantsOf(gpus: readonly MachineGpu[]): GpuWant[] {
+  const wants: GpuWant[] = [];
+  for (const gpu of gpus) {
+    if (!gpu.runtime || !gpu.resource) continue;
+    const same = wants.find((want) => want.vendor === gpu.vendor && want.resource === gpu.resource);
+    if (same) same.count += gpu.count;
+    else wants.push({ vendor: gpu.vendor, resource: gpu.resource, count: gpu.count });
+  }
+  return wants;
+}
+
+export function gpuPluginAdvice(vendor: GpuVendor, at: GpuPlace, told: string, why: string, pods: readonly unknown[]): string {
+  const { machine, again } = at;
   const label = GPU_PLUGINS[vendor].label;
   const image = unpulledImage(pods);
-  if (image) return `Koala could not pull the plugin's pinned image ${image} from ${registryOf(image)}: check that ${machine} reaches ${registryOf(image)}, then deploy again.`;
+  if (image) return `Koala could not pull the plugin's pinned image ${image} from ${registryOf(image)}: check that ${machine} reaches ${registryOf(image)}, then ${again}.`;
   const log = why.includes(LOG_SHOWN) ? why.slice(why.indexOf(LOG_SHOWN)) : '';
   if (GO_PANIC.test(log)) {
-    const inotify = INOTIFY.test(log) ? ` The panic names inotify: ${machine} may have used up its inotify instances, and raising fs.inotify.max_user_instances there (sysctl) then deploying again may let it start.` : '';
+    const inotify = INOTIFY.test(log) ? ` The panic names inotify: ${machine} may have used up its inotify instances; raise fs.inotify.max_user_instances there (sysctl), then ${again}.` : '';
     return `The ${label} device plugin itself crashed: its log, below, ends in a Go panic, a fault of the plugin and not of the driver.${inotify}`;
   }
-  if (DRIVER_ADVICE[vendor].missing.test(`${told}\n${why}`)) return DRIVER_ADVICE[vendor].advice;
+  if (DRIVER_ADVICE[vendor].missing.test(`${told}\n${why}`)) return DRIVER_ADVICE[vendor].advice(again);
   if (log) return `The ${label} device plugin itself crashed: the end of its log, below, says why.`;
   return why ? 'What Koala could read of it is below.' : '';
 }
 
-export function gpuPluginState(want: { vendor: GpuVendor; resource: string; count: number }, advertised: number, plugin: Rollout, machine: string, why = '', pods: readonly unknown[] = []): GpuPluginState {
+export function gpuPluginState(want: GpuWant, advertised: number, plugin: Rollout, at: GpuPlace, why = '', pods: readonly unknown[] = []): GpuPluginState {
+  const { machine } = at;
   const label = GPU_PLUGINS[want.vendor].label;
   const under = why ? `\n${why}` : '';
   if (plugin.state === 'hopeless') {
-    const advice = gpuPluginAdvice(want.vendor, machine, plugin.reason, why, pods);
+    const advice = gpuPluginAdvice(want.vendor, at, plugin.reason, why, pods);
     return { state: 'failed', reason: `the ${label} device plugin cannot run on ${machine}: ${plugin.reason}.${advice ? ` ${advice}` : ''}${under}` };
   }
   if (plugin.state === 'rolling') return { state: 'waiting', reason: `the ${label} device plugin is not running its new spec yet: ${plugin.waiting}${under}` };

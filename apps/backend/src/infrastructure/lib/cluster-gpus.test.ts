@@ -1,11 +1,26 @@
 import { describe, expect, it } from 'vitest';
 import type { GpuWithoutDriver, MachineGpu } from '@koala/engine-core';
-import { advertisedGpus, gpuAskOf, gpuChangeRefusal, gpuDeployRefusal, gpuPluginState, gpuVendorsOf, runtimeRefused } from './cluster-gpus.js';
+import { advertisedGpus, gpuAskOf, gpuChangeRefusal, gpuDeployRefusal, gpuPluginState, gpuVendorsOf, gpuWantsOf, runtimeRefused } from './cluster-gpus.js';
 
 const RTX: MachineGpu = { vendor: 'nvidia', model: 'NVIDIA GeForce RTX 3090', memoryMiB: 24576, resource: 'nvidia.com/gpu', count: 2, runtime: true };
 const R9700: MachineGpu = { vendor: 'amd', model: 'AMD Radeon AI PRO R9700', memoryMiB: 32624, resource: 'amd.com/gpu-ai-pro-r9700', count: 1, runtime: true };
 const XTX: MachineGpu = { vendor: 'amd', model: 'AMD Radeon RX 7900 XTX', memoryMiB: 24560, resource: 'amd.com/gpu-rx-7900-xtx', count: 2, runtime: true };
 const desk = (extra: Partial<{ gpus: MachineGpu[]; gpuProblems: string[]; gpusWithoutDriver: GpuWithoutDriver[] }> = {}) => ({ name: 'desk', machineId: 'desk', gpus: [RTX], gpuProblems: [], ...extra });
+const DEPLOYING = { machine: 'desk', again: 'deploy again' };
+
+describe('the GPUs a machine\'s setup readies', () => {
+  it('are the cards pods can be given, counted together per vendor and resource, leaving out a card without NVIDIA\'s CDI support or a resource', () => {
+    const A2000: MachineGpu = { vendor: 'nvidia', model: 'NVIDIA RTX A2000', memoryMiB: 6138, resource: 'nvidia.com/gpu', count: 1, runtime: true };
+    const bare: MachineGpu = { vendor: 'nvidia', model: 'NVIDIA T4', memoryMiB: 15360, resource: 'nvidia.com/gpu', count: 1, runtime: false };
+    const { resource: _unnamed, ...old } = XTX;
+    expect(gpuWantsOf([RTX, A2000, R9700, XTX, bare, old])).toEqual([
+      { vendor: 'nvidia', resource: 'nvidia.com/gpu', count: 3 },
+      { vendor: 'amd', resource: 'amd.com/gpu-ai-pro-r9700', count: 1 },
+      { vendor: 'amd', resource: 'amd.com/gpu-rx-7900-xtx', count: 2 },
+    ]);
+    expect(gpuWantsOf([])).toEqual([]);
+  });
+});
 
 describe('the GPU vendors a model server runs on', () => {
   it('is NVIDIA and AMD for vLLM, NVIDIA alone for TabbyAPI, and none for an app that runs on no GPU', () => {
@@ -108,11 +123,11 @@ describe('a machine\'s GPUs, readied', () => {
   });
 
   it('is ready only once the plugin runs its new spec and the node advertises what the app asks, and fails with what to do when it cannot run', () => {
-    expect(gpuPluginState({ vendor: 'nvidia', resource: 'nvidia.com/gpu', count: 2 }, 2, { state: 'done' }, 'desk')).toEqual({ state: 'ready' });
-    expect(gpuPluginState({ vendor: 'nvidia', resource: 'nvidia.com/gpu', count: 2 }, 2, { state: 'rolling', waiting: 'daemonset/nvidia-device-plugin-daemonset has 0 of 1 updated' }, 'desk'))
+    expect(gpuPluginState({ vendor: 'nvidia', resource: 'nvidia.com/gpu', count: 2 }, 2, { state: 'done' }, DEPLOYING)).toEqual({ state: 'ready' });
+    expect(gpuPluginState({ vendor: 'nvidia', resource: 'nvidia.com/gpu', count: 2 }, 2, { state: 'rolling', waiting: 'daemonset/nvidia-device-plugin-daemonset has 0 of 1 updated' }, DEPLOYING))
       .toEqual({ state: 'waiting', reason: 'the NVIDIA device plugin is not running its new spec yet: daemonset/nvidia-device-plugin-daemonset has 0 of 1 updated' });
-    expect(gpuPluginState({ vendor: 'nvidia', resource: 'nvidia.com/gpu', count: 2 }, 0, { state: 'done' }, 'desk')).toEqual({ state: 'waiting', reason: 'the node advertises 0 of the 2 NVIDIA GPUs asked for so far, as nvidia.com/gpu' });
-    expect(gpuPluginState({ vendor: 'nvidia', resource: 'nvidia.com/gpu', count: 2 }, 2, { state: 'hopeless', reason: 'failed to get sandbox runtime: no runtime for "nvidia" is configured' }, 'desk'))
+    expect(gpuPluginState({ vendor: 'nvidia', resource: 'nvidia.com/gpu', count: 2 }, 0, { state: 'done' }, DEPLOYING)).toEqual({ state: 'waiting', reason: 'the node advertises 0 of the 2 NVIDIA GPUs asked for so far, as nvidia.com/gpu' });
+    expect(gpuPluginState({ vendor: 'nvidia', resource: 'nvidia.com/gpu', count: 2 }, 2, { state: 'hopeless', reason: 'failed to get sandbox runtime: no runtime for "nvidia" is configured' }, DEPLOYING))
       .toEqual({ state: 'failed', reason: 'the NVIDIA device plugin cannot run on desk: failed to get sandbox runtime: no runtime for "nvidia" is configured. Run the command from My Machines again on it, which offers to install NVIDIA\'s CDI support (the NVIDIA Container Toolkit), restart k3s there once it is installed, then deploy again.' });
   });
 
@@ -121,7 +136,7 @@ describe('a machine\'s GPUs, readied', () => {
     const nvidia = { vendor: 'nvidia' as const, resource: 'nvidia.com/gpu', count: 1 };
     const crashed = (reason = 'p: CrashLoopBackOff, on 3 tries') => ({ state: 'hopeless' as const, reason });
     const failing = (want: typeof amd | typeof nvidia, why: string, pods: unknown[] = [], reason?: string) => {
-      const state = gpuPluginState(want, 0, crashed(reason), 'desk', why, pods);
+      const state = gpuPluginState(want, 0, crashed(reason), DEPLOYING, why, pods);
       return state.state === 'failed' ? state.reason.split('\n')[0] : state.state;
     };
     const pulling = (image: string) => [{ metadata: { name: 'p' }, status: { containerStatuses: [{ name: 'plugin', image, state: { waiting: { reason: 'ImagePullBackOff', message: 'Back-off pulling image' } } }] } }];
@@ -143,7 +158,7 @@ describe('a machine\'s GPUs, readied', () => {
 
     it('says the plugin itself crashed when its log ends in a Go panic, naming inotify when the panic does, and never gives the driver\'s advice', () => {
       const panic = `${LOG}panic: runtime error: invalid memory address or nil pointer dereference\n[signal SIGSEGV: segmentation violation code=0x1 addr=0x0 pc=0x4f2a]\ngoroutine 1 [running]:\ngithub.com/fsnotify/fsnotify.(*Watcher).Close(0x0)\n\t/go/pkg/mod/github.com/fsnotify/fsnotify@v1.4.9/inotify.go:94 +0x1c\nmain.main()\n\t/go/src/k8s-device-plugin/cmd/main.go:71 +0x3a0 /dev/kfd`;
-      expect(failing(amd, panic)).toBe('the AMD device plugin cannot run on desk: p: CrashLoopBackOff, on 3 tries. The AMD device plugin itself crashed: its log, below, ends in a Go panic, a fault of the plugin and not of the driver. The panic names inotify: desk may have used up its inotify instances, and raising fs.inotify.max_user_instances there (sysctl) then deploying again may let it start.');
+      expect(failing(amd, panic)).toBe('the AMD device plugin cannot run on desk: p: CrashLoopBackOff, on 3 tries. The AMD device plugin itself crashed: its log, below, ends in a Go panic, a fault of the plugin and not of the driver. The panic names inotify: desk may have used up its inotify instances; raise fs.inotify.max_user_instances there (sysctl), then deploy again.');
       expect(failing(nvidia, `${LOG}panic: assignment to entry in nil map\ngoroutine 7 [running]:`)).toBe('the NVIDIA device plugin cannot run on desk: p: CrashLoopBackOff, on 3 tries. The NVIDIA device plugin itself crashed: its log, below, ends in a Go panic, a fault of the plugin and not of the driver.');
     });
 
@@ -159,11 +174,11 @@ describe('a machine\'s GPUs, readied', () => {
 
   it('says under its waiting or failing line why the plugin\'s pod is not available', () => {
     const why = 'p waits in CrashLoopBackOff; it last ended with exit code 128 (StartError): no /dev/kfd';
-    expect(gpuPluginState({ vendor: 'amd', resource: 'amd.com/gpu', count: 1 }, 0, { state: 'rolling', waiting: 'daemonset/amdgpu-device-plugin-daemonset has 0 of 1 available' }, 'desk', why))
+    expect(gpuPluginState({ vendor: 'amd', resource: 'amd.com/gpu', count: 1 }, 0, { state: 'rolling', waiting: 'daemonset/amdgpu-device-plugin-daemonset has 0 of 1 available' }, DEPLOYING, why))
       .toEqual({ state: 'waiting', reason: `the AMD device plugin is not running its new spec yet: daemonset/amdgpu-device-plugin-daemonset has 0 of 1 available\n${why}` });
-    expect(gpuPluginState({ vendor: 'amd', resource: 'amd.com/gpu', count: 1 }, 0, { state: 'hopeless', reason: 'p: CrashLoopBackOff, on 3 tries' }, 'desk', why))
+    expect(gpuPluginState({ vendor: 'amd', resource: 'amd.com/gpu', count: 1 }, 0, { state: 'hopeless', reason: 'p: CrashLoopBackOff, on 3 tries' }, DEPLOYING, why))
       .toEqual({ state: 'failed', reason: `the AMD device plugin cannot run on desk: p: CrashLoopBackOff, on 3 tries. Restart k3s on it once the AMD kernel driver is loaded.\n${why}` });
-    expect(gpuPluginState({ vendor: 'amd', resource: 'amd.com/gpu', count: 1 }, 0, { state: 'done' }, 'desk', ''))
+    expect(gpuPluginState({ vendor: 'amd', resource: 'amd.com/gpu', count: 1 }, 0, { state: 'done' }, DEPLOYING, ''))
       .toEqual({ state: 'waiting', reason: 'the node advertises 0 of the 1 AMD GPU asked for so far, as amd.com/gpu' });
   });
 

@@ -90,12 +90,28 @@ describe('the provision procedure', () => {
     expect(finished(record.pieces)).toEqual(finished(stopped.pieces));
   });
 
-  it('sets up only the collector on another of the person\'s machines', async () => {
+  it('readies the GPUs of the Koala\'s own machine with the rest of its setup', async () => {
     const { run, started, record } = world();
+    await run(OWN);
+    expect(started.filter((piece) => piece.piece === 'gpus').map((piece) => piece.target)).toEqual([OWN.target]);
+    expect((await record(OWN)).pieces.find((piece) => piece.key === 'gpus')).toMatchObject({ title: 'Your GPUs', state: 'up' });
+  });
+
+  it('sets up only the collector and the GPUs on another of the person\'s machines, at once', async () => {
+    const { run, started, record, busiest } = world();
     const result = await run(SECOND);
     expect(result.outcome).toBe('ok');
-    expect(started.map((piece) => [piece.piece, piece.target])).toEqual([['monitoring', SECOND.target]]);
-    expect(await record(SECOND)).toMatchObject({ state: 'up', pieces: [{ key: 'monitoring', state: 'up' }] });
+    expect(busiest()).toBe(2);
+    expect(started.map((piece) => [piece.piece, piece.target]).sort()).toEqual([['gpus', SECOND.target], ['monitoring', SECOND.target]]);
+    expect(await record(SECOND)).toMatchObject({ state: 'up', pieces: [{ key: 'monitoring', state: 'up' }, { key: 'gpus', title: 'desk-2\'s GPUs', state: 'up' }] });
+  });
+
+  it('sets up the collector on another machine whose GPUs can never be readied, then ends failed saying why', async () => {
+    const { run, started, record } = world({ gpus: { ok: false, why: 'the AMD device plugin cannot run on desk-2' } });
+    const result = await run(SECOND);
+    expect(result).toMatchObject({ outcome: 'failed', reason: 'The machine\'s GPUs: the AMD device plugin cannot run on desk-2' });
+    expect(started.map((piece) => piece.piece).sort()).toEqual(['gpus', 'monitoring']);
+    expect((await record(SECOND)).pieces.map((piece) => [piece.key, piece.state])).toEqual([['monitoring', 'up'], ['gpus', 'failed']]);
   });
 
   it('ends failed without touching anything when the run\'s record is someone else\'s', async () => {

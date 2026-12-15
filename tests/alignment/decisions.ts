@@ -1168,4 +1168,13 @@ export const DECISIONS: Decision[] = [
     ],
     reading: 'The first release is d7c941b9f, tagged with --hotfix: every step of the merge lane and every VM suite passed on it, and its ship mark is written from its own record, but the four live suites never ran on it, as the dev stack failed under them on Temporal\'s Postgres first boot, so it never soaked. It carries that first-boot race, which bootstrap.sh run again gets past, and the account-removal fault; both fixes reach root as its first update.',
   },
+  {
+    id: 'gpus-advertised-at-setup',
+    subject: 'When a machine\'s cluster advertises its GPUs',
+    terms: ['advertise any resources'],
+    words: [
+      { at: '2026-12-15T17:24', text: 'it should probably advertise any resources avalible, I don\'t think we discusesed that before' },
+    ],
+    reading: 'When a machine\'s own report names GPUs, Koala\'s setup of that machine applies each vendor\'s pinned device plugin and waits until the node advertises them, so the cluster advertises every resource the machine has from the start. A deploy only checks that the GPUs it asks for are advertised, and has the machine set up when they are not, then says what to do if they still are not.',
+  },
 ];

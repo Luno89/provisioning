@@ -74,6 +74,11 @@ export class MemoryInfrastructureStore implements InfrastructureStore {
     return this.clusters.all();
   }
 
+  watchClusters(on: (cluster: ClusterMetadata) => void): Watching {
+    const stop = this.clusters.watch((cluster) => on(cluster));
+    return { ready: Promise.resolve(), close: async () => { stop(); } };
+  }
+
   async saveCluster(cluster: ClusterMetadata): Promise<void> {
     const name = asStored(cluster.name);
     if (this.clusters.all().some((other) => other.id !== cluster.id && asStored(other.name) === name)) throw duplicate('clusters', `{ name: ${JSON.stringify(name)} }`);
