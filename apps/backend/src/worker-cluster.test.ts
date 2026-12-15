@@ -19,10 +19,33 @@ describe('the activities the cluster worker serves', () => {
     const access = mock<ClusterAccess>();
     access.apply.mockResolvedValue('');
     access.kubectl.mockImplementation(async (_target, args) => (args.includes('jsonpath={.status.succeeded}|{.status.failed}') ? '1|' : ''));
+    access.follow.mockImplementation(async (_target, _args, heard) => {
+      heard(`koala-download-progress ${JSON.stringify({ done: 7, total: 7, file: '', t: 1 })}\n`);
+      return { pid: 1, stop: () => undefined, exited: new Promise(() => undefined), ended: new Promise(() => undefined) };
+    });
+    const startups = mock<ClusterSetup['startups']>();
+    startups.tell.mockResolvedValue(undefined);
     const steps = mock<ClusterSteps>({ access });
     const reach = { clusterId: 'machine-desk', kind: 'koala' } as Reach;
-    await clusterActivities(steps, mock<ClusterSetup>()).DownloadModelActivity({ clusterId: 'machine-desk', reach, image: 'vllm/vllm-openai:v0.7.2', modelRepo: 'acme/tiny', cacheHostPath: '/var/lib/rancher/vllm-model-cache' });
+    await clusterActivities(steps, mock<ClusterSetup>({ startups })).DownloadModelActivity({ clusterId: 'machine-desk', deploymentRecordId: 'record-1', reach, image: 'vllm/vllm-openai:v0.7.2', modelRepo: 'acme/tiny', cacheHostPath: '/var/lib/rancher/vllm-model-cache' });
     expect(access.apply).toHaveBeenCalled();
+    expect(startups.tell).toHaveBeenCalledWith('record-1', { phase: 'downloading', download: { done: 7, total: 7, file: '', bytesPerSecond: 0, stalled: false } });
+  });
+
+  it('tell a model server\'s start on its app\'s record through the worker\'s own way to the records', async () => {
+    const access = mock<ClusterAccess>();
+    access.kubectl.mockImplementation(async (_target, args) => (args[0] === 'logs'
+      ? 'Starting to load model m\n'
+      : JSON.stringify({ items: [
+        { kind: 'Deployment', metadata: { name: 'chat-vllm', generation: 1, annotations: { 'deployment.kubernetes.io/revision': '1' } }, spec: { replicas: 1 }, status: { observedGeneration: 1, replicas: 1, updatedReplicas: 1, availableReplicas: 0 } },
+        { kind: 'ReplicaSet', metadata: { name: 'chat-vllm-1', annotations: { 'deployment.kubernetes.io/revision': '1' }, ownerReferences: [{ kind: 'Deployment', name: 'chat-vllm' }] } },
+        { kind: 'Pod', metadata: { name: 'chat-vllm-1-a', ownerReferences: [{ kind: 'ReplicaSet', name: 'chat-vllm-1' }] }, status: { phase: 'Running', containerStatuses: [{ name: 'vllm', ready: false, restartCount: 0, state: { running: {} } }] } },
+      ] })));
+    const startups = mock<ClusterSetup['startups']>();
+    startups.tell.mockResolvedValue(undefined);
+    const reach = { clusterId: 'machine-desk', kind: 'koala' } as Reach;
+    await clusterActivities(mock<ClusterSteps>({ access }), mock<ClusterSetup>({ startups })).CheckWorkloadActivity({ name: 'chat', namespace: 'chat', clusterId: 'machine-desk', reach, appType: 'vllm', deploymentRecordId: 'record-1' });
+    expect(startups.tell).toHaveBeenCalledWith('record-1', { phase: 'loading-weights' });
   });
 
   it('make, apply and revoke an app\'s sign-in through the worker\'s own sign-in at root', async () => {
@@ -51,6 +74,7 @@ describe('the activities the cluster worker serves', () => {
       lines: { heard: async (given, change) => { heard.push(`${given.piece} ${change.state}`); } },
       provisioner: mock(),
       appSignIn: mock(),
+      startups: mock(),
     };
     const piece: ProvisionPieceRun = { ownerId: 'owner-1', recordId: 'provision-machine-desk~1', target: { kind: 'koala', clusterId: 'machine-desk' }, revision: 3, piece: 'gitea' };
     const activity = new MockActivityEnvironment({ attempt: 2 });

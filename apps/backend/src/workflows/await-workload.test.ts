@@ -43,6 +43,23 @@ describe('waiting for an app\'s workload in its deploy', () => {
     expect(temporal.slept).toBe(2);
   });
 
+  it('says the model server was stopped when the check that judged it would never start stopped it', async () => {
+    temporal.answers = [{ health: 'unhealthy', reason: 'the model server ran out of GPU memory while warming up', serverStopped: true }];
+    expect(await awaitWorkload({ ...ARGS, appType: 'vllm' })).toEqual({ workload: 'unhealthy', workloadReason: 'the model server ran out of GPU memory while warming up', serverStopped: true });
+  });
+
+  it('hands each check the model server\'s crashes the one before read, so the same crash on a later try is seen as the second', async () => {
+    const crashes = { 'chat-a/vllm/1': { kind: 'out-of-gpu-memory', said: 'ran out of GPU memory', phase: 'warming-up' as const, line: 'torch.OutOfMemoryError: HIP out of memory.' } };
+    temporal.answers = [
+      { health: 'starting', reason: 'chat-a crashed 1 of 3 tries', tries: {}, crashes },
+      { health: 'unknown', reason: 'the workload cannot be read yet: connection refused' },
+      { health: 'healthy', reason: '' },
+    ];
+    await awaitWorkload({ ...ARGS, appType: 'vllm', deploymentRecordId: 'record-1' });
+    expect(temporal.asked[1]).toMatchObject({ appType: 'vllm', deploymentRecordId: 'record-1', crashes });
+    expect(temporal.asked[2]).toMatchObject({ crashes });
+  });
+
   it('keeps the tries it holds when a check could not read the workload, and ends healthy once it runs', async () => {
     const once = { 'shop-a': { world: 0, first: 2 } };
     temporal.answers = [

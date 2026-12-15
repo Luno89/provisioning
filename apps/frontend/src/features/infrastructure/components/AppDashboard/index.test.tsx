@@ -149,6 +149,52 @@ describe('a deployed app that is not running', () => {
     expect(document.body.textContent).toContain('psycopg2.OperationalError: could not connect to server');
     expect(document.body.textContent).not.toContain('kubectl');
   });
+
+  it('says a model server Koala stopped was stopped and why, and opens its settings to deploy it again', async () => {
+    const healthReason = 'the model server ran out of GPU memory while warming up, the same way twice, so it will not start as it is set up\ntorch.OutOfMemoryError: HIP out of memory.';
+    const { user } = setup(deployment({ name: 'chat', appType: 'vllm', status: 'unhealthy', healthReason, serverStopped: true }), 'general');
+    expect(screen.getByRole('heading', { name: 'Stopped: the model server will not start as it is set up' })).toBeDefined();
+    expect(document.body.textContent).toContain('Koala stopped it so it no longer holds the GPU.');
+    expect(document.body.textContent).toContain('torch.OutOfMemoryError: HIP out of memory.');
+    expect(document.body.textContent).not.toContain('The pod is left in place');
+    await user.click(screen.getByRole('button', { name: 'Change its settings and deploy again' }));
+    expect(screen.getByRole('button', { name: /Config/ }).className).toContain('border-blue-500');
+  });
+});
+
+describe('a model server while it starts', () => {
+  const vllm = (startup: NonNullable<Deployment['startup']>) => deployment({ name: 'chat', appType: 'vllm', status: 'deploying', startup });
+
+  it('shows the download live: bytes of the total, rate, time left and the file', () => {
+    setup(vllm({ phase: 'downloading', download: { done: 8_100_000_000, total: 19_000_000_000, file: 'model-00002-of-00004.safetensors', bytesPerSecond: 98_000_000, stalled: false } }));
+    const panel = screen.getByRole('region', { name: 'How the model server starts' });
+    expect(panel.textContent).toContain('Downloading the model');
+    expect(panel.textContent).toContain('8.1 GB of 19.0 GB');
+    expect(panel.textContent).toContain('98 MB/s');
+    expect(panel.textContent).toContain('about 2 min left');
+    expect(panel.textContent).toContain('model-00002-of-00004.safetensors');
+    expect(panel.textContent).not.toContain('stalled');
+  });
+
+  it('says a download whose bytes stopped coming has stalled, with no time left guessed', () => {
+    setup(vllm({ phase: 'downloading', download: { done: 8_100_000_000, total: 19_000_000_000, file: 'model-00002-of-00004.safetensors', bytesPerSecond: 0, stalled: true } }));
+    const panel = screen.getByRole('region', { name: 'How the model server starts' });
+    expect(panel.textContent).toContain('The download has stalled: no bytes have come in a while. It goes on as soon as they do.');
+    expect(panel.textContent).not.toContain('left');
+  });
+
+  it('shows the phase the server is in among the ones it goes through, and nothing once it is no longer starting', () => {
+    setup(vllm({ phase: 'compiling' }));
+    const panel = screen.getByRole('region', { name: 'How the model server starts' });
+    const steps = Array.from(panel.querySelectorAll('li'));
+    expect(steps.map((step) => step.textContent)).toEqual(['Downloading the model', 'Loading weights', 'Compiling', 'Warming up', 'Ready']);
+    expect(steps.filter((step) => step.getAttribute('aria-current') === 'step').map((step) => step.textContent)).toEqual(['Compiling']);
+  });
+
+  it('is not shown for an app that is no longer starting', () => {
+    setup(deployment({ name: 'chat', appType: 'vllm', status: 'running' }));
+    expect(screen.queryByRole('region', { name: 'How the model server starts' })).toBeNull();
+  });
 });
 
 describe('an app\'s sign-in', () => {

@@ -70,6 +70,14 @@ describe('deploying a model server', () => {
     await executeDeployAppWorkflow({ ...DEPLOY, appType: 'vllm', vllmModel: 'org/model', vllmGpuCount: 1, vllmGpuVendor: 'amd', gpuResource: 'amd.com/gpu-ai-pro-r9700' } as DeployAppArgs);
     expect(argsOf('VerifyGpuRuntimeActivity')).toEqual({ clusterId: 'machine-desk', reach: REACH, vendor: 'amd', resource: 'amd.com/gpu-ai-pro-r9700', count: 1, machine: 'desk', logFile: '/logs/shop.log' });
   });
+
+  it('downloads the model and watches the server start on the app\'s own record, so its page shows how far each is', async () => {
+    temporal.answers.VerifyGpuRuntimeActivity = () => undefined;
+    temporal.answers.DownloadModelActivity = () => ({ status: 'downloaded' });
+    await executeDeployAppWorkflow({ ...DEPLOY, appType: 'vllm', vllmModel: 'org/model', vllmGpuCount: 1, vllmGpuVendor: 'amd', gpuResource: 'amd.com/gpu-ai-pro-r9700', modelCacheHostPath: '/var/lib/rancher/vllm-model-cache', modelImage: 'vllm/vllm-openai:v1' } as DeployAppArgs);
+    expect(argsOf('DownloadModelActivity')).toMatchObject({ deploymentRecordId: 'dep-1', modelRepo: 'org/model' });
+    expect(argsOf('CheckWorkloadActivity')).toMatchObject({ deploymentRecordId: 'dep-1', appType: 'vllm' });
+  });
 });
 
 describe('syncing an app\'s config', () => {

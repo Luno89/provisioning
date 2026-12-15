@@ -16,7 +16,7 @@ import { keepWrittenDocuments, watchingAll, watchWrites, type Watching } from '.
 import { FOLLOWED_DEPLOYMENT_STATUSES, workflowMatch, type FollowedRecord } from './lib/followed-work.js';
 import type { ProvisioningPatch, ProvisioningRecord } from './lib/provisioning.js';
 
-export interface DeploymentHealth { status?: DeploymentMetadata['status']; healthReason?: string | undefined }
+export interface DeploymentHealth { status?: DeploymentMetadata['status']; healthReason?: string | undefined; startup?: DeploymentMetadata['startup'] }
 
 export type { ProvisioningPatch };
 

@@ -433,6 +433,35 @@ describe('following work to its end', () => {
     expect(stored).not.toHaveProperty('failure');
   });
 
+  it('keeps a model server Koala stopped as not running, with why and that it was stopped, until a later deploy of it runs', async () => {
+    const { db, workflow, ready } = bridge();
+    await db.infrastructure.saveDeployment(deploying);
+    workflow.getHandle.mockReturnValue(closing(async () => ({ workload: 'unhealthy', workloadReason: 'the model server ran out of GPU memory while warming up', serverStopped: true }), 'COMPLETED') as never);
+    await ready().follow('wf-1', 'app-deploy', 'd1', 'shop', deploying);
+    expect((await db.infrastructure.getDeployments()).find((entry) => entry.id === 'd1')).toMatchObject({ status: 'unhealthy', healthReason: 'the model server ran out of GPU memory while warming up', serverStopped: true });
+
+    const again = mock<WorkflowHandle>();
+    again.result.mockResolvedValue({ workload: 'healthy', workloadReason: '' });
+    again.describe.mockResolvedValue({ status: { name: 'COMPLETED' } } as WorkflowExecutionDescription);
+    workflow.getHandle.mockReturnValue(again as never);
+    await db.infrastructure.saveDeployment({ ...deploying, temporalWorkflowId: 'wf-2' });
+    await ready().follow('wf-2', 'app-deploy', 'd1', 'shop', { ...deploying, temporalWorkflowId: 'wf-2' });
+    expect((await db.infrastructure.getDeployments()).find((entry) => entry.id === 'd1')).toMatchObject({ status: 'running', serverStopped: false });
+  });
+
+  it('shows no more of a model server\'s start once its deploy ended, running or failed', async () => {
+    const startup = { phase: 'compiling' as const };
+    for (const [ends, closed, status] of [[async () => ({}), 'COMPLETED', 'running'], [async () => { throw new Error('ran out of GPU memory while starting'); }, 'FAILED', 'failed']] as const) {
+      const { db, workflow, ready } = bridge();
+      await db.infrastructure.saveDeployment({ ...deploying, startup });
+      workflow.getHandle.mockReturnValue(closing(ends, closed) as never);
+      await ready().follow('wf-1', 'app-deploy', 'd1', 'shop', { ...deploying, startup });
+      const stored = (await db.infrastructure.getDeployments()).find((entry) => entry.id === 'd1');
+      expect(stored?.status).toBe(status);
+      expect(stored).not.toHaveProperty('startup');
+    }
+  });
+
   it('removes an app once the workflow destroying it ends, tells its owner\'s browsers, and a model it served is nobody\'s default any more', async () => {
     const { io, told } = ownerBrowsers();
     const { db, workflow, ready } = bridge({ io });

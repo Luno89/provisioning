@@ -144,6 +144,17 @@ export function infrastructureStoreContract(make: () => Promise<InfrastructureSt
       expect((await store.getDeployments())[0]).not.toHaveProperty('healthReason');
     });
 
+    it('keeps how a model server\'s start goes on its app alone, and forgets it once the start is over', async () => {
+      const store = await make();
+      await store.saveDeployment(deployment('a', { modules: ['x'] }));
+      const startup = { phase: 'downloading' as const, download: { done: 5, total: 19, file: 'model.safetensors', bytesPerSecond: 2, stalled: false } };
+      await store.patchDeploymentHealth('a', { startup });
+      await store.patchDeploymentHealth('gone', { startup });
+      expect(await store.getDeployments()).toEqual([deployment('a', { modules: ['x'], startup })]);
+      await store.patchDeploymentHealth('a', { startup: undefined });
+      expect((await store.getDeployments())[0]).not.toHaveProperty('startup');
+    });
+
     it('marks when an app was removed from its cluster, keeping the rest of it, and never makes an app it does not have', async () => {
       const store = await make();
       await store.saveDeployment(deployment('a', { modules: ['x'] }));

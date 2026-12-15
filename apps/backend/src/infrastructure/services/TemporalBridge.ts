@@ -167,6 +167,7 @@ async function updateDeploymentStatus(
     ...(existing?.deploymentId !== undefined ? { deploymentId: existing.deploymentId } : {}),
     ...(existing?.ownerId !== undefined ? { ownerId: existing.ownerId } : {}),
   })
+  await db.infrastructure.patchDeploymentHealth(deploymentId, { startup: undefined })
   if (status === 'failed') return
   const saved = (await db.infrastructure.getDeployments()).find((d) => d.id === deploymentId)
   if (saved?.failure === undefined) return
@@ -326,7 +327,7 @@ export class TemporalBridge {
     const unhealthy = textAt(verdict, 'workload') === 'unhealthy'
     return {
       status: unhealthy ? 'unhealthy' : 'running',
-      meta: { ...meta, healthReason: unhealthy ? (textAt(verdict, 'workloadReason') ?? '') : '', ...(Array.isArray(at(verdict, 'notes')) ? { deployNotes: listAt(verdict, 'notes').filter((line): line is string => typeof line === 'string') } : {}) },
+      meta: { ...meta, healthReason: unhealthy ? (textAt(verdict, 'workloadReason') ?? '') : '', serverStopped: unhealthy && at(verdict, 'serverStopped') === true, ...(Array.isArray(at(verdict, 'notes')) ? { deployNotes: listAt(verdict, 'notes').filter((line): line is string => typeof line === 'string') } : {}) },
     }
   }
 

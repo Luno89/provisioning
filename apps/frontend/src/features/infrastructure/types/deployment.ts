@@ -29,8 +29,29 @@ export interface AppAsk {
   refused?: AskRefused
 }
 
+/**
+ * ── DUPLICATED, KNOWINGLY ──
+ * Authority: `StartupPhase`, `DownloadShown` and `ModelStartup` in apps/backend/src/platform/lib/types.ts.
+ */
+export type StartupPhase = 'downloading' | 'loading-weights' | 'compiling' | 'warming-up' | 'ready'
+
+export interface DownloadShown {
+  done: number
+  total: number
+  file: string
+  bytesPerSecond: number
+  stalled: boolean
+}
+
+export interface ModelStartup {
+  phase: StartupPhase
+  download?: DownloadShown
+}
+
 export interface Deployment {
   id: string
+  serverStopped?: boolean
+  startup?: ModelStartup
   name: string
   appType: string
   clusterId: string

@@ -9,6 +9,7 @@ const { DownloadModelActivity } = proxyActivities<{ DownloadModelActivity: (args
 export interface ModelToReady {
   appType: string;
   clusterId: string;
+  deploymentRecordId?: string | undefined;
   reach?: Reach | undefined;
   logFile?: string | undefined;
   modelCacheHostPath?: string | undefined;
@@ -26,6 +27,7 @@ export async function readyModel(args: ModelToReady): Promise<boolean> {
   if (!model?.repo || !args.modelCacheHostPath || !args.modelImage) return false;
   await DownloadModelActivity({
     clusterId: args.clusterId,
+    deploymentRecordId: args.deploymentRecordId,
     reach: args.reach,
     image: args.modelImage,
     modelRepo: model.repo,

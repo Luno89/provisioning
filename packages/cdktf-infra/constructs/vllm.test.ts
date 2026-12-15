@@ -35,3 +35,32 @@ describe("vLLM's probe", () => {
     expect(probe?.manifest.spec?.targets?.staticConfig?.static?.[0]).toMatch(/:8000\/health$/);
   });
 });
+
+interface ServerPod {
+  enable_service_links?: boolean;
+  container: { env?: { name: string; value?: string }[]; startup_probe?: unknown; liveness_probe?: unknown; readiness_probe?: unknown }[];
+}
+
+const podOf = (config: Partial<VllmConfig>): ServerPod => {
+  const synthed = JSON.parse(Testing.synthScope((scope) => { new VllmApp(scope, "app", { image: "vllm/vllm-openai:v0.32.0", gpuVendor: "amd", gpuResource: "amd.com/gpu", gpuCount: 1, model: "amd/Qwen3.8-27B-Quark-AWQ-MXFP4", ...config }); })) as { resource: { kubernetes_deployment: Record<string, { spec: { template: { spec: ServerPod } } }> } };
+  const pod = Object.values(synthed.resource.kubernetes_deployment)[0]?.spec.template.spec;
+  if (!pod) throw new Error("no deployment was synthesized");
+  return pod;
+};
+
+describe("vLLM's start", () => {
+  it("has no probe that kills a slow first start: only readiness, which gates traffic, while Koala's own watch judges a start that can never finish", () => {
+    const server = podOf({}).container[0];
+    expect(server?.startup_probe).toBeUndefined();
+    expect(server?.liveness_probe).toBeUndefined();
+    expect(server?.readiness_probe).toBeDefined();
+  });
+
+  it("hears none of Kubernetes' service-link variables and sets no VLLM_ variable vLLM does not know, naming the model it serves as Koala's own", () => {
+    const pod = podOf({});
+    expect(pod.enable_service_links).toBe(false);
+    const env = pod.container[0]?.env ?? [];
+    expect(env.filter((one) => one.name.startsWith("VLLM_"))).toEqual([]);
+    expect(env).toContainEqual({ name: "KOALA_MODEL", value: "amd/Qwen3.8-27B-Quark-AWQ-MXFP4" });
+  });
+});

@@ -26,6 +26,7 @@ import { configInputsOf } from '../../lib/app-config-inputs';
 import { toolCallingBlocks } from '../../lib/vllm-tool-calling';
 import { useVllmToolCalling } from '../../hooks/useVllmToolCalling';
 import { VllmToolCalling } from '../VllmToolCalling';
+import { ModelStartupPanel } from '../ModelStartupPanel';
 
 export type LogTab = 'general' | 'health' | 'provision' | 'helm' | 'app' | 'diagnostics' | 'modules' | 'storage';
 
@@ -678,22 +679,43 @@ export default function AppDashboard({
                     ))}
                   </ul>
                 )}
+                {currentDeployment.status === 'deploying' && currentDeployment.startup && (
+                  <ModelStartupPanel startup={currentDeployment.startup} />
+                )}
                 {currentDeployment.status === 'unhealthy' && (
                   <div className="bg-amber-950/20 border-2 border-amber-500/30 rounded-2xl p-6 flex flex-col gap-4 animate-in fade-in duration-300">
                     <div className="flex items-center gap-3 text-amber-400">
                       <AlertTriangle size={24} />
-                      <h4 className="font-bold text-lg">Deployed, but not running</h4>
+                      <h4 className="font-bold text-lg">{currentDeployment.serverStopped ? 'Stopped: the model server will not start as it is set up' : 'Deployed, but not running'}</h4>
                     </div>
-                    <p className="text-slate-300 text-sm">
-                      The deploy finished and the Kubernetes objects were created correctly — the
-                      container inside them isn't staying up. Below is why, as Koala read it from
-                      its pod: the container's state, how it last ended, the pod's warnings and the
-                      end of the log it wrote before it last ended. The pod is left in place; destroy
-                      this deployment when you're done looking.
-                    </p>
+                    {currentDeployment.serverStopped ? (
+                      <p className="text-slate-300 text-sm">
+                        It crashed the same way at the same point of its start twice, so it would only
+                        crash again. Koala stopped it so it no longer holds the GPU. Below is what
+                        failed, in the server's own words. Change its settings and deploy it again.
+                      </p>
+                    ) : (
+                      <p className="text-slate-300 text-sm">
+                        The deploy finished and the Kubernetes objects were created correctly — the
+                        container inside them isn't staying up. Below is why, as Koala read it from
+                        its pod: the container's state, how it last ended, the pod's warnings and the
+                        end of the log it wrote before it last ended. The pod is left in place; destroy
+                        this deployment when you're done looking.
+                      </p>
+                    )}
                     {currentDeployment.healthReason && (
                       <div className="bg-slate-950 rounded-xl p-4 font-mono text-[11px] whitespace-pre-wrap border border-amber-500/20 text-amber-200/90 leading-relaxed shadow-inner">
                         {currentDeployment.healthReason}
+                      </div>
+                    )}
+                    {currentDeployment.serverStopped && (
+                      <div className="flex justify-end">
+                        <button
+                          onClick={() => setLogTab('storage')}
+                          className="px-4 py-2 bg-amber-600 hover:bg-amber-500 text-white rounded-xl text-xs font-bold transition-all flex items-center gap-1.5"
+                        >
+                          <Settings size={14} /> Change its settings and deploy again
+                        </button>
                       </div>
                     )}
                   </div>
