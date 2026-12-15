@@ -164,6 +164,58 @@ describe('checking a workload', () => {
     expect(readFileSync(log, 'utf8')).toBe('[deploy] waiting: deployment/shop has not seen its new spec\n');
   });
 
+  describe('a model server\'s start', () => {
+    const server = { kind: 'Deployment', metadata: { name: 'chat-vllm', generation: 1, annotations: { 'deployment.kubernetes.io/revision': '1' } }, spec: { replicas: 1 }, status: { observedGeneration: 1, replicas: 1, updatedReplicas: 1, availableReplicas: 0 } };
+    const serverSet = { kind: 'ReplicaSet', metadata: { name: 'chat-vllm-1', annotations: { 'deployment.kubernetes.io/revision': '1' }, ownerReferences: [{ kind: 'Deployment', name: 'chat-vllm' }] } };
+    const serverPod = (container: Record<string, unknown>) => ({ kind: 'Pod', metadata: { name: 'chat-vllm-1-a', namespace: 'chat', ownerReferences: [{ kind: 'ReplicaSet', name: 'chat-vllm-1' }] }, status: { phase: 'Running', containerStatuses: [{ name: 'vllm', ready: false, ...container }] } });
+    const refused = { kind: 'Event', metadata: { name: 'chat-vllm-1-a.1', namespace: 'chat' }, type: 'Warning', reason: 'Unhealthy', message: 'Readiness probe failed: Get "http://10.42.0.5:8000/health": dial tcp 10.42.0.5:8000: connect: connection refused', involvedObject: { kind: 'Pod', name: 'chat-vllm-1-a' }, lastTimestamp: '2026-12-15T17:44:01Z' };
+    const LOADING = [
+      'INFO 12-15 17:43:10 [gpu_model_runner.py:1876] Starting to load model /root/.cache/huggingface/amd-qwen3-8-27b-quark-awq-mxfp4...',
+      'INFO 12-15 17:44:01 [default_loader.py:262] Loading weights took 48.21 seconds',
+      'INFO 12-15 17:44:02 [gpu_model_runner.py:1901] Model loading took 17.9 GiB and 50.3 seconds',
+      'INFO 12-15 17:44:20 [backends.py:530] Using cache directory: /root/.cache/vllm/torch_compile_cache/1a2b for vLLM\'s torch.compile',
+    ].join('\n');
+    const OUT_OF_MEMORY = [
+      LOADING,
+      'INFO 12-15 17:45:20 [monitor.py:34] torch.compile takes 58.03 s in total',
+      '  File "/usr/local/lib/python3.12/dist-packages/vllm/v1/worker/gpu_worker.py", line 263, in determine_available_memory',
+      '  File "/usr/local/lib/python3.12/dist-packages/vllm/v1/worker/gpu_model_runner.py", line 3301, in profile_cudagraph_memory',
+      'torch.OutOfMemoryError: HIP out of memory. Tried to allocate 1.17 GiB. GPU 0 has a total capacity of 31.86 GiB of which 158.00 MiB is free. Of the allocated memory 30.64 GiB is allocated by PyTorch',
+    ].join('\n');
+    const start = { name: 'chat', namespace: 'chat', clusterId: 'machine-desk', reach: DESK, appType: 'vllm', deploymentRecordId: 'record-1' };
+    let told: Array<{ id: string; startup: unknown }>;
+    const startups = { tell: async (id: string, startup: unknown) => { told.push({ id, startup }); } };
+    const serverSays = (items: unknown[], log: string) => access.kubectl.mockImplementation(async (_target, args) => (args[0] === 'logs' ? `${log}\n` : listed(items)));
+
+    beforeEach(() => { told = []; });
+
+    it('shows the phase the server\'s own log says it is in, and no probe it refuses while it loads as a warning', async () => {
+      serverSays([server, serverSet, serverPod({ restartCount: 0, state: { running: { startedAt: '2026-12-15T17:43:00Z' } } }), refused], LOADING);
+      const read = await CheckWorkloadActivity(start, { access, startups });
+      expect(told).toEqual([{ id: 'record-1', startup: { phase: 'compiling' } }]);
+      expect(read.health).toBe('starting');
+      expect(read.reason).toContain('the model server is compiling');
+      expect(read.reason).not.toContain('probe failed');
+    });
+
+    it('stops the deploy, saying in plain words what failed and the server\'s own error, once it crashed the same way in the same phase twice', async () => {
+      const crashed = (restartCount: number) => serverPod({ restartCount, state: { waiting: { reason: 'CrashLoopBackOff' } }, lastState: { terminated: { exitCode: 1, reason: 'Error', finishedAt: '2026-12-15T17:45:30Z' } } });
+      serverSays([server, serverSet, crashed(1)], OUT_OF_MEMORY);
+      const first = await CheckWorkloadActivity(start, { access, startups });
+      expect(first.health).toBe('starting');
+      serverSays([server, serverSet, crashed(1)], OUT_OF_MEMORY);
+      const again = await CheckWorkloadActivity({ ...start, tries: first.tries, crashes: first.crashes }, { access, startups });
+      expect(again.health).toBe('starting');
+      serverSays([server, serverSet, crashed(2)], OUT_OF_MEMORY);
+      const second = await CheckWorkloadActivity({ ...start, tries: again.tries, crashes: again.crashes }, { access, startups });
+      expect(second.health).toBe('unhealthy');
+      expect(second.reason.split('\n').slice(0, 2)).toEqual([
+        'the model server ran out of GPU memory while warming up, the same way twice, so it will not start as it is set up',
+        'torch.OutOfMemoryError: HIP out of memory. Tried to allocate 1.17 GiB. GPU 0 has a total capacity of 31.86 GiB of which 158.00 MiB is free. Of the allocated memory 30.64 GiB is allocated by PyTorch',
+      ]);
+    });
+  });
+
   it('says when the cluster refuses to make the pods', async () => {
     access.kubectl.mockResolvedValueOnce(listed([{ ...shop, status: { observedGeneration: 2 } }, set('shop-2', '2', { status: { conditions: [{ type: 'ReplicaFailure', status: 'True', reason: 'FailedCreate', message: 'exceeded quota: koala' }] } })]));
     const read = await CheckWorkloadActivity({ name: 'shop', clusterId: 'machine-desk', reach: DESK }, { access });

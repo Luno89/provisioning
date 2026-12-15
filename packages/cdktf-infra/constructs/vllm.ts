@@ -106,7 +106,7 @@ export class VllmApp extends Construct {
           value: "/root/.cache/huggingface",
         },
         {
-          name: "VLLM_MODEL",
+          name: "KOALA_MODEL",
           value: modelName,
         },
         ...tokenEnv,
@@ -138,25 +138,6 @@ export class VllmApp extends Construct {
           mountPath: "/dev/shm",
         },
       ],
-      startupProbe: {
-        httpGet: {
-          path: "/health",
-          port: "8000",
-        },
-        initialDelaySeconds: 10,
-        timeoutSeconds: 10,
-        periodSeconds: 10,
-        failureThreshold: 359, // 10 + 359*10 = 3600s (~60min) total allowance
-      },
-      livenessProbe: {
-        httpGet: {
-          path: "/health",
-          port: "8000",
-        },
-        timeoutSeconds: 30,
-        periodSeconds: 15,
-        failureThreshold: 8,
-      },
       readinessProbe: {
         httpGet: {
           path: "/health",

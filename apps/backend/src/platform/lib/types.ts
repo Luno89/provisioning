@@ -111,8 +111,24 @@ export interface AskRefused {
   at: string;
 }
 
+export type StartupPhase = 'downloading' | 'loading-weights' | 'compiling' | 'warming-up' | 'ready';
+
+export interface DownloadShown {
+  done: number;
+  total: number;
+  file: string;
+  bytesPerSecond: number;
+  stalled: boolean;
+}
+
+export interface ModelStartup {
+  phase: StartupPhase;
+  download?: DownloadShown | undefined;
+}
+
 export interface DeploymentMetadata extends AppSettings {
   id: string;
+  startup?: ModelStartup | undefined;
   failure?: string | undefined;
   name: string;
   deploymentId?: string;

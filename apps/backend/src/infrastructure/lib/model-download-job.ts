@@ -7,10 +7,15 @@ export const HUGGING_FACE = 'https://huggingface.co';
 export const ALREADY_HERE = 'already on this machine';
 const CACHE_MOUNT = '/cache';
 export const HUGGING_FACE_NOT_REACHED = 'HuggingFaceNotReached';
+export const DOWNLOAD_PROGRESS = 'koala-download-progress';
 
 export const DOWNLOAD_SCRIPT = `${pythonReach()}
-import json, os, shutil, sys, urllib.parse, urllib.request
+import builtins, json, os, shutil, sys, threading, time, urllib.parse, urllib.request
 from pathlib import Path
+told = threading.Lock()
+def print(*said, **how):
+    with told:
+        builtins.print(*said, **how)
 endpoint = os.environ['HF_ENDPOINT'].rstrip('/')
 repo = os.environ['REPO']
 revision = os.environ.get('REVISION') or 'main'
@@ -57,6 +62,14 @@ if not (listing.exists() and listing.read_text() == wanted and folder.is_dir()):
     on_disk(folder, reset, '')
 total = sum(entry.get('size') or 0 for entry in files)
 print(f'{len(files)} files, {total / 1e9:.1f} GB, into {folder}', flush=True)
+progress = {'done': 0, 'file': ''}
+def tell():
+    print('${DOWNLOAD_PROGRESS} ' + json.dumps({'done': progress['done'], 'total': total, 'file': progress['file'], 't': time.monotonic()}), flush=True)
+def telling():
+    while True:
+        time.sleep(1)
+        tell()
+threading.Thread(target=telling, daemon=True).start()
 if done.exists():
     on_disk(done, done.unlink, '')
 for entry in files:
@@ -64,18 +77,21 @@ for entry in files:
     size = entry.get('size')
     url = f"{endpoint}/{repo}/resolve/{commit}/{entry['path']}"
     if whole(target, size):
+        progress['done'] += size or 0
         print(f"kept {entry['path']}", flush=True)
         continue
+    progress['file'] = entry['path']
     part = target.with_name(target.name + '.part')
     out = on_disk(part, lambda: (target.parent.mkdir(parents=True, exist_ok=True), open(part, 'wb'))[1], url)
     def copied(answer):
         got = 0
         while True:
-            chunk = answer.read(1 << 20)
+            chunk = answer.read1(1 << 20)
             if not chunk:
                 return got
             on_disk(part, lambda: out.write(chunk), url)
             got += len(chunk)
+            progress['done'] += len(chunk)
     got = fetched(url, copied)
     on_disk(part, out.close, url)
     if size is not None and got < size:
@@ -90,8 +106,25 @@ for entry in files:
 if not (folder / 'config.json').exists():
     sys.exit(f'config.json is missing after downloading {repo}@{revision}: the repository does not have the layout a model server reads')
 on_disk(done, done.touch, '')
+progress['file'] = ''
+tell()
 print('complete', flush=True)
 `;
+
+export interface DownloadReport {
+  done: number;
+  total: number;
+  file: string;
+  t: number;
+}
+
+export function downloadReportsIn(text: string): DownloadReport[] {
+  return text.split('\n').slice(0, -1).flatMap((line) => {
+    if (!line.startsWith(`${DOWNLOAD_PROGRESS} `)) return [];
+    const report = JSON.parse(line.slice(DOWNLOAD_PROGRESS.length + 1)) as DownloadReport;
+    return [{ done: report.done, total: report.total, file: report.file, t: report.t }];
+  });
+}
 
 const CHECK: Partial<Record<number, string>> = {
   401: 'check the model\'s name or your token: Hugging Face answers 401 for a model it does not have as well as for a token it refuses',

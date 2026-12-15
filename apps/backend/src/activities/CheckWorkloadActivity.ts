@@ -1,9 +1,13 @@
 import fs from 'node:fs/promises';
 import { failureOf, ignore } from '@koala/engine-core/failures';
 import { podsWhy, previousLogs, ROLLOUT_KINDS, rolloutOf, withWhy, type CrashTries, type WorkloadHealth } from '@koala/provision';
-import { namespaceOf, SERVING_KINDS, servingOf, type Reach } from '../infrastructure/index.js';
+import { MODEL_SERVERS, namespaceOf, neverRecovers, phaseWords, serverCrash, serverPhase, SERVING_KINDS, servingOf, withoutStartingProbes, type Reach, type ServerCrash } from '../infrastructure/index.js';
+import type { StartupPhase } from '../platform/index.js';
 import type { ClusterSteps } from './cluster-steps.js';
 import { handedReach } from './handed-reach.js';
+import type { StartupTold } from './startup-told.js';
+
+export type ServerCrashes = Record<string, ServerCrash>;
 
 export interface CheckWorkloadArgs {
   name: string;
@@ -14,15 +18,55 @@ export interface CheckWorkloadArgs {
   logFile?: string | undefined;
   told?: string | undefined;
   tries?: CrashTries | undefined;
+  appType?: string | undefined;
+  deploymentRecordId?: string | undefined;
+  crashes?: ServerCrashes | undefined;
 }
 
 export interface CheckWorkloadResult {
   health: WorkloadHealth;
   reason: string;
   tries?: CrashTries;
+  crashes?: ServerCrashes;
 }
 
-export async function CheckWorkloadActivity(args: CheckWorkloadArgs, steps: Pick<ClusterSteps, 'access'>): Promise<CheckWorkloadResult> {
+export interface CheckWorkloadSteps extends Pick<ClusterSteps, 'access'> {
+  startups?: StartupTold | undefined;
+}
+
+interface ContainerLike { name?: string; restartCount?: number; state?: { running?: unknown }; lastState?: { terminated?: unknown } }
+interface PodLike { kind?: string; metadata?: { name?: string; deletionTimestamp?: string }; status?: { phase?: string; containerStatuses?: ContainerLike[] } }
+
+interface ServerStart {
+  crashes: ServerCrashes;
+  phase?: StartupPhase | undefined;
+  loading?: string | undefined;
+}
+
+async function serverStart(items: readonly unknown[], known: ServerCrashes, logOf: (pod: string, container: string, previous: boolean) => Promise<string>): Promise<ServerStart> {
+  const crashes: ServerCrashes = { ...known };
+  let phase: StartupPhase | undefined;
+  let loading: string | undefined;
+  const pods = (items as PodLike[]).filter((item) => item.kind === 'Pod' && !item.metadata?.deletionTimestamp && item.status?.phase !== 'Succeeded' && item.status?.phase !== 'Failed');
+  for (const pod of pods) {
+    const name = pod.metadata?.name ?? '';
+    for (const container of pod.status?.containerStatuses ?? []) {
+      const restarts = container.restartCount ?? 0;
+      const key = `${name}/${container.name ?? ''}/${restarts}`;
+      if (restarts > 0 && container.lastState?.terminated && !crashes[key]) {
+        const crash = serverCrash(await logOf(name, container.name ?? '', true));
+        if (crash) crashes[key] = crash;
+      }
+      if (container.state?.running) {
+        phase = serverPhase(await logOf(name, container.name ?? '', false)) ?? phase;
+        if (phase) loading = name;
+      }
+    }
+  }
+  return { crashes, phase, loading };
+}
+
+export async function CheckWorkloadActivity(args: CheckWorkloadArgs, steps: CheckWorkloadSteps): Promise<CheckWorkloadResult> {
   const reach = handedReach(args);
   const waiting = async (health: 'starting' | 'unknown', reason: string): Promise<CheckWorkloadResult> => {
     if (args.logFile && reason !== args.told) await fs.appendFile(args.logFile, `waiting: ${reason}`.split('\n').map((line) => `[deploy] ${line}\n`).join('')).catch(ignore('the log only shows progress, and the wait goes on without it'));
@@ -39,11 +83,28 @@ export async function CheckWorkloadActivity(args: CheckWorkloadArgs, steps: Pick
   const tries: CrashTries = { ...args.tries };
   const rollout = rolloutOf(listed, tries);
   if (rollout.state !== 'done') {
-    const told = rollout.state === 'hopeless' ? rollout.reason : rollout.waiting;
-    const items = (listed as { items?: unknown[] } | null)?.items ?? [];
+    const listedItems = (listed as { items?: unknown[] } | null)?.items ?? [];
+    let started: ServerStart | undefined;
+    if (rollout.state === 'rolling' && MODEL_SERVERS.has(args.appType ?? '')) {
+      try {
+        started = await serverStart(listedItems, args.crashes ?? {}, (pod, container, previous) => steps.access.kubectl(reach, ['logs', pod, '-n', namespaceOf(args), '-c', container, ...(previous ? ['--previous'] : []), '--tail=400']));
+      } catch (err) {
+        const failure = failureOf(err);
+        if (failure.kind === 'final') return { health: 'unhealthy', reason: `the model server's log could not be read: ${failure.reason}` };
+        return { ...(await waiting('unknown', `the model server's log cannot be read yet: ${failure.reason}`)), tries, ...(args.crashes ? { crashes: args.crashes } : {}) };
+      }
+      const never = neverRecovers(started.crashes);
+      if (never) return { health: 'unhealthy', reason: never };
+      if (started.phase && args.deploymentRecordId) {
+        if (!steps.startups) throw new Error(`the start of ${args.name}'s model server is shown on its record, and this check was given no way to tell it`);
+        await steps.startups.tell(args.deploymentRecordId, { phase: started.phase }).catch(ignore('the server\'s start is only shown as it goes, and the check goes on without it'));
+      }
+    }
+    const items = started?.loading ? withoutStartingProbes(listedItems, started.loading) : listedItems;
+    const told = rollout.state === 'hopeless' ? rollout.reason : started?.phase ? `${rollout.waiting}; the model server is ${phaseWords(started.phase)}` : rollout.waiting;
     const why = withWhy(told, await podsWhy(items, told, previousLogs({ kubectl: (more) => steps.access.kubectl(reach, more) })));
     if (rollout.state === 'hopeless') return { health: 'unhealthy', reason: why };
-    return { ...(await waiting('starting', why)), tries };
+    return { ...(await waiting('starting', why)), tries, ...(started ? { crashes: started.crashes } : {}) };
   }
   let services: unknown;
   try {

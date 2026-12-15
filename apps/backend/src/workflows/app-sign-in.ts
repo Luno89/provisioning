@@ -12,6 +12,7 @@ const { EnsureAppSignInActivity, ApplyAppSignInActivity } = proxyActivities<{
 
 export interface WorkloadSignInArgs {
   deploymentRecordId?: string | undefined;
+  appType?: string | undefined;
   name: string;
   namespace?: string | undefined;
   clusterId: string;
@@ -35,7 +36,7 @@ export async function runWorkloadWithSignIn<A extends WorkloadSignInArgs, R exte
     modelPreDownloaded,
     ...(signInBundle ? { signInBundle } : {}),
   });
-  const verdict = await awaitWorkload({ name: args.name, namespace: args.namespace, clusterId: args.clusterId, reach: args.reach, logFile: args.logFile });
+  const verdict = await awaitWorkload({ name: args.name, namespace: args.namespace, clusterId: args.clusterId, reach: args.reach, logFile: args.logFile, appType: args.appType, deploymentRecordId: args.deploymentRecordId });
   if (enabled && signInBundle && signInBundle.afterReady.length > 0) {
     const namespace = args.namespace ?? args.name.toLowerCase().replace(/[^a-z0-9]/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '');
     await ApplyAppSignInActivity({

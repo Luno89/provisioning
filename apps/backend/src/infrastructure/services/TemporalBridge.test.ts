@@ -433,6 +433,19 @@ describe('following work to its end', () => {
     expect(stored).not.toHaveProperty('failure');
   });
 
+  it('shows no more of a model server\'s start once its deploy ended, running or failed', async () => {
+    const startup = { phase: 'compiling' as const };
+    for (const [ends, closed, status] of [[async () => ({}), 'COMPLETED', 'running'], [async () => { throw new Error('ran out of GPU memory while starting'); }, 'FAILED', 'failed']] as const) {
+      const { db, workflow, ready } = bridge();
+      await db.infrastructure.saveDeployment({ ...deploying, startup });
+      workflow.getHandle.mockReturnValue(closing(ends, closed) as never);
+      await ready().follow('wf-1', 'app-deploy', 'd1', 'shop', { ...deploying, startup });
+      const stored = (await db.infrastructure.getDeployments()).find((entry) => entry.id === 'd1');
+      expect(stored?.status).toBe(status);
+      expect(stored).not.toHaveProperty('startup');
+    }
+  });
+
   it('removes an app once the workflow destroying it ends, tells its owner\'s browsers, and a model it served is nobody\'s default any more', async () => {
     const { io, told } = ownerBrowsers();
     const { db, workflow, ready } = bridge({ io });

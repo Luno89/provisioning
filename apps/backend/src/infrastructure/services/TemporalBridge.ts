@@ -167,6 +167,7 @@ async function updateDeploymentStatus(
     ...(existing?.deploymentId !== undefined ? { deploymentId: existing.deploymentId } : {}),
     ...(existing?.ownerId !== undefined ? { ownerId: existing.ownerId } : {}),
   })
+  await db.infrastructure.patchDeploymentHealth(deploymentId, { startup: undefined })
   if (status === 'failed') return
   const saved = (await db.infrastructure.getDeployments()).find((d) => d.id === deploymentId)
   if (saved?.failure === undefined) return

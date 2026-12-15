@@ -26,6 +26,7 @@ import { configInputsOf } from '../../lib/app-config-inputs';
 import { toolCallingBlocks } from '../../lib/vllm-tool-calling';
 import { useVllmToolCalling } from '../../hooks/useVllmToolCalling';
 import { VllmToolCalling } from '../VllmToolCalling';
+import { ModelStartupPanel } from '../ModelStartupPanel';
 
 export type LogTab = 'general' | 'health' | 'provision' | 'helm' | 'app' | 'diagnostics' | 'modules' | 'storage';
 
@@ -677,6 +678,9 @@ export default function AppDashboard({
                       <li key={line} className="flex gap-2"><AlertTriangle size={14} className="shrink-0 text-amber-400" />{line}</li>
                     ))}
                   </ul>
+                )}
+                {currentDeployment.status === 'deploying' && currentDeployment.startup && (
+                  <ModelStartupPanel startup={currentDeployment.startup} />
                 )}
                 {currentDeployment.status === 'unhealthy' && (
                   <div className="bg-amber-950/20 border-2 border-amber-500/30 rounded-2xl p-6 flex flex-col gap-4 animate-in fade-in duration-300">

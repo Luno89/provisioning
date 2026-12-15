@@ -19,6 +19,7 @@ import { KUBE_TOOLS } from '@koala/provision';
 import { ODOO_PROJECT_APP } from '../releases/index.js';
 import { CheckWorkloadActivity } from './CheckWorkloadActivity.js';
 import type { ClusterSteps } from './cluster-steps.js';
+import type { StartupTold } from './startup-told.js';
 import { DestroyAppActivity } from './DestroyAppActivity.js';
 import { ResizeDiskActivity } from './ResizeDiskActivity.js';
 import { mongoTarget } from '../platform/lib/mongo-target.js';
@@ -153,7 +154,8 @@ describe('a model downloaded on the machine that runs it', () => {
   beforeAll(async () => { standIn = await startHuggingFaceStandIn(access, DESK, k3s.ending); });
   afterAll(async () => { await standIn?.stop(); });
 
-  const download = (modelRepo: string, logFile?: string) => DownloadModelActivity({ clusterId: DESK.clusterId, reach: DESK, image: STAND_IN_IMAGE, modelRepo, cacheHostPath: cache, ...(logFile ? { logFile } : {}) }, { access }, standIn.endpoint);
+  const unshown: StartupTold = { tell: async () => undefined };
+  const download = (modelRepo: string, logFile?: string) => DownloadModelActivity({ clusterId: DESK.clusterId, reach: DESK, image: STAND_IN_IMAGE, modelRepo, cacheHostPath: cache, ...(logFile ? { logFile } : {}) }, { access, startups: unshown }, standIn.endpoint);
 
   it('fetches the model\'s files into the machine\'s cache folder, and finds them there the next time, saying so in its log', async () => {
     const log = path.join(root, 'download.log');
@@ -163,7 +165,7 @@ describe('a model downloaded on the machine that runs it', () => {
   });
 
   it('asks again, never failing for good, when Hugging Face refused the connection', async () => {
-    const refused = await DownloadModelActivity({ clusterId: DESK.clusterId, reach: DESK, image: STAND_IN_IMAGE, modelRepo: 'acme/tiny', cacheHostPath: `${cache}-refused` }, { access }, 'http://127.0.0.1:9').then(() => undefined, (err: unknown) => err as ApplicationFailure);
+    const refused = await DownloadModelActivity({ clusterId: DESK.clusterId, reach: DESK, image: STAND_IN_IMAGE, modelRepo: 'acme/tiny', cacheHostPath: `${cache}-refused` }, { access, startups: unshown },'http://127.0.0.1:9').then(() => undefined, (err: unknown) => err as ApplicationFailure);
     expect(refused).toBeInstanceOf(ApplicationFailure);
     expect(refused!.nonRetryable).toBe(false);
     expect(refused!.message).toMatch(/^acme\/tiny could not be downloaded from http:\/\/127\.0\.0\.1:9\/api\/models\/acme\/tiny\/revision\/main just now: it refused the connection \(ECONNREFUSED\); it is asked again$/);

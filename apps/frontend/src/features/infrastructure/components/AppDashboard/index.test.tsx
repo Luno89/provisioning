@@ -151,6 +151,41 @@ describe('a deployed app that is not running', () => {
   });
 });
 
+describe('a model server while it starts', () => {
+  const vllm = (startup: NonNullable<Deployment['startup']>) => deployment({ name: 'chat', appType: 'vllm', status: 'deploying', startup });
+
+  it('shows the download live: bytes of the total, rate, time left and the file', () => {
+    setup(vllm({ phase: 'downloading', download: { done: 8_100_000_000, total: 19_000_000_000, file: 'model-00002-of-00004.safetensors', bytesPerSecond: 98_000_000, stalled: false } }));
+    const panel = screen.getByRole('region', { name: 'How the model server starts' });
+    expect(panel.textContent).toContain('Downloading the model');
+    expect(panel.textContent).toContain('8.1 GB of 19.0 GB');
+    expect(panel.textContent).toContain('98 MB/s');
+    expect(panel.textContent).toContain('about 2 min left');
+    expect(panel.textContent).toContain('model-00002-of-00004.safetensors');
+    expect(panel.textContent).not.toContain('stalled');
+  });
+
+  it('says a download whose bytes stopped coming has stalled, with no time left guessed', () => {
+    setup(vllm({ phase: 'downloading', download: { done: 8_100_000_000, total: 19_000_000_000, file: 'model-00002-of-00004.safetensors', bytesPerSecond: 0, stalled: true } }));
+    const panel = screen.getByRole('region', { name: 'How the model server starts' });
+    expect(panel.textContent).toContain('The download has stalled: no bytes have come in a while. It goes on as soon as they do.');
+    expect(panel.textContent).not.toContain('left');
+  });
+
+  it('shows the phase the server is in among the ones it goes through, and nothing once it is no longer starting', () => {
+    setup(vllm({ phase: 'compiling' }));
+    const panel = screen.getByRole('region', { name: 'How the model server starts' });
+    const steps = Array.from(panel.querySelectorAll('li'));
+    expect(steps.map((step) => step.textContent)).toEqual(['Downloading the model', 'Loading weights', 'Compiling', 'Warming up', 'Ready']);
+    expect(steps.filter((step) => step.getAttribute('aria-current') === 'step').map((step) => step.textContent)).toEqual(['Compiling']);
+  });
+
+  it('is not shown for an app that is no longer starting', () => {
+    setup(deployment({ name: 'chat', appType: 'vllm', status: 'running' }));
+    expect(screen.queryByRole('region', { name: 'How the model server starts' })).toBeNull();
+  });
+});
+
 describe('an app\'s sign-in', () => {
   it('is shown on asking for an app Koala made one for, read fresh from the backend', async () => {
     const { user } = setup(deployment({ id: 'h1', name: 'hermes', appType: 'hermes' }));

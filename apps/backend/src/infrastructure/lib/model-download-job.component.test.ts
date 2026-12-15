@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { nodeProcesses } from '../../platform/index.js';
 import { loopbackServers } from '../../platform/testing/loopback-server.js';
-import { DOWNLOAD_SCRIPT, judgedDownload } from './model-download-job.js';
+import { DOWNLOAD_SCRIPT, downloadReportsIn, judgedDownload, type DownloadReport } from './model-download-job.js';
 import { reportedIn } from './python-reach.js';
 
 const TREE = JSON.stringify([{ type: 'file', path: 'config.json', size: 2 }, { type: 'file', path: 'weights.bin', size: 5 }]);
@@ -40,10 +40,34 @@ const cache = () => {
   return folder;
 };
 
-const downloaded = async (endpoint: string, root: string) => {
-  const ran = await nodeProcesses.run({ command: 'python3', args: ['-c', DOWNLOAD_SCRIPT], env: { HF_ENDPOINT: endpoint, REPO: 'acme/tiny', REVISION: '', FOLDER: 'acme-tiny', CACHE: root } });
+const downloaded = async (endpoint: string, root: string, heard?: (chunk: string) => void) => {
+  const ran = await nodeProcesses.run({ command: 'python3', args: ['-c', DOWNLOAD_SCRIPT], env: { HF_ENDPOINT: endpoint, REPO: 'acme/tiny', REVISION: '', FOLDER: 'acme-tiny', CACHE: root } }, heard ? { stdout: heard } : undefined);
   return { ...ran, reported: reportedIn(ran.stdout) };
 };
+
+describe('the model download\'s script, telling how far it is', () => {
+  it('reports the bytes it has of the listing\'s total and the file it is on while a file is still coming, then the whole', async () => {
+    let release = (): void => undefined;
+    const heldMidFile = (res: http.ServerResponse) => {
+      res.writeHead(200, { 'content-length': '5' });
+      res.write('hel');
+      release = () => res.end('lo');
+    };
+    let heard = '';
+    const midFile: DownloadReport[] = [];
+    const ran = await downloaded(await huggingFace(heldMidFile), cache(), (chunk) => {
+      heard += chunk;
+      const seen = downloadReportsIn(heard).filter((report) => report.done === 5);
+      if (seen.length > 0 && midFile.length === 0) {
+        midFile.push(...seen);
+        release();
+      }
+    });
+    expect(ran.code).toBe(0);
+    expect(midFile[0]).toMatchObject({ done: 5, total: 7, file: 'weights.bin' });
+    expect(downloadReportsIn(ran.stdout).at(-1)).toMatchObject({ done: 7, total: 7 });
+  });
+});
 
 describe('the model download\'s script, keeping only whole files', () => {
   it('reports a file whose answer ended short as cut off, which is asked again, and never marks it whole', async () => {

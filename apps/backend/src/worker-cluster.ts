@@ -16,6 +16,8 @@ import {
   type AppSignInService, type ApplyAppSignInArgs, type EnsureAppSignInArgs, type RevokeAppClientsArgs,
 } from './activities/AppSignInActivities.js';
 import type { ClusterSteps } from './activities/cluster-steps.js';
+import type { StartupTold } from './activities/startup-told.js';
+import type { InfrastructureStore } from './infrastructure/index.js';
 import { ProvisionPieceActivity, recordedLines, type ProvisionLines, type ProvisionPieceRun, type ProvisionPlace } from './activities/ProvisionPieceActivity.js';
 import { type ClusterWorkerSettings, createWorkerLogger, clusterWorkerSettingsFrom, isOff, telemetrySettings } from './platform/index.js';
 import { hostname } from 'node:os';
@@ -43,16 +45,21 @@ export interface ClusterSetup {
   lines: ProvisionLines;
   provisioner: Provisioner;
   appSignIn: AppSignInService;
+  startups: StartupTold;
 }
+
+export const startupsOn = (store: Pick<InfrastructureStore, 'patchDeploymentHealth'>): StartupTold => ({
+  tell: (deploymentRecordId, startup) => store.patchDeploymentHealth(deploymentRecordId, { startup }),
+});
 
 export const clusterActivities = (steps: ClusterSteps, setup: ClusterSetup, huggingFace: string = HUGGING_FACE) => ({
       DeployAppActivity: (args: DeployAppArgs) => DeployAppActivity(args, { ...steps, provisioner: setup.provisioner }, Context.current().cancellationSignal),
-      CheckWorkloadActivity: (args: CheckWorkloadArgs) => CheckWorkloadActivity(args, steps),
+      CheckWorkloadActivity: (args: CheckWorkloadArgs) => CheckWorkloadActivity(args, { ...steps, startups: setup.startups }),
       DestroyAppActivity: (args: DestroyAppArgs) => DestroyAppActivity(args, steps),
       ResizeDiskActivity: (args: ResizeDiskArgs) => ResizeDiskActivity(args, steps, Context.current().cancellationSignal),
       SyncConfigActivity: (args: SyncConfigArgs) => SyncConfigActivity(args, steps, Context.current().cancellationSignal),
       PushOpenWebUiSettingsActivity: (args: PushOpenWebUiSettingsArgs) => PushOpenWebUiSettingsActivity(args, steps),
-      DownloadModelActivity: (args: DownloadModelArgs) => DownloadModelActivity(args, steps, huggingFace),
+      DownloadModelActivity: (args: DownloadModelArgs) => DownloadModelActivity(args, { ...steps, startups: setup.startups }, huggingFace),
       VerifyGpuRuntimeActivity: (args: VerifyGpuRuntimeArgs) => VerifyGpuRuntimeActivity(args, steps),
       RunPipelineActivity: (args: RunPipelineArgs) => RunPipelineActivity(args, steps),
       ProvisionPieceActivity: (run: ProvisionPieceRun) => ProvisionPieceActivity(run, { steps, place: setup.place, lines: setup.lines, attempt: Context.current().info.attempt, signal: Context.current().cancellationSignal }),
@@ -104,6 +111,7 @@ export async function startClusterWorker(settings: ClusterWorkerSettings) {
         lines: recordedLines(db.infrastructure),
         provisioner: new ProvisionAsks({ store: db.infrastructure, koala: settings.koala }),
         appSignIn,
+        startups: startupsOn(db.infrastructure),
       }, settings.tests.huggingFaceUrl),
       ...createFrozenWorkActivities({
         work: temporalProjectWork(() => getTemporalClient()),
