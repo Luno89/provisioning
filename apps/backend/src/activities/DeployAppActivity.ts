@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import { ApplicationFailure } from '@temporalio/common';
 import {
   renderApp, specSecrets, minioStorageFor, specStorageFor, visibleAppSpecs, resolveBindings, bindingFiles, bindingProjection, bindingSecretName,
-  type ProjectedBinding, StorageAdapter, buildAppEnv, envSettingsOf, modelHfToken, TABBYAPI_DEFAULT_MAX_SEQ_LEN, planHostMemory,
+  type ProjectedBinding, StorageAdapter, buildAppEnv, envSettingsOf, modelHfToken, planHostMemory,
   parseQuantity, type HostMemoryPlan, appStackName, NO_STACK_ID, gitappPullSecretArgs, type MachineOfCluster, type Provisioner, type Reach, type SignInBundle, unsizedModel } from '../infrastructure/index.js';
 import type { ProvisionTarget } from '@koala/engine-core/koala-install';
 import { readBindingCredentials, sanitiseNamespaceName, syncProjectSecrets } from '../projects/index.js';
@@ -200,10 +200,11 @@ export async function DeployAppActivity(args: DeployAppArgs, steps: DeploySteps,
       await note(`Whether the model fits in the machine's memory was not checked: the machine's memory could not be read (${failure.reason}).`);
     }
     if (!args.tabbyGpuCount || args.tabbyGpuCount < 1) throw ApplicationFailure.nonRetryable('TabbyAPI was not told how many GPUs it uses: deploy it again with 1 or more. Koala runs no model on CPU.');
+    if (args.tabbyMaxSeqLen === undefined) throw ApplicationFailure.nonRetryable('TabbyAPI was given no context length: deploy it again, and Koala plans the largest that fits its GPUs');
     tabbyMemoryPlan = planHostMemory({
       modelBytes: tabbyModelSizeBytes,
       gpuCount: args.tabbyGpuCount,
-      maxSeqLen: args.tabbyMaxSeqLen ?? TABBYAPI_DEFAULT_MAX_SEQ_LEN,
+      maxSeqLen: args.tabbyMaxSeqLen,
       inlineModelLoading: args.tabbyInlineModelLoading === true,
       allocatableBytes,
     });

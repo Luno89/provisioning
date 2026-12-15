@@ -9,7 +9,9 @@ import { toolCallingBlocks } from '../../lib/vllm-tool-calling';
 import { useVllmToolCalling } from '../../hooks/useVllmToolCalling';
 import { useDebounce } from '../../../../shared/lib/use-debounce';
 import { credentialKeys, listProviders } from '../../api/credentials';
-import { useAppCatalogue, type AppUiDefaults, type AppImageDefaults } from '../../api/deployments';
+import { useAppCatalogue, useDeployPlan, type AppUiDefaults, type AppImageDefaults } from '../../api/deployments';
+import { contextLimit, contextPlaceholder, contextRefused, planAskOf } from '../../lib/context-plan';
+import { ContextPlanNote } from './ContextPlanNote';
 import { EMPTY_WIZARD_DATA, type WizardData } from '../../lib/wizard-defaults';
 import { deployPayloadOf } from '../../lib/deploy-payload';
 import { errorMessage } from '../../../../api/client';
@@ -51,28 +53,29 @@ export default function AppDeployWizard({
   const vllmToolCalling = useVllmToolCalling(wizardData.vllmModel, wizardData.vllmToolCallingEnabled && wizardData.appType === 'vllm', wizardData.vllmToolCallParser, wizardData.vllmHfToken);
   const debouncedTabbyModel = useDebounce(wizardData.tabbyModel);
   const debouncedTabbyRevision = useDebounce(wizardData.tabbyRevision);
-  const debouncedTabbyMaxSeqLen = useDebounce(wizardData.tabbyMaxSeqLen);
   const debouncedVllmModel = useDebounce(wizardData.vllmModel);
-  const debouncedVllmMaxModelLen = useDebounce(wizardData.vllmMaxModelLen);
+  const debouncedVllmHfToken = useDebounce(wizardData.vllmHfToken);
+  const debouncedTabbyHfToken = useDebounce(wizardData.tabbyHfToken);
+  const debouncedVllmGpuMemUtil = useDebounce(wizardData.vllmGpuMemUtil);
 
   const {
     data: tabbyModelSize, isFetching: loadingTabbyModelSize, isError: tabbyModelSizeError, error: tabbyModelSizeFailure,
   } = useHfModelSize({
     repo: debouncedTabbyModel,
     revision: debouncedTabbyRevision,
-    maxSeqLen: debouncedTabbyMaxSeqLen,
-    cacheMode: wizardData.tabbyCacheMode,
-    gpuCount: chosen.tabbyGpuCount,
   }, wizardStep === 4 && wizardData.appType === 'tabbyapi');
 
   const {
     data: vllmModelSize, isFetching: loadingVllmModelSize, isError: vllmModelSizeError, error: vllmModelSizeFailure,
   } = useHfModelSize({
     repo: debouncedVllmModel,
-    maxSeqLen: debouncedVllmMaxModelLen,
-    cacheMode: 'FP16',
-    gpuCount: chosen.vllmGpuCount,
   }, wizardStep === 4 && wizardData.appType === 'vllm' && chosen.vllmGpuCount !== '');
+
+  const planAsk = deployPayloadOf(planAskOf({
+    ...chosen, vllmModel: debouncedVllmModel, tabbyModel: debouncedTabbyModel, tabbyRevision: debouncedTabbyRevision,
+    vllmHfToken: debouncedVllmHfToken, tabbyHfToken: debouncedTabbyHfToken, vllmGpuMemUtil: debouncedVllmGpuMemUtil,
+  }));
+  const { data: plan, error: planFailure } = useDeployPlan(planAsk, wizardStep === 4 && (wizardData.appType === 'vllm' || wizardData.appType === 'tabbyapi') && !!wizardData.clusterId);
 
   const {
     data: modelSearchResults = [], isFetching: loadingModelSearch,
@@ -353,17 +356,12 @@ export default function AppDeployWizard({
                 {!loadingVllmModelSize && vllmModelSize?.totalBytes && (
                   <div className="text-[11px] text-blue-400 mt-2 space-y-1">
                     <p>~{(vllmModelSize.totalBytes / 1e9).toFixed(1)} GB download ({vllmModelSize.fileCount} files)</p>
-                    {vllmModelSize.weightBytesPerGpu !== undefined && vllmModelSize.kvCacheBytesPerGpu !== undefined && chosen.vllmGpuCount !== '0' && (
-                      <p className={vllmModelSize.weightBytesPerGpu + vllmModelSize.kvCacheBytesPerGpu > 20e9 ? 'text-amber-400/90' : ''}>
-                        Est. VRAM per GPU at {parseInt(wizardData.vllmMaxModelLen || '0').toLocaleString() || 'default'} tokens: ~{((vllmModelSize.weightBytesPerGpu + vllmModelSize.kvCacheBytesPerGpu) / 1e9).toFixed(1)} GB
-                        {' '}(weights ~{(vllmModelSize.weightBytesPerGpu / 1e9).toFixed(1)}GB + KV cache ~{(vllmModelSize.kvCacheBytesPerGpu / 1e9).toFixed(1)}GB, fp16 assumed) — rough estimate, check this fits your GPU's VRAM.
-                      </p>
-                    )}
                   </div>
                 )}
                 {!loadingVllmModelSize && vllmModelSizeError && (
                   <p className="text-[11px] text-amber-400/90 mt-2" role="alert">{sizeUnread(vllmModelSizeFailure)}</p>
                 )}
+                <ContextPlanNote plan={plan} failure={planFailure} />
               </div>
               {vllmChoices.vendors.length > 0 && <div><label htmlFor="wizard-gpu-vendor" className="block text-[10px] font-black text-slate-500 uppercase tracking-widest mb-2">GPU Vendor</label><select id="wizard-gpu-vendor" value={chosen.vllmGpuVendor} onChange={e => setWizardData({...wizardData, vllmGpuVendor: e.target.value as GpuVendor})} className="w-full bg-slate-900 border border-slate-700 rounded-xl px-5 py-3 text-sm">{vllmChoices.vendors.map((choice) => <option key={choice.vendor} value={choice.vendor}>{choice.label}</option>)}</select></div>}
               <div>
@@ -391,8 +389,8 @@ export default function AppDeployWizard({
                   <div className="mt-4 space-y-4 animate-in fade-in slide-in-from-top-2 duration-200">
                     <div>
                       <label htmlFor="wizard-max-model-length-max-model-len" className="block text-[10px] font-black text-slate-500 uppercase tracking-widest mb-2">Max Model Length (--max-model-len)</label>
-                      <input id="wizard-max-model-length-max-model-len" type="number" value={wizardData.vllmMaxModelLen} onChange={e => setWizardData({...wizardData, vllmMaxModelLen: e.target.value})} className="w-full bg-slate-900 border border-slate-700 rounded-xl px-5 py-3 text-sm font-mono" placeholder="e.g. 32768 (leave blank for model default)" />
-                      <p className="text-[11px] text-slate-500 mt-1">Lower this if you see a KV-cache-too-small error at startup.</p>
+                      <input id="wizard-max-model-length-max-model-len" type="number" min="1" max={contextLimit(plan)} value={wizardData.vllmMaxModelLen} onChange={e => setWizardData({...wizardData, vllmMaxModelLen: e.target.value})} className="w-full bg-slate-900 border border-slate-700 rounded-xl px-5 py-3 text-sm font-mono" placeholder={contextPlaceholder(plan, 'Leave blank for the most that fits')} />
+                      <p className="text-[11px] text-slate-500 mt-1">Blank deploys the most that fits on this machine's GPUs; a longer one is refused.</p>
                     </div>
                     <div>
                       <label htmlFor="wizard-gpu-memory-utilization-gpu-memory-utilization" className="block text-[10px] font-black text-slate-500 uppercase tracking-widest mb-2">GPU Memory Utilization (--gpu-memory-utilization)</label>
@@ -443,17 +441,12 @@ export default function AppDeployWizard({
                 {!loadingTabbyModelSize && tabbyModelSize?.totalBytes && (
                   <div className="text-[11px] text-blue-400 mt-2 space-y-1">
                     <p>~{(tabbyModelSize.totalBytes / 1e9).toFixed(1)} GB download ({tabbyModelSize.fileCount} files) — used to size GPU shared memory automatically at deploy time.</p>
-                    {tabbyModelSize.weightBytesPerGpu !== undefined && tabbyModelSize.kvCacheBytesPerGpu !== undefined && (
-                      <p className={tabbyModelSize.weightBytesPerGpu + tabbyModelSize.kvCacheBytesPerGpu > 20e9 ? 'text-amber-400/90' : ''}>
-                        Est. VRAM per GPU at {parseInt(wizardData.tabbyMaxSeqLen || '0').toLocaleString()} tokens: ~{((tabbyModelSize.weightBytesPerGpu + tabbyModelSize.kvCacheBytesPerGpu) / 1e9).toFixed(1)} GB
-                        {' '}(weights ~{(tabbyModelSize.weightBytesPerGpu / 1e9).toFixed(1)}GB + KV cache ~{(tabbyModelSize.kvCacheBytesPerGpu / 1e9).toFixed(1)}GB) — check this fits your GPU's VRAM, plus headroom for activations.
-                      </p>
-                    )}
                   </div>
                 )}
                 {!loadingTabbyModelSize && tabbyModelSizeError && (
                   <p className="text-[11px] text-amber-400/90 mt-2" role="alert">{sizeUnread(tabbyModelSizeFailure)}</p>
                 )}
+                <ContextPlanNote plan={plan} failure={planFailure} />
               </div>
               <div><label htmlFor="wizard-gpu-count-2" className="block text-[10px] font-black text-slate-500 uppercase tracking-widest mb-2">GPU Count</label><select id="wizard-gpu-count-2" value={chosen.tabbyGpuCount} onChange={e => setWizardData({...wizardData, tabbyGpuCount: e.target.value})} className="w-full bg-slate-900 border border-slate-700 rounded-xl px-5 py-3 text-sm">{(tabbyChoices.vendors[0]?.counts ?? []).map((count) => <option key={count} value={count}>{count} GPU{count === '1' ? '' : 's'}</option>)}</select>
                 {tabbyChoices.problem && <p className="text-[11px] text-amber-400/90 mt-2">{tabbyChoices.problem}</p>}
@@ -484,8 +477,8 @@ export default function AppDeployWizard({
                     <div>
                       <label htmlFor="wizard-cache-mode" className="block text-[10px] font-black text-slate-500 uppercase tracking-widest mb-2">Cache Mode</label>
                       <select id="wizard-cache-mode" value={wizardData.tabbyCacheMode} onChange={e => setWizardData({...wizardData, tabbyCacheMode: e.target.value})} className="w-full bg-slate-900 border border-slate-700 rounded-xl px-5 py-3 text-sm">
-                        <option value="">FP16 (default)</option>
-                        <option value="Q8">Q8 — saves VRAM, minor quality loss</option>
+                        <option value="FP16">FP16 — full precision, the shortest context</option>
+                        <option value="Q8">Q8 (default) — saves VRAM, minor quality loss</option>
                         <option value="Q6">Q6</option>
                         <option value="Q4">Q4 — most VRAM savings</option>
                       </select>
@@ -493,7 +486,7 @@ export default function AppDeployWizard({
                     </div>
                     <div>
                       <label htmlFor="wizard-max-sequence-length" className="block text-[10px] font-black text-slate-500 uppercase tracking-widest mb-2">Max Sequence Length</label>
-                      <input id="wizard-max-sequence-length" type="number" value={wizardData.tabbyMaxSeqLen} onChange={e => setWizardData({...wizardData, tabbyMaxSeqLen: e.target.value})} className="w-full bg-slate-900 border border-slate-700 rounded-xl px-5 py-3 text-sm font-mono" placeholder="e.g. 32768 (leave blank for model default)" />
+                      <input id="wizard-max-sequence-length" type="number" min="1" max={contextLimit(plan)} value={wizardData.tabbyMaxSeqLen} onChange={e => setWizardData({...wizardData, tabbyMaxSeqLen: e.target.value})} className="w-full bg-slate-900 border border-slate-700 rounded-xl px-5 py-3 text-sm font-mono" placeholder={contextPlaceholder(plan, 'Leave blank for the most that fits')} />
                     </div>
                     <div>
                       <label htmlFor="wizard-max-concurrent-generations" className="block text-[10px] font-black text-slate-500 uppercase tracking-widest mb-2">Max Concurrent Generations</label>
@@ -684,7 +677,7 @@ export default function AppDeployWizard({
             </div>
           )}
         </div>
-        <div className="mt-10 flex gap-4 pt-8 border-t border-slate-700">{wizardStep > 1 && (<button onClick={() => setWizardStep((n) => prevStep(n, wizardData.appType, isCatalogueApp, catalogue))} className="px-6 py-3 rounded-xl bg-slate-700 hover:bg-slate-600 flex items-center gap-2"><ArrowLeft size={18} /> Back</button>)}<div className="flex-1"></div>{wizardStep < 6 ? (<button disabled={(wizardStep === 1 && !wizardData.clusterId) || (wizardStep === 4 && ((wizardData.appType === 'vllm' && (chosen.vllmGpuCount === '' || toolCallingBlocks(vllmToolCalling))) || (wizardData.appType === 'tabbyapi' && chosen.tabbyGpuCount === '')))} onClick={() => setWizardStep((n) => nextStep(n, wizardData.appType, isCatalogueApp, catalogue))} className="px-8 py-3 rounded-xl bg-blue-600 hover:bg-blue-500 shadow-lg flex items-center gap-2 disabled:opacity-50">Next <ArrowRight size={18} /></button>) : (<button onClick={() => onDeploy(deployPayloadOf(chosen) as WizardData)} className="px-10 py-3 rounded-xl bg-green-600 hover:bg-green-500 shadow-lg font-bold">🚀 Initiate Deployment</button>)}</div>
+        <div className="mt-10 flex gap-4 pt-8 border-t border-slate-700">{wizardStep > 1 && (<button onClick={() => setWizardStep((n) => prevStep(n, wizardData.appType, isCatalogueApp, catalogue))} className="px-6 py-3 rounded-xl bg-slate-700 hover:bg-slate-600 flex items-center gap-2"><ArrowLeft size={18} /> Back</button>)}<div className="flex-1"></div>{wizardStep < 6 ? (<button disabled={(wizardStep === 1 && !wizardData.clusterId) || (wizardStep === 4 && (contextRefused(plan) || (wizardData.appType === 'vllm' && (chosen.vllmGpuCount === '' || toolCallingBlocks(vllmToolCalling))) || (wizardData.appType === 'tabbyapi' && chosen.tabbyGpuCount === '')))} onClick={() => setWizardStep((n) => nextStep(n, wizardData.appType, isCatalogueApp, catalogue))} className="px-8 py-3 rounded-xl bg-blue-600 hover:bg-blue-500 shadow-lg flex items-center gap-2 disabled:opacity-50">Next <ArrowRight size={18} /></button>) : (<button onClick={() => onDeploy(deployPayloadOf(chosen) as WizardData)} className="px-10 py-3 rounded-xl bg-green-600 hover:bg-green-500 shadow-lg font-bold">🚀 Initiate Deployment</button>)}</div>
       </div>
     </div>
   );

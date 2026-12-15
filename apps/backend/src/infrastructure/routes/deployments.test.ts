@@ -150,6 +150,36 @@ describe('deploying', () => {
   });
 });
 
+describe('planning a deploy', () => {
+  const asked = { name: 'qwen', clusterId: 'c1', appType: 'vllm', vllmGpuCount: 1, vllmModel: 'org/model' };
+  const fit = { fits: true as const, maxContext: 101376, reason: '99k tokens of context fit' };
+
+  it('answers the plan for a cluster the person may deploy to, as that person', async () => {
+    const { clusterService, temporalBridge, call } = setup();
+    clusterService.getById.calledWith('c1', matches<Principal>((who) => who.id === PERSON.id), 'deploy-to').mockResolvedValue({ id: 'c1' } as ClusterMetadata);
+    temporalBridge.planDeploy.calledWith(matches<Record<string, unknown>>((request) => request.vllmModel === 'org/model'), PERSON.id).mockResolvedValue({ context: fit });
+    const answer = await call('/plan', 'POST', asked);
+    expect(answer.status).toBe(200);
+    expect(answer.data).toEqual({ context: fit });
+  });
+
+  it('plans nothing for a request it refuses, or a cluster the person may not deploy to', async () => {
+    const { temporalBridge, call } = setup();
+    expect(await call('/plan', 'POST', { ...asked, appType: 'gitapp' })).toMatchObject({ status: 400 });
+    expect(await call('/plan', 'POST', asked)).toMatchObject({ status: 404, data: { error: 'Cluster not found' } });
+    expect(temporalBridge.planDeploy).not.toHaveBeenCalled();
+  });
+
+  it('answers 503 with Hugging Face\'s state when it is not answering, never a guessed plan', async () => {
+    const { clusterService, temporalBridge, call } = setup();
+    clusterService.getById.mockResolvedValue({ id: 'c1' } as ClusterMetadata);
+    temporalBridge.planDeploy.mockRejectedValue(new DependencyDownError('huggingface', '2026-12-15T12:00:00Z', 'it refused the connection (ECONNREFUSED)'));
+    const answer = await call('/plan', 'POST', asked);
+    expect(answer.status).toBe(503);
+    expect(answer.data).toMatchObject({ dependency: 'huggingface', reason: 'it refused the connection (ECONNREFUSED)' });
+  });
+});
+
 describe('destroying', () => {
   it('starts the destroy workflow and answers 202', async () => {
     const { temporalBridge, call } = setup();
@@ -413,7 +443,7 @@ describe('changing a deployment', () => {
 describe('a TabbyAPI deployment\'s resource plan', () => {
   const tabby = () => {
     const parts = setup();
-    parts.appService.getById.mockResolvedValue(deployment({ appType: 'tabbyapi', tabbyModel: 'org/model' }));
+    parts.appService.getById.mockResolvedValue(deployment({ appType: 'tabbyapi', tabbyModel: 'org/model', tabbyMaxSeqLen: 32768 }));
     server.use(http.get('https://huggingface.co/api/models/org/model/tree/main', () => HttpResponse.json([{ type: 'file', path: 'model.safetensors', size: 20e9 }])));
     return parts;
   };

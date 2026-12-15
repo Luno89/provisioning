@@ -31,7 +31,7 @@ export const EMPTY_WIZARD_DATA = {
   tabbyHfToken: '',
   tabbyImageTag: '',
   tabbyCacheMode: 'Q8',
-  tabbyMaxSeqLen: '32768',
+  tabbyMaxSeqLen: '',
   tabbyMaxBatchSize: '',
   tabbyReasoning: true,
   tabbyToolFormat: 'qwen3_coder',

@@ -1,4 +1,6 @@
-import { describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it } from 'vitest'
+import { http, interceptHttp, passthrough } from '@koala/engine-core/testing/http'
+import { huggingFaceServing, QWEN3_8_27B_MXFP4, servedAs } from '../../../backend/src/infrastructure/testing/hugging-face-models'
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -41,6 +43,10 @@ import type { DeploymentMetadata } from '../../../backend/src/platform/lib/types
 import { DependencyStates } from '../../../backend/src/platform/services/DependencyStates'
 
 const temporal = temporalOnPaper()
+const huggingFace = interceptHttp()
+beforeEach(() => {
+  huggingFace.use(...huggingFaceServing(servedAs(QWEN3_8_27B_MXFP4, EMPTY_WIZARD_DATA.tabbyModel)), http.all(/^http:\/\/127\.0\.0\.1:\d+\//, () => passthrough()))
+})
 let sockets: PageSockets | undefined
 let bridge: TemporalBridge | undefined
 let machines: MachineClusters | undefined

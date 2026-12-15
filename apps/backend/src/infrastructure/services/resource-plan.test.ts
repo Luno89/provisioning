@@ -39,6 +39,11 @@ describe('the memory a TabbyAPI app is planned to need', () => {
     expect(given.clusterOf).not.toHaveBeenCalled();
   });
 
+  it('says how to get a context length, and plans nothing, when the app has none recorded', async () => {
+    const { tabbyMaxSeqLen: _none, ...unplanned } = tabby();
+    expect(await resourcePlanOf(unplanned, deps())).toEqual({ applicable: true, unsized: 'qwen has no context length recorded, so the memory it needs cannot be sized: deploy it again, and Koala plans the largest that fits its GPUs.' });
+  });
+
   it('says it could not check the plan against the machine when the machine has not said how much memory it has', async () => {
     const given = deps();
     given.clusterOf.mockResolvedValue({ name: 'desk' });

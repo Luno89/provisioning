@@ -1,6 +1,9 @@
-import { describe, expect, expectTypeOf, it } from 'vitest'
+import { beforeEach, describe, expect, expectTypeOf, it } from 'vitest'
 import { Server } from 'socket.io'
-import { type CatalogueEntry, deployApp, listAppCatalogue, listDeployments } from './deployments'
+import { type CatalogueEntry, type DeployPlan, deployApp, listAppCatalogue, listDeployments, planDeploy } from './deployments'
+import { http, interceptHttp, passthrough } from '@koala/engine-core/testing/http'
+import { huggingFaceServing, LLAMA_3_2_3B_INSTRUCT, QWEN3_8_27B_MXFP4, servedAs } from '../../../../../backend/src/infrastructure/testing/hugging-face-models'
+import type { DeployPlan as BackendPlan } from '../../../../../backend/src/infrastructure/services/AppDeploy'
 import { getAppSchema, type AppSettingsSchema } from './app-schemas'
 import { EMPTY_WIZARD_DATA } from '../lib/wizard-defaults'
 import { deployPayloadOf } from '../lib/deploy-payload'
@@ -24,6 +27,14 @@ import { testDataDir } from '../../../../../backend/src/platform/testing/data-di
 import { toolCallParsersOn } from '../../../test/backend/tool-calling'
 
 const temporal = recordedTemporal()
+const huggingFace = interceptHttp()
+beforeEach(() => {
+  huggingFace.use(...huggingFaceServing(
+    servedAs(QWEN3_8_27B_MXFP4, EMPTY_WIZARD_DATA.tabbyModel),
+    servedAs(LLAMA_3_2_3B_INSTRUCT, 'Qwen/Qwen2.5-0.5B-Instruct'),
+    servedAs(LLAMA_3_2_3B_INSTRUCT, 'someone/their-own-model'),
+  ), http.all(/^http:\/\/127\.0\.0\.1:\d+\//, () => passthrough()))
+})
 
 const backend = await startBackend(async (site) => {
   const { api, db } = site
@@ -60,6 +71,24 @@ interface DeployAccepted { message: string; deploymentName: string; id: string; 
 
 expectTypeOf<Wire<StoredAppSpec & { deploysFromSpec: boolean }>>().toExtend<CatalogueEntry>()
 expectTypeOf<Wire<BackendSchema>>().toExtend<AppSettingsSchema>()
+expectTypeOf<Wire<BackendPlan>>().toExtend<DeployPlan>()
+
+describe('the plan the wizard shows before deploying a model', () => {
+  it('gives the largest context that fits on the machine\'s GPUs, with why', async () => {
+    expect(await planDeploy(tabbyFromTheWizard(GPU_MACHINE.id))).toEqual({
+      context: { fits: true, maxContext: 262144, reason: 'The model\'s own maximum, 256k tokens of context, fits: on 2 × NVIDIA GeForce RTX 3090 with 24.0 GiB each, 18.4 GiB of weights and the 3.0 GiB TabbyAPI keeps for itself leave 26.6 GiB for its 8-bit cache, 32 KiB a token, room for 849k.' },
+    })
+    expect(temporal.started).toEqual([])
+  })
+
+  it('says why a machine cannot take it, in the words the deploy would refuse with', async () => {
+    expect(await planDeploy(tabbyFromTheWizard('machine-laptop'))).toEqual({ context: { fits: false, reason: containing('This app asks for 2 NVIDIA GPUs, and laptop shows none') } })
+  })
+
+  it('plans nothing on a cluster that is someone else\'s', async () => {
+    await expect(planDeploy(tabbyFromTheWizard('machine-not-mine'))).rejects.toMatchObject({ response: { status: 404, data: { error: 'Cluster not found' } } })
+  })
+})
 
 describe('deploying an app, as the deploy wizard asks for it', () => {
   it('reads the catalogue with TabbyAPI and vLLM in it, each saying whether it deploys from its spec', async () => {
@@ -84,7 +113,7 @@ describe('deploying an app, as the deploy wizard asks for it', () => {
     expect(accepted.id).toEqual(anyOf(String))
     const [started] = temporal.started
     expect(started?.options.workflowId).toBe(accepted.workflowId)
-    expect(started?.options.args?.[0]).toMatchObject({ name: 'qwen', clusterId: GPU_MACHINE.id, appType: 'tabbyapi', strategy: 'native', tabbyModel: EMPTY_WIZARD_DATA.tabbyModel, tabbyGpuCount: 2, tabbyMaxSeqLen: 32768, tabbyCacheMode: 'Q8', tabbyToolFormat: 'qwen3_coder' })
+    expect(started?.options.args?.[0]).toMatchObject({ name: 'qwen', clusterId: GPU_MACHINE.id, appType: 'tabbyapi', strategy: 'native', tabbyModel: EMPTY_WIZARD_DATA.tabbyModel, tabbyGpuCount: 2, tabbyMaxSeqLen: 262144, tabbyCacheMode: 'Q8', tabbyToolFormat: 'qwen3_coder' })
   })
 
   it('lists the app it started as deploying', async () => {
@@ -94,6 +123,10 @@ describe('deploying an app, as the deploy wizard asks for it', () => {
 
   it('refuses a request for more GPUs than the machine shows, in words the wizard shows', async () => {
     await expect(deployApp(tabbyFromTheWizard('machine-laptop'))).rejects.toMatchObject({ response: { status: 400, data: { error: containing('This app asks for 2 NVIDIA GPUs, and laptop shows none') } } })
+  })
+
+  it('refuses a context the person typed above what fits, in words the wizard shows', async () => {
+    await expect(deployApp({ ...tabbyFromTheWizard(GPU_MACHINE.id), name: 'long', tabbyMaxSeqLen: 300000 })).rejects.toMatchObject({ response: { status: 400, data: { error: containing('You asked for 300000 tokens of context, and at most 262144 fit.') } } })
   })
 
   it('answers 404 for a cluster that is someone else\'s or does not exist', async () => {

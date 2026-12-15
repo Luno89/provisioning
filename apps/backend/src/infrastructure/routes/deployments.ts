@@ -68,6 +68,14 @@ export function deploymentsRouter(deps: DeploymentsRouterDeps): Router {
     });
   }));
 
+  router.post('/plan', asyncRoute(async (req, res) => {
+    const asked = deployRequestFrom(req.body);
+    if ('problem' in asked) return res.status(400).json({ error: asked.problem });
+    const targetCluster = await clusterService.getById(String(asked.request.clusterId ?? ''), principalFrom(req), 'deploy-to');
+    if (!targetCluster) return res.status(404).json({ error: 'Cluster not found' });
+    return res.json(await temporalBridge.planDeploy(asked.request, signedInUser(req).id));
+  }));
+
   const runnable = async (req: Request, res: Response): Promise<DeploymentMetadata | undefined> => {
     const dep = await appService.getById(routeId(req), signedInUser(req).id);
     if (!dep) {

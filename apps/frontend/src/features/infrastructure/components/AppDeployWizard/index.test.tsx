@@ -56,20 +56,8 @@ const catalogueFixture: CatalogueEntry[] = [
 vi.mock('../../api/deployments', async (importOriginal) => ({
   ...(await importOriginal<typeof deploymentsApi>()),
   useAppCatalogue: vi.fn(() => ({ data: catalogueFixture, isLoading: false })),
+  useDeployPlan: vi.fn(() => ({ data: undefined, isFetching: false, isError: false, error: null })),
 }));
-
-const TOOL_CALL_PARSERS = [
-  { parser: 'hermes', label: 'Hermes, Qwen 2.5, QwQ, Qwen 3' },
-  { parser: 'mistral', label: 'Mistral' },
-  { parser: 'pythonic', label: 'Pythonic (Llama 3.2 small, ToolACE)' },
-];
-
-const PICKS: Record<string, modelsApi.ToolCallParserPick> = {
-  'Qwen/Qwen2.5-0.5B-Instruct': { parser: 'hermes', from: 'template' },
-  'Qwen/Qwen3-8B': { parser: 'hermes', from: 'template' },
-  'mistralai/Mistral-7B-Instruct-v0.3': { parser: 'mistral', from: 'template' },
-  'someone/their-own-model': { problem: 'someone/their-own-model\'s chat template has no tool call format Koala knows: pick a parser, or turn tool calling off' },
-};
 
 const modelsApiEmptyPage = {
   tags: [] as string[], page: 1, pageSize: 30, total: 0, totalPages: 1, sort: 'newest' as const,
@@ -80,10 +68,8 @@ vi.mock('../../../models/api', async (importOriginal) => ({
   useImageTags: vi.fn(() => ({ data: modelsApiEmptyPage, isLoading: false, isFetching: false })),
   useHfModelSize: vi.fn(() => ({ data: undefined, isFetching: false, isError: false })),
   useModelSearch: vi.fn(() => ({ data: [], isFetching: false })),
-  useTabbyImageTags: vi.fn(() => ({ options: [], loading: false })),
   useHfBranches: vi.fn(() => ({ data: [], isFetching: false })),
-  useToolCallParsers: vi.fn(() => ({ data: TOOL_CALL_PARSERS, isError: false })),
-  useToolCallParserPick: vi.fn((model: string) => ({ data: PICKS[model], isFetching: false, error: null })),
+  ...(await import('../../../../test/tool-call-parsers')).modelServerHooks(),
 }));
 
 const clusters: Cluster[] = [
@@ -340,6 +326,59 @@ describe('a model whose size cannot be read', () => {
     for (let step = 0; step < 3; step++) await user.click(screen.getByRole('button', { name: /^Next/ }));
     expect(screen.getByText('Koala could not read this model\'s size from Hugging Face: Hugging Face answered 404 for Qwen/Nope. How much it downloads and how much GPU memory it needs are not known; check the model ID.')).toBeInTheDocument();
     expect(screen.queryByText(/will still work/)).toBeNull();
+  });
+});
+
+describe('the context the wizard offers a model', () => {
+  const REASON = '99k tokens of context fit: on 1 × RTX 3090 with 24.0 GiB, vLLM may use 21.6 GiB (90%), and 4.0 GiB of weights and the 4.0 GiB vLLM keeps for itself leave 13.6 GiB for its 16-bit cache, 112 KiB a token.';
+  const planned = (plan: deploymentsApi.DeployPlan | undefined, failure?: Error) =>
+    vi.mocked(deploymentsApi.useDeployPlan).mockReturnValue({ data: plan, isFetching: false, isError: failure !== undefined, error: failure ?? null } as unknown as ReturnType<typeof deploymentsApi.useDeployPlan>);
+
+  const toModelStep = async (appType: string) => {
+    const { user } = setup();
+    await user.selectOptions(screen.getByLabelText(/application type/i), appType);
+    for (let step = 0; step < 3; step++) await user.click(screen.getByRole('button', { name: /^Next/ }));
+    return user;
+  };
+
+  it.each([['vllm', /^Max Model Length/], ['tabbyapi', /^Max Sequence Length/]])('shows the most that fits on the machine as the default and the limit, with why (%s)', async (appType, field) => {
+    planned({ context: { fits: true, maxContext: 101376, reason: REASON } });
+    const user = await toModelStep(appType);
+    expect(screen.getByText('Context: up to 101376 tokens, planned for this machine')).toBeInTheDocument();
+    expect(screen.getByText(REASON)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Advanced/ }));
+    const input = screen.getByLabelText(field);
+    expect(input).toHaveAttribute('placeholder', '101376, the most that fits');
+    expect(input).toHaveAttribute('max', '101376');
+  });
+
+  it('asks the plan for what the wizard would deploy, as it is filled in', async () => {
+    planned(undefined);
+    await toModelStep('vllm');
+    expect(vi.mocked(deploymentsApi.useDeployPlan)).toHaveBeenLastCalledWith(expect.objectContaining({ appType: 'vllm', clusterId: 'gpu1' }), true);
+  });
+
+  it('says a model that cannot fit does not fit, with why, and lets nothing go on', async () => {
+    planned({ context: { fits: false, reason: 'The model does not fit: on 1 × RTX 3090 with 24.0 GiB, vLLM may use 21.6 GiB (90%), and 40.0 GiB of weights and the 4.0 GiB vLLM keeps for itself need 44.0 GiB. Pick a smaller quantisation of the model, or more GPUs.' } });
+    await toModelStep('vllm');
+    expect(screen.getByText(/^The model does not fit: on 1 × RTX 3090 with 24\.0 GiB/)).toHaveAttribute('role', 'alert');
+    expect(screen.getByRole('button', { name: /^Next/ })).toBeDisabled();
+  });
+
+  it('says the plan could not be made, with why, and never offers a guess', async () => {
+    planned(undefined, new Error('Hugging Face isn\'t answering since 12:00: connect ECONNREFUSED'));
+    await toModelStep('tabbyapi');
+    expect(screen.getByText('Koala could not plan the context that fits: Hugging Face isn\'t answering since 12:00: connect ECONNREFUSED')).toBeInTheDocument();
+    expect(screen.queryByText(/Context: up to/)).toBeNull();
+  });
+
+  it('plans TabbyAPI with the cache picked, the 16-bit one included', async () => {
+    planned(undefined);
+    const user = await toModelStep('tabbyapi');
+    expect(vi.mocked(deploymentsApi.useDeployPlan)).toHaveBeenLastCalledWith(expect.objectContaining({ tabbyCacheMode: 'Q8' }), true);
+    await user.click(screen.getByRole('button', { name: /Advanced/ }));
+    await user.selectOptions(screen.getByLabelText(/^Cache Mode/), 'FP16');
+    expect(vi.mocked(deploymentsApi.useDeployPlan)).toHaveBeenLastCalledWith(expect.objectContaining({ tabbyCacheMode: 'FP16' }), true);
   });
 });
 

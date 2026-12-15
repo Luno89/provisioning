@@ -27,7 +27,6 @@ export interface HfModelSearchResult {
 
 const countOf = (value: unknown): number => (typeof value === 'number' && value ? value : 0);
 
-const positive = (value: unknown): number | undefined => (typeof value === 'number' && value ? value : undefined);
 
 function modelFound(raw: unknown, tags: string[]): HfModelSearchResult {
   const m = recordAt(raw);
@@ -151,29 +150,21 @@ export async function getHfModelConfig(
     `https://huggingface.co/${repo}/raw/${encodeURIComponent(rev)}/config.json`,
     { headers },
   );
-  const config = recordAt(res.data);
-  return config.text_config ? { ...config, ...recordAt(config.text_config) } : config;
+  return recordAt(res.data);
 }
 
-const CACHE_MODE_BYTES_PER_ELEMENT: Record<string, number> = {
-  FP16: 2, Q8: 1, Q6: 0.75, Q4: 0.5,
-};
+const WEIGHT_FORMATS = ['.safetensors', '.bin'];
 
-export function estimateKvCacheBytes(
-  config: JsonRecord,
-  maxSeqLen: number,
-  cacheMode: string | undefined,
-): number {
-  const fullAttentionLayers = Array.isArray(config.layer_types)
-    ? listAt(config, 'layer_types').filter((t) => t === 'full_attention').length
-    : (positive(config.num_hidden_layers) ?? 32);
-
-  const hiddenSize = positive(config.hidden_size);
-  const attentionHeads = positive(config.num_attention_heads);
-  const headDim = positive(config.head_dim) ?? (hiddenSize && attentionHeads ? hiddenSize / attentionHeads : 128);
-  const numKvHeads = positive(config.num_key_value_heads) ?? attentionHeads ?? 8;
-  const bytesPerElement = CACHE_MODE_BYTES_PER_ELEMENT[cacheMode || 'FP16'] ?? 2;
-
-  return 2 * numKvHeads * headDim * bytesPerElement * fullAttentionLayers * maxSeqLen;
+export async function getHfWeightBytes(
+  repo: string,
+  revision: string | undefined,
+  token?: string,
+): Promise<number> {
+  const files = await getHfModelFiles(repo, revision, token);
+  for (const format of WEIGHT_FORMATS) {
+    const weights = files.filter((file) => file.path.endsWith(format));
+    if (weights.length > 0) return weights.reduce((sum, file) => sum + file.size, 0);
+  }
+  throw new Error(`${repo}@${revision || 'main'} has no ${WEIGHT_FORMATS.join(' or ')} weights`);
 }
 

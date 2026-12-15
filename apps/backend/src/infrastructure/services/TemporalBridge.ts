@@ -39,7 +39,7 @@ import type { Reach } from '../lib/cluster-places.js'
 import { isModelKind } from '../../models/index.js'
 import type { ToolCallParsers } from '../../models/index.js'
 import { ClusterService } from './ClusterService.js'
-import { deployProjectBuild, startAppDeploy, startedDeployOf, type AppDeployDeps } from './AppDeploy.js'
+import { deployProjectBuild, planAppDeploy, startAppDeploy, startedDeployOf, type AppDeployDeps, type DeployPlan } from './AppDeploy.js'
 import { AppJobs } from './AppJobs.js'
 import { AppBusy, buildArgsOf, buildUnderway, jobUnderway, latestAttempt, pipelineRunIdOf, pipelineWorkflowIdOf, refusedWork, waitingOn } from '../lib/app-jobs.js'
 import { executePipelineRunWorkflow } from '../../workflows/PipelineRunWorkflow.js'
@@ -636,6 +636,10 @@ export class TemporalBridge {
   async deployApp(config: Record<string, unknown>, userId?: string): Promise<ResourceDeal> {
     const { workflowId, deployment, waiting } = await startAppDeploy(this.appDeployDeps(), deployRequestOf(config), userId)
     return { id: workflowId, resourceId: deployment.id, event: 'app-deploy', ...(waiting ? { waiting } : {}) }
+  }
+
+  planDeploy(config: Record<string, unknown>, userId: string): Promise<DeployPlan> {
+    return planAppDeploy(this.appDeployDeps(), deployRequestOf(config), userId)
   }
 
   appDeployDeps(): AppDeployDeps {

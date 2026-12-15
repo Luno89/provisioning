@@ -41,7 +41,6 @@ export const VLLM_DEFAULT_MODEL = 'meta-llama/Llama-3.2-3B-Instruct';
 
 export const TABBYAPI_DEFAULT_MODEL = 'turboderp/Qwen3.6-27B-exl3';
 export const TABBYAPI_DEFAULT_CACHE_MODE: 'FP16' | 'Q8' | 'Q6' | 'Q4' = 'Q8';
-export const TABBYAPI_DEFAULT_MAX_SEQ_LEN = 32768;
 export const TABBYAPI_DEFAULT_REASONING = true;
 export const TABBYAPI_DEFAULT_TOOL_FORMAT = 'qwen3_coder';
 export const TABBYAPI_DEFAULT_INLINE_MODEL_LOADING = false;
@@ -96,7 +95,6 @@ export function resolveTabbyDefaults(dep: DeploymentMetadata): DeploymentMetadat
   return Object.assign({}, dep, {
     tabbyModel: dep.tabbyModel || TABBYAPI_DEFAULT_MODEL,
     tabbyCacheMode: dep.tabbyCacheMode || TABBYAPI_DEFAULT_CACHE_MODE,
-    tabbyMaxSeqLen: dep.tabbyMaxSeqLen !== undefined ? dep.tabbyMaxSeqLen : TABBYAPI_DEFAULT_MAX_SEQ_LEN,
     tabbyReasoning: dep.tabbyReasoning !== undefined ? dep.tabbyReasoning : TABBYAPI_DEFAULT_REASONING,
     tabbyToolFormat: dep.tabbyToolFormat || TABBYAPI_DEFAULT_TOOL_FORMAT,
     tabbyInlineModelLoading: dep.tabbyInlineModelLoading !== undefined ? dep.tabbyInlineModelLoading : TABBYAPI_DEFAULT_INLINE_MODEL_LOADING,

@@ -1,11 +1,10 @@
 import { Router, type Request } from 'express';
 import { machineChoice } from '@koala/agent-engine/procedure';
-import { ignore } from '@koala/engine-core/failures';
 import { asyncRoute, at, DependencyDownError, type Database } from '../../platform/index.js';
 import type { CredentialService } from '../../infrastructure/index.js';
 import type { MachineService } from '../../machines/index.js';
 import {
-  getHfModelSize, getHfModelConfig, estimateKvCacheBytes, searchHfModels,
+  getHfModelSize, searchHfModels,
   getExl3ModelCollection, getHfModelBranches, searchVllmModels,
 } from '../../infrastructure/lib/huggingface.js';
 import { cannotChat, type ModelProvider } from '../lib/model-registry.js';
@@ -135,22 +134,7 @@ export function modelsRouter(deps: ModelsRouterDeps): Router {
       const revision = queryText(req, 'revision');
       const user = userOf(req);
       const resolved = await credentialService.resolveCredentials(user.id, 'huggingface');
-      const size = await getHfModelSize(repo, revision, resolved.env.HF_TOKEN);
-
-      const seqLen = queryText(req, 'maxSeqLen');
-      const maxSeqLen = seqLen ? parseInt(seqLen) : undefined;
-      const gpuCount = Math.max(parseInt(queryText(req, 'gpuCount') || '1'), 1);
-      let kvCacheBytesPerGpu: number | undefined;
-      let weightBytesPerGpu: number | undefined;
-      if (maxSeqLen) {
-        const config = await getHfModelConfig(repo, revision, resolved.env.HF_TOKEN).catch(ignore('a model whose config cannot be read is shown without a KV cache estimate'));
-        if (config) {
-          kvCacheBytesPerGpu = estimateKvCacheBytes(config, maxSeqLen, queryText(req, 'cacheMode')) / gpuCount;
-          weightBytesPerGpu = size.totalBytes / gpuCount;
-        }
-      }
-
-      res.json({ ...size, kvCacheBytesPerGpu, weightBytesPerGpu });
+      res.json(await getHfModelSize(repo, revision, resolved.env.HF_TOKEN));
     } catch (err) {
       res.status(failedWith(err)).json({ error: statusOf(err) === 404 ? `Model or revision not found: ${queryText(req, 'repo') ?? ''}@${queryText(req, 'revision') || 'main'}` : messageOf(err) });
     }
