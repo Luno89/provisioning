@@ -174,21 +174,9 @@ export function modelsRoutesBehaviour(make: () => Promise<Database>): void {
       expect(credentials.resolveCredentials).toHaveBeenCalledWith(PERSON.id, 'huggingface');
     });
 
-    it('estimates the cache and weights each card holds for the sequence length and cards asked', async () => {
-      hf.use(
-        http.get('https://huggingface.co/api/models/org/model/tree/dev', () => HttpResponse.json(tree)),
-        http.get('https://huggingface.co/org/model/raw/dev/config.json', () => HttpResponse.json({ num_hidden_layers: 2, hidden_size: 64, num_attention_heads: 1, num_key_value_heads: 1, head_dim: 64 })),
-      );
+    it('gives the download\'s size alone: what fits on the GPUs is the deploy plan\'s to say', async () => {
+      hf.use(http.get('https://huggingface.co/api/models/org/model/tree/dev', () => HttpResponse.json(tree)));
       const answer = await call('/hf-size?repo=org/model&revision=dev&maxSeqLen=1000&gpuCount=2&cacheMode=Q8');
-      expect(answer.data).toMatchObject({ totalBytes: 400, fileCount: 2, kvCacheBytesPerGpu: 2 * 1 * 64 * 1 * 2 * 1000 / 2, weightBytesPerGpu: 200 });
-    });
-
-    it('gives the size without an estimate when the config cannot be read', async () => {
-      hf.use(
-        http.get('https://huggingface.co/api/models/org/model/tree/main', () => HttpResponse.json(tree)),
-        http.get('https://huggingface.co/org/model/raw/main/config.json', () => new HttpResponse(null, { status: 404 })),
-      );
-      const answer = await call('/hf-size?repo=org/model&maxSeqLen=1000');
       expect(answer.data).toEqual({ totalBytes: 400, fileCount: 2 });
     });
 

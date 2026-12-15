@@ -6,6 +6,7 @@ import AppDashboard from './index';
 import * as deploymentsApi from '../../api/deployments';
 import * as modelsApi from '../../../models/api';
 import type { Deployment } from '../../types/deployment';
+import { TOOL_CALL_PARSERS } from '../../../../test/tool-call-parsers';
 
 vi.mock('../../api/deployments', async (importOriginal) => ({
   ...(await importOriginal<typeof deploymentsApi>()),
@@ -20,23 +21,8 @@ vi.mock('../../api/deployments', async (importOriginal) => ({
 }));
 vi.mock('../../../models/api', async (importOriginal) => ({
   ...(await importOriginal<typeof modelsApi>()),
-  useTabbyImageTags: vi.fn(() => ({ options: [], loading: false })),
-  useToolCallParsers: vi.fn(() => ({ data: TOOL_CALL_PARSERS, isError: false })),
-  useToolCallParserPick: vi.fn((model: string) => ({ data: PICKS[model], isFetching: false, error: null })),
+  ...(await import('../../../../test/tool-call-parsers')).modelServerHooks(),
 }));
-
-const TOOL_CALL_PARSERS = [
-  { parser: 'hermes', label: 'Hermes, Qwen 2.5, QwQ, Qwen 3' },
-  { parser: 'mistral', label: 'Mistral' },
-  { parser: 'pythonic', label: 'Pythonic (Llama 3.2 small, ToolACE)' },
-];
-
-const PICKS: Record<string, modelsApi.ToolCallParserPick> = {
-  'Qwen/Qwen2.5-0.5B-Instruct': { parser: 'hermes', from: 'template' },
-  'Qwen/Qwen3-8B': { parser: 'hermes', from: 'template' },
-  'mistralai/Mistral-7B-Instruct-v0.3': { parser: 'mistral', from: 'template' },
-  'someone/their-own-model': { problem: 'someone/their-own-model\'s chat template has no tool call format Koala knows: pick a parser, or turn tool calling off' },
-};
 
 const useHelmStatus = vi.mocked(deploymentsApi.useHelmStatus);
 const useDiagnostics = vi.mocked(deploymentsApi.useDiagnostics);

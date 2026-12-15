@@ -183,6 +183,13 @@ describe('what TabbyAPI\'s memory plan rests on', () => {
     expect(app?.[1]?.env).toMatchObject({ TABBYAPI_MEMORY_LIMIT: '48G', TABBYAPI_SHM_SIZE: '16Gi' });
   });
 
+  it('stops, saying how to get one, when it is given no context length to plan its memory for', async () => {
+    huggingFace.use(http.get(MODEL_TREE, () => HttpResponse.json([{ type: 'file', path: 'model.safetensors', size: 4e9 }])));
+    const { tabbyMaxSeqLen: _none, ...unplanned } = tabby();
+    await expect(DeployAppActivity(unplanned, steps())).rejects.toThrow('TabbyAPI was given no context length: deploy it again, and Koala plans the largest that fits its GPUs');
+    expect(infra.deploy.mock.calls.map(([stack]) => stack)).not.toContain('app-desk-d1');
+  });
+
   it('stops, saying so, when it is given no model to serve', async () => {
     await expect(DeployAppActivity(deploy({ appType: 'tabbyapi', tabbyGpuCount: 1 }), steps())).rejects.toThrow('TabbyAPI was given no model to serve');
     expect(infra.deploy.mock.calls.map(([stack]) => stack)).not.toContain('app-desk-d1');

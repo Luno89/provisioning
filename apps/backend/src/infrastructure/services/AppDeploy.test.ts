@@ -1,15 +1,29 @@
 import { workFor } from '@koala/engine-core/work-for';
 import type { WorkflowClient } from '@temporalio/client';
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 import { encryptValue, type ClusterMetadata, type DeploymentMetadata, type PipelineRunMetadata, type ProjectMetadata } from '../../platform/index.js';
 import { memoryDatabase } from '../../platform/testing/memory-database.js';
 import { CapacityError } from '../lib/cluster-capacity.js';
-import { deployProjectBuild, startAppDeploy, type AppDeployDeps } from './AppDeploy.js';
+import { deployProjectBuild, planAppDeploy, startAppDeploy, type AppDeployDeps } from './AppDeploy.js';
 import { appDeployDepsFor } from '../testing/app-deploy-deps.js';
 import { ClusterUnreachable, type ClusterAccess } from './ClusterAccess.js';
 import { TABBYAPI_IMAGE, VLLM_IMAGE } from '../lib/model-images.js';
 import type { ToolCallParsers } from '../../models/index.js';
+import { http, HttpResponse, interceptHttp } from '@koala/engine-core/testing/http';
+import { huggingFaceServing, LLAMA_3_2_3B_INSTRUCT, QWEN3_8_27B_MXFP4, servedAs } from '../testing/hugging-face-models.js';
+import { TABBYAPI_DEFAULT_MODEL } from '../lib/app-env.js';
+
+const huggingFace = interceptHttp();
+beforeEach(() => {
+  huggingFace.use(...huggingFaceServing(
+    LLAMA_3_2_3B_INSTRUCT,
+    QWEN3_8_27B_MXFP4,
+    servedAs(QWEN3_8_27B_MXFP4, TABBYAPI_DEFAULT_MODEL),
+    servedAs(LLAMA_3_2_3B_INSTRUCT, 'Qwen/Qwen2.5-0.5B-Instruct'),
+    servedAs(LLAMA_3_2_3B_INSTRUCT, 'someone/their-own-model'),
+  ));
+});
 
 const KEY = 'test-key-that-is-at-least-32-characters-long';
 const CLUSTER: ClusterMetadata = { id: 'c1', name: 'shared', machineId: 'shared', status: 'healthy', capacity: { cpuCores: 16, ramGb: 64 }, gpus: [{ vendor: 'nvidia', model: 'NVIDIA GeForce RTX 3090', memoryMiB: 24576, resource: 'nvidia.com/gpu', count: 2, runtime: true }], gpuProblems: [] };
@@ -232,6 +246,100 @@ describe('a deploy that asks for GPUs', () => {
     const { deps: d, db } = await deps();
     await expect(startAppDeploy(d, { name: 'shop', clusterId: 'c1' }, 'ann')).rejects.toThrow('a new app needs its type: say which app to deploy');
     expect(await db.infrastructure.getDeployments()).toEqual([]);
+  });
+});
+
+describe('a model app\'s context, planned for the GPUs it is given', () => {
+  const r9700 = { vendor: 'amd' as const, model: 'AMD Radeon AI PRO R9700', memoryMiB: 32624, resource: 'amd.com/gpu-ai-pro-r9700', count: 1, runtime: true };
+  const owners = { ...CLUSTER, gpus: [r9700], gpuProblems: [] };
+  const qwen = { name: 'qwen', clusterId: 'c1', appType: 'vllm', vllmGpuCount: 1, vllmModel: QWEN3_8_27B_MXFP4.repo };
+
+  it('gives vLLM the largest context that fits beside the weights, not the model\'s own 262144 that ran out of GPU memory', async () => {
+    const { deps: d, started, db } = await deps(owners);
+    await startAppDeploy(d, qwen, 'ann');
+    expect(started()[0]?.args).toMatchObject({ vllmMaxModelLen: 101376 });
+    expect((await db.infrastructure.getDeployments())[0]).toMatchObject({ vllmMaxModelLen: 101376 });
+  });
+
+  it('gives TabbyAPI the largest context its cache holds, up to the model\'s own maximum', async () => {
+    const { deps: d, started } = await deps({ ...CLUSTER, gpus: [{ vendor: 'nvidia', model: 'NVIDIA GeForce RTX 5090', memoryMiB: 32607, resource: 'nvidia.com/gpu', count: 1, runtime: true }], gpuProblems: [] });
+    await startAppDeploy(d, { name: 'tabby', clusterId: 'c1', appType: 'tabbyapi', tabbyGpuCount: 1, tabbyModel: QWEN3_8_27B_MXFP4.repo, tabbyCacheMode: 'FP16' }, 'ann');
+    expect(started()[0]?.args).toMatchObject({ tabbyMaxSeqLen: 190 * 1024, tabbyCacheMode: 'FP16' });
+  });
+
+  it('keeps a context the person typed that fits', async () => {
+    const { deps: d, started } = await deps(owners);
+    await startAppDeploy(d, { ...qwen, vllmMaxModelLen: 32768 }, 'ann');
+    expect(started()[0]?.args).toMatchObject({ vllmMaxModelLen: 32768 });
+  });
+
+  it('refuses a context the person typed above what fits, with why, before anything is recorded or started', async () => {
+    const { deps: d, db, workflow } = await deps(owners);
+    await expect(startAppDeploy(d, { ...qwen, vllmMaxModelLen: 262144 }, 'ann')).rejects.toThrow(new CapacityError('You asked for 262144 tokens of context, and at most 101376 fit. 99k tokens of context fit: on 1 × AMD Radeon AI PRO R9700 with 31.9 GiB, vLLM may use 28.7 GiB (90%), and 18.4 GiB of weights and the 4.0 GiB vLLM keeps for itself leave 6.2 GiB for its 16-bit cache, 64 KiB a token.'));
+    expect(workflow.start).not.toHaveBeenCalled();
+    expect(await db.infrastructure.getDeployments()).toEqual([]);
+  });
+
+  it('refuses a model whose weights do not fit the GPUs before anything is deployed', async () => {
+    const { deps: d, db, workflow } = await deps({ ...CLUSTER, gpus: [{ vendor: 'nvidia', model: 'NVIDIA GeForce RTX 4080', memoryMiB: 16384, resource: 'nvidia.com/gpu', count: 1, runtime: true }], gpuProblems: [] });
+    await expect(startAppDeploy(d, { ...qwen, vllmGpuVendor: 'nvidia' }, 'ann')).rejects.toThrow(/^The model does not fit: on 1 × NVIDIA GeForce RTX 4080 with 16\.0 GiB, vLLM may use 14\.4 GiB \(90%\)/);
+    expect(workflow.start).not.toHaveBeenCalled();
+    expect(await db.infrastructure.getDeployments()).toEqual([]);
+  });
+
+  it('says Hugging Face could not be read, and deploys nothing on a guess', async () => {
+    const { deps: d, workflow } = await deps(owners);
+    huggingFace.use(http.get(`https://huggingface.co/${QWEN3_8_27B_MXFP4.repo}/raw/:revision/config.json`, () => new HttpResponse(null, { status: 401 })));
+    await expect(startAppDeploy(d, qwen, 'ann')).rejects.toThrow(/^Koala could not read amd\/Qwen3\.8-27B-Quark-AWQ-MXFP4 from Hugging Face to plan its context: /);
+    expect(workflow.start).not.toHaveBeenCalled();
+  });
+
+  it('says what the model\'s config is missing rather than planning from a guess', async () => {
+    const { deps: d, workflow } = await deps(owners);
+    huggingFace.use(http.get(`https://huggingface.co/${QWEN3_8_27B_MXFP4.repo}/raw/:revision/config.json`, () => HttpResponse.json({ num_hidden_layers: 4, num_attention_heads: 4, head_dim: 64 })));
+    await expect(startAppDeploy(d, qwen, 'ann')).rejects.toThrow(new CapacityError('Koala cannot plan amd/Qwen3.8-27B-Quark-AWQ-MXFP4\'s context: its config.json says no max_position_embeddings.'));
+    expect(workflow.start).not.toHaveBeenCalled();
+  });
+});
+
+describe('the plan the deploy wizard shows before anything is deployed', () => {
+  const r9700 = { vendor: 'amd' as const, model: 'AMD Radeon AI PRO R9700', memoryMiB: 32624, resource: 'amd.com/gpu-ai-pro-r9700', count: 1, runtime: true };
+  const owners = { ...CLUSTER, gpus: [r9700], gpuProblems: [] };
+
+  it('gives the largest context that fits and why, recording and starting nothing', async () => {
+    const { deps: d, db, workflow } = await deps(owners);
+    expect(await planAppDeploy(d, { clusterId: 'c1', appType: 'vllm', vllmGpuCount: 1, vllmModel: QWEN3_8_27B_MXFP4.repo }, 'ann')).toEqual({
+      context: { fits: true, maxContext: 101376, reason: '99k tokens of context fit: on 1 × AMD Radeon AI PRO R9700 with 31.9 GiB, vLLM may use 28.7 GiB (90%), and 18.4 GiB of weights and the 4.0 GiB vLLM keeps for itself leave 6.2 GiB for its 16-bit cache, 64 KiB a token.' },
+    });
+    expect(workflow.start).not.toHaveBeenCalled();
+    expect(await db.infrastructure.getDeployments()).toEqual([]);
+  });
+
+  it('plans TabbyAPI with the cache it would deploy with when none is picked', async () => {
+    const { deps: d } = await deps();
+    const plan = await planAppDeploy(d, { clusterId: 'c1', appType: 'tabbyapi', tabbyGpuCount: 1 }, 'ann');
+    expect(plan.context).toMatchObject({ fits: true, reason: expect.stringContaining('for its 8-bit cache') as unknown });
+  });
+
+  it('reads the model with the token the person saved, as the deploy would', async () => {
+    const { deps: d, db } = await deps(owners);
+    await db.accounts.saveUser({ id: 'ann', email: 'a@b.c', twoFactorEnabled: false, emailVerified: true, createdAt: 'x', credentials: { huggingface: { hfToken: encryptValue('hf_mine', KEY) } } } as never);
+    const tokens: (string | null)[] = [];
+    huggingFace.events.on('request:start', ({ request }) => { tokens.push(request.headers.get('authorization')); });
+    await planAppDeploy(d, { clusterId: 'c1', appType: 'vllm', vllmGpuCount: 1, vllmModel: QWEN3_8_27B_MXFP4.repo }, 'ann');
+    huggingFace.events.removeAllListeners();
+    expect(tokens).toEqual(['Bearer hf_mine', 'Bearer hf_mine']);
+  });
+
+  it('says why the GPUs asked for cannot be given, as the deploy would refuse', async () => {
+    const { deps: d } = await deps(owners);
+    expect(await planAppDeploy(d, { clusterId: 'c1', appType: 'vllm', vllmGpuCount: 2, vllmModel: QWEN3_8_27B_MXFP4.repo }, 'ann'))
+      .toEqual({ context: { fits: false, reason: 'This app asks for 2 AMD GPUs, and shared has 1 AMD GPU. Ask for 1 or fewer.' } });
+  });
+
+  it('has nothing to plan for an app that serves no model', async () => {
+    const { deps: d } = await deps();
+    expect(await planAppDeploy(d, { clusterId: 'c1', appType: 'wordpress' }, 'ann')).toEqual({});
   });
 });
 

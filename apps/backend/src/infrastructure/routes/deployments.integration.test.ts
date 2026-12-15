@@ -158,7 +158,7 @@ describe('the four routes that lived 3,900 lines away', () => {
 describe('a TabbyAPI deployment\'s resource plan', () => {
   const tabby = () => {
     const svc = services();
-    svc.appService.getById = vi.fn(async () => deployment({ appType: 'tabbyapi', tabbyModel: 'org/model' }));
+    svc.appService.getById = vi.fn(async () => deployment({ appType: 'tabbyapi', tabbyModel: 'org/model', tabbyMaxSeqLen: 32768 }));
     return svc;
   };
 

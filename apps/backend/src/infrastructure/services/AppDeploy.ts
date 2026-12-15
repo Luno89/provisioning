@@ -10,6 +10,8 @@ import {
 } from '../../platform/index.js';
 import { CapacityError, checkCapacity } from '../lib/cluster-capacity.js';
 import { gpuAskOf, gpuDeployRefusal } from '../lib/cluster-gpus.js';
+import { contextFitOf, planContext } from './context-plan.js';
+import type { ContextFit } from '../lib/context-fit.js';
 import type { HandOver } from '../lib/cluster-places.js';
 import { withSettingDefaults } from './app-job-args.js';
 import { definedFields, DeployRequestProblem, requestedSettingsOf, type DeployRequest } from '../lib/deploy-request.js';
@@ -99,12 +101,7 @@ export async function startAppDeploy(deps: AppDeployDeps, config: DeployRequest,
     }
     if (config.gitappEnv) dep.gitappEnv = config.gitappEnv
 
-    const servesModel = (type: string | undefined) => type === 'vllm' || type === 'tabbyapi'
-    if (!dep.vllmHfToken && !dep.tabbyHfToken && userId && (servesModel(dep.appType) || servesModel(config.appType))) {
-      const token = savedHuggingFaceToken((await deps.db.accounts.getUserById(userId))?.credentials, deps.masterKey)
-      if (token && dep.appType === 'tabbyapi') dep.tabbyHfToken = token
-      else if (token) dep.vllmHfToken = token
-    }
+    await giveSavedToken(deps, dep, userId, servesModel(dep.appType) || servesModel(config.appType))
 
   const targetCluster = await deps.clusterById(dep.clusterId)
   if (!dep.appType) throw new CapacityError(`${dep.name} has no app type recorded, so it cannot be deployed again: remove it and deploy it anew`)
@@ -116,6 +113,7 @@ export async function startAppDeploy(deps: AppDeployDeps, config: DeployRequest,
     if ('refused' in decided) throw new CapacityError(decided.refused)
     if (dep.appType === 'vllm') dep.vllmGpuVendor = decided.vendor
     dep.gpuResource = decided.resource
+    await planContext(dep as DeploymentMetadata, targetCluster, decided.resource)
   }
   if (dep.appType === 'vllm') {
     const tools = await deps.toolCalling.decide(dep, { newApp, ownerId: userId ?? dep.ownerId })
@@ -126,6 +124,37 @@ export async function startAppDeploy(deps: AppDeployDeps, config: DeployRequest,
   dep.deploymentId = deploymentIdFor(dep.deploymentId, dep.id || dep.name)
   const outcome = await deps.jobs.ask({ ...(dep as DeploymentMetadata), id: dep.id || dep.name }, 'app-deploy', { handed })
   return startedDeployOf(outcome)
+}
+
+const servesModel = (type: string | undefined) => type === 'vllm' || type === 'tabbyapi'
+
+async function giveSavedToken(deps: Pick<AppDeployDeps, 'db' | 'masterKey'>, dep: Partial<DeploymentMetadata>, userId: string | undefined, modelApp: boolean): Promise<void> {
+  if (dep.vllmHfToken || dep.tabbyHfToken || !userId || !modelApp) return
+  const token = savedHuggingFaceToken((await deps.db.accounts.getUserById(userId))?.credentials, deps.masterKey)
+  if (token && dep.appType === 'tabbyapi') dep.tabbyHfToken = token
+  else if (token) dep.vllmHfToken = token
+}
+
+export interface DeployPlan {
+  context?: ContextFit | undefined
+}
+
+export async function planAppDeploy(deps: Pick<AppDeployDeps, 'db' | 'masterKey' | 'clusterById'>, config: DeployRequest, userId: string): Promise<DeployPlan> {
+  if (!config.appType || !servesModel(config.appType)) return {}
+  if (!config.clusterId) throw new DeployRequestProblem('a plan needs the cluster the app would deploy to')
+  const cluster = await deps.clusterById(config.clusterId)
+  if (!cluster) throw new CapacityError(`the cluster ${config.clusterId} is not known here`)
+  const dep = resolveTabbyDefaults(resolveVllmDefaults({
+    id: 'plan', name: config.name ?? config.appType, clusterId: cluster.id, strategy: 'native', status: 'deploying', appType: config.appType,
+    ...definedFields({ ...requestedSettingsOf(config), vllmHfToken: config.vllmHfToken?.trim(), tabbyHfToken: config.tabbyHfToken?.trim() }),
+  }))
+  await giveSavedToken(deps, dep, userId, true)
+  const gpus = gpuAskOf(config.appType, dep as Record<string, unknown>)
+  if (!gpus) return {}
+  if ('problem' in gpus) return { context: { fits: false, reason: gpus.problem } }
+  const decided = gpuDeployRefusal(cluster, gpus)
+  if ('refused' in decided) return { context: { fits: false, reason: decided.refused } }
+  return { context: await contextFitOf(dep, cluster, decided.resource) }
 }
 
 function joinedDeployOf(dep: DeploymentMetadata, config: DeployRequest): StartedDeploy | undefined {

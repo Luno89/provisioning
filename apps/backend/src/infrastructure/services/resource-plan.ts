@@ -1,5 +1,4 @@
 import { failureOf, type ClusterMetadata, type DeploymentMetadata } from '../../platform/index.js';
-import { TABBYAPI_DEFAULT_MAX_SEQ_LEN } from '../lib/app-env.js';
 import { planHostMemory, unsizedModel } from '../lib/host-memory-plan.js';
 
 export interface ResourcePlanDeps {
@@ -14,6 +13,8 @@ export type ResourcePlan =
 
 export async function resourcePlanOf(dep: DeploymentMetadata, deps: ResourcePlanDeps): Promise<ResourcePlan> {
   if (dep.appType !== 'tabbyapi' || !dep.tabbyModel) return { applicable: false };
+  const maxSeqLen = dep.tabbyMaxSeqLen;
+  if (maxSeqLen === undefined) return { applicable: true, unsized: `${dep.name} has no context length recorded, so the memory it needs cannot be sized: deploy it again, and Koala plans the largest that fits its GPUs.` };
 
   let modelBytes: number;
   try {
@@ -31,7 +32,7 @@ export async function resourcePlanOf(dep: DeploymentMetadata, deps: ResourcePlan
   const plan = planHostMemory({
     modelBytes,
     gpuCount: Number(dep.tabbyGpuCount) || 1,
-    maxSeqLen: Number(dep.tabbyMaxSeqLen) || TABBYAPI_DEFAULT_MAX_SEQ_LEN,
+    maxSeqLen,
     inlineModelLoading: dep.tabbyInlineModelLoading === true,
     allocatableBytes,
   });

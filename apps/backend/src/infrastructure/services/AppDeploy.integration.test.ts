@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { testDatabase } from '../../platform/lib/test-database.js';
 import type { ClusterMetadata } from '../../platform/lib/types.js';
 import { encryptValue } from '../../platform/lib/crypto.js';
@@ -8,8 +8,21 @@ import { testClusterAccess } from '../testing/cluster-access.js';
 import { chatTemplatesOverHttp, seedToolCallParsers, ToolCallParsers } from '../../models/index.js';
 import { startHuggingFaceStandIn, type HuggingFaceStandIn } from '../../models/testing/hugging-face-stand-in.js';
 import { savedHuggingFaceTokenOf } from './hugging-face-token.js';
+import { http, interceptHttp, passthrough } from '@koala/engine-core/testing/http';
+import { huggingFaceServing, LLAMA_3_2_3B_INSTRUCT, QWEN3_8_27B_MXFP4, servedAs } from '../testing/hugging-face-models.js';
+import { TABBYAPI_DEFAULT_MODEL } from '../lib/app-env.js';
 
 const KEY = 'test-key-that-is-at-least-32-characters-long';
+
+const huggingFace = interceptHttp();
+beforeEach(() => {
+  huggingFace.use(...huggingFaceServing(
+    LLAMA_3_2_3B_INSTRUCT,
+    servedAs(QWEN3_8_27B_MXFP4, TABBYAPI_DEFAULT_MODEL),
+    servedAs(LLAMA_3_2_3B_INSTRUCT, 'Qwen/Qwen3-8B'),
+    servedAs(LLAMA_3_2_3B_INSTRUCT, 'someone/their-own-model'),
+  ), http.all(/^http:\/\/127\.0\.0\.1:\d+\//, () => passthrough()));
+});
 
 let hf: HuggingFaceStandIn;
 beforeAll(async () => {

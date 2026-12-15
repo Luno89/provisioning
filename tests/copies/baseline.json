@@ -469,8 +469,6 @@
  "tests apps/frontend/src/features/engine/components/Studio/McpServerExplorer.test.tsx <-> apps/frontend/src/features/engine/components/Studio/ToolExplorer.test.tsx #c7aca1823267": 1,
  "tests apps/frontend/src/features/engine/components/Studio/ProcedureExplorer.test.tsx <-> apps/frontend/src/features/projects/components/TreeTypes/index.test.tsx #96a554886051": 1,
  "tests apps/frontend/src/features/engine/components/Studio/ToolExplorer.test.tsx <-> apps/frontend/src/features/projects/components/TreeTypes/index.test.tsx #c9199a802742": 1,
- "tests apps/frontend/src/features/infrastructure/components/AppDashboard/index.test.tsx <-> apps/frontend/src/features/infrastructure/components/AppDeployWizard/index.test.tsx #079b7ca249e7": 1,
- "tests apps/frontend/src/features/infrastructure/components/AppDashboard/index.test.tsx <-> apps/frontend/src/features/infrastructure/components/AppDeployWizard/index.test.tsx #71f208277e59": 1,
  "tests apps/frontend/src/features/infrastructure/components/HostKoala.test.tsx <-> apps/frontend/src/features/infrastructure/components/HostKoala.test.tsx #8cfdc936a444": 1,
  "tests apps/frontend/src/features/instances/components/DependenciesSection.test.tsx <-> apps/frontend/src/features/instances/components/RootAdmin.test.tsx #47516eeb3d88": 1,
  "tests apps/frontend/src/features/machines/components/AccountMachines.test.tsx <-> apps/frontend/src/features/machines/components/AccountMachines.test.tsx #e6f87116b96f": 1,

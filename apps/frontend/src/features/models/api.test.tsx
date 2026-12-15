@@ -35,10 +35,10 @@ describe('what the model wizard asks the backend', () => {
     expect(asked[0]).toEqual({ path: '/registry/tags', params: { repo: 'vllm/vllm-openai', page: 2, pageSize: 30, sort: 'newest' } })
   })
 
-  it('asks for a model\'s size and leaves out the revision and length the person left empty', async () => {
-    renderHook(() => useHfModelSize({ repo: 'Qwen/Qwen2.5-0.5B-Instruct', revision: '', maxSeqLen: '', cacheMode: 'FP16', gpuCount: '1' }, true), { wrapper })
+  it('asks for a model\'s size and leaves out the revision the person left empty', async () => {
+    renderHook(() => useHfModelSize({ repo: 'Qwen/Qwen2.5-0.5B-Instruct', revision: '' }, true), { wrapper })
     await askedFor(1)
-    expect(asked[0]).toEqual({ path: '/models/hf-size', params: { repo: 'Qwen/Qwen2.5-0.5B-Instruct', revision: undefined, maxSeqLen: undefined, cacheMode: 'FP16', gpuCount: '1' } })
+    expect(asked[0]).toEqual({ path: '/models/hf-size', params: { repo: 'Qwen/Qwen2.5-0.5B-Instruct', revision: undefined } })
   })
 
   it('asks for TabbyAPI\'s published tags and the ones this machine holds', async () => {

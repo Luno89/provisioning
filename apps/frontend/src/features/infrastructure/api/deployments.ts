@@ -13,6 +13,7 @@ export const deploymentKeys = {
   oauthClients: (id?: string) => ['app-oauth-clients', id] as const,
   modules: (appType?: string) => ['modules', appType] as const,
   resourcePlan: (id?: string) => ['resource-plan', id] as const,
+  plan: (body: Record<string, unknown>) => ['deploy-plan', body] as const,
   logs: (type?: string, id?: string) => ['logs', type, id] as const,
   catalogue: () => [...deploymentKeys.all, 'catalogue'] as const,
 }
@@ -151,6 +152,25 @@ export function useInitialLogs(
 
 export const deployApp = <T,>(body: unknown): Promise<T> =>
   api.post<T>('/deployments', body).then((r) => r.data)
+
+/** ── DUPLICATED, KNOWINGLY ── `DeployPlan` in apps/backend/src/infrastructure/services/AppDeploy.ts and `ContextFit` in apps/backend/src/infrastructure/lib/context-fit.ts are the authority. */
+export type ContextFit = { fits: true; maxContext: number; reason: string } | { fits: false; reason: string }
+
+export interface DeployPlan {
+  context?: ContextFit | undefined
+}
+
+export const planDeploy = (body: unknown): Promise<DeployPlan> =>
+  api.post<DeployPlan>('/deployments/plan', body).then((r) => r.data)
+
+export function useDeployPlan(body: Record<string, unknown>, enabled: boolean) {
+  return useQuery({
+    queryKey: deploymentKeys.plan(body),
+    queryFn: () => planDeploy(body),
+    enabled,
+    retry: false,
+  })
+}
 
 export const destroyResource = (id: string): Promise<void> =>
   api.delete(`/deployments/${id}`).then(() => undefined)

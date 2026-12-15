@@ -6,8 +6,6 @@ import { tabbyImageOptions } from './lib/tabby-image-tags'
 export interface HfModelSize {
   totalBytes: number
   fileCount: number
-  kvCacheBytesPerGpu?: number | undefined
-  weightBytesPerGpu?: number | undefined
 }
 
 export interface ModelSearchResult {
@@ -68,19 +66,13 @@ export function useImageTags(repo: string, enabled: boolean, query: TagQuery = {
 }
 
 export function useHfModelSize(
-  params: { repo: string; revision?: string; maxSeqLen?: string; cacheMode?: string; gpuCount?: string },
+  params: { repo: string; revision?: string },
   enabled: boolean,
 ) {
   return useQuery({
     queryKey: modelKeys.hfSize(params),
     queryFn: () => api.get<HfModelSize>('/models/hf-size', {
-      params: {
-        repo: params.repo,
-        revision: params.revision || undefined,
-        maxSeqLen: params.maxSeqLen || undefined,
-        cacheMode: params.cacheMode,
-        gpuCount: params.gpuCount,
-      },
+      params: { repo: params.repo, revision: params.revision || undefined },
     }).then((r) => r.data),
     enabled: enabled && !!params.repo,
     retry: false,
