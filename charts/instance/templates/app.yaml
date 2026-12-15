@@ -33,9 +33,6 @@ spec:
       {{- if $.Values.dev.coverage }}
       hostPID: true
       {{- end }}
-      {{- with $.Values.hostAliases }}
-      hostAliases: {{- toYaml . | nindent 8 }}
-      {{- end }}
       {{- if eq $process "backend" }}
       terminationGracePeriodSeconds: {{ $.Values.backend.terminationGraceSeconds }}
       {{- end }}

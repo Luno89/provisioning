@@ -24,12 +24,12 @@ describe('dev, run as production runs on this computer', () => {
     expect(Object.keys(plan.rootEnv)).not.toContain('INSTANCE_ID');
   });
 
-  it('puts the developer\'s Koala on this computer as anyone\'s, its pods running the checkout under a watcher and reaching root on this computer', () => {
+  it('puts the developer\'s Koala on this computer as anyone\'s, its pods running the checkout under a watcher, and every pod on the cluster, apps included, reaching root on this computer by its name', () => {
     const values = devKoalaValues('/home/me/provisioning', 'http://dev.localhost:5173');
     expect(values).toContain('publicUrl: "http://dev.localhost:5173"');
     expect(values).toContain('  source: "/home/me/provisioning"');
-    expect(values).toContain(`  - ip: "${DEV.podGateway}"`);
-    expect(values).toContain('      - "koala.localhost"');
+    expect(values).toContain(['clusterHosts:', `  - ip: "${DEV.podGateway}"`, '    hostnames:', '      - "koala.localhost"'].join('\n'));
+    expect(values).not.toContain('hostAliases');
     expect(values).toContain('  pullPolicy: Always');
   });
 

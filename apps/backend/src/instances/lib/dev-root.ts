@@ -80,7 +80,7 @@ export function devKoalaValues(checkout: string, instanceUrl: string): string {
     '  pullPolicy: Always',
     'dev:',
     `  source: "${checkout}"`,
-    'hostAliases:',
+    'clusterHosts:',
     `  - ip: "${DEV.podGateway}"`,
     '    hostnames:',
     `      - "${DEV.rootHost}.localhost"`,

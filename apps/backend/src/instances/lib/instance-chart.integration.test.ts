@@ -311,12 +311,26 @@ describe('the instance chart', () => {
       expect(JSON.stringify(podOf(find(render(), 'Deployment', `luno-${process}`)))).not.toContain('DEV_WATCH');
       expect(JSON.stringify(podOf(find(render(), 'Deployment', `luno-${process}`)))).not.toContain('DEV_STACK');
     }
-    const aliased = render(['hostAliases[0].ip=10.42.0.1', 'hostAliases[0].hostnames[0]=koala.localhost', 'instance.registrationCode=code-from-root']);
-    const koalas = ['luno-backend', 'luno-worker-engine', 'luno-worker-cluster', 'luno-worker-host'];
-    const pods = aliased.filter((doc) => doc.kind === 'Job' || doc.kind === 'CronJob' || (doc.kind === 'Deployment' && koalas.includes(doc.metadata.name)));
-    expect(pods.map((doc) => doc.kind)).toEqual(expect.arrayContaining(['Deployment', 'Job', 'CronJob']));
-    for (const doc of pods) expect(podOf(doc).hostAliases, `${doc.kind} ${doc.metadata.name}`).toEqual([{ ip: '10.42.0.1', hostnames: ['koala.localhost'] }]);
     expect(podOf(find(render(['dev.source=/home/me/koala-src']), 'Job', 'luno-seed-1')).volumes).toContainEqual({ name: 'source', hostPath: { path: '/home/me/koala-src', type: 'Directory' } });
+  });
+
+  it('lets every pod on the machine\'s cluster resolve the names dev gives it, apps included, through the cluster\'s own DNS and never a pod\'s own alias', () => {
+    const named = render(['clusterHosts[0].ip=10.42.0.1', 'clusterHosts[0].hostnames[0]=koala.localhost', 'clusterHosts[0].hostnames[1]=mail.koala.localhost', 'hostAliases[0].ip=10.42.0.1', 'hostAliases[0].hostnames[0]=koala.localhost', 'instance.registrationCode=code-from-root']);
+    const dns = find(named, 'ConfigMap', 'coredns-custom');
+    expect(dns.metadata).toMatchObject({ namespace: 'kube-system' });
+    expect(dns.data?.['koala-hosts.server']).toBe([
+      'koala.localhost:53 mail.koala.localhost:53 {',
+      '  hosts {',
+      '    10.42.0.1 koala.localhost',
+      '    10.42.0.1 mail.koala.localhost',
+      '  }',
+      '}',
+      '',
+    ].join('\n'));
+    const pods = named.filter((doc) => doc.spec?.template ?? doc.spec?.jobTemplate);
+    expect(pods.length).toBeGreaterThan(4);
+    for (const doc of pods) expect(podOf(doc).hostAliases, `${doc.kind} ${doc.metadata.name}`).toBeUndefined();
+    expect(render().filter((doc) => doc.metadata.name === 'coredns-custom')).toEqual([]);
   });
 
   it('measures what Koala\'s own processes run only when dev asks it to, into the host\'s folder at its own path and under the host\'s pids, and refuses it for anything but a dev checkout', async () => {
