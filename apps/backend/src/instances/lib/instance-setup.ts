@@ -60,8 +60,6 @@ export const pastRevision = (followed: InstanceSetup, report: ProvisionReport): 
 
 export const SETUP_AGAIN_PATH = '/api/instances/setup-again';
 
-export const setUpAgainPath = (instanceId: string): string => `/api/instances/${encodeURIComponent(instanceId)}/setup-again`;
-
 export interface SetupAsked {
   revision: number;
   run: string;

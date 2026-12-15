@@ -20,7 +20,7 @@ import { quietAccountSides } from '../machines/testing/wiring-world.js';
 import { machineClientsAt } from '../instances/testing/registration-code.js';
 import { hashMachineCode } from '../machines/lib/machines.js';
 import { DEV } from '../instances/index.js';
-import { PROVISION_DONE_STAGE, PROVISION_DONE_TITLE, SETUP_AGAIN_ASKED, type ProvisionReport } from '@koala/engine-core/koala-install';
+import { PROVISION_DONE_STAGE, PROVISION_DONE_TITLE, type ProvisionReport } from '@koala/engine-core/koala-install';
 
 interface Root {
   rootApi: string;
@@ -130,65 +130,34 @@ describe('dev finding this computer\'s Koala stopped setting itself up', () => {
   };
   const gitea = { stage: 'gitea', title: 'Gitea, your repositories and images' };
 
-  it('asks root to set it up again from where it stopped, and follows the new attempt until it is ready', async () => {
+  it('stops with root\'s reason when it finds the setup already stopped, asking root for nothing', async () => {
     const root = await rootWithAJoinedKoala();
     await root.setup({ revision: 2, run: 'run-a', progress: { ...gitea, state: 'failed', why: 'the volume is full' } });
     const said: string[] = [];
-    const next: ProvisionReport[] = [
-      { revision: 2, run: 'run-b', progress: { ...gitea, state: 'started', line: 'waiting for gitea-0' } },
-      { revision: 2, run: 'run-b', progress: { stage: PROVISION_DONE_STAGE, title: PROVISION_DONE_TITLE, state: 'done' } },
-    ];
-    const pause = reportingEach(root, next);
+    const next: ProvisionReport[] = [{ revision: 2, run: 'run-b', progress: { stage: PROVISION_DONE_STAGE, title: PROVISION_DONE_TITLE, state: 'done' } }];
 
-    await untilKoalaReady('session=dev', { rootApi: root.rootApi, say: (line) => said.push(line), pause });
-
-    expect(root.told).toEqual([[expect.any(String), SETUP_AGAIN_ASKED]]);
-    expect(said).toEqual([
-      'your Koala is failed: Koala on desk stopped setting itself up at Gitea, your repositories and images: the volume is full',
-      'dev asks it to set itself up again from where it stopped',
-      'your Koala is installing: Asking Koala on desk to set itself up again from Gitea, your repositories and images',
-      'your Koala is installing: Koala on desk is setting itself up: Gitea, your repositories and images, waiting for gitea-0',
-      'your Koala is ready: Running t',
-    ]);
+    await expect(untilKoalaReady('session=dev', { rootApi: root.rootApi, say: (line) => said.push(line), pause: reportingEach(root, next) }))
+      .rejects.toThrow('putting Koala on this computer failed: Koala on desk stopped setting itself up at Gitea, your repositories and images: the volume is full');
+    expect(root.told).toEqual([]);
+    expect(said).toEqual(['your Koala is failed: Koala on desk stopped setting itself up at Gitea, your repositories and images: the volume is full']);
   });
 
-  it('stops with root\'s reason when the new attempt stops too, asking only once', async () => {
-    const root = await rootWithAJoinedKoala();
-    await root.setup({ revision: 2, run: 'run-a', progress: { ...gitea, state: 'failed', why: 'the volume is full' } });
-    const next: ProvisionReport[] = [{ revision: 2, run: 'run-b', progress: { ...gitea, state: 'failed', why: 'the volume is still full' } }];
-    const pause = reportingEach(root, next);
-
-    await expect(untilKoalaReady('session=dev', { rootApi: root.rootApi, say: () => undefined, pause }))
-      .rejects.toThrow('putting Koala on this computer failed: Koala on desk stopped setting itself up at Gitea, your repositories and images: the volume is still full');
-    expect(root.told).toHaveLength(1);
-  });
-
-  it('asks again for a later failure of the same revision, and never takes the failure it asked about for the answer', async () => {
+  it('stops with root\'s reason when the setup it follows stops, asking root for nothing', async () => {
     const root = await rootWithAJoinedKoala();
     const monitoring = { stage: 'monitoring', title: 'Monitoring' };
-    await root.setup({ revision: 2, run: 'run-a', progress: { ...gitea, state: 'failed', why: 'the volume is full' } });
-    const first: ProvisionReport[] = [
-      { revision: 2, run: 'run-a', progress: { ...gitea, state: 'failed', why: 'the volume is full' } },
-      { revision: 2, run: 'run-b', progress: { ...gitea, state: 'started', line: 'waiting for gitea-0' } },
-      { revision: 2, run: 'run-b', progress: { ...monitoring, state: 'failed', why: 'prometheus would not start' } },
-    ];
-
-    await expect(untilKoalaReady('session=dev', { rootApi: root.rootApi, say: () => undefined, pause: reportingEach(root, first) }))
-      .rejects.toThrow('putting Koala on this computer failed: Koala on desk stopped setting itself up at Monitoring: prometheus would not start');
-
+    await root.setup({ revision: 2, run: 'run-a', progress: { ...gitea, state: 'started', line: 'waiting for gitea-0' } });
     const said: string[] = [];
-    const second: ProvisionReport[] = [
-      { revision: 2, run: 'run-b', progress: { ...monitoring, state: 'failed', why: 'prometheus would not start' } },
-      { revision: 2, run: 'run-c', progress: { stage: PROVISION_DONE_STAGE, title: PROVISION_DONE_TITLE, state: 'done' } },
+    const next: ProvisionReport[] = [
+      { revision: 2, run: 'run-a', progress: { ...monitoring, state: 'failed', why: 'prometheus would not start' } },
+      { revision: 2, run: 'run-b', progress: { stage: PROVISION_DONE_STAGE, title: PROVISION_DONE_TITLE, state: 'done' } },
     ];
-    await untilKoalaReady('session=dev', { rootApi: root.rootApi, say: (line) => said.push(line), pause: reportingEach(root, second) });
 
-    expect(root.told).toEqual([[expect.any(String), SETUP_AGAIN_ASKED], [expect.any(String), SETUP_AGAIN_ASKED]]);
+    await expect(untilKoalaReady('session=dev', { rootApi: root.rootApi, say: (line) => said.push(line), pause: reportingEach(root, next) }))
+      .rejects.toThrow('putting Koala on this computer failed: Koala on desk stopped setting itself up at Monitoring: prometheus would not start');
+    expect(root.told).toEqual([]);
     expect(said).toEqual([
+      'your Koala is installing: Koala on desk is setting itself up: Gitea, your repositories and images, waiting for gitea-0',
       'your Koala is failed: Koala on desk stopped setting itself up at Monitoring: prometheus would not start',
-      'dev asks it to set itself up again from where it stopped',
-      'your Koala is installing: Asking Koala on desk to set itself up again from Monitoring',
-      'your Koala is ready: Running t',
     ]);
   });
 });
