@@ -1425,18 +1425,30 @@
   {
    "at": "2026-12-15T03:39:35.915Z",
    "why": "this file left 1 program of its own running after its last afterAll, now killed: 4109635 /home/luno/.cache/mongodb-binaries/mongod-x64-nobara-8.0.38 --port 27630 --dbpath /tmp/koala-tests/94d0f02fc661/4100770/mongo-component --replSet rs0 --bind_ip 127.0.0.1 --nounixsocket --wiredTigerCacheSizeGB 0.25 --wiredTigerEngineConfigString file_manager=(close_idle_time=5,close_scan_interval=2)\n    at tests/tiers/own-processes.ts:82:9\n    82| throw new Error(`this file left ${left.length} program${left.length === 1 ? '' : 's'} of its own running after its last afterAll, now killed: ${left.map((program) => `${program.pid} ${program.command}`).join(', ')}`);"
+  },
+  {
+   "at": "2026-12-15T06:35:51.556Z",
+   "why": "the repository's trace graph was not built for this run: the layer's repo-graphs setup (tests/coupling/graph-setup.ts) builds each graph LAYER_GRAPHS names once, before its tests, so no test waits on a build\n    at layerGraphOf (tests/coupling/repo-graph.ts:88:37)\n    88| if (!built?.includes(name)) throw new Error(NO_LAYER_GRAPH(name));"
   }
  ],
  "tests/coupling/ends.component.test.ts": [
   {
    "at": "2026-12-15T03:39:35.915Z",
    "why": "this file left 1 program of its own running after its last afterAll, now killed: 4108771 /home/luno/.cache/mongodb-binaries/mongod-x64-nobara-8.0.38 --port 27630 --dbpath /tmp/koala-tests/94d0f02fc661/4100770/mongo-component --replSet rs0 --bind_ip 127.0.0.1 --nounixsocket --wiredTigerCacheSizeGB 0.25 --wiredTigerEngineConfigString file_manager=(close_idle_time=5,close_scan_interval=2)\n    at tests/tiers/own-processes.ts:82:9\n    82| throw new Error(`this file left ${left.length} program${left.length === 1 ? '' : 's'} of its own running after its last afterAll, now killed: ${left.map((program) => `${program.pid} ${program.command}`).join(', ')}`);"
+  },
+  {
+   "at": "2026-12-15T06:35:51.556Z",
+   "why": ""
   }
  ],
  "tests/coupling/flows.component.test.ts": [
   {
    "at": "2026-12-15T03:39:35.915Z",
    "why": "this file left 1 program of its own running after its last afterAll, now killed: 4105536 /home/luno/.cache/mongodb-binaries/mongod-x64-nobara-8.0.38 --port 27630 --dbpath /tmp/koala-tests/94d0f02fc661/4100770/mongo-component --replSet rs0 --bind_ip 127.0.0.1 --nounixsocket --wiredTigerCacheSizeGB 0.25 --wiredTigerEngineConfigString file_manager=(close_idle_time=5,close_scan_interval=2)\n    at tests/tiers/own-processes.ts:82:9\n    82| throw new Error(`this file left ${left.length} program${left.length === 1 ? '' : 's'} of its own running after its last afterAll, now killed: ${left.map((program) => `${program.pid} ${program.command}`).join(', ')}`);"
+  },
+  {
+   "at": "2026-12-15T06:35:51.556Z",
+   "why": "the repository's flows graph was not built for this run: the layer's repo-graphs setup (tests/coupling/graph-setup.ts) builds each graph LAYER_GRAPHS names once, before its tests, so no test waits on a build\n    at layerGraphOf (tests/coupling/repo-graph.ts:88:37)\n    88| if (!built?.includes(name)) throw new Error(NO_LAYER_GRAPH(name));"
   }
  ],
  "tests/coupling/gather-layer.component.test.ts": [
