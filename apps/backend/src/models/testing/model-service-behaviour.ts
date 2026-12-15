@@ -142,6 +142,14 @@ export function modelServiceBehaviour(make: () => Promise<Database>): void {
       await expect((await build([])).route('u1')).rejects.toThrow('No models available. Deploy a vLLM or TabbyAPI app, or register an OpenAI-compatible endpoint.');
     });
 
+    it('says what to do while a person has no model at all, and nothing once one is deployed or registered', async () => {
+      expect(await (await build([], { defaultModelId: 'machine:d1:claude-code' })).missing('u1')).toBe('No models available. Deploy a vLLM or TabbyAPI app, or register an OpenAI-compatible endpoint.');
+      expect(await (await build(gatewayEndpoints('u1', 1))).missing('u1')).toBeUndefined();
+      await db.models.deleteModelEndpoint('openrouter-0');
+      apps.getAll.mockResolvedValue([deployment()]);
+      expect(await (await build([])).missing('u1')).toBeUndefined();
+    });
+
     it('refuses at routing a model served without the tools every Koala chat sends, saying why, however it was named', async () => {
       apps.getAll.mockResolvedValue([deployment({ vllmToolCallingEnabled: false }), deployment({ id: 'tools-on', name: 'Qwen with tools' })]);
       const reason = 'Qwen cannot run Koala\'s chats. It is served without tool calling, which every Koala chat uses: turn tool calling on in its settings.';

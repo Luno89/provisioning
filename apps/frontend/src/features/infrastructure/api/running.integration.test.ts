@@ -11,6 +11,7 @@ import { RunningService, type RunningView as BackendRunningView } from '../../..
 import { TemporalBridge } from '../../../../../backend/src/infrastructure/services/TemporalBridge'
 import { BenchService, type BenchDeps } from '../../../../../backend/src/checks/services/BenchService'
 import { MemoryKeeperService } from '../../../../../backend/src/memory/services/MemoryKeeperService'
+import { ModelService } from '../../../../../backend/src/models/services/ModelService'
 import type { RunningItem as BackendRunningItem } from '../../../../../backend/src/infrastructure/lib/running'
 import { anyOf } from '../../../../../backend/src/platform/lib/test-matchers'
 import type { TemporalReach, WorkflowSummary as BackendWorkflowSummary } from '../../../../../backend/src/infrastructure/services/TemporalBridge'
@@ -20,12 +21,22 @@ const idleTimers: { ownerId: string; idleMs: number }[] = []
 
 const backend = await startBackend(({ api, db }) => {
   const unreachable = new TemporalBridge(db, testDataDir(), undefined, DATA_KEY)
+  const models = new ModelService(
+    db,
+    { getAll: async (ownerId) => (await db.infrastructure.getDeployments()).filter((deployment) => deployment.ownerId === ownerId) },
+    outsideThisTier('clusters'),
+    outsideThisTier('the cluster proxy'),
+    outsideThisTier('served windows'),
+    DATA_KEY,
+  )
+  const modelMissing = (ownerId: string) => models.missing(ownerId)
   const bench = new BenchService(outsideThisTier<BenchDeps>('the bench', {
     store: db,
     idleTimer: async (ownerId, idleMs) => { idleTimers.push({ ownerId, idleMs }) },
+    modelMissing,
     now: () => Date.now(),
   }))
-  const keeper = new MemoryKeeperService(outsideThisTier<ConstructorParameters<typeof MemoryKeeperService>[0]>('the memory keeper', { store: db }))
+  const keeper = new MemoryKeeperService(outsideThisTier<ConstructorParameters<typeof MemoryKeeperService>[0]>('the memory keeper', { store: db, modelMissing }))
   const running = new RunningService({
     workflows: {
       list: async () => {
@@ -39,7 +50,7 @@ const backend = await startBackend(({ api, db }) => {
     checks: outsideThisTier('checks'),
     trees: outsideThisTier('trees'),
     runs: outsideThisTier('runs'),
-    bench: { settings: (ownerId) => bench.settings(ownerId), saveSettings: (ownerId, value) => bench.saveSettings(ownerId, value) },
+    bench: { settings: (ownerId) => bench.settings(ownerId), saveSettings: (ownerId, value) => bench.saveSettings(ownerId, value), waitsForModel: (ownerId) => bench.waitsForModel(ownerId) },
     keeper,
   })
   api.use('/running', runningRouter({ running }))
@@ -71,6 +82,10 @@ describe('Running, while Temporal cannot be reached', () => {
   it('pauses the memory keeper and says how many conclusions it holds', async () => {
     expect(await pauseKeeper(true)).toMatchObject({ paused: true, held: 0 })
     expect(await pauseKeeper(false)).toMatchObject({ paused: false, held: 0 })
+  })
+
+  it('says the memory keeper waits for a model, and what to do, while the person has none', async () => {
+    expect(await pauseKeeper(false)).toEqual({ paused: false, held: 0, waitsForModel: 'No models available. Deploy a vLLM or TabbyAPI app, or register an OpenAI-compatible endpoint.', started: [] })
   })
 })
 

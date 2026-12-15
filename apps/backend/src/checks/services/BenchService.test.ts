@@ -50,6 +50,7 @@ const bench = (over: Partial<BenchDeps> = {}) => new BenchService({
   agentsRunning,
   idleTimer,
   notify,
+  modelMissing: async () => undefined,
   now: () => NOW,
   ...over,
 });
@@ -125,6 +126,25 @@ describe('the bench', () => {
     expect(start.mock.calls[1]![1]).toEqual({ trigger: { kind: 'changed', agents: ['koala'] }, scenarioIds: ['koala-cluster'] });
     expect(await bench().idle('u1')).toBe('nothing');
     expect(await db.checks.getBenchState('u1')).toMatchObject({ benched: { koala: 'k2', executor: 'e1' }, lastFullAt: NOW_ISO });
+  });
+
+  it('starts nothing while no model is deployed, says what to do, and counts down again once a model arrives', async () => {
+    const NO_MODEL = 'No models available. Deploy a vLLM or TabbyAPI app, or register an OpenAI-compatible endpoint.';
+    let missing: string | undefined = NO_MODEL;
+    const waiting = bench({ modelMissing: async () => missing });
+    await db.checks.saveBenchSettings('u1', { enabled: true, idleMinutes: 15, fullEveryHours: 24 });
+    practices.trials.mockResolvedValue([trialItem('p1', { agent: 'koala' })]);
+
+    expect(await waiting.idle('u1')).toBe('nothing');
+    expect(start).not.toHaveBeenCalled();
+    expect(practices.settle).not.toHaveBeenCalled();
+    expect(await waiting.waitsForModel('u1')).toBe(NO_MODEL);
+
+    missing = undefined;
+    await waiting.changed('u1');
+    expect(idleTimer).toHaveBeenCalledWith('u1', 15 * 60_000);
+    expect(await waiting.waitsForModel('u1')).toBeUndefined();
+    expect(await waiting.idle('u1')).toBe('started');
   });
 
   it('waits when an agent or the bench is still running, rather than competing with it for the model', async () => {

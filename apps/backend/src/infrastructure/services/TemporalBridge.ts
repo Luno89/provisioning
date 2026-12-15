@@ -261,6 +261,7 @@ export class TemporalBridge {
   }
 
   onBuilt?: (project: ProjectMetadata, run: PipelineRunMetadata) => Promise<boolean>
+  onModelServed?: (ownerId: string) => void
 
   ensureSecrets?: (project: ProjectMetadata) => Promise<{ waiting: string[] }>
   decideRelease?: (project: ProjectMetadata, since: string, commit: string) => Promise<{ release: true } | { release: false; reason: string }>
@@ -420,6 +421,7 @@ export class TemporalBridge {
         await updateDeploymentStatus(this.db, resourceId, done.meta, done.status, storage)
         if (action === 'app-deploy' && done.status === 'running') {
           await maybeSetDefaultModel(this.db, resourceId, done.meta.ownerId, done.meta.appType)
+          if (done.meta.ownerId && isModelKind(done.meta.appType)) this.onModelServed?.(done.meta.ownerId)
         }
       } else {
         await updateDeploymentStatus(this.db, resourceId, deployment(), 'failed', meta?.storage, failure)

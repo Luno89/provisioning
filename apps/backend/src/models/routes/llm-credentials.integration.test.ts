@@ -12,7 +12,7 @@ afterEach(async () => { await h?.close(); h = undefined; vi.unstubAllGlobals(); 
 const mount = async () => {
   h = await mountRouter({
     prefix: '/api/credentials',
-    router: (db) => llmCredentialsRouter({ db, dataKey: DATA_KEY, publicUrl: 'https://api.example.com', appUrl: 'https://app.example.com' }),
+    router: (db) => llmCredentialsRouter({ db, dataKey: DATA_KEY, publicUrl: 'https://api.example.com', appUrl: 'https://app.example.com', modelsChanged: () => undefined }),
   });
   return h;
 };

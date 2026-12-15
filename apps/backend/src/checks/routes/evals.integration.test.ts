@@ -48,6 +48,7 @@ const level2Harness = (): Promise<Harness> => mountRouter({
       agentsRunning: async () => false,
       idleTimer: async () => undefined,
       notify: () => undefined,
+      modelMissing: async () => undefined,
     }),
   }),
 });

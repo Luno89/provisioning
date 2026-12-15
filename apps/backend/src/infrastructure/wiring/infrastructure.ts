@@ -65,13 +65,14 @@ export interface InfrastructureWiringDeps {
   registry: RegistryService;
   gitModules: GitModuleService;
   appOAuthClients?: AppOAuthClients | undefined;
+  modelsChanged: (ownerId: string) => void;
 }
 
 const adminOnly = (operatorOnly: RequestHandler, router: Router): Router => Router().use(operatorOnly, router);
 
 export function wireInfrastructure(deps: InfrastructureWiringDeps): void {
   const { tenant, db, io } = deps;
-  tenant.use('/api/credentials', llmCredentialsRouter({ db, dataKey: deps.dataKey, credentialService: deps.credentials, publicUrl: deps.publicUrl, appUrl: deps.appUrl, openRouterUrl: deps.openRouterUrl }));
+  tenant.use('/api/credentials', llmCredentialsRouter({ db, dataKey: deps.dataKey, credentialService: deps.credentials, publicUrl: deps.publicUrl, appUrl: deps.appUrl, openRouterUrl: deps.openRouterUrl, modelsChanged: deps.modelsChanged }));
   tenant.use('/api/dns-providers', dnsProvidersRouter({ dns: new DnsProviders() }));
   tenant.use('/api/credentials', credentialsRouter({ credentialService: deps.credentials, publicUrl: deps.publicUrl, appUrl: deps.appUrl, sessionKey: deps.sessionKey, googleDrive: deps.googleDrive }));
   tenant.use('/api/backup', adminOnly(deps.operatorOnly, backupRouter({ repoRoot: deps.repoRoot })));

@@ -1,12 +1,11 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { Client } from '@temporalio/client';
 import type { TestWorkflowEnvironment } from '@temporalio/testing';
 import { emptiedEachTime } from '../../platform/lib/test-database.js';
 import type { MongoDB } from '../../platform/lib/mongo-db.js';
 import { ownedQuery, startedFor } from '../../platform/lib/workflow-owner.js';
 import { realTemporalEnvironment } from '../../workflows/testing/temporal-test-env.js';
-import { BenchService } from '../../checks/services/BenchService.js';
-import { MemoryKeeperService } from '../../memory/services/MemoryKeeperService.js';
+import { quietBench, quietKeeper } from '../testing/background-work.js';
 import type { RunningWorkflow } from '../lib/running.js';
 import { RunningService } from './RunningService.js';
 import { TemporalBridge } from './TemporalBridge.js';
@@ -54,22 +53,8 @@ describe('what runs, for the person, against Temporal and the stored settings', 
     done.length = 0;
     const bridge = new TemporalBridge(db, testDataDir());
     Object.assign(bridge, { client });
-    const bench = new BenchService({
-      store: db,
-      scenarios: async () => [],
-      fingerprints: async () => ({}),
-      start: async () => undefined,
-      serving: async () => undefined,
-      changes: { pending: async () => [], comparing: async () => undefined, settle: async () => undefined },
-      earlier: async () => [],
-      notifyChange: () => undefined,
-      practices: { trials: async () => [], settle: async () => undefined },
-      benchRunning: async () => false,
-      agentsRunning: async () => false,
-      idleTimer: async (ownerId, idleMs) => { timers.push([ownerId, idleMs]); },
-      notify: () => undefined,
-    });
-    const keeper = new MemoryKeeperService({ store: db, start: vi.fn(), timer: vi.fn() as never, concludeAfterMinutes: async () => undefined });
+    const bench = quietBench(db, { idleTimer: async (ownerId, idleMs) => { timers.push([ownerId, idleMs]); } });
+    const keeper = quietKeeper(db);
     service = new RunningService({
       workflows: {
         list: async (ownerId) => {

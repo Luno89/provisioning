@@ -12,12 +12,13 @@ import { evalKeys } from '../../checks'
 import { Section } from '../../monitoring'
 import { waitingText } from '../shared'
 
-function Switch({ label, explain, paused, onChange, busy, children }: { label: string; explain: string; paused: boolean | undefined; onChange: (paused: boolean) => void; busy: boolean; children?: ReactNode }) {
+function Switch({ label, explain, paused, waiting, onChange, busy, children }: { label: string; explain: string; paused: boolean | undefined; waiting?: string | undefined; onChange: (paused: boolean) => void; busy: boolean; children?: ReactNode }) {
   return (
     <div className="flex items-start justify-between gap-3 rounded-md border border-[var(--bark-700)] bg-[var(--bark-900)]/40 p-3">
       <div className="min-w-0">
-        <div className="text-[12px] font-semibold text-slate-200">{label}: {paused === undefined ? '…' : paused ? 'paused' : 'running'}</div>
+        <div className="text-[12px] font-semibold text-slate-200">{label}: {paused === undefined ? '…' : paused ? 'paused' : waiting ? 'waits for a model' : 'running'}</div>
         <p className="mt-0.5 text-[11px] text-slate-500">{explain}</p>
+        {!paused && waiting && <p className="mt-1 text-[11px] text-amber-300">{waiting}</p>}
         {children && <div className="mt-2">{children}</div>}
       </div>
       <button
@@ -100,6 +101,7 @@ export default function RunningSection() {
               label="The bench"
               explain={`Runs your checks on its own when the model is idle, and after an agent changes. Paused, it starts nothing new.${data?.bench.paused === false && benchRunning ? ' A bench run is going now; cancel it above to stop it too.' : ''}`}
               paused={data?.bench.paused}
+              waiting={data?.bench.waitsForModel ? `It starts no checks until one is there. ${data.bench.waitsForModel}` : undefined}
               busy={bench.isPending}
               onChange={(paused) => bench.mutate(paused)}
             >
@@ -109,6 +111,7 @@ export default function RunningSection() {
               label="The memory keeper"
               explain={`Reads conversations once they go quiet, settled stories and runs that failed, and keeps what is worth remembering. Paused, it holds them in order and reads them all when resumed.${data?.keeper.held ? ` ${data.keeper.held} ${data.keeper.held === 1 ? 'is' : 'are'} held now.` : ''}`}
               paused={data?.keeper.paused}
+              waiting={data?.keeper.waitsForModel ? `It holds ${data.keeper.held} to read, in order, and reads them once a model is there. ${data.keeper.waitsForModel}` : undefined}
               busy={keeper.isPending}
               onChange={(paused) => keeper.mutate(paused)}
             />

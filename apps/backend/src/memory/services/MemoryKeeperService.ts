@@ -59,6 +59,7 @@ export interface ConclusionReport {
 export interface KeeperState {
   paused: boolean;
   held: number;
+  waitsForModel?: string | undefined;
 }
 
 
@@ -69,6 +70,7 @@ export class MemoryKeeperService {
     timer: ConversationTimer;
     concludeAfterMinutes: (ownerId: string, agentSlug: string) => Promise<number | undefined>;
     remembersFor?: ((ownerId: string) => Promise<boolean>) | undefined;
+    modelMissing: (ownerId: string) => Promise<string | undefined>;
   }) {}
 
   private now(): string {
@@ -76,20 +78,33 @@ export class MemoryKeeperService {
   }
 
   async state(ownerId: string): Promise<KeeperState> {
-    const [settings, held] = await Promise.all([this.deps.store.memory.getKeeperSettings(ownerId), this.deps.store.memory.getDeferredConclusions(ownerId)]);
-    return { paused: settings?.paused === true, held: held.length };
+    const [settings, held, waitsForModel] = await Promise.all([
+      this.deps.store.memory.getKeeperSettings(ownerId),
+      this.deps.store.memory.getDeferredConclusions(ownerId),
+      this.deps.modelMissing(ownerId),
+    ]);
+    return { paused: settings?.paused === true, held: held.length, ...(waitsForModel ? { waitsForModel } : {}) };
   }
 
   async setPaused(ownerId: string, paused: boolean): Promise<KeeperState & { started: string[] }> {
     await this.deps.store.memory.saveKeeperSettings({ ownerId, paused, updatedAt: this.now() });
     const report: ConclusionReport = { started: [] };
-    if (!paused) {
-      for (const deferred of await this.deps.store.memory.getDeferredConclusions(ownerId)) {
-        await this.startNow(deferred.conclusion, report);
-        await this.deps.store.memory.deleteDeferredConclusion(ownerId, deferred.id);
-      }
-    }
+    if (!paused) await this.release(ownerId, report);
     return { ...(await this.state(ownerId)), started: report.started };
+  }
+
+  async modelsChanged(ownerId: string): Promise<ConclusionReport> {
+    const report: ConclusionReport = { started: [] };
+    if (!(await this.deps.store.memory.getKeeperSettings(ownerId))?.paused) await this.release(ownerId, report);
+    return report;
+  }
+
+  private async release(ownerId: string, report: ConclusionReport): Promise<void> {
+    if (await this.deps.modelMissing(ownerId)) return;
+    for (const deferred of await this.deps.store.memory.getDeferredConclusions(ownerId)) {
+      await this.startNow(deferred.conclusion, report);
+      await this.deps.store.memory.deleteDeferredConclusion(ownerId, deferred.id);
+    }
   }
 
   async handle(event: LifecycleEvent): Promise<ConclusionReport> {
@@ -144,7 +159,7 @@ export class MemoryKeeperService {
 
   private async begin(conclusion: Conclusion, report: ConclusionReport): Promise<void> {
     if (this.deps.remembersFor && !(await this.deps.remembersFor(conclusion.ownerId))) return;
-    if ((await this.deps.store.memory.getKeeperSettings(conclusion.ownerId))?.paused) {
+    if ((await this.deps.store.memory.getKeeperSettings(conclusion.ownerId))?.paused || await this.deps.modelMissing(conclusion.ownerId)) {
       await this.deps.store.memory.saveDeferredConclusion({ id: conclusion.runId, ownerId: conclusion.ownerId, conclusion, at: this.now() });
       report.deferred = [...(report.deferred ?? []), conclusion.runId];
       return;

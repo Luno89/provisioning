@@ -90,6 +90,7 @@ export interface EngineCoreDeps {
   checks: () => Pick<Level2Service, 'list'> | undefined;
   revocations?: AccessRevocations | undefined;
   runTokens: RunTokens;
+  models: Pick<ModelService, 'missing'>;
 }
 
 export interface EngineCore {
@@ -109,6 +110,7 @@ export interface EngineCore {
   memoryKeeper: MemoryKeeperService;
   reportMemory: (why: string) => (report: { started: string[] }) => void;
   concluded: (ownerId: string, conversationId: string | undefined) => void;
+  modelsChanged: (ownerId: string) => void;
   runningRecords: (ownerId: string) => Promise<RunningRecords>;
   runGrants: RunGrantService;
   runTokens: RunTokens;
@@ -221,12 +223,17 @@ export function engineCore(deps: EngineCoreDeps): EngineCore {
       const user = await db.accounts.getUserById(ownerId);
       return Boolean(user) && !user!.space && !user!.removal;
     },
+    modelMissing: (ownerId) => deps.models.missing(ownerId),
   });
   const reportMemory = (why: string) => (report: { started: string[] }) => {
     if (report.started.length > 0) console.log(`[memory] ${why}: started ${report.started.join(', ')}`);
   };
   const concluded = (ownerId: string, conversationId: string | undefined): void => {
     void memoryKeeper.settled(ownerId, conversationId).then(reportMemory('a conversation settled')).catch((err: Error) => console.warn(`[memory] ${err.message}`));
+  };
+  const modelsChanged = (ownerId: string): void => {
+    void memoryKeeper.modelsChanged(ownerId).then(reportMemory('a model arrived')).catch((err: Error) => console.warn(`[memory] a model arrived, and what the keeper held is still held until it is resumed or the next model arrives: ${err.message}`));
+    tellBench(bench, ownerId);
   };
   const runningRecords = async (ownerId: string): Promise<RunningRecords> => {
     const checks = deps.checks();
@@ -245,7 +252,7 @@ export function engineCore(deps: EngineCoreDeps): EngineCore {
   };
   return {
     extensions, dependencyFollowers, workspaceDependencies, dependenciesOf, agentDirectory, engineRegistry, conversationTurns, engineRuns, workspaceBuilds,
-    bench, agentsHolder, workspaceRepos, workspaceConclusions, memoryKeeper, reportMemory, concluded, runningRecords, runGrants, runTokens: deps.runTokens,
+    bench, agentsHolder, workspaceRepos, workspaceConclusions, memoryKeeper, reportMemory, concluded, modelsChanged, runningRecords, runGrants, runTokens: deps.runTokens,
   };
 }
 
@@ -424,6 +431,7 @@ export async function wireEngine(deps: EngineWiringDeps): Promise<EngineWiring> 
       const provider = providerServing(await deps.models.list(ownerId), model);
       return provider ? { modelId: provider.id, modelLabel: provider.name } : undefined;
     },
+    modelMissing: (ownerId) => deps.models.missing(ownerId),
     benchRunning: async (ownerId) => (await level2Service.list(ownerId)).some((run) => run.state === 'running'),
     agentsRunning: async () => {
       const client = await getTemporalClient();

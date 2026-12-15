@@ -26,6 +26,7 @@ const cookiesOf = (headers: Record<string, unknown>): string[] => [headers['set-
 
 let db: Database;
 let credentials: MockProxy<Pick<CredentialService, 'resolveCredentials'>>;
+let modelsArrived: string[];
 
 const call = async (path: string, options: { method?: 'GET' | 'POST' | 'DELETE'; body?: unknown; cookie?: string; userId?: string; publicUrl?: string; withCredentials?: boolean } = {}) => {
   const routes = await routesInProcess({
@@ -36,6 +37,7 @@ const call = async (path: string, options: { method?: 'GET' | 'POST' | 'DELETE';
       ...(options.withCredentials === false ? {} : { credentialService: credentials }),
       publicUrl: options.publicUrl ?? 'https://api.example.com',
       appUrl: 'https://app.example.com',
+      modelsChanged: (ownerId) => { modelsArrived.push(ownerId); },
     }),
     user: { id: options.userId ?? PERSON.id, email: PERSON.email },
     db,
@@ -53,6 +55,7 @@ export function llmCredentialsBehaviour(make: () => Promise<Database>): void {
     db = await make();
     credentials = mock<Pick<CredentialService, 'resolveCredentials'>>();
     credentials.resolveCredentials.mockResolvedValue({ mode: 'none', env: {} });
+    modelsArrived = [];
   });
 
   describe('the gateways a person can connect', () => {
@@ -80,6 +83,7 @@ export function llmCredentialsBehaviour(make: () => Promise<Database>): void {
       expect(rows.find((row) => row.model === 'anthropic/claude-sonnet-4')?.pricing).toEqual({ promptPerMTok: 3, completionPerMTok: 15 });
       expect(rows.find((row) => row.model?.startsWith('meta-llama'))).toMatchObject({ contextTokens: 131072, name: 'OpenRouter · meta-llama/llama-3.3-70b-instruct:free' });
       expect((answer.data as { endpoints: unknown[] }).endpoints).toHaveLength(2);
+      expect(modelsArrived).toEqual([PERSON.id]);
     });
 
     it('leaves another person\'s endpoints for the same gateway alone', async () => {
@@ -117,6 +121,7 @@ export function llmCredentialsBehaviour(make: () => Promise<Database>): void {
       network.use(http.get(OPENROUTER_MODELS, () => HttpResponse.json({ data: [] })));
       expect(await call('/llm', { method: 'POST', body: { provider: 'openrouter' } })).toMatchObject({ status: 400, data: { error: 'No models returned from provider' } });
       expect(await mine()).toEqual([]);
+      expect(modelsArrived).toEqual([]);
     });
 
     it('says so when the gateway cannot be reached', async () => {
@@ -139,6 +144,7 @@ export function llmCredentialsBehaviour(make: () => Promise<Database>): void {
       const [row] = await mine();
       expect(row).toMatchObject({ name: 'Custom · qwen', baseUrl: 'https://models.example.com/v1', model: 'qwen' });
       expect(decryptValue(row!.apiKeyEnc!, DATA_KEY)).toBe('k');
+      expect(modelsArrived).toEqual([PERSON.id]);
     });
 
     it('names a keyless endpoint by its model, and does not store the same one twice', async () => {
@@ -272,6 +278,7 @@ export function llmCredentialsBehaviour(make: () => Promise<Database>): void {
       const rows = await mine();
       expect(rows.map((row) => row.model).sort()).toEqual(['anthropic/claude-sonnet-4', 'meta-llama/llama-3.3-70b-instruct:free']);
       expect(rows.every((row) => row.apiKeyEnc && decryptValue(row.apiKeyEnc, DATA_KEY) === 'sk-or-v1-from-oauth')).toBe(true);
+      expect(modelsArrived).toEqual([PERSON.id]);
       expect(cookiesOf(back.headers).join(';')).toMatch(new RegExp(`${CONNECT_COOKIE}=;`));
     });
 

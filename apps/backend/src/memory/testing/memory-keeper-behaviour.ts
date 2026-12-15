@@ -10,6 +10,7 @@ export function memoryKeeperBehaviour(database: () => Promise<Database>): void {
   let refuse: string | undefined;
   let minutes: number | undefined;
   let forgetful: Set<string>;
+  let noModel: string | undefined;
 
   const keeper = () => new MemoryKeeperService({
     store: db,
@@ -20,6 +21,7 @@ export function memoryKeeperBehaviour(database: () => Promise<Database>): void {
     timer: async (request) => { timers.push(request); },
     concludeAfterMinutes: async () => minutes,
     remembersFor: async (ownerId) => !forgetful.has(ownerId),
+    modelMissing: async () => noModel,
   });
 
   const say = async (content: string) => {
@@ -43,6 +45,7 @@ export function memoryKeeperBehaviour(database: () => Promise<Database>): void {
     refuse = undefined;
     forgetful = new Set();
     minutes = undefined;
+    noModel = undefined;
   });
 
   describe('the memory keeper, driven by what the engine reports', () => {
@@ -97,6 +100,38 @@ export function memoryKeeperBehaviour(database: () => Promise<Database>): void {
         ['memory-conversation-c1-2', 'the conversation "chat"'],
       ]);
       expect(started[1]!.message).toContain('Trials last 7 days.');
+    });
+
+    it('starts nothing while no model is deployed, holds what it would read, says why, and reads it all once a model arrives', async () => {
+      noModel = 'No models available. Deploy a vLLM or TabbyAPI app, or register an OpenAI-compatible endpoint.';
+      const waiting = keeper();
+      await say('We use Cloudflare for DNS.');
+      expect(await waiting.handle(quiet)).toEqual({ started: [], deferred: ['memory-conversation-c1-1'] });
+      expect(await waiting.handle(turnEnded({ runId: 'r-failed', agentSlug: 'koala', outcome: 'failed', reason: 'Internal error', depth: 0 }))).toEqual({ started: [], deferred: ['memory-run-r-failed'] });
+      expect(started).toEqual([]);
+      expect(await waiting.state('u1')).toEqual({ paused: false, held: 2, waitsForModel: noModel });
+
+      expect(await waiting.modelsChanged('u1')).toEqual({ started: [] });
+      expect(started).toEqual([]);
+
+      noModel = undefined;
+      expect(await waiting.modelsChanged('u1')).toEqual({ started: ['memory-conversation-c1-1', 'memory-run-r-failed'] });
+      expect(await waiting.state('u1')).toEqual({ paused: false, held: 0 });
+      expect(await waiting.modelsChanged('u1')).toEqual({ started: [] });
+    });
+
+    it('keeps holding when resumed while no model is deployed, and reads nothing a model arriving finds paused', async () => {
+      const paused = keeper();
+      await paused.setPaused('u1', true);
+      await say('We use Cloudflare for DNS.');
+      await paused.handle(quiet);
+      noModel = 'No models available. Deploy a vLLM or TabbyAPI app, or register an OpenAI-compatible endpoint.';
+      expect(await paused.setPaused('u1', false)).toEqual({ paused: false, held: 1, waitsForModel: noModel, started: [] });
+      await paused.setPaused('u1', true);
+      noModel = undefined;
+      expect(await paused.modelsChanged('u1')).toEqual({ started: [] });
+      expect(started).toEqual([]);
+      expect(await paused.setPaused('u1', false)).toEqual({ paused: false, held: 0, started: ['memory-conversation-c1-1'] });
     });
 
     it('remembers a conversation at once when something is settled in it', async () => {

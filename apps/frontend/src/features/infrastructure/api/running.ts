@@ -20,8 +20,8 @@ export interface RunningItem {
 
 export interface RunningView {
   items: RunningItem[]
-  bench: { paused: boolean }
-  keeper: { paused: boolean; held: number }
+  bench: { paused: boolean; waitsForModel?: string }
+  keeper: { paused: boolean; held: number; waitsForModel?: string }
 }
 
 export const runningKeys = {

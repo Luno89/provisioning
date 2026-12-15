@@ -66,6 +66,7 @@ const backend = await startBackend(async (site) => {
     agentsRunning: outsideThisTier<{ run: () => Promise<boolean> }>('Temporal\'s workflow list').run,
     idleTimer: async (ownerId, idleMs) => { idleTimers.push({ ownerId, idleMs }) },
     notify: () => undefined,
+    modelMissing: outsideThisTier<{ read: (ownerId: string) => Promise<string | undefined> }>('whether the person has a model').read,
   })
   site.api.use('/evals/level2', evalsLevel2Router({ level2, bench, practices, notes, changes }))
 })

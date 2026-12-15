@@ -89,6 +89,16 @@ describe('the Running section', () => {
     expect(await screen.findByText('the memory keeper did not answer')).toBeInTheDocument()
   })
 
+  it('says once that the bench and the memory keeper wait for a model, with what to do, and what the keeper holds meanwhile', async () => {
+    const noModel = 'No models available. Deploy a vLLM or TabbyAPI app, or register an OpenAI-compatible endpoint.'
+    vi.mocked(runningApi.getRunning).mockResolvedValue({ items: [], bench: { paused: false, waitsForModel: noModel }, keeper: { paused: false, held: 3, waitsForModel: noModel } })
+    show()
+    expect(await screen.findByText('The bench: waits for a model')).toBeInTheDocument()
+    expect(screen.getByText('The memory keeper: waits for a model')).toBeInTheDocument()
+    expect(screen.getByText(`It starts no checks until one is there. ${noModel}`)).toBeInTheDocument()
+    expect(screen.getByText(`It holds 3 to read, in order, and reads them once a model is there. ${noModel}`)).toBeInTheDocument()
+  })
+
   it('says when nothing runs', async () => {
     vi.mocked(runningApi.getRunning).mockResolvedValue({ items: [], bench: { paused: false }, keeper: { paused: false, held: 0 } })
     show()

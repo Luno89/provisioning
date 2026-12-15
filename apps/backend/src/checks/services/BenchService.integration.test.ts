@@ -13,6 +13,15 @@ const fresh = await emptiedEachTime();
 const NOW = Date.parse('2026-10-03T12:00:00Z');
 const NOW_ISO = new Date(NOW).toISOString();
 
+const onlyThisRun = {
+  benchRunning: async () => false,
+  agentsRunning: async () => false,
+  idleTimer: async () => undefined,
+  notify: () => undefined,
+  modelMissing: async () => undefined,
+  now: () => NOW,
+};
+
 let db: MongoDB;
 let started: BenchPlan[];
 let timers: number[];
@@ -52,6 +61,7 @@ const bench = () => new BenchService({
   agentsRunning: async () => agentsRunning,
   idleTimer: async (_ownerId, idleMs) => { timers.push(idleMs); },
   notify: (_ownerId, run) => { notified.push(run); },
+  modelMissing: async () => undefined,
   now: () => NOW,
 });
 
@@ -143,7 +153,7 @@ describe('the bench', () => {
       earlier: async () => [],
       notifyChange: () => undefined,
       start: async (_ownerId, plan, extra) => { started.push(plan); startedWith.push(extra?.trialPractice); },
-      serving: async () => undefined, benchRunning: async () => false, agentsRunning: async () => false, idleTimer: async () => undefined, notify: () => undefined, now: () => NOW,
+      serving: async () => undefined, ...onlyThisRun,
     });
 
     expect(await service.idle('u1')).toBe('started');
@@ -165,7 +175,7 @@ describe('the bench', () => {
       notifyChange: () => undefined,
       start: async (_ownerId, plan, extra) => { started.push(plan); startedWith.push(extra); },
       serving: async (_ownerId, model) => (model === 'qwen/q' ? { modelId: 'tabby', modelLabel: 'Tabby' } : undefined),
-      benchRunning: async () => false, agentsRunning: async () => false, idleTimer: async () => undefined, notify: () => undefined, now: () => NOW,
+      ...onlyThisRun,
     });
 
     expect(await service.idle('u1')).toBe('started');
@@ -240,7 +250,7 @@ describe('the bench', () => {
       changes: { pending: async () => pendingChanges, comparing: async (_o, id) => { comparing.push(id); }, settle: async () => undefined },
       earlier: async () => [], notifyChange: () => undefined,
       start: async (_ownerId, plan, extra) => { started.push(plan); extras.push(extra); },
-      serving: async () => undefined, benchRunning: async () => false, agentsRunning: async () => false, idleTimer: async () => undefined, notify: () => undefined, now: () => NOW,
+      serving: async () => undefined, ...onlyThisRun,
     });
 
     expect(await service.idle('u1')).toBe('started');

@@ -3,7 +3,7 @@ import { RunningService, type RunningDeps } from './RunningService.js';
 import { DEFAULT_BENCH_SETTINGS, type BenchSettings } from '../../checks/lib/bench.js';
 import type { RunningWorkflow } from '../lib/running.js';
 
-function setUp(workflows: RunningWorkflow[] | undefined) {
+function setUp(workflows: RunningWorkflow[] | undefined, waitsForModel?: string) {
   const done: string[] = [];
   let bench: BenchSettings = { ...DEFAULT_BENCH_SETTINGS };
   let keeper = { paused: false, held: 0 };
@@ -17,7 +17,7 @@ function setUp(workflows: RunningWorkflow[] | undefined) {
     checks: { cancel: async (_owner, id) => { done.push(`check ${id}`); return true; } },
     trees: { stop: async (_owner, id) => { done.push(`tree ${id}`); return { ok: true }; } },
     runs: { cancel: async (id) => { done.push(`run ${id}`); } },
-    bench: { settings: async () => bench, saveSettings: async (_owner, value) => { bench = value as BenchSettings; return { saved: true }; } },
+    bench: { settings: async () => bench, saveSettings: async (_owner, value) => { bench = value as BenchSettings; return { saved: true }; }, waitsForModel: async () => waitsForModel },
     keeper: { state: async () => keeper, setPaused: async (_owner, paused) => { keeper = { paused, held: paused ? 2 : 0 }; return keeper; } },
   };
   return { service: new RunningService(deps), done, bench: () => bench };
@@ -36,6 +36,11 @@ describe('what runs, for the person', () => {
     expect(view.ok && view.value.items.map((item) => [item.kind, item.asking, item.waitsFor])).toEqual([['bench', undefined, undefined], ['run', ['call-1'], undefined], ['release', undefined, ['decide']]]);
     expect(view.ok && view.value.bench).toEqual({ paused: false });
     expect(view.ok && view.value.keeper).toEqual({ paused: false, held: 0 });
+  });
+
+  it('says the bench waits for a model, and what to do, while none is deployed', async () => {
+    const view = await setUp([], 'No models available. Deploy a vLLM or TabbyAPI app, or register an OpenAI-compatible endpoint.').service.view('u1');
+    expect(view.ok && view.value.bench).toEqual({ paused: false, waitsForModel: 'No models available. Deploy a vLLM or TabbyAPI app, or register an OpenAI-compatible endpoint.' });
   });
 
   it('says when Temporal cannot be read', async () => {

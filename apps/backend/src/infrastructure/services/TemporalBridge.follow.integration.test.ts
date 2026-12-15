@@ -54,17 +54,20 @@ describe('following work Koala started anywhere to its end', () => {
     vi.spyOn(bridge, 'follow').mockImplementation((...args) => {
       const following = follow(...args);
       followings.push(following);
-      if (followings.length === 3) allFollowed();
+      if (followings.length === 5) allFollowed();
       return following;
     });
+    const served: string[] = [];
+    bridge.onModelServed = (ownerId) => { served.push(ownerId); };
     const taskQueue = `follow-${Math.random().toString(36).slice(2, 8)}`;
     const worker = await testWorker(file.env, { namespace, taskQueue, workflowBundle: await bundled(resolve(__dirname, '../testing/follow.fixture-workflow.ts')) });
     const app = (id: string, extra: Partial<DeploymentMetadata> = {}): DeploymentMetadata => ({ id, name: id, clusterId: 'c1', strategy: 'helm', status: 'deploying', ownerId: 'u1', temporalWorkflowId: '', ...extra });
+    const appExtra: Record<string, Partial<DeploymentMetadata>> = { shop: { failure: 'an earlier attempt did not come up' }, qwen: { appType: 'vllm' }, tabby: { appType: 'tabbyapi' } };
 
     await worker.runUntil(async () => {
       await bridge.followWork();
-      for (const [id, outcome] of [['shop', 'healthy'], ['blog', 'fails']] as const) {
-        await db.infrastructure.saveDeployment(app(id, id === 'shop' ? { failure: 'an earlier attempt did not come up' } : {}));
+      for (const [id, outcome] of [['shop', 'healthy'], ['blog', 'fails'], ['qwen', 'healthy'], ['tabby', 'fails']] as const) {
+        await db.infrastructure.saveDeployment(app(id, appExtra[id] ?? {}));
         const workflowId = `deploy-${id}-${taskQueue}`;
         await file.env.client.workflow.start('deploys', { taskQueue, workflowId, args: [outcome] });
         await db.infrastructure.saveDeploymentInfo({ id, temporalWorkflowId: workflowId });
@@ -76,7 +79,8 @@ describe('following work Koala started anywhere to its end', () => {
     await bridge.stop();
 
     const statuses = Object.fromEntries((await db.infrastructure.getDeployments()).map((dep) => [dep.id, dep.status]));
-    expect(statuses).toEqual({ shop: 'running', blog: 'failed', wiki: 'failed' });
+    expect(statuses).toEqual({ shop: 'running', blog: 'failed', qwen: 'running', tabby: 'failed', wiki: 'failed' });
+    expect(served).toEqual(['u1']);
     const failures = Object.fromEntries((await db.infrastructure.getDeployments()).map((dep) => [dep.id, dep.failure]));
     expect(failures.shop).toBeUndefined();
     expect(failures.blog).toBe('the app did not come up');

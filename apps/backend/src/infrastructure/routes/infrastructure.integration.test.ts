@@ -21,8 +21,7 @@ import { MonitoringService } from '../../monitoring/services/MonitoringService.j
 import { prometheusStandIn, type PrometheusStandIn } from '../../monitoring/testing/prometheus-stand-in.js';
 import { appQuery, appWindowQuery, koalaQuery, koalaServicesQuery } from '../../monitoring/lib/monitoring-questions.js';
 import { OWN_SERIES } from '../../monitoring/lib/cluster-scope.js';
-import { BenchService } from '../../checks/services/BenchService.js';
-import { MemoryKeeperService } from '../../memory/services/MemoryKeeperService.js';
+import { quietBench, quietKeeper } from '../testing/background-work.js';
 import { RootPresence } from '../../instances/services/RootPresence.js';
 import { DependencyStates } from '../../platform/services/DependencyStates.js';
 import type { DependencyDown } from '../../platform/lib/dependencies.js';
@@ -155,22 +154,8 @@ async function app(root?: { rootPort: number }) {
         now: () => new Date('2026-10-17T12:00:00Z'),
       });
       const records = recordsOf(db);
-      const bench = new BenchService({
-        store: db,
-        scenarios: async () => [],
-        fingerprints: async () => ({}),
-        start: async () => undefined,
-        serving: async () => undefined,
-        changes: { pending: async () => [], comparing: async () => undefined, settle: async () => undefined },
-        earlier: async () => [],
-        notifyChange: () => undefined,
-        practices: { trials: async () => [], settle: async () => undefined },
-        benchRunning: async () => false,
-        agentsRunning: async () => false,
-        idleTimer: async () => undefined,
-        notify: () => undefined,
-      });
-      const keeper = new MemoryKeeperService({ store: db, start: vi.fn(), timer: vi.fn() as never, concludeAfterMinutes: async () => undefined });
+      const bench = quietBench(db);
+      const keeper = quietKeeper(db);
       const running = new RunningService({
         workflows: {
           list: listed,

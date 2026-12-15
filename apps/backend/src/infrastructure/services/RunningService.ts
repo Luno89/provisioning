@@ -4,7 +4,7 @@ import type { KeeperState } from '../../memory/index.js';
 
 export interface RunningView {
   items: RunningItem[];
-  bench: { paused: boolean };
+  bench: { paused: boolean; waitsForModel?: string | undefined };
   keeper: KeeperState;
 }
 
@@ -20,7 +20,11 @@ export interface RunningDeps {
   checks: { cancel(ownerId: string, id: string): Promise<boolean> };
   trees: { stop(ownerId: string, treeId: string): Promise<{ ok: boolean; error?: string | undefined }> };
   runs: { cancel(runId: string, by?: string): Promise<void> };
-  bench: { settings(ownerId: string): Promise<BenchSettings>; saveSettings(ownerId: string, value: unknown): Promise<{ saved: boolean; problems?: string[] | undefined }> };
+  bench: {
+    settings(ownerId: string): Promise<BenchSettings>;
+    saveSettings(ownerId: string, value: unknown): Promise<{ saved: boolean; problems?: string[] | undefined }>;
+    waitsForModel(ownerId: string): Promise<string | undefined>;
+  };
   keeper: { state(ownerId: string): Promise<KeeperState>; setPaused(ownerId: string, paused: boolean): Promise<KeeperState> };
 }
 
@@ -50,8 +54,8 @@ export class RunningService {
   async view(ownerId: string): Promise<RunningOutcome<RunningView>> {
     const items = await this.items(ownerId);
     if (!items) return { ok: false, status: 503, error: 'Temporal is not reachable, so what runs cannot be read' };
-    const [bench, keeper] = await Promise.all([this.deps.bench.settings(ownerId), this.deps.keeper.state(ownerId)]);
-    return { ok: true, value: { items, bench: { paused: !bench.enabled }, keeper } };
+    const [bench, waitsForModel, keeper] = await Promise.all([this.deps.bench.settings(ownerId), this.deps.bench.waitsForModel(ownerId), this.deps.keeper.state(ownerId)]);
+    return { ok: true, value: { items, bench: { paused: !bench.enabled, ...(waitsForModel ? { waitsForModel } : {}) }, keeper } };
   }
 
   async cancel(ownerId: string, workflowId: string, by?: string): Promise<RunningOutcome<{ cancelling: true }>> {

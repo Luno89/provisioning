@@ -97,6 +97,7 @@ export function wireRunning(deps: RunningWiringDeps): { running: RunningService 
     bench: {
       settings: async (ownerId) => (deps.bench.service ? deps.bench.service.settings(ownerId) : { ...DEFAULT_BENCH_SETTINGS }),
       saveSettings: async (ownerId, value) => (deps.bench.service ? deps.bench.service.saveSettings(ownerId, value) : { saved: false, problems: ['the bench is not set up here'] }),
+      waitsForModel: async (ownerId) => deps.bench.service?.waitsForModel(ownerId),
     },
     keeper: deps.keeper,
   });

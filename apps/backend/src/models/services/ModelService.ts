@@ -9,6 +9,8 @@ import { machineChoice } from '@koala/agent-engine/procedure';
 import type { ServedWindows } from './served-windows.js';
 import { ignore } from '@koala/engine-core/failures';
 
+export const NO_MODELS = 'No models available. Deploy a vLLM or TabbyAPI app, or register an OpenAI-compatible endpoint.';
+
 export interface AppRecords {
   getAll(userId: string): Promise<DeploymentMetadata[]>;
 }
@@ -39,6 +41,10 @@ export class ModelService extends BaseService {
     return listProviders(deployments, endpoints.filter((e) => e.ownerId === owner));
   }
 
+  async missing(userId: string): Promise<string | undefined> {
+    return (await this.list(userId)).length === 0 ? NO_MODELS : undefined;
+  }
+
   private async assertOwnsMeshAddress(userId: string, host: string): Promise<void> {
     const owned = (await this.db.machines.getLocalAgentDevices()).some((machine) => machine.ownerId === userId && machine.meshIp === host);
     if (!owned) {
@@ -67,9 +73,7 @@ export class ModelService extends BaseService {
     const user = await this.db.accounts.getUserById(owner);
     const onMachine = machineChoice(user?.defaultModelId) ? user!.defaultModelId : undefined;
     if (providers.length === 0) {
-      throw new Error(onMachine && !modelId && !packEndpointId
-        ? MACHINE_DEFAULT_NEEDS_MODEL
-        : 'No models available. Deploy a vLLM or TabbyAPI app, or register an OpenAI-compatible endpoint.');
+      throw new Error(onMachine && !modelId && !packEndpointId ? MACHINE_DEFAULT_NEEDS_MODEL : NO_MODELS);
     }
 
     const routed = routeProvider(providers, modelId, packEndpointId, onMachine ? undefined : user?.defaultModelId,

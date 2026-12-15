@@ -233,6 +233,7 @@ export interface LlmCredentialsRouterDeps {
   publicUrl?: string | undefined;
   appUrl?: string | undefined;
   openRouterUrl?: string | undefined;
+  modelsChanged: (ownerId: string) => void;
 }
 
 const ownEndpoints = (endpoints: ModelEndpointMetadata[], userId: string): ModelEndpointMetadata[] =>
@@ -296,6 +297,7 @@ export function llmCredentialsRouter(deps: LlmCredentialsRouterDeps): Router {
           ...(apiKey ? { apiKeyEnc: encryptValue(String(apiKey), dataKey) } : {}),
           createdAt: new Date().toISOString(),
         });
+        deps.modelsChanged(userId);
       }
       const endpoints = await db.models.getModelEndpoints();
       return res.json({ endpoints: ownEndpoints(endpoints, userId) });
@@ -310,6 +312,7 @@ export function llmCredentialsRouter(deps: LlmCredentialsRouterDeps): Router {
 
     const saved = await connectPreset(db, dataKey, userId, preset, apiKey);
     if ('error' in saved) return res.status(400).json({ error: saved.error });
+    deps.modelsChanged(userId);
     res.json({ endpoints: saved.endpoints });
   }));
 
@@ -339,6 +342,7 @@ export function llmCredentialsRouter(deps: LlmCredentialsRouterDeps): Router {
       if (!key) return res.redirect(failedRedirect(appUrl, 'OpenRouter answered without a key. Nothing was connected.'));
       const saved = await connectPreset(db, dataKey, userId, preset, key);
       if ('error' in saved) return res.redirect(failedRedirect(appUrl, saved.error));
+      deps.modelsChanged(userId);
       res.redirect(connectedRedirect(appUrl));
     } catch (err) {
       res.redirect(failedRedirect(appUrl, `Could not reach OpenRouter: ${(err as Error).message}`));

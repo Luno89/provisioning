@@ -45,6 +45,7 @@ export interface BenchDeps {
   agentsRunning: () => Promise<boolean>;
   idleTimer: (ownerId: string, idleMs: number) => Promise<void>;
   notify: (ownerId: string, run: Level2Run) => void;
+  modelMissing: (ownerId: string) => Promise<string | undefined>;
   now?: () => number;
 }
 
@@ -89,7 +90,12 @@ export class BenchService {
     await this.countDown(ownerId);
   }
 
+  waitsForModel(ownerId: string): Promise<string | undefined> {
+    return this.deps.modelMissing(ownerId);
+  }
+
   async idle(ownerId: string): Promise<BenchIdleOutcome> {
+    if (await this.deps.modelMissing(ownerId)) return 'nothing';
     if (await this.deps.agentsRunning() || await this.deps.benchRunning(ownerId)) return 'busy';
     const state = await this.state(ownerId);
     const scenarios = (await this.deps.scenarios(ownerId)).filter((scenario) => scenario.onBench !== false);
