@@ -219,7 +219,7 @@ describe('Koala setting itself up after a new chart revision, on real Mongo and 
     const asks = new ProvisionAsks({ store: db.infrastructure, koala: { ownerId: OWNER.id, revision: 2 } });
 
     const asked = await asks.ensure({ kind: 'machine', clusterId: labId, machine: 'lab', deviceId: 'device-lab' }, 'missing');
-    expect(asked).toMatchObject({ reason: 'missing', state: 'running', pieces: [{ key: 'monitoring', title: 'lab\'s collector', state: 'waiting' }] });
+    expect(asked).toMatchObject({ reason: 'missing', state: 'running', pieces: [{ key: 'monitoring', title: 'lab\'s collector', state: 'waiting' }, { key: 'gpus', title: 'lab\'s GPUs', state: 'waiting' }] });
     const settled = asks.settled(asked.id);
     const heard = await owner.when((view) => view.id === asked.id && view.state === 'running');
     expect(heard.target).toEqual({ kind: 'machine', clusterId: labId, machine: 'lab', deviceId: 'device-lab' });

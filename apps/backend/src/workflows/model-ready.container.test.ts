@@ -11,7 +11,10 @@ import { startHuggingFaceStandIn, STAND_IN_IMAGE, type HuggingFaceStandIn } from
 import { privateCluster } from '../infrastructure/testing/private-cluster.js';
 import { KUBE_TOOLS } from '@koala/provision';
 import { nodeProcesses, nodeStreams } from '../platform/index.js';
-import { clusterActivities } from '../worker-cluster.js';
+import { clusterActivities, type ClusterSetup } from '../worker-cluster.js';
+import { readyGpus } from '../activities/machine-gpus.js';
+import type { ProvisionTarget } from '@koala/engine-core/koala-install';
+import type { Provisioned, ProvisioningRecord } from '../infrastructure/index.js';
 import { bundled, temporalTestEnvironment, type TestTemporal } from './testing/temporal-test-env.js';
 import type { readiesModel } from './testing/model-ready.fixture-workflow.js';
 import { testWorker } from './testing/test-worker.js';
@@ -36,11 +39,11 @@ afterAll(async () => {
   await k3s.stop();
 });
 
-const worker = async (taskQueue: string, endpoint = standIn.endpoint) => testWorker(env, {
+const worker = async (taskQueue: string, endpoint = standIn.endpoint, setup: ClusterSetup = NO_SETUP) => testWorker(env, {
   namespace: env.namespace ?? 'default',
   taskQueue,
   workflowBundle: await bundled(resolve(import.meta.dirname, 'testing/model-ready.fixture-workflow.ts')),
-  activities: clusterActivities({ access } as unknown as ClusterSteps, NO_SETUP, endpoint),
+  activities: clusterActivities({ access } as unknown as ClusterSteps, setup, endpoint),
 });
 
 describe('a model app\'s workflows with the cluster worker\'s own activities, on a real cluster', () => {
@@ -74,17 +77,33 @@ describe('a model app\'s workflows with the cluster worker\'s own activities, on
     expect(await ready).toBe(true);
   });
 
-  it('stop a vLLM deploy at the GPU check on a machine without NVIDIA\'s CDI support, saying what to do', async () => {
+  it('stop a vLLM deploy at the GPU check on Koala\'s own machine without NVIDIA\'s CDI support, having Koala set the machine up, saying what to do', async () => {
     const taskQueue = `model-gpu-${Math.random().toString(36).slice(2, 8)}`;
-    const failed = await (await worker(taskQueue)).runUntil(env.client.workflow.execute('executeDeployAppWorkflow', {
+    const own = access.own();
+    const asked: ProvisionTarget[] = [];
+    const card = { vendor: 'nvidia' as const, model: 'NVIDIA GeForce RTX 4090', memoryMiB: 24564, resource: 'nvidia.com/gpu', count: 1, runtime: true };
+    let readied: Promise<Provisioned> = Promise.resolve({ state: 'failed', why: 'the machine was never set up' });
+    const settingDeskUp: ClusterSetup = {
+      ...NO_SETUP,
+      provisioner: {
+        ensure: async (target) => {
+          asked.push(target);
+          readied = readyGpus({ access, reach: own, machine: 'desk', note: () => undefined }, [card]).then((): Provisioned => ({ state: 'up' }), (err: unknown): Provisioned => ({ state: 'failed', why: (err as Error).message }));
+          return { id: `provision-${own.clusterId}~2` } as ProvisioningRecord;
+        },
+        settled: async () => readied,
+      },
+    };
+    const failed = await (await worker(taskQueue, standIn.endpoint, settingDeskUp)).runUntil(env.client.workflow.execute('executeDeployAppWorkflow', {
       taskQueue, workflowId: `deploys-${taskQueue}`,
-      args: [{ name: 'llm', clusterId: DESK.clusterId, reach: DESK, clusterName: 'desk', appType: 'vllm', vllmGpuCount: 1, vllmGpuVendor: 'nvidia', gpuResource: 'nvidia.com/gpu', strategy: 'native', modules: [], logFile: join(tmpdir(), `${taskQueue}.log`) }],
+      args: [{ name: 'llm', clusterId: own.clusterId, reach: own, clusterName: 'desk', appType: 'vllm', vllmGpuCount: 1, vllmGpuVendor: 'nvidia', gpuResource: 'nvidia.com/gpu', strategy: 'native', modules: [], logFile: join(tmpdir(), `${taskQueue}.log`) }],
     })).then(() => undefined, (err: unknown) => err);
     try {
       expect(failed).toBeInstanceOf(WorkflowFailedError);
       let at = failed as { message?: string; cause?: unknown };
       while (at.cause) at = at.cause as { message?: string; cause?: unknown };
-      expect(at.message).toMatch(/the NVIDIA device plugin cannot run on desk: .*install NVIDIA's CDI support \(the NVIDIA Container Toolkit\), restart k3s there once it is installed, then deploy again\./s);
+      expect(asked).toEqual([{ kind: 'koala', clusterId: own.clusterId }]);
+      expect(at.message).toMatch(/^Koala could not ready the GPUs of desk, which llm needs: the NVIDIA device plugin cannot run on desk: .*install NVIDIA's CDI support \(the NVIDIA Container Toolkit\), restart k3s there once it is installed, then set desk up again\./s);
     } finally {
       await access.kubectl(DESK, ['delete', 'daemonset', 'nvidia-device-plugin-daemonset', '-n', 'kube-system', '--ignore-not-found', '--wait=false']);
     }
