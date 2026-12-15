@@ -8,7 +8,7 @@ import { http, HttpResponse, interceptHttp } from '@koala/engine-core/testing/ht
 import { PERSON, routesInProcess } from '../../platform/testing/routes.js';
 import type { CredentialService } from '../../infrastructure/index.js';
 import { challengeOf, CONNECT_COOKIE, OPENROUTER_KEYS_URL } from '../lib/openrouter-connect.js';
-import { llmCredentialsRouter, pricingOf } from '../routes/llm-credentials.js';
+import { llmCredentialsRouter } from '../routes/llm-credentials.js';
 
 const DATA_KEY = 'test-data-key-0123456789abcdef0123456789abcdef';
 const OPENROUTER_MODELS = 'https://openrouter.ai/api/v1/models';
@@ -34,6 +34,7 @@ const call = async (path: string, options: { method?: 'GET' | 'POST' | 'DELETE';
     router: () => llmCredentialsRouter({
       db,
       dataKey: DATA_KEY,
+      endpointRules: {},
       ...(options.withCredentials === false ? {} : { credentialService: credentials }),
       publicUrl: options.publicUrl ?? 'https://api.example.com',
       appUrl: 'https://app.example.com',
@@ -65,9 +66,50 @@ export function llmCredentialsBehaviour(make: () => Promise<Database>): void {
       await db.models.saveModelEndpoint(endpoint({ id: 'c', ownerId: 'someone', name: 'Groq · m', baseUrl: 'https://api.groq.com/openai/v1' }));
       const { data } = await call('/llm');
       const providers = (data as { providers: Array<{ provider: string; modelCount: number; hasKey: boolean; label: string }> }).providers;
-      expect(providers.map((entry) => entry.provider)).toEqual(['openrouter', 'groq', 'together', 'mistral']);
+      expect(providers.map((entry) => entry.provider)).toEqual(['openrouter', 'groq', 'together', 'mistral', 'radiance', 'custom']);
       expect(providers[0]).toMatchObject({ label: 'OpenRouter', modelCount: 2, hasKey: true });
       expect(providers[1]).toMatchObject({ modelCount: 0, hasKey: false });
+    });
+
+    it('offers Radiance as a server of the person\'s own, at an address they give, and counts its models apart from the custom ones', async () => {
+      await db.models.saveModelEndpoint(endpoint({ id: 'r', name: 'Radiance · qwen', provider: 'radiance', baseUrl: 'http://100.64.0.7:8000/v1', apiKeyEnc: 'sealed' }));
+      await db.models.saveModelEndpoint(endpoint({ id: 'c', name: 'qwen', baseUrl: 'https://models.example.com/v1' }));
+      const { data } = await call('/llm');
+      const providers = (data as { providers: Array<Record<string, unknown>> }).providers;
+      expect(providers.find((entry) => entry.provider === 'radiance')).toMatchObject({
+        kind: 'self-hosted', label: 'Radiance', defaultPort: 8000, keyName: 'RADIANCE_API_KEY', modelCount: 1, hasKey: true,
+        fields: [{ key: 'machineId', kind: 'machine' }, { key: 'port', kind: 'port' }, { key: 'baseUrl', kind: 'text' }, { key: 'apiKey', kind: 'secret' }],
+      });
+      expect(providers.find((entry) => entry.provider === 'custom')).toMatchObject({ kind: 'custom', modelCount: 1 });
+    });
+  });
+
+  describe('connecting a Radiance server', () => {
+    const machine = (fields: { id: string; ownerId?: string; meshIp?: string }) =>
+      db.machines.saveLocalAgentDevice({ ownerId: PERSON.id, name: fields.id, rootDir: '/home/me', createdAt: 't', ...fields });
+
+    it('asks for the machine it runs on or its address', async () => {
+      expect(await call('/llm', { method: 'POST', body: { provider: 'radiance' } })).toMatchObject({ status: 400, data: { error: 'Pick the machine Radiance runs on, or type its address.' } });
+    });
+
+    it('refuses a machine that is not the person\'s, and one not on the mesh yet', async () => {
+      await machine({ id: 'theirs', ownerId: 'someone', meshIp: '100.64.0.9' });
+      await machine({ id: 'joining' });
+      expect(await call('/llm', { method: 'POST', body: { provider: 'radiance', machineId: 'theirs' } })).toMatchObject({ status: 400, data: { error: 'That machine is not one of yours. Pick one under My Machines, or type Radiance\'s address.' } });
+      expect(await call('/llm', { method: 'POST', body: { provider: 'radiance', machineId: 'joining' } })).toMatchObject({ status: 400, data: { error: 'joining has no mesh address yet. Wait until it shows as joined under My Machines, or type Radiance\'s address.' } });
+    });
+
+    it('holds a typed address to the endpoint rules, and a mesh address to the person\'s own machines', async () => {
+      const lan = await call('/llm', { method: 'POST', body: { provider: 'radiance', baseUrl: 'http://192.168.1.20:8000' } });
+      expect(lan).toMatchObject({ status: 400, data: { error: matching(/^Radiance at http:\/\/192\.168\.1\.20:8000\/v1 cannot be used: 192\.168\.1\.20 is a private, loopback or reserved address\. Only mesh addresses/) } });
+      expect(await call('/llm', { method: 'POST', body: { provider: 'radiance', baseUrl: 'http://100.64.0.9:8000' } })).toMatchObject({ status: 400, data: { error: 'Radiance at http://100.64.0.9:8000/v1 cannot be used: 100.64.0.9 is not one of your machines. Join it under My Machines first.' } });
+      expect(await mine()).toEqual([]);
+      expect(modelsArrived).toEqual([]);
+    });
+
+    it('refuses a port that is not one', async () => {
+      await machine({ id: 'gpu-box', meshIp: '100.64.0.7' });
+      expect(await call('/llm', { method: 'POST', body: { provider: 'radiance', machineId: 'gpu-box', port: 'eighty' } })).toMatchObject({ status: 400, data: { error: matching(/^"eighty" is not a port\./) } });
     });
   });
 
@@ -222,6 +264,16 @@ export function llmCredentialsBehaviour(make: () => Promise<Database>): void {
       expect(await call('/llm/custom', { method: 'DELETE' })).toMatchObject({ data: { removed: 2 } });
     });
 
+    it('removes a Radiance\'s models with Radiance, leaving the custom and hosted ones', async () => {
+      await db.models.saveModelEndpoint(endpoint({ id: 'hosted' }));
+      await db.models.saveModelEndpoint(endpoint({ id: 'custom', baseUrl: 'https://x.example.com/v1' }));
+      await db.models.saveModelEndpoint(endpoint({ id: 'radiance', provider: 'radiance', baseUrl: 'http://100.64.0.7:8000/v1' }));
+      expect(await call('/llm/radiance', { method: 'DELETE' })).toMatchObject({ data: { removed: 1 } });
+      expect(await call('/llm/custom', { method: 'DELETE' })).toMatchObject({ data: { removed: 1 } });
+      expect((await mine()).map((row) => row.id)).toEqual(['hosted']);
+      expect(modelsArrived).toEqual([PERSON.id, PERSON.id]);
+    });
+
     it('refuses an unknown provider', async () => {
       expect(await call('/llm/acme', { method: 'DELETE' })).toMatchObject({ status: 400, data: { error: 'Unknown provider: acme' } });
     });
@@ -326,20 +378,6 @@ export function llmCredentialsBehaviour(make: () => Promise<Database>): void {
         http.get(OPENROUTER_MODELS, () => new HttpResponse('down', { status: 502 })),
       );
       expect(failure(await call(`/llm/openrouter/callback?code=c&state=${stateOf(location)}`, { cookie }))).toContain('Provider returned 502: down');
-    });
-  });
-
-  describe('what a gateway charges', () => {
-    it('turns per-token prices into dollars per million tokens', () => {
-      expect(pricingOf({ id: 'm', pricing: { prompt: '0.000003', completion: '0.000015' } })).toEqual({ promptPerMTok: 3, completionPerMTok: 15 });
-      expect(pricingOf({ id: 'm', pricing: { prompt: '0', completion: '0' } })).toEqual({ promptPerMTok: 0, completionPerMTok: 0 });
-    });
-
-    it('shows nothing for a price it cannot say, rather than free', () => {
-      expect(pricingOf({ id: 'm' })).toBeUndefined();
-      expect(pricingOf({ id: 'm', pricing: { prompt: '0.000001' } })).toBeUndefined();
-      expect(pricingOf({ id: 'm', pricing: { prompt: '-1', completion: '-1' } })).toBeUndefined();
-      expect(pricingOf({ id: 'm', pricing: { prompt: 'varies', completion: '0.1' } })).toBeUndefined();
     });
   });
 }

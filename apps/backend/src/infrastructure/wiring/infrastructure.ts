@@ -9,7 +9,7 @@ import type { CredentialService } from '../services/CredentialService.js';
 import type { GiteaService } from '../../projects/index.js';
 import type { InfisicalService } from '../services/InfisicalService.js';
 import type { TemporalBridge } from '../services/TemporalBridge.js';
-import type { ToolCallParsers } from '../../models/index.js';
+import type { EndpointRules, ToolCallParsers } from '../../models/index.js';
 import type { AppOAuthClients } from '../../instances/index.js';
 import { backupRouter } from '../routes/backup.js';
 import { clustersRouter } from '../routes/clusters.js';
@@ -49,6 +49,7 @@ export interface InfrastructureWiringDeps {
   publicUrl: string;
   appUrl: string;
   openRouterUrl: string;
+  endpointRules: EndpointRules;
   googleDrive: { clientId: string; clientSecret: string } | { off: string };
   repoRoot: string;
   credentials: CredentialService;
@@ -72,7 +73,7 @@ const adminOnly = (operatorOnly: RequestHandler, router: Router): Router => Rout
 
 export function wireInfrastructure(deps: InfrastructureWiringDeps): void {
   const { tenant, db, io } = deps;
-  tenant.use('/api/credentials', llmCredentialsRouter({ db, dataKey: deps.dataKey, credentialService: deps.credentials, publicUrl: deps.publicUrl, appUrl: deps.appUrl, openRouterUrl: deps.openRouterUrl, modelsChanged: deps.modelsChanged }));
+  tenant.use('/api/credentials', llmCredentialsRouter({ db, dataKey: deps.dataKey, credentialService: deps.credentials, publicUrl: deps.publicUrl, appUrl: deps.appUrl, openRouterUrl: deps.openRouterUrl, endpointRules: deps.endpointRules, modelsChanged: deps.modelsChanged }));
   tenant.use('/api/dns-providers', dnsProvidersRouter({ dns: new DnsProviders() }));
   tenant.use('/api/credentials', credentialsRouter({ credentialService: deps.credentials, publicUrl: deps.publicUrl, appUrl: deps.appUrl, sessionKey: deps.sessionKey, googleDrive: deps.googleDrive }));
   tenant.use('/api/backup', adminOnly(deps.operatorOnly, backupRouter({ repoRoot: deps.repoRoot })));

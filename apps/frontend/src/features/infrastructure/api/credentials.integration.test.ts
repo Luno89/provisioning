@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Router } from 'express'
 import { describe, expect, expectTypeOf, it } from 'vitest'
-import { type LlmProviderStatus, deleteCredentials, deleteLlmCredentials, getCredentials, listDnsProviders, listLlmProviders, listProviders, runBackup, saveCredentials, validateCredentials } from './credentials'
+import { type LlmProviderStatus, deleteCredentials, deleteLlmCredentials, getCredentials, listDnsProviders, listLlmProviders, listProviders, runBackup, saveCredentials, saveLlmCredentials, validateCredentials } from './credentials'
 import type { DnsProviderInfo, ProviderStatus } from '../types/credentials'
 import { startBackend } from '../../../test/backend/site'
 import { DATA_KEY } from '../../../test/backend/machines'
@@ -16,14 +16,14 @@ import { CredentialService, type ProviderStatus as BackendProviderStatus } from 
 import { DnsProviders } from '../../../../../backend/src/infrastructure/services/dns/DnsProviders'
 import type { describeProvider } from '../../../../../backend/src/infrastructure/lib/dns-providers'
 import { SESSION_KEY } from '../../../test/backend/site'
-import { arrayWith, objectWith } from '../../../../../backend/src/platform/lib/test-matchers'
+import { arrayWith, matching, objectWith } from '../../../../../backend/src/platform/lib/test-matchers'
 
 const backupFolder = mkdtempSync(join(tmpdir(), 'koala-backup-'))
 
 const backend = await startBackend(({ api, db, origin, auth }) => {
   const credentials = new CredentialService(db, DATA_KEY)
   const operatorOnly = auth.requireOperator('administer')
-  api.use('/credentials', llmCredentialsRouter({ db, dataKey: DATA_KEY, credentialService: credentials, publicUrl: origin, appUrl: origin, modelsChanged: () => undefined }))
+  api.use('/credentials', llmCredentialsRouter({ db, dataKey: DATA_KEY, endpointRules: {}, credentialService: credentials, publicUrl: origin, appUrl: origin, modelsChanged: () => undefined }))
   api.use('/dns-providers', dnsProvidersRouter({ dns: new DnsProviders() }))
   api.use('/credentials', credentialsRouter({ credentialService: credentials, publicUrl: origin, appUrl: origin, sessionKey: SESSION_KEY, googleDrive: { off: 'GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET are not set, so backups to Google Drive are off' } }))
   api.use('/backup', Router().use(operatorOnly, backupRouter({ repoRoot: backupFolder })))
@@ -82,6 +82,12 @@ describe('model gateways, as Studio → Models asks for them', () => {
     await backend.db.models.saveModelEndpoint({ id: 'openrouter-1', ownerId: owner.id, name: 'OpenRouter · vendor/model', baseUrl: 'https://openrouter.ai/api/v1', model: 'vendor/model', createdAt: new Date().toISOString() })
     expect((await listLlmProviders()).find((gateway) => gateway.provider === 'openrouter')).toMatchObject({ modelCount: 1 })
     expect(await deleteLlmCredentials('openrouter')).toEqual({ removed: 1 })
+  })
+
+  it('offers Radiance with the fields its card asks for, and says why an address cannot be used', async () => {
+    const radiance = (await listLlmProviders()).find((gateway) => gateway.provider === 'radiance')
+    expect(radiance).toMatchObject({ kind: 'self-hosted', label: 'Radiance', defaultPort: 8000, modelCount: 0, fields: [objectWith({ key: 'machineId', kind: 'machine' }), objectWith({ key: 'port', kind: 'port' }), objectWith({ key: 'baseUrl', kind: 'text' }), objectWith({ key: 'apiKey', kind: 'secret' })] })
+    await expect(saveLlmCredentials({ provider: 'radiance', baseUrl: 'http://192.168.1.20:8000', apiKey: 'k' })).rejects.toMatchObject({ response: { status: 400, data: { error: matching(/^Radiance at http:\/\/192\.168\.1\.20:8000\/v1 cannot be used: /) } } })
   })
 
   it('refuses a gateway it does not know', async () => {

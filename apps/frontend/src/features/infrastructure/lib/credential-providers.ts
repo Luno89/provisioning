@@ -7,7 +7,6 @@ interface ProviderMeta {
   icon: string;
   docsUrl: string;
   fields: { key: string; label: string; sensitive: boolean; placeholder: string; multiline?: boolean }[];
-  connectsWithAccount?: boolean;
   capability?: string;
 }
 
@@ -47,54 +46,6 @@ export const PROVIDERS: ProviderMeta[] = [
       { key: 'applicationSecret', label: 'Application secret', sensitive: true, placeholder: 'Shown once, beside the application key' },
       { key: 'consumerKey', label: 'Consumer key', sensitive: true, placeholder: 'Rules: GET /*, POST /order/*, DELETE /order/*, POST /vps/*, POST /me/order/*, POST /ip/*' },
       { key: 'subsidiary', label: 'Account subsidiary', sensitive: false, placeholder: 'AU, CA, FR, GB, US…' },
-    ],
-  },
-];
-
-export const LLM_PROVIDERS: ProviderMeta[] = [
-  {
-    key: 'openrouter',
-    label: 'OpenRouter',
-    color: '#FF6600',
-    icon: '◇',
-    docsUrl: 'https://openrouter.ai/keys',
-    fields: [{ key: 'apiKey', label: 'API Key', sensitive: true, placeholder: 'sk-or-v1-...' }],
-    connectsWithAccount: true,
-  },
-  {
-    key: 'groq',
-    label: 'Groq',
-    color: '#F55036',
-    icon: '⚡',
-    docsUrl: 'https://console.groq.com/keys',
-    fields: [{ key: 'apiKey', label: 'API Key', sensitive: true, placeholder: 'gsk_...' }],
-  },
-  {
-    key: 'together',
-    label: 'Together AI',
-    color: '#FF6B6B',
-    icon: '◆',
-    docsUrl: 'https://api.together.ai/settings/api-keys',
-    fields: [{ key: 'apiKey', label: 'API Key', sensitive: true, placeholder: 'xxxxxxxx' }],
-  },
-  {
-    key: 'mistral',
-    label: 'Mistral AI',
-    color: '#FF9900',
-    icon: '◈',
-    docsUrl: 'https://console.mistral.ai/api-keys/',
-    fields: [{ key: 'apiKey', label: 'API Key', sensitive: true, placeholder: 'xxxxxxxx' }],
-  },
-  {
-    key: 'custom',
-    label: 'Custom Endpoint',
-    color: '#6366F1',
-    icon: '🔌',
-    docsUrl: '',
-    fields: [
-      { key: 'baseUrl', label: 'Base URL', sensitive: false, placeholder: 'https://your-api.com/v1' },
-      { key: 'apiKey', label: 'API Key (optional)', sensitive: true, placeholder: 'sk-...' },
-      { key: 'model', label: 'Model Name', sensitive: false, placeholder: 'gpt-4o-mini' },
     ],
   },
 ];
