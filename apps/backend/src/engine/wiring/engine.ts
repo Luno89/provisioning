@@ -90,7 +90,7 @@ export interface EngineCoreDeps {
   checks: () => Pick<Level2Service, 'list'> | undefined;
   revocations?: AccessRevocations | undefined;
   runTokens: RunTokens;
-  models: Pick<ModelService, 'missing'>;
+  models: Pick<ModelService, 'missing' | 'route'>;
 }
 
 export interface EngineCore {
@@ -190,6 +190,7 @@ export function engineCore(deps: EngineCoreDeps): EngineCore {
     workflows: () => (temporalBridge.isReady() ? temporalWorkflowStarter(temporalBridge.client.workflow) : undefined),
     binding: conversationBinding(db),
     machines: (ownerId, choice) => deps.machines.choiceProblem(ownerId, choice),
+    models: deps.models,
   });
   const workspaceBuilds = new WorkspaceBuildService({
     runs: engineRuns,

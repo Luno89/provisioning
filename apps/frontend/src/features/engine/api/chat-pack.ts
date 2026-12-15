@@ -28,6 +28,7 @@ export interface ConversationNotice {
 export type MessageAuthor = { kind: 'person'; id: string } | { kind: 'agent'; slug: string } | { kind: 'platform' }
 
 export interface ChatConversationMessage {
+  id?: string | undefined;
   role: 'user' | 'assistant' | 'notice';
   author?: MessageAuthor | undefined;
   attachments?: import('../../files').MessageAttachment[] | undefined;

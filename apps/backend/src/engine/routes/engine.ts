@@ -59,6 +59,8 @@ const ENDINGS_AT_ONCE = 100;
 const userOf = (req: Request): { id: string; email?: string | undefined } =>
   (req as unknown as { user: { id: string; email?: string | undefined } }).user;
 
+const MESSAGE_ID = /^[A-Za-z0-9_-]{1,64}$/;
+
 const fail = (res: Response, err: unknown): Response => {
   if (err instanceof EngineUnavailableError) return res.status(503).json({ error: err.message });
   if (err instanceof UnknownAgentError) return res.status(404).json({ error: err.message });
@@ -161,6 +163,17 @@ export function engineRouter(deps: EngineRouterDeps): Router {
     })));
   }));
 
+  router.get('/chat-model', asyncRoute(async (req: Request, res: Response) => {
+    const agent = typeof req.query.agent === 'string' ? req.query.agent.trim() : '';
+    if (!agent) return res.status(400).json({ error: 'agent is required' });
+    const modelId = typeof req.query.modelId === 'string' && req.query.modelId ? req.query.modelId : undefined;
+    try {
+      return res.json(await deps.runs.chatModel(userOf(req).id, agent, modelId));
+    } catch (err) {
+      return fail(res, err);
+    }
+  }));
+
   router.get('/tasks', asyncRoute(async (req: Request, res: Response) => {
     if (!deps.tasks) return res.json([]);
 
@@ -190,7 +203,7 @@ export function engineRouter(deps: EngineRouterDeps): Router {
   router.post('/tasks/:taskId/drop', decide('dropped'));
 
   router.post('/runs', asyncRoute(async (req: Request, res: Response) => {
-    const { agent, message, inputs, conversationId, modelId, modelReach, temperature, procedure, asks, attachments } = fieldsOf(req.body);
+    const { agent, message, inputs, conversationId, modelId, modelReach, temperature, procedure, asks, attachments, messageId } = fieldsOf(req.body);
 
     if (typeof agent !== 'string' || !agent.trim()) {
       return res.status(400).json({ error: 'agent is required' });
@@ -202,6 +215,9 @@ export function engineRouter(deps: EngineRouterDeps): Router {
     if (knobProblem) return res.status(400).json({ error: knobProblem });
     if (asks !== undefined && (typeof asks !== 'string' || !asks || typeof conversationId !== 'string')) {
       return res.status(400).json({ error: 'asks names the time of a posted message, and needs its conversationId' });
+    }
+    if (messageId !== undefined && (typeof messageId !== 'string' || !MESSAGE_ID.test(messageId))) {
+      return res.status(400).json({ error: 'messageId names the message the chat sent: up to 64 letters, digits, dashes and underscores' });
     }
 
     const find = deps.attachable;
@@ -223,6 +239,7 @@ export function engineRouter(deps: EngineRouterDeps): Router {
         ...(typeof temperature === 'number' ? { sampling: samplingAt(temperature) } : {}),
         ...(typeof procedure === 'string' && procedure.trim() ? { procedureId: procedure.trim() } : {}),
         ...(typeof asks === 'string' ? { asks } : {}),
+        ...(typeof messageId === 'string' ? { messageId } : {}),
       });
       return res.status(201).json(started);
     } catch (err) {

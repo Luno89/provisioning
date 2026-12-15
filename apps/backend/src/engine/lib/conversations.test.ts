@@ -24,6 +24,11 @@ describe('who said what in a conversation', () => {
     expect(closeTurn(opened, 'r1', { author: { kind: 'agent', slug: 'koala' }, content: 'hello', at: 't' }, 't').messages[1]).toMatchObject({ role: 'assistant', author: { kind: 'agent', slug: 'koala' } });
   });
 
+  it('keeps the id the person\'s chat gave their message, and gives none when it gave none', () => {
+    expect(openTurn(undefined, { ownerId: 'bo', conversationId: 'c1', runId: 'r1', message: 'howdy', now: 't', messageId: 'm-1' }).messages[0]).toMatchObject({ id: 'm-1', content: 'howdy' });
+    expect(openTurn(undefined, { ownerId: 'bo', conversationId: 'c1', runId: 'r1', message: 'howdy', now: 't' }).messages[0]).not.toHaveProperty('id');
+  });
+
   it('refuses an empty message', async () => {
     const { personMessage } = await import('./conversations.js');
     expect(personMessage('bo', '', 't')).toEqual({ problem: 'the message is empty' });

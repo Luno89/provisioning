@@ -8,6 +8,7 @@ import MessageAttachments from './MessageAttachments.js';
 import type { ChannelAddress } from '../../../projects';
 
 export interface ChatMessageData {
+  id?: string | undefined;
   role: 'user' | 'assistant' | 'notice';
   notice?: import('../../api/chat-pack.js').ConversationNotice | undefined;
   content: string;

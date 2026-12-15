@@ -2,7 +2,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { createRunStarter, MachineUnavailableError } from './run-starter.js';
 import type { ProcedureRunInput } from '../temporal/contracts.js';
 import { createAgentRegistry } from './registry.js';
-import { grantsHeldInMemory, runsActingAsTheirOwner } from '../../engine/testing/run-grants.js';
+import { grantsHeldInMemory, reachingNoMachineOrModel, runsActingAsTheirOwner } from '../../engine/testing/run-grants.js';
 import { asPerson } from '../../platform/lib/permissions.js';
 
 const turns = () => ({ open: vi.fn(async () => undefined), fail: vi.fn(async () => undefined) });
@@ -32,9 +32,9 @@ describe('starting a run that is a conversation turn', () => {
       turns: t,
     });
 
-    await runs.start({ ownerId: 'u1', agentSlug: 'koala', message: 'hello', startedBy: 'person', conversationId: 'c1' });
+    await runs.start({ ownerId: 'u1', agentSlug: 'koala', message: 'hello', startedBy: 'person', conversationId: 'c1', messageId: 'm-1' });
 
-    expect(t.open).toHaveBeenCalledWith({ ownerId: 'u1', conversationId: 'c1', runId: 'run-1', message: 'hello' });
+    expect(t.open).toHaveBeenCalledWith({ ownerId: 'u1', conversationId: 'c1', runId: 'run-1', message: 'hello', messageId: 'm-1' });
     expect(order).toEqual(['open', 'start']);
   });
 
@@ -147,9 +147,30 @@ describe('a run sent to an agent on the person\'s machine', () => {
     const starter = createRunStarter({ ...runsActingAsTheirOwner(), registry: createAgentRegistry(), workflows: () => ({ start }), machines: async () => 'desk is not connected, so Antigravity cannot answer' });
     await expect(starter.start({ ownerId: 'bo', agentSlug: 'koala', message: 'hi', startedBy: 'person', conversationId: 'c1', modelId: 'machine:d1:antigravity' }))
       .rejects.toThrow(new MachineUnavailableError('desk is not connected, so Antigravity cannot answer'));
-    await expect(createRunStarter({ ...runsActingAsTheirOwner(), registry: createAgentRegistry(), workflows: () => ({ start }) }).start({ ownerId: 'bo', agentSlug: 'koala', message: 'hi', startedBy: 'person', modelId: 'machine:d1:antigravity' }))
-      .rejects.toThrow(MachineUnavailableError);
     expect(runs).toHaveLength(0);
+  });
+});
+
+describe('which model a chat turn runs on', () => {
+  const routedTo = (id: string) => ({ route: vi.fn(async (_ownerId: string, _modelId?: string | null, _endpointId?: string | null) => ({ provider: { id } })) });
+
+  it('names the agent on the machine the account default sends the chat to', async () => {
+    const models = routedTo('m-1');
+    const starter = createRunStarter({ ...runsActingAsTheirOwner(), registry: createAgentRegistry({ accountDefault: async () => ({ modelId: 'machine:d1:agy:gemini-3' }) }), workflows: () => undefined, models });
+    expect(await starter.chatModel('bo', 'koala')).toEqual({ modelId: 'machine:d1:agy:gemini-3' });
+    expect(models.route).not.toHaveBeenCalled();
+  });
+
+  it('names the model the run is routed to for the model the person picked', async () => {
+    const models = routedTo('m-2');
+    const starter = createRunStarter({ ...runsActingAsTheirOwner(), registry: createAgentRegistry(), workflows: () => undefined, models });
+    expect(await starter.chatModel('bo', 'koala', 'm-2')).toEqual({ modelId: 'm-2' });
+    expect(models.route).toHaveBeenCalledWith('bo', 'm-2', undefined);
+  });
+
+  it('says why when nothing can run it', async () => {
+    const starter = createRunStarter({ ...runsActingAsTheirOwner(), registry: createAgentRegistry(), workflows: () => undefined, models: { route: async () => { throw new Error('No models available.'); } } });
+    expect(await starter.chatModel('bo', 'koala')).toEqual({ problem: 'No models available.' });
   });
 });
 
@@ -159,7 +180,7 @@ describe('the grant a run starts with', () => {
     const issued: { projectId?: string | undefined }[] = [];
     const grants = { issue: vi.fn(async (request: { projectId?: string | undefined }) => { issued.push(request); return { id: `g${issued.length}` }; }) };
     const binding = vi.fn(async () => ({ projectId: 'p1', chat: 'the project channel' }));
-    const starter = createRunStarter({ principal: runsActingAsTheirOwner().principal, registry: createAgentRegistry(), workflows: () => ({ start }), turns: turns(), binding, grants: grants as never });
+    const starter = createRunStarter({ ...reachingNoMachineOrModel(), principal: runsActingAsTheirOwner().principal, registry: createAgentRegistry(), workflows: () => ({ start }), turns: turns(), binding, grants: grants as never });
     await starter.start({ ownerId: 'ann', agentSlug: 'koala', message: 'and the other project?', conversationId: 'channel-p1', startedBy: 'person' });
     await starter.start({ ownerId: 'ann', agentSlug: 'koala', message: 'Grow the tree.', projectId: 'p1', startedBy: 'person' });
     expect(issued.map((request) => request.projectId)).toEqual([undefined, 'p1']);
@@ -186,8 +207,8 @@ describe('two processes starting the same run at once', () => {
       tickets.push((options.args[0] as ProcedureRunInput).ticket.grantId);
       return { workflowId: 'run-same' };
     });
-    const first = createRunStarter({ principal: runsActingAsTheirOwner().principal, registry: createAgentRegistry(), workflows: () => ({ start }), grants });
-    const second = createRunStarter({ principal: runsActingAsTheirOwner().principal, registry: createAgentRegistry(), workflows: () => ({ start }), grants });
+    const first = createRunStarter({ ...reachingNoMachineOrModel(), principal: runsActingAsTheirOwner().principal, registry: createAgentRegistry(), workflows: () => ({ start }), grants });
+    const second = createRunStarter({ ...reachingNoMachineOrModel(), principal: runsActingAsTheirOwner().principal, registry: createAgentRegistry(), workflows: () => ({ start }), grants });
 
     const [won, lost] = await Promise.allSettled([
       first.start({ ownerId: 'ann', agentSlug: 'research', message: 'look it up', startedBy: 'person', runId: 'run-same' }),

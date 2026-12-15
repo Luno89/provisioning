@@ -28,6 +28,8 @@ export function ModelConfigDrawer({
   isOpen,
   onClose,
   selectedModelId,
+  runsOnId,
+  cannotRun,
   onSelectModel,
   reach,
   onReach,
@@ -35,6 +37,8 @@ export function ModelConfigDrawer({
   isOpen: boolean;
   onClose: () => void;
   selectedModelId: string | null;
+  runsOnId: string | undefined;
+  cannotRun: string | undefined;
   onSelectModel: (modelId: string | null) => void;
   reach: ModelReach;
   onReach: (reach: ModelReach) => void;
@@ -48,13 +52,14 @@ export function ModelConfigDrawer({
   const { data: setting } = useDefaultModel();
   const defaultModelId = setting?.defaultModelId ?? null;
   const setView = useShellStore((s) => s.setView);
-  const machineLabel = useMachineChoiceLabel(selectedModelId);
+  const machineLabel = useMachineChoiceLabel(runsOnId);
   const defaultMachine = useMachineChoiceLabel(defaultModelId);
 
   if (!isOpen) return null;
 
   const defaultModel = models.find((m) => m.id === defaultModelId);
-  const selected = models.find((m) => m.id === selectedModelId);
+  const runsOn = models.find((m) => m.id === runsOnId);
+  const whence = selectedModelId ? undefined : runsOnId === defaultModelId ? '(account default)' : '(the agent\'s own)';
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-150 font-sans">
@@ -84,13 +89,15 @@ export function ModelConfigDrawer({
         <div className="flex-1 overflow-y-auto p-4 space-y-3">
           <div className="text-[11px] text-slate-400">
             Using:{' '}
-            {machineLabel
-              ? <span className="font-mono text-amber-200">{machineLabel}<span className="text-slate-500 font-sans"> (its own loop, tools and model)</span></span>
-              : selected
-              ? <span className="font-mono text-emerald-300">{modelOptionLabel(selected)}</span>
-              : defaultModel || defaultMachine
-                ? <span className="font-mono text-emerald-300">{defaultModel ? modelOptionLabel(defaultModel) : defaultMachine}<span className="text-slate-500 font-sans"> (account default)</span></span>
-                : <span className="text-amber-400">no account default set — pick one below</span>}
+            {cannotRun
+              ? <span className="text-amber-400">{cannotRun} Pick one below.</span>
+              : runsOnId && (
+                <span className={`font-mono ${machineLabel ? 'text-amber-200' : 'text-emerald-300'}`}>
+                  {machineLabel ?? (runsOn ? modelOptionLabel(runsOn) : runsOnId)}
+                  {machineLabel && <span className="text-slate-500 font-sans"> (its own loop, tools and model)</span>}
+                  {whence && <span className="text-slate-500 font-sans"> {whence}</span>}
+                </span>
+              )}
           </div>
 
           {selectedModelId && (

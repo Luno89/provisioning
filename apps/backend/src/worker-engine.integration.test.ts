@@ -10,7 +10,7 @@ import { createEngineWorker, engineWorkerSetup } from './worker-engine.js';
 import type { ToolCallArgs, ToolCallOutcome } from './engine-host/temporal/contracts.js';
 import { seedEngineTools } from './engine/index.js';
 import { anyOf } from './platform/lib/test-matchers.js';
-import { grantsActingAsOwner, grantsOver } from './engine/testing/run-grants.js';
+import { grantsActingAsOwner, grantsOver, reachingNoMachineOrModel } from './engine/testing/run-grants.js';
 import { asPerson } from './platform/lib/permissions.js';
 import { Readable } from 'node:stream';
 import { mkdir } from 'node:fs/promises';
@@ -76,6 +76,8 @@ const streamingFor = async (settings: EngineWorkerSettings, dependencies: Depend
   const temporal = await getTemporalClient();
   const runs = createRunStarter({
     ...grantsActingAsOwner(db.engine),
+    machines: reachingNoMachineOrModel().machines,
+    models,
     registry,
     workflows: () => temporalWorkflowStarter(temporal.workflow),
     binding: conversationBinding(db),

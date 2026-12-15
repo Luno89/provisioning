@@ -41,10 +41,12 @@ export interface StartRunRequest {
   asks?: string | undefined;
   about?: string | undefined;
   attachments?: MessageAttachment[] | undefined;
+  messageId?: string | undefined;
   startedBy: GrantStartedBy;
   projectId?: string | undefined;
 }
 
+export type ChatModel = { modelId: string } | { problem: string };
 export interface StartedRun {
   runId: string;
   agentSlug: string;
@@ -84,9 +86,10 @@ export interface RunStarterOptions {
   newRunId?: (() => string) | undefined;
   binding?: ((ownerId: string, conversationId: string) => Promise<Record<string, string> | undefined>) | undefined;
   continueAfterEvents?: number | undefined;
-  machines?: ((ownerId: string, choice: MachineChoice) => Promise<string | undefined>) | undefined;
+  machines: (ownerId: string, choice: MachineChoice) => Promise<string | undefined>;
+  models: { route(ownerId: string, modelId?: string | null, endpointId?: string | null): Promise<{ provider: { id: string } }> };
   turns?: {
-    open(turn: { ownerId: string; conversationId: string; runId: string; message: string; asks?: string | undefined; attachments?: MessageAttachment[] | undefined }): Promise<void>;
+    open(turn: { ownerId: string; conversationId: string; runId: string; message: string; messageId?: string | undefined; asks?: string | undefined; attachments?: MessageAttachment[] | undefined }): Promise<void>;
     fail(turn: { ownerId: string; conversationId: string; runId: string }, why: string): Promise<void>;
   } | undefined;
 }
@@ -99,21 +102,34 @@ export function createRunStarter(options: RunStarterOptions) {
   const queue = options.taskQueue ?? DEFAULT_ENGINE_TASK_QUEUE;
   const newRunId = options.newRunId ?? (() => `run-${uuidv4()}`);
 
+  const runnableFor = async (ownerId: string, agentSlug: string, procedureId: string | undefined, on: { modelId?: string | undefined; chat: boolean }) => {
+    const agent = await options.registry.agent(ownerId, agentSlug);
+    if (!agent) throw new UnknownAgentError(agentSlug);
+    const runnable = await options.registry.runnable(ownerId, agentSlug, procedureId, on);
+    if (!runnable) throw new UnknownProcedureError(procedureId ?? agent.procedure);
+    return { agent, runnable };
+  };
+
   return {
+    async chatModel(ownerId: string, agentSlug: string, modelId?: string | undefined): Promise<ChatModel> {
+      const { agent, runnable } = await runnableFor(ownerId, agentSlug, undefined, { modelId, chat: true });
+      if (runnable.machine) return { modelId: machineChoiceId(runnable.machine) };
+      try {
+        return { modelId: (await options.models.route(ownerId, modelId, agent.model?.endpointId ?? undefined)).provider.id };
+      } catch (err) {
+        return { problem: (err as Error).message };
+      }
+    },
+
     async start(request: StartRunRequest): Promise<StartedRun> {
       const workflows = options.workflows();
       if (!workflows) throw new EngineUnavailableError();
 
-      const agent = await options.registry.agent(request.ownerId, request.agentSlug);
-      if (!agent) throw new UnknownAgentError(request.agentSlug);
-
-      const runnable = await options.registry.runnable(request.ownerId, request.agentSlug, request.procedureId, {
+      const { runnable } = await runnableFor(request.ownerId, request.agentSlug, request.procedureId, {
         modelId: request.modelId,
         chat: Boolean(request.conversationId),
       });
-      if (!runnable) throw new UnknownProcedureError(request.procedureId ?? agent.procedure);
       if (runnable.machine) {
-        if (!options.machines) throw new MachineUnavailableError('this server cannot reach people\'s machines');
         const problem = await options.machines(request.ownerId, runnable.machine);
         if (problem) throw new MachineUnavailableError(problem);
       }
@@ -167,7 +183,7 @@ export function createRunStarter(options: RunStarterOptions) {
       const turn = request.conversationId && options.turns && savesConversation(runnable.procedure)
         ? { ownerId: request.ownerId, conversationId: request.conversationId, runId }
         : undefined;
-      if (turn) await options.turns!.open({ ...turn, message: request.message, ...(request.asks ? { asks: request.asks } : {}), ...(request.attachments?.length ? { attachments: request.attachments } : {}) });
+      if (turn) await options.turns!.open({ ...turn, message: request.message, ...(request.messageId ? { messageId: request.messageId } : {}), ...(request.asks ? { asks: request.asks } : {}), ...(request.attachments?.length ? { attachments: request.attachments } : {}) });
 
       try {
         await workflows.start('AgentRunWorkflow', {

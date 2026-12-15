@@ -1,8 +1,10 @@
 import { describe, expect, expectTypeOf, it } from 'vitest'
-import { type StartedRun, answerRun, cancelRun, listEngineAgents, listRunEndings, listRunTraces, startRun } from './engine'
+import { type StartedRun, answerRun, cancelRun, chatModelOf, listEngineAgents, listRunEndings, listRunTraces, startRun } from './engine'
 import { type ChatConversation, createChatConversation, deleteChatConversation, getChatConversation, getConversationContext, listChatConversations, patchChatConversation } from './chat-pack'
 import { startBackend } from '../../../test/backend/site'
-import { machinesOf, type Machines } from '../../../test/backend/machines'
+import { DATA_KEY, machinesOf, type Machines } from '../../../test/backend/machines'
+import { ModelService, NO_MODELS } from '../../../../../backend/src/models/services/ModelService'
+import type { AppService } from '../../../../../backend/src/infrastructure/services/AppService'
 import { engineRouter } from '../../../../../backend/src/engine/routes/engine'
 import { conversationsRouter } from '../../../../../backend/src/engine/routes/conversations'
 import { ApprovalService } from '../../../../../backend/src/engine/services/ApprovalService'
@@ -51,6 +53,7 @@ const backend = await startBackend(async ({ api, db, ...site }) => {
     workflows: () => (engine.reachable ? workflows : undefined),
     binding: conversationBinding(db),
     machines: (ownerId, choice) => machines.choiceProblem(ownerId, choice),
+    models: new ModelService(db, { getAll: async () => [] } as unknown as AppService, {} as never, {} as never, { read: async () => undefined }, DATA_KEY),
   })
   api.use('/engine', engineRouter({
     runs,
@@ -118,6 +121,28 @@ describe('a chat, as the chat surface asks for it', () => {
     const read = await getChatConversation(conversation!.id)
     expect(read?.liveTurn).toMatchObject({ runId: run.runId })
     expect(read?.messages?.at(-1)).toMatchObject({ role: 'user', content: 'Is my GPU busy?', runId: run.runId })
+  })
+
+  it('keeps the id the composer gave the message it sent, so the chat shows that message once', async () => {
+    const conversation = await createChatConversation('Howdy')
+    const run = await startRun({ agent: 'koala', message: 'howdy', conversationId: conversation.id, messageId: 'message-howdy' })
+    const read = await getChatConversation(conversation.id)
+    expect(read?.messages).toEqual([objectWith({ id: 'message-howdy', role: 'user', content: 'howdy', runId: run.runId })])
+  })
+
+  it('says which model a chat runs on: the account default on a machine when nothing is picked, else the pick', async () => {
+    const deviceId = await side!.join('studio', (await side!.accounts.createJoinCode(owner.id)).code)
+    await side!.agents(deviceId, [{ id: 'agy', title: 'Antigravity', state: 'ready', source: 'found', models: [{ id: 'gemini-3', name: 'Gemini 3' }] }])
+    const record = await backend.db.accounts.getUserById(owner.id)
+    const onMachine = `machine:${deviceId}:agy:gemini-3`
+    await backend.db.accounts.saveUser({ ...record!, defaultModelId: onMachine })
+    expect(await chatModelOf('koala')).toEqual({ modelId: onMachine })
+    expect(await chatModelOf('koala', `machine:${deviceId}:agy`)).toEqual({ modelId: `machine:${deviceId}:agy` })
+    await backend.db.accounts.saveUser(record!)
+  })
+
+  it('says why a chat has no model when the account has none to run it on', async () => {
+    expect(await chatModelOf('koala')).toEqual({ problem: NO_MODELS })
   })
 
   it('reads a fresh run\'s traces and endings as empty lists', async () => {

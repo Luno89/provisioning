@@ -30,6 +30,7 @@ import { planKeys } from '../../projects';
 import { sentAttachment } from '../../files';
 import type { MessageAttachment } from '../../files';
 import { assistantMsgFromRenderState, type ChatMessageRecord } from '../components/Chat/chat-stream.js';
+import { unsavedMessages } from '../lib/unsaved-messages';
 
 const EMPTY_MESSAGES: ChatMessageRecord[] = [];
 
@@ -108,7 +109,7 @@ export function useConversationTurn({
   const [error, setError] = useState<string | null>(null);
 
   const [localMessagesByConv, setLocalMessagesByConv] = useState<Record<string, ChatMessageRecord[]>>({});
-  const localMessages = (selectedConvId && localMessagesByConv[selectedConvId]) || EMPTY_MESSAGES;
+  const keptMessages = (selectedConvId && localMessagesByConv[selectedConvId]) || EMPTY_MESSAGES;
 
   const appendLocalMessage = useCallback((convId: string, msg: ChatMessageRecord) => {
     setLocalMessagesByConv((prev) => ({ ...prev, [convId]: [...(prev[convId] ?? []), msg] }));
@@ -151,24 +152,10 @@ export function useConversationTurn({
     staleTime: 30_000,
   });
 
-  const confirmedLenRef = useRef<Record<string, number>>({});
-  useEffect(() => {
-    const convId = activeConversation?.id;
-    if (!convId) return;
-    const persistedLen = activeConversation?.messages?.length ?? 0;
-    setLocalMessagesByConv((prev) => {
-      const local = prev[convId];
-      if (!local || local.length === 0) {
-        confirmedLenRef.current[convId] = persistedLen;
-        return prev;
-      }
-      const baseline = confirmedLenRef.current[convId] ?? persistedLen;
-      if (persistedLen < baseline + local.length) return prev;
-      const next = { ...prev };
-      delete next[convId];
-      return next;
-    });
-  }, [activeConversation]);
+  const localMessages = useMemo(
+    () => unsavedMessages(activeConversation?.messages ?? [], keptMessages),
+    [activeConversation, keptMessages],
+  );
 
   useEffect(() => {
     if (autoConvId) onConversationChange?.(autoConvId);
@@ -239,7 +226,7 @@ export function useConversationTurn({
 
   // --- settling a turn -------------------------------------------------------
   const settleTurn = useCallback(
-    (convId: string, key: string, outcome: string, reason?: string, stoppedByUser = false) => {
+    (convId: string, key: string, runId: string, outcome: string, reason?: string, stoppedByUser = false) => {
       if (settledKeysRef.current.has(key)) return;
       settledKeysRef.current.add(key);
 
@@ -251,7 +238,7 @@ export function useConversationTurn({
         if (stoppedByUser) note = 'Stopped';
         else if (outcome === 'interrupted') note = reason ?? 'The run stopped early';
         else if (outcome === 'failed') note = `Stopped early: ${reason ?? outcome}`;
-        appendLocalMessage(convId, note ? { ...msg, interruptedReason: note } : msg);
+        appendLocalMessage(convId, { ...msg, runId, ...(note ? { interruptedReason: note } : {}) });
       }
 
       useLiveTurnsStore.getState().finish(key, outcome === 'ok' || outcome === 'interrupted' ? 'done' : 'error');
@@ -310,7 +297,7 @@ export function useConversationTurn({
       follower.forget(event.runId);
       endedTurns.add(event.runId);
       if (activeRunRef.current?.runId === event.runId) activeRunRef.current = null;
-      settleTurn(active.convId, active.key, mapped.outcome, mapped.reason);
+      settleTurn(active.convId, active.key, event.runId, mapped.outcome, mapped.reason);
     }
   };
 
@@ -377,7 +364,9 @@ export function useConversationTurn({
     }
 
     const key = conversationTurnKey(targetConvId);
+    const messageId = crypto.randomUUID();
     const userMsg: ChatMessageRecord = {
+      id: messageId,
       role: 'user',
       content: text,
       at: new Date().toISOString(),
@@ -396,7 +385,7 @@ export function useConversationTurn({
         inputs: { conversationId: targetConvId },
         conversationId: targetConvId,
         ...(pinnedModelId ? { modelId: pinnedModelId, modelReach } : {}),
-        ...(options.asks ? { asks: options.asks } : {}),
+        ...(options.asks ? { asks: options.asks } : { messageId }),
         ...(options.attachments?.length ? { attachments: options.attachments.flatMap(sentAttachment) } : {}),
       });
       if (options.asks) void qc.invalidateQueries({ queryKey: chatPackKeys.conversation(targetConvId) });
@@ -424,7 +413,7 @@ export function useConversationTurn({
     endedTurns.add(active.runId);
     // The run's own interrupted/run.finished events follow, but the turn is settled now so the
     // bubble stops immediately instead of waiting on the round-trip.
-    settleTurn(active.convId, active.key, 'interrupted', undefined, true);
+    settleTurn(active.convId, active.key, active.runId, 'interrupted', undefined, true);
     cancelRun(active.runId).catch((err) => setError(`Could not stop the run, unless it had already finished: ${errorMessage(err)}`));
   }, [settleTurn]);
 
