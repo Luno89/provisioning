@@ -1089,6 +1089,10 @@
   {
    "at": "2026-12-04T18:04:33.726Z",
    "why": "Koala setting itself up after a new chart revision, on real Mongo and Temporal > starts one run for the revision, tells its owner, fails a run that ended without a mark with how it ended, and starts a new run when the person asks: expected undefined to be 'provision-machine-desk-provision-xtw6…' // Object.is equality"
+  },
+  {
+   "at": "2026-12-15T21:25:31.629Z",
+   "why": "Koala setting itself up after a new chart revision, on real Mongo and Temporal > starts the setup the cluster worker asks for on another machine by opening its record, and the cluster worker hears how it ended: expected { …(9) } to match object { reason: 'missing', …(2) }\n    (10 matching properties omitted from actual)\n    at apps/backend/src/infrastructure/wiring/provisioning.integration.test.ts:222:19\n    222| expect(asked).toMatchObject({ reason: 'missing', state: 'running', pieces: [{ key: 'monitoring', title: 'lab\\'s collector', state: 'waiting' }] });"
   }
  ],
  "apps/backend/src/machines/wiring/agent-updates.integration.test.ts": [
@@ -1257,6 +1261,12 @@
   {
    "at": "2026-12-15T03:39:43.156Z",
    "why": "apps/backend/src/instances/store.contract.test.ts: this file left 1 program of its own running after its last afterAll, now killed: 4111478 /home/luno/.cache/mongodb-binaries/mongod-x64-nobara-8.0.38 --port 25911 --dbpath /tmp/koala-tests/94d0f02fc661/4110569/mongo-contract --replSet rs0 --bind_ip 127.0.0.1 --nounixsocket --wiredTigerCacheSizeGB 0.25 --wiredTigerEngineConfigString file_manager=(close_idle_time=5,close_scan_interval=2)\n    at tests/tiers/own-processes.ts:82:9\n    82| throw new Error(`this file left ${left.length} program${left.length === 1 ? '' : 's'} of its own running after its last afterAll, now killed: ${left.map((program) => `${program.pid} ${program.command}`).join(', ')}`);\napps/backend/src/infrastructure/services/backup/OvhObjectStorage.contract.test.ts: this file left 1 program of its own running after its last afterAll, now killed: 4111491 /home/luno/.cache/mongodb-binaries/mongod-x64-nobara-8.0.38 --port 25911 --dbpath /tmp/koala-tests/94d0f02fc661/4110569/mongo-contract --replSet rs0 --bind_ip 127.0.0.1 --nounixsocket --wiredTigerCacheSizeGB 0.25 --wiredTigerEngineConfigString file_manager=(close_idle_time=5,close_scan_interval=2)\n    at tests/tiers/own-processes.ts:82:9\n    82| throw new Error(`this file left ${left.length} program${left.length === 1 ? '' : 's'} of its own running after its last afterAll, now killed: ${left.map((program) => `${program.pid} ${program.command}`).join(', ')}`);"
+  }
+ ],
+ "apps/backend/src/workflows/model-ready.container.test.ts": [
+  {
+   "at": "2026-12-15T21:13:45.633Z",
+   "why": "a model app's workflows with the cluster worker's own activities, on a real cluster > stop a vLLM deploy at the GPU check on a machine without NVIDIA's CDI support, saying what to do: expected 'llm goes on desk, which Koala does no…' to match /the NVIDIA device plugin cannot run …/s\n    at apps/backend/src/workflows/model-ready.container.test.ts:87:26\n    87| expect(at.message).toMatch(/the NVIDIA device plugin cannot run on desk: .*install NVIDIA's CDI support \\(the NVIDIA Container Toolkit\\), restart k3s there once it is installed, then deploy again\\./s);"
   }
  ]
 }
