@@ -247,6 +247,7 @@ export async function wireInstances(deps: InstancesWiringDeps): Promise<Instance
     siteNames,
     serviceCaller: (token) => provider.serviceCaller(token),
     registrationCode: (instance) => provider.registrationCode(instance),
+    dataKey: settings.keys.data,
     reach,
     installs: deps.installs,
     tell: (instanceId, event) => tellInstance?.(instanceId, event),

@@ -77,7 +77,7 @@ export interface MachineAccountsDeps {
   followers: MachineFollowers;
   toMachines: MachineMessages;
   toOwner: OwnerBrowsers;
-  installs?: Pick<KoalaInstalls, 'start' | 'machineRemoved'> | undefined;
+  installs?: Pick<KoalaInstalls, 'start' | 'machineRemoved' | 'unregisteredOn'> | undefined;
   removals?: MachineRemovals | undefined;
   clients: MachineClients;
   mesh?: {
@@ -238,6 +238,7 @@ export class MachineAccounts {
     const name = text(machine.hostname, 80) ?? 'machine';
     const os = text(machine.os, 80);
     const { os: _formerOs, signIn: _formerKey, previousSignIn: _formerPreviousKey, metricsClient: _formerMetrics, previousMetricsClient: _formerPreviousMetrics, ...kept } = replaced ?? { os: undefined };
+    const koalaName = found.koalaName ?? (replaced ? await this.deps.installs?.unregisteredOn(replaced.id) : undefined);
     const device: LocalAgentDeviceMetadata = {
       ...kept,
       id,
@@ -247,7 +248,7 @@ export class MachineAccounts {
       joinedAt: this.now().toISOString(),
       createdAt: replaced?.createdAt ?? this.now().toISOString(),
       ...(os ? { os } : {}),
-      ...(found.koalaName ? { koalaWanted: { name: found.koalaName, at: this.now().toISOString() } } : {}),
+      ...(koalaName !== undefined ? { koalaWanted: { name: koalaName, at: this.now().toISOString() } } : {}),
     };
     await this.deps.store.saveLocalAgentDevice(device);
     await this.deps.store.updateMachineJoin(found.hash, { set: { deviceId: id }, unset: ['keptUntil'] });

@@ -615,6 +615,7 @@ export function machineAccountsBehaviour(make: () => Promise<Database>): void {
             return refusal;
           },
           machineRemoved: async (deviceId) => { cancelled.push(deviceId); },
+          unregisteredOn: async () => undefined,
         },
       });
       return { machines, started, cancelled };
@@ -656,7 +657,7 @@ export function machineAccountsBehaviour(make: () => Promise<Database>): void {
     it('keeps the want while Temporal does not answer, and shows the person Temporal\'s state, since when and why, on the machine', async () => {
       const waiting = { dependency: 'temporal' as const, name: 'Temporal', since: '2026-12-09T10:00:00.000Z', reason: 'it refused the connection (ECONNREFUSED)' };
       let down = true;
-      const waits = accounts({ installs: { start: async () => (down ? { ok: false as const, status: 503 as const, error: 'root puts Koala on desk once Temporal answers', waiting } : { ok: true as const, value: { installId: 'i1' } }), machineRemoved: async () => undefined } });
+      const waits = accounts({ installs: { start: async () => (down ? { ok: false as const, status: 503 as const, error: 'root puts Koala on desk once Temporal answers', waiting } : { ok: true as const, value: { installId: 'i1' } }), machineRemoved: async () => undefined, unregisteredOn: async () => undefined } });
       const { deviceId } = await joined(waits, 'bo', { hostname: 'desk', rootDir: '/x' });
       await waits.recordMeshIp(deviceId, '100.64.0.7');
       await waits.putKoalaOn('bo', deviceId, 'bobby');
@@ -673,7 +674,7 @@ export function machineAccountsBehaviour(make: () => Promise<Database>): void {
         const refusal = { ok: false as const, status: 409 as const, error: '"bobby" is taken' };
         await refused?.(refusal);
         return refusal;
-      }, machineRemoved: async () => undefined } });
+      }, machineRemoved: async () => undefined, unregisteredOn: async () => undefined } });
       const { deviceId } = await joined(refusing, 'bo', { hostname: 'desk', rootDir: '/x' });
       await refusing.recordMeshIp(deviceId, '100.64.0.7');
       browsersTold = [];
@@ -684,6 +685,22 @@ export function machineAccountsBehaviour(make: () => Promise<Database>): void {
       const { machines: placingNow } = placing();
       expect(await placingNow.putKoalaOn('bo', deviceId, 'bobbie')).toEqual({ ok: true, value: { placing: true } });
       expect((await placingNow.listOnline('bo'))[0]).not.toHaveProperty('koalaRefused');
+    });
+
+    it('asks for Koala again when the command runs again on the machine whose Koala never registered at root, and not on one whose Koala did', async () => {
+      let unregistered: string | undefined = 'bobby';
+      const machines = accounts({ installs: { start: async () => ({ ok: true as const, value: { installId: 'i1' } }), machineRemoved: async () => undefined, unregisteredOn: async (deviceId) => (deviceId === desk ? unregistered : undefined) } });
+      const first = await joined(machines, 'bo', { hostname: 'desk', rootDir: '/home/me/koala' });
+      const desk = first.deviceId;
+      const { code } = await machines.createJoinCode('bo');
+      const again = await machines.join(code, { hostname: 'desk', rootDir: '/home/me/koala', replaces: await keyProof(desk) });
+      expect(again.ok && again.value.deviceId).toBe(desk);
+      expect((await stored(desk))?.koalaWanted).toEqual({ name: 'bobby', at: clock.toISOString() });
+      await db.machines.updateLocalAgentDevice(desk, { unset: ['koalaWanted'] });
+      unregistered = undefined;
+      const { code: third } = await machines.createJoinCode('bo');
+      await machines.join(third, { hostname: 'desk', rootDir: '/home/me/koala', replaces: await keyProof(desk) });
+      expect((await stored(desk))?.koalaWanted).toBeUndefined();
     });
 
     it('starts the install for a machine that is offline, to be asked of it once it connects, never puts Koala on another person\'s machine, and stops the install when the machine is removed', async () => {

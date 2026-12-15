@@ -347,7 +347,7 @@ export function instanceServiceBehaviour(make: () => Promise<Database>, start: (
   describe('putting a person\'s Koala on one of their machines', () => {
     const desk = { id: 'desk', name: 'desk', meshIp: '100.64.0.7' };
 
-    it('makes their instance on the machine with an install asked of it, and hands the machine everything to install it, with a registration code of its own each time it asks', async () => {
+    it('makes their instance on the machine with an install asked of it, and hands the machine everything to install it, with the one registration code of that install however often it asks', async () => {
       expect(await service.placeOn('u1', desk, 'luno', 'install-1')).toEqual({ ok: true, value: { instanceId: instanceIdFor('u1') } });
       expect((await db.instances.getInstances('u1'))[0]).toMatchObject({ status: 'joined', machine: 'desk', machineId: 'desk', meshIp: '100.64.0.7', name: 'luno', install: { id: 'install-1', machineId: 'desk', state: 'asked' } });
       const placed = await service.placedKoala('install-1', desk);
@@ -362,7 +362,15 @@ export function instanceServiceBehaviour(make: () => Promise<Database>, start: (
       expect(JSON.stringify(await db.instances.getInstances('u1'))).not.toContain(placed.value.registrationCode);
       const again = await service.placedKoala('install-1', desk);
       if (!again.ok) throw new Error(again.error);
-      expect(again.value.registrationCode).not.toBe(placed.value.registrationCode);
+      expect(again.value.registrationCode).toBe(placed.value.registrationCode);
+      const restarted = await new InstanceService(db, settings, () => now).placedKoala('install-1', desk);
+      if (!restarted.ok) throw new Error(restarted.error);
+      expect(restarted.value.registrationCode).toBe(placed.value.registrationCode);
+      expect(JSON.stringify(await db.instances.getInstances('u1'))).not.toContain(placed.value.registrationCode);
+      await service.placeOn('u1', desk, undefined, 'install-2');
+      const next = await service.placedKoala('install-2', desk);
+      if (!next.ok) throw new Error(next.error);
+      expect(next.value.registrationCode).not.toBe(placed.value.registrationCode);
     });
 
     it('puts it again on the same machine, naming the install it replaces, refuses another machine while one holds it and one off the mesh', async () => {
@@ -395,6 +403,23 @@ export function instanceServiceBehaviour(make: () => Promise<Database>, start: (
       await service.placeOn('u1', desk, 'luno', 'install-1');
       expect(await service.placeOn('u1', desk, 'luno', 'install-1')).toEqual({ ok: true, value: { instanceId: instanceIdFor('u1') } });
       expect(await service.placedKoala('install-1', desk)).toMatchObject({ ok: true });
+    });
+
+    it('marks the Koala of a removed machine at once, so root neither serves nor installs it, then removes it with what root holds for it', async () => {
+      await service.placeOn('u1', desk, 'luno', 'install-1');
+      await db.instances.updateInstall(instanceIdFor('u1'), 'install-1', { status: 'ready', url: 'http://100.64.0.7:30320' });
+      expect(await service.koalaOf('u1')).toBeDefined();
+      expect(await service.markRemoved('laptop')).toEqual([]);
+      const before = routeChanges;
+      const marked = await service.markRemoved('desk');
+      expect(marked.map((instance) => instance.id)).toEqual([instanceIdFor('u1')]);
+      expect((await db.instances.getInstances('u1'))[0]).toMatchObject({ removing: { at: now.toISOString(), why: 'its machine desk was removed' } });
+      expect(await service.koalaOf('u1')).toBeUndefined();
+      expect(await service.placedKoala('install-1', desk)).toMatchObject({ ok: false, status: 404 });
+      expect(routeChanges).toBeGreaterThan(before);
+      await service.removeKoala(instanceIdFor('u1'));
+      expect(await service.mine('u1')).toBeNull();
+      expect(await service.installsOn('desk')).toEqual([]);
     });
 
     it('ends an install it could not start as failed, saying why, and shows the person its stage', async () => {

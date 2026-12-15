@@ -318,7 +318,7 @@ export const ADDRESS_NOT_HEARD = {
   instance: 'your Koala has registered at root; root lets it in once your machine has told root the address Koala answers at, as putting Koala on it finishes',
 } as const;
 
-export const REGISTRATION_REFUSED = 'root refused this instance\'s registration code (it was used, or a newer one replaced it), and does not know its key: put Koala on your machine again';
+export const REGISTRATION_REFUSED = 'root refused this instance\'s registration code (it was used, or a newer one replaced it), and does not know its key: run the command from My Machines again on the machine that holds your Koala';
 
 export const registeredKeyOf = (metadata: Record<string, unknown>): PublicJwk | undefined => {
   const keys = (metadata.jwks as { keys?: unknown } | undefined)?.keys;

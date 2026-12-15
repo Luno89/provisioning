@@ -20,6 +20,8 @@ export interface InstallPlaces {
   installNotStarted(instanceId: string, installId: string, why: string): Promise<void>;
   machineAddress(machine: MachineAddress): Promise<void>;
   installRecorded(): void;
+  markRemoved(machineId: string): Promise<InstanceRecord[]>;
+  removeKoala(instanceId: string): Promise<void>;
 }
 
 export interface InstallWorkflows {
@@ -75,12 +77,6 @@ export class KoalaInstalls {
   private now(): Date {
     return (this.deps.now ?? (() => new Date()))();
   }
-
-  private unfinishedOn = async (machineId: string): Promise<InstanceRecord[]> => {
-    const places = this.deps.places();
-    if (!places) return [];
-    return (await places.installsOn(machineId)).filter((instance) => installUnfinished(instance.install));
-  };
 
   async start(ownerId: string, device: LocalAgentDeviceMetadata, requestedName: unknown, refused: (refusal: Refusal) => Promise<void> = async () => undefined): Promise<Outcome<{ installId: string }>> {
     const places = this.deps.places();
@@ -228,8 +224,22 @@ export class KoalaInstalls {
     for (const instance of on.filter((entry) => installUnfinished(entry.install))) await this.deps.workflows.reconnected(instance.install!.id);
   }
 
+  async unregisteredOn(deviceId: string): Promise<string | undefined> {
+    const places = this.deps.places();
+    if (!places) return undefined;
+    const koala = (await places.installsOn(deviceId)).find((instance) => !instance.signIn);
+    return koala ? koala.name ?? '' : undefined;
+  }
+
   async machineRemoved(deviceId: string): Promise<void> {
-    for (const instance of await this.unfinishedOn(deviceId)) await this.deps.workflows.cancel(instance.install!.id);
+    const places = this.deps.places();
+    if (!places) return;
+    const leaving = await places.markRemoved(deviceId);
+    for (const instance of leaving.filter((entry) => installUnfinished(entry.install))) await this.deps.workflows.cancel(instance.install!.id);
+    for (const instance of leaving) {
+      await places.removeKoala(instance.id);
+      this.changed(instance.ownerId);
+    }
   }
 
   async relay(instance: InstanceRecord): Promise<void> {

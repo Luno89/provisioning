@@ -1,5 +1,6 @@
 import type express from 'express';
 import type { Database } from '../../platform/index.js';
+import { TEST_DATA_KEY } from '../../platform/lib/test-database.js';
 import { createAuth, type Auth } from '../../platform/middleware/auth.js';
 import { browserSessionsFor, type BrowserSessions } from '../../platform/services/BrowserSessions.js';
 import { signedInWithPassword } from '../../accounts/testing/password-sign-in.js';
@@ -77,7 +78,7 @@ export async function servedThroughRoot(options: ThroughRootOptions): Promise<Th
 
   const world = rootAuthOver(rootDb, { publicUrl: root.url, open: openRoutesOf('root'), signing: rootSigning, instanceReach: options.reach });
   const { provider, auth: rootAuth, revocations: rootRevocations } = world;
-  const rootService = new InstanceService(rootDb, { rootUrl: root.url, rootPublicKeys: () => [], registry: '', imageTag: 'dev', serviceCaller: (token) => provider.serviceCaller(token), registrationCode: (placed) => provider.registrationCode(placed) });
+  const rootService = new InstanceService(rootDb, { rootUrl: root.url, rootPublicKeys: () => [], registry: '', imageTag: 'dev', serviceCaller: (token) => provider.serviceCaller(token), registrationCode: (placed) => provider.registrationCode(placed), dataKey: TEST_DATA_KEY });
   world.mount(root.app);
   const signInAtRoot = async (person: { id: string; email: string }): Promise<Jar> => (await signedInWithPassword(root.url, rootDb.accounts, person.id)).jar;
   const registrationCode = await provider.registrationCode({ id: instanceId, ownerId });

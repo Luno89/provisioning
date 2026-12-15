@@ -15,6 +15,7 @@ export interface KoalaInstallRecord {
   imageTag?: string | undefined;
   askedAt?: string | undefined;
   revision?: number | undefined;
+  sealedCode?: string | undefined;
   at: string;
 }
 

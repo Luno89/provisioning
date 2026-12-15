@@ -249,10 +249,34 @@ describe('root putting Koala on a machine, its pieces stood in for', () => {
 
   it('asks the workflow again when the machine comes back, and stops it when the machine is removed, only for an install under way', async () => {
     places.installsOn.mockResolvedValue([installOf('installing'), { ...installOf('failed'), install: { id: 'install-0', machineId: 'desk', state: 'failed', at: 't' } }]);
+    places.markRemoved.mockResolvedValue([installOf('installing'), { ...installOf('failed'), install: { id: 'install-0', machineId: 'desk', state: 'failed', at: 't' } }]);
     await installs.connected('desk');
     await installs.machineRemoved('desk');
     expect(workflows.reconnected.mock.calls).toEqual([['install-1']]);
     expect(workflows.cancel.mock.calls).toEqual([['install-1']]);
+  });
+
+  it('removes the Koala of a removed machine at root: marks it at once, cancels its install under way, then removes it and tells the owner', async () => {
+    const order: string[] = [];
+    places.markRemoved.mockImplementation(async (machineId) => { order.push(`mark ${machineId}`); return [{ ...installOf('installing'), id: 'inst-bo' }]; });
+    workflows.cancel.mockImplementation(async (installId) => { order.push(`cancel ${installId}`); });
+    places.removeKoala.mockImplementation(async (instanceId) => { order.push(`remove ${instanceId}`); });
+    await installs.machineRemoved('desk');
+    expect(order).toEqual(['mark desk', 'cancel install-1', 'remove inst-bo']);
+    expect(told).toEqual(['bo']);
+    order.length = 0;
+    places.markRemoved.mockResolvedValue([installOf('ready')]);
+    await installs.machineRemoved('desk');
+    expect(order).toEqual(['remove inst-bo']);
+  });
+
+  it('names the Koala on a machine that never registered at root, so a join there puts it on again, and none that did or that is on another machine', async () => {
+    places.installsOn.calledWith('desk').mockResolvedValue([{ ...installOf('ready'), name: 'bobby' }]);
+    places.installsOn.calledWith('lap').mockResolvedValue([]);
+    expect(await installs.unregisteredOn('desk')).toBe('bobby');
+    expect(await installs.unregisteredOn('lap')).toBeUndefined();
+    places.installsOn.calledWith('desk').mockResolvedValue([{ ...installOf('ready'), name: 'bobby', signIn: { jwk: { kty: 'OKP', crv: 'Ed25519', x: 'x', kid: 'k' }, since: 't' } }]);
+    expect(await installs.unregisteredOn('desk')).toBeUndefined();
   });
 
   it('refuses a token root takes for a machine it no longer keeps', async () => {

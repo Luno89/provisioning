@@ -8,15 +8,21 @@ export type InstanceStatus = 'waiting' | 'joined' | 'installing' | 'ready' | 'fa
 
 export const INSTANCE_STATUSES: readonly InstanceStatus[] = ['waiting', 'joined', 'installing', 'ready', 'failed'];
 
+export interface Removing {
+  at: string;
+  why: string;
+}
+
 export interface ServiceState {
   status?: InstanceStatus | string | undefined;
   servedAt?: string | undefined;
+  removing?: Removing | undefined;
 }
 
 export const inService = (instance: ServiceState): boolean =>
-  instance.status === undefined
+  instance.removing === undefined && (instance.status === undefined
   || instance.status === 'ready'
-  || (Boolean(instance.servedAt) && (instance.status === 'installing' || instance.status === 'failed'));
+  || (Boolean(instance.servedAt) && (instance.status === 'installing' || instance.status === 'failed')));
 
 export const servingOf = <T extends ServiceState>(instances: readonly T[]): T | undefined => instances.find(inService);
 
@@ -64,6 +70,7 @@ export interface InstanceRecord {
   setup?: InstanceSetup | undefined;
   setupAsked?: SetupAsked | undefined;
   route?: RouteProof | undefined;
+  removing?: Removing | undefined;
 }
 
 export interface RouteProof {

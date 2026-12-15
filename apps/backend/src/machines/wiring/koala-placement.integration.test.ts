@@ -134,6 +134,7 @@ describe('Koala put on a machine by root\'s install workflow, the machine doing 
     agent(handing(handed));
     const again = await until(async () => handed[1]);
     expect(again.installId).toBe(placed.installId);
+    expect(again.registrationCode, 'the machine may already have installed with the code it was first handed').toBe(placed.registrationCode);
     await reporting(again).tell({ stage: 'koala', title: 'Putting Koala on this machine', state: 'failed', why: 'job/instance-seed-2 failed: Mongo refused its password' });
     await until(async () => ((await instanceOf()).status === 'failed' ? true : undefined));
     expect(await instanceOf()).toMatchObject({ status: 'failed', detail: 'Putting Koala on desk stopped at Putting Koala on this machine: job/instance-seed-2 failed: Mongo refused its password', install: { state: 'failed', stage: 'koala', why: 'job/instance-seed-2 failed: Mongo refused its password' } });
@@ -169,6 +170,38 @@ describe('Koala put on a machine by root\'s install workflow, the machine doing 
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
+  });
+
+  it('hands the machine the same registration code for its install when root restarts during it', async () => {
+    const handed: PlacedKoala[] = [];
+    const first = agent(handing(handed));
+    const placed = await until(async () => handed[0]);
+    first.close();
+    await world.close();
+    world = await placingRoot({ db, workflows: temporal.workflows(() => temporalDown), rootUrlIsServed: true });
+    ({ url, accounts } = world);
+    agent(handing(handed));
+    const again = await until(async () => handed[1]);
+    expect(again.installId).toBe(placed.installId);
+    expect(again.registrationCode).toBe(placed.registrationCode);
+  });
+
+  it('puts Koala on again, as a new install with a new registration code, when the command from My Machines runs again on the machine whose Koala never registered at root', async () => {
+    const handed: PlacedKoala[] = [];
+    const first = agent(handing(handed));
+    const placed = await until(async () => handed[0]);
+    await db.instances.updateInstall(placed.instanceId, placed.installId, { 'install.state': 'ready', status: 'ready', url: 'http://100.64.0.7:30320' });
+    first.close();
+    const { code } = await accounts.createJoinCode('bo');
+    const rejoined = await fetch(`${url}/api/machines/join`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code, hostname: 'desk', rootDir: '/home/bo/koala', replaces: await keyToken()() }) });
+    expect(rejoined.status, await rejoined.clone().text()).toBe(200);
+    expect((await db.machines.getLocalAgentDevices())[0]?.koalaWanted).toMatchObject({ name: 'bobby' });
+    await db.machines.updateLocalAgentDevice('desk', { set: { signIn: machineSignInKey() } });
+    agent(handing(handed));
+    const again = await until(async () => handed[1]);
+    expect(again).toMatchObject({ instanceId: placed.instanceId, machineId: 'desk', name: 'bobby' });
+    expect(again.installId).not.toBe(placed.installId);
+    expect(again.registrationCode).not.toBe(placed.registrationCode);
   });
 
   it('stops following the install when the machine is removed on the way, cancelling its workflow', async () => {

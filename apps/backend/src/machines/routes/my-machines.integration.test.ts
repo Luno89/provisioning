@@ -61,6 +61,21 @@ describe('a person\'s machines on root\'s own page', () => {
     expect((await site.db.instances.getInstances(TEST_USER.id))[0]).toMatchObject({ name: 'bobby', machine: 'desk' });
   });
 
+  it('removes the Koala at root with the machine that holds it, so My Machines shows neither and the person can put Koala on a machine again', async () => {
+    const { site, accounts } = await root();
+    const made = (await axios.post(site.url('/api/my-machines/join-code'), { koalaName: 'bobby' })).data as { code: string };
+    const joined = await accounts.join(made.code, { hostname: 'desk', rootDir: '/home/me/koala' });
+    if (!joined.ok) throw new Error(joined.error);
+    const id = joined.value.deviceId;
+    await accounts.recordMeshIp(id, '100.64.0.7');
+    await axios.post(site.url(`/api/my-machines/${id}/koala`), {});
+    const [koala] = await site.db.instances.getInstances(TEST_USER.id);
+    await site.db.instances.updateInstall(koala!.id, started[0]!, { 'install.state': 'ready', status: 'ready', url: 'http://100.64.0.7:30320' });
+    expect((await axios.delete(site.url(`/api/my-machines/${id}`))).data).toEqual({ removed: true });
+    expect((await axios.get(site.url('/api/my-machines'))).data).toEqual({ koala: null, joins: [], machines: [] });
+    expect(await site.db.instances.getInstances(TEST_USER.id)).toEqual([]);
+  });
+
   it('refuses a machine that is not the person\'s', async () => {
     const { site } = await root();
     const answer = await axios.post(site.url('/api/my-machines/nope/koala'), {}, { validateStatus: () => true });

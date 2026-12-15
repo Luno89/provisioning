@@ -1,5 +1,6 @@
 import { PROVISION_DONE_STAGE, PROVISION_DONE_TITLE, type PlacedKoala } from '@koala/engine-core/koala-install';
 import type { Database } from '../../platform/index.js';
+import { TEST_DATA_KEY } from '../../platform/lib/test-database.js';
 import { koalaInstallActivities } from '../../activities/KoalaInstallActivities.js';
 import type { InstanceService, PlacingMachine } from '../services/InstanceService.js';
 
@@ -14,7 +15,7 @@ let codesMade = 0;
 
 export const testRegistrationCode = async (instance: { id: string }): Promise<string> => `registration-code-${instance.id}-${++codesMade}`;
 
-export const testInstanceClients = { serviceCaller: callerOfTestTokens, registrationCode: testRegistrationCode };
+export const testInstanceClients = { serviceCaller: callerOfTestTokens, registrationCode: testRegistrationCode, dataKey: TEST_DATA_KEY };
 
 export async function koalaPlacedAndUp(service: InstanceService, db: Pick<Database, 'instances'>, ownerId: string, machine: PlacingMachine & { meshIp: string }, name: string): Promise<PlacedKoala & { token: string }> {
   const installId = `install-${machine.id}`;

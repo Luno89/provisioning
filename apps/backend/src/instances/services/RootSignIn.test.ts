@@ -168,7 +168,7 @@ describe('what an instance does when the sign-in does not go through', () => {
 
   it('says what to do when root knows neither its key nor its code', async () => {
     await world.rootDb.instances.oidcTakeRegistration(world.registrationCode);
-    await expect(world.signIn.register()).rejects.toThrow('root refused this instance\'s registration code (it was used, or a newer one replaced it), and does not know its key: put Koala on your machine again');
+    await expect(world.signIn.register()).rejects.toThrow('root refused this instance\'s registration code (it was used, or a newer one replaced it), and does not know its key: run the command from My Machines again on the machine that holds your Koala');
   });
 
   it('asked for a service token while nothing registers it, says so at once rather than waiting on a registration that can never come', async () => {
@@ -182,7 +182,7 @@ describe('what an instance does when the sign-in does not go through', () => {
     await world.rootDb.instances.oidcTakeRegistration(world.registrationCode);
     const said: string[] = [];
     world.signIn.keepRegistering((message) => { said.push(message); }, reopening(5));
-    await expect(world.signIn.registered).rejects.toThrow('root refused this instance\'s registration code (it was used, or a newer one replaced it), and does not know its key: put Koala on your machine again');
+    await expect(world.signIn.registered).rejects.toThrow('root refused this instance\'s registration code (it was used, or a newer one replaced it), and does not know its key: run the command from My Machines again on the machine that holds your Koala');
     await expect(world.signIn.serviceToken()).rejects.toThrow('root refused this instance\'s registration code');
     expect(said).toEqual([]);
   });

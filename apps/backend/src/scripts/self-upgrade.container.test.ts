@@ -24,6 +24,7 @@ import { InstanceReach } from '../instances/services/InstanceReach.js';
 import { oidcProviderRouter } from '../instances/routes/oidc-provider.js';
 import { generateIdentityKey, identityKeysFrom } from '../instances/lib/identity-token.js';
 import { unwatchedMachineTokens } from '../instances/testing/registration-code.js';
+import { TEST_DATA_KEY } from '../platform/lib/test-database.js';
 
 const CHART = 'the chart root released';
 const DIGEST = `sha256:${'e'.repeat(64)}`;
@@ -41,7 +42,7 @@ async function rootServing(given?: string, newData?: number, chart: string | Buf
     return held.provider;
   };
   const settings = { rootUrl: '', rootPublicKeys: () => ['PEM'], registry: 'r', imageTag: 'new222', domain: 'koala.dev', meshLoginServer: 'https://mesh.koala.dev',
-    serviceCaller: (token: string) => providerOf().serviceCaller(token), registrationCode: (instance: { id: string; ownerId: string }) => providerOf().registrationCode(instance),
+    serviceCaller: (token: string) => providerOf().serviceCaller(token), registrationCode: (instance: { id: string; ownerId: string }) => providerOf().registrationCode(instance), dataKey: TEST_DATA_KEY,
     releases: { hasChart: () => false, releases: async () => [
       { imageTag: 'old111', version: 'v2026.10.29', servedAt: '2026-10-29T00:00:00Z' },
       { imageTag: 'new222', version: 'v2026.10.30', servedAt: '2026-10-30T00:00:00Z', digest: DIGEST, chartSha256, ...(newData ? { dataVersion: newData } : {}) },

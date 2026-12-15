@@ -1,5 +1,5 @@
 import crypto from 'crypto';
-import { authorize, type Database, type Principal } from '../../platform/index.js';
+import { authorize, decryptValue, encryptValue, type Database, type Principal, type SecretKey } from '../../platform/index.js';
 import { addressFollowed, INSTANCE_STATUSES, servingOf, type MachineAddress, type InstanceAddresses, type InstanceGroup, type InstanceRecord, type InstanceStatus } from '../lib/instances.js';
 import { nameProblem, suggestedName } from '../lib/instance-names.js';
 import { routeProblem } from '../lib/instance-routes.js';
@@ -7,7 +7,7 @@ import { DEFAULT_UPDATES, findRelease, pickProblem, pinned, updateTarget, update
 import type { Reach } from '../lib/instance-watch.js';
 import { InstanceReach } from './InstanceReach.js';
 import { provisionReportOf, SETUP_AGAIN_ASKED, type KoalaInstallView, type PlacedKoala, type ProvisionReport } from '@koala/engine-core/koala-install';
-import { askedInstall, installUnfinished, installView } from '../lib/koala-installs.js';
+import { askedInstall, installUnfinished, installView, type KoalaInstallRecord } from '../lib/koala-installs.js';
 import { askedAbout, pastRevision, rolledBackTo, setupAgainAsked, setupAgainOf, setupHeard, setupSaid, statusSettled, type InstanceSetup, type SetupAgain } from '../lib/instance-setup.js';
 
 type Store = Pick<Database, 'instances' | 'accounts' | 'machines'>;
@@ -45,6 +45,7 @@ export interface InstanceSettings {
   notices?: { tell(): Promise<number> } | undefined;
   serviceCaller: (token: string) => Promise<{ clientId: string; kind: 'instance'; until: number } | undefined>;
   registrationCode: (instance: { id: string; ownerId: string }) => Promise<string>;
+  dataKey: SecretKey;
   connected?: ((instanceId: string) => boolean) | undefined;
   serviceChanged?: ((instance: InstanceRecord) => void) | undefined;
   reach?: InstanceReach | undefined;
@@ -153,10 +154,10 @@ export class InstanceService {
     if (!this.settings.meshLoginServer || !this.settings.registry) return { ok: false, status: 503, error: 'this root has no mesh or no registry, so no machine can hold a Koala' };
     if (!machine.meshIp) return { ok: false, status: 409, error: `${machine.name} is not on your private network yet; Koala is put on it once it is` };
     const instance = (await this.store.instances.getInstances()).find((entry) => entry.install?.id === installId);
-    if (!instance?.install || instance.install.machineId !== machine.id || !installUnfinished(instance.install)) return { ok: false, status: 404, error: 'no such install is under way on this machine' };
+    if (!instance?.install || instance.removing || instance.install.machineId !== machine.id || !installUnfinished(instance.install)) return { ok: false, status: 404, error: 'no such install is under way on this machine' };
     const recorded = await this.store.instances.updateInstall(instance.id, installId, { 'install.imageTag': this.settings.imageTag, updatedAt: this.now().toISOString() });
     if (!recorded) return { ok: false, status: 404, error: 'no such install is under way on this machine' };
-    const registrationCode = await this.settings.registrationCode(instance);
+    const registrationCode = await this.codeOf(instance, instance.install);
     return {
       ok: true,
       value: {
@@ -179,6 +180,13 @@ export class InstanceService {
     };
   }
 
+  private async codeOf(instance: InstanceRecord, install: KoalaInstallRecord): Promise<string> {
+    if (install.sealedCode) return decryptValue(install.sealedCode, this.settings.dataKey);
+    const code = await this.settings.registrationCode(instance);
+    await this.store.instances.updateInstall(instance.id, install.id, { 'install.sealedCode': encryptValue(code, this.settings.dataKey) });
+    return code;
+  }
+
   async installOf(installId: string): Promise<InstanceRecord | undefined> {
     return (await this.store.instances.getInstances()).find((entry) => entry.install?.id === installId);
   }
@@ -190,6 +198,21 @@ export class InstanceService {
 
   async installsOn(machineId: string): Promise<InstanceRecord[]> {
     return (await this.store.instances.getInstances()).filter((entry) => entry.install?.machineId === machineId);
+  }
+
+  async markRemoved(machineId: string): Promise<InstanceRecord[]> {
+    const on = (await this.store.instances.getInstances()).filter((entry) => entry.machineId === machineId || entry.install?.machineId === machineId);
+    const marked: InstanceRecord[] = [];
+    for (const instance of on) {
+      marked.push(instance.removing ? instance : await this.save(instance, { removing: { at: this.now().toISOString(), why: `its machine ${instance.machine ?? machineId} was removed` } }));
+    }
+    if (marked.length) this.routesChanged();
+    return marked;
+  }
+
+  async removeKoala(instanceId: string): Promise<void> {
+    await this.store.instances.deleteInstance(instanceId);
+    this.routesChanged();
   }
 
   async installedUrl(instance: InstanceRecord, raw: unknown): Promise<Outcome<string>> {
