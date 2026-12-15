@@ -1,10 +1,9 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { inject } from 'vitest';
-import { localCommands, type ComposeContext, type Progress } from '@koala/provision';
+import { localCommands, wipeSteps, type Reporter } from '@koala/provision';
 import { runStamp } from '@koala/environments';
-import { k3sWipe } from '@koala/environments/k3s';
-import type { K3sPlace } from '@koala/environments/testing';
-import { k3sEndOf } from './k3s-ending.js';
+import { k3sServiceStep } from '@koala/environments/k3s';
+import { k3sContainer, type K3sPlace } from '@koala/environments/testing';
 import { clusterAccessOfKubeconfig } from '../services/ClusterAccess.js';
 
 export interface SharedK3sOf {
@@ -32,13 +31,13 @@ export function fittedName(mark: string, readable: string): string {
   return `${mark}-${clean.slice(0, room).replace(/-+$/, '')}-${createHash('sha256').update(whole).digest('hex').slice(0, HASH)}`;
 }
 
-const quiet: Progress = { line: () => undefined };
+const quiet: Reporter = { started: () => undefined, alreadyDone: () => undefined, line: () => undefined, done: () => undefined, failed: () => undefined };
 
 export async function wipedOn(shared: SharedK3sOf, mark: string): Promise<void> {
   const commands = localCommands(process.env);
   const { access, target } = clusterAccessOfKubeconfig(shared.admin, shared.place.name);
-  const wipe = k3sWipe<ComposeContext>(() => (args) => access.kubectl(target, args), async () => k3sEndOf(shared.place));
-  await wipe({ commands }, quiet, { mark });
+  const step = k3sServiceStep(k3sContainer(shared.place), () => (args) => access.kubectl(target, args));
+  await wipeSteps([step], { commands }, quiet, { mark });
 }
 
 export function testNamespaces(shared: SharedK3sOf): TestNamespaces {

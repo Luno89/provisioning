@@ -11,6 +11,8 @@ export const withEveryStep = defineDependency({
     check: async () => ({ done: true }),
     apply: async () => undefined,
     wipe: async () => undefined,
+    gone: async () => ({ done: true }),
+    ended: async () => undefined,
     remove: async () => undefined,
   }),
 });

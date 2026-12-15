@@ -245,47 +245,72 @@ export function temporalSetUpStep<Context>(temporal: TemporalAt, connect: Tempor
   };
 }
 
-const REGISTERED = protos.temporal.api.enums.v1.NamespaceState.NAMESPACE_STATE_REGISTERED;
+const { NamespaceState } = protos.temporal.api.enums.v1;
 
 export interface NamespacesPage {
   namespaces: ReadonlyArray<{ namespaceInfo?: { name?: string | null; state?: protos.temporal.api.enums.v1.NamespaceState | null } | null }>;
   nextPageToken: Uint8Array;
 }
 
-export function registeredOn(page: NamespacesPage): { names: string[]; next?: Uint8Array } {
-  const names = page.namespaces.flatMap((one) => (one.namespaceInfo?.name && one.namespaceInfo.state === REGISTERED ? [one.namespaceInfo.name] : []));
-  return page.nextPageToken.length > 0 ? { names, next: page.nextPageToken } : { names };
+export interface HeldNamespace {
+  name: string;
+  state: protos.temporal.api.enums.v1.NamespaceState;
 }
 
-async function namespacesOf(connection: TemporalNamespaces): Promise<string[]> {
-  const names: string[] = [];
+export function heldOn(page: NamespacesPage): { namespaces: HeldNamespace[]; next?: Uint8Array } {
+  const namespaces = page.namespaces.flatMap((one) => (one.namespaceInfo?.name ? [{ name: one.namespaceInfo.name, state: one.namespaceInfo.state ?? NamespaceState.NAMESPACE_STATE_UNSPECIFIED }] : []));
+  return page.nextPageToken.length > 0 ? { namespaces, next: page.nextPageToken } : { namespaces };
+}
+
+async function namespacesHeld(connection: TemporalNamespaces): Promise<HeldNamespace[]> {
+  const namespaces: HeldNamespace[] = [];
   let next: Uint8Array | undefined;
   do {
-    const page = registeredOn(await connection.workflowService.listNamespaces({ pageSize: 100, ...(next ? { nextPageToken: next } : {}) }));
-    names.push(...page.names);
+    const page = heldOn(await connection.workflowService.listNamespaces({ pageSize: 100, namespaceFilter: { includeDeleted: true }, ...(next ? { nextPageToken: next } : {}) }));
+    namespaces.push(...page.namespaces);
     next = page.next;
   } while (next);
-  return names;
+  return namespaces;
 }
+
+const stillHeld = (namespace: HeldNamespace): string => (namespace.state === NamespaceState.NAMESPACE_STATE_DELETED
+  ? `${namespace.name} is deleted, and Temporal's deleter has not finished with it`
+  : `${namespace.name} is still ${namespace.state === NamespaceState.NAMESPACE_STATE_DEPRECATED ? 'deprecated' : 'registered'}`);
+
+export async function namespacesGone(connection: TemporalNamespaces, taken: (names: readonly string[]) => string[]): Promise<StepState> {
+  const held = await namespacesHeld(connection);
+  const left = new Set(taken(held.map((one) => one.name)));
+  const still = held.filter((one) => left.has(one.name)).map(stillHeld);
+  return still.length === 0 ? { done: true } : { done: false, why: still.join('; ') };
+}
+
+const takenBy = (scope: WipeScope): ((names: readonly string[]) => string[]) => wipeScoped(scope, 'delete every namespace', [TEMPORAL_SYSTEM_NAMESPACE]);
 
 export function temporalWipe<Context>(temporal: TemporalAt, connect: TemporalConnect = connectedTo): (ctx: Context, progress: Progress, scope: WipeScope) => Promise<void> {
   return async (_ctx, progress, scope) => {
-    const stamped = wipeScoped(scope, 'delete every namespace', [TEMPORAL_SYSTEM_NAMESPACE]);
+    const taken = takenBy(scope);
     await onTemporal(temporal, connect, async (connection) => {
       const system = systemAdmin(temporal);
-      const deleted = stamped(await connection.withApiKey(system, () => namespacesOf(connection)));
+      const held = await connection.withApiKey(system, () => namespacesHeld(connection));
+      const deleted = taken(held.filter((one) => one.state !== NamespaceState.NAMESPACE_STATE_DELETED).map((one) => one.name));
       for (const namespace of deleted) await connection.withApiKey(system, () => connection.operatorService.deleteNamespace({ namespace }));
       const which = scope.mark === undefined ? 'every namespace but Temporal\'s own' : `the namespaces stamped ${scope.mark}`;
       progress.line(deleted.length > 0 ? `deleted ${which}: ${deleted.join(', ')}` : `${which}: none to delete`);
-      if (deleted.includes(temporal.namespace)) await setUpTemporal(connection, temporal.namespace, temporal.key(), TEMPORAL_SUBJECT, (line) => progress.line(line));
     });
   };
 }
 
-export type TemporalStep<Context> = Step<Context> & Required<Pick<Step<Context>, 'wipe'>>;
+export function temporalGone<Context>(temporal: TemporalAt, connect: TemporalConnect = connectedTo): (ctx: Context, scope: WipeScope) => Promise<StepState> {
+  return (_ctx, scope) => {
+    const taken = takenBy(scope);
+    return onTemporal(temporal, connect, (connection) => connection.withApiKey(systemAdmin(temporal), () => namespacesGone(connection, taken)));
+  };
+}
+
+export type TemporalStep<Context> = Step<Context> & Required<Pick<Step<Context>, 'wipe' | 'gone' | 'ended'>>;
 
 export function temporalStep<Context extends ServiceContext>(provider: Provider<Context>, temporal: TemporalAt): TemporalStep<Context> {
-  return { ...serviceStep({ id: 'temporal', title: TEMPORAL_TITLE, provider, answers: temporalAnswers(temporal) }), wipe: temporalWipe(temporal) };
+  return { ...serviceStep({ id: 'temporal', title: TEMPORAL_TITLE, provider, answers: temporalAnswers(temporal) }), wipe: temporalWipe(temporal), gone: temporalGone(temporal) };
 }
 
 export type TemporalProcessPlace = { binary: string; folder: string; port: string; front: string };
@@ -412,6 +437,8 @@ export function temporalProcessStep<Context extends ComposeContext = ComposeCont
     title: `${TEMPORAL_TITLE}, with its namespace ${temporal.at.namespace}`,
     ...stepsAsOne<Context>([temporalTlsStep(temporal.at.tlsDir), temporalStep<Context>(temporal, temporal.at), temporalSetUpStep<Context>(temporal.at)]),
     wipe: temporalWipe(temporal.at),
+    gone: temporalGone(temporal.at),
+    ended: (ctx, progress) => temporal.ended(ctx, progress),
     remove: (ctx, progress) => temporal.remove(ctx, progress),
   };
 }

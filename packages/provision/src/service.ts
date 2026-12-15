@@ -40,12 +40,15 @@ async function stateOf<Context>(ctx: Context, service: Service<Context>): Promis
   return running.done ? answered(ctx, service) : running;
 }
 
-export function serviceStep<Context extends ServiceContext>(service: Service<Context>): Step<Context> {
+export type ServiceStep<Context> = Step<Context> & Required<Pick<Step<Context>, 'ended'>>;
+
+export function serviceStep<Context extends ServiceContext>(service: Service<Context>): ServiceStep<Context> {
   const { provider } = service;
-  const step: Step<Context> = {
+  const step: ServiceStep<Context> = {
     id: service.id,
     title: service.title,
     check: (ctx) => stateOf(ctx, service),
+    ended: (ctx, progress) => provider.ended(ctx, progress),
     async apply(ctx, progress) {
       const running = await provider.running(ctx);
       const answer = running.done ? await answered(ctx, service) : undefined;

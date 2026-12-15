@@ -14,7 +14,7 @@ export { waiting, Waiting, type Found } from '@koala/engine-core/probed';
 export { untilFound, pacedBy, type Probing } from '@koala/engine-core/probed';
 export { k3sAnswers, k3sStep, readySince, type Kubectl } from './k3s.js';
 export { processProvider, type ProcessProvider, type ProcessSpec } from './process.js';
-export { serviceStep, type Provider, type Service, type ServiceContext } from './service.js';
+export { serviceStep, type Provider, type Service, type ServiceContext, type ServiceStep } from './service.js';
 export { composeCommand, composedEnvironment, composeEndedSince, composeProvider, composeRestarts, composeStep, type ComposeContext, type ComposeProject, type ComposeService, type Restarts } from './compose.js';
 export { podsOfWorkload, releaseRollout, ROLLOUT_KINDS, rolloutAcross, rolloutOf, rolloutOfOne, SETUP_LABEL, stuckHook, TRIES_BEFORE_FINAL, type CrashTries, type ReleaseRollout, type Rollout, type RolloutOptions } from './rollout.js';
 export { podsWhy, previousLogs, withWhy, type PreviousLog } from './pod-why.js';

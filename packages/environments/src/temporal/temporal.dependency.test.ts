@@ -46,6 +46,11 @@ async function namespaces(address: string): Promise<string[]> {
     .sort();
 }
 
+async function held(address: string): Promise<string[]> {
+  const listed = await on(address, (connection) => connection.workflowService.listNamespaces({ pageSize: 100, namespaceFilter: { includeDeleted: true } }));
+  return listed.namespaces.map((one) => one.namespaceInfo?.name ?? '').sort();
+}
+
 const attributesOf = async (address: string, namespace: string): Promise<string[]> =>
   Object.keys((await on(address, (connection) => connection.operatorService.listSearchAttributes({ namespace }))).customAttributes ?? {});
 
@@ -83,7 +88,7 @@ dependencyContract(temporalDependency, {
   write: (place, names) => on(`127.0.0.1:${place.port}`, async (connection) => {
     for (const namespace of names) await readyNamespace(connection, namespace, () => undefined);
   }),
-  names: (place) => namespaces(`127.0.0.1:${place.port}`),
+  names: (place) => held(`127.0.0.1:${place.port}`),
   usable: async (place) => {
     expect(await attributesOf(`127.0.0.1:${place.port}`, 'default')).toEqual(expect.arrayContaining(['KoalaOwner', 'KoalaProject']));
     expect(await startsWork(`127.0.0.1:${place.front}`, 'default', readFileSync(join(place.folder, 'tls', 'ca.crt'), 'utf8'))).not.toBe('');

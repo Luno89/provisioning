@@ -8,7 +8,7 @@ import { fakeCommands, type ContainerContext, type ContainerSpec } from '@koala/
 import { runCaddyFolder, testCaddyPlace } from '../../testing/caddy-place.js';
 import { scratch } from '../../testing/scratch.js';
 import { checkoutKey, runFolder } from '../run.js';
-import { adminFailureOf, caddy, caddyAnswers, caddyContainer, caddyPlaceOf, caddyStep, caddyWipe, ROOT_CADDY_FOLDERS } from './caddy.js';
+import { adminFailureOf, caddy, caddyAnswers, caddyContainer, caddyGone, caddyPlaceOf, caddyStep, caddyWipe, ROOT_CADDY_FOLDERS } from './caddy.js';
 
 const containers = vi.hoisted(() => ({ made: [] as ContainerSpec[], started: [] as Array<{ name: string; unanswered: string | undefined }>, removed: [] as string[], label: ['--label', 'koala.throwaway-of=this-run'] }));
 
@@ -216,6 +216,16 @@ describe('wiping people\'s routes from root\'s Caddy, which answers', () => {
     expect(existsSync(join(apps, 'k2b-blog.caddy'))).toBe(true);
     expect(loaded).toEqual([{ body: readFileSync(caddyfile, 'utf8'), type: 'text/caddyfile' }]);
     expect(said).toEqual([`removed the routes stamped k1a: ${join(apps, 'k1a-shop.caddy')}, ${join(sites, 'k1a-site')}; reloaded the base config`]);
+  });
+
+  it('is gone once no route the stamp begins is left, naming those that are', async () => {
+    loadStatus = 200;
+    const { apps, sites, caddyfile, wipe } = await routed();
+    const gone = caddyGone({ admin: () => ({ url: ADMIN }), caddyfile, routes: [apps, sites] });
+    expect(await gone({}, { mark: 'k1a' })).toEqual({ done: false, why: `still there: ${join(apps, 'k1a-shop.caddy')}, ${join(sites, 'k1a-site')}` });
+    await wipe({}, quiet, { mark: 'k1a' });
+    expect(await gone({}, { mark: 'k1a' })).toEqual({ done: true });
+    expect(await gone({}, {})).toEqual({ done: false, why: `still there: ${join(apps, 'k2b-blog.caddy')}` });
   });
 
   it('removes every route when no stamp scopes it', async () => {

@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
+import type { Probing } from '@koala/engine-core/probed';
 import { memoryReporter } from '../testing/memory-reporter.js';
 import { stepFailureOf } from '../testing/step-failure.js';
 import { removeSteps, runSteps, TAIL_LINES, wipeSteps, type Step, type StepState, type WipeScope } from './steps.js';
 
-interface Host { installed: Set<string>; applied: string[] }
+interface Host { installed: Set<string>; applied: string[]; probing: Probing }
 
-const host = (...installed: string[]): Host => ({ installed: new Set(installed), applied: [] });
+const host = (...installed: string[]): Host => ({ installed: new Set(installed), applied: [], probing: { pace: { after: async () => undefined } } });
 
 const install = (id: string, lines: string[] = []): Step<Host> => ({
   id,
@@ -185,6 +186,71 @@ describe('wipeSteps', () => {
     await wipeSteps([wipeable('mongo', wiped), install('folder')], host(), reporter, {});
     expect(wiped.map((entry) => entry.id)).toEqual(['mongo']);
     expect(reporter.reported.slice(0, 2)).toEqual([{ kind: 'started', id: 'folder' }, { kind: 'already-done', id: 'folder' }]);
+  });
+
+  it('waits after a wipe until its step says what it took is gone, saying why while it waits, and only then says it finished', async () => {
+    const left = ['k0000aaaa-one is deleted, and Temporal\'s deleter has not finished with it', 'k0000aaaa-one is deleted, and Temporal\'s deleter has not finished with it', undefined];
+    const looked: WipeScope[] = [];
+    const step: Step<Host> = {
+      ...wipeable('temporal', [], ['deleted k0000aaaa-one']),
+      gone: async (_ctx, scope) => {
+        looked.push(scope);
+        const why = left.shift();
+        return why === undefined ? { done: true } : { done: false, why };
+      },
+    };
+    const reporter = memoryReporter();
+    await wipeSteps([step], host('temporal'), reporter, { mark: 'k0000aaaa' });
+    expect(looked).toEqual([{ mark: 'k0000aaaa' }, { mark: 'k0000aaaa' }, { mark: 'k0000aaaa' }]);
+    expect(reporter.reported).toEqual([
+      { kind: 'started', id: 'temporal' },
+      { kind: 'line', id: 'temporal', text: 'deleted k0000aaaa-one' },
+      { kind: 'line', id: 'temporal', text: 'waiting until what was wiped is gone: k0000aaaa-one is deleted, and Temporal\'s deleter has not finished with it' },
+      { kind: 'done', id: 'temporal' },
+    ]);
+  });
+
+  it('fails a wipe at once, saying why, when its step says what it waits for can never be gone', async () => {
+    const step: Step<Host> = {
+      ...wipeable('temporal', []),
+      gone: async () => ({ done: false, why: 'default is deleted, and Temporal\'s deleter has not finished with it' }),
+      ended: async () => 'the test Temporal ended: temporal was killed by SIGKILL',
+    };
+    const failure = await stepFailureOf(wipeSteps([step], host('temporal'), memoryReporter(), {}));
+    expect(failure.stepId).toBe('temporal');
+    expect(failure.why).toBe('wiping it failed: what was wiped from Installing temporal to be gone: the test Temporal ended: temporal was killed by SIGKILL (default is deleted, and Temporal\'s deleter has not finished with it)');
+  });
+
+  it('sets a wiped step up again once what it took is gone, as its check wants it, and not before', async () => {
+    const order: string[] = [];
+    const ctx = host('temporal');
+    let held = true;
+    const step: Step<Host> = {
+      ...install('temporal'),
+      wipe: async (wiped) => {
+        wiped.installed.delete('temporal');
+        order.push('wiped');
+      },
+      gone: async () => {
+        order.push(held ? 'still held' : 'gone');
+        const state: StepState = held ? { done: false, why: 'still held' } : { done: true };
+        held = false;
+        return state;
+      },
+      apply: async (applied) => {
+        order.push('set up');
+        applied.installed.add('temporal');
+      },
+    };
+    await wipeSteps([step], ctx, memoryReporter(), {});
+    expect(order).toEqual(['wiped', 'still held', 'gone', 'set up']);
+    expect(ctx.installed.has('temporal')).toBe(true);
+  });
+
+  it('fails a wipe that its step\'s set-up afterwards leaves not ready, with the check\'s reason', async () => {
+    const step: Step<Host> = { ...wipeable('temporal', []), gone: async () => ({ done: true }), apply: async () => undefined };
+    const failure = await stepFailureOf(wipeSteps([step], host(), memoryReporter(), {}));
+    expect(failure.why).toBe('wiping it failed: setting it up again left it not ready: temporal is not installed');
   });
 
   it('wipes every step even when one fails, and then fails with where and why', async () => {

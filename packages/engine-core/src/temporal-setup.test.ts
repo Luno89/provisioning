@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { Reopening } from './reopening.js';
-import { onceNamespaceKnown, readyNamespace, setUpTemporal, untilConnected, untilRegistered, untilServing, untilTemporalSetUp, type TemporalSetUpAsks } from './temporal-setup.js';
+import { onceNamespaceKnown, readyNamespace, setUpTemporal, untilConnected, untilRegistered, untilServing, untilTemporalSetUp, type DescribedNamespace, type TemporalSetUpAsks } from './temporal-setup.js';
 
 const grpc = (code: number, message: string): Error => Object.assign(new Error(message), { code, details: message, metadata: {} });
 
-function temporalAnswering(answers: { namespace: (() => unknown)[]; attributes: (() => Record<string, number>)[]; query?: (() => unknown)[] }) {
+function temporalAnswering(answers: { namespace: (() => DescribedNamespace)[]; attributes: (() => Record<string, number>)[]; query?: (() => unknown)[] }) {
   const asked = { namespace: 0, attributes: 0, query: 0 };
   const next = <T>(list: (() => T)[], at: number): T => (list[Math.min(at, list.length - 1)]!)();
   const asks: TemporalSetUpAsks = {
@@ -26,7 +26,12 @@ function askedAgain() {
   return { again, times: () => times };
 }
 
-const there = () => ({ namespaceInfo: { name: 'default' } });
+const REGISTERED = 1;
+const DELETED = 3;
+
+const there = () => ({ namespaceInfo: { name: 'default', state: REGISTERED } });
+
+const deletedThere = () => ({ namespaceInfo: { name: 'default', state: DELETED } });
 
 async function waitedThrough(answers: Parameters<typeof temporalAnswering>[0]) {
   const { asks, asked } = temporalAnswering(answers);
@@ -48,6 +53,28 @@ describe('waiting for Temporal\'s namespace to be set up', () => {
       'waiting for Temporal\'s namespace default to be set up: KoalaProject is not registered yet',
     ]);
     expect(times()).toBe(2);
+  });
+
+  it('waits while Temporal still holds the namespace as deleted, as it is not there yet, and ends once it is set up again', async () => {
+    const { said, times } = await waitedThrough({
+      namespace: [deletedThere, there],
+      attributes: [() => ({ KoalaOwner: 2, KoalaProject: 2 })],
+    });
+
+    expect(said).toEqual(['waiting for Temporal\'s namespace default to be set up: the namespace is deleted, and Temporal has not let go of it yet']);
+    expect(times()).toBe(1);
+  });
+
+  it('waits while Temporal\'s frontend still knows the namespace as deleted where it lists or queries by it, and ends once it does not', async () => {
+    const stale = () => { throw grpc(9, '9 FAILED_PRECONDITION: Namespace has invalid state: Deleted. Must be Registered or Deprecated.'); };
+    const { said, times } = await waitedThrough({
+      namespace: [there],
+      attributes: [() => ({ KoalaOwner: 2, KoalaProject: 2 })],
+      query: [stale, () => ({ executions: [] })],
+    });
+
+    expect(said).toEqual(['waiting for Temporal\'s namespace default to be set up: Temporal\'s frontend still knows the namespace default it deleted']);
+    expect(times()).toBe(1);
   });
 
   it('waits while Temporal lists the attributes but cannot yet use them in a query, and ends once a query by them is answered', async () => {
@@ -93,6 +120,7 @@ describe('waiting for Temporal\'s namespace to be set up', () => {
   it.each([
     ['once Temporal\'s frontend knows the namespace it just registered, saying it waits until then', grpc(5, '5 NOT_FOUND: Namespace default is not found.'), 'waiting for Temporal\'s frontend to know the namespace default it registered, to add the search attributes Koala uses'],
     ['once Temporal answers again, when it was away as they were added, saying why it waits', grpc(14, '14 UNAVAILABLE: No connection established'), 'waiting to add the search attributes Koala uses to Temporal\'s namespace default: it is unavailable: 14 UNAVAILABLE: No connection established'],
+    ['once Temporal\'s frontend lets go of the namespace of that name it deleted, saying it waits until then', grpc(9, '9 FAILED_PRECONDITION: Namespace has invalid state: Deleted. Must be Registered or Deprecated.'), 'waiting for Temporal\'s frontend to let go of the namespace default it deleted, to add the search attributes Koala uses'],
   ])('adds the search attributes %s', async (_when, first, line) => {
     const answers = [() => { throw first; }, () => undefined];
     let added = 0;
@@ -197,11 +225,19 @@ describe('connecting to a Temporal that is still starting', () => {
 });
 
 describe('readying Koala\'s namespace on a Temporal', () => {
-  function temporalAsked(registered: () => unknown = () => ({})) {
+  const alreadyExists = () => { throw Object.assign(new Error('6 ALREADY_EXISTS: Namespace already exists.'), { code: 6, details: 'Namespace already exists.', metadata: {} }); };
+
+  function temporalAsked(registered: () => unknown = () => ({}), described: (() => unknown)[] = [there]) {
     const asked: string[] = [];
+    let registering = 0;
+    let describing = 0;
+    const registerings = [registered];
     const connection = {
       healthService: { check: async ({ service }: { service: string }) => { asked.push(`health ${service}`); return { status: 1 }; } },
-      workflowService: { registerNamespace: async ({ namespace }: { namespace: string }) => { asked.push(`register ${namespace}`); return registered(); } },
+      workflowService: {
+        registerNamespace: async ({ namespace }: { namespace: string }) => { asked.push(`register ${namespace}`); return (registerings[registering++] ?? (() => ({})))(); },
+        describeNamespace: async ({ namespace }: { namespace: string }) => { asked.push(`describe ${namespace}`); return described[Math.min(describing++, described.length - 1)]!(); },
+      },
       operatorService: { addSearchAttributes: async ({ namespace, searchAttributes }: { namespace: string; searchAttributes: Record<string, unknown> }) => { asked.push(`attribute ${Object.keys(searchAttributes).join(',')} on ${namespace}`); return {}; } },
       withApiKey: async <T>(key: string, act: () => Promise<T>) => { asked.push(`as ${key}`); return act(); },
     };
@@ -220,9 +256,21 @@ describe('readying Koala\'s namespace on a Temporal', () => {
   });
 
   it('takes a namespace already there as registered', async () => {
-    const temporal = temporalAsked(() => { throw Object.assign(new Error('6 ALREADY_EXISTS: Namespace already exists.'), { code: 6, details: 'Namespace already exists.', metadata: {} }); });
+    const temporal = temporalAsked(alreadyExists);
     await readyNamespace(temporal.connection, 'default', () => undefined);
     expect(temporal.asked.filter((line) => line.startsWith('attribute'))).toEqual(['attribute KoalaOwner on default', 'attribute KoalaProject on default']);
+  });
+
+  it('registers again while the namespace of that name Temporal holds is a deleted one, saying it waits, and goes on once it is registered', async () => {
+    const temporal = temporalAsked(alreadyExists, [deletedThere]);
+    const said: string[] = [];
+    await readyNamespace(temporal.connection, 'default', (line) => said.push(line));
+    expect(temporal.asked.filter((line) => !line.startsWith('health'))).toEqual([
+      'register default', 'describe default',
+      'register default',
+      'attribute KoalaOwner on default', 'attribute KoalaProject on default',
+    ]);
+    expect(said).toEqual(['waiting to register Temporal\'s namespace default: the namespace default Temporal holds is deleted, and Temporal has not let go of it yet']);
   });
 });
 
@@ -240,7 +288,7 @@ describe('setting Temporal up for Koala', () => {
       healthService: { check: async () => ({ status: 1 }) },
       workflowService: {
         registerNamespace: async ({ namespace }: { namespace: string }) => { asked.push(`${caller} registers ${namespace}`); return {}; },
-        describeNamespace: async () => ({}),
+        describeNamespace: async () => there(),
         listWorkflowExecutions: async () => ({ executions: [] }),
       },
       operatorService: {

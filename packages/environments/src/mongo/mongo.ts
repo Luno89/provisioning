@@ -46,21 +46,32 @@ export function mongoAnswers<Context>(address: () => string, signIn?: MongoSignI
   });
 }
 
+async function databasesTaken(client: Pick<ReplicaSetClient, 'db'>, scope: WipeScope): Promise<string[]> {
+  const taken = wipeScoped(scope, 'drop every database', MONGO_OWN_DATABASES);
+  const { databases } = await client.db('admin').command({ listDatabases: 1, nameOnly: true }) as { databases: Array<{ name: string }> };
+  return taken(databases.map((one) => one.name));
+}
+
 export function mongoWipe<Context>(address: () => string, signIn?: MongoSignIn<Context>, clientFor: MongoClientMaker<Pick<ReplicaSetClient, 'db'>> = mongoClientFor): (ctx: Context, progress: Progress, scope: WipeScope) => Promise<void> {
   return (ctx, progress, scope) => signedIn(ctx, address, signIn, clientFor, async (client) => {
-    const stamped = wipeScoped(scope, 'drop every database', MONGO_OWN_DATABASES);
-    const { databases } = await client.db('admin').command({ listDatabases: 1, nameOnly: true }) as { databases: Array<{ name: string }> };
-    const dropped = stamped(databases.map((one) => one.name));
+    const dropped = await databasesTaken(client, scope);
     for (const name of dropped) await client.db(name).command({ dropDatabase: 1 });
     const which = scope.mark === undefined ? 'every database but Mongo\'s own' : `the databases stamped ${scope.mark}`;
     progress.line(dropped.length > 0 ? `dropped ${which}: ${dropped.join(', ')}` : `${which}: none to drop`);
   });
 }
 
-export type MongoStep<Context> = Step<Context> & Required<Pick<Step<Context>, 'wipe'>>;
+export function mongoGone<Context>(address: () => string, signIn?: MongoSignIn<Context>, clientFor: MongoClientMaker<Pick<ReplicaSetClient, 'db'>> = mongoClientFor): (ctx: Context, scope: WipeScope) => Promise<StepState> {
+  return (ctx, scope) => signedIn(ctx, address, signIn, clientFor, async (client) => {
+    const left = await databasesTaken(client, scope);
+    return left.length === 0 ? { done: true } : { done: false, why: `still there: ${left.join(', ')}` };
+  });
+}
+
+export type MongoStep<Context> = Step<Context> & Required<Pick<Step<Context>, 'wipe' | 'gone' | 'ended'>>;
 
 export function mongoStep<Context extends ServiceContext>(provider: Provider<Context>, address: () => string, signIn?: MongoSignIn<Context>): MongoStep<Context> {
-  return { ...serviceStep({ id: 'mongo', title: MONGO_TITLE, provider, answers: mongoAnswers(address, signIn) }), wipe: mongoWipe(address, signIn) };
+  return { ...serviceStep({ id: 'mongo', title: MONGO_TITLE, provider, answers: mongoAnswers(address, signIn) }), wipe: mongoWipe(address, signIn), gone: mongoGone(address, signIn) };
 }
 
 export const MONGO_PROCESS_CACHE_GB = 0.25;

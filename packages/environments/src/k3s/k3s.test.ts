@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { runSteps, wipeSteps, type Command, type Kubectl } from '@koala/provision';
 import { fakeCommands, memoryReporter, stepFailureOf } from '@koala/provision/testing';
-import { k3sReady, k3sServiceStep, k3sThroughClusterSh } from './k3s.js';
+import { k3sGone, k3sReady, k3sServiceStep, k3sThroughClusterSh, k3sWipe } from './k3s.js';
 
 const NOW = new Date().toISOString();
 
@@ -213,7 +213,8 @@ describe('root\'s k3s, run by cluster.sh as a unit of systemd', () => {
 
 describe('k3s, wiped', () => {
   const step = (cluster: Cluster) => k3sServiceStep(k3sThroughClusterSh({ script: 'cluster.sh', cluster: 'test' }), () => kubectlOn(cluster));
-  const commands = fakeCommands(() => ({ stdout: 'active\n' }));
+  const startedAMinuteAgo = Date.now() - 60_000;
+  const commands = fakeCommands((command: Command) => (command.command === 'systemctl' && (command.args ?? []).includes('--property=InactiveExitTimestamp') ? { stdout: `${unixStamp(startedAMinuteAgo)}\n` } : { stdout: 'active\n' }));
 
   it('of the namespaces one stamp names alone, the pods running in them ended at once, waiting until they and the volumes they held are gone', async () => {
     const cluster = clusterOf({ namespaces: ['default', 'kube-node-lease', 'kube-public', 'kube-system', 'k0000aaaa-one', 'k1111bbbb-other'], volumes: [{ name: 'pvc-1', namespace: 'k0000aaaa-one' }], pods: ['k0000aaaa-one', 'k1111bbbb-other'], terminating: 2 });
@@ -243,6 +244,27 @@ describe('k3s, wiped', () => {
     const cluster = clusterOf({ namespaces: ['default', 'kube-node-lease', 'kube-public', 'kube-system', 'k0000aaaa-one', 'koala'] });
     await wipeSteps([step(cluster)], { commands, ...noPause }, memoryReporter(), {});
     expect(cluster.namespaces).toEqual(['default', 'kube-node-lease', 'kube-public', 'kube-system']);
+  });
+
+  it('asks for the namespaces one stamp names, the pods in them and the volumes their claims keep to be removed, leaving the wait until they are gone to the steps\' wipe', async () => {
+    const cluster = clusterOf({ namespaces: ['default', 'kube-node-lease', 'kube-public', 'kube-system', 'k0000aaaa-one'], volumes: [{ name: 'pvc-kept', namespace: 'k0000aaaa-one', retained: true }], pods: ['k0000aaaa-one'], terminating: 2 });
+    const lines: string[] = [];
+    await k3sWipe(() => kubectlOn(cluster))({ commands }, { line: (text) => lines.push(text) }, { mark: 'k0000aaaa' });
+    expect(cluster.namespaces).toContain('k0000aaaa-one');
+    expect(cluster.asked.filter((args) => args[0] === 'delete').map((args) => args.slice(0, 5).filter((arg) => !arg.startsWith('--')))).toEqual([
+      ['delete', 'pods', '-n', 'k0000aaaa-one'],
+      ['delete', 'namespace', 'k0000aaaa-one'],
+      ['delete', 'persistentvolume', 'pvc-kept'],
+    ]);
+    expect(lines).toEqual(['asked k3s to remove the namespaces stamped k0000aaaa: k0000aaaa-one, and the volumes kept for them: pvc-kept']);
+  });
+
+  it('is gone only once no namespace and no volume claimed in one that a stamp names is left, naming what is', async () => {
+    const cluster = clusterOf({ namespaces: ['default', 'kube-node-lease', 'kube-public', 'kube-system', 'k0000aaaa-one', 'k1111bbbb-other'], volumes: [{ name: 'pvc-released', namespace: 'k0000aaaa-gone', releasing: 1 }, { name: 'pvc-other', namespace: 'k1111bbbb-other', retained: true }] });
+    const gone = k3sGone(() => kubectlOn(cluster));
+    expect(await gone({ commands }, { mark: 'k0000aaaa' })).toEqual({ done: false, why: 'still there: k0000aaaa-one, persistentvolume/pvc-released' });
+    cluster.namespaces = cluster.namespaces.filter((name) => name !== 'k0000aaaa-one');
+    expect(await gone({ commands }, { mark: 'k0000aaaa' })).toEqual({ done: true });
   });
 
   it('refuses an empty stamp, removing nothing', async () => {

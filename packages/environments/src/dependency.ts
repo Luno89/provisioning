@@ -1,7 +1,7 @@
 import type { Step } from '@koala/provision';
 import { registerDescription, type StepRecord, type WorldContext } from './registry.js';
 
-export type DependencyStep = Step<WorldContext> & Required<Pick<Step<WorldContext>, 'check' | 'apply' | 'wipe' | 'remove'>>;
+export type DependencyStep = Step<WorldContext> & Required<Pick<Step<WorldContext>, 'check' | 'apply' | 'wipe' | 'gone' | 'ended' | 'remove'>>;
 
 export interface Dependency<Place extends Record<string, string>> {
   id: string;

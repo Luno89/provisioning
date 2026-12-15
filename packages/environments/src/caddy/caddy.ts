@@ -1,7 +1,7 @@
 import { request } from 'node:http';
 import { copyFile, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { serviceStep, type Progress, type Provider, type ServiceContext, type Step, type StepState, type WipeScope } from '@koala/provision';
+import { serviceStep, type Progress, type Provider, type ServiceContext, type ServiceStep, type Step, type StepState, type WipeScope } from '@koala/provision';
 import { containerProvider, containersOn, throwawayLabel, type ContainerContext } from '@koala/provision/testing';
 import { defineDependency } from '../dependency.js';
 import { gone, readOr } from '../run.js';
@@ -60,7 +60,7 @@ export function caddyAnswers(admin: CaddyAdmin): () => Promise<StepState> {
   };
 }
 
-export function caddyStep<Context extends ServiceContext>(provider: Provider<Context>, admin: () => CaddyAdmin): Step<Context> {
+export function caddyStep<Context extends ServiceContext>(provider: Provider<Context>, admin: () => CaddyAdmin): ServiceStep<Context> {
   return serviceStep({ id: 'caddy', title: CADDY_TITLE, provider, answers: () => caddyAnswers(admin())() });
 }
 
@@ -70,16 +70,24 @@ export interface RootCaddy {
   routes: readonly string[];
 }
 
+async function routesTaken(caddy: RootCaddy, scope: WipeScope): Promise<string[]> {
+  const taken = wipeScoped(scope, 'remove every route');
+  const routes: string[] = [];
+  for (const folder of caddy.routes) routes.push(...taken(await readOr(() => readdir(folder), gone) ?? []).map((name) => join(folder, name)));
+  return routes;
+}
+
+export function caddyGone<Context>(caddy: RootCaddy): (ctx: Context, scope: WipeScope) => Promise<StepState> {
+  return async (_ctx, scope) => {
+    const left = await routesTaken(caddy, scope);
+    return left.length === 0 ? { done: true } : { done: false, why: `still there: ${left.join(', ')}` };
+  };
+}
+
 export function caddyWipe<Context>(caddy: RootCaddy): (ctx: Context, progress: Progress, scope: WipeScope) => Promise<void> {
   return async (_ctx, progress, scope) => {
-    const stamped = wipeScoped(scope, 'remove every route');
-    const removed: string[] = [];
-    for (const folder of caddy.routes) {
-      for (const name of stamped(await readOr(() => readdir(folder), gone) ?? [])) {
-        await rm(join(folder, name), { recursive: true, force: true });
-        removed.push(join(folder, name));
-      }
-    }
+    const removed = await routesTaken(caddy, scope);
+    for (const route of removed) await rm(route, { recursive: true, force: true });
     const answer = await loadCaddyfile(caddy.admin(), await readFile(caddy.caddyfile, 'utf8'));
     if (answer.status !== 200) throw new Error(`Caddy refused its base config from ${caddy.caddyfile} (${answer.status}): ${answer.body.trim()}`);
     if (scope.mark === undefined) {
@@ -90,10 +98,10 @@ export function caddyWipe<Context>(caddy: RootCaddy): (ctx: Context, progress: P
   };
 }
 
-export type CaddyStep<Context> = Step<Context> & Required<Pick<Step<Context>, 'wipe'>>;
+export type CaddyStep<Context> = Step<Context> & Required<Pick<Step<Context>, 'wipe' | 'gone' | 'ended'>>;
 
 export function rootCaddyStep<Context extends ServiceContext>(provider: Provider<Context>, caddy: RootCaddy): CaddyStep<Context> {
-  return { ...caddyStep(provider, caddy.admin), wipe: caddyWipe(caddy) };
+  return { ...caddyStep(provider, caddy.admin), wipe: caddyWipe(caddy), gone: caddyGone(caddy) };
 }
 
 export type CaddyPlace = { image: string; name: string; folder: string; caddyfile: string; tls: string; env: string; args: string };

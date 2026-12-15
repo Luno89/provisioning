@@ -7,7 +7,7 @@ import { fakeCommands } from '@koala/provision/testing';
 import { scratch } from '../../testing/scratch.js';
 import { scriptedMongod } from '../../testing/scripted-mongo.js';
 import type { WorldContext } from '../registry.js';
-import { composedMongoAdmin, mongo, mongoAnswers, mongoHolderOf, mongoPlaceOf, mongoProcess, mongoWipe, type MongoPlace } from './mongo.js';
+import { composedMongoAdmin, mongo, mongoAnswers, mongoHolderOf, mongoPlaceOf, mongoProcess, mongoGone, mongoWipe, type MongoPlace } from './mongo.js';
 import { REPLICA_SET_NEEDED } from './replica-set.js';
 
 const quiet = { line: () => undefined };
@@ -186,6 +186,16 @@ describe('wiping a Mongo', () => {
     expect(said).toEqual(['dropped the databases stamped k1a: k1a-blog, k1a-shop']);
     expect(await listed()).toEqual(['admin', 'config', 'k2b-other', 'local']);
     expect(mongod.clients()).toEqual({ opened: 2, closed: 1 });
+  });
+
+  it('is gone once no database the stamp begins is left, naming those that are, and closes each client it opened', async () => {
+    const { mongod } = await holding(['k1a-shop', 'k1a-blog', 'k2b-other']);
+    const gone = mongoGone(at, undefined, mongod.clientFor);
+    expect(await gone({}, { mark: 'k1a' })).toEqual({ done: false, why: 'still there: k1a-blog, k1a-shop' });
+    await mongoWipe(at, undefined, mongod.clientFor)({}, heard().progress, { mark: 'k1a' });
+    expect(await gone({}, { mark: 'k1a' })).toEqual({ done: true });
+    expect(await gone({}, {})).toEqual({ done: false, why: 'still there: k2b-other' });
+    expect(mongod.clients()).toEqual({ opened: 5, closed: 4 });
   });
 
   it('drops every database but Mongo\'s own when no stamp scopes it', async () => {

@@ -2,8 +2,13 @@ import { randomUUID } from 'node:crypto';
 import { isGrpcServiceError } from '@temporalio/client';
 import protos from '@temporalio/proto';
 import { describe, expect, it } from 'vitest';
-import { alreadyThere, FRONTEND_SERVICE, KOALA_SEARCH_ATTRIBUTES, notFound, notYetMapped, TEMPORAL_SETUP_QUERY, TEMPORAL_SYSTEM_NAMESPACE } from '@koala/engine-core/temporal-setup';
-import { registeredOn, type TemporalNamespaces } from '../src/temporal/temporal.js';
+import { untilFound, waiting } from '@koala/engine-core/probed';
+import { alreadyThere, FRONTEND_SERVICE, KOALA_SEARCH_ATTRIBUTES, notFound, notYetMapped, readyNamespace, TEMPORAL_SETUP_QUERY, TEMPORAL_SYSTEM_NAMESPACE, temporalSetUpState, untilTemporalSetUp } from '@koala/engine-core/temporal-setup';
+import { heldOn, namespacesGone, type HeldNamespace, type TemporalNamespaces } from '../src/temporal/temporal.js';
+
+const REGISTERED = protos.temporal.api.enums.v1.NamespaceState.NAMESPACE_STATE_REGISTERED;
+
+const quiet = (): void => undefined;
 
 const KEYWORD = protos.temporal.api.enums.v1.IndexedValueType.INDEXED_VALUE_TYPE_KEYWORD;
 const SERVING = protos.grpc.health.v1.HealthCheckResponse.ServingStatus.SERVING;
@@ -27,19 +32,21 @@ async function refusedAs(asking: Promise<unknown>, code: number, name: string, s
   expect(says(refused)).toBe(true);
 }
 
-async function pages(connection: TemporalNamespaces, pageSize: number): Promise<{ names: string[]; sizes: number[] }> {
-  const names: string[] = [];
+async function pages(connection: TemporalNamespaces, pageSize: number, includeDeleted = false): Promise<{ namespaces: HeldNamespace[]; names: string[]; sizes: number[] }> {
+  const namespaces: HeldNamespace[] = [];
   const sizes: number[] = [];
   let next: Uint8Array | undefined;
   do {
-    const page = await connection.workflowService.listNamespaces({ pageSize, ...(next ? { nextPageToken: next } : {}) });
+    const page = await connection.workflowService.listNamespaces({ pageSize, namespaceFilter: { includeDeleted }, ...(next ? { nextPageToken: next } : {}) });
     sizes.push(page.namespaces.length);
-    const read = registeredOn(page);
-    names.push(...read.names);
+    const read = heldOn(page);
+    namespaces.push(...read.namespaces);
     next = read.next;
   } while (next);
-  return { names, sizes };
+  return { namespaces, names: namespaces.filter((one) => one.state === REGISTERED).map((one) => one.name), sizes };
 }
+
+const held = async (connection: TemporalNamespaces): Promise<HeldNamespace[]> => (await pages(connection, 100, true)).namespaces;
 
 const addKoalaAttributes = async (connection: TemporalNamespaces, namespace: string): Promise<void> => {
   for (const name of KOALA_ATTRIBUTES) await connection.operatorService.addSearchAttributes({ namespace, searchAttributes: { [name]: KEYWORD } });
@@ -120,6 +127,30 @@ export function temporalContract(name: string, connect: () => Promise<TemporalNa
       expect((await pages(connection, 100)).names).not.toContain(namespace);
       await register(connection, namespace);
       expect(await connection.workflowService.describeNamespace({ namespace })).toMatchObject({ namespaceInfo: { name: namespace } });
+    }));
+
+    it('holds a namespace it deleted, never as registered, until its deleter is done, and then has the same name set up again at once', () => on(async (connection) => {
+      const namespace = fresh();
+      await readyNamespace(connection, namespace, quiet);
+      await connection.operatorService.deleteNamespace({ namespace });
+      expect((await pages(connection, 100)).names).not.toContain(namespace);
+      const taken = (names: readonly string[]): string[] => names.filter((name) => name.startsWith(namespace));
+      await untilFound(`Temporal to let go of ${namespace}`, async () => {
+        const gone = await namespacesGone(connection, taken);
+        return gone.done ? true : waiting(gone.why);
+      });
+      expect(taken((await held(connection)).map((one) => one.name))).toEqual([]);
+      await readyNamespace(connection, namespace, quiet);
+      expect(await temporalSetUpState(connection, namespace)).toEqual({ done: true });
+    }));
+
+    it('has a namespace it just deleted set up again under the same name at once, Koala\'s set-up waiting while Temporal still knows the deleted one', () => on(async (connection) => {
+      const namespace = fresh();
+      await readyNamespace(connection, namespace, quiet);
+      await connection.operatorService.deleteNamespace({ namespace });
+      await readyNamespace(connection, namespace, quiet);
+      await untilTemporalSetUp(connection, namespace, quiet);
+      expect(await temporalSetUpState(connection, namespace)).toEqual({ done: true });
     }));
 
     it('asks under the key it is given and hands back the answer', () => on(async (connection) => {

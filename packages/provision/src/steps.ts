@@ -1,3 +1,5 @@
+import { untilFound, waiting } from '@koala/engine-core/probed';
+import type { ServiceContext } from './service.js';
 import { tail } from './tail.js';
 
 export type StepState = { done: true } | { done: false; why: string };
@@ -13,6 +15,8 @@ export interface Step<Context> {
   apply(ctx: Context, progress: Progress): Promise<void>;
   remove?(ctx: Context, progress: Progress): Promise<void>;
   wipe?(ctx: Context, progress: Progress, scope: WipeScope): Promise<void>;
+  gone?(ctx: Context, scope: WipeScope): Promise<StepState>;
+  ended?(ctx: Context, progress: Progress): Promise<string | undefined>;
 }
 
 export interface WipeScope {
@@ -124,10 +128,31 @@ export async function removeSteps<Context>(steps: readonly Step<Context>[], ctx:
   await undoSteps(steps, ctx, reporter, 'removing', (step) => step.remove?.bind(step, ctx), () => undefined);
 }
 
-export async function wipeSteps<Context>(steps: readonly Step<Context>[], ctx: Context, reporter: Reporter, scope: WipeScope): Promise<void> {
+async function untilGone<Context extends ServiceContext>(step: Step<Context>, ctx: Context, progress: Progress, scope: WipeScope): Promise<void> {
+  const gone = step.gone?.bind(step);
+  if (!gone) return;
+  const ended = step.ended?.bind(step);
+  await untilFound(`what was wiped from ${step.title} to be gone`, async () => {
+    const state = await gone(ctx, scope);
+    return state.done ? true : waiting(state.why);
+  }, ended && (() => ended(ctx, progress)), { pace: ctx.probing?.pace, say: (_what, why) => progress.line(`waiting until what was wiped is gone: ${why}`) });
+}
+
+async function setUpAgain<Context>(step: Step<Context>, ctx: Context, progress: Progress): Promise<void> {
+  if ((await step.check(ctx, progress)).done) return;
+  await step.apply(ctx, progress);
+  const after = await step.check(ctx, progress);
+  if (!after.done) throw new Error(`setting it up again left it not ready: ${after.why}`);
+}
+
+export async function wipeSteps<Context extends ServiceContext>(steps: readonly Step<Context>[], ctx: Context, reporter: Reporter, scope: WipeScope): Promise<void> {
   await undoSteps(steps, ctx, reporter, 'wiping', (step) => {
     const wipe = step.wipe?.bind(step, ctx);
-    return wipe && ((progress) => wipe(progress, scope));
+    return wipe && (async (progress) => {
+      await wipe(progress, scope);
+      await untilGone(step, ctx, progress, scope);
+      await setUpAgain(step, ctx, progress);
+    });
   }, async (name) => {
     await reporter.started(name);
     await reporter.alreadyDone(name);

@@ -1,7 +1,7 @@
 import { isGrpcServiceError, type Connection } from '@temporalio/client';
 import protos from '@temporalio/proto';
 import Long from 'long';
-import { failureOf } from './failures.js';
+import { failureOf, stillDown } from './failures.js';
 import { temporalToken } from './temporal-auth.js';
 import { reopening, type Reopening } from './reopening.js';
 import { OWNER_ATTRIBUTE, PROJECT_ATTRIBUTE } from './workflow-owner.js';
@@ -14,9 +14,13 @@ const SEARCH_ATTRIBUTE_NAMES = KOALA_SEARCH_ATTRIBUTES.map((attribute) => attrib
 
 export const TEMPORAL_SETUP_QUERY = SEARCH_ATTRIBUTE_NAMES.map((name) => `${name} = 'temporal-setup'`).join(' AND ');
 
+export interface DescribedNamespace {
+  namespaceInfo?: { state?: protos.temporal.api.enums.v1.NamespaceState | null } | null;
+}
+
 export interface TemporalSetUpAsks {
   workflowService: {
-    describeNamespace(request: { namespace: string }): Promise<unknown>;
+    describeNamespace(request: { namespace: string }): Promise<DescribedNamespace>;
     listWorkflowExecutions(request: { namespace: string; query: string; pageSize: number }): Promise<unknown>;
   };
   operatorService: { listSearchAttributes(request: { namespace: string }): Promise<{ customAttributes?: Record<string, unknown> | null }> };
@@ -38,19 +42,42 @@ export const notYetMapped = (err: unknown): boolean => {
   return failed?.code === GRPC_INVALID_ARGUMENT && typeof details === 'string' && NOT_YET_MAPPED.some((said) => details.includes(said));
 };
 
+const GRPC_FAILED_PRECONDITION = 9;
+
+export const frontendStillDeleted = (err: unknown): boolean => {
+  const failed = err as { code?: unknown; details?: unknown } | undefined;
+  return failed?.code === GRPC_FAILED_PRECONDITION && typeof failed.details === 'string' && failed.details.includes('invalid state: Deleted');
+};
+
+const { NAMESPACE_STATE_REGISTERED, NAMESPACE_STATE_DELETED } = protos.temporal.api.enums.v1.NamespaceState;
+
+const DELETED_NOT_LET_GO = 'is deleted, and Temporal has not let go of it yet';
+
+function notRegistered(described: DescribedNamespace, namespace: string): string | undefined {
+  const state = described.namespaceInfo?.state;
+  if (state === NAMESPACE_STATE_REGISTERED) return undefined;
+  if (state === NAMESPACE_STATE_DELETED) return DELETED_NOT_LET_GO;
+  throw new Error(`Temporal holds the namespace ${namespace} as ${state === undefined || state === null ? 'in no state' : protos.temporal.api.enums.v1.NamespaceState[state]}, and Koala uses only a registered one`);
+}
+
 export async function temporalSetUpState(asks: TemporalSetUpAsks, namespace: string): Promise<TemporalSetUp> {
+  let described: DescribedNamespace;
   try {
-    await asks.workflowService.describeNamespace({ namespace });
+    described = await asks.workflowService.describeNamespace({ namespace });
   } catch (err) {
     if (notFound(err)) return { done: false, missing: 'the namespace is not there yet' };
     throw err;
   }
+  const deleted = notRegistered(described, namespace);
+  if (deleted) return { done: false, missing: `the namespace ${deleted}` };
   const notEverywhere: TemporalSetUp = { done: false, missing: 'Temporal describes the namespace but does not know it everywhere yet' };
+  const stillDeleted: TemporalSetUp = { done: false, missing: `Temporal's frontend still knows the namespace ${namespace} it deleted` };
   let customAttributes: Record<string, unknown> | null | undefined;
   try {
     ({ customAttributes } = await asks.operatorService.listSearchAttributes({ namespace }));
   } catch (err) {
     if (notFound(err)) return notEverywhere;
+    if (frontendStillDeleted(err)) return stillDeleted;
     throw err;
   }
   const unlisted = KOALA_SEARCH_ATTRIBUTES.map((attribute) => attribute.name).filter((name) => !(name in (customAttributes ?? {})));
@@ -59,6 +86,7 @@ export async function temporalSetUpState(asks: TemporalSetUpAsks, namespace: str
     await asks.workflowService.listWorkflowExecutions({ namespace, query: TEMPORAL_SETUP_QUERY, pageSize: 1 });
   } catch (err) {
     if (notFound(err)) return notEverywhere;
+    if (frontendStillDeleted(err)) return stillDeleted;
     if (notYetMapped(err)) return { done: false, missing: `Temporal lists ${SEARCH_ATTRIBUTE_NAMES.join(' and ')} but cannot use them in a query yet` };
     throw err;
   }
@@ -71,6 +99,7 @@ export async function onceNamespaceKnown(add: () => Promise<void>, namespace: st
       return await add();
     } catch (err) {
       if (notFound(err)) say(`waiting for Temporal's frontend to know the namespace ${namespace} it registered, to add the search attributes Koala uses`);
+      else if (frontendStillDeleted(err)) say(`waiting for Temporal's frontend to let go of the namespace ${namespace} it deleted, to add the search attributes Koala uses`);
       else {
         const failure = failureOf(err);
         if (failure.kind === 'final') throw err;
@@ -142,6 +171,17 @@ async function madeOrThere(make: () => Promise<unknown>): Promise<void> {
   }
 }
 
+async function registeredUnlessDeleted(register: () => Promise<unknown>, describe: () => Promise<DescribedNamespace>, namespace: string): Promise<void> {
+  try {
+    await register();
+    return;
+  } catch (err) {
+    if (!alreadyThere(err)) throw err;
+  }
+  const held = notRegistered(await describe(), namespace);
+  if (held) throw stillDown(`the namespace ${namespace} Temporal holds ${held}`);
+}
+
 export interface TemporalSetUpConnection extends TemporalSetUpAsks {
   healthService: TemporalHealth;
   workflowService: TemporalSetUpAsks['workflowService'] & { registerNamespace(request: protos.temporal.api.workflowservice.v1.IRegisterNamespaceRequest): Promise<unknown> };
@@ -171,8 +211,9 @@ export async function readyNamespace(connection: TemporalSetUpConnection, namesp
     namespace,
     workflowExecutionRetentionPeriod: { seconds: Long.fromNumber(NAMESPACE_RETENTION_SECONDS) },
   });
+  const asSystem = <T>(ask: () => Promise<T>): Promise<T> => (keys ? connection.withApiKey(keys.system, ask) : ask());
   await untilServing(connection.healthService, say);
-  await untilRegistered(() => madeOrThere(() => (keys ? connection.withApiKey(keys.system, register) : register())), namespace, say);
+  await untilRegistered(() => registeredUnlessDeleted(() => asSystem(register), () => asSystem(() => connection.workflowService.describeNamespace({ namespace })), namespace), namespace, say);
   await onceNamespaceKnown(() => registerOwnerAttribute(connection, namespace, keys?.namespace), namespace, say);
 }
 

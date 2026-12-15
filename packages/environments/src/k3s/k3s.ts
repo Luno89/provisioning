@@ -1,4 +1,4 @@
-import { k3sAnswers, serviceStep, waiting, untilFound, type CommandRunner, type Kubectl, type Progress, type Provider, type ServiceContext, type Step, type StepState, type WipeScope } from '@koala/provision';
+import { k3sAnswers, serviceStep, type CommandRunner, type Kubectl, type Progress, type Provider, type ServiceContext, type Step, type StepState, type WipeScope } from '@koala/provision';
 import { wipeScoped } from '../wipe.js';
 
 const quiet: Progress = { line: () => undefined };
@@ -53,42 +53,47 @@ const namespacesOn = async (kubectl: Kubectl): Promise<string[]> => (await kubec
 
 interface Volume { metadata: { name: string }; spec: { claimRef?: { namespace?: string }; persistentVolumeReclaimPolicy?: string } }
 
-const volumesClaimedIn = async (kubectl: Kubectl, namespaces: readonly string[]): Promise<Volume[]> =>
-  (JSON.parse(await kubectl(['get', 'persistentvolumes', '-o', 'json'])) as { items: Volume[] }).items.filter((volume) => namespaces.includes(volume.spec.claimRef?.namespace ?? ''));
+const takenBy = (scope: WipeScope): ((names: readonly string[]) => string[]) => wipeScoped(scope, 'remove every namespace', K3S_OWN_NAMESPACES);
 
-export type Ended<Context> = (ctx: Context, progress: Progress) => Promise<string | undefined>;
+async function volumesClaimedIn(kubectl: Kubectl, taken: (names: readonly string[]) => string[]): Promise<Volume[]> {
+  const volumes = (JSON.parse(await kubectl(['get', 'persistentvolumes', '-o', 'json'])) as { items: Volume[] }).items;
+  return volumes.filter((volume) => {
+    const claimedIn = volume.spec.claimRef?.namespace;
+    return claimedIn !== undefined && claimedIn !== '' && taken([claimedIn]).length > 0;
+  });
+}
 
-export function k3sWipe<Context extends ServiceContext>(kubectlIn: (ctx: Context) => Kubectl, ended: Ended<Context>): (ctx: Context, progress: Progress, scope: WipeScope) => Promise<void> {
+export function k3sWipe<Context>(kubectlIn: (ctx: Context) => Kubectl): (ctx: Context, progress: Progress, scope: WipeScope) => Promise<void> {
   return async (ctx, progress, scope) => {
-    const stamped = wipeScoped(scope, 'remove every namespace', K3S_OWN_NAMESPACES);
+    const taken = takenBy(scope);
     const kubectl = kubectlIn(ctx);
-    const removed = stamped(await namespacesOn(kubectl));
+    const removed = taken(await namespacesOn(kubectl));
+    const kept = (await volumesClaimedIn(kubectl, taken)).filter((volume) => volume.spec.persistentVolumeReclaimPolicy === 'Retain').map((volume) => volume.metadata.name);
     const which = scope.mark === undefined ? 'every namespace but k3s\'s own' : `the namespaces stamped ${scope.mark}`;
-    if (removed.length === 0) {
+    if (removed.length === 0 && kept.length === 0) {
       progress.line(`${which}: none to remove`);
       return;
     }
-    const running = new Set((await kubectl(['get', 'pods', '--all-namespaces', '-o', 'jsonpath={.items[*].metadata.namespace}'])).split(' '));
-    for (const namespace of removed.filter((name) => running.has(name))) await kubectl(['delete', 'pods', '--all', '-n', namespace, '--grace-period=0', '--force', '--ignore-not-found', '--wait=false']);
-    await kubectl(['delete', 'namespace', ...removed, '--ignore-not-found', '--wait=false']);
-    await untilFound(`${removed.join(', ')} to be gone`, async () => {
-      const left = (await namespacesOn(kubectl)).filter((name) => removed.includes(name));
-      return left.length === 0 ? true : waiting(`still there: ${left.join(', ')}`);
-    }, () => ended(ctx, progress), ctx.probing);
-    const held = await volumesClaimedIn(kubectl, removed);
-    const kept = held.filter((volume) => volume.spec.persistentVolumeReclaimPolicy === 'Retain').map((volume) => volume.metadata.name);
-    if (kept.length > 0) await kubectl(['delete', 'persistentvolume', ...kept, '--ignore-not-found', '--wait=false']);
-    if (held.length > 0) {
-      await untilFound(`the volumes ${removed.join(', ')} held to be gone`, async () => {
-        const left = await volumesClaimedIn(kubectl, removed);
-        return left.length === 0 ? true : waiting(`still there: ${left.map((volume) => `persistentvolume/${volume.metadata.name}`).join(', ')}`);
-      }, () => ended(ctx, progress), ctx.probing);
+    if (removed.length > 0) {
+      const running = new Set((await kubectl(['get', 'pods', '--all-namespaces', '-o', 'jsonpath={.items[*].metadata.namespace}'])).split(' '));
+      for (const namespace of removed.filter((name) => running.has(name))) await kubectl(['delete', 'pods', '--all', '-n', namespace, '--grace-period=0', '--force', '--ignore-not-found', '--wait=false']);
+      await kubectl(['delete', 'namespace', ...removed, '--ignore-not-found', '--wait=false']);
     }
-    progress.line(`removed ${which}: ${removed.join(', ')}`);
+    if (kept.length > 0) await kubectl(['delete', 'persistentvolume', ...kept, '--ignore-not-found', '--wait=false']);
+    progress.line(`asked k3s to remove ${which}: ${removed.length > 0 ? removed.join(', ') : 'none'}${kept.length > 0 ? `, and the volumes kept for them: ${kept.join(', ')}` : ''}`);
   };
 }
 
-export type K3sStep<Context> = Step<Context> & Required<Pick<Step<Context>, 'check' | 'apply' | 'wipe'>>;
+export function k3sGone<Context>(kubectlIn: (ctx: Context) => Kubectl): (ctx: Context, scope: WipeScope) => Promise<StepState> {
+  return async (ctx, scope) => {
+    const taken = takenBy(scope);
+    const kubectl = kubectlIn(ctx);
+    const left = [...taken(await namespacesOn(kubectl)), ...(await volumesClaimedIn(kubectl, taken)).map((volume) => `persistentvolume/${volume.metadata.name}`)];
+    return left.length === 0 ? { done: true } : { done: false, why: `still there: ${left.join(', ')}` };
+  };
+}
+
+export type K3sStep<Context> = Step<Context> & Required<Pick<Step<Context>, 'check' | 'apply' | 'wipe' | 'gone' | 'ended'>>;
 
 export interface K3sProvider<Context> extends Provider<Context> {
   startedAt(ctx: Context): Promise<number>;
@@ -100,7 +105,7 @@ const toTheSecond = (ms: number): number => Math.floor(ms / SECOND_MS) * SECOND_
 
 export function k3sServiceStep<Context extends ServiceContext>(provider: K3sProvider<Context>, kubectlIn: (ctx: Context) => Kubectl): K3sStep<Context> {
   const step = serviceStep<Context>({ id: 'k3s', title: K3S_TITLE, provider, answers: (ctx) => k3sReady(kubectlIn(ctx), async () => toTheSecond(await provider.startedAt(ctx)))() });
-  return { ...step, check: step.check!, apply: step.apply, wipe: k3sWipe(kubectlIn, (ctx, progress) => provider.ended(ctx, progress)) };
+  return { ...step, wipe: k3sWipe(kubectlIn), gone: k3sGone(kubectlIn) };
 }
 
 export interface K3sOnRoot {

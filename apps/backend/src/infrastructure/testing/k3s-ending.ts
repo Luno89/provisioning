@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { ignore } from '@koala/engine-core/failures';
 import type { Source } from '@koala/engine-core/until';
@@ -13,11 +13,6 @@ const quiet = { line: () => undefined };
 const messageOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
 export const k3sEndedFile = (place: K3sPlace): string => join(place.folder, 'ended');
-
-export const k3sEndOf = (place: K3sPlace): string | undefined => {
-  const file = k3sEndedFile(place);
-  return existsSync(file) ? readFileSync(file, 'utf8').trim() || undefined : undefined;
-};
 
 export function publishK3sEnd(place: K3sPlace, why: string): void {
   const file = k3sEndedFile(place);

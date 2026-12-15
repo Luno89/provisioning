@@ -97,6 +97,19 @@ export function dependencyContract<Place extends Record<string, string>>(depende
       await harness.usable(place);
     });
 
+    it('is given what a wipe took again under the same names at once, as the next run makes them, whether one mark\'s or everything but its own was wiped', async () => {
+      const { place, step } = await wipedToItsOwn();
+      const { mark, names } = harness.stamped;
+      await harness.write(place, names);
+      await wipeSteps([step], harness.ctx, memoryReporter(), { mark });
+      await harness.write(place, names.filter((name) => name.startsWith(mark)));
+      expect(await harness.names(place)).toEqual(expect.arrayContaining([...names]));
+      await wipeSteps([step], harness.ctx, memoryReporter(), {});
+      await harness.write(place, names);
+      expect(await harness.names(place)).toEqual(expect.arrayContaining([...harness.own, ...names]));
+      await harness.usable(place);
+    });
+
     it('refuses a wipe scoped by an empty stamp, which would take everything, and takes nothing', async () => {
       const { place, step } = await wipedToItsOwn();
       await harness.write(place, harness.stamped.names);
@@ -137,6 +150,17 @@ export function dependencyContract<Place extends Record<string, string>>(depende
       await expectGone(place, pid);
       await removeSteps([step], harness.ctx, memoryReporter());
       expect(harness.left(place)).toBe(false);
+    });
+
+    it('is removed and set up again at the same place at once, a process of its own running there, ready by its own check and usable', async () => {
+      const { place, step, pid } = await setUp(applied, 'case');
+      await removeSteps([step], harness.ctx, memoryReporter());
+      await runSteps([step], harness.ctx, memoryReporter());
+      const again = await harness.pid(place);
+      expect(again).toBeDefined();
+      expect(again).not.toBe(pid);
+      expect(await step.check(harness.ctx, quiet)).toEqual({ done: true });
+      await harness.usable(place);
     });
 
     it('is rebuilt from its recorded place alone and removed by it, as a later run removes what a killed one left', async () => {

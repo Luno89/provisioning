@@ -10,6 +10,8 @@ interface FakeConnection {
   operatorService: { listSearchAttributes(): Promise<{ customAttributes: Record<string, unknown> }> };
 }
 
+const REGISTERED = 1;
+
 const temporal = vi.hoisted(() => ({ namespace: async (): Promise<unknown> => ({}) }));
 
 vi.mock('@temporalio/worker', () => ({
@@ -19,7 +21,7 @@ vi.mock('@temporalio/worker', () => ({
 
 let connection: FakeConnection;
 beforeEach(() => {
-  temporal.namespace = async () => ({});
+  temporal.namespace = async () => ({ namespaceInfo: { name: 'default', state: REGISTERED } });
   connection = {
     metadata: [],
     setMetadata: async (metadata) => { connection.metadata.push(metadata); },
