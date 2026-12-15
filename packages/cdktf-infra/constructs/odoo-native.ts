@@ -1,5 +1,6 @@
 import { Construct, Namespace, AppDeployment, appDeployment, type DeploymentSpecTemplateSpec, Service, Secret, PersistentVolumeClaim, type VpnConfig, defaultServiceType, exposeApp } from "../lib/native-app.js";
 import { SignIn, type SignInBundle } from "../lib/sign-in.js";
+import { ODOO_DATABASE_SETUP, ODOO_FILESTORE } from "../lib/odoo-database.js";
 
 export interface OdooNativeConfig extends VpnConfig {
   readonly namespace?: string;
@@ -124,7 +125,52 @@ export class OdooNativeApp extends Construct {
       },
     });
 
+    const filestorePvc = new PersistentVolumeClaim(this, "filestore-pvc", {
+      metadata: {
+        name: "odoo-filestore",
+        namespace: ns.metadata.name,
+      },
+      spec: {
+        accessModes: ["ReadWriteOnce"],
+        resources: {
+          requests: {
+            storage: "2Gi",
+          },
+        },
+      },
+      waitUntilBound: false,
+    });
+
+    const databaseEnv = [
+      { name: "PGHOST", value: "db" },
+      { name: "PGPORT", value: "5432" },
+      { name: "PGUSER", value: "odoo" },
+      { name: "PGDATABASE", value: "odoo" },
+      {
+        name: "PGPASSWORD",
+        valueFrom: {
+          secretKeyRef: {
+            name: pgSecret.metadata.name,
+            key: "postgres-password",
+          },
+        },
+      },
+    ];
+    const filestoreMount = [{ name: "filestore", mountPath: ODOO_FILESTORE }];
+
     const podSpec: DeploymentSpecTemplateSpec = {
+      securityContext: { fsGroup: "101" },
+      initContainer: [
+        {
+          name: "database",
+          image: ODOO_IMAGE,
+          imagePullPolicy: "IfNotPresent",
+          command: [...ODOO_DATABASE_SETUP],
+          resources: { requests: { memory: "512Mi", cpu: "100m" } },
+          env: databaseEnv,
+          volumeMount: filestoreMount,
+        },
+      ],
       container: [
         {
           name: "odoo",
@@ -132,22 +178,17 @@ export class OdooNativeApp extends Construct {
           args: ["--database=odoo", "--db-filter=^odoo$", "--no-database-list", "--proxy-mode", "--http-interface=0.0.0.0"],
           resources: { requests: { memory: "512Mi", cpu: "100m" } },
           imagePullPolicy: "IfNotPresent",
-          env: [
-            { name: "PGHOST", value: "db" },
-            { name: "PGPORT", value: "5432" },
-            { name: "PGUSER", value: "odoo" },
-            { name: "PGDATABASE", value: "odoo" },
-            {
-              name: "PGPASSWORD",
-              valueFrom: {
-                secretKeyRef: {
-                  name: pgSecret.metadata.name,
-                  key: "postgres-password",
-                },
-              },
-            },
-          ],
+          env: databaseEnv,
+          volumeMount: filestoreMount,
           port: [{ containerPort: 8069 }],
+        },
+      ],
+      volume: [
+        {
+          name: "filestore",
+          persistentVolumeClaim: {
+            claimName: filestorePvc.metadata.name,
+          },
         },
       ],
     };

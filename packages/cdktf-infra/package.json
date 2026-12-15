@@ -12,6 +12,10 @@
     "./state-name": {
       "types": "./lib/state-name.ts",
       "default": "./lib/state-name.ts"
+    },
+    "./odoo-database": {
+      "types": "./lib/odoo-database.ts",
+      "default": "./lib/odoo-database.ts"
     }
   },
   "license": "MPL-2.0",

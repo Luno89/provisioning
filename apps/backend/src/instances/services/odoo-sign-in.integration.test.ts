@@ -7,7 +7,8 @@ import express from 'express';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { portToHandOn } from '@koala/engine-core/testing/ports';
 import { localCommands, waiting, untilFound } from '@koala/provision';
-import { containerProvider, throwawayLabel, type ContainerContext, type ContainerProvider } from '@koala/provision/testing';
+import { containerProvider, containersOn, throwawayLabel, type ContainerContext, type ContainerProvider } from '@koala/provision/testing';
+import { ODOO_DATABASE_SETUP, ODOO_FILESTORE } from 'cdktf-infra/odoo-database';
 import { generateKey, type DeploymentMetadata } from '../../platform/index.js';
 import { ODOO_20_VARS } from '../../projects/lib/project-templates.js';
 import { memoryDatabase } from '../../platform/testing/memory-database.js';
@@ -42,6 +43,8 @@ let pgContainer: ContainerProvider | undefined;
 let odooContainer: ContainerProvider | undefined;
 let pgContainerName = '';
 let odooContainerName = '';
+let filestoreVolume = '';
+let databaseStepsSaid: string[] = [];
 let setupCommand: readonly string[] = [];
 let clientSecret = '';
 
@@ -74,6 +77,7 @@ beforeAll(async () => {
   odooPort = await portToHandOn();
   pgContainerName = `koala-odoo-pg-${suffix}`;
   odooContainerName = `koala-odoo-web-${suffix}`;
+  filestoreVolume = `koala-odoo-filestore-${suffix}`;
 
   const db = memoryDatabase();
   await db.accounts.saveUser(OWNER);
@@ -190,11 +194,18 @@ beforeAll(async () => {
     envArgs.push('-e', `${entry.name}=${value}`);
   }
 
+  await execFileAsync('docker', ['volume', 'create', ...throwawayLabel(), filestoreVolume]);
+  const [shell, ...script] = ODOO_DATABASE_SETUP;
+  const databaseStep = ['--network', 'host', ...envArgs, '-v', `${filestoreVolume}:${ODOO_FILESTORE}`, '--entrypoint', shell!, ODOO_IMAGE, ...script];
+  databaseStepsSaid.push(await containersOn(ctx.commands).runToEnd(databaseStep));
+  databaseStepsSaid.push(await containersOn(ctx.commands).runToEnd(databaseStep));
+
   odooContainer = containerOf(
     odooContainerName,
     ODOO_IMAGE,
     [
       '--network', 'host',
+      '-v', `${filestoreVolume}:${ODOO_FILESTORE}`,
       ...envArgs,
     ],
     [
@@ -216,19 +227,28 @@ beforeAll(async () => {
       return waiting('Odoo HTTP port not listening yet');
     }
   }, () => odooContainer!.ended(ctx, quiet));
-
-  await execFileAsync('docker', ['exec', odooContainerName, ...setupCommand]);
-  await execFileAsync('docker', ['exec', odooContainerName, ...setupCommand]);
 }, 240_000);
 
 afterAll(async () => {
   if (odooContainer?.remove) await odooContainer.remove(ctx, quiet);
+  if (filestoreVolume) await execFileAsync('docker', ['volume', 'rm', filestoreVolume]).catch((err: Error) => { if (!/no such volume/i.test(err.message)) throw err; });
   if (pgContainer?.remove) await pgContainer.remove(ctx, quiet);
   if (rootServer) await new Promise<void>((done) => rootServer!.close(() => done()));
 }, 60_000);
 
 describe('real Odoo 20 container signing in through real RootProvider (PKCE S256 + RS256)', () => {
+  it('serves its own sign-in page from the database its setup step made, before and without Koala\'s sign-in, and the step run again leaves that database as it is', async () => {
+    expect(databaseStepsSaid[1]).toContain('Odoo\'s database odoo is already set up');
+    const login = await fetch(`http://odoo.localhost:${odooPort}/web/login`, { redirect: 'manual' });
+    expect(login.status, `Odoo answered /web/login with ${login.status} to ${login.headers.get('location') ?? ''}`).toBe(200);
+    expect(await login.text()).toContain('name="login"');
+    const selector = await fetch(`http://odoo.localhost:${odooPort}/web`, { redirect: 'manual' });
+    expect(selector.headers.get('location') ?? '').not.toContain('/web/database/selector');
+  }, 60_000);
+
   it('auto-redirects /web/login to root with PKCE S256, completes code exchange + RS256 JWKS verification, lands as admin, and keeps client secret out of Postgres', async () => {
+    await execFileAsync('docker', ['exec', odooContainerName, ...setupCommand]);
+    await execFileAsync('docker', ['exec', odooContainerName, ...setupCommand]);
     const odooJar = cookieJar();
     const rootJar = cookieJar();
     const odooBase = `http://odoo.localhost:${odooPort}`;
