@@ -75,6 +75,18 @@ describe('connecting to Temporal', () => {
     await instance.stop();
   });
 
+  it('tells whoever waits to start work once it has connected, and that it never will when the backend stops first', async () => {
+    const connecting = bridge().instance;
+    const waiting = connecting.connected();
+    await connecting.start('temporal.test:7233');
+    await expect(waiting).resolves.toBeUndefined();
+
+    const stopped = bridge().instance;
+    const never = stopped.connected();
+    await stopped.stop();
+    await expect(never).rejects.toThrow('the backend stopped before it connected to Temporal, so nothing it was waiting to start will start');
+  });
+
   it('connects to the default address when none is given', async () => {
     const { instance, connect } = bridge();
     await instance.start();

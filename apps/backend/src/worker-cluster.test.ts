@@ -4,7 +4,10 @@ import { MockActivityEnvironment } from '@temporalio/testing';
 import type { ClusterSteps } from './activities/cluster-steps.js';
 import { provisionPlatformService } from './activities/platform-provision.js';
 import type { ProvisionPieceRun } from './activities/ProvisionPieceActivity.js';
-import type { ClusterAccess, Reach } from './infrastructure/index.js';
+import type { ClusterAccess, ProvisioningRecord, Reach } from './infrastructure/index.js';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { clusterActivities, type ClusterSetup } from './worker-cluster.js';
 
 vi.mock('./activities/platform-provision.js', () => ({ provisionPlatformService: vi.fn() }));
@@ -46,6 +49,33 @@ describe('the activities the cluster worker serves', () => {
     const reach = { clusterId: 'machine-desk', kind: 'koala' } as Reach;
     await clusterActivities(mock<ClusterSteps>({ access }), mock<ClusterSetup>({ startups })).CheckWorkloadActivity({ name: 'chat', namespace: 'chat', clusterId: 'machine-desk', reach, appType: 'vllm', deploymentRecordId: 'record-1' });
     expect(startups.tell).toHaveBeenCalledWith('record-1', { phase: 'loading-weights' });
+  });
+
+  it('have the machine set up through the worker\'s own setup when a deploy\'s GPUs have no plugin there, and stop with the setup\'s reason', async () => {
+    const access = mock<ClusterAccess>();
+    access.kubectl.mockResolvedValue('');
+    const provisioner = mock<ClusterSetup['provisioner']>();
+    provisioner.ensure.mockResolvedValue({ id: 'provision-machine-desk~2' } as ProvisioningRecord);
+    provisioner.settled.mockResolvedValue({ state: 'failed', why: 'the NVIDIA device plugin cannot run on desk' });
+    const reach = { clusterId: 'machine-desk', kind: 'machine', kubeconfig: 'kubeconfig' } as Reach;
+
+    await expect(clusterActivities(mock<ClusterSteps>({ access }), mock<ClusterSetup>({ provisioner })).VerifyGpuRuntimeActivity({ clusterId: 'machine-desk', reach, vendor: 'nvidia', resource: 'nvidia.com/gpu', count: 1, machine: 'desk', app: 'llm', device: { name: 'desk', deviceId: 'device-desk' } }))
+      .rejects.toThrow('Koala could not ready the GPUs of desk, which llm needs: the NVIDIA device plugin cannot run on desk');
+    expect(provisioner.ensure).toHaveBeenCalledWith({ kind: 'machine', clusterId: 'machine-desk', machine: 'desk', deviceId: 'device-desk' }, 'missing');
+  });
+
+  it('build a project\'s commit from what the worker\'s own Gitea holds, saying there is nothing to build without a Dockerfile', async () => {
+    const access = mock<ClusterAccess>();
+    access.own.mockReturnValue({ clusterId: 'machine-desk', kind: 'koala' });
+    const gitea = mock<ClusterSteps['gitea']>();
+    gitea.getRegistryHosts.mockResolvedValue({ pull: 'registry.koala', push: 'registry.koala' } as Awaited<ReturnType<ClusterSteps['gitea']['getRegistryHosts']>>);
+    gitea.getRawFile.mockResolvedValue(null);
+    const commitSha = 'a'.repeat(40);
+
+    await expect(clusterActivities(mock<ClusterSteps>({ access, gitea }), mock<ClusterSetup>()).RunPipelineActivity({ projectId: 'p1', giteaOwner: 'koala-u1', giteaRepo: 'shop', commitSha, ref: 'main', logFile: join(mkdtempSync(join(tmpdir(), 'koala-pipeline-')), 'build.log') }))
+      .rejects.toThrow(`Nothing to build: there is no Dockerfile at "Dockerfile" in aaaaaaaa, so there is nothing to build into an image.`);
+    expect(gitea.getRawFile).toHaveBeenCalledWith('koala-u1', 'shop', 'Dockerfile', commitSha);
+    expect(access.apply).not.toHaveBeenCalled();
   });
 
   it('make, apply and revoke an app\'s sign-in through the worker\'s own sign-in at root', async () => {

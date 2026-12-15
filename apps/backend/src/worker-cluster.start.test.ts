@@ -12,10 +12,14 @@ import { serveInProcess } from './instances/testing/serve-in-process.js';
 import { rootSignInWorld, type Served } from './instances/testing/root-sign-in-behaviour.js';
 import { InstanceReach } from './instances/services/InstanceReach.js';
 import { instancesRouter } from './instances/routes/instances.js';
+import { MockActivityEnvironment } from '@temporalio/testing';
+import { openedRecord } from './infrastructure/index.js';
+import type { Database } from './platform/index.js';
 
 const world = vi.hoisted(() => ({
   runs: [] as Array<{ command: string; args: readonly string[] }>,
-  answer: { code: 0, stdout: 'ok', stderr: '' },
+  answer: { code: 0, stdout: 'ok', stderr: '' } as { code: number; stdout: string; stderr: string } | ((run: { args: readonly string[] }) => { code: number; stdout: string; stderr: string }),
+  db: undefined as unknown,
   heard: [] as string[],
   checks: new Map<string, () => Promise<void>>(),
   activities: [] as string[],
@@ -24,7 +28,7 @@ const world = vi.hoisted(() => ({
 
 vi.mock('./platform/index.js', async (actual) => ({
   ...(await actual<typeof import('./platform/index.js')>()),
-  nodeProcesses: { run: async (run: { command: string; args: readonly string[] }) => { world.runs.push(run); return world.answer; } },
+  nodeProcesses: { run: async (run: { command: string; args: readonly string[] }) => { world.runs.push(run); return typeof world.answer === 'function' ? world.answer(run) : world.answer; } },
 }));
 
 vi.mock('@koala/engine-core/telemetry-sdk', async (actual) => ({
@@ -35,7 +39,7 @@ vi.mock('@koala/engine-core/telemetry-sdk', async (actual) => ({
 vi.mock('./worker-program.js', async (actual) => ({
   ...(await actual<typeof import('./worker-program.js')>()),
   connectedWorker: async () => ({
-    db: memoryDatabase(),
+    db: (world.db = memoryDatabase()),
     dependencies: {
       checkWith: (name: string, check: () => Promise<void>) => { world.checks.set(name, check); },
       answered: (name: string) => { world.heard.push(`${name} answered`); },
@@ -94,6 +98,45 @@ describe('the cluster worker as it starts', () => {
   it('serves every cluster activity and the work being deleted waits on', async () => {
     await startClusterWorker(instanceSettings());
     expect(world.activities).toEqual(['ApplyAppSignInActivity', 'AwaitMachineRemovedActivity', 'AwaitProjectWorkActivity', 'CheckWorkloadActivity', 'DeployAppActivity', 'DestroyAppActivity', 'DownloadModelActivity', 'EnsureAppSignInActivity', 'ProvisionPieceActivity', 'PushOpenWebUiSettingsActivity', 'ResizeDiskActivity', 'RestartWorkerActivity', 'RevokeAppClientsActivity', 'RunPipelineActivity', 'SyncConfigActivity', 'VerifyGpuRuntimeActivity']);
+  });
+});
+
+describe('the cluster worker keeping what its work says in Koala\'s records', () => {
+  const records = () => world.db as Database;
+
+  it('readies a machine\'s GPUs from the report its records keep, telling the setup card there is nothing to ready on a machine reporting none', async () => {
+    await startClusterWorker(instanceSettings());
+    const target = { kind: 'machine' as const, clusterId: 'machine-lab', machine: 'lab', deviceId: 'device-lab' };
+    await records().infrastructure.saveCluster({ id: 'machine-lab', name: 'lab', status: 'healthy', ownerId: 'owner-1', gpus: [] });
+    await records().infrastructure.openProvisioning(openedRecord({ ownerId: 'owner-1', target, revision: 1, reason: 'missing', runId: 'provision-machine-lab~1', at: new Date().toISOString() }));
+
+    await new MockActivityEnvironment().run(world.served.ProvisionPieceActivity!, { ownerId: 'owner-1', recordId: 'provision-machine-lab~1', target, revision: 1, piece: 'gpus', kubeconfig: 'apiVersion: v1' });
+
+    const gpus = (await records().infrastructure.getProvisioningRun('provision-machine-lab~1'))?.pieces.find((piece) => piece.key === 'gpus');
+    expect(gpus).toMatchObject({ title: 'lab\'s GPUs', line: 'lab reports no GPU pods can be given, so there is nothing to ready' });
+    expect(world.runs.filter((run) => run.args.includes('apply'))).toEqual([]);
+  });
+
+  it('keeps a model server\'s start on its app\'s record, as the app\'s page shows it', async () => {
+    await startClusterWorker(instanceSettings());
+    await records().infrastructure.saveDeployment({ id: 'record-1', name: 'chat', clusterId: 'machine-desk', strategy: 'helm', status: 'deploying', ownerId: 'owner-1', appType: 'vllm' });
+    world.answer = (run) => (run.args.includes('logs')
+      ? { code: 0, stdout: 'Starting to load model m\n', stderr: '' }
+      : { code: 0, stderr: '', stdout: JSON.stringify({ items: [
+        { kind: 'Deployment', metadata: { name: 'chat-vllm', generation: 1, annotations: { 'deployment.kubernetes.io/revision': '1' } }, spec: { replicas: 1 }, status: { observedGeneration: 1, replicas: 1, updatedReplicas: 1, availableReplicas: 0 } },
+        { kind: 'ReplicaSet', metadata: { name: 'chat-vllm-1', annotations: { 'deployment.kubernetes.io/revision': '1' }, ownerReferences: [{ kind: 'Deployment', name: 'chat-vllm' }] } },
+        { kind: 'Pod', metadata: { name: 'chat-vllm-1-a', ownerReferences: [{ kind: 'ReplicaSet', name: 'chat-vllm-1' }] }, status: { phase: 'Running', containerStatuses: [{ name: 'vllm', ready: false, restartCount: 0, state: { running: {} } }] } },
+      ] }) });
+
+    await world.served.CheckWorkloadActivity!({ name: 'chat', namespace: 'chat', clusterId: 'machine-desk', reach: { clusterId: 'machine-desk', kind: 'machine', kubeconfig: 'apiVersion: v1' }, appType: 'vllm', deploymentRecordId: 'record-1' });
+
+    expect((await records().infrastructure.getDeployments()).find((deployment) => deployment.id === 'record-1')?.startup).toEqual({ phase: 'loading-weights' });
+  });
+
+  it('ends the wait of work on a machine once the machine is no longer among the person\'s machines', async () => {
+    await startClusterWorker(instanceSettings());
+
+    await expect(new MockActivityEnvironment().run(world.served.AwaitMachineRemovedActivity!, { deviceId: 'device-gone' })).resolves.toBeUndefined();
   });
 });
 

@@ -279,6 +279,28 @@ describe('starting a run', () => {
   });
 });
 
+describe('what a chat with an agent runs on', () => {
+  it('answers the model the caller\'s chat would run on, for the model they picked or none, and refuses without an agent', async () => {
+    runs.chatModel.mockResolvedValue({ modelId: 'm1' });
+    expect(await app.get('/api/engine/chat-model?agent=koala&modelId=m1')).toMatchObject({ status: 200, data: { modelId: 'm1' } });
+    expect(runs.chatModel).toHaveBeenCalledWith(TEST_USER.id, 'koala', 'm1');
+    await app.get('/api/engine/chat-model?agent=%20koala%20&modelId=');
+    expect(runs.chatModel).toHaveBeenLastCalledWith(TEST_USER.id, 'koala', undefined);
+    runs.chatModel.mockClear();
+    expect(await app.get('/api/engine/chat-model?agent=%20')).toMatchObject({ status: 400, data: { error: 'agent is required' } });
+    expect(runs.chatModel).not.toHaveBeenCalled();
+  });
+
+  it('says why nothing can answer, with the code the browser reads, and lets a failure it does not know through', async () => {
+    runs.chatModel.mockRejectedValueOnce(new MachineUnavailableError('desk is offline'));
+    expect(await app.get('/api/engine/chat-model?agent=koala')).toMatchObject({ status: 409, data: { error: 'This run cannot go to that machine: desk is offline.', code: 'MACHINE_UNAVAILABLE' } });
+    runs.chatModel.mockRejectedValueOnce(new UnknownAgentError('ghost'));
+    expect(await app.get('/api/engine/chat-model?agent=ghost')).toMatchObject({ status: 404, data: { error: containing('ghost') } });
+    runs.chatModel.mockRejectedValueOnce(new Error('the database is down'));
+    expect(await app.get('/api/engine/chat-model?agent=koala')).toMatchObject({ status: 500, data: { error: 'the database is down' } });
+  });
+});
+
 describe('a run once it is going', () => {
   it('returns the traces of a run, and none where traces are not wired', async () => {
     traces.list.calledWith(TEST_USER.id, 'run-1').mockResolvedValue([]);

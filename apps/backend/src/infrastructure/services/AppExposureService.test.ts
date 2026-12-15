@@ -316,6 +316,18 @@ describe('publishing every exposed app again, as the backend starts', () => {
     await expect((await setUp([app()], { edge: 'none' })).service.syncExposedApps()).resolves.toBeUndefined();
   });
 
+  it('reloads an edge that has made no sites folder yet with nothing to remove, and stops on a sites folder it cannot read', async () => {
+    const missing = await setUp([app()], { edge: { sites: join(tmpdir(), `koala-edge-never-made-${Math.random().toString(36).slice(2, 8)}`) } });
+    await missing.service.syncExposedApps();
+    expect(missing.edge?.reloads).toBe(1);
+
+    const notAFolder = join(mkdtempSync(join(tmpdir(), 'koala-edge-file-')), 'sites');
+    writeFileSync(notAFolder, 'a file where the sites folder should be');
+    const unreadable = await setUp([app()], { edge: { sites: notAFolder } });
+    await expect(unreadable.service.syncExposedApps()).rejects.toThrow(/ENOTDIR/);
+    expect(unreadable.edge?.reloads).toBe(0);
+  });
+
   it('says the edge refused its sites when it did', async () => {
     const { service } = await setUp([app()], { edge: { reload: async () => { throw new Error('the edge refused its config (400): adapting'); } } });
     await expect(service.exposeLocal('d1abcdef')).rejects.toThrow('The edge did not take its new sites: the edge refused its config (400): adapting');

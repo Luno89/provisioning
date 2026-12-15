@@ -89,7 +89,7 @@ const setup = (given: Cluster[] = clusters) => {
   return { onClose, onDeploy, user: userEvent.setup() };
 };
 
-beforeEach(() => { vi.clearAllMocks(); });
+beforeEach(() => { vi.resetAllMocks(); });
 
 describe('the deploy wizard', () => {
   it('opens on the cluster step, offering the clusters it was given', () => {
@@ -370,6 +370,30 @@ describe('the context the wizard offers a model', () => {
     await toModelStep('tabbyapi');
     expect(screen.getByText('Koala could not plan the context that fits: Hugging Face isn\'t answering since 12:00: connect ECONNREFUSED')).toBeInTheDocument();
     expect(screen.queryByText(/Context: up to/)).toBeNull();
+  });
+
+  it.each([['vllm', /^Max Model Length/, 'vllmMaxModelLen'], ['tabbyapi', /^Max Sequence Length/, 'tabbyMaxSeqLen']])('deploys the context the person types, still planning the most that fits (%s)', async (appType, field, key) => {
+    planned({ context: { fits: true, maxContext: 101376, reason: REASON } });
+    const { user, onDeploy } = setup([{ id: 'rig', name: 'rig', machineId: 'rig', status: 'healthy', gpus: [{ vendor: 'nvidia', model: 'RTX 3090', memoryMiB: 24576, count: 1, runtime: true }] }]);
+    await user.selectOptions(screen.getByLabelText(/application type/i), appType);
+    for (let step = 0; step < 3; step++) await user.click(screen.getByRole('button', { name: /^Next/ }));
+    await user.type(screen.getAllByLabelText(/^HuggingFace Model ID/)[0]!, 'Qwen/Qwen2.5-0.5B-Instruct');
+    await user.click(screen.getByRole('button', { name: /Advanced/ }));
+    await user.type(screen.getByLabelText(field), '8192');
+    expect(vi.mocked(deploymentsApi.useDeployPlan).mock.lastCall?.[0]).not.toHaveProperty(key);
+    expect(screen.getByRole('button', { name: /^Next/ })).toBeEnabled();
+    await user.click(screen.getByRole('button', { name: /^Next/ }));
+    await user.click(screen.getByRole('button', { name: /Initiate Deployment/ }));
+    expect(onDeploy.mock.calls[0]![0]).toMatchObject({ appType, [key]: 8192 });
+  });
+
+  it('stops planning once the person goes back from the model step', async () => {
+    planned(undefined);
+    const user = await toModelStep('vllm');
+    expect(vi.mocked(deploymentsApi.useDeployPlan)).toHaveBeenLastCalledWith(expect.objectContaining({ appType: 'vllm' }), true);
+    await user.click(screen.getByRole('button', { name: /Back/ }));
+    expect(screen.queryByText(/Advanced vLLM Arguments/)).toBeNull();
+    expect(vi.mocked(deploymentsApi.useDeployPlan)).toHaveBeenLastCalledWith(expect.objectContaining({ appType: 'vllm' }), false);
   });
 
   it('plans TabbyAPI with the cache picked, the 16-bit one included', async () => {
