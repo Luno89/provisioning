@@ -135,6 +135,9 @@ export function machineOfRun(run: RunContext, persona: AgentDefinition | undefin
   return effectiveMachineChoice(run.launch.modelId, persona?.model?.endpointId);
 }
 
+export const asksNoModelOnMachine = (choice: MachineChoice): string =>
+  `${choice.agent} on your machine is this run's model, and this step asks a model of your own deployed apps or endpoints, which this run has none of. Branch at Where It Runs so the agent on your machine does this work`;
+
 function machineEnvironment(choice: MachineChoice): Extract<EnvironmentValue, { kind: 'machine' }> {
   return { kind: 'machine', deviceId: choice.deviceId, deviceName: UNNAMED_MACHINE, egressMode: 'auto' };
 }

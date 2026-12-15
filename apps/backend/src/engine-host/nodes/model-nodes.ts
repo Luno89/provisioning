@@ -13,6 +13,8 @@ import {
   type EngineEndpoint,
 } from '@koala/agent-engine';
 import {
+  asksNoModelOnMachine,
+  machineOfRun,
   COMPACT_INSTRUCTIONS,
   DECIDE_INSTRUCTIONS,
   DEFAULT_COMPACT_AT,
@@ -96,6 +98,8 @@ export function createModelNodes(services: ModelNodeServices): NodeImplementatio
     valueImplementation('choose-model', async ({ node, inputs, run }) => {
       const persona = inputs.persona as AgentDefinition;
       const chosen = typeof node.settings.modelId === 'string' && node.settings.modelId.trim() ? node.settings.modelId.trim() : undefined;
+      const onMachine = chosen ? undefined : machineOfRun(run, persona);
+      if (onMachine) throw new Error(asksNoModelOnMachine(onMachine));
       const modelId = chosen ?? run.launch.modelId;
       const endpointId = persona.model?.endpointId ?? undefined;
       const { provider } = await services.models.resolveBaseUrl(run.launch.ownerId, modelId, endpointId);

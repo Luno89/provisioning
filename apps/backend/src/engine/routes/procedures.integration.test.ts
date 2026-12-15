@@ -38,7 +38,7 @@ describe('procedures routes', () => {
     const res = await axios.get<Listed>(h.url('/api/procedures'));
 
     expect(res.data.procedures.map((p) => p.id)).toEqual(arrayWith(['research', 'tool-rounds', 'delivery']));
-    expect(res.data.procedures.find((p) => p.id === 'research')).toMatchObject({ mine: false, version: '4' });
+    expect(res.data.procedures.find((p) => p.id === 'research')).toMatchObject({ mine: false, version: '5' });
     expect(res.data.unreadable).toEqual([]);
 
     await h.close();

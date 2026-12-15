@@ -71,6 +71,13 @@ import {
 } from '../engine-host/temporal/contracts.js';
 import { testWorker } from './testing/test-worker.js';
 import { grantHeld, grantsHeldInMemory } from '../engine/testing/run-grants.js';
+import { mock } from 'vitest-mock-extended';
+import type { ModelServiceLike } from '../engine-host/registries/endpoints.js';
+import { ModelService } from '../models/services/ModelService.js';
+import type { ServedWindows } from '../models/services/served-windows.js';
+import type { ClusterService, ClusterProxyService } from '../infrastructure/index.js';
+import { memoryDatabase } from '../platform/testing/memory-database.js';
+import type { UserMetadata } from '../platform/lib/types.js';
 
 const GRANTS = grantsHeldInMemory();
 const GRANT_ID = await grantHeld(GRANTS);
@@ -112,6 +119,7 @@ function activities(options: {
   machineWork?: Record<string, (...args: never[]) => Promise<unknown>>;
   machineGit?: (op: MachineGitOp) => Promise<MachineGitResult>;
   memories?: unknown[];
+  models?: ModelServiceLike;
   hangValue?: string;
   world?: TestWorld;
 }) {
@@ -127,7 +135,7 @@ function activities(options: {
   let turn = 0;
   const launched: { runId: string; modelId?: string | undefined }[] = [];
 
-  const models = {
+  const models: ModelServiceLike = options.models ?? {
     resolveBaseUrl: async () => ({
       provider: { id: 'tabby', name: 'Tabby', source: 'deployment', model: 'm', contextTokens: 32_000 } as ModelProvider,
       baseUrl: 'http://models.test/v1',
@@ -1505,6 +1513,38 @@ describe('an external agent working on someone\'s machine', () => {
     }
   });
 
+  it('runs the shipped research procedure for an owner whose only model is the coding agent on their machine: its memory step names what memory holds for the agent instead of asking for a model of Koala\'s own', async () => {
+    root = await mkdtemp(resolve(tmpdir(), 'external-run-'));
+    const scriptPath = resolve(root, 'script.json');
+    await writeFile(scriptPath, JSON.stringify({ name: 'antigravity-acp', version: '1.4.0', turns: [{ steps: [{ echo: true }] }] } satisfies AgentScript));
+    const mcp = new LocalMcpServer();
+    await mcp.start();
+    const sessions = new ExternalAgentSessions({ rootDir: resolve(root, 'machine'), launches: { antigravity: { command: process.execPath, args: ['--import', import.meta.resolve('tsx'), AGENT, scriptPath] } }, segmentMs: 500, mcp });
+    const registry = createAgentRegistry({ toolCatalogue: { list: async () => contractsFor([...BUILDER_TOOLS, ...extensionTools()]) } });
+    const db = memoryDatabase();
+    await db.accounts.saveUser({ id: 'user-1', email: 'owner@example.com', emailVerified: true, createdAt: new Date().toISOString(), defaultModelId: 'machine:desk:antigravity' } as UserMetadata);
+    const onlyTheirMachine = new ModelService(db, { getAll: async () => [] }, mock<ClusterService>(), mock<ClusterProxyService>(), mock<ServedWindows>(), 'master-key');
+    const labels = {
+      id: 'm-labels', ownerId: 'user-1', category: 'environment_facts', scope: 'global', recommendedScope: 'global', status: 'active',
+      title: 'Delivery labels print on A6', text: 'The courier only accepts labels printed on A6 paper.', createdAt: 'now', updatedAt: 'now',
+    };
+    const acts = activities({ registry, script: [{ content: 'unused' }], external: sessions, environment: MACHINE, memories: [labels], models: onlyTheirMachine });
+
+    try {
+      const args = input('research', RESEARCH_V2, 'Which labels does the courier take?');
+      const result = await runWorkflow({ ...args, ticket: { ...args.ticket, modelId: 'machine:desk:antigravity' } }, acts);
+
+      expect(result.outcome, String(result.reason)).toBe('ok');
+      const told = String(result.outputs.result);
+      expect(told).toContain('Delivery labels print on A6');
+      expect(told).toContain('search_memories');
+      expect(told.endsWith('Which labels does the courier take?')).toBe(true);
+    } finally {
+      await sessions.closeAll();
+      await mcp.close();
+    }
+  });
+
   it('answers a chat turn with the agent picked on a machine, and the next turn continues the same session', async () => {
     root = await mkdtemp(resolve(tmpdir(), 'external-run-'));
     const scriptPath = resolve(root, 'script.json');
@@ -1893,7 +1933,8 @@ describe('an external agent working on someone\'s machine', () => {
         const usable = said.slice(at('TOOLS YOU CAN USE RIGHT NOW'), at('YOURS ON THIS MACHINE'));
         const listed = [...usable.matchAll(/^- ([a-z_]+): /gm)].map((match) => match[1]!).sort();
         at('Koala would give a model these tools: run_command, read_file, write_file, list_dir.');
-        at('In Odoo 20 a report names its paper format through paperformat_id.');
+        expect(at('- Odoo 20 paper formats')).toBeGreaterThan(at('WHAT KOALA REMEMBERS'));
+        at('Read the ones that bear on your work with search_memories');
         expect(said.split('Work the task Write the label.')).toHaveLength(2);
         expect(said).not.toContain('The conversation so far');
         expect(at('"doneMeans": "label.txt says Axial Concepts"')).toBeGreaterThan(at('When you are done, your answer must provide: summary, changed.'));

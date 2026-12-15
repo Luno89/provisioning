@@ -1415,7 +1415,7 @@ export interface Nodes {
   forgetMemory(id: string, wires?: ForgetMemoryWires, settings?: ForgetMemorySettings, meta?: NodeMeta): ForgetMemoryNode
   /** Point to Memories: For an agent whose own loop manages its context, such as a coding agent on the person's machine: names what memory holds for the run's task, by title, most relevant first, and tells it to look the memories up itself with search_memories. Memories kept for one model are left out. While the index is down the run goes on, and the agent and the chat are told so with since and why. */
   pointToMemories(id: string, wires?: PointToMemoriesWires, settings?: PointToMemoriesSettings, meta?: NodeMeta): PointToMemoriesNode
-  /** Recall Memory: Recalls the owner's active memories by meaning through the memory index, with the run's task as the query, and renders as many of the most relevant as fit the model's context as a prompt section, saying how many were left out. A memory kept for one model is picked only when the wired binding is that model. While the index is down the run goes on without memories, and the chat says so with since and why. */
+  /** Recall Memory: Recalls the owner's active memories by meaning through the memory index, with the run's task as the query, and renders as many of the most relevant as fit the model's context as a prompt section, saying how many were left out. A memory kept for one model is picked only when the wired binding is that model. When nothing is wired and the run's model is a coding agent on the person's machine, whose own loop manages its context, it asks no model for a context size and does what Point to Memories does: names the memories by title for the agent to look up itself. While the index is down the run goes on without memories, and the chat says so with since and why. */
   recallMemory(id: string, wires?: RecallMemoryWires, settings?: RecallMemorySettings, meta?: NodeMeta): RecallMemoryNode
   /**
    * Save Memory: Writes something worth remembering for later runs, the way the save_memory tool does: the same thing is never stored twice. A project memory is refused when the run has no project, because it could never be recalled.
@@ -1437,7 +1437,7 @@ export interface Nodes {
    * Leaves through empty: It stopped without saying or asking for anything.
    */
   callModel(id: string, wires?: CallModelWires, settings?: CallModelSettings, meta?: NodeMeta): CallModelNode
-  /** Choose Model: Picks the endpoint and model to call, the sampling to call it with, and the most a reply may ever use. No API key travels on the wire; Call Model looks it up when it calls. */
+  /** Choose Model: Picks the endpoint and model to call, the sampling to call it with, and the most a reply may ever use. No API key travels on the wire; Call Model looks it up when it calls. When the run's model is a coding agent on the person's machine and no model is set here, it picks none and says to branch at Where It Runs, so the agent does the work. */
   chooseModel(id: string, wires?: ChooseModelWires, settings?: ChooseModelSettings, meta?: NodeMeta): ChooseModelNode
   /**
    * Decide: Asks a model a yes-or-no question about some text — for example whether a judge's verdict says the work passed — and leaves through yes, no or unsure.

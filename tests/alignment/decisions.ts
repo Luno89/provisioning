@@ -1215,4 +1215,15 @@ export const DECISIONS: Decision[] = [
     ],
     reading: 'When a machine\'s own report names GPUs, Koala\'s setup of that machine applies each vendor\'s pinned device plugin and waits until the node advertises them, so the cluster advertises every resource the machine has from the start. A deploy only checks that the GPUs it asks for are advertised, and has the machine set up when they are not, then says what to do if they still are not.',
   },
+  {
+    id: 'coding-agent-steps-hand-data',
+    subject: 'What Koala\'s tools and procedure steps do when the run\'s model is a coding agent on the person\'s machine',
+    terms: ['picked agy', 'local model running'],
+    words: [
+      { at: '2026-12-15T17:13', text: 'it looks like something about the memories is dependent on a local model running, even though I picked agy' },
+      { at: '2026-12-15T18:01', text: 'looks like most of the tools koala has depend on a local model running' },
+      { at: '2026-12-15T18:06', answering: 'A: when the run\'s model is a coding agent on the person\'s machine, Koala\'s tools and procedure steps make no model call of their own; they hand the agent the data and the agent does the reasoning, and recall by meaning uses Koala\'s own embedding service.', text: 'A is fine' },
+    ],
+    reading: 'When a run\'s model is a coding agent on the person\'s machine (its launch names a machine choice), Koala\'s tools and procedure steps make no model call of their own: they hand the agent the data (memory titles and text, page text, results) and the agent does the reasoning. A memory step names what memory holds by title for the agent to look up with search_memories. Recall by meaning goes through the instance\'s own embedding service (TEI), never a chat model. A step that needs a model of the person\'s deployed apps or endpoints and has none says why and points to Where It Runs, which hands the work to the agent.',
+  },
 ];
