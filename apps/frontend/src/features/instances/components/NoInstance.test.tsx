@@ -96,6 +96,36 @@ describe('root\'s page when the owner\'s instance is not answering', () => {
   })
 })
 
+describe('root\'s page offering the person\'s machines when their Koala cannot be reached', () => {
+  const machinesAnswer = () => {
+    vi.clearAllMocks()
+    vi.mocked(api.get).mockImplementation(async (url: string) => {
+      if (url === '/instances/mine') return { data: { instance: { id: 'inst-1', status: 'ready', url: 'https://luno.koala.dev', name: 'luno', watch: { notifyWhenUnreachable: true } } } }
+      if (url === '/my-machines') return { data: { koala: { machineId: 'desk', status: 'ready' }, joins: [], machines: [{ id: 'desk', name: 'desk', rootDir: '/x', createdAt: 't', online: false, meshIp: '100.64.0.7', koalaWanted: false, holdsKoala: true }] } }
+      return { data: { ok: false } }
+    })
+    vi.mocked(api.post).mockResolvedValue({ data: { code: 'c', command: 'curl -fsSL https://root/machine.sh | sh -s -- c', expiresAt: new Date().toISOString() } })
+  }
+
+  it('lists the machine that holds it and makes the command to run there again, when it is not answering', async () => {
+    machinesAnswer()
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(<QueryClientProvider client={client}><NoInstance hasInstance unreachableSince="2026-10-29T10:00:00.000Z" onLogout={() => {}} /></QueryClientProvider>)
+    expect(await screen.findByText('holds your Koala')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /Add a machine/ }))
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/my-machines/join-code', {}))
+    expect(await screen.findByText('curl -fsSL https://root/machine.sh | sh -s -- c')).toBeInTheDocument()
+  })
+
+  it('lists the machine that holds it when it has not registered at root', async () => {
+    machinesAnswer()
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(<QueryClientProvider client={client}><NoInstance hasInstance signInWaiting="your Koala has not registered at root yet" onLogout={() => {}} /></QueryClientProvider>)
+    expect(await screen.findByText('holds your Koala')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Add a machine/ })).toBeInTheDocument()
+  })
+})
+
 describe('root\'s page when the owner\'s instance has not registered at root', () => {
   it('says so instead of sending them on', async () => {
     vi.clearAllMocks()

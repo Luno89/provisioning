@@ -23,13 +23,14 @@ describe('root\'s identity routes', () => {
     expect(answer.data).toEqual({ keys: [{ kid: 'k1', publicKey: 'PEM' }] });
   });
 
-  it('tells a person where their instance is, and that it is down only once root has said so', async () => {
+  it('tells a person where their instance is, and that it is not answering whenever root has not reached it, before root has told them so and after', async () => {
     const identity = mock<Identity>();
     identity.instanceOf.calledWith(PERSON.id).mockResolvedValue(instance);
-    const router = (reach: { reachable: boolean; unreachableSince: string; toldDown?: boolean } | undefined) =>
+    const router = (reach: { reachable: boolean; unreachableSince?: string; toldDown?: boolean } | undefined) =>
       identityRouter({ servesTenants: true, accounts: { identity, signedIn: signedInWhenCookie, reachOf: async () => reach } });
     expect((await get(router(undefined), '/instance')).data).toEqual({ instance: { id: 'inst-test', url: 'https://test.example.com' }, servesTenants: true });
-    expect((await get(router({ reachable: false, unreachableSince: '2026-10-29T10:00:00.000Z' }), '/instance')).data).toEqual({ instance: { id: 'inst-test', url: 'https://test.example.com' }, servesTenants: true });
+    expect((await get(router({ reachable: true }), '/instance')).data).toEqual({ instance: { id: 'inst-test', url: 'https://test.example.com' }, servesTenants: true });
+    expect((await get(router({ reachable: false, unreachableSince: '2026-10-29T10:00:00.000Z' }), '/instance')).data).toEqual({ instance: { id: 'inst-test', url: 'https://test.example.com', unreachableSince: '2026-10-29T10:00:00.000Z' }, servesTenants: true });
     expect((await get(router({ reachable: false, unreachableSince: '2026-10-29T10:00:00.000Z', toldDown: true }), '/instance')).data).toEqual({
       instance: { id: 'inst-test', url: 'https://test.example.com', unreachableSince: '2026-10-29T10:00:00.000Z' }, servesTenants: true,
     });

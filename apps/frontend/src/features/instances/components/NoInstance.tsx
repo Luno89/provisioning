@@ -81,17 +81,27 @@ export default function NoInstance({ hasInstance, unreachableSince, signInWaitin
   const name = fixedName ?? typed ?? suggestion.data?.suggestion ?? ''
   const check = useNameCheck(name)
   const nameOk = Boolean(name) && (check.data?.ok ?? false)
+  const heldBack = hasInstance && Boolean(unreachableSince || signInWaiting)
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-[var(--bark-900)] p-6 text-slate-100">
       <div className="w-full max-w-xl space-y-4 rounded-2xl border border-[var(--bark-700)] bg-[var(--bark-800)] p-8">
-        {hasInstance && unreachableSince ? (
-          <InstanceDown since={unreachableSince} why={signInWaiting} />
-        ) : hasInstance && signInWaiting ? (
-          <div className="space-y-2" role="status">
-            <p className="text-sm font-semibold">Your Koala is not ready for sign-in yet</p>
-            <p className="text-xs leading-relaxed text-slate-400">Root can't send you on: {signInWaiting}.</p>
-          </div>
+        {heldBack ? (
+          <>
+            {unreachableSince ? (
+              <InstanceDown since={unreachableSince} why={signInWaiting} />
+            ) : (
+              <div className="space-y-2" role="status">
+                <p className="text-sm font-semibold">Your Koala is not ready for sign-in yet</p>
+                <p className="text-xs leading-relaxed text-slate-400">Root can't send you on: {signInWaiting}.</p>
+              </div>
+            )}
+            <div className="space-y-2 border-t border-[var(--bark-700)] pt-3" data-testid="my-machines">
+              <p className="text-sm font-semibold">Your machines</p>
+              <p className="text-xs leading-relaxed text-slate-400">To put your Koala on its machine again, add a machine and run its command on the machine that holds your Koala.</p>
+              <AccountMachines name={fixedName ?? ''} nameOk={false} hasKoala onPlacing={() => undefined} />
+            </div>
+          </>
         ) : hasInstance ? (
           <p className="flex items-center justify-center gap-2 text-sm text-slate-300"><Loader2 size={16} className="animate-spin" /> Taking you to your instance…</p>
         ) : (

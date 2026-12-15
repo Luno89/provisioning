@@ -1,7 +1,7 @@
 import { Router, type Request, type Response } from 'express';
 import { asyncRoute, type OpenRoute } from '../../platform/index.js';
 import type { IdentityService } from '../services/IdentityService.js';
-import { isDown, type Reach } from '../lib/instance-watch.js';
+import type { Reach } from '../lib/instance-watch.js';
 import { signInWaitingFor } from '../lib/oidc.js';
 
 const userOf = (req: Request): { id: string; email: string } =>
@@ -24,7 +24,7 @@ export function identityRouter(deps: {
     const found = accounts ? await accounts.identity.instanceOf(userOf(req).id) : undefined;
     const reach = found && accounts?.reachOf ? await accounts.reachOf(found.id) : undefined;
     const waiting = found ? signInWaitingFor(found) : undefined;
-    const instance = found ? { id: found.id, url: found.url, ...(isDown(reach) ? { unreachableSince: reach!.unreachableSince } : {}), ...(waiting ? { signInWaiting: waiting } : {}) } : null;
+    const instance = found ? { id: found.id, url: found.url, ...(reach && !reach.reachable && reach.unreachableSince ? { unreachableSince: reach.unreachableSince } : {}), ...(waiting ? { signInWaiting: waiting } : {}) } : null;
     res.json({ instance, servesTenants: deps.servesTenants });
   }));
   if (!accounts) return router;

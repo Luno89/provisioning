@@ -35,7 +35,7 @@ describe('root\'s identity routes', () => {
     await h.db.instances.saveSignInKey('inst-test', { jwk: { kty: 'OKP', crv: 'Ed25519', x: 'x', kid: 'k' }, since: '2026-10-29T00:00:00.000Z' });
     expect((await axios.get(h.url('/api/identity/instance'))).data).toEqual({ instance: { id: 'inst-test', url: 'https://test.example.com' }, servesTenants: false });
     await h.db.instances.saveReach({ id: 'inst-test', ownerId: TEST_USER.id }, { reachable: false, unreachableSince: '2026-10-29T10:00:00.000Z' });
-    expect((await axios.get<{ instance: unknown }>(h.url('/api/identity/instance'))).data.instance).toEqual({ id: 'inst-test', url: 'https://test.example.com' });
+    expect((await axios.get<{ instance: unknown }>(h.url('/api/identity/instance'))).data.instance, 'root sends no one on to a Koala that does not answer, before or after it tells the owner').toEqual({ id: 'inst-test', url: 'https://test.example.com', unreachableSince: '2026-10-29T10:00:00.000Z' });
     await h.db.instances.saveReach({ id: 'inst-test', ownerId: TEST_USER.id }, { reachable: false, unreachableSince: '2026-10-29T10:00:00.000Z', toldDown: true });
     expect((await axios.get<{ instance: unknown }>(h.url('/api/identity/instance'))).data.instance).toEqual({ id: 'inst-test', url: 'https://test.example.com', unreachableSince: '2026-10-29T10:00:00.000Z' });
     const go = await axios.get(h.url('/api/identity/go'), signedIn);
