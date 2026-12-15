@@ -100,6 +100,18 @@ describe('the Recall Memory node', () => {
     expect(outcome.outputs.memories.map((recalled) => recalled.id)).toEqual(['m1']);
   });
 
+  it('names what memory holds by title for a coding agent on the person\'s machine, whose own loop manages its context, asking no model for a context size', async () => {
+    bank.set('m3', memory({ ...gpuBox, text: 'x'.repeat(5_000) }));
+    ranked = ['m3', 'm1'];
+
+    const outcome = await step('recall-memory')({}, {}, { modelId: 'machine:desk:antigravity' }, task) as unknown as { outputs: { memories: { id: string }[]; text: string } };
+
+    expect(outcome.outputs.memories.map((recalled) => recalled.id)).toEqual(['m3', 'm1']);
+    expect(outcome.outputs.text).toContain('search_memories');
+    expect(outcome.outputs.text.indexOf('Builds run on the GPU box')).toBeLessThan(outcome.outputs.text.indexOf(memory({}).title));
+    expect(outcome.outputs.text).not.toContain('x'.repeat(100));
+  });
+
   it('refuses to guess a context size when neither a wired model nor the run\'s own names one', async () => {
     ranked = ['m1'];
     await expect(step('recall-memory')({}, {}, { modelId: 'quiet/model' }, task)).rejects.toThrow('memories are recalled to fit a model\'s context, and quiet/model reports no context size');

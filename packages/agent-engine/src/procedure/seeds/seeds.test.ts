@@ -92,6 +92,17 @@ describe('built-in procedures', () => {
     expect(BUILT_IN_PROCEDURES.map((procedure) => procedure.id)).toEqual(['tool-rounds', 'interactive-chat', 'planning', 'research', 'single-shot', 'do-one-task', 'delivery']);
   });
 
+  it('tell an agent on the person\'s machine what memory holds by title, and never fit memories to a model of Koala\'s own on its branch', () => {
+    const handing = BUILT_IN_PROCEDURES.filter((procedure) => procedure.nodes.some((node) => node.kind === 'external-agent'));
+
+    expect(handing.map((procedure) => procedure.id)).toEqual(['tool-rounds', 'planning', 'research', 'do-one-task']);
+    for (const procedure of handing) {
+      const kinds = procedure.nodes.map((node) => node.kind);
+      expect(kinds, procedure.id).toContain('point-to-memories');
+      expect(kinds, procedure.id).not.toContain('recall-memory');
+    }
+  });
+
   it('expand into plain nodes a run can execute', () => {
     for (const procedure of BUILT_IN_PROCEDURES) {
       const { body } = expandGroups(procedure, groupLibrary(procedure, BUILT_IN_GROUPS));

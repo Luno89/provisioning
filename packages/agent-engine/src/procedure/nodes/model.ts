@@ -14,7 +14,7 @@ export const chooseModel: BuiltInNode = {
     kind: 'choose-model',
     title: 'Choose Model',
     category: 'model',
-    describe: 'Picks the endpoint and model to call, the sampling to call it with, and the most a reply may ever use. No API key travels on the wire; Call Model looks it up when it calls.',
+    describe: 'Picks the endpoint and model to call, the sampling to call it with, and the most a reply may ever use. No API key travels on the wire; Call Model looks it up when it calls. When the run\'s model is a coding agent on the person\'s machine and no model is set here, it picks none and says to branch at Where It Runs, so the agent does the work.',
     role: 'value',
     inputs: [{ name: 'persona', type: 'persona', describe: 'The persona whose model and sampling apply unless overridden.', required: true }],
     outputs: [{ name: 'binding', type: 'modelBinding', describe: 'Which model to call and how.' }],

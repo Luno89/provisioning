@@ -22,7 +22,7 @@ export const recallMemory: BuiltInNode = {
     kind: 'recall-memory',
     title: 'Recall Memory',
     category: 'memory',
-    describe: 'Recalls the owner\'s active memories by meaning through the memory index, with the run\'s task as the query, and renders as many of the most relevant as fit the model\'s context as a prompt section, saying how many were left out. A memory kept for one model is picked only when the wired binding is that model. While the index is down the run goes on without memories, and the chat says so with since and why.',
+    describe: 'Recalls the owner\'s active memories by meaning through the memory index, with the run\'s task as the query, and renders as many of the most relevant as fit the model\'s context as a prompt section, saying how many were left out. A memory kept for one model is picked only when the wired binding is that model. When nothing is wired and the run\'s model is a coding agent on the person\'s machine, whose own loop manages its context, it asks no model for a context size and does what Point to Memories does: names the memories by title for the agent to look up itself. While the index is down the run goes on without memories, and the chat says so with since and why.',
     role: 'value',
     inputs: [
       { name: 'binding', type: 'modelBinding', describe: 'The model the prompt is for, whose context the memories fit. Nothing wired means memories kept for one model are left out, and the memories fit the context of the model the run itself uses.' },

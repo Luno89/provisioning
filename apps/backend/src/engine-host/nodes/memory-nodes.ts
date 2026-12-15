@@ -1,4 +1,5 @@
 import {
+  machineOfRun,
   stepImplementation,
   valueImplementation,
   type NodeImplementation,
@@ -83,9 +84,20 @@ export function createMemoryNodes(services: HostNodeServices): NodeImplementatio
     }
   };
 
+  const pointed = async (request: Pick<NodeRequest, 'node' | 'inputs' | 'run'>): Promise<{ memories: MemoryItem[]; text: string }> => {
+    const found = await relevant(request);
+    if ('down' in found) return { memories: [], text: memoryPointerDown(found.down) };
+    const { kept } = selectForContext(found.memories, request.run.launch.projectId, { preRanked: true, maxChars: Number.POSITIVE_INFINITY, agent: request.run.identity.agentId });
+    return { memories: kept, text: memoryPointer(kept) };
+  };
+
   return [
     valueImplementation('recall-memory', async (request) => {
       const { inputs, run } = request;
+      if (!inputs.binding && machineOfRun(run, undefined)) {
+        const { memories, text } = await pointed(request);
+        return { outputs: { memories: memories.map(recalled), text } };
+      }
       const found = await relevant(request);
       if ('down' in found) return { outputs: { memories: [], text: '' } };
       const { kept, dropped } = selectForContext(found.memories, run.launch.projectId, {
@@ -97,12 +109,7 @@ export function createMemoryNodes(services: HostNodeServices): NodeImplementatio
       return { outputs: { memories: kept.map(recalled), text: renderMemoryContext(kept, dropped) } };
     }),
 
-    valueImplementation('point-to-memories', async (request) => {
-      const found = await relevant(request);
-      if ('down' in found) return { outputs: { text: memoryPointerDown(found.down) } };
-      const { kept } = selectForContext(found.memories, request.run.launch.projectId, { preRanked: true, maxChars: Number.POSITIVE_INFINITY, agent: request.run.identity.agentId });
-      return { outputs: { text: memoryPointer(kept) } };
-    }),
+    valueImplementation('point-to-memories', async (request) => ({ outputs: { text: (await pointed(request)).text } })),
 
     stepImplementation('save-memory', async (request) => written(await writer.save(writeOf(request)), 'saved', request.run, request.node.id)),
 

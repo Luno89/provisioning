@@ -1,6 +1,7 @@
 import type { RunOutcome } from '../../runtime/events.js';
 import type { Procedure } from '../schema.js';
 import { defineProcedure } from './define.js';
+import type { ConversationNode, PersonaNode, ProcedureBody, ProvisionSandboxNode } from '../builder/types.generated.js';
 import { BUILT_IN_GROUPS } from './groups.js';
 
 interface Ending {
@@ -20,24 +21,29 @@ export interface AgentLoopShape {
 
 const ending = (shape: Ending) => ({ outcome: shape.outcome, ...(shape.reason ? { reason: shape.reason } : {}) });
 
+function machineBranch(p: ProcedureBody, provision: ProvisionSandboxNode, persona: PersonaNode, conversation: ConversationNode) {
+  const where = p.whereItRuns('where', { persona: persona.persona });
+  const memories = p.pointToMemories('memories');
+  const offered = p.resolveTools('offered', { persona: persona.persona, delegates: persona.delegates, environment: provision.environment });
+  const onMachine = p.describeEnvironment('onMachine', { environment: provision.environment, delegates: persona.delegates, machine: where.machine });
+  const aroundMachine = p.describeProcedure('aroundMachine');
+  const machineTools = p.describeTools('machineTools', { offered: offered.offered, withheld: offered.withheld, environment: provision.environment, machine: where.machine });
+  const machineOutputs = p.describeOutputs('machineOutputs', { persona: persona.persona });
+  const machineContext = p.buildContext('machineContext', { sections: [persona.prompt, onMachine.text, aroundMachine.text, machineTools.text, memories.text, machineOutputs.text] });
+  const work = p.externalAgent('work', {
+    context: machineContext.text, environment: provision.environment,
+    persona: persona.persona, tools: offered.offered, conversation: conversation.messages,
+  });
+  return { where, work };
+}
+
 export function agentLoop(shape: AgentLoopShape): Procedure {
-  return defineProcedure(BUILT_IN_GROUPS, { id: shape.id, version: '4', name: shape.name, describe: `${shape.describe} An agent on the person's machine does the same work there in one turn of its own.`, budget: {} }, (p) => {
+  return defineProcedure(BUILT_IN_GROUPS, { id: shape.id, version: '5', name: shape.name, describe: `${shape.describe} An agent on the person's machine does the same work there in one turn of its own.`, budget: {} }, (p) => {
     const input = p.runInput('input');
     const provision = p.provisionSandbox('provision');
     const conversation = p.conversation('conversation', { opening: input.message, given: input.inputs });
     const persona = p.persona('persona');
-    const where = p.whereItRuns('where', { persona: persona.persona });
-    const memories = p.recallMemory('memories');
-    const offered = p.resolveTools('offered', { persona: persona.persona, delegates: persona.delegates, environment: provision.environment });
-    const onMachine = p.describeEnvironment('onMachine', { environment: provision.environment, delegates: persona.delegates, machine: where.machine });
-    const aroundMachine = p.describeProcedure('aroundMachine');
-    const machineTools = p.describeTools('machineTools', { offered: offered.offered, withheld: offered.withheld, environment: provision.environment, machine: where.machine });
-    const machineOutputs = p.describeOutputs('machineOutputs', { persona: persona.persona });
-    const machineContext = p.buildContext('machineContext', { sections: [persona.prompt, onMachine.text, aroundMachine.text, machineTools.text, memories.text, machineOutputs.text] });
-    const work = p.externalAgent('work', {
-      context: machineContext.text, environment: provision.environment,
-      persona: persona.persona, tools: offered.offered, conversation: conversation.messages,
-    });
+    const { where, work } = machineBranch(p, provision, persona, conversation);
     const worked = p.finish('worked', { result: work.text }, ending(shape.answered));
     const workStopped = p.finish('workStopped', { reason: work.reason }, { outcome: 'failed' });
     const workFailed = p.finish('workFailed', { reason: work.reason }, { outcome: 'failed' });
@@ -283,7 +289,7 @@ export const SINGLE_SHOT_V2 = defineProcedure(BUILT_IN_GROUPS, {
 
 export const DO_ONE_TASK_V2 = defineProcedure(BUILT_IN_GROUPS, {
   id: 'do-one-task',
-  version: '3',
+  version: '4',
   name: 'Do one task',
   describe: 'Claims one task, works it with tools until the model is done — or hands it to the agent on the person\'s machine, when that is where this agent runs, to work in a checkout of the same folder — and stops there when the task now waits for something it asked for, runs the task\'s own check if it has one, has the judge weigh the work and the check against what the task asked for, has the same model or machine agent read the verdict, and marks the task done or failed.',
   budget: {},
@@ -298,18 +304,7 @@ export const DO_ONE_TASK_V2 = defineProcedure(BUILT_IN_GROUPS, {
     says: 'The task has already been claimed for you.',
   });
   const conversation = p.conversation('conversation', { opening: input.message, given: input.inputs });
-  const where = p.whereItRuns('where', { persona: persona.persona });
-  const memories = p.recallMemory('memories');
-  const offered = p.resolveTools('offered', { persona: persona.persona, delegates: persona.delegates, environment: provision.environment });
-  const onMachine = p.describeEnvironment('onMachine', { environment: provision.environment, delegates: persona.delegates, machine: where.machine });
-  const aroundMachine = p.describeProcedure('aroundMachine');
-  const machineTools = p.describeTools('machineTools', { offered: offered.offered, withheld: offered.withheld, environment: provision.environment, machine: where.machine });
-  const machineOutputs = p.describeOutputs('machineOutputs', { persona: persona.persona });
-  const machineContext = p.buildContext('machineContext', { sections: [persona.prompt, onMachine.text, aroundMachine.text, machineTools.text, memories.text, machineOutputs.text] });
-  const work = p.externalAgent('work', {
-    context: machineContext.text, environment: provision.environment,
-    persona: persona.persona, tools: offered.offered, conversation: conversation.messages,
-  });
+  const { where, work } = machineBranch(p, provision, persona, conversation);
   const workStopped = p.finish('workStopped', { reason: work.reason }, { outcome: 'failed' });
   const workFailed = p.finish('workFailed', { reason: work.reason }, { outcome: 'failed' });
   const turn = p.groups.modelTurn('turn', { messages: conversation.messages, environment: provision.environment });

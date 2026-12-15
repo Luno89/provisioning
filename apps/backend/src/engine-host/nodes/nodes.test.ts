@@ -647,6 +647,20 @@ describe('deciding yes or no with a model', () => {
 
     expect(await runV2(services, 'sandboxed', deciding)).toMatchObject({ reason: 'unclear' });
   });
+
+  it('asks no model of Koala\'s own when the run\'s model is a coding agent on the person\'s machine, and says the step needs Where It Runs to hand the work to that agent', async () => {
+    const { services } = world();
+    const asked = vi.fn(services.models.resolveBaseUrl);
+    const model = stubModel(answer('Yes'));
+
+    const result = await runV2({ ...services, models: { resolveBaseUrl: asked } }, 'sandboxed', deciding, { launch: { modelId: 'machine:desk:antigravity' } });
+
+    expect(result.outcome).toBe('failed');
+    expect(result.reason).toContain('antigravity on your machine is this run\'s model');
+    expect(result.reason).toContain('Where It Runs');
+    expect(asked).not.toHaveBeenCalled();
+    expect(model.bodies()).toEqual([]);
+  });
 });
 
 describe('handing a workspace to a delegated run', () => {

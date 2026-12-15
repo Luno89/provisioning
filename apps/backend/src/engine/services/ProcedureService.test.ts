@@ -28,7 +28,7 @@ describe('a person\'s procedures', () => {
   it('lists the built-ins, marked as not theirs, with what each needs to be granted', async () => {
     const listed = await serviceOn(memoryDatabase()).list(OWNER);
     expect(listed.procedures.map((p) => p.id)).toEqual(arrayWith(['research', 'tool-rounds', 'delivery']));
-    expect(listed.procedures.find((p) => p.id === 'research')).toMatchObject({ mine: false, ofBuiltIn: true, version: '4', requires: anyOf(Array) });
+    expect(listed.procedures.find((p) => p.id === 'research')).toMatchObject({ mine: false, ofBuiltIn: true, version: '5', requires: anyOf(Array) });
     expect(listed.unreadable).toEqual([]);
   });
 
