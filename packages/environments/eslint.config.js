@@ -8,7 +8,7 @@ import { oneDoor } from '../../eslint.clusters.mjs'
 const ROOT = path.dirname(fileURLToPath(import.meta.url))
 
 export default defineConfig([
-  globalIgnores(['dist', 'node_modules', 'testing/fixtures/dependency-without-wipe.ts']),
+  globalIgnores(['dist', 'node_modules', 'testing/fixtures/dependency-without-wipe.ts', 'testing/fixtures/dependency-without-gone.ts']),
   {
     files: ['src/**/*.ts', 'testing/**/*.ts'],
     languageOptions: { parser: tseslint.parser },

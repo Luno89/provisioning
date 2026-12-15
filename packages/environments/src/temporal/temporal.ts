@@ -307,10 +307,21 @@ export function temporalGone<Context>(temporal: TemporalAt, connect: TemporalCon
   };
 }
 
-export type TemporalStep<Context> = Step<Context> & Required<Pick<Step<Context>, 'wipe' | 'gone' | 'ended'>>;
+export type TemporalStep<Context> = Step<Context> & Required<Pick<Step<Context>, 'wipe' | 'gone' | 'restore' | 'ended'>>;
 
-export function temporalStep<Context extends ServiceContext>(provider: Provider<Context>, temporal: TemporalAt): TemporalStep<Context> {
-  return { ...serviceStep({ id: 'temporal', title: TEMPORAL_TITLE, provider, answers: temporalAnswers(temporal) }), wipe: temporalWipe(temporal), gone: temporalGone(temporal) };
+const wipedThenRestored = <Context>(temporal: TemporalAt, connect: TemporalConnect): Required<Pick<Step<Context>, 'wipe' | 'gone' | 'restore'>> => {
+  const setUp = temporalSetUpStep<Context>(temporal, connect);
+  return {
+    wipe: temporalWipe(temporal, connect),
+    gone: temporalGone(temporal, connect),
+    async restore(ctx, progress) {
+      if (!(await setUp.check(ctx, progress)).done) await setUp.apply(ctx, progress);
+    },
+  };
+};
+
+export function temporalStep<Context extends ServiceContext>(provider: Provider<Context>, temporal: TemporalAt, connect: TemporalConnect = connectedTo): TemporalStep<Context> {
+  return { ...serviceStep({ id: 'temporal', title: TEMPORAL_TITLE, provider, answers: temporalAnswers(temporal) }), ...wipedThenRestored<Context>(temporal, connect) };
 }
 
 export type TemporalProcessPlace = { binary: string; folder: string; port: string; front: string };
@@ -436,8 +447,7 @@ export function temporalProcessStep<Context extends ComposeContext = ComposeCont
     id: 'temporal',
     title: `${TEMPORAL_TITLE}, with its namespace ${temporal.at.namespace}`,
     ...stepsAsOne<Context>([temporalTlsStep(temporal.at.tlsDir), temporalStep<Context>(temporal, temporal.at), temporalSetUpStep<Context>(temporal.at)]),
-    wipe: temporalWipe(temporal.at),
-    gone: temporalGone(temporal.at),
+    ...wipedThenRestored<Context>(temporal.at, connectedTo),
     ended: (ctx, progress) => temporal.ended(ctx, progress),
     remove: (ctx, progress) => temporal.remove(ctx, progress),
   };

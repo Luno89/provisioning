@@ -14,5 +14,5 @@
     "noEmit": true
   },
   "include": ["src/**/*.ts", "testing/**/*.ts"],
-  "exclude": ["testing/fixtures/dependency-without-wipe.ts"]
+  "exclude": ["testing/fixtures/dependency-without-wipe.ts", "testing/fixtures/dependency-without-gone.ts"]
 }

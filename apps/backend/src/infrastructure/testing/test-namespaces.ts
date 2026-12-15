@@ -5,6 +5,7 @@ import { runStamp } from '@koala/environments';
 import { k3sServiceStep } from '@koala/environments/k3s';
 import { k3sContainer, type K3sPlace } from '@koala/environments/testing';
 import { clusterAccessOfKubeconfig } from '../services/ClusterAccess.js';
+import { k3sEndOf } from './k3s-ending.js';
 
 export interface SharedK3sOf {
   admin: string;
@@ -36,7 +37,7 @@ const quiet: Reporter = { started: () => undefined, alreadyDone: () => undefined
 export async function wipedOn(shared: SharedK3sOf, mark: string): Promise<void> {
   const commands = localCommands(process.env);
   const { access, target } = clusterAccessOfKubeconfig(shared.admin, shared.place.name);
-  const step = k3sServiceStep(k3sContainer(shared.place), () => (args) => access.kubectl(target, args));
+  const step = { ...k3sServiceStep(k3sContainer(shared.place), () => (args) => access.kubectl(target, args)), ended: async () => k3sEndOf(shared.place) };
   await wipeSteps([step], { commands }, quiet, { mark });
 }
 

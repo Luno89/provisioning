@@ -221,36 +221,45 @@ describe('wipeSteps', () => {
     expect(failure.why).toBe('wiping it failed: what was wiped from Installing temporal to be gone: the test Temporal ended: temporal was killed by SIGKILL (default is deleted, and Temporal\'s deleter has not finished with it)');
   });
 
-  it('sets a wiped step up again once what it took is gone, as its check wants it, and not before', async () => {
+  it('makes again what of its own a wipe took, as its step says, once what it took is gone, and not before', async () => {
     const order: string[] = [];
-    const ctx = host('temporal');
     let held = true;
     const step: Step<Host> = {
-      ...install('temporal'),
-      wipe: async (wiped) => {
-        wiped.installed.delete('temporal');
-        order.push('wiped');
-      },
+      ...wipeable('temporal', []),
+      wipe: async () => { order.push('wiped'); },
       gone: async () => {
         order.push(held ? 'still held' : 'gone');
         const state: StepState = held ? { done: false, why: 'still held' } : { done: true };
         held = false;
         return state;
       },
-      apply: async (applied) => {
-        order.push('set up');
-        applied.installed.add('temporal');
+      restore: async (_ctx, progress) => {
+        order.push('restored');
+        progress.line('registered default again');
       },
     };
-    await wipeSteps([step], ctx, memoryReporter(), {});
-    expect(order).toEqual(['wiped', 'still held', 'gone', 'set up']);
-    expect(ctx.installed.has('temporal')).toBe(true);
+    const reporter = memoryReporter();
+    await wipeSteps([step], host('temporal'), reporter, {});
+    expect(order).toEqual(['wiped', 'still held', 'gone', 'restored']);
+    expect(reporter.reported.at(-2)).toEqual({ kind: 'line', id: 'temporal', text: 'registered default again' });
   });
 
-  it('fails a wipe that its step\'s set-up afterwards leaves not ready, with the check\'s reason', async () => {
-    const step: Step<Host> = { ...wipeable('temporal', []), gone: async () => ({ done: true }), apply: async () => undefined };
+  it('neither checks nor sets up a step it wipes, so a wipe from a process that did not start the step starts nothing', async () => {
+    const asked: string[] = [];
+    const step: Step<Host> = {
+      ...wipeable('mongo', []),
+      check: async () => { asked.push('check'); return { done: false, why: 'the test Mongo is not started' }; },
+      apply: async () => { asked.push('apply'); },
+      gone: async () => ({ done: true }),
+    };
+    await wipeSteps([step], host(), memoryReporter(), { mark: 'k0000aaaa' });
+    expect(asked).toEqual([]);
+  });
+
+  it('fails a wipe whose step could not make again what of its own the wipe took, saying why', async () => {
+    const step: Step<Host> = { ...wipeable('temporal', []), gone: async () => ({ done: true }), restore: async () => { throw new Error('Temporal\'s namespace default cannot be registered: 7 PERMISSION_DENIED'); } };
     const failure = await stepFailureOf(wipeSteps([step], host(), memoryReporter(), {}));
-    expect(failure.why).toBe('wiping it failed: setting it up again left it not ready: temporal is not installed');
+    expect(failure.why).toBe('wiping it failed: Temporal\'s namespace default cannot be registered: 7 PERMISSION_DENIED');
   });
 
   it('wipes every step even when one fails, and then fails with where and why', async () => {

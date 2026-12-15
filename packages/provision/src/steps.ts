@@ -16,6 +16,7 @@ export interface Step<Context> {
   remove?(ctx: Context, progress: Progress): Promise<void>;
   wipe?(ctx: Context, progress: Progress, scope: WipeScope): Promise<void>;
   gone?(ctx: Context, scope: WipeScope): Promise<StepState>;
+  restore?(ctx: Context, progress: Progress): Promise<void>;
   ended?(ctx: Context, progress: Progress): Promise<string | undefined>;
 }
 
@@ -138,20 +139,14 @@ async function untilGone<Context extends ServiceContext>(step: Step<Context>, ct
   }, ended && (() => ended(ctx, progress)), { pace: ctx.probing?.pace, say: (_what, why) => progress.line(`waiting until what was wiped is gone: ${why}`) });
 }
 
-async function setUpAgain<Context>(step: Step<Context>, ctx: Context, progress: Progress): Promise<void> {
-  if ((await step.check(ctx, progress)).done) return;
-  await step.apply(ctx, progress);
-  const after = await step.check(ctx, progress);
-  if (!after.done) throw new Error(`setting it up again left it not ready: ${after.why}`);
-}
-
 export async function wipeSteps<Context extends ServiceContext>(steps: readonly Step<Context>[], ctx: Context, reporter: Reporter, scope: WipeScope): Promise<void> {
   await undoSteps(steps, ctx, reporter, 'wiping', (step) => {
     const wipe = step.wipe?.bind(step, ctx);
+    const restore = step.restore?.bind(step, ctx);
     return wipe && (async (progress) => {
       await wipe(progress, scope);
       await untilGone(step, ctx, progress, scope);
-      await setUpAgain(step, ctx, progress);
+      await restore?.(progress);
     });
   }, async (name) => {
     await reporter.started(name);

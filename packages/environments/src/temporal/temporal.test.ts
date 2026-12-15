@@ -7,13 +7,13 @@ import { describe, expect, it, vi } from 'vitest';
 import protos from '@temporalio/proto';
 import type { TemporalDial } from '@koala/engine-core/temporal';
 import { recordingProcesses } from '@koala/engine-core/testing/processes';
-import { runSteps, StepFailed, wipeSteps, type Command, type Step } from '@koala/provision';
+import { runSteps, StepFailed, wipeSteps, type Command, type Provider, type Step } from '@koala/provision';
 import { fakeCommands, memoryReporter } from '@koala/provision/testing';
 import { temporalJwks } from '@koala/engine-core/temporal-auth';
 import { scratch } from '../../testing/scratch.js';
 import { grpcError, scriptedTemporal, type ScriptedTemporal } from '../../testing/scripted-temporal.js';
 import type { WorldContext } from '../registry.js';
-import { dialOf, heldOn, opensHttp2, stepsAsOne, systemAdmin, temporal, temporalGone, temporalHolderOf, temporalJwksStep, temporalPlaceOf, temporalProcess, temporalProcessStep, temporalSetUpStep, temporalTlsStep, temporalWipe, whyNotConnected, type TemporalProcessPlace, type TlsDial, type TlsOpening } from './temporal.js';
+import { dialOf, heldOn, opensHttp2, stepsAsOne, systemAdmin, temporal, temporalGone, temporalHolderOf, temporalJwksStep, temporalPlaceOf, temporalProcess, temporalProcessStep, temporalSetUpStep, temporalStep, temporalTlsStep, temporalWipe, whyNotConnected, type TemporalProcessPlace, type TlsDial, type TlsOpening } from './temporal.js';
 
 const dialled = vi.hoisted(() => [] as Array<{ dial: TemporalDial; side: string }>);
 
@@ -498,11 +498,13 @@ describe('wiping a Temporal', () => {
 
   const immediately = { probing: { pace: { after: async () => undefined } } };
 
-  const setUpAndWiped = (temporal: ScriptedTemporal): Step<typeof immediately> => ({
-    ...temporalSetUpStep<typeof immediately>(KOALA_AT, temporal.connect),
-    wipe: temporalWipe(KOALA_AT, temporal.connect),
-    gone: temporalGone(KOALA_AT, temporal.connect),
-  });
+  const startsNothing: Provider<typeof immediately> = {
+    running: async () => { throw new Error('a wipe asked whether Temporal runs'); },
+    start: async () => { throw new Error('a wipe started Temporal'); },
+    ended: async () => undefined,
+  };
+
+  const setUpAndWiped = (temporal: ScriptedTemporal): Step<typeof immediately> => temporalStep(startsNothing, KOALA_AT, temporal.connect);
 
   it('deletes every namespace but Temporal\'s own, over every page Temporal lists, as Temporal\'s own admin, setting none up again itself', async () => {
     const many = Array.from({ length: 150 }, (_, at) => `run-${String(at).padStart(3, '0')}`);
@@ -565,6 +567,15 @@ describe('wiping a Temporal', () => {
     ]);
     expect(await registered(temporal)).toEqual(['koala', 'temporal-system']);
     expect(await temporalSetUpStep(KOALA_AT, temporal.connect).check({}, unheard)).toEqual({ done: true });
+  });
+
+  it('registers nothing again, through the steps\' wipe, when one mark\'s namespaces were wiped and Koala\'s own is still set up', async () => {
+    const temporal = await holding(['koala', 'k0000aaaa-one']);
+    await runSteps([temporalSetUpStep(KOALA_AT, temporal.connect)], {}, memoryReporter());
+    const before = temporal.asked.length;
+    await wipeSteps([setUpAndWiped(temporal)], immediately, memoryReporter(), { mark: 'k0000aaaa' });
+    expect(temporal.asked.slice(before).filter((ask) => ask.operation === 'registerNamespace' || ask.operation === 'addSearchAttributes')).toEqual([]);
+    expect(await registered(temporal)).toEqual(['default', 'koala', 'temporal-system']);
   });
 
   it('says what it waits for while Temporal does not serve yet as Koala\'s own namespace is set up again', async () => {

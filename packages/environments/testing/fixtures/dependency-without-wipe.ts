@@ -10,6 +10,8 @@ export const withoutWipe = defineDependency({
     title: 'A dependency that cannot be wiped',
     check: async () => ({ done: true }),
     apply: async () => undefined,
+    gone: async () => ({ done: true }),
+    ended: async () => undefined,
     remove: async () => undefined,
   }),
 });

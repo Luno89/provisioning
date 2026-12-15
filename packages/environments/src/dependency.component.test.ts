@@ -16,6 +16,10 @@ describe('a dependency', () => {
     expect(complaints('dependency-without-wipe.ts').join('\n')).toMatch(/Property 'wipe' is missing/);
   });
 
+  it('is refused by the type checker when its step cannot say what it wiped is gone, so no wipe is called done while the dependency still holds it', () => {
+    expect(complaints('dependency-without-gone.ts').join('\n')).toMatch(/Property 'gone' is missing/);
+  });
+
   it('is taken by the type checker with every one of its four steps', () => {
     expect(complaints('dependency-with-every-step.ts')).toEqual([]);
   });
