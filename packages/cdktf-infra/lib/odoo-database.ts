@@ -1,5 +1,3 @@
-export const ODOO_FORMER_DB_PASSWORD = process.env.KOALA_UNUSED ?? '';
-
 export const ODOO_ADMIN_PASSWORD_ENV = 'KOALA_ODOO_ADMIN_PASSWORD';
 
 const SETUP = `
@@ -12,7 +10,6 @@ import psycopg2
 from passlib.context import CryptContext
 from psycopg2 import sql
 
-FORMER_PASSWORD = '${ODOO_FORMER_DB_PASSWORD}'
 db_name = os.environ['PGDATABASE']
 user = os.environ['PGUSER']
 password = os.environ['PGPASSWORD']
@@ -26,18 +23,7 @@ while subprocess.run(['pg_isready', '-q']).returncode != 0:
 try:
     server = psycopg2.connect(dbname='postgres')
 except psycopg2.OperationalError as refused:
-    if 'password authentication failed' not in str(refused):
-        raise
-    try:
-        server = psycopg2.connect(dbname='postgres', password=FORMER_PASSWORD)
-    except psycopg2.OperationalError as former:
-        sys.exit("Postgres refuses both this deploy's password and the fixed one Koala used before: " + str(former).strip())
-    server.autocommit = True
-    with server.cursor() as cursor:
-        cursor.execute(sql.SQL('ALTER ROLE {} PASSWORD %s').format(sql.Identifier(user)), (password,))
-    server.close()
-    print("Moved Postgres off the fixed password Koala used before onto this deploy's own")
-    server = psycopg2.connect(dbname='postgres')
+    sys.exit("Postgres refuses this deploy's password: " + str(refused).strip())
 
 server.autocommit = True
 with server.cursor() as cursor:

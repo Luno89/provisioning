@@ -8,7 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { portToHandOn } from '@koala/engine-core/testing/ports';
 import { localCommands, waiting, untilFound } from '@koala/provision';
 import { containerProvider, containersOn, throwawayLabel, type ContainerContext, type ContainerProvider } from '@koala/provision/testing';
-import { ODOO_ADMIN_PASSWORD_ENV, ODOO_DATABASE_SETUP, ODOO_FILESTORE, ODOO_FORMER_DB_PASSWORD } from 'cdktf-infra/odoo-database';
+import { ODOO_ADMIN_PASSWORD_ENV, ODOO_DATABASE_SETUP, ODOO_FILESTORE } from 'cdktf-infra/odoo-database';
 import { generateKey, type DeploymentMetadata } from '../../platform/index.js';
 import { ODOO_20_VARS } from '../../projects/lib/project-templates.js';
 import { memoryDatabase } from '../../platform/testing/memory-database.js';
@@ -169,7 +169,7 @@ beforeAll(async () => {
     [
       '--network', 'host',
       '-e', 'POSTGRES_USER=odoo',
-      '-e', `POSTGRES_PASSWORD=${ODOO_FORMER_DB_PASSWORD}`,
+      '-e', `POSTGRES_PASSWORD=${DB_PASSWORD}`,
       '-e', 'POSTGRES_INITDB_ARGS=--auth-host=scram-sha-256',
       '-e', 'POSTGRES_DB=postgres',
     ],
@@ -205,7 +205,7 @@ beforeAll(async () => {
   databaseStepsSaid.push(await containersOn(ctx.commands).runToEnd(databaseStep(DB_PASSWORD)));
   databaseStepsSaid.push(await containersOn(ctx.commands).runToEnd(databaseStep(DB_PASSWORD)));
   const refusal: string[] = [];
-  databaseStepRefused = await containersOn(ctx.commands, { line: (line) => { refusal.push(line); } }).runToEnd(databaseStep('neither-this-deploys-nor-the-former')).then(
+  databaseStepRefused = await containersOn(ctx.commands, { line: (line) => { refusal.push(line); } }).runToEnd(databaseStep('not-this-deploys')).then(
     (said) => `it ran: ${said}`,
     () => refusal.join('\n'),
   );
@@ -256,12 +256,10 @@ describe('real Odoo 20 container signing in through real RootProvider (PKCE S256
     expect(selector.headers.get('location') ?? '').not.toContain('/web/database/selector');
   }, 60_000);
 
-  it('moves a Postgres made on the fixed password Koala used before onto the deploy\'s own, gives the administrator the deploy\'s password, and refuses a password that is neither', async () => {
-    expect(databaseStepsSaid[0]).toContain('Moved Postgres off the fixed password Koala used before onto this deploy\'s own');
+  it('gives the administrator the deploy\'s password once, and refuses a Postgres password that is not the deploy\'s with why', async () => {
     expect(databaseStepsSaid[0]).toContain('Set Odoo\'s administrator password to this deploy\'s own');
-    expect(databaseStepsSaid[1]).not.toContain('Moved Postgres');
     expect(databaseStepsSaid[1]).not.toContain('Set Odoo\'s administrator password');
-    expect(databaseStepRefused).toContain('Postgres refuses both this deploy\'s password and the fixed one Koala used before');
+    expect(databaseStepRefused).toContain('Postgres refuses this deploy\'s password');
     const signIn = async (password: string) => {
       const res = await fetch(`http://odoo.localhost:${odooPort}/web/session/authenticate`, {
         method: 'POST',
