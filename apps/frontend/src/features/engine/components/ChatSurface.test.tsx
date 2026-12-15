@@ -114,8 +114,19 @@ vi.mock('../../platform/stores/socket.js', () => ({
   getSocket: () => ({ emit: () => undefined }),
 }));
 
+const { machineDevices } = vi.hoisted(() => ({ machineDevices: [] as unknown[] }));
+
+vi.mock('../../machines/api', async (orig) => {
+  const { machineChoiceLabel } = await import('../../machines/lib/machine-rows');
+  return {
+    ...(await orig<typeof import('../../machines/api')>()),
+    useMachineChoiceLabel: (id: string | null | undefined) => machineChoiceLabel(id, machineDevices as never),
+  };
+});
+
 vi.mock('../api/engine.js', async (orig) => ({
   ...(await orig<typeof import('../api/engine.js')>()),
+  chatModelOf: vi.fn(),
   startRun: vi.fn(),
   cancelRun: vi.fn().mockResolvedValue({ ok: true }),
   approveRunCall: vi.fn().mockResolvedValue({ ok: true }),
@@ -162,6 +173,8 @@ beforeEach(() => {
   RUN_ID = `run-${runs}`;
   queryClient.clear();
   useLiveTurnsStore.setState({ turns: {} });
+  machineDevices.length = 0;
+  vi.mocked(engineApi.chatModelOf).mockImplementation(async (_agent: string, modelId?: string | null) => (modelId ? { modelId } : { problem: 'No models available.' }));
   vi.mocked(engineApi.startRun).mockImplementation(async () => ({ runId: RUN_ID, agentSlug: 'koala', loopId: 'koala-chat' }) as never);
   vi.mocked(engineApi.cancelRun).mockResolvedValue({ ok: true } as never);
   vi.mocked(engineApi.approveRunCall).mockResolvedValue({ ok: true } as never);
@@ -836,6 +849,51 @@ describe('ChatSurface cards', () => {
     await waitFor(() => expect(screen.getAllByTestId('chat-card')).toHaveLength(2));
     fireEvent.click(screen.getByRole('tab', { name: 'Chat' }));
     expect(screen.queryByTestId('chat-cards')).not.toBeInTheDocument();
+  });
+});
+
+describe('ChatSurface naming the model a chat runs on', () => {
+  it('names the agent on the person\'s machine the chat runs on when nothing is picked for it', async () => {
+    machineDevices.push({ id: 'd1', name: 'studio', online: true, agents: [{ id: 'agy', title: 'Antigravity', state: 'ready', models: [{ id: 'gemini-3', name: 'Gemini 3' }] }], manualAgents: [] });
+    vi.mocked(engineApi.chatModelOf).mockResolvedValue({ modelId: 'machine:d1:agy:gemini-3' });
+    renderWithProviders(<ChatSurface conversationId="c1" />);
+    expect(await screen.findByRole('button', { name: /Antigravity · Gemini 3 · studio/ })).toBeInTheDocument();
+    expect(engineApi.chatModelOf).toHaveBeenCalledWith('koala', null);
+    expect(screen.queryByText('No model')).not.toBeInTheDocument();
+  });
+
+  it('names the model the chat\'s agent runs on when the person picked none', async () => {
+    vi.mocked(engineApi.chatModelOf).mockImplementation(async (agent: string) => (agent === 'koala' ? { modelId: 'm2' } : { problem: 'unasked' }));
+    renderWithProviders(<ChatSurface conversationId="c1" />);
+    expect(await screen.findByRole('button', { name: /m2-model/ })).toBeInTheDocument();
+  });
+});
+
+describe('ChatSurface showing each message once', () => {
+  it('shows a new chat\'s first message and its answer once each, before and after the chat has saved them', async () => {
+    const saved: Record<string, unknown>[] = [];
+    vi.mocked(chatPackApi.createChatConversation).mockResolvedValueOnce({ id: 'c-new', title: 'New conversation', messages: [] } as never);
+    vi.mocked(chatPackApi.getChatConversation).mockImplementation(async (id: string) => ({ id, title: 'New conversation', messages: [...saved] }) as never);
+    vi.mocked(engineApi.startRun).mockImplementation(async (input) => {
+      saved.push({ ...(input.messageId ? { id: input.messageId } : {}), role: 'user', content: input.message, at: AT, runId: RUN_ID });
+      return { runId: RUN_ID, agentSlug: 'koala', loopId: 'koala-chat' } as never;
+    });
+    renderWithProviders(<ChatSurface />);
+
+    fireEvent.change(screen.getByPlaceholderText(/^Message/), { target: { value: 'howdy' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send message' }));
+    await waitForRunStarted();
+    await waitFor(() => expect(chatPackApi.getChatConversation).toHaveBeenCalledWith('c-new'));
+    expect(screen.getAllByText('howdy')).toHaveLength(1);
+
+    saved.push({ role: 'assistant', content: 'Hi there', at: AT, runId: RUN_ID });
+    const readsBefore = vi.mocked(chatPackApi.getChatConversation).mock.calls.length;
+    emit({ type: 'content', delta: 'Hi there' }, { type: 'run.finished', outcome: 'ok' });
+    await waitFor(() => expect(vi.mocked(chatPackApi.getChatConversation).mock.calls.length).toBeGreaterThan(readsBefore));
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+
+    expect(screen.getAllByText('howdy')).toHaveLength(1);
+    expect(screen.getAllByText('Hi there')).toHaveLength(1);
   });
 });
 

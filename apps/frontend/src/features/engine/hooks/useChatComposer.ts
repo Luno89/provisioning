@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { listAgents, agentKeys, type Agent } from '../api/agents';
 import { chatPackKeys, type ConversationBinding } from '../api/chat-pack.js';
+import { chatModelKeys, chatModelOf, type ChatModel } from '../api/engine.js';
 import { listModels, providerKeys, useDefaultModel, modelOptionLabel, type ModelProvider } from '../../models';
 import { useMachineChoiceLabel } from '../../machines';
 import { postChannelMessage, channelAsksKoala, goesToKoala, rememberChannelAsks, listProjects, projectKeys } from '../../projects';
@@ -42,11 +43,16 @@ export function useChatComposer({ conv, binding, channel, externalConvId, jumpTo
     staleTime: 5 * 60_000,
   });
 
-  const machineLabel = useMachineChoiceLabel(conv.pinnedModelId);
+  const { data: runsOn } = useQuery<ChatModel>({
+    queryKey: chatModelKeys.of(conv.selectedAgentSlug, conv.pinnedModelId, accountDefaultId),
+    queryFn: () => chatModelOf(conv.selectedAgentSlug, conv.pinnedModelId),
+  });
+  const runsOnId = runsOn && 'modelId' in runsOn ? runsOn.modelId : undefined;
+  const machineLabel = useMachineChoiceLabel(runsOnId);
   const selectedAgent = agents.find((a) => a.slug === conv.selectedAgentSlug);
   const activePack = packOption(selectedAgent);
-  const effectiveModel = models.find((m) => m.id === (conv.pinnedModelId ?? accountDefaultId));
-  const modelLabel = composerModelLabel(machineLabel, effectiveModel ? modelOptionLabel(effectiveModel) : undefined, conv.pinnedModelId);
+  const effectiveModel = models.find((m) => m.id === runsOnId);
+  const modelLabel = runsOn && composerModelLabel(machineLabel, effectiveModel ? modelOptionLabel(effectiveModel) : undefined, runsOnId);
   const toolCount = selectedAgent?.tools.length;
 
   const [askingKoala, setAskingKoala] = useState(() => Boolean(channel && externalConvId && channelAsksKoala(externalConvId)));

@@ -23,6 +23,7 @@ export function noticeMessage(notice: ConversationNotice, at: string): Conversat
 }
 
 export interface ConversationMessage {
+  id?: string;
   role: 'user' | 'assistant' | 'notice';
   author?: MessageAuthor;
   notice?: ConversationNotice;
@@ -97,13 +98,13 @@ export const noteAt = (conversation: Pick<Conversation, 'messages'> | undefined,
   conversation?.messages.findIndex((message) => message.role === 'user' && !message.runId && message.at === at && message.content === content
     && (by === undefined || (message.author?.kind === 'person' && message.author.id === by))) ?? -1;
 
-export function openTurn(existing: Conversation | undefined, turn: { ownerId: string; conversationId: string; runId: string; message: string; now: string; asks?: string | undefined; askedBy?: string | undefined; attachments?: MessageAttachment[] | undefined }): Conversation {
+export function openTurn(existing: Conversation | undefined, turn: { ownerId: string; conversationId: string; runId: string; message: string; now: string; messageId?: string | undefined; asks?: string | undefined; askedBy?: string | undefined; attachments?: MessageAttachment[] | undefined }): Conversation {
   const base: Conversation = existing ?? { id: turn.conversationId, ownerId: turn.ownerId, title: titleFrom(turn.message), messages: [], createdAt: turn.now, updatedAt: turn.now };
   if (base.messages.some((message) => message.runId === turn.runId)) return base;
   const note = turn.asks ? noteAt(base, turn.asks, turn.message, turn.askedBy) : -1;
   if (turn.asks && note === -1) throw new NoNoteToAskError(turn.asks);
   const messages = note === -1
-    ? [...base.messages, { role: 'user' as const, author: { kind: 'person' as const, id: turn.ownerId }, content: turn.message, at: turn.now, runId: turn.runId, ...(turn.attachments?.length ? { attachments: turn.attachments } : {}) }]
+    ? [...base.messages, { ...(turn.messageId ? { id: turn.messageId } : {}), role: 'user' as const, author: { kind: 'person' as const, id: turn.ownerId }, content: turn.message, at: turn.now, runId: turn.runId, ...(turn.attachments?.length ? { attachments: turn.attachments } : {}) }]
     : base.messages.map((message, index) => (index === note ? { ...message, runId: turn.runId } : message));
   return {
     ...base,

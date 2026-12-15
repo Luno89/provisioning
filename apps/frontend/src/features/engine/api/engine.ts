@@ -186,8 +186,20 @@ export async function startRun(input: {
   procedure?: string
   asks?: string
   attachments?: SentAttachment[]
+  messageId?: string
 }): Promise<StartedRun> {
   const { data } = await api.post<StartedRun>('/engine/runs', input)
+  return data
+}
+
+export type ChatModel = { modelId: string } | { problem: string }
+
+export const chatModelKeys = {
+  of: (agent: string, modelId: string | null, defaultModelId: string | null) => ['chat-model', agent, modelId, defaultModelId] as const,
+}
+
+export async function chatModelOf(agent: string, modelId?: string | null): Promise<ChatModel> {
+  const { data } = await api.get<ChatModel>('/engine/chat-model', { params: { agent, ...(modelId ? { modelId } : {}) } })
   return data
 }
 

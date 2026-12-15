@@ -34,7 +34,7 @@ export interface ChatComposerProps {
   toolCount?: number;
   mcpCount?: number | undefined;
   /** What this conversation runs on; the label reads as inherited when nothing is pinned. */
-  modelLabel?: string;
+  modelLabel?: string | undefined;
   onOpenModelDrawer?: (() => void) | undefined;
   placeholder?: string;
   className?: string;

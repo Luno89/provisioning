@@ -32,9 +32,9 @@ describe('starting a run that is a conversation turn', () => {
       turns: t,
     });
 
-    await runs.start({ ownerId: 'u1', agentSlug: 'koala', message: 'hello', startedBy: 'person', conversationId: 'c1' });
+    await runs.start({ ownerId: 'u1', agentSlug: 'koala', message: 'hello', startedBy: 'person', conversationId: 'c1', messageId: 'm-1' });
 
-    expect(t.open).toHaveBeenCalledWith({ ownerId: 'u1', conversationId: 'c1', runId: 'run-1', message: 'hello' });
+    expect(t.open).toHaveBeenCalledWith({ ownerId: 'u1', conversationId: 'c1', runId: 'run-1', message: 'hello', messageId: 'm-1' });
     expect(order).toEqual(['open', 'start']);
   });
 
@@ -150,6 +150,29 @@ describe('a run sent to an agent on the person\'s machine', () => {
     await expect(createRunStarter({ ...runsActingAsTheirOwner(), registry: createAgentRegistry(), workflows: () => ({ start }) }).start({ ownerId: 'bo', agentSlug: 'koala', message: 'hi', startedBy: 'person', modelId: 'machine:d1:antigravity' }))
       .rejects.toThrow(MachineUnavailableError);
     expect(runs).toHaveLength(0);
+  });
+});
+
+describe('which model a chat turn runs on', () => {
+  const routedTo = (id: string) => ({ route: vi.fn(async (_ownerId: string, _modelId?: string | null, _endpointId?: string | null) => ({ provider: { id } })) });
+
+  it('names the agent on the machine the account default sends the chat to', async () => {
+    const models = routedTo('m-1');
+    const starter = createRunStarter({ ...runsActingAsTheirOwner(), registry: createAgentRegistry({ accountDefault: async () => ({ modelId: 'machine:d1:agy:gemini-3' }) }), workflows: () => undefined, models });
+    expect(await starter.chatModel('bo', 'koala')).toEqual({ modelId: 'machine:d1:agy:gemini-3' });
+    expect(models.route).not.toHaveBeenCalled();
+  });
+
+  it('names the model the run is routed to for the model the person picked', async () => {
+    const models = routedTo('m-2');
+    const starter = createRunStarter({ ...runsActingAsTheirOwner(), registry: createAgentRegistry(), workflows: () => undefined, models });
+    expect(await starter.chatModel('bo', 'koala', 'm-2')).toEqual({ modelId: 'm-2' });
+    expect(models.route).toHaveBeenCalledWith('bo', 'm-2', undefined);
+  });
+
+  it('says why when nothing can run it', async () => {
+    const starter = createRunStarter({ ...runsActingAsTheirOwner(), registry: createAgentRegistry(), workflows: () => undefined, models: { route: async () => { throw new Error('No models available.'); } } });
+    expect(await starter.chatModel('bo', 'koala')).toEqual({ problem: 'No models available.' });
   });
 });
 
