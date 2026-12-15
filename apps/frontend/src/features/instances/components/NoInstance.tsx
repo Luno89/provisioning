@@ -99,7 +99,7 @@ export default function NoInstance({ hasInstance, unreachableSince, signInWaitin
             <div className="space-y-2 border-t border-[var(--bark-700)] pt-3" data-testid="my-machines">
               <p className="text-sm font-semibold">Your machines</p>
               <p className="text-xs leading-relaxed text-slate-400">To put your Koala on its machine again, add a machine and run its command on the machine that holds your Koala.</p>
-              <AccountMachines name={fixedName ?? ''} nameOk={false} hasKoala onPlacing={() => undefined} />
+              <AccountMachines name={fixedName ?? ''} nameOk={Boolean(fixedName)} hasKoala onPlacing={() => undefined} />
             </div>
           </>
         ) : hasInstance ? (

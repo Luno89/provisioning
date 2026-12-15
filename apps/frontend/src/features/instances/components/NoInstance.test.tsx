@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import NoInstance from './NoInstance'
 import { api } from '../../../api/client'
@@ -97,14 +97,20 @@ describe('root\'s page when the owner\'s instance is not answering', () => {
 })
 
 describe('root\'s page offering the person\'s machines when their Koala cannot be reached', () => {
-  const machinesAnswer = () => {
+  const holdingDesk = { koala: { machineId: 'desk', status: 'ready' }, joins: [], machines: [{ id: 'desk', name: 'desk', rootDir: '/x', createdAt: 't', online: false, meshIp: '100.64.0.7', koalaWanted: false, holdsKoala: true }] }
+  const joinCode = { code: 'c', command: 'curl -fsSL https://root/machine.sh | sh -s -- c', expiresAt: new Date().toISOString() }
+  const machinesAnswer = (mine: object = holdingDesk, posted: object = joinCode) => {
     vi.clearAllMocks()
     vi.mocked(api.get).mockImplementation(async (url: string) => {
       if (url === '/instances/mine') return { data: { instance: { id: 'inst-1', status: 'ready', url: 'https://luno.koala.dev', name: 'luno', watch: { notifyWhenUnreachable: true } } } }
-      if (url === '/my-machines') return { data: { koala: { machineId: 'desk', status: 'ready' }, joins: [], machines: [{ id: 'desk', name: 'desk', rootDir: '/x', createdAt: 't', online: false, meshIp: '100.64.0.7', koalaWanted: false, holdsKoala: true }] } }
+      if (url === '/my-machines') return { data: mine }
       return { data: { ok: false } }
     })
-    vi.mocked(api.post).mockResolvedValue({ data: { code: 'c', command: 'curl -fsSL https://root/machine.sh | sh -s -- c', expiresAt: new Date().toISOString() } })
+    vi.mocked(api.post).mockResolvedValue({ data: posted })
+  }
+  const notRegistered = () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    return render(<QueryClientProvider client={client}><NoInstance hasInstance signInWaiting="your Koala has not registered at root yet" onLogout={() => {}} /></QueryClientProvider>)
   }
 
   it('lists the machine that holds it and makes the command to run there again, when it is not answering', async () => {
@@ -119,10 +125,35 @@ describe('root\'s page offering the person\'s machines when their Koala cannot b
 
   it('lists the machine that holds it when it has not registered at root', async () => {
     machinesAnswer()
-    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    render(<QueryClientProvider client={client}><NoInstance hasInstance signInWaiting="your Koala has not registered at root yet" onLogout={() => {}} /></QueryClientProvider>)
+    notRegistered()
     expect(await screen.findByText('holds your Koala')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /Add a machine/ })).toBeInTheDocument()
+  })
+
+  it('shows each machine with whether it is online and what happened to Koala on it, and tries putting Koala on the one that holds it again', async () => {
+    machinesAnswer({
+      koala: { machineId: 'desk', status: 'ready', install: { machineId: 'desk', state: 'failed', title: 'Koala\'s setup', why: 'the setup job ended: no room left on the disk' } },
+      joins: [],
+      machines: [
+        { ...holdingDesk.machines[0], online: true },
+        { id: 'lab', name: 'lab', rootDir: '/y', createdAt: 't', online: false, meshIp: '100.64.0.8', koalaWanted: false, holdsKoala: false },
+      ],
+    }, { placing: true })
+    notRegistered()
+    const machines = await screen.findByTestId('my-machines')
+    const desk = (await within(machines).findByText('desk')).closest('li')!
+    const lab = within(machines).getByText('lab').closest('li')!
+    expect(within(desk).getByLabelText('online')).toBeInTheDocument()
+    expect(within(desk).getByText('holds your Koala')).toBeInTheDocument()
+    expect(within(desk).getByRole('alert')).toHaveTextContent('Koala could not be put here at Koala\'s setup')
+    expect(within(desk).getByRole('alert')).toHaveTextContent('the setup job ended: no room left on the disk')
+    expect(within(lab).getByLabelText('offline')).toBeInTheDocument()
+    expect(within(lab).queryByText('holds your Koala')).toBeNull()
+    expect(within(lab).queryByRole('button', { name: 'Put Koala here' })).toBeNull()
+    const again = within(desk).getByRole('button', { name: 'Try again' })
+    await waitFor(() => expect(again).toBeEnabled())
+    fireEvent.click(again)
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/my-machines/desk/koala', { name: 'luno' }))
   })
 })
 

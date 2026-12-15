@@ -416,6 +416,23 @@ describe('a test Temporal process before it is started', () => {
     expect(await heard).toBe('the test Temporal ended while the run needed it: temporal exited with 1 (last said: database is locked)');
   });
 
+  it('has not ended through its step while its server runs, and once the server ends says why it could not start', async () => {
+    const running = await placed();
+    await certified(running);
+    const alive = temporalProcess(running, recordingProcesses(() => ({ runsUntilStopped: true })), fronted().front);
+    await alive.start(ctx, quiet);
+    expect(await temporalProcessStep(alive).ended(ctx, quiet)).toBeUndefined();
+    await alive.stop(ctx, quiet);
+
+    const failing = await placed();
+    await certified(failing);
+    const gone = temporalProcess(failing, recordingProcesses(() => ({ code: 1, stderr: 'database is locked\n' })), fronted().front);
+    const heard = new Promise<string>((done) => { gone.onEnded(done); });
+    await gone.start(ctx, quiet);
+    await heard;
+    expect(await temporalProcessStep(gone).ended(ctx, quiet)).toBe('the test Temporal could not start: temporal exited with 1 (last said: database is locked)');
+  });
+
   it('is removed with its data, through the step its recorded place describes', async () => {
     const place = await placed();
     await mkdir(place.folder, { recursive: true });
