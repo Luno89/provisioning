@@ -149,6 +149,17 @@ describe('a deployed app that is not running', () => {
     expect(document.body.textContent).toContain('psycopg2.OperationalError: could not connect to server');
     expect(document.body.textContent).not.toContain('kubectl');
   });
+
+  it('says a model server Koala stopped was stopped and why, and opens its settings to deploy it again', async () => {
+    const healthReason = 'the model server ran out of GPU memory while warming up, the same way twice, so it will not start as it is set up\ntorch.OutOfMemoryError: HIP out of memory.';
+    const { user } = setup(deployment({ name: 'chat', appType: 'vllm', status: 'unhealthy', healthReason, serverStopped: true }), 'general');
+    expect(screen.getByRole('heading', { name: 'Stopped: the model server will not start as it is set up' })).toBeDefined();
+    expect(document.body.textContent).toContain('Koala stopped it so it no longer holds the GPU.');
+    expect(document.body.textContent).toContain('torch.OutOfMemoryError: HIP out of memory.');
+    expect(document.body.textContent).not.toContain('The pod is left in place');
+    await user.click(screen.getByRole('button', { name: 'Change its settings and deploy again' }));
+    expect(screen.getByRole('button', { name: /Config/ }).className).toContain('border-blue-500');
+  });
 });
 
 describe('a model server while it starts', () => {

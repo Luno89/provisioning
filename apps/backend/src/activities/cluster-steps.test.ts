@@ -213,6 +213,10 @@ describe('checking a workload', () => {
         'the model server ran out of GPU memory while warming up, the same way twice, so it will not start as it is set up',
         'torch.OutOfMemoryError: HIP out of memory. Tried to allocate 1.17 GiB. GPU 0 has a total capacity of 31.86 GiB of which 158.00 MiB is free. Of the allocated memory 30.64 GiB is allocated by PyTorch',
       ]);
+      expect(second.reason).toContain('Koala stopped it so it no longer holds the GPU: change its settings and deploy it again');
+      expect(second.serverStopped).toBe(true);
+      expect(access.kubectl).toHaveBeenCalledWith(DESK, ['scale', 'deployment/chat-vllm', '--replicas=0', '-n', 'chat']);
+      expect(access.kubectl.mock.calls.filter(([, args]) => args[0] === 'scale')).toHaveLength(1);
     });
   });
 

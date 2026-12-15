@@ -13,6 +13,7 @@ const ROLLOUT_INTERVAL = '30 seconds';
 export interface WorkloadVerdict {
   workload: 'healthy' | 'unhealthy';
   workloadReason: string;
+  serverStopped?: true;
 }
 
 export async function awaitWorkload(args: CheckWorkloadArgs): Promise<WorkloadVerdict> {
@@ -32,7 +33,7 @@ export async function awaitWorkload(args: CheckWorkloadArgs): Promise<WorkloadVe
     }
     if (health === 'unhealthy') {
       log.warn(`Workload for ${name} is not running: ${reason}`);
-      return { workload: 'unhealthy', workloadReason: reason };
+      return { workload: 'unhealthy', workloadReason: reason, ...(checked.serverStopped ? { serverStopped: true as const } : {}) };
     }
     if (health === 'unknown' && reason !== told) log.warn(`Workload for ${name} cannot be read yet, so it is asked again: ${reason}`);
     told = reason;

@@ -59,6 +59,19 @@ export function neverRecovers(crashes: Readonly<Record<string, ServerCrash>>): s
   return twice ? `the model server ${twice.said} while ${phaseWords(twice.phase)}, the same way twice, so it will not start as it is set up\n${twice.line}` : undefined;
 }
 
+interface Owned { kind?: string; metadata?: { name?: string; ownerReferences?: { kind?: string; name?: string }[] } }
+
+const ownerOf = (item: Owned | undefined, kind: string): string | undefined => item?.metadata?.ownerReferences?.find((owner) => owner.kind === kind)?.name;
+
+export function deploymentsOfPods(items: readonly unknown[], pods: readonly string[]): string[] {
+  const listed = items as Owned[];
+  const named = (kind: string, name: string | undefined) => listed.find((item) => item.kind === kind && item.metadata?.name === name);
+  const owners = pods.map((pod) => ownerOf(named('ReplicaSet', ownerOf(named('Pod', pod), 'ReplicaSet')), 'Deployment'));
+  return [...new Set(owners.filter((owner): owner is string => owner !== undefined))];
+}
+
+export const STOPPED_SO = 'Koala stopped it so it no longer holds the GPU: change its settings and deploy it again';
+
 interface EventLike { kind?: string; reason?: string; message?: string; involvedObject?: { name?: string } }
 
 export function withoutStartingProbes(items: readonly unknown[], pod: string): unknown[] {

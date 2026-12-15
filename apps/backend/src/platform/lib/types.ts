@@ -129,6 +129,7 @@ export interface ModelStartup {
 export interface DeploymentMetadata extends AppSettings {
   id: string;
   startup?: ModelStartup | undefined;
+  serverStopped?: boolean | undefined;
   failure?: string | undefined;
   name: string;
   deploymentId?: string;

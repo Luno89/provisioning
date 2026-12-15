@@ -43,6 +43,11 @@ describe('waiting for an app\'s workload in its deploy', () => {
     expect(temporal.slept).toBe(2);
   });
 
+  it('says the model server was stopped when the check that judged it would never start stopped it', async () => {
+    temporal.answers = [{ health: 'unhealthy', reason: 'the model server ran out of GPU memory while warming up', serverStopped: true }];
+    expect(await awaitWorkload({ ...ARGS, appType: 'vllm' })).toEqual({ workload: 'unhealthy', workloadReason: 'the model server ran out of GPU memory while warming up', serverStopped: true });
+  });
+
   it('hands each check the model server\'s crashes the one before read, so the same crash on a later try is seen as the second', async () => {
     const crashes = { 'chat-a/vllm/1': { kind: 'out-of-gpu-memory', said: 'ran out of GPU memory', phase: 'warming-up' as const, line: 'torch.OutOfMemoryError: HIP out of memory.' } };
     temporal.answers = [

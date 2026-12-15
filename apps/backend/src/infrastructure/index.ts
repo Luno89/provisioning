@@ -50,7 +50,7 @@ export { ovhSubsidiaryOf, vpsCatalogAdapters } from './lib/vps-catalog/adapters.
 export { serveHealth } from './lib/worker-health.js';
 export { ALREADY_HERE, HUGGING_FACE, HUGGING_FACE_NOT_REACHED, judgedDownload, MODEL_DOWNLOADS, modelDownloadJob, modelJobName } from './lib/model-download-job.js';
 export { heardDownload, STALLED_REPORTS, worthTelling, type DownloadHeard } from './lib/download-progress.js';
-export { MODEL_SERVERS, neverRecovers, phaseWords, serverCrash, serverPhase, withoutStartingProbes, type ServerCrash } from './lib/model-server-start.js';
+export { deploymentsOfPods, STOPPED_SO, MODEL_SERVERS, neverRecovers, phaseWords, serverCrash, serverPhase, withoutStartingProbes, type ServerCrash } from './lib/model-server-start.js';
 export { pythonReach, reportedError, reportedIn, type Reported } from './lib/python-reach.js';
 export { modelImageOf, VLLM_VERSION } from './lib/model-images.js';
 export { advertisedGpus, GPU_PLUGINS, gpuAskOf, gpuChangeRefusal, gpuDeployRefusal, gpuPluginState, runtimeRefused } from './lib/cluster-gpus.js';

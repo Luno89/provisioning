@@ -50,6 +50,7 @@ export interface ModelStartup {
 
 export interface Deployment {
   id: string
+  serverStopped?: boolean
   startup?: ModelStartup
   name: string
   appType: string

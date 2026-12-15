@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
 import { failureOf, ignore } from '@koala/engine-core/failures';
 import { podsWhy, previousLogs, ROLLOUT_KINDS, rolloutOf, withWhy, type CrashTries, type WorkloadHealth } from '@koala/provision';
-import { MODEL_SERVERS, namespaceOf, neverRecovers, phaseWords, serverCrash, serverPhase, SERVING_KINDS, servingOf, withoutStartingProbes, type Reach, type ServerCrash } from '../infrastructure/index.js';
+import { deploymentsOfPods, STOPPED_SO, MODEL_SERVERS, namespaceOf, neverRecovers, phaseWords, serverCrash, serverPhase, SERVING_KINDS, servingOf, withoutStartingProbes, type Reach, type ServerCrash } from '../infrastructure/index.js';
 import type { StartupPhase } from '../platform/index.js';
 import type { ClusterSteps } from './cluster-steps.js';
 import { handedReach } from './handed-reach.js';
@@ -28,6 +28,7 @@ export interface CheckWorkloadResult {
   reason: string;
   tries?: CrashTries;
   crashes?: ServerCrashes;
+  serverStopped?: true;
 }
 
 export interface CheckWorkloadSteps extends Pick<ClusterSteps, 'access'> {
@@ -94,7 +95,18 @@ export async function CheckWorkloadActivity(args: CheckWorkloadArgs, steps: Chec
         return { ...(await waiting('unknown', `the model server's log cannot be read yet: ${failure.reason}`)), tries, ...(args.crashes ? { crashes: args.crashes } : {}) };
       }
       const never = neverRecovers(started.crashes);
-      if (never) return { health: 'unhealthy', reason: never };
+      if (never) {
+        const servers = deploymentsOfPods(listedItems, Object.keys(started.crashes).map((key) => key.split('/')[0] ?? ''));
+        if (servers.length === 0) return { health: 'unhealthy', reason: `${never}\nKoala found no deployment of it to stop, so it still holds its GPU until the app is removed` };
+        try {
+          for (const server of servers) await steps.access.kubectl(reach, ['scale', `deployment/${server}`, '--replicas=0', '-n', namespaceOf(args)]);
+        } catch (err) {
+          const failure = failureOf(err);
+          if (failure.kind === 'final') return { health: 'unhealthy', reason: `${never}\nKoala could not stop it, so it still holds its GPU until the app is removed: ${failure.reason}` };
+          return { ...(await waiting('unknown', `the model server will not start, and cannot be stopped just now: ${failure.reason}`)), tries, crashes: started.crashes };
+        }
+        return { health: 'unhealthy', reason: `${never}\n${STOPPED_SO}`, serverStopped: true };
+      }
       if (started.phase && args.deploymentRecordId) {
         if (!steps.startups) throw new Error(`the start of ${args.name}'s model server is shown on its record, and this check was given no way to tell it`);
         await steps.startups.tell(args.deploymentRecordId, { phase: started.phase }).catch(ignore('the server\'s start is only shown as it goes, and the check goes on without it'));
