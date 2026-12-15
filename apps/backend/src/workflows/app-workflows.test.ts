@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { argsOf, ran, resetTemporal, temporal } from './testing/workflow-api.js';
+import { activityFailed, argsOf, ran, resetTemporal, temporal } from './testing/workflow-api.js';
 import type { DeployAppArgs } from '../activities/DeployAppActivity.js';
 import type { DestroyAppArgs } from '../activities/DestroyAppActivity.js';
 import type { SyncConfigArgs } from '../activities/SyncConfigActivity.js';
@@ -90,6 +90,13 @@ describe('removing an app', () => {
     expect(await executeDestroyAppWorkflow(DESTROY)).toEqual({ status: 'destroyed' });
     expect(ran()).toEqual(['RevokeAppClientsActivity', 'DestroyAppActivity']);
     expect(argsOf('RevokeAppClientsActivity')).toEqual({ deploymentRecordId: 'dep-1' });
+  });
+
+  it('still removes the app when root will not remove its sign-in, and fails saying the app is gone and only its sign-in at root is left, and why', async () => {
+    const why = 'root refused this instance\'s registration code (it was used, or a newer one replaced it), and does not know its key: run the command from My Machines again on the machine that holds your Koala';
+    temporal.answers.RevokeAppClientsActivity = () => { throw activityFailed(why); };
+    await expect(executeDestroyAppWorkflow(DESTROY)).rejects.toThrow(`shop is gone from desk; only its sign-in at root is left, since root could not remove it: ${why}. Remove the app again once that is fixed`);
+    expect(ran()).toEqual(['RevokeAppClientsActivity', 'DestroyAppActivity']);
   });
 
   it('revokes nothing for an app with no record of its own', async () => {
