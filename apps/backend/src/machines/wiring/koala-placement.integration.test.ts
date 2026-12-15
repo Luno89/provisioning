@@ -179,9 +179,11 @@ describe('Koala put on a machine by root\'s install workflow, the machine doing 
     first.close();
     await world.close();
     world = await placingRoot({ db, workflows: temporal.workflows(() => temporalDown), rootUrlIsServed: true });
+    world.headscale.joinNode('platform-bo', ['100.64.0.7']);
     ({ url, accounts } = world);
-    agent(handing(handed));
-    const again = await until(async () => handed[1]);
+    const fromRestarted: PlacedKoala[] = [];
+    agent(handing(fromRestarted));
+    const again = await until(async () => fromRestarted[0]);
     expect(again.installId).toBe(placed.installId);
     expect(again.registrationCode).toBe(placed.registrationCode);
   });
