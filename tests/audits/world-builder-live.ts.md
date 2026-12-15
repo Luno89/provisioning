@@ -17,7 +17,7 @@
 ## Fix
 
 - The owner dropped the kept-stage design this suite tests (2026-12-14: "snapshots doesn't make sence on a moving target"), so the suite goes with the world builder's stage keeping.
-- The two real faults it found are fixed with red tests on branch `world-builder`, commit 65a118f77, and are taken onto main as their own commits:
+- The two real faults it found are fixed with red tests on branch `world-builder`, commit 65a118f77, and go onto main as their own commits next:
   - Temporal reads its keys from the mounted file;
   - suites start with `node --import tsx`.
 
