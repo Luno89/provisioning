@@ -113,7 +113,7 @@ export default function ChatSurface({
       requestAnimationFrame(scrollToBottomInstant);
     },
   });
-  const { activePack, modelLabel, toolCount, askingKoala, toggleAskingKoala, askKoalaAbout, handleSend, autoMode, switchAutoMode } = composerState;
+  const { activePack, modelLabel, runsOnId, cannotRun, toolCount, askingKoala, toggleAskingKoala, askKoalaAbout, handleSend, autoMode, switchAutoMode } = composerState;
   const chatAttachments = composerState.attachments;
   const openPersonaDrawer = () => setShowPersonaDrawer(true);
 
@@ -397,6 +397,8 @@ export default function ChatSurface({
         isOpen={showModelDrawer}
         onClose={() => setShowModelDrawer(false)}
         selectedModelId={conv.pinnedModelId}
+        runsOnId={runsOnId}
+        cannotRun={cannotRun}
         onSelectModel={conv.setPinnedModelId}
         reach={conv.modelReach}
         onReach={conv.setModelReach}

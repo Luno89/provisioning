@@ -327,6 +327,7 @@ export async function buildActivities(settings: EngineWorkerSettings, dependenci
     workflows: () => workflowStarter,
     binding: conversationBinding(db),
     machines: machineProblem,
+    models,
   });
   builders.service = new WorkspaceBuildService({ runs: runStarter, trees: () => db.projects.getTrees(), hidden: (ownerId: string) => extensions.hidden(ownerId) });
   growers.launcher = createGroveLauncher({

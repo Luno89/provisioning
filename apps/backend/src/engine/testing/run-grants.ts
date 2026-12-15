@@ -24,9 +24,18 @@ export async function grantHeld(grants: RunGrantService, over: { ownerId?: strin
   return grant.id;
 }
 
+export const NO_MACHINE_JOINED = 'no machine is joined in these tests';
+export const NO_MODEL_ADDED = 'no model is added in these tests';
+
+export const reachingNoMachineOrModel = () => ({
+  machines: async (): Promise<string> => NO_MACHINE_JOINED,
+  models: { route: async (): Promise<never> => { throw new Error(NO_MODEL_ADDED); } },
+});
+
 export const runsActingAsTheirOwner = (grants: RunGrantService = grantsHeldInMemory()) => ({
   grants,
   principal: async (ownerId: string): Promise<Principal> => asPerson(ownerId),
+  ...reachingNoMachineOrModel(),
 });
 
 export const hostGrants = (grants: RunGrantService = grantsHeldInMemory()) => ({

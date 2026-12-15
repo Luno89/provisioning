@@ -48,6 +48,7 @@ export function useChatComposer({ conv, binding, channel, externalConvId, jumpTo
     queryFn: () => chatModelOf(conv.selectedAgentSlug, conv.pinnedModelId),
   });
   const runsOnId = runsOn && 'modelId' in runsOn ? runsOn.modelId : undefined;
+  const cannotRun = runsOn && 'problem' in runsOn ? runsOn.problem : undefined;
   const machineLabel = useMachineChoiceLabel(runsOnId);
   const selectedAgent = agents.find((a) => a.slug === conv.selectedAgentSlug);
   const activePack = packOption(selectedAgent);
@@ -112,6 +113,8 @@ export function useChatComposer({ conv, binding, channel, externalConvId, jumpTo
     attachments,
     activePack,
     modelLabel,
+    runsOnId,
+    cannotRun,
     toolCount,
     askingKoala,
     toggleAskingKoala,

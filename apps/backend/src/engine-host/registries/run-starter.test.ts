@@ -2,7 +2,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { createRunStarter, MachineUnavailableError } from './run-starter.js';
 import type { ProcedureRunInput } from '../temporal/contracts.js';
 import { createAgentRegistry } from './registry.js';
-import { grantsHeldInMemory, runsActingAsTheirOwner } from '../../engine/testing/run-grants.js';
+import { grantsHeldInMemory, reachingNoMachineOrModel, runsActingAsTheirOwner } from '../../engine/testing/run-grants.js';
 import { asPerson } from '../../platform/lib/permissions.js';
 
 const turns = () => ({ open: vi.fn(async () => undefined), fail: vi.fn(async () => undefined) });
@@ -147,8 +147,6 @@ describe('a run sent to an agent on the person\'s machine', () => {
     const starter = createRunStarter({ ...runsActingAsTheirOwner(), registry: createAgentRegistry(), workflows: () => ({ start }), machines: async () => 'desk is not connected, so Antigravity cannot answer' });
     await expect(starter.start({ ownerId: 'bo', agentSlug: 'koala', message: 'hi', startedBy: 'person', conversationId: 'c1', modelId: 'machine:d1:antigravity' }))
       .rejects.toThrow(new MachineUnavailableError('desk is not connected, so Antigravity cannot answer'));
-    await expect(createRunStarter({ ...runsActingAsTheirOwner(), registry: createAgentRegistry(), workflows: () => ({ start }) }).start({ ownerId: 'bo', agentSlug: 'koala', message: 'hi', startedBy: 'person', modelId: 'machine:d1:antigravity' }))
-      .rejects.toThrow(MachineUnavailableError);
     expect(runs).toHaveLength(0);
   });
 });
@@ -182,7 +180,7 @@ describe('the grant a run starts with', () => {
     const issued: { projectId?: string | undefined }[] = [];
     const grants = { issue: vi.fn(async (request: { projectId?: string | undefined }) => { issued.push(request); return { id: `g${issued.length}` }; }) };
     const binding = vi.fn(async () => ({ projectId: 'p1', chat: 'the project channel' }));
-    const starter = createRunStarter({ principal: runsActingAsTheirOwner().principal, registry: createAgentRegistry(), workflows: () => ({ start }), turns: turns(), binding, grants: grants as never });
+    const starter = createRunStarter({ ...reachingNoMachineOrModel(), principal: runsActingAsTheirOwner().principal, registry: createAgentRegistry(), workflows: () => ({ start }), turns: turns(), binding, grants: grants as never });
     await starter.start({ ownerId: 'ann', agentSlug: 'koala', message: 'and the other project?', conversationId: 'channel-p1', startedBy: 'person' });
     await starter.start({ ownerId: 'ann', agentSlug: 'koala', message: 'Grow the tree.', projectId: 'p1', startedBy: 'person' });
     expect(issued.map((request) => request.projectId)).toEqual([undefined, 'p1']);
@@ -209,8 +207,8 @@ describe('two processes starting the same run at once', () => {
       tickets.push((options.args[0] as ProcedureRunInput).ticket.grantId);
       return { workflowId: 'run-same' };
     });
-    const first = createRunStarter({ principal: runsActingAsTheirOwner().principal, registry: createAgentRegistry(), workflows: () => ({ start }), grants });
-    const second = createRunStarter({ principal: runsActingAsTheirOwner().principal, registry: createAgentRegistry(), workflows: () => ({ start }), grants });
+    const first = createRunStarter({ ...reachingNoMachineOrModel(), principal: runsActingAsTheirOwner().principal, registry: createAgentRegistry(), workflows: () => ({ start }), grants });
+    const second = createRunStarter({ ...reachingNoMachineOrModel(), principal: runsActingAsTheirOwner().principal, registry: createAgentRegistry(), workflows: () => ({ start }), grants });
 
     const [won, lost] = await Promise.allSettled([
       first.start({ ownerId: 'ann', agentSlug: 'research', message: 'look it up', startedBy: 'person', runId: 'run-same' }),

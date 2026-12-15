@@ -27,7 +27,7 @@ const useDefaultModel = vi.mocked(modelsApi.useDefaultModel);
 const model = (id: string, name: string): ModelProvider =>
   ({ id, name: `OpenRouter · ${name}`, source: 'endpoint', sourceLabel: 'OpenRouter', model: name }) as ModelProvider;
 
-const setup = (selectedModelId: string | null, defaultId: string | null = 'd1') => {
+const setup = (selectedModelId: string | null, defaultId: string | null = 'd1', runsOn: { runsOnId?: string; cannotRun?: string } = { runsOnId: selectedModelId ?? defaultId ?? 'none' }) => {
   const onSelectModel = vi.fn();
   const onClose = vi.fn();
   const onReach = vi.fn();
@@ -39,7 +39,7 @@ const setup = (selectedModelId: string | null, defaultId: string | null = 'd1') 
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={qc}>
-      <ModelConfigDrawer isOpen onClose={onClose} selectedModelId={selectedModelId} onSelectModel={onSelectModel} reach="handoffs" onReach={onReach} />
+      <ModelConfigDrawer isOpen onClose={onClose} selectedModelId={selectedModelId} runsOnId={runsOn.runsOnId} cannotRun={runsOn.cannotRun} onSelectModel={onSelectModel} reach="handoffs" onReach={onReach} />
     </QueryClientProvider>,
   );
   return { onSelectModel, onClose, onReach };
@@ -55,7 +55,7 @@ describe('ModelConfigDrawer', () => {
     const qc = new QueryClient();
     const { container } = render(
       <QueryClientProvider client={qc}>
-        <ModelConfigDrawer isOpen={false} onClose={vi.fn()} selectedModelId={null} onSelectModel={vi.fn()} reach="handoffs" onReach={vi.fn()} />
+        <ModelConfigDrawer isOpen={false} onClose={vi.fn()} selectedModelId={null} runsOnId={undefined} cannotRun={undefined} onSelectModel={vi.fn()} reach="handoffs" onReach={vi.fn()} />
       </QueryClientProvider>,
     );
     expect(container).toBeEmptyDOMElement();
@@ -64,7 +64,7 @@ describe('ModelConfigDrawer', () => {
   it('names the account default as what answers when nothing is pinned', async () => {
     setup(null);
     expect(await screen.findByText('(account default)')).toBeInTheDocument();
-    expect(screen.getByText('[OpenRouter] anthropic/opus')).toBeInTheDocument();
+    expect(await screen.findByText('[OpenRouter] anthropic/opus')).toBeInTheDocument();
   });
 
   it('pins a model and closes', async () => {
@@ -84,9 +84,16 @@ describe('ModelConfigDrawer', () => {
     expect(onSelectModel).toHaveBeenCalledWith(null);
   });
 
-  it('warns when there is no account default to fall back to', async () => {
-    setup(null, null);
-    expect(await screen.findByText(/no account default set/)).toBeInTheDocument();
+  it('names the model the chat\'s agent is routed to when nothing is pinned and the agent has its own', async () => {
+    setup(null, 'd1', { runsOnId: 'm2' });
+    expect(await screen.findByText('[OpenRouter] google/gemini')).toBeInTheDocument();
+    expect(screen.getByText('(the agent\'s own)')).toBeInTheDocument();
+    expect(screen.queryByText('(account default)')).not.toBeInTheDocument();
+  });
+
+  it('says why nothing can run the chat, as the backend says it, when there is no account default to fall back to', async () => {
+    setup(null, null, { cannotRun: 'No models available.' });
+    expect(await screen.findByText('No models available. Pick one below.')).toBeInTheDocument();
   });
 
   it('asks how far a chosen model reaches, the agents it hands work to by default, and changes it on a click', () => {

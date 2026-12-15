@@ -47,9 +47,6 @@ export interface StartRunRequest {
 }
 
 export type ChatModel = { modelId: string } | { problem: string };
-
-export const MODELS_UNKNOWN_HERE = 'This server cannot tell which model a chat runs on.';
-
 export interface StartedRun {
   runId: string;
   agentSlug: string;
@@ -89,8 +86,8 @@ export interface RunStarterOptions {
   newRunId?: (() => string) | undefined;
   binding?: ((ownerId: string, conversationId: string) => Promise<Record<string, string> | undefined>) | undefined;
   continueAfterEvents?: number | undefined;
-  machines?: ((ownerId: string, choice: MachineChoice) => Promise<string | undefined>) | undefined;
-  models?: { route(ownerId: string, modelId?: string | null, endpointId?: string | null): Promise<{ provider: { id: string } }> } | undefined;
+  machines: (ownerId: string, choice: MachineChoice) => Promise<string | undefined>;
+  models: { route(ownerId: string, modelId?: string | null, endpointId?: string | null): Promise<{ provider: { id: string } }> };
   turns?: {
     open(turn: { ownerId: string; conversationId: string; runId: string; message: string; messageId?: string | undefined; asks?: string | undefined; attachments?: MessageAttachment[] | undefined }): Promise<void>;
     fail(turn: { ownerId: string; conversationId: string; runId: string }, why: string): Promise<void>;
@@ -117,7 +114,6 @@ export function createRunStarter(options: RunStarterOptions) {
     async chatModel(ownerId: string, agentSlug: string, modelId?: string | undefined): Promise<ChatModel> {
       const { agent, runnable } = await runnableFor(ownerId, agentSlug, undefined, { modelId, chat: true });
       if (runnable.machine) return { modelId: machineChoiceId(runnable.machine) };
-      if (!options.models) return { problem: MODELS_UNKNOWN_HERE };
       try {
         return { modelId: (await options.models.route(ownerId, modelId, agent.model?.endpointId ?? undefined)).provider.id };
       } catch (err) {
@@ -134,7 +130,6 @@ export function createRunStarter(options: RunStarterOptions) {
         chat: Boolean(request.conversationId),
       });
       if (runnable.machine) {
-        if (!options.machines) throw new MachineUnavailableError('this server cannot reach people\'s machines');
         const problem = await options.machines(request.ownerId, runnable.machine);
         if (problem) throw new MachineUnavailableError(problem);
       }
