@@ -1,5 +1,5 @@
-import { render, screen } from '@testing-library/react';
-import { describe, it, expect } from 'vitest';
+import { act, render, screen } from '@testing-library/react';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 import { AnsiText } from './AnsiText';
 
 describe('AnsiText Component', () => {
@@ -48,4 +48,19 @@ describe('AnsiText Component', () => {
     expect(screen.getByText(/Synthesizing/i)).toBeInTheDocument();
     expect(screen.queryByText(/Starting/i)).not.toBeInTheDocument();
   });
+
+  it('turns the spinner of a step still running to its next frame as time passes, and stops turning it once the log is gone', () => {
+    vi.useFakeTimers();
+    const { container, unmount } = render(<AnsiText text={'⠋ Synthesizing'} />);
+    const frame = (): string | null | undefined => container.querySelector('span.text-amber-400')?.textContent;
+    expect(frame()).toBe('⠋');
+    act(() => { vi.advanceTimersByTime(80); });
+    expect(frame()).toBe('⠙');
+    act(() => { vi.advanceTimersByTime(160); });
+    expect(frame()).toBe('⠸');
+    unmount();
+    expect(vi.getTimerCount()).toBe(0);
+  });
 });
+
+afterEach(() => { vi.useRealTimers(); });
