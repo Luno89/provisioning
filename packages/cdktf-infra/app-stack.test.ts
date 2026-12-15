@@ -15,6 +15,8 @@ const stackFor = (env: Record<string, string>): Synthesised => {
 
 afterEach(() => { vi.unstubAllEnvs(); });
 
+const ODOO_PASSWORDS = { ODOO_DB_PASSWORD: "pg-generated", ODOO_ADMIN_PASSWORD: "admin-generated" };
+
 describe("an app's stack", () => {
   it("reaches its cluster through the kubeconfig it is given, and holds nothing else when it is synthesised to destroy", () => {
     const destroy = stackFor({ APP_TYPE: "odoo", APP_STACK_PURPOSE: "destroy" });
@@ -23,8 +25,17 @@ describe("an app's stack", () => {
     expect(destroy.resource ?? {}).toEqual({});
   });
 
+  it("gives Odoo the passwords its deploy generated, and stops naming the one it was not given", () => {
+    const odoo = stackFor({ APP_TYPE: "odoo", DEPLOYMENT_NAME: "shop", ...ODOO_PASSWORDS }) as Synthesised & { resource: { kubernetes_secret: Record<string, { metadata: { name: string }; data: Record<string, string> }> } };
+    expect(Object.values(odoo.resource.kubernetes_secret).find((secret) => secret.metadata.name === "odoo-credentials")?.data).toEqual({ "postgres-password": "pg-generated", "admin-password": "admin-generated" });
+    vi.unstubAllEnvs();
+    expect(() => stackFor({ APP_TYPE: "odoo", DEPLOYMENT_NAME: "shop", ODOO_ADMIN_PASSWORD: "admin-generated" })).toThrow("ODOO_DB_PASSWORD");
+    vi.unstubAllEnvs();
+    expect(() => stackFor({ APP_TYPE: "odoo", DEPLOYMENT_NAME: "shop", ODOO_DB_PASSWORD: "pg-generated" })).toThrow("ODOO_ADMIN_PASSWORD");
+  });
+
   it("puts Odoo, on its pinned images, in the namespace named for its deployment", () => {
-    const odoo = stackFor({ APP_TYPE: "odoo", DEPLOYMENT_NAME: "shop" });
+    const odoo = stackFor({ APP_TYPE: "odoo", DEPLOYMENT_NAME: "shop", ...ODOO_PASSWORDS });
     expect(Object.values(odoo.resource?.kubernetes_namespace ?? {}).map((namespace) => namespace.metadata?.name)).toEqual(["shop"]);
     const text = JSON.stringify(odoo);
     expect(text).toContain(ODOO_IMAGE);

@@ -34,7 +34,7 @@ function synth(env: Record<string, string>): { status: number | null; said: stri
 describe("the app stack deploys each app type one way", () => {
   it("deploys Odoo only through its own construct, on its pinned images, whatever strategy is asked", () => {
     for (const strategy of ["native", "helm"]) {
-      const odoo = synth({ APP_TYPE: "odoo", DEPLOYMENT_STRATEGY: strategy });
+      const odoo = synth({ APP_TYPE: "odoo", DEPLOYMENT_STRATEGY: strategy, ODOO_DB_PASSWORD: "pg-generated", ODOO_ADMIN_PASSWORD: "admin-generated" });
       expect(odoo.status, odoo.said).toBe(0);
       expect(odoo.stack).toContain(ODOO_IMAGE);
       expect(odoo.stack).toContain(ODOO_DB_IMAGE);

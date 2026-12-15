@@ -3,7 +3,6 @@ import type { Server as SocketServer } from 'socket.io';
 import { asyncRoute, at, authorize, routeId, signedInUser, type AskWaiting, type Database, type DeploymentMetadata, listAt, principalFrom } from '../../platform/index.js';
 import { APP_SETTINGS_SCHEMAS, NO_WEB_UI_APP_TYPES } from '../lib/app-schemas.js';
 import { appSsoOf } from '../lib/app-sso.js';
-import { deployRequestFrom } from '../lib/app-namespace.js';
 import { withoutDeploymentSecrets } from '../lib/deployment-secrets.js';
 import { validateAppSettings } from '../lib/app-settings-schema.js';
 import { resourcePlanOf } from '../services/resource-plan.js';
@@ -54,14 +53,13 @@ export function deploymentsRouter(deps: DeploymentsRouterDeps): Router {
 
   router.post('/', asyncRoute(async (req, res) => {
     const user = signedInUser(req);
-    const asked = deployRequestFrom(req.body);
-    if ('problem' in asked) return res.status(400).json({ error: asked.problem });
-    const targetCluster = await clusterService.getById(String(asked.request.clusterId ?? ''), principalFrom(req), 'deploy-to');
+    const asked: Record<string, unknown> = typeof req.body === 'object' && req.body !== null ? req.body as Record<string, unknown> : {};
+    const targetCluster = await clusterService.getById(String(asked.clusterId ?? ''), principalFrom(req), 'deploy-to');
     if (!targetCluster) return res.status(404).json({ error: 'Cluster not found' });
-    const info = await temporalBridge.deployApp(asked.request, user?.id);
+    const info = await temporalBridge.deployApp(asked, user?.id);
     res.status(202).json({
       message: info.waiting ? 'Deployment asked for; it starts when Temporal answers' : 'Deployment started',
-      deploymentName: asked.request.name,
+      deploymentName: asked.name,
       id: info.resourceId,
       workflowId: info.id,
       ...stateOf(info),
@@ -112,7 +110,12 @@ export function deploymentsRouter(deps: DeploymentsRouterDeps): Router {
     if (!signIns) return res.status(404).json({ error: 'Deployment not found' });
     return res.set('Cache-Control', 'no-store').json({ signIns });
   }));
-  router.get('/:id/helm', asyncRoute(async (req, res) => res.json({ content: await appService.getHelmStatus(routeId(req), signedInUser(req).id) })));
+  router.post('/:id/sign-in/again', asyncRoute(async (req, res) => {
+    const dep = await runnable(req, res);
+    if (!dep) return undefined;
+    return res.status(202).json(await appExposureService.signInAgain(dep.id));
+  }));
+  router.get('/:id/helm',asyncRoute(async (req, res) => res.json({ content: await appService.getHelmStatus(routeId(req), signedInUser(req).id) })));
   router.get('/:id/diagnostics', asyncRoute(async (req, res) => res.json({ content: await appService.getDiagnostics(routeId(req), signedInUser(req).id) })));
   router.get('/:id/pods', asyncRoute(async (req, res) => {
     try { res.json(await appService.listPods(routeId(req), signedInUser(req).id)); } catch { res.status(500).json({ error: 'Failed to list pods' }); }

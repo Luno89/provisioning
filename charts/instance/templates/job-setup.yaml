@@ -20,9 +20,6 @@ spec:
       labels: {{- include "instance.labels" $ | nindent 8 }}
     spec:
       serviceAccountName: {{ $name }}
-      {{- with $.Values.hostAliases }}
-      hostAliases: {{- toYaml . | nindent 8 }}
-      {{- end }}
       restartPolicy: Never
       initContainers:
         {{- include "instance.setupWaits" (dict "root" $ "step" $step "after" $after) | nindent 8 }}

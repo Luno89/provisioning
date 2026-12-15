@@ -129,7 +129,7 @@ resources:
     requests:
       memory: 16Mi
 
-hostAliases: []
+clusterHosts: []
 
 dev:
   source: ""

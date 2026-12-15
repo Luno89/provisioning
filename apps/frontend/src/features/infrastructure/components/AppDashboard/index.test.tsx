@@ -208,8 +208,13 @@ describe('an app\'s sign-in', () => {
     expect(vi.mocked(deploymentsApi.getAppSignIn)).toHaveBeenCalledWith('h1');
   });
 
-  it('is not offered for an app with no sign-in Koala made', () => {
+  it('is offered for Odoo, whose administrator password Koala made', () => {
     setup();
+    expect(screen.getByText('Show sign-in')).toBeDefined();
+  });
+
+  it('is not offered for an app with no sign-in Koala made', () => {
+    setup(deployment({ id: 'w1', name: 'blog', appType: 'wordpress' }));
     expect(screen.queryByText('Show sign-in')).toBeNull();
   });
 });

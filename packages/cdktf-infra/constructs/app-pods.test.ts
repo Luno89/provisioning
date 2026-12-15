@@ -75,7 +75,7 @@ const apps: [string, (scope: Construct) => unknown][] = [
     ["MinIO", (scope) => new MinioNativeApp(scope, "app", {})],
     ["Navidrome", (scope) => new NavidromeNativeApp(scope, "app", {})],
     ["Nextcloud", (scope) => new NextcloudNativeApp(scope, "app", {})],
-    ["Odoo", (scope) => new OdooNativeApp(scope, "app", {})],
+    ["Odoo", (scope) => new OdooNativeApp(scope, "app", { dbPassword: "pg", adminPassword: "admin" })],
     ["Open WebUI", (scope) => new OpenWebUiApp(scope, "app", {})],
     ["Palworld", (scope) => new PalworldApp(scope, "app", {})],
     ["Papra", (scope) => new PapraNativeApp(scope, "app", {})],

@@ -12,7 +12,7 @@ import { executeResizeDiskWorkflow } from '../../workflows/ResizeDiskWorkflow.js
 import { executeSyncConfigWorkflow } from '../../workflows/SyncConfigWorkflow.js';
 import { AppBusy, appJobId, askOf, jobUnderway, neverStarted, refusedWork, startedRecord, waitingOn, withoutAsk } from '../lib/app-jobs.js';
 import type { HandOver } from '../lib/cluster-places.js';
-import { appJobArgs, type JobPlace } from './app-job-args.js';
+import { appJobArgs, withSettingDefaults, type JobPlace } from './app-job-args.js';
 
 const WORKFLOWS = {
   'app-deploy': executeDeployAppWorkflow,
@@ -79,12 +79,13 @@ export class AppJobs {
     if (holding && action !== 'app-destroy') throw new AppBusy(dep.name, holding.action);
     const underway = jobUnderway(dep);
     if (underway) throw new AppBusy(dep.name, underway);
-    const ask = askOf(dep, action, { at: this.now().toISOString(), logPath: this.logPathFor(action), newStorage: given.newStorage });
-    const args = appJobArgs(dep, ask, await this.placeOf(dep, given.handed).catch((err: unknown) => {
+    const filled = action === 'app-deploy' || action === 'app-sync-config' ? withSettingDefaults(dep) : dep;
+    const ask = askOf(filled, action, { at: this.now().toISOString(), logPath: this.logPathFor(action), newStorage: given.newStorage });
+    const args = appJobArgs(filled, ask, await this.placeOf(filled, given.handed).catch((err: unknown) => {
       throw err instanceof PlaceUnread ? thrownFor(this.deps.dependencies, err.dependency, err.cause) : err;
     }));
     return this.holding(dep.id, action, async () => {
-      const asked: DeploymentMetadata = { ...dep, asked: ask };
+      const asked: DeploymentMetadata = { ...filled, asked: ask };
       await this.deps.db.infrastructure.saveDeployment(asked);
       this.deps.told(dep.ownerId);
       return this.launch(asked, ask, args);

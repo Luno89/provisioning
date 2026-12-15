@@ -7,7 +7,8 @@ import express from 'express';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { portToHandOn } from '@koala/engine-core/testing/ports';
 import { localCommands, waiting, untilFound } from '@koala/provision';
-import { containerProvider, throwawayLabel, type ContainerContext, type ContainerProvider } from '@koala/provision/testing';
+import { containerProvider, containersOn, throwawayLabel, type ContainerContext, type ContainerProvider } from '@koala/provision/testing';
+import { ODOO_ADMIN_PASSWORD_ENV, ODOO_DATABASE_SETUP, ODOO_FILESTORE, ODOO_FORMER_DB_PASSWORD } from 'cdktf-infra/odoo-database';
 import { generateKey, type DeploymentMetadata } from '../../platform/index.js';
 import { ODOO_20_VARS } from '../../projects/lib/project-templates.js';
 import { memoryDatabase } from '../../platform/testing/memory-database.js';
@@ -42,6 +43,11 @@ let pgContainer: ContainerProvider | undefined;
 let odooContainer: ContainerProvider | undefined;
 let pgContainerName = '';
 let odooContainerName = '';
+let filestoreVolume = '';
+let databaseStepsSaid: string[] = [];
+let databaseStepRefused = '';
+const DB_PASSWORD = `pg-${randomUUID()}`;
+const ADMIN_PASSWORD = `admin-${randomUUID()}`;
 let setupCommand: readonly string[] = [];
 let clientSecret = '';
 
@@ -74,6 +80,7 @@ beforeAll(async () => {
   odooPort = await portToHandOn();
   pgContainerName = `koala-odoo-pg-${suffix}`;
   odooContainerName = `koala-odoo-web-${suffix}`;
+  filestoreVolume = `koala-odoo-filestore-${suffix}`;
 
   const db = memoryDatabase();
   await db.accounts.saveUser(OWNER);
@@ -162,7 +169,8 @@ beforeAll(async () => {
     [
       '--network', 'host',
       '-e', 'POSTGRES_USER=odoo',
-      '-e', 'POSTGRES_PASSWORD=odoo_proof_pass',
+      '-e', `POSTGRES_PASSWORD=${ODOO_FORMER_DB_PASSWORD}`,
+      '-e', 'POSTGRES_INITDB_ARGS=--auth-host=scram-sha-256',
       '-e', 'POSTGRES_DB=postgres',
     ],
     ['-p', String(pgPort)],
@@ -182,7 +190,7 @@ beforeAll(async () => {
     '-e', 'PGHOST=127.0.0.1',
     '-e', `PGPORT=${pgPort}`,
     '-e', 'PGUSER=odoo',
-    '-e', 'PGPASSWORD=odoo_proof_pass',
+    '-e', `PGPASSWORD=${DB_PASSWORD}`,
     '-e', 'PGDATABASE=odoo',
   ];
   for (const entry of bundle.env) {
@@ -190,11 +198,24 @@ beforeAll(async () => {
     envArgs.push('-e', `${entry.name}=${value}`);
   }
 
+  await execFileAsync('docker', ['volume', 'create', ...throwawayLabel(), filestoreVolume]);
+  const [shell, ...script] = ODOO_DATABASE_SETUP;
+  const databaseStep = (pgPassword: string) => ['--network', 'host', ...envArgs, '-e', `PGPASSWORD=${pgPassword}`, '-e', `${ODOO_ADMIN_PASSWORD_ENV}=${ADMIN_PASSWORD}`,
+    '-v', `${filestoreVolume}:${ODOO_FILESTORE}`, '--entrypoint', shell!, ODOO_IMAGE, ...script];
+  databaseStepsSaid.push(await containersOn(ctx.commands).runToEnd(databaseStep(DB_PASSWORD)));
+  databaseStepsSaid.push(await containersOn(ctx.commands).runToEnd(databaseStep(DB_PASSWORD)));
+  const refusal: string[] = [];
+  databaseStepRefused = await containersOn(ctx.commands, { line: (line) => { refusal.push(line); } }).runToEnd(databaseStep('neither-this-deploys-nor-the-former')).then(
+    (said) => `it ran: ${said}`,
+    () => refusal.join('\n'),
+  );
+
   odooContainer = containerOf(
     odooContainerName,
     ODOO_IMAGE,
     [
       '--network', 'host',
+      '-v', `${filestoreVolume}:${ODOO_FILESTORE}`,
       ...envArgs,
     ],
     [
@@ -216,19 +237,46 @@ beforeAll(async () => {
       return waiting('Odoo HTTP port not listening yet');
     }
   }, () => odooContainer!.ended(ctx, quiet));
-
-  await execFileAsync('docker', ['exec', odooContainerName, ...setupCommand]);
-  await execFileAsync('docker', ['exec', odooContainerName, ...setupCommand]);
 }, 240_000);
 
 afterAll(async () => {
   if (odooContainer?.remove) await odooContainer.remove(ctx, quiet);
+  if (filestoreVolume) await execFileAsync('docker', ['volume', 'rm', filestoreVolume]).catch((err: Error) => { if (!/no such volume/i.test(err.message)) throw err; });
   if (pgContainer?.remove) await pgContainer.remove(ctx, quiet);
   if (rootServer) await new Promise<void>((done) => rootServer!.close(() => done()));
 }, 60_000);
 
 describe('real Odoo 20 container signing in through real RootProvider (PKCE S256 + RS256)', () => {
+  it('serves its own sign-in page from the database its setup step made, before and without Koala\'s sign-in, and the step run again leaves that database as it is', async () => {
+    expect(databaseStepsSaid[1]).toContain('Odoo\'s database odoo is already set up');
+    const login = await fetch(`http://odoo.localhost:${odooPort}/web/login`, { redirect: 'manual' });
+    expect(login.status, `Odoo answered /web/login with ${login.status} to ${login.headers.get('location') ?? ''}`).toBe(200);
+    expect(await login.text()).toContain('name="login"');
+    const selector = await fetch(`http://odoo.localhost:${odooPort}/web`, { redirect: 'manual' });
+    expect(selector.headers.get('location') ?? '').not.toContain('/web/database/selector');
+  }, 60_000);
+
+  it('moves a Postgres made on the fixed password Koala used before onto the deploy\'s own, gives the administrator the deploy\'s password, and refuses a password that is neither', async () => {
+    expect(databaseStepsSaid[0]).toContain('Moved Postgres off the fixed password Koala used before onto this deploy\'s own');
+    expect(databaseStepsSaid[0]).toContain('Set Odoo\'s administrator password to this deploy\'s own');
+    expect(databaseStepsSaid[1]).not.toContain('Moved Postgres');
+    expect(databaseStepsSaid[1]).not.toContain('Set Odoo\'s administrator password');
+    expect(databaseStepRefused).toContain('Postgres refuses both this deploy\'s password and the fixed one Koala used before');
+    const signIn = async (password: string) => {
+      const res = await fetch(`http://odoo.localhost:${odooPort}/web/session/authenticate`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ jsonrpc: '2.0', method: 'call', params: { db: 'odoo', login: 'admin', password } }),
+      });
+      return await res.json() as { result?: { uid?: number }; error?: unknown };
+    };
+    expect((await signIn(ADMIN_PASSWORD)).result?.uid).toBe(2);
+    expect((await signIn('admin')).result?.uid).toBeUndefined();
+  }, 60_000);
+
   it('auto-redirects /web/login to root with PKCE S256, completes code exchange + RS256 JWKS verification, lands as admin, and keeps client secret out of Postgres', async () => {
+    await execFileAsync('docker', ['exec', odooContainerName, ...setupCommand]);
+    await execFileAsync('docker', ['exec', odooContainerName, ...setupCommand]);
     const odooJar = cookieJar();
     const rootJar = cookieJar();
     const odooBase = `http://odoo.localhost:${odooPort}`;
@@ -312,7 +360,7 @@ describe('real Odoo 20 container signing in through real RootProvider (PKCE S256
     expect(sessionBody.result?.is_system).toBe(true);
 
     const { stdout: dbDump } = await execFileAsync('docker', [
-      'exec', pgContainerName, 'psql', '-h', '127.0.0.1', '-p', String(pgPort), '-U', 'odoo', '-d', 'odoo',
+      'exec', '-e', `PGPASSWORD=${DB_PASSWORD}`, pgContainerName, 'psql', '-h', '127.0.0.1', '-p', String(pgPort), '-U', 'odoo', '-d', 'odoo',
       '-tAc', 'SELECT row_to_json(auth_oauth_provider) FROM auth_oauth_provider',
     ]);
     expect(dbDump).toContain('Koala');

@@ -10,6 +10,7 @@ describe('an app\'s sign-in', () => {
     expect(appSignIns(dep({ appType: 'nextcloud', nextcloudAdminPassword: 'n' }))).toEqual([{ describe: 'Nextcloud\'s admin', login: 'admin', password: 'n' }]);
     expect(appSignIns(dep({ appType: 'minio', minioRootPassword: 'm' }))).toEqual([{ describe: 'MinIO\'s console, as its root user', login: 'koala', password: 'm' }]);
     expect(appSignIns(dep({ appType: 'minio', minioRootUser: 'root', minioRootPassword: 'm' }))[0]?.login).toBe('root');
+    expect(appSignIns(dep({ appType: 'odoo', odooAdminPassword: 'o', odooDbPassword: 'never-shown' }))).toEqual([{ describe: 'Odoo\'s own administrator password: log in as admin, or as your email once Koala\'s sign-in is set up', password: 'o' }]);
   });
 
   it('reads Palworld\'s from the Secret its deploy made, saying what each is for', () => {
@@ -25,6 +26,6 @@ describe('an app\'s sign-in', () => {
   it('is nothing for an app with no sign-in, or one whose password was never made', () => {
     expect(appSignIns(dep({ appType: 'odoo' }))).toEqual([]);
     expect(appSignIns(dep({ appType: 'hermes' }))).toEqual([]);
-    expect(['hermes', 'nextcloud', 'minio', 'palworld', 'odoo'].map(signsIn)).toEqual([true, true, true, true, false]);
+    expect(['hermes', 'nextcloud', 'minio', 'palworld', 'odoo', 'wordpress'].map(signsIn)).toEqual([true, true, true, true, true, false]);
   });
 });

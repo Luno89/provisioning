@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { Check, Copy, Globe, KeyRound, Loader2, Lock, Plus, ShieldCheck, Trash2, X } from 'lucide-react'
+import { Check, Copy, Globe, KeyRound, Loader2, Lock, Plus, RotateCw, ShieldCheck, Trash2, X } from 'lucide-react'
 import { errorMessage } from '../../../../api/client'
 import { useCopy, type CopyState } from '../../../../shared/lib/use-copy'
 import {
@@ -8,6 +8,7 @@ import {
   deploymentKeys,
   revokeAppOAuthClient,
   setPublicAccess,
+  setSignInUpAgain,
   useAppOAuthClients,
   type CreatedAppOAuthClient,
   type PublicAccess,
@@ -74,11 +75,23 @@ export function AppAccessPanel({ deployment }: AppAccessPanelProps) {
     },
   })
 
+  const signInAgain = useMutation({
+    mutationFn: () => setSignInUpAgain(deployment.id),
+    onSuccess: () => {
+      setProblem(null)
+      void queryClient.invalidateQueries({ queryKey: deploymentKeys.list() })
+    },
+    onError: (err: unknown) => {
+      setProblem(`Could not set sign-in up again: ${errorMessage(err)}`)
+    },
+  })
+
   if (!isExposed) return null
 
   const sso = oauthQuery.data?.sso
   const clients = oauthQuery.data?.clients ?? []
   const supported = oauthQuery.data?.supported === true
+  const automatic = sso?.automatic === true
 
   return (
     <div className="pt-4 border-t border-slate-800/80 flex flex-col gap-5">
@@ -141,11 +154,30 @@ export function AppAccessPanel({ deployment }: AppAccessPanelProps) {
             <div>
               <div className="font-semibold text-slate-200">{sso.label}</div>
               <div className="text-slate-400">{sso.description}</div>
+              {deployment.signInStatus === 'running' && (
+                <div className="text-blue-300 mt-1 flex items-center gap-1.5">
+                  <Loader2 size={12} className="animate-spin" />
+                  <span>Koala is setting sign-in up in this app.</span>
+                </div>
+              )}
               {deployment.signInStatus === 'applied' && (
-                <div className="text-emerald-400 mt-1">Sign-in applied.</div>
+                <div className="text-emerald-400 mt-1">Sign-in is set up.</div>
               )}
               {deployment.signInStatus === 'failed' && (
-                <div className="text-red-400 mt-1">Sign-in setup failed: {deployment.signInReason}</div>
+                <div className="mt-1 flex flex-col items-start gap-2">
+                  <div className="text-red-400">Sign-in setup failed: {deployment.signInReason}</div>
+                  {automatic && (
+                    <button
+                      type="button"
+                      disabled={signInAgain.isPending}
+                      onClick={() => signInAgain.mutate()}
+                      className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-[11px] font-bold flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
+                    >
+                      {signInAgain.isPending ? <Loader2 size={12} className="animate-spin" /> : <RotateCw size={12} />}
+                      Set it up again
+                    </button>
+                  )}
+                </div>
               )}
               {deployment.signInStatus === 'waiting' && (
                 <div className="text-amber-300 mt-1">Sign-in waits: {deployment.signInReason}</div>
@@ -166,7 +198,7 @@ export function AppAccessPanel({ deployment }: AppAccessPanelProps) {
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-1.5 text-[10px] font-black text-slate-500 uppercase tracking-widest">
               <KeyRound size={12} className="text-blue-400" />
-              API OAuth Clients
+              <span className="normal-case tracking-normal">API access for scripts</span>
             </div>
             {oauthQuery.data?.resource && (
               <span className="text-[10px] font-mono text-slate-500 truncate max-w-xs" title={oauthQuery.data.resource}>
@@ -175,7 +207,7 @@ export function AppAccessPanel({ deployment }: AppAccessPanelProps) {
             )}
           </div>
           <p className="text-xs text-slate-400 leading-relaxed">
-            Create an OAuth client to obtain short-lived Bearer JWTs scoped strictly to this app for scripts, webhooks, or API callers.
+            An OAuth client gives scripts, webhooks and other API callers short-lived Bearer tokens scoped to this app. They do not sign people in.
           </p>
 
           <form

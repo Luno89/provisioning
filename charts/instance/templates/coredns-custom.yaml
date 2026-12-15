@@ -1,0 +1,19 @@
+{{- with .Values.clusterHosts }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: coredns-custom
+  namespace: kube-system
+  labels: {{- include "instance.labels" $ | nindent 4 }}
+data:
+  koala-hosts.server: |
+    {{ range $entry := . }}{{ range $entry.hostnames }}{{ . }}:53 {{ end }}{{ end }}{
+      hosts {
+    {{- range $entry := . }}
+    {{- range $entry.hostnames }}
+        {{ $entry.ip }} {{ . }}
+    {{- end }}
+    {{- end }}
+      }
+    }
+{{- end }}

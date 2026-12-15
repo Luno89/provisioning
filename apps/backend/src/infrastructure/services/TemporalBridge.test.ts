@@ -836,6 +836,17 @@ describe('the work the bridge starts on an app\'s cluster is handed how to reach
     expect((await db.infrastructure.getDeployments()).find((one) => one.id === deal.resourceId)).toMatchObject({ name: 'blog', ownerId: 'u1', temporalWorkflowId: deal.id });
   });
 
+  it('holds every deploy, the wizard\'s and Koala\'s agent\'s alike, to one request: never a project\'s app, a host folder for a cache, or a namespace or id of its own', async () => {
+    const { ready, workflow, db } = starting();
+    await expect(ready().deployApp({ name: 'shop', clusterId: 'machine-desk', appType: 'odoo-project' }, 'u1')).rejects.toMatchObject({ status: 400, message: 'a odoo-project app is made by Koala from its project, never deployed by hand' });
+    await expect(ready().deployApp({ name: 'llm', clusterId: 'machine-desk', appType: 'vllm', vllmCachePvc: '/etc' }, 'u1')).rejects.toMatchObject({ status: 400, message: matching(/folder name/) });
+    expect(workflow.start).not.toHaveBeenCalled();
+    const deal = await ready().deployApp({ name: 'erp', clusterId: 'machine-desk', appType: 'odoo', namespace: 'gitea', id: 'someone-elses' }, 'u1');
+    const made = (await db.infrastructure.getDeployments()).find((one) => one.id === deal.resourceId);
+    expect(deal.resourceId).not.toBe('someone-elses');
+    expect(made?.namespace).not.toBe('gitea');
+  });
+
   it('hands a disk resize and a settings sync the machine to start, as a deploy and a removal are, so a machine stopped until something runs on it is started for them', async () => {
     const { db, ready, workflow, access } = starting();
     await db.infrastructure.saveDeploymentInfo(app);

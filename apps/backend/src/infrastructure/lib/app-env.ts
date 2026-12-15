@@ -77,6 +77,14 @@ export function resolveNextcloudDefaults(dep: DeploymentMetadata): DeploymentMet
   });
 }
 
+export function resolveOdooDefaults(dep: DeploymentMetadata): DeploymentMetadata {
+  if (dep.appType !== 'odoo') return dep;
+  return Object.assign({}, dep, {
+    odooDbPassword: dep.odooDbPassword || randomBytes(24).toString('hex'),
+    odooAdminPassword: dep.odooAdminPassword || randomBytes(24).toString('hex'),
+  });
+}
+
 export function resolveHermesDefaults(dep: DeploymentMetadata): DeploymentMetadata {
   if (dep.appType !== 'hermes') return dep;
   return Object.assign({}, dep, {
@@ -174,6 +182,8 @@ export function buildAppEnv(a: AppEnvArgs): Record<string, string> {
     NEXTCLOUD_ADMIN_PASSWORD: a.nextcloudAdminPassword || '',
     NEXTCLOUD_DB_PASSWORD: a.nextcloudDbPassword || '',
     NEXTCLOUD_DB_ROOT_PASSWORD: a.nextcloudDbRootPassword || '',
+    ODOO_DB_PASSWORD: a.odooDbPassword || '',
+    ODOO_ADMIN_PASSWORD: a.odooAdminPassword || '',
     HERMES_DASHBOARD_PASSWORD: a.hermesDashboardPassword || '',
     MINIO_STORAGE: a.minioStorage || '',
     VERDACCIO_UPSTREAM: a.verdaccioUpstream || '',

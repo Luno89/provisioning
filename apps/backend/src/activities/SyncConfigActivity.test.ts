@@ -35,7 +35,7 @@ const EVERY_SETTING = {
   tabbyCpuLimit: '6', tabbyExtraEnv: 'A=1',
   searxngSecretKey: 'searxng-key', searxngEngines: 'duckduckgo', crawl4aiApiToken: 'crawl-token', crawl4aiMemoryLimit: '3Gi', crawl4aiShmSize: '1Gi',
   minioRootUser: 'minio-user', minioRootPassword: 'minio-password', nextcloudAdminPassword: 'nc-admin', nextcloudDbPassword: 'nc-db',
-  nextcloudDbRootPassword: 'nc-root', hermesDashboardPassword: 'hermes-password', minioStorage: '30Gi',
+  nextcloudDbRootPassword: 'nc-root', odooDbPassword: 'odoo-db', odooAdminPassword: 'odoo-admin', hermesDashboardPassword: 'hermes-password', minioStorage: '30Gi',
   verdaccioUpstream: 'https://registry.npmjs.org/', verdaccioStorage: '9Gi',
   gitappEnv: 'GITHUB_TOKEN=abc', webuiEnableWebSearch: false, webuiWebSearchEngine: 'brave', webuiWebSearchApiKey: 'brave-key',
   appSettings: { theme: 'dark' },

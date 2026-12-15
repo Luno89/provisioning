@@ -82,6 +82,8 @@ export interface AppSettings extends RequestedAppSettings {
   nextcloudAdminPassword?: string;
   nextcloudDbPassword?: string;
   nextcloudDbRootPassword?: string;
+  odooDbPassword?: string;
+  odooAdminPassword?: string;
   hermesDashboardPassword?: string;
   verdaccioUpstream?: string;
   verdaccioStorage?: string;
@@ -164,7 +166,7 @@ export interface DeploymentMetadata extends AppSettings {
   ssoMode?: 'oidc' | 'app-own' | 'edge-only';
   ssoClientId?: string;
   ssoClientSecret?: string;
-  signInStatus?: 'applied' | 'failed' | 'waiting';
+  signInStatus?: 'running' | 'applied' | 'failed' | 'waiting';
   signInReason?: string;
   signInAppliedAt?: string;
   lastLogPath?: string;

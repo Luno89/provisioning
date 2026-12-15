@@ -67,6 +67,7 @@ export async function ApplyAppSignInActivity(
     return;
   }
   const reach = handedReach(args);
+  if (args.deploymentRecordId) await signIn.recordApplied(args.deploymentRecordId, { status: 'running' });
   try {
     await signIn.applyAfterReady(args.bundle, async (container, command) => {
       const raw = await steps.access.kubectl(reach, ['get', 'pods', '-n', args.namespace, '-o', 'json']);
