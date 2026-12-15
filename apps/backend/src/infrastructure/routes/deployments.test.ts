@@ -164,9 +164,15 @@ describe('planning a deploy', () => {
     expect(answer.data).toEqual({ context: fit });
   });
 
-  it('plans nothing for a request it refuses, or a cluster the person may not deploy to', async () => {
+  it('plans nothing for a request the one deploy check refuses, saying its words', async () => {
+    const { clusterService, temporalBridge, call } = setup();
+    clusterService.getById.mockResolvedValue({ id: 'c1' } as ClusterMetadata);
+    temporalBridge.planDeploy.calledWith(matches<Record<string, unknown>>((request) => request.appType === 'gitapp'), PERSON.id).mockRejectedValue(new DeployRequestProblem('a gitapp app is made by Koala from its project, never deployed by hand'));
+    expect(await call('/plan', 'POST', { ...asked, appType: 'gitapp' })).toMatchObject({ status: 400, data: { error: 'a gitapp app is made by Koala from its project, never deployed by hand' } });
+  });
+
+  it('plans nothing on a cluster the person may not deploy to', async () => {
     const { temporalBridge, call } = setup();
-    expect(await call('/plan', 'POST', { ...asked, appType: 'gitapp' })).toMatchObject({ status: 400 });
     expect(await call('/plan', 'POST', asked)).toMatchObject({ status: 404, data: { error: 'Cluster not found' } });
     expect(temporalBridge.planDeploy).not.toHaveBeenCalled();
   });

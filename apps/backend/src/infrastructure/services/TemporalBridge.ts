@@ -641,8 +641,10 @@ export class TemporalBridge {
     return { id: workflowId, resourceId: deployment.id, event: 'app-deploy', ...(waiting ? { waiting } : {}) }
   }
 
-  planDeploy(config: Record<string, unknown>, userId: string): Promise<DeployPlan> {
-    return planAppDeploy(this.appDeployDeps(), deployRequestOf(config), userId)
+  async planDeploy(config: Record<string, unknown>, userId: string): Promise<DeployPlan> {
+    const asked = deployRequestFrom(config)
+    if ('problem' in asked) throw new DeployRequestProblem(asked.problem)
+    return planAppDeploy(this.appDeployDeps(), deployRequestOf(asked.request), userId)
   }
 
   appDeployDeps(): AppDeployDeps {

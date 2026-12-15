@@ -836,6 +836,12 @@ describe('the work the bridge starts on an app\'s cluster is handed how to reach
     expect((await db.infrastructure.getDeployments()).find((one) => one.id === deal.resourceId)).toMatchObject({ name: 'blog', ownerId: 'u1', temporalWorkflowId: deal.id });
   });
 
+  it('plans a deploy only for a request the same check lets through', async () => {
+    const { ready } = starting();
+    await expect(ready().planDeploy({ name: 'shop', clusterId: 'machine-desk', appType: 'odoo-project' }, 'u1')).rejects.toMatchObject({ status: 400, message: 'a odoo-project app is made by Koala from its project, never deployed by hand' });
+    await expect(ready().planDeploy({ name: 'llm', clusterId: 'machine-desk', appType: 'vllm', vllmCachePvc: '/etc' }, 'u1')).rejects.toMatchObject({ status: 400, message: matching(/folder name/) });
+  });
+
   it('holds every deploy, the wizard\'s and Koala\'s agent\'s alike, to one request: never a project\'s app, a host folder for a cache, or a namespace or id of its own', async () => {
     const { ready, workflow, db } = starting();
     await expect(ready().deployApp({ name: 'shop', clusterId: 'machine-desk', appType: 'odoo-project' }, 'u1')).rejects.toMatchObject({ status: 400, message: 'a odoo-project app is made by Koala from its project, never deployed by hand' });

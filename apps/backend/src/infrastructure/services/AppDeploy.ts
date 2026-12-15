@@ -144,10 +144,10 @@ export async function planAppDeploy(deps: Pick<AppDeployDeps, 'db' | 'masterKey'
   if (!config.clusterId) throw new DeployRequestProblem('a plan needs the cluster the app would deploy to')
   const cluster = await deps.clusterById(config.clusterId)
   if (!cluster) throw new CapacityError(`the cluster ${config.clusterId} is not known here`)
-  const dep = resolveTabbyDefaults(resolveVllmDefaults({
+  const dep = withSettingDefaults({
     id: 'plan', name: config.name ?? config.appType, clusterId: cluster.id, strategy: 'native', status: 'deploying', appType: config.appType,
     ...definedFields({ ...requestedSettingsOf(config), vllmHfToken: config.vllmHfToken?.trim(), tabbyHfToken: config.tabbyHfToken?.trim() }),
-  }))
+  })
   await giveSavedToken(deps, dep, userId, true)
   const gpus = gpuAskOf(config.appType, dep as Record<string, unknown>)
   if (!gpus) return {}
