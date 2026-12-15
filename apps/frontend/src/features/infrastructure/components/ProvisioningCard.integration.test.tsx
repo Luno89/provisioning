@@ -83,7 +83,7 @@ describe('the "Setting Koala up" card follows Koala setting itself up while it i
     expect(screen.queryByRole('alert')).toBeNull()
     expect(screen.queryByRole('button', { name: 'Set up again' })).toBeNull()
 
-    for (const key of ['egress', 'searxng', 'crawl4ai', 'quickwit', 'qdrant', 'tei', 'verdaccio', 'monitoring'] as const) await say(first!.id, key, { state: 'done' })
+    for (const key of ['egress', 'searxng', 'crawl4ai', 'quickwit', 'qdrant', 'tei', 'verdaccio', 'monitoring', 'gpus'] as const) await say(first!.id, key, { state: 'done' })
     await say(first!.id, 'infisical', { state: 'failed', why: 'the chart could not be read' })
     const stopped = await on(() => screen.queryByRole('alert'), async () => {
       const said = await recordedOn(db.infrastructure, first!.id, (record) => runEnded(record, NOT_UP, new Date().toISOString()))

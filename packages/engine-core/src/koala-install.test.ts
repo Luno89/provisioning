@@ -11,8 +11,8 @@ import { progressCases, progressOf } from './machine-progress.js';
 const working = { stage: 'gitea', title: 'Gitea, your repositories and images', state: 'started', line: 'statefulset/gitea in gitea: 0 of 1 ready' } as const;
 
 describe('the pieces a Koala sets up after its chart, as its card and root name them', () => {
-  it('are the platform services in the order each needs the one before, then monitoring', () => {
-    expect(PROVISION_PIECES.map((piece) => piece.key)).toEqual(['egress', 'searxng', 'crawl4ai', 'quickwit', 'qdrant', 'tei', 'gitea', 'verdaccio', 'infisical', 'monitoring']);
+  it('are the platform services in the order each needs the one before, then monitoring, then the machine\'s GPUs', () => {
+    expect(PROVISION_PIECES.map((piece) => piece.key)).toEqual(['egress', 'searxng', 'crawl4ai', 'quickwit', 'qdrant', 'tei', 'gitea', 'verdaccio', 'infisical', 'monitoring', 'gpus']);
   });
 
   it('each have a title a person reads, and a stage name root takes', () => {
@@ -56,7 +56,7 @@ describe('a Koala\'s setup, as root hears it on the instance\'s report', () => {
       expect(provisionReportOf({ revision, run: 'run-1', progress: working })).toEqual({ ok: false, problem: '"revision" is the chart revision the setup is for, a whole number from 1' });
     }
     expect(provisionReportOf({ revision: 3, run: 'run-1', progress: { ...working, url: 'https://bo.koala.app' } })).toEqual({ ok: false, problem: 'only "stage", "title", "state", "why" and "line" are taken, not "url"' });
-    expect(provisionReportOf({ revision: 3, run: 'run-1', progress: { ...working, stage: 'koala' } })).toEqual({ ok: false, problem: '"stage" is one of egress, searxng, crawl4ai, quickwit, qdrant, tei, gitea, verdaccio, infisical, monitoring or set-up' });
+    expect(provisionReportOf({ revision: 3, run: 'run-1', progress: { ...working, stage: 'koala' } })).toEqual({ ok: false, problem: '"stage" is one of egress, searxng, crawl4ai, quickwit, qdrant, tei, gitea, verdaccio, infisical, monitoring, gpus or set-up' });
     for (const state of ['started', 'failed'] as const) {
       expect(provisionReportOf({ revision: 3, run: 'run-1', progress: { stage: PROVISION_DONE_STAGE, title: 'Koala is set up', state, ...(state === 'failed' ? { why: 'x' } : {}) } }))
         .toEqual({ ok: false, problem: 'the "set-up" stage is only ever done: a piece that fails says so itself' });
@@ -119,8 +119,8 @@ describe('root stopping an install on the machine', () => {
 });
 
 describe('what a Koala makes on its own cluster outside its namespace', () => {
-  it('is each platform service\'s namespaces, one list per piece but monitoring', () => {
-    expect(Object.keys(KOALA_PLATFORM_NAMESPACES)).toEqual(PROVISION_PIECES.map((piece) => piece.key).filter((key) => key !== 'monitoring'));
+  it('is each platform service\'s namespaces, one list per piece but monitoring and the GPUs', () => {
+    expect(Object.keys(KOALA_PLATFORM_NAMESPACES)).toEqual(PROVISION_PIECES.map((piece) => piece.key).filter((key) => key !== 'monitoring' && key !== 'gpus'));
     expect(Object.values(KOALA_PLATFORM_NAMESPACES).flat()).toEqual(['koala-egress', 'searxng', 'crawl4ai', 'quickwit', 'qdrant', 'tei', 'gitea', 'pipeline-builds', 'koala-registry', 'infisical']);
   });
 });

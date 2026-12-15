@@ -1,10 +1,11 @@
 import { ApplicationFailure } from '@temporalio/common';
 import { clusterNotAnswered } from '@koala/engine-core/failures';
-import { PROVISION_PIECES } from '@koala/engine-core/koala-install';
+import { MACHINE_PIECES, PROVISION_PIECES } from '@koala/engine-core/koala-install';
 import {
   pieceHeard, pieceProgress, PLATFORM_PLAN, recordedOn, startedMachine,
-  type PieceChange, type ProvisioningRecords, type ProvisionPieceInput,
+  type PieceChange, type ProvisioningRecords, type ProvisionPieceInput, type Reach, type ReportedGpus,
 } from '../infrastructure/index.js';
+import { readyGpus } from './machine-gpus.js';
 import { koalaClusterMonitoring } from '../monitoring/index.js';
 import type { ClusterSteps } from './cluster-steps.js';
 import { installClusterMonitoring, machineMonitoringOf } from './cluster-monitoring.js';
@@ -20,9 +21,12 @@ export interface ProvisionPieceRun extends ProvisionPieceInput {
   kubeconfig?: string | undefined;
 }
 
+export type GpuReports = (clusterId: string, stop: AbortSignal, say: (line: string) => void) => Promise<ReportedGpus>;
+
 export interface ProvisionPieceDeps {
   steps: Pick<ClusterSteps, 'access' | 'infra' | 'database' | 'machineMetricsUrl'>;
   place: ProvisionPlace;
+  gpuReports: GpuReports;
   lines: ProvisionLines;
   attempt?: number | undefined;
   signal?: AbortSignal | undefined;
@@ -40,16 +44,25 @@ export const recordedLines = (records: ProvisioningRecords, now: () => string = 
 
 const titleOf = (piece: ProvisionPieceInput['piece']): string => PROVISION_PIECES.find((entry) => entry.key === piece)?.title ?? piece;
 
-function workFor(run: ProvisionPieceRun, { steps, place, signal }: ProvisionPieceDeps): (report: Report) => Promise<void> {
+const gpusOf = (clusterId: string, reach: Reach, { steps, gpuReports, signal }: ProvisionPieceDeps) => async (report: Report): Promise<void> => {
+  const reported = await gpuReports(clusterId, signal ?? new AbortController().signal, report);
+  await readyGpus({ access: steps.access, reach, machine: reported.name, note: report }, reported.gpus);
+};
+
+function workFor(run: ProvisionPieceRun, deps: ProvisionPieceDeps): (report: Report) => Promise<void> {
+  const { steps, place, signal } = deps;
   const { target, piece } = run;
   if (target.kind === 'machine') {
-    if (piece !== 'monitoring') throw ApplicationFailure.nonRetryable(`${target.machine} gets only its collector set up, not ${titleOf(piece)}`, 'NotAMachinePiece');
-    if (!run.kubeconfig) throw ApplicationFailure.nonRetryable(`the collector of ${target.machine} was handed no way to reach ${target.clusterId}, so start its setup again`, 'NoReachHanded');
-    const cluster = { physicalName: target.clusterId, reach: startedMachine(target.clusterId, run.kubeconfig), pool: false, machine: machineMonitoringOf(steps) };
+    if (!MACHINE_PIECES.includes(piece)) throw ApplicationFailure.nonRetryable(`${target.machine} gets only its collector and its GPUs set up, not ${titleOf(piece)}`, 'NotAMachinePiece');
+    if (!run.kubeconfig) throw ApplicationFailure.nonRetryable(`the ${titleOf(piece)} piece of ${target.machine} was handed no way to reach ${target.clusterId}, so start its setup again`, 'NoReachHanded');
+    const reach = startedMachine(target.clusterId, run.kubeconfig);
+    if (piece === 'gpus') return gpusOf(target.clusterId, reach, deps);
+    const cluster = { physicalName: target.clusterId, reach, pool: false, machine: machineMonitoringOf(steps) };
     return (report) => installClusterMonitoring(steps, cluster, { report, signal });
   }
   const reach = steps.access.own();
   if (piece === 'monitoring') return (report) => installClusterMonitoring(steps, koalaClusterMonitoring(place.pool, reach), { report, signal });
+  if (piece === 'gpus') return gpusOf(target.clusterId, reach, deps);
   const service = PLATFORM_PLAN.find((entry) => entry.key === piece);
   if (!service) throw ApplicationFailure.nonRetryable(`Koala has no platform service ${piece} to set up`, 'UnknownPiece');
   return (report) => provisionPlatformService(steps, { ...place, reach }, service, report, signal);

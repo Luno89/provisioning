@@ -55,7 +55,7 @@ export const provisionPieceWorkflowId = (runId: string, piece: ProvisionPieceKey
 const nameOf = (target: ProvisionTarget): string => (target.kind === 'machine' ? target.machine : target.clusterId);
 
 export function piecesFor(target: ProvisionTarget): ProvisionPieceView[] {
-  if (target.kind === 'machine') return [{ key: 'monitoring', title: `${target.machine}'s collector`, state: 'waiting' }];
+  if (target.kind === 'machine') return [{ key: 'monitoring', title: `${target.machine}'s collector`, state: 'waiting' }, { key: 'gpus', title: `${target.machine}'s GPUs`, state: 'waiting' }];
   return PROVISION_PIECES.map((piece) => ({ key: piece.key, title: piece.title, state: 'waiting' }));
 }
 

@@ -8,7 +8,7 @@ import { ApplicationFailure } from '@temporalio/common';
 import { nodeProcesses, nodeStreams } from '../platform/index.js';
 import { ClusterAccess, startedMachine, type Reach } from '../infrastructure/index.js';
 import { applyWatched, CannotRollOut } from './watched-apply.js';
-import { VerifyGpuRuntimeActivity } from './VerifyGpuRuntimeActivity.js';
+import { readyGpus } from './machine-gpus.js';
 import { DownloadModelActivity } from './DownloadModelActivity.js';
 import { startHuggingFaceStandIn, STAND_IN_IMAGE, type HuggingFaceStandIn } from '../infrastructure/testing/hugging-face-stand-in.js';
 import { InfrastructureService, terraformPlacesFor } from '../infrastructure/services/InfrastructureService.js';
@@ -129,10 +129,11 @@ describe('cluster steps against a real k3s, through ClusterAccess', () => {
     await access.kubectl(DESK, ['delete', 'namespace', 'stuck-9a8b7c', '--wait=false']);
   });
 
-  it('applies the NVIDIA device plugin on a machine without NVIDIA\'s CDI support, and fails with what to do rather than wait', async () => {
+  it('applies the NVIDIA device plugin, as Koala sets up a machine without NVIDIA\'s CDI support, and fails with what to do rather than wait', async () => {
+    const card = { vendor: 'nvidia' as const, model: 'NVIDIA GeForce RTX 4090', memoryMiB: 24564, resource: 'nvidia.com/gpu', count: 1, runtime: true };
     try {
-      await expect(VerifyGpuRuntimeActivity({ clusterId: DESK.clusterId, reach: DESK, vendor: 'nvidia', resource: 'nvidia.com/gpu', count: 1, machine: 'desk' }, steps))
-        .rejects.toThrow(/the NVIDIA device plugin cannot run on desk: .*install NVIDIA's CDI support/s);
+      await expect(readyGpus({ access: steps.access, reach: DESK, machine: 'desk', note: () => undefined }, [card]))
+        .rejects.toThrow(/the NVIDIA device plugin cannot run on desk: .*install NVIDIA's CDI support.*then set desk up again/s);
     } finally {
       await access.kubectl(DESK, ['delete', 'daemonset', 'nvidia-device-plugin-daemonset', '-n', 'kube-system', '--ignore-not-found', '--wait=false']);
     }

@@ -53,8 +53,9 @@ export { heardDownload, STALLED_REPORTS, worthTelling, type DownloadHeard } from
 export { deploymentsOfPods, STOPPED_SO, MODEL_SERVERS, neverRecovers, phaseWords, serverCrash, serverPhase, withoutStartingProbes, type ServerCrash } from './lib/model-server-start.js';
 export { pythonReach, reportedError, reportedIn, type Reported } from './lib/python-reach.js';
 export { modelImageOf, VLLM_VERSION } from './lib/model-images.js';
-export { advertisedGpus, GPU_PLUGINS, gpuAskOf, gpuChangeRefusal, gpuDeployRefusal, gpuPluginState, runtimeRefused } from './lib/cluster-gpus.js';
-export type { GpuAsk, GpuDecision } from './lib/cluster-gpus.js';
+export { advertisedGpus, GPU_PLUGINS, gpuAskOf, gpuChangeRefusal, gpuDeployRefusal, gpuPluginState, gpuWantsOf, runtimeRefused } from './lib/cluster-gpus.js';
+export type { GpuAsk, GpuDecision, GpuPlace, GpuWant } from './lib/cluster-gpus.js';
+export { reportedGpus, type ReportedGpus } from './services/gpu-report.js';
 export { bindingTypesRouter } from './routes/binding-types.js';
 export { clusterAccessRouter } from './routes/cluster-access.js';
 export { egressRouter } from './routes/egress.js';

@@ -122,6 +122,20 @@ export function infrastructureStoreContract(make: () => Promise<InfrastructureSt
       expect(await store.getClusters()).toEqual([cluster('a')]);
     });
 
+    it('hears every cluster written, whole, when saved and when patched', async () => {
+      const store = await make();
+      const listening = hearing<ClusterMetadata>((heard) => heard.some((written) => written.gpus !== undefined));
+      const watching = store.watchClusters(listening.on);
+      await watching.ready;
+
+      await store.saveCluster(cluster('a', { machineId: 'desk' }));
+      await store.patchCluster('a', { gpus: [] });
+      await listening.done;
+      await watching.close();
+
+      expect(listening.heard).toEqual([cluster('a', { machineId: 'desk' }), cluster('a', { machineId: 'desk', gpus: [] })]);
+    });
+
     it('leaves out a field saved as undefined, and removes one patched to undefined', async () => {
       const store = await make();
       await store.saveCluster({ ...cluster('a'), note: undefined });

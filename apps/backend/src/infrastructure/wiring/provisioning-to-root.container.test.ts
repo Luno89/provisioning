@@ -35,6 +35,7 @@ import { privateCluster, type PrivateCluster } from '../testing/private-cluster.
 import { KUBE_TOOLS } from '@koala/provision';
 import { Provisioning } from '../services/Provisioning.js';
 import { testWorker } from '../../workflows/testing/test-worker.js';
+import { NO_SETUP } from '../../workflows/testing/no-cluster-setup.js';
 import type { TestTemporal } from '@koala/engine-core/testing/temporal';
 import { grantsHeldInMemory, runsActingAsTheirOwner } from '../../engine/testing/run-grants.js';
 import { tokenOfInstance } from '../../instances/testing/placed-koala.js';
@@ -141,7 +142,7 @@ describe('Koala setting itself up after its chart, from the backend\'s start to 
         activities: {
           ProvisionPieceActivity: async (run: ProvisionPieceRun) => {
             applied.push(run.piece);
-            if (run.piece === 'egress') return ProvisionPieceActivity(run, { steps, place, lines });
+            if (run.piece === 'egress') return ProvisionPieceActivity(run, { steps, place, gpuReports: NO_SETUP.gpuReports, lines });
             await lines.heard(run, { state: 'started', line: `${run.piece} is left to its own suite in this test` });
           },
         },

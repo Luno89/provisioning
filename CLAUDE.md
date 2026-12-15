@@ -203,7 +203,9 @@ on this computer's GPUs. `tests/LAST-PASSED.md` shows when each last passed.
 
 - A deploy that asks for GPUs is decided by the machine's report: the count it names (1 or more; owner, 2026-11-13: "I don't want to
   offer any inference deployments targeting the cpu"), the vendor, and CDI support. A refusal says what to do.
-- Koala readies the GPUs itself: it applies the vendor's pinned device plugin and waits until the node advertises them.
+- Koala readies the GPUs itself, when it sets up a machine whose report names GPUs: it applies the vendor's pinned device plugin and
+  waits until the node advertises them (owner, 2026-12-15: "it should probably advertise any resources avalible"). A deploy only
+  checks that they are advertised.
 - GPU passthrough needs native k3s; k3d never gets a GPU.
 - vLLM and TabbyAPI run the build Koala pins unless the person picks another, and the page says which they run.
 - A model's Hugging Face token has one path: typed in the wizard, else the person's saved credential, else none. No process takes

@@ -18,7 +18,7 @@ import {
 import type { ClusterSteps } from './activities/cluster-steps.js';
 import type { StartupTold } from './activities/startup-told.js';
 import type { InfrastructureStore } from './infrastructure/index.js';
-import { ProvisionPieceActivity, recordedLines, type ProvisionLines, type ProvisionPieceRun, type ProvisionPlace } from './activities/ProvisionPieceActivity.js';
+import { ProvisionPieceActivity, recordedLines, type GpuReports, type ProvisionLines, type ProvisionPieceRun, type ProvisionPlace } from './activities/ProvisionPieceActivity.js';
 import { type ClusterWorkerSettings, createWorkerLogger, clusterWorkerSettingsFrom, isOff, telemetrySettings } from './platform/index.js';
 import { hostname } from 'node:os';
 import { clusterAccessFrom, InfisicalService, InfrastructureService, koalasClusterId, NO_CLUSTER_OF_ITS_OWN, ownClusterAnswers, ProvisionAsks, SetUpPieces, StateLocks, terraformPlacesFor, type Provisioner } from './infrastructure/index.js';
@@ -30,7 +30,7 @@ import { Context } from '@temporalio/activity';
 import { checkServices } from './platform/wiring/dependencies.js';
 import { backendWorkerOnceTemporalAnswers } from './worker-interceptors.js';
 import { QUEUES } from './platform/index.js';
-import { HUGGING_FACE, reportHuggingFaceTo } from './infrastructure/index.js';
+import { HUGGING_FACE, reportedGpus, reportHuggingFaceTo } from './infrastructure/index.js';
 import { connectedWorker, runAsProgram } from './worker-program.js';
 import { createFrozenWorkActivities, temporalProjectWork } from './activities/DeleteProjectActivities.js';
 import { KoalaPods, WorkerRestart } from './infrastructure/index.js';
@@ -42,6 +42,7 @@ const logger = createWorkerLogger('cluster-worker');
 
 export interface ClusterSetup {
   place: ProvisionPlace;
+  gpuReports: GpuReports;
   lines: ProvisionLines;
   provisioner: Provisioner;
   appSignIn: AppSignInService;
@@ -60,9 +61,9 @@ export const clusterActivities = (steps: ClusterSteps, setup: ClusterSetup, hugg
       SyncConfigActivity: (args: SyncConfigArgs) => SyncConfigActivity(args, steps, Context.current().cancellationSignal),
       PushOpenWebUiSettingsActivity: (args: PushOpenWebUiSettingsArgs) => PushOpenWebUiSettingsActivity(args, steps),
       DownloadModelActivity: (args: DownloadModelArgs) => DownloadModelActivity(args, { ...steps, startups: setup.startups }, huggingFace),
-      VerifyGpuRuntimeActivity: (args: VerifyGpuRuntimeArgs) => VerifyGpuRuntimeActivity(args, steps),
+      VerifyGpuRuntimeActivity: (args: VerifyGpuRuntimeArgs) => VerifyGpuRuntimeActivity(args, { access: steps.access, provisioner: setup.provisioner }),
       RunPipelineActivity: (args: RunPipelineArgs) => RunPipelineActivity(args, steps),
-      ProvisionPieceActivity: (run: ProvisionPieceRun) => ProvisionPieceActivity(run, { steps, place: setup.place, lines: setup.lines, attempt: Context.current().info.attempt, signal: Context.current().cancellationSignal }),
+      ProvisionPieceActivity: (run: ProvisionPieceRun) => ProvisionPieceActivity(run, { steps, place: setup.place, gpuReports: setup.gpuReports, lines: setup.lines, attempt: Context.current().info.attempt, signal: Context.current().cancellationSignal }),
       EnsureAppSignInActivity: (args: EnsureAppSignInArgs) => EnsureAppSignInActivity(args, setup.appSignIn),
       ApplyAppSignInActivity: (args: ApplyAppSignInArgs) => ApplyAppSignInActivity(args, steps, setup.appSignIn),
       RevokeAppClientsActivity: (args: RevokeAppClientsArgs) => RevokeAppClientsActivity(args, setup.appSignIn),
@@ -108,6 +109,7 @@ export async function startClusterWorker(settings: ClusterWorkerSettings) {
     activities: {
       ...clusterActivities(steps, {
         place: { koalaNamespace: settings.podNamespace, pool: Boolean(settings.clusters.here.poolName), dataDir: settings.dataDir, crawl4aiToken: settings.crawl4aiToken, qdrantApiKey: settings.qdrantApiKey },
+        gpuReports: (clusterId, stop, say) => reportedGpus(db.infrastructure, clusterId, stop, say),
         lines: recordedLines(db.infrastructure),
         provisioner: new ProvisionAsks({ store: db.infrastructure, koala: settings.koala }),
         appSignIn,

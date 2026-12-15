@@ -44,6 +44,7 @@ describe('the "Setting Koala up" card', () => {
           { key: 'verdaccio', title: 'The npm registry mirror', state: 'waiting', words: 'waiting to start' },
           { key: 'infisical', title: 'Infisical, your secrets', state: 'waiting', words: 'waiting to start' },
           { key: 'monitoring', title: 'Monitoring', state: 'waiting', words: 'waiting to start' },
+          { key: 'gpus', title: 'Your GPUs', state: 'waiting', words: 'waiting to start' },
         ],
         again: false,
       }],

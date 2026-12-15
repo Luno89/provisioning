@@ -15,18 +15,21 @@ const op = (operation: string, settings: Record<string, unknown> = {}) => ({ ope
 export const PROVISION: Procedure = defineProcedure(BUILT_IN_GROUPS, {
   id: PROVISION_PROCEDURE,
   name: 'Set Koala up',
-  describe: 'Sets up what a Koala needs after its chart: on the Koala\'s own cluster the egress proxy, SearXNG, Crawl4AI, Quickwit, Qdrant, TEI, Gitea, the npm registry mirror, Infisical and monitoring, all at once, since none needs another; on another of the person\'s machines only the collector that sends its metrics, logs and traces to the Koala. Each piece applies only what is missing and waits until it is up. The setup is up once every piece is. A piece that can never come up stops none of the others; once every piece has ended, the setup ends failed naming each piece that did not come up and why. Setting Koala up again sets up only the pieces that are not up.',
-  version: '4',
+  describe: 'Sets up what a Koala needs after its chart: on the Koala\'s own cluster the egress proxy, SearXNG, Crawl4AI, Quickwit, Qdrant, TEI, Gitea, the npm registry mirror, Infisical, monitoring and the GPUs the machine reports, all at once, since none needs another; on another of the person\'s machines only the collector that sends its metrics, logs and traces to the Koala, and the GPUs that machine reports. Each piece applies only what is missing and waits until it is up. The setup is up once every piece is. A piece that can never come up stops none of the others; once every piece has ended, the setup ends failed naming each piece that did not come up and why. Setting Koala up again sets up only the pieces that are not up.',
+  version: '5',
   budget: {},
 }, (p) => {
   const open = p.hostOp('open', {}, op('provision.open'));
   const openBroke = p.finish('openBroke', { reason: out(open, 'reason') }, { outcome: 'failed' });
   const machine = p.condition('machine', { value: out(open, 'kind') }, { expression: 'value == \'machine\'' });
-  const collector = p.hostOp('collector', {}, op('provision.monitoring'));
-  const collectorFailed = p.hostOp('collectorFailed', { reason: out(collector, 'reason') }, op('provision.mark', { state: 'failed' }));
-  const collectorBroke = p.finish('collectorBroke', { reason: out(collector, 'reason') }, { outcome: 'failed' });
+  p.hostOp('collector', {}, op('provision.monitoring'), { label: 'The machine\'s collector' });
+  p.hostOp('machineGpus', {}, op('provision.gpus'), { label: 'The machine\'s GPUs' });
+  const machinePieces = p.together('machinePieces', {}, { branches: [{ node: 'collector' }, { node: 'machineGpus' }] });
+  const machineFailed = p.hostOp('machineFailed', { reason: machinePieces.reason }, op('provision.mark', { state: 'failed' }));
+  const machineBroke = p.finish('machineBroke', { reason: machinePieces.reason }, { outcome: 'failed' });
   for (const piece of PROVISION_PIECES) {
-    p.hostOp(piece.key, {}, piece.key === 'monitoring' ? op('provision.monitoring') : op('provision.service', { service: piece.key }), { label: piece.title });
+    const operation = piece.key === 'monitoring' ? op('provision.monitoring') : piece.key === 'gpus' ? op('provision.gpus') : op('provision.service', { service: piece.key });
+    p.hostOp(piece.key, {}, operation, { label: piece.title });
   }
   const pieces = p.together('pieces', {}, { branches: PROVISION_PIECES.map((piece) => ({ node: piece.key })) });
   const piecesFailed = p.hostOp('piecesFailed', { reason: pieces.reason }, op('provision.mark', { state: 'failed' }));
@@ -39,12 +42,12 @@ export const PROVISION: Procedure = defineProcedure(BUILT_IN_GROUPS, {
   p.start(open);
   open.on('done', machine);
   open.on('failed', openBroke);
-  machine.on('true', collector);
+  machine.on('true', machinePieces);
   machine.on('false', pieces);
-  collector.on('done', markUp);
-  collector.on('failed', collectorFailed);
-  collectorFailed.on('done', collectorBroke);
-  collectorFailed.on('failed', collectorBroke);
+  machinePieces.on('done', markUp);
+  machinePieces.on('failed', machineFailed);
+  machineFailed.on('done', machineBroke);
+  machineFailed.on('failed', machineBroke);
   pieces.on('done', markUp);
   pieces.on('failed', piecesFailed);
   piecesFailed.on('done', piecesBroke);
@@ -56,7 +59,8 @@ export const PROVISION: Procedure = defineProcedure(BUILT_IN_GROUPS, {
 
   const layout: Record<string, [number, number]> = {
     open: [0, 0], openBroke: [0, 200], machine: [260, 0],
-    collector: [520, -200], collectorFailed: [780, -200], collectorBroke: [1040, -200],
+    machinePieces: [520, -200], machineFailed: [780, -200], machineBroke: [1040, -200],
+    collector: [520, -420], machineGpus: [740, -420],
     pieces: [520, 0], piecesFailed: [780, 160], piecesBroke: [780, 280],
     markUp: [1040, 0], upDone: [1300, 0], upFailed: [1040, 160], upBroke: [1040, 280],
   };

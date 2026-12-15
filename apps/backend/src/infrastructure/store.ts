@@ -24,6 +24,7 @@ export type ProvisioningOpened = { opened: true } | { opened: false; running: Pr
 
 export interface InfrastructureStore extends AreaStore {
   getClusters(): Promise<ClusterMetadata[]>;
+  watchClusters(on: (cluster: ClusterMetadata) => void): Watching;
   watchFollowed(on: (followed: FollowedRecord) => void): Watching;
   saveCluster(cluster: ClusterMetadata): Promise<void>;
   deleteCluster(id: string): Promise<void>;
@@ -133,7 +134,7 @@ export class MongoInfrastructureStore implements InfrastructureStore {
   }
 
   async ensureIndexes(): Promise<void> {
-    await keepWrittenDocuments(this.db(), ['deployments', 'provisioning']);
+    await keepWrittenDocuments(this.db(), ['clusters', 'deployments', 'provisioning']);
     await this.clusters.createIndex({ name: 1 }, { unique: true });
     await this.deployments.createIndex({ clusterId: 1 });
     await this.deployments.dropIndex('name_1').catch(ignore('the old name-only index is gone once it has been dropped, and an install made after it never had one'));
@@ -143,6 +144,10 @@ export class MongoInfrastructureStore implements InfrastructureStore {
 
   async getClusters(): Promise<ClusterMetadata[]> {
     return (await this.clusters.find({}).toArray()).map(doc => fromDoc<ClusterMetadata>(doc));
+  }
+
+  watchClusters(on: (cluster: ClusterMetadata) => void): Watching {
+    return watchWrites(() => this.clusters, {}, (doc) => on(fromDoc<ClusterMetadata>(doc)));
   }
 
   watchFollowed(on: (followed: FollowedRecord) => void): Watching {

@@ -71,6 +71,7 @@ describe('the activities the cluster worker serves', () => {
     const heard: string[] = [];
     const setup: ClusterSetup = {
       place: { koalaNamespace: 'nowrinkles', pool: false, dataDir: '/data', crawl4aiToken: 'crawlToken40', qdrantApiKey: 'qdrantKey40' },
+      gpuReports: mock(),
       lines: { heard: async (given, change) => { heard.push(`${given.piece} ${change.state}`); } },
       provisioner: mock(),
       appSignIn: mock(),

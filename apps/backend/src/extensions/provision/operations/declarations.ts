@@ -6,7 +6,7 @@ const REASON_OUT = { name: 'reason', type: 'text', describe: 'Why it could not, 
 const DONE = { name: 'done', describe: 'It is done.' } as const;
 const FAILED = { name: 'failed', describe: 'It could not be done; the reason says why, and the setup\'s record shows it.' } as const;
 
-export const PROVISION_SERVICES: readonly ProvisionPieceKey[] = PROVISION_PIECES.map((piece) => piece.key).filter((key) => key !== 'monitoring');
+export const PROVISION_SERVICES: readonly ProvisionPieceKey[] = PROVISION_PIECES.map((piece) => piece.key).filter((key) => key !== 'monitoring' && key !== 'gpus');
 
 export const PROVISION_STATES_MARKED = ['up', 'failed'] as const;
 
@@ -52,6 +52,18 @@ export const PROVISION_OPERATIONS: readonly HostOperation[] = [
     exits: [DONE, FAILED],
     settings: NONE,
     summary: 'sets up monitoring',
+    idempotent: true,
+  },
+  {
+    name: 'provision.gpus',
+    title: 'Ready GPUs',
+    group: 'Provision',
+    describe: 'Readies the GPUs the machine reports, on the Koala\'s own cluster or on another of the person\'s machines: it applies each vendor\'s pinned device plugin and waits until the node advertises every GPU pods can be given, or until it never can. A machine that reports no GPU has nothing to ready.',
+    inputs: [],
+    outputs: [REASON_OUT],
+    exits: [DONE, FAILED],
+    settings: NONE,
+    summary: 'readies the machine\'s GPUs',
     idempotent: true,
   },
   {
