@@ -1,4 +1,9 @@
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { SHARED_VARIABLE } from '@koala/engine-core/testing/shared';
+import type { Failures } from '../lib/audits.js';
+import { here } from '../lib/processes.js';
 import { RUN_PARENT_VARIABLE, RUN_VARIABLE, WORLD_VARIABLE } from '@koala/environments';
 import { GROUP, RUN_PID } from '../lib/test-runs.js';
 import { SETUP_LIMIT_ASKED } from '../lib/timings.js';
@@ -41,3 +46,21 @@ export const innerRunEnv = (mode: InnerEnv = {}): InnerEnv => ({
   [COLLECTION]: COLLECTION_OFF,
   ...mode,
 });
+
+const VITEST = join(resolve(import.meta.dirname, '..', '..'), 'node_modules', '.bin', 'vitest');
+
+export const vitestIn = (fixture: string, mode: InnerEnv, args: readonly string[] = ['run']): ReturnType<typeof here.run> =>
+  here.run({ command: VITEST, args: [...args], cwd: fixture, env: innerRunEnv(mode) });
+
+export const failuresIn = (file: string): Failures => JSON.parse(readFileSync(file, 'utf8')) as Failures;
+
+export async function recordedRun(fixture: string, mode: InnerEnv, args?: readonly string[]): Promise<{ said: string; code: Awaited<ReturnType<typeof vitestIn>>['code']; failures: Failures }> {
+  const folder = mkdtempSync(join(tmpdir(), 'recorded-run-'));
+  try {
+    const file = join(folder, 'failures.json');
+    const run = await vitestIn(fixture, { ...mode, KOALA_GATE_FAILURES: file }, args);
+    return { said: `${run.stdout}${run.stderr}`, code: run.code, failures: failuresIn(file) };
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+}

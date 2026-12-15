@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { inject } from 'vitest';
 import { localCommands, wipeSteps, type Reporter } from '@koala/provision';
+import { asSetup } from '@koala/provision/testing/setup-failed';
 import { runStamp } from '@koala/environments';
 import { k3sServiceStep } from '@koala/environments/k3s';
 import { k3sContainer, type K3sPlace } from '@koala/environments/testing';
@@ -38,7 +39,7 @@ export async function wipedOn(shared: SharedK3sOf, mark: string): Promise<void> 
   const commands = localCommands(process.env);
   const { access, target } = clusterAccessOfKubeconfig(shared.admin, shared.place.name);
   const step = { ...k3sServiceStep(k3sContainer(shared.place), () => (args) => access.kubectl(target, args)), ended: async () => k3sEndOf(shared.place) };
-  await wipeSteps([step], { commands }, quiet, { mark });
+  await asSetup(() => wipeSteps([step], { commands }, quiet, { mark }));
 }
 
 export function testNamespaces(shared: SharedK3sOf): TestNamespaces {

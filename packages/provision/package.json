@@ -30,6 +30,10 @@
     "./testing/ready-since": {
       "types": "./testing/ready-since.ts",
       "default": "./testing/ready-since.ts"
+    },
+    "./testing/setup-failed": {
+      "types": "./testing/setup-failed.ts",
+      "default": "./testing/setup-failed.ts"
     }
   },
   "dependencies": {

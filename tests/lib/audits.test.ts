@@ -31,6 +31,15 @@ describe('a test that fails twice', () => {
     expect(owedAudits(withFailure(failures, after, { at: '2026-12-04T00:00:00Z' }), (name) => (name === before ? '2026-12-01T12:00:00Z' : undefined))).toEqual([after]);
   });
 
+  it('holds a layer\'s setup that failed in two runs to an audit of its own, apart from the files it ran under, and holds the release on it', () => {
+    const setup = 'setup: apps/backend component';
+    const failures = withFailure(withFailure({}, setup, { at: '2026-12-15T03:39:00Z', why: 'tests/a.component.test.ts: wiping it failed' }), setup, { at: '2026-12-15T06:35:00Z', why: 'tests/b.component.test.ts: graph was not built' });
+    expect(owedAudits(failures, () => undefined)).toEqual([setup]);
+    expect(auditFileOf(setup)).toBe('tests/audits/setup_apps_backend_component.md');
+    expect(auditHolds('release', owedAudits(failures, () => undefined))).toContain('tests/audits/setup_apps_backend_component.md');
+    expect(owedAudits(withFailure({}, setup, { at: '2026-12-15T03:39:00Z' }), () => undefined)).toEqual([]);
+  });
+
   it('names where the audit goes, and says what to do', () => {
     expect(auditFileOf('routes-live')).toBe('tests/audits/routes-live.md');
     expect(auditFileOf('apps/backend/src/extensions/grove/grove-run.integration.test.ts')).toBe('tests/audits/apps_backend_src_extensions_grove_grove-run.integration.test.ts.md');

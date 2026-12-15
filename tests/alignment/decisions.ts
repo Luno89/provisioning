@@ -501,6 +501,15 @@ export const DECISIONS: Decision[] = [
     reading: 'Replaced on 2026-11-20 by test-layers, which decides the layers, when each runs, real versus faked dependencies and how coupling is judged. What these words still settle: no hard and fast rule for how a part is tested; a real dependency when it is cheap enough, otherwise a contract test; every concept tested where it needs; failures in gates and live suites always count. The earlier reading (five levels numbered 5 to 1, full branch coverage, a Stryker mutation score, fast-check properties, the deleted live suites coming back) is not in force: the hand-run live suites are archived instead (owner, 2026-11-20).',
   },
   {
+    id: 'setup-failures-are-the-setups',
+    subject: 'Whose failure counts toward an audit: the code\'s, not the shared setup\'s',
+    terms: ['setup', 'fails twice', 'audit'],
+    words: [
+      { at: '2026-12-15T14:01', text: 'It should be about the code not the setup' },
+    ],
+    reading: 'A failure counts against a test file only when the file\'s own code failed. What a layer\'s setup or wipe throws (its global setups, the setup files that wipe its Mongo, Temporal or k3s, a graph the layer did not build) is marked as the setup\'s where it is thrown, and a program of the layer\'s own dependency left running in a file\'s run is the setup\'s, told by the place the layer made for it. The ledger keeps these under the setup\'s own name (setup: <workspace> <layer>), once a run; a setup that fails twice owes its own audit and holds a release like any test. The ledger\'s history was moved by the same rule once, from the recorded text of the three setup faults of 2026-12-15.',
+  },
+  {
     id: 'references-not-questions',
     subject: 'What I settle myself',
     terms: ['references', 'types', 'grep'],

@@ -1,4 +1,5 @@
 import type { Reporter } from '@koala/provision';
+import { asSetup } from '@koala/provision/testing/setup-failed';
 
 const STEPS = Symbol.for('koala.globalSetupSteps');
 const TITLE = Symbol.for('koala.globalSetupTitle');
@@ -36,8 +37,8 @@ export type GlobalSetup<P, T> = ((project: P) => Promise<T>) & { [TITLE]: string
 
 export function namedSetup<P, T>(title: string, setup: (project: P) => Promise<T> | T): GlobalSetup<P, T> {
   const named = async (project: P): Promise<T> => {
-    const teardown = await setup(project);
-    return (typeof teardown === 'function' ? () => duringSetupStep(title, teardown as () => unknown) : teardown) as T;
+    const teardown = await asSetup(() => setup(project));
+    return (typeof teardown === 'function' ? () => duringSetupStep(title, () => asSetup(teardown as () => unknown)) : teardown) as T;
   };
   return Object.assign((project: P) => duringSetupStep(title, () => named(project)), { [TITLE]: title });
 }

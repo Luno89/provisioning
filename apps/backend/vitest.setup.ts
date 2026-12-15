@@ -1,6 +1,7 @@
 import { afterAll, inject } from 'vitest';
 import { wipeSteps } from '@koala/provision';
 import { memoryReporter } from '@koala/provision/testing';
+import { asSetup } from '@koala/provision/testing/setup-failed';
 import { closeTestDatabases, testDatabaseStamp } from './src/platform/lib/test-database.js';
 import { mongoProcess, mongoProcessStep } from '@koala/environments/mongo';
 
@@ -11,6 +12,6 @@ afterAll(async () => {
   try {
     await closeTestDatabases();
   } finally {
-    await wipeSteps([mongoProcessStep(mongoProcess(inject('mongoPlace')))], {}, memoryReporter(), { mark: stamp });
+    await asSetup(() => wipeSteps([mongoProcessStep(mongoProcess(inject('mongoPlace')))], {}, memoryReporter(), { mark: stamp }));
   }
 });

@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { SetupFailed } from '@koala/provision/testing/setup-failed';
 import { sourceOf } from './artifacts.js';
 import { assemble, buildParts, hashText, isTest, type Graph, type GraphOptions, type ProjectPart } from './graph.js';
 import { MATCHES, outsideEnds, projectsOf, WORKSPACES, workspaceOf, type Workspace } from './workspaces.js';
@@ -85,7 +86,7 @@ export const workspacesNamed = (names: readonly string[]): Workspace[] => WORKSP
 export const NO_LAYER_GRAPH = (name: string): string => `the repository's ${name} graph was not built for this run: the layer's repo-graphs setup (tests/coupling/graph-setup.ts) builds each graph LAYER_GRAPHS names once, before its tests, so no test waits on a build`;
 
 export function layerGraphOf(root: string, name: LayerGraph, built: readonly string[] | undefined): Graph {
-  if (!built?.includes(name)) throw new Error(NO_LAYER_GRAPH(name));
+  if (!built?.includes(name)) throw new SetupFailed(NO_LAYER_GRAPH(name));
   const spec: LayerGraphSpec = LAYER_GRAPHS[name];
   return repoGraph(root, workspacesNamed(spec.workspaces), spec.detail);
 }
