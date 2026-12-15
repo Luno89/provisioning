@@ -1,5 +1,5 @@
 import { matchesGlob } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { projectOfTest, tiers } from './projects.js';
 
 const names = ['unit', 'component', 'contract', 'dependency', 'container', 'integration'];
@@ -42,6 +42,7 @@ describe('the projects a workspace gets', () => {
   });
 
   it.each(['unit', 'component', 'contract', 'dependency', 'container', 'integration'])('hold the %s layer\'s whole global setup, its optional setups included, to the setup hang limit', (name) => {
+    vi.stubEnv('KOALA_SETUPS', 'mail');
     const mail = { optional: { mail: { globalSetup: './mail-setup.ts' } } };
     const setups = tiers({ include: ['src/**/*.test.ts'], component: mail, contract: mail, dependency: mail, container: mail, integration: mail }).find((one) => one.test?.name === name)?.test?.globalSetup;
     const files = (Array.isArray(setups) ? setups : []).map((file) => String(file).split('/').pop());
@@ -53,6 +54,8 @@ describe('the projects a workspace gets', () => {
     expect(owners).toEqual(['unit']);
   });
 });
+
+afterEach(() => { vi.unstubAllEnvs(); });
 
 describe('the optional setups a run names', () => {
   it('start in the layers that offer them, and a layer that offers none starts none and is not refused for it', () => {
