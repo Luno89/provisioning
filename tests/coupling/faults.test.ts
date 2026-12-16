@@ -4,7 +4,7 @@ import { backtest, faultEvidence, type KnownFault } from './faults.js';
 
 const fn = (id: string, risk: number, runAt: JudgedUnit['runAt'] = []): JudgedUnit => ({ id, file: `${id}.ts`, name: id, line: 1, runAt, confidence: 0, risk });
 
-const judged = (functions: JudgedUnit[]): Judgement => ({ units: functions, functions: [...functions].sort((a, b) => b.risk - a.risk), links: [], untested: [], blocking: [], unchecked: [] });
+const judged = (functions: JudgedUnit[]): Judgement => ({ units: functions, functions: [...functions].sort((a, b) => b.risk - a.risk), links: [], untested: [], blocking: [], provenOnlyLive: [], unchecked: [] });
 
 const FAULTS: KnownFault[] = [
   { file: 'risky.ts', name: 'risky', what: 'a race under fast writes', fixedIn: 'aaa' },

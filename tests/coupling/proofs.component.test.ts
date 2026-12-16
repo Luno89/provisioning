@@ -7,6 +7,7 @@ import { here } from '../lib/processes.js';
 import { innerRunEnv } from '../tiers/inner-run.js';
 import type { Ran } from './collect.js';
 import { buildGraph, isTest } from './graph.js';
+import { linesNowIn } from './impact.js';
 import { stagedIn } from './proof-store.js';
 import { blobHash, chosenProofs, foldRuns, runsFromProofs, type StagedRun } from './proofs.js';
 import { codebaseOf } from './v2.js';
@@ -38,7 +39,7 @@ describe('proofs from a real run of test files, one of them failing', () => {
     const graph = buildGraph({ projects: [{ tsconfig: join(FIXTURE, 'tsconfig.json'), owns: () => true }], root: FIXTURE, calledFrom: (file) => !isTest(file) });
     const now = Object.fromEntries(readdirSync(join(FIXTURE, 'src')).map((name) => [`src/${name}`, blobHash(readFileSync(join(FIXTURE, 'src', name)))]));
     const kept = foldRuns(graph, found.runs.map(rebased), now);
-    const { runs, failed } = runsFromProofs(chosenProofs(kept, now), graph, now);
+    const { runs, failed } = runsFromProofs(chosenProofs(kept, now), graph, now, linesNowIn(CHECKOUT));
     const judged = judge(codebaseOf(graph, runs, { changed: [] }), { unit: 0.5, component: 0.6, contract: 0.7, container: 0.8, vm: 0.9 });
     const proven = (file: string): string[] | undefined => judged.links.find((link) => link.id.startsWith(`${file}:`))?.provenAt;
 

@@ -39,7 +39,11 @@ const SCORE_STRENGTH = 10;
 
 export interface Blocked extends CodeUnit { reason: string; clears: string }
 
-export interface Judgement { units: CodeUnit[]; functions: JudgedUnit[]; links: JudgedLink[]; untested: CodeUnit[]; blocking: Blocked[]; unchecked: Array<CodeUnit & Unchecked> }
+export interface Judgement { units: CodeUnit[]; functions: JudgedUnit[]; links: JudgedLink[]; untested: CodeUnit[]; blocking: Blocked[]; provenOnlyLive: CodeUnit[]; unchecked: Array<CodeUnit & Unchecked> }
+
+const LIVE: Layer = 'vm';
+
+const PROVEN_ONLY_LIVE = 'proven only live; the soak records it again';
 
 const REAL_FROM: Layer = 'contract';
 
@@ -169,10 +173,18 @@ export function judge(codebase: Codebase, weights: Weights, sharing: SharingByKi
     return { ...link, confidence, risk: (1 - confidence) * weight(link.from), ...(borrowed ? { sharedFrom: borrowed.from } : {}) };
   });
   const ranAt = new Map<string, Set<Layer>>();
+  const everRanAt = new Map<string, Set<Layer>>();
   for (const run of codebase.runs) {
     const expired = new Set(run.expired ?? []);
-    for (const unit of run.units) if (!expired.has(unit)) ranAt.set(unit, (ranAt.get(unit) ?? new Set<Layer>()).add(run.layer));
+    for (const unit of run.units) {
+      everRanAt.set(unit, (everRanAt.get(unit) ?? new Set<Layer>()).add(run.layer));
+      if (!expired.has(unit)) ranAt.set(unit, (ranAt.get(unit) ?? new Set<Layer>()).add(run.layer));
+    }
   }
+  const onlyLiveExpired = (unit: CodeUnit): boolean => {
+    const ever = everRanAt.get(unit.id);
+    return ever !== undefined && !ranAt.has(unit.id) && [...ever].every((layer) => layer === LIVE);
+  };
   const outward = new Map<string, JudgedLink[]>();
   for (const link of links) if (link.kind === 'dependency') outward.set(link.from, [...(outward.get(link.from) ?? []), link]);
   const borrowedBy = (unit: string): { confidence: number; from: string } | undefined => {
@@ -191,10 +203,12 @@ export function judge(codebase: Codebase, weights: Weights, sharing: SharingByKi
     return { ...unit, runAt, confidence, risk: (1 - confidence) * weight(unit.id), ...(borrowed ? { lentBy: borrowed.from } : {}), ...(scored ? { scored } : {}) };
   });
   const changed = new Set(codebase.changed);
-  const untested = codebase.units.filter((unit) => !ranAt.has(unit.id)).sort((a, b) => a.id.localeCompare(b.id));
+  const byId = (a: CodeUnit, b: CodeUnit): number => a.id.localeCompare(b.id);
+  const provenOnlyLive = codebase.units.filter(onlyLiveExpired).sort(byId);
+  const untested = codebase.units.filter((unit) => !ranAt.has(unit.id) && !onlyLiveExpired(unit)).sort(byId);
   const reasonOf = (unit: CodeUnit): string | undefined => {
     const layers = ranAt.get(unit.id);
-    if (layers === undefined) return 'no test runs it';
+    if (layers === undefined) return onlyLiveExpired(unit) ? undefined : 'no test runs it';
     if (layers.has('unit') || reaching.has(unit.id) || unit.assembles) return undefined;
     return `runs only at ${LAYERS.filter((layer) => layers.has(layer)).join(', ')}; its logic needs a unit test`;
   };
@@ -212,6 +226,7 @@ export function judge(codebase: Codebase, weights: Weights, sharing: SharingByKi
     links: riskiestFirst(links),
     untested,
     blocking,
+    provenOnlyLive,
     unchecked: codebase.units.flatMap((unit) => { const missed = codebase.unchecked?.[unit.id]; return missed ? [{ ...unit, ...missed }] : []; }).sort((a, b) => b.survived - a.survived),
   };
 }
@@ -236,6 +251,10 @@ export function reportOf(judged: Judgement, riskiest: number): string {
   if (judged.blocking.length > 0) {
     lines.push('changed code the coupler refuses (blocks):');
     for (const unit of judged.blocking) lines.push(`  ${unit.file}:${unit.line} ${unit.name}: ${unit.reason}`);
+  }
+  if (judged.provenOnlyLive.length > 0) {
+    lines.push(`${PROVEN_ONLY_LIVE}:`);
+    for (const unit of judged.provenOnlyLive) lines.push(`  ${unit.file}:${unit.line} ${unit.name}`);
   }
   if (judged.unchecked.length > 0) {
     lines.push('tests let planted faults through:');
@@ -273,7 +292,8 @@ export function functionReportOf(judged: Judgement, runs: readonly Run[], id: st
     lines.push(`    ${link.id} ${what}: ${proof}`);
   }
   const blocked = judged.blocking.find((one) => one.id === id);
-  lines.push(blocked ? `  refused: ${blocked.reason}; cleared by ${blocked.clears}` : '  passes');
+  const liveOnly = judged.provenOnlyLive.some((one) => one.id === id);
+  lines.push(blocked ? `  refused: ${blocked.reason}; cleared by ${blocked.clears}` : liveOnly ? `  passes: ${PROVEN_ONLY_LIVE}` : '  passes');
   return lines.join('\n');
 }
 
@@ -289,11 +309,12 @@ export function untestedList(untested: readonly CodeUnit[]): UntestedList {
 
 export interface Held { added: Array<{ key: string; was: number; now: number; lines: number[] }>; fixed: Array<{ key: string; was: number; now: number }> }
 
-export function heldTo(untested: readonly CodeUnit[], list: UntestedList): Held {
+export function heldTo(untested: readonly CodeUnit[], list: UntestedList, provenOnlyLive: readonly CodeUnit[]): Held {
   const now = untestedList(untested);
+  const notYetProven = untestedList([...untested, ...provenOnlyLive]);
   const linesOf = (key: string): number[] => untested.filter((unit) => keyOf(unit) === key).map((unit) => unit.line).sort((a, b) => a - b);
   const added = Object.entries(now).filter(([key, count]) => count > (list[key] ?? 0)).map(([key, count]) => ({ key, was: list[key] ?? 0, now: count, lines: linesOf(key) }));
-  const fixed = Object.entries(list).filter(([key, was]) => (now[key] ?? 0) < was).map(([key, was]) => ({ key, was, now: now[key] ?? 0 }));
+  const fixed = Object.entries(list).filter(([key, was]) => (notYetProven[key] ?? 0) < was).map(([key, was]) => ({ key, was, now: notYetProven[key] ?? 0 }));
   return { added, fixed };
 }
 
