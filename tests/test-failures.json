@@ -206,6 +206,14 @@
   {
    "at": "2026-12-12T22:03:04.352Z",
    "why": "failed: exited with code 1; kept in /home/luno/Code/provisioning/tests/.vm-logs/checks-live-2026-12-12T21-45-14-617Z"
+  },
+  {
+   "at": "2026-12-16T09:19:20.152Z",
+   "why": "failed: exited with code 1; kept in /home/luno/Code/provisioning/tests/.vm-logs/checks-live-2026-12-16T09-16-58-470Z"
+  },
+  {
+   "at": "2026-12-16T10:05:17.802Z",
+   "why": "failed: exited with code 1; kept in /home/luno/Code/provisioning/tests/.vm-logs/checks-live-2026-12-16T10-05-15-985Z"
   }
  ],
  "tests/alignment/trace.integration.test.ts": [
@@ -354,6 +362,10 @@
   {
    "at": "2026-12-14T14:31:41.746Z",
    "why": "failed: exited with code 130; kept in /home/luno/Code/provisioning/tests/.vm-logs/v1-live-2026-12-14T14-17-56-645Z"
+  },
+  {
+   "at": "2026-12-16T09:16:55.481Z",
+   "why": "failed: exited with code 1; kept in /home/luno/Code/provisioning/tests/.vm-logs/v1-live-2026-12-16T09-11-14-555Z"
   }
  ],
  "apps/backend/src/engine-host/release-runs.integration.test.ts": [
@@ -1267,6 +1279,18 @@
   {
    "at": "2026-12-15T21:13:45.633Z",
    "why": "a model app's workflows with the cluster worker's own activities, on a real cluster > stop a vLLM deploy at the GPU check on a machine without NVIDIA's CDI support, saying what to do: expected 'llm goes on desk, which Koala does no…' to match /the NVIDIA device plugin cannot run …/s\n    at apps/backend/src/workflows/model-ready.container.test.ts:87:26\n    87| expect(at.message).toMatch(/the NVIDIA device plugin cannot run on desk: .*install NVIDIA's CDI support \\(the NVIDIA Container Toolkit\\), restart k3s there once it is installed, then deploy again\\./s);"
+  }
+ ],
+ "tests/v1-live.ts#first-server-deploys": [
+  {
+   "at": "2026-12-16T09:16:55.488Z",
+   "why": "Deploy an app: the first model server that runs on this machine's GPUs, serving its model on one GPU, through the wizard: AssertionError [ERR_ASSERTION]: the page reported problems during deploying; its logs are in /home/luno/Code/provisioning/tests/.vm-logs/v1-live-2026-12-16T09-11-14-555Z/run.log"
+  }
+ ],
+ "tests/checks-live.ts#every-check-passes": [
+  {
+   "at": "2026-12-16T09:19:20.156Z",
+   "why": "every scenario has a real run, and every check passes: AssertionError [ERR_ASSERTION]: every check has to pass; its logs are in /home/luno/Code/provisioning/tests/.vm-logs/checks-live-2026-12-16T09-16-58-470Z/run.log"
   }
  ]
 }
