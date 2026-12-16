@@ -28,7 +28,7 @@ import { checkServices, collectorAnswers, dependencyStatesFor, memoryIndexReachO
 import { rateLimit } from 'express-rate-limit';
 import { wireReleases } from './releases/wiring/releases.js';
 import { archiveOldFilesOnce, keepStoredFilesSwept, storedFilesFor, storyDropsFor, wireFiles } from './files/wiring/files.js';
-import { machineBundle as newMachineBundle, machineGatewayTls, wireMachines } from './machines/wiring/machines.js';
+import { appModelRemover, machineBundle as newMachineBundle, machineGatewayTls, wireMachines } from './machines/wiring/machines.js';
 import { wireMonitoring } from './monitoring/wiring/monitoring.js';
 import { wireInfrastructure } from './infrastructure/wiring/infrastructure.js';
 import { wireAccounts } from './accounts/wiring/accounts.js';
@@ -48,13 +48,14 @@ import { runClosedVia, runLifeVia } from './engine-host/temporal/run-cancellatio
 import { askDevice, dropDevice, localAgentStatus, tellDevice, machineTelemetry } from './machines/index.js';
 import { machineSides } from './machines/wiring/sides.js';
 import { type AppOAuthClients, type AppSignIn, EdgeAuthService, edgeAuthRouter, generateIdentityKey, identityKeysFrom, IdentityService, INTERACTION_PATH, InstanceReach, InstanceReporter, OIDC_PATH, OwnerApiClients, START_PATH } from './instances/index.js';
-import { chatTemplatesOverHttp, imageParserProbeOnCluster, modelsRouter, ModelService, servedWindowsOverHttp, ToolCallParsers, toolCallParsersRouter } from './models/index.js';
+import { modelsRouter, ModelService, servedWindowsOverHttp, toolCallParsersRouter } from './models/index.js';
+import { createToolCallParsers } from './models/wiring/model-wiring.js';
 
 import {
   InfrastructureService, StateLocks, ClusterService, clusterAccessFrom, ownClusterAnswers, rootClusterAnswers, AppService, RegistryService, GitModuleService, BuilderService,
   AppExposureService, VpsCatalogService, WorkerService, sharedClusterProxy, CredentialService, InfisicalService,
   HeadscaleService, BUILD_TOKENS_MIGRATION, cleanUpBuildTokens, MEMORY_INDEX_APPS_MIGRATION, removeMemoryIndexApps, pullSecretWriter, ovhSubsidiaryOf, terraformPlacesFor, koalaPlace, koalasClusterId, NO_CLUSTER_OF_ITS_OWN, SetUpPieces, setupCpuFor, vpsCatalogAdapters,
-  savedHuggingFaceTokenOf, reportHuggingFaceTo,
+  reportHuggingFaceTo,
 } from './infrastructure/index.js';
 import { TemporalBridge } from './infrastructure/services/TemporalBridge.js';
 import { Runtime } from '@temporalio/worker';
@@ -245,12 +246,13 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
   });
   const modelService = new ModelService(db, appService, clusterService, clusterProxyService, servedWindowsOverHttp(), keys.data, settings.endpointRules);
 
-  const ownClusterForProbes = clusterService.ownClusterId();
-  const toolCallParsers = new ToolCallParsers({
-    store: db.models,
-    templates: chatTemplatesOverHttp(settings.tests.huggingFaceUrl, { reporter: dependencies }),
-    savedToken: savedHuggingFaceTokenOf(db.accounts, keys.data),
-    ...(ownClusterForProbes ? { probeImage: imageParserProbeOnCluster({ kubectl: (argv) => clusterAccess.kubectl(ownClusterForProbes, argv) }) } : {}),
+  const toolCallParsers = createToolCallParsers({
+    db,
+    dataKey: keys.data,
+    huggingFaceUrl: settings.tests.huggingFaceUrl,
+    dependencies,
+    clusterAccess,
+    probeClusterId: clusterService.ownClusterId(),
   });
   const temporalBridge = new TemporalBridge(db, path.join(settings.dataDir, 'logs'), io, keys.data, clusterService, { dependencies, toolCalling: toolCallParsers, memoryIndex: memoryIndexReachOf(memoryIndexOf(tenantServices, role.role), dependencies), rootUrl: role.instance?.rootUrl });
   if (tenants) {
@@ -271,12 +273,7 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
     memoryKeeper, concluded, runningRecords, bench, agentsHolder, workspaceDependencies,
   } = engine;
   temporalBridge.onModelServed = engine.modelsChanged;
-  temporalBridge.onRemoveAppModel = async (dep) => {
-    const cluster = (await db.infrastructure.getClusters()).find((candidate) => candidate.id === dep.clusterId);
-    const machineId = cluster?.machineId ?? (clusterService.isKoalasCluster(dep.clusterId) ? settings.clusters.here.koalaMachineId : undefined);
-    if (!machineId) return { removed: false, error: 'its cluster is not linked to a machine agent' };
-    return machineService.removeModelOfDestroyedApp(dep, machineId);
-  };
+  temporalBridge.onRemoveAppModel = appModelRemover({ db, clusters: clusterService, koalaMachineId: settings.clusters.here.koalaMachineId, machines: machineService });
   const workFailures = workFailuresFor({ db, temporalBridge, metrics, records: runningRecords });
 
   const engineStream = startEngineStream({ role, push, io, db, connection: settings, core: engine, models: modelService, notices, postNotice, workFailures, machineClusters, storedFiles: instanceFiles?.activities, dependencies, ownerRemovalToRoot: instanceReporter, stopsNaming });

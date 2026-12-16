@@ -29,4 +29,14 @@ describe('probing a custom server image inside the cluster', () => {
     const probe = imageParserProbeOnCluster({ kubectl, podName: () => 'probe-bad' });
     await expect(probe.read('vllm/vllm-openai:bad', 'vllm')).rejects.toThrow(/vllm\/vllm-openai:bad/);
   });
+
+  it('defaults to the koala-models namespace and a unique probe pod name when none are passed', async () => {
+    const kubectl = vi.fn<(argv: string[]) => Promise<string>>(async () => '["hermes"]');
+    const probe = imageParserProbeOnCluster({ kubectl });
+    expect(await probe.read('vllm/vllm-openai:v0.9.0', 'vllm')).toEqual(['hermes']);
+    const argv = kubectl.mock.calls[0]![0];
+    expect(argv[0]).toBe('run');
+    expect(argv[1]).toMatch(/^koala-parser-probe-[0-9a-f]{8}$/);
+    expect(argv.slice(2, 4)).toEqual(['-n', 'koala-models']);
+  });
 });

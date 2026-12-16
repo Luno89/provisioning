@@ -214,4 +214,17 @@ describe('purging a project during account removal through Temporal', () => {
     await expect(projects.purge('proj-1', 'bo')).resolves.toBeUndefined();
     expect(result).toHaveBeenCalledTimes(2);
   });
+
+  it('turns a failed purge workflow into a non-retryable failure naming the project and its innermost cause', async () => {
+    const wrapped = Object.assign(new Error('Activity task failed'), { cause: new Error('gitea refused to delete the repo') });
+    const result = vi.fn<() => Promise<unknown>>().mockRejectedValueOnce(wrapped);
+    const signalWithStart = vi.fn(async () => ({ result }));
+    const client = { workflow: { signalWithStart } } as unknown as Client;
+    const projects = temporalAccountProjects(async () => client, 'q');
+    await expect(projects.purge('proj-1', 'bo')).rejects.toMatchObject({
+      type: 'ProjectNotDeleted',
+      nonRetryable: true,
+      message: 'the project proj-1 could not be deleted: gitea refused to delete the repo',
+    });
+  });
 });

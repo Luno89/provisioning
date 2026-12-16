@@ -220,6 +220,12 @@ describe('checking a workload', () => {
       expect(access.kubectl.mock.calls.filter(([, args]) => args[0] === 'scale')).toHaveLength(1);
     });
 
+    const radWorkloads = [
+      { kind: 'Deployment', metadata: { name: 'rad-radiance', generation: 1, annotations: { 'deployment.kubernetes.io/revision': '1' } }, spec: { replicas: 1 }, status: { observedGeneration: 1, replicas: 1, updatedReplicas: 1, availableReplicas: 0 } },
+      { kind: 'ReplicaSet', metadata: { name: 'rad-radiance-1', annotations: { 'deployment.kubernetes.io/revision': '1' }, ownerReferences: [{ kind: 'Deployment', name: 'rad-radiance' }] } },
+      { kind: 'Pod', metadata: { name: 'rad-radiance-1-a', namespace: 'rad', ownerReferences: [{ kind: 'ReplicaSet', name: 'rad-radiance-1' }] }, status: { phase: 'Running', containerStatuses: [{ name: 'radiance', ready: false, restartCount: 0, state: { running: { startedAt: '2026-12-16T10:00:00Z' } } }] } },
+    ];
+
     it('reads Radiance\'s HTTP load_progress over a port-forward while loading, reports it to startups, stops the forward, and never reads it once ready', async () => {
       let gotAuth: string | undefined;
       httpMock.use(http.get('http://127.0.0.1:18765/v1/models', ({ request }) => {
@@ -231,16 +237,25 @@ describe('checking a workload', () => {
         onOutput('Forwarding from 127.0.0.1:18765 -> 8000\n');
         return { pid: 1, exited: new Promise(() => undefined), stop: stopped, ended: new Promise(() => undefined) };
       });
-      const radServer = { kind: 'Deployment', metadata: { name: 'rad-radiance', generation: 1, annotations: { 'deployment.kubernetes.io/revision': '1' } }, spec: { replicas: 1 }, status: { observedGeneration: 1, replicas: 1, updatedReplicas: 1, availableReplicas: 0 } };
-      const radSet = { kind: 'ReplicaSet', metadata: { name: 'rad-radiance-1', annotations: { 'deployment.kubernetes.io/revision': '1' }, ownerReferences: [{ kind: 'Deployment', name: 'rad-radiance' }] } };
-      const radPod = { kind: 'Pod', metadata: { name: 'rad-radiance-1-a', namespace: 'rad', ownerReferences: [{ kind: 'ReplicaSet', name: 'rad-radiance-1' }] }, status: { phase: 'Running', containerStatuses: [{ name: 'radiance', ready: false, restartCount: 0, state: { running: { startedAt: '2026-12-16T10:00:00Z' } } }] } };
-      serverSays([radServer, radSet, radPod], 'radiance starting');
+      serverSays(radWorkloads, 'radiance starting');
       const read = await CheckWorkloadActivity({ name: 'rad', namespace: 'rad', clusterId: 'machine-desk', reach: DESK, appType: 'radiance', deploymentRecordId: 'rec-rad', radianceApiKey: 'rad-secret' }, { access, startups });
       expect(gotAuth).toBe('Bearer rad-secret');
       expect(stopped).toHaveBeenCalledTimes(1);
       expect(told).toEqual([{ id: 'rec-rad', startup: { phase: 'loading-weights', load: { phase: 'reading', readBytes: 8_000_000_000, totalBytes: 16_000_000_000 } } }]);
       expect(read.health).toBe('starting');
       expect(read.reason).toContain('loading its weights (8.0 GB of 16.0 GB)');
+    });
+
+    it('keeps waiting without hanging when Radiance\'s port-forward exits before opening a local port', async () => {
+      const stopped = vi.fn();
+      access.follow.mockImplementationOnce(async () => ({
+        pid: 1, exited: Promise.resolve({ code: 1 }), stop: stopped, ended: Promise.resolve({ code: 1, stdout: '', stderr: '' }),
+      }));
+      serverSays(radWorkloads, 'radiance starting');
+      const read = await CheckWorkloadActivity({ name: 'rad', namespace: 'rad', clusterId: 'machine-desk', reach: DESK, appType: 'radiance', deploymentRecordId: 'rec-rad' }, { access, startups });
+      expect(read.health).toBe('starting');
+      expect(stopped).toHaveBeenCalledTimes(1);
+      expect(told).toEqual([]);
     });
   });
 

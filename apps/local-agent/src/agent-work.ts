@@ -187,7 +187,7 @@ export function startWork(
     ack: (answer: ModelsListAnswer) => void,
   ) => {
     const extra = Array.isArray(payload?.extraCaches) ? payload.extraCaches.filter((entry): entry is string => typeof entry === 'string') : [];
-    void listCachedModels(place.modelCacheRoot, extra).then(ack, (err: Error) => ack({ ok: false, error: err.message }));
+    void listCachedModels(place.modelCacheRoot, extra).then(ack);
   });
 
   socket.on(MACHINE_MODELS_REMOVE, (
@@ -195,7 +195,7 @@ export function startWork(
     ack: (answer: ModelRemoveAnswer) => void,
   ) => {
     void holding(gate, 'removing a downloaded model', () => removeCachedModel(place.modelCacheRoot, payload?.cache, payload?.folder))
-      .then(ack, (err: Error) => ack({ ok: false, error: err.message }));
+      .then(ack);
   });
 
   return { url: koalaUrl, again: () => { if (connectAgainIfRefused(socket)) say(`asking its Koala at ${koalaUrl} again, now that root is back`); } };
