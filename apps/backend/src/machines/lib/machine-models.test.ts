@@ -22,7 +22,7 @@ const dep = (over: Partial<DeploymentMetadata> = {}): DeploymentMetadata => ({
 });
 
 describe('machine model cache helpers', () => {
-  it('maps vllm and tabbyapi deployments to their cache folder and model folder name', () => {
+  it('maps vllm, tabbyapi and radiance deployments to their cache folder and model folder name', () => {
     expect(deploymentModelCache(dep())).toEqual({
       cache: 'vllm-model-cache',
       folder: 'amd-qwen3-8-27b-quark-awq-mxfp4',
@@ -38,8 +38,19 @@ describe('machine model cache helpers', () => {
       folder: 'org-exl2-70b-6bpw',
       model: 'org/exl2-70b',
     });
+    expect(deploymentModelCache({ ...dep(), appType: 'radiance', vllmModel: '', radianceModel: 'Qwen/Qwen3-32B-FP8' })).toEqual({
+      cache: 'radiance-model-cache',
+      folder: 'qwen-qwen3-32b-fp8',
+      model: 'Qwen/Qwen3-32B-FP8',
+    });
+    expect(deploymentModelCache({ ...dep(), appType: 'radiance', vllmModel: '', radianceModel: 'Qwen/Qwen3-32B-FP8', radianceCachePvc: 'rad-nvme' })).toEqual({
+      cache: 'rad-nvme',
+      folder: 'qwen-qwen3-32b-fp8',
+      model: 'Qwen/Qwen3-32B-FP8',
+    });
     expect(deploymentModelCache({ appType: 'odoo' })).toBeUndefined();
     expect(deploymentModelCache(dep({ vllmModel: '' }))).toBeUndefined();
+    expect(deploymentModelCache({ appType: 'radiance', radianceModel: '   ' })).toBeUndefined();
   });
 
   it('collects only custom non-default cache folders from active deployments on the target machine', () => {
@@ -47,10 +58,12 @@ describe('machine model cache helpers', () => {
       dep({ id: 'a', vllmCachePvc: 'vllm-model-cache' }),
       dep({ id: 'b', vllmCachePvc: 'custom-nvme' }),
       dep({ id: 'c', appType: 'tabbyapi', tabbyModel: 'org/m', tabbyCachePvc: 'custom-nvme' }),
+      dep({ id: 'r1', appType: 'radiance', vllmModel: '', radianceModel: 'Qwen/Qwen3-32B-FP8', radianceCachePvc: 'radiance-model-cache' }),
+      dep({ id: 'r2', appType: 'radiance', vllmModel: '', radianceModel: 'Qwen/Qwen3-32B-FP8', radianceCachePvc: 'rad-nvme' }),
       dep({ id: 'd', vllmCachePvc: 'gone-cache', goneFromCluster: '2026-12-15T00:00:00Z' }),
       dep({ id: 'e', clusterId: 'machine-other', vllmCachePvc: 'other-cache' }),
     ];
-    expect(extraCachesOnMachine(deployments, 'desk')).toEqual(['custom-nvme']);
+    expect(extraCachesOnMachine(deployments, 'desk')).toEqual(['custom-nvme', 'rad-nvme']);
   });
 
   it('finds active apps using a given model on a machine, optionally excluding one app', () => {
@@ -59,6 +72,7 @@ describe('machine model cache helpers', () => {
       dep({ id: 'd2', name: 'qwen-b' }),
       dep({ id: 'd3', name: 'qwen-gone', goneFromCluster: '2026-12-15T00:00:00Z' }),
       dep({ id: 'd4', name: 'other-box', clusterId: 'machine-other' }),
+      dep({ id: 'd5', name: 'rad-qwen', appType: 'radiance', vllmModel: '', radianceModel: 'Qwen/Qwen3-32B-FP8' }),
     ];
     expect(appsUsingModel(deployments, 'desk', 'vllm-model-cache', 'amd-qwen3-8-27b-quark-awq-mxfp4')).toEqual([
       { id: 'd1', name: 'qwen-a', appType: 'vllm', model: 'amd/Qwen3.8-27B-Quark-AWQ-MXFP4' },
@@ -66,6 +80,9 @@ describe('machine model cache helpers', () => {
     ]);
     expect(appsUsingModel(deployments, 'desk', 'vllm-model-cache', 'amd-qwen3-8-27b-quark-awq-mxfp4', 'd1')).toEqual([
       { id: 'd2', name: 'qwen-b', appType: 'vllm', model: 'amd/Qwen3.8-27B-Quark-AWQ-MXFP4' },
+    ]);
+    expect(appsUsingModel(deployments, 'desk', 'radiance-model-cache', 'qwen-qwen3-32b-fp8')).toEqual([
+      { id: 'd5', name: 'rad-qwen', appType: 'radiance', model: 'Qwen/Qwen3-32B-FP8' },
     ]);
   });
 

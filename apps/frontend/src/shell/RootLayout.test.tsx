@@ -273,6 +273,23 @@ describe('confirming app destruction', () => {
     await waitFor(() => expect(deploymentsApi.destroyResource).toHaveBeenCalledWith('vllm-1', { removeModel: true }));
   });
 
+  it('asks whether to keep or remove the downloaded model for a radiance app, defaulting to keep', async () => {
+    vi.mocked(deploymentsApi.listDeployments).mockResolvedValue([
+      { id: 'rad-1', name: 'rad-qwen', appType: 'radiance', clusterId: 'machine-desk', status: 'running', radianceModel: 'Qwen/Qwen3-32B-FP8' },
+    ] as never);
+    show();
+    await waitFor(() => expect(deploymentsApi.listDeployments).toHaveBeenCalled());
+
+    useShellStore.getState().setConfirmDestroy({ type: 'app', id: 'rad-1', name: 'rad-qwen' });
+    const checkbox = await screen.findByLabelText(/Also remove downloaded model/i) as HTMLInputElement;
+    expect(checkbox.checked).toBe(false);
+    expect(screen.getByText(/Qwen\/Qwen3-32B-FP8/)).toBeInTheDocument();
+
+    fireEvent.click(checkbox);
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm Delete' }));
+    await waitFor(() => expect(deploymentsApi.destroyResource).toHaveBeenCalledWith('rad-1', { removeModel: true }));
+  });
+
   it('does not show the model cache option when destroying a non-model app', async () => {
     vi.mocked(deploymentsApi.listDeployments).mockResolvedValue([
       { id: 'odoo-1', name: 'shop', appType: 'odoo', clusterId: 'machine-desk', status: 'running' },

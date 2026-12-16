@@ -133,7 +133,9 @@ export function RootLayout() {
     ? destroyingDeployment.vllmModel
     : destroyingDeployment?.appType === 'tabbyapi'
       ? destroyingDeployment.tabbyModel
-      : undefined;
+      : destroyingDeployment?.appType === 'radiance'
+        ? destroyingDeployment.radianceModel
+        : undefined;
 
   useSocketEvent<{ runId: string; regressions: string[] }>('bench-regression', (data) => {
     pushNotification({

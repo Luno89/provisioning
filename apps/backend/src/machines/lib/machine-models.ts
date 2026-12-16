@@ -26,6 +26,8 @@ export interface ModelDeploymentFields {
   tabbyModel?: unknown;
   tabbyRevision?: unknown;
   tabbyCachePvc?: unknown;
+  radianceModel?: unknown;
+  radianceCachePvc?: unknown;
 }
 
 const DEFAULT_CACHE_SET = new Set<string>(DEFAULT_MODEL_CACHES);
@@ -43,6 +45,10 @@ export function deploymentModelCache(dep: ModelDeploymentFields): DeploymentMode
     const model = dep.tabbyModel.trim();
     const revision = typeof dep.tabbyRevision === 'string' && dep.tabbyRevision.trim() ? dep.tabbyRevision.trim() : undefined;
     return { cache: cacheFolderOf(dep.tabbyCachePvc, 'tabbyapi-model-cache'), folder: computeModelFolderName(model, revision), model };
+  }
+  if (dep.appType === 'radiance' && typeof dep.radianceModel === 'string' && dep.radianceModel.trim()) {
+    const model = dep.radianceModel.trim();
+    return { cache: cacheFolderOf(dep.radianceCachePvc, 'radiance-model-cache'), folder: computeModelFolderName(model), model };
   }
   return undefined;
 }

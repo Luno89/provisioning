@@ -12,7 +12,7 @@ import {
 describe('downloaded model path validation', () => {
   it('declares the cache root, default caches and socket events once', () => {
     expect(MODEL_CACHE_ROOT).toBe('/var/lib/rancher');
-    expect(DEFAULT_MODEL_CACHES).toEqual(['vllm-model-cache', 'tabbyapi-model-cache']);
+    expect(DEFAULT_MODEL_CACHES).toEqual(['vllm-model-cache', 'tabbyapi-model-cache', 'radiance-model-cache']);
     expect(MACHINE_MODELS_LIST).toBe('models:list');
     expect(MACHINE_MODELS_REMOVE).toBe('models:remove');
     expect(MACHINE_MODELS_CHANGED).toBe('machine-models-changed');

@@ -1,6 +1,6 @@
 export const MODEL_CACHE_ROOT = '/var/lib/rancher';
 
-export const DEFAULT_MODEL_CACHES = ['vllm-model-cache', 'tabbyapi-model-cache'] as const;
+export const DEFAULT_MODEL_CACHES = ['vllm-model-cache', 'tabbyapi-model-cache', 'radiance-model-cache'] as const;
 
 export const MACHINE_MODELS_LIST = 'models:list';
 export const MACHINE_MODELS_REMOVE = 'models:remove';
