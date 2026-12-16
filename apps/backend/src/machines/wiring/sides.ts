@@ -2,6 +2,7 @@ import type { Server as SocketServer } from 'socket.io';
 import type { Client } from '@temporalio/client';
 import { MACHINE_JOINS_CHANGED } from '@koala/engine-core/machine-join';
 import { KOALA_INSTALL_CHANGED } from '@koala/engine-core/koala-install';
+import { MACHINE_MODELS_CHANGED } from '@koala/engine-core/downloaded-models';
 import { getTemporalClient, holdsAccounts, QUEUES, runOnce, servesTenants, startedFor, watchingAll, type Database, type DependencyStates, type RoleConfig, type SecretKey, type Watching } from '../../platform/index.js';
 import { KOALA_INSTALL_SIGNALS, koalaInstallWorkflowId, RootMachines, type InstanceRecord } from '../../instances/index.js';
 import { KoalaInstallWorkflow } from '../../workflows/KoalaInstallWorkflow.js';
@@ -133,6 +134,8 @@ export function machineSides(deps: MachineSidesDeps): MachineSides {
     ...(deps.bundle ? { bundle: deps.bundle } : {}),
     devices: deps.devices,
     projects: deps.projects,
+    deployments: () => db.infrastructure.getDeployments(),
+    onModelsChanged: (ownerId, deviceId) => { deps.io.to(userRoom(ownerId)).emit(MACHINE_MODELS_CHANGED, { deviceId }); },
     ...(clusters ? { clusters } : {}),
     accounts: root ?? accounts ?? {
       createJoinCode: async () => { throw new Error('this Koala has no root to add machines through'); },

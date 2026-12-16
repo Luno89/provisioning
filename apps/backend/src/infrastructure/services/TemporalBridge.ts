@@ -263,6 +263,7 @@ export class TemporalBridge {
 
   onBuilt?: (project: ProjectMetadata, run: PipelineRunMetadata) => Promise<boolean>
   onModelServed?: (ownerId: string) => void
+  onRemoveAppModel?: (dep: DeploymentMetadata) => Promise<{ removed: true } | { removed: false; kept: string } | { removed: false; error: string } | undefined>
 
   ensureSecrets?: (project: ProjectMetadata) => Promise<{ waiting: string[] }>
   decideRelease?: (project: ProjectMetadata, since: string, commit: string) => Promise<{ release: true } | { release: false; reason: string }>
@@ -434,7 +435,14 @@ export class TemporalBridge {
       } else if (name === 'TERMINATED' || name === 'CANCELLED' || name === 'COMPLETED') {
         await this.db.infrastructure.deleteDeployment(resourceId)
         await this.db.accounts.forgetDefaultModels([resourceId])
-        if (this.io && ownerId) this.io.to(`user:${ownerId}`).emit('resource-destroyed', { id: resourceId, type: 'deployment', name: resourceName })
+        let modelDetail: { modelRemoved?: true; modelKept?: string; modelError?: string } = {}
+        if (name === 'COMPLETED' && meta?.followedFor?.removeModel && this.onRemoveAppModel) {
+          const outcome = await this.onRemoveAppModel(meta).catch((err: unknown) => ({ removed: false as const, error: (err as Error).message }))
+          if (outcome?.removed) modelDetail = { modelRemoved: true }
+          else if (outcome && 'kept' in outcome) modelDetail = { modelKept: outcome.kept }
+          else if (outcome && 'error' in outcome) modelDetail = { modelError: outcome.error }
+        }
+        if (this.io && ownerId) this.io.to(`user:${ownerId}`).emit('resource-destroyed', { id: resourceId, type: 'deployment', name: resourceName, ...modelDetail })
       }
       tellDeploymentChanged(this.io, ownerId)
     } else if (action === 'pipeline-run') {
@@ -670,26 +678,29 @@ export class TemporalBridge {
     for (const dependency of ASKS_WAIT_ON) states.whenAnswering(dependency, () => this.startAsked().catch((err: Error) => console.warn(`[TemporalBridge] ${err.message}`)))
   }
 
-  private async appJob(deploymentId: string, action: AppJobAction, given: { newStorage?: Record<string, string> } = {}): Promise<WorkflowDeal> {
+  private async appJob(deploymentId: string, action: AppJobAction, given: { newStorage?: Record<string, string>; removeModel?: boolean } = {}): Promise<WorkflowDeal> {
     const dep = (await this.db.infrastructure.getDeployments()).find((d: DeploymentMetadata) => d.id === deploymentId)
     if (!dep) throw new Error(`DeploymentMetadata not found (${action})`)
     const { workflowId, waiting } = startedDeployOf(await this.appJobs.ask(dep, action, given))
     return { id: workflowId, event: EVENTS[action], ...(waiting ? { waiting } : {}) }
   }
 
-  async destroyApp(deploymentId: string): Promise<WorkflowDeal> {
+  async destroyApp(deploymentId: string, opts?: { removeModel?: boolean }): Promise<WorkflowDeal> {
     const found = (await this.db.infrastructure.getDeployments()).find((d: DeploymentMetadata) => d.id === deploymentId)
     if (!found) throw new Error('DeploymentMetadata not found (destroyApp)')
     if (found.asked) await this.appJobs.withdraw(found)
     else if (found.status === 'deploying' && found.temporalWorkflowId) await this.stopDeploy(found)
     if (found.asked?.action === 'app-deploy' && !found.temporalWorkflowId && found.asked.generation === 1) return { id: '', event: 'app-destroy' }
-    return this.appJob(deploymentId, 'app-destroy')
+    return this.appJob(deploymentId, 'app-destroy', opts?.removeModel ? { removeModel: true } : {})
   }
 
   async askAgain(deploymentId: string): Promise<WorkflowDeal> {
     const dep = (await this.db.infrastructure.getDeployments()).find((d: DeploymentMetadata) => d.id === deploymentId)
     if (!dep?.asked?.refused) throw Object.assign(new Error(`${dep?.name ?? 'the app'} has nothing refused to ask again`), { status: 409 })
-    return this.appJob(deploymentId, dep.asked.action, dep.asked.newStorage ? { newStorage: dep.asked.newStorage } : {})
+    return this.appJob(deploymentId, dep.asked.action, {
+      ...(dep.asked.newStorage ? { newStorage: dep.asked.newStorage } : {}),
+      ...(dep.asked.removeModel ? { removeModel: true } : {}),
+    })
   }
 
   async withdrawAsk(deploymentId: string): Promise<'withdrawn' | 'nothing-asked'> {

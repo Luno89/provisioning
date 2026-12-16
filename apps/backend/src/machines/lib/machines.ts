@@ -1,4 +1,5 @@
 import crypto from 'crypto';
+import type { MachineAgent, MachineAgentState, ManualMachineAgent } from '@koala/engine-core';
 import { JOIN_LAST_STAGE, type MachineJoinView } from '@koala/engine-core/machine-join';
 import type { MachineProgress } from '@koala/engine-core/machine-progress';
 import { commandSafeCode } from '../../platform/lib/invite-codes.js';
@@ -48,30 +49,7 @@ export const joinDismissable = (join: Pick<MachineJoinCode, 'expiresAt' | 'usedA
 export const joinEndsOnConnecting = (join: Pick<MachineJoinCode, 'progress'>): boolean =>
   join.progress === undefined || (join.progress.stage === JOIN_LAST_STAGE && (join.progress.state === 'done' || join.progress.state === 'already-done'));
 
-export type MachineAgentState = 'checking' | 'ready' | 'needs-adapter' | 'not-answering';
-
-export interface MachineAgent {
-  id: string;
-  title: string;
-  state: MachineAgentState;
-  source: 'found' | 'by-hand';
-  command?: string | undefined;
-  args?: string[] | undefined;
-  name?: string | undefined;
-  version?: string | undefined;
-  signIn?: string[] | undefined;
-  reason?: string | undefined;
-  adapter?: string | undefined;
-  models?: { id: string; name: string }[] | undefined;
-  model?: string | undefined;
-}
-
-export interface ManualMachineAgent {
-  id: string;
-  title?: string | undefined;
-  command: string;
-  args: string[];
-}
+export type { MachineAgent, MachineAgentState, ManualMachineAgent };
 
 export const hashMachineCode = (code: string): string => crypto.createHash('sha256').update(code).digest('hex');
 
@@ -118,6 +96,7 @@ export function machineAgentsFrom(raw: unknown): MachineAgent[] {
       reason: short(candidate.reason, 1000),
       adapter: short(candidate.adapter, 120),
       model: models.length ? short(candidate.model, 120) : undefined,
+      noSession: models.length ? undefined : short(candidate.noSession, 1000),
     };
     return [{
       id, title, state, source,

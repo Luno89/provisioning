@@ -4,7 +4,7 @@ import { PERSON, routesInProcess } from '../../platform/testing/routes.js';
 import type { MachineService, MachineView } from '../services/MachineService.js';
 import { localAgentsRouter } from './local-agents.js';
 
-type Machines = Pick<MachineService, 'list' | 'createJoinCode' | 'setManualAgents' | 'installAdapter' | 'remove'>;
+type Machines = Pick<MachineService, 'list' | 'createJoinCode' | 'setManualAgents' | 'installAdapter' | 'remove' | 'listDownloadedModels' | 'removeDownloadedModel'>;
 
 let machines: ReturnType<typeof mock<Machines>>;
 
@@ -67,5 +67,33 @@ describe('/api/mesh/local-agents', () => {
     expect(machines.remove).toHaveBeenCalledWith(PERSON.id, 'dev-delete-me');
     machines.remove.mockResolvedValueOnce(false);
     expect(await app.delete('/api/mesh/local-agents/dev-not-mine')).toMatchObject({ status: 404, data: { error: 'Device not found' } });
+  });
+
+  it('lists and removes downloaded models on a machine, forwarding the signed-in principal and refusals', async () => {
+    machines.listDownloadedModels.mockResolvedValueOnce({
+      ok: true,
+      value: { totalBytes: 100, models: [{ cache: 'vllm-model-cache', folder: 'acme-tiny', sizeBytes: 100, complete: true, usedBy: [] }] },
+    });
+    expect(await app.get('/api/mesh/local-agents/dev-1/models')).toMatchObject({
+      status: 200,
+      data: { totalBytes: 100, models: [{ cache: 'vllm-model-cache', folder: 'acme-tiny', sizeBytes: 100, complete: true, usedBy: [] }] },
+    });
+    expect(machines.listDownloadedModels).toHaveBeenCalledWith(expect.objectContaining({ id: PERSON.id }), 'dev-1');
+
+    machines.listDownloadedModels.mockResolvedValueOnce({ ok: false, status: 409, error: 'Desk is not connected, so its downloaded models cannot be read' });
+    expect(await app.get('/api/mesh/local-agents/dev-1/models')).toMatchObject({
+      status: 409,
+      data: { error: 'Desk is not connected, so its downloaded models cannot be read' },
+    });
+
+    machines.removeDownloadedModel.mockResolvedValueOnce({ ok: true, value: { removed: true } });
+    expect(await app.delete('/api/mesh/local-agents/dev-1/models/vllm-model-cache/acme-tiny')).toMatchObject({ status: 200, data: { removed: true } });
+    expect(machines.removeDownloadedModel).toHaveBeenCalledWith(expect.objectContaining({ id: PERSON.id }), 'dev-1', 'vllm-model-cache', 'acme-tiny');
+
+    machines.removeDownloadedModel.mockResolvedValueOnce({ ok: false, status: 409, error: 'acme-tiny is still used by qwen on Desk; destroy that app first' });
+    expect(await app.delete('/api/mesh/local-agents/dev-1/models/vllm-model-cache/acme-tiny')).toMatchObject({
+      status: 409,
+      data: { error: 'acme-tiny is still used by qwen on Desk; destroy that app first' },
+    });
   });
 });

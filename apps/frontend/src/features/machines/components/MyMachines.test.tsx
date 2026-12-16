@@ -11,6 +11,8 @@ vi.mock('../api', async (importOriginal) => ({
   setMachineAgents: vi.fn(),
   installMachineAdapter: vi.fn(),
   deleteLocalAgentDevice: vi.fn(),
+  listMachineModels: vi.fn(),
+  removeMachineModel: vi.fn(),
 }));
 
 const machine = (overrides: Record<string, unknown> = {}) => ({
@@ -19,6 +21,7 @@ const machine = (overrides: Record<string, unknown> = {}) => ({
 
 const renderPanel = (localAgents: unknown[] = []) => {
   vi.mocked(localAgentsApi.listLocalAgentDevices).mockResolvedValue(localAgents as never);
+  vi.mocked(localAgentsApi.listMachineModels).mockResolvedValue({ models: [], totalBytes: 0 });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
@@ -72,6 +75,24 @@ describe('My Machines', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Install Claude Code' }));
     await waitFor(() => expect(localAgentsApi.installMachineAdapter).toHaveBeenCalledWith('dev-1', 'claude'));
     expect(await screen.findByText(/added 1 package/)).toBeDefined();
+  });
+
+  it('says why a coding agent that opened no session has no models, in the agent\'s own words', async () => {
+    renderPanel([machine({
+      agentsAt: '2026-10-15T12:00:00Z',
+      agents: [
+        {
+          id: 'gemini', title: 'Gemini CLI', state: 'ready', source: 'found', command: '/usr/bin/gemini', args: ['--acp'], name: 'Gemini CLI', version: '0.61.0',
+          noSession: 'Gemini CLI is no longer supported for individuals; use Antigravity instead',
+        },
+        {
+          id: 'goose', title: 'Goose', state: 'ready', source: 'found', command: '/home/bo/.local/share/koala/agents/goose/goose', args: ['acp'], name: 'goose', version: '1.59.2',
+          noSession: 'Failed to resolve provider and model: Configuration value not found: GOOSE_PROVIDER',
+        },
+      ],
+    })]);
+    expect(await screen.findByText(/Gemini CLI is no longer supported for individuals; use Antigravity instead/)).toBeDefined();
+    expect(screen.getByText(/Failed to resolve provider and model: Configuration value not found: GOOSE_PROVIDER/)).toBeDefined();
   });
 
   it('cannot install on a machine that is not connected', async () => {
@@ -172,5 +193,67 @@ describe('My Machines', () => {
     await waitFor(() => expect(screen.getByText('My Laptop')).toBeDefined());
     expect(screen.queryByText(/isolated/i)).toBeNull();
     expect(screen.queryByText(/raw access/i)).toBeNull();
+  });
+
+  it('lists downloaded models with human-readable sizes and total, blocks removing one in use, and confirms before removing an unused model', async () => {
+    vi.mocked(localAgentsApi.listLocalAgentDevices).mockResolvedValue([machine()] as never);
+    vi.mocked(localAgentsApi.listMachineModels).mockResolvedValue({
+      totalBytes: 20_401_094_656 + 1_000_000_000,
+      models: [
+        {
+          cache: 'vllm-model-cache',
+          folder: 'amd-qwen3-8-27b',
+          sizeBytes: 20_401_094_656,
+          complete: true,
+          usedBy: [{ id: 'dep-1', name: 'qwen-main', appType: 'vllm', model: 'amd/Qwen3.8-27B' }],
+        },
+        {
+          cache: 'vllm-model-cache',
+          folder: 'qwen-0-5b',
+          sizeBytes: 1_000_000_000,
+          complete: false,
+          usedBy: [],
+        },
+      ],
+    });
+    vi.mocked(localAgentsApi.removeMachineModel).mockResolvedValue({ removed: true });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(<QueryClientProvider client={client}><MyMachines /></QueryClientProvider>);
+
+    expect(await screen.findByText('amd-qwen3-8-27b')).toBeDefined();
+    expect(screen.getByText('qwen-0-5b')).toBeDefined();
+    expect(screen.getByText('19 GB')).toBeDefined();
+    expect(screen.getByText('954 MB')).toBeDefined();
+    expect(screen.getByText('20 GB total')).toBeDefined();
+    expect(screen.getByText('partial')).toBeDefined();
+    expect(screen.getByText(/in use by qwen-main/i)).toBeDefined();
+
+    const removeInUse = screen.getByRole('button', { name: 'Remove amd-qwen3-8-27b' });
+    expect(removeInUse).toHaveProperty('disabled', true);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remove qwen-0-5b' }));
+    expect(localAgentsApi.removeMachineModel).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove model' }));
+    await waitFor(() => expect(localAgentsApi.removeMachineModel).toHaveBeenCalledWith('dev-1', 'vllm-model-cache', 'qwen-0-5b'));
+  });
+
+  it('says downloaded models cannot be read when a machine is offline, and surfaces removal errors clearly', async () => {
+    vi.mocked(localAgentsApi.listLocalAgentDevices).mockResolvedValue([
+      machine({ id: 'dev-off', name: 'Off Box', online: false }),
+      machine({ id: 'dev-on', name: 'On Box', online: true }),
+    ] as never);
+    vi.mocked(localAgentsApi.listMachineModels).mockResolvedValue({
+      totalBytes: 512,
+      models: [{ cache: 'tabbyapi-model-cache', folder: 'exl2-tiny', sizeBytes: 512, complete: true, usedBy: [] }],
+    });
+    vi.mocked(localAgentsApi.removeMachineModel).mockRejectedValue({ response: { data: { error: 'permission denied removing exl2-tiny' } } });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(<QueryClientProvider client={client}><MyMachines /></QueryClientProvider>);
+
+    expect(await screen.findByText(/Offline — connect this machine to inspect or remove downloaded models/i)).toBeDefined();
+    expect(await screen.findByText('exl2-tiny')).toBeDefined();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove exl2-tiny' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Remove model' }));
+    expect(await screen.findByText(/permission denied removing exl2-tiny/)).toBeDefined();
   });
 });

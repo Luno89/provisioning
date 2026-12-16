@@ -87,7 +87,10 @@ export function deploymentsRouter(deps: DeploymentsRouterDeps): Router {
   router.delete('/:id', asyncRoute(async (req, res) => {
     const dep = await runnable(req, res);
     if (!dep) return undefined;
-    const info = await temporalBridge.destroyApp(routeId(req));
+    const removeModel = at(req.body, 'removeModel') === true || req.query.removeModel === 'true';
+    const info = removeModel
+      ? await temporalBridge.destroyApp(routeId(req), { removeModel: true })
+      : await temporalBridge.destroyApp(routeId(req));
     return res.status(202).json({
       message: info.waiting ? 'Removal asked for; it starts when Temporal answers' : 'Destroying app',
       deploymentId: routeId(req),

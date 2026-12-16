@@ -2,6 +2,7 @@ import { constants } from 'node:fs/promises';
 import { present } from './file-present.js';
 import os from 'node:os';
 import path from 'node:path';
+import type { MachineAgent, MachineAgentState, ManualMachineAgent } from '@koala/engine-core';
 import type { AcpLaunch, AcpProbe } from './acp-session.js';
 import type { PinnedAgentId } from './agent-pins.js';
 
@@ -65,30 +66,9 @@ export const KNOWN_AGENTS: readonly KnownAgent[] = [
   },
 ];
 
-export type AgentState = 'checking' | 'ready' | 'needs-adapter' | 'not-answering';
-
-export interface FoundAgent {
-  id: string;
-  title: string;
-  state: AgentState;
-  source: 'found' | 'by-hand';
-  command?: string | undefined;
-  args?: string[] | undefined;
-  name?: string | undefined;
-  version?: string | undefined;
-  signIn?: string[] | undefined;
-  reason?: string | undefined;
-  adapter?: string | undefined;
-  models?: { id: string; name: string }[] | undefined;
-  model?: string | undefined;
-}
-
-export interface ManualAgent {
-  id: string;
-  title?: string | undefined;
-  command: string;
-  args: string[];
-}
+export type AgentState = MachineAgentState;
+export type FoundAgent = MachineAgent;
+export type ManualAgent = ManualMachineAgent;
 
 export interface DiscoveryDeps {
   which(command: string): Promise<string | undefined>;
@@ -179,6 +159,7 @@ async function confirm(candidate: Candidate, deps: DiscoveryDeps): Promise<{ age
           ...(probed.identity.version ? { version: probed.identity.version } : {}),
           ...(probed.signIn.length ? { signIn: probed.signIn } : {}),
           ...(probed.models?.available.length ? { models: probed.models.available, model: probed.models.current } : {}),
+          ...(probed.noSession ? { noSession: probed.noSession } : {}),
           reason: undefined,
         },
         launch,

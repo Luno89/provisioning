@@ -19,11 +19,6 @@
       "count": 5
     }
   },
-  "src/agent-work.integration.test.ts": {
-    "polling/no-polling": {
-      "count": 3
-    }
-  },
   "src/device-worker-follow.integration.test.ts": {
     "polling/no-polling": {
       "count": 1

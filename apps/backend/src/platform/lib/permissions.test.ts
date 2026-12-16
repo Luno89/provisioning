@@ -87,6 +87,7 @@ describe('the permissions table', () => {
     const owned: Resource[] = [
       clusterResource({ id: 'c', ownerId: 'someone' }),
       { kind: 'deployment', ownerId: 'someone' },
+      { kind: 'machine', ownerId: 'someone' },
       { kind: 'project', ownerId: 'someone' },
       { kind: 'record', noun: 'conversation', ownerId: 'someone' },
       { kind: 'koala', ownerId: 'someone' },

@@ -18,7 +18,8 @@ import { startWork, type AgentPlace } from './agent-work.js';
 import { IdleGate } from './idle-gate.js';
 import { whenRootNamesKoala } from './koala-access.js';
 import { forgetThisMachine, meshIp, removeThisMachine, rootRemoval, startOver, stopThisMachine } from './machine-removal.js';
-import { hostCluster, metricsClientInto, startIfWanted } from './machine-cluster.js';
+import { hostCluster, metricsClientInto, onMachine, startIfWanted } from './machine-cluster.js';
+import { MODEL_CACHE_ROOT } from '@koala/engine-core/downloaded-models';
 import { installNoteFile, installNotesAt, koalaPlacements, ownValuesFile } from './koala-install.js';
 import { useDependencyHttp } from '@koala/engine-core/http';
 import { machineClientOf } from '@koala/engine-core/root-client';
@@ -46,6 +47,7 @@ const removeHereAndStop = async (): Promise<void> => {
 
 const thisComputer = (service: ReturnType<typeof serviceManagerOf>): AgentPlace => ({
   agentDir: AGENT_DIR,
+  modelCacheRoot: onMachine(process.env.KOALA_MACHINE_ROOT || '/')(MODEL_CACHE_ROOT),
   ownBundle: OWN_BUNDLE,
   service,
   cluster: machineCluster,

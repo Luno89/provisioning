@@ -4,7 +4,7 @@ import { existsSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { insideRoot, openAcpSession, AcpSessionError, type AcpSession, type PermissionAnswer, type PermissionAsk } from './acp-session.js';
+import { insideRoot, openAcpSession, probeAcp, AcpSessionError, type AcpLaunch, type AcpSession, type PermissionAnswer, type PermissionAsk } from './acp-session.js';
 import type { AgentEvent } from './acp-events.js';
 import type { AgentScript } from './acp-script-agent.js';
 
@@ -139,15 +139,52 @@ describe('a session with an ACP agent', () => {
     expect(events).toContainEqual({ type: 'mode', modeId: 'auto' });
   });
 
+  const openFailure = (launch: AcpLaunch) => openAcpSession({
+    launch,
+    cwd: path.join(dir, 'work'),
+    onEvent: () => {},
+    onPermission: async () => ({ cancelled: true }),
+  }).catch((err: unknown) => err);
+
   it('says why when the agent cannot be started', async () => {
-    const failure = await openAcpSession({
-      launch: { command: path.join(dir, 'no-such-agent'), args: [] },
-      cwd: path.join(dir, 'work'),
-      onEvent: () => {},
-      onPermission: async () => ({ cancelled: true }),
-    }).catch((err: unknown) => err);
+    const failure = await openFailure({ command: path.join(dir, 'no-such-agent'), args: [] });
     expect(failure).toBeInstanceOf(AcpSessionError);
     expect((failure as Error).message).toMatch(/could not start/);
+  });
+
+  it('reports the agent\'s own words when it answers initialize but refuses to open a session', async () => {
+    const gooseScript = path.join(dir, 'goose-unconfigured.json');
+    await writeFile(gooseScript, JSON.stringify({
+      name: 'goose',
+      version: '1.59.2',
+      noSession: { code: -32603, message: 'Internal error', data: 'Failed to resolve provider and model: Configuration value not found: GOOSE_PROVIDER' },
+      turns: [],
+    }));
+    const launch = { command: process.execPath, args: ['--import', TSX, AGENT, gooseScript] };
+    const probed = await probeAcp(launch, path.join(dir, 'work'));
+    expect(probed).toEqual({
+      identity: { name: 'goose', version: '1.59.2' },
+      signIn: [],
+      noSession: 'Failed to resolve provider and model: Configuration value not found: GOOSE_PROVIDER',
+    });
+
+    const opened = await openFailure(launch);
+    expect(opened).toBeInstanceOf(AcpSessionError);
+    expect((opened as Error).message).toBe('Failed to resolve provider and model: Configuration value not found: GOOSE_PROVIDER');
+
+    const exitingScript = path.join(dir, 'gemini-exits.json');
+    await writeFile(exitingScript, JSON.stringify({
+      name: 'gemini-cli',
+      version: '0.61.0',
+      noSession: { stderr: 'Gemini CLI is no longer supported for individuals; use Antigravity\n', exit: 1 },
+      turns: [],
+    }));
+    const exitedProbe = await probeAcp({ command: process.execPath, args: ['--import', TSX, AGENT, exitingScript] }, path.join(dir, 'work'));
+    expect(exitedProbe).toEqual({
+      identity: { name: 'gemini-cli', version: '0.61.0' },
+      signIn: [],
+      noSession: 'Gemini CLI is no longer supported for individuals; use Antigravity',
+    });
   });
 });
 

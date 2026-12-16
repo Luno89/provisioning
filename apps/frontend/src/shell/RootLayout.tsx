@@ -61,6 +61,8 @@ export function RootLayout() {
   const closeAppDeploy = useShellStore((s) => s.closeAppDeploy);
   
   const [logTab, setLogTab] = useState<'general' | 'provision' | 'helm' | 'app' | 'diagnostics' | 'modules' | 'storage'>('general');
+  const [removeModelFor, setRemoveModelFor] = useState<string | null>(null);
+  const removeModel = Boolean(confirmDestroy && removeModelFor === confirmDestroy.id);
 
   useEffect(() => {
     if (user) reconnectSocket();
@@ -126,6 +128,12 @@ export function RootLayout() {
 
   const currentDeployment = showLogModal?.type === 'app' ? deployments.find((d) => d.id === showLogModal.id) : null;
   const currentCluster = showLogModal?.type === 'cluster' ? clusters.find((c) => c.id === showLogModal.id) : null;
+  const destroyingDeployment = confirmDestroy ? deployments.find((d) => d.id === confirmDestroy.id) : undefined;
+  const destroyingModel = destroyingDeployment?.appType === 'vllm'
+    ? destroyingDeployment.vllmModel
+    : destroyingDeployment?.appType === 'tabbyapi'
+      ? destroyingDeployment.tabbyModel
+      : undefined;
 
   useSocketEvent<{ runId: string; regressions: string[] }>('bench-regression', (data) => {
     pushNotification({
@@ -148,14 +156,22 @@ export function RootLayout() {
     });
   });
 
-  useSocketEvent<{ id: string }>('resource-destroyed', (data) => {
+  useSocketEvent<{ id: string; name?: string; modelRemoved?: boolean; modelKept?: string; modelError?: string }>('resource-destroyed', (data) => {
     const nid = pushNotification(data);
+    if (data.modelError) {
+      pushNotification({ type: 'error', message: `${data.name ?? 'App'} was destroyed, but its downloaded model could not be removed: ${data.modelError}` });
+    } else if (data.modelKept) {
+      pushNotification({ type: 'info', message: `${data.name ?? 'App'} was destroyed; downloaded model kept (${data.modelKept}).` });
+    } else if (data.modelRemoved) {
+      pushNotification({ type: 'info', message: `${data.name ?? 'App'} was destroyed and its downloaded model was removed from the machine.` });
+    }
 
     setShowLogModal((current) => (current && current.id === data.id) ? null : current);
     clearDestroyFor(data.id);
 
     void heardChange(queryClient, { queryKey: ['clusters'] });
     void heardChange(queryClient, { queryKey: ['deployments'] });
+    void heardChange(queryClient, { queryKey: ['local-agent-models'] });
     setTimeout(() => dismissNotification(nid), 5000);
   });
 
@@ -194,10 +210,12 @@ export function RootLayout() {
   });
 
   const destroyResource = useMutation({
-    mutationFn: ({ id }: { id: string }) => destroyResourceApi(id),
+    mutationFn: ({ id, removeModel: dropModel }: { id: string; removeModel?: boolean }) =>
+      (dropModel ? destroyResourceApi(id, { removeModel: true }) : destroyResourceApi(id)),
     onSuccess: (_, variables) => {
       void queryClient.invalidateQueries({ queryKey: ['clusters'] });
       void queryClient.invalidateQueries({ queryKey: ['deployments'] });
+      setRemoveModelFor(null);
       setConfirmDestroy(null);
       setShowLogModal({ type: 'app', id: variables.id });
       setLogTab('provision');
@@ -321,15 +339,31 @@ export function RootLayout() {
                </div>
              </div>
              <h3 className="text-2xl font-bold text-center mb-2">{confirmDestroy.isAbort ? 'Abort the deploy' : 'Confirm Destruction'}</h3>
-             <p className="text-slate-400 text-center text-sm mb-8 leading-relaxed">
+             <p className="text-slate-400 text-center text-sm mb-6 leading-relaxed">
                {confirmDestroy.isAbort
                  ? <>Are you sure you want to abort deploying <strong>{confirmDestroy.name}</strong>? Active Temporal workflows will be terminated and partial infrastructure will be cleaned up.</>
                  : <>Are you absolutely sure you want to destroy <strong>{confirmDestroy.name}</strong>?</>}
              </p>
+             {destroyingModel && (
+               <label className="flex items-start gap-3 rounded-xl border border-slate-700/70 bg-slate-950/60 p-3.5 mb-6 text-left cursor-pointer">
+                 <input
+                   type="checkbox"
+                   checked={removeModel}
+                   onChange={(e) => setRemoveModelFor(e.target.checked ? confirmDestroy.id : null)}
+                   className="mt-0.5 rounded border-slate-600 bg-slate-900 text-red-500 focus:ring-red-500"
+                 />
+                 <span className="text-xs text-slate-300 leading-relaxed">
+                   Also remove downloaded model (<span className="font-mono text-slate-100">{destroyingModel}</span>) from the machine&apos;s cache
+                   <span className="block text-[11px] text-slate-500 mt-1">
+                     Kept by default so redeploying will not re-download it. Kept automatically if another app on the same machine uses it.
+                   </span>
+                 </span>
+               </label>
+             )}
              <div className="flex gap-4">
-               <button onClick={() => setConfirmDestroy(null)} className="flex-1 bg-slate-800 py-3 rounded-xl font-bold hover:bg-slate-700 transition-all cursor-pointer">Cancel</button>
+               <button onClick={() => { setRemoveModelFor(null); setConfirmDestroy(null); }} className="flex-1 bg-slate-800 py-3 rounded-xl font-bold hover:bg-slate-700 transition-all cursor-pointer">Cancel</button>
                <button
-                 onClick={() => destroyResource.mutate({ id: confirmDestroy.id })}
+                 onClick={() => destroyResource.mutate({ id: confirmDestroy.id, removeModel: Boolean(destroyingModel && removeModel) })}
                  className={`flex-1 ${confirmDestroy.isAbort ? 'bg-amber-600 hover:bg-amber-500' : 'bg-red-600 hover:bg-red-500'} py-3 rounded-xl font-bold shadow-lg transition-all cursor-pointer flex items-center justify-center`}
                >
                  {destroyResource.isPending ? <Loader2 className="animate-spin" size={18} /> : (confirmDestroy.isAbort ? 'Abort & Teardown' : 'Confirm Delete')}

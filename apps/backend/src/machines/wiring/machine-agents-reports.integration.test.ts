@@ -108,6 +108,40 @@ describe('a machine whose coding agents its join could not set up', () => {
     expect(after).not.toHaveProperty('agentsNotSetUp');
   });
 
+  it('keeps why a coding agent opened no session on the machine, and clears it once a later report names its models', async () => {
+    const { accounts, machines, rootUrl, koalaUrl } = await koala();
+    const home = await machineHome();
+    const joinedMachine = await joined(rootUrl, (await accounts.createJoinCode('bo')).code, home);
+    const failedSession: DiscoveryDeps = {
+      which: async (command) => (command === 'goose' ? '/usr/bin/goose' : undefined),
+      exists: async () => false,
+      probe: async () => ({
+        identity: { name: 'goose', version: '1.59.2' },
+        signIn: ['Configure Provider'],
+        noSession: 'Failed to resolve provider and model: Configuration value not found: GOOSE_PROVIDER',
+      }),
+    };
+    await reports(koalaUrl, joinedMachine, home, failedSession);
+    const before = await until(async () => (await machines.list('bo')).find((machine) => machine.agents[0]?.state === 'ready'));
+    expect(before.agents[0]).toMatchObject({
+      id: 'goose',
+      state: 'ready',
+      noSession: 'Failed to resolve provider and model: Configuration value not found: GOOSE_PROVIDER',
+    });
+
+    const configured: DiscoveryDeps = {
+      ...failedSession,
+      probe: async () => ({
+        identity: { name: 'goose', version: '1.59.2' },
+        signIn: ['Configure Provider'],
+        models: { configId: 'model', current: 'sonnet', available: [{ id: 'sonnet', name: 'Claude Sonnet' }] },
+      }),
+    };
+    await reports(koalaUrl, joinedMachine, home, configured);
+    const after = await until(async () => (await machines.list('bo')).find((machine) => machine.agents[0]?.models?.length === 1));
+    expect(after.agents[0]).not.toHaveProperty('noSession');
+  });
+
   it('records a machine\'s reports in the order it sent them, so an older one never lands over a newer', async () => {
     const db: MongoDB = await testDatabase();
     await db.machines.saveLocalAgentDevice({ id: 'desk', ownerId: 'bo', name: 'desk', rootDir: '/home/bo/koala', createdAt: new Date().toISOString(), signIn: machineSignInKey() });

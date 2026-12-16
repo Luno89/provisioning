@@ -50,9 +50,14 @@ describe('the record once its job has started', () => {
     expect(started).not.toHaveProperty('asked');
   });
 
-  it('marks a removal destroying', () => {
+  it('marks a removal destroying, carrying removeModel only when requested', () => {
     const asked = app({ asked: { action: 'app-destroy', generation: 3, at: 't', logPath: '/logs/3.log' } });
     expect(startedRecord(asked, asked.asked!)).toMatchObject({ status: 'destroying', temporalWorkflowId: 'app-shop1-3', followedFor: { workflowId: 'app-shop1-3', action: 'app-destroy' } });
+    expect(startedRecord(asked, asked.asked!).followedFor).not.toHaveProperty('removeModel');
+
+    const withRemove = askOf(app({ generation: 2 }), 'app-destroy', { at: 't', logPath: '/logs/3.log', removeModel: true });
+    expect(withRemove).toEqual({ action: 'app-destroy', generation: 3, at: 't', logPath: '/logs/3.log', removeModel: true });
+    expect(startedRecord(app({ asked: withRemove }), withRemove).followedFor).toEqual({ workflowId: 'app-shop1-3', action: 'app-destroy', removeModel: true });
   });
 });
 

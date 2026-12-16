@@ -68,10 +68,14 @@ export class AppJobs {
 
   constructor(private readonly deps: AppJobsDeps) {}
 
-  async ask(dep: DeploymentMetadata, action: AppJobAction, given: { newStorage?: Record<string, string> | undefined; handed?: HandOver | undefined } = {}): Promise<AppJobOutcome> {
+  async ask(dep: DeploymentMetadata, action: AppJobAction, given: { newStorage?: Record<string, string> | undefined; removeModel?: boolean | undefined; handed?: HandOver | undefined } = {}): Promise<AppJobOutcome> {
     if (dep.asked?.action === action) {
       const { refused: _refused, waiting: _waiting, ...kept } = dep.asked;
-      const again: AppJobAsk = { ...kept, ...(given.newStorage ? { newStorage: given.newStorage } : {}) };
+      const again: AppJobAsk = {
+        ...kept,
+        ...(given.newStorage ? { newStorage: given.newStorage } : {}),
+        ...(given.removeModel ? { removeModel: true } : {}),
+      };
       return this.again({ ...dep, asked: again }, again, given.handed);
     }
     if (dep.asked?.refused) return this.ask(withoutAsk(dep), action, given);
@@ -80,7 +84,7 @@ export class AppJobs {
     const underway = jobUnderway(dep);
     if (underway) throw new AppBusy(dep.name, underway);
     const filled = action === 'app-deploy' || action === 'app-sync-config' ? withSettingDefaults(dep) : dep;
-    const ask = askOf(filled, action, { at: this.now().toISOString(), logPath: this.logPathFor(action), newStorage: given.newStorage });
+    const ask = askOf(filled, action, { at: this.now().toISOString(), logPath: this.logPathFor(action), newStorage: given.newStorage, removeModel: given.removeModel });
     const args = appJobArgs(filled, ask, await this.placeOf(filled, given.handed).catch((err: unknown) => {
       throw err instanceof PlaceUnread ? thrownFor(this.deps.dependencies, err.dependency, err.cause) : err;
     }));
