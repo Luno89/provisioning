@@ -191,6 +191,15 @@ export class Provisioning implements Provisioner {
     if (record.target.kind === 'koala' && record.state !== 'running' && record.share?.capped !== false && !this.givenBack.has(record.id)) this.giveBack(record.id, this.capGeneration);
     if (record.state === 'running' && record.workflowId) this.follow(record.id, record.workflowId);
     if (record.state === 'running' && !record.workflowId && !this.closed) void this.startAsked(record.id);
+    if (record.state !== 'running' && record.target.clusterId === this.deps.koala.clusterId && record.revision < this.deps.koala.revision && !this.closed) void this.startOwnRevision();
+  }
+
+  private async startOwnRevision(): Promise<void> {
+    try {
+      this.tellRoot(await this.startRun(this.koalaTarget, 'revision'));
+    } catch (err) {
+      this.deps.log(`[provisioning] Koala could not start setting itself up for chart revision ${this.deps.koala.revision} once the setup before it ended: ${messageOf(err)}`);
+    }
   }
 
   private async startAsked(recordId: string): Promise<void> {

@@ -182,6 +182,37 @@ describe('setting Koala up after its chart', () => {
     await provisioning.close();
   });
 
+  it('sets up its own revision once an earlier revision\'s run still under way when it starts has ended, and tells root that revision is set up', async () => {
+    const { provisioning, store, runs, root, reported, end } = setUp({ revision: 5 });
+    const ownStarted = new Promise<ProvisionRunInput>((begun) => {
+      runs.start.mockImplementationOnce(async (input) => { begun(input); return provisionWorkflowId(input.target.clusterId); });
+    });
+    const ownSetUp = new Promise<void>((heard) => {
+      root.setup.mockImplementation(async (report) => {
+        reported.push(report);
+        if (report.revision === 5 && report.progress.stage === 'set-up') heard();
+        return { ok: true };
+      });
+    });
+    await store.openProvisioning(earlier(KOALA, 1, 'a', { workflowId: 'provision-machine-desk' }));
+    await provisioning.start();
+    expect(runs.start).not.toHaveBeenCalled();
+
+    await store.patchProvisioning('provision-machine-desk~a', { state: 'up', pieces: upPieces(earlier(KOALA, 1, 'a')), endedAt: '2026-11-18T10:05:00.000Z' });
+    end('provision-machine-desk', 'Koala is set up');
+    const input = await ownStarted;
+    expect(input).toMatchObject({ target: KOALA, revision: 5, reason: 'revision' });
+
+    const own = (await store.getProvisioningRun(input.recordId))!;
+    const up = pieceHeard({ ...own, pieces: upPieces(own) }, setUpProgress(), '2026-11-18T10:09:00.000Z');
+    await store.patchProvisioning(own.id, { pieces: up.pieces, state: up.state, endedAt: up.endedAt! });
+    await ownSetUp;
+    await provisioning.close();
+
+    expect(reported.at(-1)).toEqual({ revision: 5, run: own.id, progress: setUpProgress() });
+    expect(runs.start).toHaveBeenCalledTimes(1);
+  });
+
   it('settles a run whose workflow ended without saying how its pieces ended as failed, with how it ended, the piece under way failed too', async () => {
     const { provisioning, store, end } = setUp();
     await provisioning.start();
