@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { judge } from '@koala/coupling';
 import { HELP, ran, SAVE, SAVE_CALLS_HELP, STORE, STORE_INSERTS, unit } from './code-fixture.js';
 import type { Graph } from './graph.js';
-import { blobHash, chosenProofs, foldRuns, runsFromProofs, type KeptProof, type StagedRun } from './proofs.js';
+import { blobHash, chosenProofs, foldRuns, linesAcross, runsFromProofs, type KeptProof, type StagedRun } from './proofs.js';
 import { codebaseOf } from './v2.js';
 
 const SAVE_TEST = 'apps/backend/src/projects/services/save.test.ts';
@@ -16,6 +16,7 @@ const graph: Graph = {
 
 const NOW = { [SAVE]: 'a1', [HELP]: 'b1', [STORE]: 'c1', [SAVE_TEST]: 'd1', [STORE_TEST]: 'e1' };
 const WEIGHTS = { unit: 0.5, component: 0.6, contract: 0.7, container: 0.8, vm: 0.9 };
+const NOTHING_KNOWN = () => undefined;
 
 const saveRun = (passed: boolean, hashes: Record<string, string> = NOW): StagedRun => ({
   test: SAVE_TEST, at: '2026-12-11T10:00:00.000Z', passed, versions: {},
@@ -42,7 +43,7 @@ describe('a proof kept per edge, from any run of a test file', () => {
 
   it('leaves only a failed file\'s own edges unproven: every other file\'s proof still judges', () => {
     const kept = foldRuns(graph, [saveRun(true), storeRun(false)], NOW);
-    const { runs, failed } = runsFromProofs(chosenProofs(kept, NOW), graph, NOW);
+    const { runs, failed } = runsFromProofs(chosenProofs(kept, NOW), graph, NOW, NOTHING_KNOWN);
     const judged = judge(codebaseOf(graph, runs, { changed: [] }), WEIGHTS);
 
     expect(failed).toEqual([STORE_TEST]);
@@ -63,7 +64,7 @@ describe('a proof kept per edge, from any run of a test file', () => {
 
   it('lets an edge\'s proof go stale only when a file on one of its sides changes, keeping the rest of the run', () => {
     const now = { ...NOW, [HELP]: 'b2' };
-    const { runs } = runsFromProofs(chosenProofs([proof({})], now), graph, now);
+    const { runs } = runsFromProofs(chosenProofs([proof({})], now), graph, now, NOTHING_KNOWN);
 
     expect(runs).toEqual([{ test: SAVE_TEST, layer: 'unit', units: ['help', 'save'], links: [`${SAVE}:2`], versions: {}, expired: ['help'] }]);
     const judged = judge(codebaseOf(graph, runs, { changed: [] }), WEIGHTS);
@@ -74,7 +75,7 @@ describe('a proof kept per edge, from any run of a test file', () => {
   it('keeps a proof when only the test file itself changed', () => {
     const now = { ...NOW, [SAVE_TEST]: 'd2' };
 
-    expect(runsFromProofs(chosenProofs([proof({})], now), graph, now).runs[0]?.links).toEqual([`${SAVE}:2`]);
+    expect(runsFromProofs(chosenProofs([proof({})], now), graph, now, NOTHING_KNOWN).runs[0]?.links).toEqual([`${SAVE}:2`]);
   });
 
   it('judges a test by its newest run of the code as it is now, before a newer run of other code, and a failure there proves nothing', () => {
@@ -84,7 +85,7 @@ describe('a proof kept per edge, from any run of a test file', () => {
 
     expect(chosenProofs([current, elsewhere], NOW)).toEqual([current]);
     expect(chosenProofs([current, failedNow, elsewhere], NOW)).toEqual([failedNow]);
-    expect(runsFromProofs([failedNow], graph, NOW)).toEqual({ runs: [], failed: [SAVE_TEST] });
+    expect(runsFromProofs([failedNow], graph, NOW, NOTHING_KNOWN)).toEqual({ runs: [], failed: [SAVE_TEST] });
   });
 
   it('counts the test file itself as part of the code as it is now, so a failed run of an edited test does not outlive the edit', () => {
@@ -99,6 +100,38 @@ describe('a proof kept per edge, from any run of a test file', () => {
     const newer = proof({ at: '2026-12-11T11:00:00.000Z', files: { [SAVE]: 'a9', [HELP]: 'b1' } });
 
     expect(chosenProofs([older, newer], NOW)).toEqual([newer]);
+  });
+
+  it('carries an expired proof\'s functions to where their first line moved in the file as it is now, so a function only a live suite ran is still known to have run', () => {
+    const moved: Graph = { ...graph, units: { ...graph.units, [`${SAVE}:5:3`]: unit(`${SAVE}:5:3`, SAVE, 'save', { line: 5, column: 3 }), [`${SAVE}:9:3`]: unit(`${SAVE}:9:3`, SAVE, 'fresh', { line: 9, column: 3 }) } };
+    const now = { ...NOW, [SAVE]: 'a2' };
+    const live = proof({ test: 'tests/checks-live.ts', layer: 'vm', units: [`${SAVE}:4:3`, `${SAVE}:7:3`, 'help'], links: [] });
+    const asked: string[] = [];
+    const linesNow = (file: string, was: string, is: string) => { asked.push(`${file} ${was} ${is}`); return (line: number) => (line === 4 ? 5 : undefined); };
+    const { runs } = runsFromProofs([live], moved, now, linesNow);
+
+    expect(asked).toEqual([`${SAVE} a1 a2`]);
+    expect(runs[0]?.units).toEqual([`${SAVE}:5:3`, 'help']);
+    expect(runs[0]?.expired).toEqual([`${SAVE}:5:3`, `${SAVE}:9:3`, 'save']);
+    const judged = judge(codebaseOf(moved, runs, { changed: [] }), WEIGHTS);
+    expect(judged.provenOnlyLive.map((one) => one.id)).toEqual([`${SAVE}:5:3`]);
+    expect(judged.untested.map((one) => one.id)).toEqual([`${SAVE}:9:3`, 'save', 'store']);
+  });
+
+  it('keeps an expired proof\'s functions where they were when the content it ran is not known, so nothing moved is credited', () => {
+    const moved: Graph = { ...graph, units: { ...graph.units, [`${SAVE}:5:3`]: unit(`${SAVE}:5:3`, SAVE, 'save', { line: 5, column: 3 }) } };
+    const now = { ...NOW, [SAVE]: 'a2' };
+    const live = proof({ test: 'tests/checks-live.ts', layer: 'vm', units: [`${SAVE}:4:3`], links: [] });
+    const { runs } = runsFromProofs([live], moved, now, NOTHING_KNOWN);
+
+    expect(runs[0]?.units).toEqual([`${SAVE}:4:3`]);
+    expect(judge(codebaseOf(moved, runs, { changed: [] }), WEIGHTS).provenOnlyLive).toEqual([]);
+  });
+
+  it('maps a line of the content a proof ran to the same line now across a diff, and a changed or removed line to none', () => {
+    const across = linesAcross(['diff --git a/x b/x', '@@ -3,0 +4,2 @@', '+one', '+two', '@@ -7,2 +9 @@', '-a', '-b', '+c', '@@ -12 +12,0 @@', '-gone'].join('\n'));
+
+    expect([1, 3, 4, 6, 7, 8, 9, 11, 12, 13].map(across)).toEqual([1, 3, 6, 8, undefined, undefined, 10, 12, undefined, 13]);
   });
 
   it('drops the proofs of a test file that is gone', () => {

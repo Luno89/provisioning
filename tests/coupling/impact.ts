@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import type { RanRange } from './collect.js';
 import type { Graph, Unit } from './graph.js';
+import { linesAcross, type LineNow, type LinesNow } from './proofs.js';
 import { LIVE_SUITE, ONLY_NAMES, readByGather, scriptReaders, SHELL_SCRIPT } from '../lib/gates.js';
 import { npmRuns } from '../lib/script-runs.js';
 import { changedBase, changedLinesIn, JUDGED_FROM, type LineSpan } from './v2.js';
@@ -206,6 +207,19 @@ export function fileHashes(root: string, paths: readonly string[]): Record<strin
     present.forEach((file, index) => { hashes[file] = kept[index]!; });
   }
   return hashes;
+}
+
+export function linesNowIn(root: string): LinesNow {
+  const known = new Map<string, LineNow | undefined>();
+  return (_file, was, now) => {
+    const key = `${was} ${now}`;
+    if (!known.has(key)) {
+      const kept = git(root, ['cat-file', '--batch-check'], `${was}\n${now}\n`).split('\n').filter(Boolean);
+      const both = kept.length === 2 && kept.every((line) => !line.endsWith(' missing'));
+      known.set(key, both ? linesAcross(git(root, ['diff', '-U0', '--no-color', '--no-ext-diff', was, now])) : undefined);
+    }
+    return known.get(key);
+  };
 }
 
 export const changeBetween = (root: string, base: string, head: string): Change =>

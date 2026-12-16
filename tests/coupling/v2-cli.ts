@@ -32,19 +32,20 @@ const LIST = join(ROOT, 'tests', 'coupling', 'untested.json');
 const writeList = (list: UntestedList) => writeFileSync(LIST, `${JSON.stringify(list, null, 1)}\n`);
 if (!existsSync(LIST)) {
   if (!args.includes('--seed')) throw new Error(`${LIST} does not exist: run once with --seed to record today's untested functions`);
-  writeList(untestedList(judged.untested));
-  console.log(`untested list written: ${judged.untested.length} functions`);
+  const notYetProven = [...judged.untested, ...judged.provenOnlyLive];
+  writeList(untestedList(notYetProven));
+  console.log(`untested list written: ${notYetProven.length} functions`);
 } else {
   if (args.includes('--seed')) throw new Error(`${LIST} exists: the untested list only shrinks, so it is never seeded again; use --prune`);
   const list = JSON.parse(readFileSync(LIST, 'utf8')) as UntestedList;
   if (args.includes('--accept')) {
-    const accepted = acceptedUntested(list, untestedList(judged.untested), grants(DECISIONS));
+    const accepted = acceptedUntested(list, untestedList([...judged.untested, ...judged.provenOnlyLive]), grants(DECISIONS));
     if ('refused' in accepted) throw new Error(accepted.refused);
     writeList(accepted.list);
     console.log(`untested list taken as it is today, as the register allows: ${Object.keys(accepted.list).length} functions`);
     process.exit(0);
   }
-  const held = heldTo(judged.untested, list);
+  const held = heldTo(judged.untested, list, judged.provenOnlyLive);
   for (const added of held.added) console.log(`new untested function: ${added.key} (${added.was} -> ${added.now}), no test runs line${added.lines.length === 1 ? '' : 's'} ${added.lines.join(', ')}`);
   for (const fixed of held.fixed) console.log(`now tested or gone, prune it: ${fixed.key} (${fixed.was} -> ${fixed.now})`);
   if (args.includes('--prune') && held.added.length === 0) writeList(Object.fromEntries(Object.entries(list).flatMap(([key, was]) => { const now = held.fixed.find((fixed) => fixed.key === key)?.now ?? was; return now > 0 ? [[key, now]] : []; })));

@@ -1226,4 +1226,13 @@ export const DECISIONS: Decision[] = [
     ],
     reading: 'When a run\'s model is a coding agent on the person\'s machine (its launch names a machine choice), Koala\'s tools and procedure steps make no model call of their own: they hand the agent the data (memory titles and text, page text, results) and the agent does the reasoning. A memory step names what memory holds by title for the agent to look up with search_memories. Recall by meaning goes through the instance\'s own embedding service (TEI), never a chat model. A step that needs a model of the person\'s deployed apps or endpoints and has none says why and points to Where It Runs, which hands the work to the agent.',
   },
+  {
+    id: 'live-only-proofs-reported',
+    subject: 'What the merge lane does with code only a live suite proved, once that code changes',
+    terms: ['proven only live', 'soak records it again'],
+    words: [
+      { at: '2026-12-16T01:05', answering: 'B: change the coupler so an expired proof that only a live suite gave is reported, not blocking, and the nightly soak records it again. That changes a gate, so it needs your yes', text: 'yeah both sounds good' },
+    ],
+    reading: 'In the merge lane, a function whose every proof came from a live or VM suite, and expired because its code changed since, is listed in a section of its own (proven only live; the soak records it again): it does not fail the coupling step, and it neither enters nor grows the untested list. Code no proof of any kind ever ran is refused as before, and a function a tier test proved once is held as before when its proofs expire. A release still needs the soak, whose live suites run measured on that commit and keep their proofs again.',
+  },
 ];

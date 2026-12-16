@@ -190,6 +190,64 @@ describe('code no test runs', () => {
   });
 });
 
+describe('code only the live suites proved, changed since they ran', () => {
+  it('reports a changed function whose only proof was a live suite\'s and has expired, neither refusing it nor counting it untested, since the soak records it again', () => {
+    const judged = judge(codebase({
+      runs: [{ test: 'tests/checks-live.ts', layer: 'vm', units: ['save'], links: [], expired: ['save'] }],
+      changed: ['save'],
+    }), WEIGHTS);
+
+    expect(judged.blocking).toEqual([]);
+    expect(judged.untested.map((unit) => unit.id)).toEqual(['orphan', 'store']);
+    expect(judged.provenOnlyLive.map((unit) => unit.id)).toEqual(['save']);
+  });
+
+  it('still refuses changed code no proof of any kind ever ran', () => {
+    const judged = judge(codebase({
+      runs: [{ test: 'tests/checks-live.ts', layer: 'vm', units: ['save'], links: [], expired: ['save'] }],
+      changed: ['store'],
+    }), WEIGHTS);
+
+    expect(judged.blocking.map((unit) => [unit.id, unit.reason])).toEqual([['store', 'no test runs it']]);
+    expect(judged.provenOnlyLive.map((unit) => unit.id)).toEqual(['save']);
+  });
+
+  it('refuses as before a function a tier test also proved once, when every proof of it has expired', () => {
+    const judged = judge(codebase({
+      runs: [
+        { test: 'tests/checks-live.ts', layer: 'vm', units: ['save'], links: [], expired: ['save'] },
+        { test: 'save.component.test.ts', layer: 'component', units: ['save'], links: [], expired: ['save'] },
+      ],
+      changed: ['save'],
+    }), WEIGHTS);
+
+    expect(judged.blocking.map((unit) => [unit.id, unit.reason])).toEqual([['save', 'no test runs it']]);
+    expect(judged.untested.map((unit) => unit.id)).toEqual(['orphan', 'save', 'store']);
+    expect(judged.provenOnlyLive).toEqual([]);
+  });
+
+  it('lists them in their own section of the report, apart from the code it refuses', () => {
+    const judged = judge(codebase({
+      runs: [{ test: 'tests/checks-live.ts', layer: 'vm', units: ['save'], links: [], expired: ['save'] }],
+      changed: ['save', 'store'],
+    }), WEIGHTS);
+
+    expect(reportOf(judged, 0).split('\n').slice(-4)).toEqual([
+      'changed code the coupler refuses (blocks):',
+      '  b.ts:1 store: no test runs it',
+      'proven only live; the soak records it again:',
+      '  a.ts:1 save',
+    ]);
+  });
+
+  it('says so in the report of the function, which passes', () => {
+    const runs = [{ test: 'tests/checks-live.ts', layer: 'vm' as const, units: ['save'], links: [], expired: ['save'] }];
+    const judged = judge(codebase({ runs, changed: ['save'] }), WEIGHTS);
+
+    expect(functionReportOf(judged, runs, 'save').split('\n').at(-1)).toBe('  passes: proven only live; the soak records it again');
+  });
+});
+
 describe('logic only a test above unit runs', () => {
   it('blocks changed logic that only a component run runs, saying it needs a unit test', () => {
     const judged = judge(codebase({ runs: [{ test: 'c', layer: 'component', units: ['save'], links: [] }], changed: ['save'] }), WEIGHTS);
@@ -484,20 +542,26 @@ describe('the untested list, which only shrinks', () => {
   const unit = (file: string, name: string, line = 1) => ({ id: `${file}:${name}:${line}`, file, name, line });
 
   it('names a function no test runs that the list does not hold as new, and one it held that is now run as fixed', () => {
-    const held = heldTo([unit('a.ts', 'save'), unit('b.ts', 'load', 3), unit('b.ts', 'load', 9)], { 'a.ts#save': 1, 'b.ts#load': 1, 'c.ts#gone': 1 });
+    const held = heldTo([unit('a.ts', 'save'), unit('b.ts', 'load', 3), unit('b.ts', 'load', 9)], { 'a.ts#save': 1, 'b.ts#load': 1, 'c.ts#gone': 1 }, []);
 
     expect(held.added).toEqual([{ key: 'b.ts#load', was: 1, now: 2, lines: [3, 9] }]);
     expect(held.fixed).toEqual([{ key: 'c.ts#gone', was: 1, now: 0 }]);
   });
 
   it('says on which lines the untested functions of a new entry are, so an anonymous one is found among the file\'s others', () => {
-    const held = heldTo([unit('hooks.ts', '(anonymous)', 74)], {});
+    const held = heldTo([unit('hooks.ts', '(anonymous)', 74)], {}, []);
 
     expect(held.added).toEqual([{ key: 'hooks.ts#(anonymous)', was: 0, now: 1, lines: [74] }]);
   });
 
   it('holds nothing against a list that matches', () => {
-    expect(heldTo([unit('a.ts', 'save')], { 'a.ts#save': 1 })).toEqual({ added: [], fixed: [] });
+    expect(heldTo([unit('a.ts', 'save')], { 'a.ts#save': 1 }, [])).toEqual({ added: [], fixed: [] });
+  });
+
+  it('neither grows nor prunes the list by a function only the live suites proved, so the soak decides it', () => {
+    const held = heldTo([unit('a.ts', 'save', 9)], { 'a.ts#save': 1, 'b.ts#load': 1 }, [unit('a.ts', 'save', 3), unit('b.ts', 'load')]);
+
+    expect(held).toEqual({ added: [], fixed: [] });
   });
 
   it('writes the list from today\'s untested functions, counting a name that occurs twice in a file', () => {

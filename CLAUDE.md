@@ -407,7 +407,8 @@ Plan: `~/.claude/plans/i-had-qwen-max-steady-whistle.md` (2026-11-20), carrying 
   Confidence adds up across layers, the VM run included, and a proven sibling's shared path counts. A proof lasts until code on
   either side or the version changes; one that comes and goes is a fault in the code. **No code is completely untested** (owner:
   "there shouldn't be any completely un-tested code"): new or changed code no test runs is refused, and the rest is ranked by
-  risk. Baselines only shrink.
+  risk. Changed code only a live or VM suite ever proved is listed, not refused, at merge, and the soak proves it again (owner,
+  2026-12-15: "yeah both sounds good"). Baselines only shrink.
 
 ## Structure rules
 
