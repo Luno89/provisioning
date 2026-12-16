@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 import type { Database } from '../../platform/lib/db-interface.js';
-import type { LocalAgentDeviceMetadata } from '../../platform/index.js';
+import { asPerson, type LocalAgentDeviceMetadata } from '../../platform/index.js';
+import { MACHINE_MODELS_LIST, MACHINE_MODELS_REMOVE } from '@koala/engine-core/downloaded-models';
 import { MachineClusters } from '../services/MachineClusters.js';
 import { MachineService, type MachineAccountSide, type MachineDevices, type MachineDeps } from '../services/MachineService.js';
 import { machineSignInKey } from '../../instances/testing/registration-code.js';
@@ -237,6 +238,102 @@ export function machineServiceBehaviour(make: () => Promise<Database>): void {
       expect(devices.drop).toHaveBeenCalledWith('mine');
       projects.removeFor.mockResolvedValue(undefined);
       await expect(service({ clusters: { forget: async () => { throw new Error('no cluster'); }, gpuReports: async () => new Map() } }).forget(gone)).rejects.toThrow('no cluster');
+    });
+  });
+
+  describe('downloaded models on a machine', () => {
+    it('lists downloaded models annotated with apps using them and refuses offline machines or other people\'s machines', async () => {
+      await db.machines.saveLocalAgentDevice(device({ id: 'desk', name: 'Desk', ownerId: 'bo' }));
+      await db.infrastructure.saveDeployment({
+        id: 'app-1', name: 'qwen-main', clusterId: 'machine-desk', ownerId: 'bo',
+        strategy: 'native', status: 'running', appType: 'vllm', vllmModel: 'acme/tiny',
+      });
+      const machines = service({ deployments: () => db.infrastructure.getDeployments() });
+
+      expect(await machines.listDownloadedModels(asPerson('cy'), 'desk')).toEqual({ ok: false, status: 404, error: 'no such machine' });
+      expect(await machines.listDownloadedModels(asPerson('bo'), 'desk')).toEqual({ ok: false, status: 409, error: 'Desk is not connected, so its downloaded models cannot be read' });
+
+      devices.status.mockReturnValue({ online: true });
+      devices.ask.mockResolvedValue({
+        ok: true,
+        models: [
+          { cache: 'vllm-model-cache', folder: 'acme-tiny', sizeBytes: 1000, complete: true },
+          { cache: 'vllm-model-cache', folder: 'acme-old', sizeBytes: 500, complete: false },
+        ],
+      });
+      expect(await machines.listDownloadedModels(asPerson('bo'), 'desk')).toEqual({
+        ok: true,
+        value: {
+          totalBytes: 1500,
+          models: [
+            { cache: 'vllm-model-cache', folder: 'acme-tiny', sizeBytes: 1000, complete: true, usedBy: [{ id: 'app-1', name: 'qwen-main', appType: 'vllm', model: 'acme/tiny' }] },
+            { cache: 'vllm-model-cache', folder: 'acme-old', sizeBytes: 500, complete: false, usedBy: [] },
+          ],
+        },
+      });
+      expect(devices.ask).toHaveBeenCalledWith('desk', 'bo', MACHINE_MODELS_LIST, { extraCaches: [] });
+    });
+
+    it('removes an unused model and notifies the owner, while refusing models in use, traversal names, offline machines and agent errors', async () => {
+      await db.machines.saveLocalAgentDevice(device({ id: 'desk', name: 'Desk', ownerId: 'bo' }));
+      await db.infrastructure.saveDeployment({
+        id: 'app-1', name: 'qwen-main', clusterId: 'machine-desk', ownerId: 'bo',
+        strategy: 'native', status: 'running', appType: 'vllm', vllmModel: 'acme/tiny',
+      });
+      const changed: Array<{ ownerId: string; deviceId: string }> = [];
+      const machines = service({
+        deployments: () => db.infrastructure.getDeployments(),
+        onModelsChanged: (ownerId, deviceId) => { changed.push({ ownerId, deviceId }); },
+      });
+
+      expect(await machines.removeDownloadedModel(asPerson('cy'), 'desk', 'vllm-model-cache', 'acme-old')).toEqual({ ok: false, status: 404, error: 'no such machine' });
+      expect(await machines.removeDownloadedModel(asPerson('bo'), 'desk', '../etc', 'acme-old')).toMatchObject({ ok: false, status: 400 });
+      expect(await machines.removeDownloadedModel(asPerson('bo'), 'desk', 'vllm-model-cache', '../escape')).toMatchObject({ ok: false, status: 400 });
+      expect(await machines.removeDownloadedModel(asPerson('bo'), 'desk', 'vllm-model-cache', 'acme-tiny')).toEqual({
+        ok: false,
+        status: 409,
+        error: 'acme-tiny is still used by qwen-main on Desk; destroy that app first',
+      });
+      expect(await machines.removeDownloadedModel(asPerson('bo'), 'desk', 'vllm-model-cache', 'acme-old')).toEqual({
+        ok: false,
+        status: 409,
+        error: 'Desk is not connected, so acme-old cannot be removed from it',
+      });
+
+      devices.status.mockReturnValue({ online: true });
+      devices.ask.mockResolvedValueOnce({ ok: false, error: 'acme-old was not found in vllm-model-cache on this machine' });
+      expect(await machines.removeDownloadedModel(asPerson('bo'), 'desk', 'vllm-model-cache', 'acme-old')).toEqual({
+        ok: false,
+        status: 404,
+        error: 'acme-old was not found in vllm-model-cache on this machine',
+      });
+
+      devices.ask.mockResolvedValueOnce({ ok: true, removed: true });
+      expect(await machines.removeDownloadedModel(asPerson('bo'), 'desk', 'vllm-model-cache', 'acme-old')).toEqual({ ok: true, value: { removed: true } });
+      expect(devices.ask).toHaveBeenLastCalledWith('desk', 'bo', MACHINE_MODELS_REMOVE, { cache: 'vllm-model-cache', folder: 'acme-old' });
+      expect(changed).toEqual([{ ownerId: 'bo', deviceId: 'desk' }]);
+    });
+
+    it('removes a destroyed model-server app\'s cached model only when no other app on the machine still uses it', async () => {
+      await db.machines.saveLocalAgentDevice(device({ id: 'desk', name: 'Desk', ownerId: 'bo' }));
+      devices.status.mockReturnValue({ online: true });
+      const machines = service({ deployments: () => db.infrastructure.getDeployments() });
+      const destroyed = {
+        id: 'app-1', name: 'qwen-a', clusterId: 'machine-desk', ownerId: 'bo',
+        strategy: 'native' as const, status: 'running' as const, appType: 'vllm', vllmModel: 'acme/tiny',
+      };
+
+      await db.infrastructure.saveDeployment({ ...destroyed, id: 'app-2', name: 'qwen-b' });
+      expect(await machines.removeModelOfDestroyedApp(destroyed, 'desk')).toEqual({
+        removed: false,
+        kept: 'qwen-b on Desk still uses acme/tiny',
+      });
+      expect(devices.ask).not.toHaveBeenCalled();
+
+      await db.infrastructure.deleteDeployment('app-2');
+      devices.ask.mockResolvedValueOnce({ ok: true, removed: true });
+      expect(await machines.removeModelOfDestroyedApp(destroyed, 'desk')).toEqual({ removed: true });
+      expect(devices.ask).toHaveBeenCalledWith('desk', 'bo', MACHINE_MODELS_REMOVE, { cache: 'vllm-model-cache', folder: 'acme-tiny' });
     });
   });
 }

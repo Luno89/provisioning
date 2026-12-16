@@ -4,16 +4,35 @@ import { machineChoice } from '@koala/agent-engine/procedure'
 import { MACHINE_JOINS_CHANGED, type MachineJoinView } from '@koala/engine-core/machine-join'
 import { KOALA_INSTALL_CHANGED, type KoalaInstallView } from '@koala/engine-core/koala-install'
 import type { MachineAgent, MachineAgentState, ManualMachineAgent } from '@koala/engine-core/external-agent'
+import {
+  MACHINE_MODELS_CHANGED,
+  type DownloadedModel,
+  type MachineDownloadedModel,
+  type MachineModelsList,
+  type ModelUsage,
+} from '@koala/engine-core/downloaded-models'
 import { api } from '../../api/client'
 import { machineChoiceLabel } from './lib/machine-rows'
 import type { ReportedGpus } from '../../shared/lib/gpu-lines'
 import { heardChange, useSocketEvent } from '../platform'
 
-export type { KoalaInstallView, MachineAgent, MachineAgentState, MachineJoinView, ManualMachineAgent }
+export type {
+  DownloadedModel,
+  KoalaInstallView,
+  MachineAgent,
+  MachineAgentState,
+  MachineDownloadedModel,
+  MachineJoinView,
+  MachineModelsList,
+  ManualMachineAgent,
+  ModelUsage,
+}
 
 export const localAgentKeys = {
   list: () => ['local-agent-devices'] as const,
   mine: () => ['my-machines'] as const,
+  modelsAll: () => ['local-agent-models'] as const,
+  models: (id: string) => ['local-agent-models', id] as const,
 }
 
 export type AgentUpdateState = 'current' | 'behind' | 'waiting' | 'updating' | 'failed' | 'not-a-service' | 'too-old'
@@ -71,6 +90,20 @@ export const installMachineAdapter = (id: string, agentId: string): Promise<Adap
 
 export const deleteLocalAgentDevice = (id: string) =>
   api.delete<unknown>(`/mesh/local-agents/${id}`).then((r) => r.data)
+
+export const listMachineModels = (id: string): Promise<MachineModelsList> =>
+  api.get<MachineModelsList>(`/mesh/local-agents/${encodeURIComponent(id)}/models`).then((r) => r.data)
+
+export const removeMachineModel = (id: string, cache: string, folder: string): Promise<{ removed: true }> =>
+  api.delete<{ removed: true }>(`/mesh/local-agents/${encodeURIComponent(id)}/models/${encodeURIComponent(cache)}/${encodeURIComponent(folder)}`).then((r) => r.data)
+
+export function useMachineModelsLive(): void {
+  const queries = useQueryClient()
+  useSocketEvent<{ deviceId?: string }>(MACHINE_MODELS_CHANGED, (data) => {
+    const queryKey = data?.deviceId ? localAgentKeys.models(data.deviceId) : localAgentKeys.modelsAll()
+    void heardChange(queries, { queryKey })
+  })
+}
 
 export function useLocalAgentDevices(enabled = true) {
   return useQuery({ queryKey: localAgentKeys.list(), queryFn: listLocalAgentDevices, enabled })

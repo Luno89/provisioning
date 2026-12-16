@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { io } from 'socket.io-client';
@@ -16,7 +16,7 @@ import { replacedLocation } from '../test/location';
 import { signedInShell } from '../test/signed-in';
 
 vi.mock('../features/infrastructure/api/clusters', async (importOriginal) => (await import('../test/mocked-module')).withMocked(importOriginal<typeof clustersApi>, 'listClusters'));
-vi.mock('../features/infrastructure/api/deployments', async (importOriginal) => (await import('../test/mocked-module')).withMocked(importOriginal<typeof deploymentsApi>, 'listDeployments'));
+vi.mock('../features/infrastructure/api/deployments', async (importOriginal) => (await import('../test/mocked-module')).withMocked(importOriginal<typeof deploymentsApi>, 'listDeployments', 'destroyResource'));
 vi.mock('../features/infrastructure/api/credentials', async (importOriginal) => (await import('../test/mocked-module')).withMocked(importOriginal<typeof credentialsApi>, 'listProviders'));
 vi.mock('../features/platform/api', async (importOriginal) => (await import('../test/mocked-module')).withMocked(importOriginal<typeof authApi>, 'getMe', 'logout', 'signInPlace'));
 vi.mock('../features/instances/api/identity', async (importOriginal) => (await import('../test/mocked-module')).withMocked(importOriginal<typeof identityApi>, 'getMyInstance'));
@@ -235,5 +235,53 @@ describe('signing out of a Koala', () => {
     await vi.mocked(authApi.getMe).mock.results.at(-1)?.value;
     expect(screen.getByRole('button', { name: 'Log Out' })).toBeInTheDocument();
     expect(assign).not.toHaveBeenCalled();
+  });
+});
+
+describe('confirming app destruction', () => {
+  beforeEach(() => {
+    signedInShell();
+    useShellStore.setState({ confirmDestroy: null });
+    vi.mocked(identityApi.getMyInstance).mockResolvedValue({ instance: null, servesTenants: true });
+    vi.mocked(clustersApi.listClusters).mockResolvedValue([]);
+    vi.mocked(credentialsApi.listProviders).mockResolvedValue([]);
+    vi.mocked(deploymentsApi.destroyResource).mockResolvedValue(undefined);
+  });
+
+  it('asks whether to keep or remove the downloaded model for a model-server app, defaulting to keep', async () => {
+    vi.mocked(deploymentsApi.listDeployments).mockResolvedValue([
+      { id: 'vllm-1', name: 'qwen', appType: 'vllm', clusterId: 'machine-desk', status: 'running', vllmModel: 'amd/Qwen3.8-27B' },
+    ] as never);
+    show();
+    await waitFor(() => expect(deploymentsApi.listDeployments).toHaveBeenCalled());
+
+    useShellStore.getState().setConfirmDestroy({ type: 'app', id: 'vllm-1', name: 'qwen' });
+    const checkbox = await screen.findByLabelText(/Also remove downloaded model/i) as HTMLInputElement;
+    expect(checkbox.checked).toBe(false);
+    expect(screen.getByText(/amd\/Qwen3\.8-27B/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm Delete' }));
+    await waitFor(() => expect(deploymentsApi.destroyResource).toHaveBeenCalledWith('vllm-1'));
+
+    vi.mocked(deploymentsApi.destroyResource).mockClear();
+    useShellStore.getState().setConfirmDestroy({ type: 'app', id: 'vllm-1', name: 'qwen' });
+    const again = await screen.findByLabelText(/Also remove downloaded model/i) as HTMLInputElement;
+    expect(again.checked).toBe(false);
+    fireEvent.click(again);
+    expect(again.checked).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm Delete' }));
+    await waitFor(() => expect(deploymentsApi.destroyResource).toHaveBeenCalledWith('vllm-1', { removeModel: true }));
+  });
+
+  it('does not show the model cache option when destroying a non-model app', async () => {
+    vi.mocked(deploymentsApi.listDeployments).mockResolvedValue([
+      { id: 'odoo-1', name: 'shop', appType: 'odoo', clusterId: 'machine-desk', status: 'running' },
+    ] as never);
+    show();
+    await waitFor(() => expect(deploymentsApi.listDeployments).toHaveBeenCalled());
+
+    useShellStore.getState().setConfirmDestroy({ type: 'app', id: 'odoo-1', name: 'shop' });
+    expect(await screen.findByText('Confirm Destruction')).toBeInTheDocument();
+    expect(screen.queryByLabelText(/Also remove downloaded model/i)).toBeNull();
   });
 });

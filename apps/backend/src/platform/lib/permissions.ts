@@ -52,6 +52,7 @@ export interface Actions {
   account: 'remove' | 'see-sessions';
   cluster: 'see' | 'deploy-to' | 'see-everything' | 'change' | 'delete';
   deployment: 'see' | 'change' | 'use' | 'run';
+  machine: 'see' | 'change';
   project: 'see' | 'propose' | 'change' | 'build' | 'promote' | 'see-secrets' | 'see-env';
   record: 'see' | 'change';
   workflow: 'see' | 'cancel';
@@ -66,6 +67,7 @@ export type Resource =
   | { kind: 'account'; id: string }
   | { kind: 'cluster'; id: string; ownerId?: string | undefined }
   | { kind: 'deployment'; ownerId?: string | undefined }
+  | { kind: 'machine'; ownerId?: string | undefined }
   | { kind: 'project'; id?: string | undefined; ownerId?: string | undefined }
   | { kind: 'record'; noun: string; ownerId?: string | undefined }
   | { kind: 'workflow'; owner?: string | undefined };
@@ -114,6 +116,10 @@ export const PERMISSIONS: { readonly [K in ResourceKind]: { readonly [A in Actio
     use: OWN('Deployment not found'),
     run: { who: ['owner'], hidden: false, said: 'Only the owner can deploy, resize, change or remove this app.' },
   },
+  machine: {
+    see: OWN('no such machine'),
+    change: OWN('no such machine'),
+  },
   project: {
     see: OWN('Project not found'),
     propose: { who: ['owner'], hidden: false, said: 'Only the owner can propose changes to this project.' },
@@ -140,6 +146,7 @@ const ownerOf = (resource: Resource): string | undefined => {
     case 'cluster':
     case 'koala':
     case 'deployment':
+    case 'machine':
     case 'project':
     case 'record':
       return resource.ownerId;

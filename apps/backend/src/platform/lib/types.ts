@@ -104,6 +104,7 @@ export interface AppJobAsk {
   at: string;
   logPath: string;
   newStorage?: Record<string, string> | undefined;
+  removeModel?: boolean | undefined;
   waiting?: AskWaiting | undefined;
   refused?: AskRefused | undefined;
 }
@@ -177,7 +178,7 @@ export interface DeploymentMetadata extends AppSettings {
   vpnConfig?: string;
   vpnDedicatedIp?: string;
   temporalWorkflowId?: string;
-  followedFor?: { workflowId: string; action: AppJobAction; newStorage?: Record<string, string> | undefined } | undefined;
+  followedFor?: { workflowId: string; action: AppJobAction; newStorage?: Record<string, string> | undefined; removeModel?: boolean | undefined } | undefined;
   generation?: number;
   asked?: AppJobAsk | undefined;
   lastSyncedAt?: string;

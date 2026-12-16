@@ -1,13 +1,18 @@
 import { Router, type Request, type Response } from 'express';
-import { asyncRoute } from '../../platform/index.js';
-import type { MachineService } from '../services/MachineService.js';
+import { asyncRoute, principalFrom } from '../../platform/index.js';
+import type { MachineService, Outcome } from '../services/MachineService.js';
 
 const userOf = (req: Request): { id: string; email: string } =>
   (req as unknown as { user: { id: string; email: string } }).user;
 
 const param = (req: Request, name: string): string => String(req.params[name] ?? '');
 
-export function localAgentsRouter(deps: { machines: Pick<MachineService, 'list' | 'createJoinCode' | 'setManualAgents' | 'installAdapter' | 'remove'> }): Router {
+const answered = (res: Response, outcome: Outcome<unknown>): Response =>
+  (outcome.ok ? res.json(outcome.value) : res.status(outcome.status).json({ error: outcome.error }));
+
+export function localAgentsRouter(deps: {
+  machines: Pick<MachineService, 'list' | 'createJoinCode' | 'setManualAgents' | 'installAdapter' | 'remove' | 'listDownloadedModels' | 'removeDownloadedModel'>;
+}): Router {
   const { machines } = deps;
   const router = Router();
 
@@ -20,15 +25,19 @@ export function localAgentsRouter(deps: { machines: Pick<MachineService, 'list' 
   }));
 
   router.put('/:id/agents', asyncRoute(async (req: Request, res: Response) => {
-    const outcome = await machines.setManualAgents(userOf(req).id, param(req, 'id'), ((req.body ?? {}) as { agents?: unknown }).agents);
-    if (!outcome.ok) return res.status(outcome.status).json({ error: outcome.error });
-    res.json(outcome.value);
+    answered(res, await machines.setManualAgents(userOf(req).id, param(req, 'id'), ((req.body ?? {}) as { agents?: unknown }).agents));
   }));
 
   router.post('/:id/agents/:agentId/install', asyncRoute(async (req: Request, res: Response) => {
-    const outcome = await machines.installAdapter(userOf(req).id, param(req, 'id'), param(req, 'agentId'));
-    if (!outcome.ok) return res.status(outcome.status).json({ error: outcome.error });
-    res.json(outcome.value);
+    answered(res, await machines.installAdapter(userOf(req).id, param(req, 'id'), param(req, 'agentId')));
+  }));
+
+  router.get('/:id/models', asyncRoute(async (req: Request, res: Response) => {
+    answered(res, await machines.listDownloadedModels(principalFrom(req), param(req, 'id')));
+  }));
+
+  router.delete('/:id/models/:cache/:folder', asyncRoute(async (req: Request, res: Response) => {
+    answered(res, await machines.removeDownloadedModel(principalFrom(req), param(req, 'id'), param(req, 'cache'), param(req, 'folder')));
   }));
 
   router.delete('/:id', asyncRoute(async (req: Request, res: Response) => {

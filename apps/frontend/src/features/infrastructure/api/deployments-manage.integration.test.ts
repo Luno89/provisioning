@@ -88,10 +88,19 @@ describe('an app\'s page, as it asks the backend', () => {
     await expect(setDeploymentModules('qwen', [1 as unknown as string])).rejects.toMatchObject({ response: { status: 400, data: { error: 'modules must be a list of module names' } } })
   })
 
-  it('starts destroying an app that runs and answers 202', async () => {
+  it('starts destroying an app that runs and answers 202, recording removeModel when requested', async () => {
     await destroyResource('hermes')
     expect(infra!.temporal.started.at(-1)?.options.args?.[0]).toMatchObject({ name: 'hermes' })
-    expect((await backend.db.infrastructure.getDeployments()).find((dep) => dep.id === 'hermes')?.status).toBe('destroying')
+    const hermes = (await backend.db.infrastructure.getDeployments()).find((dep) => dep.id === 'hermes')
+    expect(hermes?.status).toBe('destroying')
+    expect(hermes?.followedFor).not.toHaveProperty('removeModel')
+
+    const { temporalWorkflowId: _wf, followedFor: _ff, asked: _ask, ...base } = (await backend.db.infrastructure.getDeployments()).find((dep) => dep.id === 'qwen')!
+    await backend.db.infrastructure.saveDeployment({ ...base, id: 'qwen-rm', name: 'qwen-rm', status: 'running' })
+    await destroyResource('qwen-rm', { removeModel: true })
+    const qwen = (await backend.db.infrastructure.getDeployments()).find((dep) => dep.id === 'qwen-rm')
+    expect(qwen?.status).toBe('destroying')
+    expect(qwen?.followedFor).toMatchObject({ action: 'app-destroy', removeModel: true })
   })
 
   it('answers 404 for every change to someone else\'s app', async () => {

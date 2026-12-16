@@ -1,0 +1,131 @@
+import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { listCachedModels, removeCachedModel } from './model-cache.js';
+
+const dirs: string[] = [];
+
+async function makeTempDir(): Promise<string> {
+  const dir = await mkdtemp(path.join(tmpdir(), 'koala-model-cache-test-'));
+  dirs.push(dir);
+  return dir;
+}
+
+afterEach(async () => {
+  for (const dir of dirs.splice(0)) {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+describe('listCachedModels', () => {
+  it('returns an empty list when the cache root does not exist yet', async () => {
+    const root = path.join(await makeTempDir(), 'missing-rancher');
+    expect(await listCachedModels(root)).toEqual({ ok: true, models: [] });
+  });
+
+  it('lists complete and partial models with recursive byte sizes across model caches, ignoring k3s and symlinks', async () => {
+    const root = await makeTempDir();
+    await mkdir(path.join(root, 'k3s', 'should-never-appear'), { recursive: true });
+    await writeFile(path.join(root, 'k3s', 'should-never-appear', 'data.bin'), Buffer.alloc(1024));
+
+    const vllmBig = path.join(root, 'vllm-model-cache', 'amd-qwen3-8-27b');
+    await mkdir(path.join(vllmBig, 'nested'), { recursive: true });
+    await writeFile(path.join(vllmBig, 'config.json'), '{}');
+    await writeFile(path.join(vllmBig, 'nested', 'weights.safetensors'), Buffer.alloc(500));
+    await writeFile(`${vllmBig}.complete`, '');
+    await writeFile(`${vllmBig}.listing`, '[]');
+
+    const vllmPartial = path.join(root, 'vllm-model-cache', 'acme-downloading');
+    await mkdir(vllmPartial, { recursive: true });
+    await writeFile(path.join(vllmPartial, 'weights.part'), Buffer.alloc(120));
+
+    const tabbyModel = path.join(root, 'tabbyapi-model-cache', 'exl2-llama');
+    await mkdir(tabbyModel, { recursive: true });
+    await writeFile(path.join(tabbyModel, 'model.safetensors'), Buffer.alloc(300));
+    await writeFile(`${tabbyModel}.complete`, '');
+
+    const radianceModel = path.join(root, 'radiance-model-cache', 'gguf-mistral');
+    await mkdir(radianceModel, { recursive: true });
+    await writeFile(path.join(radianceModel, 'model.gguf'), Buffer.alloc(200));
+    await writeFile(`${radianceModel}.complete`, '');
+
+    const customModel = path.join(root, 'my-custom-cache', 'custom-qwen');
+    await mkdir(customModel, { recursive: true });
+    await writeFile(path.join(customModel, 'weights.bin'), Buffer.alloc(50));
+
+    const outside = await makeTempDir();
+    await writeFile(path.join(outside, 'secret.txt'), 'secret');
+    await symlink(outside, path.join(root, 'vllm-model-cache', 'linked-escape'));
+
+    const result = await listCachedModels(root, ['my-custom-cache']);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.models.map((m) => ({
+      cache: m.cache,
+      folder: m.folder,
+      sizeBytes: m.sizeBytes,
+      complete: m.complete,
+    }))).toEqual([
+      { cache: 'vllm-model-cache', folder: 'amd-qwen3-8-27b', sizeBytes: 504, complete: true },
+      { cache: 'tabbyapi-model-cache', folder: 'exl2-llama', sizeBytes: 300, complete: true },
+      { cache: 'radiance-model-cache', folder: 'gguf-mistral', sizeBytes: 200, complete: true },
+      { cache: 'vllm-model-cache', folder: 'acme-downloading', sizeBytes: 120, complete: false },
+      { cache: 'my-custom-cache', folder: 'custom-qwen', sizeBytes: 50, complete: false },
+    ]);
+    expect(result.models.every((m) => typeof m.modifiedAt === 'string' && !Number.isNaN(Date.parse(m.modifiedAt)))).toBe(true);
+  });
+
+  it('refuses invalid extra cache names rather than scanning arbitrary paths', async () => {
+    const root = await makeTempDir();
+    expect(await listCachedModels(root, ['../etc'])).toMatchObject({ ok: false });
+    expect(await listCachedModels(root, ['k3s'])).toMatchObject({ ok: false });
+  });
+});
+
+describe('removeCachedModel', () => {
+  it('deletes the target model folder and its .complete and .listing markers while keeping sibling models intact', async () => {
+    const root = await makeTempDir();
+    const target = path.join(root, 'vllm-model-cache', 'acme-tiny');
+    const sibling = path.join(root, 'vllm-model-cache', 'acme-kept');
+    await mkdir(target, { recursive: true });
+    await mkdir(sibling, { recursive: true });
+    await writeFile(path.join(target, 'weights.bin'), Buffer.alloc(64));
+    await writeFile(`${target}.complete`, '');
+    await writeFile(`${target}.listing`, '[]');
+    await writeFile(path.join(sibling, 'weights.bin'), Buffer.alloc(32));
+    await writeFile(`${sibling}.complete`, '');
+
+    expect(await removeCachedModel(root, 'vllm-model-cache', 'acme-tiny')).toEqual({ ok: true, removed: true });
+
+    const after = await listCachedModels(root);
+    expect(after).toMatchObject({ ok: true, models: [{ cache: 'vllm-model-cache', folder: 'acme-kept', sizeBytes: 32, complete: true }] });
+    expect(await removeCachedModel(root, 'vllm-model-cache', 'acme-tiny')).toEqual({
+      ok: false,
+      error: 'acme-tiny was not found in vllm-model-cache on this machine',
+    });
+  });
+
+  it('refuses path traversal, k3s, marker names and symlinks', async () => {
+    const root = await makeTempDir();
+    const cacheDir = path.join(root, 'vllm-model-cache');
+    await mkdir(cacheDir, { recursive: true });
+    const outside = await makeTempDir();
+    await symlink(outside, path.join(cacheDir, 'linked-model'));
+    await writeFile(path.join(cacheDir, 'plain-file'), 'not-a-dir');
+
+    expect(await removeCachedModel(root, '../etc', 'passwd')).toMatchObject({ ok: false });
+    expect(await removeCachedModel(root, 'k3s', 'agent')).toMatchObject({ ok: false });
+    expect(await removeCachedModel(root, 'vllm-model-cache', '../escape')).toMatchObject({ ok: false });
+    expect(await removeCachedModel(root, 'vllm-model-cache', 'a/b')).toMatchObject({ ok: false });
+    expect(await removeCachedModel(root, 'vllm-model-cache', 'acme.complete')).toMatchObject({ ok: false });
+    expect(await removeCachedModel(root, 'vllm-model-cache', 'linked-model')).toEqual({
+      ok: false,
+      error: 'linked-model in vllm-model-cache is not a model folder',
+    });
+    expect(await removeCachedModel(root, 'vllm-model-cache', 'plain-file')).toEqual({
+      ok: false,
+      error: 'plain-file in vllm-model-cache is not a model folder',
+    });
+  });
+});

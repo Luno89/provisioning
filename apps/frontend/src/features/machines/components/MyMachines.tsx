@@ -1,11 +1,12 @@
 import { useState } from 'react';
 import {
-  listLocalAgentDevices, createMachineJoinCode, deleteLocalAgentDevice, localAgentKeys,
+  listLocalAgentDevices, createMachineJoinCode, deleteLocalAgentDevice, localAgentKeys, useMachineModelsLive,
   type LocalAgentDevice, type MachineJoinCode,
 } from '../api';
 import { errorMessage } from '../../../api/client';
 import MachineAgents from './MachineAgents';
 import MachineAgentUpdate from './MachineAgentUpdate';
+import MachineModels from './MachineModels';
 import { gpuLines } from '../../../shared/lib/gpu-lines';
 import ConfirmDelete from '../../../shared/components/ConfirmDelete';
 import { useCopy } from '../../../shared/lib/use-copy';
@@ -16,6 +17,7 @@ import {
 
 export default function MyMachines() {
   const qc = useQueryClient();
+  useMachineModelsLive();
   const [machineCode, setMachineCode] = useState<MachineJoinCode | null>(null);
   const agentCopy = useCopy();
   const [removing, setRemoving] = useState<string | null>(null);
@@ -142,6 +144,7 @@ export default function MyMachines() {
                 </div>
               )}
               <MachineAgents device={d} />
+              <MachineModels device={d} />
             </div>
           ))}
         </div>

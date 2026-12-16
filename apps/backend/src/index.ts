@@ -265,6 +265,12 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
     memoryKeeper, concluded, runningRecords, bench, agentsHolder, workspaceDependencies,
   } = engine;
   temporalBridge.onModelServed = engine.modelsChanged;
+  temporalBridge.onRemoveAppModel = async (dep) => {
+    const cluster = (await db.infrastructure.getClusters()).find((candidate) => candidate.id === dep.clusterId);
+    const machineId = cluster?.machineId ?? (clusterService.isKoalasCluster(dep.clusterId) ? settings.clusters.here.koalaMachineId : undefined);
+    if (!machineId) return { removed: false, error: 'its cluster is not linked to a machine agent' };
+    return machineService.removeModelOfDestroyedApp(dep, machineId);
+  };
   const workFailures = workFailuresFor({ db, temporalBridge, metrics, records: runningRecords });
 
   const engineStream = startEngineStream({ role, push, io, db, connection: settings, core: engine, models: modelService, notices, postNotice, workFailures, machineClusters, storedFiles: instanceFiles?.activities, dependencies, ownerRemovalToRoot: instanceReporter, stopsNaming });

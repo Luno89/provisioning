@@ -196,6 +196,23 @@ describe('destroying', () => {
     expect(answer.data).toEqual({ message: 'Destroying app', deploymentId: 'd1', workflowId: 'w2', state: 'running' });
   });
 
+  it('passes removeModel to destroyApp only when explicitly requested in body or query', async () => {
+    const { temporalBridge, call } = setup();
+    temporalBridge.destroyApp.mockResolvedValueOnce(deal('w-rm'));
+    expect((await call('/d1', 'DELETE', { removeModel: true })).status).toBe(202);
+    expect(temporalBridge.destroyApp).toHaveBeenCalledWith('d1', { removeModel: true });
+
+    temporalBridge.destroyApp.mockClear();
+    temporalBridge.destroyApp.mockResolvedValueOnce(deal('w-rm-q'));
+    expect((await call('/d1?removeModel=true', 'DELETE')).status).toBe(202);
+    expect(temporalBridge.destroyApp).toHaveBeenCalledWith('d1', { removeModel: true });
+
+    temporalBridge.destroyApp.mockClear();
+    temporalBridge.destroyApp.calledWith('d1').mockResolvedValue(deal('w-keep'));
+    expect((await call('/d1', 'DELETE', { removeModel: false })).status).toBe(202);
+    expect(temporalBridge.destroyApp).toHaveBeenCalledWith('d1');
+  });
+
   it('destroys an app still deploying the way any app is destroyed', async () => {
     const { appService, temporalBridge, call } = setup();
     appService.getById.mockResolvedValue(deployment({ status: 'deploying' }));
