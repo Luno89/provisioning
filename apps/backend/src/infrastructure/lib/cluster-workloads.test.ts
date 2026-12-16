@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { brokenWorkloads, clusterWorkloads, podVerdict, type NamespaceJson, type PodJson, type WorkloadScope } from './cluster-workloads.js';
+import { brokenWorkloads, clusterWorkloads, podVerdict, type JobJson, type NamespaceJson, type PodJson, type WorkloadScope } from './cluster-workloads.js';
 
 const NOW = Date.parse('2026-10-17T12:00:00Z');
 const OLD = '2026-10-01T00:00:00Z';
@@ -54,6 +54,7 @@ describe('the workloads on a cluster', () => {
         pod('shop', 'shop-web-5d48d85d6-aaaaa', { kind: 'ReplicaSet', name: 'shop-web-5d48d85d6' }, running(), { labels: hash }),
         pod('shop', 'shop-web-5d48d85d6-bbbbb', { kind: 'ReplicaSet', name: 'shop-web-5d48d85d6' }, running(false), { labels: hash }),
       ],
+      jobs: [],
       namespaces: [ns('shop')],
     }, owner, NOW);
     expect(workloads).toHaveLength(1);
@@ -66,6 +67,7 @@ describe('the workloads on a cluster', () => {
         pod('tabby', 'tabby-1', { kind: 'ReplicaSet', name: 'tabby-x' }, running()),
         pod('tabby', 'tabby-2', { kind: 'ReplicaSet', name: 'tabby-x' }, { phase: 'Failed', reason: 'UnexpectedAdmissionError', message: 'Pod was rejected: no healthy devices' }),
       ],
+      jobs: [],
       namespaces: [ns('tabby')],
     }, owner, NOW);
     expect(workloads[0]).toMatchObject({ state: 'ok', reasons: ['1 old pod failed and was replaced: Pod was rejected: no healthy devices'], pods: { total: 1, ready: 1 } });
@@ -77,10 +79,43 @@ describe('the workloads on a cluster', () => {
         pod('pipeline-builds', 'build-1-x', { kind: 'Job', name: 'build-1' }, { phase: 'Succeeded' }),
         pod('pipeline-builds', 'build-2-x', { kind: 'Job', name: 'build-2' }, { phase: 'Failed', containerStatuses: [{ state: { terminated: { reason: 'Error', exitCode: 1 } } }] }),
       ],
+      jobs: [],
       namespaces: [ns('pipeline-builds')],
     }, owner, NOW);
     expect(result.finishedJobs).toBe(1);
     expect(result.workloads).toEqual([expect.objectContaining({ kind: 'Job', name: 'build-2', state: 'down', reasons: ['its job failed: it exited with an error'], group: 'koala', about: { kind: 'builds' } })]);
+  });
+
+  it('keeps a CronJob\'s failed run as history once a later run of the same CronJob came, and calls its latest run down when that one failed', () => {
+    const selfUpgrade = { apiVersion: 'batch/v1', blockOwnerDeletion: true, controller: true, kind: 'CronJob', name: 'instance-self-upgrade', uid: '5ae4acb5-9e85-40cf-95d8-91e47ca5da7a' };
+    const failedRun = (name: string, created: string): JobJson => ({
+      metadata: { name, namespace: 'nowrinkles', creationTimestamp: created, ownerReferences: [selfUpgrade] },
+      status: { conditions: [{ type: 'Failed', status: 'True', reason: 'BackoffLimitExceeded', message: 'Job has reached the specified backoff limit' }], failed: 1, ready: 0, startTime: created },
+    });
+    const completedRun = (name: string, created: string): JobJson => ({
+      metadata: { name, namespace: 'nowrinkles', creationTimestamp: created, ownerReferences: [selfUpgrade] },
+      status: { completionTime: created, conditions: [{ type: 'Complete', status: 'True', reason: 'CompletionsReached', message: 'Reached expected number of succeeded pods' }], succeeded: 1, ready: 0, startTime: created },
+    });
+    const exitedWithError = { phase: 'Failed', containerStatuses: [{ name: 'self-upgrade', ready: false, restartCount: 0, state: { terminated: { exitCode: 1, reason: 'Error', finishedAt: minutesAgo(600) } } }] };
+    const runPod = (job: string, status: NonNullable<PodJson['status']>, created: string) =>
+      pod('nowrinkles', `${job}-2jmvq`, { kind: 'Job', name: job }, status, { created, labels: { 'app.kubernetes.io/instance': 'instance', 'batch.kubernetes.io/job-name': job, 'job-name': job } });
+    const scope = { ...owner, koalaNamespace: 'nowrinkles' };
+
+    const superseded = clusterWorkloads({
+      pods: [runPod('instance-self-upgrade-29956217', exitedWithError, minutesAgo(700)), runPod('instance-self-upgrade-29956877', { phase: 'Succeeded' }, minutesAgo(1))],
+      jobs: [failedRun('instance-self-upgrade-29956217', minutesAgo(700)), completedRun('instance-self-upgrade-29956877', minutesAgo(1))],
+      namespaces: [ns('nowrinkles')],
+    }, scope, NOW);
+    expect(superseded.workloads).toEqual([]);
+    expect(superseded.finishedJobs).toBe(2);
+
+    const latestFailed = clusterWorkloads({
+      pods: [runPod('instance-self-upgrade-29956217', exitedWithError, minutesAgo(700)), runPod('instance-self-upgrade-29956877', exitedWithError, minutesAgo(1))],
+      jobs: [failedRun('instance-self-upgrade-29956217', minutesAgo(700)), failedRun('instance-self-upgrade-29956877', minutesAgo(1))],
+      namespaces: [ns('nowrinkles')],
+    }, scope, NOW);
+    expect(latestFailed.workloads).toEqual([expect.objectContaining({ kind: 'Job', name: 'instance-self-upgrade-29956877', state: 'down', reasons: ['its job failed: it exited with an error'] })]);
+    expect(latestFailed.finishedJobs).toBe(1);
   });
 
   it('groups by who it belongs to: apps, Koala\'s work, the platform, the rest', () => {
@@ -94,6 +129,7 @@ describe('the workloads on a cluster', () => {
         pod('crawl4ai', 'crawl4ai-1', undefined, running()),
         pod('shop', 'web', undefined, running()),
       ],
+      jobs: [],
       namespaces: [ns('other-thing'), ns('monitoring'), ns('koala-run-tree-t1', { 'koala.dev/run': 'tree-t1', 'koala.dev/owner': 'me' }), ns('nowrinkles'), ns('searxng'), ns('crawl4ai'), ns('shop')],
     }, { ...owner, koalaNamespace: 'nowrinkles' }, NOW);
     expect(workloads.map((workload) => [workload.group, workload.namespace])).toEqual([
@@ -107,13 +143,14 @@ describe('the workloads on a cluster', () => {
     const guest: WorkloadScope = { ownsCluster: false, viewerLabel: 'me', apps: [{ id: 'd1', name: 'Shop', namespace: 'shop', mine: true }, { id: 'd2', name: 'Theirs', namespace: 'theirs', mine: false }] };
     const { workloads } = clusterWorkloads({
       pods: [pod('shop', 'a', undefined, running()), pod('theirs', 'b', undefined, running()), pod('monitoring', 'c', undefined, running()), pod('ws-mine', 'd', undefined, running()), pod('ws-other', 'e', undefined, running())],
+      jobs: [],
       namespaces: [ns('shop'), ns('theirs'), ns('monitoring'), ns('ws-mine', { 'koala.dev/owner': 'me', 'koala.dev/run': 'r1' }), ns('ws-other', { 'koala.dev/owner': 'you', 'koala.dev/run': 'r2' })],
     }, guest, NOW);
     expect(workloads.map((workload) => workload.namespace)).toEqual(['shop', 'ws-mine']);
   });
 
   it('adds memory and CPU when they are measured, and says when they are not', () => {
-    const input = { pods: [pod('shop', 'a', { kind: 'StatefulSet', name: 'db' }, running()), pod('shop', 'b', { kind: 'StatefulSet', name: 'db' }, running())], namespaces: [ns('shop')] };
+    const input = { pods: [pod('shop', 'a', { kind: 'StatefulSet', name: 'db' }, running()), pod('shop', 'b', { kind: 'StatefulSet', name: 'db' }, running())], jobs: [], namespaces: [ns('shop')] };
     const measured = clusterWorkloads({ ...input, memory: [{ namespace: 'shop', pod: 'a', value: 100 }, { namespace: 'shop', pod: 'b', value: 50 }], cpu: [{ namespace: 'shop', pod: 'a', value: 0.25 }] }, owner, NOW);
     expect(measured.measured).toBe(true);
     expect(measured.workloads[0]).toMatchObject({ memoryBytes: 150, cpuCores: 0.25 });
@@ -125,6 +162,7 @@ describe('the workloads on a cluster', () => {
   it('picks out the broken ones', () => {
     const { workloads } = clusterWorkloads({
       pods: [pod('shop', 'a', undefined, running()), pod('shop', 'b', undefined, { phase: 'Pending', containerStatuses: [{ state: { waiting: { reason: 'ErrImagePull' } } }] })],
+      jobs: [],
       namespaces: [ns('shop')],
     }, owner, NOW);
     expect(brokenWorkloads(workloads).map((workload) => workload.name)).toEqual(['b']);

@@ -61,6 +61,23 @@ export interface PodJson {
   };
 }
 
+export interface JobJson {
+  metadata?: {
+    name?: string;
+    namespace?: string;
+    creationTimestamp?: string;
+    ownerReferences?: Array<{ apiVersion?: string; kind?: string; name?: string; uid?: string; controller?: boolean; blockOwnerDeletion?: boolean }>;
+  };
+  status?: {
+    conditions?: Array<{ type?: string; status?: string; reason?: string; message?: string }>;
+    failed?: number;
+    succeeded?: number;
+    ready?: number;
+    startTime?: string;
+    completionTime?: string;
+  };
+}
+
 export interface NamespaceJson {
   metadata?: { name?: string; labels?: Record<string, string> };
 }
@@ -210,8 +227,28 @@ const sumBy = (samples: readonly UsageSample[]): Map<string, number> => {
   return by;
 };
 
+function laterRunsCame(jobs: readonly JobJson[]): ReadonlySet<string> {
+  const keyOf = (job: JobJson): string => `${job.metadata?.namespace ?? ''}/${job.metadata?.name ?? ''}`;
+  const cronJobOf = (job: JobJson): string | undefined => {
+    const cronJob = job.metadata?.ownerReferences?.find((ref) => ref.controller === true && ref.kind === 'CronJob')?.name;
+    return cronJob ? `${job.metadata?.namespace ?? ''}/${cronJob}` : undefined;
+  };
+  const createdAt = (job: JobJson): number => Date.parse(job.metadata?.creationTimestamp ?? '');
+  const latest = new Map<string, JobJson>();
+  for (const job of jobs) {
+    const cronJob = cronJobOf(job);
+    if (!cronJob) continue;
+    const seen = latest.get(cronJob);
+    if (!seen || createdAt(job) > createdAt(seen)) latest.set(cronJob, job);
+  }
+  return new Set(jobs.filter((job) => {
+    const cronJob = cronJobOf(job);
+    return cronJob !== undefined && latest.get(cronJob) !== job;
+  }).map(keyOf));
+}
+
 export function clusterWorkloads(
-  input: { pods: readonly PodJson[]; namespaces: readonly NamespaceJson[]; memory?: readonly UsageSample[] | undefined; cpu?: readonly UsageSample[] | undefined },
+  input: { pods: readonly PodJson[]; jobs: readonly JobJson[]; namespaces: readonly NamespaceJson[]; memory?: readonly UsageSample[] | undefined; cpu?: readonly UsageSample[] | undefined },
   scope: WorkloadScope,
   now: number,
 ): ClusterWorkloads {
@@ -231,11 +268,13 @@ export function clusterWorkloads(
     grouped.set(key, entry);
   }
 
+  const history = laterRunsCame(input.jobs);
   let finishedJobs = 0;
   const workloads: Workload[] = [];
   for (const { namespace, owner, pods } of grouped.values()) {
     const verdicts = pods.map((pod) => ({ pod, verdict: podVerdict(pod, now) }));
-    if (owner.kind === 'Job' && verdicts.some(({ verdict }) => verdict.succeeded)) {
+    const pastRun = history.has(`${namespace}/${owner.name}`) && verdicts.every(({ verdict }) => verdict.failed);
+    if (owner.kind === 'Job' && (pastRun || verdicts.some(({ verdict }) => verdict.succeeded))) {
       finishedJobs += 1;
       continue;
     }

@@ -2,7 +2,7 @@ import { ignore } from '@koala/engine-core/failures';
 import type { ClusterMetadata, DeploymentMetadata } from '../../platform/index.js';
 import {
   brokenWorkloads, clusterWorkloads,
-  type NamespaceJson, type PodJson, type UsageSample, type Workload, type WorkloadScope,
+  type JobJson, type NamespaceJson, type PodJson, type UsageSample, type Workload, type WorkloadScope,
 } from '../lib/cluster-workloads.js';
 import { platformServices, type HelmReleaseJson, type PlatformService } from '../lib/platform-services.js';
 import { namespaceOf } from '../lib/app-namespace.js';
@@ -57,6 +57,7 @@ export interface BrokenAcrossClusters {
 interface Raw {
   readAt: string;
   pods: PodJson[];
+  jobs: JobJson[];
   namespaces: NamespaceJson[];
   nodes: ClusterNode[] | { problem: string };
   releases: HelmReleaseJson[] | { problem: string };
@@ -133,8 +134,9 @@ export class ClusterContentsService {
   }
 
   private async readNow(cluster: ClusterMetadata): Promise<Raw> {
-    const [pods, namespaces, nodes, releases, reached] = await Promise.all([
+    const [pods, jobs, namespaces, nodes, releases, reached] = await Promise.all([
       this.deps.kubectl(cluster, ['get', 'pods', '--all-namespaces', '-o', 'json']),
+      this.deps.kubectl(cluster, ['get', 'jobs', '--all-namespaces', '-o', 'json']),
       this.deps.kubectl(cluster, ['get', 'namespaces', '-o', 'json']),
       this.deps.kubectl(cluster, ['get', 'nodes', '-o', 'json']).then((out) => nodesFrom(out), (err: unknown) => ({ problem: firstLine(err) })),
       this.deps.helm(cluster, ['list', '-A', '-o', 'json']).then((out) => JSON.parse(out) as HelmReleaseJson[], (err: unknown) => ({ problem: firstLine(err) })),
@@ -147,6 +149,7 @@ export class ClusterContentsService {
     return {
       readAt: this.now().toISOString(),
       pods: (JSON.parse(pods) as { items?: PodJson[] }).items ?? [],
+      jobs: (JSON.parse(jobs) as { items?: JobJson[] }).items ?? [],
       namespaces: (JSON.parse(namespaces) as { items?: NamespaceJson[] }).items ?? [],
       nodes,
       releases,

@@ -14,7 +14,8 @@ const podsJson = JSON.stringify({ items: [
   { metadata: { name: 'grafana-x-1', namespace: 'monitoring', creationTimestamp: '2026-10-01T00:00:00Z', labels: { 'pod-template-hash': 'x' }, ownerReferences: [{ kind: 'ReplicaSet', name: 'kube-prometheus-stack-grafana-x', controller: true }] }, status: { phase: 'Running', containerStatuses: [{ ready: true, restartCount: 0, state: { running: {} } }] } },
 ] });
 const namespacesJson = JSON.stringify({ items: [{ metadata: { name: 'shop' } }, { metadata: { name: 'theirs' } }, { metadata: { name: 'monitoring' } }] });
-const nodesJson = JSON.stringify({ items: [{ metadata: { name: 'n1', labels: { 'node-role.kubernetes.io/control-plane': 'true' } }, status: { conditions: [{ type: 'Ready', status: 'True' }], capacity: { cpu: '16', memory: '65536Mi', 'nvidia.com/gpu': '2' }, nodeInfo: { kubeletVersion: 'v1.33.1+k3s1' } } }] });
+const jobsJson = JSON.stringify({ items: [] });
+const nodesJson =JSON.stringify({ items: [{ metadata: { name: 'n1', labels: { 'node-role.kubernetes.io/control-plane': 'true' } }, status: { conditions: [{ type: 'Ready', status: 'True' }], capacity: { cpu: '16', memory: '65536Mi', 'nvidia.com/gpu': '2' }, nodeInfo: { kubeletVersion: 'v1.33.1+k3s1' } } }] });
 
 function setUp(owns: (viewer: Viewer, cluster: ClusterMetadata) => boolean, answers: (cluster: ClusterMetadata) => boolean = () => true) {
   const calls: string[] = [];
@@ -32,7 +33,7 @@ function setUp(owns: (viewer: Viewer, cluster: ClusterMetadata) => boolean, answ
     kubectl: async (cluster, args) => {
       if (!answers(cluster)) throw new Error('connection refused\nmore detail');
       calls.push(args.join(' '));
-      return args[1] === 'pods' ? podsJson : args[1] === 'namespaces' ? namespacesJson : nodesJson;
+      return args[1] === 'pods' ? podsJson : args[1] === 'jobs' ? jobsJson : args[1] === 'namespaces' ? namespacesJson : nodesJson;
     },
     helm: async () => JSON.stringify([{ name: 'kube-prometheus-stack', namespace: 'monitoring', status: 'deployed', chart: 'kube-prometheus-stack-79.0.0', app_version: 'v0.86.0' }]),
     labelOf: (id) => id,
@@ -100,7 +101,7 @@ describe('what is on a cluster when part of it cannot be read', () => {
     deployments: async () => [],
     kubectl: async (_cluster, args) => {
       if (args[1] === 'nodes' && what.nodes) throw new Error('nodes is forbidden: User cannot list resource "nodes"\nmore detail');
-      return args[1] === 'pods' ? podsJson : args[1] === 'namespaces' ? namespacesJson : nodesJson;
+      return args[1] === 'pods' ? podsJson : args[1] === 'jobs' ? jobsJson : args[1] === 'namespaces' ? namespacesJson : nodesJson;
     },
     helm: async () => {
       if (what.helm) throw new Error('Kubernetes cluster unreachable: the server has asked for the client to provide credentials\nmore');
