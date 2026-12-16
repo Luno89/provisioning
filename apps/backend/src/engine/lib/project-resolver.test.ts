@@ -6,7 +6,7 @@ const resolver = projectResolver({
   trees: async () => [{ id: 't1', ownerId: 'o', projectIds: ['p1'] }, { id: 't2', ownerId: 'o', projectIds: ['p2'] }],
   branches: async () => [{ id: 'b1', ownerId: 'o', treeId: 't1' }, { id: 'b2', ownerId: 'o', treeId: 't2' }],
   leaves: async () => [{ id: 'l1', ownerId: 'o', branchId: 'b1' }, { id: 'l2', ownerId: 'o', branchId: 'b2' }],
-  tasks: async () => [{ id: 'k1', leafId: 'l1' }, { id: 'k2', leafId: 'l2' }, { id: 'k3', projectId: 'p1' }],
+  tasks: async () => [{ id: 'k1', leafId: 'l1' }, { id: 'k2', leafId: 'l2' }, { id: 'k3', projectId: 'p1' }, { id: 'k4' }, { id: 'k5', projectId: 'p3' }],
   conversation: async (_owner, id) => (id === 'c1' ? { projectId: 'p1' } : id === 'c2' ? { treeId: 't2' } : undefined),
 });
 
@@ -29,6 +29,12 @@ describe('which project a call reaches', () => {
     expect(await resolver.project('o', { project: 'Theirs' }, {})).toEqual({ outside: 'project' });
     expect(await resolver.project('o', { treeId: 't9' }, {})).toEqual({ outside: 'treeId' });
     expect(await resolver.project('o', { leafIds: ['l1', 'l2'] }, {})).toEqual({ outside: 'leafIds' });
+    expect(await resolver.project('o', { taskId: 'k9' }, {})).toEqual({ outside: 'taskId' });
+    expect(await resolver.project('o', { taskId: 'k5' }, {})).toEqual({ outside: 'taskId' });
+  });
+
+  it('takes a task of the owner\'s in no project as the owner\'s own, naming no project', async () => {
+    expect(await resolver.project('o', { taskId: 'k4' }, {})).toEqual({});
   });
 
   it('falls back to the run\'s project, its tree, then its conversation, and otherwise names none', async () => {

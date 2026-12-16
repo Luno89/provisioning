@@ -12,6 +12,7 @@ import { runsFingerprint, type McpServerRecord, type ServerRuns } from '../../en
 import { grantsOver } from '../../engine/testing/run-grants.js';
 import { memoryDatabase } from '../../platform/testing/memory-database.js';
 import { asPerson } from '../../platform/lib/permissions.js';
+import { projectResolver } from '../../engine/lib/project-resolver.js';
 
 const GRANTS = grantsOver(memoryDatabase().engine);
 const GRANT = await GRANTS.issue({ ownerId: 'user-1', runId: 'run-1', principal: asPerson('user-1'), startedBy: 'person' });
@@ -48,6 +49,7 @@ const CATALOGUE: ToolContract[] = [
   { name: 'search_web', description: 'Search the web', binding: 'network' },
   { name: 'save_memory', description: 'Remember something', binding: 'platform' },
   { name: 'get_project_url', description: 'Where the project runs', binding: 'platform', idempotent: true },
+  { name: 'start_task', description: 'Claim a task', binding: 'platform' },
 ];
 
 const EXECUTOR: AgentDefinition = {
@@ -60,7 +62,7 @@ const EXECUTOR: AgentDefinition = {
   guidance: '',
   returns: '',
   failures: [],
-  tools: ['run_command', 'read_file', 'write_file', 'list_dir', 'save_memory', 'get_project_url'],
+  tools: ['run_command', 'read_file', 'write_file', 'list_dir', 'save_memory', 'get_project_url', 'start_task'],
   budget: { maxRounds: 8 },
   environment: { terminal: true, filesystem: true },
   interface: { workspace: true },
@@ -423,6 +425,28 @@ describe('a tool call naming a project', () => {
     const { driver } = sandbox();
     const tools = createToolRuntime({ grants: GRANTS, registry: registry(), environments: sourceFor(driver), handlers: { get_project_url: vi.fn(async () => ({ ok: true, digest: 'https://shop' })) } });
     expect(await tools.run(args({ name: 'get_project_url', arguments: '{"projectId":"p1"}' }))).toMatchObject({ ok: true });
+  });
+
+  it('starts a task of the owner\'s that is in no project, and refuses one that is not theirs', async () => {
+    const started = vi.fn(async () => ({ ok: true, digest: 'started' }));
+    const tools = createToolRuntime({
+      grants: GRANTS,
+      registry: registry(),
+      environments: sourceFor(undefined),
+      handlers: { start_task: started },
+      resources: projectResolver({
+        projects: async () => [],
+        trees: async () => [],
+        branches: async () => [],
+        leaves: async () => [],
+        tasks: async (ownerId) => (ownerId === 'user-1' ? [{ id: 'write-greeting' }] : [{ id: 'theirs' }]),
+      }),
+    });
+    expect(await tools.run(args({ name: 'start_task', arguments: '{"taskId":"write-greeting"}' }))).toMatchObject({ ok: true, digest: 'started' });
+    const refused = await tools.run(args({ name: 'start_task', arguments: '{"taskId":"theirs"}' }));
+    expect(refused).toMatchObject({ ok: false });
+    expect(refused.digest).toContain('start_task may not be given that taskId: it names nothing of yours.');
+    expect(started).toHaveBeenCalledTimes(1);
   });
 });
 

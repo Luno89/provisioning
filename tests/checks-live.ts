@@ -6,9 +6,12 @@ import { madeHere } from './lib/made-here.js';
 import { whereItFailed } from './lib/where-it-failed.js';
 import { keepTimings, type Timed } from './lib/timings.js';
 import { liveSteps } from './lib/live-steps.js';
+import { checksLiveScenarios } from './lib/e2e-env.js';
 
 const BASE = process.env.CHECKS_LIVE_URL ?? `${devKoalaApi}/api`;
-const ONLY = (process.env.CHECKS_LIVE_SCENARIOS ?? 'executor-reads-what-is-there,executor-does-one-task,builder-reads-before-changing,research-writes-its-findings,koala-fans-research-out,judge-checks-then-records-its-verdict,delivery-plans-and-delivers').split(',');
+const scenarios = checksLiveScenarios(process.env.CHECKS_LIVE_SCENARIOS);
+if ('refused' in scenarios) throw new Error(scenarios.refused);
+const ONLY = scenarios.checks;
 const TOGETHER = Math.max(1, Math.min(ONLY.length, Number(process.env.CHECKS_LIVE_TOGETHER ?? 1) || 1));
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -115,7 +118,7 @@ async function main(): Promise<void> {
     console.log('    every account, conversation, project and app of the owner\'s from before is still there');
     });
     await steps.run();
-    console.log(`checks live — PASS (${ran().filter((result) => result.passed).length} of ${ran().length} scenarios passed on the model)`);
+    console.log(`checks live — PASS (${ran().filter((result) => result.passed).length} of ${ran().length} checks passed, each played by a scripted model)`);
   } finally {
     await db.close();
   }

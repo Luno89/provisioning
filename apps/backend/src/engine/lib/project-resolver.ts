@@ -46,6 +46,7 @@ export function projectResolver(world: ProjectWorld): ProjectResolver {
       }
       if (refs.taskId !== undefined) {
         const task = (await world.tasks(ownerId)).find((entry) => entry.id === text(refs.taskId));
+        if (task && !task.projectId && !task.leafId) return {};
         const id = task?.projectId ?? (task?.leafId ? await projectOfLeaf(task.leafId) : undefined);
         return found(id) ?? { outside: 'taskId' };
       }
