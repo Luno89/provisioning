@@ -209,15 +209,17 @@ describe('root putting Koala on a machine, its pieces stood in for', () => {
     expect(told).toHaveLength(6);
   });
 
-  it('tells the owner\'s machines where their Koala is once its install ends ready, once per install, so a machine that asked while it was still installing goes to work for it', async () => {
+  it('tells the owner\'s machines where their Koala is once the machine has put it on, while its setup still runs, once per install, so the machine reports to it what the setup waits for', async () => {
     places.placedKoala.mockResolvedValue({ ok: true, value: placed });
     await installs.relay(installOf('installing', { askedAt: 'first' }));
-    await installs.relay(installOf('failed', { id: 'install-0' }));
+    await installs.relay(installOf('failed', { id: 'install-0', revision: 1 }));
     expect(toldWhere).toEqual([]);
-    await installs.relay(installOf('ready', { askedAt: 'first', revision: 1 }));
-    await installs.relay(installOf('ready', { askedAt: 'first', revision: 1, line: 'again' }));
+    await installs.relay(installOf('installing', { askedAt: 'first', revision: 1 }));
     expect(toldWhere).toEqual(['bo']);
-    await installs.relay(installOf('ready', { id: 'install-7' }));
+    await installs.relay(installOf('installing', { askedAt: 'first', revision: 1, line: 'setting up' }));
+    await installs.relay(installOf('ready', { askedAt: 'first', revision: 1 }));
+    expect(toldWhere).toEqual(['bo']);
+    await installs.relay(installOf('ready', { id: 'install-7', revision: 1 }));
     expect(toldWhere).toEqual(['bo', 'bo']);
   });
 

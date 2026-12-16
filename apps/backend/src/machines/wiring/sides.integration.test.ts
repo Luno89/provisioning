@@ -22,7 +22,7 @@ import { InstancePresence } from '../../instances/services/InstancePresence.js';
 import { InstanceSide, wireInstancePresence } from '../../instances/wiring/instances.js';
 import { instancesRouter } from '../../instances/routes/instances.js';
 import { closedAfterEach, hearing, until, type Hearing } from '../testing/wiring-world.js';
-import { koalaPlacedAndUp, testInstanceClients } from '../../instances/testing/placed-koala.js';
+import { koalaInstalled, koalaPlacedAndUp, testInstanceClients } from '../../instances/testing/placed-koala.js';
 import { machineClientsAt, machineSignInKey, machineTokenAt } from '../../instances/testing/registration-code.js';
 import { InstanceReporter } from '../../instances/services/InstanceReporter.js';
 import { AccountRemovalService, temporalKoalaRemovals, temporalRemovalWorkflows } from '../../accounts/services/AccountRemovalService.js';
@@ -70,11 +70,11 @@ const mesh = { createPreAuthKey: async () => ({ key: 'k' }), removeNode: async (
 
 type Told = Hearing<{ url: string; resource: string } | null>;
 
-async function machineConnected(root: { url: string }, rootDb: Database, deviceId: string): Promise<Told> {
+async function machineConnected(root: { url: string }, rootDb: Database, deviceId: string): Promise<Told & { ask(): void }> {
   await rootDb.machines.updateLocalAgentDevice(deviceId, { set: { signIn: machineSignInKey() } });
   const socket: ClientSocket = connect(`${root.url}/machine-account`, { auth: { token: await machineTokenAt(rootDb, deviceId) }, transports: ['websocket'], reconnection: false, forceNew: true });
   closers.push(async () => { socket.close(); });
-  return hearing(socket, 'machine:koala');
+  return { ...hearing(socket, 'machine:koala'), ask: () => { socket.emit('machine:koala?'); } };
 }
 
 async function joinedAndConnected(world: { root: { url: string }; rootDb: Database; rootSide: MachineSides }): Promise<{ deviceId: string; told: Told }> {
@@ -278,6 +278,21 @@ describe('a root and an instance wired as they run, against each other', () => {
     const again = await koalaPlacedAndUp(world.instances, world.rootDb, 'bo', { id: 'bo-desktop', name: 'bo-desktop', meshIp: '100.64.0.9' }, 'bobby');
     const said = await told.saidTimes(2);
     expect(said[1]).toEqual({ url: expect.any(String) as unknown, resource: `urn:koala:instance:${again.instanceId}` });
+  });
+
+  it('root names a Koala to its owner\'s connected machine once the machine has put it on, while its setup still runs, so the machine reports to it what the setup waits for', async () => {
+    const world = await rootAndInstance();
+    const accounts = world.rootSide.accounts!;
+    const joined = await accounts.join((await accounts.createJoinCode('cy')).code, { hostname: 'cy-desk', rootDir: '/home/cy/koala' });
+    if (!joined.ok) throw new Error(joined.error);
+    const told = await machineConnected(world.root, world.rootDb, joined.value.deviceId);
+    expect(await told.saidTimes(1)).toEqual([null]);
+    const installed = await koalaInstalled(world.instances, world.rootDb, 'cy', { id: joined.value.deviceId, name: 'cy-desk', meshIp: '100.64.0.12' }, 'cyan');
+    expect((await world.rootDb.instances.getInstances('cy'))[0]).toMatchObject({ status: 'installing', install: { state: 'installing', revision: 1 } });
+    const named = { url: 'http://100.64.0.12:30320', resource: `urn:koala:instance:${installed.instanceId}` };
+    told.ask();
+    expect((await told.saidTimes(2))[1]).toEqual(named);
+    expect((await told.saidTimes(3)).slice(1)).toEqual([named, named]);
   });
 
   it('root tells the owner\'s browsers as a join reports, and ends the join when the machine it made first connects', async () => {
