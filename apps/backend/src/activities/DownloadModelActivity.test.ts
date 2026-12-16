@@ -36,6 +36,15 @@ describe('downloading a model on the machine that runs it', () => {
     expect(JSON.stringify(applied[1])).toContain('"image":"vllm/vllm-openai:v0.7.2"');
   });
 
+  it('hands cacheOwner to the download job so the cache and model files belong to the machine user', async () => {
+    await DownloadModelActivity({ ...args, cacheOwner: { uid: 1000, gid: 1001 } }, { access, startups: nobody });
+    const job = applied[1] as { spec: { template: { spec: { containers: Array<{ env: Array<{ name: string; value?: string }> }> } } } };
+    expect(job.spec.template.spec.containers[0]?.env).toEqual(expect.arrayContaining([
+      { name: 'CACHE_UID', value: '1000' },
+      { name: 'CACHE_GID', value: '1001' },
+    ]));
+  });
+
   it('hands a token through a Secret the job reads, removed once the job ends', async () => {
     await DownloadModelActivity({ ...args, hfToken: 'hf_gated' }, { access, startups: nobody });
     expect(applied.map((manifest) => manifest.kind)).toEqual(['Namespace', 'Secret', 'Job']);

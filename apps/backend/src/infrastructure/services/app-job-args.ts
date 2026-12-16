@@ -1,3 +1,4 @@
+import type { CacheOwner } from '@koala/engine-core';
 import type { AppJobAction, AppJobAsk, ClusterMetadata, DeploymentMetadata } from '../../platform/index.js';
 import { destroyAppArgs } from '../lib/app-destroy.js';
 import { resolveAppSettingsDefaults } from '../lib/app-schemas.js';
@@ -8,8 +9,12 @@ import { AppStackUnknown, appStackOf } from '../lib/deployment-id.js';
 import { modelDownloadImageOf, modelImageOf, type ModelApp } from '../lib/model-images.js';
 import { resolveRadianceCacheHostPath, resolveTabbyCacheHostPath, resolveVllmCacheHostPath } from '../../models/index.js';
 
-export function servingArgsOf(dep: Pick<DeploymentMetadata, 'appType' | 'tabbyCachePvc' | 'vllmCachePvc' | 'radianceCachePvc' | 'strategy' | 'gpuResource'> & ModelApp): {
+export function servingArgsOf(
+  dep: Pick<DeploymentMetadata, 'appType' | 'tabbyCachePvc' | 'vllmCachePvc' | 'radianceCachePvc' | 'strategy' | 'gpuResource'> & ModelApp,
+  cluster?: Pick<ClusterMetadata, 'cacheOwner'> | undefined,
+): {
   modelCacheHostPath?: string;
+  modelCacheOwner?: CacheOwner;
   modelImage?: string;
   downloadImage?: string;
   gpuResource?: string;
@@ -17,10 +22,16 @@ export function servingArgsOf(dep: Pick<DeploymentMetadata, 'appType' | 'tabbyCa
 } {
   const modelImage = modelImageOf(dep);
   const downloadImage = dep.appType === 'radiance' ? modelDownloadImageOf(dep) : undefined;
+  const modelCacheHostPath = dep.appType === 'tabbyapi'
+    ? resolveTabbyCacheHostPath(dep.tabbyCachePvc)
+    : dep.appType === 'vllm'
+      ? resolveVllmCacheHostPath(dep.vllmCachePvc)
+      : dep.appType === 'radiance'
+        ? resolveRadianceCacheHostPath(dep.radianceCachePvc)
+        : undefined;
   return {
-    ...(dep.appType === 'tabbyapi' ? { modelCacheHostPath: resolveTabbyCacheHostPath(dep.tabbyCachePvc) } : {}),
-    ...(dep.appType === 'vllm' ? { modelCacheHostPath: resolveVllmCacheHostPath(dep.vllmCachePvc) } : {}),
-    ...(dep.appType === 'radiance' ? { modelCacheHostPath: resolveRadianceCacheHostPath(dep.radianceCachePvc) } : {}),
+    ...(modelCacheHostPath ? { modelCacheHostPath } : {}),
+    ...(modelCacheHostPath && cluster?.cacheOwner ? { modelCacheOwner: cluster.cacheOwner } : {}),
     ...(modelImage ? { modelImage } : {}),
     ...(downloadImage ? { downloadImage } : {}),
     ...(dep.gpuResource ? { gpuResource: dep.gpuResource } : {}),
@@ -71,14 +82,14 @@ export function appJobArgs(given: DeploymentMetadata, ask: AppJobAsk, place: Job
   const openaiApiBaseUrl = resolveOpenaiApiBaseUrl(dep, place.all);
   if (action === 'app-sync-config') {
     return {
-      name: dep.name, namespace: dep.namespace, ...place.handed, ...appStackOf(dep, place.cluster), ...servingArgsOf(dep), appType: appTypeOf(dep),
+      name: dep.name, namespace: dep.namespace, ...place.handed, ...appStackOf(dep, place.cluster), ...servingArgsOf(dep, place.cluster), appType: appTypeOf(dep),
       webRepo: dep.webRepo, webTag: dep.webTag, dbRepo: dep.dbRepo, dbTag: dep.dbTag, storage: dep.storage || {}, logFile: ask.logPath,
       ...appSettingsOf(dep), deploymentRecordId: dep.id, ...(openaiApiBaseUrl ? { openaiApiBaseUrl } : {}),
     };
   }
   const stack = appStackOf(dep, place.cluster);
   return {
-    name: dep.name, namespace: dep.namespace, ...place.handed, clusterName: stack.clusterName, ...servingArgsOf(dep), appType: appTypeOf(dep),
+    name: dep.name, namespace: dep.namespace, ...place.handed, clusterName: stack.clusterName, ...servingArgsOf(dep, place.cluster), appType: appTypeOf(dep),
     modules: dep.modules || [], odooRepo: dep.webRepo || '', odooTag: dep.webTag || '', dbRepo: dep.dbRepo || '', dbTag: dep.dbTag || '',
     logFile: ask.logPath, deploymentId: stack.deploymentId, deploymentRecordId: dep.id, ...appSettingsOf(dep), ...(openaiApiBaseUrl ? { openaiApiBaseUrl } : {}),
   };

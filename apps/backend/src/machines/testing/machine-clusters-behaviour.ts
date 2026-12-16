@@ -51,6 +51,15 @@ export function machineClustersBehaviour(make: () => Promise<Database>): void {
       expect((await stored())?.capacity).toEqual({ cpuCores: 16, ramGb: 64 });
     });
 
+    it('keeps the model cache owner uid and gid the machine reports, and leaves them when a later report omits them', async () => {
+      await clusters.reported(DESK, 'stopped', undefined, undefined, { uid: 1000, gid: 1001 });
+      expect((await stored())?.cacheOwner).toEqual({ uid: 1000, gid: 1001 });
+      await clusters.reported(DESK, 'running');
+      expect((await stored())?.cacheOwner).toEqual({ uid: 1000, gid: 1001 });
+      await clusters.reported(DESK, 'running', undefined, undefined, { uid: 1002, gid: 1002 });
+      expect((await stored())?.cacheOwner).toEqual({ uid: 1002, gid: 1002 });
+    });
+
     it('is not recorded for a machine without k3s, and goes when k3s does, unless apps are still on it', async () => {
       await clusters.reported(DESK, 'absent');
       expect(await stored()).toBeUndefined();

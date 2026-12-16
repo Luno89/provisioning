@@ -21,7 +21,7 @@ import { discardBundle, placeOf, prepareBundle, swapBundle } from './agent-bundl
 import type { DeviceWorker, DeviceWorkerOptions } from './engine-worker.js';
 import { machineCapacity } from './machine-capacity.js';
 import { machineGpus } from './machine-gpus.js';
-import { listCachedModels, removeCachedModel } from './model-cache.js';
+import { listCachedModels, machineCacheOwner, removeCachedModel } from './model-cache.js';
 import { agentLog } from './agent-log.js';
 
 export interface AgentPlace {
@@ -117,8 +117,9 @@ export function startWork(
   sessionsMade(sessions);
   socket.on('connect', () => tellRuns(sessions.openRuns()));
   socket.on('connect', () => {
+    const cacheOwner = machineCacheOwner();
     Promise.all([clusterOnConnect(place.cluster, say), machineGpus(place.cluster)]).then(
-      ([state, gpus]) => { if (socket.connected) socket.emit('machine:cluster', { state, ...gpus, capacity: machineCapacity() }); },
+      ([state, gpus]) => { if (socket.connected) socket.emit('machine:cluster', { state, ...gpus, capacity: machineCapacity(), ...(cacheOwner ? { cacheOwner } : {}) }); },
       (err: Error) => say(`whether this machine has its cluster could not be read: ${err.message}`),
     );
   });

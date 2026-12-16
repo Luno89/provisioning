@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import type { DeploymentMetadata } from '../../platform/index.js';
-import { resolveOpenaiApiBaseUrl } from './app-job-args.js';
+import type { ClusterMetadata, DeploymentMetadata } from '../../platform/index.js';
+import { askOf } from '../lib/app-jobs.js';
+import { appJobArgs, resolveOpenaiApiBaseUrl } from './app-job-args.js';
 
 const dep = (over: Partial<DeploymentMetadata>): DeploymentMetadata => ({ id: 'd', name: 'app', clusterId: 'c1', strategy: 'helm', status: 'running', ...over });
 
@@ -22,6 +23,24 @@ describe('resolveOpenaiApiBaseUrl', () => {
     expect(resolveOpenaiApiBaseUrl(dep({ appType: 'openwebui', openWebuiTargetId: 'missing' }), [vllm])).toBeUndefined();
     expect(resolveOpenaiApiBaseUrl(dep({ appType: 'openwebui', openWebuiTargetId: 'x' }), [dep({ id: 'x', appType: 'wordpress' })])).toBeUndefined();
     expect(warn(() => resolveOpenaiApiBaseUrl(dep({ appType: 'openwebui', openWebuiTargetId: 'v', clusterId: 'other' }), [vllm]))).toBeUndefined();
+  });
+});
+
+describe('appJobArgs', () => {
+  const cluster: ClusterMetadata = { id: 'c1', name: 'desk', machineId: 'desk', status: 'healthy', cacheOwner: { uid: 1000, gid: 1001 } };
+  const handed = { clusterId: 'c1', reach: { clusterId: 'c1', kind: 'koala' as const } };
+
+  it('passes the machine\'s cacheOwner into deploy and sync-config jobs for model servers, and never for non-model apps', () => {
+    for (const action of ['app-deploy', 'app-sync-config'] as const) {
+      for (const appType of ['vllm', 'tabbyapi', 'radiance'] as const) {
+        const modelApp = dep({ id: `m-${appType}`, deploymentId: `s-${appType}`, appType });
+        const args = appJobArgs(modelApp, askOf(modelApp, action, { at: '2026-12-16T00:00:00Z', logPath: '/logs/a.log' }), { handed, cluster, all: [modelApp] });
+        expect(args.modelCacheOwner).toEqual({ uid: 1000, gid: 1001 });
+      }
+      const shop = dep({ id: 'shop', deploymentId: 's-shop', appType: 'wordpress' });
+      const shopArgs = appJobArgs(shop, askOf(shop, action, { at: '2026-12-16T00:00:00Z', logPath: '/logs/s.log' }), { handed, cluster, all: [shop] });
+      expect(shopArgs).not.toHaveProperty('modelCacheOwner');
+    }
   });
 });
 

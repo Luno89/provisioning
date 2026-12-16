@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { listCachedModels, removeCachedModel } from './model-cache.js';
+import { listCachedModels, machineCacheOwner, removeCachedModel } from './model-cache.js';
 
 const dirs: string[] = [];
 
@@ -127,5 +127,17 @@ describe('removeCachedModel', () => {
       ok: false,
       error: 'plain-file in vllm-model-cache is not a model folder',
     });
+  });
+});
+
+describe('machineCacheOwner', () => {
+  it('returns the process uid and gid on POSIX hosts and undefined when unavailable', () => {
+    expect(machineCacheOwner({ getuid: () => 1000, getgid: () => 1001 })).toEqual({ uid: 1000, gid: 1001 });
+    expect(machineCacheOwner({ getuid: () => 0, getgid: () => 0 })).toEqual({ uid: 0, gid: 0 });
+    expect(machineCacheOwner({})).toBeUndefined();
+    expect(machineCacheOwner({ getuid: () => 1000 })).toBeUndefined();
+    const uid = process.getuid?.();
+    const gid = process.getgid?.();
+    expect(machineCacheOwner()).toEqual(uid !== undefined && gid !== undefined ? { uid, gid } : undefined);
   });
 });

@@ -138,7 +138,9 @@ describe('the machine agent starting its work for its Koala', () => {
         : waiting('waiting for pollers, agents and cluster report')
     ));
     expect(access.asked.every((resource) => resource === RESOURCE)).toBe(true);
-    expect(heard).toMatchObject({ token: 'access-1', agents: { agents: [{ id: 'goose', state: 'needs-adapter' }] }, cluster: { state: 'absent', gpus: [{ vendor: 'nvidia', model: 'NVIDIA GeForce RTX 3090', memoryMiB: 24576, count: 1, runtime: false }], problems: [], withoutDriver: [] } });
+    const uid = process.getuid?.();
+    const gid = process.getgid?.();
+    expect(heard).toMatchObject({ token: 'access-1', agents: { agents: [{ id: 'goose', state: 'needs-adapter' }] }, cluster: { state: 'absent', gpus: [{ vendor: 'nvidia', model: 'NVIDIA GeForce RTX 3090', memoryMiB: 24576, count: 1, runtime: false }], problems: [], withoutDriver: [], ...(uid !== undefined && gid !== undefined ? { cacheOwner: { uid, gid } } : {}) } });
     expect(stops).toHaveLength(1);
     await new Promise<void>((done) => { void koala.close(() => done()); });
   });

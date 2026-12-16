@@ -1,4 +1,5 @@
 import { proxyActivities } from '@temporalio/workflow';
+import type { CacheOwner } from '@koala/engine-core';
 import type { DownloadModelArgs, DownloadModelResult } from '../activities/DownloadModelActivity.js';
 import type { Reach } from '../infrastructure/index.js';
 import { LIVE_ACTIVITY } from '../platform/lib/activity-liveness.js';
@@ -13,6 +14,7 @@ export interface ModelToReady {
   reach?: Reach | undefined;
   logFile?: string | undefined;
   modelCacheHostPath?: string | undefined;
+  modelCacheOwner?: CacheOwner | undefined;
   modelImage?: string | undefined;
   vllmModel?: string | undefined;
   vllmHfToken?: string | undefined;
@@ -38,6 +40,7 @@ export async function readyModel(args: ModelToReady): Promise<boolean> {
     revision: model.revision,
     hfToken: model.token,
     cacheHostPath: args.modelCacheHostPath,
+    ...(args.modelCacheOwner ? { cacheOwner: args.modelCacheOwner } : {}),
     logFile: args.logFile,
   });
   return true;
