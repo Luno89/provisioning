@@ -51,7 +51,7 @@ export function instanceServiceBehaviour(make: () => Promise<Database>, start: (
   });
 
   describe('bringing a user\'s own machine in as their instance', () => {
-    it('names a person\'s Koala to their machines only once it is in service', async () => {
+    it('names a person\'s Koala to their machines once it is in service, and never while it is still being put on', async () => {
       expect(await service.koalaOf('u1')).toBeUndefined();
       const placed = await placedOn('u1');
       expect(await service.koalaOf('u1')).toBeUndefined();

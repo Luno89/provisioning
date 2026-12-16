@@ -3,7 +3,7 @@ import { KOALA_INSTALL_PROGRESS, type KoalaStop, type PlacedKoala, type Provisio
 import { progressOf, type MachineProgress } from '@koala/engine-core/machine-progress';
 import { thrownFor, type AskWaiting, type DependencyReporter, type LocalAgentDeviceMetadata } from '../../platform/index.js';
 import { waitingOn } from '../../infrastructure/index.js';
-import { installIdFor, installToStop, installUnfinished, type InstanceRecord, type MachineAddress, type PlacingMachine } from '../../instances/index.js';
+import { installIdFor, installToStop, installUnfinished, putOnItsMachine, type InstanceRecord, type MachineAddress, type PlacingMachine } from '../../instances/index.js';
 import type { MachineClients } from './MachineAccounts.js';
 import { FOLLOW_GONE, followingEnded, installFollowing, type InstallFollowing } from '../lib/koala-install-following.js';
 
@@ -251,7 +251,7 @@ export class KoalaInstalls {
       this.toldToStop.add(stop.installId);
       this.deps.toMachines.stopKoala(install.machineId, stop);
     }
-    if (install?.state === 'ready' && !this.toldWhere.has(install.id)) {
+    if (install && putOnItsMachine(install) && !this.toldWhere.has(install.id)) {
       this.toldWhere.add(install.id);
       await this.deps.whereKoala.tell(instance.ownerId);
     }

@@ -1,7 +1,7 @@
 import crypto from 'crypto';
 import type { IncomingMessage, ServerResponse } from 'http';
 import Provider, { errors, type Adapter, type AdapterPayload, type ClientMetadata, type Configuration, type InteractionResults, type KoaContextWithOIDC, type ResourceServer } from 'oidc-provider';
-import { servingOf } from '../lib/instances.js';
+import { machinesKoalaOf } from '../lib/instances.js';
 import { decodeProtectedHeader, SignJWT } from 'jose';
 import { decryptValue, encryptValue, formActionAlso, reopening, type AccessRevoked, type Database, type Reopening, type SecretKey, type Watching } from '../../platform/index.js';
 import type { IdentityKeyPair } from '../lib/identity-token.js';
@@ -126,7 +126,7 @@ export class RootProvider {
       return { audience: indicator, scope: APP_SCOPE, accessTokenFormat: 'jwt', accessTokenTTL: APP_TOKEN_SECONDS, jwt: { sign: { alg: SIGNING_ALG } } };
     }
     if (kind.kind === 'machine' || kind.kind === 'machine-metrics') {
-      const koala = kind.owner ? servingOf(await this.store.instances.getInstances(kind.owner)) : undefined;
+      const koala = kind.owner ? machinesKoalaOf(await this.store.instances.getInstances(kind.owner)) : undefined;
       if (!koala || indicator !== runResourceOf(koala.id)) throw new errors.InvalidTarget('a machine takes tokens only for its owner\'s Koala');
       return { audience: indicator, scope: kind.kind === 'machine' ? MACHINE_SCOPE : METRICS_SCOPE, accessTokenFormat: 'jwt', accessTokenTTL: MACHINE_TOKEN_SECONDS, jwt: { sign: { alg: SIGNING_ALG } } };
     }

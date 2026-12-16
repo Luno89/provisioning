@@ -26,6 +26,19 @@ export const inService = (instance: ServiceState): boolean =>
 
 export const servingOf = <T extends ServiceState>(instances: readonly T[]): T | undefined => instances.find(inService);
 
+export interface MachinesKoalaState extends ServiceState {
+  url: string;
+  install?: Pick<KoalaInstallRecord, 'state' | 'revision'> | undefined;
+}
+
+export const putOnItsMachine = (install: MachinesKoalaState['install']): boolean =>
+  install?.revision !== undefined && install.state !== 'failed';
+
+export const machinesKoala = (instance: MachinesKoalaState): boolean =>
+  instance.removing === undefined && Boolean(instance.url) && (inService(instance) || putOnItsMachine(instance.install));
+
+export const machinesKoalaOf = <T extends MachinesKoalaState>(instances: readonly T[]): T | undefined => instances.find(machinesKoala);
+
 export const stampServed = <T extends ServiceState & { updatedAt: string }>(instance: T): T & { servedAt?: string | undefined } =>
   instance.status === 'ready' && !instance.servedAt ? { ...instance, servedAt: instance.updatedAt } : instance;
 

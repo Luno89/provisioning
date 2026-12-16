@@ -256,6 +256,22 @@ describe('the machine agent\'s own HTTP calls, against root\'s real routes in th
     expect((await asPrometheus(runResourceOf('inst-bo'))).status).toBe(401);
   });
 
+  it('gives the machine tokens for its owner\'s Koala once the machine has put it on, while its setup still runs, and none while it is still being put on', async () => {
+    const world = await root();
+    const { saved } = await joinedMachine(world);
+    const at = new Date().toISOString();
+    const koalaInstalling = (revision?: number) => world.db.instances.saveInstance({
+      id: 'inst-bo', ownerId: 'bo', url: revision === undefined ? '' : 'http://100.64.0.7:30320', createdAt: at, updatedAt: at, status: 'installing', machineId: saved.deviceId,
+      install: { id: 'install-1', machineId: saved.deviceId, state: 'installing', at, ...(revision === undefined ? {} : { revision }) },
+    });
+    const tokenFor = () => machineClientOf({ rootUrl: world.url, deviceId: saved.deviceId, key: saved.key }).token(runResourceOf('inst-bo'));
+    await koalaInstalling();
+    await expect(tokenFor()).rejects.toMatchObject({ error: 'invalid_target', error_description: 'a machine takes tokens only for its owner\'s Koala' });
+    await koalaInstalling(1);
+    const token = await tokenFor();
+    expect(await machineAccessCheckedByServedRoot(world.url, 'inst-bo').checkMachineToken(token)).toMatchObject({ deviceId: saved.deviceId });
+  });
+
   it('stops at the join when the settings this machine kept are not the ones Koala writes, tells root where and why with the code, and makes no machine', async () => {
     const { db, accounts, url } = await root();
     const { code } = await accounts.createJoinCode('bo');
