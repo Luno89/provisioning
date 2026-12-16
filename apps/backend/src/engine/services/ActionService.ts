@@ -185,9 +185,17 @@ export class ActionService {
     switch (proposal.kind) {
       case 'deploy_app': {
         if (this.deps.clusters && !(await this.deps.clusters.getById(params.clusterId ?? '', principal ?? asPerson(ownerId), 'deploy-to'))) throw new Error('that cluster is not one you can deploy to');
-        const deal = await this.deps.deployer.deployApp({
+        const deployConfig: Record<string, unknown> = {
           appType: params.appType, name: params.name, clusterId: params.clusterId, strategy: params.strategy ?? 'native',
-        }, ownerId);
+        };
+        for (const key of ['vllmModel', 'vllmGpuVendor', 'vllmToolCallParser', 'tabbyModel', 'tabbyRevision', 'tabbyToolFormat', 'radianceModel'] as const) {
+          if (params[key]) deployConfig[key] = params[key];
+        }
+        for (const key of ['vllmGpuCount', 'tabbyGpuCount', 'radianceGpuCount'] as const) {
+          if (params[key]) deployConfig[key] = Number(params[key]);
+        }
+        if (params.vllmToolCallingEnabled !== undefined) deployConfig.vllmToolCallingEnabled = params.vllmToolCallingEnabled === 'true';
+        const deal = await this.deps.deployer.deployApp(deployConfig, ownerId);
         return `deploying ${params.name} (workflow ${deal.id})`;
       }
       case 'deploy_project': {

@@ -72,17 +72,24 @@ export const PROJECT_TOOLS: ToolDefinition[] = [
   proposer(
     'propose_deploy_app',
     'Propose deploying an app from the catalogue — a database, a model server, a media server — to one of the person\'s clusters',
-    'Use this when someone wants a catalogue app running. With no cluster named it goes to the cluster Koala runs in.',
+    'Use this when someone wants a catalogue app running. With no cluster named it goes to the cluster Koala runs in. For model servers (vllm, tabbyapi, radiance), pass model and gpuCount; Koala resolves the context and tool call parser through its deploy planner.',
     {
-      appType: { type: 'string', description: 'The catalogue id of the app, like wordpress, mariadb or open-webui.' },
+      appType: { type: 'string', description: 'The catalogue id of the app, like wordpress, mariadb, vllm, tabbyapi, radiance or open-webui.' },
       name: { type: 'string', description: 'What to call the deployment: letters, digits and dashes.' },
       cluster: { type: 'string', description: 'The cluster to deploy to. Leave out for the cluster Koala runs in.' },
+      model: { type: 'string', description: 'Hugging Face model ID (owner/model), required for vllm, tabbyapi and radiance.' },
+      revision: { type: 'string', description: 'Optional model revision or quantization branch (e.g. 6.0bpw for TabbyAPI).' },
+      gpuCount: { type: 'number', description: 'Number of GPUs for a model server.' },
+      gpuVendor: { type: 'string', description: 'GPU vendor (nvidia or amd) when a machine has more than one.' },
+      toolCallParser: { type: 'string', description: 'Explicit tool call parser name when overriding or when the planner asks to pick one.' },
+      toolCallingEnabled: { type: 'boolean', description: 'Whether vLLM serves tool calling (default true).' },
     },
     ['appType', 'name'],
     [
       { when: 'the app is not in the catalogue', says: 'the ids that are' },
       { when: 'the name is taken or unusable', says: 'so' },
       { when: 'the cluster is not the person\'s', says: 'the clusters that are' },
+      { when: 'a model server has no model named, cannot fit, or has no unambiguous tool parser', says: 'why and which parsers the image supports' },
     ],
   ),
   proposer(

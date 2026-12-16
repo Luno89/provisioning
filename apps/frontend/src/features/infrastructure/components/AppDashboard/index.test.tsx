@@ -247,7 +247,7 @@ describe('vLLM\'s tool calling in an app\'s settings', () => {
     expect(screen.getByLabelText(/^Serve tool calling/)).not.toBeChecked();
     expect(screen.getByText('Without tool calling, Koala\'s chats cannot run on this model.')).toBeInTheDocument();
     await user.click(screen.getByLabelText(/^Serve tool calling/));
-    expect(screen.getByRole('option', { name: 'Chosen from its chat template: hermes' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Chosen from the model\'s card: hermes' })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: /Save & Restart/ }));
     expect(patched).toHaveBeenCalledWith('d1', expect.objectContaining({ vllmModel: 'Qwen/Qwen3-8B', vllmGpuCount: 1, vllmToolCallingEnabled: true, vllmToolCallParser: '' }));
   });
@@ -257,7 +257,7 @@ describe('vLLM\'s tool calling in an app\'s settings', () => {
     const { user } = setup(served(), 'storage');
     await user.click(screen.getByLabelText(/^Serve tool calling/));
     expect(screen.getByRole('alert')).toHaveTextContent('Koala could not list the tool call parsers it knows: Koala\'s database is not answering since 10:02: connection refused');
-    expect(screen.getByRole('option', { name: 'Chosen from its chat template: hermes' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Chosen from the model\'s card: hermes' })).toBeInTheDocument();
   });
 
   it('shows the settings of the app it is switched to, not those of the one before', () => {

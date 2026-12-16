@@ -17,6 +17,8 @@ interface Component {
   uses?: Use[];
   shaUses?: Use[];
   sourceUses?: Use[];
+  toolParsers?: string[];
+  toolParsersUses?: Use[];
 }
 interface Pins { components: Component[]; unpinned: { name: string; how: string; usedIn: string[] }[] }
 
@@ -97,5 +99,16 @@ describe('the pins file', () => {
   it('lists what is still installed without a pin, each with where', () => {
     const readable = (file: string): boolean => { try { read(file); return true; } catch { return false; } };
     expect(pins.unpinned.filter((entry) => entry.usedIn.length === 0 || !entry.usedIn.every(readable)).map((entry) => entry.name)).toEqual([]);
+  });
+
+  it('records the supported tool parsers with every pinned model server image, kept in sync by pins:write', () => {
+    for (const name of ['vllm/vllm-openai', 'vllm/vllm-openai-rocm', 'theroyallab/tabbyapi', 'stilldeadcode/radiance']) {
+      const component = pins.components.find((entry) => entry.kind === 'image' && entry.name === name);
+      expect(component?.toolParsers, name).toBeDefined();
+      expect(Array.isArray(component?.toolParsers), name).toBe(true);
+      expect((component?.toolParsersUses ?? []).length, name).toBeGreaterThan(0);
+    }
+    const radiance = pins.components.find((entry) => entry.kind === 'image' && entry.name === 'stilldeadcode/radiance');
+    expect(radiance?.toolParsers).toEqual([]);
   });
 });

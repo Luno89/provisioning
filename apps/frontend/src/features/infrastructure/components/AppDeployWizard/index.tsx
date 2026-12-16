@@ -2,7 +2,7 @@ import { TypedTag } from './TypedTag';
 import { useState, useEffect, useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowLeft, ArrowRight, Blocks, Box, Check, ChevronDown, ChevronUp, Database, Layers, Loader2, Package, X, Zap } from 'lucide-react';
-import { useHfModelSize, useModelSearch, useTabbyImageTags, useHfBranches } from '../../../models';
+import { useHfModelSize, useModelSearch, useTabbyImageTags, useHfBranches, useToolCallParsers } from '../../../models';
 import { TagPicker } from './TagPicker';
 import { VllmToolCalling } from '../VllmToolCalling';
 import { toolCallingBlocks } from '../../lib/vllm-tool-calling';
@@ -54,7 +54,10 @@ export default function AppDeployWizard({
   const radianceGpus = chosenGpus(radianceChoices, { vendor: 'amd', count: wizardData.radianceGpuCount });
   const chosen: WizardData = { ...wizardData, vllmGpuVendor: vllmGpus.vendor, vllmGpuCount: vllmGpus.count, tabbyGpuCount: tabbyGpus.count, radianceGpuCount: radianceGpus.count };
   const modelUnnamed = unnamedModel(wizardData);
-  const vllmToolCalling = useVllmToolCalling(wizardData.vllmModel, wizardData.vllmToolCallingEnabled && wizardData.appType === 'vllm', wizardData.vllmToolCallParser, wizardData.vllmHfToken);
+  const vllmParserScope = useMemo(() => ({ appType: 'vllm' as const, ...(chosen.vllmGpuVendor ? { vendor: chosen.vllmGpuVendor } : {}) }), [chosen.vllmGpuVendor]);
+  const vllmToolCallingState = useVllmToolCalling(wizardData.vllmModel, wizardData.vllmToolCallingEnabled && wizardData.appType === 'vllm', wizardData.vllmToolCallParser, wizardData.vllmHfToken, vllmParserScope);
+  const vllmToolCalling = vllmToolCallingState.calling;
+  const tabbyParsers = useToolCallParsers({ appType: 'tabbyapi', ...(wizardData.tabbyImageTag ? { tabbyImageTag: wizardData.tabbyImageTag } : {}) });
   const debouncedTabbyModel = useDebounce(wizardData.tabbyModel);
   const debouncedTabbyRevision = useDebounce(wizardData.tabbyRevision);
   const debouncedVllmModel = useDebounce(wizardData.vllmModel);
@@ -410,7 +413,17 @@ export default function AppDeployWizard({
                     : "Required for gated models (e.g. Llama 3.2, Gemma 2). Get a Read token at huggingface.co/settings/tokens or save it in Cloud Accounts."}
                 </p>
               </div>
-              <VllmToolCalling idPrefix="wizard" calling={vllmToolCalling} enabled={wizardData.vllmToolCallingEnabled} picked={wizardData.vllmToolCallParser} onChange={({ enabled, picked }) => setWizardData({ ...wizardData, vllmToolCallingEnabled: enabled, vllmToolCallParser: picked })} />
+              <VllmToolCalling
+                idPrefix="wizard"
+                calling={vllmToolCalling}
+                enabled={wizardData.vllmToolCallingEnabled}
+                picked={wizardData.vllmToolCallParser}
+                scope={vllmParserScope}
+                onLookAgain={vllmToolCallingState.lookAgain}
+                refreshing={vllmToolCallingState.refreshing}
+                canLookAgain={vllmToolCallingState.canLookAgain}
+                onChange={({ enabled, picked }) => setWizardData({ ...wizardData, vllmToolCallingEnabled: enabled, vllmToolCallParser: picked })}
+              />
               <div className="pt-2 border-t border-slate-800">
                 <button type="button" onClick={() => setShowVllmAdvanced(!showVllmAdvanced)} className="flex items-center gap-2 text-[11px] font-black text-slate-400 uppercase tracking-widest hover:text-slate-200 transition-colors">
                   {showVllmAdvanced ? <ChevronUp size={14} /> : <ChevronDown size={14} />} Advanced vLLM Arguments
@@ -545,7 +558,7 @@ export default function AppDeployWizard({
                       <label htmlFor="wizard-tool-call-format" className="block text-[10px] font-black text-slate-500 uppercase tracking-widest mb-2">Tool Call Format</label>
                       <select id="wizard-tool-call-format" value={wizardData.tabbyToolFormat} onChange={e => setWizardData({...wizardData, tabbyToolFormat: e.target.value})} className="w-full bg-slate-900 border border-slate-700 rounded-xl px-5 py-3 text-sm">
                         <option value="">None — tool calls won't be parsed</option>
-                        {(currentUiDefaults.toolFormats ?? []).map(fmt => <option key={fmt} value={fmt}>{fmt}</option>)}
+                        {(tabbyParsers.data ?? []).map(entry => <option key={entry.parser} value={entry.parser}>{entry.parser}</option>)}
                       </select>
                     </div>
                     <div className="flex items-center gap-3">

@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import type { ActionProposal } from '../../engine/lib/action-proposals.js';
 import type { ClusterMetadata, DeploymentMetadata, PipelineRunMetadata, ProjectMetadata } from '../../platform/lib/types.js';
-import { createProjectTools } from './project-tools.js';
+import { createProjectTools, type ProjectToolStores } from './project-tools.js';
 
 const PROJECT: ProjectMetadata = { id: 'p1', name: 'billing', ownerId: 'u1', appType: 'gitapp', giteaOwner: 'koala-u1', giteaRepo: 'billing', targetClusterId: 'machine-koala', deployEnv: 'LOG_LEVEL=info', createdAt: 'x' };
 const RUNS = [
@@ -10,7 +10,7 @@ const RUNS = [
 ] as unknown as PipelineRunMetadata[];
 const CLUSTERS = [{ id: 'machine-koala', name: 'koala', machineId: 'koala', status: 'healthy', ownerId: 'u1' }] as ClusterMetadata[];
 
-function tools() {
+function tools(over: Partial<ProjectToolStores> = {}) {
   const proposals: ActionProposal[] = [];
   let n = 0;
   const handlers = createProjectTools({
@@ -27,6 +27,7 @@ function tools() {
       readPath: async (_project, path) => ({ path, type: 'file', content: 'hello' }),
       bindingCheck: async (_owner, service) => (service === 'qdrant-1' ? { name: 'qdrant', type: 'vector-db' } : { problem: `no service ${service}` }),
       proposals: { list: async () => proposals, save: async (proposal) => { proposals.push(proposal); } },
+      ...over,
     },
   });
   const call = (name: string, parsed: Record<string, unknown>) => handlers[name]!({ name, parsed, driver: undefined, caller: { ownerId: 'u1', conversationId: 'c1' } });
@@ -68,6 +69,64 @@ describe('proposing, never acting', () => {
     expect(await call('propose_deploy_app', { appType: 'vllm', name: 'llm' })).toMatchObject({ ok: false, digest: 'name the model vLLM serves: Koala deploys no model it was not told' });
     expect(await call('propose_deploy_app', { appType: 'tabbyapi', name: 'tabby' })).toMatchObject({ ok: false, digest: 'name the model TabbyAPI serves: Koala deploys no model it was not told' });
     expect(proposals).toHaveLength(1);
+  });
+
+  it('plans a vLLM model server through the one deploy planner, includes the parser and its source on the card, and refuses when undecided', async () => {
+    const { call, proposals } = tools({
+      deployments: async () => [],
+      planDeploy: async (config) => {
+        if (config.vllmModel === 'someone/unknown') {
+          return {
+            context: { fits: true, maxContext: 32768, reason: 'fits' },
+            toolParser: {
+              source: 'ask',
+              problem: 'someone/unknown has no known parser',
+              image: 'vllm/vllm-openai:v0.32.0',
+              availableParsers: [{ parser: 'hermes', label: 'Hermes' }, { parser: 'mistral', label: 'Mistral' }],
+            },
+          };
+        }
+        return {
+          context: { fits: true, maxContext: 32768, reason: 'fits' },
+          toolParser: {
+            parser: 'qwen3_coder',
+            source: 'card',
+            sourceLabel: 'from the model\'s card',
+            image: 'vllm/vllm-openai:v0.32.0',
+            hfRevision: 'rev1',
+            checkedAt: 't',
+            cached: false,
+            availableParsers: [{ parser: 'qwen3_coder', label: 'Qwen 3.5, 3.6' }],
+          },
+        };
+      },
+    });
+
+    const refused = await call('propose_deploy_app', { appType: 'vllm', name: 'llm-odd', model: 'someone/unknown', gpuCount: 1 });
+    expect(refused).toMatchObject({ ok: false });
+    expect(refused.digest).toContain('someone/unknown has no known parser');
+    expect(refused.digest).toContain('hermes');
+    expect(proposals).toHaveLength(0);
+
+    const ok = await call('propose_deploy_app', { appType: 'vllm', name: 'llm-qwen', model: 'Qwen/Qwen3.5-9B', gpuCount: 1 });
+    expect(ok.ok).toBe(true);
+    expect(proposals[0]).toMatchObject({
+      kind: 'deploy_app',
+      params: {
+        appType: 'vllm',
+        name: 'llm-qwen',
+        clusterId: 'machine-koala',
+        strategy: 'native',
+        vllmModel: 'Qwen/Qwen3.5-9B',
+        vllmGpuCount: '1',
+        vllmToolCallingEnabled: 'true',
+        vllmToolCallParser: 'qwen3_coder',
+      },
+    });
+    expect(proposals[0]!.detail).toEqual(expect.arrayContaining([
+      'Model: Qwen/Qwen3.5-9B',
+      'Tool parser: qwen3_coder (from the model\'s card)',
+    ]));
   });
 
   it('proposes env changes as a diff and keeps secrets out', async () => {

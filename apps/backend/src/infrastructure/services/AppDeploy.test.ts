@@ -33,8 +33,18 @@ async function deps(cluster: ClusterMetadata = CLUSTER) {
   const workflow = mock<Pick<WorkflowClient, 'start'>>();
   const access = mock<Pick<ClusterAccess, 'handOver'>>();
   access.handOver.mockImplementation(async (clusterId) => ({ clusterId, reach: { clusterId, kind: 'koala' } }));
-  const toolCalling = mock<Pick<ToolCallParsers, 'decide'>>();
+  const toolCalling = mock<Pick<ToolCallParsers, 'decide' | 'pick'>>();
   toolCalling.decide.mockResolvedValue({ vllmToolCallingEnabled: true, vllmToolCallParser: 'hermes' });
+  toolCalling.pick.mockResolvedValue({
+    parser: 'hermes',
+    source: 'template',
+    sourceLabel: 'from its chat template',
+    image: VLLM_IMAGE,
+    hfRevision: 'main',
+    checkedAt: '2026-12-16T00:00:00.000Z',
+    cached: false,
+    availableParsers: [{ parser: 'hermes', label: 'Hermes, Qwen 2.5, QwQ, Qwen 3' }],
+  });
   const started = () => workflow.start.mock.calls.map(([, options]) => ({ workflowId: options.workflowId, taskQueue: options.taskQueue, args: (options.args as [Record<string, unknown>])[0], memo: options.searchAttributes }));
   const clusterById = async (id: string) => (id === cluster.id ? cluster : undefined);
   const handOver = (clusterId: string) => access.handOver(clusterId);
@@ -336,8 +346,9 @@ describe('the plan the deploy wizard shows before anything is deployed', () => {
 
   it('gives the largest context that fits and why, recording and starting nothing', async () => {
     const { deps: d, db, workflow } = await deps(owners);
-    expect(await planAppDeploy(d, { clusterId: 'c1', appType: 'vllm', vllmGpuCount: 1, vllmModel: QWEN3_8_27B_MXFP4.repo }, 'ann')).toEqual({
+    expect(await planAppDeploy(d, { clusterId: 'c1', appType: 'vllm', vllmGpuCount: 1, vllmModel: QWEN3_8_27B_MXFP4.repo }, 'ann')).toMatchObject({
       context: { fits: true, maxContext: 101376, reason: '99k tokens of context fit: on 1 × AMD Radeon AI PRO R9700 with 31.9 GiB, vLLM may use 28.7 GiB (90%), and 18.4 GiB of weights and the 4.0 GiB vLLM keeps for itself leave 6.2 GiB for its 16-bit cache, 64 KiB a token.' },
+      toolParser: { parser: 'hermes', source: 'template', sourceLabel: 'from its chat template' },
     });
     expect(workflow.start).not.toHaveBeenCalled();
     expect(await db.infrastructure.getDeployments()).toEqual([]);
@@ -368,6 +379,13 @@ describe('the plan the deploy wizard shows before anything is deployed', () => {
   it('has nothing to plan for an app that serves no model', async () => {
     const { deps: d } = await deps();
     expect(await planAppDeploy(d, { clusterId: 'c1', appType: 'wordpress' }, 'ann')).toEqual({});
+  });
+
+  it('includes the resolved tool parser from the same ToolCallParsers service when planning a model server', async () => {
+    const { deps: d, toolCalling } = await deps(owners);
+    const planned = await planAppDeploy(d, { clusterId: 'c1', appType: 'vllm', vllmGpuCount: 1, vllmModel: QWEN3_8_27B_MXFP4.repo }, 'ann');
+    expect(toolCalling.pick).toHaveBeenCalledWith(QWEN3_8_27B_MXFP4.repo, expect.objectContaining({ ownerId: 'ann', appType: 'vllm', vendor: 'amd' }));
+    expect(planned.toolParser).toMatchObject({ parser: 'hermes', source: 'template', sourceLabel: 'from its chat template' });
   });
 });
 

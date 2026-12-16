@@ -1,5 +1,5 @@
 import { withBuiltIns } from '../../platform/lib/ownership.js';
-import { RADIANCE_VERSION, VLLM_VERSION } from './model-images.js';
+import { RADIANCE_VERSION, TABBYAPI_PINNED_TOOL_PARSERS, VLLM_VERSION } from './model-images.js';
 import { builtInSignInOf, type AppSignIn } from './sign-in-spec.js';
 
 export interface SpecPort {
@@ -550,7 +550,7 @@ export const NATIVE_APP_UI_DEFAULTS: Record<string, AppUiDefaults> = {
     hasDatabase: false,
     strategies: ['native'],
     gpuOnly: true,
-    toolFormats: ['mistral', 'mistral_old', 'qwen3_coder', 'gemma4', 'glm4_5', 'minimax_m2', 'harmony'],
+    toolFormats: [...TABBYAPI_PINNED_TOOL_PARSERS],
   },
   radiance: {
     helm: BLANK_IMAGE,

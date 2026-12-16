@@ -2,7 +2,7 @@ import { type AreaStore, fromDoc } from '../platform/lib/collection.js';
 import type { Collection, Db } from 'mongodb';
 import type { ModelEndpointMetadata } from '../platform/index.js';
 import type { ModelThinkingProfile } from '../engine/index.js';
-import type { ToolCallParser } from './lib/tool-call-parsers.js';
+import type { CachedModelToolParser, ImageToolParsers } from './lib/tool-call-parsers.js';
 
 export interface ModelsStore extends AreaStore {
   getModelEndpoints(): Promise<ModelEndpointMetadata[]>;
@@ -10,12 +10,17 @@ export interface ModelsStore extends AreaStore {
   deleteModelEndpoint(id: string): Promise<void>;
   getModelThinkingProfile?(modelId: string): Promise<ModelThinkingProfile | null>;
   saveModelThinkingProfile?(profile: ModelThinkingProfile): Promise<void>;
-  getToolCallParsers(): Promise<ToolCallParser[]>;
-  saveToolCallParser(parser: ToolCallParser): Promise<void>;
-  deleteToolCallParser(parser: string): Promise<void>;
+  getImageToolParsers(image: string): Promise<ImageToolParsers | undefined>;
+  listImageToolParsers(): Promise<ImageToolParsers[]>;
+  saveImageToolParsers(record: ImageToolParsers): Promise<void>;
+  deleteImageToolParsers(image: string): Promise<void>;
+  getCachedModelToolParser(id: string): Promise<CachedModelToolParser | undefined>;
+  saveCachedModelToolParser(entry: CachedModelToolParser): Promise<void>;
+  deleteCachedModelToolParser(id: string): Promise<void>;
 }
 
-type StoredParser = Omit<ToolCallParser, 'parser'> & { _id: string };
+type StoredImageParsers = Omit<ImageToolParsers, 'image'> & { _id: string };
+type StoredCachedModelParser = Omit<CachedModelToolParser, 'id'> & { _id: string };
 
 export class MongoModelsStore implements ModelsStore {
   constructor(private readonly db: () => Db) {}
@@ -28,14 +33,21 @@ export class MongoModelsStore implements ModelsStore {
     return this.db().collection('model_thinking_profiles');
   }
 
-  private get toolCallParsers(): Collection<StoredParser> {
-    return this.db().collection<StoredParser>('toolCallParsers');
+  private get imageToolParsers(): Collection<StoredImageParsers> {
+    return this.db().collection<StoredImageParsers>('imageToolParsers');
   }
 
-  async ensureIndexes(): Promise<void> {}
+  private get modelToolParserCache(): Collection<StoredCachedModelParser> {
+    return this.db().collection<StoredCachedModelParser>('modelToolParserCache');
+  }
+
+  async ensureIndexes(): Promise<void> {
+    await this.modelToolParserCache.createIndex({ ownerId: 1 });
+    await this.modelToolParserCache.createIndex({ model: 1, image: 1 });
+  }
 
   async getModelEndpoints(): Promise<ModelEndpointMetadata[]> {
-    return (await this.modelEndpoints.find({}).toArray()).map(doc => fromDoc<ModelEndpointMetadata>(doc));
+    return (await this.modelEndpoints.find({}).toArray()).map((doc) => fromDoc<ModelEndpointMetadata>(doc));
   }
 
   async saveModelEndpoint(endpoint: ModelEndpointMetadata): Promise<void> {
@@ -59,17 +71,40 @@ export class MongoModelsStore implements ModelsStore {
     await this.thinkingProfiles.replaceOne({ modelId: profile.modelId }, doc, { upsert: true });
   }
 
-  async getToolCallParsers(): Promise<ToolCallParser[]> {
-    const docs = await this.toolCallParsers.find({}).sort({ _id: 1 }).toArray();
-    return docs.map(({ _id, label, template, names, shipped }) => ({ parser: _id, label, template, names, shipped }));
+  async getImageToolParsers(image: string): Promise<ImageToolParsers | undefined> {
+    const doc = await this.imageToolParsers.findOne({ _id: image });
+    if (!doc) return undefined;
+    const { _id, appType, parsers, source, discoveredAt } = doc;
+    return { image: _id, appType, parsers: [...parsers], source, discoveredAt };
   }
 
-  async saveToolCallParser(parser: ToolCallParser): Promise<void> {
-    const { parser: id, label, template, names, shipped } = parser;
-    await this.toolCallParsers.replaceOne({ _id: id }, { label, template, names, shipped }, { upsert: true });
+  async listImageToolParsers(): Promise<ImageToolParsers[]> {
+    const docs = await this.imageToolParsers.find({}).sort({ _id: 1 }).toArray();
+    return docs.map(({ _id, appType, parsers, source, discoveredAt }) => ({ image: _id, appType, parsers: [...parsers], source, discoveredAt }));
   }
 
-  async deleteToolCallParser(parser: string): Promise<void> {
-    await this.toolCallParsers.deleteOne({ _id: parser });
+  async saveImageToolParsers(record: ImageToolParsers): Promise<void> {
+    const { image, appType, parsers, source, discoveredAt } = record;
+    await this.imageToolParsers.replaceOne({ _id: image }, { appType, parsers: [...parsers], source, discoveredAt }, { upsert: true });
+  }
+
+  async deleteImageToolParsers(image: string): Promise<void> {
+    await this.imageToolParsers.deleteOne({ _id: image });
+  }
+
+  async getCachedModelToolParser(id: string): Promise<CachedModelToolParser | undefined> {
+    const doc = await this.modelToolParserCache.findOne({ _id: id });
+    if (!doc) return undefined;
+    const { _id, ...rest } = doc;
+    return structuredClone({ id: _id, ...rest });
+  }
+
+  async saveCachedModelToolParser(entry: CachedModelToolParser): Promise<void> {
+    const { id, ...rest } = entry;
+    await this.modelToolParserCache.replaceOne({ _id: id }, structuredClone(rest), { upsert: true });
+  }
+
+  async deleteCachedModelToolParser(id: string): Promise<void> {
+    await this.modelToolParserCache.deleteOne({ _id: id });
   }
 }

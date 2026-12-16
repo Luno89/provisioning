@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, errorMessage } from '../../api/client'
 import { useDebounce } from '../../shared/lib/use-debounce'
 import { tabbyImageOptions } from './lib/tabby-image-tags'
@@ -117,31 +117,122 @@ export function useTabbyImageTags(enabled: boolean) {
  * Authority: `ParserPick` in apps/backend/src/models/lib/tool-call-parsers.ts, answered by
  * apps/backend/src/models/routes/tool-call-parsers.ts.
  */
-export type ToolCallParserPick = { parser: string; from: 'template' | 'name' } | { problem: string }
+export type ToolCallParserSource = 'card' | 'template' | 'name'
 
 export interface ToolCallParserChoice {
   parser: string
   label: string
 }
 
-export const listToolCallParsers = (): Promise<ToolCallParserChoice[]> =>
-  api.get<ToolCallParserChoice[]>('/tool-call-parsers').then((r) => r.data)
-
-export const pickToolCallParser = (model: string, hfToken?: string): Promise<ToolCallParserPick> =>
-  api.post<ToolCallParserPick>('/tool-call-parsers/pick', { model, ...(hfToken ? { hfToken } : {}) }).then((r) => r.data)
-
-export function useToolCallParsers() {
-  return useQuery({ queryKey: ['tool-call-parsers'] as const, queryFn: listToolCallParsers, staleTime: 5 * 60_000 })
+export interface ToolCallParserScope {
+  appType?: 'vllm' | 'tabbyapi' | 'radiance' | undefined
+  vendor?: 'nvidia' | 'amd' | undefined
+  image?: string | undefined
+  webTag?: string | undefined
+  tabbyImageTag?: string | undefined
+  revision?: string | undefined
 }
 
-export function useToolCallParserPick(model: string, hfToken: string, enabled: boolean) {
-  const typed = useDebounce(model.trim(), 400)
+export type ToolCallParserPick =
+  | {
+      parser: string
+      source: ToolCallParserSource
+      sourceLabel: string
+      image: string
+      hfRevision: string
+      checkedAt: string
+      cached: boolean
+      availableParsers: ToolCallParserChoice[]
+    }
+  | {
+      source: 'ask'
+      problem: string
+      unsupportedFromCard?: string[]
+      image: string
+      hfRevision?: string
+      checkedAt?: string
+      cached?: boolean
+      availableParsers: ToolCallParserChoice[]
+    }
+  | {
+      source: 'not-needed'
+      reason: string
+      image: string
+      checkedAt: string
+      cached: boolean
+      availableParsers: ToolCallParserChoice[]
+    }
+
+const scopeParamsOf = (scope?: ToolCallParserScope): Record<string, string> => {
+  const params: Record<string, string> = {}
+  if (scope?.appType) params.appType = scope.appType
+  if (scope?.vendor) params.vendor = scope.vendor
+  if (scope?.image) params.image = scope.image
+  if (scope?.webTag) params.webTag = scope.webTag
+  if (scope?.tabbyImageTag) params.tabbyImageTag = scope.tabbyImageTag
+  return params
+}
+
+export const listToolCallParsers = (scope?: ToolCallParserScope): Promise<ToolCallParserChoice[]> =>
+  api.get<ToolCallParserChoice[]>('/tool-call-parsers', { params: scopeParamsOf(scope) }).then((r) => r.data)
+
+export const pickToolCallParser = (
+  model: string,
+  hfToken?: string,
+  scope?: ToolCallParserScope,
+  refresh?: boolean,
+): Promise<ToolCallParserPick> =>
+  api.post<ToolCallParserPick>(refresh ? '/tool-call-parsers/refresh' : '/tool-call-parsers/pick', {
+    model,
+    ...(hfToken ? { hfToken } : {}),
+    ...(scope?.revision ? { revision: scope.revision } : {}),
+    ...scopeParamsOf(scope),
+    ...(refresh ? { refresh: true } : {}),
+  }).then((r) => r.data)
+
+export function useToolCallParsers(scope?: ToolCallParserScope) {
   return useQuery({
-    queryKey: ['tool-call-parser-pick', typed, hfToken] as const,
-    queryFn: () => pickToolCallParser(typed, hfToken || undefined),
+    queryKey: ['tool-call-parsers', scope?.appType ?? 'vllm', scope?.vendor ?? '', scope?.image ?? '', scope?.webTag ?? '', scope?.tabbyImageTag ?? ''] as const,
+    queryFn: () => listToolCallParsers(scope),
+    staleTime: 5 * 60_000,
+  })
+}
+
+export function useToolCallParserPick(model: string, hfToken: string, enabled: boolean, scope?: ToolCallParserScope) {
+  const typed = useDebounce(model.trim(), 400)
+  const queryClient = useQueryClient()
+  const queryKey = [
+    'tool-call-parser-pick',
+    typed,
+    hfToken,
+    scope?.appType ?? 'vllm',
+    scope?.vendor ?? '',
+    scope?.image ?? '',
+    scope?.webTag ?? '',
+    scope?.tabbyImageTag ?? '',
+    scope?.revision ?? '',
+  ] as const
+  const query = useQuery({
+    queryKey,
+    queryFn: () => pickToolCallParser(typed, hfToken || undefined, scope, false),
     enabled: enabled && typed !== '' && typed === model.trim(),
     staleTime: 60_000,
   })
+  const refresh = useMutation({
+    mutationFn: () => pickToolCallParser(model.trim(), hfToken || undefined, scope, true),
+    onSuccess: (fresh) => {
+      queryClient.setQueryData(queryKey, fresh)
+    },
+  })
+  return {
+    ...query,
+    data: refresh.data ?? query.data,
+    error: refresh.error ?? query.error,
+    lookAgain: () => {
+      if (model.trim()) refresh.mutate()
+    },
+    refreshing: refresh.isPending,
+  }
 }
 
 export function useHfBranches(repo: string, enabled: boolean) {

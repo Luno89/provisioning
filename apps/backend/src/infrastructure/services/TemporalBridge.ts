@@ -215,7 +215,7 @@ export class TemporalBridge {
     io?: SocketServer,
     masterKey?: SecretKey,
     clusterService?: ClusterService,
-    private readonly seams: { connect?: TemporalConnect | undefined; dependencies?: DependencyWaits | undefined; toolCalling?: Pick<ToolCallParsers, 'decide'> | undefined; memoryIndex?: MemoryIndexReach | Off | undefined; rootUrl?: string | undefined } = {},
+    private readonly seams: { connect?: TemporalConnect | undefined; dependencies?: DependencyWaits | undefined; toolCalling?: Pick<ToolCallParsers, 'decide' | 'pick'> | undefined; memoryIndex?: MemoryIndexReach | Off | undefined; rootUrl?: string | undefined } = {},
   ) {
     this.db = db
     this.io = io
@@ -250,7 +250,7 @@ export class TemporalBridge {
     return index
   }
 
-  private toolCalling(): Pick<ToolCallParsers, 'decide'> {
+  private toolCalling(): Pick<ToolCallParsers, 'decide' | 'pick'> {
     const toolCalling = this.seams.toolCalling
     if (!toolCalling) throw new Error('a vLLM app\'s tool calling is decided by the tool call parsers, and this bridge was given none')
     return toolCalling
@@ -648,7 +648,17 @@ export class TemporalBridge {
   }
 
   appDeployDeps(): AppDeployDeps {
-    return { db: this.db, jobs: this.appJobs, masterKey: this.masterKey, clusterById: (id) => this.getClusterById(id), handOver: (clusterId) => this.clusterAccess().handOver(clusterId), toolCalling: { decide: async (app, asking) => this.toolCalling().decide(app, asking) } }
+    return {
+      db: this.db,
+      jobs: this.appJobs,
+      masterKey: this.masterKey,
+      clusterById: (id) => this.getClusterById(id),
+      handOver: (clusterId) => this.clusterAccess().handOver(clusterId),
+      toolCalling: {
+        decide: async (app, asking) => this.toolCalling().decide(app, asking),
+        pick: async (model, asking) => this.toolCalling().pick(model, asking),
+      },
+    }
   }
 
   async startAsked(): Promise<void> {

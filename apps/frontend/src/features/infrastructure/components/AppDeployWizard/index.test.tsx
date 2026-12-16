@@ -290,25 +290,50 @@ describe('vLLM\'s tool calling, which every Koala chat uses', () => {
     await user.type(screen.getByLabelText(/^HuggingFace Model ID/), model);
   }
 
-  it('is on by default, shows the parser Koala chose from the model\'s chat template, and leaves that choice to Koala when deploying', async () => {
+  it('is on by default, shows the parser Koala resolved and which source decided it, and lets the person trigger Look again', async () => {
+    const lookAgain = vi.fn();
+    vi.mocked(modelsApi.useToolCallParserPick).mockImplementation((model: string) => ({
+      data: model === 'Qwen/Qwen3-8B'
+        ? {
+            parser: 'hermes',
+            source: 'card',
+            sourceLabel: 'from the model\'s card',
+            image: 'vllm/vllm-openai:v0.32.0',
+            hfRevision: 'abc1234',
+            checkedAt: '2026-12-16T15:00:00.000Z',
+            cached: true,
+            availableParsers: [{ parser: 'hermes', label: 'Hermes, Qwen 2.5, QwQ, Qwen 3' }, { parser: 'mistral', label: 'Mistral' }],
+          }
+        : undefined,
+      isFetching: false,
+      error: null,
+      lookAgain,
+      refreshing: false,
+    }) as unknown as ReturnType<typeof modelsApi.useToolCallParserPick>);
+
     const { user, onDeploy } = setup(rig);
-    await walkToModel(user, 'Qwen/Qwen2.5-0.5B-Instruct');
+    await walkToModel(user, 'Qwen/Qwen3-8B');
     expect(screen.getByLabelText(/^Serve tool calling/)).toBeChecked();
-    expect(screen.getByRole('option', { name: 'Chosen from its chat template: hermes' })).toBeInTheDocument();
-    expect(vi.mocked(modelsApi.useToolCallParserPick)).toHaveBeenLastCalledWith('Qwen/Qwen2.5-0.5B-Instruct', '', true);
-    expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual(expect.arrayContaining(['hermes — Hermes, Qwen 2.5, QwQ, Qwen 3', 'mistral — Mistral']));
+    expect(screen.getByRole('option', { name: 'Chosen from the model\'s card: hermes' })).toBeInTheDocument();
+    expect(screen.getByText(/Parser: hermes — from the model's card/)).toBeInTheDocument();
+    expect(vi.mocked(modelsApi.useToolCallParserPick)).toHaveBeenLastCalledWith('Qwen/Qwen3-8B', '', true, { appType: 'vllm', vendor: 'nvidia' });
+    const parserOptions = Array.from((screen.getByLabelText(/^Tool Call Parser/) as HTMLSelectElement).options, (opt) => opt.value).filter(Boolean);
+    expect(parserOptions).toEqual(['hermes', 'mistral']);
+    await user.click(screen.getByRole('button', { name: /Look again/i }));
+    expect(lookAgain).toHaveBeenCalledTimes(1);
     await user.click(screen.getByRole('button', { name: /^Next/ }));
     await user.click(screen.getByRole('button', { name: /Initiate Deployment/ }));
     expect(onDeploy.mock.calls[0]![0]).toMatchObject({ vllmToolCallingEnabled: true });
     expect(onDeploy.mock.calls[0]![0]).not.toHaveProperty('vllmToolCallParser');
   });
 
-  it('asks the person to pick a parser for a model it does not know, and goes no further until they do', async () => {
+  it('asks the person to pick a parser for a model it does not know, shows "you picked" once chosen, and goes no further until they do', async () => {
     const { user, onDeploy } = setup(rig);
     await walkToModel(user, 'someone/their-own-model');
     expect(screen.getByText('someone/their-own-model\'s chat template has no tool call format Koala knows: pick a parser, or turn tool calling off')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /^Next/ })).toBeDisabled();
     await user.selectOptions(screen.getByLabelText(/^Tool Call Parser/), 'mistral');
+    expect(screen.getByText(/Parser: mistral — you picked/)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: /^Next/ }));
     await user.click(screen.getByRole('button', { name: /Initiate Deployment/ }));
     expect(onDeploy.mock.calls[0]![0]).toMatchObject({ vllmToolCallingEnabled: true, vllmToolCallParser: 'mistral' });
@@ -353,7 +378,7 @@ describe('vLLM\'s tool calling while Koala reads the model\'s chat template', ()
     await user.selectOptions(screen.getByLabelText(/application type/i), 'vllm');
     for (let step = 0; step < 3; step++) await user.click(screen.getByRole('button', { name: /^Next/ }));
     await user.type(screen.getByLabelText(/^HuggingFace Model ID/), 'a/reading');
-    expect(screen.getByText('Koala is reading a/reading\'s chat template to choose its parser')).toBeInTheDocument();
+    expect(screen.getByText('Koala is checking a/reading\'s card and chat template to choose its parser')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /^Next/ })).toBeDisabled();
     await user.clear(screen.getByLabelText(/^HuggingFace Model ID/));
     await user.type(screen.getByLabelText(/^HuggingFace Model ID/), 'a/down');

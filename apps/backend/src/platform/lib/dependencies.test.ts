@@ -110,6 +110,7 @@ describe('dependenciesOf', () => {
     const inCluster = { root: false, koalaMachineId: 'desk' };
     expect(DEPENDENCIES.cluster).toEqual({ name: 'this Koala\'s own cluster (Kubernetes)', checkedBy: 'GET /readyz on its API server, through ClusterAccess; on root also each of its node ports taking a connection on root\'s loopback' });
     expect(dependenciesOf({ koalaProcess: 'worker-engine', telemetry, clusters: { here: inCluster }, tenant: { webTools: {} } } as unknown as EngineWorkerSettings)).toContain('cluster');
+    expect(dependenciesOf({ koalaProcess: 'worker-engine', telemetry, clusters: { here: inCluster }, tenant: { webTools: {} } } as unknown as EngineWorkerSettings)).toContain('huggingface');
     expect(dependenciesOf({ koalaProcess: 'worker-cluster', telemetry, clusters: { here: inCluster }, role: { role: 'root' } } as unknown as ClusterWorkerSettings)).toContain('cluster');
     expect(dependenciesOf({ koalaProcess: 'worker-cluster', telemetry, clusters: { here: inCluster }, role: { role: 'root' } } as unknown as ClusterWorkerSettings)).toContain('huggingface');
     expect(dependenciesOf({ koalaProcess: 'worker-host', telemetry, clusters: { here: inCluster }, role: { role: 'root' } } as unknown as HostWorkerSettings)).not.toContain('cluster');
@@ -162,7 +163,7 @@ describe('dependenciesOf', () => {
   it('describes root\'s own and each worker\'s', () => {
     expect(dependenciesOf({ koalaProcess: 'backend', telemetry: { otlpEndpoint: 'http://127.0.0.1:4318' }, clusters: { here: { root: true } } } as unknown as BackendSettings)).toEqual(['mongo', 'temporal', 'collector']);
     expect(dependenciesOf({ koalaProcess: 'worker-engine', telemetry, clusters: noCluster, tenant: { webTools: { searxngUrl: 'http://searxng:8080' } } } as unknown as EngineWorkerSettings))
-      .toEqual(['mongo', 'temporal', 'minio', 'gitea', 'infisical', 'registry', 'searxng', 'quickwit', 'qdrant', 'tei']);
+      .toEqual(['mongo', 'temporal', 'minio', 'gitea', 'infisical', 'registry', 'huggingface', 'searxng', 'quickwit', 'qdrant', 'tei']);
     expect(dependenciesOf({ koalaProcess: 'worker-cluster', telemetry, clusters: noCluster, role: { role: 'root' } } as unknown as ClusterWorkerSettings)).toEqual(['mongo', 'temporal', 'gitea', 'infisical', 'huggingface']);
     expect(dependenciesOf({ koalaProcess: 'worker-host', telemetry, clusters: noCluster, role: { role: 'root' } } as unknown as HostWorkerSettings)).toEqual(['mongo', 'temporal']);
   });
