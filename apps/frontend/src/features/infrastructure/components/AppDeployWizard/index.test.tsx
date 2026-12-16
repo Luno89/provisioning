@@ -7,6 +7,7 @@ import AppDeployWizard from './index';
 import * as modelsApi from '../../../models/api';
 import * as deploymentsApi from '../../api/deployments';
 import type { Cluster } from '../../types/cluster';
+import type { Deployment } from '../../types/deployment';
 import type { CatalogueEntry } from '../../api/deployments';
 
 const modelServerEntry = (id: string, extra: Partial<NonNullable<CatalogueEntry['uiDefaults']>> = {}): CatalogueEntry => ({
@@ -46,6 +47,16 @@ const catalogueFixture: CatalogueEntry[] = [
   modelServerEntry('vllm', { native: { webRepo: 'vllm/vllm-openai', webTag: 'v0.32.0', dbRepo: '', dbTag: '' } }),
   modelServerEntry('tabbyapi'),
   modelServerEntry('radiance', { pinned: 'Radiance 2.10.0' }),
+  {
+    id: 'openwebui',
+    deploysFromSpec: false,
+    uiDefaults: { native: { webRepo: '', webTag: '', dbRepo: '', dbTag: '' }, hasDatabase: false, strategies: ['native'], pinned: 'Open WebUI' },
+  },
+  {
+    id: 'hermes',
+    deploysFromSpec: false,
+    uiDefaults: { native: { webRepo: '', webTag: '', dbRepo: '', dbTag: '' }, hasDatabase: false, strategies: ['native'], pinned: 'Hermes' },
+  },
 ];
 
 vi.mock('../../api/deployments', async (importOriginal) => ({
@@ -72,13 +83,13 @@ const clusters: Cluster[] = [
   { id: 'gpu1', name: 'rig', machineId: 'rig', status: 'healthy', gpus: [{ vendor: 'nvidia', model: 'RTX 3090', memoryMiB: 24576, count: 1, runtime: true }] },
 ];
 
-const setup = (given: Cluster[] = clusters) => {
+const setup = (given: Cluster[] = clusters, existing: Deployment[] = []) => {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const onClose = vi.fn();
   const onDeploy = vi.fn();
   render(
     <QueryClientProvider client={qc}>
-      <AppDeployWizard clusters={given} deployments={[]} onClose={onClose} onDeploy={onDeploy} />
+      <AppDeployWizard clusters={given} deployments={existing} onClose={onClose} onDeploy={onDeploy} />
     </QueryClientProvider>,
   );
   return { onClose, onDeploy, user: userEvent.setup() };
@@ -149,16 +160,25 @@ describe('the model step for vLLM and TabbyAPI', () => {
     expect(useModelSearch).toHaveBeenLastCalledWith(appType, '', true);
   });
 
-  it('lists the models the search returns', async () => {
+  it.each([
+    ['tabbyapi', 'turboderp/Qwen3-27B-exl3'],
+    ['radiance', 'meta-llama/Llama-3.2-3B-Instruct'],
+    ['vllm', 'Qwen/Qwen2.5-0.5B-Instruct'],
+  ])('lists the models the search returns and selects one when clicked (%s)', async (appType, modelId) => {
     useModelSearch.mockReturnValue({
-      data: [{ id: 'turboderp/Qwen3-27B-exl3', downloads: 42 }], isFetching: false,
+      data: [{ id: modelId, downloads: 42 }], isFetching: false,
     } as unknown as ReturnType<typeof modelsApi.useModelSearch>);
 
     const { user } = setup();
-    await walkToModelStep(user, 'tabbyapi');
+    await walkToModelStep(user, appType);
 
-    expect(screen.getByText('Qwen3-27B-exl3')).toBeInTheDocument();
-    expect(screen.getByText(/turboderp\/Qwen3-27B-exl3 · 42 downloads/)).toBeInTheDocument();
+    const shortName = modelId.split('/').pop()!;
+    expect(screen.getByText(shortName)).toBeInTheDocument();
+    expect(screen.getByText(new RegExp(`${modelId.replace('/', '\\/')} · 42 downloads`))).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: new RegExp(shortName) }));
+    expect(screen.getByText(modelId)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /^Next/ }));
+    expect(screen.getByLabelText(/^HuggingFace Model ID/)).toHaveValue(modelId);
   });
 
   it('leaves the search idle for app types that have no model step', async () => {
@@ -257,14 +277,17 @@ describe('the GPUs a model server is offered', () => {
     expect(screen.getByRole('button', { name: /^Next/ })).toBeDisabled();
   });
 
-  it('deploys Radiance on an AMD machine with the model, KV cache dtype and max sequences chosen', async () => {
-    const { user, onDeploy } = setup([{ id: 'radeon', name: 'radeon', machineId: 'radeon', status: 'healthy', gpus: [{ vendor: 'amd', model: 'AMD Radeon AI PRO R9700', memoryMiB: 32624, count: 1, runtime: true }] }]);
+  it('deploys Radiance on an AMD machine with the model, GPU count, HF token, max model length, KV cache dtype and max sequences chosen', async () => {
+    const { user, onDeploy } = setup([{ id: 'radeon', name: 'radeon', machineId: 'radeon', status: 'healthy', gpus: [{ vendor: 'amd', model: 'AMD Radeon AI PRO R9700', memoryMiB: 32624, count: 2, runtime: true }] }]);
     await walkToGpus(user, 'radiance');
-    expect(options(/^GPU Count/)).toEqual(['1']);
+    expect(options(/^GPU Count/)).toEqual(['1', '2']);
     expect(screen.getByText(/Name the model Radiance serves to go on\./)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /^Next/ })).toBeDisabled();
     await user.type(screen.getByLabelText(/^HuggingFace Model ID/), 'meta-llama/Llama-3.2-3B-Instruct');
+    await user.selectOptions(screen.getByLabelText(/^GPU Count/), '2');
+    await user.type(screen.getByLabelText(/Hugging Face Access Token/i), 'hf_radiance_tok');
     await user.click(screen.getByRole('button', { name: /Advanced Radiance/i }));
+    await user.type(screen.getByLabelText(/^Max Model Length/i), '32768');
     await user.selectOptions(screen.getByLabelText(/KV Cache/i), 'i8');
     await user.type(screen.getByLabelText(/Max Concurrent Sequences/i), '8');
     await user.click(screen.getByRole('button', { name: /^Next/ }));
@@ -274,7 +297,9 @@ describe('the GPUs a model server is offered', () => {
       appType: 'radiance',
       clusterId: 'radeon',
       radianceModel: 'meta-llama/Llama-3.2-3B-Instruct',
-      radianceGpuCount: 1,
+      radianceGpuCount: 2,
+      radianceHfToken: 'hf_radiance_tok',
+      radianceMaxModelLen: 32768,
       radianceKvCacheDtype: 'i8',
       radianceMaxNumSeqs: 8,
     });
@@ -524,5 +549,43 @@ describe('the image an app without a pinned build is offered', () => {
     while (!screen.queryByRole('button', { name: /Initiate Deployment/ })) await user.click(screen.getByRole('button', { name: /^Next/ }));
     await user.click(screen.getByRole('button', { name: /Initiate Deployment/ }));
     expect(onDeploy.mock.calls[0]![0]).toMatchObject({ appType: 'wordpress', odooRepo: 'bitnamilegacy/wordpress-nginx', odooTag: '6.4.1' });
+  });
+});
+
+describe('picking a model server backend for Open WebUI and Hermes', () => {
+  const existing: Deployment[] = [
+    { id: 'rad-1', name: 'radeon-chat', appType: 'radiance', clusterId: 'gpu1', status: 'running', radianceModel: 'Qwen/Qwen3-32B' },
+    { id: 'vllm-stopped', name: 'old-vllm', appType: 'vllm', clusterId: 'gpu1', status: 'failed', vllmModel: 'org/stopped' },
+    { id: 'tabby-other', name: 'other-box', appType: 'tabbyapi', clusterId: 'c1', status: 'running', tabbyModel: 'org/other' },
+    { id: 'odoo-1', name: 'erp', appType: 'odoo', clusterId: 'gpu1', status: 'running' },
+  ];
+
+  it.each([
+    ['openwebui', 'openWebuiTargetId'],
+    ['hermes', 'hermesTargetId'],
+  ] as const)('offers only running same-cluster model servers and sends the picked backend (%s)', async (appType, field) => {
+    const { user, onDeploy } = setup(clusters, existing);
+    await user.selectOptions(screen.getByLabelText(/target cluster/i), 'gpu1');
+    await user.selectOptions(screen.getByLabelText(/application type/i), appType);
+    await user.click(screen.getByRole('button', { name: /^Next/ }));
+    await user.click(screen.getByRole('button', { name: /^Next/ }));
+
+    const picker = screen.getByLabelText(/LLM Backend/i) as HTMLSelectElement;
+    const values = Array.from(picker.options, (option) => option.value).filter(Boolean);
+    expect(values).toEqual(['rad-1']);
+    await user.selectOptions(picker, 'rad-1');
+    await user.click(screen.getByRole('button', { name: /^Next/ }));
+    await user.click(screen.getByRole('button', { name: /Initiate Deployment/ }));
+    expect(onDeploy).toHaveBeenCalledTimes(1);
+    expect(onDeploy.mock.calls[0]![0]).toMatchObject({ appType, clusterId: 'gpu1', [field]: 'rad-1' });
+  });
+
+  it('tells the person when running model servers are only on another cluster', async () => {
+    const { user } = setup(clusters, [{ id: 'rad-1', name: 'radeon-chat', appType: 'radiance', clusterId: 'gpu1', status: 'running', radianceModel: 'Qwen/Qwen3-32B' }]);
+    await user.selectOptions(screen.getByLabelText(/target cluster/i), 'c1');
+    await user.selectOptions(screen.getByLabelText(/application type/i), 'openwebui');
+    await user.click(screen.getByRole('button', { name: /^Next/ }));
+    await user.click(screen.getByRole('button', { name: /^Next/ }));
+    expect(screen.getByText(/are on a different cluster/i)).toBeInTheDocument();
   });
 });

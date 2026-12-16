@@ -30,6 +30,26 @@ const show = () => {
   return render(<QueryClientProvider client={client}><App /></QueryClientProvider>);
 };
 
+const captureSocket = () => {
+  const listeners = new Map<string, Array<(data?: unknown) => void>>();
+  const socket = {
+    connected: true,
+    connect: vi.fn(),
+    on: vi.fn((event: string, listener: (data?: unknown) => void) => {
+      listeners.set(event, [...(listeners.get(event) ?? []), listener]);
+    }),
+    off: vi.fn(),
+    emit: vi.fn(),
+    disconnect: vi.fn(),
+    io: { on: vi.fn(), off: vi.fn() },
+  };
+  disconnectShared();
+  vi.mocked(io).mockReturnValueOnce(socket as never);
+  return (event: string, payload?: unknown) => {
+    for (const listener of listeners.get(event) ?? []) listener(payload);
+  };
+};
+
 describe('where a signed-in person lands', () => {
   beforeEach(signedInShell);
 
@@ -98,17 +118,14 @@ describe('an owner held back from their Koala', () => {
   });
 
   it('says why root does not send them on yet, and sends them on as soon as root says their Koala changed and answers', async () => {
-    const listeners = new Map<string, Array<() => void>>();
-    const socket = { connected: true, connect: vi.fn(), on: vi.fn((event: string, listener: () => void) => { listeners.set(event, [...(listeners.get(event) ?? []), listener]); }), off: vi.fn(), emit: vi.fn(), disconnect: vi.fn(), io: { on: vi.fn(), off: vi.fn() } };
-    disconnectShared();
-    vi.mocked(io).mockReturnValueOnce(socket as never);
+    const emit = captureSocket();
     const notYet = 'root has not reached your Koala at https://luno.people.example yet; it sends you on once your Koala answers there';
     vi.mocked(identityApi.getMyInstance).mockResolvedValue({ instance: { id: 'inst-1', url: 'https://luno.people.example', signInWaiting: notYet }, servesTenants: false });
     show();
     expect(await screen.findByText(`Root can't send you on: ${notYet}.`)).toBeInTheDocument();
     expect(assign).not.toHaveBeenCalled();
     vi.mocked(identityApi.getMyInstance).mockResolvedValue({ instance: { id: 'inst-1', url: 'https://luno.people.example' }, servesTenants: false });
-    for (const listener of listeners.get(KOALA_INSTALL_CHANGED) ?? []) listener();
+    emit(KOALA_INSTALL_CHANGED);
     await waitFor(() => expect(assign).toHaveBeenCalledWith(INSTANCE_GO_URL));
   });
 });
@@ -239,6 +256,13 @@ describe('signing out of a Koala', () => {
 });
 
 describe('confirming app destruction', () => {
+  const openDestroy = async (deployment: Record<string, unknown>) => {
+    vi.mocked(deploymentsApi.listDeployments).mockResolvedValue([deployment] as never);
+    show();
+    await waitFor(() => expect(deploymentsApi.listDeployments).toHaveBeenCalled());
+    useShellStore.getState().setConfirmDestroy({ type: 'app', id: String(deployment.id), name: String(deployment.name) });
+  };
+
   beforeEach(() => {
     signedInShell();
     useShellStore.setState({ confirmDestroy: null });
@@ -249,13 +273,7 @@ describe('confirming app destruction', () => {
   });
 
   it('asks whether to keep or remove the downloaded model for a model-server app, defaulting to keep', async () => {
-    vi.mocked(deploymentsApi.listDeployments).mockResolvedValue([
-      { id: 'vllm-1', name: 'qwen', appType: 'vllm', clusterId: 'machine-desk', status: 'running', vllmModel: 'amd/Qwen3.8-27B' },
-    ] as never);
-    show();
-    await waitFor(() => expect(deploymentsApi.listDeployments).toHaveBeenCalled());
-
-    useShellStore.getState().setConfirmDestroy({ type: 'app', id: 'vllm-1', name: 'qwen' });
+    await openDestroy({ id: 'vllm-1', name: 'qwen', appType: 'vllm', clusterId: 'machine-desk', status: 'running', vllmModel: 'amd/Qwen3.8-27B' });
     const checkbox = await screen.findByLabelText(/Also remove downloaded model/i) as HTMLInputElement;
     expect(checkbox.checked).toBe(false);
     expect(screen.getByText(/amd\/Qwen3\.8-27B/)).toBeInTheDocument();
@@ -274,13 +292,7 @@ describe('confirming app destruction', () => {
   });
 
   it('asks whether to keep or remove the downloaded model for a radiance app, defaulting to keep', async () => {
-    vi.mocked(deploymentsApi.listDeployments).mockResolvedValue([
-      { id: 'rad-1', name: 'rad-qwen', appType: 'radiance', clusterId: 'machine-desk', status: 'running', radianceModel: 'Qwen/Qwen3-32B-FP8' },
-    ] as never);
-    show();
-    await waitFor(() => expect(deploymentsApi.listDeployments).toHaveBeenCalled());
-
-    useShellStore.getState().setConfirmDestroy({ type: 'app', id: 'rad-1', name: 'rad-qwen' });
+    await openDestroy({ id: 'rad-1', name: 'rad-qwen', appType: 'radiance', clusterId: 'machine-desk', status: 'running', radianceModel: 'Qwen/Qwen3-32B-FP8' });
     const checkbox = await screen.findByLabelText(/Also remove downloaded model/i) as HTMLInputElement;
     expect(checkbox.checked).toBe(false);
     expect(screen.getByText(/Qwen\/Qwen3-32B-FP8/)).toBeInTheDocument();
@@ -291,14 +303,39 @@ describe('confirming app destruction', () => {
   });
 
   it('does not show the model cache option when destroying a non-model app', async () => {
-    vi.mocked(deploymentsApi.listDeployments).mockResolvedValue([
-      { id: 'odoo-1', name: 'shop', appType: 'odoo', clusterId: 'machine-desk', status: 'running' },
-    ] as never);
-    show();
-    await waitFor(() => expect(deploymentsApi.listDeployments).toHaveBeenCalled());
-
-    useShellStore.getState().setConfirmDestroy({ type: 'app', id: 'odoo-1', name: 'shop' });
+    await openDestroy({ id: 'odoo-1', name: 'shop', appType: 'odoo', clusterId: 'machine-desk', status: 'running' });
     expect(await screen.findByText('Confirm Destruction')).toBeInTheDocument();
     expect(screen.queryByLabelText(/Also remove downloaded model/i)).toBeNull();
+  });
+
+  it('closes without destroying on Cancel and resets the model removal choice when opened again', async () => {
+    await openDestroy({ id: 'vllm-1', name: 'qwen', appType: 'vllm', clusterId: 'machine-desk', status: 'running', vllmModel: 'amd/Qwen3.8-27B' });
+    const checkbox = await screen.findByLabelText(/Also remove downloaded model/i) as HTMLInputElement;
+    fireEvent.click(checkbox);
+    expect(checkbox.checked).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByText('Confirm Destruction')).toBeNull();
+    expect(deploymentsApi.destroyResource).not.toHaveBeenCalled();
+
+    useShellStore.getState().setConfirmDestroy({ type: 'app', id: 'vllm-1', name: 'qwen' });
+    const reopened = await screen.findByLabelText(/Also remove downloaded model/i) as HTMLInputElement;
+    expect(reopened.checked).toBe(false);
+  });
+
+  it('tells the person whether a destroyed app\'s downloaded model was removed, kept, or failed to remove, and clears its confirmation', async () => {
+    const emit = captureSocket();
+    useShellStore.setState({ notifications: [] });
+    await openDestroy({ id: 'vllm-1', name: 'qwen', appType: 'vllm', clusterId: 'machine-desk', status: 'running' });
+    expect(await screen.findByText('Confirm Destruction')).toBeInTheDocument();
+
+    emit('resource-destroyed', { id: 'vllm-1', name: 'qwen', modelRemoved: true });
+    expect(await screen.findByText('qwen was destroyed and its downloaded model was removed from the machine.')).toBeInTheDocument();
+    expect(screen.queryByText('Confirm Destruction')).toBeNull();
+
+    emit('resource-destroyed', { id: 'vllm-2', name: 'llama', modelKept: 'still used by chat-2' });
+    expect(await screen.findByText('llama was destroyed; downloaded model kept (still used by chat-2).')).toBeInTheDocument();
+
+    emit('resource-destroyed', { id: 'vllm-3', name: 'mistral', modelError: 'permission denied' });
+    expect(await screen.findByText('mistral was destroyed, but its downloaded model could not be removed: permission denied')).toBeInTheDocument();
   });
 });
