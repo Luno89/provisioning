@@ -123,3 +123,20 @@ Each watched failing first.
   engine-core (27a0703d3). checks-live passed on it at 2026-12-02 03:26 (3f84379b0).
 - 12-12: the check reads the image from the Odoo 20 template (`ODOO_20_VARS.odooImage`) and expects `FROM` that image exactly, so a
   change of pin moves the check with it (1fdba5e34). A unit test holds the check to the template's image, seen failing first.
+
+# Audit: checks-live.ts (2026-12-16 09:19 and 10:05 UTC)
+
+## What failed
+- 2026-12-16 09:19 UTC (`checks-live-2026-12-16T09-16-58-470Z`): all 7 level-2 model scenarios ran and failed (`executor-reads-what-is-there`, `executor-does-one-task`, `builder-reads-before-changing`, `research-writes-its-findings`, `koala-fans-research-out`, `judge-checks-then-records-its-verdict`, `delivery-plans-and-delivers`). Six failed with `"turn" failed: Activity task failed: No models available. Deploy a vLLM or TabbyAPI app, or register an OpenAI-compatible endpoint.` and `executor-does-one-task` failed with `start_task may not be given that taskId: it names nothing of yours.`
+- 2026-12-16 10:05 UTC (`checks-live-2026-12-16T10-05-15-985Z`): failed on startup in `devOwner()` -> `followSignIn` with `TypeError: fetch failed` (`connect ECONNREFUSED 127.0.0.1:30320`).
+
+## Why
+- **09:19, suite default + product bug**:
+  1. Run without `CHECKS_LIVE_SCENARIOS`, `checks-live.ts` fell back to the seven level-2 scenarios that require a deployed live model instead of the scripted mechanics checks the soak runs, so with no model deployed on the dev stack six of them failed immediately (the same default mismatch noted on 2026-11-25).
+  2. `executor-does-one-task` exposed a real product bug in `apps/backend/src/engine/lib/project-resolver.ts`: a task owned by the caller with neither `projectId` nor `leafId` (as `propose_work` makes in a chat outside a project) fell through to `{ outside: 'taskId' }`, so `start_task` and `mark_done` refused it as naming nothing of the owner's.
+- **10:05, dev stack restarting**: the dev instance backend on `127.0.0.1:30320` was not yet listening when the suite started (right after `d3ce8f7b9` landed and the dev stack reloaded).
+
+## Fix
+- `d3ce8f7b9`: `checks-live.ts` now defaults to `shipChecks()` via `checksLiveScenarios` (`tests/lib/e2e-env.ts`), running only the mechanics checks played by a scripted model whether started by the soak or by hand, and `CHECKS_LIVE_SCENARIOS` only narrows that set and refuses any check no scripted model plays (`tests/lib/e2e-env.test.ts`).
+- `d3ce8f7b9`: `projectResolver` (`apps/backend/src/engine/lib/project-resolver.ts`) treats a task owned by the caller with no `projectId` and no `leafId` as their own record (`project-resolver.test.ts`, `tool-runtime.test.ts`).
+- Audited `tests/checks-live.ts`: no remaining race, timer, or unawaited work found. Verified live once the dev stack finished starting: `checks-live` passed at `2026-12-16 10:39`.

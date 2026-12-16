@@ -186,3 +186,20 @@ While Hugging Face is down the page still shows that, and v1-live fails on it, a
   side by side, and the `reference-transaction` hook in `.githooks` refuses any move of main while it is held, saying why. The kernel
   drops the lock when the run's process ends, so a crashed run holds nothing. Its component test was seen failing first: main refused
   with the reason while a run holds it, other branches moving, main moving again once every run has ended.
+
+# Audit: v1-live.ts (2026-12-14 14:31 and 2026-12-16 09:16 UTC)
+
+## What failed
+- 2026-12-14 14:31 UTC (`v1-live-2026-12-14T14-17-56-645Z`): exited with code 130 (SIGINT) during the final `logs-out` step. Sign-in, My Machines, vLLM deploy on AMD R9700, default model, chat, destroy, node GPU advertisement, Infrastructure, and Settings all passed; after clicking `Log Out`, the browser navigated to `http://koala.localhost:5175/?resume=%2Foidc%2Finteraction%2F…` and remained waiting for root's password input or signed-out text until stopped by hand. No screenshot or root log was captured on SIGINT, so why root's interaction page did not settle during that run is not established.
+- 2026-12-16 09:16 UTC (`v1-live-2026-12-16T09-11-14-555Z`, step `first-server-deploys`): `v1-mxpwv0ao` (vLLM serving `Qwen/Qwen2.5-0.5B-Instruct` on 1 AMD GPU) deployed, reached running with the pinned ROCm image and `amd.com/gpu-ai-pro-r9700`, and then failed `nothingWentWrong(seen, 'deploying')` because the browser page had recorded `400 POST /api/deployments/plan`. The captured Infrastructure page also showed `Needs attention → Broken: instance-self-upgrade-29956217 — its job failed: it exited with an error`.
+
+## Why
+- **2026-12-16 `400 POST /api/deployments/plan` (product)**: entering the deploy wizard's model step while the chosen model was still settling sent `POST /api/deployments/plan` for the backend's default model before the person picked one. Hugging Face refused it, the backend answered 400, and the page showed "Koala could not plan the context that fits" and recorded the failed request.
+- **2026-12-16 `Needs attention` stale CronJob failure (product, seen in run diagnostics)**: `ClusterContentsService` read pods without their `Job` history, so an old failed CronJob run (`instance-self-upgrade-29956217`) stayed marked Broken even after later runs of the same CronJob had succeeded.
+- **Leftover GPU apps across interrupted/failed runs (suite hygiene)**: a failed or interrupted `v1-live` run (especially if stopped before reading the deploy response) could leave its `v1-*` / `v1t-*` model server holding the GPU for the next run.
+
+## Fix
+- `26c7dfe08`: `AppDeployWizard` now debounces `planAskOf(chosen)` (`settledPlanAsk`) and sends a context plan request via `planBodyOf` only once a model is named and the person has stopped typing (`AppDeployWizard/index.test.tsx`, `deployments.integration.test.ts`).
+- `797ecfc61`: `ClusterContentsService` reads cluster `Job`s alongside pods, and `clusterWorkloads` (`laterRunsCame`) keeps an older failed run of a CronJob as finished history once a later run of that CronJob exists (`cluster-workloads.test.ts`, `ClusterContentsService.test.ts`).
+- `94f2a5219`: `v1-live` destroys any `v1-*` / `v1t-*` model servers an earlier run left on this machine before deploying (`earlier-runs-removed` via `tests/lib/v1-live-apps.ts`, tested in `v1-live-apps.test.ts`), and in `finally` destroys any leftover of its own and reports a destroy failure beside the run's own failure.
+- Audited `tests/v1-live.ts`: every `waitForResponse` is paired with or registered before its triggering click, every wait uses `until(...)` with explicit hopeless/ended checks, and cleanup destroys leftover apps and restores the default model. Verified live: `v1-live` passed end to end (including `logs-out`) at `2026-12-16 14:18`.
