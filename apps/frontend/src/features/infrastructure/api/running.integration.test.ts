@@ -85,7 +85,7 @@ describe('Running, while Temporal cannot be reached', () => {
   })
 
   it('says the memory keeper waits for a model, and what to do, while the person has none', async () => {
-    expect(await pauseKeeper(false)).toEqual({ paused: false, held: 0, waitsForModel: 'No models available. Deploy a vLLM or TabbyAPI app, or register an OpenAI-compatible endpoint.', started: [] })
+    expect(await pauseKeeper(false)).toEqual({ paused: false, held: 0, waitsForModel: 'No models available. Deploy a vLLM, TabbyAPI or Radiance app, or register an OpenAI-compatible endpoint.', started: [] })
   })
 })
 

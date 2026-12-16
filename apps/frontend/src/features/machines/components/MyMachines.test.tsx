@@ -1,8 +1,12 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { MACHINE_MODELS_CHANGED } from '@koala/engine-core/downloaded-models';
 import MyMachines from './MyMachines';
 import * as localAgentsApi from '../api';
+import { socketHandlers as handlers } from '../../../test/socket-events';
+
+vi.mock('../../platform/stores/socket', () => import('../../../test/socket-events'));
 
 vi.mock('../api', async (importOriginal) => ({
   ...(await importOriginal<typeof localAgentsApi>()),
@@ -32,7 +36,10 @@ const renderPanel = (localAgents: unknown[] = []) => {
 
 
 describe('My Machines', () => {
-  beforeEach(() => { vi.clearAllMocks(); });
+  beforeEach(() => {
+    vi.clearAllMocks();
+    handlers.clear();
+  });
 
   it('gives the one-line command that adds a machine, and says how long it works', async () => {
     vi.mocked(localAgentsApi.createMachineJoinCode).mockResolvedValue({
@@ -233,8 +240,35 @@ describe('My Machines', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Remove qwen-0-5b' }));
     expect(localAgentsApi.removeMachineModel).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Keep' }));
+    expect(screen.queryByTestId('confirm-delete')).toBeNull();
+    expect(localAgentsApi.removeMachineModel).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove qwen-0-5b' }));
     fireEvent.click(screen.getByRole('button', { name: 'Remove model' }));
     await waitFor(() => expect(localAgentsApi.removeMachineModel).toHaveBeenCalledWith('dev-1', 'vllm-model-cache', 'qwen-0-5b'));
+  });
+
+  it('refreshes downloaded models live when a machine reports a change or all machines are invalidated', async () => {
+    vi.mocked(localAgentsApi.listLocalAgentDevices).mockResolvedValue([machine()] as never);
+    vi.mocked(localAgentsApi.listMachineModels).mockResolvedValue({ totalBytes: 0, models: [] });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(<QueryClientProvider client={client}><MyMachines /></QueryClientProvider>);
+
+    expect(await screen.findByText('No downloaded models on this machine.')).toBeDefined();
+
+    vi.mocked(localAgentsApi.listMachineModels).mockResolvedValue({
+      totalBytes: 1_000_000_000,
+      models: [{ cache: 'vllm-model-cache', folder: 'fresh-model', sizeBytes: 1_000_000_000, complete: true, usedBy: [] }],
+    });
+    handlers.get(MACHINE_MODELS_CHANGED)!({ deviceId: 'dev-1' });
+    expect(await screen.findByText('fresh-model')).toBeDefined();
+
+    vi.mocked(localAgentsApi.listMachineModels).mockResolvedValue({
+      totalBytes: 2_000_000_000,
+      models: [{ cache: 'vllm-model-cache', folder: 'second-model', sizeBytes: 2_000_000_000, complete: true, usedBy: [] }],
+    });
+    handlers.get(MACHINE_MODELS_CHANGED)!({});
+    expect(await screen.findByText('second-model')).toBeDefined();
   });
 
   it('says downloaded models cannot be read when a machine is offline, and surfaces removal errors clearly', async () => {

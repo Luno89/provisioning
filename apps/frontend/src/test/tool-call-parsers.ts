@@ -12,7 +12,7 @@ export const TABBY_TOOL_FORMATS: ToolCallParserChoice[] = [
   { parser: 'qwen3_coder', label: 'Qwen 3.5, 3.6' },
 ]
 
-const IMAGE = 'vllm/vllm-openai:v0.32.0'
+const IMAGE = 'test-vllm-image'
 
 export const PICKS: Record<string, ToolCallParserPick> = {
   'Qwen/Qwen2.5-0.5B-Instruct': {
