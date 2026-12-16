@@ -13,19 +13,40 @@ import { noAppHoldsAGpu } from './lib/gpus-free.js';
 import { tabbyTokens } from './lib/tabby-tokens.js';
 import { until, Hopeless, waiting } from './lib/until.js';
 import { liveSteps, type LiveSteps } from './lib/live-steps.js';
+import { destroyFailed, leftByV1Live, v1LiveName } from './lib/v1-live-apps.js';
 
-const STAMP = Date.now().toString(36);
+const BEGAN = Date.now();
 const LOCAL_PORT = 19124;
 const ASKED = 'In one short sentence, what are you?';
 const literally = (text: string): string => text.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
 
-interface Deployment { id: string; name: string; clusterId: string; namespace?: string; status: string; failure?: string }
+interface Deployment { id: string; name: string; appType?: string; clusterId: string; namespace?: string; status: string; failure?: string; asked?: { refused?: { why: string } } }
 interface Cluster { id: string; name: string; gpus?: MachineGpu[]; gpuProblems?: string[] }
 interface Device { id: string; name: string; online: boolean }
 interface TurnEvent { type: string; runId: string; outcome?: string; reason?: string }
 
 const client = (cookie: string): AxiosInstance => axios.create({ baseURL: devKoalaApi, proxy: false, maxRedirects: 0, headers: { Cookie: cookie }, validateStatus: () => true });
 const mine = async (api: AxiosInstance): Promise<Deployment[]> => (await api.get('/api/deployments')).data as Deployment[];
+
+async function gone(api: AxiosInstance, app: Deployment): Promise<void> {
+  await until(`${app.name} gone`, async () => { const left = (await mine(api)).find((entry) => entry.id === app.id); return left ? waiting(`it is still listed, ${left.status}`) : true; }, async () => {
+    const found = (await mine(api)).find((entry) => entry.id === app.id);
+    return found ? destroyFailed(app, found) : undefined;
+  });
+}
+
+async function destroyLeftovers(api: AxiosInstance, clusterId: string): Promise<string[]> {
+  const left = leftByV1Live(await mine(api), clusterId, Date.now());
+  for (const app of left) {
+    if (app.status !== 'destroying') {
+      const asked = await api.delete(`/api/deployments/${app.id}`);
+      assert.equal(asked.status, 202, `destroying ${app.name} answered ${asked.status}: ${JSON.stringify(asked.data)}`);
+    }
+    await gone(api, app);
+    console.log(`  ${app.name} (${app.status} when found) destroyed and gone`);
+  }
+  return left.map((app) => app.name);
+}
 
 async function vllmTokens(port: number): Promise<number> {
   const metrics = await axios.get(`http://127.0.0.1:${port}/metrics`, { proxy: false, responseType: 'text' });
@@ -45,7 +66,7 @@ interface Served {
 const VLLM: Served = {
   app: 'vLLM',
   appType: 'vllm',
-  name: `v1-${STAMP}`,
+  name: v1LiveName('vllm', BEGAN),
   model: 'Qwen/Qwen2.5-0.5B-Instruct',
   wizard: async (page, name, clusterId, vendor) => {
     await page.getByLabel('Application Type').selectOption('vllm');
@@ -79,7 +100,7 @@ const VLLM: Served = {
 const TABBY: Served = {
   app: 'TabbyAPI',
   appType: 'tabbyapi',
-  name: `v1t-${STAMP}`,
+  name: v1LiveName('tabbyapi', BEGAN),
   model: 'turboderp/Qwen3.5-9B-exl3',
   wizard: async (page, name, clusterId) => {
     await page.getByLabel('Application Type').selectOption('tabbyapi');
@@ -119,7 +140,7 @@ async function main(): Promise<void> {
   await chats.before();
   let deploymentId: string | undefined;
   let stopWatching: () => void = () => undefined;
-  let current: string | undefined;
+  let failed: unknown;
   const browser = await chromium.launch();
   let watching: Watched | undefined;
   let email = '';
@@ -164,7 +185,6 @@ async function main(): Promise<void> {
       const { label } = GPU_PLUGINS[vendor];
       const image = modelImageOf({ appType: app.appType, vllmGpuVendor: vendor });
       assert.ok(image, `Koala pins no build of ${app.app}`);
-      current = NAME;
       console.log(`  ${app.app} serving ${app.model} on this machine, one ${label} GPU`);
       await page.getByRole('button', { name: 'Deploy an app' }).click();
       await app.wizard(page, NAME, clusterId, vendor);
@@ -270,13 +290,12 @@ async function main(): Promise<void> {
       if (none()) return;
       const { seen, page, appRow: row } = serving();
       console.log(`  destroying ${NAME}`);
+      const before = (await mine(api)).find((entry) => entry.id === deploymentId);
+      assert.ok(before, `${NAME} was gone from the owner's list before they destroyed it`);
       await page.goto(`${devKoalaPage}/#/infrastructure`);
       await row.getByRole('button', { name: `Destroy ${NAME}` }).click();
       await page.getByRole('button', { name: 'Confirm Delete' }).click();
-      await until(`${NAME} gone`, async () => { const left = (await mine(api)).find((entry) => entry.id === deploymentId); return left ? waiting(`it is still listed, ${left.status}`) : true; }, async () => {
-        const found = (await mine(api)).find((entry) => entry.id === deploymentId);
-        return found?.status === 'failed' ? `destroying it failed: ${String(found.failure ?? 'and its record says no reason')}` : undefined;
-      });
+      await gone(api, before);
       await expect(row).toHaveCount(0, { timeout: 60_000 });
       await expect(page.getByRole('button', { name: 'Close dashboard' }), 'the destroyed app\'s dashboard did not close once it was gone').toHaveCount(0, { timeout: 60_000 });
       deploymentId = undefined;
@@ -355,6 +374,11 @@ async function main(): Promise<void> {
       nothingWentWrong(seenPage, 'My Machines and the cluster card');
     });
 
+    steps.dependent('earlier-runs-removed', 'the model servers an earlier v1-live run left on this machine are destroyed the way Infrastructure destroys an app, and gone, and nothing else of the owner\'s is touched', async () => {
+      const removed = await destroyLeftovers(api, clusterId);
+      console.log(removed.length ? `  destroyed ${removed.join(', ')}` : '  none was left');
+    });
+
     steps.dependent('no-app-holds-gpu', 'no app on this machine asks for its GPUs before the suite deploys, as a reset leaves it', async () => {
       const { reported: gpus, vendor } = gpusFound();
       await noAppHoldsAGpu(api, clusterId);
@@ -431,18 +455,17 @@ async function main(): Promise<void> {
     });
 
     await steps.run();
+  } catch (err) {
+    failed = err;
+    throw err;
   } finally {
     stopWatching();
     await watchingEnded(watching);
     await browser.close();
-    if (deploymentId) {
-      const gone = await api.delete(`/api/deployments/${deploymentId}`);
-      console.log(`  ${current} destroyed after the failure: ${gone.status}`);
-      await until(`${current} gone`, async () => { const left = (await mine(api)).find((entry) => entry.id === deploymentId); return left ? waiting(`it is still listed, ${left.status}`) : true; }, async () => {
-      const found = (await mine(api)).find((entry) => entry.id === deploymentId);
-      return found?.status === 'failed' ? `destroying it failed: ${String(found.failure ?? 'and its record says no reason')}` : undefined;
-    });
-    }
+    const leftHere = await destroyLeftovers(api, clusterId).then((names) => {
+      if (names.length) console.log(`  what this run left is destroyed: ${names.join(', ')}`);
+      return undefined;
+    }, (err: unknown) => err);
     const restored = await api.put('/api/models/default', { modelId: previousDefault });
     console.log(restored.status === 200 ? `  the default is back to ${previousDefault ?? 'none'}` : `  THE DEFAULT COULD NOT BE PUT BACK to ${previousDefault}: ${JSON.stringify(restored.data)}`);
     for (const id of chats.madeIds()) for await (const workflow of temporal.client.workflow.list({ query: `WorkflowId STARTS_WITH "memory-conversation-${id.replace(/[^A-Za-z0-9_-]+/g, '-')}-"` })) runIds.add(workflow.workflowId);
@@ -450,6 +473,7 @@ async function main(): Promise<void> {
     await forgetWhatRunsLeft(db, owner.id, new Set([...runIds, ...[...runIds].map((id) => `memory-run-${id}`)]));
     await temporal.close();
     await db.close?.();
+    if (leftHere) throw failed ? new AggregateError([failed, leftHere], 'the run failed, and what it left could not be destroyed') : leftHere;
   }
   console.log('\n▶ the stack is as the suite found it: every conversation there before untouched, the default model back');
   await chats.untouched();

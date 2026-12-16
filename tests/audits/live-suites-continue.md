@@ -166,6 +166,7 @@ model-live and ovh-live are on neither gate list and are not converted.
 |---|---|---|---|
 | signs-in | the owner signs in on root's page and lands on their own Koala | dependent | every later step uses the signed-in browser |
 | my-machines | My Machines shows this computer online with the GPUs it reports, as does its cluster card | dependent | it finds the GPU vendor every deploy uses |
+| earlier-runs-removed | the model servers an earlier v1-live run left on this machine are destroyed and gone | dependent | an app an earlier run left holds the GPU the deploys after it need |
 | no-app-holds-gpu | no app on this machine asks for its GPUs before the suite deploys | dependent | a GPU already held would starve the deploys after it; it also picks the model servers and the GPU resource |
 | first-server-deploys | Deploy an app: the first model server on one GPU, through the wizard | dependent | the default, chat and destroy steps act on the app it makes |
 | first-server-default | Studio → Models offers the first server's model, and the owner makes it the default | dependent | half done, the chat would run on another model |
