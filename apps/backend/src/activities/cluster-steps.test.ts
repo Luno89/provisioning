@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { mock, type MockProxy } from 'vitest-mock-extended';
 import { MockActivityEnvironment } from '@temporalio/testing';
+import { http, HttpResponse, interceptHttp } from '@koala/engine-core/testing/http';
 import { ClusterCommandFailed, KUBE_TOOLS } from '@koala/provision';
 import { scriptedRollout } from '@koala/provision/testing';
 import { ClusterUnreachable, type ClusterAccess, type InfisicalService, type InfrastructureService, type Reach } from '../infrastructure/index.js';
@@ -31,6 +32,7 @@ import { RunPipelineActivity } from './RunPipelineActivity.js';
 const DESK: Reach = { clusterId: 'machine-desk', kind: 'machine', kubeconfig: 'apiVersion: v1\nkind: Config\n' };
 const KOALA: Reach = { clusterId: 'machine-dev1', kind: 'koala' };
 const LOG = join(mkdtempSync(join(tmpdir(), 'cluster-steps-')), 'step.log');
+const httpMock = interceptHttp();
 
 let access: MockProxy<ClusterAccess>;
 let infra: MockProxy<InfrastructureService>;
@@ -216,6 +218,29 @@ describe('checking a workload', () => {
       expect(second.serverStopped).toBe(true);
       expect(access.kubectl).toHaveBeenCalledWith(DESK, ['scale', 'deployment/chat-vllm', '--replicas=0', '-n', 'chat']);
       expect(access.kubectl.mock.calls.filter(([, args]) => args[0] === 'scale')).toHaveLength(1);
+    });
+
+    it('reads Radiance\'s HTTP load_progress over a port-forward while loading, reports it to startups, stops the forward, and never reads it once ready', async () => {
+      let gotAuth: string | undefined;
+      httpMock.use(http.get('http://127.0.0.1:18765/v1/models', ({ request }) => {
+        gotAuth = request.headers.get('authorization') ?? undefined;
+        return HttpResponse.json({ object: 'list', data: [{ id: 'org/m', status: 'loading', load_progress: { phase: 'reading', read_bytes: 8_000_000_000, total_bytes: 16_000_000_000 } }] });
+      }));
+      const stopped = vi.fn();
+      access.follow.mockImplementation(async (_target, _args, onOutput) => {
+        onOutput('Forwarding from 127.0.0.1:18765 -> 8000\n');
+        return { pid: 1, exited: new Promise(() => undefined), stop: stopped, ended: new Promise(() => undefined) };
+      });
+      const radServer = { kind: 'Deployment', metadata: { name: 'rad-radiance', generation: 1, annotations: { 'deployment.kubernetes.io/revision': '1' } }, spec: { replicas: 1 }, status: { observedGeneration: 1, replicas: 1, updatedReplicas: 1, availableReplicas: 0 } };
+      const radSet = { kind: 'ReplicaSet', metadata: { name: 'rad-radiance-1', annotations: { 'deployment.kubernetes.io/revision': '1' }, ownerReferences: [{ kind: 'Deployment', name: 'rad-radiance' }] } };
+      const radPod = { kind: 'Pod', metadata: { name: 'rad-radiance-1-a', namespace: 'rad', ownerReferences: [{ kind: 'ReplicaSet', name: 'rad-radiance-1' }] }, status: { phase: 'Running', containerStatuses: [{ name: 'radiance', ready: false, restartCount: 0, state: { running: { startedAt: '2026-12-16T10:00:00Z' } } }] } };
+      serverSays([radServer, radSet, radPod], 'radiance starting');
+      const read = await CheckWorkloadActivity({ name: 'rad', namespace: 'rad', clusterId: 'machine-desk', reach: DESK, appType: 'radiance', deploymentRecordId: 'rec-rad', radianceApiKey: 'rad-secret' }, { access, startups });
+      expect(gotAuth).toBe('Bearer rad-secret');
+      expect(stopped).toHaveBeenCalledTimes(1);
+      expect(told).toEqual([{ id: 'rec-rad', startup: { phase: 'loading-weights', load: { phase: 'reading', readBytes: 8_000_000_000, totalBytes: 16_000_000_000 } } }]);
+      expect(read.health).toBe('starting');
+      expect(read.reason).toContain('loading its weights (8.0 GB of 16.0 GB)');
     });
   });
 

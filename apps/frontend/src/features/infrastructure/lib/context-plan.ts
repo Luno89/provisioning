@@ -11,9 +11,9 @@ export const contextLimit = (plan: DeployPlan | undefined): number | undefined =
 export const contextRefused = (plan: DeployPlan | undefined): boolean => plan?.context?.fits === false
 
 const modelNamed = (data: WizardData): string =>
-  (data.appType === 'vllm' ? data.vllmModel : data.appType === 'tabbyapi' ? data.tabbyModel : '').trim()
+  (data.appType === 'vllm' ? data.vllmModel : data.appType === 'tabbyapi' ? data.tabbyModel : data.appType === 'radiance' ? data.radianceModel : '').trim()
 
 export const planAskOf = (data: WizardData): string =>
-  data.clusterId && modelNamed(data) ? JSON.stringify(deployPayloadOf({ ...data, vllmMaxModelLen: '', tabbyMaxSeqLen: '' })) : ''
+  data.clusterId && modelNamed(data) ? JSON.stringify(deployPayloadOf({ ...data, vllmMaxModelLen: '', tabbyMaxSeqLen: '', radianceMaxModelLen: '' })) : ''
 
 export const planBodyOf = (ask: string): Record<string, unknown> => (ask ? JSON.parse(ask) as Record<string, unknown> : {})

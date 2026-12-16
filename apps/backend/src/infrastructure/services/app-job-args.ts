@@ -1,24 +1,28 @@
 import type { AppJobAction, AppJobAsk, ClusterMetadata, DeploymentMetadata } from '../../platform/index.js';
 import { destroyAppArgs } from '../lib/app-destroy.js';
 import { resolveAppSettingsDefaults } from '../lib/app-schemas.js';
-import { resolveCrawl4aiDefaults, resolveHermesDefaults, resolveMinioDefaults, resolveNextcloudDefaults, resolveOdooDefaults, resolveSearxngDefaults, resolveTabbyDefaults } from '../lib/app-env.js';
+import { resolveCrawl4aiDefaults, resolveHermesDefaults, resolveMinioDefaults, resolveNextcloudDefaults, resolveOdooDefaults, resolveRadianceDefaults, resolveSearxngDefaults, resolveTabbyDefaults } from '../lib/app-env.js';
 import type { HandOver } from '../lib/cluster-places.js';
 import { appSettingsOf } from '../lib/deploy-request.js';
 import { AppStackUnknown, appStackOf } from '../lib/deployment-id.js';
-import { modelImageOf, type ModelApp } from '../lib/model-images.js';
-import { resolveTabbyCacheHostPath, resolveVllmCacheHostPath } from '../../models/index.js';
+import { modelDownloadImageOf, modelImageOf, type ModelApp } from '../lib/model-images.js';
+import { resolveRadianceCacheHostPath, resolveTabbyCacheHostPath, resolveVllmCacheHostPath } from '../../models/index.js';
 
-export function servingArgsOf(dep: Pick<DeploymentMetadata, 'appType' | 'tabbyCachePvc' | 'vllmCachePvc' | 'strategy' | 'gpuResource'> & ModelApp): {
+export function servingArgsOf(dep: Pick<DeploymentMetadata, 'appType' | 'tabbyCachePvc' | 'vllmCachePvc' | 'radianceCachePvc' | 'strategy' | 'gpuResource'> & ModelApp): {
   modelCacheHostPath?: string;
   modelImage?: string;
+  downloadImage?: string;
   gpuResource?: string;
   strategy: string;
 } {
   const modelImage = modelImageOf(dep);
+  const downloadImage = dep.appType === 'radiance' ? modelDownloadImageOf(dep) : undefined;
   return {
     ...(dep.appType === 'tabbyapi' ? { modelCacheHostPath: resolveTabbyCacheHostPath(dep.tabbyCachePvc) } : {}),
     ...(dep.appType === 'vllm' ? { modelCacheHostPath: resolveVllmCacheHostPath(dep.vllmCachePvc) } : {}),
+    ...(dep.appType === 'radiance' ? { modelCacheHostPath: resolveRadianceCacheHostPath(dep.radianceCachePvc) } : {}),
     ...(modelImage ? { modelImage } : {}),
+    ...(downloadImage ? { downloadImage } : {}),
     ...(dep.gpuResource ? { gpuResource: dep.gpuResource } : {}),
     strategy: dep.strategy || 'helm',
   };
@@ -33,12 +37,14 @@ export function resolveOpenaiApiBaseUrl(dep: DeploymentMetadata, allDeployments:
     console.warn(`[deploy] Open WebUI deployment "${dep.name}" targets "${target.name}" on a different cluster — skipping OPENAI_API_BASE_URL, it must be configured manually.`);
     return undefined;
   }
-  if (target.appType !== 'vllm' && target.appType !== 'tabbyapi') return undefined;
+  if (target.appType !== 'vllm' && target.appType !== 'tabbyapi' && target.appType !== 'radiance') return undefined;
   const sanitize = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '');
   const targetNs = sanitize(target.name);
   return target.appType === 'tabbyapi'
     ? `http://${targetNs}-tabbyapi.${targetNs}.svc.cluster.local:5000/v1`
-    : `http://${targetNs}-vllm.${targetNs}.svc.cluster.local:8000/v1`;
+    : target.appType === 'radiance'
+      ? `http://${targetNs}-radiance.${targetNs}.svc.cluster.local:8000/v1`
+      : `http://${targetNs}-vllm.${targetNs}.svc.cluster.local:8000/v1`;
 }
 
 const appTypeOf = (dep: Pick<DeploymentMetadata, 'name' | 'appType'>): string => {
@@ -47,7 +53,7 @@ const appTypeOf = (dep: Pick<DeploymentMetadata, 'name' | 'appType'>): string =>
 };
 
 export const withSettingDefaults = (dep: DeploymentMetadata): DeploymentMetadata =>
-  resolveAppSettingsDefaults(resolveHermesDefaults(resolveOdooDefaults(resolveNextcloudDefaults(resolveMinioDefaults(resolveSearxngDefaults(resolveCrawl4aiDefaults(resolveTabbyDefaults(dep))))))));
+  resolveAppSettingsDefaults(resolveHermesDefaults(resolveOdooDefaults(resolveNextcloudDefaults(resolveMinioDefaults(resolveSearxngDefaults(resolveCrawl4aiDefaults(resolveRadianceDefaults(resolveTabbyDefaults(dep)))))))));
 
 export interface JobPlace {
   handed: HandOver;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { modelImageOf, VLLM_VERSION } from './model-images.js';
+import { modelDownloadImageOf, modelImageOf, VLLM_VERSION } from './model-images.js';
 
 describe('the image a model app runs, and its model download with it', () => {
   it('is vLLM\'s pinned build for the GPUs it runs on, named by its version, or the version the person picked, latest included', () => {
@@ -17,5 +17,18 @@ describe('the image a model app runs, and its model download with it', () => {
     expect(modelImageOf({ appType: 'tabbyapi', tabbyImageTag: '' })).toBe('ghcr.io/theroyallab/tabbyapi@sha256:6c21534292cc4d1393ab3e39e843f7949d01ddadeea051984db09367e328d1d7');
     expect(modelImageOf({ appType: 'tabbyapi' })).toBe('ghcr.io/theroyallab/tabbyapi@sha256:6c21534292cc4d1393ab3e39e843f7949d01ddadeea051984db09367e328d1d7');
     expect(modelImageOf({ appType: 'wordpress' })).toBeUndefined();
+  });
+
+  it('is Radiance\'s pinned release, named by its version and digest', () => {
+    expect(modelImageOf({ appType: 'radiance' })).toBe('stilldeadcode/radiance:2.10.0@sha256:b2faff5c248335e575bbbec60327ccfa6848bce42ab2f016a3abe58795acfa44');
+  });
+});
+
+describe('the image a model\'s download runs in', () => {
+  it('is the server\'s own for vLLM and TabbyAPI, and for Radiance, whose image holds no Python, the pinned Python image', () => {
+    expect(modelDownloadImageOf({ appType: 'vllm', vllmGpuVendor: 'amd' })).toBe(modelImageOf({ appType: 'vllm', vllmGpuVendor: 'amd' }));
+    expect(modelDownloadImageOf({ appType: 'tabbyapi' })).toBe(modelImageOf({ appType: 'tabbyapi' }));
+    expect(modelDownloadImageOf({ appType: 'radiance' })).toBe('python:3.13.11-slim@sha256:2b9c9803c6a287cafa0a8c917211dddd23dcd2016f049690ee5219f5d3f1636e');
+    expect(modelDownloadImageOf({ appType: 'wordpress' })).toBeUndefined();
   });
 });

@@ -2313,6 +2313,49 @@
     },
     {
       "kind": "image",
+      "name": "stilldeadcode/radiance",
+      "version": "2.10.0",
+      "sha256": "b2faff5c248335e575bbbec60327ccfa6848bce42ab2f016a3abe58795acfa44",
+      "source": "docker.io/stilldeadcode/radiance:2.10.0",
+      "commit": "666dc20247b65154abd6723297995c761be7164f",
+      "uses": [
+        {
+          "file": "apps/backend/src/infrastructure/lib/model-images.ts",
+          "pattern": "RADIANCE_VERSION = '([0-9.]+)'"
+        },
+        {
+          "file": "apps/backend/src/infrastructure/lib/model-images.ts",
+          "pattern": "RADIANCE_IMAGE = 'stilldeadcode/radiance:([0-9.]+)@"
+        }
+      ],
+      "shaUses": [
+        {
+          "file": "apps/backend/src/infrastructure/lib/model-images.ts",
+          "pattern": "stilldeadcode/radiance:[0-9.]+@sha256:([0-9a-f]{64})"
+        }
+      ]
+    },
+    {
+      "kind": "image",
+      "name": "python",
+      "version": "3.13.11-slim",
+      "sha256": "2b9c9803c6a287cafa0a8c917211dddd23dcd2016f049690ee5219f5d3f1636e",
+      "source": "docker.io/library/python:3.13.11-slim",
+      "uses": [
+        {
+          "file": "apps/backend/src/infrastructure/lib/model-images.ts",
+          "pattern": "MODEL_DOWNLOAD_IMAGE = 'python:([0-9.]+-slim)@"
+        }
+      ],
+      "shaUses": [
+        {
+          "file": "apps/backend/src/infrastructure/lib/model-images.ts",
+          "pattern": "python:[0-9.]+-slim@sha256:([0-9a-f]{64})"
+        }
+      ]
+    },
+    {
+      "kind": "image",
       "name": "theroyallab/tabbyapi",
       "version": "latest-2026-11-10",
       "sha256": "6c21534292cc4d1393ab3e39e843f7949d01ddadeea051984db09367e328d1d7",

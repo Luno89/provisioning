@@ -73,6 +73,7 @@ export async function startAppDeploy(deps: AppDeployDeps, config: DeployRequest,
           ...requestedSettingsOf(config),
           vllmHfToken: config.vllmHfToken?.trim(),
           tabbyHfToken: config.tabbyHfToken?.trim(),
+          radianceHfToken: config.radianceHfToken?.trim(),
           openWebuiTargetId: config.openWebuiTargetId,
           hermesTargetId: config.hermesTargetId,
         }),
@@ -126,12 +127,13 @@ export async function startAppDeploy(deps: AppDeployDeps, config: DeployRequest,
   return startedDeployOf(outcome)
 }
 
-const servesModel = (type: string | undefined) => type === 'vllm' || type === 'tabbyapi'
+const servesModel = (type: string | undefined) => type === 'vllm' || type === 'tabbyapi' || type === 'radiance'
 
 async function giveSavedToken(deps: Pick<AppDeployDeps, 'db' | 'masterKey'>, dep: Partial<DeploymentMetadata>, userId: string | undefined, modelApp: boolean): Promise<void> {
-  if (dep.vllmHfToken || dep.tabbyHfToken || !userId || !modelApp) return
+  if (dep.vllmHfToken || dep.tabbyHfToken || dep.radianceHfToken || !userId || !modelApp) return
   const token = savedHuggingFaceToken((await deps.db.accounts.getUserById(userId))?.credentials, deps.masterKey)
   if (token && dep.appType === 'tabbyapi') dep.tabbyHfToken = token
+  else if (token && dep.appType === 'radiance') dep.radianceHfToken = token
   else if (token) dep.vllmHfToken = token
 }
 
@@ -146,7 +148,7 @@ export async function planAppDeploy(deps: Pick<AppDeployDeps, 'db' | 'masterKey'
   if (!cluster) throw new CapacityError(`the cluster ${config.clusterId} is not known here`)
   const dep = withSettingDefaults({
     id: 'plan', name: config.name ?? config.appType, clusterId: cluster.id, strategy: 'native', status: 'deploying', appType: config.appType,
-    ...definedFields({ ...requestedSettingsOf(config), vllmHfToken: config.vllmHfToken?.trim(), tabbyHfToken: config.tabbyHfToken?.trim() }),
+    ...definedFields({ ...requestedSettingsOf(config), vllmHfToken: config.vllmHfToken?.trim(), tabbyHfToken: config.tabbyHfToken?.trim(), radianceHfToken: config.radianceHfToken?.trim() }),
   })
   await giveSavedToken(deps, dep, userId, true)
   const gpus = gpuAskOf(config.appType, dep as Record<string, unknown>)

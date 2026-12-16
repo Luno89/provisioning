@@ -21,10 +21,11 @@ export function executeDeployAppWorkflow(given: DeployAppArgs) {
 async function deployed(given: DeployAppArgs) {
   const args = await handedOver(given, startMachineCluster);
   if (patched(GPUS_READIED_PATCH)) {
-    const gpuApp = args.appType === 'tabbyapi' || args.appType === 'vllm';
-    const count = args.appType === 'tabbyapi' ? args.tabbyGpuCount : args.vllmGpuCount;
+    const gpuApp = args.appType === 'tabbyapi' || args.appType === 'vllm' || args.appType === 'radiance';
+    const count = args.appType === 'tabbyapi' ? args.tabbyGpuCount : args.appType === 'radiance' ? args.radianceGpuCount : args.vllmGpuCount;
+    const vendor = args.appType === 'tabbyapi' ? 'nvidia' : args.appType === 'radiance' ? 'amd' : args.vllmGpuVendor;
     if (gpuApp && count !== 0) {
-      await VerifyGpuRuntimeActivity({ clusterId: args.clusterId, reach: args.reach, vendor: args.appType === 'tabbyapi' ? 'nvidia' : args.vllmGpuVendor, resource: args.gpuResource, count, machine: args.clusterName, app: args.name, device: args.machine, logFile: args.logFile });
+      await VerifyGpuRuntimeActivity({ clusterId: args.clusterId, reach: args.reach, vendor, resource: args.gpuResource, count, machine: args.clusterName, app: args.name, device: args.machine, logFile: args.logFile });
     }
   } else if (args.appType === 'tabbyapi' && (args.tabbyGpuCount === undefined || args.tabbyGpuCount > 0)) {
     await VerifyGpuRuntimeActivity({ clusterId: args.clusterId, reach: args.reach, vendor: 'nvidia' });

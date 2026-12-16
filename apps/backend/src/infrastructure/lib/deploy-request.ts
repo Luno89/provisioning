@@ -34,6 +34,7 @@ const DTYPES = ['auto', 'half', 'float16', 'bfloat16', 'float', 'float32'] as co
 const CACHE_MODES = ['FP16', 'Q8', 'Q6', 'Q4'] as const satisfies readonly Field<'tabbyCacheMode'>[];
 const TOOL_FORMATS = ['mistral', 'mistral_old', 'qwen3_coder', 'gemma4', 'glm4_5', 'minimax_m2', 'harmony'] as const satisfies readonly Field<'tabbyToolFormat'>[];
 const SEARCH_ENGINES = ['duckduckgo', 'tavily', 'brave', 'serper', 'bing'] as const satisfies readonly Field<'webuiWebSearchEngine'>[];
+const RADIANCE_KV_DTYPES = ['bf16', 'i8'] as const satisfies readonly Field<'radianceKvCacheDtype'>[];
 
 const REQUESTED_SETTINGS: { [K in keyof Required<RequestedAppSettings>]: Kind } = {
   vllmModel: 'text', vllmGpuCount: 'number', vllmGpuVendor: GPU_VENDORS, vllmCachePvc: 'text', vllmHfToken: 'text',
@@ -44,6 +45,8 @@ const REQUESTED_SETTINGS: { [K in keyof Required<RequestedAppSettings>]: Kind } 
   tabbyImageTag: 'text', tabbyCacheMode: CACHE_MODES, tabbyMaxSeqLen: 'number', tabbyMaxBatchSize: 'number',
   tabbyReasoning: 'flag', tabbyToolFormat: TOOL_FORMATS, tabbyInlineModelLoading: 'flag', tabbyDisableAuth: 'flag',
   tabbyMemoryLimit: 'text', tabbyShmSize: 'text', tabbyCpuLimit: 'text', tabbyExtraEnv: 'text',
+  radianceModel: 'text', radianceGpuCount: 'number', radianceHfToken: 'text', radianceCachePvc: 'text', radianceMaxModelLen: 'number',
+  radianceKvCacheDtype: RADIANCE_KV_DTYPES, radianceMaxNumSeqs: 'number',
   searxngSecretKey: 'text', searxngEngines: 'text', crawl4aiApiToken: 'text', crawl4aiMemoryLimit: 'text', crawl4aiShmSize: 'text',
   gitappEnv: 'text', webuiEnableWebSearch: 'flag', webuiWebSearchEngine: SEARCH_ENGINES, webuiWebSearchApiKey: 'text', appSettings: 'textRecord',
 };
@@ -51,7 +54,7 @@ const REQUESTED_SETTINGS: { [K in keyof Required<RequestedAppSettings>]: Kind } 
 export const APP_SETTINGS: { [K in keyof Required<AppSettings>]: Kind } = {
   ...REQUESTED_SETTINGS,
   minioRootUser: 'text', minioRootPassword: 'text', minioStorage: 'text',
-  nextcloudAdminPassword: 'text', nextcloudDbPassword: 'text', nextcloudDbRootPassword: 'text', odooDbPassword: 'text', odooAdminPassword: 'text', hermesDashboardPassword: 'text',
+  nextcloudAdminPassword: 'text', nextcloudDbPassword: 'text', nextcloudDbRootPassword: 'text', odooDbPassword: 'text', odooAdminPassword: 'text', hermesDashboardPassword: 'text', radianceApiKey: 'text',
   verdaccioUpstream: 'text', verdaccioStorage: 'text',
 };
 
@@ -122,7 +125,7 @@ export function pinnedBuildRefusal(appType: unknown, fields: Record<string, unkn
   return undefined;
 }
 
-const SERVED_MODEL: Record<string, { field: string; label: string }> = { vllm: { field: 'vllmModel', label: 'vLLM' }, tabbyapi: { field: 'tabbyModel', label: 'TabbyAPI' } };
+const SERVED_MODEL: Record<string, { field: string; label: string }> = { vllm: { field: 'vllmModel', label: 'vLLM' }, tabbyapi: { field: 'tabbyModel', label: 'TabbyAPI' }, radiance: { field: 'radianceModel', label: 'Radiance' } };
 
 export function unnamedModelRefusal(appType: unknown, fields: Record<string, unknown>): string | undefined {
   const served = typeof appType === 'string' ? SERVED_MODEL[appType] : undefined;
@@ -132,7 +135,7 @@ export function unnamedModelRefusal(appType: unknown, fields: Record<string, unk
 }
 
 export function deployRequestOf(fields: Record<string, unknown>): DeployRequest {
-  if (fields.appType === 'vllm' || fields.appType === 'tabbyapi') {
+  if (fields.appType === 'vllm' || fields.appType === 'tabbyapi' || fields.appType === 'radiance') {
     const sent = sentAny(fields, NOT_A_MODEL_SERVERS);
     if (sent) throw new DeployRequestProblem(`a model server takes no ${sent}: its GPUs, vendor, Hugging Face token and image each have their own field`);
   }

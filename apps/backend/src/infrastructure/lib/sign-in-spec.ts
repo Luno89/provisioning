@@ -248,6 +248,7 @@ export const BUILT_IN_APP_SIGN_IN: Readonly<Record<string, AppSignIn>> = {
   hermes: OWN_LOGIN_NO_OIDC('Hermes'),
   vllm: { method: 'edge-only' },
   tabbyapi: { method: 'edge-only' },
+  radiance: { method: 'edge-only' },
   searxng: { method: 'edge-only' },
   verdaccio: { method: 'edge-only' },
   crawl4ai: { method: 'edge-only' },

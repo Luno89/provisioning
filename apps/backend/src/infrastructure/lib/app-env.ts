@@ -3,7 +3,7 @@ import type { AppSettings, DeploymentMetadata } from '../../platform/index.js';
 import { appSettingsOf } from './deploy-request.js';
 import type { SignInBundle } from './sign-in-spec.js';
 
-export const FOLDED_SETTINGS = ['vllmHfToken', 'tabbyHfToken', 'tabbyImageTag'] as const satisfies readonly (keyof AppSettings)[];
+export const FOLDED_SETTINGS = ['vllmHfToken', 'tabbyHfToken', 'tabbyImageTag', 'radianceHfToken'] as const satisfies readonly (keyof AppSettings)[];
 
 export type EnvSettings = Omit<AppSettings, typeof FOLDED_SETTINGS[number]>;
 
@@ -98,9 +98,20 @@ export function resolveTabbyDefaults(dep: DeploymentMetadata): DeploymentMetadat
   });
 }
 
-export function modelHfToken(app: { appType?: string | undefined; vllmHfToken?: string | undefined; tabbyHfToken?: string | undefined }): string | undefined {
+export const RADIANCE_DEFAULT_KV_CACHE_DTYPE = 'bf16';
+
+export function resolveRadianceDefaults(dep: DeploymentMetadata): DeploymentMetadata {
+  if (dep.appType !== 'radiance') return dep;
+  return Object.assign({}, dep, {
+    radianceKvCacheDtype: dep.radianceKvCacheDtype || RADIANCE_DEFAULT_KV_CACHE_DTYPE,
+    radianceApiKey: dep.radianceApiKey || randomBytes(24).toString('hex'),
+  });
+}
+
+export function modelHfToken(app: { appType?: string | undefined; vllmHfToken?: string | undefined; tabbyHfToken?: string | undefined; radianceHfToken?: string | undefined }): string | undefined {
   if (app.appType === 'vllm') return app.vllmHfToken;
   if (app.appType === 'tabbyapi') return app.tabbyHfToken;
+  if (app.appType === 'radiance') return app.radianceHfToken;
   return undefined;
 }
 
@@ -159,6 +170,14 @@ export function buildAppEnv(a: AppEnvArgs): Record<string, string> {
     TABBYAPI_SHM_SIZE: a.tabbyShmSize || '',
     TABBYAPI_CPU_LIMIT: a.tabbyCpuLimit || '',
     TABBYAPI_EXTRA_ENV: a.tabbyExtraEnv || '',
+    RADIANCE_MODEL: a.radianceModel || '',
+    ...(a.radianceGpuCount !== undefined ? { RADIANCE_GPU_COUNT: String(a.radianceGpuCount) } : {}),
+    RADIANCE_GPU_RESOURCE: a.gpuResource ?? '',
+    RADIANCE_CACHE_PVC: a.radianceCachePvc || '',
+    RADIANCE_MAX_MODEL_LEN: a.radianceMaxModelLen !== undefined ? String(a.radianceMaxModelLen) : '',
+    RADIANCE_KV_CACHE_DTYPE: a.radianceKvCacheDtype || '',
+    RADIANCE_MAX_NUM_SEQS: a.radianceMaxNumSeqs !== undefined ? String(a.radianceMaxNumSeqs) : '',
+    RADIANCE_API_KEY: a.radianceApiKey || '',
     SEARXNG_SECRET_KEY: a.searxngSecretKey || '',
     SEARXNG_ENGINES: a.searxngEngines || '',
     CRAWL4AI_API_TOKEN: a.crawl4aiApiToken || '',

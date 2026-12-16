@@ -23,9 +23,10 @@ describe('the GPUs a machine\'s setup readies', () => {
 });
 
 describe('the GPU vendors a model server runs on', () => {
-  it('is NVIDIA and AMD for vLLM, NVIDIA alone for TabbyAPI, and none for an app that runs on no GPU', () => {
+  it('is NVIDIA and AMD for vLLM, NVIDIA alone for TabbyAPI, AMD alone for Radiance, and none for an app that runs on no GPU', () => {
     expect(gpuVendorsOf('vllm')).toEqual(['nvidia', 'amd']);
     expect(gpuVendorsOf('tabbyapi')).toEqual(['nvidia']);
+    expect(gpuVendorsOf('radiance')).toEqual(['amd']);
     expect(gpuVendorsOf('odoo')).toEqual([]);
   });
 });
@@ -60,7 +61,15 @@ describe('a deploy that asks for GPUs, against what the machine says it has', ()
     const ask = gpuAskOf('tabbyapi', { tabbyGpuCount: 1 });
     expect(ask).toEqual({ count: 1, vendor: 'nvidia', appType: 'tabbyapi' });
     expect(gpuDeployRefusal(desk({ gpus: [R9700] }), ask as { count: number; vendor: 'nvidia'; appType: string }))
-      .toEqual({ refused: 'This app asks for 1 NVIDIA GPU, and desk has no NVIDIA GPU (it has 1 × AMD Radeon AI PRO R9700). vLLM runs on its AMD GPU: deploy it instead, or pick another machine that has an NVIDIA GPU.' });
+      .toEqual({ refused: 'This app asks for 1 NVIDIA GPU, and desk has no NVIDIA GPU (it has 1 × AMD Radeon AI PRO R9700). vLLM runs on its AMD GPU: deploy it instead; Radiance runs on its AMD GPU: deploy it instead, or pick another machine that has an NVIDIA GPU.' });
+  });
+
+  it('refuses Radiance on a machine with only NVIDIA GPUs, naming the model servers that run on them', () => {
+    const ask = gpuAskOf('radiance', { radianceGpuCount: 1 });
+    expect(ask).toEqual({ count: 1, vendor: 'amd', appType: 'radiance' });
+    expect(gpuDeployRefusal(desk(), ask as { count: number; vendor: 'amd'; appType: string }))
+      .toEqual({ refused: 'This app asks for 1 AMD GPU, and desk has no AMD GPU (it has 2 × NVIDIA GeForce RTX 3090). vLLM runs on its NVIDIA GPUs: deploy it instead; TabbyAPI runs on its NVIDIA GPUs: deploy it instead, or pick another machine that has an AMD GPU.' });
+    expect(gpuDeployRefusal(desk({ gpus: [R9700] }), ask as { count: number; vendor: 'amd'; appType: string })).toEqual({ vendor: 'amd', resource: 'amd.com/gpu-ai-pro-r9700' });
   });
 
   it('is refused until a machine whose agent is from before GPUs carried their resource says it', () => {

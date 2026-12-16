@@ -1253,4 +1253,40 @@ export const DECISIONS: Decision[] = [
     ],
     reading: 'vLLM and TabbyAPI deploy only the model the person or agent named. A deploy, its plan, a deploy proposal, or a settings change that leaves a model server with no model is refused saying to name it, and the wizard goes no further than the model step until one is named. Koala picks no model of its own anywhere on the way: not in the deploy, not in its settings defaults, not in the stack that runs it.',
   },
+  {
+    id: 'radiance-pod-unconfined',
+    subject: 'What Radiance\'s pod may do that other apps\' pods may not',
+    terms: ['seccomp', 'memlock', 'Radiance'],
+    words: [
+      { at: '2026-12-16T14:11', answering: '1: Radiance alone runs with seccomp unconfined and unlimited memlock, as its own docs and compose file set them, since the default seccomp profile blocks its startup', text: '1 - sounds ok' },
+    ],
+    reading: 'Radiance\'s pod runs with seccomp unconfined and unlimited locked memory, as its own compose file sets them. Only Radiance\'s pods get that, and its page says so.',
+  },
+  {
+    id: 'radiance-downloads-first',
+    subject: 'How Radiance gets its model',
+    terms: ['download the model before hand', 'load-timeout'],
+    words: [
+      { at: '2026-12-16T14:11', answering: '2: does Koala download Radiance\'s model first, with its own progress, or does Radiance fetch it itself?', text: '2 - we need to do the same download the model before hand that we\'re doing for the others' },
+    ],
+    reading: 'Koala downloads a Radiance model into the machine\'s model cache first, with the same download and progress as vLLM and TabbyAPI, and Radiance loads it from disk. Radiance\'s own load timeout is a deadline, so Koala sets it to the most Radiance accepts, and only Koala\'s start watch judges whether a start will ever finish.',
+  },
+  {
+    id: 'radiance-load-progress-read',
+    subject: 'How Koala knows how far Radiance has loaded its model',
+    terms: ['load_progress', 'only way'],
+    words: [
+      { at: '2026-12-16T14:11', answering: '3: Radiance reports how far it has loaded a model only over HTTP, so Koala would read it while the model loads and show it in the start panel', text: '3 - yeah if thats the only way' },
+    ],
+    reading: 'While a Radiance model loads, Koala reads Radiance\'s own load progress over HTTP and shows it in the start panel. It is read only while the model loads, beside the start watch\'s own checks, and stops at ready or at a start that will never finish. A log line or a stream Radiance offered would be followed instead.',
+  },
+  {
+    id: 'radiance-pinned',
+    subject: 'Which Radiance Koala runs',
+    terms: ['there has to be versions', 'stilldeadcode/radiance'],
+    words: [
+      { at: '2026-12-16T14:11', answering: '4: Radiance publishes only a latest image, so which one does Koala pin?', text: '4 - there has to be versions there\'s no way, you should look again' },
+    ],
+    reading: 'Koala runs the Radiance release it pins, by version and digest, in the pins file alone, as it pins vLLM\'s images.',
+  },
 ];

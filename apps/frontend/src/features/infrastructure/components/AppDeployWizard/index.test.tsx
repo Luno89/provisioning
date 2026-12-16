@@ -9,6 +9,19 @@ import * as deploymentsApi from '../../api/deployments';
 import type { Cluster } from '../../types/cluster';
 import type { CatalogueEntry } from '../../api/deployments';
 
+const modelServerEntry = (id: string, extra: Partial<NonNullable<CatalogueEntry['uiDefaults']>> = {}): CatalogueEntry => ({
+  id,
+  deploysFromSpec: false,
+  uiDefaults: {
+    helm: { webRepo: '', webTag: '', dbRepo: '', dbTag: '' },
+    native: { webRepo: '', webTag: '', dbRepo: '', dbTag: '' },
+    hasDatabase: false,
+    strategies: ['native'],
+    gpuOnly: true,
+    ...extra,
+  },
+});
+
 const catalogueFixture: CatalogueEntry[] = [
   {
     id: 'odoo',
@@ -30,28 +43,9 @@ const catalogueFixture: CatalogueEntry[] = [
       strategies: ['helm', 'native'],
     },
   },
-  {
-    id: 'vllm',
-    deploysFromSpec: false,
-    uiDefaults: {
-      helm: { webRepo: '', webTag: '', dbRepo: '', dbTag: '' },
-      native: { webRepo: 'vllm/vllm-openai', webTag: 'v0.32.0', dbRepo: '', dbTag: '' },
-      hasDatabase: false,
-      strategies: ['native'],
-      gpuOnly: true,
-    },
-  },
-  {
-    id: 'tabbyapi',
-    deploysFromSpec: false,
-    uiDefaults: {
-      helm: { webRepo: '', webTag: '', dbRepo: '', dbTag: '' },
-      native: { webRepo: '', webTag: '', dbRepo: '', dbTag: '' },
-      hasDatabase: false,
-      strategies: ['native'],
-      gpuOnly: true,
-    },
-  },
+  modelServerEntry('vllm', { native: { webRepo: 'vllm/vllm-openai', webTag: 'v0.32.0', dbRepo: '', dbTag: '' } }),
+  modelServerEntry('tabbyapi'),
+  modelServerEntry('radiance', { pinned: 'Radiance 2.10.0' }),
 ];
 
 vi.mock('../../api/deployments', async (importOriginal) => ({
@@ -147,7 +141,7 @@ describe('the model step for vLLM and TabbyAPI', () => {
     await user.click(screen.getByRole('button', { name: /^Next/ }));
   }
 
-  it.each(['vllm', 'tabbyapi'])('runs the model search on the step that renders it (%s)', async (appType) => {
+  it.each(['vllm', 'tabbyapi', 'radiance'])('runs the model search on the step that renders it (%s)', async (appType) => {
     const { user } = setup();
     await walkToModelStep(user, appType);
 
@@ -203,7 +197,7 @@ describe('every field the wizard shows', () => {
     .filter((field) => !field.labels?.length && !field.getAttribute('aria-label') && !field.getAttribute('aria-labelledby'))
     .map((field) => field.outerHTML.slice(0, 120));
 
-  it.each(['vllm', 'tabbyapi', 'wordpress'])('is named by its label on every step (%s)', async (appType) => {
+  it.each(['vllm', 'tabbyapi', 'radiance', 'wordpress'])('is named by its label on every step (%s)', async (appType) => {
     const { user } = setup();
     await user.selectOptions(screen.getByLabelText(/application type/i), appType);
     if (appType === 'wordpress') await user.selectOptions(screen.getByLabelText(/target cluster/i), 'c1');
@@ -253,6 +247,37 @@ describe('the GPUs a model server is offered', () => {
     await walkToGpus(user, 'tabbyapi');
     expect(options(/^GPU Count/)).toEqual(['1']);
     expect((screen.getByLabelText(/^GPU Count/) as HTMLSelectElement).value).toBe('1');
+  });
+
+  it('offers Radiance AMD GPUs with its advanced KV cache dtype and max sequences, and refuses an NVIDIA-only machine naming what runs there', async () => {
+    const { user: nvidiaUser } = setup([{ id: 'rig', name: 'rig', machineId: 'rig', status: 'healthy', gpus: [{ vendor: 'nvidia', model: 'RTX 3090', memoryMiB: 24576, count: 1, runtime: true }] }]);
+    await walkToGpus(nvidiaUser, 'radiance');
+    expect(options(/^GPU Count/)).toEqual([]);
+    expect(screen.getByText(/rig has no AMD GPU/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Next/ })).toBeDisabled();
+  });
+
+  it('deploys Radiance on an AMD machine with the model, KV cache dtype and max sequences chosen', async () => {
+    const { user, onDeploy } = setup([{ id: 'radeon', name: 'radeon', machineId: 'radeon', status: 'healthy', gpus: [{ vendor: 'amd', model: 'AMD Radeon AI PRO R9700', memoryMiB: 32624, count: 1, runtime: true }] }]);
+    await walkToGpus(user, 'radiance');
+    expect(options(/^GPU Count/)).toEqual(['1']);
+    expect(screen.getByText(/Name the model Radiance serves to go on\./)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Next/ })).toBeDisabled();
+    await user.type(screen.getByLabelText(/^HuggingFace Model ID/), 'meta-llama/Llama-3.2-3B-Instruct');
+    await user.click(screen.getByRole('button', { name: /Advanced Radiance/i }));
+    await user.selectOptions(screen.getByLabelText(/KV Cache/i), 'i8');
+    await user.type(screen.getByLabelText(/Max Concurrent Sequences/i), '8');
+    await user.click(screen.getByRole('button', { name: /^Next/ }));
+    await user.click(screen.getByRole('button', { name: /Initiate Deployment/ }));
+    expect(onDeploy).toHaveBeenCalledTimes(1);
+    expect(onDeploy.mock.calls[0]![0]).toMatchObject({
+      appType: 'radiance',
+      clusterId: 'radeon',
+      radianceModel: 'meta-llama/Llama-3.2-3B-Instruct',
+      radianceGpuCount: 1,
+      radianceKvCacheDtype: 'i8',
+      radianceMaxNumSeqs: 8,
+    });
   });
 });
 

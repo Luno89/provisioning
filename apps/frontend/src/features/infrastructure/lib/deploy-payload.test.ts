@@ -34,6 +34,12 @@ describe('what Deploy sends for a model server', () => {
     for (const field of ['odooRepo', 'odooTag', 'pgRepo', 'pgTag']) expect(payload).not.toHaveProperty(field)
   })
 
+  it('sends Radiance\'s model, GPU count, KV cache dtype, max context, max seqs and token, and no other app\'s image or database fields', () => {
+    const payload = deployPayloadOf({ ...EMPTY_WIZARD_DATA, appType: 'radiance', odooTag: 'latest', pgTag: 'x', radianceModel: 'meta-llama/Llama-3.2-3B-Instruct', radianceGpuCount: '1', radianceKvCacheDtype: 'i8', radianceMaxModelLen: '65536', radianceMaxNumSeqs: '8', radianceHfToken: 'hf_rad' })
+    expect(payload).toMatchObject({ appType: 'radiance', strategy: 'native', radianceModel: 'meta-llama/Llama-3.2-3B-Instruct', radianceGpuCount: 1, radianceKvCacheDtype: 'i8', radianceMaxModelLen: 65536, radianceMaxNumSeqs: 8, radianceHfToken: 'hf_rad' })
+    for (const field of ['odooRepo', 'odooTag', 'pgRepo', 'pgTag']) expect(payload).not.toHaveProperty(field)
+  })
+
   it('sends any other app as the wizard holds it', () => {
     const wordpress = { ...EMPTY_WIZARD_DATA, appType: 'wordpress', odooRepo: 'library/wordpress', odooTag: '6.7-apache' }
     expect(deployPayloadOf(wordpress)).toEqual(wordpress)

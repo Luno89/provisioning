@@ -11,6 +11,8 @@ describe('an app\'s sign-in', () => {
     expect(appSignIns(dep({ appType: 'minio', minioRootPassword: 'm' }))).toEqual([{ describe: 'MinIO\'s console, as its root user', login: 'koala', password: 'm' }]);
     expect(appSignIns(dep({ appType: 'minio', minioRootUser: 'root', minioRootPassword: 'm' }))[0]?.login).toBe('root');
     expect(appSignIns(dep({ appType: 'odoo', odooAdminPassword: 'o', odooDbPassword: 'never-shown' }))).toEqual([{ describe: 'Odoo\'s own administrator password: log in as admin, or as your email once Koala\'s sign-in is set up', password: 'o' }]);
+    expect(appSignIns(dep({ appType: 'radiance', radianceApiKey: 'r' }))).toEqual([{ describe: 'Radiance\'s API key (RADIANCE_API_KEY): send it as Authorization: Bearer to its OpenAI-compatible API', password: 'r' }]);
+    expect(signsIn('radiance')).toBe(true);
   });
 
   it('reads Palworld\'s from the Secret its deploy made, saying what each is for', () => {

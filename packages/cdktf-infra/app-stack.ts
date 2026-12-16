@@ -16,6 +16,7 @@ import { TemporalApp } from "./constructs/temporal.js";
 import { TraefikApp } from "./constructs/traefik.js";
 import { VllmApp } from "./constructs/vllm.js";
 import { TabbyApiApp } from "./constructs/tabbyapi.js";
+import { RadianceApp } from "./constructs/radiance.js";
 import { OpenWebUiApp } from "./constructs/open-webui.js";
 import { HermesAgentApp } from "./constructs/hermes-agent.js";
 import { GitappApp } from "./constructs/gitapp.js";
@@ -192,6 +193,19 @@ export class AppStack extends TerraformStack {
           inlineModelLoading: process.env.TABBYAPI_INLINE_MODEL_LOADING === 'true',
           disableAuth: process.env.TABBYAPI_DISABLE_AUTH !== 'false',
           extraEnv: process.env.TABBYAPI_EXTRA_ENV || undefined,
+        });
+      } else if (appType === 'radiance') {
+        new RadianceApp(this, "radiance-app", {
+          namespace: deploymentName,
+          model: process.env.RADIANCE_MODEL,
+          gpuCount: gpuCountFrom('RADIANCE_GPU_COUNT'),
+          gpuResource: process.env.RADIANCE_GPU_RESOURCE || undefined,
+          cachePvc: process.env.RADIANCE_CACHE_PVC,
+          image: requiredEnv('MODEL_IMAGE'),
+          apiKey: generatedSecret('RADIANCE_API_KEY'),
+          maxModelLen: process.env.RADIANCE_MAX_MODEL_LEN ? parseInt(process.env.RADIANCE_MAX_MODEL_LEN) : undefined,
+          kvCacheDtype: process.env.RADIANCE_KV_CACHE_DTYPE || undefined,
+          maxNumSeqs: process.env.RADIANCE_MAX_NUM_SEQS ? parseInt(process.env.RADIANCE_MAX_NUM_SEQS) : undefined,
         });
       } else if (appType === 'openwebui') {
         new OpenWebUiApp(this, "open-webui-app", {

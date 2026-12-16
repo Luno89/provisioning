@@ -322,6 +322,13 @@ export default function AppDashboard({
                            patch.tabbyShmSize = configInputs.tabbyShmSize;
                            patch.tabbyCpuLimit = configInputs.tabbyCpuLimit;
                            patch.tabbyExtraEnv = configInputs.tabbyExtraEnv;
+                         } else if (appType === 'radiance') {
+                           patch.radianceModel = configInputs.radianceModel;
+                           patch.radianceGpuCount = parseInt(configInputs.radianceGpuCount) || 0;
+                           if (configInputs.radianceHfToken) patch.radianceHfToken = configInputs.radianceHfToken;
+                           if (configInputs.radianceMaxModelLen) patch.radianceMaxModelLen = parseInt(configInputs.radianceMaxModelLen);
+                           if (configInputs.radianceKvCacheDtype) patch.radianceKvCacheDtype = configInputs.radianceKvCacheDtype;
+                           if (configInputs.radianceMaxNumSeqs) patch.radianceMaxNumSeqs = parseInt(configInputs.radianceMaxNumSeqs);
                          } else if (appType === 'openwebui') {
                            patch.openWebuiTargetId = configInputs.openWebuiTargetId;
                            patch.webuiEnableWebSearch = configInputs.webuiEnableWebSearch;
@@ -511,6 +518,44 @@ export default function AppDashboard({
                    </div>
                  )}
 
+                 {currentDeployment.appType === 'radiance' && (
+                   <div className="border border-slate-700/60 bg-slate-900/40 rounded-2xl p-6 flex flex-col gap-4">
+                     <h5 className="text-sm font-bold text-slate-300 uppercase tracking-wider flex items-center gap-2"><Cpu size={16} className="text-blue-400" /> Radiance Settings</h5>
+                     <p className="text-xs text-slate-400">
+                       Runs {pinnedBuildOf('radiance') ?? 'the pinned Radiance release'}, the build Koala pins. Tool calls use the model&apos;s own chat template.
+                     </p>
+                     <div className="grid grid-cols-2 gap-4">
+                       <div>
+                         <label htmlFor="cfg-radiance-model" className="block text-[10px] font-black text-slate-500 uppercase tracking-widest mb-2">HuggingFace Model ID</label>
+                         <input id="cfg-radiance-model" value={configInputs.radianceModel} onChange={e => setConfigInputs(prev => ({ ...prev, radianceModel: e.target.value }))} className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2 text-sm text-slate-200 focus:border-blue-500 focus:outline-none transition-all" placeholder="e.g. meta-llama/Llama-3.2-3B-Instruct" />
+                       </div>
+                       <div>
+                         <label htmlFor="cfg-radiance-gpu-count" className="block text-[10px] font-black text-slate-500 uppercase tracking-widest mb-2">GPU Count</label>
+                         <select id="cfg-radiance-gpu-count" value={configInputs.radianceGpuCount} onChange={e => setConfigInputs(prev => ({ ...prev, radianceGpuCount: e.target.value }))} className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2 text-sm text-slate-200 focus:border-blue-500 focus:outline-none transition-all"><option value="1">1 GPU</option><option value="2">2 GPUs</option><option value="4">4 GPUs</option></select>
+                       </div>
+                       <div>
+                         <label htmlFor="cfg-radiance-hf-token" className="block text-[10px] font-black text-slate-500 uppercase tracking-widest mb-2">HuggingFace Token</label>
+                         <input id="cfg-radiance-hf-token" type="password" value={configInputs.radianceHfToken} onChange={e => setConfigInputs(prev => ({ ...prev, radianceHfToken: e.target.value }))} className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2 text-sm text-slate-200 font-mono focus:border-blue-500 focus:outline-none transition-all" placeholder="Leave blank to keep current token" />
+                       </div>
+                       <div>
+                         <label htmlFor="cfg-radiance-max-model-len" className="block text-[10px] font-black text-slate-500 uppercase tracking-widest mb-2">Max Model Length</label>
+                         <input id="cfg-radiance-max-model-len" type="number" value={configInputs.radianceMaxModelLen} onChange={e => setConfigInputs(prev => ({ ...prev, radianceMaxModelLen: e.target.value }))} className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2 text-sm text-slate-200 font-mono focus:border-blue-500 focus:outline-none transition-all" placeholder="e.g. 131072" />
+                       </div>
+                       <div>
+                         <label htmlFor="cfg-radiance-kv-cache-dtype" className="block text-[10px] font-black text-slate-500 uppercase tracking-widest mb-2">KV Cache Dtype</label>
+                         <select id="cfg-radiance-kv-cache-dtype" value={configInputs.radianceKvCacheDtype} onChange={e => setConfigInputs(prev => ({ ...prev, radianceKvCacheDtype: e.target.value }))} className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2 text-sm text-slate-200 focus:border-blue-500 focus:outline-none transition-all">
+                           <option value="bf16">bf16 (default)</option>
+                           <option value="i8">i8 — 8-bit integer KV cache with per-head scales</option>
+                         </select>
+                       </div>
+                       <div>
+                         <label htmlFor="cfg-radiance-max-num-seqs" className="block text-[10px] font-black text-slate-500 uppercase tracking-widest mb-2">Max Concurrent Sequences</label>
+                         <input id="cfg-radiance-max-num-seqs" type="number" value={configInputs.radianceMaxNumSeqs} onChange={e => setConfigInputs(prev => ({ ...prev, radianceMaxNumSeqs: e.target.value }))} className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2 text-sm text-slate-200 font-mono focus:border-blue-500 focus:outline-none transition-all" placeholder="Leave blank for Radiance default" />
+                       </div>
+                     </div>
+                   </div>
+                 )}
+
                  {currentDeployment.appType === 'openwebui' && (
                    <div className="border border-slate-700/60 bg-slate-900/40 rounded-2xl p-6 flex flex-col gap-4">
                      <h5 className="text-sm font-bold text-slate-300 uppercase tracking-wider flex items-center gap-2"><Cpu size={16} className="text-blue-400" /> Open WebUI Settings</h5>
@@ -518,8 +563,8 @@ export default function AppDashboard({
                        <label className="block text-[10px] font-black text-slate-500 uppercase tracking-widest mb-2">LLM Backend (vLLM / TabbyAPI Deployment)</label>
                        <select value={configInputs.openWebuiTargetId} onChange={e => setConfigInputs(prev => ({ ...prev, openWebuiTargetId: e.target.value }))} className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2 text-sm text-slate-200 focus:border-blue-500 focus:outline-none transition-all">
                          <option value="">No backend (configure manually in Open WebUI)</option>
-                         {deployments.filter((d) => (d.appType === 'vllm' || d.appType === 'tabbyapi') && d.status === 'running' && d.clusterId === currentDeployment.clusterId).map((d) => (
-                           <option key={d.id} value={d.id}>{d.name} ({d.vllmModel || d.tabbyModel || (d.appType === 'tabbyapi' ? 'TabbyAPI' : 'vLLM')})</option>
+                         {deployments.filter((d) => (d.appType === 'vllm' || d.appType === 'tabbyapi' || d.appType === 'radiance') && d.status === 'running' && d.clusterId === currentDeployment.clusterId).map((d) => (
+                           <option key={d.id} value={d.id}>{d.name} ({d.vllmModel || d.tabbyModel || d.radianceModel || (d.appType === 'tabbyapi' ? 'TabbyAPI' : d.appType === 'radiance' ? 'Radiance' : 'vLLM')})</option>
                          ))}
                        </select>
                        <p className="text-[11px] text-slate-500 mt-1">Only vLLM/TabbyAPI deployments on the same cluster are listed — Open WebUI reaches them over the cluster's internal network.</p>
@@ -568,7 +613,7 @@ export default function AppDashboard({
                    />
                  )}
 
-                 {!NO_WEB_UI_APP_TYPES.has(currentDeployment.appType || '') && currentDeployment.appType !== 'vllm' && currentDeployment.appType !== 'tabbyapi' && currentDeployment.appType !== 'openwebui' && currentDeployment.appType !== 'hermes' && (
+                 {!NO_WEB_UI_APP_TYPES.has(currentDeployment.appType || '') && currentDeployment.appType !== 'vllm' && currentDeployment.appType !== 'tabbyapi' && currentDeployment.appType !== 'radiance' && currentDeployment.appType !== 'openwebui' && currentDeployment.appType !== 'hermes' && (
                    <div className="border border-slate-700/60 bg-slate-900/40 rounded-2xl p-6 flex flex-col gap-4">
                      <h5 className="text-sm font-bold text-slate-300 uppercase tracking-wider flex items-center gap-2"><Layers size={16} className="text-indigo-400" /> Image Version</h5>
                      {pinnedBuildOf(currentDeployment.appType) ? (
@@ -681,6 +726,17 @@ export default function AppDashboard({
                 )}
                 {currentDeployment.status === 'deploying' && currentDeployment.startup && (
                   <ModelStartupPanel startup={currentDeployment.startup} />
+                )}
+                {currentDeployment.appType === 'radiance' && (
+                  <div className="bg-slate-900/50 border border-slate-700/60 rounded-2xl p-5 flex items-start gap-3 text-xs text-slate-300">
+                    <Shield size={16} className="text-amber-400 shrink-0 mt-0.5" aria-hidden />
+                    <div className="space-y-1">
+                      <div className="font-bold text-slate-200">{pinnedBuildOf('radiance') ? `Runs ${pinnedBuildOf('radiance')}, the build Koala pins.` : 'Runs the pinned Radiance build.'}</div>
+                      <p className="text-slate-400">
+                        Only Radiance&apos;s pods run with <span className="font-mono text-slate-200">seccomp=unconfined</span> and unlimited <span className="font-mono text-slate-200">memlock</span> (<span className="font-mono text-slate-200">IPC_LOCK</span>), which Radiance requires to start on AMD GPUs.
+                      </p>
+                    </div>
+                  </div>
                 )}
                 {currentDeployment.status === 'unhealthy' && (
                   <div className="bg-amber-950/20 border-2 border-amber-500/30 rounded-2xl p-6 flex flex-col gap-4 animate-in fade-in duration-300">

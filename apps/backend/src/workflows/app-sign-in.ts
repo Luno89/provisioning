@@ -19,6 +19,7 @@ export interface WorkloadSignInArgs {
   reach?: Reach | undefined;
   kubeconfig?: string | undefined;
   logFile?: string | undefined;
+  radianceApiKey?: string | undefined;
 }
 
 export async function runWorkloadWithSignIn<A extends WorkloadSignInArgs, R extends object>(
@@ -36,7 +37,7 @@ export async function runWorkloadWithSignIn<A extends WorkloadSignInArgs, R exte
     modelPreDownloaded,
     ...(signInBundle ? { signInBundle } : {}),
   });
-  const verdict = await awaitWorkload({ name: args.name, namespace: args.namespace, clusterId: args.clusterId, reach: args.reach, logFile: args.logFile, appType: args.appType, deploymentRecordId: args.deploymentRecordId });
+  const verdict = await awaitWorkload({ name: args.name, namespace: args.namespace, clusterId: args.clusterId, reach: args.reach, logFile: args.logFile, appType: args.appType, deploymentRecordId: args.deploymentRecordId, ...(args.radianceApiKey ? { radianceApiKey: args.radianceApiKey } : {}) });
   if (enabled && signInBundle && signInBundle.afterReady.length > 0) {
     const namespace = args.namespace ?? args.name.toLowerCase().replace(/[^a-z0-9]/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '');
     await ApplyAppSignInActivity({

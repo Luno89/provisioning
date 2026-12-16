@@ -63,6 +63,13 @@ export interface RequestedAppSettings {
   tabbyShmSize?: string;
   tabbyCpuLimit?: string;
   tabbyExtraEnv?: string;
+  radianceModel?: string;
+  radianceGpuCount?: number;
+  radianceHfToken?: string;
+  radianceCachePvc?: string;
+  radianceMaxModelLen?: number;
+  radianceKvCacheDtype?: 'bf16' | 'i8';
+  radianceMaxNumSeqs?: number;
   searxngSecretKey?: string;
   searxngEngines?: string;
   crawl4aiApiToken?: string;
@@ -85,6 +92,7 @@ export interface AppSettings extends RequestedAppSettings {
   odooDbPassword?: string;
   odooAdminPassword?: string;
   hermesDashboardPassword?: string;
+  radianceApiKey?: string;
   verdaccioUpstream?: string;
   verdaccioStorage?: string;
 }
@@ -123,9 +131,16 @@ export interface DownloadShown {
   stalled: boolean;
 }
 
+export interface LoadProgressShown {
+  phase: 'preparing' | 'reading' | 'starting';
+  readBytes?: number | undefined;
+  totalBytes?: number | undefined;
+}
+
 export interface ModelStartup {
   phase: StartupPhase;
   download?: DownloadShown | undefined;
+  load?: LoadProgressShown | undefined;
 }
 
 export interface DeploymentMetadata extends AppSettings {

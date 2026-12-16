@@ -157,7 +157,7 @@ export interface ModelProvider {
   id: string
   name: string
   source: 'deployment' | 'endpoint'
-  kind?: 'vllm' | 'tabbyapi'
+  kind?: 'vllm' | 'tabbyapi' | 'radiance'
   sourceLabel?: string
   model: string
   baseUrl?: string

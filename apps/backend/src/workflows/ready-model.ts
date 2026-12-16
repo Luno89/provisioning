@@ -19,17 +19,21 @@ export interface ModelToReady {
   tabbyModel?: string | undefined;
   tabbyRevision?: string | undefined;
   tabbyHfToken?: string | undefined;
+  downloadImage?: string | undefined;
+  radianceModel?: string | undefined;
+  radianceHfToken?: string | undefined;
 }
 
 export async function readyModel(args: ModelToReady): Promise<boolean> {
-  const model = args.appType === 'tabbyapi' ? { repo: args.tabbyModel, revision: args.tabbyRevision, token: args.tabbyHfToken }
-    : args.appType === 'vllm' ? { repo: args.vllmModel, revision: undefined, token: args.vllmHfToken } : undefined;
-  if (!model?.repo || !args.modelCacheHostPath || !args.modelImage) return false;
+  const model = args.appType === 'tabbyapi' ? { repo: args.tabbyModel, revision: args.tabbyRevision, token: args.tabbyHfToken, image: args.modelImage }
+    : args.appType === 'vllm' ? { repo: args.vllmModel, revision: undefined, token: args.vllmHfToken, image: args.modelImage }
+      : args.appType === 'radiance' ? { repo: args.radianceModel, revision: undefined, token: args.radianceHfToken, image: args.downloadImage } : undefined;
+  if (!model?.repo || !args.modelCacheHostPath || !model.image) return false;
   await DownloadModelActivity({
     clusterId: args.clusterId,
     deploymentRecordId: args.deploymentRecordId,
     reach: args.reach,
-    image: args.modelImage,
+    image: model.image,
     modelRepo: model.repo,
     revision: model.revision,
     hfToken: model.token,

@@ -51,9 +51,10 @@ describe('a setting reaching the container', () => {
   });
 
   it('hands a model its own Hugging Face token under the one name the stack reads, and none to an app without one', () => {
-    expect(buildAppEnv({ ...base, appType: 'vllm', hfToken: modelHfToken({ appType: 'vllm', vllmHfToken: 'theirs', tabbyHfToken: 'other' }) }).HF_TOKEN).toBe('theirs');
-    expect(buildAppEnv({ ...base, appType: 'tabbyapi', hfToken: modelHfToken({ appType: 'tabbyapi', vllmHfToken: 'other', tabbyHfToken: 'theirs' }) }).HF_TOKEN).toBe('theirs');
-    expect(modelHfToken({ appType: 'gitapp', vllmHfToken: 'stray', tabbyHfToken: 'stray' })).toBeUndefined();
+    expect(buildAppEnv({ ...base, appType: 'vllm', hfToken: modelHfToken({ appType: 'vllm', vllmHfToken: 'theirs', tabbyHfToken: 'other', radianceHfToken: 'other' }) }).HF_TOKEN).toBe('theirs');
+    expect(buildAppEnv({ ...base, appType: 'tabbyapi', hfToken: modelHfToken({ appType: 'tabbyapi', vllmHfToken: 'other', tabbyHfToken: 'theirs', radianceHfToken: 'other' }) }).HF_TOKEN).toBe('theirs');
+    expect(buildAppEnv({ ...base, appType: 'radiance', hfToken: modelHfToken({ appType: 'radiance', vllmHfToken: 'other', tabbyHfToken: 'other', radianceHfToken: 'theirs' }) }).HF_TOKEN).toBe('theirs');
+    expect(modelHfToken({ appType: 'gitapp', vllmHfToken: 'stray', tabbyHfToken: 'stray', radianceHfToken: 'stray' })).toBeUndefined();
     const env = buildAppEnv({ ...base, appType: 'vllm' });
     expect(env.HF_TOKEN).toBe('');
     expect(Object.keys(env).filter((name) => /HF_TOKEN|HUGGING_FACE/.test(name))).toEqual(['HF_TOKEN']);

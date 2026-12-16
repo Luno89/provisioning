@@ -17,7 +17,10 @@ vi.mock('../../api/deployments', async (importOriginal) => ({
   useResourcePlan: vi.fn(() => ({ data: undefined })),
   useInitialLogs: vi.fn(() => ({ data: undefined })),
   getAppSignIn: vi.fn(async () => [{ describe: 'The Hermes dashboard', login: 'admin', password: 'made-for-this-app' }]),
-  useAppCatalogue: vi.fn(() => ({ data: [{ id: 'odoo', deploysFromSpec: false, uiDefaults: { native: { webRepo: '', webTag: '', dbRepo: '', dbTag: '' }, hasDatabase: true, strategies: ['native'], pinned: 'Odoo 20.0' } }], isLoading: false })),
+  useAppCatalogue: vi.fn(() => ({ data: [
+    { id: 'odoo', deploysFromSpec: false, uiDefaults: { native: { webRepo: '', webTag: '', dbRepo: '', dbTag: '' }, hasDatabase: true, strategies: ['native'], pinned: 'Odoo 20.0' } },
+    { id: 'radiance', deploysFromSpec: false, uiDefaults: { native: { webRepo: '', webTag: '', dbRepo: '', dbTag: '' }, hasDatabase: false, strategies: ['native'], gpuOnly: true, pinned: 'Radiance 2.10.0' } },
+  ], isLoading: false })),
 }));
 vi.mock('../../../models/api', async (importOriginal) => ({
   ...(await importOriginal<typeof modelsApi>()),
@@ -202,6 +205,29 @@ describe('an app\'s sign-in', () => {
   it('is not offered for an app with no sign-in Koala made', () => {
     setup(deployment({ id: 'w1', name: 'blog', appType: 'wordpress' }));
     expect(screen.queryByText('Show sign-in')).toBeNull();
+  });
+
+  it('is offered for Radiance, and its page discloses seccomp unconfined, unlimited memlock, its pinned build, weight load progress and settings', async () => {
+    const patched = vi.spyOn(deploymentsApi, 'patchDeploymentConfig').mockResolvedValue({} as never);
+    setup(deployment({
+      id: 'r1', name: 'radeon-llama', appType: 'radiance', status: 'deploying',
+      radianceModel: 'meta-llama/Llama-3.2-3B-Instruct', radianceGpuCount: 1, radianceKvCacheDtype: 'bf16',
+      startup: { phase: 'loading-weights', load: { phase: 'reading', readBytes: 8_000_000_000, totalBytes: 32_000_000_000 } },
+    }));
+    expect(screen.getByText('Show sign-in')).toBeInTheDocument();
+    expect(screen.getByText(/seccomp=unconfined/i)).toBeInTheDocument();
+    expect(screen.getByText(/memlock/i)).toBeInTheDocument();
+    expect(screen.getByText(/Radiance 2\.10\.0/)).toBeInTheDocument();
+    expect(screen.getByRole('progressbar', { name: 'Model weight load' })).toHaveAttribute('aria-valuenow', '25');
+    expect(screen.getByText('8.0 GB of 32.0 GB')).toBeInTheDocument();
+
+    const { user } = setup(deployment({
+      id: 'r2', name: 'radeon-ready', appType: 'radiance', status: 'running',
+      radianceModel: 'meta-llama/Llama-3.2-3B-Instruct', radianceGpuCount: 1, radianceKvCacheDtype: 'bf16',
+    }), 'storage');
+    await user.selectOptions(screen.getByLabelText(/KV Cache/i), 'i8');
+    await user.click(screen.getByRole('button', { name: /Save & Restart/ }));
+    expect(patched).toHaveBeenCalledWith('r2', expect.objectContaining({ radianceModel: 'meta-llama/Llama-3.2-3B-Instruct', radianceGpuCount: 1, radianceKvCacheDtype: 'i8' }));
   });
 });
 

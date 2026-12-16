@@ -8,12 +8,14 @@ const catalogue: CatalogueEntry[] = [
   { id: 'palworld', deploysFromSpec: false, uiDefaults: { hasDatabase: false } },
   { id: 'vllm', deploysFromSpec: false, uiDefaults: { hasDatabase: false, gpuOnly: true } },
   { id: 'tabbyapi', deploysFromSpec: false, uiDefaults: { hasDatabase: false, gpuOnly: true } },
+  { id: 'radiance', deploysFromSpec: false, uiDefaults: { hasDatabase: false, gpuOnly: true, pinned: 'Radiance 2.10.0' } },
 ]
 
 describe('moving forward', () => {
   it('shows the model step only for apps that serve a model', () => {
     expect(nextStep(2, 'vllm')).toBe(3)
     expect(nextStep(2, 'tabbyapi')).toBe(3)
+    expect(nextStep(2, 'radiance')).toBe(3)
     expect(nextStep(2, 'wordpress')).toBe(4)
   })
 
@@ -41,7 +43,7 @@ describe('moving forward', () => {
 
 describe('going back', () => {
   it('retraces the same skips, so Back is not a different path than Next', () => {
-    for (const appType of ['vllm', 'tabbyapi', 'wordpress', 'odoo', 'palworld']) {
+    for (const appType of ['vllm', 'tabbyapi', 'radiance', 'wordpress', 'odoo', 'palworld']) {
       let step = FIRST_STEP
       const visited = [step]
       while (step < LAST_STEP) {
@@ -77,9 +79,10 @@ describe('a catalogue app (deploys straight from a stored spec)', () => {
 })
 
 describe('isModelApp', () => {
-  it('names exactly the two that serve a model', () => {
+  it('names the model servers', () => {
     expect(isModelApp('vllm')).toBe(true)
     expect(isModelApp('tabbyapi')).toBe(true)
+    expect(isModelApp('radiance')).toBe(true)
     for (const other of ['odoo', 'wordpress', 'openwebui', 'palworld']) {
       expect(isModelApp(other), other).toBe(false)
     }
@@ -88,9 +91,11 @@ describe('isModelApp', () => {
 
 describe('unnamedModel', () => {
   it('names the model server whose model is not named yet, and nothing once it is', () => {
-    expect(unnamedModel({ appType: 'vllm', vllmModel: ' ', tabbyModel: 'org/model' })).toBe('vLLM')
-    expect(unnamedModel({ appType: 'tabbyapi', vllmModel: 'org/model', tabbyModel: '' })).toBe('TabbyAPI')
-    expect(unnamedModel({ appType: 'vllm', vllmModel: 'Qwen/Qwen3-8B', tabbyModel: '' })).toBeUndefined()
-    expect(unnamedModel({ appType: 'wordpress', vllmModel: '', tabbyModel: '' })).toBeUndefined()
+    expect(unnamedModel({ appType: 'vllm', vllmModel: ' ', tabbyModel: 'org/model', radianceModel: '' })).toBe('vLLM')
+    expect(unnamedModel({ appType: 'tabbyapi', vllmModel: 'org/model', tabbyModel: '', radianceModel: '' })).toBe('TabbyAPI')
+    expect(unnamedModel({ appType: 'radiance', vllmModel: 'org/model', tabbyModel: 'org/model', radianceModel: '  ' })).toBe('Radiance')
+    expect(unnamedModel({ appType: 'radiance', vllmModel: '', tabbyModel: '', radianceModel: 'meta-llama/Llama-3.2-3B-Instruct' })).toBeUndefined()
+    expect(unnamedModel({ appType: 'vllm', vllmModel: 'Qwen/Qwen3-8B', tabbyModel: '', radianceModel: '' })).toBeUndefined()
+    expect(unnamedModel({ appType: 'wordpress', vllmModel: '', tabbyModel: '', radianceModel: '' })).toBeUndefined()
   })
 })

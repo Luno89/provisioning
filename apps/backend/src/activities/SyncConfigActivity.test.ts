@@ -33,6 +33,8 @@ const EVERY_SETTING = {
   tabbyImageTag: 'tabby-tag', tabbyCacheMode: 'Q6', tabbyMaxSeqLen: 16384, tabbyMaxBatchSize: 5, tabbyReasoning: true,
   tabbyToolFormat: 'harmony', tabbyInlineModelLoading: true, tabbyDisableAuth: false, tabbyMemoryLimit: '40G', tabbyShmSize: '8Gi',
   tabbyCpuLimit: '6', tabbyExtraEnv: 'A=1',
+  radianceModel: 'org/radiance-model', radianceGpuCount: 1, radianceHfToken: 'radiance-token', radianceCachePvc: 'radiance-cache',
+  radianceMaxModelLen: 65536, radianceKvCacheDtype: 'i8', radianceMaxNumSeqs: 8, radianceApiKey: 'radiance-api-key',
   searxngSecretKey: 'searxng-key', searxngEngines: 'duckduckgo', crawl4aiApiToken: 'crawl-token', crawl4aiMemoryLimit: '3Gi', crawl4aiShmSize: '1Gi',
   minioRootUser: 'minio-user', minioRootPassword: 'minio-password', nextcloudAdminPassword: 'nc-admin', nextcloudDbPassword: 'nc-db',
   nextcloudDbRootPassword: 'nc-root', odooDbPassword: 'odoo-db', odooAdminPassword: 'odoo-admin', hermesDashboardPassword: 'hermes-password', minioStorage: '30Gi',

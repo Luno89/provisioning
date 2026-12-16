@@ -4,6 +4,8 @@ import type { DeploymentMetadata } from '../../platform/index.js';
 export const DEPLOYMENT_SECRET_FIELDS = [
   'vllmHfToken',
   'tabbyHfToken',
+  'radianceHfToken',
+  'radianceApiKey',
   'searxngSecretKey',
   'crawl4aiApiToken',
   'minioRootPassword',

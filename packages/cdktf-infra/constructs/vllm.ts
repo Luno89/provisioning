@@ -3,7 +3,7 @@ import { exposeApp } from "../lib/app-ingress.js";
 import { Namespace } from "../.gen/providers/kubernetes/namespace/index.js";
 import { AppDeployment } from "../lib/app-deployment.js";
 import { type DeploymentSpecTemplateSpecContainer } from "../.gen/providers/kubernetes/deployment/index.js";
-import { modelServerPod } from "../lib/model-server-pod.js";
+import { modelFolderOf, modelServerPod, workloadNameOf } from "../lib/model-server-pod.js";
 import { Service } from "../.gen/providers/kubernetes/service/index.js";
 import { secretEnv } from "../lib/app-secret.js";
 import { Manifest } from "../.gen/providers/kubernetes/manifest/index.js";
@@ -52,7 +52,7 @@ export class VllmApp extends Construct {
       ? (config.cachePvc.startsWith('/') ? config.cachePvc : `/var/lib/rancher/${config.cachePvc}`)
       : "/var/lib/rancher/vllm-model-cache";
 
-    const modelFolderName = modelName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+    const modelFolderName = modelFolderOf(modelName);
     const isPreDownloaded = config.preDownloaded === true;
     const modelArg = isPreDownloaded ? `/root/.cache/huggingface/${modelFolderName}` : modelName;
 
@@ -94,7 +94,7 @@ export class VllmApp extends Construct {
 
     const tokenEnv = secretEnv(this, ns.metadata.name, "hf-token-secret", { HF_TOKEN: hfToken, HUGGING_FACE_HUB_TOKEN: hfToken });
 
-    const sanitizedName = namespaceName.toLowerCase().replace(/[^a-z0-9]/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '');
+    const sanitizedName = workloadNameOf(namespaceName);
 
     const containerSpec: DeploymentSpecTemplateSpecContainer = {
       name: "vllm",

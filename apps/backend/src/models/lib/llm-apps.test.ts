@@ -10,11 +10,18 @@ describe('catalogue matches the constructs', () => {
     expect(llmAppSpec('tabbyapi')).toMatchObject({ serviceSuffix: 'tabbyapi', port: 5000 });
   });
 
+  it('Radiance: <ns>-radiance on 8000, sharing its label and port with endpoint-providers', () => {
+    expect(llmAppSpec('radiance')).toMatchObject({ serviceSuffix: 'radiance', port: 8000, apiPath: '/v1', label: 'Radiance', modelField: 'radianceModel', contextField: 'radianceMaxModelLen', apiKeyField: 'radianceApiKey' });
+    expect(isLlmApp('radiance')).toBe(true);
+  });
+
   it('builds the in-cluster URL the consumers expect', () => {
     expect(inClusterBaseUrl(llmAppSpec('vllm')!, 'my-llama'))
       .toBe('http://my-llama-vllm.my-llama.svc.cluster.local:8000/v1');
     expect(inClusterBaseUrl(llmAppSpec('tabbyapi')!, 'coder'))
       .toBe('http://coder-tabbyapi.coder.svc.cluster.local:5000/v1');
+    expect(inClusterBaseUrl(llmAppSpec('radiance')!, 'radeon'))
+      .toBe('http://radeon-radiance.radeon.svc.cluster.local:8000/v1');
   });
 
   it('has no duplicate app types', () => {

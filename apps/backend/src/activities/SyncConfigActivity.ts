@@ -25,6 +25,7 @@ export interface SyncConfigArgs extends AppSettings {
   logFile: string;
   modelCacheHostPath?: string | undefined;
   modelImage?: string | undefined;
+  downloadImage?: string | undefined;
   gpuResource?: string | undefined;
   modelPreDownloaded?: boolean | undefined;
   deploymentId?: string | undefined;

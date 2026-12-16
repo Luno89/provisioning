@@ -8,7 +8,7 @@ import { CapacityError } from '../lib/cluster-capacity.js';
 import { deployProjectBuild, planAppDeploy, startAppDeploy, type AppDeployDeps } from './AppDeploy.js';
 import { appDeployDepsFor } from '../testing/app-deploy-deps.js';
 import { ClusterUnreachable, type ClusterAccess } from './ClusterAccess.js';
-import { TABBYAPI_IMAGE, VLLM_IMAGE } from '../lib/model-images.js';
+import { RADIANCE_IMAGE, TABBYAPI_IMAGE, VLLM_IMAGE } from '../lib/model-images.js';
 import type { ToolCallParsers } from '../../models/index.js';
 import { http, HttpResponse, interceptHttp } from '@koala/engine-core/testing/http';
 import { huggingFaceServing, LLAMA_3_2_3B_INSTRUCT, QWEN3_8_27B_MXFP4, servedAs } from '../testing/hugging-face-models.js';
@@ -298,6 +298,34 @@ describe('a model app\'s context, planned for the GPUs it is given', () => {
     const { deps: d, workflow } = await deps(owners);
     huggingFace.use(http.get(`https://huggingface.co/${QWEN3_8_27B_MXFP4.repo}/raw/:revision/config.json`, () => HttpResponse.json({ num_hidden_layers: 4, num_attention_heads: 4, head_dim: 64 })));
     await expect(startAppDeploy(d, qwen, 'ann')).rejects.toThrow(new CapacityError('Koala cannot plan amd/Qwen3.8-27B-Quark-AWQ-MXFP4\'s context: its config.json says no max_position_embeddings.'));
+    expect(workflow.start).not.toHaveBeenCalled();
+  });
+});
+
+describe('a Radiance deploy', () => {
+  const r9700 = { vendor: 'amd' as const, model: 'AMD Radeon AI PRO R9700', memoryMiB: 32624, resource: 'amd.com/gpu-ai-pro-r9700', count: 1, runtime: true };
+  const amdDesk = { ...CLUSTER, gpus: [r9700], gpuProblems: [] };
+  const llama = { name: 'llama', clusterId: 'c1', appType: 'radiance', radianceGpuCount: 1, radianceModel: LLAMA_3_2_3B_INSTRUCT.repo };
+
+  it('runs on the machine\'s AMD card with the largest context its 16-bit cache holds, its pinned image and a key of its own', async () => {
+    const { deps: d, started, db } = await deps(amdDesk);
+    await startAppDeploy(d, llama, 'ann');
+    const args = started()[0]?.args;
+    expect(args).toMatchObject({ appType: 'radiance', radianceGpuCount: 1, gpuResource: 'amd.com/gpu-ai-pro-r9700', radianceKvCacheDtype: 'bf16', radianceMaxModelLen: 131072, modelImage: RADIANCE_IMAGE, modelCacheHostPath: '/var/lib/rancher/radiance-model-cache' });
+    expect(args?.radianceApiKey).toMatch(/^[0-9a-f]{48}$/);
+    expect((await db.infrastructure.getDeployments())[0]?.radianceApiKey).toBe(args?.radianceApiKey);
+  });
+
+  it('is refused on a machine with only NVIDIA GPUs, naming what runs on them, before anything is recorded or started', async () => {
+    const { deps: d, db, workflow } = await deps();
+    await expect(startAppDeploy(d, llama, 'ann')).rejects.toThrow('This app asks for 1 AMD GPU, and shared has no AMD GPU (it has 2 × NVIDIA GeForce RTX 3090). vLLM runs on its NVIDIA GPUs: deploy it instead; TabbyAPI runs on its NVIDIA GPUs: deploy it instead, or pick another machine that has an AMD GPU.');
+    expect(workflow.start).not.toHaveBeenCalled();
+    expect(await db.infrastructure.getDeployments()).toEqual([]);
+  });
+
+  it('is refused before any download for weights stored in a form Radiance does not serve, saying which', async () => {
+    const { deps: d, workflow } = await deps(amdDesk);
+    await expect(startAppDeploy(d, { ...llama, radianceModel: QWEN3_8_27B_MXFP4.repo }, 'ann')).rejects.toThrow(new CapacityError('Radiance cannot serve amd/Qwen3.8-27B-Quark-AWQ-MXFP4: its weights are stored as MXFP4, which Radiance 2.10.0 refuses at startup. Pick the model\'s unquantised (BF16) checkpoint.'));
     expect(workflow.start).not.toHaveBeenCalled();
   });
 });

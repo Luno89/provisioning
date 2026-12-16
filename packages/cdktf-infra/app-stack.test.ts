@@ -66,4 +66,28 @@ describe("an app's stack", () => {
   it("refuses a model server told no image to run", () => {
     expect(() => stackFor({ APP_TYPE: "tabbyapi", TABBYAPI_MODEL: "org/model", TABBYAPI_GPU_COUNT: "1" })).toThrow("MODEL_IMAGE must name the image to run");
   });
+
+  it("gives Radiance its AMD card, its pinned image, its generated API key in a Secret and its planned context", () => {
+    const radiance = JSON.stringify(stackFor({
+      APP_TYPE: "radiance",
+      DEPLOYMENT_NAME: "llama",
+      RADIANCE_MODEL: "meta-llama/Llama-3.2-3B-Instruct",
+      RADIANCE_GPU_COUNT: "1",
+      RADIANCE_GPU_RESOURCE: "amd.com/gpu-ai-pro-r9700",
+      RADIANCE_API_KEY: "radiance-secret-key",
+      RADIANCE_MAX_MODEL_LEN: "65536",
+      RADIANCE_KV_CACHE_DTYPE: "i8",
+      RADIANCE_MAX_NUM_SEQS: "8",
+      MODEL_IMAGE: "stilldeadcode/radiance:2.10.0@sha256:abc",
+    }));
+    expect(radiance).toContain('"amd.com/gpu-ai-pro-r9700":"1"');
+    expect(radiance).toContain("stilldeadcode/radiance:2.10.0@sha256:abc");
+    expect(radiance).toContain("RADIANCE_API_KEY");
+    expect(radiance).toContain("IPC_LOCK");
+    expect(radiance).toContain('\\"max-model-len\\": 65536');
+    expect(radiance).toContain('\\"kv-cache-dtype\\": \\"i8\\"');
+    expect(radiance).toContain('\\"max-num-seqs\\": 8');
+    vi.unstubAllEnvs();
+    expect(() => stackFor({ APP_TYPE: "radiance", RADIANCE_MODEL: "org/m", RADIANCE_GPU_COUNT: "1", RADIANCE_GPU_RESOURCE: "amd.com/gpu", MODEL_IMAGE: "stilldeadcode/radiance:2.10.0" })).toThrow("RADIANCE_API_KEY");
+  });
 });

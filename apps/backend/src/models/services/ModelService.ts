@@ -1,6 +1,7 @@
 import { asPerson, BaseService, type Database, decryptValue, type DeploymentMetadata, type SecretKey } from '../../platform/index.js';
 import type { ClusterService, ClusterProxyService } from '../../infrastructure/index.js';
 import { cannotChat, listProviders, routeProvider, type ModelProvider, type EndpointSource } from '../lib/model-registry.js';
+import { llmAppSpec } from '../lib/llm-apps.js';
 import type { EndpointRules } from '../lib/endpoint-url-safety.js';
 import { checkEndpointAddress } from './endpoint-address.js';
 import { modelOwner } from '../../checks/lib/check-space.js';
@@ -9,7 +10,7 @@ import { machineChoice } from '@koala/agent-engine/procedure';
 import type { ServedWindows } from './served-windows.js';
 import { ignore } from '@koala/engine-core/failures';
 
-export const NO_MODELS = 'No models available. Deploy a vLLM or TabbyAPI app, or register an OpenAI-compatible endpoint.';
+export const NO_MODELS = 'No models available. Deploy a vLLM, TabbyAPI or Radiance app, or register an OpenAI-compatible endpoint.';
 
 export interface AppRecords {
   getAll(userId: string): Promise<DeploymentMetadata[]>;
@@ -153,7 +154,9 @@ export class ModelService extends BaseService {
     if (!cluster) throw new Error(`Cluster for model ${provider.name} not found`);
     const target = { service, namespace, remotePort: port };
     const url = await this.proxy.serviceUrl(cluster.id, `model:${provider.id}`, target);
+    const keyField = llmAppSpec(provider.kind)?.apiKeyField;
+    const apiKey = keyField ? (await this.apps.getAll(userId)).find((dep) => dep.id === provider.id)?.[keyField] : undefined;
 
-    return { provider, baseUrl: `${url.replace(/\/$/, '')}/v1` };
+    return { provider, baseUrl: `${url.replace(/\/$/, '')}/v1`, ...(apiKey ? { apiKey } : {}) };
   }
 }

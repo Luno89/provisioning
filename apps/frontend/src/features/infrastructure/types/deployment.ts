@@ -43,9 +43,16 @@ export interface DownloadShown {
   stalled: boolean
 }
 
+export interface LoadProgressShown {
+  phase: 'preparing' | 'reading' | 'starting'
+  readBytes?: number
+  totalBytes?: number
+}
+
 export interface ModelStartup {
   phase: StartupPhase
   download?: DownloadShown
+  load?: LoadProgressShown
 }
 
 export interface Deployment {
@@ -90,6 +97,7 @@ export interface Deployment {
 
   vllmModel?: string
   tabbyModel?: string
+  radianceModel?: string
   vpnEnabled?: boolean
   vpnProtocol?: string
   appSettings?: Record<string, string>

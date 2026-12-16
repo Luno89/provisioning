@@ -82,6 +82,16 @@ describe('deploying a model server', () => {
     expect(argsOf('DownloadModelActivity')).toMatchObject({ deploymentRecordId: 'dep-1', modelRepo: 'org/model' });
     expect(argsOf('CheckWorkloadActivity')).toMatchObject({ deploymentRecordId: 'dep-1', appType: 'vllm' });
   });
+
+  it('checks Radiance\'s AMD card, then downloads its model in the download image, since Radiance\'s own holds no Python, before Radiance loads it from disk', async () => {
+    temporal.answers.VerifyGpuRuntimeActivity = () => undefined;
+    temporal.answers.DownloadModelActivity = () => ({ status: 'downloaded' });
+    await executeDeployAppWorkflow({ ...DEPLOY, appType: 'radiance', radianceModel: 'org/model', radianceGpuCount: 1, gpuResource: 'amd.com/gpu-ai-pro-r9700', modelCacheHostPath: '/var/lib/rancher/radiance-model-cache', modelImage: 'stilldeadcode/radiance:2.10.0', downloadImage: 'python:3.13.11-slim', radianceHfToken: 'hf_mine', radianceApiKey: 'rad-key' } as DeployAppArgs);
+    expect(argsOf('VerifyGpuRuntimeActivity')).toMatchObject({ vendor: 'amd', resource: 'amd.com/gpu-ai-pro-r9700', count: 1 });
+    expect(argsOf('DownloadModelActivity')).toMatchObject({ image: 'python:3.13.11-slim', modelRepo: 'org/model', hfToken: 'hf_mine', cacheHostPath: '/var/lib/rancher/radiance-model-cache' });
+    expect(argsOf('DeployAppActivity')).toMatchObject({ appType: 'radiance', modelPreDownloaded: true });
+    expect(argsOf('CheckWorkloadActivity')).toMatchObject({ appType: 'radiance', radianceApiKey: 'rad-key' });
+  });
 });
 
 describe('syncing an app\'s config', () => {

@@ -62,6 +62,7 @@ export interface DeployAppArgs extends AppSettings {
   deploymentRecordId?: string | undefined;
   modelCacheHostPath?: string | undefined;
   modelImage?: string | undefined;
+  downloadImage?: string | undefined;
   gpuResource?: string | undefined;
   modelPreDownloaded?: boolean | undefined;
   openaiApiBaseUrl?: string | undefined;
@@ -153,7 +154,7 @@ export async function DeployAppActivity(args: DeployAppArgs, steps: DeploySteps,
     ? ''
     : args.appType === 'odoo'
     ? 'http://localhost:8069'
-    : args.appType === 'vllm'
+    : args.appType === 'vllm' || args.appType === 'radiance'
     ? 'http://localhost:8000'
     : args.appType === 'tabbyapi'
     ? 'http://localhost:5000'

@@ -1,11 +1,13 @@
 import { AlertTriangle, Check, Loader2 } from 'lucide-react'
 import type { ModelStartup } from '../types/deployment'
-import { downloadWords, startupSteps } from '../lib/model-startup'
+import { downloadWords, loadWords, startupSteps } from '../lib/model-startup'
 
 export function ModelStartupPanel({ startup }: { startup: ModelStartup }) {
   const steps = startupSteps(startup.phase)
   const download = startup.phase === 'downloading' ? startup.download : undefined
   const words = download ? downloadWords(download) : undefined
+  const load = startup.phase === 'loading-weights' || startup.phase === 'warming-up' ? startup.load : undefined
+  const loading = load ? loadWords(load) : undefined
   return (
     <section aria-label="How the model server starts" className="bg-slate-900/50 border border-slate-700/60 rounded-2xl p-6 flex flex-col gap-4">
       <ol className="flex flex-wrap gap-2">
@@ -37,6 +39,21 @@ export function ModelStartupPanel({ startup }: { startup: ModelStartup }) {
             </p>
           )}
         </div>
+      )}
+      {loading && (
+        'percent' in loading ? (
+          <div className="flex flex-col gap-2">
+            <div className="h-2 rounded-full bg-slate-800 overflow-hidden" role="progressbar" aria-label="Model weight load" aria-valuemin={0} aria-valuemax={100} aria-valuenow={loading.percent}>
+              <div className="h-full bg-blue-500" style={{ width: `${loading.percent}%` }} />
+            </div>
+            <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-300 font-mono">
+              <span>{loading.amount}</span>
+              <span>{loading.percent}%</span>
+            </div>
+          </div>
+        ) : (
+          <p className="text-xs text-slate-300">{loading.note}</p>
+        )
       )}
     </section>
   )
