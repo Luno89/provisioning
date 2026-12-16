@@ -5,6 +5,8 @@ describe('a deployment config change as it arrives', () => {
   it('keeps only the fields a person may change, as sent', () => {
     expect(deploymentConfigPatch({ tabbyGpuCount: 2, tabbyCacheMode: '', tabbyReasoning: true, storage: { web: '10Gi' }, ownerId: 'someone-else', namespace: 'kube-system' }))
       .toEqual({ patch: { tabbyGpuCount: 2, tabbyCacheMode: '', tabbyReasoning: true, storage: { web: '10Gi' } } });
+    expect(deploymentConfigPatch({ radianceModel: 'org/m', radianceGpuCount: 1, radianceMaxModelLen: 32768, radianceKvCacheDtype: 'i8', radianceMaxNumSeqs: 4, radianceApiKey: 'stolen' }))
+      .toEqual({ patch: { radianceModel: 'org/m', radianceGpuCount: 1, radianceMaxModelLen: 32768, radianceKvCacheDtype: 'i8', radianceMaxNumSeqs: 4 } });
   });
 
   it('refuses a field of the wrong kind by name rather than storing it', () => {

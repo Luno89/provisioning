@@ -51,6 +51,14 @@
       "types": "./src/koala-install.ts",
       "default": "./src/koala-install.ts"
     },
+    "./external-agent": {
+      "types": "./src/external-agent.ts",
+      "default": "./src/external-agent.ts"
+    },
+    "./downloaded-models": {
+      "types": "./src/downloaded-models.ts",
+      "default": "./src/downloaded-models.ts"
+    },
     "./testing/ports": {
       "types": "./testing/ports.ts",
       "default": "./testing/ports.ts"

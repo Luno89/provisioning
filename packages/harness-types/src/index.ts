@@ -1,7 +1,7 @@
 
 export type WorkspaceLanguage = 'node' | 'python' | 'go' | 'base';
 
-export type ModelKind = 'vllm' | 'tabbyapi';
+export type ModelKind = 'vllm' | 'tabbyapi' | 'radiance';
 
 export type ModelReach = 'handoffs' | 'chat';
 

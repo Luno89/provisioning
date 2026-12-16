@@ -69,6 +69,36 @@ describe('finding the agents on a machine', () => {
     expect(found.agents[0]).toMatchObject({ id: 'gemini', state: 'ready', model: 'flash', models: [{ id: 'flash', name: 'Gemini 3.8 Flash' }, { id: 'pro', name: 'Gemini 3.8 Pro' }] });
   });
 
+  it('keeps an agent\'s own reason when it answers ACP initialize but cannot open a session to list models', async () => {
+    await acpAgent('gemini', {
+      name: 'gemini-cli',
+      version: '0.61.0',
+      noSession: { code: -32603, message: 'Internal error', data: { details: 'Gemini CLI is no longer supported for individuals; use Antigravity' } },
+      turns: [],
+    });
+    await acpAgent('goose', {
+      name: 'goose',
+      version: '1.59.2',
+      noSession: { code: -32603, message: 'Internal error', data: 'Failed to resolve provider and model: Configuration value not found: GOOSE_PROVIDER' },
+      turns: [],
+    });
+    const found = await discoverAgents(deps(), []);
+    expect(found.agents).toMatchObject([
+      {
+        id: 'gemini',
+        state: 'ready',
+        noSession: 'Gemini CLI is no longer supported for individuals; use Antigravity',
+      },
+      {
+        id: 'goose',
+        state: 'ready',
+        noSession: 'Failed to resolve provider and model: Configuration value not found: GOOSE_PROVIDER',
+      },
+    ]);
+    expect(found.agents[0]).not.toHaveProperty('models');
+    expect(found.agents[1]).not.toHaveProperty('models');
+  });
+
   it('says a CLI needs its ACP adapter when only the CLI is installed, and offers nothing to run', async () => {
     await executable('claude', 'exit 0');
     const found = await discoverAgents(deps(), []);

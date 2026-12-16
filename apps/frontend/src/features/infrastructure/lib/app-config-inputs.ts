@@ -10,6 +10,7 @@ export const EMPTY_CONFIG_INPUTS = {
   tabbyImageTag: '', tabbyCacheMode: '', tabbyMaxSeqLen: '', tabbyMaxBatchSize: '',
   tabbyReasoning: false, tabbyToolFormat: '', tabbyInlineModelLoading: false,
   tabbyDisableAuth: true, tabbyMemoryLimit: '', tabbyShmSize: '', tabbyCpuLimit: '', tabbyExtraEnv: '',
+  radianceModel: '', radianceGpuCount: '1', radianceHfToken: '', radianceMaxModelLen: '', radianceKvCacheDtype: 'bf16', radianceMaxNumSeqs: '',
   openWebuiTargetId: '',
   hermesTargetId: '',
   webuiEnableWebSearch: true, webuiWebSearchEngine: 'duckduckgo', webuiWebSearchApiKey: '',
@@ -17,7 +18,7 @@ export const EMPTY_CONFIG_INPUTS = {
 
 export type ConfigInputs = typeof EMPTY_CONFIG_INPUTS
 
-const NEVER_SHOWN: ReadonlySet<string> = new Set(['vllmHfToken', 'tabbyHfToken', 'webuiWebSearchApiKey'])
+const NEVER_SHOWN: ReadonlySet<string> = new Set(['vllmHfToken', 'tabbyHfToken', 'radianceHfToken', 'webuiWebSearchApiKey'])
 
 export function configInputsOf(deployment: Deployment | null): ConfigInputs {
   const inputs: Record<string, string | boolean> = { ...EMPTY_CONFIG_INPUTS }

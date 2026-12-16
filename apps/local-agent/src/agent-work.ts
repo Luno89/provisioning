@@ -1,4 +1,5 @@
 import type { Socket } from 'socket.io-client';
+import { MACHINE_MODELS_LIST, MACHINE_MODELS_REMOVE, type ModelRemoveAnswer, type ModelsListAnswer } from '@koala/engine-core/downloaded-models';
 import { startTelemetry } from '@koala/engine-core/telemetry-sdk';
 import { connectAgainIfRefused, koalaSocket, type KoalaAccess } from './koala-access.js';
 import type { Koala } from './root-link.js';
@@ -20,10 +21,12 @@ import { discardBundle, placeOf, prepareBundle, swapBundle } from './agent-bundl
 import type { DeviceWorker, DeviceWorkerOptions } from './engine-worker.js';
 import { machineCapacity } from './machine-capacity.js';
 import { machineGpus } from './machine-gpus.js';
+import { listCachedModels, machineCacheOwner, removeCachedModel } from './model-cache.js';
 import { agentLog } from './agent-log.js';
 
 export interface AgentPlace {
   agentDir: string;
+  modelCacheRoot: string;
   ownBundle: string | undefined;
   service: ReturnType<typeof serviceManagerOf>;
   cluster: MachineHost;
@@ -114,8 +117,9 @@ export function startWork(
   sessionsMade(sessions);
   socket.on('connect', () => tellRuns(sessions.openRuns()));
   socket.on('connect', () => {
+    const cacheOwner = machineCacheOwner();
     Promise.all([clusterOnConnect(place.cluster, say), machineGpus(place.cluster)]).then(
-      ([state, gpus]) => { if (socket.connected) socket.emit('machine:cluster', { state, ...gpus, capacity: machineCapacity() }); },
+      ([state, gpus]) => { if (socket.connected) socket.emit('machine:cluster', { state, ...gpus, capacity: machineCapacity(), ...(cacheOwner ? { cacheOwner } : {}) }); },
       (err: Error) => say(`whether this machine has its cluster could not be read: ${err.message}`),
     );
   });
@@ -176,6 +180,22 @@ export function startWork(
     ack: (result?: { error: string }) => void,
   ) => {
     void deleteLocalFile(rootDir, relativePath).then(ack);
+  });
+
+  socket.on(MACHINE_MODELS_LIST, (
+    payload: { extraCaches?: unknown } | undefined,
+    ack: (answer: ModelsListAnswer) => void,
+  ) => {
+    const extra = Array.isArray(payload?.extraCaches) ? payload.extraCaches.filter((entry): entry is string => typeof entry === 'string') : [];
+    void listCachedModels(place.modelCacheRoot, extra).then(ack, (err: Error) => ack({ ok: false, error: err.message }));
+  });
+
+  socket.on(MACHINE_MODELS_REMOVE, (
+    payload: { cache?: unknown; folder?: unknown } | undefined,
+    ack: (answer: ModelRemoveAnswer) => void,
+  ) => {
+    void holding(gate, 'removing a downloaded model', () => removeCachedModel(place.modelCacheRoot, payload?.cache, payload?.folder))
+      .then(ack, (err: Error) => ack({ ok: false, error: err.message }));
   });
 
   return { url: koalaUrl, again: () => { if (connectAgainIfRefused(socket)) say(`asking its Koala at ${koalaUrl} again, now that root is back`); } };

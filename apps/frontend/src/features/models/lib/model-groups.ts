@@ -39,7 +39,7 @@ export interface GroupRanking {
  * here names a provider; the fallback only covers rows written before the field existed.
  */
 export const sourceOf = (m: ModelProvider): string =>
-  m.sourceLabel ?? (m.source === 'deployment' ? (m.kind === 'tabbyapi' ? 'TabbyAPI' : 'vLLM') : 'Custom')
+  m.sourceLabel ?? (m.source === 'deployment' ? (m.kind === 'tabbyapi' ? 'TabbyAPI' : m.kind === 'radiance' ? 'Radiance' : 'vLLM') : 'Custom')
 
 /**
  * The vendor half of a `vendor/model` id.

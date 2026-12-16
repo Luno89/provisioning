@@ -16,6 +16,7 @@ import { handedReach } from './handed-reach.js';
 import { appServiceType, placedOnPool } from '../infrastructure/index.js';
 import { infisicalHostFor } from '../releases/index.js';
 import { ignore } from '@koala/engine-core/failures';
+import type { CacheOwner } from '@koala/engine-core';
 
 async function nodeAllocatableBytes(kubectl: (args: string[]) => Promise<string>): Promise<number> {
   const memories = await kubectl(['get', 'nodes', '-o', 'jsonpath={.items[*].status.allocatable.memory}']);
@@ -61,7 +62,9 @@ export interface DeployAppArgs extends AppSettings {
   deploymentId?: string | undefined;
   deploymentRecordId?: string | undefined;
   modelCacheHostPath?: string | undefined;
+  modelCacheOwner?: CacheOwner | undefined;
   modelImage?: string | undefined;
+  downloadImage?: string | undefined;
   gpuResource?: string | undefined;
   modelPreDownloaded?: boolean | undefined;
   openaiApiBaseUrl?: string | undefined;
@@ -153,7 +156,7 @@ export async function DeployAppActivity(args: DeployAppArgs, steps: DeploySteps,
     ? ''
     : args.appType === 'odoo'
     ? 'http://localhost:8069'
-    : args.appType === 'vllm'
+    : args.appType === 'vllm' || args.appType === 'radiance'
     ? 'http://localhost:8000'
     : args.appType === 'tabbyapi'
     ? 'http://localhost:5000'

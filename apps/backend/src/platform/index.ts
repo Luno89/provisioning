@@ -43,6 +43,13 @@ export type { EmailChoice, MailMessage, NotificationSettings } from './lib/mail.
 export { blocklistQuery, blocklistVerdict, forwardVerdict, isIpv4, MAIL_BLOCKLISTS, MAIL_CHECK_MARK, mailCheckFrom, mailDomainFrom, mailHostOf, mailLines, mailProblems, mailReport, mailUnknowns, port25Verdict, reverseDnsVerdict } from './lib/mail-reputation.js';
 export type { Blocklist, BlocklistResult, DnsAnswer, MailLine, MailReadiness, MailReport, ReverseDnsResult } from './lib/mail-reputation.js';
 export { migrateLegacyOwnership, operatorsFromAdmins, ownUnownedProjects } from './lib/migrate-ownership.js';
+export {
+  defaultModelImageOf, MODEL_DOWNLOAD_IMAGE, modelDownloadImageOf, modelImageOf,
+  PINNED_IMAGE_TOOL_PARSERS, PINNED_MODEL_IMAGES, RADIANCE_IMAGE, RADIANCE_PINNED_TOOL_PARSERS,
+  RADIANCE_VERSION, TABBYAPI_IMAGE, TABBYAPI_PINNED_TOOL_PARSERS, VLLM_IMAGE,
+  VLLM_PINNED_TOOL_PARSERS, VLLM_ROCM_IMAGE, VLLM_ROCM_PINNED_TOOL_PARSERS, VLLM_VERSION,
+  type ModelApp, type ModelServerAppType, type PinnedImageToolParserSpec,
+} from './lib/model-images.js';
 export { fenceRecordsDropped, runOnce } from './lib/migrations.js';
 export type { MigrationLedger } from './lib/migrations.js';
 export { mongoTarget } from './lib/mongo-target.js';
@@ -90,11 +97,11 @@ export { temporalTls, temporalTlsProblem } from '@koala/engine-core/temporal-tls
 export { failureReason } from './lib/temporal-failure.js';
 export { innermostMessage } from './lib/innermost-message.js';
 export { isCloudProvider } from './lib/types.js';
-export type { AppJobAction, AppJobAsk, AskRefused, AskWaiting, AppSettings, RequestedAppSettings, CloudCredentials, CloudProvider, ClusterMetadata, DeploymentMetadata, DownloadShown, ModelStartup, StartupPhase, InviteMetadata, LocalAgentDeviceMetadata, MeshRefusal, Mounts, LocalEgressRule, ModelEndpointMetadata, PartialInfo, PendingApprovalMetadata, PipelineRunMetadata, PlatformGrant, ProjectMetadata, ProjectRemoval, ProjectDeletionAsked, ProjectDeletionMode, SignInLink, UserMetadata } from './lib/types.js';
+export type { AppJobAction, AppJobAsk, AskRefused, AskWaiting, AppSettings, RequestedAppSettings, CloudCredentials, CloudProvider, ClusterMetadata, DeploymentMetadata, DownloadShown, LoadProgressShown, ModelStartup, StartupPhase, InviteMetadata, LocalAgentDeviceMetadata, MeshRefusal, Mounts, LocalEgressRule, ModelEndpointMetadata, PartialInfo, PendingApprovalMetadata, PipelineRunMetadata, PlatformGrant, ProjectMetadata, ProjectRemoval, ProjectDeletionAsked, ProjectDeletionMode, SignInLink, UserMetadata } from './lib/types.js';
 export { HOST_ACTIVITIES, placesOf, queueOf, QUEUES, roleRuns, WORKFLOWS } from './lib/work-places.js';
 export type { Place } from './lib/work-places.js';
 export { createWorkerLogger } from './lib/worker-logger.js';
-export { closedAs, closedWith, endingOf } from './lib/workflow-close.js';
+export { closedAs, closedWith, endingOf, workflowResult } from './lib/workflow-close.js';
 export { followThrough, type DependencyWaits, type FollowedThrough } from './lib/follow-through.js';
 export type { ClosedAs, WorkflowEnding } from './lib/workflow-close.js';
 export type { ConcludedWorkspace } from './lib/workflow-ids.js';

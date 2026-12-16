@@ -4,7 +4,8 @@ export { appSsoOf } from './lib/app-sso.js';
 export type { AppSsoDescriptor, AppSsoMode } from './lib/app-sso.js';
 export { buildAppEnv, envSettingsOf, modelHfToken } from './lib/app-env.js';
 export { IMAGE_CACHES, imageMirrorsOnThisComputer } from './lib/image-caches.js';
-export { namespaceOf, platformNamespaceProblem, podLogTarget, removeNamespace } from './lib/app-namespace.js';
+export { deployRequestFrom, namespaceOf, platformNamespaceProblem, podLogTarget, removeNamespace } from './lib/app-namespace.js';
+export type { DeployRequest } from './lib/deploy-request.js';
 export { explainSpecProblems, validateSpec } from './lib/app-spec-validate.js';
 export { renderApp, seedAppSpecs, seedConstructBackedTypes, specSecrets, visibleAppSpecs } from './lib/app-spec.js';
 export type { AppSpec } from './lib/app-spec.js';
@@ -50,9 +51,13 @@ export { ovhSubsidiaryOf, vpsCatalogAdapters } from './lib/vps-catalog/adapters.
 export { serveHealth } from './lib/worker-health.js';
 export { ALREADY_HERE, HUGGING_FACE, HUGGING_FACE_NOT_REACHED, judgedDownload, MODEL_DOWNLOADS, modelDownloadJob, modelJobName } from './lib/model-download-job.js';
 export { heardDownload, STALLED_REPORTS, worthTelling, type DownloadHeard } from './lib/download-progress.js';
-export { deploymentsOfPods, STOPPED_SO, MODEL_SERVERS, neverRecovers, phaseWords, serverCrash, serverPhase, withoutStartingProbes, type ServerCrash } from './lib/model-server-start.js';
+export { deploymentsOfPods, loadProgressWords, STOPPED_SO, MODEL_SERVERS, neverRecovers, phaseWords, radianceLoadProgress, serverCrash, serverPhase, withoutStartingProbes, type ServerCrash } from './lib/model-server-start.js';
 export { pythonReach, reportedError, reportedIn, type Reported } from './lib/python-reach.js';
-export { modelImageOf, VLLM_VERSION } from './lib/model-images.js';
+export {
+  defaultModelImageOf, modelImageOf, PINNED_IMAGE_TOOL_PARSERS, PINNED_MODEL_IMAGES,
+  RADIANCE_IMAGE, TABBYAPI_IMAGE, VLLM_IMAGE, VLLM_ROCM_IMAGE, VLLM_VERSION,
+  type ModelApp, type ModelServerAppType, type PinnedImageToolParserSpec,
+} from './lib/model-images.js';
 export { advertisedGpus, GPU_PLUGINS, gpuAskOf, gpuChangeRefusal, gpuDeployRefusal, gpuPluginState, gpuWantsOf, runtimeRefused } from './lib/cluster-gpus.js';
 export type { GpuAsk, GpuDecision, GpuPlace, GpuWant } from './lib/cluster-gpus.js';
 export { reportedGpus, type ReportedGpus } from './services/gpu-report.js';
@@ -60,7 +65,7 @@ export { bindingTypesRouter } from './routes/binding-types.js';
 export { clusterAccessRouter } from './routes/cluster-access.js';
 export { egressRouter } from './routes/egress.js';
 export { AccessService } from './services/AccessService.js';
-export { deployProjectBuild } from './services/AppDeploy.js';
+export { deployProjectBuild, planAppDeploy, type DeployPlan } from './services/AppDeploy.js';
 export { AppJobs } from './services/AppJobs.js';
 export { waitingOn, withoutAsk } from './lib/app-jobs.js';
 export { AppExposureService } from './services/AppExposureService.js';

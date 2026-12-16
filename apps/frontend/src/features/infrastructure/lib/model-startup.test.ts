@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { downloadWords, startupSteps } from './model-startup'
+import { downloadWords, loadWords, startupSteps } from './model-startup'
 
 describe('a model server\'s start in words', () => {
   it('lists every phase, marking those passed, the one it is in and those to come', () => {
@@ -21,5 +21,11 @@ describe('a model server\'s start in words', () => {
   it('guesses no time left while nothing comes or once it stalled', () => {
     expect(downloadWords({ done: 1, total: 10, file: 'a', bytesPerSecond: 0, stalled: false }).left).toBeUndefined()
     expect(downloadWords({ done: 1, total: 10, file: 'a', bytesPerSecond: 5, stalled: true }).left).toBeUndefined()
+  })
+
+  it('describes Radiance weight loading progress from preparing through reading bytes to starting', () => {
+    expect(loadWords({ phase: 'preparing' })).toEqual({ note: 'Preparing weights to load…' })
+    expect(loadWords({ phase: 'reading', readBytes: 8_000_000_000, totalBytes: 32_000_000_000 })).toEqual({ amount: '8.0 GB of 32.0 GB', percent: 25 })
+    expect(loadWords({ phase: 'starting' })).toEqual({ note: 'Starting model engine…' })
   })
 })

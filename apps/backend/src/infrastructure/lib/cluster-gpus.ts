@@ -18,6 +18,7 @@ export const GPU_PLUGINS: Record<GpuVendor, GpuPlugin> = {
 const GPU_APPS: Record<string, { countField: string; vendorField?: string; vendor?: GpuVendor; label: string }> = {
   vllm: { countField: 'vllmGpuCount', vendorField: 'vllmGpuVendor', label: 'vLLM' },
   tabbyapi: { countField: 'tabbyGpuCount', vendor: 'nvidia', label: 'TabbyAPI' },
+  radiance: { countField: 'radianceGpuCount', vendor: 'amd', label: 'Radiance' },
 };
 
 export function gpuVendorsOf(appType: string): GpuVendor[] {

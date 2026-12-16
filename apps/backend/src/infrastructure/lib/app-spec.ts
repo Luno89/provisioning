@@ -1,5 +1,5 @@
 import { withBuiltIns } from '../../platform/lib/ownership.js';
-import { VLLM_VERSION } from './model-images.js';
+import { RADIANCE_VERSION, TABBYAPI_PINNED_TOOL_PARSERS, VLLM_VERSION } from './model-images.js';
 import { builtInSignInOf, type AppSignIn } from './sign-in-spec.js';
 
 export interface SpecPort {
@@ -465,6 +465,7 @@ export const APP_CATALOGUE_META: Record<string, AppCatalogueMeta> = {
   nextcloud: { label: 'Nextcloud', is: 'a file sync and share server', provides: ['file-storage', 'sharing'] },
   vllm: { label: 'vLLM (GPU inference)', is: 'a GPU inference server for large language models', provides: ['llm-inference'] },
   tabbyapi: { label: 'TabbyAPI (GPU inference)', is: 'a GPU inference server with an OpenAI-compatible API', provides: ['llm-inference'] },
+  radiance: { label: 'Radiance (AMD GPU inference)', is: 'an AMD GPU inference server with an OpenAI-compatible API', provides: ['llm-inference'] },
   openwebui: { label: 'Open WebUI', is: 'a chat interface for language models', provides: ['chat-ui'] },
   hermes: { label: 'Hermes Agent Runtime', is: 'an agent runtime', provides: ['agent'] },
   palworld: { label: 'Palworld Game Server', is: 'a game server', provides: ['game-server'] },
@@ -474,7 +475,7 @@ export const APP_CATALOGUE_META: Record<string, AppCatalogueMeta> = {
 
 /** Apps deployed via a hand-written CDKTF construct (packages/cdktf-infra/main.ts), not the generic renderApp()/AppSpec path — `gitapp` is excluded since it's created via the project→build flow, not a generic "pick an app" option. */
 export const CONSTRUCT_BACKED_TYPES = [
-  'odoo', 'wordpress', 'nextcloud', 'vllm', 'tabbyapi', 'openwebui', 'hermes', 'palworld',
+  'odoo', 'wordpress', 'nextcloud', 'vllm', 'tabbyapi', 'radiance', 'openwebui', 'hermes', 'palworld',
   'prometheus', 'traefik',
 ] as const;
 
@@ -549,7 +550,15 @@ export const NATIVE_APP_UI_DEFAULTS: Record<string, AppUiDefaults> = {
     hasDatabase: false,
     strategies: ['native'],
     gpuOnly: true,
-    toolFormats: ['mistral', 'mistral_old', 'qwen3_coder', 'gemma4', 'glm4_5', 'minimax_m2', 'harmony'],
+    toolFormats: [...TABBYAPI_PINNED_TOOL_PARSERS],
+  },
+  radiance: {
+    helm: BLANK_IMAGE,
+    native: BLANK_IMAGE,
+    hasDatabase: false,
+    strategies: ['native'],
+    gpuOnly: true,
+    pinned: `Radiance ${RADIANCE_VERSION}`,
   },
   openwebui: {
     helm: BLANK_IMAGE,

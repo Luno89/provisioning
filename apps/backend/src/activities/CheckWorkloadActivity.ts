@@ -1,8 +1,8 @@
 import fs from 'node:fs/promises';
 import { failureOf, ignore } from '@koala/engine-core/failures';
 import { podsWhy, previousLogs, ROLLOUT_KINDS, rolloutOf, withWhy, type CrashTries, type WorkloadHealth } from '@koala/provision';
-import { deploymentsOfPods, STOPPED_SO, MODEL_SERVERS, namespaceOf, neverRecovers, phaseWords, serverCrash, serverPhase, SERVING_KINDS, servingOf, withoutStartingProbes, type Reach, type ServerCrash } from '../infrastructure/index.js';
-import type { StartupPhase } from '../platform/index.js';
+import { deploymentsOfPods, loadProgressWords, STOPPED_SO, MODEL_SERVERS, namespaceOf, neverRecovers, phaseWords, radianceLoadProgress, serverCrash, serverPhase, SERVING_KINDS, servingOf, withoutStartingProbes, type ClusterAccess, type Reach, type ServerCrash } from '../infrastructure/index.js';
+import type { Followed, LoadProgressShown, ModelStartup, StartupPhase } from '../platform/index.js';
 import type { ClusterSteps } from './cluster-steps.js';
 import { handedReach } from './handed-reach.js';
 import type { StartupTold } from './startup-told.js';
@@ -21,6 +21,7 @@ export interface CheckWorkloadArgs {
   appType?: string | undefined;
   deploymentRecordId?: string | undefined;
   crashes?: ServerCrashes | undefined;
+  radianceApiKey?: string | undefined;
 }
 
 export interface CheckWorkloadResult {
@@ -41,13 +42,51 @@ interface PodLike { kind?: string; metadata?: { name?: string; deletionTimestamp
 interface ServerStart {
   crashes: ServerCrashes;
   phase?: StartupPhase | undefined;
+  load?: LoadProgressShown | undefined;
   loading?: string | undefined;
+  runningPod?: string | undefined;
+}
+
+const RADIANCE_PORT = 8000;
+
+async function readRadianceLoad(access: Pick<ClusterAccess, 'follow'>, reach: Reach, namespace: string, pod: string, apiKey: string | undefined): Promise<ModelStartup | undefined> {
+  let resolvePort: (port: number | undefined) => void = () => undefined;
+  const ready = new Promise<number | undefined>((resolve) => { resolvePort = resolve; });
+  let printed = '';
+  let resolved = false;
+  const settle = (port: number | undefined) => {
+    if (resolved) return;
+    resolved = true;
+    resolvePort(port);
+  };
+  let running: Followed | undefined;
+  const ask = async (): Promise<ModelStartup | undefined> => {
+    running = await access.follow(reach, ['port-forward', '--address', '127.0.0.1', '-n', namespace, `pod/${pod}`, `0:${RADIANCE_PORT}`], (chunk) => {
+      printed += chunk;
+      const match = printed.match(/Forwarding from 127\.0\.0\.1:(\d+)/);
+      if (match) settle(parseInt(match[1] ?? '0', 10));
+    });
+    void running.ended.then(() => settle(undefined), () => settle(undefined));
+    const port = await ready;
+    if (!port) return undefined;
+    const response = await fetch(`http://127.0.0.1:${port}/v1/models`, {
+      headers: { accept: 'application/json', ...(apiKey ? { authorization: `Bearer ${apiKey}` } : {}) },
+    });
+    if (!response.ok) return undefined;
+    return radianceLoadProgress(await response.json());
+  };
+  try {
+    return await ask().catch(ignore('Radiance may not have opened its HTTP port yet while starting; the next watch check asks again'));
+  } finally {
+    running?.stop();
+  }
 }
 
 async function serverStart(items: readonly unknown[], known: ServerCrashes, logOf: (pod: string, container: string, previous: boolean) => Promise<string>): Promise<ServerStart> {
   const crashes: ServerCrashes = { ...known };
   let phase: StartupPhase | undefined;
   let loading: string | undefined;
+  let runningPod: string | undefined;
   const pods = (items as PodLike[]).filter((item) => item.kind === 'Pod' && !item.metadata?.deletionTimestamp && item.status?.phase !== 'Succeeded' && item.status?.phase !== 'Failed');
   for (const pod of pods) {
     const name = pod.metadata?.name ?? '';
@@ -59,12 +98,13 @@ async function serverStart(items: readonly unknown[], known: ServerCrashes, logO
         if (crash) crashes[key] = crash;
       }
       if (container.state?.running) {
+        if (name) runningPod = name;
         phase = serverPhase(await logOf(name, container.name ?? '', false)) ?? phase;
         if (phase) loading = name;
       }
     }
   }
-  return { crashes, phase, loading };
+  return { crashes, phase, loading, runningPod };
 }
 
 export async function CheckWorkloadActivity(args: CheckWorkloadArgs, steps: CheckWorkloadSteps): Promise<CheckWorkloadResult> {
@@ -107,13 +147,20 @@ export async function CheckWorkloadActivity(args: CheckWorkloadArgs, steps: Chec
         }
         return { health: 'unhealthy', reason: `${never}\n${STOPPED_SO}`, serverStopped: true };
       }
+      if (args.appType === 'radiance' && started.runningPod) {
+        const progress = await readRadianceLoad(steps.access, reach, namespaceOf(args), started.runningPod, args.radianceApiKey);
+        if (progress) {
+          started = { ...started, phase: progress.phase, ...(progress.load ? { load: progress.load } : {}), loading: started.runningPod };
+        }
+      }
       if (started.phase && args.deploymentRecordId) {
         if (!steps.startups) throw new Error(`the start of ${args.name}'s model server is shown on its record, and this check was given no way to tell it`);
-        await steps.startups.tell(args.deploymentRecordId, { phase: started.phase }).catch(ignore('the server\'s start is only shown as it goes, and the check goes on without it'));
+        await steps.startups.tell(args.deploymentRecordId, { phase: started.phase, ...(started.load ? { load: started.load } : {}) }).catch(ignore('the server\'s start is only shown as it goes, and the check goes on without it'));
       }
     }
     const items = started?.loading ? withoutStartingProbes(listedItems, started.loading) : listedItems;
-    const told = rollout.state === 'hopeless' ? rollout.reason : started?.phase ? `${rollout.waiting}; the model server is ${phaseWords(started.phase)}` : rollout.waiting;
+    const progressWords = started?.load ? loadProgressWords(started.load) : started?.phase ? phaseWords(started.phase) : undefined;
+    const told = rollout.state === 'hopeless' ? rollout.reason : progressWords ? `${rollout.waiting}; the model server is ${progressWords}` : rollout.waiting;
     const why = withWhy(told, await podsWhy(items, told, previousLogs({ kubectl: (more) => steps.access.kubectl(reach, more) })));
     if (rollout.state === 'hopeless') return { health: 'unhealthy', reason: why };
     return { ...(await waiting('starting', why)), tries, ...(started ? { crashes: started.crashes } : {}) };

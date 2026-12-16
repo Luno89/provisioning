@@ -35,9 +35,16 @@ export class AppBusy extends Error {
 export function askOf(
   dep: Pick<DeploymentMetadata, 'generation'>,
   action: AppJobAction,
-  given: { at: string; logPath: string; newStorage?: Record<string, string> | undefined },
+  given: { at: string; logPath: string; newStorage?: Record<string, string> | undefined; removeModel?: boolean | undefined },
 ): AppJobAsk {
-  return { action, generation: (dep.generation ?? 0) + 1, at: given.at, logPath: given.logPath, ...(given.newStorage ? { newStorage: given.newStorage } : {}) };
+  return {
+    action,
+    generation: (dep.generation ?? 0) + 1,
+    at: given.at,
+    logPath: given.logPath,
+    ...(given.newStorage ? { newStorage: given.newStorage } : {}),
+    ...(given.removeModel ? { removeModel: true } : {}),
+  };
 }
 
 export function jobUnderway(dep: DeploymentMetadata): AppJobAction | undefined {
@@ -60,7 +67,12 @@ export function startedRecord(dep: DeploymentMetadata, ask: AppJobAsk): Deployme
     ...rest,
     status: ask.action === 'app-destroy' ? 'destroying' : 'deploying',
     temporalWorkflowId: workflowId,
-    followedFor: { workflowId, action: ask.action, ...(ask.newStorage ? { newStorage: ask.newStorage } : {}) },
+    followedFor: {
+      workflowId,
+      action: ask.action,
+      ...(ask.newStorage ? { newStorage: ask.newStorage } : {}),
+      ...(ask.removeModel ? { removeModel: true } : {}),
+    },
     generation: ask.generation,
     lastLogPath: ask.logPath,
     ...(ask.action === 'app-destroy' ? {} : { healthReason: '', deployNotes: [] }),

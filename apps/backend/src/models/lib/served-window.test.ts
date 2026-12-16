@@ -18,8 +18,9 @@ describe('the context window a model server says it serves', () => {
     expect(servedWindowFrom(undefined, body, 'b')).toBe(65536);
   });
 
-  it('takes vLLM\'s only model when it is served under another name', () => {
+  it('takes vLLM\'s or Radiance\'s only model when it is served under another name', () => {
     expect(servedWindowFrom('vllm', { data: [{ id: 'served-name', max_model_len: 131072 }] }, 'Qwen/Qwen3-8B')).toBe(131072);
+    expect(servedWindowFrom('radiance', { data: [{ id: 'served-name', max_model_len: 65536 }] }, 'meta-llama/Llama-3.2-3B-Instruct')).toBe(65536);
   });
 
   it('says nothing when the server does not say, or names no such model among several', () => {
@@ -32,6 +33,7 @@ describe('the context window a model server says it serves', () => {
   it('is asked of TabbyAPI\'s loaded model and of everyone else\'s model list', () => {
     expect(servedWindowPath('tabbyapi')).toBe('/model');
     expect(servedWindowPath('vllm')).toBe('/models');
+    expect(servedWindowPath('radiance')).toBe('/models');
     expect(servedWindowPath(undefined)).toBe('/models');
   });
 });

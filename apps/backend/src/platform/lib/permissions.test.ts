@@ -87,6 +87,7 @@ describe('the permissions table', () => {
     const owned: Resource[] = [
       clusterResource({ id: 'c', ownerId: 'someone' }),
       { kind: 'deployment', ownerId: 'someone' },
+      { kind: 'machine', ownerId: 'someone' },
       { kind: 'project', ownerId: 'someone' },
       { kind: 'record', noun: 'conversation', ownerId: 'someone' },
       { kind: 'koala', ownerId: 'someone' },
@@ -111,6 +112,14 @@ describe('the permissions table', () => {
       expect(allowed(operator, action, { kind: 'workflow', owner: 'someone' })).toBe(true);
       expect(authorize(person('other'), action, { kind: 'workflow', owner: 'someone' })).toMatchObject({ allowed: false, status: 404 });
       expect(allowed(someone, action, { kind: 'workflow' })).toBe(false);
+    }
+  });
+
+  it('lets any signed-in person read and refresh model tool parsers, refusing a principal without a person claim', () => {
+    for (const action of ['read', 'refresh'] as const) {
+      expect(allowed(someone, action, { kind: 'model-parsers' })).toBe(true);
+      expect(allowed(operator, action, { kind: 'model-parsers' })).toBe(true);
+      expect(authorize({ kind: 'person', id: 'anon', claims: [] }, action, { kind: 'model-parsers' })).toMatchObject({ allowed: false, status: 403 });
     }
   });
 });

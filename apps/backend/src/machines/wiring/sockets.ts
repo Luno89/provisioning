@@ -126,7 +126,7 @@ export function wireSockets(deps: SocketsWiringDeps): SignedInSockets {
       const reported = reportedCluster(report);
       const clusters = deps.machineClusters;
       if (!reported || !clusters) return;
-      inTurn(() => clusters.reported(device, reported.state, reported.gpus, reported.capacity), 'whether it has its own cluster');
+      inTurn(() => clusters.reported(device, reported.state, reported.gpus, reported.capacity, reported.cacheOwner), 'whether it has its own cluster');
     });
     socket.on('agents:found', (report: unknown) => {
       inTurn(() => deps.machines.recordAgents(device.id, report), 'its agents');

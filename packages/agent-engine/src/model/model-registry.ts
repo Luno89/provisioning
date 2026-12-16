@@ -1,4 +1,4 @@
-export type ModelKind = 'vllm' | 'tabbyapi';
+export type ModelKind = 'vllm' | 'tabbyapi' | 'radiance';
 
 export type ModelSource = 'deployment' | 'endpoint';
 

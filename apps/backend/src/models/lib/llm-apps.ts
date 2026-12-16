@@ -1,4 +1,5 @@
 import { clusterUrl } from '../../infrastructure/lib/cluster-dns.js';
+import { RADIANCE_PROVIDER } from './endpoint-providers.js';
 
 export interface LlmAppSpec {
   readonly appType: string;
@@ -6,8 +7,9 @@ export interface LlmAppSpec {
   readonly serviceSuffix: string;
   readonly port: number;
   readonly apiPath: string;
-  readonly modelField: 'vllmModel' | 'tabbyModel';
-  readonly contextField?: 'vllmMaxModelLen' | 'tabbyMaxSeqLen';
+  readonly modelField: 'vllmModel' | 'tabbyModel' | 'radianceModel';
+  readonly contextField?: 'vllmMaxModelLen' | 'tabbyMaxSeqLen' | 'radianceMaxModelLen';
+  readonly apiKeyField?: 'radianceApiKey';
 }
 
 export const LLM_APPS: readonly LlmAppSpec[] = [
@@ -28,6 +30,16 @@ export const LLM_APPS: readonly LlmAppSpec[] = [
     apiPath: '/v1',
     modelField: 'tabbyModel',
     contextField: 'tabbyMaxSeqLen',
+  },
+  {
+    appType: RADIANCE_PROVIDER.key,
+    label: RADIANCE_PROVIDER.label,
+    serviceSuffix: RADIANCE_PROVIDER.key,
+    port: RADIANCE_PROVIDER.defaultPort,
+    apiPath: '/v1',
+    modelField: 'radianceModel',
+    contextField: 'radianceMaxModelLen',
+    apiKeyField: 'radianceApiKey',
   },
 ];
 

@@ -3,16 +3,18 @@ import type { ModelEndpointMetadata } from '../../platform/index.js';
 import { asStored } from '../../platform/testing/as-stored.js';
 import { collectionIn, copied, MemoryRecords, type Collections } from '../../platform/testing/memory-records.js';
 import type { ModelsStore } from '../store.js';
-import type { ToolCallParser } from '../lib/tool-call-parsers.js';
+import type { CachedModelToolParser, ImageToolParsers } from '../lib/tool-call-parsers.js';
 
 export class MemoryModelsStore implements ModelsStore {
   private readonly endpoints: MemoryRecords<ModelEndpointMetadata>;
   private readonly thinkingProfiles = new Map<string, ModelThinkingProfile>();
-  private readonly parsers: Map<string, ToolCallParser>;
+  private readonly imageParsers: Map<string, ImageToolParsers>;
+  private readonly modelParserCache: Map<string, CachedModelToolParser>;
 
   constructor(collections: Collections = new Map()) {
     this.endpoints = new MemoryRecords(collectionIn<ModelEndpointMetadata>(collections, 'modelEndpoints'));
-    this.parsers = collectionIn<ToolCallParser>(collections, 'toolCallParsers');
+    this.imageParsers = collectionIn<ImageToolParsers>(collections, 'imageToolParsers');
+    this.modelParserCache = collectionIn<CachedModelToolParser>(collections, 'modelToolParserCache');
   }
 
   async ensureIndexes(): Promise<void> {}
@@ -38,15 +40,33 @@ export class MemoryModelsStore implements ModelsStore {
     this.thinkingProfiles.set(profile.modelId, asStored(profile));
   }
 
-  async getToolCallParsers(): Promise<ToolCallParser[]> {
-    return [...this.parsers.values()].sort((a, b) => (a.parser < b.parser ? -1 : a.parser > b.parser ? 1 : 0)).map(copied);
+  async getImageToolParsers(image: string): Promise<ImageToolParsers | undefined> {
+    const found = this.imageParsers.get(image);
+    return found ? copied(found) : undefined;
   }
 
-  async saveToolCallParser(parser: ToolCallParser): Promise<void> {
-    this.parsers.set(parser.parser, asStored(parser));
+  async listImageToolParsers(): Promise<ImageToolParsers[]> {
+    return [...this.imageParsers.values()].sort((a, b) => (a.image < b.image ? -1 : a.image > b.image ? 1 : 0)).map(copied);
   }
 
-  async deleteToolCallParser(parser: string): Promise<void> {
-    this.parsers.delete(parser);
+  async saveImageToolParsers(record: ImageToolParsers): Promise<void> {
+    this.imageParsers.set(record.image, asStored(record));
+  }
+
+  async deleteImageToolParsers(image: string): Promise<void> {
+    this.imageParsers.delete(image);
+  }
+
+  async getCachedModelToolParser(id: string): Promise<CachedModelToolParser | undefined> {
+    const found = this.modelParserCache.get(id);
+    return found ? copied(found) : undefined;
+  }
+
+  async saveCachedModelToolParser(entry: CachedModelToolParser): Promise<void> {
+    this.modelParserCache.set(entry.id, asStored(entry));
+  }
+
+  async deleteCachedModelToolParser(id: string): Promise<void> {
+    this.modelParserCache.delete(id);
   }
 }

@@ -393,7 +393,7 @@ describe('changing an app\'s config', () => {
 
 describe('deciding a vLLM app\'s tool calling for a deploy', () => {
   it('asks the tool call parsers it was given, and says plainly when it was given none', async () => {
-    const toolCalling = mock<Pick<ToolCallParsers, 'decide'>>();
+    const toolCalling = mock<Pick<ToolCallParsers, 'decide' | 'pick'>>();
     toolCalling.decide.mockResolvedValue({ enabled: true, parser: 'hermes' } as never);
     const given = new TemporalBridge(memoryDatabase(), testDataDir(), undefined, KEY, undefined, { toolCalling });
     const app = { vllmModel: 'Qwen/Qwen2.5-0.5B-Instruct' } as never;
@@ -751,7 +751,7 @@ describe('the work the bridge starts on an app\'s cluster is handed how to reach
   const DESK = { clusterId: 'machine-desk', kind: 'machine' as const, kubeconfig: 'apiVersion: v1' };
   const app = { id: 'shop', name: 'shop', namespace: 'shop-1a2b3c', clusterId: 'machine-desk', strategy: 'native', appType: 'wordpress', ownerId: 'u1', status: 'running', deploymentId: 'shop1a2b' } as DeploymentMetadata;
 
-  function starting() {
+  function starting(io?: SocketServer) {
     const access = mock<ClusterAccess>();
     access.reach.mockResolvedValue(DESK);
     access.handOver.mockResolvedValue({ clusterId: 'machine-desk', machine: { deviceId: 'desk' } });
@@ -759,7 +759,7 @@ describe('the work the bridge starts on an app\'s cluster is handed how to reach
     Object.assign(clusterService, { access });
     clusterService.isKoalasCluster.calledWith('machine-desk').mockReturnValue(true);
     clusterService.ownCluster.mockResolvedValue({ id: 'machine-desk', name: 'desk', machineId: 'desk', status: 'healthy', ownerId: 'u1' } as never);
-    const made = bridge({ clusterService });
+    const made = bridge({ clusterService, ...(io ? { io } : {}) });
     made.workflow.start.mockResolvedValue(mock<Awaited<ReturnType<WorkflowClient['start']>>>());
     return { ...made, access };
   }
@@ -771,6 +771,51 @@ describe('the work the bridge starts on an app\'s cluster is handed how to reach
     expect(access.handOver).toHaveBeenCalledWith('machine-desk');
     expect(startedWith(workflow)?.args[0]).toMatchObject({ clusterId: 'machine-desk', machine: { deviceId: 'desk', leaving: 'shop' } });
     expect(startedWith(workflow)?.args[0]).not.toHaveProperty('kubeconfigPath');
+  });
+
+  it('removes a model-server app\'s cached model on destroy completion only when removeModel was requested, telling the owner what happened', async () => {
+    const emitted: Array<{ room: string; event: string; payload: unknown }> = [];
+    const io = {
+      to: (room: string) => ({ emit: (event: string, payload: unknown) => { emitted.push({ room, event, payload }); return true; } }),
+      emit: () => true,
+    } as never;
+    const { db, ready, workflow } = starting(io);
+    const bridge = ready();
+    const removedApps: string[] = [];
+    bridge.onRemoveAppModel = vi.fn(async (dep: DeploymentMetadata) => {
+      removedApps.push(dep.id);
+      return dep.id === 'qwen-err'
+        ? { removed: false as const, error: 'Desk is not connected' }
+        : { removed: true as const };
+    });
+
+    let finish: (() => void) | undefined;
+    workflow.getHandle.mockImplementation((() => ({
+      result: () => new Promise<void>((resolve) => { finish = resolve; }),
+      describe: vi.fn(async () => ({ status: { name: 'COMPLETED' } })),
+    })) as never);
+
+    const modelApp = { ...app, id: 'qwen-rm', name: 'qwen-rm', ownerId: 'u1', appType: 'vllm', vllmModel: 'acme/tiny' };
+    await db.infrastructure.saveDeploymentInfo(modelApp);
+    await bridge.destroyApp('qwen-rm', { removeModel: true });
+    expect((await db.infrastructure.getDeployments())[0]?.followedFor).toMatchObject({ action: 'app-destroy', removeModel: true });
+
+    await bridge.startActiveWorkflowRecovery();
+    finish?.();
+    await vi.waitFor(() => expect(removedApps).toEqual(['qwen-rm']));
+    await vi.waitFor(() => expect(emitted.some((e) => e.event === 'resource-destroyed' && (e.payload as { id?: string }).id === 'qwen-rm')).toBe(true));
+    expect(emitted.find((e) => e.event === 'resource-destroyed')?.payload).toMatchObject({ id: 'qwen-rm', modelRemoved: true });
+
+    const errApp = { ...app, id: 'qwen-err', name: 'qwen-err', ownerId: 'u1', appType: 'vllm', vllmModel: 'acme/tiny' };
+    await db.infrastructure.saveDeploymentInfo(errApp);
+    await bridge.destroyApp('qwen-err', { removeModel: true });
+    await bridge.startActiveWorkflowRecovery();
+    finish?.();
+    await vi.waitFor(() => expect(emitted.some((e) => e.event === 'resource-destroyed' && (e.payload as { id?: string }).id === 'qwen-err')).toBe(true));
+    expect(emitted.find((e) => e.event === 'resource-destroyed' && (e.payload as { id?: string }).id === 'qwen-err')?.payload).toMatchObject({
+      id: 'qwen-err',
+      modelError: 'Desk is not connected',
+    });
   });
 
   it('destroys an app still deploying by cancelling its deploy, waiting for it to end, then destroying it as any app is', async () => {

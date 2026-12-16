@@ -23,13 +23,16 @@ describe('a deploy request read from what was sent', () => {
 
 describe('a model server\'s request', () => {
   it('takes its GPUs, vendor, token and image only in their own fields, refusing another app\'s image and database fields', () => {
-    for (const appType of ['vllm', 'tabbyapi']) {
+    for (const appType of ['vllm', 'tabbyapi', 'radiance']) {
       for (const field of ['odooRepo', 'odooTag', 'pgRepo', 'pgTag', 'dbRepo', 'dbTag']) {
         expect(() => deployRequestOf({ appType, [field]: 'hf_secret' })).toThrow(new RegExp(`a model server takes no ${field}`));
       }
     }
     expect(deployRequestOf({ appType: 'vllm', vllmGpuCount: 1, vllmGpuVendor: 'amd', vllmHfToken: 'hf_secret' }))
       .toEqual({ appType: 'vllm', vllmGpuCount: 1, vllmGpuVendor: 'amd', vllmHfToken: 'hf_secret' });
+    expect(deployRequestOf({ appType: 'radiance', radianceModel: 'Qwen/Qwen3-32B-AWQ', radianceGpuCount: '2', radianceMaxModelLen: '32768', radianceKvCacheDtype: 'i8', radianceMaxNumSeqs: '8' }))
+      .toEqual({ appType: 'radiance', radianceModel: 'Qwen/Qwen3-32B-AWQ', radianceGpuCount: 2, radianceMaxModelLen: 32768, radianceKvCacheDtype: 'i8', radianceMaxNumSeqs: 8 });
+    expect(() => deployRequestOf({ appType: 'radiance', radianceKvCacheDtype: 'fp8' })).toThrow(/radianceKvCacheDtype should be one of bf16, i8/);
     expect(deployRequestOf({ appType: 'wordpress', odooTag: '6.7-apache', pgTag: '11.4' })).toEqual({ appType: 'wordpress', odooTag: '6.7-apache', pgTag: '11.4' });
   });
 });

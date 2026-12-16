@@ -42,6 +42,25 @@ export type EndpointProvider = HostedProvider | SelfHostedProvider | CustomProvi
 
 const apiKey = (placeholder: string): ProviderField => ({ key: 'apiKey', label: 'API Key', kind: 'secret', placeholder, optional: false });
 
+export const RADIANCE_PROVIDER: SelfHostedProvider = {
+  kind: 'self-hosted',
+  key: 'radiance',
+  label: 'Radiance',
+  defaultPort: 8000,
+  keyName: 'RADIANCE_API_KEY',
+  docsUrl: 'https://codeberg.org/StillDeadcode/radiance',
+  icon: '✺',
+  color: '#E8590C',
+  connectsWithAccount: false,
+  fields: [
+    { key: 'machineId', label: 'Machine', kind: 'machine', placeholder: 'Type an address instead', optional: true },
+    { key: 'port', label: 'Port', kind: 'port', placeholder: '8000', optional: true },
+    { key: 'baseUrl', label: 'Address', kind: 'text', placeholder: 'http://100.64.0.7:8000', optional: true },
+    { key: 'apiKey', label: 'API Key (RADIANCE_API_KEY)', kind: 'secret', placeholder: 'the key Radiance was started with', optional: true },
+  ],
+  needs: 'its address and its key',
+};
+
 export const ENDPOINT_PROVIDERS: readonly EndpointProvider[] = [
   {
     kind: 'hosted',
@@ -95,24 +114,7 @@ export const ENDPOINT_PROVIDERS: readonly EndpointProvider[] = [
     fields: [apiKey('xxxxxxxx')],
     needs: 'an API key',
   },
-  {
-    kind: 'self-hosted',
-    key: 'radiance',
-    label: 'Radiance',
-    defaultPort: 8000,
-    keyName: 'RADIANCE_API_KEY',
-    docsUrl: 'https://codeberg.org/StillDeadcode/radiance',
-    icon: '✺',
-    color: '#E8590C',
-    connectsWithAccount: false,
-    fields: [
-      { key: 'machineId', label: 'Machine', kind: 'machine', placeholder: 'Type an address instead', optional: true },
-      { key: 'port', label: 'Port', kind: 'port', placeholder: '8000', optional: true },
-      { key: 'baseUrl', label: 'Address', kind: 'text', placeholder: 'http://100.64.0.7:8000', optional: true },
-      { key: 'apiKey', label: 'API Key (RADIANCE_API_KEY)', kind: 'secret', placeholder: 'the key Radiance was started with', optional: true },
-    ],
-    needs: 'its address and its key',
-  },
+  RADIANCE_PROVIDER,
   {
     kind: 'custom',
     key: 'custom',

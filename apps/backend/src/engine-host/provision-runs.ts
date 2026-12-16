@@ -52,7 +52,7 @@ export function engineProvisionRuns(deps: {
     async ended(workflowId, signal) {
       await deps.connected();
       const client = reached();
-      return client.withAbortSignal(signal, async () => endedWhy(await closedWith(client.getHandle(workflowId))));
+      return client.withAbortSignal(signal, async () => endedWhy(await closedWith(client.getHandle(workflowId), signal)));
     },
   };
 }

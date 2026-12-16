@@ -2,6 +2,7 @@ import { sanitizeNamespace } from '../../models/lib/model-registry.js';
 import { cacheFolderProblem } from '../../models/lib/tabby-cache-path.js';
 import { listAt, textAt } from '../../platform/lib/json-shapes.js';
 import { CLI_CEILING } from '../../platform/lib/activity-liveness.js';
+import { unnamedModelRefusal } from './deploy-request.js';
 
 const NAMESPACE_MAX = 63;
 
@@ -45,8 +46,10 @@ export function deployRequestFrom(body: unknown): { request: Record<string, unkn
   if (typeof request.appType === 'string' && MADE_BY_KOALA_APP_TYPES.has(request.appType)) {
     return { problem: `a ${request.appType} app is made by Koala from its project, never deployed by hand` };
   }
-  const cache = cacheFolderProblem(request.tabbyCachePvc) ?? cacheFolderProblem(request.vllmCachePvc);
+  const cache = cacheFolderProblem(request.tabbyCachePvc) ?? cacheFolderProblem(request.vllmCachePvc) ?? cacheFolderProblem(request.radianceCachePvc);
   if (cache) return { problem: cache };
+  const model = unnamedModelRefusal(request.appType, request);
+  if (model) return { problem: model };
   return { request };
 }
 

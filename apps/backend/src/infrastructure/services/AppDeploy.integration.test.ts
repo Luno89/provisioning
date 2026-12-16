@@ -10,15 +10,15 @@ import { startHuggingFaceStandIn, type HuggingFaceStandIn } from '../../models/t
 import { savedHuggingFaceTokenOf } from './hugging-face-token.js';
 import { http, interceptHttp, passthrough } from '@koala/engine-core/testing/http';
 import { huggingFaceServing, LLAMA_3_2_3B_INSTRUCT, QWEN3_8_27B_MXFP4, servedAs } from '../testing/hugging-face-models.js';
-import { TABBYAPI_DEFAULT_MODEL } from '../lib/app-env.js';
 
 const KEY = 'test-key-that-is-at-least-32-characters-long';
+const TABBY_MODEL = 'turboderp/Qwen3.6-27B-exl3';
 
 const huggingFace = interceptHttp();
 beforeEach(() => {
   huggingFace.use(...huggingFaceServing(
     LLAMA_3_2_3B_INSTRUCT,
-    servedAs(QWEN3_8_27B_MXFP4, TABBYAPI_DEFAULT_MODEL),
+    servedAs(QWEN3_8_27B_MXFP4, TABBY_MODEL),
     servedAs(LLAMA_3_2_3B_INSTRUCT, 'Qwen/Qwen3-8B'),
     servedAs(LLAMA_3_2_3B_INSTRUCT, 'someone/their-own-model'),
   ), http.all(/^http:\/\/127\.0\.0\.1:\d+\//, () => passthrough()));
@@ -112,12 +112,12 @@ describe('a model\'s Hugging Face token', () => {
     const { deps: d, started } = await deps();
     await d.db.accounts.saveUser({ id: 'ann', email: 'ann@example.com', twoFactorEnabled: false, emailVerified: true, createdAt: 'x', credentials: { huggingface: { hfToken: encryptValue('hf_saved', d.masterKey) } } });
     await d.db.accounts.saveUser({ id: 'bob', email: 'bob@example.com', twoFactorEnabled: false, emailVerified: true, createdAt: 'x' });
-    await startAppDeploy(d, { name: 'given', clusterId: 'c1', appType: 'vllm', vllmGpuCount: 1, vllmHfToken: 'hf_given' }, 'ann');
-    await startAppDeploy(d, { name: 'saved', clusterId: 'c1', appType: 'tabbyapi', tabbyGpuCount: 1 }, 'ann');
-    await startAppDeploy(d, { name: 'none', clusterId: 'c1', appType: 'vllm', vllmGpuCount: 1 }, 'bob');
+    await startAppDeploy(d, { name: 'given', clusterId: 'c1', appType: 'vllm', vllmGpuCount: 1, vllmModel: LLAMA_3_2_3B_INSTRUCT.repo, vllmHfToken: 'hf_given' }, 'ann');
+    await startAppDeploy(d, { name: 'saved', clusterId: 'c1', appType: 'tabbyapi', tabbyGpuCount: 1, tabbyModel: TABBY_MODEL }, 'ann');
+    await startAppDeploy(d, { name: 'none', clusterId: 'c1', appType: 'vllm', vllmGpuCount: 1, vllmModel: LLAMA_3_2_3B_INSTRUCT.repo }, 'bob');
 
     expect(started.map((run) => [run.args.vllmHfToken, run.args.tabbyHfToken])).toEqual([['hf_given', undefined], [undefined, 'hf_saved'], [undefined, undefined]]);
-    expect(hf.asked.filter((ask) => ask.path.startsWith('/meta-llama/')).map((ask) => ask.token)).toEqual(['hf_given', undefined]);
+    expect([...new Set(hf.asked.filter((ask) => ask.path.startsWith('/meta-llama/')).map((ask) => ask.token))]).toEqual(['hf_given', undefined]);
     const stored = Object.fromEntries((await d.db.infrastructure.getDeployments()).map((dep) => [dep.name, [dep.vllmHfToken, dep.tabbyHfToken]]));
     expect(stored).toEqual({ given: ['hf_given', undefined], saved: [undefined, 'hf_saved'], none: [undefined, undefined] });
   });
@@ -151,7 +151,7 @@ describe('a deploy asking for GPUs, decided by what the machine reported', () =>
 
   it('takes one GPU on the machine, recording the vendor it reported', async () => {
     const { deps: d, started } = await onDesk();
-    await startAppDeploy(d, { name: 'small', clusterId: DESK.id, appType: 'vllm', vllmGpuCount: 1 }, 'ann');
+    await startAppDeploy(d, { name: 'small', clusterId: DESK.id, appType: 'vllm', vllmGpuCount: 1, vllmModel: LLAMA_3_2_3B_INSTRUCT.repo }, 'ann');
     expect(started.map((run) => [run.args.vllmGpuCount, run.args.vllmGpuVendor, run.args.gpuResource])).toEqual([[1, 'nvidia', 'nvidia.com/gpu']]);
   });
 

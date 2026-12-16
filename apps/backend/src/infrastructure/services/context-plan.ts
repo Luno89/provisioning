@@ -2,6 +2,7 @@ import { DependencyDownError, failureOf, type ClusterMetadata, type DeploymentMe
 import { CapacityError } from '../lib/cluster-capacity.js';
 import { contextAskRefusal, largestContext, modelShapeOf, VLLM_GPU_MEMORY_UTILIZATION, type ContextFit, type GpuShare, type ServerSettings } from '../lib/context-fit.js';
 import { getHfModelConfig, getHfWeightBytes } from '../lib/huggingface.js';
+import { radianceFormatRefusal } from '../lib/radiance-formats.js';
 
 const MiB = 1024 ** 2;
 
@@ -12,7 +13,7 @@ interface ModelAsk {
   gpuCount: number;
   settings: ServerSettings;
   asked: number | undefined;
-  field: 'vllmMaxModelLen' | 'tabbyMaxSeqLen';
+  field: 'vllmMaxModelLen' | 'tabbyMaxSeqLen' | 'radianceMaxModelLen';
 }
 
 function modelAskOf(dep: DeploymentMetadata): ModelAsk | undefined {
@@ -29,6 +30,14 @@ function modelAskOf(dep: DeploymentMetadata): ModelAsk | undefined {
       model: dep.tabbyModel, revision: dep.tabbyRevision, token: dep.tabbyHfToken, gpuCount: Number(dep.tabbyGpuCount),
       settings: { server: 'tabbyapi', cacheMode: dep.tabbyCacheMode },
       asked: dep.tabbyMaxSeqLen, field: 'tabbyMaxSeqLen',
+    };
+  }
+  if (dep.appType === 'radiance' && dep.radianceModel) {
+    if (!dep.radianceKvCacheDtype) throw new CapacityError(`${dep.name} has no KV cache type recorded, so its context cannot be planned: say bf16 or i8`);
+    return {
+      model: dep.radianceModel, revision: undefined, token: dep.radianceHfToken, gpuCount: Number(dep.radianceGpuCount),
+      settings: { server: 'radiance', kvCacheDtype: dep.radianceKvCacheDtype },
+      asked: dep.radianceMaxModelLen, field: 'radianceMaxModelLen',
     };
   }
   return undefined;
@@ -57,6 +66,8 @@ export async function contextFitOf(dep: DeploymentMetadata, cluster: Pick<Cluste
     getHfWeightBytes(ask.model, ask.revision, ask.token),
     getHfModelConfig(ask.model, ask.revision, ask.token),
   ]));
+  const refused = ask.settings.server === 'radiance' ? radianceFormatRefusal(ask.model, config) : undefined;
+  if (refused) return { fits: false, reason: refused };
   const shape = modelShapeOf(config);
   if ('problem' in shape) throw new CapacityError(`Koala cannot plan ${ask.model}'s context: ${shape.problem}.`);
   return largestContext({ gpus: gpuShareOf(cluster, resource, ask.gpuCount), weightBytes, shape, settings: ask.settings });

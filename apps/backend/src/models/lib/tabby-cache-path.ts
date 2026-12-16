@@ -16,3 +16,5 @@ const hostPath = (folder: string | undefined, fallback: string): string => {
 export const resolveTabbyCacheHostPath = (cachePvc?: string): string => hostPath(cachePvc, 'tabbyapi-model-cache');
 
 export const resolveVllmCacheHostPath = (cachePvc?: string): string => hostPath(cachePvc, 'vllm-model-cache');
+
+export const resolveRadianceCacheHostPath = (cachePvc?: string): string => hostPath(cachePvc, 'radiance-model-cache');

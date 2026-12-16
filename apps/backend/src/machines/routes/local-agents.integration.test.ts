@@ -1,5 +1,10 @@
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { describe, it, expect, afterAll } from 'vitest';
 import type { Socket } from 'socket.io';
+import { MACHINE_MODELS_LIST, MACHINE_MODELS_REMOVE } from '@koala/engine-core/downloaded-models';
+import { listCachedModels, removeCachedModel } from '../../../../local-agent/src/model-cache.js';
 import { localAgentsRouter } from './local-agents.js';
 import { machinesRouter } from './machines.js';
 import { mountRouter, type Harness, TEST_USER } from '../../platform/routes/test-harness.js';
@@ -23,6 +28,7 @@ const machinesOf = (db: Database, mesh = 'https://mesh.koala.test', now?: () => 
     store: db.machines,
     devices: { status: localAgentStatus, tell: tellDevice, ask: askDevice, drop: dropDevice },
     projects: new ProjectRepoService(db, {} as GiteaService, DATA_KEY, undefined, { refusals: unexpectedRefusals }),
+    deployments: () => db.infrastructure.getDeployments(),
     accounts: { createJoinCode: (ownerId) => made.createJoinCode(ownerId), remove: (ownerId, id) => made.remove(ownerId, id) },
   });
   const made: MachineAccounts = new MachineAccounts({
@@ -69,7 +75,14 @@ const connect = (id: string, answers: Record<string, unknown> = {}): FakeDevice 
     off: () => socket,
     emit: (event: string, payload: unknown, ack?: (answer: unknown) => void) => {
       emitted.push({ event, payload });
-      if (ack) ack(answers[event]);
+      const responder = answers[event];
+      if (ack) {
+        if (typeof responder === 'function') {
+          void Promise.resolve((responder as (arg: unknown) => unknown)(payload)).then(ack);
+        } else {
+          ack(responder);
+        }
+      }
       return true;
     },
   } as unknown as Socket;
@@ -237,6 +250,61 @@ describe('a machine\'s agents on My Machines', () => {
     expect(projects).not.toContain('proj-of-gone');
     expect(projects).toContain('proj-kept');
     expect((await harness.db.projects.getTrees()).find((tree) => tree.id === 'tree-on-gone')?.projectIds).toEqual(['proj-kept']);
+  });
+
+  it('lists downloaded models on a machine with app usage and removes unused ones from disk while refusing models still in use', async () => {
+    const cacheRoot = await mkdtemp(path.join(tmpdir(), 'koala-local-agents-models-'));
+    try {
+      const usedDir = path.join(cacheRoot, 'vllm-model-cache', 'acme-tiny');
+      const spareDir = path.join(cacheRoot, 'vllm-model-cache', 'acme-spare');
+      await mkdir(usedDir, { recursive: true });
+      await mkdir(spareDir, { recursive: true });
+      await writeFile(path.join(usedDir, 'weights.bin'), Buffer.alloc(400));
+      await writeFile(`${usedDir}.complete`, '');
+      await writeFile(path.join(spareDir, 'weights.bin'), Buffer.alloc(200));
+
+      await harness.db.machines.saveLocalAgentDevice({
+        id: 'dev-models', ownerId: TEST_USER.id, name: 'Rig', rootDir: '/x', createdAt: '2026-01-01T00:00:00Z',
+      });
+      await harness.db.infrastructure.saveDeployment({
+        id: 'dep-vllm', name: 'qwen', clusterId: 'machine-dev-models', ownerId: TEST_USER.id,
+        strategy: 'native', status: 'running', appType: 'vllm', vllmModel: 'acme/tiny',
+      });
+
+      expect((await fetch(harness.url('/api/mesh/local-agents/dev-models/models'))).status).toBe(409);
+
+      const device = connect('dev-models', {
+        [MACHINE_MODELS_LIST]: (payload: { extraCaches?: string[] }) => listCachedModels(cacheRoot, payload?.extraCaches ?? []),
+        [MACHINE_MODELS_REMOVE]: (payload: { cache?: unknown; folder?: unknown }) => removeCachedModel(cacheRoot, payload?.cache, payload?.folder),
+      });
+      try {
+        const listed = await fetch(harness.url('/api/mesh/local-agents/dev-models/models'));
+        expect(listed.status).toBe(200);
+        expect(await listed.json()).toMatchObject({
+          totalBytes: 600,
+          models: [
+            { cache: 'vllm-model-cache', folder: 'acme-tiny', sizeBytes: 400, complete: true, usedBy: [{ id: 'dep-vllm', name: 'qwen', appType: 'vllm', model: 'acme/tiny' }] },
+            { cache: 'vllm-model-cache', folder: 'acme-spare', sizeBytes: 200, complete: false, usedBy: [] },
+          ],
+        });
+
+        const refused = await fetch(harness.url('/api/mesh/local-agents/dev-models/models/vllm-model-cache/acme-tiny'), { method: 'DELETE' });
+        expect(refused.status).toBe(409);
+        expect((await refused.json() as { error: string }).error).toContain('still used by qwen');
+
+        const removed = await fetch(harness.url('/api/mesh/local-agents/dev-models/models/vllm-model-cache/acme-spare'), { method: 'DELETE' });
+        expect(removed.status).toBe(200);
+        expect(await removed.json()).toEqual({ removed: true });
+
+        const after = await (await fetch(harness.url('/api/mesh/local-agents/dev-models/models'))).json() as { totalBytes: number; models: Array<{ folder: string }> };
+        expect(after.totalBytes).toBe(400);
+        expect(after.models.map((m) => m.folder)).toEqual(['acme-tiny']);
+      } finally {
+        unregisterDevice('dev-models', device.socket);
+      }
+    } finally {
+      await rm(cacheRoot, { recursive: true, force: true });
+    }
   });
 });
 

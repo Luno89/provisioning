@@ -1244,4 +1244,61 @@ export const DECISIONS: Decision[] = [
     ],
     reading: 'TabbyAPI has no startup or liveness probe, as vLLM has none: neither kills a slow first start. Only its readiness probe stays, which gates traffic. Koala watches its start through the one model-server watch: the phase read from TabbyAPI\'s own log lines, a crash judged from the error line it ends with, and a server that crashes the same way in the same phase twice judged never to start and scaled to zero, saying why.',
   },
+  {
+    id: 'no-blank-model',
+    subject: 'A model server deployed with no model named',
+    terms: ['blank model', 'default model'],
+    words: [
+      { at: '2026-12-16T14:02', answering: 'Should the vLLM wizard refuse to deploy without a model, instead of deploying Llama-3.2-3B by default?', text: 'yeah refuse a blank model' },
+    ],
+    reading: 'vLLM and TabbyAPI deploy only the model the person or agent named. A deploy, its plan, a deploy proposal, or a settings change that leaves a model server with no model is refused saying to name it, and the wizard goes no further than the model step until one is named. Koala picks no model of its own anywhere on the way: not in the deploy, not in its settings defaults, not in the stack that runs it.',
+  },
+  {
+    id: 'radiance-pod-unconfined',
+    subject: 'What Radiance\'s pod may do that other apps\' pods may not',
+    terms: ['seccomp', 'memlock', 'Radiance'],
+    words: [
+      { at: '2026-12-16T14:11', answering: '1: Radiance alone runs with seccomp unconfined and unlimited memlock, as its own docs and compose file set them, since the default seccomp profile blocks its startup', text: '1 - sounds ok' },
+    ],
+    reading: 'Radiance\'s pod runs with seccomp unconfined and unlimited locked memory, as its own compose file sets them. Only Radiance\'s pods get that, and its page says so.',
+  },
+  {
+    id: 'radiance-downloads-first',
+    subject: 'How Radiance gets its model',
+    terms: ['download the model before hand', 'load-timeout'],
+    words: [
+      { at: '2026-12-16T14:11', answering: '2: does Koala download Radiance\'s model first, with its own progress, or does Radiance fetch it itself?', text: '2 - we need to do the same download the model before hand that we\'re doing for the others' },
+    ],
+    reading: 'Koala downloads a Radiance model into the machine\'s model cache first, with the same download and progress as vLLM and TabbyAPI, and Radiance loads it from disk. Radiance\'s own load timeout is a deadline, so Koala sets it to the most Radiance accepts, and only Koala\'s start watch judges whether a start will ever finish.',
+  },
+  {
+    id: 'radiance-load-progress-read',
+    subject: 'How Koala knows how far Radiance has loaded its model',
+    terms: ['load_progress', 'only way'],
+    words: [
+      { at: '2026-12-16T14:11', answering: '3: Radiance reports how far it has loaded a model only over HTTP, so Koala would read it while the model loads and show it in the start panel', text: '3 - yeah if thats the only way' },
+    ],
+    reading: 'While a Radiance model loads, Koala reads Radiance\'s own load progress over HTTP and shows it in the start panel. It is read only while the model loads, beside the start watch\'s own checks, and stops at ready or at a start that will never finish. A log line or a stream Radiance offered would be followed instead.',
+  },
+  {
+    id: 'radiance-pinned',
+    subject: 'Which Radiance Koala runs',
+    terms: ['there has to be versions', 'stilldeadcode/radiance'],
+    words: [
+      { at: '2026-12-16T14:11', answering: '4: Radiance publishes only a latest image, so which one does Koala pin?', text: '4 - there has to be versions there\'s no way, you should look again' },
+    ],
+    reading: 'Koala runs the Radiance release it pins, by version and digest, in the pins file alone, as it pins vLLM\'s images.',
+  },
+  {
+    id: 'dynamic-tool-parsers',
+    subject: 'How Koala knows a server image\'s tool parsers and picks one for a model',
+    terms: ['tool parser', 'cache it once we find it', 'trigger a scan', 'nightly job'],
+    words: [
+      { at: '2026-12-15T17:32', text: 'it looks like the tool parser is hardcoded? we need to pull that list from somewhere and try to figure out how to let it know, this applies to the koala tools too so that the agent can provision it correctly, so if it doesn\'t have it already a model search and then we need to return all the values and dynamically figure out the best way to deploy the model on the particular machine' },
+      { at: '2026-12-16T14:24', text: 'once the user picks a model in the picker we can just go out and look but cache it once we find it' },
+      { at: '2026-12-16T14:24', text: 'some way for the user to trigger a scan of a specific one' },
+      { at: '2026-12-16T14:25', text: 'once they publish an image they aren\'t going to change the parser, so maybe the nightly job isn\'t needed at all' },
+    ],
+    reading: 'A server image\'s supported tool parsers are recorded per pinned image digest in dependencies.pins.json and cached in Mongo per image reference/digest (with custom images probed once and cached), never read from an unversioned static file. When a model is picked in the wizard or planned by Koala\'s agent tools, Koala checks its per-model revision cache in Mongo first and otherwise looks up the model\'s Hugging Face card and chat template in one pass: the card\'s explicit parser declaration wins (validated against that image\'s parser list, refusing unsupported parsers plainly), then Koala\'s chat template rules (scoped to that image\'s parsers), then asking the person explicitly with the image\'s valid parser list. Koala says which source decided, offers "Look again" to refresh one model on demand, and runs no nightly scan job.',
+  },
 ];

@@ -7,6 +7,7 @@ import { MACHINE_CLUSTER_CHANGED } from '@koala/engine-core/machine-join';
 import { clusterOnConnect, K3S_MARKER, type MachineHost } from '../../../../local-agent/src/machine-cluster.js';
 import { machineCapacity } from '../../../../local-agent/src/machine-capacity.js';
 import { machineGpus, NVIDIA_CDI_HOOK, NVIDIA_RUNTIME } from '../../../../local-agent/src/machine-gpus.js';
+import { machineCacheOwner } from '../../../../local-agent/src/model-cache.js';
 import { emptiedEachTime } from '../../platform/lib/test-database.js';
 import type { MongoDB } from '../../platform/lib/mongo-db.js';
 import { machineSignInKey } from '../../instances/testing/registration-code.js';
@@ -41,7 +42,7 @@ async function reports(host: MachineHost, withGpus = false): Promise<ClientSocke
     return socket;
   }
   const gpus = await machineGpus(host);
-  socket.emit('machine:cluster', { state, ...gpus, capacity: machineCapacity({ cpus: () => 16, totalMemory: () => 64 * 1024 ** 3 }) });
+  socket.emit('machine:cluster', { state, ...gpus, capacity: machineCapacity({ cpus: () => 16, totalMemory: () => 64 * 1024 ** 3 }), cacheOwner: machineCacheOwner({ getuid: () => 1000, getgid: () => 1001 }) });
   return socket;
 }
 
@@ -97,6 +98,7 @@ describe('a machine telling Koala about its own cluster', () => {
     const reported = await until(async () => ((await desk())?.gpus ? desk() : undefined));
     expect(reported).toMatchObject({ gpus: [{ vendor: 'nvidia', model: 'NVIDIA GeForce RTX 3090', memoryMiB: 24576, count: 2, runtime: true }], gpuProblems: [] });
     expect(reported?.capacity).toEqual({ cpuCores: 16, ramGb: 64, gpuCount: 2, gpuVendor: 'nvidia' });
+    expect(reported?.cacheOwner).toEqual({ uid: 1000, gid: 1001 });
   });
 
   it('a machine with an NVIDIA card whose driver is not installed shows it so on My Machines, read by the agent\'s own reader', async () => {

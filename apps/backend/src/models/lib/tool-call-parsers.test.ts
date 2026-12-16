@@ -1,10 +1,12 @@
-import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { parserFor, parserProblem, seedChanges, toolCallParsersFrom, type ToolCallParser } from './tool-call-parsers.js';
+import { VLLM_IMAGE, VLLM_PINNED_TOOL_PARSERS } from '../../infrastructure/lib/model-images.js';
+import {
+  parserFor, parserProblem, parserProblemForImage, resolveToolCallParser, sourceLabelOf, type ToolCallParser,
+} from './tool-call-parsers.js';
+import { parsersForImageNames } from './tool-call-parser-rules.js';
 import { chatTemplateFixture } from '../testing/chat-templates.js';
 
-const SEED = JSON.parse(readFileSync(new URL('../../../assets/tool-call-parsers.json', import.meta.url), 'utf8')) as unknown;
-const shipped = toolCallParsersFrom(SEED);
+const shipped = parsersForImageNames(VLLM_PINNED_TOOL_PARSERS);
 
 const VLLM_V0_32_0_PARSERS = [
   'dots', 'deepseek_v3', 'deepseek_v31', 'deepseek_v32', 'deepseek_v4', 'deepseek_v41', 'cohere_command3', 'cohere_command4', 'ernie45',
@@ -54,8 +56,8 @@ const FROM_TEMPLATES: [string, string][] = [
   ['stepfun-ai/step3', 'step3'],
 ];
 
-describe('the tool call parsers Koala ships', () => {
-  it('are every parser vLLM v0.32.0 registers, each once, with a label', () => {
+describe('the pinned vLLM image\'s tool call parsers', () => {
+  it('are every parser pinned for vLLM v0.32.0, each once, with a label', () => {
     expect(shipped.map((entry) => entry.parser).sort()).toEqual([...VLLM_V0_32_0_PARSERS].sort());
     expect(shipped.every((entry) => entry.label.length > 0 && entry.shipped)).toBe(true);
   });
@@ -120,33 +122,112 @@ describe('choosing a parser from a chat template', () => {
   });
 });
 
+describe('resolving a model\'s parser in order: card, then chat template, then ask', () => {
+  const base = {
+    model: 'org/model',
+    appType: 'vllm' as const,
+    image: VLLM_IMAGE,
+    imageParsers: ['hermes', 'mistral', 'qwen3_coder'],
+    hfRevision: 'abc123',
+    checkedAt: '2026-12-16T15:00:00.000Z',
+    cached: false,
+  };
+
+  it('prefers the model\'s Hugging Face card over its chat template when the image supports that parser', () => {
+    const result = resolveToolCallParser({
+      ...base,
+      card: 'vllm serve org/model --enable-auto-tool-choice --tool-call-parser qwen3_coder',
+      chat: { template: chatTemplateFixture('Qwen/Qwen3-8B') },
+    });
+    expect(result).toMatchObject({
+      parser: 'qwen3_coder',
+      source: 'card',
+      sourceLabel: 'from the model\'s card',
+      image: VLLM_IMAGE,
+      hfRevision: 'abc123',
+      checkedAt: '2026-12-16T15:00:00.000Z',
+      cached: false,
+    });
+  });
+
+  it('reports clearly when the model card names a parser the chosen image lacks, without silently accepting or overriding it', () => {
+    const result = resolveToolCallParser({
+      ...base,
+      image: 'vllm/vllm-openai:v0.8.0',
+      imageParsers: ['hermes', 'mistral'],
+      card: 'Run with --tool-call-parser gemma4',
+      chat: { template: chatTemplateFixture('Qwen/Qwen3-8B') },
+    });
+    expect(result).toMatchObject({
+      source: 'ask',
+      unsupportedFromCard: ['gemma4'],
+      image: 'vllm/vllm-openai:v0.8.0',
+    });
+    expect('problem' in result && result.problem).toContain('gemma4');
+    expect('problem' in result && result.problem).toContain('vllm/vllm-openai:v0.8.0');
+    expect(result.availableParsers.map((entry) => entry.parser)).toEqual(['hermes', 'mistral']);
+  });
+
+  it('asks the person when the card names more than one supported parser', () => {
+    const result = resolveToolCallParser({
+      ...base,
+      card: 'Use --tool-call-parser hermes or --tool-call-parser mistral',
+      chat: { none: true },
+    });
+    expect(result).toMatchObject({ source: 'ask' });
+    expect('problem' in result && result.problem).toContain('hermes, mistral');
+  });
+
+  it('falls through to chat template rules scoped to the image when the card names no parser', () => {
+    const result = resolveToolCallParser({
+      ...base,
+      card: '# Model Card\nNo parser flag here.',
+      chat: { template: chatTemplateFixture('Qwen/Qwen3-8B') },
+    });
+    expect(result).toMatchObject({
+      parser: 'hermes',
+      source: 'template',
+      sourceLabel: 'from its chat template',
+    });
+  });
+
+  it('never picks a parser absent from the image even when Koala\'s global template rules know it', () => {
+    const result = resolveToolCallParser({
+      ...base,
+      image: 'vllm/vllm-openai:v0.8.0',
+      imageParsers: ['mistral'],
+      card: undefined,
+      chat: { template: chatTemplateFixture('Qwen/Qwen3-8B') },
+    });
+    expect(result).toMatchObject({ source: 'ask' });
+    expect(result.availableParsers.map((entry) => entry.parser)).toEqual(['mistral']);
+  });
+
+  it('returns not-needed for Radiance, which uses the model\'s own chat template', () => {
+    const result = resolveToolCallParser({
+      ...base,
+      appType: 'radiance',
+      image: 'stilldeadcode/radiance:2.10.0',
+      imageParsers: [],
+      card: undefined,
+      chat: { none: true },
+    });
+    expect(result).toMatchObject({ source: 'not-needed', availableParsers: [] });
+  });
+});
+
 describe('a parser the person picked', () => {
-  it('is taken when Koala knows it, and refused saying so otherwise', () => {
+  it('is taken when the target image supports it, and refused naming the image otherwise', () => {
     expect(parserProblem(shipped, 'pythonic')).toBeUndefined();
     expect(parserProblem(shipped, 'made-up')).toBe('made-up is not a tool call parser Koala knows');
-  });
-});
-
-describe('reading the parsers to seed', () => {
-  it('refuses a row whose marker or name is not a pattern Koala runs, naming it', () => {
-    expect(() => toolCallParsersFrom({ parsers: [{ parser: 'a', label: 'A', template: [{ matches: '(?=x)' }] }] })).toThrow(/a: the template marker \(\?=x\) is not an RE2 pattern/);
-    expect(() => toolCallParsersFrom({ parsers: [{ parser: 'a', label: 'A', names: ['(?<=x)'] }] })).toThrow(/a: the name \(\?<=x\) is not an RE2 pattern/);
+    expect(parserProblemForImage(['hermes', 'mistral'], 'vllm/vllm-openai:v0.8.0', 'hermes')).toBeUndefined();
+    expect(parserProblemForImage(['hermes', 'mistral'], 'vllm/vllm-openai:v0.8.0', 'gemma4')).toBe('gemma4 is not supported by vllm/vllm-openai:v0.8.0');
   });
 
-  it('refuses a row with no name or label, a parser named twice, and a marker that is neither a substring nor a pattern', () => {
-    expect(() => toolCallParsersFrom({ parsers: [{ label: 'A' }] })).toThrow(/a parser has no name/);
-    expect(() => toolCallParsersFrom({ parsers: [{ parser: 'a' }] })).toThrow(/a: it has no label/);
-    expect(() => toolCallParsersFrom({ parsers: [{ parser: 'a', label: 'A' }, { parser: 'a', label: 'B' }] })).toThrow(/a is named twice/);
-    expect(() => toolCallParsersFrom({ parsers: [{ parser: 'a', label: 'A', template: [{ near: 'x' }] }] })).toThrow(/a: a template marker is a substring \(contains\) or a pattern \(matches\)/);
-    expect(() => toolCallParsersFrom({})).toThrow(/no parsers/);
-  });
-});
-
-describe('what seeding changes', () => {
-  it('writes a shipped row that is new or differs, removes one no longer shipped, and keeps every row added another way', () => {
-    const stored = [row('hermes', { label: 'old' }), row('gone'), row('mine', { shipped: false }), row('same'), row('ours', { shipped: false, label: 'Ours' })];
-    const wanted = [row('hermes', { label: 'Hermes' }), row('same'), row('new'), row('ours')];
-    expect(seedChanges(stored, wanted)).toEqual({ save: [row('hermes', { label: 'Hermes' }), row('new')], remove: ['gone'] });
-    expect(seedChanges(wanted, wanted)).toEqual({ save: [], remove: [] });
+  it('names each decision source clearly', () => {
+    expect(sourceLabelOf('card')).toBe('from the model\'s card');
+    expect(sourceLabelOf('template')).toBe('from its chat template');
+    expect(sourceLabelOf('name')).toBe('from its name');
+    expect(sourceLabelOf('user')).toBe('you picked');
   });
 });

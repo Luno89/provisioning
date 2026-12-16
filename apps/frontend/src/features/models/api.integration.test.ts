@@ -16,12 +16,15 @@ import type { AppService } from '../../../../backend/src/infrastructure/services
 
 let side: Machines | undefined
 
+let standIn: Awaited<ReturnType<typeof toolCallParsersOn>>['huggingFace'] | undefined
+
 const backend = await startBackend(async (site) => {
-  const { parsers } = await toolCallParsersOn(site, {
-    'Qwen/Qwen3.6-27B': { fixture: 'Qwen/Qwen3.6-27B' },
-    'meta-llama/Llama-3.2-3B-Instruct': { fixture: 'meta-llama/Llama-3.2-3B-Instruct', needsToken: 'hf_saved' },
+  const { parsers, huggingFace } = await toolCallParsersOn(site, {
+    'Qwen/Qwen3.6-27B': { fixture: 'Qwen/Qwen3.6-27B', revision: 'rev-qwen-1' },
+    'meta-llama/Llama-3.2-3B-Instruct': { fixture: 'meta-llama/Llama-3.2-3B-Instruct', needsToken: 'hf_saved', revision: 'rev-llama-1' },
     'someone/busy': { answers: 503 },
   })
+  standIn = huggingFace
   site.api.use('/tool-call-parsers', toolCallParsersRouter({ parsers }))
   side = await machinesOf(site)
   const deployments = { getAll: async (owner: string) => (await site.db.infrastructure.getDeployments()).filter((deployment) => deployment.ownerId === owner) } as unknown as AppService
@@ -43,24 +46,44 @@ expectTypeOf<Wire<ModelRateLimitBucketSnapshot>>().toExtend<ModelTraffic>()
 expectTypeOf<Wire<ParserPick>>().toExtend<ToolCallParserPick>()
 
 describe('the tool call parsers the deploy wizard and an app\'s settings show, against the real routes', () => {
-  it('lists every parser Koala seeded, each with its label', async () => {
+  it('lists every parser Koala seeded for the target server image, each with its label', async () => {
     const listed: ToolCallParserChoice[] = await listToolCallParsers()
     expect(listed).toHaveLength(54)
     expect(listed).toContainEqual({ parser: 'qwen3_coder', label: 'Qwen 3.5, 3.6' })
+    const tabby = await listToolCallParsers({ appType: 'tabbyapi' })
+    expect(tabby.map((entry) => entry.parser)).toEqual(['mistral', 'mistral_old', 'qwen3_coder', 'gemma4', 'glm4_5', 'minimax_m2', 'harmony'])
   })
 
-  it('chooses the parser from the chat template of the model typed, reading a gated one with the token typed', async () => {
-    expect(await pickToolCallParser('Qwen/Qwen3.6-27B')).toEqual({ parser: 'qwen3_coder', from: 'template' })
-    expect(await pickToolCallParser('meta-llama/Llama-3.2-3B-Instruct', 'hf_saved')).toEqual({ parser: 'llama3_json', from: 'template' })
+  it('chooses the parser from the chat template of the model typed, caches it in Mongo, refreshes on Look again, and reads a gated one with the token typed', async () => {
+    const first = await pickToolCallParser('Qwen/Qwen3.6-27B')
+    expect(first).toMatchObject({ parser: 'qwen3_coder', source: 'template', sourceLabel: 'from its chat template', hfRevision: 'rev-qwen-1', cached: false })
+    const cached = await pickToolCallParser('Qwen/Qwen3.6-27B')
+    expect(cached).toMatchObject({ parser: 'qwen3_coder', source: 'template', sourceLabel: 'from its chat template', hfRevision: 'rev-qwen-1', cached: true })
+
+    standIn!.set('Qwen/Qwen3.6-27B', { fixture: 'Qwen/Qwen3.6-27B', card: 'Use `--tool-call-parser hermes` when serving.', revision: 'rev-qwen-2' })
+    const refreshed = await pickToolCallParser('Qwen/Qwen3.6-27B', undefined, undefined, true)
+    expect(refreshed).toMatchObject({ parser: 'hermes', source: 'card', sourceLabel: 'from the model\'s card', hfRevision: 'rev-qwen-2', cached: false })
+
+    expect(await pickToolCallParser('meta-llama/Llama-3.2-3B-Instruct', 'hf_saved')).toMatchObject({
+      parser: 'llama3_json',
+      source: 'template',
+      sourceLabel: 'from its chat template',
+      hfRevision: 'rev-llama-1',
+    })
   })
 
   it('reads a gated model with the person\'s saved token when none is typed', async () => {
     await backend.db.accounts.saveUser({ ...(await backend.db.accounts.getUserById(owner.id))!, credentials: { huggingface: { hfToken: encryptValue('hf_saved', DATA_KEY) } } })
-    expect(await pickToolCallParser('meta-llama/Llama-3.2-3B-Instruct')).toEqual({ parser: 'llama3_json', from: 'template' })
+    expect(await pickToolCallParser('meta-llama/Llama-3.2-3B-Instruct')).toMatchObject({
+      parser: 'llama3_json',
+      source: 'template',
+      sourceLabel: 'from its chat template',
+      hfRevision: 'rev-llama-1',
+    })
   })
 
   it('says why when Hugging Face does not answer', async () => {
-    await expect(pickToolCallParser('someone/busy')).rejects.toMatchObject({ response: { status: 502, data: { error: 'Hugging Face did not answer for someone/busy\'s chat template: it answered 503' } } })
+    await expect(pickToolCallParser('someone/busy')).rejects.toMatchObject({ response: { status: 502, data: { error: 'Hugging Face did not answer for someone/busy: it answered 503' } } })
   })
 })
 

@@ -5,7 +5,7 @@ const KiB = 1024;
 const MiB = 1024 ** 2;
 const GiB = 1024 ** 3;
 
-export type ModelServer = 'vllm' | 'tabbyapi';
+export type ModelServer = 'vllm' | 'tabbyapi' | 'radiance';
 
 export type CacheMode = Exclude<DeploymentMetadata['tabbyCacheMode'], undefined>;
 
@@ -16,10 +16,13 @@ const CACHE_BYTES: Record<CacheMode, { bytes: number; label: string }> = {
   Q4: { bytes: 0.5, label: '4-bit' },
 };
 
-export const MODEL_SERVERS: Record<ModelServer, { label: string; reservedBytesPerGpu: number }> = {
+export const MODEL_SERVERS: Record<ModelServer, { label: string; reservedBytesPerGpu: number; reserveSaid?: string }> = {
   vllm: { label: 'vLLM', reservedBytesPerGpu: 4 * GiB },
   tabbyapi: { label: 'TabbyAPI', reservedBytesPerGpu: 1.5 * GiB },
+  radiance: { label: 'Radiance', reservedBytesPerGpu: 2 * GiB, reserveSaid: ' (Koala\'s estimate; Radiance has not been measured)' },
 };
+
+export type RadianceKvCacheDtype = Exclude<DeploymentMetadata['radianceKvCacheDtype'], undefined>;
 
 export const VLLM_GPU_MEMORY_UTILIZATION = 0.9;
 
@@ -33,12 +36,14 @@ export interface ModelShape {
   layers: number;
   cachedLayers: number;
   elementsPerTokenPerLayer: number;
+  cacheHeadsPerLayer: number;
   maxContext: number;
 }
 
 export type ServerSettings =
   | { server: 'vllm'; gpuMemoryUtilization: number; dtype?: string | undefined }
-  | { server: 'tabbyapi'; cacheMode: CacheMode };
+  | { server: 'tabbyapi'; cacheMode: CacheMode }
+  | { server: 'radiance'; kvCacheDtype: RadianceKvCacheDtype };
 
 export interface GpuShare {
   model: string;
@@ -75,9 +80,11 @@ export function modelShapeOf(served: JsonRecord): ModelShape | { problem: string
   }
 
   let elementsPerTokenPerLayer: number;
+  let cacheHeadsPerLayer: number;
   const latentRank = positive(config.kv_lora_rank);
   if (latentRank !== undefined) {
     elementsPerTokenPerLayer = latentRank + (positive(config.qk_rope_head_dim) ?? 0);
+    cacheHeadsPerLayer = 1;
   } else {
     const attentionHeads = positive(config.num_attention_heads);
     const kvHeads = positive(config.num_key_value_heads) ?? attentionHeads;
@@ -86,11 +93,12 @@ export function modelShapeOf(served: JsonRecord): ModelShape | { problem: string
     const headDim = positive(config.head_dim) ?? (hiddenSize !== undefined && attentionHeads !== undefined ? hiddenSize / attentionHeads : undefined);
     if (headDim === undefined) return { problem: 'its config.json says neither head_dim nor hidden_size' };
     elementsPerTokenPerLayer = 2 * kvHeads * headDim;
+    cacheHeadsPerLayer = kvHeads;
   }
 
   const lengths = CONTEXT_KEYS.map((key) => positive(config[key])).filter((length): length is number => length !== undefined);
   if (lengths.length === 0) return { problem: 'its config.json says no max_position_embeddings' };
-  return { layers, cachedLayers, elementsPerTokenPerLayer, maxContext: Math.min(...lengths) };
+  return { layers, cachedLayers, elementsPerTokenPerLayer, cacheHeadsPerLayer, maxContext: Math.min(...lengths) };
 }
 
 const size = (bytes: number): string => (bytes >= GiB ? `${(bytes / GiB).toFixed(1)} GiB` : `${(bytes / MiB).toFixed(1)} MiB`);
@@ -99,8 +107,11 @@ const perToken = (bytes: number): string => (bytes >= MiB ? `${(bytes / MiB).toF
 
 const thousands = (tokens: number): string => `${Math.floor(tokens / CONTEXT_STEP)}k`;
 
+const RADIANCE_SCALE_BYTES_PER_HEAD = 4;
+
 function cacheOf(settings: ServerSettings): { bytes: number; label: string } {
   if (settings.server === 'tabbyapi') return CACHE_BYTES[settings.cacheMode];
+  if (settings.server === 'radiance') return settings.kvCacheDtype === 'i8' ? CACHE_BYTES.Q8 : CACHE_BYTES.FP16;
   return settings.dtype === 'float32' ? { bytes: 4, label: '32-bit' } : CACHE_BYTES.FP16;
 }
 
@@ -111,12 +122,13 @@ export function largestContext({ gpus, weightBytes, shape, settings }: ContextFi
   const usable = gpus.memoryBytes * share * gpus.count;
   const reserved = server.reservedBytesPerGpu * gpus.count;
   const free = usable - weightBytes - reserved;
-  const tokenBytes = shape.cachedLayers * shape.elementsPerTokenPerLayer * cache.bytes;
+  const scaleBytes = settings.server === 'radiance' && settings.kvCacheDtype === 'i8' ? shape.cacheHeadsPerLayer * RADIANCE_SCALE_BYTES_PER_HEAD : 0;
+  const tokenBytes = shape.cachedLayers * (shape.elementsPerTokenPerLayer * cache.bytes + scaleBytes);
   const room = free > 0 ? Math.floor(free / tokenBytes) : 0;
 
   const cards = `on ${gpus.count} × ${gpus.model} with ${size(gpus.memoryBytes)}${gpus.count > 1 ? ' each' : ''}, `
     + (settings.server === 'vllm' ? `${server.label} may use ${size(usable)} (${Math.round(share * 100)}%), and ` : '');
-  const held = `${size(weightBytes)} of weights and the ${size(reserved)} ${server.label} keeps for itself`;
+  const held = `${size(weightBytes)} of weights and the ${size(reserved)} ${server.label} keeps for itself${server.reserveSaid ?? ''}`;
   const instead = 'Pick a smaller quantisation of the model, or more GPUs.';
 
   if (free <= 0) return { fits: false, reason: `The model does not fit: ${cards}${held} need ${size(weightBytes + reserved)}. ${instead}` };

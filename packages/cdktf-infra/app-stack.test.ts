@@ -66,4 +66,49 @@ describe("an app's stack", () => {
   it("refuses a model server told no image to run", () => {
     expect(() => stackFor({ APP_TYPE: "tabbyapi", TABBYAPI_MODEL: "org/model", TABBYAPI_GPU_COUNT: "1" })).toThrow("MODEL_IMAGE must name the image to run");
   });
+
+  it("gives TabbyAPI its NVIDIA GPU, its image, and its downloaded model folder, with no Hugging Face token, download step, or progress deadline", () => {
+    const tabby = JSON.stringify(stackFor({
+      APP_TYPE: "tabbyapi",
+      DEPLOYMENT_NAME: "tabby",
+      TABBYAPI_MODEL: "turboderp/Qwen3-27B-exl3",
+      TABBYAPI_REVISION: "4.0bpw",
+      TABBYAPI_GPU_COUNT: "1",
+      TABBYAPI_MODEL_SIZE_BYTES: "20000000000",
+      HF_TOKEN: "hf_only_for_download_job",
+      MODEL_IMAGE: "ghcr.io/theroyallab/tabbyapi@sha256:abc",
+    }));
+    expect(tabby).toContain('"nvidia.com/gpu":"1"');
+    expect(tabby).toContain("ghcr.io/theroyallab/tabbyapi@sha256:abc");
+    expect(tabby).toContain("turboderp-qwen3-27b-exl3-4-0bpw");
+    expect(tabby).not.toContain("hf_only_for_download_job");
+    expect(tabby).not.toContain("hf-token-secret");
+    expect(tabby).not.toContain("HF_TOKEN");
+    expect(tabby).not.toContain("main.py download");
+    expect(tabby).not.toContain("progress_deadline_seconds");
+  });
+
+  it("gives Radiance its AMD card, its pinned image, its generated API key in a Secret and its planned context", () => {
+    const radiance = JSON.stringify(stackFor({
+      APP_TYPE: "radiance",
+      DEPLOYMENT_NAME: "llama",
+      RADIANCE_MODEL: "meta-llama/Llama-3.2-3B-Instruct",
+      RADIANCE_GPU_COUNT: "1",
+      RADIANCE_GPU_RESOURCE: "amd.com/gpu-ai-pro-r9700",
+      RADIANCE_API_KEY: "radiance-secret-key",
+      RADIANCE_MAX_MODEL_LEN: "65536",
+      RADIANCE_KV_CACHE_DTYPE: "i8",
+      RADIANCE_MAX_NUM_SEQS: "8",
+      MODEL_IMAGE: "stilldeadcode/radiance:2.10.0@sha256:abc",
+    }));
+    expect(radiance).toContain('"amd.com/gpu-ai-pro-r9700":"1"');
+    expect(radiance).toContain("stilldeadcode/radiance:2.10.0@sha256:abc");
+    expect(radiance).toContain("RADIANCE_API_KEY");
+    expect(radiance).toContain("IPC_LOCK");
+    expect(radiance).toContain('\\"max-model-len\\": 65536');
+    expect(radiance).toContain('\\"kv-cache-dtype\\": \\"i8\\"');
+    expect(radiance).toContain('\\"max-num-seqs\\": 8');
+    vi.unstubAllEnvs();
+    expect(() => stackFor({ APP_TYPE: "radiance", RADIANCE_MODEL: "org/m", RADIANCE_GPU_COUNT: "1", RADIANCE_GPU_RESOURCE: "amd.com/gpu", MODEL_IMAGE: "stilldeadcode/radiance:2.10.0" })).toThrow("RADIANCE_API_KEY");
+  });
 });

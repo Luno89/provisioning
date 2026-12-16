@@ -59,6 +59,11 @@ function AgentRow({ device, agent }: { device: LocalAgentDevice; agent: MachineA
       </div>
       {agent.command && <div className="text-[10px] font-mono text-slate-500 mt-0.5 truncate">{[agent.command, ...(agent.args ?? [])].join(' ')}</div>}
       {agent.reason && agent.state !== 'ready' && <div className="text-[11px] text-slate-400 mt-1">{agent.reason}</div>}
+      {agent.noSession && (
+        <div className="text-[11px] text-amber-300/90 mt-1 whitespace-pre-wrap">
+          No models — could not open a session: {agent.noSession}
+        </div>
+      )}
       {agent.signIn && agent.signIn.length > 0 && (
         <div className="text-[11px] text-slate-500 mt-1">Signs in with {agent.signIn.join(', ')}: sign in on {device.name} the first time it runs.</div>
       )}

@@ -40,6 +40,32 @@ export interface ExternalAgentModel {
   name: string;
 }
 
+export type MachineAgentState = 'checking' | 'ready' | 'needs-adapter' | 'not-answering';
+
+export interface MachineAgent {
+  id: string;
+  title: string;
+  state: MachineAgentState;
+  source: 'found' | 'by-hand';
+  command?: string | undefined;
+  args?: string[] | undefined;
+  name?: string | undefined;
+  version?: string | undefined;
+  signIn?: string[] | undefined;
+  reason?: string | undefined;
+  adapter?: string | undefined;
+  models?: ExternalAgentModel[] | undefined;
+  model?: string | undefined;
+  noSession?: string | undefined;
+}
+
+export interface ManualMachineAgent {
+  id: string;
+  title?: string | undefined;
+  command: string;
+  args: string[];
+}
+
 export type ExternalAgentOp =
   | { kind: 'open'; brief: string; context?: string | undefined; mode?: string | undefined; path?: string | undefined; resume?: string | undefined; tools?: ExternalServedTool[] | undefined; model?: string | undefined }
   | { kind: 'result'; callId: string; ok: boolean; content: string }

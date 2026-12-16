@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { recordingProcesses } from '@koala/engine-core/testing/processes';
 import { RequestError } from '@agentclientprotocol/sdk';
-import { openAcpSession, probeAcp, requestErrorSaid } from './acp-session.js';
+import { AcpSessionError, openAcpSession, probeAcp, requestErrorSaid, sessionErrorSaid } from './acp-session.js';
 
 const launch = { command: 'claude-code-acp', args: ['--stdio'], env: { CLAUDE_CONFIG_DIR: '/home/person/.claude' } };
 
@@ -30,5 +30,17 @@ describe('what an agent said when it refused a request', () => {
     expect(requestErrorSaid(RequestError.internalError({ status: 529 }))).toBe('{"status":529}');
     expect(requestErrorSaid(RequestError.authRequired('sign in with /login'))).toBe('Authentication required: sign in with /login');
     expect(requestErrorSaid(RequestError.internalError({}))).toBe('Internal error');
+  });
+
+  it('uses the agent\'s own data or stderr when a session fails to open', () => {
+    expect(sessionErrorSaid(RequestError.internalError('Failed to resolve provider and model: Configuration value not found: GOOSE_PROVIDER'), [])).toBe('Failed to resolve provider and model: Configuration value not found: GOOSE_PROVIDER');
+    expect(sessionErrorSaid(RequestError.internalError('Failed to resolve provider and model: Configuration value not found: GOOSE_PROVIDER'), ['startup info'])).toBe('Failed to resolve provider and model: Configuration value not found: GOOSE_PROVIDER');
+    expect(sessionErrorSaid(RequestError.internalError({ details: 'no longer supported for individuals' }), [])).toBe('no longer supported for individuals');
+    expect(sessionErrorSaid(RequestError.internalError(), ['provider not configured'])).toBe('provider not configured');
+    expect(sessionErrorSaid(RequestError.internalError(), [])).toBe('Internal error');
+    expect(sessionErrorSaid(new AcpSessionError('gemini exited (1) before opening a session', 'no longer supported for individuals'), [])).toBe('no longer supported for individuals');
+    expect(sessionErrorSaid(new AcpSessionError('gemini exited (1) before opening a session', ''), [])).toBe('gemini exited (1) before opening a session');
+    expect(sessionErrorSaid(new Error('Connection closed'), ['no longer supported for individuals'])).toBe('no longer supported for individuals');
+    expect(sessionErrorSaid(new Error('Connection closed'), [])).toBe('Connection closed');
   });
 });

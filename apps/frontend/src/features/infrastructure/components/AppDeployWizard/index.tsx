@@ -2,7 +2,7 @@ import { TypedTag } from './TypedTag';
 import { useState, useEffect, useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowLeft, ArrowRight, Blocks, Box, Check, ChevronDown, ChevronUp, Database, Layers, Loader2, Package, X, Zap } from 'lucide-react';
-import { useHfModelSize, useModelSearch, useTabbyImageTags, useHfBranches } from '../../../models';
+import { useHfModelSize, useModelSearch, useTabbyImageTags, useHfBranches, useToolCallParsers } from '../../../models';
 import { TagPicker } from './TagPicker';
 import { VllmToolCalling } from '../VllmToolCalling';
 import { toolCallingBlocks } from '../../lib/vllm-tool-calling';
@@ -16,7 +16,7 @@ import { EMPTY_WIZARD_DATA, type WizardData } from '../../lib/wizard-defaults';
 import { deployPayloadOf } from '../../lib/deploy-payload';
 import { errorMessage } from '../../../../api/client';
 import { chosenGpus, gpuChoicesOf, type GpuChoices, type GpuVendor } from '../../lib/gpu-choices';
-import { nextStep, prevStep, isModelApp } from './steps';
+import { nextStep, prevStep, isModelApp, unnamedModel } from './steps';
 import type { Cluster } from '../../types/cluster';
 import type { Deployment } from '../../types/deployment';
 import { deployableTo, reportsGpu, targetLabel } from '../../lib/deploy-targets'
@@ -42,18 +42,26 @@ export default function AppDeployWizard({
   const [wizardData, setWizardData] = useState<WizardData>({ ...EMPTY_WIZARD_DATA, ...preset });
   const [showVllmAdvanced, setShowVllmAdvanced] = useState(false);
   const [showTabbyAdvanced, setShowTabbyAdvanced] = useState(false);
+  const [showRadianceAdvanced, setShowRadianceAdvanced] = useState(false);
   const [modelSearchQuery, setModelSearchQuery] = useState('');
 
   const targetCluster = clusters.find((c) => c.id === wizardData.clusterId);
   const vllmChoices = useMemo<GpuChoices>(() => (targetCluster ? gpuChoicesOf(targetCluster) : { vendors: [], problem: 'Pick the machine it runs on first.' }), [targetCluster]);
-  const tabbyChoices = useMemo<GpuChoices>(() => (targetCluster ? gpuChoicesOf(targetCluster, { runsOn: ['nvidia'], instead: [{ label: 'vLLM', runsOn: ['nvidia', 'amd'] }] }) : { vendors: [], problem: 'Pick the machine it runs on first.' }), [targetCluster]);
+  const tabbyChoices = useMemo<GpuChoices>(() => (targetCluster ? gpuChoicesOf(targetCluster, { runsOn: ['nvidia'], instead: [{ label: 'vLLM', runsOn: ['nvidia', 'amd'] }, { label: 'Radiance', runsOn: ['amd'] }] }) : { vendors: [], problem: 'Pick the machine it runs on first.' }), [targetCluster]);
+  const radianceChoices = useMemo<GpuChoices>(() => (targetCluster ? gpuChoicesOf(targetCluster, { runsOn: ['amd'], instead: [{ label: 'vLLM', runsOn: ['nvidia', 'amd'] }, { label: 'TabbyAPI', runsOn: ['nvidia'] }] }) : { vendors: [], problem: 'Pick the machine it runs on first.' }), [targetCluster]);
   const vllmGpus = chosenGpus(vllmChoices, { vendor: wizardData.vllmGpuVendor, count: wizardData.vllmGpuCount });
   const tabbyGpus = chosenGpus(tabbyChoices, { vendor: 'nvidia', count: wizardData.tabbyGpuCount });
-  const chosen: WizardData = { ...wizardData, vllmGpuVendor: vllmGpus.vendor, vllmGpuCount: vllmGpus.count, tabbyGpuCount: tabbyGpus.count };
-  const vllmToolCalling = useVllmToolCalling(wizardData.vllmModel, wizardData.vllmToolCallingEnabled && wizardData.appType === 'vllm', wizardData.vllmToolCallParser, wizardData.vllmHfToken);
+  const radianceGpus = chosenGpus(radianceChoices, { vendor: 'amd', count: wizardData.radianceGpuCount });
+  const chosen: WizardData = { ...wizardData, vllmGpuVendor: vllmGpus.vendor, vllmGpuCount: vllmGpus.count, tabbyGpuCount: tabbyGpus.count, radianceGpuCount: radianceGpus.count };
+  const modelUnnamed = unnamedModel(wizardData);
+  const vllmParserScope = useMemo(() => ({ appType: 'vllm' as const, ...(chosen.vllmGpuVendor ? { vendor: chosen.vllmGpuVendor } : {}) }), [chosen.vllmGpuVendor]);
+  const vllmToolCallingState = useVllmToolCalling(wizardData.vllmModel, wizardData.vllmToolCallingEnabled && wizardData.appType === 'vllm', wizardData.vllmToolCallParser, wizardData.vllmHfToken, vllmParserScope);
+  const vllmToolCalling = vllmToolCallingState.calling;
+  const tabbyParsers = useToolCallParsers({ appType: 'tabbyapi', ...(wizardData.tabbyImageTag ? { tabbyImageTag: wizardData.tabbyImageTag } : {}) });
   const debouncedTabbyModel = useDebounce(wizardData.tabbyModel);
   const debouncedTabbyRevision = useDebounce(wizardData.tabbyRevision);
   const debouncedVllmModel = useDebounce(wizardData.vllmModel);
+  const debouncedRadianceModel = useDebounce(wizardData.radianceModel);
   const planAsk = planAskOf(chosen);
   const settledPlanAsk = useDebounce(planAsk);
 
@@ -69,6 +77,12 @@ export default function AppDeployWizard({
   } = useHfModelSize({
     repo: debouncedVllmModel,
   }, wizardStep === 4 && wizardData.appType === 'vllm' && chosen.vllmGpuCount !== '');
+
+  const {
+    data: radianceModelSize, isFetching: loadingRadianceModelSize, isError: radianceModelSizeError, error: radianceModelSizeFailure,
+  } = useHfModelSize({
+    repo: debouncedRadianceModel,
+  }, wizardStep === 4 && wizardData.appType === 'radiance' && chosen.radianceGpuCount !== '');
 
   const { data: plan, error: planFailure } = useDeployPlan(planBodyOf(settledPlanAsk), wizardStep === 4 && settledPlanAsk !== '' && settledPlanAsk === planAsk);
 
@@ -157,6 +171,29 @@ export default function AppDeployWizard({
     }));
   };
 
+  const runningBackends = deployments.filter((d) => isModelApp(d.appType) && d.status === 'running');
+  const sameClusterBackends = runningBackends.filter((d) => d.clusterId === wizardData.clusterId);
+  const renderBackendPicker = (id: string, value: string, onSelect: (targetId: string) => void, consumer: string) => (
+    <div>
+      <label htmlFor={id} className="block text-[10px] font-black text-slate-500 uppercase tracking-widest mb-2">LLM Backend (vLLM / TabbyAPI / Radiance Deployment)</label>
+      <select id={id} value={value} onChange={e => onSelect(e.target.value)} className="w-full bg-slate-900 border border-slate-700 rounded-xl px-5 py-3 text-sm">
+        <option value="">No backend (configure manually later)</option>
+        {sameClusterBackends.map((d) => (
+          <option key={d.id} value={d.id}>{d.name} ({d.vllmModel || d.tabbyModel || d.radianceModel || (d.appType === 'tabbyapi' ? 'TabbyAPI' : d.appType === 'radiance' ? 'Radiance' : 'vLLM')})</option>
+        ))}
+      </select>
+      {sameClusterBackends.length === 0 ? (
+        runningBackends.length > 0 ? (
+          <p className="text-[11px] text-amber-400/80 mt-2">Your running model server deployment(s) are on a different cluster than this app&apos;s Target Cluster (step 1) — go back and pick the same cluster, since {consumer} reaches them over the cluster&apos;s internal network. Only same-cluster backends are listed.</p>
+        ) : (
+          <p className="text-[11px] text-amber-400/80 mt-2">No running model server deployments found. Deploy one first, or connect this later.</p>
+        )
+      ) : (
+        <p className="text-[11px] text-slate-500 mt-1">{consumer} reaches its backend over the cluster&apos;s internal network — only deployments on the same Target Cluster (step 1) are listed.</p>
+      )}
+    </div>
+  );
+
   const renderModelSearchPicker = (selectedModel: string, onSelect: (id: string) => void, placeholder = 'e.g. llama, mistral, qwen...') => (
     <div>
       <label htmlFor="wizard-search-hugging-face-models" className="block text-[10px] font-black text-slate-500 uppercase tracking-widest mb-2">Search Hugging Face Models</label>
@@ -244,6 +281,7 @@ export default function AppDeployWizard({
                   <option value="traefik">Traefik Ingress Router</option>
                   <option value="vllm">vLLM LLM Server</option>
                   <option value="tabbyapi">TabbyAPI (EXL2/EXL3 LLM Server)</option>
+                  <option value="radiance">Radiance (AMD GPU LLM Server)</option>
                   <option value="openwebui">Open WebUI (LLM Chat UI)</option>
                   <option value="hermes">Hermes Agent (AI Agent & Dashboard)</option>
                   <option value="palworld">Palworld Dedicated Server</option>
@@ -309,13 +347,13 @@ export default function AppDeployWizard({
                 </p>
               </div>
               {renderModelSearchPicker(
-                wizardData.appType === 'tabbyapi' ? wizardData.tabbyModel : wizardData.vllmModel,
-                (id) => setWizardData(wizardData.appType === 'tabbyapi' ? {...wizardData, tabbyModel: id, tabbyRevision: ''} : {...wizardData, vllmModel: id}),
+                wizardData.appType === 'tabbyapi' ? wizardData.tabbyModel : wizardData.appType === 'radiance' ? wizardData.radianceModel : wizardData.vllmModel,
+                (id) => setWizardData(wizardData.appType === 'tabbyapi' ? {...wizardData, tabbyModel: id, tabbyRevision: ''} : wizardData.appType === 'radiance' ? {...wizardData, radianceModel: id} : {...wizardData, vllmModel: id}),
                 wizardData.appType === 'tabbyapi' ? 'e.g. qwen, llama, gemma... (filters the exl3 collection)' : undefined,
               )}
-              {(wizardData.appType === 'tabbyapi' ? wizardData.tabbyModel : wizardData.vllmModel) && (
+              {(wizardData.appType === 'tabbyapi' ? wizardData.tabbyModel : wizardData.appType === 'radiance' ? wizardData.radianceModel : wizardData.vllmModel) && (
                 <div className="p-4 bg-blue-500/5 border border-blue-500/20 rounded-xl text-xs text-blue-300 flex items-center gap-2">
-                  <Check size={14} /> Selected: <span className="font-mono">{wizardData.appType === 'tabbyapi' ? wizardData.tabbyModel : wizardData.vllmModel}</span>
+                  <Check size={14} /> Selected: <span className="font-mono">{wizardData.appType === 'tabbyapi' ? wizardData.tabbyModel : wizardData.appType === 'radiance' ? wizardData.radianceModel : wizardData.vllmModel}</span>
                 </div>
               )}
               {wizardData.appType === 'tabbyapi' && wizardData.tabbyModel && (
@@ -375,7 +413,17 @@ export default function AppDeployWizard({
                     : "Required for gated models (e.g. Llama 3.2, Gemma 2). Get a Read token at huggingface.co/settings/tokens or save it in Cloud Accounts."}
                 </p>
               </div>
-              <VllmToolCalling idPrefix="wizard" calling={vllmToolCalling} enabled={wizardData.vllmToolCallingEnabled} picked={wizardData.vllmToolCallParser} onChange={({ enabled, picked }) => setWizardData({ ...wizardData, vllmToolCallingEnabled: enabled, vllmToolCallParser: picked })} />
+              <VllmToolCalling
+                idPrefix="wizard"
+                calling={vllmToolCalling}
+                enabled={wizardData.vllmToolCallingEnabled}
+                picked={wizardData.vllmToolCallParser}
+                scope={vllmParserScope}
+                onLookAgain={vllmToolCallingState.lookAgain}
+                refreshing={vllmToolCallingState.refreshing}
+                canLookAgain={vllmToolCallingState.canLookAgain}
+                onChange={({ enabled, picked }) => setWizardData({ ...wizardData, vllmToolCallingEnabled: enabled, vllmToolCallParser: picked })}
+              />
               <div className="pt-2 border-t border-slate-800">
                 <button type="button" onClick={() => setShowVllmAdvanced(!showVllmAdvanced)} className="flex items-center gap-2 text-[11px] font-black text-slate-400 uppercase tracking-widest hover:text-slate-200 transition-colors">
                   {showVllmAdvanced ? <ChevronUp size={14} /> : <ChevronDown size={14} />} Advanced vLLM Arguments
@@ -510,7 +558,7 @@ export default function AppDeployWizard({
                       <label htmlFor="wizard-tool-call-format" className="block text-[10px] font-black text-slate-500 uppercase tracking-widest mb-2">Tool Call Format</label>
                       <select id="wizard-tool-call-format" value={wizardData.tabbyToolFormat} onChange={e => setWizardData({...wizardData, tabbyToolFormat: e.target.value})} className="w-full bg-slate-900 border border-slate-700 rounded-xl px-5 py-3 text-sm">
                         <option value="">None — tool calls won't be parsed</option>
-                        {(currentUiDefaults.toolFormats ?? []).map(fmt => <option key={fmt} value={fmt}>{fmt}</option>)}
+                        {(tabbyParsers.data ?? []).map(entry => <option key={entry.parser} value={entry.parser}>{entry.parser}</option>)}
                       </select>
                     </div>
                     <div className="flex items-center gap-3">
@@ -546,7 +594,82 @@ export default function AppDeployWizard({
               </div>
             </div>
           )}
-          {wizardStep === 4 && wizardData.appType !== 'vllm' && wizardData.appType !== 'tabbyapi' && (
+          {wizardStep === 4 && wizardData.appType === 'radiance' && (
+            <div className="space-y-6 animate-in fade-in slide-in-from-right-4 duration-300">
+              <div className="p-6 bg-blue-500/5 rounded-2xl border border-blue-500/10">
+                <h4 className="font-bold flex items-center gap-2 mb-2"><Zap className="text-yellow-500" size={18}/> Radiance Model Configuration</h4>
+                <p className="text-slate-400 text-sm">
+                  {currentUiDefaults.pinned ? `Runs ${currentUiDefaults.pinned}, the build Koala pins.` : 'Runs the pinned Radiance release.'} Its pod runs with seccomp=unconfined and unlimited memlock on AMD GPUs; Koala sets a per-deploy API key and uses the model&apos;s own chat template for tool calling.
+                </p>
+              </div>
+              <div>
+                <label htmlFor="wizard-radiance-model-id" className="block text-[10px] font-black text-slate-500 uppercase tracking-widest mb-2">HuggingFace Model ID</label>
+                <input id="wizard-radiance-model-id" value={wizardData.radianceModel} onChange={e => setWizardData({...wizardData, radianceModel: e.target.value})} className="w-full bg-slate-900 border border-slate-700 rounded-xl px-5 py-3 text-sm" placeholder="e.g. meta-llama/Llama-3.2-3B-Instruct" />
+              </div>
+              <div>
+                <label htmlFor="wizard-radiance-gpu-count" className="block text-[10px] font-black text-slate-500 uppercase tracking-widest mb-2">GPU Count</label>
+                <select id="wizard-radiance-gpu-count" value={chosen.radianceGpuCount} onChange={e => setWizardData({...wizardData, radianceGpuCount: e.target.value})} className="w-full bg-slate-900 border border-slate-700 rounded-xl px-5 py-3 text-sm">
+                  {(radianceChoices.vendors[0]?.counts ?? []).map((count) => <option key={count} value={count}>{count} GPU{count === '1' ? '' : 's'}</option>)}
+                </select>
+                {radianceChoices.problem && <p className="text-[11px] text-amber-400/90 mt-2">{radianceChoices.problem}</p>}
+                {loadingRadianceModelSize && (
+                  <p className="text-[11px] text-slate-500 mt-2 flex items-center gap-1.5"><Loader2 size={11} className="animate-spin" /> Checking model size on Hugging Face...</p>
+                )}
+                {!loadingRadianceModelSize && radianceModelSize?.totalBytes && (
+                  <div className="text-[11px] text-blue-400 mt-2 space-y-1">
+                    <p>~{(radianceModelSize.totalBytes / 1e9).toFixed(1)} GB download ({radianceModelSize.fileCount} files)</p>
+                  </div>
+                )}
+                {!loadingRadianceModelSize && radianceModelSizeError && (
+                  <p className="text-[11px] text-amber-400/90 mt-2" role="alert">{sizeUnread(radianceModelSizeFailure)}</p>
+                )}
+                <ContextPlanNote plan={plan} failure={planFailure} />
+                <p className="text-[11px] text-slate-500 mt-1">Radiance runs on AMD GPUs only.</p>
+              </div>
+              <div>
+                <div className="flex justify-between items-center mb-2">
+                  <label htmlFor="wizard-radiance-hf-token" className="block text-[10px] font-black text-slate-500 uppercase tracking-widest">Hugging Face Access Token (HF_TOKEN)</label>
+                  {hasHfAccount && (
+                    <span className="text-[10px] font-bold text-green-400 bg-green-500/10 border border-green-500/20 px-2 py-0.5 rounded flex items-center gap-1">
+                      ✓ Account Token Saved
+                    </span>
+                  )}
+                </div>
+                <input id="wizard-radiance-hf-token" type="password" value={wizardData.radianceHfToken} onChange={e => setWizardData({...wizardData, radianceHfToken: e.target.value})} className="w-full bg-slate-900 border border-slate-700 rounded-xl px-5 py-3 text-sm font-mono" placeholder={hasHfAccount ? "Auto-using saved account token (or enter custom token)" : "e.g. hf_xxxxxxxxxxxxxxxxxxxxxxxxxxxx"} />
+                <p className="text-[11px] text-slate-500 mt-1">
+                  {hasHfAccount
+                    ? "Saved token from Cloud Accounts will automatically be used if left blank. Enter a value above only to override."
+                    : "Required for gated models (e.g. Llama 3.2). Get a Read token at huggingface.co/settings/tokens or save it in Cloud Accounts."}
+                </p>
+              </div>
+              <div className="pt-2 border-t border-slate-800">
+                <button type="button" onClick={() => setShowRadianceAdvanced(!showRadianceAdvanced)} className="flex items-center gap-2 text-[11px] font-black text-slate-400 uppercase tracking-widest hover:text-slate-200 transition-colors">
+                  {showRadianceAdvanced ? <ChevronUp size={14} /> : <ChevronDown size={14} />} Advanced Radiance Arguments
+                </button>
+                {showRadianceAdvanced && (
+                  <div className="mt-4 space-y-4 animate-in fade-in slide-in-from-top-2 duration-200">
+                    <div>
+                      <label htmlFor="wizard-radiance-max-model-len" className="block text-[10px] font-black text-slate-500 uppercase tracking-widest mb-2">Max Model Length (max-model-len)</label>
+                      <input id="wizard-radiance-max-model-len" type="number" min="1" max={contextLimit(plan)} value={wizardData.radianceMaxModelLen} onChange={e => setWizardData({...wizardData, radianceMaxModelLen: e.target.value})} className="w-full bg-slate-900 border border-slate-700 rounded-xl px-5 py-3 text-sm font-mono" placeholder={contextPlaceholder(plan, 'Leave blank for the most that fits')} />
+                      <p className="text-[11px] text-slate-500 mt-1">Blank deploys the most that fits on this machine&apos;s AMD GPUs; Radiance sizes GPU memory and prefix caching automatically.</p>
+                    </div>
+                    <div>
+                      <label htmlFor="wizard-radiance-kv-cache-dtype" className="block text-[10px] font-black text-slate-500 uppercase tracking-widest mb-2">KV Cache Dtype (kv-cache-dtype)</label>
+                      <select id="wizard-radiance-kv-cache-dtype" value={wizardData.radianceKvCacheDtype} onChange={e => setWizardData({...wizardData, radianceKvCacheDtype: e.target.value as 'bf16' | 'i8'})} className="w-full bg-slate-900 border border-slate-700 rounded-xl px-5 py-3 text-sm">
+                        <option value="bf16">bf16 (default) — full BF16 KV cache</option>
+                        <option value="i8">i8 — 8-bit integer KV cache with per-head scales, roughly halving KV VRAM for longer context</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label htmlFor="wizard-radiance-max-num-seqs" className="block text-[10px] font-black text-slate-500 uppercase tracking-widest mb-2">Max Concurrent Sequences (max-num-seqs)</label>
+                      <input id="wizard-radiance-max-num-seqs" type="number" min="1" value={wizardData.radianceMaxNumSeqs} onChange={e => setWizardData({...wizardData, radianceMaxNumSeqs: e.target.value})} className="w-full bg-slate-900 border border-slate-700 rounded-xl px-5 py-3 text-sm font-mono" placeholder="Leave blank for Radiance default" />
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+          {wizardStep === 4 && wizardData.appType !== 'vllm' && wizardData.appType !== 'tabbyapi' && wizardData.appType !== 'radiance' && (
             <div className="space-y-6 animate-in fade-in slide-in-from-right-4 duration-300">
               <div className="p-6 bg-blue-500/5 rounded-2xl border border-blue-500/10"><h4 className="font-bold flex items-center gap-2 mb-2"><Zap className="text-yellow-500" size={18}/> Component: {wizardData.appType.charAt(0).toUpperCase() + wizardData.appType.slice(1)}</h4><p className="text-slate-400 text-sm">{currentUiDefaults.pinned ? `Runs ${currentUiDefaults.pinned}, the build Koala pins.` : 'Select the image version.'}</p></div>
               {!currentUiDefaults.pinned && (
@@ -560,46 +683,8 @@ export default function AppDeployWizard({
                   />
                 </>
               )}
-              {wizardData.appType === 'openwebui' && (
-                <div>
-                  <label htmlFor="wizard-llm-backend-vllm-tabbyapi-deployment" className="block text-[10px] font-black text-slate-500 uppercase tracking-widest mb-2">LLM Backend (vLLM / TabbyAPI Deployment)</label>
-                  <select id="wizard-llm-backend-vllm-tabbyapi-deployment" value={wizardData.openWebuiTargetId} onChange={e => setWizardData({...wizardData, openWebuiTargetId: e.target.value})} className="w-full bg-slate-900 border border-slate-700 rounded-xl px-5 py-3 text-sm">
-                    <option value="">No backend (configure manually later)</option>
-                    {deployments.filter((d) => (d.appType === 'vllm' || d.appType === 'tabbyapi') && d.status === 'running' && d.clusterId === wizardData.clusterId).map((d) => (
-                      <option key={d.id} value={d.id}>{d.name} ({d.vllmModel || d.tabbyModel || (d.appType === 'tabbyapi' ? 'TabbyAPI' : 'vLLM')})</option>
-                    ))}
-                  </select>
-                  {deployments.filter((d) => (d.appType === 'vllm' || d.appType === 'tabbyapi') && d.status === 'running' && d.clusterId === wizardData.clusterId).length === 0 ? (
-                    deployments.some((d) => (d.appType === 'vllm' || d.appType === 'tabbyapi') && d.status === 'running') ? (
-                      <p className="text-[11px] text-amber-400/80 mt-2">Your running vLLM/TabbyAPI deployment(s) are on a different cluster than this app's Target Cluster (step 1) — go back and pick the same cluster, since Open WebUI reaches them over the cluster's internal network. Only same-cluster backends are listed.</p>
-                    ) : (
-                      <p className="text-[11px] text-amber-400/80 mt-2">No running vLLM/TabbyAPI deployments found. Deploy one first, or connect this later by editing the deployment's environment.</p>
-                    )
-                  ) : (
-                    <p className="text-[11px] text-slate-500 mt-1">Open WebUI reaches its backend over the cluster's internal network — only deployments on the same Target Cluster (step 1) are listed.</p>
-                  )}
-                </div>
-              )}
-              {wizardData.appType === 'hermes' && (
-                <div>
-                  <label htmlFor="wizard-llm-backend-vllm-tabbyapi-deployment-2" className="block text-[10px] font-black text-slate-500 uppercase tracking-widest mb-2">LLM Backend (vLLM / TabbyAPI Deployment)</label>
-                  <select id="wizard-llm-backend-vllm-tabbyapi-deployment-2" value={wizardData.hermesTargetId} onChange={e => setWizardData({...wizardData, hermesTargetId: e.target.value})} className="w-full bg-slate-900 border border-slate-700 rounded-xl px-5 py-3 text-sm">
-                    <option value="">No backend (configure manually later)</option>
-                    {deployments.filter((d) => (d.appType === 'vllm' || d.appType === 'tabbyapi') && d.status === 'running' && d.clusterId === wizardData.clusterId).map((d) => (
-                      <option key={d.id} value={d.id}>{d.name} ({d.vllmModel || d.tabbyModel || (d.appType === 'tabbyapi' ? 'TabbyAPI' : 'vLLM')})</option>
-                    ))}
-                  </select>
-                  {deployments.filter((d) => (d.appType === 'vllm' || d.appType === 'tabbyapi') && d.status === 'running' && d.clusterId === wizardData.clusterId).length === 0 ? (
-                    deployments.some((d) => (d.appType === 'vllm' || d.appType === 'tabbyapi') && d.status === 'running') ? (
-                      <p className="text-[11px] text-amber-400/80 mt-2">Your running vLLM/TabbyAPI deployment(s) are on a different cluster than this app's Target Cluster (step 1) — go back and pick the same cluster. Only same-cluster backends are listed.</p>
-                    ) : (
-                      <p className="text-[11px] text-amber-400/80 mt-2">No running vLLM/TabbyAPI deployments found. Deploy one first, or connect this later.</p>
-                    )
-                  ) : (
-                    <p className="text-[11px] text-slate-500 mt-1">Hermes Agent reaches its backend over the cluster's internal network — only deployments on the same Target Cluster (step 1) are listed.</p>
-                  )}
-                </div>
-              )}
+              {wizardData.appType === 'openwebui' && renderBackendPicker('wizard-llm-backend-vllm-tabbyapi-deployment', wizardData.openWebuiTargetId, (openWebuiTargetId) => setWizardData({ ...wizardData, openWebuiTargetId }), 'Open WebUI')}
+              {wizardData.appType === 'hermes' && renderBackendPicker('wizard-llm-backend-vllm-tabbyapi-deployment-2', wizardData.hermesTargetId, (hermesTargetId) => setWizardData({ ...wizardData, hermesTargetId }), 'Hermes Agent')}
               {wizardData.appType === 'openwebui' && (
                 <div className="space-y-4 pt-2 border-t border-slate-800">
                   <div className="flex items-center justify-between p-4 bg-slate-900/60 border border-slate-700 rounded-2xl">
@@ -662,7 +747,7 @@ export default function AppDeployWizard({
                 ) : (
                   <>
                     <div className="flex justify-between border-b border-slate-800 pb-3"><span>Strategy</span><span className="font-bold text-blue-400 uppercase tracking-widest text-[10px]">{wizardData.strategy}</span></div>
-                    <div className="flex justify-between border-b border-slate-800 pb-3"><span>{wizardData.appType.charAt(0).toUpperCase() + wizardData.appType.slice(1)}</span><span className="font-mono text-xs text-slate-300">{wizardData.appType === 'tabbyapi' ? `${wizardData.tabbyModel}${wizardData.tabbyRevision ? '@' + wizardData.tabbyRevision : ''} (${chosen.tabbyGpuCount} GPU)` : wizardData.appType === 'vllm' ? `${wizardData.vllmModel} (${chosen.vllmGpuCount} GPU)` : currentUiDefaults.pinned ?? `${wizardData.odooRepo}:${wizardData.odooTag}`}</span></div>
+                    <div className="flex justify-between border-b border-slate-800 pb-3"><span>{wizardData.appType.charAt(0).toUpperCase() + wizardData.appType.slice(1)}</span><span className="font-mono text-xs text-slate-300">{wizardData.appType === 'tabbyapi' ? `${wizardData.tabbyModel}${wizardData.tabbyRevision ? '@' + wizardData.tabbyRevision : ''} (${chosen.tabbyGpuCount} GPU)` : wizardData.appType === 'vllm' ? `${wizardData.vllmModel} (${chosen.vllmGpuCount} GPU)` : wizardData.appType === 'radiance' ? `${wizardData.radianceModel} (${chosen.radianceGpuCount} GPU)` : currentUiDefaults.pinned ?? `${wizardData.odooRepo}:${wizardData.odooTag}`}</span></div>
                     {currentUiDefaults.hasDatabase && (
                       <div className="flex justify-between"><span>Database</span><span className="font-mono text-xs text-slate-300">{wizardData.pgRepo}:{wizardData.pgTag}</span></div>
                     )}
@@ -672,7 +757,8 @@ export default function AppDeployWizard({
             </div>
           )}
         </div>
-        <div className="mt-10 flex gap-4 pt-8 border-t border-slate-700">{wizardStep > 1 && (<button onClick={() => setWizardStep((n) => prevStep(n, wizardData.appType, isCatalogueApp, catalogue))} className="px-6 py-3 rounded-xl bg-slate-700 hover:bg-slate-600 flex items-center gap-2"><ArrowLeft size={18} /> Back</button>)}<div className="flex-1"></div>{wizardStep < 6 ? (<button disabled={(wizardStep === 1 && !wizardData.clusterId) || (wizardStep === 4 && (contextRefused(plan) || (wizardData.appType === 'vllm' && (chosen.vllmGpuCount === '' || toolCallingBlocks(vllmToolCalling))) || (wizardData.appType === 'tabbyapi' && chosen.tabbyGpuCount === '')))} onClick={() => setWizardStep((n) => nextStep(n, wizardData.appType, isCatalogueApp, catalogue))} className="px-8 py-3 rounded-xl bg-blue-600 hover:bg-blue-500 shadow-lg flex items-center gap-2 disabled:opacity-50">Next <ArrowRight size={18} /></button>) : (<button onClick={() => onDeploy(deployPayloadOf(chosen) as WizardData)} className="px-10 py-3 rounded-xl bg-green-600 hover:bg-green-500 shadow-lg font-bold">🚀 Initiate Deployment</button>)}</div>
+        {wizardStep === 4 && modelUnnamed && <p className="mt-6 text-[11px] text-amber-400/90" role="alert">Name the model {modelUnnamed} serves to go on.</p>}
+        <div className="mt-10 flex gap-4 pt-8 border-t border-slate-700">{wizardStep > 1 && (<button onClick={() => setWizardStep((n) => prevStep(n, wizardData.appType, isCatalogueApp, catalogue))} className="px-6 py-3 rounded-xl bg-slate-700 hover:bg-slate-600 flex items-center gap-2"><ArrowLeft size={18} /> Back</button>)}<div className="flex-1"></div>{wizardStep < 6 ? (<button disabled={(wizardStep === 1 && !wizardData.clusterId) || (wizardStep === 4 && (modelUnnamed !== undefined || contextRefused(plan) || (wizardData.appType === 'vllm' && (chosen.vllmGpuCount === '' || toolCallingBlocks(vllmToolCalling))) || (wizardData.appType === 'tabbyapi' && chosen.tabbyGpuCount === '') || (wizardData.appType === 'radiance' && chosen.radianceGpuCount === '')))} onClick={() => setWizardStep((n) => nextStep(n, wizardData.appType, isCatalogueApp, catalogue))} className="px-8 py-3 rounded-xl bg-blue-600 hover:bg-blue-500 shadow-lg flex items-center gap-2 disabled:opacity-50">Next <ArrowRight size={18} /></button>) : (<button onClick={() => onDeploy(deployPayloadOf(chosen) as WizardData)} className="px-10 py-3 rounded-xl bg-green-600 hover:bg-green-500 shadow-lg font-bold">🚀 Initiate Deployment</button>)}</div>
       </div>
     </div>
   );

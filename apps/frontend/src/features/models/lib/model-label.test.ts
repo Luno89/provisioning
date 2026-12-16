@@ -16,6 +16,8 @@ describe('modelOptionLabel', () => {
       .toBe('[TabbyAPI] Qwen3-32B · big')
     expect(modelOptionLabel(provider({ source: 'deployment', kind: 'vllm', model: 'Qwen3-32B', name: 'small' })))
       .toBe('[vLLM] Qwen3-32B · small')
+    expect(modelOptionLabel(provider({ source: 'deployment', kind: 'radiance', model: 'meta-llama/Llama-3.2-3B-Instruct', name: 'rad' })))
+      .toBe('[Radiance] meta-llama/Llama-3.2-3B-Instruct · rad')
   })
 
   it('tells two deployments of one model apart by their names', () => {

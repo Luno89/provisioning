@@ -172,8 +172,11 @@ export function useDeployPlan(body: Record<string, unknown>, enabled: boolean) {
   })
 }
 
-export const destroyResource = (id: string): Promise<void> =>
-  api.delete(`/deployments/${id}`).then(() => undefined)
+export const destroyResource = (id: string, opts?: { removeModel?: boolean }): Promise<void> =>
+  (opts?.removeModel
+    ? api.delete(`/deployments/${id}`, { params: { removeModel: 'true' }, data: { removeModel: true } })
+    : api.delete(`/deployments/${id}`)
+  ).then(() => undefined)
 
 export const withdrawAsk = (id: string): Promise<void> =>
   api.delete(`/deployments/${id}/ask`).then(() => undefined)

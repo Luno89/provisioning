@@ -1,10 +1,21 @@
 import path from 'path';
-import { type ClusterMetadata, type LocalAgentDeviceMetadata, type ProjectMetadata } from '../../platform/index.js';
+import {
+  asPerson, authorize, type ClusterMetadata, type DeploymentMetadata, type LocalAgentDeviceMetadata,
+  type Principal, type ProjectMetadata,
+} from '../../platform/index.js';
 import type { MachineChoice } from '@koala/agent-engine/procedure';
+import {
+  MACHINE_MODELS_LIST, MACHINE_MODELS_REMOVE, validateCacheName, validateModelFolder,
+  type MachineModelsList,
+} from '@koala/engine-core/downloaded-models';
 import {
   machineAgentsReportFrom, machineChoiceProblem, manualAgentsOf, manualAgentsProblem,
   type MachineAgent, type ManualMachineAgent,
 } from '../lib/machines.js';
+import {
+  annotateDownloadedModels, appsUsingModel, deploymentModelCache, extraCachesOnMachine,
+  parsedModelRemoveAnswer, parsedModelsListAnswer,
+} from '../lib/machine-models.js';
 import type { AccountMachine } from './MachineAccounts.js';
 import type { GpuReportOf } from './MachineClusters.js';
 import { agentUpdateReportFrom, agentUpdateView, reportedBundle, type AgentUpdateView } from '../lib/agent-updates.js';
@@ -35,10 +46,17 @@ export interface MachineDeps {
   };
   bundle?: { sha256(): Promise<string> } | undefined;
   clusters?: { forget(machine: { id: string; ownerId: string }): Promise<void>; gpuReports(): Promise<Map<string, GpuReportOf>> } | undefined;
+  deployments?: (() => Promise<DeploymentMetadata[]>) | undefined;
+  onModelsChanged?: ((ownerId: string, deviceId: string) => void) | undefined;
   now?: (() => Date) | undefined;
 }
 
-export type Outcome<T> = { ok: true; value: T } | { ok: false; status: 400 | 401 | 404 | 409 | 503; error: string };
+export type Outcome<T> = { ok: true; value: T } | { ok: false; status: 400 | 401 | 403 | 404 | 409 | 500 | 503; error: string };
+
+export type DestroyedModelRemoval =
+  | { removed: true }
+  | { removed: false; kept: string }
+  | { removed: false; error: string };
 
 export interface MachineView {
   id: string;
@@ -74,6 +92,15 @@ export class MachineService {
 
   private async owned(ownerId: string, id: string): Promise<LocalAgentDeviceMetadata | undefined> {
     return (await this.deps.store.getLocalAgentDevices()).find((device) => device.id === id && device.ownerId === ownerId);
+  }
+
+  private async authorizedMachine(principal: Principal, action: 'see' | 'change', id: string): Promise<Outcome<LocalAgentDeviceMetadata>> {
+    const device = (await this.deps.store.getLocalAgentDevices()).find((candidate) => candidate.id === id);
+    const decision = authorize(principal, action, { kind: 'machine', ownerId: device?.ownerId });
+    if (!device || !decision.allowed) {
+      return { ok: false, status: decision.allowed ? 404 : decision.status, error: decision.allowed ? 'no such machine' : decision.error };
+    }
+    return { ok: true, value: device };
   }
 
   private view(device: LocalAgentDeviceMetadata, current?: string): MachineView {
@@ -172,6 +199,83 @@ export class MachineService {
     if (!this.deps.devices.status(deviceId).online) return { ok: false, status: 409, error: `${device.name} is not connected, so nothing can be installed on it` };
     const answer = await this.deps.devices.ask<{ ok?: unknown; output?: unknown }>(deviceId, ownerId, 'agents:install', { id: agentId });
     return { ok: true, value: { ok: answer?.ok === true, output: typeof answer?.output === 'string' ? answer.output : '' } };
+  }
+
+  async listDownloadedModels(principal: Principal, deviceId: string): Promise<Outcome<MachineModelsList>> {
+    const found = await this.authorizedMachine(principal, 'see', deviceId);
+    if (!found.ok) return found;
+    const device = found.value;
+    if (!this.deps.devices.status(deviceId).online) {
+      return { ok: false, status: 409, error: `${device.name} is not connected, so its downloaded models cannot be read` };
+    }
+    const deployments = this.deps.deployments ? await this.deps.deployments() : [];
+    const extraCaches = extraCachesOnMachine(deployments, deviceId);
+    let raw: unknown;
+    try {
+      raw = await this.deps.devices.ask(deviceId, device.ownerId, MACHINE_MODELS_LIST, { extraCaches });
+    } catch (err) {
+      return { ok: false, status: 503, error: `${device.name} did not answer when asked for its downloaded models: ${(err as Error).message}` };
+    }
+    const parsed = parsedModelsListAnswer(raw);
+    if (!parsed.ok) return { ok: false, status: 503, error: parsed.error };
+    return { ok: true, value: annotateDownloadedModels(parsed.models, deployments, deviceId) };
+  }
+
+  async removeDownloadedModel(
+    principal: Principal,
+    deviceId: string,
+    cache: string,
+    folder: string,
+    opts?: { excludingDeploymentId?: string | undefined },
+  ): Promise<Outcome<{ removed: true }>> {
+    const found = await this.authorizedMachine(principal, 'change', deviceId);
+    if (!found.ok) return found;
+    const device = found.value;
+    const cacheProblem = validateCacheName(cache);
+    if (cacheProblem) return { ok: false, status: 400, error: cacheProblem };
+    const folderProblem = validateModelFolder(folder);
+    if (folderProblem) return { ok: false, status: 400, error: folderProblem };
+    const deployments = this.deps.deployments ? await this.deps.deployments() : [];
+    const inUse = appsUsingModel(deployments, deviceId, cache, folder, opts?.excludingDeploymentId);
+    if (inUse.length > 0) {
+      return {
+        ok: false,
+        status: 409,
+        error: `${folder} is still used by ${inUse.map((app) => app.name).join(', ')} on ${device.name}; destroy ${inUse.length === 1 ? 'that app' : 'those apps'} first`,
+      };
+    }
+    if (!this.deps.devices.status(deviceId).online) {
+      return { ok: false, status: 409, error: `${device.name} is not connected, so ${folder} cannot be removed from it` };
+    }
+    let raw: unknown;
+    try {
+      raw = await this.deps.devices.ask(deviceId, device.ownerId, MACHINE_MODELS_REMOVE, { cache, folder });
+    } catch (err) {
+      return { ok: false, status: 503, error: `${device.name} did not answer when removing ${folder}: ${(err as Error).message}` };
+    }
+    const parsed = parsedModelRemoveAnswer(raw);
+    if (!parsed.ok) {
+      return { ok: false, status: parsed.error.includes('was not found') ? 404 : 500, error: parsed.error };
+    }
+    this.deps.onModelsChanged?.(device.ownerId, deviceId);
+    return { ok: true, value: { removed: true } };
+  }
+
+  async removeModelOfDestroyedApp(dep: DeploymentMetadata, deviceId: string): Promise<DestroyedModelRemoval | undefined> {
+    const ref = deploymentModelCache(dep);
+    if (!ref || !dep.ownerId) return undefined;
+    const found = await this.authorizedMachine(asPerson(dep.ownerId), 'change', deviceId);
+    if (!found.ok) return { removed: false, error: found.error };
+    const device = found.value;
+    const deployments = this.deps.deployments ? await this.deps.deployments() : [];
+    const inUse = appsUsingModel(deployments, deviceId, ref.cache, ref.folder, dep.id);
+    if (inUse.length > 0) {
+      return { removed: false, kept: `${inUse.map((app) => app.name).join(', ')} on ${device.name} still ${inUse.length === 1 ? 'uses' : 'use'} ${ref.model}` };
+    }
+    const outcome = await this.removeDownloadedModel(asPerson(dep.ownerId), deviceId, ref.cache, ref.folder, { excludingDeploymentId: dep.id });
+    if (outcome.ok) return { removed: true };
+    if (outcome.status === 404) return { removed: false, kept: `${ref.model} was already absent from ${device.name}` };
+    return { removed: false, error: outcome.error };
   }
 
   remove(ownerId: string, deviceId: string): Promise<boolean> {

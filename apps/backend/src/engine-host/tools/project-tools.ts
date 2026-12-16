@@ -3,6 +3,7 @@ import { refuse, textArgument, type ToolHandler, type ToolOutcome } from '@koala
 import type { ActionKind, ActionProposal } from '../../engine/index.js';
 import { envChanges, parseEnv, pickStrategy, sameAction } from '../../engine/lib/action-proposals.js';
 import { deploymentForProject, rollupProjectStatus } from '../../projects/lib/project-status.js';
+import { deployRequestFrom, type DeployPlan, type DeployRequest } from '../../infrastructure/index.js';
 import { explainSpecProblems, validateSpec } from '../../infrastructure/lib/app-spec-validate.js';
 import type { ClusterMetadata, DeploymentMetadata, PipelineRunMetadata, ProjectMetadata } from '../../platform/index.js';
 import { projectFor, type ProjectScopeStores } from './project-scope.js';
@@ -24,6 +25,7 @@ export interface ProjectToolStores extends ProjectScopeStores {
     list(ownerId: string): Promise<ActionProposal[]>;
     save(proposal: ActionProposal): Promise<void>;
   };
+  planDeploy?: ((config: DeployRequest, ownerId: string) => Promise<DeployPlan>) | undefined;
 }
 
 const asString = textArgument;
@@ -193,8 +195,80 @@ export function createProjectTools(options: {
       if ((await stores.deployments()).some((entry) => entry.name === name)) return refuse(`a deployment called ${name} already exists — pick another name`);
 
       const strategy = pickStrategy(type.strategies);
-      return propose(caller, 'deploy_app', { appType, name, clusterId: cluster.id, strategy }, `deploy ${type.label ?? appType} as ${name} on ${cluster.name}`, [
-        section(undefined, [fields(['App', type.label ?? appType], ['Name', name], ['Cluster', cluster.name], ['Strategy', strategy])]),
+      const model = asString(parsed, 'model');
+      const revision = asString(parsed, 'revision');
+      const gpuCount = typeof parsed.gpuCount === 'number' && Number.isInteger(parsed.gpuCount) && parsed.gpuCount > 0 ? parsed.gpuCount : undefined;
+      const gpuVendor = asString(parsed, 'gpuVendor');
+      const toolCallParser = asString(parsed, 'toolCallParser');
+      const toolCallingEnabled = typeof parsed.toolCallingEnabled === 'boolean' ? parsed.toolCallingEnabled : undefined;
+
+      const requestBody: Record<string, unknown> = { appType, name, clusterId: cluster.id, strategy };
+      if (appType === 'vllm') {
+        if (model) requestBody.vllmModel = model;
+        if (gpuCount !== undefined) requestBody.vllmGpuCount = gpuCount;
+        if (gpuVendor === 'nvidia' || gpuVendor === 'amd') requestBody.vllmGpuVendor = gpuVendor;
+        if (toolCallParser) requestBody.vllmToolCallParser = toolCallParser;
+        if (toolCallingEnabled !== undefined) requestBody.vllmToolCallingEnabled = toolCallingEnabled;
+      } else if (appType === 'tabbyapi') {
+        if (model) requestBody.tabbyModel = model;
+        if (revision) requestBody.tabbyRevision = revision;
+        if (gpuCount !== undefined) requestBody.tabbyGpuCount = gpuCount;
+        if (toolCallParser) requestBody.tabbyToolFormat = toolCallParser;
+      } else if (appType === 'radiance') {
+        if (model) requestBody.radianceModel = model;
+        if (gpuCount !== undefined) requestBody.radianceGpuCount = gpuCount;
+      }
+
+      const checked = deployRequestFrom(requestBody);
+      if ('problem' in checked) return refuse(checked.problem);
+
+      const proposalParams: Record<string, string> = { appType, name, clusterId: cluster.id, strategy };
+      const cardFields: [string, string][] = [['App', type.label ?? appType], ['Name', name], ['Cluster', cluster.name], ['Strategy', strategy]];
+      if (model) cardFields.push(['Model', model]);
+      if (appType === 'vllm') {
+        if (model) proposalParams.vllmModel = model;
+        if (gpuCount !== undefined) proposalParams.vllmGpuCount = String(gpuCount);
+        if (gpuVendor === 'nvidia' || gpuVendor === 'amd') proposalParams.vllmGpuVendor = gpuVendor;
+        if (toolCallingEnabled !== undefined) proposalParams.vllmToolCallingEnabled = String(toolCallingEnabled);
+        if (toolCallParser) proposalParams.vllmToolCallParser = toolCallParser;
+      } else if (appType === 'tabbyapi') {
+        if (model) proposalParams.tabbyModel = model;
+        if (revision) proposalParams.tabbyRevision = revision;
+        if (gpuCount !== undefined) proposalParams.tabbyGpuCount = String(gpuCount);
+        if (toolCallParser) proposalParams.tabbyToolFormat = toolCallParser;
+      } else if (appType === 'radiance') {
+        if (model) proposalParams.radianceModel = model;
+        if (gpuCount !== undefined) proposalParams.radianceGpuCount = String(gpuCount);
+      }
+
+      if (stores.planDeploy && (appType === 'vllm' || appType === 'tabbyapi' || appType === 'radiance')) {
+        const plan = await stores.planDeploy(checked.request, caller.ownerId);
+        if (plan.context && !plan.context.fits) return refuse(plan.context.reason);
+        if (plan.toolParser && appType === 'vllm' && toolCallingEnabled !== false) {
+          if (toolCallParser) {
+            const supported = plan.toolParser.availableParsers.map((entry) => entry.parser);
+            if (supported.length > 0 && !supported.includes(toolCallParser)) {
+              return refuse(`${toolCallParser} is not supported by ${plan.toolParser.image} — supported parsers: ${supported.join(', ')}`);
+            }
+            proposalParams.vllmToolCallingEnabled = 'true';
+            proposalParams.vllmToolCallParser = toolCallParser;
+            cardFields.push(['Tool parser', `${toolCallParser} (you picked)`]);
+          } else if (plan.toolParser.source === 'ask') {
+            const valid = plan.toolParser.availableParsers.map((entry) => entry.parser).join(', ');
+            return refuse(`${plan.toolParser.problem}${valid ? ` (supported by ${plan.toolParser.image}: ${valid})` : ''}`);
+          } else if (plan.toolParser.source !== 'not-needed') {
+            proposalParams.vllmToolCallingEnabled = 'true';
+            proposalParams.vllmToolCallParser = plan.toolParser.parser;
+            cardFields.push(['Tool parser', `${plan.toolParser.parser} (${plan.toolParser.sourceLabel})`]);
+          }
+        } else if (plan.toolParser && appType === 'tabbyapi' && !toolCallParser && plan.toolParser.source !== 'ask' && plan.toolParser.source !== 'not-needed') {
+          proposalParams.tabbyToolFormat = plan.toolParser.parser;
+          cardFields.push(['Tool format', `${plan.toolParser.parser} (${plan.toolParser.sourceLabel})`]);
+        }
+      }
+
+      return propose(caller, 'deploy_app', proposalParams, `deploy ${type.label ?? appType} as ${name} on ${cluster.name}`, [
+        section(undefined, [fields(...cardFields)]),
       ]);
     },
 

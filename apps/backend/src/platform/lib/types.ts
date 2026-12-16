@@ -1,6 +1,6 @@
 import type { Router } from 'express';
 import type { DependencyId } from './dependencies.js';
-import type { GpuWithoutDriver, MachineGpu } from '@koala/engine-core';
+import type { CacheOwner, GpuWithoutDriver, MachineGpu } from '@koala/engine-core';
 import type { ClientPublicJwk } from '@koala/engine-core/root-client';
 import { DNS_PROVIDER_NAMES, type DnsProviderName } from '../../infrastructure/lib/dns-providers.js';
 import type { AgentUpdateReport, MachineAgent, ManualMachineAgent } from '../../machines/index.js';
@@ -28,6 +28,7 @@ export interface ClusterMetadata {
   gpus?: MachineGpu[];
   gpuProblems?: string[];
   gpusWithoutDriver?: GpuWithoutDriver[];
+  cacheOwner?: CacheOwner;
   [key: string]: unknown;
 }
 
@@ -63,6 +64,13 @@ export interface RequestedAppSettings {
   tabbyShmSize?: string;
   tabbyCpuLimit?: string;
   tabbyExtraEnv?: string;
+  radianceModel?: string;
+  radianceGpuCount?: number;
+  radianceHfToken?: string;
+  radianceCachePvc?: string;
+  radianceMaxModelLen?: number;
+  radianceKvCacheDtype?: 'bf16' | 'i8';
+  radianceMaxNumSeqs?: number;
   searxngSecretKey?: string;
   searxngEngines?: string;
   crawl4aiApiToken?: string;
@@ -85,6 +93,7 @@ export interface AppSettings extends RequestedAppSettings {
   odooDbPassword?: string;
   odooAdminPassword?: string;
   hermesDashboardPassword?: string;
+  radianceApiKey?: string;
   verdaccioUpstream?: string;
   verdaccioStorage?: string;
 }
@@ -104,6 +113,7 @@ export interface AppJobAsk {
   at: string;
   logPath: string;
   newStorage?: Record<string, string> | undefined;
+  removeModel?: boolean | undefined;
   waiting?: AskWaiting | undefined;
   refused?: AskRefused | undefined;
 }
@@ -123,9 +133,16 @@ export interface DownloadShown {
   stalled: boolean;
 }
 
+export interface LoadProgressShown {
+  phase: 'preparing' | 'reading' | 'starting';
+  readBytes?: number | undefined;
+  totalBytes?: number | undefined;
+}
+
 export interface ModelStartup {
   phase: StartupPhase;
   download?: DownloadShown | undefined;
+  load?: LoadProgressShown | undefined;
 }
 
 export interface DeploymentMetadata extends AppSettings {
@@ -177,7 +194,7 @@ export interface DeploymentMetadata extends AppSettings {
   vpnConfig?: string;
   vpnDedicatedIp?: string;
   temporalWorkflowId?: string;
-  followedFor?: { workflowId: string; action: AppJobAction; newStorage?: Record<string, string> | undefined } | undefined;
+  followedFor?: { workflowId: string; action: AppJobAction; newStorage?: Record<string, string> | undefined; removeModel?: boolean | undefined } | undefined;
   generation?: number;
   asked?: AppJobAsk | undefined;
   lastSyncedAt?: string;

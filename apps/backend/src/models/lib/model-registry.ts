@@ -1,7 +1,7 @@
 import type { DeploymentMetadata, ModelEndpointMetadata } from '../../platform/index.js';
 import { llmAppSpec, specFromTag } from './llm-apps.js';
 
-export type ModelKind = 'vllm' | 'tabbyapi';
+export type ModelKind = 'vllm' | 'tabbyapi' | 'radiance';
 
 export type ModelSource = 'deployment' | 'endpoint';
 
@@ -48,7 +48,7 @@ export function sanitizeNamespace(name: string): string {
 }
 
 export function isModelKind(appType: string | undefined): appType is ModelKind {
-  return appType === 'vllm' || appType === 'tabbyapi';
+  return appType === 'vllm' || appType === 'tabbyapi' || appType === 'radiance';
 }
 
 export function providerFromDeployment(dep: DeploymentMetadata): ModelProvider | undefined {
@@ -62,6 +62,8 @@ export function providerFromDeployment(dep: DeploymentMetadata): ModelProvider |
 
   const model = (llmAppSpec(dep.appType) ? dep[spec.modelField] : dep.llmApi?.model) ?? '';
 
+  const gpuCount = dep.appType === 'radiance' ? dep.radianceGpuCount : dep.vllmGpuCount;
+
   return {
     id: dep.id,
     name: dep.name,
@@ -73,7 +75,8 @@ export function providerFromDeployment(dep: DeploymentMetadata): ModelProvider |
     namespace,
     service: `${namespace}-${spec.serviceSuffix}`,
     port: spec.port,
-    ...(dep.vllmGpuCount !== undefined ? { gpuCount: dep.vllmGpuCount } : {}),
+    ...(gpuCount !== undefined ? { gpuCount } : {}),
+    ...(spec.apiKeyField && dep[spec.apiKeyField] ? { hasApiKey: true } : {}),
     ...(chatProblemOf(dep) ? { chatProblem: chatProblemOf(dep)! } : {}),
     ...(() => {
       const catalogued = llmAppSpec(dep.appType);

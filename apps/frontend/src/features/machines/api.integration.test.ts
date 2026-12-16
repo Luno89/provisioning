@@ -1,5 +1,5 @@
 import { describe, expect, expectTypeOf, it } from 'vitest'
-import { type AccountMachine, type LocalAgentDevice, type MachineJoinCode, createMachineJoinCode, createMyJoinCode, deleteLocalAgentDevice, dismissMachineJoin, installMachineAdapter, listLocalAgentDevices, listMyMachines, putKoalaOn, setMachineAgents } from './api'
+import { type AccountMachine, type LocalAgentDevice, type MachineJoinCode, createMachineJoinCode, createMyJoinCode, deleteLocalAgentDevice, dismissMachineJoin, installMachineAdapter, listLocalAgentDevices, listMachineModels, listMyMachines, putKoalaOn, removeMachineModel, setMachineAgents } from './api'
 import { startBackend } from '../../test/backend/site'
 import { machinesOf, type Machines } from '../../test/backend/machines'
 import type { AccountMachine as RootMachine, MachineAccounts } from '../../../../backend/src/machines/services/MachineAccounts'
@@ -61,6 +61,14 @@ describe('My Machines, as the browser asks for it', () => {
     await side!.agents(device!.id, [{ id: 'claude-code', title: 'Claude Code', state: 'needs-adapter', source: 'found', adapter: 'claude-acp' }])
     await expect(installMachineAdapter(device!.id, 'claude-code')).rejects.toMatchObject({ response: { status: 409, data: { error: 'desk is not connected, so nothing can be installed on it' } } })
     await expect(installMachineAdapter(device!.id, 'gemini')).rejects.toMatchObject({ response: { status: 409 } })
+  })
+
+  it('refuses to list or remove downloaded models on an offline machine or someone else\'s machine', async () => {
+    const [device] = await listLocalAgentDevices()
+    await expect(listMachineModels(device!.id)).rejects.toMatchObject({ response: { status: 409, data: { error: 'desk is not connected, so its downloaded models cannot be read' } } })
+    await expect(removeMachineModel(device!.id, 'vllm-model-cache', 'acme-tiny')).rejects.toMatchObject({ response: { status: 409, data: { error: 'desk is not connected, so acme-tiny cannot be removed from it' } } })
+    await expect(listMachineModels('nobody')).rejects.toMatchObject({ response: { status: 404, data: { error: 'no such machine' } } })
+    await expect(removeMachineModel('nobody', 'vllm-model-cache', 'acme-tiny')).rejects.toMatchObject({ response: { status: 404, data: { error: 'no such machine' } } })
   })
 
   it('answers 404 for a machine that is not on the account', async () => {

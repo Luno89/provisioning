@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import type { CacheOwner } from '@koala/engine-core';
 import { failureOf } from '@koala/engine-core/failures';
 import { pythonReach, reportedError, type Reported } from './python-reach.js';
 
@@ -16,14 +17,62 @@ told = threading.Lock()
 def print(*said, **how):
     with told:
         builtins.print(*said, **how)
+os.umask(0o022)
 endpoint = os.environ['HF_ENDPOINT'].rstrip('/')
 repo = os.environ['REPO']
 revision = os.environ.get('REVISION') or 'main'
-folder = Path(os.environ['CACHE']) / os.environ['FOLDER']
+cache_root = Path(os.environ['CACHE'])
+folder = cache_root / os.environ['FOLDER']
 done = Path(str(folder) + '.complete')
 listing = Path(str(folder) + '.listing')
 token = os.environ.get('HF_TOKEN')
 headers = {'Authorization': 'Bearer ' + token} if token else {}
+raw_uid = os.environ.get('CACHE_UID')
+raw_gid = os.environ.get('CACHE_GID')
+if (raw_uid is None) != (raw_gid is None):
+    sys.exit('CACHE_UID and CACHE_GID must both be set when changing model cache ownership')
+try:
+    owner = (int(raw_uid), int(raw_gid)) if raw_uid is not None else None
+except ValueError:
+    sys.exit('CACHE_UID and CACHE_GID must be non-negative integers')
+if owner is not None and (owner[0] < 0 or owner[1] < 0):
+    sys.exit('CACHE_UID and CACHE_GID must be non-negative integers')
+def on_disk(path, act, url=''):
+    try:
+        return act()
+    except OSError as err:
+        report_disk(err, path, url)
+        sys.exit(1)
+def give_to_owner(path):
+    if owner is None:
+        return
+    st = on_disk(path, lambda: os.lstat(path), '')
+    if st.st_uid != owner[0] or st.st_gid != owner[1]:
+        on_disk(path, lambda: os.lchown(path, owner[0], owner[1]), '')
+def own_parents(path):
+    if owner is None:
+        return
+    at = path
+    while at != folder and folder in at.parents:
+        give_to_owner(at)
+        at = at.parent
+    give_to_owner(folder)
+def own_tree():
+    if owner is None:
+        return
+    give_to_owner(cache_root)
+    if listing.exists() or listing.is_symlink():
+        give_to_owner(listing)
+    if done.exists() or done.is_symlink():
+        give_to_owner(done)
+    if folder.exists():
+        give_to_owner(folder)
+        for dirpath, dirnames, filenames in os.walk(folder):
+            for name in dirnames:
+                give_to_owner(os.path.join(dirpath, name))
+            for name in filenames:
+                give_to_owner(os.path.join(dirpath, name))
+give_to_owner(cache_root)
 def whole(path, size):
     return path.exists() and (size is None or path.stat().st_size == size)
 def kept_whole():
@@ -32,6 +81,7 @@ def kept_whole():
     except (OSError, ValueError):
         return False
 if done.exists() and (folder / 'config.json').exists() and kept_whole():
+    own_tree()
     print('${ALREADY_HERE}', flush=True)
     sys.exit(0)
 def fetched(url, use):
@@ -47,12 +97,6 @@ files = [entry for entry in listed if entry.get('type') == 'file']
 if not files:
     sys.exit(f'no files found for {repo}@{revision}: check the model name and revision')
 wanted = json.dumps(sorted([entry['path'], entry.get('size'), entry.get('oid')] for entry in files))
-def on_disk(path, act, url):
-    try:
-        return act()
-    except OSError as err:
-        report_disk(err, path, url)
-        sys.exit(1)
 def reset():
     shutil.rmtree(folder, ignore_errors=True)
     done.unlink(missing_ok=True)
@@ -60,6 +104,8 @@ def reset():
     listing.write_text(wanted)
 if not (listing.exists() and listing.read_text() == wanted and folder.is_dir()):
     on_disk(folder, reset, '')
+give_to_owner(folder)
+give_to_owner(listing)
 total = sum(entry.get('size') or 0 for entry in files)
 print(f'{len(files)} files, {total / 1e9:.1f} GB, into {folder}', flush=True)
 progress = {'done': 0, 'file': ''}
@@ -77,12 +123,24 @@ for entry in files:
     size = entry.get('size')
     url = f"{endpoint}/{repo}/resolve/{commit}/{entry['path']}"
     if whole(target, size):
+        own_parents(target.parent)
+        give_to_owner(target)
         progress['done'] += size or 0
         print(f"kept {entry['path']}", flush=True)
         continue
     progress['file'] = entry['path']
     part = target.with_name(target.name + '.part')
-    out = on_disk(part, lambda: (target.parent.mkdir(parents=True, exist_ok=True), open(part, 'wb'))[1], url)
+    def open_part():
+        target.parent.mkdir(parents=True, exist_ok=True)
+        own_parents(target.parent)
+        fh = open(part, 'wb')
+        try:
+            give_to_owner(part)
+        except BaseException:
+            fh.close()
+            raise
+        return fh
+    out = on_disk(part, open_part, url)
     def copied(answer):
         got = 0
         while True:
@@ -102,10 +160,12 @@ for entry in files:
         report_said(url, f'the answer was {got} bytes, more than the {size} Hugging Face lists for it')
         sys.exit(1)
     on_disk(target, lambda: part.replace(target), url)
+    give_to_owner(target)
     print(f"fetched {entry['path']}", flush=True)
 if not (folder / 'config.json').exists():
     sys.exit(f'config.json is missing after downloading {repo}@{revision}: the repository does not have the layout a model server reads')
 on_disk(done, done.touch, '')
+own_tree()
 progress['file'] = ''
 tell()
 print('complete', flush=True)
@@ -161,6 +221,7 @@ export interface ModelDownload {
   revision?: string | undefined;
   folder: string;
   cacheHostPath: string;
+  cacheOwner?: CacheOwner | undefined;
   endpoint: string;
   tokenSecret?: string | undefined;
 }
@@ -188,6 +249,10 @@ export function modelDownloadJob(job: ModelDownload): Record<string, unknown> {
               { name: 'REVISION', value: job.revision ?? '' },
               { name: 'FOLDER', value: job.folder },
               { name: 'CACHE', value: CACHE_MOUNT },
+              ...(job.cacheOwner ? [
+                { name: 'CACHE_UID', value: String(job.cacheOwner.uid) },
+                { name: 'CACHE_GID', value: String(job.cacheOwner.gid) },
+              ] : []),
               ...(job.tokenSecret ? [{ name: 'HF_TOKEN', valueFrom: { secretKeyRef: { name: job.tokenSecret, key: 'HF_TOKEN' } } }] : []),
             ],
             securityContext: { runAsUser: 0 },

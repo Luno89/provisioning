@@ -8,7 +8,7 @@ import { validateAppSettings } from '../lib/app-settings-schema.js';
 import { resourcePlanOf } from '../services/resource-plan.js';
 import { visibleAppSpecs } from '../lib/app-spec.js';
 import { deploymentConfigPatch, isTexts } from '../lib/deployment-config.js';
-import { pinnedBuildRefusal } from '../lib/deploy-request.js';
+import { pinnedBuildRefusal, unnamedModelRefusal } from '../lib/deploy-request.js';
 import { gpuChangeRefusal } from '../lib/cluster-gpus.js';
 import type { AppService } from '../services/AppService.js';
 import type { ClusterService } from '../services/ClusterService.js';
@@ -87,7 +87,10 @@ export function deploymentsRouter(deps: DeploymentsRouterDeps): Router {
   router.delete('/:id', asyncRoute(async (req, res) => {
     const dep = await runnable(req, res);
     if (!dep) return undefined;
-    const info = await temporalBridge.destroyApp(routeId(req));
+    const removeModel = at(req.body, 'removeModel') === true || req.query.removeModel === 'true';
+    const info = removeModel
+      ? await temporalBridge.destroyApp(routeId(req), { removeModel: true })
+      : await temporalBridge.destroyApp(routeId(req));
     return res.status(202).json({
       message: info.waiting ? 'Removal asked for; it starts when Temporal answers' : 'Destroying app',
       deploymentId: routeId(req),
@@ -251,6 +254,8 @@ export function deploymentsRouter(deps: DeploymentsRouterDeps): Router {
     if ('problem' in read) return res.status(400).json({ error: read.problem });
     const pinned = pinnedBuildRefusal(current.appType, read.patch);
     if (pinned) return res.status(400).json({ error: pinned });
+    const unnamed = unnamedModelRefusal(current.appType, { ...current, ...read.patch });
+    if (unnamed) return res.status(400).json({ error: unnamed });
     const patch: Partial<DeploymentMetadata> = read.patch;
     const gpus = gpuChangeRefusal(current as Record<string, unknown>, patch as Record<string, unknown>, await clusterService.getById(current.clusterId, principalFrom(req)));
     if (gpus && 'refused' in gpus) return res.status(400).json({ error: gpus.refused });

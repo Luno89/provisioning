@@ -1,4 +1,4 @@
-import { GPU_VENDORS, gpuCountOf, type GpuReport, type GpuVendor, type GpuWithoutDriver, type MachineCapacity, type MachineGpu } from '@koala/engine-core';
+import { GPU_VENDORS, gpuCountOf, type CacheOwner, type GpuReport, type GpuVendor, type GpuWithoutDriver, type MachineCapacity, type MachineGpu } from '@koala/engine-core';
 import type { ClusterMetadata, DeploymentMetadata, LocalAgentDeviceMetadata } from '../../platform/index.js';
 import { machineClusterId } from '../../infrastructure/lib/cluster-name.js';
 
@@ -55,9 +55,12 @@ export interface ReportedCluster {
   state: ReportedClusterState;
   gpus?: GpuReport | undefined;
   capacity?: MachineCapacity | undefined;
+  cacheOwner?: CacheOwner | undefined;
 }
 
+const MAX_POSIX_ID = 0xfffffffe;
 const wholeAboveNothing = (value: unknown): value is number => typeof value === 'number' && Number.isInteger(value) && value > 0;
+const posixId = (value: unknown): value is number => typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= MAX_POSIX_ID;
 
 const reportedCapacity = (raw: unknown): MachineCapacity | undefined => {
   const capacity = raw as Partial<Record<keyof MachineCapacity, unknown>> | undefined;
@@ -66,15 +69,24 @@ const reportedCapacity = (raw: unknown): MachineCapacity | undefined => {
     : undefined;
 };
 
+const reportedCacheOwner = (raw: unknown): CacheOwner | undefined => {
+  const owner = raw as Partial<Record<keyof CacheOwner, unknown>> | undefined;
+  return owner && typeof owner === 'object' && posixId(owner.uid) && posixId(owner.gid)
+    ? { uid: owner.uid, gid: owner.gid }
+    : undefined;
+};
+
 export const reportedCluster = (raw: unknown): ReportedCluster | undefined => {
   const state = reportedClusterState(raw);
   if (!state) return undefined;
   const gpus = reportedGpus((raw as { gpus?: unknown }).gpus);
   const capacity = reportedCapacity((raw as { capacity?: unknown }).capacity);
+  const cacheOwner = reportedCacheOwner((raw as { cacheOwner?: unknown }).cacheOwner);
   return {
     state,
     ...(gpus ? { gpus: { gpus, problems: reportedProblems((raw as { problems?: unknown }).problems), withoutDriver: reportedWithoutDriver((raw as { withoutDriver?: unknown }).withoutDriver) } } : {}),
     ...(capacity ? { capacity } : {}),
+    ...(cacheOwner ? { cacheOwner } : {}),
   };
 };
 

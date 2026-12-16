@@ -6,6 +6,7 @@ import type { ClusterSteps } from './cluster-steps.js';
 import { handedReach } from './handed-reach.js';
 import { appServiceType, appStackName, NO_STACK_ID, placedOnPool } from '../infrastructure/index.js';
 import { ApplicationFailure } from '@temporalio/common';
+import type { CacheOwner } from '@koala/engine-core';
 import type { AppSettings } from '../platform/index.js';
 
 export interface SyncConfigArgs extends AppSettings {
@@ -24,7 +25,9 @@ export interface SyncConfigArgs extends AppSettings {
   storage?: Record<string, string> | undefined;
   logFile: string;
   modelCacheHostPath?: string | undefined;
+  modelCacheOwner?: CacheOwner | undefined;
   modelImage?: string | undefined;
+  downloadImage?: string | undefined;
   gpuResource?: string | undefined;
   modelPreDownloaded?: boolean | undefined;
   deploymentId?: string | undefined;

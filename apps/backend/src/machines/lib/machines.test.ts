@@ -18,6 +18,18 @@ describe('what a machine reports about its agents', () => {
     expect(machineAgentsFrom([{ id: 'antigravity', title: 'Antigravity', state: 'ready', source: 'found', model: 'flash', models: [{ id: 'flash', name: 'Gemini 3.8 Flash' }, { id: 'a:b', name: 'bad' }, { name: 'no id' }] }]))
       .toEqual([{ id: 'antigravity', title: 'Antigravity', state: 'ready', source: 'found', model: 'flash', models: [{ id: 'flash', name: 'Gemini 3.8 Flash' }] }]);
   });
+
+  it('keeps why an agent opened no session, trimmed, only when it reported no models', () => {
+    expect(machineAgentsFrom([
+      { id: 'goose', title: 'Goose', state: 'ready', source: 'found', noSession: 'Failed to resolve provider and model: Configuration value not found: GOOSE_PROVIDER' },
+      { id: 'gemini', title: 'Gemini CLI', state: 'ready', source: 'found', noSession: 'y'.repeat(1500) },
+      { id: 'antigravity', title: 'Antigravity', state: 'ready', source: 'found', models: [{ id: 'flash', name: 'Flash' }], noSession: 'stale' },
+    ])).toEqual([
+      { id: 'goose', title: 'Goose', state: 'ready', source: 'found', noSession: 'Failed to resolve provider and model: Configuration value not found: GOOSE_PROVIDER' },
+      { id: 'gemini', title: 'Gemini CLI', state: 'ready', source: 'found', noSession: 'y'.repeat(1000) },
+      { id: 'antigravity', title: 'Antigravity', state: 'ready', source: 'found', models: [{ id: 'flash', name: 'Flash' }] },
+    ]);
+  });
 });
 
 describe('agents a person adds by hand', () => {

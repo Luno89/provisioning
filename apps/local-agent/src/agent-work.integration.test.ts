@@ -10,6 +10,8 @@ import type { Socket } from 'socket.io';
 import type { Socket as ClientSocket } from 'socket.io-client';
 import { describe, expect, it, vi } from 'vitest';
 import { MACHINE_CLIENT_TOKEN } from '@koala/engine-core/machine-join';
+import { MACHINE_MODELS_LIST, MACHINE_MODELS_REMOVE } from '@koala/engine-core/downloaded-models';
+import { untilFound, waiting } from '@koala/engine-core/probed';
 import { startWork, type AgentPlace } from './agent-work.js';
 import { IdleGate } from './idle-gate.js';
 import { installAgent, systemInstallDeps } from './agent-install.js';
@@ -53,8 +55,9 @@ const noKoalaK3s: MachineHost = {
   log: agentLog,
 };
 
-const placeHere = (stops: Array<() => void>, pins: () => AgentPins = () => AGENT_PINS): AgentPlace => ({
+const placeHere = (stops: Array<() => void>, pins: () => AgentPins = () => AGENT_PINS, modelCacheRoot = path.join(world.rootDir, 'model-cache')): AgentPlace => ({
   agentDir: world.rootDir,
+  modelCacheRoot,
   install: (install) => installAgent(install, { ...systemInstallDeps(), platform: 'linux', arch: 'x64', pins: pins() }),
   ownBundle: 'bundle-sha',
   service: undefined,
@@ -92,6 +95,20 @@ function accessFromRoot() {
 
 const koalaAt = (port: number) => ({ url: `http://127.0.0.1:${port}`, resource: RESOURCE });
 
+async function awaitingSocket(key: string, onSocket?: (socket: Socket) => void) {
+  let onConnected: (socket: Socket) => void = () => undefined;
+  const connected = new Promise<Socket>((resolve) => { onConnected = resolve; });
+  const server = await koalaAnsweringPayloads(world, {
+    at: '/agent',
+    key,
+    connected: (socket) => {
+      onConnected(socket);
+      onSocket?.(socket);
+    },
+  });
+  return { ...server, connected };
+}
+
 describe('the machine agent starting its work for its Koala', () => {
   it('connects to its Koala with a token root gave it for its Koala, reports its agents, its cluster and its GPUs, and starts its device worker, which polls the machine\'s queue', async () => {
     const heard: Record<string, unknown> = {};
@@ -115,9 +132,15 @@ describe('the machine agent starting its work for its Koala', () => {
     const pollers = async () => (await world.env.client.workflowService.describeTaskQueue({
       namespace: 'default', taskQueue: { name: deviceQueue('work-desk') }, taskQueueType: temporal.api.enums.v1.TaskQueueType.TASK_QUEUE_TYPE_ACTIVITY,
     })).pollers ?? [];
-    while ((await pollers()).length === 0 || heard.agents === undefined || heard.cluster === undefined) await new Promise((done) => setTimeout(done, 100));
+    await untilFound('work-desk connected and polling', async () => (
+      (await pollers()).length > 0 && heard.agents !== undefined && heard.cluster !== undefined
+        ? true
+        : waiting('waiting for pollers, agents and cluster report')
+    ));
     expect(access.asked.every((resource) => resource === RESOURCE)).toBe(true);
-    expect(heard).toMatchObject({ token: 'access-1', agents: { agents: [{ id: 'goose', state: 'needs-adapter' }] }, cluster: { state: 'absent', gpus: [{ vendor: 'nvidia', model: 'NVIDIA GeForce RTX 3090', memoryMiB: 24576, count: 1, runtime: false }], problems: [], withoutDriver: [] } });
+    const uid = process.getuid?.();
+    const gid = process.getgid?.();
+    expect(heard).toMatchObject({ token: 'access-1', agents: { agents: [{ id: 'goose', state: 'needs-adapter' }] }, cluster: { state: 'absent', gpus: [{ vendor: 'nvidia', model: 'NVIDIA GeForce RTX 3090', memoryMiB: 24576, count: 1, runtime: false }], problems: [], withoutDriver: [], ...(uid !== undefined && gid !== undefined ? { cacheOwner: { uid, gid } } : {}) } });
     expect(stops).toHaveLength(1);
     await new Promise<void>((done) => { void koala.close(() => done()); });
   });
@@ -182,14 +205,13 @@ describe('the machine agent starting its work for its Koala', () => {
   });
 
   it('runs a command its Koala sends in the folder it names under the machine\'s own folder, and answers what the command printed and how it ended', async () => {
-    const sockets: Socket[] = [];
-    const { koala, port } = await koalaAnsweringPayloads(world, { at: '/agent', key: 'agent-work-exec-key-0123456789abcdef', connected: (socket) => { sockets.push(socket); } });
+    const { koala, port, connected } = await awaitingSocket('agent-work-exec-key-0123456789abcdef');
     await mkdir(path.join(world.rootDir, 'project'), { recursive: true });
     startWork(placeHere([]), { rootUrl: 'http://127.0.0.1:1', rootDir: world.rootDir, deviceId: 'exec-desk', key: 'unused-here' }, koalaAt(port), accessFromRoot(), () => undefined);
-    while (sockets.length === 0) await new Promise((done) => setTimeout(done, 50));
-    const ran = await sockets[0]!.emitWithAck('sandbox:exec', { leafId: 'leaf-1', command: 'pwd; echo a warning >&2; exit 3', cwd: 'project' }) as Record<string, unknown>;
+    const socket = await connected;
+    const ran = await socket.emitWithAck('sandbox:exec', { leafId: 'leaf-1', command: 'pwd; echo a warning >&2; exit 3', cwd: 'project' }) as Record<string, unknown>;
     expect(ran).toMatchObject({ stdout: `${await realpath(path.join(world.rootDir, 'project'))}\n`, stderr: 'a warning\n', exitCode: 3, timedOut: false });
-    const escaped = await sockets[0]!.emitWithAck('sandbox:exec', { leafId: 'leaf-1', command: 'pwd', cwd: '../elsewhere' }) as Record<string, unknown>;
+    const escaped = await socket.emitWithAck('sandbox:exec', { leafId: 'leaf-1', command: 'pwd', cwd: '../elsewhere' }) as Record<string, unknown>;
     expect(escaped.exitCode).not.toBe(0);
     expect(String(escaped.stderr)).toContain('escapes the root directory');
     await new Promise<void>((done) => { void koala.close(() => done()); });
@@ -210,27 +232,21 @@ describe('the machine agent starting its work for its Koala', () => {
     let sha256 = 'f'.repeat(64);
     const pins = (): AgentPins => ({ ...AGENT_PINS, goose: { ...AGENT_PINS.goose, builds: { 'linux-x64': { url, sha256, unpack: 'tar' } } } });
 
-    const sockets: Socket[] = [];
-    const { koala, port } = await koalaAnsweringPayloads(world, {
-      at: '/agent',
-      key: 'agent-work-install-key-0123456789abcdef',
-      connected: (socket) => {
-        sockets.push(socket);
-        socket.on('agents:manual', (_payload: unknown, ack: (answer: unknown) => void) => ack({ agents: [] }));
-      },
+    const { koala, port, connected } = await awaitingSocket('agent-work-install-key-0123456789abcdef', (socket) => {
+      socket.on('agents:manual', (_payload: unknown, ack: (answer: unknown) => void) => ack({ agents: [] }));
     });
     try {
       startWork(placeHere([], pins), { rootUrl: 'http://127.0.0.1:1', rootDir: world.rootDir, deviceId: 'install-desk', key: 'unused-here' }, koalaAt(port), accessFromRoot(), () => undefined);
-      while (sockets.length === 0) await new Promise((done) => setTimeout(done, 50));
+      const socket = await connected;
       const agents = path.join(scratch, 'home', '.local', 'share', 'koala', 'agents');
 
-      const refused = await sockets[0]!.emitWithAck('agents:install', { id: 'goose' }) as { ok: boolean; output: string };
+      const refused = await socket.emitWithAck('agents:install', { id: 'goose' }) as { ok: boolean; output: string };
       expect(refused.ok).toBe(false);
       expect(refused.output).toBe(`the download of Goose ${AGENT_PINS.goose.version} from ${url} is not the pinned build (its sha256 is ${createHash('sha256').update(build).digest('hex')}, the pin is ${'f'.repeat(64)}), so nothing was installed`);
       expect(await readdir(agents)).toEqual([]);
 
       sha256 = createHash('sha256').update(build).digest('hex');
-      const installed = await sockets[0]!.emitWithAck('agents:install', { id: 'goose' }) as { ok: boolean; output: string };
+      const installed = await socket.emitWithAck('agents:install', { id: 'goose' }) as { ok: boolean; output: string };
       expect(installed).toEqual({ ok: true, output: `Installed Goose ${AGENT_PINS.goose.version} in ~/.local/share/koala/agents/goose` });
       await access(path.join(agents, 'goose', 'goose'), constants.X_OK);
       expect(await readdir(agents)).toEqual(['goose']);
@@ -239,6 +255,35 @@ describe('the machine agent starting its work for its Koala', () => {
       await new Promise<void>((done) => { void koala.close(() => done()); });
       await new Promise<void>((done) => downloads.close(() => done()));
       await rm(scratch, { recursive: true, force: true });
+    }
+  });
+
+  it('lists and removes downloaded models in its cache root when its Koala asks over the socket', async () => {
+    const cacheRoot = await mkdtemp(path.join(os.tmpdir(), 'agent-work-models-'));
+    const modelDir = path.join(cacheRoot, 'vllm-model-cache', 'acme-tiny');
+    await mkdir(modelDir, { recursive: true });
+    await writeFile(path.join(modelDir, 'weights.safetensors'), Buffer.alloc(256));
+    await writeFile(`${modelDir}.complete`, '');
+
+    const { koala, port, connected } = await awaitingSocket('agent-work-models-key-0123456789abcdef');
+    try {
+      startWork(placeHere([], () => AGENT_PINS, cacheRoot), { rootUrl: 'http://127.0.0.1:1', rootDir: world.rootDir, deviceId: 'models-desk', key: 'unused-here' }, koalaAt(port), accessFromRoot(), () => undefined);
+      const socket = await connected;
+
+      const listed = await socket.emitWithAck(MACHINE_MODELS_LIST, { extraCaches: [] }) as Record<string, unknown>;
+      expect(listed).toMatchObject({ ok: true, models: [{ cache: 'vllm-model-cache', folder: 'acme-tiny', sizeBytes: 256, complete: true }] });
+
+      const escaped = await socket.emitWithAck(MACHINE_MODELS_REMOVE, { cache: 'vllm-model-cache', folder: '../escape' }) as Record<string, unknown>;
+      expect(escaped).toMatchObject({ ok: false });
+
+      const removed = await socket.emitWithAck(MACHINE_MODELS_REMOVE, { cache: 'vllm-model-cache', folder: 'acme-tiny' }) as Record<string, unknown>;
+      expect(removed).toEqual({ ok: true, removed: true });
+
+      const after = await socket.emitWithAck(MACHINE_MODELS_LIST, { extraCaches: [] }) as Record<string, unknown>;
+      expect(after).toEqual({ ok: true, models: [] });
+    } finally {
+      await new Promise<void>((done) => { void koala.close(() => done()); });
+      await rm(cacheRoot, { recursive: true, force: true });
     }
   });
 });

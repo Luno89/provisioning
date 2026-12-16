@@ -1,5 +1,5 @@
 import { Context } from '@temporalio/activity';
-import type { Worker } from '@temporalio/worker';
+import { Runtime, type Worker } from '@temporalio/worker';
 import type { BlobReach, Keyring } from '@koala/engine-core/payloads';
 import { bearerMetadata, connectTemporal, createWorker } from '@koala/engine-core/temporal';
 import { untilTemporalSetUp } from '@koala/engine-core/temporal-setup';
@@ -145,6 +145,21 @@ export const deviceQueue = (deviceId: string): string => `device-${deviceId}`;
 
 export interface DeviceWorker extends Worker {
   setToken(token: string): Promise<void>;
+}
+
+export const MACHINE_WORKER_RUNTIME = { workerHeartbeatInterval: 0 } as const;
+
+let runtimeInstalled = false;
+
+export function installDeviceWorkerRuntime(): void {
+  if (runtimeInstalled) return;
+  Runtime.install(MACHINE_WORKER_RUNTIME);
+  runtimeInstalled = true;
+}
+
+export function startMachineWorker(options: DeviceWorkerOptions): Promise<DeviceWorker> {
+  installDeviceWorkerRuntime();
+  return startDeviceWorker(options);
 }
 
 export async function startDeviceWorker(options: DeviceWorkerOptions): Promise<DeviceWorker> {

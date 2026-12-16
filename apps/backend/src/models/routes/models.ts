@@ -146,7 +146,7 @@ export function modelsRouter(deps: ModelsRouterDeps): Router {
       const appType = queryText(req, 'appType');
       const results = appType === 'tabbyapi'
         ? await getExl3ModelCollection(q)
-        : appType === "vllm" ? await searchVllmModels(q) : await searchHfModels(q, { limit: 20 });
+        : appType === 'vllm' || appType === 'radiance' ? await searchVllmModels(q) : await searchHfModels(q, { limit: 20 });
       res.json(results);
     } catch (err) {
       res.status(failedWith(err)).json({ error: messageOf(err) });

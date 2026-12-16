@@ -3,7 +3,7 @@ import type { AppSettings, DeploymentMetadata } from '../../platform/index.js';
 import { appSettingsOf } from './deploy-request.js';
 import type { SignInBundle } from './sign-in-spec.js';
 
-export const FOLDED_SETTINGS = ['vllmHfToken', 'tabbyHfToken', 'tabbyImageTag'] as const satisfies readonly (keyof AppSettings)[];
+export const FOLDED_SETTINGS = ['vllmHfToken', 'tabbyHfToken', 'tabbyImageTag', 'radianceHfToken'] as const satisfies readonly (keyof AppSettings)[];
 
 export type EnvSettings = Omit<AppSettings, typeof FOLDED_SETTINGS[number]>;
 
@@ -37,9 +37,6 @@ export interface AppEnvArgs extends EnvSettings {
   storageEnv: Record<string, string>;
 }
 
-export const VLLM_DEFAULT_MODEL = 'meta-llama/Llama-3.2-3B-Instruct';
-
-export const TABBYAPI_DEFAULT_MODEL = 'turboderp/Qwen3.6-27B-exl3';
 export const TABBYAPI_DEFAULT_CACHE_MODE: 'FP16' | 'Q8' | 'Q6' | 'Q4' = 'Q8';
 export const TABBYAPI_DEFAULT_REASONING = true;
 export const TABBYAPI_DEFAULT_TOOL_FORMAT = 'qwen3_coder';
@@ -91,17 +88,9 @@ export function resolveHermesDefaults(dep: DeploymentMetadata): DeploymentMetada
   });
 }
 
-export function resolveVllmDefaults(dep: DeploymentMetadata): DeploymentMetadata {
-  if (dep.appType !== 'vllm') return dep;
-  return Object.assign({}, dep, {
-    vllmModel: dep.vllmModel || VLLM_DEFAULT_MODEL,
-  });
-}
-
 export function resolveTabbyDefaults(dep: DeploymentMetadata): DeploymentMetadata {
   if (dep.appType !== 'tabbyapi') return dep;
   return Object.assign({}, dep, {
-    tabbyModel: dep.tabbyModel || TABBYAPI_DEFAULT_MODEL,
     tabbyCacheMode: dep.tabbyCacheMode || TABBYAPI_DEFAULT_CACHE_MODE,
     tabbyReasoning: dep.tabbyReasoning !== undefined ? dep.tabbyReasoning : TABBYAPI_DEFAULT_REASONING,
     tabbyToolFormat: dep.tabbyToolFormat || TABBYAPI_DEFAULT_TOOL_FORMAT,
@@ -109,9 +98,20 @@ export function resolveTabbyDefaults(dep: DeploymentMetadata): DeploymentMetadat
   });
 }
 
-export function modelHfToken(app: { appType?: string | undefined; vllmHfToken?: string | undefined; tabbyHfToken?: string | undefined }): string | undefined {
+export const RADIANCE_DEFAULT_KV_CACHE_DTYPE = 'bf16';
+
+export function resolveRadianceDefaults(dep: DeploymentMetadata): DeploymentMetadata {
+  if (dep.appType !== 'radiance') return dep;
+  return Object.assign({}, dep, {
+    radianceKvCacheDtype: dep.radianceKvCacheDtype || RADIANCE_DEFAULT_KV_CACHE_DTYPE,
+    radianceApiKey: dep.radianceApiKey || randomBytes(24).toString('hex'),
+  });
+}
+
+export function modelHfToken(app: { appType?: string | undefined; vllmHfToken?: string | undefined; tabbyHfToken?: string | undefined; radianceHfToken?: string | undefined }): string | undefined {
   if (app.appType === 'vllm') return app.vllmHfToken;
   if (app.appType === 'tabbyapi') return app.tabbyHfToken;
+  if (app.appType === 'radiance') return app.radianceHfToken;
   return undefined;
 }
 
@@ -170,6 +170,14 @@ export function buildAppEnv(a: AppEnvArgs): Record<string, string> {
     TABBYAPI_SHM_SIZE: a.tabbyShmSize || '',
     TABBYAPI_CPU_LIMIT: a.tabbyCpuLimit || '',
     TABBYAPI_EXTRA_ENV: a.tabbyExtraEnv || '',
+    RADIANCE_MODEL: a.radianceModel || '',
+    ...(a.radianceGpuCount !== undefined ? { RADIANCE_GPU_COUNT: String(a.radianceGpuCount) } : {}),
+    RADIANCE_GPU_RESOURCE: a.gpuResource ?? '',
+    RADIANCE_CACHE_PVC: a.radianceCachePvc || '',
+    RADIANCE_MAX_MODEL_LEN: a.radianceMaxModelLen !== undefined ? String(a.radianceMaxModelLen) : '',
+    RADIANCE_KV_CACHE_DTYPE: a.radianceKvCacheDtype || '',
+    RADIANCE_MAX_NUM_SEQS: a.radianceMaxNumSeqs !== undefined ? String(a.radianceMaxNumSeqs) : '',
+    RADIANCE_API_KEY: a.radianceApiKey || '',
     SEARXNG_SECRET_KEY: a.searxngSecretKey || '',
     SEARXNG_ENGINES: a.searxngEngines || '',
     CRAWL4AI_API_TOKEN: a.crawl4aiApiToken || '',

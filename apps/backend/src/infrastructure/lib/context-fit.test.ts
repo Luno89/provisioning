@@ -23,8 +23,8 @@ describe('the largest context a model can serve on the GPUs it is given', () => 
   });
 
   it('counts only the layers that keep a cache per token: Qwen3.8\'s 48 linear-attention layers keep none', () => {
-    expect(shapeOf(QWEN3_8_27B_MXFP4.config)).toEqual({ layers: 64, cachedLayers: 16, elementsPerTokenPerLayer: 2 * 4 * 256, maxContext: 262144 });
-    expect(shapeOf(LLAMA_3_2_3B_INSTRUCT.config)).toEqual({ layers: 28, cachedLayers: 28, elementsPerTokenPerLayer: 2 * 8 * 128, maxContext: 131072 });
+    expect(shapeOf(QWEN3_8_27B_MXFP4.config)).toEqual({ layers: 64, cachedLayers: 16, elementsPerTokenPerLayer: 2 * 4 * 256, cacheHeadsPerLayer: 4, maxContext: 262144 });
+    expect(shapeOf(LLAMA_3_2_3B_INSTRUCT.config)).toEqual({ layers: 28, cachedLayers: 28, elementsPerTokenPerLayer: 2 * 8 * 128, cacheHeadsPerLayer: 8, maxContext: 131072 });
   });
 
   it('stops at the model\'s own maximum when the cache would hold more, and says so', () => {
@@ -73,17 +73,29 @@ describe('the largest context a model can serve on the GPUs it is given', () => 
     expect(reasonAt({ server: 'vllm', gpuMemoryUtilization: 0.9, dtype: 'float32' })).toMatch(/^62k tokens .* for its 32-bit cache, 224 KiB a token\.$/);
     expect(reasonAt({ server: 'vllm', gpuMemoryUtilization: 0.5 })).toMatch(/^36k tokens .* vLLM may use 12\.0 GiB \(50%\), /);
   });
+
+  it('sizes Radiance\'s cache as Radiance lays it out, its 8-bit cache keeping a scale per token and head beside K and V, and says its own share is Koala\'s estimate', () => {
+    const shape = { ...shapeOf(LLAMA_3_2_3B_INSTRUCT.config), maxContext: 1 << 30 };
+    const fit = (kvCacheDtype: 'bf16' | 'i8') => largestContext({ gpus: R9700, weightBytes: 4 * 1024 ** 3, shape, settings: { server: 'radiance', kvCacheDtype } });
+    expect(fit('bf16')).toEqual({
+      fits: true,
+      maxContext: 236 * 1024,
+      reason: '236k tokens of context fit: on 1 × AMD Radeon AI PRO R9700 with 31.9 GiB, 4.0 GiB of weights and the 2.0 GiB Radiance keeps for itself (Koala\'s estimate; Radiance has not been measured) leave 25.9 GiB for its 16-bit cache, 112 KiB a token.',
+    });
+    expect(fit('i8')).toMatchObject({ fits: true, maxContext: 465 * 1024 });
+    expect(fit('i8').reason).toContain('for its 8-bit cache, 57 KiB a token.');
+  });
 });
 
 describe('reading a model\'s shape from its config.json', () => {
   it('reads a multi-head latent attention model\'s compressed cache', () => {
     expect(modelShapeOf({ num_hidden_layers: 61, num_attention_heads: 128, kv_lora_rank: 512, qk_rope_head_dim: 64, max_position_embeddings: 163840 }))
-      .toEqual({ layers: 61, cachedLayers: 61, elementsPerTokenPerLayer: 576, maxContext: 163840 });
+      .toEqual({ layers: 61, cachedLayers: 61, elementsPerTokenPerLayer: 576, cacheHeadsPerLayer: 1, maxContext: 163840 });
   });
 
   it('takes the attention heads as the cache heads, and the head size from the hidden size, as the model\'s own code does', () => {
     expect(modelShapeOf({ num_hidden_layers: 2, hidden_size: 64, num_attention_heads: 4, max_position_embeddings: 2048 }))
-      .toEqual({ layers: 2, cachedLayers: 2, elementsPerTokenPerLayer: 2 * 4 * 16, maxContext: 2048 });
+      .toEqual({ layers: 2, cachedLayers: 2, elementsPerTokenPerLayer: 2 * 4 * 16, cacheHeadsPerLayer: 4, maxContext: 2048 });
   });
 
   it('says what it is missing instead of guessing', () => {

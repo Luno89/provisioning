@@ -2272,20 +2272,82 @@
       "sha256": "befccf0e7e4089aa23926bb6f887a85c0d46c2a99e6de5c5ffdf5cb7957c5b34",
       "source": "docker.io/vllm/vllm-openai:v0.32.0",
       "github": "vllm-project/vllm",
+      "toolParsers": [
+        "hermes",
+        "qwen3_json",
+        "granite4",
+        "qwen3_coder",
+        "qwen3_xml",
+        "step3p5",
+        "mimo",
+        "seed_oss",
+        "llama3_json",
+        "llama4_json",
+        "llama4_pythonic",
+        "pythonic",
+        "mistral",
+        "granite",
+        "granite-20b-fc",
+        "internlm",
+        "jamba",
+        "xlam",
+        "deepseek_v3",
+        "deepseek_v31",
+        "deepseek_v32",
+        "deepseek_v4",
+        "deepseek_v41",
+        "openai",
+        "kimi_k2",
+        "kimi_k3",
+        "k2_horizon",
+        "hunyuan_a13b",
+        "hy_v3",
+        "hy_v4",
+        "cohere_command3",
+        "cohere_command4",
+        "longcat",
+        "glm45",
+        "glm47",
+        "functiongemma",
+        "gemma4",
+        "olmo3",
+        "gigachat3",
+        "apertus",
+        "lfm2",
+        "minimax_m2",
+        "minimax_m3",
+        "ernie45",
+        "step3",
+        "dots",
+        "ling3",
+        "poolside_v1",
+        "minicpm5",
+        "plamo3",
+        "muse_glimmer",
+        "phi4_mini_json",
+        "inkling",
+        "hf"
+      ],
       "uses": [
         {
-          "file": "apps/backend/src/infrastructure/lib/model-images.ts",
+          "file": "apps/backend/src/platform/lib/model-images.ts",
           "pattern": "VLLM_IMAGE = 'vllm/vllm-openai:(v[0-9.]+)@"
         },
         {
-          "file": "apps/backend/src/infrastructure/lib/model-images.ts",
+          "file": "apps/backend/src/platform/lib/model-images.ts",
           "pattern": "VLLM_VERSION = '(v[0-9.]+)'"
         }
       ],
       "shaUses": [
         {
-          "file": "apps/backend/src/infrastructure/lib/model-images.ts",
+          "file": "apps/backend/src/platform/lib/model-images.ts",
           "pattern": "vllm/vllm-openai:v[0-9.]+@sha256:([0-9a-f]{64})"
+        }
+      ],
+      "toolParsersUses": [
+        {
+          "file": "apps/backend/src/platform/lib/model-images.ts",
+          "pattern": "VLLM_PINNED_TOOL_PARSERS: readonly string\\[\\] = (\\[[^\\n]*\\]);"
         }
       ],
       "released": "2026-10-18T10:54:00Z"
@@ -2297,19 +2359,131 @@
       "sha256": "14f6a575e1fb0a580b0f633c09e06f648709d60405b85f6a7ff3f80d49f39905",
       "source": "docker.io/vllm/vllm-openai-rocm:v0.32.0",
       "github": "vllm-project/vllm",
+      "toolParsers": [
+        "hermes",
+        "qwen3_json",
+        "granite4",
+        "qwen3_coder",
+        "qwen3_xml",
+        "step3p5",
+        "mimo",
+        "seed_oss",
+        "llama3_json",
+        "llama4_json",
+        "llama4_pythonic",
+        "pythonic",
+        "mistral",
+        "granite",
+        "granite-20b-fc",
+        "internlm",
+        "jamba",
+        "xlam",
+        "deepseek_v3",
+        "deepseek_v31",
+        "deepseek_v32",
+        "deepseek_v4",
+        "deepseek_v41",
+        "openai",
+        "kimi_k2",
+        "kimi_k3",
+        "k2_horizon",
+        "hunyuan_a13b",
+        "hy_v3",
+        "hy_v4",
+        "cohere_command3",
+        "cohere_command4",
+        "longcat",
+        "glm45",
+        "glm47",
+        "functiongemma",
+        "gemma4",
+        "olmo3",
+        "gigachat3",
+        "apertus",
+        "lfm2",
+        "minimax_m2",
+        "minimax_m3",
+        "ernie45",
+        "step3",
+        "dots",
+        "ling3",
+        "poolside_v1",
+        "minicpm5",
+        "plamo3",
+        "muse_glimmer",
+        "phi4_mini_json",
+        "inkling",
+        "hf"
+      ],
       "uses": [
         {
-          "file": "apps/backend/src/infrastructure/lib/model-images.ts",
+          "file": "apps/backend/src/platform/lib/model-images.ts",
           "pattern": "VLLM_ROCM_IMAGE = 'vllm/vllm-openai-rocm:(v[0-9.]+)@"
         }
       ],
       "shaUses": [
         {
-          "file": "apps/backend/src/infrastructure/lib/model-images.ts",
+          "file": "apps/backend/src/platform/lib/model-images.ts",
           "pattern": "vllm/vllm-openai-rocm:v[0-9.]+@sha256:([0-9a-f]{64})"
         }
       ],
+      "toolParsersUses": [
+        {
+          "file": "apps/backend/src/platform/lib/model-images.ts",
+          "pattern": "VLLM_ROCM_PINNED_TOOL_PARSERS: readonly string\\[\\] = (\\[[^\\n]*\\]);"
+        }
+      ],
       "released": "2026-10-18T10:33:20Z"
+    },
+    {
+      "kind": "image",
+      "name": "stilldeadcode/radiance",
+      "version": "2.10.0",
+      "sha256": "b2faff5c248335e575bbbec60327ccfa6848bce42ab2f016a3abe58795acfa44",
+      "source": "docker.io/stilldeadcode/radiance:2.10.0",
+      "commit": "666dc20247b65154abd6723297995c761be7164f",
+      "toolParsers": [],
+      "uses": [
+        {
+          "file": "apps/backend/src/platform/lib/model-images.ts",
+          "pattern": "RADIANCE_VERSION = '([0-9.]+)'"
+        },
+        {
+          "file": "apps/backend/src/platform/lib/model-images.ts",
+          "pattern": "RADIANCE_IMAGE = 'stilldeadcode/radiance:([0-9.]+)@"
+        }
+      ],
+      "shaUses": [
+        {
+          "file": "apps/backend/src/platform/lib/model-images.ts",
+          "pattern": "stilldeadcode/radiance:[0-9.]+@sha256:([0-9a-f]{64})"
+        }
+      ],
+      "toolParsersUses": [
+        {
+          "file": "apps/backend/src/platform/lib/model-images.ts",
+          "pattern": "RADIANCE_PINNED_TOOL_PARSERS: readonly string\\[\\] = (\\[[^\\n]*\\]);"
+        }
+      ]
+    },
+    {
+      "kind": "image",
+      "name": "python",
+      "version": "3.13.11-slim",
+      "sha256": "2b9c9803c6a287cafa0a8c917211dddd23dcd2016f049690ee5219f5d3f1636e",
+      "source": "docker.io/library/python:3.13.11-slim",
+      "uses": [
+        {
+          "file": "apps/backend/src/platform/lib/model-images.ts",
+          "pattern": "MODEL_DOWNLOAD_IMAGE = 'python:([0-9.]+-slim)@"
+        }
+      ],
+      "shaUses": [
+        {
+          "file": "apps/backend/src/platform/lib/model-images.ts",
+          "pattern": "python:[0-9.]+-slim@sha256:([0-9a-f]{64})"
+        }
+      ]
     },
     {
       "kind": "image",
@@ -2320,10 +2494,25 @@
       "github": "theroyallab/tabbyAPI",
       "commit": "a32a82e255d9ffe1b6e805cb37527a1f53d9a62f",
       "tracks": "latest",
+      "toolParsers": [
+        "mistral",
+        "mistral_old",
+        "qwen3_coder",
+        "gemma4",
+        "glm4_5",
+        "minimax_m2",
+        "harmony"
+      ],
       "shaUses": [
         {
-          "file": "apps/backend/src/infrastructure/lib/model-images.ts",
+          "file": "apps/backend/src/platform/lib/model-images.ts",
           "pattern": "tabbyapi@sha256:([0-9a-f]{64})"
+        }
+      ],
+      "toolParsersUses": [
+        {
+          "file": "apps/backend/src/platform/lib/model-images.ts",
+          "pattern": "TABBYAPI_PINNED_TOOL_PARSERS: readonly string\\[\\] = (\\[[^\\n]*\\]);"
         }
       ],
       "released": "2026-11-10T23:16:09Z"

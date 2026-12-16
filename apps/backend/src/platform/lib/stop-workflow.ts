@@ -1,4 +1,5 @@
 import { ignore } from '@koala/engine-core/failures';
+import { workflowResult } from './workflow-close.js';
 
 export interface CancellableWorkflow {
   describe(): Promise<{ status: { name: string } }>;
@@ -22,6 +23,6 @@ export async function cancelIfRunning(handle: CancellableWorkflow): Promise<Canc
     throw err;
   });
   if (!sent) return 'not-running';
-  await handle.result().catch(ignore('a workflow that ends cancelled or failed rejects its result, which is it closing all the same'));
+  await workflowResult(handle).catch(ignore('a workflow that ends cancelled or failed rejects its result, which is it closing all the same'));
   return 'cancelled';
 }

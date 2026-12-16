@@ -1,4 +1,4 @@
-import type { DownloadShown, StartupPhase } from '../types/deployment'
+import type { DownloadShown, LoadProgressShown, StartupPhase } from '../types/deployment'
 
 const PHASES: readonly { phase: StartupPhase; label: string }[] = [
   { phase: 'downloading', label: 'Downloading the model' },
@@ -43,4 +43,15 @@ export function downloadWords(download: DownloadShown): DownloadWords {
     rate: rateOf(download.bytesPerSecond),
     ...(left ? { left } : {}),
   }
+}
+
+export type LoadWords = { amount: string; percent: number } | { note: string }
+
+export function loadWords(load: LoadProgressShown): LoadWords {
+  if (load.phase === 'preparing') return { note: 'Preparing weights to load…' }
+  if (load.phase === 'starting') return { note: 'Starting model engine…' }
+  const total = load.totalBytes ?? 0
+  const read = load.readBytes ?? 0
+  if (total > 0) return { amount: `${gigabytes(read)} of ${gigabytes(total)}`, percent: Math.floor((read / total) * 100) }
+  return { note: 'Reading weights…' }
 }

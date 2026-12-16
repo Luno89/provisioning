@@ -48,7 +48,7 @@ import { runClosedVia, runLifeVia } from './engine-host/temporal/run-cancellatio
 import { askDevice, dropDevice, localAgentStatus, tellDevice, machineTelemetry } from './machines/index.js';
 import { machineSides } from './machines/wiring/sides.js';
 import { type AppOAuthClients, type AppSignIn, EdgeAuthService, edgeAuthRouter, generateIdentityKey, identityKeysFrom, IdentityService, INTERACTION_PATH, InstanceReach, InstanceReporter, OIDC_PATH, OwnerApiClients, START_PATH } from './instances/index.js';
-import { chatTemplatesOverHttp, modelsRouter, ModelService, servedWindowsOverHttp, ToolCallParsers, toolCallParsersRouter } from './models/index.js';
+import { chatTemplatesOverHttp, imageParserProbeOnCluster, modelsRouter, ModelService, servedWindowsOverHttp, ToolCallParsers, toolCallParsersRouter } from './models/index.js';
 
 import {
   InfrastructureService, StateLocks, ClusterService, clusterAccessFrom, ownClusterAnswers, rootClusterAnswers, AppService, RegistryService, GitModuleService, BuilderService,
@@ -245,7 +245,13 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
   });
   const modelService = new ModelService(db, appService, clusterService, clusterProxyService, servedWindowsOverHttp(), keys.data, settings.endpointRules);
 
-  const toolCallParsers = new ToolCallParsers({ store: db.models, templates: chatTemplatesOverHttp(settings.tests.huggingFaceUrl), savedToken: savedHuggingFaceTokenOf(db.accounts, keys.data) });
+  const ownClusterForProbes = clusterService.ownClusterId();
+  const toolCallParsers = new ToolCallParsers({
+    store: db.models,
+    templates: chatTemplatesOverHttp(settings.tests.huggingFaceUrl, { reporter: dependencies }),
+    savedToken: savedHuggingFaceTokenOf(db.accounts, keys.data),
+    ...(ownClusterForProbes ? { probeImage: imageParserProbeOnCluster({ kubectl: (argv) => clusterAccess.kubectl(ownClusterForProbes, argv) }) } : {}),
+  });
   const temporalBridge = new TemporalBridge(db, path.join(settings.dataDir, 'logs'), io, keys.data, clusterService, { dependencies, toolCalling: toolCallParsers, memoryIndex: memoryIndexReachOf(memoryIndexOf(tenantServices, role.role), dependencies), rootUrl: role.instance?.rootUrl });
   if (tenants) {
     await temporalBridge.appJobs.endNeverStarted();
@@ -265,6 +271,12 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
     memoryKeeper, concluded, runningRecords, bench, agentsHolder, workspaceDependencies,
   } = engine;
   temporalBridge.onModelServed = engine.modelsChanged;
+  temporalBridge.onRemoveAppModel = async (dep) => {
+    const cluster = (await db.infrastructure.getClusters()).find((candidate) => candidate.id === dep.clusterId);
+    const machineId = cluster?.machineId ?? (clusterService.isKoalasCluster(dep.clusterId) ? settings.clusters.here.koalaMachineId : undefined);
+    if (!machineId) return { removed: false, error: 'its cluster is not linked to a machine agent' };
+    return machineService.removeModelOfDestroyedApp(dep, machineId);
+  };
   const workFailures = workFailuresFor({ db, temporalBridge, metrics, records: runningRecords });
 
   const engineStream = startEngineStream({ role, push, io, db, connection: settings, core: engine, models: modelService, notices, postNotice, workFailures, machineClusters, storedFiles: instanceFiles?.activities, dependencies, ownerRemovalToRoot: instanceReporter, stopsNaming });

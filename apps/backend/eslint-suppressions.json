@@ -631,11 +631,6 @@
       "count": 1
     }
   },
-  "src/models/lib/tool-call-parsers.ts": {
-    "no-restricted-syntax": {
-      "count": 1
-    }
-  },
   "src/models/routes/models-traffic.integration.test.ts": {
     "polling/no-polling": {
       "count": 1

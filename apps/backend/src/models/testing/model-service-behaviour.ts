@@ -139,11 +139,11 @@ export function modelServiceBehaviour(make: () => Promise<Database>): void {
     });
 
     it('says there are no models when nothing is deployed or registered', async () => {
-      await expect((await build([])).route('u1')).rejects.toThrow('No models available. Deploy a vLLM or TabbyAPI app, or register an OpenAI-compatible endpoint.');
+      await expect((await build([])).route('u1')).rejects.toThrow('No models available. Deploy a vLLM, TabbyAPI or Radiance app, or register an OpenAI-compatible endpoint.');
     });
 
     it('says what to do while a person has no model at all, and nothing once one is deployed or registered', async () => {
-      expect(await (await build([], { defaultModelId: 'machine:d1:claude-code' })).missing('u1')).toBe('No models available. Deploy a vLLM or TabbyAPI app, or register an OpenAI-compatible endpoint.');
+      expect(await (await build([], { defaultModelId: 'machine:d1:claude-code' })).missing('u1')).toBe('No models available. Deploy a vLLM, TabbyAPI or Radiance app, or register an OpenAI-compatible endpoint.');
       expect(await (await build(gatewayEndpoints('u1', 1))).missing('u1')).toBeUndefined();
       await db.models.deleteModelEndpoint('openrouter-0');
       apps.getAll.mockResolvedValue([deployment()]);
@@ -336,6 +336,22 @@ export function modelServiceBehaviour(make: () => Promise<Database>): void {
       clusters.getById.mockResolvedValue(cluster);
       proxy.serviceUrl.mockRejectedValue(new Error('c1 is stopped until something runs on it'));
       await expect((await build([])).resolveBaseUrl('u1', 'vllm-1')).rejects.toThrow('c1 is stopped until something runs on it');
+    });
+
+    it('resolves a deployed Radiance app with its generated API key for both window reads and model calls', async () => {
+      apps.getAll.mockResolvedValue([{
+        id: 'rad-1', name: 'Llama', appType: 'radiance', status: 'running', clusterId: 'c1', namespace: 'llama',
+        ownerId: 'u1', strategy: 'native',
+        radianceModel: 'meta-llama/Llama-3.2-3B-Instruct', radianceMaxModelLen: 65536, radianceApiKey: 'rad-secret',
+      } as DeploymentMetadata]);
+      clusters.getById.mockResolvedValue(cluster);
+      proxy.serviceUrl.mockResolvedValue('http://127.0.0.1:42000/');
+      windows.read.mockResolvedValue(131072);
+
+      const resolved = await (await build([])).resolveBaseUrl('u1', 'rad-1');
+      expect(resolved).toMatchObject({ baseUrl: 'http://127.0.0.1:42000/v1', apiKey: 'rad-secret', provider: { id: 'rad-1', kind: 'radiance', contextTokens: 131072 } });
+      expect(proxy.serviceUrl).toHaveBeenCalledWith('c1', 'model:rad-1', { service: 'llama-radiance', namespace: 'llama', remotePort: 8000 });
+      expect(windows.read).toHaveBeenCalledWith({ baseUrl: 'http://127.0.0.1:42000/v1', kind: 'radiance', model: 'meta-llama/Llama-3.2-3B-Instruct', apiKey: 'rad-secret' });
     });
   });
 

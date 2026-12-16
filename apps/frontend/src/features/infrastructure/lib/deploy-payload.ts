@@ -49,6 +49,19 @@ function payloadOf(data: WizardData): Payload {
       strategy: 'native',
     }
   }
+  if (data.appType === 'radiance') {
+    return {
+      ...withoutOtherAppsFields(data),
+      radianceModel: data.radianceModel,
+      radianceGpuCount: Number(data.radianceGpuCount),
+      radianceHfToken: data.radianceHfToken || undefined,
+      radianceMaxModelLen: whole(data.radianceMaxModelLen),
+      radianceKvCacheDtype: data.radianceKvCacheDtype || undefined,
+      radianceMaxNumSeqs: whole(data.radianceMaxNumSeqs),
+      appType: 'radiance',
+      strategy: 'native',
+    }
+  }
   if (data.appType === 'odoo') return { ...withoutOtherAppsFields(data), appType: 'odoo', strategy: 'native' }
   if (data.appType === 'openwebui') return { ...data, openWebuiTargetId: data.openWebuiTargetId || undefined, webuiWebSearchApiKey: data.webuiWebSearchApiKey || undefined, appType: 'openwebui', strategy: 'native' }
   if (data.appType === 'hermes') return { ...data, hermesTargetId: data.hermesTargetId || undefined, appType: 'hermes', strategy: 'native' }

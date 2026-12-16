@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { startedFor, type Workflows } from '../../platform/index.js';
+import { startedFor, workflowResult, type Workflows } from '../../platform/index.js';
 import { STORED_FILES_WORKFLOW, storedFilesWorkflowId, type StoredFilesDone, type StoredFilesWork } from '../lib/stored-files-work.js';
 import type { StoredFileCommits } from './StoredFiles.js';
 import type { StoredScope } from '../lib/stored-files.js';
@@ -13,7 +13,7 @@ export function temporalStoredFileCommits(workflows: () => Promise<Pick<Workflow
       args: [work],
       ...startedFor(work.ownerId),
     }));
-    return started.result() as Promise<StoredFilesDone>;
+    return workflowResult<StoredFilesDone>(started);
   };
   return {
     async commit(ownerId, commits, { replace, scope }) {

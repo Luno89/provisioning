@@ -59,10 +59,10 @@ describe('an app\'s page, as it asks the backend', () => {
 
   it('turns vLLM\'s tool calling on with the parser the page shows, chosen from the model\'s chat template, and refuses a template with no format Koala knows, as a deploy would', async () => {
     const page = configInputsOf({ id: 'llama', name: 'llama', appType: 'vllm', clusterId: 'machine-desk', status: 'running', vllmModel: 'meta-llama/Llama-3.2-3B-Instruct' })
-    expect(await pickToolCallParser(page.vllmModel)).toEqual({ parser: 'llama3_json', from: 'template' })
+    expect(await pickToolCallParser(page.vllmModel)).toMatchObject({ parser: 'llama3_json', source: 'template', sourceLabel: 'from its chat template' })
     await patchDeploymentConfig('llama', { vllmToolCallingEnabled: true, vllmToolCallParser: page.vllmToolCallParser })
     expect(infra!.temporal.started.at(-1)?.options.args?.[0]).toMatchObject({ name: 'llama', appType: 'vllm', vllmToolCallingEnabled: true, vllmToolCallParser: 'llama3_json' })
-    expect(await pickToolCallParser('someone/their-own-model')).toEqual({ problem: 'someone/their-own-model\'s chat template has no tool call format Koala knows: pick a parser, or turn tool calling off' })
+    expect(await pickToolCallParser('someone/their-own-model')).toMatchObject({ source: 'ask', problem: 'someone/their-own-model\'s chat template has no tool call format Koala knows: pick a parser, or turn tool calling off' })
     await expect(patchDeploymentConfig('llama', { vllmModel: 'someone/their-own-model', vllmToolCallingEnabled: true, vllmToolCallParser: '' })).rejects.toMatchObject({ response: { status: 400, data: { error: 'someone/their-own-model\'s chat template has no tool call format Koala knows: pick a parser, or turn tool calling off' } } })
   })
 
@@ -88,10 +88,19 @@ describe('an app\'s page, as it asks the backend', () => {
     await expect(setDeploymentModules('qwen', [1 as unknown as string])).rejects.toMatchObject({ response: { status: 400, data: { error: 'modules must be a list of module names' } } })
   })
 
-  it('starts destroying an app that runs and answers 202', async () => {
+  it('starts destroying an app that runs and answers 202, recording removeModel when requested', async () => {
     await destroyResource('hermes')
     expect(infra!.temporal.started.at(-1)?.options.args?.[0]).toMatchObject({ name: 'hermes' })
-    expect((await backend.db.infrastructure.getDeployments()).find((dep) => dep.id === 'hermes')?.status).toBe('destroying')
+    const hermes = (await backend.db.infrastructure.getDeployments()).find((dep) => dep.id === 'hermes')
+    expect(hermes?.status).toBe('destroying')
+    expect(hermes?.followedFor).not.toHaveProperty('removeModel')
+
+    const { temporalWorkflowId: _wf, followedFor: _ff, asked: _ask, ...base } = (await backend.db.infrastructure.getDeployments()).find((dep) => dep.id === 'qwen')!
+    await backend.db.infrastructure.saveDeployment({ ...base, id: 'qwen-rm', name: 'qwen-rm', status: 'running' })
+    await destroyResource('qwen-rm', { removeModel: true })
+    const qwen = (await backend.db.infrastructure.getDeployments()).find((dep) => dep.id === 'qwen-rm')
+    expect(qwen?.status).toBe('destroying')
+    expect(qwen?.followedFor).toMatchObject({ action: 'app-destroy', removeModel: true })
   })
 
   it('answers 404 for every change to someone else\'s app', async () => {

@@ -1,11 +1,10 @@
 import { Construct } from "constructs";
-import { exposeApp } from "../lib/app-ingress.js";
-import { Namespace } from "../.gen/providers/kubernetes/namespace/index.js";
-import { secretEnv, type SecretEnvEntry } from "../lib/app-secret.js";
-import { AppDeployment } from "../lib/app-deployment.js";
 import { type DeploymentSpecTemplateSpecContainer } from "../.gen/providers/kubernetes/deployment/index.js";
-import { modelServerPod } from "../lib/model-server-pod.js";
+import { Namespace } from "../.gen/providers/kubernetes/namespace/index.js";
 import { Service } from "../.gen/providers/kubernetes/service/index.js";
+import { AppDeployment } from "../lib/app-deployment.js";
+import { exposeApp } from "../lib/app-ingress.js";
+import { modelFolderOf, modelServerPod, workloadNameOf } from "../lib/model-server-pod.js";
 import { defaultServiceType } from "../lib/service-type.js";
 
 export interface TabbyApiConfig {
@@ -14,7 +13,6 @@ export interface TabbyApiConfig {
   readonly revision?: string;
   readonly gpuCount?: number;
   readonly modelSizeBytes?: number;
-  readonly hfToken?: string;
   readonly cachePvc?: string;
   readonly serviceType?: string;
   readonly image: string;
@@ -36,11 +34,11 @@ export class TabbyApiApp extends Construct {
     super(scope, id);
 
     const namespaceName = config.namespace || "tabbyapi";
-    const modelRepo = config.model || "bartowski/Llama-3.2-3B-Instruct-exl2";
+    const modelRepo = config.model?.trim();
+    if (!modelRepo) throw new Error('TabbyAPI needs to be told the model it serves');
     const revision = config.revision;
     if (config.gpuCount === undefined || config.gpuCount < 1) throw new Error('TabbyAPI needs to be told how many GPUs it uses, 1 or more: Koala runs no model on CPU');
     const gpuCount = config.gpuCount;
-    const hfToken = config.hfToken || "";
     const cacheHostPath = config.cachePvc
       ? (config.cachePvc.startsWith('/') ? config.cachePvc : `/var/lib/rancher/${config.cachePvc}`)
       : "/var/lib/rancher/tabbyapi-model-cache";
@@ -60,22 +58,7 @@ export class TabbyApiApp extends Construct {
 
     const gpuResources = { 'nvidia.com/gpu': String(gpuCount) };
 
-    const folderName = `${modelRepo}${revision ? `--${revision}` : ''}`
-      .toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-
-    const modelDir = `/app/models/${folderName}`;
-    const downloadCmd = [
-      `if [ ! -f "${modelDir}.complete" ]; then`,
-      `  rm -rf "${modelDir}";`,
-      [
-        `python3 main.py download ${modelRepo}`,
-        `--folder-name ${folderName}`,
-        ...(revision ? [`--revision ${revision}`] : []),
-        ...(hfToken ? [`--token "$HF_TOKEN"`] : []),
-      ].join(' ') + `;`,
-      `if [ -f "${modelDir}/config.json" ]; then touch "${modelDir}.complete"; else echo "TabbyAPI's downloader did not produce ${modelDir}/config.json — see the error logged above (bad --revision, missing/invalid HF token for a gated repo, or a network failure are the usual causes). Cache NOT marked complete, will retry on next start." >&2; exit 1; fi`,
-      `fi`,
-    ].join(' ');
+    const folderName = modelFolderOf(revision ? `${modelRepo}--${revision}` : modelRepo);
 
     const ns = new Namespace(this, "ns", {
       metadata: {
@@ -83,9 +66,9 @@ export class TabbyApiApp extends Construct {
       },
     });
 
-    const sanitizedName = namespaceName.toLowerCase().replace(/[^a-z0-9]/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '');
+    const sanitizedName = workloadNameOf(namespaceName);
 
-    const envVars: ({ name: string; value: string } | SecretEnvEntry)[] = [
+    const envVars: { name: string; value: string }[] = [
       { name: "TABBY_NETWORK_HOST", value: "0.0.0.0" },
       { name: "TABBY_NETWORK_PORT", value: "5000" },
       { name: "TABBY_NETWORK_DISABLE_AUTH", value: config.disableAuth === false ? 'false' : 'true' },
@@ -98,7 +81,6 @@ export class TabbyApiApp extends Construct {
       ...(config.maxBatchSize !== undefined ? [{ name: "TABBY_MODEL_MAX_BATCH_SIZE", value: String(config.maxBatchSize) }] : []),
       ...(config.reasoning ? [{ name: "TABBY_MODEL_REASONING", value: "true" }] : []),
       ...(config.toolFormat ? [{ name: "TABBY_MODEL_TOOL_FORMAT", value: config.toolFormat }] : []),
-      ...secretEnv(this, ns.metadata.name, "hf-token-secret", { HF_TOKEN: hfToken, HUGGING_FACE_HUB_TOKEN: hfToken }),
     ];
 
     if (config.extraEnv) {
@@ -117,7 +99,7 @@ export class TabbyApiApp extends Construct {
       name: "tabbyapi",
       image: imageName,
       command: ["/bin/sh", "-c"],
-      args: [`${pythonDevInstallCmd} && ${downloadCmd} && exec python3 main.py --host 0.0.0.0`],
+      args: [`${pythonDevInstallCmd} && exec python3 main.py --host 0.0.0.0`],
       env: envVars,
       port: [
         {
@@ -140,6 +122,7 @@ export class TabbyApiApp extends Construct {
         {
           name: "model-cache",
           mountPath: "/app/models",
+          readOnly: true,
         },
         {
           name: "shm",
@@ -171,7 +154,6 @@ export class TabbyApiApp extends Construct {
       spec: {
         replicas: "1",
         strategy: { type: "Recreate" },
-        progressDeadlineSeconds: 3630,
         selector: {
           matchLabels: {
             app: `${sanitizedName}-tabbyapi`,

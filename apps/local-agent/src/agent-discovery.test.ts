@@ -46,6 +46,23 @@ describe('a machine reporting its coding agents', () => {
     expect(told.at(-1)).toEqual({ agents: [expect.objectContaining({ id: 'gemini', state: 'ready' }), expect.objectContaining({ id: 'goose', state: 'needs-adapter' })], notSetUp: 'Goose was not installed: the download is not the pinned build' });
   });
 
+  it('reports why a coding agent opened no session alongside its ready state', async () => {
+    const noSession: DiscoveryDeps = {
+      ...gemini,
+      probe: async () => ({
+        identity: { name: 'gemini-cli', title: 'Gemini CLI', version: '0.61.0' },
+        signIn: ['Log in with Google'],
+        noSession: 'Gemini CLI is no longer supported for individuals',
+      }),
+    };
+    const told = await reported(noSession, async () => undefined);
+    expect(told.at(-1)?.agents[0]).toMatchObject({
+      id: 'gemini',
+      state: 'ready',
+      noSession: 'Gemini CLI is no longer supported for individuals',
+    });
+  });
+
   it('reports them as not set up, and why, when it cannot look for them', async () => {
     const broken: DiscoveryDeps = { ...gemini, which: async () => { throw new Error('PATH could not be read'); } };
     expect(await reported(broken, async () => undefined)).toEqual([{ agents: [], notSetUp: 'Koala could not look for the coding agents here: PATH could not be read' }]);

@@ -123,6 +123,14 @@ async function recordWhen(db: Awaited<ReturnType<typeof testDatabase>>, read: ()
   }
 }
 
+async function namedRun(db: Awaited<ReturnType<typeof testDatabase>>, id: string): Promise<ProvisioningRecord> {
+  return recordWhen(
+    db,
+    async () => [await db.infrastructure.getProvisioningRun(id)].filter((record) => record !== undefined),
+    (record) => record.id === id && (record.workflowId !== undefined || record.state !== 'running'),
+  );
+}
+
 function provisioningOn(db: Awaited<ReturnType<typeof testDatabase>>, clusterId: string, provisionRuns: ProvisionRuns): Provisioning {
   const provisioning = new Provisioning({ dependencies: new DependencyStates({ process: 'backend', described: ['mongo', 'temporal'] }), 
     store: db.infrastructure,
@@ -207,15 +215,16 @@ describe('Koala setting itself up after a new chart revision, on real Mongo and 
     expect(heardByRoot).toHaveLength(2);
     expect((await axios.get<{ setups: ProvisioningView[] }>(`${url}/api/infrastructure/provisioning`)).data.setups[0]?.root?.why).toBe(refused.root?.why);
 
+    await namedRun(db, running.id);
     await env.client.workflow.getHandle(`provision-${clusterId}`).signal('cancelRun');
     await owner.when((view) => view.id === running.id && view.state === 'failed');
   });
 
   it('starts the setup the cluster worker asks for on another machine by opening its record, and the cluster worker hears how it ended', async () => {
-    const clusterId = `machine-desk-${taskQueue}`;
-    const labId = `machine-lab-${taskQueue}`;
+    const clusterId = `machine-asked-host-${taskQueue}`;
+    const labId = `machine-asked-lab-${taskQueue}`;
     const { owner, db } = await koalaAt(clusterId);
-    await owner.when((view) => view.target.clusterId === clusterId && view.state === 'running');
+    const own = await owner.when((view) => view.target.clusterId === clusterId && view.state === 'running');
     const asks = new ProvisionAsks({ store: db.infrastructure, koala: { ownerId: OWNER.id, revision: 2 } });
 
     const asked = await asks.ensure({ kind: 'machine', clusterId: labId, machine: 'lab', deviceId: 'device-lab' }, 'missing');
@@ -223,13 +232,15 @@ describe('Koala setting itself up after a new chart revision, on real Mongo and 
     const settled = asks.settled(asked.id);
     const heard = await owner.when((view) => view.id === asked.id && view.state === 'running');
     expect(heard.target).toEqual({ kind: 'machine', clusterId: labId, machine: 'lab', deviceId: 'device-lab' });
-    const named = await recordWhen(db, async () => [await db.infrastructure.getProvisioningRun(asked.id)].filter((record) => record !== undefined), (record) => record.id === asked.id && (record.workflowId !== undefined || record.state !== 'running'));
+    const named = await namedRun(db, asked.id);
     expect(named.workflowId).toBe(`provision-${labId}`);
     expect(started.filter((request) => request.runId === asked.id).map((request) => request.inputs)).toEqual([{ ownerId: OWNER.id, recordId: asked.id, target: heard.target, revision: 2, reason: 'missing' }]);
 
     await env.client.workflow.getHandle(`provision-${labId}`).signal('cancelRun');
     expect(await settled).toEqual({ state: 'failed', why: 'the setup\'s run finished without saying how its pieces ended' });
+    await namedRun(db, own.id);
     await env.client.workflow.getHandle(`provision-${clusterId}`).signal('cancelRun');
+    await owner.when((view) => view.id === own.id && view.state === 'failed');
   });
 
   async function setUpBeforeTheEngineConnects(clusterId: string) {

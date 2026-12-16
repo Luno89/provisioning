@@ -48,6 +48,13 @@ describe('providerFromDeployment', () => {
     expect(p).toMatchObject({ service: 'my-llama-tabbyapi', port: 5000, model: 'turboderp/Qwen3' });
   });
 
+  it('derives Radiance on port 8000 with its model, context window, key marker and no chat problem', () => {
+    const p = providerFromDeployment(dep({ appType: 'radiance', radianceModel: 'meta-llama/Llama-3.2-3B-Instruct', radianceMaxModelLen: 131072, radianceGpuCount: 1, radianceApiKey: 'secret-key' }));
+    expect(p).toMatchObject({ service: 'my-llama-radiance', port: 8000, kind: 'radiance', sourceLabel: 'Radiance', model: 'meta-llama/Llama-3.2-3B-Instruct', contextTokens: 131072, gpuCount: 1, hasApiKey: true });
+    expect(p?.chatProblem).toBeUndefined();
+    expect(JSON.stringify(p)).not.toContain('secret-key');
+  });
+
   it('excludes app types that serve no OpenAI-compatible API', () => {
     expect(providerFromDeployment(dep({ appType: 'odoo' }))).toBeUndefined();
     expect(providerFromDeployment(dep({ appType: 'openwebui' }))).toBeUndefined();

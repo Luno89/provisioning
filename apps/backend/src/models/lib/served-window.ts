@@ -14,5 +14,5 @@ export function servedWindowFrom(kind: ModelKind | undefined, body: unknown, mod
   const listed = Array.isArray(body.data) ? body.data.filter(isRecord) : [];
   const named = listed.find((entry) => entry.id === model);
   if (named) return listedWindow(named);
-  return kind === 'vllm' && listed.length === 1 ? listedWindow(listed[0]!) : undefined;
+  return (kind === 'vllm' || kind === 'radiance') && listed.length === 1 ? listedWindow(listed[0]!) : undefined;
 }

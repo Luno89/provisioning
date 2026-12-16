@@ -1,99 +1,178 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { any, mock, type MockProxy } from 'vitest-mock-extended';
+import { RADIANCE_IMAGE, TABBYAPI_IMAGE, VLLM_IMAGE, VLLM_ROCM_IMAGE } from '../../platform/index.js';
 import { MemoryModelsStore } from '../testing/memory-store.js';
-import type { ToolCallParser } from '../lib/tool-call-parsers.js';
 import type { ChatTemplates } from './ChatTemplates.js';
-import { ToolCallParsers } from './ToolCallParsers.js';
+import { ToolCallParsers, type ImageParserProbe } from './ToolCallParsers.js';
 
-const row = (parser: string, over: Partial<ToolCallParser> = {}): ToolCallParser => ({ parser, label: parser, template: [], names: [], shipped: true, ...over });
-const HERMES = row('hermes', { template: [{ contains: '<tool_call>{"name"' }] });
-const MISTRAL = row('mistral', { template: [{ contains: '[TOOL_CALLS]' }], names: ['^mistralai/'] });
-const PYTHONIC = row('pythonic');
-
+let store: MemoryModelsStore;
 let templates: MockProxy<ChatTemplates>;
+let probeImage: MockProxy<ImageParserProbe>;
 let savedToken: ReturnType<typeof vi.fn<(ownerId: string | undefined) => Promise<string | undefined>>>;
 let parsers: ToolCallParsers;
+let tick = 0;
 
 beforeEach(async () => {
-  const store = new MemoryModelsStore();
-  for (const parser of [HERMES, MISTRAL, PYTHONIC]) await store.saveToolCallParser(parser);
+  tick = 0;
+  store = new MemoryModelsStore();
+  await store.saveImageToolParsers({ image: VLLM_IMAGE, appType: 'vllm', parsers: ['hermes', 'mistral', 'pythonic', 'qwen3_coder'], source: 'pinned', discoveredAt: '2026-12-16T00:00:00.000Z' });
+  await store.saveImageToolParsers({ image: VLLM_ROCM_IMAGE, appType: 'vllm', parsers: ['hermes', 'qwen3_coder'], source: 'pinned', discoveredAt: '2026-12-16T00:00:00.000Z' });
+  await store.saveImageToolParsers({ image: TABBYAPI_IMAGE, appType: 'tabbyapi', parsers: ['mistral', 'qwen3_coder'], source: 'pinned', discoveredAt: '2026-12-16T00:00:00.000Z' });
+  await store.saveImageToolParsers({ image: RADIANCE_IMAGE, appType: 'radiance', parsers: [], source: 'pinned', discoveredAt: '2026-12-16T00:00:00.000Z' });
+
   templates = mock<ChatTemplates>();
-  templates.read.calledWith('Qwen/Qwen3-8B', any()).mockResolvedValue({ template: '... <tool_call>{"name": ...' });
-  templates.read.calledWith('mistralai/Mistral-7B-Instruct-v0.3', any()).mockResolvedValue({ template: '[TOOL_CALLS] [' });
-  templates.read.calledWith('someone/their-own-model', any()).mockResolvedValue({ template: '{{ messages }}' });
+  templates.readSources.calledWith('Qwen/Qwen3-8B', any()).mockResolvedValue({
+    card: undefined,
+    chat: { template: '... <tool_call>{"name": <function-name>, "arguments": <args-json-object>}</tool_call>' },
+    hfRevision: 'rev-qwen',
+  });
+  templates.readSources.calledWith('org/card-declared', any()).mockResolvedValue({
+    card: 'Run with `vllm serve org/card-declared --enable-auto-tool-choice --tool-call-parser qwen3_coder`',
+    chat: { template: '... <tool_call>{"name": <function-name>, "arguments": <args-json-object>}</tool_call>' },
+    hfRevision: 'rev-card',
+  });
+  templates.readSources.calledWith('org/unsupported-card', any()).mockResolvedValue({
+    card: 'Use `--tool-call-parser future_parser_99`',
+    chat: { template: '... <tool_call>{"name": <function-name>, "arguments": <args-json-object>}</tool_call>' },
+    hfRevision: 'rev-future',
+  });
+  templates.readSources.calledWith('mistralai/Mistral-7B-Instruct-v0.3', any()).mockResolvedValue({
+    card: undefined,
+    chat: { template: '[TOOL_CALLS] [' },
+    hfRevision: 'rev-mistral',
+  });
+  templates.readSources.calledWith('someone/their-own-model', any()).mockResolvedValue({
+    card: undefined,
+    chat: { template: '{{ messages }}' },
+    hfRevision: 'rev-own',
+  });
+
+  probeImage = mock<ImageParserProbe>();
+  probeImage.read.calledWith('vllm/vllm-openai:v0.8.0', 'vllm').mockResolvedValue(['hermes', 'mistral']);
   savedToken = vi.fn(async (ownerId: string | undefined) => (ownerId === 'ann' ? 'hf_saved' : undefined));
-  parsers = new ToolCallParsers({ store, templates, savedToken });
-});
-
-describe('the parsers a person can pick', () => {
-  it('are the rows stored', async () => {
-    expect(await parsers.list()).toEqual([HERMES, MISTRAL, PYTHONIC]);
+  parsers = new ToolCallParsers({
+    store,
+    templates,
+    savedToken,
+    probeImage,
+    now: () => `2026-12-16T15:00:0${tick++}.000Z`,
   });
 });
 
-describe('the parser chosen for a model', () => {
-  it('is read from its chat template, with the token given, else the person\'s saved one', async () => {
-    expect(await parsers.pick('Qwen/Qwen3-8B', { ownerId: 'ann', token: ' hf_given ' })).toEqual({ parser: 'hermes', from: 'template' });
-    expect(templates.read).toHaveBeenLastCalledWith('Qwen/Qwen3-8B', 'hf_given');
-    expect(await parsers.pick('Qwen/Qwen3-8B', { ownerId: 'ann' })).toEqual({ parser: 'hermes', from: 'template' });
-    expect(templates.read).toHaveBeenLastCalledWith('Qwen/Qwen3-8B', 'hf_saved');
-    await parsers.pick('Qwen/Qwen3-8B', { ownerId: 'bob' });
-    expect(templates.read).toHaveBeenLastCalledWith('Qwen/Qwen3-8B', undefined);
+describe('the parsers per server image', () => {
+  it('lists only the parsers registered for the requested image, never mixing images', async () => {
+    expect((await parsers.list({ appType: 'vllm', vendor: 'nvidia' })).map((row) => row.parser)).toEqual(['hermes', 'mistral', 'pythonic', 'qwen3_coder']);
+    expect((await parsers.list({ appType: 'vllm', vendor: 'amd' })).map((row) => row.parser)).toEqual(['hermes', 'qwen3_coder']);
+    expect((await parsers.list({ appType: 'tabbyapi' })).map((row) => row.parser)).toEqual(['mistral', 'qwen3_coder']);
+    expect(await parsers.list({ appType: 'radiance' })).toEqual([]);
   });
 
-  it('says what Hugging Face said when the template cannot be shown', async () => {
-    templates.read.calledWith('meta-llama/Gated', undefined).mockResolvedValue({ problem: 'gated' });
-    expect(await parsers.pick('meta-llama/Gated', { ownerId: 'bob' })).toEqual({ problem: 'gated' });
+  it('probes a custom image once and caches its parser list in the store', async () => {
+    expect((await parsers.list({ appType: 'vllm', webTag: 'v0.8.0' })).map((row) => row.parser)).toEqual(['hermes', 'mistral']);
+    expect((await parsers.list({ appType: 'vllm', webTag: 'v0.8.0' })).map((row) => row.parser)).toEqual(['hermes', 'mistral']);
+    expect(probeImage.read).toHaveBeenCalledTimes(1);
+    expect(await store.getImageToolParsers('vllm/vllm-openai:v0.8.0')).toMatchObject({ parsers: ['hermes', 'mistral'], source: 'probed' });
+  });
+
+  it('refuses an uncached custom image when no probe is configured, never silently falling back to the pinned list', async () => {
+    const withoutProbe = new ToolCallParsers({ store, templates, savedToken });
+    await expect(withoutProbe.list({ appType: 'vllm', webTag: 'v0.8.0' })).rejects.toThrow(/vllm\/vllm-openai:v0\.8\.0/);
   });
 });
 
-describe('a vLLM app\'s tool calling', () => {
-  it('is on for a new app, its parser chosen from the model\'s chat template', async () => {
+describe('per-model parser resolution, caching and Look again refresh', () => {
+  it('prefers the model card over the chat template, caches the lookup in Mongo, and skips Hugging Face on repeat picks', async () => {
+    const first = await parsers.pick('org/card-declared', { ownerId: 'bob' });
+    expect(first).toMatchObject({
+      parser: 'qwen3_coder',
+      source: 'card',
+      sourceLabel: 'from the model\'s card',
+      hfRevision: 'rev-card',
+      cached: false,
+      image: VLLM_IMAGE,
+    });
+    const second = await parsers.pick('org/card-declared', { ownerId: 'bob' });
+    expect(second).toMatchObject({
+      parser: 'qwen3_coder',
+      source: 'card',
+      sourceLabel: 'from the model\'s card',
+      hfRevision: 'rev-card',
+      cached: true,
+    });
+    expect(templates.readSources).toHaveBeenCalledTimes(1);
+  });
+
+  it('re-fetches from Hugging Face and updates the cache when Look again (refresh: true) is asked', async () => {
+    await parsers.pick('org/card-declared', { ownerId: 'bob' });
+    templates.readSources.calledWith('org/card-declared', any()).mockResolvedValue({
+      card: 'Now use `--tool-call-parser hermes`',
+      chat: { template: '{{ messages }}' },
+      hfRevision: 'rev-card-2',
+    });
+    const refreshed = await parsers.pick('org/card-declared', { ownerId: 'bob', refresh: true });
+    expect(refreshed).toMatchObject({
+      parser: 'hermes',
+      source: 'card',
+      hfRevision: 'rev-card-2',
+      cached: false,
+    });
+    expect(templates.readSources).toHaveBeenCalledTimes(2);
+    const cachedAfter = await parsers.pick('org/card-declared', { ownerId: 'bob' });
+    expect(cachedAfter).toMatchObject({ parser: 'hermes', hfRevision: 'rev-card-2', cached: true });
+    expect(templates.readSources).toHaveBeenCalledTimes(2);
+  });
+
+  it('reports an unsupported card parser plainly instead of silently accepting it', async () => {
+    const result = await parsers.pick('org/unsupported-card', { ownerId: 'bob' });
+    expect(result).toMatchObject({
+      source: 'ask',
+      unsupportedFromCard: ['future_parser_99'],
+      cached: false,
+    });
+    expect('problem' in result && result.problem).toContain('future_parser_99');
+  });
+
+  it('scopes authenticated lookups by owner and token so gated models never leak across callers', async () => {
+    templates.readSources.calledWith('meta-llama/Gated', any()).mockImplementation(async (_model, options) => (
+      options.token === 'hf_saved'
+        ? { card: 'Use --tool-call-parser mistral', chat: { none: true }, hfRevision: 'rev-gated' }
+        : { problem: 'gated' }
+    ));
+
+    expect(await parsers.pick('meta-llama/Gated', { ownerId: 'ann' })).toMatchObject({ parser: 'mistral', source: 'card', cached: false });
+    expect(await parsers.pick('meta-llama/Gated', { ownerId: 'ann' })).toMatchObject({ parser: 'mistral', source: 'card', cached: true });
+    expect(await parsers.pick('meta-llama/Gated', { ownerId: 'bob' })).toMatchObject({ source: 'ask', problem: 'gated' });
+  });
+
+  it('returns not-needed for Radiance without calling Hugging Face', async () => {
+    const result = await parsers.pick('meta-llama/Llama-3.2-3B-Instruct', { ownerId: 'bob', appType: 'radiance' });
+    expect(result).toMatchObject({ source: 'not-needed', image: RADIANCE_IMAGE, availableParsers: [] });
+    expect(templates.readSources).not.toHaveBeenCalled();
+  });
+});
+
+describe('a vLLM app\'s tool calling decision', () => {
+  it('is on for a new app, choosing from card/template and validating explicit picks against the target image', async () => {
     expect(await parsers.decide({ vllmModel: 'Qwen/Qwen3-8B' }, { newApp: true, ownerId: 'ann' })).toEqual({ vllmToolCallingEnabled: true, vllmToolCallParser: 'hermes' });
-  });
-
-  it('reads the template with the app\'s own token before the saved one', async () => {
-    await parsers.decide({ vllmModel: 'Qwen/Qwen3-8B', vllmHfToken: 'hf_app' }, { newApp: true, ownerId: 'ann' });
-    expect(templates.read).toHaveBeenLastCalledWith('Qwen/Qwen3-8B', 'hf_app');
-  });
-
-  it('keeps the parser the person picked, without reading the template', async () => {
-    expect(await parsers.decide({ vllmModel: 'Qwen/Qwen3-8B', vllmToolCallingEnabled: true, vllmToolCallParser: 'pythonic' }, { newApp: true, ownerId: 'ann' })).toEqual({ vllmToolCallingEnabled: true, vllmToolCallParser: 'pythonic' });
-    expect(templates.read).not.toHaveBeenCalled();
-  });
-
-  it('stays off when the person turned it off, and an app deployed before it was on by default stays as it was', async () => {
-    expect(await parsers.decide({ vllmModel: 'Qwen/Qwen3-8B', vllmToolCallingEnabled: false }, { newApp: true, ownerId: 'ann' })).toEqual({ vllmToolCallingEnabled: false });
-    expect(await parsers.decide({ vllmModel: 'Qwen/Qwen3-8B' }, { newApp: false, ownerId: 'ann' })).toEqual({ vllmToolCallingEnabled: false });
-    expect(templates.read).not.toHaveBeenCalled();
-  });
-
-  it('is refused on a model whose template has no format Koala knows, asking to pick one', async () => {
+    expect(await parsers.decide({ vllmModel: 'Qwen/Qwen3-8B', vllmGpuVendor: 'amd', vllmToolCallingEnabled: true, vllmToolCallParser: 'pythonic' }, { newApp: true, ownerId: 'ann' }))
+      .toEqual({ problem: `pythonic is not supported by ${VLLM_ROCM_IMAGE}` });
+    expect(await parsers.decide({ vllmModel: 'Qwen/Qwen3-8B', vllmToolCallingEnabled: true, vllmToolCallParser: 'pythonic' }, { newApp: true, ownerId: 'ann' }))
+      .toEqual({ vllmToolCallingEnabled: true, vllmToolCallParser: 'pythonic' });
+    expect(await parsers.decide({ vllmModel: 'Qwen/Qwen3-8B', vllmToolCallingEnabled: false }, { newApp: true, ownerId: 'ann' }))
+      .toEqual({ vllmToolCallingEnabled: false });
+    expect(await parsers.decide({ vllmModel: 'Qwen/Qwen3-8B' }, { newApp: false, ownerId: 'ann' }))
+      .toEqual({ vllmToolCallingEnabled: false });
     expect(await parsers.decide({ vllmModel: 'someone/their-own-model' }, { newApp: true, ownerId: 'ann' })).toEqual({
       problem: 'someone/their-own-model\'s chat template has no tool call format Koala knows: pick a parser, or turn tool calling off',
     });
-  });
-
-  it('refuses a parser Koala does not know, and a model it is not told', async () => {
-    expect(await parsers.decide({ vllmModel: 'Qwen/Qwen3-8B', vllmToolCallingEnabled: true, vllmToolCallParser: 'made-up' }, { newApp: true, ownerId: 'ann' })).toEqual({ problem: 'made-up is not a tool call parser Koala knows' });
     expect(await parsers.decide({ vllmToolCallingEnabled: true }, { newApp: true, ownerId: 'ann' })).toEqual({ problem: 'Say which model vLLM serves' });
   });
-});
 
-describe('a change to a vLLM app\'s settings', () => {
-  const app = { appType: 'vllm', vllmModel: 'Qwen/Qwen3-8B', vllmToolCallingEnabled: true, vllmToolCallParser: 'hermes' };
-
-  it('decides nothing when it leaves tool calling and the model alone, or for another app', async () => {
+  it('re-evaluates on app config changes for vLLM and ignores non-vLLM or unrelated patches', async () => {
+    const app = { appType: 'vllm', vllmModel: 'Qwen/Qwen3-8B', vllmToolCallingEnabled: true, vllmToolCallParser: 'hermes' };
     expect(await parsers.change(app, {}, { ownerId: 'ann' })).toBeUndefined();
     expect(await parsers.change({ ...app, appType: 'tabbyapi' }, { vllmToolCallingEnabled: true }, { ownerId: 'ann' })).toBeUndefined();
-  });
-
-  it('keeps the parser picked before when the model changes, and chooses it from the new model when none is picked', async () => {
-    expect(await parsers.change(app, { vllmModel: 'mistralai/Mistral-7B-Instruct-v0.3' }, { ownerId: 'ann' })).toEqual({ vllmToolCallingEnabled: true, vllmToolCallParser: 'hermes' });
-    expect(await parsers.change(app, { vllmModel: 'mistralai/Mistral-7B-Instruct-v0.3', vllmToolCallParser: '' }, { ownerId: 'ann' })).toEqual({ vllmToolCallingEnabled: true, vllmToolCallParser: 'mistral' });
-  });
-
-  it('turns tool calling on for an app served without it, choosing the parser from its model', async () => {
-    expect(await parsers.change({ appType: 'vllm', vllmModel: 'Qwen/Qwen3-8B' }, { vllmToolCallingEnabled: true }, { ownerId: 'ann' })).toEqual({ vllmToolCallingEnabled: true, vllmToolCallParser: 'hermes' });
+    expect(await parsers.change(app, { vllmModel: 'mistralai/Mistral-7B-Instruct-v0.3', vllmToolCallParser: '' }, { ownerId: 'ann' }))
+      .toEqual({ vllmToolCallingEnabled: true, vllmToolCallParser: 'mistral' });
   });
 });

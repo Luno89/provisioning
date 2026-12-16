@@ -43,7 +43,10 @@ describe('an app deployed before apps were private by default, when its Koala up
       clusterById: async (id) => (id === CLUSTER.id ? CLUSTER : undefined),
       handOver: (clusterId) => testClusterAccess(db).handOver(clusterId),
       logDir: '/tmp',
-      toolCalling: { decide: async () => { throw new Error('only a vLLM asks how it calls tools'); } },
+      toolCalling: {
+        decide: async () => { throw new Error('only a vLLM asks how it calls tools'); },
+        pick: async () => { throw new Error('only a vLLM asks how it calls tools'); },
+      },
     });
     const shop = await startAppDeploy(deps, { name: 'shop', clusterId: 'c1', appType: 'wordpress' }, OWNER);
     await db.infrastructure.saveDeploymentInfo(exposed(shop.deployment.id, 'shop-desk.nowrinkles.app'));

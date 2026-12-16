@@ -8,18 +8,18 @@ import { CapacityError } from '../lib/cluster-capacity.js';
 import { deployProjectBuild, planAppDeploy, startAppDeploy, type AppDeployDeps } from './AppDeploy.js';
 import { appDeployDepsFor } from '../testing/app-deploy-deps.js';
 import { ClusterUnreachable, type ClusterAccess } from './ClusterAccess.js';
-import { TABBYAPI_IMAGE, VLLM_IMAGE } from '../lib/model-images.js';
+import { RADIANCE_IMAGE, TABBYAPI_IMAGE, VLLM_IMAGE } from '../lib/model-images.js';
 import type { ToolCallParsers } from '../../models/index.js';
 import { http, HttpResponse, interceptHttp } from '@koala/engine-core/testing/http';
 import { huggingFaceServing, LLAMA_3_2_3B_INSTRUCT, QWEN3_8_27B_MXFP4, servedAs } from '../testing/hugging-face-models.js';
-import { TABBYAPI_DEFAULT_MODEL } from '../lib/app-env.js';
 
+const TABBY_MODEL = 'turboderp/Qwen3.6-27B-exl3';
 const huggingFace = interceptHttp();
 beforeEach(() => {
   huggingFace.use(...huggingFaceServing(
     LLAMA_3_2_3B_INSTRUCT,
     QWEN3_8_27B_MXFP4,
-    servedAs(QWEN3_8_27B_MXFP4, TABBYAPI_DEFAULT_MODEL),
+    servedAs(QWEN3_8_27B_MXFP4, TABBY_MODEL),
     servedAs(LLAMA_3_2_3B_INSTRUCT, 'Qwen/Qwen2.5-0.5B-Instruct'),
     servedAs(LLAMA_3_2_3B_INSTRUCT, 'someone/their-own-model'),
   ));
@@ -33,8 +33,18 @@ async function deps(cluster: ClusterMetadata = CLUSTER) {
   const workflow = mock<Pick<WorkflowClient, 'start'>>();
   const access = mock<Pick<ClusterAccess, 'handOver'>>();
   access.handOver.mockImplementation(async (clusterId) => ({ clusterId, reach: { clusterId, kind: 'koala' } }));
-  const toolCalling = mock<Pick<ToolCallParsers, 'decide'>>();
+  const toolCalling = mock<Pick<ToolCallParsers, 'decide' | 'pick'>>();
   toolCalling.decide.mockResolvedValue({ vllmToolCallingEnabled: true, vllmToolCallParser: 'hermes' });
+  toolCalling.pick.mockResolvedValue({
+    parser: 'hermes',
+    source: 'template',
+    sourceLabel: 'from its chat template',
+    image: VLLM_IMAGE,
+    hfRevision: 'main',
+    checkedAt: '2026-12-16T00:00:00.000Z',
+    cached: false,
+    availableParsers: [{ parser: 'hermes', label: 'Hermes, Qwen 2.5, QwQ, Qwen 3' }],
+  });
   const started = () => workflow.start.mock.calls.map(([, options]) => ({ workflowId: options.workflowId, taskQueue: options.taskQueue, args: (options.args as [Record<string, unknown>])[0], memo: options.searchAttributes }));
   const clusterById = async (id: string) => (id === cluster.id ? cluster : undefined);
   const handOver = (clusterId: string) => access.handOver(clusterId);
@@ -173,14 +183,14 @@ describe('starting a deploy', () => {
   });
 
   it('gives every model app the cache folder on its machine and the image it runs, which its download runs in too', async () => {
-    const { deps: d, started } = await deps();
+    const { deps: d, started } = await deps({ ...CLUSTER, cacheOwner: { uid: 1000, gid: 1001 } });
     await startAppDeploy(d, { name: 'llm', clusterId: 'c1', appType: 'tabbyapi', tabbyGpuCount: 1, tabbyCachePvc: 'models' }, 'ann');
     await startAppDeploy(d, { name: 'big', clusterId: 'c1', appType: 'vllm', vllmGpuCount: 1, vllmCachePvc: 'weights' }, 'ann');
     await startAppDeploy(d, { name: 'shop', clusterId: 'c1', appType: 'wordpress' }, 'ann');
-    expect(started().map((run) => [run.args.modelCacheHostPath, run.args.modelImage])).toEqual([
-      ['/var/lib/rancher/models', TABBYAPI_IMAGE],
-      ['/var/lib/rancher/weights', VLLM_IMAGE],
-      [undefined, undefined],
+    expect(started().map((run) => [run.args.modelCacheHostPath, run.args.modelImage, run.args.modelCacheOwner])).toEqual([
+      ['/var/lib/rancher/models', TABBYAPI_IMAGE, { uid: 1000, gid: 1001 }],
+      ['/var/lib/rancher/weights', VLLM_IMAGE, { uid: 1000, gid: 1001 }],
+      [undefined, undefined, undefined],
     ]);
   });
 
@@ -302,14 +312,43 @@ describe('a model app\'s context, planned for the GPUs it is given', () => {
   });
 });
 
+describe('a Radiance deploy', () => {
+  const r9700 = { vendor: 'amd' as const, model: 'AMD Radeon AI PRO R9700', memoryMiB: 32624, resource: 'amd.com/gpu-ai-pro-r9700', count: 1, runtime: true };
+  const amdDesk = { ...CLUSTER, gpus: [r9700], gpuProblems: [] };
+  const llama = { name: 'llama', clusterId: 'c1', appType: 'radiance', radianceGpuCount: 1, radianceModel: LLAMA_3_2_3B_INSTRUCT.repo };
+
+  it('runs on the machine\'s AMD card with the largest context its 16-bit cache holds, its pinned image and a key of its own', async () => {
+    const { deps: d, started, db } = await deps(amdDesk);
+    await startAppDeploy(d, llama, 'ann');
+    const args = started()[0]?.args;
+    expect(args).toMatchObject({ appType: 'radiance', radianceGpuCount: 1, gpuResource: 'amd.com/gpu-ai-pro-r9700', radianceKvCacheDtype: 'bf16', radianceMaxModelLen: 131072, modelImage: RADIANCE_IMAGE, modelCacheHostPath: '/var/lib/rancher/radiance-model-cache' });
+    expect(args?.radianceApiKey).toMatch(/^[0-9a-f]{48}$/);
+    expect((await db.infrastructure.getDeployments())[0]?.radianceApiKey).toBe(args?.radianceApiKey);
+  });
+
+  it('is refused on a machine with only NVIDIA GPUs, naming what runs on them, before anything is recorded or started', async () => {
+    const { deps: d, db, workflow } = await deps();
+    await expect(startAppDeploy(d, llama, 'ann')).rejects.toThrow('This app asks for 1 AMD GPU, and shared has no AMD GPU (it has 2 × NVIDIA GeForce RTX 3090). vLLM runs on its NVIDIA GPUs: deploy it instead; TabbyAPI runs on its NVIDIA GPUs: deploy it instead, or pick another machine that has an AMD GPU.');
+    expect(workflow.start).not.toHaveBeenCalled();
+    expect(await db.infrastructure.getDeployments()).toEqual([]);
+  });
+
+  it('is refused before any download for weights stored in a form Radiance does not serve, saying which', async () => {
+    const { deps: d, workflow } = await deps(amdDesk);
+    await expect(startAppDeploy(d, { ...llama, radianceModel: QWEN3_8_27B_MXFP4.repo }, 'ann')).rejects.toThrow(new CapacityError('Radiance cannot serve amd/Qwen3.8-27B-Quark-AWQ-MXFP4: its weights are stored as MXFP4, which Radiance 2.10.0 refuses at startup. Pick the model\'s unquantised (BF16) checkpoint.'));
+    expect(workflow.start).not.toHaveBeenCalled();
+  });
+});
+
 describe('the plan the deploy wizard shows before anything is deployed', () => {
   const r9700 = { vendor: 'amd' as const, model: 'AMD Radeon AI PRO R9700', memoryMiB: 32624, resource: 'amd.com/gpu-ai-pro-r9700', count: 1, runtime: true };
   const owners = { ...CLUSTER, gpus: [r9700], gpuProblems: [] };
 
   it('gives the largest context that fits and why, recording and starting nothing', async () => {
     const { deps: d, db, workflow } = await deps(owners);
-    expect(await planAppDeploy(d, { clusterId: 'c1', appType: 'vllm', vllmGpuCount: 1, vllmModel: QWEN3_8_27B_MXFP4.repo }, 'ann')).toEqual({
+    expect(await planAppDeploy(d, { clusterId: 'c1', appType: 'vllm', vllmGpuCount: 1, vllmModel: QWEN3_8_27B_MXFP4.repo }, 'ann')).toMatchObject({
       context: { fits: true, maxContext: 101376, reason: '99k tokens of context fit: on 1 × AMD Radeon AI PRO R9700 with 31.9 GiB, vLLM may use 28.7 GiB (90%), and 18.4 GiB of weights and the 4.0 GiB vLLM keeps for itself leave 6.2 GiB for its 16-bit cache, 64 KiB a token.' },
+      toolParser: { parser: 'hermes', source: 'template', sourceLabel: 'from its chat template' },
     });
     expect(workflow.start).not.toHaveBeenCalled();
     expect(await db.infrastructure.getDeployments()).toEqual([]);
@@ -317,7 +356,7 @@ describe('the plan the deploy wizard shows before anything is deployed', () => {
 
   it('plans TabbyAPI with the cache it would deploy with when none is picked', async () => {
     const { deps: d } = await deps();
-    const plan = await planAppDeploy(d, { clusterId: 'c1', appType: 'tabbyapi', tabbyGpuCount: 1 }, 'ann');
+    const plan = await planAppDeploy(d, { clusterId: 'c1', appType: 'tabbyapi', tabbyGpuCount: 1, tabbyModel: TABBY_MODEL }, 'ann');
     expect(plan.context).toMatchObject({ fits: true, reason: expect.stringContaining('for its 8-bit cache') as unknown });
   });
 
@@ -340,6 +379,13 @@ describe('the plan the deploy wizard shows before anything is deployed', () => {
   it('has nothing to plan for an app that serves no model', async () => {
     const { deps: d } = await deps();
     expect(await planAppDeploy(d, { clusterId: 'c1', appType: 'wordpress' }, 'ann')).toEqual({});
+  });
+
+  it('includes the resolved tool parser from the same ToolCallParsers service when planning a model server', async () => {
+    const { deps: d, toolCalling } = await deps(owners);
+    const planned = await planAppDeploy(d, { clusterId: 'c1', appType: 'vllm', vllmGpuCount: 1, vllmModel: QWEN3_8_27B_MXFP4.repo }, 'ann');
+    expect(toolCalling.pick).toHaveBeenCalledWith(QWEN3_8_27B_MXFP4.repo, expect.objectContaining({ ownerId: 'ann', appType: 'vllm', vendor: 'amd' }));
+    expect(planned.toolParser).toMatchObject({ parser: 'hermes', source: 'template', sourceLabel: 'from its chat template' });
   });
 });
 

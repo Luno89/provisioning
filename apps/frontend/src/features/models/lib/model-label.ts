@@ -8,7 +8,7 @@ import type { ModelProvider } from '../api'
  */
 export function modelOptionLabel(m: ModelProvider): string {
   const source = m.sourceLabel
-    ?? (m.source === 'deployment' ? (m.kind === 'tabbyapi' ? 'TabbyAPI' : 'vLLM') : 'Custom')
+    ?? (m.source === 'deployment' ? (m.kind === 'tabbyapi' ? 'TabbyAPI' : m.kind === 'radiance' ? 'Radiance' : 'vLLM') : 'Custom')
   return `[${source}] ${deployedModelName(m)}`
 }
 

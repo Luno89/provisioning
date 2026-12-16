@@ -9,6 +9,19 @@ import * as deploymentsApi from '../../api/deployments';
 import type { Cluster } from '../../types/cluster';
 import type { CatalogueEntry } from '../../api/deployments';
 
+const modelServerEntry = (id: string, extra: Partial<NonNullable<CatalogueEntry['uiDefaults']>> = {}): CatalogueEntry => ({
+  id,
+  deploysFromSpec: false,
+  uiDefaults: {
+    helm: { webRepo: '', webTag: '', dbRepo: '', dbTag: '' },
+    native: { webRepo: '', webTag: '', dbRepo: '', dbTag: '' },
+    hasDatabase: false,
+    strategies: ['native'],
+    gpuOnly: true,
+    ...extra,
+  },
+});
+
 const catalogueFixture: CatalogueEntry[] = [
   {
     id: 'odoo',
@@ -30,28 +43,9 @@ const catalogueFixture: CatalogueEntry[] = [
       strategies: ['helm', 'native'],
     },
   },
-  {
-    id: 'vllm',
-    deploysFromSpec: false,
-    uiDefaults: {
-      helm: { webRepo: '', webTag: '', dbRepo: '', dbTag: '' },
-      native: { webRepo: 'vllm/vllm-openai', webTag: 'v0.32.0', dbRepo: '', dbTag: '' },
-      hasDatabase: false,
-      strategies: ['native'],
-      gpuOnly: true,
-    },
-  },
-  {
-    id: 'tabbyapi',
-    deploysFromSpec: false,
-    uiDefaults: {
-      helm: { webRepo: '', webTag: '', dbRepo: '', dbTag: '' },
-      native: { webRepo: '', webTag: '', dbRepo: '', dbTag: '' },
-      hasDatabase: false,
-      strategies: ['native'],
-      gpuOnly: true,
-    },
-  },
+  modelServerEntry('vllm', { native: { webRepo: 'vllm/vllm-openai', webTag: 'v0.32.0', dbRepo: '', dbTag: '' } }),
+  modelServerEntry('tabbyapi'),
+  modelServerEntry('radiance', { pinned: 'Radiance 2.10.0' }),
 ];
 
 vi.mock('../../api/deployments', async (importOriginal) => ({
@@ -147,7 +141,7 @@ describe('the model step for vLLM and TabbyAPI', () => {
     await user.click(screen.getByRole('button', { name: /^Next/ }));
   }
 
-  it.each(['vllm', 'tabbyapi'])('runs the model search on the step that renders it (%s)', async (appType) => {
+  it.each(['vllm', 'tabbyapi', 'radiance'])('runs the model search on the step that renders it (%s)', async (appType) => {
     const { user } = setup();
     await walkToModelStep(user, appType);
 
@@ -203,7 +197,7 @@ describe('every field the wizard shows', () => {
     .filter((field) => !field.labels?.length && !field.getAttribute('aria-label') && !field.getAttribute('aria-labelledby'))
     .map((field) => field.outerHTML.slice(0, 120));
 
-  it.each(['vllm', 'tabbyapi', 'wordpress'])('is named by its label on every step (%s)', async (appType) => {
+  it.each(['vllm', 'tabbyapi', 'radiance', 'wordpress'])('is named by its label on every step (%s)', async (appType) => {
     const { user } = setup();
     await user.selectOptions(screen.getByLabelText(/application type/i), appType);
     if (appType === 'wordpress') await user.selectOptions(screen.getByLabelText(/target cluster/i), 'c1');
@@ -254,6 +248,37 @@ describe('the GPUs a model server is offered', () => {
     expect(options(/^GPU Count/)).toEqual(['1']);
     expect((screen.getByLabelText(/^GPU Count/) as HTMLSelectElement).value).toBe('1');
   });
+
+  it('offers Radiance AMD GPUs with its advanced KV cache dtype and max sequences, and refuses an NVIDIA-only machine naming what runs there', async () => {
+    const { user: nvidiaUser } = setup([{ id: 'rig', name: 'rig', machineId: 'rig', status: 'healthy', gpus: [{ vendor: 'nvidia', model: 'RTX 3090', memoryMiB: 24576, count: 1, runtime: true }] }]);
+    await walkToGpus(nvidiaUser, 'radiance');
+    expect(options(/^GPU Count/)).toEqual([]);
+    expect(screen.getByText(/rig has no AMD GPU/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Next/ })).toBeDisabled();
+  });
+
+  it('deploys Radiance on an AMD machine with the model, KV cache dtype and max sequences chosen', async () => {
+    const { user, onDeploy } = setup([{ id: 'radeon', name: 'radeon', machineId: 'radeon', status: 'healthy', gpus: [{ vendor: 'amd', model: 'AMD Radeon AI PRO R9700', memoryMiB: 32624, count: 1, runtime: true }] }]);
+    await walkToGpus(user, 'radiance');
+    expect(options(/^GPU Count/)).toEqual(['1']);
+    expect(screen.getByText(/Name the model Radiance serves to go on\./)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Next/ })).toBeDisabled();
+    await user.type(screen.getByLabelText(/^HuggingFace Model ID/), 'meta-llama/Llama-3.2-3B-Instruct');
+    await user.click(screen.getByRole('button', { name: /Advanced Radiance/i }));
+    await user.selectOptions(screen.getByLabelText(/KV Cache/i), 'i8');
+    await user.type(screen.getByLabelText(/Max Concurrent Sequences/i), '8');
+    await user.click(screen.getByRole('button', { name: /^Next/ }));
+    await user.click(screen.getByRole('button', { name: /Initiate Deployment/ }));
+    expect(onDeploy).toHaveBeenCalledTimes(1);
+    expect(onDeploy.mock.calls[0]![0]).toMatchObject({
+      appType: 'radiance',
+      clusterId: 'radeon',
+      radianceModel: 'meta-llama/Llama-3.2-3B-Instruct',
+      radianceGpuCount: 1,
+      radianceKvCacheDtype: 'i8',
+      radianceMaxNumSeqs: 8,
+    });
+  });
 });
 
 describe('vLLM\'s tool calling, which every Koala chat uses', () => {
@@ -265,25 +290,50 @@ describe('vLLM\'s tool calling, which every Koala chat uses', () => {
     await user.type(screen.getByLabelText(/^HuggingFace Model ID/), model);
   }
 
-  it('is on by default, shows the parser Koala chose from the model\'s chat template, and leaves that choice to Koala when deploying', async () => {
+  it('is on by default, shows the parser Koala resolved and which source decided it, and lets the person trigger Look again', async () => {
+    const lookAgain = vi.fn();
+    vi.mocked(modelsApi.useToolCallParserPick).mockImplementation((model: string) => ({
+      data: model === 'Qwen/Qwen3-8B'
+        ? {
+            parser: 'hermes',
+            source: 'card',
+            sourceLabel: 'from the model\'s card',
+            image: 'vllm/vllm-openai:v0.32.0',
+            hfRevision: 'abc1234',
+            checkedAt: '2026-12-16T15:00:00.000Z',
+            cached: true,
+            availableParsers: [{ parser: 'hermes', label: 'Hermes, Qwen 2.5, QwQ, Qwen 3' }, { parser: 'mistral', label: 'Mistral' }],
+          }
+        : undefined,
+      isFetching: false,
+      error: null,
+      lookAgain,
+      refreshing: false,
+    }) as unknown as ReturnType<typeof modelsApi.useToolCallParserPick>);
+
     const { user, onDeploy } = setup(rig);
-    await walkToModel(user, 'Qwen/Qwen2.5-0.5B-Instruct');
+    await walkToModel(user, 'Qwen/Qwen3-8B');
     expect(screen.getByLabelText(/^Serve tool calling/)).toBeChecked();
-    expect(screen.getByRole('option', { name: 'Chosen from its chat template: hermes' })).toBeInTheDocument();
-    expect(vi.mocked(modelsApi.useToolCallParserPick)).toHaveBeenLastCalledWith('Qwen/Qwen2.5-0.5B-Instruct', '', true);
-    expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual(expect.arrayContaining(['hermes — Hermes, Qwen 2.5, QwQ, Qwen 3', 'mistral — Mistral']));
+    expect(screen.getByRole('option', { name: 'Chosen from the model\'s card: hermes' })).toBeInTheDocument();
+    expect(screen.getByText(/Parser: hermes — from the model's card/)).toBeInTheDocument();
+    expect(vi.mocked(modelsApi.useToolCallParserPick)).toHaveBeenLastCalledWith('Qwen/Qwen3-8B', '', true, { appType: 'vllm', vendor: 'nvidia' });
+    const parserOptions = Array.from((screen.getByLabelText(/^Tool Call Parser/) as HTMLSelectElement).options, (opt) => opt.value).filter(Boolean);
+    expect(parserOptions).toEqual(['hermes', 'mistral']);
+    await user.click(screen.getByRole('button', { name: /Look again/i }));
+    expect(lookAgain).toHaveBeenCalledTimes(1);
     await user.click(screen.getByRole('button', { name: /^Next/ }));
     await user.click(screen.getByRole('button', { name: /Initiate Deployment/ }));
     expect(onDeploy.mock.calls[0]![0]).toMatchObject({ vllmToolCallingEnabled: true });
     expect(onDeploy.mock.calls[0]![0]).not.toHaveProperty('vllmToolCallParser');
   });
 
-  it('asks the person to pick a parser for a model it does not know, and goes no further until they do', async () => {
+  it('asks the person to pick a parser for a model it does not know, shows "you picked" once chosen, and goes no further until they do', async () => {
     const { user, onDeploy } = setup(rig);
     await walkToModel(user, 'someone/their-own-model');
     expect(screen.getByText('someone/their-own-model\'s chat template has no tool call format Koala knows: pick a parser, or turn tool calling off')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /^Next/ })).toBeDisabled();
     await user.selectOptions(screen.getByLabelText(/^Tool Call Parser/), 'mistral');
+    expect(screen.getByText(/Parser: mistral — you picked/)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: /^Next/ }));
     await user.click(screen.getByRole('button', { name: /Initiate Deployment/ }));
     expect(onDeploy.mock.calls[0]![0]).toMatchObject({ vllmToolCallingEnabled: true, vllmToolCallParser: 'mistral' });
@@ -302,6 +352,24 @@ describe('vLLM\'s tool calling, which every Koala chat uses', () => {
   });
 });
 
+describe('the model a model server serves', () => {
+  it.each([['vllm', 'vLLM'], ['tabbyapi', 'TabbyAPI']])('goes no further than the model step until a model is named, saying so (%s)', async (appType, label) => {
+    const { user, onDeploy } = setup();
+    await user.selectOptions(screen.getByLabelText(/application type/i), appType);
+    for (let step = 0; step < 3; step++) await user.click(screen.getByRole('button', { name: /^Next/ }));
+    await user.clear(screen.getByLabelText(/^HuggingFace Model ID/));
+    await user.type(screen.getByLabelText(/^HuggingFace Model ID/), '   ');
+    expect(screen.getByText(`Name the model ${label} serves to go on.`)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Next/ })).toBeDisabled();
+    await user.clear(screen.getByLabelText(/^HuggingFace Model ID/));
+    await user.type(screen.getByLabelText(/^HuggingFace Model ID/), 'Qwen/Qwen2.5-0.5B-Instruct');
+    expect(screen.queryByText(`Name the model ${label} serves to go on.`)).toBeNull();
+    await user.click(screen.getByRole('button', { name: /^Next/ }));
+    await user.click(screen.getByRole('button', { name: /Initiate Deployment/ }));
+    expect(onDeploy).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('vLLM\'s tool calling while Koala reads the model\'s chat template', () => {
   it('goes no further until it is read, and says why when it cannot be', async () => {
     const rig: Cluster[] = [{ id: 'rig', name: 'rig', machineId: 'rig', status: 'healthy', gpus: [{ vendor: 'nvidia', model: 'RTX 3090', memoryMiB: 24576, count: 1, runtime: true }] }];
@@ -310,7 +378,7 @@ describe('vLLM\'s tool calling while Koala reads the model\'s chat template', ()
     await user.selectOptions(screen.getByLabelText(/application type/i), 'vllm');
     for (let step = 0; step < 3; step++) await user.click(screen.getByRole('button', { name: /^Next/ }));
     await user.type(screen.getByLabelText(/^HuggingFace Model ID/), 'a/reading');
-    expect(screen.getByText('Koala is reading a/reading\'s chat template to choose its parser')).toBeInTheDocument();
+    expect(screen.getByText('Koala is checking a/reading\'s card and chat template to choose its parser')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /^Next/ })).toBeDisabled();
     await user.clear(screen.getByLabelText(/^HuggingFace Model ID/));
     await user.type(screen.getByLabelText(/^HuggingFace Model ID/), 'a/down');

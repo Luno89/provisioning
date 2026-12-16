@@ -1,5 +1,5 @@
 export const NATIVE_ONLY_APPS: readonly string[] = [
-  "odoo", "vllm", "tabbyapi", "palworld", "minio", "verdaccio", "homeassistant", "searxng", "crawl4ai", "openwebui",
+  "odoo", "vllm", "tabbyapi", "radiance", "palworld", "minio", "verdaccio", "homeassistant", "searxng", "crawl4ai", "openwebui",
   "hermes", "jellyfin", "plex", "navidrome", "kavita", "immich", "papra", "gitapp",
 ];
 

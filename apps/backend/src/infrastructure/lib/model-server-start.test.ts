@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { neverRecovers, serverCrash, serverPhase, withoutStartingProbes } from './model-server-start.js';
+import { MODEL_SERVERS, loadProgressWords, neverRecovers, radianceLoadProgress, serverCrash, serverPhase, withoutStartingProbes } from './model-server-start.js';
 
 const lines = (...said: string[]) => said.join('\n');
 
@@ -30,6 +30,23 @@ describe('the phase a model server says it is in', () => {
     expect(serverPhase(loaded)).toBe('loading-weights');
     expect(serverPhase(lines(loaded, '09:15:01.990 INFO:     Serving OAI API on http://0.0.0.0:5000 (docs at', '                        http://0.0.0.0:5000/redoc)'))).toBe('ready');
   });
+
+  it('includes Radiance among watched model servers and reads its HTTP load_progress from /v1/models and /admin/fleet', () => {
+    expect(MODEL_SERVERS.has('radiance')).toBe(true);
+    expect(radianceLoadProgress({ object: 'list', data: [{ id: 'org/m', status: 'loading', load_progress: { phase: 'preparing' } }] }))
+      .toEqual({ phase: 'loading-weights', load: { phase: 'preparing' } });
+    expect(radianceLoadProgress({ object: 'list', data: [{ id: 'org/m', status: 'loading', load_progress: { phase: 'reading', read_bytes: 12_400_000_000, total_bytes: 32_000_000_000 } }] }))
+      .toEqual({ phase: 'loading-weights', load: { phase: 'reading', readBytes: 12_400_000_000, totalBytes: 32_000_000_000 } });
+    expect(radianceLoadProgress({ models: [{ id: 'org/m', status: 'loading', load_progress: { phase: 'starting' } }] }))
+      .toEqual({ phase: 'warming-up', load: { phase: 'starting' } });
+    expect(radianceLoadProgress({ object: 'list', data: [{ id: 'org/m', status: 'ready', max_model_len: 131072 }] }))
+      .toEqual({ phase: 'ready' });
+    expect(radianceLoadProgress({ object: 'list', data: [] })).toBeUndefined();
+    expect(radianceLoadProgress(null)).toBeUndefined();
+    expect(loadProgressWords({ phase: 'preparing' })).toBe('preparing its weights');
+    expect(loadProgressWords({ phase: 'reading', readBytes: 12_400_000_000, totalBytes: 32_000_000_000 })).toBe('loading its weights (12.4 GB of 32.0 GB)');
+    expect(loadProgressWords({ phase: 'starting' })).toBe('warming up');
+  });
 });
 
 describe('how a model server crashed', () => {
@@ -54,6 +71,20 @@ describe('how a model server crashed', () => {
 
   it('names any other error the server ended with by its own last error line', () => {
     expect(serverCrash(lines('Starting to load model m', 'ValueError: Unknown quantization method: mxfp4.'))).toEqual({ kind: 'ValueError', said: 'stopped with ValueError', phase: 'loading-weights', line: 'ValueError: Unknown quantization method: mxfp4.' });
+  });
+
+  it('reads Radiance out-of-memory and startup errors from its stderr lines', () => {
+    expect(serverCrash(lines('loading model org/m', 'ERROR: hipErrorOutOfMemory: GPU out of memory allocating KV cache'))).toEqual({
+      kind: 'out-of-gpu-memory',
+      said: 'ran out of GPU memory',
+      phase: 'warming-up',
+      line: 'ERROR: hipErrorOutOfMemory: GPU out of memory allocating KV cache',
+    });
+    expect(serverCrash(lines('Error: unsupported weight format MXFP4'))).toEqual({
+      kind: 'server-error',
+      said: 'stopped with an error',
+      line: 'Error: unsupported weight format MXFP4',
+    });
   });
 
   it('is unknown when the log holds no error line, left to the rollout\'s own count of tries', () => {
