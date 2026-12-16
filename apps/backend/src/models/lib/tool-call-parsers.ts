@@ -1,5 +1,7 @@
-import { isRecord, listAt } from '../../platform/lib/json-shapes.js';
+import type { ModelServerAppType } from '../../platform/index.js';
 import { linearPattern, type LinearPattern } from '../../platform/lib/linear-patterns.js';
+import { cardParsersIn } from './model-card-parsers.js';
+import { parsersForImageNames } from './tool-call-parser-rules.js';
 
 export type TemplateMarker = { contains: string } | { matches: string };
 
@@ -11,9 +13,83 @@ export interface ToolCallParser {
   shipped: boolean;
 }
 
+export interface ToolCallParserChoice {
+  parser: string;
+  label: string;
+}
+
 export type ChatTemplate = { template: string } | { none: true };
 
-export type ParserPick = { parser: string; from: 'template' | 'name' } | { problem: string };
+export type TemplateParserPick = { parser: string; from: 'template' | 'name' } | { problem: string };
+
+export type ParserDecisionSource = 'card' | 'template' | 'name' | 'user';
+
+export type ParserPick =
+  | {
+      parser: string;
+      source: 'card' | 'template' | 'name';
+      sourceLabel: string;
+      image: string;
+      hfRevision: string;
+      checkedAt: string;
+      cached: boolean;
+      availableParsers: ToolCallParserChoice[];
+    }
+  | {
+      source: 'ask';
+      problem: string;
+      unsupportedFromCard?: string[] | undefined;
+      image: string;
+      hfRevision?: string | undefined;
+      checkedAt?: string | undefined;
+      cached?: boolean | undefined;
+      availableParsers: ToolCallParserChoice[];
+    }
+  | {
+      source: 'not-needed';
+      reason: string;
+      image: string;
+      checkedAt: string;
+      cached: boolean;
+      availableParsers: ToolCallParserChoice[];
+    };
+
+export interface ImageToolParsers {
+  image: string;
+  appType: ModelServerAppType;
+  parsers: string[];
+  source: 'pinned' | 'probed';
+  discoveredAt: string;
+}
+
+export type CachedParserDecision =
+  | { source: 'card' | 'template' | 'name'; parser: string }
+  | { source: 'ask'; problem: string; unsupportedFromCard?: string[] | undefined }
+  | { source: 'not-needed'; reason: string };
+
+export interface CachedModelToolParser {
+  id: string;
+  model: string;
+  ref: string;
+  hfRevision: string;
+  image: string;
+  appType: ModelServerAppType;
+  tokenScope: string;
+  ownerId?: string | undefined;
+  decision: CachedParserDecision;
+  checkedAt: string;
+}
+
+const SOURCE_LABELS: Record<ParserDecisionSource, string> = {
+  card: 'from the model\'s card',
+  template: 'from its chat template',
+  name: 'from its name',
+  user: 'you picked',
+};
+
+export function sourceLabelOf(source: ParserDecisionSource): string {
+  return SOURCE_LABELS[source];
+}
 
 const compiled = new Map<string, LinearPattern>();
 
@@ -36,10 +112,10 @@ const fitsName = (row: ToolCallParser, model: string): boolean => row.names.some
 
 const parsersIn = (rows: readonly ToolCallParser[]): string[] => [...new Set(rows.map((row) => row.parser))];
 
-const ambiguous = (model: string, rows: readonly ToolCallParser[], what: string): ParserPick =>
+const ambiguous = (model: string, rows: readonly ToolCallParser[], what: string): TemplateParserPick =>
   ({ problem: `${model}${what} fits more than one tool call parser (${parsersIn(rows).join(', ')}): pick one, or turn tool calling off` });
 
-function oneOf(model: string, candidates: readonly ToolCallParser[]): ParserPick | undefined {
+function oneOf(model: string, candidates: readonly ToolCallParser[]): TemplateParserPick | undefined {
   const parsers = parsersIn(candidates);
   if (parsers.length === 1) return { parser: parsers[0]!, from: 'template' };
   const named = candidates.filter((row) => fitsName(row, model));
@@ -50,7 +126,7 @@ function oneOf(model: string, candidates: readonly ToolCallParser[]): ParserPick
   return undefined;
 }
 
-export function parserFor(rows: readonly ToolCallParser[], chat: ChatTemplate, model: string): ParserPick {
+export function parserFor(rows: readonly ToolCallParser[], chat: ChatTemplate, model: string): TemplateParserPick {
   if ('none' in chat) {
     const named = rows.filter((row) => fitsName(row, model));
     if (parsersIn(named).length === 1) return { parser: named[0]!.parser, from: 'name' };
@@ -66,76 +142,149 @@ export function parserProblem(rows: readonly ToolCallParser[], picked: string): 
   return rows.some((row) => row.parser === picked) ? undefined : `${picked} is not a tool call parser Koala knows`;
 }
 
-const texts = (value: unknown): unknown[] => (Array.isArray(value) ? value : value === undefined ? [] : [value]);
-
-function patternProblem(source: string, ignoreCase: boolean): boolean {
-  try {
-    patternOf(source, ignoreCase);
-    return false;
-  } catch {
-    return true;
-  }
+export function parserProblemForImage(imageParsers: readonly string[], image: string, picked: string): string | undefined {
+  return imageParsers.includes(picked) ? undefined : `${picked} is not supported by ${image}`;
 }
 
-function markerFrom(raw: unknown, parser: string, problems: string[]): TemplateMarker | undefined {
-  if (isRecord(raw) && typeof raw.contains === 'string' && raw.contains && Object.keys(raw).length === 1) return { contains: raw.contains };
-  if (isRecord(raw) && typeof raw.matches === 'string' && raw.matches && Object.keys(raw).length === 1) {
-    if (patternProblem(raw.matches, false)) problems.push(`${parser}: the template marker ${raw.matches} is not an RE2 pattern`);
-    return { matches: raw.matches };
-  }
-  problems.push(`${parser}: a template marker is a substring (contains) or a pattern (matches)`);
-  return undefined;
+export interface ResolveToolCallParserInput {
+  model: string;
+  appType: ModelServerAppType;
+  image: string;
+  imageParsers: readonly string[];
+  card: string | undefined;
+  chat: ChatTemplate;
+  hfRevision: string;
+  checkedAt: string;
+  cached: boolean;
 }
 
-function rowFrom(raw: unknown, problems: string[]): ToolCallParser | undefined {
-  const parser = isRecord(raw) && typeof raw.parser === 'string' && raw.parser.trim() ? raw.parser.trim() : undefined;
-  if (!parser || !isRecord(raw)) {
-    problems.push('a parser has no name');
-    return undefined;
+export const choicesFrom = (rows: readonly ToolCallParser[]): ToolCallParserChoice[] =>
+  rows.map(({ parser, label }) => ({ parser, label }));
+
+export function resolveToolCallParser(input: ResolveToolCallParserInput): ParserPick {
+  const { model, appType, image, imageParsers, card, chat, hfRevision, checkedAt, cached } = input;
+  if (appType === 'radiance') {
+    return {
+      source: 'not-needed',
+      reason: 'Radiance uses the model\'s own chat template for tool calling.',
+      image,
+      checkedAt,
+      cached,
+      availableParsers: [],
+    };
   }
-  const label = typeof raw.label === 'string' ? raw.label.trim() : '';
-  if (!label) problems.push(`${parser}: it has no label`);
-  const template = texts(raw.template).flatMap((marker) => markerFrom(marker, parser, problems) ?? []);
-  const names = texts(raw.names).flatMap((name) => {
-    if (typeof name !== 'string' || !name) {
-      problems.push(`${parser}: a name is a pattern`);
-      return [];
+  const rows = parsersForImageNames(imageParsers);
+  const availableParsers = choicesFrom(rows);
+  const supported = new Set(imageParsers);
+  const fromCard = card ? cardParsersIn(card, appType) : [];
+  if (fromCard.length > 0) {
+    const valid = fromCard.filter((name) => supported.has(name));
+    const unsupported = fromCard.filter((name) => !supported.has(name));
+    if (valid.length === 1) {
+      return {
+        parser: valid[0]!,
+        source: 'card',
+        sourceLabel: sourceLabelOf('card'),
+        image,
+        hfRevision,
+        checkedAt,
+        cached,
+        availableParsers,
+      };
     }
-    if (patternProblem(name, true)) problems.push(`${parser}: the name ${name} is not an RE2 pattern`);
-    return [name];
-  });
-  return { parser, label, template, names, shipped: true };
-}
-
-export function toolCallParsersFrom(seed: unknown): ToolCallParser[] {
-  const raws = listAt(seed, 'parsers');
-  if (raws.length === 0) throw new Error('The tool call parsers to seed list no parsers');
-  const problems: string[] = [];
-  const rows = raws.flatMap((raw) => rowFrom(raw, problems) ?? []);
-  const seen = new Set<string>();
-  for (const row of rows) {
-    if (seen.has(row.parser)) problems.push(`${row.parser} is named twice`);
-    seen.add(row.parser);
+    if (valid.length > 1) {
+      return {
+        source: 'ask',
+        problem: `${model}'s card names more than one supported tool call parser (${valid.join(', ')}): pick one, or turn tool calling off`,
+        image,
+        hfRevision,
+        checkedAt,
+        cached,
+        availableParsers,
+      };
+    }
+    return {
+      source: 'ask',
+      problem: `${model}'s card names tool call parser ${unsupported.join(', ')}, which ${image} does not support: pick a parser this image supports, or turn tool calling off`,
+      unsupportedFromCard: unsupported,
+      image,
+      hfRevision,
+      checkedAt,
+      cached,
+      availableParsers,
+    };
   }
-  if (problems.length) throw new Error(`The tool call parsers to seed cannot be read: ${problems.join('; ')}`);
-  return rows;
+  const matched = parserFor(rows, chat, model);
+  if ('parser' in matched) {
+    return {
+      parser: matched.parser,
+      source: matched.from,
+      sourceLabel: sourceLabelOf(matched.from),
+      image,
+      hfRevision,
+      checkedAt,
+      cached,
+      availableParsers,
+    };
+  }
+  return {
+    source: 'ask',
+    problem: matched.problem,
+    image,
+    hfRevision,
+    checkedAt,
+    cached,
+    availableParsers,
+  };
 }
 
-const sameRow = (a: ToolCallParser, b: ToolCallParser): boolean => JSON.stringify(a) === JSON.stringify(b);
+export function pickFromCached(entry: CachedModelToolParser, imageParsers: readonly string[], cached: boolean): ParserPick {
+  const availableParsers = choicesFrom(parsersForImageNames(imageParsers));
+  const { decision, image, hfRevision, checkedAt } = entry;
+  if (decision.source === 'not-needed') {
+    return { source: 'not-needed', reason: decision.reason, image, checkedAt, cached, availableParsers: [] };
+  }
+  if (decision.source === 'ask') {
+    return {
+      source: 'ask',
+      problem: decision.problem,
+      ...(decision.unsupportedFromCard ? { unsupportedFromCard: decision.unsupportedFromCard } : {}),
+      image,
+      hfRevision,
+      checkedAt,
+      cached,
+      availableParsers,
+    };
+  }
+  return {
+    parser: decision.parser,
+    source: decision.source,
+    sourceLabel: sourceLabelOf(decision.source),
+    image,
+    hfRevision,
+    checkedAt,
+    cached,
+    availableParsers,
+  };
+}
 
-export function seedChanges(stored: readonly ToolCallParser[], wanted: readonly ToolCallParser[]): { save: ToolCallParser[]; remove: string[] } {
-  const byParser = new Map(stored.map((row) => [row.parser, row]));
-  const save = wanted.filter((row) => {
-    const existing = byParser.get(row.parser);
-    return !existing || (existing.shipped && !sameRow(existing, row));
-  });
-  const shippedNow = new Set(wanted.map((row) => row.parser));
-  const remove = stored.filter((row) => row.shipped && !shippedNow.has(row.parser)).map((row) => row.parser);
-  return { save, remove };
+export function cachedDecisionOf(pick: ParserPick): CachedParserDecision {
+  if (pick.source === 'not-needed') return { source: 'not-needed', reason: pick.reason };
+  if (pick.source === 'ask') {
+    return {
+      source: 'ask',
+      problem: pick.problem,
+      ...(pick.unsupportedFromCard ? { unsupportedFromCard: pick.unsupportedFromCard } : {}),
+    };
+  }
+  return { source: pick.source, parser: pick.parser };
 }
 
 export interface VllmToolCallingAsked {
+  appType?: string | undefined;
   vllmModel?: string | undefined;
+  vllmGpuVendor?: 'nvidia' | 'amd' | undefined;
+  webTag?: string | undefined;
   vllmToolCallingEnabled?: boolean | undefined;
   vllmToolCallParser?: string | undefined;
   vllmHfToken?: string | undefined;
@@ -146,4 +295,4 @@ export type VllmToolCalling =
   | { vllmToolCallingEnabled: true; vllmToolCallParser: string }
   | { problem: string };
 
-export const TOOL_CALLING_FIELDS = ['vllmModel', 'vllmToolCallingEnabled', 'vllmToolCallParser'] as const;
+export const TOOL_CALLING_FIELDS = ['vllmModel', 'vllmToolCallingEnabled', 'vllmToolCallParser', 'webTag', 'vllmGpuVendor'] as const;

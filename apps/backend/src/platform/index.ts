@@ -43,6 +43,13 @@ export type { EmailChoice, MailMessage, NotificationSettings } from './lib/mail.
 export { blocklistQuery, blocklistVerdict, forwardVerdict, isIpv4, MAIL_BLOCKLISTS, MAIL_CHECK_MARK, mailCheckFrom, mailDomainFrom, mailHostOf, mailLines, mailProblems, mailReport, mailUnknowns, port25Verdict, reverseDnsVerdict } from './lib/mail-reputation.js';
 export type { Blocklist, BlocklistResult, DnsAnswer, MailLine, MailReadiness, MailReport, ReverseDnsResult } from './lib/mail-reputation.js';
 export { migrateLegacyOwnership, operatorsFromAdmins, ownUnownedProjects } from './lib/migrate-ownership.js';
+export {
+  defaultModelImageOf, MODEL_DOWNLOAD_IMAGE, modelDownloadImageOf, modelImageOf,
+  PINNED_IMAGE_TOOL_PARSERS, PINNED_MODEL_IMAGES, RADIANCE_IMAGE, RADIANCE_PINNED_TOOL_PARSERS,
+  RADIANCE_VERSION, TABBYAPI_IMAGE, TABBYAPI_PINNED_TOOL_PARSERS, VLLM_IMAGE,
+  VLLM_PINNED_TOOL_PARSERS, VLLM_ROCM_IMAGE, VLLM_ROCM_PINNED_TOOL_PARSERS, VLLM_VERSION,
+  type ModelApp, type ModelServerAppType, type PinnedImageToolParserSpec,
+} from './lib/model-images.js';
 export { fenceRecordsDropped, runOnce } from './lib/migrations.js';
 export type { MigrationLedger } from './lib/migrations.js';
 export { mongoTarget } from './lib/mongo-target.js';

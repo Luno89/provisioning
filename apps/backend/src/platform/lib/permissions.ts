@@ -55,6 +55,7 @@ export interface Actions {
   project: 'see' | 'propose' | 'change' | 'build' | 'promote' | 'see-secrets' | 'see-env';
   record: 'see' | 'change';
   workflow: 'see' | 'cancel';
+  'model-parsers': 'read' | 'refresh';
 }
 
 export type ResourceKind = keyof Actions;
@@ -68,7 +69,8 @@ export type Resource =
   | { kind: 'deployment'; ownerId?: string | undefined }
   | { kind: 'project'; id?: string | undefined; ownerId?: string | undefined }
   | { kind: 'record'; noun: string; ownerId?: string | undefined }
-  | { kind: 'workflow'; owner?: string | undefined };
+  | { kind: 'workflow'; owner?: string | undefined }
+  | { kind: 'model-parsers' };
 
 type Who = 'nobody' | 'person' | 'operator' | 'instance-owner' | 'owner' | 'owners-space' | 'self';
 
@@ -130,6 +132,10 @@ export const PERMISSIONS: { readonly [K in ResourceKind]: { readonly [A in Actio
   workflow: {
     see: { who: ['owner', 'operator'], hidden: true, said: 'Workflow not found' },
     cancel: { who: ['owner', 'operator'], hidden: true, said: 'Workflow not found' },
+  },
+  'model-parsers': {
+    read: { who: ['person'], hidden: false, said: 'Sign in to look up tool call parsers.' },
+    refresh: { who: ['person'], hidden: false, said: 'Sign in to refresh tool call parsers.' },
   },
 };
 

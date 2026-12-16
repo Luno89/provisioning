@@ -141,7 +141,14 @@ export default function AppDashboard({
     setConfigSeededFor(currentDeployment?.id);
     setConfigInputs(configInputsOf(currentDeployment));
   }
-  const vllmToolCalling = useVllmToolCalling(configInputs.vllmModel, configInputs.vllmToolCallingEnabled && currentDeployment?.appType === 'vllm', configInputs.vllmToolCallParser, configInputs.vllmHfToken);
+  const vllmVendor: 'amd' | 'nvidia' | undefined = currentDeployment?.vllmGpuVendor === 'amd' || currentDeployment?.vllmGpuVendor === 'nvidia' ? currentDeployment.vllmGpuVendor : undefined;
+  const vllmParserScope = {
+    appType: 'vllm' as const,
+    ...(vllmVendor ? { vendor: vllmVendor } : {}),
+    ...(typeof currentDeployment?.webTag === 'string' && currentDeployment.webTag ? { webTag: currentDeployment.webTag } : {}),
+  };
+  const vllmToolCallingState = useVllmToolCalling(configInputs.vllmModel, configInputs.vllmToolCallingEnabled && currentDeployment?.appType === 'vllm', configInputs.vllmToolCallParser, configInputs.vllmHfToken, vllmParserScope);
+  const vllmToolCalling = vllmToolCallingState.calling;
   const [gameSettings, setGameSettings] = useState<Record<string, string>>({});
 
   const updateAppModules = useMutation({
@@ -404,7 +411,17 @@ export default function AppDashboard({
                      </div>
 
                      <div className="pt-2 border-t border-slate-800/80 flex flex-col gap-3">
-                       <VllmToolCalling idPrefix="cfg" calling={vllmToolCalling} enabled={configInputs.vllmToolCallingEnabled} picked={configInputs.vllmToolCallParser} onChange={({ enabled, picked }) => setConfigInputs(prev => ({ ...prev, vllmToolCallingEnabled: enabled, vllmToolCallParser: picked }))} />
+                       <VllmToolCalling
+                         idPrefix="cfg"
+                         calling={vllmToolCalling}
+                         enabled={configInputs.vllmToolCallingEnabled}
+                         picked={configInputs.vllmToolCallParser}
+                         scope={vllmParserScope}
+                         onLookAgain={vllmToolCallingState.lookAgain}
+                         refreshing={vllmToolCallingState.refreshing}
+                         canLookAgain={vllmToolCallingState.canLookAgain}
+                         onChange={({ enabled, picked }) => setConfigInputs(prev => ({ ...prev, vllmToolCallingEnabled: enabled, vllmToolCallParser: picked }))}
+                       />
                      </div>
 
                      <div>

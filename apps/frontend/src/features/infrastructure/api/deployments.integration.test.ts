@@ -48,6 +48,7 @@ beforeEach(() => {
 const backend = await startBackend(async (site) => {
   const { api, db } = site
   const { parsers } = await toolCallParsersOn(site, {
+    [EMPTY_WIZARD_DATA.tabbyModel]: { fixture: 'Qwen/Qwen3.6-27B' },
     'Qwen/Qwen2.5-0.5B-Instruct': { fixture: 'Qwen/Qwen2.5-0.5B-Instruct', as: 'tokenizer_config.json' },
     'someone/their-own-model': { template: '{% for message in messages %}{{ message.content }}{% endfor %}' },
   })
@@ -86,8 +87,9 @@ expectTypeOf<Wire<BackendPlan>>().toExtend<DeployPlan>()
 
 describe('the plan the wizard shows before deploying a model', () => {
   it('gives the largest context that fits on the machine\'s GPUs, with why', async () => {
-    expect(await planDeploy(tabbyFromTheWizard(GPU_MACHINE.id))).toEqual({
+    expect(await planDeploy(tabbyFromTheWizard(GPU_MACHINE.id))).toMatchObject({
       context: { fits: true, maxContext: 262144, reason: 'The model\'s own maximum, 256k tokens of context, fits: on 2 × NVIDIA GeForce RTX 3090 with 24.0 GiB each, 18.4 GiB of weights and the 3.0 GiB TabbyAPI keeps for itself leave 26.6 GiB for its 8-bit cache, 32 KiB a token, room for 849k.' },
+      toolParser: { parser: 'qwen3_coder', source: 'template', sourceLabel: 'from its chat template' },
     })
     expect(temporal.started).toEqual([])
   })

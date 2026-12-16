@@ -113,6 +113,14 @@ describe('the permissions table', () => {
       expect(allowed(someone, action, { kind: 'workflow' })).toBe(false);
     }
   });
+
+  it('lets any signed-in person read and refresh model tool parsers, refusing a principal without a person claim', () => {
+    for (const action of ['read', 'refresh'] as const) {
+      expect(allowed(someone, action, { kind: 'model-parsers' })).toBe(true);
+      expect(allowed(operator, action, { kind: 'model-parsers' })).toBe(true);
+      expect(authorize({ kind: 'person', id: 'anon', claims: [] }, action, { kind: 'model-parsers' })).toMatchObject({ allowed: false, status: 403 });
+    }
+  });
 });
 
 describe('what the session says a person may do', () => {

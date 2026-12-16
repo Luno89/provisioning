@@ -117,7 +117,7 @@ describe('a model\'s Hugging Face token', () => {
     await startAppDeploy(d, { name: 'none', clusterId: 'c1', appType: 'vllm', vllmGpuCount: 1, vllmModel: LLAMA_3_2_3B_INSTRUCT.repo }, 'bob');
 
     expect(started.map((run) => [run.args.vllmHfToken, run.args.tabbyHfToken])).toEqual([['hf_given', undefined], [undefined, 'hf_saved'], [undefined, undefined]]);
-    expect(hf.asked.filter((ask) => ask.path.startsWith('/meta-llama/')).map((ask) => ask.token)).toEqual(['hf_given', undefined]);
+    expect([...new Set(hf.asked.filter((ask) => ask.path.startsWith('/meta-llama/')).map((ask) => ask.token))]).toEqual(['hf_given', undefined]);
     const stored = Object.fromEntries((await d.db.infrastructure.getDeployments()).map((dep) => [dep.name, [dep.vllmHfToken, dep.tabbyHfToken]]));
     expect(stored).toEqual({ given: ['hf_given', undefined], saved: [undefined, 'hf_saved'], none: [undefined, undefined] });
   });

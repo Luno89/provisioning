@@ -166,7 +166,7 @@ export function dependenciesOf(settings: AnyProcessSettings): DependencyId[] {
       return [...always, ...(settings.clusters.here.root && typeof settings.clusters.rootKubeconfig === 'string' ? ['cluster' as const] : []), ...sendsBySms(settings)];
     }
     case 'worker-engine':
-      return [...always, ...ownCluster, 'minio', 'gitea', 'infisical', 'registry', ...webDependencies(settings.tenant.webTools), ...MEMORY_INDEX_DEPENDENCIES];
+      return [...always, ...ownCluster, 'minio', 'gitea', 'infisical', 'registry', 'huggingface', ...webDependencies(settings.tenant.webTools), ...MEMORY_INDEX_DEPENDENCIES];
     case 'worker-cluster':
       return [...always, ...ownCluster, 'gitea', 'infisical', 'huggingface', ...(settings.role.instance ? ['root' as const] : [])];
     case 'worker-host':

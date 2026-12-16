@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { modelDownloadImageOf, modelImageOf, VLLM_VERSION } from './model-images.js';
+import {
+  defaultModelImageOf, modelDownloadImageOf, modelImageOf, PINNED_IMAGE_TOOL_PARSERS,
+  RADIANCE_IMAGE, TABBYAPI_IMAGE, VLLM_IMAGE, VLLM_ROCM_IMAGE, VLLM_VERSION,
+} from './model-images.js';
 
 describe('the image a model app runs, and its model download with it', () => {
   it('is vLLM\'s pinned build for the GPUs it runs on, named by its version, or the version the person picked, latest included', () => {
@@ -30,5 +33,18 @@ describe('the image a model\'s download runs in', () => {
     expect(modelDownloadImageOf({ appType: 'tabbyapi' })).toBe(modelImageOf({ appType: 'tabbyapi' }));
     expect(modelDownloadImageOf({ appType: 'radiance' })).toBe('python:3.13.11-slim@sha256:2b9c9803c6a287cafa0a8c917211dddd23dcd2016f049690ee5219f5d3f1636e');
     expect(modelDownloadImageOf({ appType: 'wordpress' })).toBeUndefined();
+  });
+});
+
+describe('the pinned tool parser lists per server image', () => {
+  it('keys every pinned model server image by its exact pinned reference and digest', () => {
+    expect(defaultModelImageOf('vllm', 'nvidia')).toBe(VLLM_IMAGE);
+    expect(defaultModelImageOf('vllm', 'amd')).toBe(VLLM_ROCM_IMAGE);
+    expect(defaultModelImageOf('tabbyapi')).toBe(TABBYAPI_IMAGE);
+    expect(defaultModelImageOf('radiance')).toBe(RADIANCE_IMAGE);
+    expect(PINNED_IMAGE_TOOL_PARSERS[VLLM_IMAGE]).toContain('hermes');
+    expect(PINNED_IMAGE_TOOL_PARSERS[VLLM_ROCM_IMAGE]).toContain('qwen3_coder');
+    expect(PINNED_IMAGE_TOOL_PARSERS[TABBYAPI_IMAGE]).toContain('mistral');
+    expect(PINNED_IMAGE_TOOL_PARSERS[RADIANCE_IMAGE]).toEqual([]);
   });
 });

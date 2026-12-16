@@ -215,20 +215,20 @@ describe('seed-all', () => {
     expect(Object.values(again).reduce((a, b) => a + b, 0)).toBe(0);
   });
 
-  it('keeps vLLM\'s tool call parsers as they ship on every start, and every parser added another way', async () => {
+  it('keeps pinned server images\' tool call parsers as pinned on every start, and preserves probed custom images', async () => {
     const db = await testDatabase();
-    await db.models.saveToolCallParser({ parser: 'my-own', label: 'Mine', template: [{ contains: '<mine>' }], names: [], shipped: false });
-    expect((await seedAll(db)).toolCallParsers).toBe(54);
-    const hermes = (await db.models.getToolCallParsers()).find((row) => row.parser === 'hermes')!;
-    await db.models.saveToolCallParser({ ...hermes, label: 'changed by hand', template: [] });
-    await db.models.saveToolCallParser({ ...hermes, parser: 'no-longer-shipped' });
+    await db.models.saveImageToolParsers({ image: 'vllm/vllm-openai:custom', appType: 'vllm', parsers: ['my-own'], source: 'probed', discoveredAt: '2026-12-16T00:00:00.000Z' });
+    expect((await seedAll(db)).toolCallParsers).toBe(4);
+    const pinned = (await db.models.listImageToolParsers()).find((row) => row.source === 'pinned' && row.appType === 'vllm')!;
+    await db.models.saveImageToolParsers({ ...pinned, parsers: ['changed'] });
+    await db.models.saveImageToolParsers({ image: 'vllm/vllm-openai:v0.1.0@sha256:old', appType: 'vllm', parsers: ['hermes'], source: 'pinned', discoveredAt: '2026-12-15T00:00:00.000Z' });
 
     expect((await seedAll(db)).toolCallParsers).toBe(2);
-    const rows = await db.models.getToolCallParsers();
-    expect(rows.find((row) => row.parser === 'hermes')).toEqual(hermes);
-    expect(rows.find((row) => row.parser === 'my-own')).toEqual({ parser: 'my-own', label: 'Mine', template: [{ contains: '<mine>' }], names: [], shipped: false });
-    expect(rows.map((row) => row.parser)).not.toContain('no-longer-shipped');
-    expect(rows).toHaveLength(55);
+    const rows = await db.models.listImageToolParsers();
+    expect(rows.find((row) => row.image === pinned.image)?.parsers).toEqual(pinned.parsers);
+    expect(rows.find((row) => row.image === 'vllm/vllm-openai:custom')).toMatchObject({ parsers: ['my-own'], source: 'probed' });
+    expect(rows.map((row) => row.image)).not.toContain('vllm/vllm-openai:v0.1.0@sha256:old');
+    expect(rows).toHaveLength(5);
   });
 
   it('drops the cluster providers Koala kept before it stopped making clusters, once, keeping everything else', async () => {

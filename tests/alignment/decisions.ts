@@ -1289,4 +1289,16 @@ export const DECISIONS: Decision[] = [
     ],
     reading: 'Koala runs the Radiance release it pins, by version and digest, in the pins file alone, as it pins vLLM\'s images.',
   },
+  {
+    id: 'dynamic-tool-parsers',
+    subject: 'How Koala knows a server image\'s tool parsers and picks one for a model',
+    terms: ['tool parser', 'cache it once we find it', 'trigger a scan', 'nightly job'],
+    words: [
+      { at: '2026-12-15T17:32', text: 'it looks like the tool parser is hardcoded? we need to pull that list from somewhere and try to figure out how to let it know, this applies to the koala tools too so that the agent can provision it correctly, so if it doesn\'t have it already a model search and then we need to return all the values and dynamically figure out the best way to deploy the model on the particular machine' },
+      { at: '2026-12-16T14:24', text: 'once the user picks a model in the picker we can just go out and look but cache it once we find it' },
+      { at: '2026-12-16T14:24', text: 'some way for the user to trigger a scan of a specific one' },
+      { at: '2026-12-16T14:25', text: 'once they publish an image they aren\'t going to change the parser, so maybe the nightly job isn\'t needed at all' },
+    ],
+    reading: 'A server image\'s supported tool parsers are recorded per pinned image digest in dependencies.pins.json and cached in Mongo per image reference/digest (with custom images probed once and cached), never read from an unversioned static file. When a model is picked in the wizard or planned by Koala\'s agent tools, Koala checks its per-model revision cache in Mongo first and otherwise looks up the model\'s Hugging Face card and chat template in one pass: the card\'s explicit parser declaration wins (validated against that image\'s parser list, refusing unsupported parsers plainly), then Koala\'s chat template rules (scoped to that image\'s parsers), then asking the person explicitly with the image\'s valid parser list. Koala says which source decided, offers "Look again" to refresh one model on demand, and runs no nightly scan job.',
+  },
 ];

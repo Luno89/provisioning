@@ -70,7 +70,7 @@ async function deployed(): Promise<Record<string, unknown>> {
     db, client: () => ({ workflow }) as never, masterKey: KEY, logDir: testDataDir(),
     clusterById: async (id) => (id === CLUSTER.id ? CLUSTER : undefined),
     handOver: async (clusterId) => ({ clusterId, reach: DESK }),
-    toolCalling: mock<Pick<ToolCallParsers, 'decide'>>(),
+    toolCalling: mock<Pick<ToolCallParsers, 'decide' | 'pick'>>(),
   }), { id: APP.id, clusterId: APP.clusterId }, 'ann'));
 }
 

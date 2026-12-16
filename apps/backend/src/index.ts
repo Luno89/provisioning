@@ -48,7 +48,7 @@ import { runClosedVia, runLifeVia } from './engine-host/temporal/run-cancellatio
 import { askDevice, dropDevice, localAgentStatus, tellDevice, machineTelemetry } from './machines/index.js';
 import { machineSides } from './machines/wiring/sides.js';
 import { type AppOAuthClients, type AppSignIn, EdgeAuthService, edgeAuthRouter, generateIdentityKey, identityKeysFrom, IdentityService, INTERACTION_PATH, InstanceReach, InstanceReporter, OIDC_PATH, OwnerApiClients, START_PATH } from './instances/index.js';
-import { chatTemplatesOverHttp, modelsRouter, ModelService, servedWindowsOverHttp, ToolCallParsers, toolCallParsersRouter } from './models/index.js';
+import { chatTemplatesOverHttp, imageParserProbeOnCluster, modelsRouter, ModelService, servedWindowsOverHttp, ToolCallParsers, toolCallParsersRouter } from './models/index.js';
 
 import {
   InfrastructureService, StateLocks, ClusterService, clusterAccessFrom, ownClusterAnswers, rootClusterAnswers, AppService, RegistryService, GitModuleService, BuilderService,
@@ -245,7 +245,13 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
   });
   const modelService = new ModelService(db, appService, clusterService, clusterProxyService, servedWindowsOverHttp(), keys.data, settings.endpointRules);
 
-  const toolCallParsers = new ToolCallParsers({ store: db.models, templates: chatTemplatesOverHttp(settings.tests.huggingFaceUrl), savedToken: savedHuggingFaceTokenOf(db.accounts, keys.data) });
+  const ownClusterForProbes = clusterService.ownClusterId();
+  const toolCallParsers = new ToolCallParsers({
+    store: db.models,
+    templates: chatTemplatesOverHttp(settings.tests.huggingFaceUrl, { reporter: dependencies }),
+    savedToken: savedHuggingFaceTokenOf(db.accounts, keys.data),
+    ...(ownClusterForProbes ? { probeImage: imageParserProbeOnCluster({ kubectl: (argv) => clusterAccess.kubectl(ownClusterForProbes, argv) }) } : {}),
+  });
   const temporalBridge = new TemporalBridge(db, path.join(settings.dataDir, 'logs'), io, keys.data, clusterService, { dependencies, toolCalling: toolCallParsers, memoryIndex: memoryIndexReachOf(memoryIndexOf(tenantServices, role.role), dependencies), rootUrl: role.instance?.rootUrl });
   if (tenants) {
     await temporalBridge.appJobs.endNeverStarted();

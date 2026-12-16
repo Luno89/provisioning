@@ -393,7 +393,7 @@ describe('changing an app\'s config', () => {
 
 describe('deciding a vLLM app\'s tool calling for a deploy', () => {
   it('asks the tool call parsers it was given, and says plainly when it was given none', async () => {
-    const toolCalling = mock<Pick<ToolCallParsers, 'decide'>>();
+    const toolCalling = mock<Pick<ToolCallParsers, 'decide' | 'pick'>>();
     toolCalling.decide.mockResolvedValue({ enabled: true, parser: 'hermes' } as never);
     const given = new TemporalBridge(memoryDatabase(), testDataDir(), undefined, KEY, undefined, { toolCalling });
     const app = { vllmModel: 'Qwen/Qwen2.5-0.5B-Instruct' } as never;

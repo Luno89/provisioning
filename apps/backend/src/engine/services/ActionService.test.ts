@@ -64,6 +64,35 @@ describe('cards the person decides on', () => {
     expect(settled).toEqual([[OWNER, 'c1']]);
   });
 
+  it('forwards planned model server parameters when applying a deploy_app proposal', async () => {
+    deployer.deployApp.mockResolvedValue({ id: 'wf-2', resourceId: 'llm-qwen' });
+    await db.engine.saveActionProposal(proposal({
+      id: 'a2',
+      params: {
+        appType: 'vllm',
+        name: 'llm-qwen',
+        clusterId: 'k',
+        strategy: 'native',
+        vllmModel: 'Qwen/Qwen3.5-9B',
+        vllmGpuCount: '1',
+        vllmToolCallingEnabled: 'true',
+        vllmToolCallParser: 'qwen3_coder',
+      },
+    }));
+    const applied = await service().apply(OWNER, 'a2');
+    expect(applied).toMatchObject({ ok: true });
+    expect(deployer.deployApp).toHaveBeenCalledWith({
+      appType: 'vllm',
+      name: 'llm-qwen',
+      clusterId: 'k',
+      strategy: 'native',
+      vllmModel: 'Qwen/Qwen3.5-9B',
+      vllmGpuCount: 1,
+      vllmToolCallingEnabled: true,
+      vllmToolCallParser: 'qwen3_coder',
+    }, OWNER);
+  });
+
   it('carries out a card applied twice at once only once, refusing the second', async () => {
     deployer.deployApp.mockResolvedValue({ id: 'wf-1' });
     await db.engine.saveActionProposal(proposal({ params: { appType: 'qdrant', name: 'vectors', clusterId: 'k' } }));

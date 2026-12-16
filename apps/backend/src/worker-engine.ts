@@ -17,7 +17,7 @@ import { dirname, resolve } from 'path';
 import { fileURLToPath, pathToFileURL } from 'url';
 
 import { createPlanAdoption } from './engine-host/plan-adoption.js';
-import { InfisicalService, HeadscaleService, AppJobs, deployProjectBuild, sharedClusterProxy, InfrastructureService, terraformPlacesFor, ClusterService, clusterAccessFrom, ownClusterAnswers, visibleAppSpecs, resolveBindings, serveHealth, savedHuggingFaceTokenOf } from './infrastructure/index.js';
+import { InfisicalService, HeadscaleService, AppJobs, deployProjectBuild, planAppDeploy, sharedClusterProxy, InfrastructureService, terraformPlacesFor, ClusterService, clusterAccessFrom, ownClusterAnswers, visibleAppSpecs, resolveBindings, serveHealth, savedHuggingFaceTokenOf } from './infrastructure/index.js';
 import { createModelService } from './models/wiring/model-wiring.js';
 import { createAccountRemovalActivities, removalMeshFor, temporalAccountProjects } from './activities/RemoveAccountActivities.js';
 import { createProjectRemovalActivities, type AppTeardown } from './activities/RemoveProjectActivities.js';
@@ -59,7 +59,7 @@ import { conversationBinding } from './engine-host/conversation-binding.js';
 import { storedFilesFor } from './files/wiring/files.js';
 import { bindChatWithItsFiles } from './files/index.js';
 import { treeOfGroveRun, workflowOfRun } from './engine-host/temporal/contracts.js';
-import { chatTemplatesOverHttp, ToolCallParsers, TreeModelsService, treeAgentsFrom } from './models/index.js';
+import { chatTemplatesOverHttp, imageParserProbeOnCluster, ToolCallParsers, TreeModelsService, treeAgentsFrom } from './models/index.js';
 import { platformGroups } from './extensions/installed.js';
 import { ignore } from '@koala/engine-core/failures';
 import { startTelemetry } from '@koala/engine-core/telemetry-sdk';
@@ -102,7 +102,13 @@ export async function buildActivities(settings: EngineWorkerSettings, dependenci
   const models = createModelService({ db, dataKey: keys.data, role: settings.role, clusters: settings.clusters, infra: new InfrastructureService(terraformPlacesFor({ off: 'the engine worker runs no Terraform; the cluster worker does' }, settings.dataDir)), endpointRules: { scriptedBase: scriptedModelBase(tenant.checksApi), lab: settings.lab }, dependencies });
   const clusterAccess = clusterAccessFrom(settings.clusters, { role: settings.role.role, clusters: db.infrastructure, dataKey: keys.data });
   clusterAccess.reportTo(dependencies);
-  const toolCalling = new ToolCallParsers({ store: db.models, templates: chatTemplatesOverHttp(settings.tests.huggingFaceUrl), savedToken: savedHuggingFaceTokenOf(db.accounts, keys.data) });
+  const ownProbeCluster = koalasClusterFor(settings.clusters.here);
+  const toolCalling = new ToolCallParsers({
+    store: db.models,
+    templates: chatTemplatesOverHttp(settings.tests.huggingFaceUrl, { reporter: dependencies }),
+    savedToken: savedHuggingFaceTokenOf(db.accounts, keys.data),
+    ...(ownProbeCluster ? { probeImage: imageParserProbeOnCluster({ kubectl: (argv) => clusterAccess.kubectl(ownProbeCluster, argv) }) } : {}),
+  });
   const web = await buildWebTools({ settings: tenant.webTools, dependencies });
 
   const giteaAt = tenant.gitea;
@@ -273,6 +279,12 @@ export async function buildActivities(settings: EngineWorkerSettings, dependenci
         const binding = bindings[0];
         return binding ? { name: binding.name, type: binding.type } : { problem: problems[0] ?? `cannot bind to "${service}"` };
       },
+      planDeploy: (config, ownerId) => planAppDeploy({
+        db,
+        masterKey: keys.data,
+        clusterById: (id) => clusterService.getByIdUnscoped(id),
+        toolCalling,
+      }, config, ownerId),
     },
     kube: {
       clusters: (ownerId) => clusterService.clustersOwnedBy(ownerId),
