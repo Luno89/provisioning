@@ -67,6 +67,27 @@ describe("an app's stack", () => {
     expect(() => stackFor({ APP_TYPE: "tabbyapi", TABBYAPI_MODEL: "org/model", TABBYAPI_GPU_COUNT: "1" })).toThrow("MODEL_IMAGE must name the image to run");
   });
 
+  it("gives TabbyAPI its NVIDIA GPU, its image, and its downloaded model folder, with no Hugging Face token, download step, or progress deadline", () => {
+    const tabby = JSON.stringify(stackFor({
+      APP_TYPE: "tabbyapi",
+      DEPLOYMENT_NAME: "tabby",
+      TABBYAPI_MODEL: "turboderp/Qwen3-27B-exl3",
+      TABBYAPI_REVISION: "4.0bpw",
+      TABBYAPI_GPU_COUNT: "1",
+      TABBYAPI_MODEL_SIZE_BYTES: "20000000000",
+      HF_TOKEN: "hf_only_for_download_job",
+      MODEL_IMAGE: "ghcr.io/theroyallab/tabbyapi@sha256:abc",
+    }));
+    expect(tabby).toContain('"nvidia.com/gpu":"1"');
+    expect(tabby).toContain("ghcr.io/theroyallab/tabbyapi@sha256:abc");
+    expect(tabby).toContain("turboderp-qwen3-27b-exl3-4-0bpw");
+    expect(tabby).not.toContain("hf_only_for_download_job");
+    expect(tabby).not.toContain("hf-token-secret");
+    expect(tabby).not.toContain("HF_TOKEN");
+    expect(tabby).not.toContain("main.py download");
+    expect(tabby).not.toContain("progress_deadline_seconds");
+  });
+
   it("gives Radiance its AMD card, its pinned image, its generated API key in a Secret and its planned context", () => {
     const radiance = JSON.stringify(stackFor({
       APP_TYPE: "radiance",

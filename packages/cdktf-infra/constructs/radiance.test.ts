@@ -16,7 +16,7 @@ interface Container {
 }
 interface Synthed {
   resource: {
-    kubernetes_deployment: Record<string, { spec: { template: { spec: { container: Container[]; volume: { name: string; host_path?: { path: string }; config_map?: { name: string } }[] } } } }>;
+    kubernetes_deployment: Record<string, { spec: { progress_deadline_seconds?: number; template: { spec: { container: Container[]; volume: { name: string; host_path?: { path: string }; config_map?: { name: string } }[] } } } }>;
     kubernetes_config_map?: Record<string, { data: Record<string, string> }>;
     kubernetes_secret?: Record<string, { data: Record<string, string> }>;
   };
@@ -78,8 +78,11 @@ describe("Radiance's pod", () => {
     expect(JSON.stringify(containerOf(vllm).security_context ?? {})).not.toContain("IPC_LOCK");
   });
 
-  it("is ready when /health answers, with no startup or liveness probe to judge a load that takes as long as it takes", () => {
-    const container = containerOf(synth());
+  it("is ready when /health answers, with no startup probe, liveness probe, or progress deadline to judge a load that takes as long as it takes", () => {
+    const synthed = synth();
+    const deployment = Object.values(synthed.resource.kubernetes_deployment)[0]!;
+    const container = containerOf(synthed);
+    expect(deployment.spec.progress_deadline_seconds).toBeUndefined();
     expect(container.readiness_probe?.http_get).toEqual({ path: "/health", port: "8000" });
     expect(container.startup_probe).toBeUndefined();
     expect(container.liveness_probe).toBeUndefined();

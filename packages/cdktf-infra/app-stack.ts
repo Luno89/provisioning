@@ -179,7 +179,6 @@ export class AppStack extends TerraformStack {
           revision: process.env.TABBYAPI_REVISION || undefined,
           gpuCount: gpuCountFrom('TABBYAPI_GPU_COUNT'),
           modelSizeBytes: process.env.TABBYAPI_MODEL_SIZE_BYTES ? parseInt(process.env.TABBYAPI_MODEL_SIZE_BYTES) : undefined,
-          hfToken: process.env.HF_TOKEN || undefined,
           cachePvc: process.env.TABBYAPI_CACHE_PVC,
           image: requiredEnv('MODEL_IMAGE'),
           shmSize: process.env.TABBYAPI_SHM_SIZE,

@@ -175,7 +175,6 @@ export class VllmApp extends Construct {
       spec: {
         replicas: "1",
         strategy: { type: "Recreate" },
-        progressDeadlineSeconds: 3630,
         selector: {
           matchLabels: {
             app: `${sanitizedName}-vllm`,

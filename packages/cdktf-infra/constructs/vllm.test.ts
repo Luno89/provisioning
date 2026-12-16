@@ -41,16 +41,20 @@ interface ServerPod {
   container: { env?: { name: string; value?: string }[]; startup_probe?: unknown; liveness_probe?: unknown; readiness_probe?: unknown }[];
 }
 
-const podOf = (config: Partial<VllmConfig>): ServerPod => {
-  const synthed = JSON.parse(Testing.synthScope((scope) => { new VllmApp(scope, "app", { image: "vllm/vllm-openai:v0.32.0", gpuVendor: "amd", gpuResource: "amd.com/gpu", gpuCount: 1, model: "amd/Qwen3.8-27B-Quark-AWQ-MXFP4", ...config }); })) as { resource: { kubernetes_deployment: Record<string, { spec: { template: { spec: ServerPod } } }> } };
-  const pod = Object.values(synthed.resource.kubernetes_deployment)[0]?.spec.template.spec;
-  if (!pod) throw new Error("no deployment was synthesized");
-  return pod;
+const deploymentOf = (config: Partial<VllmConfig>): { progress_deadline_seconds?: number; template: { spec: ServerPod } } => {
+  const synthed = JSON.parse(Testing.synthScope((scope) => { new VllmApp(scope, "app", { image: "vllm/vllm-openai:v0.32.0", gpuVendor: "amd", gpuResource: "amd.com/gpu", gpuCount: 1, model: "amd/Qwen3.8-27B-Quark-AWQ-MXFP4", ...config }); })) as { resource: { kubernetes_deployment: Record<string, { spec: { progress_deadline_seconds?: number; template: { spec: ServerPod } } }> } };
+  const deployment = Object.values(synthed.resource.kubernetes_deployment)[0]?.spec;
+  if (!deployment) throw new Error("no deployment was synthesized");
+  return deployment;
 };
 
+const podOf = (config: Partial<VllmConfig>): ServerPod => deploymentOf(config).template.spec;
+
 describe("vLLM's start", () => {
-  it("has no probe that kills a slow first start: only readiness, which gates traffic, while Koala's own watch judges a start that can never finish", () => {
-    const server = podOf({}).container[0];
+  it("has no probe or progress deadline that judges a slow first start: only readiness, which gates traffic, while Koala's own watch judges a start that can never finish", () => {
+    const deployment = deploymentOf({});
+    const server = deployment.template.spec.container[0];
+    expect(deployment.progress_deadline_seconds).toBeUndefined();
     expect(server?.startup_probe).toBeUndefined();
     expect(server?.liveness_probe).toBeUndefined();
     expect(server?.readiness_probe).toBeDefined();
