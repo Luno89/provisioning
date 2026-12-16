@@ -12,6 +12,10 @@ import { buildActivities, deployBuiltImage, engineWorkerSetup } from './worker-e
 import { seedTwoProjects } from './projects/testing/project-world.js';
 import { MockActivityEnvironment } from '@temporalio/testing';
 import type { AppToDestroy } from './activities/RemoveProjectActivities.js';
+import type { ToolCallArgs, ToolCallOutcome } from './engine-host/temporal/contracts.js';
+import { seedEngineTools } from './engine/index.js';
+import { grantsOver } from './engine/testing/run-grants.js';
+import { asPerson } from './platform/lib/permissions.js';
 
 vi.mock('./platform/index.js', async (actual) => ({
   ...(await actual<typeof import('./platform/index.js')>()),
@@ -96,6 +100,28 @@ describe('taking a deleted project\'s apps down, as the engine worker plans it',
 
     expect(planned.map((app) => app.deploymentId)).toEqual(['shop-p1-app']);
     expect(planned[0]!.args).toMatchObject({ clusterId: 'machine-studio', machine: { deviceId: 'studio', name: 'studio', leaving: 'shop-p1-app' } });
+  });
+
+  it('plans a model server deployment through planAppDeploy and refuses when the target cluster has no GPUs', async () => {
+    const settings = onAnInstance();
+    const states = dependencyStatesFor(settings);
+    made.push(states);
+    const db = memoryDatabase();
+    await seedEngineTools(db.engine);
+    await db.infrastructure.saveAppSpec({ id: 'vllm', builtIn: true, label: 'vLLM', uiDefaults: { strategies: ['native'] } } as never);
+    await db.infrastructure.saveCluster({ id: 'machine-studio', name: 'studio', ownerId: 'owner-1', machineId: 'studio', status: 'healthy', createdAt: 'then' } as never);
+    const grantId = (await grantsOver(db.engine).issue({ ownerId: 'owner-1', runId: 'run-plan', principal: asPerson('owner-1'), startedBy: 'person' })).id;
+
+    const activities = await buildActivities(settings, states, db) as unknown as { EngineToolActivity(args: ToolCallArgs): Promise<ToolCallOutcome> };
+    const outcome = await new MockActivityEnvironment().run(activities.EngineToolActivity, {
+      ticket: { runId: 'run-plan', depth: 0, ownerId: 'owner-1', grantId, agentSlug: 'koala', trigger: 'user' as const },
+      nodeId: 'tools',
+      name: 'propose_deploy_app',
+      arguments: JSON.stringify({ appType: 'vllm', name: 'my-llm', cluster: 'studio', model: 'Qwen/Qwen3-8B', gpuCount: 1 }),
+    }) as ToolCallOutcome;
+
+    expect(outcome.ok).toBe(false);
+    expect(outcome.content).toMatch(/GPU/i);
   });
 });
 

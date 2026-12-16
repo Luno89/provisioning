@@ -66,7 +66,8 @@ async function readRadianceLoad(access: Pick<ClusterAccess, 'follow'>, reach: Re
       const match = printed.match(/Forwarding from 127\.0\.0\.1:(\d+)/);
       if (match) settle(parseInt(match[1] ?? '0', 10));
     });
-    void running.ended.then(() => settle(undefined), () => settle(undefined));
+    const end = () => settle(undefined);
+    void running.ended.then(end, end);
     const port = await ready;
     if (!port) return undefined;
     const response = await fetch(`http://127.0.0.1:${port}/v1/models`, {

@@ -81,6 +81,21 @@ describe('listCachedModels', () => {
     expect(await listCachedModels(root, ['../etc'])).toMatchObject({ ok: false });
     expect(await listCachedModels(root, ['k3s'])).toMatchObject({ ok: false });
   });
+
+  it('reports an error instead of returning an empty list when the cache root or a cache directory cannot be read', async () => {
+    const dir = await makeTempDir();
+    const notADir = path.join(dir, 'cache-file');
+    await writeFile(notADir, 'not a directory');
+    const rootFailed = await listCachedModels(notADir);
+    expect(rootFailed.ok).toBe(false);
+    if (!rootFailed.ok) expect(rootFailed.error).toContain(`could not read model cache root ${notADir}`);
+
+    const root = await makeTempDir();
+    await writeFile(path.join(root, 'vllm-model-cache'), 'not a directory');
+    const cacheFailed = await listCachedModels(root);
+    expect(cacheFailed.ok).toBe(false);
+    if (!cacheFailed.ok) expect(cacheFailed.error).toContain('could not read vllm-model-cache');
+  });
 });
 
 describe('removeCachedModel', () => {

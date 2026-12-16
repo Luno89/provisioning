@@ -149,6 +149,13 @@ describe('per-model parser resolution, caching and Look again refresh', () => {
     expect(result).toMatchObject({ source: 'not-needed', image: RADIANCE_IMAGE, availableParsers: [] });
     expect(templates.readSources).not.toHaveBeenCalled();
   });
+
+  it('stamps checkedAt with the current ISO time when no clock is injected', async () => {
+    const withRealClock = new ToolCallParsers({ store, templates, savedToken, probeImage });
+    const picked = await withRealClock.pick('org/card-declared', { ownerId: 'bob' });
+    expect(picked.source).toBe('card');
+    if (picked.source === 'card') expect(Number.isNaN(Date.parse(picked.checkedAt))).toBe(false);
+  });
 });
 
 describe('a vLLM app\'s tool calling decision', () => {

@@ -2,7 +2,7 @@ import fsSync from 'fs';
 import path from 'path';
 import type express from 'express';
 import { installView } from '../../instances/index.js';
-import { type Database, type SecretKey, ringOf, temporalApiKey, type PayloadBlobs } from '../../platform/index.js';
+import { type Database, type DeploymentMetadata, type SecretKey, ringOf, temporalApiKey, type PayloadBlobs } from '../../platform/index.js';
 import { gatewayServerName } from '../lib/gateway-name.js';
 import { deviceByMachineToken, machineAdmission, metricsAdmission, type MachineTokens } from './machine-admission.js';
 import type { MachineAccounts } from '../services/MachineAccounts.js';
@@ -12,7 +12,7 @@ import { MachineBundle } from '../services/MachineBundle.js';
 import { MachineGitService } from '../services/MachineGitService.js';
 import { MachineTemporalGateway } from '../services/MachineTemporalGateway.js';
 import { MachineMetricsRelay, type MachineMetricsDeps } from '../services/MachineMetricsRelay.js';
-import type { MachineService } from '../services/MachineService.js';
+import type { DestroyedModelRemoval, MachineService } from '../services/MachineService.js';
 import type { ProjectRepoService } from '../../projects/index.js';
 import { localAgentsRouter } from '../routes/local-agents.js';
 import { machineScriptRoute } from '../routes/machine-script.js';
@@ -67,6 +67,22 @@ export function koalaOfOwner(db: Pick<Database, 'instances'>): (ownerId: string)
   return async (ownerId) => {
     const instance = (await db.instances.getInstances(ownerId))[0];
     return instance ? { machineId: instance.machineId, status: instance.status, ...(instance.install ? { install: installView(instance.install) } : {}) } : undefined;
+  };
+}
+
+export interface AppModelRemoverDeps {
+  db: Pick<Database, 'infrastructure'>;
+  clusters: { isKoalasCluster(clusterId: string): boolean };
+  koalaMachineId?: string | undefined;
+  machines: Pick<MachineService, 'removeModelOfDestroyedApp'>;
+}
+
+export function appModelRemover(deps: AppModelRemoverDeps): (dep: DeploymentMetadata) => Promise<DestroyedModelRemoval | undefined> {
+  return async (dep) => {
+    const cluster = (await deps.db.infrastructure.getClusters()).find((candidate) => candidate.id === dep.clusterId);
+    const machineId = cluster?.machineId ?? (deps.clusters.isKoalasCluster(dep.clusterId) ? deps.koalaMachineId : undefined);
+    if (!machineId) return { removed: false, error: 'its cluster is not linked to a machine agent' };
+    return deps.machines.removeModelOfDestroyedApp(dep, machineId);
   };
 }
 

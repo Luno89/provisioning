@@ -1,5 +1,5 @@
 import { MECHANICS_CHECKS } from '../../apps/backend/src/eval/level2/mechanics.js';
-import { checksToRun } from './gates.js';
+import { checksToRun } from './checks-to-run.js';
 
 export const NOT_ON_AN_INSTANCE: Readonly<Record<string, string>> = {
   'mechanics-run-revoked': 'signs its space out everywhere, which since step 3 only root does, and a check\'s space has no account at root; revocation reaches an instance only as root\'s signed back-channel logout',

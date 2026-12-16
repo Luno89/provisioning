@@ -395,12 +395,16 @@ describe('deciding a vLLM app\'s tool calling for a deploy', () => {
   it('asks the tool call parsers it was given, and says plainly when it was given none', async () => {
     const toolCalling = mock<Pick<ToolCallParsers, 'decide' | 'pick'>>();
     toolCalling.decide.mockResolvedValue({ enabled: true, parser: 'hermes' } as never);
+    toolCalling.pick.mockResolvedValue({ source: 'template', parser: 'hermes', sourceLabel: 'from its chat template', image: 'vllm', cached: false, availableParsers: [] } as never);
     const given = new TemporalBridge(memoryDatabase(), testDataDir(), undefined, KEY, undefined, { toolCalling });
     const app = { vllmModel: 'Qwen/Qwen2.5-0.5B-Instruct' } as never;
     expect(await given.appDeployDeps().toolCalling.decide(app, { newApp: true, ownerId: 'u1' })).toEqual({ enabled: true, parser: 'hermes' });
     expect(toolCalling.decide).toHaveBeenCalledWith(app, { newApp: true, ownerId: 'u1' });
+    expect(await given.appDeployDeps().toolCalling.pick('Qwen/Qwen2.5-0.5B-Instruct', { ownerId: 'u1', appType: 'vllm' })).toMatchObject({ source: 'template', parser: 'hermes' });
+    expect(toolCalling.pick).toHaveBeenCalledWith('Qwen/Qwen2.5-0.5B-Instruct', { ownerId: 'u1', appType: 'vllm' });
     const none = new TemporalBridge(memoryDatabase(), testDataDir(), undefined, KEY);
     await expect(none.appDeployDeps().toolCalling.decide(app, { newApp: true, ownerId: 'u1' })).rejects.toThrow('a vLLM app\'s tool calling is decided by the tool call parsers, and this bridge was given none');
+    await expect(none.appDeployDeps().toolCalling.pick('Qwen/Qwen2.5-0.5B-Instruct', { ownerId: 'u1', appType: 'vllm' })).rejects.toThrow('a vLLM app\'s tool calling is decided by the tool call parsers, and this bridge was given none');
   });
 });
 
