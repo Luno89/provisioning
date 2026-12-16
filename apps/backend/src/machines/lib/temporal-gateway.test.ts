@@ -16,7 +16,8 @@ describe('what a machine may ask Temporal', () => {
     expect(gatewayCallOf('/temporal.api.workflowservice.v1.WorkflowService/PollActivityTaskQueue')).toBe('PollActivityTaskQueue');
     for (const path of ['/temporal.api.workflowservice.v1.WorkflowService/ListOpenWorkflowExecutions', '/temporal.api.workflowservice.v1.WorkflowService/GetWorkflowExecutionHistory',
       '/temporal.api.workflowservice.v1.WorkflowService/SignalWorkflowExecution', '/temporal.api.workflowservice.v1.WorkflowService/StartWorkflowExecution',
-      '/temporal.api.workflowservice.v1.WorkflowService/RespondActivityTaskCompletedById', '/temporal.api.operatorservice.v1.OperatorService/AddSearchAttributes']) {
+      '/temporal.api.workflowservice.v1.WorkflowService/RespondActivityTaskCompletedById', '/temporal.api.workflowservice.v1.WorkflowService/RecordWorkerHeartbeat',
+      '/temporal.api.operatorservice.v1.OperatorService/AddSearchAttributes']) {
       expect(gatewayCallOf(path), path).toBeUndefined();
     }
   });

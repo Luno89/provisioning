@@ -53,7 +53,7 @@ const thisComputer = (service: ReturnType<typeof serviceManagerOf>): AgentPlace 
   discovery: (rootDir) => systemDeps(rootDir, probeAcp, process.env.PATH),
   install: installAgent,
   agentsNotSetUp: () => agentsNotSetUp(),
-  startDeviceWorker: async (options) => (await import('./engine-worker.js')).startDeviceWorker(options),
+  startDeviceWorker: async (options) => (await import('./engine-worker.js')).startMachineWorker(options),
   onStop: (stop) => { for (const signal of ['SIGINT', 'SIGTERM'] as const) process.once(signal, stop); },
   exit: (code) => process.exit(code),
 });

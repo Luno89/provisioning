@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { NativeConnection, Worker } from '@temporalio/worker';
+import { NativeConnection, Runtime, Worker } from '@temporalio/worker';
 import { OWNER_ATTRIBUTE, PROJECT_ATTRIBUTE } from '@koala/engine-core/workflow-owner';
-import { startDeviceWorker, type DeviceWorkerOptions } from './engine-worker.js';
+import { startDeviceWorker, startMachineWorker, type DeviceWorkerOptions } from './engine-worker.js';
 
 interface FakeConnection {
   metadata: Array<Record<string, string>>;
@@ -15,6 +15,7 @@ const REGISTERED = 1;
 const temporal = vi.hoisted(() => ({ namespace: async (): Promise<unknown> => ({}) }));
 
 vi.mock('@temporalio/worker', () => ({
+  Runtime: { install: vi.fn() },
   Worker: { create: vi.fn(async (options: unknown) => ({ options })) },
   NativeConnection: { connect: vi.fn() },
 }));
@@ -29,6 +30,7 @@ beforeEach(() => {
     operatorService: { listSearchAttributes: async () => ({ customAttributes: { [OWNER_ATTRIBUTE.name]: 1, [PROJECT_ATTRIBUTE.name]: 1 } }) },
   };
   vi.mocked(NativeConnection.connect).mockReset().mockImplementation(async () => connection as never);
+  vi.mocked(Runtime.install).mockClear();
   vi.mocked(Worker.create).mockClear();
 });
 
@@ -67,5 +69,24 @@ describe('a machine taking work from its Koala\'s Temporal', () => {
     await expect(startDeviceWorker(options(ready))).rejects.toThrow('Temporal\'s namespace default cannot be set up');
     expect(Worker.create).not.toHaveBeenCalled();
     expect(ready).toEqual([]);
+  });
+
+  it('turns worker heartbeats off before connecting to Temporal, installing the runtime once across worker restarts', async () => {
+    const order: string[] = [];
+    vi.mocked(Runtime.install).mockImplementation((opts) => {
+      order.push(`install:${String(opts.workerHeartbeatInterval)}`);
+      return {} as never;
+    });
+    vi.mocked(NativeConnection.connect).mockImplementation(async () => {
+      order.push('connect');
+      return connection as never;
+    });
+
+    await startMachineWorker(options([]));
+    await startMachineWorker(options([]));
+
+    expect(Runtime.install).toHaveBeenCalledTimes(1);
+    expect(Runtime.install).toHaveBeenCalledWith({ workerHeartbeatInterval: 0 });
+    expect(order).toEqual(['install:0', 'connect', 'connect']);
   });
 });
