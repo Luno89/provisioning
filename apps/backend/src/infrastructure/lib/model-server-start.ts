@@ -6,7 +6,7 @@ const SAID: readonly [Exclude<StartupPhase, 'downloading'>, RegExp][] = [
   ['loading-weights', /Starting to load model|Loading weights|Loading safetensors checkpoint shards|Loading model/],
   ['compiling', /torch\.compile|Dynamo bytecode transform|Compiling a graph/],
   ['warming-up', /Capturing CUDA graph|Capturing cudagraph|determine_available_memory|profile_cudagraph_memory|Memory profiling|KV cache|init engine/],
-  ['ready', /Application startup complete|Uvicorn running on/],
+  ['ready', /Application startup complete|Uvicorn running on|Serving .+ API on http/],
 ];
 
 const WORDS: Record<StartupPhase, string> = {

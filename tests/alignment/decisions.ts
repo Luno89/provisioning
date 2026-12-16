@@ -1235,4 +1235,13 @@ export const DECISIONS: Decision[] = [
     ],
     reading: 'In the merge lane, a function whose every proof came from a live or VM suite, and expired because its code changed since, is listed in a section of its own (proven only live; the soak records it again): it does not fail the coupling step, and it neither enters nor grows the untested list. Code no proof of any kind ever ran is refused as before, and a function a tier test proved once is held as before when its proofs expire. A release still needs the soak, whose live suites run measured on that commit and keep their proofs again.',
   },
+  {
+    id: 'tabbyapi-start-watched-like-vllm',
+    subject: 'How a TabbyAPI server\'s start is judged',
+    terms: ['ok we can sure'],
+    words: [
+      { at: '2026-12-16T14:03', answering: 'Should I remove TabbyAPI\'s startup and liveness checks, so it gets the same watch as vLLM?', text: 'ok we can sure' },
+    ],
+    reading: 'TabbyAPI has no startup or liveness probe, as vLLM has none: neither kills a slow first start. Only its readiness probe stays, which gates traffic. Koala watches its start through the one model-server watch: the phase read from TabbyAPI\'s own log lines, a crash judged from the error line it ends with, and a server that crashes the same way in the same phase twice judged never to start and scaled to zero, saying why.',
+  },
 ];
