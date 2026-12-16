@@ -1,5 +1,14 @@
-import { beforeEach, describe, expect, expectTypeOf, it } from 'vitest'
+import { beforeEach, describe, expect, expectTypeOf, it, vi } from 'vitest'
+import { createElement } from 'react'
+import { act, render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import type { AxiosError } from 'axios'
 import { Server } from 'socket.io'
+import { api } from '../../../api/client'
+import { DEBOUNCE_MS } from '../../../shared/lib/use-debounce'
+import AppDeployWizard from '../components/AppDeployWizard'
+import type { Cluster } from '../types/cluster'
 import { type CatalogueEntry, type DeployPlan, deployApp, listAppCatalogue, listDeployments, planDeploy } from './deployments'
 import { http, interceptHttp, passthrough } from '@koala/engine-core/testing/http'
 import { huggingFaceServing, LLAMA_3_2_3B_INSTRUCT, QWEN3_8_27B_MXFP4, servedAs } from '../../../../../backend/src/infrastructure/testing/hugging-face-models'
@@ -64,6 +73,8 @@ const GPU_MACHINE = { id: 'machine-gpu-desk', name: 'gpu-desk', status: 'stopped
 await backend.db.infrastructure.saveCluster(GPU_MACHINE)
 await backend.db.infrastructure.saveCluster({ ...GPU_MACHINE, id: 'machine-laptop', name: 'laptop', machineId: 'laptop', capacity: { cpuCores: 8, ramGb: 32 }, gpus: [], gpuProblems: [] })
 await backend.db.infrastructure.saveCluster({ ...GPU_MACHINE, id: 'machine-not-mine', name: 'not-mine', machineId: 'not-mine', ownerId: 'someone-else' })
+const AMD_MACHINE = { ...GPU_MACHINE, id: 'machine-amd-desk', name: 'amd-desk', machineId: 'amd-desk', gpus: [{ vendor: 'amd' as const, model: 'AMD Radeon AI PRO R9700', memoryMiB: 32624, resource: 'amd.com/gpu-ai-pro-r9700', count: 1, runtime: true }] }
+await backend.db.infrastructure.saveCluster(AMD_MACHINE)
 
 const tabbyFromTheWizard = (clusterId: string) => deployPayloadOf({ ...EMPTY_WIZARD_DATA, name: 'qwen', clusterId, appType: 'tabbyapi' })
 
@@ -87,6 +98,38 @@ describe('the plan the wizard shows before deploying a model', () => {
 
   it('plans nothing on a cluster that is someone else\'s', async () => {
     await expect(planDeploy(tabbyFromTheWizard('machine-not-mine'))).rejects.toMatchObject({ response: { status: 404, data: { error: 'Cluster not found' } } })
+  })
+})
+
+describe('the plan the wizard asks for while the person fills in the model', () => {
+  it('asks only for the model the person typed, once they stop typing, so no plan is refused on the way', async () => {
+    const amdDesk: Cluster = { id: AMD_MACHINE.id, name: AMD_MACHINE.name, machineId: AMD_MACHINE.machineId, status: 'healthy', gpus: [{ vendor: 'amd', model: 'AMD Radeon AI PRO R9700', memoryMiB: 32624, count: 1, runtime: true }] }
+    const refused: string[] = []
+    const plans = (url: string | undefined) => url === '/deployments/plan'
+    const watching = api.interceptors.response.use(
+      (answer) => answer,
+      (failure: AxiosError) => {
+        if (plans(failure.config?.url)) refused.push(`${failure.response?.status ?? 'no answer'} ${JSON.stringify(failure.response?.data)}`)
+        throw failure
+      },
+    )
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true })
+    try {
+      render(createElement(QueryClientProvider, { client: new QueryClient({ defaultOptions: { queries: { retry: false } } }) }, createElement(AppDeployWizard, { clusters: [amdDesk], deployments: [], onClose: () => undefined, onDeploy: () => undefined })))
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+      const appType = await screen.findByLabelText(/application type/i)
+      await within(appType).findByRole('option', { name: /vllm/i })
+      await user.selectOptions(appType, 'vllm')
+      await user.selectOptions(screen.getByLabelText(/target cluster/i), AMD_MACHINE.id)
+      for (let step = 0; step < 3; step++) await user.click(screen.getByRole('button', { name: /^Next/ }))
+      await user.type(screen.getByLabelText(/^HuggingFace Model ID/), 'Qwen/Qwen2.5-0.5B-Instruct')
+      await act(async () => { await vi.advanceTimersByTimeAsync(DEBOUNCE_MS) })
+      expect(await screen.findByText('Context: up to 131072 tokens, planned for this machine')).toBeTruthy()
+      expect(refused).toEqual([])
+    } finally {
+      vi.useRealTimers()
+      api.interceptors.response.eject(watching)
+    }
   })
 })
 

@@ -1,4 +1,5 @@
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
+import { DEBOUNCE_MS } from '../../../../shared/lib/use-debounce';
 import userEvent from '@testing-library/user-event';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -334,6 +335,10 @@ describe('the context the wizard offers a model', () => {
   const planned = (plan: deploymentsApi.DeployPlan | undefined, failure?: Error) =>
     vi.mocked(deploymentsApi.useDeployPlan).mockReturnValue({ data: plan, isFetching: false, isError: failure !== undefined, error: failure ?? null } as unknown as ReturnType<typeof deploymentsApi.useDeployPlan>);
 
+  const typingStops = async () => { await act(async () => { await vi.advanceTimersByTimeAsync(DEBOUNCE_MS); }); };
+  const withTypingTimed = () => { vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true }); };
+  afterEach(() => { vi.useRealTimers(); });
+
   const toModelStep = async (appType: string) => {
     const { user } = setup();
     await user.selectOptions(screen.getByLabelText(/application type/i), appType);
@@ -352,10 +357,16 @@ describe('the context the wizard offers a model', () => {
     expect(input).toHaveAttribute('max', '101376');
   });
 
-  it('asks the plan for what the wizard would deploy, as it is filled in', async () => {
+  it('asks the plan for what the wizard would deploy, once a model is named and the typing stops', async () => {
+    withTypingTimed();
     planned(undefined);
-    await toModelStep('vllm');
-    expect(vi.mocked(deploymentsApi.useDeployPlan)).toHaveBeenLastCalledWith(expect.objectContaining({ appType: 'vllm', clusterId: 'gpu1' }), true);
+    const user = await toModelStep('vllm');
+    await typingStops();
+    expect(vi.mocked(deploymentsApi.useDeployPlan)).toHaveBeenLastCalledWith(expect.anything(), false);
+    await user.type(screen.getByLabelText(/^HuggingFace Model ID/), 'Qwen/Qwen2.5-0.5B-Instruct');
+    expect(vi.mocked(deploymentsApi.useDeployPlan)).toHaveBeenLastCalledWith(expect.anything(), false);
+    await typingStops();
+    expect(vi.mocked(deploymentsApi.useDeployPlan)).toHaveBeenLastCalledWith(expect.objectContaining({ appType: 'vllm', clusterId: 'gpu1', vllmModel: 'Qwen/Qwen2.5-0.5B-Instruct' }), true);
   });
 
   it('says a model that cannot fit does not fit, with why, and lets nothing go on', async () => {
@@ -388,8 +399,11 @@ describe('the context the wizard offers a model', () => {
   });
 
   it('stops planning once the person goes back from the model step', async () => {
+    withTypingTimed();
     planned(undefined);
     const user = await toModelStep('vllm');
+    await user.type(screen.getByLabelText(/^HuggingFace Model ID/), 'Qwen/Qwen2.5-0.5B-Instruct');
+    await typingStops();
     expect(vi.mocked(deploymentsApi.useDeployPlan)).toHaveBeenLastCalledWith(expect.objectContaining({ appType: 'vllm' }), true);
     await user.click(screen.getByRole('button', { name: /Back/ }));
     expect(screen.queryByText(/Advanced vLLM Arguments/)).toBeNull();
@@ -397,11 +411,14 @@ describe('the context the wizard offers a model', () => {
   });
 
   it('plans TabbyAPI with the cache picked, the 16-bit one included', async () => {
+    withTypingTimed();
     planned(undefined);
     const user = await toModelStep('tabbyapi');
+    await typingStops();
     expect(vi.mocked(deploymentsApi.useDeployPlan)).toHaveBeenLastCalledWith(expect.objectContaining({ tabbyCacheMode: 'Q8' }), true);
     await user.click(screen.getByRole('button', { name: /Advanced/ }));
     await user.selectOptions(screen.getByLabelText(/^Cache Mode/), 'FP16');
+    await typingStops();
     expect(vi.mocked(deploymentsApi.useDeployPlan)).toHaveBeenLastCalledWith(expect.objectContaining({ tabbyCacheMode: 'FP16' }), true);
   });
 });

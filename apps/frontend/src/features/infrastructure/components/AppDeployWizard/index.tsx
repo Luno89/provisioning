@@ -10,7 +10,7 @@ import { useVllmToolCalling } from '../../hooks/useVllmToolCalling';
 import { useDebounce } from '../../../../shared/lib/use-debounce';
 import { credentialKeys, listProviders } from '../../api/credentials';
 import { useAppCatalogue, useDeployPlan, type AppUiDefaults, type AppImageDefaults } from '../../api/deployments';
-import { contextLimit, contextPlaceholder, contextRefused, planAskOf } from '../../lib/context-plan';
+import { contextLimit, contextPlaceholder, contextRefused, planAskOf, planBodyOf } from '../../lib/context-plan';
 import { ContextPlanNote } from './ContextPlanNote';
 import { EMPTY_WIZARD_DATA, type WizardData } from '../../lib/wizard-defaults';
 import { deployPayloadOf } from '../../lib/deploy-payload';
@@ -54,9 +54,8 @@ export default function AppDeployWizard({
   const debouncedTabbyModel = useDebounce(wizardData.tabbyModel);
   const debouncedTabbyRevision = useDebounce(wizardData.tabbyRevision);
   const debouncedVllmModel = useDebounce(wizardData.vllmModel);
-  const debouncedVllmHfToken = useDebounce(wizardData.vllmHfToken);
-  const debouncedTabbyHfToken = useDebounce(wizardData.tabbyHfToken);
-  const debouncedVllmGpuMemUtil = useDebounce(wizardData.vllmGpuMemUtil);
+  const planAsk = planAskOf(chosen);
+  const settledPlanAsk = useDebounce(planAsk);
 
   const {
     data: tabbyModelSize, isFetching: loadingTabbyModelSize, isError: tabbyModelSizeError, error: tabbyModelSizeFailure,
@@ -71,11 +70,7 @@ export default function AppDeployWizard({
     repo: debouncedVllmModel,
   }, wizardStep === 4 && wizardData.appType === 'vllm' && chosen.vllmGpuCount !== '');
 
-  const planAsk = deployPayloadOf(planAskOf({
-    ...chosen, vllmModel: debouncedVllmModel, tabbyModel: debouncedTabbyModel, tabbyRevision: debouncedTabbyRevision,
-    vllmHfToken: debouncedVllmHfToken, tabbyHfToken: debouncedTabbyHfToken, vllmGpuMemUtil: debouncedVllmGpuMemUtil,
-  }));
-  const { data: plan, error: planFailure } = useDeployPlan(planAsk, wizardStep === 4 && (wizardData.appType === 'vllm' || wizardData.appType === 'tabbyapi') && !!wizardData.clusterId);
+  const { data: plan, error: planFailure } = useDeployPlan(planBodyOf(settledPlanAsk), wizardStep === 4 && settledPlanAsk !== '' && settledPlanAsk === planAsk);
 
   const {
     data: modelSearchResults = [], isFetching: loadingModelSearch,
