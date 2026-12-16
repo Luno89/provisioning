@@ -183,14 +183,14 @@ describe('starting a deploy', () => {
   });
 
   it('gives every model app the cache folder on its machine and the image it runs, which its download runs in too', async () => {
-    const { deps: d, started } = await deps();
+    const { deps: d, started } = await deps({ ...CLUSTER, cacheOwner: { uid: 1000, gid: 1001 } });
     await startAppDeploy(d, { name: 'llm', clusterId: 'c1', appType: 'tabbyapi', tabbyGpuCount: 1, tabbyCachePvc: 'models' }, 'ann');
     await startAppDeploy(d, { name: 'big', clusterId: 'c1', appType: 'vllm', vllmGpuCount: 1, vllmCachePvc: 'weights' }, 'ann');
     await startAppDeploy(d, { name: 'shop', clusterId: 'c1', appType: 'wordpress' }, 'ann');
-    expect(started().map((run) => [run.args.modelCacheHostPath, run.args.modelImage])).toEqual([
-      ['/var/lib/rancher/models', TABBYAPI_IMAGE],
-      ['/var/lib/rancher/weights', VLLM_IMAGE],
-      [undefined, undefined],
+    expect(started().map((run) => [run.args.modelCacheHostPath, run.args.modelImage, run.args.modelCacheOwner])).toEqual([
+      ['/var/lib/rancher/models', TABBYAPI_IMAGE, { uid: 1000, gid: 1001 }],
+      ['/var/lib/rancher/weights', VLLM_IMAGE, { uid: 1000, gid: 1001 }],
+      [undefined, undefined, undefined],
     ]);
   });
 

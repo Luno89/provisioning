@@ -27,6 +27,17 @@ describe('the job that downloads a model on the machine that runs it', () => {
     ]);
   });
 
+  it('hands cache ownership ids to the download script when told who owns the machine cache', () => {
+    const made = job({ cacheOwner: { uid: 1000, gid: 1001 } });
+    const env = container(made).containers[0]!.env;
+    expect(env).toContainEqual({ name: 'CACHE_UID', value: '1000' });
+    expect(env).toContainEqual({ name: 'CACHE_GID', value: '1001' });
+    expect(koalaRightsIn([made], { hostFolder: '/var/lib/rancher/vllm-model-cache' })).toEqual([]);
+    const rootEnv = container(job({ cacheOwner: { uid: 0, gid: 0 } })).containers[0]!.env;
+    expect(rootEnv).toContainEqual({ name: 'CACHE_UID', value: '0' });
+    expect(rootEnv).toContainEqual({ name: 'CACHE_GID', value: '0' });
+  });
+
   it('reads a token from a Secret, never as a value in the job', () => {
     const env = container(job({ tokenSecret: 'model-abc-token' })).containers[0]!.env;
     expect(env.at(-1)).toEqual({ name: 'HF_TOKEN', valueFrom: { secretKeyRef: { name: 'model-abc-token', key: 'HF_TOKEN' } } });

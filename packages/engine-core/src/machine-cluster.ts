@@ -1,3 +1,8 @@
+export interface CacheOwner {
+  uid: number;
+  gid: number;
+}
+
 export type MachineClusterOp = { kind: 'start' } | { kind: 'stop' };
 
 export type MachineClusterResult =

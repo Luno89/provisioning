@@ -1,5 +1,6 @@
 import { access, lstat, readdir, rm } from 'node:fs/promises';
 import path from 'node:path';
+import type { CacheOwner } from '@koala/engine-core';
 import {
   DEFAULT_MODEL_CACHES,
   validateCacheName,
@@ -8,6 +9,17 @@ import {
   type ModelRemoveAnswer,
   type ModelsListAnswer,
 } from '@koala/engine-core/downloaded-models';
+
+export interface ProcessIdentity {
+  getuid?: (() => number) | undefined;
+  getgid?: (() => number) | undefined;
+}
+
+export const machineCacheOwner = (proc: ProcessIdentity = process): CacheOwner | undefined => {
+  const uid = proc.getuid?.();
+  const gid = proc.getgid?.();
+  return uid !== undefined && gid !== undefined ? { uid, gid } : undefined;
+};
 
 const isMissing = (err: unknown): boolean => (err as NodeJS.ErrnoException | undefined)?.code === 'ENOENT';
 

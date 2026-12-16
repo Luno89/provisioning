@@ -2,6 +2,7 @@ import fsp from 'fs/promises';
 import { Context } from '@temporalio/activity';
 import { ApplicationFailure } from '@temporalio/common';
 import { failureOf, ignore } from '@koala/engine-core/failures';
+import type { CacheOwner } from '@koala/engine-core';
 import { ALREADY_HERE, heardDownload, worthTelling, HUGGING_FACE, HUGGING_FACE_NOT_REACHED, judgedDownload, MODEL_DOWNLOADS, modelDownloadJob, modelJobName, reportedIn, type DownloadHeard, type Reach } from '../infrastructure/index.js';
 import { computeModelFolderName } from '../models/index.js';
 import type { DownloadShown, Followed, ModelStartup } from '../platform/index.js';
@@ -19,6 +20,7 @@ export interface DownloadModelArgs {
   revision?: string | undefined;
   hfToken?: string | undefined;
   cacheHostPath: string;
+  cacheOwner?: CacheOwner | undefined;
   logFile?: string | undefined;
 }
 
@@ -87,7 +89,7 @@ export async function DownloadModelActivity(args: DownloadModelArgs, steps: Down
   await note(`${said} is downloaded on the machine into ${args.cacheHostPath}/${folder}, by the job ${name} in ${MODEL_DOWNLOADS}`);
   const progress = followedProgress(steps, reach, name, args.deploymentRecordId);
   try {
-    await runClusterJob(cluster, { name, namespace: MODEL_DOWNLOADS, manifest: modelDownloadJob({ name, image: args.image, repo: args.modelRepo, revision: args.revision, folder, cacheHostPath: args.cacheHostPath, endpoint, tokenSecret }) }, {
+    await runClusterJob(cluster, { name, namespace: MODEL_DOWNLOADS, manifest: modelDownloadJob({ name, image: args.image, repo: args.modelRepo, revision: args.revision, folder, cacheHostPath: args.cacheHostPath, cacheOwner: args.cacheOwner, endpoint, tokenSecret }) }, {
       beat: (detail) => {
         heartbeat(detail);
         progress.beat();

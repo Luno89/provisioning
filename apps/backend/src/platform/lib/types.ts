@@ -1,6 +1,6 @@
 import type { Router } from 'express';
 import type { DependencyId } from './dependencies.js';
-import type { GpuWithoutDriver, MachineGpu } from '@koala/engine-core';
+import type { CacheOwner, GpuWithoutDriver, MachineGpu } from '@koala/engine-core';
 import type { ClientPublicJwk } from '@koala/engine-core/root-client';
 import { DNS_PROVIDER_NAMES, type DnsProviderName } from '../../infrastructure/lib/dns-providers.js';
 import type { AgentUpdateReport, MachineAgent, ManualMachineAgent } from '../../machines/index.js';
@@ -28,6 +28,7 @@ export interface ClusterMetadata {
   gpus?: MachineGpu[];
   gpuProblems?: string[];
   gpusWithoutDriver?: GpuWithoutDriver[];
+  cacheOwner?: CacheOwner;
   [key: string]: unknown;
 }
 

@@ -16,6 +16,7 @@ import { handedReach } from './handed-reach.js';
 import { appServiceType, placedOnPool } from '../infrastructure/index.js';
 import { infisicalHostFor } from '../releases/index.js';
 import { ignore } from '@koala/engine-core/failures';
+import type { CacheOwner } from '@koala/engine-core';
 
 async function nodeAllocatableBytes(kubectl: (args: string[]) => Promise<string>): Promise<number> {
   const memories = await kubectl(['get', 'nodes', '-o', 'jsonpath={.items[*].status.allocatable.memory}']);
@@ -61,6 +62,7 @@ export interface DeployAppArgs extends AppSettings {
   deploymentId?: string | undefined;
   deploymentRecordId?: string | undefined;
   modelCacheHostPath?: string | undefined;
+  modelCacheOwner?: CacheOwner | undefined;
   modelImage?: string | undefined;
   downloadImage?: string | undefined;
   gpuResource?: string | undefined;

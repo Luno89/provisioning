@@ -78,8 +78,8 @@ describe('deploying a model server', () => {
   it('downloads the model and watches the server start on the app\'s own record, so its page shows how far each is', async () => {
     temporal.answers.VerifyGpuRuntimeActivity = () => undefined;
     temporal.answers.DownloadModelActivity = () => ({ status: 'downloaded' });
-    await executeDeployAppWorkflow({ ...DEPLOY, appType: 'vllm', vllmModel: 'org/model', vllmGpuCount: 1, vllmGpuVendor: 'amd', gpuResource: 'amd.com/gpu-ai-pro-r9700', modelCacheHostPath: '/var/lib/rancher/vllm-model-cache', modelImage: 'vllm/vllm-openai:v1' } as DeployAppArgs);
-    expect(argsOf('DownloadModelActivity')).toMatchObject({ deploymentRecordId: 'dep-1', modelRepo: 'org/model' });
+    await executeDeployAppWorkflow({ ...DEPLOY, appType: 'vllm', vllmModel: 'org/model', vllmGpuCount: 1, vllmGpuVendor: 'amd', gpuResource: 'amd.com/gpu-ai-pro-r9700', modelCacheHostPath: '/var/lib/rancher/vllm-model-cache', modelCacheOwner: { uid: 1000, gid: 1001 }, modelImage: 'vllm/vllm-openai:v1' } as DeployAppArgs);
+    expect(argsOf('DownloadModelActivity')).toMatchObject({ deploymentRecordId: 'dep-1', modelRepo: 'org/model', cacheOwner: { uid: 1000, gid: 1001 } });
     expect(argsOf('CheckWorkloadActivity')).toMatchObject({ deploymentRecordId: 'dep-1', appType: 'vllm' });
   });
 
@@ -102,6 +102,13 @@ describe('syncing an app\'s config', () => {
     expect(argsOf('SyncConfigActivity')).toMatchObject({ signInBundle: BUNDLE, modelPreDownloaded: false });
     expect(argsOf('ApplyAppSignInActivity')).toMatchObject({ namespace: 'my-shop', bundle: BUNDLE });
     expect(outcome).toMatchObject({ status: 'running', workload: 'healthy' });
+  });
+
+  it('passes modelCacheOwner into DownloadModelActivity when syncing a model server', async () => {
+    temporal.answers.DownloadModelActivity = () => ({ skipped: false, modelDir: '/var/lib/rancher/vllm-model-cache/org-model' });
+    const sync = { name: 'llm', namespace: 'llm-1a2b3c', deploymentRecordId: 'dep-1', clusterId: 'machine-desk', clusterName: 'desk', strategy: 'native', appType: 'vllm', vllmModel: 'org/model', modelCacheHostPath: '/var/lib/rancher/vllm-model-cache', modelCacheOwner: { uid: 1000, gid: 1001 }, modelImage: 'vllm/vllm-openai:v1', reach: REACH } as unknown as SyncConfigArgs;
+    await executeSyncConfigWorkflow(sync);
+    expect(argsOf('DownloadModelActivity')).toMatchObject({ modelRepo: 'org/model', cacheOwner: { uid: 1000, gid: 1001 } });
   });
 });
 

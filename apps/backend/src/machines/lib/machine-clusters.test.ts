@@ -73,4 +73,12 @@ describe('what a machine reports about its cluster', () => {
     ] });
     expect(reported).toEqual({ state: 'stopped', gpus: { gpus: [], problems: [], withoutDriver: [bare, { vendor: 'amd', device: 'y'.repeat(120), count: 2 }] } });
   });
+
+  it('carries the machine user uid and gid that own its model cache, kept only when both are valid POSIX ids', () => {
+    expect(reportedCluster({ state: 'running', cacheOwner: { uid: 1000, gid: 1001 } })).toEqual({ state: 'running', cacheOwner: { uid: 1000, gid: 1001 } });
+    expect(reportedCluster({ state: 'stopped', cacheOwner: { uid: 0, gid: 0 } })).toEqual({ state: 'stopped', cacheOwner: { uid: 0, gid: 0 } });
+    for (const cacheOwner of [{ uid: -1, gid: 0 }, { uid: 0, gid: -1 }, { uid: 1.5, gid: 0 }, { uid: 0xffffffff, gid: 0 }, { uid: 1000 }, '1000:1000'] as unknown[]) {
+      expect(reportedCluster({ state: 'stopped', cacheOwner })).toEqual({ state: 'stopped' });
+    }
+  });
 });

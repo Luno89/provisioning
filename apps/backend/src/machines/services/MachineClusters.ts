@@ -1,6 +1,6 @@
 import { ignore } from '@koala/engine-core/failures';
 import { encryptValue, type ClusterMetadata, type Database, type LocalAgentDeviceMetadata, type SecretKey } from '../../platform/index.js';
-import type { GpuReport, MachineCapacity, MachineClusterResult } from '@koala/engine-core';
+import type { CacheOwner, GpuReport, MachineCapacity, MachineClusterResult } from '@koala/engine-core';
 import { MACHINE_CLUSTER_CHANGED } from '@koala/engine-core/machine-join';
 import { tellDeploymentChanged } from '../../infrastructure/index.js';
 import { userRoom, type SocketLike } from '../../engine-host/temporal/stream-worker.js';
@@ -54,11 +54,11 @@ export class MachineClusters {
     return (await this.deps.store.getClusters()).find((cluster) => cluster.id === id);
   }
 
-  reported(device: Pick<LocalAgentDeviceMetadata, 'id' | 'ownerId' | 'name' | 'meshIp'>, state: ReportedClusterState, gpus?: GpuReport, capacity?: MachineCapacity): Promise<ClusterMetadata | undefined> {
-    return this.inTurn(device.id, () => this.recordReport(device, state, gpus, capacity));
+  reported(device: Pick<LocalAgentDeviceMetadata, 'id' | 'ownerId' | 'name' | 'meshIp'>, state: ReportedClusterState, gpus?: GpuReport, capacity?: MachineCapacity, cacheOwner?: CacheOwner): Promise<ClusterMetadata | undefined> {
+    return this.inTurn(device.id, () => this.recordReport(device, state, gpus, capacity, cacheOwner));
   }
 
-  private async recordReport(device: Pick<LocalAgentDeviceMetadata, 'id' | 'ownerId' | 'name' | 'meshIp'>, state: ReportedClusterState, gpus?: GpuReport, capacity?: MachineCapacity): Promise<ClusterMetadata | undefined> {
+  private async recordReport(device: Pick<LocalAgentDeviceMetadata, 'id' | 'ownerId' | 'name' | 'meshIp'>, state: ReportedClusterState, gpus?: GpuReport, capacity?: MachineCapacity, cacheOwner?: CacheOwner): Promise<ClusterMetadata | undefined> {
     const cluster = await this.clusterOf(device.id);
     if (state === 'absent') {
       if (!cluster) return undefined;
@@ -73,6 +73,7 @@ export class MachineClusters {
     const reported: Partial<ClusterMetadata> = {
       ...(gpus ? { gpus: gpus.gpus, gpuProblems: gpus.problems, gpusWithoutDriver: gpus.withoutDriver } : {}),
       ...(capacity ? { capacity: clusterCapacityOf(capacity, gpus?.gpus ?? cluster?.gpus) } : {}),
+      ...(cacheOwner ? { cacheOwner } : {}),
       ...(cluster?.status === 'offline' ? { status: backOnline(cluster, state) } : {}),
     };
     if (cluster) {
