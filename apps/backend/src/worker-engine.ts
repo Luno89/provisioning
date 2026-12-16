@@ -17,7 +17,7 @@ import { dirname, resolve } from 'path';
 import { fileURLToPath, pathToFileURL } from 'url';
 
 import { createPlanAdoption } from './engine-host/plan-adoption.js';
-import { InfisicalService, HeadscaleService, AppJobs, deployProjectBuild, planAppDeploy, sharedClusterProxy, InfrastructureService, terraformPlacesFor, ClusterService, clusterAccessFrom, ownClusterAnswers, visibleAppSpecs, resolveBindings, serveHealth, savedHuggingFaceTokenOf } from './infrastructure/index.js';
+import { InfisicalService, HeadscaleService, AppJobs, deployProjectBuild, planAppDeploy, sharedClusterProxy, InfrastructureService, terraformPlacesFor, ClusterService, clusterAccessFrom, ownClusterAnswers, reportHuggingFaceTo, visibleAppSpecs, resolveBindings, serveHealth, savedHuggingFaceTokenOf } from './infrastructure/index.js';
 import { createModelService } from './models/wiring/model-wiring.js';
 import { createAccountRemovalActivities, removalMeshFor, temporalAccountProjects } from './activities/RemoveAccountActivities.js';
 import { createProjectRemovalActivities, type AppTeardown } from './activities/RemoveProjectActivities.js';
@@ -534,7 +534,8 @@ export async function engineWorkerSetup(settings: EngineWorkerSettings, watch: t
   const dependencies = await watch(settings, telemetry, { proxy: telemetryProxy, koalasCluster });
   telemetryAccess.reportTo(dependencies);
   dependencies.checkWith('cluster', ownClusterAnswers(telemetryAccess));
-  checkServices(dependencies, { gitea: settings.tenant.gitea.url, infisical: settings.tenant.infisical.url, minio: settings.tenant.minio, registryPush: settings.tenant.registry.push, webTools: settings.tenant.webTools, memoryIndex: settings.tenant.memoryIndex });
+  reportHuggingFaceTo(dependencies);
+  checkServices(dependencies, { huggingFace: true, gitea: settings.tenant.gitea.url, infisical: settings.tenant.infisical.url, minio: settings.tenant.minio, registryPush: settings.tenant.registry.push, webTools: settings.tenant.webTools, memoryIndex: settings.tenant.memoryIndex });
   const plaintext = temporalTlsProblem(settings.temporal);
   if (plaintext) throw new Error(plaintext);
   connectTemporalAs(settings);

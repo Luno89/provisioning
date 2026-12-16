@@ -1,8 +1,9 @@
 import { generateKeyPairSync } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { http, HttpResponse, interceptHttp } from '@koala/engine-core/testing/http';
 import type { ProjectMetadata, PipelineRunMetadata } from './platform/index.js';
 import { DependencyStates, engineWorkerSettingsFrom } from './platform/index.js';
-import { clusterAccessFrom } from './infrastructure/index.js';
+import { clusterAccessFrom, getHfModelSize } from './infrastructure/index.js';
 import { dependencyStatesFor } from './platform/wiring/dependencies.js';
 import { memoryDatabase } from './platform/testing/memory-database.js';
 import { testDataDir } from './platform/testing/data-dir.js';
@@ -31,6 +32,7 @@ const onAnInstance = () => engineWorkerSettingsFrom({
 });
 
 const made: DependencyStates[] = [];
+const network = interceptHttp();
 afterEach(() => { for (const states of made.splice(0)) states.stop(); });
 
 describe('setting the engine worker up', () => {
@@ -41,6 +43,23 @@ describe('setting the engine worker up', () => {
     await expect(engineWorkerSetup(settings, async () => states)).rejects.toThrow(`Temporal's certificate authority is not at ${settings.temporal.caPath}`);
     await states.start();
     expect(states.stateOf('cluster')).toMatchObject({ state: 'down' });
+  });
+
+  it('gives every dependency it is described as using a check, Hugging Face among them, and reports Hugging Face reach to those states', async () => {
+    network.use(
+      http.get('https://huggingface.co/api/models', () => HttpResponse.json([])),
+      http.get('https://huggingface.co/api/models/org/model/tree/main', () => new HttpResponse(null, { status: 503 })),
+      http.all('http://127.0.0.1:1/*', () => HttpResponse.error()),
+    );
+    const settings = onAnInstance();
+    const states = dependencyStatesFor(settings);
+    made.push(states);
+    for (const fromWatch of ['mongo', 'temporal', 'collector'] as const) states.checkWith(fromWatch, async () => undefined);
+    await expect(engineWorkerSetup(settings, async () => states)).rejects.toThrow(`Temporal's certificate authority is not at ${settings.temporal.caPath}`);
+    await states.start();
+    expect(states.stateOf('huggingface')).toEqual({ state: 'answering' });
+    await expect(getHfModelSize('org/model', 'main')).rejects.toMatchObject({ status: 503, dependency: 'huggingface' });
+    expect(states.stateOf('huggingface')).toMatchObject({ state: 'down' });
   });
 
   it('watches its dependencies knowing Koala\'s own cluster as the one it runs on', async () => {
