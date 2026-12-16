@@ -37,9 +37,6 @@ export interface AppEnvArgs extends EnvSettings {
   storageEnv: Record<string, string>;
 }
 
-export const VLLM_DEFAULT_MODEL = 'meta-llama/Llama-3.2-3B-Instruct';
-
-export const TABBYAPI_DEFAULT_MODEL = 'turboderp/Qwen3.6-27B-exl3';
 export const TABBYAPI_DEFAULT_CACHE_MODE: 'FP16' | 'Q8' | 'Q6' | 'Q4' = 'Q8';
 export const TABBYAPI_DEFAULT_REASONING = true;
 export const TABBYAPI_DEFAULT_TOOL_FORMAT = 'qwen3_coder';
@@ -91,17 +88,9 @@ export function resolveHermesDefaults(dep: DeploymentMetadata): DeploymentMetada
   });
 }
 
-export function resolveVllmDefaults(dep: DeploymentMetadata): DeploymentMetadata {
-  if (dep.appType !== 'vllm') return dep;
-  return Object.assign({}, dep, {
-    vllmModel: dep.vllmModel || VLLM_DEFAULT_MODEL,
-  });
-}
-
 export function resolveTabbyDefaults(dep: DeploymentMetadata): DeploymentMetadata {
   if (dep.appType !== 'tabbyapi') return dep;
   return Object.assign({}, dep, {
-    tabbyModel: dep.tabbyModel || TABBYAPI_DEFAULT_MODEL,
     tabbyCacheMode: dep.tabbyCacheMode || TABBYAPI_DEFAULT_CACHE_MODE,
     tabbyReasoning: dep.tabbyReasoning !== undefined ? dep.tabbyReasoning : TABBYAPI_DEFAULT_REASONING,
     tabbyToolFormat: dep.tabbyToolFormat || TABBYAPI_DEFAULT_TOOL_FORMAT,

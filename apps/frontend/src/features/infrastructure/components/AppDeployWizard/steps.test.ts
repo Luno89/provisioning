@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { nextStep, prevStep, isModelApp, hasDatabase, FIRST_STEP, LAST_STEP } from './steps'
+import { nextStep, prevStep, isModelApp, hasDatabase, unnamedModel, FIRST_STEP, LAST_STEP } from './steps'
 import type { CatalogueEntry } from '../../api/deployments'
 
 const catalogue: CatalogueEntry[] = [
@@ -83,5 +83,14 @@ describe('isModelApp', () => {
     for (const other of ['odoo', 'wordpress', 'openwebui', 'palworld']) {
       expect(isModelApp(other), other).toBe(false)
     }
+  })
+})
+
+describe('unnamedModel', () => {
+  it('names the model server whose model is not named yet, and nothing once it is', () => {
+    expect(unnamedModel({ appType: 'vllm', vllmModel: ' ', tabbyModel: 'org/model' })).toBe('vLLM')
+    expect(unnamedModel({ appType: 'tabbyapi', vllmModel: 'org/model', tabbyModel: '' })).toBe('TabbyAPI')
+    expect(unnamedModel({ appType: 'vllm', vllmModel: 'Qwen/Qwen3-8B', tabbyModel: '' })).toBeUndefined()
+    expect(unnamedModel({ appType: 'wordpress', vllmModel: '', tabbyModel: '' })).toBeUndefined()
   })
 })

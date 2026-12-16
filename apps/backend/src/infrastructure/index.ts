@@ -4,7 +4,7 @@ export { appSsoOf } from './lib/app-sso.js';
 export type { AppSsoDescriptor, AppSsoMode } from './lib/app-sso.js';
 export { buildAppEnv, envSettingsOf, modelHfToken } from './lib/app-env.js';
 export { IMAGE_CACHES, imageMirrorsOnThisComputer } from './lib/image-caches.js';
-export { namespaceOf, platformNamespaceProblem, podLogTarget, removeNamespace } from './lib/app-namespace.js';
+export { deployRequestFrom, namespaceOf, platformNamespaceProblem, podLogTarget, removeNamespace } from './lib/app-namespace.js';
 export { explainSpecProblems, validateSpec } from './lib/app-spec-validate.js';
 export { renderApp, seedAppSpecs, seedConstructBackedTypes, specSecrets, visibleAppSpecs } from './lib/app-spec.js';
 export type { AppSpec } from './lib/app-spec.js';

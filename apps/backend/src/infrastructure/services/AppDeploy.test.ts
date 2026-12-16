@@ -12,14 +12,14 @@ import { TABBYAPI_IMAGE, VLLM_IMAGE } from '../lib/model-images.js';
 import type { ToolCallParsers } from '../../models/index.js';
 import { http, HttpResponse, interceptHttp } from '@koala/engine-core/testing/http';
 import { huggingFaceServing, LLAMA_3_2_3B_INSTRUCT, QWEN3_8_27B_MXFP4, servedAs } from '../testing/hugging-face-models.js';
-import { TABBYAPI_DEFAULT_MODEL } from '../lib/app-env.js';
 
+const TABBY_MODEL = 'turboderp/Qwen3.6-27B-exl3';
 const huggingFace = interceptHttp();
 beforeEach(() => {
   huggingFace.use(...huggingFaceServing(
     LLAMA_3_2_3B_INSTRUCT,
     QWEN3_8_27B_MXFP4,
-    servedAs(QWEN3_8_27B_MXFP4, TABBYAPI_DEFAULT_MODEL),
+    servedAs(QWEN3_8_27B_MXFP4, TABBY_MODEL),
     servedAs(LLAMA_3_2_3B_INSTRUCT, 'Qwen/Qwen2.5-0.5B-Instruct'),
     servedAs(LLAMA_3_2_3B_INSTRUCT, 'someone/their-own-model'),
   ));
@@ -317,7 +317,7 @@ describe('the plan the deploy wizard shows before anything is deployed', () => {
 
   it('plans TabbyAPI with the cache it would deploy with when none is picked', async () => {
     const { deps: d } = await deps();
-    const plan = await planAppDeploy(d, { clusterId: 'c1', appType: 'tabbyapi', tabbyGpuCount: 1 }, 'ann');
+    const plan = await planAppDeploy(d, { clusterId: 'c1', appType: 'tabbyapi', tabbyGpuCount: 1, tabbyModel: TABBY_MODEL }, 'ann');
     expect(plan.context).toMatchObject({ fits: true, reason: expect.stringContaining('for its 8-bit cache') as unknown });
   });
 

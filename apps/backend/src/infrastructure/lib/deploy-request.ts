@@ -122,6 +122,15 @@ export function pinnedBuildRefusal(appType: unknown, fields: Record<string, unkn
   return undefined;
 }
 
+const SERVED_MODEL: Record<string, { field: string; label: string }> = { vllm: { field: 'vllmModel', label: 'vLLM' }, tabbyapi: { field: 'tabbyModel', label: 'TabbyAPI' } };
+
+export function unnamedModelRefusal(appType: unknown, fields: Record<string, unknown>): string | undefined {
+  const served = typeof appType === 'string' ? SERVED_MODEL[appType] : undefined;
+  if (!served) return undefined;
+  const model = fields[served.field];
+  return typeof model === 'string' && model.trim() !== '' ? undefined : `name the model ${served.label} serves: Koala deploys no model it was not told`;
+}
+
 export function deployRequestOf(fields: Record<string, unknown>): DeployRequest {
   if (fields.appType === 'vllm' || fields.appType === 'tabbyapi') {
     const sent = sentAny(fields, NOT_A_MODEL_SERVERS);

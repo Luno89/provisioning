@@ -23,7 +23,7 @@ function tools() {
       deployments: async () => [{ name: 'taken', clusterId: 'machine-koala' }] as DeploymentMetadata[],
       clusters: async () => CLUSTERS,
       ownClusterId: () => 'machine-koala',
-      appTypes: async () => [{ id: 'qdrant', label: 'Qdrant Vector Database', strategies: ['native'], builtIn: true }, { id: 'nextcloud', strategies: ['helm', 'native'], builtIn: true }],
+      appTypes: async () => [{ id: 'qdrant', label: 'Qdrant Vector Database', strategies: ['native'], builtIn: true }, { id: 'nextcloud', strategies: ['helm', 'native'], builtIn: true }, { id: 'vllm', label: 'vLLM', strategies: ['native'], builtIn: true }, { id: 'tabbyapi', label: 'TabbyAPI', strategies: ['native'], builtIn: true }],
       readPath: async (_project, path) => ({ path, type: 'file', content: 'hello' }),
       bindingCheck: async (_owner, service) => (service === 'qdrant-1' ? { name: 'qdrant', type: 'vector-db' } : { problem: `no service ${service}` }),
       proposals: { list: async () => proposals, save: async (proposal) => { proposals.push(proposal); } },
@@ -62,9 +62,12 @@ describe('proposing, never acting', () => {
     const { call, proposals } = tools();
     await call('propose_deploy_app', { appType: 'qdrant', name: 'vectors' });
     expect(proposals[0]).toMatchObject({ kind: 'deploy_app', params: { appType: 'qdrant', name: 'vectors', clusterId: 'machine-koala', strategy: 'native' } });
-    expect((await call('propose_deploy_app', { appType: 'mystery', name: 'x' })).digest).toContain('the catalogue has: qdrant, nextcloud');
+    expect((await call('propose_deploy_app', { appType: 'mystery', name: 'x' })).digest).toContain('the catalogue has: qdrant, nextcloud, vllm, tabbyapi');
     expect((await call('propose_deploy_app', { appType: 'qdrant', name: 'taken' })).digest).toContain('already exists');
     expect((await call('propose_deploy_app', { appType: 'qdrant', name: 'v', cluster: 'nope' })).digest).toContain('no cluster called');
+    expect(await call('propose_deploy_app', { appType: 'vllm', name: 'llm' })).toMatchObject({ ok: false, digest: 'name the model vLLM serves: Koala deploys no model it was not told' });
+    expect(await call('propose_deploy_app', { appType: 'tabbyapi', name: 'tabby' })).toMatchObject({ ok: false, digest: 'name the model TabbyAPI serves: Koala deploys no model it was not told' });
+    expect(proposals).toHaveLength(1);
   });
 
   it('proposes env changes as a diff and keeps secrets out', async () => {

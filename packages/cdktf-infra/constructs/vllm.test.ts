@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { VllmApp, type VllmConfig } from "./vllm.js";
 
 const serveOf = (config: Partial<VllmConfig>): string => {
-  const build = (scope: Construct) => new VllmApp(scope, "app", { image: "vllm/vllm-openai:v0.32.0", gpuVendor: "nvidia", gpuResource: "nvidia.com/gpu", gpuCount: 1, ...config });
+  const build = (scope: Construct) => new VllmApp(scope, "app", { image: "vllm/vllm-openai:v0.32.0", gpuVendor: "nvidia", gpuResource: "nvidia.com/gpu", gpuCount: 1, model: "Qwen/Qwen2.5-0.5B-Instruct", ...config });
   const synthed = JSON.parse(Testing.synthScope((scope) => { build(scope); })) as { resource: { kubernetes_deployment: Record<string, { spec: { template: { spec: { container: { args?: string[] }[] } } } }> } };
   return Object.values(synthed.resource.kubernetes_deployment)[0]?.spec.template.spec.container[0]?.args?.[0] ?? "";
 };

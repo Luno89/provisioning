@@ -59,7 +59,17 @@ describe('a model server someone deploys', () => {
   it('keeps its cache in a folder of its own, never a path on the host', () => {
     expect(deployRequestFrom({ name: 'llm', appType: 'vllm', vllmCachePvc: '/' })).toMatchObject({ problem: matching(/folder name/) });
     expect(deployRequestFrom({ name: 'llm', appType: 'tabbyapi', tabbyCachePvc: '/etc' })).toMatchObject({ problem: matching(/folder name/) });
-    expect(deployRequestFrom({ name: 'llm', appType: 'tabbyapi', tabbyCachePvc: 'my-models' })).toEqual({ request: { name: 'llm', appType: 'tabbyapi', tabbyCachePvc: 'my-models' } });
+    expect(deployRequestFrom({ name: 'llm', appType: 'tabbyapi', tabbyModel: 'org/model', tabbyCachePvc: 'my-models' })).toEqual({ request: { name: 'llm', appType: 'tabbyapi', tabbyModel: 'org/model', tabbyCachePvc: 'my-models' } });
+  });
+
+  it('names the model it serves, never left to a model Koala picks', () => {
+    for (const model of [undefined, '', '  ', 7]) {
+      expect(deployRequestFrom({ name: 'llm', appType: 'vllm', vllmModel: model })).toEqual({ problem: 'name the model vLLM serves: Koala deploys no model it was not told' });
+      expect(deployRequestFrom({ name: 'llm', appType: 'tabbyapi', tabbyModel: model })).toEqual({ problem: 'name the model TabbyAPI serves: Koala deploys no model it was not told' });
+    }
+    expect(deployRequestFrom({ name: 'llm', appType: 'vllm', tabbyModel: 'org/model' })).toMatchObject({ problem: matching(/vLLM serves/) });
+    expect(deployRequestFrom({ name: 'llm', appType: 'vllm', vllmModel: 'Qwen/Qwen3-8B' })).toEqual({ request: { name: 'llm', appType: 'vllm', vllmModel: 'Qwen/Qwen3-8B' } });
+    expect(deployRequestFrom({ name: 'shop', appType: 'wordpress' })).toEqual({ request: { name: 'shop', appType: 'wordpress' } });
   });
 });
 

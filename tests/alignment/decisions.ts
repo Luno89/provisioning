@@ -1244,4 +1244,13 @@ export const DECISIONS: Decision[] = [
     ],
     reading: 'TabbyAPI has no startup or liveness probe, as vLLM has none: neither kills a slow first start. Only its readiness probe stays, which gates traffic. Koala watches its start through the one model-server watch: the phase read from TabbyAPI\'s own log lines, a crash judged from the error line it ends with, and a server that crashes the same way in the same phase twice judged never to start and scaled to zero, saying why.',
   },
+  {
+    id: 'no-blank-model',
+    subject: 'A model server deployed with no model named',
+    terms: ['blank model', 'default model'],
+    words: [
+      { at: '2026-12-16T14:02', answering: 'Should the vLLM wizard refuse to deploy without a model, instead of deploying Llama-3.2-3B by default?', text: 'yeah refuse a blank model' },
+    ],
+    reading: 'vLLM and TabbyAPI deploy only the model the person or agent named. A deploy, its plan, a deploy proposal, or a settings change that leaves a model server with no model is refused saying to name it, and the wizard goes no further than the model step until one is named. Koala picks no model of its own anywhere on the way: not in the deploy, not in its settings defaults, not in the stack that runs it.',
+  },
 ];

@@ -3,6 +3,7 @@ import { refuse, textArgument, type ToolHandler, type ToolOutcome } from '@koala
 import type { ActionKind, ActionProposal } from '../../engine/index.js';
 import { envChanges, parseEnv, pickStrategy, sameAction } from '../../engine/lib/action-proposals.js';
 import { deploymentForProject, rollupProjectStatus } from '../../projects/lib/project-status.js';
+import { deployRequestFrom } from '../../infrastructure/index.js';
 import { explainSpecProblems, validateSpec } from '../../infrastructure/lib/app-spec-validate.js';
 import type { ClusterMetadata, DeploymentMetadata, PipelineRunMetadata, ProjectMetadata } from '../../platform/index.js';
 import { projectFor, type ProjectScopeStores } from './project-scope.js';
@@ -193,6 +194,8 @@ export function createProjectTools(options: {
       if ((await stores.deployments()).some((entry) => entry.name === name)) return refuse(`a deployment called ${name} already exists — pick another name`);
 
       const strategy = pickStrategy(type.strategies);
+      const checked = deployRequestFrom({ appType, name, clusterId: cluster.id, strategy });
+      if ('problem' in checked) return refuse(checked.problem);
       return propose(caller, 'deploy_app', { appType, name, clusterId: cluster.id, strategy }, `deploy ${type.label ?? appType} as ${name} on ${cluster.name}`, [
         section(undefined, [fields(['App', type.label ?? appType], ['Name', name], ['Cluster', cluster.name], ['Strategy', strategy])]),
       ]);

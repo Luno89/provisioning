@@ -2,6 +2,7 @@ import { sanitizeNamespace } from '../../models/lib/model-registry.js';
 import { cacheFolderProblem } from '../../models/lib/tabby-cache-path.js';
 import { listAt, textAt } from '../../platform/lib/json-shapes.js';
 import { CLI_CEILING } from '../../platform/lib/activity-liveness.js';
+import { unnamedModelRefusal } from './deploy-request.js';
 
 const NAMESPACE_MAX = 63;
 
@@ -47,6 +48,8 @@ export function deployRequestFrom(body: unknown): { request: Record<string, unkn
   }
   const cache = cacheFolderProblem(request.tabbyCachePvc) ?? cacheFolderProblem(request.vllmCachePvc);
   if (cache) return { problem: cache };
+  const model = unnamedModelRefusal(request.appType, request);
+  if (model) return { problem: model };
   return { request };
 }
 

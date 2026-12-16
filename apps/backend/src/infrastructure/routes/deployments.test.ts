@@ -348,7 +348,7 @@ describe('changing a deployment', () => {
 
   it('decides a change to a model server\'s GPUs against what its machine reports, as a deploy is, and syncs only what it allows', async () => {
     const { appService, clusterService, temporalBridge, call } = setup();
-    appService.getById.mockResolvedValue(deployment({ appType: 'vllm', vllmGpuCount: 1, clusterId: 'machine-desk' }));
+    appService.getById.mockResolvedValue(deployment({ appType: 'vllm', vllmGpuCount: 1, vllmModel: 'Qwen/Qwen3-8B', clusterId: 'machine-desk' }));
     clusterService.getById.mockResolvedValue({ id: 'machine-desk', name: 'desk', machineId: 'desk', gpus: [{ vendor: 'nvidia', model: 'RTX 3090', memoryMiB: 24576, resource: 'nvidia.com/gpu', count: 2, runtime: true }] } as never);
     temporalBridge.updateConfigAndSync.mockResolvedValue(deal('w5'));
     expect((await call('/d1/config', 'PATCH', { vllmGpuCount: 4 })).data).toEqual({ error: 'This app asks for 4 NVIDIA GPUs, and desk has 2 NVIDIA GPUs. Ask for 2 or fewer.' });

@@ -302,6 +302,24 @@ describe('vLLM\'s tool calling, which every Koala chat uses', () => {
   });
 });
 
+describe('the model a model server serves', () => {
+  it.each([['vllm', 'vLLM'], ['tabbyapi', 'TabbyAPI']])('goes no further than the model step until a model is named, saying so (%s)', async (appType, label) => {
+    const { user, onDeploy } = setup();
+    await user.selectOptions(screen.getByLabelText(/application type/i), appType);
+    for (let step = 0; step < 3; step++) await user.click(screen.getByRole('button', { name: /^Next/ }));
+    await user.clear(screen.getByLabelText(/^HuggingFace Model ID/));
+    await user.type(screen.getByLabelText(/^HuggingFace Model ID/), '   ');
+    expect(screen.getByText(`Name the model ${label} serves to go on.`)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Next/ })).toBeDisabled();
+    await user.clear(screen.getByLabelText(/^HuggingFace Model ID/));
+    await user.type(screen.getByLabelText(/^HuggingFace Model ID/), 'Qwen/Qwen2.5-0.5B-Instruct');
+    expect(screen.queryByText(`Name the model ${label} serves to go on.`)).toBeNull();
+    await user.click(screen.getByRole('button', { name: /^Next/ }));
+    await user.click(screen.getByRole('button', { name: /Initiate Deployment/ }));
+    expect(onDeploy).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('vLLM\'s tool calling while Koala reads the model\'s chat template', () => {
   it('goes no further until it is read, and says why when it cannot be', async () => {
     const rig: Cluster[] = [{ id: 'rig', name: 'rig', machineId: 'rig', status: 'healthy', gpus: [{ vendor: 'nvidia', model: 'RTX 3090', memoryMiB: 24576, count: 1, runtime: true }] }];

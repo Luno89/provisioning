@@ -39,7 +39,8 @@ export class VllmApp extends Construct {
     super(scope, id);
 
     const namespaceName = config.namespace || "vllm";
-    const modelName = config.model || "meta-llama/Llama-3.2-3B-Instruct";
+    const modelName = config.model?.trim();
+    if (!modelName) throw new Error('vLLM needs to be told the model it serves');
     if (config.gpuCount === undefined || config.gpuCount < 1) throw new Error('vLLM needs to be told how many GPUs it uses, 1 or more: Koala runs no model on CPU');
     const gpuCount = config.gpuCount;
     if (!config.gpuVendor) throw new Error(`vLLM on ${gpuCount} GPU${gpuCount === 1 ? '' : 's'} needs to be told their vendor`);

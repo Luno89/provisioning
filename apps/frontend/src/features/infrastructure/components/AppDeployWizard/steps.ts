@@ -6,6 +6,12 @@ export const LAST_STEP = 6;
 export const isModelApp = (appType: string): boolean =>
   appType === 'vllm' || appType === 'tabbyapi';
 
+export function unnamedModel(asked: { appType: string; vllmModel: string; tabbyModel: string }): string | undefined {
+  if (asked.appType === 'vllm') return asked.vllmModel.trim() ? undefined : 'vLLM';
+  if (asked.appType === 'tabbyapi') return asked.tabbyModel.trim() ? undefined : 'TabbyAPI';
+  return undefined;
+}
+
 export const hasDatabase = (appType: string, catalogue: readonly CatalogueEntry[] = []): boolean =>
   Boolean(catalogue.find((c) => c.id === appType)?.uiDefaults?.hasDatabase);
 

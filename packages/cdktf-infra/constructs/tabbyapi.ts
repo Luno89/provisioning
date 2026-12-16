@@ -36,7 +36,8 @@ export class TabbyApiApp extends Construct {
     super(scope, id);
 
     const namespaceName = config.namespace || "tabbyapi";
-    const modelRepo = config.model || "bartowski/Llama-3.2-3B-Instruct-exl2";
+    const modelRepo = config.model?.trim();
+    if (!modelRepo) throw new Error('TabbyAPI needs to be told the model it serves');
     const revision = config.revision;
     if (config.gpuCount === undefined || config.gpuCount < 1) throw new Error('TabbyAPI needs to be told how many GPUs it uses, 1 or more: Koala runs no model on CPU');
     const gpuCount = config.gpuCount;
