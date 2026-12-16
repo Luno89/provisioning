@@ -1,6 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import type { Client } from '@temporalio/client';
 import { DependencyDownError } from '../platform/index.js';
-import { createFrozenWorkActivities, tellingWhenDown, type DeletionTold, type ProjectWork } from './DeleteProjectActivities.js';
+import { historyGrpcError } from '../platform/testing/grpc-errors.js';
+import { createFrozenWorkActivities, tellingWhenDown, temporalProjectWork, type DeletionTold, type ProjectWork } from './DeleteProjectActivities.js';
 import type { ServiceDown } from '../projects/index.js';
 
 const since = '2026-11-21T10:05:00.000Z';
@@ -56,5 +58,13 @@ describe('a worker that froze on a project\'s work', () => {
     expect(await frozen.RestartWorkerActivity({ worker: 'host-worker@desk' })).toBe('restarted');
     expect(await frozen.RestartWorkerActivity({ worker: 'host-worker@gone' })).toBe('not-here');
     expect(restarted).toEqual(['host-worker@desk', 'host-worker@gone']);
+  });
+
+  it('re-opens waiting for project work to close when Temporal retires the connection', async () => {
+    const result = vi.fn<() => Promise<unknown>>().mockRejectedValueOnce(historyGrpcError('Connection dropped')).mockResolvedValueOnce({ done: true });
+    const client = { workflow: { getHandle: () => ({ result }) } } as unknown as Client;
+    const work = temporalProjectWork(async () => client);
+    expect(await work.handle('wf-1').result()).toEqual({ done: true });
+    expect(result).toHaveBeenCalledTimes(2);
   });
 });

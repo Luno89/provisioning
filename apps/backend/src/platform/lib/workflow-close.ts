@@ -1,5 +1,5 @@
 import type { WorkflowRun } from './workflows.js';
-import { failureOf } from '@koala/engine-core/failures';
+import { failureOf, grpcConnectionClosed } from '@koala/engine-core/failures';
 import { reopening, type Reopening } from '@koala/engine-core/reopening';
 import { failureReason } from './temporal-failure.js';
 
@@ -19,10 +19,19 @@ const innermost = (err: unknown): string => {
   return said;
 };
 
-export async function closedWith(run: Pick<WorkflowRun, 'result' | 'describe'>): Promise<{ as: ClosedAs; why?: string | undefined }> {
+export async function workflowResult<T = unknown>(run: Pick<WorkflowRun, 'result'>, signal?: AbortSignal): Promise<T> {
+  try {
+    return await run.result() as T;
+  } catch (err) {
+    if (signal?.aborted || !grpcConnectionClosed(err)) throw err;
+    return workflowResult(run, signal);
+  }
+}
+
+export async function closedWith(run: Pick<WorkflowRun, 'result' | 'describe'>, signal?: AbortSignal): Promise<{ as: ClosedAs; why?: string | undefined }> {
   let why: string | undefined;
   try {
-    await run.result();
+    await workflowResult(run, signal);
   } catch (err) {
     if (named(err, 'WorkflowNotFoundError')) return { as: 'NOT_FOUND', why: NOT_IN_TEMPORAL };
     if (!named(err, 'WorkflowFailedError', 'WorkflowContinuedAsNewError')) throw err;
@@ -36,8 +45,8 @@ export async function closedWith(run: Pick<WorkflowRun, 'result' | 'describe'>):
   }
 }
 
-export async function closedAs(run: Pick<WorkflowRun, 'result' | 'describe'>): Promise<ClosedAs> {
-  return (await closedWith(run)).as;
+export async function closedAs(run: Pick<WorkflowRun, 'result' | 'describe'>, signal?: AbortSignal): Promise<ClosedAs> {
+  return (await closedWith(run, signal)).as;
 }
 
 export type WorkflowEnding = { ended: unknown } | { failed: string };

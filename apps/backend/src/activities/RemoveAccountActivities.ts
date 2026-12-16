@@ -6,7 +6,7 @@ import { memoryWatermarkKeys, openAccountWork, type AccountIds, type AccountRela
 import { currentMemory, type MemoryIndexing, type MemoryItem } from '../memory/index.js';
 import type { KubeRunner } from '../engine-host/sandboxes/kube.js';
 import { labelValue } from '../engine-host/sandboxes/workspace.js';
-import { type DeploymentMetadata, type ProjectMetadata, type RoleConfig, type UserMetadata, CLI_CEILING, holdsAccounts, innermostMessage, startedFor } from '../platform/index.js';
+import { type DeploymentMetadata, type ProjectMetadata, type RoleConfig, type UserMetadata, CLI_CEILING, holdsAccounts, innermostMessage, startedFor, workflowResult } from '../platform/index.js';
 import { PURGE_PROJECT_WORKFLOW, purgeNow, type OpenWork } from '../projects/index.js';
 import { cancelOpen, type ProjectWork } from './DeleteProjectActivities.js';
 import { planAppDestroys, type AppTeardown, type AppToDestroy, type PlanRemovalArgs } from './RemoveProjectActivities.js';
@@ -27,7 +27,7 @@ export const temporalAccountProjects = (client: () => Promise<Client>, taskQueue
     const temporal = await client();
     const purge = await withWorkFor({ owner: ownerId, project: projectId, removing: 'owner' }, () =>
       temporal.workflow.signalWithStart(PURGE_PROJECT_WORKFLOW, { ...purgeNow(projectId, taskQueue), ...startedFor(ownerId) }));
-    await purge.result().catch((err: unknown) => {
+    await workflowResult(purge).catch((err: unknown) => {
       throw ApplicationFailure.nonRetryable(`the project ${projectId} could not be deleted: ${innermostMessage(err, String(err))}`, 'ProjectNotDeleted');
     });
   },

@@ -50,4 +50,21 @@ describe('a server that goes away and comes back, as Temporal does while an upgr
     expect(await said(after, 'again')).toBe('again');
     after.destroy();
   });
+
+  it('drops open connections while staying up, letting fresh connections open at once', async () => {
+    const relay = await outageInFrontOf(await echo());
+    relays.push(relay);
+    const first = await opened(relay.address);
+    const sawTraffic = relay.activity();
+    expect(await said(first, 'ping')).toBe('ping');
+    await sawTraffic;
+    const reopened = relay.opened();
+    relay.drop();
+    await ended(first);
+    const second = await opened(relay.address);
+    await reopened;
+    expect(await said(second, 'pong')).toBe('pong');
+    expect(relay.refused).toBe(0);
+    second.destroy();
+  });
 });

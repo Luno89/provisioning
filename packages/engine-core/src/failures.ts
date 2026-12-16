@@ -33,6 +33,7 @@ const S3_TEMPORARY = new Set(['SlowDown', 'ServiceUnavailable', 'InternalError',
 const MONGO_TEMPORARY = new Set(['MongoNetworkError', 'MongoNetworkTimeoutError', 'MongoServerSelectionError', 'MongoNotConnectedError', 'MongoTopologyClosedError']);
 const GRPC_UNAVAILABLE = 14;
 const GRPC_DEADLINE_EXCEEDED = 4;
+const GRPC_CONNECTION_CLOSED: ReadonlySet<string> = new Set(['Connection dropped', 'Stream refused by server']);
 const GRPC_NOT_CONNECTED_YET = 'Failed to connect before the deadline';
 const GRPC_TRANSPORT_FAILED = 'source: Some(tonic::transport::Error(Transport';
 
@@ -91,12 +92,23 @@ const socketNotThereYet = (error: unknown): string | undefined => {
   return connecting ? (typeof address === 'string' ? address : 'its socket') : undefined;
 };
 
-const grpcCodeOf = (error: unknown): number | undefined => {
-  const own = field(error, 'code');
-  if (typeof own === 'number') return own;
-  const cause = field(field(error, 'cause'), 'code');
-  return typeof cause === 'number' ? cause : undefined;
+const grpcErrorOf = (error: unknown): unknown => {
+  if (typeof field(error, 'code') === 'number') return error;
+  const cause = field(error, 'cause');
+  return typeof field(cause, 'code') === 'number' ? cause : undefined;
 };
+
+const grpcCodeOf = (error: unknown): number | undefined => {
+  const grpc = grpcErrorOf(error);
+  return grpc === undefined ? undefined : field(grpc, 'code') as number;
+};
+
+export function grpcConnectionClosed(error: unknown): boolean {
+  const grpc = grpcErrorOf(error);
+  if (grpc === undefined || field(grpc, 'code') !== GRPC_UNAVAILABLE) return false;
+  const details = field(grpc, 'details');
+  return typeof details === 'string' && GRPC_CONNECTION_CLOSED.has(details);
+}
 
 export function statusFailure(status: number, retryAfter?: string): Failure {
   if (status === 429) return temporary(`it is busy and answered 429${retryAfter ? `, asking to be asked again after ${retryAfter}` : ''}`);

@@ -5,6 +5,7 @@ import type { ScenarioResult } from '../../eval/level2/results.js';
 import type { Scenario } from '../../eval/level2/scenario.js';
 import type { Database } from '../../platform/lib/db-interface.js';
 import { memoryDatabase } from '../../platform/testing/memory-database.js';
+import { historyGrpcError } from '../../platform/testing/grpc-errors.js';
 import { DependencyStates } from '../../platform/services/DependencyStates.js';
 import { asPerson } from '../../platform/lib/permissions.js';
 import { BUILDER_SAVES, level2Options, scenarioResult } from '../testing/level2-options.js';
@@ -410,6 +411,13 @@ describe('the check runner on Temporal', () => {
     expect(await runner().outcome('w')).toEqual({ failed: 'the checks failed' });
     handle.result.mockRejectedValueOnce(Object.assign(new Error('14 UNAVAILABLE: connection refused'), { code: 14 }));
     await expect(runner().outcome('w')).rejects.toThrow('14 UNAVAILABLE');
+  });
+
+  it('re-opens waiting on a check run when Temporal closes the connection, without failing the wait', async () => {
+    const outcome: CheckRunOutcome = { cancelled: false, results: [] };
+    handle.result.mockRejectedValueOnce(historyGrpcError('Connection dropped')).mockResolvedValueOnce(outcome as never);
+    expect(await runner().outcome('w')).toEqual(outcome);
+    expect(handle.result).toHaveBeenCalledTimes(2);
   });
 
   it('names a workflow after its check run', () => {

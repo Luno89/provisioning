@@ -2,7 +2,7 @@ import { ignore } from '@koala/engine-core/failures';
 import type { Client } from '@temporalio/client';
 import { withWorkFor } from '@koala/engine-core/work-for';
 import { Context } from '@temporalio/activity';
-import { cancelIfRunning, cancelledDetailsIn, DEPENDENCIES, DependencyDownError, frozenWorkersIn, killedIn, machinesOffIn, projectQuery, startedFor, type CancellableWorkflow, type CancelPayload, type HistoryEvent } from '../platform/index.js';
+import { cancelIfRunning, cancelledDetailsIn, DEPENDENCIES, DependencyDownError, frozenWorkersIn, killedIn, machinesOffIn, projectQuery, startedFor, workflowResult, type CancellableWorkflow, type CancelPayload, type HistoryEvent } from '../platform/index.js';
 import { PURGE_PROJECT_WORKFLOW, SERVICE_BACK_SIGNAL, SERVICE_DOWN_SIGNAL, keptUntil, purgeStart, type OpenWork, type ProjectsStore, type ServiceDown } from '../projects/index.js';
 import type { PlanRemovalArgs, ProjectRemovalActivities, RemoveProjectArgs } from './RemoveProjectActivities.js';
 import type { ProjectDeletionMode } from '../platform/index.js';
@@ -112,10 +112,7 @@ export const temporalProjectWork = (client: () => Promise<Client>): ProjectWork 
     return {
       describe: async () => (await handle()).describe(),
       cancel: async () => (await handle()).cancel(),
-      result: async () => {
-        const ended: unknown = await (await handle()).result();
-        return ended;
-      },
+      result: async () => workflowResult(await handle()),
       history: async () => ((await (await handle()).fetchHistory()).events ?? []) as readonly HistoryEvent[],
     };
   },
