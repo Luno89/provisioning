@@ -70,7 +70,6 @@
  "src apps/backend/src/instances/routes/instances.ts <-> apps/backend/src/monitoring/routes/notifications.ts #57460ae03ce2": 1,
  "src apps/backend/src/instances/services/InstanceAddresses.ts <-> apps/backend/src/instances/services/InstanceUpdates.ts #b4895ff90667": 1,
  "src apps/backend/src/instances/services/InstanceGroups.ts <-> apps/backend/src/instances/services/InstanceUpdates.ts #897a7a25aded": 1,
- "src apps/backend/src/machines/lib/machines.ts <-> apps/local-agent/src/agent-discovery.ts #8dc6e33e9315": 1,
  "src apps/backend/src/machines/routes/local-agents.ts <-> apps/backend/src/machines/routes/my-machines.ts #44ff9104860c": 1,
  "src apps/backend/src/machines/routes/my-machines.ts <-> apps/backend/src/projects/routes/branches.ts #d6dcd1e863a5": 1,
  "src apps/backend/src/machines/routes/my-machines.ts <-> apps/backend/src/projects/routes/trees.ts #e6b4a60039c7": 1,

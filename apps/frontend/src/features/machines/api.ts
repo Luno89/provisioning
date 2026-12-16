@@ -3,41 +3,17 @@ import type { DependencyWait } from '../infrastructure'
 import { machineChoice } from '@koala/agent-engine/procedure'
 import { MACHINE_JOINS_CHANGED, type MachineJoinView } from '@koala/engine-core/machine-join'
 import { KOALA_INSTALL_CHANGED, type KoalaInstallView } from '@koala/engine-core/koala-install'
+import type { MachineAgent, MachineAgentState, ManualMachineAgent } from '@koala/engine-core/external-agent'
 import { api } from '../../api/client'
 import { machineChoiceLabel } from './lib/machine-rows'
 import type { ReportedGpus } from '../../shared/lib/gpu-lines'
 import { heardChange, useSocketEvent } from '../platform'
 
-export type { KoalaInstallView, MachineJoinView }
+export type { KoalaInstallView, MachineAgent, MachineAgentState, MachineJoinView, ManualMachineAgent }
 
 export const localAgentKeys = {
   list: () => ['local-agent-devices'] as const,
   mine: () => ['my-machines'] as const,
-}
-
-export type MachineAgentState = 'checking' | 'ready' | 'needs-adapter' | 'not-answering'
-
-export interface MachineAgent {
-  id: string
-  title: string
-  state: MachineAgentState
-  source: 'found' | 'by-hand'
-  command?: string
-  args?: string[]
-  name?: string
-  version?: string
-  signIn?: string[]
-  reason?: string
-  adapter?: string
-  models?: { id: string; name: string }[]
-  model?: string
-}
-
-export interface ManualMachineAgent {
-  id: string
-  title?: string
-  command: string
-  args: string[]
 }
 
 export type AgentUpdateState = 'current' | 'behind' | 'waiting' | 'updating' | 'failed' | 'not-a-service' | 'too-old'

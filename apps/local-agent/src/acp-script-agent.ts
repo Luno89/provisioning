@@ -33,6 +33,7 @@ export interface AgentScript {
   version: string;
   modes?: { current: string; available: { id: string; name: string }[] };
   models?: { current: string; available: { id: string; name: string }[] };
+  noSession?: { code?: number; message?: string; data?: unknown; stderr?: string; exit?: number };
   turns: { steps: ScriptStep[]; stop?: StopReason; when?: string | string[] }[];
 }
 
@@ -96,6 +97,11 @@ export function scriptedAgent(script: AgentScript, connection: AgentSideConnecti
     }),
     authenticate: () => {},
     newSession: ({ cwd, mcpServers }) => {
+      if (script.noSession) {
+        if (script.noSession.stderr) process.stderr.write(script.noSession.stderr);
+        if (script.noSession.exit !== undefined) process.exit(script.noSession.exit);
+        throw new RequestError(script.noSession.code ?? -32603, script.noSession.message ?? 'Internal error', script.noSession.data);
+      }
       const sessionId = `scripted-${sessions.size + 1}`;
       const servers = mcpServers.flatMap((server) => ('url' in server ? [{ name: server.name, url: server.url }] : []));
       sessions.set(sessionId, { cwd, turn: 0, servers, ...(script.modes ? { mode: script.modes.current } : {}), ...(script.models ? { model: script.models.current } : {}) });

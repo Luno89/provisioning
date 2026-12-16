@@ -84,6 +84,7 @@ export const AGENT_SIGN_IN = [
   'ANTHROPIC_API_KEY', 'CLAUDE_CODE_OAUTH_TOKEN', 'CLAUDE_CONFIG_DIR',
   'OPENAI_API_KEY', 'CODEX_HOME',
   'GEMINI_API_KEY', 'GOOGLE_API_KEY', 'GOOGLE_CLOUD_PROJECT', 'GOOGLE_CLOUD_LOCATION', 'GOOGLE_GENAI_USE_VERTEXAI', 'GOOGLE_APPLICATION_CREDENTIALS',
+  'GOOSE_PROVIDER', 'GOOSE_MODEL',
 ] as const;
 
 const agentEnv = (launch: AcpLaunch): Record<string, string> => ({ ...passedOn([...PERSON_SESSION, ...AGENT_SIGN_IN]), ...launch.env });
@@ -105,6 +106,17 @@ export function requestErrorSaid(err: RequestError): string {
         : record && Object.keys(record).length > 0 ? JSON.stringify(record) : undefined;
   if (!details) return err.message;
   return err.code === INTERNAL_ERROR ? details : `${err.message}: ${details}`;
+}
+
+export function sessionErrorSaid(err: unknown, stderr: readonly string[]): string {
+  const printed = stderr.join('\n').trim();
+  if (err instanceof RequestError) {
+    const said = requestErrorSaid(err);
+    return err.code === INTERNAL_ERROR && said === err.message && printed ? printed : said;
+  }
+  if (err instanceof AcpSessionError) return err.stderr.trim() || err.message;
+  if (printed) return printed;
+  return err instanceof Error ? err.message : String(err);
 }
 
 export const insideRoot =(root: string, target: string): string | undefined => {
@@ -245,7 +257,7 @@ export async function openAcpSession(options: AcpSessionOptions): Promise<AcpSes
   } catch (err) {
     await stop();
     if (err instanceof AcpSessionError) throw err;
-    throw new AcpSessionError((err as Error).message, stderr.join('\n'));
+    throw new AcpSessionError(err instanceof RequestError ? requestErrorSaid(err) : (err as Error).message, stderr.join('\n'));
   }
   void spawnFailed.catch(ignore('only the opening raced it, and the session follows the child through exited from here'));
   void endedEarly.catch(ignore('only the opening raced it, and the session follows the child through exited from here'));
@@ -309,6 +321,7 @@ export interface AcpProbe {
   identity: AgentIdentity;
   signIn: string[];
   models?: AgentModels | undefined;
+  noSession?: string | undefined;
 }
 
 export async function probeAcp(launch: AcpLaunch, cwd: string, streams: Streams = nodeStreams): Promise<AcpProbe> {
@@ -327,13 +340,20 @@ export async function probeAcp(launch: AcpLaunch, cwd: string, streams: Streams 
       endedEarly,
     ]);
     const info = init.agentInfo;
-    const opened = await Promise.race([connection.newSession({ cwd, mcpServers: [] }), spawnFailed, endedEarly]).catch((err: Error) => {
-      console.warn(`[koala-local-agent] ${launch.command} answered as an ACP agent but opened no session, so its models are not known: ${err.message}`);
+    let noSession: string | undefined;
+    const sessionEnded = exited.then(({ code, signal }) => {
+      throw new AcpSessionError(`${launch.command} exited (${signal ?? code}) before opening a session`, stderr.join('\n'));
+    });
+    const opened = await Promise.race([connection.newSession({ cwd, mcpServers: [] }), spawnFailed, sessionEnded]).catch((err: unknown) => {
+      noSession = sessionErrorSaid(err, stderr);
+      console.warn(`[koala-local-agent] ${launch.command} answered as an ACP agent but opened no session, so its models are not known: ${noSession}`);
       return undefined;
     });
+    void sessionEnded.catch(ignore('the session probe has settled, and the child is stopped next'));
     const models = modelsOf(opened?.configOptions);
     return {
       ...(models ? { models } : {}),
+      ...(noSession ? { noSession } : {}),
       identity: { name: info?.name ?? path.basename(launch.command), ...(info?.title ? { title: info.title } : {}), ...(info?.version ? { version: info.version } : {}) },
       signIn: (init.authMethods ?? []).map((method) => method.name),
     };
@@ -341,7 +361,7 @@ export async function probeAcp(launch: AcpLaunch, cwd: string, streams: Streams 
     if (err instanceof AcpSessionError) throw err;
     const ended = await Promise.race([exited, new Promise<undefined>((resolve) => setTimeout(resolve, EXIT_WAIT_MS, undefined))]);
     if (ended) throw new AcpSessionError(`${launch.command} exited (${ended.signal ?? ended.code}) without answering as an ACP agent`, stderr.join('\n'));
-    throw new AcpSessionError((err as Error).message, stderr.join('\n'));
+    throw new AcpSessionError(err instanceof RequestError ? requestErrorSaid(err) : (err as Error).message, stderr.join('\n'));
   } finally {
     void spawnFailed.catch(ignore('the probe has its answer or its failure already, and the child is stopped next'));
     void endedEarly.catch(ignore('the probe has its answer or its failure already, and the child is stopped next'));

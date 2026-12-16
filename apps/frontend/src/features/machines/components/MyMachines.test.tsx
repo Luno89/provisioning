@@ -74,6 +74,24 @@ describe('My Machines', () => {
     expect(await screen.findByText(/added 1 package/)).toBeDefined();
   });
 
+  it('says why a coding agent that opened no session has no models, in the agent\'s own words', async () => {
+    renderPanel([machine({
+      agentsAt: '2026-10-15T12:00:00Z',
+      agents: [
+        {
+          id: 'gemini', title: 'Gemini CLI', state: 'ready', source: 'found', command: '/usr/bin/gemini', args: ['--acp'], name: 'Gemini CLI', version: '0.61.0',
+          noSession: 'Gemini CLI is no longer supported for individuals; use Antigravity instead',
+        },
+        {
+          id: 'goose', title: 'Goose', state: 'ready', source: 'found', command: '/home/bo/.local/share/koala/agents/goose/goose', args: ['acp'], name: 'goose', version: '1.59.2',
+          noSession: 'Failed to resolve provider and model: Configuration value not found: GOOSE_PROVIDER',
+        },
+      ],
+    })]);
+    expect(await screen.findByText(/Gemini CLI is no longer supported for individuals; use Antigravity instead/)).toBeDefined();
+    expect(screen.getByText(/Failed to resolve provider and model: Configuration value not found: GOOSE_PROVIDER/)).toBeDefined();
+  });
+
   it('cannot install on a machine that is not connected', async () => {
     renderPanel([machine({ online: false, agentsAt: '2026-10-15T12:00:00Z', agents: [{ id: 'codex', title: 'Codex', state: 'needs-adapter', source: 'found', adapter: '@agentclientprotocol/codex-acp' }] })]);
     expect(await screen.findByRole('button', { name: 'Install Codex' })).toHaveProperty('disabled', true);
