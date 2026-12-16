@@ -101,7 +101,7 @@ export type { AppJobAction, AppJobAsk, AskRefused, AskWaiting, AppSettings, Requ
 export { HOST_ACTIVITIES, placesOf, queueOf, QUEUES, roleRuns, WORKFLOWS } from './lib/work-places.js';
 export type { Place } from './lib/work-places.js';
 export { createWorkerLogger } from './lib/worker-logger.js';
-export { closedAs, closedWith, endingOf } from './lib/workflow-close.js';
+export { closedAs, closedWith, endingOf, workflowResult } from './lib/workflow-close.js';
 export { followThrough, type DependencyWaits, type FollowedThrough } from './lib/follow-through.js';
 export type { ClosedAs, WorkflowEnding } from './lib/workflow-close.js';
 export type { ConcludedWorkspace } from './lib/workflow-ids.js';

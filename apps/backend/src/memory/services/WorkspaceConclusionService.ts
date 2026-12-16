@@ -1,7 +1,7 @@
 import { WorkflowExecutionAlreadyStartedError } from '@temporalio/common';
 import { CONCLUDE_WORKSPACE_WORKFLOW, concludeWorkspaceId, type ConcludeWorkspaceArgs, type ConcludedWorkspace } from '../../engine-host/temporal/contracts.js';
 import type { SavedDocuments } from '../../engine-host/sandboxes/workspace-documents.js';
-import { startedFor } from '../../platform/index.js';
+import { startedFor, workflowResult } from '../../platform/index.js';
 import { withWorkFor } from '@koala/engine-core/work-for';
 
 export interface ConclusionWorkflows {
@@ -36,7 +36,7 @@ export class WorkspaceConclusionService {
       if (!(err instanceof WorkflowExecutionAlreadyStartedError)) throw err;
     }
     try {
-      return await workflows.getHandle(workflowId).result() as SavedDocuments;
+      return await workflowResult<SavedDocuments>(workflows.getHandle(workflowId));
     } catch (err) {
       throw new WorkspaceNotConcludedError(`the ${workspace.kind}'s workspace could not be saved, so nothing was deleted: ${causeOf(err)}`);
     }

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 import { WorkflowExecutionAlreadyStartedError } from '@temporalio/client';
+import { historyGrpcError } from '../platform/testing/grpc-errors.js';
 import { engineProvisionRuns, endedWhy } from './provision-runs.js';
 import type { RunStarter, StartRunRequest, StartedRun } from './registries/run-starter.js';
 import type { ProvisionRunInput } from '../infrastructure/index.js';
@@ -32,6 +33,25 @@ describe('starting and following a Koala setup run in the engine', () => {
   it('refuses to follow a run while Temporal cannot be reached, rather than saying how it ended', async () => {
     const provision = engineProvisionRuns({ runs: mock(), client: () => undefined, connected: async () => undefined, agent: 'provision' });
     await expect(provision.ended('provision-machine-desk', new AbortController().signal)).rejects.toThrow('Temporal is not reachable');
+  });
+
+  it('re-opens following a setup run when Temporal closes the connection, and stops once its signal aborts', async () => {
+    let asked = 0;
+    const handle = {
+      result: async () => {
+        asked += 1;
+        if (asked === 1) throw historyGrpcError('Connection dropped');
+        return undefined;
+      },
+      describe: async () => ({ status: { name: 'COMPLETED' } }),
+    };
+    const client = {
+      getHandle: () => handle as never,
+      withAbortSignal: <T>(_signal: AbortSignal, fn: () => Promise<T>) => fn(),
+    };
+    const provision = engineProvisionRuns({ runs: mock(), client: () => client as never, connected: async () => undefined, agent: 'provision' });
+    expect(await provision.ended('provision-machine-desk', new AbortController().signal)).toBe('the setup\'s run finished without saying how its pieces ended');
+    expect(asked).toBe(2);
   });
 
   it('says how a run ended in the words the card shows', () => {

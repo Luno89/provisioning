@@ -14,7 +14,7 @@ import type { Procedure } from '@koala/agent-engine/procedure';
 import { turnProcedure } from '../lib/turn-check.js';
 import { stepProcedure } from '../lib/step-check.js';
 import { platformCatalogue, platformGroups } from '../../extensions/installed.js';
-import { failureOf, followThrough, startedFor, thrownFor, type DependencyWaits } from '../../platform/index.js';
+import { failureOf, followThrough, startedFor, thrownFor, workflowResult, type DependencyWaits } from '../../platform/index.js';
 
 export type Level2RunState = 'running' | 'done' | 'failed' | 'cancelled' | 'interrupted';
 
@@ -73,7 +73,7 @@ export function temporalCheckRunner(client: () => Client | undefined | null, tas
     },
     async outcome(workflowId) {
       try {
-        return await connected().workflow.getHandle<typeof CheckRunWorkflow>(workflowId).result();
+        return await workflowResult<CheckRunOutcome>(connected().workflow.getHandle<typeof CheckRunWorkflow>(workflowId));
       } catch (err) {
         if (failureOf(err).kind === 'temporary') throw err;
         const reason = innermost(err) ?? 'the checks failed';

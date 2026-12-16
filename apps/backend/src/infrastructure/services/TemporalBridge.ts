@@ -371,7 +371,7 @@ export class TemporalBridge {
     let closed: ClosedAs
     let why: string | undefined
     try {
-      ({ as: closed, why } = await closedWith(this.client.workflow.getHandle(wfId)))
+      ({ as: closed, why } = await closedWith(this.client.workflow.getHandle(wfId), this.stopping.signal))
     } catch (err) {
       throw thrownFor(this.seams.dependencies, 'temporal', err)
     }

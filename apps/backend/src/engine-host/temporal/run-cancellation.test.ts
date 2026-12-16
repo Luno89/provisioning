@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Client } from '@temporalio/client';
 import type { DependencyReporter } from '../../platform/lib/dependencies.js';
+import { startedFor } from '../../platform/lib/workflow-owner.js';
+import { historyGrpcError } from '../../platform/testing/grpc-errors.js';
 import { reopening } from '@koala/engine-core/reopening';
 import { runAskingVia, runCancelledVia, runClosedVia, runEndedVia, runWaitingVia } from './run-cancellation.js';
 
@@ -58,5 +60,14 @@ describe('waiting for a run to close', () => {
       .mockResolvedValue({ status: { name: 'COMPLETED' } });
     const client = { workflow: { getHandle: vi.fn(() => ({ result: async () => undefined, describe: described })) } } as unknown as Client;
     await expect(runClosedVia(async () => client, undefined, () => reopening(0))('run-1', 'owner')).rejects.toBe(refused);
+  });
+
+  it('re-opens the wait at once when Temporal closes the connection, without describing or sleeping', async () => {
+    const result = vi.fn<() => Promise<unknown>>().mockRejectedValueOnce(historyGrpcError('Connection dropped')).mockResolvedValueOnce(undefined);
+    const describe = vi.fn<() => Promise<unknown>>().mockResolvedValue({ status: { name: 'COMPLETED' }, ...startedFor('owner') });
+    const client = { workflow: { getHandle: vi.fn(() => ({ result, describe })) } } as unknown as Client;
+    expect(await runClosedVia(async () => client, undefined, () => reopening(0))('run-1', 'owner')).toBe('ended');
+    expect(result).toHaveBeenCalledTimes(2);
+    expect(describe).toHaveBeenCalledTimes(1);
   });
 });

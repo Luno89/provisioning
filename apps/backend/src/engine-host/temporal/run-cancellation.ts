@@ -3,6 +3,7 @@ import { RUN_ID_MEMO, workflowOfRun } from './contracts.js';
 import type { Client } from '@temporalio/client';
 import { ownerIn } from '../../platform/lib/workflow-owner.js';
 import { thrownFor, type DependencyReporter } from '../../platform/lib/dependencies.js';
+import { workflowResult } from '../../platform/lib/workflow-close.js';
 import { reopening, type Reopening } from '@koala/engine-core/reopening';
 
 export const RUN_STATE_QUERY = 'runState';
@@ -84,7 +85,7 @@ export function runClosedVia(client: () => Promise<Client>, reporter?: Dependenc
   return async (runId, ownerId) => {
     const wait = again();
     for (;;) {
-      await client().then((connected) => connected.workflow.getHandle(workflowOfRun(runId)).result()).catch(ignore('a run that failed or was terminated rejects here as well, and whether it closed is asked next'));
+      await client().then((connected) => workflowResult(connected.workflow.getHandle(workflowOfRun(runId)))).catch(ignore('a run that failed or was terminated rejects here as well, and whether it closed is asked next'));
       const now = await life(runId, ownerId).then((read) => { wait.reset(); return read; }, unreadUnlessFinal);
       if (now === 'ended' || now === 'not-theirs') return now;
       await wait.after();

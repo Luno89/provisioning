@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clusterNotAnswered, clusterUnanswered, failureOf, ignore, stillDown, tokenAlreadyGone } from './failures.js';
+import { clusterNotAnswered, clusterUnanswered, failureOf, grpcConnectionClosed, ignore, stillDown, tokenAlreadyGone } from './failures.js';
 import { refusedForNow } from './socket-again.js';
 
 describe('a service that listens on a socket file', () => {
@@ -156,5 +156,28 @@ describe('ignoring a failure', () => {
   it('lets a failure go only when it says why', async () => {
     expect(await Promise.reject(new Error('gone already')).catch(ignore('the temp file may already be removed'))).toBeUndefined();
     expect(() => ignore('  ')).toThrow('say why the failure does not matter');
+  });
+});
+
+describe('a gRPC connection the server retired while a wait was open', () => {
+  const grpcError = (code: number, details: string) => Object.assign(new Error(`${code} ${details}`), { code, details });
+  const wrapped = (cause: Error) => Object.assign(new Error('Failed to get Workflow execution history'), { name: 'ServiceError', cause });
+
+  it('recognizes a dropped connection or GOAWAY stream refusal, direct or wrapped by the Temporal client', () => {
+    expect(grpcConnectionClosed(grpcError(14, 'Connection dropped'))).toBe(true);
+    expect(grpcConnectionClosed(wrapped(grpcError(14, 'Connection dropped')))).toBe(true);
+    expect(grpcConnectionClosed(grpcError(14, 'Stream refused by server'))).toBe(true);
+    expect(grpcConnectionClosed(wrapped(grpcError(14, 'Stream refused by server')))).toBe(true);
+  });
+
+  it('keeps real outages, local cancellations, deadlines and workflow failures out of it', () => {
+    expect(grpcConnectionClosed(wrapped(grpcError(14, 'No connection established. Last error: Error: connect ECONNREFUSED 127.0.0.1:7233')))).toBe(false);
+    expect(grpcConnectionClosed(wrapped(grpcError(14, 'Name resolution failed for target dns:temporal:7233')))).toBe(false);
+    expect(grpcConnectionClosed(wrapped(grpcError(14, 'Channel closed before call started')))).toBe(false);
+    expect(grpcConnectionClosed(Object.assign(new Error('14 UNAVAILABLE: connection refused'), { code: 14 }))).toBe(false);
+    expect(grpcConnectionClosed(wrapped(grpcError(1, 'Cancelled on client')))).toBe(false);
+    expect(grpcConnectionClosed(wrapped(grpcError(4, 'Deadline exceeded')))).toBe(false);
+    expect(grpcConnectionClosed(Object.assign(new Error('Workflow execution failed'), { name: 'WorkflowFailedError' }))).toBe(false);
+    expect(grpcConnectionClosed(null)).toBe(false);
   });
 });

@@ -1,12 +1,14 @@
 import { testAppSigningKey, testIdentityKey } from '../platform/testing/keys.js';
 import { MockActivityEnvironment } from '@temporalio/testing';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Client } from '@temporalio/client';
 import { mock, mockFn } from 'vitest-mock-extended';
 import type { KubeResult, KubeRunner } from '../engine-host/sandboxes/kube.js';
 import type { Database } from '../platform/lib/db-interface.js';
 import { memoryDatabase } from '../platform/testing/memory-database.js';
+import { historyGrpcError } from '../platform/testing/grpc-errors.js';
 import { roleFromEnv, type RoleConfig } from '../platform/index.js';
-import { createAccountRemovalActivities, removalMeshFor, type AccountRemovalActivities, type AccountRemovalDeps } from './RemoveAccountActivities.js';
+import { createAccountRemovalActivities, removalMeshFor, temporalAccountProjects, type AccountRemovalActivities, type AccountRemovalDeps } from './RemoveAccountActivities.js';
 
 type Repositories = AccountRemovalDeps['repositories'];
 type Mesh = AccountRemovalDeps['mesh'];
@@ -200,5 +202,16 @@ describe('the mesh a removal clears', () => {
     const mesh = removalMeshFor(instance, () => { reached = true; return headscale(); });
     expect(await mesh.removeUser('space-1')).toEqual({ devices: 0, user: false });
     expect(reached).toBe(false);
+  });
+});
+
+describe('purging a project during account removal through Temporal', () => {
+  it('re-opens waiting on the purge workflow when Temporal retires the connection instead of failing removal', async () => {
+    const result = vi.fn<() => Promise<unknown>>().mockRejectedValueOnce(historyGrpcError('Connection dropped')).mockResolvedValueOnce(undefined);
+    const signalWithStart = vi.fn(async () => ({ result }));
+    const client = { workflow: { signalWithStart } } as unknown as Client;
+    const projects = temporalAccountProjects(async () => client, 'q');
+    await expect(projects.purge('proj-1', 'bo')).resolves.toBeUndefined();
+    expect(result).toHaveBeenCalledTimes(2);
   });
 });
