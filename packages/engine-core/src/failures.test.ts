@@ -104,6 +104,11 @@ describe('an answer an OpenID client could not read as one', () => {
   it('is final when the answer refused the request', () => {
     expect(failureOf(unreadable(403))).toEqual({ kind: 'final', reason: 'it refused the request (403)' });
   });
+
+  it('is still down when the client wrapped a dependency that is still down, saying why in the dependency\'s words', () => {
+    const wrapped = Object.assign(new Error('something went wrong', { cause: stillDown('root\'s name root.test does not resolve here yet (ENOTFOUND)') }), { name: 'ClientError' });
+    expect(failureOf(wrapped)).toEqual({ kind: 'temporary', reason: 'root\'s name root.test does not resolve here yet (ENOTFOUND)' });
+  });
 });
 
 describe('a socket its server refused at its door', () => {

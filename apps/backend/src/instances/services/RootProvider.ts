@@ -74,9 +74,14 @@ const metricsClientIssued = (deviceId: string, waiting?: string): Record<string,
 
 const rotating = (): boolean => Boolean(Provider.ctx?.oidc?.entities?.RegistrationAccessToken);
 
-const assertionKid = (ctx: KoaContextWithOIDC | undefined): string | undefined => {
+const assertionOf = (ctx: KoaContextWithOIDC | undefined): string | undefined => {
   const assertion = (ctx?.oidc?.params as { client_assertion?: unknown } | undefined)?.client_assertion;
-  return typeof assertion === 'string' ? decodeProtectedHeader(assertion).kid : undefined;
+  return typeof assertion === 'string' ? assertion : undefined;
+};
+
+const assertionKid = (ctx: KoaContextWithOIDC | undefined): string | undefined => {
+  const assertion = assertionOf(ctx);
+  return assertion === undefined ? undefined : decodeProtectedHeader(assertion).kid;
 };
 
 export type InteractionHeld = Record<string, unknown>;
@@ -260,9 +265,10 @@ export class RootProvider {
   private async addressedClient(clientId: string): Promise<ClientRegistration | undefined> {
     const instances = this.store.instances;
     const read = async (): Promise<ClientAt> => clientAt((await instances.getInstances()).find((candidate) => candidate.id === clientId));
+    const proofMadeBefore = assertionOf(Provider.ctx) !== undefined;
     const first = await read();
     if (!first || 'client' in first) return first?.client;
-    return new Promise((resolve, reject) => {
+    return new Promise<ClientRegistration | undefined>((resolve, reject) => {
       let settled = false;
       let watching: Watching | undefined;
       const end = (): void => {
@@ -280,6 +286,9 @@ export class RootProvider {
         end();
         reject(err instanceof Error ? err : new Error(String(err)));
       });
+    }).then((client) => {
+      if (client && proofMadeBefore) throw new errors.TemporarilyUnavailable(`root heard ${clientId}'s address only after this request's proof was made; ask again with a fresh one`);
+      return client;
     });
   }
 

@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import * as client from 'openid-client';
 import { importJWK, type JWK } from 'jose';
-import { ignore, refusedByServer } from './failures.js';
+import { causeCode, ignore, NAME_NOT_FOUND, refusedByServer, stillDown } from './failures.js';
 
 export const OIDC_PATH = '/oidc';
 export const rootIssuerOf = (rootUrl: string): string => `${rootUrl.replace(/\/+$/, '')}${OIDC_PATH}`;
@@ -119,6 +119,18 @@ export const answerUnlimited = (doFetch: typeof fetch = fetchNow): client.Custom
 
 export const withAnswerUnlimited = (doFetch: typeof fetch = fetchNow) => ({ [client.customFetch]: answerUnlimited(doFetch) });
 
+const hostOf = (input: Parameters<typeof fetch>[0]): string => new URL(input instanceof Request ? input.url : input).hostname;
+
+const rootNameStillComing = (doFetch: typeof fetch): typeof fetch => async (input, init) => {
+  try {
+    return await doFetch(input, init);
+  } catch (err) {
+    const code = causeCode(err);
+    if (code === undefined || !NAME_NOT_FOUND.has(code)) throw err;
+    throw stillDown(`root's name ${hostOf(input)} does not resolve here yet (${code})`);
+  }
+};
+
 export interface OidcClientSettings {
   clientId: string;
   issuer: string;
@@ -139,6 +151,8 @@ const errorOf = (err: unknown): string | undefined => {
 
 export const clientRefused = (err: unknown): boolean => errorOf(err) === 'invalid_client';
 
+export const ASK_AGAIN = 'temporarily_unavailable';
+
 export class OidcClient {
   private configured: Promise<client.Configuration> | undefined;
   private readonly held = new Map<string, { value: string; until: number }>();
@@ -158,7 +172,7 @@ export class OidcClient {
   }
 
   protected get reach(): typeof fetch {
-    return this.parts.reach ?? fetchNow;
+    return rootNameStillComing(this.parts.reach ?? fetchNow);
   }
 
   protected useKeys(keys: ClientKeys, registration: Record<string, unknown>): void {
@@ -176,7 +190,7 @@ export class OidcClient {
   }
 
   private options(): client.DiscoveryRequestOptions {
-    return { ...withAnswerUnlimited(this.parts.reach), ...(this.issuer.startsWith('http://') ? { execute: [client.allowInsecureRequests] } : {}) };
+    return { ...withAnswerUnlimited(this.reach), ...(this.issuer.startsWith('http://') ? { execute: [client.allowInsecureRequests] } : {}) };
   }
 
   private async authentication(): Promise<client.ClientAuth> {
@@ -198,7 +212,13 @@ export class OidcClient {
 
   async freshToken(resource?: string): Promise<string> {
     const now = this.now();
-    const granted = await client.clientCredentialsGrant(await this.config(), { scope: this.parts.scope, ...(resource ? { resource } : {}) });
+    let granted: Awaited<ReturnType<typeof client.clientCredentialsGrant>>;
+    try {
+      granted = await client.clientCredentialsGrant(await this.config(), { scope: this.parts.scope, ...(resource ? { resource } : {}) });
+    } catch (err) {
+      if (errorOf(err) !== ASK_AGAIN) throw err;
+      return this.freshToken(resource);
+    }
     this.held.set(resource ?? '', { value: granted.access_token, until: now + Math.max(30, (granted.expires_in ?? 60) - 30) * 1000 });
     return granted.access_token;
   }

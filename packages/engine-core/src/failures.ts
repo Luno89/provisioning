@@ -122,7 +122,8 @@ function codeFailure(code: string): Failure | undefined {
 
 export function failureOf(error: unknown): Failure {
   if (nameOf(error) === 'DependencyDownError') return temporary(String(field(error, 'reason') ?? messageOf(error)));
-  if (nameOf(error) === STILL_DOWN) return temporary(messageOf(error));
+  const down = [error, field(error, 'cause')].find((one) => nameOf(one) === STILL_DOWN);
+  if (down) return temporary(messageOf(down));
   if (tryAgainAfterRefusal(error)) return temporary(`it refused only for now: ${messageOf(error)}`);
   if (refusedByServer(error)) return final(`it refused: ${messageOf(error)}`);
   const status = httpStatusOf(error);

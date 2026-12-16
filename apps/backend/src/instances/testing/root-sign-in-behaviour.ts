@@ -1,4 +1,5 @@
-import { beforeEach, expect, it } from 'vitest';
+import { beforeEach, expect, it, vi } from 'vitest';
+import { reopening } from '@koala/engine-core/reopening';
 import type { SessionData } from 'express-session';
 import { asyncRoute, type Database } from '../../platform/index.js';
 import type { Auth } from '../../platform/middleware/auth.js';
@@ -13,6 +14,7 @@ import { generateIdentityKey, identityKeysFrom, type IdentityKeyPair } from '../
 import { createRemoteJWKSet, jwtVerify, SignJWT } from 'jose';
 import { clientKeysFrom, clientPublicJwkOf, KEY_REPLACEMENT_REFUSED, MACHINE_KEY_DAYS, MACHINE_REGISTRATION_REFUSED, MACHINE_SCOPE, machineClientOf, metricsClientFrom, METRICS_SCOPE, newClientKey, rootTokenUrlOf, type MachineClient, type MetricsClient } from '@koala/engine-core/root-client';
 import { RootProvider } from '../services/RootProvider.js';
+import { RootClient } from '../services/RootClient.js';
 import type { InstanceReach } from '../services/InstanceReach.js';
 import type { RootSignIn } from '../services/RootSignIn.js';
 import { grantsOver } from '../../engine/testing/run-grants.js';
@@ -244,6 +246,26 @@ export function signingInThroughRoot<S extends Served>(world: SignInWorld<S>): v
     await world.rootDb.instances.updateInstall('inst-u1', 'install-1', { url: world.instance.url, 'install.state': 'ready', status: 'ready' });
     expect(await again).toBe('registered');
     expect(whoCalls(await world.provider.serviceCaller(await world.signIn.serviceToken()))).toEqual({ clientId: 'inst-u1', kind: 'instance' });
+  });
+
+  it('registers an instance whose install tells root its address only after the proof in its held token request has run out', async () => {
+    await world.signIn.register();
+    const { followed } = await stillInstalling();
+    const starting = new RootClient({ kind: 'instance', clientId: 'inst-u1', rootUrl: world.root.url, publicUrl: world.instance.url, owner: 'u1', keys: world.clientKeys, registrationCode: world.registrationCode });
+    const said: string[] = [];
+    starting.keepRegistering((message) => { said.push(message); }, reopening(5));
+    const outcome = starting.registered.then(() => 'registered', (err: Error) => `refused for good: ${err.message}`);
+    expect(await Promise.race([followed, outcome])).toBe('held');
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(Date.now() + 10 * 60_000);
+      await world.rootDb.instances.updateInstall('inst-u1', 'install-1', { url: world.instance.url, 'install.state': 'ready', status: 'ready' });
+      expect(await outcome).toBe('registered');
+      expect(whoCalls(await world.provider.serviceCaller(await starting.serviceToken()))).toEqual({ clientId: 'inst-u1', kind: 'instance' });
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(said).toEqual([]);
   });
 
   it('ends a held token request with a refusal once the install ends without an address, or the instance is removed', async () => {

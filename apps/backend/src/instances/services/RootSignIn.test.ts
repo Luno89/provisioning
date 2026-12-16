@@ -6,6 +6,7 @@ import { memoryDatabase } from '../../platform/testing/memory-database.js';
 import { http, HttpResponse, interceptHttp } from '@koala/engine-core/testing/http';
 import { serveInProcess } from '../testing/serve-in-process.js';
 import { InstanceReach, type ReachFetchers } from './InstanceReach.js';
+import { RootClient } from './RootClient.js';
 import { appTokensThroughRoot, machinesThroughRoot, rootSignInWorld, signingInThroughRoot, sessionsThroughRoot,logoutKeptFromAPrivateAddress, having, signedByRoot, type Served } from '../testing/root-sign-in-behaviour.js';
 
 const containing = (text: string): unknown => expect.stringContaining(text);
@@ -164,6 +165,24 @@ describe('what an instance does when the sign-in does not go through', () => {
     world.root.up = true;
     await world.signIn.registered;
     expect(await world.rootDb.instances.getInstances('u1')).toEqual([having({ signIn: having({}) })]);
+  });
+
+  it('waits, saying so, while root\'s name does not resolve here yet, and registers once it does', async () => {
+    let resolves = false;
+    const reach: typeof fetch = async (input, init) => {
+      if (!resolves) throw Object.assign(new TypeError('fetch failed'), { cause: Object.assign(new Error('getaddrinfo ENOTFOUND root.test'), { code: 'ENOTFOUND' }) });
+      return fetch(input, init);
+    };
+    const starting = new RootClient({ kind: 'instance', clientId: 'inst-u1', rootUrl: world.root.url, publicUrl: world.instance.url, owner: 'u1', keys: world.clientKeys, registrationCode: world.registrationCode, reach });
+    const said: string[] = [];
+    let first!: () => void;
+    const saidOnce = new Promise<void>((done) => { first = done; });
+    starting.keepRegistering((message) => { said.push(message); first(); }, reopening(5));
+    const outcome = starting.registered.then(() => 'registered', (err: Error) => `refused for good: ${err.message}`);
+    await Promise.race([saidOnce, outcome]);
+    expect(said[0]).toBe('root has not registered this instance yet: root\'s name root.test does not resolve here yet (ENOTFOUND); trying again in 0 s');
+    resolves = true;
+    expect(await outcome).toBe('registered');
   });
 
   it('says what to do when root knows neither its key nor its code', async () => {
