@@ -8,7 +8,7 @@ interface Pod {
   host_ipc?: boolean;
   host_network?: boolean;
   runtime_class_name?: string;
-  container: { args?: string[]; resources: { limits: Record<string, string>; requests?: Record<string, string> }; security_context?: { run_as_group?: string }; liveness_probe?: { tcp_socket?: { port: string }[] }; volume_mount: { name: string; mount_path: string }[] }[];
+  container: { args?: string[]; resources: { limits: Record<string, string>; requests?: Record<string, string> }; security_context?: { run_as_group?: string }; startup_probe?: unknown; liveness_probe?: unknown; readiness_probe?: { http_get?: { path: string; port: string } }; volume_mount: { name: string; mount_path: string }[] }[];
   volume: { name: string; empty_dir?: { medium?: string } }[];
 }
 
@@ -76,9 +76,11 @@ describe("a GPU model server's pod", () => {
     expect(() => podOf((scope) => new TabbyApiApp(scope, "app", { image: "ghcr.io/theroyallab/tabbyapi:latest", gpuCount: 0, modelSizeBytes: 20e9 }))).toThrow("Koala runs no model on CPU");
   });
 
-  it("checks TabbyAPI is alive only by its port accepting connections", () => {
+  it("has no probe that kills TabbyAPI's slow first start: only readiness on its health, which gates traffic, while Koala's own watch judges a start that can never finish", () => {
     const pod = podOf((scope) => new TabbyApiApp(scope, "app", { image: "ghcr.io/theroyallab/tabbyapi:latest", gpuCount: 1, modelSizeBytes: 20e9 }));
     expect(pod.runtime_class_name).toBeUndefined();
-    expect(pod.container[0]?.liveness_probe?.tcp_socket).toEqual([{ port: "5000" }]);
+    expect(pod.container[0]?.startup_probe).toBeUndefined();
+    expect(pod.container[0]?.liveness_probe).toBeUndefined();
+    expect(pod.container[0]?.readiness_probe?.http_get).toEqual({ path: "/health", port: "5000" });
   });
 });

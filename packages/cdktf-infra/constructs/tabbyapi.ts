@@ -13,9 +13,6 @@ export interface TabbyApiConfig {
   readonly model?: string;
   readonly revision?: string;
   readonly gpuCount?: number;
-  // Real byte count from HuggingFace (see DeployAppActivity.ts) — when present, this replaces
-  // the repo-name regex guess below for shm/memory sizing entirely, since it's just correct
-  // instead of an estimate.
   readonly modelSizeBytes?: number;
   readonly hfToken?: string;
   readonly cachePvc?: string;
@@ -44,28 +41,15 @@ export class TabbyApiApp extends Construct {
     if (config.gpuCount === undefined || config.gpuCount < 1) throw new Error('TabbyAPI needs to be told how many GPUs it uses, 1 or more: Koala runs no model on CPU');
     const gpuCount = config.gpuCount;
     const hfToken = config.hfToken || "";
-    // hostPath, not a PVC — same reasoning as vllm.ts's cacheHostPath: survives app
-    // destroy/redeploy (unlike a namespace-scoped PVC, which local-path-provisioner's default
-    // reclaimPolicy would delete), shared across every TabbyAPI deployment on the node since a
-    // model downloaded once shouldn't be re-fetched per deployment.
     const cacheHostPath = config.cachePvc
       ? (config.cachePvc.startsWith('/') ? config.cachePvc : `/var/lib/rancher/${config.cachePvc}`)
       : "/var/lib/rancher/tabbyapi-model-cache";
-    // exllamav3's tensor-parallel loading stages weights between GPU worker processes through
-    // /dev/shm (Python multiprocessing shared memory) — a flat "4Gi regardless of model" was
-    // nowhere near enough for a 27B model. Confirmed live: writes past the tmpfs limit don't
-    // raise a catchable Python exception, they SIGBUS the whole process (exit code 135), which is
-    // why this failed with no traceback, just "Loading with tensor parallel" followed by a
-    // resource_tracker warning and a silent restart.
     if (!config.modelSizeBytes && !(config.shmSize && config.memoryLimit)) {
       throw new Error("TabbyAPI's memory cannot be sized: neither the model's size nor a memory limit and shared memory were given");
     }
     const shardGiB = config.modelSizeBytes ? (config.modelSizeBytes / 1e9 / Math.max(gpuCount, 1)) * 1.15 : 0;
     const shmSize = config.shmSize || `${Math.max(4, Math.ceil(shardGiB))}Gi`;
     const cpuLimit = config.cpuLimit || "10";
-    // Floats with shmSize (+12G for the process itself: Python/CUDA host-side overhead, request
-    // buffers, and KV cache staging) with a seqLen factor for high context windows (>32k/64k)
-    // rather than a tight 20G limit that long contexts or large models easily exceed (OOMKill).
     const maxSeqLen = config.maxSeqLen !== undefined ? config.maxSeqLen : 262144;
     const seqLenFactor = maxSeqLen > 65536 ? 1.5 : (maxSeqLen > 32768 ? 1.25 : 1.0);
     const memoryLimit = config.memoryLimit || `${Math.max(32, Math.ceil((shardGiB * seqLenFactor) + 12))}G`;
@@ -76,19 +60,9 @@ export class TabbyApiApp extends Construct {
 
     const gpuResources = { 'nvidia.com/gpu': String(gpuCount) };
 
-    // EXL2/EXL3 quants are frequently distributed as multiple bpw (bits-per-weight) branches of
-    // the SAME repo rather than separate repos, so the cache folder name has to fold in the
-    // revision too — otherwise two different quant sizes of one model would collide on disk.
     const folderName = `${modelRepo}${revision ? `--${revision}` : ''}`
       .toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 
-    // TabbyAPI has no "vllm serve"-style single command that downloads-then-serves — `main.py
-    // download` and running the server are two separate invocations (see main.py/args.py). We
-    // stitch them into one container command instead of using an initContainer so the shared
-    // hostPath cache and the HF_TOKEN env only need to be wired up once. A `.complete` marker
-    // (rather than just checking the model dir exists) means a pod killed mid-download leaves
-    // no half-written directory that a restart would mistake for a finished one — the old dir is
-    // wiped and re-downloaded instead of the server starting against truncated weights.
     const modelDir = `/app/models/${folderName}`;
     const downloadCmd = [
       `if [ ! -f "${modelDir}.complete" ]; then`,
@@ -99,15 +73,6 @@ export class TabbyApiApp extends Construct {
         ...(revision ? [`--revision ${revision}`] : []),
         ...(hfToken ? [`--token "$HF_TOKEN"`] : []),
       ].join(' ') + `;`,
-      // TabbyAPI's own downloader (common/actions.py download_action) catches every exception —
-      // network errors, a bad --revision, a gated repo with no/wrong token, rate limits — logs
-      // it, and returns normally. `main.py download` always exits 0 regardless, so the `&&` a
-      // version of this once relied on could mark the cache complete for a directory that was
-      // never actually written (confirmed live: this is exactly what happened, silently, and
-      // then crashed the server on next boot with a config.json FileNotFoundError). config.json
-      // is present in every EXL2/EXL3 repo and is the same file the server itself requires to
-      // boot, so its presence is a real proxy for "download actually succeeded" that doesn't
-      // trust the process exit code at all.
       `if [ -f "${modelDir}/config.json" ]; then touch "${modelDir}.complete"; else echo "TabbyAPI's downloader did not produce ${modelDir}/config.json — see the error logged above (bad --revision, missing/invalid HF token for a gated repo, or a network failure are the usual causes). Cache NOT marked complete, will retry on next start." >&2; exit 1; fi`,
       `fi`,
     ].join(' ');
@@ -123,40 +88,19 @@ export class TabbyApiApp extends Construct {
     const envVars: ({ name: string; value: string } | SecretEnvEntry)[] = [
       { name: "TABBY_NETWORK_HOST", value: "0.0.0.0" },
       { name: "TABBY_NETWORK_PORT", value: "5000" },
-      // Upstream defaults disable_auth to false (an admin/api key is required and
-      // auto-generated into api_tokens.yml on first boot) — our container filesystem is
-      // ephemeral, so that generated key would be unrecoverable after a restart. Disabling
-      // auth by default matches vllm.ts's own zero-auth posture and keeps Open WebUI wiring
-      // (OPENAI_API_BASE_URL) working with no key to configure.
       { name: "TABBY_NETWORK_DISABLE_AUTH", value: config.disableAuth === false ? 'false' : 'true' },
       { name: "TABBY_MODEL_MODEL_DIR", value: "/app/models" },
       { name: "TABBY_MODEL_MODEL_NAME", value: folderName },
       { name: "TABBY_MODEL_INLINE_MODEL_LOADING", value: config.inlineModelLoading ? 'true' : 'false' },
-      // Tensor parallelism claims the GPUs reserved below; single-GPU deployments leave this
-      // unset so exllamav3 doesn't attempt multi-GPU coordination it doesn't need.
       ...(gpuCount > 1 ? [{ name: "TABBY_MODEL_TENSOR_PARALLEL", value: "true" }] : []),
       ...(config.cacheMode ? [{ name: "TABBY_MODEL_CACHE_MODE", value: config.cacheMode }] : []),
       ...(config.maxSeqLen !== undefined ? [{ name: "TABBY_MODEL_MAX_SEQ_LEN", value: String(config.maxSeqLen) }] : []),
       ...(config.maxBatchSize !== undefined ? [{ name: "TABBY_MODEL_MAX_BATCH_SIZE", value: String(config.maxBatchSize) }] : []),
       ...(config.reasoning ? [{ name: "TABBY_MODEL_REASONING", value: "true" }] : []),
-      // NOTE: TabbyAPI's TABBY_<SECTION>_<FIELD> env mechanism (common/tabby_config.py
-      // _from_environment) only ever reads a plain string per var and hands it straight to
-      // pydantic — there's no JSON/list parsing anywhere in that path. Any config.yml field
-      // typed as a list (use_as_default, dummy_model_names, api_servers, gpu_split, loras, ...)
-      // CANNOT be set through an env var; pydantic rejects a string where it expects a list
-      // (confirmed live: config.model.use_as_default = "[...]" throws a list_type
-      // ValidationError at boot). We deliberately don't set use_as_default here as a result —
-      // reasoning/tool_format still apply to the model loaded at startup (the only model this
-      // construct ever loads), the only loss is that a manually inline-loaded model (see
-      // inlineModelLoading) wouldn't auto-inherit them unless the load request passes them
-      // explicitly.
       ...(config.toolFormat ? [{ name: "TABBY_MODEL_TOOL_FORMAT", value: config.toolFormat }] : []),
       ...secretEnv(this, ns.metadata.name, "hf-token-secret", { HF_TOKEN: hfToken, HUGGING_FACE_HUB_TOKEN: hfToken }),
     ];
 
-    // extraEnv passthrough for the ~30 other config.yml fields not worth a dedicated UI field
-    // each (chunk_size, rope_scale, draft_model.*, embeddings.*, ...) — same escape-hatch role
-    // as vllm.ts's extraArgs, one "KEY=VALUE" per line.
     if (config.extraEnv) {
       for (const line of config.extraEnv.split('\n')) {
         const trimmed = line.trim();
@@ -167,26 +111,12 @@ export class TabbyApiApp extends Construct {
       }
     }
 
-    // ghcr.io/theroyallab/tabbyapi ships without python3-dev, so Triton (used by the `fla`
-    // flash-linear-attention library) can't JIT-compile its CUDA kernels — confirmed live: it
-    // fails with "Python.h: No such file or directory" and silently falls back to plain CPU
-    // execution for every `linear_attention` layer. That's not a minor perf hit: hybrid
-    // architectures (e.g. Qwen3.5/3.6's repeating 3-linear/1-full layer pattern) spend the
-    // majority of their forward pass in exactly those layers, making CPU fallback the difference
-    // between usable and not. Installing the one missing package (confirmed live: fixes it
-    // completely, no CPU-fallback warning survives) is cheap next to a multi-GB model
-    // download/load and has to happen on every container start since it isn't baked into the
-    // image. Non-fatal on failure — a model that's pure full_attention doesn't need this at all.
     const pythonDevInstallCmd = `(apt-get update -qq && apt-get install -y -qq python3-dev >/dev/null 2>&1) || echo "WARNING: could not install python3-dev — Triton/fla kernels will fall back to CPU, which is severe for hybrid linear-attention models" >&2`;
 
     const containerSpec: DeploymentSpecTemplateSpecContainer = {
       name: "tabbyapi",
       image: imageName,
       command: ["/bin/sh", "-c"],
-      // `fi` (ending the if-block above) must be followed by a command separator before the
-      // next command — a bare space is a shell syntax error. `&&` doubles as that separator and
-      // means a failed download (marker never touched) stops here instead of exec-ing the
-      // server against a missing/partial model.
       args: [`${pythonDevInstallCmd} && ${downloadCmd} && exec python3 main.py --host 0.0.0.0`],
       env: envVars,
       port: [
@@ -216,41 +146,6 @@ export class TabbyApiApp extends Construct {
           mountPath: "/dev/shm",
         },
       ],
-      // Same rationale as vllm.ts's startupProbe: a large model download + exllamav3 load can
-      // comfortably take minutes, well past any liveness probe's default grace period. Suspend
-      // liveness/readiness until this succeeds once so a slow first start isn't mistaken for a
-      // hung container.
-      startupProbe: {
-        httpGet: {
-          path: "/health",
-          port: "5000",
-        },
-        initialDelaySeconds: 10,
-        timeoutSeconds: 10,
-        periodSeconds: 10,
-        failureThreshold: 359, // 10 + 359*10 = 3600s (~60min) total allowance
-      },
-      // timeoutSeconds defaults to 1s when unset — far too tight for a GPU inference server.
-      // Confirmed live: a pod mid-generation on a real streaming chat completion failed its
-      // liveness probe with "context deadline exceeded" (the /health request itself timed out,
-      // not a real crash) and got killed — cutting off the in-flight request with "ASGI callable
-      // returned without completing response."
-      //
-      // TabbyAPI is single-process by design here — running multiple uvicorn workers would each
-      // load a separate full copy of the model into VRAM, which the GPU budget doesn't have room
-      // for — so /health shares the same event loop as generation and can't be made to respond
-      // instantly while a request is in flight; that's not something fixable from the K8s side.
-      livenessProbe: {
-        tcpSocket: [{
-          port: "5000",
-        }],
-        timeoutSeconds: 10,
-        periodSeconds: 15,
-        failureThreshold: 4,
-      },
-      // Readiness only gates traffic (doesn't kill anything) so it can afford to react faster —
-      // though with replicas: 1 there's nowhere else for traffic to go anyway, so this mostly
-      // just reflects "temporarily busy" accurately rather than changing behavior much.
       readinessProbe: {
         httpGet: {
           path: "/health",
@@ -275,8 +170,6 @@ export class TabbyApiApp extends Construct {
       },
       spec: {
         replicas: "1",
-        // Same single-replica GPU-release reasoning as vllm.ts: tear the old pod down before
-        // scheduling the new one so it isn't stuck Pending on GPUs the old pod still holds.
         strategy: { type: "Recreate" },
         progressDeadlineSeconds: 3630,
         selector: {
@@ -312,8 +205,6 @@ export class TabbyApiApp extends Construct {
           },
         ],
       },
-      // waitForLoadBalancer, not waitUntilReady — see vllm.ts; the latter is not a ServiceConfig
-      // field and was silently ignored.
       waitForLoadBalancer: false,
     });
 

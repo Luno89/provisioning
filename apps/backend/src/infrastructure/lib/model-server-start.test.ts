@@ -13,9 +13,22 @@ describe('the phase a model server says it is in', () => {
     expect(serverPhase(lines('Application startup complete.', 'Loading weights took 1 s'))).toBe('ready');
   });
 
-  it('reads TabbyAPI\'s own lines', () => {
-    expect(serverPhase('Loading model: /app/models/m')).toBe('loading-weights');
-    expect(serverPhase(lines('Loading model: /app/models/m', 'Model successfully loaded.', 'Uvicorn running on http://0.0.0.0:5000'))).toBe('ready');
+  it('reads TabbyAPI\'s own lines, which say nothing between loading and serving and keep Uvicorn\'s own startup lines quiet', () => {
+    const loading = lines(
+      '09:14:02.118 INFO:     Context: max_seq_len 32,768 tokens (config), cache_size 32,768 tokens',
+      '09:14:02.120 INFO:     Recurrent state storage: fp16',
+      '09:14:02.301 INFO:     Loading model /app/models/turboderp-qwen3-8b-exl3-4-0bpw (single GPU)',
+    );
+    expect(serverPhase(loading)).toBe('loading-weights');
+    const loaded = lines(
+      loading,
+      'Loading model modules ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 100% 38/38 0:00:00',
+      'Warming up            ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 100% 12/12 0:00:00',
+      '09:15:01.884 INFO:     Warmup finished in 9.8 s',
+      '09:15:01.902 INFO:     Model loaded in 59.6 s',
+    );
+    expect(serverPhase(loaded)).toBe('loading-weights');
+    expect(serverPhase(lines(loaded, '09:15:01.990 INFO:     Serving OAI API on http://0.0.0.0:5000 (docs at', '                        http://0.0.0.0:5000/redoc)'))).toBe('ready');
   });
 });
 
@@ -25,6 +38,18 @@ describe('how a model server crashed', () => {
   it('says running out of GPU memory in plain words, with the phase it was in and its own line', () => {
     expect(serverCrash(lines('Loading weights took 48.21 seconds', 'torch.compile takes 58 s in total', '  File "gpu_worker.py", line 263, in determine_available_memory', OOM))).toEqual({ kind: 'out-of-gpu-memory', said: 'ran out of GPU memory', phase: 'warming-up', line: OOM });
     expect(serverCrash(lines('Loading weights took 1 s', 'torch.cuda.OutOfMemoryError: CUDA out of memory.'))).toMatchObject({ kind: 'out-of-gpu-memory', phase: 'loading-weights' });
+  });
+
+  it('reads TabbyAPI running out of GPU memory while loading from the traceback it ends with', () => {
+    const OOM_CUDA = 'torch.OutOfMemoryError: CUDA out of memory. Tried to allocate 2.00 GiB. GPU 0 has a total capacity of 23.56 GiB of which 1.02 GiB is free.';
+    expect(serverCrash(lines(
+      '09:14:02.301 INFO:     Loading model /app/models/turboderp-qwen3-32b-exl3-6-0bpw (single GPU)',
+      '09:14:40.017 INFO:     Model load failed, releasing the partially loaded model.',
+      'Traceback (most recent call last):',
+      '  File "/app/main.py", line 290, in <module>',
+      '    entrypoint()',
+      OOM_CUDA,
+    ))).toEqual({ kind: 'out-of-gpu-memory', said: 'ran out of GPU memory', phase: 'loading-weights', line: OOM_CUDA });
   });
 
   it('names any other error the server ended with by its own last error line', () => {
