@@ -3,7 +3,12 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { CommandFailed, composeCommand, localCommands } from '@koala/provision';
+import { failureOf } from '@koala/engine-core/failures';
+import { untilFound, waiting } from '@koala/engine-core/probed';
 import { temporalJwks } from '@koala/engine-core/temporal-auth';
+import { Hopeless } from '@koala/engine-core/until';
+import { temporalAnswers, type TemporalAt } from '@koala/environments/temporal';
+import { loadKey } from '../platform/index.js';
 import { testKeyEnv } from '../platform/testing/keys.js';
 import { COMPOSE, REPO, rootServicesWorld } from '../platform/testing/root-services-world.js';
 import { rootServices, rootServicesHere } from './root-services.js';
@@ -95,6 +100,56 @@ describe('npm run root-services, the entry dev and the host start root\'s servic
 
     const shown = terminal();
     expect(await rootServices(['--compose', COMPOSE, 'temporal'], { places: { ...places, temporal: { ...places.temporal, files: [...places.temporal.files, slow] } }, env, terminal: shown }), shown.shown()).toBe(true);
+  });
+
+  it('brings Temporal back authenticating Koala\'s tokens when Temporal starts before its key server or its Postgres, as dockerd does on a root reboot', async () => {
+    const { places, program, down } = await rootServicesWorld();
+    made.push(down);
+    const first = terminal();
+    expect(await rootServices(['--compose', COMPOSE, 'temporal'], { places, env, terminal: first }), first.shown()).toBe(true);
+    const containerOf = async (service: string): Promise<string> =>
+      (await commands.run(composeCommand({ program, files: places.temporal.files, project: places.project }, ['ps', '-q', service]), quiet)).stdout.trim();
+    const [temporalId, keysId, postgresId] = await Promise.all(['temporal', 'temporal-keys', 'postgresql'].map(containerOf)) as [string, string, string];
+    const temporalAt: TemporalAt = { ...places.temporal, key: () => loadKey(env, 'temporal') };
+    const waitAfterLagging = async (siblingId: string, delayMs: number): Promise<void> => {
+      const answer = temporalAnswers(temporalAt);
+      let startSibling: Promise<unknown> | undefined;
+      const timer = setTimeout(() => {
+        startSibling = commands.run({ command: 'docker', args: ['start', siblingId] }, quiet);
+      }, delayMs);
+      try {
+        await untilFound(
+          'Temporal answering after its sibling starts',
+          async () => {
+            try {
+              const state = await answer();
+              return state.done ? true : waiting(state.why);
+            } catch (err) {
+              const failure = failureOf(err);
+              if (failure.kind === 'final') throw new Hopeless(failure.reason, { cause: err });
+              return waiting(failure.reason);
+            }
+          },
+          async () => {
+            const running = (await commands.run({ command: 'docker', args: ['inspect', '-f', '{{.State.Running}}', temporalId] }, quiet)).stdout.trim();
+            if (running === 'true') return undefined;
+            const code = (await commands.run({ command: 'docker', args: ['inspect', '-f', '{{.State.ExitCode}}', temporalId] }, quiet)).stdout.trim();
+            return `temporal container exited with ${code} while waiting for its sibling`;
+          },
+        );
+      } finally {
+        clearTimeout(timer);
+        if (startSibling) await startSibling;
+      }
+    };
+
+    await commands.run({ command: 'docker', args: ['stop', temporalId, keysId] }, quiet);
+    await commands.run({ command: 'docker', args: ['start', temporalId] }, quiet);
+    await waitAfterLagging(keysId, 2_000);
+
+    await commands.run({ command: 'docker', args: ['stop', temporalId, postgresId] }, quiet);
+    await commands.run({ command: 'docker', args: ['start', temporalId] }, quiet);
+    await waitAfterLagging(postgresId, 2_000);
   });
 
   it('refuses to start anything without a compose program, saying what it takes', async () => {
