@@ -7,7 +7,7 @@ import { memoryReporter } from '@koala/provision/testing';
 import { checkoutFolder, runFolder, runOf } from '../src/run.js';
 import { leftoversStep } from './leftovers.js';
 import { scratch } from './scratch.js';
-import { ended, makerGone, stillRunning, testRuns } from './test-runs.js';
+import { ended, makerGone, stillRunning, testRuns, type RunningRun } from './test-runs.js';
 
 const ctx = { commands: localCommands(process.env) };
 const { folder } = scratch('koala-leftovers-', ctx);
@@ -18,6 +18,11 @@ const sweep = async (root: string, checkout: string): Promise<string[]> => {
   await runSteps([leftoversStep(await runOf(process.pid, root, checkout))], ctx, reporter);
   return reporter.linesOf('leftovers');
 };
+
+const goneCheckoutLines = (left: RunningRun, checkout: string): string[] => [
+  `removed the folder of test run ${left.run.pid} of ${checkout}, a checkout that is gone: ${runFolder(left.run)}`,
+  `stopped process ${left.worker.pid} (sleep infinity), left by test run ${left.run.pid} of ${checkout}, a checkout that is gone`,
+];
 
 describe('the sweep of what gone test runs left on this machine', () => {
   it('looks only at folders named as a checkout\'s key, so what else shares its root, even what this user may not read, is left alone', async () => {
@@ -76,10 +81,7 @@ describe('the sweep of what gone test runs left on this machine', () => {
     expect(existsSync(join(runFolder(going.run), 'mongo-data'))).toBe(true);
     expect(stillRunning(going.worker)).toBe(true);
     expect(said.slice(-1)).toEqual([`removed the folder of checkout ${deleted}, which is gone: ${checkoutFolder(root, deleted)}`]);
-    expect(said).toEqual(expect.arrayContaining([
-      `removed the folder of test run ${left.run.pid} of ${deleted}, a checkout that is gone: ${runFolder(left.run)}`,
-      `stopped process ${left.worker.pid} (sleep infinity), left by test run ${left.run.pid} of ${deleted}, a checkout that is gone`,
-    ]));
+    expect(said).toEqual(expect.arrayContaining(goneCheckoutLines(left, deleted)));
   });
 
   it('takes a gone run whose checkout folder names no checkout, saying so', async () => {
@@ -125,5 +127,20 @@ describe('the sweep of what gone test runs left on this machine', () => {
     await sweep(root, ours);
     expect(stillRunning(theirs.worker)).toBe(true);
     expect(existsSync(runFolder(theirs.run))).toBe(true);
+  });
+
+  it('leaves a synthetic gone run of another root alone even after its fake checkout is deleted, while a sweep of that root still takes it', async () => {
+    const [rootA, rootB] = [await folder(), await folder()];
+    const [oursA, oursB, deleted] = [await folder(), await folder(), await folder()];
+    const left = await makerGone(await runningIn(rootA, deleted));
+    await rm(deleted, { recursive: true });
+    expect(await sweep(rootB, oursB)).toEqual([]);
+    expect(stillRunning(left.worker)).toBe(true);
+    expect(existsSync(checkoutFolder(rootA, deleted))).toBe(true);
+    const said = await sweep(rootA, oursA);
+    await ended(left.worker);
+    expect(left.worker.signalCode).toBe('SIGKILL');
+    expect(existsSync(checkoutFolder(rootA, deleted))).toBe(false);
+    expect(said).toEqual(expect.arrayContaining(goneCheckoutLines(left, deleted)));
   });
 });
