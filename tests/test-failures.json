@@ -1308,5 +1308,11 @@
    "at": "2026-12-16T23:01:04.008Z",
    "why": "Running, while Temporal cannot be reached > says the memory keeper waits for a model, and what to do, while the person has none: expected { paused: false, held: +0, …(2) } to deeply equal { paused: false, held: +0, …(2) }\n    at apps/frontend/src/features/infrastructure/api/running.integration.test.ts:88:38\n    88| expect(await pauseKeeper(false)).toEqual({ paused: false, held: 0, waitsForModel: 'No models available. Deploy a vLLM or TabbyAPI app, or register an OpenAI-compatible endpoint.', started: [] })"
   }
+ ],
+ "packages/environments/testing/world.integration.test.ts": [
+  {
+   "at": "2026-12-17T00:12:07.178Z",
+   "why": "the leftovers of this checkout's gone runs > are removed from every place the world keeps runs, the disk its VMs are on included, and a run still going keeps its own there: What gone test runs on this machine left (leftovers): gone test runs left process 772280 (sleep infinity), left by test run 772279 of /tmp/koala-tests/94d0f02fc661/771585/koala-leftovers-e4ltPX, a checkout that is gone\n    at failure (packages/provision/src/steps.ts:61:20)\n    61| const failed = new StepFailed(step.id, step.title, why, printed.lines(), cause === undefined ? undefined : { cause });"
+  }
  ]
 }
