@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { DEV } from '../instances/index.js';
-import { devOwner } from './dev-machine.js';
+import { devOwner, revisionArgOf } from './dev-machine.js';
 
 const ROOT = 'http://root.koala.test';
 
@@ -61,5 +61,15 @@ describe('the owner npm run dev signs in as', () => {
     await expect(devOwner({ rootApi: ROOT, file, say: () => undefined, send: root.send }, 'used-code')).rejects.toThrow('the dev owner could not sign up on root: 403 the setup code was used already');
     await expect(readFile(file, 'utf8')).rejects.toMatchObject({ code: 'ENOENT' });
     expect(root.signedIn).toEqual([]);
+  });
+});
+
+describe('the chart revision dev-machine waits for', () => {
+  it('reads --revision as a whole number from 1, or none when omitted, refusing anything else', () => {
+    expect(revisionArgOf([])).toBeUndefined();
+    expect(revisionArgOf(['--revision', '2'])).toBe(2);
+    for (const bad of [['--revision'], ['--revision', '0'], ['--revision', 'two'], ['--revision', '1.5']]) {
+      expect(() => revisionArgOf(bad), bad.join(' ')).toThrow('--revision is the chart revision to wait for');
+    }
   });
 });

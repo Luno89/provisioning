@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { Client, Connection } from '@temporalio/client';
 import { buildDataConverter } from '@koala/engine-core/payloads';
-import { ClusterCommandFailed } from '@koala/provision';
+import { ClusterCommandFailed, releaseRevision } from '@koala/provision';
 import { createDatabase, type Database } from '../../apps/backend/src/platform/lib/db-interface.js';
 import { loadKeys } from '../../apps/backend/src/platform/lib/keys.js';
 import { temporalApiKey } from '@koala/engine-core/temporal-auth';
@@ -71,6 +71,11 @@ export async function devInKoala<T>(source: string): Promise<T> {
 
 export function devKoalaCheckout(): Promise<string> {
   return kubectl('get', 'deployment', `${DEV_RELEASE}-backend`, '-o', 'jsonpath={.spec.template.spec.volumes[?(@.name=="source")].hostPath.path}');
+}
+
+export function devKoalaRevision(): Promise<number> {
+  const { access, target } = devCluster();
+  return releaseRevision({ cluster: access.chartCluster(target) }, { release: DEV_RELEASE, namespace: DEV_NAMESPACE });
 }
 
 export interface DevOwner {

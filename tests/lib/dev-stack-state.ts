@@ -1,5 +1,5 @@
 import { temporaryStatus } from '@koala/engine-core/failures';
-import { koalaReadinessOf, MY_KOALA_PATH, type KoalaReadiness } from '../../apps/backend/src/instances/lib/koala-readiness.js';
+import { koalaReadinessOf, MY_KOALA_PATH, readinessForRevision, type KoalaReadiness } from '../../apps/backend/src/instances/lib/koala-readiness.js';
 import { signInWithPassword } from '../../apps/backend/src/accounts/services/sign-in/password-at-root.js';
 
 export type DevStackState =
@@ -12,6 +12,7 @@ export interface DevStackLooks {
   rootApi: string;
   rootFrom: () => string | undefined;
   koalaFrom: () => Promise<string>;
+  koalaRevision: () => Promise<number>;
   ownerSignIn: () => { email: string; password: string } | undefined;
 }
 
@@ -56,11 +57,22 @@ export async function devStackState(repo: string, looks: DevStackLooks): Promise
   if (!mine.ok) return refusedOrBusy('dev\'s owner asked about their Koala', 'dev\'s owner asking about their Koala', mine.status, mine.text);
   let koala: KoalaReadiness;
   try { koala = koalaReadinessOf(JSON.parse(mine.text)); } catch (err) { return { kind: 'failed', stage: `root's answer about your Koala could not be read (${(err as Error).message}): ${mine.text.slice(0, 200)}` }; }
-  if (koala.state === 'failed') return { kind: 'failed', stage: `root reports putting your Koala on this computer failed: ${koala.detail}` };
   if (koala.state === 'not yet') return { kind: 'provisioning', stage: `root has your Koala ${koala.line}` };
+  if (koala.state === 'failed') {
+    if (koala.revision === undefined) return { kind: 'failed', stage: `root reports putting your Koala on this computer failed: ${koala.detail}` };
+    let revision: number;
+    try { revision = await looks.koalaRevision(); } catch { return { kind: 'failed', stage: `root reports putting your Koala on this computer failed: ${koala.detail}` }; }
+    const judged = readinessForRevision(koala, revision);
+    if (judged.state === 'not yet') return { kind: 'provisioning', stage: judged.line.replace(/^waiting: /, '') };
+    return { kind: 'failed', stage: `root reports putting your Koala on this computer failed: ${koala.detail}` };
+  }
   let koalaFrom: string;
   try { koalaFrom = await looks.koalaFrom(); } catch (err) { return { kind: 'not this checkout', why: `root reports your Koala ready, and its pods cannot be asked which checkout they run: ${(err as Error).message}` }; }
   if (koalaFrom !== repo) return { kind: 'not this checkout', why: `your Koala's pods run ${koalaFrom || 'no checkout'}, not this checkout (${repo}), so they are not running this commit` };
+  let revision: number;
+  try { revision = await looks.koalaRevision(); } catch (err) { return { kind: 'not this checkout', why: `root reports your Koala ready, and its cluster cannot be asked which chart revision it runs: ${(err as Error).message}` }; }
+  const judged = readinessForRevision(koala, revision);
+  if (judged.state === 'not yet') return { kind: 'provisioning', stage: judged.line.replace(/^waiting: /, '') };
   return { kind: 'ready' };
 }
 
