@@ -60,6 +60,15 @@ services:
         condition: service_completed_successfully
       temporal-keys:
         condition: service_healthy
+    entrypoint:
+      - sh
+      - -eu
+      - -c
+      - |
+        trap 'exit 143' TERM INT
+        until nc -z -w 2 "$$POSTGRES_SEEDS" "$$DB_PORT" 2>/dev/null; do sleep 0.2; done
+        until wget -q -T 2 -O - "$$TEMPORAL_JWT_KEY_SOURCE1" 2>/dev/null | grep -q '"keys"'; do sleep 0.2; done
+        exec /etc/temporal/entrypoint.sh
     environment:
       - TEMPORAL_DATA_DIR=/home/temporal/temporal/data
       - DB=postgres12
