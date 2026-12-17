@@ -138,4 +138,20 @@ describe('an instance telling root how its setup after the chart goes', () => {
     await world.service.placeOn('u1', { id: 'desk', name: 'desk', meshIp: '100.64.0.7' }, 'luno', 'install-2');
     expect((await world.db.instances.getInstances('u1'))[0]!.setup).toBeUndefined();
   });
+
+  it('ignores a repeat of an already-finished setup run so a rolled-back upgrade failure or in-flight upgrade is not overwritten with ready', async () => {
+    const changed: string[] = [];
+    world.service = new InstanceService(world.db, { ...settings, serviceChanged: (saved) => { changed.push(`${saved.status}:${saved.detail}`); } }, () => world.now, () => undefined);
+    const { instanceId, token } = await joinedOn();
+    expect(await world.service.report(instanceId, token, { provision: { revision: 3, run: 'run-3', progress: setUp } })).toMatchObject({ ok: true, value: { status: 'ready' } });
+    expect(await world.service.report(instanceId, token, { status: 'installing', detail: 'Upgrading from v1 to v2' })).toMatchObject({ ok: true, value: { status: 'installing', detail: 'Upgrading from v1 to v2' } });
+    changed.length = 0;
+    expect(await world.service.report(instanceId, token, { provision: { revision: 3, run: 'run-3', progress: setUp } })).toMatchObject({ ok: true, value: { status: 'installing', detail: 'Upgrading from v1 to v2' } });
+    expect(changed).toEqual([]);
+    expect(await world.service.report(instanceId, token, { status: 'failed', detail: 'The upgrade to v2 failed, so it was rolled back to v1: ErrImagePull' })).toMatchObject({ ok: true, value: { status: 'failed', detail: 'The upgrade to v2 failed, so it was rolled back to v1: ErrImagePull' } });
+    changed.length = 0;
+    expect(await world.service.report(instanceId, token, { provision: { revision: 3, run: 'run-3', progress: setUp } })).toMatchObject({ ok: true, value: { status: 'failed', detail: 'The upgrade to v2 failed, so it was rolled back to v1: ErrImagePull' } });
+    expect(changed).toEqual([]);
+    expect(await world.service.report(instanceId, token, { provision: { revision: 3, run: 'run-4', progress: setUp } })).toMatchObject({ ok: true, value: { status: 'ready', setup: { revision: 3, run: 'run-4', state: 'up' } } });
+  });
 });

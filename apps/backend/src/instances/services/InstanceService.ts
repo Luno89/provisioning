@@ -8,7 +8,7 @@ import type { Reach } from '../lib/instance-watch.js';
 import { InstanceReach } from './InstanceReach.js';
 import { provisionReportOf, SETUP_AGAIN_ASKED, type KoalaInstallView, type PlacedKoala, type ProvisionReport } from '@koala/engine-core/koala-install';
 import { askedInstall, installUnfinished, installView, type KoalaInstallRecord } from '../lib/koala-installs.js';
-import { askedAbout, pastRevision, rolledBackTo, setupAgainAsked, setupAgainOf, setupHeard, setupSaid, statusSettled, type InstanceSetup, type SetupAgain } from '../lib/instance-setup.js';
+import { alreadySettled, askedAbout, pastRevision, rolledBackTo, setupAgainAsked, setupAgainOf, setupHeard, setupSaid, statusSettled, type InstanceSetup, type SetupAgain } from '../lib/instance-setup.js';
 
 type Store = Pick<Database, 'instances' | 'accounts' | 'machines'>;
 
@@ -345,6 +345,7 @@ export class InstanceService {
     const heard = this.setupOf(instance.setup, raw);
     if (!heard.ok) return heard;
     const { setup } = heard;
+    if (alreadySettled(instance.setup, setup)) return { ok: true, value: instance };
     const saved = await this.save(instance, { setup, ...setupSaid(setup, instance.machine, instance.running), setupAsked: undefined });
     if (saved.status !== instance.status) {
       this.routesChanged();

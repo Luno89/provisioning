@@ -557,3 +557,19 @@ Fix:
   - `Provisioning` only starts, reports to root, or lifts CPU cap for records matching its own chart revision (`record.revision === this.deps.koala.revision`), while still following an earlier running workflow to completion.
   - Backend `shutdown()` closes `provisioning` immediately on SIGTERM before HTTP draining completes.
   - Proven at unit (`until.test.ts`, `rolled-out.test.ts`, `rollout.test.ts`, `koala-rollout.test.ts`, `setup-cpu-for.test.ts`, `Provisioning.test.ts`), chart (`instance-chart.integration.test.ts`), and integration on real Mongo and Temporal (`provisioning.integration.test.ts`).
+
+## 2026-12-17 16:34 (8679c1dc1): pull-fails had its rolled-back upgrade failure overwritten by a duplicate settled setup report
+
+### What failed
+- `root-ports` and `instance-upgrades` both passed on `8679c1dc1` (292/292 requests served through the upgrade, zero drops).
+- `pull-fails` (`release-live-2026-12-17T15-53-55-654Z`) failed at `pickedFailsAndRollsBack`: after `nothing-mxrqopsu` failed to pull (`ErrImagePull`) and rolled back to `8679c1dc1b7f`, root heard `failed "The upgrade to nothing-mxrqopsu failed, so it was rolled back to 8679c1dc1b7f: ..."` followed immediately by `ready "Running 8679c1dc1b7f"`.
+
+### Cause
+- A product race on root (`InstanceService.reportSetup`): the instance had 712.6 MB unclaimed memory, so `self-upgrade.ts` scaled `8679c1dc1b7f` (revision 3) down before upgrading (`upgrade.sideBySide=false`) and `helm rollback` scaled the same revision-3 `backend` pod (`KOALA_RELEASE_REVISION=3`) back up.
+- On startup, `Provisioning.start()` waited for `koalaRolloutWaitFor` (the same rollout `self-upgrade.ts`'s `followRelease` waited for) and then called `tellRoot(current)` on revision 3's already-completed setup run (`state: 'up'`), since `toldRoot` is in-memory only.
+- That redelivered `{ revision: 3, run, progress: set-up done }` landed on root right after `self-upgrade.ts` reported `status: 'failed'`. Root's `InstanceService.reportSetup` unconditionally overwrote `instance.status` and `instance.detail` with `setupSaid(setup, ...)` (`ready "Running 8679c1dc1b7f"`), clobbering the failed-upgrade status even though root had already recorded that exact `(revision, run)` as `'up'`. Any backend restart after a rolled-back upgrade or during an in-flight upgrade hit the same clobber.
+
+### Fix
+- Added pure `alreadySettled(before, heard)` in `apps/backend/src/instances/lib/instance-setup.ts` and guarded `InstanceService.reportSetup` in `apps/backend/src/instances/services/InstanceService.ts`: when root already holds the same `(revision, run, state)` for a settled (`'up'` or `'failed'`) setup run, redelivery succeeds idempotently (`200 OK`) without overwriting `instance.status` or `instance.detail` or firing `serviceChanged`/`routesChanged`.
+- At-least-once delivery from `Provisioning.start()` is preserved (if root never heard `'up'` before a restart, `before.state` is `'running'` or `undefined` so the report still settles root to `'ready'`).
+- Proven at unit in `instance-setup.test.ts` and `InstanceService.test.ts` (reproduced failing red first).

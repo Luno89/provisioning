@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { PROVISION_DONE_STAGE, PROVISION_DONE_TITLE } from '@koala/engine-core/koala-install';
-import { askedAbout, rolledBackTo, setupAgainAsked, setupAgainOf, setupHeard, setupSaid, statusSettled, type InstanceSetup } from './instance-setup.js';
+import { alreadySettled, askedAbout, rolledBackTo, setupAgainAsked, setupAgainOf, setupHeard, setupSaid, statusSettled, type InstanceSetup } from './instance-setup.js';
 
 const AT = '2026-11-18T10:01:00.000Z';
 const gitea = { stage: 'gitea', title: 'Gitea, your repositories and images' };
@@ -83,5 +83,17 @@ describe('setting a Koala up again after its setup stopped', () => {
     expect(askedAbout(asked, failedAgain)).toBe(true);
     expect(askedAbout(asked, { ...failedAgain, run: 'run-2' })).toBe(false);
     expect(askedAbout(koala, failedAgain)).toBe(false);
+  });
+
+  it('recognizes a repeat of a setup run that already settled so redelivery changes nothing', () => {
+    const up: InstanceSetup = { ...working, state: 'up' };
+    const failed: InstanceSetup = { ...working, state: 'failed', why: 'disk full' };
+    expect(alreadySettled(undefined, up)).toBe(false);
+    expect(alreadySettled(working, up)).toBe(false);
+    expect(alreadySettled(up, up)).toBe(true);
+    expect(alreadySettled(failed, failed)).toBe(true);
+    expect(alreadySettled(failed, up)).toBe(false);
+    expect(alreadySettled(up, { ...up, run: 'run-2' })).toBe(false);
+    expect(alreadySettled(up, { ...up, revision: 5 })).toBe(false);
   });
 });

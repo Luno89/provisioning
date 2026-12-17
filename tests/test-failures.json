@@ -847,6 +847,10 @@
   {
    "at": "2026-12-17T06:28:17.122Z",
    "why": "failed: exited with code 1; kept in /home/luno/Code/provisioning/tests/.vm-logs/release-live-2026-12-17T05-50-07-097Z"
+  },
+  {
+   "at": "2026-12-17T16:34:51.692Z",
+   "why": "failed: exited with code 1; kept in /home/luno/Code/provisioning/tests/.vm-logs/release-live-2026-12-17T15-53-55-654Z"
   }
  ],
  "tests/root-steps/packages.container.test.ts": [
@@ -1337,6 +1341,12 @@
   {
    "at": "2026-12-17T06:39:22.650Z",
    "why": "two fresh roots, each bootstrapped by the real bootstrap.sh in lab mode, side by side; the first given the issuer's settings on stdin, as a bought root is: Error: restore-first-mxr6hdiad2b425 saying it is ready: root's own wait (root-ready.sh wait) ended with 1, so root will not say it is ready:; its logs are in /home/luno/Code/provisioning/tests/.vm-logs/restore-live-2026-12-17T06-28-20-833Z/run.log"
+  }
+ ],
+ "tests/release-live.ts#pull-fails": [
+  {
+   "at": "2026-12-17T16:34:51.698Z",
+   "why": "nothing-mxrqopsu picked in the instance's Settings: the instance starts its check-in at once, its image cannot be pulled, it rolls itself back, tells root, and stays at its addresses: AssertionError [ERR_ASSERTION]: root did not hear installing then failed; its logs are in /home/luno/Code/provisioning/tests/.vm-logs/release-live-2026-12-17T15-53-55-654Z/run.log"
   }
  ]
 }

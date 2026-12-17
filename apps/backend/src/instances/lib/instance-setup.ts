@@ -96,3 +96,10 @@ export function setupAgainAsked(instance: SetupAgainHeld, connected: boolean, at
 }
 
 export const askedAbout = (instance: SetupAgainHeld, report: ProvisionReport): boolean => instance.setupAsked?.run === report.run;
+
+export const alreadySettled = (before: InstanceSetup | undefined, heard: InstanceSetup): boolean =>
+  before !== undefined
+  && before.state !== 'running'
+  && before.revision === heard.revision
+  && before.run === heard.run
+  && before.state === heard.state;
