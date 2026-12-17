@@ -11,8 +11,8 @@ import { DependencyStates } from '../../platform/services/DependencyStates.js';
 const KOALA: ProvisionTarget = { kind: 'koala', clusterId: 'machine-desk' };
 const LAB: ProvisionTarget = { kind: 'machine', clusterId: 'machine-lab', machine: 'lab', deviceId: 'device-lab' };
 
-function setUp(given: { revision?: number; tellAgain?: Reopening; startAgain?: Reopening; share?: () => Promise<SetupShare>; liftFails?: number } = {}) {
-  const store = new MemoryInfrastructureStore();
+function setUp(given: { store?: MemoryInfrastructureStore; revision?: number; tellAgain?: Reopening; startAgain?: Reopening; share?: () => Promise<SetupShare>; liftFails?: number; ready?: (signal: AbortSignal) => Promise<void> } = {}) {
+  const store = given.store ?? new MemoryInfrastructureStore();
   const cpu: string[] = [];
   const lifted: { done: () => void }[] = [];
   let gaveBack = false;
@@ -67,6 +67,7 @@ function setUp(given: { revision?: number; tellAgain?: Reopening; startAgain?: R
     liftAgain: reopening(1),
     ...(given.tellAgain ? { tellAgain: given.tellAgain } : {}),
     ...(given.startAgain ? { startAgain: given.startAgain } : {}),
+    ...(given.ready ? { ready: given.ready } : {}),
   });
   const end = (workflowId: string, why: string) => {
     const ending = endings.get(workflowId);
@@ -612,6 +613,71 @@ describe('setting Koala up after its chart', () => {
     expect(started.filter((input) => input.recordId === asked.id)).toEqual([{ ownerId: 'owner-1', recordId: asked.id, target: LAB, revision: 4, reason: 'missing' }]);
     expect(runs.start).toHaveBeenCalledTimes(2);
     await provisioning.close();
+  });
+
+  it('never starts, reports, or lifts CPU for a newer revision\'s setup opened while this older revision is still running', async () => {
+    const store = new MemoryInfrastructureStore();
+    const oldRev = setUp({ store, revision: 1, share: async () => ({ capped: true, cores: 1, why: 'capped' }) });
+    await oldRev.provisioning.start();
+    const [rev1] = await store.getProvisioning(KOALA.clusterId);
+    const rev1Up = pieceHeard({ ...rev1!, pieces: upPieces(rev1!) }, setUpProgress(), '2026-11-18T10:05:00.000Z');
+    await store.patchProvisioning(rev1!.id, { pieces: rev1Up.pieces, state: rev1Up.state, endedAt: rev1Up.endedAt! });
+    await oldRev.liftedOnce();
+    await oldRev.rootHeard(rev1!.pieces.length + 1);
+    const cpuBefore = oldRev.cpu.length;
+
+    const rev2 = earlier(KOALA, 2, 'rev2');
+    await store.openProvisioning(rev2);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    expect(oldRev.started.filter((input) => input.revision === 2)).toEqual([]);
+    expect((await store.getProvisioningRun(rev2.id))?.workflowId).toBeUndefined();
+    const rev2Up = pieceHeard({ ...rev2, pieces: upPieces(rev2) }, setUpProgress(), '2026-11-18T10:09:00.000Z');
+    await store.patchProvisioning(rev2.id, { pieces: rev2Up.pieces, state: rev2Up.state, endedAt: rev2Up.endedAt!, share: { capped: true, cores: 1, why: 'capped' } });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(oldRev.reported.filter((report) => report.revision === 2)).toEqual([]);
+    expect(oldRev.cpu.slice(cpuBefore)).toEqual([]);
+    await oldRev.provisioning.close();
+  });
+
+  it('waits until this revision\'s rollout has replaced old pods before opening or starting any setup, and stops waiting when closed', async () => {
+    let rolledOut!: () => void;
+    let readyCalls = 0;
+    const ready = () => {
+      readyCalls += 1;
+      return new Promise<void>((done) => { rolledOut = done; });
+    };
+    const { provisioning, store, started, root } = setUp({ revision: 2, ready });
+    root.setupAsked.mockResolvedValue({ at: '2026-11-18T10:00:00.000Z', revision: 2 });
+
+    const starting = provisioning.start();
+    const asked = provisioning.rootAsked();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(await store.getProvisioning(KOALA.clusterId)).toEqual([]);
+    expect(started).toEqual([]);
+    expect(readyCalls).toBe(1);
+
+    rolledOut();
+    await Promise.all([starting, asked]);
+    expect(started).toHaveLength(1);
+    expect(started[0]).toMatchObject({ revision: 2 });
+    await provisioning.close();
+
+    let abortSignal: AbortSignal | undefined;
+    const closing = setUp({
+      revision: 2,
+      ready: (signal) => new Promise<void>((_done, reject) => {
+        abortSignal = signal;
+        signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+      }),
+    });
+    const pending = closing.provisioning.start();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    await closing.provisioning.close();
+    await pending;
+    expect(abortSignal?.aborted).toBe(true);
+    expect(await closing.store.getProvisioning(KOALA.clusterId)).toEqual([]);
+    expect(closing.started).toEqual([]);
   });
 });
 

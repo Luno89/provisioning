@@ -14,8 +14,8 @@ export function workloadResources(namespace: string, labelSelector: string): Res
   return WORKLOAD_KINDS.map(({ api, plural, kind }) => ({ kind, path: `${api}/namespaces/${encodeURIComponent(namespace)}/${plural}`, labelSelector }));
 }
 
-export function rolledOut<R>(cluster: ClusterWatch, what: string, resources: readonly Resource[], judge: Judge<Listed, R>, say?: (waiting: string) => void): Promise<R> {
-  return until(what, informers(cluster, resources), judge, say);
+export function rolledOut<R>(cluster: ClusterWatch, what: string, resources: readonly Resource[], judge: Judge<Listed, R>, say?: (waiting: string) => void, signal?: AbortSignal): Promise<R> {
+  return until(what, informers(cluster, resources), judge, say, signal);
 }
 
 export const CRDS: Resource = { kind: 'CustomResourceDefinition', path: '/apis/apiextensions.k8s.io/v1/customresourcedefinitions' };

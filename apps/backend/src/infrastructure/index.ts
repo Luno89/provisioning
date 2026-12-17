@@ -76,7 +76,8 @@ export { BUILD_TOKENS_MIGRATION, cleanUpBuildTokens, pullSecretWriter } from './
 export { MEMORY_INDEX_APPS_MIGRATION, removeMemoryIndexApps } from './services/memory-index-apps.js';
 export { PodLogTails, podLogRoom } from './services/PodLogTails.js';
 export { ProvisionAsks, Provisioning } from './services/Provisioning.js';
-export { setupCpuFor } from './wiring/provisioning.js';
+export { KOALA_INSTANCE_PART_OF, KOALA_SETUP_COMPONENTS, koalaRolledOut, koalaRolloutResources } from './lib/koala-rollout.js';
+export { koalaRolloutWaitFor, setupCpuFor } from './wiring/provisioning.js';
 export type { ProvisionAsksDeps, ProvisioningDeps, ProvisionRoot, ProvisionRuns, RootAnswer } from './services/Provisioning.js';
 export { NO_CLUSTER_OF_ITS_OWN, SetUpPieces } from './services/SetUpPieces.js';
 export type { SetUpPiecesOf, WhenPieceUp } from './services/SetUpPieces.js';

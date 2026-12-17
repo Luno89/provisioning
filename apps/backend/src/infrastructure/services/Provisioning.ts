@@ -39,6 +39,7 @@ export interface ProvisioningDeps {
   changed(ownerId: string, view: ProvisioningView): void;
   log(line: string): void;
   cpu: SetupCpuControl;
+  ready?: ((signal: AbortSignal) => Promise<void>) | undefined;
   now?: () => Date;
   tellAgain?: Reopening;
   startAgain?: Reopening;
@@ -114,6 +115,7 @@ export class Provisioning implements Provisioner {
   private readonly unread = new Set<string>();
   private readonly tellAgain: Reopening;
   private telling: Promise<void> = Promise.resolve();
+  private rollout: Promise<void> | undefined;
   private closed = false;
   private readonly stopping = new AbortController();
 
@@ -129,16 +131,38 @@ export class Provisioning implements Provisioner {
     return this.deps.now ? this.deps.now() : new Date();
   }
 
+  private isOwnRevision(record: ProvisioningRecord): boolean {
+    return record.revision === this.deps.koala.revision;
+  }
+
+  private async waitReady(): Promise<void> {
+    if (!this.deps.ready) return;
+    this.rollout ??= this.deps.ready(this.stopping.signal).catch((err: unknown) => {
+      this.rollout = undefined;
+      throw err;
+    });
+    await this.rollout;
+  }
+
   async start(): Promise<void> {
+    try {
+      await this.waitReady();
+    } catch (err) {
+      if (this.closed) return;
+      throw err;
+    }
+    if (this.closed) return;
     if (!this.watching) {
       this.watching = this.deps.store.watchProvisioning((record) => this.heard(record));
       await this.watching.ready;
     }
+    if (this.closed) return;
     for (const record of await this.deps.store.getProvisioning()) {
       if (record.state === 'running') await this.resume(record);
     }
+    if (this.closed) return;
     const current = await this.startRun(this.koalaTarget, 'revision');
-    this.tellRoot(current);
+    if (this.isOwnRevision(current)) this.tellRoot(current);
   }
 
   async close(): Promise<void> {
@@ -150,11 +174,19 @@ export class Provisioning implements Provisioner {
     await this.telling;
   }
 
-  ensure(target: ProvisionTarget, reason: Exclude<ProvisionReason, 'revision'>): Promise<ProvisioningRecord> {
+  async ensure(target: ProvisionTarget, reason: Exclude<ProvisionReason, 'revision'>): Promise<ProvisioningRecord> {
+    await this.waitReady();
     return this.startRun(target, reason);
   }
 
   async again(clusterId: string): Promise<ProvisioningRecord | undefined> {
+    try {
+      await this.waitReady();
+    } catch (err) {
+      if (this.closed) return undefined;
+      throw err;
+    }
+    if (this.closed) return undefined;
     const record = (await this.deps.store.getProvisioning(clusterId)).at(-1);
     return record ? this.startRun(record.target, 'asked', {}) : undefined;
   }
@@ -162,6 +194,13 @@ export class Provisioning implements Provisioner {
   async rootAsked(): Promise<ProvisioningRecord | undefined> {
     const ask = await this.deps.root.setupAsked();
     if (!ask || (ask.revision !== undefined && ask.revision !== this.deps.koala.revision)) return undefined;
+    try {
+      await this.waitReady();
+    } catch (err) {
+      if (this.closed) return undefined;
+      throw err;
+    }
+    if (this.closed) return undefined;
     const asked = ask.at;
     const records = await this.deps.store.getProvisioning(this.deps.koala.clusterId);
     if (askAnswered(records, asked)) return undefined;
@@ -187,10 +226,10 @@ export class Provisioning implements Provisioner {
 
   private heard(record: ProvisioningRecord): void {
     this.deps.changed(record.ownerId, provisioningView(record));
-    if (record.target.kind === 'koala') this.tellRoot(record);
-    if (record.target.kind === 'koala' && record.state !== 'running' && record.share?.capped !== false && !this.givenBack.has(record.id)) this.giveBack(record.id, this.capGeneration);
+    if (record.target.kind === 'koala' && this.isOwnRevision(record)) this.tellRoot(record);
+    if (record.target.kind === 'koala' && this.isOwnRevision(record) && record.state !== 'running' && record.share?.capped !== false && !this.givenBack.has(record.id)) this.giveBack(record.id, this.capGeneration);
     if (record.state === 'running' && record.workflowId) this.follow(record.id, record.workflowId);
-    if (record.state === 'running' && !record.workflowId && !this.closed) void this.startAsked(record.id);
+    if (record.state === 'running' && !record.workflowId && this.isOwnRevision(record) && !this.closed) void this.startAsked(record.id);
     if (record.state !== 'running' && record.target.clusterId === this.deps.koala.clusterId && record.revision < this.deps.koala.revision && !this.closed) void this.startOwnRevision();
   }
 
@@ -207,7 +246,7 @@ export class Provisioning implements Provisioner {
     this.starting.add(recordId);
     try {
       const record = await this.deps.store.getProvisioningRun(recordId);
-      if (record?.state === 'running' && !record.workflowId) await this.begin(record);
+      if (record?.state === 'running' && !record.workflowId && this.isOwnRevision(record)) await this.begin(record);
     } catch (err) {
       this.deps.log(`[provisioning] the setup ${recordId} another process asked for could not be started: ${messageOf(err)}`);
     } finally {
@@ -266,11 +305,12 @@ export class Provisioning implements Provisioner {
   }
 
   private async resume(record: ProvisioningRecord): Promise<void> {
-    this.tellRoot(record);
+    if (this.isOwnRevision(record)) this.tellRoot(record);
     if (record.workflowId) {
       this.follow(record.id, record.workflowId);
       return;
     }
+    if (!this.isOwnRevision(record)) return;
     if (this.starting.has(record.id)) return;
     this.starting.add(record.id);
     try {

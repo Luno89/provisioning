@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { releaseRollout, rolloutAcross, rolloutOf, SETUP_LABEL, stuckHook, type CrashTries } from './rollout.js';
+import { deploymentsSettled, releaseRollout, rolloutAcross, rolloutOf, SETUP_LABEL, stuckHook, type CrashTries } from './rollout.js';
 
 const fresh = (): CrashTries => ({});
 
@@ -275,5 +275,63 @@ describe('how far a release of a chart has got, its setup Jobs included', () => 
     const unplaced = { ...pod('seed-x', { kind: 'Job', name: 'instance-seed-4' }, {}), status: { phase: 'Pending', conditions: [{ type: 'PodScheduled', status: 'False', message: '0/1 nodes are available: 1 Insufficient cpu.' }] } };
     expect(releaseRollout({ items: [backend, job('instance-seed-4', 'seed', { active: 1 }), unplaced] }, fresh()))
       .toEqual({ state: 'rolling', waiting: ['job/instance-seed-4 waits for room: 0/1 nodes are available: 1 Insufficient cpu.'] });
+  });
+});
+
+describe('waiting until named component deployments have replaced every old pod', () => {
+  const componentDeployment = (component: string, revision: string, status: Record<string, number>) => ({
+    ...deployment(`instance-${component}`, revision, status),
+    spec: { replicas: 1, selector: { matchLabels: { 'app.kubernetes.io/component': component } } },
+  });
+  const componentPod = (component: string, name: string, rs: string, extra: Record<string, unknown> = {}, phase = 'Running') => ({
+    kind: 'Pod',
+    metadata: { name, labels: { 'app.kubernetes.io/component': component }, ownerReferences: [{ kind: 'ReplicaSet', name: rs }], ...extra },
+    status: { phase, containerStatuses: [{ name: component, ...ready }] },
+  });
+
+  const settled = (components: readonly string[]) => components.flatMap((component) => [
+    componentDeployment(component, '2', { replicas: 1, updatedReplicas: 1, availableReplicas: 1 }),
+    replicaSet(`${component}-rev2`, `instance-${component}`, '2'),
+    componentPod(component, `${component}-rev2-a`, `${component}-rev2`),
+  ]);
+
+  it('is done once every named component is updated, available and runs only pods of its current replica set', () => {
+    expect(deploymentsSettled({ items: settled(['backend', 'worker-engine', 'worker-cluster']) }, ['backend', 'worker-engine', 'worker-cluster']))
+      .toEqual({ done: true });
+  });
+
+  it('waits while a component is missing, still rolling, or still has an old pod stopping', () => {
+    expect(deploymentsSettled({ items: settled(['backend']) }, ['backend', 'worker-engine']))
+      .toEqual({ waiting: 'deployment for worker-engine is not listed yet' });
+    expect(deploymentsSettled({
+      items: [
+        ...settled(['backend']),
+        componentDeployment('worker-engine', '2', { replicas: 2, updatedReplicas: 1, availableReplicas: 1 }),
+        replicaSet('worker-engine-rev2', 'instance-worker-engine', '2'),
+        componentPod('worker-engine', 'worker-engine-rev2-a', 'worker-engine-rev2'),
+      ],
+    }, ['backend', 'worker-engine'])).toEqual({ waiting: 'deployment/instance-worker-engine still runs its old pods' });
+    expect(deploymentsSettled({
+      items: [
+        ...settled(['backend', 'worker-engine']),
+        replicaSet('backend-rev1', 'instance-backend', '1'),
+        componentPod('backend', 'backend-rev1-old', 'backend-rev1', { deletionTimestamp: '2026-12-17T06:27:26Z' }),
+      ],
+    }, ['backend', 'worker-engine'])).toEqual({ waiting: 'deployment/instance-backend still has old pod backend-rev1-old stopping' });
+  });
+
+  it('ignores already finished pods of an older replica set and waits when no current pod is listed yet', () => {
+    expect(deploymentsSettled({
+      items: [
+        ...settled(['backend']),
+        componentPod('backend', 'backend-rev1-done', 'backend-rev1', {}, 'Succeeded'),
+      ],
+    }, ['backend'])).toEqual({ done: true });
+    expect(deploymentsSettled({
+      items: [
+        componentDeployment('backend', '2', { replicas: 1, updatedReplicas: 1, availableReplicas: 1 }),
+        replicaSet('backend-rev2', 'instance-backend', '2'),
+      ],
+    }, ['backend'])).toEqual({ waiting: 'deployment/instance-backend has no current pod yet' });
   });
 });

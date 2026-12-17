@@ -104,6 +104,19 @@ describe('waiting until a source says what is waited for', () => {
     source.broke('late');
     expect(judgedAfter).toBe(0);
   });
+
+  it('closes its source and stops when its signal aborts, or before opening when already aborted', async () => {
+    const source = pushed(0);
+    const stop = new AbortController();
+    const done = until('three', source, atLeast(3), undefined, stop.signal);
+    stop.abort(new Error('shutting down'));
+    await expect(done).rejects.toThrow('shutting down');
+    expect(source.closed()).toBe(true);
+
+    const unopened = pushed(0);
+    await expect(until('three', unopened, atLeast(3), undefined, stop.signal)).rejects.toThrow('shutting down');
+    expect(unopened.opened()).toBe(0);
+  });
 });
 
 describe('sources joined into one', () => {

@@ -15,19 +15,27 @@ export type Judged<R> = { done: R } | { waiting: string } | { hopeless: string }
 
 export type Judge<T, R> = (state: T) => Judged<R> | Promise<Judged<R>>;
 
-export function until<T, R>(what: string, source: Source<T>, judge: Judge<T, R>, say?: (waiting: string) => void): Promise<R> {
+export function until<T, R>(what: string, source: Source<T>, judge: Judge<T, R>, say?: (waiting: string) => void, signal?: AbortSignal): Promise<R> {
   return new Promise<R>((resolve, reject) => {
+    const abortReason = (): unknown => signal?.reason ?? new Error(`${what}: stopped`);
+    if (signal?.aborted) {
+      reject(abortReason());
+      return;
+    }
     let over = false;
     let judging = false;
     let next: { state: T } | undefined;
     let said: string | undefined;
     let subscription: Subscription | undefined;
+    const onAbort = (): void => end(() => reject(abortReason()));
     const end = (settle: () => void): void => {
       if (over) return;
       over = true;
+      signal?.removeEventListener('abort', onAbort);
       subscription?.close();
       settle();
     };
+    signal?.addEventListener('abort', onAbort, { once: true });
     const verdict = (judged: Judged<R>): void => {
       if ('done' in judged) end(() => resolve(judged.done));
       else if ('hopeless' in judged) end(() => reject(new Hopeless(`${what}: ${judged.hopeless}`)));

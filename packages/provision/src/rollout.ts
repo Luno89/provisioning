@@ -1,3 +1,4 @@
+import type { Judged } from '@koala/engine-core/until';
 import { assessWorkload, podTroubles, type Trouble } from './workload-health.js';
 
 export type Rollout = { state: 'done' } | { state: 'rolling'; waiting: string } | { state: 'hopeless'; reason: string };
@@ -9,8 +10,9 @@ interface Condition { type?: string; status?: string; reason?: string; message?:
 interface Item {
   kind?: string;
   metadata?: { name?: string; generation?: number; labels?: Record<string, string>; annotations?: Record<string, string>; ownerReferences?: Owner[]; deletionTimestamp?: string; creationTimestamp?: string };
-  spec?: { replicas?: number };
+  spec?: { replicas?: number; selector?: { matchLabels?: Record<string, string> } };
   status?: {
+    phase?: string;
     observedGeneration?: number; replicas?: number; updatedReplicas?: number; availableReplicas?: number; readyReplicas?: number;
     currentRevision?: string; updateRevision?: string;
     desiredNumberScheduled?: number; updatedNumberScheduled?: number; numberAvailable?: number;
@@ -273,4 +275,39 @@ export function stuckHook(listed: unknown, since: number, tries: CrashTries, now
   }
   const health = assessWorkload({ items: pods }, now);
   return health.health === 'unhealthy' ? `the chart's ${health.reason}` : undefined;
+}
+
+const COMPONENT_LABEL = 'app.kubernetes.io/component';
+
+export function deploymentsSettled(listed: unknown, components: readonly string[]): Judged<true> {
+  const items = itemsOf(listed);
+  const deployments = items.filter((item) => item.kind === 'Deployment');
+  const activePods = items.filter((item) => item.kind === 'Pod' && item.status?.phase !== 'Succeeded' && item.status?.phase !== 'Failed');
+  const waiting: string[] = [];
+  for (const component of components) {
+    const deployment = deployments.find((item) => item.spec?.selector?.matchLabels?.[COMPONENT_LABEL] === component);
+    if (!deployment) {
+      waiting.push(`deployment for ${component} is not listed yet`);
+      continue;
+    }
+    const name = `deployment/${deployment.metadata?.name ?? component}`;
+    const rolling = waitingOn(deployment);
+    if (rolling) {
+      waiting.push(rolling);
+      continue;
+    }
+    const current = currentSets(items, deployment);
+    if (current.length === 0) {
+      waiting.push(`${name} has no current replica set yet`);
+      continue;
+    }
+    const pods = activePods.filter((pod) => pod.metadata?.labels?.[COMPONENT_LABEL] === component);
+    const oldPod = pods.find((pod) => !current.some((set) => ownedBy(pod, 'ReplicaSet', set.metadata?.name)));
+    if (oldPod) {
+      waiting.push(`${name} still has old pod ${oldPod.metadata?.name ?? 'unknown'} stopping`);
+      continue;
+    }
+    if (pods.length === 0) waiting.push(`${name} has no current pod yet`);
+  }
+  return waiting.length > 0 ? { waiting: waiting.join('; ') } : { done: true };
 }

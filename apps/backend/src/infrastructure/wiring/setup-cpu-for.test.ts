@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { setupCpuFor } from './provisioning.js';
+import type { ChartCluster, Watch } from '@koala/provision';
+import { KOALA_SETUP_COMPONENTS } from '../lib/koala-rollout.js';
+import { koalaRolloutWaitFor, setupCpuFor } from './provisioning.js';
 
 describe('the share of the machine a Koala\'s own setup gets', () => {
   it('counts only the apps running or unhealthy on the Koala\'s own cluster, and measures that cluster', async () => {
@@ -34,5 +36,60 @@ describe('the share of the machine a Koala\'s own setup gets', () => {
       freeCpu: async () => { throw new Error('nothing is measured'); },
     })('desk');
     expect(await cpu.cap()).toEqual({ capped: false, why: 'nothing of yours runs on this machine, so setup uses all of it' });
+  });
+});
+
+describe('waiting for Koala\'s own rollout before setting up a revision', () => {
+  it('watches Koala\'s own cluster in its namespace until old pods are gone, logging what it waits on', async () => {
+    const rev2Deployments = KOALA_SETUP_COMPONENTS.map((component) => ({
+      kind: 'Deployment',
+      metadata: { name: `instance-${component}`, uid: `dep-${component}`, generation: 2, annotations: { 'deployment.kubernetes.io/revision': '2' } },
+      spec: { replicas: 1, selector: { matchLabels: { 'app.kubernetes.io/component': component } } },
+      status: { observedGeneration: 2, replicas: 1, updatedReplicas: 1, availableReplicas: 1 },
+    }));
+    const rev2ReplicaSets = KOALA_SETUP_COMPONENTS.map((component) => ({
+      kind: 'ReplicaSet',
+      metadata: { name: `${component}-rev2`, uid: `rs-${component}`, annotations: { 'deployment.kubernetes.io/revision': '2' }, ownerReferences: [{ kind: 'Deployment', name: `instance-${component}` }] },
+    }));
+    const rev2Pods = KOALA_SETUP_COMPONENTS.map((component) => ({
+      kind: 'Pod',
+      metadata: { name: `${component}-rev2-pod`, uid: `pod-${component}`, labels: { 'app.kubernetes.io/component': component }, ownerReferences: [{ kind: 'ReplicaSet', name: `${component}-rev2` }] },
+      status: { phase: 'Running' },
+    }));
+    const oldBackendPod = {
+      kind: 'Pod',
+      metadata: { name: 'backend-rev1-pod', uid: 'pod-old-backend', labels: { 'app.kubernetes.io/component': 'backend' }, ownerReferences: [{ kind: 'ReplicaSet', name: 'backend-rev1' }] },
+      status: { phase: 'Running' },
+    };
+
+    let podWatch!: (chunk: string) => void;
+    let opened!: () => void;
+    const podsWatched = new Promise<void>((done) => { opened = done; });
+    const chartCluster: ChartCluster = {
+      helm: async () => '',
+      kubectl: async (args) => {
+        const raw = args.find((arg) => arg.startsWith('--raw=')) ?? '';
+        if (raw.includes('/deployments')) return JSON.stringify({ metadata: { resourceVersion: '1' }, items: rev2Deployments });
+        if (raw.includes('/replicasets')) return JSON.stringify({ metadata: { resourceVersion: '1' }, items: rev2ReplicaSets });
+        return JSON.stringify({ metadata: { resourceVersion: '1' }, items: [...rev2Pods, oldBackendPod] });
+      },
+      watch: async (path, heard): Promise<Watch> => {
+        if (path.includes('/pods')) {
+          podWatch = heard;
+          opened();
+        }
+        return { stop: () => undefined, ended: new Promise(() => undefined) };
+      },
+    };
+    const logged: string[] = [];
+    const wait = koalaRolloutWaitFor({
+      access: { chartCluster: () => chartCluster, own: () => ({ clusterId: 'desk', kind: 'koala' }) },
+      namespace: 'nowrinkles',
+      log: (line) => { logged.push(line); },
+    })(new AbortController().signal);
+    await podsWatched;
+    podWatch(`${JSON.stringify({ type: 'DELETED', object: oldBackendPod })}\n`);
+    await wait;
+    expect(logged).toEqual(['[provisioning] waiting to start setup: deployment/instance-backend still has old pod backend-rev1-pod stopping']);
   });
 });
