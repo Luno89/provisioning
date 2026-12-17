@@ -519,13 +519,13 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
     signals: { open: (ownerId) => poisoning.list(ownerId, { open: true }) },
     egress,
   });
-  let closeProvisioning: (() => void) | undefined;
+  let provisioning: { close(): Promise<void> } | undefined;
   if (role.role === 'instance' && role.instance && settings.instance) {
     if (!instanceReporter) throw new Error('this instance has its client settings but no sign-in through root to get a service token with');
     const clusterId = koalaClusterId;
     const instanceNamespace = settings.instance.namespace;
     wireOwnerRemoval(instanceSide, new OwnerRemoval({ ownerId: role.instance.ownerId, root: instanceReporter, workflows: temporalRemovalWorkflows(getTemporalClient, QUEUES.engine) }));
-    const provisioning = wireProvisioning({
+    const wired = wireProvisioning({
       tenant, db, io, runs: engineRuns, dependencies,
       client: () => (temporalBridge.isReady() ? temporalBridge.client.workflow : undefined),
       connected: () => temporalBridge.connected(),
@@ -536,9 +536,9 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
       cpu: setupCpuFor({ access: clusterAccess, namespace: instanceNamespace, deployments: db.infrastructure, freeCpu: freeCpuThrough(clusterProxyService) }),
       ready: koalaRolloutWaitFor({ access: clusterAccess, namespace: instanceNamespace }),
     });
-    if (!isOff(provisioning)) {
-      closeProvisioning = () => { void provisioning.close(); };
-      wireSetupAgain(instanceSide, provisioning);
+    if (!isOff(wired)) {
+      provisioning = wired;
+      wireSetupAgain(instanceSide, wired);
     }
     setUp.whenUp('egress', 'keeping the egress proxy in step with the grants', () => { void egress.keepSynced(); });
   }
@@ -601,7 +601,7 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
     if (stopping) return;
     stopping = true;
     void stopBackend({
-      stopping: () => { dependencies.stop(); clusterProxyService.stopAll(); closeProvisioning?.(); },
+      stopping: () => { dependencies.stop(); clusterProxyService.stopAll(); void provisioning?.close(); },
       sockets: signedInSockets,
       streams: engineStream,
       drain: { place, ...(account ? { slices: inClusterSlices(account) } : {}), server: httpServer, log: (line) => console.log(line) },

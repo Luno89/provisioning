@@ -346,7 +346,7 @@
  "apps/backend/src/releases/wiring/releases.ts#treeTypes": 1,
  "apps/backend/src/scripts/accounts.ts#(anonymous)": 1,
  "apps/backend/src/scripts/accounts.ts#main": 1,
- "apps/backend/src/scripts/dev-machine.ts#(anonymous)": 3,
+ "apps/backend/src/scripts/dev-machine.ts#(anonymous)": 2,
  "apps/backend/src/scripts/dev-machine.ts#joinedAlready": 1,
  "apps/backend/src/scripts/dev-machine.ts#joinedHere": 1,
  "apps/backend/src/scripts/dev-machine.ts#pause": 1,

@@ -143,12 +143,14 @@ async function joinedAlready(): Promise<void> {
   process.exit(urls?.ROOT_WEB && await joinedHere(urls.ROOT_WEB) ? 0 : 1);
 }
 
+export function reportDevFailure(err: unknown, sayError: (line: string) => void = console.error, exit: (code: number) => void = process.exit): void {
+  sayError(`dev: ${(err as Error).message}`);
+  exit(1);
+}
+
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const run = process.argv[2] === 'joined'
     ? joinedAlready()
     : devMachine(process.argv.slice(2), { data: DATA, config: CONFIG, folder: join(os.homedir(), 'koala'), root: DEV_ROOT, owner, joined: joinedHere, join: joinThisComputer, imageMirrors: imageMirrorsOnThisComputer() });
-  run.catch((err) => {
-    console.error(`dev: ${(err as Error).message}`);
-    process.exit(1);
-  });
+  void run.catch(reportDevFailure);
 }

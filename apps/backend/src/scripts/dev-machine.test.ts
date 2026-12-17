@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { DEV } from '../instances/index.js';
-import { devOwner, revisionArgOf } from './dev-machine.js';
+import { devOwner, reportDevFailure, revisionArgOf } from './dev-machine.js';
 
 const ROOT = 'http://root.koala.test';
 
@@ -71,5 +71,13 @@ describe('the chart revision dev-machine waits for', () => {
     for (const bad of [['--revision'], ['--revision', '0'], ['--revision', 'two'], ['--revision', '1.5']]) {
       expect(() => revisionArgOf(bad), bad.join(' ')).toThrow('--revision is the chart revision to wait for');
     }
+  });
+
+  it('reports a failure with the dev prefix and exits with status 1', () => {
+    const errors: string[] = [];
+    const codes: number[] = [];
+    reportDevFailure(new Error('root did not answer'), (line) => errors.push(line), (code) => codes.push(code));
+    expect(errors).toEqual(['dev: root did not answer']);
+    expect(codes).toEqual([1]);
   });
 });
