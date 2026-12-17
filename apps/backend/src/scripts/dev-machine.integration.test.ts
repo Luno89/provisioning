@@ -178,7 +178,7 @@ describe('dev finding this computer\'s Koala stopped setting itself up', () => {
       'your Koala is ready: Running t',
     ]);
 
-    await root.setup({ revision: 2, run: 'run-2', progress: { ...gitea, state: 'failed', why: 'old failure' } });
+    await root.setup({ revision: 2, run: 'run-2b', progress: { ...gitea, state: 'failed', why: 'old failure' } });
     const retrySaid: string[] = [];
     const retryNext: ProvisionReport[] = [
       { revision: 3, run: 'run-3', progress: { stage: PROVISION_DONE_STAGE, title: PROVISION_DONE_TITLE, state: 'done' } },
