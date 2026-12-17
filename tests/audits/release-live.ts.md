@@ -539,3 +539,21 @@ Fix:
 - The owner opens the app to anyone on the release before, through the same public-access setting a person uses, once it answers them signed in.
 - The app-made-private step now claims what holds for any release it updates from: an app its owner opened to anyone still answers anyone after the upgrade, and once made private, the edge asks for sign-in. Apps made before private-by-default kept public can no longer be rehearsed, since no release the rehearsal can start from predates it; that is recorded for the owner.
 - The nested-address wait ends the moment the app asks for sign-in there, saying so.
+
+## 2026-12-14 12:47 (2c6ac4165) and 2026-12-17 06:28 (5ee9104f1): root-ports still expected closed port 80, and instance-upgrades failed at Your GPUs
+
+### What failed
+- `root-ports` failed on both 2026-12-14 12:47 UTC and 2026-12-17 06:28 UTC: root answered the instance on `22, 53, 443, 3001`, while the step still expected `[22, 53, 80, 443, 3001]`.
+- `instance-upgrades` failed on 2026-12-17 06:28 UTC (`release-live-2026-12-17T05-50-07-097Z`, upgrading from `db275f0149c1` revision 1 to `5ee9104f10cb` revision 2): after the 10 prior platform pieces finished, root heard `failed "Koala on release-instance stopped setting itself up at Your GPUs: the setup of machine-924efffd-0be0-414a-9e3d-ee8d3372f724 cannot be up while gpus are not"`.
+
+### Cause
+- `root-ports`: the suite's expectation lagged behind commit `42b5ef2d2` (2026-12-11, decision `root-exposure`), which intentionally closed HTTP port 80 in `scripts/root-node/firewall.sh` and set `auto_https disable_redirects` in `Caddyfile` so only 443 (and 25 for mail) answer from the internet.
+- `instance-upgrades`: a rolling-upgrade race in the product. During the side-by-side upgrade (`maxSurge: 1, maxUnavailable: 0`), Kubernetes started the revision-2 `backend`, `worker-engine`, and `worker-cluster` pods while all revision-1 (`db275f0149c1`) pods remained alive for ~11 seconds waiting on readiness probes. The revision-2 `backend` immediately opened a revision-2 setup record in Mongo (carrying the new `gpus` piece) with `workflowId: undefined` before awaiting `cpu.cap()` and Temporal. Mongo's change stream delivered that record to the still-running revision-1 `backend` (`Provisioning.heard` had no revision check and `shutdown()` never closed `Provisioning`), which raced to start `AgentRunWorkflow` with `PROVISION` v4 (without `gpus`); revision-2's `runs.start` then swallowed `WorkflowExecutionAlreadyStartedError`. When the 10 old pieces finished, `provision.mark(up)` threw `cannot be up while gpus are not`. In the same overlap window, still-running revision-1 `worker-engine` and `worker-cluster` pods polling `engine-queue` and `cluster-ops-queue` would likewise fail new operations (`provision.gpus`) or pieces (`gpus`) non-retryably on any upgrade that adds a piece.
+
+### Fix
+- `tests/release-live.ts`: `root-ports` explicitly includes port `80` among probed ports and asserts answering ports are `[22, 53, 443, ROOT_PORT]`, proving HTTP port `80` stays closed per `root-exposure`.
+- Product (`Provisioning`, `koala-rollout`, `rollout`, `until`, `index.ts`):
+  - `Provisioning` now waits (event-driven via Kubernetes informers on `backend`, `worker-engine`, and `worker-cluster`, aborted cleanly on shutdown) until this revision's Deployments have replaced every old pod before opening or starting a setup run — protecting upgrades from both immutable older releases (`db275f0149c1`) and any future release adding setup pieces or operations.
+  - `Provisioning` only starts, reports to root, or lifts CPU cap for records matching its own chart revision (`record.revision === this.deps.koala.revision`), while still following an earlier running workflow to completion.
+  - Backend `shutdown()` closes `provisioning` immediately on SIGTERM before HTTP draining completes.
+  - Proven at unit (`until.test.ts`, `rolled-out.test.ts`, `rollout.test.ts`, `koala-rollout.test.ts`, `setup-cpu-for.test.ts`, `Provisioning.test.ts`), chart (`instance-chart.integration.test.ts`), and integration on real Mongo and Temporal (`provisioning.integration.test.ts`).

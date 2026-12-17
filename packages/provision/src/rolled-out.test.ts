@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ClusterWatch, Watch } from './informer.js';
-import { crdsEstablished, establishedCrds } from './rolled-out.js';
+import { crdsEstablished, establishedCrds, rolledOut } from './rolled-out.js';
 
 const crd = (name: string, conditions?: Array<{ type: string; status: string; message?: string }>) => ({ metadata: { name }, ...(conditions ? { status: { conditions } } : {}) });
 
@@ -56,5 +56,24 @@ describe('waiting for the CRDs a step needs on a cluster', () => {
   it('fails, naming the CRD and why, when the API server refused its names', async () => {
     const { cluster } = clusterListing([crd('servicemonitors.monitoring.coreos.com', [{ type: 'NamesAccepted', status: 'False', message: 'the plural is already taken' }])]);
     await expect(establishedCrds(cluster, ['servicemonitors.monitoring.coreos.com'])).rejects.toThrow('servicemonitors.monitoring.coreos.com cannot be established: the plural is already taken');
+  });
+
+  it('stops watching when its signal aborts', async () => {
+    let stopped = false;
+    let opened!: () => void;
+    const watchOpened = new Promise<void>((done) => { opened = done; });
+    const cluster: ClusterWatch = {
+      kubectl: async () => JSON.stringify({ metadata: { resourceVersion: '1' }, items: [] }),
+      watch: async (): Promise<Watch> => {
+        opened();
+        return { stop: () => { stopped = true; }, ended: new Promise(() => undefined) };
+      },
+    };
+    const stop = new AbortController();
+    const wait = rolledOut(cluster, 'something', [{ kind: 'Pod', path: '/api/v1/namespaces/nowrinkles/pods' }], () => ({ waiting: 'still rolling' }), undefined, stop.signal);
+    await watchOpened;
+    stop.abort(new Error('koala is stopping'));
+    await expect(wait).rejects.toThrow('koala is stopping');
+    expect(stopped).toBe(true);
   });
 });

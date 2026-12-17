@@ -524,14 +524,14 @@ async function main(): Promise<void> {
     note('over real https the session is a __Host- cookie, Secure, for / with no Domain, and the plain koala_sid name is not read');
     });
 
-    steps.independent('root-ports', 'from the network, root answers only on SSH, HTTP, HTTPS and the two ports the lab opens itself', async () => {
+    steps.independent('root-ports', 'from the network, root answers only on SSH, HTTPS and the two ports the lab opens itself', async () => {
     const root = rootVm();
     const instance = instanceVm();
     const listening = (await sh(root, 'sudo ss -Htln')).split('\n').map((line) => line.trim().split(/\s+/)[3] ?? '').filter(Boolean).map((address) => Number(address.slice(address.lastIndexOf(':') + 1)));
     const nodePorts = nodePortsOf(JSON.parse(await sh(root, `${ROOT_KUBECTL} get svc -A -o json`))).map((entry) => entry.port);
     const pods = JSON.parse(await sh(root, `${ROOT_KUBECTL} get pods -A -o json`)) as { items: { spec: { containers: { ports?: { hostPort?: number }[] }[] } }[] };
     const hostPorts = pods.items.flatMap((pod) => pod.spec.containers.flatMap((container) => (container.ports ?? []).map((port) => port.hostPort ?? 0))).filter((port) => port > 0);
-    const candidates = [...new Set([...listening, ...nodePorts, ...hostPorts])].filter((port) => Number.isInteger(port) && port > 0).sort((a, b) => a - b);
+    const candidates = [...new Set([80, ...listening, ...nodePorts, ...hostPorts])].filter((port) => Number.isInteger(port) && port > 0).sort((a, b) => a - b);
     const scanner = Buffer.from([
       'import asyncio, sys',
       'async def probe(port):',
@@ -547,8 +547,8 @@ async function main(): Promise<void> {
       'asyncio.run(scan())',
     ].join('\n')).toString('base64');
     const answering = (await sh(instance, `echo ${scanner} | base64 -d > /tmp/scan.py && python3 /tmp/scan.py ${ROOT_LAN} ${candidates.join(' ')}`)).trim().split(/\s+/).filter(Boolean).map(Number);
-    assert.deepEqual(answering, [22, 53, 80, 443, ROOT_PORT].sort((a, b) => a - b), `of the ${candidates.length} ports root listens on or its cluster serves (${candidates.join(', ')}), root answers the instance on ${answering.join(', ')}`);
-    note(`every port root listens on or its cluster serves (${candidates.length}) probed from the instance: only ${answering.join(', ')} answer, the cluster's NodePorts, Mongo, Temporal, Headscale and k3s among the closed`);
+    assert.deepEqual(answering, [22, 53, 443, ROOT_PORT].sort((a, b) => a - b), `of the ${candidates.length} ports root listens on or its cluster serves (${candidates.join(', ')}), root answers the instance on ${answering.join(', ')}`);
+    note(`every port root listens on or its cluster serves (${candidates.length}), HTTP (80) included, probed from the instance: only ${answering.join(', ')} answer, HTTP (80), the cluster's NodePorts, Mongo, Temporal, Headscale and k3s among the closed`);
     });
 
     steps.dependent('project-and-app', 'the instance holds a project with a repository, a deployed app at its address through root, and runs code in a sandbox', async () => {

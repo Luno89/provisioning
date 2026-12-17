@@ -131,13 +131,19 @@ async function namedRun(db: Awaited<ReturnType<typeof testDatabase>>, id: string
   );
 }
 
-function provisioningOn(db: Awaited<ReturnType<typeof testDatabase>>, clusterId: string, provisionRuns: ProvisionRuns): Provisioning {
+function provisioningOn(
+  db: Awaited<ReturnType<typeof testDatabase>>,
+  clusterId: string,
+  provisionRuns: ProvisionRuns,
+  options: { revision?: number; ready?: (signal: AbortSignal) => Promise<void> } = {},
+): Provisioning {
   const provisioning = new Provisioning({ dependencies: new DependencyStates({ process: 'backend', described: ['mongo', 'temporal'] }), 
     store: db.infrastructure,
     runs: provisionRuns,
     root: { setup: async () => ({ ok: true }), setupAsked: async () => undefined },
-    koala: { ownerId: OWNER.id, clusterId, revision: 2 },
+    koala: { ownerId: OWNER.id, clusterId, revision: options.revision ?? 2 },
     cpu: nothingRunsHere,
+    ...(options.ready ? { ready: options.ready } : {}),
     changed: () => undefined,
     log: () => undefined,
   });
@@ -273,5 +279,59 @@ describe('Koala setting itself up after a new chart revision, on real Mongo and 
     await starting;
 
     expect(await db.infrastructure.getProvisioningRun(record.id)).toMatchObject({ state: 'failed', why: 'the setup could not start: the backend stopped before it connected to Temporal, so nothing it was waiting to start will start' });
+  });
+
+  it('waits for rollout before opening a new revision\'s setup and leaves a newer revision\'s record untouched from an older revision\'s backend', async () => {
+    const clusterId = `machine-upgrade-${taskQueue}`;
+    const db = await testDatabase();
+    const oldStarted: StartRunRequest[] = [];
+    const newStarted: StartRunRequest[] = [];
+    const oldRuns = engineProvisionRuns({
+      runs: {
+        start: async (request) => {
+          oldStarted.push(request);
+          return runs.start(request);
+        },
+      },
+      client: () => env.client.workflow,
+      connected: async () => undefined,
+      agent: PROVISION_AGENT,
+    });
+    const newRuns = engineProvisionRuns({
+      runs: {
+        start: async (request) => {
+          newStarted.push(request);
+          return runs.start(request);
+        },
+      },
+      client: () => env.client.workflow,
+      connected: async () => undefined,
+      agent: PROVISION_AGENT,
+    });
+
+    const rev1 = provisioningOn(db, clusterId, oldRuns, { revision: 1 });
+    await rev1.start();
+    const [first] = await db.infrastructure.getProvisioning(clusterId);
+    await env.client.workflow.getHandle(`provision-${clusterId}`).signal('cancelRun');
+    await rev1.settled(first!.id);
+
+    let rolloutDone!: () => void;
+    const rev2 = provisioningOn(db, clusterId, newRuns, {
+      revision: 2,
+      ready: () => new Promise<void>((done) => { rolloutDone = done; }),
+    });
+    const startingRev2 = rev2.start();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect((await db.infrastructure.getProvisioning(clusterId)).filter((record) => record.revision === 2)).toEqual([]);
+
+    rolloutDone();
+    await startingRev2;
+    const second = (await db.infrastructure.getProvisioning(clusterId)).find((record) => record.revision === 2);
+    expect(second).toMatchObject({ revision: 2, state: 'running', workflowId: `provision-${clusterId}` });
+    expect(oldStarted.filter((request) => (request.inputs as { revision: number }).revision === 2)).toEqual([]);
+    expect(newStarted.filter((request) => (request.inputs as { revision: number }).revision === 2)).toHaveLength(1);
+
+    await env.client.workflow.getHandle(`provision-${clusterId}`).signal('cancelRun');
+    await rev2.settled(second!.id);
   });
 });

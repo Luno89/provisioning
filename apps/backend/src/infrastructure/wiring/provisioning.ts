@@ -1,12 +1,14 @@
 import type { WorkflowClient } from '@temporalio/client';
 import type { Server as SocketServer } from 'socket.io';
 import { PROVISIONING_CHANGED, SETUP_AGAIN_ASKED } from '@koala/engine-core/koala-install';
+import { rolledOut } from '@koala/provision';
 import { isOff, type Database, type Off } from '../../platform/index.js';
 import { engineProvisionRuns } from '../../engine-host/provision-runs.js';
 import { userRoom } from '../../engine-host/temporal/stream-worker.js';
 import type { RunStarter } from '../../engine-host/registries/run-starter.js';
 import type { Mounts } from '../../platform/index.js';
 import { PROVISION_AGENT } from '../../extensions/provision/names.js';
+import { koalaRolledOut, koalaRolloutResources } from '../lib/koala-rollout.js';
 import { provisioningRouter } from '../routes/provisioning.js';
 import { Provisioning, type ProvisionRoot, type SetupCpuControl } from '../services/Provisioning.js';
 import { SetupCpu } from '../services/SetupCpu.js';
@@ -24,6 +26,7 @@ export interface ProvisioningWiringDeps {
   root: ProvisionRoot;
   koala: { ownerId: string; clusterId: string; revision: number } | Off;
   cpu: (clusterId: string) => SetupCpuControl;
+  ready?: ((signal: AbortSignal) => Promise<void>) | undefined;
 }
 
 export function wireProvisioning(deps: ProvisioningWiringDeps): Provisioning | Off {
@@ -39,6 +42,7 @@ export function wireProvisioning(deps: ProvisioningWiringDeps): Provisioning | O
     root: deps.root,
     koala,
     cpu: deps.cpu(koala.clusterId),
+    ...(deps.ready ? { ready: deps.ready } : {}),
     changed: (ownerId, view) => { deps.io.to(userRoom(ownerId)).emit(PROVISIONING_CHANGED, view); },
     log: (line) => console.warn(line),
   });
@@ -76,3 +80,21 @@ export const setupCpuFor = (parts: SetupCpuParts) => (clusterId: string): SetupC
   appsRunning: async () => appsUp(await parts.deployments.getDeployments(), clusterId),
   freeCpu: () => parts.freeCpu(clusterId),
 });
+
+export interface KoalaRolloutWaitParts {
+  access: Pick<ClusterAccess, 'chartCluster' | 'own'>;
+  namespace: string;
+  log?: ((line: string) => void) | undefined;
+}
+
+export const koalaRolloutWaitFor = (parts: KoalaRolloutWaitParts) => async (signal: AbortSignal): Promise<void> => {
+  const log = parts.log ?? ((line: string) => console.warn(line));
+  await rolledOut(
+    parts.access.chartCluster(parts.access.own()),
+    'this revision\'s backend and workers to finish replacing old pods before setup starts',
+    koalaRolloutResources(parts.namespace),
+    koalaRolledOut,
+    (waiting) => log(`[provisioning] waiting to start setup: ${waiting}`),
+    signal,
+  );
+};

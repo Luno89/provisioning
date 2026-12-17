@@ -40,7 +40,7 @@ import { engineCore, wireEngine, startEngineStream } from './engine/wiring/engin
 import { RunTokens } from './engine/index.js';
 import { wireSockets } from './machines/wiring/sockets.js';
 import { workFailuresFor, wireRunning } from './infrastructure/wiring/running.js';
-import { wireProvisioning, wireSetupAgain } from './infrastructure/wiring/provisioning.js';
+import { koalaRolloutWaitFor, wireProvisioning, wireSetupAgain } from './infrastructure/wiring/provisioning.js';
 import { wireActions } from './engine/wiring/actions.js';
 import { PRUNE_FIRST_DELAY_MS, PRUNE_INTERVAL_MS } from './engine-host/sandboxes/prune-images.js';
 import { onKoalasCluster } from './engine-host/sandboxes/kube.js';
@@ -519,6 +519,7 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
     signals: { open: (ownerId) => poisoning.list(ownerId, { open: true }) },
     egress,
   });
+  let closeProvisioning: (() => void) | undefined;
   if (role.role === 'instance' && role.instance && settings.instance) {
     if (!instanceReporter) throw new Error('this instance has its client settings but no sign-in through root to get a service token with');
     const clusterId = koalaClusterId;
@@ -533,8 +534,12 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
         ? { ownerId: role.instance.ownerId, clusterId, revision: settings.instance.revision }
         : { off: NO_CLUSTER_OF_ITS_OWN },
       cpu: setupCpuFor({ access: clusterAccess, namespace: instanceNamespace, deployments: db.infrastructure, freeCpu: freeCpuThrough(clusterProxyService) }),
+      ready: koalaRolloutWaitFor({ access: clusterAccess, namespace: instanceNamespace }),
     });
-    if (!isOff(provisioning)) wireSetupAgain(instanceSide, provisioning);
+    if (!isOff(provisioning)) {
+      closeProvisioning = () => { void provisioning.close(); };
+      wireSetupAgain(instanceSide, provisioning);
+    }
     setUp.whenUp('egress', 'keeping the egress proxy in step with the grants', () => { void egress.keepSynced(); });
   }
   if (!settings.underTest && gitea && tenants) {
@@ -596,7 +601,7 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
     if (stopping) return;
     stopping = true;
     void stopBackend({
-      stopping: () => { dependencies.stop(); clusterProxyService.stopAll(); },
+      stopping: () => { dependencies.stop(); clusterProxyService.stopAll(); closeProvisioning?.(); },
       sockets: signedInSockets,
       streams: engineStream,
       drain: { place, ...(account ? { slices: inClusterSlices(account) } : {}), server: httpServer, log: (line) => console.log(line) },

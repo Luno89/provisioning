@@ -9,6 +9,7 @@ import { podPlaceFrom } from '../../platform/lib/drain.js';
 import { loadKey } from '../../platform/lib/keys.js';
 import { backendSettingsFrom, clusterWorkerSettingsFrom, databaseSettingsFrom, engineWorkerSettingsFrom, hostWorkerSettingsFrom, selfUpgradeSettingsFrom, setupWaitsSettingsFrom } from '../../platform/lib/settings.js';
 import { identityKeysFrom } from './identity-token.js';
+import { KOALA_INSTANCE_PART_OF, KOALA_SETUP_COMPONENTS } from '../../infrastructure/index.js';
 import { localKube } from '../../infrastructure/testing/cluster-access.js';
 
 const REPO = resolve(__dirname, '../../../../..');
@@ -402,6 +403,14 @@ describe('the instance chart', () => {
       const deployment = specOf(find(docs, 'Deployment', `luno-${process}`));
       expect(deployment.strategy).toEqual({ type: 'RollingUpdate', rollingUpdate: { maxSurge: 1, maxUnavailable: 0 } });
       expect(deployment.template?.spec.containers[0]?.readinessProbe?.httpGet?.path, process).toBe(process === 'backend' ? '/api/auth/sign-in' : '/healthz');
+    }
+    for (const component of KOALA_SETUP_COMPONENTS) {
+      const doc = find(docs, 'Deployment', `luno-${component}`);
+      expect(doc.metadata.labels?.['app.kubernetes.io/part-of'], component).toBe(KOALA_INSTANCE_PART_OF);
+      const spec = doc.spec as { selector?: { matchLabels?: Record<string, string> }; template?: { metadata?: { labels?: Record<string, string> } } };
+      expect(spec.selector?.matchLabels?.['app.kubernetes.io/component'], component).toBe(component);
+      expect(spec.template?.metadata?.labels?.['app.kubernetes.io/part-of'], component).toBe(KOALA_INSTANCE_PART_OF);
+      expect(spec.template?.metadata?.labels?.['app.kubernetes.io/component'], component).toBe(component);
     }
   });
 
