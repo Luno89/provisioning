@@ -60,6 +60,16 @@ describe('the routes root wants', () => {
     expect([...wanted.handles.keys()]).toEqual(['up.caddy', 'back.caddy']);
   });
 
+  it('routes a fresh Koala once its chart is put on its machine so its machine can reach it during initial setup, and stops routing if that install fails or the Koala is being removed', () => {
+    const wanted = wantedRoutes([
+      { name: 'setting-up', meshIp: '100.64.0.1', status: 'installing', install: { state: 'installing', revision: 1 } },
+      { name: 'not-put-yet', meshIp: '100.64.0.2', status: 'installing', install: { state: 'installing' } },
+      { name: 'install-failed', meshIp: '100.64.0.3', status: 'failed', install: { state: 'failed', revision: 1 } },
+      { name: 'leaving', meshIp: '100.64.0.4', status: 'installing', install: { state: 'installing', revision: 1 }, removing: { at: '2026-12-17T00:00:00.000Z', why: 'removed' } },
+    ], 'koala.dev');
+    expect([...wanted.handles.keys()]).toEqual(['setting-up.caddy']);
+  });
+
   it('passes an instance\'s groups through to its routes', () => {
     const wanted = wantedRoutes([{ name: 'luno', meshIp: '100.64.0.7', status: 'ready', groups: [{ projectId: 'p1', name: 'acme' }] }], 'koala.dev');
     expect(wanted.handles.get('luno.caddy')).toContain('@apps_acme header_regexp Host ^[a-z0-9-]+-acme\\.koala\\.dev(:[0-9]+)?$');

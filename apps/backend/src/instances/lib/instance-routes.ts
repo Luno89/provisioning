@@ -1,5 +1,5 @@
 import { nameProblem } from './instance-names.js';
-import { inService } from './instances.js';
+import { inService, putOnItsMachine, type MachinesKoalaState, type Removing } from './instances.js';
 
 export const INSTANCE_BACKEND_PORT = 30320;
 export const INSTANCE_EDGE_PORT = 30321;
@@ -67,6 +67,8 @@ export interface RoutableRecord {
   meshIp?: string | undefined;
   status?: string | undefined;
   servedAt?: string | undefined;
+  removing?: Removing | undefined;
+  install?: MachinesKoalaState['install'];
   addresses?: { nested: boolean } | undefined;
   groups?: readonly { projectId: string; name: string }[] | undefined;
 }
@@ -76,11 +78,14 @@ export interface WantedRoutes {
   sites: Map<string, string>;
 }
 
+const routable = (record: RoutableRecord): boolean =>
+  record.removing === undefined && (inService(record) || putOnItsMachine(record.install));
+
 export function wantedRoutes(records: readonly RoutableRecord[], domain: string): WantedRoutes {
   const handles = new Map<string, string>();
   const sites = new Map<string, string>();
   for (const record of records) {
-    if (!record.name || !record.meshIp || record.status === undefined || !inService(record)) continue;
+    if (!record.name || !record.meshIp || record.status === undefined || !routable(record)) continue;
     const instance = { name: record.name, meshIp: record.meshIp, nested: record.addresses?.nested ?? false, ...(record.groups?.length ? { groups: record.groups.map((group) => group.name) } : {}) };
     if (routeProblem(instance)) continue;
     const files = instanceRouteFiles(instance, domain);
