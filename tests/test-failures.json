@@ -867,6 +867,10 @@
   {
    "at": "2026-12-02T00:10:55.196Z",
    "why": "dev finding this computer's Koala stopped setting itself up > asks root to set it up again from where it stopped, and follows the new attempt until it is ready: expected [ …(5) ] to deeply equal [ …(5) ]\ndev finding this computer's Koala stopped setting itself up > asks again for a later failure of the same revision, and never takes the failure it asked about for the answer: expected [ …(4) ] to deeply equal [ …(4) ]"
+  },
+  {
+   "at": "2026-12-17T18:22:58.355Z",
+   "why": "dev finding this computer's Koala stopped setting itself up > waits past an earlier revision's ready or failed setup until the installed revision's setup finishes: expected [ …(2) ] to deeply equal [ …(2) ]\n    at apps/backend/src/scripts/dev-machine.integration.test.ts:187:23\n    187| expect(retrySaid).toEqual(["
   }
  ],
  "tests/tiers/status-reporter.integration.test.ts": [
