@@ -13,7 +13,13 @@ import { alive, checkoutFolder, checkoutKey, gone, isCheckoutKey, notOurs, ranBy
 const notARunFolder = (err: unknown): boolean => gone(err) || (err as NodeJS.ErrnoException).code === 'ENOTDIR';
 
 export const LEFTOVERS_ID = 'leftovers';
+export const TEST_SWEEP_ROOT_VARIABLE = 'KOALA_TEST_SWEEP_ROOT';
 const DELETED = ' (deleted)';
+
+const envValue = (environ: string, name: string): string | undefined => {
+  const entry = environ.split('\0').find((one) => one.startsWith(`${name}=`));
+  return entry === undefined ? undefined : entry.slice(name.length + 1);
+};
 
 interface Leftover {
   said: string;
@@ -161,6 +167,8 @@ async function ancestors(): Promise<Set<number>> {
 async function why(run: TestRun, roots: readonly string[], pid: number): Promise<string | undefined> {
   const environ = await readOr(() => readFile(`/proc/${pid}/environ`, 'utf8'), notOurs);
   if (environ === undefined) return undefined;
+  const syntheticRoot = envValue(environ, TEST_SWEEP_ROOT_VARIABLE);
+  if (syntheticRoot !== undefined && !roots.includes(syntheticRoot)) return undefined;
   const maker = ranBy(environ);
   if (maker) {
     if (await alive(maker.pid, maker.started) || !sweptHere(run, roots, maker.checkout)) return undefined;

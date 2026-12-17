@@ -7,6 +7,7 @@ import { memoryReporter } from '@koala/provision/testing';
 import { runFolderStep } from '../src/applied.js';
 import type { WorldContext } from '../src/registry.js';
 import { RUN_VARIABLE, runEnv, runFolder, runOf, type TestRun } from '../src/run.js';
+import { TEST_SWEEP_ROOT_VARIABLE } from './leftovers.js';
 
 export interface RunningRun { run: TestRun; maker: ChildProcess; worker: ChildProcess }
 
@@ -36,7 +37,7 @@ export function testRuns(ctx: WorldContext): TestRuns {
     return child;
   };
   const sleeper = (env: Record<string, string> = {}, cwd?: string, argv0?: string): ChildProcess => {
-    const { [RUN_VARIABLE]: _outer, ...outside } = process.env;
+    const { [RUN_VARIABLE]: _outer, [TEST_SWEEP_ROOT_VARIABLE]: _root, ...outside } = process.env;
     return track(spawn('sleep', ['infinity'], { env: { ...outside, ...env }, stdio: 'ignore', ...(cwd ? { cwd } : {}), ...(argv0 ? { argv0 } : {}) }));
   };
   return {
@@ -47,7 +48,7 @@ export function testRuns(ctx: WorldContext): TestRuns {
       const run = await runOf(maker.pid!, root, checkout);
       await runSteps([runFolderStep(run)], ctx, memoryReporter());
       await writeFile(join(runFolder(run), 'mongo-data'), 'written by the run');
-      return { run, maker, worker: sleeper(runEnv(run)) };
+      return { run, maker, worker: sleeper({ ...runEnv(run), [TEST_SWEEP_ROOT_VARIABLE]: root }) };
     },
   };
 }

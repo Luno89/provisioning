@@ -123,6 +123,53 @@ describe('taking a deleted project\'s apps down, as the engine worker plans it',
     expect(outcome.ok).toBe(false);
     expect(outcome.content).toMatch(/GPU/i);
   });
+
+  it('still resolves a built-in service binding and proposes the dependency card when reading custom binding types fails', async () => {
+    const settings = onAnInstance();
+    const states = dependencyStatesFor(settings);
+    made.push(states);
+    const db = memoryDatabase();
+    await seedEngineTools(db.engine);
+    await db.projects.saveProject({ id: 'p1', name: 'notes', ownerId: 'owner-1', appType: 'gitapp', createdAt: 'then' } as ProjectMetadata);
+    vi.spyOn(db.infrastructure, 'getBindingTypes').mockRejectedValue(new Error('binding store unavailable'));
+    const grantId = (await grantsOver(db.engine).issue({ ownerId: 'owner-1', runId: 'run-bind', principal: asPerson('owner-1'), startedBy: 'person' })).id;
+
+    const activities = await buildActivities(settings, states, db) as unknown as { EngineToolActivity(args: ToolCallArgs): Promise<ToolCallOutcome> };
+    const outcome = await new MockActivityEnvironment().run(activities.EngineToolActivity, {
+      ticket: { runId: 'run-bind', depth: 0, ownerId: 'owner-1', grantId, agentSlug: 'koala', trigger: 'user' as const },
+      nodeId: 'tools',
+      name: 'propose_project_dependency',
+      arguments: JSON.stringify({ projectId: 'p1', service: 'koala-store', as: 'files' }),
+    }) as ToolCallOutcome;
+
+    expect(outcome.ok).toBe(true);
+    expect(outcome.content).toContain('let notes use koala-store');
+    expect(await db.engine.getActionProposals('owner-1')).toEqual([expect.objectContaining({
+      kind: 'add_project_dependency',
+      params: { projectId: 'p1', service: 'koala-store', as: 'files' },
+      status: 'proposed',
+    })]);
+  });
+
+  it('refuses list_checks with why when the engine worker runs as root and holds no run tokens', async () => {
+    const settings = { ...onAnInstance(), role: { role: 'root' as const } };
+    const states = dependencyStatesFor(settings);
+    made.push(states);
+    const db = memoryDatabase();
+    await seedEngineTools(db.engine);
+    const grantId = (await grantsOver(db.engine).issue({ ownerId: 'owner-1', runId: 'run-checks', principal: asPerson('owner-1'), startedBy: 'person' })).id;
+
+    const activities = await buildActivities(settings, states, db) as unknown as { EngineToolActivity(args: ToolCallArgs): Promise<ToolCallOutcome> };
+    const outcome = await new MockActivityEnvironment().run(activities.EngineToolActivity, {
+      ticket: { runId: 'run-checks', depth: 0, ownerId: 'owner-1', grantId, agentSlug: 'check-writer', trigger: 'user' as const },
+      nodeId: 'tools',
+      name: 'list_checks',
+      arguments: JSON.stringify({}),
+    }) as ToolCallOutcome;
+
+    expect(outcome.ok).toBe(false);
+    expect(outcome.content).toContain('root runs no runs of a person, so it holds no run tokens');
+  });
 });
 
 describe('deploying a release\'s built image, as the engine worker does', () => {

@@ -12,7 +12,7 @@ import { pathToFileURL } from 'node:url';
 import { failingRecord, fileRecord, gatedRecord } from './world-test-steps.js';
 import { applyWorld, startWorld } from './world-setup.js';
 import { testMongoPlace } from './mongo-place.js';
-import { goneRunsOf, leftoversStep, type LeftoversOptions } from './leftovers.js';
+import { goneRunsOf, leftoversStep, TEST_SWEEP_ROOT_VARIABLE, type LeftoversOptions } from './leftovers.js';
 import { ended, makerGone, testRuns } from './test-runs.js';
 import { APPLIED, appliedText, RECORD } from '../src/applied.js';
 import { checkoutFolder } from '../src/run.js';
@@ -120,7 +120,7 @@ describe('the leftovers of this checkout\'s gone runs', () => {
     const { ours } = await world();
     const worktree = await made('koala-worktree-');
     await mkdir(join(worktree, 'apps'));
-    const stranded = sleeper({}, join(worktree, 'apps'), 'node vitest');
+    const stranded = sleeper({ [TEST_SWEEP_ROOT_VARIABLE]: ours.root }, join(worktree, 'apps'), 'node vitest');
     await untilFound('the stranded process to run as vitest', async () => {
       const cmdline = (await readFile(`/proc/${stranded.pid}/cmdline`, 'utf8')).split('\0').join(' ');
       return cmdline.includes('vitest') ? true : waiting(`it runs as ${cmdline}`);
@@ -410,7 +410,7 @@ describe('the plan a world says', () => {
     const maker = sleeper();
     const run = await runOf(maker.pid!, join(outer, TESTS_FOLDER), THIS_CHECKOUT);
     await runSteps([runFolderStep(run)], ctx, memoryReporter());
-    const worker = sleeper(runEnv(run));
+    const worker = sleeper({ ...runEnv(run), [TEST_SWEEP_ROOT_VARIABLE]: run.root });
     maker.kill('SIGKILL');
     await ended(maker);
     const remove = await startWorld({ outer, disk, env, say: (text) => said.push(text) });
