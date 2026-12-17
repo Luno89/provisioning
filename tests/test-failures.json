@@ -843,6 +843,10 @@
   {
    "at": "2026-12-14T12:47:39.100Z",
    "why": "failed: exited with code 130; kept in /home/luno/Code/provisioning/tests/.vm-logs/release-live-2026-12-14T11-37-32-441Z"
+  },
+  {
+   "at": "2026-12-17T06:28:17.122Z",
+   "why": "failed: exited with code 1; kept in /home/luno/Code/provisioning/tests/.vm-logs/release-live-2026-12-17T05-50-07-097Z"
   }
  ],
  "tests/root-steps/packages.container.test.ts": [
@@ -951,6 +955,10 @@
   {
    "at": "2026-12-13T12:50:53.105Z",
    "why": "failed: exited with code 1; kept in /home/luno/Code/provisioning/tests/.vm-logs/restore-live-2026-12-13T12-23-24-075Z"
+  },
+  {
+   "at": "2026-12-17T06:39:22.647Z",
+   "why": "failed: exited with code 1; kept in /home/luno/Code/provisioning/tests/.vm-logs/restore-live-2026-12-17T06-28-20-833Z"
   }
  ],
  "tests/instance-live.ts": [
@@ -1197,6 +1205,10 @@
   {
    "at": "2026-12-14T12:47:39.101Z",
    "why": "from the network, root answers only on SSH, HTTP, HTTPS and the two ports the lab opens itself: AssertionError [ERR_ASSERTION]: of the 38 ports root listens on or its cluster serves (22, 53, 443, 2019, 2525, 3001, 4317, 4318, 5000, 5001, 5005, 5006, 6443, 6444, 7233, 8080, 8891, 9090, 9100, 9187, 9216, 9233, 9465, 9466, 10010, 10248, 10249, 10250, 10256, 10257, 10258, 10259, 27017, 31408, 32097, 50443, 58436, 59780), root answers the instance on 22, 53, 443, 3001; its logs are in /home/luno/Code/provisioning/tests/.vm-logs/release-live-2026-12-14T11-37-32-441Z/run.log"
+  },
+  {
+   "at": "2026-12-17T06:28:17.128Z",
+   "why": "from the network, root answers only on SSH, HTTP, HTTPS and the two ports the lab opens itself: AssertionError [ERR_ASSERTION]: of the 38 ports root listens on or its cluster serves (22, 53, 443, 2019, 2525, 3001, 4317, 4318, 5000, 5001, 5005, 5006, 6443, 6444, 7233, 8080, 8891, 9090, 9100, 9187, 9216, 9233, 9465, 9466, 10010, 10248, 10249, 10250, 10256, 10257, 10258, 10259, 27017, 31520, 32033, 50443, 58436, 59780), root answers the instance on 22, 53, 443, 3001; its logs are in /home/luno/Code/provisioning/tests/.vm-logs/release-live-2026-12-17T05-50-07-097Z/run.log"
   }
  ],
  "tests/world-builder-live.ts": [
@@ -1313,6 +1325,18 @@
   {
    "at": "2026-12-17T00:12:07.178Z",
    "why": "the leftovers of this checkout's gone runs > are removed from every place the world keeps runs, the disk its VMs are on included, and a run still going keeps its own there: What gone test runs on this machine left (leftovers): gone test runs left process 772280 (sleep infinity), left by test run 772279 of /tmp/koala-tests/94d0f02fc661/771585/koala-leftovers-e4ltPX, a checkout that is gone\n    at failure (packages/provision/src/steps.ts:61:20)\n    61| const failed = new StepFailed(step.id, step.title, why, printed.lines(), cause === undefined ? undefined : { cause });"
+  }
+ ],
+ "tests/release-live.ts#instance-upgrades": [
+  {
+   "at": "2026-12-17T06:28:17.132Z",
+   "why": "the instance upgrades itself through the real check-in, from the release before to the candidate: AssertionError [ERR_ASSERTION]: root did not hear the upgrade, then its setup, then ready; its logs are in /home/luno/Code/provisioning/tests/.vm-logs/release-live-2026-12-17T05-50-07-097Z/run.log"
+  }
+ ],
+ "tests/restore-live.ts#two-roots": [
+  {
+   "at": "2026-12-17T06:39:22.650Z",
+   "why": "two fresh roots, each bootstrapped by the real bootstrap.sh in lab mode, side by side; the first given the issuer's settings on stdin, as a bought root is: Error: restore-first-mxr6hdiad2b425 saying it is ready: root's own wait (root-ready.sh wait) ended with 1, so root will not say it is ready:; its logs are in /home/luno/Code/provisioning/tests/.vm-logs/restore-live-2026-12-17T06-28-20-833Z/run.log"
   }
  ]
 }
