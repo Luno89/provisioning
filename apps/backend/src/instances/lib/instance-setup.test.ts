@@ -85,13 +85,16 @@ describe('setting a Koala up again after its setup stopped', () => {
     expect(askedAbout(koala, failedAgain)).toBe(false);
   });
 
-  it('recognizes a repeat of a setup run that already settled so redelivery changes nothing', () => {
+  it('recognizes a repeat of a setup run that already settled, including replayed piece lines after a restart, so redelivery changes nothing', () => {
     const up: InstanceSetup = { ...working, state: 'up' };
     const failed: InstanceSetup = { ...working, state: 'failed', why: 'disk full' };
     expect(alreadySettled(undefined, up)).toBe(false);
     expect(alreadySettled(working, up)).toBe(false);
     expect(alreadySettled(up, up)).toBe(true);
+    expect(alreadySettled(up, working)).toBe(true);
+    expect(alreadySettled(up, failed)).toBe(true);
     expect(alreadySettled(failed, failed)).toBe(true);
+    expect(alreadySettled(failed, working)).toBe(true);
     expect(alreadySettled(failed, up)).toBe(false);
     expect(alreadySettled(up, { ...up, run: 'run-2' })).toBe(false);
     expect(alreadySettled(up, { ...up, revision: 5 })).toBe(false);

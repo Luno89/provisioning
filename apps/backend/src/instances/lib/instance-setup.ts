@@ -99,7 +99,6 @@ export const askedAbout = (instance: SetupAgainHeld, report: ProvisionReport): b
 
 export const alreadySettled = (before: InstanceSetup | undefined, heard: InstanceSetup): boolean =>
   before !== undefined
-  && before.state !== 'running'
   && before.revision === heard.revision
   && before.run === heard.run
-  && before.state === heard.state;
+  && (before.state === 'up' || (before.state === 'failed' && heard.state !== 'up'));

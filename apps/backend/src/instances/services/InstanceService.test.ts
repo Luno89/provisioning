@@ -83,15 +83,15 @@ describe('an instance telling root how its setup after the chart goes', () => {
 
   it('shows each piece as it comes, fails at the piece that stopped, and is ready only once the setup says so', async () => {
     const { instanceId, token } = await joinedOn();
-    expect(await world.service.report(instanceId, token, { provision: { revision: 1, run: 'run-1', progress: gitea('started', { line: 'waiting for statefulset/gitea in gitea: 0 of 1 ready' }) } }))
-      .toMatchObject({ ok: true, value: { status: 'installing', detail: 'Koala on desk is setting itself up: Gitea, your repositories and images, waiting for statefulset/gitea in gitea: 0 of 1 ready', setup: { revision: 1, state: 'running', stage: 'gitea' } } });
-    expect(await world.service.report(instanceId, token, { provision: { revision: 1, run: 'run-1', progress: gitea('failed', { why: 'pod gitea-0 is Init:Error' }) } }))
+    expect(await world.service.report(instanceId, token, { provision: { revision: 2, run: 'run-2', progress: gitea('started', { line: 'waiting for statefulset/gitea in gitea: 0 of 1 ready' }) } }))
+      .toMatchObject({ ok: true, value: { status: 'installing', detail: 'Koala on desk is setting itself up: Gitea, your repositories and images, waiting for statefulset/gitea in gitea: 0 of 1 ready', setup: { revision: 2, state: 'running', stage: 'gitea' } } });
+    expect(await world.service.report(instanceId, token, { provision: { revision: 2, run: 'run-2', progress: gitea('failed', { why: 'pod gitea-0 is Init:Error' }) } }))
       .toMatchObject({ ok: true, value: { status: 'failed', detail: 'Koala on desk stopped setting itself up at Gitea, your repositories and images: pod gitea-0 is Init:Error' } });
-    expect(await world.service.report(instanceId, token, { provision: { revision: 1, run: 'run-1', progress: setUp } })).toMatchObject({ ok: true, value: { status: 'ready', detail: matching(/^Running \S+$/), setup: { revision: 1, state: 'up' } } });
-    expect(await world.service.mine('u1')).toMatchObject({ status: 'ready', setupRevision: 1 });
-    expect(await world.service.report(instanceId, token, { provision: { revision: 0, run: 'run-1', progress: setUp } })).toMatchObject({ ok: false, status: 400, error: containing('"revision"') });
-    expect(await world.service.report(instanceId, token, { provision: { revision: 1, run: 'run-1', progress: { stage: 'koala', title: 'Koala', state: 'done' } } })).toMatchObject({ ok: false, status: 400, error: containing('"stage" is one of') });
-    expect(await world.service.report(instanceId, token, { status: 'ready', provision: { revision: 1, run: 'run-1', progress: setUp } })).toEqual({ ok: false, status: 400, error: 'a report of Koala\'s setup sends only "provision"' });
+    expect(await world.service.report(instanceId, token, { provision: { revision: 2, run: 'run-2', progress: setUp } })).toMatchObject({ ok: true, value: { status: 'ready', detail: matching(/^Running \S+$/), setup: { revision: 2, state: 'up' } } });
+    expect(await world.service.mine('u1')).toMatchObject({ status: 'ready', setupRevision: 2 });
+    expect(await world.service.report(instanceId, token, { provision: { revision: 0, run: 'run-2', progress: setUp } })).toMatchObject({ ok: false, status: 400, error: containing('"revision"') });
+    expect(await world.service.report(instanceId, token, { provision: { revision: 2, run: 'run-2', progress: { stage: 'koala', title: 'Koala', state: 'done' } } })).toMatchObject({ ok: false, status: 400, error: containing('"stage" is one of') });
+    expect(await world.service.report(instanceId, token, { status: 'ready', provision: { revision: 2, run: 'run-2', progress: setUp } })).toEqual({ ok: false, status: 400, error: 'a report of Koala\'s setup sends only "provision"' });
   });
 
   it('refuses, saying why, a setup for a revision it has moved past, keeping the one it follows', async () => {
@@ -139,18 +139,22 @@ describe('an instance telling root how its setup after the chart goes', () => {
     expect((await world.db.instances.getInstances('u1'))[0]!.setup).toBeUndefined();
   });
 
-  it('ignores a repeat of an already-finished setup run so a rolled-back upgrade failure or in-flight upgrade is not overwritten with ready', async () => {
+  it('ignores a repeat of an already-finished setup run, including its piece replays after a backend restart, so a rolled-back upgrade failure or in-flight upgrade is not overwritten with ready', async () => {
     const changed: string[] = [];
     world.service = new InstanceService(world.db, { ...settings, serviceChanged: (saved) => { changed.push(`${saved.status}:${saved.detail}`); } }, () => world.now, () => undefined);
     const { instanceId, token } = await joinedOn();
     expect(await world.service.report(instanceId, token, { provision: { revision: 3, run: 'run-3', progress: setUp } })).toMatchObject({ ok: true, value: { status: 'ready' } });
     expect(await world.service.report(instanceId, token, { status: 'installing', detail: 'Upgrading from v1 to v2' })).toMatchObject({ ok: true, value: { status: 'installing', detail: 'Upgrading from v1 to v2' } });
     changed.length = 0;
-    expect(await world.service.report(instanceId, token, { provision: { revision: 3, run: 'run-3', progress: setUp } })).toMatchObject({ ok: true, value: { status: 'installing', detail: 'Upgrading from v1 to v2' } });
+    for (const progress of [gitea('done'), setUp]) {
+      expect(await world.service.report(instanceId, token, { provision: { revision: 3, run: 'run-3', progress } })).toMatchObject({ ok: true, value: { status: 'installing', detail: 'Upgrading from v1 to v2' } });
+    }
     expect(changed).toEqual([]);
     expect(await world.service.report(instanceId, token, { status: 'failed', detail: 'The upgrade to v2 failed, so it was rolled back to v1: ErrImagePull' })).toMatchObject({ ok: true, value: { status: 'failed', detail: 'The upgrade to v2 failed, so it was rolled back to v1: ErrImagePull' } });
     changed.length = 0;
-    expect(await world.service.report(instanceId, token, { provision: { revision: 3, run: 'run-3', progress: setUp } })).toMatchObject({ ok: true, value: { status: 'failed', detail: 'The upgrade to v2 failed, so it was rolled back to v1: ErrImagePull' } });
+    for (const progress of [gitea('done'), setUp]) {
+      expect(await world.service.report(instanceId, token, { provision: { revision: 3, run: 'run-3', progress } })).toMatchObject({ ok: true, value: { status: 'failed', detail: 'The upgrade to v2 failed, so it was rolled back to v1: ErrImagePull' } });
+    }
     expect(changed).toEqual([]);
     expect(await world.service.report(instanceId, token, { provision: { revision: 3, run: 'run-4', progress: setUp } })).toMatchObject({ ok: true, value: { status: 'ready', setup: { revision: 3, run: 'run-4', state: 'up' } } });
   });

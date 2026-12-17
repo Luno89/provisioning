@@ -851,6 +851,10 @@
   {
    "at": "2026-12-17T16:34:51.692Z",
    "why": "failed: exited with code 1; kept in /home/luno/Code/provisioning/tests/.vm-logs/release-live-2026-12-17T15-53-55-654Z"
+  },
+  {
+   "at": "2026-12-17T18:07:42.781Z",
+   "why": "failed: exited with code 1; kept in /home/luno/Code/provisioning/tests/.vm-logs/release-live-2026-12-17T17-19-44-696Z"
   }
  ],
  "tests/root-steps/packages.container.test.ts": [
@@ -1347,6 +1351,10 @@
   {
    "at": "2026-12-17T16:34:51.698Z",
    "why": "nothing-mxrqopsu picked in the instance's Settings: the instance starts its check-in at once, its image cannot be pulled, it rolls itself back, tells root, and stays at its addresses: AssertionError [ERR_ASSERTION]: root did not hear installing then failed; its logs are in /home/luno/Code/provisioning/tests/.vm-logs/release-live-2026-12-17T15-53-55-654Z/run.log"
+  },
+  {
+   "at": "2026-12-17T18:07:42.795Z",
+   "why": "nothing-mxrtr2sr picked in the instance's Settings: the instance starts its check-in at once, its image cannot be pulled, it rolls itself back, tells root, and stays at its addresses: AssertionError [ERR_ASSERTION]: root did not hear installing then failed; its logs are in /home/luno/Code/provisioning/tests/.vm-logs/release-live-2026-12-17T17-19-44-696Z/run.log"
   }
  ]
 }
