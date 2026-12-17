@@ -73,6 +73,7 @@ export interface MyKoala {
   install?: KoalaInstallView | undefined;
   setupAgain?: SetupAgain | undefined;
   attempt?: string | undefined;
+  setupRevision?: number | undefined;
   watch: WatchView;
 }
 
@@ -406,6 +407,7 @@ export class InstanceService {
       ...(instance.install ? { install: installView(instance.install) } : {}),
       ...(again ? { setupAgain: again } : {}),
       ...(instance.setup?.run ? { attempt: instance.setup.run } : {}),
+      ...(instance.setup ? { setupRevision: instance.setup.revision } : {}),
       watch: await this.watchViewOf(instance),
     };
   }

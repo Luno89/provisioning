@@ -273,7 +273,7 @@ describe('a Koala whose setup stopped, set up again from root', () => {
     const person = (method: 'get' | 'post', path: string) => axios.request<Record<string, unknown>>({ method, url: harness!.url(path), validateStatus: () => true });
     const call = asInstance(harness);
 
-    expect((await person('get', '/api/instances/mine')).data).toMatchObject({ instance: { status: 'failed', setupAgain: 'stopped' }, can: ['set-up-again'] });
+    expect((await person('get', '/api/instances/mine')).data).toMatchObject({ instance: { status: 'failed', setupAgain: 'stopped', setupRevision: 4 }, can: ['set-up-again'] });
 
     const theirs = await person('post', '/api/instances/inst-2/setup-again');
     expect(theirs.status).toBe(404);

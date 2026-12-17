@@ -8,7 +8,7 @@ const ROOT = 'http://root.test:3002';
 const REPO = '/home/someone/provisioning';
 const OWNER = { email: 'owner@dev.test', password: 'pw' };
 
-let instance: unknown = { status: 'ready', detail: 'serving' };
+let instance: unknown = { status: 'ready', detail: 'serving', setupRevision: 1 };
 let login: { status: number; body: string } = { status: 200, body: '{}' };
 let rootUp = true;
 let sentCookie: string | null = null;
@@ -36,12 +36,13 @@ const looks = (overrides: Partial<DevStackLooks> = {}): DevStackLooks => ({
   rootApi: ROOT,
   rootFrom: () => `${REPO}/apps/backend`,
   koalaFrom: async () => REPO,
+  koalaRevision: async () => 1,
   ownerSignIn: () => OWNER,
   ...overrides,
 });
 
 const fresh = () => {
-  instance = { status: 'ready', detail: 'serving' };
+  instance = { status: 'ready', detail: 'serving', setupRevision: 1 };
   login = { status: 200, body: '{}' };
   rootUp = true;
   sentCookie = null;
@@ -79,14 +80,42 @@ describe('whether the dev stack is up, as root records it', () => {
   it('never asks the Koala\'s pods which checkout they run before root reports the Koala ready', async () => {
     fresh();
     instance = null;
-    const state = await devStackState(REPO, looks({ koalaFrom: async () => { throw new Error('no deployment yet'); } }));
+    const state = await devStackState(REPO, looks({
+      koalaFrom: async () => { throw new Error('no deployment yet'); },
+      koalaRevision: async () => { throw new Error('no release yet'); },
+    }));
     expect(state).toEqual({ kind: 'provisioning', stage: 'root has your Koala waiting: waiting for this computer to put Koala on itself' });
+  });
+
+  it('is still provisioning when root reports ready or failed for an earlier chart revision than the cluster runs', async () => {
+    fresh();
+    instance = { status: 'ready', detail: 'Ready', setupRevision: 1 };
+    expect(await devStackState(REPO, looks({ koalaRevision: async () => 2 })))
+      .toEqual({ kind: 'provisioning', stage: 'root has chart revision 1 ready, waiting for chart revision 2\'s setup' });
+    fresh();
+    instance = { status: 'ready', detail: 'Ready' };
+    expect(await devStackState(REPO, looks({ koalaRevision: async () => 2 })))
+      .toEqual({ kind: 'provisioning', stage: 'waiting for chart revision 2\'s setup' });
+    fresh();
+    instance = { status: 'failed', detail: 'Koala on desk stopped setting itself up at Your GPUs: no driver', setupRevision: 1 };
+    expect(await devStackState(REPO, looks({ koalaRevision: async () => 2 })))
+      .toEqual({ kind: 'provisioning', stage: 'root has chart revision 1 failed, waiting for chart revision 2\'s setup' });
+    fresh();
+    instance = { status: 'failed', detail: 'Koala on desk stopped setting itself up at Your GPUs: no driver', setupRevision: 2 };
+    expect(await devStackState(REPO, looks({ koalaRevision: async () => 2 })))
+      .toEqual({ kind: 'failed', stage: 'root reports putting your Koala on this computer failed: Koala on desk stopped setting itself up at Your GPUs: no driver' });
+    fresh();
+    instance = { status: 'ready', detail: 'Running dev', setupRevision: 2 };
+    expect(await devStackState(REPO, looks({ koalaRevision: async () => 2 }))).toEqual({ kind: 'ready' });
   });
 
   it('has failed with root\'s reason when root reports the Koala failed, or refuses dev\'s owner', async () => {
     fresh();
     instance = { status: 'failed', detail: 'the backend pod cannot pull its image' };
-    expect(await devStackState(REPO, looks())).toEqual({ kind: 'failed', stage: 'root reports putting your Koala on this computer failed: the backend pod cannot pull its image' });
+    expect(await devStackState(REPO, looks({ koalaRevision: async () => { throw new Error('no release yet'); } }))).toEqual({ kind: 'failed', stage: 'root reports putting your Koala on this computer failed: the backend pod cannot pull its image' });
+    fresh();
+    instance = { status: 'failed', detail: 'Koala on desk stopped setting itself up at Gitea: no room', setupRevision: 2 };
+    expect(await devStackState(REPO, looks({ koalaRevision: async () => { throw new Error('k3s unreachable'); } }))).toEqual({ kind: 'failed', stage: 'root reports putting your Koala on this computer failed: Koala on desk stopped setting itself up at Gitea: no room' });
     fresh();
     instance = 'not an instance';
     expect(await devStackState(REPO, looks())).toEqual({ kind: 'failed', stage: 'root\'s answer about your Koala could not be read (root\'s answer about your Koala is not one it gives: {"instance":"not an instance"}): {"instance":"not an instance"}' });
@@ -102,6 +131,8 @@ describe('whether the dev stack is up, as root records it', () => {
     expect(await devStackState(REPO, looks({ koalaFrom: async () => '/elsewhere' }))).toEqual({ kind: 'not this checkout', why: `your Koala's pods run /elsewhere, not this checkout (${REPO}), so they are not running this commit` });
     expect(await devStackState(REPO, looks({ koalaFrom: async () => { throw new Error('deployments.apps "instance-backend" not found'); } })))
       .toEqual({ kind: 'not this checkout', why: 'root reports your Koala ready, and its pods cannot be asked which checkout they run: deployments.apps "instance-backend" not found' });
+    expect(await devStackState(REPO, looks({ koalaRevision: async () => { throw new Error('instance is not installed in nowrinkles'); } })))
+      .toEqual({ kind: 'not this checkout', why: 'root reports your Koala ready, and its cluster cannot be asked which chart revision it runs: instance is not installed in nowrinkles' });
   });
 });
 

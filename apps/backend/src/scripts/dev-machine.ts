@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { childEnv, passedOn, PERSON_SESSION } from '@koala/engine-core/child-env';
 import { ignore } from '@koala/engine-core/failures';
 import { writePrivate } from '@koala/engine-core/files';
-import { DEV, devKoalaValues, koalaReadinessOf, MY_KOALA_PATH, readEnvFile } from '../instances/index.js';
+import { DEV, devKoalaValues, koalaReadinessOf, MY_KOALA_PATH, readEnvFile, readinessForRevision } from '../instances/index.js';
 import { imageMirrorsOnThisComputer } from '../infrastructure/index.js';
 import { signInWithPassword } from '../accounts/index.js';
 
@@ -30,6 +30,7 @@ export interface RootAsked {
   rootApi: string;
   say: (line: string) => void;
   pause: (ms: number) => Promise<void>;
+  revision?: number | undefined;
 }
 
 async function untilRootAnswers({ rootApi, pause }: RootAsked): Promise<void> {
@@ -94,7 +95,8 @@ export async function untilKoalaReady(cookie: string, asked: RootAsked): Promise
       await untilRootAnswers(asked);
       continue;
     }
-    const koala = koalaReadinessOf(await answer.json());
+    const raw = koalaReadinessOf(await answer.json());
+    const koala = asked.revision === undefined ? raw : readinessForRevision(raw, asked.revision);
     if (koala.line !== told) say(`your Koala is ${koala.line}`);
     told = koala.line;
     if (koala.state === 'ready') return;
@@ -103,17 +105,37 @@ export async function untilKoalaReady(cookie: string, asked: RootAsked): Promise
   }
 }
 
+export function revisionArgOf(argv: readonly string[]): number | undefined {
+  const at = argv.indexOf('--revision');
+  if (at === -1) return undefined;
+  const raw = argv[at + 1];
+  const revision = Number(raw);
+  if (!raw || !Number.isInteger(revision) || revision < 1) throw new Error(`--revision is the chart revision to wait for, a whole number from 1: ${raw ?? 'missing'}`);
+  return revision;
+}
+
+export interface DevMachineDeps {
+  data: string;
+  config: string;
+  folder: string;
+  root: RootAsked;
+  owner: (setupCode: string) => Promise<string>;
+  joined: (rootUrl: string) => Promise<boolean>;
+  join: (cookie: string, instanceWeb: string, here: ThisComputer) => Promise<void>;
+  imageMirrors?: Record<string, string> | undefined;
+}
+
 const DEV_ROOT: RootAsked = { rootApi: ROOT_API, say, pause };
 
-async function main(): Promise<void> {
-  const root = readEnvFile(await readFile(join(DATA, 'root.env'), 'utf8'));
-  const urls = readEnvFile(await readFile(join(DATA, 'urls.env'), 'utf8'));
-  await untilRootAnswers(DEV_ROOT);
-  const cookie = await owner(root.ADMIN_SETUP_CODE!);
-  if (!await joinedHere(urls.ROOT_WEB!)) await joinThisComputer(cookie, urls.INSTANCE_WEB!, { rootApi: ROOT_API, config: CONFIG, folder: join(os.homedir(), 'koala'), say, imageMirrors: imageMirrorsOnThisComputer() });
-  await untilKoalaReady(cookie, DEV_ROOT);
-  say(`your Koala runs on this computer: ${urls.INSTANCE_WEB}`);
-  process.exit(0);
+export async function devMachine(argv: readonly string[], deps: DevMachineDeps): Promise<void> {
+  const revision = revisionArgOf(argv);
+  const root = readEnvFile(await readFile(join(deps.data, 'root.env'), 'utf8'));
+  const urls = readEnvFile(await readFile(join(deps.data, 'urls.env'), 'utf8'));
+  await untilRootAnswers(deps.root);
+  const cookie = await deps.owner(root.ADMIN_SETUP_CODE!);
+  if (!await deps.joined(urls.ROOT_WEB!)) await deps.join(cookie, urls.INSTANCE_WEB!, { rootApi: deps.root.rootApi, config: deps.config, folder: deps.folder, say: deps.root.say, ...(deps.imageMirrors ? { imageMirrors: deps.imageMirrors } : {}) });
+  await untilKoalaReady(cookie, revision === undefined ? deps.root : { ...deps.root, revision });
+  deps.root.say(`your Koala runs on this computer: ${urls.INSTANCE_WEB}`);
 }
 
 async function joinedAlready(): Promise<void> {
@@ -122,7 +144,10 @@ async function joinedAlready(): Promise<void> {
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
-  (process.argv[2] === 'joined' ? joinedAlready() : main()).catch((err) => {
+  const run = process.argv[2] === 'joined'
+    ? joinedAlready()
+    : devMachine(process.argv.slice(2), { data: DATA, config: CONFIG, folder: join(os.homedir(), 'koala'), root: DEV_ROOT, owner, joined: joinedHere, join: joinThisComputer, imageMirrors: imageMirrorsOnThisComputer() });
+  run.catch((err) => {
     console.error(`dev: ${(err as Error).message}`);
     process.exit(1);
   });

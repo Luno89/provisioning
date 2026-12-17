@@ -7,7 +7,7 @@ import { changedBesidesLedger, failedDuring, failedFilesDuring, LEDGER_FILES, ne
 import { minutesSince } from './app-image.js';
 import { gatesDir, WORLD_A_VARIABLE } from './suite-contract.js';
 import { auditFileOf, auditHolds, FAILURES_FILE, ledgerCheckout, owedAudits, type Failures } from './audits.js';
-import { DEV_OWNER_FILE, devKoalaCheckout, devOwnerSignIn, devRootApi } from './dev-stack.js';
+import { DEV_OWNER_FILE, devKoalaCheckout, devKoalaRevision, devOwnerSignIn, devRootApi } from './dev-stack.js';
 import { DEV_UP_STEP, devStackProblemOf, devStackState, devStepOf, provisioningFailed, type DevStackLooks } from './dev-stack-state.js';
 import { devFile } from './dev-temporal.js';
 import { keepTimings, slowerThanUsual, TIMINGS_FILE, trimTimings } from './timings.js';
@@ -177,6 +177,7 @@ const devStackLooks = (): DevStackLooks => ({
   rootApi: devRootApi,
   rootFrom: () => servingFrom(new URL(devRootApi).port),
   koalaFrom: devKoalaCheckout,
+  koalaRevision: devKoalaRevision,
   ownerSignIn: () => (existsSync(devFile(DEV_OWNER_FILE)) ? devOwnerSignIn() : undefined),
 });
 

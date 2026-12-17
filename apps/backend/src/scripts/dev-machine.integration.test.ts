@@ -12,7 +12,7 @@ import { IdentityService } from '../instances/services/IdentityService.js';
 import { InstanceService } from '../instances/services/InstanceService.js';
 import { testDatabase } from '../platform/lib/test-database.js';
 import { harnessApp, TEST_USER } from '../platform/routes/test-harness.js';
-import { joinThisComputer, untilKoalaReady } from './dev-machine.js';
+import { devMachine, joinThisComputer, untilKoalaReady } from './dev-machine.js';
 import { koalaPlacedAndUp, testInstanceClients } from '../instances/testing/placed-koala.js';
 import { MachineAccounts } from '../machines/services/MachineAccounts.js';
 import { myMachinesRouter } from '../machines/routes/my-machines.js';
@@ -159,6 +159,70 @@ describe('dev finding this computer\'s Koala stopped setting itself up', () => {
       'your Koala is installing: Koala on desk is setting itself up: Gitea, your repositories and images, waiting for gitea-0',
       'your Koala is failed: Koala on desk stopped setting itself up at Monitoring: prometheus would not start',
     ]);
+  });
+
+  it('waits past an earlier revision\'s ready or failed setup until the installed revision\'s setup finishes', async () => {
+    const root = await rootWithAJoinedKoala();
+    await root.setup({ revision: 1, run: 'run-1', progress: { stage: PROVISION_DONE_STAGE, title: PROVISION_DONE_TITLE, state: 'done' } });
+    const said: string[] = [];
+    const next: ProvisionReport[] = [
+      { revision: 2, run: 'run-2', progress: { stage: 'gpus', title: 'Your GPUs', state: 'started' } },
+      { revision: 2, run: 'run-2', progress: { stage: PROVISION_DONE_STAGE, title: PROVISION_DONE_TITLE, state: 'done' } },
+    ];
+
+    await untilKoalaReady('session=dev', { rootApi: root.rootApi, say: (line) => said.push(line), pause: reportingEach(root, next), revision: 2 });
+
+    expect(said).toEqual([
+      'your Koala is waiting: root has chart revision 1 ready, waiting for chart revision 2\'s setup',
+      'your Koala is installing: Koala on desk is setting itself up: Your GPUs',
+      'your Koala is ready: Running t',
+    ]);
+
+    await root.setup({ revision: 2, run: 'run-2', progress: { ...gitea, state: 'failed', why: 'old failure' } });
+    const retrySaid: string[] = [];
+    const retryNext: ProvisionReport[] = [
+      { revision: 3, run: 'run-3', progress: { stage: PROVISION_DONE_STAGE, title: PROVISION_DONE_TITLE, state: 'done' } },
+    ];
+    await untilKoalaReady('session=dev', { rootApi: root.rootApi, say: (line) => retrySaid.push(line), pause: reportingEach(root, retryNext), revision: 3 });
+    expect(retrySaid).toEqual([
+      'your Koala is waiting: root has chart revision 2 failed, waiting for chart revision 3\'s setup',
+      'your Koala is ready: Running t',
+    ]);
+  });
+
+  it('passes the --revision argument through devMachine when waiting for an already-joined computer\'s upgraded chart', async () => {
+    const root = await rootWithAJoinedKoala();
+    await root.setup({ revision: 1, run: 'run-1', progress: { stage: PROVISION_DONE_STAGE, title: PROVISION_DONE_TITLE, state: 'done' } });
+    const data = await mkdtemp(path.join(tmpdir(), 'koala-dev-data-'));
+    try {
+      await writeFile(path.join(data, 'root.env'), 'ADMIN_SETUP_CODE=setup-1\n');
+      await writeFile(path.join(data, 'urls.env'), 'ROOT_WEB=http://koala.localhost:5175\nINSTANCE_WEB=http://dev.localhost:5173\n');
+      const said: string[] = [];
+      let joinedCalls = 0;
+      const next: ProvisionReport[] = [
+        { revision: 2, run: 'run-2', progress: { stage: PROVISION_DONE_STAGE, title: PROVISION_DONE_TITLE, state: 'done' } },
+      ];
+      await devMachine(['--revision', '2'], {
+        data,
+        config: data,
+        folder: data,
+        root: { rootApi: root.rootApi, say: (line) => said.push(line), pause: reportingEach(root, next) },
+        owner: async (code) => {
+          expect(code).toBe('setup-1');
+          return 'session=dev';
+        },
+        joined: async () => true,
+        join: async () => { joinedCalls += 1; },
+      });
+      expect(joinedCalls).toBe(0);
+      expect(said).toEqual([
+        'your Koala is waiting: root has chart revision 1 ready, waiting for chart revision 2\'s setup',
+        'your Koala is ready: Running t',
+        'your Koala runs on this computer: http://dev.localhost:5173',
+      ]);
+    } finally {
+      await rm(data, { recursive: true, force: true });
+    }
   });
 });
 

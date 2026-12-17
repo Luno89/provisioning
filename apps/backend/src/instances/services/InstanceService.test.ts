@@ -88,6 +88,7 @@ describe('an instance telling root how its setup after the chart goes', () => {
     expect(await world.service.report(instanceId, token, { provision: { revision: 1, run: 'run-1', progress: gitea('failed', { why: 'pod gitea-0 is Init:Error' }) } }))
       .toMatchObject({ ok: true, value: { status: 'failed', detail: 'Koala on desk stopped setting itself up at Gitea, your repositories and images: pod gitea-0 is Init:Error' } });
     expect(await world.service.report(instanceId, token, { provision: { revision: 1, run: 'run-1', progress: setUp } })).toMatchObject({ ok: true, value: { status: 'ready', detail: matching(/^Running \S+$/), setup: { revision: 1, state: 'up' } } });
+    expect(await world.service.mine('u1')).toMatchObject({ status: 'ready', setupRevision: 1 });
     expect(await world.service.report(instanceId, token, { provision: { revision: 0, run: 'run-1', progress: setUp } })).toMatchObject({ ok: false, status: 400, error: containing('"revision"') });
     expect(await world.service.report(instanceId, token, { provision: { revision: 1, run: 'run-1', progress: { stage: 'koala', title: 'Koala', state: 'done' } } })).toMatchObject({ ok: false, status: 400, error: containing('"stage" is one of') });
     expect(await world.service.report(instanceId, token, { status: 'ready', provision: { revision: 1, run: 'run-1', progress: setUp } })).toEqual({ ok: false, status: 400, error: 'a report of Koala\'s setup sends only "provision"' });
