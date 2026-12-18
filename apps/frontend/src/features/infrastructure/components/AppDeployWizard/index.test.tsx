@@ -350,6 +350,21 @@ describe('picking a StillDeadcode .rad model for Radiance', () => {
     expect(onDeploy.mock.calls[0]![0]).toMatchObject({ radianceModel: IMAGE, radianceFile: 'qwen-image-2.1-fp8.rad' });
   });
 
+  it('says a model\'s .rad files could not be listed, with why, offering no file and never naming one it serves', async () => {
+    useRadFiles.mockReturnValue({ data: undefined, isFetching: false, isError: true, error: new Error('Hugging Face answered 503') } as unknown as ReturnType<typeof modelsApi.useRadFiles>);
+    const { user } = setup(radeon);
+    await walkToModels(user);
+    await user.click(screen.getByRole('button', { name: /qwen3\.8-27b-iqr-v4/ }));
+    const said = 'Koala could not list this model\'s .rad files on Hugging Face: Hugging Face answered 503';
+    expect(screen.getByText(said)).toHaveAttribute('role', 'alert');
+    expect(screen.queryByRole('button', { name: /\.rad/ })).toBeNull();
+    await user.click(screen.getByRole('button', { name: /^Next/ }));
+    expect(screen.getByLabelText(/^GPU Count/)).toBeInTheDocument();
+    expect(screen.getByText(said)).toHaveAttribute('role', 'alert');
+    expect(screen.queryByText(/^Serves /)).toBeNull();
+    expect(screen.getByRole('button', { name: /^Next/ })).toBeDisabled();
+  });
+
   it('offers no context length for a model that does not chat, saying why', async () => {
     useDeployPlan.mockReturnValue({ data: { context: { fits: true, noContext: true, reason: 'The model fits: on 2 × AMD Radeon AI PRO R9700 leave 39.7 GiB. It does text-to-image, not chat, so it has no context to plan.' } }, error: null } as unknown as ReturnType<typeof deploymentsApi.useDeployPlan>);
     const { user } = setup(radeon);
