@@ -7,7 +7,7 @@
  * doesn't run — confirmed while investigating this test, a container-based target isn't a
  * faithful stand-in for what Phase 2 actually targets (a real VPS or bare-metal workstation).
  *
- * Shells out to `qemu-system-x86_64`/`qemu-img`/`cloud-localds`/`ssh-keygen` — matches this
+ * Shells out to `qemu-system-x86_64`/`qemu-img`/`xorriso`/`ssh-keygen` — matches this
  * codebase's existing convention of shelling out to CLI tools rather than pulling in SDKs.
  */
 import { untilFileSays } from '@koala/environments/testing/watch-file';
@@ -89,7 +89,19 @@ function monitorCommand(socketPath: string, command: string): Promise<string> {
   });
 }
 
-export const VM_TOOLS = ['qemu-system-x86_64', 'qemu-img', 'cloud-localds', 'genisoimage', 'ssh-keygen', 'ssh'] as const;
+export const VM_TOOLS = ['qemu-system-x86_64', 'qemu-img', 'xorriso', 'ssh-keygen', 'ssh'] as const;
+
+export interface SeedFiles { userData: string; metaData: string; networkConfig?: string }
+
+export const seedImageCommand = (seed: string, files: SeedFiles): { command: string; args: string[] } => ({
+  command: 'xorriso',
+  args: [
+    '-as', 'mkisofs', '-output', seed, '-volid', 'cidata', '-joliet', '-rock', '-graft-points',
+    `user-data=${files.userData}`,
+    `meta-data=${files.metaData}`,
+    ...(files.networkConfig === undefined ? [] : [`network-config=${files.networkConfig}`]),
+  ],
+});
 
 async function checkPrereqs(): Promise<void> {
   const missing: string[] = [];
@@ -240,7 +252,7 @@ export async function createDisposableVm(name: string, options: DisposableVmOpti
   }
   if (!options.identity) {
     console.log(`  📀 Building cloud-init seed image for ${name}...`);
-    await succeeded(here, { command: 'cloud-localds', args: [...(options.lan ? ['-N', networkConfigPath] : []), seedPath, userDataPath, metaDataPath] });
+    await succeeded(here, seedImageCommand(seedPath, { userData: userDataPath, metaData: metaDataPath, ...(options.lan ? { networkConfig: networkConfigPath } : {}) }));
   }
 
   const sshPort = await findFreePort();
