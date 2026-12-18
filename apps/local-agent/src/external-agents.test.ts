@@ -12,7 +12,7 @@ describe('external agents before the machine has found them', () => {
     const opening = open(sessions, 'k').finally(() => { answered = true; });
     await new Promise((resolve) => setImmediate(resolve));
     expect(answered).toBe(false);
-    sessions.setLaunches({});
+    sessions.setLaunches({}, []);
     expect(failure(await opening)).toBe('this machine has no agent called antigravity');
   });
 
@@ -28,5 +28,11 @@ describe('external agents before the machine has found them', () => {
     const sessions = new ExternalAgentSessions({ rootDir: '/home/person/koala', launches: {} });
     sessions.notFound('the look failed this time');
     expect(failure(await open(sessions, 'k'))).toBe('this machine has no agent called antigravity');
+  });
+
+  it('refuses at once an agent the machine checked and found cannot run, saying why', async () => {
+    const sessions = new ExternalAgentSessions({ rootDir: '/home/person/koala' });
+    sessions.setLaunches({}, [{ id: 'antigravity', title: 'Antigravity', state: 'needs-adapter', source: 'found', reason: 'its ACP adapter is not installed' }]);
+    expect(failure(await open(sessions, 'k'))).toBe('Antigravity on this machine is not ready: its ACP adapter is not installed');
   });
 });

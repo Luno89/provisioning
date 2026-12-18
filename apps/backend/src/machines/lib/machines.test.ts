@@ -92,6 +92,13 @@ describe('picking an agent on a machine', () => {
     expect(recordedMachine({ name: 'bare' })).toEqual({ name: 'bare', online: false, agents: [], agentSignIns: {} });
   });
 
+  it('takes an agent that is still being checked, connected or waited for, since its run waits on the machine for the check to end', () => {
+    const checking = { ...machine, agents: [{ id: 'antigravity', title: 'Antigravity', state: 'checking' as const, source: 'found' as const }] };
+    expect(machineChoiceProblem(checking, 'antigravity')).toBeUndefined();
+    expect(machineChoiceProblem(recordedMachine(checking), 'antigravity', { waitsToConnect: true })).toBeUndefined();
+    expect(machineChoiceProblem({ ...checking, online: false }, 'antigravity')).toBe('desk is not connected, so Antigravity cannot answer');
+  });
+
   it('refuses an agent that signs in until the person chose how, and takes it once they have', () => {
     const signsIn = { ...machine, agents: machine.agents.map((agent) => ({ ...agent, signIn: [{ id: 'oauth-personal', name: 'Log in with Google' }] })) };
     expect(machineChoiceProblem(signsIn, 'antigravity')).toBe('choose how Antigravity signs in on desk, on My Machines');

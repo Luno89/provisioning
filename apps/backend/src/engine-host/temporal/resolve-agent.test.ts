@@ -5,7 +5,11 @@ import { machineChoiceProblem, recordedMachine, type MachineAgent } from '../../
 import type { MachineChoice } from '@koala/agent-engine/procedure';
 
 const ANTIGRAVITY: MachineAgent = { id: 'antigravity', title: 'Antigravity', state: 'ready', source: 'found' };
-const DEVICES = [{ id: 'd1', ownerId: 'user-1', name: 'laptop', agents: [ANTIGRAVITY] }, { id: 'd2', ownerId: 'user-2', name: 'their desk', agents: [ANTIGRAVITY] }];
+const DEVICES = [
+  { id: 'd1', ownerId: 'user-1', name: 'laptop', agents: [ANTIGRAVITY] },
+  { id: 'd2', ownerId: 'user-2', name: 'their desk', agents: [ANTIGRAVITY] },
+  { id: 'd3', ownerId: 'user-1', name: 'lab', agents: [{ ...ANTIGRAVITY, state: 'checking' as const }] },
+];
 const machineProblem = async (ownerId: string, choice: MachineChoice) => {
   const device = DEVICES.find((one) => one.id === choice.deviceId && one.ownerId === ownerId);
   return machineChoiceProblem(device ? recordedMachine(device) : undefined, choice.agent, { waitsToConnect: true });
@@ -38,6 +42,12 @@ describe('an agent a machine is handed down to', () => {
 });
 
 describe('a machine a run under another run is sent to', () => {
+  it('goes to a machine whose agent is still being checked, where it waits for the check to end', async () => {
+    const resolved = await resolveAgent()({ ownerId: 'user-1', agentSlug: 'delivery', modelId: 'machine:d3:antigravity' });
+
+    expect(resolved).toMatchObject({ found: true, machine: 'machine:d3:antigravity' });
+  });
+
   it('is refused when it is someone else\'s, however the run came to name it', async () => {
     await expect(resolveAgent()({ ownerId: 'user-1', agentSlug: 'delivery', modelId: 'machine:d2:antigravity' }))
       .rejects.toThrow(/cannot go to that machine: that machine is not one of yours/);

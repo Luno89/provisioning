@@ -1,5 +1,5 @@
 import crypto from 'crypto';
-import type { MachineAgent, MachineAgentState, ManualMachineAgent } from '@koala/engine-core';
+import { machineAgentProblem, type MachineAgent, type MachineAgentState, type ManualMachineAgent } from '@koala/engine-core';
 import { JOIN_LAST_STAGE, type MachineJoinView } from '@koala/engine-core/machine-join';
 import type { MachineProgress } from '@koala/engine-core/machine-progress';
 import { commandSafeCode } from '../../platform/lib/invite-codes.js';
@@ -178,8 +178,8 @@ export function machineChoiceProblem(machine: ChosenMachine | undefined, agent: 
   if (!machine) return 'that machine is not one of yours any more; pick another on My Machines or in the model list';
   const found = machine.agents.find((candidate) => candidate.id === agent);
   if (!found) return `${machine.name} has no agent called ${agent}`;
-  if (found.state !== 'ready') return `${found.title} on ${machine.name} is not ready: ${found.reason ?? found.state}`;
-  if (found.signIn?.length && !machine.agentSignIns[agent]) return `choose how ${found.title} signs in on ${machine.name}, on My Machines`;
+  const problem = found.state === 'checking' ? undefined : machineAgentProblem(found, machine.name, Boolean(machine.agentSignIns[agent]));
+  if (problem) return problem;
   if (opts.model && found.models && !found.models.some((model) => model.id === opts.model)) {
     return `${found.title} on ${machine.name} no longer offers the model ${opts.model} (it offers ${found.models.map((model) => model.name).join(', ')}); pick another in the model list`;
   }

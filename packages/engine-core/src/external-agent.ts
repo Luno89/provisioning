@@ -65,6 +65,12 @@ export interface MachineAgent {
   noSession?: string | undefined;
 }
 
+export function machineAgentProblem(agent: MachineAgent, on: string, signInChosen: boolean): string | undefined {
+  if (agent.state !== 'ready') return `${agent.title} on ${on} is not ready: ${agent.reason ?? agent.state}`;
+  if (agent.signIn?.length && !signInChosen) return `choose how ${agent.title} signs in on ${on}, on My Machines`;
+  return undefined;
+}
+
 export interface ManualMachineAgent {
   id: string;
   title?: string | undefined;
