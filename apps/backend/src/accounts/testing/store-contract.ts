@@ -380,6 +380,72 @@ export function accountsStoreContract(make: () => Promise<AccountsStore>): void 
     });
   });
 
+  describe('who is on a project', () => {
+    const shop = { instanceId: 'inst-ann', projectId: 'p1', name: 'Shop', role: 'collaborator' as const };
+    const collaboratorInvite = (id: string, code: string, email: string, project = shop) => invite(id, code, { createdBy: 'ann', email, expiresAt: '2030-01-01T00:00:00.000Z', project });
+
+    it('records a collaborator the moment their sign-up spends a project invite, as having made an account', async () => {
+      const store = await make();
+      await store.saveInvite(collaboratorInvite('i1', 'code-1', 'cy@example.com'));
+      expect(await store.claimInviteByHash(inviteCodeHash('code-1'), 'cy', '2026-12-18T10:00:00.000Z')).toBe(true);
+      expect(await store.getInviteByCode('code-1')).toMatchObject({ usedBy: 'cy', makesAccount: true });
+      expect(await store.projectMembers({ instanceId: 'inst-ann', projectId: 'p1' })).toEqual([
+        { id: 'inst-ann:p1:cy', instanceId: 'inst-ann', projectId: 'p1', projectName: 'Shop', ownerId: 'ann', personId: 'cy', email: 'cy@example.com', joinedAt: '2026-12-18T10:00:00.000Z' },
+      ]);
+    });
+
+    it('lets an existing account join once by an open invite, not making an account, and never by a withdrawn one', async () => {
+      const store = await make();
+      await store.saveInvite(collaboratorInvite('i1', 'code-1', 'bo@example.com'));
+      await store.saveInvite({ ...collaboratorInvite('i2', 'code-2', 'dee@example.com'), withdrawnAt: '2026-12-18T09:00:00.000Z' });
+      expect(await store.joinByInvite(inviteCodeHash('code-1'), 'bo', '2026-12-18T10:00:00.000Z')).toBe(true);
+      expect(await store.joinByInvite(inviteCodeHash('code-1'), 'eve', '2026-12-18T10:01:00.000Z')).toBe(false);
+      expect(await store.joinByInvite(inviteCodeHash('code-2'), 'dee', '2026-12-18T10:02:00.000Z')).toBe(false);
+      expect(await store.claimInviteByHash(inviteCodeHash('code-2'), 'dee', '2026-12-18T10:02:00.000Z')).toBe(false);
+      expect(await store.getInviteByCode('code-1')).toMatchObject({ usedBy: 'bo', makesAccount: false });
+      expect((await store.projectMembers({ personId: 'bo' })).map((member) => member.id)).toEqual(['inst-ann:p1:bo']);
+      expect(await store.projectMembers({ personId: 'dee' })).toEqual([]);
+    });
+
+    it('withdraws only an invite still waiting on that project', async () => {
+      const store = await make();
+      await store.saveInvite(collaboratorInvite('i1', 'code-1', 'bo@example.com'));
+      await store.saveInvite(collaboratorInvite('i2', 'code-2', 'cy@example.com', { ...shop, projectId: 'p2' }));
+      expect(await store.withdrawInvite('i2', 'inst-ann', 'p1', '2026-12-18T10:00:00.000Z')).toBe(false);
+      expect(await store.withdrawInvite('i1', 'inst-ann', 'p1', '2026-12-18T10:00:00.000Z')).toBe(true);
+      expect(await store.withdrawInvite('i1', 'inst-ann', 'p1', '2026-12-18T10:01:00.000Z')).toBe(false);
+      expect(await store.getInviteByCode('code-1')).toMatchObject({ withdrawnAt: '2026-12-18T10:00:00.000Z' });
+      expect(await store.getInviteByCode('code-2')).not.toHaveProperty('withdrawnAt');
+    });
+
+    it('removes one person from one project, or everyone from a deleted one, saying whom', async () => {
+      const store = await make();
+      for (const [code, who, project] of [['c1', 'bo', shop], ['c2', 'cy', shop], ['c3', 'bo', { ...shop, projectId: 'p2' }]] as const) {
+        await store.saveInvite(collaboratorInvite(code, code, `${who}@example.com`, project));
+        await store.joinByInvite(inviteCodeHash(code), who, '2026-12-18T10:00:00.000Z');
+      }
+      expect(await store.removeProjectMember('inst-ann', 'p1', 'bo')).toBe(true);
+      expect(await store.removeProjectMember('inst-ann', 'p1', 'bo')).toBe(false);
+      expect((await store.projectMembers({ personId: 'bo' })).map((member) => member.projectId)).toEqual(['p2']);
+      expect((await store.removeProjectMembers('inst-ann', 'p1')).map((member) => member.personId)).toEqual(['cy']);
+      expect(await store.projectMembers({ instanceId: 'inst-ann', projectId: 'p1' })).toEqual([]);
+      expect((await store.projectMembers({ instanceId: 'inst-ann' })).map((member) => member.id)).toEqual(['inst-ann:p2:bo']);
+    });
+
+    it('removes with an account its memberships and those on its own Koala\'s projects', async () => {
+      const store = await make();
+      await store.saveInvite(collaboratorInvite('c1', 'c1', 'bo@example.com'));
+      await store.joinByInvite(inviteCodeHash('c1'), 'bo', '2026-12-18T10:00:00.000Z');
+      await store.saveInvite({ ...collaboratorInvite('c2', 'c2', 'ann@example.com', { ...shop, instanceId: 'inst-bo' }), createdBy: 'bo' });
+      await store.joinByInvite(inviteCodeHash('c2'), 'ann', '2026-12-18T10:00:00.000Z');
+      await store.saveInvite({ ...collaboratorInvite('c3', 'c3', 'cy@example.com', { ...shop, instanceId: 'inst-dee' }), createdBy: 'dee' });
+      await store.joinByInvite(inviteCodeHash('c3'), 'cy', '2026-12-18T10:00:00.000Z');
+      expect(await store.accountLeftovers('bo')).toEqual({ projectMembers: 2 });
+      expect(await store.removeAccountRecords('bo', nothingRelated)).toEqual({ projectMembers: 2 });
+      expect((await store.projectMembers({ instanceId: 'inst-dee' })).map((member) => member.personId)).toEqual(['cy']);
+    });
+  });
+
   describe('removing an account', () => {
     it('finds nothing of the account\'s work among the records it keeps itself', async () => {
       const store = await make();

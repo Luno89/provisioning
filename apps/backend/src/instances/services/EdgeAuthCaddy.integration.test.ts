@@ -152,7 +152,7 @@ beforeAll(async () => {
     edgeAuth,
     sessions: { handle: (_req, _res, next) => next() },
     auth: {
-      sessionOf: async () => ({ user: owner, sessionId: 'sid-live', sessionAt: Date.now() }),
+      sessionOf: async () => ({ user: owner, principal: ownerPrincipal, sessionId: 'sid-live', sessionAt: Date.now() }),
     },
   }));
   authServer = http.createServer(authApp);

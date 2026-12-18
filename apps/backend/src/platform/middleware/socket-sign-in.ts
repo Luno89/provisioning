@@ -1,5 +1,6 @@
 import type { Server as SocketServer, Socket } from 'socket.io';
 import type { UserMetadata } from '../lib/types.js';
+import type { Principal } from '../lib/permissions.js';
 import type { SocketSession } from '../lib/session-sockets.js';
 import type { SessionSockets } from '../services/SessionSockets.js';
 import type { Auth } from './auth.js';
@@ -12,12 +13,15 @@ export interface SocketSignInDeps {
 
 interface SignedInData {
   user?: UserMetadata | { id: string; email: string };
+  principal?: Principal;
   session?: SocketSession;
 }
 
 export const SIGN_IN_UNCHECKED = TRY_AGAIN;
 
 const signedInData = (socket: Socket): SignedInData => socket.data as SignedInData;
+
+export const principalOfSocket = (socket: Pick<Socket, 'data'>): Principal | undefined => (socket.data as SignedInData).principal;
 
 export interface SignedInSockets {
   stopTaking(): void;
@@ -36,6 +40,7 @@ export function signSocketsIn(io: SocketServer, deps: SocketSignInDeps): SignedI
       if (!signedIn) return new Error('Unauthorized');
       const data = signedInData(socket);
       data.user = signedIn.user;
+      data.principal = signedIn.principal;
       data.session = { sessionId: signedIn.sessionId, personId: signedIn.user.id, sessionAt: signedIn.sessionAt };
       return undefined;
     };

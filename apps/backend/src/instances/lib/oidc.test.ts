@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { generateIdentityKey, identityKeysFrom } from './identity-token.js';
 import {
-  asIssuerRequest, BACKCHANNEL_PATH, CALLBACK_PATH, claimsFor, clientAt, claimsShaped, clientMetadata, confirmationProblem, instanceClient,
+  admittedTo, asIssuerRequest, BACKCHANNEL_PATH, CALLBACK_PATH, claimsFor, clientAt, claimsShaped, clientMetadata, confirmationProblem, instanceClient,
   logoutClaims, LOGOUT_EVENT, logoutPage, LOGOUT_SCRIPT, LOGOUT_SCRIPT_PATH, publicJwkOf, publicJwkShaped, refusedClientOf, resumeAt, ROOT_WEB_CLIENT, rootWebMetadata, safeNextPath, signInRefusal, signInWaitingFor, tokenRefusalLine,
   webSessionVouches,
 } from './oidc.js';
@@ -13,6 +13,23 @@ describe('who root signs in where', () => {
   it('signs only its owner in to an instance', () => {
     expect(signInRefusal({ kind: 'instance', owner: 'u1' }, 'u1')).toBeUndefined();
     expect(signInRefusal({ kind: 'instance', owner: 'u1' }, 'u2')).toBe('this instance belongs to someone else');
+  });
+
+  it('signs in to an instance someone on a project of it, and refuses anyone on none', () => {
+    expect(signInRefusal({ kind: 'instance', owner: 'u1' }, 'u2', ['p1'])).toBeUndefined();
+    expect(signInRefusal({ kind: 'instance', owner: 'u1' }, 'u2', [])).toBe('this instance belongs to someone else');
+    expect(signInRefusal({ kind: 'app-sso', owner: 'u1' }, 'u2', ['p1'])).toBe('this app belongs to someone else');
+  });
+
+  it('issues a collaborator a claim per project of the instance they are on, and nothing of its owner\'s', () => {
+    expect(claimsFor({ id: 'u2' }, { kind: 'instance', owner: 'u1' }, ['p1', 'p2'])).toEqual([{ role: 'person' }, { role: 'collaborator', project: 'p1' }, { role: 'collaborator', project: 'p2' }]);
+    expect(claimsFor({ id: 'u2' }, { kind: 'root-web' }, ['p1'])).toEqual([{ role: 'person' }]);
+  });
+
+  it('lets an instance admit its owner and whoever root names a collaborator there, and no one else', () => {
+    expect(admittedTo('u1', 'u1', [{ role: 'person' }, { role: 'instance-owner' }])).toBeUndefined();
+    expect(admittedTo('u1', 'u2', [{ role: 'person' }, { role: 'collaborator', project: 'p1' }])).toBeUndefined();
+    expect(admittedTo('u1', 'u2', [{ role: 'person' }])).toBe('this instance belongs to someone else');
   });
 
   it('issues an instance\'s owner the operator and owner claims there, and anyone else only a person\'s', () => {
@@ -41,6 +58,8 @@ describe('who root signs in where', () => {
   });
 
   it('reads back only claims it could have issued', () => {
+    expect(claimsShaped([{ role: 'person' }, { role: 'collaborator', project: 'p1' }])).toBe(true);
+    expect(claimsShaped([{ role: 'collaborator' }])).toBe(false);
     expect(claimsShaped([{ role: 'person' }, { role: 'shared', project: 'p1', as: 'client' }])).toBe(false);
     expect(claimsShaped([{ role: 'root' }])).toBe(false);
     expect(claimsShaped([{ role: 'person' }, { role: 'space-of', person: 'owner' }])).toBe(true);
@@ -114,6 +133,10 @@ describe('an instance as root\'s client', () => {
       iss: 'https://app.example.com/oidc', aud: 'inst-u1', sub: 'u1', iat: 1_800_000_000, exp: 1_800_000_120, events: { [LOGOUT_EVENT]: {} },
       koala_revoked_at: '2026-10-29T00:00:00.000Z', koala_why: 'signed-out-everywhere',
     });
+    expect(logoutClaims('https://app.example.com/oidc', 'inst-u1', { subject: 'u2', at: '2026-10-29T00:00:00.000Z', why: 'removed-from-project', projectId: 'p1' }, 1_800_000_000)).toMatchObject({
+      sub: 'u2', koala_why: 'removed-from-project', koala_project: 'p1',
+    });
+    expect(logoutClaims('https://app.example.com/oidc', 'inst-u1', { subject: 'u1', at: '2026-10-29T00:00:00.000Z', why: 'signed-out-everywhere' }, 1_800_000_000)).not.toHaveProperty('koala_project');
   });
 
   it('sends someone on only to a path of its own', () => {

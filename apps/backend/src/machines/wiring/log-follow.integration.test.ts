@@ -29,7 +29,7 @@ async function koala(logPath: string, streams: Streams): Promise<string> {
   const person = { id: 'bo', email: 'bo@example.com', twoFactorEnabled: false, emailVerified: true, createdAt: new Date().toISOString() };
   wireSockets({
     io, db: {} as never, role: { role: 'instance', instance: { id: 'inst-1', ownerId: 'bo', rootUrl: 'http://root.test' } }, payloadBlobs: testPayloadBlobs().blobs, payloadKey: keys.payload, dataKey: keys.data,
-    auth: socketAuth({ signedIn: () => ({ user: person, sessionId: 's1', sessionAt: 0 }), principalFor: () => ({ kind: 'person', id: 'bo', claims: [] }) }),
+    auth: socketAuth({ signedIn: () => ({ user: person, principal: { kind: 'person', id: 'bo', claims: [] }, sessionId: 's1', sessionAt: 0 }) }),
     sessionSockets: { track: () => undefined, forget: () => undefined },
     machines: {} as never,
     clusters: { getById: async (id: string) => (id === 'desk' ? { id, lastLogPath: logPath } : undefined) } as never,

@@ -25,6 +25,21 @@ describe('what root and an instance say about each other', () => {
     expect(new IdentityService(rootRole, rootDb).removalUrl()).toBeUndefined();
   });
 
+  it('sends someone on a project to the Koala that holds it, to land on the project, and nobody else there', async () => {
+    const db = memoryDatabase();
+    const signIn = { jwk: { kty: 'OKP' as const, crv: 'Ed25519' as const, x: 'x', kid: 'k' }, since: '2026-12-01T00:00:00.000Z' };
+    await db.instances.saveInstance({ id: 'inst-ann', ownerId: 'ann', url: 'https://ann.example.com', createdAt: 'x', updatedAt: 'x', signIn } as never);
+    await db.accounts.saveInvite({ id: 'i1', codeHash: 'h1', createdBy: 'ann', createdAt: 'x', email: 'bo@example.com', project: { instanceId: 'inst-ann', projectId: 'p1', name: 'Shop', role: 'collaborator' } });
+    await db.accounts.joinByInvite('h1', 'bo', '2026-12-18T00:00:00.000Z');
+    const identity = new IdentityService(rootRole, db);
+    expect(await identity.goUrl({ id: 'bo', email: 'bo@example.com' }, 'p1')).toEqual({ url: 'https://ann.example.com/api/auth/oidc/start?next=%2Fprojects%2Fproject%2Fp1' });
+    expect(await identity.goUrl({ id: 'cy', email: 'cy@example.com' }, 'p1')).toBeUndefined();
+    expect(await identity.standingOf('inst-ann')).toEqual({ open: true });
+    await db.instances.saveReach({ id: 'inst-ann', ownerId: 'ann' }, { reachable: false, unreachableSince: '2026-12-18T09:00:00.000Z' });
+    expect(await identity.standingOf('inst-ann')).toEqual({ open: false, offlineSince: '2026-12-18T09:00:00.000Z' });
+    expect(await identity.standingOf('inst-gone')).toEqual({ open: false });
+  });
+
   it('sends nobody on where it holds no signing key', async () => {
     expect(await new IdentityService({ role: 'instance' } as RoleConfig, rootDb).goUrl({ id: 'u1', email: 'e' })).toBeUndefined();
   });

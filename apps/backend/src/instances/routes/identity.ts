@@ -37,8 +37,9 @@ export function identityRouter(deps: {
     const user = await accounts.signedIn(req);
     res.setHeader('Cache-Control', 'no-store');
     if (!user) return res.redirect(302, '/');
-    const going = await accounts.identity.goUrl(user);
-    if (!going) return res.status(404).json({ error: 'you have no instance yet' });
+    const project = typeof req.query.project === 'string' && req.query.project ? req.query.project : undefined;
+    const going = project ? await accounts.identity.goUrl(user, project) : await accounts.identity.goUrl(user);
+    if (!going) return res.status(404).json({ error: project ? 'you are not on that project' : 'you have no instance yet' });
     if ('waiting' in going) return res.status(409).json({ error: going.waiting });
     return res.redirect(302, going.url);
   }));

@@ -13,4 +13,10 @@ describe('a person\'s access taken away', () => {
     expect(revocationShaped({ ...event, at: 'yesterday' })).toBe(false);
     expect(revocationShaped({ ...event, personId: '' })).toBe(false);
   });
+
+  it('reads a removal from a project only when it names the project', () => {
+    expect(revocationShaped({ ...event, because: 'removed-from-project', projectId: 'p1' })).toBe(true);
+    expect(revocationShaped({ ...event, because: 'removed-from-project' })).toBe(false);
+    expect(revocationShaped({ ...event, because: 'removed-from-project', projectId: '' })).toBe(false);
+  });
 });

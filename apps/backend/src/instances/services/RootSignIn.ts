@@ -7,7 +7,7 @@ import {
 import type { IdentityKeyPair } from '../lib/identity-token.js';
 import type { RunToken, RunTokenRoot } from '../../engine/index.js';
 import {
-  ACCESS_JWT_TYP, APP_SCOPE, appResourceOf, claimsShaped, confirmationProblem, CONFIRMING_MAX_AGE, KOALA_CLAIMS, LOGOUT_EVENT, LOGOUT_TYP, OWNER_TOKEN_TYPE, ROOT_WEB_ID_TOKEN_CLAIMS, runResourceOf, safeNextPath, TOKEN_EXCHANGE,
+  ACCESS_JWT_TYP, admittedTo, APP_SCOPE, appResourceOf, claimsShaped, confirmationProblem, CONFIRMING_MAX_AGE, KOALA_CLAIMS, LOGOUT_EVENT, LOGOUT_TYP, OWNER_TOKEN_TYPE, ROOT_WEB_ID_TOKEN_CLAIMS, runResourceOf, safeNextPath, TOKEN_EXCHANGE,
   SIGN_IN_SCOPES, SIGNING_ALG, type ClientKind,
 } from '../lib/oidc.js';
 import { RootClient } from './RootClient.js';
@@ -143,7 +143,8 @@ export class RootSignIn implements RunTokenRoot, PersonThroughRoot {
     if (!payload) return 'root sent no identity';
     const claims = payload[KOALA_CLAIMS];
     if (typeof payload.sub !== 'string' || typeof payload.email !== 'string' || !claimsShaped(claims)) return 'root sent an identity this server cannot read';
-    if (this.settings.kind === 'instance' && payload.sub !== this.settings.owner) return 'this instance belongs to someone else';
+    const refused = this.settings.kind === 'instance' ? admittedTo(this.settings.owner, payload.sub, claims) : undefined;
+    if (refused) return refused;
     const rootSid = typeof payload.sid === 'string' ? payload.sid : kept?.rootSid;
     if (this.settings.kind === 'root-web' && !rootSid) return 'root named no session for this sign-in';
     const refresh = tokens.refresh_token ? encryptValue(tokens.refresh_token, this.settings.dataKey) : kept?.tokens.refresh;
@@ -236,7 +237,12 @@ export class RootSignIn implements RunTokenRoot, PersonThroughRoot {
     const events = payload.events as Record<string, unknown> | undefined;
     if (!events || typeof events[LOGOUT_EVENT] !== 'object' || typeof payload.sub !== 'string' || !payload.sub) return { ok: false, error: 'that is not a logout token' };
     const revoking = payload.koala_revoked_at !== undefined || payload.koala_why !== undefined;
-    const event: AccessRevoked = { personId: payload.sub, at: String(payload.koala_revoked_at ?? ''), because: payload.koala_why as AccessRevoked['because'] };
+    const event: AccessRevoked = {
+      personId: payload.sub,
+      at: String(payload.koala_revoked_at ?? ''),
+      because: payload.koala_why as AccessRevoked['because'],
+      ...(typeof payload.koala_project === 'string' ? { projectId: payload.koala_project } : {}),
+    };
     if (revoking && !revocationShaped(event)) return { ok: false, error: 'that is not a logout token' };
     if (!(await this.store.instances.takeLogoutToken(String(payload.jti), new Date(Number(payload.exp) * 1000)))) return { ok: false, error: 'that logout token was already taken' };
     if (!revoking) {

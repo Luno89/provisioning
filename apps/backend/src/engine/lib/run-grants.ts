@@ -47,6 +47,7 @@ export interface GrantRequest {
 export interface Revocation {
   personId: string;
   because: RevokedBecause;
+  projectId?: string | undefined;
 }
 
 export function newRunGrant(input: {
@@ -78,6 +79,7 @@ export function newRunGrant(input: {
 export function revokes(grant: RunGrant, revocation: Revocation): boolean {
   if (grant.state !== 'live' || grant.personId !== revocation.personId) return false;
   if (revocation.because === 'account-removed') return true;
+  if (revocation.because === 'removed-from-project') return grant.scope.projectId !== undefined && grant.scope.projectId === revocation.projectId;
   return grant.startedBy === 'person';
 }
 

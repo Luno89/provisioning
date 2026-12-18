@@ -12,7 +12,7 @@ import { unwatchedMachineTokens } from '../testing/registration-code.js';
 const nothingHeld = {
   instances: { getInstances: async () => [], getAppClient: async () => undefined, oidcFind: async () => undefined, oidcFindBy: async () => undefined },
   machines: { getLocalAgentDevices: async () => [] },
-  accounts: { getUserById: async () => undefined },
+  accounts: { getUserById: async () => undefined, projectMembers: async () => [] },
 } as unknown as ConstructorParameters<typeof RootProvider>[1];
 
 const url = 'https://root.example';
@@ -60,7 +60,7 @@ describe('app OAuth clients and RS256 discovery on root', () => {
     const store = {
       instances,
       machines: { getLocalAgentDevices: async () => [] },
-      accounts: { getUserById: async (id: string) => (id === 'owner-1' ? { id: 'owner-1', email: 'owner@example.com', emailVerified: true, twoFactorEnabled: false, createdAt: 'now' } : undefined) },
+      accounts: { getUserById: async (id: string) => (id === 'owner-1' ? { id: 'owner-1', email: 'owner@example.com', emailVerified: true, twoFactorEnabled: false, createdAt: 'now' } : undefined), projectMembers: async () => [] },
     } as unknown as ConstructorParameters<typeof RootProvider>[1];
     const rp = new RootProvider({
       issuer: url,

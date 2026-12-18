@@ -1,4 +1,5 @@
 import type { Database, RoleConfig } from '../../platform/index.js';
+import type { KoalaStanding } from '../../accounts/index.js';
 import { publicKeyPem } from '../lib/identity-token.js';
 import { inService, type InstanceRecord } from '../lib/instances.js';
 import { signInWaitingFor, START_PATH } from '../lib/oidc.js';
@@ -6,6 +7,8 @@ import { signInWaitingFor, START_PATH } from '../lib/oidc.js';
 type Store = Pick<Database, 'instances' | 'accounts'>;
 
 export type GoTo = { url: string } | { waiting: string };
+
+export const projectPath = (projectId: string): string => `/projects/project/${projectId}`;
 
 export class IdentityService {
   constructor(
@@ -21,12 +24,28 @@ export class IdentityService {
     return (await this.store.instances.getInstances(ownerId)).find((instance) => instance.url && inService(instance));
   }
 
-  async goUrl(user: { id: string; email: string }): Promise<GoTo | undefined> {
+  private async holding(personId: string, projectId: string): Promise<InstanceRecord | undefined> {
+    const member = (await this.store.accounts.projectMembers({ personId })).find((held) => held.projectId === projectId);
+    if (!member) return undefined;
+    return (await this.store.instances.getInstances()).find((instance) => instance.id === member.instanceId && instance.url && inService(instance));
+  }
+
+  async goUrl(user: { id: string; email: string }, projectId?: string | undefined): Promise<GoTo | undefined> {
     if (!this.role.signing) return undefined;
-    const instance = await this.instanceOf(user.id);
+    const instance = projectId ? await this.holding(user.id, projectId) : await this.instanceOf(user.id);
     if (!instance) return undefined;
     const waiting = signInWaitingFor(instance);
-    return waiting ? { waiting } : { url: `${instance.url.replace(/\/+$/, '')}${START_PATH}` };
+    if (waiting) return { waiting };
+    const start = `${instance.url.replace(/\/+$/, '')}${START_PATH}`;
+    return { url: projectId ? `${start}?${new URLSearchParams({ next: projectPath(projectId) }).toString()}` : start };
+  }
+
+  async standingOf(instanceId: string): Promise<KoalaStanding> {
+    const instance = (await this.store.instances.getInstances()).find((held) => held.id === instanceId);
+    if (!instance?.url || !inService(instance) || signInWaitingFor(instance)) return { open: false };
+    const reach = (await this.store.instances.getWatch(instanceId))?.reach;
+    if (reach && !reach.reachable) return { open: false, ...(reach.unreachableSince ? { offlineSince: reach.unreachableSince } : {}) };
+    return { open: true };
   }
 
   removalUrl(): string | undefined {

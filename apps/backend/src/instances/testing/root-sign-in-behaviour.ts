@@ -348,6 +348,26 @@ export function signingInThroughRoot<S extends Served>(world: SignInWorld<S>): v
     expect((await world.whoami(stranger.instanceJar)).status).toBe(401);
   });
 
+  it('signs in someone on a project of this Koala with a claim for that project alone, and a removal from it ends their session here at once', async () => {
+    await world.signIn.register();
+    await world.rootDb.accounts.saveInvite({ id: 'i1', codeHash: 'h1', createdBy: 'u1', createdAt: '2026-12-18T00:00:00.000Z', expiresAt: '2099-01-01T00:00:00.000Z', email: 'u2@example.com', project: { instanceId: 'inst-u1', projectId: 'p1', name: 'Shop', role: 'collaborator' } });
+    expect(await world.rootDb.accounts.joinByInvite('h1', 'u2', '2026-12-18T01:00:00.000Z')).toBe(true);
+    const { instanceJar, landed } = await world.signInAs('u2');
+    expect(landed.status).toBe(302);
+    const me = await world.whoami(instanceJar);
+    expect(await me.json()).toMatchObject({ id: 'u2', claims: [{ role: 'person' }, { role: 'collaborator', project: 'p1' }], permissions: having({ administer: false, 'change-instance-settings': false }) });
+    expect(await world.instanceDb.accounts.getUserById('u2')).toMatchObject({ email: 'u2@example.com' });
+
+    const [member] = await world.rootDb.accounts.projectMembers({ personId: 'u2' });
+    await world.rootDb.accounts.removeProjectMember('inst-u1', 'p1', 'u2');
+    await world.provider.removedFromProject(member!, world.revokedAt());
+    await world.provider.deliverLogouts();
+    expect(world.heard).toEqual([having({ personId: 'u2', because: 'removed-from-project', projectId: 'p1' })]);
+    expect((await world.whoami(instanceJar)).status).toBe(401);
+    const again = await world.signInAs('u2');
+    expect(again.landed.status).toBe(403);
+  });
+
   it('renews the tokens it holds through root once they run out, as the same session, and the session ends once root has revoked it', async () => {
     await world.signIn.register();
     const { instanceJar } = await world.signInAs('u1');

@@ -69,6 +69,17 @@ describe('root\'s identity routes', () => {
     expect(answer.headers['cache-control']).toBe('no-store');
   });
 
+  it('sends a person to the Koala holding a project they are on, and says when they are on none of that name', async () => {
+    const identity = mock<Identity>();
+    identity.goUrl.calledWith(PERSON, 'p1').mockResolvedValue({ url: 'https://ann.example.com/api/auth/oidc/start?next=%2Fprojects%2Fproject%2Fp1' });
+    identity.goUrl.calledWith(PERSON, 'p2').mockResolvedValue(undefined);
+    const router = identityRouter({ servesTenants: false, accounts: { identity, signedIn: signedInWhenCookie } });
+    const going = await get(router, '/go?project=p1', { cookie: 'session=ok' });
+    expect([going.status, going.headers.location]).toEqual([302, 'https://ann.example.com/api/auth/oidc/start?next=%2Fprojects%2Fproject%2Fp1']);
+    const none = await get(router, '/go?project=p2', { cookie: 'session=ok' });
+    expect([none.status, none.data]).toEqual([404, { error: 'you are not on that project' }]);
+  });
+
   it('says why there is nowhere to send a person', async () => {
     const identity = mock<Identity>();
     identity.goUrl.mockResolvedValue(undefined);

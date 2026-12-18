@@ -40,6 +40,8 @@ import { treesRouter } from '../routes/trees.js';
 import { plansRouter } from '../routes/plans.js';
 import { branchesRouter } from '../routes/branches.js';
 import { leavesRouter } from '../routes/leaves.js';
+import { projectPeopleRouter } from '../routes/people.js';
+import { ProjectPeopleAtRoot } from '../services/ProjectPeopleAtRoot.js';
 import type { Mounts } from '../../platform/index.js';
 
 const PUSHED_NOTICES: readonly string[] = ['preview-ready'];
@@ -152,6 +154,7 @@ export interface ProjectsWiringDeps {
   workspaceRepos: ReturnType<typeof createWorkspaceRepoResolver>;
   concluded: (ownerId: string, conversationId: string | undefined) => void;
   getOwnedProject: (id: string, principal: Principal) => Promise<ProjectMetadata | undefined>;
+  rootToken: (() => Promise<string>) | undefined;
 }
 
 export interface ProjectsWiring {
@@ -180,6 +183,11 @@ export function wireProjects(deps: ProjectsWiringDeps): ProjectsWiring {
   tenant.use('/api/projects', projectsRouter({
     db, projectRepoService, temporalBridge, getOwnedProject: deps.getOwnedProject,
     giteaService: gitea, clusterService: deps.clusters, removal: projectRemoval, channels,
+  }));
+  const { instance } = deps.role;
+  tenant.use('/api/projects', projectPeopleRouter({
+    db,
+    people: instance && deps.rootToken ? new ProjectPeopleAtRoot({ rootUrl: instance.rootUrl, instanceId: instance.id, token: deps.rootToken }) : undefined,
   }));
   tenant.use('/api/items', itemChatsRouter({ items: itemChats }));
   tenant.use('/api/projects', projectChannelRouter({

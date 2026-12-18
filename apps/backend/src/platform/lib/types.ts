@@ -453,6 +453,31 @@ export interface InviteMetadata {
   usedBy?: string;
   usedAt?: string;
   email?: string | undefined;
-  project?: { name: string; role: string; join: string } | undefined;
+  project?: CollaboratorInvite | HubProjectInvite | undefined;
   makesAccount?: boolean | undefined;
+  withdrawnAt?: string | undefined;
+}
+
+export interface CollaboratorInvite {
+  instanceId: string;
+  projectId: string;
+  name: string;
+  role: 'collaborator';
+}
+
+export interface HubProjectInvite {
+  name: string;
+  role: string;
+  join: string;
+}
+
+export interface ProjectMember {
+  id: string;
+  instanceId: string;
+  projectId: string;
+  projectName: string;
+  ownerId: string;
+  personId: string;
+  email: string;
+  joinedAt: string;
 }

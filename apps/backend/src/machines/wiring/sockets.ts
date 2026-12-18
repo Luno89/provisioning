@@ -3,13 +3,13 @@ import path from 'path';
 import type { Server as SocketServer } from 'socket.io';
 import {
   type PayloadBlobs, type Database, type Keyring, type SecretKey, type UserMetadata, servesTenants,
-  type RoleConfig, allowed, type Principal, type createAuth, signSocketsIn, type SignedInSockets, type SessionSockets, nodeStreams, type Followed, type Streams,
+  type RoleConfig, allowed, type Principal, type createAuth, signSocketsIn, principalOfSocket, collaboratingOn, type SignedInSockets, type SessionSockets, nodeStreams, type Followed, type Streams,
 } from '../../platform/index.js';
 import { localAgentStatus, registerDevice, unregisterDevice } from '../lib/local-agent-registry.js';
 import { MACHINE_CLIENT_TOKEN } from '@koala/engine-core/machine-join';
 import { machinePayloads, type GetAnswer, type MachineTemporal, type PutAnswer, type RingAnswer } from '../lib/machine-payloads.js';
 import type { MachineTelemetry, TelemetryAnswer } from '../lib/machine-telemetry.js';
-import { userRoom } from '../../engine-host/temporal/stream-worker.js';
+import { projectRoom, userRoom } from '../../engine-host/temporal/stream-worker.js';
 import type { MachineService } from '../services/MachineService.js';
 import { MachineRunWatch, type RunLiveness } from '../services/MachineRunWatch.js';
 import { podLogTarget, PodLogTails, type ClusterService, type AppService } from '../../infrastructure/index.js';
@@ -42,7 +42,7 @@ export interface SocketsWiringDeps {
   payloadBlobs: PayloadBlobs;
   payloadKey: Keyring;
   dataKey: SecretKey;
-  auth: Pick<ReturnType<typeof createAuth>, 'sessionOf' | 'sessionHandle' | 'principalFor'>;
+  auth: Pick<ReturnType<typeof createAuth>, 'sessionOf' | 'sessionHandle'>;
   sessionSockets: Pick<SessionSockets, 'track' | 'forget'>;
   machines: Pick<MachineService, 'seen' | 'recordAgents' | 'agentSettings' |'recordAgentBundle' | 'recordAgentUpdate' | 'currentBundle'>;
   machineTokens?: MachineTokens | undefined;
@@ -143,11 +143,8 @@ export function wireSockets(deps: SocketsWiringDeps): SignedInSockets {
     socket.on('telemetry:export', (request: unknown, ack: (answer: TelemetryAnswer) => void) => { void deps.telemetry.relay(request).then(ack); });
   });
 
-  const principalOfSocket = (user: UserMetadata | undefined): Principal | undefined => (user ? deps.auth.principalFor(user) : undefined);
-
-  async function authorizeRoom(user: UserMetadata | undefined, id: unknown): Promise<{ lastLogPath?: string | undefined } | undefined> {
+  async function authorizeRoom(principal: Principal | undefined, id: unknown): Promise<{ lastLogPath?: string | undefined } | undefined> {
     if (typeof id !== 'string') return undefined;
-    const principal = principalOfSocket(user);
     if (!principal) return undefined;
     const cluster = await clusters.getById(id, principal, 'see-everything');
     if (cluster) return cluster;
@@ -165,12 +162,14 @@ export function wireSockets(deps: SocketsWiringDeps): SignedInSockets {
   io.on('connection', (socket) => {
     const data: unknown = socket.data;
     const user = signedInUser(data);
+    const principal = principalOfSocket(socket);
     const connectedUser = user?.id;
     if (connectedUser) void socket.join(userRoom(connectedUser));
+    if (principal) for (const project of collaboratingOn(principal)) void socket.join(projectRoom(project));
     const socketTails = new Map<string, Followed>();
 
     const joinRoom = async (id: unknown) => {
-      const resource = await authorizeRoom(user, id);
+      const resource = await authorizeRoom(principal, id);
       if (typeof id !== 'string' || !resource) {
         socket.emit('room-denied', { id });
         return;
@@ -208,7 +207,7 @@ export function wireSockets(deps: SocketsWiringDeps): SignedInSockets {
     };
 
     const joinKubeRoom = async (id: unknown) => {
-      if (typeof id !== 'string' || !(await authorizeRoom(user, id))) {
+      if (typeof id !== 'string' || !(await authorizeRoom(principal, id))) {
         socket.emit('room-denied', { id });
         return;
       }
@@ -217,7 +216,7 @@ export function wireSockets(deps: SocketsWiringDeps): SignedInSockets {
 
     const tailPod = async (asked: PodAsked | undefined) => {
       const { resourceId, podName, namespace } = asked ?? {};
-      if (!user) return;
+      if (!user || !principal) return;
       if (typeof resourceId !== 'string') {
         socket.emit('room-denied', { id: resourceId });
         return;
@@ -228,7 +227,7 @@ export function wireSockets(deps: SocketsWiringDeps): SignedInSockets {
         socket.emit('room-denied', { id: resourceId });
         return;
       }
-      const cluster = await clusters.getById(dep.clusterId, deps.auth.principalFor(user));
+      const cluster = await clusters.getById(dep.clusterId, principal);
       if (!cluster) {
         socket.emit('room-denied', { id: resourceId });
         return;

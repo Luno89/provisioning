@@ -1,4 +1,6 @@
-import { memoryIndexOf, nodeRunner, QUEUES, reportingFetch } from './platform/index.js';
+import { memoryIndexOf, nodeRunner, projectsOnly, QUEUES, reportingFetch } from './platform/index.js';
+
+const COLLABORATOR_REACHES: readonly string[] = ['/auth'];
 import { getModelRateLimiterSnapshot } from '@koala/agent-engine';
 import express from 'express';
 import cors from 'cors';
@@ -363,6 +365,7 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
   const { requireOperator } = auth;
 
   app.use('/api', auth.requireAuth);
+  if (signsInThroughRoot(role.role)) app.use('/api', projectsOnly(COLLABORATOR_REACHES));
   const jsonParsers = { signedIn: express.json({ limit: JSON_LIMITS.signedIn }), signedOut: express.json({ limit: JSON_LIMITS.signedOut }) };
   app.use((req, res, next) => jsonParsers[jsonLimitFor(req.path, Boolean((req as { user?: unknown }).user))](req, res, next));
   refuseWorkOfDeletingProjects(tenant, db);
@@ -506,7 +509,7 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
   const { treeModels, groveRuns } = wireProjects({
     tenant, db, io, role, dataKey: keys.data, core, gitea: giteaService, refusals: dependencies, setUp, infra: infraService, clusters: clusterService, apps: appService,
     temporalBridge, models: modelService, machines: machineService, registry: engineRegistry, runs: engineRuns, extensions, evalHost,
-    workspaceBuilds, workspaceConclusions, workspaceRepos, concluded, getOwnedProject,
+    workspaceBuilds, workspaceConclusions, workspaceRepos, concluded, getOwnedProject, rootToken,
   });
   const { egress } = await wireActions({
     tenant, db, role, egressKey: keys.egress, temporalBridge, monitoring, releaseSettings,

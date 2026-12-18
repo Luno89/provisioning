@@ -59,10 +59,17 @@ export function principalFrom(req: express.Request): Principal {
 
 export type Asker = 'operator' | 'someone' | 'nobody';
 
+export interface HeldSession {
+  user: UserMetadata;
+  principal: Principal;
+  sessionId: string;
+  sessionAt: number;
+}
+
 export interface Auth {
   getCookie: (req: express.Request, name: string) => string | undefined;
   userOf: (req: express.Request) => Promise<UserMetadata | undefined>;
-  sessionOf: (req: IncomingMessage) => Promise<{ user: UserMetadata; sessionId: string; sessionAt: number } | undefined>;
+  sessionOf: (req: IncomingMessage) => Promise<HeldSession | undefined>;
   sessionHandle: (req: IncomingMessage, res: ServerResponse, next: (err?: unknown) => void) => void;
   securedFor: (arrived: { headers: IncomingHttpHeaders; secure: boolean }) => boolean;
   requireAuth: express.RequestHandler;
@@ -168,9 +175,9 @@ export function createAuth({ db, publicUrl, role, instanceOwnerId, setupCode, th
     return person && user ? { person, user } : undefined;
   }
 
-  async function sessionOf(req: IncomingMessage): Promise<{ user: UserMetadata; sessionId: string; sessionAt: number } | undefined> {
+  async function sessionOf(req: IncomingMessage): Promise<HeldSession | undefined> {
     const held = await signedInBy(req as HeldRequest);
-    return held ? { user: held.user, sessionId: (req as HeldRequest).sessionID, sessionAt: held.person.sessionAt } : undefined;
+    return held ? { user: held.user, principal: principalOfPerson(held.person, held.user), sessionId: (req as HeldRequest).sessionID, sessionAt: held.person.sessionAt } : undefined;
   }
 
   async function userOf(req: express.Request): Promise<UserMetadata | undefined> {

@@ -16,6 +16,7 @@ export interface SocketLike {
 }
 
 export const userRoom = (ownerId: string): string => `user:${ownerId}`;
+export const projectRoom = (projectId: string): string => `project:${projectId}`;
 
 export interface StreamWorkerOptions {
   services: Omit<StreamServices, 'bus'>;

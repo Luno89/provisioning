@@ -18,6 +18,8 @@ export type { KoalaReadiness } from './lib/koala-readiness.js';
 export { publicJwkShaped, runResourceOf } from './lib/oidc.js';
 export type { SignInKey } from './lib/oidc.js';
 export { forPushing, kanikoRegistryArgs, registryHosts } from './lib/registry-hosts.js';
+export { rootAnswer } from './lib/root-answer.js';
+export { PROJECT_PEOPLE_CHANGED } from './lib/instance-watch.js';
 export type { RegistryHosts } from './lib/registry-hosts.js';
 export { dockerConfigJson, manifestList, registryPullManifests } from './lib/registry-pull.js';
 export type { RegistryLogin, RegistryLoginSource } from './lib/registry-pull.js';

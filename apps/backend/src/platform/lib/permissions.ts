@@ -6,7 +6,8 @@ export type Claim =
   | { role: 'person' }
   | { role: 'operator' }
   | { role: 'instance-owner' }
-  | { role: 'space-of'; person: string };
+  | { role: 'space-of'; person: string }
+  | { role: 'collaborator'; project: string };
 
 export interface Principal {
   kind: 'person';
@@ -46,14 +47,14 @@ export const operatorsAmong = <T extends ClaimedUser & { space?: unknown }>(user
   users.filter((user) => !user.space && holds(principalOf(user, settings), 'operator'));
 
 export interface Actions {
-  install: 'administer' | 'manage-accounts' | 'see-all-work' | 'use-operator-credentials' | 'open-platform-namespaces' | 'see-platform-dependencies' | 'set-up-again';
+  install: 'administer' | 'manage-accounts' | 'see-all-work' | 'use-operator-credentials' | 'open-platform-namespaces' | 'see-platform-dependencies' | 'set-up-again' | 'use';
   'instance-settings': 'change';
   koala: 'set-up-again';
   account: 'remove' | 'see-sessions';
   cluster: 'see' | 'deploy-to' | 'see-everything' | 'change' | 'delete';
   deployment: 'see' | 'change' | 'use' | 'run';
   machine: 'see' | 'change';
-  project: 'see' | 'propose' | 'change' | 'build' | 'promote' | 'see-secrets' | 'see-env';
+  project: 'see' | 'propose' | 'change' | 'invite' | 'build' | 'promote' | 'see-secrets' | 'see-env';
   record: 'see' | 'change';
   workflow: 'see' | 'cancel';
   'model-parsers': 'read' | 'refresh';
@@ -74,7 +75,7 @@ export type Resource =
   | { kind: 'workflow'; owner?: string | undefined }
   | { kind: 'model-parsers' };
 
-type Who = 'nobody' | 'person' | 'operator' | 'instance-owner' | 'owner' | 'owners-space' | 'self';
+type Who = 'nobody' | 'person' | 'operator' | 'instance-owner' | 'owner' | 'owners-space' | 'self' | 'collaborator';
 
 interface Rule {
   who: readonly Who[];
@@ -94,6 +95,7 @@ export const PERMISSIONS: { readonly [K in ResourceKind]: { readonly [A in Actio
     'open-platform-namespaces': OPERATOR('Only the operator of this server can open the platform\'s own namespaces.'),
     'see-platform-dependencies': { who: ['operator', 'instance-owner'], hidden: false, said: 'Only whoever runs this Koala sees whether the services it depends on answer.' },
     'set-up-again': { who: ['operator', 'instance-owner'], hidden: false, said: 'Only whoever runs this Koala sets it up again.' },
+    use: { who: ['operator', 'instance-owner'], hidden: false, said: 'Only the owner of this Koala uses it beyond the projects they share.' },
   },
   'instance-settings': {
     change: { who: ['instance-owner'], hidden: false, said: 'Only the owner of this instance changes its settings.' },
@@ -123,9 +125,10 @@ export const PERMISSIONS: { readonly [K in ResourceKind]: { readonly [A in Actio
     change: OWN('no such machine'),
   },
   project: {
-    see: OWN('Project not found'),
+    see: { who: ['owner', 'collaborator'], hidden: true, said: 'Project not found' },
     propose: { who: ['owner'], hidden: false, said: 'Only the owner can propose changes to this project.' },
     change: { who: ['owner'], hidden: false, said: 'Only the owner can change this project.' },
+    invite: { who: ['owner'], hidden: false, said: 'Only the owner invites people to this project.' },
     build: { who: ['owner'], hidden: false, said: 'Only the owner can build this project.' },
     promote: { who: ['owner'], hidden: false, said: 'Only the owner can put this project\'s builds live.' },
     'see-secrets': { who: ['owner'], hidden: false, said: 'Only the owner can see this project\'s secrets.' },
@@ -172,6 +175,9 @@ function satisfies(principal: Principal, who: Who, resource: Resource): boolean 
   if (who === 'owner') {
     const owner = ownerOf(resource);
     return owner !== undefined && owner !== '' && owner === principal.id;
+  }
+  if (who === 'collaborator') {
+    return resource.kind === 'project' && resource.id !== undefined && principal.claims.some((claim) => claim.role === 'collaborator' && claim.project === resource.id);
   }
   if (who === 'owners-space') {
     const owner = ownerOf(resource);
@@ -221,12 +227,21 @@ export function sessionPermissions(principal: Principal, place: SessionPlace): R
   };
 }
 
+export interface SessionProject {
+  id: string;
+  role: 'collaborator';
+}
+
 export interface SessionView {
   id: string;
   email: string;
   claims: readonly Claim[];
   permissions: Record<SessionPermission, boolean>;
+  projects: SessionProject[];
 }
 
+export const collaboratingOn = (principal: Principal): string[] =>
+  principal.claims.flatMap((claim) => (claim.role === 'collaborator' ? [claim.project] : []));
+
 export const sessionView = (user: { id: string; email: string }, principal: Principal, place: SessionPlace): SessionView =>
-  ({ id: user.id, email: user.email, claims: principal.claims, permissions: sessionPermissions(principal, place) });
+  ({ id: user.id, email: user.email, claims: principal.claims, permissions: sessionPermissions(principal, place), projects: collaboratingOn(principal).map((id) => ({ id, role: 'collaborator' as const })) });
