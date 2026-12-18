@@ -27,7 +27,7 @@ vi.mock('socket.io-client', () => ({
 
 const RESOURCE = 'urn:koala:instance:inst-1';
 
-function world(answers: Array<string | Error>) {
+function world(answers: Array<string | Error>, refused?: Error) {
   let now = 1_000;
   let renewsAt: number | undefined = 61_000;
   const waits: Array<{ ms: number; then: () => void; cancelled: boolean; fired?: boolean }> = [];
@@ -50,7 +50,10 @@ function world(answers: Array<string | Error>) {
   const fresh = () => keepTokenFresh({
     access,
     resource: RESOURCE,
-    apply: async (token) => { applied.push(token); },
+    apply: async (token) => {
+      if (refused) throw refused;
+      applied.push(token);
+    },
     say: (line) => said.push(line),
     now: () => now,
     after: (ms, then) => {
@@ -106,6 +109,15 @@ describe('a machine keeping its token for its Koala fresh', () => {
     await machine.elapse();
     expect(machine.applied).toEqual(['access-2']);
     expect(machine.waits.map((wait) => wait.ms)).toEqual([60_000, 5_000, 60_000]);
+  });
+
+  it('says why when its Koala\'s Temporal cannot be handed the fresh token, as once its worker\'s connection closed, and renews no more for that worker', async () => {
+    const machine = world(['access-2'], new Error('the connection is closed'));
+    machine.fresh();
+    await machine.elapse();
+    expect(machine.applied).toEqual([]);
+    expect(machine.said).toEqual(['its Koala\'s Temporal could not be handed this machine\'s fresh token: the connection is closed']);
+    expect(machine.pending()).toEqual([]);
   });
 
   it('says so, waiting on nothing, when it holds no token for its Koala to keep fresh', () => {

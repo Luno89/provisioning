@@ -1,3 +1,6 @@
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { RequestError, type AgentSideConnection } from '@agentclientprotocol/sdk';
 import { scriptedAgent } from './acp-script-agent.js';
@@ -31,6 +34,45 @@ describe('the scripted ACP agent', () => {
     expect(() => agent.newSession({ cwd: '/work', mcpServers: [] })).toThrow(/Authentication required/);
     await agent.authenticate({ methodId: 'oauth-personal' });
     expect((agent.newSession({ cwd: '/work', mcpServers: [] }) as { sessionId: string }).sessionId).toBe('scripted-1');
+  });
+
+  it('signs in through a link only once the file the person\'s sign-in makes appears, and at once when it is already there', async () => {
+    const folder = mkdtempSync(path.join(tmpdir(), 'acp-script-sign-in-'));
+    const done = path.join(folder, 'signed-in');
+    const agent = scriptedAgent({ name: 'agy', version: '1.5.0', signIn: { methods: [{ id: 'oauth-personal', name: 'Log in with Google' }], waitFor: done }, turns: [] }, connection);
+    let signedIn = false;
+    const signing = Promise.resolve(agent.authenticate({ methodId: 'oauth-personal' })).then(() => { signedIn = true; });
+    await new Promise((settle) => setImmediate(settle));
+    expect(signedIn).toBe(false);
+    expect(() => agent.newSession({ cwd: '/work', mcpServers: [] })).toThrow(/Authentication required/);
+    writeFileSync(done, 'yes');
+    await signing;
+    expect((agent.newSession({ cwd: '/work', mcpServers: [] }) as { sessionId: string }).sessionId).toBe('scripted-1');
+
+    const again = scriptedAgent({ name: 'agy', version: '1.5.0', signIn: { methods: [{ id: 'oauth-personal', name: 'Log in with Google' }], waitFor: done }, turns: [] }, connection);
+    await again.authenticate({ methodId: 'oauth-personal' });
+    expect((again.newSession({ cwd: '/work', mcpServers: [] }) as { sessionId: string }).sessionId).toBe('scripted-1');
+  });
+
+  it('loads a session it was asked for again, replaying its history and keeping the model picked in it', async () => {
+    const updates: unknown[] = [];
+    const told = { sessionUpdate: async (update: unknown) => { updates.push(update); } } as unknown as AgentSideConnection;
+    const models = { current: 'flash', available: [{ id: 'flash', name: 'Flash' }, { id: 'pro', name: 'Pro' }] };
+    const agent = scriptedAgent({ name: 'scripted', version: '1.0.0', models, turns: [] }, told);
+    const { sessionId } = agent.newSession({ cwd: '/work', mcpServers: [] }) as { sessionId: string };
+    await agent.setSessionConfigOption!({ sessionId, configId: 'model', value: 'pro' });
+
+    const loaded = await agent.loadSession!({ sessionId, cwd: '/work', mcpServers: [{ type: 'http', name: 'koala', url: 'http://koala.test/mcp', headers: [] }] });
+    expect(loaded).toEqual({ configOptions: [expect.objectContaining({ id: 'model', currentValue: 'pro' })] });
+    expect(updates).toEqual([{ sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'replayed history' } } }]);
+
+    const unknown = await agent.loadSession!({ sessionId: 'from-before', cwd: '/work', mcpServers: [] });
+    expect(unknown).toEqual({ configOptions: [expect.objectContaining({ id: 'model', currentValue: 'flash' })] });
+  });
+
+  it('loads no session before it is signed in', async () => {
+    const agent = scriptedAgent({ name: 'agy', version: '1.5.0', signIn: { methods: [{ id: 'oauth-personal', name: 'Log in with Google' }] }, turns: [] }, connection);
+    await expect(Promise.resolve().then(() => agent.loadSession!({ sessionId: 'scripted-1', cwd: '/work', mcpServers: [] }))).rejects.toThrow(/Authentication required/);
   });
 
   it('refuses newSession with the scripted JSON-RPC error when noSession is set', () => {
