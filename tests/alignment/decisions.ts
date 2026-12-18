@@ -1293,6 +1293,18 @@ export const DECISIONS: Decision[] = [
     reading: 'Koala runs the Radiance release it pins, by version and digest, in the pins file alone, as it pins vLLM\'s images.',
   },
   {
+    id: 'radiance-rad-models',
+    subject: 'Which models Radiance is offered, and how Koala sizes them',
+    terms: ['.rad', 'stilldeadcode', 'StillDeadcode'],
+    words: [
+      { at: '2026-12-18T06:59', text: 'for agy I think thats ok, any of the rads didn\'t work because of that validation, all the radiance options should probably come from the stilldeadcode huggieface repo right? we should research that and I think all there models there are those .rad files' },
+      { at: '2026-12-18T07:02', text: 'I think we can offer any of the models that can be served, koala might write an app that would use those features' },
+      { at: '2026-12-18T07:17', text: 'Yeah I guess read the model\'s shape from the .rad file? why do you need to do that?' },
+      { at: '2026-12-18T07:19', text: 'Yeah we can always just move to the latest pinned image' },
+    ],
+    reading: 'Radiance\'s picker offers StillDeadcode\'s Hugging Face models, every one with a .rad file whatever it does (chat, images, video, speech, embeddings), and the person picks the file where a repository has several. Koala downloads only that file and points Radiance at it. Its weights are the file\'s size; a chat model\'s context is planned from the config its .rad header carries, and any other model is checked only to fit in its GPUs\' memory. A file in a .rad format the pinned Radiance does not read is refused; a newer Radiance is taken by moving the pin.',
+  },
+  {
     id: 'dynamic-tool-parsers',
     subject: 'How Koala knows a server image\'s tool parsers and picks one for a model',
     terms: ['tool parser', 'cache it once we find it', 'trigger a scan', 'nightly job'],

@@ -42,6 +42,7 @@ export const EMPTY_WIZARD_DATA = {
   tabbyCpuLimit: '10',
   tabbyExtraEnv: '',
   radianceModel: '',
+  radianceFile: '',
   radianceGpuCount: '1',
   radianceHfToken: '',
   radianceMaxModelLen: '',

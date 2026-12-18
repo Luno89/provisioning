@@ -12,9 +12,17 @@ export interface ModelSearchResult {
   id: string
   downloads: number
   likes?: number
+  pipeline?: string
+}
+
+/** ── DUPLICATED, KNOWINGLY ── `RadFile` in apps/backend/src/infrastructure/lib/huggingface.ts is the authority. */
+export interface RadFile {
+  file: string
+  bytes: number
 }
 
 export const modelKeys = {
+  radFiles: (repo: string) => ['rad-files', repo] as const,
   tags: (repo: string, query: TagQuery) => ['tags', repo, query] as const,
   localTags: (repo: string) => ['local-tags', repo] as const,
   hfSize: (params: Record<string, unknown>) => ['hf-size', params] as const,
@@ -87,6 +95,15 @@ export function useModelSearch(appType: string, query: string, enabled: boolean)
       params: { q: debounced, appType },
     }).then((r) => r.data),
     enabled,
+  })
+}
+
+export function useRadFiles(repo: string, enabled: boolean) {
+  return useQuery({
+    queryKey: modelKeys.radFiles(repo),
+    queryFn: () => api.get<RadFile[]>('/models/rad-files', { params: { repo } }).then((r) => r.data),
+    enabled: enabled && !!repo,
+    retry: false,
   })
 }
 

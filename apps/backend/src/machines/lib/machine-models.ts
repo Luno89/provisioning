@@ -27,6 +27,7 @@ export interface ModelDeploymentFields {
   tabbyRevision?: unknown;
   tabbyCachePvc?: unknown;
   radianceModel?: unknown;
+  radianceFile?: unknown;
   radianceCachePvc?: unknown;
 }
 
@@ -48,7 +49,8 @@ export function deploymentModelCache(dep: ModelDeploymentFields): DeploymentMode
   }
   if (dep.appType === 'radiance' && typeof dep.radianceModel === 'string' && dep.radianceModel.trim()) {
     const model = dep.radianceModel.trim();
-    return { cache: cacheFolderOf(dep.radianceCachePvc, 'radiance-model-cache'), folder: computeModelFolderName(model), model };
+    const file = typeof dep.radianceFile === 'string' && dep.radianceFile.trim() ? dep.radianceFile.trim() : undefined;
+    return { cache: cacheFolderOf(dep.radianceCachePvc, 'radiance-model-cache'), folder: computeModelFolderName(model, undefined, file), model };
   }
   return undefined;
 }

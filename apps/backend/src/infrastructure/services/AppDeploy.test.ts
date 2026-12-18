@@ -12,6 +12,7 @@ import { RADIANCE_IMAGE, TABBYAPI_IMAGE, VLLM_IMAGE } from '../lib/model-images.
 import type { ToolCallParsers } from '../../models/index.js';
 import { http, HttpResponse, interceptHttp } from '@koala/engine-core/testing/http';
 import { huggingFaceServing, LLAMA_3_2_3B_INSTRUCT, QWEN3_8_27B_MXFP4, servedAs } from '../testing/hugging-face-models.js';
+import { FORMAT_1_MODEL, MINICPM5_2B, QWEN3_8_27B_IQR_V4, QWEN_IMAGE_2_1, radianceModelsServing } from '../testing/rad-files.js';
 
 const TABBY_MODEL = 'turboderp/Qwen3.6-27B-exl3';
 const huggingFace = interceptHttp();
@@ -22,7 +23,7 @@ beforeEach(() => {
     servedAs(QWEN3_8_27B_MXFP4, TABBY_MODEL),
     servedAs(LLAMA_3_2_3B_INSTRUCT, 'Qwen/Qwen2.5-0.5B-Instruct'),
     servedAs(LLAMA_3_2_3B_INSTRUCT, 'someone/their-own-model'),
-  ));
+  ), ...radianceModelsServing([MINICPM5_2B, QWEN3_8_27B_IQR_V4, QWEN_IMAGE_2_1, FORMAT_1_MODEL]));
 });
 
 const KEY = 'test-key-that-is-at-least-32-characters-long';
@@ -315,27 +316,59 @@ describe('a model app\'s context, planned for the GPUs it is given', () => {
 describe('a Radiance deploy', () => {
   const r9700 = { vendor: 'amd' as const, model: 'AMD Radeon AI PRO R9700', memoryMiB: 32624, resource: 'amd.com/gpu-ai-pro-r9700', count: 1, runtime: true };
   const amdDesk = { ...CLUSTER, gpus: [r9700], gpuProblems: [] };
-  const llama = { name: 'llama', clusterId: 'c1', appType: 'radiance', radianceGpuCount: 1, radianceModel: LLAMA_3_2_3B_INSTRUCT.repo };
+  const minicpm = { name: 'minicpm', clusterId: 'c1', appType: 'radiance', radianceGpuCount: 1, radianceModel: MINICPM5_2B.repo, radianceFile: 'minicpm5-2b-iq8r.rad' };
+  const qwenImage = { name: 'pictures', clusterId: 'c1', appType: 'radiance', radianceGpuCount: 1, radianceModel: QWEN_IMAGE_2_1.repo, radianceFile: 'qwen-image-2.1-fp8.rad' };
 
-  it('runs on the machine\'s AMD card with the largest context its 16-bit cache holds, its pinned image and a key of its own', async () => {
+  it('runs the .rad file picked on the machine\'s AMD card with the largest context its 16-bit cache holds, its pinned image and a key of its own', async () => {
     const { deps: d, started, db } = await deps(amdDesk);
-    await startAppDeploy(d, llama, 'ann');
+    await startAppDeploy(d, minicpm, 'ann');
     const args = started()[0]?.args;
-    expect(args).toMatchObject({ appType: 'radiance', radianceGpuCount: 1, gpuResource: 'amd.com/gpu-ai-pro-r9700', radianceKvCacheDtype: 'bf16', radianceMaxModelLen: 131072, modelImage: RADIANCE_IMAGE, modelCacheHostPath: '/var/lib/rancher/radiance-model-cache' });
+    expect(args).toMatchObject({ appType: 'radiance', radianceModel: MINICPM5_2B.repo, radianceFile: 'minicpm5-2b-iq8r.rad', radianceGpuCount: 1, gpuResource: 'amd.com/gpu-ai-pro-r9700', radianceKvCacheDtype: 'bf16', radianceMaxModelLen: 131072, modelImage: RADIANCE_IMAGE, modelCacheHostPath: '/var/lib/rancher/radiance-model-cache' });
     expect(args?.radianceApiKey).toMatch(/^[0-9a-f]{48}$/);
-    expect((await db.infrastructure.getDeployments())[0]?.radianceApiKey).toBe(args?.radianceApiKey);
+    expect((await db.infrastructure.getDeployments())[0]).toMatchObject({ radianceApiKey: args?.radianceApiKey, radiancePipeline: 'text-generation' });
   });
 
-  it('is refused on a machine with only NVIDIA GPUs, naming what runs on them, before anything is recorded or started', async () => {
-    const { deps: d, db, workflow } = await deps();
-    await expect(startAppDeploy(d, llama, 'ann')).rejects.toThrow('This app asks for 1 AMD GPU, and shared has no AMD GPU (it has 2 × NVIDIA GeForce RTX 3090). vLLM runs on its NVIDIA GPUs: deploy it instead; TabbyAPI runs on its NVIDIA GPUs: deploy it instead, or pick another machine that has an AMD GPU.');
+  it('plans a hybrid model\'s context from the layers its .rad header says keep a cache, and the size of the file picked alone', async () => {
+    const { deps: d, started, db } = await deps(amdDesk);
+    await startAppDeploy(d, { ...minicpm, radianceModel: QWEN3_8_27B_IQR_V4.repo, radianceFile: 'qwen3.8-27b-iq4r-v4.rad' }, 'ann');
+    expect(started()[0]?.args).toMatchObject({ radianceFile: 'qwen3.8-27b-iq4r-v4.rad', radianceMaxModelLen: 226304 });
+    expect((await db.infrastructure.getDeployments())[0]).toMatchObject({ radiancePipeline: 'image-text-to-text' });
+  });
+
+  it('runs a model that does not chat once its file fits the GPUs, planning no context for it', async () => {
+    const { deps: d, started, db } = await deps(amdDesk);
+    await startAppDeploy(d, qwenImage, 'ann');
+    const args = started()[0]?.args;
+    expect(args).toMatchObject({ radianceModel: QWEN_IMAGE_2_1.repo, radianceFile: 'qwen-image-2.1-fp8.rad' });
+    expect((await db.infrastructure.getDeployments())[0]).toMatchObject({ radiancePipeline: 'text-to-image' });
+    expect(args).not.toHaveProperty('radianceMaxModelLen');
+  });
+
+  it('refuses a context asked of a model that does not chat, and one whose file does not fit, before anything is recorded or started', async () => {
+    const { deps: d, workflow, db } = await deps(amdDesk);
+    await expect(startAppDeploy(d, { ...qwenImage, radianceMaxModelLen: 4096 }, 'ann')).rejects.toThrow(new CapacityError('StillDeadcode/radiance-qwen-image-2.1-fp8 does text-to-image, not chat, so it takes no context length: leave it blank.'));
+    const small = await deps({ ...CLUSTER, gpus: [{ ...r9700, model: 'AMD Radeon RX 9070 XT', memoryMiB: 16304 }], gpuProblems: [] });
+    await expect(startAppDeploy(small.deps, qwenImage, 'ann')).rejects.toThrow(new CapacityError('The model does not fit: on 1 × AMD Radeon RX 9070 XT with 15.9 GiB, 20.0 GiB of weights and the 2.0 GiB Radiance keeps for itself (Koala\'s estimate; Radiance has not been measured) need 22.0 GiB. Pick a smaller quantisation of the model, or more GPUs.'));
     expect(workflow.start).not.toHaveBeenCalled();
     expect(await db.infrastructure.getDeployments()).toEqual([]);
   });
 
-  it('is refused before any download for weights stored in a form Radiance does not serve, saying which', async () => {
+  it('is refused on a machine with only NVIDIA GPUs, naming what runs on them, before anything is recorded or started', async () => {
+    const { deps: d, db, workflow } = await deps();
+    await expect(startAppDeploy(d, minicpm, 'ann')).rejects.toThrow('This app asks for 1 AMD GPU, and shared has no AMD GPU (it has 2 × NVIDIA GeForce RTX 3090). vLLM runs on its NVIDIA GPUs: deploy it instead; TabbyAPI runs on its NVIDIA GPUs: deploy it instead, or pick another machine that has an AMD GPU.');
+    expect(workflow.start).not.toHaveBeenCalled();
+    expect(await db.infrastructure.getDeployments()).toEqual([]);
+  });
+
+  it('is refused before any download for a .rad file in a format the pinned Radiance does not read, saying which', async () => {
     const { deps: d, workflow } = await deps(amdDesk);
-    await expect(startAppDeploy(d, { ...llama, radianceModel: QWEN3_8_27B_MXFP4.repo }, 'ann')).rejects.toThrow(new CapacityError('Radiance cannot serve amd/Qwen3.8-27B-Quark-AWQ-MXFP4: its weights are stored as MXFP4, which Radiance 2.10.1 refuses at startup. Pick the model\'s unquantised (BF16) checkpoint.'));
+    await expect(startAppDeploy(d, { ...minicpm, radianceModel: FORMAT_1_MODEL.repo, radianceFile: 'old-format-iq8r.rad' }, 'ann')).rejects.toThrow(new CapacityError('old-format-iq8r.rad is .rad format 1, and Radiance 2.10.1 reads only format 2: pick a file converted for it'));
+    expect(workflow.start).not.toHaveBeenCalled();
+  });
+
+  it('says what the .rad file is missing when it names a repository file that is not there', async () => {
+    const { deps: d, workflow } = await deps(amdDesk);
+    await expect(startAppDeploy(d, { ...minicpm, radianceFile: 'minicpm5-2b-fp8.rad' }, 'ann')).rejects.toThrow(new CapacityError('Koala could not read StillDeadcode/minicpm5-2b-iq8r from Hugging Face to plan its context: StillDeadcode/minicpm5-2b-iq8r has no file minicpm5-2b-fp8.rad'));
     expect(workflow.start).not.toHaveBeenCalled();
   });
 });
@@ -374,6 +407,13 @@ describe('the plan the deploy wizard shows before anything is deployed', () => {
     const { deps: d } = await deps(owners);
     expect(await planAppDeploy(d, { clusterId: 'c1', appType: 'vllm', vllmGpuCount: 2, vllmModel: QWEN3_8_27B_MXFP4.repo }, 'ann'))
       .toEqual({ context: { fits: false, reason: 'This app asks for 2 AMD GPUs, and shared has 1 AMD GPU. Ask for 1 or fewer.' } });
+  });
+
+  it('says a Radiance model that does not chat fits its GPUs, with no context to plan', async () => {
+    const { deps: d } = await deps(owners);
+    expect(await planAppDeploy(d, { clusterId: 'c1', appType: 'radiance', radianceGpuCount: 1, radianceModel: QWEN_IMAGE_2_1.repo, radianceFile: 'qwen-image-2.1-fp8.rad' }, 'ann')).toEqual({
+      context: { fits: true, noContext: true, reason: 'The model fits: on 1 × AMD Radeon AI PRO R9700 with 31.9 GiB, 20.0 GiB of weights and the 2.0 GiB Radiance keeps for itself (Koala\'s estimate; Radiance has not been measured) leave 9.9 GiB. It does text-to-image, not chat, so it has no context to plan.' },
+    });
   });
 
   it('has nothing to plan for an app that serves no model', async () => {

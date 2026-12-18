@@ -223,10 +223,14 @@ describe('an app\'s sign-in', () => {
 
     const { user } = setup(deployment({
       id: 'r2', name: 'radeon-ready', appType: 'radiance', status: 'running',
-      radianceModel: 'meta-llama/Llama-3.2-3B-Instruct', radianceGpuCount: 1, radianceKvCacheDtype: 'bf16',
+      radianceModel: 'StillDeadcode/minicpm5-2b-iq8r', radianceFile: 'minicpm5-2b-iq8r.rad', radiancePipeline: 'text-generation', radianceGpuCount: 1, radianceKvCacheDtype: 'bf16',
     }), 'storage');
+    expect(screen.getByText('Serves minicpm5-2b-iq8r.rad of StillDeadcode/minicpm5-2b-iq8r, which does text-generation.')).toBeInTheDocument();
+    expect(screen.getByLabelText(/^\.rad File/i)).toHaveValue('minicpm5-2b-iq8r.rad');
     await user.clear(screen.getByLabelText(/HuggingFace Model ID/i));
-    await user.type(screen.getByLabelText(/HuggingFace Model ID/i), 'Qwen/Qwen3-32B');
+    await user.type(screen.getByLabelText(/HuggingFace Model ID/i), 'StillDeadcode/qwen3.8-27b-iqr-v4');
+    await user.clear(screen.getByLabelText(/^\.rad File/i));
+    await user.type(screen.getByLabelText(/^\.rad File/i), 'qwen3.8-27b-iq4r-v4.rad');
     await user.selectOptions(screen.getByLabelText(/GPU Count/i), '2');
     await user.type(screen.getByLabelText(/HuggingFace Token/i), 'hf_secret_123');
     await user.type(screen.getByLabelText(/Max Model Length/i), '65536');
@@ -234,7 +238,8 @@ describe('an app\'s sign-in', () => {
     await user.type(screen.getByLabelText(/Max Concurrent Sequences/i), '16');
     await user.click(screen.getByRole('button', { name: /Save & Restart/ }));
     expect(patched).toHaveBeenCalledWith('r2', expect.objectContaining({
-      radianceModel: 'Qwen/Qwen3-32B',
+      radianceModel: 'StillDeadcode/qwen3.8-27b-iqr-v4',
+      radianceFile: 'qwen3.8-27b-iq4r-v4.rad',
       radianceGpuCount: 2,
       radianceHfToken: 'hf_secret_123',
       radianceMaxModelLen: 65536,

@@ -331,6 +331,7 @@ export default function AppDashboard({
                            patch.tabbyExtraEnv = configInputs.tabbyExtraEnv;
                          } else if (appType === 'radiance') {
                            patch.radianceModel = configInputs.radianceModel;
+                           patch.radianceFile = configInputs.radianceFile;
                            patch.radianceGpuCount = parseInt(configInputs.radianceGpuCount) || 0;
                            if (configInputs.radianceHfToken) patch.radianceHfToken = configInputs.radianceHfToken;
                            if (configInputs.radianceMaxModelLen) patch.radianceMaxModelLen = parseInt(configInputs.radianceMaxModelLen);
@@ -541,10 +542,17 @@ export default function AppDashboard({
                      <p className="text-xs text-slate-400">
                        Runs {pinnedBuildOf('radiance') ?? 'the pinned Radiance release'}, the build Koala pins. Tool calls use the model&apos;s own chat template.
                      </p>
+                     {typeof currentDeployment.radianceFile === 'string' && typeof currentDeployment.radiancePipeline === 'string' && (
+                       <p className="text-xs text-slate-300 font-mono">{`Serves ${currentDeployment.radianceFile} of ${currentDeployment.radianceModel ?? ''}, which does ${currentDeployment.radiancePipeline}.`}</p>
+                     )}
                      <div className="grid grid-cols-2 gap-4">
                        <div>
                          <label htmlFor="cfg-radiance-model" className="block text-[10px] font-black text-slate-500 uppercase tracking-widest mb-2">HuggingFace Model ID</label>
-                         <input id="cfg-radiance-model" value={configInputs.radianceModel} onChange={e => setConfigInputs(prev => ({ ...prev, radianceModel: e.target.value }))} className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2 text-sm text-slate-200 focus:border-blue-500 focus:outline-none transition-all" placeholder="e.g. meta-llama/Llama-3.2-3B-Instruct" />
+                         <input id="cfg-radiance-model" value={configInputs.radianceModel} onChange={e => setConfigInputs(prev => ({ ...prev, radianceModel: e.target.value }))} className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2 text-sm text-slate-200 focus:border-blue-500 focus:outline-none transition-all" placeholder="e.g. StillDeadcode/minicpm5-2b-iq8r" />
+                       </div>
+                       <div>
+                         <label htmlFor="cfg-radiance-file" className="block text-[10px] font-black text-slate-500 uppercase tracking-widest mb-2">.rad File</label>
+                         <input id="cfg-radiance-file" value={configInputs.radianceFile} onChange={e => setConfigInputs(prev => ({ ...prev, radianceFile: e.target.value }))} className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2 text-sm text-slate-200 font-mono focus:border-blue-500 focus:outline-none transition-all" placeholder="e.g. minicpm5-2b-iq8r.rad" />
                        </div>
                        <div>
                          <label htmlFor="cfg-radiance-gpu-count" className="block text-[10px] font-black text-slate-500 uppercase tracking-widest mb-2">GPU Count</label>

@@ -18,6 +18,7 @@ export interface DownloadModelArgs {
   image: string;
   modelRepo: string;
   revision?: string | undefined;
+  file?: string | undefined;
   hfToken?: string | undefined;
   cacheHostPath: string;
   cacheOwner?: CacheOwner | undefined;
@@ -77,9 +78,9 @@ export interface DownloadSteps extends Pick<ClusterSteps, 'access'> {
 
 export async function DownloadModelActivity(args: DownloadModelArgs, steps: DownloadSteps, endpoint: string = HUGGING_FACE, watch: { pollMs?: number | undefined } = {}): Promise<DownloadModelResult> {
   const reach = handedReach(args);
-  const folder = computeModelFolderName(args.modelRepo, args.revision);
+  const folder = computeModelFolderName(args.modelRepo, args.revision, args.file);
   const name = modelJobName(folder);
-  const said = `${args.modelRepo}${args.revision ? `@${args.revision}` : ''}`;
+  const said = `${args.modelRepo}${args.revision ? `@${args.revision}` : ''}${args.file ? ` (${args.file})` : ''}`;
   const note = (line: string) => (args.logFile ? fsp.appendFile(args.logFile, `[model-download] ${line}\n`).catch(ignore('the log only shows progress, and the download goes on without it')) : Promise.resolve());
   const cluster = namespacedOn(steps.access, reach, MODEL_DOWNLOADS);
 
@@ -89,7 +90,7 @@ export async function DownloadModelActivity(args: DownloadModelArgs, steps: Down
   await note(`${said} is downloaded on the machine into ${args.cacheHostPath}/${folder}, by the job ${name} in ${MODEL_DOWNLOADS}`);
   const progress = followedProgress(steps, reach, name, args.deploymentRecordId);
   try {
-    await runClusterJob(cluster, { name, namespace: MODEL_DOWNLOADS, manifest: modelDownloadJob({ name, image: args.image, repo: args.modelRepo, revision: args.revision, folder, cacheHostPath: args.cacheHostPath, cacheOwner: args.cacheOwner, endpoint, tokenSecret }) }, {
+    await runClusterJob(cluster, { name, namespace: MODEL_DOWNLOADS, manifest: modelDownloadJob({ name, image: args.image, repo: args.modelRepo, revision: args.revision, file: args.file, folder, cacheHostPath: args.cacheHostPath, cacheOwner: args.cacheOwner, endpoint, tokenSecret }) }, {
       beat: (detail) => {
         heartbeat(detail);
         progress.beat();

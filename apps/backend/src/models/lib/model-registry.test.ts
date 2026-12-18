@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
+  cannotChat,
   modelNames,
   providerServing,
   sanitizeNamespace,
@@ -49,10 +50,16 @@ describe('providerFromDeployment', () => {
   });
 
   it('derives Radiance on port 8000 with its model, context window, key marker and no chat problem', () => {
-    const p = providerFromDeployment(dep({ appType: 'radiance', radianceModel: 'meta-llama/Llama-3.2-3B-Instruct', radianceMaxModelLen: 131072, radianceGpuCount: 1, radianceApiKey: 'secret-key' }));
-    expect(p).toMatchObject({ service: 'my-llama-radiance', port: 8000, kind: 'radiance', sourceLabel: 'Radiance', model: 'meta-llama/Llama-3.2-3B-Instruct', contextTokens: 131072, gpuCount: 1, hasApiKey: true });
+    const p = providerFromDeployment(dep({ appType: 'radiance', radianceModel: 'StillDeadcode/minicpm5-2b-iq8r', radianceFile: 'minicpm5-2b-iq8r.rad', radiancePipeline: 'text-generation', radianceMaxModelLen: 131072, radianceGpuCount: 1, radianceApiKey: 'secret-key' }));
+    expect(p).toMatchObject({ service: 'my-llama-radiance', port: 8000, kind: 'radiance', sourceLabel: 'Radiance', model: 'StillDeadcode/minicpm5-2b-iq8r', contextTokens: 131072, gpuCount: 1, hasApiKey: true });
     expect(p?.chatProblem).toBeUndefined();
     expect(JSON.stringify(p)).not.toContain('secret-key');
+    expect(providerFromDeployment(dep({ appType: 'radiance', radianceModel: 'StillDeadcode/qwen3.8-27b-iqr-v4', radianceFile: 'qwen3.8-27b-iq4r-v4.rad', radiancePipeline: 'image-text-to-text', radianceMaxModelLen: 226304, radianceGpuCount: 1 }))?.chatProblem).toBeUndefined();
+  });
+
+  it('says a Radiance model that does not chat cannot run Koala\'s chats, naming what it does', () => {
+    const p = providerFromDeployment(dep({ appType: 'radiance', radianceModel: 'StillDeadcode/radiance-qwen-image-2.1-fp8', radianceFile: 'qwen-image-2.1-fp8.rad', radiancePipeline: 'text-to-image', radianceGpuCount: 1 }));
+    expect(p && cannotChat(p)).toBe('My Llama cannot run Koala\'s chats. It does text-to-image, not chat.');
   });
 
   it('excludes app types that serve no OpenAI-compatible API', () => {

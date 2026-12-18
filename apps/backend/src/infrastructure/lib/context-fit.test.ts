@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { contextAskRefusal, largestContext, modelShapeOf, type ModelShape } from './context-fit.js';
+import { contextAskRefusal, largestContext, modelShapeOf, wholeModelFit, type ModelShape } from './context-fit.js';
 import { LLAMA_3_2_3B_INSTRUCT, QWEN3_8_27B_MXFP4 } from '../testing/hugging-face-models.js';
 
 const MiB = 1024 ** 2;
@@ -7,7 +7,7 @@ const R9700 = { model: 'AMD Radeon AI PRO R9700', memoryBytes: 32624 * MiB, coun
 const QWEN_WEIGHTS = 19798196184;
 
 const shapeOf = (config: Record<string, unknown>): ModelShape => {
-  const shape = modelShapeOf(config);
+  const shape = modelShapeOf(config, 'config.json');
   if ('problem' in shape) throw new Error(shape.problem);
   return shape;
 };
@@ -89,21 +89,42 @@ describe('the largest context a model can serve on the GPUs it is given', () => 
 
 describe('reading a model\'s shape from its config.json', () => {
   it('reads a multi-head latent attention model\'s compressed cache', () => {
-    expect(modelShapeOf({ num_hidden_layers: 61, num_attention_heads: 128, kv_lora_rank: 512, qk_rope_head_dim: 64, max_position_embeddings: 163840 }))
+    expect(modelShapeOf({ num_hidden_layers: 61, num_attention_heads: 128, kv_lora_rank: 512, qk_rope_head_dim: 64, max_position_embeddings: 163840 }, 'config.json'))
       .toEqual({ layers: 61, cachedLayers: 61, elementsPerTokenPerLayer: 576, cacheHeadsPerLayer: 1, maxContext: 163840 });
   });
 
   it('takes the attention heads as the cache heads, and the head size from the hidden size, as the model\'s own code does', () => {
-    expect(modelShapeOf({ num_hidden_layers: 2, hidden_size: 64, num_attention_heads: 4, max_position_embeddings: 2048 }))
+    expect(modelShapeOf({ num_hidden_layers: 2, hidden_size: 64, num_attention_heads: 4, max_position_embeddings: 2048 }, 'config.json'))
       .toEqual({ layers: 2, cachedLayers: 2, elementsPerTokenPerLayer: 2 * 4 * 16, cacheHeadsPerLayer: 4, maxContext: 2048 });
   });
 
   it('says what it is missing instead of guessing', () => {
-    expect(modelShapeOf({ hidden_size: 64, num_attention_heads: 4, max_position_embeddings: 2048 })).toEqual({ problem: 'its config.json says neither num_hidden_layers nor layer_types' });
-    expect(modelShapeOf({ num_hidden_layers: 2, hidden_size: 64, max_position_embeddings: 2048 })).toEqual({ problem: 'its config.json says neither num_key_value_heads nor num_attention_heads' });
-    expect(modelShapeOf({ num_hidden_layers: 2, num_attention_heads: 4, max_position_embeddings: 2048 })).toEqual({ problem: 'its config.json says neither head_dim nor hidden_size' });
-    expect(modelShapeOf({ num_hidden_layers: 2, hidden_size: 64, num_attention_heads: 4 })).toEqual({ problem: 'its config.json says no max_position_embeddings' });
-    expect(modelShapeOf({ layer_types: ['full_attention', 'hyena'], hidden_size: 64, num_attention_heads: 4, max_position_embeddings: 2048 })).toEqual({ problem: 'its config.json names the layer type hyena, whose cache Koala does not know' });
+    expect(modelShapeOf({ hidden_size: 64, num_attention_heads: 4, max_position_embeddings: 2048 }, 'config.json')).toEqual({ problem: 'its config.json says neither num_hidden_layers nor layer_types' });
+    expect(modelShapeOf({ num_hidden_layers: 2, hidden_size: 64, max_position_embeddings: 2048 }, 'config.json')).toEqual({ problem: 'its config.json says neither num_key_value_heads nor num_attention_heads' });
+    expect(modelShapeOf({ num_hidden_layers: 2, num_attention_heads: 4, max_position_embeddings: 2048 }, 'config.json')).toEqual({ problem: 'its config.json says neither head_dim nor hidden_size' });
+    expect(modelShapeOf({ num_hidden_layers: 2, hidden_size: 64, num_attention_heads: 4 }, 'config.json')).toEqual({ problem: 'its config.json says no max_position_embeddings' });
+    expect(modelShapeOf({ layer_types: ['full_attention', 'hyena'], hidden_size: 64, num_attention_heads: 4, max_position_embeddings: 2048 }, 'config.json')).toEqual({ problem: 'its config.json names the layer type hyena, whose cache Koala does not know' });
+  });
+
+  it('names the file it read, a .rad file\'s header as much as a config.json', () => {
+    expect(modelShapeOf({ num_hidden_layers: 2, hidden_size: 64, num_attention_heads: 4 }, 'minicpm5-2b-iq8r.rad header')).toEqual({ problem: 'its minicpm5-2b-iq8r.rad header says no max_position_embeddings' });
+  });
+});
+
+describe('a model that does not chat, held only to fit its GPUs', () => {
+  it('fits with what is left said, and no context to plan', () => {
+    expect(wholeModelFit({ gpus: R9700, weightBytes: 20 * 1024 ** 3, server: 'radiance', does: 'text-to-image' })).toEqual({
+      fits: true,
+      noContext: true,
+      reason: 'The model fits: on 1 × AMD Radeon AI PRO R9700 with 31.9 GiB, 20.0 GiB of weights and the 2.0 GiB Radiance keeps for itself (Koala\'s estimate; Radiance has not been measured) leave 9.9 GiB. It does text-to-image, not chat, so it has no context to plan.',
+    });
+  });
+
+  it('refuses a file larger than its GPUs hold, beside what Radiance keeps', () => {
+    expect(wholeModelFit({ gpus: { ...R9700, count: 1 }, weightBytes: 30 * 1024 ** 3, server: 'radiance', does: 'text-to-video' })).toEqual({
+      fits: false,
+      reason: 'The model does not fit: on 1 × AMD Radeon AI PRO R9700 with 31.9 GiB, 30.0 GiB of weights and the 2.0 GiB Radiance keeps for itself (Koala\'s estimate; Radiance has not been measured) need 32.0 GiB. Pick a smaller quantisation of the model, or more GPUs.',
+    });
   });
 });
 

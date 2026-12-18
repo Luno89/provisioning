@@ -74,6 +74,7 @@ vi.mock('../../../models/api', async (importOriginal) => ({
   useImageTags: vi.fn(() => ({ data: modelsApiEmptyPage, isLoading: false, isFetching: false })),
   useHfModelSize: vi.fn(() => ({ data: undefined, isFetching: false, isError: false })),
   useModelSearch: vi.fn(() => ({ data: [], isFetching: false })),
+  useRadFiles: vi.fn(() => ({ data: undefined, isFetching: false, isError: false, error: null })),
   useHfBranches: vi.fn(() => ({ data: [], isFetching: false })),
   ...(await import('../../../../test/tool-call-parsers')).modelServerHooks(),
 }));
@@ -162,7 +163,6 @@ describe('the model step for vLLM and TabbyAPI', () => {
 
   it.each([
     ['tabbyapi', 'turboderp/Qwen3-27B-exl3'],
-    ['radiance', 'meta-llama/Llama-3.2-3B-Instruct'],
     ['vllm', 'Qwen/Qwen2.5-0.5B-Instruct'],
   ])('lists the models the search returns and selects one when clicked (%s)', async (appType, modelId) => {
     useModelSearch.mockReturnValue({
@@ -277,13 +277,51 @@ describe('the GPUs a model server is offered', () => {
     expect(screen.getByRole('button', { name: /^Next/ })).toBeDisabled();
   });
 
-  it('deploys Radiance on an AMD machine with the model, GPU count, HF token, max model length, KV cache dtype and max sequences chosen', async () => {
-    const { user, onDeploy } = setup([{ id: 'radeon', name: 'radeon', machineId: 'radeon', status: 'healthy', gpus: [{ vendor: 'amd', model: 'AMD Radeon AI PRO R9700', memoryMiB: 32624, count: 2, runtime: true }] }]);
+  it('deploys Radiance on an AMD machine with no model until one is picked', async () => {
+    const { user } = setup([{ id: 'radeon', name: 'radeon', machineId: 'radeon', status: 'healthy', gpus: [{ vendor: 'amd', model: 'AMD Radeon AI PRO R9700', memoryMiB: 32624, count: 2, runtime: true }] }]);
     await walkToGpus(user, 'radiance');
     expect(options(/^GPU Count/)).toEqual(['1', '2']);
     expect(screen.getByText(/Name the model Radiance serves to go on\./)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /^Next/ })).toBeDisabled();
-    await user.type(screen.getByLabelText(/^HuggingFace Model ID/), 'meta-llama/Llama-3.2-3B-Instruct');
+  });
+});
+
+describe('picking a StillDeadcode .rad model for Radiance', () => {
+  const radeon: Cluster[] = [{ id: 'radeon', name: 'radeon', machineId: 'radeon', status: 'healthy', gpus: [{ vendor: 'amd', model: 'AMD Radeon AI PRO R9700', memoryMiB: 32624, count: 2, runtime: true }] }];
+  const QWEN = 'StillDeadcode/qwen3.8-27b-iqr-v4';
+  const IMAGE = 'StillDeadcode/radiance-qwen-image-2.1-fp8';
+  const useRadFiles = vi.mocked(modelsApi.useRadFiles);
+  const useDeployPlan = vi.mocked(deploymentsApi.useDeployPlan);
+
+  beforeEach(() => {
+    vi.mocked(modelsApi.useModelSearch).mockReturnValue({
+      data: [{ id: QWEN, downloads: 0, pipeline: 'image-text-to-text' }, { id: IMAGE, downloads: 0, pipeline: 'text-to-image' }], isFetching: false,
+    } as unknown as ReturnType<typeof modelsApi.useModelSearch>);
+    useRadFiles.mockImplementation((repo: string) => ({
+      data: repo === QWEN
+        ? [{ file: 'qwen3.8-27b-iq2r-v4.rad', bytes: 11811160064 }, { file: 'qwen3.8-27b-iq4r-v4.rad', bytes: 17179869184 }]
+        : repo === IMAGE ? [{ file: 'qwen-image-2.1-fp8.rad', bytes: 21474836480 }] : undefined,
+      isFetching: false, isError: false, error: null,
+    }) as unknown as ReturnType<typeof modelsApi.useRadFiles>);
+  });
+
+  async function walkToModels(user: ReturnType<typeof userEvent.setup>) {
+    await user.selectOptions(screen.getByLabelText(/application type/i), 'radiance');
+    await user.click(screen.getByRole('button', { name: /^Next/ }));
+    await user.click(screen.getByRole('button', { name: /^Next/ }));
+  }
+
+  it('offers StillDeadcode\'s models with what each does, and asks which .rad file of a model with several to serve', async () => {
+    const { user, onDeploy } = setup(radeon);
+    await walkToModels(user);
+    expect(screen.getByText(/Radiance serves StillDeadcode's \.rad models/)).toBeInTheDocument();
+    expect(screen.getByText(new RegExp(`${QWEN} · image-text-to-text`))).toBeInTheDocument();
+    expect(screen.getByText(new RegExp(`${IMAGE} · text-to-image`))).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /qwen3\.8-27b-iqr-v4/ }));
+    expect(useRadFiles).toHaveBeenLastCalledWith(QWEN, true);
+    await user.click(screen.getByRole('button', { name: /qwen3\.8-27b-iq4r-v4\.rad.*17\.2 GB/ }));
+    await user.click(screen.getByRole('button', { name: /^Next/ }));
+    expect(screen.getByText(/Serves qwen3\.8-27b-iq4r-v4\.rad of StillDeadcode\/qwen3\.8-27b-iqr-v4, a 17\.2 GB download/)).toBeInTheDocument();
     await user.selectOptions(screen.getByLabelText(/^GPU Count/), '2');
     await user.type(screen.getByLabelText(/Hugging Face Access Token/i), 'hf_radiance_tok');
     await user.click(screen.getByRole('button', { name: /Advanced Radiance/i }));
@@ -292,17 +330,36 @@ describe('the GPUs a model server is offered', () => {
     await user.type(screen.getByLabelText(/Max Concurrent Sequences/i), '8');
     await user.click(screen.getByRole('button', { name: /^Next/ }));
     await user.click(screen.getByRole('button', { name: /Initiate Deployment/ }));
-    expect(onDeploy).toHaveBeenCalledTimes(1);
     expect(onDeploy.mock.calls[0]![0]).toMatchObject({
-      appType: 'radiance',
-      clusterId: 'radeon',
-      radianceModel: 'meta-llama/Llama-3.2-3B-Instruct',
-      radianceGpuCount: 2,
-      radianceHfToken: 'hf_radiance_tok',
-      radianceMaxModelLen: 32768,
-      radianceKvCacheDtype: 'i8',
-      radianceMaxNumSeqs: 8,
+      appType: 'radiance', clusterId: 'radeon', radianceModel: QWEN, radianceFile: 'qwen3.8-27b-iq4r-v4.rad', radianceGpuCount: 2,
+      radianceHfToken: 'hf_radiance_tok', radianceMaxModelLen: 32768, radianceKvCacheDtype: 'i8', radianceMaxNumSeqs: 8,
     });
+  });
+
+  it('picks the one .rad file a model has, and drops the file picked for another model', async () => {
+    const { user, onDeploy } = setup(radeon);
+    await walkToModels(user);
+    await user.click(screen.getByRole('button', { name: /qwen3\.8-27b-iqr-v4/ }));
+    await user.click(screen.getByRole('button', { name: /qwen3\.8-27b-iq2r-v4\.rad/ }));
+    await user.click(screen.getByRole('button', { name: /radiance-qwen-image-2\.1-fp8/ }));
+    expect(screen.getByText(/Selected: .*qwen-image-2\.1-fp8\.rad/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /^Next/ }));
+    await user.click(screen.getByRole('button', { name: /^Next/ }));
+    await user.click(screen.getByRole('button', { name: /Initiate Deployment/ }));
+    expect(onDeploy.mock.calls[0]![0]).toMatchObject({ radianceModel: IMAGE, radianceFile: 'qwen-image-2.1-fp8.rad' });
+  });
+
+  it('offers no context length for a model that does not chat, saying why', async () => {
+    useDeployPlan.mockReturnValue({ data: { context: { fits: true, noContext: true, reason: 'The model fits: on 2 × AMD Radeon AI PRO R9700 leave 39.7 GiB. It does text-to-image, not chat, so it has no context to plan.' } }, error: null } as unknown as ReturnType<typeof deploymentsApi.useDeployPlan>);
+    const { user } = setup(radeon);
+    await walkToModels(user);
+    await user.click(screen.getByRole('button', { name: /radiance-qwen-image-2\.1-fp8/ }));
+    await user.click(screen.getByRole('button', { name: /^Next/ }));
+    expect(screen.getByText(/It does text-to-image, not chat, so it has no context to plan\./)).toBeInTheDocument();
+    expect(screen.queryByText(/Context: up to/)).toBeNull();
+    await user.click(screen.getByRole('button', { name: /Advanced Radiance/i }));
+    expect(screen.queryByLabelText(/^Max Model Length/i)).toBeNull();
+    expect(screen.getByRole('button', { name: /^Next/ })).toBeEnabled();
   });
 });
 

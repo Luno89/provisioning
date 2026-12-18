@@ -119,7 +119,7 @@ describe("a GPU model server's pod", () => {
   it("sets no progress deadline on vLLM, TabbyAPI, or Radiance Deployments, since Koala's own watch judges their start", () => {
     const vllm = deploymentOf((scope) => new VllmApp(scope, "app", { image: "vllm/vllm-openai:v0.32.0", gpuVendor: "nvidia", gpuResource: "nvidia.com/gpu", gpuCount: 1, model: VLLM_MODEL }));
     const tabby = deploymentOf((scope) => new TabbyApiApp(scope, "app", { image: "ghcr.io/theroyallab/tabbyapi:latest", gpuCount: 1, model: TABBY_MODEL, modelSizeBytes: 20e9 }));
-    const radiance = deploymentOf((scope) => new RadianceApp(scope, "app", { image: "stilldeadcode/radiance:2.10.0", namespace: "llama", gpuCount: 1, gpuResource: "amd.com/gpu-ai-pro-r9700", model: VLLM_MODEL, apiKey: "the-key" }));
+    const radiance = deploymentOf((scope) => new RadianceApp(scope, "app", { image: "stilldeadcode/radiance:2.10.0", namespace: "llama", gpuCount: 1, gpuResource: "amd.com/gpu-ai-pro-r9700", model: "StillDeadcode/minicpm5-2b-iq8r", file: "minicpm5-2b-iq8r.rad", apiKey: "the-key" }));
     expect(vllm.progress_deadline_seconds).toBeUndefined();
     expect(tabby.progress_deadline_seconds).toBeUndefined();
     expect(radiance.progress_deadline_seconds).toBeUndefined();

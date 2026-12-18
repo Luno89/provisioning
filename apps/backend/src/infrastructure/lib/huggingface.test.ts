@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { http, HttpResponse, interceptHttp } from '@koala/engine-core/testing/http';
-import { getHfWeightBytes, vllmSearchResults, type HfModelSearchResult } from './huggingface.js';
+import { MINICPM5_2B, QWEN3_8_27B_IQR_V4, QWEN_IMAGE_2_1, radianceModelsServing } from '../testing/rad-files.js';
+import { getHfWeightBytes, getRadFiles, hfPipelineOf, radConfigOfFile, radFileBytes, searchRadianceModels, vllmSearchResults, type HfModelSearchResult } from './huggingface.js';
 
 const huggingFace = interceptHttp();
 const treeOf = (files: Record<string, number>) => http.get('https://huggingface.co/api/models/org/model/tree/:revision', () =>
@@ -20,6 +21,49 @@ describe('the bytes of a model\'s weights', () => {
   it('says so when the model has no weights it can count', async () => {
     huggingFace.use(treeOf({ 'model.gguf': 250, 'config.json': 1 }));
     await expect(getHfWeightBytes('org/model', 'v2')).rejects.toThrow('org/model@v2 has no .safetensors or .bin weights');
+  });
+});
+
+describe('the models Radiance serves, StillDeadcode\'s .rad files', () => {
+  it('lists every StillDeadcode repository holding a .rad file, whatever it does, most downloaded first, with what it does', async () => {
+    huggingFace.use(...radianceModelsServing([MINICPM5_2B, QWEN3_8_27B_IQR_V4, QWEN_IMAGE_2_1]));
+    expect(await searchRadianceModels('')).toEqual([
+      { id: QWEN3_8_27B_IQR_V4.repo, downloads: 900, likes: 1, tags: ['image-text-to-text'], pipeline: 'image-text-to-text' },
+      { id: MINICPM5_2B.repo, downloads: 120, likes: 1, tags: ['text-generation'], pipeline: 'text-generation' },
+      { id: QWEN_IMAGE_2_1.repo, downloads: 40, likes: 1, tags: ['text-to-image'], pipeline: 'text-to-image' },
+    ]);
+  });
+
+  it('narrows the list to what was typed', async () => {
+    huggingFace.use(...radianceModelsServing([MINICPM5_2B, QWEN3_8_27B_IQR_V4, QWEN_IMAGE_2_1]));
+    expect((await searchRadianceModels('minicpm')).map((found) => found.id)).toEqual([MINICPM5_2B.repo]);
+  });
+
+  it('names each .rad file of a repository with its size, and nothing else in it', async () => {
+    huggingFace.use(...radianceModelsServing([QWEN3_8_27B_IQR_V4]));
+    expect(await getRadFiles(QWEN3_8_27B_IQR_V4.repo)).toEqual([
+      { file: 'qwen3.8-27b-iq2r-v4.rad', bytes: 11811160064 },
+      { file: 'qwen3.8-27b-iq4r-v4.rad', bytes: 17179869184 },
+    ]);
+    expect(await radFileBytes(QWEN3_8_27B_IQR_V4.repo, 'qwen3.8-27b-iq4r-v4.rad')).toBe(17179869184);
+  });
+
+  it('says so when a repository has no .rad file, or not the one named', async () => {
+    huggingFace.use(...radianceModelsServing([MINICPM5_2B]), treeOf({ 'config.json': 1, 'model.safetensors': 9 }));
+    await expect(getRadFiles('org/model')).rejects.toThrow('org/model has no .rad file for Radiance to serve');
+    await expect(radFileBytes(MINICPM5_2B.repo, 'minicpm5-2b-fp8.rad')).rejects.toThrow('StillDeadcode/minicpm5-2b-iq8r has no file minicpm5-2b-fp8.rad');
+  });
+
+  it('reads what a model does from Hugging Face, and says so when it names nothing', async () => {
+    huggingFace.use(...radianceModelsServing([QWEN_IMAGE_2_1]), http.get('https://huggingface.co/api/models/org/untagged', () => HttpResponse.json({ id: 'org/untagged' })));
+    expect(await hfPipelineOf(QWEN_IMAGE_2_1.repo)).toBe('text-to-image');
+    await expect(hfPipelineOf('org/untagged')).rejects.toThrow('Hugging Face names no pipeline for org/untagged, so what it does is not known');
+  });
+
+  it('reads a .rad file\'s config from its header alone, by range', async () => {
+    huggingFace.use(...radianceModelsServing([MINICPM5_2B, QWEN3_8_27B_IQR_V4]));
+    expect(await radConfigOfFile(MINICPM5_2B.repo, 'minicpm5-2b-iq8r.rad')).toMatchObject({ config: { num_hidden_layers: 42, max_position_embeddings: 131072 } });
+    expect(await radConfigOfFile(QWEN3_8_27B_IQR_V4.repo, 'qwen3.8-27b-iq4r-v4.rad')).toMatchObject({ config: { text_config: { num_key_value_heads: 4 } } });
   });
 });
 

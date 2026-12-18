@@ -1,14 +1,14 @@
-import { DependencyDownError, failureOf, type ClusterMetadata, type DeploymentMetadata } from '../../platform/index.js';
+import { DependencyDownError, failureOf, type ClusterMetadata, type DeploymentMetadata, type JsonRecord } from '../../platform/index.js';
 import { CapacityError } from '../lib/cluster-capacity.js';
-import { contextAskRefusal, largestContext, modelShapeOf, VLLM_GPU_MEMORY_UTILIZATION, type ContextFit, type GpuShare, type ServerSettings } from '../lib/context-fit.js';
-import { getHfModelConfig, getHfWeightBytes } from '../lib/huggingface.js';
-import { radianceFormatRefusal } from '../lib/radiance-formats.js';
+import { contextAskRefusal, largestContext, modelShapeOf, VLLM_GPU_MEMORY_UTILIZATION, wholeModelFit, type ContextFit, type GpuShare, type ServerSettings } from '../lib/context-fit.js';
+import { CHAT_PIPELINES, getHfModelConfig, getHfWeightBytes, hfPipelineOf, radConfigOfFile, radFileBytes } from '../lib/huggingface.js';
 
 const MiB = 1024 ** 2;
 
 interface ModelAsk {
   model: string;
   revision: string | undefined;
+  file?: string | undefined;
   token: string | undefined;
   gpuCount: number;
   settings: ServerSettings;
@@ -34,8 +34,9 @@ function modelAskOf(dep: DeploymentMetadata): ModelAsk | undefined {
   }
   if (dep.appType === 'radiance' && dep.radianceModel) {
     if (!dep.radianceKvCacheDtype) throw new CapacityError(`${dep.name} has no KV cache type recorded, so its context cannot be planned: say bf16 or i8`);
+    if (!dep.radianceFile) throw new CapacityError(`${dep.name} names no .rad file of ${dep.radianceModel} for Radiance to serve: pick one`);
     return {
-      model: dep.radianceModel, revision: undefined, token: dep.radianceHfToken, gpuCount: Number(dep.radianceGpuCount),
+      model: dep.radianceModel, revision: undefined, file: dep.radianceFile, token: dep.radianceHfToken, gpuCount: Number(dep.radianceGpuCount),
       settings: { server: 'radiance', kvCacheDtype: dep.radianceKvCacheDtype },
       asked: dep.radianceMaxModelLen, field: 'radianceMaxModelLen',
     };
@@ -59,25 +60,62 @@ async function fromHuggingFace<T>(model: string, read: () => Promise<T>): Promis
   }
 }
 
-export async function contextFitOf(dep: DeploymentMetadata, cluster: Pick<ClusterMetadata, 'name' | 'gpus'>, resource: string): Promise<ContextFit | undefined> {
+type ModelRead =
+  | { kind: 'chat'; weightBytes: number; config: JsonRecord; source: string; pipeline?: string }
+  | { kind: 'whole'; weightBytes: number; pipeline: string }
+  | { kind: 'refused'; reason: string; pipeline: string };
+
+async function modelReadOf(ask: ModelAsk): Promise<ModelRead> {
+  const { file } = ask;
+  if (!file) {
+    const [weightBytes, config] = await fromHuggingFace(ask.model, () => Promise.all([
+      getHfWeightBytes(ask.model, ask.revision, ask.token),
+      getHfModelConfig(ask.model, ask.revision, ask.token),
+    ]));
+    return { kind: 'chat', weightBytes, config, source: 'config.json' };
+  }
+  const [weightBytes, pipeline] = await fromHuggingFace(ask.model, () => Promise.all([
+    radFileBytes(ask.model, file, ask.token),
+    hfPipelineOf(ask.model, ask.token),
+  ]));
+  if (!(CHAT_PIPELINES as readonly string[]).includes(pipeline)) return { kind: 'whole', weightBytes, pipeline };
+  const header = await fromHuggingFace(ask.model, () => radConfigOfFile(ask.model, file, ask.token));
+  if ('problem' in header) return { kind: 'refused', reason: header.problem, pipeline };
+  return { kind: 'chat', weightBytes, pipeline, config: header.config, source: `${file} header` };
+}
+
+interface Planned {
+  ask: ModelAsk;
+  fit: ContextFit;
+  pipeline?: string | undefined;
+}
+
+async function plannedOf(dep: DeploymentMetadata, cluster: Pick<ClusterMetadata, 'name' | 'gpus'>, resource: string): Promise<Planned | undefined> {
   const ask = modelAskOf(dep);
   if (!ask) return undefined;
-  const [weightBytes, config] = await fromHuggingFace(ask.model, () => Promise.all([
-    getHfWeightBytes(ask.model, ask.revision, ask.token),
-    getHfModelConfig(ask.model, ask.revision, ask.token),
-  ]));
-  const refused = ask.settings.server === 'radiance' ? radianceFormatRefusal(ask.model, config) : undefined;
-  if (refused) return { fits: false, reason: refused };
-  const shape = modelShapeOf(config);
+  const read = await modelReadOf(ask);
+  if (read.kind === 'refused') return { ask, fit: { fits: false, reason: read.reason }, pipeline: read.pipeline };
+  const gpus = gpuShareOf(cluster, resource, ask.gpuCount);
+  if (read.kind === 'whole') return { ask, fit: wholeModelFit({ gpus, weightBytes: read.weightBytes, server: ask.settings.server, does: read.pipeline }), pipeline: read.pipeline };
+  const shape = modelShapeOf(read.config, read.source);
   if ('problem' in shape) throw new CapacityError(`Koala cannot plan ${ask.model}'s context: ${shape.problem}.`);
-  return largestContext({ gpus: gpuShareOf(cluster, resource, ask.gpuCount), weightBytes, shape, settings: ask.settings });
+  return { ask, fit: largestContext({ gpus, weightBytes: read.weightBytes, shape, settings: ask.settings }), pipeline: read.pipeline };
+}
+
+export async function contextFitOf(dep: DeploymentMetadata, cluster: Pick<ClusterMetadata, 'name' | 'gpus'>, resource: string): Promise<ContextFit | undefined> {
+  return (await plannedOf(dep, cluster, resource))?.fit;
 }
 
 export async function planContext(dep: DeploymentMetadata, cluster: Pick<ClusterMetadata, 'name' | 'gpus'>, resource: string): Promise<void> {
-  const ask = modelAskOf(dep);
-  const fit = await contextFitOf(dep, cluster, resource);
-  if (!ask || !fit) return;
+  const planned = await plannedOf(dep, cluster, resource);
+  if (!planned) return;
+  const { ask, fit, pipeline } = planned;
   if (!fit.fits) throw new CapacityError(fit.reason);
+  if (pipeline) dep.radiancePipeline = pipeline;
+  if ('noContext' in fit) {
+    if (ask.asked !== undefined) throw new CapacityError(`${ask.model} does ${dep.radiancePipeline}, not chat, so it takes no context length: leave it blank.`);
+    return;
+  }
   const refused = contextAskRefusal(fit, ask.asked);
   if (refused) throw new CapacityError(refused);
   if (ask.asked === undefined) dep[ask.field] = fit.maxContext;

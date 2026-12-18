@@ -36,7 +36,7 @@ export const LLAMA_3_2_3B_INSTRUCT: ServedModel = {
 
 export const servedAs = (model: ServedModel, repo: string): ServedModel => ({ ...model, repo });
 
-const ANY_PAGE = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization', 'access-control-allow-methods': 'GET' };
+export const ANY_PAGE = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization, range', 'access-control-allow-methods': 'GET' };
 
 export function huggingFaceServing(...models: ServedModel[]): ReturnType<typeof http.get>[] {
   return [

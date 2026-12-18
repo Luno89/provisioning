@@ -12,6 +12,7 @@ import type { Cluster } from '../types/cluster'
 import { type CatalogueEntry, type DeployPlan, deployApp, listAppCatalogue, listDeployments, planDeploy } from './deployments'
 import { http, interceptHttp, passthrough } from '@koala/engine-core/testing/http'
 import { huggingFaceServing, LLAMA_3_2_3B_INSTRUCT, QWEN3_8_27B_MXFP4, servedAs } from '../../../../../backend/src/infrastructure/testing/hugging-face-models'
+import { MINICPM5_2B, QWEN_IMAGE_2_1, radianceModelsServing } from '../../../../../backend/src/infrastructure/testing/rad-files'
 import type { DeployPlan as BackendPlan } from '../../../../../backend/src/infrastructure/services/AppDeploy'
 import { getAppSchema, type AppSettingsSchema } from './app-schemas'
 import { EMPTY_WIZARD_DATA } from '../lib/wizard-defaults'
@@ -42,7 +43,7 @@ beforeEach(() => {
     servedAs(QWEN3_8_27B_MXFP4, EMPTY_WIZARD_DATA.tabbyModel),
     servedAs(LLAMA_3_2_3B_INSTRUCT, 'Qwen/Qwen2.5-0.5B-Instruct'),
     servedAs(LLAMA_3_2_3B_INSTRUCT, 'someone/their-own-model'),
-  ), http.all(/^http:\/\/127\.0\.0\.1:\d+\//, () => passthrough()))
+  ), ...radianceModelsServing([MINICPM5_2B, QWEN_IMAGE_2_1]), http.all(/^http:\/\/127\.0\.0\.1:\d+\//, () => passthrough()))
 })
 
 const backend = await startBackend(async (site) => {
@@ -197,5 +198,22 @@ describe('deploying vLLM with the wizard\'s defaults', () => {
 
   it('is refused, in words the wizard shows, when tool calling is on and no parser is known for the model', async () => {
     await expect(deployApp({ ...vllmFromTheWizard('someone/their-own-model'), vllmToolCallParser: undefined })).rejects.toMatchObject({ response: { status: 400, data: { error: 'someone/their-own-model\'s chat template has no tool call format Koala knows: pick a parser, or turn tool calling off' } } })
+  })
+})
+
+describe('deploying a StillDeadcode .rad model on Radiance, as the wizard sends it', () => {
+  const radianceFromTheWizard = (radianceModel: string, radianceFile: string) => deployPayloadOf({ ...EMPTY_WIZARD_DATA, appType: 'radiance', strategy: 'native', name: `rad-${radianceFile.length}`, clusterId: AMD_MACHINE.id, radianceModel, radianceFile, radianceGpuCount: '1' })
+
+  it('plans a chat model\'s context from its .rad header and deploys that one file with it, asked nothing more', async () => {
+    const asked = radianceFromTheWizard(MINICPM5_2B.repo, 'minicpm5-2b-iq8r.rad')
+    expect(await planDeploy(asked)).toMatchObject({ context: { fits: true, maxContext: 131072 } })
+    const accepted = await deployApp<DeployAccepted>(asked)
+    const started = temporal.started.find((run) => run.options.workflowId === accepted.workflowId)
+    expect(started?.options.args?.[0]).toMatchObject({ appType: 'radiance', radianceModel: MINICPM5_2B.repo, radianceFile: 'minicpm5-2b-iq8r.rad', radianceMaxModelLen: 131072, gpuResource: 'amd.com/gpu-ai-pro-r9700' })
+    expect(await listDeployments()).toContainEqual(objectWith({ name: asked.name, radianceFile: 'minicpm5-2b-iq8r.rad', radiancePipeline: 'text-generation' }))
+  })
+
+  it('plans a model that does not chat as fitting its GPUs, with no context', async () => {
+    expect(await planDeploy(radianceFromTheWizard(QWEN_IMAGE_2_1.repo, 'qwen-image-2.1-fp8.rad'))).toMatchObject({ context: { fits: true, noContext: true } })
   })
 })

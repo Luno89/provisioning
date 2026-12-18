@@ -61,7 +61,7 @@ describe('a model server someone deploys', () => {
     expect(deployRequestFrom({ name: 'llm', appType: 'tabbyapi', tabbyCachePvc: '/etc' })).toMatchObject({ problem: matching(/folder name/) });
     expect(deployRequestFrom({ name: 'llm', appType: 'radiance', radianceCachePvc: '/etc' })).toMatchObject({ problem: matching(/folder name/) });
     expect(deployRequestFrom({ name: 'llm', appType: 'tabbyapi', tabbyModel: 'org/model', tabbyCachePvc: 'my-models' })).toEqual({ request: { name: 'llm', appType: 'tabbyapi', tabbyModel: 'org/model', tabbyCachePvc: 'my-models' } });
-    expect(deployRequestFrom({ name: 'llm', appType: 'radiance', radianceModel: 'org/model', radianceCachePvc: 'my-models' })).toEqual({ request: { name: 'llm', appType: 'radiance', radianceModel: 'org/model', radianceCachePvc: 'my-models' } });
+    expect(deployRequestFrom({ name: 'llm', appType: 'radiance', radianceModel: 'org/model', radianceFile: 'model-iq8r.rad', radianceCachePvc: 'my-models' })).toEqual({ request: { name: 'llm', appType: 'radiance', radianceModel: 'org/model', radianceFile: 'model-iq8r.rad', radianceCachePvc: 'my-models' } });
   });
 
   it('names the model it serves, never left to a model Koala picks', () => {
@@ -73,7 +73,10 @@ describe('a model server someone deploys', () => {
     expect(deployRequestFrom({ name: 'llm', appType: 'vllm', tabbyModel: 'org/model' })).toMatchObject({ problem: matching(/vLLM serves/) });
     expect(deployRequestFrom({ name: 'llm', appType: 'radiance', vllmModel: 'org/model' })).toMatchObject({ problem: matching(/Radiance serves/) });
     expect(deployRequestFrom({ name: 'llm', appType: 'vllm', vllmModel: 'Qwen/Qwen3-8B' })).toEqual({ request: { name: 'llm', appType: 'vllm', vllmModel: 'Qwen/Qwen3-8B' } });
-    expect(deployRequestFrom({ name: 'llm', appType: 'radiance', radianceModel: 'meta-llama/Llama-3.2-3B-Instruct' })).toEqual({ request: { name: 'llm', appType: 'radiance', radianceModel: 'meta-llama/Llama-3.2-3B-Instruct' } });
+    for (const file of [undefined, '', '  ', 7]) {
+      expect(deployRequestFrom({ name: 'llm', appType: 'radiance', radianceModel: 'StillDeadcode/minicpm5-2b-iq8r', radianceFile: file })).toEqual({ problem: 'name the .rad file Radiance serves: Koala deploys no model it was not told' });
+    }
+    expect(deployRequestFrom({ name: 'llm', appType: 'radiance', radianceModel: 'StillDeadcode/minicpm5-2b-iq8r', radianceFile: 'minicpm5-2b-iq8r.rad' })).toEqual({ request: { name: 'llm', appType: 'radiance', radianceModel: 'StillDeadcode/minicpm5-2b-iq8r', radianceFile: 'minicpm5-2b-iq8r.rad' } });
     expect(deployRequestFrom({ name: 'shop', appType: 'wordpress' })).toEqual({ request: { name: 'shop', appType: 'wordpress' } });
   });
 });

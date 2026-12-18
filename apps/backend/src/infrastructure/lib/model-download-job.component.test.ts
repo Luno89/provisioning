@@ -181,6 +181,31 @@ describe('the model download\'s script, keeping only whole files', () => {
   });
 });
 
+describe('the model download\'s script, fetching one file of a repository', () => {
+  const RAD_TREE = JSON.stringify([{ type: 'file', path: 'README.md', size: 2 }, { type: 'file', path: 'weights.bin', size: 5 }, { type: 'file', path: 'other.rad', size: 9 }]);
+
+  it('downloads the file named alone, with no config.json, counts only its bytes and marks it whole', async () => {
+    const root = cache();
+    const ran = await downloaded(await huggingFace(whole, RAD_TREE), root, undefined, { FILE: 'weights.bin' });
+    expect(ran.reported).toBeUndefined();
+    expect(ran.code).toBe(0);
+    expect(readFileSync(join(root, 'acme-tiny', 'weights.bin'), 'utf8')).toBe('hello');
+    expect(existsSync(join(root, 'acme-tiny', 'README.md'))).toBe(false);
+    expect(existsSync(join(root, 'acme-tiny.complete'))).toBe(true);
+    expect(downloadReportsIn(ran.stdout).at(-1)).toMatchObject({ done: 5, total: 5 });
+    const again = await downloaded(await huggingFace(whole, RAD_TREE), root, undefined, { FILE: 'weights.bin' });
+    expect(again.stdout).toContain('already on this machine');
+  });
+
+  it('fails for good, saying so, when the repository has no file by that name', async () => {
+    const root = cache();
+    const ran = await downloaded(await huggingFace(whole, RAD_TREE), root, undefined, { FILE: 'missing.rad' });
+    expect(ran.code).not.toBe(0);
+    expect(ran.stderr).toContain('acme/tiny@main has no file missing.rad: check the file picked');
+    expect(existsSync(join(root, 'acme-tiny.complete'))).toBe(false);
+  });
+});
+
 describe('the model download\'s script, giving the cache and model files to the machine user', () => {
   it('chowns the cache root, model folder, nested subdirectories, files, listing and complete marker to CACHE_UID:CACHE_GID', async () => {
     const root = cache();

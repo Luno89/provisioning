@@ -38,6 +38,12 @@ describe('the job that downloads a model on the machine that runs it', () => {
     expect(rootEnv).toContainEqual({ name: 'CACHE_GID', value: '0' });
   });
 
+  it('names the one file to fetch when the model is a single file', () => {
+    const env = container(job({ file: 'minicpm5-2b-iq8r.rad' })).containers[0]!.env;
+    expect(env).toContainEqual({ name: 'FILE', value: 'minicpm5-2b-iq8r.rad' });
+    expect(container(job()).containers[0]!.env.map((entry) => entry.name)).not.toContain('FILE');
+  });
+
   it('reads a token from a Secret, never as a value in the job', () => {
     const env = container(job({ tokenSecret: 'model-abc-token' })).containers[0]!.env;
     expect(env.at(-1)).toEqual({ name: 'HF_TOKEN', valueFrom: { secretKeyRef: { name: 'model-abc-token', key: 'HF_TOKEN' } } });

@@ -91,11 +91,12 @@ describe('isModelApp', () => {
 
 describe('unnamedModel', () => {
   it('names the model server whose model is not named yet, and nothing once it is', () => {
-    expect(unnamedModel({ appType: 'vllm', vllmModel: ' ', tabbyModel: 'org/model', radianceModel: '' })).toBe('vLLM')
-    expect(unnamedModel({ appType: 'tabbyapi', vllmModel: 'org/model', tabbyModel: '', radianceModel: '' })).toBe('TabbyAPI')
-    expect(unnamedModel({ appType: 'radiance', vllmModel: 'org/model', tabbyModel: 'org/model', radianceModel: '  ' })).toBe('Radiance')
-    expect(unnamedModel({ appType: 'radiance', vllmModel: '', tabbyModel: '', radianceModel: 'meta-llama/Llama-3.2-3B-Instruct' })).toBeUndefined()
-    expect(unnamedModel({ appType: 'vllm', vllmModel: 'Qwen/Qwen3-8B', tabbyModel: '', radianceModel: '' })).toBeUndefined()
-    expect(unnamedModel({ appType: 'wordpress', vllmModel: '', tabbyModel: '', radianceModel: '' })).toBeUndefined()
+    expect(unnamedModel({ appType: 'vllm', vllmModel: ' ', tabbyModel: 'org/model', radianceModel: '', radianceFile: '' })).toBe('vLLM')
+    expect(unnamedModel({ appType: 'tabbyapi', vllmModel: 'org/model', tabbyModel: '', radianceModel: '', radianceFile: '' })).toBe('TabbyAPI')
+    expect(unnamedModel({ appType: 'radiance', vllmModel: 'org/model', tabbyModel: 'org/model', radianceModel: '  ', radianceFile: 'm.rad' })).toBe('Radiance')
+    expect(unnamedModel({ appType: 'radiance', vllmModel: '', tabbyModel: '', radianceModel: 'StillDeadcode/qwen3.8-27b-iqr-v4', radianceFile: '' })).toBe('Radiance')
+    expect(unnamedModel({ appType: 'radiance', vllmModel: '', tabbyModel: '', radianceModel: 'StillDeadcode/qwen3.8-27b-iqr-v4', radianceFile: 'qwen3.8-27b-iq4r-v4.rad' })).toBeUndefined()
+    expect(unnamedModel({ appType: 'vllm', vllmModel: 'Qwen/Qwen3-8B', tabbyModel: '', radianceModel: '', radianceFile: '' })).toBeUndefined()
+    expect(unnamedModel({ appType: 'wordpress', vllmModel: '', tabbyModel: '', radianceModel: '', radianceFile: '' })).toBeUndefined()
   })
 })
