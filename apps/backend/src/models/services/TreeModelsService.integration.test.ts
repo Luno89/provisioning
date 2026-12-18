@@ -2,12 +2,14 @@ import { describe, it, expect } from 'vitest';
 import { testDatabase } from '../../platform/lib/test-database.js';
 import { seedTreeTypes } from '../../projects/lib/tree-types.js';
 import { TreeModelsService } from './TreeModelsService.js';
-import { treeAgents as agents, treeMachinesOf, treeProviders as providers } from '../testing/tree-models-fixtures.js';
+import { OwnersMachines } from '../../machines/index.js';
+import { treeAgents as agents, treeMachine, treeProviders as providers } from '../testing/tree-models-fixtures.js';
 
 const setUp = async () => {
   const db = await testDatabase();
   await seedTreeTypes(db.projects);
   await db.projects.saveTree({ id: 't1', ownerId: 'u1', name: 'shop', type: 'api-service', createdAt: 'x', updatedAt: 'x' } as never);
+  await db.machines.saveLocalAgentDevice(treeMachine);
   const service = new TreeModelsService({
     store: db.projects,
     models: {
@@ -19,7 +21,7 @@ const setUp = async () => {
       },
     },
     agentOf: async (_owner, slug) => agents[slug],
-    machines: treeMachinesOf,
+    machineProblems: new OwnersMachines(db.machines).problems,
     now: () => 'now',
   });
   return { db, service };

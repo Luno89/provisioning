@@ -9,6 +9,8 @@ export type { ChosenMachine, MachineAgent, ManualMachineAgent } from './lib/mach
 export { MachineAccounts } from './services/MachineAccounts.js';
 export type { AccountMachine } from './services/MachineAccounts.js';
 export { MachineMirror } from './services/MachineMirror.js';
+export { OwnersMachines } from './services/OwnersMachines.js';
+export type { MachineProblems } from './services/OwnersMachines.js';
 export { MachineService } from './services/MachineService.js';
 export type { MachinesStore } from './store.js';
 export type { Routes } from './wiring/machines.js';

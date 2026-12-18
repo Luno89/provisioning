@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { createEngineActivities } from './activities.js';
 import { createAgentRegistry } from '../registries/registry.js';
-import { machineChoiceProblem, recordedMachine, type MachineAgent } from '../../machines/lib/machines.js';
-import type { MachineChoice } from '@koala/agent-engine/procedure';
+import { OwnersMachines, type MachineAgent } from '../../machines/index.js';
+import { memoryDatabase } from '../../platform/testing/memory-database.js';
 
 const ANTIGRAVITY: MachineAgent = { id: 'antigravity', title: 'Antigravity', state: 'ready', source: 'found' };
 const DEVICES = [
@@ -10,12 +10,10 @@ const DEVICES = [
   { id: 'd2', ownerId: 'user-2', name: 'their desk', agents: [ANTIGRAVITY] },
   { id: 'd3', ownerId: 'user-1', name: 'lab', agents: [{ ...ANTIGRAVITY, state: 'checking' as const }] },
 ];
-const machineProblem = async (ownerId: string, choice: MachineChoice) => {
-  const device = DEVICES.find((one) => one.id === choice.deviceId && one.ownerId === ownerId);
-  return machineChoiceProblem(device ? recordedMachine(device) : undefined, choice.agent, { waitsToConnect: true });
-};
+const db = memoryDatabase();
+for (const device of DEVICES) await db.machines.saveLocalAgentDevice({ ...device, rootDir: '/home/someone', createdAt: '2026-12-01T00:00:00.000Z' });
 
-const resolveAgent = () => createEngineActivities({ registry: createAgentRegistry(), machineProblem } as never).EngineResolveAgentActivity;
+const resolveAgent = () => createEngineActivities({ registry: createAgentRegistry(), machineProblem: new OwnersMachines(db.machines).problem } as never).EngineResolveAgentActivity;
 
 describe('an agent a machine is handed down to', () => {
   it('works on the machine in its own procedure when the procedure branches at Where It Runs', async () => {

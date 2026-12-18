@@ -22,7 +22,7 @@ import { PlanService } from '../services/PlanService.js';
 import { koalasClusterFor, webhookUrlAt } from '../lib/project-shipping.js';
 import type { GiteaService } from '../services/GiteaService.js';
 import type { InfisicalService, InfrastructureService, ClusterService, AppService, TemporalBridge, Here, WhenPieceUp } from '../../infrastructure/index.js';
-import type { MachineService } from '../../machines/index.js';
+import { OwnersMachines } from '../../machines/index.js';
 import type { WorkspaceConclusionService } from '../../memory/index.js';
 import { previewPush, type PushMessage } from '../../monitoring/index.js';
 import type { createEngineHost, createRunStarter, createStoredAgentRegistry } from '../../engine-host/index.js';
@@ -142,7 +142,6 @@ export interface ProjectsWiringDeps {
   apps: AppService;
   temporalBridge: TemporalBridge;
   models: ModelService;
-  machines: Pick<MachineService, 'list'>;
   registry: ReturnType<typeof createStoredAgentRegistry>;
   runs: ReturnType<typeof createRunStarter>;
   extensions: ReturnType<typeof extensionServiceFor>;
@@ -188,7 +187,7 @@ export function wireProjects(deps: ProjectsWiringDeps): ProjectsWiring {
     getOwnedProject: deps.getOwnedProject,
   }));
 
-  const treeModels = new TreeModelsService({ store: db.projects, models: deps.models, agentOf: treeAgentsFrom(deps.registry), machines: (ownerId) => deps.machines.list(ownerId), groups: platformGroups });
+  const treeModels = new TreeModelsService({ store: db.projects, models: deps.models, agentOf: treeAgentsFrom(deps.registry), machineProblems: new OwnersMachines(db.machines).problems, groups: platformGroups });
   const groveRuns = new GroveRunService({
     store: db,
     asking: runAskingVia(() => getTemporalClient()),

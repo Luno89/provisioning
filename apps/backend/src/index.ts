@@ -505,7 +505,7 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
 
   const { treeModels, groveRuns } = wireProjects({
     tenant, db, io, role, dataKey: keys.data, core, gitea: giteaService, refusals: dependencies, setUp, infra: infraService, clusters: clusterService, apps: appService,
-    temporalBridge, models: modelService, machines: machineService, registry: engineRegistry, runs: engineRuns, extensions, evalHost,
+    temporalBridge, models: modelService, registry: engineRegistry, runs: engineRuns, extensions, evalHost,
     workspaceBuilds, workspaceConclusions, workspaceRepos, concluded, getOwnedProject,
   });
   const { egress } = await wireActions({

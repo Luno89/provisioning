@@ -1,8 +1,8 @@
-import { machineChoice, type GroupDefinition, type MachineChoice } from '@koala/agent-engine/procedure';
+import { machineChoice, type GroupDefinition } from '@koala/agent-engine/procedure';
 import type { ModelProvider } from '../lib/model-registry.js';
 import { groveAgentOf, resolveTreeType, type ProjectsStore } from '../../projects/index.js';
 import { handsWorkToMachine, modelAgentsOf, treeModelProblem, withTreeModel, type TreeAgent } from '../lib/tree-models.js';
-import { machineChoiceProblem, type ChosenMachine } from '../../machines/index.js';
+import type { MachineProblems } from '../../machines/index.js';
 
 export type TreeModelsStore = Pick<ProjectsStore, 'getTrees' | 'saveTree' | 'getTreeTypes'>;
 
@@ -26,7 +26,7 @@ export interface TreeModelsDeps {
     route(ownerId: string, modelId?: string | null, endpointId?: string | null): Promise<{ provider: ModelProvider }>;
   };
   agentOf(ownerId: string, slug: string): Promise<TreeAgent | undefined>;
-  machines?: ((ownerId: string) => Promise<readonly (ChosenMachine & { id: string })[]>) | undefined;
+  machineProblems?: ((ownerId: string) => Promise<MachineProblems>) | undefined;
   groups?: (() => readonly GroupDefinition[]) | undefined;
   now?: (() => string) | undefined;
 }
@@ -52,10 +52,9 @@ export class TreeModelsService {
     }
   }
 
-  private async machineProblem(ownerId: string): Promise<(choice: MachineChoice) => string | undefined> {
-    if (!this.deps.machines) return () => 'machines cannot be checked here';
-    const machines = await this.deps.machines(ownerId);
-    return (choice) => machineChoiceProblem(machines.find((machine) => machine.id === choice.deviceId), choice.agent, { waitsToConnect: true, model: choice.model });
+  private async machineProblem(ownerId: string): Promise<MachineProblems> {
+    if (!this.deps.machineProblems) return () => 'machines cannot be checked here';
+    return this.deps.machineProblems(ownerId);
   }
 
   async view(ownerId: string, treeId: string): Promise<TreeModelsOutcome<{ rows: TreeModelRow[] }>> {
