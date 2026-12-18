@@ -5,6 +5,7 @@ import type { AccountsSignIn } from '../../../../backend/src/accounts/routes/aut
 import type { InstanceSignIn } from '../../../../backend/src/instances/routes/sign-in'
 import { PASSWORD, startBackend } from '../../test/backend/site'
 import { anyOf } from '../../../../backend/src/platform/lib/test-matchers'
+import { SESSION_PERMISSIONS } from './lib/permissions'
 
 const backend = await startBackend(() => undefined)
 
@@ -29,6 +30,7 @@ describe('the session the browser holds, against the real sign-in routes', () =>
     const me = await getMe()
     expect(me).toMatchObject({ id: user.id, email: 'first@koala.test', twoFactorEnabled: false, hasPassword: true, confirmWith: 'password' })
     expect(me?.permissions).toMatchObject({ administer: true, 'manage-own-account': true })
+    expect(Object.keys(me?.permissions ?? {}).sort()).toEqual([...SESSION_PERMISSIONS].sort())
   })
 
   it('signs out, after which getMe answers null, and root ends its own session in this browser without asking, so signing in again asks for the password', async () => {
